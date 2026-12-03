@@ -27,7 +27,7 @@ if(!['--live','--resume'].includes(flag)||!destination||!startDate||!endDate||!z
    console.error('Research checkpoint saved locally; extraction starting.');
   }:undefined;
   const r=await researchActivities(input,{store,onResearch,reuseReport});
-  console.log(JSON.stringify({status:r.status,cards:r.cards,preview:r.preview,usage:r.usage,rejected:r.rejected},null,2));
+  console.log(JSON.stringify({status:r.status,cards:r.cards,preview:r.preview,usage:r.usage,rejected:r.rejected,rejections:r.rejections,evidenceBlockCount:r.evidenceBlockCount},null,2));
  }catch(e){console.error(e.code||'FAILED',e.code||e.status===400||e.message==='CHECKPOINT_MISMATCH_OR_EXPIRED'||e.code==='ENOENT'?e.message:'Research failed');process.exitCode=1}
  finally{store.close()}
 }

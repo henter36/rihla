@@ -19,3 +19,6 @@
 
 ## Search-stage diagnostics
 The research request has a 25,000 maximum output/reasoning token ceiling, a concise answer target of up to eight candidates, and low reasoning for GPT-5 mini/nano. Actual usage may be lower; this is not a financial cap. Search never retries automatically. UNSOURCED_RESULT now includes safe diagnostic counts and completion status. Incomplete or refused output is not accepted. NO_RESEARCH_CHECKPOINT means the previous search did not create a checkpoint (or it was removed). Live behavior needs validation. No real key or paid request is used by automated tests.
+
+## Calendar candidate model
+Numbered activity blocks group their own citations, not independent proof. Separate fixed events, date ranges, recurring weekly/daily visits, opening windows, estimated visit duration and closures. Literal field witnesses are required. Any detected closure language prevents flexible placement until review; uncertain schedule text is not scheduled. Weekly dates are calculated from calendar rules, not confirmed availability. Coverage reports empty days and all drafts remain non-approvable. No direct organizer retrieval or route verification was added in this change. Regression tests use synthetic Girona-style examples, not real event availability.
