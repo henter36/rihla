@@ -11,3 +11,8 @@
 - يُعاد إرسال حتى 12 رابطًا سابقًا كمرشحات بحث، دون حصر البحث فيها أو اعتماد محتواها.
 - POST /places/preview يدعم البحث عن مكان عبر Places API (New) ويعرض المرشحات فقط، دون حفظ بيانات Google أو اختيار تطابق تلقائي. لا توجد صور حاليًا.
 - الاختبار الحي المركب من جذر المشروع بعد npm run build: `npm run research:plan -- --live Girona 2027-01-01 2027-01-03 Europe/Madrid "اسم المبيت" "فعاليات البلديات والجمعيات والأسواق"`. يستخدم سجلًا مؤقتًا في الذاكرة، ويحتوي على طلبين مدفوعين لـOpenAI. البرنامج الناتج مسودة، لا حجز أو اعتماد.
+
+## Recovery from incomplete extraction
+- The extractor starts at 10,000 output/reasoning tokens and retries extraction once at 20,000 **only** for `max_output_tokens`. GPT-5 mini/nano extraction uses low reasoning; search settings remain unchanged. Both attempts can be billed. Refusals, content filtering and HTTP errors are not retried. Errors report safe diagnostics rather than secrets or full raw responses.
+- The local CLI `--live` saves the research report and request to `.rihla-research/checkpoint.json` (ignored by Git, private file permissions). To resume extraction, use the same command and arguments with `--resume` instead of `--live`. A matching checkpoint is reusable for at most 24 hours; it is not automatically deleted. Never share or commit the checkpoint; delete it locally when no longer needed. The previous version did not save checkpoints.
+- The checkpoint is a local development convenience, not trusted verification of activity data. The API endpoint does not accept a client-supplied checkpoint. Live testing remains required.
