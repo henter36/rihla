@@ -1,0 +1,154 @@
+
+> rihla-foundation@1.0.0-alpha.1 test
+> npm --prefix core test && node --test tests/*.test.mjs
+
+
+> rihla-core@0.1.0 test
+> npm run build && node --test tests/*.mjs
+
+
+> rihla-core@0.1.0 build
+> tsc -p tsconfig.json
+
+TAP version 13
+# Subtest: baseline has no conflicts
+ok 1 - baseline has no conflicts
+  ---
+  duration_ms: 3.255565
+  type: 'test'
+  ...
+# Subtest: delay moves flexible activity without mutating source
+ok 2 - delay moves flexible activity without mutating source
+  ---
+  duration_ms: 0.839806
+  type: 'test'
+  ...
+# Subtest: delay conflicting with fixed booking blocks approval
+ok 3 - delay conflicting with fixed booking blocks approval
+  ---
+  duration_ms: 0.748361
+  type: 'test'
+  ...
+# Subtest: protected item cannot be removed or replaced
+ok 4 - protected item cannot be removed or replaced
+  ---
+  duration_ms: 0.563937
+  type: 'test'
+  ...
+# Subtest: moved overnight destination affects next day
+ok 5 - moved overnight destination affects next day
+  ---
+  duration_ms: 0.317225
+  type: 'test'
+  ...
+# Subtest: unverified route blocks approval instead of guessing
+ok 6 - unverified route blocks approval instead of guessing
+  ---
+  duration_ms: 0.271877
+  type: 'test'
+  ...
+# Subtest: missing next transit departure is detected
+ok 7 - missing next transit departure is detected
+  ---
+  duration_ms: 0.352334
+  type: 'test'
+  ...
+# Subtest: booking attaches to day and duplicate import is idempotent
+ok 8 - booking attaches to day and duplicate import is idempotent
+  ---
+  duration_ms: 0.557581
+  type: 'test'
+  ...
+# Subtest: stale revision cannot be approved
+ok 9 - stale revision cannot be approved
+  ---
+  duration_ms: 1.450734
+  type: 'test'
+  ...
+# Subtest: estimated route not treated as verified
+ok 10 - estimated route not treated as verified
+  ---
+  duration_ms: 0.642395
+  type: 'test'
+  ...
+# Subtest: booking evidence persists and cannot be upgraded by duplicate
+ok 11 - booking evidence persists and cannot be upgraded by duplicate
+  ---
+  duration_ms: 0.301702
+  type: 'test'
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 103.569135
+TAP version 13
+# (node:8055) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: unauthorized data denied; multiple trips stored independently
+ok 1 - unauthorized data denied; multiple trips stored independently
+  ---
+  duration_ms: 66.75578
+  type: 'test'
+  ...
+# Subtest: proposal persisted, approved and stale reuse rejected
+ok 2 - proposal persisted, approved and stale reuse rejected
+  ---
+  duration_ms: 24.471091
+  type: 'test'
+  ...
+# Subtest: user cannot assert provider confirmation; import adds protected activity; duplicate safe
+ok 3 - user cannot assert provider confirmation; import adds protected activity; duplicate safe
+  ---
+  duration_ms: 21.449412
+  type: 'test'
+  ...
+# Subtest: invalid data and forged verified routes rejected
+ok 4 - invalid data and forged verified routes rejected
+  ---
+  duration_ms: 8.950519
+  type: 'test'
+  ...
+# Subtest: missing provider keys reported, never fabricated
+ok 5 - missing provider keys reported, never fabricated
+  ---
+  duration_ms: 11.10874
+  type: 'test'
+  ...
+# Subtest: research uses web search and returns citations as candidates only
+ok 6 - research uses web search and returns citations as candidates only
+  ---
+  duration_ms: 1.823325
+  type: 'test'
+  ...
+# Subtest: uncited or incomplete model results rejected
+ok 7 - uncited or incomplete model results rejected
+  ---
+  duration_ms: 0.509918
+  type: 'test'
+  ...
+# Subtest: route preview respects transit departure and preserves transit details
+ok 8 - route preview respects transit departure and preserves transit details
+  ---
+  duration_ms: 0.560082
+  type: 'test'
+  ...
+# Subtest: persistence across close and reopen
+ok 9 - persistence across close and reopen
+  ---
+  duration_ms: 11.423376
+  type: 'test'
+  ...
+1..9
+# tests 9
+# suites 0
+# pass 9
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 346.619887
