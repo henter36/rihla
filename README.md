@@ -46,3 +46,7 @@ cp .env.example .env
 2. ربط Google Places وRoutes بهويات الأماكن ووقت صلاحية المصدر، ثم محرك مسارات متعدد الوسائل وفترات الإيجار.
 3. PostgreSQL + PostGIS ومصادقة المستخدمين وعزل البيانات وRLS، وسياسة الخصوصية. لا تستبدلها بقاعدة SQLite التجريبية عند النشر.
 4. تشغيل المحاكي ثم اختبار رحلة كاملة، قبل تكاملات مزودي الحجوزات المعتمدين.
+
+## Repository archive and backups
+
+Historical prototypes and the first core delivery are in `archive/`. See `CHANGELOG.md` and `docs/GITHUB_BACKUP_ar.md` for private GitHub setup and restore instructions. The current production-candidate source is in `core/`, `server/`, and `mobile/`. Historical prototypes are not deployable production assets.
