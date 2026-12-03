@@ -93,7 +93,8 @@ export async function researchActivities(body,{env=process.env,fetcher=fetch,sto
  const input=research(body);
  assert(daysBetween(input.startDate,input.endDate)<=45,'مدة البحث لا تتجاوز 45 يومًا');
  const p=planningInput(body.planning);
- const report=await discover(input,{env,fetcher});
+ const sourceHints=(store?.listSources(input.destination)??[]).map(s=>s.url).filter(safeURL).slice(0,12);
+ const report=await discover({...input,...(sourceHints.length?{sourceHints}:{})},{env,fetcher});
  const segments=evidenceSegments(report);
  const extracted=await extract(report,segments,{env,fetcher});
  const {cards,rejected}=normalizeActivities(extracted.result,segments,input);
