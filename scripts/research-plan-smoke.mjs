@@ -13,7 +13,8 @@ if(!['--live','--resume'].includes(flag)||!destination||!startDate||!endDate||!z
   const dir='.rihla-research',path=dir+'/checkpoint.json';
   let reuseReport;
   if(flag==='--resume'){
-   const saved=JSON.parse(readFileSync(path,'utf8'));
+   let saved;
+   try{saved=JSON.parse(readFileSync(path,'utf8'))}catch(e){if(e.code==='ENOENT'){const error=new Error('لا توجد نقطة استئناف: لم يُحفظ بحث ناجح بعد. لا يعيد هذا الأمر البحث تلقائيًا.');error.code='NO_RESEARCH_CHECKPOINT';throw error;}throw e;}
    if(JSON.stringify(saved.input)!==JSON.stringify(input)||!Number.isFinite(saved.at)||Date.now()-saved.at>86400000||saved.at>Date.now()||saved.report?.status!=='research_candidate'||!Array.isArray(saved.report?.citationParts)||!saved.report?.sources?.length)throw Error('CHECKPOINT_MISMATCH_OR_EXPIRED');
    reuseReport=saved.report;
    console.error('Resuming extraction from local research checkpoint; no new web search.');
