@@ -1,3 +1,4 @@
+import {prioritizeRecommendations} from './library-priorities.mjs';
 // Internal administrative API; authentication is supplied by a trusted
 // session directory, never by user-controlled role headers or body fields.
 const fail=code=>Object.assign(Error(code),{code});
@@ -27,6 +28,7 @@ export function createLibraryHandler({index,ledger,review,resolvePrincipal}={}){
   imagegrants:p=>index.imageGrantOptions(p),
   quality:p=>index.qualityReport(p),
   recommendations:p=>ledger.reviewQueue(p),
+  priorities:p=>{const q=ledger.reviewQueue(p);return prioritizeRecommendations(q,index.recommendationContext(p,q.items))},
   drafts:p=>({items:index.listDrafts(p)}),
   identities:p=>({items:index.listIdentityLinks(p)}),
   exclusions:p=>index.listExclusions(p),
