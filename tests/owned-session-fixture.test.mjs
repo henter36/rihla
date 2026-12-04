@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {createOwnedSessionFixture} from '../server/owned-session-fixture.mjs';
+import generation from '../mobile/generation-form.cjs';
+const before=Date.parse('2027-01-01T08:00:00Z'),date='2027-01-02';
+const activity=(id,title,start,end)=>({id,name:title,place:'fixture-'+id,status:'tentative_review_window',planningVisitMinutes:30,planningWindows:{[date]:{start,end}},sourceReview:{eligibleDates:[date],excludedDates:[],conflicts:[]},issues:[],fields:[]});
+async function setup(t){
+ let clock=before;
+ const fixture=createOwnedSessionFixture({sessionClock:()=>clock,planningClock:()=>before,generationResearcher:async()=>({activities:[activity('park','Park','10:00','11:00'),activity('museum','Museum','13:00','14:00')],preview:{trip:{days:[]}}})});
+ t.after(async()=>{if(fixture.server.listening)await new Promise(resolve=>fixture.server.close(resolve));fixture.cleanup()});
+ fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');
+ const url='http://127.0.0.1:'+fixture.server.address().port,[a,b]=fixture.accounts;
+ async function req(account,path,data,status=200,extra={}){
+  const r=await fetch(url+path,{method:data===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(account?{Authorization:'Bearer '+account.token}:{}),...extra},...(data===undefined?{}:{body:JSON.stringify(data)})});
+  const result=await r.json();assert.equal(r.status,status,JSON.stringify(result));assert.equal(r.headers.get('cache-control'),'no-store');return result;
+ }
+ return {a,b,req,advance:n=>clock+=n};
+}
+const input={days:[{id:'d1',date,zone:'Europe/Madrid',startPlace:'fixture-base',endPlace:'fixture-base',start:540,end:1080,mode:'walk',activities:[{id:'a1',title:'Synthetic visit',place:'fixture-base',start:600,duration:30}]}]};
+test('shared database authenticated sessions: create, list, read, model and mutation isolation',async t=>{
+ const {a,b,req}=await setup(t);
+ await req(null,'/trips',undefined,401);await req({token:'0'.repeat(64)},'/trips',undefined,401);
+ const first=await req(a,'/trips',{...input,ownerId:b.id},201,{'X-User-Id':b.id});
+ const second=await req(b,'/trips',input,201);
+ assert.deepEqual((await req(a,'/trips')).map(x=>x.id),[first.trip.id]);
+ assert.deepEqual((await req(b,'/trips?ownerId='+a.id,undefined,200,{'X-User-Id':a.id})).map(x=>x.id),[second.trip.id]);
+ const root='/trips/'+first.trip.id;
+ assert.equal((await req(a,root)).trip.id,first.trip.id);
+ for(const path of [root,root+'/model',root+'/active-replan?dayId=d1'])await req(b,path,undefined,404);
+ for(const suffix of ['/notes','/bookings','/proposals','/edit-preview','/active-replan','/active-approve','/proposals/guessed/approve','/proposals/guessed/route-approve'])await req(b,root+suffix,{},404);
+ assert.equal((await req(a,root)).trip.revision,first.trip.revision);
+ await req(a,'/usage',undefined,404);await req(a,'/places/preview',{},404);
+});
+test('draft and proposal references cannot cross shared database account boundaries',async t=>{
+ const {a,b,req}=await setup(t),{requestId}=await req(a,'/itineraries/request-id');
+ const f={...generation.initialForm(true,before),startDate:date,endDate:date,zone:'Europe/Madrid',start:'09:00',end:'18:00',fixed:[]},path='/itineraries/'+requestId;
+ const draft=await req(a,'/itineraries/generate',generation.buildGeneration(f,requestId,true,before));assert.ok(draft.trip.id);
+ assert.equal((await req(a,path)).trip.id,draft.trip.id);
+ for(const suffix of ['', '/route-review'])assert.equal((await req(b,path+suffix,undefined,404)).trip,undefined);
+ for(const suffix of ['/route-review','/edit-preview','/edit-accept','/approve'])assert.equal((await req(b,path+suffix,{},404)).trip,undefined);
+ const ta=await req(a,'/trips',input,201),tb=await req(b,'/trips',input,201);
+ const p=await req(a,'/trips/'+ta.trip.id+'/proposals',{kind:'delay',day:'d1',minutes:5},201);
+ for(const suffix of ['/route-review','/approve','/route-approve'])await req(b,'/trips/'+tb.trip.id+'/proposals/'+p.id+suffix,suffix==='/route-review'?undefined:{},404);
+ assert.equal((await req(b,'/trips/'+tb.trip.id)).trip.revision,tb.trip.revision);
+});
+
+test('logout revokes session, expiry denies access, other account remains active',async t=>{
+ const {a,b,req,advance}=await setup(t);
+ const created=await req(b,'/trips',input,201);
+ await req(a,'/session/logout',{},200);
+ await req(a,'/trips',undefined,401);await req(a,'/session/logout',{},401);
+ assert.equal((await req(b,'/trips/'+created.trip.id)).trip.id,created.trip.id);
+ advance(8*60*60*1000);
+ await req(b,'/trips',undefined,401);await req(b,'/trips/'+created.trip.id+'/notes',{},401);
+});

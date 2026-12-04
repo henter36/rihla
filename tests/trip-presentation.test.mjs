@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import h from '../mobile/trip-presentation.cjs';
+const day={id:'d1',date:'2027-01-02',zone:'Europe/Madrid',start:540,end:900,items:[{id:'x',kind:'activity',start:600,duration:30,completed:true},{id:'r',kind:'transition',toItemId:'b',mode:'transit',verified:false},{id:'b',kind:'booking',start:660,duration:30,protected:true},{id:'end',kind:'transition',toItemId:'$end',mode:'walk'}]};
+const now=Date.parse('2027-01-02T09:45:00Z');
+test('day selection preserves explicit day even when destination date differs',()=>{const d2={...day,id:'d2',date:'2027-01-03'};assert.equal(h.selectDay({days:[day,d2]},'d2',now).id,'d2');assert.equal(h.selectDay({days:[day,d2]},null,now).id,'d1')});
+test('now follows destination time and ignores completed visits; next transition is exact adjacency',()=>{const v=h.nowView(day,now);assert.equal(v.current,null);assert.equal(v.next.id,'b');assert.equal(v.transition.mode,'transit');assert.equal(v.transition.verified,false);assert.equal(h.nowView(day,now+20*60000).current.id,'b')});
+test('future day is not presented as current; past day has no next appointment',()=>{assert.equal(h.nowView(day,now-86400000).status,'future_day');assert.equal(h.nowView(day,now-86400000).current,null);assert.equal(h.nowView(day,now+86400000).next,null)});
+test('time input rejects invalid minute and locale ambiguity',()=>{assert.equal(h.parseTime('09:30'),570);assert.equal(h.parseTime('24:00'),null);assert.equal(h.parseTime('09:60'),null)});
+test('route input excludes canApprove and invalidates confirmation on identity edits',()=>{const t={tripId:'t',baseRevision:1,fingerprint:'f',canApprove:false,days:[{dayId:'d1',date:day.date,zone:day.zone,stops:[{id:'a',label:'A',placeId:'old',confirmed:true}],legs:[{mode:'walk'}]}]};let s=h.routeSelection(t);assert.equal(s.canApprove,undefined);assert.equal(h.selectionReady(s),false);s=h.changedStop(s,0,0,'fixture-a',true);assert.equal(h.selectionReady(s),true);s=h.changedStop(s,0,0,'fixture-b');assert.equal(h.selectionReady(s),false)});

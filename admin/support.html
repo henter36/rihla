@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>رِحلة | مركز الدعم التجريبي</title>
+<link rel="stylesheet" href="/admin/support.css">
+<script type="module" src="/admin/support.mjs"></script>
+</head>
+<body>
+<header><div class="brand">رِحلة <span>RIHLA</span></div><p>مركز الدعم الإداري · بيئة اختبار فقط</p></header>
+<main>
+<section class="panel" aria-labelledby="session-title">
+<h1 id="session-title">مركز الدعم</h1>
+<p>تُعرض الحالات حسب صلاحية الحساب. لا تستخدم بيانات أو رموز دخول حقيقية.</p>
+<form id="connect"><label for="token">رمز الجلسة التجريبية</label><div class="controls"><input id="token" type="password" required autocomplete="off" spellcheck="false" maxlength="64"><button>اتصال</button><button type="button" id="disconnect">مسح الجلسة من الواجهة</button></div></form>
+<p id="identity"></p><p id="notice" role="status" aria-live="polite"></p>
+</section>
+<section class="panel" id="workspace" hidden>
+<div class="controls"><h2>حالات الدعم</h2><button id="refresh">تحديث</button></div>
+<p class="muted">المؤشرات تخص الحالات المعروضة فقط، وليست إجمالي النظام.</p>
+<div id="metrics" class="metrics"></div>
+<label for="filter">الحالة</label><select id="filter"><option value="">الكل</option><option value="pending">بانتظار الإسناد</option><option value="active">قيد المعالجة</option><option value="closed">مغلقة</option><option value="revoked">مسحوبة</option><option value="expired">منتهية</option></select>
+<div id="cases" class="cases"></div>
+</section>
+<section class="panel" id="details" hidden aria-label="تفاصيل الحالة"></section>
+</main><footer>بيئة محلية اصطناعية · لا إجراء حجز أو دفع أو اعتماد مباشر من الدعم.</footer>
+</body></html>

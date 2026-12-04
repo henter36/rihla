@@ -1,0 +1,91 @@
+name: RIHLA verification
+on:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rihla-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      OPENAI_API_KEY: ''
+      GOOGLE_MAPS_API_KEY: ''
+      GOOGLE_WEATHER_API_KEY: ''
+      RIHLA_DEV_TOKEN: ''
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 tag resolved at review
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Node.js 22 LTS
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 tag resolved at review
+        with:
+          node-version: '22.x'
+      - name: Require committed dependency lockfiles
+        shell: bash
+        run: |
+          node --version
+          npm --version
+          for f in core/package-lock.json mobile/package-lock.json; do
+            if ! git ls-files --error-unmatch "$f" >/dev/null 2>&1 || ! test -s "$f"; then
+              echo "::error file=$f::Missing committed lockfile. Follow docs/RIHLA_CI_ar.md."
+              exit 1
+            fi
+          done
+      - name: Clean dependency install
+        run: |
+          npm --prefix core ci --no-audit --no-fund
+          npm --prefix mobile ci --no-audit --no-fund
+      - name: Core and server tests
+        run: npm test
+      - name: Library capacity and performance regression (synthetic data)
+        run: node scripts/library-load-benchmark.mjs
+      - name: Library parallel connection and race regression (synthetic data)
+        run: node scripts/library-concurrent-benchmark.mjs
+      - name: Local library browser acceptance (synthetic data)
+        run: node scripts/library-browser-acceptance.mjs
+      - name: Bundle iOS and Android (not native device builds)
+        working-directory: mobile
+        run: |
+          ./node_modules/.bin/expo export --platform ios --output-dir "$RUNNER_TEMP/rihla-ios"
+          ./node_modules/.bin/expo export --platform android --output-dir "$RUNNER_TEMP/rihla-android"
+      - name: Verify test runner rejects an intentionally failing synthetic test
+        shell: bash
+        run: |
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          printf '%s\n' "import test from 'node:test'; test('intentional failure',()=>{throw Error('CI negative control')});" > "$tmp/failure.test.mjs"
+          if node --test "$tmp/failure.test.mjs"; then
+            echo "::error::Test runner accepted a deliberate failure"
+            exit 1
+          fi
+          echo "Negative control passed: nonzero test status observed."
+      - name: Restore temporary source backup
+        shell: bash
+        run: |
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          bash scripts/backup.sh "$tmp"
+          bundle="$(find "$tmp" -maxdepth 1 -type f -name '*.bundle' -print)"
+          test -n "$bundle"
+          bash scripts/verify-backup.sh "$bundle"
+          printf 'corruption' >> "$bundle"
+          if bash scripts/verify-backup.sh "$bundle"; then
+            echo "::error::Corrupt bundle accepted"
+            exit 1
+          fi
+          echo "Corrupt backup rejected."

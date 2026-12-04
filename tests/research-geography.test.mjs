@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {geographicPoints,straightLineMeters,geographySummary} from '../server/research-geography.mjs';
+import {scheduleFlexibleCards} from '../server/research-scheduling.mjs';
+import {normalizeGeneration,assembleItinerary} from '../server/itinerary-planner.mjs';
+const dates=['2027-01-02','2027-01-03'];
+const west={latitude:41.90,longitude:2.10},east={latitude:41.90,longitude:2.70};
+const westNear={latitude:41.91,longitude:2.10},eastNear={latitude:41.91,longitude:2.70};
+const identity=(id,place,point)=>({activityId:id,venueName:place,locationStatus:'published_point_review_required',issues:[],venueObservations:[{name:place,point,pointKind:'published_location_not_verified_entrance',sources:[{url:'https://example.org/events'}]}]});
+const record=(id,point)=>({id,name:'Visit '+id,place:'Venue '+id,identity:identity(id,'Venue '+id,point)});
+const candidate=id=>({id,name:'Visit '+id,place:'Venue '+id,calendar:{type:'range',eligibleDates:dates,openingStart:'09:00',openingEnd:'17:00',visitMinutes:60,warnings:[],exceptionCheckPending:false}});
+const fixed=(id)=>({id,title:'Visit '+id,place:'Venue '+id,start:600,duration:60,earliest:600,latest:660,fixed:true});
+const days=()=>dates.map((date,i)=>({id:'d'+i,date,start:540,end:1020,activities:[fixed(i?'east':'west')]}));
+test('published unique venue point is a hint; conflicting, mismatched, invalid and missing points are ignored',()=>{
+ const good=record('west',west),conflict=record('conflict',east);conflict.identity.issues.push('VENUE_POINT_CONFLICT');
+ const wrong=record('wrong',east);wrong.identity.venueName='Other venue';
+ const invalid=record('invalid',{latitude:91,longitude:2});
+ const missing=record('missing',east);missing.identity.venueObservations[0].sources=[];
+ const multi=record('multi',east);multi.identity.venueObservations.push({...multi.identity.venueObservations[0],point:west});
+ assert.deepEqual([...geographicPoints([good,conflict,wrong,invalid,missing,multi]).keys()],['west']);
+ assert.ok(straightLineMeters(west,westNear)<1200);assert.ok(straightLineMeters(west,east)>49000);
+});
+test('geography clusters visits around fixed anchors without dropping visits or moving appointments',()=>{
+ const cards=[candidate('east-near'),candidate('west-near')],baseline=days(),clustered=days();
+ const points=geographicPoints([record('west',west),record('east',east),record('west-near',westNear),record('east-near',eastNear)]);
+ const base=scheduleFlexibleCards(cards,baseline,{gapMinutes:45});
+ const result=scheduleFlexibleCards(cards,clustered,{gapMinutes:45,geographicHints:points});
+ assert.equal(result.strategy,'geography_hint');
+ assert.deepEqual(result.scheduledIds.slice().sort(),base.scheduledIds.slice().sort());
+ assert.equal(result.daysCovered,2);assert.equal(result.withheld.length,0);
+ assert.ok(clustered[0].activities.some(a=>a.id==='west-near'));assert.ok(clustered[1].activities.some(a=>a.id==='east-near'));
+ assert.deepEqual(clustered.map(d=>d.activities.find(a=>a.fixed)),days().map(d=>d.activities[0]));
+ assert.ok(result.geography.knownActivityChainMeters<3000);
+ assert.ok(geographySummary(baseline,points).knownActivityChainMeters>90000);
+ assert.equal(result.geography.includesBaseOrActualRoute,false);
+});
+test('missing geography is not a zero-distance result and cannot change the temporal fallback',()=>{
+ const cards=[candidate('east-near'),candidate('west-near')],a=days(),b=days();
+ const r=scheduleFlexibleCards(cards,a,{gapMinutes:45});
+ const s=scheduleFlexibleCards(cards,b,{gapMinutes:45,geographicHints:geographicPoints([record('west',west)])});
+ assert.deepEqual(a,b);assert.equal(r.strategy,s.strategy);
+ assert.equal(s.geography.knownActivityChainMeters,null);assert.equal(s.geography.knownActivityCount,1);
+});
+test('real itinerary assembly uses matched published hints but keeps route review unverified',()=>{
+ const raw={requestId:'11111111-1111-4111-8111-111111111111',destination:'Synthetic City',startDate:dates[0],endDate:dates[1],planning:{basePlace:'Lodging',zone:'Europe/Madrid',mode:'walk',start:540,end:1020},consent:true};
+ const make=(id,point,eligible)=>({...record(id,point),status:'tentative_review_window',planningVisitMinutes:60,planningWindows:Object.fromEntries(eligible.map(date=>[date,{start:'09:30',end:'16:30'}])),sourceReview:{eligibleDates:eligible,excludedDates:[],conflicts:[]},issues:[],fields:[{url:'https://example.org/events',field:'venue',value:'Venue '+id}]});
+ const records=[make('west',west,[dates[0]]),make('east',east,[dates[1]]),make('east-near',eastNear,dates),make('west-near',westNear,dates)];
+ const result=assembleItinerary(normalizeGeneration(raw,{now:Date.parse('2027-01-01T00:00:00Z')}),{activities:records,preview:{trip:{days:[]}}});
+ assert.equal(result.coverage.scheduledActivities,4);assert.equal(result.coverage.daysWithActivities,2);
+ assert.ok(result.trip.days[0].activities.some(a=>a.id==='west-near'));assert.ok(result.trip.days[1].activities.some(a=>a.id==='east-near'));
+ assert.equal(result.geography.knownActivityCount,4);assert.equal(result.geography.knownPairCount,2);
+ assert.ok(result.geography.knownActivityChainMeters<3000);
+ assert.equal(result.canApprove,false);assert.ok(result.daySummaries.flatMap(d=>d.timeline).every(t=>!t.verified));
+});

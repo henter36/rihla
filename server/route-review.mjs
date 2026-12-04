@@ -1,0 +1,171 @@
+import {coordinates} from './routing-point.mjs';
+// Short-lived server-side route review for one existing proposal.
+// Persist user-selected modes and the unchanged schedule, not Google estimates.
+import {createHash,randomUUID} from 'node:crypto';
+import {assess} from '../core/dist/engine.js';
+import {projectTrip,validateCoreTrip} from './trip-model.mjs';
+import {localInstant,transitTimeline} from './research-transport.mjs';
+import {computeRoute} from './providers.mjs';
+const fail=code=>Object.assign(Error(code),{code});
+const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const int=(x,a,b)=>Number.isSafeInteger(x)&&x>=a&&x<=b;
+const modes=['walk','transit'],MIN=60000,DAY=1440*MIN;
+const placeId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(x);
+const only=(o,keys)=>obj(o)&&Object.keys(o).every(k=>keys.includes(k));
+const locked=a=>!!(a.fixed||a.completed||a.bookingKey);
+const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+const codeOf=e=>typeof e?.code==='string'&&/^[A-Z_]{1,70}$/.test(e.code)?e.code:'ROUTE_REVIEW_FAILED';
+export const ROUTE_REVIEW_LIMITS=Object.freeze({requests:24,transitions:60,ttlMinutes:10,bufferMinutes:5,maxReviews:100,maxConcurrent:4,notFinancialCap:true});
+function checked(current,proposal){
+ if(!proposal||current.id!==proposal.next?.id||current.revision!==proposal.baseRevision||proposal.next.revision!==current.revision)throw fail('ROUTE_PROPOSAL_STALE');
+ const next=validateCoreTrip(proposal.next);
+ for(const d of current.days){
+  const n=next.days.find(x=>x.id===d.id);
+  if(!n||d.date!==n.date||d.zone!==n.zone)throw fail('ROUTE_DAY_CHANGED');
+  for(const a of d.activities.filter(locked)){
+   const copy=n.activities.find(x=>x.id===a.id);
+   if(!copy||JSON.stringify(copy)!==JSON.stringify(a))throw fail('PROTECTED_ACTIVITY_CHANGED');
+  }
+ }
+ if(next.days.some(d=>d.activities.some(a=>a.completed)))throw fail('ACTIVE_DAY_REPLAN_REQUIRED');
+ // The core's single-mode route assessment is superseded only by the
+ // complete per-leg review below, never its other structural constraints.
+ const issues=assess({...next,routes:[]}).filter(i=>i.blocking&&i.code!=='ROUTE_UNVERIFIED');
+ if(issues.length)throw fail('ROUTE_PROPOSAL_CONSTRAINTS');
+ const model=projectTrip(next);
+ return {next,model,fingerprint:hash([current,proposal])};
+}
+export function routeReviewTemplate(current,proposal){
+ const {next,model,fingerprint}=checked(current,proposal);
+ const days=model.days.map(d=>{
+  const edges=d.items.filter(i=>i.kind==='transition');
+  const stops=[{id:'$start',label:d.startPlace,placeId:'',confirmed:false},...d.items.filter(i=>i.kind==='activity'||i.kind==='booking').map(i=>({id:i.id,label:i.place,placeId:'',confirmed:false})),{id:'$end',label:d.endPlace,placeId:'',confirmed:false}];
+  return {dayId:d.id,date:d.date,zone:d.zone,stops,legs:edges.map(e=>({transitionId:e.id,from:e.fromItemId,to:e.toItemId,departure:e.earliestDeparture,deadline:e.arrivalDeadline,mode:modes.includes(d.mode)?d.mode:'walk'}))};
+ });
+ return {tripId:next.id,baseRevision:next.revision,fingerprint,days,canApprove:false};
+}
+function validateSelection(template,selection,now){
+ if(!only(selection,['tripId','baseRevision','fingerprint','days','compareBlockedMode'])||selection.compareBlockedMode!==undefined&&typeof selection.compareBlockedMode!=='boolean'||selection.tripId!==template.tripId||selection.baseRevision!==template.baseRevision||selection.fingerprint!==template.fingerprint||!Array.isArray(selection.days)||selection.days.length!==template.days.length)throw fail('ROUTE_SELECTION_MISMATCH');
+ const all=[],choices=[];let previousEnd=null,firstDeparture=Infinity;
+ for(const [index,d] of template.days.entries()){
+  const s=selection.days[index];
+  if(!only(s,['dayId','date','zone','stops','legs'])||s.dayId!==d.dayId||s.date!==d.date||s.zone!==d.zone||!Array.isArray(s.stops)||s.stops.length!==d.stops.length||!Array.isArray(s.legs)||s.legs.length!==d.legs.length)throw fail('ROUTE_SELECTION_INVALID');
+  const ids=new Map();
+  for(const [i,stop] of d.stops.entries()){
+   const c=s.stops[i];
+   if(!only(c,['id','label','placeId','point','confirmed'])||c.id!==stop.id||c.label!==stop.label||c.confirmed!==true)throw fail('ROUTE_PLACE_CONFIRMATION_REQUIRED');
+   const point=coordinates(c.point);
+   if(c.point!==undefined?(!point||c.placeId!==undefined&&c.placeId!==''):!placeId(c.placeId))throw fail('ROUTE_PLACE_CONFIRMATION_REQUIRED');
+   ids.set(stop.id,point?{point,key:JSON.stringify(['point',point.latitude,point.longitude])}:{placeId:c.placeId,key:JSON.stringify(['placeId',c.placeId])});
+  }
+  if(previousEnd!==null&&previousEnd!==ids.get('$start').key)throw fail('ROUTE_OVERNIGHT_BASE_MISMATCH');
+  previousEnd=ids.get('$end').key;
+  for(const [i,edge] of d.legs.entries()){
+   const leg=s.legs[i];
+   if(!only(leg,['transitionId','from','to','departure','deadline','mode'])||['transitionId','from','to','departure','deadline'].some(k=>edge[k]!==leg[k])||!modes.includes(leg.mode))throw fail('ROUTE_LEG_SELECTION_INVALID');
+   if(!int(edge.departure,0,1439)||!int(edge.deadline,edge.departure,1439))throw fail('OVERNIGHT_OR_INVALID_WINDOW');
+   const departureTime=localInstant(d.date,edge.departure,d.zone),deadlineTime=localInstant(d.date,edge.deadline,d.zone),ms=Date.parse(departureTime),deadlineMs=Date.parse(deadlineTime);
+   if(deadlineMs-ms!==(edge.deadline-edge.departure)*MIN)throw fail('ROUTE_CLOCK_TRANSITION_UNSUPPORTED');
+   if(ms<=now)throw fail('ROUTE_DEPARTURE_NOT_FUTURE');
+   const from=ids.get(edge.from),to=ids.get(edge.to),fromId=from.key,toId=to.key;
+   if(leg.mode==='transit'&&fromId!==toId&&ms>now+100*DAY)throw fail('TRANSIT_DATE_OUT_OF_RANGE');
+   firstDeparture=Math.min(firstDeparture,ms);
+   all.push({...edge,mode:leg.mode,dayId:d.dayId,date:d.date,zone:d.zone,fromId,toId,from,to,departureTime,ms,deadlineMs});
+   choices.push({dayId:d.dayId,transitionId:edge.transitionId,mode:leg.mode});
+  }
+ }
+ if(!all.length||all.length>ROUTE_REVIEW_LIMITS.transitions||all.filter(e=>e.fromId!==e.toId).length>ROUTE_REVIEW_LIMITS.requests)throw fail('ROUTE_REVIEW_BUDGET_EXCEEDED');
+ return {all,choices,firstDeparture,compareBlockedMode:selection.compareBlockedMode===true};
+}
+export function createRouteReviews({clock=Date.now,route=computeRoute}={}){
+ const refs=new Map(),active=new Set();
+ function prune(now){for(const [id,r] of refs)if(r.expiresAt<=now)refs.delete(id)}
+ return {
+  template:routeReviewTemplate,
+  async review(current,proposalId,proposal,selection,{env=process.env,fetcher=fetch}={}){
+   const started=clock(),template=routeReviewTemplate(current,proposal);
+   const {all,choices,firstDeparture,compareBlockedMode}=validateSelection(template,selection,started);
+   prune(started);
+   const key=hash([current.id,proposalId]);
+   if(active.has(key)||active.size>=ROUTE_REVIEW_LIMITS.maxConcurrent)throw fail('ROUTE_REVIEW_BUSY');
+   if(refs.size+active.size>=ROUTE_REVIEW_LIMITS.maxReviews)throw fail('ROUTE_REVIEW_CAPACITY');
+   active.add(key);
+   for(const [id,r] of refs)if(r.tripId===current.id&&r.proposalId===proposalId)refs.delete(id);
+   try{
+    const legs=[];let requests=0;
+    for(const e of all){
+     if(clock()>=firstDeparture||clock()-started>=ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)throw fail('ROUTE_REVIEW_EXPIRED');
+     let arrival=e.departure,status=e.from.point?'same_confirmed_point':'same_confirmed_place_id',durationMinutes=0,transit=null,bufferMinutes=0;
+     if(e.fromId!==e.toId){
+      requests++;
+      let result;
+      try{
+       result=await route({...(e.from.point?{originPoint:e.from.point}:{originPlaceId:e.from.placeId}),...(e.to.point?{destinationPoint:e.to.point}:{destinationPlaceId:e.to.placeId}),mode:e.mode,...(e.mode==='transit'?{departureTime:e.departureTime}:{})},{env,fetcher});
+       if(result?.status!=='provider_response'||result.source!=='Google Maps'||!int(result.durationMinutes,0,1440))throw fail('INVALID_ROUTE_RESULT');
+       // Transit requires real provider stop/timing evidence. Walking is an
+       // estimate checked against the user's exact window, not live traffic.
+       if(e.mode==='transit')transit=transitTimeline(result,e.departureTime,e);
+       durationMinutes=result.durationMinutes;bufferMinutes=ROUTE_REVIEW_LIMITS.bufferMinutes;
+       const arrivalMs=(transit?.arrivalMs??(e.ms+durationMinutes*MIN))+bufferMinutes*MIN;
+       arrival=e.departure+Math.ceil((arrivalMs-e.ms)/MIN);
+       if(arrivalMs>e.deadlineMs||arrival>e.deadline)throw fail('ROUTE_ARRIVAL_CONFLICT');
+       status='provider_estimate_reviewed';
+      }catch(error){
+       const code=codeOf(error);
+       let comparison;
+       if(compareBlockedMode&&code==='ROUTE_ARRIVAL_CONFLICT'){
+        const mode=e.mode==='walk'?'transit':'walk',option={mode,status:'not_checked',fitsWindow:false};
+        const comparisonAt=clock();
+        if(requests>=ROUTE_REVIEW_LIMITS.requests)option.reason='ROUTE_REVIEW_BUDGET_EXCEEDED';
+        else if(comparisonAt>=firstDeparture||comparisonAt-started>=ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)option.reason='ROUTE_REVIEW_EXPIRED';
+        else if(mode==='transit'&&e.ms>comparisonAt+100*DAY)option.reason='TRANSIT_DATE_OUT_OF_RANGE';
+        else {
+         requests++;
+         try{
+          const other=await route({...(e.from.point?{originPoint:e.from.point}:{originPlaceId:e.from.placeId}),...(e.to.point?{destinationPoint:e.to.point}:{destinationPlaceId:e.to.placeId}),mode,...(mode==='transit'?{departureTime:e.departureTime}:{})},{env,fetcher});
+          if(other?.status!=='provider_response'||other.source!=='Google Maps'||!int(other.durationMinutes,0,1440))throw fail('INVALID_ROUTE_RESULT');
+          if(clock()>=firstDeparture||clock()-started>=ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)throw fail('ROUTE_REVIEW_EXPIRED');
+          const timeline=mode==='transit'?transitTimeline(other,e.departureTime,e):null;
+          const arrivalMs=(timeline?.arrivalMs??(e.ms+other.durationMinutes*MIN))+ROUTE_REVIEW_LIMITS.bufferMinutes*MIN;
+          const alternativeArrival=e.departure+Math.ceil((arrivalMs-e.ms)/MIN);
+          Object.assign(option,{status:'provider_estimate',arrival:alternativeArrival,durationMinutes:other.durationMinutes,bufferMinutes:ROUTE_REVIEW_LIMITS.bufferMinutes,fitsWindow:arrivalMs<=e.deadlineMs&&alternativeArrival<=e.deadline,...(timeline?{transit:timeline}:{})});
+         }catch(otherError){option.status='unavailable';option.reason=codeOf(otherError)}
+        }
+        comparison={dayId:e.dayId,transitionId:e.transitionId,selectedMode:e.mode,departure:e.departure,deadline:e.deadline,selectedArrival:arrival,alternative:option,canApprove:false,note:'بديل لنفس المحطات والموعد فقط؛ اختر الوسيلة ثم أعد مراجعة الجدول. لا تغيير تلقائي.'};
+       }
+       return {status:'route_review_blocked',canApprove:false,requests,legs,issues:[{dayId:e.dayId,transitionId:e.transitionId,code}],...(code==='ROUTE_ARRIVAL_CONFLICT'&&e.mode==='walk'?{blockedLeg:{dayId:e.dayId,transitionId:e.transitionId,mode:e.mode,departure:e.departure,deadline:e.deadline,durationMinutes,bufferMinutes}}:{}),...(comparison?{modeComparison:comparison}:{})};
+      }
+     }
+     legs.push({dayId:e.dayId,transitionId:e.transitionId,mode:e.mode,status,departure:e.departure,arrival,deadline:e.deadline,durationMinutes,bufferMinutes,...(transit?{transit}:{})});
+    }
+    const now=clock(),expiresAt=Math.min(started+ROUTE_REVIEW_LIMITS.ttlMinutes*MIN,firstDeparture);
+    if(now>=expiresAt)throw fail('ROUTE_REVIEW_EXPIRED');
+    // Only a successful review creates a reference. No provider response,
+    // timings, coordinates or place IDs retained in the reference itself.
+    const reviewId=randomUUID();
+    for(const [id,r] of refs)if(r.tripId===current.id&&r.proposalId===proposalId)refs.delete(id);
+    refs.set(reviewId,{tripId:current.id,proposalId,revision:current.revision,fingerprint:template.fingerprint,expiresAt,choices});
+    return {status:'route_review_ready',canApprove:true,reviewId,expiresAt:new Date(expiresAt).toISOString(),requests,legs,note:'مراجعة تقديرات المزود للجدول المحدد، لا ضمان وصول أو تأكيد تشغيل أو حجز. لا تحفظ الاستجابة.'};
+   }finally{active.delete(key)}
+  },
+  approve(current,proposalId,proposal,reviewId,save){
+   const now=clock();prune(now);
+   if(active.has(hash([current.id,proposalId])))throw fail('ROUTE_REVIEW_BUSY');
+   const r=refs.get(reviewId);
+   if(!r||r.tripId!==current.id||r.proposalId!==proposalId||r.revision!==current.revision)throw fail('ROUTE_REVIEW_REQUIRED');
+   const {next,fingerprint}=checked(current,proposal);
+   if(r.fingerprint!==fingerprint)throw fail('ROUTE_REVIEW_REQUIRED');
+   if(current.revision>=Number.MAX_SAFE_INTEGER)throw fail('ROUTE_PROPOSAL_STALE');
+   // Never write provider estimates or stale legacy route evidence.
+   const approved={...structuredClone(next),revision:current.revision+1,routes:[]};
+   if(!save(approved,current.revision,r.choices,proposalId))throw fail('ROUTE_PROPOSAL_STALE');
+   refs.delete(reviewId);
+   return {trip:approved,status:'schedule_saved_after_route_review',routeEvidencePersisted:false,routeRecheckRequired:true,note:'حُفظ الجدول واختيار الوسائل، لا بيانات المزود. أعد مراجعة الانتقالات عند القراءة أو التغيير.'};
+  }
+ };
+}
+// Existing no-travel edits remain compatible. Cross-location approvals
+// must use server review, including any legacy verified route data.
+export function needsRouteReview(trip){
+ return trip.days.some(d=>new Set([d.startPlace,...d.activities.map(a=>a.place),d.endPlace]).size>1);
+}

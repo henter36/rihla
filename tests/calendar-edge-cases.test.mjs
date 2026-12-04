@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {closureDates,normalizeCalendar} from '../server/research-calendar.mjs';
+import {extractLocal} from '../server/research-local.mjs';
+import {normalizeActivities,buildPreview,verificationQueue} from '../server/research-plan.mjs';
+const input={destination:'Girona',startDate:'2027-01-01',endDate:'2027-01-03'};
+const p={basePlace:'Hotel',zone:'Europe/Madrid',mode:'walk',start:540,end:1200};
+const market='1) Market — Square — 2026-11-27 إلى 2027-01-05 ؛ Horari 10:30–21:00 (مع إغلاق/تغييرات أيام محددة: 24/31/2026 و05/01/2027 يغلق/ينتهي عند 19:00؛ مغلق 25،26/12 و01/01).\n\nوصف/ملاءمة: سوق. المدة المقترحة: زيارة 45–120 دقيقة.';
+const swap="2) Exchange — Square B — يُنظّم أيّام السبت (ساعات تقريبية 09:00–14:00).\n\nالمدة: 30–90 دقيقة.";
+const flower="3) Flowers — Street C — يقام كل أيام السبت؛ 09:00–14:00.\n\nالمدة: 30–60 دقيقة.";
+const segments=[market,swap,flower].map((excerpt,i)=>({id:'e'+(i+1),excerpt,url:'https://example.org/'+i,title:'Agenda'}));
+const cards=()=>normalizeActivities(extractLocal(segments),segments,input).cards;
+test('short closures resolve across explicit year boundary without treating early close as full closure',()=>{const r=closureDates(market,'2026-11-27','2027-01-05');assert.deepEqual(r.dates,['2026-12-25','2026-12-26','2027-01-01']);assert.ok(!r.dates.includes('2027-01-05'))});
+test('short dates without unique explicit season never infer a year',()=>{assert.deepEqual(closureDates('مغلق 01/01',null,null).dates,[]);assert.deepEqual(closureDates('مغلق 01/01','2026-01-01','2027-01-01').dates,[])});
+test('calendar preserves closure evidence and excludes New Year candidate while still blocking unresolved exceptions',()=>{const c=cards()[0];assert.deepEqual(c.calendar.eligibleDates,['2027-01-02','2027-01-03']);assert.ok(c.calendar.fieldEvidence.exclusions.includes('01/01'));assert.equal(c.calendar.exceptionCheckPending,true)});
+test('Arabic vocalized recurrence is understood without changing evidence or guessing hours',()=>{const c=cards()[1];assert.deepEqual(c.calendar.eligibleDates,['2027-01-02']);assert.equal(c.calendar.type,'weekly');assert.equal(c.calendar.openingStart,null);assert.ok(c.calendar.fieldEvidence.recurrence.includes('أيّام'))});
+test('verification queue distinguishes blocked candidates and tentative placements without claiming verification',()=>{const c=cards();const preview=buildPreview(c,input,p);const q=verificationQueue(c,preview);assert.equal(q.length,3);assert.equal(q[0].priority,'high');assert.ok(q[0].fields.includes('HOLIDAY_AND_CLOSURE_RULES'));assert.ok(q[1].fields.includes('OPENING_HOURS'));assert.equal(q[2].priority,'normal');assert.ok(q.every(x=>x.status==='pending'&&x.fields.includes('CURRENT_ORGANIZER_CONFIRMATION')));assert.equal(preview.canApprove,false)});

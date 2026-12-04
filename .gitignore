@@ -18,3 +18,10 @@ credentials.json
 service-account*.json
 backups/
 .DS_Store
+
+# Private, short-lived local research checkpoints
+.rihla-research/
+
+# Local generated native debug projects (review before committing)
+mobile/ios/
+mobile/android/

@@ -1,0 +1,158 @@
+import {randomUUID} from 'node:crypto';
+import {previewPrivateEdit} from './private-edits.mjs';
+import {replacementOptions,completionOptions} from './activity-replacement.mjs';
+import {summarizeItinerary} from './itinerary-planner.mjs';
+import {previewWalkingRepair,previewWalkingReorder} from './route-repair.mjs';
+// Local-development generation coordinator. Durable attempt IDs prevent
+// replay after a crash; draft contents and route references are ephemeral.
+import {normalizeGeneration,assembleItinerary,GENERATION_LIMITS} from './itinerary-planner.mjs';
+import {newJourneyState,runJourney,JOURNEY_BUDGET} from './research-journey.mjs';
+import {researchActivities} from './research-plan.mjs';
+import {enrichResearch} from './research-enrich.mjs';
+import {inspectSources} from './research-source-inspection.mjs';
+import {reconcileEvidence,unifiedResearch} from './research-unified.mjs';
+import {configuredIndexLookup} from './public-index.mjs';
+import {discover} from './providers.mjs';
+import {createRouteReviews} from './route-review.mjs';
+const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
+const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate}={}){
+ const drafts=new Map(),reviews=createRouteReviews({clock,...(route?{route}:{})});let busy=false;
+ const prune=()=>{for(const [id,d] of drafts)if(d.expiresAt<=clock())drafts.delete(id)};
+ const get=id=>{prune();if(!uuid(id))throw fail('GENERATION_ID_INVALID',400);const d=drafts.get(id);if(!d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);return d};
+ function recheck(d){
+  if(!recommendationGate||d.approved)return;
+  const ids=new Set(d.preview.trip.days.flatMap(day=>day.activities.filter(a=>!a.bookingKey&&a.provenance!=='user_added').map(a=>a.id)));
+  if(d.records.some(c=>ids.has(c.id)&&recommendationGate.research(c)==='excluded'))throw fail('GENERATION_RECOMMENDATION_REVIEW_REQUIRED');
+ }
+ // The model also exposes unscheduled candidate names and sources. Filter
+ // those at read time, without changing the reviewed trip or its revision.
+ function visiblePreview(d){
+  if(!recommendationGate||d.approved)return d.preview;
+  const visible=d.records.filter(c=>recommendationGate.research(c)!=='excluded');
+  if(visible.length===d.records.length)return d.preview;
+  const ids=new Set(visible.map(c=>c.id));
+  return summarizeItinerary(d.preview.trip,visible,d.preferences,d.preview.withheld.filter(w=>ids.has(w.activityId)));
+ }
+ const output=d=>({...visiblePreview(d),requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})});
+ // Only alternatives explicitly produced by the research reconciliation
+ // stage; never promote the withheld list or a private activity into a card.
+ function alternatives(d){
+  const scheduled=d.preview.trip.days.flatMap(day=>day.activities);
+  const ids=new Set(scheduled.map(a=>a.id));
+  const norm=x=>x.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+  const identities=new Set(scheduled.map(a=>JSON.stringify([norm(a.title),norm(a.place)])));
+  const days=new Set(d.preview.trip.days.map(day=>day.date));
+  const records=new Map(d.records.map(c=>[c.id,c]));
+  const cards=[],seen=new Set();
+  for(const a of d.alternatives){
+   const c=records.get(a?.activityId);
+   if(!c||a.status!=='conditional_alternative'||a.scheduleConfirmed!==false||ids.has(c.id)||seen.has(c.id)||a.name!==c.name||a.place!==c.place||c.sourceReview?.identityReviewRequired||c.sourceReview?.conflicts?.length||!Array.isArray(a.dates)||!Array.isArray(c.directCandidateDates)||!Array.isArray(c.issues)||!c.issues.includes(a.reason))continue;
+   if(identities.has(JSON.stringify([norm(c.name),norm(c.place)])))continue;
+   const dates=[...new Set(a.dates.filter(date=>days.has(date)&&c.directCandidateDates.includes(date)&&!c.sourceReview?.excludedDates?.includes(date)))].sort();
+   const sourceUrls=[...new Set((Array.isArray(c.fields)?c.fields:[]).map(f=>{
+    try{const u=new URL(f.url);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash?u.href:null}catch{return null}
+   }).filter(Boolean))].slice(0,12);
+   if(!dates.length||!sourceUrls.length||recommendationGate?.research(c)==='excluded')continue;
+   seen.add(c.id);cards.push({activityId:c.id,name:c.name,place:c.place,dates,reason:a.reason,sourceUrls,status:'conditional_alternative',scheduleConfirmed:false,availabilityConfirmed:false,canApprove:false});
+   if(cards.length>=6)break;
+  }
+  return {status:'conditional_alternatives',cards,canApprove:false,bookingExecuted:false,note:'بدائل بحثية مشروطة تحتاج تحققًا مستقلاً من الملاءمة والتوفر وساعات العمل والتنقل؛ لا تعديل للجدول أو الحجز.'};
+ }
+ const proposal=d=>({baseRevision:d.preview.trip.revision,next:d.preview.trip,issues:d.preview.issues,affected:d.preview.trip.days.map(x=>x.id)});
+ async function live(input){
+  const hosts=(env.RIHLA_GENERATION_HOSTS??'').split(',').map(s=>s.trim()).filter(Boolean);
+  const state=newJourneyState(input,hosts,clock());
+  const services={validate:x=>x,discover,extract:researchActivities,enrich:enrichResearch,inspect:inspectSources,reconcile:reconcileEvidence,supplement:unifiedResearch,lookupIndex:configuredIndexLookup(env)};
+  // The journey stage journal remains in memory; only attempt status is
+  // durable here. No raw search responses or stage bodies are written by API.
+  return runJourney(state,{services,save:()=>{},env,fetcher});
+ }
+ return {
+  async generate(raw){
+   if(!researcher&&env.RIHLA_GENERATION_ENABLED!=='1')throw fail('GENERATION_DISABLED',503);
+   const input=normalizeGeneration(raw,{now:clock()});prune();
+   const cached=drafts.get(input.requestId),normalized=JSON.stringify(input);
+   if(cached){if(cached.normalized!==normalized)throw fail('GENERATION_REQUEST_ID_REUSED');recheck(cached);return output(cached)}
+   if(busy||drafts.size>=GENERATION_LIMITS.maxDrafts)throw fail('GENERATION_BUSY',429);
+   // Claim atomically in SQLite before invoking any provider.
+   if(!store.claimGeneration(input.requestId,clock()))throw fail('GENERATION_ATTEMPT_ALREADY_RECORDED');
+   busy=true;
+   try{
+    const rawResult=await (researcher??live)(input.discoveryInput);
+    const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
+    const preview=assembleItinerary(input,result);
+    const d={requestId:input.requestId,normalized,preview,records:result.activities,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
+    store.finishGeneration(input.requestId,'draft_ready');drafts.set(input.requestId,d);return output(d);
+   }catch(e){store.finishGeneration(input.requestId,'blocked');throw e}
+   finally{busy=false}
+  },
+  read(id){const d=get(id);recheck(d);return output(d)},
+  alternatives(id){const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);return alternatives(d)},
+  editPreview(id,raw){
+   const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);
+   const records=recommendationGate?d.records.filter(c=>recommendationGate.research(c)!=='excluded'):d.records;
+   if(raw?.kind==='completion-options'||raw?.kind==='complete-day'){
+    const listing=raw.kind==='completion-options',keys=listing?['kind','baseRevision','dayId']:['kind','baseRevision','dayId','candidateId'];
+    if(raw.baseRevision!==d.preview.trip.revision||Object.keys(raw).length!==keys.length||Object.keys(raw).some(k=>!keys.includes(k))||typeof raw.dayId!=='string'||(!listing&&typeof raw.candidateId!=='string'))throw fail('EDIT_INPUT_INVALID',400);
+    const result=completionOptions(d.preview.trip,raw.dayId,records,d.preferences,{now:clock(),reserve:GENERATION_LIMITS.transferReserveMinutes,rest:GENERATION_LIMITS.restMinutes,fixedCandidateIds:d.fixedCandidateIds});
+    if(listing)return {...result,status:'completion_options',baseRevision:d.preview.trip.revision,options:result.options.map(({proposal,...card})=>card)};
+    const chosen=result.options.find(c=>c.candidateId===raw.candidateId);
+    if(!chosen)throw fail('EDIT_COMPLETION_UNAVAILABLE');
+    const editId=randomUUID(),{proposal,...candidate}=chosen;
+    d.pendingEdit={id:editId,proposal,candidateId:chosen.candidateId};
+    return {status:'completion_preview',editId,baseRevision:proposal.baseRevision,proposal,candidate,affectedDays:proposal.affected,canApprove:false,saved:false,routeReviewRequired:true,note:result.note};
+   }
+   if(raw?.kind==='replacement-options'||raw?.kind==='replace'){
+    const listing=raw.kind==='replacement-options',keys=listing?['kind','baseRevision','activityId']:['kind','baseRevision','activityId','candidateId'];
+    if(raw.baseRevision!==d.preview.trip.revision||Object.keys(raw).length!==keys.length||Object.keys(raw).some(k=>!keys.includes(k))||typeof raw.activityId!=='string'||(!listing&&typeof raw.candidateId!=='string'))throw fail('EDIT_INPUT_INVALID',400);
+    const result=replacementOptions(d.preview.trip,raw.activityId,records,d.preferences,{now:clock(),reserve:GENERATION_LIMITS.transferReserveMinutes,rest:GENERATION_LIMITS.restMinutes,fixedCandidateIds:d.fixedCandidateIds});
+    if(listing)return {...result,status:'replacement_options',baseRevision:d.preview.trip.revision,options:result.options.map(({proposal,...card})=>card)};
+    const chosen=result.options.find(c=>c.candidateId===raw.candidateId);
+    if(!chosen)throw fail('EDIT_REPLACEMENT_UNAVAILABLE');
+    const editId=randomUUID();
+    d.pendingEdit={id:editId,proposal:chosen.proposal,replacedId:raw.activityId,candidateId:chosen.candidateId};
+    const {proposal,...candidate}=chosen;
+    return {status:'replacement_preview',editId,baseRevision:proposal.baseRevision,proposal,replaced:result.replaced,candidate,affectedDays:proposal.affected,canApprove:false,saved:false,routeReviewRequired:true,note:result.note};
+   }
+   const preview=previewPrivateEdit(d.preview.trip,raw,{now:clock(),records,preferences:d.preferences});
+   if(preview.status!=='edit_preview')return preview;
+   const editId=randomUUID();d.pendingEdit={id:editId,proposal:preview.proposal};
+   return {...preview,editId};
+  },
+  editAccept(id,raw){
+   const d=get(id),pending=[d.pendingEdit,d.pendingRepair].find(p=>p?.id===raw?.editId);recheck(d);
+   if(d.approved||!raw||Object.keys(raw).length!==2||!uuid(raw.editId)||raw.baseRevision!==d.preview.trip.revision||pending?.id!==raw.editId||pending.proposal.baseRevision!==d.preview.trip.revision)throw fail('GENERATION_EDIT_STALE');
+   const trip={...pending.proposal.next,revision:d.preview.trip.revision+1};
+   const scheduled=new Set(trip.days.flatMap(day=>day.activities.map(a=>a.id)));
+   if(recommendationGate&&d.records.some(c=>scheduled.has(c.id)&&recommendationGate.research(c)==='excluded'))throw fail('GENERATION_RECOMMENDATION_REVIEW_REQUIRED');
+   const withheld=d.preview.withheld.filter(w=>!scheduled.has(w.activityId));
+   if(pending.replacedId&&d.records.some(c=>c.id===pending.replacedId))withheld.push({activityId:pending.replacedId,reason:'REPLACED_BY_TRAVELER'});
+   d.preview=summarizeItinerary(trip,d.records,d.preferences,withheld);
+   d.pendingEdit=null;d.pendingRepair=null;
+   return output(d);
+  },
+  template(id){const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');return reviews.template(d.preview.trip,proposal(d))},
+  async review(id,selection){
+   const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
+   const previous=d.preview;d.pendingRepair=null;
+   const r=await reviews.review(previous.trip,id,proposal(d),selection,{env,fetcher});
+   if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
+   if(d.approved||d.preview!==previous)throw fail('GENERATION_EDIT_STALE');
+   recheck(d);
+   const options={reserveMinutes:GENERATION_LIMITS.transferReserveMinutes,restMinutes:Math.max(GENERATION_LIMITS.restMinutes,d.preferences?.minGapMinutes??0)};
+   const repair=previewWalkingRepair(previous.trip,r,selection,options)??previewWalkingReorder(previous.trip,r,selection,options);
+   if(!repair)return r;
+   const editId=randomUUID();d.pendingRepair={id:editId,proposal:repair.proposal};
+   return {...r,repair:{...repair,editId}};
+  },
+  approve(id,raw){
+   const d=get(id);
+   if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);
+   if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==2||!uuid(raw.reviewId)||raw.acceptTentativeActivities!==true)throw fail('GENERATION_APPROVAL_REQUIRED',400);
+   const r=reviews.approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices)=>store.createGeneratedTrip(id,t,rev,choices));
+   d.approved=true;d.pendingEdit=null;d.pendingRepair=null;
+   return {...r,status:'itinerary_saved',bookingExecuted:false,availabilityConfirmed:false,note:'حفظ شخصي للجدول بعد مراجعة النقل؛ لا تأكيد نشاط أو حجز. لم تحفظ أدلة المزود، وأعد مراجعة المسار عند الاستخدام.'};
+  }
+ };
+}

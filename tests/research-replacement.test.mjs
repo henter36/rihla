@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {geoManifest} from '../server/research-geo.mjs';
+import {replanTemplate} from '../server/research-active-replan.mjs';
+import {replacementPlan,previewReplacement,discoverReplacement} from '../server/research-replacement.mjs';
+const now=Date.parse('2027-01-02T08:00:00Z'),date='2027-01-02';
+const visit=(id,start,extra={})=>({id,title:id,place:id,start,duration:30,earliest:540,latest:1200,...extra});
+const record=(extra={})=>({id:'museum',name:'Museum',place:'Museum',status:'tentative_review_window',issues:[],planningVisitMinutes:30,planningWindows:{[date]:{start:'09:00',end:'20:00'}},sourceReview:{eligibleDates:[date],excludedDates:[],conflicts:[]},...extra});
+function fixture(records=[record()]){
+ const saved={input:{destination:'City'},result:{preview:{trip:{id:'trip',revision:1,days:[{id:'d1',date,zone:'Europe/Madrid',mode:'walk',start:540,end:1200,startPlace:'Hotel',endPlace:'Hotel',activities:[visit('A',570),visit('B',660,{fixed:true})]}],routes:[]}},activities:records}};
+ const m=geoManifest(saved),selection={fingerprint:m.fingerprint,places:Object.fromEntries(m.places.map(p=>[p.slot,{placeId:p.label,confirmed:true}]))};
+ const state={...replanTemplate(saved,'d1'),capturedAt:new Date(now).toISOString(),readyAt:540,currentPlace:{label:'Current',placeId:'Current',confirmed:true}};
+ return {saved,state,selection};
+}
+const offline={now,env:{},fetcher:async()=>{throw Error('no network')}};
+const plan=f=>replacementPlan(f.saved,f.state,f.selection,'A',{now});
+const choice={id:'museum',name:'Museum',place:'Museum',placeId:'Museum',confirmed:true};
+const basic={status:'provider_response',source:'Google Maps',durationMinutes:10,distanceMeters:700};
+const run=(f,route=async()=>basic)=>previewReplacement(f.saved,f.state,f.selection,'A',choice,{...offline,route});
+test('reviewed unused candidate selected offline, original untouched',()=>{const f=fixture(),before=JSON.stringify(f);const r=plan(f);assert.equal(r.candidates[0].id,'museum');assert.equal(r.routeRequests,0);assert.equal(r.canApprove,false);assert.equal(JSON.stringify(f),before)});
+test('fixed target never replaced',()=>{const f=fixture();assert.throws(()=>replacementPlan(f.saved,f.state,f.selection,'B',{now}),{code:'PROTECTED_REPLACEMENT_TARGET'})});
+test('unknown duration, closed date and pending identity remain withheld',()=>{const f=fixture([record({planningVisitMinutes:null}),record({id:'c',sourceReview:{eligibleDates:[date],excludedDates:[date],conflicts:[]}}),record({id:'d',status:'pending'})]);const r=plan(f);assert.equal(r.candidates.length,0);assert.equal(r.withheld.length,3);assert.equal(r.additionalDiscoveryRecommended,true)});
+test('already planned identity cannot become replacement',()=>{const f=fixture([record({name:'B',place:'B'})]);assert.equal(plan(f).candidates.length,0)});
+test('long replacement cannot consume following fixed window',()=>{const r=plan(fixture([record({planningVisitMinutes:100})]));assert.ok(r.withheld[0].reasons.includes('INSUFFICIENT_TIME_WINDOW'))});
+test('unknown strict budget or age evidence blocks candidate',()=>{const f=fixture();f.saved.result.preview.activityPreferences={dailyAdmissionBudget:{currency:'EUR',amount:20},childAges:[3],requireAgeEvidence:true};const r=plan(f);assert.ok(r.withheld[0].reasons.includes('AGE_SUITABILITY_UNKNOWN'));assert.ok(r.withheld[0].reasons.includes('PARTY_ADMISSION_ESTIMATE_UNKNOWN'))});
+test('live replacement uses confirmed new place and preserves downstream fixed time',async()=>{const f=fixture(),before=JSON.stringify(f),calls=[];const r=await run(f,async x=>{calls.push(x);return basic});assert.equal(r.status,'replacement_route_preview');assert.equal(calls[0].originPlaceId,'Current');assert.equal(calls[0].destinationPlaceId,'Museum');assert.equal(r.routePreview.days[0].activities[1].proposedStart,660);assert.equal(JSON.stringify(f),before);assert.equal(r.canApprove,false)});
+test('late downstream arrival blocks replacement and stops routing',async()=>{const f=fixture();let n=0;const r=await run(f,async()=>({...basic,durationMinutes:++n===1?10:100}));assert.equal(r.status,'replacement_blocked');assert.equal(n,2);assert.ok(r.issues.some(i=>i.code==='FIXED_ARRIVAL_CONFLICT'))});
+test('explicit new place identity required before calls',async()=>{const f=fixture();await assert.rejects(previewReplacement(f.saved,f.state,f.selection,'A',{...choice,confirmed:false},{...offline,route:async()=>{throw Error('unexpected')}}),{code:'REPLACEMENT_PLACE_CONFIRMATION_REQUIRED'})});
+test('paid discovery not performed when saved candidate exists',async()=>{const f=fixture();const r=await discoverReplacement(f.saved,f.state,f.selection,'A',{...offline,discoverer:async()=>{throw Error('unexpected')}});assert.equal(r.discoveryAttempted,0);assert.equal(r.status,'saved_candidates_available')});
+test('one explicit discovery only; no current location disclosure or automatic promotion',async()=>{const f=fixture([]);let calls=0;const r=await discoverReplacement(f.saved,f.state,f.selection,'A',{...offline,discoverer:async(input,opts)=>{calls++;assert.equal(opts.profile,'supplement');assert.equal(input.destination,'City');assert.ok(!JSON.stringify(input).includes('Current'));return {}},segments:()=>[],extract:()=>({unparsed:[]}),normalize:()=>({cards:[{id:'activity-1',name:'New',place:'New'}]})});assert.equal(calls,1);assert.equal(r.discoveries[0].sourceReview.status,'not_reviewed');assert.equal(r.candidates.length,0);assert.equal(r.canApprove,false)});
+test('provider failure is explicit and never retried',async()=>{const f=fixture([]);let calls=0;const r=await discoverReplacement(f.saved,f.state,f.selection,'A',{...offline,discoverer:async()=>{calls++;throw Object.assign(Error('secret'),{code:'PROVIDER_ERROR'})}});assert.equal(calls,1);assert.equal(r.code,'PROVIDER_ERROR')});
