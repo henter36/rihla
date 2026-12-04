@@ -2,10 +2,11 @@
 // server authentication, not supplied by a traveler. No legacy migration here.
 import {DatabaseSync} from 'node:sqlite';
 import {makeTripRecord,readTripRecord,projectTrip,appendTripNote} from './trip-model.mjs';
+import {recordSupportApproval} from './support-approval.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const validOwner=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
 
-export function openOwnedStore(path,{ownerId}={}){
+export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
  if(!validOwner(ownerId))throw fail('OWNED_STORE_IDENTITY_REQUIRED');
  const db=new DatabaseSync(path);
  try{
@@ -77,9 +78,15 @@ export function openOwnedStore(path,{ownerId}={}){
    if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
    return write(recordFor(t,r.notes),rev);
   },
-  saveRouteReviewed:(t,rev,choices)=>{
-   const r=getRecord(t.id);if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
-   return write(recordFor(t,r.notes,choices),rev);
+  saveRouteReviewed:(t,rev,choices,proposalId)=>{
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    const r=getRecord(t.id);
+    if(!r||r.trip.revision!==rev||t.revision!==rev+1){db.exec('ROLLBACK');return false}
+    if(!write(recordFor(t,r.notes,choices),rev)){db.exec('ROLLBACK');return false}
+    recordSupportApproval(db,{ownerId,tripId:t.id,proposalId,baseRevision:rev,appliedRevision:t.revision,at:clock()});
+    db.exec('COMMIT');return true;
+   }catch(e){db.exec('ROLLBACK');throw e}
   },
   saveActiveReviewed:(t,rev,dayId,choices)=>{
    const r=getRecord(t.id);if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
