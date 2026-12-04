@@ -84,7 +84,23 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
  // Restore origin for pre-upgrade pending handoffs from the existing audit.
  try{db.exec("INSERT OR IGNORE INTO public_recommendation_drafts(draft_id) SELECT d.id FROM public_index_drafts d JOIN public_index_review_audit a ON a.draft_id=d.id WHERE a.action='staged' AND a.reason='recommendation_review_pending'")}catch(e){db.close();throw e}
  function current(){const n=nowFn();if(!clock(n))throw fail('INDEX_CLOCK_INVALID');return n}
- function transaction(fn){db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}}
+ // A short, bounded wait with jitter reduces starvation under competing
+ // connections. Retry lock acquisition only: never replay a write callback.
+ const sleeper=new Int32Array(new SharedArrayBuffer(4));
+ db.exec('PRAGMA busy_timeout=150');
+ function transaction(fn){
+  const deadline=performance.now()+10000;
+  for(;;){
+   try{db.exec('BEGIN IMMEDIATE');break}catch(e){
+    const busy=Number.isInteger(e.errcode)&&[5,6].includes(e.errcode&255)||e.code==='SQLITE_BUSY'||e.code==='SQLITE_LOCKED'||e.code==='ERR_SQLITE_ERROR'&&/database is (?:locked|busy)/i.test(e.message);
+    if(!busy)throw e;
+    const remaining=deadline-performance.now();
+    if(remaining<=0)throw fail('INDEX_BUSY');
+    Atomics.wait(sleeper,0,0,Math.min(remaining,10+Math.random()*40));
+   }
+  }
+  try{const r=fn();db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}
+ }
  // Index expiry and foreign-key cascades; rights checks remain live.
  try{db.exec("CREATE INDEX IF NOT EXISTS public_index_expiry ON public_index_items(expires_at); CREATE INDEX IF NOT EXISTS public_index_policy ON public_index_items(policy_id,policy_fingerprint); CREATE INDEX IF NOT EXISTS public_index_parent ON public_index_items(parent); CREATE INDEX IF NOT EXISTS public_drafts_expiry ON public_index_drafts(expires_at); CREATE INDEX IF NOT EXISTS public_drafts_policy ON public_index_drafts(policy_id,policy_fingerprint); CREATE INDEX IF NOT EXISTS public_drafts_parent ON public_index_drafts(parent); CREATE INDEX IF NOT EXISTS public_review_audit_at ON public_index_review_audit(at);")}catch(e){db.close();throw e}
  function purge(now){
