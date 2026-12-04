@@ -1,3 +1,4 @@
+import {discoveryBrief} from './research-discovery-brief.mjs';
 import {validateSourceRegistry,discoverySourceHints,journeySourceCoverage} from './research-source-coverage.mjs';
 // One bounded workflow for a new trip. Dependency injection keeps tests offline.
 export const JOURNEY_BUDGET=Object.freeze({providerRequests:4,toolCalls:34,outputTokens:59000,sourceRequests:12,notFinancialCap:true});
@@ -41,7 +42,12 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
    await persist();throw e;
   }
  }
- const paid=(id,body,profile)=>stage('provider:'+id,()=>discover(state.sourceRegistry&&profile!=='review'?{...body,sourceDiscoveryPlan:discoverySourceHints(state.sourceRegistry,input.destination,journeySourceCoverage(state))}:body,{env,fetcher,profile}));
+ const paid=(id,body,profile)=>stage('provider:'+id,()=>{
+  if(profile==='review')return discover(body,{env,fetcher,profile});
+  const prior=state.stages.review_primary?.value?.cards??state.stages.extract_local?.value?.cards??[];
+  const brief=discoveryBrief(input,{...(profile==='supplement'?{uncoveredDates:body.uncoveredDates,cards:prior}:{})});
+  return discover({...body,discoveryBrief:brief,...(state.sourceRegistry?{sourceDiscoveryPlan:discoverySourceHints(state.sourceRegistry,input.destination,journeySourceCoverage(state))}:{})},{env,fetcher,profile});
+ });
  const hosts=new Set(state.hosts);
  state.status='running';await persist();
  try{
