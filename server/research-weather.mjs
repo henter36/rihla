@@ -1,4 +1,4 @@
-import {reserveProviderAttempt} from './provider-usage.mjs';
+import {meterProviderCall} from './provider-meter.mjs';
 // Weather forecast adapter, intentionally transient. Forecast thresholds
 // are planning heuristics, not official alerts, closure or safety advice.
 import {localInstant} from './research-transport.mjs';
@@ -64,12 +64,13 @@ export async function googleWeatherPage(input,{env=process.env,fetcher=fetch}={}
  if(!n(input.latitude,-90,90)||!n(input.longitude,-180,180)||!Number.isInteger(input.hours)||input.hours<1||input.hours>WEATHER_BUDGET.hours||input.pageToken!==undefined&&(!text(input.pageToken)||input.pageToken.length>500))throw fail('INVALID_WEATHER_REQUEST');
  const params={'key':key,'location.latitude':input.latitude,'location.longitude':input.longitude,hours:input.hours,pageSize:WEATHER_BUDGET.pageSize,unitsSystem:'METRIC',languageCode:'en',...(input.pageToken?{pageToken:input.pageToken}:{})};
  const url='https://weather.googleapis.com/v1/forecast/hours:lookup?'+Object.entries(params).map(([k,v])=>encodeURIComponent(k)+'='+encodeURIComponent(v)).join('&');
- reserveProviderAttempt('weather','hourly_forecast',{env,fetcher});
+ return meterProviderCall('weather','hourly_forecast',{env,fetcher,descriptor:url},async()=>{
  let r;try{r=await fetcher(url,{method:'GET',redirect:'error',signal:AbortSignal.timeout(15000),headers:{Accept:'application/json'}});}catch{throw fail('WEATHER_CONNECTION_FAILED');}
  if(!r.ok)throw fail(r.status===403?'WEATHER_ACCESS_DENIED':r.status===429?'WEATHER_QUOTA_LIMIT':'WEATHER_HTTP_ERROR');
  let raw;try{raw=await r.json();}catch{throw fail('WEATHER_RESPONSE_INVALID');}
  if(!Array.isArray(raw?.forecastHours)||raw.forecastHours.length>WEATHER_BUDGET.pageSize||raw.nextPageToken!==undefined&&typeof raw.nextPageToken!=='string')throw fail('WEATHER_RESPONSE_INVALID');
  return raw;
+ });
 }
 export function parseWeatherHour(h){
  const start=stamp(h?.interval?.startTime),end=stamp(h?.interval?.endTime);
