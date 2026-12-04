@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {previewPrivateEdit} from './private-edits.mjs';
-import {replacementOptions} from './activity-replacement.mjs';
+import {replacementOptions,completionOptions} from './activity-replacement.mjs';
 import {summarizeItinerary} from './itinerary-planner.mjs';
 import {previewWalkingRepair,previewWalkingReorder} from './route-repair.mjs';
 // Local-development generation coordinator. Durable attempt IDs prevent
@@ -82,7 +82,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
     const rawResult=await (researcher??live)(input.discoveryInput);
     const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
     const preview=assembleItinerary(input,result);
-    const d={requestId:input.requestId,normalized,preview,records:result.activities,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
+    const d={requestId:input.requestId,normalized,preview,records:result.activities,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
     store.finishGeneration(input.requestId,'draft_ready');drafts.set(input.requestId,d);return output(d);
    }catch(e){store.finishGeneration(input.requestId,'blocked');throw e}
    finally{busy=false}
@@ -92,10 +92,21 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   editPreview(id,raw){
    const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);
    const records=recommendationGate?d.records.filter(c=>recommendationGate.research(c)!=='excluded'):d.records;
+   if(raw?.kind==='completion-options'||raw?.kind==='complete-day'){
+    const listing=raw.kind==='completion-options',keys=listing?['kind','baseRevision','dayId']:['kind','baseRevision','dayId','candidateId'];
+    if(raw.baseRevision!==d.preview.trip.revision||Object.keys(raw).length!==keys.length||Object.keys(raw).some(k=>!keys.includes(k))||typeof raw.dayId!=='string'||(!listing&&typeof raw.candidateId!=='string'))throw fail('EDIT_INPUT_INVALID',400);
+    const result=completionOptions(d.preview.trip,raw.dayId,records,d.preferences,{now:clock(),reserve:GENERATION_LIMITS.transferReserveMinutes,rest:GENERATION_LIMITS.restMinutes,fixedCandidateIds:d.fixedCandidateIds});
+    if(listing)return {...result,status:'completion_options',baseRevision:d.preview.trip.revision,options:result.options.map(({proposal,...card})=>card)};
+    const chosen=result.options.find(c=>c.candidateId===raw.candidateId);
+    if(!chosen)throw fail('EDIT_COMPLETION_UNAVAILABLE');
+    const editId=randomUUID(),{proposal,...candidate}=chosen;
+    d.pendingEdit={id:editId,proposal,candidateId:chosen.candidateId};
+    return {status:'completion_preview',editId,baseRevision:proposal.baseRevision,proposal,candidate,affectedDays:proposal.affected,canApprove:false,saved:false,routeReviewRequired:true,note:result.note};
+   }
    if(raw?.kind==='replacement-options'||raw?.kind==='replace'){
     const listing=raw.kind==='replacement-options',keys=listing?['kind','baseRevision','activityId']:['kind','baseRevision','activityId','candidateId'];
     if(raw.baseRevision!==d.preview.trip.revision||Object.keys(raw).length!==keys.length||Object.keys(raw).some(k=>!keys.includes(k))||typeof raw.activityId!=='string'||(!listing&&typeof raw.candidateId!=='string'))throw fail('EDIT_INPUT_INVALID',400);
-    const result=replacementOptions(d.preview.trip,raw.activityId,records,d.preferences,{now:clock(),reserve:GENERATION_LIMITS.transferReserveMinutes,rest:GENERATION_LIMITS.restMinutes});
+    const result=replacementOptions(d.preview.trip,raw.activityId,records,d.preferences,{now:clock(),reserve:GENERATION_LIMITS.transferReserveMinutes,rest:GENERATION_LIMITS.restMinutes,fixedCandidateIds:d.fixedCandidateIds});
     if(listing)return {...result,status:'replacement_options',baseRevision:d.preview.trip.revision,options:result.options.map(({proposal,...card})=>card)};
     const chosen=result.options.find(c=>c.candidateId===raw.candidateId);
     if(!chosen)throw fail('EDIT_REPLACEMENT_UNAVAILABLE');
