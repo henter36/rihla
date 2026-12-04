@@ -7,6 +7,7 @@ import {SUPPORT_MAX_DURATION_MS,authorizeSchedule} from './schedule-access.mjs';
 import {readTripRecord,projectTrip,makeTripRecord} from './trip-model.mjs';
 import {createRouteReviews} from './route-review.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
+import {diagnoseSupportSchedule} from './support-diagnostics.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
 const role=(p,r)=>id(p?.id)&&Array.isArray(p.roles)&&p.roles.includes(r);
@@ -120,6 +121,56 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff,route}={}){
   if(preview.status!=='edit_preview'||!preview.proposal?.requiresRouteReview)throw fail('SUPPORT_REPAIR_BLOCKED');
   return {proposal:preview.proposal,beforeStart:item.start,afterStart:input.kind==='move'?input.start:null};
  };
+ const readSupportSchedule=(principal,caseId,purpose='read_schedule')=>{
+   if(!id(principal?.id)||!id(caseId))throw fail('SUPPORT_FORBIDDEN');
+   const n=now();
+   const result=tx(()=>{
+    const r=effective(get(caseId),n);
+    // Resolve current staff status on every read, not from a cached grant or
+    // caller-supplied role. Do not let the owner shortcut authorize this route.
+    const staff=typeof lookupStaff==='function'?lookupStaff(principal.id):null;
+    const activeStaff=role(principal,'support')&&staff?.id===principal.id&&staff.enabled===true&&role(staff,'support');
+    const actor={id:principal.id,roles:activeStaff?['support']:[]};
+    const writeAudit=e=>{
+     db.prepare('INSERT INTO support_access_audit(case_id,actor_id,trip_id,action,outcome,reason,at) VALUES(?,?,?,?,?,?,?)')
+      .run(caseId,principal.id,e.tripId,purpose,e.outcome,e.reason,n);
+     return true;
+    };
+    // Unknown case and wrong role are denied without loading trip content.
+    const grant=view(r),trip=r?{id:r.trip_id,ownerId:r.owner_id}:null;
+    if(!r||!activeStaff){
+     writeAudit({tripId:r?.trip_id??null,action:'read_schedule',outcome:'denied',reason:!r?'case_unavailable':'role_required'});
+     return {denied:true};
+    }
+    const decision=authorizeSchedule({principal:actor,trip,grant,action:'read_schedule',now:n,writeAudit});
+    if(!decision.allowed){
+     if(decision.reason==='audit_unavailable')throw fail('SUPPORT_AUDIT_UNAVAILABLE');
+     return {denied:true};
+    }
+    const row=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?').get(r.owner_id,r.trip_id);
+    if(!row)throw fail('SUPPORT_TRIP_NOT_FOUND');
+    const record=readTripRecord(JSON.parse(row.body));
+    if(record.trip.id!==row.id||record.trip.revision!==row.revision)throw fail('TRIP_RECORD_MISMATCH');
+    const model=projectTrip(record);
+    // Strict allowlist. Schedule titles are user-entered and may themselves
+    // contain personal text; the grant must explicitly cover schedule content.
+    // Exclude raw place strings (may be private addresses), notes, booking
+    // references, origin/destination addresses, raw routes and source payloads.
+    const days=model.days.map((d,dayIndex)=>{
+     const dayId='day-'+(dayIndex+1),items=d.items.filter(i=>i.kind!=='note');
+     const aliases=new Map(items.map((i,index)=>[i.id,dayId+'-item-'+(index+1)]));
+     const alias=x=>x==='$start'?dayId+'-start':x==='$end'?dayId+'-end':aliases.get(x)??null;
+     return {id:dayId,date:d.date,zone:d.zone,start:d.start,end:d.end,mode:d.mode,
+      items:items.map(i=>i.kind==='transition'?
+       {id:alias(i.id),kind:i.kind,fromItemId:alias(i.fromItemId),toItemId:alias(i.toItemId),mode:i.mode,earliestDeparture:i.earliestDeparture,arrivalDeadline:i.arrivalDeadline,status:i.status,verified:i.verified}:
+       {id:alias(i.id),kind:i.kind,title:i.title,start:i.start,duration:i.duration,earliest:i.earliest,latest:i.latest,protected:i.protected,completed:i.completed,fixed:i.fixed,status:i.status,availabilityConfirmed:i.availabilityConfirmed})};
+    });
+    return {caseId,tripId:model.id,revision:model.revision,days,readOnly:true,placesRedacted:true};
+   });
+   // Throw only AFTER the denial audit has committed.
+   if(result.denied)throw fail('SUPPORT_FORBIDDEN');
+   return result;
+ };
  return Object.freeze({
   request(principal,{tripId,category,allowProposal=false,duration=SUPPORT_MAX_DURATION_MS}={}){
    if(!role(principal,'traveler'))throw fail('SUPPORT_FORBIDDEN');
@@ -182,55 +233,10 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff,route}={}){
     return {...view(get(caseId)),auditStatus};
    });
   },
-  readSchedule(principal,caseId){
-   if(!id(principal?.id)||!id(caseId))throw fail('SUPPORT_FORBIDDEN');
-   const n=now();
-   const result=tx(()=>{
-    const r=effective(get(caseId),n);
-    // Resolve current staff status on every read, not from a cached grant or
-    // caller-supplied role. Do not let the owner shortcut authorize this route.
-    const staff=typeof lookupStaff==='function'?lookupStaff(principal.id):null;
-    const activeStaff=role(principal,'support')&&staff?.id===principal.id&&staff.enabled===true&&role(staff,'support');
-    const actor={id:principal.id,roles:activeStaff?['support']:[]};
-    const writeAudit=e=>{
-     db.prepare('INSERT INTO support_access_audit(case_id,actor_id,trip_id,action,outcome,reason,at) VALUES(?,?,?,?,?,?,?)')
-      .run(caseId,principal.id,e.tripId,e.action,e.outcome,e.reason,n);
-     return true;
-    };
-    // Unknown case and wrong role are denied without loading trip content.
-    const grant=view(r),trip=r?{id:r.trip_id,ownerId:r.owner_id}:null;
-    if(!r||!activeStaff){
-     writeAudit({tripId:r?.trip_id??null,action:'read_schedule',outcome:'denied',reason:!r?'case_unavailable':'role_required'});
-     return {denied:true};
-    }
-    const decision=authorizeSchedule({principal:actor,trip,grant,action:'read_schedule',now:n,writeAudit});
-    if(!decision.allowed){
-     if(decision.reason==='audit_unavailable')throw fail('SUPPORT_AUDIT_UNAVAILABLE');
-     return {denied:true};
-    }
-    const row=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?').get(r.owner_id,r.trip_id);
-    if(!row)throw fail('SUPPORT_TRIP_NOT_FOUND');
-    const record=readTripRecord(JSON.parse(row.body));
-    if(record.trip.id!==row.id||record.trip.revision!==row.revision)throw fail('TRIP_RECORD_MISMATCH');
-    const model=projectTrip(record);
-    // Strict allowlist. Schedule titles are user-entered and may themselves
-    // contain personal text; the grant must explicitly cover schedule content.
-    // Exclude raw place strings (may be private addresses), notes, booking
-    // references, origin/destination addresses, raw routes and source payloads.
-    const days=model.days.map((d,dayIndex)=>{
-     const dayId='day-'+(dayIndex+1),items=d.items.filter(i=>i.kind!=='note');
-     const aliases=new Map(items.map((i,index)=>[i.id,dayId+'-item-'+(index+1)]));
-     const alias=x=>x==='$start'?dayId+'-start':x==='$end'?dayId+'-end':aliases.get(x)??null;
-     return {id:dayId,date:d.date,zone:d.zone,start:d.start,end:d.end,mode:d.mode,
-      items:items.map(i=>i.kind==='transition'?
-       {id:alias(i.id),kind:i.kind,fromItemId:alias(i.fromItemId),toItemId:alias(i.toItemId),mode:i.mode,earliestDeparture:i.earliestDeparture,arrivalDeadline:i.arrivalDeadline,status:i.status,verified:i.verified}:
-       {id:alias(i.id),kind:i.kind,title:i.title,start:i.start,duration:i.duration,earliest:i.earliest,latest:i.latest,protected:i.protected,completed:i.completed,fixed:i.fixed,status:i.status,availabilityConfirmed:i.availabilityConfirmed})};
-    });
-    return {caseId,tripId:model.id,revision:model.revision,days,readOnly:true,placesRedacted:true};
-   });
-   // Throw only AFTER the denial audit has committed.
-   if(result.denied)throw fail('SUPPORT_FORBIDDEN');
-   return result;
+  readSchedule(principal,caseId){return readSupportSchedule(principal,caseId)},
+  diagnoseSchedule(principal,caseId){
+   const schedule=readSupportSchedule(principal,caseId,'diagnose_schedule');
+   return diagnoseSupportSchedule(schedule);
   },
   proposeRepair(principal,caseId,input){
    if(!id(principal?.id)||!id(caseId))throw fail('SUPPORT_FORBIDDEN');
