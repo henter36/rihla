@@ -13,7 +13,7 @@ export function journeySummary(state){
  const paid=stages.filter(s=>s.name.startsWith('provider:')).length;
  const sourceRequests=['inspect_primary','inspect_supplement'].reduce((n,k)=>n+(state.stages?.[k]?.value?.sourceRequests??0),0);
  const result=state.result,sourceCoverage=journeySourceCoverage(state);
- return {status:state.status,canApprove:false,budget:JOURNEY_BUDGET,providerRequestsAttempted:paid,sourceRequests,stages,summary:result?.summary??null,coverage:result?.preview?.coverageQuality??null,...(sourceCoverage?{sourceCoverage}:{}),activities:result?.activities?.map(a=>({id:a.id,name:a.name,place:a.place,status:a.status,issues:a.issues,missing:a.missing,directEvidenceCount:a.directEvidenceCount}))??[],alternatives:result?.alternatives??[],note:'مسودة غير معتمدة؛ لا ضمان للتوفر أو المسار أو الحجز. عدد الطلبات يشمل المحاولات المسجلة وليس فاتورة المزود.'};
+ return {status:state.status,canApprove:false,budget:JOURNEY_BUDGET,providerRequestsAttempted:paid,sourceRequests,stages,summary:result?.summary??null,coverage:result?.preview?.coverageQuality??null,...(state.indexLookup?{indexLookup:state.indexLookup}:{}),...(sourceCoverage?{sourceCoverage}:{}),activities:result?.activities?.map(a=>({id:a.id,name:a.name,place:a.place,status:a.status,issues:a.issues,missing:a.missing,directEvidenceCount:a.directEvidenceCount}))??[],alternatives:result?.alternatives??[],note:'مسودة غير معتمدة؛ لا ضمان للتوفر أو المسار أو الحجز. عدد الطلبات يشمل المحاولات المسجلة وليس فاتورة المزود.'};
 }
 export async function runJourney(state,{services,save,env,fetcher}={}){
  if(state?.version!==1||!cleanHosts(state.hosts)||!state.stages||typeof save!=='function'||!services)throw fail('INVALID_JOURNEY_STATE');
@@ -45,7 +45,17 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
  const hosts=new Set(state.hosts);
  state.status='running';await persist();
  try{
-  const report=await paid('discovery',input,'discovery');
+  let initial=input;
+  if(!state.stages['provider:discovery']&&typeof services.lookupIndex==='function'){
+   try{
+    const index=await services.lookupIndex(input);
+    if(index?.status!=='index_examined'||!Array.isArray(index.hints)||!Array.isArray(index.venues)||!Array.isArray(index.sessions))throw fail('INDEX_RESULT_INVALID');
+    state.indexLookup={status:'examined',venueCount:index.venues.length,sessionCount:index.sessions.length,hintsSent:index.hints.length,externalDiscoveryRequired:true};
+    initial={...input,sourceHints:index.hints.map(h=>h.sourceUrl),indexVenueHints:index.hints};
+   }catch(e){state.indexLookup={status:'unavailable',code:codeOf(e),externalDiscoveryRequired:true};}
+   await persist();
+  }
+  const report=await paid('discovery',initial,'discovery');
   const baseline=await stage('extract_local',()=>extract(input,{env,fetcher,reuseReport:report,localOnly:true}));
   const primary=await stage('review_primary',()=>enrich(input,baseline,{env,fetcher,allowSupplement:false,discoverer:(b,o)=>{
    if(o.profile!=='review')throw fail('UNEXPECTED_PROVIDER_PROFILE');

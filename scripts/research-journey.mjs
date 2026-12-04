@@ -1,3 +1,4 @@
+import {configuredIndexLookup} from '../server/public-index.mjs';
 import {validateSourceRegistry} from '../server/research-source-coverage.mjs';
 import { mkdirSync,readFileSync,writeFileSync,renameSync,openSync,closeSync,unlinkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +13,7 @@ const [flag,id,...args]=process.argv.slice(2);
 const dir='.rihla-research/journeys';
 const usage='Usage: npm run research:journey -- --new-live ID DESTINATION START END ZONE BASE MODE HOST1,HOST2 PREFERENCES | --resume-live ID | --show ID';
 const validate=b=>{const x=research(b),p=planningInput(b.planning);assert(p&&(Date.parse(x.endDate)-Date.parse(x.startDate))/86400000<45,'Invalid planning window');return {...x,planning:p}};
-const services={validate,discover,extract:researchActivities,enrich:enrichResearch,inspect:inspectSources,reconcile:reconcileEvidence,supplement:unifiedResearch};
+const services={validate,discover,extract:researchActivities,enrich:enrichResearch,inspect:inspectSources,reconcile:reconcileEvidence,supplement:unifiedResearch,lookupIndex:configuredIndexLookup()};
 if(!['--new-live','--resume-live','--show'].includes(flag)||!/^[a-zA-Z0-9_-]{1,64}$/.test(id??'')||(flag!=='--new-live'&&args.length)){
  console.error(usage);process.exitCode=2;
 }else{
