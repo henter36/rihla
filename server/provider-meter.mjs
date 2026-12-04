@@ -1,3 +1,4 @@
+import {observeProvider} from './operations.mjs';
 // Only in-flight duplicate suppression. Never cache or share provider data.
 import {dailyLimit,openUsageLedger,usagePath} from './provider-usage.mjs';
 const fail=code=>Object.assign(Error(code),{code});
@@ -23,7 +24,10 @@ export function reportedOpenAIUsage(raw,rates,operation){
   ?((inputTokens-cachedTokens)*rates.inputUsdPerMillion+cachedTokens*rates.cachedUsdPerMillion+outputTokens*rates.outputUsdPerMillion)/1000000+searchCalls*rates.searchUsdPerCall:null;
  return {inputTokens,cachedTokens,outputTokens,reasoningTokens,searchCalls,estimatedUsd};
 }
-export async function meterProviderCall(provider,operation,{env=process.env,fetcher=fetch,ledger,descriptor,model,clock=Date.now}={},invoke){
+export async function meterProviderCall(provider,operation,options={},invoke){
+ return observeProvider(provider,operation,options,()=>metered(provider,operation,options,invoke));
+}
+async function metered(provider,operation,{env=process.env,fetcher=fetch,ledger,descriptor,model,clock=Date.now}={},invoke){
  // Test transports are never metered unless a ledger is explicitly injected.
  if(!ledger&&fetcher!==globalThis.fetch)return invoke();
  if(typeof descriptor!=='string'||!descriptor||descriptor.length>4000000)throw fail('USAGE_DESCRIPTOR_INVALID');
