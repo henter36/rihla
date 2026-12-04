@@ -14,10 +14,15 @@ import {discover} from './providers.mjs';
 import {createRouteReviews} from './route-review.mjs';
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate}={}){
  const drafts=new Map(),reviews=createRouteReviews({clock,...(route?{route}:{})});let busy=false;
  const prune=()=>{for(const [id,d] of drafts)if(d.expiresAt<=clock())drafts.delete(id)};
  const get=id=>{prune();if(!uuid(id))throw fail('GENERATION_ID_INVALID',400);const d=drafts.get(id);if(!d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);return d};
+ function recheck(d){
+  if(!recommendationGate||d.approved)return;
+  const ids=new Set(d.preview.trip.days.flatMap(day=>day.activities.filter(a=>!a.bookingKey&&a.provenance!=='user_added').map(a=>a.id)));
+  if(d.records.some(c=>ids.has(c.id)&&recommendationGate.research(c)==='excluded'))throw fail('GENERATION_RECOMMENDATION_REVIEW_REQUIRED');
+ }
  const output=d=>({...d.preview,requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})});
  // Only alternatives explicitly produced by the research reconciliation
  // stage; never promote the withheld list or a private activity into a card.
@@ -37,7 +42,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    const sourceUrls=[...new Set((Array.isArray(c.fields)?c.fields:[]).map(f=>{
     try{const u=new URL(f.url);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash?u.href:null}catch{return null}
    }).filter(Boolean))].slice(0,12);
-   if(!dates.length||!sourceUrls.length)continue;
+   if(!dates.length||!sourceUrls.length||recommendationGate?.research(c)==='excluded')continue;
    seen.add(c.id);cards.push({activityId:c.id,name:c.name,place:c.place,dates,reason:a.reason,sourceUrls,status:'conditional_alternative',scheduleConfirmed:false,availabilityConfirmed:false,canApprove:false});
    if(cards.length>=6)break;
   }
@@ -57,41 +62,42 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(!researcher&&env.RIHLA_GENERATION_ENABLED!=='1')throw fail('GENERATION_DISABLED',503);
    const input=normalizeGeneration(raw,{now:clock()});prune();
    const cached=drafts.get(input.requestId),normalized=JSON.stringify(input);
-   if(cached){if(cached.normalized!==normalized)throw fail('GENERATION_REQUEST_ID_REUSED');return output(cached)}
+   if(cached){if(cached.normalized!==normalized)throw fail('GENERATION_REQUEST_ID_REUSED');recheck(cached);return output(cached)}
    if(busy||drafts.size>=GENERATION_LIMITS.maxDrafts)throw fail('GENERATION_BUSY',429);
    // Claim atomically in SQLite before invoking any provider.
    if(!store.claimGeneration(input.requestId,clock()))throw fail('GENERATION_ATTEMPT_ALREADY_RECORDED');
    busy=true;
    try{
-    const result=await (researcher??live)(input.discoveryInput);
+    const rawResult=await (researcher??live)(input.discoveryInput);
+    const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
     const preview=assembleItinerary(input,result);
     const d={requestId:input.requestId,normalized,preview,records:result.activities,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],preferences:input.preferences,pendingEdit:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
     store.finishGeneration(input.requestId,'draft_ready');drafts.set(input.requestId,d);return output(d);
    }catch(e){store.finishGeneration(input.requestId,'blocked');throw e}
    finally{busy=false}
   },
-  read(id){return output(get(id))},
-  alternatives(id){const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');return alternatives(d)},
+  read(id){const d=get(id);recheck(d);return output(d)},
+  alternatives(id){const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);return alternatives(d)},
   editPreview(id,raw){
-   const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');
+   const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);
    const preview=previewPrivateEdit(d.preview.trip,raw,{now:clock(),records:d.records,preferences:d.preferences});
    if(preview.status!=='edit_preview')return preview;
    const editId=randomUUID();d.pendingEdit={id:editId,proposal:preview.proposal};
    return {...preview,editId};
   },
   editAccept(id,raw){
-   const d=get(id),pending=d.pendingEdit;
+   const d=get(id),pending=d.pendingEdit;recheck(d);
    if(d.approved||!raw||Object.keys(raw).length!==2||!uuid(raw.editId)||raw.baseRevision!==d.preview.trip.revision||pending?.id!==raw.editId||pending.proposal.baseRevision!==d.preview.trip.revision)throw fail('GENERATION_EDIT_STALE');
    const trip={...pending.proposal.next,revision:d.preview.trip.revision+1};
    d.preview=summarizeItinerary(trip,d.records,d.preferences,d.preview.withheld);
    d.pendingEdit=null;
    return output(d);
   },
-  template(id){const d=get(id);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');return reviews.template(d.preview.trip,proposal(d))},
-  async review(id,selection){const d=get(id);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');const r=await reviews.review(d.preview.trip,id,proposal(d),selection,{env,fetcher});if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);return r},
+  template(id){const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');return reviews.template(d.preview.trip,proposal(d))},
+  async review(id,selection){const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');const r=await reviews.review(d.preview.trip,id,proposal(d),selection,{env,fetcher});if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);recheck(d);return r},
   approve(id,raw){
    const d=get(id);
-   if(d.approved)throw fail('GENERATION_ALREADY_SAVED');
+   if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);
    if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==2||!uuid(raw.reviewId)||raw.acceptTentativeActivities!==true)throw fail('GENERATION_APPROVAL_REQUIRED',400);
    const r=reviews.approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices)=>store.createGeneratedTrip(id,t,rev,choices));
    d.approved=true;d.pendingEdit=null;
