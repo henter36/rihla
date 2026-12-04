@@ -4,6 +4,7 @@ import { assess } from '../core/dist/engine.js';
 import { research, newTrip, assert, str, integer, obj } from './validate.mjs';
 import { normalizeCalendar, placeFlexible } from './research-calendar.mjs';
 import { extractLocal } from './research-local.mjs';
+import { evaluateCoverage } from './research-quality.mjs';
 
 const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
 const minute=s=>typeof s==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(s)?Number(s.slice(0,2))*60+Number(s.slice(3)):null;
@@ -20,7 +21,7 @@ export function evidenceSegments(report){
   if(typeof p.text!=='string')continue;
   const chars=Array.from(p.text);
   const headers=[...p.text.matchAll(/^[ \t]*(?:\*\*)?\d{1,2}[.)][ \t]+/gm)].map(m=>m.index);
-  const tail=[...p.text.matchAll(/^[ \t]*(?:\*\*)?(?:ملاحظات مهمة|ملاحظات إضافية|هل ترغب|خطوات تالية|Important notes|Next steps)/gmi)].map(m=>m.index);
+  const tail=[...p.text.matchAll(/^[ \t]*(?:\*\*)?(?:ملاحظات مهمة|ملاحظات إضافية|هل ترغب|خطوات تالية|Important notes|Next steps|Notes\s*(?:\/|:|$)|If you want|How I used sources|Sources summary)/gmi)].map(m=>m.index);
   const blocks=headers.map((start,i)=>({start,end:Math.min(headers[i+1]??p.text.length,...tail.filter(t=>t>start),p.text.length)}));
   for(const a of p.annotations??[]){
    if(!safeURL(a.url)||!Number.isInteger(a.start_index)||!Number.isInteger(a.end_index)||a.start_index<0||a.end_index<=a.start_index||a.end_index>chars.length)continue;
@@ -88,9 +89,10 @@ export function buildPreview(cards,input,p){
  const draft=newTrip({days},randomUUID());
  const emptyDays=draft.days.filter(d=>!d.activities.length).map(d=>d.date);
  const coverage={totalDays:n,daysWithActivities:n-emptyDays.length,emptyDays,scheduledActivities:draft.days.reduce((n,d)=>n+d.activities.length,0)};
+ const coverageQuality=evaluateCoverage({trip:draft});
  const issues=assess(draft);
  for(const d of draft.days.filter(d=>!d.activities.length))issues.push({day:d.id,code:'DAY_EMPTY',message:'لا توجد أنشطة قابلة للجدولة في هذا اليوم',blocking:true});
- return {status:'tentative_preview',canApprove:false,trip:draft,issues,unscheduled,coverage,notes:['كل المواعيد مرشحة من إجابة مستشهد بها ولم تتحقق مستقلاً من المنظم.','الزيارات المرنة تستخدم مدة زيارة مقترحة داخل ساعات العمل، ولا تحتسب انتقالات غير متحققة.','المسودة لا تحفظ رحلة أو حجزًا ولا تعتمد مسارات غير متحققة.']};
+ return {status:'tentative_preview',canApprove:false,trip:draft,issues,unscheduled,coverage,coverageQuality,notes:['كل المواعيد مرشحة من إجابة مستشهد بها ولم تتحقق مستقلاً من المنظم.','الزيارات المرنة تستخدم مدة زيارة مقترحة داخل ساعات العمل، ولا تحتسب انتقالات غير متحققة.','المسودة لا تحفظ رحلة أو حجزًا ولا تعتمد مسارات غير متحققة.']};
 }
 
 // Verification work queue only. No request is sent to a third-party URL here.

@@ -30,20 +30,24 @@ export function applyReview(cards,findings){
   const observations=findings.filter(f=>f.activityId===c.id);
   const dates=[...new Set(observations.map(f=>f.date))].sort();
   const windows={},closed=[],conflicts=[],unresolved=[];
+  const original=c.calendar??{};
+  // A compound, season-uncertain identity needs a separate identity review.
+  const identityReviewRequired=original.type==='range'&&!original.dateFrom&&(/\s\/\s|فعاليات موسم|مواسم سابقة/.test(c.name??'')||/ممكن وجود|قد تتوفر|مواسم سابقة|محتمل|previous season/i.test(c.description??''));
   for(const d of dates){
    const f=observations.filter(x=>x.date===d),states=new Set(f.map(x=>x.state)),open=f.filter(x=>x.state==='open');
    const signatures=new Set(open.map(x=>x.start+'|'+x.end));
-   if(states.size>1||signatures.size>1||(c.calendar?.excludedDates?.includes(d)&&open.length)){conflicts.push(d);continue;}
+   const outsideSeason=(original.dateFrom&&d<original.dateFrom)||(original.dateTo&&d>original.dateTo);
+   const outsideRule=original.type==='weekly'&&original.weekdays?.length&&!original.weekdays.includes(new Date(d+'T12:00:00Z').getUTCDay());
+   if(states.size>1||signatures.size>1||(open.length&&(original.excludedDates?.includes(d)||outsideSeason||outsideRule))){conflicts.push(d);continue;}
    if(states.has('closed')){closed.push(d);continue;}
    if(states.has('unknown')){unresolved.push(d);continue;}
    if(open.length)windows[d]={start:open[0].start,end:open[0].end};
   }
   const excludedDates=[...new Set([...(c.calendar?.excludedDates??[]),...closed])].sort();
   const eligibleDates=Object.keys(windows).filter(d=>!excludedDates.includes(d)&&!conflicts.includes(d));
-  const sourceReview={status:conflicts.length?'conflicting_evidence':eligibleDates.length?'review_candidate':closed.length?'closure_reported':'unresolved',observations,eligibleDates,excludedDates,conflicts,unresolved,independentOrganizerConfirmation:false};
+  const sourceReview={status:identityReviewRequired?'identity_review_required':conflicts.length?'conflicting_evidence':eligibleDates.length?'review_candidate':closed.length?'closure_reported':'unresolved',observations,eligibleDates:identityReviewRequired?[]:eligibleDates,excludedDates,conflicts,unresolved,identityReviewRequired,independentOrganizerConfirmation:false};
   reviewed.push({...c,sourceReview});
-  if(!eligibleDates.length||!c.calendar?.visitMinutes)continue;
-  const original=c.calendar;
+  if(identityReviewRequired||!eligibleDates.length||!original.visitMinutes)continue;
   // A candidate day outside an explicitly stated event season is conflicting.
   const allowed=eligibleDates.filter(d=>(!original.dateFrom||d>=original.dateFrom)&&(!original.dateTo||d<=original.dateTo));
   if(!allowed.length)continue;
@@ -75,13 +79,13 @@ export async function enrichResearch(body,baseline,{env=process.env,fetcher=fetc
  }
  const {reviewed,planningCards}=applyReview(cards,findings);
  const preview=buildPreview(planningCards,input,p);
- preview.unscheduled.push(...reviewed.filter(c=>!planningCards.some(x=>x.id===c.id)).map(c=>({id:c.id,reason:c.sourceReview.status==='conflicting_evidence'?'CONFLICTING_SOURCE_EVIDENCE':'REVIEW_WINDOW_OR_DURATION_MISSING'})));
+ preview.unscheduled.push(...reviewed.filter(c=>!planningCards.some(x=>x.id===c.id)).map(c=>({id:c.id,reason:c.sourceReview.identityReviewRequired?'ACTIVITY_IDENTITY_REVIEW_REQUIRED':c.sourceReview.status==='conflicting_evidence'?'CONFLICTING_SOURCE_EVIDENCE':'REVIEW_WINDOW_OR_DURATION_MISSING'})));
  preview.notes.push('المراجعة الثانية استشهادات بحث جديدة، لا تحقق مستقل من محتوى صفحة المنظم؛ البرنامج غير قابل للاعتماد.');
  // At most one additional discovery, only after a completed review, or when no baseline candidates exist.
- if(preview.coverage.emptyDays.length&&(!cards.length||attempts[0]?.status==='completed')){
+ if(preview.coverageQuality.undercoveredDates.length&&(!cards.length||attempts[0]?.status==='completed')){
   attempts.push({stage:'supplement',maxToolCalls:6,maxOutputTokens:10000,status:'started'});
   try{
-   const r=await discoverer({...input,uncoveredDates:preview.coverage.emptyDays,excludedNames:cards.map(c=>c.name)},{env,fetcher,profile:'supplement'});
+   const r=await discoverer({...input,uncoveredDates:preview.coverageQuality.undercoveredDates,coverageGaps:preview.coverageQuality.days.filter(d=>d.needsDiscovery).map(d=>({date:d.date,additionalActivityCount:Math.max(0,d.minActivities-d.activityCount),additionalActivityMinutes:Math.max(0,d.minActivityMinutes-d.activityMinutes)})),excludedNames:cards.map(c=>c.name)},{env,fetcher,profile:'supplement'});
    const segments=evidenceSegments(r),raw=extractLocal(segments),result=normalizeActivities(raw,segments,input),seen=new Set(cards.map(key));
    supplemental=result.cards.filter(c=>{const k=key(c);if(seen.has(k))return false;seen.add(k);return true;}).slice(0,6).map((c,i)=>({...c,id:'supplement-'+(i+1),sourceReview:{status:'not_reviewed',independentOrganizerConfirmation:false}}));
    Object.assign(attempts.at(-1),{status:'completed',searchCalls:r.searchCalls,usage:r.usage??null,unparsedBlocks:raw.unparsed.length});
