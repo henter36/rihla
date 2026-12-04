@@ -85,7 +85,7 @@ export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),n
    }
    // The mock never executes raw research, external source inspection,
    // mail, payment, usage-status or booking import.
-   if(!(/^\/trips(?:\/|$)/.test(path??'')||/^\/itineraries(?:\/|$)/.test(path??'')||['/discover/nearby','/places/preview','/routes/preview'].includes(path))||/\/bookings$/.test(path??'')||(!bookingChanges&&/\/(?:booking-preview|booking-accept)$/.test(path??''))){
+   if(!(/^\/trips(?:\/|$)/.test(path??'')||/^\/itineraries(?:\/|$)/.test(path??'')||req.method==='GET'&&path==='/me/trips'||['/discover/nearby','/places/preview','/routes/preview'].includes(path))||/\/bookings$/.test(path??'')||(!bookingChanges&&/\/(?:booking-preview|booking-accept)$/.test(path??''))){
     res.writeHead(403,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({error:'FIXTURE_OPERATION_BLOCKED',message:'هذه العملية غير متاحة في بيئة الاختبار الاصطناعية'}));return;
    }
    handler(req,res);

@@ -9,7 +9,7 @@ import {performance} from 'node:perf_hooks';
 const context=new AsyncLocalStorage(),MIN=60000,DAY=1440*MIN;
 const defaultPath=fileURLToPath(new URL('../.rihla-research/operations.sqlite',import.meta.url));
 export const OBS_POLICY=Object.freeze({retentionDays:14,threshold:3,windowMinutes:10,cooldownMinutes:60,maxEvents:50000,maxAlerts:5000});
-const operations=new Set(['health','usage_status','list_trips','create_trip','read_trip','read_trip_model','add_note','route_review','route_approve','discover','generate_preview','generate_itinerary','generation_request_id','read_itinerary_draft','itinerary_route_review','itinerary_approve','itinerary_edit_preview','itinerary_edit_accept','private_edit_preview','active_replan','active_approve','list_sources','nearby_discovery','place_preview','route_preview','propose_edit','approve_edit','import_booking','unknown','provider_openai_discovery','provider_openai_review','provider_openai_supplement','provider_openai_extraction','provider_places_text_search','provider_routes_compute_route','provider_weather_hourly_forecast']);
+const operations=new Set(['health','usage_status','list_trips','list_trip_summaries','list_trip_actions','read_trip_now','create_trip','read_trip','read_trip_model','add_note','route_review','route_approve','discover','generate_preview','generate_itinerary','generation_request_id','read_itinerary_draft','itinerary_route_review','itinerary_approve','itinerary_edit_preview','itinerary_edit_accept','private_edit_preview','active_replan','active_approve','list_sources','nearby_discovery','place_preview','route_preview','propose_edit','approve_edit','import_booking','unknown','provider_openai_discovery','provider_openai_review','provider_openai_supplement','provider_openai_extraction','provider_places_text_search','provider_routes_compute_route','provider_weather_hourly_forecast']);
 const allowed={success:['ok'],partial:['partial'],blocked:['invalid_request','unauthorized','not_found','conflict','quota','duplicate','configuration'],failed:['provider_failure','provider_evidence','internal','aborted']};
 const uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s);
 const fail=code=>Object.assign(Error(code),{code});
@@ -27,26 +27,38 @@ export function classifyFailure(code,status=500){
  if(status>=400&&status<500||code==='BAD_INPUT')return {outcome:'blocked',category:'invalid_request'};
  return {outcome:'failed',category:'internal'};
 }
-export function httpOperation(method,path){
- const exact={'GET /health':'health','GET /usage':'usage_status','GET /trips':'list_trips','POST /trips':'create_trip','POST /research':'discover','POST /research/activities':'generate_preview','GET /itineraries/request-id':'generation_request_id','POST /itineraries/generate':'generate_itinerary','GET /research/sources':'list_sources','POST /discover/nearby':'nearby_discovery','POST /places/preview':'place_preview','POST /routes/preview':'route_preview'};
- const key=method+' '+path;if(Object.hasOwn(exact,key))return exact[key];
- if(method==='GET'&&/^\/itineraries\/[^/]+$/.test(path))return 'read_itinerary_draft';
- if(['GET','POST'].includes(method)&&/^\/itineraries\/[^/]+\/route-review$/.test(path))return 'itinerary_route_review';
- if(method==='POST'&&/^\/itineraries\/[^/]+\/approve$/.test(path))return 'itinerary_approve';
- if(method==='POST'&&/^\/itineraries\/[^/]+\/edit-preview$/.test(path))return 'itinerary_edit_preview';
- if(method==='POST'&&/^\/itineraries\/[^/]+\/edit-accept$/.test(path))return 'itinerary_edit_accept';
- if(method==='POST'&&/^\/trips\/[^/]+\/edit-preview$/.test(path))return 'private_edit_preview';
- if(['GET','POST'].includes(method)&&/^\/trips\/[^/]+\/active-replan$/.test(path))return 'active_replan';
- if(method==='POST'&&/^\/trips\/[^/]+\/active-approve$/.test(path))return 'active_approve';
- if(method==='GET'&&/^\/trips\/[^/]+$/.test(path))return 'read_trip';
- if(method==='GET'&&/^\/trips\/[^/]+\/model$/.test(path))return 'read_trip_model';
- if(method==='POST'&&/^\/trips\/[^/]+\/notes$/.test(path))return 'add_note';
- if(method==='POST'&&/^\/trips\/[^/]+\/proposals$/.test(path))return 'propose_edit';
- if(method==='POST'&&/^\/trips\/[^/]+\/proposals\/[^/]+\/approve$/.test(path))return 'approve_edit';
- if(['GET','POST'].includes(method)&&/^\/trips\/[^/]+\/proposals\/[^/]+\/route-review$/.test(path))return 'route_review';
- if(method==='POST'&&/^\/trips\/[^/]+\/proposals\/[^/]+\/route-approve$/.test(path))return 'route_approve';
- if(method==='POST'&&/^\/trips\/[^/]+\/bookings$/.test(path))return 'import_booking';
- return 'unknown';
+const exactOperations={'GET /health':'health','GET /usage':'usage_status','GET /me/trips':'list_trip_summaries','GET /trips':'list_trips','POST /trips':'create_trip','POST /research':'discover','POST /research/activities':'generate_preview','GET /itineraries/request-id':'generation_request_id','POST /itineraries/generate':'generate_itinerary','GET /research/sources':'list_sources','POST /discover/nearby':'nearby_discovery','POST /places/preview':'place_preview','POST /routes/preview':'route_preview'};
+const operationPatterns=[
+  [(method,path)=>method==='GET'&&/^\/itineraries\/[^/]+$/.test(path),'read_itinerary_draft'],
+  [(method,path)=>['GET','POST'].includes(method)&&/^\/itineraries\/[^/]+\/route-review$/.test(path),'itinerary_route_review'],
+  [(method,path)=>method==='POST'&&/^\/itineraries\/[^/]+\/approve$/.test(path),'itinerary_approve'],
+  [(method,path)=>method==='POST'&&/^\/itineraries\/[^/]+\/edit-preview$/.test(path),'itinerary_edit_preview'],
+  [(method,path)=>method==='POST'&&/^\/itineraries\/[^/]+\/edit-accept$/.test(path),'itinerary_edit_accept'],
+  [(method,path)=>method==='POST'&&/^\/trips\/[^/]+\/edit-preview$/.test(path),'private_edit_preview'],
+  [(method,path)=>['GET','POST'].includes(method)&&/^\/trips\/[^/]+\/active-replan$/.test(path),'active_replan'],
+  [(method,path)=>method==='POST'&&/^\/trips\/[^/]+\/active-approve$/.test(path),'active_approve'],
+  [(method,path)=>method==='GET'&&/^\/trips\/[^/]+$/.test(path),'read_trip'],
+  [(method,path)=>method==='GET'&&/^\/trips\/[^/]+\/actions$/.test(path),'list_trip_actions'],
+  [(method,path)=>method==='GET'&&/^\/trips\/[^/]+\/now$/.test(path),'read_trip_now'],
+  [(method,path)=>method==='GET'&&/^\/trips\/[^/]+\/model$/.test(path),'read_trip_model'],
+  [(method,path)=>method==='POST'&&/^\/trips\/[^/]+\/notes$/.test(path),'add_note'],
+  [(method,path)=>method==='POST'&&/^\/trips\/[^/]+\/proposals$/.test(path),'propose_edit'],
+  [(method,path)=>method==='POST'&&/^\/trips\/[^/]+\/proposals\/[^/]+\/approve$/.test(path),'approve_edit'],
+  [(method,path)=>['GET','POST'].includes(method)&&/^\/trips\/[^/]+\/proposals\/[^/]+\/route-review$/.test(path),'route_review'],
+  [(method,path)=>method==='POST'&&/^\/trips\/[^/]+\/proposals\/[^/]+\/route-approve$/.test(path),'route_approve'],
+  [(method,path)=>method==='POST'&&/^\/trips\/[^/]+\/bookings$/.test(path),'import_booking']
+];
+export function httpOperation(method,path) {
+  const key=method+' '+path;
+  if (Object.hasOwn(exactOperations,key)) {
+    return exactOperations[key];
+  }
+  for (const [matches,name] of operationPatterns) {
+    if (matches(method,path)) {
+      return name;
+    }
+  }
+  return 'unknown';
 }
 const nextStep=Object.freeze({provider_failure:'راجع حالة المزود والاتصال دون إعادة الطلب تلقائيًا.',provider_evidence:'راجع أدلة المصدر وجودة الاستخراج قبل الاعتماد.',internal:'راجع سلامة الخادم وقاعدة البيانات ومعرّف التتبع.'});
 export function openOperations(path){

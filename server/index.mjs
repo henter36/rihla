@@ -1,3 +1,4 @@
+import {travelerReadModel,travelerSummaries} from './traveler-read-model.mjs';
 import {createActiveReplans} from './active-replans.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {createItineraryGeneration} from './itinerary-generation.mjs';
@@ -81,6 +82,7 @@ const draftRoutes=[
 ];
 
 const collectionRoutes=[
+  [({req,u})=>req.method==='GET'&&u.pathname==='/me/trips', ({send,store,planningClock})=>send(200,travelerSummaries(store,{now:planningClock()}))],
   [({req,u})=>req.method==='GET'&&u.pathname==='/usage', async ({send,env})=>{
     return send(200,usageStatus(env));
   }],
@@ -178,6 +180,8 @@ function findProposal(store,proposalId,tripId) {
 }
 
 const tripRoutes=[
+  [({req,p})=>req.method==='GET'&&p[2]==='actions'&&p.length===3, ({send,t,planningClock})=>send(200,travelerReadModel(t,{now:planningClock()}).actions)],
+  [({req,p})=>req.method==='GET'&&p[2]==='now'&&p.length===3, ({send,t,planningClock})=>send(200,travelerReadModel(t,{now:planningClock()}).now)],
   [({req,p})=>req.method==='GET'&&p.length===2, async ({send,t})=>{
     return send(200,{trip:t,issues:assess(t)});
   }],
