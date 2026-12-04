@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createItineraryGeneration} from '../server/itinerary-generation.mjs';
+import {openStore} from '../server/store.mjs';
+const now=Date.parse('2027-01-01T00:00:00Z'),date='2027-01-02',id='11111111-1111-4111-8111-111111111111';
+const raw={requestId:id,destination:'Synthetic City',startDate:date,endDate:date,planning:{basePlace:'Base',zone:'Europe/Madrid',mode:'walk',start:540,end:1080},fixedAppointments:[{date,title:'Appointment',place:'Fixed venue',start:840,duration:60}],activityPreferences:{maxDailyActivities:2,interests:['nature']},consent:true};
+const card=(id,name,window={start:'09:30',end:'16:00'})=>({id,name,place:'Venue '+id,status:'tentative_review_window',planningVisitMinutes:45,planningWindows:{[date]:window},sourceReview:{eligibleDates:[date],excludedDates:[],conflicts:[]},issues:[],fields:[{url:'https://example.org/'+id,field:'venue',value:'Venue '+id}]});
+const records=[card('park','Nature park'),card('museum','Museum'),{...card('closed','Closed workshop'),sourceReview:{eligibleDates:[date],excludedDates:[date],conflicts:[]}}, {...card('pending','Festival'),status:'pending',issues:['DATE_SPECIFIC_WINDOW_REQUIRED']},card('short','Short visit',{start:'09:30',end:'09:45'})];
+const research=async()=>({activities:records,preview:{trip:{days:[]}}});
+const list={kind:'replacement-options',baseRevision:1,activityId:'park'};
+test('replacement options only include reviewed same-date candidates; acceptance preserves every other visit and requires fresh route review',async()=>{
+ const store=openStore(':memory:');let calls=0;
+ try{
+  const g=createItineraryGeneration({store,clock:()=>now,researcher:research,route:async()=>{calls++;return {status:'provider_response',source:'Google Maps',durationMinutes:5}}});
+  const draft=await g.generate(raw),before=structuredClone(draft.trip);
+  assert.deepEqual(before.days[0].activities.map(a=>a.id),['park','user-fixed-1']);
+  const options=g.editPreview(id,list);
+  assert.equal(options.status,'replacement_options');assert.deepEqual(options.options.map(x=>x.candidateId),['museum']);assert.ok(options.options.every(x=>!x.proposal));
+  assert.equal(options.options[0].start,before.days[0].activities[0].start);
+  assert.equal(options.options[0].neighborStraightLineMeters,null);
+  assert.throws(()=>g.editPreview(id,{...list,activityId:'user-fixed-1'}),{code:'EDIT_PROTECTED_ACTIVITY'});
+  assert.throws(()=>g.editPreview(id,{...list,kind:'replace',candidateId:'pending'}),{code:'EDIT_REPLACEMENT_UNAVAILABLE'});
+  const preview=g.editPreview(id,{...list,kind:'replace',candidateId:'museum'});
+  assert.equal(preview.status,'replacement_preview');assert.equal(preview.canApprove,false);assert.equal(preview.saved,false);
+  assert.deepEqual(g.read(id).trip,before);assert.equal(calls,0);assert.equal(store.list().length,0);
+  const edited=g.editAccept(id,{editId:preview.editId,baseRevision:1});
+  assert.equal(edited.trip.revision,2);assert.deepEqual(edited.trip.days[0].activities.map(a=>a.id),['museum','user-fixed-1']);
+  assert.deepEqual(edited.trip.days[0].activities[1],before.days[0].activities[1]);
+  assert.ok(!edited.withheld.some(x=>x.activityId==='museum'));assert.ok(edited.withheld.some(x=>x.activityId==='park'&&x.reason==='REPLACED_BY_TRAVELER'));
+  assert.throws(()=>g.editAccept(id,{editId:preview.editId,baseRevision:1}),{code:'GENERATION_EDIT_STALE'});
+  const s=g.template(id);delete s.canApprove;for(const d of s.days)for(const p of d.stops){p.placeId=p.label.replace(/ /g,'-');p.confirmed=true}
+  const reviewed=await g.review(id,s);assert.equal(reviewed.canApprove,true);
+  assert.equal(store.list().length,0);assert.equal(g.approve(id,{reviewId:reviewed.reviewId,acceptTentativeActivities:true}).bookingExecuted,false);
+  assert.equal(store.list().length,1);
+ }finally{store.close()}
+});
+test('candidate withdrawn after preview cannot be accepted, and no replacement is invented',async()=>{
+ const store=openStore(':memory:'),excluded=new Set();
+ try{
+  const g=createItineraryGeneration({store,clock:()=>now,researcher:research,recommendationGate:{research:c=>excluded.has(c.id)?'excluded':'not_excluded'}});
+  const draft=await g.generate(raw);
+  const preview=g.editPreview(id,{...list,kind:'replace',candidateId:'museum'});
+  excluded.add('museum');
+  assert.throws(()=>g.editAccept(id,{editId:preview.editId,baseRevision:1}),{code:'GENERATION_RECOMMENDATION_REVIEW_REQUIRED'});
+  assert.deepEqual(g.read(id).trip,draft.trip);
+  assert.equal(g.editPreview(id,list).options.length,0);
+ }finally{store.close()}
+});

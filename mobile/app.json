@@ -1,1 +1,33 @@
-{"expo":{"name":"RIHLA Dev","slug":"rihla-dev","version":"1.0.0","orientation":"portrait","userInterfaceStyle":"light","ios":{"supportsTablet":true,"bundleIdentifier":"dev.rihla.mobile"},"android":{"package":"dev.rihla.mobile"}}}
+{
+  "expo": {
+    "name": "RIHLA Dev",
+    "slug": "rihla-dev",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "dev.rihla.mobile"
+    },
+    "android": {
+      "package": "dev.rihla.mobile",
+      "blockedPermissions": [
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.FOREGROUND_SERVICE_LOCATION"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "يسمح رِحلة بتحديد موقعك عند طلب البحث أو إعادة تخطيط الرحلة فقط.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "isIosBackgroundLocationEnabled": false,
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": false
+        }
+      ]
+    ]
+  }
+}

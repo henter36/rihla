@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {reconcileEvidence,unifiedResearch} from '../server/research-unified.mjs';
+const input={destination:'Girona',startDate:'2027-01-01',endDate:'2027-01-03',preferences:'family',planning:{basePlace:'Hotel',zone:'Europe/Madrid',mode:'walk',start:540,end:1200}};
+const url='https://example.org/markets';
+const card={id:'activity-1',name:'Mercat de les Flors (سوق الزهور)',place:'Rambla de la Llibertat',kind:'event',description:'market',date:null,start:null,end:null,priceText:null,bookingUrl:null,sources:[{url}],calendar:{type:'weekly',weekdays:[6],visitMinutes:30,excludedDates:[],eligibleDates:['2027-01-02'],warnings:[],openingStart:'09:00',openingEnd:'14:00'}};
+function fixture({findings=[],context='Mercat de les flors\nDates: Dissabtes',c=card}={}){
+ const saved={input,result:{cards:[{...c,sourceReview:{observations:findings}}],supplementalCandidates:[]}};
+ const inspection={status:'direct_source_inspection',pages:[{url,format:'html',status:'retrieved',activities:[{activityId:c.id,textEvidence:{matches:[{context,excerpt:'Mercat de les flors',matchedName:'Mercat de les Flors',page:null}]}}]}]};
+ return [saved,inspection];
+}
+const open={activityId:'activity-1',date:'2027-01-02',state:'open',start:'09:00',end:'14:00',sources:[{url}],evidence:'review'};
+const offline={env:{},fetcher:async()=>{throw Error('network forbidden')}};
+test('weekly direct evidence alone remains a conditional alternative, not a scheduled visit',()=>{
+ const r=reconcileEvidence(...fixture());assert.equal(r.summary.scheduled,0);assert.equal(r.alternatives.length,1);assert.deepEqual(r.alternatives[0].dates,['2027-01-02']);assert.equal(r.canApprove,false);
+});
+test('consistent reviewed window remains tentative and retains source provenance',()=>{
+ const args=fixture({findings:[open]});const before=JSON.stringify(args);
+ const r=reconcileEvidence(...args);assert.equal(r.summary.scheduled,1);assert.equal(r.activities[0].directEvidenceCount,1);assert.equal(r.summary.confirmed,0);assert.equal(JSON.stringify(args),before);
+});
+test('direct labeled hours conflicting with reviewed window withhold visit',()=>{
+ const r=reconcileEvidence(...fixture({findings:[open],context:'Mercat de les flors\nDates: Dissabtes\nHorari: 12:00–14:00'}));assert.equal(r.summary.scheduled,0);assert.equal(r.activities[0].issues[0],'DIRECT_SCHEDULE_CONTRADICTION');
+});
+test('direct recurring day conflicting with review prevents scheduling',()=>{
+ const r=reconcileEvidence(...fixture({findings:[open],context:'Mercat de les flors\nDates: Diumenges'}));assert.equal(r.summary.scheduled,0);
+});
+test('default pipeline makes zero provider calls and reports coverage gaps',async()=>{
+ let calls=0;const r=await unifiedResearch(...fixture(),{...offline,discoverer:async()=>{calls++;throw Error('unexpected')}});
+ assert.equal(calls,0);assert.equal(r.providerRequests,0);assert.equal(r.discovery.gaps.length,3);
+});
+test('explicit supplement uses one request and preserves draft on failure',async()=>{
+ let calls=0;const r=await unifiedResearch(...fixture(),{...offline,supplement:true,discoverer:async(b,o)=>{calls++;assert.equal(o.profile,'supplement');assert.equal(b.uncoveredDates.length,3);throw Object.assign(Error('failure'),{code:'UNSOURCED_RESULT'})}});
+ assert.equal(calls,1);assert.equal(r.supplementAttempt.status,'failed');assert.equal(r.providerRequests,1);assert.equal(r.summary.candidates,1);
+});
+test('new supplementary discoveries remain unreviewed and outside timeline',async()=>{
+ const text='1) New Workshop — Studio — 2027-01-01 إلى 2027-01-03؛ 10:00–12:00. زيارة 30 دقيقة. SRC';
+ const pos=Array.from(text.slice(0,text.indexOf('SRC'))).length;
+ const report={status:'research_candidate',text,citationParts:[{text,annotations:[{url:'https://example.org/workshop',start_index:pos,end_index:pos+3}]}]};
+ const r=await unifiedResearch(...fixture(),{...offline,supplement:true,discoverer:async()=>report});
+ assert.equal(r.supplementAttempt.status,'completed');assert.equal(r.supplementalCandidates.length,1);assert.equal(r.supplementalCandidates[0].sourceReview.status,'not_reviewed');assert.equal(r.summary.scheduled,0);
+});
