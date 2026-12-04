@@ -134,7 +134,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute}={}){
    if(current.revision>=Number.MAX_SAFE_INTEGER)throw fail('ROUTE_PROPOSAL_STALE');
    // Never write provider estimates or stale legacy route evidence.
    const approved={...structuredClone(next),revision:current.revision+1,routes:[]};
-   if(!save(approved,current.revision,r.choices))throw fail('ROUTE_PROPOSAL_STALE');
+   if(!save(approved,current.revision,r.choices,proposalId))throw fail('ROUTE_PROPOSAL_STALE');
    refs.delete(reviewId);
    return {trip:approved,status:'schedule_saved_after_route_review',routeEvidencePersisted:false,routeRecheckRequired:true,note:'حُفظ الجدول واختيار الوسائل، لا بيانات المزود. أعد مراجعة الانتقالات عند القراءة أو التغيير.'};
   }
