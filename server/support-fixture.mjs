@@ -9,7 +9,7 @@ import {openSessions} from './account-sessions.mjs';
 import {openSupportCases} from './support-cases.mjs';
 import {createSupportHandler} from './support-http.mjs';
 
-export function createSupportFixture({clock=Date.now}={}){
+export function createSupportFixture({clock=Date.now,route=async()=>({status:'provider_response',source:'Google Maps',durationMinutes:10})}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-support-http-')),directory=new Map(),accounts={};
  let sessions,cases,closed=false;
  function cleanup(){if(closed)return;closed=true;cases?.close();sessions?.close();rmSync(root,{recursive:true,force:true})}
@@ -22,11 +22,11 @@ export function createSupportFixture({clock=Date.now}={}){
    accounts[name]={id,...sessions.issue(id)};
    if(role==='traveler'){
     const store=openOwnedStore(path,{ownerId:id});
-    try{const tripId=randomUUID();store.create({id:tripId,revision:1,days:[{id:'d1',date:'2027-01-02',zone:'Europe/Madrid',startPlace:'PRIVATE_HOME',endPlace:'PRIVATE_HOTEL',start:540,end:1080,mode:'walk',activities:[{id:'a1',title:'Museum',place:'PRIVATE_PLACE',start:600,duration:30,fixed:true},{id:'a2',title:'Flexible walk',place:'PRIVATE_PLACE_2',start:720,duration:30}]}],routes:[]});accounts[name].tripId=tripId}
+    try{const tripId=randomUUID();store.create({id:tripId,revision:1,days:[{id:'d1',date:'2027-01-02',zone:'Europe/Madrid',startPlace:'PRIVATE_HOME',endPlace:'PRIVATE_HOTEL',start:540,end:1080,mode:'walk',activities:[{id:'a1',title:'Museum',place:'PRIVATE_PLACE',start:600,duration:30,fixed:true,bookingKey:JSON.stringify(['fixture','SECRET_BOOKING']),bookingEvidence:'user'},{id:'a2',title:'Flexible walk',place:'PRIVATE_PLACE_2',start:720,duration:30}]}],routes:[]});accounts[name].tripId=tripId}
     finally{store.close()}
    }
   }
-  cases=openSupportCases(path,{clock,lookupStaff:id=>directory.get(id)});
+  cases=openSupportCases(path,{clock,route,lookupStaff:id=>directory.get(id)});
   const resolvePrincipal=req=>{
    const auth=req.headers.authorization;
    if(typeof auth!=='string'||!/^Bearer [0-9a-f]{64}$/.test(auth)||req.headersDistinct.authorization?.length!==1)return null;
