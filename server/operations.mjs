@@ -9,7 +9,7 @@ import {performance} from 'node:perf_hooks';
 const context=new AsyncLocalStorage(),MIN=60000,DAY=1440*MIN;
 const defaultPath=fileURLToPath(new URL('../.rihla-research/operations.sqlite',import.meta.url));
 export const OBS_POLICY=Object.freeze({retentionDays:14,threshold:3,windowMinutes:10,cooldownMinutes:60,maxEvents:50000,maxAlerts:5000});
-const operations=new Set(['health','usage_status','list_trips','create_trip','read_trip','read_trip_model','add_note','route_review','route_approve','discover','generate_preview','list_sources','place_preview','route_preview','propose_edit','approve_edit','import_booking','unknown','provider_openai_discovery','provider_openai_review','provider_openai_supplement','provider_openai_extraction','provider_places_text_search','provider_routes_compute_route','provider_weather_hourly_forecast']);
+const operations=new Set(['health','usage_status','list_trips','create_trip','read_trip','read_trip_model','add_note','route_review','route_approve','discover','generate_preview','list_sources','nearby_discovery','place_preview','route_preview','propose_edit','approve_edit','import_booking','unknown','provider_openai_discovery','provider_openai_review','provider_openai_supplement','provider_openai_extraction','provider_places_text_search','provider_routes_compute_route','provider_weather_hourly_forecast']);
 const allowed={success:['ok'],partial:['partial'],blocked:['invalid_request','unauthorized','not_found','conflict','quota','duplicate','configuration'],failed:['provider_failure','provider_evidence','internal','aborted']};
 const uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s);
 const fail=code=>Object.assign(Error(code),{code});
@@ -28,7 +28,7 @@ export function classifyFailure(code,status=500){
  return {outcome:'failed',category:'internal'};
 }
 export function httpOperation(method,path){
- const exact={'GET /health':'health','GET /usage':'usage_status','GET /trips':'list_trips','POST /trips':'create_trip','POST /research':'discover','POST /research/activities':'generate_preview','GET /research/sources':'list_sources','POST /places/preview':'place_preview','POST /routes/preview':'route_preview'};
+ const exact={'GET /health':'health','GET /usage':'usage_status','GET /trips':'list_trips','POST /trips':'create_trip','POST /research':'discover','POST /research/activities':'generate_preview','GET /research/sources':'list_sources','POST /discover/nearby':'nearby_discovery','POST /places/preview':'place_preview','POST /routes/preview':'route_preview'};
  const key=method+' '+path;if(Object.hasOwn(exact,key))return exact[key];
  if(method==='GET'&&/^\/trips\/[^/]+$/.test(path))return 'read_trip';
  if(method==='GET'&&/^\/trips\/[^/]+\/model$/.test(path))return 'read_trip_model';

@@ -47,3 +47,12 @@ export async function searchPlaces(input,{env=process.env,fetcher=fetch}={}){
  const places=(Array.isArray(raw.places)?raw.places:[]).filter(x=>typeof x.id==='string'&&x.id&&typeof x.displayName?.text==='string').slice(0,5).map(x=>({placeId:x.id,name:x.displayName.text,address:typeof x.formattedAddress==='string'?x.formattedAddress:null,mapUrl:httpsURL(x.googleMapsUri)?x.googleMapsUri:null}));
  return {status:'place_candidates',source:'Google Maps',retrievedAt:new Date().toISOString(),places,note:'نتائج مرشحة؛ يلزم اختيار الموقع المطابق. لا تثبت نتيجة البحث موعد الفعالية ولا تحفظ بيانات Google تلقائيًا.'};
 }
+
+ // Same Text Search endpoint and quota, no richer hours/price fields.
+ export async function searchNearbyText(input,{env=process.env,fetcher=fetch}={}){
+  if(!env.GOOGLE_MAPS_API_KEY)throw missing('Google Maps');
+  if(typeof input.query!=='string'||!input.query.trim()||input.query.length>400)throw new ProviderError('BAD_INPUT','استعلام موقع غير صالح');
+  const b={textQuery:input.query,pageSize:5,languageCode:'ar',...(input.openNow?{openNow:true}:{}),...(input.point?{locationBias:{circle:{center:input.point,radius:input.radius}}}:{}),...(input.rank==='distance'&&input.point?{rankPreference:'DISTANCE'}:{})};
+  const raw=await request(fetcher,'https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':env.GOOGLE_MAPS_API_KEY,'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress,places.googleMapsUri'+(input.point?',places.location':'')},body:JSON.stringify(b)},'places','text_search',env);
+  return {retrievedAt:new Date().toISOString(),places:(Array.isArray(raw.places)?raw.places:[]).slice(0,5).map(x=>({placeId:x.id,name:x.displayName?.text,address:typeof x.formattedAddress==='string'?x.formattedAddress:null,mapUrl:httpsURL(x.googleMapsUri)?x.googleMapsUri:null,point:x.location??null}))};
+ }
