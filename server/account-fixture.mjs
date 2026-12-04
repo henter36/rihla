@@ -40,7 +40,10 @@ export function createAccountFixture({planningClock=Date.now,generationResearche
    for(const candidate of accounts)if(timingSafeEqual(candidate.hash,hash))account=candidate;
    if(!account||closed)return reject(res,401);
    // Ignore caller-supplied owner identifiers. Route only by verified credential.
-   const path=String(req.url??'').split('?')[0];
+   const raw=String(req.url??'');
+   if(!raw.startsWith('/')||raw.startsWith('//'))return reject(res,404);
+   let path;try{path=new URL(raw,'http://localhost').pathname}catch{return reject(res,404)}
+   if(path!==raw.split('?')[0])return reject(res,404);
    if(!/^\/(?:trips|itineraries)(?:\/|$)/.test(path))return reject(res,404);
    return account.listener(req,res);
   });
