@@ -58,3 +58,58 @@ test('support HTTP expiry, role removal and session disable stop subsequent acce
  h.disable('staff');await h.req('staff',root,undefined,401);
  assert.equal((await h.req('owner',next)).status,'active');
 });
+
+async function repairInput(h,p,kind='move',title='Flexible walk'){
+ const view=await h.req('staff',p+'/schedule'),day=view.days[0],item=day.items.find(i=>i.title===title);
+ return {kind,baseRevision:view.revision,dayAlias:day.id,itemAlias:item.id,reason:'timing',...(kind==='move'?{start:780}:{})};
+}
+test('support repair handoff preserves trip and protected booking; owner alone receives route-review proposal',async t=>{
+ const h=await setup(t),p=await open(h),input=await repairInput(h,p);
+ const original=h.inspectOwner('owner',s=>s.get(h.a.owner.tripId));
+ const proposed=await h.req('staff',p+'/repairs',input,201);
+ assert.equal(proposed.applied,false);assert.equal(proposed.routeReviewRequired,true);
+ assert.equal(proposed.beforeStart,720);assert.equal(proposed.start,780);
+ assert.ok(!JSON.stringify(proposed).includes('PRIVATE_'));
+ assert.deepEqual(h.inspectOwner('owner',s=>s.get(h.a.owner.tripId)),original);
+ for(const who of ['staff','otherOwner','library'])await h.req(who,p+'/repair-decision',{repairId:proposed.id,decision:'review',baseRevision:1},404);
+ const list=await h.req('owner',p+'/repairs');assert.equal(list.repairs[0].canRequestRouteReview,true);
+ const handoff=await h.req('owner',p+'/repair-decision',{repairId:proposed.id,decision:'review',baseRevision:1});
+ assert.equal(handoff.status,'handed_off');assert.equal(handoff.applied,false);
+ const stored=h.inspectOwner('owner',s=>s.getProposal(handoff.proposalId,h.a.owner.tripId));
+ assert.equal(stored.requiresRouteReview,true);
+ assert.equal(stored.next.days[0].activities.find(a=>a.id==='a2').start,780);
+ assert.deepEqual(stored.next.days[0].activities.find(a=>a.id==='a1'),original.days[0].activities.find(a=>a.id==='a1'));
+ assert.equal(h.inspectOwner('otherOwner',s=>s.getProposal(handoff.proposalId,h.a.owner.tripId)),null);
+ assert.deepEqual(h.inspectOwner('owner',s=>s.get(h.a.owner.tripId)),original);
+ assert.equal((await h.req('owner',p+'/repairs')).repairs[0].proposalId,handoff.proposalId);
+ await h.req('owner',p+'/repair-decision',{repairId:proposed.id,decision:'review',baseRevision:1},409);
+});
+test('support rejects protected, overlapping, unauthorized and stale repairs',async t=>{
+ const h=await setup(t),p=await open(h),input=await repairInput(h,p);
+ const protectedInput=await repairInput(h,p,'remove','Museum');
+ await h.req('staff',p+'/repairs',protectedInput,409);
+ await h.req('staff',p+'/repairs',{...input,start:610},409);
+ await h.req('otherStaff',p+'/repairs',input,404);
+ await h.req('staff',p+'/repairs',{...input,activityId:'a2'},400);
+ const proposal=await h.req('staff',p+'/repairs',input,201);
+ h.inspectOwner('owner',s=>{const trip=s.get(h.a.owner.tripId);assert.equal(s.save({...trip,revision:2},1),true)});
+ await h.req('staff',p+'/repairs',input,409);
+ assert.equal((await h.req('owner',p+'/repairs')).repairs[0].status,'stale');
+ await h.req('owner',p+'/repair-decision',{repairId:proposal.id,decision:'review',baseRevision:1},409);
+});
+test('read-only, rejected and revoked cases cannot hand off repairs',async t=>{
+ const h=await setup(t);
+ const c=await h.req('owner',root,{tripId:h.a.owner.tripId,category:'route',allowProposal:false},201);
+ const first=root+'/'+c.id;
+ await h.req('dispatcher',first+'/assign',{staffId:h.a.staff.id});
+ await h.req('staff',first+'/repairs',await repairInput(h,first),404);
+ await h.req('owner',first+'/revoke',{});
+ const p=await open(h),input=await repairInput(h,p,'remove');
+ const a=await h.req('staff',p+'/repairs',input,201);
+ assert.equal((await h.req('owner',p+'/repair-decision',{repairId:a.id,decision:'reject',baseRevision:1})).status,'rejected');
+ await h.req('owner',p+'/repair-decision',{repairId:a.id,decision:'review',baseRevision:1},409);
+ const b=await h.req('staff',p+'/repairs',input,201);
+ await h.req('owner',p+'/revoke',{});
+ await h.req('staff',p+'/repairs',input,404);
+ await h.req('owner',p+'/repair-decision',{repairId:b.id,decision:'review',baseRevision:1},409);
+});
