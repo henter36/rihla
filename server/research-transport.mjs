@@ -85,8 +85,8 @@ function validatePolicy(manifest,saved,policy){
  }
  return {map,preferences};
 }
-export async function previewTransport(manifest,saved,selection,policy,{route=computeRoute,env=process.env,fetcher=fetch,now=Date.now(),bufferMinutes=5}={}){
- if(!int(bufferMinutes,0,60)||!Number.isFinite(now))throw fail('INVALID_TRANSPORT_OPTIONS');
+export async function previewTransport(manifest,saved,selection,policy,{route=computeRoute,env=process.env,fetcher=fetch,now=Date.now(),bufferMinutes=5,stopOnConflict=false,minActivityGap=0,allowEmptyReturn=false}={}){
+ if(!int(bufferMinutes,0,60)||!Number.isFinite(now)||!int(minActivityGap,0,180)||typeof stopOnConflict!=='boolean'||typeof allowEmptyReturn!=='boolean')throw fail('INVALID_TRANSPORT_OPTIONS');
  const {selected,missing}=validateSelections(manifest,selection),{map:policies,preferences}=validatePolicy(manifest,saved,policy);
  const cache=new Map(),days=[];let attempts=0;
  for(const original of manifest.days){
@@ -125,20 +125,25 @@ export async function previewTransport(manifest,saved,selection,policy,{route=co
    if(best.mode==='car'){car=toId;carUsed=true;}
    out.legs.push({from,to,target,...best,options:ranking.options,decision:{requestedPriority:ranking.requestedPriority,effectivePriority:ranking.effectivePriority,warnings:ranking.warnings,costComparable:ranking.costComparable,comfortComparable:ranking.comfortComparable}});return best.arrival;
   };
+  let previousEnd=null;
   for(const a of d.activities){
    const reach=known?await leg(a.slot,a.id):null;
    if(reach===null){known=false;issue('ARRIVAL_NOT_ESTABLISHED',{activityId:a.id});out.activities.push({...a,proposedStart:null});from=a.slot;continue;}
-   const start=a.locked?a.start:Math.max(a.start,a.earliest,reach);
+   const required=Math.max(reach,previousEnd===null?0:previousEnd+minActivityGap);
+   const start=a.locked?a.start:Math.max(a.start,a.earliest,required);
+   const conflict=required>start||start<a.earliest||start+a.duration>a.latest;
+   if(required>start&&reach<=start)issue('MINIMUM_ACTIVITY_GAP_CONFLICT',{activityId:a.id});
    if(reach>start)issue('FIXED_ARRIVAL_CONFLICT',{activityId:a.id,arrival:reach,requiredStart:start});
    if(start<a.earliest||start+a.duration>a.latest)issue('ACTIVITY_WINDOW_CONFLICT',{activityId:a.id});
    out.activities.push({...a,proposedStart:start,shiftMinutes:start-a.start});
-   cursor=Math.max(reach,start+a.duration);from=a.slot;
+   cursor=Math.max(reach,start+a.duration);from=a.slot;previousEnd=start+a.duration;
+   if(stopOnConflict&&conflict)known=false;
    if(cursor>=1440&&from!==d.endSlot){known=false;issue('OVERNIGHT_ROUTE_UNSUPPORTED');}
   }
   if(known){const reach=await leg(d.endSlot,'$return');out.returnArrival=reach;if(reach===null)issue('RETURN_NOT_ESTABLISHED');}
   else issue('RETURN_NOT_ESTABLISHED');
   if(carUsed&&car!==selected.get(d.endSlot))issue('CAR_NOT_RETURNED');
-  if(!d.activities.length)issue('DAY_EMPTY');
+  if(!d.activities.length&&!allowEmptyReturn)issue('DAY_EMPTY');
   if(out.issues.length)out.status='blocked';
   days.push(out);
  }
