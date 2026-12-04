@@ -18,6 +18,8 @@ function normalizeStays(days,raw){
   if(a!==boundary||b<=a)throw fail('LODGING_NIGHTS_INVALID',400);
   if(days.slice(a,b+1).some(d=>d.zone!==days[a].zone))throw fail('LODGING_ZONE_CHANGE_UNSUPPORTED',400);
   for(const k of ['checkInMinute','checkOutMinute'])if(s[k]!==undefined&&s[k]!==null&&!int(s[k],0,1440-slotMinutes))throw fail('LODGING_TIME_INVALID',400);
+  const previous=stays.at(-1);
+  if(previous&&previous.checkOutMinute!==null&&s.checkInMinute!=null&&previous.checkOutMinute+slotMinutes>s.checkInMinute)throw fail('LODGING_CHECKOUT_AFTER_CHECKIN',400);
   stays.push({id:s.id,name:s.name.trim(),place:s.place.trim(),checkInDate:s.checkInDate,checkOutDate:s.checkOutDate,checkInMinute:s.checkInMinute??null,checkOutMinute:s.checkOutMinute??null});ids.add(s.id);boundary=b;
  }
  if(boundary!==days.length-1)throw fail('LODGING_NIGHTS_INVALID',400);
