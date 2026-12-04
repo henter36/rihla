@@ -7,13 +7,20 @@ import {AssistantFab,Banner,Button,TabBar,Txt} from './components';
 import TripsScreen from './screens/TripsScreen';
 import NowScreen from './screens/NowScreen';
 import AccountScreen from './screens/AccountScreen';
+import DayScreen from './screens/DayScreen';
 const {color:c}=require('./tokens.cjs');
 const nav=require('./nav-policy.cjs');
 const vm=require('./view-models.cjs');
+const dm=require('./day-model.cjs');
 
 export default function AppShell({source,today,name,onExit}){
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
  const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(null),[note,setNote]=useState('');
+ const [program,setProgram]=useState(null);// {tripId,title,model,dayId}
+ const openProgram=async tripId=>{
+  try{setError('');const model=await source.get(`/trips/${tripId}/model`);const t=data.trips.trips.find(x=>x.id===tripId);setProgram({tripId,title:t?.destination??'',model,dayId:null})}
+  catch(e){setNote(e.status===404?'لا يتوفر برنامج لهذه الرحلة في المعاينة.':(e.message||'تعذر فتح البرنامج'))}
+ };
  const load=useCallback(async()=>{
   try{
    setError('');
@@ -49,7 +56,9 @@ export default function AppShell({source,today,name,onExit}){
   {source.preview&&<View style={s.preview}><Txt style={s.previewText}>معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية</Txt>{onExit&&<Txt accessibilityRole="button" onPress={onExit} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
   {note!==''&&<View style={{padding:12}}><Banner tone="info" text={note}/></View>}
   <View style={{flex:1}}>
-   {dest==='trips'&&<TripsScreen view={views.trips} onOpenTrip={()=>soon('البرنامج اليومي')} onAction={a=>soon(a.cta??'الحجز')} onStart={()=>soon('بدء رحلة')} onOpenOther={()=>soon('فتح الرحلة')}/>}
+   {dest==='trips'&&program&&<DayScreen view={dm.dayProgramView({model:program.model,dayId:program.dayId,today})} tripTitle={program.title}
+     onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={()=>soon('بطاقة النشاط')} onAdd={()=>soon('إضافة نشاط')}/>}
+   {dest==='trips'&&!program&&<TripsScreen view={views.trips} onOpenTrip={id=>openProgram(id)} onAction={a=>soon(a.cta??'الحجز')} onStart={()=>soon('بدء رحلة')} onOpenOther={()=>soon('فتح الرحلة')}/>}
    {dest==='now'&&<NowScreen view={views.now} onGo={()=>soon('الاتجاهات')}/>}
    {dest==='account'&&<AccountScreen view={views.account} name={name} error={error} onToggle={toggle} onOpen={()=>soon('هذا الإعداد')}
      onCopyAddress={a=>Clipboard.setStringAsync(a).then(()=>setNote('نُسخ العنوان')).catch(()=>setError('تعذر النسخ'))}/>}

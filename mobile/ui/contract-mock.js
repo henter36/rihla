@@ -6,6 +6,8 @@ const examples={
  '/trips/trip-ist/now':require('../../contracts/examples/proposed/now-before.json'),
  '/me/preferences':require('../../contracts/examples/proposed/preferences.json'),
  '/me/booking-inbox':require('../../contracts/examples/proposed/booking-inbox.json'),
+ // current endpoint; example generated from the real server (see contracts/examples/current)
+ '/trips/trip-ist/model':require('../../contracts/examples/current/trip-model.json'),
 };
 export const PREVIEW_TODAY='2026-12-04';
 export function createContractMock(){
