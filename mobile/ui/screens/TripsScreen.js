@@ -1,0 +1,65 @@
+// رحلاتي — spec §5.2
+import React from 'react';
+import {Pressable,ScrollView,StyleSheet,View} from 'react-native';
+import {ActionRow,Banner,Button,Card,SectionHeader,StageProgress,Txt} from '../components';
+const {color:c,radius,space,size}=require('../tokens.cjs');
+
+export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOther}){
+ return <ScrollView contentContainerStyle={s.body}>
+  <View style={s.header}>
+   <Txt weight="bold" style={s.h1} accessibilityRole="header">رحلاتي</Txt>
+   <Button title="+ رحلة جديدة" onPress={()=>onStart?.('describe')}/>
+  </View>
+
+  {view.empty?<Card><Txt weight="bold" style={s.h2}>ابدأ رحلتك الأولى</Txt><Txt style={s.muted}>صفها بكلماتك، أو أرسل حجزًا موجودًا وسنبني البرنامج حوله.</Txt></Card>:
+  <View style={s.hero} accessibilityLabel={`الرحلة القادمة ${view.focus.title}`}>
+   <View style={s.heroImage}>
+    {view.focus.countdown&&<View style={s.countdown}><Txt style={s.countdownText}>{view.focus.countdown}</Txt></View>}
+   </View>
+   <View style={s.heroBody}>
+    <View><Txt weight="bold" style={s.h2}>{view.focus.title}</Txt><Txt style={s.muted}>{view.focus.meta}</Txt></View>
+    <StageProgress stages={view.focus.stages}/>
+    <View style={s.row}>
+     <Button flex title={view.focus.primaryCta} onPress={()=>onOpenTrip?.(view.focus.id)}/>
+     {view.focus.secondaryCta&&<Button flex variant="outline" title={view.focus.secondaryCta} onPress={()=>onAction?.({kind:'book_all',target:{}})}/>}
+    </View>
+   </View>
+  </View>}
+
+  {view.warnings.map(w=><Banner key={w} text={w}/>)}
+
+  {view.actions.length>0&&<View style={s.section}>
+   <SectionHeader title="يحتاج إجراء منك" count={view.actions.length}/>
+   {view.actions.map(a=><ActionRow key={a.id} item={a} onPress={onAction}/>)}
+  </View>}
+
+  <View style={s.section}>
+   <SectionHeader title="ابدأ رحلة جديدة"/>
+   <View style={s.row}>{view.startOptions.map(o=><Pressable key={o.id} accessibilityRole="button" onPress={()=>onStart?.(o.id)} style={s.startCard}>
+    <Txt weight="semibold" style={{fontSize:size.sm+1}}>{o.title}</Txt><Txt style={s.caption}>{o.hint}</Txt></Pressable>)}</View>
+  </View>
+
+  {view.others.length>0&&<View style={s.section}>
+   <SectionHeader title="رحلات أخرى"/>
+   {view.others.map(o=><Pressable key={o.id} accessibilityRole="button" onPress={()=>onOpenOther?.(o.id)} style={s.other}>
+    <View style={{flexShrink:1}}><Txt weight="semibold">{o.title}</Txt><Txt style={s.muted}>{o.subtitle}</Txt></View>
+    {o.cta?<Txt weight="semibold" style={{color:c.primary,fontSize:size.sm}}>{o.cta}</Txt>:o.tag?<View style={s.tag}><Txt style={s.caption}>{o.tag}</Txt></View>:null}
+   </Pressable>)}
+  </View>}
+ </ScrollView>;
+}
+const s=StyleSheet.create({
+ body:{padding:space.lg,gap:space.xl,paddingBottom:120},
+ header:{flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center'},
+ h1:{fontSize:size.xxl},h2:{fontSize:size.xl},muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs},
+ hero:{backgroundColor:c.surface,borderWidth:1,borderColor:c.border,borderRadius:radius.hero,overflow:'hidden'},
+ heroImage:{height:120,backgroundColor:'#B7BFB0'},
+ countdown:{position:'absolute',top:10,right:12,backgroundColor:'rgba(15,61,57,.88)',borderRadius:8,paddingHorizontal:8,paddingVertical:3},
+ countdownText:{color:c.onHeader,fontSize:size.sm-1},
+ heroBody:{padding:space.lg,gap:space.md},
+ row:{flexDirection:'row-reverse',gap:space.sm},
+ section:{gap:space.sm+2},
+ startCard:{flex:1,minHeight:88,backgroundColor:c.surface,borderWidth:1,borderColor:c.border,borderRadius:radius.card,padding:space.sm+2,gap:4,justifyContent:'center'},
+ other:{minHeight:64,backgroundColor:c.surface,borderWidth:1,borderColor:c.border,borderRadius:radius.card,paddingHorizontal:space.md+2,paddingVertical:space.sm+2,flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center',gap:space.sm},
+ tag:{backgroundColor:c.bg,borderRadius:8,paddingHorizontal:8,paddingVertical:3},
+});

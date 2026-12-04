@@ -1,0 +1,126 @@
+// Shared UI components — docs/ux/RIHLA_UX_REDESIGN_v2_ar.md §3 and §5.5.
+// RTL convention used across mobile/: rows use 'row-reverse', text aligns right.
+import React from 'react';
+import {Pressable,StyleSheet,Switch,Text,View} from 'react-native';
+import Svg,{Circle,Path,Rect} from 'react-native-svg';
+const {color:c,font,size,radius,space,touch}=require('./tokens.cjs');
+const {DESTINATIONS}=require('./nav-policy.cjs');
+
+const ICONS={
+ trips:<><Path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><Rect x="3" y="7" width="18" height="13" rx="2"/><Path d="M3 13h18"/></>,
+ now:<><Circle cx="12" cy="12" r="9"/><Path d="M15.5 8.5l-2 5-5 2 2-5z"/></>,
+ account:<><Circle cx="12" cy="8" r="4"/><Path d="M4 21a8 8 0 0 1 16 0"/></>,
+ assistant:<Path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>,
+ mail:<><Rect x="3" y="5" width="18" height="14" rx="2"/><Path d="M3 7l9 6 9-6"/></>,
+ ticket:<Path d="M4 9V6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v3a3 3 0 0 0 0 6v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-3a3 3 0 0 0 0-6z"/>,
+ meal:<Path d="M4 3v8a3 3 0 0 0 3 3v7M7 3v5M10 3v8M17 21V3c-2 1-3 4-3 7h3"/>,
+ check:<Path d="M5 12l5 5 9-10"/>,
+};
+export function Icon({name,tint=c.text,size:sz=22}){
+ return <Svg width={sz} height={sz} viewBox="0 0 24 24" fill="none" stroke={tint} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">{ICONS[name]}</Svg>;
+}
+
+export function Txt({style,weight='regular',children,...rest}){
+ return <Text {...rest} style={[s.txt,{fontFamily:font[weight]},style]}>{children}</Text>;
+}
+
+export function Button({title,onPress,variant='primary',disabled=false,flex=false,accessibilityHint}){
+ const v=variant==='primary'?s.btnPrimary:variant==='outline'?s.btnOutline:s.btnQuiet;
+ const t=variant==='primary'?{color:c.onHeader}:variant==='outline'?{color:c.primary}:{color:c.text};
+ return <Pressable accessibilityRole="button" accessibilityState={{disabled}} accessibilityHint={accessibilityHint} disabled={disabled} onPress={onPress}
+  style={({pressed})=>[s.btn,v,flex&&{flex:1},pressed&&variant==='primary'&&{backgroundColor:c.primaryPressed},disabled&&{opacity:.45}]}>
+  <Txt weight="semibold" style={[s.btnText,t]}>{title}</Txt></Pressable>;
+}
+
+export const Card=({children,style})=><View style={[s.card,style]}>{children}</View>;
+
+export function SectionHeader({title,count}){
+ return <View style={s.sectionHeader}><Txt weight="bold" style={s.sectionTitle} accessibilityRole="header">{title}</Txt>{count!=null&&<Txt style={s.muted}>{count}</Txt>}</View>;
+}
+
+export function StageProgress({stages}){
+ return <View style={s.stages} accessibilityLabel={'مراحل الرحلة: '+stages.map(x=>`${x.label} ${x.caption}`).join('، ')}>
+  {stages.map(x=><View key={x.id} style={s.stage}>
+   <View style={s.track}><View style={[s.fill,{width:`${Math.round(x.progress*100)}%`}]}/></View>
+   <Txt weight={x.state==='current'?'bold':'semibold'} style={[s.stageLabel,x.state==='done'&&{color:c.primary},x.state==='todo'&&{color:c.muted}]}>{x.label}{x.state==='done'?' ✓':''}</Txt>
+   <Txt style={s.caption}>{x.caption}</Txt>
+  </View>)}
+ </View>;
+}
+
+const TONE={primary:[c.primarySoft,c.primary,'mail'],warn:[c.warnBg,c.warnFg,'ticket'],neutral:[c.bg,c.muted,'meal']};
+export function ActionRow({item,onPress}){
+ const [bg,fg,icon]=TONE[item.tone]??TONE.neutral;
+ return <View style={s.actionRow}>
+  <View style={[s.actionIcon,{backgroundColor:bg}]}><Icon name={icon} tint={fg} size={20}/></View>
+  <View style={{flex:1,minWidth:0}}><Txt weight="semibold" style={s.rowTitle}>{item.title}</Txt>{item.detail&&<Txt style={s.rowSub}>{item.detail}</Txt>}</View>
+  <Button title={item.cta} variant={item.tone==='primary'?'primary':'outline'} onPress={()=>onPress?.(item)}/>
+ </View>;
+}
+
+export function ListRow({label,value,onPress,hint}){
+ return <Pressable accessibilityRole={onPress?'button':undefined} onPress={onPress} style={s.listRow}>
+  <View style={{flexShrink:1}}><Txt style={s.listLabel}>{label}</Txt>{hint&&<Txt style={s.caption}>{hint}</Txt>}</View>
+  {value!=null&&<Txt style={s.listValue}>{value}</Txt>}
+ </Pressable>;
+}
+
+export function ToggleRow({label,hint,value,onValueChange}){
+ return <View style={s.listRow}>
+  <View style={{flexShrink:1}}><Txt style={s.listLabel}>{label}</Txt>{hint&&<Txt style={s.caption}>{hint}</Txt>}</View>
+  <Switch accessibilityLabel={label} value={value} onValueChange={onValueChange} trackColor={{true:c.primary,false:c.border}} thumbColor="#FFFFFF"/>
+ </View>;
+}
+
+export function Banner({text,tone='warn'}){
+ const [bg,fg]=tone==='danger'?[c.dangerBg,c.dangerFg]:tone==='info'?[c.primarySoft,c.primary]:[c.warnBg,c.warnFg];
+ return <View accessibilityRole="alert" style={[s.banner,{backgroundColor:bg}]}><Txt style={{color:fg,fontSize:size.sm}}>{text}</Txt></View>;
+}
+
+export function AssistantFab({onPress}){
+ return <Pressable accessibilityRole="button" accessibilityLabel="اسأل المساعد" onPress={onPress} style={s.fab}><Icon name="assistant" tint={c.onAccent} size={24}/></Pressable>;
+}
+
+// Bottom bar: three fixed destinations; only content, badges and the live dot change (§5.1).
+export function TabBar({active,onSelect,badge,live}){
+ return <View style={s.tabBar} accessibilityRole="tablist">
+  {DESTINATIONS.map(d=>{const on=d.id===active;return <Pressable key={d.id} accessibilityRole="tab" accessibilityState={{selected:on}}
+   accessibilityLabel={d.label+(d.id==='trips'&&badge?`، ${badge} يحتاج إجراء`:'')+(d.id==='now'&&live?'، الرحلة جارية':'')}
+   onPress={()=>onSelect(d.id)} style={s.tab}>
+   <View style={[s.tabPill,on&&{backgroundColor:c.primarySoft}]}><Icon name={d.id} tint={on?c.primary:c.muted}/></View>
+   <Txt weight={on?'bold':'medium'} style={[s.tabLabel,{color:on?c.primary:c.muted}]}>{d.label}</Txt>
+   {d.id==='trips'&&badge&&<View style={s.badge}><Txt weight="bold" style={s.badgeText}>{badge}</Txt></View>}
+   {d.id==='now'&&live&&<View style={s.liveDot}/>}
+  </Pressable>})}
+ </View>;
+}
+
+const s=StyleSheet.create({
+ txt:{color:c.text,textAlign:'right',writingDirection:'rtl',fontSize:size.md},
+ muted:{color:c.muted,fontSize:size.sm},
+ btn:{minHeight:touch.min,paddingHorizontal:14,borderRadius:radius.control,alignItems:'center',justifyContent:'center'},
+ btnPrimary:{backgroundColor:c.primary},btnOutline:{borderWidth:1,borderColor:c.primary,backgroundColor:c.surface},btnQuiet:{borderWidth:1,borderColor:c.border,backgroundColor:c.surface},
+ btnText:{fontSize:size.sm,textAlign:'center'},
+ card:{backgroundColor:c.surface,borderWidth:1,borderColor:c.border,borderRadius:radius.card,padding:space.md+2,gap:space.sm+2},
+ sectionHeader:{flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'baseline'},
+ sectionTitle:{fontSize:size.lg+1},
+ stages:{flexDirection:'row-reverse',gap:6},
+ stage:{flex:1,gap:6},
+ track:{height:6,borderRadius:3,backgroundColor:c.border,overflow:'hidden',flexDirection:'row-reverse'},
+ fill:{height:6,backgroundColor:c.primary},
+ stageLabel:{fontSize:size.sm},caption:{fontSize:size.xs,color:c.muted},
+ actionRow:{flexDirection:'row-reverse',alignItems:'center',gap:space.md,backgroundColor:c.surface,borderWidth:1,borderColor:c.border,borderRadius:radius.card,padding:space.md},
+ actionIcon:{width:40,height:40,borderRadius:12,alignItems:'center',justifyContent:'center'},
+ rowTitle:{fontSize:size.md},rowSub:{fontSize:size.sm,color:c.muted},
+ listRow:{minHeight:56,paddingHorizontal:space.lg,flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center',gap:space.md,borderTopWidth:1,borderTopColor:c.divider},
+ listLabel:{fontSize:size.md},listValue:{fontSize:size.sm+1,color:c.muted,textAlign:'left'},
+ banner:{borderRadius:radius.control,paddingHorizontal:space.md,paddingVertical:space.sm+2},
+ fab:{position:'absolute',left:16,bottom:96,width:56,height:56,borderRadius:28,backgroundColor:c.accent,alignItems:'center',justifyContent:'center',elevation:4,shadowColor:c.header,shadowOpacity:.2,shadowRadius:8,shadowOffset:{width:0,height:4}},
+ tabBar:{flexDirection:'row-reverse',justifyContent:'space-around',alignItems:'center',backgroundColor:c.surface,borderTopWidth:1,borderTopColor:c.border,paddingTop:6,paddingBottom:10},
+ tab:{minWidth:92,minHeight:touch.tab,alignItems:'center',justifyContent:'center',gap:2},
+ tabPill:{width:56,height:30,borderRadius:15,alignItems:'center',justifyContent:'center'},
+ tabLabel:{fontSize:12,textAlign:'center'},
+ badge:{position:'absolute',top:0,left:22,minWidth:18,height:18,borderRadius:9,backgroundColor:c.badge,paddingHorizontal:4,alignItems:'center',justifyContent:'center'},
+ badgeText:{color:c.onBadge,fontSize:11,textAlign:'center'},
+ liveDot:{position:'absolute',top:4,left:30,width:10,height:10,borderRadius:5,backgroundColor:c.accent,borderWidth:2,borderColor:c.surface},
+});
