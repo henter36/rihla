@@ -38,3 +38,39 @@ test('insufficient opening window or mixed transit mode does not invent a feasib
   }finally{store.close()}
  }
 });
+
+test('when shifting time cannot fit, adjacent flexible reorder avoids the blocked edge and still requires review',async()=>{
+ const store=openStore(':memory:');let calls=0;
+ try{
+  const first={...card,planningVisitMinutes:30,planningWindows:{[date]:{start:'10:00',end:'12:00'}}};
+  const second={...card,id:'museum',name:'Museum',place:'Museum venue',planningVisitMinutes:30,planningWindows:{[date]:{start:'09:00',end:'16:00'}}};
+  const g=createItineraryGeneration({store,clock:()=>now,researcher:async()=>({...result,activities:[first,second]}),route:async x=>{
+   calls++;return {status:'provider_response',source:'Google Maps',durationMinutes:x.originPlaceId==='Base'&&x.destinationPlaceId==='Park-venue'?150:5};
+  }});
+  const draft=await g.generate(input),before=structuredClone(draft.trip);
+  assert.deepEqual(before.days[0].activities.map(a=>a.id),['park','museum','user-fixed-1']);
+  const blocked=await g.review(id,selection(g));
+  assert.equal(blocked.status,'route_review_blocked');assert.equal(blocked.repair.kind,'station_reorder');
+  assert.equal(blocked.repair.canApprove,false);assert.equal(blocked.repair.routeRequests,0);assert.ok(blocked.repair.unreviewedLegs>0);
+  assert.deepEqual(blocked.repair.afterOrder.map(a=>a.activityId),['museum','park','user-fixed-1']);
+  assert.deepEqual(g.read(id).trip,before);assert.equal(calls,1);assert.equal(store.list().length,0);
+  const next=g.editAccept(id,{editId:blocked.repair.editId,baseRevision:1});
+  assert.deepEqual(next.trip.days[0].activities.map(a=>a.id),['museum','park','user-fixed-1']);
+  const park=next.trip.days[0].activities.find(a=>a.id==='park');assert.ok(park.start>=600&&park.start+park.duration<=720);
+  assert.deepEqual(next.trip.days[0].activities.find(a=>a.fixed),before.days[0].activities.find(a=>a.fixed));
+  assert.equal(next.trip.revision,2);assert.equal(store.list().length,0);
+  const reviewed=await g.review(id,selection(g));assert.equal(reviewed.canApprove,true);
+  assert.equal(g.approve(id,{reviewId:reviewed.reviewId,acceptTentativeActivities:true}).bookingExecuted,false);
+ }finally{store.close()}
+});
+test('reorder cannot cross a protected stop or violate the narrow opening window',async()=>{
+ const store=openStore(':memory:');
+ try{
+  const first={...card,planningVisitMinutes:30,planningWindows:{[date]:{start:'10:00',end:'10:30'}}};
+  const second={...card,id:'museum',name:'Museum',place:'Museum venue',planningVisitMinutes:30,planningWindows:{[date]:{start:'15:00',end:'17:00'}}};
+  const g=createItineraryGeneration({store,clock:()=>now,researcher:async()=>({...result,activities:[first,second]}),route:async()=>({status:'provider_response',source:'Google Maps',durationMinutes:150})});
+  const draft=await g.generate(input);assert.deepEqual(draft.trip.days[0].activities.map(a=>a.id),['park','user-fixed-1','museum']);
+  const blocked=await g.review(id,selection(g));assert.equal(blocked.status,'route_review_blocked');assert.equal(blocked.repair,undefined);
+  assert.deepEqual(g.read(id).trip,draft.trip);
+ }finally{store.close()}
+});
