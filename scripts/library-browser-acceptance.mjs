@@ -102,5 +102,5 @@ try{
  ws?.close();
  if(child&&child.exitCode===null){child.kill();await Promise.race([once(child,'exit'),sleep(3000)])}
  if(fixture.server.listening)await new Promise(r=>fixture.server.close(r));fixture.cleanup();
- rmSync(profile,{recursive:true,force:true});
+ rmSync(profile,{recursive:true,force:true,maxRetries:10,retryDelay:150});
 }
