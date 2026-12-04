@@ -254,7 +254,7 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff}={}){
    if(!r||!role(principal,'traveler')||r.owner_id!==principal.id)throw fail('SUPPORT_FORBIDDEN');
    const t=tripFor(r);
    return db.prepare('SELECT * FROM support_repairs WHERE case_id=? ORDER BY created_at DESC,id').all(caseId)
-    .map(x=>({...repairView(x,t),canRequestRouteReview:liveCase(r,n)&&x.status==='pending'&&x.base_revision===t.revision}));
+    .map(x=>({...repairView(x,t),...(x.owner_proposal_id?{proposalId:x.owner_proposal_id}:{}),canRequestRouteReview:liveCase(r,n)&&x.status==='pending'&&x.base_revision===t.revision}));
   },
   decideRepair(principal,caseId,{repairId,decision,baseRevision}={}){
    if(!id(caseId)||!id(repairId)||!['review','reject'].includes(decision)||!Number.isSafeInteger(baseRevision))throw fail('SUPPORT_INPUT_INVALID');
