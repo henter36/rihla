@@ -14,6 +14,7 @@ const locked=a=>!!(a.fixed||a.completed||a.bookingKey);
 // survive migration so assess() can report their conflicts.
 export function validateCoreTrip(t){
  if(!obj(t)||!str(t.id)||!int(t.revision,1,Number.MAX_SAFE_INTEGER)||!Array.isArray(t.days)||t.days.length>45||!Array.isArray(t.routes)||t.routes.length>10000)throw fail('TRIP_RECORD_INVALID');
+ if(t.destination!==undefined&&!str(t.destination,200))throw fail('TRIP_DESTINATION_INVALID');
  const days=new Set(),activities=new Set();let previous='';
  for(const d of t.days){
   if(!obj(d)||!str(d.id)||days.has(d.id)||!date(d.date)||d.date<=previous||!str(d.zone)||!str(d.startPlace)||!str(d.endPlace)||!modes.includes(d.mode)||!int(d.start,0,1440)||!int(d.end,d.start,1440)||!Array.isArray(d.activities)||d.activities.length>1000)throw fail('TRIP_DAY_INVALID');

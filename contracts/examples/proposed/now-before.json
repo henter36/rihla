@@ -6,46 +6,22 @@
     "departure": null,
     "checklist": [
       {
-        "group": "this_week",
+        "group": "before_trip",
         "id": "c1",
-        "title": "احجز 5 أنشطة متبقية",
+        "title": "راجع أنشطة الرحلة المتبقية",
         "done": false,
         "target": {
           "screen": "trips"
         }
       },
       {
-        "group": "this_week",
+        "group": "before_trip",
         "id": "c2",
-        "title": "اربط تأكيدي الفندق والتذاكر",
+        "title": "راجع تأكيدات الإقامة والتذاكر",
         "done": false,
         "target": {
           "inboxItemId": "inbox-1"
         }
-      },
-      {
-        "group": "three_days_before",
-        "id": "c3",
-        "title": "نزّل البرنامج والخرائط للعمل دون اتصال",
-        "done": false
-      },
-      {
-        "group": "three_days_before",
-        "id": "c4",
-        "title": "راجع الطقس وعدّل الأيام الممطرة",
-        "done": false
-      },
-      {
-        "group": "three_days_before",
-        "id": "c5",
-        "title": "تحقق من صلاحية الجوازات واشتراطات الدخول",
-        "done": false
-      },
-      {
-        "group": "travel_day",
-        "id": "c6",
-        "title": "من المطار إلى الفندق",
-        "done": false
       }
     ]
   },

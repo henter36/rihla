@@ -77,7 +77,7 @@ export function assembleItinerary(input,result,{id=randomUUID()}={}){
  }
  const allocation=scheduleFlexibleCards(cards,slots,{gapMinutes:gap,policy,identityKey:identity,usedIdentities:usedNames,geographicHints:geographicPoints(records),fallbackReason:()=> 'NO_SLOT_WITH_TRANSFER_AND_REST_RESERVE'});
  withheld.push(...allocation.withheld.map(w=>({activityId:w.id,reason:w.reason})));
- const trip={id,revision:1,days,routes:[]};
+ const trip={id,revision:1,days,routes:[],destination:input.discoveryInput.destination.trim()};
  return {...summarizeItinerary(trip,records,prefs,withheld),allocationStrategy:allocation.strategy};
 }
 export function summarizeItinerary(trip,records,prefs,withheld=[]){
