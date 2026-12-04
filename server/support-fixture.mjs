@@ -22,7 +22,7 @@ export function createSupportFixture({clock=Date.now}={}){
    accounts[name]={id,...sessions.issue(id)};
    if(role==='traveler'){
     const store=openOwnedStore(path,{ownerId:id});
-    try{const tripId=randomUUID();store.create({id:tripId,revision:1,days:[{id:'d1',date:'2027-01-02',zone:'Europe/Madrid',startPlace:'PRIVATE_HOME',endPlace:'PRIVATE_HOTEL',start:540,end:1080,mode:'walk',activities:[{id:'a1',title:'Museum',place:'PRIVATE_PLACE',start:600,duration:30,fixed:true}]}],routes:[]});accounts[name].tripId=tripId}
+    try{const tripId=randomUUID();store.create({id:tripId,revision:1,days:[{id:'d1',date:'2027-01-02',zone:'Europe/Madrid',startPlace:'PRIVATE_HOME',endPlace:'PRIVATE_HOTEL',start:540,end:1080,mode:'walk',activities:[{id:'a1',title:'Museum',place:'PRIVATE_PLACE',start:600,duration:30,fixed:true},{id:'a2',title:'Flexible walk',place:'PRIVATE_PLACE_2',start:720,duration:30}]}],routes:[]});accounts[name].tripId=tripId}
     finally{store.close()}
    }
   }
@@ -41,6 +41,6 @@ export function createSupportFixture({clock=Date.now}={}){
    return handler(req,res);
   });
   server.once('close',cleanup);
-  return {server,accounts,cleanup,disable(name){const a=accounts[name];directory.get(a.id).enabled=false;sessions.disable(a.id)},removeRole(name){directory.get(accounts[name].id).roles=[]}};
+  return {server,accounts,cleanup,inspectOwner(name,fn){const store=openOwnedStore(path,{ownerId:accounts[name].id});try{return fn(store)}finally{store.close()}},disable(name){const a=accounts[name];directory.get(a.id).enabled=false;sessions.disable(a.id)},removeRole(name){directory.get(accounts[name].id).roles=[]}};
  }catch(e){cleanup();throw e}
 }
