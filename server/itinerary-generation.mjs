@@ -19,6 +19,30 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  const prune=()=>{for(const [id,d] of drafts)if(d.expiresAt<=clock())drafts.delete(id)};
  const get=id=>{prune();if(!uuid(id))throw fail('GENERATION_ID_INVALID',400);const d=drafts.get(id);if(!d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);return d};
  const output=d=>({...d.preview,requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})});
+ // Only alternatives explicitly produced by the research reconciliation
+ // stage; never promote the withheld list or a private activity into a card.
+ function alternatives(d){
+  const scheduled=d.preview.trip.days.flatMap(day=>day.activities);
+  const ids=new Set(scheduled.map(a=>a.id));
+  const norm=x=>x.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+  const identities=new Set(scheduled.map(a=>JSON.stringify([norm(a.title),norm(a.place)])));
+  const days=new Set(d.preview.trip.days.map(day=>day.date));
+  const records=new Map(d.records.map(c=>[c.id,c]));
+  const cards=[],seen=new Set();
+  for(const a of d.alternatives){
+   const c=records.get(a?.activityId);
+   if(!c||a.status!=='conditional_alternative'||a.scheduleConfirmed!==false||ids.has(c.id)||seen.has(c.id)||a.name!==c.name||a.place!==c.place||c.sourceReview?.identityReviewRequired||c.sourceReview?.conflicts?.length||!Array.isArray(a.dates)||!Array.isArray(c.directCandidateDates)||!Array.isArray(c.issues)||!c.issues.includes(a.reason))continue;
+   if(identities.has(JSON.stringify([norm(c.name),norm(c.place)])))continue;
+   const dates=[...new Set(a.dates.filter(date=>days.has(date)&&c.directCandidateDates.includes(date)&&!c.sourceReview?.excludedDates?.includes(date)))].sort();
+   const sourceUrls=[...new Set((Array.isArray(c.fields)?c.fields:[]).map(f=>{
+    try{const u=new URL(f.url);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash?u.href:null}catch{return null}
+   }).filter(Boolean))].slice(0,12);
+   if(!dates.length||!sourceUrls.length)continue;
+   seen.add(c.id);cards.push({activityId:c.id,name:c.name,place:c.place,dates,reason:a.reason,sourceUrls,status:'conditional_alternative',scheduleConfirmed:false,availabilityConfirmed:false,canApprove:false});
+   if(cards.length>=6)break;
+  }
+  return {status:'conditional_alternatives',cards,canApprove:false,bookingExecuted:false,note:'بدائل بحثية مشروطة تحتاج تحققًا مستقلاً من الملاءمة والتوفر وساعات العمل والتنقل؛ لا تعديل للجدول أو الحجز.'};
+ }
  const proposal=d=>({baseRevision:d.preview.trip.revision,next:d.preview.trip,issues:d.preview.issues,affected:d.preview.trip.days.map(x=>x.id)});
  async function live(input){
   const hosts=(env.RIHLA_GENERATION_HOSTS??'').split(',').map(s=>s.trim()).filter(Boolean);
@@ -41,12 +65,13 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    try{
     const result=await (researcher??live)(input.discoveryInput);
     const preview=assembleItinerary(input,result);
-    const d={requestId:input.requestId,normalized,preview,records:result.activities,preferences:input.preferences,pendingEdit:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
+    const d={requestId:input.requestId,normalized,preview,records:result.activities,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],preferences:input.preferences,pendingEdit:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
     store.finishGeneration(input.requestId,'draft_ready');drafts.set(input.requestId,d);return output(d);
    }catch(e){store.finishGeneration(input.requestId,'blocked');throw e}
    finally{busy=false}
   },
   read(id){return output(get(id))},
+  alternatives(id){const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');return alternatives(d)},
   editPreview(id,raw){
    const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');
    const preview=previewPrivateEdit(d.preview.trip,raw,{now:clock(),records:d.records,preferences:d.preferences});
