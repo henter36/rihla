@@ -1,0 +1,66 @@
+// #19: loopback-only synthetic integration fixture. No public provisioning,
+// real accounts, provider network, or production credentials.
+import http from 'node:http';
+import {randomUUID,randomBytes} from 'node:crypto';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {openOwnedStore} from './owned-store.mjs';
+import {openSessions} from './account-sessions.mjs';
+import {createServer} from './index.mjs';
+
+function reply(res,status,error){
+ res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+ res.end(JSON.stringify(error?{error}:{status:'revoked'}));
+}
+export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,generationResearcher}={}){
+ const root=mkdtempSync(join(tmpdir(),'rihla-owned-session-')),accounts=new Map();
+ let sessions,closed=false;
+ function cleanup(){
+  if(closed)return;closed=true;
+  for(const account of accounts.values())account.store.close();
+  sessions?.close();rmSync(root,{recursive:true,force:true});
+ }
+ try{
+  sessions=openSessions(join(root,'sessions.sqlite'),{clock:sessionClock});
+  const credentials=[];
+  for(let i=0;i<2;i++){
+   const id=randomUUID();sessions.provision(id);
+   const credential=sessions.issue(id),store=openOwnedStore(join(root,'trips.sqlite'),{ownerId:id});
+   try{
+    // An internal credential is distinct from every user session.
+    const internalToken=randomBytes(32).toString('hex');
+    const inner=createServer({store,token:internalToken,env:Object.freeze({}),planningClock,
+     ...(generationResearcher?{generationResearcher}:{}),
+     fetcher:async()=>{throw Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
+    const listener=inner.listeners('request')[0];
+    if(typeof listener!=='function')throw Error('OWNED_SESSION_HANDLER_MISSING');
+    accounts.set(id,{store,internalToken,listener});credentials.push({id,...credential});
+   }catch(e){store.close();throw e}
+  }
+  const server=http.createServer((req,res)=>{
+   try{
+    if(closed)return reply(res,503,'FIXTURE_CLOSED');
+    if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress))return reply(res,403,'LOOPBACK_REQUIRED');
+    const auth=req.headers.authorization;
+    if(typeof auth!=='string'||!/^Bearer [0-9a-f]{64}$/.test(auth)||req.headersDistinct.authorization?.length!==1)return reply(res,401,'UNAUTHORIZED');
+    const token=auth.slice(7),principal=sessions.resolve(token),account=accounts.get(principal?.id);
+    if(!account)return reply(res,401,'UNAUTHORIZED');
+    const raw=String(req.url??'');
+    if(!raw.startsWith('/')||raw.startsWith('//'))return reply(res,404,'NOT_FOUND');
+    const path=new URL(raw,'http://localhost').pathname;
+    if(path!==raw.split('?')[0])return reply(res,404,'NOT_FOUND');
+    if(path==='/session/logout'&&req.method==='POST'){
+     sessions.revoke(token);return reply(res,200);
+    }
+    if(!/^\/(?:trips|itineraries)(?:\/|$)/.test(path))return reply(res,404,'NOT_FOUND');
+    // Route only by authenticated session. No client-supplied owner ID
+    // is used. The downstream legacy adapter sees its private credential.
+    req.headers.authorization='Bearer '+account.internalToken;
+    return account.listener(req,res);
+   }catch{return reply(res,503,'SESSION_UNAVAILABLE')}
+  });
+  server.once('close',cleanup);
+  return {server,accounts:credentials,cleanup};
+ }catch(e){cleanup();throw e}
+}
