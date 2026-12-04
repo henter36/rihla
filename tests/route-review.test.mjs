@@ -18,3 +18,44 @@ test('fixed appointment cannot be changed; legacy cross-location approvals requi
 test('same display label does not substitute for confirmed place identity',async()=>{const s=fixture();s.days[0].stops[3].placeId='DifferentMuseum';let calls=0;const r=createRouteReviews({clock:()=>now,route:async input=>{calls++;return mock(input)}});const result=await r.review(trip,'p',proposal,s,{env:{}});assert.equal(result.canApprove,true);assert.equal(calls,3)});
 test('past departure rejected before any provider call',async()=>{const r=createRouteReviews({clock:()=>now+7200000,route:async()=>{throw Error('unexpected')}});await assert.rejects(r.review(trip,'p',proposal,fixture(),{env:{}}),{code:'ROUTE_DEPARTURE_NOT_FUTURE'})});
 test('normal edit invalidates persisted mode choices, note preserves user choices',async()=>{const db=openStore(':memory:');try{db.create(trip);const r=createRouteReviews({clock:()=>now,route:mock});const p=await r.review(trip,'p',proposal,fixture(),{env:{}});r.approve(trip,'p',proposal,p.reviewId,db.saveRouteReviewed);const note=db.addNote(trip.id,{baseRevision:2,dayId:'d1',text:'Bring ticket'},'n');assert.equal(note.model.days[0].items.filter(i=>i.kind==='transition')[1].mode,'transit');assert.equal(db.save({...note.trip,revision:4},3),true);assert.equal(db.getModel(trip.id).days[0].items.filter(i=>i.kind==='transition')[1].modeUserSelected,false)}finally{db.close()}});
+
+test('opt-in comparison suggests a fitting transit alternative without changing or approving schedule',async()=>{
+ const calls=[],s=fixture();s.days[0].legs[1].mode='walk';s.compareBlockedMode=true;
+ const service=createRouteReviews({clock:()=>now,route:async input=>{
+  calls.push(input);
+  if(input.mode==='walk')return {...walk,durationMinutes:50};
+  const depart=Date.parse(input.departureTime);
+  return {status:'provider_response',source:'Google Maps',durationMinutes:15,legs:[{steps:[{travelMode:'TRANSIT',transitDetails:{stopDetails:{departureStop:{name:'Stop A'},arrivalStop:{name:'Stop B'},departureTime:new Date(depart+60000).toISOString(),arrivalTime:new Date(depart+900000).toISOString()},transitLine:{nameShort:'T1'}}}]}]};
+ }});
+ const blocked=await service.review(trip,'p',proposal,s,{env:{}});
+ assert.equal(blocked.canApprove,false);assert.equal(blocked.reviewId,undefined);assert.equal(blocked.requests,2);
+ assert.equal(blocked.modeComparison.selectedMode,'walk');assert.equal(blocked.modeComparison.selectedArrival,595);
+ assert.equal(blocked.modeComparison.alternative.mode,'transit');assert.equal(blocked.modeComparison.alternative.fitsWindow,true);
+ assert.equal(blocked.modeComparison.alternative.arrival,560);assert.equal(blocked.modeComparison.alternative.transit.boardings[0].line,'T1');
+ assert.equal(calls[1].departureTime,'2027-01-02T08:00:00.000Z');
+ assert.equal(s.days[0].legs[0].mode,'walk');assert.equal(trip.days[0].activities[0].start,570);
+ assert.throws(()=>service.approve(trip,'p',proposal,'forged',()=>true),{code:'ROUTE_REVIEW_REQUIRED'});
+});
+test('comparison of a late transit leg with walking uses the same stations and scheduled departure',async()=>{
+ const s=fixture();s.compareBlockedMode=true;
+ const calls=[];
+ const service=createRouteReviews({clock:()=>now,route:async input=>{
+  calls.push(input);
+  return input.mode==='transit'?{...transit,durationMinutes:65}:walk;
+ }});
+ const blocked=await service.review(trip,'p',proposal,s,{env:{}});
+ assert.equal(blocked.requests,3);assert.equal(blocked.canApprove,false);
+ assert.equal(blocked.modeComparison.selectedMode,'transit');assert.equal(blocked.modeComparison.alternative.mode,'walk');
+ assert.equal(blocked.modeComparison.alternative.fitsWindow,true);assert.equal(blocked.modeComparison.alternative.arrival,615);
+ assert.equal(calls[1].originPlaceId,calls[2].originPlaceId);assert.equal(calls[1].destinationPlaceId,calls[2].destinationPlaceId);
+});
+test('comparison is opt-in and incomplete transit details never count as a fitting alternative',async()=>{
+ let calls=0;const service=createRouteReviews({clock:()=>now,route:async input=>{calls++;return input.mode==='walk'?{...walk,durationMinutes:50}:walk}});
+ const s=fixture(),first=await service.review(trip,'p',proposal,s,{env:{}});
+ assert.equal(first.modeComparison,undefined);assert.equal(calls,1);
+ s.compareBlockedMode=true;
+ const second=await service.review(trip,'p',proposal,s,{env:{}});
+ assert.equal(second.modeComparison.alternative.status,'unavailable');assert.equal(second.modeComparison.alternative.fitsWindow,false);assert.equal(second.modeComparison.alternative.reason,'TRANSIT_DETAILS_MISSING');assert.equal(calls,3);
+ s.compareBlockedMode='true';
+ await assert.rejects(service.review(trip,'p',proposal,s,{env:{}}),{code:'ROUTE_SELECTION_MISMATCH'});assert.equal(calls,3);
+});
