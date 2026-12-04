@@ -26,7 +26,9 @@ export async function fixtureFetch(url,options){
  const b=JSON.parse(options.body);
  if(url==='https://places.googleapis.com/v1/places:searchText'){
   const center=b.locationBias?.circle?.center??point;
-  return response({places:names.map((name,i)=>({id:places[i],displayName:{text:name+' (اصطناعي)'},formattedAddress:'عنوان اصطناعي — ليس مكانًا حقيقيًا',location:{latitude:Math.min(90,center.latitude+.001*i),longitude:center.longitude}}))});
+  const match=typeof b.textQuery==='string'?/^(fixture-[A-Za-z0-9_-]+)(?:\s|$)/.exec(b.textQuery):null;
+  const matches=match?[{id:match[1],name:match[1]+' (اصطناعي)'}]:names.map((name,i)=>({id:places[i],name:name+' (اصطناعي)'}));
+  return response({places:matches.map((p,i)=>({id:p.id,displayName:{text:p.name},formattedAddress:'عنوان اصطناعي — ليس مكانًا حقيقيًا',location:{latitude:Math.min(90,center.latitude+.001*i),longitude:center.longitude}}))});
  }
  if(url==='https://routes.googleapis.com/directions/v2:computeRoutes'){
   if(!['WALK','DRIVE','TRANSIT'].includes(b.travelMode))throw fail('FIXTURE_ROUTE_INVALID');
