@@ -44,6 +44,47 @@ function optionsControl(options){
  for(const o of options){const n=el('option',o.label);n.value=o.value;input.append(n)}
  return input;
 }
+// Pick only live, rights-filtered records; the server still validates the
+// selected identity, grant and evidence on submission.
+function picker(f,resource,variant,controls,area){
+ const wrap=el('div');wrap.className='picker';const label=el('label',f.label);
+ const input=optionsControl([{value:'',label:'اختر من السجلات'}]);input.required=true;input.dataset.field=f.name;label.append(input);wrap.append(label);
+ const isCatalog=['itemId','leftId','rightId','venueId'].includes(f.name);
+ let query=null;
+ if(isCatalog){const searchLabel=el('label','بحث بالاسم أو المعرف');query=el('input');query.type='search';query.maxLength=160;query.placeholder='اسم المكان أو معرفه';query.dataset.searchFor=f.name;searchLabel.append(query);wrap.append(searchLabel)}
+ const status=el('p');status.className='muted';status.setAttribute('aria-live','polite');
+ const reset=()=>{input.replaceChildren();const n=el('option','اختر من السجلات');n.value='';input.append(n);input.value=''};
+ const lookup=button(isCatalog?'بحث في المكتبة':'تحميل الخيارات المتاحة',()=>run(async session=>{
+  reset();status.textContent='جاري التحميل';
+  let result;
+  if(isCatalog){
+   const q=query.value.trim();
+   result=await request('/library/catalog',{limit:25,...(q?{query:q}:{}),...(f.name==='venueId'?{kind:'venue'}:{})},session);
+  }else if(f.name==='policyId')result=await request('/library/sources',undefined,session);
+  else if(f.name==='grantId')result=await request('/library/imagegrants',undefined,session);
+  else{
+   const itemId=controls.get('itemId')?.();
+   if(!itemId){status.textContent='اختر السجل أولًا';return}
+   result=await request('/library/evidenceoptions',{itemId,kind:variant},session);
+   if(controls.get('itemId')?.()!==itemId)return;
+  }
+  if(session!==epoch||!wrap.isConnected)return;
+  for(const r of result.items??[]){
+   const title=isCatalog?[r.name,r.destination,r.kind==='session'?r.date:r.city,r.excluded?'مستبعد':null].filter(Boolean).join(' · '):
+    f.name==='evidenceRef'?[r.kind,r.scope.join('، '),r.occurredAt].join(' · '):[r.id,r.host,r.pathPrefix,r.licenseLabel].filter(Boolean).join(' · ');
+   const n=el('option',title+' — '+r.id);n.value=r.id;input.append(n);
+  }
+  status.textContent=result.nextOffset!==undefined&&result.nextOffset!==null?'أول 25 نتيجة؛ ضيّق البحث للاختيار من بقية السجلات':result.items?.length?'اختر نتيجة محددة':'لا توجد خيارات مطابقة';
+ }),true);
+ wrap.append(lookup,status);
+ if(f.name==='itemId'&&resource==='badges')input.addEventListener('change',()=>{
+  const ref=area.querySelector('[data-field="evidenceRef"]');
+  if(ref){const n=el('option','اختر من السجلات');n.value='';ref.replaceChildren(n);ref.value=''}
+ });
+ // A new search for the item invalidates an earlier evidence selection too.
+ if(f.name==='itemId'&&resource==='badges')lookup.addEventListener('click',()=>{const ref=area.querySelector('[data-field="evidenceRef"]');if(ref){const n=el('option','اختر من السجلات');n.value='';ref.replaceChildren(n)}});
+ controls.set(f.name,()=>input.value);return wrap;
+}
 function proposalForm(container){
  if(!role(editors[section]))return;
  const resource=section,form=el('form');form.className='create';
@@ -55,21 +96,22 @@ function proposalForm(container){
  function rebuild(){
   area.replaceChildren();controls=new Map();
   for(const f of formFields(resource,variant)){
+   if(['itemId','leftId','rightId','venueId','policyId','grantId','evidenceRef'].includes(f.name)){area.append(picker(f,resource,variant,controls,area));continue}
    if(f.type==='checkboxes'){
     const fieldset=el('fieldset');fieldset.append(el('legend',f.label));const checkboxes=[];
-    for(const o of f.options){const label=el('label'),input=el('input');input.type='checkbox';input.value=o.value;label.append(input,document.createTextNode(' '+o.label));fieldset.append(label);checkboxes.push(input)}
+    for(const o of f.options){const label=el('label'),input=el('input');input.type='checkbox';input.dataset.field=f.name;input.value=o.value;label.append(input,document.createTextNode(' '+o.label));fieldset.append(label);checkboxes.push(input)}
     controls.set(f.name,()=>checkboxes.filter(c=>c.checked).map(c=>c.value));area.append(fieldset);continue;
    }
    const label=el('label',f.label),input=f.type==='select'?optionsControl(f.options):el(f.type==='textarea'?'textarea':'input');
    if(f.type!=='select'&&f.type!=='textarea')input.type=f.type;
-   input.required=!f.optional;if(f.max)input.maxLength=f.max;if(f.pattern)input.pattern=f.pattern;
+   input.dataset.field=f.name;input.required=!f.optional;if(f.max)input.maxLength=f.max;if(f.pattern)input.pattern=f.pattern;
    if(f.min!==undefined)input.min=String(f.min);if(f.maxValue!==undefined)input.max=String(f.maxValue);
    if(f.placeholder)input.placeholder=f.placeholder;if(f.defaultValue)input.value=f.defaultValue;
    if(['datetime-local','date','time','url'].includes(f.type)||f.pattern)input.dir='ltr';
    label.append(input);area.append(label);controls.set(f.name,()=>input.value);
   }
  }
- if(choices){const label=el('label','النوع'),input=optionsControl(choices);label.append(input);form.append(label);input.addEventListener('change',()=>{variant=input.value;rebuild()})}
+ if(choices){const label=el('label','النوع'),input=optionsControl(choices);input.dataset.field='variant';label.append(input);form.append(label);input.addEventListener('change',()=>{variant=input.value;rebuild()})}
  rebuild();form.append(area,el('button','إرسال للمراجعة'));
  form.addEventListener('submit',e=>{
   e.preventDefault();if(!form.reportValidity())return;
