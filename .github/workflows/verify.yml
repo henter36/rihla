@@ -54,6 +54,8 @@ jobs:
         run: npm test
       - name: Library capacity and performance regression (synthetic data)
         run: node scripts/library-load-benchmark.mjs
+      - name: Library parallel connection and race regression (synthetic data)
+        run: node scripts/library-concurrent-benchmark.mjs
       - name: Local library browser acceptance (synthetic data)
         run: node scripts/library-browser-acceptance.mjs
       - name: Bundle iOS and Android (not native device builds)
