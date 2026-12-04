@@ -5,6 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 import {SUPPORT_MAX_DURATION_MS,authorizeSchedule} from './schedule-access.mjs';
 import {readTripRecord,projectTrip,makeTripRecord} from './trip-model.mjs';
+import {recordSupportApproval} from './support-approval.mjs';
 import {createRouteReviews} from './route-review.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {diagnoseSupportSchedule} from './support-diagnostics.mjs';
@@ -364,8 +365,7 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff,route}={}){
     const result=reviews.approve(t,x.owner_proposal_id,proposal,input.reviewId,(approved,rev,choices)=>{
      const next=makeTripRecord(approved,record.notes,choices);
      if(db.prepare('UPDATE owned_trips SET revision=?,body=? WHERE owner_id=? AND id=? AND revision=?').run(approved.revision,JSON.stringify(next),r.owner_id,r.trip_id,rev).changes!==1)return false;
-     db.prepare('INSERT INTO support_repair_results VALUES(?,?,?,?)').run(repairId,approved.revision,n,principal.id);
-     audit(caseId,principal.id,'repair_applied',n);
+     recordSupportApproval(db,{ownerId:r.owner_id,tripId:r.trip_id,proposalId:x.owner_proposal_id,baseRevision:rev,appliedRevision:approved.revision,at:n});
      return true;
     });
     return {...result,repair:repairView(x,result.trip)};
