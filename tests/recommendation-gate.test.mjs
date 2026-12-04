@@ -71,7 +71,7 @@ test('nearby gate filters before routing and again after asynchronous route esti
 test('structured research removes excluded cards, schedule, verification queue and raw narrative',async t=>{
  const h=setup(t);h.exclude('a');const quote='Park a at Venue a 2027-01-02 10:00 11:00 free';
  const item={evidenceId:'e1',quote,name:'Park a',place:'Venue a',description:'تجربة',kind:'event',date,start:'10:00',end:'11:00',priceText:'free',bookingUrl:null};let calls=0;
- const out=await researchActivities({destination:'City',startDate:date,endDate:date,planning:{basePlace:'Hotel',zone:'Europe/Madrid',mode:'walk',start:540,end:1200}},
+ const out=await researchActivities({destination:'City',startDate:date,endDate:date,preferences:'family',planning:{basePlace:'Hotel',zone:'Europe/Madrid',mode:'walk',start:540,end:1200}},
  {recommendationGate:h.gate,env:{OPENAI_API_KEY:'fake',OPENAI_MODEL:'test'},fetcher:async()=>{calls++;return new Response(JSON.stringify(calls===1?{status:'completed',output:[{type:'web_search_call',status:'completed'},{type:'message',content:[{type:'output_text',text:quote,annotations:[{type:'url_citation',url:src('a'),start_index:0,end_index:quote.length}]}]}]}:{status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({activities:[item]})}]}]}))}});
  assert.equal(out.excludedCount,1);assert.equal(out.text,null);assert.deepEqual(out.cards,[]);assert.deepEqual(out.sources,[]);assert.deepEqual(out.verificationQueue,[]);assert.equal(out.preview.trip.days[0].activities.length,0);
 });
