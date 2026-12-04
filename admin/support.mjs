@@ -17,7 +17,7 @@ async function api(path,data){
  if(!token||!path.startsWith('/support/'))throw Error('SESSION');
  const r=await fetch(path,{method:data===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,...(data===undefined?{}:{'Content-Type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)}),cache:'no-store',credentials:'omit',redirect:'error'});
  if(stamp!==epoch)throw Error('DISCARDED');
- if(r.status===401){clear();throw Error('SESSION')}
+ if(r.status===401){clear();notice('انتهت الجلسة أو غير صالحة.');throw Error('SESSION')}
  if(!r.ok)throw Error('HTTP_'+r.status);
  const result=await r.json();if(stamp!==epoch)throw Error('DISCARDED');return result;
 }
@@ -56,10 +56,12 @@ async function open(id){
  if(role('support')&&c.status==='active'&&c.staffId===profile.id){
   box.append(button('عرض الجدول',async()=>{const s=await api(path+'/schedule');renderSchedule(box,s)}),
    button('تحليل الإشكاليات',async()=>{const d=await api(path+'/diagnosis');renderDiagnosis(box,d,path,c.scopes.includes('propose_schedule'))}),
+   button('نتائج المعالجات',async()=>renderProgress(box,await api(path+'/repair-progress'))),
    button('إغلاق الحالة',async()=>{if(!confirm('إغلاق الحالة ينهي صلاحية الاطلاع. هل تريد المتابعة؟'))return;await api(path+'/close',{});await refresh();await open(id)}));
  }
  if(role('traveler')&&c.ownerId===profile.id){
-  box.append(button('سجل الاطلاع',async()=>renderHistory(box,(await api(path+'/access-history')).events)));
+  box.append(button('سجل الاطلاع',async()=>renderHistory(box,(await api(path+'/access-history')).events)),
+   button('المقترحات الواردة',async()=>renderRepairs(box,path,(await api(path+'/repairs')).repairs)));
   if(['active','pending'].includes(c.status))box.append(button('سحب الصلاحية',async()=>{if(!confirm('هل تريد سحب صلاحية الدعم؟'))return;await api(path+'/revoke',{});await refresh();await open(id)}));
  }
 }
@@ -87,6 +89,70 @@ function renderDiagnosis(box,d,path,canPropose){
    const {status,requiresValidation,...intent}=x;await api(path+'/repairs',intent);notice('تم تسجيل المقترح؛ لم يتغير الجدول.');await open(selected);
   }));out.append(line);
  }
+}
+const repairLabels={pending:'بانتظار قرارك',rejected:'مرفوض',handed_off:'بانتظار مراجعة التنقل',applied:'تم الحفظ',stale:'إصدار قديم'};
+function renderProgress(box,result){
+ const out=output(box);out.append(node('h3','نتائج المعالجات'),node('p','أعداد المقترحات فقط؛ لا تعرض تفاصيل الرحلة.','muted'));
+ for(const k of ['pending','handed_off','applied','rejected'])out.append(node('p',repairLabels[k]+': '+result.counts[k],'line'));
+}
+function renderRepairs(box,path,repairs){
+ const out=output(box);out.append(node('h3','مقترحات الدعم'),node('p','طلب مراجعة التنقل لا يغيّر جدولك. يلزم اعتماد منفصل بعد المراجعة.','muted'));
+ for(const r of repairs){
+  const line=node('div',undefined,'line');
+  line.append(node('strong',r.activityTitle??r.itemAlias),node('p',(r.kind==='remove'?'إزالة النشاط':'تغيير التوقيت')+' · '+(repairLabels[r.status]??r.status)),node('p',(r.date?r.date+' · ':'')+time(r.beforeStart)+' → '+(r.kind==='remove'?'إزالة':time(r.start))),node('p','الإصدار '+r.baseRevision,'muted'));
+  if(r.canRequestRouteReview)line.append(button('متابعة لمراجعة التنقل',async()=>{
+   if(!confirm('فتح مراجعة التنقل لهذا المقترح دون تعديل الجدول؟'))return;
+   await api(path+'/repair-decision',{repairId:r.id,decision:'review',baseRevision:r.baseRevision});
+   await openRouteReview(box,path,r.id);
+  }));
+  if(r.canContinueRouteReview)line.append(button('استكمال مراجعة التنقل',async()=>openRouteReview(box,path,r.id)));
+  if(r.canReject)line.append(button('رفض المقترح',async()=>{
+   if(!confirm('رفض المقترح دون تغيير الجدول؟'))return;
+   await api(path+'/repair-decision',{repairId:r.id,decision:'reject',baseRevision:r.baseRevision});
+   renderRepairs(box,path,(await api(path+'/repairs')).repairs);
+  }));
+  out.append(line);
+ }
+ if(!repairs.length)out.append(node('p','لا توجد مقترحات.'));
+}
+async function openRouteReview(box,path,repairId){
+ const routePath=path+'/repair-route-review/'+encodeURIComponent(repairId),template=await api(routePath);
+ const out=output(box);
+ out.append(node('h3','مراجعة التنقل · الإصدار '+template.baseRevision),
+  node('p','هذه مراجعة اصطناعية للمشي فقط. اختر معرّفات الأماكن التجريبية وأكدها بنفسك؛ النتائج ليست بيانات خرائط حية.','muted'));
+ const fields=[],result=node('div');let version=0;
+ const changed=()=>{version++;result.replaceChildren()};
+ for(const day of template.days){
+  out.append(node('h3',day.date));
+  for(const stop of day.stops){
+   const line=node('div',undefined,'line'),input=node('input'),check=node('input');
+   input.value=stop.placeId??'';input.placeholder='fixture-place-1';input.setAttribute('aria-label','معرّف المكان: '+stop.label);
+   check.type='checkbox';check.setAttribute('aria-label','تأكيد المكان: '+stop.label);
+   input.addEventListener('input',()=>{check.checked=false;changed()});check.addEventListener('change',changed);
+   const confirmLabel=node('label',' تأكيد مطابقة المكان التجريبي');confirmLabel.prepend(check);
+   line.append(node('strong',stop.label),input,confirmLabel);out.append(line);
+   fields.push({dayId:day.dayId,stopId:stop.id,input,check});
+  }
+ }
+ out.append(button('مراجعة المسارات التجريبية',async()=>{
+  result.replaceChildren();
+  const stamp=version;
+  if(fields.some(x=>!x.check.checked||!/^fixture-[A-Za-z0-9_-]{1,100}$/.test(x.input.value.trim()))){result.append(node('p','أدخل معرّفًا تجريبيًا يبدأ بـ fixture- وأكد كل محطة.'));return}
+  const selection={tripId:template.tripId,baseRevision:template.baseRevision,fingerprint:template.fingerprint,
+   days:template.days.map(d=>({...d,stops:d.stops.map(stop=>{const x=fields.find(f=>f.dayId===d.dayId&&f.stopId===stop.id);return {...stop,placeId:x.input.value.trim(),confirmed:x.check.checked}})}))};
+  let review;
+  try{review=await api(routePath,selection)}catch(e){if(e.message==='HTTP_422'){result.append(node('p','تعذر اعتماد المسار التجريبي. راجع المحطات أو ارجع للمقترح.'));return}throw e}
+  if(stamp!==version)return;
+  if(!review.canApprove){result.append(node('p','المراجعة غير قابلة للاعتماد.'));return}
+  result.append(node('p','اكتملت المراجعة الاصطناعية. لا ضمان للوصول أو التوفر الفعلي.'));
+  result.append(button('اعتماد وحفظ الجدول التجريبي',async()=>{
+   if(stamp!==version)return;
+   if(!confirm('هل تعتمد تعديل الجدول بعد مراجعة المسارات التجريبية؟'))return;
+   const saved=await api(path+'/repair-approve/'+encodeURIComponent(repairId),{reviewId:review.reviewId,acceptRepair:true});
+   notice('تم حفظ الجدول، الإصدار '+saved.trip.revision+'؛ لم يُنفذ أي حجز.');
+   renderRepairs(box,path,(await api(path+'/repairs')).repairs);
+  }));
+ }),result);
 }
 function renderHistory(box,events){
  const out=output(box);out.append(node('h3','سجل الاطلاع'));for(const e of events)out.append(node('p',e.action+' · '+e.outcome+' · '+new Date(e.at).toLocaleString('ar'),'line'));
