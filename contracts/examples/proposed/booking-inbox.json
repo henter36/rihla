@@ -1,32 +1,6 @@
 {
-  "address": "user-7f3a@in.rihla.app",
-  "verifiedSenders": 2,
-  "items": [
-    {
-      "id": "inbox-1",
-      "receivedAt": "2026-12-03T16:20:00Z",
-      "kind": "lodging",
-      "summary": "فندق · 19–23 ديسمبر · 4 ليالٍ",
-      "status": "pending_link",
-      "suggestedMatch": {
-        "tripId": "trip-ist",
-        "dayId": "d1",
-        "activityId": null,
-        "confidence": 0.93
-      }
-    },
-    {
-      "id": "inbox-2",
-      "receivedAt": "2026-12-04T09:05:00Z",
-      "kind": "activity",
-      "summary": "تذاكر آيا صوفيا · 20 ديسمبر",
-      "status": "pending_link",
-      "suggestedMatch": {
-        "tripId": "trip-ist",
-        "dayId": "d2",
-        "activityId": "a-hagia",
-        "confidence": 0.88
-      }
-    }
-  ]
+  "address": null,
+  "verifiedSenders": 0,
+  "items": [],
+  "status": "not_configured"
 }

@@ -19,10 +19,7 @@
       "title": "صهريج البازيليك · اليوم 2",
       "detail": "غير محجوز",
       "priority": 2,
-      "urgency": {
-        "reason": "يُنصح بالحجز مبكرًا",
-        "source": "partner-a"
-      },
+      "urgency": null,
       "target": {
         "dayId": "d2",
         "activityId": "a-cistern"
@@ -32,7 +29,7 @@
       "id": "act-3",
       "kind": "fill_gap",
       "title": "اليوم 3 بلا مكان للغداء",
-      "detail": "3 خيارات قرب المسار",
+      "detail": "راجع الخيارات المناسبة لليوم",
       "priority": 3,
       "urgency": null,
       "target": {

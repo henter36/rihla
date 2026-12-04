@@ -7,16 +7,5 @@
     "bookingExtractionAccuracy": null,
     "tripsUsingNowPct": null
   },
-  "alerts": [
-    {
-      "kind": "provider_quota",
-      "severity": "warning",
-      "text": "استهلاك مسارات Google اقترب من الحد اليومي"
-    },
-    {
-      "kind": "verification_expiring",
-      "severity": "info",
-      "text": "12 بطاقة ينتهي تحققها خلال 48 ساعة"
-    }
-  ]
+  "alerts": []
 }
