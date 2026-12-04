@@ -42,3 +42,8 @@ test('ambiguous rule, approximate hours and identity hold cannot create confirme
  const c={...card,sourceReview:{identityReviewRequired:true}};
  const a=run('Mercat de les flors\nDates: Dissabtes excepte festius\nHorari: 09:00–14:00 aprox\nReserva: consultar',{c}).activities[0];assert.deepEqual(a.fields.map(x=>x.field),['bookingNote']);assert.deepEqual(a.candidateDates,[]);assert.equal(a.bookingConfirmed,false);
 });
+
+test('terminal punctuation does not discard historical weekday evidence',()=>{
+ const u='https://example.org/memoria_promocio_2024.pdf',c={...card,sources:[{url:u}]};
+ const a=run('Mercat de les flors\nDates: dissabtes.',{u,c,format:'pdf'}).activities[0];assert.equal(a.fields[0].sourcePeriodYear,2024);assert.deepEqual(a.fields[0].value,[6]);assert.deepEqual(a.candidateDates,[]);
+});

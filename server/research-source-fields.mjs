@@ -34,7 +34,7 @@ function recurrence(value){
  if(weak.test(value))return null;
  // Accept a list of weekday names and explicit recurrence words only.
  // Never interpret a date-specific agenda as a recurring rule.
- const stripped=norm(value).replace(/\b(?:tots?|els|les|cada|todos?|los|las|every|on|and|i|y|e)\b/g,' ').replace(/[,;/&]/g,' ').trim();
+ const stripped=norm(value).replace(/\b(?:tots?|els|les|cada|todos?|los|las|every|on|and|i|y|e)\b/g,' ').replace(/[,.;/&]/g,' ').trim();
  const tokens=stripped.split(/\s+/).filter(Boolean);
  if(!tokens.length||!tokens.every(t=>dayPattern.test(t)))return null;
  return weekdays.flatMap((r,i)=>r.test(value)?[i]:[]);
