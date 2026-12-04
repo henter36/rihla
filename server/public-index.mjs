@@ -384,6 +384,22 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
   },
   // For a trusted planner that has resolved an exact licensed identity.
   // Unknown is not an assertion of safety or eligibility.
+  sourceOptions(principal){
+   if(!libraryRole(principal,'library_editor'))throw fail('INDEX_REVIEW_FORBIDDEN');
+   const n=current();
+   return {items:[...policies.values()].filter(p=>p.until>n).map(p=>({id:p.id,host:p.host,pathPrefix:p.pathPrefix,expiresAt:new Date(p.until).toISOString()}))};
+  },
+  badgeEvidenceOptions(principal,input){
+   if(!libraryRole(principal,'library_editor'))throw fail('INDEX_REVIEW_FORBIDDEN');
+   if(!only(input,['itemId','kind'])||!publicId(input.itemId)||!badgeKinds.includes(input.kind))throw fail('INDEX_BADGE_INPUT_INVALID');
+   const n=current();
+   return transaction(()=>{
+    purge(n);const item=itemRow(input.itemId);
+    if(!item)return {items:[]};
+    const rows=db.prepare("SELECT * FROM public_badge_evidence WHERE item_id=? AND kind=? AND status='confirmed' ORDER BY occurred_at DESC,id LIMIT 200").all(item.id,input.kind);
+    return {items:rows.filter(r=>r.snapshot===snapshot(item)).map(r=>({id:r.id,kind:r.kind,scope:JSON.parse(r.scope),occurredAt:new Date(r.occurred_at).toISOString(),expiresAt:new Date(r.expires_at).toISOString()}))};
+   });
+  },
   listCatalog(principal,input={}){
    const permitted=['library_editor','library_approver','evidence_editor','evidence_approver','image_editor','image_approver'].some(r=>libraryRole(principal,r));
    if(!permitted)throw fail('INDEX_REVIEW_FORBIDDEN');
