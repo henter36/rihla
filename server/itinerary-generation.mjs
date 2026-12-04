@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {summarizeItinerary} from './itinerary-planner.mjs';
+import {previewWalkingRepair} from './route-repair.mjs';
 // Local-development generation coordinator. Durable attempt IDs prevent
 // replay after a crash; draft contents and route references are ephemeral.
 import {normalizeGeneration,assembleItinerary,GENERATION_LIMITS} from './itinerary-planner.mjs';
@@ -80,7 +81,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
     const rawResult=await (researcher??live)(input.discoveryInput);
     const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
     const preview=assembleItinerary(input,result);
-    const d={requestId:input.requestId,normalized,preview,records:result.activities,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],preferences:input.preferences,pendingEdit:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
+    const d={requestId:input.requestId,normalized,preview,records:result.activities,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
     store.finishGeneration(input.requestId,'draft_ready');drafts.set(input.requestId,d);return output(d);
    }catch(e){store.finishGeneration(input.requestId,'blocked');throw e}
    finally{busy=false}
@@ -96,21 +97,32 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    return {...preview,editId};
   },
   editAccept(id,raw){
-   const d=get(id),pending=d.pendingEdit;recheck(d);
+   const d=get(id),pending=[d.pendingEdit,d.pendingRepair].find(p=>p?.id===raw?.editId);recheck(d);
    if(d.approved||!raw||Object.keys(raw).length!==2||!uuid(raw.editId)||raw.baseRevision!==d.preview.trip.revision||pending?.id!==raw.editId||pending.proposal.baseRevision!==d.preview.trip.revision)throw fail('GENERATION_EDIT_STALE');
    const trip={...pending.proposal.next,revision:d.preview.trip.revision+1};
    d.preview=summarizeItinerary(trip,d.records,d.preferences,d.preview.withheld);
-   d.pendingEdit=null;
+   d.pendingEdit=null;d.pendingRepair=null;
    return output(d);
   },
   template(id){const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');return reviews.template(d.preview.trip,proposal(d))},
-  async review(id,selection){const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');const r=await reviews.review(d.preview.trip,id,proposal(d),selection,{env,fetcher});if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);recheck(d);return r},
+  async review(id,selection){
+   const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
+   const previous=d.preview;d.pendingRepair=null;
+   const r=await reviews.review(previous.trip,id,proposal(d),selection,{env,fetcher});
+   if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
+   if(d.approved||d.preview!==previous)throw fail('GENERATION_EDIT_STALE');
+   recheck(d);
+   const repair=previewWalkingRepair(previous.trip,r,selection,{reserveMinutes:GENERATION_LIMITS.transferReserveMinutes,restMinutes:Math.max(GENERATION_LIMITS.restMinutes,d.preferences?.minGapMinutes??0)});
+   if(!repair)return r;
+   const editId=randomUUID();d.pendingRepair={id:editId,proposal:repair.proposal};
+   return {...r,repair:{...repair,editId}};
+  },
   approve(id,raw){
    const d=get(id);
    if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);
    if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==2||!uuid(raw.reviewId)||raw.acceptTentativeActivities!==true)throw fail('GENERATION_APPROVAL_REQUIRED',400);
    const r=reviews.approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices)=>store.createGeneratedTrip(id,t,rev,choices));
-   d.approved=true;d.pendingEdit=null;
+   d.approved=true;d.pendingEdit=null;d.pendingRepair=null;
    return {...r,status:'itinerary_saved',bookingExecuted:false,availabilityConfirmed:false,note:'حفظ شخصي للجدول بعد مراجعة النقل؛ لا تأكيد نشاط أو حجز. لم تحفظ أدلة المزود، وأعد مراجعة المسار عند الاستخدام.'};
   }
  };
