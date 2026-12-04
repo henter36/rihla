@@ -5,23 +5,40 @@ const fail=code=>Object.assign(Error(code),{code});
 const allowed=(x,keys)=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).every(k=>keys.includes(k));
 const roles=['library_editor','library_approver','library_audit','evidence_editor','evidence_approver','image_editor','image_approver'];
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
-function reply(res,status,data){
- res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});
+function reply(res,status,data,close=false){
+ if(res.destroyed||res.writableEnded)return;
+ res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',...(close?{'Connection':'close'}:{})});
  res.end(JSON.stringify(data));
 }
-async function body(req,keys){
+function body(req,keys,timeoutMs){
  if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']??''))throw fail('LIBRARY_BODY_INVALID');
+ if(req.headers['content-encoding']!==undefined)throw fail('LIBRARY_BODY_INVALID');
  const length=req.headers['content-length'];
- if(length!==undefined&&(!/^\d+$/.test(length)||Number(length)>65536))throw fail('LIBRARY_BODY_INVALID');
- let size=0,tooLarge=false;const chunks=[];
- for await(const c of req){size+=c.length;if(size>65536){tooLarge=true;continue}chunks.push(c)}
- if(tooLarge)throw fail('LIBRARY_BODY_INVALID');
- let b;try{b=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw fail('LIBRARY_BODY_INVALID')}
- if(!allowed(b,keys))throw fail('LIBRARY_BODY_INVALID');
- return b;
+ if(length!==undefined&&(!/^\d+$/.test(length)||Number(length)>65536))throw fail('LIBRARY_BODY_TOO_LARGE');
+ // Absolute deadline (not reset by sending one byte). Stop buffering
+ // immediately on overflow and close the connection after the response.
+ return new Promise((resolve,reject)=>{
+  let size=0,settled=false;const chunks=[];
+  const timer=setTimeout(()=>finish(fail('LIBRARY_BODY_TIMEOUT')),timeoutMs);timer.unref();
+  function cleanup(){clearTimeout(timer);req.off('data',data);req.off('end',end);req.off('aborted',aborted);req.off('error',aborted)}
+  function finish(error,value){
+   if(settled)return;settled=true;cleanup();
+   if(error){req.pause();reject(error)}else resolve(value);
+  }
+  function data(c){size+=c.length;if(size>65536)return finish(fail('LIBRARY_BODY_TOO_LARGE'));chunks.push(c)}
+  function end(){
+   let b;try{b=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)))}catch{return finish(fail('LIBRARY_BODY_INVALID'))}
+   if(!allowed(b,keys))return finish(fail('LIBRARY_BODY_INVALID'));
+   finish(null,b);
+  }
+  function aborted(){finish(fail('LIBRARY_BODY_ABORTED'))}
+  req.on('data',data);req.once('end',end);req.once('aborted',aborted);req.once('error',aborted);
+  if(req.destroyed)aborted();
+ });
 }
-export function createLibraryHandler({index,ledger,review,resolvePrincipal}={}){
- if(!index||!ledger||!review||typeof resolvePrincipal!=='function')throw fail('LIBRARY_HANDLER_CONFIG_INVALID');
+export function createLibraryHandler({index,ledger,review,resolvePrincipal,bodyTimeoutMs=10000,maxActiveBodies=16}={}){
+ if(!index||!ledger||!review||typeof resolvePrincipal!=='function'||!Number.isInteger(bodyTimeoutMs)||bodyTimeoutMs<100||bodyTimeoutMs>30000||!Number.isInteger(maxActiveBodies)||maxActiveBodies<1||maxActiveBodies>64)throw fail('LIBRARY_HANDLER_CONFIG_INVALID');
+ let activeBodies=0;
  const hasAccess=p=>typeof p?.id==='string'&&Array.isArray(p.roles)&&p.roles.some(r=>roles.includes(r));
  const lists={
   sources:p=>index.sourceOptions(p),
@@ -61,9 +78,13 @@ export function createLibraryHandler({index,ledger,review,resolvePrincipal}={}){
   try{
    const path=String(req.url??'');
    if(!/^\/library\/[a-z]+(?:\/[a-f0-9-]{36}\/(?:decision|revoke))?$/.test(path))return reply(res,404,{error:'NOT_FOUND'});
+   // No ambient cookie authority or cross-site browser calls. The trusted
+   // resolver still owns token validation and revocation.
+   if(req.headersDistinct?.authorization?.length!==1||!/^Bearer [a-f0-9]{64}$/.test(req.headers.authorization??''))return reply(res,401,{error:'UNAUTHORIZED'},req.method==='POST');
+   if(req.headers['sec-fetch-site']==='cross-site'||req.headers['sec-fetch-site']==='same-site')return reply(res,403,{error:'FORBIDDEN'},true);
    let p=resolvePrincipal(req);
-   if(!p)return reply(res,401,{error:'UNAUTHORIZED'});
-   if(!hasAccess(p))return reply(res,404,{error:'NOT_FOUND'});
+   if(!p)return reply(res,401,{error:'UNAUTHORIZED'},req.method==='POST');
+   if(!hasAccess(p))return reply(res,404,{error:'NOT_FOUND'},req.method==='POST');
    const [, ,resource,id,action]=path.split('/');
    if(req.method==='GET'&&!id){
     if(resource==='me')return reply(res,200,{id:p.id,roles:p.roles.filter(r=>roles.includes(r))});
@@ -71,8 +92,11 @@ export function createLibraryHandler({index,ledger,review,resolvePrincipal}={}){
    }
    if(req.method!=='POST')return reply(res,404,{error:'NOT_FOUND'});
    const read=async keys=>{
-    const b=await body(req,keys),live=resolvePrincipal(req);
-    if(!live||live.id!==p.id)throw fail('LIBRARY_SESSION_EXPIRED');
+    if(activeBodies>=maxActiveBodies)throw fail('LIBRARY_BODY_BUSY');
+    const originalId=p.id;let b;activeBodies++;
+    try{b=await body(req,keys,bodyTimeoutMs)}finally{activeBodies--}
+    const live=resolvePrincipal(req);
+    if(!live||live.id!==originalId)throw fail('LIBRARY_SESSION_EXPIRED');
     if(!hasAccess(live))throw fail('LIBRARY_FORBIDDEN');
     p=live;return b;
    };
@@ -88,6 +112,11 @@ export function createLibraryHandler({index,ledger,review,resolvePrincipal}={}){
    return reply(res,404,{error:'NOT_FOUND'});
   }catch(e){
    const c=e?.code??'';
+   if(c==='LIBRARY_BODY_TOO_LARGE')return reply(res,413,{error:c},true);
+   if(c==='LIBRARY_BODY_TIMEOUT')return reply(res,408,{error:c},true);
+   if(c==='LIBRARY_BODY_BUSY')return reply(res,429,{error:c},true);
+   if(c==='LIBRARY_BODY_ABORTED')return;
+   if(c==='LIBRARY_BODY_INVALID')return reply(res,400,{error:c},true);
    if(c==='LIBRARY_SESSION_EXPIRED')return reply(res,401,{error:'UNAUTHORIZED'});
    if(typeof c==='string'&&(/_FORBIDDEN$/.test(c)||c==='INDEX_SELF_APPROVAL_FORBIDDEN'))return reply(res,403,{error:'FORBIDDEN'});
    if(typeof c==='string'&&(/^LIBRARY_BODY_INVALID$|^(INDEX|IMAGE|RECOMMENDATION)_[A-Z_]*INVALID$/.test(c)))return reply(res,400,{error:c});
