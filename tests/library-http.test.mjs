@@ -183,3 +183,20 @@ test('session disabled while request body is streaming cannot stage a draft',asy
  try{const r=await stream.result;assert.equal(r.status,401)}finally{stream.request.destroy()}
  assert.equal((await h.req('approver','/library/drafts')).items.length,0);
 });
+
+test('bulk intake stages independent drafts atomically and never publishes or duplicates',async t=>{
+ const h=await setup(t),raw={version:1,venues:[...h.batch('bulk-a').venues,...h.batch('bulk-b').venues],sessions:[]};
+ await h.req('approver','/library/batches',raw,403);
+ const first=await h.req('editor','/library/batches',raw,201);
+ assert.equal(first.submitted,2);assert.equal(first.staged,2);assert.equal(first.published,false);
+ assert.equal((await h.req('editor','/library/catalog',{})).total,1);
+ const second=await h.req('otherEditor','/library/batches',raw,201);
+ assert.equal(second.alreadyPending,2);assert.equal(second.staged,0);assert.ok(second.items.every(x=>x.id===undefined));
+ const invalid={...raw,venues:[...h.batch('bulk-c').venues,{...h.batch('bulk-d').venues[0],sourceUrl:'https://unlicensed.example.net/culture/bulk-d'}]};
+ await h.req('editor','/library/batches',invalid,409);
+ assert.equal((await h.req('approver','/library/drafts')).items.length,2);
+ await h.req('approver','/library/drafts/'+first.items[0].id+'/decision',{decision:'approve',reason:'source_verified'});
+ assert.equal((await h.req('editor','/library/catalog',{})).total,2);
+ assert.equal((await h.req('approver','/library/drafts')).items.length,1);
+ await h.req('editor','/library/batches',{...raw,venues:Array.from({length:51},(_,i)=>h.batch('excess-'+i).venues[0])},400);
+});
