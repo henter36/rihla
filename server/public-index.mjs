@@ -64,6 +64,14 @@ function validateBatch(raw,policies,now){
  });
  return [...venues,...sessions];
 }
+// Shared normalization for the recommendation ledger; does not grant ledger rights.
+export function normalizePublicObservation(raw,policy,now){
+ if(!clock(now))throw fail('INDEX_CLOCK_INVALID');
+ const items=validateBatch(raw,validateIndexPolicy(policy),now);
+ if(items.length!==1)throw fail('INDEX_DRAFT_SINGLE_ITEM_REQUIRED');
+ const x=items[0];
+ return {id:x.id,kind:x.kind,destination:x.destination,policyId:x.p.id,policyFingerprint:x.p.fingerprint,expiresAt:x.expiresAt,body:x.body};
+}
 export function openPublicIndex(path,policy,{clock:nowFn=Date.now}={}){
  if(typeof path!=='string'||!isAbsolute(path)||path.includes('\0'))throw fail('INDEX_PATH_INVALID');
  const policies=validateIndexPolicy(policy);
