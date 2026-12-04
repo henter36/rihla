@@ -1,0 +1,66 @@
+// Bounded local allocation. No route estimates or provider calls.
+// Explore two deterministic orders, keeping fixed items and reviewed windows.
+import {minute} from './research-calendar.mjs';
+const sum=d=>d.activities.reduce((n,a)=>n+a.duration,0);
+const score=(policy,c)=>policy?.decisions.get(c.id)?.score??0;
+function options(c,days,gap,policy){
+ const cal=c.calendar,choices=[],reasons=new Set();
+ if(!cal||!['range','weekly','daily'].includes(cal.type)||!Array.isArray(cal.eligibleDates)||!Number.isInteger(cal.visitMinutes)||cal.visitMinutes<=0||cal.exceptionCheckPending||cal.warnings?.includes('SCHEDULE_TEXT_UNCERTAIN'))return {choices,reasons};
+ for(const d of days){
+  if(!cal.eligibleDates.includes(d.date))continue;
+  const w=cal.dateWindows?.[d.date];
+  if(cal.dateWindows&&!w)continue;
+  const lo=minute(w?.start??cal.openingStart),hi=minute(w?.end??cal.openingEnd);
+  if(lo===null||hi===null)continue;
+  const earliest=Math.max(d.start,lo),latest=Math.min(d.end,hi);
+  if(latest-earliest<cal.visitMinutes)continue;
+  let cursor=earliest;
+  const offer=end=>{
+   const latestStart=end-cal.visitMinutes;
+   if(cursor>latestStart)return;
+   const a={id:c.id,title:c.name,place:c.place,start:cursor,duration:cal.visitMinutes,earliest,latest,fixed:false};
+   const why=policy?.dayReason(d,c,a);
+   if(why){reasons.add(why);return}
+   choices.push({day:d,activity:a,slack:latestStart-cursor});
+  };
+  for(const a of [...d.activities].sort((a,b)=>a.start-b.start)){
+   offer(Math.min(latest,a.start-gap));
+   cursor=Math.max(cursor,a.start+a.duration+gap);
+   if(cursor+cal.visitMinutes>latest)break;
+  }
+  offer(latest);
+ }
+ choices.sort((a,b)=>Number(a.day.activities.length>0)-Number(b.day.activities.length>0)||sum(a.day)-sum(b.day)||a.day.date.localeCompare(b.day.date)||a.activity.start-b.activity.start);
+ return {choices,reasons};
+}
+function run(cards,original,{gapMinutes,policy,identityKey,usedIdentities,constrained,fallbackReason}){
+ const days=original.map(d=>({...d,activities:d.activities.map(a=>({...a}))}));
+ const used=new Set(usedIdentities),pending=cards.map((c,i)=>({c,i})),withheld=[],scheduled=[];
+ while(pending.length){
+  let candidates=pending.map(({c,i})=>{
+   const decision=policy?.decisions.get(c.id),key=identityKey?.(c.name,c.place);
+   const reason=key!==undefined&&used.has(key)?'DUPLICATE_IDENTITY_REVIEW':decision&&!decision.eligible?decision.reasons[0]:null;
+   const o=reason?{choices:[],reasons:new Set([reason])}:options(c,days,gapMinutes,policy);
+   return {c,i,key,...o,availableDays:new Set(o.choices.map(x=>x.day.date)).size,slack:o.choices.reduce((n,x)=>n+x.slack+1,0)};
+  });
+  if(constrained)candidates.sort((a,b)=>a.availableDays-b.availableDays||a.slack-b.slack||score(policy,b.c)-score(policy,a.c)||a.i-b.i);
+  else candidates.sort((a,b)=>score(policy,b.c)-score(policy,a.c)||a.i-b.i);
+  const next=candidates[0];pending.splice(pending.findIndex(x=>x.i===next.i),1);
+  if(!next.choices.length){withheld.push({id:next.c.id,reason:[...next.reasons][0]??fallbackReason(next.c),preferenceReasons:[...next.reasons]});continue}
+  const {day,activity}=next.choices[0];day.activities.push(activity);day.activities.sort((a,b)=>a.start-b.start);
+  if(next.key!==undefined)used.add(next.key);
+  scheduled.push(next.c);
+ }
+ return {days,withheld,scheduled,quality:[days.filter(d=>d.activities.length).length,scheduled.length,scheduled.reduce((n,c)=>n+score(policy,c),0),scheduled.reduce((n,c)=>n+c.calendar.visitMinutes,0)]};
+}
+function compare(a,b){for(let i=0;i<a.length;i++)if(a[i]!==b[i])return a[i]-b[i];return 0}
+export function scheduleFlexibleCards(cards,days,{gapMinutes=0,policy=null,identityKey,usedIdentities=[],fallbackReason=c=>c.calendar?.exceptionCheckPending?'EXCEPTIONS_REQUIRE_REVIEW':c.calendar?.warnings?.[0]??'NO_FLEXIBLE_SLOT'}={}){
+ const args={gapMinutes,policy,identityKey,usedIdentities,fallbackReason};
+ const preferred=run(cards,days,{...args,constrained:false});
+ const constrained=run(cards,days,{...args,constrained:true});
+ const best=compare(constrained.quality,preferred.quality)>=0?constrained:preferred;
+ // Keep original arrays so generation's trimmed slot views share activities
+ // with the original day boundaries. No fixed time or day is modified.
+ for(let i=0;i<days.length;i++)days[i].activities.splice(0,days[i].activities.length,...best.days[i].activities);
+ return {withheld:best.withheld,scheduledIds:best.scheduled.map(c=>c.id),strategy:best===constrained?'constraint_first':'preference_first',daysCovered:best.quality[0]};
+}
