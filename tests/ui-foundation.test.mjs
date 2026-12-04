@@ -163,3 +163,15 @@ test('every contract example renders without leaking null, ISO dates or enums', 
     assert.doesNotMatch(shown, /\d{4}-\d{2}-\d{2}|"null"|undefined|relaxed|moderate|not_configured|pending_link/);
   }
 });
+
+test('Now view: a trip 30 days away shows "قبل السفر" items and keeps group order (#61)', () => {
+  const now = {phase: 'before', generatedAt: '2026-11-19T08:00:00Z', before: {daysUntil: 30, departure: null, checklist: [
+    {group: 'before_trip', id: 'a', title: 'راجع تعارضات الجدول', done: false},
+    {group: 'three_days_before', id: 'b', title: 'نزّل البرنامج', done: false},
+    {group: 'mystery_group', id: 'c', title: 'غير معروف', done: false},
+  ]}};
+  const v = vm.nowView({now, trip: {destination: 'إسطنبول', startDate: '2026-12-19'}});
+  assert.deepEqual(v.groups.map(g => g.label), ['قبل السفر', 'قبل السفر بـ 3 أيام']);
+  assert.equal(v.groups[0].items[0].title, 'راجع تعارضات الجدول');
+  assert.equal(v.countdownUnit, 'يومًا');
+});
