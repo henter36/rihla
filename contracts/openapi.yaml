@@ -3,7 +3,7 @@
 openapi: "3.1.0"
 info:
   title: "Rihla API contract"
-  version: "0.1.0"
+  version: "0.2.0"
   description: "مستخرج من الخادم الحالي (x-status: current) مع نقاط مقترحة للشاشات الجديدة (x-status: proposed). انظر contracts/README_ar.md."
 tags:
   - name: "traveler"
@@ -76,7 +76,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/ItineraryDraft"}
         "400":
           description: "بيانات غير صالحة"
         "401":
@@ -103,7 +103,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/ItineraryDraft"}
   "/itineraries/{itineraryId}/alternatives":
     get:
       tags:
@@ -126,7 +126,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/ConditionalAlternatives"}
   "/itineraries/{itineraryId}/route-review":
     get:
       tags:
@@ -149,7 +149,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/RouteReviewTemplate"}
     post:
       tags:
         - "traveler"
@@ -177,13 +177,13 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/RouteReviewReady"}
         "422":
           description: "لا يمكن الاعتماد"
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/RouteReviewBlocked"}
   "/itineraries/{itineraryId}/edit-preview":
     post:
       tags:
@@ -212,7 +212,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/ItineraryEditResult"}
   "/itineraries/{itineraryId}/edit-accept":
     post:
       tags:
@@ -241,7 +241,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/ItineraryDraft"}
   "/itineraries/{itineraryId}/approve":
     post:
       tags:
@@ -270,7 +270,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/ItinerarySaved"}
         "409":
           description: "تعارض"
   "/usage":
@@ -289,7 +289,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/ProviderUsage"}
   "/trips":
     get:
       tags:
@@ -306,7 +306,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"type":"array","items":{"$ref":"#/components/schemas/Trip"}}
     post:
       tags:
         - "traveler"
@@ -335,7 +335,7 @@ paths:
                   issues:
                     type: "array"
                     items:
-                      $ref: "#/components/schemas/Unverified"
+                      {"$ref":"#/components/schemas/TripWithIssues"}
         "400":
           description: "بيانات غير صالحة"
         "401":
@@ -362,7 +362,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/ResearchReport"}
         "409":
           description: "STRUCTURED_RESEARCH_REQUIRED"
   "/research/activities":
@@ -387,7 +387,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/StructuredResearch"}
   "/research/sources":
     get:
       tags:
@@ -411,7 +411,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"type":"array","items":{"type":"object","required":["url","title","last_seen"],"properties":{"url":{"type":"string"},"title":{"type":"string"},"last_seen":{"type":"string"}}}}
   "/discover/nearby":
     post:
       tags:
@@ -434,7 +434,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/NearbyResults"}
   "/places/preview":
     post:
       tags:
@@ -463,7 +463,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/PlaceResults"}
   "/routes/preview":
     post:
       tags:
@@ -486,7 +486,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/RouteEstimate"}
   "/trips/{tripId}":
     get:
       tags:
@@ -516,7 +516,7 @@ paths:
                   issues:
                     type: "array"
                     items:
-                      $ref: "#/components/schemas/Unverified"
+                      {"$ref":"#/components/schemas/TripWithIssues"}
         "404":
           description: "رحلة غير موجودة"
   "/trips/{tripId}/model":
@@ -541,7 +541,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/TripModel"}
   "/trips/{tripId}/notes":
     post:
       tags:
@@ -570,7 +570,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/TripModelSave"}
         "409":
           description: "نسخة قديمة"
   "/trips/{tripId}/active-replan":
@@ -595,7 +595,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/ActiveReplanTemplate"}
     post:
       tags:
         - "traveler"
@@ -623,13 +623,13 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/ActiveReplanReady"}
         "422":
           description: "لا يمكن الاعتماد"
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/ActiveReplanBlocked"}
   "/trips/{tripId}/active-approve":
     post:
       tags:
@@ -658,7 +658,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/ActiveReplanSaved"}
   "/trips/{tripId}/edit-preview":
     post:
       tags:
@@ -687,13 +687,13 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/PrivateEditResult"}
         "201":
           description: "اقتراح محفوظ"
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/PrivateEditResult"}
   "/trips/{tripId}/proposals":
     post:
       tags:
@@ -722,7 +722,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"type":"object","required":["id","baseRevision","next","issues"],"properties":{"id":{"type":"string"},"baseRevision":{"type":"integer"},"next":{"$ref":"#/components/schemas/Trip"},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}},"affected":{"type":"array","items":{"type":"string"}},"requiresRouteReview":{"type":"boolean"}}}
         "422":
           description: "تعديل غير ممكن"
   "/trips/{tripId}/proposals/{proposalId}/route-review":
@@ -752,7 +752,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/RouteReviewTemplate"}
     post:
       tags:
         - "traveler"
@@ -785,13 +785,13 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/RouteReviewReady"}
         "422":
           description: "لا يمكن الاعتماد"
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/RouteReviewBlocked"}
   "/trips/{tripId}/proposals/{proposalId}/route-approve":
     post:
       tags:
@@ -832,7 +832,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/RouteReviewedSave"}
   "/trips/{tripId}/proposals/{proposalId}/approve":
     post:
       tags:
@@ -866,7 +866,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/TripWithIssues"}
         "409":
           description: "مراجعة الانتقالات مطلوبة أو تعارض"
   "/trips/{tripId}/route-recheck":
@@ -903,7 +903,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"type":"object","required":["id","template","requiresRouteReview"],"properties":{"id":{"type":"string"},"template":{"$ref":"#/components/schemas/RouteReviewTemplate"},"requiresRouteReview":{"const":true}}}
         "409":
           description: "نسخة قديمة"
   "/trips/{tripId}/lodging-preview":
@@ -934,7 +934,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LodgingChangeResult"}
   "/trips/{tripId}/lodging-accept":
     post:
       tags:
@@ -963,7 +963,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LocalChangeSaved"}
   "/trips/{tripId}/booking-preview":
     post:
       tags:
@@ -992,7 +992,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/BookingChangeResult"}
   "/trips/{tripId}/booking-accept":
     post:
       tags:
@@ -1033,7 +1033,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LocalChangeSaved"}
         "409":
           description: "BOOKING_PREVIEW_STALE / BOOKING_CHANGE_CONFLICT / BOOKING_REVISION_CONFLICT"
   "/trips/{tripId}/bookings":
@@ -1059,12 +1059,12 @@ paths:
             schema:
               $ref: "#/components/schemas/BookingInput"
       responses:
-        "201":
+        "200":
           description: "استُورد"
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"type":"object","required":["trip","imported","issues","evidence"],"properties":{"trip":{"$ref":"#/components/schemas/Trip"},"imported":{"type":"boolean"},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}},"evidence":{"enum":["user","provider"]}}}
         "409":
           description: "BOOKING_SERVICE_REFERENCE_REQUIRED"
   "/library/me":
@@ -1083,7 +1083,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/StaffPrincipal"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1108,7 +1108,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibrarySources"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1133,7 +1133,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/ImageGrants"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1158,7 +1158,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryQuality"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1183,7 +1183,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryRecommendations"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1216,7 +1216,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1241,7 +1241,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryPriorities"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1266,7 +1266,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryDrafts"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1301,7 +1301,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1326,7 +1326,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryIdentities"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1361,7 +1361,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1386,7 +1386,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryExclusions"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1421,7 +1421,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1446,7 +1446,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryEvidence"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1484,7 +1484,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1509,7 +1509,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryBadges"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1545,7 +1545,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1570,7 +1570,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryImages"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1610,7 +1610,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1635,7 +1635,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryAudit"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1670,7 +1670,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryEvidenceOptions"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1709,7 +1709,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryCatalog"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1745,7 +1745,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryBatchResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1788,7 +1788,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1829,7 +1829,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1870,7 +1870,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1911,7 +1911,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1952,7 +1952,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -1994,7 +1994,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -2033,7 +2033,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -2072,7 +2072,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -2111,7 +2111,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -2150,7 +2150,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -2189,7 +2189,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
         "401":
           description: "UNAUTHORIZED"
         "403":
@@ -2214,7 +2214,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/StaffPrincipal"}
   "/support/cases":
     get:
       tags:
@@ -2231,7 +2231,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"type":"object","required":["cases"],"properties":{"cases":{"type":"array","items":{"$ref":"#/components/schemas/SupportCase"}}}}
     post:
       tags:
         - "support"
@@ -2259,7 +2259,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/SupportCase"}
   "/support/cases/{caseId}":
     get:
       tags:
@@ -2282,7 +2282,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/SupportCase"}
   "/support/cases/{caseId}/schedule":
     get:
       tags:
@@ -2305,7 +2305,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/SupportSchedule"}
   "/support/cases/{caseId}/diagnosis":
     get:
       tags:
@@ -2328,7 +2328,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/SupportDiagnosis"}
   "/support/cases/{caseId}/history":
     get:
       tags:
@@ -2351,7 +2351,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/SupportEvents"}
   "/support/cases/{caseId}/access-history":
     get:
       tags:
@@ -2374,7 +2374,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/SupportEvents"}
   "/support/cases/{caseId}/repair-progress":
     get:
       tags:
@@ -2397,7 +2397,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/SupportRepairProgress"}
   "/support/cases/{caseId}/repairs":
     get:
       tags:
@@ -2420,7 +2420,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"type":"object","required":["repairs"],"properties":{"repairs":{"type":"array","items":{"$ref":"#/components/schemas/SupportRepair"}}}}
     post:
       tags:
         - "support"
@@ -2456,7 +2456,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/SupportRepair"}
   "/support/cases/{caseId}/repair-decision":
     post:
       tags:
@@ -2490,7 +2490,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/SupportRepair"}
   "/support/cases/{caseId}/assign":
     post:
       tags:
@@ -2523,7 +2523,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/SupportCase"}
   "/support/cases/{caseId}/close":
     post:
       tags:
@@ -2554,7 +2554,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/SupportCase"}
   "/support/cases/{caseId}/revoke":
     post:
       tags:
@@ -2585,7 +2585,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/SupportCase"}
   "/support/cases/{caseId}/repair-route-review/{repairId}":
     get:
       tags:
@@ -2613,7 +2613,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/RouteReviewTemplate"}
     post:
       tags:
         - "support"
@@ -2652,13 +2652,13 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/RouteReviewReady"}
         "422":
           description: "لا يمكن الاعتماد"
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/RouteReviewBlocked"}
   "/support/cases/{caseId}/repair-approve/{repairId}":
     post:
       tags:
@@ -2696,7 +2696,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Unverified"
+                {"$ref":"#/components/schemas/SupportRepairApproved"}
   "/me/trips":
     get:
       tags:
@@ -2907,7 +2907,7 @@ components:
       description: "جلسة موظف (64 hex) يتحقق منها resolvePrincipal"
   schemas:
     Unverified:
-      description: "شكل الاستجابة لم يُوثّق بعد في العقد. مسؤولية core: استبداله بمخطط مستخرج من الاختبارات."
+      description: "شكل الطلب لم يُوثّق تفصيليًا بعد. لا يستخدم في الاستجابات الحالية."
       type: "object"
       x-todo: "core"
     Health:
@@ -3023,24 +3023,7 @@ components:
         routes:
           type: "array"
           maxItems: 0
-    Trip:
-      type: "object"
-      required:
-        - "id"
-        - "revision"
-        - "days"
-      properties:
-        id:
-          type: "string"
-        revision:
-          type: "integer"
-        days:
-          type: "array"
-          items:
-            type: "object"
-        routes:
-          type: "array"
-      x-todo: "core: إكمال الحقول (bookingHistory، activeResume، ...)"
+    Trip: {"type":"object","required":["id","revision","days","routes"],"properties":{"id":{"type":"string"},"revision":{"type":"integer"},"days":{"type":"array","items":{"$ref":"#/components/schemas/StoredDay"}},"routes":{"type":"array","items":{"type":"object","required":["from","to","mode","minutes","evidence"],"properties":{"from":{"type":"string"},"to":{"type":"string"},"mode":{"type":"string"},"minutes":{"type":"integer","minimum":0},"evidence":{"enum":["verified","estimate"]},"dayId":{"type":"string"},"departure":{"type":"integer","minimum":0,"maximum":1440},"arrival":{"type":"integer","minimum":0,"maximum":1440}}}},"bookingHistory":{"type":"array","items":{"$ref":"#/components/schemas/BookingObservation"}},"lodgingPlan":{"$ref":"#/components/schemas/LodgingPlan"}}}
     Edit:
       oneOf:
         - type: "object"
@@ -3667,3 +3650,77 @@ components:
                   - "danger"
               text:
                 type: "string"
+    # Current response schemas: JSON flow style is valid YAML 1.2 / OpenAPI 3.1.
+    ScheduleIssue: {"type":"object","required":["code"],"properties":{"day":{"type":"string"},"dayId":{"type":"string"},"code":{"type":"string"},"message":{"type":"string"},"blocking":{"type":"boolean"},"activityId":{"type":"string"},"transitionId":{"type":"string"},"arrival":{"type":"integer","minimum":0,"maximum":1440},"deadline":{"type":"integer","minimum":0,"maximum":1440}}}
+    StoredActivity: {"type":"object","required":["id","title","place","start","duration"],"properties":{"id":{"type":"string"},"title":{"type":"string"},"place":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":1440},"duration":{"type":"integer"},"earliest":{"type":"integer","minimum":0,"maximum":1440},"latest":{"type":"integer","minimum":0,"maximum":1440},"fixed":{"type":"boolean"},"completed":{"type":"boolean"},"bookingKey":{"type":"string"},"bookingEvidence":{"enum":["user","provider"]},"provenance":{"const":"user_added"}}}
+    StoredDay: {"type":"object","required":["id","date","zone","startPlace","endPlace","start","end","mode","activities"],"properties":{"id":{"type":"string"},"date":{"type":"string","format":"date"},"zone":{"type":"string"},"startPlace":{"type":"string"},"endPlace":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":1440},"end":{"type":"integer","minimum":0,"maximum":1440},"mode":{"enum":["walk","transit","car","taxi"]},"activities":{"type":"array","items":{"$ref":"#/components/schemas/StoredActivity"}},"activeResume":{"type":"object","required":["departure","afterActivityId"],"properties":{"departure":{"type":"integer","minimum":0,"maximum":1440},"afterActivityId":{"anyOf":[{"type":"string"},{"type":"null"}]}}},"skippedActivities":{"type":"array","items":{"type":"object","required":["activity","provenance"],"properties":{"activity":{"$ref":"#/components/schemas/StoredActivity"},"provenance":{"const":"user_approved_skip"}}}}}}
+    LodgingStay: {"type":"object","required":["id","name","place","checkInDate","checkOutDate","checkInMinute","checkOutMinute"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"place":{"type":"string"},"checkInDate":{"type":"string","format":"date"},"checkOutDate":{"type":"string","format":"date"},"checkInMinute":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]},"checkOutMinute":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]}}}
+    LodgingPlan: {"type":"object","required":["status","stays"],"properties":{"status":{"const":"user_planned"},"stays":{"type":"array","items":{"$ref":"#/components/schemas/LodgingStay"}}}}
+    BookingServiceWindow: {"type":"object","required":["dayId","title","place","start","duration"],"properties":{"dayId":{"type":"string"},"title":{"type":"string"},"place":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":1440},"duration":{"type":"integer"}}}
+    BookingObservation: {"type":"object","required":["bookingKey","serviceType","status","service","activityId","sourceRef","signature","recordedAt","evidence"],"properties":{"bookingKey":{"type":"string"},"serviceType":{"enum":["flight","hotel","car_rental","train","bus","restaurant","activity","other"]},"status":{"enum":["confirmed","cancelled"]},"service":{"anyOf":[{"$ref":"#/components/schemas/BookingServiceWindow"},{"type":"null"}]},"activityId":{"type":"string"},"sourceRef":{"type":"string"},"signature":{"type":"string"},"recordedAt":{"type":"string","format":"date-time"},"evidence":{"const":"user_reported"}}}
+    TripModelItem: {"oneOf":[{"type":"object","required":["id","kind","fromItemId","toItemId","from","to","mode","modeUserSelected","earliestDeparture","arrivalDeadline","status","legacyRouteIds","sourceIds","verified"],"properties":{"id":{"type":"string"},"kind":{"const":"transition"},"fromItemId":{"type":"string"},"toItemId":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"mode":{"type":"string"},"modeUserSelected":{"type":"boolean"},"earliestDeparture":{"type":"integer","minimum":0,"maximum":1440},"arrivalDeadline":{"type":"integer","minimum":0,"maximum":1440},"status":{"type":"string"},"legacyRouteIds":{"type":"array","items":{"type":"string"}},"sourceIds":{"type":"array","items":{"type":"string"}},"verified":{"const":false}}},{"type":"object","required":["id","kind","activityId","title","place","start","duration","earliest","latest","protected","completed","fixed","bookingId","serviceId","sourceIds","status","provenance","availabilityConfirmed"],"properties":{"id":{"type":"string"},"kind":{"enum":["activity","booking"]},"activityId":{"type":"string"},"title":{"type":"string"},"place":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":1440},"duration":{"type":"integer"},"earliest":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]},"latest":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]},"protected":{"type":"boolean"},"completed":{"type":"boolean"},"fixed":{"type":"boolean"},"bookingId":{"anyOf":[{"type":"string"},{"type":"null"}]},"serviceId":{"anyOf":[{"type":"string"},{"type":"null"}]},"sourceIds":{"type":"array","items":{"type":"string"}},"status":{"type":"string"},"provenance":{"anyOf":[{"type":"string"},{"type":"null"}]},"availabilityConfirmed":{"const":false}}},{"type":"object","required":["id","kind","text","minute","sourceIds","provenance"],"properties":{"id":{"type":"string"},"kind":{"const":"note"},"text":{"type":"string"},"minute":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]},"sourceIds":{"type":"array","items":{"type":"string"}},"provenance":{"const":"user"}}}]}
+    TripModelDay: {"type":"object","required":["id","date","zone","start","end","startPlace","endPlace","mode","items"],"properties":{"id":{"type":"string"},"date":{"type":"string","format":"date"},"zone":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":1440},"end":{"type":"integer","minimum":0,"maximum":1440},"startPlace":{"type":"string"},"endPlace":{"type":"string"},"mode":{"type":"string"},"items":{"type":"array","items":{"$ref":"#/components/schemas/TripModelItem"}},"activeResume":{"type":"object","required":["departure","afterActivityId","originStored"],"properties":{"departure":{"type":"integer","minimum":0,"maximum":1440},"afterActivityId":{"anyOf":[{"type":"string"},{"type":"null"}]},"originStored":{"const":false}}},"skippedActivities":{"type":"array","items":{"type":"object","required":["activity","provenance"],"properties":{"activity":{"$ref":"#/components/schemas/StoredActivity"},"provenance":{"type":"string"}}}}}}
+    TripBookingService: {"type":"object","required":["id","activityId","dayId","evidence","status","sourceIds"],"properties":{"id":{"type":"string"},"activityId":{"type":"string"},"dayId":{"anyOf":[{"type":"string"},{"type":"null"}]},"evidence":{"type":"string"},"status":{"enum":["imported_confirmation","cancelled_reported"]},"sourceIds":{"type":"array","items":{"type":"string"}},"serviceRef":{"type":"string"},"serviceType":{"type":"string"},"sourceRef":{"type":"string"},"recordedAt":{"type":"string","format":"date-time"}}}
+    TripModel: {"type":"object","required":["schemaVersion","kind","id","revision","days","bookings","sources","candidates","legacyRoutes","canApprove","note"],"properties":{"schemaVersion":{"const":1},"kind":{"enum":["private_trip","research_draft"]},"id":{"type":"string"},"revision":{"type":"integer"},"days":{"type":"array","items":{"$ref":"#/components/schemas/TripModelDay"}},"bookings":{"type":"array","items":{"type":"object","required":["id","provider","reference","status","services","sourceIds"],"properties":{"id":{"type":"string"},"provider":{"anyOf":[{"type":"string"},{"type":"null"}]},"reference":{"anyOf":[{"type":"string"},{"type":"null"}]},"status":{"type":"string"},"services":{"type":"array","items":{"$ref":"#/components/schemas/TripBookingService"}},"sourceIds":{"type":"array","items":{"type":"string"}}}}},"bookingHistory":{"type":"array","items":{"$ref":"#/components/schemas/BookingObservation"}},"lodgingPlan":{"$ref":"#/components/schemas/LodgingPlan"},"sources":{"type":"array","items":{"type":"object","required":["id","activityId","url","field","status","authority"],"properties":{"id":{"type":"string"},"activityId":{"type":"string"},"url":{"type":"string"},"field":{"type":"string"},"value":{},"retrievedAt":{"anyOf":[{"type":"string"},{"type":"null"}]},"sourcePeriodYear":{"anyOf":[{"type":"integer"},{"type":"null"}]},"status":{"type":"string"},"authority":{"type":"string"}}}},"candidates":{"type":"array","items":{"type":"object","required":["id","activityId","name","place","status","sourceIds","availabilityConfirmed"],"properties":{"id":{"type":"string"},"activityId":{"type":"string"},"name":{"type":"string"},"place":{"type":"string"},"status":{"type":"string"},"sourceIds":{"type":"array","items":{"type":"string"}},"availabilityConfirmed":{"const":false}}}},"legacyRoutes":{"type":"array","items":{"type":"object","required":["id","from","to","mode","minutes","evidence","modelStatus"],"properties":{"id":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"mode":{"type":"string"},"minutes":{"type":"integer"},"evidence":{"type":"string"},"modelStatus":{"type":"string"}}}},"canApprove":{"const":false},"note":{"type":"string"}}}
+    ScheduleProposal: {"type":"object","required":["baseRevision","next"],"properties":{"baseRevision":{"type":"integer"},"next":{"$ref":"#/components/schemas/Trip"},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}},"affected":{"type":"array","items":{"type":"string"}},"requiresRouteReview":{"type":"boolean"}}}
+    RouteReviewTemplate: {"type":"object","required":["tripId","baseRevision","fingerprint","days","canApprove"],"properties":{"tripId":{"type":"string"},"baseRevision":{"type":"integer"},"fingerprint":{"type":"string"},"days":{"type":"array","items":{"type":"object","required":["dayId","date","zone","stops","legs"],"properties":{"dayId":{"type":"string"},"date":{"type":"string","format":"date"},"zone":{"type":"string"},"stops":{"type":"array","items":{"type":"object","required":["id","label","placeId","confirmed"],"properties":{"id":{"type":"string"},"label":{"type":"string"},"placeId":{"type":"string"},"confirmed":{"const":false}}}},"legs":{"type":"array","items":{"type":"object","required":["transitionId","from","to","departure","deadline","mode"],"properties":{"transitionId":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"departure":{"type":"integer","minimum":0,"maximum":1440},"deadline":{"type":"integer","minimum":0,"maximum":1440},"mode":{"enum":["walk","transit"]}}}}}}},"canApprove":{"const":false}}}
+    TransitTimeline: {"type":"object","required":["boardings","arrivalMs"],"properties":{"boardings":{"type":"array","items":{"type":"object","required":["departureStop","arrivalStop","departureLocal","arrivalLocal"],"properties":{"line":{"anyOf":[{"type":"string"},{"type":"null"}]},"departureStop":{"type":"string"},"arrivalStop":{"type":"string"},"departureLocal":{"type":"integer","minimum":0,"maximum":1440},"arrivalLocal":{"type":"integer","minimum":0,"maximum":1440}}}},"arrivalMs":{"type":"number"}}}
+    ReviewedLeg: {"type":"object","required":["dayId","transitionId","mode","status","departure","arrival","deadline","durationMinutes","bufferMinutes"],"properties":{"dayId":{"type":"string"},"transitionId":{"type":"string"},"mode":{"type":"string"},"status":{"type":"string"},"departure":{"type":"integer","minimum":0,"maximum":1440},"arrival":{"type":"integer","minimum":0,"maximum":1440},"deadline":{"type":"integer","minimum":0,"maximum":1440},"durationMinutes":{"type":"integer"},"bufferMinutes":{"type":"integer"},"transit":{"$ref":"#/components/schemas/TransitTimeline"}}}
+    TimingChange: {"type":"object","required":["activityId","from","to"],"properties":{"activityId":{"type":"string"},"title":{"type":"string"},"kind":{"type":"string"},"from":{"type":"integer","minimum":0,"maximum":1440},"to":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]},"dayId":{"type":"string"}}}
+    RouteRepair: {"type":"object","required":["status","editId","proposal","changes","dayId","transitionId","requiredMinutes","previousAllocatedMinutes","routeRequests","canApprove","saved","routeReviewRequired","note"],"properties":{"status":{"const":"route_repair_preview"},"kind":{"const":"station_reorder"},"editId":{"type":"string"},"proposal":{"$ref":"#/components/schemas/ScheduleProposal"},"changes":{"type":"array","items":{"$ref":"#/components/schemas/TimingChange"}},"dayId":{"type":"string"},"transitionId":{"type":"string"},"requiredMinutes":{"type":"integer"},"previousAllocatedMinutes":{"type":"integer"},"routeRequests":{"const":0},"canApprove":{"const":false},"saved":{"const":false},"routeReviewRequired":{"const":true},"note":{"type":"string"},"beforeOrder":{"type":"array","items":{"type":"object","required":["activityId","title","start"],"properties":{"activityId":{"type":"string"},"title":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":1440}}}},"afterOrder":{"type":"array","items":{"type":"object","required":["activityId","title","start"],"properties":{"activityId":{"type":"string"},"title":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":1440}}}},"unreviewedLegs":{"type":"integer"}}}
+    ModeComparison: {"type":"object","required":["dayId","transitionId","selectedMode","departure","deadline","selectedArrival","alternative","canApprove","note"],"properties":{"dayId":{"type":"string"},"transitionId":{"type":"string"},"selectedMode":{"type":"string"},"departure":{"type":"integer","minimum":0,"maximum":1440},"deadline":{"type":"integer","minimum":0,"maximum":1440},"selectedArrival":{"type":"integer","minimum":0,"maximum":1440},"alternative":{"type":"object","required":["mode","status","fitsWindow"],"properties":{"mode":{"type":"string"},"status":{"enum":["not_checked","provider_estimate","unavailable"]},"fitsWindow":{"type":"boolean"},"reason":{"type":"string"},"arrival":{"type":"integer","minimum":0,"maximum":1440},"durationMinutes":{"type":"integer"},"bufferMinutes":{"type":"integer"},"transit":{"$ref":"#/components/schemas/TransitTimeline"}}},"canApprove":{"const":false},"note":{"type":"string"}}}
+    RouteReviewReady: {"type":"object","required":["status","canApprove","reviewId","expiresAt","requests","legs","note"],"properties":{"status":{"const":"route_review_ready"},"canApprove":{"const":true},"reviewId":{"type":"string"},"expiresAt":{"type":"string","format":"date-time"},"requests":{"type":"integer"},"legs":{"type":"array","items":{"$ref":"#/components/schemas/ReviewedLeg"}},"note":{"type":"string"}}}
+    RouteReviewBlocked: {"type":"object","required":["status","canApprove","requests","legs","issues"],"properties":{"status":{"const":"route_review_blocked"},"canApprove":{"const":false},"requests":{"type":"integer"},"legs":{"type":"array","items":{"$ref":"#/components/schemas/ReviewedLeg"}},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}},"blockedLeg":{"type":"object","required":["dayId","transitionId","mode","departure","deadline","durationMinutes","bufferMinutes"],"properties":{"dayId":{"type":"string"},"transitionId":{"type":"string"},"mode":{"const":"walk"},"departure":{"type":"integer","minimum":0,"maximum":1440},"deadline":{"type":"integer","minimum":0,"maximum":1440},"durationMinutes":{"type":"integer"},"bufferMinutes":{"type":"integer"}}},"modeComparison":{"$ref":"#/components/schemas/ModeComparison"},"repair":{"$ref":"#/components/schemas/RouteRepair"}}}
+    RouteReviewedSave: {"type":"object","required":["status","trip","routeEvidencePersisted","routeRecheckRequired","note"],"properties":{"status":{"const":"schedule_saved_after_route_review"},"trip":{"$ref":"#/components/schemas/Trip"},"routeEvidencePersisted":{"const":false},"routeRecheckRequired":{"const":true},"note":{"type":"string"}}}
+    TripWithIssues: {"type":"object","required":["trip","issues"],"properties":{"trip":{"$ref":"#/components/schemas/Trip"},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}}}}
+    TripModelSave: {"type":"object","required":["trip","model"],"properties":{"trip":{"$ref":"#/components/schemas/Trip"},"model":{"$ref":"#/components/schemas/TripModel"}}}
+    ItineraryDraft: {"type":"object","required":["status","requestId","expiresAt","trip","model","daySummaries","issues","withheld","geography","coverage","cost","routeReviewAvailable","canApprove","bookingExecuted","note","researchBudget"],"properties":{"status":{"enum":["itinerary_draft","itinerary_saved"]},"requestId":{"type":"string"},"expiresAt":{"type":"string","format":"date-time"},"trip":{"$ref":"#/components/schemas/Trip"},"model":{"$ref":"#/components/schemas/TripModel"},"daySummaries":{"type":"array","items":{"type":"object","required":["dayId","date","activityCount","empty","timeline"],"properties":{"dayId":{"type":"string"},"date":{"type":"string","format":"date"},"activityCount":{"type":"integer","minimum":0},"empty":{"type":"boolean"},"timeline":{"type":"array","items":{"type":"object","required":["transitionId","from","to","suggestedMode","earliestDeparture","arrivalDeadline","allocatedMinutes","planningReserveMinutes","restReserveMinutes","status","verified"],"properties":{"transitionId":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"suggestedMode":{"type":"string"},"earliestDeparture":{"type":"integer","minimum":0,"maximum":1440},"arrivalDeadline":{"type":"integer","minimum":0,"maximum":1440},"allocatedMinutes":{"type":"integer"},"planningReserveMinutes":{"type":"integer"},"restReserveMinutes":{"type":"integer"},"status":{"const":"unverified_transfer_reserve"},"verified":{"const":false}}}}}}},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}},"withheld":{"type":"array","items":{"type":"object","required":["activityId","reason"],"properties":{"activityId":{"type":"string"},"reason":{"type":"string"}}}},"geography":{"type":"object","required":["knownActivityCount","totalActivityCount","knownPairCount","knownActivityChainMeters","includesBaseOrActualRoute","kind"],"properties":{"knownActivityCount":{"type":"integer","minimum":0},"totalActivityCount":{"type":"integer","minimum":0},"knownPairCount":{"type":"integer","minimum":0},"knownActivityChainMeters":{"anyOf":[{"type":"integer"},{"type":"null"}]},"includesBaseOrActualRoute":{"const":false},"kind":{"const":"published_points_straight_line_hint"}}},"coverage":{"type":"object","required":["totalDays","daysWithActivities","scheduledActivities"],"properties":{"totalDays":{"type":"integer","minimum":0},"daysWithActivities":{"type":"integer","minimum":0},"scheduledActivities":{"type":"integer","minimum":0}}},"cost":{"type":"object","required":["admission","transport","total","currency","status"],"properties":{"admission":{"type":"null"},"transport":{"type":"null"},"total":{"type":"null"},"currency":{"type":"null"},"status":{"const":"unknown_requires_current_evidence"}}},"routeReviewAvailable":{"type":"boolean"},"canApprove":{"const":false},"bookingExecuted":{"const":false},"note":{"type":"string"},"researchBudget":{"type":"object","additionalProperties":{"type":"number"}},"allocationStrategy":{"type":"string"},"savedTripId":{"type":"string"}}}
+    ItinerarySaved: {"type":"object","required":["status","trip","routeEvidencePersisted","routeRecheckRequired","bookingExecuted","availabilityConfirmed","note"],"properties":{"status":{"const":"itinerary_saved"},"trip":{"$ref":"#/components/schemas/Trip"},"routeEvidencePersisted":{"const":false},"routeRecheckRequired":{"const":true},"bookingExecuted":{"const":false},"availabilityConfirmed":{"const":false},"note":{"type":"string"}}}
+    ConditionalAlternatives: {"type":"object","required":["status","cards","canApprove","bookingExecuted","note"],"properties":{"status":{"const":"conditional_alternatives"},"cards":{"type":"array","items":{"type":"object","required":["activityId","name","place","dates","reason","sourceUrls","status","scheduleConfirmed","availabilityConfirmed","canApprove"],"properties":{"activityId":{"type":"string"},"name":{"type":"string"},"place":{"type":"string"},"dates":{"type":"array","items":{"type":"string","format":"date"}},"reason":{"type":"string"},"sourceUrls":{"type":"array","items":{"type":"string"}},"status":{"const":"conditional_alternative"},"scheduleConfirmed":{"const":false},"availabilityConfirmed":{"const":false},"canApprove":{"const":false}}}},"canApprove":{"const":false},"bookingExecuted":{"const":false},"note":{"type":"string"}}}
+    EditCandidate: {"type":"object","required":["kind","fromDayId","fromDate","candidateId","name","place","start","duration","earliest","latest","shiftMinutes","preferenceScore","neighborStraightLineMeters","sourceUrls"],"properties":{"kind":{"enum":["insert","move"]},"fromDayId":{"anyOf":[{"type":"string"},{"type":"null"}]},"fromDate":{"anyOf":[{"type":"string","format":"date"},{"type":"null"}]},"candidateId":{"type":"string"},"name":{"type":"string"},"place":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":1440},"duration":{"type":"integer"},"earliest":{"type":"integer","minimum":0,"maximum":1440},"latest":{"type":"integer","minimum":0,"maximum":1440},"shiftMinutes":{"type":"integer"},"preferenceScore":{"type":"number"},"neighborStraightLineMeters":{"anyOf":[{"type":"integer"},{"type":"null"}]},"sourceUrls":{"type":"array","items":{"type":"string"}}}}
+    PrivateEditResult: {"oneOf":[{"type":"object","required":["status","proposal","model","changes","affectedDays","issues","routeRequests","canApprove","saved","routeReviewRequired","note"],"properties":{"status":{"const":"edit_preview"},"id":{"type":"string"},"editId":{"type":"string"},"proposal":{"$ref":"#/components/schemas/ScheduleProposal"},"model":{"$ref":"#/components/schemas/TripModel"},"changes":{"type":"array","items":{"type":"object"}},"affectedDays":{"type":"array","items":{"type":"string"}},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}},"routeRequests":{"const":0},"canApprove":{"const":false},"saved":{"const":false},"routeReviewRequired":{"const":true},"note":{"type":"string"}}},{"type":"object","required":["status","issues","routeRequests","canApprove","saved"],"properties":{"status":{"const":"edit_conflict"},"proposal":{"$ref":"#/components/schemas/ScheduleProposal"},"model":{"$ref":"#/components/schemas/TripModel"},"changes":{"type":"array","items":{"type":"object"}},"affectedDays":{"type":"array","items":{"type":"string"}},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}},"alternativeSlots":{"type":"array","items":{"type":"object","required":["start","latestStart"],"properties":{"start":{"type":"integer","minimum":0,"maximum":1440},"latestStart":{"type":"integer","minimum":0,"maximum":1440}}}},"proposedActivity":{"$ref":"#/components/schemas/StoredActivity"},"routeRequests":{"const":0},"canApprove":{"const":false},"saved":{"const":false},"routeReviewRequired":{"const":true},"note":{"type":"string"}}},{"type":"object","required":["status","missing","privateCandidate","canApprove","routeRequests","saved"],"properties":{"status":{"const":"edit_needs_input"},"missing":{"type":"array","items":{"type":"string"}},"privateCandidate":{"type":"object","required":["title","place","duration","dayId","provenance"],"properties":{"title":{"type":"string"},"place":{"anyOf":[{"type":"string"},{"type":"null"}]},"duration":{"anyOf":[{"type":"integer"},{"type":"null"}]},"dayId":{"type":"string"},"provenance":{"type":"string"}}},"canApprove":{"const":false},"routeRequests":{"const":0},"saved":{"const":false}}}]}
+    ItineraryEditResult: {"oneOf":[{"$ref":"#/components/schemas/PrivateEditResult"},{"type":"object","required":["status","baseRevision","dayId","replaced","options","canApprove","saved","routeRequests","note"],"properties":{"status":{"enum":["replacement_options","completion_options"]},"baseRevision":{"type":"integer"},"dayId":{"type":"string"},"replaced":{"anyOf":[{"type":"object","required":["activityId","title","start","duration"],"properties":{"activityId":{"type":"string"},"title":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":1440},"duration":{"type":"integer"}}},{"type":"null"}]},"options":{"type":"array","items":{"$ref":"#/components/schemas/EditCandidate"}},"canApprove":{"const":false},"saved":{"const":false},"routeRequests":{"const":0},"note":{"type":"string"}}},{"type":"object","required":["status","editId","baseRevision","proposal","candidate","affectedDays","canApprove","saved","routeReviewRequired","note"],"properties":{"status":{"enum":["replacement_preview","completion_preview"]},"editId":{"type":"string"},"baseRevision":{"type":"integer"},"proposal":{"$ref":"#/components/schemas/ScheduleProposal"},"replaced":{"type":"object","required":["activityId","title","start","duration"],"properties":{"activityId":{"type":"string"},"title":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":1440},"duration":{"type":"integer"}}},"candidate":{"$ref":"#/components/schemas/EditCandidate"},"affectedDays":{"type":"array","items":{"type":"string"}},"canApprove":{"const":false},"saved":{"const":false},"routeReviewRequired":{"const":true},"note":{"type":"string"}}}]}
+    BookingChangeResult: {"oneOf":[{"type":"object","required":["status","canAccept","saved"],"properties":{"status":{"const":"booking_duplicate"},"canAccept":{"const":false},"saved":{"const":false}}},{"type":"object","required":["status","kind","before","after","observation","affectedDays","issues","canAccept","saved","routeReviewRequired","providerMutation","proposal","note"],"properties":{"status":{"enum":["booking_change_preview","booking_change_conflict"]},"kind":{"enum":["cancel","update","link","add"]},"before":{"anyOf":[{"type":"object","required":["activityId"],"properties":{"activityId":{"type":"string"}}},{"type":"null"}]},"after":{"anyOf":[{"type":"object","required":["activityId"],"properties":{"activityId":{"type":"string"}}},{"type":"null"}]},"observation":{"$ref":"#/components/schemas/BookingObservation"},"affectedDays":{"type":"array","items":{"type":"string"}},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}},"canAccept":{"type":"boolean"},"saved":{"const":false},"routeReviewRequired":{"const":true},"providerMutation":{"const":false},"proposal":{"$ref":"#/components/schemas/ScheduleProposal"},"note":{"type":"string"},"previewId":{"type":"string"}}}]}
+    LodgingChangeResult: {"oneOf":[{"type":"object","required":["status","canAccept","saved"],"properties":{"status":{"const":"lodging_unchanged"},"canAccept":{"const":false},"saved":{"const":false}}},{"type":"object","required":["status","canAccept","saved","providerMutation","routeReviewRequired","affectedDays","issues","stays","days","proposal","note"],"properties":{"status":{"enum":["lodging_plan_preview","lodging_plan_conflict"]},"canAccept":{"type":"boolean"},"saved":{"const":false},"providerMutation":{"const":false},"routeReviewRequired":{"const":true},"affectedDays":{"type":"array","items":{"type":"string"}},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}},"stays":{"type":"array","items":{"type":"object","required":["id","name","place","checkInDate","checkOutDate","checkInMinute","checkOutMinute","nights"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"place":{"type":"string"},"checkInDate":{"type":"string","format":"date"},"checkOutDate":{"type":"string","format":"date"},"checkInMinute":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]},"checkOutMinute":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]},"nights":{"type":"integer"}}}},"days":{"type":"array","items":{"type":"object","required":["dayId","date","beforeStart","beforeEnd","afterStart","afterEnd","slots"],"properties":{"dayId":{"type":"string"},"date":{"type":"string","format":"date"},"beforeStart":{"type":"string"},"beforeEnd":{"type":"string"},"afterStart":{"type":"string"},"afterEnd":{"type":"string"},"slots":{"type":"array","items":{"type":"object","required":["title","start","duration"],"properties":{"title":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":1440},"duration":{"type":"integer"}}}}}}},"proposal":{"$ref":"#/components/schemas/ScheduleProposal"},"note":{"type":"string"},"previewId":{"type":"string"}}}]}
+    LocalChangeSaved: {"type":"object","required":["status","trip","model","routeReviewRequired","providerMutation"],"properties":{"status":{"enum":["booking_change_recorded","lodging_plan_recorded"]},"trip":{"$ref":"#/components/schemas/Trip"},"model":{"$ref":"#/components/schemas/TripModel"},"routeReviewRequired":{"const":true},"providerMutation":{"const":false}}}
+    PlaceCandidate: {"type":"object","required":["placeId","name","address","mapUrl"],"properties":{"placeId":{"type":"string"},"name":{"type":"string"},"address":{"anyOf":[{"type":"string"},{"type":"null"}]},"mapUrl":{"anyOf":[{"type":"string"},{"type":"null"}]}}}
+    OutingEstimate: {"type":"object","required":["status","outboundMinutes","returnMinutes","visitMinutes","bufferMinutes","totalMinutes","remainingMinutes"],"properties":{"status":{"enum":["not_checked","return_not_checked","route_unavailable","exceeds_budget_without_return","exceeds_estimated_budget","fits_estimated_budget"]},"outboundMinutes":{"anyOf":[{"type":"integer"},{"type":"null"}]},"returnMinutes":{"anyOf":[{"type":"integer"},{"type":"null"}]},"visitMinutes":{"type":"integer"},"bufferMinutes":{"type":"integer"},"totalMinutes":{"anyOf":[{"type":"integer"},{"type":"null"}]},"remainingMinutes":{"anyOf":[{"type":"integer"},{"type":"null"}]}}}
+    NearbyPlace: {"type":"object","required":["placeId","name","address","mapUrl","approxDistanceMeters","openingStatus","providerOpenNowFilterRequested","route","routeStatus"],"properties":{"placeId":{"type":"string"},"name":{"type":"string"},"address":{"anyOf":[{"type":"string"},{"type":"null"}]},"mapUrl":{"anyOf":[{"type":"string"},{"type":"null"}]},"approxDistanceMeters":{"anyOf":[{"type":"integer"},{"type":"null"}]},"openingStatus":{"const":"unknown"},"providerOpenNowFilterRequested":{"type":"boolean"},"route":{"anyOf":[{"type":"object","required":["mode","durationMinutes","distanceMeters","retrievedAt","origin","trafficConfirmed"],"properties":{"mode":{"type":"string"},"durationMinutes":{"type":"integer"},"distanceMeters":{"anyOf":[{"type":"integer"},{"type":"null"}]},"retrievedAt":{"anyOf":[{"type":"string"},{"type":"null"}]},"origin":{"type":"string"},"trafficConfirmed":{"const":false}}},{"type":"null"}]},"routeStatus":{"type":"string"},"outing":{"$ref":"#/components/schemas/OutingEstimate"}}}
+    NearbyResults: {"type":"object","required":["status","source","retrievedAt","originKind","minimumUncertaintyMeters","radiusMeters","radiusBasis","rank","places","excludedOutsideRadius","excludedUnknownLocation","placesRequests","routeRequests","canApprove","openingHoursVerified","note"],"properties":{"status":{"const":"nearby_candidates"},"source":{"const":"Google Maps"},"retrievedAt":{"anyOf":[{"type":"string"},{"type":"null"}]},"originKind":{"enum":["locality","point"]},"minimumUncertaintyMeters":{"anyOf":[{"type":"number"},{"type":"null"}]},"radiusMeters":{"anyOf":[{"type":"number"},{"type":"null"}]},"radiusBasis":{"anyOf":[{"type":"string"},{"type":"null"}]},"rank":{"type":"string"},"places":{"type":"array","items":{"$ref":"#/components/schemas/NearbyPlace"}},"outing":{"type":"object","required":["availableMinutes","visitMinutes","bufferMinutes","returnToSearchCenter","openingHoursVerified","capacityVerified","semantics"],"properties":{"availableMinutes":{"type":"integer"},"visitMinutes":{"type":"integer"},"bufferMinutes":{"type":"integer"},"returnToSearchCenter":{"const":true},"openingHoursVerified":{"const":false},"capacityVerified":{"const":false},"semantics":{"type":"string"}}},"excludedOutsideRadius":{"type":"integer"},"excludedUnknownLocation":{"type":"integer"},"excludedByPolicy":{"type":"integer"},"placesRequests":{"type":"integer"},"routeRequests":{"type":"integer"},"canApprove":{"const":false},"openingHoursVerified":{"const":false},"note":{"type":"string"}}}
+    PlaceResults: {"type":"object","required":["status","source","retrievedAt","places","note"],"properties":{"status":{"const":"place_candidates"},"source":{"const":"Google Maps"},"retrievedAt":{"type":"string","format":"date-time"},"places":{"type":"array","items":{"$ref":"#/components/schemas/PlaceCandidate"}},"note":{"type":"string"}}}
+    RouteEstimate: {"type":"object","required":["status","source","retrievedAt","durationMinutes","distanceMeters","legs","note"],"properties":{"status":{"const":"provider_response"},"source":{"const":"Google Maps"},"retrievedAt":{"type":"string","format":"date-time"},"durationMinutes":{"type":"integer"},"distanceMeters":{"anyOf":[{"type":"integer"},{"type":"null"}]},"legs":{"type":"array","items":{"type":"object","required":[],"properties":{"steps":{"type":"array","items":{"type":"object","required":[],"properties":{"travelMode":{"type":"string"},"staticDuration":{"type":"string"},"distanceMeters":{"type":"integer"},"transitDetails":{"type":"object"}}}}}}},"transitFare":{"anyOf":[{"type":"object"},{"type":"null"}]},"note":{"type":"string"}}}
+    ResearchCalendar: {"type":"object","required":["type","eligibleDates","openingStart","openingEnd","visitMinutes","exceptionCheckPending","warnings"],"properties":{"type":{"type":"string"},"date":{"anyOf":[{"type":"string","format":"date"},{"type":"null"}]},"dateFrom":{"anyOf":[{"type":"string","format":"date"},{"type":"null"}]},"dateTo":{"anyOf":[{"type":"string","format":"date"},{"type":"null"}]},"weekdays":{"type":"array","items":{"type":"integer"}},"excludedDates":{"type":"array","items":{"type":"string","format":"date"}},"eligibleDates":{"type":"array","items":{"type":"string","format":"date"}},"openingStart":{"anyOf":[{"type":"string"},{"type":"null"}]},"openingEnd":{"anyOf":[{"type":"string"},{"type":"null"}]},"visitMinutes":{"anyOf":[{"type":"integer"},{"type":"null"}]},"visitDurationBasis":{"type":"string"},"exceptionCheckPending":{"type":"boolean"},"warnings":{"type":"array","items":{"type":"string"}},"fieldEvidence":{"type":"object"}}}
+    CitedResearchCard: {"type":"object","required":["id","name","place","description","kind","date","start","end","durationMinutes","calendar","priceText","bookingUrl","source","sources","status","verification","mapSearchUrl"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"place":{"type":"string"},"description":{"type":"string"},"kind":{"type":"string"},"date":{"anyOf":[{"type":"string","format":"date"},{"type":"null"}]},"start":{"anyOf":[{"type":"string"},{"type":"null"}]},"end":{"anyOf":[{"type":"string"},{"type":"null"}]},"durationMinutes":{"anyOf":[{"type":"integer"},{"type":"null"}]},"calendar":{"$ref":"#/components/schemas/ResearchCalendar"},"priceText":{"anyOf":[{"type":"string"},{"type":"null"}],"description":"نص مقتبس غير متحقق؛ checkedAt في الاستجابة وقت البحث لا سعر حي."},"bookingUrl":{"anyOf":[{"type":"string"},{"type":"null"}]},"source":{"type":"object","required":["url"],"properties":{"url":{"type":"string"},"title":{"type":"string"},"excerpt":{"type":"string"}}},"sources":{"type":"array","items":{"type":"object","required":["url"],"properties":{"url":{"type":"string"},"title":{"type":"string"},"excerpt":{"type":"string"}}}},"status":{"const":"cited_candidate"},"verification":{"const":"independent_source_check_pending"},"mapSearchUrl":{"type":"string"}}}
+    ResearchPreview: {"type":"object","required":["status","canApprove","trip","issues","unscheduled","coverage","coverageQuality","notes"],"properties":{"status":{"const":"tentative_preview"},"canApprove":{"const":false},"trip":{"$ref":"#/components/schemas/Trip"},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}},"unscheduled":{"type":"array","items":{"type":"object","required":["id","reason"],"properties":{"id":{"type":"string"},"reason":{"type":"string"},"preferenceReasons":{"type":"array","items":{"type":"string"}}}}},"coverage":{"type":"object","required":["totalDays","daysWithActivities","scheduledActivities"],"properties":{"totalDays":{"type":"integer","minimum":0},"daysWithActivities":{"type":"integer","minimum":0},"scheduledActivities":{"type":"integer","minimum":0}}},"coverageQuality":{"type":"object"},"allocationStrategy":{"type":"string"},"geography":{"type":"object","required":["knownActivityCount","totalActivityCount","knownPairCount","knownActivityChainMeters","includesBaseOrActualRoute","kind"],"properties":{"knownActivityCount":{"type":"integer","minimum":0},"totalActivityCount":{"type":"integer","minimum":0},"knownPairCount":{"type":"integer","minimum":0},"knownActivityChainMeters":{"anyOf":[{"type":"integer"},{"type":"null"}]},"includesBaseOrActualRoute":{"const":false},"kind":{"const":"published_points_straight_line_hint"}}},"activityPreferences":{"type":"object"},"activityPreferenceDecisions":{"type":"array","items":{"type":"object"}},"notes":{"type":"array","items":{"type":"string"}}}}
+    StructuredResearch: {"type":"object","required":["status","text","sources","checkedAt","searchCalls","cards","rejected","rejections","extractionMode","preview","verificationQueue","note"],"properties":{"status":{"const":"cited_candidates"},"text":{"anyOf":[{"type":"string"},{"type":"null"}]},"sources":{"type":"array","items":{"type":"object","required":["url"],"properties":{"url":{"type":"string"},"title":{"type":"string"},"excerpt":{"type":"string"}}}},"checkedAt":{"type":"string","format":"date-time"},"searchCalls":{"type":"integer"},"usage":{"type":"object","required":["research","extraction","extractionAttempts"],"properties":{"research":{"anyOf":[{"type":"object"},{"type":"null"}]},"extraction":{"anyOf":[{"type":"object"},{"type":"null"}]},"extractionAttempts":{"type":"array","items":{"type":"object"}}}},"cards":{"type":"array","items":{"$ref":"#/components/schemas/CitedResearchCard"}},"rejected":{"type":"integer"},"rejections":{"type":"array","items":{"type":"object","required":["index","reason"],"properties":{"index":{"type":"integer"},"reason":{"type":"string"}}}},"extractionMode":{"type":"string"},"unparsedEvidenceBlocks":{"type":"array","items":{"type":"object"}},"evidenceBlockCount":{"type":"integer"},"preview":{"anyOf":[{"$ref":"#/components/schemas/ResearchPreview"},{"type":"null"}]},"verificationQueue":{"type":"array","items":{"type":"object","required":["activityId","name","place","status","priority","blockedReason","fields","sourceUrls","note"],"properties":{"activityId":{"type":"string"},"name":{"type":"string"},"place":{"type":"string"},"status":{"const":"pending"},"priority":{"type":"string"},"blockedReason":{"anyOf":[{"type":"string"},{"type":"null"}]},"fields":{"type":"array","items":{"type":"string"}},"sourceUrls":{"type":"array","items":{"type":"string"}},"note":{"type":"string"}}}},"note":{"type":"string"},"excludedCount":{"type":"integer"},"structuredOnly":{"const":true}}}
+    ResearchReport: {"type":"object","required":["status","text","sources","citationParts","searchCalls","consultedSources","usage","checkedAt"],"properties":{"status":{"const":"research_candidate"},"text":{"type":"string"},"sources":{"type":"array","items":{"type":"object","required":["url"],"properties":{"url":{"type":"string"},"title":{"type":"string"},"excerpt":{"type":"string"}}}},"citationParts":{"type":"array","items":{"type":"object","required":["text","annotations"],"properties":{"text":{"type":"string"},"annotations":{"type":"array","items":{"type":"object","required":["url","title"],"properties":{"url":{"type":"string"},"title":{"type":"string"},"start_index":{"type":"integer"},"end_index":{"type":"integer"}}}}}}},"searchCalls":{"type":"integer"},"consultedSources":{"type":"array","items":{"type":"object","required":["url"],"properties":{"url":{"type":"string"},"title":{"type":"string"},"excerpt":{"type":"string"}}}},"usage":{"anyOf":[{"type":"object"},{"type":"null"}]},"checkedAt":{"type":"string","format":"date-time"}}}
+    ActiveReplanTemplate: {"type":"object","required":["tripId","baseRevision","dayId","date","zone","completedIds","activities","endPlace","limits","note"],"properties":{"tripId":{"type":"string"},"baseRevision":{"type":"integer"},"dayId":{"type":"string"},"date":{"type":"string","format":"date"},"zone":{"type":"string"},"completedIds":{"type":"array","items":{"type":"string"}},"activities":{"type":"array","items":{"type":"object","required":["id","title","place","start","duration","completed","protected"],"properties":{"id":{"type":"string"},"title":{"type":"string"},"place":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":1440},"duration":{"type":"integer"},"completed":{"type":"boolean"},"protected":{"type":"boolean"}}}},"endPlace":{"type":"string"},"limits":{"type":"object","additionalProperties":{}},"note":{"type":"string"}}}
+    ActiveReplanReady: {"type":"object","required":["status","canApprove","reviewId","expiresAt","baseRevision","dayId","history","remaining","skipped","changes","legs","routeRequests","note"],"properties":{"status":{"const":"active_replan_ready"},"canApprove":{"const":true},"reviewId":{"type":"string"},"expiresAt":{"type":"string","format":"date-time"},"baseRevision":{"type":"integer"},"dayId":{"type":"string"},"history":{"type":"array","items":{"$ref":"#/components/schemas/StoredActivity"}},"remaining":{"type":"array","items":{"$ref":"#/components/schemas/StoredActivity"}},"skipped":{"type":"array","items":{"$ref":"#/components/schemas/StoredActivity"}},"changes":{"type":"array","items":{"$ref":"#/components/schemas/TimingChange"}},"legs":{"type":"array","items":{"type":"object","required":["toActivityId","mode","departure","estimatedArrival","bufferedArrival","bufferMinutes"],"properties":{"toActivityId":{"type":"string"},"mode":{"type":"string"},"departure":{"type":"integer","minimum":0,"maximum":1440},"estimatedArrival":{"type":"integer","minimum":0,"maximum":1440},"bufferedArrival":{"type":"integer","minimum":0,"maximum":1440},"bufferMinutes":{"type":"integer"},"transit":{"$ref":"#/components/schemas/TransitTimeline"}}}},"routeRequests":{"type":"integer"},"note":{"type":"string"}}}
+    ActiveReplanBlocked: {"type":"object","required":["status","canApprove","baseRevision","dayId","history","issues","legs","routeRequests","options","note"],"properties":{"status":{"const":"active_replan_blocked"},"canApprove":{"const":false},"baseRevision":{"type":"integer"},"dayId":{"type":"string"},"history":{"type":"array","items":{"$ref":"#/components/schemas/StoredActivity"}},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}},"legs":{"type":"array","items":{"type":"object","required":["toActivityId","mode","departure","estimatedArrival","bufferedArrival","bufferMinutes"],"properties":{"toActivityId":{"type":"string"},"mode":{"type":"string"},"departure":{"type":"integer","minimum":0,"maximum":1440},"estimatedArrival":{"type":"integer","minimum":0,"maximum":1440},"bufferedArrival":{"type":"integer","minimum":0,"maximum":1440},"bufferMinutes":{"type":"integer"},"transit":{"$ref":"#/components/schemas/TransitTimeline"}}}},"routeRequests":{"type":"integer"},"options":{"type":"array","items":{"type":"object","required":["kind","activityId","title","requiresNewRouteReview"],"properties":{"kind":{"const":"review_skip"},"activityId":{"type":"string"},"title":{"type":"string"},"requiresNewRouteReview":{"const":true}}}},"note":{"type":"string"}}}
+    ActiveReplanSaved: {"type":"object","required":["status","trip","model","routeEvidencePersisted","routeRecheckRequired","bookingChanged"],"properties":{"status":{"const":"active_replan_saved"},"trip":{"$ref":"#/components/schemas/Trip"},"model":{"$ref":"#/components/schemas/TripModel"},"routeEvidencePersisted":{"const":false},"routeRecheckRequired":{"const":true},"bookingChanged":{"const":false}}}
+    ProviderUsage: {"type":"object","required":["day","zone","notFinancialCap","providers"],"properties":{"day":{"type":"string","format":"date"},"zone":{"type":"string"},"notFinancialCap":{"const":true},"providers":{"type":"array","items":{"type":"object","required":["provider","limit","attempts","remaining","operations","reportedUsage"],"properties":{"provider":{"type":"string"},"limit":{"type":"integer"},"attempts":{"type":"integer"},"remaining":{"type":"integer"},"operations":{"type":"array","items":{"type":"object","required":["operation","attempts"],"properties":{"operation":{"type":"string"},"attempts":{"type":"integer"}}}},"reportedUsage":{"type":"array","items":{"type":"object","required":["operation","trackedAttempts"],"properties":{"operation":{"type":"string"},"trackedAttempts":{"type":"integer"},"responses":{"type":"integer"},"failed":{"type":"integer"},"pending":{"type":"integer"},"unresolved":{"type":"integer"},"inputTokens":{"anyOf":[{"type":"integer"},{"type":"null"}]},"cachedTokens":{"anyOf":[{"type":"integer"},{"type":"null"}]},"outputTokens":{"anyOf":[{"type":"integer"},{"type":"null"}]},"reasoningTokens":{"anyOf":[{"type":"integer"},{"type":"null"}]},"reportedSearchCalls":{"anyOf":[{"type":"integer"},{"type":"null"}]},"estimatedReportedUsageUsd":{"anyOf":[{"type":"number"},{"type":"null"}]}}}}}}}}}
+    StaffPrincipal: {"type":"object","required":["id","roles"],"properties":{"id":{"type":"string"},"roles":{"type":"array","items":{"type":"string"}}}}
+    PublicObservation: {"type":"object","required":["id","kind","name","destination","policyId"],"properties":{"id":{"type":"string"},"kind":{"type":"string"},"name":{"type":"string"},"destination":{"type":"string"},"policyId":{"type":"string"},"sourceUrl":{"type":"string"},"checkedAt":{"type":"string","format":"date-time"},"city":{"type":"string"},"country":{"type":"string"},"aliases":{"type":"array","items":{"type":"string"}},"date":{"type":"string","format":"date"},"zone":{"type":"string"},"start":{"type":"string"},"end":{"type":"string"},"venueId":{"type":"string"}}}
+    LibraryCatalog: {"type":"object","required":["items","total","offset","limit","nextOffset","availabilityConfirmed"],"properties":{"items":{"type":"array","items":{"type":"object","required":["id","kind","destination","name","aliases"],"properties":{"id":{"type":"string"},"kind":{"type":"string"},"destination":{"type":"string"},"name":{"type":"string"},"aliases":{"type":"array","items":{"type":"string"}},"city":{"type":"string"},"country":{"type":"string"},"status":{"type":"string"},"sourceUrl":{"type":"string"},"checkedAt":{"type":"string","format":"date-time"},"expiresAt":{"type":"string","format":"date-time"},"venueId":{"anyOf":[{"type":"string"},{"type":"null"}]},"date":{"anyOf":[{"type":"string","format":"date"},{"type":"null"}]},"zone":{"anyOf":[{"type":"string"},{"type":"null"}]},"start":{"anyOf":[{"type":"string"},{"type":"null"}]},"end":{"anyOf":[{"type":"string"},{"type":"null"}]}}}},"total":{"type":"integer"},"offset":{"type":"integer"},"limit":{"type":"integer"},"nextOffset":{"anyOf":[{"type":"integer"},{"type":"null"}]},"availabilityConfirmed":{"const":false}}}
+    LibrarySources: {"type":"object","required":["items"],"properties":{"items":{"type":"array","items":{"type":"object","required":["id","host","pathPrefix","expiresAt"],"properties":{"id":{"type":"string"},"host":{"type":"string"},"pathPrefix":{"type":"string"},"expiresAt":{"type":"string","format":"date-time"}}}}}}
+    ImageGrants: {"type":"object","required":["items","configured"],"properties":{"items":{"type":"array","items":{"type":"object","required":["id","host","pathPrefix","licenseLabel","remoteDisplay","expiresAt"],"properties":{"id":{"type":"string"},"host":{"type":"string"},"pathPrefix":{"type":"string"},"licenseLabel":{"type":"string"},"remoteDisplay":{"type":"boolean"},"expiresAt":{"type":"string","format":"date-time"}}}},"configured":{"type":"boolean"}}}
+    LibraryDrafts: {"type":"object","required":["items"],"properties":{"items":{"type":"array","items":{"type":"object","required":["id","editorId","kind","observation","matches","conflicts","expiresAt","status","published"],"properties":{"id":{"type":"string"},"editorId":{"type":"string"},"kind":{"type":"string"},"observation":{"$ref":"#/components/schemas/PublicObservation"},"matches":{"type":"array","items":{"type":"object"}},"conflicts":{"type":"object"},"expiresAt":{"type":"string","format":"date-time"},"status":{"const":"pending"},"published":{"const":false}}}}}}
+    LibraryIdentities: {"type":"object","required":["items"],"properties":{"items":{"type":"array","items":{"type":"object","required":["id","editorId","basis","left","right","leftMembers","rightMembers","status"],"properties":{"id":{"type":"string"},"editorId":{"type":"string"},"basis":{"type":"string"},"left":{"$ref":"#/components/schemas/PublicObservation"},"right":{"$ref":"#/components/schemas/PublicObservation"},"leftMembers":{"type":"array","items":{"$ref":"#/components/schemas/PublicObservation"}},"rightMembers":{"type":"array","items":{"$ref":"#/components/schemas/PublicObservation"}},"status":{"type":"string"}}}}}}
+    LibraryExclusions: {"type":"object","required":["requests","active"],"properties":{"requests":{"type":"array","items":{"type":"object","required":["id","itemId","editorId","reason","until","status","members"],"properties":{"id":{"type":"string"},"itemId":{"type":"string"},"editorId":{"type":"string"},"reason":{"type":"string"},"until":{"type":"string","format":"date-time"},"status":{"type":"string"},"members":{"type":"array","items":{"$ref":"#/components/schemas/PublicObservation"}}}}},"active":{"type":"array","items":{"type":"object","required":["id","reason","until","members"],"properties":{"id":{"type":"string"},"reason":{"type":"string"},"until":{"type":"string","format":"date-time"},"members":{"type":"array","items":{"type":"object","required":["itemId","expiresAt"],"properties":{"itemId":{"type":"string"},"expiresAt":{"type":"number"}}}}}}}}}
+    LibraryEvidence: {"type":"object","required":["items"],"properties":{"items":{"type":"array","items":{"type":"object","required":["id","itemId","kind","scope","occurredAt","expiresAt","basis","dossierRef","status","editorId"],"properties":{"id":{"type":"string"},"itemId":{"type":"string"},"kind":{"type":"string"},"scope":{"type":"object"},"occurredAt":{"type":"string","format":"date-time"},"expiresAt":{"type":"string","format":"date-time"},"basis":{"type":"string"},"dossierRef":{"type":"string"},"status":{"type":"string"},"editorId":{"type":"string"}}}}}}
+    LibraryBadges: {"type":"object","required":["items"],"properties":{"items":{"type":"array","items":{"type":"object","required":["id","itemId","kind","editorId","evidenceRef","scope","reason","evidenceDate","expiresAt","status","published"],"properties":{"id":{"type":"string"},"itemId":{"type":"string"},"kind":{"type":"string"},"editorId":{"type":"string"},"evidenceRef":{"type":"string"},"scope":{"type":"object"},"reason":{"type":"string"},"evidenceDate":{"type":"string","format":"date-time"},"expiresAt":{"type":"string","format":"date-time"},"status":{"type":"string"},"published":{"type":"boolean"}}}}}}
+    LibraryImages: {"type":"object","required":["items"],"properties":{"items":{"type":"array","items":{"type":"object","required":["id","itemId","sourceUrl","url","attribution","licenseLabel","rights","quality","expiresAt","status","dossierRef","editorId"],"properties":{"id":{"type":"string"},"itemId":{"type":"string"},"sourceUrl":{"type":"string"},"url":{"type":"string"},"attribution":{"type":"string"},"licenseLabel":{"type":"string"},"rights":{"type":"object","required":["remoteDisplay","binaryStorage","reuse"],"properties":{"remoteDisplay":{"type":"boolean"},"binaryStorage":{"type":"boolean"},"reuse":{"type":"boolean"}}},"quality":{"type":"string"},"expiresAt":{"type":"string","format":"date-time"},"status":{"type":"string"},"dossierRef":{"type":"string"},"editorId":{"type":"string"}}}}}}
+    LibraryAudit: {"type":"object","required":["items"],"properties":{"items":{"type":"array","items":{"type":"object","required":["action"],"properties":{"action":{"type":"string"},"at":{"type":"number"},"id":{"type":"string"},"actorId":{"type":"string"}}}}}}
+    LibraryEvidenceOptions: {"type":"object","required":["items"],"properties":{"items":{"type":"array","items":{"type":"object","required":["id","kind","scope","occurredAt","expiresAt"],"properties":{"id":{"type":"string"},"kind":{"type":"string"},"scope":{"type":"object"},"occurredAt":{"type":"string","format":"date-time"},"expiresAt":{"type":"string","format":"date-time"}}}}}}
+    LibraryRecommendations: {"type":"object","required":["items","distinctIdentities","truncated","identifiedDeliveries","aggregateOnlyDeliveries","bySurface"],"properties":{"items":{"type":"array","items":{"type":"object","required":["observation","deliveries","lastDay","bySurface","byEngine","handoffPermitted","handoffCheckedAt"],"properties":{"observation":{"$ref":"#/components/schemas/PublicObservation"},"deliveries":{"type":"integer"},"lastDay":{"type":"string","format":"date"},"bySurface":{"type":"object","additionalProperties":{"type":"integer"}},"byEngine":{"type":"object","additionalProperties":{"type":"integer"}},"handoffPermitted":{"type":"boolean"},"handoffCheckedAt":{"anyOf":[{"type":"string"},{"type":"null"}]}}}},"distinctIdentities":{"type":"integer"},"truncated":{"type":"boolean"},"identifiedDeliveries":{"type":"integer"},"aggregateOnlyDeliveries":{"type":"integer"},"bySurface":{"type":"object","additionalProperties":{"type":"integer"}}}}
+    LibraryPriorities: {"type":"object","required":["status","items","total","truncated","ledgerIdentities","examined","notEligibleUnderIndexPolicy","aggregateOnlyDeliveries","unrecordableDeliveries","semantics","inventorySemantics","canPublish","externalVerificationPerformed"],"properties":{"status":{"const":"recommendation_review_priorities"},"items":{"type":"array","items":{"type":"object","required":["id","name","kind","destination","deliveries","action","score","reasons","canStage","canApprove"],"properties":{"id":{"type":"string"},"canonicalId":{"anyOf":[{"type":"string"},{"type":"null"}]},"name":{"type":"string"},"kind":{"type":"string"},"destination":{"type":"string"},"policyId":{"type":"string"},"deliveries":{"type":"integer"},"linkedIdentityDeliveries":{"type":"integer"},"lastDay":{"type":"string","format":"date"},"checkedAt":{"type":"string","format":"date-time"},"inventoryCount":{"type":"integer"},"possibleMatchIds":{"type":"array","items":{"type":"string"}},"possibleMatchCount":{"type":"integer"},"action":{"type":"string"},"score":{"type":"number"},"reasons":{"type":"array","items":{"type":"string"}},"requiresHumanReview":{"type":"boolean"},"canStage":{"type":"boolean"},"canApprove":{"const":false}}}},"total":{"type":"integer"},"truncated":{"type":"boolean"},"ledgerIdentities":{"type":"integer"},"examined":{"type":"integer"},"notEligibleUnderIndexPolicy":{"type":"integer"},"aggregateOnlyDeliveries":{"type":"integer"},"unrecordableDeliveries":{"const":"unknown"},"semantics":{"type":"string"},"inventorySemantics":{"type":"string"},"canPublish":{"const":false},"externalVerificationPerformed":{"const":false}}}
+    LibraryQuality: {"type":"object","required":["status","generatedAt","totals","sources","workflow","rejectionReasons","findings","findingCount","truncated","imageCoverage","canApprove","canPublish","externalVerificationPerformed","semantics"],"properties":{"status":{"const":"library_quality_review"},"generatedAt":{"type":"string","format":"date-time"},"totals":{"type":"object","additionalProperties":{"anyOf":[{"type":"number"},{"type":"null"}]}},"sources":{"type":"array","items":{"type":"object","required":["policyId","host"],"properties":{"policyId":{"type":"string"},"host":{"type":"string"}}}},"workflow":{"type":"object"},"rejectionReasons":{"type":"array","items":{"type":"object"}},"findings":{"type":"array","items":{"type":"object","required":["code"],"properties":{"code":{"type":"string"}}}},"findingCount":{"type":"integer"},"truncated":{"type":"boolean"},"imageCoverage":{"type":"string"},"canApprove":{"const":false},"canPublish":{"const":false},"externalVerificationPerformed":{"const":false},"semantics":{"type":"string"}}}
+    LibraryMutationResult: {"type":"object","required":["status"],"properties":{"id":{"type":"string"},"status":{"type":"string"},"kind":{"type":"string"},"published":{"type":"boolean"},"applied":{"type":"boolean"},"existingBookingsChanged":{"const":false},"displayable":{"type":"boolean"},"usableForBadge":{"type":"boolean"},"memberCount":{"type":"integer"},"requiresIndependentReview":{"type":"boolean"},"canonicalId":{"type":"string"},"itemId":{"type":"string"}}}
+    LibraryBatchResult: {"type":"object","required":["status","submitted","staged","alreadyPending","items","published"],"properties":{"status":{"const":"batch_staged"},"submitted":{"type":"integer"},"staged":{"type":"integer"},"alreadyPending":{"type":"integer"},"items":{"type":"array","items":{"$ref":"#/components/schemas/LibraryMutationResult"}},"published":{"const":false}}}
+    SupportCase: {"type":"object","required":["id","tripId","ownerId","staffId","category","priority","status","issuedAt","expiresAt","scopes","basis","grantedBy"],"properties":{"id":{"type":"string"},"tripId":{"type":"string"},"ownerId":{"type":"string"},"staffId":{"anyOf":[{"type":"string"},{"type":"null"}]},"category":{"type":"string"},"priority":{"type":"string"},"status":{"type":"string"},"issuedAt":{"type":"number"},"expiresAt":{"type":"number"},"scopes":{"type":"array","items":{"type":"string"}},"basis":{"const":"traveler_request"},"grantedBy":{"type":"string"}}}
+    SupportRepair: {"type":"object","required":["id","caseId","baseRevision","status","kind","dayAlias","itemAlias","createdAt","routeReviewRequired","applied"],"properties":{"id":{"type":"string"},"caseId":{"type":"string"},"baseRevision":{"type":"integer"},"status":{"type":"string"},"kind":{"type":"string"},"dayAlias":{"type":"string"},"itemAlias":{"type":"string"},"reason":{"type":"string"},"start":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]},"beforeStart":{"type":"integer","minimum":0,"maximum":1440},"activityTitle":{"type":"string"},"date":{"type":"string","format":"date"},"createdAt":{"type":"number"},"routeReviewRequired":{"type":"boolean"},"applied":{"type":"boolean"},"appliedRevision":{"type":"integer"},"appliedAt":{"type":"number"},"proposalId":{"type":"string"}}}
+    SupportSchedule: {"type":"object","required":["caseId","tripId","revision","days","readOnly","placesRedacted"],"properties":{"caseId":{"type":"string"},"tripId":{"type":"string"},"revision":{"type":"integer"},"days":{"type":"array","items":{"type":"object","required":["id","date","zone","start","end","mode","items"],"properties":{"id":{"type":"string"},"date":{"type":"string","format":"date"},"zone":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":1440},"end":{"type":"integer","minimum":0,"maximum":1440},"mode":{"type":"string"},"items":{"type":"array","items":{"type":"object","required":["id","kind"],"properties":{"id":{"type":"string"},"kind":{"enum":["activity","booking","transition"]},"title":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":1440},"duration":{"type":"integer"},"protected":{"type":"boolean"},"earliest":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]},"latest":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]},"earliestDeparture":{"type":"integer","minimum":0,"maximum":1440},"arrivalDeadline":{"type":"integer","minimum":0,"maximum":1440},"status":{"type":"string"}}}}}}},"readOnly":{"const":true},"placesRedacted":{"const":true}}}
+    SupportDiagnosis: {"type":"object","required":["findings","findingsTruncated"],"properties":{"caseId":{"type":"string"},"revision":{"type":"integer"},"findings":{"type":"array","items":{"type":"object","required":["dayAlias","code","severity"],"properties":{"dayAlias":{"type":"string"},"code":{"type":"string"},"severity":{"type":"string"},"evidence":{"type":"string"},"itemAliases":{"type":"array","items":{"type":"string"}}}}},"findingsTruncated":{"type":"boolean"},"candidates":{"type":"array","items":{"type":"object"}}}}
+    SupportEvents: {"type":"object","required":["events"],"properties":{"events":{"type":"array","items":{"type":"object","required":["actorId","action"],"properties":{"actorId":{"type":"string"},"action":{"type":"string"},"outcome":{"type":"string"},"reason":{"type":"string"},"at":{"type":"number"}}}}}}
+    SupportRepairProgress: {"type":"object","required":["counts","caseStatus","containsSchedule"],"properties":{"counts":{"type":"object","required":["pending","rejected","handed_off","applied"],"properties":{"pending":{"type":"integer"},"rejected":{"type":"integer"},"handed_off":{"type":"integer"},"applied":{"type":"integer"}}},"caseStatus":{"const":"active"},"containsSchedule":{"const":false}}}
+    SupportRepairApproved: {"type":"object","required":["status","trip","routeEvidencePersisted","routeRecheckRequired","note","repair"],"properties":{"status":{"const":"schedule_saved_after_route_review"},"trip":{"$ref":"#/components/schemas/Trip"},"routeEvidencePersisted":{"const":false},"routeRecheckRequired":{"const":true},"note":{"type":"string"},"repair":{"$ref":"#/components/schemas/SupportRepair"}}}
