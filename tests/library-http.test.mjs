@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import {createLibraryFixture} from '../server/library-fixture.mjs';
 async function setup(t){
@@ -87,11 +89,11 @@ test('catalog filters, pagination and role scope include excluded licensed items
 });
 test('local admin assets are isolated, no credentials in markup and no unsafe DOM or persistent token storage',async t=>{
  const h=await setup(t),base='http://127.0.0.1:'+h.server.address().port;
- for(const path of ['/library-admin/','/library-admin/library.css','/library-admin/library.mjs']){
+ for(const path of ['/library-admin/','/library-admin/library.css','/library-admin/library.mjs','/library-admin/library-forms.mjs']){
   const r=await fetch(base+path);assert.equal(r.status,200);
   assert.equal(r.headers.get('cache-control'),'no-store');assert.match(r.headers.get('content-security-policy'),/default-src 'none'/);
   const content=await r.text();assert.ok(!content.includes(h.accounts.editor.token));assert.ok(!/innerHTML|localStorage|sessionStorage/.test(content));
-  if(path.endsWith('.mjs'))assert.doesNotThrow(()=>new Function(content));
+  if(path.endsWith('.mjs'))assert.doesNotThrow(()=>execFileSync(process.execPath,['--check',fileURLToPath(new URL('../admin/'+path.split('/').at(-1),import.meta.url))]));
   if(path.endsWith('/'))assert.match(content,/dir="rtl"/);
  }
  const r=await fetch(base+'/library-admin/../library/catalog');assert.notEqual(r.status,200);
