@@ -1,11 +1,12 @@
 // Operator-curated public index. No automated ingestion of provider results.
 // Storage and outbound search-hint permissions are distinct, fail closed.
 import {DatabaseSync} from 'node:sqlite';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {mkdirSync,readFileSync} from 'node:fs';
 import {dirname,isAbsolute} from 'node:path';
 import {fileURLToPath} from 'node:url';
-const DAY=86400000,MAX_ROWS=10000;
+const DAY=86400000,MAX_ROWS=10000,MAX_DRAFTS=1000;
+const libraryRole=(p,r)=>typeof p?.id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(p.id)&&Array.isArray(p.roles)&&p.roles.includes(r);
 const fallback=fileURLToPath(new URL('../.rihla-research/public-index.sqlite',import.meta.url));
 const fail=code=>Object.assign(Error(code),{code});
 const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -68,7 +69,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now}={}){
  const policies=validateIndexPolicy(policy);
  mkdirSync(dirname(path),{recursive:true,mode:0o700});
  const db=new DatabaseSync(path);
- try{db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS public_index_items(id TEXT PRIMARY KEY,kind TEXT NOT NULL CHECK(kind IN ('venue','session')),destination TEXT NOT NULL,policy_id TEXT NOT NULL,policy_fingerprint TEXT NOT NULL,checked INTEGER NOT NULL,expires_at INTEGER NOT NULL,parent TEXT REFERENCES public_index_items(id) ON DELETE CASCADE,body TEXT NOT NULL); CREATE INDEX IF NOT EXISTS public_index_destination ON public_index_items(destination,kind,expires_at);")}catch(e){db.close();throw e}
+ try{db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS public_index_items(id TEXT PRIMARY KEY,kind TEXT NOT NULL CHECK(kind IN ('venue','session')),destination TEXT NOT NULL,policy_id TEXT NOT NULL,policy_fingerprint TEXT NOT NULL,checked INTEGER NOT NULL,expires_at INTEGER NOT NULL,parent TEXT REFERENCES public_index_items(id) ON DELETE CASCADE,body TEXT NOT NULL); CREATE INDEX IF NOT EXISTS public_index_destination ON public_index_items(destination,kind,expires_at); CREATE TABLE IF NOT EXISTS public_index_drafts(id TEXT PRIMARY KEY,editor TEXT NOT NULL,created INTEGER NOT NULL,expires_at INTEGER NOT NULL,policy_id TEXT NOT NULL,policy_fingerprint TEXT NOT NULL,parent TEXT REFERENCES public_index_items(id) ON DELETE CASCADE,body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS public_index_review_audit(seq INTEGER PRIMARY KEY,draft_id TEXT NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,reason TEXT NOT NULL,at INTEGER NOT NULL);")}catch(e){db.close();throw e}
  function current(){const n=nowFn();if(!clock(n))throw fail('INDEX_CLOCK_INVALID');return n}
  function transaction(fn){db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}}
  function purge(now){
@@ -78,13 +79,14 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now}={}){
   const del=db.prepare('DELETE FROM public_index_items WHERE id=?');
   let removed=0;
   for(const r of rows){const p=policies.get(r.policy_id);if(!p||p.fingerprint!==r.policy_fingerprint||p.until<=now||r.expires_at<=now)removed+=Number(del.run(r.id).changes);}
-  return removed; // cascaded session deletions may not be counted here
+  const drop=db.prepare('DELETE FROM public_index_drafts WHERE id=?');
+  for(const r of db.prepare('SELECT id,policy_id,policy_fingerprint,expires_at FROM public_index_drafts').all()){
+   const p=policies.get(r.policy_id);if(!p||p.fingerprint!==r.policy_fingerprint||p.until<=now||r.expires_at<=now)drop.run(r.id);
+  }
+  db.prepare('DELETE FROM public_index_review_audit WHERE at<=?').run(now-30*DAY);
+  return removed; // cascaded deletions and draft removals not counted here
  }
- return {
-  importBatch(raw){
-   const now=current(),items=validateBatch(raw,policies,now);
-   return transaction(()=>{
-    purge(now);
+ function writeItems(items){
     const get=db.prepare('SELECT kind,destination,checked,body,parent FROM public_index_items WHERE id=?');
     const write=db.prepare('INSERT INTO public_index_items VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET checked=excluded.checked,expires_at=excluded.expires_at,body=excluded.body,policy_fingerprint=excluded.policy_fingerprint');
     for(const x of items){
@@ -98,6 +100,76 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now}={}){
      write.run(x.id,x.kind,x.destination,x.p.id,x.p.fingerprint,x.checked,x.expiresAt,x.parent,JSON.stringify(x.body));
     }
     if(Number(db.prepare('SELECT COUNT(*) AS n FROM public_index_items').get().n)>MAX_ROWS)throw fail('INDEX_CAPACITY');
+
+ }
+ const audit=(draftId,actor,action,reason,at)=>db.prepare('INSERT INTO public_index_review_audit(draft_id,actor,action,reason,at) VALUES(?,?,?,?,?)').run(draftId,actor,action,reason,at);
+ function single(raw,now){
+  const items=validateBatch(raw,policies,now);
+  if(items.length!==1)throw fail('INDEX_DRAFT_SINGLE_ITEM_REQUIRED');
+  return items[0];
+ }
+ function matches(item){
+  const rows=db.prepare('SELECT id,kind,body FROM public_index_items WHERE destination=? AND kind=?').all(item.destination,item.kind);
+  return rows.filter(r=>{
+   const v=JSON.parse(r.body),b=item.body;
+   if(r.id===item.id)return true;
+   if(item.kind==='session')return v.venueId===b.venueId&&v.date===b.date&&v.zone===b.zone&&v.start===b.start&&v.end===b.end&&norm(v.name)===norm(b.name);
+   return norm(v.city)===norm(b.city)&&norm(v.country)===norm(b.country)&&[v.name,...v.aliases].some(n=>[b.name,...b.aliases].some(m=>norm(n)===norm(m)));
+  }).slice(0,20).map(r=>({id:r.id,name:JSON.parse(r.body).name,match:r.id===item.id?'same_source_identity':'possible_match_requires_review'}));
+ }
+ return {
+  // Trusted server/operator principals only; no HTTP exposure in this slice.
+  stageDraft(principal,raw){
+   if(!libraryRole(principal,'library_editor'))throw fail('INDEX_REVIEW_FORBIDDEN');
+   const now=current(),item=single(raw,now);
+   return transaction(()=>{
+    purge(now);
+    if(item.parent){const v=db.prepare("SELECT destination FROM public_index_items WHERE id=? AND kind='venue'").get(item.parent);if(!v||v.destination!==item.destination)throw fail('INDEX_VENUE_REFERENCE_REQUIRED')}
+    if(Number(db.prepare('SELECT COUNT(*) AS n FROM public_index_drafts').get().n)>=MAX_DRAFTS)throw fail('INDEX_DRAFT_CAPACITY');
+    const id=randomUUID(),expires=Math.min(item.expiresAt,now+7*DAY);
+    db.prepare('INSERT INTO public_index_drafts VALUES(?,?,?,?,?,?,?,?)').run(id,principal.id,now,expires,item.p.id,item.p.fingerprint,item.parent,JSON.stringify(raw));
+    audit(id,principal.id,'staged','source_review_pending',now);
+    return {id,status:'pending',kind:item.kind,matches:matches(item),published:false};
+   });
+  },
+  listDrafts(principal){
+   if(!libraryRole(principal,'library_editor')&&!libraryRole(principal,'library_approver'))throw fail('INDEX_REVIEW_FORBIDDEN');
+   const now=current();
+   return transaction(()=>{
+    purge(now);
+    const rows=libraryRole(principal,'library_approver')?db.prepare('SELECT * FROM public_index_drafts ORDER BY created DESC,id LIMIT 200').all():db.prepare('SELECT * FROM public_index_drafts WHERE editor=? ORDER BY created DESC,id LIMIT 200').all(principal.id);
+    return rows.map(r=>{const x=single(JSON.parse(r.body),now);return {id:r.id,editorId:r.editor,kind:x.kind,observation:x.body,matches:matches(x),expiresAt:new Date(r.expires_at).toISOString(),status:'pending',published:false}});
+   });
+  },
+  decideDraft(principal,draftId,{decision,reason,acknowledgeMatches=false}={}){
+   if(!libraryRole(principal,'library_approver'))throw fail('INDEX_REVIEW_FORBIDDEN');
+   if(typeof draftId!=='string'||!['approve','reject'].includes(decision)||!['source_verified','insufficient_evidence','duplicate','identity_uncertain','other'].includes(reason)||typeof acknowledgeMatches!=='boolean'||decision==='approve'&&reason!=='source_verified')throw fail('INDEX_REVIEW_INVALID');
+   const now=current();
+   const result=transaction(()=>{
+    purge(now);
+    const r=db.prepare('SELECT * FROM public_index_drafts WHERE id=?').get(draftId);
+    if(!r)return null;
+    if(r.editor===principal.id)throw fail('INDEX_SELF_APPROVAL_FORBIDDEN');
+    const x=single(JSON.parse(r.body),now);
+    if(decision==='approve'){
+     if(matches(x).some(m=>m.match==='possible_match_requires_review')&&!acknowledgeMatches)throw fail('INDEX_MATCH_REVIEW_REQUIRED');
+     writeItems([x]);
+    }
+    audit(draftId,principal.id,decision==='approve'?'approved':'rejected',reason,now);
+    db.prepare('DELETE FROM public_index_drafts WHERE id=?').run(draftId);
+    return {id:draftId,status:decision==='approve'?'approved':'rejected',published:decision==='approve',...(decision==='approve'?{itemId:x.id}:{})};
+   });
+   if(!result)throw fail('INDEX_DRAFT_UNAVAILABLE');return result;
+  },
+  reviewHistory(principal){
+   if(!libraryRole(principal,'library_audit'))throw fail('INDEX_REVIEW_FORBIDDEN');
+   return transaction(()=>{purge(current());return db.prepare('SELECT draft_id AS draftId,actor,action,reason,at FROM public_index_review_audit ORDER BY seq DESC LIMIT 500').all()});
+  },
+  importBatch(raw){
+   const now=current(),items=validateBatch(raw,policies,now);
+   return transaction(()=>{
+    purge(now);
+    writeItems(items);
     return {imported:items.length,venues:items.filter(x=>x.kind==='venue').map(x=>x.id),sessions:items.filter(x=>x.kind==='session').map(x=>x.id),canApprove:false};
    });
   },
