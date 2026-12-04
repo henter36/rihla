@@ -1,3 +1,4 @@
+import {formFields,variants,formPayload,rejectionOptions} from './library-forms.mjs';
 // Same-origin local console. All data rendered as text, credentials in memory.
 const $=id=>document.getElementById(id);
 const el=(tag,value)=>{const n=document.createElement(tag);if(value!==undefined)n.textContent=String(value);return n};
@@ -5,7 +6,6 @@ const groups={catalog:'المكتبة',quality:'الجودة',recommendations:'�
 const allowed={catalog:['library_editor','library_approver','evidence_editor','evidence_approver','image_editor','image_approver'],quality:['library_editor','library_approver'],recommendations:['library_editor','library_approver'],drafts:['library_editor','library_approver'],identities:['library_editor','library_approver'],exclusions:['library_editor','library_approver'],evidence:['evidence_editor','evidence_approver'],badges:['library_editor','library_approver'],images:['image_editor','image_approver'],audit:['library_audit']};
 const editors={drafts:'library_editor',identities:'library_editor',exclusions:'library_editor',evidence:'evidence_editor',badges:'library_editor',images:'image_editor'};
 const approvers={drafts:'library_approver',identities:'library_approver',exclusions:'library_approver',evidence:'evidence_approver',badges:'library_approver',images:'image_approver'};
-const templates={drafts:{version:1,venues:[],sessions:[]},identities:{leftId:'',rightId:'',basis:'verified_branch_identity'},exclusions:{itemId:'',reason:'safety_review',until:''},evidence:{itemId:'',kind:'verified',scope:['identity'],occurredAt:'',basis:'official_source_checked',dossierRef:''},badges:{itemId:'',kind:'verified',evidenceRef:'',reason:'source_checked'},images:{itemId:'',grantId:'',url:'',sourceUrl:'',attribution:'',dossierRef:'',quality:3,expiresAt:''}};
 const fields={id:'المعرف',itemId:'معرف السجل',name:'الاسم',kind:'النوع',destination:'الوجهة',canonicalId:'الهوية الموحدة',sourceUrl:'المصدر',policyId:'سياسة المصدر',checkedAt:'آخر تحقق',expiresAt:'انتهاء الصلاحية',excluded:'مستبعد',verified:'تم التحقق',city:'المدينة',country:'الدولة',aliases:'أسماء بديلة',venueId:'المكان',date:'التاريخ',zone:'المنطقة الزمنية',start:'البداية',end:'النهاية',status:'الحالة',editorId:'مقدم الطلب',reason:'السبب',basis:'أساس المراجعة',dossierRef:'مرجع الملف',deliveries:'مرات التسليم',lastDay:'آخر يوم',observation:'الملاحظة',scope:'النطاق',quality:'الجودة',attribution:'النسب',licenseLabel:'الترخيص',rights:'الحقوق',url:'رابط الصورة',action:'الإجراء',actor:'الموظف',at:'التوقيت',code:'المؤشر',severity:'الأولوية',candidateIds:'معرفات محتملة'};
 let token='',principal=null,epoch=0,section='',offset=0,nextOffset=null,busy=false;
 const role=r=>principal?.roles.includes(r)===true;
@@ -20,6 +20,7 @@ async function request(path,data,session=epoch){
  if(response.status===401){disconnect('انتهت الجلسة');throw Error('SESSION_CHANGED')}
  const result=await response.json();
  if(session!==epoch)throw Error('SESSION_CHANGED');
+ if(response.status===403||response.status===404){disconnect('انتهت صلاحية الوصول؛ أعد الاتصال للتحقق من الأدوار');throw Error('SESSION_CHANGED')}
  if(!response.ok)throw Error(result.error??'REQUEST_FAILED');
  return result;
 }
@@ -38,14 +39,49 @@ function actions(box){const a=el('div');a.className='actions';box.append(a);retu
 function mutate(path,data,message){
  return run(async s=>{const r=await request(path,data,s);note(message+' — '+(r.status??'تم'));await load(s)});
 }
+function optionsControl(options){
+ const input=el('select');
+ for(const o of options){const n=el('option',o.label);n.value=o.value;input.append(n)}
+ return input;
+}
 function proposalForm(container){
  if(!role(editors[section]))return;
- const form=el('form');form.className='create';const label=el('label','طلب جديد (حقول JSON مقيدة؛ تحقق من الأدلة والحقوق أولًا)');const area=el('textarea');area.value=JSON.stringify(templates[section],null,2);label.append(area);form.append(label,el('button','إرسال للمراجعة'));
- const resource=section;form.addEventListener('submit',e=>{e.preventDefault();let data;try{data=JSON.parse(area.value)}catch{note('صيغة JSON غير صحيحة',true);return}mutate('/library/'+resource,data,'تم إرسال الطلب')});container.append(form);
+ const resource=section,form=el('form');form.className='create';
+ form.append(el('h3','طلب جديد'),el('p','أدخل المعلومات العامة فقط بعد مراجعة المصدر والحقوق. جميع أوقات UTC تُدخل بالتوقيت العالمي، لا بتوقيت جهازك.'));
+ const choices=variants(resource);
+ let variant=choices?.[0].value;
+ const area=el('div');area.className='form-grid';
+ let controls=new Map();
+ function rebuild(){
+  area.replaceChildren();controls=new Map();
+  for(const f of formFields(resource,variant)){
+   if(f.type==='checkboxes'){
+    const fieldset=el('fieldset');fieldset.append(el('legend',f.label));const checkboxes=[];
+    for(const o of f.options){const label=el('label'),input=el('input');input.type='checkbox';input.value=o.value;label.append(input,document.createTextNode(' '+o.label));fieldset.append(label);checkboxes.push(input)}
+    controls.set(f.name,()=>checkboxes.filter(c=>c.checked).map(c=>c.value));area.append(fieldset);continue;
+   }
+   const label=el('label',f.label),input=f.type==='select'?optionsControl(f.options):el(f.type==='textarea'?'textarea':'input');
+   if(f.type!=='select'&&f.type!=='textarea')input.type=f.type;
+   input.required=!f.optional;if(f.max)input.maxLength=f.max;if(f.pattern)input.pattern=f.pattern;
+   if(f.min!==undefined)input.min=String(f.min);if(f.maxValue!==undefined)input.max=String(f.maxValue);
+   if(f.placeholder)input.placeholder=f.placeholder;if(f.defaultValue)input.value=f.defaultValue;
+   if(['datetime-local','date','time','url'].includes(f.type)||f.pattern)input.dir='ltr';
+   label.append(input);area.append(label);controls.set(f.name,()=>input.value);
+  }
+ }
+ if(choices){const label=el('label','النوع'),input=optionsControl(choices);label.append(input);form.append(label);input.addEventListener('change',()=>{variant=input.value;rebuild()})}
+ rebuild();form.append(area,el('button','إرسال للمراجعة'));
+ form.addEventListener('submit',e=>{
+  e.preventDefault();if(!form.reportValidity())return;
+  let data;try{data=formPayload(resource,variant,Object.fromEntries([...controls].map(([k,get])=>[k,get()])))}
+  catch(e){note(e.message,true);return}
+  mutate('/library/'+resource,data,'تم إرسال الطلب');
+ });container.append(form);
 }
 function decisionData(resource,row,approve){
  if(resource==='drafts'){
-  if(!approve){const reason=window.prompt('سبب الرفض: insufficient_evidence / duplicate / identity_uncertain / other','insufficient_evidence');return ['insufficient_evidence','duplicate','identity_uncertain','other'].includes(reason)?{decision:'reject',reason}:null}
+  if(!approve)return null; // Draft rejection uses the structured reason selector.
+  if(!window.confirm('هل راجعت المصدر وحقوق الاستخدام والمعلومات قبل الاعتماد؟'))return null;
   const match=row.matches?.some(x=>x.match==='possible_match_requires_review');
   if(match&&!window.confirm('توجد مطابقات محتملة. هل راجعتها وتأكدت من عدم الدمج الخاطئ؟'))return null;
   return {decision:'approve',reason:'source_verified',acknowledgeMatches:!!match};
@@ -63,7 +99,10 @@ function reviewRow(container,row,resource){
  const revoke=['evidence','badges','images'].includes(resource)&&['confirmed','approved'].includes(row.status);
  if(pending){
   const a=actions(box);
-  for(const approve of [true,false]){if(approve&&row.status==='stale')continue;a.append(button(approve?'اعتماد':'رفض',()=>{
+  if(resource==='drafts'){
+   const label=el('label','سبب الرفض'),reason=optionsControl(rejectionOptions);label.append(reason);a.append(label,button('رفض المسودة',()=>{if(window.confirm('تأكيد رفض المسودة؟'))mutate('/library/drafts/'+row.id+'/decision',{decision:'reject',reason:reason.value},'تم تسجيل الرفض')},true));
+  }
+  for(const approve of [true,false]){if(!approve&&resource==='drafts'||approve&&row.status==='stale')continue;a.append(button(approve?'اعتماد':'رفض',()=>{
    const payload=decisionData(resource,row,approve);if(payload)mutate('/library/'+resource+'/'+row.id+'/decision',payload,'تم تسجيل القرار');
   },!approve))}
  }else if(revoke)actions(box).append(button('سحب',()=>{if(window.confirm('تأكيد سحب الاعتماد؟'))mutate('/library/'+resource+'/'+row.id+'/revoke',{},'تم السحب')},true));
