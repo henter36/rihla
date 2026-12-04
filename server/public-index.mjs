@@ -1,6 +1,7 @@
 // Operator-curated public index. No automated ingestion of provider results.
 // Storage and outbound search-hint permissions are distinct, fail closed.
 import {DatabaseSync} from 'node:sqlite';
+import {createPublicImages} from './public-images.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdirSync,readFileSync} from 'node:fs';
 import {dirname,isAbsolute} from 'node:path';
@@ -72,7 +73,7 @@ export function normalizePublicObservation(raw,policy,now){
  const x=items[0];
  return {id:x.id,kind:x.kind,destination:x.destination,policyId:x.p.id,policyFingerprint:x.p.fingerprint,expiresAt:x.expiresAt,body:x.body};
 }
-export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvidence}={}){
+export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvidence,imagePolicy}={}){
  if(typeof path!=='string'||!isAbsolute(path)||path.includes('\0'))throw fail('INDEX_PATH_INVALID');
  const policies=validateIndexPolicy(policy);
  mkdirSync(dirname(path),{recursive:true,mode:0o700});
@@ -254,7 +255,10 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     return {id,status:'pending',kind:item.kind,matches:matches(item),published:false,...(origin==='recommendation'?{intent:db.prepare('SELECT 1 FROM public_index_items WHERE id=?').get(item.id)?'update_existing':'new_item'}:{})};
    });
  }
+ let images;
+ try{images=createPublicImages({db,policy:imagePolicy,current,transaction,purge,itemRow,snapshot,excluded,audit})}catch(e){db.close();throw e}
  return {
+  ...images,
   // Trusted server/operator principals only; no HTTP exposure in this slice.
   stageDraft(principal,raw){return stage(principal,raw,'manual')},
   stageRecommendationDraft(principal,raw){return stage(principal,raw,'recommendation')},
