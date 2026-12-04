@@ -16,11 +16,32 @@ async function until(fn,label,timeout=15000){
 const chrome=process.env.RIHLA_BROWSER||['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'].find(existsSync);
  if(!chrome)throw Error('Chrome/Chromium is required');
 const fixture=createLibraryFixture(),profile=mkdtempSync(join(tmpdir(),'rihla-browser-'));
-let child,ws;
+let child,ws,closeBrowser;
+// Linux CI: isolate Chromium and its helper processes in their own group.
+// Terminate the group even if the launcher already exited.
+const grouped=process.platform!=='win32';
+function signalBrowser(signal){
+ if(!child?.pid)return;
+ try{if(grouped)process.kill(-child.pid,signal);else if(child.exitCode===null&&child.signalCode===null)child.kill(signal)}
+ catch(e){if(e.code!=='ESRCH')throw e}
+}
+async function stopBrowser(){
+ if(!child)return;
+ if(closeBrowser&&ws?.readyState===WebSocket.OPEN){
+  try{await Promise.race([closeBrowser(),sleep(1000)])}catch{/* closing CDP socket is expected */}
+ }
+ ws?.close();
+ if(child.exitCode===null&&child.signalCode===null)await Promise.race([once(child,'exit'),sleep(1000)]).catch(()=>{});
+ signalBrowser('SIGTERM');
+ await sleep(500);
+ signalBrowser('SIGKILL');
+ if(child.exitCode===null&&child.signalCode===null)await Promise.race([once(child,'exit'),sleep(2000)]).catch(()=>{});
+ await sleep(200);
+}
 try{
  fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');
  const base='http://127.0.0.1:'+fixture.server.address().port;
- child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-extensions','--no-first-run','--no-default-browser-check','--no-proxy-server','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','pipe']});
+ child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-extensions','--no-first-run','--no-default-browser-check','--no-proxy-server','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','pipe'],detached:grouped});
  let startupLog='';child.stderr.on('data',chunk=>{startupLog=(startupLog+chunk.toString()).slice(-4000)});
  let exited=false;child.on('error',()=>{exited=true});child.on('exit',()=>{exited=true});
  const portFile=join(profile,'DevToolsActivePort');
@@ -42,6 +63,7 @@ try{
   if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text);
   if(m.method==='Page.javascriptDialogOpening')void cdp('Page.handleJavaScriptDialog',{accept:true}).catch(e=>errors.push(e.message));
  });
+ closeBrowser=()=>{ws.send(JSON.stringify({id:++seq,method:'Browser.close'}));return sleep(500)};
  await cdp('Page.enable');await cdp('Runtime.enable');
  await cdp('Page.navigate',{url:base+'/library-admin/'});
  async function evaluate(expression){
@@ -99,8 +121,8 @@ try{
  assert.deepEqual(errors,[]);
  console.log('PASS: actual Chromium Arabic admin catalog, source and item selection, draft approval, exclusion and revoked-role handling');
 }finally{
- ws?.close();
- if(child&&child.exitCode===null){child.kill();await Promise.race([once(child,'exit'),sleep(3000)])}
- if(fixture.server.listening)await new Promise(r=>fixture.server.close(r));fixture.cleanup();
- rmSync(profile,{recursive:true,force:true,maxRetries:10,retryDelay:150});
+ try{await stopBrowser()}finally{
+  if(fixture.server.listening)await new Promise(r=>fixture.server.close(r));fixture.cleanup();
+  rmSync(profile,{recursive:true,force:true,maxRetries:10,retryDelay:150});
+ }
 }
