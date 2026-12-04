@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {research,integer,str,obj} from './validate.mjs';
 import {planningInput} from './research-plan.mjs';
 import {activityPolicy} from './research-activity-preferences.mjs';
-import {placeFlexible} from './research-calendar.mjs';
+import {scheduleFlexibleCards} from './research-scheduling.mjs';
 import {localInstant} from './research-transport.mjs';
 import {projectTrip} from './trip-model.mjs';
 import {assess} from '../core/dist/engine.js';
@@ -74,16 +74,8 @@ export function assembleItinerary(input,result,{id=randomUUID()}={}){
   }
   d.activities.push({...a,fixed:true});d.activities.sort((a,b)=>a.start-b.start);usedNames.add(identity(c.name,c.place));
  }
- if(policy)cards.sort(policy.sort);
- for(const c of cards){
-  const decision=policy?.decisions.get(c.id),k=identity(c.name,c.place),reasons=new Set();
-  if(usedNames.has(k)){withheld.push({activityId:c.id,reason:'DUPLICATE_IDENTITY_REVIEW'});continue}
-  if(decision&&!decision.eligible){withheld.push({activityId:c.id,reason:decision.reasons[0]});continue}
-  // placeFlexible reserves the gap before/after existing activities. Its
-  // earlier/later bounds are local opening/day constraints, not a route.
-  const placed=placeFlexible(c,slots,{gapMinutes:gap,canPlace:(d,card,a)=>{const reason=policy?.dayReason(d,card,a);if(reason)reasons.add(reason);return !reason}});
-  if(placed)usedNames.add(k);else withheld.push({activityId:c.id,reason:[...reasons][0]??'NO_SLOT_WITH_TRANSFER_AND_REST_RESERVE'});
- }
+ const allocation=scheduleFlexibleCards(cards,slots,{gapMinutes:gap,policy,identityKey:identity,usedIdentities:usedNames,fallbackReason:()=> 'NO_SLOT_WITH_TRANSFER_AND_REST_RESERVE'});
+ withheld.push(...allocation.withheld.map(w=>({activityId:w.id,reason:w.reason})));
  const trip={id,revision:1,days,routes:[]};
  return summarizeItinerary(trip,records,prefs,withheld);
 }
