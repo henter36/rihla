@@ -14,7 +14,9 @@ function distance(a,b){
 }
 export const NEARBY_LIMITS=Object.freeze({placesRequests:1,routeRequests:3,results:5,minRadiusMeters:1000,maxRadiusMeters:20000,notFinancialCap:true});
 export function normalizeNearby(raw){
- if(!only(raw,['query','category','origin','radiusMeters','openNow','rank','routeMode','consent'])||raw.consent!==true||raw.query!==undefined&&!text(raw.query,120)||raw.category!==undefined&&!Object.hasOwn(categoryText,raw.category)||!raw.query&&!raw.category||raw.openNow!==undefined&&typeof raw.openNow!=='boolean'||raw.rank!==undefined&&!['relevance','distance'].includes(raw.rank)||raw.routeMode!==undefined&&!['walk','car'].includes(raw.routeMode))throw fail('NEARBY_INPUT_INVALID');
+ if(!only(raw,['query','category','origin','radiusMeters','openNow','rank','routeMode','consent','outing'])||raw.consent!==true||raw.query!==undefined&&!text(raw.query,120)||raw.category!==undefined&&!Object.hasOwn(categoryText,raw.category)||!raw.query&&!raw.category||raw.openNow!==undefined&&typeof raw.openNow!=='boolean'||raw.rank!==undefined&&!['relevance','distance'].includes(raw.rank)||raw.routeMode!==undefined&&!['walk','car'].includes(raw.routeMode))throw fail('NEARBY_INPUT_INVALID');
+ const outing=raw.outing;
+ if(outing!==undefined&&(!only(outing,['availableMinutes','visitMinutes'])||!int(outing.availableMinutes,30,480)||!int(outing.visitMinutes,10,360)||outing.visitMinutes+10>outing.availableMinutes||!raw.routeMode||raw.origin?.kind!=='point'))throw fail('NEARBY_OUTING_INVALID');
  const origin=raw.origin,query=[raw.category?categoryText[raw.category]:null,raw.query?.trim()].filter(Boolean).join(' — ');
  if(!obj(origin))throw fail('NEARBY_ORIGIN_REQUIRED');
  if(origin.kind==='locality'){
@@ -29,7 +31,7 @@ export function normalizeNearby(raw){
  const point={latitude:Number(p.latitude.toFixed(3)),longitude:Number(p.longitude.toFixed(3))};
  const accuracy=Math.max(160,origin.accuracyMeters??160);
  if(accuracy>=raw.radiusMeters)throw fail('NEARBY_ACCURACY_EXCEEDS_RADIUS');
- return {query,kind:'point',point,radius:raw.radiusMeters,accuracy,openNow:raw.openNow===true,rank:raw.rank??'distance',routeMode:raw.routeMode??null};
+ return {query,kind:'point',point,radius:raw.radiusMeters,accuracy,outing:outing??null,openNow:raw.openNow===true,rank:raw.rank??'distance',routeMode:raw.routeMode??null};
 }
 export async function nearbyDiscovery(raw,{env=process.env,fetcher=fetch,search=searchNearbyText,route=computeRoute,recommendationGate}={}){
  const p=normalizeNearby(raw);
@@ -50,7 +52,44 @@ export async function nearbyDiscovery(raw,{env=process.env,fetcher=fetch,search=
  }
  if(p.rank==='distance')found.sort((a,b)=>a.approxDistanceMeters-b.approxDistanceMeters||a.placeId.localeCompare(b.placeId));
  let routeRequests=0;
- if(p.routeMode){
+ if(p.outing){
+  // Reuse the existing three-request budget. Verify both directions for
+  // one candidate when possible; remaining candidates are clearly unknown.
+  const bufferMinutes=10,limit=NEARBY_LIMITS.routeRequests;
+  let stopped=false;
+  const estimate=async endpoints=>{
+   routeRequests++;
+   const r=await route({...endpoints,mode:p.routeMode},{env,fetcher});
+   if(r?.status!=='provider_response'||r.source!=='Google Maps'||!int(r.durationMinutes,0,1440))throw Error('INVALID_ROUTE');
+   return r;
+  };
+  for(const place of found){
+   place.outing={status:'not_checked',outboundMinutes:null,returnMinutes:null,visitMinutes:p.outing.visitMinutes,bufferMinutes,totalMinutes:null,remainingMinutes:null};
+  }
+  for(const place of found){
+   if(stopped||routeRequests>=limit)break;
+   if(recommendationGate?.nearby(place.placeId)==='excluded')continue;
+   const o=place.outing;
+   try{
+    const a=await estimate({originPoint:p.point,destinationPlaceId:place.placeId});
+    o.outboundMinutes=a.durationMinutes;
+    place.route={mode:p.routeMode,durationMinutes:a.durationMinutes,distanceMeters:int(a.distanceMeters,0,100000000)?a.distanceMeters:null,retrievedAt:a.retrievedAt??null,origin:'approximate_search_center',trafficConfirmed:false};
+    place.routeStatus='provider_estimate';
+    if(a.durationMinutes+o.visitMinutes+bufferMinutes>p.outing.availableMinutes){o.status='exceeds_budget_without_return';continue}
+    if(routeRequests>=limit){o.status='return_not_checked';break}
+    const b=await estimate({originPlaceId:place.placeId,destinationPoint:p.point});
+    o.returnMinutes=b.durationMinutes;o.totalMinutes=o.outboundMinutes+o.returnMinutes+o.visitMinutes+bufferMinutes;
+    o.remainingMinutes=p.outing.availableMinutes-o.totalMinutes;
+    o.status=o.remainingMinutes>=0?'fits_estimated_budget':'exceeds_estimated_budget';
+   }catch(e){
+    o.status='route_unavailable';
+    if(o.outboundMinutes===null)place.routeStatus='unavailable';
+    if(['PROVIDER_DAILY_LIMIT_REACHED','PROVIDER_DAILY_LIMIT_DISABLED','USAGE_LEDGER_UNAVAILABLE'].includes(e?.code))stopped=true;
+   }
+  }
+  const priority={fits_estimated_budget:0,return_not_checked:1,not_checked:2,route_unavailable:3,exceeds_estimated_budget:4,exceeds_budget_without_return:5};
+  found.sort((a,b)=>priority[a.outing.status]-priority[b.outing.status]||(a.outing.totalMinutes??Infinity)-(b.outing.totalMinutes??Infinity)||a.approxDistanceMeters-b.approxDistanceMeters||a.placeId.localeCompare(b.placeId));
+ }else if(p.routeMode){
   for(const place of found.slice(0,NEARBY_LIMITS.routeRequests)){
    if(recommendationGate?.nearby(place.placeId)==='excluded')continue;
    routeRequests++;
@@ -68,5 +107,5 @@ export async function nearbyDiscovery(raw,{env=process.env,fetcher=fetch,search=
  }
  // An exclusion may be approved while awaiting route estimates.
  if(recommendationGate)for(let i=found.length-1;i>=0;i--)if(recommendationGate.nearby(found[i].placeId)==='excluded'){found.splice(i,1);excludedByPolicy++}
- return {status:'nearby_candidates',source:'Google Maps',retrievedAt:report.retrievedAt??null,originKind:p.kind,minimumUncertaintyMeters:p.accuracy,radiusMeters:p.radius,radiusBasis:p.point?'rounded_search_center':null,rank:p.routeMode?'measured_subset_travel_time':p.rank==='distance'?'straight_line_approximate':'provider_relevance',places:found,excludedOutsideRadius:outside,excludedUnknownLocation:missingLocation,...(recommendationGate?{excludedByPolicy}:{}),placesRequests:1,routeRequests,canApprove:false,openingHoursVerified:false,note:'نتائج محدودة من المزود وليست شاملة. المسافة خط مستقيم من نقطة تقريبية؛ تقدير المسار ليس زمن وصول مضمونًا. فلتر مفتوح الآن لا يثبت ساعات التشغيل. لا حجز أو تغيير للرحلة أو حفظ للموقع.'};
+ return {status:'nearby_candidates',source:'Google Maps',retrievedAt:report.retrievedAt??null,originKind:p.kind,minimumUncertaintyMeters:p.accuracy,radiusMeters:p.radius,radiusBasis:p.point?'rounded_search_center':null,rank:p.outing?'round_trip_time_budget_estimate':p.routeMode?'measured_subset_travel_time':p.rank==='distance'?'straight_line_approximate':'provider_relevance',places:found,...(p.outing?{outing:{...p.outing,bufferMinutes:10,returnToSearchCenter:true,openingHoursVerified:false,capacityVerified:false,semantics:'estimated_outbound_visit_return_not_guaranteed'}}:{}),excludedOutsideRadius:outside,excludedUnknownLocation:missingLocation,...(recommendationGate?{excludedByPolicy}:{}),placesRequests:1,routeRequests,canApprove:false,openingHoursVerified:false,note:'نتائج محدودة من المزود وليست شاملة. المسافة خط مستقيم من نقطة تقريبية؛ تقدير المسار ليس زمن وصول مضمونًا. فلتر مفتوح الآن لا يثبت ساعات التشغيل. لا حجز أو تغيير للرحلة أو حفظ للموقع.'};
 }
