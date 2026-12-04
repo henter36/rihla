@@ -28,6 +28,22 @@ export function validateCoreTrip(t){
  for(const r of t.routes){
   if(!obj(r)||!str(r.from)||!str(r.to)||!modes.includes(r.mode)||!int(r.minutes,0,Number.MAX_SAFE_INTEGER)||!['verified','estimate'].includes(r.evidence)||r.dayId!==undefined&&!days.has(r.dayId)||r.departure!==undefined&&!int(r.departure,0,1440)||r.arrival!==undefined&&!int(r.arrival,0,1440))throw fail('TRIP_ROUTE_INVALID');
  }
+ if(t.bookingHistory!==undefined){
+  if(!Array.isArray(t.bookingHistory)||t.bookingHistory.length>500)throw fail('TRIP_BOOKING_HISTORY_INVALID');
+  const latest=new Map(),signatures=new Set();
+  for(const h of t.bookingHistory){
+   if(!obj(h)||!str(h.bookingKey,2000)||!str(h.activityId,2000)||!['flight','hotel','car_rental','train','bus','restaurant','activity','other'].includes(h.serviceType)||!['confirmed','cancelled'].includes(h.status)||!str(h.sourceRef,250)||!/^[a-f0-9]{64}$/.test(h.signature??'')||signatures.has(h.signature)||!Number.isFinite(Date.parse(h.recordedAt))||h.evidence!=='user_reported')throw fail('TRIP_BOOKING_HISTORY_INVALID');
+   const parts=bookingParts(h.bookingKey);
+   if(!parts.serviceRef||h.status==='cancelled'&&h.service!==null||h.status==='confirmed'&&(!obj(h.service)||!days.has(h.service.dayId)||!str(h.service.title,200)||!str(h.service.place,300)||!int(h.service.start,0,1439)||!int(h.service.duration,1,1440)||h.service.start+h.service.duration>1440))throw fail('TRIP_BOOKING_HISTORY_INVALID');
+   latest.set(h.bookingKey,h);signatures.add(h.signature);
+  }
+  for(const [key,h] of latest){
+   const matches=t.days.flatMap(d=>d.activities.filter(a=>a.bookingKey===key).map(a=>({d,a})));
+   if(h.status==='cancelled'){if(matches.length)throw fail('TRIP_BOOKING_HISTORY_INVALID');continue}
+   const m=matches[0],v=h.service;
+   if(matches.length!==1||m.a.id!==h.activityId||m.d.id!==v.dayId||m.a.title!==v.title||m.a.place!==v.place||m.a.start!==v.start||m.a.duration!==v.duration||m.a.fixed!==true)throw fail('TRIP_BOOKING_HISTORY_INVALID');
+  }
+ }
  return t;
 }
 function validateNotes(notes,t){
@@ -72,7 +88,7 @@ export function appendTripNote(record,input,id){
  return makeTripRecord({...t,revision:t.revision+1},[...r.notes,{id,dayId:input.dayId,text:input.text,minute:input.minute??null,provenance:'user'}],r.transportChoices??[]);
 }
 function bookingParts(key){
- try{const a=JSON.parse(key);if(Array.isArray(a)&&a.length===2&&a.every(x=>str(x,1000)))return {provider:a[0],reference:a[1]}}catch{}
+ try{const a=JSON.parse(key);if(Array.isArray(a)&&[2,3].includes(a.length)&&a.every(x=>str(x,1000)))return {provider:a[0],reference:a[1],...(a.length===3?{serviceRef:a[2]}:{})}}catch{}
  return {provider:null,reference:null};
 }
 // Stable IDs are scoped to a trip, not positions, display labels or times.
@@ -80,6 +96,7 @@ function bookingParts(key){
 export function projectTrip(raw,{research=false,evidenceRecords=[]}={}){
  const r=readTripRecord(raw),t=r.trip,bookings=new Map(),sources=new Map(),candidates=[],selectedModes=new Map((r.transportChoices??[]).map(c=>[c.transitionId,c.mode]));
  if(!Array.isArray(evidenceRecords)||evidenceRecords.length>100)throw fail('TRIP_EVIDENCE_INVALID');
+ const history=t.bookingHistory??[],latestBookings=new Map(history.map(h=>[h.bookingKey,h]));
  const evidence=new Map();
  for(const e of evidenceRecords){
   if(!obj(e)||!str(e.id)||evidence.has(e.id)||!str(e.name)||!str(e.place))throw fail('TRIP_EVIDENCE_INVALID');
@@ -110,10 +127,11 @@ export function projectTrip(raw,{research=false,evidenceRecords=[]}={}){
    transition({id,place:a.place,start:a.start});
    let bookingId=null,serviceId=null;
    if(a.bookingKey){
-    bookingId=stable('booking',t.id,a.bookingKey);
+    const parts=bookingParts(a.bookingKey),h=latestBookings.get(a.bookingKey);
+    bookingId=stable('booking',t.id,parts.serviceRef?JSON.stringify([parts.provider,parts.reference]):a.bookingKey);
     serviceId=stable('service',t.id,a.id);
-    if(!bookings.has(bookingId))bookings.set(bookingId,{id:bookingId,...bookingParts(a.bookingKey),status:'imported_confirmation',services:[],sourceIds:[]});
-    bookings.get(bookingId).services.push({id:serviceId,activityId:a.id,dayId:d.id,evidence:a.bookingEvidence==='provider'?'legacy_provider_reported':'user_reported',status:'imported_confirmation',sourceIds:[]});
+    if(!bookings.has(bookingId))bookings.set(bookingId,{id:bookingId,provider:parts.provider,reference:parts.reference,status:'imported_confirmation',services:[],sourceIds:[]});
+    bookings.get(bookingId).services.push({id:serviceId,activityId:a.id,dayId:d.id,evidence:a.bookingEvidence==='provider'?'legacy_provider_reported':'user_reported',status:'imported_confirmation',sourceIds:[],...(h?{serviceRef:parts.serviceRef,serviceType:h.serviceType,sourceRef:h.sourceRef,recordedAt:h.recordedAt}:{})});
    }
    const e=evidence.get(a.id),sourceIds=e&&e.name===a.title&&e.place===a.place?e.refs:[];
    items.push({id,kind:a.bookingKey?'booking':'activity',activityId:a.id,title:a.title,place:a.place,start:a.start,duration:a.duration,earliest:a.earliest??null,latest:a.latest??null,protected:locked(a),completed:!!a.completed,fixed:!!a.fixed,bookingId,serviceId,sourceIds,status:a.bookingKey?'imported_confirmation':a.completed?'completed':a.provenance==='user_added'?'user_added_unverified':research?'tentative_research_visit':'manual_visit',provenance:a.provenance??null,availabilityConfirmed:false});
@@ -123,7 +141,13 @@ export function projectTrip(raw,{research=false,evidenceRecords=[]}={}){
   for(const n of r.notes.filter(n=>n.dayId===d.id))items.push({id:n.id,kind:'note',text:n.text,minute:n.minute,sourceIds:[],provenance:'user'});
   return {id:d.id,date:d.date,zone:d.zone,start:d.start,end:d.end,startPlace:d.startPlace,endPlace:d.endPlace,mode:d.mode,items,...(resume?{activeResume:{departure:resume.departure,afterActivityId:resume.afterActivityId,originStored:false}}:{}),...(d.skippedActivities?.length?{skippedActivities:d.skippedActivities}: {})};
  });
- return {schemaVersion:TRIP_SCHEMA_VERSION,kind:research?'research_draft':'private_trip',id:t.id,revision:t.revision,days,bookings:[...bookings.values()],sources:[...sources.values()],candidates,legacyRoutes:t.routes.map(route=>({id:stable('legacy-route',t.id,route.from,route.to,route.mode,route.dayId??null,route.departure??null,route.arrival??null,route.minutes,route.evidence),...route,modelStatus:'legacy_route_requires_review'})),canApprove:false,note:'عرض موحد للبيانات؛ لا يمنح اعتمادًا جديدًا للمسار أو تأكيدًا للتشغيل. الأزمنة دقائق محلية في منطقة اليوم. القالب القابل لإعادة الاستخدام ليس رحلة خاصة.'};
+ for(const [key,h] of latestBookings){
+  if(h.status!=='cancelled')continue;
+  const p=bookingParts(key),id=stable('booking',t.id,JSON.stringify([p.provider,p.reference]));
+  if(!bookings.has(id))bookings.set(id,{id,provider:p.provider,reference:p.reference,status:'cancelled_reported',services:[],sourceIds:[]});
+  bookings.get(id).services.push({id:stable('service',t.id,h.activityId),activityId:h.activityId,dayId:null,serviceRef:p.serviceRef,serviceType:h.serviceType,status:'cancelled_reported',evidence:'user_reported',sourceRef:h.sourceRef,recordedAt:h.recordedAt,sourceIds:[]});
+ }
+ return {schemaVersion:TRIP_SCHEMA_VERSION,kind:research?'research_draft':'private_trip',id:t.id,revision:t.revision,days,bookings:[...bookings.values()],...(history.length?{bookingHistory:history}:{}),sources:[...sources.values()],candidates,legacyRoutes:t.routes.map(route=>({id:stable('legacy-route',t.id,route.from,route.to,route.mode,route.dayId??null,route.departure??null,route.arrival??null,route.minutes,route.evidence),...route,modelStatus:'legacy_route_requires_review'})),canApprove:false,note:'عرض موحد للبيانات؛ لا يمنح اعتمادًا جديدًا للمسار أو تأكيدًا للتشغيل. الأزمنة دقائق محلية في منطقة اليوم. القالب القابل لإعادة الاستخدام ليس رحلة خاصة.'};
 }
 export function projectResearchDraft(saved){
  const t=saved?.result?.preview?.trip,records=saved?.result?.activities;
