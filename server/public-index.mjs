@@ -297,7 +297,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     if(input.kind==='editorial_choice'&&(!e.scope.includes(input.reason)||!verifiedBadge(item,n)))throw fail('INDEX_BADGE_VERIFICATION_REQUIRED');
     if(db.prepare('SELECT 1 FROM public_index_badges WHERE item_id=? AND kind=?').get(item.id,input.kind))throw fail('INDEX_BADGE_ALREADY_EXISTS');
     const id=randomUUID();
-    db.prepare('INSERT INTO public_index_badges VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL)').run(id,item.id,input.kind,snapshot(item),principal.id,input.evidenceRef,e.fingerprint,JSON.stringify(e.scope),input.reason,e.at,e.expires,'pending');
+    db.prepare('INSERT INTO public_index_badges(id,item_id,kind,snapshot,editor,evidence_ref,evidence_fingerprint,scope,reason,evidence_at,expires_at,status,approver) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NULL)').run(id,item.id,input.kind,snapshot(item),principal.id,input.evidenceRef,e.fingerprint,JSON.stringify(e.scope),input.reason,e.at,e.expires,'pending');
     audit(id,principal.id,'badge_proposed',input.reason,n);
     return {id,status:'pending',kind:input.kind,published:false};
    });
