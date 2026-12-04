@@ -45,6 +45,7 @@ export function createSupportHandler({cases,resolvePrincipal}={}){
     if(!live||live.id!==principal.id)throw fail('SUPPORT_SESSION_EXPIRED');
     principal=live;if(!allowedKeys(b,keys))throw fail('SUPPORT_INPUT_INVALID');return b;
    };
+   if(path==='/support/me'&&get)return reply(res,200,{id:principal.id,roles:principal.roles});
    if(path==='/support/cases'){
     if(get)return reply(res,200,{cases:cases.list(principal)});
     if(post){const b=await readBody(['tripId','category','allowProposal','duration']);return reply(res,201,cases.request(principal,b))}
