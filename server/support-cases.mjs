@@ -5,6 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 import {SUPPORT_MAX_DURATION_MS,authorizeSchedule} from './schedule-access.mjs';
 import {readTripRecord,projectTrip} from './trip-model.mjs';
+import {previewPrivateEdit} from './private-edits.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
 const role=(p,r)=>id(p?.id)&&Array.isArray(p.roles)&&p.roles.includes(r);
@@ -41,6 +42,12 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff}={}){
       seq INTEGER PRIMARY KEY,case_id TEXT,actor_id TEXT,trip_id TEXT,action TEXT NOT NULL,
       outcome TEXT NOT NULL CHECK(outcome IN ('allowed','denied')),reason TEXT NOT NULL,at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS support_access_case ON support_access_audit(case_id,seq);
+    CREATE TABLE IF NOT EXISTS support_repairs(
+      id TEXT PRIMARY KEY NOT NULL,case_id TEXT NOT NULL REFERENCES support_cases(id),
+      staff_id TEXT NOT NULL,base_revision INTEGER NOT NULL,intent TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('pending','rejected','handed_off')),
+      created_at INTEGER NOT NULL,owner_proposal_id TEXT);
+    CREATE INDEX IF NOT EXISTS support_repairs_case ON support_repairs(case_id,created_at);
    `);
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e}
@@ -54,6 +61,41 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff}={}){
  const visible=(p,r)=>r&&(role(p,'traveler')&&r.owner_id===p.id||role(p,'support')&&r.staff_id===p.id||role(p,'support_dispatch'));
  // Expiry is evaluated even if a scheduled cleanup has not run.
  const effective=(r,n)=>r&&['pending','active'].includes(r.status)&&r.expires_at<=n?{...r,status:'expired'}:r;
+ const tripFor=r=>{
+  const row=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?').get(r.owner_id,r.trip_id);
+  if(!row)throw fail('SUPPORT_TRIP_NOT_FOUND');
+  const record=readTripRecord(JSON.parse(row.body));
+  if(record.trip.id!==row.id||record.trip.revision!==row.revision)throw fail('TRIP_RECORD_MISMATCH');
+  return record.trip;
+ };
+ const staffActive=p=>{
+  const staff=typeof lookupStaff==='function'?lookupStaff(p?.id):null;
+  return role(p,'support')&&staff?.id===p.id&&staff.enabled===true&&role(staff,'support');
+ };
+ const liveCase=(r,n)=>r&&r.status==='active'&&r.issued_at<=n&&r.expires_at>n;
+ const repairRow=(caseId,repairId)=>db.prepare('SELECT * FROM support_repairs WHERE case_id=? AND id=?').get(caseId,repairId);
+ const repairView=(r,t)=>({id:r.id,caseId:r.case_id,baseRevision:r.base_revision,
+  status:r.status==='pending'&&t.revision!==r.base_revision?'stale':r.status,
+  ...JSON.parse(r.intent),createdAt:r.created_at,routeReviewRequired:true,applied:false});
+ const repairPreview=(t,input,n)=>{
+  // Resolve revision-local aliases exactly as in the redacted schedule.
+  const dIndex=Number(input.dayAlias?.match(/^day-([1-9][0-9]*)$/)?.[1])-1;
+  const model=projectTrip(t),d=model.days[dIndex];
+  if(!d)throw fail('SUPPORT_INPUT_INVALID');
+  const items=d.items.filter(i=>i.kind!=='note');
+  const itemIndex=items.findIndex((i,index)=>input.itemAlias===input.dayAlias+'-item-'+(index+1));
+  const item=items[itemIndex];
+  if(!item||item.kind!=='activity'||item.protected)throw fail('SUPPORT_REPAIR_PROTECTED');
+  // First slice only moves within the same day or removes a flexible activity.
+  // Never send raw identifiers, location data, or engine error messages to staff.
+  const edit={kind:input.kind,baseRevision:input.baseRevision,activityId:item.activityId,
+   ...(input.kind==='move'?{dayId:t.days[dIndex].id,start:input.start}:{})};
+  let preview;
+  try{preview=previewPrivateEdit(t,edit,{now:n})}
+  catch(e){if(e.code==='EDIT_PROTECTED_ACTIVITY')throw fail('SUPPORT_REPAIR_PROTECTED');throw fail('SUPPORT_REPAIR_BLOCKED')}
+  if(preview.status!=='edit_preview'||!preview.proposal?.requiresRouteReview)throw fail('SUPPORT_REPAIR_BLOCKED');
+  return {proposal:preview.proposal,beforeStart:item.start,afterStart:input.kind==='move'?input.start:null};
+ };
  return Object.freeze({
   request(principal,{tripId,category,allowProposal=false,duration=SUPPORT_MAX_DURATION_MS}={}){
    if(!role(principal,'traveler'))throw fail('SUPPORT_FORBIDDEN');
@@ -165,6 +207,81 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff}={}){
    // Throw only AFTER the denial audit has committed.
    if(result.denied)throw fail('SUPPORT_FORBIDDEN');
    return result;
+  },
+  proposeRepair(principal,caseId,input){
+   if(!id(principal?.id)||!id(caseId))throw fail('SUPPORT_FORBIDDEN');
+   const n=now();
+   const result=tx(()=>{
+    const r=effective(get(caseId),n);
+    const writeAudit=e=>{
+     db.prepare('INSERT INTO support_access_audit(case_id,actor_id,trip_id,action,outcome,reason,at) VALUES(?,?,?,?,?,?,?)')
+      .run(caseId,principal.id,e.tripId??null,'propose_schedule',e.outcome,e.reason,n);
+     return true;
+    };
+    if(!r||!staffActive(principal)){
+     writeAudit({tripId:r?.trip_id,outcome:'denied',reason:'role_required'});return {denied:true};
+    }
+    const decision=authorizeSchedule({principal:{id:principal.id,roles:['support']},trip:{id:r.trip_id,ownerId:r.owner_id},grant:view(r),action:'propose_schedule',now:n,writeAudit});
+    if(!decision.allowed){
+     if(decision.reason==='audit_unavailable')throw fail('SUPPORT_AUDIT_UNAVAILABLE');
+     return {denied:true};
+    }
+    if(!input||typeof input!=='object'||Array.isArray(input)||
+       !['move','remove'].includes(input.kind)||!Number.isSafeInteger(input.baseRevision)||
+       typeof input.dayAlias!=='string'||typeof input.itemAlias!=='string'||
+       !['timing','conflict','route','user_request'].includes(input.reason)||
+       Object.keys(input).some(k=>!['kind','baseRevision','dayAlias','itemAlias','reason',...(input.kind==='move'?['start']:[])].includes(k))||
+       input.kind==='move'&&(!Number.isSafeInteger(input.start)||input.start<0||input.start>1439))throw fail('SUPPORT_INPUT_INVALID');
+    const t=tripFor(r);
+    if(t.revision!==input.baseRevision)throw fail('SUPPORT_REPAIR_STALE');
+    if(Number(db.prepare('SELECT COUNT(*) AS n FROM support_repairs WHERE case_id=?').get(caseId).n)>=20)throw fail('SUPPORT_REPAIR_CAPACITY');
+    const preview=repairPreview(t,input,n);
+    if(input.kind==='move'&&preview.beforeStart===preview.afterStart)throw fail('SUPPORT_REPAIR_BLOCKED');
+    const repairId=randomUUID();
+    const intent={kind:input.kind,dayAlias:input.dayAlias,itemAlias:input.itemAlias,reason:input.reason,
+      beforeStart:preview.beforeStart,...(input.kind==='move'?{start:input.start}:{})};
+    db.prepare("INSERT INTO support_repairs VALUES(?,?,?,?,?,'pending',?,NULL)").run(repairId,caseId,principal.id,t.revision,JSON.stringify(intent),n);
+    audit(caseId,principal.id,'repair_proposed',n);
+    return repairView(repairRow(caseId,repairId),t);
+   });
+   if(result.denied)throw fail('SUPPORT_FORBIDDEN');return result;
+  },
+  listRepairs(principal,caseId){
+   const r=get(caseId),n=now();
+   // Owner can review the history after closure, but only a live case may
+   // be handed off for further review. Staff reads use the audited schedule
+   // route; this list is owner-only.
+   if(!r||!role(principal,'traveler')||r.owner_id!==principal.id)throw fail('SUPPORT_FORBIDDEN');
+   const t=tripFor(r);
+   return db.prepare('SELECT * FROM support_repairs WHERE case_id=? ORDER BY created_at DESC,id').all(caseId)
+    .map(x=>({...repairView(x,t),canRequestRouteReview:liveCase(r,n)&&x.status==='pending'&&x.base_revision===t.revision}));
+  },
+  decideRepair(principal,caseId,{repairId,decision,baseRevision}={}){
+   if(!id(caseId)||!id(repairId)||!['review','reject'].includes(decision)||!Number.isSafeInteger(baseRevision))throw fail('SUPPORT_INPUT_INVALID');
+   const n=now();
+   return tx(()=>{
+    const r=get(caseId);
+    if(!r||!role(principal,'traveler')||r.owner_id!==principal.id)throw fail('SUPPORT_FORBIDDEN');
+    const x=repairRow(caseId,repairId);
+    if(!x||x.status!=='pending')throw fail('SUPPORT_REPAIR_UNAVAILABLE');
+    const t=tripFor(r);
+    if(x.base_revision!==baseRevision||t.revision!==baseRevision)throw fail('SUPPORT_REPAIR_STALE');
+    if(decision==='reject'){
+     db.prepare("UPDATE support_repairs SET status='rejected' WHERE id=?").run(repairId);
+     audit(caseId,principal.id,'repair_rejected',n);return repairView(repairRow(caseId,repairId),t);
+    }
+    if(!liveCase(r,n)||!r.propose)throw fail('SUPPORT_CASE_INACTIVE');
+    const staff=typeof lookupStaff==='function'?lookupStaff(x.staff_id):null;
+    if(r.staff_id!==x.staff_id||staff?.id!==x.staff_id||staff.enabled!==true||!role(staff,'support'))throw fail('SUPPORT_CASE_INACTIVE');
+    const intent=JSON.parse(x.intent),preview=repairPreview(t,{...intent,baseRevision},n);
+    const proposalId=randomUUID();
+    // Existing owner-scoped route-review/approve path handles actual approval.
+    // This transaction creates a normal pending proposal, never updates trips.
+    db.prepare('INSERT INTO owned_proposals VALUES(?,?,?,?,?)').run(r.owner_id,proposalId,r.trip_id,t.revision,JSON.stringify(preview.proposal));
+    db.prepare("UPDATE support_repairs SET status='handed_off',owner_proposal_id=? WHERE id=?").run(proposalId,repairId);
+    audit(caseId,principal.id,'repair_sent_to_route_review',n);
+    return {...repairView(repairRow(caseId,repairId),t),proposalId};
+   });
   },
   accessHistory(principal,caseId){
    if(!id(caseId))return [];
