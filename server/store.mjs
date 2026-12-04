@@ -4,12 +4,12 @@ const fail=code=>Object.assign(Error(code),{code});
 export function openStore(path){
  const db=new DatabaseSync(path);
  try{
+  db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; BEGIN IMMEDIATE');
+  try{
   // The legacy shared-token store must never initialize an owned database.
   if(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('owned_trips','owned_proposals','owned_attempts','owned_sources')").get())throw fail('LEGACY_STORE_OWNED_DATABASE_FORBIDDEN');
-  db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS trips(id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS proposals(id TEXT PRIMARY KEY, trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE, base_revision INTEGER NOT NULL, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS research_sources(destination TEXT NOT NULL,url TEXT NOT NULL,title TEXT NOT NULL,last_seen TEXT NOT NULL,PRIMARY KEY(destination,url)); CREATE TABLE IF NOT EXISTS generation_attempts(id TEXT PRIMARY KEY,created_at INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN (\'started\',\'draft_ready\',\'blocked\',\'saved\')));');
+  db.exec('CREATE TABLE IF NOT EXISTS trips(id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS proposals(id TEXT PRIMARY KEY, trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE, base_revision INTEGER NOT NULL, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS research_sources(destination TEXT NOT NULL,url TEXT NOT NULL,title TEXT NOT NULL,last_seen TEXT NOT NULL,PRIMARY KEY(destination,url)); CREATE TABLE IF NOT EXISTS generation_attempts(id TEXT PRIMARY KEY,created_at INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN (\'started\',\'draft_ready\',\'blocked\',\'saved\')));');
   // Atomic in-place migration: retain core objects and original IDs exactly.
-  db.exec('BEGIN IMMEDIATE');
-  try{
    for(const row of db.prepare('SELECT id,revision,body FROM trips').iterate()){
     const raw=JSON.parse(row.body),record=readTripRecord(raw);
     if(record.trip.id!==row.id||record.trip.revision!==row.revision)throw fail('TRIP_RECORD_MISMATCH');
