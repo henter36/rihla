@@ -151,10 +151,15 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff}={}){
     // contain personal text; the grant must explicitly cover schedule content.
     // Exclude raw place strings (may be private addresses), notes, booking
     // references, origin/destination addresses, raw routes and source payloads.
-    const days=model.days.map(d=>({id:d.id,date:d.date,zone:d.zone,start:d.start,end:d.end,mode:d.mode,
-     items:d.items.filter(i=>i.kind!=='note').map(i=>i.kind==='transition'?
-      {id:i.id,kind:i.kind,fromItemId:i.fromItemId,toItemId:i.toItemId,mode:i.mode,earliestDeparture:i.earliestDeparture,arrivalDeadline:i.arrivalDeadline,status:i.status,verified:i.verified}:
-      {id:i.id,kind:i.kind,activityId:i.activityId,title:i.title,start:i.start,duration:i.duration,earliest:i.earliest,latest:i.latest,protected:i.protected,completed:i.completed,fixed:i.fixed,status:i.status,availabilityConfirmed:i.availabilityConfirmed})}));
+    const days=model.days.map((d,dayIndex)=>{
+     const dayId='day-'+(dayIndex+1),items=d.items.filter(i=>i.kind!=='note');
+     const aliases=new Map(items.map((i,index)=>[i.id,dayId+'-item-'+(index+1)]));
+     const alias=x=>x==='$start'?dayId+'-start':x==='$end'?dayId+'-end':aliases.get(x)??null;
+     return {id:dayId,date:d.date,zone:d.zone,start:d.start,end:d.end,mode:d.mode,
+      items:items.map(i=>i.kind==='transition'?
+       {id:alias(i.id),kind:i.kind,fromItemId:alias(i.fromItemId),toItemId:alias(i.toItemId),mode:i.mode,earliestDeparture:i.earliestDeparture,arrivalDeadline:i.arrivalDeadline,status:i.status,verified:i.verified}:
+       {id:alias(i.id),kind:i.kind,title:i.title,start:i.start,duration:i.duration,earliest:i.earliest,latest:i.latest,protected:i.protected,completed:i.completed,fixed:i.fixed,status:i.status,availabilityConfirmed:i.availabilityConfirmed})};
+    });
     return {caseId,tripId:model.id,revision:model.revision,days,readOnly:true,placesRedacted:true};
    });
    // Throw only AFTER the denial audit has committed.
