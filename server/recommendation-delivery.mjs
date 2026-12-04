@@ -50,6 +50,9 @@ export function createRecommendationDelivery({ledger,engineVersion,resolveResear
      let cards;
      if(method==='POST'&&path==='/research/activities'){surface='discovery';cards=researchCards(data)}
      else if(method==='POST'&&path==='/itineraries/generate'){surface='itinerary';cards=scheduledResearch(data)}
+     else if(method==='GET'&&/^\/itineraries\/[a-f0-9-]{36}\/alternatives$/.test(path)&&data?.status==='conditional_alternatives'&&Array.isArray(data.cards)){
+      surface='alternative';cards=data.cards.slice(0,MAX).filter(c=>c.status==='conditional_alternative'&&c.scheduleConfirmed===false&&Array.isArray(c.sourceUrls)).map(c=>sourceCandidate(c.name,c.place,c.sourceUrls)).filter(Boolean);
+     }
      else return;
      if(typeof resolveResearch!=='function')return;
      // Resolver MUST be a trusted local source-rights/identity registry.
