@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createSupportFixture} from '../server/support-fixture.mjs';
 
-async function setup(t){
+async function setup(t,options={}){
  let now=100000;
- const f=createSupportFixture({clock:()=>now});
+ const f=createSupportFixture({...options,clock:()=>now});
  t.after(async()=>{if(f.server.listening)await new Promise(r=>f.server.close(r));f.cleanup()});
  f.server.listen(0,'127.0.0.1');await once(f.server,'listening');
  const base='http://127.0.0.1:'+f.server.address().port,a=f.accounts;
@@ -24,7 +24,7 @@ async function open(h,duration=1000){
 test('support HTTP lifecycle: request, assign, read, history, revoke',async t=>{
  const h=await setup(t),p=await open(h);
  const v=await h.req('staff',p+'/schedule');
- assert.equal(v.tripId,h.a.owner.tripId);assert.equal(v.days[0].items.find(i=>i.kind==='activity').title,'Museum');
+ assert.equal(v.tripId,h.a.owner.tripId);assert.equal(v.days[0].items.find(i=>i.kind==='booking').title,'Museum');
  assert.ok(!JSON.stringify(v).includes('PRIVATE_'));assert.equal(v.readOnly,true);
  assert.equal((await h.req('owner',p+'/access-history')).events[0].actorId,h.a.staff.id);
  assert.deepEqual((await h.req('owner',p+'/history')).events.map(e=>e.action),['requested','assigned']);
@@ -112,4 +112,55 @@ test('read-only, rejected and revoked cases cannot hand off repairs',async t=>{
  await h.req('owner',p+'/revoke',{});
  await h.req('staff',p+'/repairs',input,404);
  await h.req('owner',p+'/repair-decision',{repairId:b.id,decision:'review',baseRevision:1},409);
+});
+
+async function handoffRepair(h,p){
+ const input=await repairInput(h,p);
+ const r=await h.req('staff',p+'/repairs',input,201);
+ await h.req('owner',p+'/repair-decision',{repairId:r.id,decision:'review',baseRevision:input.baseRevision});
+ return {repairId:r.id,review:p+'/repair-route-review/'+r.id,approve:p+'/repair-approve/'+r.id};
+}
+async function routeSelection(h,r){
+ const t=await h.req('owner',r.review);
+ return {tripId:t.tripId,baseRevision:t.baseRevision,fingerprint:t.fingerprint,days:t.days.map(d=>({...d,stops:d.stops.map((s,i)=>({...s,placeId:'fixture-'+i,confirmed:true}))}))};
+}
+test('complete support repair: owner route review and approval, protected booking and atomic result',async t=>{
+ const h=await setup(t),p=await open(h),r=await handoffRepair(h,p);
+ const original=h.inspectOwner('owner',s=>s.get(h.a.owner.tripId));
+ await h.req('owner',r.approve,{reviewId:'invalid',acceptRepair:true},409);
+ for(const who of ['staff','otherOwner','library'])await h.req(who,r.review,undefined,404);
+ const selection=await routeSelection(h,r);
+ const review=await h.req('owner',r.review,selection);
+ assert.equal(review.canApprove,true);assert.ok(review.requests>0);
+ await h.req('staff',r.approve,{reviewId:review.reviewId,acceptRepair:true},404);
+ await h.req('owner',r.approve,{reviewId:review.reviewId,acceptRepair:false},400);
+ assert.deepEqual(h.inspectOwner('owner',s=>s.get(h.a.owner.tripId)),original);
+ const result=await h.req('owner',r.approve,{reviewId:review.reviewId,acceptRepair:true});
+ assert.equal(result.repair.applied,true);assert.equal(result.repair.appliedRevision,2);
+ const saved=h.inspectOwner('owner',s=>s.get(h.a.owner.tripId));
+ assert.equal(saved.revision,2);assert.equal(saved.days[0].activities.find(a=>a.id==='a2').start,780);
+ assert.deepEqual(saved.days[0].activities.find(a=>a.id==='a1'),original.days[0].activities.find(a=>a.id==='a1'));
+ assert.deepEqual(saved.routes,[]);
+ assert.equal(result.routeEvidencePersisted,false);
+ assert.equal((await h.req('owner',p+'/repairs')).repairs[0].status,'applied');
+ assert.equal((await h.req('owner',p+'/history')).events.at(-1).action,'repair_applied');
+ await h.req('owner',r.approve,{reviewId:review.reviewId,acceptRepair:true},409);
+ assert.equal(h.inspectOwner('owner',s=>s.get(h.a.owner.tripId)).revision,2);
+});
+test('repair route reference expires, and stale trip cannot be approved',async t=>{
+ const h=await setup(t),p=await open(h),r=await handoffRepair(h,p),selection=await routeSelection(h,r);
+ const a=await h.req('owner',r.review,selection);
+ h.advance(600001);
+ await h.req('owner',r.approve,{reviewId:a.reviewId,acceptRepair:true},409);
+ const b=await h.req('owner',r.review,selection);
+ h.inspectOwner('owner',s=>{const trip=s.get(h.a.owner.tripId);assert.equal(s.save({...trip,revision:2},1),true)});
+ await h.req('owner',r.approve,{reviewId:b.reviewId,acceptRepair:true},409);
+ assert.equal(h.inspectOwner('owner',s=>s.get(h.a.owner.tripId)).days[0].activities.find(a=>a.id==='a2').start,720);
+});
+test('blocked route review cannot produce approval reference or write schedule',async t=>{
+ const h=await setup(t,{route:async()=>({status:'provider_response',source:'Google Maps',durationMinutes:120})}),p=await open(h),r=await handoffRepair(h,p);
+ const blocked=await h.req('owner',r.review,await routeSelection(h,r),422);
+ assert.equal(blocked.canApprove,false);assert.equal(blocked.reviewId,undefined);
+ await h.req('owner',r.approve,{reviewId:'not-a-review',acceptRepair:true},409);
+ assert.equal(h.inspectOwner('owner',s=>s.get(h.a.owner.tripId)).revision,1);
 });
