@@ -18,12 +18,12 @@ function grantsFor(raw,indexPolicy){
  if(!only(raw,['version','engineVersions','grants'])||raw.version!==1||!Array.isArray(raw.engineVersions)||raw.engineVersions.length>20||!raw.engineVersions.every(key)||!Array.isArray(raw.grants)||raw.grants.length>60)throw fail('RECOMMENDATION_POLICY_INVALID');
  const index=validateIndexPolicy(indexPolicy),grants=new Map();
  for(const g of raw.grants){
-  if(!only(g,['id','mode','permissionBasis','approvedUntil','retentionDays','indexPolicyId'])||!key(g.id)||grants.has(g.id)||!['identity','aggregate'].includes(g.mode)||typeof g.permissionBasis!=='string'||!g.permissionBasis.trim()||g.permissionBasis.length>1000||stamp(g.approvedUntil)===null||!Number.isInteger(g.retentionDays)||g.retentionDays<1||g.retentionDays>30)throw fail('RECOMMENDATION_POLICY_INVALID');
+  if(!only(g,['id','mode','permissionBasis','approvedUntil','retentionDays','indexPolicyId','allowDraftHandoff'])||!key(g.id)||grants.has(g.id)||!['identity','aggregate'].includes(g.mode)||typeof g.permissionBasis!=='string'||!g.permissionBasis.trim()||g.permissionBasis.length>1000||stamp(g.approvedUntil)===null||!Number.isInteger(g.retentionDays)||g.retentionDays<1||g.retentionDays>30)throw fail('RECOMMENDATION_POLICY_INVALID');
   const linked=g.mode==='identity'?index.get(g.indexPolicyId):null;
-  if(g.mode==='identity'&&!key(g.indexPolicyId)||g.mode==='aggregate'&&g.indexPolicyId!==undefined)throw fail('RECOMMENDATION_POLICY_INVALID');
+  if(g.mode==='identity'&&!key(g.indexPolicyId)||g.mode==='aggregate'&&g.indexPolicyId!==undefined||g.allowDraftHandoff!==undefined&&typeof g.allowDraftHandoff!=='boolean'||g.mode==='aggregate'&&g.allowDraftHandoff===true)throw fail('RECOMMENDATION_POLICY_INVALID');
   // Fingerprint policy only, never hash a restricted provider identity.
   const until=Math.min(stamp(g.approvedUntil),g.mode==='identity'?(linked?.until??0):Infinity);
-  grants.set(g.id,{...g,until,fingerprint:hash([g.id,g.mode,g.permissionBasis,g.approvedUntil,g.retentionDays,g.indexPolicyId??null,linked?.fingerprint??null])});
+  grants.set(g.id,{...g,until,fingerprint:hash([g.id,g.mode,g.permissionBasis,g.approvedUntil,g.retentionDays,g.indexPolicyId??null,linked?.fingerprint??null,g.allowDraftHandoff===true])});
  }
  return grants;
 }
@@ -72,6 +72,34 @@ export function openRecommendationLedger(path,policy,indexPolicy,{clock=Date.now
     if(Number(db.prepare('SELECT COUNT(*) AS n FROM recommendation_daily').get().n)>MAX_ROWS)throw fail('RECOMMENDATION_CAPACITY');
     return {status:x?'identity_counted':'aggregate_only_counted',counted:true};
    });
+  },
+  // Re-read from the current permitted ledger, not a client-supplied copy
+  // of a review queue result. An independent, explicit transfer grant is
+  // required, in addition to index storage rights.
+  candidateForDraft(principal,publicId){
+   if(!key(principal?.id)||!Array.isArray(principal.roles)||!principal.roles.includes('library_editor'))throw fail('RECOMMENDATION_FORBIDDEN');
+   if(typeof publicId!=='string'||!/^(venue|session):[a-f0-9]{64}$/.test(publicId))throw fail('RECOMMENDATION_ID_INVALID');
+   const n=now();
+   const result=tx(()=>{
+    purge(n);
+    const rows=db.prepare('SELECT grant_id,body FROM recommendation_daily WHERE public_id=? AND body IS NOT NULL ORDER BY day DESC,grant_id,surface,engine').all(publicId);
+    const candidates=[];
+    for(const row of rows){
+     const g=grants.get(row.grant_id);
+     if(g?.mode!=='identity'||g.allowDraftHandoff!==true)continue;
+     const b=JSON.parse(row.body);
+     const common={policyId:b.policyId,sourceKey:b.sourceKey,destination:b.destination,name:b.name,sourceUrl:b.sourceUrl,checkedAt:b.checkedAt};
+     const raw=b.kind==='venue'?{version:1,venues:[{...common,aliases:b.aliases,city:b.city,country:b.country}],sessions:[]}:
+      {version:1,venues:[],sessions:[{...common,venueId:b.venueId,date:b.date,zone:b.zone,start:b.start,end:b.end}]};
+     const x=normalizePublicObservation(raw,indexPolicy,n);
+     if(x.id!==publicId||x.policyId!==g.indexPolicyId)throw fail('RECOMMENDATION_SOURCE_MISMATCH');
+     candidates.push({raw,checkedAt:Date.parse(b.checkedAt)});
+    }
+    candidates.sort((a,b)=>b.checkedAt-a.checkedAt);
+    return candidates[0]?.raw??null;
+   });
+   if(!result)throw fail('RECOMMENDATION_HANDOFF_UNAVAILABLE');
+   return result;
   },
   reviewQueue(principal){
    if(!key(principal?.id)||!Array.isArray(principal.roles)||!principal.roles.includes('library_editor')&&!principal.roles.includes('library_approver'))throw fail('RECOMMENDATION_FORBIDDEN');
