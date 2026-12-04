@@ -1,7 +1,7 @@
 // Shared UI components — docs/ux/RIHLA_UX_REDESIGN_v2_ar.md §3 and §5.5.
 // RTL convention used across mobile/: rows use 'row-reverse', text aligns right.
 import React from 'react';
-import {Pressable,StyleSheet,Switch,Text,View} from 'react-native';
+import {Pressable,ScrollView,StyleSheet,Switch,Text,View} from 'react-native';
 import Svg,{Circle,Path,Rect} from 'react-native-svg';
 const {color:c,font,size,radius,space,touch}=require('./tokens.cjs');
 const {DESTINATIONS}=require('./nav-policy.cjs');
@@ -80,6 +80,50 @@ export function Banner({text,tone='warn'}){
  return <View accessibilityRole="alert" style={[s.banner,{backgroundColor:bg}]}><Txt style={{color:fg,fontSize:size.sm}}>{text}</Txt></View>;
 }
 
+export function StatusPill({label,tone='neutral'}){
+ const [bg,fg]=tone==='success'?[c.successBg,c.successFg]:tone==='warn'?[c.warnBg,c.warnFg]:tone==='danger'?[c.dangerBg,c.dangerFg]:[c.bg,c.muted];
+ return <View style={[s.pill,{backgroundColor:bg}]}><Txt weight="semibold" style={{color:fg,fontSize:12}}>{label}</Txt></View>;
+}
+
+export function DayChips({chips,onSelect}){
+ return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips} accessibilityRole="tablist">
+  {chips.map(ch=><Pressable key={ch.id} accessibilityRole="tab" accessibilityState={{selected:ch.selected}} accessibilityLabel={`${ch.label} ${ch.sub??''}${ch.isToday?'، اليوم':''}`}
+   onPress={()=>onSelect(ch.id)} style={[s.chip,ch.selected&&s.chipOn]}>
+   <Txt weight="semibold" style={[s.chipLabel,ch.selected&&{color:c.onAccent}]}>{ch.label}</Txt>
+   {ch.sub&&<Txt style={[s.chipSub,ch.selected&&{color:c.onAccent}]}>{ch.sub}</Txt>}
+  </Pressable>)}
+ </ScrollView>;
+}
+
+export function VisitCard({item,onPress}){
+ return <Pressable accessibilityRole="button" onPress={()=>onPress?.(item)} style={s.visit}>
+  <View style={s.visitImage} accessibilityLabel="لا صورة مرخّصة بعد"/>
+  <View style={{flex:1,gap:4,minWidth:0}}>
+   <View style={s.visitTop}>
+    <Txt style={{color:c.muted,fontSize:13}}>{item.time}</Txt>
+    {item.booking&&<StatusPill label={item.booking.label} tone={item.booking.tone}/>}
+   </View>
+   <Txt weight="bold" style={{fontSize:17}}>{item.title}</Txt>
+   <Txt style={{color:c.muted,fontSize:13}}>{[item.place!==item.title?item.place:null,item.length].filter(Boolean).join(' · ')}</Txt>
+   {(item.flags.length>0||item.booking?.detail)&&<View style={s.flags}>{item.flags.map(fl=><StatusPill key={fl} label={fl}/>)}{item.booking?.detail&&<Txt style={{color:c.muted,fontSize:12}}>{item.booking.detail}</Txt>}</View>}
+  </View>
+ </Pressable>;
+}
+
+export function LegRow({item}){
+ return <View style={s.leg} accessibilityLabel={`انتقال ${item.mode} من ${item.from} إلى ${item.to}${item.status?'، '+item.status:''}`}>
+  <View style={s.legLine}/>
+  <View style={{flex:1,gap:2}}>
+   <Txt style={{fontSize:13,color:c.text}}>{item.mode}{item.minutes!=null?` · ${item.minutes} دقيقة`:''}{item.window?` · ${item.window}`:''}</Txt>
+   {item.status&&<Txt style={{fontSize:12,color:c.warnFg}}>{item.status}</Txt>}
+  </View>
+ </View>;
+}
+
+export function NoteRow({item}){
+ return <View style={s.note}><Txt style={{fontSize:13,color:c.muted}}>{item.time?`${item.time} · `:''}{item.text}</Txt></View>;
+}
+
 export function AssistantFab({onPress}){
  return <Pressable accessibilityRole="button" accessibilityLabel="اسأل المساعد" onPress={onPress} style={s.fab}><Icon name="assistant" tint={c.onAccent} size={24}/></Pressable>;
 }
@@ -125,5 +169,17 @@ const s=StyleSheet.create({
  tabLabel:{fontSize:12,textAlign:'center'},
  badge:{position:'absolute',top:0,left:22,minWidth:18,height:18,borderRadius:9,backgroundColor:c.badge,paddingHorizontal:4,alignItems:'center',justifyContent:'center'},
  badgeText:{color:c.onBadge,fontSize:11,textAlign:'center'},
+ pill:{borderRadius:8,paddingHorizontal:8,paddingVertical:2,alignSelf:'flex-start'},
+ chips:{flexDirection:'row-reverse',gap:8,paddingHorizontal:16,paddingVertical:4},
+ chip:{minHeight:44,minWidth:72,paddingHorizontal:12,borderRadius:12,backgroundColor:'rgba(255,255,255,.12)',alignItems:'center',justifyContent:'center'},
+ chipOn:{backgroundColor:c.accent},
+ chipLabel:{color:c.onHeader,fontSize:13,textAlign:'center'},chipSub:{color:c.onHeaderMuted,fontSize:11,textAlign:'center'},
+ visit:{flexDirection:'row-reverse',gap:12,backgroundColor:c.surface,borderWidth:1,borderColor:c.border,borderRadius:16,padding:12},
+ visitImage:{width:72,height:72,borderRadius:12,backgroundColor:'#D9D2C4'},
+ visitTop:{flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center',gap:8},
+ flags:{flexDirection:'row-reverse',flexWrap:'wrap',gap:6,alignItems:'center'},
+ leg:{flexDirection:'row-reverse',gap:10,paddingVertical:8,paddingRight:44,alignItems:'center'},
+ legLine:{width:2,alignSelf:'stretch',minHeight:28,backgroundColor:c.border,borderRadius:1},
+ note:{backgroundColor:c.surface,borderRadius:12,borderWidth:1,borderColor:c.divider,padding:10},
  liveDot:{position:'absolute',top:4,left:30,width:10,height:10,borderRadius:5,backgroundColor:c.accent,borderWidth:2,borderColor:c.surface},
 });

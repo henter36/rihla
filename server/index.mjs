@@ -54,6 +54,16 @@ const itineraryRoutes=[
   }]
 ];
 
+async function handleReview(req,send,template,preview) {
+  if (req.method==='GET') {
+    return send(200,template());
+  }
+  if (req.method==='POST') {
+    const result=await preview(await body(req));
+    return send(result.canApprove?200:422,result);
+  }
+  return false;
+}
 const draftRoutes=[
   [({req,p})=>req.method==='GET'&&p.length===2, async ({p,send,generation})=>{
     return send(200,generation.read(p[1]));
@@ -61,15 +71,8 @@ const draftRoutes=[
   [({req,p})=>req.method==='GET'&&p.length===3&&p[2]==='alternatives', async ({p,send,generation})=>{
     return send(200,generation.alternatives(p[1]));
   }],
-  [({p})=>p[2]==='route-review'&&p.length===3, async ({req,p,send,generation})=>{
-    if(req.method==='GET'){
-      return send(200,generation.template(p[1]));
-    }
-    if(req.method==='POST'){
-      const r=await generation.review(p[1],await body(req));
-      return send(r.canApprove?200:422,r);
-    }
-  }],
+  [({p})=>p[2]==='route-review'&&p.length===3, ({req,p,send,generation})=>
+    handleReview(req,send,()=>generation.template(p[1]),input=>generation.review(p[1],input))],
   [({req,p})=>req.method==='POST'&&p[2]==='edit-preview'&&p.length===3, async ({req,p,send,generation})=>{
     return send(200,generation.editPreview(p[1],await body(req)));
   }],
@@ -206,15 +209,8 @@ const tripRoutes=[
       throw e;
     }
   }],
-  [({p})=>p[2]==='active-replan'&&p.length===3, async ({req,u,send,activeReplans,t})=>{
-    if(req.method==='GET'){
-      return send(200,activeReplans.template(t,u.searchParams.get('dayId')));
-    }
-    if(req.method==='POST'){
-      const r=await activeReplans.preview(t,await body(req));
-      return send(r.canApprove?200:422,r);
-    }
-  }],
+  [({p})=>p[2]==='active-replan'&&p.length===3, ({req,u,send,activeReplans,t})=>
+    handleReview(req,send,()=>activeReplans.template(t,u.searchParams.get('dayId')),input=>activeReplans.preview(t,input))],
   [({req,p})=>req.method==='POST'&&p[2]==='active-approve'&&p.length===3, async ({req,send,activeReplans,t})=>{
     return send(200,activeReplans.approve(t,await body(req)));
   }],
@@ -240,14 +236,9 @@ const tripRoutes=[
     store.putProposal(id,t,proposal);
     return send(201,{id,...proposal});
   }],
-  [({req,p})=>p[2]==='proposals'&&p[4]==='route-review'&&p.length===5&&['GET','POST'].includes(req.method), async ({req,p,send,store,env,fetcher,routeReviews,t})=>{
+  [({req,p})=>p[2]==='proposals'&&p[4]==='route-review'&&p.length===5&&['GET','POST'].includes(req.method), ({req,p,send,store,env,fetcher,routeReviews,t})=>{
     const pr=findProposal(store,p[3],t.id);
-    if(req.method==='GET'){
-      return send(200,routeReviews.template(t,pr));
-    }
-    const selection=await body(req);
-    const review=await routeReviews.review(t,p[3],pr,selection,{env,fetcher});
-    return send(review.canApprove?200:422,review);
+    return handleReview(req,send,()=>routeReviews.template(t,pr),selection=>routeReviews.review(t,p[3],pr,selection,{env,fetcher}));
   }],
   [({req,p})=>req.method==='POST'&&p[2]==='proposals'&&p[4]==='route-approve'&&p.length===5, async ({req,p,send,store,routeReviews,t})=>{
     const pr=findProposal(store,p[3],t.id);
@@ -345,47 +336,51 @@ function providerStatus(code) {
   }
   return 502;
 }
-const errorRoutes=[
-  [e=>e.code==='RECOMMENDATION_GATE_UNAVAILABLE',(e,send)=>{
-    return send(503,{error:e.code,message:'تعذر التحقق من قرارات الاستبعاد؛ لم تعرض ترشيحات جديدة'});
-  }],
-  [e=>typeof e.code==='string'&&e.code.startsWith('ACTIVE_'),(e,send)=>{
-    return send(e.status??409,{error:e.code,message:'تعذر إعادة التخطيط؛ راجع الوقت والموقع والإصدار والمواعيد المحمية'});
-  }],
-  [e=>typeof e.code==='string'&&e.code.startsWith('LODGING_'),(e,send)=>{
-    return send(e.status??409,{error:e.code,message:'راجع تواريخ المبيت والمواعيد والإصدار؛ لم ينفذ حجز لدى المزود'});
-  }],
-  [e=>typeof e.code==='string'&&e.code.startsWith('BOOKING_'),(e,send)=>{
-    return send(e.status??409,{error:e.code,message:'راجع مرجع الخدمة ومصدر التغيير والإصدار؛ لم ينفذ أي إجراء لدى المزود'});
-  }],
-  [e=>typeof e.code==='string'&&e.code.startsWith('EDIT_'),(e,send)=>{
-    return send(e.status??409,{error:e.code,message:'راجع التعديل والإصدار والوقت؛ لم تُحفظ تغييرات غير معتمدة'});
-  }],
-  [e=>typeof e.code==='string'&&e.code.startsWith('GENERATION_'),(e,send)=>{
-    return send(e.status??(e.code==='GENERATION_INPUT_INVALID'||e.code.endsWith('_INVALID')||e.code==='GENERATION_APPOINTMENT_CONFLICT'?400:409),{error:e.code,message:'تعذر توليد المسودة أو اعتمادها؛ راجع المدخلات وحالة الطلب'});
-  }],
-  [e=>typeof e.code==='string'&&e.code.startsWith('NEARBY_'),(e,send)=>{
-    return send(400,{error:e.code,message:'راجع طلب البحث ونقطة الانطلاق والنطاق والموافقة'});
-  }],
-  [e=>typeof e.code==='string'&&(/^(ROUTE_|TRANSIT_|OVERNIGHT_|PROTECTED_ACTIVITY_CHANGED|ACTIVE_DAY_REPLAN_REQUIRED|AMBIGUOUS_LOCAL_TIME|NONEXISTENT_LOCAL_TIME|INVALID_TIME_ZONE|LOCAL_TIME_INVALID)/.test(e.code)),(e,send)=>{
-    return send(409,{error:e.code,message:'تعذر مراجعة الانتقالات أو اعتمادها؛ راجع المحطات والإصدار والوقت'});
-  }],
-  [e=>e.code==='PROVIDER_DUPLICATE_IN_FLIGHT',(e,send)=>{
-    return send(409,{error:e.code,message:'طلب مطابق قيد التنفيذ؛ لا ترسل طلبًا مكررًا الآن'});
-  }],
-  [e=>['PROVIDER_DAILY_LIMIT_REACHED','PROVIDER_DAILY_LIMIT_DISABLED'].includes(e.code),(e,send)=>{
-    return send(429,{error:e.code,message:'تم إيقاف طلب المزود وفق حد الاستهلاك اليومي'});
-  }],
-  [e=>typeof e.code==='string'&&e.code.startsWith('USAGE_'),(e,send)=>{
-    return send(503,{error:e.code,message:'تعذر التحقق من حد الاستهلاك؛ لم يُسمح بطلب جديد'});
-  }],
-  [e=>e instanceof ProviderError,(e,send)=>send(providerStatus(e.code),{error:e.code,message:e.message})]
+const prefixErrors=[
+  ['ACTIVE_', 'تعذر إعادة التخطيط؛ راجع الوقت والموقع والإصدار والمواعيد المحمية'],
+  ['LODGING_', 'راجع تواريخ المبيت والمواعيد والإصدار؛ لم ينفذ حجز لدى المزود'],
+  ['BOOKING_', 'راجع مرجع الخدمة ومصدر التغيير والإصدار؛ لم ينفذ أي إجراء لدى المزود'],
+  ['EDIT_', 'راجع التعديل والإصدار والوقت؛ لم تُحفظ تغييرات غير معتمدة']
 ];
+const fixedErrors=[
+  [e=>e.code==='RECOMMENDATION_GATE_UNAVAILABLE',503,'تعذر التحقق من قرارات الاستبعاد؛ لم تعرض ترشيحات جديدة'],
+  [e=>e.code==='PROVIDER_DUPLICATE_IN_FLIGHT',409,'طلب مطابق قيد التنفيذ؛ لا ترسل طلبًا مكررًا الآن'],
+  [e=>['PROVIDER_DAILY_LIMIT_REACHED','PROVIDER_DAILY_LIMIT_DISABLED'].includes(e.code),429,'تم إيقاف طلب المزود وفق حد الاستهلاك اليومي']
+];
+function generationFailureStatus(e) {
+  return e.status??(['GENERATION_INPUT_INVALID','GENERATION_APPOINTMENT_CONFLICT'].includes(e.code)||e.code.endsWith('_INVALID')?400:409);
+}
+function failureRule(e) {
+  if (typeof e.code!=='string') {
+    return null;
+  }
+  const prefix=prefixErrors.find(([key])=>e.code.startsWith(key));
+  if (prefix) {
+    return [e.status??409,prefix[1]];
+  }
+  if (e.code.startsWith('GENERATION_')) {
+    return [generationFailureStatus(e),'تعذر توليد المسودة أو اعتمادها؛ راجع المدخلات وحالة الطلب'];
+  }
+  if (e.code.startsWith('NEARBY_')) {
+    return [400,'راجع طلب البحث ونقطة الانطلاق والنطاق والموافقة'];
+  }
+  if (/^(ROUTE_|TRANSIT_|OVERNIGHT_|PROTECTED_ACTIVITY_CHANGED|ACTIVE_DAY_REPLAN_REQUIRED|AMBIGUOUS_LOCAL_TIME|NONEXISTENT_LOCAL_TIME|INVALID_TIME_ZONE|LOCAL_TIME_INVALID)/.test(e.code)) {
+    return [409,'تعذر مراجعة الانتقالات أو اعتمادها؛ راجع المحطات والإصدار والوقت'];
+  }
+  if (e.code.startsWith('USAGE_')) {
+    return [503,'تعذر التحقق من حد الاستهلاك؛ لم يُسمح بطلب جديد'];
+  }
+  return null;
+}
 function handleFailure(e,send) {
-  for (const [matches,handle] of errorRoutes) {
-    if (matches(e)) {
-      return handle(e,send);
-    }
+  const fixed=fixedErrors.find(([matches])=>matches(e));
+  const rule=fixed?fixed.slice(1):failureRule(e);
+  if (rule) {
+    const [status,message]=rule;
+    return send(status,{error:e.code,message});
+  }
+  if (e instanceof ProviderError) {
+    return send(providerStatus(e.code),{error:e.code,message:e.message});
   }
   return send(e.status??500,{error:e.status?'REQUEST_FAILED':'INTERNAL',message:e.status?e.message:'خطأ داخلي'});
 }

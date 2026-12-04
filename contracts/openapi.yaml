@@ -527,6 +527,7 @@ paths:
       operationId: "readTripModel"
       x-status: "current"
       x-source: "server/index.mjs"
+      x-examples: "examples/current/trip-model.json"
       security:
         - devToken: []
       parameters:

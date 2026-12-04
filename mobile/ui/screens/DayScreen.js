@@ -1,0 +1,42 @@
+// البرنامج اليومي (قراءة فقط) — spec §4.1, issue #70
+import React from 'react';
+import {Pressable,ScrollView,StyleSheet,View} from 'react-native';
+import {Banner,Card,DayChips,LegRow,NoteRow,Txt,VisitCard} from '../components';
+const {color:c,space,size}=require('../tokens.cjs');
+
+export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd}){
+ return <View style={{flex:1}}>
+  <View style={s.header}>
+   <View style={s.headRow}>
+    <Pressable accessibilityRole="button" accessibilityLabel="رجوع إلى رحلاتي" onPress={onBack} style={s.back}><Txt style={{color:c.onHeader,fontSize:size.md}}>→ رحلاتي</Txt></Pressable>
+    <Txt style={{color:c.onHeaderMuted,fontSize:size.sm}}>{tripTitle}</Txt>
+   </View>
+   <Txt weight="bold" style={s.title} accessibilityRole="header">{view.title}{view.subtitle?` · ${view.subtitle}`:''}</Txt>
+  </View>
+  <View style={s.chipsBar}><DayChips chips={view.chips} onSelect={onSelectDay}/></View>
+  <ScrollView contentContainerStyle={s.body}>
+   {view.empty?<Card><Txt>{view.title}</Txt></Card>:<>
+    <Card style={s.summary}>
+     <View style={{flex:1}}><Txt weight="semibold">{view.summary}</Txt><Txt style={{color:c.muted,fontSize:size.sm}}>من {view.startPlace} إلى {view.endPlace}</Txt></View>
+     {view.feasibility&&<View style={s.feas}><Txt weight="bold" style={{color:c.primary,fontSize:20,textAlign:'center'}}>{view.feasibility.score}</Txt><Txt style={{color:c.primary,fontSize:11,textAlign:'center'}}>قابلية التنفيذ</Txt></View>}
+    </Card>
+    {view.warning&&<Banner text={view.warning}/>}
+    <View style={{gap:4}}>
+     {view.items.map(i=>i.type==='visit'?<VisitCard key={i.id} item={i} onPress={onOpenVisit}/>:i.type==='leg'?<LegRow key={i.id} item={i}/>:<NoteRow key={i.id} item={i}/>)}
+    </View>
+    <Pressable accessibilityRole="button" onPress={onAdd} style={s.add}><Txt weight="semibold" style={{color:c.primary,textAlign:'center'}}>+ أضف نشاطًا لهذا اليوم</Txt></Pressable>
+   </>}
+  </ScrollView>
+ </View>;
+}
+const s=StyleSheet.create({
+ header:{backgroundColor:c.header,paddingHorizontal:20,paddingTop:14,paddingBottom:8,gap:8},
+ headRow:{flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center'},
+ back:{minHeight:44,justifyContent:'center'},
+ title:{color:c.onHeader,fontSize:22},
+ chipsBar:{backgroundColor:c.header,paddingBottom:12},
+ body:{padding:space.lg,gap:space.md,paddingBottom:120},
+ summary:{flexDirection:'row-reverse',alignItems:'center',gap:12},
+ feas:{backgroundColor:c.primarySoft,borderRadius:12,paddingHorizontal:12,paddingVertical:6},
+ add:{minHeight:48,borderRadius:14,borderWidth:1.5,borderStyle:'dashed',borderColor:c.primary,justifyContent:'center'},
+});
