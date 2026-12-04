@@ -16,6 +16,7 @@ test('three-day traveler journey: replacement, incomplete day, completion, mode 
   };
   const {requestId}=await req('/itineraries/request-id'),path='/itineraries/'+requestId;
   const raw=h.buildGeneration(h.journeyFixtureForm(),requestId,true),initial=await req('/itineraries/generate',raw);
+  assert.equal(initial.trip.destination,raw.destination);
   assert.equal(initial.coverage.daysWithActivities,3);assert.equal(initial.coverage.scheduledActivities,4);
   assert.deepEqual(initial.trip.days[0].activities.map(a=>a.id),['journey-park','user-fixed-1']);
   const protectedVisit=structuredClone(initial.trip.days[0].activities.find(a=>a.fixed));
@@ -53,6 +54,9 @@ test('three-day traveler journey: replacement, incomplete day, completion, mode 
   s=h.chooseComparedMode(s,blocked.modeComparison);
   const reviewed=await req(path+'/route-review',s);assert.equal(reviewed.canApprove,true);assert.equal(h.approvalReady(draft,reviewed,true),true);
   const saved=await req(path+'/approve',{reviewId:reviewed.reviewId,acceptTentativeActivities:true},201);
+  assert.equal(saved.trip.destination,raw.destination);
+  const summaries=await req('/me/trips');
+  assert.equal(summaries.trips.find(x=>x.id===saved.trip.id).destination,raw.destination);
   assert.equal(saved.bookingExecuted,false);assert.equal(saved.trip.revision,5);assert.equal((await req('/trips')).length,baseline+1);
   assert.deepEqual(saved.trip.days[0].activities.find(a=>a.fixed),protectedVisit);
   const model=await req('/trips/'+saved.trip.id+'/model');

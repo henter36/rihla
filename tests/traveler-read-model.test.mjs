@@ -6,6 +6,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {createServer} from '../server/index.mjs';
+import {newTrip} from '../server/validate.mjs';
+import {validateCoreTrip} from '../server/trip-model.mjs';
 import {travelerReadModel} from '../server/traveler-read-model.mjs';
 import {assertCurrentResponse} from './contract-response-check.mjs';
 const before=Date.parse('2027-01-01T12:00:00Z'),during=Date.parse('2027-01-02T09:30:00Z'),after=Date.parse('2027-01-05T12:00:00Z');
@@ -31,6 +33,7 @@ test('shared projection distinguishes phases, actual completion, structural conf
 test('local dates control phase and missing calendar day does not invent current activity',()=>{
  const t=trip('gap');t.days.splice(1,1);
  const r=travelerReadModel(t,{now:Date.parse('2027-01-03T12:00:00Z')});assert.equal(r.now.phase,'during');assert.equal(r.now.during,undefined);
+ assertCurrentResponse('readNow',200,r.now);
  const local=trip('local');local.days=local.days.slice(0,1);
  assert.equal(travelerReadModel(local,{now:Date.parse('2027-01-01T23:30:00Z')}).now.phase,'during');
 });
@@ -54,4 +57,27 @@ test('HTTP contract, revision consistency, no writes or provider calls, and isol
   assert.deepEqual((await get(sb,'/me/trips')).trips.map(x=>x.id),['trip_b']);
   await get(sb,'/trips/trip_a/actions',404);await get(sb,'/trips/trip_a/now',404);await get(sa,'/me/trips',401,false);
  }finally{await Promise.all([new Promise(r=>sa.close(r)),new Promise(r=>sb.close(r))]);a.close();b.close();rmSync(dir,{recursive:true,force:true})}
+});
+
+test('preparation groups reflect the time remaining and preserve all actions',()=>{
+ const t=trip('preparation');
+ for(const [days,group] of [[30,'before_trip'],[8,'before_trip'],[7,'this_week'],[4,'this_week'],[3,'three_days_before'],[1,'three_days_before']]){
+  const now=Date.parse('2027-01-02T12:00:00Z')-days*86400000;
+  const result=travelerReadModel(t,{now});
+  assert.equal(result.now.before.daysUntil,days);
+  assert.ok(result.now.before.checklist.length>0);
+  assert.ok(result.now.before.checklist.every(i=>i.group===group));
+  assert.deepEqual(result.now.before.checklist.map(i=>i.id),result.actions.items.map(i=>i.id));
+  assertCurrentResponse('readNow',200,result.now);
+ }
+});
+test('manual destination is explicit, optional and validated without guessing old data',()=>{
+ const original=trip('manual'),input={days:original.days};
+ assert.equal(travelerReadModel(newTrip(input,'manual')).summary.destination,null);
+ const named=newTrip({...input,destination:'  Girona  '},'manual');
+ assert.equal(named.destination,'Girona');
+ assert.equal(travelerReadModel(named).summary.destination,'Girona');
+ assert.throws(()=>newTrip({...input,destination:'  '},'manual'));
+ assert.throws(()=>newTrip({...input,destination:'x'.repeat(201)},'manual'));
+ assert.throws(()=>validateCoreTrip({...named,destination:123}),{code:'TRIP_DESTINATION_INVALID'});
 });
