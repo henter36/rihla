@@ -79,6 +79,7 @@ export function createSupportHandler({cases,resolvePrincipal}={}){
     if(!roles(principal,'support_audit')&&!(roles(principal,'traveler')&&c?.ownerId===principal.id))return reply(res,404,{error:'NOT_FOUND'});
     return reply(res,200,{events:action==='history'?cases.history(principal,id):cases.accessHistory(principal,id)});
    }
+   if(get&&action==='repair-progress')return reply(res,200,cases.repairProgress(principal,id));
    if(action==='repairs'){
     if(get)return reply(res,200,{repairs:cases.listRepairs(principal,id)});
     if(post){const b=await readBody(['kind','baseRevision','dayAlias','itemAlias','reason','start']);return reply(res,201,cases.proposeRepair(principal,id,b))}
