@@ -9,7 +9,7 @@ import {openSupportCases} from '../server/support-cases.mjs';
 const owner={id:'owner_A',roles:['traveler']},otherOwner={id:'owner_B',roles:['traveler']},
  staff={id:'staff_A',roles:['support'],enabled:true},otherStaff={id:'staff_B',roles:['support'],enabled:true},
  dispatch={id:'dispatch',roles:['support_dispatch']},library={id:'library',roles:['library']},auditor={id:'auditor',roles:['support_audit']};
-const trip={id:'trip_A',revision:1,days:[{id:'d1',date:'2027-01-02',zone:'Europe/Madrid',startPlace:'PRIVATE_HOME',endPlace:'PRIVATE_HOTEL',start:540,end:1080,mode:'walk',activities:[{id:'a1',title:'Museum',place:'PRIVATE_PLACE',start:600,duration:30,fixed:true,bookingKey:JSON.stringify(['fixture','SECRET_BOOKING']),bookingEvidence:'user'}]}],routes:[]};
+const trip={id:'trip_A',revision:1,days:[{id:'d1',date:'2027-01-02',zone:'Europe/Madrid',startPlace:'PRIVATE_HOME',endPlace:'PRIVATE_HOTEL',start:540,end:1080,mode:'walk',activities:[{id:'booking:'+JSON.stringify(['fixture','SECRET_BOOKING']),title:'Museum',place:'PRIVATE_PLACE',start:600,duration:30,fixed:true,bookingKey:JSON.stringify(['fixture','SECRET_BOOKING']),bookingEvidence:'user'}]}],routes:[]};
 function setup(t){
  const dir=mkdtempSync(join(tmpdir(),'rihla-support-read-')),path=join(dir,'owned.sqlite');
  const store=openOwnedStore(path,{ownerId:owner.id});
