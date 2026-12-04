@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {previewPrivateEdit} from './private-edits.mjs';
+import {replacementOptions} from './activity-replacement.mjs';
 import {summarizeItinerary} from './itinerary-planner.mjs';
 import {previewWalkingRepair,previewWalkingReorder} from './route-repair.mjs';
 // Local-development generation coordinator. Durable attempt IDs prevent
@@ -91,6 +92,18 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   editPreview(id,raw){
    const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);
    const records=recommendationGate?d.records.filter(c=>recommendationGate.research(c)!=='excluded'):d.records;
+   if(raw?.kind==='replacement-options'||raw?.kind==='replace'){
+    const listing=raw.kind==='replacement-options',keys=listing?['kind','baseRevision','activityId']:['kind','baseRevision','activityId','candidateId'];
+    if(raw.baseRevision!==d.preview.trip.revision||Object.keys(raw).length!==keys.length||Object.keys(raw).some(k=>!keys.includes(k))||typeof raw.activityId!=='string'||(!listing&&typeof raw.candidateId!=='string'))throw fail('EDIT_INPUT_INVALID',400);
+    const result=replacementOptions(d.preview.trip,raw.activityId,records,d.preferences,{now:clock(),reserve:GENERATION_LIMITS.transferReserveMinutes,rest:GENERATION_LIMITS.restMinutes});
+    if(listing)return {...result,status:'replacement_options',baseRevision:d.preview.trip.revision,options:result.options.map(({proposal,...card})=>card)};
+    const chosen=result.options.find(c=>c.candidateId===raw.candidateId);
+    if(!chosen)throw fail('EDIT_REPLACEMENT_UNAVAILABLE');
+    const editId=randomUUID();
+    d.pendingEdit={id:editId,proposal:chosen.proposal,replacedId:raw.activityId,candidateId:chosen.candidateId};
+    const {proposal,...candidate}=chosen;
+    return {status:'replacement_preview',editId,baseRevision:proposal.baseRevision,proposal,replaced:result.replaced,candidate,affectedDays:proposal.affected,canApprove:false,saved:false,routeReviewRequired:true,note:result.note};
+   }
    const preview=previewPrivateEdit(d.preview.trip,raw,{now:clock(),records,preferences:d.preferences});
    if(preview.status!=='edit_preview')return preview;
    const editId=randomUUID();d.pendingEdit={id:editId,proposal:preview.proposal};
@@ -100,7 +113,11 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    const d=get(id),pending=[d.pendingEdit,d.pendingRepair].find(p=>p?.id===raw?.editId);recheck(d);
    if(d.approved||!raw||Object.keys(raw).length!==2||!uuid(raw.editId)||raw.baseRevision!==d.preview.trip.revision||pending?.id!==raw.editId||pending.proposal.baseRevision!==d.preview.trip.revision)throw fail('GENERATION_EDIT_STALE');
    const trip={...pending.proposal.next,revision:d.preview.trip.revision+1};
-   d.preview=summarizeItinerary(trip,d.records,d.preferences,d.preview.withheld);
+   const scheduled=new Set(trip.days.flatMap(day=>day.activities.map(a=>a.id)));
+   if(recommendationGate&&d.records.some(c=>scheduled.has(c.id)&&recommendationGate.research(c)==='excluded'))throw fail('GENERATION_RECOMMENDATION_REVIEW_REQUIRED');
+   const withheld=d.preview.withheld.filter(w=>!scheduled.has(w.activityId));
+   if(pending.replacedId&&d.records.some(c=>c.id===pending.replacedId))withheld.push({activityId:pending.replacedId,reason:'REPLACED_BY_TRAVELER'});
+   d.preview=summarizeItinerary(trip,d.records,d.preferences,withheld);
    d.pendingEdit=null;d.pendingRepair=null;
    return output(d);
   },
