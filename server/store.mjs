@@ -4,7 +4,7 @@ const fail=code=>Object.assign(Error(code),{code});
 export function openStore(path){
  const db=new DatabaseSync(path);
  try{
-  db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS trips(id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS proposals(id TEXT PRIMARY KEY, trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE, base_revision INTEGER NOT NULL, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS research_sources(destination TEXT NOT NULL,url TEXT NOT NULL,title TEXT NOT NULL,last_seen TEXT NOT NULL,PRIMARY KEY(destination,url));');
+  db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS trips(id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS proposals(id TEXT PRIMARY KEY, trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE, base_revision INTEGER NOT NULL, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS research_sources(destination TEXT NOT NULL,url TEXT NOT NULL,title TEXT NOT NULL,last_seen TEXT NOT NULL,PRIMARY KEY(destination,url)); CREATE TABLE IF NOT EXISTS generation_attempts(id TEXT PRIMARY KEY,created_at INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN (\'started\',\'draft_ready\',\'blocked\',\'saved\')));');
   // Atomic in-place migration: retain core objects and original IDs exactly.
   db.exec('BEGIN IMMEDIATE');
   try{
@@ -19,6 +19,28 @@ export function openStore(path){
  const getRecord=id=>{const row=db.prepare('SELECT id,revision,body FROM trips WHERE id=?').get(id);if(!row)return null;const r=readTripRecord(JSON.parse(row.body));if(r.trip.id!==row.id||r.trip.revision!==row.revision)throw fail('TRIP_RECORD_MISMATCH');return r};
  const write=(record,rev)=>db.prepare('UPDATE trips SET revision=?,body=? WHERE id=? AND revision=?').run(record.trip.revision,JSON.stringify(record),record.trip.id,rev).changes===1;
  return {
+  claimGeneration:(id,at)=>{
+   // Bounded durable IDs; no silent eviction that would permit paid replay.
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    const count=Number(db.prepare('SELECT COUNT(*) AS n FROM generation_attempts').get().n);
+    if(count>=10000)throw fail('GENERATION_LEDGER_CAPACITY');
+    const r=db.prepare("INSERT INTO generation_attempts VALUES(?,?,'started') ON CONFLICT(id) DO NOTHING").run(id,at);
+    db.exec('COMMIT');return r.changes===1;
+   }catch(e){db.exec('ROLLBACK');throw e}
+  },
+  finishGeneration:(id,status)=>{
+   if(!['draft_ready','blocked'].includes(status)||db.prepare("UPDATE generation_attempts SET status=? WHERE id=? AND status='started'").run(status,id).changes!==1)throw fail('GENERATION_LEDGER_CONFLICT');
+  },
+  createGeneratedTrip:(requestId,t,rev,choices)=>{
+   if(rev!==1||t.revision!==2)return false;
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    if(db.prepare("UPDATE generation_attempts SET status='saved' WHERE id=? AND status='draft_ready'").run(requestId).changes!==1){db.exec('ROLLBACK');return false}
+    db.prepare('INSERT INTO trips VALUES(?,?,?)').run(t.id,t.revision,JSON.stringify(makeTripRecord(t,[],choices)));
+    db.exec('COMMIT');return true;
+   }catch(e){db.exec('ROLLBACK');throw e}
+  },
   get:id=>getRecord(id)?.trip??null,
   getModel:id=>{const r=getRecord(id);return r?projectTrip(r):null},
   list:()=>db.prepare('SELECT id FROM trips ORDER BY rowid DESC').all().map(x=>getRecord(x.id).trip),

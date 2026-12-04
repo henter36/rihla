@@ -1,0 +1,58 @@
+// Local-development generation coordinator. Durable attempt IDs prevent
+// replay after a crash; draft contents and route references are ephemeral.
+import {normalizeGeneration,assembleItinerary,GENERATION_LIMITS} from './itinerary-planner.mjs';
+import {newJourneyState,runJourney,JOURNEY_BUDGET} from './research-journey.mjs';
+import {researchActivities} from './research-plan.mjs';
+import {enrichResearch} from './research-enrich.mjs';
+import {inspectSources} from './research-source-inspection.mjs';
+import {reconcileEvidence,unifiedResearch} from './research-unified.mjs';
+import {configuredIndexLookup} from './public-index.mjs';
+import {discover} from './providers.mjs';
+import {createRouteReviews} from './route-review.mjs';
+const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
+const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route}={}){
+ const drafts=new Map(),reviews=createRouteReviews({clock,...(route?{route}:{})});let busy=false;
+ const prune=()=>{for(const [id,d] of drafts)if(d.expiresAt<=clock())drafts.delete(id)};
+ const get=id=>{prune();if(!uuid(id))throw fail('GENERATION_ID_INVALID',400);const d=drafts.get(id);if(!d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);return d};
+ const output=d=>({...d.preview,requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})});
+ const proposal=d=>({baseRevision:d.preview.trip.revision,next:d.preview.trip,issues:d.preview.issues,affected:d.preview.trip.days.map(x=>x.id)});
+ async function live(input){
+  const hosts=(env.RIHLA_GENERATION_HOSTS??'').split(',').map(s=>s.trim()).filter(Boolean);
+  const state=newJourneyState(input,hosts,clock());
+  const services={validate:x=>x,discover,extract:researchActivities,enrich:enrichResearch,inspect:inspectSources,reconcile:reconcileEvidence,supplement:unifiedResearch,lookupIndex:configuredIndexLookup(env)};
+  // The journey stage journal remains in memory; only attempt status is
+  // durable here. No raw search responses or stage bodies are written by API.
+  return runJourney(state,{services,save:()=>{},env,fetcher});
+ }
+ return {
+  async generate(raw){
+   if(!researcher&&env.RIHLA_GENERATION_ENABLED!=='1')throw fail('GENERATION_DISABLED',503);
+   const input=normalizeGeneration(raw,{now:clock()});prune();
+   const cached=drafts.get(input.requestId),normalized=JSON.stringify(input);
+   if(cached){if(cached.normalized!==normalized)throw fail('GENERATION_REQUEST_ID_REUSED');return output(cached)}
+   if(busy||drafts.size>=GENERATION_LIMITS.maxDrafts)throw fail('GENERATION_BUSY',429);
+   // Claim atomically in SQLite before invoking any provider.
+   if(!store.claimGeneration(input.requestId,clock()))throw fail('GENERATION_ATTEMPT_ALREADY_RECORDED');
+   busy=true;
+   try{
+    const result=await (researcher??live)(input.discoveryInput);
+    const preview=assembleItinerary(input,result);
+    const d={requestId:input.requestId,normalized,preview,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
+    store.finishGeneration(input.requestId,'draft_ready');drafts.set(input.requestId,d);return output(d);
+   }catch(e){store.finishGeneration(input.requestId,'blocked');throw e}
+   finally{busy=false}
+  },
+  read(id){return output(get(id))},
+  template(id){const d=get(id);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');return reviews.template(d.preview.trip,proposal(d))},
+  async review(id,selection){const d=get(id);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');const r=await reviews.review(d.preview.trip,id,proposal(d),selection,{env,fetcher});if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);return r},
+  approve(id,raw){
+   const d=get(id);
+   if(d.approved)throw fail('GENERATION_ALREADY_SAVED');
+   if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==2||!uuid(raw.reviewId)||raw.acceptTentativeActivities!==true)throw fail('GENERATION_APPROVAL_REQUIRED',400);
+   const r=reviews.approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices)=>store.createGeneratedTrip(id,t,rev,choices));
+   d.approved=true;
+   return {...r,status:'itinerary_saved',bookingExecuted:false,availabilityConfirmed:false,note:'حفظ شخصي للجدول بعد مراجعة النقل؛ لا تأكيد نشاط أو حجز. لم تحفظ أدلة المزود، وأعد مراجعة المسار عند الاستخدام.'};
+  }
+ };
+}
