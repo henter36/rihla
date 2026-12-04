@@ -128,6 +128,7 @@ function accountView({preferences,inbox}){
  ].filter(Boolean).join(' · ');
  const pending=(inbox?.items??[]).filter(i=>i.status==='pending_link').length;
  return {
+  available:!!preferences,
   inbox:!inbox?null:(inbox.status==='not_configured'||!inbox.address)
    ?{configured:false,message:'بريد الحجوزات غير مفعّل بعد. عند تفعيله تحصل على عنوان خاص تحوّل إليه تأكيداتك.'}
    :{configured:true,address:inbox.address,senders:`نقبل الرسائل من عناوينك الموثّقة فقط · ${senders(inbox.verifiedSenders)}`,pending:pending?pendingConfirmations(pending):null},
