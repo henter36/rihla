@@ -1,0 +1,43 @@
+{
+  "tripId": "trip-ist",
+  "revision": 12,
+  "items": [
+    {
+      "id": "act-1",
+      "kind": "link_confirmation",
+      "title": "وصل تأكيدان إلى بريد الحجوزات",
+      "detail": "الفندق (4 ليالٍ) · تذاكر آيا صوفيا",
+      "priority": 1,
+      "urgency": null,
+      "target": {
+        "inboxItemId": "inbox-1"
+      }
+    },
+    {
+      "id": "act-2",
+      "kind": "book_activity",
+      "title": "صهريج البازيليك · اليوم 2",
+      "detail": "غير محجوز",
+      "priority": 2,
+      "urgency": {
+        "reason": "يُنصح بالحجز مبكرًا",
+        "source": "partner-a"
+      },
+      "target": {
+        "dayId": "d2",
+        "activityId": "a-cistern"
+      }
+    },
+    {
+      "id": "act-3",
+      "kind": "fill_gap",
+      "title": "اليوم 3 بلا مكان للغداء",
+      "detail": "3 خيارات قرب المسار",
+      "priority": 3,
+      "urgency": null,
+      "target": {
+        "dayId": "d3"
+      }
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "activityId": "a-cistern",
+  "rankingBasis": "availability,cancellation,price,rating",
+  "offers": [
+    {
+      "partnerId": "partner-a",
+      "partnerName": "[شريك أ]",
+      "deepLink": "https://example.com/partner-a/cistern?date=2026-12-20",
+      "isAffiliate": true,
+      "availability": "available",
+      "price": null,
+      "cancellation": "إلغاء مجاني حتى 24 ساعة"
+    },
+    {
+      "partnerId": "partner-b",
+      "partnerName": "[شريك ب]",
+      "deepLink": "https://example.com/partner-b/cistern",
+      "isAffiliate": true,
+      "availability": "unknown",
+      "price": null,
+      "cancellation": null
+    }
+  ]
+}

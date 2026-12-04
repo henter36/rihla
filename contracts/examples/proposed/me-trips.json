@@ -1,0 +1,90 @@
+{
+  "trips": [
+    {
+      "id": "trip-ist",
+      "destination": "إسطنبول",
+      "phase": "before",
+      "startDate": "2026-12-19",
+      "endDate": "2026-12-23",
+      "zone": "Europe/Istanbul",
+      "travelers": 4,
+      "stages": {
+        "plan": {
+          "done": 1,
+          "total": 1
+        },
+        "book": {
+          "done": 4,
+          "total": 9
+        },
+        "link": {
+          "done": 5,
+          "total": 7
+        },
+        "manage": {
+          "done": 0,
+          "total": 5
+        }
+      },
+      "actionCount": 3,
+      "image": null
+    },
+    {
+      "id": "trip-geo",
+      "destination": "جورجيا",
+      "phase": "planning",
+      "startDate": null,
+      "endDate": null,
+      "travelers": 2,
+      "stages": {
+        "plan": {
+          "done": 0,
+          "total": 1
+        },
+        "book": {
+          "done": 0,
+          "total": 0
+        },
+        "link": {
+          "done": 0,
+          "total": 0
+        },
+        "manage": {
+          "done": 0,
+          "total": 0
+        }
+      },
+      "actionCount": 0,
+      "image": null
+    },
+    {
+      "id": "trip-dxb",
+      "destination": "دبي",
+      "phase": "after",
+      "startDate": "2026-03-10",
+      "endDate": "2026-03-15",
+      "zone": "Asia/Dubai",
+      "travelers": 4,
+      "stages": {
+        "plan": {
+          "done": 1,
+          "total": 1
+        },
+        "book": {
+          "done": 6,
+          "total": 6
+        },
+        "link": {
+          "done": 6,
+          "total": 6
+        },
+        "manage": {
+          "done": 6,
+          "total": 6
+        }
+      },
+      "actionCount": 0,
+      "image": null
+    }
+  ]
+}
