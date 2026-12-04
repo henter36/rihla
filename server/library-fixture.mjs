@@ -36,7 +36,8 @@ export function createLibraryFixture({clock=()=>Date.parse('2027-01-03T12:00:00Z
   const assets=new Map([
    ['/library-admin/',['library.html','text/html; charset=utf-8']],
    ['/library-admin/library.css',['library.css','text/css; charset=utf-8']],
-   ['/library-admin/library.mjs',['library.mjs','text/javascript; charset=utf-8']]
+   ['/library-admin/library.mjs',['library.mjs','text/javascript; charset=utf-8']],
+   ['/library-admin/library-forms.mjs',['library-forms.mjs','text/javascript; charset=utf-8']]
   ].map(([url,[file,type]])=>[url,{type,body:readFileSync(new URL('../admin/'+file,import.meta.url))}]));
   const server=http.createServer((req,res)=>{
    if(closed||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)){res.writeHead(403);return res.end()}
