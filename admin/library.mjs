@@ -120,6 +120,26 @@ function proposalForm(container){
   mutate('/library/'+resource,data,'تم إرسال الطلب');
  });container.append(form);
 }
+function batchIntake(container){
+ if(!role('library_editor'))return;
+ const form=el('form');form.className='create';
+ form.append(el('h3','إدخال دفعة من ملف جاهز'),el('p','ملف JSON من مصدر معتمد، حتى 50 مكانًا أو جلسة وبحجم لا يتجاوز 64 كيلوبايت. تنشأ مسودات منفصلة ولا يتم النشر مباشرة.'));
+ const label=el('label','اختر ملف البيانات'),input=el('input');input.type='file';input.accept='.json,application/json';input.required=true;label.append(input);
+ const submit=el('button','فحص وإرسال الدفعة');form.append(label,submit);
+ form.addEventListener('submit',e=>{
+  e.preventDefault();run(async session=>{
+   const file=input.files?.[0];if(!file||file.size>65536)throw Error('ملف غير صالح أو أكبر من الحد المسموح');
+   let data;try{data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()))}catch{throw Error('صيغة الملف غير صحيحة')}
+   if(session!==epoch)return;
+   if(data?.version!==1||!Array.isArray(data.venues)||!Array.isArray(data.sessions)||Object.keys(data).some(k=>!['version','venues','sessions'].includes(k)))throw Error('بنية الملف غير صحيحة');
+   const count=data.venues.length+data.sessions.length;
+   if(count<1||count>50)throw Error('عدد السجلات يجب أن يكون من 1 إلى 50');
+   if(!window.confirm('إرسال '+count+' سجل للمراجعة؟ لا يتم النشر تلقائيًا.'))return;
+   const r=await request('/library/batches',data,session);
+   await load(session);note('تم إنشاء '+r.staged+' مسودة، و'+r.alreadyPending+' سجل قيد المراجعة مسبقًا.');
+  });
+ });container.append(form);
+}
 function decisionData(resource,row,approve){
  if(resource==='drafts'){
   if(!approve)return null; // Draft rejection uses the structured reason selector.
@@ -183,6 +203,7 @@ function render(data){
   return;
  }
  proposalForm(root);
+ if(section==='drafts')batchIntake(root);
  if(section==='exclusions'){
   for(const r of data.requests)reviewRow(root,r,'exclusions');
   root.append(el('h3','الاستبعادات السارية'));
