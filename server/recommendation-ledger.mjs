@@ -105,14 +105,20 @@ export function openRecommendationLedger(path,policy,indexPolicy,{clock=Date.now
    if(!key(principal?.id)||!Array.isArray(principal.roles)||!principal.roles.includes('library_editor')&&!principal.roles.includes('library_approver'))throw fail('RECOMMENDATION_FORBIDDEN');
    return tx(()=>{
     purge(now());
-    const rows=db.prepare('SELECT day,surface,engine,public_id,body,n FROM recommendation_daily ORDER BY day DESC,n DESC').all();
+    const rows=db.prepare('SELECT grant_id,day,surface,engine,public_id,body,n FROM recommendation_daily ORDER BY day DESC,n DESC').all();
     const identities=new Map(),bySurface=Object.fromEntries(surfaces.map(s=>[s,0]));let aggregateOnly=0,identified=0;
     for(const r of rows){
      bySurface[r.surface]+=r.n;
      if(!r.public_id){aggregateOnly+=r.n;continue}
      identified+=r.n;
      let entry=identities.get(r.public_id);
-     if(!entry){entry={observation:JSON.parse(r.body),deliveries:0,lastDay:r.day,bySurface:{},byEngine:{}};identities.set(r.public_id,entry)}
+     const observation=JSON.parse(r.body);
+     if(!entry){entry={observation,deliveries:0,lastDay:r.day,bySurface:{},byEngine:{},handoffPermitted:false,handoffCheckedAt:null};identities.set(r.public_id,entry)}
+     if(Date.parse(observation.checkedAt)>Date.parse(entry.observation.checkedAt))entry.observation=observation;
+     if(grants.get(r.grant_id)?.allowDraftHandoff===true){
+      entry.handoffPermitted=true;
+      if(entry.handoffCheckedAt===null||Date.parse(observation.checkedAt)>Date.parse(entry.handoffCheckedAt))entry.handoffCheckedAt=observation.checkedAt;
+     }
      entry.deliveries+=r.n;entry.bySurface[r.surface]=(entry.bySurface[r.surface]??0)+r.n;entry.byEngine[r.engine]=(entry.byEngine[r.engine]??0)+r.n;
     }
     const items=[...identities.values()].sort((a,b)=>b.deliveries-a.deliveries||a.observation.id.localeCompare(b.observation.id));
