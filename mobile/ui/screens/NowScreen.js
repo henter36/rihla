@@ -39,6 +39,7 @@ export default function NowScreen({view,onGo}){
     <View><Txt style={s.headMuted}>غادروا الساعة</Txt><Txt weight="bold" style={s.countNum}>{view.leaveAt}</Txt></View>
     <Button title="انطلق" onPress={onGo}/>
    </View>}
+   {view.leaveHint&&<Txt style={s.headMuted}>{view.leaveHint}</Txt>}
   </View>
   <View style={s.body}>
    {view.next&&<Card><Txt style={{color:c.muted,fontSize:size.sm}}>التالي · {view.nextAt}</Txt><Txt weight="bold" style={{fontSize:size.lg}}>{view.next}</Txt></Card>}
