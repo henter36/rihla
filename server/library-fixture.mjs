@@ -2,7 +2,7 @@
  // real licenses, provider keys or external network calls.
 import http from 'node:http';
 import {randomUUID} from 'node:crypto';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openSessions} from './account-sessions.mjs';
@@ -33,8 +33,18 @@ export function createLibraryFixture({clock=()=>Date.parse('2027-01-03T12:00:00Z
    return p?{id:p.id,roles:[...p.roles]}:null;
   };
   const handle=createLibraryHandler({index,ledger,review,resolvePrincipal});
+  const assets=new Map([
+   ['/library-admin/',['library.html','text/html; charset=utf-8']],
+   ['/library-admin/library.css',['library.css','text/css; charset=utf-8']],
+   ['/library-admin/library.mjs',['library.mjs','text/javascript; charset=utf-8']]
+  ].map(([url,[file,type]])=>[url,{type,body:readFileSync(new URL('../admin/'+file,import.meta.url))}]));
   const server=http.createServer((req,res)=>{
    if(closed||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)){res.writeHead(403);return res.end()}
+   const asset=assets.get(req.url);
+   if(req.method==='GET'&&asset){
+    res.writeHead(200,{'Content-Type':asset.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"});
+    return res.end(asset.body);
+   }
    return handle(req,res);
   });
   server.once('close',cleanup);
