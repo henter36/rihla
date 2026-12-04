@@ -1,6 +1,7 @@
 // Isolated test fixture, never exposed as production server.
 import http from 'node:http';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,randomBytes} from 'node:crypto';
+import {createServer} from './index.mjs';
 import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -10,9 +11,9 @@ import {openSupportCases} from './support-cases.mjs';
 import {createSupportHandler} from './support-http.mjs';
 
 export function createSupportFixture({clock=Date.now,route=async()=>({status:'provider_response',source:'Google Maps',durationMinutes:10})}={}){
- const root=mkdtempSync(join(tmpdir(),'rihla-support-http-')),directory=new Map(),accounts={};
+ const root=mkdtempSync(join(tmpdir(),'rihla-support-http-')),directory=new Map(),accounts={},ownerHandlers=new Map();
  let sessions,cases,closed=false;
- function cleanup(){if(closed)return;closed=true;cases?.close();sessions?.close();rmSync(root,{recursive:true,force:true})}
+ function cleanup(){if(closed)return;closed=true;for(const x of ownerHandlers.values())x.store.close();cases?.close();sessions?.close();rmSync(root,{recursive:true,force:true})}
  try{
   sessions=openSessions(join(root,'sessions.sqlite'),{clock});
   const path=join(root,'owned.sqlite');
@@ -34,6 +35,16 @@ export function createSupportFixture({clock=Date.now,route=async()=>({status:'pr
    return person?.enabled===true?{id:person.id,roles:[...person.roles]}:null;
   };
   const handler=createSupportHandler({cases,resolvePrincipal});
+  // Same owned DB and traveler sessions, separate general route-review cache.
+  // Only the general proposal endpoints needed for cross-path tests are exposed.
+  for(const account of [accounts.owner,accounts.otherOwner]){
+   const store=openOwnedStore(path,{ownerId:account.id,clock});
+   const token=randomBytes(32).toString('hex');
+   try{
+    const inner=createServer({store,token,env:Object.freeze({}),planningClock:clock,routeReviewRoute:route,fetcher:async()=>{throw Error('FIXTURE_NETWORK_DISABLED')}});
+    ownerHandlers.set(account.id,{store,token,listener:inner.listeners('request')[0]});
+   }catch(e){store.close();throw e}
+  }
   const assets=new Map([
    ['/admin/', ['support.html','text/html; charset=utf-8']],
    ['/admin/support.css',['support.css','text/css; charset=utf-8']],
@@ -48,6 +59,14 @@ export function createSupportFixture({clock=Date.now,route=async()=>({status:'pr
    if(req.method==='GET'&&asset){
     res.writeHead(200,{'Content-Type':asset.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"});
     return res.end(asset.body);
+   }
+   if(/^\/trips\/[a-f0-9-]{36}\/proposals\/[a-f0-9-]{36}\/(?:route-review|route-approve|approve)$/.test(req.url??'')){
+    const p=resolvePrincipal(req),entry=ownerHandlers.get(p?.id);
+    if(!entry||!p.roles.includes('traveler')){
+     res.writeHead(p?404:401,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(JSON.stringify({error:'NOT_FOUND'}));
+    }
+    req.headers.authorization='Bearer '+entry.token;
+    return entry.listener(req,res);
    }
    return handler(req,res);
   });
