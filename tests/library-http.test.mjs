@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
+import http from 'node:http';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import {createLibraryFixture} from '../server/library-fixture.mjs';
-async function setup(t){
- const f=createLibraryFixture();
+async function setup(t,options){
+ const f=createLibraryFixture(options);
  f.server.listen(0,'127.0.0.1');await once(f.server,'listening');
  t.after(async()=>{await new Promise(r=>f.server.close(r));f.cleanup()});
  const base='http://127.0.0.1:'+f.server.address().port;
@@ -133,4 +134,52 @@ test('authenticated priority report re-evaluates candidates after staging and ap
  assert.equal((await h.req('editor','/library/priorities')).items[0].action,'review_pending_draft');
  await h.req('approver','/library/drafts/'+d.id+'/decision',{decision:'approve',reason:'source_verified'});
  const b=await h.req('editor','/library/priorities');assert.equal(b.items[0].action,'recheck_observation');assert.equal(b.items[0].canStage,false);
+});
+
+function streamingRequest(h,who,path){
+ let request;
+ const result=new Promise((resolve,reject)=>{
+  request=http.request({host:'127.0.0.1',port:h.server.address().port,path,method:'POST',headers:{Authorization:'Bearer '+h.accounts[who].token,'Content-Type':'application/json'}},res=>{
+   const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve({status:res.statusCode,data:JSON.parse(Buffer.concat(chunks).toString())}));res.on('error',reject);
+  });
+  request.on('error',reject);
+ });
+ result.catch(()=>{});
+ return {request,result};
+}
+test('administrative request rejects cross-site authority, oversized and invalid UTF-8 bodies',async t=>{
+ const h=await setup(t);
+ await h.req('editor','/library/quality',undefined,403,{'Sec-Fetch-Site':'cross-site'});
+ await h.req('editor','/library/quality',undefined,403,{'Sec-Fetch-Site':'same-site'});
+ await h.req('editor','/library/quality',undefined,401,{Authorization:'Bearer invalid'});
+ const base='http://127.0.0.1:'+h.server.address().port;
+ const headers={Authorization:'Bearer '+h.accounts.editor.token,'Content-Type':'application/json'};
+ const large=await fetch(base+'/library/drafts',{method:'POST',headers,body:' '.repeat(65537)});
+ assert.equal(large.status,413);assert.equal((await large.json()).error,'LIBRARY_BODY_TOO_LARGE');
+ const invalid=await fetch(base+'/library/drafts',{method:'POST',headers,body:Buffer.from([0x7b,0xff,0x7d])});
+ assert.equal(invalid.status,400);await invalid.json();
+ const compressed=await fetch(base+'/library/drafts',{method:'POST',headers:{...headers,'Content-Encoding':'gzip'},body:'{}'});
+ assert.equal(compressed.status,400);await compressed.json();
+ assert.equal((await h.req('editor','/library/drafts')).items.length,0);
+});
+test('absolute deadline and active body limit fail closed; no pending write remains',async t=>{
+ const h=await setup(t,{bodyTimeoutMs:500,maxActiveBodies:1});
+ const started=once(h.server,'request'),first=streamingRequest(h,'editor','/library/drafts');
+ first.request.write('{');await started;
+ try{
+  const rejected=await h.req('editor','/library/drafts',h.batch('busy'),429);
+  assert.equal(rejected.error,'LIBRARY_BODY_BUSY');
+  const timed=await first.result;assert.equal(timed.status,408);assert.equal(timed.data.error,'LIBRARY_BODY_TIMEOUT');
+ }finally{first.request.destroy()}
+ assert.equal((await h.req('editor','/library/drafts')).items.length,0);
+ const accepted=await h.req('editor','/library/drafts',h.batch('after-timeout'),201);assert.equal(accepted.status,'pending');
+});
+test('session disabled while request body is streaming cannot stage a draft',async t=>{
+ const h=await setup(t,{bodyTimeoutMs:3000});
+ const started=once(h.server,'request'),stream=streamingRequest(h,'editor','/library/drafts');
+ const raw=JSON.stringify(h.batch('revoked-during-request'));
+ stream.request.write(raw.slice(0,1));await started;
+ h.disable('editor');stream.request.end(raw.slice(1));
+ try{const r=await stream.result;assert.equal(r.status,401)}finally{stream.request.destroy()}
+ assert.equal((await h.req('approver','/library/drafts')).items.length,0);
 });
