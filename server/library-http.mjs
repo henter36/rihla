@@ -91,7 +91,7 @@ export function createLibraryHandler({index,ledger,review,resolvePrincipal}={}){
    if(c==='LIBRARY_SESSION_EXPIRED')return reply(res,401,{error:'UNAUTHORIZED'});
    if(typeof c==='string'&&(/_FORBIDDEN$/.test(c)||c==='INDEX_SELF_APPROVAL_FORBIDDEN'))return reply(res,403,{error:'FORBIDDEN'});
    if(typeof c==='string'&&(/^LIBRARY_BODY_INVALID$|^(INDEX|IMAGE|RECOMMENDATION)_[A-Z_]*INVALID$/.test(c)))return reply(res,400,{error:c});
-   if(typeof c==='string'&&/^(INDEX|IMAGE|RECOMMENDATION)_[A-Z_]*(STALE|CONFLICT|REQUIRED|UNAVAILABLE|DUPLICATE|EXPIRED|PENDING|CAPACITY|ALREADY_EXISTS|ALREADY_LINKED|NOT_AUTHORIZED)$/.test(c))return reply(res,409,{error:c});
+   if(typeof c==='string'&&/^(INDEX|IMAGE|RECOMMENDATION)_[A-Z_]*(STALE|CONFLICT|REQUIRED|UNAVAILABLE|DUPLICATE|EXPIRED|PENDING|CAPACITY|ALREADY_EXISTS|ALREADY_LINKED|NOT_AUTHORIZED|EXCLUDED)$/.test(c))return reply(res,409,{error:c});
    return reply(res,503,{error:'LIBRARY_UNAVAILABLE'});
   }
  };
