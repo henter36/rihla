@@ -1,3 +1,4 @@
+import LocationCapture from './LocationCapture';
 import React,{useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,StyleSheet,Text,View} from 'react-native';
 const {initializeActive,activeWindow,stopRows,changeHistory,toggleSkip,reorder,buildActive,activeApproval}=require('./active-form.cjs');
@@ -37,10 +38,10 @@ export default function ActiveWorkspace({request,base,day,revision,fixture,onSav
  <Heading>الزيارات المكتملة</Heading><Text style={s.text}>أكد ما أنهيته فعلًا بالترتيب. الوقت المخطط ليس دليل حضور.</Text>
  {template.activities.map((a,i)=><View key={a.id} style={s.item}><Text style={s.title}>{time(a.start)} — {a.title}</Text><Text style={s.text}>{a.protected?'موعد محمي · ':''}{i<form.completedCount?'مكتمل بإبلاغ المسافر':form.skipIds.includes(a.id)?'مقترح تجاوزه':'متبقٍ'}</Text>{i===form.completedCount&&!a.completed&&a.start+a.duration<=(c?.minute??-1)&&<Btn title="أؤكد اكتمال هذه الزيارة" disabled={locked} onPress={()=>update(f=>changeHistory(template,f,i+1))}/>}</View>)}
  {form.completedCount>template.completedIds.length&&<Btn title="تراجع عن آخر إبلاغ (قبل الحفظ)" disabled={locked} onPress={()=>update(f=>changeHistory(template,f,f.completedCount-1))}/>}
- <Heading>نقطة انطلاقك الحالية</Heading><Field label="معرّف المكان Place ID الذي تحققت منه" value={form.currentId} disabled={locked} onChangeText={x=>update(f=>({...f,currentId:x,capturedAt:null}))}/>
- {fixture&&<Btn title="استخدم محطة الاختبار الحالية" disabled={locked} onPress={()=>update(f=>({...f,currentId:'fixture-station',capturedAt:null}))}/>}
- <Text style={s.text}>لا GPS تلقائي. ستُرسل هذه النقطة إلى مزود المسارات فقط عند طلب المعاينة. لا ترسل عنوانًا خاصًا أو بيانات حقيقية في الاختبار.</Text>
- <Btn title={form.capturedAt?'أعد تأكيد نقطة الانطلاق':'أؤكد نقطة الانطلاق الآن'} selected={!!form.capturedAt&&now-Date.parse(form.capturedAt)<=600000} disabled={locked||!validId(form.currentId)} onPress={()=>update(f=>({...f,capturedAt:new Date().toISOString()}))}/>
+ <Heading>نقطة انطلاقك الحالية</Heading><Field label="معرّف المكان Place ID الذي تحققت منه" value={form.currentId} disabled={locked} onChangeText={x=>update(f=>({...f,currentId:x,currentFix:null,capturedAt:null}))}/>
+ {fixture&&<Btn title="استخدم محطة الاختبار الحالية" disabled={locked} onPress={()=>update(f=>({...f,currentId:'fixture-station',currentFix:null,capturedAt:null}))}/>}
+ <LocationCapture purpose="active" fixture={fixture} disabled={locked} Button={Btn} onCapture={fix=>setForm(f=>({...f,currentId:'',currentFix:fix,capturedAt:null}))} onInvalidate={()=>{setForm(f=>f?({...f,currentFix:null,capturedAt:null}):f);clear()}}/>{form.currentFix&&<Text style={s.text}>قراءة {form.currentFix.fixture?'اصطناعية':'من الجهاز'} · دقة مقدرة {form.currentFix.accuracyMeters} متر · صلاحية دقيقتين من الالتقاط</Text>}<Text style={s.text}>يمكنك تحديد محطة يدويًا عند رفض الإذن أو ضعف الدقة. لن تُرسل النقطة إلى مزود المسار إلا بعد تأكيدها وطلب المعاينة؛ لا حفظ أو تتبع.</Text>
+ <Btn title={form.capturedAt?'أعد تأكيد نقطة الانطلاق':'أؤكد نقطة الانطلاق الآن'} selected={!!form.capturedAt&&now-Date.parse(form.capturedAt)<=600000} disabled={locked||(!form.currentFix&&!validId(form.currentId))||!!form.currentFix&&now-Date.parse(form.currentFix.capturedAt)>120000} onPress={()=>update(f=>({...f,capturedAt:f.currentFix?f.currentFix.capturedAt:new Date().toISOString()}))}/>
  <Field label="وقت الاستعداد للانطلاق HH:MM بتوقيت الوجهة" value={form.ready} disabled={locked} onChangeText={x=>update(f=>({...f,ready:x}))}/>
  <Heading>الأنشطة المرنة المتبقية</Heading>{template.activities.slice(form.completedCount).filter(a=>!a.protected).map(a=><Btn key={a.id} title={(form.skipIds.includes(a.id)?'أعد إدراج: ':'اقترح تجاوز: ')+a.title} selected={form.skipIds.includes(a.id)} disabled={locked} onPress={()=>update(f=>toggleSkip(template,f,a.id))}/>)}
  <Text style={s.text}>التجاوز هنا اقتراح فقط. لا يُحفظ إلا بعد مراجعة المسار وقبول القائمة صراحة.</Text>

@@ -1,4 +1,5 @@
-// Active-day form: no GPS, no automatic provider call, no storage.
+// Active-day form: explicit foreground fix or manual place, no storage.
+const {activeOrigin}=require('./location-policy.cjs');
 const {localClock,parseTime}=require('./trip-presentation.cjs');
 const MIN=60000;
 const id=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(s);
@@ -13,7 +14,7 @@ function initializeActive(template,day,now=Date.now()){
  const ids=template.completedIds;
  if(!Array.isArray(ids)||ids.some((x,i)=>template.activities[i]?.id!==x))fail('سجل الزيارات المكتملة يحتاج مراجعة');
  const c=localClock(day.zone,now),ready=Math.min(day.end-1,c.minute+5);
- return {completedCount:ids.length,skipIds:[],order:null,ready:time(ready),currentId:'',capturedAt:null,stops:{}};
+ return {completedCount:ids.length,skipIds:[],order:null,ready:time(ready),currentId:'',currentFix:null,capturedAt:null,stops:{}};
 }
 function remaining(t,f){
  const all=t.activities.slice(f.completedCount).filter(a=>!f.skipIds.includes(a.id));
@@ -42,15 +43,17 @@ function buildActive(t,day,f,now=Date.now()){
  if(!activeWindow(day,now)||!Number.isSafeInteger(t.baseRevision)||t.dayId!==day.id)fail('اليوم أو الإصدار غير صالح');
  const c=localClock(day.zone,now),readyAt=parseTime(f.ready);
  if(readyAt===null||readyAt<=c.minute||readyAt>=day.end)fail('حدد وقت استعداد لاحقًا للوقت الحالي وقبل نهاية اليوم');
- if(!id(f.currentId)||!f.capturedAt||!Number.isFinite(Date.parse(f.capturedAt))||Date.parse(f.capturedAt)>now||now-Date.parse(f.capturedAt)>10*MIN)fail('أكد نقطة الانطلاق مجددًا؛ مدة صلاحيتها عشر دقائق');
+ if((!f.currentFix&&!id(f.currentId))||!f.capturedAt||!Number.isFinite(Date.parse(f.capturedAt))||Date.parse(f.capturedAt)>now||now-Date.parse(f.capturedAt)>10*MIN)fail('أكد نقطة الانطلاق مجددًا؛ مدة صلاحيتها عشر دقائق');
  if(!Number.isInteger(f.completedCount)||f.completedCount<t.completedIds.length||f.completedCount>t.activities.length||t.activities.slice(0,f.completedCount).some(a=>a.start+a.duration>c.minute)||t.activities.slice(f.completedCount).some(a=>a.completed))fail('راجع الزيارات المكتملة');
  if(!Array.isArray(f.skipIds)||new Set(f.skipIds).size!==f.skipIds.length||f.skipIds.some(k=>!t.activities.slice(f.completedCount).some(a=>a.id===k&&!a.protected&&!a.completed)))fail('لا يمكن تجاوز موعد محمي');
+ const current=f.currentFix?activeOrigin(f.currentFix,now):{placeId:f.currentId,confirmed:true};
+ if(f.currentFix&&f.capturedAt!==f.currentFix.capturedAt)fail('أكد قراءة الموقع الحالية دون تغيير وقت الالتقاط');
  const stops=stopRows(t,f).map(row=>{
   const s=f.stops[row.activityId];
   if(!s?.confirmed||!id(s.placeId)||!['walk','transit'].includes(s.mode))fail('أكد جميع المحطات والوسائل، بما فيها العودة');
   return {activityId:row.activityId,label:row.label,mode:s.mode,endpoint:{placeId:s.placeId,confirmed:true}};
  });
- return {baseRevision:t.baseRevision,dayId:t.dayId,capturedAt:f.capturedAt,readyAt,current:{placeId:f.currentId,confirmed:true},completedIds:t.activities.slice(0,f.completedCount).map(a=>a.id),skipIds:[...f.skipIds],...(f.order===null?{}:{order:[...f.order]}),stops};
+ return {baseRevision:t.baseRevision,dayId:t.dayId,capturedAt:f.capturedAt,readyAt,current,completedIds:t.activities.slice(0,f.completedCount).map(a=>a.id),skipIds:[...f.skipIds],...(f.order===null?{}:{order:[...f.order]}),stops};
 }
 function activeApproval(t,review,accepted,now=Date.now()){
  if(!review||review.status!=='active_replan_ready'||review.canApprove!==true||review.baseRevision!==t.baseRevision||review.dayId!==t.dayId||typeof review.reviewId!=='string'||!Number.isFinite(Date.parse(review.expiresAt))||Date.parse(review.expiresAt)<=now||accepted!==true)fail('راجع التعديل وقائمة التجاوز ووقت الصلاحية');
