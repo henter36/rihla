@@ -110,7 +110,9 @@ export function placeFlexible(card,days){
  if(!c||!['range','weekly','daily'].includes(c.type)||!c.eligibleDates.length||!c.visitMinutes||!c.openingStart||!c.openingEnd||c.exceptionCheckPending||c.warnings.includes('SCHEDULE_TEXT_UNCERTAIN'))return false;
  const candidates=days.filter(d=>c.eligibleDates.includes(d.date)).sort((a,b)=>a.activities.reduce((n,x)=>n+x.duration,0)-b.activities.reduce((n,x)=>n+x.duration,0)||a.date.localeCompare(b.date));
  for(const d of candidates){
-  const earliest=Math.max(d.start,minute(c.openingStart)),latest=Math.min(d.end,minute(c.openingEnd));
+  const window=c.dateWindows?.[d.date];
+  if(c.dateWindows&&!window)continue;
+  const earliest=Math.max(d.start,minute(window?.start??c.openingStart)),latest=Math.min(d.end,minute(window?.end??c.openingEnd));
   let start=earliest;
   for(const a of [...d.activities].sort((a,b)=>a.start-b.start)){
    if(start+c.visitMinutes<=a.start)break;

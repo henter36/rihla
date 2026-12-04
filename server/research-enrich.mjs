@@ -1,0 +1,92 @@
+import { discover } from './providers.mjs';
+import { evidenceSegments, normalizeActivities, buildPreview, planningInput, verificationQueue } from './research-plan.mjs';
+import { extractLocal } from './research-local.mjs';
+import { iso, minute } from './research-calendar.mjs';
+import { research, assert } from './validate.mjs';
+const clean=s=>typeof s==='string'?s.trim().replace(/\s+/g,' '):'';
+const key=c=>clean(c.name).normalize('NFKC').toLowerCase()+'|'+clean(c.place).normalize('NFKC').toLowerCase();
+const safeCode=e=>typeof e?.code==='string'&&/^[A-Z_]{1,60}$/.test(e.code)?e.code:'REVIEW_FAILED';
+
+// Fresh cited web-search observations are not proof of organizer authority.
+export function parseReview(report,cards,input){
+ const findings=[],rejected=[];
+ for(const seg of evidenceSegments(report)){
+  const header=seg.excerpt.split(/\r?\n/,1)[0];
+  const m=/^\s*(?:\*\*)?\d{1,2}[.)]\s+(activity-\d+)\s+—\s+(.+?)\s+—\s+(.+?)\s+—\s+(\d{4}-\d{2}-\d{2})\s+—\s+(OPEN\s+([0-2]\d:[0-5]\d)\s*[-–—]\s*([0-2]\d:[0-5]\d)|CLOSED|UNKNOWN)(?=\s|$|[.(])/i.exec(header);
+  if(!m){rejected.push({id:seg.id,reason:'INVALID_REVIEW_HEADER'});continue;}
+  const card=cards.find(c=>c.id===m[1]);
+  if(!card||clean(card.name)!==clean(m[2])||clean(card.place)!==clean(m[3])){rejected.push({id:seg.id,reason:'IDENTITY_MISMATCH'});continue;}
+  const date=m[4];
+  if(!iso(date)||date<input.startDate||date>input.endDate){rejected.push({id:seg.id,reason:'DATE_OUTSIDE_TRIP'});continue;}
+  const state=m[5].toUpperCase().startsWith('OPEN')?'open':m[5].toLowerCase();
+  if(state==='open'&&(minute(m[6])===null||minute(m[7])===null||minute(m[7])<=minute(m[6]))){rejected.push({id:seg.id,reason:'INVALID_OPENING_HOURS'});continue;}
+  findings.push({activityId:card.id,date,state,start:state==='open'?m[6]:null,end:state==='open'?m[7]:null,sources:seg.sources??[{url:seg.url,title:seg.title}],evidence:seg.excerpt,status:'source_review_candidate'});
+ }
+ return {findings,rejected};
+}
+export function applyReview(cards,findings){
+ const reviewed=[],planningCards=[];
+ for(const c of cards){
+  const observations=findings.filter(f=>f.activityId===c.id);
+  const dates=[...new Set(observations.map(f=>f.date))].sort();
+  const windows={},closed=[],conflicts=[],unresolved=[];
+  for(const d of dates){
+   const f=observations.filter(x=>x.date===d),states=new Set(f.map(x=>x.state)),open=f.filter(x=>x.state==='open');
+   const signatures=new Set(open.map(x=>x.start+'|'+x.end));
+   if(states.size>1||signatures.size>1||(c.calendar?.excludedDates?.includes(d)&&open.length)){conflicts.push(d);continue;}
+   if(states.has('closed')){closed.push(d);continue;}
+   if(states.has('unknown')){unresolved.push(d);continue;}
+   if(open.length)windows[d]={start:open[0].start,end:open[0].end};
+  }
+  const excludedDates=[...new Set([...(c.calendar?.excludedDates??[]),...closed])].sort();
+  const eligibleDates=Object.keys(windows).filter(d=>!excludedDates.includes(d)&&!conflicts.includes(d));
+  const sourceReview={status:conflicts.length?'conflicting_evidence':eligibleDates.length?'review_candidate':closed.length?'closure_reported':'unresolved',observations,eligibleDates,excludedDates,conflicts,unresolved,independentOrganizerConfirmation:false};
+  reviewed.push({...c,sourceReview});
+  if(!eligibleDates.length||!c.calendar?.visitMinutes)continue;
+  const original=c.calendar;
+  // A candidate day outside an explicitly stated event season is conflicting.
+  const allowed=eligibleDates.filter(d=>(!original.dateFrom||d>=original.dateFrom)&&(!original.dateTo||d<=original.dateTo));
+  if(!allowed.length)continue;
+  if(original.type==='fixed'){
+   const w=windows[c.date];if(!allowed.includes(c.date)||!w||w.start!==c.start||w.end!==c.end)continue;
+   planningCards.push({...c,calendar:{...original,eligibleDates:allowed,excludedDates,exceptionCheckPending:false,warnings:[]}});continue;
+  }
+  if(!['range','weekly','daily'].includes(original.type))continue;
+  const first=windows[allowed[0]];
+  planningCards.push({...c,calendar:{...original,eligibleDates:allowed,excludedDates,openingStart:first.start,openingEnd:first.end,dateWindows:Object.fromEntries(allowed.map(d=>[d,windows[d]])),exceptionCheckPending:false,warnings:[]}});
+ }
+ return {reviewed,planningCards};
+}
+export async function enrichResearch(body,baseline,{env=process.env,fetcher=fetch,store,discoverer=discover}={}){
+ const input=research(body),p=planningInput(body.planning);
+ assert(p,'المراجعة تتطلب إعدادات المعاينة');
+ assert((Date.parse(input.endDate)-Date.parse(input.startDate))/86400000<45,'مدة الرحلة لا تتجاوز 45 يومًا');
+ assert(Array.isArray(baseline?.cards)&&baseline.cards.length<=12,'مرشحات البحث غير صالحة');
+ const cards=baseline.cards,attempts=[],errors=[];
+ let findings=[],reviewRejected=[],supplemental=[];
+ if(cards.length){
+  attempts.push({stage:'review',maxToolCalls:8,maxOutputTokens:12000,status:'started'});
+  try{
+   const r=await discoverer({destination:input.destination,startDate:input.startDate,endDate:input.endDate,candidates:cards.map(c=>({id:c.id,name:c.name,place:c.place,sourceHints:c.sources?.map(x=>x.url).slice(0,4),fields:['date','hours','closure','price','booking']}))},{env,fetcher,profile:'review'});
+   ({findings,rejected:reviewRejected}=parseReview(r,cards,input));
+   Object.assign(attempts.at(-1),{status:'completed',searchCalls:r.searchCalls,usage:r.usage??null});
+   store?.rememberSources(input.destination,r.sources,r.checkedAt);
+  }catch(e){attempts.at(-1).status='failed';errors.push({stage:'review',code:safeCode(e)});}
+ }
+ const {reviewed,planningCards}=applyReview(cards,findings);
+ const preview=buildPreview(planningCards,input,p);
+ preview.unscheduled.push(...reviewed.filter(c=>!planningCards.some(x=>x.id===c.id)).map(c=>({id:c.id,reason:c.sourceReview.status==='conflicting_evidence'?'CONFLICTING_SOURCE_EVIDENCE':'REVIEW_WINDOW_OR_DURATION_MISSING'})));
+ preview.notes.push('المراجعة الثانية استشهادات بحث جديدة، لا تحقق مستقل من محتوى صفحة المنظم؛ البرنامج غير قابل للاعتماد.');
+ // At most one additional discovery, only after a completed review, or when no baseline candidates exist.
+ if(preview.coverage.emptyDays.length&&(!cards.length||attempts[0]?.status==='completed')){
+  attempts.push({stage:'supplement',maxToolCalls:6,maxOutputTokens:10000,status:'started'});
+  try{
+   const r=await discoverer({...input,uncoveredDates:preview.coverage.emptyDays,excludedNames:cards.map(c=>c.name)},{env,fetcher,profile:'supplement'});
+   const segments=evidenceSegments(r),raw=extractLocal(segments),result=normalizeActivities(raw,segments,input),seen=new Set(cards.map(key));
+   supplemental=result.cards.filter(c=>{const k=key(c);if(seen.has(k))return false;seen.add(k);return true;}).slice(0,6).map((c,i)=>({...c,id:'supplement-'+(i+1),sourceReview:{status:'not_reviewed',independentOrganizerConfirmation:false}}));
+   Object.assign(attempts.at(-1),{status:'completed',searchCalls:r.searchCalls,usage:r.usage??null,unparsedBlocks:raw.unparsed.length});
+   store?.rememberSources(input.destination,r.sources,r.checkedAt);
+  }catch(e){attempts.at(-1).status='failed';errors.push({stage:'supplement',code:safeCode(e)});}
+ }
+ return {status:'enriched_candidates',canApprove:false,cards:reviewed,supplementalCandidates:supplemental,preview,verificationQueue:verificationQueue([...reviewed,...supplemental],preview),reviewRejected,reviewEvidenceCount:findings.length,attempts,errors,budget:{maxAdditionalRequests:2,maxAdditionalToolCalls:14,maxAdditionalOutputTokens:22000,notFinancialCap:true},note:'مراجعة مصدر ثانية عبر البحث، وليست إثباتًا مباشرًا من المنظم. الأسعار والحجوزات لا تعتمد آليًا؛ الأنشطة التكميلية تحتاج مراجعة لاحقة.'};
+}
