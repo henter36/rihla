@@ -122,3 +122,15 @@ test('picker endpoints expose only live permitted options and confirmed scoped e
  await h.req('evidenceApprover','/library/evidence/'+e.id+'/revoke',{});
  assert.deepEqual((await h.req('editor','/library/evidenceoptions',filter)).items,[]);
 });
+
+test('authenticated priority report re-evaluates candidates after staging and approval',async t=>{
+ const h=await setup(t);
+ await h.req('support','/library/priorities',undefined,404);
+ await h.req('imageEditor','/library/priorities',undefined,403);
+ const a=await h.req('editor','/library/priorities');
+ assert.equal(a.items.length,1);assert.equal(a.items[0].action,'prepare_new_draft');assert.equal(a.items[0].canApprove,false);
+ const d=await h.req('editor','/library/recommendations',{publicId:a.items[0].id},201);
+ assert.equal((await h.req('editor','/library/priorities')).items[0].action,'review_pending_draft');
+ await h.req('approver','/library/drafts/'+d.id+'/decision',{decision:'approve',reason:'source_verified'});
+ const b=await h.req('editor','/library/priorities');assert.equal(b.items[0].action,'recheck_observation');assert.equal(b.items[0].canStage,false);
+});
