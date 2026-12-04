@@ -399,7 +399,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     });
     const count=sql=>Number(db.prepare(sql).get().n);
     const workflow={pendingDrafts:count('SELECT COUNT(*) AS n FROM public_index_drafts'),pendingIdentityLinks:count('SELECT COUNT(*) AS n FROM public_identity_requests'),pendingExclusions:count('SELECT COUNT(*) AS n FROM public_exclusion_requests'),pendingEvidence:count("SELECT COUNT(*) AS n FROM public_badge_evidence WHERE status='pending'"),pendingBadges:count("SELECT COUNT(*) AS n FROM public_index_badges WHERE status='pending'")};
-    const rejectionReasons=db.prepare("SELECT reason,COUNT(*) AS count FROM public_index_review_audit WHERE action='rejected' GROUP BY reason ORDER BY count DESC,reason").all();
+    const rejectionReasons=db.prepare("SELECT reason,COUNT(*) AS count FROM public_index_review_audit WHERE action='rejected' GROUP BY reason ORDER BY count DESC,reason").all().map(r=>({reason:r.reason,count:r.count}));
     // Only aggregate workflow counts and licensed public metadata leave the
     // index, not evidence references, staff IDs, image URLs or private trips.
     return diagnoseLibrary({now,items,policies:[...policies.values()].filter(p=>p.until>now).map(p=>({id:p.id,host:p.host,until:p.until})),imageCoverage:coverage.configured,workflow,rejectionReasons});
