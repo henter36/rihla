@@ -1,8 +1,9 @@
 import https from 'node:https';
 import { lookup } from 'node:dns/promises';
 import { createHash } from 'node:crypto';
+import { htmlTextBlocks,pdfTextBlocks,findTextEvidence } from './research-source-text.mjs';
 
-const MAX_BYTES=1024*1024,MAX_PAGES=12;
+const MAX_BYTES=1024*1024,MAX_PDF_BYTES=5*1024*1024,MAX_PAGES=12;
 const clean=s=>typeof s==='string'?s.trim().replace(/\s+/g,' '):'';
 const norm=s=>clean(s).normalize('NFKC').toLocaleLowerCase('en');
 const types=n=>Array.isArray(n?.['@type'])?n['@type']:[n?.['@type']];
@@ -41,15 +42,17 @@ export async function fetchPublicPage(url,{hosts,timeoutMs=12000}={}){
   const req=https.request(u,{method:'GET',family:4,agent:false,signal,lookup:(hostname,options,cb)=>{
    if(hostname!==u.hostname)return cb(coded('HOST_MISMATCH'));
    if(options?.all)return cb(null,[{address,family:4}]);cb(null,address,4);
-  },headers:{Accept:'text/html,application/xhtml+xml','Accept-Encoding':'identity','User-Agent':'RIHLA-Research/0.1 (source review)'}},res=>{
+  },headers:{Accept:'text/html,application/xhtml+xml,application/pdf','Accept-Encoding':'identity','User-Agent':'RIHLA-Research/0.1 (source review)'}},res=>{
    if(res.statusCode!==200){res.destroy();return reject(coded(res.statusCode>=300&&res.statusCode<400?'REDIRECT_NOT_FOLLOWED':'HTTP_NON_200'));}
    const contentType=String(res.headers['content-type']??'').toLowerCase();
-   if(!/^(text\/html|application\/xhtml\+xml)(?:;|$)/.test(contentType)){res.destroy();return reject(coded('UNSUPPORTED_CONTENT_TYPE'));}
+   const pdf=/^application\/pdf(?:;|$)/.test(contentType);
+   if(!pdf&&!/^(text\/html|application\/xhtml\+xml)(?:;|$)/.test(contentType)){res.destroy();return reject(coded('UNSUPPORTED_CONTENT_TYPE'));}
+   const limit=pdf?MAX_PDF_BYTES:MAX_BYTES;
    if(res.headers['content-encoding']&&res.headers['content-encoding']!=='identity'){res.destroy();return reject(coded('UNSUPPORTED_ENCODING'));}
    let size=0;const chunks=[];
-   res.on('data',c=>{size+=c.length;if(size>MAX_BYTES){res.destroy(coded('PAGE_TOO_LARGE'));return;}chunks.push(c);});
+   res.on('data',c=>{size+=c.length;if(size>limit){res.destroy(coded('PAGE_TOO_LARGE'));return;}chunks.push(c);});
    res.on('error',reject);
-   res.on('end',()=>resolve({url:target,html:Buffer.concat(chunks).toString('utf8'),retrievedAt:new Date().toISOString()}));
+   res.on('end',()=>{const bytes=Buffer.concat(chunks);resolve({url:target,format:pdf?'pdf':'html',bytes,...(pdf?{}:{html:bytes.toString('utf8')}),retrievedAt:new Date().toISOString()});});
   });
   req.on('error',reject);req.end();
  });
@@ -117,9 +120,13 @@ export async function inspectSources(saved,{hosts,fetchPage=fetchPublicPage,maxP
   requests++;
   try{
    const page=await fetchPage(url,{hosts,timeoutMs:Math.min(12000,remaining)});
-   if(page.url!==url||typeof page.html!=='string'||page.html.length>MAX_BYTES)throw coded('INVALID_PAGE_RESULT');
-   pages.push({url,retrievedAt:page.retrievedAt,sha256:sha(page.html),status:'retrieved',activities:[...related.values()].map(c=>({activityId:c.id,...inspectPage(page,c,input,zone)}))});
+   if(page.url!==url)throw coded('INVALID_PAGE_RESULT');
+   const pdf=page.format==='pdf';
+   if(pdf?(!Buffer.isBuffer(page.bytes)||page.bytes.length>MAX_PDF_BYTES):(typeof page.html!=='string'||Buffer.byteLength(page.html)>MAX_BYTES))throw coded('INVALID_PAGE_RESULT');
+   const timeLeft=deadlineMs-(Date.now()-started);
+   const extracted=pdf?(timeLeft>0?pdfTextBlocks(page.bytes,{timeoutMs:timeLeft}):{status:'parse_budget_exhausted',format:'pdf',blocks:[]}):htmlTextBlocks(page.html);
+   pages.push({url,format:pdf?'pdf':'html',retrievedAt:page.retrievedAt,sha256:sha(page.bytes??page.html),status:'retrieved',textExtraction:{status:extracted.status,pageLimit:extracted.pageLimit??null,truncated:extracted.truncated??false,blocks:extracted.blocks.length},activities:[...related.values()].map(c=>({activityId:c.id,...(pdf?{status:'pdf_text_only',matchedEvents:[]}:inspectPage(page,c,input,zone)),textEvidence:findTextEvidence(extracted,c)}))});
   }catch(e){pages.push({url,status:'unavailable',reason:typeof e?.code==='string'&&/^[A-Z_]{1,50}$/.test(e.code)?e.code:'FETCH_FAILED'});}
  }
- return {status:'direct_source_inspection',providerRequests:0,sourceRequests:requests,canApprove:false,pages,skipped,summary:{retrieved:pages.filter(p=>p.status==='retrieved').length,matchedActivities:[...new Set(pages.flatMap(p=>(p.activities??[]).filter(a=>a.status==='structured_event_matched').map(a=>a.activityId)))].length},note:'جلب مباشر لصفحات HTML المسموح بها، وليس إثبات سلطة المنظم أو ضمان الحجز. PDF والصفحات غير المنظمة والإحالات تحتاج مراجعة منفصلة. لا تعديل للبرنامج.'};
+ return {status:'direct_source_inspection',providerRequests:0,sourceRequests:requests,canApprove:false,pages,skipped,summary:{retrieved:pages.filter(p=>p.status==='retrieved').length,matchedActivities:[...new Set(pages.flatMap(p=>(p.activities??[]).filter(a=>a.status==='structured_event_matched').map(a=>a.activityId)))].length,textEvidenceActivities:[...new Set(pages.flatMap(p=>(p.activities??[]).filter(a=>a.textEvidence?.status==='text_evidence_found').map(a=>a.activityId)))].length,pdfRetrieved:pages.filter(p=>p.status==='retrieved'&&p.format==='pdf').length,pdfParsed:pages.filter(p=>p.format==='pdf'&&p.textExtraction?.status==='text_extracted').length},note:'جلب HTML وPDF من النطاقات المسموح بها. أدلة النص والجداول مرشحات مراجعة وليست مواعيد مؤكدة. PDF النصي يحتاج Poppler محليًا؛ الصور والإحالات لا تعالج. لا تعديل للبرنامج.'};
 }
