@@ -52,6 +52,8 @@ jobs:
           npm --prefix mobile ci --no-audit --no-fund
       - name: Core and server tests
         run: npm test
+      - name: Local library browser acceptance (synthetic data)
+        run: node scripts/library-browser-acceptance.mjs
       - name: Bundle iOS and Android (not native device builds)
         working-directory: mobile
         run: |
