@@ -384,6 +384,27 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
   },
   // For a trusted planner that has resolved an exact licensed identity.
   // Unknown is not an assertion of safety or eligibility.
+  listCatalog(principal,input={}){
+   const permitted=['library_editor','library_approver','evidence_editor','evidence_approver','image_editor','image_approver'].some(r=>libraryRole(principal,r));
+   if(!permitted)throw fail('INDEX_REVIEW_FORBIDDEN');
+   if(!only(input,['query','destination','kind','status','offset','limit'])||input.query!==undefined&&!text(input.query,160)||input.destination!==undefined&&!text(input.destination,200)||input.kind!==undefined&&!['venue','session'].includes(input.kind)||input.status!==undefined&&!['eligible','excluded','verified','unverified'].includes(input.status)||input.offset!==undefined&&(!Number.isInteger(input.offset)||input.offset<0||input.offset>MAX_ROWS)||input.limit!==undefined&&(!Number.isInteger(input.limit)||input.limit<1||input.limit>100))throw fail('INDEX_CATALOG_INPUT_INVALID');
+   const n=current(),offset=input.offset??0,limit=input.limit??25;
+   return transaction(()=>{
+    purge(n);
+    const rows=db.prepare('SELECT * FROM public_index_items ORDER BY destination,kind,id').all();
+    const found=[];
+    const query=input.query===undefined?null:norm(input.query);
+    for(const r of rows){
+     if(input.destination!==undefined&&r.destination!==norm(input.destination)||input.kind!==undefined&&r.kind!==input.kind)continue;
+     const b=JSON.parse(r.body);
+     if(query!==null&&![b.name,...(b.aliases??[]),b.city??'',b.country??'',r.destination].some(x=>norm(x).includes(query))&&r.id!==input.query&&groupOf(r.id)!==input.query)continue;
+     const suppressed=excluded(r,n),verified=verifiedBadge(r,n);
+     if(input.status==='eligible'&&suppressed||input.status==='excluded'&&!suppressed||input.status==='verified'&&!verified||input.status==='unverified'&&verified)continue;
+     found.push({id:r.id,kind:r.kind,name:b.name,destination:r.destination,canonicalId:groupOf(r.id),sourceUrl:b.sourceUrl,policyId:r.policy_id,checkedAt:b.checkedAt,expiresAt:new Date(r.expires_at).toISOString(),excluded:suppressed,verified,...(r.kind==='venue'?{city:b.city,country:b.country,aliases:b.aliases}:{venueId:b.venueId,date:b.date,zone:b.zone,start:b.start,end:b.end})});
+    }
+    return {items:found.slice(offset,offset+limit),total:found.length,offset,limit,nextOffset:offset+limit<found.length?offset+limit:null,availabilityConfirmed:false};
+   });
+  },
   qualityReport(principal){
    if(!libraryRole(principal,'library_editor')&&!libraryRole(principal,'library_approver'))throw fail('INDEX_REVIEW_FORBIDDEN');
    const now=current();
