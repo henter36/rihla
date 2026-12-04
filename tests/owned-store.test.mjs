@@ -77,3 +77,9 @@ test('missing identity and legacy ownership guessing are rejected without changi
  assert.throws(()=>h.open('account_A'),{code:'OWNED_STORE_LEGACY_MIGRATION_REQUIRED'});
  const restored=openStore(h.path);try{assert.equal(restored.get('legacy').id,'legacy')}finally{restored.close()}
 });
+
+test('legacy shared-token store cannot open the owner-scoped database',t=>{
+ const h=setup(t),a=h.open('account_A');a.create(trip('private'));
+ assert.throws(()=>openStore(h.path),{code:'LEGACY_STORE_OWNED_DATABASE_FORBIDDEN'});
+ const b=h.open('account_B');assert.equal(b.get('private'),null);assert.equal(a.get('private').id,'private');
+});
