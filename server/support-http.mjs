@@ -9,16 +9,17 @@ const statusFor=code=>{
  if(['SUPPORT_FORBIDDEN','SUPPORT_TRIP_NOT_FOUND'].includes(code))return 404;
  if(['SUPPORT_INPUT_INVALID','SUPPORT_STAFF_INVALID','SUPPORT_BODY_INVALID'].includes(code))return 400;
  if(['SUPPORT_CASE_ALREADY_OPEN','SUPPORT_CASE_NOT_ASSIGNABLE','SUPPORT_CASE_INACTIVE','SUPPORT_REPAIR_STALE','SUPPORT_REPAIR_PROTECTED','SUPPORT_REPAIR_BLOCKED','SUPPORT_REPAIR_UNAVAILABLE','SUPPORT_REPAIR_CAPACITY'].includes(code))return 409;
+ if(typeof code==='string'&&(/^(ROUTE_|TRANSIT_|OVERNIGHT_|PROTECTED_ACTIVITY_CHANGED|ACTIVE_DAY_REPLAN_REQUIRED|AMBIGUOUS_LOCAL_TIME|NONEXISTENT_LOCAL_TIME|INVALID_TIME_ZONE|LOCAL_TIME_INVALID)/.test(code)))return 409;
  return 503;
 };
 function reply(res,status,data){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
  res.end(JSON.stringify(data));
 }
-async function body(req){
+async function body(req,limit=8192){
  const chunks=[];let size=0;
  for await(const chunk of req){
-  size+=chunk.length;if(size>8192)throw fail('SUPPORT_BODY_INVALID');chunks.push(chunk);
+  size+=chunk.length;if(size>limit)throw fail('SUPPORT_BODY_INVALID');chunks.push(chunk);
  }
  try{
   const b=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
@@ -39,8 +40,8 @@ export function createSupportHandler({cases,resolvePrincipal}={}){
    const get=req.method==='GET',post=req.method==='POST';
    // Resolve again after consuming a body, since the session may have expired
    // or been disabled while it was being transmitted.
-   const readBody=async keys=>{
-    const b=await body(req);const live=resolvePrincipal(req);
+   const readBody=async (keys,limit)=>{
+    const b=await body(req,limit);const live=resolvePrincipal(req);
     if(!live||live.id!==principal.id)throw fail('SUPPORT_SESSION_EXPIRED');
     principal=live;if(!allowedKeys(b,keys))throw fail('SUPPORT_INPUT_INVALID');return b;
    };
@@ -50,8 +51,23 @@ export function createSupportHandler({cases,resolvePrincipal}={}){
     return reply(res,404,{error:'NOT_FOUND'});
    }
    const parts=path.split('/');
-   if(parts[2]!=='cases'||!caseId(parts[3])||parts.length>5)return reply(res,404,{error:'NOT_FOUND'});
+   if(parts[2]!=='cases'||!caseId(parts[3])||parts.length>6)return reply(res,404,{error:'NOT_FOUND'});
    const id=parts[3],action=parts[4];
+   if(parts.length===6){
+    const repairId=parts[5];if(!caseId(repairId))return reply(res,404,{error:'NOT_FOUND'});
+    if(action==='repair-route-review'){
+     if(get)return reply(res,200,cases.repairRouteTemplate(principal,id,repairId));
+     if(post){
+      const b=await readBody(['tripId','baseRevision','fingerprint','days'],262144);
+      const result=await cases.reviewRepairRoute(principal,id,repairId,b);
+      const live=resolvePrincipal(req);
+      if(!live||live.id!==principal.id||!roles(live,'traveler'))return reply(res,401,{error:'UNAUTHORIZED'});
+      return reply(res,result.canApprove?200:422,result);
+     }
+    }
+    if(action==='repair-approve'&&post){const b=await readBody(['reviewId','acceptRepair']);return reply(res,200,cases.approveRepair(principal,id,repairId,b))}
+    return reply(res,404,{error:'NOT_FOUND'});
+   }
    if(get&&!action){
     const c=cases.get(principal,id);return c?reply(res,200,c):reply(res,404,{error:'NOT_FOUND'});
    }
