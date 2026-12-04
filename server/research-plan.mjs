@@ -5,6 +5,7 @@ import { research, newTrip, assert, str, integer, obj } from './validate.mjs';
 import { normalizeCalendar, placeFlexible } from './research-calendar.mjs';
 import { extractLocal } from './research-local.mjs';
 import { evaluateCoverage } from './research-quality.mjs';
+import { activityPolicy } from './research-activity-preferences.mjs';
 
 const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
 const minute=s=>typeof s==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(s)?Number(s.slice(0,2))*60+Number(s.slice(3)):null;
@@ -72,27 +73,35 @@ export function planningInput(p){
  return {basePlace:p.basePlace,zone:p.zone,mode:p.mode,start:p.start,end:p.end};
 }
 
-export function buildPreview(cards,input,p){
+export function buildPreview(cards,input,p,{activityPreferences=input.activityPreferences,activityFacts=[]}={}){
  if(!p)return null;
  const n=daysBetween(input.startDate,input.endDate);
  assert(integer(n,1,45),'مدة المسودة من يوم إلى 45 يومًا');
  const days=Array.from({length:n},(_,i)=>({id:'d'+(i+1),date:new Date(Date.parse(input.startDate)+i*86400000).toISOString().slice(0,10),zone:p.zone,startPlace:p.basePlace,endPlace:p.basePlace,start:p.start,end:p.end,mode:p.mode,activities:[]}));
- const unscheduled=[],flexible=[];
+ const unscheduled=[],flexible=[],policy=activityPolicy(cards,activityPreferences,activityFacts);
  for(const c of [...cards].sort((a,b)=>(a.date??'').localeCompare(b.date??'')||(minute(a.start)??0)-(minute(b.start)??0))){
+  const decision=policy?.decisions.get(c.id);
+  if(decision&&!decision.eligible){unscheduled.push({id:c.id,reason:decision.reasons[0],preferenceReasons:decision.reasons});continue;}
   if(c.calendar&&['range','weekly','daily'].includes(c.calendar.type)){flexible.push(c);continue;}
   const d=days.find(y=>y.date===c.date),start=minute(c.start),end=minute(c.end);
   if(c.kind!=='event'||!d||start===null||end===null||end<=start||c.calendar?.exceptionCheckPending||c.calendar?.warnings.includes('SCHEDULE_TEXT_UNCERTAIN')){unscheduled.push({id:c.id,reason:'DATE_OR_TIME_UNCONFIRMED'});continue}
   if(start<d.start||end>d.end||d.activities.some(a=>a.start<end&&a.start+a.duration>start)){unscheduled.push({id:c.id,reason:'WINDOW_OR_OVERLAP'});continue}
+  const reason=policy?.dayReason(d,c,{start,duration:end-start});if(reason){unscheduled.push({id:c.id,reason});continue;}
   d.activities.push({id:c.id,title:c.name,place:c.place,start,duration:end-start,earliest:start,latest:end,fixed:true});
  }
- for(const c of flexible)if(!placeFlexible(c,days))unscheduled.push({id:c.id,reason:c.calendar.exceptionCheckPending?'EXCEPTIONS_REQUIRE_REVIEW':c.calendar.warnings[0]??'NO_FLEXIBLE_SLOT'});
+ if(policy)flexible.sort(policy.sort);
+ for(const c of flexible){
+  const reasons=new Set();
+  const placed=placeFlexible(c,days,policy?{gapMinutes:policy.preferences.minGapMinutes,canPlace:(d,card,a)=>{const reason=policy.dayReason(d,card,a);if(reason)reasons.add(reason);return !reason;}}:{});
+  if(!placed)unscheduled.push({id:c.id,reason:reasons.size?[...reasons][0]:c.calendar.exceptionCheckPending?'EXCEPTIONS_REQUIRE_REVIEW':c.calendar.warnings[0]??'NO_FLEXIBLE_SLOT',...(reasons.size?{preferenceReasons:[...reasons]}:{})});
+ }
  const draft=newTrip({days},randomUUID());
  const emptyDays=draft.days.filter(d=>!d.activities.length).map(d=>d.date);
  const coverage={totalDays:n,daysWithActivities:n-emptyDays.length,emptyDays,scheduledActivities:draft.days.reduce((n,d)=>n+d.activities.length,0)};
- const coverageQuality=evaluateCoverage({trip:draft});
+ const coverageQuality=evaluateCoverage({trip:draft},policy?.preferences);
  const issues=assess(draft);
  for(const d of draft.days.filter(d=>!d.activities.length))issues.push({day:d.id,code:'DAY_EMPTY',message:'لا توجد أنشطة قابلة للجدولة في هذا اليوم',blocking:true});
- return {status:'tentative_preview',canApprove:false,trip:draft,issues,unscheduled,coverage,coverageQuality,notes:['كل المواعيد مرشحة من إجابة مستشهد بها ولم تتحقق مستقلاً من المنظم.','الزيارات المرنة تستخدم مدة زيارة مقترحة داخل ساعات العمل، ولا تحتسب انتقالات غير متحققة.','المسودة لا تحفظ رحلة أو حجزًا ولا تعتمد مسارات غير متحققة.']};
+ return {status:'tentative_preview',canApprove:false,trip:draft,issues,unscheduled,coverage,coverageQuality,...(policy?{activityPreferences:policy.preferences,activityPreferenceDecisions:[...policy.decisions.values()]}:{}),notes:['كل المواعيد مرشحة من إجابة مستشهد بها ولم تتحقق مستقلاً من المنظم.','الزيارات المرنة تستخدم مدة زيارة مقترحة داخل ساعات العمل، ولا تحتسب انتقالات غير متحققة.','المسودة لا تحفظ رحلة أو حجزًا ولا تعتمد مسارات غير متحققة.']};
 }
 
 // Verification work queue only. No request is sent to a third-party URL here.

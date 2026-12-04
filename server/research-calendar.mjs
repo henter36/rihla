@@ -105,7 +105,7 @@ export function normalizeCalendar(x,block,input){
  if(uncertainty.test([dateEvidence,hoursEvidence,recurrenceEvidence].filter(Boolean).join(' ')))warnings.push('SCHEDULE_TEXT_UNCERTAIN');
  return {outside,calendar:{type,date,dateFrom:from,dateTo:to,weekdays,excludedDates,eligibleDates:dates,openingStart:validHours?start:null,openingEnd:validHours?end:null,visitMinutes:duration,visitDurationBasis:type==='fixed'?'event_interval':'model_visit_estimate',exceptionCheckPending,warnings,fieldEvidence}};
 }
-export function placeFlexible(card,days){
+export function placeFlexible(card,days,{gapMinutes=0,canPlace=()=>true}={}){
  const c=card.calendar;
  if(!c||!['range','weekly','daily'].includes(c.type)||!c.eligibleDates.length||!c.visitMinutes||!c.openingStart||!c.openingEnd||c.exceptionCheckPending||c.warnings.includes('SCHEDULE_TEXT_UNCERTAIN'))return false;
  const candidates=days.filter(d=>c.eligibleDates.includes(d.date)).sort((a,b)=>a.activities.reduce((n,x)=>n+x.duration,0)-b.activities.reduce((n,x)=>n+x.duration,0)||a.date.localeCompare(b.date));
@@ -115,10 +115,10 @@ export function placeFlexible(card,days){
   const earliest=Math.max(d.start,minute(window?.start??c.openingStart)),latest=Math.min(d.end,minute(window?.end??c.openingEnd));
   let start=earliest;
   for(const a of [...d.activities].sort((a,b)=>a.start-b.start)){
-   if(start+c.visitMinutes<=a.start)break;
-   if(start<a.start+a.duration)start=a.start+a.duration;
+   if(start+c.visitMinutes+gapMinutes<=a.start)break;
+   if(start<a.start+a.duration+gapMinutes)start=a.start+a.duration+gapMinutes;
   }
-  if(start+c.visitMinutes>latest)continue;
+  if(start+c.visitMinutes>latest||!canPlace(d,card,{start,duration:c.visitMinutes}))continue;
   d.activities.push({id:card.id,title:card.name,place:card.place,start,duration:c.visitMinutes,earliest,latest,fixed:false});
   d.activities.sort((a,b)=>a.start-b.start);return true;
  }

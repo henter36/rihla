@@ -25,7 +25,9 @@ if(!['--new-live','--resume-live','--show'].includes(flag)||!/^[a-zA-Z0-9_-]{1,6
    if(flag==='--new-live'){
     const [destination,startDate,endDate,zone,basePlace,mode,hostList,...prefs]=args;
     if(!destination||!startDate||!endDate||!zone||!basePlace||!mode||!hostList)throw Object.assign(Error(usage),{code:'BAD_INPUT'});
-    const input=validate({destination,startDate,endDate,preferences:prefs.join(' ')||'تجارب محلية متنوعة',planning:{basePlace,zone,mode,start:540,end:1200}});
+    const profile=prefs[0]==='--activity-profile'?JSON.parse(readFileSync(prefs[1],'utf8')):undefined;
+    const preferenceText=profile!==undefined?prefs.slice(2):prefs;
+    const input=validate({destination,startDate,endDate,...(profile!==undefined?{activityPreferences:profile}:{}),preferences:preferenceText.join(' ')||'تجارب محلية متنوعة',planning:{basePlace,zone,mode,start:540,end:1200}});
     state=newJourneyState(input,hostList.split(','));
     // Exclusive create: do not overwrite an existing journey.
     writeFileSync(path,JSON.stringify(state),{flag:'wx',mode:0o600});

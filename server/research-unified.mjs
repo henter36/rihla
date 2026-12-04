@@ -15,7 +15,7 @@ const weekday=d=>new Date(d+'T12:00:00Z').getUTCDay();
 
 // A consolidated historical draft: source observations strengthen or restrict
 // candidates, never certify publisher authority or actual availability.
-export function reconcileEvidence(saved,inspection){
+export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.input?.activityPreferences,activityFacts=[]}={}){
  const input=research(saved?.input),p=planningInput(saved?.input?.planning);
  if(!p||!Array.isArray(saved?.result?.cards))throw fail('INVALID_SAVED_ENRICHMENT');
  const direct=attributeSourceFields(saved,inspection);
@@ -66,7 +66,7 @@ export function reconcileEvidence(saved,inspection){
   const planningWindows=!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?Object.fromEntries(plan.calendar.eligibleDates.map(d=>[d,plan.calendar.dateWindows?.[d]??{start:plan.calendar.openingStart,end:plan.calendar.openingEnd}])):{};
   activities.push({id:c.id,name:c.name,place:c.place,planningWindows,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,sourceReview:c.sourceReview,canApprove:false});
  }
- const preview=buildPreview(schedulable,input,p);
+ const preview=buildPreview(schedulable,input,p,{activityPreferences,activityFacts});
  preview.unscheduled.push(...reviewed.filter(c=>blocked.has(c.id)).map(c=>({id:c.id,reason:blocked.get(c.id)})));
  preview.notes.push('تمت مقارنة نوافذ المراجعة بأدلة النص المحفوظة. الأدلة العامة لا ترقى وحدها إلى موعد مؤكد؛ لا احتساب لمسار فعلي.');
  // Keep previous supplementary candidates without spending again.

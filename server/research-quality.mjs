@@ -1,10 +1,10 @@
 // A minimum discovery coverage target, not a requirement to fill every
 // minute or to book activities. Travel, meals and rest are not counted.
-export function evaluateCoverage(preview){
+export function evaluateCoverage(preview,preferences=null){
  const days=(preview?.trip?.days??[]).map(d=>{
   const windowMinutes=Math.max(0,d.end-d.start);
-  const minActivities=windowMinutes>=360?2:windowMinutes>0?1:0;
-  const minActivityMinutes=Math.min(180,Math.ceil(windowMinutes*0.30));
+  const minActivities=Math.min(windowMinutes>=360?2:windowMinutes>0?1:0,preferences?.maxDailyActivities??Infinity);
+  const minActivityMinutes=Math.min(180,Math.ceil(windowMinutes*0.30),preferences?.maxDailyVisitMinutes??Infinity,preferences?.maxDailyActivities===0?0:Infinity,(preferences?.maxDailyActivities??Infinity)*(preferences?.maxVisitMinutes??1440));
   const intervals=(d.activities??[]).map(a=>[Math.max(d.start,a.start),Math.min(d.end,a.start+a.duration)]).filter(([s,e])=>Number.isFinite(s)&&Number.isFinite(e)&&e>s).sort((a,b)=>a[0]-b[0]);
   let activityMinutes=0,last=d.start;
   for(const [s,e] of intervals){activityMinutes+=Math.max(0,e-Math.max(last,s));last=Math.max(last,e);}
