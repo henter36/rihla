@@ -1,0 +1,111 @@
+// #19: opt-in persistent ownership store. ownerId MUST be resolved by trusted
+// server authentication, not supplied by a traveler. No legacy migration here.
+import {DatabaseSync} from 'node:sqlite';
+import {makeTripRecord,readTripRecord,projectTrip,appendTripNote} from './trip-model.mjs';
+const fail=code=>Object.assign(Error(code),{code});
+const validOwner=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
+
+export function openOwnedStore(path,{ownerId}={}){
+ if(!validOwner(ownerId))throw fail('OWNED_STORE_IDENTITY_REQUIRED');
+ const db=new DatabaseSync(path);
+ try{
+  db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; BEGIN IMMEDIATE');
+  try{
+   // Never guess ownership of legacy trips, even in an otherwise empty DB.
+   if(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('trips','proposals','generation_attempts','research_sources')").get())throw fail('OWNED_STORE_LEGACY_MIGRATION_REQUIRED');
+   db.exec(`
+    CREATE TABLE IF NOT EXISTS owned_trips(
+      id TEXT PRIMARY KEY NOT NULL, owner_id TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL,
+      UNIQUE(owner_id,id));
+    CREATE INDEX IF NOT EXISTS owned_trip_owner ON owned_trips(owner_id);
+    CREATE TABLE IF NOT EXISTS owned_proposals(
+      owner_id TEXT NOT NULL,id TEXT NOT NULL,trip_id TEXT NOT NULL,base_revision INTEGER NOT NULL,body TEXT NOT NULL,
+      PRIMARY KEY(owner_id,id),FOREIGN KEY(owner_id,trip_id) REFERENCES owned_trips(owner_id,id) ON DELETE CASCADE);
+    CREATE TABLE IF NOT EXISTS owned_attempts(
+      owner_id TEXT NOT NULL,id TEXT NOT NULL,created_at INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN ('started','draft_ready','blocked','saved')),
+      PRIMARY KEY(owner_id,id));
+    CREATE TABLE IF NOT EXISTS owned_sources(
+      owner_id TEXT NOT NULL,destination TEXT NOT NULL,url TEXT NOT NULL,title TEXT NOT NULL,last_seen TEXT NOT NULL,
+      PRIMARY KEY(owner_id,destination,url));
+    CREATE TRIGGER IF NOT EXISTS owned_trip_owner_immutable BEFORE UPDATE OF owner_id ON owned_trips
+      WHEN NEW.owner_id<>OLD.owner_id BEGIN SELECT RAISE(ABORT,'owner immutable'); END;
+   `);
+   db.exec('COMMIT');
+  }catch(e){db.exec('ROLLBACK');throw e}
+ }catch(e){db.close();throw e}
+ const getRecord=id=>{
+  const row=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?').get(ownerId,id);
+  if(!row)return null;
+  const record=readTripRecord(JSON.parse(row.body));
+  if(record.trip.id!==row.id||record.trip.revision!==row.revision)throw fail('TRIP_RECORD_MISMATCH');
+  return record;
+ };
+ const recordFor=(trip,notes=[],choices=[])=>{
+  if(!trip||Object.hasOwn(trip,'ownerId')||Object.hasOwn(trip,'owner_id'))throw fail('OWNED_STORE_CLIENT_OWNER_FORBIDDEN');
+  return makeTripRecord(trip,notes,choices);
+ };
+ const write=(record,rev)=>db.prepare('UPDATE owned_trips SET revision=?,body=? WHERE owner_id=? AND id=? AND revision=?').run(record.trip.revision,JSON.stringify(record),ownerId,record.trip.id,rev).changes===1;
+ const insert=record=>db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)').run(record.trip.id,ownerId,record.trip.revision,JSON.stringify(record));
+ return Object.freeze({
+  claimGeneration:(id,at)=>{
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    const count=Number(db.prepare('SELECT COUNT(*) AS n FROM owned_attempts WHERE owner_id=?').get(ownerId).n);
+    if(count>=10000)throw fail('GENERATION_LEDGER_CAPACITY');
+    const r=db.prepare("INSERT INTO owned_attempts VALUES(?,?,?,'started') ON CONFLICT(owner_id,id) DO NOTHING").run(ownerId,id,at);
+    db.exec('COMMIT');return r.changes===1;
+   }catch(e){db.exec('ROLLBACK');throw e}
+  },
+  finishGeneration:(id,status)=>{
+   if(!['draft_ready','blocked'].includes(status)||db.prepare("UPDATE owned_attempts SET status=? WHERE owner_id=? AND id=? AND status='started'").run(status,ownerId,id).changes!==1)throw fail('GENERATION_LEDGER_CONFLICT');
+  },
+  createGeneratedTrip:(requestId,t,rev,choices)=>{
+   if(!Number.isSafeInteger(rev)||rev<1||t.revision!==rev+1)return false;
+   const record=recordFor(t,[],choices);
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    if(db.prepare("UPDATE owned_attempts SET status='saved' WHERE owner_id=? AND id=? AND status='draft_ready'").run(ownerId,requestId).changes!==1){db.exec('ROLLBACK');return false}
+    insert(record);db.exec('COMMIT');return true;
+   }catch(e){db.exec('ROLLBACK');throw e}
+  },
+  get:id=>getRecord(id)?.trip??null,
+  getModel:id=>{const r=getRecord(id);return r?projectTrip(r):null},
+  list:()=>db.prepare('SELECT id FROM owned_trips WHERE owner_id=? ORDER BY rowid DESC').all(ownerId).map(x=>getRecord(x.id).trip),
+  create:t=>insert(recordFor(t)),
+  save:(t,rev)=>{
+   const r=getRecord(t.id);
+   if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
+   return write(recordFor(t,r.notes),rev);
+  },
+  saveRouteReviewed:(t,rev,choices)=>{
+   const r=getRecord(t.id);if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
+   return write(recordFor(t,r.notes,choices),rev);
+  },
+  saveActiveReviewed:(t,rev,dayId,choices)=>{
+   const r=getRecord(t.id);if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
+   return write(recordFor(t,r.notes,[...(r.transportChoices??[]).filter(c=>c.dayId!==dayId),...choices]),rev);
+  },
+  addNote:(id,input,noteId)=>{
+   const r=getRecord(id);if(!r)throw fail('TRIP_NOT_FOUND');
+   const next=appendTripNote(r,input,noteId);
+   if(!write(next,r.trip.revision))throw fail('TRIP_REVISION_CONFLICT');
+   return {trip:next.trip,model:projectTrip(next)};
+  },
+  putProposal:(id,t,p)=>{
+   const r=getRecord(t.id);
+   if(!r)throw fail('TRIP_NOT_FOUND');
+   if(r.trip.revision!==t.revision)throw fail('TRIP_REVISION_CONFLICT');
+   return db.prepare('INSERT INTO owned_proposals VALUES(?,?,?,?,?)').run(ownerId,id,t.id,t.revision,JSON.stringify(p));
+  },
+  getProposal:(id,tid)=>{
+   const row=db.prepare('SELECT body FROM owned_proposals WHERE owner_id=? AND id=? AND trip_id=?').get(ownerId,id,tid);
+   return row?JSON.parse(row.body):null;
+  },
+  rememberSources:(destination,sources,at)=>{
+   const put=db.prepare('INSERT INTO owned_sources VALUES(?,?,?,?,?) ON CONFLICT(owner_id,destination,url) DO UPDATE SET title=excluded.title,last_seen=excluded.last_seen');
+   for(const s of sources)put.run(ownerId,destination,s.url,s.title??'',at);
+  },
+  listSources:destination=>db.prepare('SELECT url,title,last_seen FROM owned_sources WHERE owner_id=? AND destination=? ORDER BY last_seen DESC,url LIMIT 100').all(ownerId,destination),
+  close:()=>db.close()
+ });
+}
