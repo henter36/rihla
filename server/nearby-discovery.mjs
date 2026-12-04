@@ -31,11 +31,11 @@ export function normalizeNearby(raw){
  if(accuracy>=raw.radiusMeters)throw fail('NEARBY_ACCURACY_EXCEEDS_RADIUS');
  return {query,kind:'point',point,radius:raw.radiusMeters,accuracy,openNow:raw.openNow===true,rank:raw.rank??'distance',routeMode:raw.routeMode??null};
 }
-export async function nearbyDiscovery(raw,{env=process.env,fetcher=fetch,search=searchNearbyText,route=computeRoute}={}){
+export async function nearbyDiscovery(raw,{env=process.env,fetcher=fetch,search=searchNearbyText,route=computeRoute,recommendationGate}={}){
  const p=normalizeNearby(raw);
  const report=await search({query:p.query,...(p.point?{point:p.point,radius:p.radius}:{}),openNow:p.openNow,rank:p.rank},{env,fetcher});
  if(!Array.isArray(report?.places))throw Object.assign(Error('Invalid place response'),{code:'PROVIDER_ERROR',status:502});
- const found=[],seen=new Set();let missingLocation=0,outside=0;
+ const found=[],seen=new Set();let missingLocation=0,outside=0,excludedByPolicy=0;
  for(const x of report.places.slice(0,5)){
   if(typeof x?.placeId!=='string'||!/^[A-Za-z0-9_-]{1,256}$/.test(x.placeId)||!text(x.name,500)||seen.has(x.placeId))continue;
   seen.add(x.placeId);let d=null;
@@ -45,6 +45,7 @@ export async function nearbyDiscovery(raw,{env=process.env,fetcher=fetch,search=
    d=distance(p.point,loc);
    if(d>p.radius){outside++;continue}
   }
+  if(recommendationGate?.nearby(x.placeId)==='excluded'){excludedByPolicy++;continue}
   found.push({placeId:x.placeId,name:x.name,address:x.address??null,mapUrl:x.mapUrl??null,approxDistanceMeters:d===null?null:Math.round(d/100)*100,openingStatus:'unknown',providerOpenNowFilterRequested:p.openNow,route:null,routeStatus:p.routeMode?'not_checked':'not_requested'});
  }
  if(p.rank==='distance')found.sort((a,b)=>a.approxDistanceMeters-b.approxDistanceMeters||a.placeId.localeCompare(b.placeId));
@@ -64,5 +65,5 @@ export async function nearbyDiscovery(raw,{env=process.env,fetcher=fetch,search=
   }
   found.sort((a,b)=>(a.route?.durationMinutes??Infinity)-(b.route?.durationMinutes??Infinity)||(a.approxDistanceMeters??Infinity)-(b.approxDistanceMeters??Infinity)||a.placeId.localeCompare(b.placeId));
  }
- return {status:'nearby_candidates',source:'Google Maps',retrievedAt:report.retrievedAt??null,originKind:p.kind,minimumUncertaintyMeters:p.accuracy,radiusMeters:p.radius,radiusBasis:p.point?'rounded_search_center':null,rank:p.routeMode?'measured_subset_travel_time':p.rank==='distance'?'straight_line_approximate':'provider_relevance',places:found,excludedOutsideRadius:outside,excludedUnknownLocation:missingLocation,placesRequests:1,routeRequests,canApprove:false,openingHoursVerified:false,note:'نتائج محدودة من المزود وليست شاملة. المسافة خط مستقيم من نقطة تقريبية؛ تقدير المسار ليس زمن وصول مضمونًا. فلتر مفتوح الآن لا يثبت ساعات التشغيل. لا حجز أو تغيير للرحلة أو حفظ للموقع.'};
+ return {status:'nearby_candidates',source:'Google Maps',retrievedAt:report.retrievedAt??null,originKind:p.kind,minimumUncertaintyMeters:p.accuracy,radiusMeters:p.radius,radiusBasis:p.point?'rounded_search_center':null,rank:p.routeMode?'measured_subset_travel_time':p.rank==='distance'?'straight_line_approximate':'provider_relevance',places:found,excludedOutsideRadius:outside,excludedUnknownLocation:missingLocation,...(recommendationGate?{excludedByPolicy}:{}),placesRequests:1,routeRequests,canApprove:false,openingHoursVerified:false,note:'نتائج محدودة من المزود وليست شاملة. المسافة خط مستقيم من نقطة تقريبية؛ تقدير المسار ليس زمن وصول مضمونًا. فلتر مفتوح الآن لا يثبت ساعات التشغيل. لا حجز أو تغيير للرحلة أو حفظ للموقع.'};
 }
