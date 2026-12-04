@@ -3,7 +3,7 @@
 openapi: "3.1.0"
 info:
   title: "Rihla API contract"
-  version: "0.2.0"
+  version: "0.3.0"
   description: "مستخرج من الخادم الحالي (x-status: current) مع نقاط مقترحة للشاشات الجديدة (x-status: proposed). انظر contracts/README_ar.md."
 tags:
   - name: "traveler"
@@ -2704,10 +2704,10 @@ paths:
         - "traveler"
       summary: "ملخص الرحلات لشاشة رحلاتي: المرحلة والتقدم وعدد ما يحتاج إجراء"
       operationId: "listTripSummaries"
-      x-status: "proposed"
+      x-status: "current"
       x-review-state: "accepted_with_changes"
       x-review-document: "REVIEW_ar.md"
-      x-source: "-"
+      x-source: "server/index.mjs"
       x-examples: "examples/proposed/me-trips.json"
       security:
         - devToken: []
@@ -2717,24 +2717,17 @@ paths:
           content:
             "application/json":
               schema:
-                type: "object"
-                required:
-                  - "trips"
-                properties:
-                  trips:
-                    type: "array"
-                    items:
-                      $ref: "#/components/schemas/TripSummary"
+                {"$ref":"#/components/schemas/TripSummaryList"}
   "/trips/{tripId}/actions":
     get:
       tags:
         - "traveler"
       summary: "قائمة «يحتاج إجراء منك»؛ عددها = شارة رحلاتي"
       operationId: "listTripActions"
-      x-status: "proposed"
+      x-status: "current"
       x-review-state: "accepted_with_changes"
       x-review-document: "REVIEW_ar.md"
-      x-source: "-"
+      x-source: "server/index.mjs"
       x-examples: "examples/proposed/trip-actions.json"
       security:
         - devToken: []
@@ -2750,7 +2743,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/TripActions"
+                {"$ref":"#/components/schemas/TripActions"}
         "404":
           description: "رحلة غير موجودة"
   "/trips/{tripId}/now":
@@ -2759,10 +2752,10 @@ paths:
         - "traveler"
       summary: "محتوى شاشة الآن حسب المرحلة (قبل/أثناء/بعد)"
       operationId: "readNow"
-      x-status: "proposed"
+      x-status: "current"
       x-review-state: "accepted_with_changes"
       x-review-document: "REVIEW_ar.md"
-      x-source: "-"
+      x-source: "server/index.mjs"
       x-examples: "examples/proposed/now-before.json, examples/proposed/now-active.json"
       security:
         - devToken: []
@@ -2778,7 +2771,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/NowView"
+                {"$ref":"#/components/schemas/NowView"}
   "/trips/{tripId}/activities/{activityId}/offers":
     get:
       tags:
@@ -3023,6 +3016,10 @@ components:
       required:
         - "days"
       properties:
+        destination:
+          type: "string"
+          minLength: 1
+          maxLength: 200
         days:
           type: "array"
           minItems: 1
@@ -3032,7 +3029,7 @@ components:
         routes:
           type: "array"
           maxItems: 0
-    Trip: {"type":"object","required":["id","revision","days","routes"],"properties":{"id":{"type":"string"},"revision":{"type":"integer"},"days":{"type":"array","items":{"$ref":"#/components/schemas/StoredDay"}},"routes":{"type":"array","items":{"type":"object","required":["from","to","mode","minutes","evidence"],"properties":{"from":{"type":"string"},"to":{"type":"string"},"mode":{"type":"string"},"minutes":{"type":"integer","minimum":0},"evidence":{"enum":["verified","estimate"]},"dayId":{"type":"string"},"departure":{"type":"integer","minimum":0,"maximum":1440},"arrival":{"type":"integer","minimum":0,"maximum":1440}}}},"bookingHistory":{"type":"array","items":{"$ref":"#/components/schemas/BookingObservation"}},"lodgingPlan":{"$ref":"#/components/schemas/LodgingPlan"}}}
+    Trip: {"type":"object","required":["id","revision","days","routes"],"properties":{"id":{"type":"string"},"revision":{"type":"integer"},"days":{"type":"array","items":{"$ref":"#/components/schemas/StoredDay"}},"routes":{"type":"array","items":{"type":"object","required":["from","to","mode","minutes","evidence"],"properties":{"from":{"type":"string"},"to":{"type":"string"},"mode":{"type":"string"},"minutes":{"type":"integer","minimum":0},"evidence":{"enum":["verified","estimate"]},"dayId":{"type":"string"},"departure":{"type":"integer","minimum":0,"maximum":1440},"arrival":{"type":"integer","minimum":0,"maximum":1440}}}},"bookingHistory":{"type":"array","items":{"$ref":"#/components/schemas/BookingObservation"}},"lodgingPlan":{"$ref":"#/components/schemas/LodgingPlan"},"destination":{"type":"string","minLength":1,"maxLength":200,"description":"وجهة صرّح بها المسافر عند إنشاء الرحلة؛ قد يغيب الحقل عن السجلات القديمة."}}}
     Edit:
       oneOf:
         - type: "object"
@@ -3176,14 +3173,7 @@ components:
           minimum: 0
           maximum: 1440
           description: "دقائق منذ منتصف الليل بتوقيت اليوم"
-    TripPhase:
-      enum:
-        - "none"
-        - "planning"
-        - "before"
-        - "during"
-        - "after"
-      description: "تحدد الوجهة التي يفتح عليها التطبيق: during → الآن، غير ذلك → رحلاتي"
+    TripPhase: {"enum":["none","planning","before","during","after"],"description":"مرحلة الرحلة حسب التاريخ المحلي؛ planning مخصصة للمسودات."}
     StageProgress: {"type":"object","properties":{"plan":{"type":"object","properties":{"done":{"anyOf":[{"type":"integer"},{"type":"null"}]},"total":{"anyOf":[{"type":"integer"},{"type":"null"}]}},"required":["done","total"]},"book":{"type":"object","properties":{"done":{"anyOf":[{"type":"integer"},{"type":"null"}]},"total":{"anyOf":[{"type":"integer"},{"type":"null"}]}},"required":["done","total"]},"link":{"type":"object","properties":{"done":{"anyOf":[{"type":"integer"},{"type":"null"}]},"total":{"anyOf":[{"type":"integer"},{"type":"null"}]}},"required":["done","total"]},"manage":{"type":"object","properties":{"done":{"anyOf":[{"type":"integer"},{"type":"null"}]},"total":{"anyOf":[{"type":"integer"},{"type":"null"}]}},"required":["done","total"]}},"required":["plan","book","link","manage"]}
     TripSummary: {"type":"object","properties":{"id":{"type":"string"},"revision":{"anyOf":[{"type":"integer"},{"type":"null"}]},"destination":{"anyOf":[{"type":"string"},{"type":"null"}]},"phase":{"$ref":"#/components/schemas/TripPhase"},"startDate":{"anyOf":[{"type":"string","format":"date"},{"type":"null"}]},"endDate":{"anyOf":[{"type":"string","format":"date"},{"type":"null"}]},"zone":{"anyOf":[{"type":"string"},{"type":"null"}]},"travelers":{"anyOf":[{"type":"integer"},{"type":"null"}]},"stages":{"$ref":"#/components/schemas/StageProgress"},"actionCount":{"type":"integer"},"image":{"anyOf":[{"$ref":"#/components/schemas/LicensedImage"},{"type":"null"}]}},"required":["id","destination","phase","startDate","endDate","travelers","stages","actionCount"]}
     LicensedImage:
@@ -3203,22 +3193,8 @@ components:
         alt:
           type: "string"
     ActionItem: {"type":"object","properties":{"id":{"type":"string"},"kind":{"enum":["link_confirmation","book_activity","fill_gap","review_route","resolve_conflict"]},"title":{"type":"string"},"detail":{"type":"string"},"priority":{"type":"integer"},"urgency":{"anyOf":[{"type":"object","properties":{"reason":{"type":"string"},"source":{"type":"string"},"checkedAt":{"type":"string","format":"date-time"}},"required":["reason","source","checkedAt"]},{"type":"null"}]},"target":{"type":"object","properties":{"dayId":{"type":"string"},"activityId":{"type":"string"},"inboxItemId":{"type":"string"}},"required":[]}},"required":["id","kind","title","priority","target","urgency"]}
-    TripActions:
-      type: "object"
-      required:
-        - "tripId"
-        - "revision"
-        - "items"
-      properties:
-        tripId:
-          type: "string"
-        revision:
-          type: "integer"
-        items:
-          type: "array"
-          items:
-            $ref: "#/components/schemas/ActionItem"
-    NowView: {"type":"object","properties":{"tripId":{"type":"string"},"revision":{"type":"integer"},"phase":{"$ref":"#/components/schemas/TripPhase"},"generatedAt":{"type":"string","format":"date-time"},"before":{"type":"object","properties":{"daysUntil":{"type":"integer"},"departure":{"anyOf":[{"type":"object","properties":{"date":{"type":"string","format":"date"},"minute":{"type":"integer","minimum":0,"maximum":1440},"source":{"const":"linked_confirmation"}},"required":["date","minute","source"]},{"type":"null"}]},"checklist":{"type":"array","items":{"type":"object","properties":{"group":{"enum":["this_week","three_days_before","travel_day"]},"id":{"type":"string"},"title":{"type":"string"},"done":{"type":"boolean"},"target":{"type":"object"}},"required":["group","id","title","done"]}}},"required":["daysUntil","departure","checklist"]},"during":{"type":"object","properties":{"dayId":{"type":"string"},"current":{"anyOf":[{"type":"object","properties":{"activityId":{"type":"string"},"title":{"type":"string"},"startMinute":{"type":"integer","minimum":0,"maximum":1440},"endMinute":{"type":"integer","minimum":0,"maximum":1440}},"required":["activityId","title"]},{"type":"null"}]},"next":{"anyOf":[{"type":"object","properties":{"activityId":{"type":"string"},"title":{"type":"string"},"startMinute":{"type":"integer","minimum":0,"maximum":1440},"endMinute":{"type":"integer","minimum":0,"maximum":1440}},"required":["activityId","title"]},{"type":"null"}]},"leaveAtMinute":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]},"leaveAtBasis":{"anyOf":[{"type":"string"},{"type":"null"}]},"routeEvidence":{"anyOf":[{"type":"object","properties":{"source":{"type":"string"},"checkedAt":{"type":"string","format":"date-time"},"expiresAt":{"type":"string","format":"date-time"},"durationMinutes":{"type":"integer"},"bufferMinutes":{"type":"integer"}},"required":["source","checkedAt","expiresAt","durationMinutes","bufferMinutes"]},{"type":"null"}]},"suggestion":{"anyOf":[{"type":"object","properties":{"kind":{"type":"string"},"text":{"type":"string"},"proposalAvailable":{"const":false},"source":{"type":"string"},"checkedAt":{"type":"string","format":"date-time"}},"required":["kind","text","proposalAvailable","source","checkedAt"]},{"type":"null"}]},"offline":{"type":"boolean"}},"required":["dayId","current","next","leaveAtMinute","leaveAtBasis","routeEvidence","suggestion","offline"]}},"required":["tripId","revision","phase","generatedAt"]}
+    TripActions: {"type":"object","required":["tripId","revision","items"],"properties":{"tripId":{"type":"string"},"revision":{"type":"integer"},"items":{"type":"array","items":{"$ref":"#/components/schemas/ActionItem"}}}}
+    NowView: {"type":"object","properties":{"tripId":{"type":"string"},"revision":{"type":"integer"},"phase":{"$ref":"#/components/schemas/TripPhase"},"generatedAt":{"type":"string","format":"date-time"},"before":{"type":"object","properties":{"daysUntil":{"type":"integer"},"departure":{"anyOf":[{"type":"object","properties":{"date":{"type":"string","format":"date"},"minute":{"type":"integer","minimum":0,"maximum":1440},"source":{"const":"linked_confirmation"}},"required":["date","minute","source"]},{"type":"null"}]},"checklist":{"type":"array","items":{"type":"object","properties":{"group":{"enum":["before_trip","this_week","three_days_before","travel_day"],"description":"before_trip عند أكثر من 7 أيام؛ this_week عند 4–7 أيام؛ three_days_before عند 1–3 أيام. مجموعات تجهيز عامة لا استعجال مثبت."},"id":{"type":"string"},"title":{"type":"string"},"done":{"type":"boolean"},"target":{"type":"object"}},"required":["group","id","title","done"]}}},"required":["daysUntil","departure","checklist"]},"during":{"type":"object","properties":{"dayId":{"type":"string"},"current":{"anyOf":[{"type":"object","properties":{"activityId":{"type":"string"},"title":{"type":"string"},"startMinute":{"type":"integer","minimum":0,"maximum":1440},"endMinute":{"type":"integer","minimum":0,"maximum":1440}},"required":["activityId","title"]},{"type":"null"}]},"next":{"anyOf":[{"type":"object","properties":{"activityId":{"type":"string"},"title":{"type":"string"},"startMinute":{"type":"integer","minimum":0,"maximum":1440},"endMinute":{"type":"integer","minimum":0,"maximum":1440}},"required":["activityId","title"]},{"type":"null"}]},"leaveAtMinute":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]},"leaveAtBasis":{"anyOf":[{"type":"string"},{"type":"null"}]},"routeEvidence":{"anyOf":[{"type":"object","properties":{"source":{"type":"string"},"checkedAt":{"type":"string","format":"date-time"},"expiresAt":{"type":"string","format":"date-time"},"durationMinutes":{"type":"integer"},"bufferMinutes":{"type":"integer"}},"required":["source","checkedAt","expiresAt","durationMinutes","bufferMinutes"]},{"type":"null"}]},"suggestion":{"anyOf":[{"type":"object","properties":{"kind":{"type":"string"},"text":{"type":"string"},"proposalAvailable":{"const":false},"source":{"type":"string"},"checkedAt":{"type":"string","format":"date-time"}},"required":["kind","text","proposalAvailable","source","checkedAt"]},{"type":"null"}]},"offline":{"type":"boolean"}},"required":["dayId","current","next","leaveAtMinute","leaveAtBasis","routeEvidence","suggestion","offline"],"description":"يغيب عند وجود فجوة في تواريخ الأيام المخططة."}},"required":["tripId","revision","phase","generatedAt"],"description":"قبل الرحلة يوجد before. أثناء الرحلة يوجد during فقط إذا طابق التاريخ المحلي يومًا مخططًا؛ في فجوة التواريخ يبقى phase=during ويغيب during دون اختلاق يوم. بعد الرحلة لا توجد حقول مرحلة إضافية."}
     PartnerOffer: {"type":"object","properties":{"partnerId":{"type":"string"},"partnerName":{"type":"string"},"deepLink":{"type":"string","format":"uri"},"isAffiliate":{"type":"boolean"},"availability":{"enum":["available","unavailable","unknown"]},"availabilityCheckedAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]},"price":{"anyOf":[{"type":"object","properties":{"amount":{"type":"number","minimum":0},"currency":{"type":"string","pattern":"^[A-Z]{3}$"},"fetchedAt":{"type":"string","format":"date-time"}},"required":["amount","currency","fetchedAt"]},{"type":"null"}]},"cancellation":{"anyOf":[{"type":"string"},{"type":"null"}]},"cancellationCheckedAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]},"rating":{"anyOf":[{"type":"object","properties":{"value":{"type":"number"},"scale":{"type":"number"},"source":{"type":"string"},"checkedAt":{"type":"string","format":"date-time"}},"required":["value","scale","source","checkedAt"]},{"type":"null"}]}},"required":["partnerId","partnerName","deepLink","isAffiliate","availability","availabilityCheckedAt","price","cancellation","cancellationCheckedAt"]}
     ActivityOffers:
       type: "object"
@@ -3314,3 +3290,4 @@ components:
     SupportEvents: {"type":"object","required":["events"],"properties":{"events":{"type":"array","items":{"type":"object","properties":{"actorId":{"type":"string"},"action":{"type":"string"},"at":{"type":"number"},"outcome":{"type":"string"},"reason":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["actorId","action","at"]}}}}
     SupportRepairProgress: {"type":"object","required":["counts","caseStatus","containsSchedule"],"properties":{"counts":{"type":"object","required":["pending","rejected","handed_off","applied"],"properties":{"pending":{"type":"integer"},"rejected":{"type":"integer"},"handed_off":{"type":"integer"},"applied":{"type":"integer"}}},"caseStatus":{"const":"active"},"containsSchedule":{"const":false}}}
     SupportRepairApproved: {"type":"object","required":["status","trip","routeEvidencePersisted","routeRecheckRequired","note","repair"],"properties":{"status":{"const":"schedule_saved_after_route_review"},"trip":{"$ref":"#/components/schemas/Trip"},"routeEvidencePersisted":{"const":false},"routeRecheckRequired":{"const":true},"note":{"type":"string"},"repair":{"$ref":"#/components/schemas/SupportRepair"}}}
+    TripSummaryList: {"type":"object","required":["trips"],"properties":{"trips":{"type":"array","items":{"$ref":"#/components/schemas/TripSummary"}}}}
