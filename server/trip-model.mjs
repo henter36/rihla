@@ -19,7 +19,7 @@ export function validateCoreTrip(t){
   try{new Intl.DateTimeFormat('en',{timeZone:d.zone})}catch{throw fail('TRIP_ZONE_INVALID')}
   days.add(d.id);previous=d.date;
   for(const a of d.activities){
-   if(!obj(a)||!str(a.id,2000)||activities.has(a.id)||!str(a.title)||!str(a.place)||!int(a.start,0,1440)||!int(a.duration,1,1440)||a.earliest!==undefined&&!int(a.earliest,0,1440)||a.latest!==undefined&&!int(a.latest,0,1440)||['fixed','completed'].some(k=>a[k]!==undefined&&typeof a[k]!=='boolean')||a.bookingKey!==undefined&&!str(a.bookingKey,2000)||a.bookingEvidence!==undefined&&!['user','provider'].includes(a.bookingEvidence))throw fail('TRIP_ACTIVITY_INVALID');
+   if(!obj(a)||!str(a.id,2000)||activities.has(a.id)||!str(a.title)||!str(a.place)||!int(a.start,0,1440)||!int(a.duration,1,1440)||a.earliest!==undefined&&!int(a.earliest,0,1440)||a.latest!==undefined&&!int(a.latest,0,1440)||['fixed','completed'].some(k=>a[k]!==undefined&&typeof a[k]!=='boolean')||a.bookingKey!==undefined&&!str(a.bookingKey,2000)||a.bookingEvidence!==undefined&&!['user','provider'].includes(a.bookingEvidence)||a.provenance!==undefined&&a.provenance!=='user_added')throw fail('TRIP_ACTIVITY_INVALID');
    activities.add(a.id);
   }
  }
@@ -114,7 +114,7 @@ export function projectTrip(raw,{research=false,evidenceRecords=[]}={}){
     bookings.get(bookingId).services.push({id:serviceId,activityId:a.id,dayId:d.id,evidence:a.bookingEvidence==='provider'?'legacy_provider_reported':'user_reported',status:'imported_confirmation',sourceIds:[]});
    }
    const e=evidence.get(a.id),sourceIds=e&&e.name===a.title&&e.place===a.place?e.refs:[];
-   items.push({id,kind:a.bookingKey?'booking':'activity',activityId:a.id,title:a.title,place:a.place,start:a.start,duration:a.duration,earliest:a.earliest??null,latest:a.latest??null,protected:locked(a),completed:!!a.completed,fixed:!!a.fixed,bookingId,serviceId,sourceIds,status:a.bookingKey?'imported_confirmation':a.completed?'completed':research?'tentative_research_visit':'manual_visit',availabilityConfirmed:false});
+   items.push({id,kind:a.bookingKey?'booking':'activity',activityId:a.id,title:a.title,place:a.place,start:a.start,duration:a.duration,earliest:a.earliest??null,latest:a.latest??null,protected:locked(a),completed:!!a.completed,fixed:!!a.fixed,bookingId,serviceId,sourceIds,status:a.bookingKey?'imported_confirmation':a.completed?'completed':a.provenance==='user_added'?'user_added_unverified':research?'tentative_research_visit':'manual_visit',provenance:a.provenance??null,availabilityConfirmed:false});
    previous={id,place:a.place,finish:a.start+a.duration};
   }
   transition({id:'$end',place:d.endPlace,start:d.end});

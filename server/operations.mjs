@@ -9,7 +9,7 @@ import {performance} from 'node:perf_hooks';
 const context=new AsyncLocalStorage(),MIN=60000,DAY=1440*MIN;
 const defaultPath=fileURLToPath(new URL('../.rihla-research/operations.sqlite',import.meta.url));
 export const OBS_POLICY=Object.freeze({retentionDays:14,threshold:3,windowMinutes:10,cooldownMinutes:60,maxEvents:50000,maxAlerts:5000});
-const operations=new Set(['health','usage_status','list_trips','create_trip','read_trip','read_trip_model','add_note','route_review','route_approve','discover','generate_preview','generate_itinerary','read_itinerary_draft','itinerary_route_review','itinerary_approve','list_sources','nearby_discovery','place_preview','route_preview','propose_edit','approve_edit','import_booking','unknown','provider_openai_discovery','provider_openai_review','provider_openai_supplement','provider_openai_extraction','provider_places_text_search','provider_routes_compute_route','provider_weather_hourly_forecast']);
+const operations=new Set(['health','usage_status','list_trips','create_trip','read_trip','read_trip_model','add_note','route_review','route_approve','discover','generate_preview','generate_itinerary','read_itinerary_draft','itinerary_route_review','itinerary_approve','itinerary_edit_preview','itinerary_edit_accept','private_edit_preview','list_sources','nearby_discovery','place_preview','route_preview','propose_edit','approve_edit','import_booking','unknown','provider_openai_discovery','provider_openai_review','provider_openai_supplement','provider_openai_extraction','provider_places_text_search','provider_routes_compute_route','provider_weather_hourly_forecast']);
 const allowed={success:['ok'],partial:['partial'],blocked:['invalid_request','unauthorized','not_found','conflict','quota','duplicate','configuration'],failed:['provider_failure','provider_evidence','internal','aborted']};
 const uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s);
 const fail=code=>Object.assign(Error(code),{code});
@@ -33,6 +33,9 @@ export function httpOperation(method,path){
  if(method==='GET'&&/^\/itineraries\/[^/]+$/.test(path))return 'read_itinerary_draft';
  if(['GET','POST'].includes(method)&&/^\/itineraries\/[^/]+\/route-review$/.test(path))return 'itinerary_route_review';
  if(method==='POST'&&/^\/itineraries\/[^/]+\/approve$/.test(path))return 'itinerary_approve';
+ if(method==='POST'&&/^\/itineraries\/[^/]+\/edit-preview$/.test(path))return 'itinerary_edit_preview';
+ if(method==='POST'&&/^\/itineraries\/[^/]+\/edit-accept$/.test(path))return 'itinerary_edit_accept';
+ if(method==='POST'&&/^\/trips\/[^/]+\/edit-preview$/.test(path))return 'private_edit_preview';
  if(method==='GET'&&/^\/trips\/[^/]+$/.test(path))return 'read_trip';
  if(method==='GET'&&/^\/trips\/[^/]+\/model$/.test(path))return 'read_trip_model';
  if(method==='POST'&&/^\/trips\/[^/]+\/notes$/.test(path))return 'add_note';

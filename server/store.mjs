@@ -33,7 +33,7 @@ export function openStore(path){
    if(!['draft_ready','blocked'].includes(status)||db.prepare("UPDATE generation_attempts SET status=? WHERE id=? AND status='started'").run(status,id).changes!==1)throw fail('GENERATION_LEDGER_CONFLICT');
   },
   createGeneratedTrip:(requestId,t,rev,choices)=>{
-   if(rev!==1||t.revision!==2)return false;
+   if(!Number.isSafeInteger(rev)||rev<1||t.revision!==rev+1)return false;
    db.exec('BEGIN IMMEDIATE');
    try{
     if(db.prepare("UPDATE generation_attempts SET status='saved' WHERE id=? AND status='draft_ready'").run(requestId).changes!==1){db.exec('ROLLBACK');return false}

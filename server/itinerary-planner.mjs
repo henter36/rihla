@@ -84,7 +84,11 @@ export function assembleItinerary(input,result,{id=randomUUID()}={}){
   const placed=placeFlexible(c,slots,{gapMinutes:gap,canPlace:(d,card,a)=>{const reason=policy?.dayReason(d,card,a);if(reason)reasons.add(reason);return !reason}});
   if(placed)usedNames.add(k);else withheld.push({activityId:c.id,reason:[...reasons][0]??'NO_SLOT_WITH_TRANSFER_AND_REST_RESERVE'});
  }
- const trip={id,revision:1,days,routes:[]},model=projectTrip(trip,{research:true,evidenceRecords:records});
+ const trip={id,revision:1,days,routes:[]};
+ return summarizeItinerary(trip,records,prefs,withheld);
+}
+export function summarizeItinerary(trip,records,prefs,withheld=[]){
+ const days=trip.days,reserve=GENERATION_LIMITS.transferReserveMinutes,rest=Math.max(GENERATION_LIMITS.restMinutes,prefs?.minGapMinutes??0),model=projectTrip(trip,{research:true,evidenceRecords:records});
  const issues=assess(trip).filter(i=>i.code!=='ROUTE_UNVERIFIED');
  const daySummaries=days.map(d=>{
   const count=d.activities.length,empty=count===0,transitions=model.days.find(x=>x.id===d.id).items.filter(i=>i.kind==='transition');
