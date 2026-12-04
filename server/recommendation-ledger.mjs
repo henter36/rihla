@@ -20,9 +20,9 @@ function grantsFor(raw,indexPolicy){
  for(const g of raw.grants){
   if(!only(g,['id','mode','permissionBasis','approvedUntil','retentionDays','indexPolicyId'])||!key(g.id)||grants.has(g.id)||!['identity','aggregate'].includes(g.mode)||typeof g.permissionBasis!=='string'||!g.permissionBasis.trim()||g.permissionBasis.length>1000||stamp(g.approvedUntil)===null||!Number.isInteger(g.retentionDays)||g.retentionDays<1||g.retentionDays>30)throw fail('RECOMMENDATION_POLICY_INVALID');
   const linked=g.mode==='identity'?index.get(g.indexPolicyId):null;
-  if(g.mode==='identity'&&!linked||g.mode==='aggregate'&&g.indexPolicyId!==undefined)throw fail('RECOMMENDATION_POLICY_INVALID');
+  if(g.mode==='identity'&&!key(g.indexPolicyId)||g.mode==='aggregate'&&g.indexPolicyId!==undefined)throw fail('RECOMMENDATION_POLICY_INVALID');
   // Fingerprint policy only, never hash a restricted provider identity.
-  const until=Math.min(stamp(g.approvedUntil),linked?.until??Infinity);
+  const until=Math.min(stamp(g.approvedUntil),g.mode==='identity'?(linked?.until??0):Infinity);
   grants.set(g.id,{...g,until,fingerprint:hash([g.id,g.mode,g.permissionBasis,g.approvedUntil,g.retentionDays,g.indexPolicyId??null,linked?.fingerprint??null])});
  }
  return grants;
