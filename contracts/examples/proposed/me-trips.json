@@ -14,20 +14,21 @@
           "total": 1
         },
         "book": {
-          "done": 4,
-          "total": 9
+          "done": null,
+          "total": null
         },
         "link": {
-          "done": 5,
-          "total": 7
+          "done": null,
+          "total": null
         },
         "manage": {
-          "done": 0,
-          "total": 5
+          "done": null,
+          "total": null
         }
       },
       "actionCount": 3,
-      "image": null
+      "image": null,
+      "revision": null
     },
     {
       "id": "trip-geo",
@@ -42,20 +43,21 @@
           "total": 1
         },
         "book": {
-          "done": 0,
-          "total": 0
+          "done": null,
+          "total": null
         },
         "link": {
-          "done": 0,
-          "total": 0
+          "done": null,
+          "total": null
         },
         "manage": {
-          "done": 0,
-          "total": 0
+          "done": null,
+          "total": null
         }
       },
       "actionCount": 0,
-      "image": null
+      "image": null,
+      "revision": null
     },
     {
       "id": "trip-dxb",
@@ -71,20 +73,21 @@
           "total": 1
         },
         "book": {
-          "done": 6,
-          "total": 6
+          "done": null,
+          "total": null
         },
         "link": {
-          "done": 6,
-          "total": 6
+          "done": null,
+          "total": null
         },
         "manage": {
-          "done": 6,
-          "total": 6
+          "done": null,
+          "total": null
         }
       },
       "actionCount": 0,
-      "image": null
+      "image": null,
+      "revision": null
     }
   ]
 }

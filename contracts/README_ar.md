@@ -2,7 +2,7 @@
 
 `openapi.yaml` (OpenAPI 3.1) هو الاتفاق بين الواجهات (Claude) والخادم (GPT). قواعد التغيير في `docs/COLLABORATION_ar.md`.
 
-## ما في الإصدار 0.1.0
+## ما في الإصدار 0.2.0 (PR للمراجعة)
 - **89 عملية `current`** مستخرجة من الخادم الحالي كما هو: `server/index.mjs` (المسافر)، `server/library-http.mjs` (المكتبة)، `server/support-http.mjs` (الدعم). لكل عملية `x-source`.
 - **8 عمليات `proposed`** تحتاجها الشاشات بعد إعادة التصميم، ولكل منها مثال في `examples/proposed/`:
 
