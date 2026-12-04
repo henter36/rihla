@@ -34,12 +34,17 @@ export function extractNumberedBlock(segment){
  const dateRange=schedule.match(/(\d{4}-\d{2}-\d{2})\s*(?:إلى|الى|حتى|–|—|to|al|a)\s*(\d{4}-\d{2}-\d{2})/i);
  const endOnly=schedule.match(/(?:حتى|until|fins al)\s+(\d{4}-\d{2}-\d{2})/i);
  const daily=schedule.match(/كل يوم|يومي[اًًا]*|\bevery day\b|\bdaily\b|\btots els dies\b/i);
- let scheduleType='unknown',dateFrom=null,dateTo=null,dateEvidence=null,recurrenceEvidence=null;
+ let scheduleType='unknown',date=null,dateFrom=null,dateTo=null,dateEvidence=null,recurrenceEvidence=null;
  if(dateRange&&validDay(dateRange[1])&&validDay(dateRange[2])&&dateRange[1]<=dateRange[2]){
   scheduleType='range';dateFrom=dateRange[1];dateTo=dateRange[2];dateEvidence=dateRange[0];
  }else if(endOnly&&validDay(endOnly[1])){scheduleType='range';dateTo=endOnly[1];dateEvidence=endOnly[0];}
  else if(weekdays.length){scheduleType='weekly';recurrenceEvidence=rec;}
  else if(daily){scheduleType='daily';recurrenceEvidence=daily[0];}
+ else {
+  // Explicit fixed event contract; never infer from a casual date mention.
+  const fixed=/^FIXED\s+(\d{4}-\d{2}-\d{2})\s+((?:[01]\d|2[0-3]):[0-5]\d)\s*[-–—]\s*((?:[01]\d|2[0-3]):[0-5]\d)(?=$|\s|[؛;,.])/i.exec(schedule);
+  if(fixed&&validDay(fixed[1])&&fixed[3]>fixed[2]&&!uncertain.test(schedule)&&!conflict.test(schedule)){scheduleType='fixed';date=fixed[1];dateEvidence=fixed[0];}
+ }
  // Avoid treating a date of a recurring market as a fixed event.
  // Do not infer fixed-event semantics from an arbitrary date/time in text.
  const allHours=[...schedule.matchAll(/([01]\d|2[0-3]):([0-5]\d)\s*[-–—]\s*([01]\d|2[0-3]):([0-5]\d)/g)];
@@ -56,7 +61,7 @@ export function extractNumberedBlock(segment){
  const excludedDates=exclusion&&validDay(exclusion[1])?[exclusion[1]]:[];
  const descriptionLine=block.split(/\r?\n/).find(l=>/^\s*(?:وصف\/ملاءمة|وصف|Description)\s*[:：]/i.test(l));
  const description=descriptionLine?descriptionLine.replace(/^\s*(?:وصف\/ملاءمة|وصف|Description)\s*[:：]\s*/i,'').split(/\s+(?:المدة|مدة الزيارة|تكلفة|رابط الحجز)\s*[:：]?/)[0].split(/\s+\(\[[^\]]+\]\(/)[0].trim():name+' — '+place;
- return {evidenceId:segment.id,quote,name,place,kind:'event',description:description.slice(0,1000)||name,date:null,start,end,priceText:null,bookingUrl:null,scheduleType,dateFrom,dateTo,weekdays,excludedDates,visitMinutes,dateEvidence,hoursEvidence,recurrenceEvidence,durationEvidence,exclusionsEvidence:exclusion?.[0]??null};
+ return {evidenceId:segment.id,quote,name,place,kind:'event',description:description.slice(0,1000)||name,date,start,end,priceText:null,bookingUrl:null,scheduleType,dateFrom,dateTo,weekdays,excludedDates,visitMinutes,dateEvidence,hoursEvidence,recurrenceEvidence,durationEvidence,exclusionsEvidence:exclusion?.[0]??null};
 }
 export function extractLocal(segments){
  const activities=[],unparsed=[];
