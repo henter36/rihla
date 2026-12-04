@@ -283,8 +283,40 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff,route}={}){
    // route; this list is owner-only.
    if(!r||!role(principal,'traveler')||r.owner_id!==principal.id)throw fail('SUPPORT_FORBIDDEN');
    const t=tripFor(r);
+   const model=projectTrip(t);
    return db.prepare('SELECT * FROM support_repairs WHERE case_id=? ORDER BY created_at DESC,id').all(caseId)
-    .map(x=>({...repairView(x,t),...(x.owner_proposal_id?{proposalId:x.owner_proposal_id}:{}),canRequestRouteReview:liveCase(r,n)&&x.status==='pending'&&x.base_revision===t.revision}));
+    .map(x=>{
+     const result=repairView(x,t),sameRevision=x.base_revision===t.revision;
+     const dayIndex=Number(result.dayAlias?.match(/^day-([1-9][0-9]*)$/)?.[1])-1;
+     const day=model.days[dayIndex];
+     const itemIndex=Number(result.itemAlias?.match(/^day-[1-9][0-9]*-item-([1-9][0-9]*)$/)?.[1])-1;
+     const item=sameRevision?day?.items.filter(i=>i.kind!=='note')[itemIndex]:null;
+     return {...result,...(x.owner_proposal_id?{proposalId:x.owner_proposal_id}:{}),
+      ...(item?.kind==='activity'?{activityTitle:item.title,date:day.date}:{}),
+      canRequestRouteReview:liveCase(r,n)&&x.status==='pending'&&sameRevision,
+      canContinueRouteReview:x.status==='handed_off'&&sameRevision&&!result.applied,
+      canReject:x.status==='pending'&&sameRevision};
+    });
+  },
+  repairProgress(principal,caseId){
+   // No schedule, title, time, revision, proposal ID or owner details in this
+   // view. It is limited to the currently assigned support employee and a
+   // live case. Revocation/expiry denies further access even to progress.
+   if(!id(principal?.id)||!id(caseId))throw fail('SUPPORT_FORBIDDEN');
+   const n=now();
+   const result=tx(()=>{
+    const r=get(caseId);
+    const permitted=liveCase(r,n)&&r.staff_id===principal.id&&staffActive(principal);
+    db.prepare('INSERT INTO support_access_audit(case_id,actor_id,trip_id,action,outcome,reason,at) VALUES(?,?,?,?,?,?,?)')
+     .run(caseId,principal.id,r?.trip_id??null,'repair_progress',permitted?'allowed':'denied',permitted?'support_case':'case_or_role_invalid',n);
+    if(!permitted)return {denied:true};
+    const rows=db.prepare('SELECT x.status,y.repair_id AS applied FROM support_repairs x LEFT JOIN support_repair_results y ON y.repair_id=x.id WHERE x.case_id=? AND x.staff_id=?').all(caseId,principal.id);
+    const counts={pending:0,rejected:0,handed_off:0,applied:0};
+    for(const x of rows)counts[x.applied?'applied':x.status]++;
+    return {counts,caseStatus:'active',containsSchedule:false};
+   });
+   if(result.denied)throw fail('SUPPORT_FORBIDDEN');
+   return result;
   },
   decideRepair(principal,caseId,{repairId,decision,baseRevision}={}){
    if(!id(caseId)||!id(repairId)||!['review','reject'].includes(decision)||!Number.isSafeInteger(baseRevision))throw fail('SUPPORT_INPUT_INVALID');
