@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {openPublicIndex} from '../server/public-index.mjs';
+import {imagePolicyTemplate} from '../server/public-images.mjs';
+
+const now=Date.parse('2027-01-03T12:00:00Z'),DAY=86400000;
+const policy={version:1,policies:[{id:'local',host:'example.org',pathPrefix:'/culture',permission:'operator_reviewed_storage_allowed',permissionBasis:'synthetic only',approvedUntil:'2027-12-31T00:00:00Z',venueDays:30,sessionDays:7,allowSearchHints:true}]};
+const grant={id:'licensed',host:'photos.example.org',pathPrefix:'/public',licenseLabel:'Synthetic license',permissionBasis:'synthetic explicitly reviewed image rights',approvedUntil:'2027-01-10T00:00:00Z',metadataStorage:true,remoteDisplay:true,binaryStorage:false,reuse:false};
+const images={version:1,grants:[grant]};
+const editor={id:'image-editor',roles:['image_editor']},approver={id:'image-approver',roles:['image_approver']},auditor={id:'auditor',roles:['library_audit']};
+const libraryEditor={id:'library-editor',roles:['library_editor']},libraryApprover={id:'library-approver',roles:['library_approver']};
+const dates={startDate:'2027-01-03',endDate:'2027-01-04'};
+const batch=(checkedAt='2027-01-03T00:00:00Z')=>({version:1,venues:[{policyId:'local',sourceKey:'museum',destination:'City',name:'Museum',aliases:[],city:'City',country:'ES',sourceUrl:'https://example.org/culture/museum',checkedAt}],sessions:[]});
+const accept={decision:'approve',confirmRights:true,confirmIdentity:true};
+function setup(t,ip=images){
+ const dir=mkdtempSync(join(tmpdir(),'rihla-images-')),path=join(dir,'index.sqlite');let n=now,db=openPublicIndex(path,policy,{clock:()=>n,imagePolicy:ip});
+ t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true})});
+ const itemId=db.importBatch(batch()).venues[0];
+ const input=(name='museum',quality=4)=>({itemId,grantId:'licensed',url:'https://photos.example.org/public/'+name+'.jpg',sourceUrl:'https://photos.example.org/public/'+name,attribution:'Synthetic photographer',dossierRef:'dossier-'+randomUUID(),quality,expiresAt:'2027-02-01T00:00:00Z'});
+ return {path,itemId,input,get db(){return db},advance:ms=>n+=ms,reopen(p=policy,i=images){db.close();db=openPublicIndex(path,p,{clock:()=>n,imagePolicy:i})},reopenDisabled(){db.close();db=openPublicIndex(path,policy,{clock:()=>n})},
+ propose(raw=input()){return db.proposeImage(editor,raw)},approve(id){return db.decideImage(approver,id,accept)}};
+}
+test('independently approved metadata exposes only permitted remote display with attribution and bounded expiry',t=>{
+ const h=setup(t),input=h.input(),p=h.propose(input);
+ assert.equal(p.displayable,false);assert.deepEqual(h.db.listDisplayImages(h.itemId),[]);
+ assert.throws(()=>h.db.decideImage({...editor,roles:['image_approver']},p.id,accept),{code:'INDEX_SELF_APPROVAL_FORBIDDEN'});
+ assert.throws(()=>h.db.decideImage(approver,p.id,{decision:'approve',confirmRights:true}),{code:'IMAGE_INPUT_INVALID'});
+ assert.equal(h.approve(p.id).displayable,true);h.reopen();
+ const out=h.db.listDisplayImages(h.itemId);assert.equal(out.length,1);assert.equal(out[0].attribution,input.attribution);
+ assert.equal(out[0].validUntil,'2027-01-10T00:00:00.000Z');assert.equal(out[0].delivery,'remote_only');
+ assert.ok(!JSON.stringify(out).includes(input.dossierRef));assert.ok(!JSON.stringify(h.db.lookup('City',dates)).includes(input.url));
+ assert.deepEqual(h.db.listImages(approver)[0].rights,{remoteDisplay:true,binaryStorage:false,reuse:false});
+ assert.ok(h.db.reviewHistory(auditor).some(x=>x.action==='image_approved'));
+});
+test('default deny, separate rights, strict URL and role restrictions',t=>{
+ const h=setup(t,imagePolicyTemplate());
+ assert.throws(()=>h.propose(),{code:'IMAGE_RIGHTS_UNAVAILABLE'});h.reopenDisabled();
+ assert.deepEqual(h.db.listDisplayImages(h.itemId),[]);assert.throws(()=>h.propose(),{code:'IMAGE_POLICY_UNAVAILABLE'});
+ h.reopen(policy,{version:1,grants:[{...grant,remoteDisplay:false,binaryStorage:true,reuse:true}]});
+ const p=h.propose();assert.equal(h.approve(p.id).displayable,false);assert.deepEqual(h.db.listDisplayImages(h.itemId),[]);
+ for(const r of ['traveler','support','library_editor','library_approver'])assert.throws(()=>h.db.listImages({id:'u',roles:[r]}),{code:'IMAGE_FORBIDDEN'});
+ for(const url of ['http://photos.example.org/public/x.jpg','https://photos.example.org/public/x.jpg?token=private','https://photos.example.org/public/x.jpg#private','https://photos.example.org/publicity/x.jpg','https://other.example.org/public/x.jpg','https://photos.example.org/public/%2e%2e/private.jpg'])assert.throws(()=>h.propose({...h.input(),url}),{code:'IMAGE_RIGHTS_UNAVAILABLE'});
+ assert.throws(()=>h.propose({...h.input(),userId:'private'}),{code:'IMAGE_INPUT_INVALID'});
+});
+test('duplicates, ranking, exclusion and revocation preserve image review isolation',t=>{
+ const h=setup(t),first=h.propose(h.input('first',2)),second=h.propose(h.input('second',5));
+ assert.throws(()=>h.propose(h.input('first',5)),{code:'IMAGE_DUPLICATE'});
+ h.approve(first.id);h.approve(second.id);assert.deepEqual(h.db.listDisplayImages(h.itemId).map(x=>x.id),[second.id,first.id]);
+ const e=h.db.proposeExclusion(libraryEditor,{itemId:h.itemId,reason:'safety_review',until:'2027-01-05T00:00:00Z'});
+ h.db.decideExclusion(libraryApprover,e.id,{decision:'approve',confirmScope:true});
+ assert.deepEqual(h.db.listDisplayImages(h.itemId),[]);assert.equal(h.db.listImages(approver).length,2);
+ h.db.revokeExclusion(libraryApprover,e.id);assert.equal(h.db.listDisplayImages(h.itemId).length,2);
+ h.db.revokeImage(approver,second.id);assert.deepEqual(h.db.listDisplayImages(h.itemId).map(x=>x.id),[first.id]);
+});
+test('license change, expiry, source update and source revocation invalidate image records',t=>{
+ const h=setup(t);h.approve(h.propose().id);
+ h.reopen(policy,{version:1,grants:[{...grant,reuse:true}]});assert.deepEqual(h.db.listDisplayImages(h.itemId),[]);assert.equal(h.db.listImages(approver).length,0);
+ h.reopen();h.approve(h.propose().id);h.advance(DAY);
+ h.db.importBatch(batch('2027-01-04T00:00:00Z'));assert.equal(h.db.listImages(approver).length,0);
+ h.approve(h.propose().id);h.advance(7*DAY);assert.deepEqual(h.db.listDisplayImages(h.itemId),[]);assert.equal(h.db.listImages(approver).length,0);
+ h.reopen(policy,{version:1,grants:[{...grant,approvedUntil:'2027-02-01T00:00:00Z'}]});h.approve(h.propose().id);
+ h.reopen({version:1,policies:[]},{version:1,grants:[{...grant,approvedUntil:'2027-02-01T00:00:00Z'}]});assert.deepEqual(h.db.listDisplayImages(h.itemId),[]);assert.equal(h.db.listImages(approver).length,0);
+});
+test('failed image approval audit leaves pending record and no display',t=>{
+ const h=setup(t),p=h.propose(),raw=new DatabaseSync(h.path);
+ try{
+  raw.exec("CREATE TRIGGER fail_image BEFORE INSERT ON public_index_review_audit WHEN NEW.action='image_approved' BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
+  assert.throws(()=>h.approve(p.id));assert.equal(h.db.listImages(approver)[0].status,'pending');assert.deepEqual(h.db.listDisplayImages(h.itemId),[]);
+  raw.exec('DROP TRIGGER fail_image');assert.equal(h.approve(p.id).displayable,true);
+ }finally{raw.close()}
+});
