@@ -38,4 +38,36 @@ function draftEdit(e,revision){
 function approvalReady(d,r,accepted,now=Date.now()){
  return d?.status==='itinerary_draft'&&d.routeReviewAvailable===true&&r?.canApprove===true&&uuid(r.reviewId)&&accepted===true&&Date.parse(d.expiresAt)>now&&Date.parse(r.expiresAt)>now;
 }
-module.exports={initialForm,buildGeneration,draftEdit,approvalReady};
+// Only a comparison matching the current leg and its window can be used.
+// Changing the mode is not approval; the caller must discard old review.
+function chooseComparedMode(selection,comparison){
+ const alt=comparison?.alternative;
+ if(!selection||comparison?.canApprove!==false||alt?.status!=='provider_estimate'||alt.fitsWindow!==true||!['walk','transit'].includes(alt.mode)||alt.mode===comparison.selectedMode||!Number.isInteger(alt.arrival)||alt.arrival<comparison.departure||alt.arrival>comparison.deadline)fail('البديل غير متاح؛ أعد المراجعة');
+ const d=selection.days.find(x=>x.dayId===comparison.dayId),leg=d?.legs.find(x=>x.transitionId===comparison.transitionId);
+ if(!leg||leg.mode!==comparison.selectedMode||leg.departure!==comparison.departure||leg.deadline!==comparison.deadline)fail('تغير الانتقال؛ أعد المراجعة');
+ return {...selection,days:selection.days.map(x=>x.dayId!==d.dayId?x:{...x,legs:x.legs.map(l=>l.transitionId===leg.transitionId?{...l,mode:alt.mode}:l)})};
+}
+function repairAcceptance(draft,repair){
+ if(draft?.status!=='itinerary_draft'||repair?.status!=='route_repair_preview'||repair.saved!==false||repair.canApprove!==false||repair.routeReviewRequired!==true||!uuid(repair.editId)||!Number.isSafeInteger(draft.trip?.revision)||repair.proposal?.baseRevision!==draft.trip.revision||repair.proposal?.next?.id!==draft.trip.id||!repair.changes?.length)fail('تغيرت المسودة؛ أعد المراجعة');
+ return {editId:repair.editId,baseRevision:draft.trip.revision};
+}
+// Reuse confirmed stops only when the server returns an unchanged identity
+// on the same day, at the next revision. Times always come from the template.
+function repairSelection(template,prior){
+ const fresh=require('./trip-presentation.cjs').routeSelection(template);
+ if(!prior||prior.tripId!==fresh.tripId||prior.baseRevision+1!==fresh.baseRevision)return fresh;
+ return {...fresh,compareBlockedMode:prior.compareBlockedMode===true,days:fresh.days.map(d=>{
+  const old=prior.days.find(x=>x.dayId===d.dayId&&x.date===d.date&&x.zone===d.zone);
+  if(!old)return d;
+  const stops=d.stops.map(p=>{
+   const v=old.stops.find(s=>s.id===p.id&&s.label===p.label&&s.confirmed===true&&/^[A-Za-z0-9_-]{1,256}$/.test(s.placeId));
+   return v?{...p,placeId:v.placeId,confirmed:true}:p;
+  });
+  const legs=d.legs.map(l=>{
+   const v=old.legs.find(x=>x.transitionId===l.transitionId&&x.from===l.from&&x.to===l.to);
+   return v&&['walk','transit'].includes(v.mode)&&stops.find(p=>p.id===l.from)?.confirmed&&stops.find(p=>p.id===l.to)?.confirmed?{...l,mode:v.mode}:l;
+  });
+  return {...d,stops,legs};
+ })};
+}
+module.exports={initialForm,buildGeneration,draftEdit,approvalReady,chooseComparedMode,repairAcceptance,repairSelection};
