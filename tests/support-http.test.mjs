@@ -220,3 +220,28 @@ test('expired or disabled support cannot fetch repair progress',async t=>{
  const next=await open(h);h.removeRole('staff');
  await h.req('staff',next+'/repair-progress',undefined,404);
 });
+
+test('general owner approval of support handoff records the same result and prevents duplicate cross-path approval',async t=>{
+ const h=await setup(t),p=await open(h),r=await handoffRepair(h,p);
+ const original=h.inspectOwner('owner',s=>s.get(h.a.owner.tripId));
+ const pending=(await h.req('owner',p+'/repairs')).repairs[0];
+ const general='/trips/'+h.a.owner.tripId+'/proposals/'+pending.proposalId;
+ for(const who of ['staff','otherOwner','library'])await h.req(who,general+'/route-review',undefined,404);
+ await h.req('owner',general+'/approve',{},409);
+ const separate=await h.req('owner',r.review,await routeSelection(h,r));
+ const selection=await routeSelection(h,{review:general+'/route-review'});
+ const review=await h.req('owner',general+'/route-review',selection);
+ assert.equal(review.canApprove,true);
+ await h.req('owner',general+'/route-approve',{reviewId:separate.reviewId},409);
+ assert.deepEqual(h.inspectOwner('owner',s=>s.get(h.a.owner.tripId)),original);
+ const saved=await h.req('owner',general+'/route-approve',{reviewId:review.reviewId});
+ assert.equal(saved.trip.revision,2);
+ assert.deepEqual(saved.trip.days[0].activities.find(a=>a.id==='a1'),original.days[0].activities.find(a=>a.id==='a1'));
+ assert.equal(saved.trip.days[0].activities.find(a=>a.id==='a2').start,780);
+ assert.equal((await h.req('staff',p+'/repair-progress')).counts.applied,1);
+ assert.equal((await h.req('owner',p+'/repairs')).repairs[0].appliedRevision,2);
+ assert.equal((await h.req('owner',p+'/history')).events.filter(e=>e.action==='repair_applied').length,1);
+ await h.req('owner',r.approve,{reviewId:separate.reviewId,acceptRepair:true},409);
+ await h.req('owner',general+'/route-approve',{reviewId:review.reviewId},409);
+ assert.equal(h.inspectOwner('owner',s=>s.get(h.a.owner.tripId)).revision,2);
+});
