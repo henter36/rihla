@@ -73,6 +73,12 @@ export function createPublicImages({db,policy,current,transaction,purge,itemRow,
    }
    return {configured:true,displayableIds};
   },
+  imageGrantOptions(principal){
+   if(!role(principal,'image_editor'))throw fail('IMAGE_FORBIDDEN');
+   if(!grants)return {items:[],configured:false};
+   const now=current();
+   return {configured:true,items:[...grants.values()].filter(g=>g.until>now).map(g=>({id:g.id,host:g.host,pathPrefix:g.pathPrefix,licenseLabel:g.licenseLabel,remoteDisplay:g.remoteDisplay,expiresAt:new Date(g.until).toISOString()}))};
+  },
   proposeImage(principal,input){
    if(!role(principal,'image_editor'))throw fail('IMAGE_FORBIDDEN');configured();
    if(!only(input,['itemId','grantId','url','sourceUrl','attribution','dossierRef','quality','expiresAt'])||!id(input.itemId)||!key(input.grantId)||!text(input.attribution,240)||!dossier(input.dossierRef)||!Number.isInteger(input.quality)||input.quality<1||input.quality>5)throw fail('IMAGE_INPUT_INVALID');
