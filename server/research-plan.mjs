@@ -1,9 +1,10 @@
+import {scheduleFlexibleCards} from './research-scheduling.mjs';
 import {meterProviderCall} from './provider-meter.mjs';
 import { randomUUID } from 'node:crypto';
 import { discover, ProviderError } from './providers.mjs';
 import { assess } from '../core/dist/engine.js';
 import { research, newTrip, assert, str, integer, obj } from './validate.mjs';
-import { normalizeCalendar, placeFlexible } from './research-calendar.mjs';
+import { normalizeCalendar } from './research-calendar.mjs';
 import { extractLocal } from './research-local.mjs';
 import { evaluateCoverage } from './research-quality.mjs';
 import { activityPolicy } from './research-activity-preferences.mjs';
@@ -90,12 +91,8 @@ export function buildPreview(cards,input,p,{activityPreferences=input.activityPr
   const reason=policy?.dayReason(d,c,{start,duration:end-start});if(reason){unscheduled.push({id:c.id,reason});continue;}
   d.activities.push({id:c.id,title:c.name,place:c.place,start,duration:end-start,earliest:start,latest:end,fixed:true});
  }
- if(policy)flexible.sort(policy.sort);
- for(const c of flexible){
-  const reasons=new Set();
-  const placed=placeFlexible(c,days,policy?{gapMinutes:policy.preferences.minGapMinutes,canPlace:(d,card,a)=>{const reason=policy.dayReason(d,card,a);if(reason)reasons.add(reason);return !reason;}}:{});
-  if(!placed)unscheduled.push({id:c.id,reason:reasons.size?[...reasons][0]:c.calendar.exceptionCheckPending?'EXCEPTIONS_REQUIRE_REVIEW':c.calendar.warnings[0]??'NO_FLEXIBLE_SLOT',...(reasons.size?{preferenceReasons:[...reasons]}:{})});
- }
+ const allocation=scheduleFlexibleCards(flexible,days,{gapMinutes:policy?.preferences.minGapMinutes??0,policy});
+ unscheduled.push(...allocation.withheld.map(w=>({id:w.id,reason:w.reason,...(w.preferenceReasons.length?{preferenceReasons:w.preferenceReasons}:{})})));
  const draft=newTrip({days},randomUUID());
  const emptyDays=draft.days.filter(d=>!d.activities.length).map(d=>d.date);
  const coverage={totalDays:n,daysWithActivities:n-emptyDays.length,emptyDays,scheduledActivities:draft.days.reduce((n,d)=>n+d.activities.length,0)};
