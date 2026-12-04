@@ -421,6 +421,56 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     return {items:found.slice(offset,offset+limit),total:found.length,offset,limit,nextOffset:offset+limit<found.length?offset+limit:null,availabilityConfirmed:false};
    });
   },
+  // Internal join against the live index; never accept a queue from HTTP.
+  recommendationContext(principal,queue){
+   if(!libraryRole(principal,'library_editor')&&!libraryRole(principal,'library_approver'))throw fail('INDEX_REVIEW_FORBIDDEN');
+   if(!Array.isArray(queue)||queue.length>500)throw fail('INDEX_PRIORITY_INPUT_INVALID');
+   const n=current();
+   return transaction(()=>{
+    purge(n);
+    const rows=db.prepare('SELECT * FROM public_index_items ORDER BY id').all(),byId=new Map(rows.map(r=>[r.id,r]));
+    const pending=new Set(db.prepare('SELECT body FROM public_index_drafts').all().map(r=>single(JSON.parse(r.body),n).id));
+    const counts=new Map(),identities=new Map(),nameIndex=new Map();
+    function names(kind,destination,b,parent){
+     if(kind==='session')return [JSON.stringify([kind,destination,parent,b.date,b.zone,b.start,b.end,norm(b.name)])];
+     return [...new Set([b.name,...b.aliases].map(x=>JSON.stringify([kind,destination,norm(b.city),norm(b.country),norm(x)])))];
+    }
+    for(const r of rows){
+     const b=JSON.parse(r.body),canonicalId=groupOf(r.id),suppressed=excluded(r,n);
+     const identity=canonicalId??r.id;
+     if(!suppressed){const k=JSON.stringify([r.destination,r.kind]);let set=counts.get(k);if(!set){set=new Set();counts.set(k,set)}set.add(identity)}
+     identities.set(r.id,{canonicalId,suppressed});
+     for(const k of names(r.kind,r.destination,b,r.parent?(groupOf(r.parent)??r.parent):null)){
+      let a=nameIndex.get(k);if(!a){a=[];nameIndex.set(k,a)}a.push(r.id);
+     }
+    }
+    const contexts=[];
+    for(const q of queue){
+     const b=q.observation;
+     if(!b||!publicId(b.id))throw fail('INDEX_PRIORITY_INPUT_INVALID');
+     const common={policyId:b.policyId,sourceKey:b.sourceKey,destination:b.destination,name:b.name,sourceUrl:b.sourceUrl,checkedAt:b.checkedAt};
+     const raw=b.kind==='venue'?{version:1,venues:[{...common,aliases:b.aliases,city:b.city,country:b.country}],sessions:[]}:{version:1,venues:[],sessions:[{...common,venueId:b.venueId,date:b.date,zone:b.zone,start:b.start,end:b.end}]};
+     let x;try{x=single(raw,n)}catch(e){if(['INDEX_STORAGE_NOT_AUTHORIZED','INDEX_OBSERVATION_EXPIRED'].includes(e.code))continue;throw e}
+     if(x.id!==b.id)throw fail('INDEX_PRIORITY_INPUT_INVALID');
+     const r=byId.get(x.id),parent=x.parent?byId.get(x.parent):null,info=identities.get(x.id);
+     const parentUnavailable=!!x.parent&&(!parent||parent.kind!=='venue'||parent.destination!==x.destination);
+     const suppressed=!!info?.suppressed||!!(parent&&identities.get(parent.id)?.suppressed);
+     const sameSourceConflict=!!r&&(r.kind!==x.kind||r.destination!==x.destination||x.kind==='venue'&&(norm(JSON.parse(r.body).city)!==norm(b.city)||norm(JSON.parse(r.body).country)!==norm(b.country)));
+     const potential=new Set();
+     for(const k of names(x.kind,x.destination,x.body,x.parent?(groupOf(x.parent)??x.parent):null))for(const id of nameIndex.get(k)??[]){
+      if(id!==x.id&&(info?.canonicalId===null||!info?.canonicalId||identities.get(id)?.canonicalId!==info.canonicalId))potential.add(id);
+     }
+     let pastSession=false;
+     if(x.kind==='session'){
+      const parts=new Intl.DateTimeFormat('en-GB',{timeZone:b.zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(n));
+      const v=Object.fromEntries(parts.map(p=>[p.type,p.value])),today=v.year+'-'+v.month+'-'+v.day;
+      pastSession=b.date<today||b.date===today&&b.end<=v.hour+':'+v.minute;
+     }
+     contexts.push({id:x.id,canonicalId:info?.canonicalId??null,indexed:!!r,checkedAt:r?new Date(r.checked).toISOString():null,expiresAt:r?new Date(r.expires_at).toISOString():null,verified:r?verifiedBadge(r,n):false,pending:pending.has(x.id),excluded:suppressed,parentUnavailable,sameSourceConflict,pastSession,possibleMatchIds:[...potential].sort().slice(0,5),possibleMatchCount:potential.size,inventoryCount:counts.get(JSON.stringify([x.destination,x.kind]))?.size??0,sourcePermissionEnding:x.p.until-n<=7*DAY,observationExpiry:new Date(x.expiresAt).toISOString()});
+    }
+    return {now:n,contexts};
+   });
+  },
   qualityReport(principal){
    if(!libraryRole(principal,'library_editor')&&!libraryRole(principal,'library_approver'))throw fail('INDEX_REVIEW_FORBIDDEN');
    const now=current();
