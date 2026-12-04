@@ -17,7 +17,7 @@ export function restoreSupplement(saved,previous){
   seen.add(key(c));ids.add(c.id);
   supplementalCandidates.push({...c,sourceReview:{status:'not_reviewed',independentOrganizerConfirmation:false}});
  }
- return {...saved,result:{...saved.result,supplementalCandidates},previousSupplement:{attempt:prior.supplementAttempt??prior.previousSupplementAttempt??null,report:prior.supplementReport??null}};
+ return {...saved,result:{...saved.result,supplementalCandidates},previousSupplement:{attempt:prior.supplementAttempt?.status==='skipped'?(prior.previousSupplementAttempt??null):(prior.supplementAttempt??prior.previousSupplementAttempt??null),report:prior.supplementReport??null}};
 }
 export function nextSupplementId(cards){
  const ids=new Set(cards.map(c=>c.id));let n=1;

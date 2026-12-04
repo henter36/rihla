@@ -17,3 +17,10 @@ test('prior completed supplement prevents accidental paid repetition',async()=>{
 test('generic guided tour label is not a venue',()=>{assert.equal(venueNeedsResolution('Visita guiada'),true);const x=reconcileEvidence(restoreSupplement(original,{...prior,result:{...prior.result,supplementalCandidates:[{...candidate,place:'Visita guiada'}]}}),inspection);assert.ok(x.activities[0].issues.includes('VENUE_IDENTITY_REQUIRED'));assert.equal(x.summary.scheduled,0)});
 test('explicit FIXED header yields literal date and event interval but not confirmed booking',()=>{const seg={id:'e1',url,excerpt:'1) Workshop — Studio — FIXED 2027-01-02 10:00–11:00'};const x=normalizeActivities(extractLocal([seg]),[seg],input);assert.equal(x.cards.length,1);assert.equal(x.cards[0].date,'2027-01-02');assert.equal(x.cards[0].calendar.visitMinutes,60);assert.equal(x.cards[0].verification,'independent_source_check_pending')});
 test('uncertain or casual date does not become a fixed event',()=>{for(const schedule of ['2027-01-02 10:00–11:00','FIXED 2027-01-02 10:00–11:00 محتمل']){const seg={id:'e1',url,excerpt:'1) Workshop — Studio — '+schedule};assert.equal(extractLocal([seg]).activities[0].scheduleType,'unknown')}});
+
+test('repeated skipped replay preserves completed attempt across subsequent runs',()=>{
+ const skipped={input,result:{...prior.result,supplementAttempt:{status:'skipped',code:'SAVED_SUPPLEMENT_REUSED'},previousSupplementAttempt:{status:'completed'}}};
+ const restored=restoreSupplement(original,skipped);
+ assert.equal(restored.previousSupplement.attempt.status,'completed');
+ assert.equal(restored.result.supplementalCandidates.length,1);
+});
