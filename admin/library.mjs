@@ -124,9 +124,11 @@ function decisionData(resource,row,approve){
  if(resource==='drafts'){
   if(!approve)return null; // Draft rejection uses the structured reason selector.
   if(!window.confirm('هل راجعت المصدر وحقوق الاستخدام والمعلومات قبل الاعتماد؟'))return null;
+  if(row.conflicts?.blocking){note('تعارض مانع للاعتماد؛ راجع المصدر وأعد تقديم مسودة صحيحة',true);return null}
+  if(row.conflicts?.reviewToken&&!window.confirm('هل راجعت كل اختلاف ظاهر في السجل وتأكدت من صحة التغيير أو استقلال الجلسات؟'))return null;
   const match=row.matches?.some(x=>x.match==='possible_match_requires_review');
   if(match&&!window.confirm('توجد مطابقات محتملة. هل راجعتها وتأكدت من عدم الدمج الخاطئ؟'))return null;
-  return {decision:'approve',reason:'source_verified',acknowledgeMatches:!!match};
+  return {decision:'approve',reason:'source_verified',acknowledgeMatches:!!match,...(row.conflicts?.reviewToken?{conflictReviewToken:row.conflicts.reviewToken}:{})};
  }
  if(!approve)return {decision:'reject'};
  const confirmations={identities:{confirmSameEntity:true},exclusions:{confirmScope:true},evidence:{confirmDossierReviewed:true},badges:{confirmEvidence:true},images:{confirmRights:true,confirmIdentity:true}};
@@ -144,7 +146,7 @@ function reviewRow(container,row,resource){
   if(resource==='drafts'){
    const label=el('label','سبب الرفض'),reason=optionsControl(rejectionOptions);label.append(reason);a.append(label,button('رفض المسودة',()=>{if(window.confirm('تأكيد رفض المسودة؟'))mutate('/library/drafts/'+row.id+'/decision',{decision:'reject',reason:reason.value},'تم تسجيل الرفض')},true));
   }
-  for(const approve of [true,false]){if(!approve&&resource==='drafts'||approve&&row.status==='stale')continue;a.append(button(approve?'اعتماد':'رفض',()=>{
+  for(const approve of [true,false]){if(!approve&&resource==='drafts'||approve&&(row.status==='stale'||resource==='drafts'&&row.conflicts?.blocking))continue;a.append(button(approve?'اعتماد':'رفض',()=>{
    const payload=decisionData(resource,row,approve);if(payload)mutate('/library/'+resource+'/'+row.id+'/decision',payload,'تم تسجيل القرار');
   },!approve))}
  }else if(revoke)actions(box).append(button('سحب',()=>{if(window.confirm('تأكيد سحب الاعتماد؟'))mutate('/library/'+resource+'/'+row.id+'/revoke',{},'تم السحب')},true));
