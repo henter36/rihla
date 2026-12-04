@@ -98,3 +98,27 @@ test('local admin assets are isolated, no credentials in markup and no unsafe DO
  }
  const r=await fetch(base+'/library-admin/../library/catalog');assert.notEqual(r.status,200);
 });
+
+test('picker endpoints expose only live permitted options and confirmed scoped evidence',async t=>{
+ const h=await setup(t);
+ const sources=await h.req('editor','/library/sources');
+ assert.deepEqual(sources.items.map(x=>x.id),['fixture']);
+ assert.ok(!JSON.stringify(sources).includes('permissionBasis'));
+ await h.req('imageEditor','/library/sources',undefined,403);
+ const grants=await h.req('imageEditor','/library/imagegrants');
+ assert.deepEqual(grants.items.map(x=>x.id),['fixture-image']);
+ await h.req('editor','/library/imagegrants',undefined,403);
+ const dossierRef='dossier-'+randomUUID();
+ const data={itemId:h.itemId,kind:'verified',scope:['identity'],occurredAt:'2027-01-03T00:00:00Z',basis:'official_source_checked',dossierRef};
+ const e=await h.req('evidenceEditor','/library/evidence',data,201);
+ const filter={itemId:h.itemId,kind:'verified'};
+ assert.deepEqual((await h.req('editor','/library/evidenceoptions',filter)).items,[]);
+ await h.req('evidenceApprover','/library/evidence/'+e.id+'/decision',{decision:'confirm',confirmDossierReviewed:true});
+ const options=await h.req('editor','/library/evidenceoptions',filter);
+ assert.deepEqual(options.items.map(x=>x.id),[e.id]);
+ assert.ok(!JSON.stringify(options).includes(dossierRef));assert.ok(!JSON.stringify(options).includes(h.accounts.evidenceEditor.id));
+ assert.deepEqual((await h.req('editor','/library/evidenceoptions',{...filter,kind:'team_visited'})).items,[]);
+ await h.req('imageEditor','/library/evidenceoptions',filter,403);
+ await h.req('evidenceApprover','/library/evidence/'+e.id+'/revoke',{});
+ assert.deepEqual((await h.req('editor','/library/evidenceoptions',filter)).items,[]);
+});
