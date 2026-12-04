@@ -39,7 +39,7 @@ export function previewBookingChange(trip,raw,{now=Date.now()}={}){
    if(existing)throw fail('BOOKING_LINK_INVALID');
    const match=d.activities.find(a=>a.id===raw.linkActivityId);
    // User chooses the exact existing item; no matching on name alone.
-   if(!match||match.bookingKey||match.completed||match.title!==service.title||match.place!==service.place||match.start!==service.start||match.duration!==service.duration)throw fail('BOOKING_LINK_MISMATCH');
+   if(!match||match.id.startsWith('lodging-slot:')||match.bookingKey||match.completed||match.title!==service.title||match.place!==service.place||match.start!==service.start||match.duration!==service.duration)throw fail('BOOKING_LINK_MISMATCH');
    activityId=match.id;linked=true;d.activities=d.activities.filter(a=>a.id!==activityId);
   }else if(!existing&&d.activities.some(a=>a.title===service.title&&a.place===service.place&&a.start===service.start&&a.duration===service.duration))throw fail('BOOKING_LINK_SELECTION_REQUIRED');
   if(next.days.some(d=>d.activities.some(a=>a.id===activityId)))throw fail('BOOKING_ACTIVITY_ID_CONFLICT');

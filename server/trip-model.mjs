@@ -1,5 +1,6 @@
 // Versioned private-trip record and read model; extend, never replace the core.
 import {createHash} from 'node:crypto';
+import {validateLodgingPlan} from './lodging-plan.mjs';
 export const TRIP_SCHEMA_VERSION=1;
 const fail=code=>Object.assign(Error(code),{code});
 const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -44,6 +45,7 @@ export function validateCoreTrip(t){
    if(matches.length!==1||m.a.id!==h.activityId||m.d.id!==v.dayId||m.a.title!==v.title||m.a.place!==v.place||m.a.start!==v.start||m.a.duration!==v.duration||m.a.fixed!==true)throw fail('TRIP_BOOKING_HISTORY_INVALID');
   }
  }
+ validateLodgingPlan(t);
  return t;
 }
 function validateNotes(notes,t){
@@ -147,7 +149,7 @@ export function projectTrip(raw,{research=false,evidenceRecords=[]}={}){
   if(!bookings.has(id))bookings.set(id,{id,provider:p.provider,reference:p.reference,status:'cancelled_reported',services:[],sourceIds:[]});
   bookings.get(id).services.push({id:stable('service',t.id,h.activityId),activityId:h.activityId,dayId:null,serviceRef:p.serviceRef,serviceType:h.serviceType,status:'cancelled_reported',evidence:'user_reported',sourceRef:h.sourceRef,recordedAt:h.recordedAt,sourceIds:[]});
  }
- return {schemaVersion:TRIP_SCHEMA_VERSION,kind:research?'research_draft':'private_trip',id:t.id,revision:t.revision,days,bookings:[...bookings.values()],...(history.length?{bookingHistory:history}:{}),sources:[...sources.values()],candidates,legacyRoutes:t.routes.map(route=>({id:stable('legacy-route',t.id,route.from,route.to,route.mode,route.dayId??null,route.departure??null,route.arrival??null,route.minutes,route.evidence),...route,modelStatus:'legacy_route_requires_review'})),canApprove:false,note:'عرض موحد للبيانات؛ لا يمنح اعتمادًا جديدًا للمسار أو تأكيدًا للتشغيل. الأزمنة دقائق محلية في منطقة اليوم. القالب القابل لإعادة الاستخدام ليس رحلة خاصة.'};
+ return {schemaVersion:TRIP_SCHEMA_VERSION,kind:research?'research_draft':'private_trip',id:t.id,revision:t.revision,days,bookings:[...bookings.values()],...(t.lodgingPlan?{lodgingPlan:t.lodgingPlan}:{}),...(history.length?{bookingHistory:history}:{}),sources:[...sources.values()],candidates,legacyRoutes:t.routes.map(route=>({id:stable('legacy-route',t.id,route.from,route.to,route.mode,route.dayId??null,route.departure??null,route.arrival??null,route.minutes,route.evidence),...route,modelStatus:'legacy_route_requires_review'})),canApprove:false,note:'عرض موحد للبيانات؛ لا يمنح اعتمادًا جديدًا للمسار أو تأكيدًا للتشغيل. الأزمنة دقائق محلية في منطقة اليوم. القالب القابل لإعادة الاستخدام ليس رحلة خاصة.'};
 }
 export function projectResearchDraft(saved){
  const t=saved?.result?.preview?.trip,records=saved?.result?.activities;
