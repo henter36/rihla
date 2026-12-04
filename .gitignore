@@ -21,3 +21,7 @@ backups/
 
 # Private, short-lived local research checkpoints
 .rihla-research/
+
+# Local generated native debug projects (review before committing)
+mobile/ios/
+mobile/android/
