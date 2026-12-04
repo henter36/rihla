@@ -110,7 +110,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute}={}){
        arrival=e.departure+Math.ceil((arrivalMs-e.ms)/MIN);
        if(arrivalMs>e.deadlineMs||arrival>e.deadline)throw fail('ROUTE_ARRIVAL_CONFLICT');
        status='provider_estimate_reviewed';
-      }catch(error){return {status:'route_review_blocked',canApprove:false,requests,legs,issues:[{dayId:e.dayId,transitionId:e.transitionId,code:codeOf(error)}]};}
+      }catch(error){return {status:'route_review_blocked',canApprove:false,requests,legs,issues:[{dayId:e.dayId,transitionId:e.transitionId,code:codeOf(error)}],...(codeOf(error)==='ROUTE_ARRIVAL_CONFLICT'&&e.mode==='walk'?{blockedLeg:{dayId:e.dayId,transitionId:e.transitionId,mode:e.mode,departure:e.departure,deadline:e.deadline,durationMinutes,bufferMinutes}}:{})};}
      }
      legs.push({dayId:e.dayId,transitionId:e.transitionId,mode:e.mode,status,departure:e.departure,arrival,deadline:e.deadline,durationMinutes,bufferMinutes,...(transit?{transit}:{})});
     }
