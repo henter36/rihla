@@ -34,6 +34,7 @@ export function createLibraryHandler({index,ledger,review,resolvePrincipal}={}){
   audit:p=>({items:index.reviewHistory(p)})
  };
  const creates={
+  catalog:[['query','destination','kind','status','offset','limit'],(p,b)=>index.listCatalog(p,b)],
   drafts:[['version','venues','sessions'],(p,b)=>index.stageDraft(p,b)],
   recommendations:[['publicId'],(p,b)=>review.stage(p,b.publicId)],
   identities:[['leftId','rightId','basis'],(p,b)=>index.proposeIdentityLink(p,b)],
@@ -71,7 +72,7 @@ export function createLibraryHandler({index,ledger,review,resolvePrincipal}={}){
     p=live;return b;
    };
    if(!id&&Object.hasOwn(creates,resource)){
-    const [keys,fn]=creates[resource],b=await read(keys);return reply(res,201,fn(p,b));
+    const [keys,fn]=creates[resource],b=await read(keys);return reply(res,resource==='catalog'?200:201,fn(p,b));
    }
    if(uuid(id)&&action==='decision'&&Object.hasOwn(decisions,resource)){
     const [keys,fn]=decisions[resource],b=await read(keys);return reply(res,200,fn(p,id,b));
