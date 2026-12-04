@@ -23,3 +23,13 @@ test('one short visit on every day still triggers a single targeted supplementar
 test('compound season-uncertain identity remains outside the timeline',()=>{const c={...card,name:'Market / Winter attractions',description:'ممكن وجود حلبة تزلج'};const r=parseReview(report(['activity-1 — '+c.name+' — Square — 2027-01-02 — OPEN 10:00–12:00']),[c],input);const v=applyReview([c],r.findings);assert.equal(v.reviewed[0].sourceReview.identityReviewRequired,true);assert.equal(v.planningCards.length,0)});
 test('weekly rule contradiction is not silently accepted',()=>{const c={...card,calendar:{...card.calendar,type:'weekly',weekdays:[6],excludedDates:[]}};const r=parseReview(report([line('2027-01-03','OPEN 10:00–12:00')]),[c],input);assert.deepEqual(applyReview([c],r.findings).reviewed[0].sourceReview.conflicts,['2027-01-03'])});
 test('English final source notes cannot contaminate last review block',()=>{const r=report([line('2027-01-02','OPEN 10:00–12:00')]);const t=r.text+'\n\nNotes / how I used sources:\nOther source EXTRA';r.citationParts[0].text=t;r.citationParts[0].annotations.push({url:'https://example.org/unrelated',start_index:t.indexOf('EXTRA'),end_index:t.length});const v=parseReview(r,[card],input);assert.equal(v.findings.length,1);assert.equal(v.findings[0].sources.length,1);assert.ok(!v.findings[0].evidence.includes('Other source'))});
+
+test('supplementary activity IDs are accepted only when identity exactly matches',()=>{
+ const c={...card,id:'unified-supplement-1'};
+ const line='unified-supplement-1 — Market — Square — 2027-01-02 — OPEN 10:00–12:00';
+ const r=parseReview(report([line]),[c],input);
+ assert.equal(r.findings.length,1);
+ assert.equal(r.findings[0].activityId,c.id);
+ const other=parseReview(report([line.replace('Market','Other')]),[c],input);
+ assert.equal(other.findings.length,0);
+});
