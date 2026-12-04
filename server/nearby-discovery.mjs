@@ -52,6 +52,7 @@ export async function nearbyDiscovery(raw,{env=process.env,fetcher=fetch,search=
  let routeRequests=0;
  if(p.routeMode){
   for(const place of found.slice(0,NEARBY_LIMITS.routeRequests)){
+   if(recommendationGate?.nearby(place.placeId)==='excluded')continue;
    routeRequests++;
    try{
     const r=await route({originPoint:p.point,destinationPlaceId:place.placeId,mode:p.routeMode},{env,fetcher});
@@ -65,5 +66,7 @@ export async function nearbyDiscovery(raw,{env=process.env,fetcher=fetch,search=
   }
   found.sort((a,b)=>(a.route?.durationMinutes??Infinity)-(b.route?.durationMinutes??Infinity)||(a.approxDistanceMeters??Infinity)-(b.approxDistanceMeters??Infinity)||a.placeId.localeCompare(b.placeId));
  }
+ // An exclusion may be approved while awaiting route estimates.
+ if(recommendationGate)for(let i=found.length-1;i>=0;i--)if(recommendationGate.nearby(found[i].placeId)==='excluded'){found.splice(i,1);excludedByPolicy++}
  return {status:'nearby_candidates',source:'Google Maps',retrievedAt:report.retrievedAt??null,originKind:p.kind,minimumUncertaintyMeters:p.accuracy,radiusMeters:p.radius,radiusBasis:p.point?'rounded_search_center':null,rank:p.routeMode?'measured_subset_travel_time':p.rank==='distance'?'straight_line_approximate':'provider_relevance',places:found,excludedOutsideRadius:outside,excludedUnknownLocation:missingLocation,...(recommendationGate?{excludedByPolicy}:{}),placesRequests:1,routeRequests,canApprove:false,openingHoursVerified:false,note:'نتائج محدودة من المزود وليست شاملة. المسافة خط مستقيم من نقطة تقريبية؛ تقدير المسار ليس زمن وصول مضمونًا. فلتر مفتوح الآن لا يثبت ساعات التشغيل. لا حجز أو تغيير للرحلة أو حفظ للموقع.'};
 }
