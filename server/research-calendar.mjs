@@ -3,6 +3,44 @@ const clean=s=>typeof s==='string'?s.trim().replace(/\s+/g,' '):'';
 const contains=(a,b)=>!!clean(b)&&clean(a).includes(clean(b));
 export const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
 export const minute=s=>typeof s==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(s)?Number(s.slice(0,2))*60+Number(s.slice(3)):null;
+
+// Normalize only Arabic vocalization for language matching. Original evidence
+// is retained unchanged; this is not a relaxation of literal source identity.
+export const arabicPlain=s=>typeof s==='string'?s.replace(/[\u064B-\u065F\u0670\u0640]/g,''):'';
+// A short date is usable only if it maps to exactly one day in the explicitly
+// stated season. No guessing years from today's date, or treating shortened
+// hours ("يغلق عند") as all-day closures.
+export function closureDates(text,from,to){
+ const found=new Set(),evidence=[];
+ const source=typeof text==='string'?text:'';
+ const span=iso(from)&&iso(to)&&from<=to&&Date.parse(to)-Date.parse(from)<=366*86400000;
+ const resolve=(day,month,year)=>{
+  if(year){const d=String(year).padStart(4,'0')+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');return iso(d)&&(!span||(d>=from&&d<=to))?d:null;}
+  if(!span)return null;
+  const matches=[];
+  for(let y=Number(from.slice(0,4));y<=Number(to.slice(0,4));y++){
+   const d=y+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+   if(iso(d)&&d>=from&&d<=to)matches.push(d);
+  }
+  return matches.length===1?matches[0]:null;
+ };
+ const token=String.raw`(?:\d{4}-\d{2}-\d{2}|(?:\d{1,2}\s*[,،]\s*)*\d{1,2}\/\d{1,2}(?:\/\d{4})?)`;
+ const pattern=new RegExp('(?:مغلق(?:ة)?|closed|tancat|cerrado)\\s+(?:في\\s+)?('+token+'(?:\\s*(?:و|and|i|y|[,،])\\s*'+token+')*)','giu');
+ for(const m of source.matchAll(pattern)){
+  let usable=false;
+  for(const t of m[1].matchAll(new RegExp(token,'g'))){
+   if(iso(t[0])){if(!span||(t[0]>=from&&t[0]<=to)){found.add(t[0]);usable=true;}continue;}
+   const [days,month,year]=t[0].split('/');
+   for(const dd of days.split(/[,،]/)){
+    const d=resolve(Number(dd.trim()),Number(month),year?Number(year):null);
+    if(d){found.add(d);usable=true;}
+   }
+  }
+  if(usable)evidence.push(m[0]);
+ }
+ return {dates:[...found].sort(),evidence};
+}
+
 const names=[
  /الأحد|الاحد|\bdiumenge(?:s)?\b|\bdomingo(?:s)?\b|\bsunday(?:s)?\b/i,
  /الاثنين|الإثنين|الاثنين|\bdilluns\b|\blunes\b|\bmonday(?:s)?\b/i,
@@ -31,12 +69,14 @@ export function normalizeCalendar(x,block,input){
  const start=minute(x.start)!==null&&contains(hoursEvidence,x.start)?x.start:null;
  const end=minute(x.end)!==null&&contains(hoursEvidence,x.end)?x.end:null;
  const validHours=start!==null&&end!==null&&minute(end)>minute(start);
- const weekdays=Array.isArray(x.weekdays)&&recurrenceEvidence&&recurrence.test(recurrenceEvidence)?[...new Set(x.weekdays.filter(d=>Number.isInteger(d)&&d>=0&&d<=6&&names[d].test(recurrenceEvidence)))]:[];
+ const weekdays=Array.isArray(x.weekdays)&&recurrenceEvidence&&recurrence.test(arabicPlain(recurrenceEvidence))?[...new Set(x.weekdays.filter(d=>Number.isInteger(d)&&d>=0&&d<=6&&names[d].test(arabicPlain(recurrenceEvidence))))]:[];
  const exclusionsEvidence=witness(block,x.exclusionsEvidence);
- const excludedDates=Array.isArray(x.excludedDates)&&exclusionsEvidence&&exception.test(exclusionsEvidence)?[...new Set(x.excludedDates.filter(d=>iso(d)&&contains(exclusionsEvidence,d)))]:[];
+ const closures=closureDates(block,from,to);
+ const explicit=Array.isArray(x.excludedDates)&&exclusionsEvidence&&exception.test(exclusionsEvidence)?x.excludedDates.filter(d=>iso(d)&&contains(exclusionsEvidence,d)):[];
+ const excludedDates=[...new Set([...explicit,...closures.dates])].sort();
  // Any closure language is a reason to keep a flexible schedule out of the
  // timeline until independently reviewed. Listed exclusions are still visible.
- const exceptionCheckPending=exception.test(block);
+ const exceptionCheckPending=exception.test(arabicPlain(block));
  let dates=[];
  if(type==='fixed'&&date)dates=[date];
  if(type==='range'&&from&&to&&from<=to)dates=daysIn(input).filter(d=>d>=from&&d<=to);
@@ -56,7 +96,7 @@ export function normalizeCalendar(x,block,input){
  if(hoursEvidence)fieldEvidence.hours=hoursEvidence;
  if(recurrenceEvidence)fieldEvidence.recurrence=recurrenceEvidence;
  if(durationEvidence)fieldEvidence.duration=durationEvidence;
- if(exclusionsEvidence)fieldEvidence.exclusions=exclusionsEvidence;
+ if(exclusionsEvidence||closures.evidence.length)fieldEvidence.exclusions=exclusionsEvidence??closures.evidence.join(' ؛ ');
  if(!dates.length)warnings.push('DATE_OR_RECURRENCE_UNCONFIRMED');
  if(!validHours)warnings.push('HOURS_UNCONFIRMED');
  if(duration===null)warnings.push('VISIT_DURATION_UNCONFIRMED');

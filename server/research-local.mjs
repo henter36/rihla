@@ -1,6 +1,7 @@
 // Conservative deterministic extraction from the model's cited numbered blocks.
 // This is NOT an independent check of organizer pages. Unsupported formats
 // remain unparsed; never infer a missing time, venue, season, or booking.
+import { arabicPlain } from './research-calendar.mjs';
 const dayNames=[
  /الأحد|الاحد|\bdiumenge(?:s)?\b|\bdomingo(?:s)?\b|\bsunday(?:s)?\b/i,
  /الاثنين|الإثنين|الاثنين|\bdilluns\b|\blunes\b|\bmonday(?:s)?\b/i,
@@ -28,8 +29,8 @@ export function extractNumberedBlock(segment){
  const identity=match[1]+' — '+match[2];
  const quote=header.includes(identity)?identity:header.slice(0,header.indexOf(match[3])).trim();
  const schedule=match[3].split(/\s+\(\[[^\]]+\]\(/,1)[0];
- const rec= schedule.split(/[؛;.!؟]/).find(v=>recurrence.test(v)&&dayNames.some(r=>r.test(v)))??null;
- const weekdays=rec?dayNames.flatMap((r,i)=>r.test(rec)?[i]:[]):[];
+ const rec= schedule.split(/[؛;.!؟]/).find(v=>recurrence.test(arabicPlain(v))&&dayNames.some(r=>r.test(arabicPlain(v))))??null;
+ const weekdays=rec?dayNames.flatMap((r,i)=>r.test(arabicPlain(rec))?[i]:[]):[];
  const dateRange=schedule.match(/(\d{4}-\d{2}-\d{2})\s*(?:إلى|الى|حتى|–|—|to|al|a)\s*(\d{4}-\d{2}-\d{2})/i);
  const endOnly=schedule.match(/(?:حتى|until|fins al)\s+(\d{4}-\d{2}-\d{2})/i);
  const daily=schedule.match(/كل يوم|يومي[اًًا]*|\bevery day\b|\bdaily\b|\btots els dies\b/i);

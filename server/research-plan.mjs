@@ -93,6 +93,24 @@ export function buildPreview(cards,input,p){
  return {status:'tentative_preview',canApprove:false,trip:draft,issues,unscheduled,coverage,notes:['كل المواعيد مرشحة من إجابة مستشهد بها ولم تتحقق مستقلاً من المنظم.','الزيارات المرنة تستخدم مدة زيارة مقترحة داخل ساعات العمل، ولا تحتسب انتقالات غير متحققة.','المسودة لا تحفظ رحلة أو حجزًا ولا تعتمد مسارات غير متحققة.']};
 }
 
+// Verification work queue only. No request is sent to a third-party URL here.
+// Every card still needs organizer-level validation even when tentatively placed.
+export function verificationQueue(cards,preview){
+ const unscheduled=new Map((preview?.unscheduled??[]).map(x=>[x.id,x.reason]));
+ return cards.map(c=>{
+  const missing=new Set(['CURRENT_ORGANIZER_CONFIRMATION']);
+  const cal=c.calendar;
+  if(!cal?.eligibleDates?.length)missing.add('DATE_OR_RECURRENCE');
+  if(!cal?.openingStart||!cal?.openingEnd)missing.add('OPENING_HOURS');
+  if(cal?.exceptionCheckPending)missing.add('HOLIDAY_AND_CLOSURE_RULES');
+  if(cal?.warnings?.includes('SCHEDULE_TEXT_UNCERTAIN'))missing.add('UNCERTAIN_SCHEDULE');
+  if(!cal?.visitMinutes)missing.add('VISIT_DURATION_ESTIMATE');
+  if(c.priceText===null)missing.add('ADMISSION_COST_OR_FREE_ENTRY');
+  if(c.bookingUrl===null)missing.add('BOOKING_REQUIREMENT_AND_OFFICIAL_LINK_IF_NEEDED');
+  return {activityId:c.id,name:c.name,place:c.place,status:'pending',priority:unscheduled.has(c.id)?'high':'normal',blockedReason:unscheduled.get(c.id)??null,fields:[...missing],sourceUrls:[...new Set((c.sources??[]).map(x=>x.url).filter(safeURL))],note:'روابط البحث مرشحات للمراجعة؛ لا تثبت توفر النشاط أو الحجز.'};
+ });
+}
+
 async function extract(report,segments,{env,fetcher}){
  if(!segments.length)throw new ProviderError('UNANCHORED_CITATIONS','لا توجد مواضع استشهاد قابلة للربط ببطاقات');
  if(!env.OPENAI_API_KEY||!env.OPENAI_MODEL)throw new ProviderError('NOT_CONFIGURED','OpenAI غير مفعّل');
@@ -137,7 +155,8 @@ export async function researchActivities(body,{env=process.env,fetcher=fetch,sto
  const extracted=remaining.length&&!localOnly?await extract(report,remaining,{env,fetcher}):{result:{activities:[]},usage:null,usageAttempts:[]};
  const {cards,rejected,rejections}=normalizeActivities({activities:[...local.activities,...extracted.result.activities??[]]},segments,input);
  const extractionMode=localOnly||!remaining.length?'local':local.activities.length?'hybrid':'model';
+ const preview=buildPreview(cards,input,p);
  // Register cited URLs, not Google content, not a claim of source validation.
  store?.rememberSources(input.destination,report.sources,report.checkedAt);
- return {status:'cited_candidates',text:report.text,sources:report.sources,checkedAt:report.checkedAt,searchCalls:report.searchCalls,usage:{research:report.usage,extraction:extracted.usage,extractionAttempts:extracted.usageAttempts},cards,rejected,rejections,extractionMode,unparsedEvidenceBlocks:localOnly?local.unparsed:[],evidenceBlockCount:segments.length,preview:buildPreview(cards,input,p),note:'الاستشهاد يربط نتيجة النموذج بمصدر، ولا يعني تحققًا مستقلاً من الفعالية.'};
+ return {status:'cited_candidates',text:report.text,sources:report.sources,checkedAt:report.checkedAt,searchCalls:report.searchCalls,usage:{research:report.usage,extraction:extracted.usage,extractionAttempts:extracted.usageAttempts},cards,rejected,rejections,extractionMode,unparsedEvidenceBlocks:localOnly?local.unparsed:[],evidenceBlockCount:segments.length,preview,verificationQueue:verificationQueue(cards,preview),note:'الاستشهاد يربط نتيجة النموذج بمصدر، ولا يعني تحققًا مستقلاً من الفعالية.'};
 }
