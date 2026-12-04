@@ -33,7 +33,7 @@ export function findTextEvidence(extracted,card){
  const matches=[],blocks=extracted.blocks??[];
  for(const [i,b] of blocks.entries()){
   const term=terms.find(t=>has(b.text,t.text));if(!term)continue;
-  const context=blocks.slice(Math.max(0,i-1),i+3).filter(x=>x.page===b.page).map(x=>x.text).join('\n').slice(0,1200);
+  const context=blocks.slice(Math.max(0,i-1),i+(extracted.format==='html'&&norm(b.text)===norm(term.text)?8:3)).filter(x=>x.page===b.page).map(x=>x.text).join('\n').slice(0,1800);
   matches.push({basis:term.basis,matchedName:term.text,page:b.page??null,block:b.block,excerpt:b.text.slice(0,1200),context,venueOnSameLine:!!(typeof card.place==='string'&&card.place.trim()&&has(b.text,card.place)),observedTimeTokens:[...new Set(context.match(/\b(?:[01]?\d|2[0-3])[:.][0-5]\d\b/g)??[])],observedDateTokens:[...new Set(context.match(/\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4})\b/g)??[])],status:'text_evidence_candidate',scheduleConfirmed:false});
   if(matches.length===4)break;
  }
