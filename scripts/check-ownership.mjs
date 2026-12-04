@@ -19,7 +19,9 @@ const under = (file, prefixes) => prefixes.some(p => file === p || file.startsWi
 
 export function check({files, branch, labels}) {
   const errors = [];
-  const owner = branch.startsWith('ui/') ? 'ui' : branch.startsWith('core/') ? 'core' : null;
+  let owner = null;
+  if (branch.startsWith('ui/')) owner = 'ui';
+  else if (branch.startsWith('core/')) owner = 'core';
   if (owner) {
     const other = owner === 'ui' ? 'core' : 'ui';
     for (const f of files) if (under(f, AREAS[other])) errors.push(`${f}: belongs to the ${other} area; a ${owner}/ branch may not change it. Open an issue labelled '${other}' instead.`);
@@ -33,11 +35,18 @@ export function check({files, branch, labels}) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const {BASE_SHA, HEAD_SHA, HEAD_REF = '', LABELS = '[]'} = process.env;
   if (!BASE_SHA || !HEAD_SHA) { console.error('BASE_SHA and HEAD_SHA are required'); process.exit(2); }
-  const files = execFileSync('git', ['diff', '--name-only', `${BASE_SHA}...${HEAD_SHA}`], {encoding: 'utf8'}).split('\n').filter(Boolean);
+  // Absolute path: do not resolve git through a writable PATH (CI runner image ships /usr/bin/git).
+  const git = process.env.GIT_BIN || '/usr/bin/git';
+  const files = execFileSync(git, ['diff', '--name-only', `${BASE_SHA}...${HEAD_SHA}`], {encoding: 'utf8'}).split('\n').filter(Boolean);
   let labels;
   try { labels = JSON.parse(LABELS); } catch { labels = []; }
   const errors = check({files, branch: HEAD_REF, labels});
   if (!HEAD_REF.startsWith('ui/') && !HEAD_REF.startsWith('core/')) console.log(`::notice::Branch '${HEAD_REF}' has no ui/ or core/ prefix; only label rules apply.`);
-  if (errors.length) { for (const e of errors) console.error(`::error::${e}`); process.exit(1); }
+  if (errors.length) {
+    for (const e of errors) {
+      console.error(`::error::${e}`);
+    }
+    process.exit(1);
+  }
   console.log(`Ownership check passed for ${files.length} changed files on '${HEAD_REF}'.`);
 }
