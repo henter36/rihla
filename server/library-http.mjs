@@ -49,7 +49,7 @@ export function createLibraryHandler({index,ledger,review,resolvePrincipal}={}){
   images:[['itemId','grantId','url','sourceUrl','attribution','dossierRef','quality','expiresAt'],(p,b)=>index.proposeImage(p,b)]
  };
  const decisions={
-  drafts:[['decision','reason','acknowledgeMatches'],(p,id,b)=>index.decideDraft(p,id,b)],
+  drafts:[['decision','reason','acknowledgeMatches','conflictReviewToken'],(p,id,b)=>index.decideDraft(p,id,b)],
   identities:[['decision','confirmSameEntity'],(p,id,b)=>index.decideIdentityLink(p,id,b)],
   exclusions:[['decision','confirmScope'],(p,id,b)=>index.decideExclusion(p,id,b)],
   evidence:[['decision','confirmDossierReviewed'],(p,id,b)=>index.decideEvidence(p,id,b)],
