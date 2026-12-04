@@ -4,7 +4,8 @@
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 import {SUPPORT_MAX_DURATION_MS,authorizeSchedule} from './schedule-access.mjs';
-import {readTripRecord,projectTrip} from './trip-model.mjs';
+import {readTripRecord,projectTrip,makeTripRecord} from './trip-model.mjs';
+import {createRouteReviews} from './route-review.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
@@ -17,7 +18,9 @@ const view=r=>r?{id:r.id,tripId:r.trip_id,ownerId:r.owner_id,staffId:r.staff_id,
  expiresAt:r.expires_at,scopes:r.propose?['read_schedule','propose_schedule']:['read_schedule'],
  basis:'traveler_request',grantedBy:r.owner_id}:null;
 
-export function openSupportCases(path,{clock=Date.now,lookupStaff}={}){
+export function openSupportCases(path,{clock=Date.now,lookupStaff,route}={}){
+ // Explicit route adapter only; never fall back to a live provider here.
+ const reviews=createRouteReviews({clock,route:route??(async()=>{throw fail('SUPPORT_ROUTE_NOT_CONFIGURED')})});
  const db=new DatabaseSync(path);
  try{
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; BEGIN IMMEDIATE');
@@ -48,6 +51,9 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff}={}){
       status TEXT NOT NULL CHECK(status IN ('pending','rejected','handed_off')),
       created_at INTEGER NOT NULL,owner_proposal_id TEXT);
     CREATE INDEX IF NOT EXISTS support_repairs_case ON support_repairs(case_id,created_at);
+    CREATE TABLE IF NOT EXISTS support_repair_results(
+      repair_id TEXT PRIMARY KEY NOT NULL REFERENCES support_repairs(id),
+      applied_revision INTEGER NOT NULL,applied_at INTEGER NOT NULL,actor_id TEXT NOT NULL);
    `);
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e}
@@ -74,9 +80,27 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff}={}){
  };
  const liveCase=(r,n)=>r&&r.status==='active'&&r.issued_at<=n&&r.expires_at>n;
  const repairRow=(caseId,repairId)=>db.prepare('SELECT * FROM support_repairs WHERE case_id=? AND id=?').get(caseId,repairId);
+ const repairResult=id=>db.prepare('SELECT applied_revision,applied_at FROM support_repair_results WHERE repair_id=?').get(id);
  const repairView=(r,t)=>({id:r.id,caseId:r.case_id,baseRevision:r.base_revision,
-  status:r.status==='pending'&&t.revision!==r.base_revision?'stale':r.status,
-  ...JSON.parse(r.intent),createdAt:r.created_at,routeReviewRequired:true,applied:false});
+  status:repairResult(r.id)?'applied':r.status==='pending'&&t.revision!==r.base_revision?'stale':r.status,
+  ...JSON.parse(r.intent),createdAt:r.created_at,routeReviewRequired:!repairResult(r.id),applied:!!repairResult(r.id),
+  ...(repairResult(r.id)?{appliedRevision:repairResult(r.id).applied_revision,appliedAt:repairResult(r.id).applied_at}:{})});
+ const ownerHandoff=(principal,caseId,repairId)=>{
+  const r=get(caseId);
+  if(!r||!role(principal,'traveler')||r.owner_id!==principal.id)throw fail('SUPPORT_FORBIDDEN');
+  const x=repairRow(caseId,repairId);
+  if(!x||x.status!=='handed_off'||!x.owner_proposal_id||repairResult(repairId))throw fail('SUPPORT_REPAIR_UNAVAILABLE');
+  const row=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?').get(r.owner_id,r.trip_id);
+  if(!row)throw fail('SUPPORT_TRIP_NOT_FOUND');
+  const record=readTripRecord(JSON.parse(row.body)),t=record.trip;
+  if(t.id!==row.id||t.revision!==row.revision)throw fail('TRIP_RECORD_MISMATCH');
+  if(t.revision!==x.base_revision)throw fail('SUPPORT_REPAIR_STALE');
+  const pr=db.prepare('SELECT body,base_revision FROM owned_proposals WHERE owner_id=? AND trip_id=? AND id=?').get(r.owner_id,r.trip_id,x.owner_proposal_id);
+  if(!pr||pr.base_revision!==t.revision)throw fail('SUPPORT_REPAIR_STALE');
+  const proposal=JSON.parse(pr.body);
+  if(proposal.requiresRouteReview!==true)throw fail('SUPPORT_REPAIR_BLOCKED');
+  return {r,x,record,t,proposal};
+ };
  const repairPreview=(t,input,n)=>{
   // Resolve revision-local aliases exactly as in the redacted schedule.
   const dIndex=Number(input.dayAlias?.match(/^day-([1-9][0-9]*)$/)?.[1])-1;
@@ -281,6 +305,32 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff}={}){
     db.prepare("UPDATE support_repairs SET status='handed_off',owner_proposal_id=? WHERE id=?").run(proposalId,repairId);
     audit(caseId,principal.id,'repair_sent_to_route_review',n);
     return {...repairView(repairRow(caseId,repairId),t),proposalId};
+   });
+  },
+  repairRouteTemplate(principal,caseId,repairId){
+   const {t,proposal}=ownerHandoff(principal,caseId,repairId);
+   return reviews.template(t,proposal);
+  },
+  async reviewRepairRoute(principal,caseId,repairId,selection){
+   const {t,x,proposal}=ownerHandoff(principal,caseId,repairId);
+   const result=await reviews.review(t,x.owner_proposal_id,proposal,selection,{env:Object.freeze({}),fetcher:async()=>{throw fail('SUPPORT_NETWORK_DISABLED')}});
+   // Recheck revision and ownership after the asynchronous review.
+   ownerHandoff(principal,caseId,repairId);
+   return result;
+  },
+  approveRepair(principal,caseId,repairId,input){
+   if(!input||Object.keys(input).length!==2||input.acceptRepair!==true||!id(input.reviewId))throw fail('SUPPORT_INPUT_INVALID');
+   const n=now();
+   return tx(()=>{
+    const {r,x,record,t,proposal}=ownerHandoff(principal,caseId,repairId);
+    const result=reviews.approve(t,x.owner_proposal_id,proposal,input.reviewId,(approved,rev,choices)=>{
+     const next=makeTripRecord(approved,record.notes,choices);
+     if(db.prepare('UPDATE owned_trips SET revision=?,body=? WHERE owner_id=? AND id=? AND revision=?').run(approved.revision,JSON.stringify(next),r.owner_id,r.trip_id,rev).changes!==1)return false;
+     db.prepare('INSERT INTO support_repair_results VALUES(?,?,?,?)').run(repairId,approved.revision,n,principal.id);
+     audit(caseId,principal.id,'repair_applied',n);
+     return true;
+    });
+    return {...result,repair:repairView(x,result.trip)};
    });
   },
   accessHistory(principal,caseId){
