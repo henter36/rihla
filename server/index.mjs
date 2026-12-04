@@ -8,45 +8,467 @@ import {createRouteReviews,needsRouteReview} from './route-review.mjs';
 import {openOperations,operationsPath,httpOperation,classifyFailure,safeRecord,traceContext} from './operations.mjs';
 import {performance} from 'node:perf_hooks';
 import {usageStatus} from './provider-usage.mjs';
-import http from 'node:http';import {randomUUID,timingSafeEqual} from 'node:crypto';import {pathToFileURL} from 'node:url';import {assess,propose,approve,importBooking} from '../core/dist/engine.js';import {openStore} from './store.mjs';import {discover,computeRoute,searchPlaces,ProviderError} from './providers.mjs';import * as v from './validate.mjs';import {researchActivities} from './research-plan.mjs';
-async function body(req){let size=0;const chunks=[];for await(const c of req){size+=c.length;if(size>262144)throw Object.assign(new Error('الطلب كبير'),{status:413});chunks.push(c);}try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw Object.assign(new Error('JSON غير صالح'),{status:400});}}
+import http from 'node:http';
+import {randomUUID,timingSafeEqual} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
+import {assess,propose,approve,importBooking} from '../core/dist/engine.js';
+import {openStore} from './store.mjs';
+import {discover,computeRoute,searchPlaces,ProviderError} from './providers.mjs';
+import * as v from './validate.mjs';
+import {researchActivities} from './research-plan.mjs';
+
+async function body(req){
+  let size=0;
+  const chunks=[];
+  for await(const c of req){
+    size+=c.length;
+    if(size>262144){
+      throw Object.assign(new Error('الطلب كبير'),{status:413});
+    }
+    chunks.push(c);
+  }
+  try{
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  }
+  catch{
+    throw Object.assign(new Error('JSON غير صالح'),{status:400});
+  }
+}
 const err=(status,message)=>Object.assign(new Error(message),{status});
-export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHLA_DEV_TOKEN,observer,generationResearcher,generationRoute,activeRoute,activeClock,routeReviewRoute,recommendationDelivery,recommendationGate,planningClock=Date.now}={}){if(!token||token.length<16||token==='replace-with-random-local-token')throw Error('Set a random RIHLA_DEV_TOKEN, at least 16 characters');const secret=Buffer.from('Bearer '+token),routeReviews=createRouteReviews({clock:planningClock,...(routeReviewRoute?{route:routeReviewRoute}:{})}),generation=createItineraryGeneration({store,env,fetcher,clock:planningClock,researcher:generationResearcher,route:generationRoute,recommendationGate}),activeReplans=createActiveReplans({store,env,fetcher,...(activeRoute?{route:activeRoute}:{}),clock:activeClock??planningClock});const bookingPreviews=new Map();const pruneBookingPreviews=()=>{for(const [id,p] of bookingPreviews)if(p.expiresAt<=planningClock())bookingPreviews.delete(id)};return http.createServer((req,res)=>{const traceId=randomUUID(),started=performance.now();let operation='unknown',logged=false;const record=(classification)=>{if(logged)return;logged=true;safeRecord(observer,{traceId,operation,...classification,durationMs:Math.min(86400000,Math.max(0,Math.round(performance.now()-started)))});};res.once('close',()=>{if(!res.writableFinished)record({outcome:'failed',category:'aborted'});});return traceContext(observer,traceId,async()=>{const send=(status,data)=>{const payload=JSON.stringify(data);const classification=status>=400?classifyFailure(data?.error,status):Array.isArray(data?.errors)&&data.errors.length?{outcome:'partial',category:'partial'}:{outcome:'success',category:'ok'};res.once('finish',()=>record(classification));try{recommendationDelivery?.attach(res,{method:req.method,path:new URL(req.url,'http://localhost').pathname,status,data})}catch{/* optional recommendation ledger must never block response */}res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Rihla-Trace-Id':traceId});res.end(payload);};try{const u=new URL(req.url,'http://localhost');operation=httpOperation(req.method,u.pathname);const p=u.pathname.split('/').filter(Boolean);if(req.method==='GET'&&u.pathname==='/health')return send(200,{status:'ok',mode:'local-development',openaiConfigured:!!(env.OPENAI_API_KEY&&env.OPENAI_MODEL),mapsConfigured:!!env.GOOGLE_MAPS_API_KEY});const given=Buffer.from(req.headers.authorization??'');if(given.length!==secret.length||!timingSafeEqual(given,secret))throw err(401,'غير مصرح');if(req.method==='GET'&&u.pathname==='/itineraries/request-id')return send(200,{requestId:randomUUID()});if(req.method==='POST'&&u.pathname==='/itineraries/generate')return send(200,await generation.generate(await body(req)));if(p[0]==='itineraries'&&p[1]){if(req.method==='GET'&&p.length===2)return send(200,generation.read(p[1]));if(req.method==='GET'&&p.length===3&&p[2]==='alternatives')return send(200,generation.alternatives(p[1]));if(p[2]==='route-review'&&p.length===3){if(req.method==='GET')return send(200,generation.template(p[1]));if(req.method==='POST'){const r=await generation.review(p[1],await body(req));return send(r.canApprove?200:422,r);}}if(req.method==='POST'&&p[2]==='edit-preview'&&p.length===3)return send(200,generation.editPreview(p[1],await body(req)));if(req.method==='POST'&&p[2]==='edit-accept'&&p.length===3)return send(200,generation.editAccept(p[1],await body(req)));if(req.method==='POST'&&p[2]==='approve'&&p.length===3)return send(201,generation.approve(p[1],await body(req)));}if(req.method==='GET'&&u.pathname==='/usage')return send(200,usageStatus(env));if(req.method==='GET'&&u.pathname==='/trips')return send(200,store.list());if(req.method==='POST'&&u.pathname==='/trips'){const t=v.newTrip(await body(req),randomUUID());store.create(t);return send(201,{trip:t,issues:assess(t)});}if(req.method==='POST'&&u.pathname==='/research'){if(recommendationGate)return send(409,{error:'STRUCTURED_RESEARCH_REQUIRED',message:'استخدم البحث المنظم لتطبيق قرارات الاستبعاد'});return send(200,await discover(v.research(await body(req)),{env,fetcher}));}if(req.method==='POST'&&u.pathname==='/research/activities')return send(200,await researchActivities(await body(req),{env,fetcher,store,recommendationGate}));if(req.method==='GET'&&u.pathname==='/research/sources'){const destination=u.searchParams.get('destination');v.assert(v.str(destination,200));return send(200,store.listSources(destination));}if(req.method==='POST'&&u.pathname==='/discover/nearby')return send(200,await nearbyDiscovery(await body(req),{env,fetcher,recommendationGate}));if(req.method==='POST'&&u.pathname==='/places/preview'){const b=await body(req);v.assert(v.obj(b)&&v.str(b.query,400));return send(200,await searchPlaces({query:b.query},{env,fetcher}));}if(req.method==='POST'&&u.pathname==='/routes/preview')return send(200,await computeRoute(v.route(await body(req)),{env,fetcher}));if(p[0]==='trips'&&p[1]){const t=store.get(p[1]);if(!t)throw err(404,'رحلة غير موجودة');if(req.method==='GET'&&p.length===2)return send(200,{trip:t,issues:assess(t)});if(req.method==='GET'&&p[2]==='model'&&p.length===3)return send(200,store.getModel(t.id));if(req.method==='POST'&&p[2]==='notes'&&p.length===3){const b=await body(req);if(!v.obj(b)||Object.keys(b).some(k=>!['baseRevision','dayId','text','minute'].includes(k)))throw err(400,'بيانات الملاحظة غير صالحة');try{return send(201,store.addNote(t.id,b,randomUUID()));}catch(e){if(e.code==='TRIP_REVISION_CONFLICT')throw err(409,'نسخة قديمة');if(['TRIP_NOTE_INVALID','TRIP_NOTES_INVALID'].includes(e.code))throw err(400,'بيانات الملاحظة غير صالحة');throw e;}}if(p[2]==='active-replan'&&p.length===3){if(req.method==='GET')return send(200,activeReplans.template(t,u.searchParams.get('dayId')));if(req.method==='POST'){const r=await activeReplans.preview(t,await body(req));return send(r.canApprove?200:422,r);}}if(req.method==='POST'&&p[2]==='active-approve'&&p.length===3)return send(200,activeReplans.approve(t,await body(req)));if(req.method==='POST'&&p[2]==='edit-preview'&&p.length===3){const result=previewPrivateEdit(t,await body(req),{now:planningClock()});if(result.status!=='edit_preview')return send(200,result);const id=randomUUID();store.putProposal(id,t,result.proposal);return send(201,{...result,id});}if(req.method==='POST'&&p[2]==='proposals'&&p.length===3){const e=v.edit(await body(req));let proposal;try{proposal=propose({...t,routes:[]},e)}catch(e){throw err(422,e.message)}const id=randomUUID();store.putProposal(id,t,proposal);return send(201,{id,...proposal});}if(p[2]==='proposals'&&p[4]==='route-review'&&p.length===5&&['GET','POST'].includes(req.method)){const pr=store.getProposal(p[3],t.id);if(!pr)throw err(404,'اقتراح غير موجود');if(req.method==='GET')return send(200,routeReviews.template(t,pr));const selection=await body(req);const review=await routeReviews.review(t,p[3],pr,selection,{env,fetcher});return send(review.canApprove?200:422,review);}if(req.method==='POST'&&p[2]==='proposals'&&p[4]==='route-approve'&&p.length===5){const pr=store.getProposal(p[3],t.id);if(!pr)throw err(404,'اقتراح غير موجود');const input=await body(req);if(!v.obj(input)||Object.keys(input).length!==1||!v.str(input.reviewId,100))throw err(400,'مرجع المراجعة مطلوب');return send(200,routeReviews.approve(t,p[3],pr,input.reviewId,store.saveRouteReviewed));}if(req.method==='POST'&&p[2]==='proposals'&&p[4]==='approve'&&p.length===5){const pr=store.getProposal(p[3],t.id);if(!pr)throw err(404,'اقتراح غير موجود');if(pr.requiresRouteReview||t.days.some(d=>d.activeResume)||needsRouteReview(pr.next))throw err(409,'مراجعة الانتقالات مطلوبة قبل الاعتماد');let next;try{next=approve(t,pr)}catch(e){throw err(409,e.message)}if(!store.save(next,t.revision))throw err(409,'نسخة قديمة');return send(200,{trip:next,issues:assess(next)});}if(req.method==='POST'&&p[2]==='route-recheck'&&p.length===3){
- const raw=await body(req),current=store.get(t.id);
- if(!current||!v.obj(raw)||Object.keys(raw).length!==1||raw.baseRevision!==current.revision)throw err(409,'نسخة قديمة');
- const proposal={baseRevision:current.revision,next:{...current,routes:[]},issues:[],affected:current.days.map(d=>d.id),requiresRouteReview:true};
- const template=routeReviews.template(current,proposal),id=randomUUID();
- store.putProposal(id,current,proposal);return send(201,{id,template,requiresRouteReview:true});
-}if(req.method==='POST'&&p[2]==='lodging-preview'&&p.length===3){
- const raw=await body(req),current=store.get(t.id);if(!current)throw err(404,'رحلة غير موجودة');
- const preview=previewLodgingPlan(current,raw,{now:planningClock()});
- if(!preview.canAccept)return send(200,preview);
- pruneBookingPreviews();if(bookingPreviews.size>=100)throw Object.assign(Error('LODGING_PREVIEW_CAPACITY'),{code:'LODGING_PREVIEW_CAPACITY',status:429});
- const previewId=randomUUID();bookingPreviews.set(previewId,{kind:'lodging',tripId:t.id,raw,revision:current.revision,expiresAt:planningClock()+15*60000});
- return send(200,{...preview,previewId});
-}if(req.method==='POST'&&p[2]==='lodging-accept'&&p.length===3){
- const raw=await body(req);pruneBookingPreviews();const pending=bookingPreviews.get(raw?.previewId),current=store.get(t.id);
- if(!v.obj(raw)||Object.keys(raw).length!==3||raw.acceptChange!==true||pending?.kind!=='lodging'||pending.tripId!==t.id||!current||raw.baseRevision!==current.revision||pending.revision!==current.revision)throw Object.assign(Error('LODGING_PREVIEW_STALE'),{code:'LODGING_PREVIEW_STALE',status:409});
- const preview=previewLodgingPlan(current,pending.raw,{now:planningClock()});
- if(!preview.canAccept)throw Object.assign(Error('LODGING_PLAN_CONFLICT'),{code:'LODGING_PLAN_CONFLICT',status:409});
- const next={...preview.proposal.next,revision:current.revision+1};
- if(!store.save(next,current.revision))throw Object.assign(Error('LODGING_REVISION_CONFLICT'),{code:'LODGING_REVISION_CONFLICT',status:409});
- bookingPreviews.delete(raw.previewId);return send(200,{status:'lodging_plan_recorded',trip:next,model:store.getModel(t.id),routeReviewRequired:true,providerMutation:false});
-}if(req.method==='POST'&&p[2]==='booking-preview'&&p.length===3){
- const raw=await body(req),current=store.get(t.id);if(!current)throw err(404,'رحلة غير موجودة');
- const preview=previewBookingChange(current,raw,{now:planningClock()});
- if(!preview.canAccept)return send(200,preview);
- pruneBookingPreviews();if(bookingPreviews.size>=100)throw Object.assign(Error('BOOKING_PREVIEW_CAPACITY'),{code:'BOOKING_PREVIEW_CAPACITY',status:429});
- const previewId=randomUUID();bookingPreviews.set(previewId,{kind:'booking',tripId:t.id,raw,revision:current.revision,expiresAt:planningClock()+15*60000});
- return send(200,{...preview,previewId});
-}if(req.method==='POST'&&p[2]==='booking-accept'&&p.length===3){
- const raw=await body(req);pruneBookingPreviews();const pending=bookingPreviews.get(raw?.previewId),current=store.get(t.id);
- if(!v.obj(raw)||Object.keys(raw).length!==3||raw.acceptChange!==true||pending?.kind!=='booking'||pending.tripId!==t.id||!current||raw.baseRevision!==current.revision||pending.revision!==current.revision)throw Object.assign(Error('BOOKING_PREVIEW_STALE'),{code:'BOOKING_PREVIEW_STALE',status:409});
- const preview=previewBookingChange(current,pending.raw,{now:planningClock()});
- if(!preview.canAccept)throw Object.assign(Error('BOOKING_CHANGE_CONFLICT'),{code:'BOOKING_CHANGE_CONFLICT',status:409});
- const next={...preview.proposal.next,revision:current.revision+1};
- if(!store.save(next,current.revision))throw Object.assign(Error('BOOKING_REVISION_CONFLICT'),{code:'BOOKING_REVISION_CONFLICT',status:409});
- bookingPreviews.delete(raw.previewId);
- return send(200,{status:'booking_change_recorded',trip:next,model:store.getModel(t.id),routeReviewRequired:true,providerMutation:false});
-}if(req.method==='POST'&&p[2]==='bookings'&&p.length===3){let b;try{b=v.booking(await body(req));}catch(e){throw e}if((t.bookingHistory??[]).some(h=>{try{const k=JSON.parse(h.bookingKey);return k[0]===b.provider.trim().toLowerCase()&&k[1]===b.reference.trim()}catch{return false}}))throw Object.assign(Error('BOOKING_SERVICE_REFERENCE_REQUIRED'),{code:'BOOKING_SERVICE_REFERENCE_REQUIRED',status:409});let result;try{result=importBooking(t,b)}catch(e){throw err(422,e.message)}if(result.imported&&!store.save(result.trip,t.revision))throw err(409,'نسخة قديمة');return send(200,result);}}throw err(404,'مسار غير موجود');}catch(e){if(e.code==='RECOMMENDATION_GATE_UNAVAILABLE')return send(503,{error:e.code,message:'تعذر التحقق من قرارات الاستبعاد؛ لم تعرض ترشيحات جديدة'});if(typeof e.code==='string'&&e.code.startsWith('ACTIVE_'))return send(e.status??409,{error:e.code,message:'تعذر إعادة التخطيط؛ راجع الوقت والموقع والإصدار والمواعيد المحمية'});if(typeof e.code==='string'&&e.code.startsWith('LODGING_'))return send(e.status??409,{error:e.code,message:'راجع تواريخ المبيت والمواعيد والإصدار؛ لم ينفذ حجز لدى المزود'});if(typeof e.code==='string'&&e.code.startsWith('BOOKING_'))return send(e.status??409,{error:e.code,message:'راجع مرجع الخدمة ومصدر التغيير والإصدار؛ لم ينفذ أي إجراء لدى المزود'});if(typeof e.code==='string'&&e.code.startsWith('EDIT_'))return send(e.status??409,{error:e.code,message:'راجع التعديل والإصدار والوقت؛ لم تُحفظ تغييرات غير معتمدة'});if(typeof e.code==='string'&&e.code.startsWith('GENERATION_'))return send(e.status??(e.code==='GENERATION_INPUT_INVALID'||e.code.endsWith('_INVALID')||e.code==='GENERATION_APPOINTMENT_CONFLICT'?400:409),{error:e.code,message:'تعذر توليد المسودة أو اعتمادها؛ راجع المدخلات وحالة الطلب'});if(typeof e.code==='string'&&e.code.startsWith('NEARBY_'))return send(400,{error:e.code,message:'راجع طلب البحث ونقطة الانطلاق والنطاق والموافقة'});if(typeof e.code==='string'&&(/^(ROUTE_|TRANSIT_|OVERNIGHT_|PROTECTED_ACTIVITY_CHANGED|ACTIVE_DAY_REPLAN_REQUIRED|AMBIGUOUS_LOCAL_TIME|NONEXISTENT_LOCAL_TIME|INVALID_TIME_ZONE|LOCAL_TIME_INVALID)/.test(e.code)))return send(409,{error:e.code,message:'تعذر مراجعة الانتقالات أو اعتمادها؛ راجع المحطات والإصدار والوقت'});if(e.code==='PROVIDER_DUPLICATE_IN_FLIGHT')return send(409,{error:e.code,message:'طلب مطابق قيد التنفيذ؛ لا ترسل طلبًا مكررًا الآن'});if(['PROVIDER_DAILY_LIMIT_REACHED','PROVIDER_DAILY_LIMIT_DISABLED'].includes(e.code))return send(429,{error:e.code,message:'تم إيقاف طلب المزود وفق حد الاستهلاك اليومي'});if(typeof e.code==='string'&&e.code.startsWith('USAGE_'))return send(503,{error:e.code,message:'تعذر التحقق من حد الاستهلاك؛ لم يُسمح بطلب جديد'});if(e instanceof ProviderError)return send(e.code==='NOT_CONFIGURED'?503:e.code==='BAD_INPUT'?400:502,{error:e.code,message:e.message});return send(e.status??500,{error:e.status?'REQUEST_FAILED':'INTERNAL',message:e.status?e.message:'خطأ داخلي'});}});});}
-if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){const store=openStore(process.env.RIHLA_DB??'./rihla.sqlite');const observer=openOperations(operationsPath(process.env));const server=createServer({store,observer});server.on('close',()=>observer.close());server.listen(Number(process.env.PORT??8787),'127.0.0.1',()=>console.log('RIHLA local dev server ready'));}
+
+async function runRoutes(routes,ctx) {
+  for (const [matches,handle] of routes) {
+    if (matches(ctx)&&await handle(ctx)) {
+      return true;
+    }
+  }
+  return false;
+}
+const itineraryRoutes=[
+  [({req,u})=>req.method==='GET'&&u.pathname==='/itineraries/request-id', async ({send})=>{
+    return send(200,{requestId:randomUUID()});
+  }],
+  [({req,u})=>req.method==='POST'&&u.pathname==='/itineraries/generate', async ({req,send,generation})=>{
+    return send(200,await generation.generate(await body(req)));
+  }]
+];
+
+async function handleReview(req,send,template,preview) {
+  if (req.method==='GET') {
+    return send(200,template());
+  }
+  if (req.method==='POST') {
+    const result=await preview(await body(req));
+    return send(result.canApprove?200:422,result);
+  }
+  return false;
+}
+const draftRoutes=[
+  [({req,p})=>req.method==='GET'&&p.length===2, async ({p,send,generation})=>{
+    return send(200,generation.read(p[1]));
+  }],
+  [({req,p})=>req.method==='GET'&&p.length===3&&p[2]==='alternatives', async ({p,send,generation})=>{
+    return send(200,generation.alternatives(p[1]));
+  }],
+  [({p})=>p[2]==='route-review'&&p.length===3, ({req,p,send,generation})=>
+    handleReview(req,send,()=>generation.template(p[1]),input=>generation.review(p[1],input))],
+  [({req,p})=>req.method==='POST'&&p[2]==='edit-preview'&&p.length===3, async ({req,p,send,generation})=>{
+    return send(200,generation.editPreview(p[1],await body(req)));
+  }],
+  [({req,p})=>req.method==='POST'&&p[2]==='edit-accept'&&p.length===3, async ({req,p,send,generation})=>{
+    return send(200,generation.editAccept(p[1],await body(req)));
+  }],
+  [({req,p})=>req.method==='POST'&&p[2]==='approve'&&p.length===3, async ({req,p,send,generation})=>{
+    return send(201,generation.approve(p[1],await body(req)));
+  }]
+];
+
+const collectionRoutes=[
+  [({req,u})=>req.method==='GET'&&u.pathname==='/usage', async ({send,env})=>{
+    return send(200,usageStatus(env));
+  }],
+  [({req,u})=>req.method==='GET'&&u.pathname==='/trips', async ({send,store})=>{
+    return send(200,store.list());
+  }],
+  [({req,u})=>req.method==='POST'&&u.pathname==='/trips', async ({req,send,store})=>{
+    const t=v.newTrip(await body(req),randomUUID());
+    store.create(t);
+    return send(201,{trip:t,issues:assess(t)});
+  }]
+];
+
+const researchRoutes=[
+  [({req,u})=>req.method==='POST'&&u.pathname==='/research', async ({req,send,env,fetcher,recommendationGate})=>{
+    if(recommendationGate){
+      return send(409,{error:'STRUCTURED_RESEARCH_REQUIRED',message:'استخدم البحث المنظم لتطبيق قرارات الاستبعاد'});
+    }
+    return send(200,await discover(v.research(await body(req)),{env,fetcher}));
+  }],
+  [({req,u})=>req.method==='POST'&&u.pathname==='/research/activities', async ({req,send,store,env,fetcher,recommendationGate})=>{
+    return send(200,await researchActivities(await body(req),{env,fetcher,store,recommendationGate}));
+  }],
+  [({req,u})=>req.method==='GET'&&u.pathname==='/research/sources', async ({u,send,store})=>{
+    const destination=u.searchParams.get('destination');
+    v.assert(v.str(destination,200));
+    return send(200,store.listSources(destination));
+  }],
+  [({req,u})=>req.method==='POST'&&u.pathname==='/discover/nearby', async ({req,send,env,fetcher,recommendationGate})=>{
+    return send(200,await nearbyDiscovery(await body(req),{env,fetcher,recommendationGate}));
+  }]
+];
+
+const providerRoutes=[
+  [({req,u})=>req.method==='POST'&&u.pathname==='/places/preview', async ({req,send,env,fetcher})=>{
+    const b=await body(req);
+    v.assert(v.obj(b)&&v.str(b.query,400));
+    return send(200,await searchPlaces({query:b.query},{env,fetcher}));
+  }],
+  [({req,u})=>req.method==='POST'&&u.pathname==='/routes/preview', async ({req,send,env,fetcher})=>{
+    return send(200,await computeRoute(v.route(await body(req)),{env,fetcher}));
+  }]
+];
+
+const changeTypes={
+  lodging:{preview:previewLodgingPlan,prefix:'LODGING',status:'lodging_plan_recorded',conflict:'LODGING_PLAN_CONFLICT'},
+  booking:{preview:previewBookingChange,prefix:'BOOKING',status:'booking_change_recorded',conflict:'BOOKING_CHANGE_CONFLICT'}
+};
+const coded=(code,status)=>Object.assign(Error(code),{code,status});
+async function previewChange({req,send,store,planningClock,bookingPreviews,pruneBookingPreviews,t},kind) {
+  const config=changeTypes[kind];
+  const raw=await body(req),current=store.get(t.id);
+  if (!current) {
+    throw err(404,'رحلة غير موجودة');
+  }
+  const preview=config.preview(current,raw,{now:planningClock()});
+  if (!preview.canAccept) {
+    return send(200,preview);
+  }
+  pruneBookingPreviews();
+  if (bookingPreviews.size>=100) {
+    throw coded(config.prefix+'_PREVIEW_CAPACITY',429);
+  }
+  const previewId=randomUUID();
+  bookingPreviews.set(previewId,{kind,tripId:t.id,raw,revision:current.revision,expiresAt:planningClock()+15*60000});
+  return send(200,{...preview,previewId});
+}
+function validAcceptance(raw,pending,current,t,kind) {
+  return v.obj(raw)&&Object.keys(raw).length===3&&raw.acceptChange===true&&pending?.kind===kind&&pending.tripId===t.id&&!!current&&raw.baseRevision===current.revision&&pending.revision===current.revision;
+}
+async function acceptChange({req,send,store,planningClock,bookingPreviews,pruneBookingPreviews,t},kind) {
+  const config=changeTypes[kind],raw=await body(req);
+  pruneBookingPreviews();
+  const pending=bookingPreviews.get(raw?.previewId),current=store.get(t.id);
+  if (!validAcceptance(raw,pending,current,t,kind)) {
+    throw coded(config.prefix+'_PREVIEW_STALE',409);
+  }
+  const preview=config.preview(current,pending.raw,{now:planningClock()});
+  if (!preview.canAccept) {
+    throw coded(config.conflict,409);
+  }
+  const next={...preview.proposal.next,revision:current.revision+1};
+  if (!store.save(next,current.revision)) {
+    throw coded(config.prefix+'_REVISION_CONFLICT',409);
+  }
+  bookingPreviews.delete(raw.previewId);
+  return send(200,{status:config.status,trip:next,model:store.getModel(t.id),routeReviewRequired:true,providerMutation:false});
+}
+function findProposal(store,proposalId,tripId) {
+  const pr=store.getProposal(proposalId,tripId);
+  if (!pr) {
+    throw err(404,'اقتراح غير موجود');
+  }
+  return pr;
+}
+
+const tripRoutes=[
+  [({req,p})=>req.method==='GET'&&p.length===2, async ({send,t})=>{
+    return send(200,{trip:t,issues:assess(t)});
+  }],
+  [({req,p})=>req.method==='GET'&&p[2]==='model'&&p.length===3, async ({send,store,t})=>{
+    return send(200,store.getModel(t.id));
+  }],
+  [({req,p})=>req.method==='POST'&&p[2]==='notes'&&p.length===3, async ({req,send,store,t})=>{
+    const b=await body(req);
+    if(!v.obj(b)||Object.keys(b).some(k=>!['baseRevision','dayId','text','minute'].includes(k))){
+      throw err(400,'بيانات الملاحظة غير صالحة');
+    }
+    try{
+      return send(201,store.addNote(t.id,b,randomUUID()));
+    }
+    catch(e){
+      if(e.code==='TRIP_REVISION_CONFLICT'){
+        throw err(409,'نسخة قديمة');
+      }
+      if(['TRIP_NOTE_INVALID','TRIP_NOTES_INVALID'].includes(e.code)){
+        throw err(400,'بيانات الملاحظة غير صالحة');
+      }
+      throw e;
+    }
+  }],
+  [({p})=>p[2]==='active-replan'&&p.length===3, ({req,u,send,activeReplans,t})=>
+    handleReview(req,send,()=>activeReplans.template(t,u.searchParams.get('dayId')),input=>activeReplans.preview(t,input))],
+  [({req,p})=>req.method==='POST'&&p[2]==='active-approve'&&p.length===3, async ({req,send,activeReplans,t})=>{
+    return send(200,activeReplans.approve(t,await body(req)));
+  }],
+  [({req,p})=>req.method==='POST'&&p[2]==='edit-preview'&&p.length===3, async ({req,send,store,planningClock,t})=>{
+    const result=previewPrivateEdit(t,await body(req),{now:planningClock()});
+    if(result.status!=='edit_preview'){
+      return send(200,result);
+    }
+    const id=randomUUID();
+    store.putProposal(id,t,result.proposal);
+    return send(201,{...result,id});
+  }],
+  [({req,p})=>req.method==='POST'&&p[2]==='proposals'&&p.length===3, async ({req,send,store,t})=>{
+    const e=v.edit(await body(req));
+    let proposal;
+    try{
+      proposal=propose({...t,routes:[]},e)
+    }
+    catch(e){
+      throw err(422,e.message)
+    }
+    const id=randomUUID();
+    store.putProposal(id,t,proposal);
+    return send(201,{id,...proposal});
+  }],
+  [({req,p})=>p[2]==='proposals'&&p[4]==='route-review'&&p.length===5&&['GET','POST'].includes(req.method), ({req,p,send,store,env,fetcher,routeReviews,t})=>{
+    const pr=findProposal(store,p[3],t.id);
+    return handleReview(req,send,()=>routeReviews.template(t,pr),selection=>routeReviews.review(t,p[3],pr,selection,{env,fetcher}));
+  }],
+  [({req,p})=>req.method==='POST'&&p[2]==='proposals'&&p[4]==='route-approve'&&p.length===5, async ({req,p,send,store,routeReviews,t})=>{
+    const pr=findProposal(store,p[3],t.id);
+    const input=await body(req);
+    if(!v.obj(input)||Object.keys(input).length!==1||!v.str(input.reviewId,100)){
+      throw err(400,'مرجع المراجعة مطلوب');
+    }
+    return send(200,routeReviews.approve(t,p[3],pr,input.reviewId,store.saveRouteReviewed));
+  }],
+  [({req,p})=>req.method==='POST'&&p[2]==='proposals'&&p[4]==='approve'&&p.length===5, async ({p,send,store,t})=>{
+    const pr=findProposal(store,p[3],t.id);
+    if(pr.requiresRouteReview||t.days.some(d=>d.activeResume)||needsRouteReview(pr.next)){
+      throw err(409,'مراجعة الانتقالات مطلوبة قبل الاعتماد');
+    }
+    let next;
+    try{
+      next=approve(t,pr)
+    }
+    catch(e){
+      throw err(409,e.message)
+    }
+    if(!store.save(next,t.revision)){
+      throw err(409,'نسخة قديمة');
+    }
+    return send(200,{trip:next,issues:assess(next)});
+  }],
+  [({req,p})=>req.method==='POST'&&p[2]==='route-recheck'&&p.length===3, async ({req,send,store,routeReviews,t})=>{
+    const raw=await body(req),current=store.get(t.id);
+    if(!current||!v.obj(raw)||Object.keys(raw).length!==1||raw.baseRevision!==current.revision){
+      throw err(409,'نسخة قديمة');
+    }
+    const proposal={baseRevision:current.revision,next:{...current,routes:[]},issues:[],affected:current.days.map(d=>d.id),requiresRouteReview:true};
+    const template=routeReviews.template(current,proposal),id=randomUUID();
+    store.putProposal(id,current,proposal);
+    return send(201,{id,template,requiresRouteReview:true});
+  }],
+  [({req,p})=>req.method==='POST'&&p[2]==='lodging-preview'&&p.length===3, ctx=>previewChange(ctx,'lodging')],
+  [({req,p})=>req.method==='POST'&&p[2]==='lodging-accept'&&p.length===3, ctx=>acceptChange(ctx,'lodging')],
+  [({req,p})=>req.method==='POST'&&p[2]==='booking-preview'&&p.length===3, ctx=>previewChange(ctx,'booking')],
+  [({req,p})=>req.method==='POST'&&p[2]==='booking-accept'&&p.length===3, ctx=>acceptChange(ctx,'booking')],
+  [({req,p})=>req.method==='POST'&&p[2]==='bookings'&&p.length===3, async ({req,send,store,t})=>{
+    const b=v.booking(await body(req));
+    if((t.bookingHistory??[]).some(h=>{
+      try{
+        const k=JSON.parse(h.bookingKey);
+        return k[0]===b.provider.trim().toLowerCase()&&k[1]===b.reference.trim()
+      }
+      catch{
+        return false
+      }
+    })){
+      throw Object.assign(Error('BOOKING_SERVICE_REFERENCE_REQUIRED'),{code:'BOOKING_SERVICE_REFERENCE_REQUIRED',status:409});
+    }
+    let result;
+    try{
+      result=importBooking(t,b)
+    }
+    catch(e){
+      throw err(422,e.message)
+    }
+    if(result.imported&&!store.save(result.trip,t.revision)){
+      throw err(409,'نسخة قديمة');
+    }
+    return send(200,result);
+  }]
+];
+
+async function handleItineraries(ctx) {
+  if (await runRoutes(itineraryRoutes,ctx)) {
+    return true;
+  }
+  const {p}=ctx;
+  if (p[0]==='itineraries'&&p[1]) {
+    return runRoutes(draftRoutes,ctx);
+  }
+  return false;
+}
+async function handleSavedTrip(ctx) {
+  const {p,store}=ctx;
+  if (p[0]==='trips'&&p[1]) {
+    const t=store.get(p[1]);
+    if (!t) {
+      throw err(404,'رحلة غير موجودة');
+    }
+    return runRoutes(tripRoutes,{...ctx,t});
+  }
+  return false;
+}
+function providerStatus(code) {
+  if (code==='NOT_CONFIGURED') {
+    return 503;
+  }
+  if (code==='BAD_INPUT') {
+    return 400;
+  }
+  return 502;
+}
+const prefixErrors=[
+  ['ACTIVE_', 'تعذر إعادة التخطيط؛ راجع الوقت والموقع والإصدار والمواعيد المحمية'],
+  ['LODGING_', 'راجع تواريخ المبيت والمواعيد والإصدار؛ لم ينفذ حجز لدى المزود'],
+  ['BOOKING_', 'راجع مرجع الخدمة ومصدر التغيير والإصدار؛ لم ينفذ أي إجراء لدى المزود'],
+  ['EDIT_', 'راجع التعديل والإصدار والوقت؛ لم تُحفظ تغييرات غير معتمدة']
+];
+const fixedErrors=[
+  [e=>e.code==='RECOMMENDATION_GATE_UNAVAILABLE',503,'تعذر التحقق من قرارات الاستبعاد؛ لم تعرض ترشيحات جديدة'],
+  [e=>e.code==='PROVIDER_DUPLICATE_IN_FLIGHT',409,'طلب مطابق قيد التنفيذ؛ لا ترسل طلبًا مكررًا الآن'],
+  [e=>['PROVIDER_DAILY_LIMIT_REACHED','PROVIDER_DAILY_LIMIT_DISABLED'].includes(e.code),429,'تم إيقاف طلب المزود وفق حد الاستهلاك اليومي']
+];
+function generationFailureStatus(e) {
+  return e.status??(['GENERATION_INPUT_INVALID','GENERATION_APPOINTMENT_CONFLICT'].includes(e.code)||e.code.endsWith('_INVALID')?400:409);
+}
+function failureRule(e) {
+  if (typeof e.code!=='string') {
+    return null;
+  }
+  const prefix=prefixErrors.find(([key])=>e.code.startsWith(key));
+  if (prefix) {
+    return [e.status??409,prefix[1]];
+  }
+  if (e.code.startsWith('GENERATION_')) {
+    return [generationFailureStatus(e),'تعذر توليد المسودة أو اعتمادها؛ راجع المدخلات وحالة الطلب'];
+  }
+  if (e.code.startsWith('NEARBY_')) {
+    return [400,'راجع طلب البحث ونقطة الانطلاق والنطاق والموافقة'];
+  }
+  if (/^(ROUTE_|TRANSIT_|OVERNIGHT_|PROTECTED_ACTIVITY_CHANGED|ACTIVE_DAY_REPLAN_REQUIRED|AMBIGUOUS_LOCAL_TIME|NONEXISTENT_LOCAL_TIME|INVALID_TIME_ZONE|LOCAL_TIME_INVALID)/.test(e.code)) {
+    return [409,'تعذر مراجعة الانتقالات أو اعتمادها؛ راجع المحطات والإصدار والوقت'];
+  }
+  if (e.code.startsWith('USAGE_')) {
+    return [503,'تعذر التحقق من حد الاستهلاك؛ لم يُسمح بطلب جديد'];
+  }
+  return null;
+}
+function handleFailure(e,send) {
+  const fixed=fixedErrors.find(([matches])=>matches(e));
+  const rule=fixed?fixed.slice(1):failureRule(e);
+  if (rule) {
+    const [status,message]=rule;
+    return send(status,{error:e.code,message});
+  }
+  if (e instanceof ProviderError) {
+    return send(providerStatus(e.code),{error:e.code,message:e.message});
+  }
+  return send(e.status??500,{error:e.status?'REQUEST_FAILED':'INTERNAL',message:e.status?e.message:'خطأ داخلي'});
+}
+function classificationFor(status,data) {
+  if (status>=400) {
+    return classifyFailure(data?.error,status);
+  }
+  if (Array.isArray(data?.errors)&&data.errors.length) {
+    return {outcome:'partial',category:'partial'};
+  }
+  return {outcome:'success',category:'ok'};
+}
+function requestObserver(req,res,{observer,recommendationDelivery}) {
+  const traceId=randomUUID(),started=performance.now();
+  let operation='unknown',logged=false;
+  const record=classification=>{
+    if (logged) {
+      return;
+    }
+    logged=true;
+    safeRecord(observer,{traceId,operation,...classification,durationMs:Math.min(86400000,Math.max(0,Math.round(performance.now()-started)))});
+  };
+  res.once('close',()=>{
+    if (!res.writableFinished) {
+      record({outcome:'failed',category:'aborted'});
+    }
+  });
+  const send=(status,data)=>{
+    const payload=JSON.stringify(data),classification=classificationFor(status,data);
+    res.once('finish',()=>record(classification));
+    try {
+      recommendationDelivery?.attach(res,{method:req.method,path:new URL(req.url,'http://localhost').pathname,status,data});
+    } catch {
+      // Optional recommendation ledger must never block response.
+    }
+    res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Rihla-Trace-Id':traceId});
+    res.end(payload);
+    return true;
+  };
+  return {traceId,send,setOperation:value=>{operation=value}};
+}
+const handlers=[handleItineraries,ctx=>runRoutes(collectionRoutes,ctx),ctx=>runRoutes(researchRoutes,ctx),ctx=>runRoutes(providerRoutes,ctx),handleSavedTrip];
+async function dispatch(req,context,tracking) {
+  const u=new URL(req.url,'http://localhost'),{send}=tracking;
+  tracking.setOperation(httpOperation(req.method,u.pathname));
+  const p=u.pathname.split('/').filter(Boolean),{env,secret}=context;
+  if (req.method==='GET'&&u.pathname==='/health') {
+    return send(200,{status:'ok',mode:'local-development',openaiConfigured:!!(env.OPENAI_API_KEY&&env.OPENAI_MODEL),mapsConfigured:!!env.GOOGLE_MAPS_API_KEY});
+  }
+  const given=Buffer.from(req.headers.authorization??'');
+  if (given.length!==secret.length||!timingSafeEqual(given,secret)) {
+    throw err(401,'غير مصرح');
+  }
+  const ctx={...context,req,u,p,send};
+  for (const handle of handlers) {
+    if (await handle(ctx)) {
+      return true;
+    }
+  }
+  throw err(404,'مسار غير موجود');
+}
+export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHLA_DEV_TOKEN,observer,generationResearcher,generationRoute,activeRoute,activeClock,routeReviewRoute,recommendationDelivery,recommendationGate,planningClock=Date.now}={}){
+  if(!token||token.length<16||token==='replace-with-random-local-token'){
+    throw Error('Set a random RIHLA_DEV_TOKEN, at least 16 characters');
+  }
+  const secret=Buffer.from('Bearer '+token),routeReviews=createRouteReviews({clock:planningClock,...(routeReviewRoute?{route:routeReviewRoute}:{})}),generation=createItineraryGeneration({store,env,fetcher,clock:planningClock,researcher:generationResearcher,route:generationRoute,recommendationGate}),activeReplans=createActiveReplans({store,env,fetcher,...(activeRoute?{route:activeRoute}:{}),clock:activeClock??planningClock});
+  const bookingPreviews=new Map();
+  const pruneBookingPreviews=()=>{
+    for (const [id,p] of bookingPreviews) {
+      if (p.expiresAt<=planningClock()) {
+        bookingPreviews.delete(id);
+      }
+    }
+  }
+  const context={store,env,fetcher,secret,routeReviews,generation,activeReplans,bookingPreviews,pruneBookingPreviews,planningClock,recommendationGate};
+  return http.createServer((req,res)=>{
+    const tracking=requestObserver(req,res,{observer,recommendationDelivery});
+    return traceContext(observer,tracking.traceId,async()=>{
+      try{
+        return await dispatch(req,context,tracking);
+      }
+      catch(e){
+        return handleFailure(e,tracking.send);
+      }
+    });
+  });
+}
+
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
+  const store=openStore(process.env.RIHLA_DB??'./rihla.sqlite');
+  const observer=openOperations(operationsPath(process.env));
+  const server=createServer({store,observer});
+  server.on('close',()=>observer.close());
+  server.listen(Number(process.env.PORT??8787),'127.0.0.1',()=>console.log('RIHLA local dev server ready'));
+}
