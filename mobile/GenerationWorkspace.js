@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Linking,StyleSheet,Text,View} from 'react-native';
 import {Btn,Field,Heading,Warning,Day,mode,time,RouteFields} from './TripWorkspace';
 const {routeSelection}=require('./trip-presentation.cjs');
-const {initialForm,buildGeneration,draftEdit,approvalReady,chooseComparedMode,repairAcceptance,repairSelection}=require('./generation-form.cjs');
+const {initialForm,journeyFixtureForm,buildGeneration,draftEdit,approvalReady,chooseComparedMode,repairAcceptance,repairSelection,candidateEdit}=require('./generation-form.cjs');
 const labels={nature:'طبيعة',culture:'ثقافة',history:'تاريخ',art:'فن',family:'عائلي',shopping:'تسوق',food:'طعام',workshops:'ورش',markets:'أسواق',local_experiences:'تجارب محلية',sport:'رياضة'};
 export default function GenerationWorkspace({request,fixture,onSaved}){
  const [form,setForm]=useState(()=>initialForm(fixture)),[attempt,setAttempt]=useState(null),[draft,setDraft]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[edit,setEdit]=useState(null),[preview,setPreview]=useState(null),[selection,setSelection]=useState(null),[review,setReview]=useState(null),[accepted,setAccepted]=useState(false),[now,setNow]=useState(Date.now()),[discard,setDiscard]=useState(false);
@@ -25,10 +25,10 @@ export default function GenerationWorkspace({request,fixture,onSaved}){
  function editField(k,v){setEdit(e=>({...e,[k]:v}));setPreview(null);clearRoute()}
  async function editPreview(){
   clearRoute();
-  setPreview(await request(path+'/edit-preview',edit.kind==='complete'?{kind:'completion-options',baseRevision:draft.trip.revision,dayId:edit.dayId}:edit.kind==='replace'?{kind:'replacement-options',baseRevision:draft.trip.revision,activityId:edit.activityId}:draftEdit(edit,draft.trip.revision)));
+  setPreview(await request(path+'/edit-preview',['complete','replace'].includes(edit.kind)?candidateEdit(edit,draft.trip.revision):draftEdit(edit,draft.trip.revision)));
  }
  async function previewReplacement(candidateId){
-  setPreview(await request(path+'/edit-preview',edit.kind==='complete'?{kind:'complete-day',baseRevision:draft.trip.revision,dayId:edit.dayId,candidateId}:{kind:'replace',baseRevision:draft.trip.revision,activityId:edit.activityId,candidateId}));
+  setPreview(await request(path+'/edit-preview',candidateEdit(edit,draft.trip.revision,candidateId)));
  }
  async function editAccept(){setDraft(await request(path+'/edit-accept',{editId:preview.editId,baseRevision:draft.trip.revision}));clearEdit();clearRoute()}
  async function getTemplate(){clearRoute();setSelection(routeSelection(await request(path+'/route-review')))}
@@ -50,7 +50,7 @@ export default function GenerationWorkspace({request,fixture,onSaved}){
  }
  const expired=draft&&draft.status!=='itinerary_saved'&&Date.parse(draft.expiresAt)<=now;
  return <View style={s.root}><Heading>خطّط رحلتك</Heading>{fixture&&<Warning>اختبار اصطناعي: لا نتائج أو حجوزات أو مسارات حقيقية.</Warning>}{error!==''&&<Warning>{error}</Warning>}{busy&&<ActivityIndicator accessibilityLabel="جار تنفيذ الطلب"/>}
- {!attempt&&<View style={s.card}><Text style={s.text}>رحلة من يوم إلى سبعة أيام، مبيت واحد، مشي أو نقل عام. التوليد ينتج مسودة لا حجزًا.</Text>
+ {!attempt&&<View style={s.card}>{fixture&&<Btn title="تحميل سيناريو اختبار الرحلة المتكاملة (3 أيام)" disabled={busy} onPress={()=>setForm(journeyFixtureForm())}/>}<Text style={s.text}>رحلة من يوم إلى سبعة أيام، مبيت واحد، مشي أو نقل عام. التوليد ينتج مسودة لا حجزًا.</Text>
  {[[ 'destination','الوجهة'],['startDate','تاريخ البداية YYYY-MM-DD'],['endDate','تاريخ النهاية YYYY-MM-DD'],['basePlace','المبيت'],['zone','المنطقة الزمنية IANA (مثل Europe/Madrid)'],['start','بداية اليوم HH:MM'],['end','نهاية اليوم HH:MM']].map(([k,label])=><Field key={k} label={label} value={form[k]} disabled={busy} onChangeText={x=>update(k,x)}/>)}
  <View style={s.row}>{['walk','transit'].map(m=><Btn key={m} title={mode(m)} selected={form.mode===m} disabled={busy} onPress={()=>update('mode',m)}/>)}</View>
  <Text style={s.title}>اهتماماتك</Text><View style={s.row}>{Object.entries(labels).map(([k,v])=><Btn key={k} title={v} selected={form.interests.includes(k)} disabled={busy} onPress={()=>update('interests',form.interests.includes(k)?form.interests.filter(x=>x!==k):[...form.interests,k])}/>)}</View>

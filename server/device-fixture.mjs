@@ -36,12 +36,25 @@ export async function fixtureFetch(url,options){
    const ms=Date.parse(b.departureTime);if(!Number.isFinite(ms))throw fail('FIXTURE_ROUTE_INVALID');
    return response({routes:[{duration:'600s',distanceMeters:900,legs:[{steps:[{travelMode:'TRANSIT',transitDetails:{stopDetails:{departureStop:{name:'محطة اختبار أ'},arrivalStop:{name:'محطة اختبار ب'},departureTime:new Date(ms+60000).toISOString(),arrivalTime:new Date(ms+600000).toISOString()},transitLine:{nameShort:'اختبار T1'}}}]}]}]});
   }
-  return response({routes:[{duration:'300s',distanceMeters:300}]});
+  const longWalk=b.travelMode==='WALK'&&b.origin?.placeId==='fixture-base'&&b.destination?.placeId==='fixture-long-walk';
+  return response({routes:[{duration:longWalk?'3000s':'300s',distanceMeters:longWalk?4000:300}]});
  }
  throw fail('FIXTURE_EXTERNAL_CALL_REJECTED');
 }
 export async function fixtureResearch(input){
  const start=Date.parse(input.startDate),end=Date.parse(input.endDate),activities=[];
+ // Explicit, repeatable scenario for traveler acceptance on both phones.
+ // All names, locations, opening windows and provider durations are synthetic.
+ if(input.destination==='اختبار رحلة متكاملة'&&end-start===2*DAY){
+  const dates=Array.from({length:3},(_,i)=>new Date(start+i*DAY).toISOString().slice(0,10));
+  const card=(id,name,place,date,window={start:'09:30',end:'17:00'})=>({id,name,place,status:'tentative_review_window',planningVisitMinutes:30,planningWindows:{[date]:window},sourceReview:{eligibleDates:[date],excludedDates:[],conflicts:[]},issues:[],fields:[]});
+  return {status:'synthetic_fixture',activities:[
+   card('journey-park','حديقة اختبار الرحلة','fixture-park',dates[0]),
+   card('journey-museum','متحف اختبار الرحلة','fixture-long-walk',dates[0]),
+   card('journey-workshop','ورشة اختبار الرحلة','fixture-workshop',dates[1]),
+   card('journey-market','سوق اختبار الرحلة','fixture-market',dates[2])
+  ],preview:{trip:{days:[]}}};
+ }
  for(let i=0;i<=Math.round((end-start)/DAY);i++){
   const date=new Date(start+i*DAY).toISOString().slice(0,10);
   for(let j=0;j<Math.min(3,Math.floor(18/(1+(end-start)/DAY)));j++)activities.push({id:'fixture-'+i+'-'+j,name:names[j]+' — يوم '+(i+1),place:places[j],status:'tentative_review_window',planningVisitMinutes:30,planningWindows:{[date]:{start:'09:00',end:'20:00'}},sourceReview:{eligibleDates:[date],excludedDates:[],conflicts:[]},issues:[],fields:[]});

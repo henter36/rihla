@@ -8,6 +8,10 @@ const fail=m=>{throw Error(m)};
 function initialForm(fixture,now=Date.now()){
  return {destination:fixture?'مدينة اختبار اصطناعية':'',startDate:new Date(now+2*DAY).toISOString().slice(0,10),endDate:new Date(now+3*DAY).toISOString().slice(0,10),basePlace:fixture?'fixture-base':'',zone:fixture?'Europe/Madrid':'',mode:'walk',start:'09:00',end:'20:00',interests:[],maxDailyActivities:'',minGap:'',fixed:[]};
 }
+function journeyFixtureForm(now=Date.now()){
+ const f=initialForm(true,now);
+ return {...f,destination:'اختبار رحلة متكاملة',endDate:new Date(now+4*DAY).toISOString().slice(0,10),interests:['nature'],maxDailyActivities:'2',fixed:[{date:f.startDate,title:'موعد اختبار ثابت',place:'fixture-fixed',start:'14:00',duration:'30'}]};
+}
 function buildGeneration(f,id,consent,now=Date.now()){
  if(!uuid(id)||consent!==true)fail('يلزم تأكيد طلب التوليد');
  const {destination,startDate,endDate,basePlace,zone,mode}=f;
@@ -70,4 +74,10 @@ function repairSelection(template,prior){
   return {...d,stops,legs};
  })};
 }
-module.exports={initialForm,buildGeneration,draftEdit,approvalReady,chooseComparedMode,repairAcceptance,repairSelection};
+function candidateEdit(e,revision,candidateId){
+ if(!Number.isSafeInteger(revision)||!['replace','complete'].includes(e?.kind))fail('تعديل غير صالح');
+ const replace=e.kind==='replace',target=replace?e.activityId:e.dayId;
+ if(typeof target!=='string'||!target||candidateId!==undefined&&(typeof candidateId!=='string'||!candidateId))fail('اختر النشاط واليوم');
+ return {kind:replace?(candidateId===undefined?'replacement-options':'replace'):(candidateId===undefined?'completion-options':'complete-day'),baseRevision:revision,...(replace?{activityId:target}:{dayId:target}),...(candidateId===undefined?{}:{candidateId})};
+}
+module.exports={initialForm,journeyFixtureForm,buildGeneration,draftEdit,approvalReady,chooseComparedMode,repairAcceptance,repairSelection,candidateEdit};
