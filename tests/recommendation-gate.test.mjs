@@ -5,7 +5,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createRecommendationGate} from '../server/recommendation-gate.mjs';
-import {openPublicIndex} from '../server/public-index.mjs';
+import {openFixturePublicIndex as openPublicIndex} from '../server/public-index.mjs';
 import {openStore} from '../server/store.mjs';
 import {createItineraryGeneration} from '../server/itinerary-generation.mjs';
 import {nearbyDiscovery} from '../server/nearby-discovery.mjs';

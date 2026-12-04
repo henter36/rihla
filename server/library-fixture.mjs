@@ -6,7 +6,7 @@ import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openSessions} from './account-sessions.mjs';
-import {openPublicIndex} from './public-index.mjs';
+import {openFixturePublicIndex as openPublicIndex} from './public-index.mjs';
 import {openRecommendationLedger} from './recommendation-ledger.mjs';
 import {createRecommendationReview} from './recommendation-review.mjs';
 import {createLibraryHandler} from './library-http.mjs';

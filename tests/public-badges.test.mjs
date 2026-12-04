@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {openPublicIndex} from '../server/public-index.mjs';
+import {openFixturePublicIndex as openPublicIndex} from '../server/public-index.mjs';
 const DAY=86400000,now=Date.parse('2027-01-03T12:00:00Z');
 const policy={version:1,policies:[{id:'local',host:'example.org',pathPrefix:'/culture',permission:'operator_reviewed_storage_allowed',permissionBasis:'synthetic rights only',approvedUntil:'2027-12-31T00:00:00Z',venueDays:30,sessionDays:7,allowSearchHints:true}]};
 const editor={id:'editor',roles:['library_editor']},approver={id:'approver',roles:['library_approver']},audit={id:'auditor',roles:['library_audit']};

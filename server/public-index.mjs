@@ -74,12 +74,13 @@ export function normalizePublicObservation(raw,policy,now){
  const x=items[0];
  return {id:x.id,kind:x.kind,destination:x.destination,policyId:x.p.id,policyFingerprint:x.p.fingerprint,expiresAt:x.expiresAt,body:x.body};
 }
-export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvidence,imagePolicy}={}){
+export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvidence,imagePolicy,fixtureImport=false}={}){
  if(typeof path!=='string'||!isAbsolute(path)||path.includes('\0'))throw fail('INDEX_PATH_INVALID');
  const policies=validateIndexPolicy(policy);
+ if(fixtureImport!==false&&(fixtureImport!==true||[...policies.values()].some(p=>!/(?:^|\.)example\.(?:org|com|net)$/.test(p.host))))throw fail('INDEX_FIXTURE_POLICY_INVALID');
  mkdirSync(dirname(path),{recursive:true,mode:0o700});
  const db=new DatabaseSync(path);
- try{db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS public_index_items(id TEXT PRIMARY KEY,kind TEXT NOT NULL CHECK(kind IN ('venue','session')),destination TEXT NOT NULL,policy_id TEXT NOT NULL,policy_fingerprint TEXT NOT NULL,checked INTEGER NOT NULL,expires_at INTEGER NOT NULL,parent TEXT REFERENCES public_index_items(id) ON DELETE CASCADE,body TEXT NOT NULL); CREATE INDEX IF NOT EXISTS public_index_destination ON public_index_items(destination,kind,expires_at); CREATE TABLE IF NOT EXISTS public_index_drafts(id TEXT PRIMARY KEY,editor TEXT NOT NULL,created INTEGER NOT NULL,expires_at INTEGER NOT NULL,policy_id TEXT NOT NULL,policy_fingerprint TEXT NOT NULL,parent TEXT REFERENCES public_index_items(id) ON DELETE CASCADE,body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS public_identity_groups(id TEXT PRIMARY KEY,kind TEXT NOT NULL); CREATE TABLE IF NOT EXISTS public_identity_members(item_id TEXT PRIMARY KEY REFERENCES public_index_items(id) ON DELETE CASCADE,group_id TEXT NOT NULL REFERENCES public_identity_groups(id) ON DELETE CASCADE,snapshot TEXT NOT NULL); CREATE INDEX IF NOT EXISTS public_identity_group_members ON public_identity_members(group_id); CREATE TABLE IF NOT EXISTS public_identity_requests(id TEXT PRIMARY KEY,left_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,right_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,left_snapshot TEXT NOT NULL,right_snapshot TEXT NOT NULL,editor TEXT NOT NULL,basis TEXT NOT NULL,expires_at INTEGER NOT NULL); CREATE TRIGGER IF NOT EXISTS public_identity_invalidate_delete BEFORE DELETE ON public_index_items BEGIN DELETE FROM public_identity_groups WHERE id IN (SELECT group_id FROM public_identity_members WHERE item_id=OLD.id); END; CREATE TRIGGER IF NOT EXISTS public_identity_invalidate_update BEFORE UPDATE ON public_index_items WHEN OLD.body<>NEW.body OR OLD.policy_fingerprint<>NEW.policy_fingerprint BEGIN DELETE FROM public_identity_groups WHERE id IN (SELECT group_id FROM public_identity_members WHERE item_id=OLD.id); END; CREATE TABLE IF NOT EXISTS public_index_badges(id TEXT PRIMARY KEY,item_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN ('verified','team_visited','editorial_choice')),snapshot TEXT NOT NULL,editor TEXT NOT NULL,evidence_ref TEXT NOT NULL,evidence_fingerprint TEXT NOT NULL,scope TEXT NOT NULL,reason TEXT NOT NULL,evidence_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN ('pending','approved')),approver TEXT,UNIQUE(item_id,kind)); CREATE TRIGGER IF NOT EXISTS public_badge_invalidate_update BEFORE UPDATE ON public_index_items WHEN OLD.body<>NEW.body OR OLD.policy_fingerprint<>NEW.policy_fingerprint OR OLD.expires_at<>NEW.expires_at BEGIN DELETE FROM public_index_badges WHERE item_id=OLD.id; END; CREATE TABLE IF NOT EXISTS public_exclusion_requests(id TEXT PRIMARY KEY,item_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,snapshot TEXT NOT NULL,editor TEXT NOT NULL,reason TEXT NOT NULL,until_at INTEGER NOT NULL,request_expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS public_exclusions(id TEXT PRIMARY KEY,reason TEXT NOT NULL,until_at INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS public_exclusion_members(exclusion_id TEXT NOT NULL REFERENCES public_exclusions(id) ON DELETE CASCADE,item_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,expires_at INTEGER NOT NULL,PRIMARY KEY(exclusion_id,item_id)); CREATE INDEX IF NOT EXISTS public_exclusion_item ON public_exclusion_members(item_id); CREATE TABLE IF NOT EXISTS public_badge_evidence(id TEXT PRIMARY KEY,item_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,snapshot TEXT NOT NULL,kind TEXT NOT NULL,scope TEXT NOT NULL,occurred_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,basis TEXT NOT NULL,dossier_ref TEXT NOT NULL,editor TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('pending','confirmed')),approver TEXT); CREATE INDEX IF NOT EXISTS public_badge_evidence_item ON public_badge_evidence(item_id); CREATE TRIGGER IF NOT EXISTS public_evidence_invalidate_update BEFORE UPDATE ON public_index_items WHEN OLD.body<>NEW.body OR OLD.policy_fingerprint<>NEW.policy_fingerprint OR OLD.expires_at<>NEW.expires_at BEGIN DELETE FROM public_badge_evidence WHERE item_id=OLD.id; END; CREATE TABLE IF NOT EXISTS public_index_review_audit(seq INTEGER PRIMARY KEY,draft_id TEXT NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,reason TEXT NOT NULL,at INTEGER NOT NULL);")}catch(e){db.close();throw e}
+ try{db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS public_index_items(id TEXT PRIMARY KEY,kind TEXT NOT NULL CHECK(kind IN ('venue','session')),destination TEXT NOT NULL,policy_id TEXT NOT NULL,policy_fingerprint TEXT NOT NULL,checked INTEGER NOT NULL,expires_at INTEGER NOT NULL,parent TEXT REFERENCES public_index_items(id) ON DELETE CASCADE,body TEXT NOT NULL); CREATE INDEX IF NOT EXISTS public_index_destination ON public_index_items(destination,kind,expires_at); CREATE TABLE IF NOT EXISTS public_index_drafts(id TEXT PRIMARY KEY,editor TEXT NOT NULL,created INTEGER NOT NULL,expires_at INTEGER NOT NULL,policy_id TEXT NOT NULL,policy_fingerprint TEXT NOT NULL,parent TEXT REFERENCES public_index_items(id) ON DELETE CASCADE,body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS public_recommendation_drafts(draft_id TEXT PRIMARY KEY REFERENCES public_index_drafts(id) ON DELETE CASCADE); CREATE TABLE IF NOT EXISTS public_identity_groups(id TEXT PRIMARY KEY,kind TEXT NOT NULL); CREATE TABLE IF NOT EXISTS public_identity_members(item_id TEXT PRIMARY KEY REFERENCES public_index_items(id) ON DELETE CASCADE,group_id TEXT NOT NULL REFERENCES public_identity_groups(id) ON DELETE CASCADE,snapshot TEXT NOT NULL); CREATE INDEX IF NOT EXISTS public_identity_group_members ON public_identity_members(group_id); CREATE TABLE IF NOT EXISTS public_identity_requests(id TEXT PRIMARY KEY,left_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,right_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,left_snapshot TEXT NOT NULL,right_snapshot TEXT NOT NULL,editor TEXT NOT NULL,basis TEXT NOT NULL,expires_at INTEGER NOT NULL); CREATE TRIGGER IF NOT EXISTS public_identity_invalidate_delete BEFORE DELETE ON public_index_items BEGIN DELETE FROM public_identity_groups WHERE id IN (SELECT group_id FROM public_identity_members WHERE item_id=OLD.id); END; CREATE TRIGGER IF NOT EXISTS public_identity_invalidate_update BEFORE UPDATE ON public_index_items WHEN OLD.body<>NEW.body OR OLD.policy_fingerprint<>NEW.policy_fingerprint BEGIN DELETE FROM public_identity_groups WHERE id IN (SELECT group_id FROM public_identity_members WHERE item_id=OLD.id); END; CREATE TABLE IF NOT EXISTS public_index_badges(id TEXT PRIMARY KEY,item_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN ('verified','team_visited','editorial_choice')),snapshot TEXT NOT NULL,editor TEXT NOT NULL,evidence_ref TEXT NOT NULL,evidence_fingerprint TEXT NOT NULL,scope TEXT NOT NULL,reason TEXT NOT NULL,evidence_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN ('pending','approved')),approver TEXT,UNIQUE(item_id,kind)); CREATE TRIGGER IF NOT EXISTS public_badge_invalidate_update BEFORE UPDATE ON public_index_items WHEN OLD.body<>NEW.body OR OLD.policy_fingerprint<>NEW.policy_fingerprint OR OLD.expires_at<>NEW.expires_at BEGIN DELETE FROM public_index_badges WHERE item_id=OLD.id; END; CREATE TABLE IF NOT EXISTS public_exclusion_requests(id TEXT PRIMARY KEY,item_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,snapshot TEXT NOT NULL,editor TEXT NOT NULL,reason TEXT NOT NULL,until_at INTEGER NOT NULL,request_expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS public_exclusions(id TEXT PRIMARY KEY,reason TEXT NOT NULL,until_at INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS public_exclusion_members(exclusion_id TEXT NOT NULL REFERENCES public_exclusions(id) ON DELETE CASCADE,item_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,expires_at INTEGER NOT NULL,PRIMARY KEY(exclusion_id,item_id)); CREATE INDEX IF NOT EXISTS public_exclusion_item ON public_exclusion_members(item_id); CREATE TABLE IF NOT EXISTS public_badge_evidence(id TEXT PRIMARY KEY,item_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,snapshot TEXT NOT NULL,kind TEXT NOT NULL,scope TEXT NOT NULL,occurred_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,basis TEXT NOT NULL,dossier_ref TEXT NOT NULL,editor TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('pending','confirmed')),approver TEXT); CREATE INDEX IF NOT EXISTS public_badge_evidence_item ON public_badge_evidence(item_id); CREATE TRIGGER IF NOT EXISTS public_evidence_invalidate_update BEFORE UPDATE ON public_index_items WHEN OLD.body<>NEW.body OR OLD.policy_fingerprint<>NEW.policy_fingerprint OR OLD.expires_at<>NEW.expires_at BEGIN DELETE FROM public_badge_evidence WHERE item_id=OLD.id; END; CREATE TABLE IF NOT EXISTS public_index_review_audit(seq INTEGER PRIMARY KEY,draft_id TEXT NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,reason TEXT NOT NULL,at INTEGER NOT NULL);")}catch(e){db.close();throw e}
  function current(){const n=nowFn();if(!clock(n))throw fail('INDEX_CLOCK_INVALID');return n}
  function transaction(fn){db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}}
  function purge(now){
@@ -264,6 +265,15 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
   const total=findings.length;
   return {findings:findings.slice(0,20),total,truncated:total>20,blocking:findings.some(f=>f.blocking)||total>20,reviewToken:total?hash([x.id,x.body,x.p.fingerprint,snapshots,findings]):null};
  }
+ function checkRecommendationWrite(x,now){
+  const existing=itemRow(x.id),parent=x.parent?itemRow(x.parent):null;
+  if(existing&&excluded(existing,now)||parent&&excluded(parent,now))throw fail('INDEX_RECOMMENDATION_EXCLUDED');
+  if(x.kind==='session'){
+   const b=x.body,f=new Intl.DateTimeFormat('en-GB',{timeZone:b.zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(now)),v=Object.fromEntries(f.map(p=>[p.type,p.value]));
+   const today=v.year+'-'+v.month+'-'+v.day;
+   if(b.date<today||b.date===today&&b.end<=v.hour+':'+v.minute)throw fail('INDEX_RECOMMENDATION_SESSION_EXPIRED');
+  }
+ }
  function stage(principal,raw,origin){
    if(!libraryRole(principal,'library_editor'))throw fail('INDEX_REVIEW_FORBIDDEN');
    const now=current(),item=single(raw,now);
@@ -271,18 +281,20 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     purge(now);
     if(item.parent){const v=db.prepare("SELECT destination FROM public_index_items WHERE id=? AND kind='venue'").get(item.parent);if(!v||v.destination!==item.destination)throw fail('INDEX_VENUE_REFERENCE_REQUIRED')}
     if(origin==='recommendation'){
+     checkRecommendationWrite(item,now);
      const existing=db.prepare('SELECT checked,body,destination,kind FROM public_index_items WHERE id=?').get(item.id);
      if(existing&&(existing.kind!==item.kind||existing.destination!==item.destination))throw fail('INDEX_IDENTITY_OR_TIME_CONFLICT');
      if(existing&&existing.checked>=item.checked&&!draftConflicts(item).blocking)return {status:'already_indexed',published:false,itemId:item.id};
-     // A pending draft for this identity must be resolved before another
-     // observation can be staged. Never expose another editor's draft body.
-     for(const d of db.prepare('SELECT body FROM public_index_drafts').all()){
-      if(single(JSON.parse(d.body),now).id===item.id)return {status:'already_pending',published:false,itemId:item.id};
-     }
+    }
+    // Both paths share the pending identity lock. No other editor's
+    // draft body or identifier is returned.
+    for(const d of db.prepare('SELECT body FROM public_index_drafts').all()){
+     if(single(JSON.parse(d.body),now).id===item.id)return {status:'already_pending',published:false,itemId:item.id};
     }
     if(Number(db.prepare('SELECT COUNT(*) AS n FROM public_index_drafts').get().n)>=MAX_DRAFTS)throw fail('INDEX_DRAFT_CAPACITY');
     const id=randomUUID(),expires=Math.min(item.expiresAt,now+7*DAY);
     db.prepare('INSERT INTO public_index_drafts VALUES(?,?,?,?,?,?,?,?)').run(id,principal.id,now,expires,item.p.id,item.p.fingerprint,item.parent,JSON.stringify(raw));
+    if(origin==='recommendation')db.prepare('INSERT INTO public_recommendation_drafts(draft_id) VALUES(?)').run(id);
     audit(id,principal.id,'staged',origin==='recommendation'?'recommendation_review_pending':'source_review_pending',now);
     return {id,status:'pending',kind:item.kind,matches:matches(item),conflicts:draftConflicts(item),published:false,...(origin==='recommendation'?{intent:db.prepare('SELECT 1 FROM public_index_items WHERE id=?').get(item.id)?'update_existing':'new_item'}:{})};
    });
@@ -659,6 +671,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     if(r.editor===principal.id)throw fail('INDEX_SELF_APPROVAL_FORBIDDEN');
     const x=single(JSON.parse(r.body),now);
     if(decision==='approve'){
+     if(db.prepare('SELECT 1 FROM public_recommendation_drafts WHERE draft_id=?').get(draftId))checkRecommendationWrite(x,now);
      const conflicts=draftConflicts(x);
      if(conflicts.blocking)throw fail('INDEX_SOURCE_CONFLICT_REVIEW_REQUIRED');
      if(conflicts.reviewToken&&conflictReviewToken!==conflicts.reviewToken||conflictReviewToken!==undefined&&conflictReviewToken!==conflicts.reviewToken)throw fail('INDEX_CONFLICT_REVIEW_REQUIRED');
@@ -677,6 +690,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
    return transaction(()=>{purge(current());return db.prepare('SELECT draft_id AS draftId,actor,action,reason,at FROM public_index_review_audit ORDER BY seq DESC LIMIT 500').all()});
   },
   importBatch(raw){
+   if(!fixtureImport)throw fail('INDEX_IMPORT_REVIEW_REQUIRED');
    const now=current(),items=validateBatch(raw,policies,now);
    return transaction(()=>{
     purge(now);
@@ -703,6 +717,11 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
   purge:()=>transaction(()=>({removedDirectRows:purge(current())})),
   close:()=>db.close()
  };
+}
+// Reserved example-domain synthetic fixtures only. Never enable in a
+// production service or CLI; callers with database write access are trusted.
+export function openFixturePublicIndex(path,policy,options={}){
+ return openPublicIndex(path,policy,{...options,fixtureImport:true});
 }
 export function configuredIndexLookup(env=process.env){
  if(!env.RIHLA_INDEX_POLICY_FILE)return undefined;

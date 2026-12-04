@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
-import {openPublicIndex} from '../server/public-index.mjs';
+import {openFixturePublicIndex as openPublicIndex} from '../server/public-index.mjs';
 const now=Date.parse('2027-01-03T12:00:00Z'),DAY=86400000;
 const policy={version:1,policies:[{id:'local',host:'example.org',pathPrefix:'/culture',permission:'operator_reviewed_storage_allowed',permissionBasis:'synthetic only',approvedUntil:'2027-12-31T00:00:00Z',venueDays:30,sessionDays:7,allowSearchHints:true}]};
 const evidenceEditor={id:'e-editor',roles:['evidence_editor']},evidenceApprover={id:'e-reviewer',roles:['evidence_approver']},editor={id:'editor',roles:['library_editor']},approver={id:'approver',roles:['library_approver']},auditor={id:'auditor',roles:['library_audit']};

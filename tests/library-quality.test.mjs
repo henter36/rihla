@@ -4,7 +4,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {openPublicIndex} from '../server/public-index.mjs';
+import {openFixturePublicIndex as openPublicIndex} from '../server/public-index.mjs';
 const now=Date.parse('2027-01-03T12:00:00Z');
 const policies=['one','two'].map(id=>({id,host:id+'.example.org',pathPrefix:'/culture',permission:'operator_reviewed_storage_allowed',permissionBasis:'private synthetic policy detail',approvedUntil:id==='one'?'2027-01-06T00:00:00Z':'2027-12-31T00:00:00Z',venueDays:30,sessionDays:2,allowSearchHints:true}));
 const policy={version:1,policies},editor={id:'editor-private',roles:['library_editor']},approver={id:'approver-private',roles:['library_approver']};

@@ -4,7 +4,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {openPublicIndex} from '../server/public-index.mjs';
+import {openFixturePublicIndex as openPublicIndex} from '../server/public-index.mjs';
 const now=Date.parse('2027-01-01T00:00:00Z'),DAY=86400000;
 const policy={version:1,policies:[{id:'local',host:'example.org',pathPrefix:'/culture',permission:'operator_reviewed_storage_allowed',permissionBasis:'synthetic test only',approvedUntil:'2027-12-31T00:00:00Z',venueDays:30,sessionDays:2,allowSearchHints:true}]};
 const v={policyId:'local',sourceKey:'v1',destination:'City',name:'Museu',aliases:['Museum','المتحف'],city:'City',country:'ES',sourceUrl:'https://example.org/culture/museum',checkedAt:'2027-01-01T00:00:00Z'};

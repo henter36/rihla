@@ -4,7 +4,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {openPublicIndex} from '../server/public-index.mjs';
+import {openFixturePublicIndex as openPublicIndex} from '../server/public-index.mjs';
 import {openRecommendationLedger} from '../server/recommendation-ledger.mjs';
 import {prioritizeRecommendations} from '../server/library-priorities.mjs';
 const now=Date.parse('2027-01-03T12:00:00Z');

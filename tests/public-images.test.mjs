@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
-import {openPublicIndex} from '../server/public-index.mjs';
+import {openFixturePublicIndex as openPublicIndex} from '../server/public-index.mjs';
 import {imagePolicyTemplate} from '../server/public-images.mjs';
 
 const now=Date.parse('2027-01-03T12:00:00Z'),DAY=86400000;
