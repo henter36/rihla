@@ -3,6 +3,7 @@ import { discover, ProviderError } from './providers.mjs';
 import { assess } from '../core/dist/engine.js';
 import { research, newTrip, assert, str, integer, obj } from './validate.mjs';
 import { normalizeCalendar, placeFlexible } from './research-calendar.mjs';
+import { extractLocal } from './research-local.mjs';
 
 const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
 const minute=s=>typeof s==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(s)?Number(s.slice(0,2))*60+Number(s.slice(3)):null;
@@ -119,17 +120,24 @@ async function extract(report,segments,{env,fetcher}){
  throw new ProviderError('EXTRACTION_INCOMPLETE','انتهت محاولات الاستخراج');
 }
 
-export async function researchActivities(body,{env=process.env,fetcher=fetch,store,onResearch,reuseReport}={}){
+export async function researchActivities(body,{env=process.env,fetcher=fetch,store,onResearch,reuseReport,localOnly=false}={}){
  const input=research(body);
  assert(daysBetween(input.startDate,input.endDate)<=45,'مدة البحث لا تتجاوز 45 يومًا');
  const p=planningInput(body.planning);
  const sourceHints=(store?.listSources(input.destination)??[]).map(s=>s.url).filter(safeURL).slice(0,12);
+ if(localOnly&&!reuseReport)throw new ProviderError('OFFLINE_REQUIRES_CHECKPOINT','المعالجة المحلية تتطلب بحثًا محفوظًا');
  const report=reuseReport??await discover({...input,...(sourceHints.length?{sourceHints}:{})},{env,fetcher});
  if(onResearch)await onResearch(report);
  const segments=evidenceSegments(report);
- const extracted=await extract(report,segments,{env,fetcher});
- const {cards,rejected,rejections}=normalizeActivities(extracted.result,segments,input);
+ if(!segments.length)throw new ProviderError('UNANCHORED_CITATIONS','لا توجد مواضع استشهاد قابلة للربط ببطاقات');
+ const local=extractLocal(segments);
+ // A fully parseable numbered response needs no second model call.
+ // If some blocks are irregular, only those blocks go to the paid extractor.
+ const remaining=segments.filter(s=>local.unparsed.includes(s.id));
+ const extracted=remaining.length&&!localOnly?await extract(report,remaining,{env,fetcher}):{result:{activities:[]},usage:null,usageAttempts:[]};
+ const {cards,rejected,rejections}=normalizeActivities({activities:[...local.activities,...extracted.result.activities??[]]},segments,input);
+ const extractionMode=localOnly||!remaining.length?'local':local.activities.length?'hybrid':'model';
  // Register cited URLs, not Google content, not a claim of source validation.
  store?.rememberSources(input.destination,report.sources,report.checkedAt);
- return {status:'cited_candidates',text:report.text,sources:report.sources,checkedAt:report.checkedAt,searchCalls:report.searchCalls,usage:{research:report.usage,extraction:extracted.usage,extractionAttempts:extracted.usageAttempts},cards,rejected,rejections,evidenceBlockCount:segments.length,preview:buildPreview(cards,input,p),note:'الاستشهاد يربط نتيجة النموذج بمصدر، ولا يعني تحققًا مستقلاً من الفعالية.'};
+ return {status:'cited_candidates',text:report.text,sources:report.sources,checkedAt:report.checkedAt,searchCalls:report.searchCalls,usage:{research:report.usage,extraction:extracted.usage,extractionAttempts:extracted.usageAttempts},cards,rejected,rejections,extractionMode,unparsedEvidenceBlocks:localOnly?local.unparsed:[],evidenceBlockCount:segments.length,preview:buildPreview(cards,input,p),note:'الاستشهاد يربط نتيجة النموذج بمصدر، ولا يعني تحققًا مستقلاً من الفعالية.'};
 }
