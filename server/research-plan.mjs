@@ -1,4 +1,5 @@
 import {scheduleFlexibleCards} from './research-scheduling.mjs';
+import {geographicPoints} from './research-geography.mjs';
 import {meterProviderCall} from './provider-meter.mjs';
 import { randomUUID } from 'node:crypto';
 import { discover, ProviderError } from './providers.mjs';
@@ -91,7 +92,7 @@ export function buildPreview(cards,input,p,{activityPreferences=input.activityPr
   const reason=policy?.dayReason(d,c,{start,duration:end-start});if(reason){unscheduled.push({id:c.id,reason});continue;}
   d.activities.push({id:c.id,title:c.name,place:c.place,start,duration:end-start,earliest:start,latest:end,fixed:true});
  }
- const allocation=scheduleFlexibleCards(flexible,days,{gapMinutes:policy?.preferences.minGapMinutes??0,policy});
+ const allocation=scheduleFlexibleCards(flexible,days,{gapMinutes:policy?.preferences.minGapMinutes??0,policy,geographicHints:geographicPoints(cards)});
  unscheduled.push(...allocation.withheld.map(w=>({id:w.id,reason:w.reason,...(w.preferenceReasons.length?{preferenceReasons:w.preferenceReasons}:{})})));
  const draft=newTrip({days},randomUUID());
  const emptyDays=draft.days.filter(d=>!d.activities.length).map(d=>d.date);
@@ -99,7 +100,7 @@ export function buildPreview(cards,input,p,{activityPreferences=input.activityPr
  const coverageQuality=evaluateCoverage({trip:draft},policy?.preferences);
  const issues=assess(draft);
  for(const d of draft.days.filter(d=>!d.activities.length))issues.push({day:d.id,code:'DAY_EMPTY',message:'لا توجد أنشطة قابلة للجدولة في هذا اليوم',blocking:true});
- return {status:'tentative_preview',canApprove:false,trip:draft,issues,unscheduled,coverage,coverageQuality,...(policy?{activityPreferences:policy.preferences,activityPreferenceDecisions:[...policy.decisions.values()]}:{}),notes:['كل المواعيد مرشحة من إجابة مستشهد بها ولم تتحقق مستقلاً من المنظم.','الزيارات المرنة تستخدم مدة زيارة مقترحة داخل ساعات العمل، ولا تحتسب انتقالات غير متحققة.','المسودة لا تحفظ رحلة أو حجزًا ولا تعتمد مسارات غير متحققة.']};
+ return {status:'tentative_preview',canApprove:false,trip:draft,issues,unscheduled,coverage,coverageQuality,allocationStrategy:allocation.strategy,geography:allocation.geography,...(policy?{activityPreferences:policy.preferences,activityPreferenceDecisions:[...policy.decisions.values()]}:{}),notes:['كل المواعيد مرشحة من إجابة مستشهد بها ولم تتحقق مستقلاً من المنظم.','الزيارات المرنة تستخدم مدة زيارة مقترحة داخل ساعات العمل، ولا تحتسب انتقالات غير متحققة.','المسودة لا تحفظ رحلة أو حجزًا ولا تعتمد مسارات غير متحققة.']};
 }
 
 // Verification work queue only. No request is sent to a third-party URL here.

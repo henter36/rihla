@@ -4,6 +4,7 @@ import {research,integer,str,obj} from './validate.mjs';
 import {planningInput} from './research-plan.mjs';
 import {activityPolicy} from './research-activity-preferences.mjs';
 import {scheduleFlexibleCards} from './research-scheduling.mjs';
+import {geographicPoints,geographySummary} from './research-geography.mjs';
 import {localInstant} from './research-transport.mjs';
 import {projectTrip} from './trip-model.mjs';
 import {assess} from '../core/dist/engine.js';
@@ -74,10 +75,10 @@ export function assembleItinerary(input,result,{id=randomUUID()}={}){
   }
   d.activities.push({...a,fixed:true});d.activities.sort((a,b)=>a.start-b.start);usedNames.add(identity(c.name,c.place));
  }
- const allocation=scheduleFlexibleCards(cards,slots,{gapMinutes:gap,policy,identityKey:identity,usedIdentities:usedNames,fallbackReason:()=> 'NO_SLOT_WITH_TRANSFER_AND_REST_RESERVE'});
+ const allocation=scheduleFlexibleCards(cards,slots,{gapMinutes:gap,policy,identityKey:identity,usedIdentities:usedNames,geographicHints:geographicPoints(records),fallbackReason:()=> 'NO_SLOT_WITH_TRANSFER_AND_REST_RESERVE'});
  withheld.push(...allocation.withheld.map(w=>({activityId:w.id,reason:w.reason})));
  const trip={id,revision:1,days,routes:[]};
- return summarizeItinerary(trip,records,prefs,withheld);
+ return {...summarizeItinerary(trip,records,prefs,withheld),allocationStrategy:allocation.strategy};
 }
 export function summarizeItinerary(trip,records,prefs,withheld=[]){
  const days=trip.days,reserve=GENERATION_LIMITS.transferReserveMinutes,rest=Math.max(GENERATION_LIMITS.restMinutes,prefs?.minGapMinutes??0),model=projectTrip(trip,{research:true,evidenceRecords:records});
@@ -95,5 +96,5 @@ export function summarizeItinerary(trip,records,prefs,withheld=[]){
  // Never expose raw provider journals or claim these source observations
  // establish actual opening, availability, costs or booking requirements.
  const scheduled=days.flatMap(d=>d.activities).length;
- return {status:'itinerary_draft',trip,model,daySummaries,issues,withheld,coverage:{totalDays:days.length,daysWithActivities:daySummaries.filter(d=>!d.empty).length,scheduledActivities:scheduled},cost:{admission:null,transport:null,total:null,currency:null,status:'unknown_requires_current_evidence'},routeReviewAvailable:!issues.some(i=>i.blocking),canApprove:false,bookingExecuted:false,note:'مسودة آلية غير معتمدة. 30 دقيقة احتياط انتقال و15 دقيقة راحة افتراضات تخطيطية قابلة للمراجعة، وليست زمن مسار أو استراحة مضمونة. المصادر والأسعار والتوفر تحتاج تحققًا؛ لا حجز.'};
+ return {status:'itinerary_draft',trip,model,daySummaries,issues,withheld,geography:geographySummary(days,geographicPoints(records)),coverage:{totalDays:days.length,daysWithActivities:daySummaries.filter(d=>!d.empty).length,scheduledActivities:scheduled},cost:{admission:null,transport:null,total:null,currency:null,status:'unknown_requires_current_evidence'},routeReviewAvailable:!issues.some(i=>i.blocking),canApprove:false,bookingExecuted:false,note:'مسودة آلية غير معتمدة. 30 دقيقة احتياط انتقال و15 دقيقة راحة افتراضات تخطيطية قابلة للمراجعة، وليست زمن مسار أو استراحة مضمونة. المصادر والأسعار والتوفر تحتاج تحققًا؛ لا حجز.'};
 }

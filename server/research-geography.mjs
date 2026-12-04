@@ -25,5 +25,6 @@ export function knownChain(activities,points){
 }
 export function geographySummary(days,points){
  const chains=days.map(d=>knownChain(d.activities,points)),count=chains.reduce((n,c)=>n+c.count,0),total=days.reduce((n,d)=>n+d.activities.length,0);
- return {knownActivityCount:count,totalActivityCount:total,knownActivityChainMeters:count>=2?Math.round(chains.reduce((n,c)=>n+c.meters,0)):null,includesBaseOrActualRoute:false,kind:'published_points_straight_line_hint'};
+ const pairs=chains.reduce((n,c)=>n+Math.max(0,c.count-1),0);
+ return {knownActivityCount:count,totalActivityCount:total,knownPairCount:pairs,knownActivityChainMeters:pairs?Math.round(chains.reduce((n,c)=>n+c.meters,0)):null,includesBaseOrActualRoute:false,kind:'published_points_straight_line_hint'};
 }

@@ -55,7 +55,7 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
    else {
     const windows=cal.dateWindows?Object.fromEntries(dates.map(d=>[d,cal.dateWindows[d]])):undefined;
     plan={...plan,calendar:{...cal,eligibleDates:dates,...(windows?{dateWindows:windows,openingStart:windows[dates[0]].start,openingEnd:windows[dates[0]].end}:{})}};
-    schedulable.push(plan);
+    schedulable.push({...plan,identity});
    }
   }else if(!issues.length)issues.push('DATE_SPECIFIC_WINDOW_REQUIRED');
   if(issues.length)blocked.set(c.id,issues[0]);
