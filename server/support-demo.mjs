@@ -1,7 +1,8 @@
 // Synthetic, loopback-only demo. Never deploy or use real credentials.
 import {once} from 'node:events';
 import {createSupportFixture} from './support-fixture.mjs';
-const fixture=createSupportFixture({clock:()=>Date.parse('2027-01-01T08:00:00Z')});
+const started=performance.now();
+const fixture=createSupportFixture({clock:()=>Date.parse('2027-01-01T08:00:00Z')+Math.floor(performance.now()-started)});
 fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');
 const base='http://127.0.0.1:'+fixture.server.address().port;
 async function request(name,path,data){
