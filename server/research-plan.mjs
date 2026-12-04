@@ -152,7 +152,7 @@ async function extract(report,segments,{env,fetcher}){
  throw new ProviderError('EXTRACTION_INCOMPLETE','انتهت محاولات الاستخراج');
 }
 
-export async function researchActivities(body,{env=process.env,fetcher=fetch,store,onResearch,reuseReport,localOnly=false}={}){
+export async function researchActivities(body,{env=process.env,fetcher=fetch,store,onResearch,reuseReport,localOnly=false,recommendationGate}={}){
  const input=research(body);
  assert(daysBetween(input.startDate,input.endDate)<=45,'مدة البحث لا تتجاوز 45 يومًا');
  const p=planningInput(body.planning);
@@ -167,10 +167,12 @@ export async function researchActivities(body,{env=process.env,fetcher=fetch,sto
  // If some blocks are irregular, only those blocks go to the paid extractor.
  const remaining=segments.filter(s=>local.unparsed.includes(s.id));
  const extracted=remaining.length&&!localOnly?await extract(report,remaining,{env,fetcher}):{result:{activities:[]},usage:null,usageAttempts:[]};
- const {cards,rejected,rejections}=normalizeActivities({activities:[...local.activities,...extracted.result.activities??[]]},segments,input);
+ const {cards:normalizedCards,rejected,rejections}=normalizeActivities({activities:[...local.activities,...extracted.result.activities??[]]},segments,input);
  const extractionMode=localOnly||!remaining.length?'local':local.activities.length?'hybrid':'model';
+ const cards=recommendationGate?normalizedCards.filter(c=>recommendationGate.research(c)!=='excluded'):normalizedCards;
+ const excludedCount=normalizedCards.length-cards.length;
  const preview=buildPreview(cards,input,p);
  // Register cited URLs, not Google content, not a claim of source validation.
  store?.rememberSources(input.destination,report.sources,report.checkedAt);
- return {status:'cited_candidates',text:report.text,sources:report.sources,checkedAt:report.checkedAt,searchCalls:report.searchCalls,usage:{research:report.usage,extraction:extracted.usage,extractionAttempts:extracted.usageAttempts},cards,rejected,rejections,extractionMode,unparsedEvidenceBlocks:localOnly?local.unparsed:[],evidenceBlockCount:segments.length,preview,verificationQueue:verificationQueue(cards,preview),note:'الاستشهاد يربط نتيجة النموذج بمصدر، ولا يعني تحققًا مستقلاً من الفعالية.'};
+ return {status:'cited_candidates',text:recommendationGate?null:report.text,sources:recommendationGate?[...new Map(cards.flatMap(c=>c.sources??[]).map(s=>[s.url,s])).values()]:report.sources,...(recommendationGate?{excludedCount,structuredOnly:true}:{}),checkedAt:report.checkedAt,searchCalls:report.searchCalls,usage:{research:report.usage,extraction:extracted.usage,extractionAttempts:extracted.usageAttempts},cards,rejected,rejections,extractionMode,unparsedEvidenceBlocks:localOnly?local.unparsed:[],evidenceBlockCount:segments.length,preview,verificationQueue:verificationQueue(cards,preview),note:'الاستشهاد يربط نتيجة النموذج بمصدر، ولا يعني تحققًا مستقلاً من الفعالية.'};
 }
