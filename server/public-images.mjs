@@ -62,6 +62,17 @@ export function createPublicImages({db,policy,current,transaction,purge,itemRow,
  function admin(p){if(!role(p,'image_editor')&&!role(p,'image_approver'))throw fail('IMAGE_FORBIDDEN');configured()}
  function view(r){const g=grants.get(r.grant_id);return {id:r.id,itemId:r.item_id,sourceUrl:r.source_url,url:r.url,attribution:r.attribution,licenseLabel:g.licenseLabel,rights:{remoteDisplay:g.remoteDisplay,binaryStorage:g.binaryStorage,reuse:g.reuse},quality:r.quality,expiresAt:new Date(r.expires_at).toISOString(),status:r.status,dossierRef:r.dossier_ref,editorId:r.editor}}
  return Object.freeze({
+  // Internal aggregate for the quality report, in the caller's transaction.
+  coverageInTransaction(now){
+   if(!grants)return {configured:false,displayableIds:new Set()};
+   clean(now);
+   const displayableIds=new Set();
+   for(const r of db.prepare("SELECT item_id,grant_id,snapshot FROM public_images WHERE status='approved'").all()){
+    const item=itemRow(r.item_id);
+    if(item&&grants.get(r.grant_id)?.remoteDisplay&&snapshot(item)===r.snapshot&&!excluded(item,now))displayableIds.add(item.id);
+   }
+   return {configured:true,displayableIds};
+  },
   proposeImage(principal,input){
    if(!role(principal,'image_editor'))throw fail('IMAGE_FORBIDDEN');configured();
    if(!only(input,['itemId','grantId','url','sourceUrl','attribution','dossierRef','quality','expiresAt'])||!id(input.itemId)||!key(input.grantId)||!text(input.attribution,240)||!dossier(input.dossierRef)||!Number.isInteger(input.quality)||input.quality<1||input.quality>5)throw fail('IMAGE_INPUT_INVALID');
