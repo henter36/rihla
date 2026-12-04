@@ -125,6 +125,58 @@ const providerRoutes=[
   }]
 ];
 
+const changeTypes={
+  lodging:{preview:previewLodgingPlan,prefix:'LODGING',status:'lodging_plan_recorded',conflict:'LODGING_PLAN_CONFLICT'},
+  booking:{preview:previewBookingChange,prefix:'BOOKING',status:'booking_change_recorded',conflict:'BOOKING_CHANGE_CONFLICT'}
+};
+const coded=(code,status)=>Object.assign(Error(code),{code,status});
+async function previewChange({req,send,store,planningClock,bookingPreviews,pruneBookingPreviews,t},kind) {
+  const config=changeTypes[kind];
+  const raw=await body(req),current=store.get(t.id);
+  if (!current) {
+    throw err(404,'رحلة غير موجودة');
+  }
+  const preview=config.preview(current,raw,{now:planningClock()});
+  if (!preview.canAccept) {
+    return send(200,preview);
+  }
+  pruneBookingPreviews();
+  if (bookingPreviews.size>=100) {
+    throw coded(config.prefix+'_PREVIEW_CAPACITY',429);
+  }
+  const previewId=randomUUID();
+  bookingPreviews.set(previewId,{kind,tripId:t.id,raw,revision:current.revision,expiresAt:planningClock()+15*60000});
+  return send(200,{...preview,previewId});
+}
+function validAcceptance(raw,pending,current,t,kind) {
+  return v.obj(raw)&&Object.keys(raw).length===3&&raw.acceptChange===true&&pending?.kind===kind&&pending.tripId===t.id&&!!current&&raw.baseRevision===current.revision&&pending.revision===current.revision;
+}
+async function acceptChange({req,send,store,planningClock,bookingPreviews,pruneBookingPreviews,t},kind) {
+  const config=changeTypes[kind],raw=await body(req);
+  pruneBookingPreviews();
+  const pending=bookingPreviews.get(raw?.previewId),current=store.get(t.id);
+  if (!validAcceptance(raw,pending,current,t,kind)) {
+    throw coded(config.prefix+'_PREVIEW_STALE',409);
+  }
+  const preview=config.preview(current,pending.raw,{now:planningClock()});
+  if (!preview.canAccept) {
+    throw coded(config.conflict,409);
+  }
+  const next={...preview.proposal.next,revision:current.revision+1};
+  if (!store.save(next,current.revision)) {
+    throw coded(config.prefix+'_REVISION_CONFLICT',409);
+  }
+  bookingPreviews.delete(raw.previewId);
+  return send(200,{status:config.status,trip:next,model:store.getModel(t.id),routeReviewRequired:true,providerMutation:false});
+}
+function findProposal(store,proposalId,tripId) {
+  const pr=store.getProposal(proposalId,tripId);
+  if (!pr) {
+    throw err(404,'اقتراح غير موجود');
+  }
+  return pr;
+}
+
 const tripRoutes=[
   [({req,p})=>req.method==='GET'&&p.length===2, async ({send,t})=>{
     return send(200,{trip:t,issues:assess(t)});
@@ -185,10 +237,7 @@ const tripRoutes=[
     return send(201,{id,...proposal});
   }],
   [({req,p})=>p[2]==='proposals'&&p[4]==='route-review'&&p.length===5&&['GET','POST'].includes(req.method), async ({req,p,send,store,env,fetcher,routeReviews,t})=>{
-    const pr=store.getProposal(p[3],t.id);
-    if(!pr){
-      throw err(404,'اقتراح غير موجود');
-    }
+    const pr=findProposal(store,p[3],t.id);
     if(req.method==='GET'){
       return send(200,routeReviews.template(t,pr));
     }
@@ -197,10 +246,7 @@ const tripRoutes=[
     return send(review.canApprove?200:422,review);
   }],
   [({req,p})=>req.method==='POST'&&p[2]==='proposals'&&p[4]==='route-approve'&&p.length===5, async ({req,p,send,store,routeReviews,t})=>{
-    const pr=store.getProposal(p[3],t.id);
-    if(!pr){
-      throw err(404,'اقتراح غير موجود');
-    }
+    const pr=findProposal(store,p[3],t.id);
     const input=await body(req);
     if(!v.obj(input)||Object.keys(input).length!==1||!v.str(input.reviewId,100)){
       throw err(400,'مرجع المراجعة مطلوب');
@@ -208,10 +254,7 @@ const tripRoutes=[
     return send(200,routeReviews.approve(t,p[3],pr,input.reviewId,store.saveRouteReviewed));
   }],
   [({req,p})=>req.method==='POST'&&p[2]==='proposals'&&p[4]==='approve'&&p.length===5, async ({p,send,store,t})=>{
-    const pr=store.getProposal(p[3],t.id);
-    if(!pr){
-      throw err(404,'اقتراح غير موجود');
-    }
+    const pr=findProposal(store,p[3],t.id);
     if(pr.requiresRouteReview||t.days.some(d=>d.activeResume)||needsRouteReview(pr.next)){
       throw err(409,'مراجعة الانتقالات مطلوبة قبل الاعتماد');
     }
@@ -237,76 +280,10 @@ const tripRoutes=[
     store.putProposal(id,current,proposal);
     return send(201,{id,template,requiresRouteReview:true});
   }],
-  [({req,p})=>req.method==='POST'&&p[2]==='lodging-preview'&&p.length===3, async ({req,send,store,planningClock,bookingPreviews,pruneBookingPreviews,t})=>{
-    const raw=await body(req),current=store.get(t.id);
-    if(!current){
-      throw err(404,'رحلة غير موجودة');
-    }
-    const preview=previewLodgingPlan(current,raw,{now:planningClock()});
-    if(!preview.canAccept){
-      return send(200,preview);
-    }
-    pruneBookingPreviews();
-    if(bookingPreviews.size>=100){
-      throw Object.assign(Error('LODGING_PREVIEW_CAPACITY'),{code:'LODGING_PREVIEW_CAPACITY',status:429});
-    }
-    const previewId=randomUUID();
-    bookingPreviews.set(previewId,{kind:'lodging',tripId:t.id,raw,revision:current.revision,expiresAt:planningClock()+15*60000});
-    return send(200,{...preview,previewId});
-  }],
-  [({req,p})=>req.method==='POST'&&p[2]==='lodging-accept'&&p.length===3, async ({req,send,store,planningClock,bookingPreviews,pruneBookingPreviews,t})=>{
-    const raw=await body(req);
-    pruneBookingPreviews();
-    const pending=bookingPreviews.get(raw?.previewId),current=store.get(t.id);
-    if(!v.obj(raw)||Object.keys(raw).length!==3||raw.acceptChange!==true||pending?.kind!=='lodging'||pending.tripId!==t.id||!current||raw.baseRevision!==current.revision||pending.revision!==current.revision){
-      throw Object.assign(Error('LODGING_PREVIEW_STALE'),{code:'LODGING_PREVIEW_STALE',status:409});
-    }
-    const preview=previewLodgingPlan(current,pending.raw,{now:planningClock()});
-    if(!preview.canAccept){
-      throw Object.assign(Error('LODGING_PLAN_CONFLICT'),{code:'LODGING_PLAN_CONFLICT',status:409});
-    }
-    const next={...preview.proposal.next,revision:current.revision+1};
-    if(!store.save(next,current.revision)){
-      throw Object.assign(Error('LODGING_REVISION_CONFLICT'),{code:'LODGING_REVISION_CONFLICT',status:409});
-    }
-    bookingPreviews.delete(raw.previewId);
-    return send(200,{status:'lodging_plan_recorded',trip:next,model:store.getModel(t.id),routeReviewRequired:true,providerMutation:false});
-  }],
-  [({req,p})=>req.method==='POST'&&p[2]==='booking-preview'&&p.length===3, async ({req,send,store,planningClock,bookingPreviews,pruneBookingPreviews,t})=>{
-    const raw=await body(req),current=store.get(t.id);
-    if(!current){
-      throw err(404,'رحلة غير موجودة');
-    }
-    const preview=previewBookingChange(current,raw,{now:planningClock()});
-    if(!preview.canAccept){
-      return send(200,preview);
-    }
-    pruneBookingPreviews();
-    if(bookingPreviews.size>=100){
-      throw Object.assign(Error('BOOKING_PREVIEW_CAPACITY'),{code:'BOOKING_PREVIEW_CAPACITY',status:429});
-    }
-    const previewId=randomUUID();
-    bookingPreviews.set(previewId,{kind:'booking',tripId:t.id,raw,revision:current.revision,expiresAt:planningClock()+15*60000});
-    return send(200,{...preview,previewId});
-  }],
-  [({req,p})=>req.method==='POST'&&p[2]==='booking-accept'&&p.length===3, async ({req,send,store,planningClock,bookingPreviews,pruneBookingPreviews,t})=>{
-    const raw=await body(req);
-    pruneBookingPreviews();
-    const pending=bookingPreviews.get(raw?.previewId),current=store.get(t.id);
-    if(!v.obj(raw)||Object.keys(raw).length!==3||raw.acceptChange!==true||pending?.kind!=='booking'||pending.tripId!==t.id||!current||raw.baseRevision!==current.revision||pending.revision!==current.revision){
-      throw Object.assign(Error('BOOKING_PREVIEW_STALE'),{code:'BOOKING_PREVIEW_STALE',status:409});
-    }
-    const preview=previewBookingChange(current,pending.raw,{now:planningClock()});
-    if(!preview.canAccept){
-      throw Object.assign(Error('BOOKING_CHANGE_CONFLICT'),{code:'BOOKING_CHANGE_CONFLICT',status:409});
-    }
-    const next={...preview.proposal.next,revision:current.revision+1};
-    if(!store.save(next,current.revision)){
-      throw Object.assign(Error('BOOKING_REVISION_CONFLICT'),{code:'BOOKING_REVISION_CONFLICT',status:409});
-    }
-    bookingPreviews.delete(raw.previewId);
-    return send(200,{status:'booking_change_recorded',trip:next,model:store.getModel(t.id),routeReviewRequired:true,providerMutation:false});
-  }],
+  [({req,p})=>req.method==='POST'&&p[2]==='lodging-preview'&&p.length===3, ctx=>previewChange(ctx,'lodging')],
+  [({req,p})=>req.method==='POST'&&p[2]==='lodging-accept'&&p.length===3, ctx=>acceptChange(ctx,'lodging')],
+  [({req,p})=>req.method==='POST'&&p[2]==='booking-preview'&&p.length===3, ctx=>previewChange(ctx,'booking')],
+  [({req,p})=>req.method==='POST'&&p[2]==='booking-accept'&&p.length===3, ctx=>acceptChange(ctx,'booking')],
   [({req,p})=>req.method==='POST'&&p[2]==='bookings'&&p.length===3, async ({req,send,store,t})=>{
     const b=v.booking(await body(req));
     if((t.bookingHistory??[]).some(h=>{
