@@ -26,3 +26,24 @@ test('fixture full generation contract: authenticated ID, draft, recovery, edit,
   const m=await request('/trips/'+saved.trip.id+'/model');assert.equal(m.revision,3);assert.ok(m.days[0].items.some(x=>x.title==='Test private event'));
  }finally{await new Promise(resolve=>f.server.close(resolve))}
 });
+
+const template=(revision=1,departure=540,deadline=570)=>({tripId:'trip',baseRevision:revision,fingerprint:'revision-'+revision,days:[{dayId:'d1',date:'2027-01-03',zone:'Europe/Madrid',stops:[{id:'$start',label:'Base'},{id:'a',label:'Park'}],legs:[{transitionId:'edge',from:'$start',to:'a',departure,deadline,mode:'walk'}]}]});
+const comparison={dayId:'d1',transitionId:'edge',selectedMode:'walk',departure:540,deadline:570,selectedArrival:595,alternative:{mode:'transit',status:'provider_estimate',fitsWindow:true,arrival:560},canApprove:false};
+test('mobile mode comparison is explicit and cannot apply stale or infeasible results',()=>{
+ const selection=p.routeSelection(template());selection.compareBlockedMode=true;
+ const next=h.chooseComparedMode(selection,comparison);
+ assert.equal(next.days[0].legs[0].mode,'transit');assert.equal(selection.days[0].legs[0].mode,'walk');assert.equal(next.compareBlockedMode,true);
+ assert.equal(h.approvalReady({status:'itinerary_draft',routeReviewAvailable:true,expiresAt:new Date(now+1000).toISOString()},comparison,true,now),false);
+ for(const v of [{...comparison,deadline:571},{...comparison,alternative:{...comparison.alternative,fitsWindow:false}},{...comparison,alternative:{...comparison.alternative,arrival:580}},{...comparison,selectedMode:'transit'}])assert.throws(()=>h.chooseComparedMode(selection,v));
+});
+test('mobile repair acceptance binds draft revision and reuses only unchanged confirmed identities with fresh times',()=>{
+ const d={status:'itinerary_draft',trip:{id:'trip',revision:1}},repair={status:'route_repair_preview',editId:id,saved:false,canApprove:false,routeReviewRequired:true,changes:[{activityId:'a',from:570,to:595}],proposal:{baseRevision:1,next:{id:'trip'}}};
+ assert.deepEqual(h.repairAcceptance(d,repair),{editId:id,baseRevision:1});
+ assert.throws(()=>h.repairAcceptance({...d,trip:{...d.trip,revision:2}},repair));
+ const prior=p.routeSelection(template());prior.compareBlockedMode=true;prior.days[0].stops.forEach(x=>{x.placeId=x.label;x.confirmed=true});prior.days[0].legs[0].mode='transit';
+ const fresh=h.repairSelection(template(2,540,595),prior);
+ assert.equal(fresh.baseRevision,2);assert.equal(fresh.fingerprint,'revision-2');assert.equal(fresh.days[0].legs[0].deadline,595);assert.equal(fresh.days[0].legs[0].mode,'transit');assert.equal(p.selectionReady(fresh),true);
+ const changed=template(2,540,595);changed.days[0].stops[1].label='Different park';
+ const reset=h.repairSelection(changed,prior);assert.equal(reset.days[0].stops[1].confirmed,false);assert.equal(reset.days[0].legs[0].mode,'walk');assert.equal(p.selectionReady(reset),false);
+ assert.equal(p.selectionReady(h.repairSelection(template(3,540,595),prior)),false);
+});
