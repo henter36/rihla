@@ -51,6 +51,11 @@ export function openStore(path){
    return write(makeTripRecord(t,r.notes),rev);
   },
   saveRouteReviewed:(t,rev,choices)=>{const r=getRecord(t.id);if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;return write(makeTripRecord(t,r.notes,choices),rev)},
+  saveActiveReviewed:(t,rev,dayId,choices)=>{
+   const r=getRecord(t.id);if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
+   const retained=(r.transportChoices??[]).filter(c=>c.dayId!==dayId);
+   return write(makeTripRecord(t,r.notes,[...retained,...choices]),rev);
+  },
   addNote:(id,input,noteId)=>{
    const r=getRecord(id);if(!r)throw fail('TRIP_NOT_FOUND');
    const next=appendTripNote(r,input,noteId);

@@ -22,6 +22,8 @@ export function validateCoreTrip(t){
    if(!obj(a)||!str(a.id,2000)||activities.has(a.id)||!str(a.title)||!str(a.place)||!int(a.start,0,1440)||!int(a.duration,1,1440)||a.earliest!==undefined&&!int(a.earliest,0,1440)||a.latest!==undefined&&!int(a.latest,0,1440)||['fixed','completed'].some(k=>a[k]!==undefined&&typeof a[k]!=='boolean')||a.bookingKey!==undefined&&!str(a.bookingKey,2000)||a.bookingEvidence!==undefined&&!['user','provider'].includes(a.bookingEvidence)||a.provenance!==undefined&&a.provenance!=='user_added')throw fail('TRIP_ACTIVITY_INVALID');
    activities.add(a.id);
   }
+  if(d.skippedActivities!==undefined){if(!Array.isArray(d.skippedActivities)||d.skippedActivities.length>1000)throw fail('TRIP_SKIPPED_INVALID');for(const s of d.skippedActivities){const a=s?.activity;if(!obj(a)||!str(a.id,2000)||activities.has(a.id)||!str(a.title)||!str(a.place)||locked(a)||!int(a.start,0,1439)||!int(a.duration,1,1440)||s.provenance!=='user_approved_skip')throw fail('TRIP_SKIPPED_INVALID');activities.add(a.id);}}
+  if(d.activeResume!==undefined){const r=d.activeResume,anchor=r?.afterActivityId===null?-1:d.activities.findIndex(a=>a.id===r?.afterActivityId);if(!obj(r)||!int(r.departure,d.start,d.end)||r.afterActivityId!==null&&anchor<0||d.activities.slice(0,anchor+1).some(a=>!a.completed)||d.activities.slice(anchor+1).some(a=>a.completed)||anchor>=0&&d.activities[anchor].start+d.activities[anchor].duration>r.departure||d.activities.slice(anchor+1).some(a=>a.start<r.departure))throw fail('TRIP_ACTIVE_RESUME_INVALID');}
  }
  for(const r of t.routes){
   if(!obj(r)||!str(r.from)||!str(r.to)||!modes.includes(r.mode)||!int(r.minutes,0,Number.MAX_SAFE_INTEGER)||!['verified','estimate'].includes(r.evidence)||r.dayId!==undefined&&!days.has(r.dayId)||r.departure!==undefined&&!int(r.departure,0,1440)||r.arrival!==undefined&&!int(r.arrival,0,1440))throw fail('TRIP_ROUTE_INVALID');
@@ -94,14 +96,14 @@ export function projectTrip(raw,{research=false,evidenceRecords=[]}={}){
   candidates.push({id:stable('candidate',t.id,e.id),activityId:e.id,name:e.name,place:e.place,status:e.status==='tentative_review_window'?'tentative_review_window':'pending',sourceIds:refs,availabilityConfirmed:false});
  }
  const days=t.days.map(d=>{
-  const items=[];let previous={id:'$start',place:d.startPlace,finish:d.start};
+  const items=[];let previous={id:'$start',place:d.startPlace,finish:d.start};const resume=d.activeResume,anchor=resume?.afterActivityId===null?'$start':resume?stable('activity',t.id,resume.afterActivityId):null;let past=!!resume&&anchor!=='$start';
   function transition(next){
    const routeIds=t.routes.flatMap(route=>{
     if(route.from!==previous.place||route.to!==next.place||route.mode!==d.mode||route.dayId!==undefined&&route.dayId!==d.id)return [];
     return [stable('legacy-route',t.id,route.from,route.to,route.mode,route.dayId??null,route.departure??null,route.arrival??null,route.minutes,route.evidence)];
    });
-   const transitionId=stable('transition',t.id,d.id,previous.id,next.id);
-   items.push({id:transitionId,kind:'transition',fromItemId:previous.id,toItemId:next.id,from:previous.place,to:next.place,mode:selectedModes.get(transitionId)??d.mode,modeUserSelected:selectedModes.has(transitionId),earliestDeparture:previous.finish,arrivalDeadline:next.start,status:previous.place===next.place?'same_label_identity_unchecked':'route_review_required',legacyRouteIds:[...new Set(routeIds)],sourceIds:[],verified:false});
+   const transitionId=stable('transition',t.id,d.id,previous.id,next.id),isResume=!!resume&&previous.id===anchor;if(isResume)past=false;
+   items.push({id:transitionId,kind:'transition',fromItemId:previous.id,toItemId:next.id,from:isResume?'نقطة الانطلاق الحالية (غير محفوظة)':previous.place,to:next.place,mode:selectedModes.get(transitionId)??d.mode,modeUserSelected:selectedModes.has(transitionId),earliestDeparture:isResume?resume.departure:previous.finish,arrivalDeadline:next.start,status:past?'historical_transition_not_rechecked':isResume?'current_origin_reconfirmation_required':previous.place===next.place?'same_label_identity_unchecked':'route_review_required',legacyRouteIds:isResume||past?[]:[...new Set(routeIds)],sourceIds:[],verified:false});
   }
   for(const a of d.activities){
    const id=stable('activity',t.id,a.id);
@@ -119,7 +121,7 @@ export function projectTrip(raw,{research=false,evidenceRecords=[]}={}){
   }
   transition({id:'$end',place:d.endPlace,start:d.end});
   for(const n of r.notes.filter(n=>n.dayId===d.id))items.push({id:n.id,kind:'note',text:n.text,minute:n.minute,sourceIds:[],provenance:'user'});
-  return {id:d.id,date:d.date,zone:d.zone,start:d.start,end:d.end,startPlace:d.startPlace,endPlace:d.endPlace,mode:d.mode,items};
+  return {id:d.id,date:d.date,zone:d.zone,start:d.start,end:d.end,startPlace:d.startPlace,endPlace:d.endPlace,mode:d.mode,items,...(resume?{activeResume:{departure:resume.departure,afterActivityId:resume.afterActivityId,originStored:false}}:{}),...(d.skippedActivities?.length?{skippedActivities:d.skippedActivities}: {})};
  });
  return {schemaVersion:TRIP_SCHEMA_VERSION,kind:research?'research_draft':'private_trip',id:t.id,revision:t.revision,days,bookings:[...bookings.values()],sources:[...sources.values()],candidates,legacyRoutes:t.routes.map(route=>({id:stable('legacy-route',t.id,route.from,route.to,route.mode,route.dayId??null,route.departure??null,route.arrival??null,route.minutes,route.evidence),...route,modelStatus:'legacy_route_requires_review'})),canApprove:false,note:'عرض موحد للبيانات؛ لا يمنح اعتمادًا جديدًا للمسار أو تأكيدًا للتشغيل. الأزمنة دقائق محلية في منطقة اليوم. القالب القابل لإعادة الاستخدام ليس رحلة خاصة.'};
 }
