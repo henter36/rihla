@@ -104,6 +104,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now}={}){
  const snapshot=r=>hash([r.id,r.body,r.policy_fingerprint,r.expires_at]);
  const groupOf=id=>db.prepare('SELECT group_id FROM public_identity_members WHERE item_id=?').get(id)?.group_id??null;
  const groupRows=id=>db.prepare('SELECT i.* FROM public_index_items i JOIN public_identity_members m ON i.id=m.item_id WHERE m.group_id=? ORDER BY i.id').all(id);
+ const linkSnapshot=r=>hash([snapshot(r),groupOf(r.id),...(groupOf(r.id)?groupRows(groupOf(r.id)).map(snapshot):[])]);
  const publicId=x=>typeof x==='string'&&/^(venue|session):[a-f0-9]{64}$/.test(x);
  function compatible(a,b){
   if(!a||!b||a.kind!==b.kind||a.destination!==b.destination)return false;
@@ -196,7 +197,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now}={}){
     if(db.prepare('SELECT 1 FROM public_identity_requests WHERE (left_id=? AND right_id=?) OR (left_id=? AND right_id=?)').get(leftId,rightId,rightId,leftId))throw fail('INDEX_IDENTITY_LINK_PENDING');
     if(Number(db.prepare('SELECT COUNT(*) AS n FROM public_identity_requests').get().n)>=MAX_DRAFTS)throw fail('INDEX_DRAFT_CAPACITY');
     const id=randomUUID(),expires=Math.min(left.expires_at,right.expires_at,n+7*DAY);
-    db.prepare('INSERT INTO public_identity_requests VALUES(?,?,?,?,?,?,?,?)').run(id,leftId,rightId,snapshot(left),snapshot(right),principal.id,basis,expires);
+    db.prepare('INSERT INTO public_identity_requests VALUES(?,?,?,?,?,?,?,?)').run(id,leftId,rightId,linkSnapshot(left),linkSnapshot(right),principal.id,basis,expires);
     audit(id,principal.id,'identity_link_proposed',basis,n);
     return {id,status:'pending',kind:left.kind,requiresIndependentReview:true};
    });
@@ -206,7 +207,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now}={}){
    return transaction(()=>{
     purge(current());
     const rows=libraryRole(principal,'library_approver')?db.prepare('SELECT * FROM public_identity_requests ORDER BY expires_at,id LIMIT 200').all():db.prepare('SELECT * FROM public_identity_requests WHERE editor=? ORDER BY expires_at,id LIMIT 200').all(principal.id);
-    return rows.map(r=>({id:r.id,editorId:r.editor,basis:r.basis,left:JSON.parse(itemRow(r.left_id).body),right:JSON.parse(itemRow(r.right_id).body),status:snapshot(itemRow(r.left_id))===r.left_snapshot&&snapshot(itemRow(r.right_id))===r.right_snapshot?'pending':'stale'}));
+    return rows.map(r=>({id:r.id,editorId:r.editor,basis:r.basis,left:JSON.parse(itemRow(r.left_id).body),right:JSON.parse(itemRow(r.right_id).body),leftMembers:groupRows(groupOf(r.left_id)).map(x=>JSON.parse(x.body)),rightMembers:groupRows(groupOf(r.right_id)).map(x=>JSON.parse(x.body)),status:linkSnapshot(itemRow(r.left_id))===r.left_snapshot&&linkSnapshot(itemRow(r.right_id))===r.right_snapshot?'pending':'stale'}));
    });
   },
   decideIdentityLink(principal,requestId,{decision,confirmSameEntity=false}={}){
@@ -221,11 +222,12 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now}={}){
     let canonicalId;
     if(decision==='approve'){
      const left=itemRow(r.left_id),right=itemRow(r.right_id);
-     if(snapshot(left)!==r.left_snapshot||snapshot(right)!==r.right_snapshot)throw fail('INDEX_IDENTITY_LINK_STALE');
+     if(linkSnapshot(left)!==r.left_snapshot||linkSnapshot(right)!==r.right_snapshot)throw fail('INDEX_IDENTITY_LINK_STALE');
      const plan=linkPlan(left,right);
      canonicalId=plan.group??randomUUID();
      if(!plan.group)db.prepare('INSERT INTO public_identity_groups VALUES(?,?)').run(canonicalId,left.kind);
      for(const member of plan.members)if(!groupOf(member.id))db.prepare('INSERT INTO public_identity_members VALUES(?,?,?)').run(member.id,canonicalId,snapshot(member));
+     audit(canonicalId,principal.id,'identity_group_linked',r.basis,n);
     }
     audit(requestId,principal.id,decision==='approve'?'identity_link_approved':'identity_link_rejected',r.basis,n);
     db.prepare('DELETE FROM public_identity_requests WHERE id=?').run(requestId);
