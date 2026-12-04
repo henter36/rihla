@@ -188,3 +188,35 @@ test('diagnosis is audited, scoped and read-only; conflict candidate follows exi
  await h.req('staff',p+'/diagnosis',undefined,404);
  assert.equal((await h.req('auditor',p+'/access-history')).events[0].action,'diagnose_schedule');
 });
+
+test('traveler repair context and support progress expose only role-appropriate data',async t=>{
+ const h=await setup(t),p=await open(h),r=await handoffRepair(h,p);
+ const list=await h.req('owner',p+'/repairs');
+ assert.equal(list.repairs[0].activityTitle,'Flexible walk');
+ assert.equal(list.repairs[0].date,'2027-01-02');
+ assert.equal(list.repairs[0].canContinueRouteReview,true);
+ assert.equal(list.repairs[0].canRequestRouteReview,false);
+ const progress=await h.req('staff',p+'/repair-progress');
+ assert.deepEqual(progress,{counts:{pending:0,rejected:0,handed_off:1,applied:0},caseStatus:'active',containsSchedule:false});
+ for(const who of ['otherStaff','otherOwner','owner','dispatcher','library','auditor'])await h.req(who,p+'/repair-progress',undefined,404);
+ const review=await h.req('owner',r.review,await routeSelection(h,r));
+ await h.req('owner',r.approve,{reviewId:review.reviewId,acceptRepair:true});
+ const done=await h.req('staff',p+'/repair-progress');
+ assert.equal(done.counts.applied,1);assert.equal(done.counts.handed_off,0);
+ assert.ok(!JSON.stringify(done).includes('Flexible walk'));assert.ok(!JSON.stringify(done).includes(h.a.owner.tripId));
+ const events=await h.req('owner',p+'/access-history');
+ assert.ok(events.events.some(e=>e.action==='repair_progress'&&e.outcome==='allowed'));
+ const applied=(await h.req('owner',p+'/repairs')).repairs[0];
+ assert.equal(applied.applied,true);assert.equal(applied.canContinueRouteReview,false);
+ assert.equal(applied.activityTitle,undefined);
+ await h.req('owner',p+'/revoke',{});
+ await h.req('staff',p+'/repair-progress',undefined,404);
+ assert.equal((await h.req('auditor',p+'/access-history')).events[0].outcome,'denied');
+});
+test('expired or disabled support cannot fetch repair progress',async t=>{
+ const h=await setup(t),p=await open(h,20);
+ await h.req('staff',p+'/repair-progress');
+ h.advance(20);await h.req('staff',p+'/repair-progress',undefined,404);
+ const next=await open(h);h.removeRole('staff');
+ await h.req('staff',next+'/repair-progress',undefined,404);
+});
