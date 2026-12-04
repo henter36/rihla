@@ -23,7 +23,16 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   const ids=new Set(d.preview.trip.days.flatMap(day=>day.activities.filter(a=>!a.bookingKey&&a.provenance!=='user_added').map(a=>a.id)));
   if(d.records.some(c=>ids.has(c.id)&&recommendationGate.research(c)==='excluded'))throw fail('GENERATION_RECOMMENDATION_REVIEW_REQUIRED');
  }
- const output=d=>({...d.preview,requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})});
+ // The model also exposes unscheduled candidate names and sources. Filter
+ // those at read time, without changing the reviewed trip or its revision.
+ function visiblePreview(d){
+  if(!recommendationGate||d.approved)return d.preview;
+  const visible=d.records.filter(c=>recommendationGate.research(c)!=='excluded');
+  if(visible.length===d.records.length)return d.preview;
+  const ids=new Set(visible.map(c=>c.id));
+  return summarizeItinerary(d.preview.trip,visible,d.preferences,d.preview.withheld.filter(w=>ids.has(w.activityId)));
+ }
+ const output=d=>({...visiblePreview(d),requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})});
  // Only alternatives explicitly produced by the research reconciliation
  // stage; never promote the withheld list or a private activity into a card.
  function alternatives(d){
@@ -80,7 +89,8 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   alternatives(id){const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);return alternatives(d)},
   editPreview(id,raw){
    const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);
-   const preview=previewPrivateEdit(d.preview.trip,raw,{now:clock(),records:d.records,preferences:d.preferences});
+   const records=recommendationGate?d.records.filter(c=>recommendationGate.research(c)!=='excluded'):d.records;
+   const preview=previewPrivateEdit(d.preview.trip,raw,{now:clock(),records,preferences:d.preferences});
    if(preview.status!=='edit_preview')return preview;
    const editId=randomUUID();d.pendingEdit={id:editId,proposal:preview.proposal};
    return {...preview,editId};
