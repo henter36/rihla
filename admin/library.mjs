@@ -2,8 +2,8 @@ import {formFields,variants,formPayload,rejectionOptions} from './library-forms.
 // Same-origin local console. All data rendered as text, credentials in memory.
 const $=id=>document.getElementById(id);
 const el=(tag,value)=>{const n=document.createElement(tag);if(value!==undefined)n.textContent=String(value);return n};
-const groups={catalog:'المكتبة',quality:'الجودة',recommendations:'الترشيحات',drafts:'المسودات',identities:'المطابقة',exclusions:'الاستبعاد',evidence:'الأدلة',badges:'الشارات',images:'الصور',audit:'التدقيق'};
-const allowed={catalog:['library_editor','library_approver','evidence_editor','evidence_approver','image_editor','image_approver'],quality:['library_editor','library_approver'],recommendations:['library_editor','library_approver'],drafts:['library_editor','library_approver'],identities:['library_editor','library_approver'],exclusions:['library_editor','library_approver'],evidence:['evidence_editor','evidence_approver'],badges:['library_editor','library_approver'],images:['image_editor','image_approver'],audit:['library_audit']};
+const groups={catalog:'المكتبة',quality:'الجودة',recommendations:'الترشيحات',priorities:'أولويات التطوير',drafts:'المسودات',identities:'المطابقة',exclusions:'الاستبعاد',evidence:'الأدلة',badges:'الشارات',images:'الصور',audit:'التدقيق'};
+const allowed={catalog:['library_editor','library_approver','evidence_editor','evidence_approver','image_editor','image_approver'],quality:['library_editor','library_approver'],recommendations:['library_editor','library_approver'],priorities:['library_editor','library_approver'],drafts:['library_editor','library_approver'],identities:['library_editor','library_approver'],exclusions:['library_editor','library_approver'],evidence:['evidence_editor','evidence_approver'],badges:['library_editor','library_approver'],images:['image_editor','image_approver'],audit:['library_audit']};
 const editors={drafts:'library_editor',identities:'library_editor',exclusions:'library_editor',evidence:'evidence_editor',badges:'library_editor',images:'image_editor'};
 const approvers={drafts:'library_approver',identities:'library_approver',exclusions:'library_approver',evidence:'evidence_approver',badges:'library_approver',images:'image_approver'};
 const fields={id:'المعرف',itemId:'معرف السجل',name:'الاسم',kind:'النوع',destination:'الوجهة',canonicalId:'الهوية الموحدة',sourceUrl:'المصدر',policyId:'سياسة المصدر',checkedAt:'آخر تحقق',expiresAt:'انتهاء الصلاحية',excluded:'مستبعد',verified:'تم التحقق',city:'المدينة',country:'الدولة',aliases:'أسماء بديلة',venueId:'المكان',date:'التاريخ',zone:'المنطقة الزمنية',start:'البداية',end:'النهاية',status:'الحالة',editorId:'مقدم الطلب',reason:'السبب',basis:'أساس المراجعة',dossierRef:'مرجع الملف',deliveries:'مرات التسليم',lastDay:'آخر يوم',observation:'الملاحظة',scope:'النطاق',quality:'الجودة',attribution:'النسب',licenseLabel:'الترخيص',rights:'الحقوق',url:'رابط الصورة',action:'الإجراء',actor:'الموظف',at:'التوقيت',code:'المؤشر',severity:'الأولوية',candidateIds:'معرفات محتملة'};
@@ -164,6 +164,16 @@ function render(data){
   if(data.truncated)root.append(el('p','عرض أول 200 من '+data.findingCount));
   root.append(el('h3','المصادر'));for(const r of data.sources)root.append(showRecord(r,r.host));
   root.append(el('h3','أسباب رفض المسودات'));for(const r of data.rejectionReasons)root.append(showRecord(r));return;
+ }
+ if(section==='priorities'){
+  const labels={respect_exclusion:'احترام قرار الاستبعاد',historical_session_only:'جلسة منتهية — للمراجعة التاريخية فقط',review_source_identity_conflict:'مراجعة تضارب هوية المصدر',review_parent_venue:'مراجعة المكان المرتبط',review_pending_draft:'مراجعة المسودة القائمة',review_source_permission:'مراجعة إذن المصدر',review_possible_identity:'مراجعة المطابقة المحتملة',prepare_new_draft:'إعداد مسودة جديدة',review_handoff_permission:'مراجعة إذن الترحيل',prepare_update_draft:'إعداد مسودة تحديث',recheck_observation:'إعادة التحقق',no_current_action:'لا إجراء حاليًا'};
+  root.append(el('p','أولويات عمل إدارية، وليست تقييمًا للجودة أو عدد الزوار. حجم المخزون لا يقيس كامل التغطية السياحية.'),el('p','السجلات المفحوصة: '+data.examined+' · دون هوية قابلة للحفظ: '+data.aggregateOnlyDeliveries+' مرة تسليم'));
+  if(data.truncated)root.append(el('p','النتائج محدودة بنطاق السجل المسترجع؛ لا تمثل ترتيبًا شاملًا لجميع الترشيحات.'));
+  for(const r of data.items){
+   const box=showRecord({...r,action:labels[r.action]??r.action},r.name+' — '+(labels[r.action]??r.action));root.append(box);
+   if(r.canStage&&role('library_editor'))actions(box).append(button('إرسال للمراجعة',()=>{if(window.confirm('إرسال هذا الترشيح لمسودة مستقلة مع إعادة التحقق من المصدر؟'))mutate('/library/recommendations',{publicId:r.id},'نتيجة الترحيل')}));
+  }
+  if(!data.items.length)root.append(el('p','لا توجد ترشيحات قابلة للتقييم ضمن الحقوق السارية.'));return;
  }
  if(section==='recommendations'){
   root.append(el('p','عدد الهويات: '+data.distinctIdentities+' · مرات تسليم وليست زيارات'));
