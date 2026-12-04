@@ -12,7 +12,7 @@ export function parseReview(report,cards,input){
  const findings=[],rejected=[];
  for(const seg of evidenceSegments(report)){
   const header=seg.excerpt.split(/\r?\n/,1)[0];
-  const m=/^\s*(?:\*\*)?\d{1,2}[.)]\s+(activity-\d+)\s+—\s+(.+?)\s+—\s+(.+?)\s+—\s+(\d{4}-\d{2}-\d{2})\s+—\s+(OPEN\s+([0-2]\d:[0-5]\d)\s*[-–—]\s*([0-2]\d:[0-5]\d)|CLOSED|UNKNOWN)(?=\s|$|[.(])/i.exec(header);
+  const m=/^\s*(?:\*\*)?\d{1,2}[.)]\s+((?:activity|supplement|unified-supplement)-\d+)\s+—\s+(.+?)\s+—\s+(.+?)\s+—\s+(\d{4}-\d{2}-\d{2})\s+—\s+(OPEN\s+([0-2]\d:[0-5]\d)\s*[-–—]\s*([0-2]\d:[0-5]\d)|CLOSED|UNKNOWN)(?=\s|$|[.(])/i.exec(header);
   if(!m){rejected.push({id:seg.id,reason:'INVALID_REVIEW_HEADER'});continue;}
   const card=cards.find(c=>c.id===m[1]);
   if(!card||clean(card.name)!==clean(m[2])||clean(card.place)!==clean(m[3])){rejected.push({id:seg.id,reason:'IDENTITY_MISMATCH'});continue;}
@@ -61,7 +61,7 @@ export function applyReview(cards,findings){
  }
  return {reviewed,planningCards};
 }
-export async function enrichResearch(body,baseline,{env=process.env,fetcher=fetch,store,discoverer=discover}={}){
+export async function enrichResearch(body,baseline,{env=process.env,fetcher=fetch,store,discoverer=discover,allowSupplement=true}={}){
  const input=research(body),p=planningInput(body.planning);
  assert(p,'المراجعة تتطلب إعدادات المعاينة');
  assert((Date.parse(input.endDate)-Date.parse(input.startDate))/86400000<45,'مدة الرحلة لا تتجاوز 45 يومًا');
@@ -82,7 +82,7 @@ export async function enrichResearch(body,baseline,{env=process.env,fetcher=fetc
  preview.unscheduled.push(...reviewed.filter(c=>!planningCards.some(x=>x.id===c.id)).map(c=>({id:c.id,reason:c.sourceReview.identityReviewRequired?'ACTIVITY_IDENTITY_REVIEW_REQUIRED':c.sourceReview.status==='conflicting_evidence'?'CONFLICTING_SOURCE_EVIDENCE':'REVIEW_WINDOW_OR_DURATION_MISSING'})));
  preview.notes.push('المراجعة الثانية استشهادات بحث جديدة، لا تحقق مستقل من محتوى صفحة المنظم؛ البرنامج غير قابل للاعتماد.');
  // At most one additional discovery, only after a completed review, or when no baseline candidates exist.
- if(preview.coverageQuality.undercoveredDates.length&&(!cards.length||attempts[0]?.status==='completed')){
+ if(allowSupplement&&preview.coverageQuality.undercoveredDates.length&&(!cards.length||attempts[0]?.status==='completed')){
   attempts.push({stage:'supplement',maxToolCalls:6,maxOutputTokens:10000,status:'started'});
   try{
    const r=await discoverer({...input,uncoveredDates:preview.coverageQuality.undercoveredDates,coverageGaps:preview.coverageQuality.days.filter(d=>d.needsDiscovery).map(d=>({date:d.date,additionalActivityCount:Math.max(0,d.minActivities-d.activityCount),additionalActivityMinutes:Math.max(0,d.minActivityMinutes-d.activityMinutes)})),excludedNames:cards.map(c=>c.name)},{env,fetcher,profile:'supplement'});

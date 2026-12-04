@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {newJourneyState,runJourney,journeySummary,JOURNEY_BUDGET} from '../server/research-journey.mjs';
+const input={destination:'City',startDate:'2027-01-01',endDate:'2027-01-02',planning:{zone:'Europe/Madrid'}};
+function fixture({gaps=true,failReview=false,failDiscovery=false}={}){
+ const state=newJourneyState(input,['agenda.example.org']),calls=[],snapshots=[];
+ const cards=[{id:'activity-1'}],extra=[{id:'unified-supplement-1'}];
+ const services={
+  validate:x=>x,
+  discover:async(b,o)=>{calls.push(o.profile);if(failDiscovery&&o.profile==='discovery')throw Object.assign(Error('failure'),{code:'UNSOURCED_RESULT'});if(failReview&&o.profile==='review')throw Object.assign(Error('failure'),{code:'UNSOURCED_RESULT'});return {status:'research_candidate',text:'saved raw report'}},
+  extract:async(b,o)=>{assert.equal(o.localOnly,true);assert.equal(o.reuseReport.text,'saved raw report');return {cards}},
+  enrich:async(b,r,o)=>{assert.equal(o.allowSupplement,false);let errors=[];try{await o.discoverer(b,{profile:'review'})}catch(e){errors=[{code:e.code}]};return {cards:r.cards,supplementalCandidates:[],errors}},
+  inspect:async(s,o)=>{assert.ok(o.hosts.has('agenda.example.org'));calls.push('sources:'+o.maxPages);return {status:'direct_source_inspection',pages:[],sourceRequests:o.maxPages}},
+  reconcile:(s,i)=>({canApprove:false,summary:{candidates:s.result.cards.length+(s.result.supplementalCandidates??[]).length},discovery:{required:gaps},activities:[]}),
+  supplement:async(s,i,o)=>{assert.equal(o.supplement,true);await o.discoverer(s.input,{profile:'supplement'});return {supplementalCandidates:extra}}
+ };
+ const save=s=>snapshots.push(JSON.parse(JSON.stringify(s)));
+ return {state,calls,snapshots,services,save};
+}
+test('one workflow reviews supplemental candidates and respects budgets',async()=>{
+ const f=fixture();const r=await runJourney(f.state,f);assert.deepEqual(f.calls,['discovery','review','sources:8','supplement','review','sources:4']);assert.equal(r.summary.candidates,2);assert.equal(r.canApprove,false);const s=journeySummary(f.state);assert.equal(s.providerRequestsAttempted,JOURNEY_BUDGET.providerRequests);assert.equal(s.sourceRequests,12);assert.ok(f.snapshots.some(x=>x.stages['provider:discovery']?.status==='started'));assert.equal(f.state.stages['provider:discovery'].value.text,'saved raw report');
+});
+test('completed run is replayed without new calls',async()=>{
+ const f=fixture();await runJourney(f.state,f);const n=f.calls.length;await runJourney(f.state,f);assert.equal(f.calls.length,n);
+});
+test('sufficient coverage skips supplementation and second source inspection',async()=>{
+ const f=fixture({gaps:false});await runJourney(f.state,f);assert.deepEqual(f.calls,['discovery','review','sources:8']);
+});
+test('failed primary review stops further paid discovery but preserves partial draft',async()=>{
+ const f=fixture({failReview:true});const r=await runJourney(f.state,f);assert.deepEqual(f.calls,['discovery','review','sources:8']);assert.equal(r.canApprove,false);assert.equal(f.state.stages['provider:primary_review'].status,'failed');
+});
+test('interrupted paid stage never repeats on resume',async()=>{
+ const f=fixture();f.state.stages['provider:discovery']={status:'started'};await assert.rejects(runJourney(f.state,f),{code:'STAGE_REQUIRES_REVIEW'});assert.equal(f.calls.length,0);
+});
+test('failed discovery is persisted and not automatically retried',async()=>{
+ const f=fixture({failDiscovery:true});await assert.rejects(runJourney(f.state,f),{code:'UNSOURCED_RESULT'});await assert.rejects(runJourney(f.state,f),{code:'STAGE_REQUIRES_REVIEW'});assert.deepEqual(f.calls,['discovery']);assert.equal(f.state.status,'blocked');
+});
+test('expired state and missing host allowlist fail before network calls',async()=>{
+ const f=fixture();f.state.createdAt=Date.now()-86400001;await assert.rejects(runJourney(f.state,f),{code:'JOURNEY_STALE'});assert.equal(f.calls.length,0);assert.throws(()=>newJourneyState(input,[]),{code:'APPROVED_HOSTS_REQUIRED'});
+});

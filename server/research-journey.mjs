@@ -1,0 +1,78 @@
+// One bounded workflow for a new trip. Dependency injection keeps tests offline.
+export const JOURNEY_BUDGET=Object.freeze({providerRequests:4,toolCalls:34,outputTokens:59000,sourceRequests:12,notFinancialCap:true});
+const fail=code=>Object.assign(Error(code),{code});
+const codeOf=e=>typeof e?.code==='string'&&/^[A-Z_]{1,60}$/.test(e.code)?e.code:'STAGE_FAILED';
+const cleanHosts=hosts=>Array.isArray(hosts)&&hosts.length>0&&hosts.length<=30&&hosts.every(h=>typeof h==='string'&&/^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(h));
+export function newJourneyState(input,hosts,now=Date.now()){
+ if(!cleanHosts(hosts))throw fail('APPROVED_HOSTS_REQUIRED');
+ return {version:1,input,hosts:[...new Set(hosts.map(s=>s.toLowerCase()))].sort(),createdAt:now,stages:{},status:'created'};
+}
+export function journeySummary(state){
+ const stages=Object.entries(state.stages??{}).map(([name,s])=>({name,status:s.status,...(s.code?{code:s.code}:{})}));
+ const paid=stages.filter(s=>s.name.startsWith('provider:')).length;
+ const sourceRequests=['inspect_primary','inspect_supplement'].reduce((n,k)=>n+(state.stages?.[k]?.value?.sourceRequests??0),0);
+ const result=state.result;
+ return {status:state.status,canApprove:false,budget:JOURNEY_BUDGET,providerRequestsAttempted:paid,sourceRequests,stages,summary:result?.summary??null,coverage:result?.preview?.coverageQuality??null,activities:result?.activities?.map(a=>({id:a.id,name:a.name,place:a.place,status:a.status,issues:a.issues,missing:a.missing,directEvidenceCount:a.directEvidenceCount}))??[],alternatives:result?.alternatives??[],note:'مسودة غير معتمدة؛ لا ضمان للتوفر أو المسار أو الحجز. عدد الطلبات يشمل المحاولات المسجلة وليس فاتورة المزود.'};
+}
+export async function runJourney(state,{services,save,env,fetcher}={}){
+ if(state?.version!==1||!cleanHosts(state.hosts)||!state.stages||typeof save!=='function'||!services)throw fail('INVALID_JOURNEY_STATE');
+ const {validate,discover,extract,enrich,inspect,reconcile,supplement}=services;
+ const input=validate(state.input); // validate all input before any paid request
+ if(state.status==='completed')return state.result;
+ const stale=Date.now()-state.createdAt;
+ if(!Number.isFinite(stale)||stale<0||stale>86400000)throw fail('JOURNEY_STALE');
+ const persist=()=>save(state);
+ // A started/failed stage is never repeated automatically. A local or
+ // external failure is visible in the durable journal before any retry.
+ async function stage(name,fn){
+  const old=state.stages[name];
+  if(old?.status==='completed')return old.value;
+  if(old)throw fail('STAGE_REQUIRES_REVIEW');
+  state.stages[name]={status:'started',startedAt:Date.now()};
+  await persist();
+  try{
+   const value=await fn();
+   state.stages[name]={...state.stages[name],status:'completed',completedAt:Date.now(),value};
+   await persist();return value;
+  }catch(e){
+   state.stages[name]={...state.stages[name],status:'failed',code:codeOf(e)};
+   await persist();throw e;
+  }
+ }
+ const paid=(id,body,profile)=>stage('provider:'+id,()=>discover(body,{env,fetcher,profile}));
+ const hosts=new Set(state.hosts);
+ state.status='running';await persist();
+ try{
+  const report=await paid('discovery',input,'discovery');
+  const baseline=await stage('extract_local',()=>extract(input,{env,fetcher,reuseReport:report,localOnly:true}));
+  const primary=await stage('review_primary',()=>enrich(input,baseline,{env,fetcher,allowSupplement:false,discoverer:(b,o)=>{
+   if(o.profile!=='review')throw fail('UNEXPECTED_PROVIDER_PROFILE');
+   return paid('primary_review',b,'review');
+  }}));
+  const primarySaved={input,at:state.createdAt,result:primary};
+  const inspection=await stage('inspect_primary',()=>inspect(primarySaved,{hosts,maxPages:8}));
+  const draft=await stage('reconcile_primary',()=>reconcile(primarySaved,inspection));
+  // Supplement only after the first source reconciliation. Do not extend
+  // paid work after a failed primary review, even if gaps remain.
+  let finalSaved=primarySaved,finalInspection=inspection;
+  if(draft.discovery.required&&!primary.errors?.length){
+   const additional=await stage('discover_supplement',()=>supplement(primarySaved,inspection,{supplement:true,env,fetcher,discoverer:(b,o)=>{
+    if(o.profile!=='supplement')throw fail('UNEXPECTED_PROVIDER_PROFILE');
+    return paid('supplement_discovery',b,'supplement');
+   }}));
+   const newCards=additional.supplementalCandidates??[];
+   if(newCards.length){
+    const reviewed=await stage('review_supplement',()=>enrich(input,{cards:newCards},{env,fetcher,allowSupplement:false,discoverer:(b,o)=>{
+     if(o.profile!=='review')throw fail('UNEXPECTED_PROVIDER_PROFILE');
+     return paid('supplement_review',b,'review');
+    }}));
+    finalSaved={...primarySaved,result:{...primary,supplementalCandidates:reviewed.cards,errors:[...(primary.errors??[]),...(reviewed.errors??[])]}};
+    const extra=await stage('inspect_supplement',()=>inspect({input,result:{cards:reviewed.cards,supplementalCandidates:[]}},{hosts,maxPages:4}));
+    finalInspection={status:'direct_source_inspection',pages:[...inspection.pages,...extra.pages],skipped:[...(inspection.skipped??[]),...(extra.skipped??[])],sourceRequests:inspection.sourceRequests+extra.sourceRequests};
+   }
+  }
+  const result=await stage('reconcile_final',()=>reconcile(finalSaved,finalInspection));
+  state.result=result;state.status='completed';await persist();
+  return result;
+ }catch(e){state.status='blocked';state.code=codeOf(e);await persist();throw e;}
+}
