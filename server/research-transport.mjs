@@ -1,6 +1,7 @@
 // Explicit per-leg transport policies. Preview only; no persisted Google content.
 import { validateSelections,GEO_BUDGET } from './research-geo.mjs';
 import { computeRoute } from './providers.mjs';
+import { normalizePreferences,rankTransportOptions } from './research-preferences.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const safeCode=e=>typeof e?.code==='string'&&/^[A-Z_]{1,70}$/.test(e.code)?e.code:'MAP_PROVIDER_FAILED';
 const int=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
@@ -32,11 +33,11 @@ export function transitTimeline(result,requestedAt,day){
  if(start===null||!int(result.durationMinutes,0,1440))throw fail('INVALID_TRANSIT_DURATION');
  const steps=(Array.isArray(result.legs)?result.legs:[]).flatMap(l=>Array.isArray(l.steps)?l.steps:[]);
  if(!steps.length||steps.length>200)throw fail('TRANSIT_DETAILS_MISSING');
- let cursor=start,walking=0,boardings=[];
+ let cursor=start,walking=0,walkingMeters=0,walkingDistanceKnown=true,boardings=[];
  for(const s of steps){
   if(s.travelMode==='WALK'){
    const ms=duration(s.staticDuration);if(ms===null||!Number.isFinite(ms)||ms>DAY)throw fail('TRANSIT_WALK_DURATION_MISSING');
-   cursor+=ms;walking+=ms;continue;
+   cursor+=ms;walking+=ms;if(int(s.distanceMeters,0,100000000))walkingMeters+=s.distanceMeters;else walkingDistanceKnown=false;continue;
   }
   if(s.travelMode!=='TRANSIT')throw fail('TRANSIT_STEP_UNSUPPORTED');
   const t=s.transitDetails,st=t?.stopDetails,depart=stamp(st?.departureTime),arrive=stamp(st?.arrivalTime);
@@ -54,7 +55,7 @@ export function transitTimeline(result,requestedAt,day){
  const fare=result.transitFare,units=typeof fare?.units==='string'||typeof fare?.units==='number'?String(fare.units):'';
  const nanos=fare?.nanos??0;
  const publishedFare=fare&&/^[A-Z]{3}$/.test(fare.currencyCode??'')&&/^\d{1,12}$/.test(units)&&int(nanos,0,999999999)?{currency:fare.currencyCode,amount:Number(units)+nanos/1e9}:null;
- return {arrival,arrivalMs,boardings,transfers:Math.max(0,boardings.length-1),walkingMinutes:Math.ceil(walking/MIN),reportedFare:publishedFare};
+ return {arrival,arrivalMs,boardings,transfers:Math.max(0,boardings.length-1),walkingMinutes:Math.ceil(walking/MIN),walkingMeters:walkingDistanceKnown?walkingMeters:null,reportedFare:publishedFare};
 }
 export function transportPlan(manifest,saved){
  const source=saved?.result?.preview?.trip?.days;
@@ -68,6 +69,7 @@ export function transportPlan(manifest,saved){
 }
 function validatePolicy(manifest,saved,policy){
  const plan=transportPlan(manifest,saved);
+ const preferences=normalizePreferences(policy?.preferences);
  if(policy?.fingerprint!==plan.fingerprint||!Array.isArray(policy.days)||policy.days.length!==plan.days.length)throw fail('TRANSPORT_POLICY_MISMATCH');
  const map=new Map();
  for(const day of plan.days){
@@ -81,11 +83,11 @@ function validatePolicy(manifest,saved,policy){
   }
   map.set(day.id,{zone:day.zone,carAtStart:p.carAtStart,legs});
  }
- return map;
+ return {map,preferences};
 }
 export async function previewTransport(manifest,saved,selection,policy,{route=computeRoute,env=process.env,fetcher=fetch,now=Date.now(),bufferMinutes=5}={}){
  if(!int(bufferMinutes,0,60)||!Number.isFinite(now))throw fail('INVALID_TRANSPORT_OPTIONS');
- const {selected,missing}=validateSelections(manifest,selection),policies=validatePolicy(manifest,saved,policy);
+ const {selected,missing}=validateSelections(manifest,selection),{map:policies,preferences}=validatePolicy(manifest,saved,policy);
  const cache=new Map(),days=[];let attempts=0;
  for(const original of manifest.days){
   const p=policies.get(original.id),d={...original,zone:p.zone};
@@ -118,10 +120,10 @@ export async function previewTransport(manifest,saved,selection,policy,{route=co
      options.push({mode,status:'available_estimate',departure:cursor,arrival,durationMinutes:r.durationMinutes,distanceMeters:r.distanceMeters,bufferMinutes,retrievedAt:r.retrievedAt,transit:timeline??null});
     }catch(e){options.push({mode,status:'unavailable',reason:safeCode(e)});}
    }
-   const best=options.filter(o=>o.status==='available_estimate').sort((a,b)=>a.arrival-b.arrival)[0];
-   if(!best){issue('NO_ALLOWED_ROUTE',{from,to,target,options});return null;}
+   const ranking=rankTransportOptions(options,preferences),best=ranking.best;
+   if(!best){issue('NO_ALLOWED_ROUTE',{from,to,target,options:ranking.options});return null;}
    if(best.mode==='car'){car=toId;carUsed=true;}
-   out.legs.push({from,to,target,...best,options});return best.arrival;
+   out.legs.push({from,to,target,...best,options:ranking.options,decision:{requestedPriority:ranking.requestedPriority,effectivePriority:ranking.effectivePriority,warnings:ranking.warnings,costComparable:ranking.costComparable,comfortComparable:ranking.comfortComparable}});return best.arrival;
   };
   for(const a of d.activities){
    const reach=known?await leg(a.slot,a.id):null;
@@ -140,5 +142,5 @@ export async function previewTransport(manifest,saved,selection,policy,{route=co
   if(out.issues.length)out.status='blocked';
   days.push(out);
  }
- return {status:'multimodal_transport_preview',source:'Google Maps',canApprove:false,routeRequestsAttempted:attempts,budget:GEO_BUDGET,missing,days,summary:{daysFeasible:days.filter(d=>d.status!=='blocked').length,daysBlocked:days.filter(d=>d.status==='blocked').length},note:'مقارنة محلية لأسرع وصول بين الوسائل المسموح بها لكل انتقال؛ ليست تحسينًا عالميًا. المواعيد والأجور تقديرية، ولا ضمان للتوفر أو حجز تذكرة. السيارة تحتاج موقفًا وإتاحة فعلية؛ لا تخزين لبيانات Google ولا تغيير للمسودة.'};
+ return {status:'multimodal_transport_preview',source:'Google Maps',canApprove:false,routeRequestsAttempted:attempts,budget:GEO_BUDGET,preferences,missing,days,summary:{daysFeasible:days.filter(d=>d.status!=='blocked').length,daysBlocked:days.filter(d=>d.status==='blocked').length},note:'مقارنة محلية وفق تفضيلات المسافر والقيود الملزمة لكل انتقال؛ ليست تحسينًا عالميًا. عند غياب قياسات المقارنة المرنة يعود الترتيب إلى الوقت مع تنبيه صريح. المواعيد والأجور تقديرية، ولا ضمان للتوفر أو حجز تذكرة. السيارة تحتاج موقفًا وإتاحة فعلية؛ لا تخزين لبيانات Google ولا تغيير للمسودة.'};
 }

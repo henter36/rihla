@@ -24,3 +24,13 @@ test('used car must return with traveler, not be abandoned',async()=>{const f=fi
 test('out of horizon transit does not make a provider request',async()=>{const f=fixture();f.policy.days[0].legs[0].modes=['transit'];const r=await previewTransport(f.m,f.saved,f.selection,f.policy,{now:Date.parse('2026-01-01Z'),env:{},fetcher:async()=>{},route:async()=>{throw Error('unexpected')}});assert.equal(r.routeRequestsAttempted,0);assert.equal(r.days[0].issues[0].options[0].reason,'TRANSIT_DATE_OUT_OF_RANGE')});
 test('invalid policy or missing place does not spend provider requests',async()=>{const f=fixture();let calls=0;const route=async()=>{calls++;return basic};f.policy.days[0].legs[0].modes=['car'];await assert.rejects(run(f,route),{code:'INVALID_TRANSPORT_POLICY'});f.policy.days[0].legs[0].modes=['walk'];f.selection=f.m.selectionTemplate;const r=await run(f,route);assert.equal(calls,0);assert.equal(r.days[0].status,'blocked')});
 test('mixed mode calls remain bounded and original trip unchanged',async()=>{const f=fixture(Array.from({length:25},(_,i)=>visit('A'+i,540+i*20)));const before=JSON.stringify(f.saved);let n=0;const r=await run(f,async()=>{n++;return {...basic,durationMinutes:1}});assert.ok(n<=24);assert.equal(n,r.routeRequestsAttempted);assert.equal(JSON.stringify(f.saved),before)});
+
+test('explicit traveler preferences are enforced before selecting a route',async()=>{
+ const f=fixture();f.policy.days[0].legs[0].modes=['walk','transit'];f.policy.preferences={maxTransfersPerLeg:0};
+ const r=await run(f,async x=>x.mode==='transit'?schedule:basic);
+ assert.equal(r.days[0].legs[0].mode,'walk');assert.equal(r.days[0].legs[0].options.find(o=>o.mode==='transit').reason,'TRANSFERS_LIMIT');
+});
+test('invalid preferences fail before provider calls',async()=>{
+ const f=fixture();f.policy.preferences={maxWalkMetersPerLeg:-5};let calls=0;
+ await assert.rejects(run(f,async()=>{calls++;return basic}),{code:'INVALID_TRAVEL_PREFERENCES'});assert.equal(calls,0);
+});

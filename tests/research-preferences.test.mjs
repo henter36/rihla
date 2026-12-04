@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizePreferences,rankTransportOptions } from '../server/research-preferences.mjs';
+const walk={mode:'walk',status:'available_estimate',departure:540,arrival:580,durationMinutes:35,distanceMeters:1800};
+const transit={mode:'transit',status:'available_estimate',departure:540,arrival:570,durationMinutes:25,distanceMeters:6000,transit:{walkingMinutes:8,walkingMeters:400,transfers:1,reportedFare:{amount:2.5,currency:'EUR'}}};
+const car={mode:'car',status:'available_estimate',departure:540,arrival:555,durationMinutes:10,distanceMeters:5000};
+test('default fastest arrival preserves previous behavior',()=>assert.equal(rankTransportOptions([walk,transit,car]).best.mode,'car'));
+test('comfort prioritizes measured walking burden',()=>assert.equal(rankTransportOptions([walk,transit],{priority:'comfort'}).best.mode,'transit'));
+test('balanced penalizes walking and transfers without fabricated cost',()=>assert.equal(rankTransportOptions([walk,transit],{priority:'balanced'}).best.mode,'transit'));
+test('cost compares ticket fares only when comparable',()=>{const r=rankTransportOptions([walk,transit],{priority:'cost'});assert.equal(r.best.mode,'walk');assert.equal(r.costComparable,true)});
+test('unknown car expense prevents cheapest claim',()=>{const r=rankTransportOptions([walk,transit,car],{priority:'cost'});assert.equal(r.best.mode,'car');assert.equal(r.effectivePriority,'time');assert.deepEqual(r.warnings,['COST_COMPARISON_INCOMPLETE'])});
+test('hard walking distance excludes unknown parking walk and long direct walk',()=>{const r=rankTransportOptions([walk,transit,car],{maxWalkMetersPerLeg:500});assert.equal(r.best.mode,'transit');assert.equal(r.options.find(o=>o.mode==='car').reason,'WALK_DISTANCE_UNKNOWN');assert.equal(r.options.find(o=>o.mode==='walk').reason,'WALK_DISTANCE_LIMIT')});
+test('missing walking distance on transit cannot bypass strict constraint',()=>{const r=rankTransportOptions([{...transit,transit:{...transit.transit,walkingMeters:null}}],{maxWalkMetersPerLeg:500});assert.equal(r.best,null);assert.equal(r.options[0].reason,'WALK_DISTANCE_UNKNOWN')});
+test('fare cap rejects currency mismatch and unknown costs, zero fare valid for walk',()=>{const r=rankTransportOptions([walk,transit,car],{maxFarePerLeg:{currency:'SAR',amount:10}});assert.equal(r.best.mode,'walk');assert.equal(r.options.find(o=>o.mode==='transit').reason,'FARE_CURRENCY_MISMATCH');assert.equal(r.options.find(o=>o.mode==='car').reason,'FARE_UNKNOWN')});
+test('maximum transfers is mandatory even for faster option',()=>{const r=rankTransportOptions([walk,transit],{maxTransfersPerLeg:0});assert.equal(r.best.mode,'walk');assert.equal(r.options.find(o=>o.mode==='transit').reason,'TRANSFERS_LIMIT')});
+test('preferred mode only breaks equal scores, never overrides constraints',()=>{const r=rankTransportOptions([walk,{...transit,arrival:580}],{preferredModes:['transit']});assert.equal(r.best.mode,'transit');assert.equal(rankTransportOptions([walk,transit],{preferredModes:['transit'],maxTransfersPerLeg:0}).best.mode,'walk')});
+test('invalid preferences fail closed',()=>{for(const p of [{priority:'fast'},{maxWalkMetersPerLeg:-1},{maxFarePerLeg:{currency:'eur',amount:5}},{preferredModes:['walk','walk']},{unknown:true}])assert.throws(()=>normalizePreferences(p),{code:'INVALID_TRAVEL_PREFERENCES'})});
