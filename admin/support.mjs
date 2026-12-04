@@ -24,7 +24,7 @@ async function api(path,data){
 const button=(text,fn)=>{const b=node('button',text);b.type='button';b.addEventListener('click',()=>run(fn));return b};
 async function run(fn){
  if(busy)return;busy=true;const stamp=epoch;
- try{await fn()}catch(e){if(e.message!=='DISCARDED')notice(e.message==='SESSION'?'انتهت الجلسة أو غير صالحة.':e.message==='HTTP_409'?'تغيرت الحالة أو إصدار الجدول. حدّث البيانات.':e.message==='HTTP_404'?'الطلب غير متاح أو غير مصرح به.':'تعذر إكمال العملية.')}
+ try{await fn()}catch(e){if(stamp===epoch&&e.message!=='DISCARDED'){el('details').hidden=true;el('details').replaceChildren();selected=null;notice(e.message==='SESSION'?'انتهت الجلسة أو غير صالحة.':e.message==='HTTP_409'?'تغيرت الحالة أو إصدار الجدول. حدّث البيانات.':e.message==='HTTP_404'?'الطلب غير متاح أو غير مصرح به.':'تعذر إكمال العملية.')}}
  finally{if(stamp===epoch)busy=false}
 }
 function renderRows(){
@@ -92,7 +92,7 @@ function renderHistory(box,events){
  const out=output(box);out.append(node('h3','سجل الاطلاع'));for(const e of events)out.append(node('p',e.action+' · '+e.outcome+' · '+new Date(e.at).toLocaleString('ar'),'line'));
  if(!events.length)out.append(node('p','لا توجد عمليات مسجلة.'));
 }
-el('connect').addEventListener('submit',e=>{e.preventDefault();const value=el('token').value.trim();clear();token=value;run(async()=>{try{profile=await api('/support/me');el('identity').textContent='الصلاحيات: '+profile.roles.join('، ');await refresh();notice('تم الاتصال.')}catch(e){clear();throw e}})});
+el('connect').addEventListener('submit',e=>{e.preventDefault();const value=el('token').value.trim();clear();token=value;const stamp=epoch;run(async()=>{try{profile=await api('/support/me');el('identity').textContent='الصلاحيات: '+profile.roles.join('، ');await refresh();notice('تم الاتصال.')}catch(e){if(stamp===epoch){clear();notice('تعذر الاتصال أو رمز الجلسة غير صالح.')}throw e}})});
 el('disconnect').addEventListener('click',()=>{clear();notice('تم مسح الجلسة من الواجهة فقط.')});
 el('refresh').addEventListener('click',()=>run(async()=>{await refresh();if(selected)await open(selected)}));
 el('filter').addEventListener('change',renderRows);
