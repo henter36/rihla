@@ -53,6 +53,16 @@ const itineraryRoutes=[
   }]
 ];
 
+async function handleReview(req,send,template,preview) {
+  if (req.method==='GET') {
+    return send(200,template());
+  }
+  if (req.method==='POST') {
+    const result=await preview(await body(req));
+    return send(result.canApprove?200:422,result);
+  }
+  return false;
+}
 const draftRoutes=[
   [({req,p})=>req.method==='GET'&&p.length===2, async ({p,send,generation})=>{
     return send(200,generation.read(p[1]));
@@ -60,15 +70,8 @@ const draftRoutes=[
   [({req,p})=>req.method==='GET'&&p.length===3&&p[2]==='alternatives', async ({p,send,generation})=>{
     return send(200,generation.alternatives(p[1]));
   }],
-  [({p})=>p[2]==='route-review'&&p.length===3, async ({req,p,send,generation})=>{
-    if(req.method==='GET'){
-      return send(200,generation.template(p[1]));
-    }
-    if(req.method==='POST'){
-      const r=await generation.review(p[1],await body(req));
-      return send(r.canApprove?200:422,r);
-    }
-  }],
+  [({p})=>p[2]==='route-review'&&p.length===3, ({req,p,send,generation})=>
+    handleReview(req,send,()=>generation.template(p[1]),input=>generation.review(p[1],input))],
   [({req,p})=>req.method==='POST'&&p[2]==='edit-preview'&&p.length===3, async ({req,p,send,generation})=>{
     return send(200,generation.editPreview(p[1],await body(req)));
   }],
@@ -202,15 +205,8 @@ const tripRoutes=[
       throw e;
     }
   }],
-  [({p})=>p[2]==='active-replan'&&p.length===3, async ({req,u,send,activeReplans,t})=>{
-    if(req.method==='GET'){
-      return send(200,activeReplans.template(t,u.searchParams.get('dayId')));
-    }
-    if(req.method==='POST'){
-      const r=await activeReplans.preview(t,await body(req));
-      return send(r.canApprove?200:422,r);
-    }
-  }],
+  [({p})=>p[2]==='active-replan'&&p.length===3, ({req,u,send,activeReplans,t})=>
+    handleReview(req,send,()=>activeReplans.template(t,u.searchParams.get('dayId')),input=>activeReplans.preview(t,input))],
   [({req,p})=>req.method==='POST'&&p[2]==='active-approve'&&p.length===3, async ({req,send,activeReplans,t})=>{
     return send(200,activeReplans.approve(t,await body(req)));
   }],
@@ -236,14 +232,9 @@ const tripRoutes=[
     store.putProposal(id,t,proposal);
     return send(201,{id,...proposal});
   }],
-  [({req,p})=>p[2]==='proposals'&&p[4]==='route-review'&&p.length===5&&['GET','POST'].includes(req.method), async ({req,p,send,store,env,fetcher,routeReviews,t})=>{
+  [({req,p})=>p[2]==='proposals'&&p[4]==='route-review'&&p.length===5&&['GET','POST'].includes(req.method), ({req,p,send,store,env,fetcher,routeReviews,t})=>{
     const pr=findProposal(store,p[3],t.id);
-    if(req.method==='GET'){
-      return send(200,routeReviews.template(t,pr));
-    }
-    const selection=await body(req);
-    const review=await routeReviews.review(t,p[3],pr,selection,{env,fetcher});
-    return send(review.canApprove?200:422,review);
+    return handleReview(req,send,()=>routeReviews.template(t,pr),selection=>routeReviews.review(t,p[3],pr,selection,{env,fetcher}));
   }],
   [({req,p})=>req.method==='POST'&&p[2]==='proposals'&&p[4]==='route-approve'&&p.length===5, async ({req,p,send,store,routeReviews,t})=>{
     const pr=findProposal(store,p[3],t.id);
