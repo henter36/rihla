@@ -125,21 +125,33 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now}={}){
    return norm(v.city)===norm(b.city)&&norm(v.country)===norm(b.country)&&[v.name,...v.aliases].some(n=>[b.name,...b.aliases].some(m=>norm(n)===norm(m)));
   }).slice(0,20).map(r=>({id:r.id,name:JSON.parse(r.body).name,match:r.id===item.id?'same_source_identity':'possible_match_requires_review'}));
  }
- return {
-  // Trusted server/operator principals only; no HTTP exposure in this slice.
-  stageDraft(principal,raw){
+ function stage(principal,raw,origin){
    if(!libraryRole(principal,'library_editor'))throw fail('INDEX_REVIEW_FORBIDDEN');
    const now=current(),item=single(raw,now);
    return transaction(()=>{
     purge(now);
     if(item.parent){const v=db.prepare("SELECT destination FROM public_index_items WHERE id=? AND kind='venue'").get(item.parent);if(!v||v.destination!==item.destination)throw fail('INDEX_VENUE_REFERENCE_REQUIRED')}
+    if(origin==='recommendation'){
+     const existing=db.prepare('SELECT checked,body,destination,kind FROM public_index_items WHERE id=?').get(item.id);
+     if(existing&&(existing.kind!==item.kind||existing.destination!==item.destination))throw fail('INDEX_IDENTITY_OR_TIME_CONFLICT');
+     if(existing&&existing.checked>=item.checked)return {status:'already_indexed',published:false,itemId:item.id};
+     // A pending draft for this identity must be resolved before another
+     // observation can be staged. Never expose another editor's draft body.
+     for(const d of db.prepare('SELECT body FROM public_index_drafts').all()){
+      if(single(JSON.parse(d.body),now).id===item.id)return {status:'already_pending',published:false,itemId:item.id};
+     }
+    }
     if(Number(db.prepare('SELECT COUNT(*) AS n FROM public_index_drafts').get().n)>=MAX_DRAFTS)throw fail('INDEX_DRAFT_CAPACITY');
     const id=randomUUID(),expires=Math.min(item.expiresAt,now+7*DAY);
     db.prepare('INSERT INTO public_index_drafts VALUES(?,?,?,?,?,?,?,?)').run(id,principal.id,now,expires,item.p.id,item.p.fingerprint,item.parent,JSON.stringify(raw));
-    audit(id,principal.id,'staged','source_review_pending',now);
-    return {id,status:'pending',kind:item.kind,matches:matches(item),published:false};
+    audit(id,principal.id,'staged',origin==='recommendation'?'recommendation_review_pending':'source_review_pending',now);
+    return {id,status:'pending',kind:item.kind,matches:matches(item),published:false,...(origin==='recommendation'?{intent:db.prepare('SELECT 1 FROM public_index_items WHERE id=?').get(item.id)?'update_existing':'new_item'}:{})};
    });
-  },
+ }
+ return {
+  // Trusted server/operator principals only; no HTTP exposure in this slice.
+  stageDraft(principal,raw){return stage(principal,raw,'manual')},
+  stageRecommendationDraft(principal,raw){return stage(principal,raw,'recommendation')},
   listDrafts(principal){
    if(!libraryRole(principal,'library_editor')&&!libraryRole(principal,'library_approver'))throw fail('INDEX_REVIEW_FORBIDDEN');
    const now=current();
