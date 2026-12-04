@@ -164,3 +164,27 @@ test('blocked route review cannot produce approval reference or write schedule',
  await h.req('owner',r.approve,{reviewId:'not-a-review',acceptRepair:true},409);
  assert.equal(h.inspectOwner('owner',s=>s.get(h.a.owner.tripId)).revision,1);
 });
+
+test('diagnosis is audited, scoped and read-only; conflict candidate follows existing repair gate',async t=>{
+ const h=await setup(t),p=await open(h);
+ h.inspectOwner('owner',s=>{
+  const trip=s.get(h.a.owner.tripId);
+  const next=structuredClone(trip);next.revision++;
+  next.days[0].activities.find(a=>a.id==='a2').start=610;
+  assert.equal(s.save(next,trip.revision),true);
+ });
+ const original=h.inspectOwner('owner',s=>s.get(h.a.owner.tripId));
+ for(const who of ['owner','otherOwner','otherStaff','dispatcher','library'])await h.req(who,p+'/diagnosis',undefined,404);
+ const result=await h.req('staff',p+'/diagnosis');
+ assert.equal(result.revision,2);assert.equal(result.counts.high,1);assert.equal(result.externalModelUsed,false);
+ assert.ok(!JSON.stringify(result).includes('PRIVATE_'));assert.ok(!JSON.stringify(result).includes('SECRET_BOOKING'));
+ assert.deepEqual(h.inspectOwner('owner',s=>s.get(h.a.owner.tripId)),original);
+ assert.ok((await h.req('owner',p+'/access-history')).events.some(e=>e.action==='diagnose_schedule'&&e.outcome==='allowed'));
+ const {status,requiresValidation,...input}=result.candidates[0];
+ assert.equal(status,'temporal_candidate');assert.equal(requiresValidation,true);
+ const proposal=await h.req('staff',p+'/repairs',input,201);assert.equal(proposal.applied,false);
+ assert.deepEqual(h.inspectOwner('owner',s=>s.get(h.a.owner.tripId)),original);
+ await h.req('owner',p+'/revoke',{});
+ await h.req('staff',p+'/diagnosis',undefined,404);
+ assert.equal((await h.req('auditor',p+'/access-history')).events[0].action,'diagnose_schedule');
+});
