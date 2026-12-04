@@ -10,7 +10,7 @@ import {openFixturePublicIndex as openPublicIndex} from './public-index.mjs';
 import {openRecommendationLedger} from './recommendation-ledger.mjs';
 import {createRecommendationReview} from './recommendation-review.mjs';
 import {createLibraryHandler} from './library-http.mjs';
-export function createLibraryFixture({clock=()=>Date.parse('2027-01-03T12:00:00Z')}={}){
+export function createLibraryFixture({clock=()=>Date.parse('2027-01-03T12:00:00Z'),bodyTimeoutMs,maxActiveBodies}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-library-http-')),accounts={},directory=new Map();let sessions,index,ledger,closed=false;
  function cleanup(){if(closed)return;closed=true;ledger?.close();index?.close();sessions?.close();rmSync(root,{recursive:true,force:true})}
  try{
@@ -32,7 +32,7 @@ export function createLibraryFixture({clock=()=>Date.parse('2027-01-03T12:00:00Z
    const s=sessions.resolve(auth.slice(7)),p=directory.get(s?.id);
    return p?{id:p.id,roles:[...p.roles]}:null;
   };
-  const handle=createLibraryHandler({index,ledger,review,resolvePrincipal});
+  const handle=createLibraryHandler({index,ledger,review,resolvePrincipal,bodyTimeoutMs,maxActiveBodies});
   const assets=new Map([
    ['/library-admin/',['library.html','text/html; charset=utf-8']],
    ['/library-admin/library.css',['library.css','text/css; charset=utf-8']],
