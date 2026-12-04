@@ -1,9 +1,10 @@
 // #19: durable support case registry on the owner-scoped SQLite database.
 // Principal and staff directory MUST come from trusted server authentication.
-// No HTTP endpoint, proactive access, or schedule content is exposed here.
+// No public HTTP endpoint or proactive access. Schedule reads are restricted and audited.
 import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
-import {SUPPORT_MAX_DURATION_MS} from './schedule-access.mjs';
+import {SUPPORT_MAX_DURATION_MS,authorizeSchedule} from './schedule-access.mjs';
+import {readTripRecord,projectTrip} from './trip-model.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
 const role=(p,r)=>id(p?.id)&&Array.isArray(p.roles)&&p.roles.includes(r);
@@ -34,6 +35,12 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff}={}){
     CREATE TABLE IF NOT EXISTS support_audit(
       seq INTEGER PRIMARY KEY,case_id TEXT NOT NULL,actor_id TEXT NOT NULL,action TEXT NOT NULL,at INTEGER NOT NULL,
       FOREIGN KEY(case_id) REFERENCES support_cases(id));
+    CREATE TABLE IF NOT EXISTS support_revocation_fallback(
+      case_id TEXT PRIMARY KEY NOT NULL REFERENCES support_cases(id),actor_id TEXT NOT NULL,at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS support_access_audit(
+      seq INTEGER PRIMARY KEY,case_id TEXT,actor_id TEXT,trip_id TEXT,action TEXT NOT NULL,
+      outcome TEXT NOT NULL CHECK(outcome IN ('allowed','denied')),reason TEXT NOT NULL,at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS support_access_case ON support_access_audit(case_id,seq);
    `);
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e}
@@ -97,15 +104,75 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff}={}){
     if(!r||!(owner||action==='close'&&staff))throw fail('SUPPORT_FORBIDDEN');
     if(!['pending','active'].includes(r.status))throw fail('SUPPORT_CASE_INACTIVE');
     db.prepare('UPDATE support_cases SET status=? WHERE id=?').run(action==='close'?'closed':'revoked',caseId);
-    audit(caseId,principal.id,action==='close'?'closed':'revoked',n);
-    return view(get(caseId));
+    let auditStatus='recorded';
+    try{audit(caseId,principal.id,action==='close'?'closed':'revoked',n)}
+    catch(e){
+     if(action!=='revoke')throw e;
+     // A traveler revocation must not be undone merely because the primary
+     // audit insert fails. Record the exceptional event separately.
+     db.prepare('INSERT INTO support_revocation_fallback VALUES(?,?,?)').run(caseId,principal.id,n);
+     auditStatus='fallback_recorded';
+    }
+    return {...view(get(caseId)),auditStatus};
    });
+  },
+  readSchedule(principal,caseId){
+   if(!id(principal?.id)||!id(caseId))throw fail('SUPPORT_FORBIDDEN');
+   const n=now();
+   const result=tx(()=>{
+    const r=effective(get(caseId),n);
+    // Resolve current staff status on every read, not from a cached grant or
+    // caller-supplied role. Do not let the owner shortcut authorize this route.
+    const staff=typeof lookupStaff==='function'?lookupStaff(principal.id):null;
+    const activeStaff=role(principal,'support')&&staff?.id===principal.id&&staff.enabled===true&&role(staff,'support');
+    const actor={id:principal.id,roles:activeStaff?['support']:[]};
+    const writeAudit=e=>{
+     db.prepare('INSERT INTO support_access_audit(case_id,actor_id,trip_id,action,outcome,reason,at) VALUES(?,?,?,?,?,?,?)')
+      .run(caseId,principal.id,e.tripId,e.action,e.outcome,e.reason,n);
+     return true;
+    };
+    // Unknown case and wrong role are denied without loading trip content.
+    const grant=view(r),trip=r?{id:r.trip_id,ownerId:r.owner_id}:null;
+    if(!r||!activeStaff){
+     writeAudit({tripId:r?.trip_id??null,action:'read_schedule',outcome:'denied',reason:!r?'case_unavailable':'role_required'});
+     return {denied:true};
+    }
+    const decision=authorizeSchedule({principal:actor,trip,grant,action:'read_schedule',now:n,writeAudit});
+    if(!decision.allowed){
+     if(decision.reason==='audit_unavailable')throw fail('SUPPORT_AUDIT_UNAVAILABLE');
+     return {denied:true};
+    }
+    const row=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?').get(r.owner_id,r.trip_id);
+    if(!row)throw fail('SUPPORT_TRIP_NOT_FOUND');
+    const record=readTripRecord(JSON.parse(row.body));
+    if(record.trip.id!==row.id||record.trip.revision!==row.revision)throw fail('TRIP_RECORD_MISMATCH');
+    const model=projectTrip(record);
+    // Strict allowlist. Schedule titles are user-entered and may themselves
+    // contain personal text; the grant must explicitly cover schedule content.
+    // Exclude raw place strings (may be private addresses), notes, booking
+    // references, origin/destination addresses, raw routes and source payloads.
+    const days=model.days.map(d=>({id:d.id,date:d.date,zone:d.zone,start:d.start,end:d.end,mode:d.mode,
+     items:d.items.filter(i=>i.kind!=='note').map(i=>i.kind==='transition'?
+      {id:i.id,kind:i.kind,fromItemId:i.fromItemId,toItemId:i.toItemId,mode:i.mode,earliestDeparture:i.earliestDeparture,arrivalDeadline:i.arrivalDeadline,status:i.status,verified:i.verified}:
+      {id:i.id,kind:i.kind,activityId:i.activityId,title:i.title,start:i.start,duration:i.duration,earliest:i.earliest,latest:i.latest,protected:i.protected,completed:i.completed,fixed:i.fixed,status:i.status,availabilityConfirmed:i.availabilityConfirmed})}));
+    return {caseId,tripId:model.id,revision:model.revision,days,readOnly:true,placesRedacted:true};
+   });
+   // Throw only AFTER the denial audit has committed.
+   if(result.denied)throw fail('SUPPORT_FORBIDDEN');
+   return result;
+  },
+  accessHistory(principal,caseId){
+   if(!id(caseId))return [];
+   const r=get(caseId);
+   const owner=r&&role(principal,'traveler')&&principal.id===r.owner_id;
+   if(!owner&&!role(principal,'support_audit'))return [];
+   return db.prepare('SELECT actor_id AS actorId,action,outcome,reason,at FROM support_access_audit WHERE case_id=? AND (?=0 OR outcome=\'allowed\') ORDER BY seq DESC LIMIT 500').all(caseId,owner&&!role(principal,'support_audit')?1:0);
   },
   history(principal,caseId){
    if(!id(caseId))return [];
    const r=get(caseId);
    if(!r||!(role(principal,'traveler')&&principal.id===r.owner_id||role(principal,'support_audit')))return [];
-   return db.prepare('SELECT actor_id AS actorId,action,at FROM support_audit WHERE case_id=? ORDER BY seq LIMIT 500').all(caseId);
+   return db.prepare("SELECT actor_id AS actorId,action,at FROM (SELECT actor_id,action,at,seq FROM support_audit WHERE case_id=? UNION ALL SELECT actor_id,'revoked',at,9223372036854775807 FROM support_revocation_fallback WHERE case_id=?) ORDER BY seq LIMIT 500").all(caseId,caseId);
   },
   close:()=>db.close()
  });
