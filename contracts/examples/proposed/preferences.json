@@ -1,0 +1,21 @@
+{
+  "revision": 3,
+  "pace": "relaxed",
+  "maxWalkKm": 5,
+  "travelers": {
+    "adults": 2,
+    "children": 2
+  },
+  "spendLevel": "moderate",
+  "interests": [
+    "history",
+    "nature",
+    "markets"
+  ],
+  "halalOnly": true,
+  "prayerAware": true,
+  "excludedPlaceIds": [
+    "p-1",
+    "p-2"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "phase": "during",
+  "generatedAt": "2026-12-20T07:15:00Z",
+  "during": {
+    "dayId": "d2",
+    "current": {
+      "activityId": "a-cistern",
+      "title": "صهريج البازيليك",
+      "endMinute": 690
+    },
+    "next": {
+      "activityId": "a-lunch",
+      "title": "غداء",
+      "startMinute": 720
+    },
+    "leaveAtMinute": 700,
+    "leaveAtBasis": "بداية التالي − مدة الانتقال − هامش 10 دقائق",
+    "suggestion": {
+      "kind": "weather",
+      "text": "أمطار متوقعة بعد 3 م · بديل داخلي جاهز",
+      "proposalAvailable": true
+    },
+    "offline": false
+  }
+}

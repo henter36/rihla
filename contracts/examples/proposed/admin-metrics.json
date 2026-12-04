@@ -1,0 +1,22 @@
+{
+  "range": "7d",
+  "generatedAt": "2026-12-04T19:00:00Z",
+  "metrics": {
+    "errorsPer100Stops": null,
+    "costPerPlanSar": null,
+    "bookingExtractionAccuracy": null,
+    "tripsUsingNowPct": null
+  },
+  "alerts": [
+    {
+      "kind": "provider_quota",
+      "severity": "warning",
+      "text": "استهلاك مسارات Google اقترب من الحد اليومي"
+    },
+    {
+      "kind": "verification_expiring",
+      "severity": "info",
+      "text": "12 بطاقة ينتهي تحققها خلال 48 ساعة"
+    }
+  ]
+}

@@ -1,0 +1,3669 @@
+# GENERATED FORMAT RULES: path keys at 2 spaces, methods at 4 spaces, x-status at 6 spaces.
+# scripts/check-contract.mjs depends on this layout. Edit by hand but keep it.
+openapi: "3.1.0"
+info:
+  title: "Rihla API contract"
+  version: "0.1.0"
+  description: "مستخرج من الخادم الحالي (x-status: current) مع نقاط مقترحة للشاشات الجديدة (x-status: proposed). انظر contracts/README_ar.md."
+tags:
+  - name: "traveler"
+  - name: "library"
+  - name: "support"
+  - name: "admin"
+paths:
+  "/health":
+    get:
+      tags:
+        - "traveler"
+      summary: "حالة الخادم والمفاتيح المهيأة"
+      operationId: "health"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Health"
+  "/itineraries/request-id":
+    get:
+      tags:
+        - "traveler"
+      summary: "معرّف طلب لتوليد برنامج (للتكرار الآمن)"
+      operationId: "itineraryRequestId"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required:
+                  - "requestId"
+                properties:
+                  requestId:
+                    type: "string"
+                    format: "uuid"
+        "400":
+          description: "بيانات غير صالحة"
+        "401":
+          description: "غير مصرح"
+  "/itineraries/generate":
+    post:
+      tags:
+        - "traveler"
+      summary: "توليد مسودة برنامج من البحث"
+      operationId: "generateItinerary"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Unverified"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "400":
+          description: "بيانات غير صالحة"
+        "401":
+          description: "غير مصرح"
+  "/itineraries/{itineraryId}":
+    get:
+      tags:
+        - "traveler"
+      summary: "قراءة مسودة برنامج"
+      operationId: "readItinerary"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "itineraryId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/itineraries/{itineraryId}/alternatives":
+    get:
+      tags:
+        - "traveler"
+      summary: "بدائل أنشطة المسودة"
+      operationId: "itineraryAlternatives"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "itineraryId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/itineraries/{itineraryId}/route-review":
+    get:
+      tags:
+        - "traveler"
+      summary: "قالب مراجعة الانتقالات للمسودة"
+      operationId: "itineraryRouteTemplate"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "itineraryId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+    post:
+      tags:
+        - "traveler"
+      summary: "مراجعة الانتقالات للمسودة"
+      operationId: "itineraryRouteReview"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "itineraryId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Unverified"
+      responses:
+        "200":
+          description: "يمكن الاعتماد"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "422":
+          description: "لا يمكن الاعتماد"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/itineraries/{itineraryId}/edit-preview":
+    post:
+      tags:
+        - "traveler"
+      summary: "معاينة تعديل على المسودة"
+      operationId: "itineraryEditPreview"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "itineraryId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Unverified"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/itineraries/{itineraryId}/edit-accept":
+    post:
+      tags:
+        - "traveler"
+      summary: "قبول تعديل على المسودة"
+      operationId: "itineraryEditAccept"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "itineraryId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Unverified"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/itineraries/{itineraryId}/approve":
+    post:
+      tags:
+        - "traveler"
+      summary: "اعتماد المسودة وتحويلها إلى رحلة"
+      operationId: "approveItinerary"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "itineraryId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Unverified"
+      responses:
+        "201":
+          description: "أُنشئت الرحلة"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "409":
+          description: "تعارض"
+  "/usage":
+    get:
+      tags:
+        - "traveler"
+      summary: "استهلاك المزودين"
+      operationId: "providerUsage"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/trips":
+    get:
+      tags:
+        - "traveler"
+      summary: "قائمة الرحلات"
+      operationId: "listTrips"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+    post:
+      tags:
+        - "traveler"
+      summary: "إنشاء رحلة"
+      operationId: "createTrip"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/NewTrip"
+      responses:
+        "201":
+          description: "أُنشئت"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  trip:
+                    $ref: "#/components/schemas/Trip"
+                  issues:
+                    type: "array"
+                    items:
+                      $ref: "#/components/schemas/Unverified"
+        "400":
+          description: "بيانات غير صالحة"
+        "401":
+          description: "غير مصرح"
+  "/research":
+    post:
+      tags:
+        - "traveler"
+      summary: "بحث عام (يُرفض حين تكون بوابة التوصيات مفعلة)"
+      operationId: "research"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/ResearchRequest"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "409":
+          description: "STRUCTURED_RESEARCH_REQUIRED"
+  "/research/activities":
+    post:
+      tags:
+        - "traveler"
+      summary: "البحث المنظم عن الأنشطة بمصادر"
+      operationId: "researchActivities"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Unverified"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/research/sources":
+    get:
+      tags:
+        - "traveler"
+      summary: "المصادر المسجلة لوجهة"
+      operationId: "researchSources"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "destination"
+          in: "query"
+          required: true
+          schema:
+            type: "string"
+            maxLength: 200
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/discover/nearby":
+    post:
+      tags:
+        - "traveler"
+      summary: "اكتشاف قريب"
+      operationId: "discoverNearby"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Unverified"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/places/preview":
+    post:
+      tags:
+        - "traveler"
+      summary: "بحث أماكن (Google Places)"
+      operationId: "placesPreview"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required:
+                - "query"
+              properties:
+                query:
+                  type: "string"
+                  maxLength: 400
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/routes/preview":
+    post:
+      tags:
+        - "traveler"
+      summary: "حساب مسار"
+      operationId: "routesPreview"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/RouteRequest"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/trips/{tripId}":
+    get:
+      tags:
+        - "traveler"
+      summary: "قراءة رحلة مع المشكلات"
+      operationId: "readTrip"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  trip:
+                    $ref: "#/components/schemas/Trip"
+                  issues:
+                    type: "array"
+                    items:
+                      $ref: "#/components/schemas/Unverified"
+        "404":
+          description: "رحلة غير موجودة"
+  "/trips/{tripId}/model":
+    get:
+      tags:
+        - "traveler"
+      summary: "نموذج العرض للرحلة (تستهلكه الشاشات)"
+      operationId: "readTripModel"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/trips/{tripId}/notes":
+    post:
+      tags:
+        - "traveler"
+      summary: "إضافة ملاحظة"
+      operationId: "addNote"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/NoteInput"
+      responses:
+        "201":
+          description: "أضيفت"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "409":
+          description: "نسخة قديمة"
+  "/trips/{tripId}/active-replan":
+    get:
+      tags:
+        - "traveler"
+      summary: "قالب إعادة التخطيط أثناء الرحلة"
+      operationId: "activeReplanTemplate"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+    post:
+      tags:
+        - "traveler"
+      summary: "معاينة إعادة التخطيط أثناء الرحلة"
+      operationId: "activeReplanPreview"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Unverified"
+      responses:
+        "200":
+          description: "يمكن الاعتماد"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "422":
+          description: "لا يمكن الاعتماد"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/trips/{tripId}/active-approve":
+    post:
+      tags:
+        - "traveler"
+      summary: "اعتماد إعادة التخطيط"
+      operationId: "activeReplanApprove"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Unverified"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/trips/{tripId}/edit-preview":
+    post:
+      tags:
+        - "traveler"
+      summary: "معاينة تعديل خاص"
+      operationId: "privateEditPreview"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Unverified"
+      responses:
+        "200":
+          description: "نتيجة دون اقتراح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "201":
+          description: "اقتراح محفوظ"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/trips/{tripId}/proposals":
+    post:
+      tags:
+        - "traveler"
+      summary: "إنشاء اقتراح تعديل"
+      operationId: "createProposal"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Edit"
+      responses:
+        "201":
+          description: "أُنشئ"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "422":
+          description: "تعديل غير ممكن"
+  "/trips/{tripId}/proposals/{proposalId}/route-review":
+    get:
+      tags:
+        - "traveler"
+      summary: "قالب مراجعة انتقالات الاقتراح"
+      operationId: "proposalRouteTemplate"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "proposalId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+    post:
+      tags:
+        - "traveler"
+      summary: "مراجعة انتقالات الاقتراح"
+      operationId: "proposalRouteReview"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "proposalId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Unverified"
+      responses:
+        "200":
+          description: "يمكن الاعتماد"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "422":
+          description: "لا يمكن الاعتماد"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/trips/{tripId}/proposals/{proposalId}/route-approve":
+    post:
+      tags:
+        - "traveler"
+      summary: "اعتماد مراجعة الانتقالات"
+      operationId: "proposalRouteApprove"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "proposalId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required:
+                - "reviewId"
+              additionalProperties: false
+              properties:
+                reviewId:
+                  type: "string"
+                  maxLength: 100
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/trips/{tripId}/proposals/{proposalId}/approve":
+    post:
+      tags:
+        - "traveler"
+      summary: "اعتماد الاقتراح"
+      operationId: "approveProposal"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "proposalId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Unverified"
+      responses:
+        "200":
+          description: "اعتُمد"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "409":
+          description: "مراجعة الانتقالات مطلوبة أو تعارض"
+  "/trips/{tripId}/route-recheck":
+    post:
+      tags:
+        - "traveler"
+      summary: "إعادة فحص الانتقالات"
+      operationId: "routeRecheck"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required:
+                - "baseRevision"
+              additionalProperties: false
+              properties:
+                baseRevision:
+                  type: "integer"
+      responses:
+        "201":
+          description: "اقتراح بمراجعة انتقالات"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "409":
+          description: "نسخة قديمة"
+  "/trips/{tripId}/lodging-preview":
+    post:
+      tags:
+        - "traveler"
+      summary: "معاينة خطة السكن"
+      operationId: "lodgingPreview"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Unverified"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/trips/{tripId}/lodging-accept":
+    post:
+      tags:
+        - "traveler"
+      summary: "قبول خطة السكن"
+      operationId: "lodgingAccept"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Unverified"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/trips/{tripId}/booking-preview":
+    post:
+      tags:
+        - "traveler"
+      summary: "معاينة أثر حجز على البرنامج"
+      operationId: "bookingPreview"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Unverified"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/trips/{tripId}/booking-accept":
+    post:
+      tags:
+        - "traveler"
+      summary: "قبول أثر الحجز (لا يغيّر شيئًا لدى المزود)"
+      operationId: "bookingAccept"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required:
+                - "previewId"
+                - "baseRevision"
+                - "acceptChange"
+              additionalProperties: false
+              properties:
+                previewId:
+                  type: "string"
+                baseRevision:
+                  type: "integer"
+                acceptChange:
+                  const: true
+      responses:
+        "200":
+          description: "سُجّل"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "409":
+          description: "BOOKING_PREVIEW_STALE / BOOKING_CHANGE_CONFLICT / BOOKING_REVISION_CONFLICT"
+  "/trips/{tripId}/bookings":
+    post:
+      tags:
+        - "traveler"
+      summary: "استيراد حجز مؤكد يدويًا"
+      operationId: "importBooking"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/BookingInput"
+      responses:
+        "201":
+          description: "استُورد"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "409":
+          description: "BOOKING_SERVICE_REFERENCE_REQUIRED"
+  "/library/me":
+    get:
+      tags:
+        - "library"
+      summary: "قائمة me"
+      operationId: "library_me_list"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/sources":
+    get:
+      tags:
+        - "library"
+      summary: "قائمة sources"
+      operationId: "library_sources_list"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/imagegrants":
+    get:
+      tags:
+        - "library"
+      summary: "قائمة imagegrants"
+      operationId: "library_imagegrants_list"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/quality":
+    get:
+      tags:
+        - "library"
+      summary: "قائمة quality"
+      operationId: "library_quality_list"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/recommendations":
+    get:
+      tags:
+        - "library"
+      summary: "قائمة recommendations"
+      operationId: "library_recommendations_list"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+    post:
+      tags:
+        - "library"
+      summary: "إنشاء/استعلام recommendations"
+      operationId: "library_recommendations_create"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                publicId: {}
+      responses:
+        "201":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/priorities":
+    get:
+      tags:
+        - "library"
+      summary: "قائمة priorities"
+      operationId: "library_priorities_list"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/drafts":
+    get:
+      tags:
+        - "library"
+      summary: "قائمة drafts"
+      operationId: "library_drafts_list"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+    post:
+      tags:
+        - "library"
+      summary: "إنشاء/استعلام drafts"
+      operationId: "library_drafts_create"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                version: {}
+                venues: {}
+                sessions: {}
+      responses:
+        "201":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/identities":
+    get:
+      tags:
+        - "library"
+      summary: "قائمة identities"
+      operationId: "library_identities_list"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+    post:
+      tags:
+        - "library"
+      summary: "إنشاء/استعلام identities"
+      operationId: "library_identities_create"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                leftId: {}
+                rightId: {}
+                basis: {}
+      responses:
+        "201":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/exclusions":
+    get:
+      tags:
+        - "library"
+      summary: "قائمة exclusions"
+      operationId: "library_exclusions_list"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+    post:
+      tags:
+        - "library"
+      summary: "إنشاء/استعلام exclusions"
+      operationId: "library_exclusions_create"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                itemId: {}
+                reason: {}
+                until: {}
+      responses:
+        "201":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/evidence":
+    get:
+      tags:
+        - "library"
+      summary: "قائمة evidence"
+      operationId: "library_evidence_list"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+    post:
+      tags:
+        - "library"
+      summary: "إنشاء/استعلام evidence"
+      operationId: "library_evidence_create"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                itemId: {}
+                kind: {}
+                scope: {}
+                occurredAt: {}
+                basis: {}
+                dossierRef: {}
+      responses:
+        "201":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/badges":
+    get:
+      tags:
+        - "library"
+      summary: "قائمة badges"
+      operationId: "library_badges_list"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+    post:
+      tags:
+        - "library"
+      summary: "إنشاء/استعلام badges"
+      operationId: "library_badges_create"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                itemId: {}
+                kind: {}
+                evidenceRef: {}
+                reason: {}
+      responses:
+        "201":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/images":
+    get:
+      tags:
+        - "library"
+      summary: "قائمة images"
+      operationId: "library_images_list"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+    post:
+      tags:
+        - "library"
+      summary: "إنشاء/استعلام images"
+      operationId: "library_images_create"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                itemId: {}
+                grantId: {}
+                url: {}
+                sourceUrl: {}
+                attribution: {}
+                dossierRef: {}
+                quality: {}
+                expiresAt: {}
+      responses:
+        "201":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/audit":
+    get:
+      tags:
+        - "library"
+      summary: "قائمة audit"
+      operationId: "library_audit_list"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/evidenceoptions":
+    post:
+      tags:
+        - "library"
+      summary: "إنشاء/استعلام evidenceoptions"
+      operationId: "library_evidenceoptions_create"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                itemId: {}
+                kind: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/catalog":
+    post:
+      tags:
+        - "library"
+      summary: "إنشاء/استعلام catalog"
+      operationId: "library_catalog_create"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                query: {}
+                destination: {}
+                kind: {}
+                status: {}
+                offset: {}
+                limit: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/batches":
+    post:
+      tags:
+        - "library"
+      summary: "إنشاء/استعلام batches"
+      operationId: "library_batches_create"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                version: {}
+                venues: {}
+                sessions: {}
+      responses:
+        "201":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/drafts/{id}/decision":
+    post:
+      tags:
+        - "library"
+      summary: "قرار على drafts (لا يعتمد مقدّمه)"
+      operationId: "library_drafts_decide"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                decision: {}
+                reason: {}
+                acknowledgeMatches: {}
+                conflictReviewToken: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/identities/{id}/decision":
+    post:
+      tags:
+        - "library"
+      summary: "قرار على identities (لا يعتمد مقدّمه)"
+      operationId: "library_identities_decide"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                decision: {}
+                confirmSameEntity: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/exclusions/{id}/decision":
+    post:
+      tags:
+        - "library"
+      summary: "قرار على exclusions (لا يعتمد مقدّمه)"
+      operationId: "library_exclusions_decide"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                decision: {}
+                confirmScope: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/evidence/{id}/decision":
+    post:
+      tags:
+        - "library"
+      summary: "قرار على evidence (لا يعتمد مقدّمه)"
+      operationId: "library_evidence_decide"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                decision: {}
+                confirmDossierReviewed: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/badges/{id}/decision":
+    post:
+      tags:
+        - "library"
+      summary: "قرار على badges (لا يعتمد مقدّمه)"
+      operationId: "library_badges_decide"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                decision: {}
+                confirmEvidence: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/images/{id}/decision":
+    post:
+      tags:
+        - "library"
+      summary: "قرار على images (لا يعتمد مقدّمه)"
+      operationId: "library_images_decide"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                decision: {}
+                confirmRights: {}
+                confirmIdentity: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/identities/{id}/revoke":
+    post:
+      tags:
+        - "library"
+      summary: "سحب identities"
+      operationId: "library_identities_revoke"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/exclusions/{id}/revoke":
+    post:
+      tags:
+        - "library"
+      summary: "سحب exclusions"
+      operationId: "library_exclusions_revoke"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/evidence/{id}/revoke":
+    post:
+      tags:
+        - "library"
+      summary: "سحب evidence"
+      operationId: "library_evidence_revoke"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/badges/{id}/revoke":
+    post:
+      tags:
+        - "library"
+      summary: "سحب badges"
+      operationId: "library_badges_revoke"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/images/{id}/revoke":
+    post:
+      tags:
+        - "library"
+      summary: "سحب images"
+      operationId: "library_images_revoke"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "401":
+          description: "UNAUTHORIZED"
+        "403":
+          description: "FORBIDDEN (يشمل الاعتماد الذاتي)"
+        "404":
+          description: "NOT_FOUND (يشمل غياب الدور)"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/support/me":
+    get:
+      tags:
+        - "support"
+      summary: "هوية الموظف وأدواره"
+      operationId: "support_me"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/support/cases":
+    get:
+      tags:
+        - "support"
+      summary: "قائمة الحالات"
+      operationId: "support_cases_list"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+    post:
+      tags:
+        - "support"
+      summary: "طلب دعم من مسافر"
+      operationId: "support_case_request"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                tripId: {}
+                category: {}
+                allowProposal: {}
+                duration: {}
+      responses:
+        "201":
+          description: "أُنشئت"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/support/cases/{caseId}":
+    get:
+      tags:
+        - "support"
+      summary: "قراءة حالة"
+      operationId: "support_case_read"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "caseId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/support/cases/{caseId}/schedule":
+    get:
+      tags:
+        - "support"
+      summary: "schedule"
+      operationId: "support_case_schedule"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "caseId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/support/cases/{caseId}/diagnosis":
+    get:
+      tags:
+        - "support"
+      summary: "diagnosis"
+      operationId: "support_case_diagnosis"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "caseId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/support/cases/{caseId}/history":
+    get:
+      tags:
+        - "support"
+      summary: "history"
+      operationId: "support_case_history"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "caseId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/support/cases/{caseId}/access-history":
+    get:
+      tags:
+        - "support"
+      summary: "access-history"
+      operationId: "support_case_access_history"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "caseId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/support/cases/{caseId}/repair-progress":
+    get:
+      tags:
+        - "support"
+      summary: "repair-progress"
+      operationId: "support_case_repair_progress"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "caseId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/support/cases/{caseId}/repairs":
+    get:
+      tags:
+        - "support"
+      summary: "قائمة الإصلاحات"
+      operationId: "support_repairs_list"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "caseId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+    post:
+      tags:
+        - "support"
+      summary: "اقتراح إصلاح"
+      operationId: "support_repair_propose"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "caseId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                kind: {}
+                baseRevision: {}
+                dayAlias: {}
+                itemAlias: {}
+                reason: {}
+                start: {}
+      responses:
+        "201":
+          description: "أُنشئ"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/support/cases/{caseId}/repair-decision":
+    post:
+      tags:
+        - "support"
+      summary: "قرار المسافر على الإصلاح"
+      operationId: "support_repair_decision"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "caseId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                repairId: {}
+                decision: {}
+                baseRevision: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/support/cases/{caseId}/assign":
+    post:
+      tags:
+        - "support"
+      summary: "إسناد الحالة"
+      operationId: "support_assign"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "caseId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                staffId: {}
+                priority: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/support/cases/{caseId}/close":
+    post:
+      tags:
+        - "support"
+      summary: "close"
+      operationId: "support_close"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "caseId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/support/cases/{caseId}/revoke":
+    post:
+      tags:
+        - "support"
+      summary: "revoke"
+      operationId: "support_revoke"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "caseId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/support/cases/{caseId}/repair-route-review/{repairId}":
+    get:
+      tags:
+        - "support"
+      summary: "قالب مراجعة انتقالات الإصلاح"
+      operationId: "support_repair_route_template"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "caseId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "repairId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+    post:
+      tags:
+        - "support"
+      summary: "مراجعة انتقالات الإصلاح"
+      operationId: "support_repair_route_review"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "caseId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "repairId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                tripId: {}
+                baseRevision: {}
+                fingerprint: {}
+                days: {}
+      responses:
+        "200":
+          description: "يمكن الاعتماد"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+        "422":
+          description: "لا يمكن الاعتماد"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/support/cases/{caseId}/repair-approve/{repairId}":
+    post:
+      tags:
+        - "support"
+      summary: "اعتماد الإصلاح"
+      operationId: "support_repair_approve"
+      x-status: "current"
+      x-source: "server/support-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "caseId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "repairId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                reviewId: {}
+                acceptRepair: {}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Unverified"
+  "/me/trips":
+    get:
+      tags:
+        - "traveler"
+      summary: "ملخص الرحلات لشاشة رحلاتي: المرحلة والتقدم وعدد ما يحتاج إجراء"
+      operationId: "listTripSummaries"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/me-trips.json"
+      security:
+        - devToken: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                required:
+                  - "trips"
+                properties:
+                  trips:
+                    type: "array"
+                    items:
+                      $ref: "#/components/schemas/TripSummary"
+  "/trips/{tripId}/actions":
+    get:
+      tags:
+        - "traveler"
+      summary: "قائمة «يحتاج إجراء منك»؛ عددها = شارة رحلاتي"
+      operationId: "listTripActions"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/trip-actions.json"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/TripActions"
+        "404":
+          description: "رحلة غير موجودة"
+  "/trips/{tripId}/now":
+    get:
+      tags:
+        - "traveler"
+      summary: "محتوى شاشة الآن حسب المرحلة (قبل/أثناء/بعد)"
+      operationId: "readNow"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/now-before.json, examples/proposed/now-active.json"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "lat"
+          in: "query"
+          schema:
+            type: "number"
+        - name: "lng"
+          in: "query"
+          schema:
+            type: "number"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/NowView"
+  "/trips/{tripId}/activities/{activityId}/offers":
+    get:
+      tags:
+        - "traveler"
+      summary: "خيارات الحجز لدى الشركاء لنشاط (بلا ترتيب بالعمولة)"
+      operationId: "listActivityOffers"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/activity-offers.json"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "activityId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/ActivityOffers"
+  "/me/preferences":
+    get:
+      tags:
+        - "traveler"
+      summary: "تفضيلات السفر"
+      operationId: "readPreferences"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/preferences.json"
+      security:
+        - devToken: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Preferences"
+    put:
+      tags:
+        - "traveler"
+      summary: "تحديث التفضيلات (لا يغيّر برنامجًا قائمًا دون اقتراح واعتماد)"
+      operationId: "updatePreferences"
+      x-status: "proposed"
+      x-source: "-"
+      security:
+        - devToken: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/Preferences"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/Preferences"
+        "409":
+          description: "نسخة قديمة"
+  "/me/booking-inbox":
+    get:
+      tags:
+        - "traveler"
+      summary: "عنوان بريد الحجوزات والتأكيدات الواردة بانتظار الربط"
+      operationId: "readBookingInbox"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/booking-inbox.json"
+      security:
+        - devToken: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/BookingInbox"
+  "/admin/metrics":
+    get:
+      tags:
+        - "admin"
+      summary: "مؤشرات لوحة الإدارة"
+      operationId: "readAdminMetrics"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/admin-metrics.json"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "range"
+          in: "query"
+          schema:
+            enum:
+              - "1d"
+              - "7d"
+              - "30d"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/AdminMetrics"
+components:
+  securitySchemes:
+    devToken:
+      type: "http"
+      scheme: "bearer"
+      description: "RIHLA_DEV_TOKEN محلي"
+    staffSession:
+      type: "http"
+      scheme: "bearer"
+      description: "جلسة موظف (64 hex) يتحقق منها resolvePrincipal"
+  schemas:
+    Unverified:
+      description: "شكل الاستجابة لم يُوثّق بعد في العقد. مسؤولية core: استبداله بمخطط مستخرج من الاختبارات."
+      type: "object"
+      x-todo: "core"
+    Health:
+      type: "object"
+      required:
+        - "status"
+        - "mode"
+        - "openaiConfigured"
+        - "mapsConfigured"
+      properties:
+        status:
+          const: "ok"
+        mode:
+          type: "string"
+        openaiConfigured:
+          type: "boolean"
+        mapsConfigured:
+          type: "boolean"
+    ActivityInput:
+      type: "object"
+      required:
+        - "id"
+        - "title"
+        - "place"
+        - "start"
+        - "duration"
+      properties:
+        id:
+          type: "string"
+        title:
+          type: "string"
+        place:
+          type: "string"
+        start:
+          type: "integer"
+          minimum: 0
+          maximum: 1440
+          description: "دقائق منذ منتصف الليل بتوقيت اليوم"
+        duration:
+          type: "integer"
+          minimum: 1
+          maximum: 1440
+        earliest:
+          type: "integer"
+          minimum: 0
+          maximum: 1440
+          description: "دقائق منذ منتصف الليل بتوقيت اليوم"
+        latest:
+          type: "integer"
+          minimum: 0
+          maximum: 1440
+          description: "دقائق منذ منتصف الليل بتوقيت اليوم"
+        fixed:
+          type: "boolean"
+      description: "لا يقبل bookingKey أو bookingEvidence أو completed عند الإنشاء"
+    DayInput:
+      type: "object"
+      required:
+        - "id"
+        - "date"
+        - "zone"
+        - "startPlace"
+        - "endPlace"
+        - "start"
+        - "end"
+        - "mode"
+        - "activities"
+      properties:
+        id:
+          type: "string"
+        date:
+          type: "string"
+          format: "date"
+        zone:
+          type: "string"
+          description: "IANA"
+        startPlace:
+          type: "string"
+        endPlace:
+          type: "string"
+        start:
+          type: "integer"
+          minimum: 0
+          maximum: 1440
+          description: "دقائق منذ منتصف الليل بتوقيت اليوم"
+        end:
+          type: "integer"
+          minimum: 0
+          maximum: 1440
+          description: "دقائق منذ منتصف الليل بتوقيت اليوم"
+        mode:
+          enum:
+            - "car"
+            - "walk"
+            - "transit"
+            - "taxi"
+        activities:
+          type: "array"
+          maxItems: 40
+          items:
+            $ref: "#/components/schemas/ActivityInput"
+    NewTrip:
+      type: "object"
+      required:
+        - "days"
+      properties:
+        days:
+          type: "array"
+          minItems: 1
+          maxItems: 45
+          items:
+            $ref: "#/components/schemas/DayInput"
+        routes:
+          type: "array"
+          maxItems: 0
+    Trip:
+      type: "object"
+      required:
+        - "id"
+        - "revision"
+        - "days"
+      properties:
+        id:
+          type: "string"
+        revision:
+          type: "integer"
+        days:
+          type: "array"
+          items:
+            type: "object"
+        routes:
+          type: "array"
+      x-todo: "core: إكمال الحقول (bookingHistory، activeResume، ...)"
+    Edit:
+      oneOf:
+        - type: "object"
+          required:
+            - "kind"
+            - "day"
+            - "minutes"
+          properties:
+            kind:
+              const: "delay"
+            day:
+              type: "string"
+            minutes:
+              type: "integer"
+              minimum: 0
+              maximum: 1440
+        - type: "object"
+          required:
+            - "kind"
+            - "day"
+            - "id"
+          properties:
+            kind:
+              const: "remove"
+            day:
+              type: "string"
+            id:
+              type: "string"
+        - type: "object"
+          required:
+            - "kind"
+            - "day"
+            - "id"
+            - "activity"
+          properties:
+            kind:
+              const: "replace"
+            day:
+              type: "string"
+            id:
+              type: "string"
+            activity:
+              $ref: "#/components/schemas/ActivityInput"
+        - type: "object"
+          required:
+            - "kind"
+            - "day"
+            - "place"
+          properties:
+            kind:
+              const: "endPlace"
+            day:
+              type: "string"
+            place:
+              type: "string"
+    BookingInput:
+      type: "object"
+      required:
+        - "provider"
+        - "reference"
+        - "day"
+        - "title"
+        - "place"
+        - "start"
+        - "duration"
+        - "status"
+      properties:
+        provider:
+          type: "string"
+        reference:
+          type: "string"
+        day:
+          type: "string"
+        title:
+          type: "string"
+        place:
+          type: "string"
+        start:
+          type: "integer"
+          minimum: 0
+          maximum: 1440
+          description: "دقائق منذ منتصف الليل بتوقيت اليوم"
+        duration:
+          type: "integer"
+          minimum: 1
+        status:
+          const: "confirmed"
+    ResearchRequest:
+      type: "object"
+      required:
+        - "destination"
+        - "startDate"
+        - "endDate"
+        - "preferences"
+      properties:
+        destination:
+          type: "string"
+          maxLength: 200
+        startDate:
+          type: "string"
+          format: "date"
+        endDate:
+          type: "string"
+          format: "date"
+        preferences:
+          type: "string"
+          maxLength: 2000
+        activityPreferences:
+          type: "object"
+    RouteRequest:
+      type: "object"
+      required:
+        - "originPlaceId"
+        - "destinationPlaceId"
+        - "mode"
+      properties:
+        originPlaceId:
+          type: "string"
+        destinationPlaceId:
+          type: "string"
+        mode:
+          enum:
+            - "car"
+            - "walk"
+            - "transit"
+        departureTime:
+          type: "string"
+          format: "date-time"
+    NoteInput:
+      type: "object"
+      additionalProperties: false
+      properties:
+        baseRevision:
+          type: "integer"
+        dayId:
+          type: "string"
+        text:
+          type: "string"
+        minute:
+          type: "integer"
+          minimum: 0
+          maximum: 1440
+          description: "دقائق منذ منتصف الليل بتوقيت اليوم"
+    TripPhase:
+      enum:
+        - "none"
+        - "planning"
+        - "before"
+        - "during"
+        - "after"
+      description: "تحدد الوجهة التي يفتح عليها التطبيق: during → الآن، غير ذلك → رحلاتي"
+    StageProgress:
+      type: "object"
+      required:
+        - "plan"
+        - "book"
+        - "link"
+        - "manage"
+      properties:
+        plan:
+          type: "object"
+          required:
+            - "done"
+            - "total"
+          properties:
+            done:
+              type: "integer"
+            total:
+              type: "integer"
+        book:
+          type: "object"
+          required:
+            - "done"
+            - "total"
+          properties:
+            done:
+              type: "integer"
+            total:
+              type: "integer"
+        link:
+          type: "object"
+          required:
+            - "done"
+            - "total"
+          properties:
+            done:
+              type: "integer"
+            total:
+              type: "integer"
+        manage:
+          type: "object"
+          required:
+            - "done"
+            - "total"
+          properties:
+            done:
+              type: "integer"
+            total:
+              type: "integer"
+      description: "خطّط ← احجز ← اربط ← أدر"
+    TripSummary:
+      type: "object"
+      required:
+        - "id"
+        - "destination"
+        - "phase"
+        - "startDate"
+        - "endDate"
+        - "travelers"
+        - "stages"
+        - "actionCount"
+      properties:
+        id:
+          type: "string"
+        destination:
+          type: "string"
+        phase:
+          $ref: "#/components/schemas/TripPhase"
+        startDate:
+          type:
+            - "string"
+            - "null"
+          format: "date"
+        endDate:
+          type:
+            - "string"
+            - "null"
+          format: "date"
+        zone:
+          type: "string"
+        travelers:
+          type: "integer"
+        stages:
+          $ref: "#/components/schemas/StageProgress"
+        actionCount:
+          type: "integer"
+          description: "= عدد عناصر /trips/{id}/actions"
+        image:
+          oneOf:
+            - $ref: "#/components/schemas/LicensedImage"
+            - type: "null"
+    LicensedImage:
+      type: "object"
+      required:
+        - "url"
+        - "source"
+        - "license"
+        - "alt"
+      properties:
+        url:
+          type: "string"
+        source:
+          type: "string"
+        license:
+          type: "string"
+        alt:
+          type: "string"
+    ActionItem:
+      type: "object"
+      required:
+        - "id"
+        - "kind"
+        - "title"
+        - "priority"
+        - "target"
+      properties:
+        id:
+          type: "string"
+        kind:
+          enum:
+            - "link_confirmation"
+            - "book_activity"
+            - "fill_gap"
+        title:
+          type: "string"
+        detail:
+          type: "string"
+        priority:
+          type: "integer"
+        urgency:
+          oneOf:
+            - type: "object"
+              required:
+                - "reason"
+                - "source"
+              properties:
+                reason:
+                  type: "string"
+                source:
+                  type: "string"
+                  description: "الشريك فقط؛ لا استعجال مخترع"
+            - type: "null"
+        target:
+          type: "object"
+          properties:
+            dayId:
+              type: "string"
+            activityId:
+              type: "string"
+            inboxItemId:
+              type: "string"
+    TripActions:
+      type: "object"
+      required:
+        - "tripId"
+        - "revision"
+        - "items"
+      properties:
+        tripId:
+          type: "string"
+        revision:
+          type: "integer"
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/ActionItem"
+    NowView:
+      type: "object"
+      required:
+        - "phase"
+        - "generatedAt"
+      properties:
+        phase:
+          $ref: "#/components/schemas/TripPhase"
+        generatedAt:
+          type: "string"
+          format: "date-time"
+        before:
+          type: "object"
+          properties:
+            daysUntil:
+              type: "integer"
+            departure:
+              oneOf:
+                - type: "object"
+                  properties:
+                    date:
+                      type: "string"
+                      format: "date"
+                    minute:
+                      type: "integer"
+                      minimum: 0
+                      maximum: 1440
+                      description: "دقائق منذ منتصف الليل بتوقيت اليوم"
+                    source:
+                      const: "linked_confirmation"
+                - type: "null"
+            checklist:
+              type: "array"
+              items:
+                type: "object"
+                required:
+                  - "group"
+                  - "id"
+                  - "title"
+                  - "done"
+                properties:
+                  group:
+                    enum:
+                      - "this_week"
+                      - "three_days_before"
+                      - "travel_day"
+                  id:
+                    type: "string"
+                  title:
+                    type: "string"
+                  done:
+                    type: "boolean"
+                  target:
+                    type: "object"
+        during:
+          type: "object"
+          properties:
+            dayId:
+              type: "string"
+            current:
+              type:
+                - "object"
+                - "null"
+            next:
+              type:
+                - "object"
+                - "null"
+            leaveAtMinute:
+              type:
+                - "integer"
+                - "null"
+            leaveAtBasis:
+              type: "string"
+              description: "بداية التالي − مدة الانتقال − هامش 10 دقائق"
+            suggestion:
+              type:
+                - "object"
+                - "null"
+            offline:
+              type: "boolean"
+    PartnerOffer:
+      type: "object"
+      required:
+        - "partnerId"
+        - "partnerName"
+        - "deepLink"
+        - "isAffiliate"
+        - "availability"
+      properties:
+        partnerId:
+          type: "string"
+        partnerName:
+          type: "string"
+        deepLink:
+          type: "string"
+          format: "uri"
+        isAffiliate:
+          type: "boolean"
+        availability:
+          enum:
+            - "available"
+            - "unavailable"
+            - "unknown"
+        price:
+          oneOf:
+            - type: "object"
+              required:
+                - "amount"
+                - "currency"
+                - "fetchedAt"
+              properties:
+                amount:
+                  type: "number"
+                currency:
+                  type: "string"
+                fetchedAt:
+                  type: "string"
+                  format: "date-time"
+            - type: "null"
+          description: "null → تعرض الواجهة «السعر لدى الشريك»"
+        cancellation:
+          type:
+            - "string"
+            - "null"
+    ActivityOffers:
+      type: "object"
+      required:
+        - "activityId"
+        - "rankingBasis"
+        - "offers"
+      properties:
+        activityId:
+          type: "string"
+        rankingBasis:
+          const: "availability,cancellation,price,rating"
+          description: "العمولة لا تدخل في الترتيب"
+        offers:
+          type: "array"
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/PartnerOffer"
+    Preferences:
+      type: "object"
+      required:
+        - "revision"
+      properties:
+        revision:
+          type: "integer"
+        pace:
+          enum:
+            - "relaxed"
+            - "moderate"
+            - "intense"
+        maxWalkKm:
+          type: "number"
+        travelers:
+          type: "object"
+          properties:
+            adults:
+              type: "integer"
+            children:
+              type: "integer"
+        spendLevel:
+          enum:
+            - "budget"
+            - "moderate"
+            - "premium"
+        interests:
+          type: "array"
+          items:
+            type: "string"
+        halalOnly:
+          type: "boolean"
+        prayerAware:
+          type: "boolean"
+        excludedPlaceIds:
+          type: "array"
+          items:
+            type: "string"
+    BookingInbox:
+      type: "object"
+      required:
+        - "address"
+        - "verifiedSenders"
+        - "items"
+      properties:
+        address:
+          type: "string"
+          format: "email"
+        verifiedSenders:
+          type: "integer"
+        items:
+          type: "array"
+          items:
+            type: "object"
+            required:
+              - "id"
+              - "receivedAt"
+              - "kind"
+              - "summary"
+              - "status"
+            properties:
+              id:
+                type: "string"
+              receivedAt:
+                type: "string"
+                format: "date-time"
+              kind:
+                enum:
+                  - "lodging"
+                  - "flight"
+                  - "activity"
+                  - "transport"
+                  - "other"
+              summary:
+                type: "string"
+              status:
+                enum:
+                  - "pending_link"
+                  - "linked"
+                  - "dismissed"
+                  - "unparsed"
+              suggestedMatch:
+                type:
+                  - "object"
+                  - "null"
+                properties:
+                  tripId:
+                    type: "string"
+                  dayId:
+                    type: "string"
+                  activityId:
+                    type:
+                      - "string"
+                      - "null"
+                  confidence:
+                    type: "number"
+      description: "الربط يمر عبر /trips/{tripId}/booking-preview ثم booking-accept القائمين"
+    AdminMetrics:
+      type: "object"
+      required:
+        - "range"
+        - "generatedAt"
+        - "metrics"
+      properties:
+        range:
+          enum:
+            - "1d"
+            - "7d"
+            - "30d"
+        generatedAt:
+          type: "string"
+          format: "date-time"
+        metrics:
+          type: "object"
+          properties:
+            errorsPer100Stops:
+              type:
+                - "object"
+                - "null"
+              properties:
+                value:
+                  type: "number"
+                target:
+                  type: "number"
+            costPerPlanSar:
+              type:
+                - "object"
+                - "null"
+              properties:
+                value:
+                  type: "number"
+                target:
+                  type: "number"
+            bookingExtractionAccuracy:
+              type:
+                - "object"
+                - "null"
+              properties:
+                value:
+                  type: "number"
+                target:
+                  type: "number"
+            tripsUsingNowPct:
+              type:
+                - "object"
+                - "null"
+              properties:
+                value:
+                  type: "number"
+                target:
+                  type: "number"
+        alerts:
+          type: "array"
+          items:
+            type: "object"
+            required:
+              - "kind"
+              - "severity"
+              - "text"
+            properties:
+              kind:
+                type: "string"
+              severity:
+                enum:
+                  - "info"
+                  - "warning"
+                  - "danger"
+              text:
+                type: "string"
