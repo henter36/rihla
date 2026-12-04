@@ -8,7 +8,7 @@ const caseId=x=>typeof x==='string'&&/^[a-f0-9-]{36}$/.test(x);
 const statusFor=code=>{
  if(['SUPPORT_FORBIDDEN','SUPPORT_TRIP_NOT_FOUND'].includes(code))return 404;
  if(['SUPPORT_INPUT_INVALID','SUPPORT_STAFF_INVALID','SUPPORT_BODY_INVALID'].includes(code))return 400;
- if(['SUPPORT_CASE_ALREADY_OPEN','SUPPORT_CASE_NOT_ASSIGNABLE','SUPPORT_CASE_INACTIVE'].includes(code))return 409;
+ if(['SUPPORT_CASE_ALREADY_OPEN','SUPPORT_CASE_NOT_ASSIGNABLE','SUPPORT_CASE_INACTIVE','SUPPORT_REPAIR_STALE','SUPPORT_REPAIR_PROTECTED','SUPPORT_REPAIR_BLOCKED','SUPPORT_REPAIR_UNAVAILABLE','SUPPORT_REPAIR_CAPACITY'].includes(code))return 409;
  return 503;
 };
 function reply(res,status,data){
@@ -60,6 +60,14 @@ export function createSupportHandler({cases,resolvePrincipal}={}){
     const c=cases.get(principal,id);
     if(!roles(principal,'support_audit')&&!(roles(principal,'traveler')&&c?.ownerId===principal.id))return reply(res,404,{error:'NOT_FOUND'});
     return reply(res,200,{events:action==='history'?cases.history(principal,id):cases.accessHistory(principal,id)});
+   }
+   if(action==='repairs'){
+    if(get)return reply(res,200,{repairs:cases.listRepairs(principal,id)});
+    if(post){const b=await readBody(['kind','baseRevision','dayAlias','itemAlias','reason','start']);return reply(res,201,cases.proposeRepair(principal,id,b))}
+   }
+   if(post&&action==='repair-decision'){
+    const b=await readBody(['repairId','decision','baseRevision']);
+    return reply(res,200,cases.decideRepair(principal,id,b));
    }
    if(post&&action==='assign'){
     const b=await readBody(['staffId','priority']);
