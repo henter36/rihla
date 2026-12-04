@@ -1,7 +1,7 @@
 // Isolated test fixture, never exposed as production server.
 import http from 'node:http';
 import {randomUUID} from 'node:crypto';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openOwnedStore} from './owned-store.mjs';
@@ -34,9 +34,20 @@ export function createSupportFixture({clock=Date.now,route=async()=>({status:'pr
    return person?.enabled===true?{id:person.id,roles:[...person.roles]}:null;
   };
   const handler=createSupportHandler({cases,resolvePrincipal});
+  const assets=new Map([
+   ['/admin/', ['support.html','text/html; charset=utf-8']],
+   ['/admin/support.css',['support.css','text/css; charset=utf-8']],
+   ['/admin/support.mjs',['support.mjs','text/javascript; charset=utf-8']]
+  ].map(([url,[file,type]])=>[url,{type,body:readFileSync(new URL('../admin/'+file,import.meta.url))}]));
+
   const server=http.createServer((req,res)=>{
    if(closed||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)){
     res.writeHead(403,{'Cache-Control':'no-store'});return res.end();
+   }
+   const asset=assets.get(req.url);
+   if(req.method==='GET'&&asset){
+    res.writeHead(200,{'Content-Type':asset.type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"});
+    return res.end(asset.body);
    }
    return handler(req,res);
   });
