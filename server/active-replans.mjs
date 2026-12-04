@@ -78,6 +78,7 @@ export function createActiveReplans({store,clock=Date.now,route=computeRoute,env
    const preserved=q.history.map(a=>({...a,completed:true})),changes=[],legs=[];
    let requests=0;
    const blocked=(issue)=>({status:'active_replan_blocked',canApprove:false,baseRevision:trip.revision,dayId:q.day.id,history:preserved,issues:[issue],legs,routeRequests:requests,options:q.visits.filter(a=>!locked(a)).map(a=>({kind:'review_skip',activityId:a.id,title:a.title,requiresNewRouteReview:true})),note:'لم يُحفظ شيء. راجع وقت الاستعداد أو ترتيب الزيارات أو اطلب معاينة تجاوز نشاط مرن صراحة؛ لا تحرك الحجز.'});
+   for(const [id,r] of refs)if(r.tripId===trip.id)refs.delete(id);
    if(q.overdue.length)return blocked({code:'ACTIVE_PROTECTED_APPOINTMENT_MISSED',activityId:q.overdue[0].id});
    active.add(key);
    try{
@@ -136,6 +137,7 @@ export function createActiveReplans({store,clock=Date.now,route=computeRoute,env
   },
   approve(trip,raw){
    prune();
+   if(active.has(trip.id))throw fail('ACTIVE_BUSY',429);
    if(!only(raw,['reviewId','baseRevision','acceptChanges','acceptSkipIds'])||!uuid(raw.reviewId)||raw.acceptChanges!==true||!Array.isArray(raw.acceptSkipIds))throw fail('ACTIVE_APPROVAL_INVALID',400);
    const r=refs.get(raw.reviewId);
    if(!r||r.tripId!==trip.id||r.baseRevision!==trip.revision||raw.baseRevision!==trip.revision||r.fingerprint!==hash(trip))throw fail('ACTIVE_REVIEW_STALE');

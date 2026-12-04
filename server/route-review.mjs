@@ -90,6 +90,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute}={}){
    if(active.has(key)||active.size>=ROUTE_REVIEW_LIMITS.maxConcurrent)throw fail('ROUTE_REVIEW_BUSY');
    if(refs.size+active.size>=ROUTE_REVIEW_LIMITS.maxReviews)throw fail('ROUTE_REVIEW_CAPACITY');
    active.add(key);
+   for(const [id,r] of refs)if(r.tripId===current.id&&r.proposalId===proposalId)refs.delete(id);
    try{
     const legs=[];let requests=0;
     for(const e of all){
@@ -125,6 +126,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute}={}){
   },
   approve(current,proposalId,proposal,reviewId,save){
    const now=clock();prune(now);
+   if(active.has(hash([current.id,proposalId])))throw fail('ROUTE_REVIEW_BUSY');
    const r=refs.get(reviewId);
    if(!r||r.tripId!==current.id||r.proposalId!==proposalId||r.revision!==current.revision)throw fail('ROUTE_REVIEW_REQUIRED');
    const {next,fingerprint}=checked(current,proposal);
