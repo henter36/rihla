@@ -85,16 +85,22 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
  try{db.exec("INSERT OR IGNORE INTO public_recommendation_drafts(draft_id) SELECT d.id FROM public_index_drafts d JOIN public_index_review_audit a ON a.draft_id=d.id WHERE a.action='staged' AND a.reason='recommendation_review_pending'")}catch(e){db.close();throw e}
  function current(){const n=nowFn();if(!clock(n))throw fail('INDEX_CLOCK_INVALID');return n}
  function transaction(fn){db.exec('BEGIN IMMEDIATE');try{const r=fn();db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}}
+ // Index expiry and foreign-key cascades; rights checks remain live.
+ try{db.exec("CREATE INDEX IF NOT EXISTS public_index_expiry ON public_index_items(expires_at); CREATE INDEX IF NOT EXISTS public_index_policy ON public_index_items(policy_id,policy_fingerprint); CREATE INDEX IF NOT EXISTS public_index_parent ON public_index_items(parent); CREATE INDEX IF NOT EXISTS public_drafts_expiry ON public_index_drafts(expires_at); CREATE INDEX IF NOT EXISTS public_drafts_policy ON public_index_drafts(policy_id,policy_fingerprint); CREATE INDEX IF NOT EXISTS public_drafts_parent ON public_index_drafts(parent); CREATE INDEX IF NOT EXISTS public_review_audit_at ON public_index_review_audit(at);")}catch(e){db.close();throw e}
  function purge(now){
   // Any policy change (including shortened rights), removal or expiry
   // invalidates observations until deliberately re-imported.
-  const rows=db.prepare('SELECT id,policy_id,policy_fingerprint,expires_at FROM public_index_items').all();
-  const del=db.prepare('DELETE FROM public_index_items WHERE id=?');
-  let removed=0;
-  for(const r of rows){const p=policies.get(r.policy_id);if(!p||p.fingerprint!==r.policy_fingerprint||p.until<=now||r.expires_at<=now)removed+=Number(del.run(r.id).changes);}
-  const drop=db.prepare('DELETE FROM public_index_drafts WHERE id=?');
-  for(const r of db.prepare('SELECT id,policy_id,policy_fingerprint,expires_at FROM public_index_drafts').all()){
-   const p=policies.get(r.policy_id);if(!p||p.fingerprint!==r.policy_fingerprint||p.until<=now||r.expires_at<=now)drop.run(r.id);
+  let removed=Number(db.prepare('DELETE FROM public_index_items WHERE expires_at<=?').run(now).changes);
+  for(const table of ['public_index_items','public_index_drafts']){
+   if(table==='public_index_drafts')db.prepare('DELETE FROM public_index_drafts WHERE expires_at<=?').run(now);
+   const drop=db.prepare('DELETE FROM '+table+' WHERE policy_id=? AND policy_fingerprint=?');
+   for(const r of db.prepare('SELECT DISTINCT policy_id,policy_fingerprint FROM '+table).all()){
+    const p=policies.get(r.policy_id);
+    if(!p||p.fingerprint!==r.policy_fingerprint||p.until<=now){
+     const changes=Number(drop.run(r.policy_id,r.policy_fingerprint).changes);
+     if(table==='public_index_items')removed+=changes;
+    }
+   }
   }
   db.prepare('DELETE FROM public_identity_requests WHERE expires_at<=?').run(now);
   // A linked session cannot outlive the reviewed link between its venues.
@@ -110,9 +116,11 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
   db.prepare('DELETE FROM public_index_review_audit WHERE at<=?').run(now-30*DAY);
   return removed; // cascaded deletions and draft removals not counted here
  }
- const itemRow=id=>db.prepare('SELECT * FROM public_index_items WHERE id=?').get(id);
+ const itemStatement=db.prepare('SELECT * FROM public_index_items WHERE id=?');
+ const itemRow=id=>itemStatement.get(id);
  const snapshot=r=>hash([r.id,r.body,r.policy_fingerprint,r.expires_at]);
- const groupOf=id=>db.prepare('SELECT group_id FROM public_identity_members WHERE item_id=?').get(id)?.group_id??null;
+ const groupStatement=db.prepare('SELECT group_id FROM public_identity_members WHERE item_id=?');
+ const groupOf=id=>groupStatement.get(id)?.group_id??null;
  const groupRows=id=>db.prepare('SELECT i.* FROM public_index_items i JOIN public_identity_members m ON i.id=m.item_id WHERE m.group_id=? ORDER BY i.id').all(id);
  const linkSnapshot=r=>hash([snapshot(r),groupOf(r.id),...(groupOf(r.id)?groupRows(groupOf(r.id)).map(snapshot):[])]);
  const publicId=x=>typeof x==='string'&&/^(venue|session):[a-f0-9]{64}$/.test(x);
@@ -140,9 +148,8 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
   return {group:a??b,members};
  }
  const exclusionReasons=['temporary_closure','permanent_closure_reported','safety_review','misleading_information','documented_quality_issue','identity_uncertain'];
- function exclusionIds(itemId,now){
-  return db.prepare('SELECT m.exclusion_id FROM public_exclusion_members m JOIN public_exclusions e ON e.id=m.exclusion_id WHERE m.item_id=? AND m.expires_at>? AND e.until_at>?').all(itemId,now,now).map(r=>r.exclusion_id);
- }
+ const exclusionStatement=db.prepare('SELECT m.exclusion_id FROM public_exclusion_members m JOIN public_exclusions e ON e.id=m.exclusion_id WHERE m.item_id=? AND m.expires_at>? AND e.until_at>?');
+ function exclusionIds(itemId,now){return exclusionStatement.all(itemId,now,now).map(r=>r.exclusion_id)}
  function excluded(item,now){
   return exclusionIds(item.id,now).length>0||!!item.parent&&exclusionIds(item.parent,now).length>0;
  }
@@ -193,9 +200,8 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
   if(!row||row.status!=='approved'||row.expires_at<=now||row.snapshot!==snapshot(item))return false;
   try{return badgeEvidence(item,row.kind,row.evidence_ref,now).fingerprint===row.evidence_fingerprint}catch{return false}
  }
- function verifiedBadge(item,now){
-  return activeBadge(db.prepare("SELECT * FROM public_index_badges WHERE item_id=? AND kind='verified'").get(item.id),item,now);
- }
+ const verifiedStatement=db.prepare("SELECT * FROM public_index_badges WHERE item_id=? AND kind='verified'");
+ function verifiedBadge(item,now){return activeBadge(verifiedStatement.get(item.id),item,now)}
  function publicBadges(itemId,now){
   const item=itemRow(itemId);
   if(!item)return [];
@@ -452,8 +458,11 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
    const n=current(),offset=input.offset??0,limit=input.limit??25;
    return transaction(()=>{
     purge(n);
-    const rows=db.prepare('SELECT * FROM public_index_items ORDER BY destination,kind,id').all();
-    const found=[];
+    const clauses=[],params=[];
+    if(input.destination!==undefined){clauses.push('destination=?');params.push(norm(input.destination))}
+    if(input.kind!==undefined){clauses.push('kind=?');params.push(input.kind)}
+    const rows=db.prepare('SELECT * FROM public_index_items'+(clauses.length?' WHERE '+clauses.join(' AND '):'')+' ORDER BY destination,kind,id').all(...params);
+    const found=[];let total=0;
     const query=input.query===undefined?null:norm(input.query);
     for(const r of rows){
      if(input.destination!==undefined&&r.destination!==norm(input.destination)||input.kind!==undefined&&r.kind!==input.kind)continue;
@@ -461,9 +470,10 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
      if(query!==null&&![b.name,...(b.aliases??[]),b.city??'',b.country??'',r.destination].some(x=>norm(x).includes(query))&&r.id!==input.query&&groupOf(r.id)!==input.query)continue;
      const suppressed=excluded(r,n),verified=verifiedBadge(r,n);
      if(input.status==='eligible'&&suppressed||input.status==='excluded'&&!suppressed||input.status==='verified'&&!verified||input.status==='unverified'&&verified)continue;
+     if(total++<offset||found.length>=limit)continue;
      found.push({id:r.id,kind:r.kind,name:b.name,destination:r.destination,canonicalId:groupOf(r.id),sourceUrl:b.sourceUrl,policyId:r.policy_id,checkedAt:b.checkedAt,expiresAt:new Date(r.expires_at).toISOString(),excluded:suppressed,verified,...(r.kind==='venue'?{city:b.city,country:b.country,aliases:b.aliases}:{venueId:b.venueId,date:b.date,zone:b.zone,start:b.start,end:b.end})});
     }
-    return {items:found.slice(offset,offset+limit),total:found.length,offset,limit,nextOffset:offset+limit<found.length?offset+limit:null,availabilityConfirmed:false};
+    return {items:found,total,offset,limit,nextOffset:offset+limit<total?offset+limit:null,availabilityConfirmed:false};
    });
   },
   // Internal join against the live index; never accept a queue from HTTP.
