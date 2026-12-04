@@ -66,8 +66,9 @@ export function seedFixture(store,now=Date.now()){
  const trip={id:'fixture-trip',revision:1,days:[{id:'d1',date,zone:'Europe/Madrid',start:540,end:1080,startPlace:'fixture-base',endPlace:'fixture-base',mode:'walk',activities:[{id:'fixture-a',title:names[0],place:places[0],start:600,duration:30},{id:'fixture-b',title:names[1],place:places[1],start:720,duration:45,fixed:true,bookingKey:'["fixture","synthetic-booking"]',bookingEvidence:'user'}]},{id:'d2',date:new Date(now+3*DAY).toISOString().slice(0,10),zone:'Europe/Madrid',start:540,end:1080,startPlace:'fixture-base',endPlace:'fixture-base',mode:'walk',activities:[{id:'fixture-c',title:names[2],place:places[2],start:660,duration:30}]}],routes:[]};
  store.create(trip);return trip;
 }
-export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),now=Date.now()}={}){
+export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),now=Date.now(),bookingChanges=false}={}){
  const binding=fixtureBinding(host,tls);
+ if(typeof bookingChanges!=='boolean')throw fail('FIXTURE_BOOKING_MODE_INVALID');
  if(!/^rihla-fixture-[a-f0-9]{48}$/.test(token))throw fail('FIXTURE_TOKEN_INVALID');
  // Separate in-memory database; no path accepted.
  const store=openStore(':memory:');
@@ -80,11 +81,11 @@ export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),n
   const handle=(req,res)=>{
    const path=req.url?.split('?')[0];
    if(req.method==='GET'&&path==='/health'){
-    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({status:'ok',mode:'synthetic-device-fixture',fixture:true,openaiConfigured:false,mapsConfigured:false,providerResponses:'synthetic',database:'memory'}));return;
+    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({status:'ok',mode:'synthetic-device-fixture',fixture:true,openaiConfigured:false,mapsConfigured:false,providerResponses:'synthetic',database:'memory',bookingChanges}));return;
    }
    // The mock never executes raw research, external source inspection,
    // mail, payment, usage-status or booking import.
-   if(!(/^\/trips(?:\/|$)/.test(path??'')||/^\/itineraries(?:\/|$)/.test(path??'')||['/discover/nearby','/places/preview','/routes/preview'].includes(path))||/\/(?:bookings|booking-preview|booking-accept)$/.test(path??'')){
+   if(!(/^\/trips(?:\/|$)/.test(path??'')||/^\/itineraries(?:\/|$)/.test(path??'')||['/discover/nearby','/places/preview','/routes/preview'].includes(path))||/\/bookings$/.test(path??'')||(!bookingChanges&&/\/(?:booking-preview|booking-accept)$/.test(path??''))){
     res.writeHead(403,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({error:'FIXTURE_OPERATION_BLOCKED',message:'هذه العملية غير متاحة في بيئة الاختبار الاصطناعية'}));return;
    }
    handler(req,res);
