@@ -1,0 +1,83 @@
+// Whole lifecycle, two actual HTTP handlers, shared library services.
+// Synthetic source and routes, no paid provider, no live traveler account.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {once} from 'node:events';
+import {randomUUID,randomBytes} from 'node:crypto';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {openPublicIndex,normalizePublicObservation} from '../server/public-index.mjs';
+import {openRecommendationLedger} from '../server/recommendation-ledger.mjs';
+import {createRecommendationReview} from '../server/recommendation-review.mjs';
+import {createRecommendationDelivery} from '../server/recommendation-delivery.mjs';
+import {createRecommendationGate} from '../server/recommendation-gate.mjs';
+import {createLibraryHandler} from '../server/library-http.mjs';
+import {createServer} from '../server/index.mjs';
+import {openStore} from '../server/store.mjs';
+const now=Date.parse('2027-01-01T00:00:00Z'),clock=()=>now;
+const policy={version:1,policies:[{id:'local',host:'example.org',pathPrefix:'/culture',permission:'operator_reviewed_storage_allowed',permissionBasis:'synthetic fixture',approvedUntil:'2027-12-31T00:00:00Z',venueDays:30,sessionDays:7,allowSearchHints:true}]};
+const lp={version:1,engineVersions:['fixture'],grants:[{id:'local',mode:'identity',indexPolicyId:'local',permissionBasis:'synthetic fixture',approvedUntil:'2027-12-31T00:00:00Z',retentionDays:7,allowDraftHandoff:true}]};
+const days=['2027-01-02','2027-01-03','2027-01-04'];
+const venues=['park','museum','train','village'];
+const source=k=>'https://example.org/culture/'+k;
+const observation=k=>({version:1,venues:[{policyId:'local',sourceKey:k,destination:'City',name:'Activity '+k,aliases:[],city:'City',country:'ES',sourceUrl:source(k),checkedAt:'2027-01-01T00:00:00Z'}],sessions:[]});
+const ids=Object.fromEntries(venues.map(k=>[k,normalizePublicObservation(observation(k),policy,now).id]));
+const keyFor=c=>venues.find(k=>c.name==='Activity '+k&&c.place==='Venue '+k&&c.sourceUrls.includes(source(k)));
+const card=(k,date)=>({id:k,name:'Activity '+k,place:'Venue '+k,status:'tentative_review_window',planningVisitMinutes:45,planningWindows:{[date]:{start:'10:00',end:'18:00'}},sourceReview:{eligibleDates:[date],excludedDates:[],conflicts:[]},issues:[],fields:[{url:source(k),field:'venue',value:'Venue '+k}]});
+const result={activities:[card('park',days[0]),card('museum',days[0]),card('train',days[1]),card('village',days[2])],preview:{trip:{days:[]}}};
+const input=requestId=>({requestId,destination:'City',startDate:days[0],endDate:days[2],planning:{basePlace:'Private lodging',zone:'Europe/Madrid',mode:'walk',start:540,end:1200},fixedAppointments:[{date:days[0],title:'Private appointment',place:'Private location',start:840,duration:60}],consent:true});
+const activities=trip=>trip.days.flatMap(d=>d.activities);
+async function listen(server){server.listen(0,'127.0.0.1');await once(server,'listening');return 'http://127.0.0.1:'+server.address().port}
+test('delivery to library to reviewed exclusion to new three-day plan, without changing saved trip',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-library-journey-')),index=openPublicIndex(join(dir,'library.sqlite'),policy,{clock}),ledger=openRecommendationLedger(join(dir,'ledger.sqlite'),lp,policy,{clock}),store=openStore(':memory:');
+ const editor={id:'editor',roles:['library_editor']},approver={id:'approver',roles:['library_approver']};
+ const tokens={editor:randomBytes(32).toString('hex'),approver:randomBytes(32).toString('hex')};
+ const resolver=c=>{const k=keyFor(c);return k?{grantId:'local',observation:observation(k)}:null};
+ const gate=createRecommendationGate({index,resolveResearch:c=>{const k=keyFor(c);return k?[ids[k]]:null},resolveNearby:()=>null});
+ const delivery=createRecommendationDelivery({ledger,engineVersion:'fixture',resolveResearch:resolver});
+ const review=createRecommendationReview({ledger,index});
+ const admin=http.createServer(createLibraryHandler({index,ledger,review,resolvePrincipal:req=>req.headers.authorization==='Bearer '+tokens.editor?editor:req.headers.authorization==='Bearer '+tokens.approver?approver:null}));
+ const token='fixture-traveler-token-1234';
+ let researchCalls=0;
+ const traveler=createServer({store,token,env:{},planningClock:clock,recommendationGate:gate,recommendationDelivery:delivery,generationResearcher:async x=>{researchCalls++;assert.ok(!JSON.stringify(x).includes('Private'));return structuredClone(result)},generationRoute:async()=>({status:'provider_response',source:'Google Maps',durationMinutes:5})});
+ t.after(async()=>{for(const s of [admin,traveler])if(s.listening)await new Promise(r=>s.close(r));store.close();ledger.close();index.close();rmSync(dir,{recursive:true,force:true})});
+ const [a,b]=await Promise.all([listen(admin),listen(traveler)]);
+ async function req(base,token,path,data,status=200){
+  const r=await fetch(base+path,{method:data===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,...(data===undefined?{}:{'Content-Type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)})});
+  const json=await r.json();assert.equal(r.status,status,path+': '+JSON.stringify(json).slice(0,250));return json;
+ }
+ const user=(path,data,status)=>req(b,token,path,data,status);
+ const staff=(who,path,data,status)=>req(a,tokens[who],path,data,status);
+ const firstId=randomUUID(),first=await user('/itineraries/generate',input(firstId));
+ assert.equal(first.coverage.daysWithActivities,3);assert.equal(first.coverage.scheduledActivities,5);
+ assert.equal(index.listCatalog(editor).total,0);
+ const queue=await staff('editor','/library/recommendations');
+ assert.equal(queue.identifiedDeliveries,4);assert.ok(!JSON.stringify(queue).includes('Private'));
+ const priorities=await staff('editor','/library/priorities');assert.equal(priorities.items.length,4);assert.ok(priorities.items.every(x=>x.canStage));
+ const handoff=await staff('editor','/library/recommendations',{publicId:ids.park},201);
+ assert.equal(handoff.published,false);
+ await staff('approver','/library/drafts/'+handoff.id+'/decision',{decision:'approve',reason:'source_verified'});
+ assert.equal(index.listCatalog(editor).total,1);
+ assert.equal(index.lookup('City',{startDate:days[0],endDate:days[2]}).hints[0].name,'Activity park');
+ const template=await user('/itineraries/'+firstId+'/route-review');delete template.canApprove;let i=0;
+ for(const day of template.days)for(const stop of day.stops){stop.placeId=stop.label==='Private lodging'?'base':'p'+(++i);stop.confirmed=true}
+ const reviewed=await user('/itineraries/'+firstId+'/route-review',template);assert.equal(reviewed.canApprove,true);
+ const saved=await user('/itineraries/'+firstId+'/approve',{reviewId:reviewed.reviewId,acceptTentativeActivities:true},201);assert.equal(saved.bookingExecuted,false);
+ assert.equal(store.list().length,1);const before=structuredClone(store.get(first.trip.id));
+ const secondId=randomUUID(),second=await user('/itineraries/generate',input(secondId));assert.ok(activities(second.trip).some(x=>x.id==='park'));
+ const exclusion=await staff('editor','/library/exclusions',{itemId:ids.park,reason:'temporary_closure',until:'2027-01-05T00:00:00Z'},201);
+ await staff('approver','/library/exclusions/'+exclusion.id+'/decision',{decision:'approve',confirmScope:true});
+ assert.equal(index.lookup('City',{startDate:days[0],endDate:days[2]}).hints.length,0);
+ assert.equal((await user('/itineraries/'+secondId,undefined,409)).error,'GENERATION_RECOMMENDATION_REVIEW_REQUIRED');
+ const third=await user('/itineraries/generate',input(randomUUID()));
+ assert.equal(third.coverage.daysWithActivities,3);
+ assert.equal(third.coverage.scheduledActivities,4);assert.ok(!activities(third.trip).some(x=>x.id==='park'));
+ assert.equal(activities(third.trip).find(x=>x.fixed).start,840);
+ assert.deepEqual(store.get(first.trip.id),before);
+ const counts=await staff('editor','/library/recommendations');assert.equal(counts.identifiedDeliveries,11);assert.equal(counts.items.find(x=>x.observation.id===ids.park).deliveries,2);
+ await staff('approver','/library/exclusions/'+exclusion.id+'/revoke',{});
+ const fourth=await user('/itineraries/generate',input(randomUUID()));assert.ok(activities(fourth.trip).some(x=>x.id==='park'));
+ assert.equal(researchCalls,4);assert.equal(store.list().length,1);assert.equal(ledger.reviewQueue(editor).identifiedDeliveries,15);
+});
