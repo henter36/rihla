@@ -8,8 +8,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createLibraryFixture} from '../server/library-fixture.mjs';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function until(fn,label){
- const end=Date.now()+15000;
+async function until(fn,label,timeout=15000){
+ const end=Date.now()+timeout;
  while(Date.now()<end){if(await fn())return;await sleep(100)}
  throw Error('Browser acceptance timed out: '+label);
 }
@@ -20,10 +20,11 @@ let child,ws;
 try{
  fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');
  const base='http://127.0.0.1:'+fixture.server.address().port;
- child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-extensions','--no-first-run','--no-default-browser-check','--no-proxy-server','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
+ child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-extensions','--no-first-run','--no-default-browser-check','--no-proxy-server','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','pipe']});
+ let startupLog='';child.stderr.on('data',chunk=>{startupLog=(startupLog+chunk.toString()).slice(-4000)});
  let exited=false;child.on('error',()=>{exited=true});child.on('exit',()=>{exited=true});
  const portFile=join(profile,'DevToolsActivePort');
- await until(()=>{if(exited)throw Error('Browser failed to start');return existsSync(portFile)},'Chrome startup');
+ try{await until(()=>{if(exited)throw Error('Browser failed to start');return existsSync(portFile)},'Chrome startup',45000)}catch(e){console.error('Chromium startup diagnostics:',startupLog);throw e}
  const port=readFileSync(portFile,'utf8').split('\n')[0];
  const pages=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
  const target=pages.find(x=>x.type==='page');assert.ok(target);
