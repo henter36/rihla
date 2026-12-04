@@ -72,6 +72,7 @@ export function createSupportHandler({cases,resolvePrincipal}={}){
     const c=cases.get(principal,id);return c?reply(res,200,c):reply(res,404,{error:'NOT_FOUND'});
    }
    if(get&&action==='schedule')return reply(res,200,cases.readSchedule(principal,id));
+   if(get&&action==='diagnosis')return reply(res,200,cases.diagnoseSchedule(principal,id));
    if(get&&['history','access-history'].includes(action)){
     const c=cases.get(principal,id);
     if(!roles(principal,'support_audit')&&!(roles(principal,'traveler')&&c?.ownerId===principal.id))return reply(res,404,{error:'NOT_FOUND'});
