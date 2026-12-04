@@ -15,6 +15,8 @@ const ICONS={
  ticket:<Path d="M4 9V6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v3a3 3 0 0 0 0 6v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-3a3 3 0 0 0 0-6z"/>,
  meal:<Path d="M4 3v8a3 3 0 0 0 3 3v7M7 3v5M10 3v8M17 21V3c-2 1-3 4-3 7h3"/>,
  check:<Path d="M5 12l5 5 9-10"/>,
+ route:<><Circle cx="6" cy="18" r="2"/><Circle cx="18" cy="6" r="2"/><Path d="M8 18h6a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h6"/></>,
+ alert:<><Path d="M12 3l10 18H2z"/><Path d="M12 10v5M12 18h.01"/></>,
 };
 export function Icon({name,tint=c.text,size:sz=22}){
  return <Svg width={sz} height={sz} viewBox="0 0 24 24" fill="none" stroke={tint} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">{ICONS[name]}</Svg>;
@@ -48,9 +50,10 @@ export function StageProgress({stages}){
  </View>;
 }
 
-const TONE={primary:[c.primarySoft,c.primary,'mail'],warn:[c.warnBg,c.warnFg,'ticket'],neutral:[c.bg,c.muted,'meal']};
+const TONE={primary:[c.primarySoft,c.primary,'mail'],warn:[c.warnBg,c.warnFg,'ticket'],neutral:[c.bg,c.muted,'meal'],danger:[c.dangerBg,c.dangerFg,'alert']};
+const KIND_ICON={review_route:'route',resolve_conflict:'alert'};
 export function ActionRow({item,onPress}){
- const [bg,fg,icon]=TONE[item.tone]??TONE.neutral;
+ const [bg,fg,toneIcon]=TONE[item.tone]??TONE.neutral;const icon=KIND_ICON[item.kind]??toneIcon;
  return <View style={s.actionRow}>
   <View style={[s.actionIcon,{backgroundColor:bg}]}><Icon name={icon} tint={fg} size={20}/></View>
   <View style={{flex:1,minWidth:0}}><Txt weight="semibold" style={s.rowTitle}>{item.title}</Txt>{item.detail&&<Txt style={s.rowSub}>{item.detail}</Txt>}</View>

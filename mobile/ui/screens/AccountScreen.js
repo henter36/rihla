@@ -14,6 +14,7 @@ export default function AccountScreen({view,name,onCopyAddress,onToggle,onOpen,e
 
   {view.inbox&&<Card>
    <Txt weight="bold" style={s.h2}>بريد الحجوزات</Txt>
+   {view.inbox.configured?<>
    <Txt style={s.muted}>حوّل أي تأكيد حجز إلى عنوانك الخاص، ونربطه بالنشاط المناسب في برنامجك.</Txt>
    <View style={s.address}>
     <Txt selectable style={s.addressText}>{view.inbox.address}</Txt>
@@ -21,6 +22,7 @@ export default function AccountScreen({view,name,onCopyAddress,onToggle,onOpen,e
    </View>
    <Txt style={s.caption}>{view.inbox.senders}</Txt>
    {view.inbox.pending&&<Banner tone="info" text={view.inbox.pending}/>}
+   </>:<Txt style={s.muted}>{view.inbox.message}</Txt>}
   </Card>}
 
   <View style={s.group}>

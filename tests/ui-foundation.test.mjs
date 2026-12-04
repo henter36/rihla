@@ -58,11 +58,29 @@ test('Arabic dates and counts, never raw ISO', () => {
   assert.equal(f.dayDate('2026-02-30'), null);
 });
 
-test('Trips view from contract examples: badge equals actions, stages, CTAs', () => {
-  const v = vm.tripsView({trips: ex('me-trips'), actions: ex('trip-actions'), today: '2026-12-04'});
+// Rich fixtures pin exact wording; contract examples (whatever version) only check invariants.
+const rich = {
+  trips: {trips: [
+    {id: 'trip-ist', destination: 'إسطنبول', phase: 'before', startDate: '2026-12-19', endDate: '2026-12-23', zone: 'Europe/Istanbul', travelers: 4, actionCount: 3, image: null, revision: 12,
+      stages: {plan: {done: 1, total: 1}, book: {done: 4, total: 9}, link: {done: 5, total: 7}, manage: {done: 0, total: 5}}},
+    {id: 'trip-geo', destination: 'جورجيا', phase: 'planning', startDate: null, endDate: null, travelers: 2, actionCount: 0, image: null, revision: null,
+      stages: {plan: {done: 0, total: 1}, book: {done: null, total: null}, link: {done: null, total: null}, manage: {done: null, total: null}}},
+    {id: 'trip-dxb', destination: 'دبي', phase: 'after', startDate: '2026-03-10', endDate: '2026-03-15', travelers: 4, actionCount: 0, image: null, revision: 3,
+      stages: {plan: {done: 1, total: 1}, book: {done: 6, total: 6}, link: {done: 6, total: 6}, manage: {done: 6, total: 6}}},
+  ]},
+  actions: {tripId: 'trip-ist', revision: 12, items: [
+    {id: 'act-1', kind: 'link_confirmation', title: 'وصل تأكيدان إلى بريد الحجوزات', detail: 'الفندق · التذاكر', priority: 1, urgency: null, target: {inboxItemId: 'inbox-1'}},
+    {id: 'act-2', kind: 'book_activity', title: 'صهريج البازيليك · اليوم 2', detail: 'غير محجوز', priority: 2, urgency: {reason: 'يُنصح بالحجز مبكرًا', source: 'partner-a', checkedAt: '2026-12-04T10:00:00Z'}, target: {dayId: 'd2', activityId: 'a-cistern'}},
+    {id: 'act-3', kind: 'fill_gap', title: 'اليوم 3 بلا مكان للغداء', detail: 'راجع الخيارات', priority: 3, urgency: null, target: {dayId: 'd3'}},
+  ]},
+};
+const clone = x => JSON.parse(JSON.stringify(x));
+
+test('Trips view (rich): badge equals actions, stages, CTAs', () => {
+  const v = vm.tripsView({...clone(rich), today: '2026-12-04'});
   assert.equal(v.focus.title, 'إسطنبول');
   assert.equal(v.focus.countdown, 'بعد 15 يومًا');
-  assert.equal(v.badge, String(v.actions.length));
+  assert.equal(v.badge, '3');
   assert.deepEqual(v.warnings, []);
   assert.deepEqual(v.focus.stages.map(s => [s.id, s.state]), [['plan', 'done'], ['book', 'current'], ['link', 'todo'], ['manage', 'todo']]);
   assert.equal(v.focus.stages[1].caption, '4 من 9 محجوزة');
@@ -71,37 +89,77 @@ test('Trips view from contract examples: badge equals actions, stages, CTAs', ()
   assert.deepEqual(v.actions.map(a => a.cta), ['راجع واربط', 'احجز', 'اقترح']);
   assert.match(v.actions[1].detail, /حسب الشريك$/);
   assert.equal(v.others.length, 2);
-  const shown = JSON.stringify(v);
-  assert.doesNotMatch(shown, /\d{4}-\d{2}-\d{2}/, 'no ISO dates in the view');
+  assert.doesNotMatch(JSON.stringify(v), /\d{4}-\d{2}-\d{2}/);
 });
-test('Trips view flags a mismatch between summary count and actions', () => {
-  const trips = ex('me-trips'); trips.trips[0].actionCount = 7;
-  assert.equal(vm.tripsView({trips, actions: ex('trip-actions'), today: '2026-12-04'}).warnings.length, 1);
+test('unmeasured stages (null) read as not computed, never as done', () => {
+  const d = clone(rich); d.trips.trips[0].stages = {plan: {done: 1, total: 1}, book: {done: null, total: null}, link: {done: null, total: null}, manage: {done: null, total: null}};
+  const v = vm.tripsView({...d, today: '2026-12-04'});
+  assert.deepEqual(v.focus.stages.map(s => s.state), ['done', 'current', 'todo', 'todo']);
+  assert.equal(v.focus.stages[1].caption, 'غير محسوب بعد');
+  assert.equal(v.focus.stages[1].progress, 0);
+  assert.equal(v.focus.secondaryCta, null);
 });
-test('urgency without a partner source is not shown as urgency', () => {
-  const a = ex('trip-actions'); a.items[1].urgency = {reason: 'آخر فرصة', source: ''};
-  assert.doesNotMatch(vm.actionsView(a)[1].detail ?? '', /آخر فرصة/);
+test('null destination and travelers do not leak null into the UI', () => {
+  const d = clone(rich); d.trips.trips[0].destination = null; d.trips.trips[0].travelers = null;
+  const v = vm.tripsView({...d, today: '2026-12-04'});
+  assert.equal(v.focus.title, 'رحلة بلا وجهة بعد');
+  assert.doesNotMatch(v.focus.meta, /null|undefined/);
+});
+test('summary count vs actions mismatch is flagged', () => {
+  const d = clone(rich); d.trips.trips[0].actionCount = 7;
+  assert.equal(vm.tripsView({...d, today: '2026-12-04'}).warnings.length, 1);
+});
+test('urgency needs reason, partner source and checkedAt', () => {
+  for (const u of [{reason: 'آخر فرصة', source: ''}, {reason: 'آخر فرصة', source: 'partner-a'}]) {
+    const a = clone(rich.actions); a.items[1].urgency = u;
+    assert.doesNotMatch(vm.actionsView(a)[1].detail ?? '', /آخر فرصة/);
+  }
+});
+test('new action kinds from contract 0.2', () => {
+  const a = {items: [{id: 'x', kind: 'resolve_conflict', title: 't', priority: 1, urgency: null, target: {}}, {id: 'y', kind: 'review_route', title: 't', priority: 2, urgency: null, target: {}}, {id: 'z', kind: 'unknown_kind', title: 't', priority: 3, urgency: null, target: {}}]};
+  assert.deepEqual(vm.actionsView(a).map(x => [x.cta, x.tone]), [['حلّ التعارض', 'danger'], ['راجع الانتقالات', 'warn']]);
 });
 test('empty state when there are no trips', () => {
   const v = vm.tripsView({trips: {trips: []}, actions: null, today: '2026-12-04'});
   assert.equal(v.empty, true); assert.equal(v.badge, null);
 });
 
-test('Now view: before (grouped checklist) and during (leave-at)', () => {
-  const trip = ex('me-trips').trips[0];
+test('Now view: before groups, during with and without a departure estimate', () => {
+  const trip = rich.trips.trips[0];
   const b = vm.nowView({now: ex('now-before'), trip});
   assert.equal(b.mode, 'before'); assert.equal(b.countdownNumber, 15); assert.equal(b.countdownUnit, 'يومًا');
-  assert.deepEqual(b.groups.map(g => g.items.length), [2, 3, 1]);
+  assert.ok(b.groups.length > 0);
   assert.match(b.departure, /بعد ربط تأكيد الطيران/, 'no departure time without a linked confirmation');
-  const d = vm.nowView({now: ex('now-active'), trip});
-  assert.equal(d.leaveAt, '11:40'); assert.equal(d.next, 'غداء');
+  const during = {phase: 'during', generatedAt: '2026-12-20T07:15:00Z', during: {dayId: 'd2', current: {title: 'صهريج البازيليك'}, next: {title: 'غداء', startMinute: 720}, leaveAtMinute: 700, suggestion: null, offline: false}};
+  assert.equal(vm.nowView({now: during, trip}).leaveAt, '11:40');
+  during.during.leaveAtMinute = null;
+  const d = vm.nowView({now: during, trip});
+  assert.equal(d.leaveAt, null); assert.equal(d.leaveHint, 'وقت المغادرة غير محسوب بعد');
 });
 
-test('Account view maps enums to Arabic and counts pending confirmations', () => {
-  const v = vm.accountView({preferences: ex('preferences'), inbox: ex('booking-inbox')});
+test('Account view: enums in Arabic, configured and not-configured inbox', () => {
+  const prefs = {revision: 3, pace: 'relaxed', maxWalkKm: 5, travelers: {adults: 2, children: 2}, spendLevel: 'moderate', interests: ['history', 'nature', 'markets', 'local_experiences'], halalOnly: true, prayerAware: null, excludedPlaceIds: []};
+  const ready = {status: 'ready', address: 'u@in.rihla.app', verifiedSenders: 2, items: [{id: 'i1', status: 'pending_link'}, {id: 'i2', status: 'pending_link'}]};
+  const v = vm.accountView({preferences: prefs, inbox: ready});
   assert.equal(v.preferences.find(p => p.id === 'travelers').value, 'بالغان · طفلان');
-  assert.equal(v.preferences.find(p => p.id === 'interests').value, 'تاريخ · طبيعة · أسواق');
-  assert.equal(v.inbox.pending, 'تأكيدان بالانتظار');
-  assert.match(v.inbox.senders, /عنوانان$/);
+  assert.equal(v.preferences.find(p => p.id === 'interests').value, 'تاريخ · طبيعة · أسواق · تجارب محلية');
+  assert.equal(v.toggles.find(t => t.id === 'prayerAware').hint, 'غير محدد');
+  assert.equal(v.inbox.configured, true); assert.equal(v.inbox.pending, 'تأكيدان بالانتظار'); assert.match(v.inbox.senders, /عنوانان$/);
+  const off = vm.accountView({preferences: prefs, inbox: {status: 'not_configured', address: null, verifiedSenders: 0, items: []}});
+  assert.equal(off.inbox.configured, false);
   assert.doesNotMatch(JSON.stringify(v.preferences), /relaxed|moderate|history/);
+});
+
+test('every contract example renders without leaking null, ISO dates or enums', () => {
+  const trips = ex('me-trips');
+  const tv = vm.tripsView({trips, actions: ex('trip-actions'), today: '2026-12-04'});
+  assert.equal(tv.badge, tv.actions.length ? String(tv.actions.length) : null);
+  const nv = vm.nowView({now: ex('now-before'), trip: trips.trips[0]});
+  const av = vm.accountView({preferences: ex('preferences'), inbox: ex('booking-inbox')});
+  const inbox = ex('booking-inbox');
+  assert.equal(av.inbox.configured, !(inbox.status === 'not_configured' || !inbox.address));
+  for (const v of [tv, nv, av]) {
+    const shown = JSON.stringify(v, (k, x) => (k === 'id' || k === 'target' || k === 'kind' || k === 'tone' || k === 'mode' || k === 'state' || k === 'phase') ? undefined : x);
+    assert.doesNotMatch(shown, /\d{4}-\d{2}-\d{2}|"null"|undefined|relaxed|moderate|not_configured|pending_link/);
+  }
 });
