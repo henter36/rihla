@@ -234,3 +234,6 @@ $('refresh').addEventListener('click',()=>run(load));
 $('catalog-filter').addEventListener('submit',e=>{e.preventDefault();offset=0;run(load)});
 $('prev').addEventListener('click',()=>{if(!busy){offset=Math.max(0,offset-25);run(load)}});
 $('next').addEventListener('click',()=>{if(!busy&&nextOffset!==null){offset=nextOffset;run(load)}});
+
+// Acceptance waits until all module handlers are registered.
+document.documentElement.dataset.libraryReady='true';

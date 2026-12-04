@@ -43,3 +43,68 @@ export function previewWalkingRepair(trip,review,selection,{reserveMinutes=30,re
  if(issues.length)return null;
  return {status:'route_repair_preview',proposal:{baseRevision:trip.revision,next,issues:[],affected:[day.id],requiresRouteReview:true},changes,dayId:day.id,transitionId:blocked.transitionId,requiredMinutes:gaps[idx],previousAllocatedMinutes:edges[idx].arrivalDeadline-edges[idx].earliestDeparture,routeRequests:0,canApprove:false,saved:false,routeReviewRequired:true,note:'اقتراح تعديل أوقات الزيارات المرنة وفق تقدير المشي المتاح. لم يُحفظ ولم يُتحقق من جميع الانتقالات الجديدة؛ يلزم قبول التعديل ثم إعادة مراجعة المسار.'};
 }
+
+// Fallback when moving times alone cannot accommodate a measured walking
+// conflict. Try one adjacent flexible swap, never cross a protected stop.
+// New legs are NOT measured; use planning reserves and require full review.
+export function previewWalkingReorder(trip,review,selection,{reserveMinutes=30,restMinutes=15}={}){
+ const blocked=review?.blockedLeg;
+ if(review?.status!=='route_review_blocked'||blocked?.mode!=='walk'||review.issues?.[0]?.code!=='ROUTE_ARRIVAL_CONFLICT'||!Number.isInteger(blocked.durationMinutes)||!Number.isInteger(blocked.bufferMinutes))return null;
+ const day=trip.days.find(d=>d.id===blocked.dayId),s=selection.days.find(d=>d.dayId===blocked.dayId);
+ if(!day||day.activeResume||day.activities.some(a=>a.completed)||!s||s.legs.some(l=>l.mode!=='walk')||day.activities.length<2)return null;
+ const model=projectTrip(trip).days.find(d=>d.id===day.id);
+ const stops=model.items.filter(i=>i.kind==='activity'||i.kind==='booking');
+ const edges=model.items.filter(i=>i.kind==='transition');
+ const idx=edges.findIndex(e=>e.id===blocked.transitionId);
+ if(idx<0||edges.length!==day.activities.length+1)return null;
+ const keyById=new Map(s.stops.map(p=>[p.id,p.point?JSON.stringify(['point',p.point.latitude,p.point.longitude]):JSON.stringify(['id',p.placeId])]));
+ const keyFor=(from,to)=>JSON.stringify([keyById.get(from),keyById.get(to)]);
+ const badKey=keyFor(edges[idx].fromItemId,edges[idx].toItemId);
+ const known=new Map();
+ for(const l of [...review.legs,blocked]){
+  if(l.dayId!==day.id||l.mode!=='walk'||!Number.isInteger(l.durationMinutes)||!Number.isInteger(l.bufferMinutes))continue;
+  const e=edges.find(x=>x.id===l.transitionId);
+  if(e)known.set(keyFor(e.fromItemId,e.toItemId),l.durationMinutes+l.bufferMinutes);
+ }
+ const original=day.activities,choices=[];
+ for(let i=0;i<original.length-1;i++){
+  const x=original[i],y=original[i+1];
+  if(locked(x)||locked(y)||![x.earliest,x.latest,y.earliest,y.latest].every(Number.isInteger))continue;
+  const order=original.slice(),ids=stops.map(a=>a.id);[order[i],order[i+1]]=[order[i+1],order[i]];[ids[i],ids[i+1]]=[ids[i+1],ids[i]];
+  const sequence=['$start',...ids,'$end'];
+  const keys=sequence.slice(1).map((to,j)=>keyFor(sequence[j],to));
+  if(keys.includes(badKey))continue;
+  const gaps=keys.map((k,j)=>{
+   const rest=j>0&&j<keys.length-1?restMinutes:0;
+   return (known.get(k)??reserveMinutes)+rest;
+  });
+  const latest=Array(order.length),earliest=Array(order.length);
+  let ok=true;
+  for(let j=order.length-1;j>=0;j--){
+   const a=order[j],upper=Math.min((a.latest??day.end)-a.duration,(j===order.length-1?day.end:latest[j+1])-gaps[j+1]-a.duration);
+   latest[j]=locked(a)?a.start:upper;if(latest[j]>upper){ok=false;break}
+  }
+  if(!ok)continue;
+  for(let j=0;j<order.length;j++){
+   const a=order[j],low=Math.max(a.earliest??day.start,(j?earliest[j-1]+order[j-1].duration:day.start)+gaps[j]);
+   earliest[j]=locked(a)?a.start:low;if(earliest[j]<low||earliest[j]>latest[j]){ok=false;break}
+  }
+  if(!ok)continue;
+  const next=structuredClone(trip),d=next.days.find(v=>v.id===day.id),changes=[];
+  d.activities=[];
+  for(let j=0;j<order.length;j++){
+   const a=order[j],low=Math.max(earliest[j],(j?d.activities[j-1].start+d.activities[j-1].duration:day.start)+gaps[j]);
+   const start=locked(a)?a.start:Math.max(low,Math.min(a.start,latest[j]));
+   if(start<low||start>latest[j]){ok=false;break}
+   d.activities.push({...a,start});
+   if(start!==a.start)changes.push({activityId:a.id,title:a.title,from:a.start,to:start,dayId:d.id});
+  }
+  if(!ok||!changes.length)continue;
+  next.routes=[];
+  if(assess(next).some(v=>v.blocking&&v.code!=='ROUTE_UNVERIFIED'))continue;
+  choices.push({next,changes,unknownLegs:keys.filter(k=>!known.has(k)).length,shift:changes.reduce((n,c)=>n+Math.abs(c.to-c.from),0),after:d.activities.map(a=>({activityId:a.id,title:a.title,start:a.start}))});
+ }
+ choices.sort((a,b)=>a.unknownLegs-b.unknownLegs||a.shift-b.shift);
+ const best=choices[0];if(!best)return null;
+ return {status:'route_repair_preview',kind:'station_reorder',proposal:{baseRevision:trip.revision,next:best.next,issues:[],affected:[day.id],requiresRouteReview:true},changes:best.changes,dayId:day.id,transitionId:blocked.transitionId,previousAllocatedMinutes:edges[idx].arrivalDeadline-edges[idx].earliestDeparture,requiredMinutes:blocked.durationMinutes+blocked.bufferMinutes,beforeOrder:original.map(a=>({activityId:a.id,title:a.title,start:a.start})),afterOrder:best.after,unreviewedLegs:best.unknownLegs,routeRequests:0,canApprove:false,saved:false,routeReviewRequired:true,note:'ترتيب بديل يحذف الانتقال المتعثر من التسلسل ويحافظ على الزيارات والمواعيد المحمية. الانتقالات الجديدة تقديرية وتحتاج مراجعة المسارات؛ لا ضمان لتقليل زمن التنقل.'};
+}

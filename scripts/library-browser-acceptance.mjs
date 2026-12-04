@@ -81,9 +81,9 @@ try{
   await wait('document.querySelector("[data-resource='+resource+']")?.getAttribute("aria-current")==="true" && document.querySelector("#content").children.length>0','section '+resource);
  };
  const login=async name=>{
-  await wait('!!document.querySelector("#token")','login form');
+  await wait('document.readyState==="complete" && document.documentElement.dataset.libraryReady==="true" && !!document.querySelector("#token")','login form and module readiness');
   await fill('#token',fixture.accounts[name].token);await click('#login button');
-  await wait('!document.querySelector("#workspace").hidden && document.querySelector("#content").children.length>0','login '+name);
+  try{await wait('!document.querySelector("#workspace").hidden && document.querySelector("#content").children.length>0','login '+name)}catch(e){console.error('Login diagnostics:',await evaluate('JSON.stringify({ready:document.readyState,notice:document.querySelector("#notice")?.textContent,workspaceHidden:document.querySelector("#workspace")?.hidden})'),errors);throw e}
  };
  const logout=async()=>{await click('#logout');await wait('document.querySelector("#workspace").hidden','logout')};
  const choose=async(name,query,value)=>{

@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {summarizeItinerary} from './itinerary-planner.mjs';
-import {previewWalkingRepair} from './route-repair.mjs';
+import {previewWalkingRepair,previewWalkingReorder} from './route-repair.mjs';
 // Local-development generation coordinator. Durable attempt IDs prevent
 // replay after a crash; draft contents and route references are ephemeral.
 import {normalizeGeneration,assembleItinerary,GENERATION_LIMITS} from './itinerary-planner.mjs';
@@ -112,7 +112,8 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
    if(d.approved||d.preview!==previous)throw fail('GENERATION_EDIT_STALE');
    recheck(d);
-   const repair=previewWalkingRepair(previous.trip,r,selection,{reserveMinutes:GENERATION_LIMITS.transferReserveMinutes,restMinutes:Math.max(GENERATION_LIMITS.restMinutes,d.preferences?.minGapMinutes??0)});
+   const options={reserveMinutes:GENERATION_LIMITS.transferReserveMinutes,restMinutes:Math.max(GENERATION_LIMITS.restMinutes,d.preferences?.minGapMinutes??0)};
+   const repair=previewWalkingRepair(previous.trip,r,selection,options)??previewWalkingReorder(previous.trip,r,selection,options);
    if(!repair)return r;
    const editId=randomUUID();d.pendingRepair={id:editId,proposal:repair.proposal};
    return {...r,repair:{...repair,editId}};
