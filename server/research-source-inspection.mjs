@@ -1,3 +1,4 @@
+import {structuredVenue} from './activity-identity.mjs';
 import https from 'node:https';
 import { lookup } from 'node:dns/promises';
 import { createHash } from 'node:crypto';
@@ -92,7 +93,7 @@ export function inspectPage(page,card,input,zone){
   const within=!!start&&start.date>=input.startDate&&start.date<=input.endDate;
   const offer=Array.isArray(e.offers)?null:e.offers;
   const price=offer&&typeof offer.priceCurrency==='string'&&/^[A-Z]{3}$/.test(offer.priceCurrency)&&/^\d+(?:\.\d{1,2})?$/.test(String(offer.price??''))?{amount:String(offer.price),currency:offer.priceCurrency}:null;
-  return {name:e.name,place:locName(e.location),startDate:typeof e.startDate==='string'?e.startDate:null,endDate:typeof e.endDate==='string'?e.endDate:null,eventStatus:state||null,localStart:start,localEnd:end,reportedPrice:price,usableFixedWindow:!cancelled&&sameDay&&within,requiresReview:cancelled||!sameDay||!within,bookingConfirmed:false};
+  return {name:e.name,place:locName(e.location),venue:structuredVenue(e.location),startDate:typeof e.startDate==='string'?e.startDate:null,endDate:typeof e.endDate==='string'?e.endDate:null,eventStatus:state||null,localStart:start,localEnd:end,reportedPrice:price,usableFixedWindow:!cancelled&&sameDay&&within,requiresReview:cancelled||!sameDay||!within,bookingConfirmed:false};
  });
  return {status:'structured_event_matched',matchedEvents};
 }

@@ -1,3 +1,4 @@
+import {activityIdentity} from './activity-identity.mjs';
 import { attributeSourceFields } from './research-source-fields.mjs';
 import { applyReview } from './research-enrich.mjs';
 import { buildPreview, planningInput, evidenceSegments, normalizeActivities } from './research-plan.mjs';
@@ -12,6 +13,7 @@ const fail=code=>Object.assign(new Error(code),{code});
 const reason=e=>typeof e?.code==='string'&&/^[A-Z_]{1,60}$/.test(e.code)?e.code:'SUPPLEMENT_FAILED';
 const active=f=>f.sourcePeriodYear===null;
 const weekday=d=>new Date(d+'T12:00:00Z').getUTCDay();
+const inputWithZone=(input,p)=>({...input,planning:p});
 
 // A consolidated historical draft: source observations strengthen or restrict
 // candidates, never certify publisher authority or actual availability.
@@ -33,7 +35,9 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   const hours=fields.filter(x=>x.field==='openingHours').map(x=>x.value);
   const omitted=new Set([...(f?.excludedDates??[]),...(c.sourceReview?.conflicts??[])]);
   const allowed=d=>!omitted.has(d)&&rules.every(r=>r.includes(weekday(d)))&&ranges.every(r=>d>=r.from&&d<=r.to);
-  const issues=[];
+  const identity=activityIdentity(c,inputWithZone(saved.input,p),inspection),issues=[];
+  if(identity.issues.includes('STRUCTURED_SESSION_CLOSURE_REVIEW'))issues.push('STRUCTURED_SESSION_CLOSURE_REVIEW');
+  if(identity.issues.includes('VENUE_POINT_CONFLICT')||identity.issues.includes('VENUE_LOCALITY_CONFLICT'))issues.push('VENUE_IDENTITY_REVIEW_REQUIRED');
   if(venueNeedsResolution(c.place))issues.push('VENUE_IDENTITY_REQUIRED');
   let plan=planningCards.find(x=>x.id===c.id);
   if(c.sourceReview.identityReviewRequired)issues.push('ACTIVITY_IDENTITY_REVIEW_REQUIRED');
@@ -64,7 +68,7 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   if(!fields.some(x=>x.field==='bookingNote'))missing.add('BOOKING_REQUIREMENTS');
   if(venueNeedsResolution(c.place)||!fields.some(x=>x.field==='venue'))missing.add('VENUE');
   const planningWindows=!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?Object.fromEntries(plan.calendar.eligibleDates.map(d=>[d,plan.calendar.dateWindows?.[d]??{start:plan.calendar.openingStart,end:plan.calendar.openingEnd}])):{};
-  activities.push({id:c.id,name:c.name,place:c.place,planningWindows,planningVisitMinutes:!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?plan.calendar.visitMinutes:null,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,sourceReview:c.sourceReview,canApprove:false});
+  activities.push({id:c.id,name:c.name,place:c.place,identity,planningWindows,planningVisitMinutes:!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?plan.calendar.visitMinutes:null,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,sourceReview:c.sourceReview,canApprove:false});
  }
  const preview=buildPreview(schedulable,input,p,{activityPreferences,activityFacts});
  preview.unscheduled.push(...reviewed.filter(c=>blocked.has(c.id)).map(c=>({id:c.id,reason:blocked.get(c.id)})));

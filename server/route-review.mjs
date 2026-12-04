@@ -1,3 +1,4 @@
+import {coordinates} from './routing-point.mjs';
 // Short-lived server-side route review for one existing proposal.
 // Persist user-selected modes and the unchanged schedule, not Google estimates.
 import {createHash,randomUUID} from 'node:crypto';
@@ -52,11 +53,13 @@ function validateSelection(template,selection,now){
   const ids=new Map();
   for(const [i,stop] of d.stops.entries()){
    const c=s.stops[i];
-   if(!only(c,['id','label','placeId','confirmed'])||c.id!==stop.id||c.label!==stop.label||c.confirmed!==true||!placeId(c.placeId))throw fail('ROUTE_PLACE_CONFIRMATION_REQUIRED');
-   ids.set(stop.id,c.placeId);
+   if(!only(c,['id','label','placeId','point','confirmed'])||c.id!==stop.id||c.label!==stop.label||c.confirmed!==true)throw fail('ROUTE_PLACE_CONFIRMATION_REQUIRED');
+   const point=coordinates(c.point);
+   if(c.point!==undefined?(!point||c.placeId!==undefined&&c.placeId!==''):!placeId(c.placeId))throw fail('ROUTE_PLACE_CONFIRMATION_REQUIRED');
+   ids.set(stop.id,point?{point,key:JSON.stringify(['point',point.latitude,point.longitude])}:{placeId:c.placeId,key:JSON.stringify(['placeId',c.placeId])});
   }
-  if(previousEnd!==null&&previousEnd!==ids.get('$start'))throw fail('ROUTE_OVERNIGHT_BASE_MISMATCH');
-  previousEnd=ids.get('$end');
+  if(previousEnd!==null&&previousEnd!==ids.get('$start').key)throw fail('ROUTE_OVERNIGHT_BASE_MISMATCH');
+  previousEnd=ids.get('$end').key;
   for(const [i,edge] of d.legs.entries()){
    const leg=s.legs[i];
    if(!only(leg,['transitionId','from','to','departure','deadline','mode'])||['transitionId','from','to','departure','deadline'].some(k=>edge[k]!==leg[k])||!modes.includes(leg.mode))throw fail('ROUTE_LEG_SELECTION_INVALID');
@@ -64,10 +67,10 @@ function validateSelection(template,selection,now){
    const departureTime=localInstant(d.date,edge.departure,d.zone),deadlineTime=localInstant(d.date,edge.deadline,d.zone),ms=Date.parse(departureTime),deadlineMs=Date.parse(deadlineTime);
    if(deadlineMs-ms!==(edge.deadline-edge.departure)*MIN)throw fail('ROUTE_CLOCK_TRANSITION_UNSUPPORTED');
    if(ms<=now)throw fail('ROUTE_DEPARTURE_NOT_FUTURE');
-   const fromId=ids.get(edge.from),toId=ids.get(edge.to);
+   const from=ids.get(edge.from),to=ids.get(edge.to),fromId=from.key,toId=to.key;
    if(leg.mode==='transit'&&fromId!==toId&&ms>now+100*DAY)throw fail('TRANSIT_DATE_OUT_OF_RANGE');
    firstDeparture=Math.min(firstDeparture,ms);
-   all.push({...edge,mode:leg.mode,dayId:d.dayId,date:d.date,zone:d.zone,fromId,toId,departureTime,ms,deadlineMs});
+   all.push({...edge,mode:leg.mode,dayId:d.dayId,date:d.date,zone:d.zone,fromId,toId,from,to,departureTime,ms,deadlineMs});
    choices.push({dayId:d.dayId,transitionId:edge.transitionId,mode:leg.mode});
   }
  }
@@ -91,12 +94,12 @@ export function createRouteReviews({clock=Date.now,route=computeRoute}={}){
     const legs=[];let requests=0;
     for(const e of all){
      if(clock()>=firstDeparture||clock()-started>=ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)throw fail('ROUTE_REVIEW_EXPIRED');
-     let arrival=e.departure,status='same_confirmed_place_id',durationMinutes=0,transit=null,bufferMinutes=0;
+     let arrival=e.departure,status=e.from.point?'same_confirmed_point':'same_confirmed_place_id',durationMinutes=0,transit=null,bufferMinutes=0;
      if(e.fromId!==e.toId){
       requests++;
       let result;
       try{
-       result=await route({originPlaceId:e.fromId,destinationPlaceId:e.toId,mode:e.mode,...(e.mode==='transit'?{departureTime:e.departureTime}:{})},{env,fetcher});
+       result=await route({...(e.from.point?{originPoint:e.from.point}:{originPlaceId:e.from.placeId}),...(e.to.point?{destinationPoint:e.to.point}:{destinationPlaceId:e.to.placeId}),mode:e.mode,...(e.mode==='transit'?{departureTime:e.departureTime}:{})},{env,fetcher});
        if(result?.status!=='provider_response'||result.source!=='Google Maps'||!int(result.durationMinutes,0,1440))throw fail('INVALID_ROUTE_RESULT');
        // Transit requires real provider stop/timing evidence. Walking is an
        // estimate checked against the user's exact window, not live traffic.
