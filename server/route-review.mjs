@@ -45,7 +45,7 @@ export function routeReviewTemplate(current,proposal){
  return {tripId:next.id,baseRevision:next.revision,fingerprint,days,canApprove:false};
 }
 function validateSelection(template,selection,now){
- if(!only(selection,['tripId','baseRevision','fingerprint','days'])||selection.tripId!==template.tripId||selection.baseRevision!==template.baseRevision||selection.fingerprint!==template.fingerprint||!Array.isArray(selection.days)||selection.days.length!==template.days.length)throw fail('ROUTE_SELECTION_MISMATCH');
+ if(!only(selection,['tripId','baseRevision','fingerprint','days','compareBlockedMode'])||selection.compareBlockedMode!==undefined&&typeof selection.compareBlockedMode!=='boolean'||selection.tripId!==template.tripId||selection.baseRevision!==template.baseRevision||selection.fingerprint!==template.fingerprint||!Array.isArray(selection.days)||selection.days.length!==template.days.length)throw fail('ROUTE_SELECTION_MISMATCH');
  const all=[],choices=[];let previousEnd=null,firstDeparture=Infinity;
  for(const [index,d] of template.days.entries()){
   const s=selection.days[index];
@@ -75,7 +75,7 @@ function validateSelection(template,selection,now){
   }
  }
  if(!all.length||all.length>ROUTE_REVIEW_LIMITS.transitions||all.filter(e=>e.fromId!==e.toId).length>ROUTE_REVIEW_LIMITS.requests)throw fail('ROUTE_REVIEW_BUDGET_EXCEEDED');
- return {all,choices,firstDeparture};
+ return {all,choices,firstDeparture,compareBlockedMode:selection.compareBlockedMode===true};
 }
 export function createRouteReviews({clock=Date.now,route=computeRoute}={}){
  const refs=new Map(),active=new Set();
@@ -84,7 +84,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute}={}){
   template:routeReviewTemplate,
   async review(current,proposalId,proposal,selection,{env=process.env,fetcher=fetch}={}){
    const started=clock(),template=routeReviewTemplate(current,proposal);
-   const {all,choices,firstDeparture}=validateSelection(template,selection,started);
+   const {all,choices,firstDeparture,compareBlockedMode}=validateSelection(template,selection,started);
    prune(started);
    const key=hash([current.id,proposalId]);
    if(active.has(key)||active.size>=ROUTE_REVIEW_LIMITS.maxConcurrent)throw fail('ROUTE_REVIEW_BUSY');
@@ -110,7 +110,31 @@ export function createRouteReviews({clock=Date.now,route=computeRoute}={}){
        arrival=e.departure+Math.ceil((arrivalMs-e.ms)/MIN);
        if(arrivalMs>e.deadlineMs||arrival>e.deadline)throw fail('ROUTE_ARRIVAL_CONFLICT');
        status='provider_estimate_reviewed';
-      }catch(error){return {status:'route_review_blocked',canApprove:false,requests,legs,issues:[{dayId:e.dayId,transitionId:e.transitionId,code:codeOf(error)}],...(codeOf(error)==='ROUTE_ARRIVAL_CONFLICT'&&e.mode==='walk'?{blockedLeg:{dayId:e.dayId,transitionId:e.transitionId,mode:e.mode,departure:e.departure,deadline:e.deadline,durationMinutes,bufferMinutes}}:{})};}
+      }catch(error){
+       const code=codeOf(error);
+       let comparison;
+       if(compareBlockedMode&&code==='ROUTE_ARRIVAL_CONFLICT'){
+        const mode=e.mode==='walk'?'transit':'walk',option={mode,status:'not_checked',fitsWindow:false};
+        const comparisonAt=clock();
+        if(requests>=ROUTE_REVIEW_LIMITS.requests)option.reason='ROUTE_REVIEW_BUDGET_EXCEEDED';
+        else if(comparisonAt>=firstDeparture||comparisonAt-started>=ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)option.reason='ROUTE_REVIEW_EXPIRED';
+        else if(mode==='transit'&&e.ms>comparisonAt+100*DAY)option.reason='TRANSIT_DATE_OUT_OF_RANGE';
+        else {
+         requests++;
+         try{
+          const other=await route({...(e.from.point?{originPoint:e.from.point}:{originPlaceId:e.from.placeId}),...(e.to.point?{destinationPoint:e.to.point}:{destinationPlaceId:e.to.placeId}),mode,...(mode==='transit'?{departureTime:e.departureTime}:{})},{env,fetcher});
+          if(other?.status!=='provider_response'||other.source!=='Google Maps'||!int(other.durationMinutes,0,1440))throw fail('INVALID_ROUTE_RESULT');
+          if(clock()>=firstDeparture||clock()-started>=ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)throw fail('ROUTE_REVIEW_EXPIRED');
+          const timeline=mode==='transit'?transitTimeline(other,e.departureTime,e):null;
+          const arrivalMs=(timeline?.arrivalMs??(e.ms+other.durationMinutes*MIN))+ROUTE_REVIEW_LIMITS.bufferMinutes*MIN;
+          const alternativeArrival=e.departure+Math.ceil((arrivalMs-e.ms)/MIN);
+          Object.assign(option,{status:'provider_estimate',arrival:alternativeArrival,durationMinutes:other.durationMinutes,bufferMinutes:ROUTE_REVIEW_LIMITS.bufferMinutes,fitsWindow:arrivalMs<=e.deadlineMs&&alternativeArrival<=e.deadline,...(timeline?{transit:timeline}:{})});
+         }catch(otherError){option.status='unavailable';option.reason=codeOf(otherError)}
+        }
+        comparison={dayId:e.dayId,transitionId:e.transitionId,selectedMode:e.mode,departure:e.departure,deadline:e.deadline,selectedArrival:arrival,alternative:option,canApprove:false,note:'بديل لنفس المحطات والموعد فقط؛ اختر الوسيلة ثم أعد مراجعة الجدول. لا تغيير تلقائي.'};
+       }
+       return {status:'route_review_blocked',canApprove:false,requests,legs,issues:[{dayId:e.dayId,transitionId:e.transitionId,code}],...(code==='ROUTE_ARRIVAL_CONFLICT'&&e.mode==='walk'?{blockedLeg:{dayId:e.dayId,transitionId:e.transitionId,mode:e.mode,departure:e.departure,deadline:e.deadline,durationMinutes,bufferMinutes}}:{}),...(comparison?{modeComparison:comparison}:{})};
+      }
      }
      legs.push({dayId:e.dayId,transitionId:e.transitionId,mode:e.mode,status,departure:e.departure,arrival,deadline:e.deadline,durationMinutes,bufferMinutes,...(transit?{transit}:{})});
     }
