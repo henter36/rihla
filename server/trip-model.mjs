@@ -37,15 +37,29 @@ function validateNotes(notes,t){
  }
  return notes;
 }
-export function makeTripRecord(trip,notes=[]){
- validateCoreTrip(trip);validateNotes(notes,trip);
- return {schemaVersion:TRIP_SCHEMA_VERSION,kind:'private_trip',trip,notes};
+function validateTransportChoices(choices,t){
+ if(!Array.isArray(choices)||choices.length>60)throw fail('TRIP_TRANSPORT_CHOICES_INVALID');
+ const ids=new Map();
+ for(const d of t.days){
+  const stops=['$start',...d.activities.map(a=>stable('activity',t.id,a.id)),'$end'];
+  for(let i=1;i<stops.length;i++)ids.set(stable('transition',t.id,d.id,stops[i-1],stops[i]),d.id);
+ }
+ const seen=new Set();
+ for(const c of choices){
+  if(!obj(c)||Object.keys(c).some(k=>!['dayId','transitionId','mode'].includes(k))||ids.get(c.transitionId)!==c.dayId||!str(c.dayId)||seen.has(c.transitionId)||!['walk','transit'].includes(c.mode))throw fail('TRIP_TRANSPORT_CHOICES_INVALID');
+  seen.add(c.transitionId);
+ }
+ return choices;
+}
+export function makeTripRecord(trip,notes=[],transportChoices=[]){
+ validateCoreTrip(trip);validateNotes(notes,trip);validateTransportChoices(transportChoices,trip);
+ return {schemaVersion:TRIP_SCHEMA_VERSION,kind:'private_trip',trip,notes,...(transportChoices.length?{transportChoices}:{})};
 }
 export function readTripRecord(raw){
  if(!obj(raw))throw fail('TRIP_RECORD_INVALID');
  if(Object.hasOwn(raw,'schemaVersion')){
   if(raw.schemaVersion!==TRIP_SCHEMA_VERSION||raw.kind!=='private_trip')throw fail('TRIP_SCHEMA_UNSUPPORTED');
-  validateCoreTrip(raw.trip);validateNotes(raw.notes,raw.trip);return raw;
+  validateCoreTrip(raw.trip);validateNotes(raw.notes,raw.trip);validateTransportChoices(raw.transportChoices??[],raw.trip);return raw;
  }
  return makeTripRecord(raw);
 }
@@ -53,7 +67,7 @@ export function appendTripNote(record,input,id){
  const r=readTripRecord(record),t=r.trip;
  if(!obj(input)||input.baseRevision!==t.revision)throw fail('TRIP_REVISION_CONFLICT');
  if(!str(id)||!str(input.dayId)||!t.days.some(d=>d.id===input.dayId)||!str(input.text,2000)||input.minute!==undefined&&input.minute!==null&&!int(input.minute,0,1439)||t.revision>=Number.MAX_SAFE_INTEGER)throw fail('TRIP_NOTE_INVALID');
- return makeTripRecord({...t,revision:t.revision+1},[...r.notes,{id,dayId:input.dayId,text:input.text,minute:input.minute??null,provenance:'user'}]);
+ return makeTripRecord({...t,revision:t.revision+1},[...r.notes,{id,dayId:input.dayId,text:input.text,minute:input.minute??null,provenance:'user'}],r.transportChoices??[]);
 }
 function bookingParts(key){
  try{const a=JSON.parse(key);if(Array.isArray(a)&&a.length===2&&a.every(x=>str(x,1000)))return {provider:a[0],reference:a[1]}}catch{}
@@ -62,7 +76,7 @@ function bookingParts(key){
 // Stable IDs are scoped to a trip, not positions, display labels or times.
 // A transition is an adjacency relation, not a provider route confirmation.
 export function projectTrip(raw,{research=false,evidenceRecords=[]}={}){
- const r=readTripRecord(raw),t=r.trip,bookings=new Map(),sources=new Map(),candidates=[];
+ const r=readTripRecord(raw),t=r.trip,bookings=new Map(),sources=new Map(),candidates=[],selectedModes=new Map((r.transportChoices??[]).map(c=>[c.transitionId,c.mode]));
  if(!Array.isArray(evidenceRecords)||evidenceRecords.length>100)throw fail('TRIP_EVIDENCE_INVALID');
  const evidence=new Map();
  for(const e of evidenceRecords){
@@ -86,7 +100,8 @@ export function projectTrip(raw,{research=false,evidenceRecords=[]}={}){
     if(route.from!==previous.place||route.to!==next.place||route.mode!==d.mode||route.dayId!==undefined&&route.dayId!==d.id)return [];
     return [stable('legacy-route',t.id,route.from,route.to,route.mode,route.dayId??null,route.departure??null,route.arrival??null,route.minutes,route.evidence)];
    });
-   items.push({id:stable('transition',t.id,d.id,previous.id,next.id),kind:'transition',fromItemId:previous.id,toItemId:next.id,from:previous.place,to:next.place,mode:d.mode,earliestDeparture:previous.finish,arrivalDeadline:next.start,status:previous.place===next.place?'same_label_identity_unchecked':'route_review_required',legacyRouteIds:[...new Set(routeIds)],sourceIds:[],verified:false});
+   const transitionId=stable('transition',t.id,d.id,previous.id,next.id);
+   items.push({id:transitionId,kind:'transition',fromItemId:previous.id,toItemId:next.id,from:previous.place,to:next.place,mode:selectedModes.get(transitionId)??d.mode,modeUserSelected:selectedModes.has(transitionId),earliestDeparture:previous.finish,arrivalDeadline:next.start,status:previous.place===next.place?'same_label_identity_unchecked':'route_review_required',legacyRouteIds:[...new Set(routeIds)],sourceIds:[],verified:false});
   }
   for(const a of d.activities){
    const id=stable('activity',t.id,a.id);
