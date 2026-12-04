@@ -233,6 +233,37 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
    return norm(v.city)===norm(b.city)&&norm(v.country)===norm(b.country)&&[v.name,...v.aliases].some(n=>[b.name,...b.aliases].some(m=>norm(n)===norm(m)));
   }).slice(0,20).map(r=>({id:r.id,name:JSON.parse(r.body).name,match:r.id===item.id?'same_source_identity':'possible_match_requires_review'}));
  }
+ // Compare only fields actually licensed and stored. A timing discrepancy
+ // between separate session identities is a review lead, not proof of error.
+ function draftConflicts(x){
+  const old=itemRow(x.id),findings=[],snapshots=[];
+  if(old){
+   const b=JSON.parse(old.body),changed=[];
+   if(old.kind!==x.kind||old.destination!==x.destination||old.parent!==x.parent||x.kind==='venue'&&(norm(b.city)!==norm(x.body.city)||norm(b.country)!==norm(x.body.country)))findings.push({code:'SOURCE_IDENTITY_CONFLICT',blocking:true,itemId:old.id});
+   if(old.checked>x.checked)findings.push({code:'OLDER_OBSERVATION',blocking:true,itemId:old.id});
+   if(norm(b.name)!==norm(x.body.name))changed.push('name');
+   if(b.sourceUrl!==x.body.sourceUrl)changed.push('sourceUrl');
+   if(x.kind==='venue'&&JSON.stringify((b.aliases??[]).map(norm).sort())!==JSON.stringify(x.body.aliases.map(norm).sort()))changed.push('aliases');
+   if(changed.length)findings.push({code:old.checked===x.checked?'SAME_TIME_CONTRADICTION':'SOURCE_FIELDS_CHANGED',blocking:old.checked===x.checked,itemId:old.id,fields:changed,previous:Object.fromEntries(changed.map(k=>[k,b[k]])),proposed:Object.fromEntries(changed.map(k=>[k,x.body[k]]))});
+   snapshots.push(snapshot(old));
+  }
+  if(x.kind==='session'){
+   const parentIdentity=groupOf(x.parent)??x.parent;
+   for(const r of db.prepare("SELECT * FROM public_index_items WHERE destination=? AND kind='session' ORDER BY id").all(x.destination)){
+    if(r.id===x.id||(groupOf(r.parent)??r.parent)!==parentIdentity)continue;
+    const b=JSON.parse(r.body),v=x.body;
+    if(b.date!==v.date||norm(b.name)!==norm(v.name))continue;
+    if(b.zone===v.zone&&b.start===v.start&&b.end===v.end)continue;
+    if(b.zone===v.zone&&!(b.start<v.end&&v.start<b.end))continue;
+    findings.push({code:'SESSION_TIMING_REVIEW',blocking:false,itemId:r.id,identityConfirmed:false,previous:{date:b.date,zone:b.zone,start:b.start,end:b.end},proposed:{date:v.date,zone:v.zone,start:v.start,end:v.end}});
+    snapshots.push(snapshot(r));
+   }
+  }
+  // All compared rows are bound to the acknowledgment, even if the
+  // displayed list is truncated. Do not approve an unseen truncated set.
+  const total=findings.length;
+  return {findings:findings.slice(0,20),total,truncated:total>20,blocking:findings.some(f=>f.blocking)||total>20,reviewToken:total?hash([x.id,x.body,x.p.fingerprint,snapshots,findings]):null};
+ }
  function stage(principal,raw,origin){
    if(!libraryRole(principal,'library_editor'))throw fail('INDEX_REVIEW_FORBIDDEN');
    const now=current(),item=single(raw,now);
@@ -242,7 +273,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     if(origin==='recommendation'){
      const existing=db.prepare('SELECT checked,body,destination,kind FROM public_index_items WHERE id=?').get(item.id);
      if(existing&&(existing.kind!==item.kind||existing.destination!==item.destination))throw fail('INDEX_IDENTITY_OR_TIME_CONFLICT');
-     if(existing&&existing.checked>=item.checked)return {status:'already_indexed',published:false,itemId:item.id};
+     if(existing&&existing.checked>=item.checked&&!draftConflicts(item).blocking)return {status:'already_indexed',published:false,itemId:item.id};
      // A pending draft for this identity must be resolved before another
      // observation can be staged. Never expose another editor's draft body.
      for(const d of db.prepare('SELECT body FROM public_index_drafts').all()){
@@ -253,7 +284,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     const id=randomUUID(),expires=Math.min(item.expiresAt,now+7*DAY);
     db.prepare('INSERT INTO public_index_drafts VALUES(?,?,?,?,?,?,?,?)').run(id,principal.id,now,expires,item.p.id,item.p.fingerprint,item.parent,JSON.stringify(raw));
     audit(id,principal.id,'staged',origin==='recommendation'?'recommendation_review_pending':'source_review_pending',now);
-    return {id,status:'pending',kind:item.kind,matches:matches(item),published:false,...(origin==='recommendation'?{intent:db.prepare('SELECT 1 FROM public_index_items WHERE id=?').get(item.id)?'update_existing':'new_item'}:{})};
+    return {id,status:'pending',kind:item.kind,matches:matches(item),conflicts:draftConflicts(item),published:false,...(origin==='recommendation'?{intent:db.prepare('SELECT 1 FROM public_index_items WHERE id=?').get(item.id)?'update_existing':'new_item'}:{})};
    });
  }
  let images;
@@ -614,12 +645,12 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
    return transaction(()=>{
     purge(now);
     const rows=libraryRole(principal,'library_approver')?db.prepare('SELECT * FROM public_index_drafts ORDER BY created DESC,id LIMIT 200').all():db.prepare('SELECT * FROM public_index_drafts WHERE editor=? ORDER BY created DESC,id LIMIT 200').all(principal.id);
-    return rows.map(r=>{const x=single(JSON.parse(r.body),now);return {id:r.id,editorId:r.editor,kind:x.kind,observation:x.body,matches:matches(x),expiresAt:new Date(r.expires_at).toISOString(),status:'pending',published:false}});
+    return rows.map(r=>{const x=single(JSON.parse(r.body),now);return {id:r.id,editorId:r.editor,kind:x.kind,observation:x.body,matches:matches(x),conflicts:draftConflicts(x),expiresAt:new Date(r.expires_at).toISOString(),status:'pending',published:false}});
    });
   },
-  decideDraft(principal,draftId,{decision,reason,acknowledgeMatches=false}={}){
+  decideDraft(principal,draftId,{decision,reason,acknowledgeMatches=false,conflictReviewToken}={}){
    if(!libraryRole(principal,'library_approver'))throw fail('INDEX_REVIEW_FORBIDDEN');
-   if(typeof draftId!=='string'||!['approve','reject'].includes(decision)||!['source_verified','insufficient_evidence','duplicate','identity_uncertain','other'].includes(reason)||typeof acknowledgeMatches!=='boolean'||decision==='approve'&&reason!=='source_verified')throw fail('INDEX_REVIEW_INVALID');
+   if(typeof draftId!=='string'||!['approve','reject'].includes(decision)||!['source_verified','insufficient_evidence','duplicate','identity_uncertain','other'].includes(reason)||typeof acknowledgeMatches!=='boolean'||conflictReviewToken!==undefined&&(typeof conflictReviewToken!=='string'||!/^[a-f0-9]{64}$/.test(conflictReviewToken))||decision==='approve'&&reason!=='source_verified')throw fail('INDEX_REVIEW_INVALID');
    const now=current();
    const result=transaction(()=>{
     purge(now);
@@ -628,8 +659,12 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     if(r.editor===principal.id)throw fail('INDEX_SELF_APPROVAL_FORBIDDEN');
     const x=single(JSON.parse(r.body),now);
     if(decision==='approve'){
+     const conflicts=draftConflicts(x);
+     if(conflicts.blocking)throw fail('INDEX_SOURCE_CONFLICT_REVIEW_REQUIRED');
+     if(conflicts.reviewToken&&conflictReviewToken!==conflicts.reviewToken||conflictReviewToken!==undefined&&conflictReviewToken!==conflicts.reviewToken)throw fail('INDEX_CONFLICT_REVIEW_REQUIRED');
      if(matches(x).some(m=>m.match==='possible_match_requires_review')&&!acknowledgeMatches)throw fail('INDEX_MATCH_REVIEW_REQUIRED');
      writeItems([x]);
+     if(conflicts.total)audit(draftId,principal.id,'conflict_review_acknowledged','source_verified',now);
     }
     audit(draftId,principal.id,decision==='approve'?'approved':'rejected',reason,now);
     db.prepare('DELETE FROM public_index_drafts WHERE id=?').run(draftId);
