@@ -12,8 +12,7 @@ const UNKNOWN='غير محسوب بعد';
 
 function pendingConfirmations(n){
  if(n<=0)return 'كل التأكيدات مربوطة';
- if(n===1)return 'تأكيد بالانتظار';if(n===2)return 'تأكيدان بالانتظار';
- return n<=10?`${n} تأكيدات بالانتظار`:`${n} تأكيدًا بالانتظار`;
+ return f.arabicCount(n,{one:'تأكيد بالانتظار',two:'تأكيدان بالانتظار',few:k=>`${k} تأكيدات بالانتظار`,many:k=>`${k} تأكيدًا بالانتظار`});
 }
 function stageCaption(id,s,trip,today){
  switch(id){
@@ -90,6 +89,7 @@ function tripsView({trips,actions,today}){
  };
 }
 
+const dayUnit=n=>(n===null?'':f.arabicCount(n,{zero:'يوم',one:'يوم',two:'يومان',few:()=>'أيام',many:()=>'يومًا'}));
 const CHECK_GROUPS=[['this_week','هذا الأسبوع'],['three_days_before','قبل السفر بـ 3 أيام'],['travel_day','يوم السفر']];
 function nowView({now,trip}){
  if(!now||now.phase==='none'||now.phase==='planning')return {mode:'idle',title:'لا رحلة قريبة',hint:'ابدأ رحلة من «رحلاتي» وستظهر هنا قائمة التجهيز.'};
@@ -98,7 +98,7 @@ function nowView({now,trip}){
   const n=Number.isInteger(b.daysUntil)?b.daysUntil:null;
   return {
    mode:'before',destination:trip?placeName(trip):'',
-   countdownNumber:n,countdownUnit:n===null?'':n===1?'يوم':n===2?'يومان':n<=10?'أيام':'يومًا',
+   countdownNumber:n,countdownUnit:dayUnit(n),
    departure:b.departure?.source==='linked_confirmation'?`الإقلاع ${f.dayDate(b.departure.date)} · ${f.clock(b.departure.minute)}`:(trip?.startDate?`السفر ${f.dayDate(trip.startDate)} · الوقت بعد ربط تأكيد الطيران`:null),
    liveFrom:trip?.startDate?`تتحول هذه الشاشة إلى مرافق حي صباح ${f.shortDate(trip.startDate)}`:null,
    groups:CHECK_GROUPS.map(([id,label])=>({id,label,items:(b.checklist??[]).filter(c=>c.group===id).map(c=>({id:c.id,title:c.title,done:!!c.done,target:c.target??null}))})).filter(g=>g.items.length),
@@ -117,11 +117,14 @@ function nowView({now,trip}){
 const PACE={relaxed:'هادئ · 3–4 أنشطة يوميًا',moderate:'متوسط · 4–5 أنشطة',intense:'مكثف · 6 أنشطة فأكثر'};
 const SPEND={budget:'اقتصادي',moderate:'متوسط',premium:'مرتفع'};
 const INTEREST={history:'تاريخ',nature:'طبيعة',markets:'أسواق',food:'طعام',art:'فن',family:'عائلي',shopping:'تسوق',culture:'ثقافة',workshops:'ورش عمل',local_experiences:'تجارب محلية',sport:'رياضة'};
-const senders=n=>n===1?'عنوان واحد':n===2?'عنوانان':n>=3&&n<=10?`${n} عناوين`:`${n} عنوانًا`;
+const senders=n=>f.arabicCount(n,{zero:'لا عناوين',one:'عنوان واحد',two:'عنوانان',few:k=>`${k} عناوين`,many:k=>`${k} عنوانًا`});
 function accountView({preferences,inbox}){
  const p=preferences??{};
  const tr=p.travelers??{};
- const people=[tr.adults?(tr.adults===1?'بالغ':tr.adults===2?'بالغان':`${tr.adults} بالغين`):null,tr.children?(tr.children===1?'طفل':tr.children===2?'طفلان':`${tr.children} أطفال`):null].filter(Boolean).join(' · ');
+ const people=[
+  tr.adults?f.arabicCount(tr.adults,{one:'بالغ',two:'بالغان',few:k=>`${k} بالغين`,many:k=>`${k} بالغًا`}):null,
+  tr.children?f.arabicCount(tr.children,{one:'طفل',two:'طفلان',few:k=>`${k} أطفال`,many:k=>`${k} طفلًا`}):null,
+ ].filter(Boolean).join(' · ');
  const pending=(inbox?.items??[]).filter(i=>i.status==='pending_link').length;
  return {
   inbox:!inbox?null:(inbox.status==='not_configured'||!inbox.address)

@@ -17,12 +17,27 @@ const fail = m => errors.push(m);
 // ---- contract
 const ops = [];
 let path = null, op = null;
+const PATH_LINE = /^ {2}"(\/[^"]*)":\s*$/;
+const METHOD_LINE = /^ {4}(get|post|put|patch|delete):\s*$/;
+const META_LINE = /^ {6}x-(status|source|examples): "(.*)"\s*$/;
 for (const line of read('contracts/openapi.yaml').split('\n')) {
-  let m;
-  if ((m = line.match(/^  "(\/[^"]*)":\s*$/))) { path = m[1]; op = null; continue; }
-  if (/^\S/.test(line)) { path = null; op = null; continue; }
-  if (path && (m = line.match(/^    (get|post|put|patch|delete):\s*$/))) { op = {path, method: m[1].toUpperCase()}; ops.push(op); continue; }
-  if (op && (m = line.match(/^      x-(status|source|examples): "(.*)"\s*$/))) op[m[1]] = m[2];
+  const pathMatch = PATH_LINE.exec(line);
+  if (pathMatch) {
+    path = pathMatch[1];
+    op = null;
+  } else if (/^\S/.test(line)) {
+    path = null;
+    op = null;
+  } else {
+    const methodMatch = path ? METHOD_LINE.exec(line) : null;
+    const metaMatch = op && !methodMatch ? META_LINE.exec(line) : null;
+    if (methodMatch) {
+      op = {path, method: methodMatch[1].toUpperCase()};
+      ops.push(op);
+    } else if (metaMatch) {
+      op[metaMatch[1]] = metaMatch[2];
+    }
+  }
 }
 if (!ops.length) fail('contract: no operations parsed — layout rules broken?');
 for (const o of ops) {
@@ -46,7 +61,7 @@ const diff = (a, b) => [...a].filter(x => !b.has(x));
   const contractPaths = new Set(c.map(o => o.path));
   const contractSegs = new Set(c.flatMap(o => literals(o.path)));
   const pathnames = new Set([...src.matchAll(/pathname===?'([^']+)'/g)].map(m => m[1]));
-  const segs = new Set([...src.matchAll(/p\[[0-9]\]===?'([a-z-]+)'/g)].map(m => m[1]));
+  const segs = new Set([...src.matchAll(/p\[\d\]===?'([a-z-]+)'/g)].map(m => m[1]));
   for (const p of diff(pathnames, contractPaths)) fail(`index.mjs serves ${p} but the contract has no current path for it`);
   for (const s of diff(segs, contractSegs)) fail(`index.mjs routes segment '${s}' but no current contract path uses it`);
   const serverTokens = new Set([...segs, ...[...pathnames].flatMap(literals)]);
