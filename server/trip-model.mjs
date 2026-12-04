@@ -1,3 +1,4 @@
+import {enrichDayEvidence} from './day-evidence.mjs';
 import {tripMetadata} from './trip-metadata.mjs';
 // Versioned private-trip record and read model; extend, never replace the core.
 import {createHash} from 'node:crypto';
@@ -154,7 +155,8 @@ export function projectTrip(raw,{research=false,evidenceRecords=[]}={}){
   if(!bookings.has(id))bookings.set(id,{id,provider:p.provider,reference:p.reference,status:'cancelled_reported',services:[],sourceIds:[]});
   bookings.get(id).services.push({id:stable('service',t.id,h.activityId),activityId:h.activityId,dayId:null,serviceRef:p.serviceRef,serviceType:h.serviceType,status:'cancelled_reported',evidence:'user_reported',sourceRef:h.sourceRef,recordedAt:h.recordedAt,sourceIds:[]});
  }
- return {schemaVersion:TRIP_SCHEMA_VERSION,kind:research?'research_draft':'private_trip',id:t.id,revision:t.revision,days,bookings:[...bookings.values()],...(t.lodgingPlan?{lodgingPlan:t.lodgingPlan}:{}),...(history.length?{bookingHistory:history}:{}),sources:[...sources.values()],candidates,legacyRoutes:t.routes.map(route=>({id:stable('legacy-route',t.id,route.from,route.to,route.mode,route.dayId??null,route.departure??null,route.arrival??null,route.minutes,route.evidence),...route,modelStatus:'legacy_route_requires_review'})),canApprove:false,note:'عرض موحد للبيانات؛ لا يمنح اعتمادًا جديدًا للمسار أو تأكيدًا للتشغيل. الأزمنة دقائق محلية في منطقة اليوم. القالب القابل لإعادة الاستخدام ليس رحلة خاصة.'};
+ const result={schemaVersion:TRIP_SCHEMA_VERSION,kind:research?'research_draft':'private_trip',id:t.id,revision:t.revision,days,bookings:[...bookings.values()],...(t.lodgingPlan?{lodgingPlan:t.lodgingPlan}:{}),...(history.length?{bookingHistory:history}:{}),sources:[...sources.values()],candidates,legacyRoutes:t.routes.map(route=>({id:stable('legacy-route',t.id,route.from,route.to,route.mode,route.dayId??null,route.departure??null,route.arrival??null,route.minutes,route.evidence),...route,modelStatus:'legacy_route_requires_review'})),canApprove:false,note:'عرض موحد للبيانات؛ لا يمنح اعتمادًا جديدًا للمسار أو تأكيدًا للتشغيل. الأزمنة دقائق محلية في منطقة اليوم. القالب القابل لإعادة الاستخدام ليس رحلة خاصة.'};
+ return enrichDayEvidence(result,t);
 }
 export function projectResearchDraft(saved){
  const t=saved?.result?.preview?.trip,records=saved?.result?.activities;

@@ -28,7 +28,11 @@
           "status": "same_label_identity_unchecked",
           "legacyRouteIds": [],
           "sourceIds": [],
-          "verified": false
+          "verified": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "minutes": null,
+          "evidence": "none"
         },
         {
           "id": "activity:b06379430168d5ef50eb31783faad1fc90e874ce9625d7af3a3ff51aba9fd176",
@@ -48,7 +52,10 @@
           "sourceIds": [],
           "status": "manual_visit",
           "provenance": null,
-          "availabilityConfirmed": false
+          "availabilityConfirmed": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "bookingState": "unknown"
         },
         {
           "id": "transition:aba4d3757e4893884f764714ed3777b4157f2546a1bff92a71fd1e3e60f5b5a5",
@@ -64,9 +71,22 @@
           "status": "same_label_identity_unchecked",
           "legacyRouteIds": [],
           "sourceIds": [],
-          "verified": false
+          "verified": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "minutes": null,
+          "evidence": "none"
         }
-      ]
+      ],
+      "feasibility": {
+        "score": null,
+        "reasons": [
+          {
+            "code": "CURRENT_ROUTE_EVIDENCE_MISSING",
+            "text": "لا توجد أدلة مسارات حديثة."
+          }
+        ]
+      }
     },
     {
       "id": "d2",
@@ -92,7 +112,11 @@
           "status": "route_review_required",
           "legacyRouteIds": [],
           "sourceIds": [],
-          "verified": false
+          "verified": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "minutes": null,
+          "evidence": "none"
         },
         {
           "id": "activity:e3a24fec329e173a92f6c735e5d5e0fab7e6e1d7d5ea26503e2a0c8d98f9e7ac",
@@ -112,7 +136,10 @@
           "sourceIds": [],
           "status": "manual_visit",
           "provenance": null,
-          "availabilityConfirmed": false
+          "availabilityConfirmed": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "bookingState": "unknown"
         },
         {
           "id": "transition:47de5ffeebd2efcfe234cb11f9998f4c0343c09f9ab0bd21c673ce6fb1d95dc2",
@@ -128,7 +155,11 @@
           "status": "route_review_required",
           "legacyRouteIds": [],
           "sourceIds": [],
-          "verified": false
+          "verified": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "minutes": null,
+          "evidence": "none"
         },
         {
           "id": "activity:e409def913f8e9582adf8f13a1336a43f996a36ecc82e0650e4cf32db3789d8c",
@@ -148,7 +179,10 @@
           "sourceIds": [],
           "status": "manual_visit",
           "provenance": null,
-          "availabilityConfirmed": false
+          "availabilityConfirmed": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "bookingState": "unknown"
         },
         {
           "id": "transition:9a4f39b5eaf16ba272ce42bcc3316011d67504bdbe54a32fe65071d5a780efda",
@@ -164,7 +198,11 @@
           "status": "route_review_required",
           "legacyRouteIds": [],
           "sourceIds": [],
-          "verified": false
+          "verified": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "minutes": null,
+          "evidence": "none"
         },
         {
           "id": "activity:31278cd7cb6af41642415fb740b41920baa1c1b1b39a7f29e8c310e2a0af1a65",
@@ -184,7 +222,10 @@
           "sourceIds": [],
           "status": "manual_visit",
           "provenance": null,
-          "availabilityConfirmed": false
+          "availabilityConfirmed": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "bookingState": "unknown"
         },
         {
           "id": "transition:d688360d1e409bb9b00346942bf952c6386222c1657c839828b32428bb92c9fc",
@@ -200,7 +241,11 @@
           "status": "route_review_required",
           "legacyRouteIds": [],
           "sourceIds": [],
-          "verified": false
+          "verified": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "minutes": null,
+          "evidence": "none"
         },
         {
           "id": "activity:6b12cd9ac982918f61c4f4b7b6b0976fa75a128507f0c6ad09b3db50ed6806f9",
@@ -220,7 +265,10 @@
           "sourceIds": [],
           "status": "manual_visit",
           "provenance": null,
-          "availabilityConfirmed": false
+          "availabilityConfirmed": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "bookingState": "unknown"
         },
         {
           "id": "transition:21548cdefbadb8d02a163524c76f77bfadbbaf3f22f27c4986915e36c31dcdbf",
@@ -236,9 +284,22 @@
           "status": "route_review_required",
           "legacyRouteIds": [],
           "sourceIds": [],
-          "verified": false
+          "verified": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "minutes": null,
+          "evidence": "none"
         }
-      ]
+      ],
+      "feasibility": {
+        "score": null,
+        "reasons": [
+          {
+            "code": "CURRENT_ROUTE_EVIDENCE_MISSING",
+            "text": "لا توجد أدلة مسارات حديثة."
+          }
+        ]
+      }
     },
     {
       "id": "d3",
@@ -264,7 +325,11 @@
           "status": "route_review_required",
           "legacyRouteIds": [],
           "sourceIds": [],
-          "verified": false
+          "verified": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "minutes": null,
+          "evidence": "none"
         },
         {
           "id": "activity:b1c49bdfe931efca7aa9aab44b89694966e5222e4b3fc93bddbb9ab41aba2a9d",
@@ -284,7 +349,10 @@
           "sourceIds": [],
           "status": "manual_visit",
           "provenance": null,
-          "availabilityConfirmed": false
+          "availabilityConfirmed": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "bookingState": "unknown"
         },
         {
           "id": "transition:0864c754d3ed4048e3dcdced4f6c20f19a7d055c5473dd0a5eb74b630aea7694",
@@ -300,7 +368,11 @@
           "status": "route_review_required",
           "legacyRouteIds": [],
           "sourceIds": [],
-          "verified": false
+          "verified": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "minutes": null,
+          "evidence": "none"
         },
         {
           "id": "activity:36c46602bf7f62f817f3d28c8a39e95fdc9ec128c5494303666b9ad5e6b25e43",
@@ -320,7 +392,10 @@
           "sourceIds": [],
           "status": "imported_confirmation",
           "provenance": null,
-          "availabilityConfirmed": false
+          "availabilityConfirmed": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "bookingState": "confirmed"
         },
         {
           "id": "transition:24227ae5f73cbc56d74704686ccd4dbb0c01bc483e4e13b87afdd36677ef7cac",
@@ -336,9 +411,22 @@
           "status": "route_review_required",
           "legacyRouteIds": [],
           "sourceIds": [],
-          "verified": false
+          "verified": false,
+          "sourceRefs": [],
+          "verifiedAt": null,
+          "minutes": null,
+          "evidence": "none"
         }
-      ]
+      ],
+      "feasibility": {
+        "score": null,
+        "reasons": [
+          {
+            "code": "CURRENT_ROUTE_EVIDENCE_MISSING",
+            "text": "لا توجد أدلة مسارات حديثة."
+          }
+        ]
+      }
     }
   ],
   "bookings": [
