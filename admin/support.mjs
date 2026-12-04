@@ -1,0 +1,98 @@
+// Local fixture client. No credential persistence, external requests or HTML
+// interpolation. Every sensitive operation is authorized again by the API.
+const el=id=>document.getElementById(id);
+const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n};
+const labels={pending:'بانتظار الإسناد',active:'قيد المعالجة',closed:'مغلقة',revoked:'مسحوبة',expired:'منتهية',generation:'توليد الجدول',schedule:'الجدول',route:'التنقل',booking_status:'حالة الحجز',technical:'تقنية',other:'أخرى',normal:'عادية',high:'عالية',critical:'حرجة',review:'تحتاج تحققًا',TIME_OVERLAP:'تعارض زمني',OUTSIDE_WINDOW:'خارج النافذة الزمنية',ROUTE_REVIEW_REQUIRED:'مراجعة التنقل مطلوبة',AVAILABILITY_NOT_CONFIRMED:'التوفر غير مؤكد'};
+const label=x=>labels[x]??x;
+const time=x=>Number.isSafeInteger(x)?String(Math.floor(x/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0'):'—';
+let token='',profile=null,rows=[],selected=null,epoch=0,busy=false;
+const notice=t=>{el('notice').textContent=t};
+function clear(){
+ epoch++;token='';profile=null;rows=[];selected=null;busy=false;
+ el('token').value='';el('identity').textContent='';el('workspace').hidden=true;el('details').hidden=true;
+ for(const id of ['metrics','cases','details'])el(id).replaceChildren();
+}
+async function api(path,data){
+ const stamp=epoch;
+ if(!token||!path.startsWith('/support/'))throw Error('SESSION');
+ const r=await fetch(path,{method:data===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,...(data===undefined?{}:{'Content-Type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)}),cache:'no-store',credentials:'omit',redirect:'error'});
+ if(stamp!==epoch)throw Error('DISCARDED');
+ if(r.status===401){clear();throw Error('SESSION')}
+ if(!r.ok)throw Error('HTTP_'+r.status);
+ const result=await r.json();if(stamp!==epoch)throw Error('DISCARDED');return result;
+}
+const button=(text,fn)=>{const b=node('button',text);b.type='button';b.addEventListener('click',()=>run(fn));return b};
+async function run(fn){
+ if(busy)return;busy=true;const stamp=epoch;
+ try{await fn()}catch(e){if(e.message!=='DISCARDED')notice(e.message==='SESSION'?'انتهت الجلسة أو غير صالحة.':e.message==='HTTP_409'?'تغيرت الحالة أو إصدار الجدول. حدّث البيانات.':e.message==='HTTP_404'?'الطلب غير متاح أو غير مصرح به.':'تعذر إكمال العملية.')}
+ finally{if(stamp===epoch)busy=false}
+}
+function renderRows(){
+ const list=el('cases'),metrics=el('metrics');list.replaceChildren();metrics.replaceChildren();
+ for(const status of ['pending','active','closed','revoked','expired']){
+  const m=node('div',undefined,'metric');m.append(node('strong',rows.filter(x=>x.status===status).length),node('span',label(status)));metrics.append(m);
+ }
+ const filter=el('filter').value;
+ for(const c of rows.filter(x=>!filter||x.status===filter)){
+  const item=node('div',undefined,'case'),txt=node('div');
+  txt.append(node('strong',label(c.category)+' · '+label(c.status)),node('small',c.id),node('small','الأولوية: '+label(c.priority)));
+  item.append(txt,button('فتح الحالة',async()=>{await open(c.id)}));list.append(item);
+ }
+ if(!list.children.length)list.append(node('p','لا توجد حالات مطابقة.','muted'));
+}
+async function refresh(){
+ const r=await api('/support/cases');rows=r.cases;renderRows();el('workspace').hidden=false;
+}
+const role=r=>profile?.roles?.includes(r);
+async function open(id){
+ selected=id;const box=el('details');box.hidden=false;box.replaceChildren(node('p','تحميل الحالة…'));
+ const path='/support/cases/'+encodeURIComponent(id),c=await api(path);
+ box.replaceChildren(node('h2','تفاصيل الحالة'),node('p',label(c.category)+' · '+label(c.status)),node('p','رقم الحالة: '+c.id,'muted'));
+ if(role('support_dispatch')&&c.status==='pending'){
+  const input=node('input');input.placeholder='معرّف موظف الدعم';input.setAttribute('aria-label','معرّف موظف الدعم');
+  const priority=node('select');priority.setAttribute('aria-label','الأولوية');for(const v of ['normal','high']){const o=node('option',label(v));o.value=v;priority.append(o)}
+  box.append(input,priority,button('إسناد الحالة',async()=>{await api(path+'/assign',{staffId:input.value.trim(),priority:priority.value});await refresh();await open(id)}));
+ }
+ if(role('support')&&c.status==='active'&&c.staffId===profile.id){
+  box.append(button('عرض الجدول',async()=>{const s=await api(path+'/schedule');renderSchedule(box,s)}),
+   button('تحليل الإشكاليات',async()=>{const d=await api(path+'/diagnosis');renderDiagnosis(box,d,path,c.scopes.includes('propose_schedule'))}),
+   button('إغلاق الحالة',async()=>{if(!confirm('إغلاق الحالة ينهي صلاحية الاطلاع. هل تريد المتابعة؟'))return;await api(path+'/close',{});await refresh();await open(id)}));
+ }
+ if(role('traveler')&&c.ownerId===profile.id){
+  box.append(button('سجل الاطلاع',async()=>renderHistory(box,(await api(path+'/access-history')).events)));
+  if(['active','pending'].includes(c.status))box.append(button('سحب الصلاحية',async()=>{if(!confirm('هل تريد سحب صلاحية الدعم؟'))return;await api(path+'/revoke',{});await refresh();await open(id)}));
+ }
+}
+function output(box){
+ box.querySelector('.output')?.remove();const out=node('div',undefined,'output');box.append(out);return out;
+}
+function renderSchedule(box,s){
+ const out=output(box);out.append(node('h3','الجدول · الإصدار '+s.revision),node('p','عرض محدود؛ العناوين وأرقام الحجز محجوبة.','muted'));
+ for(const d of s.days){out.append(node('h3',d.date+' · '+d.zone));
+  for(const i of d.items){const line=node('div',undefined,'line');
+   if(i.kind==='transition')line.append(node('span','انتقال · '+i.mode+' · '+time(i.earliestDeparture)+' – '+time(i.arrivalDeadline)));
+   else line.append(node('strong',i.title),node('span',time(i.start)+' – '+time(i.start+i.duration)+(i.protected?' · محمي':'')));
+   out.append(line);
+  }
+ }
+}
+function renderDiagnosis(box,d,path,canPropose){
+ const out=output(box);out.append(node('h3','التشخيص · الإصدار '+d.revision),node('p','قواعد محلية؛ لا تأكيد حي للتوفر أو المسارات.','muted'));
+ out.append(node('p','حرجة: '+d.counts.critical+' · عالية: '+d.counts.high+' · تحتاج تحققًا: '+d.counts.review));
+ for(const f of d.findings){const line=node('div',undefined,'line '+(['critical','high','review'].includes(f.severity)?f.severity:'review'));line.append(node('strong',label(f.code)),node('span',f.dayAlias+' · '+label(f.severity)));out.append(line)}
+ if(d.findingsTruncated)out.append(node('p','بعض النتائج غير معروضة.','muted'));
+ if(canPropose)for(const x of d.candidates){
+  const line=node('div',undefined,'line');line.append(node('p','مرشح زمني: '+x.itemAlias+' → '+time(x.start)),button('إرسال مقترح للمسافر',async()=>{
+   if(!confirm('إرسال المقترح للمسافر للمراجعة، دون تطبيقه؟'))return;
+   const {status,requiresValidation,...intent}=x;await api(path+'/repairs',intent);notice('تم تسجيل المقترح؛ لم يتغير الجدول.');await open(selected);
+  }));out.append(line);
+ }
+}
+function renderHistory(box,events){
+ const out=output(box);out.append(node('h3','سجل الاطلاع'));for(const e of events)out.append(node('p',e.action+' · '+e.outcome+' · '+new Date(e.at).toLocaleString('ar'),'line'));
+ if(!events.length)out.append(node('p','لا توجد عمليات مسجلة.'));
+}
+el('connect').addEventListener('submit',e=>{e.preventDefault();const value=el('token').value.trim();clear();token=value;run(async()=>{try{profile=await api('/support/me');el('identity').textContent='الصلاحيات: '+profile.roles.join('، ');await refresh();notice('تم الاتصال.')}catch(e){clear();throw e}})});
+el('disconnect').addEventListener('click',()=>{clear();notice('تم مسح الجلسة من الواجهة فقط.')});
+el('refresh').addEventListener('click',()=>run(async()=>{await refresh();if(selected)await open(selected)}));
+el('filter').addEventListener('change',renderRows);
