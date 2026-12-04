@@ -1,3 +1,4 @@
+import {validateSourceRegistry} from '../server/research-source-coverage.mjs';
 import { mkdirSync,readFileSync,writeFileSync,renameSync,openSync,closeSync,unlinkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { newJourneyState,runJourney,journeySummary } from '../server/research-journey.mjs';
@@ -25,10 +26,14 @@ if(!['--new-live','--resume-live','--show'].includes(flag)||!/^[a-zA-Z0-9_-]{1,6
    if(flag==='--new-live'){
     const [destination,startDate,endDate,zone,basePlace,mode,hostList,...prefs]=args;
     if(!destination||!startDate||!endDate||!zone||!basePlace||!mode||!hostList)throw Object.assign(Error(usage),{code:'BAD_INPUT'});
-    const profile=prefs[0]==='--activity-profile'?JSON.parse(readFileSync(prefs[1],'utf8')):undefined;
-    const preferenceText=profile!==undefined?prefs.slice(2):prefs;
+    let options=[...prefs],sourceRegistry,profile;
+    while(['--activity-profile','--source-registry'].includes(options[0])){
+     const flag=options.shift(),file=options.shift();if(!file||flag==='--activity-profile'&&profile!==undefined||flag==='--source-registry'&&sourceRegistry!==undefined)throw Object.assign(Error('Invalid option'),{code:'BAD_INPUT'});
+     const value=JSON.parse(readFileSync(file,'utf8'));if(flag==='--activity-profile')profile=value;else sourceRegistry=validateSourceRegistry(value,destination);
+    }
+    const preferenceText=options;
     const input=validate({destination,startDate,endDate,...(profile!==undefined?{activityPreferences:profile}:{}),preferences:preferenceText.join(' ')||'تجارب محلية متنوعة',planning:{basePlace,zone,mode,start:540,end:1200}});
-    state=newJourneyState(input,hostList.split(','));
+    state=newJourneyState(input,hostList.split(','));if(sourceRegistry)state.sourceRegistry=sourceRegistry;
     // Exclusive create: do not overwrite an existing journey.
     writeFileSync(path,JSON.stringify(state),{flag:'wx',mode:0o600});
    }else state=JSON.parse(readFileSync(path,'utf8'));
