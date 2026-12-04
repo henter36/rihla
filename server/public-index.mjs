@@ -2,6 +2,7 @@
 // Storage and outbound search-hint permissions are distinct, fail closed.
 import {DatabaseSync} from 'node:sqlite';
 import {createPublicImages} from './public-images.mjs';
+import {diagnoseLibrary} from './library-quality.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdirSync,readFileSync} from 'node:fs';
 import {dirname,isAbsolute} from 'node:path';
@@ -257,8 +258,9 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
  }
  let images;
  try{images=createPublicImages({db,policy:imagePolicy,current,transaction,purge,itemRow,snapshot,excluded,audit})}catch(e){db.close();throw e}
+ const {coverageInTransaction,...imageOperations}=images;
  return {
-  ...images,
+  ...imageOperations,
   // Trusted server/operator principals only; no HTTP exposure in this slice.
   stageDraft(principal,raw){return stage(principal,raw,'manual')},
   stageRecommendationDraft(principal,raw){return stage(principal,raw,'recommendation')},
@@ -382,6 +384,27 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
   },
   // For a trusted planner that has resolved an exact licensed identity.
   // Unknown is not an assertion of safety or eligibility.
+  qualityReport(principal){
+   if(!libraryRole(principal,'library_editor')&&!libraryRole(principal,'library_approver'))throw fail('INDEX_REVIEW_FORBIDDEN');
+   const now=current();
+   return transaction(()=>{
+    purge(now);
+    const coverage=coverageInTransaction(now);
+    const rows=db.prepare('SELECT * FROM public_index_items ORDER BY id').all();
+    const items=rows.map(r=>{
+     const b=JSON.parse(r.body);
+     return {id:r.id,kind:r.kind,destination:r.destination,name:b.name,aliases:b.aliases??[],city:b.city,country:b.country,
+      parentIdentity:r.parent?(groupOf(r.parent)??r.parent):null,date:b.date,zone:b.zone,start:b.start,end:b.end,
+      canonicalId:groupOf(r.id),policyId:r.policy_id,expiresAt:r.expires_at,verified:verifiedBadge(r,now),excluded:excluded(r,now),imageCovered:coverage.displayableIds.has(r.id)};
+    });
+    const count=sql=>Number(db.prepare(sql).get().n);
+    const workflow={pendingDrafts:count('SELECT COUNT(*) AS n FROM public_index_drafts'),pendingIdentityLinks:count('SELECT COUNT(*) AS n FROM public_identity_requests'),pendingExclusions:count('SELECT COUNT(*) AS n FROM public_exclusion_requests'),pendingEvidence:count("SELECT COUNT(*) AS n FROM public_badge_evidence WHERE status='pending'"),pendingBadges:count("SELECT COUNT(*) AS n FROM public_index_badges WHERE status='pending'")};
+    const rejectionReasons=db.prepare("SELECT reason,COUNT(*) AS count FROM public_index_review_audit WHERE action='rejected' GROUP BY reason ORDER BY count DESC,reason").all();
+    // Only aggregate workflow counts and licensed public metadata leave the
+    // index, not evidence references, staff IDs, image URLs or private trips.
+    return diagnoseLibrary({now,items,policies:[...policies.values()].filter(p=>p.until>now).map(p=>({id:p.id,host:p.host,until:p.until})),imageCoverage:coverage.configured,workflow,rejectionReasons});
+   });
+  },
   recommendationEligibility(itemId){
    if(!publicId(itemId))throw fail('INDEX_EXCLUSION_INVALID');
    const n=current();
