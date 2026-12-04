@@ -67,3 +67,32 @@ test('exclusion and reinstatement via authenticated API do not delete source rec
  await h.req('approver','/library/exclusions/'+p.id+'/revoke',{});
  r=await h.req('editor','/library/quality');assert.equal(r.totals.excluded,0);assert.equal(r.totals.observations,1);
 });
+
+test('catalog filters, pagination and role scope include excluded licensed items without granting publication',async t=>{
+ const h=await setup(t);
+ const draft=await h.req('editor','/library/drafts',h.batch('other'),201);
+ await h.req('approver','/library/drafts/'+draft.id+'/decision',{decision:'approve',reason:'source_verified'});
+ const first=await h.req('editor','/library/catalog',{limit:1});
+ assert.equal(first.total,2);assert.equal(first.items.length,1);assert.equal(first.nextOffset,1);
+ const second=await h.req('editor','/library/catalog',{offset:1,limit:1});assert.equal(second.nextOffset,null);assert.notEqual(first.items[0].id,second.items[0].id);
+ assert.equal((await h.req('imageEditor','/library/catalog',{query:'MUSEUM',kind:'venue'})).items[0].id,h.itemId);
+ await h.req('auditor','/library/catalog',{},403);
+ await h.req('support','/library/catalog',{},404);
+ await h.req('editor','/library/catalog',{limit:101},400);
+ const e=await h.req('editor','/library/exclusions',{itemId:h.itemId,reason:'safety_review',until:'2027-01-05T00:00:00Z'},201);
+ await h.req('approver','/library/exclusions/'+e.id+'/decision',{decision:'approve',confirmScope:true});
+ const excluded=await h.req('editor','/library/catalog',{status:'excluded'});
+ assert.equal(excluded.items.length,1);assert.equal(excluded.items[0].id,h.itemId);assert.equal(excluded.availabilityConfirmed,false);
+ assert.equal((await h.req('editor','/library/catalog',{status:'eligible'})).total,1);
+});
+test('local admin assets are isolated, no credentials in markup and no unsafe DOM or persistent token storage',async t=>{
+ const h=await setup(t),base='http://127.0.0.1:'+h.server.address().port;
+ for(const path of ['/library-admin/','/library-admin/library.css','/library-admin/library.mjs']){
+  const r=await fetch(base+path);assert.equal(r.status,200);
+  assert.equal(r.headers.get('cache-control'),'no-store');assert.match(r.headers.get('content-security-policy'),/default-src 'none'/);
+  const content=await r.text();assert.ok(!content.includes(h.accounts.editor.token));assert.ok(!/innerHTML|localStorage|sessionStorage/.test(content));
+  if(path.endsWith('.mjs'))assert.doesNotThrow(()=>new Function(content));
+  if(path.endsWith('/'))assert.match(content,/dir="rtl"/);
+ }
+ const r=await fetch(base+'/library-admin/../library/catalog');assert.notEqual(r.status,200);
+});
