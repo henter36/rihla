@@ -87,8 +87,8 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
  // A short, bounded wait with jitter reduces starvation under competing
  // connections. Retry lock acquisition only: never replay a write callback.
  const sleeper=new Int32Array(new SharedArrayBuffer(4));
- db.exec('PRAGMA busy_timeout=150');
  function transaction(fn){
+  db.exec('PRAGMA busy_timeout=150');
   const deadline=performance.now()+10000;
   for(;;){
    try{db.exec('BEGIN IMMEDIATE');break}catch(e){
@@ -298,11 +298,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
    if(b.date<today||b.date===today&&b.end<=v.hour+':'+v.minute)throw fail('INDEX_RECOMMENDATION_SESSION_EXPIRED');
   }
  }
- function stage(principal,raw,origin){
-   if(!libraryRole(principal,'library_editor'))throw fail('INDEX_REVIEW_FORBIDDEN');
-   const now=current(),item=single(raw,now);
-   return transaction(()=>{
-    purge(now);
+ function stageInside(principal,raw,item,origin,now,pending){
     if(item.parent){const v=db.prepare("SELECT destination FROM public_index_items WHERE id=? AND kind='venue'").get(item.parent);if(!v||v.destination!==item.destination)throw fail('INDEX_VENUE_REFERENCE_REQUIRED')}
     if(origin==='recommendation'){
      checkRecommendationWrite(item,now);
@@ -312,16 +308,21 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     }
     // Both paths share the pending identity lock. No other editor's
     // draft body or identifier is returned.
-    for(const d of db.prepare('SELECT body FROM public_index_drafts').all()){
-     if(single(JSON.parse(d.body),now).id===item.id)return {status:'already_pending',published:false,itemId:item.id};
-    }
+    if(pending.has(item.id))return {status:'already_pending',published:false,itemId:item.id};
     if(Number(db.prepare('SELECT COUNT(*) AS n FROM public_index_drafts').get().n)>=MAX_DRAFTS)throw fail('INDEX_DRAFT_CAPACITY');
     const id=randomUUID(),expires=Math.min(item.expiresAt,now+7*DAY);
     db.prepare('INSERT INTO public_index_drafts VALUES(?,?,?,?,?,?,?,?)').run(id,principal.id,now,expires,item.p.id,item.p.fingerprint,item.parent,JSON.stringify(raw));
     if(origin==='recommendation')db.prepare('INSERT INTO public_recommendation_drafts(draft_id) VALUES(?)').run(id);
+    pending.add(item.id);
     audit(id,principal.id,'staged',origin==='recommendation'?'recommendation_review_pending':'source_review_pending',now);
     return {id,status:'pending',kind:item.kind,matches:matches(item),conflicts:draftConflicts(item),published:false,...(origin==='recommendation'?{intent:db.prepare('SELECT 1 FROM public_index_items WHERE id=?').get(item.id)?'update_existing':'new_item'}:{})};
-   });
+ }
+ function pendingIdentities(now){
+  return new Set(db.prepare('SELECT body FROM public_index_drafts').all().map(d=>single(JSON.parse(d.body),now).id));
+ }
+ function stage(principal,raw,origin){
+  if(!libraryRole(principal,'library_editor'))throw fail('INDEX_REVIEW_FORBIDDEN');
+  return transaction(()=>{const now=current();purge(now);const item=single(raw,now);return stageInside(principal,raw,item,origin,now,pendingIdentities(now))});
  }
  let images;
  try{images=createPublicImages({db,policy:imagePolicy,current,transaction,purge,itemRow,snapshot,excluded,audit})}catch(e){db.close();throw e}
@@ -330,6 +331,20 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
   ...imageOperations,
   // Trusted server/operator principals only; no HTTP exposure in this slice.
   stageDraft(principal,raw){return stage(principal,raw,'manual')},
+  // Bulk intake creates independent review drafts, never published records.
+  // Every row must validate; an invalid row rolls back the entire intake.
+  stageBatch(principal,raw){
+   if(!libraryRole(principal,'library_editor'))throw fail('INDEX_REVIEW_FORBIDDEN');
+   if(!only(raw,['version','venues','sessions'])||!Array.isArray(raw.venues)||!Array.isArray(raw.sessions)||raw.venues.length+raw.sessions.length<1||raw.venues.length+raw.sessions.length>50)throw fail('INDEX_BATCH_INVALID');
+   return transaction(()=>{
+    const now=current();purge(now);const items=validateBatch(raw,policies,now),pending=pendingIdentities(now);
+    const results=items.map((item,i)=>{
+     const one=item.kind==='venue'?{version:1,venues:[raw.venues[i]],sessions:[]}:{version:1,venues:[],sessions:[raw.sessions[i-raw.venues.length]]};
+     return {itemId:item.id,...stageInside(principal,one,item,'manual',now,pending)};
+    });
+    return {status:'batch_staged',submitted:items.length,staged:results.filter(r=>r.status==='pending').length,alreadyPending:results.filter(r=>r.status==='already_pending').length,items:results,published:false};
+   });
+  },
   stageRecommendationDraft(principal,raw){return stage(principal,raw,'recommendation')},
   proposeIdentityLink(principal,{leftId,rightId,basis}={}){
    if(!libraryRole(principal,'library_editor'))throw fail('INDEX_REVIEW_FORBIDDEN');

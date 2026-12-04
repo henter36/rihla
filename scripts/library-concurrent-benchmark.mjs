@@ -81,8 +81,8 @@ if(!isMainThread){
   assert.equal(approved.outcomes.filter(x=>x.code==='INDEX_DRAFT_UNAVAILABLE').length,7);
   assert.equal(db.listCatalog(editor).total,2001);
   const mixed=await phase('mixed');
-  assert.equal(mixed.outcomes.length,192);
   assert.equal(mixed.outcomes.filter(x=>x.status==='error').length,0,JSON.stringify(mixed.outcomes.filter(x=>x.status==='error')));
+  assert.equal(mixed.outcomes.length,192);
   assert.equal(mixed.outcomes.filter(x=>x.status==='approved').length,48);
   assert.equal(db.listCatalog(editor).total,2049);
   assert.equal(db.listDrafts(approver).length,0);

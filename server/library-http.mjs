@@ -58,6 +58,7 @@ export function createLibraryHandler({index,ledger,review,resolvePrincipal,bodyT
   evidenceoptions:[['itemId','kind'],(p,b)=>index.badgeEvidenceOptions(p,b)],
   catalog:[['query','destination','kind','status','offset','limit'],(p,b)=>index.listCatalog(p,b)],
   drafts:[['version','venues','sessions'],(p,b)=>index.stageDraft(p,b)],
+  batches:[['version','venues','sessions'],(p,b)=>index.stageBatch(p,b)],
   recommendations:[['publicId'],(p,b)=>review.stage(p,b.publicId)],
   identities:[['leftId','rightId','basis'],(p,b)=>index.proposeIdentityLink(p,b)],
   exclusions:[['itemId','reason','until'],(p,b)=>index.proposeExclusion(p,b)],
@@ -114,6 +115,7 @@ export function createLibraryHandler({index,ledger,review,resolvePrincipal,bodyT
    const c=e?.code??'';
    if(c==='LIBRARY_BODY_TOO_LARGE')return reply(res,413,{error:c},true);
    if(c==='LIBRARY_BODY_TIMEOUT')return reply(res,408,{error:c},true);
+   if(c==='INDEX_BUSY')return reply(res,503,{error:'LIBRARY_BUSY'});
    if(c==='LIBRARY_BODY_BUSY')return reply(res,429,{error:c},true);
    if(c==='LIBRARY_BODY_ABORTED')return;
    if(c==='LIBRARY_BODY_INVALID')return reply(res,400,{error:c},true);
