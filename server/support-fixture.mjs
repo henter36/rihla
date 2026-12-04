@@ -1,5 +1,6 @@
 // Isolated test fixture, never exposed as production server.
 import http from 'node:http';
+import {DatabaseSync} from 'node:sqlite';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {createServer} from './index.mjs';
 import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
@@ -71,6 +72,9 @@ export function createSupportFixture({clock=Date.now,route=async()=>({status:'pr
    return handler(req,res);
   });
   server.once('close',cleanup);
-  return {server,accounts,cleanup,inspectOwner(name,fn){const store=openOwnedStore(path,{ownerId:accounts[name].id});try{return fn(store)}finally{store.close()}},disable(name){const a=accounts[name];directory.get(a.id).enabled=false;sessions.disable(a.id)},removeRole(name){directory.get(accounts[name].id).roles=[]}};
+  return {server,accounts,cleanup,failApprovalAudit(enabled){
+   const db=new DatabaseSync(path);
+   try{db.exec(enabled?"CREATE TRIGGER IF NOT EXISTS fixture_fail_approval_audit BEFORE INSERT ON support_audit WHEN NEW.action='repair_applied' BEGIN SELECT RAISE(ABORT,'fixture failure'); END":"DROP TRIGGER IF EXISTS fixture_fail_approval_audit")}finally{db.close()}
+  },inspectOwner(name,fn){const store=openOwnedStore(path,{ownerId:accounts[name].id});try{return fn(store)}finally{store.close()}},disable(name){const a=accounts[name];directory.get(a.id).enabled=false;sessions.disable(a.id)},removeRole(name){directory.get(accounts[name].id).roles=[]}};
  }catch(e){cleanup();throw e}
 }
