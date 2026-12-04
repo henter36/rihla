@@ -85,6 +85,8 @@ const draftRoutes=[
 ];
 
 const collectionRoutes=[
+  [({req,u})=>req.method==='GET'&&u.pathname==='/me/preferences', ({send,store})=>send(200,store.getPreferences())],
+  [({req,u})=>req.method==='PUT'&&u.pathname==='/me/preferences', async ({req,send,store})=>send(200,store.replacePreferences(await body(req)))],
   [({req,u})=>req.method==='GET'&&u.pathname==='/me/trips', ({send,store,planningClock})=>send(200,travelerSummaries(store,{now:planningClock()}))],
   [({req,u})=>req.method==='GET'&&u.pathname==='/usage', async ({send,env})=>{
     return send(200,usageStatus(env));
@@ -337,6 +339,7 @@ function providerStatus(code) {
   return 502;
 }
 const prefixErrors=[
+  ['PREFERENCES_', 'راجع بيانات التفضيلات والإصدار؛ لم تتغير الرحلات القائمة'],
   ['ACTIVE_', 'تعذر إعادة التخطيط؛ راجع الوقت والموقع والإصدار والمواعيد المحمية'],
   ['LODGING_', 'راجع تواريخ المبيت والمواعيد والإصدار؛ لم ينفذ حجز لدى المزود'],
   ['BOOKING_', 'راجع مرجع الخدمة ومصدر التغيير والإصدار؛ لم ينفذ أي إجراء لدى المزود'],

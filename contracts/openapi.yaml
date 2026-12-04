@@ -3,7 +3,7 @@
 openapi: "3.1.0"
 info:
   title: "Rihla API contract"
-  version: "0.3.0"
+  version: "0.4.0"
   description: "مستخرج من الخادم الحالي (x-status: current) مع نقاط مقترحة للشاشات الجديدة (x-status: proposed). انظر contracts/README_ar.md."
 tags:
   - name: "traveler"
@@ -2809,10 +2809,10 @@ paths:
         - "traveler"
       summary: "تفضيلات السفر"
       operationId: "readPreferences"
-      x-status: "proposed"
+      x-status: "current"
       x-review-state: "accepted_with_changes"
       x-review-document: "REVIEW_ar.md"
-      x-source: "-"
+      x-source: "server/index.mjs"
       x-examples: "examples/proposed/preferences.json"
       security:
         - devToken: []
@@ -2822,16 +2822,16 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Preferences"
+                {"$ref":"#/components/schemas/Preferences"}
     put:
       tags:
         - "traveler"
       summary: "استبدال كامل للتفضيلات بالإصدار الحالي؛ لا تغيير لرحلة قائمة"
       operationId: "updatePreferences"
-      x-status: "proposed"
+      x-status: "current"
       x-review-state: "accepted_with_changes"
       x-review-document: "REVIEW_ar.md"
-      x-source: "-"
+      x-source: "server/index.mjs"
       security:
         - devToken: []
       requestBody:
@@ -2846,7 +2846,7 @@ paths:
           content:
             "application/json":
               schema:
-                $ref: "#/components/schemas/Preferences"
+                {"$ref":"#/components/schemas/Preferences"}
         "409":
           description: "نسخة قديمة"
   "/me/booking-inbox":
@@ -3223,7 +3223,7 @@ components:
           maxItems: 3
           items:
             $ref: "#/components/schemas/PartnerOffer"
-    Preferences: {"type":"object","properties":{"revision":{"type":"integer"},"pace":{"anyOf":[{"enum":["relaxed","moderate","intense"]},{"type":"null"}]},"maxWalkKm":{"anyOf":[{"type":"number","minimum":0},{"type":"null"}]},"travelers":{"anyOf":[{"type":"object","properties":{"adults":{"type":"integer","minimum":1},"children":{"type":"integer","minimum":0}},"required":["adults","children"]},{"type":"null"}]},"spendLevel":{"anyOf":[{"enum":["budget","moderate","premium"]},{"type":"null"}]},"interests":{"type":"array","items":{"enum":["nature","culture","history","art","family","shopping","food","workshops","markets","local_experiences","sport"]}},"halalOnly":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"prayerAware":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"excludedPlaceIds":{"type":"array","items":{"type":"string"}}},"required":["revision","pace","maxWalkKm","travelers","spendLevel","interests","halalOnly","prayerAware","excludedPlaceIds"]}
+    Preferences: {"type":"object","properties":{"revision":{"type":"integer","minimum":0},"pace":{"anyOf":[{"enum":["relaxed","moderate","intense"]},{"type":"null"}]},"maxWalkKm":{"anyOf":[{"type":"number","minimum":0},{"type":"null"}]},"travelers":{"anyOf":[{"type":"object","properties":{"adults":{"type":"integer","minimum":1},"children":{"type":"integer","minimum":0}},"required":["adults","children"]},{"type":"null"}]},"spendLevel":{"anyOf":[{"enum":["budget","moderate","premium"]},{"type":"null"}]},"interests":{"type":"array","items":{"enum":["nature","culture","history","art","family","shopping","food","workshops","markets","local_experiences","sport"]},"uniqueItems":true},"halalOnly":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"prayerAware":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"excludedPlaceIds":{"type":"array","items":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,256}$"},"maxItems":100,"uniqueItems":true}},"required":["revision","pace","maxWalkKm","travelers","spendLevel","interests","halalOnly","prayerAware","excludedPlaceIds"],"additionalProperties":false}
     BookingInbox: {"type":"object","properties":{"address":{"anyOf":[{"type":"string","format":"email"},{"type":"null"}]},"verifiedSenders":{"type":"integer"},"status":{"enum":["not_configured","ready"]},"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"receivedAt":{"type":"string","format":"date-time"},"kind":{"enum":["lodging","flight","activity","transport","other"]},"summary":{"type":"string"},"status":{"enum":["pending_link","linked","dismissed","unparsed"]},"sourceRef":{"type":"string"},"suggestedMatch":{"anyOf":[{"type":"object","properties":{"tripId":{"type":"string"},"dayId":{"anyOf":[{"type":"string"},{"type":"null"}]},"activityId":{"anyOf":[{"type":"string"},{"type":"null"}]},"confidence":{"type":"number","minimum":0,"maximum":1}},"required":["tripId","dayId","activityId","confidence"]},{"type":"null"}]}},"required":["id","receivedAt","kind","summary","status","sourceRef"]}}},"required":["address","verifiedSenders","status","items"]}
     AdminMetrics: {"type":"object","properties":{"range":{"enum":["1d","7d","30d"]},"generatedAt":{"type":"string","format":"date-time"},"metrics":{"type":"object","properties":{"errorsPer100Stops":{"anyOf":[{"type":"object","properties":{"value":{"type":"number"},"target":{"anyOf":[{"type":"number"},{"type":"null"}]},"sampleSize":{"type":"integer","minimum":1},"source":{"type":"string"},"windowStart":{"type":"string","format":"date-time"},"windowEnd":{"type":"string","format":"date-time"}},"required":["value","target","sampleSize","source","windowStart","windowEnd"]},{"type":"null"}]},"costPerPlanSar":{"anyOf":[{"type":"object","properties":{"value":{"type":"number"},"target":{"anyOf":[{"type":"number"},{"type":"null"}]},"sampleSize":{"type":"integer","minimum":1},"source":{"type":"string"},"windowStart":{"type":"string","format":"date-time"},"windowEnd":{"type":"string","format":"date-time"}},"required":["value","target","sampleSize","source","windowStart","windowEnd"]},{"type":"null"}]},"bookingExtractionAccuracy":{"anyOf":[{"type":"object","properties":{"value":{"type":"number"},"target":{"anyOf":[{"type":"number"},{"type":"null"}]},"sampleSize":{"type":"integer","minimum":1},"source":{"type":"string"},"windowStart":{"type":"string","format":"date-time"},"windowEnd":{"type":"string","format":"date-time"}},"required":["value","target","sampleSize","source","windowStart","windowEnd"]},{"type":"null"}]},"tripsUsingNowPct":{"anyOf":[{"type":"object","properties":{"value":{"type":"number"},"target":{"anyOf":[{"type":"number"},{"type":"null"}]},"sampleSize":{"type":"integer","minimum":1},"source":{"type":"string"},"windowStart":{"type":"string","format":"date-time"},"windowEnd":{"type":"string","format":"date-time"}},"required":["value","target","sampleSize","source","windowStart","windowEnd"]},{"type":"null"}]}},"required":["errorsPer100Stops","costPerPlanSar","bookingExtractionAccuracy","tripsUsingNowPct"]},"alerts":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string"},"severity":{"enum":["info","warning","danger"]},"text":{"type":"string"},"source":{"type":"string"},"checkedAt":{"type":"string","format":"date-time"}},"required":["kind","severity","text","source","checkedAt"]}}},"required":["range","generatedAt","metrics","alerts"]}
     # Current response schemas: JSON flow style is valid YAML 1.2 / OpenAPI 3.1.
