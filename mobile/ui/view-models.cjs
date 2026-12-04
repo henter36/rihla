@@ -90,7 +90,8 @@ function tripsView({trips,actions,today}){
 }
 
 const dayUnit=n=>(n===null?'':f.arabicCount(n,{zero:'يوم',one:'يوم',two:'يومان',few:()=>'أيام',many:()=>'يومًا'}));
-const CHECK_GROUPS=[['this_week','هذا الأسبوع'],['three_days_before','قبل السفر بـ 3 أيام'],['travel_day','يوم السفر']];
+// before_trip (contract 0.3): items for a trip more than 7 days away.
+const CHECK_GROUPS=[['before_trip','قبل السفر'],['this_week','هذا الأسبوع'],['three_days_before','قبل السفر بـ 3 أيام'],['travel_day','يوم السفر']];
 function nowView({now,trip}){
  if(!now||now.phase==='none'||now.phase==='planning')return {mode:'idle',title:'لا رحلة قريبة',hint:'ابدأ رحلة من «رحلاتي» وستظهر هنا قائمة التجهيز.'};
  if(now.phase==='before'){
