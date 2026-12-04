@@ -245,3 +245,18 @@ test('general owner approval of support handoff records the same result and prev
  await h.req('owner',general+'/route-approve',{reviewId:review.reviewId},409);
  assert.equal(h.inspectOwner('owner',s=>s.get(h.a.owner.tripId)).revision,2);
 });
+
+test('approval audit failure rolls back general trip write and support result together',async t=>{
+ const h=await setup(t),p=await open(h),r=await handoffRepair(h,p);
+ const pending=(await h.req('owner',p+'/repairs')).repairs[0];
+ const general='/trips/'+h.a.owner.tripId+'/proposals/'+pending.proposalId;
+ const review=await h.req('owner',general+'/route-review',await routeSelection(h,{review:general+'/route-review'}));
+ h.failApprovalAudit(true);
+ await h.req('owner',general+'/route-approve',{reviewId:review.reviewId},500);
+ assert.equal(h.inspectOwner('owner',s=>s.get(h.a.owner.tripId)).revision,1);
+ assert.equal((await h.req('staff',p+'/repair-progress')).counts.applied,0);
+ h.failApprovalAudit(false);
+ await h.req('owner',general+'/route-approve',{reviewId:review.reviewId});
+ assert.equal(h.inspectOwner('owner',s=>s.get(h.a.owner.tripId)).revision,2);
+ assert.equal((await h.req('staff',p+'/repair-progress')).counts.applied,1);
+});
