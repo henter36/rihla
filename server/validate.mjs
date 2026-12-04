@@ -1,3 +1,4 @@
+import {tripMetadata} from './trip-metadata.mjs';
 import { normalizeActivityPreferences } from './research-activity-preferences.mjs';
 export function assert(ok,message='بيانات غير صالحة'){if(!ok)throw Object.assign(new Error(message),{status:400});}
 export const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -22,7 +23,7 @@ export function newTrip(b,id) {
   assert(new Set(activityIds).size===activityIds.length,'معرف نشاط مكرر');
   assert(!b.routes||b.routes.length===0,'لا يمكن اعتماد مسارات من العميل');
   assert(b.destination===undefined||str(b.destination,200),'وجهة غير صالحة');
-  const trip={id,revision:1,days,routes:[]};
+  const trip={id,revision:1,days,routes:[],...tripMetadata(b)};
   if (b.destination!==undefined) {
     trip.destination=b.destination.trim();
   }

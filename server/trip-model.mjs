@@ -1,3 +1,4 @@
+import {tripMetadata} from './trip-metadata.mjs';
 // Versioned private-trip record and read model; extend, never replace the core.
 import {createHash} from 'node:crypto';
 import {validateLodgingPlan} from './lodging-plan.mjs';
@@ -17,6 +18,7 @@ export function validateCoreTrip(t){
  if(t.destination!==undefined&&!str(t.destination,200)){
   throw fail('TRIP_DESTINATION_INVALID');
  }
+ tripMetadata(t);
  const days=new Set(),activities=new Set();let previous='';
  for(const d of t.days){
   if(!obj(d)||!str(d.id)||days.has(d.id)||!date(d.date)||d.date<=previous||!str(d.zone)||!str(d.startPlace)||!str(d.endPlace)||!modes.includes(d.mode)||!int(d.start,0,1440)||!int(d.end,d.start,1440)||!Array.isArray(d.activities)||d.activities.length>1000)throw fail('TRIP_DAY_INVALID');
