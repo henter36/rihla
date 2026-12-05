@@ -48,10 +48,11 @@ test('live: Trips, Now and the day program render from the real endpoints', asyn
   assert.doesNotMatch(JSON.stringify([tv, nv, dv]), /\d{4}-\d{2}-\d{2}/);
 });
 
-test('live: unimplemented endpoints surface a 404 status, bad token an Arabic 401', async t => {
+test('live: unserved paths surface a 404 status, bad token an Arabic 401', async t => {
   const base = await boot(t, () => Date.now());
   const src = api.createApiSource({base, token});
-  await assert.rejects(src.get('/me/preferences'), e => e.status === 404 || e.status === 405);
+  // A path no contract version serves: independent of which proposed endpoints core has shipped.
+  await assert.rejects(src.get('/me/never-served-by-contract'), e => e.status === 404 || e.status === 405);
   await assert.rejects(api.createApiSource({base, token: 'wrong-token-0123456789abcd'}).get('/me/trips'), e => e.status === 401 && /[؀-ۿ]/.test(e.message));
 });
 

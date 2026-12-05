@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رِحلة | لوحة الإدارة</title><link rel="stylesheet" href="./console.css"><script type="module" src="./console.mjs"></script></head>
+<body>
+<div class="layout">
+ <nav class="side" aria-label="أقسام الإدارة">
+  <div class="brand">رِحلة <span>الإدارة</span></div>
+  <ul id="sections"></ul>
+  <div id="who" class="who" hidden></div>
+ </nav>
+ <main class="main">
+  <section id="login" class="card login" aria-labelledby="login-title">
+   <h1 id="login-title">دخول الموظفين</h1>
+   <p class="muted">بيئة تطوير محلية: أدخل رمز جلسة الموظف المؤقت. الدخول بحساب وكلمة مرور يأتي مع تفعيل مصادقة الإنتاج.</p>
+   <form id="login-form"><label for="token">رمز الجلسة</label>
+    <div class="row"><input id="token" type="password" autocomplete="off" spellcheck="false" required minlength="64" maxlength="64"><button type="submit">دخول</button></div>
+   </form>
+   <p id="login-note" role="status" aria-live="polite"></p>
+  </section>
+
+  <section id="workspace" hidden>
+   <div class="head"><div><h1 id="title">نظرة عامة</h1><p id="subtitle" class="muted"></p></div><div class="row"><button id="refresh" type="button">تحديث</button><button id="logout" type="button" class="quiet">خروج</button></div></div>
+   <p id="notice" role="status" aria-live="polite"></p>
+   <section aria-label="المؤشرات" id="metrics" class="grid"></section>
+   <div class="split">
+    <section class="card grow" aria-labelledby="queue-title">
+     <div class="card-head"><h2 id="queue-title">قائمة المراجعة</h2><span id="queue-count" class="muted"></span></div>
+     <div class="table-wrap"><table><thead><tr><th scope="col">العنصر</th><th scope="col">القسم</th><th scope="col">قدّمه</th><th scope="col">الوقت</th><th scope="col"><span class="sr">إجراء</span></th></tr></thead><tbody id="queue"></tbody></table></div>
+     <p id="queue-empty" class="muted" hidden>لا عناصر بانتظار المراجعة.</p>
+     <p class="hint">الاعتماد يتطلب شخصًا غير مقدّم التغيير، ويُفرض ذلك من الخادم.</p>
+    </section>
+    <section class="card side-card" aria-labelledby="alerts-title"><h2 id="alerts-title">تنبيهات التشغيل</h2><div id="alerts"></div></section>
+   </div>
+  </section>
+ </main>
+</div>
+</body></html>
