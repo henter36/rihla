@@ -19,7 +19,7 @@ test('approved explicit station IDs return in next review; preview alone never p
   db.create(initial);
   const review=createRouteReviews({clock:()=>now,listConfirmedPlaces:db.listConfirmedPlaces,route:async()=>({status:'provider_response',source:'Google Maps',durationMinutes:10})});
   const p=proposal(initial),t=review.template(initial,p);
-  assertCurrentResponse('tripProposalRouteTemplate',200,t);
+  assertCurrentResponse('proposalRouteTemplate',200,t);
   const result=await review.review(initial,'p1',p,choose(t),{env:{}});
   assert.equal(result.canApprove,true);
   assert.deepEqual(db.listConfirmedPlaces(initial.id),[]);
