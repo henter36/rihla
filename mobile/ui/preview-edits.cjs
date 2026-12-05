@@ -65,12 +65,16 @@ function preview(model, body) {
   return {change: {kind: 'move', activityId: item.activityId, from, to: {dayId: target.id, start, duration: item.duration}, provenance: 'existing_activity'}, affected: [...new Set([day.id, target.id])]};
 }
 
-function template(next, tripId) {
+// saved: {'dayId|stopId': {placeId, at}} from earlier approved reviews (#127); IDs only, keyed by stop, never by name.
+function template(next, tripId, saved = {}) {
   return {
     tripId, baseRevision: next.revision, fingerprint: `preview-${next.revision}`, canApprove: false,
     days: next.days.map(d => ({
       dayId: d.id, date: d.date, zone: d.zone,
-      stops: [{id: '$start', label: d.startPlace}, ...d.items.filter(isStop).map(i => ({id: i.id, label: i.place})), {id: '$end', label: d.endPlace}].map(s => ({...s, placeId: '', confirmed: false})),
+      stops: [{id: '$start', label: d.startPlace}, ...d.items.filter(isStop).map(i => ({id: i.id, label: i.place})), {id: '$end', label: d.endPlace}].map(s => {
+        const k = saved[`${d.id}|${s.id}`];
+        return {...s, placeId: '', confirmed: false, savedPlaceId: k?.placeId ?? null, savedAt: k?.at ?? null};
+      }),
       legs: d.items.filter(i => i.kind === 'transition').map(t => ({transitionId: t.id, from: t.fromItemId, to: t.toItemId, departure: t.earliestDeparture, deadline: t.arrivalDeadline, mode: 'walk'})),
     })),
   };
@@ -94,4 +98,12 @@ function review(selection, tpl) {
   return {status: 'route_review_ready', canApprove: true, reviewId: `preview-review-${tpl.baseRevision}`, expiresAt: new Date(Date.now() + 600000).toISOString(), requests: legs.length, legs, note: 'مراجعة تجريبية في المعاينة؛ لا طلبات للمزود.'};
 }
 
-module.exports = {preview, apply, template, places, review, NOTE};
+// After route-approve: keep the IDs the traveler chose in the approved selection.
+function remember(saved, selection) {
+  const at = new Date().toISOString();
+  const out = {...saved};
+  for (const d of selection.days) for (const s of d.stops) if (s.confirmed && s.placeId) out[`${d.dayId}|${s.id}`] = {placeId: s.placeId, at};
+  return out;
+}
+
+module.exports = {preview, apply, template, places, review, remember, NOTE};
