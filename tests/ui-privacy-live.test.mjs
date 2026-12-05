@@ -1,0 +1,39 @@
+// End-to-end: the session fixture's real privacy endpoints (#130) through the UI's live
+// source and the privacy screen model (#121).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {createOwnedSessionFixture} from '../server/owned-session-fixture.mjs';
+import api from '../mobile/ui/api-source.cjs';
+import pv from '../mobile/ui/privacy-model.cjs';
+
+test('live: privacy summary, request receipt and duplicate refusal render as the screen shows them', async t => {
+  const fixture = createOwnedSessionFixture();
+  fixture.server.listen(0, '127.0.0.1'); await once(fixture.server, 'listening');
+  t.after(() => new Promise(r => fixture.server.close(r)));
+  const base = `http://127.0.0.1:${fixture.server.address().port}`;
+  const [a, b] = fixture.accounts;
+  const src = api.createApiSource({base, token: a.token});
+
+  const first = pv.privacyView(await src.get('/me/privacy'));
+  assert.equal(first.available, true);
+  assert.match(first.storage.location, /اختبار/);
+  assert.equal(first.noIntegrations, 'لا تكاملات مفعّلة.', 'no revoke button, so the unimplemented revoke route is never called');
+  assert.deepEqual([first.canExport, first.canDelete, first.requests.length], [true, true, 0]);
+
+  // The screen always sends confirm:true (AppShell sendPrivacy).
+  const after = pv.privacyView(await src.post('/me/privacy/requests', {kind: 'delete', confirm: true}));
+  assert.deepEqual([after.canDelete, after.canExport], [false, true]);
+  assert.deepEqual([after.requests[0].title, after.requests[0].status.label], ['حذف بياناتي', 'استُلم']);
+  assert.match(pv.confirmation({kind: 'delete'}, after).body, /استلام الطلب لا يعني تنفيذ الحذف/);
+
+  await assert.rejects(src.post('/me/privacy/requests', {kind: 'delete', confirm: true}), e => {
+    assert.equal(e.status, 409);
+    assert.match(pv.privacyError(e), /طلب مفتوح/);
+    return true;
+  });
+
+  // Another account sees none of it.
+  const other = pv.privacyView(await api.createApiSource({base, token: b.token}).get('/me/privacy'));
+  assert.equal(other.requests.length, 0);
+});
