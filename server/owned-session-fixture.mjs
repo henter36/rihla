@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {openOwnedStore} from './owned-store.mjs';
 import {openSessions} from './account-sessions.mjs';
 import {createServer} from './index.mjs';
+import {createSessionScope} from './session-scope.mjs';
 
 function reply(res,status,error){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
@@ -30,12 +31,13 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
    try{
     // An internal credential is distinct from every user session.
     const internalToken=randomBytes(32).toString('hex');
-    const inner=createServer({store,token:internalToken,env:Object.freeze({}),planningClock,
+    const scope=createSessionScope({resolve:sessions.resolve,ownerId:id});
+    const inner=createServer({store:scope.guardStore(store),requestAuthorized:scope.authorized,token:internalToken,env:Object.freeze({}),planningClock,
      ...(generationResearcher?{generationResearcher}:{}),
      fetcher:async()=>{throw Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
     const listener=inner.listeners('request')[0];
     if(typeof listener!=='function')throw Error('OWNED_SESSION_HANDLER_MISSING');
-    accounts.set(id,{store,internalToken,listener});credentials.push({id,...credential});
+    accounts.set(id,{store,internalToken,listener,scope});credentials.push({id,...credential});
    }catch(e){store.close();throw e}
   }
   const server=http.createServer((req,res)=>{
@@ -57,10 +59,14 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     // Route only by authenticated session. No client-supplied owner ID
     // is used. The downstream legacy adapter sees its private credential.
     req.headers.authorization='Bearer '+account.internalToken;
-    return account.listener(req,res);
+    return account.scope.run(token,()=>account.listener(req,res));
    }catch{return reply(res,503,'SESSION_UNAVAILABLE')}
   });
   server.once('close',cleanup);
-  return {server,accounts:credentials,cleanup};
+  return {server,accounts:credentials,cleanup,inspectOwner(id,fn){
+   const account=accounts.get(id);
+   if(!account){throw Error('FIXTURE_ACCOUNT_UNKNOWN')}
+   return fn(account.store);
+  }};
  }catch(e){cleanup();throw e}
 }
