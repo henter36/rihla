@@ -10,14 +10,16 @@ import AccountScreen from './screens/AccountScreen';
 import DayScreen from './screens/DayScreen';
 import ActivityScreen from './screens/ActivityScreen';
 import PreferenceEditor from './screens/PreferenceEditor';
+import AddActivitySheet from './screens/AddActivitySheet';
 const {color:c}=require('./tokens.cjs');
 const nav=require('./nav-policy.cjs');
 const vm=require('./view-models.cjs');
 const dm=require('./day-model.cjs');
 const am=require('./activity-model.cjs');
 const pm=require('./prefs-model.cjs');
+const plm=require('./placement-model.cjs');
 
-export default function AppShell({source,today,name,onExit}){
+export default function AppShell({source,today,name,onExit,sampleCandidate}){
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
  const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(null),[note,setNote]=useState('');
  const [program,setProgram]=useState(null);// {tripId,title,model,dayId,visit}
@@ -59,6 +61,20 @@ export default function AppShell({source,today,name,onExit}){
   account:vm.accountView({preferences:data.preferences,inbox:data.inbox}),
  },[data,today]);
 
+ const [placing,setPlacing]=useState(null);// {candidate,result,busy,error}
+ const openPlacement=()=>{
+  if(!sampleCandidate){setNote('اختيار النشاط يأتي من الاكتشاف والمكتبة؛ متاح في المعاينة الآن.');return}
+  const body={baseRevision:program.model.revision,candidate:sampleCandidate};
+  source.post(`/trips/${program.tripId}/placement-options`,body)
+   .then(result=>setPlacing({candidate:sampleCandidate,result,busy:false,error:null}))
+   .catch(e=>setNote(e.status===404||e.status===405?'اقتراح أفضل موعد غير متاح من الخادم بعد.':(e.message||'تعذر حساب المواعيد')));
+ };
+ const approvePlacement=optionId=>{
+  setPlacing(p=>({...p,busy:true,error:null}));
+  source.post(`/trips/${program.tripId}/placement-options/${optionId}/propose`,{baseRevision:program.model.revision})
+   .then(()=>{setPlacing(null);setNote('أُنشئ اقتراح تعديل؛ يظهر في برنامجك بعد اعتماده.')})
+   .catch(e=>setPlacing(p=>({...p,busy:false,error:e.status===409?'تغيّر البرنامج منذ حساب الخيارات؛ أعد المحاولة.':'تعذر إنشاء الاقتراح.'})));
+ };
  const [editing,setEditing]=useState(null);// {editor,saving,error}
  // One save path for toggles and editors: full profile, CAS on revision (contract Preferences).
  const savePreference=async(field,value)=>{
@@ -109,17 +125,19 @@ export default function AppShell({source,today,name,onExit}){
   {(source.preview||onExit)&&<View style={s.preview}><Txt style={s.previewText}>{source.preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي'}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={onExit} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
   {note!==''&&<View style={{padding:12}}><Banner tone="info" text={note}/></View>}
   <View style={{flex:1}}>
-   {dest==='trips'&&program?.visit&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})}
+   {dest==='trips'&&program&&placing&&<AddActivitySheet view={plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
+     onApprove={approvePlacement} onCancel={()=>setPlacing(null)}/>}
+   {dest==='trips'&&program?.visit&&!placing&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})}
      onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={a=>soon(a.label)} onError={setNote}/>}
-   {dest==='trips'&&program&&!program.visit&&<DayScreen view={dm.dayProgramView({model:program.model,dayId:program.dayId,today})} tripTitle={program.title}
-     onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={()=>soon('إضافة نشاط')}/>}
+   {dest==='trips'&&program&&!program.visit&&!placing&&<DayScreen view={dm.dayProgramView({model:program.model,dayId:program.dayId,today})} tripTitle={program.title}
+     onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={openPlacement}/>}
    {dest==='trips'&&!program&&<TripsScreen view={views.trips} onOpenTrip={id=>openProgram(id)} onAction={a=>soon(a.cta??'الحجز')} onStart={()=>soon('بدء رحلة')} onOpenOther={()=>soon('فتح الرحلة')}/>}
    {dest==='now'&&<NowScreen view={views.now} onGo={()=>soon('الاتجاهات')}/>}
    {dest==='account'&&editing&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
      saving={editing.saving} error={editing.error} onSave={saveEditor} onCancel={()=>setEditing(null)}/>}
    {dest==='account'&&!editing&&<AccountScreen view={views.account} name={name} error={error} onToggle={toggle} onOpen={openEditor}
      onCopyAddress={a=>Clipboard.setStringAsync(a).then(()=>setNote('نُسخ العنوان')).catch(()=>setError('تعذر النسخ'))}/>}
-   {nav.showsAssistant(dest)&&!program?.visit&&<AssistantFab onPress={()=>soon('المساعد')}/>}
+   {nav.showsAssistant(dest)&&!program?.visit&&!placing&&<AssistantFab onPress={()=>soon('المساعد')}/>}
   </View>
   <TabBar active={dest} onSelect={d=>{setNote('');setDest(d)}} badge={phase==='during'?null:views.trips.badge} live={nav.isLive(phase)}/>
  </SafeAreaView>;

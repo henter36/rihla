@@ -2772,6 +2772,84 @@ paths:
             "application/json":
               schema:
                 {"$ref":"#/components/schemas/NowView"}
+  "/trips/{tripId}/placement-options":
+    post:
+      tags:
+        - "traveler"
+      summary: "أفضل مواعيد لإضافة نشاط مع أثر كل خيار (issue #67 C8)"
+      operationId: "listPlacementOptions"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/placement-options.json"
+      x-notes: "قراءة فقط: لا يغيّر الرحلة. الحل بخوارزمية جدولة (OR-Tools)؛ النموذج اللغوي يشرح فقط. المثبّت والمؤكد لا يُحذف أبدًا."
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/PlacementRequest"
+      responses:
+        "200":
+          description: "خيارات مرتبة، أو سبب الاستحالة"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/PlacementOptions"
+        "404":
+          description: "رحلة غير موجودة"
+        "409":
+          description: "baseRevision قديم"
+  "/trips/{tripId}/placement-options/{optionId}/propose":
+    post:
+      tags:
+        - "traveler"
+      summary: "تحويل خيار إلى اقتراح تعديل يمر بالاعتماد القائم (proposals)"
+      operationId: "proposePlacement"
+      x-status: "proposed"
+      x-source: "-"
+      x-notes: "يعيد اقتراحًا بنفس شكل POST /trips/{tripId}/proposals؛ الأثر المنفذ يطابق impact حرفيًا."
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "optionId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              required:
+                - "baseRevision"
+              additionalProperties: false
+              properties:
+                baseRevision:
+                  type: "integer"
+      responses:
+        "201":
+          description: "أُنشئ الاقتراح (نفس شكل createProposal)"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","required":["id","baseRevision","next","issues"],"properties":{"id":{"type":"string"},"baseRevision":{"type":"integer"},"next":{"$ref":"#/components/schemas/Trip"},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}},"affected":{"type":"array","items":{"type":"string"}},"requiresRouteReview":{"type":"boolean"}}}
+        "409":
+          description: "الخيار لم يعد صالحًا أو نسخة قديمة"
   "/trips/{tripId}/activities/{activityId}/offers":
     get:
       tags:
@@ -3206,6 +3284,141 @@ components:
     TripActions: {"type":"object","required":["tripId","revision","items"],"properties":{"tripId":{"type":"string"},"revision":{"type":"integer"},"items":{"type":"array","items":{"$ref":"#/components/schemas/ActionItem"}}}}
     NowView: {"type":"object","properties":{"tripId":{"type":"string"},"revision":{"type":"integer"},"phase":{"$ref":"#/components/schemas/TripPhase"},"generatedAt":{"type":"string","format":"date-time"},"before":{"type":"object","properties":{"daysUntil":{"type":"integer"},"departure":{"anyOf":[{"type":"object","properties":{"date":{"type":"string","format":"date"},"minute":{"type":"integer","minimum":0,"maximum":1440},"source":{"const":"linked_confirmation"}},"required":["date","minute","source"]},{"type":"null"}]},"checklist":{"type":"array","items":{"type":"object","properties":{"group":{"enum":["before_trip","this_week","three_days_before","travel_day"],"description":"before_trip عند أكثر من 7 أيام؛ this_week عند 4–7 أيام؛ three_days_before عند 1–3 أيام. مجموعات تجهيز عامة لا استعجال مثبت."},"id":{"type":"string"},"title":{"type":"string"},"done":{"type":"boolean"},"target":{"type":"object"}},"required":["group","id","title","done"]}}},"required":["daysUntil","departure","checklist"]},"during":{"type":"object","properties":{"dayId":{"type":"string"},"current":{"anyOf":[{"type":"object","properties":{"activityId":{"type":"string"},"title":{"type":"string"},"startMinute":{"type":"integer","minimum":0,"maximum":1440},"endMinute":{"type":"integer","minimum":0,"maximum":1440}},"required":["activityId","title"]},{"type":"null"}]},"next":{"anyOf":[{"type":"object","properties":{"activityId":{"type":"string"},"title":{"type":"string"},"startMinute":{"type":"integer","minimum":0,"maximum":1440},"endMinute":{"type":"integer","minimum":0,"maximum":1440}},"required":["activityId","title"]},{"type":"null"}]},"leaveAtMinute":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]},"leaveAtBasis":{"anyOf":[{"type":"string"},{"type":"null"}]},"routeEvidence":{"anyOf":[{"type":"object","properties":{"source":{"type":"string"},"checkedAt":{"type":"string","format":"date-time"},"expiresAt":{"type":"string","format":"date-time"},"durationMinutes":{"type":"integer"},"bufferMinutes":{"type":"integer"}},"required":["source","checkedAt","expiresAt","durationMinutes","bufferMinutes"]},{"type":"null"}]},"suggestion":{"anyOf":[{"type":"object","properties":{"kind":{"type":"string"},"text":{"type":"string"},"proposalAvailable":{"const":false},"source":{"type":"string"},"checkedAt":{"type":"string","format":"date-time"}},"required":["kind","text","proposalAvailable","source","checkedAt"]},{"type":"null"}]},"offline":{"type":"boolean"}},"required":["dayId","current","next","leaveAtMinute","leaveAtBasis","routeEvidence","suggestion","offline"],"description":"يغيب عند وجود فجوة في تواريخ الأيام المخططة."}},"required":["tripId","revision","phase","generatedAt"],"description":"قبل الرحلة يوجد before. أثناء الرحلة يوجد during فقط إذا طابق التاريخ المحلي يومًا مخططًا؛ في فجوة التواريخ يبقى phase=during ويغيب during دون اختلاق يوم. بعد الرحلة لا توجد حقول مرحلة إضافية."}
     PartnerOffer: {"type":"object","properties":{"partnerId":{"type":"string"},"partnerName":{"type":"string"},"deepLink":{"type":"string","format":"uri"},"isAffiliate":{"type":"boolean"},"availability":{"enum":["available","unavailable","unknown"]},"availabilityCheckedAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]},"price":{"anyOf":[{"type":"object","properties":{"amount":{"type":"number","minimum":0},"currency":{"type":"string","pattern":"^[A-Z]{3}$"},"fetchedAt":{"type":"string","format":"date-time"}},"required":["amount","currency","fetchedAt"]},{"type":"null"}]},"cancellation":{"anyOf":[{"type":"string"},{"type":"null"}]},"cancellationCheckedAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]},"rating":{"anyOf":[{"type":"object","properties":{"value":{"type":"number"},"scale":{"type":"number"},"source":{"type":"string"},"checkedAt":{"type":"string","format":"date-time"}},"required":["value","scale","source","checkedAt"]},{"type":"null"}]}},"required":["partnerId","partnerName","deepLink","isAffiliate","availability","availabilityCheckedAt","price","cancellation","cancellationCheckedAt"]}
+    PlacementRequest:
+      type: "object"
+      required:
+        - "baseRevision"
+        - "candidate"
+      additionalProperties: false
+      properties:
+        baseRevision:
+          type: "integer"
+        candidate:
+          type: "object"
+          required:
+            - "title"
+            - "place"
+            - "duration"
+          additionalProperties: false
+          properties:
+            candidateId:
+              type: ["string", "null"]
+              description: "معرف مرشح من المكتبة أو البحث إن وُجد"
+            title:
+              type: "string"
+            place:
+              type: "string"
+            duration:
+              type: "integer"
+              minimum: 1
+              maximum: 1440
+            openingWindows:
+              type: "array"
+              description: "نوافذ الفتح المتحقق منها لكل تاريخ؛ فارغة = غير معروفة"
+              items:
+                type: "object"
+                required: ["date", "start", "end"]
+                properties:
+                  date:
+                    type: "string"
+                    format: "date"
+                  start:
+                    type: "integer"
+                  end:
+                    type: "integer"
+    PlacementOption:
+      type: "object"
+      required:
+        - "optionId"
+        - "rank"
+        - "dayId"
+        - "start"
+        - "end"
+        - "impact"
+        - "reasons"
+      properties:
+        optionId:
+          type: "string"
+        rank:
+          type: "integer"
+          minimum: 1
+        dayId:
+          type: "string"
+        start:
+          type: "integer"
+        end:
+          type: "integer"
+        impact:
+          type: "object"
+          required: ["moved", "removed", "walkDeltaKm", "feasibilityDelta"]
+          properties:
+            moved:
+              type: "array"
+              items:
+                type: "object"
+                required: ["activityId", "title", "fromStart", "toStart"]
+                properties:
+                  activityId:
+                    type: "string"
+                  title:
+                    type: "string"
+                  fromStart:
+                    type: "integer"
+                  toStart:
+                    type: "integer"
+            removed:
+              type: "array"
+              description: "لا يحتوي أبدًا عنصرًا مثبتًا أو مؤكد الحجز"
+              items:
+                type: "object"
+                required: ["activityId", "title"]
+                properties:
+                  activityId:
+                    type: "string"
+                  title:
+                    type: "string"
+            walkDeltaKm:
+              type: ["number", "null"]
+            feasibilityDelta:
+              type: ["integer", "null"]
+        reasons:
+          type: "array"
+          items:
+            type: "object"
+            required: ["code", "text"]
+            properties:
+              code:
+                type: "string"
+              text:
+                type: "string"
+    PlacementOptions:
+      type: "object"
+      required:
+        - "tripId"
+        - "baseRevision"
+        - "options"
+        - "infeasible"
+      properties:
+        tripId:
+          type: "string"
+        baseRevision:
+          type: "integer"
+        options:
+          type: "array"
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/PlacementOption"
+        infeasible:
+          description: "حين لا يوجد خيار: القيد المتعارض بنص مفهوم"
+          oneOf:
+            - type: "null"
+            - type: "object"
+              required: ["code", "text"]
+              properties:
+                code:
+                  type: "string"
+                text:
+                  type: "string"
     ActivityOffers:
       type: "object"
       required:
