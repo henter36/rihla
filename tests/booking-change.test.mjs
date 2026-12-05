@@ -29,6 +29,9 @@ test('HTTP booking lifecycle preserves service identity and other appointments, 
  try{
   const base='http://127.0.0.1:'+server.address().port+'/trips/booking-trip';
   const req=async(path,data,status=200)=>{const r=await fetch(base+path,{method:data===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(data===undefined?{}:{body:JSON.stringify(data)})});const j=await r.json();assert.equal(r.status,status,JSON.stringify(j).slice(0,400));return j};
+  const legacy=await req('/bookings',{provider:raw.provider,reference:raw.reference,day:raw.dayId,title:raw.title,place:raw.place,start:raw.start,duration:raw.duration,status:'confirmed',evidence:'user'},409);
+  assert.equal(legacy.error,'BOOKING_LINK_SELECTION_REQUIRED');
+  assert.equal(store.get('booking-trip').revision,1);
   const suggestion=await req('/booking-preview',raw);
   assert.equal(suggestion.status,'booking_link_selection');
   assert.equal(suggestion.previewId,undefined);
@@ -36,7 +39,7 @@ test('HTTP booking lifecycle preserves service identity and other appointments, 
   assertCurrentResponse('bookingPreview',200,suggestion);
   const preview=await req('/booking-preview',{...raw,linkActivityId:'visit'});assert.equal(preview.saved,false);assert.equal(store.get('booking-trip').revision,1);
   const accept=(p,baseRevision)=>req('/booking-accept',{previewId:p.previewId,baseRevision,acceptChange:true});
-  let saved=await accept(preview,1);assert.equal(saved.trip.revision,2);assert.equal(saved.trip.days[0].activities[0].id,'visit');assert.equal(saved.trip.days[0].activities[0].fixed,true);
+  let saved=await accept(preview,1);assert.equal(saved.trip.revision,2);assert.equal(saved.trip.days[0].activities[0].id,'visit');assert.equal(saved.trip.days[0].activities[0].fixed,true);assert.equal(saved.trip.bookingHistory[0].linkedActivity,true);
   assert.equal((await req('/booking-preview',{...raw,baseRevision:2,linkActivityId:'visit'})).status,'booking_duplicate');
   const second={...raw,baseRevision:2,serviceRef:'train-1',serviceType:'train',title:'Train',place:'Station',start:720,duration:30,sourceRef:'synthetic-message-2'};
   saved=await accept(await req('/booking-preview',second),2);
