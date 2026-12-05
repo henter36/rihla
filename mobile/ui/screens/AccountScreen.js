@@ -8,7 +8,7 @@ export default function AccountScreen({view,name,onCopyAddress,onToggle,onOpen,e
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.profile}>
    <View style={s.avatar}><Txt weight="bold" style={{color:c.onHeader,fontSize:22,textAlign:'center'}}>{(name??'؟').slice(0,1)}</Txt></View>
-   <View style={{flex:1}}><Txt weight="bold" style={{fontSize:24}} accessibilityRole="header">{name??'حسابي'}</Txt><Txt style={s.muted}>الخطة المجانية</Txt></View>
+   <View style={{flex:1}}><Txt weight="bold" style={{fontSize:24}} accessibilityRole="header" aria-level={1}>{name??'حسابي'}</Txt><Txt style={s.muted}>الخطة المجانية</Txt></View>
   </View>
   {error&&<Banner tone="danger" text={error}/>}
 
