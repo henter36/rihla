@@ -1,0 +1,160 @@
+{
+ "status": "edit_preview",
+ "proposal": {
+  "baseRevision": 2,
+  "next": {
+   "id": "d5254179-4fd3-49b9-830d-033a9642edc0",
+   "revision": 2,
+   "days": [
+    {
+     "id": "d1",
+     "date": "2027-01-02",
+     "zone": "Europe/Madrid",
+     "startPlace": "fixture-base",
+     "endPlace": "fixture-base",
+     "start": 540,
+     "end": 1080,
+     "mode": "walk",
+     "activities": [
+      {
+       "id": "park",
+       "title": "Park",
+       "place": "fixture-park",
+       "start": 600,
+       "duration": 30,
+       "earliest": 600,
+       "latest": 660,
+       "fixed": false
+      }
+     ]
+    }
+   ],
+   "routes": [],
+   "destination": "مدينة اختبار اصطناعية"
+  },
+  "issues": [],
+  "affected": [
+   "d1"
+  ],
+  "requiresRouteReview": true
+ },
+ "model": {
+  "schemaVersion": 1,
+  "kind": "private_trip",
+  "id": "d5254179-4fd3-49b9-830d-033a9642edc0",
+  "revision": 2,
+  "days": [
+   {
+    "id": "d1",
+    "date": "2027-01-02",
+    "zone": "Europe/Madrid",
+    "start": 540,
+    "end": 1080,
+    "startPlace": "fixture-base",
+    "endPlace": "fixture-base",
+    "mode": "walk",
+    "items": [
+     {
+      "id": "transition:46ead8b9659da657aba5d22bab5899ee8310c49e209456d64102aea48fa6465d",
+      "kind": "transition",
+      "fromItemId": "$start",
+      "toItemId": "activity:474598a66dca22aed52c42533e71795b06c13b981172f893d6b480091c8bf60d",
+      "from": "fixture-base",
+      "to": "fixture-park",
+      "mode": "walk",
+      "modeUserSelected": false,
+      "earliestDeparture": 540,
+      "arrivalDeadline": 600,
+      "status": "route_review_required",
+      "legacyRouteIds": [],
+      "sourceIds": [],
+      "verified": false,
+      "sourceRefs": [],
+      "verifiedAt": null,
+      "minutes": null,
+      "evidence": "none"
+     },
+     {
+      "id": "activity:474598a66dca22aed52c42533e71795b06c13b981172f893d6b480091c8bf60d",
+      "kind": "activity",
+      "activityId": "park",
+      "title": "Park",
+      "place": "fixture-park",
+      "start": 600,
+      "duration": 30,
+      "earliest": 600,
+      "latest": 660,
+      "protected": false,
+      "completed": false,
+      "fixed": false,
+      "bookingId": null,
+      "serviceId": null,
+      "sourceIds": [],
+      "status": "manual_visit",
+      "provenance": null,
+      "availabilityConfirmed": false,
+      "sourceRefs": [],
+      "verifiedAt": null,
+      "bookingState": "unknown"
+     },
+     {
+      "id": "transition:50687740fc0aa298e3e286b942bcde4f42d554a912d57b30ede070d070562a3c",
+      "kind": "transition",
+      "fromItemId": "activity:474598a66dca22aed52c42533e71795b06c13b981172f893d6b480091c8bf60d",
+      "toItemId": "$end",
+      "from": "fixture-park",
+      "to": "fixture-base",
+      "mode": "walk",
+      "modeUserSelected": false,
+      "earliestDeparture": 630,
+      "arrivalDeadline": 1080,
+      "status": "route_review_required",
+      "legacyRouteIds": [],
+      "sourceIds": [],
+      "verified": false,
+      "sourceRefs": [],
+      "verifiedAt": null,
+      "minutes": null,
+      "evidence": "none"
+     }
+    ],
+    "feasibility": {
+     "score": null,
+     "reasons": [
+      {
+       "code": "CURRENT_ROUTE_EVIDENCE_MISSING",
+       "text": "لم تُحفظ تقديرات حديثة للمسارات؛ لا يمكن حساب هامش الوصول أو جهد المشي بثقة."
+      }
+     ]
+    }
+   }
+  ],
+  "bookings": [],
+  "sources": [],
+  "candidates": [],
+  "legacyRoutes": [],
+  "canApprove": false,
+  "note": "عرض موحد للبيانات؛ لا يمنح اعتمادًا جديدًا للمسار أو تأكيدًا للتشغيل. الأزمنة دقائق محلية في منطقة اليوم. القالب القابل لإعادة الاستخدام ليس رحلة خاصة."
+ },
+ "changes": [
+  {
+   "kind": "remove",
+   "activityId": "culture",
+   "from": {
+    "dayId": "d1",
+    "start": 780
+   },
+   "to": null
+  }
+ ],
+ "affectedDays": [
+  "d1"
+ ],
+ "issues": [],
+ "routeRequests": 0,
+ "canApprove": false,
+ "saved": false,
+ "routeReviewRequired": true,
+ "note": "تغيير مقترح فقط. أوقات التنقل والتوفر غير مؤكدة؛ يلزم مراجعة الانتقالات واعتماد صريح. لا حذف أو تعديل لموعد محمي.",
+ "id": "5bc58fb0-5cef-4e67-a13a-111c89595d61"
+}

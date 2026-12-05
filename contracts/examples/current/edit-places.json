@@ -1,0 +1,14 @@
+{
+ "status": "place_candidates",
+ "source": "Google Maps",
+ "retrievedAt": "2026-12-05T10:26:52.212Z",
+ "places": [
+  {
+   "placeId": "fixture-base",
+   "name": "fixture-base (اصطناعي)",
+   "address": "عنوان اصطناعي — ليس مكانًا حقيقيًا",
+   "mapUrl": null
+  }
+ ],
+ "note": "نتائج مرشحة؛ يلزم اختيار الموقع المطابق. لا تثبت نتيجة البحث موعد الفعالية ولا تحفظ بيانات Google تلقائيًا."
+}

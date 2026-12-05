@@ -20,7 +20,8 @@ function httpError(status, data) {
   let message = `خطأ من الخادم (${status})`;
   if (code && ARABIC.test(code)) message = code;
   else if (typeof data?.message === 'string') message = data.message;
-  return Object.assign(new Error(message), {status, code});
+  // body: the server's structured refusal (e.g. RouteReviewBlocked on 422) for the screen to explain.
+  return Object.assign(new Error(message), {status, code, body: data ?? null});
 }
 
 async function send(fetcher, url, init, timeoutMs) {

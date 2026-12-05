@@ -1,0 +1,36 @@
+{
+ "trip": {
+  "id": "d5254179-4fd3-49b9-830d-033a9642edc0",
+  "revision": 3,
+  "days": [
+   {
+    "id": "d1",
+    "date": "2027-01-02",
+    "zone": "Europe/Madrid",
+    "startPlace": "fixture-base",
+    "endPlace": "fixture-base",
+    "start": 540,
+    "end": 1080,
+    "mode": "walk",
+    "activities": [
+     {
+      "id": "park",
+      "title": "Park",
+      "place": "fixture-park",
+      "start": 600,
+      "duration": 30,
+      "earliest": 600,
+      "latest": 660,
+      "fixed": false
+     }
+    ]
+   }
+  ],
+  "routes": [],
+  "destination": "مدينة اختبار اصطناعية"
+ },
+ "status": "schedule_saved_after_route_review",
+ "routeEvidencePersisted": false,
+ "routeRecheckRequired": true,
+ "note": "حُفظ الجدول واختيار الوسائل، لا بيانات المزود. أعد مراجعة الانتقالات عند القراءة أو التغيير."
+}

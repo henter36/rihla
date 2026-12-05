@@ -1,0 +1,51 @@
+{
+ "tripId": "d5254179-4fd3-49b9-830d-033a9642edc0",
+ "baseRevision": 2,
+ "fingerprint": "d85ddd399ce66867043f2128d4c733b4a29b941494ca317f7e411c8d3ea48058",
+ "days": [
+  {
+   "dayId": "d1",
+   "date": "2027-01-02",
+   "zone": "Europe/Madrid",
+   "stops": [
+    {
+     "id": "$start",
+     "label": "fixture-base",
+     "placeId": "",
+     "confirmed": false
+    },
+    {
+     "id": "activity:474598a66dca22aed52c42533e71795b06c13b981172f893d6b480091c8bf60d",
+     "label": "fixture-park",
+     "placeId": "",
+     "confirmed": false
+    },
+    {
+     "id": "$end",
+     "label": "fixture-base",
+     "placeId": "",
+     "confirmed": false
+    }
+   ],
+   "legs": [
+    {
+     "transitionId": "transition:46ead8b9659da657aba5d22bab5899ee8310c49e209456d64102aea48fa6465d",
+     "from": "$start",
+     "to": "activity:474598a66dca22aed52c42533e71795b06c13b981172f893d6b480091c8bf60d",
+     "departure": 540,
+     "deadline": 600,
+     "mode": "walk"
+    },
+    {
+     "transitionId": "transition:50687740fc0aa298e3e286b942bcde4f42d554a912d57b30ede070d070562a3c",
+     "from": "activity:474598a66dca22aed52c42533e71795b06c13b981172f893d6b480091c8bf60d",
+     "to": "$end",
+     "departure": 630,
+     "deadline": 1080,
+     "mode": "walk"
+    }
+   ]
+  }
+ ],
+ "canApprove": false
+}

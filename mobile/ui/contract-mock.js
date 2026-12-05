@@ -17,6 +17,31 @@ export const PREVIEW_TODAY='2026-12-04';
 // Sample candidate for the add-activity preview (discovery supplies real ones later).
 export const PREVIEW_CANDIDATE={candidateId:null,title:'متحف الألعاب',place:'متحف الألعاب',duration:60,openingWindows:[]};
 const clone=x=>JSON.parse(JSON.stringify(x));
+const pe=require('./preview-edits.cjs');
+const EDIT_EXAMPLE=require('../../contracts/examples/current/edit-remove.json');
+const SAVED_EXAMPLE=require('../../contracts/examples/current/edit-route-saved.json');
+// Move/remove (#35) with route review (#16) against the preview trip; nothing changes before route-approve.
+function editPost(state,path,body){
+ if(path==='/places/preview')return pe.places(body);
+ if(path==='/trips/trip-ist/edit-preview'){
+  const r=pe.preview(state.model,body);
+  if(r.conflict)return r.conflict;
+  const id='preview-edit-'+(++state.seq),next=pe.apply(state.model,r.change);
+  state.proposals[id]={next,tpl:pe.template(next,'trip-ist')};
+  return {status:'edit_preview',id,proposal:EDIT_EXAMPLE.proposal,model:clone(state.model),changes:[r.change],affectedDays:r.affected,issues:[],routeRequests:0,canApprove:false,saved:false,routeReviewRequired:true,note:pe.NOTE};
+ }
+ const m=/^\/trips\/trip-ist\/proposals\/([^/]+)\/(route-review|route-approve)$/.exec(path);
+ const pr=m&&state.proposals[m[1]];
+ if(!pr)return undefined;
+ if(m[2]==='route-review'){
+  const result=pe.review(body,pr.tpl);
+  if(result.status!=='route_review_ready')throw Object.assign(fail(422,'لا يمكن الاعتماد'),{body:result});
+  pr.reviewId=result.reviewId;return result;
+ }
+ if(body?.reviewId!==pr.reviewId)throw Object.assign(fail(409,'انتهت المراجعة'),{code:'ROUTE_REVIEW_EXPIRED'});
+ state.model=pr.next;state.proposals={};
+ return {...clone(SAVED_EXAMPLE)};
+}
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 // Privacy (proposed, #30): revoke one integration; one open request per kind.
 function privacyPost(state,path,body){
@@ -36,6 +61,7 @@ function privacyPost(state,path,body){
 }
 export function createContractMock(){
  const privacy=clone(examples['/me/privacy']);
+ const edits={model:clone(examples['/trips/trip-ist/model']),proposals:{},seq:0};
  let prefs={...examples['/me/preferences']};
  let wishlist=JSON.parse(JSON.stringify(examples['/trips/trip-ist/wishlist']));
  const conflict=()=>Object.assign(new Error('نسخة قديمة'),{status:409});
@@ -44,12 +70,17 @@ export function createContractMock(){
   async get(path){
    if(path==='/me/preferences')return prefs;
    if(path==='/me/privacy')return clone(privacy);
+   if(path==='/trips/trip-ist/model')return clone(edits.model);
+   const tm=/^\/trips\/trip-ist\/proposals\/([^/]+)\/route-review$/.exec(path);
+   if(tm&&edits.proposals[tm[1]])return clone(edits.proposals[tm[1]].tpl);
    if(path==='/trips/trip-ist/wishlist')return JSON.parse(JSON.stringify(wishlist));
    if(!(path in examples))throw Object.assign(new Error('لا مثال لهذه النقطة في العقد'),{status:404});
    return JSON.parse(JSON.stringify(examples[path]));
   },
   async post(path,body){
    if(path.startsWith('/me/privacy/'))return privacyPost(privacy,path,body);
+   const edited=editPost(edits,path,body);
+   if(edited!==undefined)return edited;
    if(path==='/trips/trip-ist/wishlist'){
     if(body?.baseRevision!==wishlist.revision)throw conflict();
     const it=body.item;
