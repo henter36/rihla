@@ -22,7 +22,7 @@ function matches(r,trip,day,item,now){
 }
 function source(trip,item,r){
  const id='source:'+createHash('sha256').update(JSON.stringify([trip.id,trip.revision,item.activityId,r.url,r.reviewedAt,r.policy])).digest('hex');
- return {id,activityId:item.activityId,url:safeUrl(r.url),field:'bookingRequirement',value:r.policy,retrievedAt:r.reviewedAt,sourcePeriodYear:null,status:'operator_reviewed_organizer_policy',authority:'organizer_confirmed'};
+ return {id,activityId:item.activityId,url:safeUrl(r.url),field:'bookingRequirement',value:r.policy,retrievedAt:null,sourcePeriodYear:null,status:'operator_reviewed_organizer_policy',authority:'organizer_confirmed'};
 }
 // Only a trusted operator integration can supply reviewed records. No raw
 // scraped booking note, free-entry price, or absence of a booking link qualifies.

@@ -1,4 +1,5 @@
 import {applyReviewedBookingPolicies} from './reviewed-booking-policy.mjs';
+import {applyCurrentRouteEvidence} from './current-route-evidence.mjs';
 import {travelerReadModel,travelerSummaries} from './traveler-read-model.mjs';
 import {createActiveReplans} from './active-replans.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
@@ -189,10 +190,12 @@ const tripRoutes=[
   [({req,p})=>req.method==='GET'&&p.length===2, async ({send,t})=>{
     return send(200,{trip:t,issues:assess(t)});
   }],
-  [({req,p})=>req.method==='GET'&&p[2]==='model'&&p.length===3, async ({send,store,t,readReviewedBookingPolicies,planningClock})=>{
-    const model=store.getModel(t.id);
+  [({req,p})=>req.method==='GET'&&p[2]==='model'&&p.length===3, async ({send,store,t,readReviewedBookingPolicies,readCurrentRouteEvidence,planningClock})=>{
+    const model=store.getModel(t.id),now=planningClock();
     const records=readReviewedBookingPolicies?.(t)??[];
-    return send(200,applyReviewedBookingPolicies(model,t,records,planningClock()));
+    const projected=applyReviewedBookingPolicies(model,t,records,now);
+    const current=readCurrentRouteEvidence?.(t)??{};
+    return send(200,applyCurrentRouteEvidence(projected,t,{...current,now}));
   }],
   [({req,p})=>req.method==='POST'&&p[2]==='notes'&&p.length===3, async ({req,send,store,t})=>{
     const b=await body(req);
@@ -445,7 +448,7 @@ async function dispatch(req,context,tracking) {
   }
   throw err(404,'مسار غير موجود');
 }
-export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHLA_DEV_TOKEN,observer,generationResearcher,generationRoute,activeRoute,activeClock,routeReviewRoute,recommendationDelivery,recommendationGate,planningClock=Date.now,readReviewedBookingPolicies}={}){
+export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHLA_DEV_TOKEN,observer,generationResearcher,generationRoute,activeRoute,activeClock,routeReviewRoute,recommendationDelivery,recommendationGate,planningClock=Date.now,readReviewedBookingPolicies,readCurrentRouteEvidence}={}){
   if(!token||token.length<16||token==='replace-with-random-local-token'){
     throw Error('Set a random RIHLA_DEV_TOKEN, at least 16 characters');
   }
@@ -458,7 +461,7 @@ export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHL
       }
     }
   }
-  const context={store,env,fetcher,secret,routeReviews,generation,activeReplans,bookingPreviews,pruneBookingPreviews,planningClock,recommendationGate,readReviewedBookingPolicies};
+  const context={store,env,fetcher,secret,routeReviews,generation,activeReplans,bookingPreviews,pruneBookingPreviews,planningClock,recommendationGate,readReviewedBookingPolicies,readCurrentRouteEvidence};
   return http.createServer((req,res)=>{
     const tracking=requestObserver(req,res,{observer,recommendationDelivery});
     return traceContext(observer,tracking.traceId,async()=>{
