@@ -197,7 +197,10 @@ const tripRoutes=[
     const records=readReviewedBookingPolicies?.(t)??[];
     const projected=applyReviewedBookingPolicies(model,t,records,now);
     const current=readCurrentRouteEvidence?.(t)??{};
-    return send(200,applyCurrentRouteEvidence(projected,t,{...current,now}));
+    // Profile preference is a read-only fallback; a trip-specific explicit
+    // budget supplied by the trusted evidence reader takes precedence.
+    const walkBudgetKm=current.walkBudgetKm??store.getPreferences().maxWalkKm;
+    return send(200,applyCurrentRouteEvidence(projected,t,{...current,walkBudgetKm,now}));
   }],
   [({req,p})=>req.method==='POST'&&p[2]==='notes'&&p.length===3, async ({req,send,store,t})=>{
     const b=await body(req);
