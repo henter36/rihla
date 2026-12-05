@@ -27,9 +27,10 @@ function editPost(state,path,body){
  if(path==='/trips/trip-ist/edit-preview'){
   const r=pe.preview(state.model,body);
   if(r.conflict)return r.conflict;
-  const id='preview-edit-'+(++state.seq),next=pe.apply(state.model,r.change);
+  if(r.needs)return r.needs;
+  const id='preview-edit-'+(++state.seq),next=pe.apply(state.model,r.change,r.add);
   state.proposals[id]={next,tpl:pe.template(next,'trip-ist',state.saved)};
-  return {status:'edit_preview',id,proposal:EDIT_EXAMPLE.proposal,model:clone(state.model),changes:[r.change],affectedDays:r.affected,issues:[],routeRequests:0,canApprove:false,saved:false,routeReviewRequired:true,note:pe.NOTE};
+  return {status:'edit_preview',id,proposal:EDIT_EXAMPLE.proposal,model:clone(r.add?next:state.model),changes:[r.change],affectedDays:r.affected,issues:[],routeRequests:0,canApprove:false,saved:false,routeReviewRequired:true,note:pe.NOTE};
  }
  const m=/^\/trips\/trip-ist\/proposals\/([^/]+)\/(route-review|route-approve)$/.exec(path);
  const pr=m&&state.proposals[m[1]];

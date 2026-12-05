@@ -1,7 +1,7 @@
 {
- "tripId": "d5254179-4fd3-49b9-830d-033a9642edc0",
+ "tripId": "b741cf72-96e3-4cc1-bca9-bfc8e08d60ab",
  "baseRevision": 2,
- "fingerprint": "d85ddd399ce66867043f2128d4c733b4a29b941494ca317f7e411c8d3ea48058",
+ "fingerprint": "3f2246d5a503a34d2d02d9361e868a343e2d744ed2c846ed6dcf09912946fc57",
  "days": [
   {
    "dayId": "d1",
@@ -15,7 +15,7 @@
      "confirmed": false
     },
     {
-     "id": "activity:474598a66dca22aed52c42533e71795b06c13b981172f893d6b480091c8bf60d",
+     "id": "activity:50beeaad66ee19093bf43062cd315ea1bf5774ab2a5416df1bed7191699cdcad",
      "label": "fixture-park",
      "placeId": "",
      "confirmed": false
@@ -29,16 +29,16 @@
    ],
    "legs": [
     {
-     "transitionId": "transition:46ead8b9659da657aba5d22bab5899ee8310c49e209456d64102aea48fa6465d",
+     "transitionId": "transition:d1704b5aeb8f8a011a273f98dd5e9e3865a0bef5ce3b141075626b9bcf2ec027",
      "from": "$start",
-     "to": "activity:474598a66dca22aed52c42533e71795b06c13b981172f893d6b480091c8bf60d",
+     "to": "activity:50beeaad66ee19093bf43062cd315ea1bf5774ab2a5416df1bed7191699cdcad",
      "departure": 540,
      "deadline": 600,
      "mode": "walk"
     },
     {
-     "transitionId": "transition:50687740fc0aa298e3e286b942bcde4f42d554a912d57b30ede070d070562a3c",
-     "from": "activity:474598a66dca22aed52c42533e71795b06c13b981172f893d6b480091c8bf60d",
+     "transitionId": "transition:66699754e794d0005d69686b582374df7ff06d7664577b829540f8f2fcd94bf6",
+     "from": "activity:50beeaad66ee19093bf43062cd315ea1bf5774ab2a5416df1bed7191699cdcad",
      "to": "$end",
      "departure": 630,
      "deadline": 1080,

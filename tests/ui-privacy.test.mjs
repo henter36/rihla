@@ -60,14 +60,15 @@ test('missing endpoint degrades to the support path; errors are Arabic', () => {
 test('UI wiring: account row opens the screen; requests always send confirm:true', () => {
   const shell = read('mobile/ui/AppShell.js');
   assert.ok(shell.includes("if(id==='data'){openPrivacy();return}"));
-  assert.ok(shell.includes('source.post(path,{...body,confirm:true})'));
-  assert.ok(shell.includes("source.get('/me/privacy').then"));
+  const hook = read('mobile/ui/use-privacy.js');
+  assert.ok(hook.includes('source.post(path,{...body,confirm:true})'));
+  assert.ok(hook.includes("source.get('/me/privacy').then"));
   const screen = read('mobile/ui/screens/PrivacyScreen.js');
   assert.match(screen, /aria-level=\{1\}>بياناتي والخصوصية/);
   assert.match(screen, /تبقى بقية رِحلة تعمل/);
-  assert.ok(shell.includes('/me/privacy/requests/${encodeURIComponent(id)}/cancel'));
-  assert.ok(shell.includes('/me/privacy/requests/${encodeURIComponent(id)}/export'));
-  assert.ok(shell.includes('.then(saveExport)'));
+  assert.ok(hook.includes('/me/privacy/requests/${enc(id)}/cancel'));
+  assert.ok(hook.includes('/me/privacy/requests/${encodeURIComponent(id)}/export'));
+  assert.ok(hook.includes('.then(saveExport)'));
   assert.match(read('mobile/ui/export-file.js'), /Sharing\.shareAsync/);
 });
 

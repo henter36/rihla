@@ -1,11 +1,12 @@
 // نقل نشاط أو حذفه عبر اقتراح ومراجعة الانتقالات — issues #35 و#16.
 // Nothing changes in the trip until the reviewed proposal is approved (route-approve).
 import React,{useState} from 'react';
-import {Pressable,ScrollView,StyleSheet,View} from 'react-native';
+import {Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
 import {Banner,Button,Card,SectionHeader,Txt} from '../components';
 import {Radio,StopSearch} from '../PlaceSearch';
 const em=require('../edit-model.cjs');
 const f=require('../format.cjs');
+const {duration}=require('../day-model.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
 function ChooseDay({model,value,onChange}){
@@ -17,7 +18,23 @@ function ChooseDay({model,value,onChange}){
  </View>;
 }
 
+function Compose({draft,onChange}){
+ const set=(k,v)=>onChange({...draft,[k]:v});
+ return <View style={s.gap}>
+  <SectionHeader title="ما النشاط؟"/>
+  <TextInput accessibilityLabel="اسم النشاط" placeholder="مثال: عرض موسيقي في الساحة" value={draft.title} onChangeText={v=>set('title',v)} style={s.input}/>
+  <TextInput accessibilityLabel="المكان" placeholder="المكان (اسم أو عنوان عام)" value={draft.place} onChangeText={v=>set('place',v)} style={s.input}/>
+  <SectionHeader title="كم يستغرق؟"/>
+  <Radio label="المدة" options={[...em.DURATIONS.map(n=>({value:n,label:duration(n)})),{value:null,label:'لا أعرف'}]} value={draft.duration} onChange={v=>set('duration',v)}/>
+  <SectionHeader title="متى؟"/>
+  <Radio label="متى نضيفه" options={[{value:'auto',label:'أول وقت يتسع'},{value:'fixed',label:'في وقت محدد'}]} value={draft.when} onChange={v=>set('when',v)}/>
+  {draft.when==='fixed'&&<TextInput accessibilityLabel="الوقت المحدد" placeholder="16:30" value={draft.at} onChangeText={v=>set('at',v)} style={s.input} keyboardType="numbers-and-punctuation"/>}
+  <Txt style={s.caption}>يبقى خاصًا برحلتك ويظهر «أضفته بنفسك»، ولا يدخل نتائج رِحلة العامة.</Txt>
+ </View>;
+}
+
 function Impact({view,onAlternative}){
+ if(view.state==='needs')return <Banner tone="info" text={view.text}/>;
  if(view.state==='conflict')return <Card style={s.gap}>
   <Txt weight="bold" accessibilityRole="header" aria-level={2}>لا يتسع في هذا الوقت</Txt>
   {view.issues.map(i=><Txt key={i.text} style={s.muted}>{i.text}</Txt>)}
@@ -72,8 +89,12 @@ function Review({view}){
  </Card>;
 }
 
+const FIRST={move:'choose',remove:'confirm',add:'compose'};
+const DONE={remove:'حُذف النشاط من برنامجك.',move:'نُقل النشاط في برنامجك.',add:'أُضيف النشاط إلى برنامجك.'};
+
 export default function EditFlow({kind,activity,model,locality,api,onDone,onCancel}){
- const [step,setStep]=useState(kind==='move'?'choose':'confirm');
+ const [step,setStep]=useState(FIRST[kind]);
+ const [draft,setDraft]=useState({title:'',place:'',duration:60,when:'auto',at:''});
  const [dayId,setDayId]=useState(activity.dayId);
  const [impact,setImpact]=useState(null);
  const [route,setRoute]=useState(null);// {proposalId,template,selection,chosen}
@@ -83,13 +104,18 @@ export default function EditFlow({kind,activity,model,locality,api,onDone,onCanc
  const call=(promise,then)=>{
   setBusy(true);setError('');
   promise.then(then).catch(e=>{
-   if(e.body?.status==='route_review_blocked'){setReview(em.reviewView(e.body,null));setStep('review');return}
+   if(e.body?.status==='route_review_blocked'){setReview(em.reviewView(e.body,route?.template));setStep('review');return}
    setError(em.editError(e));
   }).finally(()=>setBusy(false));
  };
+ const requestFor=start=>{
+  if(kind==='add')return em.addRequest(model,activity.dayId,start===undefined?{...draft,at:draft.when==='fixed'?draft.at:''}:{...draft,at:f.clock(start)});
+  if(kind==='remove')return {kind,baseRevision:model.revision,activityId:activity.activityId};
+  return {kind,baseRevision:model.revision,activityId:activity.activityId,dayId,...(start===undefined?{}:{start})};
+ };
  const preview=start=>{
-  const body=kind==='remove'?{kind,baseRevision:model.revision,activityId:activity.activityId}
-   :{kind,baseRevision:model.revision,activityId:activity.activityId,dayId,...(start===undefined?{}:{start})};
+  let body;
+  try{body=requestFor(start)}catch(e){setError(e.message);return}
   call(api.preview(body),r=>{setImpact(em.impactView(r,model));setStep('impact')});
  };
  const startRoute=()=>call(api.template(impact.proposalId),t=>{
@@ -101,22 +127,25 @@ export default function EditFlow({kind,activity,model,locality,api,onDone,onCanc
  };
  const mode=(l,m)=>setRoute(r=>({...r,selection:em.changedMode(r.selection,l.day,l.index,m)}));
  const runReview=()=>call(api.review(route.proposalId,route.selection),r=>{setReview(em.reviewView(r,route.template));setStep('review')});
- const approve=()=>call(api.approve(route.proposalId,review.reviewId),()=>onDone(kind==='remove'?'حُذف النشاط من برنامجك.':'نُقل النشاط في برنامجك.'));
+ const approve=()=>call(api.approve(route.proposalId,review.reviewId),()=>onDone(DONE[kind]));
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen);
- const title=kind==='remove'?`حذف «${activity.title}»`:`نقل «${activity.title}»`;
+ const title={remove:`حذف «${activity.title}»`,move:`نقل «${activity.title}»`,add:'أضف نشاطًا من عندك'}[kind];
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.head}>
-   <Pressable accessibilityRole="button" accessibilityLabel="رجوع إلى النشاط" onPress={onCancel} style={s.back}><Txt style={{color:c.primary}}>→ النشاط</Txt></Pressable>
+   <Pressable accessibilityRole="button" accessibilityLabel={kind==='add'?'رجوع إلى اليوم':'رجوع إلى النشاط'} onPress={onCancel} style={s.back}><Txt style={{color:c.primary}}>{kind==='add'?'→ اليوم':'→ النشاط'}</Txt></Pressable>
    <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{title}</Txt>
    <Txt style={s.muted}>لا يتغير برنامجك قبل أن تراجع الأثر والانتقالات وتعتمد.</Txt>
   </View>
   {error!==''&&<Banner tone="danger" text={error}/>}
   {step==='choose'&&<><ChooseDay model={model} value={dayId} onChange={setDayId}/>
    <Button title={busy?'جارٍ الحساب…':'اعرض الأثر'} disabled={busy} onPress={()=>preview()}/></>}
+  {step==='compose'&&<><Compose draft={draft} onChange={setDraft}/>
+   <Button title={busy?'جارٍ الحساب…':'اعرض الأثر'} disabled={busy||!draft.title.trim()} onPress={()=>preview()}/></>}
   {step==='confirm'&&<Button title={busy?'جارٍ الحساب…':'اعرض أثر الحذف'} disabled={busy} onPress={()=>preview()}/>}
   {step==='impact'&&impact&&<><Impact view={impact} onAlternative={start=>preview(start)}/>
    {impact.state==='preview'&&<Button title={busy?'جارٍ التحميل…':'تابع لمراجعة الانتقالات'} disabled={busy||!impact.canContinue} onPress={startRoute}/>}
-   {impact.state==='conflict'&&kind==='move'&&<Button variant="quiet" title="اختر يومًا آخر" onPress={()=>setStep('choose')}/>}</>}
+   {impact.state==='conflict'&&kind==='move'&&<Button variant="quiet" title="اختر يومًا آخر" onPress={()=>setStep('choose')}/>}
+   {impact.state!=='preview'&&kind==='add'&&<Button variant="outline" title="عدّل التفاصيل" onPress={()=>setStep('compose')}/>}</>}
   {step==='route'&&routeView&&<><RouteStep view={routeView} locality={locality} search={api.search} open={open} onOpen={setOpen} onPick={pick} onMode={mode}/>
    {!routeView.ready&&<Txt style={s.muted}>{`باقي ${routeView.missing} من المحطات بلا تأكيد.`}</Txt>}
    <Button title={busy?'جارٍ المراجعة…':'راجع الانتقالات'} disabled={busy||!routeView.ready} onPress={runReview}/></>}
@@ -135,4 +164,5 @@ const s=StyleSheet.create({
  stop:{gap:6,paddingVertical:6,borderBottomWidth:1,borderBottomColor:c.border},
  leg:{gap:4,paddingVertical:6},
  muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs+1},
+ input:{minHeight:44,borderWidth:1,borderColor:c.border,borderRadius:10,paddingHorizontal:12,textAlign:'right',backgroundColor:c.surface,fontSize:size.md},
 });
