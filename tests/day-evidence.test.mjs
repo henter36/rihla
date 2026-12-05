@@ -85,3 +85,29 @@ test('HTTP read uses only server-supplied review records and fresh route observa
  assert.equal(result.days[0].feasibility.score,91);
  assert.deepEqual(store.get(trip.id),trip);
 });
+
+test('profile walking budget affects measured display only, without changing a saved trip',async t=>{
+ const trip={id:'profile-walking-budget',revision:1,days:[d],routes:[]},now=Date.parse('2027-01-02T08:00:00Z'),store=openStore(':memory:'),token='synthetic-budget-token';
+ store.create(trip);
+ let override;
+ const server=createServer({store,token,env:{},planningClock:()=>now,readCurrentRouteEvidence:()=>({records:routeFixture(trip,now),walkBudgetKm:override}),fetcher:async()=>{throw Error('network disabled')}});
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ t.after(async()=>{await new Promise(r=>server.close(r));store.close()});
+ const base='http://127.0.0.1:'+server.address().port,headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+ const req=async(path,method='GET',body)=>{
+  const r=await fetch(base+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});
+  assert.equal(r.status,200);return r.json();
+ };
+ const score=async()=> (await req('/trips/'+trip.id+'/model')).days[0].feasibility.score;
+ const initial=await req('/me/preferences');
+ assert.equal(await score(),null);
+ const updated=await req('/me/preferences','PUT',{...initial,maxWalkKm:1});
+ assert.equal(await score(),91);
+ const low=await req('/me/preferences','PUT',{...updated,maxWalkKm:0});
+ assert.equal(await score(),0);
+ override=1;assert.equal(await score(),91);
+ override=undefined;
+ await req('/me/preferences','PUT',{...low,maxWalkKm:null});
+ assert.equal(await score(),null);
+ assert.deepEqual(store.get(trip.id),trip);
+});
