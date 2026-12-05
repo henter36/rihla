@@ -1,4 +1,5 @@
 import {preferencesAccess} from './traveler-preferences.mjs';
+import {initializeConfirmedPlaces,confirmedPlacesAccess} from './confirmed-places.mjs';
 import {initializePrivacyRequests,privacyRequestsAccess} from './privacy-requests.mjs';
 // #19: opt-in persistent ownership store. ownerId MUST be resolved by trusted
 // server authentication, not supplied by a traveler. No legacy migration here.
@@ -35,6 +36,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
       WHEN NEW.owner_id<>OLD.owner_id BEGIN SELECT RAISE(ABORT,'owner immutable'); END;
    `);
    initializePrivacyRequests(db);
+   initializeConfirmedPlaces(db);
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e}
  }catch(e){db.close();throw e}
@@ -52,8 +54,10 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
  const write=(record,rev)=>db.prepare('UPDATE owned_trips SET revision=?,body=? WHERE owner_id=? AND id=? AND revision=?').run(record.trip.revision,JSON.stringify(record),ownerId,record.trip.id,rev).changes===1;
  const insert=record=>db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)').run(record.trip.id,ownerId,record.trip.revision,JSON.stringify(record));
  const preferences=preferencesAccess(db,ownerId,true);
+ const places=confirmedPlacesAccess(db,ownerId,{clock});
  return Object.freeze({
   ...preferences,
+  listConfirmedPlaces:id=>{const record=getRecord(id);return record?places.list(record.trip):[]},
   // Internal, owner-scoped snapshot, not a complete account export.
   // A trusted caller must authenticate the requester before opening the store.
   exportTravelSnapshot:()=>{
@@ -98,13 +102,14 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
    if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
    return write(recordFor(t,r.notes),rev);
   },
-  saveRouteReviewed:(t,rev,choices,proposalId,affected)=>{
+  saveRouteReviewed:(t,rev,choices,proposalId,affected,confirmedPlaces)=>{
    db.exec('BEGIN IMMEDIATE');
    try{
     const r=getRecord(t.id);
     if(!r||r.trip.revision!==rev||t.revision!==rev+1){db.exec('ROLLBACK');return false}
     const retained=affected===undefined?[]:(r.transportChoices??[]).filter(c=>!affected.includes(c.dayId));
     if(!write(recordFor(t,r.notes,[...retained,...choices]),rev)){db.exec('ROLLBACK');return false}
+    if(confirmedPlaces!==undefined){places.replaceApproved(t,affected,confirmedPlaces)}
     recordSupportApproval(db,{ownerId,tripId:t.id,proposalId,baseRevision:rev,appliedRevision:t.revision,at:clock()});
     db.exec('COMMIT');return true;
    }catch(e){db.exec('ROLLBACK');throw e}
