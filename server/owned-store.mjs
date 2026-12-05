@@ -1,6 +1,7 @@
 import {preferencesAccess} from './traveler-preferences.mjs';
 import {initializeConfirmedPlaces,confirmedPlacesAccess} from './confirmed-places.mjs';
 import {initializePrivacyRequests,privacyRequestsAccess} from './privacy-requests.mjs';
+import {initializePrivacyExports,privacyExportsAccess} from './privacy-exports.mjs';
 // #19: opt-in persistent ownership store. ownerId MUST be resolved by trusted
 // server authentication, not supplied by a traveler. No legacy migration here.
 import {DatabaseSync} from 'node:sqlite';
@@ -36,6 +37,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
       WHEN NEW.owner_id<>OLD.owner_id BEGIN SELECT RAISE(ABORT,'owner immutable'); END;
    `);
    initializePrivacyRequests(db);
+   initializePrivacyExports(db);
    initializeConfirmedPlaces(db);
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e}
@@ -55,6 +57,13 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
  const insert=record=>db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)').run(record.trip.id,ownerId,record.trip.revision,JSON.stringify(record));
  const preferences=preferencesAccess(db,ownerId,true);
  const places=confirmedPlacesAccess(db,ownerId,{clock});
+ const requests=privacyRequestsAccess(db,ownerId,{clock});
+ const snapshot=()=>{
+  const trips=db.prepare('SELECT id FROM owned_trips WHERE owner_id=? ORDER BY id').all(ownerId).map(row=>getRecord(row.id));
+  const confirmedPlaces=trips.flatMap(record=>places.list(record.trip).map(row=>({tripId:record.trip.id,...row})));
+  return {version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces};
+ };
+ const exports=privacyExportsAccess(db,ownerId,{clock,requests,snapshot});
  return Object.freeze({
   ...preferences,
   listConfirmedPlaces:id=>{const record=getRecord(id);return record?places.list(record.trip):[]},
@@ -64,11 +73,9 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
   exportTravelSnapshot:()=>{
    db.exec('BEGIN');
    try{
-    const trips=db.prepare('SELECT id FROM owned_trips WHERE owner_id=? ORDER BY id').all(ownerId).map(row=>getRecord(row.id));
-    const confirmedPlaces=trips.flatMap(record=>places.list(record.trip).map(row=>({tripId:record.trip.id,...row})));
-    const snapshot={version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces};
+    const data=snapshot();
     db.exec('COMMIT');
-    return snapshot;
+    return data;
    }catch(e){
     db.exec('ROLLBACK');
     throw e;
@@ -145,7 +152,8 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
    for(const s of sources)put.run(ownerId,destination,s.url,s.title??'',at);
   },
   listSources:destination=>db.prepare('SELECT url,title,last_seen FROM owned_sources WHERE owner_id=? AND destination=? ORDER BY last_seen DESC,url LIMIT 100').all(ownerId,destination),
-  ...privacyRequestsAccess(db,ownerId,{clock}),
+  ...requests,
+  ...exports,
   close:()=>db.close()
  });
 }

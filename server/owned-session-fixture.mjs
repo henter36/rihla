@@ -9,7 +9,7 @@ import {openOwnedStore} from './owned-store.mjs';
 import {openSessions} from './account-sessions.mjs';
 import {createServer} from './index.mjs';
 import {createSessionScope} from './session-scope.mjs';
-import {handleFixturePrivacy,privacyCancelId} from './privacy-fixture-http.mjs';
+import {handleFixturePrivacy,privacyCancelId,privacyExportId} from './privacy-fixture-http.mjs';
 
 function reply(res,status,error){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
@@ -57,7 +57,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
      sessions.revoke(token);return reply(res,200);
     }
     const preferences=path==='/me/preferences'&&['GET','PUT'].includes(req.method);
-    const privacy=path==='/me/privacy'&&req.method==='GET'||req.method==='POST'&&(path==='/me/privacy/requests'||privacyCancelId(path)!==null);
+    const privacy=req.method==='GET'&&(path==='/me/privacy'||privacyExportId(path)!==null)||req.method==='POST'&&(path==='/me/privacy/requests'||privacyCancelId(path)!==null);
     if(privacy){return account.scope.run(token,()=>handleFixturePrivacy(req,res,account.scope,account.store))}
     if(!preferences&&!/^\/(?:trips|itineraries)(?:\/|$)/.test(path)){return reply(res,404,'NOT_FOUND')}
     // Route only by authenticated session. No client-supplied owner ID
