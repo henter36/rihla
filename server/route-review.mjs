@@ -1,4 +1,6 @@
 import {coordinates} from './routing-point.mjs';
+import {checkPlaceId} from './place-id-check.mjs';
+import {savedSelections,diagnoseObsoletePlace} from './obsolete-place-review.mjs';
 // Short-lived server-side route review for one existing proposal.
 // Persist user-selected modes and the unchanged schedule, not Google estimates.
 import {createHash,randomUUID} from 'node:crypto';
@@ -88,7 +90,7 @@ function selectedLeg(d,edge,leg,ids,now){
  if(ms<=now){throw fail('ROUTE_DEPARTURE_NOT_FUTURE')}
  const from=ids.get(edge.from),to=ids.get(edge.to),fromId=from.key,toId=to.key;
  if(leg.mode==='transit'&&fromId!==toId&&ms>now+100*DAY){throw fail('TRANSIT_DATE_OUT_OF_RANGE')}
- return {...edge,mode:leg.mode,dayId:d.dayId,date:d.date,zone:d.zone,fromId,toId,from,to,departureTime,ms,deadlineMs};
+ return {...edge,fromItemId:edge.from,toItemId:edge.to,mode:leg.mode,dayId:d.dayId,date:d.date,zone:d.zone,fromId,toId,from,to,departureTime,ms,deadlineMs};
 }
 function checkSelectionHeader(template,selection){
  if(!only(selection,['tripId','baseRevision','fingerprint','days','compareBlockedMode'])||selection.compareBlockedMode!==undefined&&typeof selection.compareBlockedMode!=='boolean'||selection.tripId!==template.tripId||selection.baseRevision!==template.baseRevision||selection.fingerprint!==template.fingerprint||!Array.isArray(selection.days)||selection.days.length!==template.days.length){throw fail('ROUTE_SELECTION_MISMATCH')}
@@ -119,7 +121,7 @@ function validateSelection(template,selection,now,tripDays){
  if(!all.length||all.length>ROUTE_REVIEW_LIMITS.transitions||all.filter(e=>e.fromId!==e.toId).length>ROUTE_REVIEW_LIMITS.requests){throw fail('ROUTE_REVIEW_BUDGET_EXCEEDED')}
  return {all,choices,confirmedPlaces,firstDeparture,compareBlockedMode:selection.compareBlockedMode===true};
 }
-export function createRouteReviews({clock=Date.now,route=computeRoute,listConfirmedPlaces}={}){
+export function createRouteReviews({clock=Date.now,route=computeRoute,listConfirmedPlaces,forgetObsoleteConfirmedPlace,diagnostic=checkPlaceId}={}){
  const templateFor=(current,proposal)=>routeReviewTemplate(current,proposal,listConfirmedPlaces?.(current.id)??[]);
  const refs=new Map(),active=new Set();
  function prune(now){for(const [id,r] of refs)if(r.expiresAt<=now)refs.delete(id)}
@@ -128,6 +130,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
   async review(current,proposalId,proposal,selection,{env=process.env,fetcher=fetch}={}){
    const started=clock(),template=templateFor(current,proposal);
    const {all,choices,confirmedPlaces,firstDeparture,compareBlockedMode}=validateSelection(template,selection,started,current.days);
+   const reused=savedSelections(template,confirmedPlaces);
    prune(started);
    const key=hash([current.id,proposalId]);
    if(active.has(key)||active.size>=ROUTE_REVIEW_LIMITS.maxConcurrent)throw fail('ROUTE_REVIEW_BUSY');
@@ -155,6 +158,12 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
        status='provider_estimate_reviewed';
       }catch(error){
        const code=codeOf(error);
+       const obsolete=await diagnoseObsoletePlace({code,leg:e,reused,diagnostic,forget:forgetObsoleteConfirmedPlace,current,env,fetcher,remaining:ROUTE_REVIEW_LIMITS.requests-requests,isLive:()=>clock()<Math.min(firstDeparture,started+ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)});
+       requests+=obsolete.requests;
+       if(obsolete.issues.length){
+        for(const [id,ref] of refs){if(ref.tripId===current.id){refs.delete(id)}}
+        return {status:'route_review_blocked',canApprove:false,requests,legs,issues:obsolete.issues};
+       }
        let comparison;
        if(compareBlockedMode&&code==='ROUTE_ARRIVAL_CONFLICT'){
         const mode=e.mode==='walk'?'transit':'walk',option={mode,status:'not_checked',fitsWindow:false};
@@ -188,7 +197,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
     // No provider response, timings or coordinates are retained.
     const reviewId=randomUUID();
     for(const [id,r] of refs)if(r.tripId===current.id&&r.proposalId===proposalId)refs.delete(id);
-    refs.set(reviewId,{tripId:current.id,proposalId,revision:current.revision,fingerprint:template.fingerprint,expiresAt,choices,...(listConfirmedPlaces?{confirmedPlaces}:{})});
+    refs.set(reviewId,{tripId:current.id,proposalId,revision:current.revision,fingerprint:template.fingerprint,expiresAt,choices,...(listConfirmedPlaces?{confirmedPlaces,reused}:{})});
     return {status:'route_review_ready',canApprove:true,reviewId,expiresAt:new Date(expiresAt).toISOString(),requests,legs,note:'مراجعة تقديرات المزود للجدول المحدد، لا ضمان وصول أو تأكيد تشغيل أو حجز. لا تحفظ الاستجابة.'};
    }finally{active.delete(key)}
   },
@@ -202,7 +211,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
    if(current.revision>=Number.MAX_SAFE_INTEGER)throw fail('ROUTE_PROPOSAL_STALE');
    // Never write provider estimates or stale legacy route evidence.
    const approved={...structuredClone(next),revision:current.revision+1,routes:[]};
-   if(!save(approved,current.revision,r.choices,proposalId,[...affected],r.confirmedPlaces))throw fail('ROUTE_PROPOSAL_STALE');
+   if(!save(approved,current.revision,r.choices,proposalId,[...affected],r.confirmedPlaces,r.reused))throw fail('ROUTE_PROPOSAL_STALE');
    refs.delete(reviewId);
    return {trip:approved,status:'schedule_saved_after_route_review',routeEvidencePersisted:false,routeRecheckRequired:true,note:'حُفظ الجدول واختيار الوسائل، لا بيانات المزود. أعد مراجعة الانتقالات عند القراءة أو التغيير.'};
   }
