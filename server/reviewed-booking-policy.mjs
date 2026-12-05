@@ -33,7 +33,13 @@ export function applyReviewedBookingPolicies(model,trip,records=[],now=Date.now(
   if(item.kind!=='activity'||item.bookingState!=='unknown'||item.completed){return item}
   const applicable=records.filter(r=>matches(r,trip,day,item,now));
   if(!applicable.length||applicable.some(r=>r.policy!=='not_required')){return item}
-  const refs=new Set(item.sourceIds),newest=applicable.reduce((a,b)=>Date.parse(a.reviewedAt)>=Date.parse(b.reviewedAt)?a:b);
+  const refs=new Set(item.sourceIds);
+  let newest=applicable[0];
+  for(const r of applicable){
+   if(Date.parse(r.reviewedAt)>Date.parse(newest.reviewedAt)){
+    newest=r;
+   }
+  }
   for(const r of applicable){
    const s=source(trip,item,r);sources.set(s.id,s);refs.add(s.id);
   }
