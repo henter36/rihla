@@ -2,6 +2,7 @@
 import {createHash} from 'node:crypto';
 import {assess} from '../core/dist/engine.js';
 import {projectTrip} from './trip-model.mjs';
+import {bookingLinkProgress} from './booking-match.mjs';
 const DAY=86400000;
 const unknown=()=>({done:null,total:null});
 function clock(zone,now){
@@ -44,7 +45,7 @@ function tripActions(trip,days,times,phase){
 function buildSummary(trip,days,phase,items){
  const first=days[0],last=days.at(-1),all=days.flatMap(visits);
  const zone=first&&days.every(d=>d.zone===first.zone)?first.zone:null;
- return {id:trip.id,revision:trip.revision,destination:trip.destination??null,phase,startDate:first?.date??null,endDate:last?.date??null,zone,travelers:trip.travelers?trip.travelers.adults+trip.travelers.children:null,travelerParty:trip.travelers??null,destinationCity:trip.destinationCity??null,destinationCountry:trip.destinationCountry??null,stages:{plan:{done:days.filter(d=>visits(d).length>0).length,total:days.length},book:unknown(),link:unknown(),manage:{done:all.filter(a=>a.completed).length,total:all.length}},actionCount:items.length,image:null};
+ return {id:trip.id,revision:trip.revision,destination:trip.destination??null,phase,startDate:first?.date??null,endDate:last?.date??null,zone,travelers:trip.travelers?trip.travelers.adults+trip.travelers.children:null,travelerParty:trip.travelers??null,destinationCity:trip.destinationCity??null,destinationCountry:trip.destinationCountry??null,stages:{plan:{done:days.filter(d=>visits(d).length>0).length,total:days.length},book:unknown(),link:bookingLinkProgress(trip.bookingHistory),manage:{done:all.filter(a=>a.completed).length,total:all.length}},actionCount:items.length,image:null};
 }
 function checklistGroup(daysUntil){
  if(daysUntil>7)return 'before_trip';

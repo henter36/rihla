@@ -7,6 +7,7 @@ import {previewPrivateEdit} from './private-edits.mjs';
 import {createItineraryGeneration} from './itinerary-generation.mjs';
 import {nearbyDiscovery} from './nearby-discovery.mjs';
 import {previewBookingChange} from './booking-change.mjs';
+import {matchBookingActivities} from './booking-match.mjs';
 import {previewLodgingPlan} from './lodging-plan.mjs';
 import {createRouteReviews,needsRouteReview} from './route-review.mjs';
 import {openOperations,operationsPath,httpOperation,classifyFailure,safeRecord,traceContext} from './operations.mjs';
@@ -187,6 +188,15 @@ function findProposal(store,proposalId,tripId) {
   return pr;
 }
 
+function requiresBookingPreview(trip,booking) {
+  const key=JSON.stringify([booking.provider.trim().toLowerCase(),booking.reference.trim()]);
+  if(trip.days.some(day=>day.activities.some(a=>a.bookingKey===key)))return false;
+  const service={...booking,dayId:booking.day};
+  if(matchBookingActivities(trip,service).length)return true;
+  const day=trip.days.find(d=>d.id===booking.day);
+  return !!day?.activities.some(a=>a.title===booking.title&&a.place===booking.place&&a.start===booking.start&&a.duration===booking.duration);
+}
+
 const tripRoutes=[
   [({req,p})=>req.method==='GET'&&p.length===5&&p[2]==='activities'&&p[4]==='offers', ({send,t,p,partnerOffers})=>{
     let id;
@@ -310,6 +320,9 @@ const tripRoutes=[
       }
     })){
       throw Object.assign(Error('BOOKING_SERVICE_REFERENCE_REQUIRED'),{code:'BOOKING_SERVICE_REFERENCE_REQUIRED',status:409});
+    }
+    if(requiresBookingPreview(t,b)){
+      return send(409,{error:'BOOKING_LINK_SELECTION_REQUIRED',message:'يوجد نشاط مطابق أو محتمل. استخدم معاينة الحجز ثم اختر الربط صراحة قبل الاعتماد.'});
     }
     let result;
     try{
