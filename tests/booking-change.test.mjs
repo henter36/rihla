@@ -4,12 +4,18 @@ import {once} from 'node:events';
 import {openStore} from '../server/store.mjs';
 import {createServer} from '../server/index.mjs';
 import {previewBookingChange} from '../server/booking-change.mjs';
+import {assertCurrentResponse} from './contract-response-check.mjs';
 const now=Date.parse('2027-01-01T00:00:00Z');
 const trip=()=>({id:'booking-trip',revision:1,routes:[],days:[{id:'d1',date:'2027-01-02',zone:'Europe/Madrid',start:540,end:1200,startPlace:'Base',endPlace:'Base',mode:'walk',activities:[{id:'visit',title:'Museum',place:'Museum',start:600,duration:60},{id:'fixed',title:'Fixed appointment',place:'Fixed venue',start:840,duration:60,fixed:true}]}]});
 const raw={baseRevision:1,provider:'Test Travel',reference:'ABC123',serviceRef:'museum-1',serviceType:'activity',status:'confirmed',dayId:'d1',title:'Museum',place:'Museum',start:600,duration:60,sourceRef:'synthetic-message-1'};
 test('explicit exact match required for existing visit; legacy reference not guessed',()=>{
  const t=trip();
- assert.throws(()=>previewBookingChange(t,raw,{now}),{code:'BOOKING_LINK_SELECTION_REQUIRED'});
+ const suggestion=previewBookingChange(t,raw,{now});
+ assert.equal(suggestion.status,'booking_link_selection');
+ assert.equal(suggestion.canAccept,false);
+ assert.equal(suggestion.saved,false);
+ assert.deepEqual(suggestion.candidates.map(x=>[x.activityId,x.selectable]),[['visit',true]]);
+ assertCurrentResponse('bookingPreview',200,suggestion);
  assert.throws(()=>previewBookingChange(t,{...raw,linkActivityId:'visit',start:610},{now}),{code:'BOOKING_LINK_MISMATCH'});
  const r=previewBookingChange(t,{...raw,linkActivityId:'visit'},{now});
  assert.equal(r.kind,'link');assert.equal(r.canAccept,true);assert.equal(r.after.activityId,'visit');assert.equal(t.days[0].activities[0].fixed,undefined);
@@ -23,6 +29,11 @@ test('HTTP booking lifecycle preserves service identity and other appointments, 
  try{
   const base='http://127.0.0.1:'+server.address().port+'/trips/booking-trip';
   const req=async(path,data,status=200)=>{const r=await fetch(base+path,{method:data===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(data===undefined?{}:{body:JSON.stringify(data)})});const j=await r.json();assert.equal(r.status,status,JSON.stringify(j).slice(0,400));return j};
+  const suggestion=await req('/booking-preview',raw);
+  assert.equal(suggestion.status,'booking_link_selection');
+  assert.equal(suggestion.previewId,undefined);
+  assert.equal(store.get('booking-trip').revision,1);
+  assertCurrentResponse('bookingPreview',200,suggestion);
   const preview=await req('/booking-preview',{...raw,linkActivityId:'visit'});assert.equal(preview.saved,false);assert.equal(store.get('booking-trip').revision,1);
   const accept=(p,baseRevision)=>req('/booking-accept',{previewId:p.previewId,baseRevision,acceptChange:true});
   let saved=await accept(preview,1);assert.equal(saved.trip.revision,2);assert.equal(saved.trip.days[0].activities[0].id,'visit');assert.equal(saved.trip.days[0].activities[0].fixed,true);
@@ -46,4 +57,19 @@ test('HTTP booking lifecycle preserves service identity and other appointments, 
   assert.equal((await req('/booking-preview',{...cancellation,baseRevision:5})).status,'booking_duplicate');
   assert.deepEqual(saved.trip.routes,[]);
  }finally{await new Promise(r=>server.close(r));store.close()}
+});
+
+test('near booking time and ambiguous exact candidates never create a writable preview',()=>{
+ const t=trip();
+ const conflict=previewBookingChange(t,{...raw,start:610},{now});
+ assert.equal(conflict.status,'booking_link_selection');
+ assert.equal(conflict.candidates[0].reason,'time_conflict');
+ assert.equal(conflict.candidates[0].selectable,false);
+ assert.equal(conflict.canAccept,false);
+ assertCurrentResponse('bookingPreview',200,conflict);
+ t.days[0].activities.push({...t.days[0].activities[0],id:'another'});
+ const ambiguous=previewBookingChange(t,raw,{now});
+ assert.equal(ambiguous.candidates.length,2);
+ assert.equal(ambiguous.saved,false);
+ assert.equal(ambiguous.canAccept,false);
 });
