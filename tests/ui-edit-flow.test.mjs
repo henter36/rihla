@@ -163,3 +163,21 @@ test('preview stand-in: own activity goes through the same contract shapes', () 
   assertSchema('PrivateEditResult', clash.conflict);
   assert.throws(() => pe.preview(model, {kind: 'add', baseRevision: model.revision, dayId: 'd2', title: 'آيا صوفيا', place: 'آيا صوفيا', duration: 30}), e => e.code === 'EDIT_DUPLICATE_ACTIVITY');
 });
+
+test('obsolete saved place (#127/#145): named, cleared from selection, chosen again', () => {
+  const tpl = ex('edit-route-template');
+  tpl.days[0].stops[0] = {...tpl.days[0].stops[0], savedPlaceId: 'old-id', savedAt: '2026-11-01T10:00:00Z'};
+  const route = {proposalId: 'p', template: tpl, selection: em.routeSelection(tpl), chosen: {}};
+  assert.equal(route.selection.days[0].stops[0].placeId, 'old-id');
+  const blocked = {status: 'route_review_blocked', canApprove: false, requests: 2, legs: [], issues: [{dayId: 'd1', transitionId: tpl.days[0].legs[0].transitionId, stopId: '$start', code: 'ROUTE_SAVED_PLACE_OBSOLETE'}]};
+  assertSchema('RouteReviewBlocked', blocked);
+  const view = em.reviewView(blocked, tpl);
+  assert.match(view.issues[0], /لم يعد صالحًا.*«fixture-base»/);
+  assert.deepEqual(view.obsolete, [{dayId: 'd1', stopId: '$start'}]);
+  const next = em.dropObsolete(route, view.obsolete);
+  assert.deepEqual([next.selection.days[0].stops[0].placeId, next.selection.days[0].stops[0].confirmed], ['', false]);
+  assert.equal(next.template.days[0].stops[0].savedPlaceId, null);
+  const v = em.routeView(next.template, next.selection, next.chosen);
+  assert.deepEqual([v.days[0].stops[0].chosen, v.days[0].stops[0].saved, v.ready], [null, false, false]);
+  assert.equal(em.dropObsolete(route, []), route);
+});

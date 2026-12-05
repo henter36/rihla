@@ -1,6 +1,6 @@
 // بطاقة النشاط — spec §4.2, issue #71 (read-only; actions open later phases)
-import React from 'react';
-import {Linking,Pressable,ScrollView,StyleSheet,View} from 'react-native';
+import React,{useState} from 'react';
+import {Image,ImageBackground,Linking,Pressable,ScrollView,StyleSheet,View} from 'react-native';
 import {Banner,Button,Card,StatusPill,Txt} from '../components';
 const {color:c,space,size,radius}=require('../tokens.cjs');
 
@@ -18,12 +18,51 @@ function Offer({o,onOpen}){
  </View>;
 }
 
-export default function ActivityScreen({view,onBack,onAction,onError}){
+function Thumbs({images,onOpen}){
+ // At most 6: a wrapping grid reads right-to-left on every platform (a reversed horizontal scroll starts clipped on web).
+ return <View style={s.thumbs}>
+  {images.map(img=><Pressable key={img.id} accessibilityRole="button" accessibilityHint="يفتح الصورة بحجم كامل مع مصدرها" accessibilityLabel={[img.alt,img.edition].filter(Boolean).join('، ')} onPress={()=>onOpen(img)} style={s.thumbBox}>
+   <Image source={{uri:img.thumb}} style={s.thumb} accessibilityIgnoresInvertColors/>
+   {img.edition&&<Txt style={s.badge}>{img.edition}</Txt>}
+  </Pressable>)}
+ </View>;
+}
+
+function Viewer({img,onClose}){
+ return <View style={s.viewer} accessibilityViewIsModal>
+  <Image source={{uri:img.uri}} style={[s.full,{aspectRatio:img.ratio}]} accessibilityLabel={img.alt} resizeMode="contain"/>
+  <Txt style={{color:c.onHeader}}>{img.alt}</Txt>
+  <Txt style={{color:c.onHeaderMuted,fontSize:size.sm}}>{[img.edition,img.credit].filter(Boolean).join(' · ')}</Txt>
+  {!img.downloadable&&<Txt style={{color:c.onHeaderMuted,fontSize:size.xs+1}}>للعرض عند الاتصال فقط؛ لا يُحفظ على جهازك.</Txt>}
+  <Button title="إغلاق" variant="outline" onPress={onClose}/>
+ </View>;
+}
+
+function Album({album,onOpen}){
+ return <>
+  <Card>
+   <Txt weight="bold" style={{fontSize:size.lg}}>{album.title}</Txt>
+   {album.countNote&&<Txt style={s.muted}>{album.countNote}</Txt>}
+   {album.event.length>0&&<Thumbs images={album.event} onOpen={onOpen}/>}
+  </Card>
+  {album.place.length>0&&<Card>
+   <Txt weight="bold" style={{fontSize:size.lg}}>{album.placeTitle}</Txt>
+   <Txt style={s.muted}>{album.placeNote}</Txt>
+   <Thumbs images={album.place} onOpen={onOpen}/>
+  </Card>}
+ </>;
+}
+
+export default function ActivityScreen({view,album,onBack,onAction,onError}){
+ const [viewing,setViewing]=useState(null);
+ if(viewing)return <Viewer img={viewing} onClose={()=>setViewing(null)}/>;
+ const cover=album?.cover;
+ const Hero=cover?ImageBackground:View;
  const open=o=>Linking.openURL(o.link).catch(()=>onError?.('تعذر فتح الرابط'));
  return <ScrollView contentContainerStyle={{paddingBottom:120}}>
-  <View style={s.hero} accessibilityLabel="لا صورة مرخّصة بعد">
+  <Hero {...(cover?{source:{uri:cover.uri},resizeMode:'cover',accessibilityRole:'image'}:{})} style={s.hero} accessibilityLabel={cover?cover.alt:'لا صورة مرخّصة بعد'}>
    <Pressable accessibilityRole="button" accessibilityLabel="رجوع إلى البرنامج" onPress={onBack} style={s.back}><Txt style={{color:c.onHeader}}>→ البرنامج</Txt></Pressable>
-  </View>
+  </Hero>
   <View style={s.body}>
    <View style={{gap:4}}>
     <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{view.title}</Txt>
@@ -32,6 +71,8 @@ export default function ActivityScreen({view,onBack,onAction,onError}){
    </View>
 
    <View style={s.grid}>{view.facts.map(fct=><View key={fct.label} style={s.fact}><Txt style={s.factLabel}>{fct.label}</Txt><Txt weight="semibold" style={{fontSize:size.sm+1}}>{fct.value}</Txt></View>)}</View>
+
+   {album&&<Album album={album} onOpen={setViewing}/>}
 
    <Card>
     <Txt weight="bold" style={{fontSize:size.lg}}>{view.booking.title}</Txt>
@@ -65,4 +106,10 @@ const s=StyleSheet.create({
  offerTop:{flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center'},
  offerBottom:{flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center',gap:8},
  actions:{flexDirection:'row-reverse',gap:8},
+ thumbs:{flexDirection:'row-reverse',flexWrap:'wrap',gap:8,paddingVertical:4},
+ thumbBox:{width:'31%',aspectRatio:4/3,borderRadius:10,overflow:'hidden',backgroundColor:c.bg},
+ thumb:{width:'100%',height:'100%'},
+ badge:{position:'absolute',bottom:4,right:4,backgroundColor:'rgba(15,61,57,.8)',color:c.onHeader,fontSize:11,paddingHorizontal:6,borderRadius:6},
+ viewer:{flex:1,backgroundColor:c.header,padding:space.lg,gap:10,justifyContent:'center'},
+ full:{width:'100%',borderRadius:12,backgroundColor:'#000'},
 });

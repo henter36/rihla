@@ -169,7 +169,9 @@ function reviewView(result, template) {
   const alt = result.modeComparison?.alternative;
   // Name the leg when the server points at one, so the traveler knows what to change.
   const legName = id => template?.days.flatMap(d => d.legs.map(l => ({l, d}))).find(x => x.l.transitionId === id);
+  const stopLabel = i => template?.days.find(d => d.dayId === i.dayId)?.stops.find(s => s.id === i.stopId)?.label;
   const named = i => {
+    if (i.code === 'ROUTE_SAVED_PLACE_OBSOLETE' && stopLabel(i)) return `${issueText(i)} («${stopLabel(i)}»)`;
     const hit = i.transitionId && legName(i.transitionId);
     if (!hit) return issueText(i);
     const label = s => hit.d.stops.find(x => x.id === s)?.label ?? s;
@@ -178,6 +180,7 @@ function reviewView(result, template) {
   return {
     state: 'blocked',
     issues: (result.issues ?? []).map(named),
+    obsolete: (result.issues ?? []).filter(i => i.code === 'ROUTE_SAVED_PLACE_OBSOLETE' && i.stopId).map(i => ({dayId: i.dayId, stopId: i.stopId})),
     suggestion: alt?.fitsWindow ? `بديل: ${MODE[alt.mode] ?? alt.mode} يصل ${f.clock(alt.arrival)}. غيّر الوسيلة ثم راجع مرة أخرى.` : null,
   };
 }
@@ -200,4 +203,20 @@ function addRequest(model, dayId, draft) {
   return body;
 }
 
-module.exports = {addRequest, DURATIONS, impactView, routeView, routeSelection, changedStop, changedMode, reviewView, editError, issueText, MODE};
+// The server removed an obsolete saved ID (#127): forget it in the template and the selection
+// so the stop is chosen again instead of being sent with the same ID.
+function dropObsolete(route, obsolete) {
+  if (!obsolete?.length) return route;
+  const hit = (dayId, id) => obsolete.some(o => o.dayId === dayId && o.stopId === id);
+  const template = {...route.template, days: route.template.days.map(d => ({...d, stops: d.stops.map(s => hit(d.dayId, s.id) ? {...s, savedPlaceId: null, savedAt: null} : s)}))};
+  let selection = route.selection;
+  const chosen = {...route.chosen};
+  template.days.forEach((d, di) => d.stops.forEach((s, si) => {
+    if (!hit(d.dayId, s.id)) return;
+    selection = changedStop(selection, di, si, '', false);
+    delete chosen[`${di}:${si}`];
+  }));
+  return {...route, template, selection, chosen};
+}
+
+module.exports = {dropObsolete, addRequest, DURATIONS, impactView, routeView, routeSelection, changedStop, changedMode, reviewView, editError, issueText, MODE};
