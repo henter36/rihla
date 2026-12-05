@@ -14,15 +14,36 @@ function pendingConfirmations(n){
  if(n<=0)return 'كل التأكيدات مربوطة';
  return f.arabicCount(n,{one:'تأكيد بالانتظار',two:'تأكيدان بالانتظار',few:k=>`${k} تأكيدات بالانتظار`,many:k=>`${k} تأكيدًا بالانتظار`});
 }
+function linkedCount(n){
+ return f.arabicCount(n,{zero:'لا حجوزات مربوطة بعد',one:'حجز واحد مربوط',two:'حجزان مربوطان',few:k=>`${k} حجوزات مربوطة`,many:k=>`${k} حجزًا مربوطًا`});
+}
+function planCaption(s){
+ if(!known(s))return UNKNOWN;
+ return complete(s)?'البرنامج جاهز':'قيد الإعداد';
+}
+function bookCaption(s){
+ if(!known(s))return UNKNOWN;
+ return s.total?`${s.done} من ${s.total} محجوزة`:'لا حجوزات مطلوبة';
+}
+function linkCaption(s){
+ if(known(s))return pendingConfirmations(s.total-s.done);
+ // Server measures explicit links only (#69): a count without a total is shown as-is, never as progress.
+ return Number.isInteger(s?.done)?linkedCount(s.done):UNKNOWN;
+}
+function manageCaption(trip,today){
+ if(trip.phase==='during'){
+  const n=f.daysBetween(trip.startDate,today),len=f.daysBetween(trip.startDate,trip.endDate);
+  return n===null||len===null?'الرحلة جارية':`اليوم ${Math.min(len+1,n+1)} من ${len+1}`;
+ }
+ if(trip.phase==='after')return 'انتهت';
+ return trip.startDate?`يبدأ ${f.shortDate(trip.startDate)}`:'بعد تحديد التواريخ';
+}
 function stageCaption(id,s,trip,today){
  switch(id){
-  case 'plan':return !known(s)?UNKNOWN:complete(s)?'البرنامج جاهز':'قيد الإعداد';
-  case 'book':return !known(s)?UNKNOWN:s.total?`${s.done} من ${s.total} محجوزة`:'لا حجوزات مطلوبة';
-  case 'link':return !known(s)?UNKNOWN:pendingConfirmations(s.total-s.done);
-  case 'manage':
-   if(trip.phase==='during'){const n=f.daysBetween(trip.startDate,today),len=f.daysBetween(trip.startDate,trip.endDate);return n===null||len===null?'الرحلة جارية':`اليوم ${Math.min(len+1,n+1)} من ${len+1}`;}
-   if(trip.phase==='after')return 'انتهت';
-   return trip.startDate?`يبدأ ${f.shortDate(trip.startDate)}`:'بعد تحديد التواريخ';
+  case 'plan':return planCaption(s);
+  case 'book':return bookCaption(s);
+  case 'link':return linkCaption(s);
+  case 'manage':return manageCaption(trip,today);
  }
 }
 function stagesView(trip,today){
