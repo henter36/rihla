@@ -61,8 +61,10 @@ export function privacyRequestsAccess(db,ownerId,{clock=Date.now}={}){
  WHERE owner_id=? AND id=? AND kind='delete' AND status='received' AND created_at<=? AND updated_at<=? AND created_at>?`);
  return Object.freeze({
   listPrivacyRequests:()=>{
+   const rows=list.all(ownerId);
+   if(!rows.length){return []}
    const at=currentTime(clock);
-   return list.all(ownerId).map(row=>view(row,at));
+   return rows.map(row=>view(row,at));
   },
   receivePrivacyRequest(input){
    validateRequest(input);
