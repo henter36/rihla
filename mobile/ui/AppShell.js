@@ -19,6 +19,7 @@ const am=require('./activity-model.cjs');
 const pm=require('./prefs-model.cjs');
 const plm=require('./placement-model.cjs');
 const om=require('./offline-model.cjs');
+const wm=require('./wishlist-model.cjs');
 
 export default function AppShell({source,today,name,onExit,sampleCandidate,offlineStore}){
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
@@ -51,7 +52,10 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
    if(stored){setProgram({tripId,title:t0?.destination??'',model:stored,dayId:null});return}
    setNote('لا توجد نسخة محفوظة من هذا البرنامج.');return;
   }
-  try{setError('');const model=await source.get(`/trips/${tripId}/model`);persist({models:{[tripId]:model}});const t=data.trips.trips.find(x=>x.id===tripId);setProgram({tripId,title:t?.destination??'',model,dayId:null})}
+  try{setError('');const model=await source.get(`/trips/${tripId}/model`);persist({models:{[tripId]:model}});
+   // proposed endpoint: absent on servers that have not shipped it yet
+   const wishlist=await source.get(`/trips/${tripId}/wishlist`).catch(()=>null);
+   setProgram({tripId,title:t0?.destination??'',model,dayId:null,wishlist})}
   catch(e){setNote(e.status===404?'لا يتوفر برنامج لهذه الرحلة في المعاينة.':(e.message||'تعذر فتح البرنامج'))}
  };
  const load=useCallback(async()=>{
@@ -96,12 +100,13 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
  },[data,today]);
 
  const [placing,setPlacing]=useState(null);// {candidate,result,busy,error}
- const openPlacement=()=>{
+ const openPlacement=chosen=>{
   if(offline){setNote(om.BLOCKED);return}
-  if(!sampleCandidate){setNote('اختيار النشاط يأتي من الاكتشاف والمكتبة؛ متاح في المعاينة الآن.');return}
-  const body={baseRevision:program.model.revision,candidate:sampleCandidate};
+  const candidate=chosen??sampleCandidate;
+  if(!candidate){setNote('أضف المكان إلى قائمة الرغبات، ثم اختر «جد له وقتًا».');return}
+  const body={baseRevision:program.model.revision,candidate};
   source.post(`/trips/${program.tripId}/placement-options`,body)
-   .then(result=>setPlacing({candidate:sampleCandidate,result,busy:false,error:null}))
+   .then(result=>setPlacing({candidate,result,busy:false,error:null}))
    .catch(e=>setNote(e.status===404||e.status===405?'اقتراح أفضل موعد غير متاح من الخادم بعد.':(e.message||'تعذر حساب المواعيد')));
  };
  const approvePlacement=optionId=>{
@@ -109,6 +114,22 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
   source.post(`/trips/${program.tripId}/placement-options/${optionId}/propose`,{baseRevision:program.model.revision})
    .then(()=>{setPlacing(null);setNote('أُنشئ اقتراح تعديل؛ يظهر في برنامجك بعد اعتماده.')})
    .catch(e=>setPlacing(p=>({...p,busy:false,error:e.status===409?'تغيّر البرنامج منذ حساب الخيارات؛ أعد المحاولة.':'تعذر إنشاء الاقتراح.'})));
+ };
+ const updateWishlist=request=>{
+  if(offline){setNote(om.BLOCKED);return}
+  const keep=wishlist=>{setProgram(p=>p&&{...p,wishlist});return wishlist};
+  const refresh=()=>source.get(`/trips/${program.tripId}/wishlist`).then(keep).catch(()=>null);
+  request().then(keep).catch(e=>{
+   setNote(wm.wishlistError(e));
+   if(e.status===409)refresh();
+  });
+ };
+ const addToWishlist=(candidate,src)=>updateWishlist(()=>source.post(`/trips/${program.tripId}/wishlist`,{baseRevision:program.wishlist?.revision??0,item:wm.toWishlistItem(candidate,src)})
+  .then(w=>{setPlacing(null);setNote('أُضيف إلى قائمة الرغبات.');return w}));
+ const removeFromWishlist=itemId=>updateWishlist(()=>source.delete(`/trips/${program.tripId}/wishlist/${encodeURIComponent(itemId)}?baseRevision=${program.wishlist?.revision??0}`));
+ const findTime=itemId=>{
+  const item=program.wishlist?.items.find(i=>i.id===itemId);
+  if(item)openPlacement(wm.toCandidate(item));
  };
  const [editing,setEditing]=useState(null);// {editor,saving,error}
  // One save path for toggles and editors: full profile, CAS on revision (contract Preferences).
@@ -169,11 +190,13 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
    {offline&&<View style={{padding:12}} role="status"><Banner text={`${om.freshness(offline.savedAt,Date.now())} · ${om.OFFLINE_NOTE}`}/></View>}
    {note!==''&&<View style={{padding:12}} role="status"><Banner tone="info" text={note}/></View>}
    {dest==='trips'&&program&&placing&&<AddActivitySheet view={plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
-     onApprove={approvePlacement} onCancel={()=>setPlacing(null)}/>}
+     onApprove={approvePlacement} onCancel={()=>setPlacing(null)}
+     onWishlist={program.wishlist&&!wm.contains(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>}
    {dest==='trips'&&program?.visit&&!placing&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})}
      onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={a=>soon(a.label)} onError={setNote}/>}
    {dest==='trips'&&program&&!program.visit&&!placing&&<DayScreen view={dm.dayProgramView({model:program.model,dayId:program.dayId,today})} tripTitle={program.title}
-     onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={openPlacement}/>}
+     onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={()=>openPlacement()}
+     wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}/>}
    {dest==='trips'&&!program&&<TripsScreen view={views.trips} onOpenTrip={id=>openProgram(id)} onAction={a=>soon(a.cta??'الحجز')} onStart={()=>soon('بدء رحلة')} onOpenOther={()=>soon('فتح الرحلة')}/>}
    {dest==='now'&&<NowScreen view={views.now} onGo={()=>soon('الاتجاهات')}/>}
    {dest==='account'&&editing&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}

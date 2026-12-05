@@ -3095,6 +3095,101 @@ paths:
             "application/json":
               schema:
                 $ref: "#/components/schemas/BookingInbox"
+  "/trips/{tripId}/wishlist":
+    get:
+      tags:
+        - "traveler"
+      summary: "قائمة رغبات الرحلة: أماكن يريدها المسافر دون موعد بعد"
+      operationId: "readWishlist"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/wishlist.json"
+      x-notes: "قراءة فقط. لا تغيّر البرنامج؛ «جد له وقتًا» يمر عبر placement-options ثم proposals."
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "القائمة"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/Wishlist"}
+        "404":
+          description: "رحلة غير موجودة"
+    post:
+      tags:
+        - "traveler"
+      summary: "إضافة مكان إلى قائمة الرغبات (منها خيار fallback في placement-options)"
+      operationId: "addWishlistItem"
+      x-status: "proposed"
+      x-source: "-"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              {"$ref":"#/components/schemas/WishlistAdd"}
+      responses:
+        "201":
+          description: "أُضيف؛ تعيد القائمة كاملة"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/Wishlist"}
+        "400":
+          description: "بيانات غير صالحة"
+        "409":
+          description: "نسخة قديمة أو المكان موجود في القائمة"
+  "/trips/{tripId}/wishlist/{itemId}":
+    delete:
+      tags:
+        - "traveler"
+      summary: "إزالة مكان من قائمة الرغبات"
+      operationId: "removeWishlistItem"
+      x-status: "proposed"
+      x-source: "-"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "itemId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "baseRevision"
+          in: "query"
+          required: true
+          schema:
+            type: "integer"
+            minimum: 0
+      responses:
+        "200":
+          description: "أُزيل؛ تعيد القائمة كاملة"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/Wishlist"}
+        "409":
+          description: "نسخة قديمة"
   "/admin/metrics":
     get:
       tags:
@@ -3529,3 +3624,6 @@ components:
     TripSummaryList: {"type":"object","required":["trips"],"properties":{"trips":{"type":"array","items":{"$ref":"#/components/schemas/TripSummary"}}}}
     TravelerParty: {"type":"object","required":["adults","children"],"additionalProperties":false,"properties":{"adults":{"type":"integer","minimum":1},"children":{"type":"integer","minimum":0}}}
     GenerationInput: {"type":"object","required":["requestId","destination","startDate","endDate","planning","consent"],"properties":{"requestId":{"type":"string","format":"uuid"},"destination":{"type":"string","minLength":1,"maxLength":200},"destinationCity":{"type":"string","minLength":1,"maxLength":120},"destinationCountry":{"type":"string","minLength":1,"maxLength":120},"travelers":{"$ref":"#/components/schemas/TravelerParty"},"startDate":{"type":"string","format":"date"},"endDate":{"type":"string","format":"date"},"planning":{"type":"object","required":["basePlace","zone","mode","start","end"],"properties":{"basePlace":{"type":"string"},"zone":{"type":"string"},"mode":{"enum":["walk","transit"]},"start":{"type":"integer"},"end":{"type":"integer"}}},"activityPreferences":{"type":"object"},"fixedAppointments":{"type":"array","items":{"type":"object","required":["date","title","place","start","duration"],"properties":{"date":{"type":"string","format":"date"},"title":{"type":"string"},"place":{"type":"string"},"start":{"type":"integer"},"duration":{"type":"integer"}}}},"consent":{"const":true}}}
+    WishlistItem: {"type":"object","required":["id","title","place","duration","candidateId","note","addedAt","source"],"additionalProperties":false,"properties":{"id":{"type":"string"},"title":{"type":"string","minLength":1,"maxLength":200},"place":{"type":"string","minLength":1,"maxLength":300},"duration":{"type":["integer","null"],"minimum":1,"maximum":1440},"candidateId":{"type":["string","null"],"maxLength":256},"note":{"type":["string","null"],"maxLength":500},"addedAt":{"type":"string","format":"date-time"},"source":{"enum":["placement","manual","discovery"]}}}
+    Wishlist: {"type":"object","required":["tripId","revision","items"],"additionalProperties":false,"properties":{"tripId":{"type":"string"},"revision":{"type":"integer","minimum":0},"items":{"type":"array","maxItems":100,"items":{"$ref":"#/components/schemas/WishlistItem"}}}}
+    WishlistAdd: {"type":"object","required":["baseRevision","item"],"additionalProperties":false,"properties":{"baseRevision":{"type":"integer","minimum":0},"item":{"type":"object","required":["title","place"],"additionalProperties":false,"properties":{"title":{"type":"string","minLength":1,"maxLength":200},"place":{"type":"string","minLength":1,"maxLength":300},"duration":{"type":["integer","null"],"minimum":1,"maximum":1440},"candidateId":{"type":["string","null"],"maxLength":256},"note":{"type":["string","null"],"maxLength":500},"source":{"enum":["placement","manual","discovery"]}}}}}
