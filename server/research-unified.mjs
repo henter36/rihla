@@ -7,7 +7,24 @@ import { research } from './validate.mjs';
 import { discover } from './providers.mjs';
 import { nextSupplementId,venueNeedsResolution } from './research-replay.mjs';
 
-const tail=/\n\s*(?:Notes\s*(?:\/|:)|If you want|Important notes|ملاحظات مهمة)/i;
+// Linear scan of line beginnings, not unbounded whitespace backtracking.
+// Standalone Notes is treated conservatively as a non-evidence heading.
+function hasTail(value){
+ const lines=String(value??'').split('\n');
+ for(const line of lines.slice(1)){
+  const s=line.trimStart().toLowerCase();
+  if(s.startsWith('if you want')||s.startsWith('important notes')||s.startsWith('ملاحظات مهمة')){
+   return true;
+  }
+  if(s.startsWith('notes')){
+   const rest=s.slice(5).trimStart();
+   if(!rest||rest.startsWith('/')||rest.startsWith(':')){
+    return true;
+   }
+  }
+ }
+ return false;
+}
 const key=c=>[c.name,c.place].map(s=>String(s??'').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ')).join('|');
 const fail=code=>Object.assign(new Error(code),{code});
 const reason=e=>typeof e?.code==='string'&&/^[A-Z_]{1,60}$/.test(e.code)?e.code:'SUPPLEMENT_FAILED';
@@ -24,7 +41,7 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
  const originals=saved.result.cards.slice(0,12);
  const supplementalCandidates=(saved.result.supplementalCandidates??[]).slice(0,6);
  const cards=[...originals,...supplementalCandidates];
- const observations=cards.flatMap(c=>c.sourceReview?.observations??[]).filter(f=>!tail.test(f.evidence??''));
+ const observations=cards.flatMap(c=>c.sourceReview?.observations??[]).filter(f=>!hasTail(f.evidence));
  const {reviewed,planningCards}=applyReview(cards,observations);
  const schedulable=[],blocked=new Map(),alternatives=[],activities=[];
  for(const c of reviewed){
@@ -96,7 +113,14 @@ export async function unifiedResearch(saved,inspection,{supplement=false,discove
   const seen=new Set([...saved.result.cards,...result.supplementalCandidates].map(key));
   const room=Math.max(0,6-result.supplementalCandidates.length);
   const additions=[];
-  for(const c of normalized.cards){const k=key(c);if(seen.has(k)||additions.length>=room)continue;seen.add(k);additions.push({...c,id:nextSupplementId([...saved.result.cards,...result.supplementalCandidates,...additions]),sourceReview:{status:'not_reviewed',independentOrganizerConfirmation:false}});}
+  for(const c of normalized.cards){
+   const k=key(c);
+   if(seen.has(k)||additions.length>=room){
+    continue;
+   }
+   seen.add(k);
+   additions.push({...c,id:nextSupplementId([...saved.result.cards,...result.supplementalCandidates,...additions]),sourceReview:{status:'not_reviewed',independentOrganizerConfirmation:false}});
+  }
   const attempt={...result.supplementAttempt,status:'completed',newCandidates:additions.length,usage:report.usage??null,searchCalls:report.searchCalls??null,unparsedBlocks:local.unparsed.length,unparsedEvidence:segments.filter(s=>local.unparsed.includes(s.id)).map(s=>({id:s.id,sources:s.sources??[],excerpt:s.excerpt})),rejected:normalized.rejected};
   result=reconcileEvidence({...saved,result:{...saved.result,supplementalCandidates:[...result.supplementalCandidates,...additions]}},inspection);
   result.providerRequests=1;result.supplementAttempt=attempt;result.supplementReport=report;
