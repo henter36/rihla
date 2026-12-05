@@ -64,9 +64,21 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/sonarjs"
           npm --prefix "$RUNNER_TEMP/sonarjs" install --ignore-scripts --no-save --no-audit --no-fund eslint@9 eslint-plugin-sonarjs@3 typescript@5 @typescript-eslint/parser@8 >/dev/null
+          # Type-aware parsing (allowJs) so SonarJS rules that need types run too,
+          # e.g. S6959 reduce-initial-value, which failed SonarCloud on #103.
+          cat > "$RUNNER_TEMP/sonarjs/tsconfig.json" <<CFG
+          {"compilerOptions":{"allowJs":true,"checkJs":false,"noEmit":true,"module":"nodenext","moduleResolution":"nodenext","target":"es2022","skipLibCheck":true,"types":[]},"include":["$GITHUB_WORKSPACE/**/*.mjs","$GITHUB_WORKSPACE/**/*.cjs","$GITHUB_WORKSPACE/**/*.js"],"exclude":["$GITHUB_WORKSPACE/**/node_modules/**","$GITHUB_WORKSPACE/core/dist/**"]}
+          CFG
           cat > "$RUNNER_TEMP/sonarjs/eslint.config.mjs" <<'CFG'
           import sonarjs from 'eslint-plugin-sonarjs';
-          export default [{files: ['**/*.mjs', '**/*.cjs', '**/*.js'], plugins: {sonarjs}, languageOptions: {ecmaVersion: 'latest', sourceType: 'module', parserOptions: {ecmaFeatures: {jsx: true}}}, rules: {...sonarjs.configs.recommended.rules}}];
+          import tsParser from '@typescript-eslint/parser';
+          import {dirname, join} from 'node:path';
+          import {fileURLToPath} from 'node:url';
+          const here = dirname(fileURLToPath(import.meta.url));
+          // Recommended rules plus every SonarJS rule SonarCloud classifies as a bug.
+          const BUGS = ['reduce-initial-value', 'no-alphabetical-sort', 'no-array-delete', 'no-in-misuse', 'no-misleading-array-reverse', 'no-incorrect-string-concat', 'no-try-promise', 'no-for-in-iterable', 'void-use', 'argument-type', 'operation-returning-nan', 'no-associative-arrays', 'no-unthrown-error', 'no-ignored-return', 'non-existent-operator', 'no-same-argument-assert', 'no-inverted-boolean-check', 'no-misused-promises'];
+          const extra = Object.fromEntries(BUGS.filter(r => sonarjs.rules[r]).map(r => ['sonarjs/' + r, 'error']));
+          export default [{files: ['**/*.mjs', '**/*.cjs', '**/*.js'], plugins: {sonarjs}, languageOptions: {parser: tsParser, parserOptions: {project: join(here, 'tsconfig.json'), tsconfigRootDir: here, ecmaFeatures: {jsx: true}}}, rules: {...sonarjs.configs.recommended.rules, ...extra}}];
           CFG
       - name: Report
         id: report
