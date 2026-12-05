@@ -26,7 +26,7 @@ export default function ActivityScreen({view,onBack,onAction,onError}){
   </View>
   <View style={s.body}>
    <View style={{gap:4}}>
-    <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header">{view.title}</Txt>
+    <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{view.title}</Txt>
     {view.place&&<Txt style={s.muted}>{view.place}</Txt>}
     {view.flags.length>0&&<View style={s.row}>{view.flags.map(fl=><StatusPill key={fl} label={fl}/>)}</View>}
    </View>
