@@ -65,7 +65,8 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
    db.exec('BEGIN');
    try{
     const trips=db.prepare('SELECT id FROM owned_trips WHERE owner_id=? ORDER BY id').all(ownerId).map(row=>getRecord(row.id));
-    const snapshot={version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences()};
+    const confirmedPlaces=trips.flatMap(record=>places.list(record.trip).map(row=>({tripId:record.trip.id,...row})));
+    const snapshot={version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces};
     db.exec('COMMIT');
     return snapshot;
    }catch(e){

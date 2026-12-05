@@ -495,7 +495,7 @@ export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHL
   if(!token||token.length<16||token==='replace-with-random-local-token'){
     throw Error('Set a random RIHLA_DEV_TOKEN, at least 16 characters');
   }
-  const secret=Buffer.from('Bearer '+token),routeReviews=createRouteReviews({clock:planningClock,...(routeReviewRoute?{route:routeReviewRoute}:{})}),generation=createItineraryGeneration({store,env,fetcher,clock:planningClock,researcher:generationResearcher,route:generationRoute,recommendationGate}),activeReplans=createActiveReplans({store,env,fetcher,...(activeRoute?{route:activeRoute}:{}),clock:activeClock??planningClock});
+  const secret=Buffer.from('Bearer '+token),routeReviews=createRouteReviews({clock:planningClock,...(routeReviewRoute?{route:routeReviewRoute}:{}),...(requestAuthorized&&store.listConfirmedPlaces?{listConfirmedPlaces:store.listConfirmedPlaces}:{})}),generation=createItineraryGeneration({store,env,fetcher,clock:planningClock,researcher:generationResearcher,route:generationRoute,recommendationGate}),activeReplans=createActiveReplans({store,env,fetcher,...(activeRoute?{route:activeRoute}:{}),clock:activeClock??planningClock});
   const placements=createPlacementOptions({clock:planningClock,readMatrix:readPlacementMatrix});
   const bookingPreviews=new Map();
   const pruneBookingPreviews=()=>{
