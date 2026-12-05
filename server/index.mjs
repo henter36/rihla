@@ -189,7 +189,9 @@ const tripRoutes=[
   [({req,p})=>req.method==='GET'&&p.length===5&&p[2]==='activities'&&p[4]==='offers', ({send,t,p,partnerOffers})=>{
     let id;
     try{id=decodeURIComponent(p[3])}catch{throw err(400,'معرف النشاط غير صالح')}
-    if(!v.str(id,2000))throw err(400,'معرف النشاط غير صالح');
+    if(!v.str(id,2000)){
+      throw err(400,'معرف النشاط غير صالح');
+    }
     return send(200,partnerOffers.list(t,id));
   }],
   [({req,p})=>req.method==='GET'&&p[2]==='actions'&&p.length===3, ({send,t,planningClock})=>send(200,travelerReadModel(t,{now:planningClock()}).actions)],
