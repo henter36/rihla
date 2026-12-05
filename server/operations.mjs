@@ -9,7 +9,7 @@ import {performance} from 'node:perf_hooks';
 const context=new AsyncLocalStorage(),MIN=60000,DAY=1440*MIN;
 const defaultPath=fileURLToPath(new URL('../.rihla-research/operations.sqlite',import.meta.url));
 export const OBS_POLICY=Object.freeze({retentionDays:14,threshold:3,windowMinutes:10,cooldownMinutes:60,maxEvents:50000,maxAlerts:5000});
-const operations=new Set(['health','usage_status','list_trips','list_trip_summaries','list_trip_actions','read_trip_now','read_preferences','update_preferences','create_trip','read_trip','read_trip_model','add_note','route_review','route_approve','discover','generate_preview','generate_itinerary','generation_request_id','read_itinerary_draft','itinerary_route_review','itinerary_approve','itinerary_edit_preview','itinerary_edit_accept','private_edit_preview','active_replan','active_approve','list_sources','nearby_discovery','place_preview','route_preview','propose_edit','approve_edit','import_booking','unknown','provider_openai_discovery','provider_openai_review','provider_openai_supplement','provider_openai_extraction','provider_places_text_search','provider_routes_compute_route','provider_weather_hourly_forecast']);
+const operations=new Set(['health','usage_status','list_trips','list_trip_summaries','list_trip_actions','read_trip_now','read_preferences','update_preferences','create_trip','read_trip','read_trip_model','list_activity_offers','add_note','route_review','route_approve','discover','generate_preview','generate_itinerary','generation_request_id','read_itinerary_draft','itinerary_route_review','itinerary_approve','itinerary_edit_preview','itinerary_edit_accept','private_edit_preview','active_replan','active_approve','list_sources','nearby_discovery','place_preview','route_preview','propose_edit','approve_edit','import_booking','unknown','provider_openai_discovery','provider_openai_review','provider_openai_supplement','provider_openai_extraction','provider_places_text_search','provider_routes_compute_route','provider_weather_hourly_forecast']);
 const allowed={success:['ok'],partial:['partial'],blocked:['invalid_request','unauthorized','not_found','conflict','quota','duplicate','configuration'],failed:['provider_failure','provider_evidence','internal','aborted']};
 const uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s);
 const fail=code=>Object.assign(Error(code),{code});
@@ -41,6 +41,7 @@ const operationPatterns=[
   [(method,path)=>method==='GET'&&/^\/trips\/[^/]+\/actions$/.test(path),'list_trip_actions'],
   [(method,path)=>method==='GET'&&/^\/trips\/[^/]+\/now$/.test(path),'read_trip_now'],
   [(method,path)=>method==='GET'&&/^\/trips\/[^/]+\/model$/.test(path),'read_trip_model'],
+  [(method,path)=>method==='GET'&&/^\/trips\/[^/]+\/activities\/[^/]+\/offers$/.test(path),'list_activity_offers'],
   [(method,path)=>method==='POST'&&/^\/trips\/[^/]+\/notes$/.test(path),'add_note'],
   [(method,path)=>method==='POST'&&/^\/trips\/[^/]+\/proposals$/.test(path),'propose_edit'],
   [(method,path)=>method==='POST'&&/^\/trips\/[^/]+\/proposals\/[^/]+\/approve$/.test(path),'approve_edit'],

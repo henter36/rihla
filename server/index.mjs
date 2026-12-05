@@ -1,5 +1,6 @@
 import {applyReviewedBookingPolicies} from './reviewed-booking-policy.mjs';
 import {applyCurrentRouteEvidence} from './current-route-evidence.mjs';
+import {configuredPartnerOffers,partnerBookingStates} from './partner-offers.mjs';
 import {travelerReadModel,travelerSummaries} from './traveler-read-model.mjs';
 import {createActiveReplans} from './active-replans.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
@@ -187,20 +188,27 @@ function findProposal(store,proposalId,tripId) {
 }
 
 const tripRoutes=[
+  [({req,p})=>req.method==='GET'&&p.length===5&&p[2]==='activities'&&p[4]==='offers', ({send,t,p,partnerOffers})=>{
+    let id;
+    try{id=decodeURIComponent(p[3])}catch{throw err(400,'معرف النشاط غير صالح')}
+    if(!v.str(id,2000)){
+      throw err(400,'معرف النشاط غير صالح');
+    }
+    return send(200,partnerOffers.list(t,id));
+  }],
   [({req,p})=>req.method==='GET'&&p[2]==='actions'&&p.length===3, ({send,t,planningClock})=>send(200,travelerReadModel(t,{now:planningClock()}).actions)],
   [({req,p})=>req.method==='GET'&&p[2]==='now'&&p.length===3, ({send,t,planningClock})=>send(200,travelerReadModel(t,{now:planningClock()}).now)],
   [({req,p})=>req.method==='GET'&&p.length===2, async ({send,t})=>{
     return send(200,{trip:t,issues:assess(t)});
   }],
-  [({req,p})=>req.method==='GET'&&p[2]==='model'&&p.length===3, async ({send,store,t,readReviewedBookingPolicies,readCurrentRouteEvidence,planningClock})=>{
+  [({req,p})=>req.method==='GET'&&p[2]==='model'&&p.length===3, async ({send,store,t,readReviewedBookingPolicies,readCurrentRouteEvidence,planningClock,partnerOffers})=>{
     const model=store.getModel(t.id),now=planningClock();
     const records=readReviewedBookingPolicies?.(t)??[];
     const projected=applyReviewedBookingPolicies(model,t,records,now);
     const current=readCurrentRouteEvidence?.(t)??{};
-    // Profile preference is a read-only fallback; a trip-specific explicit
-    // budget supplied by the trusted evidence reader takes precedence.
+    // Profile fallback affects read-only projection, not a saved schedule.
     const walkBudgetKm=current.walkBudgetKm??store.getPreferences().maxWalkKm;
-    return send(200,applyCurrentRouteEvidence(projected,t,{...current,walkBudgetKm,now}));
+    return send(200,applyCurrentRouteEvidence(partnerBookingStates(projected,t,partnerOffers),t,{...current,walkBudgetKm,now}));
   }],
   [({req,p})=>req.method==='POST'&&p[2]==='notes'&&p.length===3, async ({req,send,store,t})=>{
     const b=await body(req);
@@ -458,7 +466,7 @@ async function dispatch(req,context,tracking) {
   }
   throw err(404,'مسار غير موجود');
 }
-export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHLA_DEV_TOKEN,observer,generationResearcher,generationRoute,activeRoute,activeClock,routeReviewRoute,recommendationDelivery,recommendationGate,planningClock=Date.now,readReviewedBookingPolicies,readCurrentRouteEvidence,requestAuthorized}={}){
+export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHLA_DEV_TOKEN,observer,generationResearcher,generationRoute,activeRoute,activeClock,routeReviewRoute,recommendationDelivery,recommendationGate,planningClock=Date.now,readReviewedBookingPolicies,readCurrentRouteEvidence,requestAuthorized,partnerOffers=configuredPartnerOffers(env)}={}){
   if(!token||token.length<16||token==='replace-with-random-local-token'){
     throw Error('Set a random RIHLA_DEV_TOKEN, at least 16 characters');
   }
@@ -471,7 +479,7 @@ export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHL
       }
     }
   }
-  const context={store,env,fetcher,secret,routeReviews,generation,activeReplans,bookingPreviews,pruneBookingPreviews,planningClock,recommendationGate,readReviewedBookingPolicies,readCurrentRouteEvidence};
+  const context={store,env,fetcher,secret,routeReviews,generation,activeReplans,bookingPreviews,pruneBookingPreviews,planningClock,recommendationGate,partnerOffers,readReviewedBookingPolicies,readCurrentRouteEvidence};
   return http.createServer((req,res)=>{
     const tracking=requestObserver(req,res,{observer,recommendationDelivery,requestAuthorized});
     return traceContext(observer,tracking.traceId,async()=>{
