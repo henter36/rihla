@@ -1,9 +1,12 @@
+import {evaluateCandidate,marginalRank,diversityPenalty} from './research-ranking.mjs';
+import {activityTags} from './research-activity-preferences.mjs';
 // Bounded local allocation. No route estimates or provider calls.
 // Explore two deterministic orders, keeping fixed items and reviewed windows.
 import {minute} from './research-calendar.mjs';
 import {knownChain,straightLineMeters,geographySummary} from './research-geography.mjs';
 const sum=d=>d.activities.reduce((n,a)=>n+a.duration,0);
-const score=(policy,c)=>policy?.decisions.get(c.id)?.score??0;
+const descriptor=(c,policy)=>({place:c.place,tags:policy?.decisions.get(c.id)?.tags??activityTags(c.name)});
+const relevance=(c,o,policy,points,crowd,now)=>evaluateCandidate(c,o,{decision:policy?.decisions.get(c.id),points,crowd,now}).score;
 function options(c,days,gap,policy,points){
  const cal=c.calendar,choices=[],reasons=new Set();
  if(!cal||!['range','weekly','daily'].includes(cal.type)||!Array.isArray(cal.eligibleDates)||!Number.isInteger(cal.visitMinutes)||cal.visitMinutes<=0||cal.exceptionCheckPending||cal.warnings?.includes('SCHEDULE_TEXT_UNCERTAIN'))return {choices,reasons};
@@ -36,9 +39,10 @@ function options(c,days,gap,policy,points){
  choices.sort((a,b)=>Number(a.day.activities.length>0)-Number(b.day.activities.length>0)||(points?(Number(a.delta===null)-Number(b.delta===null)||(a.delta??0)-(b.delta??0)):0)||sum(a.day)-sum(b.day)||a.day.date.localeCompare(b.day.date)||a.activity.start-b.activity.start);
  return {choices,reasons};
 }
-function run(cards,original,{gapMinutes,policy,identityKey,usedIdentities,constrained,fallbackReason,points}){
+function run(cards,original,{gapMinutes,policy,identityKey,usedIdentities,constrained,fallbackReason,points,crowd,now}){
  const days=original.map(d=>({...d,activities:d.activities.map(a=>({...a}))}));
- const used=new Set(usedIdentities),pending=cards.map((c,i)=>({c,i})),withheld=[],scheduled=[];
+ const used=new Set(usedIdentities),pending=cards.map((c,i)=>({c,i})),withheld=[],scheduled=[],chosen=[],scores=[];
+ const anchors=original.flatMap(d=>d.activities.map(a=>descriptor({id:a.id,name:a.title,place:a.place},policy)));
  while(pending.length){
   let candidates=pending.map(({c,i})=>{
    const decision=policy?.decisions.get(c.id),key=identityKey?.(c.name,c.place);
@@ -46,21 +50,24 @@ function run(cards,original,{gapMinutes,policy,identityKey,usedIdentities,constr
    const o=reason?{choices:[],reasons:new Set([reason])}:options(c,days,gapMinutes,policy,points);
    const point=points?.get(c.id),anchors=points?days.flatMap(d=>d.activities.map(a=>points.get(a.id)).filter(Boolean)):[];
    const separation=point&&anchors.length?Math.min(...anchors.map(p=>straightLineMeters(point,p))):0;
-   return {c,i,key,...o,separation,availableDays:new Set(o.choices.map(x=>x.day.date)).size,slack:o.choices.reduce((n,x)=>n+x.slack+1,0)};
+   const rank=o.choices.length?Math.max(...o.choices.map(choice=>relevance(c,choice,policy,points,crowd,now))):-10;
+   return {c,i,key,...o,separation,rank:marginalRank(rank,descriptor(c,policy),[...anchors,...chosen]),availableDays:new Set(o.choices.map(x=>x.day.date)).size,slack:o.choices.reduce((n,x)=>n+x.slack+1,0)};
   });
-  if(constrained)candidates.sort((a,b)=>a.availableDays-b.availableDays||a.slack-b.slack||score(policy,b.c)-score(policy,a.c)||b.separation-a.separation||a.i-b.i);
-  else candidates.sort((a,b)=>score(policy,b.c)-score(policy,a.c)||a.i-b.i);
+  if(constrained)candidates.sort((a,b)=>a.availableDays-b.availableDays||a.slack-b.slack||b.rank-a.rank||b.separation-a.separation||a.i-b.i);
+  else candidates.sort((a,b)=>b.rank-a.rank||a.i-b.i);
   const next=candidates[0];pending.splice(pending.findIndex(x=>x.i===next.i),1);
   if(!next.choices.length){withheld.push({id:next.c.id,reason:[...next.reasons][0]??fallbackReason(next.c),preferenceReasons:[...next.reasons]});continue}
   const {day,activity}=next.choices[0];day.activities.push(activity);day.activities.sort((a,b)=>a.start-b.start);
   if(next.key!==undefined)used.add(next.key);
   scheduled.push(next.c);
+  chosen.push(descriptor(next.c,policy));
+  scores.push(relevance(next.c,{day,activity},policy,undefined,crowd,now));
  }
- return {days,withheld,scheduled,quality:[days.filter(d=>d.activities.length).length,scheduled.length,scheduled.reduce((n,c)=>n+score(policy,c),0),scheduled.reduce((n,c)=>n+c.calendar.visitMinutes,0)]};
+ return {days,withheld,scheduled,quality:[days.filter(d=>d.activities.length).length,scheduled.length,scores.reduce((n,x)=>n+x,0)-diversityPenalty([...anchors,...chosen]),scheduled.reduce((n,c)=>n+c.calendar.visitMinutes,0)]};
 }
 function compare(a,b){for(let i=0;i<a.length;i++)if(a[i]!==b[i])return a[i]-b[i];return 0}
-export function scheduleFlexibleCards(cards,days,{gapMinutes=0,policy=null,identityKey,usedIdentities=[],geographicHints=new Map(),fallbackReason=c=>c.calendar?.exceptionCheckPending?'EXCEPTIONS_REQUIRE_REVIEW':c.calendar?.warnings?.[0]??'NO_FLEXIBLE_SLOT'}={}){
- const args={gapMinutes,policy,identityKey,usedIdentities,fallbackReason};
+export function scheduleFlexibleCards(cards,days,{gapMinutes=0,policy=null,identityKey,usedIdentities=[],geographicHints=new Map(),crowdObservations,now,fallbackReason=c=>c.calendar?.exceptionCheckPending?'EXCEPTIONS_REQUIRE_REVIEW':c.calendar?.warnings?.[0]??'NO_FLEXIBLE_SLOT'}={}){
+ const args={gapMinutes,policy,identityKey,usedIdentities,fallbackReason,crowd:crowdObservations,now};
  const preferred=run(cards,days,{...args,constrained:false});
  const constrained=run(cards,days,{...args,constrained:true});
  let best=compare(constrained.quality,preferred.quality)>=0?constrained:preferred;

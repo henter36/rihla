@@ -42,13 +42,14 @@ export function normalizeActivityFacts(raw=[]){
  }
  return facts;
 }
+export const activityTags=name=>INTERESTS.filter(k=>patterns[k].test(clean(name)));
 export function activityPolicy(cards,raw,factsRaw=[]){
  const p=normalizeActivityPreferences(raw);
  if(!p)return null;
  const facts=normalizeActivityFacts(factsRaw),decisions=new Map();
  for(const c of cards){
   const fact=facts.get(c.id),f=fact&&clean(fact.name)===clean(c.name)&&clean(fact.place)===clean(c.place)?fact:null;
-  const tags=INTERESTS.filter(k=>patterns[k].test(clean(c.name)));
+  const tags=activityTags(c.name);
   const preferred=tags.filter(k=>p.interests.includes(k)),deprioritized=tags.filter(k=>p.deprioritize.includes(k));
   const duration=c.calendar?.visitMinutes??c.durationMinutes??null;
   const reasons=[],warnings=[];
