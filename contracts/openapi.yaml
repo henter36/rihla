@@ -69,7 +69,7 @@ paths:
         content:
           "application/json":
             schema:
-              $ref: "#/components/schemas/Unverified"
+              $ref: "#/components/schemas/GenerationInput"
       responses:
         "200":
           description: "نجاح"
@@ -3098,6 +3098,16 @@ components:
           type: "string"
           minLength: 1
           maxLength: 200
+        destinationCity:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        destinationCountry:
+          type: "string"
+          minLength: 1
+          maxLength: 120
+        travelers:
+          $ref: "#/components/schemas/TravelerParty"
         days:
           type: "array"
           minItems: 1
@@ -3107,7 +3117,7 @@ components:
         routes:
           type: "array"
           maxItems: 0
-    Trip: {"type":"object","required":["id","revision","days","routes"],"properties":{"id":{"type":"string"},"revision":{"type":"integer"},"days":{"type":"array","items":{"$ref":"#/components/schemas/StoredDay"}},"routes":{"type":"array","items":{"type":"object","required":["from","to","mode","minutes","evidence"],"properties":{"from":{"type":"string"},"to":{"type":"string"},"mode":{"type":"string"},"minutes":{"type":"integer","minimum":0},"evidence":{"enum":["verified","estimate"]},"dayId":{"type":"string"},"departure":{"type":"integer","minimum":0,"maximum":1440},"arrival":{"type":"integer","minimum":0,"maximum":1440}}}},"bookingHistory":{"type":"array","items":{"$ref":"#/components/schemas/BookingObservation"}},"lodgingPlan":{"$ref":"#/components/schemas/LodgingPlan"},"destination":{"type":"string","minLength":1,"maxLength":200,"description":"وجهة صرّح بها المسافر عند إنشاء الرحلة؛ قد يغيب الحقل عن السجلات القديمة."}}}
+    Trip: {"type":"object","required":["id","revision","days","routes"],"properties":{"id":{"type":"string"},"revision":{"type":"integer"},"days":{"type":"array","items":{"$ref":"#/components/schemas/StoredDay"}},"routes":{"type":"array","items":{"type":"object","required":["from","to","mode","minutes","evidence"],"properties":{"from":{"type":"string"},"to":{"type":"string"},"mode":{"type":"string"},"minutes":{"type":"integer","minimum":0},"evidence":{"enum":["verified","estimate"]},"dayId":{"type":"string"},"departure":{"type":"integer","minimum":0,"maximum":1440},"arrival":{"type":"integer","minimum":0,"maximum":1440}}}},"bookingHistory":{"type":"array","items":{"$ref":"#/components/schemas/BookingObservation"}},"lodgingPlan":{"$ref":"#/components/schemas/LodgingPlan"},"destination":{"type":"string","minLength":1,"maxLength":200,"description":"وجهة صرّح بها المسافر عند إنشاء الرحلة؛ قد يغيب الحقل عن السجلات القديمة."},"destinationCity":{"type":"string","minLength":1,"maxLength":120},"destinationCountry":{"type":"string","minLength":1,"maxLength":120},"travelers":{"$ref":"#/components/schemas/TravelerParty"}}}
     Edit:
       oneOf:
         - type: "object"
@@ -3253,7 +3263,7 @@ components:
           description: "دقائق منذ منتصف الليل بتوقيت اليوم"
     TripPhase: {"enum":["none","planning","before","during","after"],"description":"مرحلة الرحلة حسب التاريخ المحلي؛ planning مخصصة للمسودات."}
     StageProgress: {"type":"object","properties":{"plan":{"type":"object","properties":{"done":{"anyOf":[{"type":"integer"},{"type":"null"}]},"total":{"anyOf":[{"type":"integer"},{"type":"null"}]}},"required":["done","total"]},"book":{"type":"object","properties":{"done":{"anyOf":[{"type":"integer"},{"type":"null"}]},"total":{"anyOf":[{"type":"integer"},{"type":"null"}]}},"required":["done","total"]},"link":{"type":"object","properties":{"done":{"anyOf":[{"type":"integer"},{"type":"null"}]},"total":{"anyOf":[{"type":"integer"},{"type":"null"}]}},"required":["done","total"]},"manage":{"type":"object","properties":{"done":{"anyOf":[{"type":"integer"},{"type":"null"}]},"total":{"anyOf":[{"type":"integer"},{"type":"null"}]}},"required":["done","total"]}},"required":["plan","book","link","manage"]}
-    TripSummary: {"type":"object","properties":{"id":{"type":"string"},"revision":{"anyOf":[{"type":"integer"},{"type":"null"}]},"destination":{"anyOf":[{"type":"string"},{"type":"null"}]},"phase":{"$ref":"#/components/schemas/TripPhase"},"startDate":{"anyOf":[{"type":"string","format":"date"},{"type":"null"}]},"endDate":{"anyOf":[{"type":"string","format":"date"},{"type":"null"}]},"zone":{"anyOf":[{"type":"string"},{"type":"null"}]},"travelers":{"anyOf":[{"type":"integer"},{"type":"null"}]},"stages":{"$ref":"#/components/schemas/StageProgress"},"actionCount":{"type":"integer"},"image":{"anyOf":[{"$ref":"#/components/schemas/LicensedImage"},{"type":"null"}]}},"required":["id","destination","phase","startDate","endDate","travelers","stages","actionCount"]}
+    TripSummary: {"type":"object","properties":{"id":{"type":"string"},"revision":{"anyOf":[{"type":"integer"},{"type":"null"}]},"destination":{"anyOf":[{"type":"string"},{"type":"null"}]},"phase":{"$ref":"#/components/schemas/TripPhase"},"startDate":{"anyOf":[{"type":"string","format":"date"},{"type":"null"}]},"endDate":{"anyOf":[{"type":"string","format":"date"},{"type":"null"}]},"zone":{"anyOf":[{"type":"string"},{"type":"null"}]},"travelers":{"anyOf":[{"type":"integer"},{"type":"null"}]},"stages":{"$ref":"#/components/schemas/StageProgress"},"actionCount":{"type":"integer"},"image":{"anyOf":[{"$ref":"#/components/schemas/LicensedImage"},{"type":"null"}]},"destinationCity":{"anyOf":[{"type":"string","minLength":1,"maxLength":120},{"type":"null"}]},"destinationCountry":{"anyOf":[{"type":"string","minLength":1,"maxLength":120},{"type":"null"}]},"travelerParty":{"anyOf":[{"$ref":"#/components/schemas/TravelerParty"},{"type":"null"}]}},"required":["id","destination","phase","startDate","endDate","travelers","stages","actionCount"]}
     LicensedImage:
       type: "object"
       required:
@@ -3504,3 +3514,5 @@ components:
     SupportRepairProgress: {"type":"object","required":["counts","caseStatus","containsSchedule"],"properties":{"counts":{"type":"object","required":["pending","rejected","handed_off","applied"],"properties":{"pending":{"type":"integer"},"rejected":{"type":"integer"},"handed_off":{"type":"integer"},"applied":{"type":"integer"}}},"caseStatus":{"const":"active"},"containsSchedule":{"const":false}}}
     SupportRepairApproved: {"type":"object","required":["status","trip","routeEvidencePersisted","routeRecheckRequired","note","repair"],"properties":{"status":{"const":"schedule_saved_after_route_review"},"trip":{"$ref":"#/components/schemas/Trip"},"routeEvidencePersisted":{"const":false},"routeRecheckRequired":{"const":true},"note":{"type":"string"},"repair":{"$ref":"#/components/schemas/SupportRepair"}}}
     TripSummaryList: {"type":"object","required":["trips"],"properties":{"trips":{"type":"array","items":{"$ref":"#/components/schemas/TripSummary"}}}}
+    TravelerParty: {"type":"object","required":["adults","children"],"additionalProperties":false,"properties":{"adults":{"type":"integer","minimum":1},"children":{"type":"integer","minimum":0}}}
+    GenerationInput: {"type":"object","required":["requestId","destination","startDate","endDate","planning","consent"],"properties":{"requestId":{"type":"string","format":"uuid"},"destination":{"type":"string","minLength":1,"maxLength":200},"destinationCity":{"type":"string","minLength":1,"maxLength":120},"destinationCountry":{"type":"string","minLength":1,"maxLength":120},"travelers":{"$ref":"#/components/schemas/TravelerParty"},"startDate":{"type":"string","format":"date"},"endDate":{"type":"string","format":"date"},"planning":{"type":"object","required":["basePlace","zone","mode","start","end"],"properties":{"basePlace":{"type":"string"},"zone":{"type":"string"},"mode":{"enum":["walk","transit"]},"start":{"type":"integer"},"end":{"type":"integer"}}},"activityPreferences":{"type":"object"},"fixedAppointments":{"type":"array","items":{"type":"object","required":["date","title","place","start","duration"],"properties":{"date":{"type":"string","format":"date"},"title":{"type":"string"},"place":{"type":"string"},"start":{"type":"integer"},"duration":{"type":"integer"}}}},"consent":{"const":true}}}

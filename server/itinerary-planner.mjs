@@ -1,3 +1,4 @@
+import {tripMetadata} from './trip-metadata.mjs';
 // Deterministic private itinerary assembly. Source candidates are not confirmed.
 import {randomUUID} from 'node:crypto';
 import {research,integer,str,obj} from './validate.mjs';
@@ -15,7 +16,7 @@ const minute=x=>typeof x==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(x)?Number(
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 export const GENERATION_LIMITS=Object.freeze({days:7,fixedAppointments:20,candidates:18,transferReserveMinutes:30,restMinutes:15,maxDrafts:20,ttlMinutes:30});
 export function normalizeGeneration(raw,{now=Date.now()}={}){
- if(!only(raw,['requestId','destination','startDate','endDate','planning','activityPreferences','fixedAppointments','consent'])||!uuid(raw.requestId)||raw.consent!==true||!only(raw.planning,['basePlace','zone','mode','start','end'])||!['walk','transit'].includes(raw.planning.mode)||!Array.isArray(raw.fixedAppointments??[])||(raw.fixedAppointments??[]).length>GENERATION_LIMITS.fixedAppointments)throw fail('GENERATION_INPUT_INVALID');
+ if(!only(raw,['requestId','destination','destinationCity','destinationCountry','travelers','startDate','endDate','planning','activityPreferences','fixedAppointments','consent'])||!uuid(raw.requestId)||raw.consent!==true||!only(raw.planning,['basePlace','zone','mode','start','end'])||!['walk','transit'].includes(raw.planning.mode)||!Array.isArray(raw.fixedAppointments??[])||(raw.fixedAppointments??[]).length>GENERATION_LIMITS.fixedAppointments)throw fail('GENERATION_INPUT_INVALID');
  const r=research({destination:raw.destination,startDate:raw.startDate,endDate:raw.endDate,preferences:'تجارب محلية متنوعة',activityPreferences:raw.activityPreferences});
  const p=planningInput(raw.planning);
  if(p.end>1439||p.end-p.start<120||Date.parse(r.endDate)-Date.parse(r.startDate)>(GENERATION_LIMITS.days-1)*86400000)throw fail('GENERATION_WINDOW_INVALID');
@@ -35,7 +36,7 @@ export function normalizeGeneration(raw,{now=Date.now()}={}){
  // Fixed details and actual base are private. Discovery receives a generic
  // planning base; the final schedule is assembled from the real base locally.
  const discoveryInput={...r,planning:{...p,basePlace:'مركز الوجهة'}};
- return {requestId:raw.requestId,discoveryInput,days,preferences:r.activityPreferences??null};
+ return {requestId:raw.requestId,discoveryInput,days,preferences:r.activityPreferences??null,metadata:tripMetadata(raw,{errorCode:'GENERATION_METADATA_INVALID'})};
 }
 const identity=(name,place)=>JSON.stringify([name,place].map(s=>s.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()));
 export function assembleItinerary(input,result,{id=randomUUID()}={}){
@@ -77,7 +78,7 @@ export function assembleItinerary(input,result,{id=randomUUID()}={}){
  }
  const allocation=scheduleFlexibleCards(cards,slots,{gapMinutes:gap,policy,identityKey:identity,usedIdentities:usedNames,geographicHints:geographicPoints(records),fallbackReason:()=> 'NO_SLOT_WITH_TRANSFER_AND_REST_RESERVE'});
  withheld.push(...allocation.withheld.map(w=>({activityId:w.id,reason:w.reason})));
- const trip={id,revision:1,days,routes:[],destination:input.discoveryInput.destination.trim()};
+ const trip={id,revision:1,days,routes:[],destination:input.discoveryInput.destination.trim(),...input.metadata};
  return {...summarizeItinerary(trip,records,prefs,withheld),allocationStrategy:allocation.strategy};
 }
 export function summarizeItinerary(trip,records,prefs,withheld=[]){
