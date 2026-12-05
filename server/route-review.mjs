@@ -16,9 +16,21 @@ const locked=a=>!!(a.fixed||a.completed||a.bookingKey);
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const codeOf=e=>typeof e?.code==='string'&&/^[A-Z_]{1,70}$/.test(e.code)?e.code:'ROUTE_REVIEW_FAILED';
 export const ROUTE_REVIEW_LIMITS=Object.freeze({requests:24,transitions:60,ttlMinutes:10,bufferMinutes:5,maxReviews:100,maxConcurrent:4,notFinancialCap:true});
+function affectedDays(current,next,proposal){
+ const ids=proposal.affected;
+ if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||current.days.length!==next.days.length){throw fail('ROUTE_SELECTION_MISMATCH')}
+ const affected=new Set(ids);
+ if(ids.some(id=>!current.days.some(day=>day.id===id))){throw fail('ROUTE_SELECTION_MISMATCH')}
+ for(const [i,day] of current.days.entries()){
+  const proposed=next.days[i];
+  if(proposed.id!==day.id){throw fail('ROUTE_DAY_CHANGED')}
+  if(!affected.has(day.id)&&JSON.stringify(day)!==JSON.stringify(proposed)){throw fail('ROUTE_DAY_CHANGED')}
+ }
+ return affected;
+}
 function checked(current,proposal){
  if(!proposal||current.id!==proposal.next?.id||current.revision!==proposal.baseRevision||proposal.next.revision!==current.revision)throw fail('ROUTE_PROPOSAL_STALE');
- const next=validateCoreTrip(proposal.next);
+ const next=validateCoreTrip(proposal.next),affected=affectedDays(current,next,proposal);
  for(const d of current.days){
   const n=next.days.find(x=>x.id===d.id);
   if(!n||d.date!==n.date||d.zone!==n.zone)throw fail('ROUTE_DAY_CHANGED');
@@ -27,29 +39,31 @@ function checked(current,proposal){
    if(!copy||JSON.stringify(copy)!==JSON.stringify(a))throw fail('PROTECTED_ACTIVITY_CHANGED');
   }
  }
- if(next.days.some(d=>d.activities.some(a=>a.completed)))throw fail('ACTIVE_DAY_REPLAN_REQUIRED');
+ if(next.days.some(d=>affected.has(d.id)&&(d.activeResume||d.activities.some(a=>a.completed)))){throw fail('ACTIVE_DAY_REPLAN_REQUIRED')}
  // The core's single-mode route assessment is superseded only by the
  // complete per-leg review below, never its other structural constraints.
- const issues=assess({...next,routes:[]}).filter(i=>i.blocking&&i.code!=='ROUTE_UNVERIFIED');
+ const issues=assess({...next,routes:[]}).filter(i=>i.blocking&&i.code!=='ROUTE_UNVERIFIED'&&(i.code==='DAY_CONTINUITY'||affected.has(i.day)));
  if(issues.length)throw fail('ROUTE_PROPOSAL_CONSTRAINTS');
  const model=projectTrip(next);
- return {next,model,fingerprint:hash([current,proposal])};
+ return {next,model,affected,fingerprint:hash([current,proposal])};
 }
 export function routeReviewTemplate(current,proposal){
- const {next,model,fingerprint}=checked(current,proposal);
- const days=model.days.map(d=>{
+ const {next,model,affected,fingerprint}=checked(current,proposal);
+ const days=model.days.filter(d=>affected.has(d.id)).map(d=>{
   const edges=d.items.filter(i=>i.kind==='transition');
   const stops=[{id:'$start',label:d.startPlace,placeId:'',confirmed:false},...d.items.filter(i=>i.kind==='activity'||i.kind==='booking').map(i=>({id:i.id,label:i.place,placeId:'',confirmed:false})),{id:'$end',label:d.endPlace,placeId:'',confirmed:false}];
   return {dayId:d.id,date:d.date,zone:d.zone,stops,legs:edges.map(e=>({transitionId:e.id,from:e.fromItemId,to:e.toItemId,departure:e.earliestDeparture,deadline:e.arrivalDeadline,mode:modes.includes(d.mode)?d.mode:'walk'}))};
  });
  return {tripId:next.id,baseRevision:next.revision,fingerprint,days,canApprove:false};
 }
-function validateSelection(template,selection,now){
+function validateSelection(template,selection,now,tripDays){
  if(!only(selection,['tripId','baseRevision','fingerprint','days','compareBlockedMode'])||selection.compareBlockedMode!==undefined&&typeof selection.compareBlockedMode!=='boolean'||selection.tripId!==template.tripId||selection.baseRevision!==template.baseRevision||selection.fingerprint!==template.fingerprint||!Array.isArray(selection.days)||selection.days.length!==template.days.length)throw fail('ROUTE_SELECTION_MISMATCH');
- const all=[],choices=[];let previousEnd=null,firstDeparture=Infinity;
+ const all=[],choices=[];let previousEnd=null,previousIndex=-2,firstDeparture=Infinity;
+ const positions=new Map(tripDays.map((day,index)=>[day.id,index]));
  for(const [index,d] of template.days.entries()){
   const s=selection.days[index];
-  if(!only(s,['dayId','date','zone','stops','legs'])||s.dayId!==d.dayId||s.date!==d.date||s.zone!==d.zone||!Array.isArray(s.stops)||s.stops.length!==d.stops.length||!Array.isArray(s.legs)||s.legs.length!==d.legs.length)throw fail('ROUTE_SELECTION_INVALID');
+  if(s?.dayId!==d.dayId){throw fail('ROUTE_SELECTION_MISMATCH')}
+  if(!only(s,['dayId','date','zone','stops','legs'])||s.date!==d.date||s.zone!==d.zone||!Array.isArray(s.stops)||s.stops.length!==d.stops.length||!Array.isArray(s.legs)||s.legs.length!==d.legs.length)throw fail('ROUTE_SELECTION_INVALID');
   const ids=new Map();
   for(const [i,stop] of d.stops.entries()){
    const c=s.stops[i];
@@ -58,8 +72,10 @@ function validateSelection(template,selection,now){
    if(c.point!==undefined?(!point||c.placeId!==undefined&&c.placeId!==''):!placeId(c.placeId))throw fail('ROUTE_PLACE_CONFIRMATION_REQUIRED');
    ids.set(stop.id,point?{point,key:JSON.stringify(['point',point.latitude,point.longitude])}:{placeId:c.placeId,key:JSON.stringify(['placeId',c.placeId])});
   }
-  if(previousEnd!==null&&previousEnd!==ids.get('$start').key)throw fail('ROUTE_OVERNIGHT_BASE_MISMATCH');
+  const position=positions.get(d.dayId);
+  if(previousEnd!==null&&position===previousIndex+1&&previousEnd!==ids.get('$start').key){throw fail('ROUTE_OVERNIGHT_BASE_MISMATCH')}
   previousEnd=ids.get('$end').key;
+  previousIndex=position;
   for(const [i,edge] of d.legs.entries()){
    const leg=s.legs[i];
    if(!only(leg,['transitionId','from','to','departure','deadline','mode'])||['transitionId','from','to','departure','deadline'].some(k=>edge[k]!==leg[k])||!modes.includes(leg.mode))throw fail('ROUTE_LEG_SELECTION_INVALID');
@@ -84,7 +100,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute}={}){
   template:routeReviewTemplate,
   async review(current,proposalId,proposal,selection,{env=process.env,fetcher=fetch}={}){
    const started=clock(),template=routeReviewTemplate(current,proposal);
-   const {all,choices,firstDeparture,compareBlockedMode}=validateSelection(template,selection,started);
+   const {all,choices,firstDeparture,compareBlockedMode}=validateSelection(template,selection,started,current.days);
    prune(started);
    const key=hash([current.id,proposalId]);
    if(active.has(key)||active.size>=ROUTE_REVIEW_LIMITS.maxConcurrent)throw fail('ROUTE_REVIEW_BUSY');
@@ -153,12 +169,12 @@ export function createRouteReviews({clock=Date.now,route=computeRoute}={}){
    if(active.has(hash([current.id,proposalId])))throw fail('ROUTE_REVIEW_BUSY');
    const r=refs.get(reviewId);
    if(!r||r.tripId!==current.id||r.proposalId!==proposalId||r.revision!==current.revision)throw fail('ROUTE_REVIEW_REQUIRED');
-   const {next,fingerprint}=checked(current,proposal);
+   const {next,affected,fingerprint}=checked(current,proposal);
    if(r.fingerprint!==fingerprint)throw fail('ROUTE_REVIEW_REQUIRED');
    if(current.revision>=Number.MAX_SAFE_INTEGER)throw fail('ROUTE_PROPOSAL_STALE');
    // Never write provider estimates or stale legacy route evidence.
    const approved={...structuredClone(next),revision:current.revision+1,routes:[]};
-   if(!save(approved,current.revision,r.choices,proposalId))throw fail('ROUTE_PROPOSAL_STALE');
+   if(!save(approved,current.revision,r.choices,proposalId,[...affected]))throw fail('ROUTE_PROPOSAL_STALE');
    refs.delete(reviewId);
    return {trip:approved,status:'schedule_saved_after_route_review',routeEvidencePersisted:false,routeRecheckRequired:true,note:'حُفظ الجدول واختيار الوسائل، لا بيانات المزود. أعد مراجعة الانتقالات عند القراءة أو التغيير.'};
   }
