@@ -56,7 +56,9 @@ export function previewBookingChange(trip,raw,{now=Date.now()}={}){
   d.activities.sort((a,b)=>a.start-b.start||a.id.localeCompare(b.id));affected.add(d.id);
  }
  if(history.length>=500)throw fail('BOOKING_HISTORY_CAPACITY');
- const observation={bookingKey,serviceType:raw.serviceType,status:raw.status,service,activityId,sourceRef:raw.sourceRef.trim(),signature,recordedAt:new Date(now).toISOString(),evidence:'user_reported'};
+ // Old observations without explicit linkage evidence remain unknown.
+ const linkedActivity=prior?prior.linkedActivity:linked;
+ const observation={bookingKey,serviceType:raw.serviceType,status:raw.status,service,activityId,sourceRef:raw.sourceRef.trim(),signature,recordedAt:new Date(now).toISOString(),evidence:'user_reported',...(typeof linkedActivity==='boolean'?{linkedActivity}:{})};
  next.bookingHistory=[...history,observation];next.routes=[];
  const issues=assess(next).filter(i=>affected.has(i.day)&&i.code!=='ROUTE_UNVERIFIED');
  const canAccept=!issues.some(i=>i.blocking);
