@@ -7,7 +7,7 @@ const {color:c,radius,space,size}=require('../tokens.cjs');
 export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOther}){
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.header}>
-   <Txt weight="bold" style={s.h1} accessibilityRole="header">رحلاتي</Txt>
+   <Txt weight="bold" style={s.h1} accessibilityRole="header" aria-level={1}>رحلاتي</Txt>
    <Button title="+ رحلة جديدة" onPress={()=>onStart?.('describe')}/>
   </View>
 
