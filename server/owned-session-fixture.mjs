@@ -55,7 +55,8 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     if(path==='/session/logout'&&req.method==='POST'){
      sessions.revoke(token);return reply(res,200);
     }
-    if(!/^\/(?:trips|itineraries)(?:\/|$)/.test(path))return reply(res,404,'NOT_FOUND');
+    const preferences=path==='/me/preferences'&&['GET','PUT'].includes(req.method);
+    if(!preferences&&!/^\/(?:trips|itineraries)(?:\/|$)/.test(path)){return reply(res,404,'NOT_FOUND')}
     // Route only by authenticated session. No client-supplied owner ID
     // is used. The downstream legacy adapter sees its private credential.
     req.headers.authorization='Bearer '+account.internalToken;
