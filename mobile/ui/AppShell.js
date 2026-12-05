@@ -24,6 +24,7 @@ const plm=require('./placement-model.cjs');
 const om=require('./offline-model.cjs');
 const wm=require('./wishlist-model.cjs');
 const {localClock}=require('../trip-presentation.cjs');
+const albm=require('./album-model.cjs');
 
 const EDITS=new Set(['move','remove']);
 // Today is the destination's date (day.zone), not the device's.
@@ -82,8 +83,11 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
   let offers=null;
   if(offline){setProgram(p=>({...p,visit:{itemId:item.id,dayId,offers:null}}));return}
   // offers is a proposed endpoint (C6, #65); a 404 just means no partner products yet.
+  // album is proposed (#39): absence or failure never blocks the card.
+  const album=source.get(`/trips/${program.tripId}/activities/${encodeURIComponent(item.activityId)}/album`).catch(()=>null);
   try{offers=await source.get(`/trips/${program.tripId}/activities/${item.activityId}/offers`)}catch(e){if(e.status!==404)setNote('تعذر تحميل خيارات الحجز')}
-  setProgram(p=>({...p,visit:{itemId:item.id,dayId,offers}}));
+  setProgram(p=>({...p,visit:{itemId:item.id,dayId,offers,album:null}}));
+  album.then(a=>a&&setProgram(p=>p?.visit?.itemId===item.id?{...p,visit:{...p.visit,album:a}}:p));
  };
  const openProgram=async tripId=>{
   const t0=data.trips.trips.find(x=>x.id===tripId);
@@ -262,7 +266,7 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
      onWishlist={program.wishlist&&!wm.contains(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>}
    {dest==='trips'&&program&&editFlow&&<EditFlow kind={editFlow.kind} activity={editFlow.activity} model={program.model} locality={program.title} api={editApi(source,program.tripId)}
      onDone={finishEdit} onCancel={()=>setEditFlow(null)}/>}
-   {dest==='trips'&&program?.visit&&!placing&&!editFlow&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})}
+   {dest==='trips'&&program?.visit&&!placing&&!editFlow&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)}
      onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={onActivityAction} onError={setNote}/>}
    {dest==='trips'&&program&&!program.visit&&!placing&&!editFlow&&<DayScreen view={dm.dayProgramView({model:program.model,dayId:program.dayId,today})} tripTitle={program.title}
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={()=>openPlacement()}

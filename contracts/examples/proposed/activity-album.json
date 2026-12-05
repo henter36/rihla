@@ -1,0 +1,123 @@
+{
+  "activityId": "a-cistern",
+  "checkedAt": "2026-12-04T08:00:00Z",
+  "eventImages": [
+    {
+      "id": "e1",
+      "contentHash": "h-1",
+      "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAIAAADkharWAAAAFUlEQVR42mOo6FlAEmIY1TCqATsCALtzOxAfK5PUAAAAAElFTkSuQmCC",
+      "thumbUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAIAAADkharWAAAAFUlEQVR42mOo6FlAEmIY1TCqATsCALtzOxAfK5PUAAAAAElFTkSuQmCC",
+      "width": 1600,
+      "height": 1200,
+      "alt": "أعمدة الصهريج تحت إضاءة خافتة (صورة تجريبية)",
+      "source": {
+        "kind": "organizer",
+        "name": "إدارة الصهريج",
+        "url": null
+      },
+      "license": {
+        "display": true,
+        "download": true,
+        "attribution": "© إدارة الصهريج (مثال للمعاينة)"
+      },
+      "edition": {
+        "current": true,
+        "year": 2026
+      }
+    },
+    {
+      "id": "e1-small",
+      "contentHash": "h-1",
+      "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAIAAADkharWAAAAFUlEQVR42mOo6FlAEmIY1TCqATsCALtzOxAfK5PUAAAAAElFTkSuQmCC",
+      "thumbUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAIAAADkharWAAAAFUlEQVR42mOo6FlAEmIY1TCqATsCALtzOxAfK5PUAAAAAElFTkSuQmCC",
+      "width": 800,
+      "height": 600,
+      "alt": "أعمدة الصهريج تحت إضاءة خافتة (صورة تجريبية)",
+      "source": {
+        "kind": "organizer",
+        "name": "إدارة الصهريج",
+        "url": null
+      },
+      "license": {
+        "display": true,
+        "download": true,
+        "attribution": "© إدارة الصهريج (مثال للمعاينة)"
+      },
+      "edition": {
+        "current": true,
+        "year": 2026
+      }
+    },
+    {
+      "id": "e2",
+      "contentHash": "h-2",
+      "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAIAAADkharWAAAAFUlEQVR42mOIyosiCTGMahjVgB0BANnj2YE+qhPoAAAAAElFTkSuQmCC",
+      "thumbUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAIAAADkharWAAAAFUlEQVR42mOIyosiCTGMahjVgB0BANnj2YE+qhPoAAAAAElFTkSuQmCC",
+      "width": 1600,
+      "height": 1200,
+      "alt": "رأس ميدوسا عند قاعدة عمود (صورة تجريبية)",
+      "source": {
+        "kind": "organizer",
+        "name": "إدارة الصهريج",
+        "url": null
+      },
+      "license": {
+        "display": true,
+        "download": true,
+        "attribution": "© إدارة الصهريج (مثال للمعاينة)"
+      },
+      "edition": {
+        "current": true,
+        "year": 2026
+      }
+    },
+    {
+      "id": "e3",
+      "contentHash": "h-3",
+      "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAIAAADkharWAAAAFUlEQVR42mNYUBFFEmIY1TCqATsCAPpuFZCiRZylAAAAAElFTkSuQmCC",
+      "thumbUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAIAAADkharWAAAAFUlEQVR42mNYUBFFEmIY1TCqATsCAPpuFZCiRZylAAAAAElFTkSuQmCC",
+      "width": 1600,
+      "height": 1200,
+      "alt": "معرض فني مؤقت داخل الصهريج (صورة تجريبية)",
+      "source": {
+        "kind": "provider",
+        "name": "شريك الجولات",
+        "url": null
+      },
+      "license": {
+        "display": true,
+        "download": false,
+        "attribution": "© شريك الجولات (مثال للمعاينة)"
+      },
+      "edition": {
+        "current": false,
+        "year": 2025
+      }
+    }
+  ],
+  "placeImages": [
+    {
+      "id": "p1",
+      "contentHash": "h-p1",
+      "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAIAAADkharWAAAAFUlEQVR42mM4sW8VSYhhVMOoBuwIAI0KpBAwonVdAAAAAElFTkSuQmCC",
+      "thumbUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAIAAADkharWAAAAFUlEQVR42mM4sW8VSYhhVMOoBuwIAI0KpBAwonVdAAAAAElFTkSuQmCC",
+      "width": 1600,
+      "height": 1200,
+      "alt": "مدخل الصهريج من الشارع (صورة تجريبية)",
+      "source": {
+        "kind": "licensed",
+        "name": "مكتبة صور مرخّصة",
+        "url": null
+      },
+      "license": {
+        "display": true,
+        "download": false,
+        "attribution": "© مكتبة صور مرخّصة (مثال للمعاينة)"
+      },
+      "edition": {
+        "current": true,
+        "year": null
+      }
+    }
+  ]
+}

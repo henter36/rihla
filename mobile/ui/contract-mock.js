@@ -10,6 +10,8 @@ const examples={
  '/trips/trip-ist/activities/a-cistern/offers':require('../../contracts/examples/proposed/activity-offers.json'),
  '/trips/trip-ist/placement-options':require('../../contracts/examples/proposed/placement-options.json'),
  '/trips/trip-ist/wishlist':require('../../contracts/examples/proposed/wishlist.json'),
+ // #39: sample album for one activity only; others have none (honest empty state).
+ '/trips/trip-ist/activities/a-cistern/album':require('../../contracts/examples/proposed/activity-album.json'),
  '/me/privacy':require('../../contracts/examples/proposed/privacy.json'),
  '/me/privacy/export':require('../../contracts/examples/proposed/privacy-export.json'),
  '/trips/trip-ist/model':require('../../contracts/examples/current/trip-model.json'),
