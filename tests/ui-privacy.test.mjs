@@ -65,4 +65,34 @@ test('UI wiring: account row opens the screen; requests always send confirm:true
   const screen = read('mobile/ui/screens/PrivacyScreen.js');
   assert.match(screen, /aria-level=\{1\}>بياناتي والخصوصية/);
   assert.match(screen, /تبقى بقية رِحلة تعمل/);
+  assert.ok(shell.includes('/me/privacy/requests/${encodeURIComponent(id)}/cancel'));
+  assert.ok(shell.includes('/me/privacy/requests/${encodeURIComponent(id)}/export'));
+  assert.ok(shell.includes('.then(saveExport)'));
+  assert.match(read('mobile/ui/export-file.js'), /Sharing\.shareAsync/);
+});
+
+test('owner decisions: delete runs after 7 days and can be cancelled; export downloads in-app for 7 days', () => {
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  const s = clone(summary);
+  s.requests = [
+    {id: 'd1', kind: 'delete', status: 'received', createdAt: '2026-12-05T11:00:00Z', updatedAt: '2026-12-05T11:00:00Z', note: null, executeAfter: '2026-12-12T11:00:00Z', downloadUntil: null, canCancel: true},
+    {id: 'e1', kind: 'export', status: 'completed', createdAt: '2026-12-04T10:00:00Z', updatedAt: '2026-12-04T10:05:00Z', note: null, executeAfter: null, downloadUntil: '2026-12-11T10:05:00Z', canCancel: false},
+    {id: 'e0', kind: 'export', status: 'completed', createdAt: '2026-11-20T10:00:00Z', updatedAt: '2026-11-20T10:05:00Z', note: null, executeAfter: null, downloadUntil: '2026-11-27T10:05:00Z', canCancel: false},
+  ];
+  assertSchema('PrivacySummary', s);
+  const v = pm.privacyView(s, now);
+  const [del, fresh, old] = v.requests;
+  assert.equal(del.schedule, 'يُنفذ تلقائيًا في 12 ديسمبر، ويمكنك إلغاؤه قبل ذلك.');
+  assert.deepEqual([del.canCancel, del.canDownload], [true, false]);
+  assert.deepEqual([fresh.canDownload, fresh.schedule], [true, 'متاحة للتنزيل حتى 11 ديسمبر.']);
+  assert.deepEqual([old.canDownload, old.schedule], [false, 'انتهت مدة التنزيل؛ اطلب نسخة جديدة.']);
+  assert.equal(pm.privacyView({...s, requests: [{...s.requests[2], note: 'نسختك جاهزة'}]}, now).requests[0].note, null, 'stale ready-note hidden after expiry');
+  assert.deepEqual([v.canDelete, v.canExport], [false, true], 'a completed export does not block a new one');
+  assert.match(pm.confirmation({kind: 'delete'}, v).body, /تلقائيًا بعد 7 أيام، ويمكنك إلغاء الطلب/);
+  assert.match(pm.confirmation({kind: 'delete'}, v).body, /سجل مختصر للطلب/);
+  assert.equal(pm.confirmation({kind: 'cancel', id: 'd1'}, v).cta, 'ألغِ الطلب');
+  assert.match(pm.privacyError({status: 410}), /انتهت مدة تنزيل/);
+  const cancelled = pm.privacyView({...s, requests: [{...s.requests[0], status: 'cancelled', canCancel: false, executeAfter: null}]}, now).requests[0];
+  assert.deepEqual([cancelled.status.label, cancelled.canCancel, cancelled.schedule], ['أُلغي', false, null]);
+  assertSchema('PrivacyExport', JSON.parse(read('contracts/examples/proposed/privacy-export.json')));
 });

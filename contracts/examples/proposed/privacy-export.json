@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "generatedAt": "2026-11-26T08:30:00Z",
+  "scope": "traveler_account",
+  "account": {
+    "id": "example-traveler",
+    "createdAt": "2026-10-01T09:00:00Z"
+  },
+  "trips": [
+    {
+      "id": "trip-ist",
+      "destination": "إسطنبول",
+      "startDate": "2026-12-19",
+      "endDate": "2026-12-21",
+      "note": "مثال مختصر؛ النسخة الفعلية تحمل الرحلة المحفوظة كاملة."
+    }
+  ],
+  "preferences": {
+    "pace": "balanced",
+    "maxWalkKm": 6,
+    "halalOnly": true
+  },
+  "confirmedPlaces": [
+    {
+      "tripId": "trip-ist",
+      "stopId": "$start",
+      "placeId": "example-place-id",
+      "savedAt": "2026-11-20T09:00:00Z"
+    }
+  ],
+  "privacyRequests": [
+    {
+      "id": "pr-1",
+      "kind": "export",
+      "status": "completed",
+      "createdAt": "2026-11-25T10:00:00Z",
+      "updatedAt": "2026-11-26T08:30:00Z",
+      "note": null
+    }
+  ]
+}

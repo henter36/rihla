@@ -3269,6 +3269,69 @@ paths:
           description: "بيانات غير صالحة"
         "409":
           description: "يوجد طلب مفتوح من النوع نفسه"
+  "/me/privacy/requests/{requestId}/cancel":
+    post:
+      tags:
+        - "traveler"
+      summary: "إلغاء طلب حذف قبل موعد تنفيذه"
+      operationId: "cancelPrivacyRequest"
+      x-status: "proposed"
+      x-source: "-"
+      x-notes: "قرار المالك 5 ديسمبر 2026 (#30): الحذف يُنفذ تلقائيًا بعد 7 أيام ويمكن إلغاؤه قبلها."
+      security:
+        - devToken: []
+      parameters:
+        - name: "requestId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              {"$ref":"#/components/schemas/PrivacyConfirm"}
+      responses:
+        "200":
+          description: "أُلغي؛ يعيد الملخص كاملًا"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/PrivacySummary"}
+        "404":
+          description: "طلب غير موجود لهذا الحساب"
+        "409":
+          description: "لا يمكن إلغاؤه (نُفذ أو حل موعده أو ليس حذفًا)"
+  "/me/privacy/requests/{requestId}/export":
+    get:
+      tags:
+        - "traveler"
+      summary: "تنزيل نسخة البيانات لطلب تصدير مكتمل، حتى downloadUntil"
+      operationId: "downloadPrivacyExport"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/privacy-export.json"
+      x-notes: "قرار المالك (#30): التسليم داخل التطبيق فقط، متاح 7 أيام. no-store."
+      security:
+        - devToken: []
+      parameters:
+        - name: "requestId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "النسخة"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/PrivacyExport"}
+        "404":
+          description: "طلب غير موجود لهذا الحساب أو لم يكتمل"
+        "410":
+          description: "انتهت مدة التنزيل"
   "/admin/metrics":
     get:
       tags:
@@ -3709,6 +3772,7 @@ components:
     PrivacySummary: {"type":"object","required":["storage","categories","integrations","requests"],"additionalProperties":false,"properties":{"storage":{"type":"object","required":["location","backups"],"additionalProperties":false,"properties":{"location":{"type":"string","minLength":1},"backups":{"type":"string","minLength":1,"description":"أثر النسخ الاحتياطية على الحذف"}}},"categories":{"type":"array","items":{"$ref":"#/components/schemas/PrivacyCategory"}},"integrations":{"type":"array","items":{"$ref":"#/components/schemas/PrivacyIntegration"}},"requests":{"type":"array","items":{"$ref":"#/components/schemas/PrivacyRequest"}}}}
     PrivacyCategory: {"type":"object","required":["id","label","purpose","retention"],"additionalProperties":false,"properties":{"id":{"type":"string"},"label":{"type":"string"},"purpose":{"type":"string"},"retention":{"type":"string"}}}
     PrivacyIntegration: {"type":"object","required":["id","label","purpose","access","status","revocable","onRevoke","grantedAt"],"additionalProperties":false,"properties":{"id":{"type":"string"},"label":{"type":"string"},"purpose":{"type":"string"},"access":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["read","write","send"]}},"status":{"enum":["active","revoked"]},"revocable":{"type":"boolean"},"onRevoke":{"type":"string","description":"ما يتوقف بالضبط عند السحب"},"grantedAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]}}}
-    PrivacyRequest: {"type":"object","required":["id","kind","status","createdAt","updatedAt","note"],"additionalProperties":false,"properties":{"id":{"type":"string"},"kind":{"enum":["export","delete"]},"status":{"enum":["received","in_progress","completed","rejected"]},"createdAt":{"type":"string","format":"date-time"},"updatedAt":{"type":"string","format":"date-time"},"note":{"type":["string","null"],"maxLength":500}}}
+    PrivacyRequest: {"type":"object","required":["id","kind","status","createdAt","updatedAt","note"],"additionalProperties":false,"properties":{"id":{"type":"string"},"kind":{"enum":["export","delete"]},"status":{"enum":["received","in_progress","completed","rejected","cancelled"]},"createdAt":{"type":"string","format":"date-time"},"updatedAt":{"type":"string","format":"date-time"},"note":{"type":["string","null"],"maxLength":500},"executeAfter":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}],"description":"حذف: موعد التنفيذ التلقائي (بعد 7 أيام من الطلب)؛ يمكن الإلغاء قبله."},"downloadUntil":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}],"description":"تصدير مكتمل: آخر موعد للتنزيل من التطبيق (7 أيام)."},"canCancel":{"type":"boolean","description":"حذف لم يُنفذ ولم يحل موعده."}}}
     PrivacyConfirm: {"type":"object","required":["confirm"],"additionalProperties":false,"properties":{"confirm":{"const":true}}}
     PrivacyRequestCreate: {"type":"object","required":["kind","confirm"],"additionalProperties":false,"properties":{"kind":{"enum":["export","delete"]},"confirm":{"const":true}}}
+    PrivacyExport: {"type":"object","required":["version","generatedAt","scope","account","trips","preferences","privacyRequests"],"additionalProperties":false,"description":"نسخة بيانات المسافر نفسه فقط؛ لا بيانات مسافرين آخرين ولا محتوى مزودين.","properties":{"version":{"const":1},"generatedAt":{"type":"string","format":"date-time"},"scope":{"const":"traveler_account"},"account":{"type":"object","required":["id","createdAt"],"properties":{"id":{"type":"string"},"createdAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]}}},"trips":{"type":"array","items":{"type":"object"}},"preferences":{"anyOf":[{"type":"object"},{"type":"null"}]},"confirmedPlaces":{"type":"array","items":{"type":"object","required":["tripId","stopId","placeId"],"properties":{"tripId":{"type":"string"},"stopId":{"type":"string"},"placeId":{"type":"string"},"savedAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]}}}},"privacyRequests":{"type":"array","items":{"$ref":"#/components/schemas/PrivacyRequest"}}}}
