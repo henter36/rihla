@@ -3332,6 +3332,38 @@ paths:
           description: "طلب غير موجود لهذا الحساب أو لم يكتمل"
         "410":
           description: "انتهت مدة التنزيل"
+  "/trips/{tripId}/activities/{activityId}/album":
+    get:
+      tags:
+        - "traveler"
+      summary: "ألبوم صور الفعالية نفسها وصور المكان منفصلة، مع المصدر والإسناد وإذن التنزيل"
+      operationId: "readActivityAlbum"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/activity-album.json"
+      x-notes: "#39. يُحمَّل عند فتح الألبوم فقط. لا يُرسل موقع المسافر. لا تُستكمل الصور بصور عامة أو مولّدة."
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "activityId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "الألبوم؛ قد يكون فارغًا"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/ActivityAlbum"}
+        "404":
+          description: "رحلة أو نشاط غير موجود"
   "/admin/metrics":
     get:
       tags:
@@ -3776,3 +3808,5 @@ components:
     PrivacyConfirm: {"type":"object","required":["confirm"],"additionalProperties":false,"properties":{"confirm":{"const":true}}}
     PrivacyRequestCreate: {"type":"object","required":["kind","confirm"],"additionalProperties":false,"properties":{"kind":{"enum":["export","delete"]},"confirm":{"const":true}}}
     PrivacyExport: {"type":"object","required":["version","generatedAt","scope","account","trips","preferences","privacyRequests"],"additionalProperties":false,"description":"نسخة بيانات المسافر نفسه فقط؛ لا بيانات مسافرين آخرين ولا محتوى مزودين.","properties":{"version":{"const":1},"generatedAt":{"type":"string","format":"date-time"},"scope":{"const":"traveler_account"},"account":{"type":"object","required":["id","createdAt"],"properties":{"id":{"type":"string"},"createdAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]}}},"trips":{"type":"array","items":{"type":"object"}},"preferences":{"anyOf":[{"type":"object"},{"type":"null"}]},"confirmedPlaces":{"type":"array","items":{"type":"object","required":["tripId","stopId","placeId"],"properties":{"tripId":{"type":"string"},"stopId":{"type":"string"},"placeId":{"type":"string"},"savedAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]}}}},"privacyRequests":{"type":"array","items":{"$ref":"#/components/schemas/PrivacyRequest"}}}}
+    AlbumImage: {"type":"object","required":["id","contentHash","url","thumbUrl","width","height","alt","source","license","edition"],"additionalProperties":false,"properties":{"id":{"type":"string"},"contentHash":{"type":"string","description":"بصمة المحتوى؛ أحجام الصورة نفسها تحمل البصمة نفسها ولا تُعد صورًا مختلفة"},"url":{"type":"string","pattern":"^(https://|data:image/)","description":"https في الإنتاج؛ data:image لأمثلة المعاينة فقط"},"thumbUrl":{"type":"string","pattern":"^(https://|data:image/)"},"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},"alt":{"type":"string","minLength":1,"description":"وصف لقارئ الشاشة"},"source":{"type":"object","required":["kind","name","url"],"additionalProperties":false,"properties":{"kind":{"enum":["organizer","provider","visitor","licensed"]},"name":{"type":"string"},"url":{"anyOf":[{"type":"string","format":"uri"},{"type":"null"}]}}},"license":{"type":"object","required":["display","download","attribution"],"additionalProperties":false,"properties":{"display":{"const":true},"download":{"type":"boolean","description":"إذن التخزين على جهاز المسافر (#29) منفصل عن العرض"},"attribution":{"type":"string","minLength":1}}},"edition":{"type":"object","required":["current","year"],"additionalProperties":false,"properties":{"current":{"type":"boolean","description":"false: صورة من نسخة سابقة ثبتت صلتها"},"year":{"anyOf":[{"type":"integer"},{"type":"null"}]}}}}}
+    ActivityAlbum: {"type":"object","required":["activityId","eventImages","placeImages","checkedAt"],"additionalProperties":false,"description":"#39: صور الفعالية نفسها منفصلة عن صور المكان؛ لا صور عامة أو مولّدة لاستكمال العدد.","properties":{"activityId":{"type":"string"},"eventImages":{"type":"array","maxItems":6,"items":{"$ref":"#/components/schemas/AlbumImage"}},"placeImages":{"type":"array","maxItems":6,"items":{"$ref":"#/components/schemas/AlbumImage"},"description":"«صور المكان» لا تدخل في عدد صور الفعالية"},"checkedAt":{"type":"string","format":"date-time"}}}
