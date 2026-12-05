@@ -78,20 +78,27 @@ export default function AppShell({source,today,name,onExit}){
     }
    }
    setEditing(ed=>ed&&{...ed,saving:false,error:message});
-   if(!editing)setNote(message);
+   setNote(message);
    return false;
   }
  };
- const toggle=(id,value)=>{savePreference(id,value)};
+ const toggle=(id,value)=>{
+  savePreference(id,value).catch(()=>setNote('تعذر حفظ التغيير.'));
+ };
  const openEditor=id=>{
   const editor=pm.editorFor(id);
   if(!editor){soon('هذا الإعداد');return}
   if(!data.preferences){setNote('تفضيلات السفر غير متاحة من الخادم بعد.');return}
   setEditing({editor,saving:false,error:null});
  };
- const saveEditor=async value=>{
+ // Handlers given to components stay synchronous; the async save is started and settled here.
+ const saveEditor=value=>{
   setEditing(ed=>({...ed,saving:true,error:null}));
-  if(await savePreference(editing.editor.field,value)){setEditing(null);setNote('حُفظ التفضيل.')}
+  savePreference(editing.editor.field,value)
+   .then(ok=>{
+    if(ok){setEditing(null);setNote('حُفظ التفضيل.');}
+   })
+   .catch(()=>setEditing(ed=>ed&&{...ed,saving:false,error:'تعذر حفظ التغيير.'}));
  };
  const soon=label=>setNote(`«${label}» يأتي في المرحلة التالية من التنفيذ.`);
 
