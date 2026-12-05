@@ -1,5 +1,6 @@
 import {readFileSync,statSync} from 'node:fs';
 import {isAbsolute} from 'node:path';
+import {openPublicIndex,indexPath} from './public-index.mjs';
 // Explicit operator-approved matches only. No provider calls or live claims.
 const record=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const label=(x,max=200)=>typeof x==='string'&&x.trim().length>0&&x.length<=max;
@@ -69,20 +70,65 @@ export function createPartnerOfferRegistry({partners=[],matches=[]}={}){
 // Trusted operator configuration, never supplied by the traveler's HTTP request.
 // No partner is implicitly enabled. Do not put private match files in Git.
 // The caller owns permissions and retention of this deployment-local file.
+const publicItemId=x=>typeof x==='string'&&/^(venue|session):[a-f0-9]{64}$/.test(x);
+const normalizedDestination=x=>String(x??'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+const timeMinutes=x=>Number(x.slice(0,2))*60+Number(x.slice(3));
+function sessionFits(session,day,activity){
+ return !session||session.date===day.date&&session.zone===day.zone&&timeMinutes(session.start)===activity.start&&timeMinutes(session.end)===activity.start+activity.duration;
+}
+export function createLibraryOfferRegistry({partners=[],bindings=[],lookupApproved}={}){
+ const empty=createPartnerOfferRegistry({partners});
+ if(!Array.isArray(bindings)||bindings.length>10000||typeof lookupApproved!=='function')invalid();
+ const partnerIds=new Set(partners.map(p=>p.partnerId)),byTrip=new Map(),seen=new Set();
+ for(const b of bindings){
+  if(!record(b)||Object.keys(b).some(k=>!['tripId','activityId','title','place','destination','itemId'].includes(k))||!label(b.tripId)||!label(b.activityId,2000)||!label(b.title,500)||!label(b.place,500)||!label(b.destination)||!publicItemId(b.itemId))invalid();
+  const k=key(b.tripId,b.activityId);
+  if(seen.has(k))invalid();
+  seen.add(k);
+  const list=byTrip.get(b.tripId)??[];
+  if(list.length>=500)invalid();
+  list.push({...b});byTrip.set(b.tripId,list);
+ }
+ function forTrip(trip){
+  const scope=(byTrip.get(trip.id)??[]).filter(b=>b.destination===trip.destination);
+  if(!scope.length)return empty;
+  const rows=lookupApproved([...new Set(scope.map(b=>b.itemId))]);
+  if(!Array.isArray(rows))invalid();
+  const matches=[];
+  for(const b of scope){
+   const day=trip.days.find(d=>d.activities.some(a=>a.id===b.activityId));
+   const activity=day?.activities.find(a=>a.id===b.activityId);
+   if(!activity||activity.title!==b.title||activity.place!==b.place)continue;
+   for(const row of rows.filter(r=>r.itemId===b.itemId&&r.destination===normalizedDestination(b.destination)&&partnerIds.has(r.partnerId)&&sessionFits(r.session,day,activity))){
+    matches.push({tripId:b.tripId,activityId:b.activityId,title:b.title,place:b.place,partnerId:row.partnerId,productRef:row.productRef,matchedBy:row.matchedBy,verifiedAt:row.verifiedAt});
+   }
+  }
+  return createPartnerOfferRegistry({partners,matches});
+ }
+ return {forTrip,list:(trip,id)=>forTrip(trip).list(trip,id)};
+}
 export function configuredPartnerOffers(env=process.env){
  const path=env.RIHLA_PARTNER_REGISTRY_FILE;
  if(!path)return createPartnerOfferRegistry();
  if(typeof path!=='string'||!isAbsolute(path))invalid();
  const info=statSync(path);
  if(!info.isFile()||info.size>4*1024*1024)invalid();
- return createPartnerOfferRegistry(JSON.parse(readFileSync(path,'utf8')));
+ const config=JSON.parse(readFileSync(path,'utf8'));
+ if(!record(config)||Object.keys(config).some(k=>!['partners','bindings'].includes(k)))invalid();
+ const file=env.RIHLA_INDEX_POLICY_FILE;
+ if(typeof file!=='string'||!isAbsolute(file))invalid();
+ return createLibraryOfferRegistry({...config,lookupApproved:ids=>{
+  const db=openPublicIndex(indexPath(env),JSON.parse(readFileSync(file,'utf8')));
+  try{return db.approvedPartnerMatches(ids)}finally{db.close()}
+ }});
 }
 // Both the activity card and its offers use the same authoritative registry.
 // A matching product is not a claim that a ticket is available.
 export function partnerBookingStates(model,trip,registry){
+ const scoped=registry.forTrip?.(trip)??registry;
  return {...model,days:model.days.map(day=>({...day,items:day.items.map(item=>{
   if(item.kind!=='activity'||item.bookingState!=='unknown'||item.completed)return item;
-  if(registry.list(trip,item.activityId).offers.length===0)return item;
+  if(scoped.list(trip,item.activityId).offers.length===0)return item;
   return {...item,bookingState:'bookable'};
  })}))};
 }

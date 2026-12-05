@@ -1,3 +1,4 @@
+import {createLibraryPartnerMatches} from './library-partner-matches.mjs';
 // Operator-curated public index. No automated ingestion of provider results.
 // Storage and outbound search-hint permissions are distinct, fail closed.
 import {DatabaseSync} from 'node:sqlite';
@@ -244,6 +245,10 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
 
  }
  const audit=(draftId,actor,action,reason,at)=>db.prepare('INSERT INTO public_index_review_audit(draft_id,actor,action,reason,at) VALUES(?,?,?,?,?)').run(draftId,actor,action,reason,at);
+ let partnerCatalog;
+ try{
+  partnerCatalog=createLibraryPartnerMatches({db,transaction,current,purge,itemRow,snapshot:item=>hash([linkSnapshot(item),item.parent?linkSnapshot(itemRow(item.parent)):null]),excluded,audit,role:libraryRole});
+ }catch(e){db.close();throw e}
  function single(raw,now){
   const items=validateBatch(raw,policies,now);
   if(items.length!==1)throw fail('INDEX_DRAFT_SINGLE_ITEM_REQUIRED');
@@ -328,6 +333,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
  try{images=createPublicImages({db,policy:imagePolicy,current,transaction,purge,itemRow,snapshot,excluded,audit})}catch(e){db.close();throw e}
  const {coverageInTransaction,...imageOperations}=images;
  return {
+  ...partnerCatalog,
   ...imageOperations,
   // Trusted server/operator principals only; no HTTP exposure in this slice.
   stageDraft(principal,raw){return stage(principal,raw,'manual')},

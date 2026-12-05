@@ -1311,6 +1311,140 @@ paths:
           description: "NOT_FOUND (يشمل غياب الدور)"
         "409":
           description: "تعارض أو حالة قديمة"
+  "/library/partnermatches":
+    get:
+      tags:
+        - "library"
+      summary: "مطابقات منتجات الشركاء في المكتبة"
+      operationId: "library_partnermatches_list"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/LibraryPartnerMatches"}
+        "400":
+          description: "بيانات غير صالحة"
+        "401":
+          description: "غير مصرح"
+        "403":
+          description: "صلاحية غير كافية أو اعتماد ذاتي"
+        "404":
+          description: "غير موجود"
+        "409":
+          description: "تعارض أو حالة قديمة"
+    post:
+      tags:
+        - "library"
+      summary: "اقتراح مطابقة منتج دون نشر"
+      operationId: "library_partnermatches_create"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"type":"object","properties":{"itemId":{"type":"string"},"partnerId":{"type":"string"},"productRef":{"type":"string"},"dossierRef":{"type":"string"}},"required":["itemId","partnerId","productRef","dossierRef"],"additionalProperties":false}
+      responses:
+        "201":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
+        "400":
+          description: "بيانات غير صالحة"
+        "401":
+          description: "غير مصرح"
+        "403":
+          description: "صلاحية غير كافية أو اعتماد ذاتي"
+        "404":
+          description: "غير موجود"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/partnermatches/{id}/decision":
+    post:
+      tags:
+        - "library"
+      summary: "قرار مستقل على مطابقة منتج"
+      operationId: "library_partnermatches_decide"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"type":"object","properties":{"decision":{"enum":["approve","reject"]},"confirmMatch":{"type":"boolean"}},"required":["decision"],"additionalProperties":false}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
+        "400":
+          description: "بيانات غير صالحة"
+        "401":
+          description: "غير مصرح"
+        "403":
+          description: "صلاحية غير كافية أو اعتماد ذاتي"
+        "404":
+          description: "غير موجود"
+        "409":
+          description: "تعارض أو حالة قديمة"
+  "/library/partnermatches/{id}/revoke":
+    post:
+      tags:
+        - "library"
+      summary: "سحب مطابقة منتج"
+      operationId: "library_partnermatches_revoke"
+      x-status: "current"
+      x-source: "server/library-http.mjs"
+      security:
+        - staffSession: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema: {"type":"object","properties":{},"required":[],"additionalProperties":false}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/LibraryMutationResult"}
+        "400":
+          description: "بيانات غير صالحة"
+        "401":
+          description: "غير مصرح"
+        "403":
+          description: "صلاحية غير كافية أو اعتماد ذاتي"
+        "404":
+          description: "غير موجود"
+        "409":
+          description: "تعارض أو حالة قديمة"
   "/library/identities":
     get:
       tags:
@@ -3281,6 +3415,7 @@ components:
     LibraryRecommendations: {"type":"object","required":["items","distinctIdentities","truncated","identifiedDeliveries","aggregateOnlyDeliveries","bySurface"],"properties":{"items":{"type":"array","items":{"type":"object","required":["observation","deliveries","lastDay","bySurface","byEngine","handoffPermitted","handoffCheckedAt"],"properties":{"observation":{"$ref":"#/components/schemas/PublicObservation"},"deliveries":{"type":"integer"},"lastDay":{"type":"string","format":"date"},"bySurface":{"type":"object","additionalProperties":{"type":"integer"}},"byEngine":{"type":"object","additionalProperties":{"type":"integer"}},"handoffPermitted":{"type":"boolean"},"handoffCheckedAt":{"anyOf":[{"type":"string"},{"type":"null"}]}}}},"distinctIdentities":{"type":"integer"},"truncated":{"type":"boolean"},"identifiedDeliveries":{"type":"integer"},"aggregateOnlyDeliveries":{"type":"integer"},"bySurface":{"type":"object","additionalProperties":{"type":"integer"}}}}
     LibraryPriorities: {"type":"object","required":["status","items","total","truncated","ledgerIdentities","examined","notEligibleUnderIndexPolicy","aggregateOnlyDeliveries","unrecordableDeliveries","semantics","inventorySemantics","canPublish","externalVerificationPerformed"],"properties":{"status":{"const":"recommendation_review_priorities"},"items":{"type":"array","items":{"type":"object","required":["id","name","kind","destination","deliveries","action","score","reasons","canStage","canApprove"],"properties":{"id":{"type":"string"},"canonicalId":{"anyOf":[{"type":"string"},{"type":"null"}]},"name":{"type":"string"},"kind":{"type":"string"},"destination":{"type":"string"},"policyId":{"type":"string"},"deliveries":{"type":"integer"},"linkedIdentityDeliveries":{"type":"integer"},"lastDay":{"type":"string","format":"date"},"checkedAt":{"type":"string","format":"date-time"},"inventoryCount":{"type":"integer"},"possibleMatchIds":{"type":"array","items":{"type":"string"}},"possibleMatchCount":{"type":"integer"},"action":{"type":"string"},"score":{"type":"number"},"reasons":{"type":"array","items":{"type":"string"}},"requiresHumanReview":{"type":"boolean"},"canStage":{"type":"boolean"},"canApprove":{"const":false}}}},"total":{"type":"integer"},"truncated":{"type":"boolean"},"ledgerIdentities":{"type":"integer"},"examined":{"type":"integer"},"notEligibleUnderIndexPolicy":{"type":"integer"},"aggregateOnlyDeliveries":{"type":"integer"},"unrecordableDeliveries":{"const":"unknown"},"semantics":{"type":"string"},"inventorySemantics":{"type":"string"},"canPublish":{"const":false},"externalVerificationPerformed":{"const":false}}}
     LibraryQuality: {"type":"object","required":["status","generatedAt","totals","sources","workflow","rejectionReasons","findings","findingCount","truncated","imageCoverage","canApprove","canPublish","externalVerificationPerformed","semantics"],"properties":{"status":{"const":"library_quality_review"},"generatedAt":{"type":"string","format":"date-time"},"totals":{"type":"object","additionalProperties":{"anyOf":[{"type":"number"},{"type":"null"}]}},"sources":{"type":"array","items":{"type":"object","required":["policyId","host"],"properties":{"policyId":{"type":"string"},"host":{"type":"string"}}}},"workflow":{"type":"object"},"rejectionReasons":{"type":"array","items":{"type":"object"}},"findings":{"type":"array","items":{"type":"object","required":["code"],"properties":{"code":{"type":"string"}}}},"findingCount":{"type":"integer"},"truncated":{"type":"boolean"},"imageCoverage":{"type":"string"},"canApprove":{"const":false},"canPublish":{"const":false},"externalVerificationPerformed":{"const":false},"semantics":{"type":"string"}}}
+    LibraryPartnerMatches: {"type":"object","required":["items"],"properties":{"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"itemId":{"type":"string"},"partnerId":{"type":"string"},"productRef":{"type":"string"},"dossierRef":{"type":"string"},"matchedBy":{"type":"string"},"approvedBy":{"type":["string","null"]},"verifiedAt":{"type":["string","null"]},"expiresAt":{"type":"string"},"status":{"enum":["pending","approved","stale"]},"published":{"type":"boolean"}},"required":["id","itemId","partnerId","productRef","dossierRef","matchedBy","approvedBy","verifiedAt","expiresAt","status","published"]}}}}
     LibraryMutationResult: {"type":"object","required":["status"],"properties":{"id":{"type":"string"},"status":{"type":"string"},"kind":{"type":"string"},"published":{"type":"boolean"},"applied":{"type":"boolean"},"existingBookingsChanged":{"const":false},"displayable":{"type":"boolean"},"usableForBadge":{"type":"boolean"},"memberCount":{"type":"integer"},"requiresIndependentReview":{"type":"boolean"},"canonicalId":{"type":"string"},"itemId":{"type":"string"},"matches":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"},"match":{"enum":["same_source_identity","possible_match_requires_review"]}},"required":["id","name","match"]}},"conflicts":{"type":"object","properties":{"total":{"type":"integer"},"blocking":{"type":"boolean"},"reviewToken":{"anyOf":[{"type":"string"},{"type":"null"}]},"findings":{"type":"array","items":{"type":"object","properties":{"code":{"type":"string"},"blocking":{"type":"boolean"},"itemId":{"type":"string"},"fields":{"type":"array","items":{"type":"string"}},"previous":{"type":"object"},"proposed":{"type":"object"}},"required":["code","blocking"]}}},"required":["total","blocking"]},"intent":{"enum":["new_item","update_existing"]}}}
     LibraryBatchResult: {"type":"object","required":["status","submitted","staged","alreadyPending","items","published"],"properties":{"status":{"const":"batch_staged"},"submitted":{"type":"integer"},"staged":{"type":"integer"},"alreadyPending":{"type":"integer"},"items":{"type":"array","items":{"$ref":"#/components/schemas/LibraryMutationResult"}},"published":{"const":false}}}
     SupportCase: {"type":"object","required":["id","tripId","ownerId","staffId","category","priority","status","issuedAt","expiresAt","scopes","basis","grantedBy"],"properties":{"id":{"type":"string"},"tripId":{"type":"string"},"ownerId":{"type":"string"},"staffId":{"anyOf":[{"type":"string"},{"type":"null"}]},"category":{"type":"string"},"priority":{"type":"string"},"status":{"type":"string"},"issuedAt":{"type":"number"},"expiresAt":{"type":"number"},"scopes":{"type":"array","items":{"type":"string"}},"basis":{"const":"traveler_request"},"grantedBy":{"type":"string"}}}
