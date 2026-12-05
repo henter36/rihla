@@ -9,11 +9,13 @@ import NowScreen from './screens/NowScreen';
 import AccountScreen from './screens/AccountScreen';
 import DayScreen from './screens/DayScreen';
 import ActivityScreen from './screens/ActivityScreen';
+import PreferenceEditor from './screens/PreferenceEditor';
 const {color:c}=require('./tokens.cjs');
 const nav=require('./nav-policy.cjs');
 const vm=require('./view-models.cjs');
 const dm=require('./day-model.cjs');
 const am=require('./activity-model.cjs');
+const pm=require('./prefs-model.cjs');
 
 export default function AppShell({source,today,name,onExit}){
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
@@ -36,7 +38,10 @@ export default function AppShell({source,today,name,onExit}){
    const focus=nav.focusTrip(trips.trips);
    // Preferences and booking inbox are still 'proposed' on the live server (C5 #64, inbox deferred):
    // a 404/405 there must not block Trips and Now.
-   const optional=path=>source.get(path).catch(e=>{if(e.status===404||e.status===405)return null;throw e});
+   const optional=path=>source.get(path).catch(e=>{
+    if(e.status===404||e.status===405){return null;}
+    throw e;
+   });
    const [actions,now,preferences,inbox]=await Promise.all([
     focus?source.get(`/trips/${focus.id}/actions`):null,
     focus?source.get(`/trips/${focus.id}/now`):{phase:'none'},
@@ -54,10 +59,46 @@ export default function AppShell({source,today,name,onExit}){
   account:vm.accountView({preferences:data.preferences,inbox:data.inbox}),
  },[data,today]);
 
- const toggle=async(id,value)=>{
+ const [editing,setEditing]=useState(null);// {editor,saving,error}
+ // One save path for toggles and editors: full profile, CAS on revision (contract Preferences).
+ const savePreference=async(field,value)=>{
+  if(!data.preferences){setNote('تفضيلات السفر غير متاحة من الخادم بعد.');return false}
+  try{
+   const next=await source.put('/me/preferences',pm.applyEdit(data.preferences,field,value));
+   setData(d=>({...d,preferences:next}));
+   return true;
+  }catch(e){
+   const {message,reload}=pm.saveError(e);
+   if(reload){
+    try{
+     const fresh=await source.get('/me/preferences');
+     setData(d=>({...d,preferences:fresh}));
+    }catch{
+     // keep the last known profile; the message already explains the conflict
+    }
+   }
+   setEditing(ed=>ed&&{...ed,saving:false,error:message});
+   setNote(message);
+   return false;
+  }
+ };
+ const toggle=(id,value)=>{
+  savePreference(id,value).catch(()=>setNote('تعذر حفظ التغيير.'));
+ };
+ const openEditor=id=>{
+  const editor=pm.editorFor(id);
+  if(!editor){soon('هذا الإعداد');return}
   if(!data.preferences){setNote('تفضيلات السفر غير متاحة من الخادم بعد.');return}
-  try{const next=await source.put('/me/preferences',{...data.preferences,[id]:value});setData(d=>({...d,preferences:next}))}
-  catch(e){setError(e.status===409?'تغيّرت التفضيلات من جهاز آخر؛ حدّثنا الصفحة.':e.message);load()}
+  setEditing({editor,saving:false,error:null});
+ };
+ // Handlers given to components stay synchronous; the async save is started and settled here.
+ const saveEditor=value=>{
+  setEditing(ed=>({...ed,saving:true,error:null}));
+  savePreference(editing.editor.field,value)
+   .then(ok=>{
+    if(ok){setEditing(null);setNote('حُفظ التفضيل.');}
+   })
+   .catch(()=>setEditing(ed=>ed&&{...ed,saving:false,error:'تعذر حفظ التغيير.'}));
  };
  const soon=label=>setNote(`«${label}» يأتي في المرحلة التالية من التنفيذ.`);
 
@@ -74,7 +115,9 @@ export default function AppShell({source,today,name,onExit}){
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={()=>soon('إضافة نشاط')}/>}
    {dest==='trips'&&!program&&<TripsScreen view={views.trips} onOpenTrip={id=>openProgram(id)} onAction={a=>soon(a.cta??'الحجز')} onStart={()=>soon('بدء رحلة')} onOpenOther={()=>soon('فتح الرحلة')}/>}
    {dest==='now'&&<NowScreen view={views.now} onGo={()=>soon('الاتجاهات')}/>}
-   {dest==='account'&&<AccountScreen view={views.account} name={name} error={error} onToggle={toggle} onOpen={()=>soon('هذا الإعداد')}
+   {dest==='account'&&editing&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
+     saving={editing.saving} error={editing.error} onSave={saveEditor} onCancel={()=>setEditing(null)}/>}
+   {dest==='account'&&!editing&&<AccountScreen view={views.account} name={name} error={error} onToggle={toggle} onOpen={openEditor}
      onCopyAddress={a=>Clipboard.setStringAsync(a).then(()=>setNote('نُسخ العنوان')).catch(()=>setError('تعذر النسخ'))}/>}
    {nav.showsAssistant(dest)&&!program?.visit&&<AssistantFab onPress={()=>soon('المساعد')}/>}
   </View>
