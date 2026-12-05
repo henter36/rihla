@@ -71,8 +71,9 @@ function RouteStep({view,locality,search,open,onOpen,onPick,onMode}){
    {d.stops.map(st=><View key={st.key} style={s.stop}>
     <View style={s.line}>
      <View style={{flex:1}}><Txt weight="semibold">{st.label}</Txt>{st.role&&<Txt style={s.caption}>{st.role}</Txt>}</View>
-     {st.chosen?<Txt style={{color:c.primary,fontSize:size.sm}}>✓ {st.chosen}</Txt>
-      :open!==st.key&&<Button variant="outline" title="حدد المكان" onPress={()=>onOpen(st.key)}/>}
+     {st.chosen&&<Txt style={{color:c.primary,fontSize:size.sm}}>✓ {st.chosen}</Txt>}
+     {st.saved&&open!==st.key&&<Button variant="quiet" title="غيّر" accessibilityHint={`يغيّر المكان المؤكد سابقًا لـ${st.label}`} onPress={()=>onOpen(st.key)}/>}
+     {!st.chosen&&open!==st.key&&<Button variant="outline" title="حدد المكان" onPress={()=>onOpen(st.key)}/>}
     </View>
     {!st.chosen&&st.reuse&&open!==st.key&&<Button variant="quiet" title={`نفس المكان: ${st.reuse.name}`} onPress={()=>onPick(st,{placeId:st.reuse.placeId,confirmed:true},st.reuse.name)}/>}
     {open===st.key&&<StopSearch label={st.label} locality={locality} search={search} onPick={(p,name)=>onPick(st,p,name)}/>}
