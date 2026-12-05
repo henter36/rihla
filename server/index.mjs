@@ -202,7 +202,7 @@ const tripRoutes=[
   [({req,p})=>req.method==='POST'&&p[2]==='placement-options'&&p.length===3, async ({req,send,store,t,placements})=>{
     const input=await body(req),current=store.get(t.id);
     if(!current){throw err(404,'رحلة غير موجودة')}
-    return send(200,placements.list(current,input));
+    return send(200,placements.list(current,input,{walkBudgetKm:store.getPreferences().maxWalkKm}));
   }],
   [({req,p})=>req.method==='POST'&&p[2]==='placement-options'&&p[4]==='propose'&&p.length===5, async ({req,p,send,store,t,placements})=>{
     const input=await body(req),current=store.get(t.id);
@@ -490,12 +490,12 @@ async function dispatch(req,context,tracking) {
   }
   throw err(404,'مسار غير موجود');
 }
-export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHLA_DEV_TOKEN,observer,generationResearcher,generationRoute,activeRoute,activeClock,routeReviewRoute,recommendationDelivery,recommendationGate,planningClock=Date.now,readReviewedBookingPolicies,readCurrentRouteEvidence,requestAuthorized,partnerOffers=configuredPartnerOffers(env)}={}){
+export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHLA_DEV_TOKEN,observer,generationResearcher,generationRoute,activeRoute,activeClock,routeReviewRoute,recommendationDelivery,recommendationGate,planningClock=Date.now,readReviewedBookingPolicies,readCurrentRouteEvidence,requestAuthorized,readPlacementMatrix,partnerOffers=configuredPartnerOffers(env)}={}){
   if(!token||token.length<16||token==='replace-with-random-local-token'){
     throw Error('Set a random RIHLA_DEV_TOKEN, at least 16 characters');
   }
   const secret=Buffer.from('Bearer '+token),routeReviews=createRouteReviews({clock:planningClock,...(routeReviewRoute?{route:routeReviewRoute}:{})}),generation=createItineraryGeneration({store,env,fetcher,clock:planningClock,researcher:generationResearcher,route:generationRoute,recommendationGate}),activeReplans=createActiveReplans({store,env,fetcher,...(activeRoute?{route:activeRoute}:{}),clock:activeClock??planningClock});
-  const placements=createPlacementOptions({clock:planningClock});
+  const placements=createPlacementOptions({clock:planningClock,readMatrix:readPlacementMatrix});
   const bookingPreviews=new Map();
   const pruneBookingPreviews=()=>{
     for (const [id,p] of bookingPreviews) {
