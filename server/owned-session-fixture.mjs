@@ -9,6 +9,7 @@ import {openOwnedStore} from './owned-store.mjs';
 import {openSessions} from './account-sessions.mjs';
 import {createServer} from './index.mjs';
 import {createSessionScope} from './session-scope.mjs';
+import {handleFixturePrivacy} from './privacy-fixture-http.mjs';
 
 function reply(res,status,error){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
@@ -56,6 +57,8 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
      sessions.revoke(token);return reply(res,200);
     }
     const preferences=path==='/me/preferences'&&['GET','PUT'].includes(req.method);
+    const privacy=path==='/me/privacy'&&req.method==='GET'||path==='/me/privacy/requests'&&req.method==='POST';
+    if(privacy){return account.scope.run(token,()=>handleFixturePrivacy(req,res,account.scope,account.store))}
     if(!preferences&&!/^\/(?:trips|itineraries)(?:\/|$)/.test(path)){return reply(res,404,'NOT_FOUND')}
     // Route only by authenticated session. No client-supplied owner ID
     // is used. The downstream legacy adapter sees its private credential.
