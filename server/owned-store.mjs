@@ -1,3 +1,4 @@
+import {preferencesAccess} from './traveler-preferences.mjs';
 // #19: opt-in persistent ownership store. ownerId MUST be resolved by trusted
 // server authentication, not supplied by a traveler. No legacy migration here.
 import {DatabaseSync} from 'node:sqlite';
@@ -13,7 +14,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; BEGIN IMMEDIATE');
   try{
    // Never guess ownership of legacy trips, even in an otherwise empty DB.
-   if(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('trips','proposals','generation_attempts','research_sources')").get())throw fail('OWNED_STORE_LEGACY_MIGRATION_REQUIRED');
+   if(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('trips','proposals','generation_attempts','research_sources','traveler_preferences')").get())throw fail('OWNED_STORE_LEGACY_MIGRATION_REQUIRED');
    db.exec(`
     CREATE TABLE IF NOT EXISTS owned_trips(
       id TEXT PRIMARY KEY NOT NULL, owner_id TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL,
@@ -28,6 +29,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
     CREATE TABLE IF NOT EXISTS owned_sources(
       owner_id TEXT NOT NULL,destination TEXT NOT NULL,url TEXT NOT NULL,title TEXT NOT NULL,last_seen TEXT NOT NULL,
       PRIMARY KEY(owner_id,destination,url));
+    CREATE TABLE IF NOT EXISTS owned_preferences(owner_id TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL CHECK(revision>=1), body TEXT NOT NULL);
     CREATE TRIGGER IF NOT EXISTS owned_trip_owner_immutable BEFORE UPDATE OF owner_id ON owned_trips
       WHEN NEW.owner_id<>OLD.owner_id BEGIN SELECT RAISE(ABORT,'owner immutable'); END;
    `);
@@ -48,6 +50,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
  const write=(record,rev)=>db.prepare('UPDATE owned_trips SET revision=?,body=? WHERE owner_id=? AND id=? AND revision=?').run(record.trip.revision,JSON.stringify(record),ownerId,record.trip.id,rev).changes===1;
  const insert=record=>db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)').run(record.trip.id,ownerId,record.trip.revision,JSON.stringify(record));
  return Object.freeze({
+  ...preferencesAccess(db,ownerId,true),
   claimGeneration:(id,at)=>{
    db.exec('BEGIN IMMEDIATE');
    try{
