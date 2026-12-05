@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
+import http from 'node:http';
 import {createOwnedSessionFixture} from '../server/owned-session-fixture.mjs';
 import generation from '../mobile/generation-form.cjs';
 const before=Date.parse('2027-01-01T08:00:00Z'),date='2027-01-02';
@@ -53,4 +54,45 @@ test('logout revokes session, expiry denies access, other account remains active
  assert.equal((await req(b,'/trips/'+created.trip.id)).trip.id,created.trip.id);
  advance(8*60*60*1000);
  await req(b,'/trips',undefined,401);await req(b,'/trips/'+created.trip.id+'/notes',{},401);
+});
+
+test('revoked session cannot finish a delayed write after request body begins',async t=>{
+ const fixture=createOwnedSessionFixture({sessionClock:()=>before,planningClock:()=>before});
+ fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');
+ t.after(async()=>{if(fixture.server.listening){await new Promise(r=>fixture.server.close(r))}fixture.cleanup()});
+ const [a,b]=fixture.accounts,port=fixture.server.address().port,body=JSON.stringify(input),entered=once(fixture.server,'request');
+ const pending=new Promise((resolve,reject)=>{
+  const req=http.request({hostname:'127.0.0.1',port,path:'/trips',method:'POST',headers:{Authorization:'Bearer '+a.token,'Content-Type':'application/json','Content-Length':Buffer.byteLength(body)}},res=>{
+   let text='';res.on('data',chunk=>text+=chunk);res.on('end',()=>resolve({status:res.statusCode,body:JSON.parse(text)}));res.on('error',reject);
+  });
+  req.on('error',reject);req.write(body.slice(0,10));
+  entered.then(async()=>{
+   const logout=await fetch('http://127.0.0.1:'+port+'/session/logout',{method:'POST',headers:{Authorization:'Bearer '+a.token}});
+   assert.equal(logout.status,200);await logout.text();req.end(body.slice(10));
+  }).catch(reject);
+ });
+ const result=await pending;
+ assert.equal(result.status,401);assert.equal(result.body.error,'SESSION_NOT_LIVE');
+ assert.deepEqual(fixture.inspectOwner(a.id,s=>s.list()),[]);
+ const other=await fetch('http://127.0.0.1:'+port+'/trips',{headers:{Authorization:'Bearer '+b.token}});
+ assert.equal(other.status,200);assert.deepEqual(await other.json(),[]);
+});
+test('revocation during async generation suppresses the private response and draft save',async t=>{
+ let started,release;
+ const entered=new Promise(r=>started=r),gate=new Promise(r=>release=r);
+ const fixture=createOwnedSessionFixture({sessionClock:()=>before,planningClock:()=>before,generationResearcher:async()=>{
+  started();await gate;
+  return {activities:[activity('park','Private result','10:00','11:00')],preview:{trip:{days:[]}}};
+ }});
+ fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');
+ t.after(async()=>{release();if(fixture.server.listening){await new Promise(r=>fixture.server.close(r))}fixture.cleanup()});
+ const [a]=fixture.accounts,base='http://127.0.0.1:'+fixture.server.address().port,headers={Authorization:'Bearer '+a.token,'Content-Type':'application/json'};
+ const {requestId}=await (await fetch(base+'/itineraries/request-id',{headers})).json();
+ const f={...generation.initialForm(true,before),startDate:date,endDate:date,zone:'Europe/Madrid',start:'09:00',end:'18:00',fixed:[]};
+ const pending=fetch(base+'/itineraries/generate',{method:'POST',headers,body:JSON.stringify(generation.buildGeneration(f,requestId,true,before))});
+ await entered;
+ const logout=await fetch(base+'/session/logout',{method:'POST',headers});assert.equal(logout.status,200);await logout.text();
+ release();
+ const result=await pending;assert.equal(result.status,401);const response=await result.json();
+ assert.equal(response.error,'SESSION_NOT_LIVE');assert.ok(!JSON.stringify(response).includes('Private result'));assert.deepEqual(fixture.inspectOwner(a.id,s=>s.list()),[]);
 });
