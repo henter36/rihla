@@ -102,3 +102,34 @@ test('UI wiring: nothing reloads before route-approve; blocked 422 bodies reach 
   assert.ok(flow.includes('disabled={busy||!routeView.ready}'));
   assert.match(read('mobile/ui/api-source.cjs'), /body: data \?\? null/);
 });
+
+test('saved places (#127): pre-selected by ID, shown as confirmed before, changeable; obsolete IDs explained', () => {
+  const tpl = ex('edit-route-template');
+  tpl.days[0].stops[0] = {...tpl.days[0].stops[0], savedPlaceId: 'fixture-base', savedAt: '2026-12-01T10:00:00Z'};
+  assertSchema('RouteReviewTemplate', tpl);
+  let sel = em.routeSelection(tpl);
+  assert.deepEqual([sel.days[0].stops[0].placeId, sel.days[0].stops[0].confirmed], ['fixture-base', true]);
+  assert.deepEqual([sel.days[0].stops[1].placeId, sel.days[0].stops[1].confirmed], ['', false], 'other stops untouched, no name matching');
+  let v = em.routeView(tpl, sel, {});
+  assert.deepEqual([v.days[0].stops[0].chosen, v.days[0].stops[0].saved], ['مؤكد سابقًا', true]);
+  assert.equal(v.days[0].stops.at(-1).chosen, null, 'same label, different stop: not confirmed automatically');
+  sel = em.changedStop(sel, 0, 0, 'other-hotel', true);
+  v = em.routeView(tpl, sel, {'0:0': {label: 'fixture-base', placeId: 'other-hotel', name: 'فندق آخر'}});
+  assert.deepEqual([v.days[0].stops[0].chosen, v.days[0].stops[0].saved], ['فندق آخر', false]);
+  assert.match(em.editError({code: 'ROUTE_SAVED_PLACE_OBSOLETE'}), /لم يعد صالحًا/);
+});
+
+test('preview remembers only IDs from an approved review, by stop', () => {
+  const p = pe.preview(model, {kind: 'remove', baseRevision: model.revision, activityId: 'a-cistern'});
+  const next = pe.apply(model, p.change);
+  const tpl = pe.template(next, 'trip-ist');
+  assert.ok(tpl.days.every(d => d.stops.every(s => s.savedPlaceId === null)));
+  let sel = em.routeSelection(tpl);
+  sel = em.changedStop(sel, 1, 0, 'hotel-id', true);
+  const saved = pe.remember({}, sel);
+  assert.deepEqual(Object.keys(saved), ['d2|$start']);
+  const again = pe.template(next, 'trip-ist', saved);
+  assertSchema('RouteReviewTemplate', again);
+  assert.equal(again.days[1].stops[0].savedPlaceId, 'hotel-id');
+  assert.equal(again.days[1].stops.at(-1).savedPlaceId, null, 'same hotel name at day end is a different stop');
+});

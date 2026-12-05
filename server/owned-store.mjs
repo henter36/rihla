@@ -1,4 +1,5 @@
 import {preferencesAccess} from './traveler-preferences.mjs';
+import {initializePrivacyRequests,privacyRequestsAccess} from './privacy-requests.mjs';
 // #19: opt-in persistent ownership store. ownerId MUST be resolved by trusted
 // server authentication, not supplied by a traveler. No legacy migration here.
 import {DatabaseSync} from 'node:sqlite';
@@ -33,6 +34,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
     CREATE TRIGGER IF NOT EXISTS owned_trip_owner_immutable BEFORE UPDATE OF owner_id ON owned_trips
       WHEN NEW.owner_id<>OLD.owner_id BEGIN SELECT RAISE(ABORT,'owner immutable'); END;
    `);
+   initializePrivacyRequests(db);
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e}
  }catch(e){db.close();throw e}
@@ -132,6 +134,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
    for(const s of sources)put.run(ownerId,destination,s.url,s.title??'',at);
   },
   listSources:destination=>db.prepare('SELECT url,title,last_seen FROM owned_sources WHERE owner_id=? AND destination=? ORDER BY last_seen DESC,url LIMIT 100').all(ownerId,destination),
+  ...privacyRequestsAccess(db,ownerId,{clock}),
   close:()=>db.close()
  });
 }
