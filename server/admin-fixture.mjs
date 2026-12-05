@@ -21,7 +21,10 @@ export function createAdminFixture({clock=()=>Date.parse('2027-01-03T12:00:00Z')
   library=createLibraryFixture({clock,identity});
   support=createSupportFixture({clock,identity});
   const combined=identity.provision(['library_editor','library_approver','support_dispatch']);
-  const accounts={...library.accounts,...support.accounts,combined};
+  // The original fixtures each have an auditor; keep their identities distinct.
+  const {auditor:libraryAuditor,...libraryAccounts}=library.accounts;
+  const {auditor:supportAuditor,...supportAccounts}=support.accounts;
+  const accounts={...libraryAccounts,...supportAccounts,libraryAuditor,supportAuditor,combined};
   const server=createAdminListener({libraryHandler:library.handle,supportHandler:support.handler});
   server.once('close',cleanup);
   return {server,accounts,batch:library.batch,cleanup,disable(name){identity.disable(accounts[name].id)},removeRole(name){identity.removeRole(accounts[name].id)}};
