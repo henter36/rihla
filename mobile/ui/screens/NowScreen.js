@@ -11,7 +11,7 @@ function Check({item,onToggle}){
  </Pressable>;
 }
 
-export default function NowScreen({view,onGo}){
+export default function NowScreen({view,onGo,onLate}){
  const [done,setDone]=useState({});
  const toggle=id=>setDone(d=>({...d,[id]:!d[id]}));
  if(view.mode==='before')return <ScrollView contentContainerStyle={{paddingBottom:120}}>
@@ -44,6 +44,7 @@ export default function NowScreen({view,onGo}){
   <View style={s.body}>
    {view.next&&<Card><Txt style={{color:c.muted,fontSize:size.sm}}>التالي · {view.nextAt}</Txt><Txt weight="bold" style={{fontSize:size.lg}}>{view.next}</Txt></Card>}
    {view.suggestion&&<Banner text={view.suggestion}/>}
+   {onLate&&!view.offline&&<Button variant="outline" title="تأخرتم؟ رتّب بقية اليوم" accessibilityHint="يعيد حساب ما بقي من اليوم دون تحريك الحجوزات" onPress={onLate}/>}
   </View>
  </ScrollView>;
  return <View style={s.body}><Card><Txt weight="bold" style={{fontSize:size.lg}}>{view.title}</Txt><Txt style={{color:c.muted}}>{view.hint}</Txt></Card></View>;

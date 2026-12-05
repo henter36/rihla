@@ -10,6 +10,7 @@ import AccountScreen from './screens/AccountScreen';
 import PrivacyScreen from './screens/PrivacyScreen';
 import EditFlow from './screens/EditFlow';
 import {saveExport} from './export-file';
+import RunningLate from './screens/RunningLate';
 import DayScreen from './screens/DayScreen';
 import ActivityScreen from './screens/ActivityScreen';
 import PreferenceEditor from './screens/PreferenceEditor';
@@ -24,8 +25,24 @@ const plm=require('./placement-model.cjs');
 const om=require('./offline-model.cjs');
 const wm=require('./wishlist-model.cjs');
 const pv=require('./privacy-model.cjs');
+const {localClock}=require('../trip-presentation.cjs');
 
 const EDITS=new Set(['move','remove']);
+// Today is the destination's date (day.zone), not the device's.
+async function loadLate(source,trip,now){
+ const model=await source.get(`/trips/${trip.id}/model`);
+ const day=model.days.find(d=>localClock(d.zone,now)?.date===d.date);
+ if(!day)throw new Error('لا يوجد في البرنامج يوم لتاريخ اليوم.');
+ const template=await source.get(`/trips/${trip.id}/active-replan?dayId=${encodeURIComponent(day.id)}`);
+ return {tripId:trip.id,title:trip.destination??'',template,day};
+}
+function lateApi(source,tripId){
+ return {
+  search:query=>source.post('/places/preview',query),
+  preview:body=>source.post(`/trips/${tripId}/active-replan`,body),
+  approve:body=>source.post(`/trips/${tripId}/active-approve`,body),
+ };
+}
 function editApi(source,tripId){
  const proposal=pid=>`/trips/${tripId}/proposals/${pid}`;
  return {
@@ -86,8 +103,9 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
    const focus=nav.focusTrip(trips.trips);
    // Preferences and booking inbox are still 'proposed' on the live server (C5 #64, inbox deferred):
    // a 404/405 there must not block Trips and Now.
+   // The device-test server (8788) refuses some routes with 403 FIXTURE_OPERATION_BLOCKED: same as absent.
    const optional=path=>source.get(path).catch(e=>{
-    if(e.status===404||e.status===405){return null;}
+    if(e.status===404||e.status===405||e.code==='FIXTURE_OPERATION_BLOCKED'){return null;}
     throw e;
    });
    const [actions,now,preferences,inbox]=await Promise.all([
@@ -193,6 +211,13 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
    .then(model=>{persist({models:{[program.tripId]:model}});setProgram(p=>p&&{...p,model,visit:null});setNote(message)})
    .catch(()=>setNote(message+' أعد فتح البرنامج لرؤية التغيير.'));
  };
+ // «تأخرت» (#35): today's active re-plan for the focused trip.
+ const [late,setLate]=useState(null);// {tripId,title,template,day}
+ const openLate=()=>{
+  if(offline){setNote(om.BLOCKED);return}
+  loadLate(source,data.focus,Date.now()).then(setLate).catch(e=>setNote(e.message||'تعذر فتح إعادة الترتيب'));
+ };
+ const finishLate=message=>{setLate(null);setNote(message);load()};
  const [privacy,setPrivacy]=useState(null);// {summary,loading,busy,error}
  const openPrivacy=()=>{
   if(offline){setNote(om.BLOCKED);return}
@@ -264,7 +289,9 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={()=>openPlacement()}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}/>}
    {dest==='trips'&&!program&&<TripsScreen view={views.trips} onOpenTrip={id=>openProgram(id)} onAction={a=>soon(a.cta??'الحجز')} onStart={()=>soon('بدء رحلة')} onOpenOther={()=>soon('فتح الرحلة')}/>}
-   {dest==='now'&&<NowScreen view={views.now} onGo={()=>soon('الاتجاهات')}/>}
+   {dest==='now'&&late&&<RunningLate template={late.template} day={late.day} locality={late.title} api={lateApi(source,late.tripId)} now={Date.now}
+     onDone={finishLate} onCancel={()=>setLate(null)}/>}
+   {dest==='now'&&!late&&<NowScreen view={views.now} onGo={()=>soon('الاتجاهات')} onLate={data.focus&&openLate}/>}
    {dest==='account'&&editing&&!privacy&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
      saving={editing.saving} error={editing.error} onSave={saveEditor} onCancel={()=>setEditing(null)}/>}
    {dest==='account'&&privacy&&<PrivacyScreen view={privacy.loading?pv.LOADING:pv.privacyView(privacy.summary)} busy={privacy.busy} error={privacy.error}
@@ -275,7 +302,7 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
    {dest==='account'&&!editing&&!privacy&&<AccountScreen view={views.account} name={name} error={error} onToggle={toggle} onOpen={openEditor}
      offlineInfo={{available:!!store,optedIn,freshness:offline?om.freshness(offline.savedAt,Date.now()):null}} onOfflineToggle={setOfflineOptIn}
      onCopyAddress={a=>Clipboard.setStringAsync(a).then(()=>setNote('نُسخ العنوان')).catch(()=>setError('تعذر النسخ'))}/>}
-   {nav.showsAssistant(dest)&&!program?.visit&&!placing&&<AssistantFab onPress={()=>soon('المساعد')}/>}
+   {nav.showsAssistant(dest)&&!program?.visit&&!placing&&!late&&!privacy&&<AssistantFab onPress={()=>soon('المساعد')}/>}
   </View>
   <TabBar active={dest} onSelect={d=>{setNote('');setDest(d)}} badge={phase==='during'?null:views.trips.badge} live={nav.isLive(phase)}/>
  </SafeAreaView>;

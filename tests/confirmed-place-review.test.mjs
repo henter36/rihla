@@ -11,7 +11,7 @@ function proposal(current){
  return {baseRevision:current.revision,next,affected:['d1'],issues:[]};
 }
 function choose(template){
- return {tripId:template.tripId,baseRevision:template.baseRevision,fingerprint:template.fingerprint,days:template.days.map(d=>({...d,stops:d.stops.map(s=>({id:s.id,label:s.label,placeId:s.savedPlaceId??(s.id==='$start'?'base-start':s.id==='$end'?'base-end':'museum-id'),confirmed:true}))}))};
+ return {tripId:template.tripId,baseRevision:template.baseRevision,fingerprint:template.fingerprint,days:template.days.map(d=>({...d,stops:d.stops.map(s=>({id:s.id,label:s.label,placeId:s.savedPlaceId??({'$start':'base-start','$end':'base-end'}[s.id]??'museum-id'),confirmed:true}))}))};
 }
 test('approved explicit station IDs return in next review; preview alone never persists',async()=>{
  const db=openOwnedStore(':memory:',{ownerId:'owner_A',clock:()=>now});
