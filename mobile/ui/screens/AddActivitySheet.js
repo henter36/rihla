@@ -12,7 +12,7 @@ function Option({o,selected,onSelect}){
  </Pressable>;
 }
 
-export default function AddActivitySheet({view,busy,error,onApprove,onCancel}){
+export default function AddActivitySheet({view,busy,error,onApprove,onCancel,onWishlist}){
  const [selected,setSelected]=useState(view.options[0]?.id??null);
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.head}>
@@ -29,6 +29,7 @@ export default function AddActivitySheet({view,busy,error,onApprove,onCancel}){
    <Button flex title={busy?'جارٍ الإنشاء…':'اعتمد هذا الموعد'} disabled={!selected||busy||!!view.infeasible} onPress={()=>onApprove(selected)}/>
    <Button flex variant="quiet" title="إلغاء" onPress={onCancel}/>
   </View>
+  {onWishlist&&<Button variant={view.infeasible?'primary':'outline'} title="ليس الآن — أضفه لقائمة الرغبات" onPress={onWishlist}/>}
  </ScrollView>;
 }
 const s=StyleSheet.create({

@@ -1,0 +1,8 @@
+{
+  "tripId": "trip-ist",
+  "revision": 2,
+  "items": [
+    {"id": "w-1", "title": "متحف الألعاب", "place": "متحف الألعاب", "duration": 60, "candidateId": null, "note": null, "addedAt": "2026-12-04T10:00:00Z", "source": "placement"},
+    {"id": "w-2", "title": "جولة بحرية عند الغروب", "place": "رصيف كاراكوي", "duration": 90, "candidateId": null, "note": "إن سمح الطقس", "addedAt": "2026-12-04T11:30:00Z", "source": "manual"}
+  ]
+}
