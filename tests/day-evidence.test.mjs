@@ -24,3 +24,21 @@ test('structural conflict is reported without inventing a feasibility score',()=
   assert.equal(model.days[0].feasibility.score,null);
   assert.ok(model.days[0].feasibility.reasons.some(r=>r.code==='OVERLAP'));
 });
+
+test('not_required needs exact independently approved organizer policy, never free entry alone',()=>{
+ const trip={id:'reviewed-policy',revision:1,days:[d],routes:[]},now=Date.parse('2027-01-02T08:00:00Z');
+ const record={tripId:trip.id,revision:1,dayId:d.id,date:d.date,activityId:'a',title:'Museum',place:'Museum',start:600,duration:30,policy:'not_required',authority:'organizer_confirmed',url:'https://example.org/museum',dossierRef:'dossier-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',reviewer:'editor',approver:'approver',reviewedAt:new Date(now-3600000).toISOString(),expiresAt:new Date(now+86400000*2).toISOString()};
+ const model=projectTrip(trip,{reviewedBookingPolicies:[record],now});
+ const visit=model.days[0].items.find(i=>i.activityId==='a');
+ assert.equal(visit.bookingState,'not_required');assert.equal(visit.verifiedAt,record.reviewedAt);
+ assert.equal(model.sources.find(s=>s.id===visit.sourceRefs[0]).field,'bookingRequirement');
+ assert.equal(model.days[0].items.find(i=>i.activityId==='b').bookingState,'confirmed');
+ assert.equal(visit.availabilityConfirmed,false);assertSchema('TripModel',model);
+ assert.ok(!JSON.stringify(model).includes(record.dossierRef));
+ const variants=[[],[{...record,revision:2}],[{...record,place:'Other'}],[{...record,date:'2027-01-04'}],[{...record,start:601}],[{...record,approver:'editor'}],[{...record,expiresAt:new Date(now).toISOString()}],[{...record,authority:'not_established'}],[record,{...record,policy:'required'}]];
+ for(const rows of variants){
+  const projected=projectTrip(trip,{reviewedBookingPolicies:rows,now});
+  assert.equal(projected.days[0].items.find(i=>i.activityId==='a').bookingState,'unknown');
+ }
+ assert.equal(projectTrip(trip,{evidenceRecords:[{id:'a',name:'Museum',place:'Museum',fields:[{url:'https://example.org/museum',field:'reportedPrice',value:{freeEntry:true}}]}]}).days[0].items.find(i=>i.activityId==='a').bookingState,'unknown');
+});
