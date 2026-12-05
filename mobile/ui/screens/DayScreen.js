@@ -11,7 +11,7 @@ export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit
     <Pressable accessibilityRole="button" accessibilityLabel="رجوع إلى رحلاتي" onPress={onBack} style={s.back}><Txt style={{color:c.onHeader,fontSize:size.md}}>→ رحلاتي</Txt></Pressable>
     <Txt style={{color:c.onHeaderMuted,fontSize:size.sm}}>{tripTitle}</Txt>
    </View>
-   <Txt weight="bold" style={s.title} accessibilityRole="header">{view.title}{view.subtitle?` · ${view.subtitle}`:''}</Txt>
+   <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>{view.title}{view.subtitle?` · ${view.subtitle}`:''}</Txt>
   </View>
   <View style={s.chipsBar}><DayChips chips={view.chips} onSelect={onSelectDay}/></View>
   <ScrollView contentContainerStyle={s.body}>

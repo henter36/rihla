@@ -6,6 +6,7 @@ export const ROLE_LABEL = {
   library_editor: 'محرر المكتبة', library_approver: 'معتمد المكتبة', library_audit: 'مدقق المكتبة',
   evidence_editor: 'محرر الأدلة', evidence_approver: 'معتمد الأدلة', image_editor: 'محرر الصور', image_approver: 'معتمد الصور',
   support: 'دعم', support_dispatch: 'إسناد الدعم', support_audit: 'تدقيق الدعم',
+  metrics_read: 'قراءة المؤشرات',
 };
 const CASE_STATUS = {pending: 'بانتظار الإسناد', active: 'قيد المعالجة', closed: 'مغلقة', revoked: 'مسحوبة', expired: 'منتهية'};
 const CASE_CATEGORY = {generation: 'توليد الجدول', schedule: 'الجدول', route: 'التنقل', status: 'حالة الحجز', technical: 'تقنية', other: 'أخرى'};

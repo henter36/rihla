@@ -37,7 +37,7 @@ export function Button({title,onPress,variant='primary',disabled=false,flex=fals
 export const Card=({children,style})=><View style={[s.card,style]}>{children}</View>;
 
 export function SectionHeader({title,count}){
- return <View style={s.sectionHeader}><Txt weight="bold" style={s.sectionTitle} accessibilityRole="header">{title}</Txt>{count!=null&&<Txt style={s.muted}>{count}</Txt>}</View>;
+ return <View style={s.sectionHeader}><Txt weight="bold" style={s.sectionTitle} accessibilityRole="header" aria-level={2}>{title}</Txt>{count!=null&&<Txt style={s.muted}>{count}</Txt>}</View>;
 }
 
 export function StageProgress({stages}){
@@ -130,7 +130,7 @@ export function AssistantFab({onPress}){
 
 // Bottom bar: three fixed destinations; only content, badges and the live dot change (§5.1).
 export function TabBar({active,onSelect,badge,live}){
- return <View style={s.tabBar} accessibilityRole="tablist">
+ return <View style={s.tabBar} role="navigation" aria-label="التنقل الرئيسي"><View style={s.tabList} accessibilityRole="tablist">
   {DESTINATIONS.map(d=>{const on=d.id===active;return <Pressable key={d.id} accessibilityRole="tab" accessibilityState={{selected:on}}
    accessibilityLabel={d.label+(d.id==='trips'&&badge?`، ${badge} يحتاج إجراء`:'')+(d.id==='now'&&live?'، الرحلة جارية':'')}
    onPress={()=>onSelect(d.id)} style={s.tab}>
@@ -139,7 +139,7 @@ export function TabBar({active,onSelect,badge,live}){
    {d.id==='trips'&&badge&&<View style={s.badge}><Txt weight="bold" style={s.badgeText}>{badge}</Txt></View>}
    {d.id==='now'&&live&&<View style={s.liveDot}/>}
   </Pressable>})}
- </View>;
+ </View></View>;
 }
 
 const s=StyleSheet.create({
@@ -163,7 +163,8 @@ const s=StyleSheet.create({
  listLabel:{fontSize:size.md},listValue:{fontSize:size.sm+1,color:c.muted,textAlign:'left'},
  banner:{borderRadius:radius.control,paddingHorizontal:space.md,paddingVertical:space.sm+2},
  fab:{position:'absolute',left:16,bottom:96,width:56,height:56,borderRadius:28,backgroundColor:c.accent,alignItems:'center',justifyContent:'center',elevation:4,shadowColor:c.header,shadowOpacity:.2,shadowRadius:8,shadowOffset:{width:0,height:4}},
- tabBar:{flexDirection:'row-reverse',justifyContent:'space-around',alignItems:'center',backgroundColor:c.surface,borderTopWidth:1,borderTopColor:c.border,paddingTop:6,paddingBottom:10},
+ tabBar:{backgroundColor:c.surface,borderTopWidth:1,borderTopColor:c.border,paddingTop:6,paddingBottom:10},
+ tabList:{flexDirection:'row-reverse',justifyContent:'space-around',alignItems:'center'},
  tab:{minWidth:92,minHeight:touch.tab,alignItems:'center',justifyContent:'center',gap:2},
  tabPill:{width:56,height:30,borderRadius:15,alignItems:'center',justifyContent:'center'},
  tabLabel:{fontSize:12,textAlign:'center'},
