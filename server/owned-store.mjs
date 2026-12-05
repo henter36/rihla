@@ -49,8 +49,23 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
  };
  const write=(record,rev)=>db.prepare('UPDATE owned_trips SET revision=?,body=? WHERE owner_id=? AND id=? AND revision=?').run(record.trip.revision,JSON.stringify(record),ownerId,record.trip.id,rev).changes===1;
  const insert=record=>db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)').run(record.trip.id,ownerId,record.trip.revision,JSON.stringify(record));
+ const preferences=preferencesAccess(db,ownerId,true);
  return Object.freeze({
-  ...preferencesAccess(db,ownerId,true),
+  ...preferences,
+  // Internal, owner-scoped snapshot, not a complete account export.
+  // A trusted caller must authenticate the requester before opening the store.
+  exportTravelSnapshot:()=>{
+   db.exec('BEGIN');
+   try{
+    const trips=db.prepare('SELECT id FROM owned_trips WHERE owner_id=? ORDER BY id').all(ownerId).map(row=>getRecord(row.id));
+    const snapshot={version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences()};
+    db.exec('COMMIT');
+    return snapshot;
+   }catch(e){
+    db.exec('ROLLBACK');
+    throw e;
+   }
+  },
   claimGeneration:(id,at)=>{
    db.exec('BEGIN IMMEDIATE');
    try{
