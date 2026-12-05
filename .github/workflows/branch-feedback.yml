@@ -15,7 +15,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: rihla-branch-feedback-${{ github.ref }}
@@ -24,6 +23,9 @@ concurrency:
 jobs:
   report:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
     timeout-minutes: 25
     env:
       CI: 'true'
@@ -56,12 +58,12 @@ jobs:
             git merge --abort
           fi
       - name: Install
-        run: npm --prefix core ci --no-audit --no-fund
+        run: npm --prefix core ci --ignore-scripts --no-audit --no-fund
       - name: SonarJS rules (isolated install, not a project dependency)
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/sonarjs"
-          npm --prefix "$RUNNER_TEMP/sonarjs" install --no-save --no-audit --no-fund eslint@9 eslint-plugin-sonarjs@3 typescript@5 >/dev/null
+          npm --prefix "$RUNNER_TEMP/sonarjs" install --ignore-scripts --no-save --no-audit --no-fund eslint@9 eslint-plugin-sonarjs@3 typescript@5 >/dev/null
           cat > "$RUNNER_TEMP/sonarjs/eslint.config.mjs" <<'CFG'
           import sonarjs from 'eslint-plugin-sonarjs';
           export default [{files: ['**/*.mjs', '**/*.cjs', '**/*.js'], plugins: {sonarjs}, languageOptions: {ecmaVersion: 'latest', sourceType: 'module', parserOptions: {ecmaFeatures: {jsx: true}}}, rules: {...sonarjs.configs.recommended.rules}}];
