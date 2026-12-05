@@ -68,7 +68,10 @@
       "status": "completed",
       "createdAt": "2026-11-25T10:00:00Z",
       "updatedAt": "2026-11-26T08:30:00Z",
-      "note": "أُرسل ملف التصدير إلى بريدك الموثّق."
+      "note": "نسختك جاهزة للتنزيل من هنا.",
+      "downloadUntil": "2026-12-02T08:30:00Z",
+      "executeAfter": null,
+      "canCancel": false
     }
   ]
 }

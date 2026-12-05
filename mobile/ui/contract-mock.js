@@ -11,6 +11,7 @@ const examples={
  '/trips/trip-ist/placement-options':require('../../contracts/examples/proposed/placement-options.json'),
  '/trips/trip-ist/wishlist':require('../../contracts/examples/proposed/wishlist.json'),
  '/me/privacy':require('../../contracts/examples/proposed/privacy.json'),
+ '/me/privacy/export':require('../../contracts/examples/proposed/privacy-export.json'),
  '/trips/trip-ist/model':require('../../contracts/examples/current/trip-model.json'),
 };
 export const PREVIEW_TODAY='2026-12-04';
@@ -53,10 +54,22 @@ function privacyPost(state,path,body){
   if(i.status!=='active'||!i.revocable)throw fail(409,'مسحوب مسبقًا');
   i.status='revoked';i.grantedAt=null;return clone(state);
  }
+ const c=/^\/me\/privacy\/requests\/([^/]+)\/cancel$/.exec(path);
+ if(c){
+  const r=state.requests.find(x=>x.id===decodeURIComponent(c[1]));
+  if(!r)throw fail(404,'طلب غير موجود');
+  if(!r.canCancel)throw fail(409,'لا يمكن إلغاؤه');
+  Object.assign(r,{status:'cancelled',canCancel:false,executeAfter:null,updatedAt:new Date().toISOString()});
+  return clone(state);
+ }
  if(!['export','delete'].includes(body.kind))throw fail(400,'بيانات غير صالحة');
  if(state.requests.some(r=>r.kind===body.kind&&['received','in_progress'].includes(r.status)))throw fail(409,'طلب مفتوح');
- const now=new Date().toISOString();
- state.requests.push({id:'pr-'+(state.requests.length+1),kind:body.kind,status:'received',createdAt:now,updatedAt:now,note:null});
+ // Owner decisions (#30): delete runs after 7 days unless cancelled; export is ready to download for 7 days.
+ const t=Date.now(),now=new Date(t).toISOString(),week=new Date(t+7*864e5).toISOString();
+ const request=body.kind==='delete'
+  ?{status:'received',note:null,executeAfter:week,downloadUntil:null,canCancel:true}
+  :{status:'completed',note:'نسختك جاهزة للتنزيل من هنا.',executeAfter:null,downloadUntil:week,canCancel:false};
+ state.requests.push({id:'pr-'+(state.requests.length+1),kind:body.kind,createdAt:now,updatedAt:now,...request});
  return clone(state);
 }
 export function createContractMock(){
@@ -70,6 +83,13 @@ export function createContractMock(){
   async get(path){
    if(path==='/me/preferences')return prefs;
    if(path==='/me/privacy')return clone(privacy);
+   const ex=/^\/me\/privacy\/requests\/([^/]+)\/export$/.exec(path);
+   if(ex){
+    const r=privacy.requests.find(x=>x.id===decodeURIComponent(ex[1])&&x.kind==='export'&&x.status==='completed');
+    if(!r)throw fail(404,'غير موجود');
+    if(Date.parse(r.downloadUntil)<=Date.now())throw fail(410,'انتهت مدة التنزيل');
+    return {...clone(examples['/me/privacy/export']),generatedAt:r.updatedAt,privacyRequests:clone(privacy.requests)};
+   }
    if(path==='/trips/trip-ist/model')return clone(edits.model);
    const tm=/^\/trips\/trip-ist\/proposals\/([^/]+)\/route-review$/.exec(path);
    if(tm&&edits.proposals[tm[1]])return clone(edits.proposals[tm[1]].tpl);

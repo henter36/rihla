@@ -9,6 +9,7 @@ import NowScreen from './screens/NowScreen';
 import AccountScreen from './screens/AccountScreen';
 import PrivacyScreen from './screens/PrivacyScreen';
 import EditFlow from './screens/EditFlow';
+import {saveExport} from './export-file';
 import DayScreen from './screens/DayScreen';
 import ActivityScreen from './screens/ActivityScreen';
 import PreferenceEditor from './screens/PreferenceEditor';
@@ -200,6 +201,15 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
   source.get('/me/privacy').then(summary=>setPrivacy({summary,loading:false,busy:false,error:null})).catch(()=>setPrivacy({summary:null,loading:false,busy:false,error:null}));
  };
  const keepPrivacy=summary=>setPrivacy(p=>p&&{...p,summary});
+ const privacyFailed=e=>setPrivacy(p=>p&&{...p,busy:false,error:pv.privacyError(e)});
+ const downloadExport=id=>{
+  if(offline){setPrivacy(p=>p&&{...p,error:om.BLOCKED});return}
+  setPrivacy(p=>({...p,busy:true,error:null}));
+  source.get(`/me/privacy/requests/${encodeURIComponent(id)}/export`)
+   .then(saveExport)
+   .then(()=>setPrivacy(p=>p&&{...p,busy:false}))
+   .catch(privacyFailed);
+ };
  const refreshPrivacy=()=>source.get('/me/privacy').then(keepPrivacy).catch(()=>null);
  const sendPrivacy=(path,body,done)=>{
   if(offline){setPrivacy(p=>p&&{...p,error:om.BLOCKED});return}
@@ -207,7 +217,7 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
   source.post(path,{...body,confirm:true})
    .then(summary=>{setPrivacy({summary,loading:false,busy:false,error:null});done();setNote('أُرسل الطلب.')})
    .catch(e=>{
-    setPrivacy(p=>p&&{...p,busy:false,error:pv.privacyError(e)});
+    privacyFailed(e);
     if(e.status===409)refreshPrivacy();
    });
  };
@@ -259,7 +269,9 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
      saving={editing.saving} error={editing.error} onSave={saveEditor} onCancel={()=>setEditing(null)}/>}
    {dest==='account'&&privacy&&<PrivacyScreen view={privacy.loading?pv.LOADING:pv.privacyView(privacy.summary)} busy={privacy.busy} error={privacy.error}
      onBack={()=>setPrivacy(null)} onRevoke={(id,done)=>sendPrivacy(`/me/privacy/integrations/${encodeURIComponent(id)}/revoke`,{},done)}
-     onRequest={(kind,done)=>sendPrivacy('/me/privacy/requests',{kind},done)}/>}
+     onRequest={(kind,done)=>sendPrivacy('/me/privacy/requests',{kind},done)}
+     onCancelRequest={(id,done)=>sendPrivacy(`/me/privacy/requests/${encodeURIComponent(id)}/cancel`,{},done)}
+     onDownload={downloadExport}/>}
    {dest==='account'&&!editing&&!privacy&&<AccountScreen view={views.account} name={name} error={error} onToggle={toggle} onOpen={openEditor}
      offlineInfo={{available:!!store,optedIn,freshness:offline?om.freshness(offline.savedAt,Date.now()):null}} onOfflineToggle={setOfflineOptIn}
      onCopyAddress={a=>Clipboard.setStringAsync(a).then(()=>setNote('نُسخ العنوان')).catch(()=>setError('تعذر النسخ'))}/>}
