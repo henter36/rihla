@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {matchBookingActivities} from '../server/booking-match.mjs';
+import {matchBookingActivities,bookingLinkProgress} from '../server/booking-match.mjs';
 const visit=(id,extra={})=>({id,title:'Museum',place:'Venue',start:600,duration:60,...extra});
 const trip=activities=>({days:[{id:'d1',activities},{id:'d2',activities:[visit('other-day')]}]});
 const service={dayId:'d1',title:'Museum',place:'Venue',start:600,duration:60};
@@ -30,4 +30,13 @@ test('normalized identity is evidence for review, not permission to overwrite la
 test('completed or resumed day never produces a link suggestion',()=>{
   const t=trip([visit('a',{completed:true})]);assert.deepEqual(matchBookingActivities(t,service),[]);
   t.days[0].activities=[visit('a')];t.days[0].activeResume={};assert.deepEqual(matchBookingActivities(t,service),[]);
+});
+
+test('link progress counts the latest active explicit links without inventing a total',()=>{
+  const linked={bookingKey:'a',status:'confirmed',linkedActivity:true};
+  const unlinked={bookingKey:'b',status:'confirmed',linkedActivity:false};
+  assert.deepEqual(bookingLinkProgress([]),{done:null,total:null});
+  assert.deepEqual(bookingLinkProgress([{bookingKey:'old',status:'confirmed'}]),{done:null,total:null});
+  assert.deepEqual(bookingLinkProgress([linked,unlinked,{...linked}]),{done:1,total:null});
+  assert.deepEqual(bookingLinkProgress([linked,{...linked,status:'cancelled'}]),{done:0,total:null});
 });
