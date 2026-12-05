@@ -12,8 +12,8 @@ async function setup(t){
  t.after(async()=>{if(fixture.server.listening)await new Promise(resolve=>fixture.server.close(resolve));fixture.cleanup()});
  fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');
  const url='http://127.0.0.1:'+fixture.server.address().port,[a,b]=fixture.accounts;
- async function req(account,path,data,status=200,extra={}){
-  const r=await fetch(url+path,{method:data===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(account?{Authorization:'Bearer '+account.token}:{}),...extra},...(data===undefined?{}:{body:JSON.stringify(data)})});
+ async function req(account,path,data,status=200,extra={},method=data===undefined?'GET':'POST'){
+  const r=await fetch(url+path,{method,headers:{'Content-Type':'application/json',...(account?{Authorization:'Bearer '+account.token}:{}),...extra},...(data===undefined?{}:{body:JSON.stringify(data)})});
   const result=await r.json();assert.equal(r.status,status,JSON.stringify(result));assert.equal(r.headers.get('cache-control'),'no-store');return result;
  }
  return {a,b,req,advance:n=>clock+=n};
@@ -95,4 +95,23 @@ test('revocation during async generation suppresses the private response and dra
  release();
  const result=await pending;assert.equal(result.status,401);const response=await result.json();
  assert.equal(response.error,'SESSION_NOT_LIVE');assert.ok(!JSON.stringify(response).includes('Private result'));assert.deepEqual(fixture.inspectOwner(a.id,s=>s.list()),[]);
+});
+
+test('authenticated preferences are isolated by session and cannot be written after revocation',async t=>{
+ const {a,b,req}=await setup(t);
+ const path='/me/preferences';
+ const initial=await req(a,path);
+ assert.deepEqual(await req(b,path),initial);
+ const changed=await req(a,path,{...initial,interests:['nature'],maxWalkKm:2},200,{'X-User-Id':b.id},'PUT');
+ assert.equal(changed.revision,1);
+ assert.deepEqual(changed.interests,['nature']);
+ assert.deepEqual(await req(b,path+'?ownerId='+a.id,undefined,200,{'X-User-Id':a.id}),initial);
+ await req(a,path,initial,409,{},'PUT');
+ await req(a,path,{...changed,ownerId:b.id},400,{},'PUT');
+ assert.deepEqual(await req(a,path),changed);
+ await req(null,path,undefined,401);
+ await req(a,'/session/logout',{},200);
+ await req(a,path,undefined,401);
+ await req(a,path,changed,401,{},'PUT');
+ assert.deepEqual(await req(b,path),initial);
 });
