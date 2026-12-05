@@ -6,9 +6,12 @@
 // Steps: merge conflicts (from env), npm test (TAP parsed), contract check,
 // SonarJS rules on changed JS files (gate-relevant bug/security rules first).
 import {spawnSync} from 'node:child_process';
+import {dirname, join} from 'node:path';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, v, i, all) => (v.startsWith('--') ? [...acc, [v.slice(2), all[i + 1]]] : acc), []));
 const git = process.env.GIT_BIN || '/usr/bin/git';
+// npm is run through the current Node binary with an absolute CLI path (no PATH lookup).
+const npmCli = process.env.NPM_CLI_JS || join(dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
 const run = (cmd, argv, opts = {}) => spawnSync(cmd, argv, {encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...opts});
 const lines = [];
 const out = s => lines.push(s);
@@ -17,7 +20,7 @@ const out = s => lines.push(s);
 const GATE_RULES = new Set(['sonarjs/no-unenclosed-multiline-block', 'sonarjs/no-os-command-from-path', 'sonarjs/slow-regex', 'sonarjs/no-ignored-exceptions', 'sonarjs/no-misused-promises', 'sonarjs/no-identical-expressions', 'sonarjs/no-all-duplicated-branches', 'sonarjs/no-element-overwrite', 'sonarjs/no-use-of-empty-return-value', 'sonarjs/no-collection-size-mischeck', 'sonarjs/no-redundant-assignments', 'sonarjs/no-gratuitous-expressions']);
 
 function testSection() {
-  const r = run('npm', ['test'], {env: {...process.env, NO_COLOR: '1'}});
+  const r = run(process.execPath, [npmCli, 'test'], {env: {...process.env, NO_COLOR: '1'}});
   const text = r.stdout + r.stderr;
   const failed = [...text.matchAll(/^not ok \d+ - (.+)$/gm)].map(m => m[1]);
   const totals = [...text.matchAll(/^# (tests|pass|fail) (\d+)$/gm)].reduce((acc, m) => ({...acc, [m[1]]: (acc[m[1]] ?? 0) + Number(m[2])}), {});
