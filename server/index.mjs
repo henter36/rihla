@@ -227,7 +227,9 @@ const tripRoutes=[
     const records=readReviewedBookingPolicies?.(t)??[];
     const projected=applyReviewedBookingPolicies(model,t,records,now);
     const current=readCurrentRouteEvidence?.(t)??{};
-    return send(200,applyCurrentRouteEvidence(partnerBookingStates(projected,t,partnerOffers),t,{...current,now}));
+    // Profile fallback affects read-only projection, not a saved schedule.
+    const walkBudgetKm=current.walkBudgetKm??store.getPreferences().maxWalkKm;
+    return send(200,applyCurrentRouteEvidence(partnerBookingStates(projected,t,partnerOffers),t,{...current,walkBudgetKm,now}));
   }],
   [({req,p})=>req.method==='POST'&&p[2]==='notes'&&p.length===3, async ({req,send,store,t})=>{
     const b=await body(req);
