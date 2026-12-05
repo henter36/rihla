@@ -47,11 +47,19 @@ test('same session revocation affects both APIs and assets are restricted to a f
   assert.ok(!(await r.text()).includes(h.accounts.combined.token));
  }
  await h.req(null,'/library/me',undefined,401);await h.req(null,'/support/me',undefined,401);
- await h.req('combined','/admin/metrics',undefined,404);
+ const metrics=await h.req('combined','/admin/metrics?range=1d');
+ assert.equal(metrics.range,'1d');assert.ok(Object.values(metrics.metrics).every(x=>x===null));
+ assert.equal(metrics.qualityAudit.auditedStops,0);
+ await h.req('metricsReader','/admin/metrics');
+ await h.req('approver','/admin/metrics',undefined,403);
+ await h.req('approver','/admin/metrics',undefined,403,{'X-Role':'metrics_read'});
+ await h.req(null,'/admin/metrics',undefined,401);
  await h.req('combined','/console/unknown.js',undefined,404);
  h.removeRole('combined');
+ await h.req('combined','/admin/metrics',undefined,403);
  await h.req('combined','/library/me',undefined,404);
  assert.deepEqual((await h.req('combined','/support/cases')).cases,[]);
  h.disable('combined');
+ await h.req('combined','/admin/metrics',undefined,401);
  await h.req('combined','/library/me',undefined,401);await h.req('combined','/support/me',undefined,401);
 });

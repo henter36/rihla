@@ -20,7 +20,7 @@ function reject(res,status,error){
 function localRequest(req){
  return ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)&&/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(req.headers.host??'');
 }
-export function createAdminListener({libraryHandler,supportHandler,assets=loadAssets()}={}){
+export function createAdminListener({libraryHandler,supportHandler,metricsHandler,assets=loadAssets()}={}){
  if(typeof libraryHandler!=='function'||typeof supportHandler!=='function')throw Error('ADMIN_HANDLER_CONFIG_INVALID');
  return http.createServer({requestTimeout:30000,headersTimeout:10000},async(req,res)=>{
   try{
@@ -28,8 +28,15 @@ export function createAdminListener({libraryHandler,supportHandler,assets=loadAs
    const path=req.url??'';
    const asset=assets.get(path);
    if(req.method==='GET'&&asset){res.writeHead(200,{...security,'Content-Type':asset.type});return res.end(asset.body)}
-   if(!path.startsWith('/library/')&&!path.startsWith('/support/'))return reject(res,404,'NOT_FOUND');
-   if(['cross-site','same-site'].includes(req.headers['sec-fetch-site']))return reject(res,403,'FORBIDDEN');
+   if(['cross-site','same-site'].includes(req.headers['sec-fetch-site'])){
+    return reject(res,403,'FORBIDDEN');
+   }
+   if((path==='/admin/metrics'||path.startsWith('/admin/metrics?'))&&typeof metricsHandler==='function'){
+    return await metricsHandler(req,res);
+   }
+   if(!path.startsWith('/library/')&&!path.startsWith('/support/')){
+    return reject(res,404,'NOT_FOUND');
+   }
    // No proxy headers, no token substitution, no merging or expanding roles.
    const handler=path.startsWith('/library/')?libraryHandler:supportHandler;
    await handler(req,res);

@@ -1,3 +1,4 @@
+import {tripMetadata} from './trip-metadata.mjs';
 // Versioned private-trip record and read model; extend, never replace the core.
 import {createHash} from 'node:crypto';
 import {validateLodgingPlan} from './lodging-plan.mjs';
@@ -17,6 +18,7 @@ export function validateCoreTrip(t){
  if(t.destination!==undefined&&!str(t.destination,200)){
   throw fail('TRIP_DESTINATION_INVALID');
  }
+ tripMetadata(t);
  const days=new Set(),activities=new Set();let previous='';
  for(const d of t.days){
   if(!obj(d)||!str(d.id)||days.has(d.id)||!date(d.date)||d.date<=previous||!str(d.zone)||!str(d.startPlace)||!str(d.endPlace)||!modes.includes(d.mode)||!int(d.start,0,1440)||!int(d.end,d.start,1440)||!Array.isArray(d.activities)||d.activities.length>1000)throw fail('TRIP_DAY_INVALID');
@@ -26,7 +28,18 @@ export function validateCoreTrip(t){
    if(!obj(a)||!str(a.id,2000)||activities.has(a.id)||!str(a.title)||!str(a.place)||!int(a.start,0,1440)||!int(a.duration,1,1440)||a.earliest!==undefined&&!int(a.earliest,0,1440)||a.latest!==undefined&&!int(a.latest,0,1440)||['fixed','completed'].some(k=>a[k]!==undefined&&typeof a[k]!=='boolean')||a.bookingKey!==undefined&&!str(a.bookingKey,2000)||a.bookingEvidence!==undefined&&!['user','provider'].includes(a.bookingEvidence)||a.provenance!==undefined&&a.provenance!=='user_added')throw fail('TRIP_ACTIVITY_INVALID');
    activities.add(a.id);
   }
-  if(d.skippedActivities!==undefined){if(!Array.isArray(d.skippedActivities)||d.skippedActivities.length>1000)throw fail('TRIP_SKIPPED_INVALID');for(const s of d.skippedActivities){const a=s?.activity;if(!obj(a)||!str(a.id,2000)||activities.has(a.id)||!str(a.title)||!str(a.place)||locked(a)||!int(a.start,0,1439)||!int(a.duration,1,1440)||s.provenance!=='user_approved_skip')throw fail('TRIP_SKIPPED_INVALID');activities.add(a.id);}}
+  if(d.skippedActivities!==undefined){
+   if(!Array.isArray(d.skippedActivities)||d.skippedActivities.length>1000){
+    throw fail('TRIP_SKIPPED_INVALID');
+   }
+   for(const s of d.skippedActivities){
+    const a=s?.activity;
+    if(!obj(a)||!str(a.id,2000)||activities.has(a.id)||!str(a.title)||!str(a.place)||locked(a)||!int(a.start,0,1439)||!int(a.duration,1,1440)||s.provenance!=='user_approved_skip'){
+     throw fail('TRIP_SKIPPED_INVALID');
+    }
+    activities.add(a.id);
+   }
+  }
   if(d.activeResume!==undefined){const r=d.activeResume,anchor=r?.afterActivityId===null?-1:d.activities.findIndex(a=>a.id===r?.afterActivityId);if(!obj(r)||!int(r.departure,d.start,d.end)||r.afterActivityId!==null&&anchor<0||d.activities.slice(0,anchor+1).some(a=>!a.completed)||d.activities.slice(anchor+1).some(a=>a.completed)||anchor>=0&&d.activities[anchor].start+d.activities[anchor].duration>r.departure||d.activities.slice(anchor+1).some(a=>a.start<r.departure))throw fail('TRIP_ACTIVE_RESUME_INVALID');}
  }
  for(const r of t.routes){
@@ -43,7 +56,12 @@ export function validateCoreTrip(t){
   }
   for(const [key,h] of latest){
    const matches=t.days.flatMap(d=>d.activities.filter(a=>a.bookingKey===key).map(a=>({d,a})));
-   if(h.status==='cancelled'){if(matches.length)throw fail('TRIP_BOOKING_HISTORY_INVALID');continue}
+   if(h.status==='cancelled'){
+    if(matches.length){
+     throw fail('TRIP_BOOKING_HISTORY_INVALID');
+    }
+    continue;
+   }
    const m=matches[0],v=h.service;
    if(matches.length!==1||m.a.id!==h.activityId||m.d.id!==v.dayId||m.a.title!==v.title||m.a.place!==v.place||m.a.start!==v.start||m.a.duration!==v.duration||m.a.fixed!==true)throw fail('TRIP_BOOKING_HISTORY_INVALID');
   }

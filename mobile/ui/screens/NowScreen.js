@@ -5,7 +5,7 @@ import {Banner,Button,Card,Icon,SectionHeader,Txt} from '../components';
 const {color:c,radius,space,size}=require('../tokens.cjs');
 
 function Check({item,onToggle}){
- return <Pressable accessibilityRole="checkbox" accessibilityState={{checked:item.done}} onPress={()=>onToggle(item.id)} style={s.check}>
+ return <Pressable accessibilityRole="checkbox" accessibilityState={{checked:item.done}} aria-checked={item.done} onPress={()=>onToggle(item.id)} style={s.check}>
   <View style={[s.box,item.done&&{backgroundColor:c.primary,borderColor:c.primary}]}>{item.done&&<Icon name="check" tint={c.onHeader} size={16}/>}</View>
   <Txt style={[{flex:1},item.done&&{color:c.muted,textDecorationLine:'line-through'}]}>{item.title}</Txt>
  </Pressable>;
@@ -17,7 +17,7 @@ export default function NowScreen({view,onGo}){
  if(view.mode==='before')return <ScrollView contentContainerStyle={{paddingBottom:120}}>
   <View style={s.head}>
    <Txt style={s.headMuted}>رحلتك القادمة</Txt>
-   <Txt weight="bold" style={s.headTitle} accessibilityRole="header">{view.destination}</Txt>
+   <Txt weight="bold" style={s.headTitle} accessibilityRole="header" aria-level={1}>{view.destination}</Txt>
    {view.countdownNumber!=null&&<View style={s.countRow} accessibilityLabel={`بعد ${view.countdownNumber} ${view.countdownUnit}`}>
     <Txt weight="bold" style={s.countNum}>{view.countdownNumber}</Txt><Txt style={s.headMuted}>{view.countdownUnit}</Txt></View>}
    {view.departure&&<Txt style={s.headMuted}>{view.departure}</Txt>}
@@ -34,7 +34,7 @@ export default function NowScreen({view,onGo}){
  if(view.mode==='during')return <ScrollView contentContainerStyle={{paddingBottom:120}}>
   <View style={s.head}>
    <Txt style={s.headMuted}>{view.offline?'يعمل دون اتصال':'أنتم الآن في'}</Txt>
-   <Txt weight="bold" style={s.headTitle}>{view.current??'بين الأنشطة'}</Txt>
+   <Txt weight="bold" style={s.headTitle} accessibilityRole="header" aria-level={1}>{view.current??'بين الأنشطة'}</Txt>
    {view.leaveAt&&<View style={s.leaveRow}>
     <View><Txt style={s.headMuted}>غادروا الساعة</Txt><Txt weight="bold" style={s.countNum}>{view.leaveAt}</Txt></View>
     <Button title="انطلق" onPress={onGo}/>

@@ -1,3 +1,4 @@
+import {tripMetadata} from './trip-metadata.mjs';
 import { normalizeActivityPreferences } from './research-activity-preferences.mjs';
 export function assert(ok,message='بيانات غير صالحة'){if(!ok)throw Object.assign(new Error(message),{status:400});}
 export const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -22,7 +23,7 @@ export function newTrip(b,id) {
   assert(new Set(activityIds).size===activityIds.length,'معرف نشاط مكرر');
   assert(!b.routes||b.routes.length===0,'لا يمكن اعتماد مسارات من العميل');
   assert(b.destination===undefined||str(b.destination,200),'وجهة غير صالحة');
-  const trip={id,revision:1,days,routes:[]};
+  const trip={id,revision:1,days,routes:[],...tripMetadata(b)};
   if (b.destination!==undefined) {
     trip.destination=b.destination.trim();
   }
@@ -31,4 +32,10 @@ export function newTrip(b,id) {
 export function edit(b){assert(obj(b)&&str(b.day));if(b.kind==='delay'){assert(integer(b.minutes,0,1440));return {kind:b.kind,day:b.day,minutes:b.minutes}}if(b.kind==='remove'){assert(str(b.id));return {kind:b.kind,day:b.day,id:b.id}}if(b.kind==='replace'){assert(str(b.id));return {kind:b.kind,day:b.day,id:b.id,activity:activity(b.activity)}}if(b.kind==='endPlace'){assert(str(b.place));return {kind:b.kind,day:b.day,place:b.place}}assert(false,'نوع تعديل غير مدعوم');}
 export function booking(b){assert(obj(b)&&['provider','reference','day','title','place'].every(k=>str(b[k]))&&integer(b.start,0,1439)&&integer(b.duration,1,1440)&&b.start+b.duration<=1440&&b.status==='confirmed');return {provider:b.provider,reference:b.reference,day:b.day,title:b.title,place:b.place,start:b.start,duration:b.duration,status:'confirmed',evidence:'user'};}
 export function research(b){assert(obj(b)&&str(b.destination,200)&&str(b.startDate,10)&&str(b.endDate,10)&&/^\d{4}-\d{2}-\d{2}$/.test(b.startDate)&&/^\d{4}-\d{2}-\d{2}$/.test(b.endDate)&&[b.startDate,b.endDate].every(x=>!Number.isNaN(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x)&&b.endDate>=b.startDate&&str(b.preferences,2000));return {destination:b.destination,startDate:b.startDate,endDate:b.endDate,preferences:b.preferences,...(b.activityPreferences!=null?{activityPreferences:normalizeActivityPreferences(b.activityPreferences)}:{})};}
-export function route(b){assert(obj(b)&&str(b.originPlaceId,256)&&str(b.destinationPlaceId,256)&&['car','walk','transit'].includes(b.mode));if(b.departureTime!==undefined)assert(str(b.departureTime,40)&&/^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:\d{2})$/.test(b.departureTime)&&!Number.isNaN(Date.parse(b.departureTime)));return {originPlaceId:b.originPlaceId,destinationPlaceId:b.destinationPlaceId,mode:b.mode,departureTime:b.departureTime};}
+export function route(b){
+ assert(obj(b)&&str(b.originPlaceId,256)&&str(b.destinationPlaceId,256)&&['car','walk','transit'].includes(b.mode));
+ if(b.departureTime!==undefined){
+  assert(str(b.departureTime,40)&&/^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:\d{2})$/.test(b.departureTime)&&!Number.isNaN(Date.parse(b.departureTime)));
+ }
+ return {originPlaceId:b.originPlaceId,destinationPlaceId:b.destinationPlaceId,mode:b.mode,departureTime:b.departureTime};
+}
