@@ -1,11 +1,14 @@
 import {applyReviewedBookingPolicies} from './reviewed-booking-policy.mjs';
 import {applyCurrentRouteEvidence} from './current-route-evidence.mjs';
+import {createPlacementOptions} from './placement-options.mjs';
+import {configuredPartnerOffers,partnerBookingStates} from './partner-offers.mjs';
 import {travelerReadModel,travelerSummaries} from './traveler-read-model.mjs';
 import {createActiveReplans} from './active-replans.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {createItineraryGeneration} from './itinerary-generation.mjs';
 import {nearbyDiscovery} from './nearby-discovery.mjs';
 import {previewBookingChange} from './booking-change.mjs';
+import {matchBookingActivities} from './booking-match.mjs';
 import {previewLodgingPlan} from './lodging-plan.mjs';
 import {createRouteReviews,needsRouteReview} from './route-review.mjs';
 import {openOperations,operationsPath,httpOperation,classifyFailure,safeRecord,traceContext} from './operations.mjs';
@@ -186,21 +189,48 @@ function findProposal(store,proposalId,tripId) {
   return pr;
 }
 
+function requiresBookingPreview(trip,booking) {
+  const key=JSON.stringify([booking.provider.trim().toLowerCase(),booking.reference.trim()]);
+  if(trip.days.some(day=>day.activities.some(a=>a.bookingKey===key)))return false;
+  const service={...booking,dayId:booking.day};
+  if(matchBookingActivities(trip,service).length)return true;
+  const day=trip.days.find(d=>d.id===booking.day);
+  return !!day?.activities.some(a=>a.title===booking.title&&a.place===booking.place&&a.start===booking.start&&a.duration===booking.duration);
+}
+
 const tripRoutes=[
+  [({req,p})=>req.method==='POST'&&p[2]==='placement-options'&&p.length===3, async ({req,send,store,t,placements})=>{
+    const input=await body(req),current=store.get(t.id);
+    if(!current){throw err(404,'رحلة غير موجودة')}
+    const preferences=store.getPreferences();
+    return send(200,placements.list(current,input,{walkBudgetKm:preferences.maxWalkKm,preferenceRevision:preferences.revision}));
+  }],
+  [({req,p})=>req.method==='POST'&&p[2]==='placement-options'&&p[4]==='propose'&&p.length===5, async ({req,p,send,store,t,placements})=>{
+    const input=await body(req),current=store.get(t.id);
+    if(!current){throw err(404,'رحلة غير موجودة')}
+    return send(201,placements.propose(current,p[3],input,store));
+  }],
+  [({req,p})=>req.method==='GET'&&p.length===5&&p[2]==='activities'&&p[4]==='offers', ({send,t,p,partnerOffers})=>{
+    let id;
+    try{id=decodeURIComponent(p[3])}catch{throw err(400,'معرف النشاط غير صالح')}
+    if(!v.str(id,2000)){
+      throw err(400,'معرف النشاط غير صالح');
+    }
+    return send(200,partnerOffers.list(t,id));
+  }],
   [({req,p})=>req.method==='GET'&&p[2]==='actions'&&p.length===3, ({send,t,planningClock})=>send(200,travelerReadModel(t,{now:planningClock()}).actions)],
   [({req,p})=>req.method==='GET'&&p[2]==='now'&&p.length===3, ({send,t,planningClock})=>send(200,travelerReadModel(t,{now:planningClock()}).now)],
   [({req,p})=>req.method==='GET'&&p.length===2, async ({send,t})=>{
     return send(200,{trip:t,issues:assess(t)});
   }],
-  [({req,p})=>req.method==='GET'&&p[2]==='model'&&p.length===3, async ({send,store,t,readReviewedBookingPolicies,readCurrentRouteEvidence,planningClock})=>{
+  [({req,p})=>req.method==='GET'&&p[2]==='model'&&p.length===3, async ({send,store,t,readReviewedBookingPolicies,readCurrentRouteEvidence,planningClock,partnerOffers})=>{
     const model=store.getModel(t.id),now=planningClock();
     const records=readReviewedBookingPolicies?.(t)??[];
     const projected=applyReviewedBookingPolicies(model,t,records,now);
     const current=readCurrentRouteEvidence?.(t)??{};
-    // Profile preference is a read-only fallback; a trip-specific explicit
-    // budget supplied by the trusted evidence reader takes precedence.
+    // Profile fallback affects read-only projection, not a saved schedule.
     const walkBudgetKm=current.walkBudgetKm??store.getPreferences().maxWalkKm;
-    return send(200,applyCurrentRouteEvidence(projected,t,{...current,walkBudgetKm,now}));
+    return send(200,applyCurrentRouteEvidence(partnerBookingStates(projected,t,partnerOffers),t,{...current,walkBudgetKm,now}));
   }],
   [({req,p})=>req.method==='POST'&&p[2]==='notes'&&p.length===3, async ({req,send,store,t})=>{
     const b=await body(req);
@@ -302,6 +332,9 @@ const tripRoutes=[
       }
     })){
       throw Object.assign(Error('BOOKING_SERVICE_REFERENCE_REQUIRED'),{code:'BOOKING_SERVICE_REFERENCE_REQUIRED',status:409});
+    }
+    if(requiresBookingPreview(t,b)){
+      return send(409,{error:'BOOKING_LINK_SELECTION_REQUIRED',message:'يوجد نشاط مطابق أو محتمل. استخدم معاينة الحجز ثم اختر الربط صراحة قبل الاعتماد.'});
     }
     let result;
     try{
@@ -458,11 +491,12 @@ async function dispatch(req,context,tracking) {
   }
   throw err(404,'مسار غير موجود');
 }
-export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHLA_DEV_TOKEN,observer,generationResearcher,generationRoute,activeRoute,activeClock,routeReviewRoute,recommendationDelivery,recommendationGate,planningClock=Date.now,readReviewedBookingPolicies,readCurrentRouteEvidence,requestAuthorized}={}){
+export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHLA_DEV_TOKEN,observer,generationResearcher,generationRoute,activeRoute,activeClock,routeReviewRoute,recommendationDelivery,recommendationGate,planningClock=Date.now,readReviewedBookingPolicies,readCurrentRouteEvidence,requestAuthorized,readPlacementMatrix,partnerOffers=configuredPartnerOffers(env)}={}){
   if(!token||token.length<16||token==='replace-with-random-local-token'){
     throw Error('Set a random RIHLA_DEV_TOKEN, at least 16 characters');
   }
   const secret=Buffer.from('Bearer '+token),routeReviews=createRouteReviews({clock:planningClock,...(routeReviewRoute?{route:routeReviewRoute}:{})}),generation=createItineraryGeneration({store,env,fetcher,clock:planningClock,researcher:generationResearcher,route:generationRoute,recommendationGate}),activeReplans=createActiveReplans({store,env,fetcher,...(activeRoute?{route:activeRoute}:{}),clock:activeClock??planningClock});
+  const placements=createPlacementOptions({clock:planningClock,readMatrix:readPlacementMatrix});
   const bookingPreviews=new Map();
   const pruneBookingPreviews=()=>{
     for (const [id,p] of bookingPreviews) {
@@ -471,7 +505,7 @@ export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHL
       }
     }
   }
-  const context={store,env,fetcher,secret,routeReviews,generation,activeReplans,bookingPreviews,pruneBookingPreviews,planningClock,recommendationGate,readReviewedBookingPolicies,readCurrentRouteEvidence};
+  const context={store,env,fetcher,secret,routeReviews,generation,activeReplans,bookingPreviews,pruneBookingPreviews,planningClock,recommendationGate,partnerOffers,placements,readReviewedBookingPolicies,readCurrentRouteEvidence};
   return http.createServer((req,res)=>{
     const tracking=requestObserver(req,res,{observer,recommendationDelivery,requestAuthorized});
     return traceContext(observer,tracking.traceId,async()=>{

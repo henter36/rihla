@@ -22,10 +22,19 @@ function body(req,keys,timeoutMs){
   const timer=setTimeout(()=>finish(fail('LIBRARY_BODY_TIMEOUT')),timeoutMs);timer.unref();
   function cleanup(){clearTimeout(timer);req.off('data',data);req.off('end',end);req.off('aborted',aborted);req.off('error',aborted)}
   function finish(error,value){
-   if(settled)return;settled=true;cleanup();
+   if(settled){
+    return;
+   }
+   settled=true;cleanup();
    if(error){req.pause();reject(error)}else resolve(value);
   }
-  function data(c){size+=c.length;if(size>65536)return finish(fail('LIBRARY_BODY_TOO_LARGE'));chunks.push(c)}
+  function data(c){
+   size+=c.length;
+   if(size>65536){
+    return finish(fail('LIBRARY_BODY_TOO_LARGE'));
+   }
+   chunks.push(c);
+  }
   function end(){
    let b;try{b=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)))}catch{return finish(fail('LIBRARY_BODY_INVALID'))}
    if(!allowed(b,keys))return finish(fail('LIBRARY_BODY_INVALID'));
@@ -52,6 +61,7 @@ export function createLibraryHandler({index,ledger,review,resolvePrincipal,bodyT
   evidence:p=>({items:index.listEvidence(p)}),
   badges:p=>({items:index.listBadges(p)}),
   images:p=>({items:index.listImages(p)}),
+  partnermatches:p=>index.listPartnerMatches(p),
   audit:p=>({items:index.reviewHistory(p)})
  };
  const creates={
@@ -61,6 +71,7 @@ export function createLibraryHandler({index,ledger,review,resolvePrincipal,bodyT
   batches:[['version','venues','sessions'],(p,b)=>index.stageBatch(p,b)],
   recommendations:[['publicId'],(p,b)=>review.stage(p,b.publicId)],
   identities:[['leftId','rightId','basis'],(p,b)=>index.proposeIdentityLink(p,b)],
+  partnermatches:[['itemId','partnerId','productRef','dossierRef'],(p,b)=>index.stagePartnerMatch(p,b)],
   exclusions:[['itemId','reason','until'],(p,b)=>index.proposeExclusion(p,b)],
   evidence:[['itemId','kind','scope','occurredAt','basis','dossierRef'],(p,b)=>index.submitEvidence(p,b)],
   badges:[['itemId','kind','evidenceRef','reason'],(p,b)=>index.proposeBadge(p,b)],
@@ -69,12 +80,13 @@ export function createLibraryHandler({index,ledger,review,resolvePrincipal,bodyT
  const decisions={
   drafts:[['decision','reason','acknowledgeMatches','conflictReviewToken'],(p,id,b)=>index.decideDraft(p,id,b)],
   identities:[['decision','confirmSameEntity'],(p,id,b)=>index.decideIdentityLink(p,id,b)],
+  partnermatches:[['decision','confirmMatch'],(p,id,b)=>index.decidePartnerMatch(p,id,b)],
   exclusions:[['decision','confirmScope'],(p,id,b)=>index.decideExclusion(p,id,b)],
   evidence:[['decision','confirmDossierReviewed'],(p,id,b)=>index.decideEvidence(p,id,b)],
   badges:[['decision','confirmEvidence'],(p,id,b)=>index.decideBadge(p,id,b)],
   images:[['decision','confirmRights','confirmIdentity'],(p,id,b)=>index.decideImage(p,id,b)]
  };
- const revokes={identities:(p,id)=>index.unlinkIdentity(p,id),exclusions:(p,id)=>index.revokeExclusion(p,id),evidence:(p,id)=>index.revokeEvidence(p,id),badges:(p,id)=>index.revokeBadge(p,id),images:(p,id)=>index.revokeImage(p,id)};
+ const revokes={partnermatches:(p,id)=>index.revokePartnerMatch(p,id),identities:(p,id)=>index.unlinkIdentity(p,id),exclusions:(p,id)=>index.revokeExclusion(p,id),evidence:(p,id)=>index.revokeEvidence(p,id),badges:(p,id)=>index.revokeBadge(p,id),images:(p,id)=>index.revokeImage(p,id)};
  return async function handle(req,res){
   try{
    const path=String(req.url??'');

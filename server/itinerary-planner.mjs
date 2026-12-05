@@ -63,7 +63,7 @@ export function assembleItinerary(input,result,{id=randomUUID()}={}){
   }
   const dates=Object.keys(windows);
   if(!integer(duration,1,1440)||!dates.length){reject('DATE_OR_DURATION_UNCONFIRMED');continue}
-  cards.push({id:c.id,name:c.name,place:c.place,durationMinutes:duration,calendar:{type:'range',eligibleDates:dates,dateWindows:windows,openingStart:windows[dates[0]].start,openingEnd:windows[dates[0]].end,visitMinutes:duration,exceptionCheckPending:false,warnings:[]}});
+  cards.push({id:c.id,name:c.name,place:c.place,sourceReview:c.sourceReview,fields:c.fields,durationMinutes:duration,calendar:{type:'range',eligibleDates:dates,dateWindows:windows,openingStart:windows[dates[0]].start,openingEnd:windows[dates[0]].end,visitMinutes:duration,exceptionCheckPending:false,warnings:[]}});
  }
  // Never count unknown admission or child suitability as zero/confirmed.
  const policy=activityPolicy([...cards,...fixed.map(x=>({id:x.c.id,name:x.c.name,place:x.c.place,durationMinutes:x.a.duration}))],prefs);

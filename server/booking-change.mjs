@@ -2,6 +2,7 @@
 import {createHash} from 'node:crypto';
 import {assess} from '../core/dist/engine.js';
 import {validateCoreTrip} from './trip-model.mjs';
+import {matchBookingActivities} from './booking-match.mjs';
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
 const text=(v,n)=>typeof v==='string'&&v.trim()&&v.length<=n&&!/[\x00-\x1f\x7f]/.test(v);
 const int=(v,a,b)=>Number.isSafeInteger(v)&&v>=a&&v<=b;
@@ -41,13 +42,23 @@ export function previewBookingChange(trip,raw,{now=Date.now()}={}){
    // User chooses the exact existing item; no matching on name alone.
    if(!match||match.id.startsWith('lodging-slot:')||match.bookingKey||match.completed||match.title!==service.title||match.place!==service.place||match.start!==service.start||match.duration!==service.duration)throw fail('BOOKING_LINK_MISMATCH');
    activityId=match.id;linked=true;d.activities=d.activities.filter(a=>a.id!==activityId);
-  }else if(!existing&&d.activities.some(a=>a.title===service.title&&a.place===service.place&&a.start===service.start&&a.duration===service.duration))throw fail('BOOKING_LINK_SELECTION_REQUIRED');
+  }else if(!existing){
+   const candidates=matchBookingActivities(trip,service);
+   if(candidates.length){
+    return {status:'booking_link_selection',canAccept:false,saved:false,candidates,note:'راجع النشاط المطابق أو تعارض الوقت، ثم أعد المعاينة بعد اختيار صريح. لم يُربط أي حجز.'};
+   }
+   if(d.activities.some(a=>a.title===service.title&&a.place===service.place&&a.start===service.start&&a.duration===service.duration)){
+    throw fail('BOOKING_LINK_SELECTION_REQUIRED');
+   }
+  }
   if(next.days.some(d=>d.activities.some(a=>a.id===activityId)))throw fail('BOOKING_ACTIVITY_ID_CONFLICT');
   d.activities.push({id:activityId,title:service.title,place:service.place,start:service.start,duration:service.duration,earliest:service.start,latest:service.start+service.duration,fixed:true,bookingKey,bookingEvidence:'user'});
   d.activities.sort((a,b)=>a.start-b.start||a.id.localeCompare(b.id));affected.add(d.id);
  }
  if(history.length>=500)throw fail('BOOKING_HISTORY_CAPACITY');
- const observation={bookingKey,serviceType:raw.serviceType,status:raw.status,service,activityId,sourceRef:raw.sourceRef.trim(),signature,recordedAt:new Date(now).toISOString(),evidence:'user_reported'};
+ // Old observations without explicit linkage evidence remain unknown.
+ const linkedActivity=prior?prior.linkedActivity:linked;
+ const observation={bookingKey,serviceType:raw.serviceType,status:raw.status,service,activityId,sourceRef:raw.sourceRef.trim(),signature,recordedAt:new Date(now).toISOString(),evidence:'user_reported',...(typeof linkedActivity==='boolean'?{linkedActivity}:{})};
  next.bookingHistory=[...history,observation];next.routes=[];
  const issues=assess(next).filter(i=>affected.has(i.day)&&i.code!=='ROUTE_UNVERIFIED');
  const canAccept=!issues.some(i=>i.blocking);

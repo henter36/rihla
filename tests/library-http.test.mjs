@@ -200,3 +200,23 @@ test('bulk intake stages independent drafts atomically and never publishes or du
  assert.equal((await h.req('approver','/library/drafts')).items.length,1);
  await h.req('editor','/library/batches',{...raw,venues:Array.from({length:51},(_,i)=>h.batch('excess-'+i).venues[0])},400);
 });
+
+test('partner product match HTTP requires independent approval and has no private trip fields',async t=>{
+ const h=await setup(t);
+ const data={itemId:h.itemId,partnerId:'synthetic',productRef:'product-a',dossierRef:'dossier-'+randomUUID()};
+ await h.req('support','/library/partnermatches',undefined,404);
+ await h.req('approver','/library/partnermatches',data,403);
+ await h.req('editor','/library/partnermatches',{...data,tripId:'private'},400);
+ const pending=await h.req('dual','/library/partnermatches',data,201);
+ assert.equal(pending.published,false);
+ assert.deepEqual((await h.req('otherEditor','/library/partnermatches')).items,[]);
+ const decide={decision:'approve',confirmMatch:true};
+ await h.req('dual','/library/partnermatches/'+pending.id+'/decision',decide,403);
+ assert.equal((await h.req('approver','/library/partnermatches/'+pending.id+'/decision',decide)).published,true);
+ const approved=(await h.req('auditor','/library/partnermatches')).items[0];
+ assert.equal(approved.status,'approved');assert.equal(approved.matchedBy,h.accounts.dual.id);assert.equal(approved.approvedBy,h.accounts.approver.id);
+ assert.ok(!Object.hasOwn(approved,'tripId'));
+ await h.req('editor','/library/partnermatches/'+pending.id+'/revoke',{},403);
+ await h.req('approver','/library/partnermatches/'+pending.id+'/revoke',{});
+ assert.deepEqual((await h.req('auditor','/library/partnermatches')).items,[]);
+});
