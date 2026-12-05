@@ -11,7 +11,12 @@ import {assertCurrentResponse} from './contract-response-check.mjs';
 test('owned profile CAS across connections and owners; persisted across reopen',t=>{
   const dir=mkdtempSync(join(tmpdir(),'rihla-preferences-')),path=join(dir,'owned.sqlite'),opened=[];
   const open=ownerId=>{const s=openOwnedStore(path,{ownerId});opened.push(s);return s};
-  t.after(()=>{for(const s of opened)s.close();rmSync(dir,{recursive:true,force:true})});
+  t.after(()=>{
+   for(const s of opened){
+    s.close();
+   }
+   rmSync(dir,{recursive:true,force:true});
+  });
   const a=open('account_A'),other=open('account_A'),b=open('account_B');
   const initial=a.getPreferences();assert.equal(initial.revision,0);assert.equal(initial.travelers,null);
   assert.equal(a.replacePreferences({...initial,interests:['nature'],halalOnly:true}).revision,1);

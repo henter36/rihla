@@ -20,7 +20,17 @@ export function openStore(path){
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e}
  }catch(e){db.close();throw e}
- const getRecord=id=>{const row=db.prepare('SELECT id,revision,body FROM trips WHERE id=?').get(id);if(!row)return null;const r=readTripRecord(JSON.parse(row.body));if(r.trip.id!==row.id||r.trip.revision!==row.revision)throw fail('TRIP_RECORD_MISMATCH');return r};
+ const getRecord=id=>{
+  const row=db.prepare('SELECT id,revision,body FROM trips WHERE id=?').get(id);
+  if(!row){
+   return null;
+  }
+  const r=readTripRecord(JSON.parse(row.body));
+  if(r.trip.id!==row.id||r.trip.revision!==row.revision){
+   throw fail('TRIP_RECORD_MISMATCH');
+  }
+  return r;
+ };
  const write=(record,rev)=>db.prepare('UPDATE trips SET revision=?,body=? WHERE id=? AND revision=?').run(record.trip.revision,JSON.stringify(record),record.trip.id,rev).changes===1;
  return {
   ...preferencesAccess(db,'local-development',false),
@@ -55,7 +65,13 @@ export function openStore(path){
    if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
    return write(makeTripRecord(t,r.notes),rev);
   },
-  saveRouteReviewed:(t,rev,choices)=>{const r=getRecord(t.id);if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;return write(makeTripRecord(t,r.notes,choices),rev)},
+  saveRouteReviewed:(t,rev,choices)=>{
+   const r=getRecord(t.id);
+   if(!r||r.trip.revision!==rev||t.revision!==rev+1){
+    return false;
+   }
+   return write(makeTripRecord(t,r.notes,choices),rev);
+  },
   saveActiveReviewed:(t,rev,dayId,choices)=>{
    const r=getRecord(t.id);if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
    const retained=(r.transportChoices??[]).filter(c=>c.dayId!==dayId);

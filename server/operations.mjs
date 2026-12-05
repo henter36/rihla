@@ -89,13 +89,27 @@ export function openOperations(path){
      if(n>=OBS_POLICY.threshold&&!recent){db.prepare('INSERT INTO ops_alerts(operation,category,at,trace,error_count) VALUES(?,?,?,?,?)').run(operation,category,now,traceId,n);alert={operation,category,traceId,count:n,nextStep:nextStep[category]};}
     }
     db.exec('COMMIT');begun=false;return {alert};
-   }catch(e){if(begun)try{db.exec('ROLLBACK')}catch{}throw fail('OBS_UNAVAILABLE')}
+   }catch{
+     if(begun){
+      try{db.exec('ROLLBACK')}catch{warning()}
+     }
+     throw fail('OBS_UNAVAILABLE');
+    }
   },
   summary({hours=24,now=Date.now(),traceId}={}){
    if(!Number.isInteger(hours)||hours<1||hours>OBS_POLICY.retentionDays*24||!Number.isSafeInteger(now)||now<0||traceId!==undefined&&!uuid(traceId))throw fail('OBS_QUERY_INVALID');
    prune(now);const since=now-hours*60*MIN;
    const rows=db.prepare('SELECT operation,outcome,category,duration_ms AS durationMs FROM ops_events WHERE at>=? AND at<=? ORDER BY duration_ms').all(since,now),grouped=new Map();
-   for(const r of rows){if(!grouped.has(r.operation))grouped.set(r.operation,{operation:r.operation,total:0,success:0,partial:0,blocked:0,failed:0,errors:{},times:[]});const g=grouped.get(r.operation);g.total++;g[r.outcome]++;g.times.push(r.durationMs);if(r.outcome!=='success')g.errors[r.category]=(g.errors[r.category]??0)+1;}
+   for(const r of rows){
+    if(!grouped.has(r.operation)){
+     grouped.set(r.operation,{operation:r.operation,total:0,success:0,partial:0,blocked:0,failed:0,errors:{},times:[]});
+    }
+    const g=grouped.get(r.operation);
+    g.total++;g[r.outcome]++;g.times.push(r.durationMs);
+    if(r.outcome!=='success'){
+     g.errors[r.category]=(g.errors[r.category]??0)+1;
+    }
+   }
    const metrics=[...grouped.values()].map(({times,...g})=>({...g,successRate:g.success/g.total,meanMs:Math.round(times.reduce((a,b)=>a+b,0)/g.total),p95Ms:times[Math.ceil(times.length*.95)-1]})).sort((a,b)=>a.operation.localeCompare(b.operation));
    const alerts=db.prepare('SELECT operation,category,at,trace AS traceId,error_count AS count FROM ops_alerts WHERE at>=? AND at<=? ORDER BY id DESC LIMIT 100').all(since,now).map(a=>({...a,nextStep:nextStep[a.category]??null}));
    const trace=traceId===undefined?undefined:db.prepare('SELECT operation,outcome,category,at,duration_ms AS durationMs FROM ops_events WHERE trace=? AND at>=? AND at<=? ORDER BY id LIMIT 200').all(traceId,since,now);
@@ -103,7 +117,13 @@ export function openOperations(path){
   },close(){db.close();}
  };
 }
-export function operationsPath(env=process.env){const path=env.RIHLA_OPERATIONS_DB||defaultPath;if(typeof path!=='string'||!isAbsolute(path))throw fail('OBS_PATH_INVALID');return path;}
+export function operationsPath(env=process.env){
+ const path=env.RIHLA_OPERATIONS_DB||defaultPath;
+ if(typeof path!=='string'||!isAbsolute(path)){
+  throw fail('OBS_PATH_INVALID');
+ }
+ return path;
+}
 let warned=false;
 function warning(){if(!warned){warned=true;console.error('RIHLA_OBSERVABILITY_UNAVAILABLE');}}
 export function safeRecord(observer,event){if(observer)try{observer.record(event)}catch{warning()}}
