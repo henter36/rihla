@@ -1,0 +1,97 @@
+// Preview-only server stand-in for move/remove (#35) and route review (#16), built
+// from the preview TripModel so the flow shows the sample trip's own places.
+// Shapes follow the contract (PrivateEditResult, RouteReviewTemplate, RouteReview*,
+// PlaceResults); the logic is intentionally simple and never used against a real server.
+const clone = x => JSON.parse(JSON.stringify(x));
+const fail = (status, code, message) => Object.assign(new Error(message), {status, code});
+const isStop = i => i.kind === 'activity' || i.kind === 'booking';
+const NOTE = 'تغيير مقترح فقط. أوقات التنقل والتوفر غير مؤكدة؛ يلزم مراجعة الانتقالات واعتماد صريح. لا حذف أو تعديل لموعد محمي.';
+
+function findItem(model, activityId) {
+  for (const d of model.days) {
+    const item = d.items.find(i => isStop(i) && i.activityId === activityId);
+    if (item) return {day: d, item};
+  }
+  return null;
+}
+
+// Transitions between consecutive stops, keeping the TripModel transition shape.
+function relink(day) {
+  const stops = day.items.filter(isStop).sort((a, b) => a.start - b.start);
+  const points = [{id: '$start', place: day.startPlace, end: day.start}, ...stops.map(s => ({id: s.id, place: s.place, start: s.start, end: s.start + s.duration})), {id: '$end', place: day.endPlace, start: day.end}];
+  const items = [];
+  for (let k = 1; k < points.length; k++) {
+    const a = points[k - 1], b = points[k];
+    items.push({id: `transition:preview-${day.id}-${k}`, kind: 'transition', fromItemId: a.id, toItemId: b.id, from: a.place, to: b.place, mode: 'walk', modeUserSelected: false, earliestDeparture: a.end, arrivalDeadline: Math.max(a.end, b.start), status: 'route_review_required', legacyRouteIds: [], sourceIds: [], verified: false, sourceRefs: [], verifiedAt: null, minutes: null, evidence: 'none'});
+    if (k < points.length - 1) items.push(stops[k - 1]);
+  }
+  day.items = items;
+}
+
+function apply(model, change) {
+  const next = clone(model);
+  const found = findItem(next, change.activityId);
+  found.day.items = found.day.items.filter(i => i !== found.item);
+  if (change.kind === 'move') {
+    const target = next.days.find(d => d.id === change.to.dayId);
+    target.items.push({...found.item, start: change.to.start});
+    if (target !== found.day) relink(target);
+  }
+  relink(found.day);
+  next.revision += 1;
+  return next;
+}
+
+function preview(model, body) {
+  if (body?.baseRevision !== model.revision) throw fail(409, 'EDIT_REVISION_CONFLICT', 'نسخة قديمة');
+  const found = findItem(model, body.activityId);
+  if (!found) throw fail(404, 'EDIT_ACTIVITY_NOT_FOUND', 'غير موجود');
+  const {day, item} = found;
+  if (item.fixed || item.protected || item.completed || item.kind === 'booking') throw fail(422, 'EDIT_PROTECTED_ACTIVITY', 'محمي');
+  const from = {dayId: day.id, start: item.start};
+  if (body.kind === 'remove') return {change: {kind: 'remove', activityId: item.activityId, from, to: null}, affected: [day.id]};
+  const target = model.days.find(d => d.id === body.dayId);
+  if (!target) throw fail(422, 'EDIT_DAY_NOT_FOUND', 'يوم غير موجود');
+  const busy = target.items.filter(i => isStop(i) && i !== item);
+  const fits = s => s >= target.start && s + item.duration <= target.end && busy.every(b => s + item.duration <= b.start || s >= b.start + b.duration);
+  let start = body.start;
+  if (start === undefined) {
+    start = [target.start, ...busy.map(b => b.start + b.duration)].sort((a, b) => a - b).find(fits);
+  }
+  if (start === undefined || !fits(start)) {
+    const free = [target.start, ...busy.map(b => b.start + b.duration)].filter(fits).slice(0, 6);
+    return {conflict: {status: 'edit_conflict', canApprove: false, routeRequests: 0, saved: false, issues: [{day: target.id, code: 'EDIT_SLOT_CONFLICT', blocking: true, message: 'لا يتسع النشاط في الوقت المحدد دون المساس بموعد قائم'}], alternativeSlots: free.map(s => ({start: s, latestStart: s}))}};
+  }
+  return {change: {kind: 'move', activityId: item.activityId, from, to: {dayId: target.id, start, duration: item.duration}, provenance: 'existing_activity'}, affected: [...new Set([day.id, target.id])]};
+}
+
+function template(next, tripId) {
+  return {
+    tripId, baseRevision: next.revision, fingerprint: `preview-${next.revision}`, canApprove: false,
+    days: next.days.map(d => ({
+      dayId: d.id, date: d.date, zone: d.zone,
+      stops: [{id: '$start', label: d.startPlace}, ...d.items.filter(isStop).map(i => ({id: i.id, label: i.place})), {id: '$end', label: d.endPlace}].map(s => ({...s, placeId: '', confirmed: false})),
+      legs: d.items.filter(i => i.kind === 'transition').map(t => ({transitionId: t.id, from: t.fromItemId, to: t.toItemId, departure: t.earliestDeparture, deadline: t.arrivalDeadline, mode: 'walk'})),
+    })),
+  };
+}
+
+function places(query, now = new Date()) {
+  const label = String(query?.query ?? '').split(' — ')[0].trim();
+  return {status: 'place_candidates', source: 'Google Maps', retrievedAt: now.toISOString(), places: [{placeId: 'preview-' + encodeURIComponent(label).replaceAll('%', '').slice(0, 60), name: `${label} (مثال للمعاينة)`, address: 'عنوان تجريبي — ليس مكانًا حقيقيًا', mapUrl: null}], note: 'نتائج مرشحة؛ يلزم اختيار الموقع المطابق.'};
+}
+
+function review(selection, tpl) {
+  if (selection?.fingerprint !== tpl.fingerprint) throw fail(422, 'ROUTE_SELECTION_MISMATCH', 'تغير');
+  if (selection.days.some(d => d.stops.some(s => !s.confirmed || !s.placeId))) throw fail(400, 'ROUTE_PLACE_CONFIRMATION_REQUIRED', 'أكد المحطات');
+  const legs = selection.days.flatMap(d => d.legs.map(l => {
+    const minutes = l.mode === 'transit' ? 12 : 8;
+    const arrival = Math.min(1440, l.departure + minutes);
+    return {dayId: d.dayId, transitionId: l.transitionId, mode: l.mode, status: 'provider_estimate_reviewed', departure: l.departure, arrival, deadline: l.deadline, durationMinutes: minutes, bufferMinutes: 5};
+  }));
+  const late = legs.find(l => l.arrival + l.bufferMinutes > l.deadline && l.departure !== l.deadline);
+  if (late) return {status: 'route_review_blocked', canApprove: false, requests: legs.length, legs, issues: [{dayId: late.dayId, transitionId: late.transitionId, code: 'ROUTE_ARRIVAL_CONFLICT'}]};
+  return {status: 'route_review_ready', canApprove: true, reviewId: `preview-review-${tpl.baseRevision}`, expiresAt: new Date(Date.now() + 600000).toISOString(), requests: legs.length, legs, note: 'مراجعة تجريبية في المعاينة؛ لا طلبات للمزود.'};
+}
+
+module.exports = {preview, apply, template, places, review, NOTE};

@@ -8,6 +8,7 @@ import TripsScreen from './screens/TripsScreen';
 import NowScreen from './screens/NowScreen';
 import AccountScreen from './screens/AccountScreen';
 import PrivacyScreen from './screens/PrivacyScreen';
+import EditFlow from './screens/EditFlow';
 import DayScreen from './screens/DayScreen';
 import ActivityScreen from './screens/ActivityScreen';
 import PreferenceEditor from './screens/PreferenceEditor';
@@ -22,6 +23,23 @@ const plm=require('./placement-model.cjs');
 const om=require('./offline-model.cjs');
 const wm=require('./wishlist-model.cjs');
 const pv=require('./privacy-model.cjs');
+
+const EDITS=new Set(['move','remove']);
+function editApi(source,tripId){
+ const proposal=pid=>`/trips/${tripId}/proposals/${pid}`;
+ return {
+  preview:body=>source.post(`/trips/${tripId}/edit-preview`,body),
+  template:pid=>source.get(`${proposal(pid)}/route-review`),
+  search:query=>source.post('/places/preview',query),
+  review:(pid,selection)=>source.post(`${proposal(pid)}/route-review`,selection),
+  approve:(pid,reviewId)=>source.post(`${proposal(pid)}/route-approve`,{reviewId}),
+ };
+}
+function editTarget(model,visit){
+ const day=model.days.find(d=>d.id===visit.dayId);
+ const item=day?.items.find(i=>i.id===visit.itemId);
+ return item?{activityId:item.activityId,title:item.title,dayId:day.id}:null;
+}
 
 export default function AppShell({source,today,name,onExit,sampleCandidate,offlineStore}){
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
@@ -160,6 +178,20 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
  const toggle=(id,value)=>{
   savePreference(id,value).catch(()=>setNote('تعذر حفظ التغيير.'));
  };
+ // Move/remove through a reviewed proposal (#35, #16); the trip reloads only after approval.
+ const [editFlow,setEditFlow]=useState(null);// {kind,activity}
+ const onActivityAction=a=>{
+  if(!EDITS.has(a.id)){soon(a.label);return}
+  if(offline){setNote(om.BLOCKED);return}
+  const activity=editTarget(program.model,program.visit);
+  if(activity)setEditFlow({kind:a.id,activity});
+ };
+ const finishEdit=message=>{
+  setEditFlow(null);
+  source.get(`/trips/${program.tripId}/model`)
+   .then(model=>{persist({models:{[program.tripId]:model}});setProgram(p=>p&&{...p,model,visit:null});setNote(message)})
+   .catch(()=>setNote(message+' أعد فتح البرنامج لرؤية التغيير.'));
+ };
  const [privacy,setPrivacy]=useState(null);// {summary,loading,busy,error}
  const openPrivacy=()=>{
   if(offline){setNote(om.BLOCKED);return}
@@ -214,8 +246,10 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
    {dest==='trips'&&program&&placing&&<AddActivitySheet view={plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
      onApprove={approvePlacement} onCancel={()=>setPlacing(null)}
      onWishlist={program.wishlist&&!wm.contains(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>}
-   {dest==='trips'&&program?.visit&&!placing&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})}
-     onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={a=>soon(a.label)} onError={setNote}/>}
+   {dest==='trips'&&program?.visit&&editFlow&&<EditFlow kind={editFlow.kind} activity={editFlow.activity} model={program.model} locality={program.title} api={editApi(source,program.tripId)}
+     onDone={finishEdit} onCancel={()=>setEditFlow(null)}/>}
+   {dest==='trips'&&program?.visit&&!placing&&!editFlow&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})}
+     onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={onActivityAction} onError={setNote}/>}
    {dest==='trips'&&program&&!program.visit&&!placing&&<DayScreen view={dm.dayProgramView({model:program.model,dayId:program.dayId,today})} tripTitle={program.title}
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={()=>openPlacement()}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}/>}

@@ -1,0 +1,13 @@
+{
+ "status": "route_review_blocked",
+ "canApprove": false,
+ "requests": 1,
+ "legs": [],
+ "issues": [
+  {
+   "dayId": "d1",
+   "transitionId": "transition:46ead8b9659da657aba5d22bab5899ee8310c49e209456d64102aea48fa6465d",
+   "code": "PROVIDER_ERROR"
+  }
+ ]
+}

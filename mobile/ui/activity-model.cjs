@@ -27,6 +27,15 @@ function offerView(o){
  };
 }
 
+// A confirmed booking is not moved or removed from here; changes go through the booking flow.
+// Pinned/protected items keep their time: the server refuses to move or remove them (#35).
+function actionsFor(item,confirmed){
+ if(item.completed||confirmed)return [];
+ const pin={id:'pin',label:item.fixed?'إلغاء التثبيت':'تثبيت'},alt={id:'alternatives',label:'بدائل'};
+ if(item.fixed||item.protected)return [alt,pin];
+ return [{id:'move',label:'نقل'},alt,pin,{id:'remove',label:'حذف'}];
+}
+
 function activityView({model,dayId,itemId,offers}){
  const dayIndex=(model?.days??[]).findIndex(d=>d.id===dayId);
  const day=model?.days?.[dayIndex];
@@ -52,8 +61,7 @@ function activityView({model,dayId,itemId,offers}){
    :{state:'none',title:'لا خيارات حجز مرتبطة بعد',note:'إن كان يحتاج حجزًا فاحجزه من مصدره، ثم أرسل التأكيد ليُربط هنا.'},
   sources,
   sourcesNote:sources.length?null:'لا مصادر مرتبطة بهذا العنصر؛ أُضيف يدويًا.',
-  // A confirmed booking is not moved or removed from here; changes go through the booking flow.
-  actions:item.completed||confirmed?[]:[{id:'move',label:'نقل'},{id:'alternatives',label:'بدائل'},{id:'pin',label:item.fixed?'إلغاء التثبيت':'تثبيت'},{id:'remove',label:'حذف'}],
+  actions:actionsFor(item,confirmed),
  };
 }
 module.exports={activityView,offerView};
