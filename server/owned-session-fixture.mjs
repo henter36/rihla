@@ -9,13 +9,13 @@ import {openOwnedStore} from './owned-store.mjs';
 import {openSessions} from './account-sessions.mjs';
 import {createServer} from './index.mjs';
 import {createSessionScope} from './session-scope.mjs';
-import {handleFixturePrivacy} from './privacy-fixture-http.mjs';
+import {handleFixturePrivacy,privacyCancelId} from './privacy-fixture-http.mjs';
 
 function reply(res,status,error){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
  res.end(JSON.stringify(error?{error}:{status:'revoked'}));
 }
-export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,generationResearcher}={}){
+export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-owned-session-')),accounts=new Map();
  let sessions,closed=false;
  function cleanup(){
@@ -28,7 +28,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
   const credentials=[];
   for(let i=0;i<2;i++){
    const id=randomUUID();sessions.provision(id);
-   const credential=sessions.issue(id),store=openOwnedStore(join(root,'trips.sqlite'),{ownerId:id});
+   const credential=sessions.issue(id),store=openOwnedStore(join(root,'trips.sqlite'),{ownerId:id,clock:privacyClock});
    try{
     // An internal credential is distinct from every user session.
     const internalToken=randomBytes(32).toString('hex');
@@ -57,7 +57,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
      sessions.revoke(token);return reply(res,200);
     }
     const preferences=path==='/me/preferences'&&['GET','PUT'].includes(req.method);
-    const privacy=path==='/me/privacy'&&req.method==='GET'||path==='/me/privacy/requests'&&req.method==='POST';
+    const privacy=path==='/me/privacy'&&req.method==='GET'||req.method==='POST'&&(path==='/me/privacy/requests'||privacyCancelId(path)!==null);
     if(privacy){return account.scope.run(token,()=>handleFixturePrivacy(req,res,account.scope,account.store))}
     if(!preferences&&!/^\/(?:trips|itineraries)(?:\/|$)/.test(path)){return reply(res,404,'NOT_FOUND')}
     // Route only by authenticated session. No client-supplied owner ID
