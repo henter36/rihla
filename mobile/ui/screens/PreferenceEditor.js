@@ -6,11 +6,11 @@ const {color:c,space,size,radius}=require('../tokens.cjs');
 
 function Choice({options,value,onChange}){
  return <View style={s.list} accessibilityRole="radiogroup">
-  {options.map(o=>{const on=o.value===value;return <Pressable key={o.value} accessibilityRole="radio" accessibilityState={{checked:on}} onPress={()=>onChange(o.value)} style={[s.option,on&&s.optionOn]}>
+  {options.map(o=>{const on=o.value===value;return <Pressable key={o.value} accessibilityRole="radio" accessibilityState={{checked:on}} aria-checked={on} onPress={()=>onChange(o.value)} style={[s.option,on&&s.optionOn]}>
    <View style={[s.dot,on&&s.dotOn]}/>
    <View style={{flex:1}}><Txt weight="semibold">{o.label}</Txt>{o.sub&&<Txt style={s.muted}>{o.sub}</Txt>}</View>
   </Pressable>})}
-  <Pressable accessibilityRole="radio" accessibilityState={{checked:value==null}} onPress={()=>onChange(null)} style={[s.option,value==null&&s.optionOn]}>
+  <Pressable accessibilityRole="radio" accessibilityState={{checked:value==null}} aria-checked={value==null} onPress={()=>onChange(null)} style={[s.option,value==null&&s.optionOn]}>
    <View style={[s.dot,value==null&&s.dotOn]}/><Txt>بلا تفضيل</Txt>
   </Pressable>
  </View>;
@@ -28,7 +28,7 @@ function Stepper({label,value,min,max,step=1,unit,onChange}){
 
 function Multi({options,value,onChange}){
  const set=new Set(value??[]);
- return <View style={s.chips}>{options.map(o=>{const on=set.has(o.value);return <Pressable key={o.value} accessibilityRole="checkbox" accessibilityState={{checked:on}}
+ return <View style={s.chips}>{options.map(o=>{const on=set.has(o.value);return <Pressable key={o.value} accessibilityRole="checkbox" accessibilityState={{checked:on}} aria-checked={on}
   onPress={()=>onChange(on?[...set].filter(v=>v!==o.value):[...set,o.value])} style={[s.chip,on&&s.chipOn]}><Txt weight={on?'semibold':'regular'} style={on&&{color:c.onHeader}}>{o.label}</Txt></Pressable>})}</View>;
 }
 
@@ -38,7 +38,7 @@ export default function PreferenceEditor({editor,value,onSave,onCancel,saving,er
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.head}>
    <Pressable accessibilityRole="button" accessibilityLabel="رجوع إلى حسابي" onPress={onCancel} style={s.back}><Txt style={{color:c.primary}}>→ حسابي</Txt></Pressable>
-   <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header">{editor.title}</Txt>
+   <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{editor.title}</Txt>
    <Txt style={s.muted}>{editor.hint}</Txt>
   </View>
   {error&&<Banner tone="danger" text={error}/>}

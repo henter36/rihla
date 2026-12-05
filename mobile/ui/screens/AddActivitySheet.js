@@ -5,7 +5,7 @@ import {Banner,Button,StatusPill,Txt} from '../components';
 const {color:c,space,size,radius}=require('../tokens.cjs');
 
 function Option({o,selected,onSelect}){
- return <Pressable accessibilityRole="radio" accessibilityState={{checked:selected}} onPress={()=>onSelect(o.id)} style={[s.option,selected&&s.optionOn]}>
+ return <Pressable accessibilityRole="radio" accessibilityState={{checked:selected}} aria-checked={selected} onPress={()=>onSelect(o.id)} style={[s.option,selected&&s.optionOn]}>
   <View style={s.optionTop}><Txt weight="bold" style={{flex:1}}>{o.when}</Txt>{o.badge&&<StatusPill label={o.badge} tone="success"/>}</View>
   {o.impact.map(l=><Txt key={l.text} style={[s.line,l.tone==='warn'&&{color:c.warnFg},l.tone==='danger'&&{color:c.dangerFg},l.tone==='success'&&{color:c.successFg}]}>• {l.text}</Txt>)}
   {o.reasons.map(r=><Txt key={r} style={s.reason}>{r}</Txt>)}
@@ -18,7 +18,7 @@ export default function AddActivitySheet({view,busy,error,onApprove,onCancel}){
   <View style={s.head}>
    <Pressable accessibilityRole="button" accessibilityLabel="رجوع إلى البرنامج" onPress={onCancel} style={s.back}><Txt style={{color:c.primary}}>→ البرنامج</Txt></Pressable>
    <Txt style={s.muted}>أين نضعه؟</Txt>
-   <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header">{view.title}</Txt>
+   <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{view.title}</Txt>
    {view.subtitle!==''&&<Txt style={s.muted}>{view.subtitle}</Txt>}
   </View>
   {error&&<Banner tone="danger" text={error}/>}

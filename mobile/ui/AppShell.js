@@ -122,9 +122,9 @@ export default function AppShell({source,today,name,onExit,sampleCandidate}){
  if(!data)return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/></SafeAreaView>;
  const phase=nav.phaseOf(data.focus);
  return <SafeAreaView style={s.safe}>
-  {(source.preview||onExit)&&<View style={s.preview}><Txt style={s.previewText}>{source.preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي'}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={onExit} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
-  {note!==''&&<View style={{padding:12}}><Banner tone="info" text={note}/></View>}
-  <View style={{flex:1}}>
+  {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{source.preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي'}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={onExit} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
+  <View style={{flex:1}} role="main">
+   {note!==''&&<View style={{padding:12}} role="status"><Banner tone="info" text={note}/></View>}
    {dest==='trips'&&program&&placing&&<AddActivitySheet view={plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
      onApprove={approvePlacement} onCancel={()=>setPlacing(null)}/>}
    {dest==='trips'&&program?.visit&&!placing&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})}
