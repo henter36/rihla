@@ -104,7 +104,10 @@ export default function EditFlow({kind,activity,model,locality,api,onDone,onCanc
  const call=(promise,then)=>{
   setBusy(true);setError('');
   promise.then(then).catch(e=>{
-   if(e.body?.status==='route_review_blocked'){setReview(em.reviewView(e.body,route?.template));setStep('review');return}
+   if(e.body?.status==='route_review_blocked'){
+    const view=em.reviewView(e.body,route?.template);
+    setReview(view);setRoute(r=>r&&em.dropObsolete(r,view.obsolete));setStep('review');return;
+   }
    setError(em.editError(e));
   }).finally(()=>setBusy(false));
  };
