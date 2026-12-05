@@ -8,7 +8,7 @@ import h from '../mobile/generation-form.cjs';
 test('current responses no longer reference Unverified; proposed operations remain proposed',()=>{
  const y=readFileSync(new URL('../contracts/openapi.yaml',import.meta.url),'utf8');let response=false,proposed=0;
  for(const line of y.split('\n')){
-  if(/^    (get|post|put|patch|delete):/.test(line)||/^\S/.test(line))response=false;
+  if(/^ {4}(get|post|put|patch|delete):/.test(line)||/^\S/.test(line))response=false;
   if(line==='      responses:')response=true;
   if(line==='      x-status: "proposed"')proposed++;
   if(response)assert.ok(!line.includes('/Unverified'),'unverified response');
