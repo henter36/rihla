@@ -1,0 +1,33 @@
+{
+  "tripId": "trip-ist",
+  "baseRevision": 2,
+  "options": [
+    {
+      "optionId": "opt-1",
+      "rank": 1,
+      "dayId": "d3",
+      "start": 960,
+      "end": 1020,
+      "impact": {"moved": [], "removed": [], "walkDeltaKm": 0.8, "feasibilityDelta": 0},
+      "reasons": [
+        {"code": "opening_window", "text": "مفتوح في هذا الوقت حسب المصدر المتحقق"},
+        {"code": "near_route", "text": "قريب من البازار الكبير؛ لا يغيّر بقية اليوم"}
+      ]
+    },
+    {
+      "optionId": "opt-2",
+      "rank": 2,
+      "dayId": "d2",
+      "start": 660,
+      "end": 720,
+      "impact": {
+        "moved": [{"activityId": "a-lunch", "title": "غداء", "fromStart": 720, "toStart": 750}],
+        "removed": [],
+        "walkDeltaKm": 1.4,
+        "feasibilityDelta": -6
+      },
+      "reasons": [{"code": "shift_meal", "text": "يؤخر الغداء 30 دقيقة"}]
+    }
+  ],
+  "infeasible": null
+}

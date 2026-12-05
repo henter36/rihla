@@ -13,7 +13,8 @@ test('current responses no longer reference Unverified; proposed operations rema
   if(line==='      x-status: "proposed"')proposed++;
   if(response)assert.ok(!line.includes('/Unverified'),'unverified response');
  }
- assert.equal(proposed,5);
+ // 5 reviewed in 0.3.0 + placement-options/propose proposed for C8 (#67, #74).
+ assert.equal(proposed,7);
  assert.throws(()=>assertSchema('TripModel',{schemaVersion:1,days:[]}));
  assert.throws(()=>assertSchema('RouteReviewReady',{status:'route_review_blocked',canApprove:false}));
 });

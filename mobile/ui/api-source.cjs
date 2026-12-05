@@ -59,7 +59,7 @@ function createApiSource({base, token, fetcher = globalThis.fetch, timeoutMs = 1
     if (!response.ok) throw httpError(response.status, data);
     return data;
   }
-  return {preview: false, get: path => call('GET', path), put: (path, body) => call('PUT', path, body)};
+  return {preview: false, get: path => call('GET', path), put: (path, body) => call('PUT', path, body), post: (path, body) => call('POST', path, body)};
 }
 
 module.exports = {createApiSource, localToday};
