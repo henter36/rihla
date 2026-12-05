@@ -65,12 +65,13 @@ export function openStore(path){
    if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
    return write(makeTripRecord(t,r.notes),rev);
   },
-  saveRouteReviewed:(t,rev,choices)=>{
+  saveRouteReviewed:(t,rev,choices,proposalId,affected)=>{
    const r=getRecord(t.id);
    if(!r||r.trip.revision!==rev||t.revision!==rev+1){
     return false;
    }
-   return write(makeTripRecord(t,r.notes,choices),rev);
+   const retained=affected===undefined?[]:(r.transportChoices??[]).filter(c=>!affected.includes(c.dayId));
+   return write(makeTripRecord(t,r.notes,[...retained,...choices]),rev);
   },
   saveActiveReviewed:(t,rev,dayId,choices)=>{
    const r=getRecord(t.id);if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
