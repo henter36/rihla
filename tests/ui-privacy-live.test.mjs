@@ -33,6 +33,15 @@ test('live: privacy summary, request receipt and duplicate refusal render as the
     return true;
   });
 
+  // #134/#148: the delete request is scheduled 7 days ahead and can be cancelled from the screen.
+  const scheduled = after.requests.find(r => r.title === 'حذف بياناتي');
+  assert.match(scheduled.schedule, /^يُنفذ تلقائيًا في .+، ويمكنك إلغاؤه قبل ذلك\.$/);
+  assert.equal(scheduled.canCancel, true);
+  const cancelled = pv.privacyView(await src.post(`/me/privacy/requests/${encodeURIComponent(scheduled.id)}/cancel`, {confirm: true}));
+  const gone = cancelled.requests.find(r => r.id === scheduled.id);
+  assert.deepEqual([gone.status.label, gone.canCancel, gone.schedule, cancelled.canDelete], ['أُلغي', false, null, true]);
+  await assert.rejects(src.post(`/me/privacy/requests/${encodeURIComponent(scheduled.id)}/cancel`, {confirm: true}), e => e.status === 409);
+
   // Another account sees none of it.
   const other = pv.privacyView(await api.createApiSource({base, token: b.token}).get('/me/privacy'));
   assert.equal(other.requests.length, 0);
