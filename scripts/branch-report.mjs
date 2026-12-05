@@ -17,7 +17,7 @@ const lines = [];
 const out = s => lines.push(s);
 
 // Rules whose findings fail Reliability/Security ratings on SonarCloud.
-const GATE_RULES = new Set(['sonarjs/no-unenclosed-multiline-block', 'sonarjs/no-os-command-from-path', 'sonarjs/slow-regex', 'sonarjs/no-ignored-exceptions', 'sonarjs/no-misused-promises', 'sonarjs/no-identical-expressions', 'sonarjs/no-all-duplicated-branches', 'sonarjs/no-element-overwrite', 'sonarjs/no-use-of-empty-return-value', 'sonarjs/no-collection-size-mischeck', 'sonarjs/no-redundant-assignments', 'sonarjs/no-gratuitous-expressions']);
+const GATE_RULES = new Set(['sonarjs/reduce-initial-value', 'sonarjs/no-alphabetical-sort', 'sonarjs/no-array-delete', 'sonarjs/no-in-misuse', 'sonarjs/no-misleading-array-reverse', 'sonarjs/no-incorrect-string-concat', 'sonarjs/no-try-promise', 'sonarjs/no-for-in-iterable', 'sonarjs/void-use', 'sonarjs/argument-type', 'sonarjs/operation-returning-nan', 'sonarjs/no-associative-arrays', 'sonarjs/no-unthrown-error', 'sonarjs/no-ignored-return', 'sonarjs/non-existent-operator', 'sonarjs/no-same-argument-assert', 'sonarjs/no-inverted-boolean-check', 'sonarjs/no-unenclosed-multiline-block', 'sonarjs/no-os-command-from-path', 'sonarjs/slow-regex', 'sonarjs/no-ignored-exceptions', 'sonarjs/no-misused-promises', 'sonarjs/no-identical-expressions', 'sonarjs/no-all-duplicated-branches', 'sonarjs/no-element-overwrite', 'sonarjs/no-use-of-empty-return-value', 'sonarjs/no-collection-size-mischeck', 'sonarjs/no-redundant-assignments', 'sonarjs/no-gratuitous-expressions']);
 
 function testSection() {
   const r = run(process.execPath, [npmCli, 'test'], {env: {...process.env, NO_COLOR: '1'}});
