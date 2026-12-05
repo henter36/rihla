@@ -1,19 +1,12 @@
 // نقل نشاط أو حذفه عبر اقتراح ومراجعة الانتقالات — issues #35 و#16.
 // Nothing changes in the trip until the reviewed proposal is approved (route-approve).
 import React,{useState} from 'react';
-import {Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
+import {Pressable,ScrollView,StyleSheet,View} from 'react-native';
 import {Banner,Button,Card,SectionHeader,Txt} from '../components';
+import {Radio,StopSearch} from '../PlaceSearch';
 const em=require('../edit-model.cjs');
-const places=require('../../place-selection.cjs');
 const f=require('../format.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
-
-function Radio({options,value,onChange,label}){
- return <View style={s.radios} accessibilityRole="radiogroup" accessibilityLabel={label}>
-  {options.map(o=>{const on=o.value===value;return <Pressable key={o.value} accessibilityRole="radio" accessibilityState={{checked:on}} aria-checked={on} onPress={()=>onChange(o.value)} style={[s.radio,on&&s.radioOn]}>
-   <Txt weight={on?'semibold':'regular'} style={{color:on?c.primary:c.text,textAlign:'center'}}>{o.label}</Txt></Pressable>})}
- </View>;
-}
 
 function ChooseDay({model,value,onChange}){
  const options=model.days.map((d,i)=>({value:d.id,label:`اليوم ${i+1} · ${f.shortDate(d.date)}`}));
@@ -38,29 +31,6 @@ function Impact({view,onAlternative}){
   {view.issues.map(i=><Banner key={i.text} tone={i.blocking?'danger':'warn'} text={i.text}/>)}
   <Txt style={s.caption}>{view.note}</Txt>
  </Card>;
-}
-
-function StopSearch({label,locality,search,onPick}){
- const [name,setName]=useState(label),[city,setCity]=useState(locality??''),[found,setFound]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const run=()=>{
-  let query;
-  try{query=places.placeQuery(name,city)}catch(e){setError(e.message);return}
-  setBusy(true);setError('');setFound(null);
-  search(query).then(r=>setFound(places.candidates(r))).catch(e=>setError(e.message||'تعذر البحث')).finally(()=>setBusy(false));
- };
- const pick=p=>{
-  try{onPick(places.selectPlace(found,p.placeId),p.name)}catch(e){setError(e.message);setFound(null)}
- };
- return <View style={s.search}>
-  <TextInput accessibilityLabel="اسم المكان" value={name} onChangeText={setName} style={s.input}/>
-  <TextInput accessibilityLabel="المدينة والدولة" placeholder="المدينة والدولة" value={city} onChangeText={setCity} style={s.input}/>
-  <Button variant="outline" title={busy?'جارٍ البحث…':'ابحث'} disabled={busy} onPress={run}/>
-  {error!==''&&<Banner tone="danger" text={error}/>}
-  {found?.places.length===0&&<Txt style={s.muted}>لا نتائج؛ غيّر الاسم أو المدينة.</Txt>}
-  {found?.places.map(p=><Pressable key={p.placeId} accessibilityRole="button" accessibilityLabel={`اختر ${p.name}`} onPress={()=>pick(p)} style={s.result}>
-   <Txt weight="semibold">{p.name}</Txt>{p.address&&<Txt style={s.caption}>{p.address}</Txt>}
-  </Pressable>)}
- </View>;
 }
 
 function RouteStep({view,locality,search,open,onOpen,onPick,onMode}){
@@ -164,11 +134,5 @@ const s=StyleSheet.create({
  line:{flexDirection:'row-reverse',alignItems:'center',gap:8},
  stop:{gap:6,paddingVertical:6,borderBottomWidth:1,borderBottomColor:c.border},
  leg:{gap:4,paddingVertical:6},
- radios:{flexDirection:'row-reverse',flexWrap:'wrap',gap:8},
- radio:{minHeight:44,paddingHorizontal:14,justifyContent:'center',borderRadius:12,borderWidth:1,borderColor:c.border,backgroundColor:c.surface},
- radioOn:{borderColor:c.primary,backgroundColor:c.primarySoft},
- search:{gap:8,padding:10,borderRadius:12,backgroundColor:c.bg},
- input:{minHeight:44,borderWidth:1,borderColor:c.border,borderRadius:10,paddingHorizontal:12,textAlign:'right',backgroundColor:c.surface,fontSize:size.md},
- result:{minHeight:44,padding:10,borderRadius:10,borderWidth:1,borderColor:c.border,backgroundColor:c.surface,gap:2},
  muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs+1},
 });
