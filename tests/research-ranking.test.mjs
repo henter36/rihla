@@ -46,3 +46,14 @@ test('allocator uses source relevance and variety under capacity while preservin
  const restricted=[structuredClone(day)];scheduleFlexibleCards(cards,restricted,{policy:activityPolicy(cards,{maxDailyActivities:1,excludedActivityIds:['a']})});
  assert.equal(restricted[0].activities.length,1);assert.notEqual(restricted[0].activities[0].id,'a');
 });
+
+test('explicit excluded dates and conflicted review dates cannot be ranked into a slot',()=>{
+ const cards=[card('a','Museum'),card('b','Park'),card('c','Market')];
+ cards[0].calendar.excludedDates=[date];
+ cards[1].sourceReview={conflicts:[date]};
+ const ds=[structuredClone(day)];
+ const r=scheduleFlexibleCards(cards,ds,{policy:activityPolicy(cards,{interests:['culture','nature']})});
+ assert.deepEqual(ds[0].activities.map(a=>a.id),['c']);
+ assert.equal(r.withheld.length,2);
+ assert.ok(r.withheld.every(x=>x.reason==='DATE_EXCLUDED_OR_CONFLICTING'));
+});
