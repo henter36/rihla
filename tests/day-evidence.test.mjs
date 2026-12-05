@@ -4,6 +4,7 @@ import {projectTrip} from '../server/trip-model.mjs';
 import {openStore} from '../server/store.mjs';
 import {createServer} from '../server/index.mjs';
 import {once} from 'node:events';
+import {localInstant} from '../server/research-transport.mjs';
 import {assertSchema} from './contract-response-check.mjs';
 const d={id:'d1',date:'2027-01-03',zone:'Europe/Madrid',start:540,end:1080,startPlace:'Base',endPlace:'Base',mode:'walk',activities:[{id:'a',title:'Museum',place:'Museum',start:600,duration:30},{id:'b',title:'Train',place:'Station',start:720,duration:30,fixed:true,bookingKey:'["test","ref"]',bookingEvidence:'user'}]};
 test('booking confirmation and unknown visits remain distinct; route is estimate only',()=>{
@@ -50,7 +51,7 @@ function routeFixture(trip,now){
  const model=projectTrip(trip);
  return model.days.flatMap(day=>day.items.filter(i=>i.kind==='transition').map(i=>({
   tripId:trip.id,revision:trip.revision,dayId:day.id,date:day.date,zone:day.zone,transitionId:i.id,from:i.from,to:i.to,mode:i.mode,
-  departure:i.earliestDeparture,deadline:i.arrivalDeadline,departureTime:new Date(now+86400000+i.earliestDeparture*60000).toISOString(),
+  departure:i.earliestDeparture,deadline:i.arrivalDeadline,departureTime:localInstant(day.date,i.earliestDeparture,day.zone),
   minutes:10,arrival:i.earliestDeparture+15,walkMeters:100,evidence:'provider',checkedAt:new Date(now).toISOString(),expiresAt:new Date(now+600000).toISOString()
  })));
 }

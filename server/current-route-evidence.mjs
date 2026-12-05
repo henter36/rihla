@@ -1,6 +1,7 @@
 // Request-local, trusted route observations only. Do not persist or reuse
 // provider response content. A score measures schedule margins and transfer
 // walking against an explicit budget, not overall safety or opening hours.
+import {localInstant} from './research-transport.mjs';
 export const FEASIBILITY_POLICY=Object.freeze({maxAgeMs:600000,targetMarginMinutes:10});
 const integer=(x,a,b)=>Number.isSafeInteger(x)&&x>=a&&x<=b;
 const time=x=>typeof x==='string'&&Number.isFinite(Date.parse(x));
@@ -12,6 +13,9 @@ function current(r,trip,day,item,now){
  if(at>now||end<=now||end-at>FEASIBILITY_POLICY.maxAgeMs){return false}
  // Departure must still be in the future; no historical or active-origin claims.
  if(!time(r.departureTime)||Date.parse(r.departureTime)<=now){return false}
+ try{
+  if(Date.parse(r.departureTime)!==Date.parse(localInstant(day.date,r.departure,day.zone))){return false}
+ }catch{return false}
  return integer(r.minutes,0,1440)&&integer(r.arrival,r.departure,1440)&&r.arrival>=r.departure+r.minutes&&integer(r.walkMeters,0,1000000);
 }
 function projectLeg(item,day,trip,records,now){
