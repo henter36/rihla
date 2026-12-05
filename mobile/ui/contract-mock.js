@@ -8,9 +8,12 @@ const examples={
  '/me/booking-inbox':require('../../contracts/examples/proposed/booking-inbox.json'),
  // current endpoint; example generated from the real server (see contracts/examples/current)
  '/trips/trip-ist/activities/a-cistern/offers':require('../../contracts/examples/proposed/activity-offers.json'),
+ '/trips/trip-ist/placement-options':require('../../contracts/examples/proposed/placement-options.json'),
  '/trips/trip-ist/model':require('../../contracts/examples/current/trip-model.json'),
 };
 export const PREVIEW_TODAY='2026-12-04';
+// Sample candidate for the add-activity preview (discovery supplies real ones later).
+export const PREVIEW_CANDIDATE={candidateId:null,title:'متحف الألعاب',place:'متحف الألعاب',duration:60,openingWindows:[]};
 export function createContractMock(){
  let prefs={...examples['/me/preferences']};
  return {
@@ -19,6 +22,14 @@ export function createContractMock(){
    if(path==='/me/preferences')return prefs;
    if(!(path in examples))throw Object.assign(new Error('لا مثال لهذه النقطة في العقد'),{status:404});
    return JSON.parse(JSON.stringify(examples[path]));
+  },
+  async post(path,body){
+   if(path==='/trips/trip-ist/placement-options'){
+    if(!body?.candidate?.title)throw Object.assign(new Error('بيانات غير صالحة'),{status:400});
+    return JSON.parse(JSON.stringify(examples[path]));
+   }
+   if(/^\/trips\/trip-ist\/placement-options\/[^/]+\/propose$/.test(path))return {id:'preview-proposal',baseRevision:body?.baseRevision??0,next:null,issues:[]};
+   throw Object.assign(new Error('غير مدعوم في المعاينة'),{status:404});
   },
   async put(path,body){
    if(path!=='/me/preferences')throw Object.assign(new Error('غير مدعوم في المعاينة'),{status:405});
