@@ -34,10 +34,13 @@ export default function AppShell({source,today,name,onExit}){
    setError('');
    const trips=await source.get('/me/trips');
    const focus=nav.focusTrip(trips.trips);
+   // Preferences and booking inbox are still 'proposed' on the live server (C5 #64, inbox deferred):
+   // a 404/405 there must not block Trips and Now.
+   const optional=path=>source.get(path).catch(e=>{if(e.status===404||e.status===405)return null;throw e});
    const [actions,now,preferences,inbox]=await Promise.all([
     focus?source.get(`/trips/${focus.id}/actions`):null,
     focus?source.get(`/trips/${focus.id}/now`):{phase:'none'},
-    source.get('/me/preferences'),source.get('/me/booking-inbox'),
+    optional('/me/preferences'),optional('/me/booking-inbox'),
    ]);
    setData({trips,actions,now,preferences,inbox,focus});
    setDest(d=>d??nav.initialDestination(nav.phaseOf(focus)));
@@ -52,6 +55,7 @@ export default function AppShell({source,today,name,onExit}){
  },[data,today]);
 
  const toggle=async(id,value)=>{
+  if(!data.preferences){setNote('تفضيلات السفر غير متاحة من الخادم بعد.');return}
   try{const next=await source.put('/me/preferences',{...data.preferences,[id]:value});setData(d=>({...d,preferences:next}))}
   catch(e){setError(e.status===409?'تغيّرت التفضيلات من جهاز آخر؛ حدّثنا الصفحة.':e.message);load()}
  };
@@ -61,7 +65,7 @@ export default function AppShell({source,today,name,onExit}){
  if(!data)return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/></SafeAreaView>;
  const phase=nav.phaseOf(data.focus);
  return <SafeAreaView style={s.safe}>
-  {source.preview&&<View style={s.preview}><Txt style={s.previewText}>معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية</Txt>{onExit&&<Txt accessibilityRole="button" onPress={onExit} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
+  {(source.preview||onExit)&&<View style={s.preview}><Txt style={s.previewText}>{source.preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي'}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={onExit} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
   {note!==''&&<View style={{padding:12}}><Banner tone="info" text={note}/></View>}
   <View style={{flex:1}}>
    {dest==='trips'&&program?.visit&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})}

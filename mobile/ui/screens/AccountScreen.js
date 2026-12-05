@@ -25,6 +25,7 @@ export default function AccountScreen({view,name,onCopyAddress,onToggle,onOpen,e
    </>:<Txt style={s.muted}>{view.inbox.message}</Txt>}
   </Card>}
 
+  {view.available===false&&<Banner tone="info" text="تفضيلات السفر غير متاحة من الخادم بعد؛ القيم أدناه افتراضية."/>}
   <View style={s.group}>
    <View style={s.groupHead}><Txt weight="bold" style={s.h2}>تفضيلات السفر</Txt><Txt style={s.muted}>تُطبّق على كل برنامج جديد، ويمكن تغييرها لكل رحلة</Txt></View>
    {view.preferences.map(p=><ListRow key={p.id} label={p.label} value={p.value} onPress={()=>onOpen?.(p.id)}/>)}
