@@ -46,9 +46,24 @@ function contractSection() {
   return r.status === 0;
 }
 
+function changedLines(files) {
+  const map = new Map();
+  for (const file of files) {
+    const diff = run(git, ['diff', '-U0', `${args.base}...${args.head}`, '--', file]).stdout;
+    const lines = new Set();
+    for (const m of diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
+      const start = Number(m[1]);
+      const count = m[2] === undefined ? 1 : Number(m[2]);
+      for (let i = 0; i < count; i++) lines.add(start + i);
+    }
+    map.set(file, lines);
+  }
+  return map;
+}
+
 function sonarSection() {
   const changed = run(git, ['diff', '--name-only', '--diff-filter=AM', `${args.base}...${args.head}`]).stdout.split('\n').filter(f => /\.(m?js|cjs)$/.test(f));
-  out('### قواعد SonarJS على الملفات المتغيرة');
+  out('### قواعد SonarJS على الأسطر المتغيرة');
   if (!changed.length) { out('لا ملفات JavaScript متغيرة.'); return true; }
   const eslint = process.env.SONAR_ESLINT_BIN;
   const config = process.env.SONAR_ESLINT_CONFIG;
@@ -62,7 +77,11 @@ function sonarSection() {
     out('تعذر تشغيل الفحص: `' + reason.trim().slice(0, 200) + '`');
     return false;
   }
-  const findings = results.flatMap(f => f.messages.map(m => ({file: f.filePath.replace(process.cwd() + '/', ''), line: m.line, rule: m.ruleId ?? 'parse-error', msg: m.message})));
+  // Like SonarCloud's "new code": only findings on lines this branch added or changed.
+  const touched = changedLines(changed);
+  const findings = results
+    .flatMap(f => f.messages.map(m => ({file: f.filePath.replace(process.cwd() + '/', ''), line: m.line, rule: m.ruleId ?? 'parse-error', msg: m.message})))
+    .filter(f => f.rule === 'parse-error' || touched.get(f.file)?.has(f.line));
   const gate = findings.filter(f => GATE_RULES.has(f.rule));
   const other = findings.filter(f => !GATE_RULES.has(f.rule));
   out(`${gate.length ? '❌' : '✅'} ${gate.length} ملاحظة موثوقية/أمان (تُسقط فحص SonarCloud) · ${other.length} ملاحظة صيانة (قد تخفض تقييم الصيانة على الشيفرة الجديدة).`);
