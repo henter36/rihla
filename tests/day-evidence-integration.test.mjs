@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {openStore} from '../server/store.mjs';
 import {openFixturePublicIndex} from '../server/public-index.mjs';
 import {createLibraryOfferRegistry} from '../server/partner-offers.mjs';
@@ -47,9 +50,10 @@ async function read(base,token,path,operation){
 }
 test('C4: reviewed library match, organizer evidence and current transfers compose without changing the trip',async t=>{
  let now=initial;
- const db=openFixturePublicIndex(':memory:',policy,{clock:()=>now});
+ const dir=mkdtempSync(join(tmpdir(),'rihla-c4-integration-'));
+ const db=openFixturePublicIndex(join(dir,'index.sqlite'),policy,{clock:()=>now});
  const store=openStore(':memory:');
- t.after(()=>db.close());
+ t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true})});
  t.after(()=>store.close());
  store.create(trip);
  const itemId=db.importBatch({version:1,venues:[{policyId:'fixture',sourceKey:'gallery',destination:'City',name:'Gallery',aliases:[],city:'City',country:'ES',sourceUrl:'https://example.org/culture/gallery',checkedAt:new Date(now).toISOString()}],sessions:[]}).venues[0];
