@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 export const USAGE_ZONE='Asia/Riyadh';
 const defaultPath=fileURLToPath(new URL('../.rihla-research/provider-usage.sqlite',import.meta.url));
 const definitions=Object.freeze({
- places:{fixed:100,env:'RIHLA_PLACES_DAILY_LIMIT',operations:['text_search']},
+ places:{fixed:100,env:'RIHLA_PLACES_DAILY_LIMIT',operations:['text_search','check_place_id']},
  routes:{fixed:200,env:'RIHLA_ROUTES_DAILY_LIMIT',operations:['compute_route']},
  openai:{fixed:null,env:'RIHLA_OPENAI_DAILY_LIMIT',operations:['discovery','review','supplement','extraction']},
  weather:{fixed:null,env:'RIHLA_WEATHER_DAILY_LIMIT',operations:['hourly_forecast']}
