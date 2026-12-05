@@ -33,7 +33,9 @@ export function initializePrivacyRequests(db){
 }
 function view(row,at){
  const base={id:row.id,kind:row.kind,status:row.status,createdAt:new Date(row.created_at).toISOString(),updatedAt:new Date(row.updated_at).toISOString(),note:null};
- if(row.kind!=='delete'){return base}
+ if(row.kind!=='delete'){
+  return row.status==='completed'?{...base,downloadUntil:new Date(row.updated_at+PRIVACY_GRACE_MS).toISOString()}:base;
+ }
  const scheduled=['received','in_progress'].includes(row.status);
  const deadline=row.created_at+PRIVACY_GRACE_MS;
  return {...base,executeAfter:scheduled?new Date(deadline).toISOString():null,canCancel:row.status==='received'&&at>=row.created_at&&at<deadline};
