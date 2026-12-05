@@ -4,7 +4,7 @@ import {ScrollView,StyleSheet,View} from 'react-native';
 import {Banner,Button,Card,ListRow,ToggleRow,Txt} from '../components';
 const {color:c,radius,space,size}=require('../tokens.cjs');
 
-export default function AccountScreen({view,name,onCopyAddress,onToggle,onOpen,error}){
+export default function AccountScreen({view,name,onCopyAddress,onToggle,onOpen,error,offlineInfo,onOfflineToggle}){
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.profile}>
    <View style={s.avatar}><Txt weight="bold" style={{color:c.onHeader,fontSize:22,textAlign:'center'}}>{(name??'؟').slice(0,1)}</Txt></View>
@@ -33,6 +33,10 @@ export default function AccountScreen({view,name,onCopyAddress,onToggle,onOpen,e
    <ListRow label="أماكن لا أريدها" value={String(view.excluded)} onPress={()=>onOpen?.('excluded')}/>
   </View>
 
+  {offlineInfo?.available&&<View style={s.group}>
+   <View style={s.groupHead}><Txt weight="bold" style={s.h2}>القراءة دون اتصال</Txt><Txt style={s.muted}>نسخة من آخر برنامج معتمد وأقل تفاصيل الحجوزات، على هذا الجهاز فقط. لا جوازات ولا مرفقات.</Txt></View>
+   <ToggleRow label="احفظ نسخة للعمل دون اتصال" hint={offlineInfo.freshness??(offlineInfo.optedIn?'تُحدَّث عند كل اتصال':'غير مفعّل')} value={offlineInfo.optedIn} onValueChange={onOfflineToggle}/>
+  </View>}
   <View style={s.group}>
    <View style={s.groupHead}><Txt weight="bold" style={s.h2}>المسافرون والمستندات</Txt></View>
    <ListRow label="المرافقون" value="مشاركة البرنامج" onPress={()=>onOpen?.('companions')}/>
