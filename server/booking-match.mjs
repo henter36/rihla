@@ -20,3 +20,11 @@ export function matchBookingActivities(trip,service){
   if(!day||day.activeResume||day.activities.some(a=>a.completed))return [];
   return day.activities.map(a=>candidate(a,service)).filter(Boolean).sort((a,b)=>b.confidence-a.confidence||order(a.activityId,b.activityId));
 }
+
+// Count only recorded, explicitly accepted links. The total required number
+// of confirmations is not measured until an authoritative inbox exists.
+export function bookingLinkProgress(history=[]){
+  const latest=[...new Map(history.map(h=>[h.bookingKey,h])).values()];
+  if(!latest.some(h=>typeof h.linkedActivity==='boolean'))return {done:null,total:null};
+  return {done:latest.filter(h=>h.status==='confirmed'&&h.linkedActivity===true).length,total:null};
+}
