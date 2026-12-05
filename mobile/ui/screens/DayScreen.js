@@ -4,7 +4,7 @@ import {Pressable,ScrollView,StyleSheet,View} from 'react-native';
 import {Banner,Button,Card,DayChips,LegRow,NoteRow,SectionHeader,Txt,VisitCard} from '../components';
 const {color:c,space,size}=require('../tokens.cjs');
 
-export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onRemoveWish}){
+export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,onAddOwn,wishlist,onFindTime,onRemoveWish}){
  return <View style={{flex:1}}>
   <View style={s.header}>
    <View style={s.headRow}>
@@ -25,6 +25,7 @@ export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit
      {view.items.map(i=>i.type==='visit'?<VisitCard key={i.id} item={i} onPress={onOpenVisit}/>:i.type==='leg'?<LegRow key={i.id} item={i}/>:<NoteRow key={i.id} item={i}/>)}
     </View>
     <Pressable accessibilityRole="button" onPress={onAdd} style={s.add}><Txt weight="semibold" style={{color:c.primary,textAlign:'center'}}>+ أضف نشاطًا لهذا اليوم</Txt></Pressable>
+    {onAddOwn&&<Button variant="quiet" title="أو أضف نشاطًا تعرفه بنفسك" accessibilityHint="حدث أو مكان ليس في نتائج رِحلة؛ نعرض أثره قبل الإضافة" onPress={onAddOwn}/>}
     {wishlist&&<View style={s.wish}>
      <SectionHeader title="قائمة الرغبات" count={wishlist.count||null}/>
      {wishlist.count===0&&<Txt style={{color:c.muted,fontSize:size.sm}}>{wishlist.empty}</Txt>}

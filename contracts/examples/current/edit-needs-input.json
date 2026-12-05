@@ -1,0 +1,17 @@
+{
+ "status": "edit_needs_input",
+ "missing": [
+  "PLACE_REQUIRED",
+  "DURATION_REQUIRED"
+ ],
+ "privateCandidate": {
+  "title": "Sunset walk",
+  "place": null,
+  "duration": null,
+  "dayId": "d1",
+  "provenance": "user_added"
+ },
+ "canApprove": false,
+ "routeRequests": 0,
+ "saved": false
+}

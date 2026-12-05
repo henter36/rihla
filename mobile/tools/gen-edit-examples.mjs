@@ -53,6 +53,8 @@ try{
  save('edit-conflict.json',await req(root+'/edit-preview',{kind:'move',baseRevision:saved.trip.revision,activityId:'park',dayId:'d1',start:960}));
  const move=await req(root+'/edit-preview',{kind:'move',baseRevision:saved.trip.revision,activityId:'park',dayId:'d1',start:630},201);
  save('edit-move.json',move);
+ save('edit-add.json',await req(root+'/edit-preview',{kind:'add',baseRevision:saved.trip.revision,dayId:'d1',title:'Sunset walk',place:'fixture-viewpoint',duration:45},201));
+ save('edit-needs-input.json',await req(root+'/edit-preview',{kind:'add',baseRevision:saved.trip.revision,dayId:'d1',title:'Sunset walk'}));
  const remove=await req(root+'/edit-preview',{kind:'remove',baseRevision:saved.trip.revision,activityId:'culture'},201);
  save('edit-remove.json',remove);
  const ep=root+'/proposals/'+remove.id;

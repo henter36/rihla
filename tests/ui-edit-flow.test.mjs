@@ -61,6 +61,8 @@ test('review results: ready lists legs; blocked explains in Arabic', () => {
   const blocked = em.reviewView(ex('edit-route-blocked'), null);
   assert.equal(blocked.state, 'blocked');
   assert.match(blocked.issues[0], /المزود/);
+  const namedLeg = em.reviewView(ex('edit-route-blocked'), ex('edit-route-template'));
+  assert.match(namedLeg.issues[0], /\(fixture-base ← fixture-park\)$/, 'the blocked leg is named');
   assert.match(em.editError({code: 'EDIT_PROTECTED_ACTIVITY'}), /مثبّت/);
   assert.match(em.editError({offline: true}), /لا اتصال/);
   assert.equal(em.editError({message: 'رسالة الخادم'}), 'رسالة الخادم');
@@ -132,4 +134,32 @@ test('preview remembers only IDs from an approved review, by stop', () => {
   assertSchema('RouteReviewTemplate', again);
   assert.equal(again.days[1].stops[0].savedPlaceId, 'hotel-id');
   assert.equal(again.days[1].stops.at(-1).savedPlaceId, null, 'same hotel name at day end is a different stop');
+});
+
+test('own activity (#35): request never guesses; needs-input, preview and conflict from the real server', () => {
+  assert.deepEqual(em.addRequest({revision: 2}, 'd1', {title: ' عرض موسيقي ', place: 'الساحة', duration: 45, at: '18:30'}),
+    {kind: 'add', baseRevision: 2, dayId: 'd1', title: 'عرض موسيقي', place: 'الساحة', duration: 45, start: 1110});
+  assert.deepEqual(em.addRequest({revision: 2}, 'd1', {title: 'عرض', place: '', duration: null, at: ''}),
+    {kind: 'add', baseRevision: 2, dayId: 'd1', title: 'عرض'}, 'unknown place and duration are left out, not invented');
+  assert.throws(() => em.addRequest({revision: 2}, 'd1', {title: '  '}), /اسم النشاط/);
+  assert.throws(() => em.addRequest({revision: 2}, 'd1', {title: 'x', at: '6pm'}), /16:30/);
+  assertSchema('PrivateEditResult', ex('edit-add'));
+  assertSchema('PrivateEditResult', ex('edit-needs-input'));
+  assert.equal(em.impactView(ex('edit-add'), {days: []}).lines[0], 'يُضاف «Sunset walk» في اليوم 1 · 09:00');
+  assert.match(em.impactView(ex('edit-needs-input'), null).text, /دون المكان والمدة/);
+  assert.match(em.editError({code: 'EDIT_DUPLICATE_ACTIVITY'}), /موجود في الرحلة/);
+});
+
+test('preview stand-in: own activity goes through the same contract shapes', () => {
+  const needs = pe.preview(model, {kind: 'add', baseRevision: model.revision, dayId: 'd2', title: 'عرض'});
+  assertSchema('PrivateEditResult', needs.needs);
+  const r = pe.preview(model, {kind: 'add', baseRevision: model.revision, dayId: 'd2', title: 'عرض موسيقي', place: 'الساحة', duration: 30, start: 1020});
+  assert.deepEqual(r.change.to, {dayId: 'd2', start: 1020, duration: 30});
+  const next = pe.apply(model, r.change, r.add);
+  assertSchema('TripModel', next);
+  assert.equal(next.days[1].items.find(i => i.title === 'عرض موسيقي').provenance, 'user_added');
+  assertSchema('RouteReviewTemplate', pe.template(next, 'trip-ist'));
+  const clash = pe.preview(model, {kind: 'add', baseRevision: model.revision, dayId: 'd2', title: 'عرض', place: 'الساحة', duration: 60, start: 560});
+  assertSchema('PrivateEditResult', clash.conflict);
+  assert.throws(() => pe.preview(model, {kind: 'add', baseRevision: model.revision, dayId: 'd2', title: 'آيا صوفيا', place: 'آيا صوفيا', duration: 30}), e => e.code === 'EDIT_DUPLICATE_ACTIVITY');
 });

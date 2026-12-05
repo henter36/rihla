@@ -1,13 +1,13 @@
 {
  "status": "route_review_ready",
  "canApprove": true,
- "reviewId": "6cc3d686-3d92-4fd0-af5d-d5f254a02565",
+ "reviewId": "0b95d93b-be67-4977-bf58-0483dc461068",
  "expiresAt": "2027-01-01T08:10:00.000Z",
  "requests": 2,
  "legs": [
   {
    "dayId": "d1",
-   "transitionId": "transition:46ead8b9659da657aba5d22bab5899ee8310c49e209456d64102aea48fa6465d",
+   "transitionId": "transition:d1704b5aeb8f8a011a273f98dd5e9e3865a0bef5ce3b141075626b9bcf2ec027",
    "mode": "walk",
    "status": "provider_estimate_reviewed",
    "departure": 540,
@@ -18,7 +18,7 @@
   },
   {
    "dayId": "d1",
-   "transitionId": "transition:50687740fc0aa298e3e286b942bcde4f42d554a912d57b30ede070d070562a3c",
+   "transitionId": "transition:66699754e794d0005d69686b582374df7ff06d7664577b829540f8f2fcd94bf6",
    "mode": "walk",
    "status": "provider_estimate_reviewed",
    "departure": 630,

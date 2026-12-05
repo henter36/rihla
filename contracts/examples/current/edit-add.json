@@ -1,0 +1,268 @@
+{
+ "status": "edit_preview",
+ "proposal": {
+  "baseRevision": 2,
+  "next": {
+   "id": "b741cf72-96e3-4cc1-bca9-bfc8e08d60ab",
+   "revision": 2,
+   "days": [
+    {
+     "id": "d1",
+     "date": "2027-01-02",
+     "zone": "Europe/Madrid",
+     "startPlace": "fixture-base",
+     "endPlace": "fixture-base",
+     "start": 540,
+     "end": 1080,
+     "mode": "walk",
+     "activities": [
+      {
+       "id": "manual-ac928042-adc0-450c-bdbb-ce3462251108",
+       "title": "Sunset walk",
+       "place": "fixture-viewpoint",
+       "duration": 45,
+       "earliest": 540,
+       "latest": 1080,
+       "provenance": "user_added",
+       "start": 540
+      },
+      {
+       "id": "park",
+       "title": "Park",
+       "place": "fixture-park",
+       "start": 600,
+       "duration": 30,
+       "earliest": 600,
+       "latest": 660,
+       "fixed": false
+      },
+      {
+       "id": "culture",
+       "title": "Culture",
+       "place": "fixture-museum",
+       "start": 780,
+       "duration": 30,
+       "earliest": 780,
+       "latest": 840,
+       "fixed": false
+      }
+     ]
+    }
+   ],
+   "routes": [],
+   "destination": "مدينة اختبار اصطناعية"
+  },
+  "issues": [],
+  "affected": [
+   "d1"
+  ],
+  "requiresRouteReview": true
+ },
+ "model": {
+  "schemaVersion": 1,
+  "kind": "private_trip",
+  "id": "b741cf72-96e3-4cc1-bca9-bfc8e08d60ab",
+  "revision": 2,
+  "days": [
+   {
+    "id": "d1",
+    "date": "2027-01-02",
+    "zone": "Europe/Madrid",
+    "start": 540,
+    "end": 1080,
+    "startPlace": "fixture-base",
+    "endPlace": "fixture-base",
+    "mode": "walk",
+    "items": [
+     {
+      "id": "transition:336f8cef4362d97fb00424e56307b2a4c3d632d4754c2ae56d84b7b7c4ceab29",
+      "kind": "transition",
+      "fromItemId": "$start",
+      "toItemId": "activity:b1715b3e871d1fb535ff07ea2532e9e3b6adc8cea1117fd9055f90fc5e36c7bc",
+      "from": "fixture-base",
+      "to": "fixture-viewpoint",
+      "mode": "walk",
+      "modeUserSelected": false,
+      "earliestDeparture": 540,
+      "arrivalDeadline": 540,
+      "status": "route_review_required",
+      "legacyRouteIds": [],
+      "sourceIds": [],
+      "verified": false,
+      "sourceRefs": [],
+      "verifiedAt": null,
+      "minutes": null,
+      "evidence": "none"
+     },
+     {
+      "id": "activity:b1715b3e871d1fb535ff07ea2532e9e3b6adc8cea1117fd9055f90fc5e36c7bc",
+      "kind": "activity",
+      "activityId": "manual-ac928042-adc0-450c-bdbb-ce3462251108",
+      "title": "Sunset walk",
+      "place": "fixture-viewpoint",
+      "start": 540,
+      "duration": 45,
+      "earliest": 540,
+      "latest": 1080,
+      "protected": false,
+      "completed": false,
+      "fixed": false,
+      "bookingId": null,
+      "serviceId": null,
+      "sourceIds": [],
+      "status": "user_added_unverified",
+      "provenance": "user_added",
+      "availabilityConfirmed": false,
+      "sourceRefs": [],
+      "verifiedAt": null,
+      "bookingState": "unknown"
+     },
+     {
+      "id": "transition:0af5249b4e32dab5109e1b7fcbb947d51eba177ac75c43052400c0b73a606926",
+      "kind": "transition",
+      "fromItemId": "activity:b1715b3e871d1fb535ff07ea2532e9e3b6adc8cea1117fd9055f90fc5e36c7bc",
+      "toItemId": "activity:50beeaad66ee19093bf43062cd315ea1bf5774ab2a5416df1bed7191699cdcad",
+      "from": "fixture-viewpoint",
+      "to": "fixture-park",
+      "mode": "walk",
+      "modeUserSelected": false,
+      "earliestDeparture": 585,
+      "arrivalDeadline": 600,
+      "status": "route_review_required",
+      "legacyRouteIds": [],
+      "sourceIds": [],
+      "verified": false,
+      "sourceRefs": [],
+      "verifiedAt": null,
+      "minutes": null,
+      "evidence": "none"
+     },
+     {
+      "id": "activity:50beeaad66ee19093bf43062cd315ea1bf5774ab2a5416df1bed7191699cdcad",
+      "kind": "activity",
+      "activityId": "park",
+      "title": "Park",
+      "place": "fixture-park",
+      "start": 600,
+      "duration": 30,
+      "earliest": 600,
+      "latest": 660,
+      "protected": false,
+      "completed": false,
+      "fixed": false,
+      "bookingId": null,
+      "serviceId": null,
+      "sourceIds": [],
+      "status": "manual_visit",
+      "provenance": null,
+      "availabilityConfirmed": false,
+      "sourceRefs": [],
+      "verifiedAt": null,
+      "bookingState": "unknown"
+     },
+     {
+      "id": "transition:0ea81513bb588f9faea60e810859afe5fb72e74946f6f55a268769fb40cd80d2",
+      "kind": "transition",
+      "fromItemId": "activity:50beeaad66ee19093bf43062cd315ea1bf5774ab2a5416df1bed7191699cdcad",
+      "toItemId": "activity:a6d8e6559a420e81814add48758692e0e00c4ae13c5d9e28c65d53aab79af846",
+      "from": "fixture-park",
+      "to": "fixture-museum",
+      "mode": "walk",
+      "modeUserSelected": false,
+      "earliestDeparture": 630,
+      "arrivalDeadline": 780,
+      "status": "route_review_required",
+      "legacyRouteIds": [],
+      "sourceIds": [],
+      "verified": false,
+      "sourceRefs": [],
+      "verifiedAt": null,
+      "minutes": null,
+      "evidence": "none"
+     },
+     {
+      "id": "activity:a6d8e6559a420e81814add48758692e0e00c4ae13c5d9e28c65d53aab79af846",
+      "kind": "activity",
+      "activityId": "culture",
+      "title": "Culture",
+      "place": "fixture-museum",
+      "start": 780,
+      "duration": 30,
+      "earliest": 780,
+      "latest": 840,
+      "protected": false,
+      "completed": false,
+      "fixed": false,
+      "bookingId": null,
+      "serviceId": null,
+      "sourceIds": [],
+      "status": "manual_visit",
+      "provenance": null,
+      "availabilityConfirmed": false,
+      "sourceRefs": [],
+      "verifiedAt": null,
+      "bookingState": "unknown"
+     },
+     {
+      "id": "transition:2020f977bf99a93f1ace758e97c00f70800aaf2999961686fb3edf1b93c17ee2",
+      "kind": "transition",
+      "fromItemId": "activity:a6d8e6559a420e81814add48758692e0e00c4ae13c5d9e28c65d53aab79af846",
+      "toItemId": "$end",
+      "from": "fixture-museum",
+      "to": "fixture-base",
+      "mode": "walk",
+      "modeUserSelected": false,
+      "earliestDeparture": 810,
+      "arrivalDeadline": 1080,
+      "status": "route_review_required",
+      "legacyRouteIds": [],
+      "sourceIds": [],
+      "verified": false,
+      "sourceRefs": [],
+      "verifiedAt": null,
+      "minutes": null,
+      "evidence": "none"
+     }
+    ],
+    "feasibility": {
+     "score": null,
+     "reasons": [
+      {
+       "code": "CURRENT_ROUTE_EVIDENCE_MISSING",
+       "text": "لم تُحفظ تقديرات حديثة للمسارات؛ لا يمكن حساب هامش الوصول أو جهد المشي بثقة."
+      }
+     ]
+    }
+   }
+  ],
+  "bookings": [],
+  "sources": [],
+  "candidates": [],
+  "legacyRoutes": [],
+  "canApprove": false,
+  "note": "عرض موحد للبيانات؛ لا يمنح اعتمادًا جديدًا للمسار أو تأكيدًا للتشغيل. الأزمنة دقائق محلية في منطقة اليوم. القالب القابل لإعادة الاستخدام ليس رحلة خاصة."
+ },
+ "changes": [
+  {
+   "kind": "add",
+   "activityId": "manual-ac928042-adc0-450c-bdbb-ce3462251108",
+   "from": null,
+   "to": {
+    "dayId": "d1",
+    "start": 540,
+    "duration": 45
+   },
+   "provenance": "user_added"
+  }
+ ],
+ "affectedDays": [
+  "d1"
+ ],
+ "issues": [],
+ "routeRequests": 0,
+ "canApprove": false,
+ "saved": false,
+ "routeReviewRequired": true,
+ "note": "تغيير مقترح فقط. أوقات التنقل والتوفر غير مؤكدة؛ يلزم مراجعة الانتقالات واعتماد صريح. لا حذف أو تعديل لموعد محمي.",
+ "id": "abb1e6e0-89ef-4f0f-a609-c710ad531307"
+}

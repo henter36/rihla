@@ -28,7 +28,23 @@ function relink(day) {
   day.items = items;
 }
 
-function apply(model, change) {
+// TripModel activity item for the traveler's own activity, shaped like the preview trip's items.
+function ownItem(model, change, add) {
+  const shape = model.days.flatMap(d => d.items).find(i => i.kind === 'activity');
+  return {...clone(shape), id: `activity:${change.activityId}`, activityId: change.activityId, title: add.title, place: add.place,
+    start: change.to.start, duration: change.to.duration, earliest: null, latest: null, fixed: false, protected: false, completed: false,
+    bookingId: null, status: 'manual_visit', provenance: 'user_added', sourceIds: [], sourceRefs: [], bookingState: 'unknown'};
+}
+
+function apply(model, change, add) {
+  if (change.kind === 'add') {
+    const next = clone(model);
+    const day = next.days.find(d => d.id === change.to.dayId);
+    day.items.push(ownItem(model, change, add));
+    relink(day);
+    next.revision += 1;
+    return next;
+  }
   const next = clone(model);
   const found = findItem(next, change.activityId);
   found.day.items = found.day.items.filter(i => i !== found.item);
@@ -42,8 +58,28 @@ function apply(model, change) {
   return next;
 }
 
+function fitsIn(target, duration, busy) {
+  return s => s >= target.start && s + duration <= target.end && busy.every(b => s + duration <= b.start || s >= b.start + b.duration);
+}
+
+function previewAdd(model, body) {
+  const target = model.days.find(d => d.id === body.dayId);
+  if (!target) throw fail(422, 'EDIT_DAY_NOT_FOUND', 'يوم غير موجود');
+  const missing = [...(body.place ? [] : ['PLACE_REQUIRED']), ...(Number.isInteger(body.duration) ? [] : ['DURATION_REQUIRED'])];
+  if (missing.length) return {needs: {status: 'edit_needs_input', missing, privateCandidate: {title: body.title, place: body.place ?? null, duration: body.duration ?? null, dayId: target.id, provenance: 'user_added'}, canApprove: false, routeRequests: 0, saved: false}};
+  if (model.days.some(d => d.items.some(i => isStop(i) && i.title === body.title && i.place === body.place))) throw fail(409, 'EDIT_DUPLICATE_ACTIVITY', 'مكرر');
+  const busy = target.items.filter(isStop);
+  const fits = fitsIn(target, body.duration, busy);
+  const free = [target.start, ...busy.map(b => b.start + b.duration)].sort((a, b) => a - b).filter(fits);
+  const start = body.start ?? free[0];
+  if (start === undefined || !fits(start)) return {conflict: {status: 'edit_conflict', canApprove: false, routeRequests: 0, saved: false, issues: [{day: target.id, code: 'EDIT_SLOT_CONFLICT', blocking: true, message: 'لا يتسع النشاط في الوقت المحدد دون المساس بموعد قائم'}], alternativeSlots: free.slice(0, 6).map(s => ({start: s, latestStart: s}))}};
+  const activityId = `manual-preview-${Date.now()}`;
+  return {change: {kind: 'add', activityId, from: null, to: {dayId: target.id, start, duration: body.duration}, provenance: 'user_added'}, affected: [target.id], add: {title: body.title, place: body.place}};
+}
+
 function preview(model, body) {
   if (body?.baseRevision !== model.revision) throw fail(409, 'EDIT_REVISION_CONFLICT', 'نسخة قديمة');
+  if (body.kind === 'add') return previewAdd(model, body);
   const found = findItem(model, body.activityId);
   if (!found) throw fail(404, 'EDIT_ACTIVITY_NOT_FOUND', 'غير موجود');
   const {day, item} = found;
@@ -53,7 +89,7 @@ function preview(model, body) {
   const target = model.days.find(d => d.id === body.dayId);
   if (!target) throw fail(422, 'EDIT_DAY_NOT_FOUND', 'يوم غير موجود');
   const busy = target.items.filter(i => isStop(i) && i !== item);
-  const fits = s => s >= target.start && s + item.duration <= target.end && busy.every(b => s + item.duration <= b.start || s >= b.start + b.duration);
+  const fits = fitsIn(target, item.duration, busy);
   let start = body.start;
   if (start === undefined) {
     start = [target.start, ...busy.map(b => b.start + b.duration)].sort((a, b) => a - b).find(fits);
@@ -89,7 +125,7 @@ function review(selection, tpl) {
   if (selection?.fingerprint !== tpl.fingerprint) throw fail(422, 'ROUTE_SELECTION_MISMATCH', 'تغير');
   if (selection.days.some(d => d.stops.some(s => !s.confirmed || !s.placeId))) throw fail(400, 'ROUTE_PLACE_CONFIRMATION_REQUIRED', 'أكد المحطات');
   const legs = selection.days.flatMap(d => d.legs.map(l => {
-    const minutes = l.mode === 'transit' ? 12 : 8;
+    const minutes = l.mode === 'transit' ? 10 : 5;
     const arrival = Math.min(1440, l.departure + minutes);
     return {dayId: d.dayId, transitionId: l.transitionId, mode: l.mode, status: 'provider_estimate_reviewed', departure: l.departure, arrival, deadline: l.deadline, durationMinutes: minutes, bufferMinutes: 5};
   }));
