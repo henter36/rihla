@@ -20,6 +20,7 @@ test('sidebar sections follow server roles only', () => {
   assert.deepEqual(sectionsFor({library: null, support: {roles: ['support_dispatch']}}).map(s => s.id), ['overview', 'queue', 'support']);
   assert.deepEqual(sectionsFor({library: {roles: ['library_audit']}, support: {roles: ['support_audit']}}).map(s => s.id), ['overview', 'library', 'support', 'audit']);
   assert.equal(rolesText({library: {roles: ['library_editor']}, support: {roles: ['support']}}), 'محرر المكتبة · دعم');
+  assert.equal(rolesText({library: {roles: ['metrics_read']}, support: null}), 'قراءة المؤشرات');
 });
 
 test('review queue: Arabic labels, no raw ids, dual approval explained', () => {
