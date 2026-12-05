@@ -39,7 +39,7 @@ export function validateCoreTrip(t){
   if(!Array.isArray(t.bookingHistory)||t.bookingHistory.length>500)throw fail('TRIP_BOOKING_HISTORY_INVALID');
   const latest=new Map(),signatures=new Set();
   for(const h of t.bookingHistory){
-   if(!obj(h)||!str(h.bookingKey,2000)||!str(h.activityId,2000)||!['flight','hotel','car_rental','train','bus','restaurant','activity','other'].includes(h.serviceType)||!['confirmed','cancelled'].includes(h.status)||!str(h.sourceRef,250)||!/^[a-f0-9]{64}$/.test(h.signature??'')||signatures.has(h.signature)||!Number.isFinite(Date.parse(h.recordedAt))||h.evidence!=='user_reported')throw fail('TRIP_BOOKING_HISTORY_INVALID');
+   if(!obj(h)||!str(h.bookingKey,2000)||!str(h.activityId,2000)||!['flight','hotel','car_rental','train','bus','restaurant','activity','other'].includes(h.serviceType)||!['confirmed','cancelled'].includes(h.status)||!str(h.sourceRef,250)||!/^[a-f0-9]{64}$/.test(h.signature??'')||signatures.has(h.signature)||!Number.isFinite(Date.parse(h.recordedAt))||h.evidence!=='user_reported'||h.linkedActivity!==undefined&&typeof h.linkedActivity!=='boolean')throw fail('TRIP_BOOKING_HISTORY_INVALID');
    const parts=bookingParts(h.bookingKey);
    if(!parts.serviceRef||h.status==='cancelled'&&h.service!==null||h.status==='confirmed'&&(!obj(h.service)||!days.has(h.service.dayId)||!str(h.service.title,200)||!str(h.service.place,300)||!int(h.service.start,0,1439)||!int(h.service.duration,1,1440)||h.service.start+h.service.duration>1440))throw fail('TRIP_BOOKING_HISTORY_INVALID');
    latest.set(h.bookingKey,h);signatures.add(h.signature);
