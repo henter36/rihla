@@ -5,6 +5,8 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHmac} from 'node:crypto';
+import {once} from 'node:events';
+import {createOwnedSessionFixture} from '../server/owned-session-fixture.mjs';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {openSessions} from '../server/account-sessions.mjs';
 import {openFixtureDeletionRunner} from '../server/privacy-delete-runner.mjs';
@@ -72,4 +74,29 @@ test('unknown private table fails closed before any erasure',t=>{
  raw.exec('CREATE TABLE unreviewed_private_data(owner_id TEXT)');
  assert.throws(()=>openFixtureDeletionRunner(path,{key:Buffer.alloc(32,1)}),{code:'PRIVACY_ERASURE_SCHEMA_UNSUPPORTED'});
  assert.ok(store.get('trip-A'));
+});
+
+test('fixture maintenance revokes the old HTTP session and preserves the other account',async t=>{
+ let now=start;
+ const fixture=createOwnedSessionFixture({privacyClock:()=>now});
+ fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');
+ t.after(()=>new Promise(resolve=>fixture.server.close(resolve)));
+ const [a,b]=fixture.accounts,base='http://127.0.0.1:'+fixture.server.address().port;
+ async function call(account,path,method='GET',body){
+  const response=await fetch(base+path,{method,headers:{Authorization:'Bearer '+account.token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  return {status:response.status,body:await response.json()};
+ }
+ fixture.inspectOwner(a.id,store=>store.create(trip('trip-A')));
+ fixture.inspectOwner(b.id,store=>store.create(trip('trip-B')));
+ const receipt=await call(a,'/me/privacy/requests','POST',{kind:'delete',confirm:true});
+ assert.equal(receipt.status,202);
+ assert.equal((await call(a,'/trips')).status,200);
+ now+=PRIVACY_GRACE_MS;
+ assert.deepEqual(fixture.runPrivacyMaintenance(),{completed:1,failed:0});
+ assert.equal((await call(a,'/trips')).status,401);
+ assert.equal((await call(a,'/me/privacy')).status,401);
+ assert.equal((await call(b,'/trips')).status,200);
+ assert.equal(fixture.inspectOwner(a.id,store=>store.get('trip-A')),null);
+ assert.ok(fixture.inspectOwner(b.id,store=>store.get('trip-B')));
+ assert.deepEqual(fixture.runPrivacyMaintenance(),{completed:0,failed:0});
 });
