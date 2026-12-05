@@ -55,3 +55,12 @@ test('cached measured impact exactly matches proposal; matrix expiry limits prev
  assert.ok(!JSON.stringify(p).includes('identityRef'));
  clock+=60000;assert.throws(()=>service.propose(trip,o.optionId,{baseRevision:1},store),{status:409});
 });
+
+test('changed profile revision invalidates matrix and non-matrix preview before writing a proposal',()=>{
+ let revision=1;
+ const service=createPlacementOptions({clock:()=>now,readMatrix:()=>fixture()});
+ const o=service.list(trip,input,{walkBudgetKm:1,preferenceRevision:revision}).options[0];
+ revision++;
+ const store={getPreferences:()=>({revision}),get(){throw Error('must not read after stale preference')},putProposal(){throw Error('must not write')}};
+ assert.throws(()=>service.propose(trip,o.optionId,{baseRevision:1},store),{status:409});
+});

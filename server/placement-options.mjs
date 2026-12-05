@@ -176,11 +176,11 @@ export function createPlacementOptions({clock=Date.now,readMatrix}={}){
   }
  }
  return {
-  list(trip,input,{walkBudgetKm=null}={}){
+  list(trip,input,{walkBudgetKm=null,preferenceRevision=null}={}){
    const now=clock();prune(now);
    const {response,entries}=placementCandidates(trip,input,{now,readMatrix,walkBudgetKm});
    if(refs.size+entries.length>PLACEMENT_LIMITS.maxCached){throw fail(429,'تجاوز حد المعاينات المؤقتة؛ أعد المحاولة لاحقًا')}
-   for(const e of entries){refs.set(e.option.optionId,{...e,tripId:trip.id,fingerprint:fingerprint(trip),expiresAt:Math.min(now+PLACEMENT_LIMITS.ttlMs,e.expiresAt??Infinity)})}
+   for(const e of entries){refs.set(e.option.optionId,{...e,tripId:trip.id,fingerprint:fingerprint(trip),preferenceRevision,expiresAt:Math.min(now+PLACEMENT_LIMITS.ttlMs,e.expiresAt??Infinity)})}
    return response;
   },
   propose(trip,id,input,store){
@@ -188,6 +188,9 @@ export function createPlacementOptions({clock=Date.now,readMatrix}={}){
    const r=refs.get(id);
    if(!only(input,['baseRevision'])||input.baseRevision!==trip.revision||!r||r.tripId!==trip.id||r.fingerprint!==fingerprint(trip)||trip.days.some(d=>!futureDay(d,now))){
     throw fail(409,'الخيار منتهي أو قديم أو لا يخص هذه الرحلة؛ اطلب معاينة جديدة');
+   }
+   if(r.preferenceRevision!==null&&store.getPreferences?.().revision!==r.preferenceRevision){
+    throw fail(409,'تغيرت تفضيلات المسافر؛ اطلب معاينة جديدة');
    }
    const impact=placementImpact(trip,r.proposal.next,r.option.dayId,{walkDeltaKm:r.option.impact.walkDeltaKm});
    if(JSON.stringify(impact)!==JSON.stringify(r.option.impact)){throw fail(409,'تغير أثر الاقتراح')}

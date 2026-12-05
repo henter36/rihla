@@ -202,7 +202,8 @@ const tripRoutes=[
   [({req,p})=>req.method==='POST'&&p[2]==='placement-options'&&p.length===3, async ({req,send,store,t,placements})=>{
     const input=await body(req),current=store.get(t.id);
     if(!current){throw err(404,'رحلة غير موجودة')}
-    return send(200,placements.list(current,input,{walkBudgetKm:store.getPreferences().maxWalkKm}));
+    const preferences=store.getPreferences();
+    return send(200,placements.list(current,input,{walkBudgetKm:preferences.maxWalkKm,preferenceRevision:preferences.revision}));
   }],
   [({req,p})=>req.method==='POST'&&p[2]==='placement-options'&&p[4]==='propose'&&p.length===5, async ({req,p,send,store,t,placements})=>{
     const input=await body(req),current=store.get(t.id);
