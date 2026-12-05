@@ -9,18 +9,18 @@ const fail=code=>Object.assign(Error(code),{code});
 const ownedTables=['owned_privacy_exports','owned_confirmed_places','owned_proposals','owned_trips','owned_preferences','owned_attempts','owned_sources','owned_privacy_requests'];
 const expectedTables=new Set([...ownedTables,'session_accounts','account_sessions','privacy_erasure_receipts']);
 const MAX_TIME=8640000000000000;
-function verifySchema(db){
+export function verifyFixtureErasureSchema(db){
  const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(row=>row.name);
  if(tables.some(name=>!expectedTables.has(name))||[...expectedTables].filter(x=>x!=='privacy_erasure_receipts').some(name=>!tables.includes(name))){throw fail('PRIVACY_ERASURE_SCHEMA_UNSUPPORTED')}
 }
-function atomic(db,fn){
+export function fixtureErasureTransaction(db,fn){
  db.exec('BEGIN IMMEDIATE');
  try{const result=fn();db.exec('COMMIT');return result}
  catch(e){db.exec('ROLLBACK');throw e}
 }
 function initialize(db){
- atomic(db,()=>{
-  verifySchema(db);
+ fixtureErasureTransaction(db,()=>{
+  verifyFixtureErasureSchema(db);
   db.exec(`CREATE TABLE IF NOT EXISTS privacy_erasure_receipts(
    id TEXT PRIMARY KEY NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,
    created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,executed_at INTEGER,
@@ -45,8 +45,8 @@ function expires(at){
  return end;
 }
 function claim(db,id,at){
- return atomic(db,()=>{
-  verifySchema(db);
+ return fixtureErasureTransaction(db,()=>{
+  verifyFixtureErasureSchema(db);
   const row=db.prepare("SELECT * FROM owned_privacy_requests WHERE id=? AND kind='delete' AND status IN ('received','in_progress') AND created_at<=? AND updated_at<=?").get(id,at-PRIVACY_GRACE_MS,at);
   if(!row){return null}
   if(row.status==='received'){
@@ -68,17 +68,24 @@ function archive(db,row,requests,at,key){
   insert.run(request.id,request.kind,status,request.created_at,isDelete||status!==request.status?at:request.updated_at,isDelete?at:null,retainedUntil,isDelete?fingerprint:null);
  }
 }
+export function eraseFixtureOwnerRows(db,ownerId){
+ for(const table of ownedTables){db.prepare('DELETE FROM '+table+' WHERE owner_id=?').run(ownerId)}
+ db.prepare('DELETE FROM account_sessions WHERE account_id=?').run(ownerId);
+ db.prepare('DELETE FROM session_accounts WHERE id=?').run(ownerId);
+}
+export function fixtureOwnerIds(db){
+ const query=[...ownedTables.map(table=>'SELECT owner_id AS id FROM '+table),'SELECT id FROM session_accounts','SELECT account_id AS id FROM account_sessions'].join(' UNION ');
+ return db.prepare(query).all().map(row=>row.id);
+}
 function erase(db,row,at,key){
- atomic(db,()=>{
-  verifySchema(db);
+ fixtureErasureTransaction(db,()=>{
+  verifyFixtureErasureSchema(db);
   const current=db.prepare("SELECT * FROM owned_privacy_requests WHERE id=? AND status='in_progress' AND kind='delete'").get(row.id);
   if(!current||current.owner_id!==row.owner_id){throw fail('PRIVACY_ERASURE_CLAIM_LOST')}
   if(db.prepare('SELECT enabled FROM session_accounts WHERE id=?').get(row.owner_id)?.enabled===1){throw fail('PRIVACY_ERASURE_ACCOUNT_LIVE')}
   const requests=db.prepare('SELECT * FROM owned_privacy_requests WHERE owner_id=?').all(row.owner_id);
   archive(db,row,requests,at,key);
-  for(const table of ownedTables){db.prepare('DELETE FROM '+table+' WHERE owner_id=?').run(row.owner_id)}
-  db.prepare('DELETE FROM account_sessions WHERE account_id=?').run(row.owner_id);
-  db.prepare('DELETE FROM session_accounts WHERE id=?').run(row.owner_id);
+  eraseFixtureOwnerRows(db,row.owner_id);
  });
 }
 export function openFixtureDeletionRunner(path,{clock=Date.now,key,journalPath,createJournal=false}={}){
@@ -94,7 +101,7 @@ export function openFixtureDeletionRunner(path,{clock=Date.now,key,journalPath,c
    const at=clock();
    if(!Number.isSafeInteger(at)||at<0){throw fail('PRIVACY_CLOCK_INVALID')}
    expires(at);
-   verifySchema(db);
+   verifyFixtureErasureSchema(db);
    purgeExpiredPrivacyExports(db,at);
    db.prepare('DELETE FROM privacy_erasure_receipts WHERE retained_until<=?').run(at);
    for(const receipt of db.prepare("SELECT id,executed_at FROM privacy_erasure_receipts WHERE kind='delete' AND status='completed'").all()){

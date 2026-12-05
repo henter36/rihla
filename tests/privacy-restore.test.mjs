@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {openOwnedStore} from '../server/owned-store.mjs';
+import {openSessions} from '../server/account-sessions.mjs';
+import {openFixtureDeletionRunner} from '../server/privacy-delete-runner.mjs';
+import {openErasureJournal} from '../server/privacy-erasure-journal.mjs';
+import {PRIVACY_GRACE_MS} from '../server/privacy-requests.mjs';
+import {sanitizeFixtureBackup,PRIVATE_BACKUP_MAX_MS} from '../server/privacy-restore.mjs';
+const start=Date.parse('2027-01-01T08:00:00Z');
+const trip=id=>({id,revision:1,days:[{id:'d1',date:'2027-01-02',zone:'Europe/Madrid',startPlace:'Base',endPlace:'Base',start:540,end:1080,mode:'walk',activities:[]}],routes:[]});
+test('offline restore replays independent completed and pending claims and rejects expired or missing journals',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-restore-')),path=join(dir,'live.sqlite'),staged=join(dir,'staged.sqlite'),journalPath=join(dir,'journal.sqlite'),key=Buffer.alloc(32,9),handles=[];
+ t.after(()=>{for(const handle of handles.toReversed()){handle.close()}rmSync(dir,{recursive:true,force:true})});
+ let now=start;
+ const sessions=openSessions(path,{clock:()=>now});handles.push(sessions);
+ for(const id of ['owner_A','owner_B','owner_C']){sessions.provision(id)}
+ const [a,b,c]=['owner_A','owner_B','owner_C'].map(ownerId=>openOwnedStore(path,{ownerId,clock:()=>now}));handles.push(a,b,c);
+ a.create(trip('trip-A'));b.create(trip('trip-B'));c.create(trip('trip-C'));
+ a.receivePrivacyRequest({kind:'delete',confirm:true});b.receivePrivacyRequest({kind:'delete',confirm:true});
+ c.replacePreferences({...c.getPreferences(),interests:['nature']});
+ const runner=openFixtureDeletionRunner(path,{clock:()=>now,key,journalPath,createJournal:true});handles.push(runner);
+ const raw=new DatabaseSync(path);handles.push(raw);
+ now+=PRIVACY_GRACE_MS-1;
+ const tokenC=sessions.issue('owner_C').token,createdAt=now;
+ raw.prepare('VACUUM INTO ?').run(staged);
+ raw.exec("CREATE TRIGGER fail_b BEFORE DELETE ON owned_trips WHEN OLD.owner_id='owner_B' BEGIN SELECT RAISE(ABORT,'test_failure'); END");
+ now++;
+ assert.deepEqual(runner.run(),{completed:1,failed:1});
+ const journal=openErasureJournal(journalPath,{key,excludePath:path});
+ try{
+  const claims=journal.list();
+  assert.equal(claims.length,2);
+  assert.equal(claims.filter(x=>x.completed_at===null).length,1);
+ }finally{journal.close()}
+ const options={backupCreatedAt:createdAt,now,journalPath,key};
+ assert.throws(()=>sanitizeFixtureBackup(staged,{...options,backupCreatedAt:now-PRIVATE_BACKUP_MAX_MS-1}),{code:'PRIVACY_BACKUP_AGE_INVALID'});
+ assert.throws(()=>sanitizeFixtureBackup(staged,{...options,journalPath:join(dir,'missing.sqlite')}),{code:'ENOENT'});
+ assert.throws(()=>sanitizeFixtureBackup(staged,{...options,key:Buffer.alloc(32,8)}),{code:'ERASURE_JOURNAL_KEY_MISMATCH'});
+ const result=sanitizeFixtureBackup(staged,options);
+ assert.equal(result.removedAccounts,2);assert.equal(result.revokedSessions,1);
+ const restored=new DatabaseSync(staged);handles.push(restored);
+ assert.deepEqual(restored.prepare('SELECT id FROM session_accounts').all().map(x=>x.id),['owner_C']);
+ assert.deepEqual(restored.prepare('SELECT id FROM owned_trips').all().map(x=>x.id),['trip-C']);
+ assert.equal(restored.prepare('SELECT COUNT(*) AS n FROM owned_privacy_requests').get().n,0);
+ assert.equal(restored.prepare('SELECT COUNT(*) AS n FROM owned_preferences').get().n,1);
+ const restoredSessions=openSessions(staged,{clock:()=>now});handles.push(restoredSessions);
+ assert.equal(restoredSessions.resolve(tokenC),null);
+ assert.ok(restoredSessions.issue('owner_C').token);
+ assert.throws(()=>restoredSessions.issue('owner_A'),{code:'SESSION_ACCOUNT_DISABLED'});
+ assert.throws(()=>restoredSessions.issue('owner_B'),{code:'SESSION_ACCOUNT_DISABLED'});
+});
