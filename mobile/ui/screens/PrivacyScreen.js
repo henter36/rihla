@@ -16,12 +16,14 @@ function Confirm({text,busy,onConfirm,onCancel}){
  </Card>;
 }
 
-export default function PrivacyScreen({view,busy,error,onBack,onRevoke,onRequest}){
+export default function PrivacyScreen({view,busy,error,onBack,onRevoke,onRequest,onCancelRequest,onDownload}){
  const [pending,setPending]=useState(null);// {kind:'revoke'|'export'|'delete', id?}
  const text=pending&&view.available?confirmation(pending,view):null;
  const confirm=()=>{
-  if(pending.kind==='revoke')onRevoke(pending.id,()=>setPending(null));
-  else onRequest(pending.kind,()=>setPending(null));
+  const done=()=>setPending(null);
+  if(pending.kind==='revoke')onRevoke(pending.id,done);
+  else if(pending.kind==='cancel')onCancelRequest(pending.id,done);
+  else onRequest(pending.kind,done);
  };
  const isPending=(kind,id)=>pending?.kind===kind&&pending?.id===id;
  return <ScrollView contentContainerStyle={s.body}>
@@ -62,6 +64,10 @@ export default function PrivacyScreen({view,busy,error,onBack,onRevoke,onRequest
      <View style={s.line}><Txt weight="semibold" style={{flex:1}}>{r.title}</Txt><StatusPill label={r.status.label} tone={r.status.tone}/></View>
      <Txt style={s.caption}>{r.date}</Txt>
      {r.note&&<Txt style={s.muted}>{r.note}</Txt>}
+     {r.schedule&&<Txt style={s.muted}>{r.schedule}</Txt>}
+     {r.canDownload&&<Button variant="outline" title={busy?'جارٍ التجهيز…':'نزّل نسخة بياناتي'} disabled={busy} accessibilityHint="ملف JSON تحفظه أو ترسله بنفسك" onPress={()=>onDownload(r.id)}/>}
+     {r.canCancel&&!isPending('cancel',r.id)&&<Button variant="quiet" title="ألغِ طلب الحذف" onPress={()=>setPending({kind:'cancel',id:r.id})}/>}
+     {isPending('cancel',r.id)&&text&&<Confirm text={text} busy={busy} onConfirm={confirm} onCancel={()=>setPending(null)}/>}
     </Card>)}
     {(pending?.kind==='export'||pending?.kind==='delete')&&text
      ?<Confirm text={text} busy={busy} onConfirm={confirm} onCancel={()=>setPending(null)}/>
