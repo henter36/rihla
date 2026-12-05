@@ -15,7 +15,7 @@ const start=Date.parse('2027-01-01T08:00:00Z');
 const trip=id=>({id,revision:1,days:[{id:'d1',date:'2027-01-02',zone:'Europe/Madrid',startPlace:'Base',endPlace:'Base',start:540,end:1080,mode:'walk',activities:[]}],routes:[]});
 test('fixture erasure is deadline-bound, atomic on failure, retryable, owner-isolated and anonymized',t=>{
  const dir=mkdtempSync(join(tmpdir(),'rihla-erase-')),path=join(dir,'accounts.sqlite'),close=[];
- t.after(()=>{for(const item of close.reverse()){item.close()}rmSync(dir,{recursive:true,force:true})});
+ t.after(()=>{for(const item of close.toReversed()){item.close()}rmSync(dir,{recursive:true,force:true})});
  let now=start;
  const sessions=openSessions(path,{clock:()=>now});close.push(sessions);
  sessions.provision('owner_A');sessions.provision('owner_B');

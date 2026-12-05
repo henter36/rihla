@@ -62,7 +62,9 @@ function archive(db,row,requests,at,key){
  const retainedUntil=expires(at);
  for(const request of requests){
   const isDelete=request.id===row.id;
-  const status=isDelete?'completed':['received','in_progress'].includes(request.status)?'cancelled':request.status;
+  let status=request.status;
+  if(isDelete){status='completed'}
+  else if(['received','in_progress'].includes(status)){status='cancelled'}
   insert.run(request.id,request.kind,status,request.created_at,isDelete||status!==request.status?at:request.updated_at,isDelete?at:null,retainedUntil,isDelete?fingerprint:null);
  }
 }
