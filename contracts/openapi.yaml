@@ -2912,10 +2912,10 @@ paths:
         - "traveler"
       summary: "أفضل مواعيد لإضافة نشاط مع أثر كل خيار (issue #67 C8)"
       operationId: "listPlacementOptions"
-      x-status: "proposed"
-      x-source: "-"
-      x-examples: "examples/proposed/placement-options.json"
-      x-notes: "قراءة فقط: لا يغيّر الرحلة. الحل بخوارزمية جدولة (OR-Tools)؛ النموذج اللغوي يشرح فقط. المثبّت والمؤكد لا يُحذف أبدًا."
+      x-status: "current"
+      x-source: "server/index.mjs"
+      x-examples: "examples/current/placement-options.json"
+      x-notes: "قراءة فقط: لا يغيّر الرحلة. المرحلة الأولى: إدراج حتمي في فجوة دون نقل أو حذف. النوافذ مقدمة من المستخدم وتحتاج تحققًا؛ مراجعة المسارات إلزامية. OR-Tools مؤجل للمرحلة التالية."
       security:
         - devToken: []
       parameters:
@@ -2939,6 +2939,10 @@ paths:
                 $ref: "#/components/schemas/PlacementOptions"
         "404":
           description: "رحلة غير موجودة"
+        "400":
+          description: "طلب غير صالح"
+        "401":
+          description: "غير مصرح"
         "409":
           description: "baseRevision قديم"
   "/trips/{tripId}/placement-options/{optionId}/propose":
@@ -2947,9 +2951,9 @@ paths:
         - "traveler"
       summary: "تحويل خيار إلى اقتراح تعديل يمر بالاعتماد القائم (proposals)"
       operationId: "proposePlacement"
-      x-status: "proposed"
-      x-source: "-"
-      x-notes: "يعيد اقتراحًا بنفس شكل POST /trips/{tripId}/proposals؛ الأثر المنفذ يطابق impact حرفيًا."
+      x-status: "current"
+      x-source: "server/index.mjs"
+      x-notes: "يعيد اقتراحًا بنفس شكل POST /trips/{tripId}/proposals؛ الأثر في الاقتراح يطابق المعاينة؛ مراجعة المسارات إلزامية قبل الاعتماد."
       security:
         - devToken: []
       parameters:
@@ -2981,7 +2985,11 @@ paths:
           content:
             "application/json":
               schema:
-                {"type":"object","required":["id","baseRevision","next","issues"],"properties":{"id":{"type":"string"},"baseRevision":{"type":"integer"},"next":{"$ref":"#/components/schemas/Trip"},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}},"affected":{"type":"array","items":{"type":"string"}},"requiresRouteReview":{"type":"boolean"}}}
+                {"type":"object","required":["id","baseRevision","next","issues"],"properties":{"id":{"type":"string"},"baseRevision":{"type":"integer"},"next":{"$ref":"#/components/schemas/Trip"},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}},"affected":{"type":"array","items":{"type":"string"}},"requiresRouteReview":{"const":true},"impact":{"$ref":"#/components/schemas/PlacementImpact"}}}
+        "400":
+          description: "طلب غير صالح"
+        "401":
+          description: "غير مصرح"
         "409":
           description: "الخيار لم يعد صالحًا أو نسخة قديمة"
   "/trips/{tripId}/activities/{activityId}/offers":
@@ -3454,7 +3462,7 @@ components:
               maximum: 1440
             openingWindows:
               type: "array"
-              description: "نوافذ الفتح المتحقق منها لكل تاريخ؛ فارغة = غير معروفة"
+              description: "نوافذ زيارة يقدمها المستخدم؛ لا تعد إثباتًا مستقلاً للتشغيل؛ فارغة = غير معروفة"
               items:
                 type: "object"
                 required: ["date", "start", "end"]
@@ -3489,38 +3497,7 @@ components:
         end:
           type: "integer"
         impact:
-          type: "object"
-          required: ["moved", "removed", "walkDeltaKm", "feasibilityDelta"]
-          properties:
-            moved:
-              type: "array"
-              items:
-                type: "object"
-                required: ["activityId", "title", "fromStart", "toStart"]
-                properties:
-                  activityId:
-                    type: "string"
-                  title:
-                    type: "string"
-                  fromStart:
-                    type: "integer"
-                  toStart:
-                    type: "integer"
-            removed:
-              type: "array"
-              description: "لا يحتوي أبدًا عنصرًا مثبتًا أو مؤكد الحجز"
-              items:
-                type: "object"
-                required: ["activityId", "title"]
-                properties:
-                  activityId:
-                    type: "string"
-                  title:
-                    type: "string"
-            walkDeltaKm:
-              type: ["number", "null"]
-            feasibilityDelta:
-              type: ["integer", "null"]
+          $ref: "#/components/schemas/PlacementImpact"
         reasons:
           type: "array"
           items:
@@ -3531,6 +3508,39 @@ components:
                 type: "string"
               text:
                 type: "string"
+    PlacementImpact:
+      type: "object"
+      required: ["moved", "removed", "walkDeltaKm", "feasibilityDelta"]
+      properties:
+        moved:
+          type: "array"
+          items:
+            type: "object"
+            required: ["activityId", "title", "fromStart", "toStart"]
+            properties:
+              activityId:
+                type: "string"
+              title:
+                type: "string"
+              fromStart:
+                type: "integer"
+              toStart:
+                type: "integer"
+        removed:
+          type: "array"
+          description: "لا يحتوي أبدًا عنصرًا مثبتًا أو مؤكد الحجز"
+          items:
+            type: "object"
+            required: ["activityId", "title"]
+            properties:
+              activityId:
+                type: "string"
+              title:
+                type: "string"
+        walkDeltaKm:
+          type: ["number", "null"]
+        feasibilityDelta:
+          type: ["integer", "null"]
     PlacementOptions:
       type: "object"
       required:
@@ -3548,6 +3558,14 @@ components:
           maxItems: 3
           items:
             $ref: "#/components/schemas/PlacementOption"
+        fallback:
+          type: "object"
+          required: ["kind", "saved"]
+          properties:
+            kind:
+              const: "wishlist"
+            saved:
+              const: false
         infeasible:
           description: "حين لا يوجد خيار: القيد المتعارض بنص مفهوم"
           oneOf:

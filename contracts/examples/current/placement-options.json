@@ -1,0 +1,26 @@
+{
+  "tripId": "synthetic",
+  "baseRevision": 1,
+  "options": [
+    {
+      "optionId": "example",
+      "rank": 1,
+      "dayId": "d1",
+      "start": 600,
+      "end": 660,
+      "impact": {
+        "moved": [],
+        "removed": [],
+        "walkDeltaKm": null,
+        "feasibilityDelta": null
+      },
+      "reasons": [
+        {
+          "code": "ROUTE_REVIEW_REQUIRED",
+          "text": "الانتقال والجهد غير مقاسين؛ تلزم مراجعة المسارات."
+        }
+      ]
+    }
+  ],
+  "infeasible": null
+}
