@@ -29,7 +29,7 @@ test('generated itinerary saves explicit party and destination only on approval'
    return {status:'provider_response',source:'Google Maps',durationMinutes:5};
   }
   const ms=Date.parse(x.departureTime);
-  return {status:'provider_response',source:'Google Maps',durationMinutes:10,legs:[{steps:[{travelMode:'TRANSIT',transitDetails:{stopDetails:{departureStop:{name:'A'},arrivalStop:{name:'B'},departureTime:new Date(ms+60000).toISOString(),arrivalTime:new Date(ms+600000).toISOString()},transitLine:{nameShort:'1'}}]}]};
+  return {status:'provider_response',source:'Google Maps',durationMinutes:10,legs:[{steps:[{travelMode:'TRANSIT',transitDetails:{stopDetails:{departureStop:{name:'A'},arrivalStop:{name:'B'},departureTime:new Date(ms+60000).toISOString(),arrivalTime:new Date(ms+600000).toISOString()},transitLine:{nameShort:'1'}}}]}]};
  };
  const metadata={destinationCity:'Synthetic City',destinationCountry:'Spain',travelers:{adults:2,children:1}};
  try{
