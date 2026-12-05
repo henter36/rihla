@@ -18,19 +18,40 @@ const dm=require('./day-model.cjs');
 const am=require('./activity-model.cjs');
 const pm=require('./prefs-model.cjs');
 const plm=require('./placement-model.cjs');
+const om=require('./offline-model.cjs');
 
-export default function AppShell({source,today,name,onExit,sampleCandidate}){
+export default function AppShell({source,today,name,onExit,sampleCandidate,offlineStore}){
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
+ const [offline,setOffline]=useState(null);// {savedAt} while showing the stored copy
+ const [store,setStore]=useState(null);
+ const [optedIn,setOptedIn]=useState(false);
+ useEffect(()=>{
+  if(!offlineStore)return;
+  Promise.resolve(offlineStore).then(st=>{setStore(st);setOptedIn(st.optedIn())}).catch(()=>setStore(null));
+ },[offlineStore]);
+ const snapshotRef=React.useRef({models:{}});
+ const persist=(patch)=>{
+  snapshotRef.current={...snapshotRef.current,...patch,models:{...snapshotRef.current.models,...(patch.models??{})}};
+  if(!store?.optedIn())return;
+  try{store.save(JSON.stringify(om.buildSnapshot({...snapshotRef.current,savedAt:Date.now()})))}catch{/* storage full or unavailable: keep working online */}
+ };
  const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(null),[note,setNote]=useState('');
  const [program,setProgram]=useState(null);// {tripId,title,model,dayId,visit}
  const openVisit=async(item,dayId)=>{
   let offers=null;
+  if(offline){setProgram(p=>({...p,visit:{itemId:item.id,dayId,offers:null}}));return}
   // offers is a proposed endpoint (C6, #65); a 404 just means no partner products yet.
   try{offers=await source.get(`/trips/${program.tripId}/activities/${item.activityId}/offers`)}catch(e){if(e.status!==404)setNote('تعذر تحميل خيارات الحجز')}
   setProgram(p=>({...p,visit:{itemId:item.id,dayId,offers}}));
  };
  const openProgram=async tripId=>{
-  try{setError('');const model=await source.get(`/trips/${tripId}/model`);const t=data.trips.trips.find(x=>x.id===tripId);setProgram({tripId,title:t?.destination??'',model,dayId:null})}
+  const t0=data.trips.trips.find(x=>x.id===tripId);
+  if(offline){
+   const stored=snapshotRef.current.models?.[tripId];
+   if(stored){setProgram({tripId,title:t0?.destination??'',model:stored,dayId:null});return}
+   setNote('لا توجد نسخة محفوظة من هذا البرنامج.');return;
+  }
+  try{setError('');const model=await source.get(`/trips/${tripId}/model`);persist({models:{[tripId]:model}});const t=data.trips.trips.find(x=>x.id===tripId);setProgram({tripId,title:t?.destination??'',model,dayId:null})}
   catch(e){setNote(e.status===404?'لا يتوفر برنامج لهذه الرحلة في المعاينة.':(e.message||'تعذر فتح البرنامج'))}
  };
  const load=useCallback(async()=>{
@@ -50,9 +71,22 @@ export default function AppShell({source,today,name,onExit,sampleCandidate}){
     optional('/me/preferences'),optional('/me/booking-inbox'),
    ]);
    setData({trips,actions,now,preferences,inbox,focus});
+   setOffline(null);
+   persist({trips,actions,now,preferences});
    setDest(d=>d??nav.initialDestination(nav.phaseOf(focus)));
-  }catch(e){setError(e.message||'تعذر تحميل البيانات')}
- },[source]);
+  }catch(e){
+   const snap=e.offline&&store?om.readSnapshot(store.load()):null;
+   if(snap){
+    const focus=nav.focusTrip(snap.data.trips.trips);
+    snapshotRef.current={...snap.data};
+    setData({trips:snap.data.trips,actions:snap.data.actions,now:snap.data.now??{phase:'none'},preferences:snap.data.preferences,inbox:null,focus});
+    setOffline({savedAt:snap.savedAt});
+    setDest(d=>d??nav.initialDestination(nav.phaseOf(focus)));
+   }else{
+    setError(e.message||'تعذر تحميل البيانات');
+   }
+  }
+ },[source,store]);
  useEffect(()=>{load()},[load]);
 
  const views=useMemo(()=>data&&{
@@ -63,6 +97,7 @@ export default function AppShell({source,today,name,onExit,sampleCandidate}){
 
  const [placing,setPlacing]=useState(null);// {candidate,result,busy,error}
  const openPlacement=()=>{
+  if(offline){setNote(om.BLOCKED);return}
   if(!sampleCandidate){setNote('اختيار النشاط يأتي من الاكتشاف والمكتبة؛ متاح في المعاينة الآن.');return}
   const body={baseRevision:program.model.revision,candidate:sampleCandidate};
   source.post(`/trips/${program.tripId}/placement-options`,body)
@@ -78,6 +113,7 @@ export default function AppShell({source,today,name,onExit,sampleCandidate}){
  const [editing,setEditing]=useState(null);// {editor,saving,error}
  // One save path for toggles and editors: full profile, CAS on revision (contract Preferences).
  const savePreference=async(field,value)=>{
+  if(offline){setNote(om.BLOCKED);return false}
   if(!data.preferences){setNote('تفضيلات السفر غير متاحة من الخادم بعد.');return false}
   try{
    const next=await source.put('/me/preferences',pm.applyEdit(data.preferences,field,value));
@@ -102,6 +138,7 @@ export default function AppShell({source,today,name,onExit,sampleCandidate}){
   savePreference(id,value).catch(()=>setNote('تعذر حفظ التغيير.'));
  };
  const openEditor=id=>{
+  if(offline){setNote(om.BLOCKED);return}
   const editor=pm.editorFor(id);
   if(!editor){soon('هذا الإعداد');return}
   if(!data.preferences){setNote('تفضيلات السفر غير متاحة من الخادم بعد.');return}
@@ -116,15 +153,21 @@ export default function AppShell({source,today,name,onExit,sampleCandidate}){
    })
    .catch(()=>setEditing(ed=>ed&&{...ed,saving:false,error:'تعذر حفظ التغيير.'}));
  };
+ const setOfflineOptIn=value=>{
+  if(!store){setNote('الحفظ دون اتصال غير متاح على هذا الجهاز.');return}
+  store.setOptIn(value);setOptedIn(value);
+  if(value){persist({});setNote('ستُحفظ نسخة للقراءة دون اتصال على هذا الجهاز.')}else setNote('حُذفت النسخة المحلية.');
+ };
  const soon=label=>setNote(`«${label}» يأتي في المرحلة التالية من التنفيذ.`);
 
  if(!fontsLoaded||(!data&&!error))return <SafeAreaView style={s.center}><ActivityIndicator color={c.primary}/></SafeAreaView>;
  if(!data)return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/></SafeAreaView>;
  const phase=nav.phaseOf(data.focus);
  return <SafeAreaView style={s.safe}>
-  {(source.preview||onExit)&&<View style={s.preview}><Txt style={s.previewText}>{source.preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي'}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={onExit} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
-  {note!==''&&<View style={{padding:12}}><Banner tone="info" text={note}/></View>}
-  <View style={{flex:1}}>
+  {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{source.preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي'}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
+  <View style={{flex:1}} role="main">
+   {offline&&<View style={{padding:12}} role="status"><Banner text={`${om.freshness(offline.savedAt,Date.now())} · ${om.OFFLINE_NOTE}`}/></View>}
+   {note!==''&&<View style={{padding:12}} role="status"><Banner tone="info" text={note}/></View>}
    {dest==='trips'&&program&&placing&&<AddActivitySheet view={plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
      onApprove={approvePlacement} onCancel={()=>setPlacing(null)}/>}
    {dest==='trips'&&program?.visit&&!placing&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})}
@@ -136,6 +179,7 @@ export default function AppShell({source,today,name,onExit,sampleCandidate}){
    {dest==='account'&&editing&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
      saving={editing.saving} error={editing.error} onSave={saveEditor} onCancel={()=>setEditing(null)}/>}
    {dest==='account'&&!editing&&<AccountScreen view={views.account} name={name} error={error} onToggle={toggle} onOpen={openEditor}
+     offlineInfo={{available:!!store,optedIn,freshness:offline?om.freshness(offline.savedAt,Date.now()):null}} onOfflineToggle={setOfflineOptIn}
      onCopyAddress={a=>Clipboard.setStringAsync(a).then(()=>setNote('نُسخ العنوان')).catch(()=>setError('تعذر النسخ'))}/>}
    {nav.showsAssistant(dest)&&!program?.visit&&!placing&&<AssistantFab onPress={()=>soon('المساعد')}/>}
   </View>
