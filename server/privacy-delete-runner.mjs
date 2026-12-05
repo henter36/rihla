@@ -2,7 +2,7 @@
 // Never call from a public request. Production backup/restore and support
 // schema erasure are not implemented by this runner.
 import {DatabaseSync} from 'node:sqlite';
-import {createHmac} from 'node:crypto';
+import {openErasureJournal,accountFingerprint} from './privacy-erasure-journal.mjs';
 import {PRIVACY_GRACE_MS} from './privacy-requests.mjs';
 import {purgeExpiredPrivacyExports} from './privacy-exports.mjs';
 const fail=code=>Object.assign(Error(code),{code});
@@ -58,7 +58,7 @@ function claim(db,id,at){
 }
 function archive(db,row,requests,at,key){
  const insert=db.prepare('INSERT INTO privacy_erasure_receipts VALUES(?,?,?,?,?,?,?,?)');
- const fingerprint=createHmac('sha256',key).update('rihla-erasure-v1\0'+row.owner_id).digest('hex');
+ const fingerprint=accountFingerprint(key,row.owner_id);
  const retainedUntil=expires(at);
  for(const request of requests){
   const isDelete=request.id===row.id;
@@ -81,11 +81,14 @@ function erase(db,row,at,key){
   db.prepare('DELETE FROM session_accounts WHERE id=?').run(row.owner_id);
  });
 }
-export function openFixtureDeletionRunner(path,{clock=Date.now,key}={}){
+export function openFixtureDeletionRunner(path,{clock=Date.now,key,journalPath,createJournal=false}={}){
  if(!Buffer.isBuffer(key)||key.length!==32){throw fail('PRIVACY_ERASURE_KEY_REQUIRED')}
  const secret=Buffer.from(key),db=new DatabaseSync(path);
- try{db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON');initialize(db)}
- catch(e){db.close();secret.fill(0);throw e}
+ let journal;
+ try{
+  db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON');initialize(db);
+  journal=openErasureJournal(journalPath,{key:secret,create:createJournal,excludePath:path});
+ }catch(e){db.close();journal?.close();secret.fill(0);throw e}
  return Object.freeze({
   run(){
    const at=clock();
@@ -94,16 +97,27 @@ export function openFixtureDeletionRunner(path,{clock=Date.now,key}={}){
    verifySchema(db);
    purgeExpiredPrivacyExports(db,at);
    db.prepare('DELETE FROM privacy_erasure_receipts WHERE retained_until<=?').run(at);
+   for(const receipt of db.prepare("SELECT id,executed_at FROM privacy_erasure_receipts WHERE kind='delete' AND status='completed'").all()){
+    journal.complete(receipt.id,receipt.executed_at);
+   }
+   journal.prune(at);
    const due=db.prepare("SELECT id FROM owned_privacy_requests WHERE kind='delete' AND status IN ('received','in_progress') AND created_at<=? AND updated_at<=? ORDER BY created_at,id LIMIT 100").all(at-PRIVACY_GRACE_MS,at);
    let completed=0,failed=0;
    for(const candidate of due){
     try{
      const row=claim(db,candidate.id,at);
-     if(row){erase(db,row,at,secret);completed++}
+     if(row){
+      // Commit the irreversible claim outside the replaceable traveler DB
+      // before erasing any rows. A crash leaves a replayable claim.
+      journal.claim({id:row.id,ownerId:row.owner_id,createdAt:row.created_at,claimedAt:row.status==='received'?at:row.updated_at});
+      erase(db,row,at,secret);
+      journal.complete(row.id,at);
+      completed++;
+     }
     }catch{failed++}
    }
    return {completed,failed};
   },
-  close(){db.close();secret.fill(0)}
+  close(){journal.close();db.close();secret.fill(0)}
  });
 }

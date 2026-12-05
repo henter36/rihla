@@ -29,7 +29,7 @@ test('fixture erasure is deadline-bound, atomic on failure, retryable, owner-iso
  const deletion=a.receivePrivacyRequest({kind:'delete',confirm:true});
  const other=b.receivePrivacyRequest({kind:'delete',confirm:true});
  b.cancelPrivacyRequest(other.id,{confirm:true});
- const key=Buffer.alloc(32,7),runner=openFixtureDeletionRunner(path,{clock:()=>now,key});close.push(runner);
+ const key=Buffer.alloc(32,7),runner=openFixtureDeletionRunner(path,{clock:()=>now,key,journalPath:join(dir,'erasure.sqlite'),createJournal:true});close.push(runner);
  const raw=new DatabaseSync(path);close.push(raw);
  raw.exec('PRAGMA foreign_keys=ON');
  now+=PRIVACY_GRACE_MS-1;
@@ -72,7 +72,7 @@ test('unknown private table fails closed before any erasure',t=>{
  t.after(()=>{raw.close();store.close();sessions.close();rmSync(dir,{recursive:true,force:true})});
  sessions.provision('owner_A');store.create(trip('trip-A'));
  raw.exec('CREATE TABLE unreviewed_private_data(owner_id TEXT)');
- assert.throws(()=>openFixtureDeletionRunner(path,{key:Buffer.alloc(32,1)}),{code:'PRIVACY_ERASURE_SCHEMA_UNSUPPORTED'});
+ assert.throws(()=>openFixtureDeletionRunner(path,{key:Buffer.alloc(32,1),journalPath:join(dir,'erasure.sqlite'),createJournal:true}),{code:'PRIVACY_ERASURE_SCHEMA_UNSUPPORTED'});
  assert.ok(store.get('trip-A'));
 });
 
