@@ -1,0 +1,65 @@
+// Live data source for the redesigned shell: same interface as contract-mock
+// (get/put, errors carry .status). Talks to the local dev server with its token.
+const ARABIC = /[؀-ۿ]/;
+
+function localToday(now = new Date()) {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function trimSlashes(value) {
+  let root = String(value);
+  while (root.endsWith('/')) root = root.slice(0, -1);
+  return root;
+}
+
+function httpError(status, data) {
+  const code = typeof data?.error === 'string' ? data.error : null;
+  let message = `خطأ من الخادم (${status})`;
+  if (code && ARABIC.test(code)) message = code;
+  else if (typeof data?.message === 'string') message = data.message;
+  return Object.assign(new Error(message), {status, code});
+}
+
+async function send(fetcher, url, init, timeoutMs) {
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    return await fetcher(url, {...init, signal: ctrl?.signal});
+  } catch (e) {
+    const message = e?.name === 'AbortError' ? 'انتهت مهلة الاتصال بالخادم' : 'تعذر الوصول إلى الخادم';
+    throw Object.assign(new Error(message), {status: 0, offline: true});
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function readJson(response) {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+function createApiSource({base, token, fetcher = globalThis.fetch, timeoutMs = 15000}) {
+  if (!base || !token) throw new Error('عنوان الخادم والرمز مطلوبان');
+  const root = trimSlashes(base);
+  async function call(method, path, body) {
+    const headers = {Authorization: 'Bearer ' + token};
+    const init = {method, headers};
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(body);
+    }
+    const response = await send(fetcher, root + path, init, timeoutMs);
+    const data = await readJson(response);
+    if (!response.ok) throw httpError(response.status, data);
+    return data;
+  }
+  return {preview: false, get: path => call('GET', path), put: (path, body) => call('PUT', path, body)};
+}
+
+module.exports = {createApiSource, localToday};
