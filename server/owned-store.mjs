@@ -58,6 +58,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
  return Object.freeze({
   ...preferences,
   listConfirmedPlaces:id=>{const record=getRecord(id);return record?places.list(record.trip):[]},
+  forgetObsoleteConfirmedPlace:(id,revision,expected)=>places.forgetObsolete(id,revision,expected),
   // Internal, owner-scoped snapshot, not a complete account export.
   // A trusted caller must authenticate the requester before opening the store.
   exportTravelSnapshot:()=>{
