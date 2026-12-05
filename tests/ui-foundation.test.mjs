@@ -175,3 +175,15 @@ test('Now view: a trip 30 days away shows "قبل السفر" items and keeps gr
   assert.equal(v.groups[0].items[0].title, 'راجع تعارضات الجدول');
   assert.equal(v.countdownUnit, 'يومًا');
 });
+
+test('link stage: a measured count without a total is shown, never as progress or done', () => {
+  const trip = s => ({id: 't', phase: 'before', startDate: null, stages: {plan: {done: 3, total: 3}, book: {done: null, total: null}, link: s, manage: {done: 0, total: 5}}});
+  const link = s => vm.stagesView(trip(s), '2026-12-05')[2];
+  assert.deepEqual([link({done: 2, total: null}).caption, link({done: 2, total: null}).progress, link({done: 2, total: null}).state], ['حجزان مربوطان', 0, 'todo']);
+  assert.equal(link({done: 0, total: null}).caption, 'لا حجوزات مربوطة بعد');
+  assert.equal(link({done: 1, total: null}).caption, 'حجز واحد مربوط');
+  assert.equal(link({done: 5, total: null}).caption, '5 حجوزات مربوطة');
+  assert.equal(link({done: 12, total: null}).caption, '12 حجزًا مربوطًا');
+  assert.equal(link({done: null, total: null}).caption, 'غير محسوب بعد');
+  assert.equal(link({done: 1, total: 3}).caption, 'تأكيدان بالانتظار');
+});
