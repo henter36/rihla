@@ -20,7 +20,7 @@ h1{margin:0;font-size:26px}h2{margin:0;font-size:18px}
 .card-head{display:flex;justify-content:space-between;align-items:baseline}
 .login{max-width:560px}
 input{min-height:44px;border:1px solid #D9D2C4;border-radius:10px;padding:0 10px;font:inherit;flex:1;min-width:220px;direction:ltr}
-button{min-height:44px;padding:0 16px;border-radius:10px;border:0;background:var(--primary);color:#fff;font:600 14px/1 inherit;font-family:inherit;cursor:pointer}
+button{min-height:44px;padding:0 16px;border-radius:10px;border:0;background:var(--primary);color:#fff;font-family:inherit;font-weight:600;font-size:14px;line-height:1;cursor:pointer}
 button.quiet{background:#fff;color:var(--text);border:1px solid #D9D2C4}
 button:disabled{opacity:.5;cursor:default}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}

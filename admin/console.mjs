@@ -7,10 +7,15 @@ const state = {token: '', library: null, support: null, epoch: 0};
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
-    if (k === 'class') node.className = v;
-    else node.setAttribute(k, v);
+    if (k === 'class') {
+      node.className = v;
+    } else {
+      node.setAttribute(k, v);
+    }
   }
-  for (const child of children) if (child != null) node.append(child);
+  for (const child of children) {
+    if (child != null) node.append(child);
+  }
   return node;
 }
 
@@ -101,16 +106,21 @@ function logout(message = '') {
   note('login-note', message);
 }
 
-$('login-form').addEventListener('submit', async e => {
-  e.preventDefault();
+async function login() {
   const value = $('token').value.trim();
-  if (!/^[a-f0-9]{64}$/.test(value)) return note('login-note', 'رمز الجلسة غير صالح', true);
+  if (!/^[a-f0-9]{64}$/.test(value)) {
+    note('login-note', 'رمز الجلسة غير صالح', true);
+    return;
+  }
   state.token = value;
   note('login-note', 'جارٍ التحقق…');
   try {
     const [library, support] = await Promise.all([optional('/library/me'), optional('/support/me')]);
     const staff = r => (r?.roles ?? []).some(x => x.startsWith('library') || x.startsWith('evidence') || x.startsWith('image') || x.startsWith('support'));
-    if (!staff(library) && !staff(support)) return logout('هذا الرمز لا يملك صلاحيات إدارية.');
+    if (!staff(library) && !staff(support)) {
+      logout('هذا الرمز لا يملك صلاحيات إدارية.');
+      return;
+    }
     Object.assign(state, {library: staff(library) ? library : null, support: staff(support) ? support : null});
     $('token').value = '';
     $('login').hidden = true;
@@ -120,6 +130,14 @@ $('login-form').addEventListener('submit', async e => {
   } catch {
     logout('تعذر الاتصال بالخادم.');
   }
+}
+
+// Listeners stay synchronous; async work is started explicitly and its errors handled.
+$('login-form').addEventListener('submit', e => {
+  e.preventDefault();
+  login().catch(() => logout('تعذر الاتصال بالخادم.'));
 });
-$('refresh').addEventListener('click', refresh);
+$('refresh').addEventListener('click', () => {
+  refresh().catch(() => note('notice', 'تعذر تحميل البيانات. حاول التحديث.', true));
+});
 $('logout').addEventListener('click', () => logout('تم الخروج.'));
