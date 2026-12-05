@@ -1,0 +1,146 @@
+// Move / remove an activity through a proposal (issue #35) and the route review that
+// must approve it (#16). Contract: PrivateEditResult, RouteReviewTemplate,
+// RouteReviewReady/Blocked, RouteReviewedSave. Nothing is saved before route-approve.
+const f = require('./format.cjs');
+// Selection building is shared with the legacy screens (same contract rules).
+const {routeSelection, changedStop} = require('../trip-presentation.cjs');
+
+const CODES = {
+  EDIT_PROTECTED_ACTIVITY: 'هذا النشاط مثبّت أو محجوز أو مكتمل؛ لا يُنقل ولا يُحذف من هنا.',
+  EDIT_REVISION_CONFLICT: 'تغيّر البرنامج بعد فتحه؛ أعد المحاولة من النسخة الجديدة.',
+  ROUTE_PROPOSAL_STALE: 'تغيّر البرنامج بعد إعداد التعديل؛ ابدأ التعديل من جديد.',
+  EDIT_ACTIVE_DAY_REQUIRED: 'هذا اليوم بدأ؛ عدّله من «تأخرت» في شاشة الآن.',
+  ACTIVE_DAY_REPLAN_REQUIRED: 'هذا اليوم بدأ؛ عدّله من «تأخرت» في شاشة الآن.',
+  EDIT_DAY_CAPACITY: 'لا يتسع اليوم المختار لهذا النشاط.',
+  EDIT_SLOT_CONFLICT: 'لا يتسع النشاط في هذا الوقت دون المساس بموعد قائم.',
+  EDIT_DATE_EVIDENCE_REQUIRED: 'لا نعرف أوقات هذا المكان في اليوم الآخر؛ لا يُنقل إليه قبل التحقق.',
+  EDIT_ACTIVITY_NOT_FOUND: 'لم يعد هذا النشاط في البرنامج.',
+  ROUTE_PLACE_CONFIRMATION_REQUIRED: 'أكّد كل محطة باختيار مكانها من نتائج البحث.',
+  ROUTE_OVERNIGHT_BASE_MISMATCH: 'مكان المبيت في نهاية يوم يجب أن يطابق بداية اليوم التالي.',
+  ROUTE_DEPARTURE_NOT_FUTURE: 'بعض الانتقالات وقتها مضى؛ لا تُراجع من هنا.',
+  ROUTE_ARRIVAL_CONFLICT: 'لا يصل الانتقال قبل موعد النشاط التالي.',
+  ROUTE_REVIEW_EXPIRED: 'انتهت صلاحية المراجعة؛ راجع الانتقالات مرة أخرى.',
+  ROUTE_REVIEW_BUSY: 'مراجعة أخرى جارية؛ حاول بعد قليل.',
+  ROUTE_REVIEW_CAPACITY: 'المراجعات مشغولة الآن؛ حاول بعد قليل.',
+  ROUTE_REVIEW_BUDGET_EXCEEDED: 'الرحلة أطول من حد المراجعة الواحدة.',
+  TRANSIT_DATE_OUT_OF_RANGE: 'النقل العام لا يُراجع لتواريخ بعيدة؛ اختر المشي أو راجع لاحقًا.',
+  PROVIDER_ERROR: 'تعذر الحصول على تقدير المسار من المزود الآن؛ لم يتغير شيء. أعد المحاولة لاحقًا.',
+  ROUTE_REVIEW_FAILED: 'تعذرت مراجعة الانتقالات؛ لم يتغير شيء.',
+};
+const MODE = {walk: 'مشي', transit: 'نقل عام'};
+const ROLE = {$start: 'البداية', $end: 'المبيت'};
+
+function issueText(issue) {
+  return CODES[issue?.code] ?? issue?.message ?? 'تعذر تنفيذ التعديل.';
+}
+
+function editError(error) {
+  if (error?.offline) return 'لا اتصال؛ لم يتغير شيء.';
+  return CODES[error?.code] ?? (error?.message || 'تعذر تنفيذ التعديل.');
+}
+
+function dayLabel(model, dayId) {
+  const i = (model?.days ?? []).findIndex(d => d.id === dayId);
+  return i < 0 ? dayId : `اليوم ${i + 1}`;
+}
+
+function titleOf(model, activityId) {
+  for (const d of model?.days ?? []) {
+    const item = d.items.find(i => i.activityId === activityId || i.id === activityId);
+    if (item) return item.title;
+  }
+  return 'النشاط';
+}
+
+// Titles come from the trip as it is now (a removed item is absent from the result's model).
+function changeLine(c, model, after) {
+  const known = titleOf(model, c.activityId);
+  const t = `«${known === 'النشاط' ? titleOf(after, c.activityId) : known}»`;
+  const at = p => `${dayLabel(model, p.dayId)} · ${f.clock(p.start)}`;
+  if (c.kind === 'remove') return c.from ? `يُحذف ${t} من ${at(c.from)}` : `يُحذف ${t}`;
+  if (c.kind === 'move' && c.from && c.to) return `${t} ينتقل من ${at(c.from)} إلى ${at(c.to)}`;
+  if (c.kind === 'add' && c.to) return `يُضاف ${t} في ${at(c.to)}`;
+  return `${t} يتغير`;
+}
+
+// edit_preview → impact before anything is reviewed; edit_conflict → reasons and other windows.
+function impactView(result, model) {
+  const issues = (result.issues ?? []).map(i => ({text: issueText(i), blocking: i.blocking === true}));
+  if (result.status !== 'edit_preview') {
+    return {
+      state: 'conflict', issues,
+      alternatives: (result.alternativeSlots ?? []).map(s => ({start: s.start, label: s.latestStart > s.start ? `بين ${f.clock(s.start)} و${f.clock(s.latestStart)}` : f.clock(s.start)})),
+    };
+  }
+  const m = model ?? result.model;
+  return {
+    state: 'preview',
+    proposalId: result.id ?? null,
+    lines: result.changes.map(c => changeLine(c, m, result.model)),
+    days: result.affectedDays.map(d => dayLabel(m, d)).join('، '),
+    issues,
+    note: result.note,
+    canContinue: !!result.id && !issues.some(i => i.blocking),
+  };
+}
+
+// Route review: every stop is confirmed by an explicit place choice; same-label stops can
+// reuse a chosen place only by an explicit tap (never matched automatically).
+function routeView(template, selection, chosen) {
+  const labelOf = (d, id) => d.stops.find(s => s.id === id)?.label ?? id;
+  const days = template.days.map((d, di) => ({
+    dayId: d.dayId,
+    title: `اليوم ${di + 1} · ${f.dayDate(d.date)}`,
+    stops: d.stops.map((s, si) => {
+      const sel = selection.days[di].stops[si];
+      const done = sel.confirmed && !!sel.placeId;
+      const reuse = !done ? Object.values(chosen).find(c => c.label === s.label) ?? null : null;
+      return {
+        key: `${di}:${si}`, day: di, index: si, label: s.label,
+        role: ROLE[s.id] ?? null,
+        chosen: done ? chosen[`${di}:${si}`]?.name ?? 'مكان مؤكد' : null,
+        reuse: reuse && {placeId: reuse.placeId, name: reuse.name},
+      };
+    }),
+    legs: d.legs.map((l, li) => ({
+      day: di, index: li,
+      text: `${labelOf(d, l.from)} ← ${labelOf(d, l.to)}`,
+      window: `غادر ${f.clock(l.departure)} · صل قبل ${f.clock(l.deadline)}`,
+      mode: selection.days[di].legs[li].mode,
+    })),
+  }));
+  const confirmed = selection.days.every(d => d.stops.every(s => s.confirmed && s.placeId));
+  return {days, ready: confirmed, missing: selection.days.reduce((n, d) => n + d.stops.filter(s => !(s.confirmed && s.placeId)).length, 0)};
+}
+
+function changedMode(selection, day, index, mode) {
+  return {...selection, days: selection.days.map((d, i) => i !== day ? d : {...d, legs: d.legs.map((l, j) => j !== index ? l : {...l, mode})})};
+}
+
+// Legs grouped by day and named by their stops (from the template the selection was built on).
+function reviewedDays(result, template) {
+  return (template?.days ?? []).map((d, di) => {
+    const label = id => d.stops.find(s => s.id === id)?.label ?? id;
+    const named = new Map(d.legs.map(l => [l.transitionId, `${label(l.from)} ← ${label(l.to)}`]));
+    const legs = result.legs.filter(l => l.dayId === d.dayId).map(l => ({
+      key: l.transitionId,
+      text: named.get(l.transitionId) ?? 'انتقال',
+      detail: `${MODE[l.mode] ?? l.mode} ${l.durationMinutes} د · تصل ${f.clock(l.arrival)} قبل ${f.clock(l.deadline)} بهامش ${l.bufferMinutes} د`,
+    }));
+    return {dayId: d.dayId, title: `اليوم ${di + 1} · ${f.dayDate(d.date)}`, legs};
+  }).filter(d => d.legs.length > 0);
+}
+
+function reviewView(result, template) {
+  if (result.status === 'route_review_ready') {
+    return {state: 'ready', reviewId: result.reviewId, days: reviewedDays(result, template), note: result.note};
+  }
+  const alt = result.modeComparison?.alternative;
+  return {
+    state: 'blocked',
+    issues: (result.issues ?? []).map(issueText),
+    suggestion: alt?.fitsWindow ? `بديل: ${MODE[alt.mode] ?? alt.mode} يصل ${f.clock(alt.arrival)}. غيّر الوسيلة ثم راجع مرة أخرى.` : null,
+  };
+}
+
+module.exports = {impactView, routeView, routeSelection, changedStop, changedMode, reviewView, editError, issueText, MODE};

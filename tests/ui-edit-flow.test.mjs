@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import em from '../mobile/ui/edit-model.cjs';
+import pe from '../mobile/ui/preview-edits.cjs';
+import am from '../mobile/ui/activity-model.cjs';
+import {assertSchema} from './contract-response-check.mjs';
+
+const read = p => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const ex = name => JSON.parse(read(`contracts/examples/current/${name}.json`));
+const model = ex('trip-model');
+
+test('examples generated from the real server match the contract', () => {
+  for (const n of ['edit-remove', 'edit-move', 'edit-conflict']) assertSchema('PrivateEditResult', ex(n));
+  assertSchema('RouteReviewTemplate', ex('edit-route-template'));
+  assertSchema('RouteReviewReady', ex('edit-route-ready'));
+  assertSchema('RouteReviewBlocked', ex('edit-route-blocked'));
+  assertSchema('RouteReviewedSave', ex('edit-route-saved'));
+  assertSchema('PlaceResults', ex('edit-places'));
+});
+
+test('impact: remove and move lines use the result model; conflict offers server windows', () => {
+  const current = {days: [{id: 'd1', items: [{activityId: 'culture', title: 'Culture'}, {activityId: 'park', title: 'Park'}]}]};
+  const rm = em.impactView(ex('edit-remove'), current);
+  assert.deepEqual([rm.state, rm.canContinue, rm.days], ['preview', true, 'اليوم 1']);
+  assert.equal(rm.lines[0], 'يُحذف «Culture» من اليوم 1 · 13:00');
+  assert.equal(em.impactView(ex('edit-move'), null).lines[0], '«Park» ينتقل من اليوم 1 · 10:00 إلى اليوم 1 · 10:30');
+  const cf = em.impactView(ex('edit-conflict'), model);
+  assert.equal(cf.state, 'conflict');
+  assert.match(cf.issues[0].text, /لا يتسع/);
+  assert.deepEqual(cf.alternatives, [{start: 600, label: 'بين 10:00 و10:30'}]);
+  const blocked = em.impactView({...ex('edit-remove'), issues: [{code: 'X', message: 'سبب', blocking: true}]}, null);
+  assert.equal(blocked.canContinue, false);
+});
+
+test('route review: every stop needs an explicit place; same-label reuse is offered, never applied', () => {
+  const tpl = ex('edit-route-template');
+  let sel = em.routeSelection(tpl), chosen = {};
+  let v = em.routeView(tpl, sel, chosen);
+  assert.equal(v.ready, false);
+  assert.equal(v.missing, tpl.days[0].stops.length);
+  assert.deepEqual(v.days[0].stops.map(st => st.role), ['البداية', null, 'المبيت']);
+  sel = em.changedStop(sel, 0, 0, 'fixture-base', true);
+  chosen = {'0:0': {label: 'fixture-base', placeId: 'fixture-base', name: 'الفندق'}};
+  v = em.routeView(tpl, sel, chosen);
+  assert.equal(v.days[0].stops[0].chosen, 'الفندق');
+  const end = v.days[0].stops.at(-1);
+  assert.deepEqual([end.chosen, end.reuse], [null, {placeId: 'fixture-base', name: 'الفندق'}], 'offered, not applied');
+  assert.equal(v.ready, false);
+  sel = em.changedMode(sel, 0, 1, 'transit');
+  assert.equal(em.routeView(tpl, sel, chosen).days[0].legs[1].mode, 'transit');
+  assert.match(v.days[0].legs[0].window, /^غادر 09:00 · صل قبل 10:00$/);
+});
+
+test('review results: ready lists legs; blocked explains in Arabic', () => {
+  const ready = em.reviewView(ex('edit-route-ready'), ex('edit-route-template'));
+  assert.equal(ready.state, 'ready');
+  assert.equal(ready.days[0].title, 'اليوم 1 · السبت 2 يناير');
+  assert.equal(ready.days[0].legs[0].text, 'fixture-base ← fixture-park');
+  assert.equal(ready.days[0].legs[0].detail, 'مشي 5 د · تصل 09:10 قبل 10:00 بهامش 5 د');
+  const blocked = em.reviewView(ex('edit-route-blocked'), null);
+  assert.equal(blocked.state, 'blocked');
+  assert.match(blocked.issues[0], /المزود/);
+  assert.match(em.editError({code: 'EDIT_PROTECTED_ACTIVITY'}), /مثبّت/);
+  assert.match(em.editError({offline: true}), /لا اتصال/);
+  assert.equal(em.editError({message: 'رسالة الخادم'}), 'رسالة الخادم');
+});
+
+test('preview stand-in follows the contract and changes nothing before approval', () => {
+  const p = pe.preview(model, {kind: 'remove', baseRevision: model.revision, activityId: 'a-cistern'});
+  assert.deepEqual(p.change.from, {dayId: 'd2', start: 640});
+  const next = pe.apply(model, p.change);
+  assert.equal(model.days[1].items.some(i => i.activityId === 'a-cistern'), true, 'original untouched');
+  assert.equal(next.days[1].items.some(i => i.activityId === 'a-cistern'), false);
+  assertSchema('TripModel', next);
+  const tpl = pe.template(next, 'trip-ist');
+  assertSchema('RouteReviewTemplate', tpl);
+  let sel = em.routeSelection(tpl);
+  sel.days.forEach((d, di) => d.stops.forEach((_, si) => { sel = em.changedStop(sel, di, si, 'p' + si, true); }));
+  const r = pe.review(sel, tpl);
+  assertSchema(r.status === 'route_review_ready' ? 'RouteReviewReady' : 'RouteReviewBlocked', r);
+  assertSchema('PlaceResults', pe.places({query: 'آيا صوفيا — إسطنبول'}));
+  assert.throws(() => pe.preview(model, {kind: 'remove', baseRevision: 1, activityId: 'a-cistern'}), e => e.code === 'EDIT_REVISION_CONFLICT');
+  assert.throws(() => pe.preview(model, {kind: 'remove', baseRevision: model.revision, activityId: 'a-arrive'}), e => e.code === 'EDIT_PROTECTED_ACTIVITY');
+  const conflict = pe.preview(model, {kind: 'move', baseRevision: model.revision, activityId: 'a-hagia', dayId: 'd2', start: 650});
+  assertSchema('PrivateEditResult', conflict.conflict);
+});
+
+test('pinned items cannot be moved or removed from the activity card', () => {
+  const pinned = am.activityView({model, dayId: 'd1', itemId: model.days[0].items.find(i => i.activityId === 'a-arrive').id});
+  assert.deepEqual(pinned.actions.map(a => a.id), ['alternatives', 'pin']);
+  const free = am.activityView({model, dayId: 'd2', itemId: model.days[1].items.find(i => i.activityId === 'a-hagia').id});
+  assert.deepEqual(free.actions.map(a => a.id), ['move', 'alternatives', 'pin', 'remove']);
+});
+
+test('UI wiring: nothing reloads before route-approve; blocked 422 bodies reach the screen', () => {
+  const shell = read('mobile/ui/AppShell.js');
+  assert.ok(shell.includes('route-approve`,{reviewId})'));
+  assert.ok(shell.includes('onAction={onActivityAction}'));
+  const flow = read('mobile/ui/screens/EditFlow.js');
+  assert.ok(flow.includes("e.body?.status==='route_review_blocked'"));
+  assert.ok(flow.includes('disabled={busy||!routeView.ready}'));
+  assert.match(read('mobile/ui/api-source.cjs'), /body: data \?\? null/);
+});

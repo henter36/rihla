@@ -1,0 +1,30 @@
+{
+ "status": "edit_conflict",
+ "canApprove": false,
+ "routeRequests": 0,
+ "saved": false,
+ "issues": [
+  {
+   "day": "d1",
+   "code": "EDIT_SLOT_CONFLICT",
+   "blocking": true,
+   "message": "لا تتسع الزيارة في الوقت المحدد دون المساس بموعد قائم أو نافذة النشاط"
+  }
+ ],
+ "alternativeSlots": [
+  {
+   "start": 600,
+   "latestStart": 630
+  }
+ ],
+ "proposedActivity": {
+  "id": "park",
+  "title": "Park",
+  "place": "fixture-park",
+  "start": 960,
+  "duration": 30,
+  "earliest": 600,
+  "latest": 660,
+  "fixed": false
+ }
+}
