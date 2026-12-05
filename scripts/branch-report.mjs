@@ -55,7 +55,13 @@ function sonarSection() {
   if (!eslint || !config) { out('لم يُشغَّل: أداة الفحص غير مثبتة في هذه البيئة.'); return true; }
   const r = run(eslint, ['-c', config, '--no-config-lookup', '-f', 'json', ...changed]);
   let results = [];
-  try { results = JSON.parse(r.stdout); } catch { out('تعذر قراءة نتيجة الفحص.'); return false; }
+  try {
+    results = JSON.parse(r.stdout);
+  } catch {
+    const reason = (r.stderr || r.stdout || '').split('\n').find(l => /Error|Cannot|Oops/.test(l)) ?? 'سبب غير معروف';
+    out('تعذر تشغيل الفحص: `' + reason.trim().slice(0, 200) + '`');
+    return false;
+  }
   const findings = results.flatMap(f => f.messages.map(m => ({file: f.filePath.replace(process.cwd() + '/', ''), line: m.line, rule: m.ruleId ?? 'parse-error', msg: m.message})));
   const gate = findings.filter(f => GATE_RULES.has(f.rule));
   const other = findings.filter(f => !GATE_RULES.has(f.rule));

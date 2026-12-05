@@ -63,7 +63,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/sonarjs"
-          npm --prefix "$RUNNER_TEMP/sonarjs" install --ignore-scripts --no-save --no-audit --no-fund eslint@9 eslint-plugin-sonarjs@3 typescript@5 >/dev/null
+          npm --prefix "$RUNNER_TEMP/sonarjs" install --ignore-scripts --no-save --no-audit --no-fund eslint@9 eslint-plugin-sonarjs@3 typescript@5 @typescript-eslint/parser@8 >/dev/null
           cat > "$RUNNER_TEMP/sonarjs/eslint.config.mjs" <<'CFG'
           import sonarjs from 'eslint-plugin-sonarjs';
           export default [{files: ['**/*.mjs', '**/*.cjs', '**/*.js'], plugins: {sonarjs}, languageOptions: {ecmaVersion: 'latest', sourceType: 'module', parserOptions: {ecmaFeatures: {jsx: true}}}, rules: {...sonarjs.configs.recommended.rules}}];
