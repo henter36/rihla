@@ -1,9 +1,11 @@
+import {readFileSync,statSync} from 'node:fs';
+import {isAbsolute} from 'node:path';
 // Explicit operator-approved matches only. No provider calls or live claims.
 const record=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const label=(x,max=200)=>typeof x==='string'&&x.trim().length>0&&x.length<=max;
 const key=(...parts)=>JSON.stringify(parts);
 const invalid=()=>{throw Error('PARTNER_REGISTRY_INVALID');};
-const compare=(a,b)=>a<b?-1:a>b?1:0;
+function compare(a,b){if(a===b)return 0;return a<b?-1:1}
 const fields=['product','date','adults','children'];
 function validParameters(p){
   if(!record(p)||!label(p.product,80)||Object.keys(p).some(k=>!fields.includes(k)))return false;
@@ -56,10 +58,31 @@ export function createPartnerOfferRegistry({partners=[],matches=[]}={}){
   }
   return {list(trip,activityId){
     const day=trip.days.find(d=>d.activities.some(a=>a.id===activityId));
-    if(!day)throw Object.assign(Error('ACTIVITY_NOT_FOUND'),{status:404});
+    if(!day)throw Object.assign(Error('نشاط غير موجود'),{code:'ACTIVITY_NOT_FOUND',status:404});
     const activity=day.activities.find(a=>a.id===activityId);
-    const matched=(byActivity.get(key(trip.id,activityId))??[]).filter(m=>m.title===activity.title&&m.place===activity.place);
-    const offers=matched.sort((a,b)=>compare(a.partnerId,b.partnerId)||compare(a.productRef,b.productRef)).map(m=>publicOffer(byPartner.get(m.partnerId),m,day,trip.travelers));
+    const matched=activity.bookingKey||activity.completed?[]:(byActivity.get(key(trip.id,activityId))??[]).filter(m=>m.title===activity.title&&m.place===activity.place);
+    const offers=matched.sort((a,b)=>compare(a.partnerId,b.partnerId)||compare(a.productRef,b.productRef)).slice(0,3).map(m=>publicOffer(byPartner.get(m.partnerId),m,day,trip.travelers));
     return {activityId,rankingBasis:'availability,cancellation,price,rating',offers};
   }};
+}
+
+// Trusted operator configuration, never supplied by the traveler's HTTP request.
+// No partner is implicitly enabled. Do not put private match files in Git.
+// The caller owns permissions and retention of this deployment-local file.
+export function configuredPartnerOffers(env=process.env){
+ const path=env.RIHLA_PARTNER_REGISTRY_FILE;
+ if(!path)return createPartnerOfferRegistry();
+ if(typeof path!=='string'||!isAbsolute(path))invalid();
+ const info=statSync(path);
+ if(!info.isFile()||info.size>4*1024*1024)invalid();
+ return createPartnerOfferRegistry(JSON.parse(readFileSync(path,'utf8')));
+}
+// Both the activity card and its offers use the same authoritative registry.
+// A matching product is not a claim that a ticket is available.
+export function partnerBookingStates(model,trip,registry){
+ return {...model,days:model.days.map(day=>({...day,items:day.items.map(item=>{
+  if(item.kind!=='activity'||item.bookingState!=='unknown'||item.completed)return item;
+  if(registry.list(trip,item.activityId).offers.length===0)return item;
+  return {...item,bookingState:'bookable'};
+ })}))};
 }

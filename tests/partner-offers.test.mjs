@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createPartnerOfferRegistry} from '../server/partner-offers.mjs';
+import {createPartnerOfferRegistry,partnerBookingStates,configuredPartnerOffers} from '../server/partner-offers.mjs';
 const partner=(partnerId,isAffiliate=false)=>({partnerId,partnerName:partnerId,hostname:'example.invalid',url:'https://example.invalid/reserve?lang=ar',isAffiliate,parameters:{product:'product',date:'date',adults:'adults',children:'children'}});
 const trip={id:'trip-a',travelers:{adults:2,children:1},days:[{date:'2027-01-02',activities:[{id:'a',title:'Museum',place:'Venue'}]}]};
 const match=(partnerId,productRef='p&x=1')=>({tripId:'trip-a',activityId:'a',title:'Museum',place:'Venue',partnerId,productRef,matchedBy:'synthetic-reviewer',verifiedAt:'2026-12-01T00:00:00.000Z'});
@@ -42,4 +42,23 @@ test('reject unsafe partner URLs, ambiguous parameters and duplicate matches',()
   }
   assert.throws(()=>createPartnerOfferRegistry({partners:[{...partner('p'),parameters:{product:'x',date:'x'}}]}));
   assert.throws(()=>createPartnerOfferRegistry({partners:[partner('p')],matches:[match('p'),match('p')]}));
+});
+
+test('at most three independently ordered links; booked or completed visits receive none',()=>{
+ const ids=['d','c','b','a'],r=createPartnerOfferRegistry({partners:ids.map(id=>partner(id)),matches:ids.map(id=>match(id))});
+ assert.deepEqual(r.list(trip,'a').offers.map(o=>o.partnerId),['a','b','c']);
+ for(const change of [{bookingKey:'confirmed'},{completed:true}]){
+  const t=structuredClone(trip);Object.assign(t.days[0].activities[0],change);
+  assert.deepEqual(r.list(t,'a').offers,[]);
+ }
+});
+test('card booking state shares exactly the offer registry without upgrading verification',()=>{
+ const registry=createPartnerOfferRegistry({partners:[partner('p')],matches:[match('p')]});
+ const model={days:[{items:[{kind:'activity',activityId:'a',bookingState:'unknown',verifiedAt:null},{kind:'booking',activityId:'a',bookingState:'confirmed'},{kind:'note',text:'x'}]}]};
+ const projected=partnerBookingStates(model,trip,registry);
+ assert.equal(projected.days[0].items[0].bookingState,'bookable');
+ assert.equal(projected.days[0].items[0].verifiedAt,null);
+ assert.equal(projected.days[0].items[1].bookingState,'confirmed');
+ assert.equal(model.days[0].items[0].bookingState,'unknown');
+ assert.equal(partnerBookingStates(model,trip,configuredPartnerOffers({})).days[0].items[0].bookingState,'unknown');
 });
