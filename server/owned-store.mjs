@@ -104,11 +104,15 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
    if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
    return write(recordFor(t,r.notes),rev);
   },
-  saveRouteReviewed:(t,rev,choices,proposalId,affected,confirmedPlaces)=>{
+  saveRouteReviewed:(t,rev,choices,proposalId,affected,confirmedPlaces,reused)=>{
    db.exec('BEGIN IMMEDIATE');
    try{
     const r=getRecord(t.id);
     if(!r||r.trip.revision!==rev||t.revision!==rev+1){db.exec('ROLLBACK');return false}
+    if(reused?.length){
+     const saved=places.list(r.trip);
+     if(reused.some(row=>!saved.some(s=>s.dayId===row.dayId&&s.stopId===row.stopId&&s.placeId===row.placeId&&s.savedAt===row.savedAt&&s.label===row.label))){db.exec('ROLLBACK');return false}
+    }
     const retained=affected===undefined?[]:(r.transportChoices??[]).filter(c=>!affected.includes(c.dayId));
     if(!write(recordFor(t,r.notes,[...retained,...choices]),rev)){db.exec('ROLLBACK');return false}
     if(confirmedPlaces!==undefined){places.replaceApproved(t,affected,confirmedPlaces)}
