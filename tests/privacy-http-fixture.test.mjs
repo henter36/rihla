@@ -46,10 +46,10 @@ test('fixture privacy summary and receipts are isolated and require a live sessi
  assert.equal((await call(base,requests,a.token,'POST',{kind:'export',confirm:true})).status,401);
  assert.equal((await call(base,path,b.token)).status,200);
 });
-test('shared development token does not activate privacy even with fixture switch',async t=>{
+test('shared development token cannot access fixture privacy routes',async t=>{
  const store=openStore(':memory:'),token='synthetic-no-privacy-token';
  t.after(()=>store.close());
- const base=await listen(createServer({store,env:{},token,enableFixturePrivacy:true,fetcher:async()=>{throw Error('no network')}}),t);
+ const base=await listen(createServer({store,env:{},token,fetcher:async()=>{throw Error('no network')}}),t);
  assert.equal((await call(base,'/me/privacy',token)).status,404);
  assert.equal((await call(base,'/me/privacy/requests',token,'POST',{kind:'delete',confirm:true})).status,404);
 });

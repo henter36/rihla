@@ -9,6 +9,7 @@ import {openOwnedStore} from './owned-store.mjs';
 import {openSessions} from './account-sessions.mjs';
 import {createServer} from './index.mjs';
 import {createSessionScope} from './session-scope.mjs';
+import {handleFixturePrivacy} from './privacy-fixture-http.mjs';
 
 function reply(res,status,error){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
@@ -32,7 +33,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     // An internal credential is distinct from every user session.
     const internalToken=randomBytes(32).toString('hex');
     const scope=createSessionScope({resolve:sessions.resolve,ownerId:id});
-    const inner=createServer({store:scope.guardStore(store),requestAuthorized:scope.authorized,enableFixturePrivacy:true,token:internalToken,env:Object.freeze({}),planningClock,
+    const inner=createServer({store:scope.guardStore(store),requestAuthorized:scope.authorized,token:internalToken,env:Object.freeze({}),planningClock,
      ...(generationResearcher?{generationResearcher}:{}),
      fetcher:async()=>{throw Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
     const listener=inner.listeners('request')[0];
@@ -57,7 +58,8 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     }
     const preferences=path==='/me/preferences'&&['GET','PUT'].includes(req.method);
     const privacy=path==='/me/privacy'&&req.method==='GET'||path==='/me/privacy/requests'&&req.method==='POST';
-    if(!preferences&&!privacy&&!/^\/(?:trips|itineraries)(?:\/|$)/.test(path)){return reply(res,404,'NOT_FOUND')}
+    if(privacy){return account.scope.run(token,()=>handleFixturePrivacy(req,res,account.scope,account.store))}
+    if(!preferences&&!/^\/(?:trips|itineraries)(?:\/|$)/.test(path)){return reply(res,404,'NOT_FOUND')}
     // Route only by authenticated session. No client-supplied owner ID
     // is used. The downstream legacy adapter sees its private credential.
     req.headers.authorization='Bearer '+account.internalToken;
