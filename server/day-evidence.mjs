@@ -1,6 +1,8 @@
 // Read-only UI projection. A legacy route is an estimate, not a fresh
 // provider measurement; source retrieval is not independent verification.
 import {assess} from '../core/dist/engine.js';
+import {applyReviewedBookingPolicies} from './reviewed-booking-policy.mjs';
+import {applyCurrentRouteEvidence} from './current-route-evidence.mjs';
 function linkedServices(model) {
   return new Set(model.bookings.flatMap(b=>b.services.filter(s=>s.status==='imported_confirmation'&&['legacy_provider_reported','user_reported'].includes(s.evidence)).map(s=>s.id)));
 }
@@ -32,8 +34,9 @@ function dayFeasibility(day,issues) {
   }
   return {score:null,reasons};
 }
-export function enrichDayEvidence(model,trip) {
+export function enrichDayEvidence(model,trip,{reviewedBookingPolicies=[],routeObservations=[],walkBudgetKm=null,now=Date.now()}={}) {
   const legacy=new Map(model.legacyRoutes.map(r=>[r.id,r]));
   const linked=linkedServices(model),issues=assess({...trip,routes:[]});
-  return {...model,days:model.days.map(day=>({...day,items:day.items.map(item=>enrichItem(item,legacy,linked)),feasibility:dayFeasibility(day,issues)}))};
+  const projected={...model,days:model.days.map(day=>({...day,items:day.items.map(item=>enrichItem(item,legacy,linked)),feasibility:dayFeasibility(day,issues)}))};
+  return applyCurrentRouteEvidence(applyReviewedBookingPolicies(projected,trip,reviewedBookingPolicies,now),trip,{records:routeObservations,walkBudgetKm,now});
 }
