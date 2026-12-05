@@ -13,7 +13,7 @@ test('current responses no longer reference Unverified; proposed operations rema
   if(line==='      x-status: "proposed"')proposed++;
   if(response)assert.ok(!line.includes('/Unverified'),'unverified response');
  }
- assert.equal(proposed,4);// 1 on main + 3 wishlist operations (proposed by Claude, #107)
+ assert.equal(proposed,7);// 1 + 3 wishlist (#107) + 3 privacy (#30, proposed by Claude)
  assert.throws(()=>assertSchema('TripModel',{schemaVersion:1,days:[]}));
  assert.throws(()=>assertSchema('RouteReviewReady',{status:'route_review_blocked',canApprove:false}));
 });

@@ -10,12 +10,32 @@ const examples={
  '/trips/trip-ist/activities/a-cistern/offers':require('../../contracts/examples/proposed/activity-offers.json'),
  '/trips/trip-ist/placement-options':require('../../contracts/examples/proposed/placement-options.json'),
  '/trips/trip-ist/wishlist':require('../../contracts/examples/proposed/wishlist.json'),
+ '/me/privacy':require('../../contracts/examples/proposed/privacy.json'),
  '/trips/trip-ist/model':require('../../contracts/examples/current/trip-model.json'),
 };
 export const PREVIEW_TODAY='2026-12-04';
 // Sample candidate for the add-activity preview (discovery supplies real ones later).
 export const PREVIEW_CANDIDATE={candidateId:null,title:'متحف الألعاب',place:'متحف الألعاب',duration:60,openingWindows:[]};
+const clone=x=>JSON.parse(JSON.stringify(x));
+const fail=(status,message)=>Object.assign(new Error(message),{status});
+// Privacy (proposed, #30): revoke one integration; one open request per kind.
+function privacyPost(state,path,body){
+ if(body?.confirm!==true)throw fail(400,'بيانات غير صالحة');
+ const m=/^\/me\/privacy\/integrations\/([^/]+)\/revoke$/.exec(path);
+ if(m){
+  const i=state.integrations.find(x=>x.id===decodeURIComponent(m[1]));
+  if(!i)throw fail(404,'تكامل غير موجود');
+  if(i.status!=='active'||!i.revocable)throw fail(409,'مسحوب مسبقًا');
+  i.status='revoked';i.grantedAt=null;return clone(state);
+ }
+ if(!['export','delete'].includes(body.kind))throw fail(400,'بيانات غير صالحة');
+ if(state.requests.some(r=>r.kind===body.kind&&['received','in_progress'].includes(r.status)))throw fail(409,'طلب مفتوح');
+ const now=new Date().toISOString();
+ state.requests.push({id:'pr-'+(state.requests.length+1),kind:body.kind,status:'received',createdAt:now,updatedAt:now,note:null});
+ return clone(state);
+}
 export function createContractMock(){
+ const privacy=clone(examples['/me/privacy']);
  let prefs={...examples['/me/preferences']};
  let wishlist=JSON.parse(JSON.stringify(examples['/trips/trip-ist/wishlist']));
  const conflict=()=>Object.assign(new Error('نسخة قديمة'),{status:409});
@@ -23,11 +43,13 @@ export function createContractMock(){
   preview:true,
   async get(path){
    if(path==='/me/preferences')return prefs;
+   if(path==='/me/privacy')return clone(privacy);
    if(path==='/trips/trip-ist/wishlist')return JSON.parse(JSON.stringify(wishlist));
    if(!(path in examples))throw Object.assign(new Error('لا مثال لهذه النقطة في العقد'),{status:404});
    return JSON.parse(JSON.stringify(examples[path]));
   },
   async post(path,body){
+   if(path.startsWith('/me/privacy/'))return privacyPost(privacy,path,body);
    if(path==='/trips/trip-ist/wishlist'){
     if(body?.baseRevision!==wishlist.revision)throw conflict();
     const it=body.item;

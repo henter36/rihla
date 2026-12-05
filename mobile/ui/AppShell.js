@@ -7,6 +7,7 @@ import {AssistantFab,Banner,Button,TabBar,Txt} from './components';
 import TripsScreen from './screens/TripsScreen';
 import NowScreen from './screens/NowScreen';
 import AccountScreen from './screens/AccountScreen';
+import PrivacyScreen from './screens/PrivacyScreen';
 import DayScreen from './screens/DayScreen';
 import ActivityScreen from './screens/ActivityScreen';
 import PreferenceEditor from './screens/PreferenceEditor';
@@ -20,6 +21,7 @@ const pm=require('./prefs-model.cjs');
 const plm=require('./placement-model.cjs');
 const om=require('./offline-model.cjs');
 const wm=require('./wishlist-model.cjs');
+const pv=require('./privacy-model.cjs');
 
 export default function AppShell({source,today,name,onExit,sampleCandidate,offlineStore}){
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
@@ -158,7 +160,27 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
  const toggle=(id,value)=>{
   savePreference(id,value).catch(()=>setNote('تعذر حفظ التغيير.'));
  };
+ const [privacy,setPrivacy]=useState(null);// {summary,loading,busy,error}
+ const openPrivacy=()=>{
+  if(offline){setNote(om.BLOCKED);return}
+  setPrivacy({summary:null,loading:true,busy:false,error:null});
+  // proposed endpoint (#30): absent on servers that have not shipped it yet
+  source.get('/me/privacy').then(summary=>setPrivacy({summary,loading:false,busy:false,error:null})).catch(()=>setPrivacy({summary:null,loading:false,busy:false,error:null}));
+ };
+ const keepPrivacy=summary=>setPrivacy(p=>p&&{...p,summary});
+ const refreshPrivacy=()=>source.get('/me/privacy').then(keepPrivacy).catch(()=>null);
+ const sendPrivacy=(path,body,done)=>{
+  if(offline){setPrivacy(p=>p&&{...p,error:om.BLOCKED});return}
+  setPrivacy(p=>({...p,busy:true,error:null}));
+  source.post(path,{...body,confirm:true})
+   .then(summary=>{setPrivacy({summary,loading:false,busy:false,error:null});done();setNote('أُرسل الطلب.')})
+   .catch(e=>{
+    setPrivacy(p=>p&&{...p,busy:false,error:pv.privacyError(e)});
+    if(e.status===409)refreshPrivacy();
+   });
+ };
  const openEditor=id=>{
+  if(id==='data'){openPrivacy();return}
   if(offline){setNote(om.BLOCKED);return}
   const editor=pm.editorFor(id);
   if(!editor){soon('هذا الإعداد');return}
@@ -199,9 +221,12 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}/>}
    {dest==='trips'&&!program&&<TripsScreen view={views.trips} onOpenTrip={id=>openProgram(id)} onAction={a=>soon(a.cta??'الحجز')} onStart={()=>soon('بدء رحلة')} onOpenOther={()=>soon('فتح الرحلة')}/>}
    {dest==='now'&&<NowScreen view={views.now} onGo={()=>soon('الاتجاهات')}/>}
-   {dest==='account'&&editing&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
+   {dest==='account'&&editing&&!privacy&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
      saving={editing.saving} error={editing.error} onSave={saveEditor} onCancel={()=>setEditing(null)}/>}
-   {dest==='account'&&!editing&&<AccountScreen view={views.account} name={name} error={error} onToggle={toggle} onOpen={openEditor}
+   {dest==='account'&&privacy&&<PrivacyScreen view={privacy.loading?pv.LOADING:pv.privacyView(privacy.summary)} busy={privacy.busy} error={privacy.error}
+     onBack={()=>setPrivacy(null)} onRevoke={(id,done)=>sendPrivacy(`/me/privacy/integrations/${encodeURIComponent(id)}/revoke`,{},done)}
+     onRequest={(kind,done)=>sendPrivacy('/me/privacy/requests',{kind},done)}/>}
+   {dest==='account'&&!editing&&!privacy&&<AccountScreen view={views.account} name={name} error={error} onToggle={toggle} onOpen={openEditor}
      offlineInfo={{available:!!store,optedIn,freshness:offline?om.freshness(offline.savedAt,Date.now()):null}} onOfflineToggle={setOfflineOptIn}
      onCopyAddress={a=>Clipboard.setStringAsync(a).then(()=>setNote('نُسخ العنوان')).catch(()=>setError('تعذر النسخ'))}/>}
    {nav.showsAssistant(dest)&&!program?.visit&&!placing&&<AssistantFab onPress={()=>soon('المساعد')}/>}
