@@ -1,0 +1,107 @@
+name: RIHLA branch feedback
+
+# Runs on every push to a work branch, before any PR exists: merges the branch
+# over current main (without pushing), runs the full test suite, the contract
+# check and the SonarJS rules that have failed SonarCloud before, then posts
+# the report on the branch's issue (core/<n>-..., ui/<n>-...) and in the job
+# summary. Lets authors without a local environment see what the merge gate
+# will see. See docs/COLLABORATION_ar.md §4.
+on:
+  push:
+    branches:
+      - 'core/**'
+      - 'ui/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rihla-branch-feedback-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    timeout-minutes: 25
+    env:
+      CI: 'true'
+      OPENAI_API_KEY: ''
+      GOOGLE_MAPS_API_KEY: ''
+      GOOGLE_WEATHER_API_KEY: ''
+      RIHLA_DEV_TOKEN: ''
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 tag resolved at review
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Node.js 22 LTS
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 tag resolved at review
+        with:
+          node-version: '22.x'
+      - name: Merge current main (local only, never pushed)
+        id: merge
+        shell: bash
+        run: |
+          git config user.name "rihla-ci"
+          git config user.email "ci@invalid"
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "base=$(git rev-parse origin/main)" >> "$GITHUB_OUTPUT"
+          if git merge --no-edit --no-ff origin/main >/dev/null 2>&1; then
+            echo "conflicts=" >> "$GITHUB_OUTPUT"
+          else
+            echo "conflicts=$(git diff --name-only --diff-filter=U | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+            git merge --abort
+          fi
+      - name: Install
+        run: npm --prefix core ci --ignore-scripts --no-audit --no-fund
+      - name: SonarJS rules (isolated install, not a project dependency)
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/sonarjs"
+          npm --prefix "$RUNNER_TEMP/sonarjs" install --ignore-scripts --no-save --no-audit --no-fund eslint@9 eslint-plugin-sonarjs@3 typescript@5 >/dev/null
+          cat > "$RUNNER_TEMP/sonarjs/eslint.config.mjs" <<'CFG'
+          import sonarjs from 'eslint-plugin-sonarjs';
+          export default [{files: ['**/*.mjs', '**/*.cjs', '**/*.js'], plugins: {sonarjs}, languageOptions: {ecmaVersion: 'latest', sourceType: 'module', parserOptions: {ecmaFeatures: {jsx: true}}}, rules: {...sonarjs.configs.recommended.rules}}];
+          CFG
+      - name: Report
+        id: report
+        shell: bash
+        env:
+          MERGE_CONFLICTS: ${{ steps.merge.outputs.conflicts }}
+          BASE_SHA: ${{ steps.merge.outputs.base }}
+          HEAD_SHA: ${{ steps.merge.outputs.head }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set +e
+          SONAR_ESLINT_BIN="$RUNNER_TEMP/sonarjs/node_modules/.bin/eslint" SONAR_ESLINT_CONFIG="$RUNNER_TEMP/sonarjs/eslint.config.mjs" \
+            node scripts/branch-report.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --branch "$BRANCH" > "$RUNNER_TEMP/report.md"
+          status=$?
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - name: Post on the branch issue
+        if: always() && steps.report.outcome != 'skipped'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          issue="$(printf '%s' "$BRANCH" | sed -nE 's#^(core|ui)/([0-9]+)-.*#\2#p')"
+          if [ -z "$issue" ]; then echo "No issue number in branch name; summary only."; exit 0; fi
+          marker="<!-- rihla-branch-report:$BRANCH -->"
+          { echo "$marker"; cat "$RUNNER_TEMP/report.md"; echo; echo "[سجل التشغيل]($RUN_URL)"; } > "$RUNNER_TEMP/comment.md"
+          existing="$(gh api "repos/$REPO/issues/$issue/comments?per_page=100" --jq "[.[] | select(.body | startswith(\"$marker\"))][0].id // empty")"
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+          else
+            gh api "repos/$REPO/issues/$issue/comments" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+          fi
+      - name: Fail when the branch is not merge-ready
+        if: steps.report.outputs.status != '0'
+        run: exit 1
