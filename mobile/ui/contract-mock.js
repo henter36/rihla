@@ -27,7 +27,7 @@ function editPost(state,path,body){
   const r=pe.preview(state.model,body);
   if(r.conflict)return r.conflict;
   const id='preview-edit-'+(++state.seq),next=pe.apply(state.model,r.change);
-  state.proposals[id]={next,tpl:pe.template(next,'trip-ist')};
+  state.proposals[id]={next,tpl:pe.template(next,'trip-ist',state.saved)};
   return {status:'edit_preview',id,proposal:EDIT_EXAMPLE.proposal,model:clone(state.model),changes:[r.change],affectedDays:r.affected,issues:[],routeRequests:0,canApprove:false,saved:false,routeReviewRequired:true,note:pe.NOTE};
  }
  const m=/^\/trips\/trip-ist\/proposals\/([^/]+)\/(route-review|route-approve)$/.exec(path);
@@ -36,10 +36,10 @@ function editPost(state,path,body){
  if(m[2]==='route-review'){
   const result=pe.review(body,pr.tpl);
   if(result.status!=='route_review_ready')throw Object.assign(fail(422,'لا يمكن الاعتماد'),{body:result});
-  pr.reviewId=result.reviewId;return result;
+  pr.reviewId=result.reviewId;pr.selection=body;return result;
  }
  if(body?.reviewId!==pr.reviewId)throw Object.assign(fail(409,'انتهت المراجعة'),{code:'ROUTE_REVIEW_EXPIRED'});
- state.model=pr.next;state.proposals={};
+ state.model=pr.next;state.saved=pe.remember(state.saved,pr.selection);state.proposals={};
  return {...clone(SAVED_EXAMPLE)};
 }
 const fail=(status,message)=>Object.assign(new Error(message),{status});
@@ -61,7 +61,7 @@ function privacyPost(state,path,body){
 }
 export function createContractMock(){
  const privacy=clone(examples['/me/privacy']);
- const edits={model:clone(examples['/trips/trip-ist/model']),proposals:{},seq:0};
+ const edits={model:clone(examples['/trips/trip-ist/model']),proposals:{},seq:0,saved:{}};
  let prefs={...examples['/me/preferences']};
  let wishlist=JSON.parse(JSON.stringify(examples['/trips/trip-ist/wishlist']));
  const conflict=()=>Object.assign(new Error('نسخة قديمة'),{status:409});

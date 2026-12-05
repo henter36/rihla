@@ -3,7 +3,18 @@
 // RouteReviewReady/Blocked, RouteReviewedSave. Nothing is saved before route-approve.
 const f = require('./format.cjs');
 // Selection building is shared with the legacy screens (same contract rules).
-const {routeSelection, changedStop} = require('../trip-presentation.cjs');
+const tp = require('../trip-presentation.cjs');
+const {changedStop} = tp;
+
+// A place the traveler confirmed in an approved review comes back as savedPlaceId (#127):
+// it is pre-selected (the ID only; Google's name is not stored) and can be changed.
+function routeSelection(template) {
+  const s = tp.routeSelection(template);
+  return {...s, days: s.days.map((d, di) => ({...d, stops: d.stops.map((st, si) => {
+    const saved = template.days[di].stops[si].savedPlaceId;
+    return typeof saved === 'string' && saved !== '' ? {...st, placeId: saved, confirmed: true} : st;
+  })}))};
+}
 
 const CODES = {
   EDIT_PROTECTED_ACTIVITY: 'هذا النشاط مثبّت أو محجوز أو مكتمل؛ لا يُنقل ولا يُحذف من هنا.',
@@ -26,9 +37,11 @@ const CODES = {
   TRANSIT_DATE_OUT_OF_RANGE: 'النقل العام لا يُراجع لتواريخ بعيدة؛ اختر المشي أو راجع لاحقًا.',
   PROVIDER_ERROR: 'تعذر الحصول على تقدير المسار من المزود الآن؛ لم يتغير شيء. أعد المحاولة لاحقًا.',
   ROUTE_REVIEW_FAILED: 'تعذرت مراجعة الانتقالات؛ لم يتغير شيء.',
+  ROUTE_SAVED_PLACE_OBSOLETE: 'مكان أكدته سابقًا لم يعد صالحًا لدى الخرائط (ربما أُغلق أو انتقل)؛ حدده من جديد.',
 };
 const MODE = {walk: 'مشي', transit: 'نقل عام'};
 const ROLE = {$start: 'البداية', $end: 'المبيت'};
+const SAVED = 'مؤكد سابقًا';
 
 function issueText(issue) {
   return CODES[issue?.code] ?? issue?.message ?? 'تعذر تنفيذ التعديل.';
@@ -84,6 +97,12 @@ function impactView(result, model) {
   };
 }
 
+function chosenName({done, saved, picked}) {
+  if (saved) return SAVED;
+  if (!done) return null;
+  return picked?.name ?? 'مكان مؤكد';
+}
+
 // Route review: every stop is confirmed by an explicit place choice; same-label stops can
 // reuse a chosen place only by an explicit tap (never matched automatically).
 function routeView(template, selection, chosen) {
@@ -93,12 +112,15 @@ function routeView(template, selection, chosen) {
     title: `اليوم ${di + 1} · ${f.dayDate(d.date)}`,
     stops: d.stops.map((s, si) => {
       const sel = selection.days[di].stops[si];
+      const key = `${di}:${si}`;
       const done = sel.confirmed && !!sel.placeId;
-      const reuse = !done ? Object.values(chosen).find(c => c.label === s.label) ?? null : null;
+      const saved = done && !chosen[key] && sel.placeId === s.savedPlaceId;
+      const reuse = done ? null : Object.values(chosen).find(c => c.label === s.label) ?? null;
       return {
-        key: `${di}:${si}`, day: di, index: si, label: s.label,
+        key, day: di, index: si, label: s.label,
         role: ROLE[s.id] ?? null,
-        chosen: done ? chosen[`${di}:${si}`]?.name ?? 'مكان مؤكد' : null,
+        chosen: chosenName({done, saved, picked: chosen[key]}),
+        saved,
         reuse: reuse && {placeId: reuse.placeId, name: reuse.name},
       };
     }),
