@@ -1,5 +1,6 @@
 import {applyReviewedBookingPolicies} from './reviewed-booking-policy.mjs';
 import {applyCurrentRouteEvidence} from './current-route-evidence.mjs';
+import {createPlacementOptions} from './placement-options.mjs';
 import {configuredPartnerOffers,partnerBookingStates} from './partner-offers.mjs';
 import {travelerReadModel,travelerSummaries} from './traveler-read-model.mjs';
 import {createActiveReplans} from './active-replans.mjs';
@@ -198,6 +199,17 @@ function requiresBookingPreview(trip,booking) {
 }
 
 const tripRoutes=[
+  [({req,p})=>req.method==='POST'&&p[2]==='placement-options'&&p.length===3, async ({req,send,store,t,placements})=>{
+    const input=await body(req),current=store.get(t.id);
+    if(!current){throw err(404,'رحلة غير موجودة')}
+    const preferences=store.getPreferences();
+    return send(200,placements.list(current,input,{walkBudgetKm:preferences.maxWalkKm,preferenceRevision:preferences.revision}));
+  }],
+  [({req,p})=>req.method==='POST'&&p[2]==='placement-options'&&p[4]==='propose'&&p.length===5, async ({req,p,send,store,t,placements})=>{
+    const input=await body(req),current=store.get(t.id);
+    if(!current){throw err(404,'رحلة غير موجودة')}
+    return send(201,placements.propose(current,p[3],input,store));
+  }],
   [({req,p})=>req.method==='GET'&&p.length===5&&p[2]==='activities'&&p[4]==='offers', ({send,t,p,partnerOffers})=>{
     let id;
     try{id=decodeURIComponent(p[3])}catch{throw err(400,'معرف النشاط غير صالح')}
@@ -479,11 +491,12 @@ async function dispatch(req,context,tracking) {
   }
   throw err(404,'مسار غير موجود');
 }
-export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHLA_DEV_TOKEN,observer,generationResearcher,generationRoute,activeRoute,activeClock,routeReviewRoute,recommendationDelivery,recommendationGate,planningClock=Date.now,readReviewedBookingPolicies,readCurrentRouteEvidence,requestAuthorized,partnerOffers=configuredPartnerOffers(env)}={}){
+export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHLA_DEV_TOKEN,observer,generationResearcher,generationRoute,activeRoute,activeClock,routeReviewRoute,recommendationDelivery,recommendationGate,planningClock=Date.now,readReviewedBookingPolicies,readCurrentRouteEvidence,requestAuthorized,readPlacementMatrix,partnerOffers=configuredPartnerOffers(env)}={}){
   if(!token||token.length<16||token==='replace-with-random-local-token'){
     throw Error('Set a random RIHLA_DEV_TOKEN, at least 16 characters');
   }
   const secret=Buffer.from('Bearer '+token),routeReviews=createRouteReviews({clock:planningClock,...(routeReviewRoute?{route:routeReviewRoute}:{})}),generation=createItineraryGeneration({store,env,fetcher,clock:planningClock,researcher:generationResearcher,route:generationRoute,recommendationGate}),activeReplans=createActiveReplans({store,env,fetcher,...(activeRoute?{route:activeRoute}:{}),clock:activeClock??planningClock});
+  const placements=createPlacementOptions({clock:planningClock,readMatrix:readPlacementMatrix});
   const bookingPreviews=new Map();
   const pruneBookingPreviews=()=>{
     for (const [id,p] of bookingPreviews) {
@@ -492,7 +505,7 @@ export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHL
       }
     }
   }
-  const context={store,env,fetcher,secret,routeReviews,generation,activeReplans,bookingPreviews,pruneBookingPreviews,planningClock,recommendationGate,partnerOffers,readReviewedBookingPolicies,readCurrentRouteEvidence};
+  const context={store,env,fetcher,secret,routeReviews,generation,activeReplans,bookingPreviews,pruneBookingPreviews,planningClock,recommendationGate,partnerOffers,placements,readReviewedBookingPolicies,readCurrentRouteEvidence};
   return http.createServer((req,res)=>{
     const tracking=requestObserver(req,res,{observer,recommendationDelivery,requestAuthorized});
     return traceContext(observer,tracking.traceId,async()=>{
