@@ -23,7 +23,7 @@ test('internal travel snapshot includes owned saved records and profile, never o
  a.putProposal('pending',a.get('a-trip'),{baseRevision:2,next:{...a.get('a-trip'),revision:3}});
  a.rememberSources('City',[{url:'https://example.test/a',title:'source'}],'2027-01-01');
  const snapshot=open('owner_A').exportTravelSnapshot();
- assert.deepEqual(Object.keys(snapshot).sort((a,b)=>a.localeCompare(b)),['preferences','scope','trips','version']);
+ assert.deepEqual(Object.keys(snapshot).sort((a,b)=>a.localeCompare(b)),['confirmedPlaces','preferences','scope','trips','version']);
  assert.equal(snapshot.version,1);
  assert.equal(snapshot.scope,'saved_trips_and_preferences');
  assert.deepEqual(snapshot.trips.map(r=>r.trip.id),['a-second','a-trip']);
@@ -31,7 +31,7 @@ test('internal travel snapshot includes owned saved records and profile, never o
  assert.equal(snapshot.trips[1].notes[0].text,'note A');
  assert.deepEqual(snapshot.preferences,profile);
  assert.deepEqual(b.exportTravelSnapshot().trips.map(r=>r.trip.id),['b-trip']);
- assert.deepEqual(empty.exportTravelSnapshot(),{version:1,scope:'saved_trips_and_preferences',trips:[],preferences:empty.getPreferences()});
+ assert.deepEqual(empty.exportTravelSnapshot(),{version:1,scope:'saved_trips_and_preferences',trips:[],preferences:empty.getPreferences(),confirmedPlaces:[]});
  snapshot.trips[1].notes[0].text='changed in exported copy';
  snapshot.preferences.interests.push('history');
  assert.equal(a.exportTravelSnapshot().trips[1].notes[0].text,'note A');

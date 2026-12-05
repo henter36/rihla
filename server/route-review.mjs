@@ -47,13 +47,26 @@ function checked(current,proposal){
  const model=projectTrip(next);
  return {next,model,affected,fingerprint:hash([current,proposal])};
 }
-export function routeReviewTemplate(current,proposal){
+function attachSavedPlaces(days,saved){
+ const byStation=new Map(saved.map(row=>[JSON.stringify([row.dayId,row.stopId]),row]));
+ for(const day of days){
+  for(const stop of day.stops){
+   const row=byStation.get(JSON.stringify([day.dayId,stop.id]));
+   if(row?.label===stop.label&&placeId(row.placeId)){
+    stop.savedPlaceId=row.placeId;
+    stop.savedAt=row.savedAt;
+   }
+  }
+ }
+}
+export function routeReviewTemplate(current,proposal,saved=[]){
  const {next,model,affected,fingerprint}=checked(current,proposal);
  const days=model.days.filter(d=>affected.has(d.id)).map(d=>{
   const edges=d.items.filter(i=>i.kind==='transition');
   const stops=[{id:'$start',label:d.startPlace,placeId:'',confirmed:false},...d.items.filter(i=>i.kind==='activity'||i.kind==='booking').map(i=>({id:i.id,label:i.place,placeId:'',confirmed:false})),{id:'$end',label:d.endPlace,placeId:'',confirmed:false}];
   return {dayId:d.id,date:d.date,zone:d.zone,stops,legs:edges.map(e=>({transitionId:e.id,from:e.fromItemId,to:e.toItemId,departure:e.earliestDeparture,deadline:e.arrivalDeadline,mode:modes.includes(d.mode)?d.mode:'walk'}))};
  });
+ attachSavedPlaces(days,saved);
  return {tripId:next.id,baseRevision:next.revision,fingerprint,days,canApprove:false};
 }
 function selectedDay(d,s){
@@ -82,12 +95,16 @@ function checkSelectionHeader(template,selection){
 }
 function validateSelection(template,selection,now,tripDays){
  checkSelectionHeader(template,selection);
- const all=[],choices=[];
+ const all=[],choices=[],confirmedPlaces=[];
  let previousEnd=null,previousIndex=-2,firstDeparture=Infinity;
  const positions=new Map(tripDays.map((day,index)=>[day.id,index]));
  for(const [index,d] of template.days.entries()){
   const s=selectedDay(d,selection.days[index]);
   const ids=new Map(d.stops.map((stop,i)=>[stop.id,confirmedStop(stop,s.stops[i])]));
+  for(const stop of d.stops){
+   const selected=ids.get(stop.id);
+   if(selected.placeId){confirmedPlaces.push({dayId:d.dayId,stopId:stop.id,label:stop.label,placeId:selected.placeId})}
+  }
   const position=positions.get(d.dayId);
   if(previousEnd!==null&&position===previousIndex+1&&previousEnd!==ids.get('$start').key){throw fail('ROUTE_OVERNIGHT_BASE_MISMATCH')}
   previousEnd=ids.get('$end').key;
@@ -100,16 +117,17 @@ function validateSelection(template,selection,now,tripDays){
   }
  }
  if(!all.length||all.length>ROUTE_REVIEW_LIMITS.transitions||all.filter(e=>e.fromId!==e.toId).length>ROUTE_REVIEW_LIMITS.requests){throw fail('ROUTE_REVIEW_BUDGET_EXCEEDED')}
- return {all,choices,firstDeparture,compareBlockedMode:selection.compareBlockedMode===true};
+ return {all,choices,confirmedPlaces,firstDeparture,compareBlockedMode:selection.compareBlockedMode===true};
 }
-export function createRouteReviews({clock=Date.now,route=computeRoute}={}){
+export function createRouteReviews({clock=Date.now,route=computeRoute,listConfirmedPlaces}={}){
+ const templateFor=(current,proposal)=>routeReviewTemplate(current,proposal,listConfirmedPlaces?.(current.id)??[]);
  const refs=new Map(),active=new Set();
  function prune(now){for(const [id,r] of refs)if(r.expiresAt<=now)refs.delete(id)}
  return {
-  template:routeReviewTemplate,
+  template:templateFor,
   async review(current,proposalId,proposal,selection,{env=process.env,fetcher=fetch}={}){
-   const started=clock(),template=routeReviewTemplate(current,proposal);
-   const {all,choices,firstDeparture,compareBlockedMode}=validateSelection(template,selection,started,current.days);
+   const started=clock(),template=templateFor(current,proposal);
+   const {all,choices,confirmedPlaces,firstDeparture,compareBlockedMode}=validateSelection(template,selection,started,current.days);
    prune(started);
    const key=hash([current.id,proposalId]);
    if(active.has(key)||active.size>=ROUTE_REVIEW_LIMITS.maxConcurrent)throw fail('ROUTE_REVIEW_BUSY');
@@ -165,11 +183,12 @@ export function createRouteReviews({clock=Date.now,route=computeRoute}={}){
     }
     const now=clock(),expiresAt=Math.min(started+ROUTE_REVIEW_LIMITS.ttlMinutes*MIN,firstDeparture);
     if(now>=expiresAt)throw fail('ROUTE_REVIEW_EXPIRED');
-    // Only a successful review creates a reference. No provider response,
-    // timings, coordinates or place IDs retained in the reference itself.
+    // Only a successful review creates a reference. For the owner-scoped
+    // store, retain explicit Place IDs in memory until approval or expiry.
+    // No provider response, timings or coordinates are retained.
     const reviewId=randomUUID();
     for(const [id,r] of refs)if(r.tripId===current.id&&r.proposalId===proposalId)refs.delete(id);
-    refs.set(reviewId,{tripId:current.id,proposalId,revision:current.revision,fingerprint:template.fingerprint,expiresAt,choices});
+    refs.set(reviewId,{tripId:current.id,proposalId,revision:current.revision,fingerprint:template.fingerprint,expiresAt,choices,...(listConfirmedPlaces?{confirmedPlaces}:{})});
     return {status:'route_review_ready',canApprove:true,reviewId,expiresAt:new Date(expiresAt).toISOString(),requests,legs,note:'مراجعة تقديرات المزود للجدول المحدد، لا ضمان وصول أو تأكيد تشغيل أو حجز. لا تحفظ الاستجابة.'};
    }finally{active.delete(key)}
   },
@@ -183,7 +202,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute}={}){
    if(current.revision>=Number.MAX_SAFE_INTEGER)throw fail('ROUTE_PROPOSAL_STALE');
    // Never write provider estimates or stale legacy route evidence.
    const approved={...structuredClone(next),revision:current.revision+1,routes:[]};
-   if(!save(approved,current.revision,r.choices,proposalId,[...affected]))throw fail('ROUTE_PROPOSAL_STALE');
+   if(!save(approved,current.revision,r.choices,proposalId,[...affected],r.confirmedPlaces))throw fail('ROUTE_PROPOSAL_STALE');
    refs.delete(reviewId);
    return {trip:approved,status:'schedule_saved_after_route_review',routeEvidencePersisted:false,routeRecheckRequired:true,note:'حُفظ الجدول واختيار الوسائل، لا بيانات المزود. أعد مراجعة الانتقالات عند القراءة أو التغيير.'};
   }
