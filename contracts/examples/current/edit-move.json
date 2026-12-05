@@ -3,7 +3,7 @@
  "proposal": {
   "baseRevision": 2,
   "next": {
-   "id": "d5254179-4fd3-49b9-830d-033a9642edc0",
+   "id": "b741cf72-96e3-4cc1-bca9-bfc8e08d60ab",
    "revision": 2,
    "days": [
     {
@@ -51,7 +51,7 @@
  "model": {
   "schemaVersion": 1,
   "kind": "private_trip",
-  "id": "d5254179-4fd3-49b9-830d-033a9642edc0",
+  "id": "b741cf72-96e3-4cc1-bca9-bfc8e08d60ab",
   "revision": 2,
   "days": [
    {
@@ -65,10 +65,10 @@
     "mode": "walk",
     "items": [
      {
-      "id": "transition:46ead8b9659da657aba5d22bab5899ee8310c49e209456d64102aea48fa6465d",
+      "id": "transition:d1704b5aeb8f8a011a273f98dd5e9e3865a0bef5ce3b141075626b9bcf2ec027",
       "kind": "transition",
       "fromItemId": "$start",
-      "toItemId": "activity:474598a66dca22aed52c42533e71795b06c13b981172f893d6b480091c8bf60d",
+      "toItemId": "activity:50beeaad66ee19093bf43062cd315ea1bf5774ab2a5416df1bed7191699cdcad",
       "from": "fixture-base",
       "to": "fixture-park",
       "mode": "walk",
@@ -85,7 +85,7 @@
       "evidence": "none"
      },
      {
-      "id": "activity:474598a66dca22aed52c42533e71795b06c13b981172f893d6b480091c8bf60d",
+      "id": "activity:50beeaad66ee19093bf43062cd315ea1bf5774ab2a5416df1bed7191699cdcad",
       "kind": "activity",
       "activityId": "park",
       "title": "Park",
@@ -108,10 +108,10 @@
       "bookingState": "unknown"
      },
      {
-      "id": "transition:7793742e01b75c96972bc6cdb29cd9ec99ae093a5b1a3858171e50f9006a72b2",
+      "id": "transition:0ea81513bb588f9faea60e810859afe5fb72e74946f6f55a268769fb40cd80d2",
       "kind": "transition",
-      "fromItemId": "activity:474598a66dca22aed52c42533e71795b06c13b981172f893d6b480091c8bf60d",
-      "toItemId": "activity:b818256052af791dcf8c63ddc505cb359d40c47bc124bd5cf53c1c43b3207853",
+      "fromItemId": "activity:50beeaad66ee19093bf43062cd315ea1bf5774ab2a5416df1bed7191699cdcad",
+      "toItemId": "activity:a6d8e6559a420e81814add48758692e0e00c4ae13c5d9e28c65d53aab79af846",
       "from": "fixture-park",
       "to": "fixture-museum",
       "mode": "walk",
@@ -128,7 +128,7 @@
       "evidence": "none"
      },
      {
-      "id": "activity:b818256052af791dcf8c63ddc505cb359d40c47bc124bd5cf53c1c43b3207853",
+      "id": "activity:a6d8e6559a420e81814add48758692e0e00c4ae13c5d9e28c65d53aab79af846",
       "kind": "activity",
       "activityId": "culture",
       "title": "Culture",
@@ -151,9 +151,9 @@
       "bookingState": "unknown"
      },
      {
-      "id": "transition:0fdc8449996c143ad0b379155956b0388aaa1868310bc0b1fad18f7d6f26e948",
+      "id": "transition:2020f977bf99a93f1ace758e97c00f70800aaf2999961686fb3edf1b93c17ee2",
       "kind": "transition",
-      "fromItemId": "activity:b818256052af791dcf8c63ddc505cb359d40c47bc124bd5cf53c1c43b3207853",
+      "fromItemId": "activity:a6d8e6559a420e81814add48758692e0e00c4ae13c5d9e28c65d53aab79af846",
       "toItemId": "$end",
       "from": "fixture-museum",
       "to": "fixture-base",
@@ -214,5 +214,5 @@
  "saved": false,
  "routeReviewRequired": true,
  "note": "تغيير مقترح فقط. أوقات التنقل والتوفر غير مؤكدة؛ يلزم مراجعة الانتقالات واعتماد صريح. لا حذف أو تعديل لموعد محمي.",
- "id": "b5ded5e5-bb49-4b3c-9c4f-68386d873ef4"
+ "id": "12dc10d2-2f07-4dad-84fd-021e22e8530f"
 }

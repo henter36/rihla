@@ -26,6 +26,9 @@ const CODES = {
   EDIT_SLOT_CONFLICT: 'لا يتسع النشاط في هذا الوقت دون المساس بموعد قائم.',
   EDIT_DATE_EVIDENCE_REQUIRED: 'لا نعرف أوقات هذا المكان في اليوم الآخر؛ لا يُنقل إليه قبل التحقق.',
   EDIT_ACTIVITY_NOT_FOUND: 'لم يعد هذا النشاط في البرنامج.',
+  EDIT_DUPLICATE_ACTIVITY: 'هذا النشاط بالاسم والمكان نفسيهما موجود في الرحلة.',
+  EDIT_ACTIVITY_INVALID: 'راجع الاسم والمكان والمدة.',
+  EDIT_TIME_INVALID: 'اكتب الوقت بصيغة 16:30.',
   ROUTE_PLACE_CONFIRMATION_REQUIRED: 'أكّد كل محطة باختيار مكانها من نتائج البحث.',
   ROUTE_OVERNIGHT_BASE_MISMATCH: 'مكان المبيت في نهاية يوم يجب أن يطابق بداية اليوم التالي.',
   ROUTE_DEPARTURE_NOT_FUTURE: 'بعض الانتقالات وقتها مضى؛ لا تُراجع من هنا.',
@@ -77,7 +80,13 @@ function changeLine(c, model, after) {
 }
 
 // edit_preview → impact before anything is reviewed; edit_conflict → reasons and other windows.
+const MISSING = {PLACE_REQUIRED: 'المكان', DURATION_REQUIRED: 'المدة'};
+
 function impactView(result, model) {
+  if (result.status === 'edit_needs_input') {
+    const what = (result.missing ?? []).map(m => MISSING[m] ?? m).join(' و');
+    return {state: 'needs', text: `لا نضعه في البرنامج دون ${what}؛ لا نخمّنها. أكمِلها أو احفظه لاحقًا.`};
+  }
   const issues = (result.issues ?? []).map(i => ({text: issueText(i), blocking: i.blocking === true}));
   if (result.status !== 'edit_preview') {
     return {
@@ -85,7 +94,7 @@ function impactView(result, model) {
       alternatives: (result.alternativeSlots ?? []).map(s => ({start: s.start, label: s.latestStart > s.start ? `بين ${f.clock(s.start)} و${f.clock(s.latestStart)}` : f.clock(s.start)})),
     };
   }
-  const m = model ?? result.model;
+  const m = model?.days?.length ? model : (result.model ?? model);
   return {
     state: 'preview',
     proposalId: result.id ?? null,
@@ -158,11 +167,37 @@ function reviewView(result, template) {
     return {state: 'ready', reviewId: result.reviewId, days: reviewedDays(result, template), note: result.note};
   }
   const alt = result.modeComparison?.alternative;
+  // Name the leg when the server points at one, so the traveler knows what to change.
+  const legName = id => template?.days.flatMap(d => d.legs.map(l => ({l, d}))).find(x => x.l.transitionId === id);
+  const named = i => {
+    const hit = i.transitionId && legName(i.transitionId);
+    if (!hit) return issueText(i);
+    const label = s => hit.d.stops.find(x => x.id === s)?.label ?? s;
+    return `${issueText(i)} (${label(hit.l.from)} ← ${label(hit.l.to)})`;
+  };
   return {
     state: 'blocked',
-    issues: (result.issues ?? []).map(issueText),
+    issues: (result.issues ?? []).map(named),
     suggestion: alt?.fitsWindow ? `بديل: ${MODE[alt.mode] ?? alt.mode} يصل ${f.clock(alt.arrival)}. غيّر الوسيلة ثم راجع مرة أخرى.` : null,
   };
 }
 
-module.exports = {impactView, routeView, routeSelection, changedStop, changedMode, reviewView, editError, issueText, MODE};
+// «أضيفه بنفسي»: the traveler's own activity (#35). Unknown place or duration is sent as
+// missing (server answers edit_needs_input) — never guessed. Time: first fitting gap or a given time.
+const DURATIONS = [30, 60, 90, 120];
+function addRequest(model, dayId, draft) {
+  const title = String(draft.title ?? '').trim();
+  if (!title) throw new Error('اكتب اسم النشاط.');
+  const place = String(draft.place ?? '').trim();
+  const body = {kind: 'add', baseRevision: model.revision, dayId, title};
+  if (place) body.place = place;
+  if (Number.isInteger(draft.duration)) body.duration = draft.duration;
+  if (draft.at) {
+    const start = tp.parseTime(draft.at);
+    if (start === null) throw new Error('اكتب الوقت بصيغة 16:30.');
+    body.start = start;
+  }
+  return body;
+}
+
+module.exports = {addRequest, DURATIONS, impactView, routeView, routeSelection, changedStop, changedMode, reviewView, editError, issueText, MODE};
