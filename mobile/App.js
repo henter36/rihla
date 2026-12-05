@@ -3,7 +3,7 @@ const {nearbyOrigin}=require('./location-policy.cjs');
 import GenerationWorkspace from './GenerationWorkspace';
 import TripWorkspace from './TripWorkspace';
 import AppShell from './ui/AppShell';
-import {createContractMock,PREVIEW_TODAY} from './ui/contract-mock';
+import {createContractMock,PREVIEW_TODAY,PREVIEW_CANDIDATE} from './ui/contract-mock';
 const {createApiSource,localToday}=require('./ui/api-source.cjs');
 import React,{useState} from 'react';
 import {ActivityIndicator,Linking,Platform,Pressable,SafeAreaView,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
@@ -16,7 +16,7 @@ const Button=({title,onPress,disabled=false,secondary=false})=><Pressable access
 const Input=({value,onChangeText,placeholder,secureTextEntry=false})=><TextInput style={s.input} placeholder={placeholder} value={value} onChangeText={onChangeText} secureTextEntry={secureTextEntry} autoCapitalize="none" />;
 export default function App(){
  const [address,setAddress]=useState(defaultBase),[session,setSession]=useState(null),[connectionError,setConnectionError]=useState(''),[preview,setPreview]=useState(null);
- if(preview)return <AppShell source={preview} today={PREVIEW_TODAY} name="مسافر تجريبي" onExit={()=>setPreview(null)}/>;
+ if(preview)return <AppShell source={preview} today={PREVIEW_TODAY} sampleCandidate={PREVIEW_CANDIDATE} name="مسافر تجريبي" onExit={()=>setPreview(null)}/>;
  if(session)return <DevSession key={session.base} base={session.base} fixture={session.fixture} disconnect={()=>setSession(null)}/>;
  return <SafeAreaView style={s.safe}><ScrollView contentContainerStyle={s.body}><Text style={s.logo}>رِحلة — اختبار الأجهزة</Text><View style={s.card}><Text style={s.heading}>اختر اتصال التطوير</Text><Text style={s.muted}>استخدم 8788 للبيانات الاصطناعية. لا تدخل مفاتيح إنتاج أو بيانات شخصية. على جهاز فعلي اختر عنوان HTTPS موثوقًا من الشبكة الخاصة. لا تعطّل حماية الجهاز.</Text><Input value={address} onChangeText={setAddress} placeholder="عنوان خادم الاختبار"/><Button title="متابعة" onPress={()=>{try{setSession(normalizeEndpoint(address));setConnectionError('')}catch(e){setConnectionError(e.message)}}}/>{connectionError!==''&&<Text accessibilityRole="alert" style={s.error}>{connectionError}</Text>}</View><View style={s.card}><Text style={s.heading}>الواجهة الجديدة (معاينة)</Text><Text style={s.muted}>رحلاتي · الآن · حسابي ببيانات تجريبية من contracts/examples. لا تتصل بأي خادم.</Text><Button title="معاينة الواجهة الجديدة" secondary onPress={()=>setPreview(createContractMock())}/></View></ScrollView></SafeAreaView>
 }
