@@ -25,7 +25,13 @@ const time=x=>typeof x==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(x);
 const host=x=>typeof x==='string'&&x.length<=253&&/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(x);
 const prefix=x=>typeof x==='string'&&x.length<=300&&/^\/[A-Za-z0-9/_~.+-]*$/.test(x)&&!x.includes('..')&&(x==='/'||!x.endsWith('/'));
 function permittedURL(raw,p){
- try{const u=new URL(raw);if(!text(raw,2000)||u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash||u.hostname!==p.host||!(p.pathPrefix==='/'||u.pathname===p.pathPrefix||u.pathname.startsWith(p.pathPrefix+'/'))||u.pathname.includes('%'))return null;return u.href}catch{return null}
+ try{
+  const u=new URL(raw);
+  if(!text(raw,2000)||u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash||u.hostname!==p.host||!(p.pathPrefix==='/'||u.pathname===p.pathPrefix||u.pathname.startsWith(p.pathPrefix+'/'))||u.pathname.includes('%')){
+   return null;
+  }
+  return u.href;
+ }catch{return null}
 }
 export function policyTemplate(){return {version:1,policies:[]}}
 export function validateIndexPolicy(raw){
@@ -55,14 +61,20 @@ function validateBatch(raw,policies,now){
  const venues=raw.venues.map(x=>{
   if(!only(x,['policyId','sourceKey','destination','name','aliases','city','country','sourceUrl','checkedAt'])||!text(x.city,120)||!text(x.country,120)||!Array.isArray(x.aliases)||x.aliases.length>12||x.aliases.some(a=>!text(a)))throw fail('INDEX_VENUE_INVALID');
   const c=common(x,'venue'),id='venue:'+hash([c.p.id,x.sourceKey]);
-  if(seen.has(id))throw fail('INDEX_DUPLICATE_ITEM');seen.add(id);
+  if(seen.has(id)){
+   throw fail('INDEX_DUPLICATE_ITEM');
+  }
+  seen.add(id);
   return {...c,id,kind:'venue',destination:norm(x.destination),parent:null,body:{id,name:x.name,aliases:[...new Map(x.aliases.map(a=>[norm(a),a])).values()],city:x.city,country:x.country,sourceUrl:permittedURL(x.sourceUrl,c.p),checkedAt:x.checkedAt,policyId:c.p.id,sourceKey:x.sourceKey}};
  });
  const sessions=raw.sessions.map(x=>{
   if(!only(x,['policyId','sourceKey','destination','name','venueId','date','zone','start','end','sourceUrl','checkedAt'])||typeof x.venueId!=='string'||!/^venue:[a-f0-9]{64}$/.test(x.venueId)||!date(x.date)||!time(x.start)||!time(x.end)||x.end<=x.start||!text(x.zone,100))throw fail('INDEX_SESSION_INVALID');
   try{new Intl.DateTimeFormat('en',{timeZone:x.zone})}catch{throw fail('INDEX_SESSION_INVALID')}
   const c=common(x,'session'),id='session:'+hash([c.p.id,x.sourceKey,x.venueId,x.date,x.zone,x.start,x.end]);
-  if(seen.has(id))throw fail('INDEX_DUPLICATE_ITEM');seen.add(id);
+  if(seen.has(id)){
+   throw fail('INDEX_DUPLICATE_ITEM');
+  }
+  seen.add(id);
   return {...c,id,kind:'session',destination:norm(x.destination),parent:x.venueId,body:{id,name:x.name,venueId:x.venueId,date:x.date,zone:x.zone,start:x.start,end:x.end,sourceUrl:permittedURL(x.sourceUrl,c.p),checkedAt:x.checkedAt,policyId:c.p.id,sourceKey:x.sourceKey}};
  });
  return [...venues,...sessions];
@@ -84,7 +96,13 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
  try{db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS public_index_items(id TEXT PRIMARY KEY,kind TEXT NOT NULL CHECK(kind IN ('venue','session')),destination TEXT NOT NULL,policy_id TEXT NOT NULL,policy_fingerprint TEXT NOT NULL,checked INTEGER NOT NULL,expires_at INTEGER NOT NULL,parent TEXT REFERENCES public_index_items(id) ON DELETE CASCADE,body TEXT NOT NULL); CREATE INDEX IF NOT EXISTS public_index_destination ON public_index_items(destination,kind,expires_at); CREATE TABLE IF NOT EXISTS public_index_drafts(id TEXT PRIMARY KEY,editor TEXT NOT NULL,created INTEGER NOT NULL,expires_at INTEGER NOT NULL,policy_id TEXT NOT NULL,policy_fingerprint TEXT NOT NULL,parent TEXT REFERENCES public_index_items(id) ON DELETE CASCADE,body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS public_recommendation_drafts(draft_id TEXT PRIMARY KEY REFERENCES public_index_drafts(id) ON DELETE CASCADE); CREATE TABLE IF NOT EXISTS public_identity_groups(id TEXT PRIMARY KEY,kind TEXT NOT NULL); CREATE TABLE IF NOT EXISTS public_identity_members(item_id TEXT PRIMARY KEY REFERENCES public_index_items(id) ON DELETE CASCADE,group_id TEXT NOT NULL REFERENCES public_identity_groups(id) ON DELETE CASCADE,snapshot TEXT NOT NULL); CREATE INDEX IF NOT EXISTS public_identity_group_members ON public_identity_members(group_id); CREATE TABLE IF NOT EXISTS public_identity_requests(id TEXT PRIMARY KEY,left_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,right_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,left_snapshot TEXT NOT NULL,right_snapshot TEXT NOT NULL,editor TEXT NOT NULL,basis TEXT NOT NULL,expires_at INTEGER NOT NULL); CREATE TRIGGER IF NOT EXISTS public_identity_invalidate_delete BEFORE DELETE ON public_index_items BEGIN DELETE FROM public_identity_groups WHERE id IN (SELECT group_id FROM public_identity_members WHERE item_id=OLD.id); END; CREATE TRIGGER IF NOT EXISTS public_identity_invalidate_update BEFORE UPDATE ON public_index_items WHEN OLD.body<>NEW.body OR OLD.policy_fingerprint<>NEW.policy_fingerprint BEGIN DELETE FROM public_identity_groups WHERE id IN (SELECT group_id FROM public_identity_members WHERE item_id=OLD.id); END; CREATE TABLE IF NOT EXISTS public_index_badges(id TEXT PRIMARY KEY,item_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN ('verified','team_visited','editorial_choice')),snapshot TEXT NOT NULL,editor TEXT NOT NULL,evidence_ref TEXT NOT NULL,evidence_fingerprint TEXT NOT NULL,scope TEXT NOT NULL,reason TEXT NOT NULL,evidence_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN ('pending','approved')),approver TEXT,UNIQUE(item_id,kind)); CREATE TRIGGER IF NOT EXISTS public_badge_invalidate_update BEFORE UPDATE ON public_index_items WHEN OLD.body<>NEW.body OR OLD.policy_fingerprint<>NEW.policy_fingerprint OR OLD.expires_at<>NEW.expires_at BEGIN DELETE FROM public_index_badges WHERE item_id=OLD.id; END; CREATE TABLE IF NOT EXISTS public_exclusion_requests(id TEXT PRIMARY KEY,item_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,snapshot TEXT NOT NULL,editor TEXT NOT NULL,reason TEXT NOT NULL,until_at INTEGER NOT NULL,request_expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS public_exclusions(id TEXT PRIMARY KEY,reason TEXT NOT NULL,until_at INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS public_exclusion_members(exclusion_id TEXT NOT NULL REFERENCES public_exclusions(id) ON DELETE CASCADE,item_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,expires_at INTEGER NOT NULL,PRIMARY KEY(exclusion_id,item_id)); CREATE INDEX IF NOT EXISTS public_exclusion_item ON public_exclusion_members(item_id); CREATE TABLE IF NOT EXISTS public_badge_evidence(id TEXT PRIMARY KEY,item_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,snapshot TEXT NOT NULL,kind TEXT NOT NULL,scope TEXT NOT NULL,occurred_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,basis TEXT NOT NULL,dossier_ref TEXT NOT NULL,editor TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('pending','confirmed')),approver TEXT); CREATE INDEX IF NOT EXISTS public_badge_evidence_item ON public_badge_evidence(item_id); CREATE TRIGGER IF NOT EXISTS public_evidence_invalidate_update BEFORE UPDATE ON public_index_items WHEN OLD.body<>NEW.body OR OLD.policy_fingerprint<>NEW.policy_fingerprint OR OLD.expires_at<>NEW.expires_at BEGIN DELETE FROM public_badge_evidence WHERE item_id=OLD.id; END; CREATE TABLE IF NOT EXISTS public_index_review_audit(seq INTEGER PRIMARY KEY,draft_id TEXT NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,reason TEXT NOT NULL,at INTEGER NOT NULL);")}catch(e){db.close();throw e}
  // Restore origin for pre-upgrade pending handoffs from the existing audit.
  try{db.exec("INSERT OR IGNORE INTO public_recommendation_drafts(draft_id) SELECT d.id FROM public_index_drafts d JOIN public_index_review_audit a ON a.draft_id=d.id WHERE a.action='staged' AND a.reason='recommendation_review_pending'")}catch(e){db.close();throw e}
- function current(){const n=nowFn();if(!clock(n))throw fail('INDEX_CLOCK_INVALID');return n}
+ function current(){
+  const n=nowFn();
+  if(!clock(n)){
+   throw fail('INDEX_CLOCK_INVALID');
+  }
+  return n;
+ }
  // A short, bounded wait with jitter reduces starvation under competing
  // connections. Retry lock acquisition only: never replay a write callback.
  const sleeper=new Int32Array(new SharedArrayBuffer(4));
@@ -399,7 +417,10 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     db.prepare('DELETE FROM public_identity_requests WHERE id=?').run(requestId);
     return {id:requestId,status:decision==='approve'?'approved':'rejected',...(canonicalId?{canonicalId}:{})};
    });
-   if(!result)throw fail('INDEX_IDENTITY_LINK_UNAVAILABLE');return result;
+   if(!result){
+    throw fail('INDEX_IDENTITY_LINK_UNAVAILABLE');
+   }
+   return result;
   },
   unlinkIdentity(principal,canonicalId){
    if(!libraryRole(principal,'library_approver'))throw fail('INDEX_REVIEW_FORBIDDEN');
@@ -458,7 +479,10 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     db.prepare('DELETE FROM public_exclusion_requests WHERE id=?').run(id);
     return {id,status:input.decision==='approve'?'approved':'rejected',applied:input.decision==='approve',existingBookingsChanged:false};
    });
-   if(!result)throw fail('INDEX_EXCLUSION_UNAVAILABLE');return result;
+   if(!result){
+    throw fail('INDEX_EXCLUSION_UNAVAILABLE');
+   }
+   return result;
   },
   revokeExclusion(principal,id){
    if(!libraryRole(principal,'library_approver'))throw fail('INDEX_REVIEW_FORBIDDEN');
@@ -542,7 +566,13 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
      if(!b||!publicId(b.id))throw fail('INDEX_PRIORITY_INPUT_INVALID');
      const common={policyId:b.policyId,sourceKey:b.sourceKey,destination:b.destination,name:b.name,sourceUrl:b.sourceUrl,checkedAt:b.checkedAt};
      const raw=b.kind==='venue'?{version:1,venues:[{...common,aliases:b.aliases,city:b.city,country:b.country}],sessions:[]}:{version:1,venues:[],sessions:[{...common,venueId:b.venueId,date:b.date,zone:b.zone,start:b.start,end:b.end}]};
-     let x;try{x=single(raw,n)}catch(e){if(['INDEX_STORAGE_NOT_AUTHORIZED','INDEX_OBSERVATION_EXPIRED'].includes(e.code))continue;throw e}
+     let x;
+     try{x=single(raw,n)}catch(e){
+      if(['INDEX_STORAGE_NOT_AUTHORIZED','INDEX_OBSERVATION_EXPIRED'].includes(e.code)){
+       continue;
+      }
+      throw e;
+     }
      if(x.id!==b.id)throw fail('INDEX_PRIORITY_INPUT_INVALID');
      const r=byId.get(x.id),parent=x.parent?byId.get(x.parent):null,info=identities.get(x.id);
      const parentUnavailable=!!x.parent&&(!parent||parent.kind!=='venue'||parent.destination!==x.destination);
@@ -631,7 +661,10 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     audit(id,principal.id,input.decision==='confirm'?'evidence_confirmed':'evidence_rejected',r.basis,n);
     return {id,status:input.decision==='confirm'?'confirmed':'rejected',usableForBadge:input.decision==='confirm'};
    });
-   if(!result)throw fail('INDEX_EVIDENCE_UNAVAILABLE');return result;
+   if(!result){
+    throw fail('INDEX_EVIDENCE_UNAVAILABLE');
+   }
+   return result;
   },
   revokeEvidence(principal,id){
    if(!libraryRole(principal,'evidence_approver'))throw fail('INDEX_EVIDENCE_FORBIDDEN');
@@ -689,7 +722,10 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     audit(id,principal.id,input.decision==='approve'?'badge_approved':'badge_rejected',r.reason,n);
     return {id,status:input.decision==='approve'?'approved':'rejected',published:input.decision==='approve'};
    });
-   if(!result)throw fail('INDEX_BADGE_UNAVAILABLE');return result;
+   if(!result){
+    throw fail('INDEX_BADGE_UNAVAILABLE');
+   }
+   return result;
   },
   revokeBadge(principal,id){
    if(!libraryRole(principal,'library_approver'))throw fail('INDEX_REVIEW_FORBIDDEN');
@@ -732,7 +768,10 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     db.prepare('DELETE FROM public_index_drafts WHERE id=?').run(draftId);
     return {id:draftId,status:decision==='approve'?'approved':'rejected',published:decision==='approve',...(decision==='approve'?{itemId:x.id}:{})};
    });
-   if(!result)throw fail('INDEX_DRAFT_UNAVAILABLE');return result;
+   if(!result){
+    throw fail('INDEX_DRAFT_UNAVAILABLE');
+   }
+   return result;
   },
   reviewHistory(principal){
    if(!libraryRole(principal,'library_audit'))throw fail('INDEX_REVIEW_FORBIDDEN');
@@ -759,7 +798,16 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     // Session times/prices and personal trip preferences are never indexed
     // or sent as cached facts to the next discovery call.
     const hintGroups=new Set();
-    const hints=venues.filter(v=>{if(!v.allowSearchHints)return false;const k=v.canonicalId??v.id;if(hintGroups.has(k))return false;hintGroups.add(k);return true}).slice(0,12).map(v=>({name:v.name,aliases:v.aliases,city:v.city,country:v.country,sourceUrl:v.sourceUrl}));
+    const hints=venues.filter(v=>{
+     if(!v.allowSearchHints){
+      return false;
+     }
+     const k=v.canonicalId??v.id;
+     if(hintGroups.has(k)){
+      return false;
+     }
+     hintGroups.add(k);return true;
+    }).slice(0,12).map(v=>({name:v.name,aliases:v.aliases,city:v.city,country:v.country,sourceUrl:v.sourceUrl}));
     return {status:'index_examined',venues,sessions,hints,canApprove:false,externalDiscoveryRequired:true,note:'مرشحات تاريخية مرخصة للتخزين وفق سياسة المشغل؛ لا تؤكد الموقع أو الموعد أو السعر أو التوفر.'};
    });
   },

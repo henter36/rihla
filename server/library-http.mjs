@@ -22,10 +22,19 @@ function body(req,keys,timeoutMs){
   const timer=setTimeout(()=>finish(fail('LIBRARY_BODY_TIMEOUT')),timeoutMs);timer.unref();
   function cleanup(){clearTimeout(timer);req.off('data',data);req.off('end',end);req.off('aborted',aborted);req.off('error',aborted)}
   function finish(error,value){
-   if(settled)return;settled=true;cleanup();
+   if(settled){
+    return;
+   }
+   settled=true;cleanup();
    if(error){req.pause();reject(error)}else resolve(value);
   }
-  function data(c){size+=c.length;if(size>65536)return finish(fail('LIBRARY_BODY_TOO_LARGE'));chunks.push(c)}
+  function data(c){
+   size+=c.length;
+   if(size>65536){
+    return finish(fail('LIBRARY_BODY_TOO_LARGE'));
+   }
+   chunks.push(c);
+  }
   function end(){
    let b;try{b=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)))}catch{return finish(fail('LIBRARY_BODY_INVALID'))}
    if(!allowed(b,keys))return finish(fail('LIBRARY_BODY_INVALID'));
