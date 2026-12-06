@@ -18,7 +18,6 @@ const examples={
 };
 export const PREVIEW_TODAY='2026-12-04';
 // Sample candidate for the add-activity preview (discovery supplies real ones later).
-export const PREVIEW_CANDIDATE={candidateId:null,title:'متحف الألعاب',place:'متحف الألعاب',duration:60,openingWindows:[]};
 const clone=x=>JSON.parse(JSON.stringify(x));
 const pe=require('./preview-edits.cjs');
 const EDIT_EXAMPLE=require('../../contracts/examples/current/edit-remove.json');
@@ -100,7 +99,8 @@ function withPreviewSummaries(model){
 }
 export function createContractMock(){
  const privacy=clone(examples['/me/privacy']);
- const edits={model:withPreviewSummaries(clone(examples['/trips/trip-ist/model'])),proposals:{},seq:0,saved:{},placements:{}};
+ const model0=withPreviewSummaries(clone(examples['/trips/trip-ist/model']));
+ const edits={model:model0,proposals:{},seq:0,saved:pe.seedSaved(model0),placements:{}};
  let prefs={...examples['/me/preferences']};
  let wishlist=JSON.parse(JSON.stringify(examples['/trips/trip-ist/wishlist']));
  const conflict=()=>Object.assign(new Error('نسخة قديمة'),{status:409});

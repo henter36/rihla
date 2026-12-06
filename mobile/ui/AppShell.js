@@ -67,7 +67,7 @@ function editTarget(model,visit){
  return item?{activityId:item.activityId,title:item.title,dayId:day.id}:null;
 }
 
-export default function AppShell({source,today,name,onExit,sampleCandidate,offlineStore}){
+export default function AppShell({source,today,name,onExit,offlineStore}){
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
  const [offline,setOffline]=useState(null);// {savedAt} while showing the stored copy
  const [store,setStore]=useState(null);
@@ -152,7 +152,7 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
  const [placing,setPlacing]=useState(null);// {candidate,result,busy,error}
  const openPlacement=(chosen,wishItemId=null)=>{
   if(offline){setNote(om.BLOCKED);return}
-  const candidate=chosen??sampleCandidate;
+  const candidate=chosen;
   if(!candidate){setNote('أضف المكان إلى قائمة الرغبات، ثم اختر «جد له وقتًا».');return}
   const body={baseRevision:program.model.revision,candidate};
   source.post(`/trips/${program.tripId}/placement-options`,body)
@@ -280,8 +280,7 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
    {dest==='trips'&&program?.visit&&!placing&&!editFlow&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)}
      onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={onActivityAction} onError={setNote}/>}
    {dest==='trips'&&program&&!program.visit&&!placing&&!editFlow&&<DayScreen view={dm.dayProgramView({model:program.model,dayId:program.dayId,today})} tripTitle={program.title}
-     onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={()=>openPlacement()}
-     onAddOwn={addOwn}
+     onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={addOwn}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}/>}
    {dest==='trips'&&!program&&<TripsScreen view={views.trips} onOpenTrip={id=>openProgram(id)} onAction={null} onStart={null} onOpenOther={id=>openProgram(id)}/>}
    {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}/>}
