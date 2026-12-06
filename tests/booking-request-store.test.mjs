@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {openOwnedStore} from '../server/owned-store.mjs';
+import {openSessions} from '../server/account-sessions.mjs';
+import {openFixtureDeletionRunner} from '../server/privacy-delete-runner.mjs';
+import {sanitizeFixtureBackup} from '../server/privacy-restore.mjs';
+import {PRIVACY_GRACE_MS} from '../server/privacy-requests.mjs';
+import {assertSchema} from './contract-response-check.mjs';
+const start=Date.parse('2027-01-01T08:00:00Z');
+const trip=id=>({id,revision:1,routes:[],days:[{id:'d1',date:'2027-01-15',zone:'Europe/Madrid',start:540,end:1320,startPlace:'Base',endPlace:'Base',mode:'walk',activities:[]}]});
+const terms={recipientId:'restaurant',serviceType:'restaurant',serviceId:'dinner',date:'2027-01-15',zone:'Europe/Madrid',minute:1140,windowStart:1080,windowEnd:1200,party:3,maxPrice:{minor:0,currency:'EUR'}};
+function setup(t){
+ const root=mkdtempSync(join(tmpdir(),'rihla-requests-')),path=join(root,'db.sqlite'),handles=[];
+ let now=start;const clock=()=>now;
+ t.after(()=>{for(const h of handles.toReversed()){h.close()}rmSync(root,{recursive:true,force:true})});
+ const sessions=openSessions(path,{clock});handles.push(sessions);sessions.provision('A');sessions.provision('B');
+ const open=ownerId=>{const s=openOwnedStore(path,{ownerId,clock});handles.push(s);return s};
+ const a=open('A'),b=open('B');a.create(trip('a'));b.create(trip('b'));
+ return {a,b,open,root,path,handles,clock,advance:ms=>{now+=ms}};
+}
+const create=(s,id='r1',overrides={})=>s.createBookingRequest({id,tripId:'a',tripRevision:1,terms,...overrides});
+const approve=(s,id='r1')=>s.approveBookingRequest(id,{expectedRevision:1,confirm:true,expiresAt:start+60000});
+const begin=(s,id='r1')=>s.beginBookingDispatch(id,{expectedRevision:2,attemptId:'attempt-1'});
+test('durable claim prevents repeat dispatch across connections and restart',t=>{
+ const f=setup(t);create(f.a);const other=f.open('A');
+ approve(f.a);assert.equal(begin(other).status,'dispatching');
+ assert.throws(()=>begin(f.a),{code:'BOOKING_REQUEST_STALE'});
+ const reopened=f.open('A');assert.equal(reopened.getBookingRequest('r1').attemptId,'attempt-1');
+ assert.equal(reopened.recordBookingDispatch('r1',{expectedRevision:3,attemptId:'attempt-1',outcome:'unknown'}).status,'delivery_unknown');
+ assert.throws(()=>reopened.beginBookingDispatch('r1',{expectedRevision:4,attemptId:'again'}),{code:'BOOKING_DISPATCH_NOT_AUTHORIZED'});
+ assert.throws(()=>create(f.a,'r2'),{code:'BOOKING_REQUEST_DUPLICATE'});
+});
+test('owner isolation and revised trip invalidate approval or dispatch',t=>{
+ const f=setup(t);create(f.a);assert.equal(f.b.getBookingRequest('r1'),null);assert.deepEqual(f.b.listBookingRequests(),[]);
+ assert.throws(()=>approve(f.b),{status:404});assert.throws(()=>create(f.b),{status:404});
+ approve(f.a);assert.equal(f.a.save({...trip('a'),revision:2},1),true);
+ assert.throws(()=>begin(f.a),{code:'BOOKING_REQUEST_TRIP_STALE'});
+});
+test('restore freezes approved requests and keeps unknown dispatch from retrying; erasure and export cover new table',t=>{
+ const f=setup(t);create(f.a);approve(f.a);
+ create(f.a,'r2',{terms:{...terms,serviceId:'lunch'}});approve(f.a,'r2');begin(f.a,'r2');
+ const receipt=f.a.generatePrivacyExport({kind:'export',confirm:true}),out=f.a.readPrivacyExport(receipt.id);
+ assertSchema('PrivacyExport',out);assert.equal(out.bookingRequests.length,2);
+ const db=new DatabaseSync(f.path);f.handles.push(db);
+ const staged=join(f.root,'staged.sqlite'),journalPath=join(f.root,'journal.sqlite'),key=Buffer.alloc(32,7);
+ db.prepare('VACUUM INTO ?').run(staged);
+ const runner=openFixtureDeletionRunner(f.path,{clock:f.clock,key,journalPath,createJournal:true});f.handles.push(runner);
+ sanitizeFixtureBackup(staged,{backupCreatedAt:start,now:start,journalPath,key});
+ const restored=openOwnedStore(staged,{ownerId:'A',clock:f.clock});f.handles.push(restored);
+ assert.equal(restored.getBookingRequest('r1').status,'needs_action');
+ assert.equal(restored.getBookingRequest('r2').status,'delivery_unknown');
+ f.a.receivePrivacyRequest({kind:'delete',confirm:true});f.advance(PRIVACY_GRACE_MS);
+ assert.deepEqual(runner.run(),{completed:1,failed:0});
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_booking_requests').get().n,0);
+ sanitizeFixtureBackup(staged,{backupCreatedAt:start,now:f.clock(),journalPath,key});
+ assert.deepEqual(restored.listBookingRequests(),[]);
+});
