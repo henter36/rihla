@@ -4,6 +4,7 @@
 import {createHmac,randomUUID} from 'node:crypto';
 import {resolveBookingMailRecipient} from './booking-mail-aliases.mjs';
 import {extractStructuredBookingMail} from './booking-mail-extraction.mjs';
+import {bookingTripSuggestion} from './booking-trip-suggestion.mjs';
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const bounded=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n&&!/[\x00-\x1f\x7f]/.test(x);
 const time=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
@@ -22,10 +23,14 @@ export function initializeBookingInbox(db){
  CREATE INDEX IF NOT EXISTS owned_booking_inbox_received ON owned_booking_inbox(owner_id,received_at);
  CREATE INDEX IF NOT EXISTS owned_booking_delivery_received ON owned_booking_mail_deliveries(owner_id,received_at);`);
 }
-export function bookingInboxAccess(db,ownerId){
+export function bookingInboxAccess(db,ownerId,{clock=Date.now}={}){
  return Object.freeze({
   listBookingInboxItems(){
-   return db.prepare('SELECT body FROM owned_booking_inbox WHERE owner_id=? ORDER BY received_at DESC,id LIMIT 500').all(ownerId).map(row=>JSON.parse(row.body));
+   const rows=db.prepare('SELECT trip_id,body FROM owned_booking_inbox WHERE owner_id=? ORDER BY received_at DESC,id LIMIT 500').all(ownerId);
+   if(!rows.length){return []}
+   const items=rows.map(row=>({tripId:row.trip_id,item:JSON.parse(row.body)}));
+   const windows=db.prepare("SELECT json_extract(body,'$.trip.days[0].date') AS startDate,json_extract(body,'$.trip.days[#-1].date') AS endDate FROM owned_trips WHERE owner_id=?").all(ownerId);
+   return items.map(({tripId,item})=>({...item,tripSuggestion:bookingTripSuggestion(item,{tripId,windows,items,now:clock()})}));
   }
  });
 }
