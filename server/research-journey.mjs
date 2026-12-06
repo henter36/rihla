@@ -1,4 +1,5 @@
 import {discoveryBrief} from './research-discovery-brief.mjs';
+import {criticalFieldDiagnostics} from './research-critical-fields.mjs';
 import {validateSourceRegistry,discoverySourceHints,journeySourceCoverage} from './research-source-coverage.mjs';
 // One bounded workflow for a new trip. Dependency injection keeps tests offline.
 export const JOURNEY_BUDGET=Object.freeze({providerRequests:4,toolCalls:34,outputTokens:59000,sourceRequests:12,notFinancialCap:true});
@@ -14,7 +15,7 @@ export function journeySummary(state){
  const paid=stages.filter(s=>s.name.startsWith('provider:')).length;
  const sourceRequests=['inspect_primary','inspect_supplement'].reduce((n,k)=>n+(state.stages?.[k]?.value?.sourceRequests??0),0);
  const result=state.result,sourceCoverage=journeySourceCoverage(state);
- return {status:state.status,canApprove:false,budget:JOURNEY_BUDGET,providerRequestsAttempted:paid,sourceRequests,stages,summary:result?.summary??null,coverage:result?.preview?.coverageQuality??null,...(state.indexLookup?{indexLookup:state.indexLookup}:{}),...(sourceCoverage?{sourceCoverage}:{}),activities:result?.activities?.map(a=>({id:a.id,name:a.name,place:a.place,status:a.status,issues:a.issues,missing:a.missing,directEvidenceCount:a.directEvidenceCount}))??[],alternatives:result?.alternatives??[],note:'مسودة غير معتمدة؛ لا ضمان للتوفر أو المسار أو الحجز. عدد الطلبات يشمل المحاولات المسجلة وليس فاتورة المزود.'};
+ return {status:state.status,canApprove:false,budget:JOURNEY_BUDGET,providerRequestsAttempted:paid,sourceRequests,stages,summary:result?.summary??null,coverage:result?.preview?.coverageQuality??null,...(state.indexLookup?{indexLookup:state.indexLookup}:{}),...(sourceCoverage?{sourceCoverage}:{}),...(state.criticalFields?{criticalFields:state.criticalFields}:{}),activities:result?.activities?.map(a=>({id:a.id,name:a.name,place:a.place,status:a.status,issues:a.issues,missing:a.missing,directEvidenceCount:a.directEvidenceCount}))??[],alternatives:result?.alternatives??[],note:'مسودة غير معتمدة؛ لا ضمان للتوفر أو المسار أو الحجز. عدد الطلبات يشمل المحاولات المسجلة وليس فاتورة المزود.'};
 }
 export async function runJourney(state,{services,save,env,fetcher}={}){
  if(state?.version!==1||!cleanHosts(state.hosts)||!state.stages||typeof save!=='function'||!services)throw fail('INVALID_JOURNEY_STATE');
@@ -90,6 +91,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
    }
   }
   const result=await stage('reconcile_final',()=>reconcile(finalSaved,finalInspection));
+  state.criticalFields=criticalFieldDiagnostics(finalSaved,finalInspection,result,hosts);
   const sourceCoverage=journeySourceCoverage(state);
   state.result=sourceCoverage?{...result,sourceCoverage}:result;state.status='completed';await persist();
   return state.result;

@@ -38,3 +38,12 @@ test('failed discovery is persisted and not automatically retried',async()=>{
 test('expired state and missing host allowlist fail before network calls',async()=>{
  const f=fixture();f.state.createdAt=Date.now()-86400001;await assert.rejects(runJourney(f.state,f),{code:'JOURNEY_STALE'});assert.equal(f.calls.length,0);assert.throws(()=>newJourneyState(input,[]),{code:'APPROVED_HOSTS_REQUIRED'});
 });
+
+test('journey stores internal critical-field diagnostics without changing returned draft or calling providers again',async()=>{
+ const f=fixture({gaps:false});
+ const result=await runJourney(f.state,f);
+ assert.equal(result.criticalFields,undefined);
+ const diagnostics=journeySummary(f.state).criticalFields;
+ assert.equal(diagnostics.status,'diagnostic_only');assert.equal(diagnostics.discovered,1);assert.equal(diagnostics.providerRequests,0);assert.equal(diagnostics.verifiedReady,null);
+ assert.deepEqual(f.calls,['discovery','review','sources:8']);
+});
