@@ -28,7 +28,9 @@ export function extractNumberedBlock(segment){
  // punctuation via an LLM. Keep independent activities in separate blocks.
  const identity=match[1]+' — '+match[2];
  const quote=header.includes(identity)?identity:header.slice(0,header.indexOf(match[3])).trim();
- const schedule=match[3].split(/\s+\(\[[^\]]+\]\(/,1)[0];
+ const rawSchedule=match[3].split(/\s+\(\[[^\]]+\]\(/,1)[0];
+ const placeMarker=rawSchedule.startsWith('PLACE: ');
+ const schedule=placeMarker?rawSchedule.slice('PLACE: '.length):rawSchedule;
  const rec= schedule.split(/[؛;.!؟]/).find(v=>recurrence.test(arabicPlain(v))&&dayNames.some(r=>r.test(arabicPlain(v))))??null;
  const weekdays=rec?dayNames.flatMap((r,i)=>r.test(arabicPlain(rec))?[i]:[]):[];
  const dateRange=schedule.match(/(\d{4}-\d{2}-\d{2})\s*(?:إلى|الى|حتى|–|—|to|al|a)\s*(\d{4}-\d{2}-\d{2})/i);
@@ -61,7 +63,7 @@ export function extractNumberedBlock(segment){
  const excludedDates=exclusion&&validDay(exclusion[1])?[exclusion[1]]:[];
  const descriptionLine=block.split(/\r?\n/).find(l=>/^\s*(?:وصف\/ملاءمة|وصف|Description)\s*[:：]/i.test(l));
  const description=descriptionLine?descriptionLine.replace(/^\s*(?:وصف\/ملاءمة|وصف|Description)\s*[:：]\s*/i,'').split(/\s+(?:المدة|مدة الزيارة|تكلفة|رابط الحجز)\s*[:：]?/)[0].split(/\s+\(\[[^\]]+\]\(/)[0].trim():name+' — '+place;
- return {evidenceId:segment.id,quote,name,place,kind:'event',description:description.slice(0,1000)||name,date,start,end,priceText:null,bookingUrl:null,scheduleType,dateFrom,dateTo,weekdays,excludedDates,visitMinutes,dateEvidence,hoursEvidence,recurrenceEvidence,durationEvidence,exclusionsEvidence:exclusion?.[0]??null};
+ return {evidenceId:segment.id,quote,name,place,kind:placeMarker&&scheduleType!=='fixed'?'place':'event',description:description.slice(0,1000)||name,date,start,end,priceText:null,bookingUrl:null,scheduleType,dateFrom,dateTo,weekdays,excludedDates,visitMinutes,dateEvidence,hoursEvidence,recurrenceEvidence,durationEvidence,exclusionsEvidence:exclusion?.[0]??null};
 }
 export function extractLocal(segments){
  const activities=[],unparsed=[];
