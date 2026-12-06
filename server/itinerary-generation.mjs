@@ -19,6 +19,7 @@ import {generationSourceRegistry,generationSourceNote} from './generation-source
 import {daylightPlanNote} from './research-daylight-access.mjs';
 import {entranceSelectionAudit,entranceRouteNote} from './generation-entrance-readiness.mjs';
 import {generationScheduleGate} from './generation-schedule-gate.mjs';
+import {generationVerificationContext,generationSourceReadiness,sourceReadinessNote} from './generation-source-readiness.mjs';
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate}={}){
@@ -44,7 +45,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  }
  const output=d=>{
   const preview=visiblePreview(d);
-  return {...preview,note:preview.note+generationSourceNote(d.sourceRegistryStatus,d.sourceCoverage)+daylightPlanNote(d.records,preview.trip),requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})};
+  return {...preview,note:preview.note+generationSourceNote(d.sourceRegistryStatus,d.sourceCoverage)+daylightPlanNote(d.records,preview.trip)+sourceReadinessNote(generationSourceReadiness(preview.trip,d.records,d.verificationContext)),requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})};
  };
  // Only alternatives explicitly produced by the research reconciliation
  // stage; never promote the withheld list or a private activity into a card.
@@ -80,7 +81,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   // The journey stage journal remains in memory; only attempt status is
   // durable here. No raw search responses or stage bodies are written by API.
   const result=await runJourney(state,{services,save:()=>{},env,fetcher});
-  return {...result,sourceRegistryStatus:configuration.status};
+  return {...result,sourceRegistryStatus:configuration.status,verificationContext:generationVerificationContext(state)};
  }
  return {
   async generate(raw){
@@ -96,7 +97,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
     const rawResult=await (researcher??live)(input.discoveryInput);
     const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
     const preview=assembleItinerary(input,result);
-    const d={requestId:input.requestId,normalized,preview,records:result.activities,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
+    const d={requestId:input.requestId,normalized,preview,records:result.activities,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
     store.finishGeneration(input.requestId,'draft_ready');drafts.set(input.requestId,d);return output(d);
    }catch(e){store.finishGeneration(input.requestId,'blocked');throw e}
    finally{busy=false}
@@ -164,7 +165,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(!repair){
     if(r.status!=='route_review_ready')return r;
     const audit=generationRouteReadiness(previous,r,clock());
-    return {...r,note:r.note+' '+routeReadinessNote(audit)+entranceRouteNote(entrances,audit)};
+    return {...r,note:r.note+' '+routeReadinessNote(audit)+entranceRouteNote(entrances,audit)+sourceReadinessNote(generationSourceReadiness(previous.trip,d.records,d.verificationContext))};
    }
    const editId=randomUUID();d.pendingRepair={id:editId,proposal:repair.proposal};
    return {...r,repair:{...repair,editId}};

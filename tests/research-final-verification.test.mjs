@@ -50,3 +50,16 @@ test('other organizer, venue, day, time, status, unrelated source and missing re
   assert.deepEqual(organizerAudit(options).organizerClaims,[]);
  }
 });
+
+test('matching institutional event corroborates the named organizer only for the same session',()=>{
+ const other='https://city.example.net/agenda/market',configured=structuredClone(registry);
+ Object.assign(configured.categories.find(c=>c.category==='local_institutions'),{access:'public_review_allowed',basis:'synthetic',sources:[{id:'city',name:'City agenda',host:'city.example.net',pathPrefix:'/agenda',language:'es',activityTypes:[],basis:'synthetic'}]});
+ const event={name:record.name,place:record.place,usableFixedWindow:true,eventStatus:'EventScheduled',localStart:{date,time:'10:00'},localEnd:{date,time:'10:30'},organizers:[{name:'Agenda',url:'https://agenda.example.org/'}]};
+ const first={...inspection.pages[0],activities:[{activityId:record.id,matchedEvents:[event]}]},second={...first,url:other,sha256:'b'.repeat(64)};
+ const run=(p,s={...stop,fixed:true})=>audit(record,s,{registry:configured,hosts:new Set(['agenda.example.org','city.example.net']),inspection:{pages:[first,p]}}).stops[0];
+ assert.equal(run(second).corroboratedOrganizers.length,1);assert.equal(run(second).status,'incomplete');
+ assert.equal(run({...second,sha256:first.sha256}).corroboratedOrganizers.length,0);
+ assert.equal(run({...second,activities:[{activityId:'other',matchedEvents:[event]}]}).corroboratedOrganizers.length,0);
+ assert.equal(run({...second,activities:[{activityId:record.id,matchedEvents:[{...event,eventStatus:'EventCancelled'}]}]}).corroboratedOrganizers.length,0);
+ assert.equal(run(second,{...stop,fixed:true,title:'Other'}).organizerClaims.length,0);
+});

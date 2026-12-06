@@ -1792,7 +1792,7 @@
           "contains": "state.finalVerification=finalVerificationAudit"
         }
       ],
-      "gap": "التقرير داخلي لا يغيّر عقد المسودة أو يثبت السلطة أو الإتاحة، ولا يرتبط بعد بمراجعة المسار الفعلية والتصنيف النهائي في التطبيق."
+      "gap": "يعاد تدقيق الأدلة في مسار التطبيق على النسخة المخصصة، ويظهر ملخصها في الملاحظة؛ لا يثبت السلطة أو الإتاحة ولا يغلق التصنيف النهائي."
     },
     {
       "id": "research.generation-route-readiness",
@@ -2045,6 +2045,35 @@
         }
       ],
       "gap": "يتطلب مصدرًا مسجلًا كمنظم مطابق الاسم والنطاق، ولا يستقل بإثبات سلطة المنظم. البيانات النصية والأماكن الدائمة والتحقق المستقل من الموقع الرسمي غير مكتملة."
+    },
+    {
+      "id": "research.generation-source-corroboration",
+      "area": "البحث والتخطيط",
+      "rule": "يعاد تدقيق دليل المصدر على النسخة المخصصة الحالية بالاعتماد على بيانات منظمة من الصفحات المسترجعة. تصريح المنظم تؤيده جهة محلية مسجلة على نطاق مختلف وبصمة مختلفة عند تطابق الهوية والجلسة والمنظم؛ لا يستنتج استقلال الجهة أو الإتاحة. يبقى سياق التدقيق في المسودة المؤقتة ولا تعرض الصفحات الخام.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/research-organizer-evidence.mjs",
+          "contains": "page.sha256===claim.sha256"
+        },
+        {
+          "file": "server/generation-source-readiness.mjs",
+          "contains": "finalVerificationAudit({activities:records,preview:{trip}},context)"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "verificationContext:generationVerificationContext(state)"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "generationSourceReadiness(previous.trip,d.records,d.verificationContext)"
+        }
+      ],
+      "gap": "التأييد من ناشرين ليس إثبات استقلال قانوني أو سلطة المصدر أو الإتاحة. لا توجد تغطية حية مثبتة، ولا يغيّر التدقيق عقد المسودة أو آلية الموافقة."
     }
   ]
 }
