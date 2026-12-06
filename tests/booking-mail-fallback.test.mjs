@@ -17,7 +17,7 @@ const env={RIHLA_BOOKING_MAIL_MODEL_ENABLED:'true',OPENAI_MODEL:'fake-model',OPE
 const response=rows=>({ok:true,json:async()=>({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({bookings:rows})}]}]})});
 function setup(t,options){
  const root=mkdtempSync(join(tmpdir(),'rihla-model-inbox-')),path=join(root,'db.sqlite'),handles=[];
- t.after(()=>{for(const h of handles.toReversed())h.close();rmSync(root,{recursive:true,force:true})});
+ t.after(()=>{for(const h of handles.toReversed()){h.close()}rmSync(root,{recursive:true,force:true})});
  const sessions=openSessions(path,{clock:()=>now});handles.push(sessions);sessions.provision('owner_A');sessions.provision('owner_B');
  const a=openOwnedStore(path,{ownerId:'owner_A',clock:()=>now}),b=openOwnedStore(path,{ownerId:'owner_B',clock:()=>now});handles.push(a,b);
  const alias=a.issueBookingMailAlias(null,domain),other=b.issueBookingMailAlias(null,domain),db=new DatabaseSync(path);handles.push(db);

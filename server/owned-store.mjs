@@ -78,7 +78,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
  const preferences=preferencesAccess(db,ownerId,true);
  const wishlists=wishlistAccess(db,ownerId,{owned:true,clock});
  const bookingMail=bookingMailAliasesAccess(db,ownerId,{clock});
- const bookingInbox=bookingInboxAccess(db,ownerId);
+ const bookingInbox=bookingInboxAccess(db,ownerId,{clock});
  const places=confirmedPlacesAccess(db,ownerId,{clock});
  const readModel=record=>confirmedPlaceView(projectTrip(record),places.list(record.trip));
  const requests=privacyRequestsAccess(db,ownerId,{clock});

@@ -85,3 +85,18 @@ test('UI wiring: arrivals on Trips, gaps in the day program, connections and hom
   assert.ok(read('mobile/ui/screens/AccountScreen.js').includes("onOpen?.('homeBase')"));
   assert.ok(read('mobile/ui/MailParts.js').includes('يفتح صفحة المزوّد؛ لا حجز داخل التطبيق'));
 });
+
+test('received bookings: shown even before the address is configured; reported cancellation flagged; dismissed hidden', () => {
+  const inbox = {address: null, verifiedSenders: 0, status: 'not_configured', items: [
+    {id: 'a', receivedAt: '2026-12-06T07:00:00Z', kind: 'flight', summary: 'تأكيد مذكور في الرسالة — RUH → IST', status: 'pending_link', sourceRef: 'mail:a', reportedState: 'reported_confirmed'},
+    {id: 'b', receivedAt: '2026-12-06T06:00:00Z', kind: 'lodging', summary: 'إلغاء مذكور في الرسالة — فندق', status: 'pending_link', sourceRef: 'mail:b', reportedState: 'reported_cancelled'},
+    {id: 'c', receivedAt: '2026-12-06T05:00:00Z', kind: 'other', summary: 'تعذر استخراج الحجز؛ يحتاج مراجعة', status: 'unparsed', sourceRef: 'mail:c'},
+    {id: 'd', receivedAt: '2026-12-06T04:00:00Z', kind: 'other', summary: 'x', status: 'dismissed', sourceRef: 'mail:d'},
+  ]};
+  assertSchema('BookingInbox', inbox);
+  const v = mm.receivedView(inbox);
+  assert.deepEqual(v.items.map(i => [i.id, i.status, i.warn]), [['a', 'بانتظار الربط برحلة', null], ['b', 'بانتظار الربط برحلة', 'الرسالة تذكر إلغاء الحجز'], ['c', 'لم نفهمه؛ يحتاج مراجعة', null]]);
+  assert.equal(mm.receivedView(inbox, 2).more, 'و1 أخرى');
+  assert.equal(mm.receivedView({items: []}), null);
+  assert.ok(read('mobile/ui/screens/AccountScreen.js').includes('<Received view={mail.received}/>'));
+});
