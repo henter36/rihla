@@ -117,3 +117,37 @@ test('invalid approved IDs roll back first trip and generation attempt',t=>{
  assert.deepEqual(store.listConfirmedPlaces(trip.id),[]);
  assert.equal(store.createGeneratedTrip(requestId,trip,d.trip.revision,[],[trip.days[0].id],[]),true);
 });
+
+test('generated daylight visit route distinguishes the published entrance from a generic selected place',async()=>{
+ const store=openStore(':memory:');
+ const point={latitude:41.98,longitude:2.82},record={...result.activities[0],planningWindowBasis:'daylight_estimate',planningEntrance:{name:'North gate',...point}};
+ let matched=0;
+ const route=async x=>{
+  if(x.originPoint?.latitude===point.latitude||x.destinationPoint?.latitude===point.latitude){matched++;}
+  return {status:'provider_response',source:'Google Maps',durationMinutes:5};
+ };
+ try{
+  const g=createItineraryGeneration({store,clock,researcher:async()=>({...result,activities:[record,...result.activities.slice(1)]}),route});
+  const draft=await g.generate(raw);assert.ok(draft.note.includes('ضوء النهار'));
+  const s=g.template(requestId);delete s.canApprove;
+  for(const day of s.days)for(const st of day.stops){st.confirmed=true;st.placeId=st.label==='Private lodging'?'base':st.id.replaceAll(':','_').replaceAll('$','_');}
+  const entrance=s.days.flatMap(d=>d.stops).find(st=>st.label===record.place);assert.ok(entrance);
+  const generic=await g.review(requestId,s);assert.equal(generic.canApprove,true);assert.ok(generic.note.includes('0 من 1 زيارة'));
+  entrance.placeId='';entrance.point=point;
+  const exact=await g.review(requestId,s);assert.equal(exact.canApprove,true);assert.ok(exact.note.includes('1 من 1 زيارة'));assert.ok(matched>0);
+  assert.equal(store.list().length,0);
+ }finally{store.close()}
+});
+
+test('final schedule gate blocks a mismatched researched fixed slot before any route request',async()=>{
+ const store=openStore(':memory:');let calls=0;
+ const record={...result.activities[0],planningWindowBasis:'fixed_session',planningWindows:{[dates[0]]:{start:'10:00',end:'10:45'}}};
+ const fake={id:record.id,title:record.name,place:record.place,start:660,duration:45,earliest:660,latest:705,fixed:true};
+ const researchResult={...result,activities:[record,...result.activities.slice(1)],preview:{trip:{days:[{date:dates[0],activities:[fake]}]}}};
+ try{
+  const g=createItineraryGeneration({store,clock,researcher:async()=>researchResult,route:async()=>{calls++;throw Error('must not route')}});
+  const draft=await g.generate(raw);assert.ok(draft.issues.some(x=>x.code==='GENERATION_FIXED_SESSION_CHANGED'&&x.blocking));assert.equal(draft.routeReviewAvailable,false);
+  assert.throws(()=>g.template(requestId),{code:'GENERATION_DRAFT_NOT_REVIEWABLE'});assert.equal(calls,0);assert.equal(store.list().length,0);
+  assert.equal(draft.trip.days[0].activities.find(a=>a.id==='user-fixed-1').start,840);
+ }finally{store.close()}
+});

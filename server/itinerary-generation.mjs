@@ -17,6 +17,8 @@ import {createRouteReviews} from './route-review.mjs';
 import {generationRouteReadiness,routeReadinessNote} from './generation-route-readiness.mjs';
 import {generationSourceRegistry,generationSourceNote} from './generation-source-registry.mjs';
 import {daylightPlanNote} from './research-daylight-access.mjs';
+import {entranceSelectionAudit,entranceRouteNote} from './generation-entrance-readiness.mjs';
+import {generationScheduleGate} from './generation-schedule-gate.mjs';
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate}={}){
@@ -152,6 +154,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   async review(id,selection){
    const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
    const previous=d.preview;d.pendingRepair=null;
+   const entrances=entranceSelectionAudit(previous,d.records,selection);
    const r=await routeReviews().review(previous.trip,id,proposal(d),selection,{env,fetcher});
    if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
    if(d.approved||d.preview!==previous)throw fail('GENERATION_EDIT_STALE');
@@ -161,7 +164,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(!repair){
     if(r.status!=='route_review_ready')return r;
     const audit=generationRouteReadiness(previous,r,clock());
-    return {...r,note:r.note+' '+routeReadinessNote(audit)};
+    return {...r,note:r.note+' '+routeReadinessNote(audit)+entranceRouteNote(entrances,audit)};
    }
    const editId=randomUUID();d.pendingRepair={id:editId,proposal:repair.proposal};
    return {...r,repair:{...repair,editId}};
@@ -169,6 +172,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   approve(id,raw){
    const d=get(id);
    if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);
+   if(!d.preview.routeReviewAvailable||!generationScheduleGate(d.preview.trip,d.records).canReviewRoute)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
    if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==2||!uuid(raw.reviewId)||raw.acceptTentativeActivities!==true)throw fail('GENERATION_APPROVAL_REQUIRED',400);
    const r=routeReviews().approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices,_proposal,affected,confirmedPlaces)=>store.createGeneratedTrip(id,t,rev,choices,affected,confirmedPlaces,d.records));
    d.approved=true;d.pendingEdit=null;d.pendingRepair=null;

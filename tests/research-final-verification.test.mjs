@@ -36,3 +36,17 @@ test('scoped entrance coordinates are retained with source attribution, not mark
  assert.ok(r.stops[0].reasons.includes('NAVIGATION_POINT_NOT_VERIFIED'));
  assert.equal(audit(a,stop,{registry:null}).stops[0].reportedEntranceCoordinates.length,0);
 });
+
+function organizerAudit({name='Agenda',organizerUrl='https://agenda.example.org/',eventOverrides={},pageOverrides={},options={}}={}){
+ const event={name:record.name,place:record.place,usableFixedWindow:true,eventStatus:'EventScheduled',localStart:{date,time:'10:00'},localEnd:{date,time:'10:30'},organizers:[{name,url:organizerUrl}],...eventOverrides};
+ const page={...inspection.pages[0],activities:[{activityId:record.id,matchedEvents:[event]}],...pageOverrides};
+ return audit(record,{...stop,fixed:true},{inspection:{pages:[page]},...options}).stops[0];
+}
+test('a registered organizer declaration matches the exact scheduled event but does not certify access',()=>{
+ const r=organizerAudit();assert.equal(r.organizerClaims.length,1);assert.equal(r.organizerClaims[0].status,'registered_organizer_claim_matched');assert.equal(r.organizerClaims[0].sourceId,'agenda');assert.equal(r.organizerClaims[0].sha256,field.sha256);assert.equal(r.status,'incomplete');assert.ok(r.reasons.includes('ACTIVITY_AUTHORITY_NOT_ESTABLISHED'));
+});
+test('other organizer, venue, day, time, status, unrelated source and missing registry cannot match',()=>{
+ for(const options of [{name:'Other'},{organizerUrl:'https://other.example.org/'},{eventOverrides:{place:'Other'}},{eventOverrides:{localEnd:{date,time:'11:00'}}},{eventOverrides:{eventStatus:'EventCancelled'}},{eventOverrides:{usableFixedWindow:false}},{eventOverrides:{organizers:[{name:'Agenda',url:'https://agenda.example.org/'},{name:'Other',url:'https://other.example.org/'}]}},{pageOverrides:{url:'https://agenda.example.org/other'}},{pageOverrides:{sha256:null}},{options:{registry:null}},{options:{hosts:new Set()}}]){
+  assert.deepEqual(organizerAudit(options).organizerClaims,[]);
+ }
+});

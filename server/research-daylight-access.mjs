@@ -39,7 +39,7 @@ export function daylightAccessPlan(card,fields,{input,planning,registry,allowed}
  }
  const dates=Object.keys(dateWindows),first=dateWindows[dates[0]];
  if(!first)return null;
- return {...card,planningWindowBasis:'daylight_estimate',calendar:{...card.calendar,type:'range',eligibleDates:dates,dateWindows,openingStart:first.start,openingEnd:first.end,exceptionCheckPending:false,warnings:[]}};
+ return {...card,planningWindowBasis:'daylight_estimate',planningEntrance:point,calendar:{...card.calendar,type:'range',eligibleDates:dates,dateWindows,openingStart:first.start,openingEnd:first.end,exceptionCheckPending:false,warnings:[]}};
 }
 export function daylightPlanNote(records,trip){
  const ids=new Set((records??[]).filter(c=>c.planningWindowBasis==='daylight_estimate').map(c=>c.id));
