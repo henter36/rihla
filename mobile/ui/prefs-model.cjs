@@ -14,6 +14,7 @@ const EDITORS = {
   walk: {field: 'maxWalkKm', title: 'أقصى مشي يومي', hint: 'بالكيلومتر. تتجاوزه البرامج المقترحة فقط مع تنبيه.', kind: 'number', ...LIMITS.walk},
   travelers: {title: 'المسافرون المعتادون', hint: 'يُستخدم افتراضيًا عند إنشاء رحلة جديدة.', kind: 'party'},
   interests: {title: 'الاهتمامات', hint: 'اختر ما يناسبك؛ يمكن اختيار أكثر من واحد.', kind: 'multi', options: INTERESTS.map(([value, label]) => ({value, label}))},
+  homeBase: {title: 'مدينة السكن', hint: 'لنقترح الطيران أو القيادة إلى وجهتك (#184). تحفظها بنفسك؛ لا نتتبع موقعك.', kind: 'home'},
 };
 const editorFor = id => {
   const e = EDITORS[id];
@@ -45,6 +46,13 @@ function applyEdit(prefs, field, value) {
       next.interests = [...new Set((value ?? []).filter(v => known.has(v)))];
       break;
     }
+    case 'homeBase': {
+      if (!('homeBase' in next)) throw new Error('مدينة السكن غير مدعومة على هذا الخادم بعد.');
+      const city = String(value?.city ?? '').trim().slice(0, 120);
+      const airport = String(value?.airport ?? '').trim().toUpperCase();
+      next.homeBase = city ? {city, ...(value.country ? {country: String(value.country).trim().slice(0, 120)} : {}), airport: /^[A-Z]{3}$/.test(airport) ? airport : null, hasCar: typeof value.hasCar === 'boolean' ? value.hasCar : null} : null;
+      break;
+    }
     case 'halalOnly':
     case 'prayerAware':
       next[field] = value === null ? null : value === true;
@@ -67,6 +75,8 @@ function toPayload(prefs) {
     halalOnly: typeof p.halalOnly === 'boolean' ? p.halalOnly : null,
     prayerAware: typeof p.prayerAware === 'boolean' ? p.prayerAware : null,
     excludedPlaceIds: Array.isArray(p.excludedPlaceIds) ? [...p.excludedPlaceIds] : [],
+    // Sent only when the server already reports it: it rejects unknown keys (#184).
+    ...('homeBase' in p ? {homeBase: p.homeBase ? {...p.homeBase} : null} : {}),
   };
 }
 
