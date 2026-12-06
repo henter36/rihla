@@ -1,6 +1,7 @@
 import {preferencesAccess} from './traveler-preferences.mjs';
 import {initializeWishlists,wishlistAccess} from './wishlist.mjs';
 import {initializeBookingMailAliases,bookingMailAliasesAccess} from './booking-mail-aliases.mjs';
+import {initializeBookingInbox,bookingInboxAccess} from './booking-inbox.mjs';
 import {initializeConfirmedPlaces,confirmedPlacesAccess} from './confirmed-places.mjs';
 import {confirmedPlaceView} from './confirmed-place-view.mjs';
 import {collectActivityCardEvidence,pruneActivityCardEvidence} from './activity-card-evidence.mjs';
@@ -42,6 +43,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
    `);
    initializeWishlists(db,true);
    initializeBookingMailAliases(db);
+   initializeBookingInbox(db);
    initializePrivacyRequests(db);
    initializePrivacyExports(db);
    initializeConfirmedPlaces(db);
@@ -76,6 +78,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
  const preferences=preferencesAccess(db,ownerId,true);
  const wishlists=wishlistAccess(db,ownerId,{owned:true,clock});
  const bookingMail=bookingMailAliasesAccess(db,ownerId,{clock});
+ const bookingInbox=bookingInboxAccess(db,ownerId);
  const places=confirmedPlacesAccess(db,ownerId,{clock});
  const readModel=record=>confirmedPlaceView(projectTrip(record),places.list(record.trip));
  const requests=privacyRequestsAccess(db,ownerId,{clock});
@@ -83,14 +86,15 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
   const trips=db.prepare('SELECT id FROM owned_trips WHERE owner_id=? ORDER BY id').all(ownerId).map(row=>getRecord(row.id));
   const confirmedPlaces=trips.flatMap(record=>places.list(record.trip).map(row=>({tripId:record.trip.id,...row})));
   const lists=trips.map(record=>wishlists.readWishlist(record.trip.id)).filter(list=>list.revision>0);
-  const mailAliases=bookingMail.bookingMailAliasMetadata();
-  return {version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces,...(lists.length?{wishlists:lists}:{}),...(mailAliases.length?{mailAliases}:{})};
+  const mailAliases=bookingMail.bookingMailAliasMetadata(),inboxItems=bookingInbox.listBookingInboxItems();
+  return {version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces,...(lists.length?{wishlists:lists}:{}),...(mailAliases.length?{mailAliases}:{}),...(inboxItems.length?{inboxItems}:{})};
  };
  const exports=privacyExportsAccess(db,ownerId,{clock,requests,snapshot});
  return Object.freeze({
   ...preferences,
   ...wishlists,
   ...bookingMail,
+  ...bookingInbox,
   listConfirmedPlaces:id=>{const record=getRecord(id);return record?places.list(record.trip):[]},
   forgetObsoleteConfirmedPlace:(id,revision,expected)=>places.forgetObsolete(id,revision,expected),
   // Internal, owner-scoped snapshot, not a complete account export.
