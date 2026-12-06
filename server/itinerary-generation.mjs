@@ -17,9 +17,7 @@ import {createRouteReviews} from './route-review.mjs';
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate}={}){
- // A draft has no stored stops yet. Only an owner-scoped store can retain
- // the explicit IDs reviewed for its first approved itinerary.
- const drafts=new Map(),reviews=createRouteReviews({clock,...(route?{route}:{}),...(store.listConfirmedPlaces?{listConfirmedPlaces:()=>[]}:{})});let busy=false;
+ const drafts=new Map(),reviews=createRouteReviews({clock,...(route?{route}:{})});let busy=false;
  const prune=()=>{for(const [id,d] of drafts)if(d.expiresAt<=clock())drafts.delete(id)};
  const get=id=>{prune();if(!uuid(id))throw fail('GENERATION_ID_INVALID',400);const d=drafts.get(id);if(!d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);return d};
  function recheck(d){
@@ -138,7 +136,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   async review(id,selection){
    const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
    const previous=d.preview;d.pendingRepair=null;
-   const r=await reviews.review(previous.trip,id,proposal(d),selection,{env,fetcher});
+   const r=await reviews.review(previous.trip,id,proposal(d),selection,{env,fetcher,retainConfirmedPlaces:typeof store.listConfirmedPlaces==='function'});
    if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
    if(d.approved||d.preview!==previous)throw fail('GENERATION_EDIT_STALE');
    recheck(d);
