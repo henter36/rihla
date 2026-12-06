@@ -17,7 +17,10 @@ import {createRouteReviews} from './route-review.mjs';
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate}={}){
- const drafts=new Map(),reviews=createRouteReviews({clock,...(route?{route}:{})});let busy=false;
+ const drafts=new Map();let busy=false,reviews;
+ // Construct the review service only when reviewing a generated itinerary.
+ // Independent discovery endpoints must never access the trip store.
+ const routeReviews=()=>reviews??=createRouteReviews({clock,...(route?{route}:{}),...(typeof store.listConfirmedPlaces==='function'?{listConfirmedPlaces:()=>[]}:{})});
  const prune=()=>{for(const [id,d] of drafts)if(d.expiresAt<=clock())drafts.delete(id)};
  const get=id=>{prune();if(!uuid(id))throw fail('GENERATION_ID_INVALID',400);const d=drafts.get(id);if(!d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);return d};
  function recheck(d){
@@ -132,11 +135,11 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    d.pendingEdit=null;d.pendingRepair=null;
    return output(d);
   },
-  template(id){const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');return reviews.template(d.preview.trip,proposal(d))},
+  template(id){const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');return routeReviews().template(d.preview.trip,proposal(d))},
   async review(id,selection){
    const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
    const previous=d.preview;d.pendingRepair=null;
-   const r=await reviews.review(previous.trip,id,proposal(d),selection,{env,fetcher,retainConfirmedPlaces:typeof store.listConfirmedPlaces==='function'});
+   const r=await routeReviews().review(previous.trip,id,proposal(d),selection,{env,fetcher});
    if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
    if(d.approved||d.preview!==previous)throw fail('GENERATION_EDIT_STALE');
    recheck(d);
@@ -150,7 +153,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    const d=get(id);
    if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);
    if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==2||!uuid(raw.reviewId)||raw.acceptTentativeActivities!==true)throw fail('GENERATION_APPROVAL_REQUIRED',400);
-   const r=reviews.approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices,_proposal,affected,confirmedPlaces)=>store.createGeneratedTrip(id,t,rev,choices,affected,confirmedPlaces));
+   const r=routeReviews().approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices,_proposal,affected,confirmedPlaces)=>store.createGeneratedTrip(id,t,rev,choices,affected,confirmedPlaces));
    d.approved=true;d.pendingEdit=null;d.pendingRepair=null;
    return {...r,status:'itinerary_saved',bookingExecuted:false,availabilityConfirmed:false,note:'حفظ شخصي للجدول بعد مراجعة النقل؛ لا تأكيد نشاط أو حجز. لم تحفظ أدلة المزود، وأعد مراجعة المسار عند الاستخدام.'};
   }
