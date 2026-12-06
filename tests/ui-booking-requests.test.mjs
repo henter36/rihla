@@ -34,7 +34,7 @@ test('a venue alternative is always put back to the traveler, with its terms spe
   assert.equal(card.label, 'يحتاج قرارك');
   assert.equal(card.text, 'اقترح المكان: الساعة 10:30 · بـ3600 ليرة إجمالًا');
   assert.deepEqual(card.choices.map(c => c.id), ['accept', 'other', 'cancel']);
-  assert.deepEqual(card.alternative, {date: '2026-12-20', minute: 630, windowStart: 630, windowEnd: 630, party: 2, maxPrice: {minor: 400000, currency: 'TRY'}, basedOnRequestId: 'br-0'});
+  assert.deepEqual(card.alternative, {date: '2026-12-20', minute: 630, windowStart: 630, windowEnd: 630, party: 2, maxPrice: {minor: 400000, currency: 'TRY'}, basedOnRequestId: 'br-0', avoid: {date: '2026-12-20', minute: 540}});
   // Accepting opens the form with the alternative — the traveler still reviews and approves.
   const form = brm.initialForm({list: ex('booking-requests'), activityId: 'a-hagia', item: null, day: day2, from: card.alternative});
   assert.deepEqual([form.minute, form.flex, form.price, form.basedOnRequestId], [630, 0, '4000', 'br-0']);
@@ -44,7 +44,9 @@ test('payment or personal data requests are never handled for the traveler', () 
   const r = {...ex('booking-requests').items[0]};
   r.reply = {...r.reply, outcome: 'confirmed', requiresPayment: true, extraDataRequested: true};
   const card = brm.requestCard(r);
-  assert.deepEqual(card.choices.map(c => c.id), ['other', 'cancel']);
+  assert.deepEqual(card.choices.map(c => [c.id, c.label]), [['cancel', 'أغلق الطلب هنا']]);
+  assert.match(card.text, /ردّ عليه مباشرة من بريدك؛ قد يكون حجز لك موعدًا/);
+  assert.equal(card.notes[2], 'الإغلاق هنا لا يلغي شيئًا لدى المكان.');
   assert.match(card.notes[0], /خارج التطبيق/);
   assert.match(card.notes[1], /لا نشاركها عنك/);
   const failed = brm.requestCard({...r, reply: null, reason: 'delivery_failed'});
@@ -127,4 +129,29 @@ test('editing terms from the approval screen closes the unsent draft first (one 
   const ui = read('mobile/ui/BookingRequest.js');
   assert.match(ui, /onBack=\{\(\)=>editDraft\(mode\)\}/);
   assert.match(ui, /api\.cancel\(m\.request\.id,m\.request\.revision\)/);
+});
+
+test('replacement follows the server rules (#261): only after non-send, decline or alternative; new slot unless non-send', () => {
+  const [hagia] = ex('booking-requests').items;
+  const alt = brm.replacementFrom(hagia);
+  assert.deepEqual([alt.basedOnRequestId, alt.avoid], ['br-0', {date: '2026-12-20', minute: 540}]);
+  const form = {...brm.initialForm({list: ex('booking-requests'), activityId: 'a-hagia', item: null, day: day2, from: alt}), price: '4000'};
+  assert.equal(brm.buildCreate(form, 2).error, 'اختر وقتًا مختلفًا عن طلبك السابق.');
+  assert.equal(brm.buildCreate({...form, minute: 600}, 2).body.basedOnRequestId, 'br-0');
+  const failed = {...hagia, reason: 'delivery_failed', reply: null};
+  assert.equal(brm.replacementFrom(failed).avoid, null, 'a definite non-send may retry the same slot');
+  assert.deepEqual(brm.requestCard(failed).choices.map(c => c.label), ['راجِع وأعد الإرسال', 'أغلق الطلب هنا']);
+  assert.deepEqual(brm.requestCard({...hagia, status: 'delivery_unknown'}).choices.map(c => c.label), ['أغلق الطلب هنا']);
+  assert.deepEqual(brm.requestCard(ex('booking-request-draft')).choices.map(c => c.label), ['اعتمد وأرسل', 'ألغِ الطلب']);
+
+  const body = {activityId: 'a-hagia', tripRevision: 2, date: '2026-12-20', minute: 540, windowStart: 540, windowEnd: 540, party: 2, maxPrice: {minor: 400000, currency: 'TRY'}, basedOnRequestId: 'br-0'};
+  const p = createBookingPreview(ex('booking-requests'), () => 2);
+  assert.throws(() => p.post('/trips/trip-ist/booking-requests', body), e => e.status === 409, 'same slot after an alternative');
+  assert.equal(p.post('/trips/trip-ist/booking-requests', {...body, minute: 600}).status, 'draft');
+  const q = JSON.parse(JSON.stringify(ex('booking-requests')));
+  q.items[0].reply.outcome = 'question';
+  const pq = createBookingPreview(q, () => 2);
+  assert.throws(() => pq.post('/trips/trip-ist/booking-requests', {...body, minute: 600}), e => e.status === 409, 'a question cannot be replaced');
+  pq.post('/trips/trip-ist/booking-requests/br-0/cancel', {expectedRevision: 4});
+  assert.throws(() => pq.post('/trips/trip-ist/booking-requests', {...body, minute: 600, basedOnRequestId: null}), e => e.status === 409, 'closing here does not free the activity');
 });
