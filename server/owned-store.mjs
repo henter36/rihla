@@ -75,7 +75,8 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
  const snapshot=()=>{
   const trips=db.prepare('SELECT id FROM owned_trips WHERE owner_id=? ORDER BY id').all(ownerId).map(row=>getRecord(row.id));
   const confirmedPlaces=trips.flatMap(record=>places.list(record.trip).map(row=>({tripId:record.trip.id,...row})));
-  return {version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces,wishlists:trips.map(record=>wishlists.readWishlist(record.trip.id)).filter(list=>list.revision>0)};
+  const lists=trips.map(record=>wishlists.readWishlist(record.trip.id)).filter(list=>list.revision>0);
+  return {version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces,...(lists.length?{wishlists:lists}:{})};
  };
  const exports=privacyExportsAccess(db,ownerId,{clock,requests,snapshot});
  return Object.freeze({
