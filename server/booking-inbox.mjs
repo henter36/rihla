@@ -1,6 +1,7 @@
 // Internal synthetic ingress. Only an authenticated receiving adapter may
 // supply its validated envelope and immutable delivery ID. No public route,
 // live provider, sender verification or MIME parser is installed here.
+import {extractUnstructuredBookingMail} from './booking-mail-model.mjs';
 import {createHmac,randomUUID} from 'node:crypto';
 import {resolveBookingMailRecipient} from './booking-mail-aliases.mjs';
 import {extractStructuredBookingMail} from './booking-mail-extraction.mjs';
@@ -87,4 +88,51 @@ export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now}={}){
   db.prepare('INSERT INTO owned_booking_mail_deliveries VALUES(?,?,?)').run(ownerId,deliveryKey,at);
   db.exec('COMMIT');return {added,duplicate:added===0};
  }catch(e){db.exec('ROLLBACK');throw e}
+}
+
+// Durable delivery claim before any external request; a failed or interrupted
+// extraction leaves the original review card intact, without automatic retry.
+function modelPlaceholder(db,input,binding,key){
+ const deliveryKey=hash(key,'booking-delivery-v1',[binding.ownerId,input.channel,input.deliveryId]);
+ const fingerprint=dedup(key,binding.ownerId,binding.tripId,input,null,deliveryKey,0);
+ const row=db.prepare('SELECT id,body,received_at,trip_id FROM owned_booking_inbox WHERE owner_id=? AND dedup_key=?').get(binding.ownerId,fingerprint);
+ return row&&row.trip_id===binding.tripId&&JSON.parse(row.body).status==='unparsed'?{...row,deliveryKey}:null;
+}
+function stillAuthorized(db,input,binding,domain,canProcess){
+ const current=resolveBookingMailRecipient(db,input.recipient,domain);
+ return current?.ownerId===binding.ownerId&&current.tripId===binding.tripId&&canProcess(binding.ownerId)===true;
+}
+function applyModelPreviews(db,input,binding,placeholder,candidates,{domain,key,canProcess}){
+ db.exec('BEGIN IMMEDIATE');
+ try{
+  const current=modelPlaceholder(db,input,binding,key);
+  if(!stillAuthorized(db,input,binding,domain,canProcess)||!current||current.id!==placeholder.id){
+   db.exec('COMMIT');return 'discarded';
+  }
+  const count=db.prepare('SELECT COUNT(*) AS n FROM owned_booking_inbox WHERE owner_id=?').get(binding.ownerId).n;
+  if(count+candidates.length-1>500){db.exec('COMMIT');return 'capacity'}
+  const first=preview(candidates[0],current.received_at,current.id);
+  db.prepare('UPDATE owned_booking_inbox SET body=? WHERE owner_id=? AND id=?').run(JSON.stringify(first),binding.ownerId,current.id);
+  const insert=db.prepare('INSERT INTO owned_booking_inbox VALUES(?,?,?,?,?,?)');
+  for(const [index,candidate] of candidates.slice(1).entries()){
+   const id=randomUUID(),fingerprint=dedup(key,binding.ownerId,binding.tripId,input,candidate,current.deliveryKey,index+1);
+   insert.run(binding.ownerId,id,binding.tripId,current.received_at,fingerprint,JSON.stringify(preview(candidate,current.received_at,id)));
+  }
+  db.exec('COMMIT');return 'extracted';
+ }catch(e){db.exec('ROLLBACK');throw e}
+}
+export async function ingestBookingMailWithModel(db,envelope,{domain,key,clock=Date.now,canProcess=()=>false,env=process.env,fetcher=fetch}={}){
+ const input={...validatedEnvelope(envelope)},at=clock();
+ const result=ingestBookingMail(db,input,{domain,key,clock:()=>at});
+ if(result.duplicate||env.RIHLA_BOOKING_MAIL_MODEL_ENABLED!=='true'){return {...result,model:'skipped'}}
+ const binding=resolveBookingMailRecipient(db,input.recipient,domain);
+ if(!binding||!stillAuthorized(db,input,binding,domain,canProcess)){return {...result,model:'skipped'}}
+ const placeholder=modelPlaceholder(db,input,binding,key);
+ if(!placeholder||typeof input.text!=='string'||!input.text.trim()){return {...result,model:'skipped'}}
+ let candidates;
+ try{candidates=await extractUnstructuredBookingMail(input.text,{consent:true,env,fetcher})}
+ catch{return {...result,model:'unavailable'}}
+ if(!candidates.length){return {...result,model:'no_match'}}
+ const model=applyModelPreviews(db,input,binding,placeholder,candidates,{domain,key,canProcess});
+ return {...result,added:model==='extracted'?candidates.length:result.added,model};
 }
