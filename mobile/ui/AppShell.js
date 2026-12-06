@@ -17,11 +17,13 @@ import DayScreen from './screens/DayScreen';
 import ActivityScreen from './screens/ActivityScreen';
 import PreferenceEditor from './screens/PreferenceEditor';
 import AddActivitySheet from './screens/AddActivitySheet';
+import {BookingRequestBlock} from './BookingRequest';
 const {color:c}=require('./tokens.cjs');
 const nav=require('./nav-policy.cjs');
 const vm=require('./view-models.cjs');
 const dm=require('./day-model.cjs');
 const am=require('./activity-model.cjs');
+const brm=require('./booking-request-model.cjs');
 const pm=require('./prefs-model.cjs');
 const plm=require('./placement-model.cjs');
 const om=require('./offline-model.cjs');
@@ -48,11 +50,27 @@ function NowArea({late,nowView,source,onLate,onDone,onCancel}){
  return <RunningLate template={late.template} day={late.day} locality={late.title} api={lateApi(source,late.tripId)} now={Date.now} onDone={onDone} onCancel={onCancel}/>;
 }
 const enc=encodeURIComponent;
-function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail}){
+function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking}){
  if(newTrip)return <NewTripFlow api={newTripApi(source)} initial={newTrip.initial} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/>;
  const start=offline?null:()=>setNewTrip({});
  const fromBooking=offline?null:id=>{const initial=mail.formFor(id);if(initial)setNewTrip({initial})};
- return <TripsScreen view={view} onOpenTrip={onOpen} onAction={null} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking}/>;
+ return <TripsScreen view={view} onOpenTrip={onOpen} onAction={null} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking} onOpenBooking={offline?null:onOpenBooking}/>;
+}
+function bookingApi(source,tripId){
+ const base=`/trips/${tripId}/booking-requests`;
+ return {
+  create:body=>source.post(base,body),
+  approve:(id,expectedRevision)=>source.post(`${base}/${enc(id)}/approve`,{expectedRevision,confirm:true}),
+  cancel:(id,expectedRevision)=>source.post(`${base}/${enc(id)}/cancel`,{expectedRevision}),
+  messages:id=>source.get(`${base}/${enc(id)}/messages`),
+ };
+}
+// The activity's «اطلب الحجز عنّي» block, only when there is something it can do (#196).
+function requestFor(program,source,onChanged){
+ const visit=program.visit,day=program.model?.days?.find(d=>d.id===visit.dayId);
+ const item=day?.items.find(i=>i.id===visit.itemId);
+ if(!brm.activityBooking(program.requests,item?.activityId))return null;
+ return <BookingRequestBlock key={item.id} list={program.requests} activityId={item.activityId} item={item} day={day} api={bookingApi(source,program.tripId)} onChanged={onChanged}/>;
 }
 function newTripApi(source){
  return {
@@ -108,13 +126,13 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(null),[note,setNote]=useState('');
  const [program,setProgram]=useState(null);// {tripId,title,model,dayId,visit}
  const [newTrip,setNewTrip]=useState(false);
- const openVisit=async(item,dayId)=>{
+ const openVisit=async(item,dayId,tripId=program.tripId)=>{
   let offers=null;
   if(offline){setProgram(p=>({...p,visit:{itemId:item.id,dayId,offers:null}}));return}
   // offers is a proposed endpoint (C6, #65); a 404 just means no partner products yet.
   // album is proposed (#39): absence or failure never blocks the card.
-  const album=source.get(`/trips/${program.tripId}/activities/${encodeURIComponent(item.activityId)}/album`).catch(()=>null);
-  try{offers=await source.get(`/trips/${program.tripId}/activities/${item.activityId}/offers`)}catch(e){if(e.status!==404)setNote('تعذر تحميل خيارات الحجز')}
+  const album=source.get(`/trips/${tripId}/activities/${encodeURIComponent(item.activityId)}/album`).catch(()=>null);
+  try{offers=await source.get(`/trips/${tripId}/activities/${item.activityId}/offers`)}catch(e){if(e.status!==404)setNote('تعذر تحميل خيارات الحجز')}
   setProgram(p=>({...p,visit:{itemId:item.id,dayId,offers,album:null}}));
   album.then(a=>a&&setProgram(p=>p?.visit?.itemId===item.id?{...p,visit:{...p.visit,album:a}}:p));
  };
@@ -127,9 +145,24 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   }
   try{setError('');const model=await source.get(`/trips/${tripId}/model`);persist({models:{[tripId]:model}});
    // proposed endpoint: absent on servers that have not shipped it yet
-   const [wishlist,gaps]=await Promise.all([source.get(`/trips/${tripId}/wishlist`).catch(()=>null),source.get(`/trips/${tripId}/gaps`).catch(()=>null)]);
-   setProgram({tripId,title:t0?.destination??'',model,dayId:null,wishlist,gaps})}
+   const [wishlist,gaps,requests]=await Promise.all([source.get(`/trips/${tripId}/wishlist`).catch(()=>null),source.get(`/trips/${tripId}/gaps`).catch(()=>null),source.get(`/trips/${tripId}/booking-requests`).catch(()=>null)]);
+   setProgram({tripId,title:t0?.destination??'',model,dayId:null,wishlist,gaps,requests});return model}
   catch(e){setNote(e.status===404?'لا يتوفر برنامج لهذه الرحلة في المعاينة.':(e.message||'تعذر فتح البرنامج'))}
+ };
+ // «طلبات الحجز» on Trips → the activity card where the traveler decides (#196).
+ const openBooking=async activityId=>{
+  const tripId=data.focus?.id,model=tripId&&await openProgram(tripId);
+  const day=model?.days?.find(d=>d.items.some(i=>i.activityId===activityId));
+  if(!day)return;
+  setProgram(p=>p&&{...p,dayId:day.id});
+  await openVisit(day.items.find(i=>i.activityId===activityId),day.id,tripId);
+ };
+ const reloadRequests=()=>{
+  const tripId=program?.tripId;
+  source.get(`/trips/${tripId}/booking-requests`).then(requests=>{
+   setProgram(p=>p?.tripId===tripId?{...p,requests}:p);
+   setData(d=>d&&d.focus?.id===tripId?{...d,requests}:d);
+  }).catch(()=>setNote('تعذر تحديث حالة طلب الحجز'));
  };
  const load=useCallback(async()=>{
   try{
@@ -143,12 +176,13 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
     if(e.status===404||e.status===405||e.code==='FIXTURE_OPERATION_BLOCKED'){return null;}
     throw e;
    });
-   const [actions,now,preferences,inbox]=await Promise.all([
+   const [actions,now,preferences,inbox,requests]=await Promise.all([
     focus?source.get(`/trips/${focus.id}/actions`):null,
     focus?source.get(`/trips/${focus.id}/now`):{phase:'none'},
     optional('/me/preferences'),optional('/me/booking-inbox'),
+    focus?source.get(`/trips/${focus.id}/booking-requests`).catch(()=>null):null,
    ]);
-   setData({trips,actions,now,preferences,inbox,focus});
+   setData({trips,actions,now,preferences,inbox,focus,requests});
    setOffline(null);
    persist({trips,actions,now,preferences});
    setDest(d=>d??nav.initialDestination(nav.phaseOf(focus)));
@@ -168,7 +202,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  useEffect(()=>{load()},[load]);
 
  const views=useMemo(()=>data&&{
-  trips:vm.tripsView({trips:data.trips,actions:data.actions,today}),
+  trips:{...vm.tripsView({trips:data.trips,actions:data.actions,today}),bookingAttention:brm.attentionItems(data.requests)},
   now:vm.nowView({now:data.now,trip:data.focus}),
   account:vm.accountView({preferences:data.preferences,inbox:data.inbox}),
  },[data,today]);
@@ -304,13 +338,13 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
      onWishlist={wm.canAdd(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>}
    {dest==='trips'&&program&&editFlow&&<EditFlow kind={editFlow.kind} activity={editFlow.activity} model={program.model} locality={program.title} api={editApi(source,program.tripId)} proposalId={editFlow.proposalId}
      onDone={finishEdit} onCancel={()=>setEditFlow(null)}/>}
-   {dest==='trips'&&program?.visit&&!placing&&!editFlow&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)}
+   {dest==='trips'&&program?.visit&&!placing&&!editFlow&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)} request={offline?null:requestFor(program,source,reloadRequests)}
      onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={onActivityAction} onError={setNote}/>}
    {dest==='trips'&&program&&!program.visit&&!placing&&!editFlow&&<DayScreen view={dm.dayProgramView({model:program.model,dayId:program.dayId,today})} tripTitle={program.title}
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={addOwn}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}
      gaps={mm.gapsView(program.gaps,Date.now(),dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onOpenUrl={u=>openExternal(u,setNote)}/>}
-   {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail}/>}
+   {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking}/>}
    {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}/>}
    {dest==='account'&&editing&&!privacy&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
      saving={editing.saving} error={editing.error} onSave={saveEditor} onCancel={()=>setEditing(null)}/>}
