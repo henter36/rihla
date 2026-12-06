@@ -21,12 +21,25 @@ function validApproved(request,now){
 function validMessageTerms(t){
  return ['restaurant','activity'].includes(t.serviceType)&&text(t.recipientId,200)&&text(t.serviceId,200)&&date(t.date)&&text(t.zone,100)&&validMinute(t.minute)&&Number.isSafeInteger(t.party)&&t.party>=1&&t.party<=100;
 }
+const templates={
+ en:{subject:'Reservation request — RIHLA',intro:'Hello,\nRIHLA is contacting you on behalf of a traveler to request a reservation.',labels:['Service','Date','Local time','Guests'],ask:'Please confirm availability, total price and any conditions. If payment or more personal information is needed, please state the requirement rather than charging or requesting sensitive documents by email.\nPlease reply to this email. Thank you.\nRIHLA travel assistant'},
+ ar:{subject:'طلب حجز — رِحلة',intro:'السلام عليكم،\nنتواصل معكم من رِحلة نيابة عن أحد المسافرين لطلب حجز.',labels:['الخدمة','التاريخ','الوقت المحلي','عدد الأشخاص'],ask:'نرجو تأكيد التوفر والسعر الإجمالي وأي شروط للحجز. إذا كان يلزم دفع أو تقديم معلومات إضافية، يرجى توضيح المطلوب دون إجراء خصم أو طلب مستندات حساسة عبر البريد.\nنرجو الرد على هذه الرسالة. شكرًا لكم.\nمساعد رِحلة للسفر'},
+ es:{subject:'Solicitud de reserva — RIHLA',intro:'Hola:\nRIHLA se pone en contacto con ustedes en nombre de un viajero para solicitar una reserva.',labels:['Servicio','Fecha','Hora local','Personas'],ask:'Por favor, confirmen la disponibilidad, el precio total y las condiciones. Si se requiere un pago o información personal adicional, indiquen el requisito sin efectuar ningún cargo ni solicitar documentos sensibles por correo electrónico.\nPor favor, respondan a este correo. Gracias.\nAsistente de viajes RIHLA'},
+ ca:{subject:'Sol·licitud de reserva — RIHLA',intro:'Bon dia,\nRIHLA es posa en contacte amb vosaltres en nom d’un viatger per sol·licitar una reserva.',labels:['Servei','Data','Hora local','Persones'],ask:'Si us plau, confirmeu la disponibilitat, el preu total i les condicions. Si cal un pagament o informació personal addicional, indiqueu el requisit sense efectuar cap càrrec ni demanar documents sensibles per correu electrònic.\nSi us plau, responeu a aquest correu. Gràcies.\nAssistent de viatges RIHLA'},
+ fr:{subject:'Demande de réservation — RIHLA',intro:'Bonjour,\nRIHLA vous contacte au nom d’un voyageur pour demander une réservation.',labels:['Service','Date','Heure locale','Personnes'],ask:'Merci de confirmer la disponibilité, le prix total et les conditions. Si un paiement ou des informations personnelles supplémentaires sont nécessaires, veuillez préciser le besoin sans effectuer de prélèvement ni demander de documents sensibles par courriel.\nMerci de répondre à ce message.\nAssistant de voyage RIHLA'}
+};
+export function bookingMailCopy(terms,recipient){
+ const requested=typeof recipient.language==='string'?recipient.language.toLowerCase().split('-')[0]:'en';
+ const language=Object.hasOwn(templates,requested)?requested:'en',t=templates[language];
+ const values=[recipient.serviceName,terms.date,hhmm(terms.minute)+' ('+terms.zone+')',String(terms.party)];
+ return {language,subject:t.subject,body:[t.intro,...t.labels.map((label,i)=>label+': '+values[i]),t.ask].join('\n')};
+}
 function buildMessage(terms,recipient,replyAddress,fromAddress){
  // The recipient directory is trusted server configuration. No caller
  // supplied subject, body, address or arbitrary headers are accepted.
  if(!recipient||recipient.id!==terms.recipientId||recipient.serviceId!==terms.serviceId||!email(recipient.email)||!text(recipient.serviceName,200)){throw fail('BOOKING_MAIL_RECIPIENT_UNVERIFIED')}
- const body=['Hello,','RIHLA is contacting you on behalf of a traveler to request a reservation.','Service: '+recipient.serviceName,'Date: '+terms.date,'Local time: '+hhmm(terms.minute)+' ('+terms.zone+')','Guests: '+terms.party,'Please confirm availability, total price and any conditions. If payment or more personal information is needed, please state the requirement rather than charging or requesting sensitive documents by email.','Please reply to this email. Thank you.','RIHLA travel assistant'].join('\n');
- return {FromEmailAddress:'RIHLA <'+fromAddress+'>',Destination:{ToAddresses:[recipient.email]},ReplyToAddresses:[replyAddress],Content:{Simple:{Subject:{Data:'Reservation request — RIHLA',Charset:'UTF-8'},Body:{Text:{Data:body,Charset:'UTF-8'}}}}};
+ const copy=bookingMailCopy(terms,recipient);
+ return {FromEmailAddress:'RIHLA <'+fromAddress+'>',Destination:{ToAddresses:[recipient.email]},ReplyToAddresses:[replyAddress],Content:{Simple:{Subject:{Data:copy.subject,Charset:'UTF-8'},Body:{Text:{Data:copy.body,Charset:'UTF-8'}}}}};
 }
 export function createSesBookingSender({SESv2Client,SendEmailCommand,region,fromAddress,replyDomain,replyKey,enabled=false}={}){
  if(enabled!==true||typeof SESv2Client!=='function'||typeof SendEmailCommand!=='function'||!text(region,64)||!email(fromAddress)||!domain(replyDomain)||!Buffer.isBuffer(replyKey)||replyKey.length!==32){throw fail('BOOKING_SES_NOT_CONFIGURED')}
