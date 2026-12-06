@@ -65,17 +65,20 @@ function alternativeTerms(reply, r) {
   if (reply?.outcome !== 'alternative' || reply.minute == null) return null;
   const minute = reply.minute;
   const maxPrice = reply.price && reply.price.currency === r.maxPrice.currency && reply.price.minor > r.maxPrice.minor ? reply.price : r.maxPrice;
-  return {date: reply.date ?? r.date, minute, windowStart: minute, windowEnd: minute, party: reply.party ?? r.party, maxPrice, basedOnRequestId: r.id};
+  return {date: reply.date ?? r.date, minute, windowStart: minute, windowEnd: minute, party: reply.party ?? r.party, maxPrice, basedOnRequestId: r.id, avoid: {date: r.date, minute: r.minute}};
 }
+// Closing a request that already reached the venue is local only (server #256): never «ألغِ».
+const LOCAL_ONLY = 'الإغلاق هنا لا يلغي شيئًا لدى المكان.';
 const CHOICE = {
   accept: {id: 'accept', label: 'اقبل البديل وراجِعه', primary: true},
   other: {id: 'other', label: 'اطلب موعدًا آخر'},
   retry: {id: 'retry', label: 'راجِع وأعد الإرسال', primary: true},
   cancel: {id: 'cancel', label: 'ألغِ الطلب'},
+  close: {id: 'cancel', label: 'أغلق الطلب هنا'},
   approve: {id: 'approve', label: 'اعتمد وأرسل', primary: true},
 };
 function needsAction(r) {
-  if (r.reason === 'delivery_failed') return {text: 'لم يُرسل الطلب. لن نعيد المحاولة دون اعتمادك.', choices: [CHOICE.retry, CHOICE.cancel]};
+  if (r.reason === 'delivery_failed') return {text: 'لم يُرسل الطلب. لن نعيد المحاولة دون اعتمادك.', choices: [CHOICE.retry, CHOICE.close]};
   const reply = r.reply;
   const notes = [
     reply?.requiresPayment ? 'يطلب المكان دفعًا مسبقًا؛ الدفع يتم مباشرة معه خارج التطبيق.' : null,
@@ -83,10 +86,13 @@ function needsAction(r) {
   ].filter(Boolean);
   if (reply?.outcome === 'alternative') {
     const alt = alternativeTerms(reply, r);
-    return {text: alternativeText(reply, r), notes, alternative: alt, choices: [alt ? CHOICE.accept : null, CHOICE.other, CHOICE.cancel].filter(Boolean)};
+    return {text: alternativeText(reply, r), notes, alternative: alt, choices: [alt ? CHOICE.accept : null, CHOICE.other, CHOICE.close].filter(Boolean)};
   }
-  if (reply?.outcome === 'question') return {text: 'سأل المكان سؤالًا؛ اقرأ رده.', notes, choices: [CHOICE.other, CHOICE.cancel]};
-  return {text: 'وصل رد لا يطابق شروطك تمامًا؛ لم نقبله عنك.', notes, choices: [CHOICE.other, CHOICE.cancel]};
+  // A question or a confirmation on other terms may already hold a place for the traveler, so the
+  // app sends nothing new for this activity (server #261); the traveler answers the venue directly.
+  const direct = 'ردّ عليه مباشرة من بريدك؛ قد يكون حجز لك موعدًا، فلن نرسل طلبًا جديدًا لهذا النشاط.';
+  const text = reply?.outcome === 'question' ? `سأل المكان سؤالًا. اقرأ رده، ثم ${direct}` : `وصل رد لا يطابق شروطك تمامًا ولم نقبله عنك. ${direct}`;
+  return {text, notes: [...notes, LOCAL_ONLY], choices: [CHOICE.close]};
 }
 function stateDetail(r) {
   switch (r.status) {
@@ -94,7 +100,7 @@ function stateDetail(r) {
     case 'awaiting_reply': return {text: 'أرسلنا بريدًا باسم رِحلة بهذه الشروط فقط. سننبهك عند وصول الرد.', choices: []};
     case 'confirmed': return {text: r.reply?.price ? `السعر الإجمالي حسب رد المكان: ${money(r.reply.price)}. الدفع مباشرة مع المكان.` : 'الدفع مباشرة مع المكان.', choices: []};
     case 'declined': return {text: 'لا توفر بهذه الشروط.', choices: [CHOICE.other]};
-    case 'delivery_unknown': return {text: 'تعذر التأكد من وصول البريد. لن نعيد الإرسال تلقائيًا كي لا يتكرر الحجز.', choices: [CHOICE.cancel]};
+    case 'delivery_unknown': return {text: 'تعذر التأكد من وصول البريد. لن نعيد الإرسال تلقائيًا كي لا يتكرر الحجز.', notes: [LOCAL_ONLY], choices: [CHOICE.close]};
     case 'needs_action': return needsAction(r);
     default: return {text: null, choices: []};
   }
@@ -129,12 +135,14 @@ function initialForm({list, activityId, item, day, from}) {
   const minute = from?.minute ?? item?.start ?? 720;
   return {activityId, serviceName: target.serviceName, currency: target.currency, date: from?.date ?? day?.date,
     minute, flex: from ? 0 : 30, party: from?.party ?? target.defaultParty,
-    price: from?.maxPrice ? String(from.maxPrice.minor / 10 ** exponent(target.currency)) : '', basedOnRequestId: from?.basedOnRequestId ?? null};
+    price: from?.maxPrice ? String(from.maxPrice.minor / 10 ** exponent(target.currency)) : '', basedOnRequestId: from?.basedOnRequestId ?? null, avoid: from?.avoid ?? null};
 }
 function check(form) {
   if (!form?.date) return 'لا نعرف تاريخ النشاط.';
   if (!Number.isInteger(form.party) || form.party < 1 || form.party > 100) return 'اختر عدد الأشخاص.';
   if (toMinor(form.price, form.currency) == null) return 'اكتب أقصى سعر إجمالي تقبله؛ لن نوافق على أعلى منه.';
+  // After a decline or an alternative the same slot again needs the venue, not a new request (#261).
+  if (form.avoid && form.avoid.date === form.date && form.avoid.minute === form.minute) return 'اختر وقتًا مختلفًا عن طلبك السابق.';
   return null;
 }
 function buildCreate(form, tripRevision) {
@@ -170,10 +178,16 @@ function messagesView(data) {
   return {items, empty: items.length ? null : 'لا رسائل محفوظة لهذا الطلب بعد.',
     note: 'نص الرسائل كما وصلت. ما نعتمده هو الشروط أعلاه، ولن نتصرف بناءً على ما يطلبه النص.'};
 }
+// «اطلب موعدًا آخر» / «راجِع وأعد الإرسال»: the previous terms, replacing that request. Only a
+// definite non-send may retry the same slot.
+function replacementFrom(r) {
+  const retry = r.status === 'needs_action' && r.reason === 'delivery_failed';
+  return {date: r.date, minute: r.minute, party: r.party, maxPrice: r.maxPrice, basedOnRequestId: r.id, avoid: retry ? null : {date: r.date, minute: r.minute}};
+}
 function bookingError(e) {
   if (e?.status === 409) return 'تغيّر البرنامج أو الطلب منذ فتحته. أعد فتح النشاط وحاول مرة أخرى.';
   if (e?.status === 404 || e?.status === 405) return 'طلب الحجز عنك غير متاح على هذا الخادم بعد.';
   return 'تعذر إتمام الطلب الآن. لم يُرسل شيء.';
 }
 
-module.exports = {messagesView, currencyLabel, money, toMinor, FLEX, requestCard, activityBooking, initialForm, check, buildCreate, approvalView, attentionItems, alternativeTerms, bookingError};
+module.exports = {replacementFrom, messagesView, currencyLabel, money, toMinor, FLEX, requestCard, activityBooking, initialForm, check, buildCreate, approvalView, attentionItems, alternativeTerms, bookingError};
