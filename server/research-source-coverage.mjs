@@ -43,6 +43,11 @@ function match(registry,raw){
  const matches=registry.categories.flatMap(c=>c.sources.filter(s=>u.hostname===s.host&&(s.pathPrefix==='/'||u.pathname===s.pathPrefix||u.pathname.startsWith(s.pathPrefix+'/'))).map(s=>({...s,category:c.category}))).sort((a,b)=>b.pathPrefix.length-a.pathPrefix.length);
  return matches[0]??null;
 }
+export function registeredSourceScope(raw,destination,url){
+ if(!raw)return null;
+ const s=match(validateSourceRegistry(raw,destination),url);
+ return s?{sourceId:s.id,category:s.category}:null;
+}
 function candidateKey(c){
  // Do not merge dated sessions merely because the title and venue match.
  const cal=c.calendar??{};

@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {finalVerificationAudit} from '../server/research-final-verification.mjs';
+import {sourceRegistryTemplate} from '../server/research-source-coverage.mjs';
+const destination='Girona',url='https://agenda.example.org/event',hosts=new Set(['agenda.example.org']),date='2027-01-02';
+const registry=sourceRegistryTemplate(destination);registry.languages=['es'];
+Object.assign(registry.categories.find(c=>c.category==='organizers'),{access:'public_review_allowed',basis:'synthetic',sources:[{id:'agenda',name:'Agenda',host:'agenda.example.org',pathPrefix:'/event',language:'es',activityTypes:[],basis:'synthetic'}]});
+const field={field:'openingHours',url,sourcePeriodYear:null,retrievedAt:'2026-12-06T00:00:00.000Z',sha256:'a'.repeat(64)};
+const record={id:'activity-1',name:'Market',place:'Square',fields:[field],planningWindows:{[date]:{start:'10:00',end:'12:00'}}};
+const stop={id:record.id,title:record.name,place:record.place,start:600,duration:30};
+const inspection={pages:[{url,status:'retrieved',sha256:field.sha256,retrievedAt:field.retrievedAt,activities:[{activityId:record.id}]}]};
+function audit(a=record,s=stop,options={}){
+ return finalVerificationAudit({activities:[a],preview:{trip:{days:[{date,activities:[s]}]}}},{destination,registry,hosts,inspection,...options});
+}
+test('registered retrieved source is scoped evidence, never alone readiness',()=>{
+ const r=audit(),s=r.stops[0];assert.equal(s.registeredPrimarySourceCount,1);assert.equal(s.status,'incomplete');assert.equal(r.ready,0);
+ assert.ok(s.reasons.includes('ROUTE_NOT_VERIFIED'));assert.ok(s.reasons.includes('ACTIVITY_AUTHORITY_NOT_ESTABLISHED'));assert.ok(!s.reasons.includes('VISIT_WINDOW_NOT_ESTABLISHED'));
+});
+test('mismatched digest or activity cannot supply evidence',()=>{
+ assert.equal(audit(record,stop,{inspection:{pages:[{...inspection.pages[0],sha256:'b'.repeat(64)}]}}).stops[0].directSources.length,0);
+ assert.equal(audit(record,stop,{inspection:{pages:[{...inspection.pages[0],activities:[{activityId:'other'}]}]}}).stops[0].registeredPrimarySourceCount,0);
+});
+test('restricted date and outside window are explicit; traveler appointment remains intact',()=>{
+ const r=audit({...record,sourceReview:{excludedDates:[date]}},{...stop,start:720});assert.ok(r.stops[0].reasons.includes('VISIT_DATE_RESTRICTED'));assert.ok(r.stops[0].reasons.includes('VISIT_WINDOW_NOT_ESTABLISHED'));
+ const a=audit(record,{...stop,id:'user-fixed-1',fixed:true});assert.equal(a.stops[0].status,'traveler_supplied');assert.equal(a.travelerSupplied,1);
+});
+test('published point or unregistered source cannot establish authority',()=>{
+ const r=audit({...record,identity:{venueObservations:[{point:{latitude:1,longitude:2}}]}},stop,{registry:null});
+ assert.equal(r.stops[0].registeredPrimarySourceCount,0);assert.ok(r.stops[0].reasons.includes('NAVIGATION_POINT_NOT_VERIFIED'));
+});

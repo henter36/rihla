@@ -1764,6 +1764,35 @@
           "contains": "DATE_SPECIFIC_WINDOW_REQUIRED"
         }
       ]
+    },
+    {
+      "id": "research.final-readiness-audit",
+      "area": "البحث والتخطيط",
+      "rule": "فحص الجاهزية الداخلي يربط الدليل المسترجع بالمرشح وبصمة المصدر وتاريخه ونطاقه المسجل؛ لا يكفي التسجيل أو موقع منشور أو نافذة مراجعة لإثبات الجاهزية.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/research-final-verification.mjs",
+          "contains": "p.sha256===f.sha256"
+        },
+        {
+          "file": "server/research-final-verification.mjs",
+          "contains": "ACTIVITY_AUTHORITY_NOT_ESTABLISHED"
+        },
+        {
+          "file": "server/research-final-verification.mjs",
+          "contains": "ROUTE_NOT_VERIFIED"
+        },
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "state.finalVerification=finalVerificationAudit"
+        }
+      ],
+      "gap": "التقرير داخلي لا يغيّر عقد المسودة أو يثبت السلطة أو الإتاحة، ولا يرتبط بعد بمراجعة المسار الفعلية والتصنيف النهائي في التطبيق."
     }
   ]
 }

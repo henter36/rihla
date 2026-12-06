@@ -92,3 +92,8 @@ test('journey uses a spare review request for exact pending date window and rere
  assert.equal(journeySummary(f.state).providerRequestsAttempted,3);
  assert.equal(journeySummary(f.state).criticalReview.findings,1);
 });
+
+test('journey summary includes internal readiness audit without changing draft contract',async()=>{
+ const f=fixture({gaps:false});const out=await runJourney(f.state,f);
+ assert.equal(out.finalVerification,undefined);assert.equal(journeySummary(f.state).finalVerification.status,'internal_readiness_audit');assert.equal(journeySummary(f.state).finalVerification.ready,0);
+});
