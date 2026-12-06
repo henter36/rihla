@@ -2,27 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {createBookingReplyIntake} from '../server/booking-reply-intake.mjs';
-import {mkdtempSync,rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {openOwnedStore} from '../server/owned-store.mjs';
-import {openSessions} from '../server/account-sessions.mjs';
-const start=Date.parse('2027-01-01T08:00:00Z');
-const trip=id=>({id,revision:1,routes:[],days:[{id:'d1',date:'2027-01-15',zone:'Europe/Madrid',start:540,end:1320,startPlace:'Base',endPlace:'Base',mode:'walk',activities:[]}]});
-const terms={recipientId:'restaurant',serviceType:'restaurant',serviceId:'dinner',date:'2027-01-15',zone:'Europe/Madrid',minute:1140,windowStart:1080,windowEnd:1200,party:3,maxPrice:{minor:0,currency:'EUR'}};
+import {setup as sharedSetup,start,create,approve} from './booking-request-fixture.mjs';
+import {createBookingMessageCrypto} from '../server/booking-message-crypto.mjs';
 const facts={outcome:'confirmed',date:'2027-01-15',minute:1140,party:3,price:{minor:0,currency:'EUR'},requiresPayment:false,extraDataRequested:false};
-function setup(t){
- const root=mkdtempSync(join(tmpdir(),'rihla-reply-review-')),path=join(root,'db.sqlite'),handles=[];
- let now=start;const clock=()=>now;
- t.after(()=>{for(const h of handles.toReversed()){h.close()}rmSync(root,{recursive:true,force:true})});
- const sessions=openSessions(path,{clock});handles.push(sessions);sessions.provision('A');sessions.provision('B');
- const open=ownerId=>{const s=openOwnedStore(path,{ownerId,clock});handles.push(s);return s};
- const a=open('A'),b=open('B');a.create(trip('a'));b.create(trip('b'));
- a.createBookingRequest({id:'r1',tripId:'a',tripRevision:1,terms});
- a.approveBookingRequest('r1',{expectedRevision:1,confirm:true,expiresAt:start+60000});
- a.beginBookingDispatch('r1',{expectedRevision:2,attemptId:'attempt-1'});
- a.recordBookingDispatch('r1',{expectedRevision:3,attemptId:'attempt-1',outcome:'sent'});
- return {root,path,handles,a,b,open,clock,advance:ms=>{now+=ms}};
+function setup(t,encrypted=true){
+ const crypto=createBookingMessageCrypto({activeKeyId:'v1',keys:new Map([['v1',Buffer.alloc(32,8)]])});
+ t.after(()=>crypto.close());
+ const f=sharedSetup(t,{messageCrypto:encrypted?crypto:undefined});
+ create(f.a);approve(f.a);
+ f.a.beginBookingDispatch('r1',{expectedRevision:2,attemptId:'attempt-1'});
+ f.a.recordBookingDispatch('r1',{expectedRevision:3,attemptId:'attempt-1',outcome:'sent'});
+ return f;
 }
 
 const key=Buffer.alloc(32,2),auth=Buffer.alloc(32,3),replyDomain='reply.example.invalid';
@@ -42,12 +32,13 @@ function adapter(t,f,fetcher,canProcess=()=>true){
 }
 test('authenticated text is analyzed at most once even for concurrent replays',async t=>{
  const f=setup(t);let calls=0;
- const intake=adapter(t,f,async()=>{calls++;return response()});
+ const intake=adapter(t,f,async()=>{calls++;assert.equal(f.a.readBookingRequestMessages('a','r1').items[0].text,body);return response()});
  const [a,b]=await Promise.all([intake.receiveWithReview(...signed()),intake.receiveWithReview(...signed())]);
  assert.equal(calls,1);assert.equal(a.review.status,'review_required');assert.equal(b.duplicate,true);
  assert.deepEqual(a.review.facts,facts);assert.equal(f.a.getBookingRequest('r1').status,'awaiting_reply');
  assert.equal(f.a.listBookingReplyReviews().length,1);assert.deepEqual(f.b.listBookingReplyReviews(),[]);
  assert.ok(!JSON.stringify(a).includes(body));
+ assert.equal(f.a.readBookingRequestMessages('a','r1').items.length,1);
 });
 test('invalid sender and missing consent do not invoke model',async t=>{
  const f=setup(t);let calls=0;
@@ -71,4 +62,12 @@ test('model failure leaves a durable review receipt without retry',async t=>{
  const result=await intake.receiveWithReview(...signed());
  assert.equal(result.review.status,'unavailable');assert.equal((await intake.receiveWithReview(...signed())).duplicate,true);
  assert.equal(calls,1);
+});
+
+test('archive failure retains a pending review and never invokes the model',async t=>{
+ const f=setup(t,false);let calls=0;
+ const intake=adapter(t,f,async()=>{calls++;return response()});
+ const result=await intake.receiveWithReview(...signed());
+ assert.equal(result.archivePending,true);assert.equal(result.review.status,'pending');
+ assert.equal(calls,0);assert.equal(f.a.getBookingRequest('r1').status,'awaiting_reply');
 });

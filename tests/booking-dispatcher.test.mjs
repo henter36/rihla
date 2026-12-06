@@ -3,25 +3,8 @@ import assert from 'node:assert/strict';
 import {createBookingDispatcher} from '../server/booking-dispatcher.mjs';
 import {createSesBookingSender} from '../server/booking-ses-sender.mjs';
 import {openDispatchJournal} from '../server/booking-dispatch-journal.mjs';
-import {mkdtempSync,rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {openOwnedStore} from '../server/owned-store.mjs';
-import {openSessions} from '../server/account-sessions.mjs';
-const start=Date.parse('2027-01-01T08:00:00Z');
-const trip=id=>({id,revision:1,routes:[],days:[{id:'d1',date:'2027-01-15',zone:'Europe/Madrid',start:540,end:1320,startPlace:'Base',endPlace:'Base',mode:'walk',activities:[]}]});
-const terms={recipientId:'restaurant',serviceType:'restaurant',serviceId:'dinner',date:'2027-01-15',zone:'Europe/Madrid',minute:1140,windowStart:1080,windowEnd:1200,party:3,maxPrice:{minor:0,currency:'EUR'}};
-function setup(t){
- const root=mkdtempSync(join(tmpdir(),'rihla-requests-')),path=join(root,'db.sqlite'),handles=[];
- let now=start;const clock=()=>now;
- t.after(()=>{for(const h of handles.toReversed()){h.close()}rmSync(root,{recursive:true,force:true})});
- const sessions=openSessions(path,{clock});handles.push(sessions);sessions.provision('A');sessions.provision('B');
- const open=ownerId=>{const s=openOwnedStore(path,{ownerId,clock});handles.push(s);return s};
- const a=open('A'),b=open('B');a.create(trip('a'));b.create(trip('b'));
- return {a,b,open,root,path,handles,clock,advance:ms=>{now+=ms}};
-}
-const create=(s,id='r1',overrides={})=>s.createBookingRequest({id,tripId:'a',tripRevision:1,terms,...overrides});
-const approve=(s,id='r1')=>s.approveBookingRequest(id,{expectedRevision:1,confirm:true,expiresAt:start+60000});
+import {start,terms,setup,create,approve} from './booking-request-fixture.mjs';
 
 function fixture(t,overrides={}){
  const f=setup(t),calls=[],archive=[];

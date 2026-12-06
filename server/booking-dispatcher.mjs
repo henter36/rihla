@@ -2,8 +2,8 @@
 // server configuration. Never retry a dispatching/unknown request on send.
 import {randomUUID} from 'node:crypto';
 import {beginBookingDispatch} from './booking-request.mjs';
-const fail=code=>Object.assign(Error(code),{code});
-const outcomes=['sent','unknown','not_sent'];
+const fail=code=>Object.assign(new Error(code),{code});
+const outcomes=new Set(['sent','unknown','not_sent']);
 export function createBookingDispatcher({withStore,resolveRecipient,sender,journal,archiveOutgoing,canDispatch,clock=Date.now,newAttemptId=randomUUID}={}){
  if([withStore,resolveRecipient,archiveOutgoing,canDispatch].some(x=>typeof x!=='function')||typeof sender?.prepare!=='function'||typeof sender?.send!=='function'||typeof journal?.attemptOutcome!=='function'){throw fail('BOOKING_DISPATCH_CONFIG_INVALID')}
  function load(ownerId,requestId){
@@ -29,7 +29,7 @@ export function createBookingDispatcher({withStore,resolveRecipient,sender,journ
      if(canDispatch(ownerId,claimed)!==true){return false}
      return archiveOutgoing({ownerId,request:claimed,prepared})===true;
     }});
-    if(outcomes.includes(sent?.outcome)){outcome=sent.outcome}
+    if(outcomes.has(sent?.outcome)){outcome=sent.outcome}
    }catch{/* A thrown transport/journal error is not proof of non-delivery. */}
    return record(ownerId,claimed,outcome);
   },
@@ -39,7 +39,7 @@ export function createBookingDispatcher({withStore,resolveRecipient,sender,journ
    const request=load(ownerId,requestId);
    if(request.status!=='dispatching'||request.revision!==expectedRevision){throw fail('BOOKING_DISPATCH_NOT_RECOVERABLE')}
    const prior=journal.attemptOutcome({ownerId,terms:request.terms,attemptId:request.attemptId});
-   return record(ownerId,request,outcomes.includes(prior)?prior:'unknown');
+   return record(ownerId,request,outcomes.has(prior)?prior:'unknown');
   }
  });
 }
