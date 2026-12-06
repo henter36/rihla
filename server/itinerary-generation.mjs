@@ -17,7 +17,9 @@ import {createRouteReviews} from './route-review.mjs';
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate}={}){
- const drafts=new Map(),reviews=createRouteReviews({clock,...(route?{route}:{})});let busy=false;
+ // A draft has no stored stops yet. Only an owner-scoped store can retain
+ // the explicit IDs reviewed for its first approved itinerary.
+ const drafts=new Map(),reviews=createRouteReviews({clock,...(route?{route}:{}),...(store.listConfirmedPlaces?{listConfirmedPlaces:()=>[]}:{})});let busy=false;
  const prune=()=>{for(const [id,d] of drafts)if(d.expiresAt<=clock())drafts.delete(id)};
  const get=id=>{prune();if(!uuid(id))throw fail('GENERATION_ID_INVALID',400);const d=drafts.get(id);if(!d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);return d};
  function recheck(d){
@@ -150,7 +152,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    const d=get(id);
    if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);
    if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==2||!uuid(raw.reviewId)||raw.acceptTentativeActivities!==true)throw fail('GENERATION_APPROVAL_REQUIRED',400);
-   const r=reviews.approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices)=>store.createGeneratedTrip(id,t,rev,choices));
+   const r=reviews.approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices,_proposal,affected,confirmedPlaces)=>store.createGeneratedTrip(id,t,rev,choices,affected,confirmedPlaces));
    d.approved=true;d.pendingEdit=null;d.pendingRepair=null;
    return {...r,status:'itinerary_saved',bookingExecuted:false,availabilityConfirmed:false,note:'حفظ شخصي للجدول بعد مراجعة النقل؛ لا تأكيد نشاط أو حجز. لم تحفظ أدلة المزود، وأعد مراجعة المسار عند الاستخدام.'};
   }
