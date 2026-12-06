@@ -1,0 +1,109 @@
+// Explicit trusted maintenance for the synthetic, single-file session fixture.
+// Never call from a public request. Production backup/restore and support
+// schema erasure are not implemented by this runner.
+import {DatabaseSync} from 'node:sqlite';
+import {createHmac} from 'node:crypto';
+import {PRIVACY_GRACE_MS} from './privacy-requests.mjs';
+import {purgeExpiredPrivacyExports} from './privacy-exports.mjs';
+const fail=code=>Object.assign(Error(code),{code});
+const ownedTables=['owned_privacy_exports','owned_confirmed_places','owned_wishlists','owned_proposals','owned_trips','owned_preferences','owned_attempts','owned_sources','owned_privacy_requests'];
+const expectedTables=new Set([...ownedTables,'session_accounts','account_sessions','privacy_erasure_receipts']);
+const MAX_TIME=8640000000000000;
+function verifySchema(db){
+ const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(row=>row.name);
+ if(tables.some(name=>!expectedTables.has(name))||[...expectedTables].filter(x=>x!=='privacy_erasure_receipts').some(name=>!tables.includes(name))){throw fail('PRIVACY_ERASURE_SCHEMA_UNSUPPORTED')}
+}
+function atomic(db,fn){
+ db.exec('BEGIN IMMEDIATE');
+ try{const result=fn();db.exec('COMMIT');return result}
+ catch(e){db.exec('ROLLBACK');throw e}
+}
+function initialize(db){
+ atomic(db,()=>{
+  verifySchema(db);
+  db.exec(`CREATE TABLE IF NOT EXISTS privacy_erasure_receipts(
+   id TEXT PRIMARY KEY NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,
+   created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,executed_at INTEGER,
+   retained_until INTEGER NOT NULL,account_fingerprint TEXT);
+   CREATE INDEX IF NOT EXISTS privacy_erasure_expiry ON privacy_erasure_receipts(retained_until);`);
+  // A stale trusted store connection cannot insert or update private rows
+  // after the account is disabled or erased. Only this fixture opts in.
+  for(const table of ownedTables){
+   for(const action of ['INSERT','UPDATE']){
+    db.exec(`CREATE TRIGGER IF NOT EXISTS privacy_live_${table}_${action}
+      BEFORE ${action} ON ${table} WHEN NOT EXISTS
+      (SELECT 1 FROM session_accounts WHERE id=NEW.owner_id AND enabled=1)
+      BEGIN SELECT RAISE(ABORT,'PRIVACY_ACCOUNT_NOT_LIVE'); END;`);
+   }
+  }
+ });
+}
+function expires(at){
+ const d=new Date(at);d.setUTCFullYear(d.getUTCFullYear()+3);
+ const end=d.getTime();
+ if(!Number.isSafeInteger(end)||end>MAX_TIME){throw fail('PRIVACY_CLOCK_INVALID')}
+ return end;
+}
+function claim(db,id,at){
+ return atomic(db,()=>{
+  verifySchema(db);
+  const row=db.prepare("SELECT * FROM owned_privacy_requests WHERE id=? AND kind='delete' AND status IN ('received','in_progress') AND created_at<=? AND updated_at<=?").get(id,at-PRIVACY_GRACE_MS,at);
+  if(!row){return null}
+  if(row.status==='received'){
+   db.prepare("UPDATE owned_privacy_requests SET status='in_progress',updated_at=? WHERE id=? AND status='received'").run(at,id);
+   db.prepare('UPDATE session_accounts SET enabled=0 WHERE id=?').run(row.owner_id);
+  }
+  return row;
+ });
+}
+function archive(db,row,requests,at,key){
+ const insert=db.prepare('INSERT INTO privacy_erasure_receipts VALUES(?,?,?,?,?,?,?,?)');
+ const fingerprint=createHmac('sha256',key).update('rihla-erasure-v1\0'+row.owner_id).digest('hex');
+ const retainedUntil=expires(at);
+ for(const request of requests){
+  const isDelete=request.id===row.id;
+  let status=request.status;
+  if(isDelete){status='completed'}
+  else if(['received','in_progress'].includes(status)){status='cancelled'}
+  insert.run(request.id,request.kind,status,request.created_at,isDelete||status!==request.status?at:request.updated_at,isDelete?at:null,retainedUntil,isDelete?fingerprint:null);
+ }
+}
+function erase(db,row,at,key){
+ atomic(db,()=>{
+  verifySchema(db);
+  const current=db.prepare("SELECT * FROM owned_privacy_requests WHERE id=? AND status='in_progress' AND kind='delete'").get(row.id);
+  if(!current||current.owner_id!==row.owner_id){throw fail('PRIVACY_ERASURE_CLAIM_LOST')}
+  if(db.prepare('SELECT enabled FROM session_accounts WHERE id=?').get(row.owner_id)?.enabled===1){throw fail('PRIVACY_ERASURE_ACCOUNT_LIVE')}
+  const requests=db.prepare('SELECT * FROM owned_privacy_requests WHERE owner_id=?').all(row.owner_id);
+  archive(db,row,requests,at,key);
+  for(const table of ownedTables){db.prepare('DELETE FROM '+table+' WHERE owner_id=?').run(row.owner_id)}
+  db.prepare('DELETE FROM account_sessions WHERE account_id=?').run(row.owner_id);
+  db.prepare('DELETE FROM session_accounts WHERE id=?').run(row.owner_id);
+ });
+}
+export function openFixtureDeletionRunner(path,{clock=Date.now,key}={}){
+ if(!Buffer.isBuffer(key)||key.length!==32){throw fail('PRIVACY_ERASURE_KEY_REQUIRED')}
+ const secret=Buffer.from(key),db=new DatabaseSync(path);
+ try{db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON');initialize(db)}
+ catch(e){db.close();secret.fill(0);throw e}
+ return Object.freeze({
+  run(){
+   const at=clock();
+   if(!Number.isSafeInteger(at)||at<0){throw fail('PRIVACY_CLOCK_INVALID')}
+   expires(at);
+   verifySchema(db);
+   purgeExpiredPrivacyExports(db,at);
+   db.prepare('DELETE FROM privacy_erasure_receipts WHERE retained_until<=?').run(at);
+   const due=db.prepare("SELECT id FROM owned_privacy_requests WHERE kind='delete' AND status IN ('received','in_progress') AND created_at<=? AND updated_at<=? ORDER BY created_at,id LIMIT 100").all(at-PRIVACY_GRACE_MS,at);
+   let completed=0,failed=0;
+   for(const candidate of due){
+    try{
+     const row=claim(db,candidate.id,at);
+     if(row){erase(db,row,at,secret);completed++}
+    }catch{failed++}
+   }
+   return {completed,failed};
+  },
+  close(){db.close();secret.fill(0)}
+ });
+}

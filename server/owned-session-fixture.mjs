@@ -10,6 +10,7 @@ import {openSessions} from './account-sessions.mjs';
 import {createServer} from './index.mjs';
 import {createSessionScope} from './session-scope.mjs';
 import {handleFixturePrivacy,privacyCancelId,privacyExportId} from './privacy-fixture-http.mjs';
+import {openFixtureDeletionRunner} from './privacy-delete-runner.mjs';
 
 function reply(res,status,error){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
@@ -17,18 +18,19 @@ function reply(res,status,error){
 }
 export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-owned-session-')),accounts=new Map();
- let sessions,closed=false;
+ let sessions,deletion,closed=false;
+ const dbPath=join(root,'accounts.sqlite');
  function cleanup(){
   if(closed)return;closed=true;
   for(const account of accounts.values())account.store.close();
-  sessions?.close();rmSync(root,{recursive:true,force:true});
+  deletion?.close();sessions?.close();rmSync(root,{recursive:true,force:true});
  }
  try{
-  sessions=openSessions(join(root,'sessions.sqlite'),{clock:sessionClock});
+  sessions=openSessions(dbPath,{clock:sessionClock});
   const credentials=[];
   for(let i=0;i<2;i++){
    const id=randomUUID();sessions.provision(id);
-   const credential=sessions.issue(id),store=openOwnedStore(join(root,'trips.sqlite'),{ownerId:id,clock:privacyClock});
+   const credential=sessions.issue(id),store=openOwnedStore(dbPath,{ownerId:id,clock:privacyClock});
    try{
     // An internal credential is distinct from every user session.
     const internalToken=randomBytes(32).toString('hex');
@@ -41,6 +43,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     accounts.set(id,{store,internalToken,listener,scope});credentials.push({id,...credential});
    }catch(e){store.close();throw e}
   }
+  deletion=openFixtureDeletionRunner(dbPath,{clock:privacyClock,key:randomBytes(32)});
   const server=http.createServer((req,res)=>{
    try{
     if(closed)return reply(res,503,'FIXTURE_CLOSED');
@@ -67,7 +70,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
    }catch{return reply(res,503,'SESSION_UNAVAILABLE')}
   });
   server.once('close',cleanup);
-  return {server,accounts:credentials,cleanup,inspectOwner(id,fn){
+  return {server,accounts:credentials,cleanup,runPrivacyMaintenance:()=>deletion.run(),inspectOwner(id,fn){
    const account=accounts.get(id);
    if(!account){throw Error('FIXTURE_ACCOUNT_UNKNOWN')}
    return fn(account.store);
