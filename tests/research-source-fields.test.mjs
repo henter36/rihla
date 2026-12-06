@@ -47,3 +47,46 @@ test('terminal punctuation does not discard historical weekday evidence',()=>{
  const u='https://example.org/memoria_promocio_2024.pdf',c={...card,sources:[{url:u}]};
  const a=run('Mercat de les flors\nDates: dissabtes.',{u,c,format:'pdf'}).activities[0];assert.equal(a.fields[0].sourcePeriodYear,2024);assert.deepEqual(a.fields[0].value,[6]);assert.deepEqual(a.candidateDates,[]);
 });
+
+test('public access and named entrance are separate observations, not opening hours',()=>{
+ const c={...card,kind:'place'};
+ const a=run('Mercat de les flors\nLloc: Rambla de la Llibertat\nAccés: accés públic\nEntrada: North gate\nDates de tancament: 2027-01-02',{c}).activities[0];
+ assert.equal(a.fields.find(x=>x.field==='placeAccess').value,'public_access_reported');assert.equal(a.fields.find(x=>x.field==='reportedAccessPoint').value,'North gate');assert.deepEqual(a.excludedDates,['2027-01-02']);assert.ok(!a.fields.some(x=>x.field==='openingHours'));assert.equal(a.scheduleConfirmed,false);
+});
+test('mismatched branch, nonexact permission and historical closure do not create current access claims',()=>{
+ const c={...card,kind:'place'};
+ const wrong=run('Mercat de les flors\nLloc: Other\nAccess: public access\nEntrance: Gate',{c}).activities[0];assert.ok(!wrong.fields.some(x=>x.field==='placeAccess'||x.field==='reportedAccessPoint'));
+ const uncertain=run('Mercat de les flors\nLloc: Rambla de la Llibertat\nAccess: public access except holidays',{c}).activities[0];assert.ok(!uncertain.fields.some(x=>x.field==='placeAccess'));
+ const u='https://example.org/memoria_2024.pdf',historical=run('Mercat de les flors\nLloc: Rambla de la Llibertat\nClosure dates: 2027-01-02',{c:{...c,sources:[{url:u}]},u,format:'pdf'}).activities[0];assert.deepEqual(historical.excludedDates,[]);
+});
+
+test('date range tokenizer handles long whitespace and rejects malformed or reversed range',()=>{
+ const c={...card,kind:'place'},prefix='Mercat de les flors\nLloc: Rambla de la Llibertat\nClosure dates: ';
+ const valid=run(prefix+'2027-01-01'+' '.repeat(10000)+'— 2027-01-02',{c}).activities[0];
+ assert.deepEqual(valid.excludedDates,['2027-01-01','2027-01-02']);
+ for(const v of ['2027-01-03 - 2027-01-01','2027-01-01 - 2027-01-02 - 2027-01-03','2027-02-30','2027-01-01 and 2027-01-02']){
+  assert.deepEqual(run(prefix+v,{c}).activities[0].excludedDates,[]);
+ }
+});
+test('coordinates are bound to the named entrance of the exact venue, never guessed from a URL',()=>{
+ const c={...card,kind:'place'},prefix='Mercat de les flors\nLloc: Rambla de la Llibertat\nAccess: public access\nEntrance: North gate\nEntrance coordinates: ';
+ const a=run(prefix+'41.98, 2.82',{c}).activities[0];
+ assert.deepEqual(a.fields.find(f=>f.field==='reportedAccessCoordinates').value,{name:'North gate',latitude:41.98,longitude:2.82});
+ for(const v of ['91, 2.82','https://maps.example.org/41,2','41.98, 2.82, 5','NaN, 2']){
+  assert.ok(!run(prefix+v,{c}).activities[0].fields.some(f=>f.field==='reportedAccessCoordinates'));
+ }
+ assert.ok(!run(prefix.replace('Entrance: North gate\n','')+'41.98, 2.82',{c}).activities[0].fields.some(f=>f.field==='reportedAccessCoordinates'));
+});
+
+test('a repeated access label preserves the negative observation and every explicit closure',()=>{
+ const c={...card,kind:'place'};
+ const a=run('Mercat de les flors\nLloc: Rambla de la Llibertat\nAccess: public access\nHours: 09:00–14:00\nAccess: permit required\nClosure dates: 2027-01-01\nClosure dates: 2027-01-02',{c}).activities[0];
+ assert.deepEqual(a.fields.filter(f=>f.field==='placeAccess').map(f=>f.value),['public_access_reported','restricted_access_reported']);
+ assert.ok(a.conflictingFields.includes('placeAccess'));assert.deepEqual(a.excludedDates,['2027-01-01','2027-01-02']);
+});
+test('an explicitly dated event closure is retained and conflicting entrance names cannot bind coordinates',()=>{
+ const c={...card,kind:'event'},prefix='Mercat de les flors\nLloc: Rambla de la Llibertat\n';
+ const e=run(prefix+'Closure dates: 2027-01-02',{c}).activities[0];assert.deepEqual(e.excludedDates,['2027-01-02']);
+ const p=run(prefix+'Entrance: North gate\nEntrance: South gate\nEntrance coordinates: 41.98, 2.82',{c:{...c,kind:'place'}}).activities[0];
+ assert.ok(!p.fields.some(f=>f.field==='reportedAccessCoordinates'));
+});

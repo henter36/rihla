@@ -1,3 +1,4 @@
+import {inspectSources} from '../server/research-source-inspection.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {reconcileEvidence,unifiedResearch} from '../server/research-unified.mjs';
@@ -38,4 +39,31 @@ test('new supplementary discoveries remain unreviewed and outside timeline',asyn
  const report={status:'research_candidate',text,citationParts:[{text,annotations:[{url:'https://example.org/workshop',start_index:pos,end_index:pos+3}]}]};
  const r=await unifiedResearch(...fixture(),{...offline,supplement:true,discoverer:async()=>report});
  assert.equal(r.supplementAttempt.status,'completed');assert.equal(r.supplementalCandidates.length,1);assert.equal(r.supplementalCandidates[0].sourceReview.status,'not_reviewed');assert.equal(r.summary.scheduled,0);
+});
+
+test('explicit dated closure withholds a reviewed place on that day',()=>{
+ const c={...card,kind:'place'};const r=reconcileEvidence(...fixture({c,findings:[open],context:'Mercat de les flors\nLloc: Rambla de la Llibertat\nClosure dates: 2027-01-02'}));assert.equal(r.summary.scheduled,0);assert.equal(r.activities[0].issues[0],'DIRECT_SCHEDULE_CONTRADICTION');
+});
+test('permit requirement blocks placement and public access alone does not create a fabricated window',()=>{
+ const c={...card,kind:'place'};const prefix='Mercat de les flors\nLloc: Rambla de la Llibertat\nAccess: ';
+ const restricted=reconcileEvidence(...fixture({c,findings:[open],context:prefix+'permit required'}));assert.equal(restricted.summary.scheduled,0);assert.ok(restricted.activities[0].issues.includes('ACCESS_PERMISSION_REVIEW_REQUIRED'));
+ const publicOnly=reconcileEvidence(...fixture({c,context:prefix+'public access\nEntrance: North gate'}));assert.equal(publicOnly.summary.scheduled,0);assert.ok(!publicOnly.activities[0].missing.includes('OPENING_HOURS_OR_ACCESS'));assert.equal(publicOnly.canApprove,false);
+});
+
+test('direct dated closure remains excluded in the record used by later edits',()=>{
+ const c={...card,kind:'place'};
+ const r=reconcileEvidence(...fixture({c,findings:[open],context:'Mercat de les flors\nLloc: Rambla de la Llibertat\nClosure dates: 2027-01-02'}));
+ assert.ok(r.activities[0].sourceReview.excludedDates.includes('2027-01-02'));
+});
+
+test('a newly reported CLOSED date never appears as a conditional alternative',()=>{
+ const r=reconcileEvidence(...fixture({findings:[{...open,state:'closed'}]}));
+ assert.equal(r.summary.scheduled,0);assert.deepEqual(r.alternatives,[]);assert.ok(r.activities[0].sourceReview.excludedDates.includes('2027-01-02'));
+});
+test('real HTML extraction through reconciliation preserves conflicting permit and closure evidence',async()=>{
+ const c={...card,kind:'place'};const [saved]=fixture({c,findings:[open]});
+ const html='<h2>Mercat de les Flors</h2><p>Lloc: Rambla de la Llibertat</p><p>Access: public access</p><p>Hours: 09:00–14:00</p><p>Access: permit required</p><p>Closure dates: 2027-01-02</p>';
+ const inspection=await inspectSources(saved,{hosts:new Set(['example.org']),fetchPage:async u=>({url:u,html,retrievedAt:'2026-12-06T00:00:00Z'})});
+ const r=reconcileEvidence(saved,inspection);const activity=r.activities[0];
+ assert.equal(inspection.sourceRequests,1);assert.ok(activity.issues.includes('ACCESS_PERMISSION_REVIEW_REQUIRED'));assert.ok(activity.issues.includes('DIRECT_FIELD_CONFLICT'));assert.ok(activity.sourceReview.excludedDates.includes('2027-01-02'));assert.equal(r.summary.scheduled,0);assert.deepEqual(r.alternatives,[]);
 });

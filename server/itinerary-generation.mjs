@@ -14,6 +14,8 @@ import {reconcileEvidence,unifiedResearch} from './research-unified.mjs';
 import {configuredIndexLookup} from './public-index.mjs';
 import {discover} from './providers.mjs';
 import {createRouteReviews} from './route-review.mjs';
+import {generationRouteReadiness,routeReadinessNote} from './generation-route-readiness.mjs';
+import {generationSourceRegistry,generationSourceNote} from './generation-source-registry.mjs';
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate}={}){
@@ -37,7 +39,10 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   const ids=new Set(visible.map(c=>c.id));
   return summarizeItinerary(d.preview.trip,visible,d.preferences,d.preview.withheld.filter(w=>ids.has(w.activityId)));
  }
- const output=d=>({...visiblePreview(d),requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})});
+ const output=d=>{
+  const preview=visiblePreview(d);
+  return {...preview,note:preview.note+generationSourceNote(d.sourceRegistryStatus,d.sourceCoverage),requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})};
+ };
  // Only alternatives explicitly produced by the research reconciliation
  // stage; never promote the withheld list or a private activity into a card.
  function alternatives(d){
@@ -66,10 +71,13 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  async function live(input){
   const hosts=(env.RIHLA_GENERATION_HOSTS??'').split(',').map(s=>s.trim()).filter(Boolean);
   const state=newJourneyState(input,hosts,clock());
+  const configuration=generationSourceRegistry(input.destination,env);
+  state.sourceRegistry=configuration.registry;
   const services={validate:x=>x,discover,extract:researchActivities,enrich:enrichResearch,inspect:inspectSources,reconcile:reconcileEvidence,supplement:unifiedResearch,lookupIndex:configuredIndexLookup(env)};
   // The journey stage journal remains in memory; only attempt status is
   // durable here. No raw search responses or stage bodies are written by API.
-  return runJourney(state,{services,save:()=>{},env,fetcher});
+  const result=await runJourney(state,{services,save:()=>{},env,fetcher});
+  return {...result,sourceRegistryStatus:configuration.status};
  }
  return {
   async generate(raw){
@@ -85,7 +93,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
     const rawResult=await (researcher??live)(input.discoveryInput);
     const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
     const preview=assembleItinerary(input,result);
-    const d={requestId:input.requestId,normalized,preview,records:result.activities,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
+    const d={requestId:input.requestId,normalized,preview,records:result.activities,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
     store.finishGeneration(input.requestId,'draft_ready');drafts.set(input.requestId,d);return output(d);
    }catch(e){store.finishGeneration(input.requestId,'blocked');throw e}
    finally{busy=false}
@@ -149,7 +157,11 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    recheck(d);
    const options={reserveMinutes:GENERATION_LIMITS.transferReserveMinutes,restMinutes:Math.max(GENERATION_LIMITS.restMinutes,d.preferences?.minGapMinutes??0)};
    const repair=previewWalkingRepair(previous.trip,r,selection,options)??previewWalkingReorder(previous.trip,r,selection,options);
-   if(!repair)return r;
+   if(!repair){
+    if(r.status!=='route_review_ready')return r;
+    const audit=generationRouteReadiness(previous,r,clock());
+    return {...r,note:r.note+' '+routeReadinessNote(audit)};
+   }
    const editId=randomUUID();d.pendingRepair={id:editId,proposal:repair.proposal};
    return {...r,repair:{...repair,editId}};
   },

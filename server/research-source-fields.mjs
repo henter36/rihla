@@ -1,5 +1,6 @@
 // Field-level observations from already downloaded source excerpts.
 // No network, no LLM, no itinerary mutation, no organizer authority inference.
+import {placeAccessObservations,reportedAccessBlocks} from './research-place-access.mjs';
 const tidy=s=>typeof s==='string'?s.trim().replace(/\s+/g,' '):'';
 const norm=s=>tidy(s).normalize('NFKC').replace(/[’‘ʼ]/g,"'").toLowerCase();
 const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
@@ -73,6 +74,7 @@ function observationsFor(match,page,card,input){
  // before it (e.g. the previous market's phone, hours or organizer).
  const h=lines.findIndex(l=>norm(l)===name);
  if(h<0)return out;
+ for(const observation of placeAccessObservations(card,lines,h))add(observation.field,observation.value,lines.slice(h,h+8).join('\n'),'labeled_access_observation');
  let labelsStarted=false,descriptionUsed=false;
  for(let i=h+1;i<Math.min(lines.length,h+8);i++){
   const line=lines[i],m=label.exec(line);
@@ -136,7 +138,9 @@ export function attributeSourceFields(saved,inspection){
    if(f.field==='weeklyRecurrence')days.filter(d=>f.value.includes(new Date(d+'T12:00:00Z').getUTCDay())).forEach(d=>candidates.add(d));
    if(f.field==='specificDate'&&days.includes(f.value))candidates.add(f.value);
   }
-  const disagreements=['weeklyRecurrence','dateRange','openingHours'].filter(k=>new Set(fields.filter(f=>f.field===k&&f.sourcePeriodYear===null).map(f=>JSON.stringify(f.value))).size>1);
+  const currentFields=fields.filter(f=>f.sourcePeriodYear===null);
+  for(const d of days){if(reportedAccessBlocks(currentFields,d))excluded.add(d);}
+  const disagreements=['weeklyRecurrence','dateRange','openingHours','placeAccess','reportedAccessCoordinates'].filter(k=>new Set(fields.filter(f=>f.field===k&&f.sourcePeriodYear===null).map(f=>JSON.stringify(f.value))).size>1);
   const candidateDates=disagreements.length||card.sourceReview?.identityReviewRequired?[]:[...candidates].filter(d=>!excluded.has(d)).sort();
   return {activityId:card.id,name:card.name,status:fields.length?'direct_field_evidence_pending_review':'no_attributed_fields',fields,candidateDates,excludedDates:[...excluded].sort(),outsideTripDates:[...new Set(pastOrOutside)].sort(),conflictingFields:disagreements,scheduleConfirmed:false,organizerConfirmed:false,bookingConfirmed:false};
  });

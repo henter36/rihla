@@ -56,6 +56,8 @@ test('generated itinerary saves explicit party and destination only on approval'
   const r=await g.review(requestId,s);
   assert.equal(r.canApprove,true);
   assert.ok(r.legs.some(l=>l.mode==='transit'));
+  assert.ok(r.note.includes('5 من 5 محطة'));
+  assert.ok(r.note.includes('ليس تحققًا من تشغيل الأنشطة'));
   assert.equal(store.list().length,0);
   assert.throws(()=>g.approve(requestId,{reviewId:r.reviewId,acceptTentativeActivities:false}),{code:'GENERATION_APPROVAL_REQUIRED'});
   assert.equal(store.list().length,0);

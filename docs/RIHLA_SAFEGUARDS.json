@@ -1793,6 +1793,105 @@
         }
       ],
       "gap": "التقرير داخلي لا يغيّر عقد المسودة أو يثبت السلطة أو الإتاحة، ولا يرتبط بعد بمراجعة المسار الفعلية والتصنيف النهائي في التطبيق."
+    },
+    {
+      "id": "research.generation-route-readiness",
+      "area": "البحث والتخطيط",
+      "rule": "تقييم الانتقالات بعد تخصيص البرنامج يطابق معرّفات وأوقات كل انتقال في النسخة الحالية مع نتيجة مراجعة الخادم السارية؛ يميز تقدير الانتقال عن جاهزية النشاط ويحافظ على الموعد المحمي.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/generation-route-readiness.mjs",
+          "contains": "Date.parse(review.expiresAt)>now"
+        },
+        {
+          "file": "server/generation-route-readiness.mjs",
+          "contains": "leg.departure===edge.earliestDeparture"
+        },
+        {
+          "file": "server/generation-route-readiness.mjs",
+          "contains": "activityReady:null"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "generationRouteReadiness(previous,r,clock())"
+        }
+      ],
+      "gap": "يعرض ملخص الانتقالات في الملاحظة القائمة؛ لا يثبت بعد سلطة المصدر أو إتاحة المكان أو نقطة المدخل ولا يغير عقد العرض."
+    },
+    {
+      "id": "research.place-access-observation",
+      "area": "البحث والتخطيط",
+      "rule": "ملاحظات الإتاحة والمدخل والإغلاق المؤرخ تُنسب إلى القسم المطابق للمكان؛ الإحداثيات تؤخذ فقط من إحداثيات منشورة صراحةً لمدخل مسمى. الإغلاق المؤرخ يحجب اليوم ويبقى في سجل المرشح عند التعديل، واشتراط التصريح يبقي المكان للمراجعة. تحفظ جميع ملاحظات التصريح والإغلاق عند تكرار التسميات المتعارضة، ولا يعرض البديل المشروط يومًا مغلقًا أو مكانًا يتطلب تصريحًا غير متحقق.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/research-place-access.mjs",
+          "contains": "clean(uniqueValue(v,'venue'))!==clean(card.place)"
+        },
+        {
+          "file": "server/research-source-fields.mjs",
+          "contains": "reportedAccessBlocks(currentFields,d)"
+        },
+        {
+          "file": "server/research-unified.mjs",
+          "contains": "ACCESS_PERMISSION_REVIEW_REQUIRED"
+        },
+        {
+          "file": "server/research-place-access.mjs",
+          "contains": "coordinates({latitude:Number(parts[0]),longitude:Number(parts[1])})"
+        },
+        {
+          "file": "server/research-unified.mjs",
+          "contains": "excludedDates:[...omitted].sort((a,b)=>a.localeCompare(b))"
+        },
+        {
+          "file": "server/research-unified.mjs",
+          "contains": "...(c.sourceReview?.excludedDates??[])"
+        },
+        {
+          "file": "server/research-place-access.mjs",
+          "contains": "for(const value of v.get('access')??[])"
+        }
+      ],
+      "gap": "الإحداثيات المنشورة دليل مرشح لا نقطة ملاحة مؤكدة؛ إثبات السلطة وضوء النهار والإدراج دون ساعات يحتاج مزيدًا من التكامل."
+    },
+    {
+      "id": "research.generation-source-registry",
+      "area": "البحث والتخطيط",
+      "rule": "مسار التوليد يستخدم سجل المصادر القائم المهيأ من المشغل للوجهة المطابقة فقط؛ عدم التهيئة أو فساد الملف يعيد البحث العام مع بيان الحالة، ولا يوسع صلاحية جلب الصفحات أو يثبت سلطة المصدر.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/generation-source-registry.mjs",
+          "contains": "if(!isAbsolute(file))return empty('configuration_invalid')"
+        },
+        {
+          "file": "server/generation-source-registry.mjs",
+          "contains": "validateSourceRegistry(raw,destination)"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "state.sourceRegistry=configuration.registry"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "generationSourceNote(d.sourceRegistryStatus,d.sourceCoverage)"
+        }
+      ],
+      "gap": "يحتاج المشغل تهيئة ملف السجل للوجهة؛ دعم إدارة سجلات الوجهات من لوحة الإدارة وبيانات المصدر الحية غير متحقق بعد."
     }
   ]
 }

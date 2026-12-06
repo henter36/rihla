@@ -51,7 +51,7 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   const rules=fields.filter(x=>x.field==='weeklyRecurrence').map(x=>x.value);
   const ranges=fields.filter(x=>x.field==='dateRange').map(x=>x.value);
   const hours=fields.filter(x=>x.field==='openingHours').map(x=>x.value);
-  const omitted=new Set([...(f?.excludedDates??[]),...(c.sourceReview?.conflicts??[])]);
+  const omitted=new Set([...(f?.excludedDates??[]),...(c.sourceReview?.excludedDates??[]),...(c.sourceReview?.conflicts??[])]);
   const allowed=d=>!omitted.has(d)&&rules.every(r=>r.includes(weekday(d)))&&ranges.every(r=>d>=r.from&&d<=r.to);
   const identity=activityIdentity(c,inputWithZone(saved.input,p),inspection),issues=[];
   if(identity.issues.includes('STRUCTURED_SESSION_CLOSURE_REVIEW'))issues.push('STRUCTURED_SESSION_CLOSURE_REVIEW');
@@ -60,6 +60,7 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   let plan=planningCards.find(x=>x.id===c.id);
   if(c.sourceReview.identityReviewRequired)issues.push('ACTIVITY_IDENTITY_REVIEW_REQUIRED');
   if(f?.conflictingFields?.length)issues.push('DIRECT_FIELD_CONFLICT');
+  if(fields.some(x=>x.field==='placeAccess'&&x.value==='restricted_access_reported'))issues.push('ACCESS_PERMISSION_REVIEW_REQUIRED');
   if(c.sourceReview.conflicts.length)issues.push('REVIEW_DATE_CONFLICT');
   if(plan&&!issues.length){
    const cal=plan.calendar;
@@ -78,15 +79,16 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   }else if(!issues.length)issues.push('DATE_SPECIFIC_WINDOW_REQUIRED');
   if(issues.length)blocked.set(c.id,issues[0]);
   const candidateDates=(f?.candidateDates??[]).filter(allowed);
-  if(issues.length&&candidateDates.length&&!c.sourceReview.identityReviewRequired&&!venueNeedsResolution(c.place)&&!f?.conflictingFields?.length)alternatives.push({activityId:c.id,name:c.name,place:c.place,dates:candidateDates,reason:issues[0],status:'conditional_alternative',scheduleConfirmed:false});
+  if(issues.length&&candidateDates.length&&!issues.includes('ACCESS_PERMISSION_REVIEW_REQUIRED')&&!c.sourceReview.identityReviewRequired&&!venueNeedsResolution(c.place)&&!f?.conflictingFields?.length)alternatives.push({activityId:c.id,name:c.name,place:c.place,dates:candidateDates,reason:issues[0],status:'conditional_alternative',scheduleConfirmed:false});
   const missing=new Set(['CURRENT_ORGANIZER_AUTHORITY','DATE_SPECIFIC_AVAILABILITY']);
   if(issues.includes('ACTIVITY_IDENTITY_REVIEW_REQUIRED'))missing.add('SPLIT_OR_IDENTIFY_ACTIVITY');
-  if(!fields.some(x=>x.field==='openingHours'))missing.add('OPENING_HOURS_OR_ACCESS');
+  if(!fields.some(x=>x.field==='openingHours'||x.field==='placeAccess'&&x.value==='public_access_reported'))missing.add('OPENING_HOURS_OR_ACCESS');
+  if(fields.some(x=>x.field==='placeAccess'&&x.value==='public_access_reported')&&!fields.some(x=>x.field==='reportedAccessCoordinates'))missing.add('ACCESS_POINT');
   if(!fields.some(x=>x.field==='reportedPrice'))missing.add('PRICE_OR_FREE_ENTRY');
   if(!fields.some(x=>x.field==='bookingNote'))missing.add('BOOKING_REQUIREMENTS');
   if(venueNeedsResolution(c.place)||!fields.some(x=>x.field==='venue'))missing.add('VENUE');
   const planningWindows=!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?Object.fromEntries(plan.calendar.eligibleDates.map(d=>[d,plan.calendar.dateWindows?.[d]??{start:plan.calendar.openingStart,end:plan.calendar.openingEnd}])):{};
-  activities.push({id:c.id,name:c.name,place:c.place,identity,planningWindows,planningVisitMinutes:!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?plan.calendar.visitMinutes:null,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,cardEvidence:extractActivityCardEvidence(c,inspection),sourceReview:c.sourceReview,canApprove:false});
+  activities.push({id:c.id,name:c.name,place:c.place,identity,planningWindows,planningVisitMinutes:!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?plan.calendar.visitMinutes:null,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,cardEvidence:extractActivityCardEvidence(c,inspection),sourceReview:{...c.sourceReview,excludedDates:[...omitted].sort((a,b)=>a.localeCompare(b))},canApprove:false});
  }
  const preview=buildPreview(schedulable,input,p,{activityPreferences,activityFacts});
  preview.unscheduled.push(...reviewed.filter(c=>blocked.has(c.id)).map(c=>({id:c.id,reason:blocked.get(c.id)})));
