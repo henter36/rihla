@@ -11,7 +11,7 @@ import {assertSchema} from './contract-response-check.mjs';
 const now=Date.parse('2027-01-01T08:00:00Z');
 const dates=['2027-01-15','2027-01-16','2027-01-17','2027-01-18'];
 const trip={id:'trip-a',revision:1,routes:[],days:dates.map((date,i)=>({id:'d'+i,date,zone:'Europe/Madrid',start:540,end:1140,startPlace:'Base',endPlace:'Base',mode:'walk',activities:[]}))};
-const hotel=(startDate,endDate,extra={})=>({status:'linked',reportedState:'reported_confirmed',extracted:{kind:'lodging',title:'Hotel',city:'Madrid',startDate,endDate,method:'structured_markup',unverifiedFields:[]},...extra});
+const hotel=(startDate,endDate,extra={})=>({status:'linked',reportedState:'reported_confirmed',review:{state:'user_confirmed'},extracted:{kind:'lodging',title:'Hotel',city:'Madrid',startDate,endDate,method:'structured_markup',unverifiedFields:[]},...extra});
 const gaps=(items=[],options={})=>detectTripGaps(trip,{items,now,requiresLodging:true,...options});
 test('hotel checkout does not cover the checkout night and departure day is not a night',()=>{
  const result=gaps([hotel(dates[0],dates[1]),hotel(dates[2],dates[3])]);
@@ -21,7 +21,7 @@ test('hotel checkout does not cover the checkout night and departure day is not 
  assert.deepEqual(gaps().items[0].dayIds,['d0','d1','d2']);
 });
 test('unreviewed, cancelled and uncertain dates do not establish lodging coverage',()=>{
- for(const item of [hotel(dates[0],dates[3],{status:'pending_link'}),hotel(dates[0],dates[3],{reportedState:'reported_cancelled'}),hotel(dates[0],dates[3],{extracted:{kind:'lodging',startDate:dates[0],endDate:dates[3],unverifiedFields:['endDate']}})]){
+ for(const item of [hotel(dates[0],dates[3],{status:'pending_link'}),hotel(dates[0],dates[3],{reportedState:'reported_cancelled'}),hotel(dates[0],dates[3],{review:undefined,extracted:{kind:'lodging',startDate:dates[0],endDate:dates[3],unverifiedFields:['endDate']}})]){
   assert.equal(gaps([item]).items[0].kind,'lodging_missing');
  }
  const planned={...trip,lodgingPlan:{status:'user_planned',stays:[]}};

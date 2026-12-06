@@ -7,12 +7,13 @@ function localDate(now,zone){
  return value('year')+'-'+value('month')+'-'+value('day');
 }
 function confirmed(item){
- return item?.status==='linked'&&item.reportedState==='reported_confirmed'&&item.extracted;
+ return item?.status==='linked'&&item.review?.state==='user_confirmed'&&item.reportedState!=='reported_cancelled'&&item.extracted;
 }
 function stay(item){
  const e=confirmed(item);
  if(!e||e.kind!=='lodging'||!date(e.startDate)||!date(e.endDate)||e.startDate>=e.endDate){return null}
- if(!Array.isArray(e.unverifiedFields)||['kind','startDate','endDate'].some(k=>e.unverifiedFields.includes(k))){return null}
+ // The owner explicitly accepted the displayed dates. Preserve the original
+ // extraction uncertainty for audit; do not rewrite it as provider evidence.
  return e;
 }
 function lodgingGaps(trip,items,days,now,required){

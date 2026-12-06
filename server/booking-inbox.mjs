@@ -6,6 +6,7 @@ import {createHmac,randomUUID} from 'node:crypto';
 import {resolveBookingMailRecipient} from './booking-mail-aliases.mjs';
 import {extractStructuredBookingMail} from './booking-mail-extraction.mjs';
 import {bookingTripSuggestion} from './booking-trip-suggestion.mjs';
+import {bookingReviewAccess} from './booking-review.mjs';
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const bounded=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n&&!/[\x00-\x1f\x7f]/.test(x);
 const time=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
@@ -26,6 +27,7 @@ export function initializeBookingInbox(db){
 }
 export function bookingInboxAccess(db,ownerId,{clock=Date.now}={}){
  return Object.freeze({
+  ...bookingReviewAccess(db,ownerId,{clock}),
   listBookingInboxItems(){
    const rows=db.prepare('SELECT trip_id,body FROM owned_booking_inbox WHERE owner_id=? ORDER BY received_at DESC,id LIMIT 500').all(ownerId);
    if(!rows.length){return []}
