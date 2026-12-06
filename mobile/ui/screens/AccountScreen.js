@@ -2,9 +2,10 @@
 import React from 'react';
 import {ScrollView,StyleSheet,View} from 'react-native';
 import {Banner,Button,Card,ListRow,ToggleRow,Txt} from '../components';
+import {MailConnections} from '../MailParts';
 const {color:c,radius,space,size}=require('../tokens.cjs');
 
-export default function AccountScreen({view,name,onCopyAddress,onToggle,onOpen,error,offlineInfo,onOfflineToggle}){
+export default function AccountScreen({view,name,onCopyAddress,onToggle,onOpen,error,offlineInfo,onOfflineToggle,mail}){
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.profile}>
    <View style={s.avatar}><Txt weight="bold" style={{color:c.onHeader,fontSize:22,textAlign:'center'}}>{(name??'؟').slice(0,1)}</Txt></View>
@@ -23,6 +24,7 @@ export default function AccountScreen({view,name,onCopyAddress,onToggle,onOpen,e
    <Txt style={s.caption}>{view.inbox.senders}</Txt>
    {view.inbox.pending&&<Banner tone="info" text={view.inbox.pending}/>}
    </>:<Txt style={s.muted}>{view.inbox.message}</Txt>}
+   {mail&&<MailConnections items={mail.connections} busy={mail.busy} onConnect={mail.onConnect} onDisconnect={mail.onDisconnect}/>}
   </Card>}
 
   {view.available===false&&<Banner tone="info" text="تفضيلات السفر غير متاحة من الخادم بعد؛ القيم أدناه افتراضية."/>}
@@ -30,6 +32,7 @@ export default function AccountScreen({view,name,onCopyAddress,onToggle,onOpen,e
    <View style={s.groupHead}><Txt weight="bold" style={s.h2}>تفضيلات السفر</Txt><Txt style={s.muted}>تُطبّق على كل برنامج جديد، ويمكن تغييرها لكل رحلة</Txt></View>
    {view.preferences.map(p=><ListRow key={p.id} label={p.label} value={p.value} onPress={()=>onOpen?.(p.id)}/>)}
    {view.toggles.map(t=><ToggleRow key={t.id} label={t.label} hint={t.hint} value={t.value} onValueChange={v=>onToggle?.(t.id,v)}/>)}
+   {mail?.homeBase&&<ListRow label="مدينة السكن" value={mail.homeBase.value} onPress={()=>onOpen?.('homeBase')}/>}
    <ListRow label="أماكن لا أريدها" value={String(view.excluded)}/>
   </View>
 

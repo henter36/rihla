@@ -1,0 +1,36 @@
+// Smart booking mail (#184) for the shell: connections in Account, arrivals on Trips.
+// Kept out of AppShell so the shell stays within the complexity budget.
+import {useState} from 'react';
+import {Linking} from 'react-native';
+const mm=require('./mail-model.cjs');
+const om=require('./offline-model.cjs');
+
+export function useMail({source,data,offline,setNote,reload}){
+ const [busy,setBusy]=useState(false);
+ const run=(promise,then)=>{
+  if(offline){setNote(om.BLOCKED);return}
+  setBusy(true);
+  promise.then(then).catch(e=>setNote(mm.mailError(e))).finally(()=>setBusy(false));
+ };
+ const connections=mm.connectionsView(data?.inbox);
+ const homeBase=mm.homeBaseView(data?.preferences);
+ return {
+  account:connections||homeBase?{
+   connections,homeBase,busy,
+   // The provider's consent page opens outside the app; the server finishes the link and the inbox reloads.
+   onConnect:p=>run(source.post(`/me/mail-connections/${p}`,{}),r=>{
+    if(source.preview){setNote('معاينة: رُبط حساب تجريبي دون صفحة المزوّد.');reload();return}
+    setNote('أكمل الموافقة في صفحة المزوّد، ثم ارجع إلى التطبيق.');
+    return Linking.openURL(r.authUrl);
+   }),
+   onDisconnect:p=>run(source.delete(`/me/mail-connections/${p}`),()=>{setNote('فُصل البريد وتوقفت المزامنة.');reload()}),
+  }:null,
+  arrivals:mm.arrivalsView(data?.inbox),
+  formFor:id=>{
+   const item=data?.inbox?.items.find(i=>i.id===id);
+   return item?.tripSuggestion?mm.formFromSuggestion(item.tripSuggestion):null;
+  },
+ };
+}
+
+export const openExternal=(url,setNote)=>Linking.openURL(url).catch(()=>setNote('تعذر فتح الرابط.'));

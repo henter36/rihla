@@ -17,5 +17,11 @@
   "excludedPlaceIds": [
     "p-1",
     "p-2"
-  ]
+  ],
+  "homeBase": {
+    "city": "الرياض",
+    "country": "السعودية",
+    "airport": "RUH",
+    "hasCar": true
+  }
 }
