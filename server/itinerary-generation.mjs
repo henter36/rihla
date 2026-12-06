@@ -135,7 +135,11 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    d.pendingEdit=null;d.pendingRepair=null;
    return output(d);
   },
-  template(id){const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');return routeReviews().template(d.preview.trip,proposal(d))},
+  template(id){
+   const d=get(id);recheck(d);
+   if(d.approved||!d.preview.routeReviewAvailable){throw fail('GENERATION_DRAFT_NOT_REVIEWABLE')}
+   return routeReviews().template(d.preview.trip,proposal(d));
+  },
   async review(id,selection){
    const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
    const previous=d.preview;d.pendingRepair=null;
