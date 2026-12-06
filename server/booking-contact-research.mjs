@@ -8,8 +8,8 @@ function identityInput(identity){
  return name&&city&&country?{name,city,country,street:clean(identity.street,300)}:null;
 }
 function safeLead(raw){
- if(typeof raw!=='string'||raw.length>2000)return null;
- try{const u=new URL(raw);if(u.protocol!=='https:'||u.username||u.password||u.port)return null;u.hash='';return u.href}catch{return null}
+ if(typeof raw!=='string'||raw.length>2000){return null}
+ try{const u=new URL(raw);if(u.protocol!=='https:'||u.username||u.password||u.port){return null}u.hash='';return u.href}catch{return null}
 }
 const missing=(fields,items)=>fields.filter(field=>!items.some(c=>c.kind===field));
 export async function researchBookingContacts({identity,rootUrls=[],officialHosts,fields=FIELDS,language=null,allowSearch=false,discoverer=discover,env=process.env,fetcher=fetch,fetchPage,clock=Date.now}={}){
@@ -17,7 +17,7 @@ export async function researchBookingContacts({identity,rootUrls=[],officialHost
  const wanted=Array.isArray(fields)?[...new Set(fields)]:[];
  const result=searchStatus=>{
   const candidates=[...items.values()],missingFields=missing(wanted,candidates);
-  return {status:missingFields.length||!place||!wanted.length?'research_incomplete':'contact_candidates',searchStatus,candidates,missingFields,pages,leads,requiresReview:true,excludeActivity:false};
+  return {status:missingFields.length||!place||!wanted.length||wanted.some(f=>!FIELDS.includes(f))||searchStatus==='identity_or_fields_required'?'research_incomplete':'contact_candidates',searchStatus,candidates,missingFields,pages,leads,requiresReview:true,excludeActivity:false};
  };
  if(!place||!(officialHosts instanceof Set)||!Array.isArray(rootUrls)||!wanted.length||wanted.some(f=>!FIELDS.includes(f)))return result('identity_or_fields_required');
  async function read(url){
