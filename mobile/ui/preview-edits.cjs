@@ -187,4 +187,34 @@ function placementOptions(model, candidate) {
     infeasible: options.length ? null : {code: 'NO_FREE_GAP', text: `لا وقت فارغ يتسع ${duration} دقيقة في أيام الرحلة`}};
 }
 
-module.exports = {preview, apply, template, places, review, remember, placementOptions, NOTE, seedSaved};
+// Preview «رحلة جديدة» (#34): a draft shaped like ItineraryDraft, built by cycling the sample days
+// over the requested dates with fresh ids, at the traveler's base. Clearly sample content.
+function generatedDraft(input, sample, now = new Date()) {
+  const DAY = 86400000, n = Math.round((Date.parse(input.endDate) - Date.parse(input.startDate)) / DAY) + 1;
+  const base = input.planning.basePlace, startLabel = sample.days[0].startPlace;
+  const days = Array.from({length: n}, (_, i) => {
+    const src = sample.days[i % sample.days.length], tag = `g${i + 1}`;
+    const re = id => (id.startsWith('$') ? id : `${tag}:${id}`);
+    const items = src.items.map(it => it.kind === 'transition'
+      ? {...clone(it), id: re(it.id), fromItemId: re(it.fromItemId), toItemId: re(it.toItemId), from: it.from === startLabel ? base : it.from, to: it.to === startLabel ? base : it.to}
+      : {...clone(it), id: re(it.id), activityId: `${it.activityId}-${tag}`, place: it.place === startLabel ? base : it.place, bookingId: null, serviceId: null, fixed: false, protected: false, completed: false, provenance: null});
+    return {...clone(src), id: tag, date: new Date(Date.parse(input.startDate) + i * DAY).toISOString().slice(0, 10), zone: input.planning.zone, startPlace: base, endPlace: base, mode: input.planning.mode, items};
+  });
+  const model = {...clone(sample), revision: 1, days, bookings: [], sources: [], candidates: [], legacyRoutes: []};
+  const trip = {id: sample.id, revision: 1, destination: input.destination, routes: [], days: days.map(d => ({id: d.id, date: d.date, zone: d.zone, startPlace: d.startPlace, endPlace: d.endPlace, start: d.start, end: d.end, mode: d.mode,
+    activities: d.items.filter(isStop).map(it => ({id: it.activityId, title: it.title, place: it.place, start: it.start, duration: it.duration, ...(Number.isInteger(it.earliest) ? {earliest: it.earliest, latest: it.latest} : {}), fixed: false}))}))};
+  const count = d => d.items.filter(isStop).length;
+  return {
+    status: 'itinerary_draft', requestId: input.requestId, expiresAt: new Date(now.getTime() + 30 * 60000).toISOString(), trip, model,
+    daySummaries: days.map(d => ({dayId: d.id, date: d.date, activityCount: count(d), empty: count(d) === 0, timeline: []})),
+    issues: [], withheld: [],
+    geography: {knownActivityCount: 0, totalActivityCount: days.reduce((a, d) => a + count(d), 0), knownPairCount: 0, knownActivityChainMeters: null, includesBaseOrActualRoute: false, kind: 'published_points_straight_line_hint'},
+    coverage: {totalDays: n, daysWithActivities: days.filter(d => count(d) > 0).length, scheduledActivities: days.reduce((a, d) => a + count(d), 0)},
+    cost: {admission: null, transport: null, total: null, currency: null, status: 'unknown_requires_current_evidence'},
+    routeReviewAvailable: true, canApprove: false, bookingExecuted: false,
+    note: 'معاينة: أنشطة إسطنبول التجريبية مكررة على تواريخك؛ التوليد الحقيقي يبحث لوجهتك.',
+    researchBudget: {providerRequests: 0, toolCalls: 0, outputTokens: 0, sourceRequests: 0, notFinancialCap: true},
+  };
+}
+
+module.exports = {preview, apply, template, places, review, remember, placementOptions, NOTE, seedSaved, generatedDraft};

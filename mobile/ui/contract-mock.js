@@ -46,6 +46,38 @@ function editPost(state,path,body){
  return {...clone(SAVED_EXAMPLE)};
 }
 const fail=(status,message)=>Object.assign(new Error(message),{status});
+// «رحلة جديدة» (#34) in preview: one draft at a time; approval replaces the sample trip's program.
+let seq=0;// preview ids only; the real server issues request ids
+const uuid=()=>`00000000-0000-4000-8000-${String(++seq).padStart(12,'0')}`;
+function itineraryGet(gen,path){
+ const m=/^\/itineraries\/([^/]+)(\/route-review)?$/.exec(path);
+ const g=m&&gen.drafts[decodeURIComponent(m[1])];
+ if(!g)return undefined;
+ if(!m[2])return clone(g.draft);
+ g.tpl=pe.template(g.draft.model,'trip-ist',{},null);
+ return clone(g.tpl);
+}
+function itineraryPost(gen,edits,trips,path,body){
+ if(path==='/itineraries/generate'){
+  if(body?.consent!==true||!body.requestId)throw fail(400,'بيانات غير صالحة');
+  gen.drafts[body.requestId]={draft:pe.generatedDraft(body,edits.model),input:body};
+  return clone(gen.drafts[body.requestId].draft);
+ }
+ const m=/^\/itineraries\/([^/]+)\/(route-review|approve)$/.exec(path);
+ const g=m&&gen.drafts[decodeURIComponent(m[1])];
+ if(!g)return undefined;
+ if(m[2]==='route-review'){
+  const result=pe.review(body,g.tpl);
+  if(result.status!=='route_review_ready')throw Object.assign(fail(422,'لا يمكن الاعتماد'),{body:result});
+  g.reviewId=result.reviewId;g.selection=body;return result;
+ }
+ if(body?.reviewId!==g.reviewId||body.acceptTentativeActivities!==true)throw Object.assign(fail(409,'انتهت المراجعة'),{code:'ROUTE_REVIEW_EXPIRED'});
+ edits.model={...g.draft.model,id:'trip-ist'};edits.saved=pe.remember({},g.selection);edits.proposals={};
+ const t=trips.trips.find(x=>x.id==='trip-ist');
+ if(t)Object.assign(t,{destination:g.input.destination,startDate:g.input.startDate,endDate:g.input.endDate,zone:g.input.planning.zone});
+ delete gen.drafts[m[1]];
+ return {status:'itinerary_saved',trip:{...clone(g.draft.trip),id:'trip-ist',revision:2},routeEvidencePersisted:false,routeRecheckRequired:true,bookingExecuted:false,availabilityConfirmed:false,note:'معاينة: حُفظ البرنامج مكان الرحلة التجريبية.'};
+}
 // Privacy (proposed, #30): revoke one integration; one open request per kind.
 function privacyPost(state,path,body){
  if(body?.confirm!==true)throw fail(400,'بيانات غير صالحة');
@@ -102,6 +134,7 @@ export function createContractMock(){
  const model0=withPreviewSummaries(clone(examples['/trips/trip-ist/model']));
  const edits={model:model0,proposals:{},seq:0,saved:pe.seedSaved(model0),placements:{}};
  let prefs={...examples['/me/preferences']};
+ const gen={drafts:{}},trips=clone(examples['/me/trips']);
  let wishlist=JSON.parse(JSON.stringify(examples['/trips/trip-ist/wishlist']));
  const conflict=()=>Object.assign(new Error('نسخة قديمة'),{status:409});
  return {
@@ -117,6 +150,10 @@ export function createContractMock(){
     return {...clone(examples['/me/privacy/export']),generatedAt:r.updatedAt,privacyRequests:clone(privacy.requests)};
    }
    if(path==='/trips/trip-ist/model')return clone(edits.model);
+   if(path==='/me/trips')return clone(trips);
+   if(path==='/itineraries/request-id')return {requestId:uuid()};
+   const it=itineraryGet(gen,path);
+   if(it!==undefined)return it;
    const tm=/^\/trips\/trip-ist\/proposals\/([^/]+)\/route-review$/.exec(path);
    if(tm&&edits.proposals[tm[1]])return clone(edits.proposals[tm[1]].tpl);
    if(path==='/trips/trip-ist/wishlist')return JSON.parse(JSON.stringify(wishlist));
@@ -125,6 +162,8 @@ export function createContractMock(){
   },
   async post(path,body){
    if(path.startsWith('/me/privacy/'))return privacyPost(privacy,path,body);
+   const created=itineraryPost(gen,edits,trips,path,body);
+   if(created!==undefined)return created;
    const edited=editPost(edits,path,body);
    if(edited!==undefined)return edited;
    if(path==='/trips/trip-ist/wishlist'){
