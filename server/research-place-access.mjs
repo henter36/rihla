@@ -11,6 +11,7 @@ const keys=new Map([
  ['entrance coordinates','point'],['access point coordinates','point'],['coordenades de l’entrada','point'],["coordenades de l'entrada",'point'],['coordenadas de entrada','point'],['إحداثيات المدخل','point'],
  ['closure dates','closure'],['dates de tancament','closure'],['fechas de cierre','closure'],['تواريخ الإغلاق','closure']
 ]);
+const daylightAccessValues=new Set(['public access during daylight hours','accés públic durant les hores de llum','acceso público durante las horas de luz','دخول عام خلال ساعات النهار']);
 const accessStates=new Map([
  ['public access','public_access_reported'],['accés públic','public_access_reported'],['acceso público','public_access_reported'],['دخول عام','public_access_reported'],
  ['private access','restricted_access_reported'],['accés privat','restricted_access_reported'],['acceso privado','restricted_access_reported'],['دخول خاص','restricted_access_reported'],
@@ -66,6 +67,7 @@ export function placeAccessObservations(card,lines,h){
  for(const value of v.get('access')??[]){
   const state=accessStates.get(clean(value));
   if(state)out.push({field:'placeAccess',value:state});
+  if(daylightAccessValues.has(clean(value)))out.push({field:'placeAccess',value:'public_access_reported'},{field:'daylightAccess',value:true});
  }
  for(const value of v.get('closure')??[]){
   const closure=range(value);

@@ -1892,6 +1892,72 @@
         }
       ],
       "gap": "يحتاج المشغل تهيئة ملف السجل للوجهة؛ دعم إدارة سجلات الوجهات من لوحة الإدارة وبيانات المصدر الحية غير متحقق بعد."
+    },
+    {
+      "id": "research.permanent-place-kind",
+      "area": "البحث والتخطيط",
+      "rule": "التمييز بين مكان دائم وفعالية في الاستخراج المحلي يستند إلى علامة نوع صريحة في كتلة البحث المنسوبة، لا إلى اسم المكان؛ الجلسة المحددة لا تتحول إلى مكان مرن، ولا تعد العلامة دليل إتاحة أو ساعات تشغيل. يمكن للمكان الدائم مجهول النمط اكتساب نافذة مراجعة ليوم محدد فقط دون اختلاق تكرار أو ترقية إلى إتاحة مؤكدة؛ تحفظ الإغلاقات والتعارضات.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/research-local.mjs",
+          "contains": "rawSchedule.startsWith('PLACE: ')"
+        },
+        {
+          "file": "server/research-local.mjs",
+          "contains": "kind:placeMarker&&scheduleType!=='fixed'?'place':'event'"
+        },
+        {
+          "file": "server/providers.mjs",
+          "contains": "لا تستخدم PLACE: لفعالية أو جلسة محددة أو لإثبات الإتاحة العامة"
+        },
+        {
+          "file": "server/research-enrich.mjs",
+          "contains": "original.type==='unknown'&&c.kind==='place'?'range':original.type"
+        },
+        {
+          "file": "server/research-local.mjs",
+          "contains": "const rawSchedule=beforeCitation(match[3])"
+        }
+      ],
+      "gap": "تقارير البحث السابقة أو غير الملتزمة بالعلامة تبقى على التصنيف القديم؛ العلامة ونافذة المراجعة استرشاديتان. إدراج المكان العام بلا ساعات فعلًا يتطلب دليلًا مستقلًا على الإتاحة والمدخل والنهار."
+    },
+    {
+      "id": "research.daylight-access-window",
+      "area": "البحث والتخطيط",
+      "rule": "مكان دائم بلا ساعات يمكن أن يكتسب نافذة تخطيط نهارية تقديرية إذا نشر مصدر مسجل ضمن المنظمين أو الجهات المحلية إتاحة عامة نهارية ومدخلًا مسمى بإحداثيات في القسم نفسه، مع استبعاد الإغلاقات والتعارضات وعدم ادعاء الإتاحة المؤكدة.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/research-daylight-access.mjs",
+          "contains": "x.field==='reportedAccessCoordinates'&&sameSource(f,x)"
+        },
+        {
+          "file": "server/research-daylight-access.mjs",
+          "contains": "['organizers','local_institutions'].includes(scope?.category)"
+        },
+        {
+          "file": "server/research-daylight.mjs",
+          "contains": "basis:'approximate_geometric_daylight'"
+        },
+        {
+          "file": "server/research-unified.mjs",
+          "contains": "plan=daylightAccessPlan(c,fields"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "daylightPlanNote(d.records,preview.trip)"
+        }
+      ],
+      "gap": "حساب النهار تقريبي لا يحسب التضاريس أو الطقس، والحالات القطبية أو عبور اليوم المحلي غير محسومة. التسجيل لا يثبت سلطة المصدر على المكان ولا يثبت المدخل أو المسار؛ نافذة النهار لا تُعامل كساعات تشغيل."
     }
   ]
 }

@@ -24,3 +24,30 @@ test('weekly rules give Saturday candidate and only supported visit enters tenta
 test('offline saved report requires zero provider calls',async()=>{const r=await researchActivities({...input,planning:p},{reuseReport:report,localOnly:true,env:{},fetcher:async()=>{throw Error('paid provider forbidden')}});assert.equal(r.cards.length,6);assert.equal(r.extractionMode,'local');assert.equal(r.usage.extraction,null)});
 test('fully structured report skips second paid extraction in ordinary mode',async()=>{const r=await researchActivities(input,{reuseReport:report,env:{},fetcher:async()=>{throw Error('unexpected provider call')}});assert.equal(r.extractionMode,'local');assert.equal(r.cards.length,6)});
 test('offline mode fails before provider call if checkpoint absent',async()=>{await assert.rejects(researchActivities(input,{localOnly:true,env:{},fetcher:async()=>{throw Error('paid provider forbidden')}}),{code:'OFFLINE_REQUIRES_CHECKPOINT'})});
+
+function localPlace(text){
+ const url='https://example.org/place',report={citationParts:[{text,annotations:[{url,start_index:0,end_index:Array.from(text).length}]}]};
+ const segments=evidenceSegments(report);return normalizeActivities(extractLocal(segments),segments,input).cards[0];
+}
+test('explicit permanent place without hours remains an unknown candidate, not a fixed event',()=>{
+ const c=localPlace('1) Forest park — North valley — PLACE: UNKNOWN\nالمدة: 45 دقيقة');
+ assert.equal(c.kind,'place');assert.equal(c.calendar.type,'unknown');assert.equal(c.calendar.openingStart,null);assert.equal(buildPreview([c],input,p).coverage.scheduledActivities,0);
+});
+test('permanent place with explicit daily opening keeps ordinary flexible schedule',()=>{
+ const c=localPlace('1) Forest park — North valley — PLACE: daily 09:00–14:00\nالمدة: 45 دقيقة');
+ assert.equal(c.kind,'place');assert.equal(c.calendar.type,'daily');assert.equal(c.calendar.openingStart,'09:00');assert.equal(c.calendar.visitMinutes,45);
+});
+test('fixed sessions and legacy unmarked blocks preserve event treatment',()=>{
+ const fixed=localPlace('1) Forest concert — North valley — PLACE: FIXED 2027-01-02 10:00–11:00');assert.equal(fixed.kind,'event');assert.equal(fixed.calendar.type,'fixed');
+ const legacy=localPlace('1) Forest park — North valley — UNKNOWN\nالمدة: 45 دقيقة');assert.equal(legacy.kind,'event');
+});
+
+test('citation text cannot turn a permanent place without hours into a dated session',()=>{
+ const c=localPlace('1) Forest park — North valley — PLACE: UNKNOWN ([source 09:00–14:00](https://example.org/2027-01-02))\nالمدة: 45 دقيقة');
+ assert.equal(c.kind,'place');assert.equal(c.calendar.type,'unknown');assert.equal(c.calendar.openingStart,null);
+});
+test('citation scanning accepts long whitespace and ignores incomplete markers without backtracking',()=>{
+ const c=extractLocal([{id:'e1',excerpt:'1) Forest park — North valley — PLACE: UNKNOWN'+' '.repeat(10000)+'([source 09:00–14:00](https://example.org/)'}]).activities[0];
+ assert.equal(c.kind,'place');assert.equal(c.start,null);
+ const incomplete=extractLocal([{id:'e1',excerpt:'1) Forest park — North valley — PLACE: UNKNOWN'+' (['.repeat(10000)}]).activities[0];assert.equal(incomplete.kind,'place');assert.equal(incomplete.start,null);
+});

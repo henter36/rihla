@@ -1,3 +1,4 @@
+import {sourceRegistryTemplate} from '../server/research-source-coverage.mjs';
 import {inspectSources} from '../server/research-source-inspection.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -66,4 +67,34 @@ test('real HTML extraction through reconciliation preserves conflicting permit a
  const inspection=await inspectSources(saved,{hosts:new Set(['example.org']),fetchPage:async u=>({url:u,html,retrievedAt:'2026-12-06T00:00:00Z'})});
  const r=reconcileEvidence(saved,inspection);const activity=r.activities[0];
  assert.equal(inspection.sourceRequests,1);assert.ok(activity.issues.includes('ACCESS_PERMISSION_REVIEW_REQUIRED'));assert.ok(activity.issues.includes('DIRECT_FIELD_CONFLICT'));assert.ok(activity.sourceReview.excludedDates.includes('2027-01-02'));assert.equal(r.summary.scheduled,0);assert.deepEqual(r.alternatives,[]);
+});
+
+test('exact reviewed window resolves a place with unknown original hours through actual reconciliation',()=>{
+ const c={...card,kind:'place',calendar:{...card.calendar,type:'unknown',eligibleDates:[],openingStart:null,openingEnd:null}};
+ const r=reconcileEvidence(...fixture({c,findings:[open],context:'Mercat de les flors\nLloc: Rambla de la Llibertat\nAccess: public access'}));
+ assert.equal(r.summary.scheduled,1);assert.equal(r.summary.confirmed,0);assert.deepEqual(r.activities[0].planningWindows,{'2027-01-02':{start:'09:00',end:'14:00'}});assert.equal(r.activities[0].canApprove,false);
+ const blocked=reconcileEvidence(...fixture({c,findings:[open],context:'Mercat de les flors\nLloc: Rambla de la Llibertat\nAccess: public access\nClosure dates: 2027-01-02'}));assert.equal(blocked.summary.scheduled,0);
+});
+
+async function daylightFixture({access='public access during daylight hours',entrance=true,registered=true,closure='',findings=[]}={}){
+ const c={...card,name:'Forest park',place:'North valley',kind:'place',calendar:{...card.calendar,type:'unknown',eligibleDates:[],openingStart:null,openingEnd:null,weekdays:[],exceptionCheckPending:false}};
+ const [saved]=fixture({c,findings});
+ if(registered){
+  const registry=sourceRegistryTemplate(input.destination);registry.languages=['en'];
+  Object.assign(registry.categories.find(x=>x.category==='local_institutions'),{access:'public_review_allowed',basis:'synthetic',sources:[{id:'park',name:'Park authority',host:'example.org',pathPrefix:'/markets',language:'en',activityTypes:[],basis:'synthetic fixture'}]});
+  saved.sourceRegistry=registry;
+ }
+ const html='<h2>Forest park</h2><p>Location: North valley</p><p>Access: '+access+'</p>'+(entrance?'<p>Entrance: North gate</p><p>Entrance coordinates: 41.98, 2.82</p>':'')+(closure?'<p>Closure dates: '+closure+'</p>':'');
+ const inspection=await inspectSources(saved,{hosts:new Set(['example.org']),fetchPage:async u=>({url:u,html,retrievedAt:'2026-12-06T00:00:00Z'})});
+ return reconcileEvidence(saved,inspection);
+}
+test('published public daylight access with exact entrance creates only a tentative daylight planning window',async()=>{
+ const r=await daylightFixture({closure:'2027-01-02'}),a=r.activities[0];
+ assert.equal(r.summary.scheduled,1);assert.equal(r.summary.confirmed,0);assert.equal(a.planningWindowBasis,'daylight_estimate');assert.deepEqual(Object.keys(a.planningWindows),['2027-01-01','2027-01-03']);assert.equal(a.planningWindows['2027-01-01'].start,'09:00');assert.ok(a.planningWindows['2027-01-01'].end<'18:00');assert.ok(a.sourceReview.excludedDates.includes('2027-01-02'));assert.equal(a.canApprove,false);
+ assert.ok(r.preview.notes.some(x=>x.includes('ضوء النهار')));
+});
+test('general access without daylight evidence, unregistered source or absent entrance never creates a window',async()=>{
+ for(const options of [{access:'public access'},{registered:false},{entrance:false},{access:'permit required'}]){
+  const r=await daylightFixture(options);assert.equal(r.summary.scheduled,0);assert.equal(r.activities[0].planningWindowBasis,undefined);
+ }
 });

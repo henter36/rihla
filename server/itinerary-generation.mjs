@@ -16,6 +16,7 @@ import {discover} from './providers.mjs';
 import {createRouteReviews} from './route-review.mjs';
 import {generationRouteReadiness,routeReadinessNote} from './generation-route-readiness.mjs';
 import {generationSourceRegistry,generationSourceNote} from './generation-source-registry.mjs';
+import {daylightPlanNote} from './research-daylight-access.mjs';
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate}={}){
@@ -41,7 +42,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  }
  const output=d=>{
   const preview=visiblePreview(d);
-  return {...preview,note:preview.note+generationSourceNote(d.sourceRegistryStatus,d.sourceCoverage),requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})};
+  return {...preview,note:preview.note+generationSourceNote(d.sourceRegistryStatus,d.sourceCoverage)+daylightPlanNote(d.records,preview.trip),requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})};
  };
  // Only alternatives explicitly produced by the research reconciliation
  // stage; never promote the withheld list or a private activity into a card.
