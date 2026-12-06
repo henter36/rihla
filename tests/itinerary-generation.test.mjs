@@ -122,7 +122,10 @@ test('generated daylight visit route distinguishes the published entrance from a
  const store=openStore(':memory:');
  const point={latitude:41.98,longitude:2.82},record={...result.activities[0],planningWindowBasis:'daylight_estimate',planningEntrance:{name:'North gate',...point}};
  let matched=0;
- const route=async x=>{if(x.originPoint?.latitude===point.latitude||x.destinationPoint?.latitude===point.latitude)matched++;return {status:'provider_response',source:'Google Maps',durationMinutes:5}};
+ const route=async x=>{
+  if(x.originPoint?.latitude===point.latitude||x.destinationPoint?.latitude===point.latitude){matched++;}
+  return {status:'provider_response',source:'Google Maps',durationMinutes:5};
+ };
  try{
   const g=createItineraryGeneration({store,clock,researcher:async()=>({...result,activities:[record,...result.activities.slice(1)]}),route});
   const draft=await g.generate(raw);assert.ok(draft.note.includes('ضوء النهار'));
