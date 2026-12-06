@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
+import {refreshBookingRecipients} from '../server/booking-recipient-refresh.mjs';
 import {openBookingRecipientRegistry} from '../server/booking-recipient-registry.mjs';
 import {bookingRecipientFingerprint} from '../server/booking-recipient-binding.mjs';
 import {inspectBookingContacts} from '../server/booking-contact-discovery.mjs';
@@ -71,4 +72,36 @@ test('incomplete evidence cannot preserve approval after canonical service or pl
  const f=fixture(t),a=f.approve(f.record(0));
  const result=f.registry.recordResearch({binding:{...binding,placeId:'different_museum'},research:{candidates:[],authorityChecks:[]},officialHosts:hosts,expectedRevision:a.revision});
  assert.equal(result.status,'review');assert.equal(f.resolve(),null);
+});
+
+const plan={binding,identity,officialHosts:hosts,rootUrls:['https://'+host+'/visit']};
+function refresh(f,overrides={}){
+ return refreshBookingRecipients({registry:f.registry,loadPlan:async()=>plan,researchOptions:{clock:f.clock,fetchPage:async url=>({url,retrievedAt:new Date(f.clock()).toISOString(),html:'<script type="application/ld+json">'+JSON.stringify({'@type':'Museum',name:identity.name,address:{addressLocality:identity.city,addressCountry:identity.country},contactPoint:{contactType:'reservations',email:'reservations@museum.example.invalid'}})+'</script>'})},...overrides});
+}
+test('worker renews due channel from direct official source, not a paid search',async t=>{
+ const f=fixture(t);f.approve(f.record(0));f.advance(25*day);
+ const result=await refresh(f);
+ assert.equal(result.items[0].outcome,'channel_reverified');
+ assert.equal(f.registry.listRefreshCandidates().length,0);
+ assert.ok(f.resolve());
+});
+test('concurrent worker cannot duplicate research; failed lookup persists cooldown',async t=>{
+ const f=fixture(t);f.approve(f.record(0));f.advance(25*day);
+ let resume,started;
+ const entered=new Promise(r=>{started=r}),pending=new Promise(r=>{resume=r});
+ const first=refresh(f,{loadPlan:async()=>{started();await pending;return null}});
+ await entered;
+ assert.deepEqual((await refresh(f,{registry:f.open(),researcher:()=>assert.fail('duplicate research')})).items,[]);
+ resume();assert.equal((await first).items[0].outcome,'plan_unavailable');
+ assert.deepEqual((await refresh(f,{registry:f.open()})).items,[]);
+ f.advance(6*3600000);
+ assert.equal((await refresh(f)).items[0].outcome,'channel_reverified');
+});
+test('expired lease and changed revision reject late research results',async t=>{
+ const f=fixture(t),a=f.approve(f.record(0));f.advance(25*day);
+ const args={id:binding.id,serviceId:binding.serviceId,expectedRevision:a.revision,leaseMs:60000};
+ const token=f.registry.claimRefresh(args);assert.ok(token);
+ f.advance(60001);
+ assert.throws(()=>f.registry.recordResearch({binding,research:research(f.clock()),officialHosts:hosts,expectedRevision:a.revision,refreshToken:token}),{code:'BOOKING_DIRECTORY_REFRESH_CLAIM_LOST'});
+ assert.ok(f.resolve());
 });

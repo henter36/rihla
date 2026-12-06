@@ -30,3 +30,13 @@ test('new domain and model text cannot prove contact',async()=>{
  const r=await researchBookingContacts({...options,rootUrls:[],allowSearch:true,fetchPage:()=>assert.fail('unknown domain'),discoverer:async()=>({status:'research_candidate',text:'fake@example.invalid',sources:[{url:'https://new.example.invalid/contact'}]})});
  assert.deepEqual(r.candidates,[]);assert.equal(r.leads.length,1);assert.equal(r.excludeActivity,false);
 });
+
+test('general email does not satisfy a reservation-specific research request',async()=>{
+ const r=await researchBookingContacts({...options,fields:['email'],requireReservationEmail:true,allowSearch:true,discoverer:async input=>{
+  assert.deepEqual(input.fields,['email']);
+  return {status:'research_candidate',sources:[]};
+ }});
+ assert.deepEqual(r.missingFields,['email']);
+ assert.equal(r.searchStatus,'completed');assert.equal(r.candidates.length,1);
+ assert.equal(r.excludeActivity,false);
+});
