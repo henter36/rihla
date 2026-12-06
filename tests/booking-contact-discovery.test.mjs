@@ -26,3 +26,11 @@ test('deduplicate matching graph evidence and reject future retrieval',()=>{
  assert.equal(inspect(p).candidates.length,3);
  assert.equal(inspect({...p,retrievedAt:new Date(now+1).toISOString()}).status,'direct_source_required');
 });
+
+test('explicit reservation ContactPoint wins over general mailbox without granting authority',()=>{
+ const r=inspect(page({...venue,contactPoint:[{'@type':'ContactPoint',contactType:'reservations',email:venue.email,telephone:venue.telephone},{contactType:'customer service',email:'general@example.invalid'}]}));
+ const email=r.candidates.find(c=>c.kind==='email');
+ assert.equal(email.purpose,'reservation_explicit');assert.equal(email.purposeEvidence,'reservations');assert.equal(email.field,'contactPoint.email');
+ assert.equal(r.requiresReview,true);assert.equal(r.candidates.some(c=>c.value==='general@example.invalid'),false);
+ assert.equal(inspect(page(venue)).candidates.find(c=>c.kind==='email').purpose,undefined);
+});

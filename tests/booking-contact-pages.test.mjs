@@ -33,3 +33,15 @@ test('bounded discovery follows official contact links and distinguishes retriev
  const failed=await discoverOfficialBookingContacts({rootUrl:root,identity,officialHosts,fetchPage:async()=>{throw Error('offline')}});
  assert.equal(failed.status,'source_review_incomplete');assert.equal(failed.excludeActivity,false);
 });
+
+test('published positive booking labels bind purpose to the exact channel only',()=>{
+ const r=inspect('<p>Reservations are not available</p><a href="mailto:reserve@venue.example.invalid">Email</a><a href="mailto:wrong@venue.example.invalid">No reservations</a><a href="mailto:reserve@venue.example.invalid">Reservations</a><p>Teléfono de reservas: +34 972 123 456</p>');
+ const explicit=r.candidates.filter(c=>c.purpose==='reservation_explicit');
+ assert.equal(explicit.length,2);assert.equal(explicit.find(c=>c.kind==='email').value,'reserve@venue.example.invalid');
+ assert.equal(r.candidates.find(c=>c.value==='wrong@venue.example.invalid').purpose,undefined);
+ assert.equal(r.requiresReview,true);
+});
+test('later explicit channel evidence is not discarded by earlier generic contact',async()=>{
+ const r=await discoverOfficialBookingContacts({rootUrl:root,identity,officialHosts,clock:()=>now,fetchPage:async url=>url===root?page('<a href="mailto:reserve@venue.example.invalid">Email</a><a href="/contact">Contact</a>'):page('<a href="mailto:reserve@venue.example.invalid">Reservations</a>',contact)});
+ assert.equal(r.candidates.length,1);assert.equal(r.candidates[0].purpose,'reservation_explicit');assert.equal(r.candidates[0].source.url,contact);
+});
