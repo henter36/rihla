@@ -48,3 +48,9 @@ test('permit requirement blocks placement and public access alone does not creat
  const restricted=reconcileEvidence(...fixture({c,findings:[open],context:prefix+'permit required'}));assert.equal(restricted.summary.scheduled,0);assert.ok(restricted.activities[0].issues.includes('ACCESS_PERMISSION_REVIEW_REQUIRED'));
  const publicOnly=reconcileEvidence(...fixture({c,context:prefix+'public access\nEntrance: North gate'}));assert.equal(publicOnly.summary.scheduled,0);assert.ok(!publicOnly.activities[0].missing.includes('OPENING_HOURS_OR_ACCESS'));assert.equal(publicOnly.canApprove,false);
 });
+
+test('direct dated closure remains excluded in the record used by later edits',()=>{
+ const c={...card,kind:'place'};
+ const r=reconcileEvidence(...fixture({c,findings:[open],context:'Mercat de les flors\nLloc: Rambla de la Llibertat\nClosure dates: 2027-01-02'}));
+ assert.ok(r.activities[0].sourceReview.excludedDates.includes('2027-01-02'));
+});

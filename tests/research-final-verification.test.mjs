@@ -28,3 +28,11 @@ test('published point or unregistered source cannot establish authority',()=>{
  const r=audit({...record,identity:{venueObservations:[{point:{latitude:1,longitude:2}}]}},stop,{registry:null});
  assert.equal(r.stops[0].registeredPrimarySourceCount,0);assert.ok(r.stops[0].reasons.includes('NAVIGATION_POINT_NOT_VERIFIED'));
 });
+
+test('scoped entrance coordinates are retained with source attribution, not marked verified',()=>{
+ const entrance={...field,field:'reportedAccessCoordinates',value:{name:'Gate',latitude:41.98,longitude:2.82}};
+ const a={...record,fields:[entrance]},r=audit(a);
+ assert.deepEqual(r.stops[0].reportedEntranceCoordinates,[{point:entrance.value,url,retrievedAt:field.retrievedAt}]);
+ assert.ok(r.stops[0].reasons.includes('NAVIGATION_POINT_NOT_VERIFIED'));
+ assert.equal(audit(a,stop,{registry:null}).stops[0].reportedEntranceCoordinates.length,0);
+});

@@ -10,7 +10,7 @@ function sourceEvidence(record,context){
   if(!url)continue;
   const page=(inspection.pages??[]).find(p=>p.url===url&&p.status==='retrieved'&&p.sha256===f.sha256&&p.retrievedAt===f.retrievedAt&&(p.activities??[]).some(a=>a.activityId===record.id));
   if(!page)continue;
-  rows.push({field:f.field,url,retrievedAt:f.retrievedAt,scope:registeredSourceScope(registry,destination,url)});
+  rows.push({field:f.field,value:f.value??null,url,retrievedAt:f.retrievedAt,scope:registeredSourceScope(registry,destination,url)});
  }
  return rows;
 }
@@ -29,9 +29,10 @@ function assessStop(day,stop,record,context){
  if(!windowMatches(day,stop,record))reasons.add('VISIT_WINDOW_NOT_ESTABLISHED');
  const sources=sourceEvidence(record,context);
  const scoped=sources.filter(s=>['organizers','local_institutions'].includes(s.scope?.category));
+ const accessPoints=scoped.filter(s=>s.field==='reportedAccessCoordinates');
  // A registered source, published point or reviewed window is not sufficient.
  for(const reason of ['ACTIVITY_AUTHORITY_NOT_ESTABLISHED','ACCESS_RESTRICTIONS_NOT_VERIFIED','NAVIGATION_POINT_NOT_VERIFIED','ROUTE_NOT_VERIFIED'])reasons.add(reason);
- return {...base,status:'incomplete',reasons:[...reasons],directSources:sources,registeredPrimarySourceCount:new Set(scoped.map(s=>s.url)).size};
+ return {...base,status:'incomplete',reasons:[...reasons],directSources:sources,registeredPrimarySourceCount:new Set(scoped.map(s=>s.url)).size,reportedEntranceCoordinates:accessPoints.map(s=>({point:s.value,url:s.url,retrievedAt:s.retrievedAt}))};
 }
 export function finalVerificationAudit(result,{inspection={},registry,destination,hosts=new Set()}={}){
  const records=new Map((result?.activities??[]).map(a=>[a.id,a])),context={inspection,registry,destination,hosts};

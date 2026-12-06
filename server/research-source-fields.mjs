@@ -139,7 +139,7 @@ export function attributeSourceFields(saved,inspection){
    if(f.field==='specificDate'&&days.includes(f.value))candidates.add(f.value);
   }
   for(const d of days){if(reportedAccessBlocks(fields.filter(f=>f.sourcePeriodYear===null),d))excluded.add(d);}
-  const disagreements=['weeklyRecurrence','dateRange','openingHours','placeAccess'].filter(k=>new Set(fields.filter(f=>f.field===k&&f.sourcePeriodYear===null).map(f=>JSON.stringify(f.value))).size>1);
+  const disagreements=['weeklyRecurrence','dateRange','openingHours','placeAccess','reportedAccessCoordinates'].filter(k=>new Set(fields.filter(f=>f.field===k&&f.sourcePeriodYear===null).map(f=>JSON.stringify(f.value))).size>1);
   const candidateDates=disagreements.length||card.sourceReview?.identityReviewRequired?[]:[...candidates].filter(d=>!excluded.has(d)).sort();
   return {activityId:card.id,name:card.name,status:fields.length?'direct_field_evidence_pending_review':'no_attributed_fields',fields,candidateDates,excludedDates:[...excluded].sort(),outsideTripDates:[...new Set(pastOrOutside)].sort(),conflictingFields:disagreements,scheduleConfirmed:false,organizerConfirmed:false,bookingConfirmed:false};
  });

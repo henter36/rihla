@@ -59,3 +59,21 @@ test('mismatched branch, nonexact permission and historical closure do not creat
  const uncertain=run('Mercat de les flors\nLloc: Rambla de la Llibertat\nAccess: public access except holidays',{c}).activities[0];assert.ok(!uncertain.fields.some(x=>x.field==='placeAccess'));
  const u='https://example.org/memoria_2024.pdf',historical=run('Mercat de les flors\nLloc: Rambla de la Llibertat\nClosure dates: 2027-01-02',{c:{...c,sources:[{url:u}]},u,format:'pdf'}).activities[0];assert.deepEqual(historical.excludedDates,[]);
 });
+
+test('date range tokenizer handles long whitespace and rejects malformed or reversed range',()=>{
+ const c={...card,kind:'place'},prefix='Mercat de les flors\nLloc: Rambla de la Llibertat\nClosure dates: ';
+ const valid=run(prefix+'2027-01-01'+' '.repeat(10000)+'— 2027-01-02',{c}).activities[0];
+ assert.deepEqual(valid.excludedDates,['2027-01-01','2027-01-02']);
+ for(const v of ['2027-01-03 - 2027-01-01','2027-01-01 - 2027-01-02 - 2027-01-03','2027-02-30','2027-01-01 and 2027-01-02']){
+  assert.deepEqual(run(prefix+v,{c}).activities[0].excludedDates,[]);
+ }
+});
+test('coordinates are bound to the named entrance of the exact venue, never guessed from a URL',()=>{
+ const c={...card,kind:'place'},prefix='Mercat de les flors\nLloc: Rambla de la Llibertat\nAccess: public access\nEntrance: North gate\nEntrance coordinates: ';
+ const a=run(prefix+'41.98, 2.82',{c}).activities[0];
+ assert.deepEqual(a.fields.find(f=>f.field==='reportedAccessCoordinates').value,{name:'North gate',latitude:41.98,longitude:2.82});
+ for(const v of ['91, 2.82','https://maps.example.org/41,2','41.98, 2.82, 5','NaN, 2']){
+  assert.ok(!run(prefix+v,{c}).activities[0].fields.some(f=>f.field==='reportedAccessCoordinates'));
+ }
+ assert.ok(!run(prefix.replace('Entrance: North gate\n','')+'41.98, 2.82',{c}).activities[0].fields.some(f=>f.field==='reportedAccessCoordinates'));
+});
