@@ -70,7 +70,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
    if(o.profile!=='review')throw fail('UNEXPECTED_PROVIDER_PROFILE');
    return paid('primary_review',b,'review');
   }}));
-  const primarySaved={input,at:state.createdAt,result:primary};
+  const primarySaved={input,at:state.createdAt,result:primary,...(state.sourceRegistry?{sourceRegistry:state.sourceRegistry}:{})};
   const inspection=await stage('inspect_primary',()=>inspect(primarySaved,{hosts,maxPages:8}));
   const draft=await stage('reconcile_primary',()=>reconcile(primarySaved,inspection));
   // Supplement only after the first source reconciliation. Do not extend

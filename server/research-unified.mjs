@@ -7,6 +7,7 @@ import { extractLocal } from './research-local.mjs';
 import { research } from './validate.mjs';
 import { discover } from './providers.mjs';
 import { nextSupplementId,venueNeedsResolution } from './research-replay.mjs';
+import {daylightAccessPlan,daylightPlanNote} from './research-daylight-access.mjs';
 
 // Linear scan of line beginnings, not unbounded whitespace backtracking.
 // Standalone Notes is treated conservatively as a non-evidence heading.
@@ -62,6 +63,7 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   if(f?.conflictingFields?.length)issues.push('DIRECT_FIELD_CONFLICT');
   if(fields.some(x=>x.field==='placeAccess'&&x.value==='restricted_access_reported'))issues.push('ACCESS_PERMISSION_REVIEW_REQUIRED');
   if(c.sourceReview.conflicts.length)issues.push('REVIEW_DATE_CONFLICT');
+  if(!plan&&!issues.length)plan=daylightAccessPlan(c,fields,{input,planning:p,registry:saved.sourceRegistry,allowed});
   if(plan&&!issues.length){
    const cal=plan.calendar;
    const dates=cal.eligibleDates.filter(d=>{
@@ -88,9 +90,10 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   if(!fields.some(x=>x.field==='bookingNote'))missing.add('BOOKING_REQUIREMENTS');
   if(venueNeedsResolution(c.place)||!fields.some(x=>x.field==='venue'))missing.add('VENUE');
   const planningWindows=!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?Object.fromEntries(plan.calendar.eligibleDates.map(d=>[d,plan.calendar.dateWindows?.[d]??{start:plan.calendar.openingStart,end:plan.calendar.openingEnd}])):{};
-  activities.push({id:c.id,name:c.name,place:c.place,identity,planningWindows,planningVisitMinutes:!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?plan.calendar.visitMinutes:null,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,cardEvidence:extractActivityCardEvidence(c,inspection),sourceReview:{...c.sourceReview,excludedDates:[...omitted].sort((a,b)=>a.localeCompare(b))},canApprove:false});
+  activities.push({id:c.id,name:c.name,place:c.place,identity,planningWindows,...(plan?.planningWindowBasis&&!issues.length?{planningWindowBasis:plan.planningWindowBasis}:{}),planningVisitMinutes:!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?plan.calendar.visitMinutes:null,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,cardEvidence:extractActivityCardEvidence(c,inspection),sourceReview:{...c.sourceReview,...(plan?.planningWindowBasis==='daylight_estimate'&&!issues.length?{eligibleDates:plan.calendar.eligibleDates}:{}),excludedDates:[...omitted].sort((a,b)=>a.localeCompare(b))},canApprove:false});
  }
  const preview=buildPreview(schedulable,input,p,{activityPreferences,activityFacts});
+ const daylightNote=daylightPlanNote(activities,preview.trip);if(daylightNote)preview.notes.push(daylightNote.trim());
  preview.unscheduled.push(...reviewed.filter(c=>blocked.has(c.id)).map(c=>({id:c.id,reason:blocked.get(c.id)})));
  preview.notes.push('تمت مقارنة نوافذ المراجعة بأدلة النص المحفوظة. الأدلة العامة لا ترقى وحدها إلى موعد مؤكد؛ لا احتساب لمسار فعلي.');
  // Keep previous supplementary candidates without spending again.
