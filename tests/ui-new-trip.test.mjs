@@ -78,3 +78,40 @@ test('UI wiring: trips screen starts the flow; shell uses /itineraries/* and ope
   assert.ok(vm);
   assert.ok(read('mobile/ui/screens/NewTripFlow.js').includes('disabled={busy||!accepted}'));
 });
+
+test('draft edits: request bodies use the server key sets; replace/complete/remove previews are valid ItineraryEditResults', () => {
+  assert.deepEqual(nt.editRequest({kind: 'replace', activityId: 'a1'}, 4), {kind: 'replacement-options', baseRevision: 4, activityId: 'a1'});
+  assert.deepEqual(nt.editRequest({kind: 'replace', activityId: 'a1'}, 4, 'c9'), {kind: 'replace', baseRevision: 4, activityId: 'a1', candidateId: 'c9'});
+  assert.deepEqual(nt.editRequest({kind: 'complete', dayId: 'd2'}, 4), {kind: 'completion-options', baseRevision: 4, dayId: 'd2'});
+  assert.deepEqual(nt.editRequest({kind: 'complete', dayId: 'd2'}, 4, 'c9'), {kind: 'complete-day', baseRevision: 4, dayId: 'd2', candidateId: 'c9'});
+  assert.deepEqual(nt.editRequest({kind: 'remove', activityId: 'a1'}, 4), {kind: 'remove', baseRevision: 4, activityId: 'a1'});
+
+  const sample = JSON.parse(read('contracts/examples/current/trip-model.json'));
+  const draft = pe.generatedDraft(nt.buildRequest(filled(), ID, NOW), sample, new Date(NOW));
+  const item = nt.draftView(draft, NOW).days[1].items.find(i => i.editable);
+  const opts = pe.draftEdit(draft, nt.editRequest({kind: 'replace', activityId: item.activityId}, 1)).result;
+  assertSchema('ItineraryEditResult', opts);
+  const ov = nt.optionsView(opts);
+  assert.match(ov.title, /^بدائل «/);
+  assert.equal(ov.options.length, 3);
+  const rep = pe.draftEdit(draft, nt.editRequest({kind: 'replace', activityId: item.activityId}, 1, opts.options[0].candidateId));
+  assertSchema('ItineraryEditResult', {...rep.result, editId: ID});// the mock route adds editId
+  assert.match(nt.editPreviewView(rep.result, draft.model).text, new RegExp(`^«${opts.options[0].name}» بدل «${item.title}» في \\d\\d:\\d\\d\\.$`));
+  const comp = pe.draftEdit(draft, nt.editRequest({kind: 'complete', dayId: draft.model.days[0].id}, 1)).result;
+  assertSchema('ItineraryEditResult', comp);
+  assert.equal(nt.optionsView(comp).title, 'أنشطة مقترحة لهذا اليوم');
+  const rem = pe.draftEdit(draft, nt.editRequest({kind: 'remove', activityId: item.activityId}, 1));
+  assertSchema('ItineraryEditResult', {...rem.result, editId: ID});
+  assert.equal(nt.editPreviewView(rem.result, draft.model).text, `يُحذف «${item.title}» من المسودة.`);
+  const accepted = pe.wrapDraft({...rem.next, revision: 2}, {requestId: ID, destination: 'إسطنبول'}, new Date(NOW));
+  assertSchema('ItineraryDraft', accepted);
+  assert.equal(accepted.coverage.scheduledActivities, draft.coverage.scheduledActivities - 1);
+  assert.throws(() => pe.draftEdit(draft, {kind: 'remove', baseRevision: 9, activityId: item.activityId}), /تغيّرت/);
+});
+
+test('UI wiring: draft edit endpoints, one edit at a time, accepted edits drop any earlier route review', () => {
+  const shell = read('mobile/ui/AppShell.js'), flow = read('mobile/ui/screens/NewTripFlow.js');
+  assert.ok(shell.includes('/edit-preview`,body)') && shell.includes('/edit-accept`,body)'));
+  assert.ok(flow.includes('setDraft(d);setEdit(null);setRoute(null);setReview(null)'));
+  assert.ok(flow.includes('{editId:edit.editId,baseRevision:rev()}'));
+});
