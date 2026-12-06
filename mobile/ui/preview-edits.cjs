@@ -103,6 +103,17 @@ function preview(model, body) {
 
 // saved: {'dayId|stopId': {placeId, at}} from earlier approved reviews (#127); IDs only, keyed by stop, never by name.
 // affected: like the server since #133, only the days the change touches are reviewed.
+// Mirrors #178: the affected day's boundary stop inherits the saved overnight of an unaffected neighbor.
+function requiredFor(next, d, stopId, saved, affected) {
+  if (!affected) return {};
+  const i = next.days.findIndex(x => x.id === d.id);
+  const nb = stopId === '$start' ? next.days[i - 1] : next.days[i + 1];
+  if (!nb || affected.includes(nb.id)) return {};
+  const k = saved[`${nb.id}|${stopId === '$start' ? '$end' : '$start'}`];
+  const same = stopId === '$start' ? nb.endPlace === d.startPlace : nb.startPlace === d.endPlace;
+  return k?.placeId && same ? {requiredPlaceId: k.placeId, requiredSavedAt: k.at} : {};
+}
+
 function template(next, tripId, saved = {}, affected = null) {
   return {
     tripId, baseRevision: next.revision, fingerprint: `preview-${next.revision}`, canApprove: false,
@@ -110,7 +121,7 @@ function template(next, tripId, saved = {}, affected = null) {
       dayId: d.id, date: d.date, zone: d.zone,
       stops: [{id: '$start', label: d.startPlace}, ...d.items.filter(isStop).map(i => ({id: i.id, label: i.place})), {id: '$end', label: d.endPlace}].map(s => {
         const k = saved[`${d.id}|${s.id}`];
-        return {...s, placeId: '', confirmed: false, savedPlaceId: k?.placeId ?? null, savedAt: k?.at ?? null};
+        return {...s, placeId: '', confirmed: false, savedPlaceId: k?.placeId ?? null, savedAt: k?.at ?? null, ...(s.id.startsWith('$') ? requiredFor(next, d, s.id, saved, affected) : {})};
       }),
       legs: d.items.filter(i => i.kind === 'transition').map(t => ({transitionId: t.id, from: t.fromItemId, to: t.toItemId, departure: t.earliestDeparture, deadline: t.arrivalDeadline, mode: 'walk'})),
     })),
