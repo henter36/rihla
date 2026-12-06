@@ -3,8 +3,17 @@
 const MAX_HTML=256*1024,MAX_NODES=100,MAX_DEPTH=6;
 const clean=(x,max)=>typeof x==='string'&&x.trim()&&x.length<=max&&!/[<>\x00-\x1f\x7f]/.test(x)?x.trim():null;
 const object=x=>x&&typeof x==='object'&&!Array.isArray(x);
-const schemaContext=x=>['https://schema.org','http://schema.org','https://schema.org/','http://schema.org/'].includes(x);
-const schemaType=(x,name)=>[name,'https://schema.org/'+name,'http://schema.org/'+name].includes(x);
+// The legacy HTTP schema.org namespace is an identifier, not a request.
+function schemaPath(value){
+ if(typeof value!=='string'||value.length>180){return null}
+ try{
+  const u=new URL(value);
+  if(!['http:','https:'].includes(u.protocol)||u.hostname!=='schema.org'||u.username||u.password||u.port||u.search||u.hash){return null}
+  return u.pathname;
+ }catch{return null}
+}
+const schemaContext=x=>schemaPath(x)==='/';
+const schemaType=(x,name)=>x===name||schemaPath(x)==='/'+name;
 function nodes(value,out,depth=0,inherited=false){
  if(depth>MAX_DEPTH||out.length>=MAX_NODES){return}
  if(Array.isArray(value)){
@@ -17,36 +26,43 @@ function nodes(value,out,depth=0,inherited=false){
  if(schemaType(value['@type'],'LodgingReservation')||schemaType(value['@type'],'FlightReservation')){out.push(value)}
  if(Array.isArray(value['@graph'])){nodes(value['@graph'],out,depth+1,valid)}
 }
+function nextScript(lower,cursor){
+ const start=lower.indexOf('<script',cursor);
+ if(start<0){return null}
+ const open=lower.indexOf('>',start+7);
+ if(open<0){return null}
+ const end=lower.indexOf('</script',open+1);
+ if(end<0){return null}
+ const close=lower.indexOf('>',end+8);
+ if(close<0){return null}
+ return {attributes:lower.slice(start+7,open),start:open+1,end,next:close+1};
+}
 function structuredScripts(html){
  const lower=html.toLowerCase(),out=[];
- let cursor=0;
- while(cursor<lower.length&&out.length<20){
-  const start=lower.indexOf('<script',cursor);
-  if(start<0){break}
-  const open=lower.indexOf('>',start+7);
-  if(open<0){break}
-  const end=lower.indexOf('</script',open+1);
-  if(end<0){break}
-  const close=lower.indexOf('>',end+8);
-  if(close<0){break}
-  const attributes=lower.slice(start+7,open);
-  if(attributes.length<=512&&/(?:^|\s)type\s*=\s*["']application\/ld\+json["'](?:\s|$)/.test(attributes)){
-   try{nodes(JSON.parse(html.slice(open+1,end)),out)}catch{/* untrusted malformed JSON */}
-  }
-  cursor=close+1;
+ let cursor=0,scanned=0;
+ while(cursor<lower.length&&scanned<20&&out.length<MAX_NODES){
+  const script=nextScript(lower,cursor);
+  if(!script){break}
+  cursor=script.next;scanned++;
+  if(script.attributes.length>512||!/(?:^|\s)type\s*=\s*["']application\/ld\+json["'](?:\s|$)/.test(script.attributes)){continue}
+  try{nodes(JSON.parse(html.slice(script.start,script.end)),out)}catch{/* untrusted malformed JSON */}
  }
  return out;
 }
 function dateTime(value){
  if(typeof value!=='string'||value.length>40){return null}
- const m=/^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2}))?(Z|[+-]\d{2}:\d{2})?)?$/.exec(value);
- if(!m||!Number.isFinite(Date.parse(m[1]))||new Date(m[1]).toISOString().slice(0,10)!==m[1]){return null}
- if(m[2]===undefined){return {date:m[1],minute:null,instant:null}}
- const hour=Number(m[2]),minute=Number(m[3]),seconds=Number(m[4]??0);
+ const day=value.slice(0,10);
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||new Date(day).toISOString().slice(0,10)!==day){return null}
+ if(value.length===10){return {date:day,minute:null,instant:null}}
+ const wall=/^T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(value.slice(10));
+ if(!wall){return null}
+ const zone=value.slice(10+wall[0].length);
+ if(zone!==''&&zone!=='Z'&&!/^[+-]\d{2}:\d{2}$/.test(zone)){return null}
+ const hour=Number(wall[1]),minute=Number(wall[2]),seconds=Number(wall[3]??0);
  if(hour>23||minute>59||seconds>59){return null}
- const instant=m[5]?Date.parse(value):null;
- if(m[5]&&!Number.isFinite(instant)){return null}
- return {date:m[1],minute:hour*60+minute,instant};
+ const instant=zone?Date.parse(value):null;
+ if(zone&&!Number.isFinite(instant)){return null}
+ return {date:day,minute:hour*60+minute,instant};
 }
 function reservationState(value){
  for(const [name,state] of [['ReservationConfirmed','reported_confirmed'],['ReservationCancelled','reported_cancelled'],['ReservationPending','reported_pending']]){
@@ -80,7 +96,7 @@ function flight(r){
  if(!departure||!arrival||!from||!to||!location){return null}
  // Cross-zone chronology cannot be inferred from wall-clock times.
  if(departure.instant!==null&&arrival.instant!==null&&arrival.instant<=departure.instant){return null}
- return {kind:'flight',title:from+' → '+to,...location,startDate:arrival.date,endDate:null,startTime:arrival.minute,endTime:null,from,to,travelers:party(r.underName?.numberOfPassengers)};
+ return {kind:'flight',title:from+' → '+to,...location,startDate:arrival.date,endDate:null,startTime:arrival.minute,endTime:null,from,to,travelers:party(r.numPassengers)};
 }
 export function extractStructuredBookingMail(html){
  if(typeof html!=='string'||Buffer.byteLength(html)>MAX_HTML){return []}
