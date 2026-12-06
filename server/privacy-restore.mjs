@@ -41,6 +41,9 @@ export function sanitizeFixtureBackup(stagedPath,{backupCreatedAt,now=Date.now()
    // Restoring old session state could undo logout or revocation. Require
    // all surviving users to authenticate again before service resumes.
    const revokedSessions=db.prepare('DELETE FROM account_sessions').run().changes;
+   // Never revive an old forwarding address that may have been rotated or
+   // disabled after this snapshot. All restored users can issue a new one.
+   db.prepare('DELETE FROM owned_booking_mail_aliases').run();
    if(db.prepare('PRAGMA foreign_key_check').get()){throw fail('PRIVACY_BACKUP_INTEGRITY_FAILED')}
    return {removedAccounts:removed,revokedSessions};
   });
