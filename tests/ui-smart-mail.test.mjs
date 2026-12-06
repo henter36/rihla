@@ -56,6 +56,8 @@ test('gaps: kinds in Arabic, price with source age and «قد يتغير», link
   assert.equal(night.options[1].facts, null);
   const drive = mm.gapsView({items: [{id: 'g', kind: 'arrival_missing', dayIds: [], detail: 'x', options: [{id: 'd', kind: 'drive', title: 'الرياض ← العلا', detail: '', url: null, price: null, driveMinutes: 690, distanceKm: 1062.4, source: 'Routes', retrievedAt: '2026-12-06T07:00:00Z'}]}]}, NOW)[0].options[0];
   assert.deepEqual([drive.facts, drive.cta, drive.url], ['القيادة 11 س و30 د · 1062 كم', 'افتح الطريق في الخرائط', null]);
+  assert.equal(drive.warning, 'رحلة طويلة؛ خطّط لتوقف أو مبيت في الطريق.');// owner decision: no cap, warn above 6 h
+  assert.equal(arrival.options[0].warning, null);
   assert.equal(mm.gapsView(null), null);
   assert.deepEqual(mm.gapsView(ex('trip-gaps'), NOW, 'd3').map(g => g.id), ['gap-night']);
   assert.deepEqual(mm.gapsView(ex('trip-gaps'), NOW, 'd2'), []);
