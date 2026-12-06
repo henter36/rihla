@@ -1,4 +1,5 @@
 import {enrichDayEvidence} from './day-evidence.mjs';
+import {collectActivityCardEvidence,applyActivityCardEvidence} from './activity-card-evidence.mjs';
 import {tripMetadata} from './trip-metadata.mjs';
 // Versioned private-trip record and read model; extend, never replace the core.
 import {createHash} from 'node:crypto';
@@ -172,7 +173,8 @@ export function projectTrip(raw,{research=false,evidenceRecords=[],reviewedBooki
   bookings.get(id).services.push({id:stable('service',t.id,h.activityId),activityId:h.activityId,dayId:null,serviceRef:p.serviceRef,serviceType:h.serviceType,status:'cancelled_reported',evidence:'user_reported',sourceRef:h.sourceRef,recordedAt:h.recordedAt,sourceIds:[]});
  }
  const result={schemaVersion:TRIP_SCHEMA_VERSION,kind:research?'research_draft':'private_trip',id:t.id,revision:t.revision,days,bookings:[...bookings.values()],...(t.lodgingPlan?{lodgingPlan:t.lodgingPlan}:{}),...(history.length?{bookingHistory:history}:{}),sources:[...sources.values()],candidates,legacyRoutes:t.routes.map(route=>({id:stable('legacy-route',t.id,route.from,route.to,route.mode,route.dayId??null,route.departure??null,route.arrival??null,route.minutes,route.evidence),...route,modelStatus:'legacy_route_requires_review'})),canApprove:false,note:'عرض موحد للبيانات؛ لا يمنح اعتمادًا جديدًا للمسار أو تأكيدًا للتشغيل. الأزمنة دقائق محلية في منطقة اليوم. القالب القابل لإعادة الاستخدام ليس رحلة خاصة.'};
- return enrichDayEvidence(result,t,{reviewedBookingPolicies,routeObservations,walkBudgetKm,now});
+ const enriched=enrichDayEvidence(result,t,{reviewedBookingPolicies,routeObservations,walkBudgetKm,now});
+ return applyActivityCardEvidence(enriched,t,research?collectActivityCardEvidence(t,evidenceRecords):r.cardEvidence??[]);
 }
 export function projectResearchDraft(saved){
  const t=saved?.result?.preview?.trip,records=saved?.result?.activities;
