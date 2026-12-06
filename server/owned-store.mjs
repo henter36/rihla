@@ -104,13 +104,15 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
   finishGeneration:(id,status)=>{
    if(!['draft_ready','blocked'].includes(status)||db.prepare("UPDATE owned_attempts SET status=? WHERE owner_id=? AND id=? AND status='started'").run(status,ownerId,id).changes!==1)throw fail('GENERATION_LEDGER_CONFLICT');
   },
-  createGeneratedTrip:(requestId,t,rev,choices)=>{
+  createGeneratedTrip:(requestId,t,rev,choices,affected,confirmedPlaces)=>{
    if(!Number.isSafeInteger(rev)||rev<1||t.revision!==rev+1)return false;
    const record=recordFor(t,[],choices);
    db.exec('BEGIN IMMEDIATE');
    try{
     if(db.prepare("UPDATE owned_attempts SET status='saved' WHERE owner_id=? AND id=? AND status='draft_ready'").run(ownerId,requestId).changes!==1){db.exec('ROLLBACK');return false}
-    insert(record);db.exec('COMMIT');return true;
+    insert(record);
+    if(confirmedPlaces!==undefined){places.replaceApproved(t,affected,confirmedPlaces)}
+    db.exec('COMMIT');return true;
    }catch(e){db.exec('ROLLBACK');throw e}
   },
   get:id=>getRecord(id)?.trip??null,

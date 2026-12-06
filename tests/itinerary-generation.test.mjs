@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {normalizeGeneration,assembleItinerary} from '../server/itinerary-planner.mjs';
 import {createItineraryGeneration} from '../server/itinerary-generation.mjs';
 import {openStore} from '../server/store.mjs';
+import {openOwnedStore} from '../server/owned-store.mjs';
 import {createServer} from '../server/index.mjs';
 import {once} from 'node:events';
 import {travelerReadModel} from '../server/traveler-read-model.mjs';
@@ -81,3 +82,36 @@ test('generated itinerary saves explicit party and destination only on approval'
  }
 });
 test('HTTP generation is authenticated; disabled default performs no work',async()=>{const store=openStore(':memory:'),token='test-generation-token-1234',server=createServer({store,env:{},token});server.listen(0,'127.0.0.1');await once(server,'listening');try{const url='http://127.0.0.1:'+server.address().port+'/itineraries/generate',post=auth=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(raw)});assert.equal((await post(false)).status,401);assert.equal((await post(true)).status,503);assert.equal(store.list().length,0)}finally{await new Promise(resolve=>server.close(resolve));store.close()}});
+
+test('first generated approval retains confirmed IDs only in the owned store',async t=>{
+ const store=openOwnedStore(':memory:',{ownerId:'owner_A',clock});t.after(()=>store.close());
+ const g=createItineraryGeneration({store,clock,researcher:async()=>result,route:async()=>({status:'provider_response',source:'Google Maps',durationMinutes:5})});
+ const d=await g.generate(raw),selection=g.template(requestId);
+ delete selection.canApprove;
+ let index=0;
+ for(const day of selection.days){
+  for(const stop of day.stops){
+   stop.placeId=stop.label==='Private lodging'?'base':'p'+(++index);
+   stop.confirmed=true;
+  }
+ }
+ const reviewed=await g.review(requestId,selection);
+ assert.equal(reviewed.canApprove,true);
+ assert.deepEqual(store.listConfirmedPlaces(d.trip.id),[]);
+ g.approve(requestId,{reviewId:reviewed.reviewId,acceptTentativeActivities:true});
+ const saved=store.listConfirmedPlaces(d.trip.id);
+ assert.equal(saved.length,selection.days.reduce((n,day)=>n+day.stops.length,0));
+ const model=store.getModel(d.trip.id);
+ assert.ok(model.days.flatMap(day=>day.items.filter(item=>item.kind==='activity'||item.kind==='booking')).every(item=>typeof item.placeId==='string'));
+ assert.deepEqual(store.get(d.trip.id).routes,[]);
+});
+test('invalid approved IDs roll back first trip and generation attempt',t=>{
+ const store=openOwnedStore(':memory:',{ownerId:'owner_A',clock});t.after(()=>store.close());
+ const d=assembleItinerary(input(),result),trip={...d.trip,revision:d.trip.revision+1};
+ assert.equal(store.claimGeneration(requestId,now),true);
+ store.finishGeneration(requestId,'draft_ready');
+ assert.throws(()=>store.createGeneratedTrip(requestId,trip,d.trip.revision,[],[trip.days[0].id],[{dayId:trip.days[0].id,stopId:'$start',label:trip.days[0].startPlace,placeId:'id',point:{latitude:1,longitude:2}}]),{code:'CONFIRMED_PLACE_INVALID'});
+ assert.equal(store.get(trip.id),null);
+ assert.deepEqual(store.listConfirmedPlaces(trip.id),[]);
+ assert.equal(store.createGeneratedTrip(requestId,trip,d.trip.revision,[],[trip.days[0].id],[]),true);
+});
