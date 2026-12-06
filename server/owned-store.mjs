@@ -1,6 +1,7 @@
 import {preferencesAccess} from './traveler-preferences.mjs';
 import {initializeConfirmedPlaces,confirmedPlacesAccess} from './confirmed-places.mjs';
 import {confirmedPlaceView} from './confirmed-place-view.mjs';
+import {collectActivityCardEvidence,pruneActivityCardEvidence} from './activity-card-evidence.mjs';
 import {initializePrivacyRequests,privacyRequestsAccess} from './privacy-requests.mjs';
 import {initializePrivacyExports,privacyExportsAccess} from './privacy-exports.mjs';
 // #19: opt-in persistent ownership store. ownerId MUST be resolved by trusted
@@ -55,6 +56,9 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
   return makeTripRecord(trip,notes,choices);
  };
  const write=(record,rev)=>{
+  const current=getRecord(record.trip.id);
+  const retained=pruneActivityCardEvidence(record.trip,current?.cardEvidence??[]);
+  if(retained.length){record.cardEvidence=retained}
   const changed=db.prepare('UPDATE owned_trips SET revision=?,body=? WHERE owner_id=? AND id=? AND revision=?').run(record.trip.revision,JSON.stringify(record),ownerId,record.trip.id,rev).changes===1;
   if(changed){places.prune(record.trip)}
   return changed;
@@ -104,9 +108,11 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
   finishGeneration:(id,status)=>{
    if(!['draft_ready','blocked'].includes(status)||db.prepare("UPDATE owned_attempts SET status=? WHERE owner_id=? AND id=? AND status='started'").run(status,ownerId,id).changes!==1)throw fail('GENERATION_LEDGER_CONFLICT');
   },
-  createGeneratedTrip:(requestId,t,rev,choices,affected,confirmedPlaces)=>{
+  createGeneratedTrip:(requestId,t,rev,choices,affected,confirmedPlaces,evidenceRecords=[])=>{
    if(!Number.isSafeInteger(rev)||rev<1||t.revision!==rev+1)return false;
    const record=recordFor(t,[],choices);
+   const evidence=collectActivityCardEvidence(t,evidenceRecords);
+   if(evidence.length){record.cardEvidence=evidence}
    db.exec('BEGIN IMMEDIATE');
    try{
     if(db.prepare("UPDATE owned_attempts SET status='saved' WHERE owner_id=? AND id=? AND status='draft_ready'").run(ownerId,requestId).changes!==1){db.exec('ROLLBACK');return false}

@@ -1,6 +1,7 @@
 // Owner-only export, generated and stored in the same SQLite transaction as
 // completion of its request. No provider calls, mail delivery, or bearer tokens.
 import {PRIVACY_GRACE_MS} from './privacy-requests.mjs';
+import {pruneActivityCardEvidence} from './activity-card-evidence.mjs';
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const MAX_BYTES=16*1024*1024,MAX_TIME=8640000000000000;
 export function initializePrivacyExports(db){
@@ -24,7 +25,8 @@ function exportTrip(record){
  if(t.travelers){trip.travelers=pick(t.travelers,['adults','children'])}
  if(t.lodgingPlan){trip.lodgingPlan={status:t.lodgingPlan.status,stays:t.lodgingPlan.stays.map(s=>pick(s,['id','name','place','checkInDate','checkOutDate','checkInMinute','checkOutMinute']))}}
  if(t.bookingHistory){trip.bookingHistory=t.bookingHistory.map(h=>({...pick(h,['bookingKey','activityId','serviceType','status','sourceRef','signature','recordedAt','evidence','linkedActivity']),service:h.service?pick(h.service,['dayId','title','place','start','duration']):null}))}
- return {...pick(record,['schemaVersion','kind']),trip,notes:record.notes.map(n=>pick(n,['id','dayId','text','minute','provenance'])),...(record.transportChoices?{transportChoices:record.transportChoices.map(c=>pick(c,['dayId','transitionId','mode']))}:{})};
+ const cardEvidence=pruneActivityCardEvidence(t,record.cardEvidence??[]);
+ return {...pick(record,['schemaVersion','kind']),trip,...(cardEvidence.length?{cardEvidence}:{}),notes:record.notes.map(n=>pick(n,['id','dayId','text','minute','provenance'])),...(record.transportChoices?{transportChoices:record.transportChoices.map(c=>pick(c,['dayId','transitionId','mode']))}:{})};
 }
 function checkedTime(clock){
  const at=clock();
