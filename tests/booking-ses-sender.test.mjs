@@ -54,3 +54,15 @@ test('disabled or missing journal never invokes provider',async t=>{
  await assert.rejects(f.sender.send(input(f,{journal:null})),{code:'BOOKING_DISPATCH_JOURNAL_REQUIRED'});
  assert.equal(f.calls.length,0);
 });
+
+test('trusted directory language localizes the request and preserves exact terms',t=>{
+ const f=setup(t);
+ for(const [language,expected] of [['ar-SA','طلب حجز'],['es-ES','Solicitud de reserva'],['ca','Sol·licitud de reserva'],['fr-FR','Demande de réservation'],['xx','Reservation request'],['constructor','Reservation request']]){
+  const message=f.sender.prepare(input(f,{recipient:{...recipient,language}})).message;
+  assert.ok(message.Content.Simple.Subject.Data.includes(expected));
+  const body=message.Content.Simple.Body.Text.Data;
+  assert.ok(body.includes('2027-01-15'));assert.ok(body.includes('19:00 (Europe/Madrid)'));assert.match(body,/: 3/);
+  assert.equal(message.Destination.ToAddresses[0],recipient.email);
+ }
+ assert.equal(f.calls.length,0);
+});
