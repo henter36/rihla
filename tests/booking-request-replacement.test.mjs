@@ -49,11 +49,26 @@ test('newly approved exact-slot retry consumes matching non-send journal evidenc
  assert.equal(journal.attemptOutcome({...claim,attemptId:'new-attempt'}),'sent');
 });
 
-test('a verified alternative requires new terms, while reported confirmation cannot be replaced',t=>{
+test('a verified alternative at a different time requires new approval',t=>{
  const f=setup(t);original(f,'sent');
  const reply={messageId:'reply-1',requestId:'r1',recipientId:terms.recipientId,serviceId:terms.serviceId,date:terms.date,zone:terms.zone,minute:1170,party:terms.party,price:terms.maxPrice,outcome:'alternative',requiresPayment:false,extraDataRequested:false};
  f.a.recordBookingReply('r1',{expectedRevision:4,reply,sourceVerified:true,threadMatched:true});
  assert.throws(()=>replace(f,{expectedPreviousRevision:5}),{code:'BOOKING_REQUEST_RECONCILIATION_REQUIRED'});
  const next=replace(f,{expectedPreviousRevision:5,terms:{...terms,minute:1170}});
  assert.equal(next.status,'draft');assert.equal(next.authorization,null);assert.equal(next.retryAttemptId,undefined);
+});
+
+test('cancelling an unsent draft permits re-entering the same terms without releasing a provider claim',t=>{
+ const f=setup(t);create(f.a,'r1',scope);
+ f.a.cancelBookingRequest('r1',{expectedRevision:1});
+ assert.equal(create(f.a,'r2',scope).status,'draft');
+});
+test('a reported booking that exceeds the price cap cannot be replaced merely by closing it',t=>{
+ const f=setup(t);original(f,'sent');
+ const reply={messageId:'confirmed-over-price',requestId:'r1',recipientId:terms.recipientId,serviceId:terms.serviceId,date:terms.date,zone:terms.zone,minute:terms.minute,party:terms.party,price:{minor:100,currency:'EUR'},outcome:'confirmed',requiresPayment:false,extraDataRequested:false};
+ const pending=f.a.recordBookingReply('r1',{expectedRevision:4,reply,sourceVerified:true,threadMatched:true});
+ assert.equal(pending.status,'needs_action');
+ assert.throws(()=>replace(f,{expectedPreviousRevision:5,terms:{...terms,minute:1170}}),{code:'BOOKING_REQUEST_REPLACEMENT_UNSAFE'});
+ f.a.cancelBookingRequest('r1',{expectedRevision:5});
+ assert.throws(()=>create(f.a,'r2',{...scope,terms:{...terms,minute:1170}}),{code:'BOOKING_REQUEST_ACTIVITY_ACTIVE'});
 });

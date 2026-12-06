@@ -75,7 +75,10 @@ export function bookingRequestsAccess(db,ownerId,{clock=Date.now}={}){
    const next=transition(request,input,{now});
    if(next===request){return current}
    if(next.attemptId!==null&&db.prepare('SELECT 1 FROM owned_booking_requests WHERE owner_id=? AND attempt_id=? AND id<>?').get(ownerId,next.attemptId,id)){throw fail('BOOKING_REQUEST_ATTEMPT_REUSED')}
-   if(update.run(next.revision,next.attemptId,JSON.stringify(next),ownerId,id,request.revision).changes!==1){throw fail('BOOKING_REQUEST_STALE')}
+   const changed=next.status==='cancelled'&&request.status==='draft'
+    ?closeOld.run(next.revision,historicIdentity(request),JSON.stringify(next),ownerId,id,request.revision)
+    :update.run(next.revision,next.attemptId,JSON.stringify(next),ownerId,id,request.revision);
+   if(changed.changes!==1){throw fail('BOOKING_REQUEST_STALE')}
    return {...next,tripRevision};
   });
  }
