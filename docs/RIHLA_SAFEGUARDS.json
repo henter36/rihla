@@ -1958,6 +1958,35 @@
         }
       ],
       "gap": "حساب النهار تقريبي لا يحسب التضاريس أو الطقس، والحالات القطبية أو عبور اليوم المحلي غير محسومة. التسجيل لا يثبت سلطة المصدر على المكان ولا يثبت المدخل أو المسار؛ نافذة النهار لا تُعامل كساعات تشغيل."
+    },
+    {
+      "id": "research.daylight-entrance-route-binding",
+      "area": "البحث والتخطيط",
+      "rule": "تطابق مسار زيارة النهار مع المدخل المنشور يتطلب نفس إحداثيات المدخل المستخدمة للحساب، ونافذة اليوم السارية في النسخة المخصصة، ومراجعة الانتقالات المحيطة بها؛ اسم المكان أو معرّف موقع عام لا يثبت التطابق. لا يغير ذلك الموافقة الصريحة على مسودة غير مؤكدة.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/research-daylight-access.mjs",
+          "contains": "planningEntrance:point"
+        },
+        {
+          "file": "server/generation-entrance-readiness.mjs",
+          "contains": "a.latitude===b.latitude&&a.longitude===b.longitude"
+        },
+        {
+          "file": "server/generation-entrance-readiness.mjs",
+          "contains": "r.windowMatches&&r.entranceMatches&&reviewed.has"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "entranceRouteNote(entrances,audit)"
+        }
+      ],
+      "gap": "المطابقة دليل على وجهة حساب المسار لا إثبات سلامة الوصول أو سلطة الناشر. لا توجد مطابقة مستقلة بين Place ID وإحداثيات المدخل، ولا يُغير عقد مراجعة المسار أو حفظ المسودة."
     }
   ]
 }

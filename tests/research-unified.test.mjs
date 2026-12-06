@@ -90,7 +90,7 @@ async function daylightFixture({access='public access during daylight hours',ent
 }
 test('published public daylight access with exact entrance creates only a tentative daylight planning window',async()=>{
  const r=await daylightFixture({closure:'2027-01-02'}),a=r.activities[0];
- assert.equal(r.summary.scheduled,1);assert.equal(r.summary.confirmed,0);assert.equal(a.planningWindowBasis,'daylight_estimate');assert.deepEqual(Object.keys(a.planningWindows),['2027-01-01','2027-01-03']);assert.equal(a.planningWindows['2027-01-01'].start,'09:00');assert.ok(a.planningWindows['2027-01-01'].end<'18:00');assert.ok(a.sourceReview.excludedDates.includes('2027-01-02'));assert.equal(a.canApprove,false);
+ assert.equal(r.summary.scheduled,1);assert.equal(r.summary.confirmed,0);assert.equal(a.planningWindowBasis,'daylight_estimate');assert.deepEqual(a.planningEntrance,{name:'North gate',latitude:41.98,longitude:2.82});assert.deepEqual(Object.keys(a.planningWindows),['2027-01-01','2027-01-03']);assert.equal(a.planningWindows['2027-01-01'].start,'09:00');assert.ok(a.planningWindows['2027-01-01'].end<'18:00');assert.ok(a.sourceReview.excludedDates.includes('2027-01-02'));assert.equal(a.canApprove,false);
  assert.ok(r.preview.notes.some(x=>x.includes('ضوء النهار')));
 });
 test('general access without daylight evidence, unregistered source or absent entrance never creates a window',async()=>{
