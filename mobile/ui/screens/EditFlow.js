@@ -70,6 +70,7 @@ function RouteStep({view,locality,search,open,onOpen,onPick,onMode,groups,onAppl
      {st.saved&&open!==st.key&&<Button variant="quiet" title="غيّر" accessibilityHint={`يغيّر المكان المؤكد سابقًا لـ${st.label}`} onPress={()=>onOpen(st.key)}/>}
      {!st.chosen&&open!==st.key&&<Button variant="outline" title="حدد المكان" onPress={()=>onOpen(st.key)}/>}
     </View>
+    {st.note&&<Txt style={s.caption}>{st.note}</Txt>}
     {!st.chosen&&st.reuse&&open!==st.key&&<Button variant="quiet" title={`نفس المكان: ${st.reuse.name}`} onPress={()=>onPick(st,{placeId:st.reuse.placeId,confirmed:true},st.reuse.name)}/>}
     {open===st.key&&<StopSearch label={st.label} locality={locality} search={search} onPick={(p,name)=>onPick(st,p,name)}/>}
    </View>)}
@@ -114,7 +115,7 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
   setBusy(true);setError('');
   promise.then(then).catch(e=>{
    if(e.body?.status==='route_review_blocked'){
-    const view=em.reviewView(e.body,route?.template);
+    const view=em.reviewView(e.body,route?.template,model);
     setReview(view);setRoute(r=>r&&em.dropObsolete(r,view.obsolete));setStep('review');return;
    }
    setError(em.editError(e));
@@ -140,9 +141,9 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
   setOpen(null);
  };
  const mode=(l,m)=>setRoute(r=>({...r,selection:em.changedMode(r.selection,l.day,l.index,m)}));
- const runReview=()=>call(api.review(route.proposalId,route.selection),r=>{setReview(em.reviewView(r,route.template));setStep('review')});
+ const runReview=()=>call(api.review(route.proposalId,route.selection),r=>{setReview(em.reviewView(r,route.template,model));setStep('review')});
  const approve=()=>call(api.approve(route.proposalId,review.reviewId),()=>onDone(DONE[kind]));
- const routeView=route&&em.routeView(route.template,route.selection,route.chosen);
+ const routeView=route&&em.routeView(route.template,route.selection,route.chosen,model);
  const title={remove:`حذف «${activity.title}»`,move:`نقل «${activity.title}»`,add:'أضف نشاطًا من عندك',place:`أضف «${activity.title}»`}[kind];
  const fromDay=kind==='add'||kind==='place';
  return <ScrollView contentContainerStyle={s.body}>

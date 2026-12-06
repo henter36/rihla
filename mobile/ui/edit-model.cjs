@@ -8,13 +8,18 @@ const {changedStop} = tp;
 
 // A place the traveler confirmed in an approved review comes back as savedPlaceId (#127):
 // it is pre-selected (the ID only; Google's name is not stored) and can be changed.
+// requiredPlaceId (#175) is the confirmed overnight of an unaffected neighboring day: it takes
+// priority, is pre-selected and locked, since any other place is refused by the server.
+const isId = x => typeof x === 'string' && x !== '';
 function routeSelection(template) {
   const s = tp.routeSelection(template);
   return {...s, days: s.days.map((d, di) => ({...d, stops: d.stops.map((st, si) => {
-    const saved = template.days[di].stops[si].savedPlaceId;
-    return typeof saved === 'string' && saved !== '' ? {...st, placeId: saved, confirmed: true} : st;
+    const t = template.days[di].stops[si];
+    const id = isId(t.requiredPlaceId) ? t.requiredPlaceId : t.savedPlaceId;
+    return isId(id) ? {...st, placeId: id, confirmed: true} : st;
   })}))};
 }
+const LOCKED = {$start: 'نفس مبيت الليلة السابقة', $end: 'نفس مبيت الليلة التالية'};
 
 const CODES = {
   EDIT_PROTECTED_ACTIVITY: 'هذا النشاط مثبّت أو محجوز أو مكتمل؛ لا يُنقل ولا يُحذف من هنا.',
@@ -114,22 +119,26 @@ function chosenName({done, saved, picked}) {
 
 // Route review: every stop is confirmed by an explicit place choice; same-label stops can
 // reuse a chosen place only by an explicit tap (never matched automatically).
-function routeView(template, selection, chosen) {
+// model (optional) names days by their place in the trip: the template holds affected days only.
+function routeView(template, selection, chosen, model = null) {
   const labelOf = (d, id) => d.stops.find(s => s.id === id)?.label ?? id;
   const days = template.days.map((d, di) => ({
     dayId: d.dayId,
-    title: `اليوم ${di + 1} · ${f.dayDate(d.date)}`,
+    title: `${model ? dayLabel(model, d.dayId) : `اليوم ${di + 1}`} · ${f.dayDate(d.date)}`,
     stops: d.stops.map((s, si) => {
       const sel = selection.days[di].stops[si];
       const key = `${di}:${si}`;
       const done = sel.confirmed && !!sel.placeId;
-      const saved = done && !chosen[key] && sel.placeId === s.savedPlaceId;
+      const locked = done && isId(s.requiredPlaceId) && sel.placeId === s.requiredPlaceId;
+      const saved = done && !locked && !chosen[key] && sel.placeId === s.savedPlaceId;
       const reuse = done ? null : Object.values(chosen).find(c => c.label === s.label) ?? null;
       return {
         key, day: di, index: si, label: s.label,
         role: ROLE[s.id] ?? null,
-        chosen: chosenName({done, saved, picked: chosen[key]}),
+        chosen: locked ? (LOCKED[s.id] ?? 'نفس مكان المبيت المؤكد') : chosenName({done, saved, picked: chosen[key]}),
         saved,
+        locked,
+        note: locked ? 'يطابق مبيت اليوم المجاور الذي لم يتغير؛ لتغييره عدّل ذلك اليوم.' : null,
         reuse: reuse && {placeId: reuse.placeId, name: reuse.name},
       };
     }),
@@ -172,7 +181,7 @@ function changedMode(selection, day, index, mode) {
 }
 
 // Legs grouped by day and named by their stops (from the template the selection was built on).
-function reviewedDays(result, template) {
+function reviewedDays(result, template, model) {
   return (template?.days ?? []).map((d, di) => {
     const label = id => d.stops.find(s => s.id === id)?.label ?? id;
     const named = new Map(d.legs.map(l => [l.transitionId, `${label(l.from)} ← ${label(l.to)}`]));
@@ -181,13 +190,13 @@ function reviewedDays(result, template) {
       text: named.get(l.transitionId) ?? 'انتقال',
       detail: `${MODE[l.mode] ?? l.mode} ${l.durationMinutes} د · تصل ${f.clock(l.arrival)} قبل ${f.clock(l.deadline)} بهامش ${l.bufferMinutes} د`,
     }));
-    return {dayId: d.dayId, title: `اليوم ${di + 1} · ${f.dayDate(d.date)}`, legs};
+    return {dayId: d.dayId, title: `${model ? dayLabel(model, d.dayId) : `اليوم ${di + 1}`} · ${f.dayDate(d.date)}`, legs};
   }).filter(d => d.legs.length > 0);
 }
 
-function reviewView(result, template) {
+function reviewView(result, template, model = null) {
   if (result.status === 'route_review_ready') {
-    return {state: 'ready', reviewId: result.reviewId, days: reviewedDays(result, template), note: result.note};
+    return {state: 'ready', reviewId: result.reviewId, days: reviewedDays(result, template, model), note: result.note};
   }
   const alt = result.modeComparison?.alternative;
   // Name the leg when the server points at one, so the traveler knows what to change.
@@ -231,7 +240,12 @@ function addRequest(model, dayId, draft) {
 function dropObsolete(route, obsolete) {
   if (!obsolete?.length) return route;
   const hit = (dayId, id) => obsolete.some(o => o.dayId === dayId && o.stopId === id);
-  const template = {...route.template, days: route.template.days.map(d => ({...d, stops: d.stops.map(s => hit(d.dayId, s.id) ? {...s, savedPlaceId: null, savedAt: null} : s)}))};
+  // An obsolete neighbor overnight ID is reported on this stop too (#178): drop the lock as well.
+  const template = {...route.template, days: route.template.days.map(d => ({...d, stops: d.stops.map(s => {
+    if (!hit(d.dayId, s.id)) return s;
+    const {requiredPlaceId, requiredSavedAt, ...rest} = s;
+    return {...rest, savedPlaceId: null, savedAt: null};
+  })}))};
   let selection = route.selection;
   const chosen = {...route.chosen};
   template.days.forEach((d, di) => d.stops.forEach((s, si) => {
