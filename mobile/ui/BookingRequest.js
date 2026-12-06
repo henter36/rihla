@@ -19,12 +19,26 @@ function Lines({lines}){
   <Txt style={s.caption}>{l.label}</Txt><Txt weight="semibold" style={s.value}>{l.value}</Txt></View>)}</View>;
 }
 
-export function RequestCard({card,busy,onChoice}){
+export function Messages({view}){
+ return <View style={s.gap}>
+  {view.empty?<Txt style={s.caption}>{view.empty}</Txt>:null}
+  {view.items.map(m=><View key={m.id} style={s.message}>
+   <View style={s.head}><Txt weight="semibold">{m.title}</Txt><Txt style={s.caption}>{m.when}</Txt></View>
+   {m.subject?<Txt style={s.caption}>{m.subject}</Txt>:null}
+   <Txt selectable style={[s.mail,m.rtl?s.rtl:s.ltr]}>{m.text}</Txt>
+  </View>)}
+  {view.items.length?<Txt style={s.caption}>{view.note}</Txt>:null}
+ </View>;
+}
+
+export function RequestCard({card,busy,onChoice,messages,onRead}){
  return <View style={s.gap}>
   <View style={s.head}><Txt weight="bold">طلب حجز عنك</Txt><StatusPill label={card.label} tone={PILL[card.tone]}/></View>
   <Lines lines={card.lines}/>
   {card.text?<Txt>{card.text}</Txt>:null}
   {card.notes.map(n=><Banner key={n} tone="info" text={n}/>)}
+  {card.read&&!messages&&onRead?<Button title={card.read} variant="outline" disabled={busy} onPress={onRead}/>:null}
+  {messages?<Messages view={messages}/>:null}
   {card.choices.length>0&&<View style={s.gap}>{card.choices.map(ch=>
    <Button key={ch.id} title={ch.label} variant={variantOf(ch)} disabled={busy} onPress={()=>onChoice(ch.id)}/>)}</View>}
  </View>;
@@ -63,11 +77,16 @@ export function ApprovalPanel({view,busy,error,onApprove,onBack}){
 // mode: card (status or entry) → form → approve(request). api: create/approve/cancel (AppShell).
 export function BookingRequestBlock({list,activityId,item,day,api,onChanged}){
  const [mode,setMode]=useState({kind:'card'}),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [messages,setMessages]=useState(null);// {id,view}
  const block=brm.activityBooking(list,activityId);
  if(!block)return null;
  const run=async(fn,next)=>{
   setBusy(true);setError('');
   try{const r=await fn();setMode(next(r));onChanged?.()}catch(e){setError(brm.bookingError(e))}finally{setBusy(false)}
+ };
+ const read=id=>{
+  setBusy(true);setError('');
+  api.messages(id).then(m=>setMessages({id,view:brm.messagesView(m)})).catch(e=>setError(brm.bookingError(e))).finally(()=>setBusy(false));
  };
  const openForm=from=>{setError('');setMode({kind:'form',form:brm.initialForm({list,activityId,item,day,from})})};
  const submit=()=>{
@@ -88,7 +107,7 @@ export function BookingRequestBlock({list,activityId,item,day,api,onChanged}){
  else if(mode.kind==='approve')body=<ApprovalPanel view={brm.approvalView(mode.request)} busy={busy} error={error}
   onApprove={()=>run(()=>api.approve(mode.request.id,mode.request.revision),()=>({kind:'card'}))}
   onBack={()=>setMode({kind:'form',form:mode.form??brm.initialForm({list,activityId,item,day,from:mode.request})})}/>;
- else if(block.state==='request')body=<><RequestCard card={block.card} busy={busy} onChoice={choose}/>{error?<Banner tone="danger" text={error}/>:null}</>;
+ else if(block.state==='request')body=<><RequestCard card={block.card} busy={busy} onChoice={choose} messages={messages?.id===block.card.id?messages.view:null} onRead={api.messages?()=>read(block.card.id):null}/>{error?<Banner tone="danger" text={error}/>:null}</>;
  else body=<View style={s.gap}><Txt weight="bold">{block.title}</Txt><Txt style={s.caption}>{block.note}</Txt>
   <Button title={block.title} variant="outline" onPress={()=>openForm(null)}/></View>;
  return <Card style={s.gap}>{body}{list.note?<Txt style={s.caption}>{list.note}</Txt>:null}</Card>;
@@ -102,5 +121,7 @@ const s=StyleSheet.create({
  value:{flexShrink:1,textAlign:'left'},
  caption:{color:c.muted,fontSize:size.sm},
  promise:{fontSize:size.sm},
+ message:{gap:6,padding:12,borderRadius:10,backgroundColor:c.bg},
+ mail:{fontSize:size.sm,lineHeight:22},ltr:{writingDirection:'ltr',textAlign:'left'},rtl:{writingDirection:'rtl',textAlign:'right'},
  input:{minHeight:44,borderWidth:1,borderColor:c.border,borderRadius:10,paddingHorizontal:12,textAlign:'right',backgroundColor:c.surface,fontSize:size.md},
 });

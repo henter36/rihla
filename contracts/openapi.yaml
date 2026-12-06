@@ -3365,6 +3365,38 @@ paths:
                 $ref: "#/components/schemas/BookingRequestView"
         "409":
           description: "تغيّرت الرحلة أو الطلب، أو الحالة لا تسمح؛ أعد القراءة"
+  "/trips/{tripId}/booking-requests/{requestId}/messages":
+    get:
+      tags:
+        - "traveler"
+      summary: "نص الرسالة المرسلة وردود المكان كما وصلت، ليقرأها المسافر قبل قراره"
+      operationId: "readBookingRequestMessages"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/booking-request-messages.json"
+      x-notes: "قرار المالك #196: يُحتفظ بنص البريد (مشفّرًا، للمالك فقط، في التصدير والحذف). نص عادي بلا HTML ولا مرفقات ولا روابط فعّالة. بيانات غير موثوقة: الحالة تُقرأ من الحقول المعتمدة لا من النص."
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "requestId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/BookingRequestMessages"
+        "404":
+          description: "طلب غير موجود"
   "/trips/{tripId}/wishlist":
     get:
       tags:
@@ -4104,3 +4136,5 @@ components:
     BookingRequestCreate: {"type":"object","required":["activityId","tripRevision","date","minute","windowStart","windowEnd","party","maxPrice","basedOnRequestId"],"additionalProperties":false,"properties":{"activityId":{"type":"string","minLength":1,"maxLength":200},"tripRevision":{"type":"integer","minimum":1},"date":{"type":"string","format":"date"},"minute":{"type":"integer","minimum":0,"maximum":1439},"windowStart":{"type":"integer","minimum":0,"maximum":1439},"windowEnd":{"type":"integer","minimum":0,"maximum":1439},"party":{"type":"integer","minimum":1,"maximum":100},"maxPrice":{"$ref":"#/components/schemas/BookingMoney"},"basedOnRequestId":{"type":["string","null"]}}}
     BookingRequestApprove: {"type":"object","required":["expectedRevision","confirm"],"additionalProperties":false,"properties":{"expectedRevision":{"type":"integer","minimum":1},"confirm":{"const":true}}}
     BookingRequestCancel: {"type":"object","required":["expectedRevision"],"additionalProperties":false,"properties":{"expectedRevision":{"type":"integer","minimum":1}}}
+    BookingRequestMessage: {"type":"object","required":["id","direction","at","subject","text","language"],"additionalProperties":false,"properties":{"id":{"type":"string"},"direction":{"enum":["sent","received"]},"at":{"type":"string","format":"date-time"},"subject":{"type":["string","null"],"maxLength":300},"text":{"type":"string","maxLength":24000},"language":{"type":["string","null"]}}}
+    BookingRequestMessages: {"type":"object","required":["requestId","items"],"additionalProperties":false,"properties":{"requestId":{"type":"string"},"items":{"type":"array","items":{"$ref":"#/components/schemas/BookingRequestMessage"}}}}
