@@ -33,3 +33,14 @@ test('supplementary activity IDs are accepted only when identity exactly matches
  const other=parseReview(report([line.replace('Market','Other')]),[c],input);
  assert.equal(other.findings.length,0);
 });
+
+test('exact reviewed dates resolve an unknown permanent place without inventing recurring hours',()=>{
+ const c={...card,kind:'place',calendar:{...card.calendar,type:'unknown',eligibleDates:[],openingStart:null,openingEnd:null}};
+ const observations=parseReview(report([line('2027-01-02','OPEN 10:00–12:00')]),[c],input).findings;
+ const result=applyReview([c],observations);assert.equal(result.reviewed[0].calendar.type,'unknown');assert.equal(result.reviewed[0].sourceReview.independentOrganizerConfirmation,false);
+ assert.equal(result.planningCards[0].calendar.type,'range');assert.deepEqual(result.planningCards[0].calendar.dateWindows,{'2027-01-02':{start:'10:00',end:'12:00'}});
+ assert.equal(applyReview([{...c,kind:'event'}],observations).planningCards.length,0);
+ assert.equal(applyReview([c],[]).planningCards.length,0);
+ const closed=parseReview(report([line('2027-01-02','CLOSED')]),[c],input).findings;
+ assert.equal(applyReview([c],[...observations,...closed]).planningCards.length,0);
+});

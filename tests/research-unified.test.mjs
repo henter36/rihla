@@ -67,3 +67,10 @@ test('real HTML extraction through reconciliation preserves conflicting permit a
  const r=reconcileEvidence(saved,inspection);const activity=r.activities[0];
  assert.equal(inspection.sourceRequests,1);assert.ok(activity.issues.includes('ACCESS_PERMISSION_REVIEW_REQUIRED'));assert.ok(activity.issues.includes('DIRECT_FIELD_CONFLICT'));assert.ok(activity.sourceReview.excludedDates.includes('2027-01-02'));assert.equal(r.summary.scheduled,0);assert.deepEqual(r.alternatives,[]);
 });
+
+test('exact reviewed window resolves a place with unknown original hours through actual reconciliation',()=>{
+ const c={...card,kind:'place',calendar:{...card.calendar,type:'unknown',eligibleDates:[],openingStart:null,openingEnd:null}};
+ const r=reconcileEvidence(...fixture({c,findings:[open],context:'Mercat de les flors\nLloc: Rambla de la Llibertat\nAccess: public access'}));
+ assert.equal(r.summary.scheduled,1);assert.equal(r.summary.confirmed,0);assert.deepEqual(r.activities[0].planningWindows,{'2027-01-02':{start:'09:00',end:'14:00'}});assert.equal(r.activities[0].canApprove,false);
+ const blocked=reconcileEvidence(...fixture({c,findings:[open],context:'Mercat de les flors\nLloc: Rambla de la Llibertat\nAccess: public access\nClosure dates: 2027-01-02'}));assert.equal(blocked.summary.scheduled,0);
+});

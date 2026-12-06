@@ -41,3 +41,13 @@ test('fixed sessions and legacy unmarked blocks preserve event treatment',()=>{
  const fixed=localPlace('1) Forest concert — North valley — PLACE: FIXED 2027-01-02 10:00–11:00');assert.equal(fixed.kind,'event');assert.equal(fixed.calendar.type,'fixed');
  const legacy=localPlace('1) Forest park — North valley — UNKNOWN\nالمدة: 45 دقيقة');assert.equal(legacy.kind,'event');
 });
+
+test('citation text cannot turn a permanent place without hours into a dated session',()=>{
+ const c=localPlace('1) Forest park — North valley — PLACE: UNKNOWN ([source 09:00–14:00](https://example.org/2027-01-02))\nالمدة: 45 دقيقة');
+ assert.equal(c.kind,'place');assert.equal(c.calendar.type,'unknown');assert.equal(c.calendar.openingStart,null);
+});
+test('citation scanning accepts long whitespace and ignores incomplete markers without backtracking',()=>{
+ const c=extractLocal([{id:'e1',excerpt:'1) Forest park — North valley — PLACE: UNKNOWN'+' '.repeat(10000)+'([source 09:00–14:00](https://example.org/)'}]).activities[0];
+ assert.equal(c.kind,'place');assert.equal(c.start,null);
+ const incomplete=extractLocal([{id:'e1',excerpt:'1) Forest park — North valley — PLACE: UNKNOWN'+' (['.repeat(10000)}]).activities[0];assert.equal(incomplete.kind,'place');assert.equal(incomplete.start,null);
+});

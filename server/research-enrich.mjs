@@ -55,9 +55,12 @@ export function applyReview(cards,findings){
    const w=windows[c.date];if(!allowed.includes(c.date)||!w||w.start!==c.start||w.end!==c.end)continue;
    planningCards.push({...c,calendar:{...original,eligibleDates:allowed,excludedDates,exceptionCheckPending:false,warnings:[]}});continue;
   }
-  if(!['range','weekly','daily'].includes(original.type))continue;
+  // A permanent place with no general opening pattern may acquire exact
+  // reviewed date windows. Do not infer recurrence or change the original.
+  const type=original.type==='unknown'&&c.kind==='place'?'range':original.type;
+  if(!['range','weekly','daily'].includes(type))continue;
   const first=windows[allowed[0]];
-  planningCards.push({...c,calendar:{...original,eligibleDates:allowed,excludedDates,openingStart:first.start,openingEnd:first.end,dateWindows:Object.fromEntries(allowed.map(d=>[d,windows[d]])),exceptionCheckPending:false,warnings:[]}});
+  planningCards.push({...c,calendar:{...original,type,eligibleDates:allowed,excludedDates,openingStart:first.start,openingEnd:first.end,dateWindows:Object.fromEntries(allowed.map(d=>[d,windows[d]])),exceptionCheckPending:false,warnings:[]}});
  }
  return {reviewed,planningCards};
 }
