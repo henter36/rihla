@@ -15,7 +15,7 @@ export function savedSelections(template,confirmed){
 }
 function groupedEndpoints(leg,reused){
  const byId=new Map();
- for(const row of reused.filter(row=>row.dayId===leg.dayId&&[leg.fromItemId,leg.toItemId].includes(row.stopId))){
+ for(const row of reused.filter(row=>(row.dependentDayId??row.dayId)===leg.dayId&&[leg.fromItemId,leg.toItemId].includes(row.dependentStopId??row.stopId))){
   if(!byId.has(row.placeId)){byId.set(row.placeId,[])}
   byId.get(row.placeId).push(row);
  }
@@ -29,10 +29,10 @@ function removeObsoleteRows(rows,{forget,current,leg}){
  const issues=[];
  for(const row of rows){
   if(forget(current.id,current.revision,row)){
-   issues.push({dayId:leg.dayId,transitionId:leg.transitionId,stopId:row.stopId,code:'ROUTE_SAVED_PLACE_OBSOLETE'});
+   issues.push({dayId:leg.dayId,transitionId:leg.transitionId,stopId:row.dependentStopId??row.stopId,code:'ROUTE_SAVED_PLACE_OBSOLETE'});
   }
  }
- return issues;
+ return [...new Map(issues.map(issue=>[JSON.stringify([issue.dayId,issue.transitionId,issue.stopId]),issue])).values()];
 }
 export async function diagnoseObsoletePlace({code,leg,reused,diagnostic,forget,current,env,fetcher,remaining,isLive}){
  const issues=[];

@@ -103,6 +103,17 @@ function preview(model, body) {
 
 // saved: {'dayId|stopId': {placeId, at}} from earlier approved reviews (#127); IDs only, keyed by stop, never by name.
 // affected: like the server since #133, only the days the change touches are reviewed.
+// Mirrors #178: the affected day's boundary stop inherits the saved overnight of an unaffected neighbor.
+function requiredFor(next, d, stopId, saved, affected) {
+  if (!affected) return {};
+  const i = next.days.findIndex(x => x.id === d.id);
+  const nb = stopId === '$start' ? next.days[i - 1] : next.days[i + 1];
+  if (!nb || affected.includes(nb.id)) return {};
+  const k = saved[`${nb.id}|${stopId === '$start' ? '$end' : '$start'}`];
+  const same = stopId === '$start' ? nb.endPlace === d.startPlace : nb.startPlace === d.endPlace;
+  return k?.placeId && same ? {requiredPlaceId: k.placeId, requiredSavedAt: k.at} : {};
+}
+
 function template(next, tripId, saved = {}, affected = null) {
   return {
     tripId, baseRevision: next.revision, fingerprint: `preview-${next.revision}`, canApprove: false,
@@ -110,16 +121,30 @@ function template(next, tripId, saved = {}, affected = null) {
       dayId: d.id, date: d.date, zone: d.zone,
       stops: [{id: '$start', label: d.startPlace}, ...d.items.filter(isStop).map(i => ({id: i.id, label: i.place})), {id: '$end', label: d.endPlace}].map(s => {
         const k = saved[`${d.id}|${s.id}`];
-        return {...s, placeId: '', confirmed: false, savedPlaceId: k?.placeId ?? null, savedAt: k?.at ?? null};
+        return {...s, placeId: '', confirmed: false, savedPlaceId: k?.placeId ?? null, savedAt: k?.at ?? null, ...(s.id.startsWith('$') ? requiredFor(next, d, s.id, saved, affected) : {})};
       }),
       legs: d.items.filter(i => i.kind === 'transition').map(t => ({transitionId: t.id, from: t.fromItemId, to: t.toItemId, departure: t.earliestDeparture, deadline: t.arrivalDeadline, mode: 'walk'})),
     })),
   };
 }
 
+const previewId = label => 'preview-' + encodeURIComponent(label).replaceAll('%', '').slice(0, 60);
+
+// A real trip reaches editing already approved, so its stops carry saved place IDs (#138/#163).
+// The preview starts the same way: every existing stop is «مؤكد سابقًا»; only new stops ask.
+function seedSaved(model, at = '2026-12-01T09:00:00.000Z') {
+  const out = {};
+  for (const d of model.days) {
+    out[`${d.id}|$start`] = {placeId: previewId(d.startPlace), at};
+    out[`${d.id}|$end`] = {placeId: previewId(d.endPlace), at};
+    for (const i of d.items.filter(isStop)) out[`${d.id}|${i.id}`] = {placeId: previewId(i.place), at};
+  }
+  return out;
+}
+
 function places(query, now = new Date()) {
   const label = String(query?.query ?? '').split(' — ')[0].trim();
-  return {status: 'place_candidates', source: 'Google Maps', retrievedAt: now.toISOString(), places: [{placeId: 'preview-' + encodeURIComponent(label).replaceAll('%', '').slice(0, 60), name: `${label} (مثال للمعاينة)`, address: 'عنوان تجريبي — ليس مكانًا حقيقيًا', mapUrl: null}], note: 'نتائج مرشحة؛ يلزم اختيار الموقع المطابق.'};
+  return {status: 'place_candidates', source: 'Google Maps', retrievedAt: now.toISOString(), places: [{placeId: previewId(label), name: `${label} (مثال للمعاينة)`, address: 'عنوان تجريبي — ليس مكانًا حقيقيًا', mapUrl: null}], note: 'نتائج مرشحة؛ يلزم اختيار الموقع المطابق.'};
 }
 
 function review(selection, tpl) {
@@ -162,4 +187,34 @@ function placementOptions(model, candidate) {
     infeasible: options.length ? null : {code: 'NO_FREE_GAP', text: `لا وقت فارغ يتسع ${duration} دقيقة في أيام الرحلة`}};
 }
 
-module.exports = {preview, apply, template, places, review, remember, placementOptions, NOTE};
+// Preview «رحلة جديدة» (#34): a draft shaped like ItineraryDraft, built by cycling the sample days
+// over the requested dates with fresh ids, at the traveler's base. Clearly sample content.
+function generatedDraft(input, sample, now = new Date()) {
+  const DAY = 86400000, n = Math.round((Date.parse(input.endDate) - Date.parse(input.startDate)) / DAY) + 1;
+  const base = input.planning.basePlace, startLabel = sample.days[0].startPlace;
+  const days = Array.from({length: n}, (_, i) => {
+    const src = sample.days[i % sample.days.length], tag = `g${i + 1}`;
+    const re = id => (id.startsWith('$') ? id : `${tag}:${id}`);
+    const items = src.items.map(it => it.kind === 'transition'
+      ? {...clone(it), id: re(it.id), fromItemId: re(it.fromItemId), toItemId: re(it.toItemId), from: it.from === startLabel ? base : it.from, to: it.to === startLabel ? base : it.to}
+      : {...clone(it), id: re(it.id), activityId: `${it.activityId}-${tag}`, place: it.place === startLabel ? base : it.place, bookingId: null, serviceId: null, fixed: false, protected: false, completed: false, provenance: null});
+    return {...clone(src), id: tag, date: new Date(Date.parse(input.startDate) + i * DAY).toISOString().slice(0, 10), zone: input.planning.zone, startPlace: base, endPlace: base, mode: input.planning.mode, items};
+  });
+  const model = {...clone(sample), revision: 1, days, bookings: [], sources: [], candidates: [], legacyRoutes: []};
+  const trip = {id: sample.id, revision: 1, destination: input.destination, routes: [], days: days.map(d => ({id: d.id, date: d.date, zone: d.zone, startPlace: d.startPlace, endPlace: d.endPlace, start: d.start, end: d.end, mode: d.mode,
+    activities: d.items.filter(isStop).map(it => ({id: it.activityId, title: it.title, place: it.place, start: it.start, duration: it.duration, ...(Number.isInteger(it.earliest) ? {earliest: it.earliest, latest: it.latest} : {}), fixed: false}))}))};
+  const count = d => d.items.filter(isStop).length;
+  return {
+    status: 'itinerary_draft', requestId: input.requestId, expiresAt: new Date(now.getTime() + 30 * 60000).toISOString(), trip, model,
+    daySummaries: days.map(d => ({dayId: d.id, date: d.date, activityCount: count(d), empty: count(d) === 0, timeline: []})),
+    issues: [], withheld: [],
+    geography: {knownActivityCount: 0, totalActivityCount: days.reduce((a, d) => a + count(d), 0), knownPairCount: 0, knownActivityChainMeters: null, includesBaseOrActualRoute: false, kind: 'published_points_straight_line_hint'},
+    coverage: {totalDays: n, daysWithActivities: days.filter(d => count(d) > 0).length, scheduledActivities: days.reduce((a, d) => a + count(d), 0)},
+    cost: {admission: null, transport: null, total: null, currency: null, status: 'unknown_requires_current_evidence'},
+    routeReviewAvailable: true, canApprove: false, bookingExecuted: false,
+    note: 'معاينة: أنشطة إسطنبول التجريبية مكررة على تواريخك؛ التوليد الحقيقي يبحث لوجهتك.',
+    researchBudget: {providerRequests: 0, toolCalls: 0, outputTokens: 0, sourceRequests: 0, notFinancialCap: true},
+  };
+}
+
+module.exports = {preview, apply, template, places, review, remember, placementOptions, NOTE, seedSaved, generatedDraft};

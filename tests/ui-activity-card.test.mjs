@@ -63,6 +63,22 @@ test('card: confirmed place opens maps by ID; summary, address and user-added no
   assert.equal(v.sourcesNote, 'أضفته بنفسك؛ لا يوجد مصدر مرتبط.');
 });
 
+test('summary is attributed as a source excerpt in the publisher language (#165)', () => {
+  const m = JSON.parse(JSON.stringify(model));
+  const it = m.days[2].items.find(i => i.title === 'البازار الكبير');
+  const id = 'source:' + 'a'.repeat(64);
+  Object.assign(it, {summary: {text: 'Mercat cobert del segle XV.', sourceId: id}});
+  m.sources = [...(m.sources ?? []), {id, activityId: it.activityId, url: 'https://www.example.org/agenda', retrievedAt: '2026-12-01T09:00:00.000Z', status: 'source_observation_unconfirmed'}];
+  const v = am.activityView({model: m, dayId: 'd3', itemId: it.id, offers: null});
+  assert.match(v.summarySource, /^مقتطف من example\.org · .+، بلغة المصدر\.$/);
+  Object.assign(it, {summary: {text: 'x', sourceId: 'missing'}});
+  assert.equal(am.activityView({model: m, dayId: 'd3', itemId: it.id, offers: null}).summarySource, 'مقتطف من مصدر الفعالية، بلغة المصدر.');
+  Object.assign(it, {summary: {text: 'x', sourceId: null}});
+  assert.equal(am.activityView({model: m, dayId: 'd3', itemId: it.id, offers: null}).summarySource, null);
+  delete it.summary;
+  assert.equal(am.activityView({model: m, dayId: 'd3', itemId: it.id, offers: null}).summarySource, null);
+});
+
 test('day: a leg between two stops with the same name is a quiet note, not a warning', () => {
   const dm = require('../mobile/ui/day-model.cjs');
   const v = dm.dayProgramView({model, dayId: 'd1', today: '2026-12-04'});

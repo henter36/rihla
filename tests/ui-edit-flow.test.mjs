@@ -182,3 +182,65 @@ test('obsolete saved place (#127/#145): named, cleared from selection, chosen ag
   assert.deepEqual([v.days[0].stops[0].chosen, v.days[0].stops[0].saved, v.ready], [null, false, false]);
   assert.equal(em.dropObsolete(route, []), route);
 });
+
+test('required overnight place (#175/#178): pre-selected, locked with a note, wins over own saved ID, cleared when obsolete', () => {
+  const tpl = ex('edit-route-template');
+  tpl.days[0].stops[0] = {...tpl.days[0].stops[0], savedPlaceId: 'own-old', savedAt: '2026-11-01T10:00:00Z', requiredPlaceId: 'neighbor-hotel', requiredSavedAt: '2026-11-02T10:00:00Z'};
+  assertSchema('RouteReviewTemplate', tpl);
+  const route = {proposalId: 'p', template: tpl, selection: em.routeSelection(tpl), chosen: {}};
+  const stop = route.selection.days[0].stops[0];
+  assert.deepEqual(stop, {id: '$start', label: stop.label, placeId: 'neighbor-hotel', confirmed: true});// no template metadata is posted
+  const st = em.routeView(route.template, route.selection, route.chosen).days[0].stops[0];
+  assert.deepEqual([st.chosen, st.locked, st.saved], ['نفس مبيت الليلة السابقة', true, false]);
+  assert.match(st.note, /اليوم المجاور الذي لم يتغير/);
+  assert.equal(st.reuse, null);
+  const next = em.dropObsolete(route, [{dayId: tpl.days[0].dayId, stopId: '$start'}]);
+  assert.equal(next.template.days[0].stops[0].requiredPlaceId, undefined);
+  const after = em.routeView(next.template, next.selection, next.chosen).days[0].stops[0];
+  assert.deepEqual([after.chosen, after.locked], [null, false]);
+});
+
+test('preview mock mirrors the required overnight hint only from an unaffected neighbor', () => {
+  const model = JSON.parse(read('contracts/examples/current/trip-model.json'));
+  const [d1, d2] = model.days;
+  const saved = {[`${d1.id}|$end`]: {placeId: 'hotel-1', at: '2026-11-02T10:00:00Z'}};
+  const t = pe.template(model, 'trip-ist', saved, [d2.id]);
+  assertSchema('RouteReviewTemplate', t);
+  const start = t.days[0].stops[0];
+  assert.equal(start.requiredPlaceId, 'hotel-1');
+  assert.equal(pe.template(model, 'trip-ist', saved, [d1.id, d2.id]).days[1].stops[0].requiredPlaceId, undefined);
+});
+
+test('route and review titles use the trip day number when only later days are affected', () => {
+  const model = JSON.parse(read('contracts/examples/current/trip-model.json'));
+  const t = pe.template(model, 'trip-ist', {}, [model.days[1].id]);
+  const v = em.routeView(t, em.routeSelection(t), {}, model);
+  assert.match(v.days[0].title, /^اليوم 2 · /);
+  assert.match(em.routeView(t, em.routeSelection(t), {}).days[0].title, /^اليوم 1 · /);// legacy callers without a model
+});
+
+test('lighter review: an approved trip asks only for the new stop; modes summarised; hint counts what is missing', () => {
+  const model = JSON.parse(read('contracts/examples/current/trip-model.json'));
+  const saved = pe.seedSaved(model);
+  const day = model.days[1];
+  const add = pe.preview(model, {kind: 'add', baseRevision: model.revision, dayId: day.id, title: 'عرض', place: 'الساحة', duration: 30});
+  const next = pe.apply(model, add.change, add.add);
+  const t = pe.template(next, 'trip-ist', saved, [day.id]);
+  const v = em.routeView(t, em.routeSelection(t), {}, next);
+  const open = v.days[0].stops.filter(s => !s.chosen);
+  assert.deepEqual(open.map(s => s.label), ['الساحة']);
+  assert.equal(v.missing, 1);
+  assert.match(v.hint, /^حدد مكان المحطة الجديدة فقط/);
+  assert.match(v.days[0].modeSummary, /^مشي \(\d+\)$/);
+  const removeT = pe.template(model, 'trip-ist', saved, [day.id]);
+  const rv = em.routeView(removeT, em.routeSelection(removeT), {}, model);
+  assert.equal(rv.missing, 0);
+  assert.match(rv.hint, /كل المحطات مؤكدة من قبل/);
+});
+
+test('day screen has one add entry that opens the composer with place search; no fixed sample candidate', () => {
+  const day = read('mobile/ui/screens/DayScreen.js'), shell = read('mobile/ui/AppShell.js');
+  assert.ok(!day.includes('أو أضف نشاطًا تعرفه بنفسك'));
+  assert.ok(shell.includes('onAdd={addOwn}'));
+  assert.ok(!shell.includes('sampleCandidate') && !read('mobile/ui/contract-mock.js').includes('PREVIEW_CANDIDATE'));
+});
