@@ -1,4 +1,5 @@
 import {preferencesAccess} from './traveler-preferences.mjs';
+import {initializeWishlists,wishlistAccess} from './wishlist.mjs';
 import {initializeConfirmedPlaces,confirmedPlacesAccess} from './confirmed-places.mjs';
 import {confirmedPlaceView} from './confirmed-place-view.mjs';
 import {collectActivityCardEvidence,pruneActivityCardEvidence} from './activity-card-evidence.mjs';
@@ -38,6 +39,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
     CREATE TRIGGER IF NOT EXISTS owned_trip_owner_immutable BEFORE UPDATE OF owner_id ON owned_trips
       WHEN NEW.owner_id<>OLD.owner_id BEGIN SELECT RAISE(ABORT,'owner immutable'); END;
    `);
+   initializeWishlists(db,true);
    initializePrivacyRequests(db);
    initializePrivacyExports(db);
    initializeConfirmedPlaces(db);
@@ -70,17 +72,20 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
  };
  const insert=record=>db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)').run(record.trip.id,ownerId,record.trip.revision,JSON.stringify(record));
  const preferences=preferencesAccess(db,ownerId,true);
+ const wishlists=wishlistAccess(db,ownerId,{owned:true,clock});
  const places=confirmedPlacesAccess(db,ownerId,{clock});
  const readModel=record=>confirmedPlaceView(projectTrip(record),places.list(record.trip));
  const requests=privacyRequestsAccess(db,ownerId,{clock});
  const snapshot=()=>{
   const trips=db.prepare('SELECT id FROM owned_trips WHERE owner_id=? ORDER BY id').all(ownerId).map(row=>getRecord(row.id));
   const confirmedPlaces=trips.flatMap(record=>places.list(record.trip).map(row=>({tripId:record.trip.id,...row})));
-  return {version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces};
+  const lists=trips.map(record=>wishlists.readWishlist(record.trip.id)).filter(list=>list.revision>0);
+  return {version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces,...(lists.length?{wishlists:lists}:{})};
  };
  const exports=privacyExportsAccess(db,ownerId,{clock,requests,snapshot});
  return Object.freeze({
   ...preferences,
+  ...wishlists,
   listConfirmedPlaces:id=>{const record=getRecord(id);return record?places.list(record.trip):[]},
   forgetObsoleteConfirmedPlace:(id,revision,expected)=>places.forgetObsolete(id,revision,expected),
   // Internal, owner-scoped snapshot, not a complete account export.
