@@ -39,7 +39,7 @@ function checkedBinding(e,b,key,replyDomain){
  if(mailbox(e.sender)!==mailbox(b.expectedSender)||!msgId(b.outboundRfcMessageId)||e.inReplyTo!==b.outboundRfcMessageId){throw fail('BOOKING_REPLY_THREAD_MISMATCH',403)}
  return b;
 }
-function route(e,b,request,now){
+function route(e,b,request,now,key){
  if(!request||request.id!==b.requestId||request.authorization?.terms?.recipientId!==b.recipientId){throw fail('BOOKING_REPLY_REQUEST_MISMATCH',409)}
  if(!['awaiting_reply','delivery_unknown','confirmed','declined','needs_action'].includes(request.status)){throw fail('BOOKING_REPLY_REQUEST_NOT_READY',409)}
  if(!['provider_structured','human_reviewed'].includes(e.evidence)||e.facts===null){
@@ -47,7 +47,7 @@ function route(e,b,request,now){
  }
  const keys=['serviceId','date','zone','minute','party','price','outcome','requiresPayment','extraDataRequested'];
  if(!exact(e.facts,keys)){return {status:'review_required',requestId:b.requestId,messageId:e.messageId,reason:'incomplete_reply_facts'}}
- const reply={messageId:e.messageId,requestId:b.requestId,recipientId:b.recipientId,...e.facts};
+ const reply={messageId:createHmac('sha256',key).update(JSON.stringify(['rihla-reply-message-v1',b.ownerId,b.requestId,e.messageId])).digest('hex'),requestId:b.requestId,recipientId:b.recipientId,...e.facts};
  const input={expectedRevision:request.revision,reply,sourceVerified:true,threadMatched:true};
  let next;
  try{next=recordBookingReply(request,input,{now})}
@@ -66,13 +66,13 @@ export function createBookingReplyIntake({signingKey,replyKey,replyDomain,lookup
    if(!Number.isSafeInteger(now)||!Number.isSafeInteger(timestamp)||timestamp<0||Math.abs(now-timestamp)>MAX_AGE||typeof provided!=='string'||!/^[a-f0-9]{64}$/.test(provided)){throw fail('BOOKING_REPLY_SIGNATURE_INVALID',401)}
    if(!timingSafeEqual(signature(auth,timestamp,raw),Buffer.from(provided,'hex'))){throw fail('BOOKING_REPLY_SIGNATURE_INVALID',401)}
    const e=decode(raw),b=checkedBinding(e,lookupBinding(e.recipient),key,replyDomain);
-   const result=route(e,b,loadRequest(b.ownerId,b.requestId),now);
+   const result=route(e,b,loadRequest(b.ownerId,b.requestId),now,key);
    if(result.status==='review_required'){return result}
    if(result.status==='duplicate'){return {status:'duplicate',requestId:b.requestId}}
    // Must be a synchronous durable CAS transaction scoped to this owner;
    // errors propagate; do not mark the event successful on failed write.
    const saved=applyReply(b.ownerId,b.requestId,result.input);
-   if(!saved||saved.id!==b.requestId||saved.reply?.messageId!==e.messageId){throw fail('BOOKING_REPLY_SAVE_FAILED',500)}
+   if(!saved||saved.id!==b.requestId||saved.reply?.messageId!==result.input.reply.messageId){throw fail('BOOKING_REPLY_SAVE_FAILED',500)}
    return {status:'applied',requestId:b.requestId,requestStatus:saved.status};
   },
   close(){closed=true;auth.fill(0);key.fill(0)}

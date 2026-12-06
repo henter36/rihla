@@ -25,13 +25,14 @@ function setup(t,overrides={}){
  let request=ready(),writes=0,reads=0;
  const intake=createBookingReplyIntake({signingKey:auth,replyKey:key,replyDomain,clock:()=>now,lookupBinding:()=>binding,loadRequest:(o,id)=>{assert.equal(o,ownerId);assert.equal(id,requestId);reads++;return request},applyReply:(o,id,input)=>{assert.equal(o,ownerId);assert.equal(id,requestId);writes++;request=recordBookingReply(request,input,{now});return request},...overrides});
  t.after(()=>intake.close());
- return {intake,writes:()=>writes,reads:()=>reads};
+ return {intake,writes:()=>writes,reads:()=>reads,request:()=>request};
 }
 test('signed verified structured reply updates exact owner request and replay is idempotent',t=>{
  const f=setup(t);
  assert.deepEqual(f.intake.receive(...signed()),{status:'applied',requestId,requestStatus:'confirmed'});
  assert.deepEqual(f.intake.receive(...signed()),{status:'duplicate',requestId});
  assert.equal(f.writes(),1);
+ assert.match(f.request().reply.messageId,/^[a-f0-9]{64}$/);
 });
 test('invalid signature, stale signature and spoofed sender or wrong thread never write',t=>{
  const f=setup(t),[raw,headers]=signed();
