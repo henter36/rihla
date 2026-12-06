@@ -51,6 +51,7 @@ function activityView({model,dayId,itemId,offers}){
   maps:mapsLink(item),
   summary:item.summary?.text??null,
   summaryNote:item.summary?.text?null:'لا نبذة متحقق منها بعد عن هذا النشاط.',
+  summarySource:excerptSource(item.summary,model.sources),
   facts:[
    {label:'في برنامجك',value:`اليوم ${dayIndex+1} · ${f.dayDate(day.date)}`},
    {label:'الوقت',value:`${f.clock(item.start)} – ${f.clock(Math.min(1440,item.start+item.duration))}`},
@@ -73,6 +74,14 @@ function mapsLink(item){
  const q=encodeURIComponent(item.place??item.title);
  if(item.placeId)return {label:'افتح في الخرائط',url:`https://www.google.com/maps/search/?api=1&query=${q}&query_place_id=${encodeURIComponent(item.placeId)}`,note:null};
  return {label:'ابحث عنه في الخرائط',url:`https://www.google.com/maps/search/?api=1&query=${q}`,note:'بحث بالاسم؛ تأكد أنه المكان الصحيح قبل الذهاب.'};
+}
+
+// #157/#165: the summary is a short excerpt in the publisher's language, not text the app wrote.
+function excerptSource(summary,all){
+ if(!summary?.text||!summary.sourceId)return null;// no source id: nothing to attribute (preview samples)
+ const src=(all??[]).find(s=>s.id===summary.sourceId);
+ const site=src?host(src.url):null;
+ return site?`مقتطف من ${site}${src.retrievedAt?` · ${when(src.retrievedAt)}`:''}، بلغة المصدر.`:'مقتطف من مصدر الفعالية، بلغة المصدر.';
 }
 
 function sourcesNote(item,sources){

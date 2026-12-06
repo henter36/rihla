@@ -85,3 +85,32 @@ test('past completed day does not prevent review of a future unaffected-boundary
  const active=proposal(current,['d1']);
  assert.throws(()=>routeReviewTemplate(current,active),{code:'ACTIVE_DAY_REPLAN_REQUIRED'});
 });
+
+test('an untouched neighboring overnight ID constrains review without adding days or requests',async t=>{
+ const store=openOwnedStore(':memory:',{ownerId:'owner_A',clock:()=>now});t.after(()=>store.close());
+ const initial=trip();store.create(initial);
+ const rows=[{dayId:'d1',stopId:'$end',label:'Base',placeId:'Base'},{dayId:'d3',stopId:'$start',label:'Base',placeId:'Base'}];
+ assert.equal(store.saveRouteReviewed({...initial,revision:2},1,choices(initial),'seed',['d1','d3'],rows),true);
+ const current=store.get(initial.id),p=proposal(current,['d2'],next=>{next.days[1].activities=[]});
+ const calls=[],service=createRouteReviews({clock:()=>now,listConfirmedPlaces:store.listConfirmedPlaces,route:async input=>{calls.push(input);return walk}});
+ const s=selection(current,p);
+ assert.deepEqual(s.days.map(d=>d.dayId),['d2']);
+ for(const stopId of ['$start','$end']){
+  const wrong=structuredClone(s);wrong.days[0].stops.find(x=>x.id===stopId).placeId='DifferentHotel';
+  await assert.rejects(service.review(current,'p',p,wrong,{env:{}}),{code:'ROUTE_OVERNIGHT_BASE_MISMATCH'});
+ }
+ const point=structuredClone(s);const stop=point.days[0].stops[0];delete stop.placeId;stop.point={latitude:41,longitude:2};
+ await assert.rejects(service.review(current,'p',p,point,{env:{}}),{code:'ROUTE_OVERNIGHT_BASE_MISMATCH'});
+ assert.equal(calls.length,0);
+ const reviewed=await service.review(current,'p',p,s,{env:{}});
+ assert.equal(reviewed.canApprove,true);assert.equal(reviewed.requests,0);
+ const saved=store.listConfirmedPlaces(current.id).find(x=>x.dayId==='d1');
+ assert.equal(store.forgetObsoleteConfirmedPlace(current.id,current.revision,saved),true);
+ assert.throws(()=>service.approve(current,'p',p,reviewed.reviewId,store.saveRouteReviewed),{code:'ROUTE_PROPOSAL_STALE'});
+ assert.equal(store.get(current.id).revision,2);
+ const next=await service.review(current,'p',p,s,{env:{}});
+ service.approve(current,'p',p,next.reviewId,store.saveRouteReviewed);
+ assert.equal(store.get(current.id).revision,3);
+ assert.ok(store.listConfirmedPlaces(current.id).some(x=>x.dayId==='d3'&&x.placeId==='Base'));
+ assert.equal(calls.length,0);
+});

@@ -49,6 +49,15 @@ test('errors are Arabic and distinguish conflict, missing endpoint and offline',
   assert.equal(wm.wishlistError(new Error('x')), 'تعذر تحديث قائمة الرغبات.');
 });
 
+test('a full list (100, #164) says so and hides the add button', () => {
+  const full = {revision: 3, items: Array.from({length: wm.WISHLIST_LIMIT}, (_, i) => ({id: 'w' + i, title: 't' + i, place: 'p'}))};
+  assert.match(wm.wishlistError({status: 409}, full), /القائمة ممتلئة \(100 مكان\)/);
+  assert.match(wm.wishlistError({status: 409}, {items: []}), /حدّثناها/);
+  assert.equal(wm.canAdd(full, {title: 'جديد', place: 'هنا'}), false);
+  assert.equal(wm.canAdd({items: []}, {title: 'جديد', place: 'هنا'}), true);
+  assert.equal(wm.canAdd(null, {title: 'جديد', place: 'هنا'}), false);
+});
+
 test('UI wiring: day screen section, sheet fallback, shell uses revision and blocks offline', () => {
   const day = read('mobile/ui/screens/DayScreen.js');
   assert.match(day, /قائمة الرغبات/);
