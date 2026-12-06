@@ -1,4 +1,5 @@
 import {preferencesAccess} from './traveler-preferences.mjs';
+import {detectTripGaps} from './trip-gaps.mjs';
 import {initializeWishlists,wishlistAccess} from './wishlist.mjs';
 import {initializeBookingMailAliases,bookingMailAliasesAccess} from './booking-mail-aliases.mjs';
 import {initializeBookingInbox,bookingInboxAccess} from './booking-inbox.mjs';
@@ -134,6 +135,13 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
     if(confirmedPlaces!==undefined){places.replaceApproved(t,affected,confirmedPlaces)}
     db.exec('COMMIT');return true;
    }catch(e){db.exec('ROLLBACK');throw e}
+  },
+  // Internal owner-scoped read; the public gaps operation remains proposed.
+  getTripGaps:id=>{
+   const record=getRecord(id);
+   if(!record){return null}
+   const items=db.prepare('SELECT body FROM owned_booking_inbox WHERE owner_id=? AND trip_id=?').all(ownerId,id).map(row=>JSON.parse(row.body));
+   return detectTripGaps(record.trip,{items,now:clock()});
   },
   get:id=>getRecord(id)?.trip??null,
   getModel:id=>{const r=getRecord(id);return r?readModel(r):null},
