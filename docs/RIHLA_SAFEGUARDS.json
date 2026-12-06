@@ -1863,6 +1863,35 @@
         }
       ],
       "gap": "الإحداثيات المنشورة دليل مرشح لا نقطة ملاحة مؤكدة؛ إثبات السلطة وضوء النهار والإدراج دون ساعات يحتاج مزيدًا من التكامل."
+    },
+    {
+      "id": "research.generation-source-registry",
+      "area": "البحث والتخطيط",
+      "rule": "مسار التوليد يستخدم سجل المصادر القائم المهيأ من المشغل للوجهة المطابقة فقط؛ عدم التهيئة أو فساد الملف يعيد البحث العام مع بيان الحالة، ولا يوسع صلاحية جلب الصفحات أو يثبت سلطة المصدر.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/generation-source-registry.mjs",
+          "contains": "if(!isAbsolute(file))return empty('configuration_invalid')"
+        },
+        {
+          "file": "server/generation-source-registry.mjs",
+          "contains": "validateSourceRegistry(raw,destination)"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "state.sourceRegistry=configuration.registry"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "generationSourceNote(d.sourceRegistryStatus,d.sourceCoverage)"
+        }
+      ],
+      "gap": "يحتاج المشغل تهيئة ملف السجل للوجهة؛ دعم إدارة سجلات الوجهات من لوحة الإدارة وبيانات المصدر الحية غير متحقق بعد."
     }
   ]
 }

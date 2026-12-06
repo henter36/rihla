@@ -119,7 +119,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   const remaining=JOURNEY_BUDGET.sourceRequests-finalInspection.sourceRequests;
   if(targets.length&&Number.isSafeInteger(remaining)&&remaining>0){
    const extra=await stage('inspect_critical',()=>inspect(finalSaved,{hosts,maxPages:remaining,onlyUrls:targets.map(t=>t.url)}));
-   finalInspection={...finalInspection,pages:[...finalInspection.pages,...extra.pages],skipped:[...(finalInspection.skipped??[]),...(extra.skipped??[])],sourceRequests:finalInspection.sourceRequests+extra.sourceRequests};
+   finalInspection={...finalInspection,pages:[...finalInspection.pages,...extra.pages],skipped:[...(finalInspection.skipped??[]),...(extra.skipped??[])].filter(s=>!extra.pages.some(p=>p.url===s.url)),sourceRequests:finalInspection.sourceRequests+extra.sourceRequests};
    result=await stage('reconcile_critical',()=>reconcile(finalSaved,finalInspection));
    state.criticalInspection={status:'attempted',targetCount:targets.length,sourceRequests:extra.sourceRequests,unattemptedTargets:targets.filter(t=>!extra.pages.some(p=>p.url===t.url)).length};
   }else{
