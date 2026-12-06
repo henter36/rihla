@@ -116,3 +116,15 @@ test('kept emails (owner decision #196): read in their own direction; the text d
   assert.throws(() => p.get('/trips/trip-ist/booking-requests/nope/messages'), e => e.status === 404);
   assert.match(read('mobile/ui/AppShell.js'), /messages:id=>source\.get\(`\$\{base\}\/\$\{enc\(id\)\}\/messages`\)/);
 });
+
+test('editing terms from the approval screen closes the unsent draft first (one live draft)', () => {
+  const p = createBookingPreview(ex('booking-requests'), () => 2);
+  const body = {activityId: 'a-lunch', tripRevision: 2, date: '2026-12-20', minute: 720, windowStart: 690, windowEnd: 750, party: 2, maxPrice: {minor: 300000, currency: 'TRY'}, basedOnRequestId: null};
+  const draft = p.post('/trips/trip-ist/booking-requests', body);
+  assert.throws(() => p.post('/trips/trip-ist/booking-requests', {...body, minute: 780}), e => e.status === 409);
+  p.post(`/trips/trip-ist/booking-requests/${draft.id}/cancel`, {expectedRevision: draft.revision});
+  assert.equal(p.post('/trips/trip-ist/booking-requests', {...body, minute: 780}).status, 'draft');
+  const ui = read('mobile/ui/BookingRequest.js');
+  assert.match(ui, /onBack=\{\(\)=>editDraft\(mode\)\}/);
+  assert.match(ui, /api\.cancel\(m\.request\.id,m\.request\.revision\)/);
+});

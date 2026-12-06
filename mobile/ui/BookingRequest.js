@@ -89,6 +89,11 @@ export function BookingRequestBlock({list,activityId,item,day,api,onChanged}){
   api.messages(id).then(m=>setMessages({id,view:brm.messagesView(m)})).catch(e=>setError(brm.bookingError(e))).finally(()=>setBusy(false));
  };
  const openForm=from=>{setError('');setMode({kind:'form',form:brm.initialForm({list,activityId,item,day,from})})};
+ // «عدّل الشروط»: the unsent draft is closed first, so there is never a second live draft.
+ const editDraft=m=>{
+  const form=m.form??brm.initialForm({list,activityId,item,day,from:m.request});
+  return run(()=>api.cancel(m.request.id,m.request.revision),()=>({kind:'form',form}));
+ };
  const submit=()=>{
   const built=brm.buildCreate(mode.form,list.tripRevision);
   if(built.error){setError(built.error);return}
@@ -106,7 +111,7 @@ export function BookingRequestBlock({list,activityId,item,day,api,onChanged}){
  if(mode.kind==='form')body=<RequestForm form={mode.form} onChange={form=>{setError('');setMode(m=>({...m,form}))}} onSubmit={submit} onBack={()=>setMode({kind:'card'})} busy={busy} error={error}/>;
  else if(mode.kind==='approve')body=<ApprovalPanel view={brm.approvalView(mode.request)} busy={busy} error={error}
   onApprove={()=>run(()=>api.approve(mode.request.id,mode.request.revision),()=>({kind:'card'}))}
-  onBack={()=>setMode({kind:'form',form:mode.form??brm.initialForm({list,activityId,item,day,from:mode.request})})}/>;
+  onBack={()=>editDraft(mode)}/>;
  else if(block.state==='request')body=<><RequestCard card={block.card} busy={busy} onChoice={choose} messages={messages?.id===block.card.id?messages.view:null} onRead={api.messages?()=>read(block.card.id):null}/>{error?<Banner tone="danger" text={error}/>:null}</>;
  else body=<View style={s.gap}><Txt weight="bold">{block.title}</Txt><Txt style={s.caption}>{block.note}</Txt>
   <Button title={block.title} variant="outline" onPress={()=>openForm(null)}/></View>;
