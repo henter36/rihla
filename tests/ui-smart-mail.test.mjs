@@ -100,5 +100,36 @@ test('received bookings: shown even before the address is configured; reported c
   assert.deepEqual(v.items.map(i => [i.id, i.status, i.warn]), [['a', 'بانتظار الربط برحلة', null], ['b', 'بانتظار الربط برحلة', 'الرسالة تذكر إلغاء الحجز'], ['c', 'لم نفهمه؛ يحتاج مراجعة', null]]);
   assert.equal(mm.receivedView(inbox, 2).more, 'و1 أخرى');
   assert.equal(mm.receivedView({items: []}), null);
-  assert.ok(read('mobile/ui/screens/AccountScreen.js').includes('<Received view={mail.received}/>'));
+  assert.ok(read('mobile/ui/screens/AccountScreen.js').includes('<Received view={mail.received} onReview={mail.onReview}/>'));
+});
+
+test('booking review (#220): examples valid; facts, method and missing fields in Arabic; confirm body from the chosen trip', () => {
+  assertSchema('BookingReview', ex('booking-review'));
+  assertSchema('BookingInbox', ex('booking-inbox'));
+  const r = ex('booking-review');
+  const v = mm.bookingReviewView(r);
+  assert.deepEqual(v.facts.map(x => x.label), ['النوع', 'الاسم', 'المدينة', 'الدخول', 'الخروج', 'المسافرون']);
+  assert.equal(v.facts[0].value, 'إقامة');
+  assert.match(v.method, /المضمّنة في الرسالة/);
+  assert.equal(v.unverified, null);
+  assert.equal(v.preselect, 'trip-ist');
+  assert.match(v.note, /لا يثبت الحجز لدى المزوّد/);
+  const body = mm.confirmBody(r, 'trip-ist');
+  assertSchema('BookingReviewConfirm', body);
+  assert.deepEqual(body, {tripId: 'trip-ist', baseRevision: 2, reviewToken: 'a'.repeat(64), confirm: true});
+  assert.throws(() => mm.confirmBody(r, 'other'), /اختر الرحلة/);
+  const model = {...r, item: {...r.item, extracted: {...r.item.extracted, method: 'model_extraction', unverifiedFields: ['travelers', 'endTime']}}, trips: []};
+  const mv = mm.bookingReviewView(model);
+  assert.match(mv.method, /آليًا/);
+  assert.equal(mv.unverified, 'لم تذكر الرسالة: عدد المسافرين، وقت النهاية.');
+  assert.match(mv.empty, /لا رحلة لديك تتسع/);
+  const inbox = ex('booking-inbox');
+  assert.deepEqual(mm.receivedView(inbox).items.map(i => [i.id, i.reviewable]), [['inb-flight-1', true], ['inb-hotel-1', false], ['inb-hotel-2', true]]);
+  assertSchema('BookingInbox', {...inbox, items: [ex('booking-review-confirmed')]});
+});
+
+test('long drive: the UI does not repeat the warning the server already put in detail (#219)', () => {
+  const opt = d => mm.gapsView({items: [{id: 'g', kind: 'arrival_missing', dayIds: [], detail: 'x', options: [{id: 'd', kind: 'drive', title: 't', detail: d, url: null, price: null, driveMinutes: 660, distanceKm: 1050, source: 'Google Maps', retrievedAt: '2026-12-06T07:00:00Z'}]}]}, NOW)[0].options[0];
+  assert.equal(opt('رحلة طويلة؛ خطّط لتوقف أو مبيت في الطريق. تحقق من الطقس.').warning, null);
+  assert.ok(opt('تقدير المسار').warning);
 });

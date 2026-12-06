@@ -78,7 +78,8 @@ function optionView(o, now) {
     source: `${o.source} · ${age < 1 ? 'تحقق قبل أقل من ساعة' : `تحقق قبل ${age} ساعة`}${o.price ? '؛ السعر قد يتغير' : ''}`,
     url: o.url, cta: o.kind === 'drive' ? 'افتح الطريق في الخرائط' : 'افتح لدى المزوّد',
     // Owner decision (#184): any distance is shown; long drives carry a warning instead of a cap.
-    warning: o.kind === 'drive' && o.driveMinutes > LONG_DRIVE ? 'رحلة طويلة؛ خطّط لتوقف أو مبيت في الطريق.' : null,
+    // The server may already say it in `detail` (#219): never repeat it.
+    warning: o.kind === 'drive' && o.driveMinutes > LONG_DRIVE && !String(o.detail).includes('رحلة طويلة') ? 'رحلة طويلة؛ خطّط لتوقف أو مبيت في الطريق.' : null,
   };
 }
 
@@ -96,9 +97,43 @@ function receivedView(inbox, limit = 5) {
   const items = (inbox?.items ?? []).filter(i => i.status !== 'dismissed');
   if (!items.length) return null;
   return {
-    items: items.slice(0, limit).map(i => ({id: i.id, text: i.summary, status: ITEM_STATUS[i.status] ?? '', warn: REPORTED[i.reportedState] ?? null})),
+    items: items.slice(0, limit).map(i => ({id: i.id, text: i.summary, status: ITEM_STATUS[i.status] ?? '', warn: REPORTED[i.reportedState] ?? null, reviewable: reviewable(i)})),
     more: items.length > limit ? `و${items.length - limit} أخرى` : null,
   };
+}
+
+// «اربطه برحلة» (#220): the traveler confirms the displayed facts and picks a trip that fits them.
+// This links the booking; it does not verify it with the provider or change the program.
+function reviewable(i) {
+  return i.status === 'pending_link' && ['flight', 'lodging'].includes(i.kind) && !!i.extracted && i.reportedState !== 'reported_cancelled';
+}
+function bookingReviewView(r) {
+  const e = r.item.extracted;
+  const facts = [
+    ['النوع', e.kind === 'flight' ? 'طيران' : 'إقامة'],
+    ['الاسم', e.title],
+    ['المدينة', [e.city, e.country].filter(Boolean).join('، ')],
+    [e.kind === 'flight' ? 'الوصول' : 'الدخول', [f.shortDate(e.startDate), Number.isInteger(e.startTime) ? f.clock(e.startTime) : null].filter(Boolean).join(' · ')],
+    ...(e.endDate ? [[e.kind === 'flight' ? 'العودة' : 'الخروج', [f.shortDate(e.endDate), Number.isInteger(e.endTime) ? f.clock(e.endTime) : null].filter(Boolean).join(' · ')]] : []),
+    ...(e.from && e.to ? [['المطاران', `${e.from} ← ${e.to}`]] : []),
+    ...(e.travelers ? [['المسافرون', String(e.travelers)]] : []),
+  ].map(([label, value]) => ({label, value}));
+  return {
+    title: 'راجع الحجز قبل ربطه',
+    facts,
+    method: e.method === 'model_extraction' ? 'استخرجناه آليًا من نص الرسالة؛ راجع كل حقل.' : 'من بيانات الحجز المضمّنة في الرسالة.',
+    unverified: e.unverifiedFields.length ? `لم تذكر الرسالة: ${e.unverifiedFields.map(k => FIELD[k] ?? k).join('، ')}.` : null,
+    trips: r.trips.map(t => ({value: t.id, label: `${t.destination ?? 'رحلة'} · ${f.dateRange(t.startDate, t.endDate)}`})),
+    preselect: r.boundTripId ?? (r.trips.length === 1 ? r.trips[0].id : null),
+    empty: r.trips.length ? null : 'لا رحلة لديك تتسع لتواريخ هذا الحجز. صمّم رحلة لها أولًا.',
+    note: 'الربط يعني أنك راجعت هذه التفاصيل؛ لا يثبت الحجز لدى المزوّد ولا يغيّر برنامجك.',
+  };
+}
+const FIELD = {country: 'البلد', startTime: 'وقت البداية', endTime: 'وقت النهاية', travelers: 'عدد المسافرين', endDate: 'تاريخ العودة', from: 'مطار المغادرة', to: 'مطار الوصول', title: 'الاسم', city: 'المدينة', startDate: 'التاريخ', kind: 'النوع'};
+function confirmBody(r, tripId) {
+  const t = r.trips.find(x => x.id === tripId);
+  if (!t) throw new Error('اختر الرحلة.');
+  return {tripId, baseRevision: t.revision, reviewToken: r.reviewToken, confirm: true};
 }
 
 function homeBaseView(prefs) {
@@ -109,9 +144,10 @@ function homeBaseView(prefs) {
 }
 
 function mailError(e) {
-  if (e?.status === 404 || e?.status === 405) return 'ربط البريد غير متاح على هذا الخادم بعد.';
+  if (e?.status === 409) return 'تغيّر الحجز أو الرحلة؛ حدّثنا القائمة، راجعه من جديد.';
+  if (e?.status === 404 || e?.status === 405) return 'هذه الميزة غير متاحة على هذا الخادم بعد.';
   if (e?.offline) return 'لا اتصال؛ حاول لاحقًا.';
   return e?.message || 'تعذر إكمال العملية.';
 }
 
-module.exports = {connectionsView, arrivalsView, formFromSuggestion, gapsView, homeBaseView, receivedView, mailError, PROVIDERS};
+module.exports = {connectionsView, arrivalsView, formFromSuggestion, gapsView, homeBaseView, receivedView, bookingReviewView, confirmBody, reviewable, mailError, PROVIDERS};
