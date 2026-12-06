@@ -39,7 +39,8 @@ test('synthetic ingress verifies raw body, timestamp and trusted sender assertio
  assert.throws(()=>receive(raw),{status:503});
 });
 test('isolated authenticated inbox read exposes no unconfigured address or OAuth capability',async t=>{
- const f=createOwnedSessionFixture();
+ const signingKey=Buffer.alloc(32,3),dedupKey=Buffer.alloc(32,4);
+ const f=createOwnedSessionFixture({privacyClock:()=>now,mailIntake:{domain,signingKey,dedupKey}});
  f.server.listen(0,'127.0.0.1');await once(f.server,'listening');
  t.after(()=>new Promise(resolve=>f.server.close(resolve)));
  const [a,b]=f.accounts,base='http://127.0.0.1:'+f.server.address().port;
@@ -50,6 +51,18 @@ test('isolated authenticated inbox read exposes no unconfigured address or OAuth
   const data=await response.json();assertSchema('BookingInbox',data);
   assert.deepEqual(data,{address:null,verifiedSenders:0,status:'not_configured',items:[]});
  }
+ const alias=f.inspectOwner(a.id,store=>store.issueBookingMailAlias(null,domain));
+ const hotel={'@context':'https://schema.org','@type':'LodgingReservation',reservationNumber:'PRIVATE',reservationStatus:'ReservationConfirmed',reservationFor:{'@type':'Hotel',name:'Test Hotel',address:{addressLocality:'Istanbul',addressCountry:'TR'}},checkinTime:'2027-01-15',checkoutTime:'2027-01-19'};
+ const html='<script type="application/ld+json">'+JSON.stringify(hotel)+'</script>';
+ const raw=Buffer.from(JSON.stringify({recipient:alias.address,deliveryId:'msg-a',issuerKey:'test-provider',senderVerified:true,html}));
+ const signature=createHmac('sha256',signingKey).update('rihla-forward-v1\0'+String(now)+'\0').update(raw).digest('hex');
+ assert.deepEqual(f.receiveSyntheticMail(raw,{timestamp:now,signature}),{added:1,duplicate:false});
+ const inbox=await (await call(a,'/me/booking-inbox')).json();
+ assertSchema('BookingInbox',inbox);
+ assert.equal(inbox.items[0].extracted.title,'Test Hotel');
+ assert.equal(inbox.items[0].status,'pending_link');
+ assert.equal(inbox.address,null);
+ assert.deepEqual((await (await call(b,'/me/booking-inbox')).json()).items,[]);
  assert.equal((await call(null,'/me/booking-inbox')).status,401);
  assert.equal((await call(a,'/me/booking-inbox?ownerId='+b.id)).status,400);
  assert.equal((await call(a,'/me/booking-inbox','POST')).status,404);

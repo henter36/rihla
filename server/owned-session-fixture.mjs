@@ -1,6 +1,7 @@
 // #19: loopback-only synthetic integration fixture. No public provisioning,
 // real accounts, provider network, or production credentials.
 import http from 'node:http';
+import {DatabaseSync} from 'node:sqlite';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -14,18 +15,19 @@ import {openFixtureDeletionRunner} from './privacy-delete-runner.mjs';
 import {openFixtureBackups} from './privacy-backup-lifecycle.mjs';
 import {startFixturePrivacyMaintenance} from './privacy-maintenance.mjs';
 import {handleFixtureBookingInbox} from './booking-inbox-fixture-http.mjs';
+import {createSyntheticMailIntake} from './booking-mail-intake.mjs';
 
 function reply(res,status,error){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
  res.end(JSON.stringify(error?{error}:{status:'revoked'}));
 }
-export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null}={}){
+export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-owned-session-')),accounts=new Map();
- let sessions,deletion,backups,scheduled,closed=false;
+ let sessions,deletion,backups,scheduled,intake,intakeDb,closed=false;
  const dbPath=join(root,'accounts.sqlite');
  function cleanup(){
   if(closed)return;closed=true;
-  scheduled?.stop();backups?.close();
+  scheduled?.stop();backups?.close();intake?.close();intakeDb?.close();
   for(const account of accounts.values())account.store.close();
   deletion?.close();sessions?.close();rmSync(root,{recursive:true,force:true});
  }
@@ -52,6 +54,11 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
    deletion=openFixtureDeletionRunner(dbPath,{clock:privacyClock,key,journalPath,createJournal:true});
    if(maintenance?.backupEveryMs!==undefined){backups=openFixtureBackups(join(root,'backups'),{livePath:dbPath,journalPath,key,clock:privacyClock})}
   }finally{key.fill(0)}
+  if(mailIntake!==null){
+   intakeDb=new DatabaseSync(dbPath);
+   intakeDb.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
+   intake=createSyntheticMailIntake(intakeDb,{...mailIntake,clock:privacyClock});
+  }
   if(maintenance!==null){scheduled=startFixturePrivacyMaintenance({...maintenance,runner:deletion,backups,clock:privacyClock})}
   const server=http.createServer((req,res)=>{
    try{
@@ -83,7 +90,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
    }catch{return reply(res,503,'SESSION_UNAVAILABLE')}
   });
   server.once('close',cleanup);
-  return {server,accounts:credentials,cleanup,runPrivacyMaintenance:()=>deletion.run(),maintenanceStatus:()=>scheduled?.status()??null,inspectOwner(id,fn){
+  return {server,accounts:credentials,cleanup,...(intake?{receiveSyntheticMail:(raw,auth)=>intake.receive(raw,auth)}:{}),runPrivacyMaintenance:()=>deletion.run(),maintenanceStatus:()=>scheduled?.status()??null,inspectOwner(id,fn){
    const account=accounts.get(id);
    if(!account){throw Error('FIXTURE_ACCOUNT_UNKNOWN')}
    return fn(account.store);
