@@ -1,4 +1,5 @@
 import {activityIdentity} from './activity-identity.mjs';
+import {extractActivityCardEvidence} from './activity-card-evidence.mjs';
 import { attributeSourceFields } from './research-source-fields.mjs';
 import { applyReview } from './research-enrich.mjs';
 import { buildPreview, planningInput, evidenceSegments, normalizeActivities } from './research-plan.mjs';
@@ -85,7 +86,7 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   if(!fields.some(x=>x.field==='bookingNote'))missing.add('BOOKING_REQUIREMENTS');
   if(venueNeedsResolution(c.place)||!fields.some(x=>x.field==='venue'))missing.add('VENUE');
   const planningWindows=!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?Object.fromEntries(plan.calendar.eligibleDates.map(d=>[d,plan.calendar.dateWindows?.[d]??{start:plan.calendar.openingStart,end:plan.calendar.openingEnd}])):{};
-  activities.push({id:c.id,name:c.name,place:c.place,identity,planningWindows,planningVisitMinutes:!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?plan.calendar.visitMinutes:null,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,sourceReview:c.sourceReview,canApprove:false});
+  activities.push({id:c.id,name:c.name,place:c.place,identity,planningWindows,planningVisitMinutes:!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?plan.calendar.visitMinutes:null,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,cardEvidence:extractActivityCardEvidence(c,inspection),sourceReview:c.sourceReview,canApprove:false});
  }
  const preview=buildPreview(schedulable,input,p,{activityPreferences,activityFacts});
  preview.unscheduled.push(...reviewed.filter(c=>blocked.has(c.id)).map(c=>({id:c.id,reason:blocked.get(c.id)})));
