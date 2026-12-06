@@ -20,6 +20,9 @@ test('offline restore replays independent completed and pending claims and rejec
  for(const id of ['owner_A','owner_B','owner_C']){sessions.provision(id)}
  const [a,b,c]=['owner_A','owner_B','owner_C'].map(ownerId=>openOwnedStore(path,{ownerId,clock:()=>now}));handles.push(a,b,c);
  a.create(trip('trip-A'));b.create(trip('trip-B'));c.create(trip('trip-C'));
+ a.addWishlistItem('trip-A',{baseRevision:0,item:{title:'Private A',place:'Park'}});
+ b.addWishlistItem('trip-B',{baseRevision:0,item:{title:'Private B',place:'Park'}});
+ const kept=c.addWishlistItem('trip-C',{baseRevision:0,item:{title:'Private C',place:'Park'}});
  a.receivePrivacyRequest({kind:'delete',confirm:true});b.receivePrivacyRequest({kind:'delete',confirm:true});
  c.replacePreferences({...c.getPreferences(),interests:['nature']});
  const runner=openFixtureDeletionRunner(path,{clock:()=>now,key,journalPath,createJournal:true});handles.push(runner);
@@ -47,6 +50,9 @@ test('offline restore replays independent completed and pending claims and rejec
  assert.deepEqual(restored.prepare('SELECT id FROM owned_trips').all().map(x=>x.id),['trip-C']);
  assert.equal(restored.prepare('SELECT COUNT(*) AS n FROM owned_privacy_requests').get().n,0);
  assert.equal(restored.prepare('SELECT COUNT(*) AS n FROM owned_preferences').get().n,1);
+ assert.deepEqual(restored.prepare('SELECT owner_id FROM owned_wishlists').all().map(row=>row.owner_id),['owner_C']);
+ const restoredOwner=openOwnedStore(staged,{ownerId:'owner_C',clock:()=>now});handles.push(restoredOwner);
+ assert.deepEqual(restoredOwner.readWishlist('trip-C'),kept);
  const restoredSessions=openSessions(staged,{clock:()=>now});handles.push(restoredSessions);
  assert.equal(restoredSessions.resolve(tokenC),null);
  assert.ok(restoredSessions.issue('owner_C').token);

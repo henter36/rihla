@@ -1,5 +1,7 @@
 import {preferencesAccess} from './traveler-preferences.mjs';
+import {initializeWishlists,wishlistAccess} from './wishlist.mjs';
 import {initializeConfirmedPlaces,confirmedPlacesAccess} from './confirmed-places.mjs';
+import {confirmedPlaceView} from './confirmed-place-view.mjs';
 import {initializePrivacyRequests,privacyRequestsAccess} from './privacy-requests.mjs';
 import {initializePrivacyExports,privacyExportsAccess} from './privacy-exports.mjs';
 // #19: opt-in persistent ownership store. ownerId MUST be resolved by trusted
@@ -36,6 +38,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
     CREATE TRIGGER IF NOT EXISTS owned_trip_owner_immutable BEFORE UPDATE OF owner_id ON owned_trips
       WHEN NEW.owner_id<>OLD.owner_id BEGIN SELECT RAISE(ABORT,'owner immutable'); END;
    `);
+   initializeWishlists(db,true);
    initializePrivacyRequests(db);
    initializePrivacyExports(db);
    initializeConfirmedPlaces(db);
@@ -53,19 +56,32 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
   if(!trip||Object.hasOwn(trip,'ownerId')||Object.hasOwn(trip,'owner_id'))throw fail('OWNED_STORE_CLIENT_OWNER_FORBIDDEN');
   return makeTripRecord(trip,notes,choices);
  };
- const write=(record,rev)=>db.prepare('UPDATE owned_trips SET revision=?,body=? WHERE owner_id=? AND id=? AND revision=?').run(record.trip.revision,JSON.stringify(record),ownerId,record.trip.id,rev).changes===1;
+ const write=(record,rev)=>{
+  const changed=db.prepare('UPDATE owned_trips SET revision=?,body=? WHERE owner_id=? AND id=? AND revision=?').run(record.trip.revision,JSON.stringify(record),ownerId,record.trip.id,rev).changes===1;
+  if(changed){places.prune(record.trip)}
+  return changed;
+ };
+ const writeAtomic=(record,rev)=>{
+  db.exec('BEGIN IMMEDIATE');
+  try{const changed=write(record,rev);db.exec('COMMIT');return changed}
+  catch(e){db.exec('ROLLBACK');throw e}
+ };
  const insert=record=>db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)').run(record.trip.id,ownerId,record.trip.revision,JSON.stringify(record));
  const preferences=preferencesAccess(db,ownerId,true);
+ const wishlists=wishlistAccess(db,ownerId,{owned:true,clock});
  const places=confirmedPlacesAccess(db,ownerId,{clock});
+ const readModel=record=>confirmedPlaceView(projectTrip(record),places.list(record.trip));
  const requests=privacyRequestsAccess(db,ownerId,{clock});
  const snapshot=()=>{
   const trips=db.prepare('SELECT id FROM owned_trips WHERE owner_id=? ORDER BY id').all(ownerId).map(row=>getRecord(row.id));
   const confirmedPlaces=trips.flatMap(record=>places.list(record.trip).map(row=>({tripId:record.trip.id,...row})));
-  return {version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces};
+  const lists=trips.map(record=>wishlists.readWishlist(record.trip.id)).filter(list=>list.revision>0);
+  return {version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces,...(lists.length?{wishlists:lists}:{})};
  };
  const exports=privacyExportsAccess(db,ownerId,{clock,requests,snapshot});
  return Object.freeze({
   ...preferences,
+  ...wishlists,
   listConfirmedPlaces:id=>{const record=getRecord(id);return record?places.list(record.trip):[]},
   forgetObsoleteConfirmedPlace:(id,revision,expected)=>places.forgetObsolete(id,revision,expected),
   // Internal, owner-scoped snapshot, not a complete account export.
@@ -93,23 +109,25 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
   finishGeneration:(id,status)=>{
    if(!['draft_ready','blocked'].includes(status)||db.prepare("UPDATE owned_attempts SET status=? WHERE owner_id=? AND id=? AND status='started'").run(status,ownerId,id).changes!==1)throw fail('GENERATION_LEDGER_CONFLICT');
   },
-  createGeneratedTrip:(requestId,t,rev,choices)=>{
+  createGeneratedTrip:(requestId,t,rev,choices,affected,confirmedPlaces)=>{
    if(!Number.isSafeInteger(rev)||rev<1||t.revision!==rev+1)return false;
    const record=recordFor(t,[],choices);
    db.exec('BEGIN IMMEDIATE');
    try{
     if(db.prepare("UPDATE owned_attempts SET status='saved' WHERE owner_id=? AND id=? AND status='draft_ready'").run(ownerId,requestId).changes!==1){db.exec('ROLLBACK');return false}
-    insert(record);db.exec('COMMIT');return true;
+    insert(record);
+    if(confirmedPlaces!==undefined){places.replaceApproved(t,affected,confirmedPlaces)}
+    db.exec('COMMIT');return true;
    }catch(e){db.exec('ROLLBACK');throw e}
   },
   get:id=>getRecord(id)?.trip??null,
-  getModel:id=>{const r=getRecord(id);return r?projectTrip(r):null},
+  getModel:id=>{const r=getRecord(id);return r?readModel(r):null},
   list:()=>db.prepare('SELECT id FROM owned_trips WHERE owner_id=? ORDER BY rowid DESC').all(ownerId).map(x=>getRecord(x.id).trip),
   create:t=>insert(recordFor(t)),
   save:(t,rev)=>{
    const r=getRecord(t.id);
    if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
-   return write(recordFor(t,r.notes),rev);
+   return writeAtomic(recordFor(t,r.notes),rev);
   },
   saveRouteReviewed:(t,rev,choices,proposalId,affected,confirmedPlaces,reused)=>{
    db.exec('BEGIN IMMEDIATE');
@@ -129,13 +147,13 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
   },
   saveActiveReviewed:(t,rev,dayId,choices)=>{
    const r=getRecord(t.id);if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
-   return write(recordFor(t,r.notes,[...(r.transportChoices??[]).filter(c=>c.dayId!==dayId),...choices]),rev);
+   return writeAtomic(recordFor(t,r.notes,[...(r.transportChoices??[]).filter(c=>c.dayId!==dayId),...choices]),rev);
   },
   addNote:(id,input,noteId)=>{
    const r=getRecord(id);if(!r)throw fail('TRIP_NOT_FOUND');
    const next=appendTripNote(r,input,noteId);
-   if(!write(next,r.trip.revision))throw fail('TRIP_REVISION_CONFLICT');
-   return {trip:next.trip,model:projectTrip(next)};
+   if(!writeAtomic(next,r.trip.revision))throw fail('TRIP_REVISION_CONFLICT');
+   return {trip:next.trip,model:readModel(next)};
   },
   putProposal:(id,t,p)=>{
    const r=getRecord(t.id);

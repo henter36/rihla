@@ -37,7 +37,7 @@ export default function NowScreen({view,onGo,onLate}){
    <Txt weight="bold" style={s.headTitle} accessibilityRole="header" aria-level={1}>{view.current??'بين الأنشطة'}</Txt>
    {view.leaveAt&&<View style={s.leaveRow}>
     <View><Txt style={s.headMuted}>غادروا الساعة</Txt><Txt weight="bold" style={s.countNum}>{view.leaveAt}</Txt></View>
-    <Button title="انطلق" onPress={onGo}/>
+    {onGo&&<Button title="انطلق" accessibilityHint="يفتح الاتجاهات إلى النشاط التالي في تطبيق الخرائط" onPress={onGo}/>}
    </View>}
    {view.leaveHint&&<Txt style={s.headMuted}>{view.leaveHint}</Txt>}
   </View>

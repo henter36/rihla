@@ -90,9 +90,10 @@ test('preview stand-in follows the contract and changes nothing before approval'
 
 test('pinned items cannot be moved or removed from the activity card', () => {
   const pinned = am.activityView({model, dayId: 'd1', itemId: model.days[0].items.find(i => i.activityId === 'a-arrive').id});
-  assert.deepEqual(pinned.actions.map(a => a.id), ['alternatives', 'pin']);
+  assert.deepEqual(pinned.actions.map(a => a.id), []);
   const free = am.activityView({model, dayId: 'd2', itemId: model.days[1].items.find(i => i.activityId === 'a-hagia').id});
-  assert.deepEqual(free.actions.map(a => a.id), ['move', 'alternatives', 'pin', 'remove']);
+  // Only actions that work today are offered; alternatives and pin return when built.
+  assert.deepEqual(free.actions.map(a => a.id), ['move', 'remove']);
 });
 
 test('UI wiring: nothing reloads before route-approve; blocked 422 bodies reach the screen', () => {

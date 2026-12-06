@@ -50,7 +50,9 @@ test('local privacy HTTP cancellation is owner-only and does not erase saved pre
  const receipt=await req(a,path,{kind:'delete',confirm:true});
  assert.equal(receipt.status,202);assertSchema('PrivacySummary',receipt.data);
  const pending=receipt.data.requests[0],url=path+'/'+pending.id+'/cancel';
- assert.equal(pending.executeAfter,new Date(start+PRIVACY_GRACE_MS).toISOString());
+ assert.equal(pending.executeAfter,null);
+ assert.equal(pending.canCancel,true);
+ assert.equal(f.inspectOwner(a.id,store=>store.listPrivacyRequests()[0]).executeAfter,new Date(start+PRIVACY_GRACE_MS).toISOString());
  assert.equal((await req(b,url,{confirm:true})).status,404);
  now+=PRIVACY_GRACE_MS-1;
  const done=await req(a,url,{confirm:true});

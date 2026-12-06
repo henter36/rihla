@@ -31,7 +31,7 @@ function editPost(state,path,body){
   if(r.conflict)return r.conflict;
   if(r.needs)return r.needs;
   const id='preview-edit-'+(++state.seq),next=pe.apply(state.model,r.change,r.add);
-  state.proposals[id]={next,tpl:pe.template(next,'trip-ist',state.saved)};
+  state.proposals[id]={next,tpl:pe.template(next,'trip-ist',state.saved,r.affected)};
   return {status:'edit_preview',id,proposal:EDIT_EXAMPLE.proposal,model:clone(r.add?next:state.model),changes:[r.change],affectedDays:r.affected,issues:[],routeRequests:0,canApprove:false,saved:false,routeReviewRequired:true,note:pe.NOTE};
  }
  const m=/^\/trips\/trip-ist\/proposals\/([^/]+)\/(route-review|route-approve)$/.exec(path);
@@ -75,9 +75,32 @@ function privacyPost(state,path,body){
  state.requests.push({id:'pr-'+(state.requests.length+1),kind:body.kind,createdAt:now,updatedAt:now,...request});
  return clone(state);
 }
+// «أين نضعه؟» → اقتراح يمر بمراجعة الانتقالات نفسها ثم route-approve (لا حفظ قبلها).
+function proposePlacement(state,optionId,body){
+ const hit=state.placements[optionId];
+ if(!hit||body?.baseRevision!==state.model.revision)throw fail(409,'الخيار منتهي أو قديم');
+ const {option,candidate}=hit;
+ const change={kind:'add',activityId:`wish-preview-${++state.seq}`,from:null,to:{dayId:option.dayId,start:option.start,duration:option.end-option.start},provenance:'user_added'};
+ const next=pe.apply(state.model,change,{title:candidate.title,place:candidate.place});
+ const id='preview-place-'+state.seq;
+ state.proposals[id]={next,tpl:pe.template(next,'trip-ist',state.saved,[option.dayId])};
+ state.placements={};
+ return {id,baseRevision:state.model.revision,next:EDIT_EXAMPLE.proposal.next,issues:[],affected:[option.dayId],requiresRouteReview:true,impact:option.impact};
+}
+// Sample descriptions for two activities so the card shows both states; labelled as sample text.
+const PREVIEW_SUMMARIES={
+ 'a-cistern':'خزان مياه بيزنطي تحت الأرض تحمله مئات الأعمدة، بإضاءة خافتة وممرات فوق الماء. (نص تجريبي للمعاينة)',
+ 'a-hagia':'كنيسة ثم جامع ثم متحف ثم جامع، بقبة من القرن السادس. (نص تجريبي للمعاينة)',
+};
+function withPreviewSummaries(model){
+ for(const d of model.days)for(const i of d.items){
+  if(PREVIEW_SUMMARIES[i.activityId])i.summary={text:PREVIEW_SUMMARIES[i.activityId],sourceId:null};
+ }
+ return model;
+}
 export function createContractMock(){
  const privacy=clone(examples['/me/privacy']);
- const edits={model:clone(examples['/trips/trip-ist/model']),proposals:{},seq:0,saved:{}};
+ const edits={model:withPreviewSummaries(clone(examples['/trips/trip-ist/model'])),proposals:{},seq:0,saved:{},placements:{}};
  let prefs={...examples['/me/preferences']};
  let wishlist=JSON.parse(JSON.stringify(examples['/trips/trip-ist/wishlist']));
  const conflict=()=>Object.assign(new Error('نسخة قديمة'),{status:409});
@@ -113,9 +136,12 @@ export function createContractMock(){
    }
    if(path==='/trips/trip-ist/placement-options'){
     if(!body?.candidate?.title)throw Object.assign(new Error('بيانات غير صالحة'),{status:400});
-    return JSON.parse(JSON.stringify(examples[path]));
+    const result=pe.placementOptions(edits.model,body.candidate);
+    for(const o of result.options)edits.placements[o.optionId]={option:o,candidate:body.candidate};
+    return result;
    }
-   if(/^\/trips\/trip-ist\/placement-options\/[^/]+\/propose$/.test(path))return {id:'preview-proposal',baseRevision:body?.baseRevision??0,next:null,issues:[]};
+   const prop=/^\/trips\/trip-ist\/placement-options\/([^/]+)\/propose$/.exec(path);
+   if(prop)return proposePlacement(edits,decodeURIComponent(prop[1]),body);
    throw Object.assign(new Error('غير مدعوم في المعاينة'),{status:404});
   },
   async delete(path){

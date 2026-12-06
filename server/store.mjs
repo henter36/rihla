@@ -1,4 +1,5 @@
 import {preferencesAccess} from './traveler-preferences.mjs';
+import {initializeWishlists,wishlistAccess} from './wishlist.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {makeTripRecord,readTripRecord,projectTrip,appendTripNote} from './trip-model.mjs';
 const fail=code=>Object.assign(Error(code),{code});
@@ -11,6 +12,7 @@ export function openStore(path){
   if(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('owned_trips','owned_proposals','owned_attempts','owned_sources','owned_preferences')").get())throw fail('LEGACY_STORE_OWNED_DATABASE_FORBIDDEN');
   db.exec('CREATE TABLE IF NOT EXISTS trips(id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS proposals(id TEXT PRIMARY KEY, trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE, base_revision INTEGER NOT NULL, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS research_sources(destination TEXT NOT NULL,url TEXT NOT NULL,title TEXT NOT NULL,last_seen TEXT NOT NULL,PRIMARY KEY(destination,url)); CREATE TABLE IF NOT EXISTS generation_attempts(id TEXT PRIMARY KEY,created_at INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN (\'started\',\'draft_ready\',\'blocked\',\'saved\')));');
   db.exec('CREATE TABLE IF NOT EXISTS traveler_preferences(owner_id TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL CHECK(revision>=1), body TEXT NOT NULL);');
+  initializeWishlists(db,false);
   // Atomic in-place migration: retain core objects and original IDs exactly.
    for(const row of db.prepare('SELECT id,revision,body FROM trips').iterate()){
     const raw=JSON.parse(row.body),record=readTripRecord(raw);
@@ -34,6 +36,7 @@ export function openStore(path){
  const write=(record,rev)=>db.prepare('UPDATE trips SET revision=?,body=? WHERE id=? AND revision=?').run(record.trip.revision,JSON.stringify(record),record.trip.id,rev).changes===1;
  return {
   ...preferencesAccess(db,'local-development',false),
+  ...wishlistAccess(db,'local-development',{owned:false}),
   claimGeneration:(id,at)=>{
    // Bounded durable IDs; no silent eviction that would permit paid replay.
    db.exec('BEGIN IMMEDIATE');

@@ -102,10 +102,11 @@ function preview(model, body) {
 }
 
 // saved: {'dayId|stopId': {placeId, at}} from earlier approved reviews (#127); IDs only, keyed by stop, never by name.
-function template(next, tripId, saved = {}) {
+// affected: like the server since #133, only the days the change touches are reviewed.
+function template(next, tripId, saved = {}, affected = null) {
   return {
     tripId, baseRevision: next.revision, fingerprint: `preview-${next.revision}`, canApprove: false,
-    days: next.days.map(d => ({
+    days: next.days.filter(d => !affected || affected.includes(d.id)).map(d => ({
       dayId: d.id, date: d.date, zone: d.zone,
       stops: [{id: '$start', label: d.startPlace}, ...d.items.filter(isStop).map(i => ({id: i.id, label: i.place})), {id: '$end', label: d.endPlace}].map(s => {
         const k = saved[`${d.id}|${s.id}`];
@@ -142,4 +143,23 @@ function remember(saved, selection) {
   return out;
 }
 
-module.exports = {preview, apply, template, places, review, remember, NOTE};
+// «أين نضعه؟» in preview: free gaps that fit the candidate's own duration; nothing moves.
+// Honest reasons: preview data has no verified opening hours.
+function placementOptions(model, candidate) {
+  const duration = Number.isInteger(candidate?.duration) && candidate.duration > 0 ? candidate.duration : 60;
+  const options = [];
+  for (const day of model.days) {
+    const busy = day.items.filter(isStop);
+    const fits = fitsIn(day, duration, busy);
+    const start = [day.start, ...busy.map(b => b.start + b.duration)].sort((a, b) => a - b).find(fits);
+    if (start !== undefined && options.length < 3) {
+      options.push({optionId: `preview-opt-${day.id}-${start}`, rank: options.length + 1, dayId: day.id, start, end: start + duration,
+        impact: {moved: [], removed: [], walkDeltaKm: null, feasibilityDelta: null},
+        reasons: [{code: 'free_gap', text: `وقت فارغ يتسع ${duration} دقيقة دون تحريك شيء`}, {code: 'preview_unverified', text: 'معاينة: ساعات الفتح وأزمنة المشي غير متحقق منها'}]});
+    }
+  }
+  return {tripId: 'trip-ist', baseRevision: model.revision, options, fallback: {kind: 'wishlist', saved: false},
+    infeasible: options.length ? null : {code: 'NO_FREE_GAP', text: `لا وقت فارغ يتسع ${duration} دقيقة في أيام الرحلة`}};
+}
+
+module.exports = {preview, apply, template, places, review, remember, placementOptions, NOTE};

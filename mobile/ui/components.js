@@ -57,7 +57,7 @@ export function ActionRow({item,onPress}){
  return <View style={s.actionRow}>
   <View style={[s.actionIcon,{backgroundColor:bg}]}><Icon name={icon} tint={fg} size={20}/></View>
   <View style={{flex:1,minWidth:0}}><Txt weight="semibold" style={s.rowTitle}>{item.title}</Txt>{item.detail&&<Txt style={s.rowSub}>{item.detail}</Txt>}</View>
-  <Button title={item.cta} variant={item.tone==='primary'?'primary':'outline'} onPress={()=>onPress?.(item)}/>
+  {onPress&&<Button title={item.cta} variant={item.tone==='primary'?'primary':'outline'} onPress={()=>onPress(item)}/>}
  </View>;
 }
 
