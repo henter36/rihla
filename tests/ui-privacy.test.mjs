@@ -20,11 +20,17 @@ test('storage, retention and integrations are shown as the server reports them',
   assert.equal(v.available, true);
   assert.equal(v.storage.location, summary.storage.location);
   assert.match(v.categories[2].detail, /يُحتفظ بها: تفاصيل الحجز الدنيا فقط/);
-  const [mail, cal] = v.integrations;
+  const [mail, send, cal] = v.integrations;
   assert.equal(mail.access, 'الصلاحية: قراءة');
   assert.deepEqual([mail.status.label, mail.canRevoke], ['مفعّل', true]);
   assert.match(mail.since, /^منذ 20 نوفمبر$/);
   assert.deepEqual([cal.status.label, cal.canRevoke, cal.since], ['مسحوب', false, null]);
+  // Owner decisions #196: sending on the traveler's behalf is a revocable permission; the kept
+  // correspondence is a disclosed category with its own retention.
+  assert.deepEqual([send.label, send.access, send.canRevoke], ['الحجز عنك بالبريد', 'الصلاحية: إرسال نيابةً عنك', true]);
+  assert.match(send.onRevoke, /لا تُلغى تلقائيًا/);
+  const kept = v.categories.find(c => c.id === 'booking-requests');
+  assert.match(kept.detail, /مشفّرة\) · يُحتفظ بها: حتى 90 يومًا بعد انتهاء الرحلة/);
   assert.equal(pm.privacyView({...summary, integrations: []}).noIntegrations, 'لا تكاملات مفعّلة.');
   assert.equal(pm.privacyView({...summary, integrations: [{...summary.integrations[0], access: ['read', 'send']}]}).integrations[0].access, 'الصلاحية: قراءة وإرسال نيابةً عنك');
 });

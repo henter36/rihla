@@ -58,7 +58,7 @@ function alternativeText(reply, r) {
     reply.party != null && reply.party !== r.party ? party(reply.party) : null,
     reply.price ? `بـ${money(reply.price)} إجمالًا` : null,
   ].filter(Boolean);
-  return parts.length ? `اقترح المكان: ${parts.join(' · ')}` : 'اقترح المكان بديلًا لم نفهم تفاصيله؛ راجع الرد في بريدك.';
+  return parts.length ? `اقترح المكان: ${parts.join(' · ')}` : 'اقترح المكان بديلًا لم نفهم تفاصيله؛ اقرأ رده.';
 }
 // The alternative becomes new terms only if every part is known; otherwise the traveler re-enters.
 function alternativeTerms(reply, r) {
@@ -85,7 +85,7 @@ function needsAction(r) {
     const alt = alternativeTerms(reply, r);
     return {text: alternativeText(reply, r), notes, alternative: alt, choices: [alt ? CHOICE.accept : null, CHOICE.other, CHOICE.cancel].filter(Boolean)};
   }
-  if (reply?.outcome === 'question') return {text: 'سأل المكان سؤالًا؛ اقرأ الرد في بريدك.', notes, choices: [CHOICE.other, CHOICE.cancel]};
+  if (reply?.outcome === 'question') return {text: 'سأل المكان سؤالًا؛ اقرأ رده.', notes, choices: [CHOICE.other, CHOICE.cancel]};
   return {text: 'وصل رد لا يطابق شروطك تمامًا؛ لم نقبله عنك.', notes, choices: [CHOICE.other, CHOICE.cancel]};
 }
 function stateDetail(r) {
@@ -99,10 +99,15 @@ function stateDetail(r) {
     default: return {text: null, choices: []};
   }
 }
+function readLabel(r) {
+  if (r.status === 'draft') return null;
+  return r.reply ? 'اقرأ رد المكان' : 'اقرأ الرسالة المرسلة';
+}
 function requestCard(r) {
   const st = STATUS[r.status] ?? {label: 'حالة غير معروفة', tone: 'neutral'};
   const d = stateDetail(r);
-  return {id: r.id, revision: r.revision, status: r.status, label: st.label, tone: st.tone, lines: termLines(r), text: d.text, notes: d.notes ?? [], alternative: d.alternative ?? null, choices: d.choices};
+  return {id: r.id, revision: r.revision, status: r.status, label: st.label, tone: st.tone, lines: termLines(r), text: d.text, notes: d.notes ?? [], alternative: d.alternative ?? null, choices: d.choices,
+    read: readLabel(r)};
 }
 
 // What the activity card shows: the latest live request, else «اطلب الحجز عنّي» when the server
@@ -154,10 +159,21 @@ function attentionItems(list, model) {
     detail: STATUS[r.status].label, cta: 'افتح', tone: 'warn', target: {activityId: r.activityId},
   }));
 }
+// Owner decision (#196): the emails are kept. Shown as plain text, in their own direction;
+// the decision still rests on the approved fields, never on what the text says.
+const RTL = new Set(['ar', 'fa', 'he', 'ur']);
+function messagesView(data) {
+  const items = (data?.items ?? []).map(m => ({
+    id: m.id, title: m.direction === 'sent' ? 'أرسلنا باسم رِحلة' : 'رد المكان', when: f.shortDate(String(m.at).slice(0, 10)),
+    subject: m.subject, text: m.text, rtl: RTL.has(String(m.language ?? '').split('-')[0]),
+  }));
+  return {items, empty: items.length ? null : 'لا رسائل محفوظة لهذا الطلب بعد.',
+    note: 'نص الرسائل كما وصلت. ما نعتمده هو الشروط أعلاه، ولن نتصرف بناءً على ما يطلبه النص.'};
+}
 function bookingError(e) {
   if (e?.status === 409) return 'تغيّر البرنامج أو الطلب منذ فتحته. أعد فتح النشاط وحاول مرة أخرى.';
   if (e?.status === 404 || e?.status === 405) return 'طلب الحجز عنك غير متاح على هذا الخادم بعد.';
   return 'تعذر إتمام الطلب الآن. لم يُرسل شيء.';
 }
 
-module.exports = {currencyLabel, money, toMinor, FLEX, requestCard, activityBooking, initialForm, check, buildCreate, approvalView, attentionItems, alternativeTerms, bookingError};
+module.exports = {messagesView, currencyLabel, money, toMinor, FLEX, requestCard, activityBooking, initialForm, check, buildCreate, approvalView, attentionItems, alternativeTerms, bookingError};

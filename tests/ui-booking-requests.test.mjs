@@ -99,3 +99,20 @@ test('Trips: requests waiting on the traveler are listed with a way to open them
   assert.match(brm.bookingError({status: 409}), /تغيّر/);
   assert.match(brm.bookingError(new Error('x')), /لم يُرسل شيء/);
 });
+
+test('kept emails (owner decision #196): read in their own direction; the text decides nothing', () => {
+  assertSchema('BookingRequestMessages', ex('booking-request-messages'));
+  const card = brm.activityBooking(ex('booking-requests'), 'a-hagia').card;
+  assert.equal(card.read, 'اقرأ رد المكان');
+  assert.equal(card.text.includes('بريدك'), false);
+  assert.equal(brm.requestCard(ex('booking-request-draft')).read, null);
+  const v = brm.messagesView(ex('booking-request-messages'));
+  assert.deepEqual(v.items.map(m => [m.title, m.when, m.rtl]), [['أرسلنا باسم رِحلة', '5 ديسمبر', false], ['رد المكان', '6 ديسمبر', false]]);
+  assert.match(v.note, /لن نتصرف بناءً على ما يطلبه النص/);
+  assert.equal(brm.messagesView({items: [{...ex('booking-request-messages').items[1], language: 'ar'}]}).items[0].rtl, true);
+  assert.equal(brm.messagesView({items: []}).empty, 'لا رسائل محفوظة لهذا الطلب بعد.');
+  const p = createBookingPreview(ex('booking-requests'), () => 2, ex('booking-request-messages'));
+  assert.equal(p.get('/trips/trip-ist/booking-requests/br-0/messages').items.length, 2);
+  assert.throws(() => p.get('/trips/trip-ist/booking-requests/nope/messages'), e => e.status === 404);
+  assert.match(read('mobile/ui/AppShell.js'), /messages:id=>source\.get\(`\$\{base\}\/\$\{enc\(id\)\}\/messages`\)/);
+});
