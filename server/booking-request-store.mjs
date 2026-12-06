@@ -21,6 +21,28 @@ function identity(request){
  const t=request.terms;
  return createHash('sha256').update(JSON.stringify([request.tripId,t.recipientId,t.serviceType,t.serviceId,t.date,t.zone,t.minute])).digest('hex');
 }
+function historicIdentity(request){return createHash('sha256').update(JSON.stringify(['closed-request-v1',request.id])).digest('hex')}
+function sameService(a,b){return ['recipientId','serviceType','serviceId'].every(k=>a.terms[k]===b.terms[k])}
+function mayHaveReservation(r){
+ const status=r.status==='cancelled'?r.closedFrom:r.status;
+ if(['draft','approved','dispatching','awaiting_reply','delivery_unknown','confirmed'].includes(status)){return status!=='draft'||r.status!=='cancelled'}
+ return status==='needs_action'&&r.reason!=='delivery_failed'&&r.reply?.outcome!=='alternative';
+}
+function replacementEvidence(previous,request){
+ const nonSend=previous.status==='needs_action'&&previous.reason==='delivery_failed'&&typeof previous.attemptId==='string';
+ const rejected=previous.status==='declined'&&previous.reply?.outcome==='declined';
+ const alternative=previous.status==='needs_action'&&previous.reply?.outcome==='alternative'&&previous.reply.serviceId===previous.terms.serviceId;
+ if(!nonSend&&!rejected&&!alternative){throw fail('BOOKING_REQUEST_REPLACEMENT_UNSAFE')}
+ const sameSlot=identity(previous)===identity(request);
+ if(sameSlot&&!nonSend){throw fail('BOOKING_REQUEST_RECONCILIATION_REQUIRED')}
+ return {nonSend,sameSlot};
+}
+function replacementDraft(request,previous,{nonSend,sameSlot}){
+ const next={...request,basedOnRequestId:previous.id};
+ if(nonSend){next.previousNonSend={attemptId:previous.attemptId,terms:structuredClone(previous.terms)}}
+ if(sameSlot){next.retryAttemptId=previous.attemptId}
+ return next;
+}
 function tripMatches(db,ownerId,request,revision,now){
  const row=db.prepare('SELECT revision,body FROM owned_trips WHERE owner_id=? AND id=?').get(ownerId,request.tripId);
  if(!row){throw fail('BOOKING_REQUEST_TRIP_NOT_FOUND',404)}
@@ -43,6 +65,7 @@ export function bookingRequestsAccess(db,ownerId,{clock=Date.now}={}){
  const list=db.prepare('SELECT * FROM owned_booking_requests WHERE owner_id=? ORDER BY rowid DESC');
  const insert=db.prepare('INSERT INTO owned_booking_requests(owner_id,id,trip_id,revision,trip_revision,identity_key,attempt_id,body) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING');
  const update=db.prepare('UPDATE owned_booking_requests SET revision=?,attempt_id=?,body=? WHERE owner_id=? AND id=? AND revision=?');
+ const closeOld=db.prepare('UPDATE owned_booking_requests SET revision=?,identity_key=?,body=? WHERE owner_id=? AND id=? AND revision=?');
  function advance(id,input,transition,checkTrip=false){
   return atomic(db,()=>{
    const row=read.get(ownerId,id),current=stored(row);
@@ -52,7 +75,10 @@ export function bookingRequestsAccess(db,ownerId,{clock=Date.now}={}){
    const next=transition(request,input,{now});
    if(next===request){return current}
    if(next.attemptId!==null&&db.prepare('SELECT 1 FROM owned_booking_requests WHERE owner_id=? AND attempt_id=? AND id<>?').get(ownerId,next.attemptId,id)){throw fail('BOOKING_REQUEST_ATTEMPT_REUSED')}
-   if(update.run(next.revision,next.attemptId,JSON.stringify(next),ownerId,id,request.revision).changes!==1){throw fail('BOOKING_REQUEST_STALE')}
+   const changed=next.status==='cancelled'&&request.status==='draft'
+    ?closeOld.run(next.revision,historicIdentity(request),JSON.stringify(next),ownerId,id,request.revision)
+    :update.run(next.revision,next.attemptId,JSON.stringify(next),ownerId,id,request.revision);
+   if(changed.changes!==1){throw fail('BOOKING_REQUEST_STALE')}
    return {...next,tripRevision};
   });
  }
@@ -63,9 +89,29 @@ export function bookingRequestsAccess(db,ownerId,{clock=Date.now}={}){
    return atomic(db,()=>{
     const now=clock(),request=newBookingRequest(input,{now});
     tripMatches(db,ownerId,request,input.tripRevision,now);
-    if(list.all(ownerId).length>=MAX_REQUESTS){throw fail('BOOKING_REQUEST_CAPACITY')}
+    const all=list.all(ownerId).map(stored);
+    if(all.length>=MAX_REQUESTS){throw fail('BOOKING_REQUEST_CAPACITY')}
+    if(request.activityId&&all.some(r=>r.tripId===request.tripId&&r.activityId===request.activityId&&mayHaveReservation(r))){throw fail('BOOKING_REQUEST_ACTIVITY_ACTIVE')}
     if(insert.run(ownerId,request.id,request.tripId,request.revision,input.tripRevision,identity(request),null,JSON.stringify(request)).changes!==1){throw fail('BOOKING_REQUEST_DUPLICATE')}
     return {...request,tripRevision:input.tripRevision};
+   });
+  },
+  replaceBookingRequest(input){
+   return atomic(db,()=>{
+    const now=clock(),request=newBookingRequest(input,{now}),row=read.get(ownerId,input.basedOnRequestId),previous=stored(row);
+    if(!previous||previous.tripId!==request.tripId||!request.activityId||previous.activityId!==request.activityId||!sameService(previous,request)){throw fail('BOOKING_REQUEST_NOT_FOUND',404)}
+    if(previous.revision!==input.expectedPreviousRevision){throw fail('BOOKING_REQUEST_STALE')}
+    const evidence=replacementEvidence(previous,request);
+    tripMatches(db,ownerId,request,input.tripRevision,now);
+    const all=list.all(ownerId).map(stored);
+    if(all.length>=MAX_REQUESTS){throw fail('BOOKING_REQUEST_CAPACITY')}
+    if(all.some(r=>r.id!==previous.id&&r.tripId===request.tripId&&r.activityId===request.activityId&&mayHaveReservation(r))){throw fail('BOOKING_REQUEST_ACTIVITY_ACTIVE')}
+    const closed={...cancelBookingRequest(previous,{expectedRevision:previous.revision}),supersededBy:request.id};
+    delete closed.tripRevision;
+    const next=replacementDraft(request,previous,evidence);
+    if(closeOld.run(closed.revision,evidence.sameSlot?historicIdentity(previous):row.identity_key,JSON.stringify(closed),ownerId,previous.id,previous.revision).changes!==1){throw fail('BOOKING_REQUEST_STALE')}
+    if(insert.run(ownerId,next.id,next.tripId,next.revision,input.tripRevision,identity(next),null,JSON.stringify(next)).changes!==1){throw fail('BOOKING_REQUEST_DUPLICATE')}
+    return {...next,tripRevision:input.tripRevision};
    });
   },
   approveBookingRequest:(id,input)=>advance(id,input,approveBookingRequest,true),
