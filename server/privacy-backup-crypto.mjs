@@ -26,47 +26,60 @@ function readExactly(fd,buffer,position){
   offset+=count;
  }
 }
-function transform(input,output,{key,id,createdAt,decrypt}){
- const secret=derived(key);
- let src,dst,created=false;
+function cipherContext(src,size,secret,{id,createdAt,decrypt}){
+ const nonce=decrypt?Buffer.alloc(HEADER):randomBytes(HEADER);
+ if(decrypt){
+  if(size<=HEADER+TAG){throw fail('PRIVACY_BACKUP_CIPHERTEXT_INVALID')}
+  readExactly(src,nonce,0);
+ }
+ const cipher=decrypt?createDecipheriv('aes-256-gcm',secret,nonce):createCipheriv('aes-256-gcm',secret,nonce);
+ cipher.setAAD(aad(id,createdAt));
+ return {cipher,nonce,end:decrypt?size-TAG:size};
+}
+function copyChunks(src,dst,cipher,start,end){
  const buf=Buffer.alloc(CHUNK);
+ try{
+  for(let pos=start;pos<end;){
+   const n=Math.min(CHUNK,end-pos),chunk=buf.subarray(0,n);
+   readExactly(src,chunk,pos);writeAll(dst,cipher.update(chunk));pos+=n;
+  }
+ }finally{buf.fill(0)}
+}
+function finishCipher(src,dst,cipher,end,decrypt){
+ if(decrypt){
+  const tag=Buffer.alloc(TAG);
+  readExactly(src,tag,end);cipher.setAuthTag(tag);
+ }
+ let final;
+ try{final=cipher.final()}catch{throw fail('PRIVACY_BACKUP_AUTH_FAILED')}
+ writeAll(dst,final);
+ if(!decrypt){writeAll(dst,cipher.getAuthTag())}
+}
+function writeTransformed(src,output,context,decrypt){
+ const dst=openSync(output,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600);
+ try{
+  const {cipher,nonce,end}=context;
+  if(!decrypt){writeAll(dst,nonce)}
+  copyChunks(src,dst,cipher,decrypt?HEADER:0,end);
+  finishCipher(src,dst,cipher,end,decrypt);
+  fsyncSync(dst);
+ }catch(e){
+  unlinkSync(output);
+  throw e;
+ }finally{closeSync(dst)}
+}
+function transform(input,output,options){
+ const secret=derived(options.key);
+ let src;
  try{
   src=openSync(input,constants.O_RDONLY|constants.O_NOFOLLOW);
   const stat=fstatSync(src);
   if(!stat.isFile()||stat.nlink!==1){throw fail('PRIVACY_BACKUP_FILE_INVALID')}
-  const nonce=decrypt?Buffer.alloc(HEADER):randomBytes(HEADER);
-  if(decrypt){
-   if(stat.size<=HEADER+TAG){throw fail('PRIVACY_BACKUP_CIPHERTEXT_INVALID')}
-   readExactly(src,nonce,0);
-  }
-  const cipher=decrypt?createDecipheriv('aes-256-gcm',secret,nonce):createCipheriv('aes-256-gcm',secret,nonce);
-  cipher.setAAD(aad(id,createdAt));
-  dst=openSync(output,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600);created=true;
-  if(!decrypt){writeAll(dst,nonce)}
-  const end=decrypt?stat.size-TAG:stat.size;
-  for(let pos=decrypt?HEADER:0;pos<end;){
-   const n=Math.min(CHUNK,end-pos);
-   const chunk=buf.subarray(0,n);
-   readExactly(src,chunk,pos);
-   writeAll(dst,cipher.update(chunk));pos+=n;
-  }
-  if(decrypt){
-   const tag=Buffer.alloc(TAG);
-   readExactly(src,tag,end);cipher.setAuthTag(tag);
-  }
-  let final;
-  try{final=cipher.final()}catch{throw fail('PRIVACY_BACKUP_AUTH_FAILED')}
-  writeAll(dst,final);
-  if(!decrypt){writeAll(dst,cipher.getAuthTag())}
-  fsyncSync(dst);
- }catch(e){
-  if(dst!==undefined){closeSync(dst);dst=undefined}
-  if(created){unlinkSync(output)}
-  throw e;
+  const context=cipherContext(src,stat.size,secret,options);
+  writeTransformed(src,output,context,options.decrypt);
  }finally{
   if(src!==undefined){closeSync(src)}
-  if(dst!==undefined){closeSync(dst)}
-  secret.fill(0);buf.fill(0);
+  secret.fill(0);
  }
 }
 export function encryptFixtureBackup(input,output,options){return transform(input,output,{...options,decrypt:false})}
