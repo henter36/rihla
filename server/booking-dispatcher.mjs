@@ -23,9 +23,12 @@ export function createBookingDispatcher({withStore,resolveRecipient,sender,journ
    const preview=beginBookingDispatch(request,{expectedRevision,attemptId},{now});
    sender.prepare({ownerId,request:preview,recipient,now});
    const claimed=withStore(ownerId,store=>store.beginBookingDispatch(requestId,{expectedRevision,attemptId}));
+   // Record provider acceptance at the instant the trusted sender finishes,
+   // atomically with the journal outcome. Old senders without receipts remain unknown in follow-up evaluation.
+   const timedJournal={...journal,finish:input=>journal.finish({...input,...(input.outcome==='sent'?{acceptedAt:clock()}: {})})};
    let outcome='unknown';
    try{
-    const sent=await sender.send({ownerId,request:claimed,recipient,journal,now:clock(),beforeSend:prepared=>{
+    const sent=await sender.send({ownerId,request:claimed,recipient,journal:timedJournal,now:clock(),beforeSend:prepared=>{
      if(canDispatch(ownerId,claimed)!==true){return false}
      return archiveOutgoing({ownerId,request:claimed,prepared})===true;
     }});

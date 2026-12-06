@@ -87,6 +87,10 @@ export function bookingMessagesAccess(db,ownerId,{clock=Date.now,crypto}={}){
    const at=now();
    return {requestId,items:byRequest.all(ownerId,requestId,at).map(row=>view(row,at))};
   },
+  hasBookingReplyMessage(requestId){
+   ownedRequest(requestId);
+   return !!db.prepare("SELECT 1 FROM owned_booking_messages WHERE owner_id=? AND request_id=? AND direction='received' AND expires_at>? LIMIT 1").get(ownerId,requestId,now());
+  },
   bookingMessageIdsForExport:()=>db.prepare('SELECT id FROM owned_booking_messages WHERE owner_id=? AND expires_at>? ORDER BY created_at,id').all(ownerId,now()).map(row=>row.id),
   readExportBookingMessages(ids,at){
    if(!Array.isArray(ids)||ids.length>1000||!ids.every(identifier)||!time(at)){throw fail('BOOKING_MESSAGE_EXPORT_INVALID',500)}
