@@ -52,6 +52,7 @@ function openDatabase(path,secret,create){
   if(meta?.version!==1||meta.key_check!==digest(secret,'rihla-dispatch-key-v1',[])){throw fail('DISPATCH_JOURNAL_KEY_MISMATCH')}
   db.exec(`CREATE TABLE IF NOT EXISTS dispatch_prior_attempts(service_key TEXT NOT NULL,attempt_key TEXT PRIMARY KEY NOT NULL,claimed_at INTEGER NOT NULL,retained_until INTEGER NOT NULL,outcome TEXT NOT NULL CHECK(outcome='not_sent')); CREATE INDEX IF NOT EXISTS dispatch_prior_expiry ON dispatch_prior_attempts(retained_until);`);
   db.exec('CREATE TABLE IF NOT EXISTS dispatch_acceptance(attempt_key TEXT PRIMARY KEY NOT NULL, service_key TEXT NOT NULL, accepted_at INTEGER NOT NULL, retained_until INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS dispatch_acceptance_expiry ON dispatch_acceptance(retained_until);');
+  db.exec('CREATE TABLE IF NOT EXISTS dispatch_provider_receipt(attempt_key TEXT PRIMARY KEY NOT NULL, service_key TEXT NOT NULL, provider_key TEXT UNIQUE NOT NULL, retained_until INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS dispatch_provider_expiry ON dispatch_provider_receipt(retained_until);');
   return db;
  }catch(e){db.close();throw e}
 }
@@ -67,6 +68,8 @@ export function openDispatchJournal(path,{key,create=false,excludePath}={}){
  const checkAttempt=db.prepare('SELECT outcome FROM dispatch_claims WHERE service_key=? AND attempt_key=? UNION ALL SELECT outcome FROM dispatch_prior_attempts WHERE service_key=? AND attempt_key=?');
  const accepted=db.prepare('SELECT accepted_at FROM dispatch_acceptance WHERE service_key=? AND attempt_key=?');
  const receipt=db.prepare('INSERT INTO dispatch_acceptance SELECT attempt_key,service_key,?,retained_until FROM dispatch_claims WHERE service_key=? AND attempt_key=? AND outcome=\'sent\' AND claimed_at<=? AND retained_until>?');
+ const providerReceipt=db.prepare('INSERT INTO dispatch_provider_receipt SELECT attempt_key,service_key,?,retained_until FROM dispatch_claims WHERE service_key=? AND attempt_key=? AND outcome=\'sent\'');
+ const providerMatch=db.prepare('SELECT provider_key FROM dispatch_provider_receipt WHERE service_key=? AND attempt_key=?');
  const used=db.prepare('SELECT 1 FROM dispatch_claims WHERE attempt_key=? UNION ALL SELECT 1 FROM dispatch_prior_attempts WHERE attempt_key=?');
  const archive=db.prepare("INSERT INTO dispatch_prior_attempts SELECT service_key,attempt_key,claimed_at,retained_until,outcome FROM dispatch_claims WHERE service_key=? AND attempt_key=? AND outcome='not_sent'");
  const replace=db.prepare("UPDATE dispatch_claims SET attempt_key=?,claimed_at=?,retained_until=?,outcome='claimed' WHERE service_key=? AND attempt_key=? AND outcome='not_sent'");
@@ -110,23 +113,34 @@ export function openDispatchJournal(path,{key,create=false,excludePath}={}){
    const service=serviceFingerprint(secret,ownerId,terms),attempt=attemptFingerprint(secret,ownerId,attemptId);
    return priorOutcome(service,attempt)==='sent'?(accepted.get(service,attempt)?.accepted_at??null):null;
   },
-  finish({ownerId,terms,attemptId,outcome,acceptedAt=null}){
+  matchesProviderReceipt({ownerId,terms,attemptId,providerMessageId}){
+   if(!text(providerMessageId,256)){return false}
+   const service=serviceFingerprint(secret,ownerId,terms),attempt=attemptFingerprint(secret,ownerId,attemptId);
+   const provider=digest(secret,'rihla-ses-receipt-v1',[providerMessageId]);
+   return priorOutcome(service,attempt)==='sent'&&providerMatch.get(service,attempt)?.provider_key===provider;
+  },
+  finish({ownerId,terms,attemptId,outcome,acceptedAt=null,providerMessageId=null}){
    if(!['sent','not_sent','unknown'].includes(outcome)){throw fail('DISPATCH_OUTCOME_INVALID')}
    const service=serviceFingerprint(secret,ownerId,terms),attempt=attemptFingerprint(secret,ownerId,attemptId);
    if(acceptedAt!==null&&(outcome!=='sent'||!time(acceptedAt))){throw fail('DISPATCH_ACCEPTANCE_INVALID')}
+   if(providerMessageId!==null&&(outcome!=='sent'||!text(providerMessageId,256))){throw fail('DISPATCH_PROVIDER_RECEIPT_INVALID')}
+   const provider=providerMessageId===null?null:digest(secret,'rihla-ses-receipt-v1',[providerMessageId]);
    return atomic(()=>{
     if(finish.run(outcome,service,attempt).changes===1){
      if(acceptedAt!==null&&receipt.run(acceptedAt,service,attempt,acceptedAt,acceptedAt).changes!==1){throw fail('DISPATCH_ACCEPTANCE_INVALID')}
+     if(provider!==null&&providerReceipt.run(provider,service,attempt).changes!==1){throw fail('DISPATCH_PROVIDER_RECEIPT_INVALID')}
      return;
     }
     if(priorOutcome(service,attempt)!==outcome){throw fail('DISPATCH_OUTCOME_CONFLICT')}
     if(acceptedAt!==null&&accepted.get(service,attempt)?.accepted_at!==acceptedAt){throw fail('DISPATCH_ACCEPTANCE_CONFLICT')}
+    if(provider!==null&&providerMatch.get(service,attempt)?.provider_key!==provider){throw fail('DISPATCH_PROVIDER_RECEIPT_CONFLICT')}
    });
   },
   prune(now){
    if(!time(now)){throw fail('DISPATCH_CLAIM_TIME_INVALID')}
    return atomic(()=>{
     db.prepare('DELETE FROM dispatch_acceptance WHERE retained_until<=?').run(now);
+    db.prepare('DELETE FROM dispatch_provider_receipt WHERE retained_until<=?').run(now);
     return db.prepare('DELETE FROM dispatch_claims WHERE retained_until<=?').run(now).changes+db.prepare('DELETE FROM dispatch_prior_attempts WHERE retained_until<=?').run(now).changes;
    });
   },
