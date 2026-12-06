@@ -4,6 +4,7 @@
 // these assertions from raw message text or an LLM. Unstructured evidence
 // cannot change booking state until the review flow is implemented.
 import {createHmac,timingSafeEqual} from 'node:crypto';
+import {analyzeBookingReply} from './booking-reply-model.mjs';
 import {recordBookingReply} from './booking-request.mjs';
 const fail=(code,status=400)=>Object.assign(Error(code),{code,status});
 const MAX_BODY=64*1024,MAX_AGE=300000;
@@ -21,10 +22,16 @@ const msgId=x=>text(x,254)&&/^<[^<>\s@]+@[^<>\s@]+>$/.test(x);
 function signature(key,at,raw){
  return createHmac('sha256',key).update('rihla-booking-reply-intake-v1\0'+String(at)+'\0').update(raw).digest();
 }
-function decode(raw){
+function validOptionalText(e){
+ if(Object.hasOwn(e,'text')&&(typeof e.text!=='string'||Buffer.byteLength(e.text)>24000)){return false}
+ return [['subject',300],['language',35]].every(([k,max])=>!Object.hasOwn(e,k)||e[k]===null||typeof e[k]==='string'&&e[k].length<=max);
+}
+function decode(raw,allowText=false){
  let e;
  try{e=JSON.parse(raw.toString('utf8'))}catch{throw fail('BOOKING_REPLY_EVENT_INVALID')}
- if(!exact(e,['recipient','sender','senderAuthenticated','messageId','inReplyTo','evidence','facts'])){throw fail('BOOKING_REPLY_EVENT_INVALID')}
+ const keys=['recipient','sender','senderAuthenticated','messageId','inReplyTo','evidence','facts'];
+ if(allowText&&e){keys.push(...['text','subject','language'].filter(k=>Object.hasOwn(e,k)))}
+ if(!exact(e,keys)||!validOptionalText(e)){throw fail('BOOKING_REPLY_EVENT_INVALID')}
  if(!mailbox(e.recipient)||!mailbox(e.sender)||!msgId(e.messageId)||!msgId(e.inReplyTo)||e.messageId===e.inReplyTo){throw fail('BOOKING_REPLY_EVENT_INVALID')}
  if(!['provider_structured','human_reviewed','unstructured','model_candidate'].includes(e.evidence)){throw fail('BOOKING_REPLY_EVENT_INVALID')}
  if(e.senderAuthenticated!==true){throw fail('BOOKING_REPLY_SENDER_UNVERIFIED',403)}
@@ -54,19 +61,21 @@ function route(e,b,request,now,key){
  catch{return {status:'review_required',requestId:b.requestId,messageId:e.messageId,reason:'reply_state_or_facts_require_review'}}
  return {status:next===request?'duplicate':'ready',input};
 }
-export function createBookingReplyIntake({signingKey,replyKey,replyDomain,lookupBinding,loadRequest,applyReply,clock=Date.now}={}){
+export function createBookingReplyIntake({signingKey,replyKey,replyDomain,lookupBinding,loadRequest,applyReply,reviewOptions,clock=Date.now}={}){
  if(!validKey(signingKey)||!validKey(replyKey)||timingSafeEqual(signingKey,replyKey)||!domain(replyDomain)||[lookupBinding,loadRequest,applyReply].some(x=>typeof x!=='function')){throw fail('BOOKING_REPLY_CONFIG_INVALID',500)}
  const auth=Buffer.from(signingKey),key=Buffer.from(replyKey);
  let closed=false;
- return Object.freeze({
-  receive(raw,{timestamp,signature:provided}={}){
+ function verified(raw,{timestamp,signature:provided}={},allowText=false){
    if(closed){throw fail('BOOKING_REPLY_INTAKE_CLOSED',503)}
    const now=clock();
    if(!Buffer.isBuffer(raw)||!raw.length||raw.length>MAX_BODY){throw fail('BOOKING_REPLY_EVENT_INVALID')}
    if(!Number.isSafeInteger(now)||!Number.isSafeInteger(timestamp)||timestamp<0||Math.abs(now-timestamp)>MAX_AGE||typeof provided!=='string'||!/^[a-f0-9]{64}$/.test(provided)){throw fail('BOOKING_REPLY_SIGNATURE_INVALID',401)}
    if(!timingSafeEqual(signature(auth,timestamp,raw),Buffer.from(provided,'hex'))){throw fail('BOOKING_REPLY_SIGNATURE_INVALID',401)}
-   const e=decode(raw),b=checkedBinding(e,lookupBinding(e.recipient),key,replyDomain);
+   const e=decode(raw,allowText),b=checkedBinding(e,lookupBinding(e.recipient),key,replyDomain);
    const result=route(e,b,loadRequest(b.ownerId,b.requestId),now,key);
+   return {e,b,result};
+ }
+ function apply({e,b,result}){
    if(result.status==='review_required'){return result}
    if(result.status==='duplicate'){return {status:'duplicate',requestId:b.requestId}}
    // Must be a synchronous durable CAS transaction scoped to this owner;
@@ -74,6 +83,41 @@ export function createBookingReplyIntake({signingKey,replyKey,replyDomain,lookup
    const saved=applyReply(b.ownerId,b.requestId,result.input);
    if(!saved||saved.id!==b.requestId||saved.reply?.messageId!==result.input.reply.messageId){throw fail('BOOKING_REPLY_SAVE_FAILED',500)}
    return {status:'applied',requestId:b.requestId,requestStatus:saved.status};
+ }
+ return Object.freeze({
+  receive(raw,headers){
+   if(reviewOptions){throw fail('BOOKING_REPLY_ARCHIVED_PATH_REQUIRED',409)}
+   return apply(verified(raw,headers));
+  },
+  async receiveWithReview(raw,headers){
+   const checked=verified(raw,headers,true);
+   const {e,b,result}=checked;
+   const options=reviewOptions;
+   if(typeof options?.withStore!=='function'){throw fail('BOOKING_REPLY_REVIEW_NOT_CONFIGURED',503)}
+   const messageKey=createHmac('sha256',key).update(JSON.stringify(['rihla-reply-message-v1',b.ownerId,b.requestId,e.messageId])).digest('hex');
+   const withStore=fn=>options.withStore(b.ownerId,fn);
+   const enqueue=reason=>withStore(store=>store.enqueueBookingReplyReview({requestId:b.requestId,messageKey,reason}));
+   try{
+    withStore(store=>store.archiveBookingMessage({requestId:b.requestId,messageKey,direction:'received',subject:e.subject??null,text:e.text,language:e.language??null}));
+   }catch(error){
+    if(error?.code==='BOOKING_MESSAGE_CONFLICT'){throw error}
+    const queued=enqueue(result.reason??'reply_state_or_facts_require_review');
+    return {status:'review_required',review:queued.item,duplicate:!queued.created,archivePending:true};
+   }
+   if(result.status!=='review_required'){return apply(checked)}
+   const queued=enqueue(result.reason);
+   const permitted=()=>!closed&&options.canProcess?.(b.ownerId)===true;
+   if(queued.item.status!=='pending'||!permitted()){
+    return {status:'review_required',review:queued.item,duplicate:!queued.created};
+   }
+   const processing=withStore(store=>store.claimBookingReplyReview(queued.item.id,queued.item.revision));
+   let candidate=null;
+   try{
+    candidate=await analyzeBookingReply(e.text,{consent:true,env:options.env,fetcher:options.fetcher});
+   }catch{/* no automatic retry */}
+   if(!permitted()){candidate=null}
+   const saved=withStore(store=>store.finishBookingReplyReview(processing.id,processing.revision,candidate));
+   return {status:'review_required',review:saved,duplicate:false};
   },
   close(){closed=true;auth.fill(0);key.fill(0)}
  });

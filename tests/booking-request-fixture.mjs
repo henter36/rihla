@@ -15,7 +15,7 @@ export function trip(id){
   startPlace:'Base',endPlace:'Base',mode:'walk',activities:[]};
  return {id,revision:1,days:[day],routes:[]};
 }
-export function setup(t){
+export function setup(t,{messageCrypto}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-booking-fixture-'));
  const path=join(root,'db.sqlite'),handles=[];
  let now=start;
@@ -27,7 +27,7 @@ export function setup(t){
  const sessions=openSessions(path,{clock});
  handles.push(sessions);
  function open(ownerId){
-  const store=openOwnedStore(path,{ownerId,clock});
+  const store=openOwnedStore(path,{ownerId,clock,messageCrypto});
   handles.push(store);
   return store;
  }
