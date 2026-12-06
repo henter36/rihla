@@ -3101,9 +3101,9 @@ paths:
         - "traveler"
       summary: "قائمة رغبات الرحلة: أماكن يريدها المسافر دون موعد بعد"
       operationId: "readWishlist"
-      x-status: "proposed"
-      x-source: "-"
-      x-examples: "examples/proposed/wishlist.json"
+      x-status: "current"
+      x-source: "server/index.mjs"
+      x-examples: "examples/current/wishlist.json"
       x-notes: "قراءة فقط. لا تغيّر البرنامج؛ «جد له وقتًا» يمر عبر placement-options ثم proposals."
       security:
         - devToken: []
@@ -3127,8 +3127,8 @@ paths:
         - "traveler"
       summary: "إضافة مكان إلى قائمة الرغبات (منها خيار fallback في placement-options)"
       operationId: "addWishlistItem"
-      x-status: "proposed"
-      x-source: "-"
+      x-status: "current"
+      x-source: "server/index.mjs"
       security:
         - devToken: []
       parameters:
@@ -3153,15 +3153,17 @@ paths:
         "400":
           description: "بيانات غير صالحة"
         "409":
-          description: "نسخة قديمة أو المكان موجود في القائمة"
+          description: "نسخة قديمة أو المكان موجود في القائمة أو بلغت 100 عنصرًا"
+        "404":
+          description: "رحلة غير موجودة"
   "/trips/{tripId}/wishlist/{itemId}":
     delete:
       tags:
         - "traveler"
       summary: "إزالة مكان من قائمة الرغبات"
       operationId: "removeWishlistItem"
-      x-status: "proposed"
-      x-source: "-"
+      x-status: "current"
+      x-source: "server/index.mjs"
       security:
         - devToken: []
       parameters:
@@ -3190,6 +3192,10 @@ paths:
                 {"$ref":"#/components/schemas/Wishlist"}
         "409":
           description: "نسخة قديمة"
+        "400":
+          description: "بيانات غير صالحة"
+        "404":
+          description: "رحلة أو عنصر غير موجود"
   "/me/privacy":
     get:
       tags:

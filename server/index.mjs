@@ -1,4 +1,5 @@
 import {applyReviewedBookingPolicies} from './reviewed-booking-policy.mjs';
+import {wishlistRevision} from './wishlist.mjs';
 import {applyCurrentRouteEvidence} from './current-route-evidence.mjs';
 import {createPlacementOptions} from './placement-options.mjs';
 import {configuredPartnerOffers,partnerBookingStates} from './partner-offers.mjs';
@@ -199,6 +200,9 @@ function requiresBookingPreview(trip,booking) {
 }
 
 const tripRoutes=[
+  [({req,p})=>req.method==='GET'&&p[2]==='wishlist'&&p.length===3, ({send,store,t})=>send(200,store.readWishlist(t.id))],
+  [({req,p})=>req.method==='POST'&&p[2]==='wishlist'&&p.length===3, async ({req,send,store,t})=>send(201,store.addWishlistItem(t.id,await body(req)))],
+  [({req,p})=>req.method==='DELETE'&&p[2]==='wishlist'&&p.length===4, ({p,u,send,store,t})=>send(200,store.removeWishlistItem(t.id,p[3],wishlistRevision(u.searchParams)))],
   [({req,p})=>req.method==='POST'&&p[2]==='placement-options'&&p.length===3, async ({req,send,store,t,placements})=>{
     const input=await body(req),current=store.get(t.id);
     if(!current){throw err(404,'رحلة غير موجودة')}
@@ -381,6 +385,7 @@ function providerStatus(code) {
   return 502;
 }
 const prefixErrors=[
+  ['WISHLIST_', 'راجع بيانات قائمة الرغبات وإصدارها؛ لم يتغير برنامج الرحلة'],
   ['PREFERENCES_', 'راجع بيانات التفضيلات والإصدار؛ لم تتغير الرحلات القائمة'],
   ['ACTIVE_', 'تعذر إعادة التخطيط؛ راجع الوقت والموقع والإصدار والمواعيد المحمية'],
   ['LODGING_', 'راجع تواريخ المبيت والمواعيد والإصدار؛ لم ينفذ حجز لدى المزود'],
