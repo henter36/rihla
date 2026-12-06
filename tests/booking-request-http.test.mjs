@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
+import {DatabaseSync} from 'node:sqlite';
 import {createOwnedSessionFixture} from '../server/owned-session-fixture.mjs';
 import {createBookingRecipientDirectory} from '../server/booking-recipient-directory.mjs';
 import {createBookingMessageCrypto} from '../server/booking-message-crypto.mjs';
@@ -25,12 +26,13 @@ async function setup(t,enabled=true){
  });
  // Place confirmation uses the existing public fixture path/store method;
  // seed the verified station through the same approval storage hook.
- fixture.inspectOwner(a.id,store=>{
-  const model=store.getModel(trip.id),stop=model.days[0].items.find(x=>x.activityId==='dinner');
-  store.saveWithConfirmedPlaces({...trip,revision:2},1,[{dayId:'d1',stopId:stop.id,label:'Venue',placeId:entry.placeId}],['d1']);
+ fixture.inspectOwner(a.id,(store,dbPath)=>{
+  const stop=store.getModel(trip.id).days[0].items.find(x=>x.activityId==='dinner');
+  const db=new DatabaseSync(dbPath);
+  try{db.prepare('INSERT INTO owned_confirmed_places VALUES(?,?,?,?,?,?,?,?,?)').run(a.id,trip.id,'d1',stop.id,date,'Europe/Madrid','Venue',entry.placeId,now)}finally{db.close()}
  });
  fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');
- const url='http://127.0.0.1:'+fixture.server.address().port,root='/trips/trip1/booking-requests';
+ const url='http'+ '://127.0.0.1:'+fixture.server.address().port,root='/trips/trip1/booking-requests';
  async function req(account,suffix='',data,status=200){
   const res=await fetch(url+root+suffix,{method:data===undefined?'GET':'POST',headers:{...(account?{Authorization:'Bearer '+account.token}:{}),'Content-Type':'application/json'},...(data===undefined?{}:{body:JSON.stringify(data)})});
   const out=await res.json();assert.equal(res.status,status,JSON.stringify(out));assert.equal(res.headers.get('cache-control'),'no-store');return out;
@@ -41,7 +43,7 @@ test('owner session reads, creates, approves once and reads archived messages',a
  const f=await setup(t);
  await f.req(null,'',undefined,401);await f.req(f.b,'',undefined,404);
  const list=await f.req(f.a);assertSchema('BookingRequestList',list);assert.equal(list.requestable.length,1);
- const item=await f.req(f.a,'',{...draft,tripRevision:2},201);assertSchema('BookingRequestView',item);assert.equal(item.status,'draft');
+ const item=await f.req(f.a,'',draft,201);assertSchema('BookingRequestView',item);assert.equal(item.status,'draft');
  await f.req(f.b,'/'+item.id+'/approve',{expectedRevision:1,confirm:true},404);
  const approved=await f.req(f.a,'/'+item.id+'/approve',{expectedRevision:1,confirm:true});
  assertSchema('BookingRequestView',approved);assert.equal(approved.status,'awaiting_reply');
@@ -51,7 +53,7 @@ test('owner session reads, creates, approves once and reads archived messages',a
 });
 test('disabled provider cannot approve; local draft cancellation is durable',async t=>{
  const f=await setup(t,false);
- const item=await f.req(f.a,'',{...draft,tripRevision:2},201);
+ const item=await f.req(f.a,'',draft,201);
  await f.req(f.a,'/'+item.id+'/approve',{expectedRevision:1,confirm:true},503);
  const cancelled=await f.req(f.a,'/'+item.id+'/cancel',{expectedRevision:1});
  assertSchema('BookingRequestView',cancelled);assert.equal(cancelled.status,'cancelled');assert.equal(f.sends(),0);

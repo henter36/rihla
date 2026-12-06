@@ -98,7 +98,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
   return {server,accounts:credentials,cleanup,...(intake?{receiveSyntheticMail:(raw,auth)=>intake.receive(raw,auth)}:{}),runPrivacyMaintenance:()=>deletion.run(),maintenanceStatus:()=>scheduled?.status()??null,inspectOwner(id,fn){
    const account=accounts.get(id);
    if(!account){throw Error('FIXTURE_ACCOUNT_UNKNOWN')}
-   return fn(account.store);
+   return fn(account.store,dbPath);
   }};
  }catch(e){cleanup();throw e}
 }
