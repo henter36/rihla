@@ -5,6 +5,20 @@ const MSG = /^\/trips\/([^/]+)\/booking-requests\/([^/]+)\/messages$/;
 const ACT = /^\/trips\/([^/]+)\/booking-requests\/([^/]+)\/(approve|cancel)$/;
 const clone = o => JSON.parse(JSON.stringify(o));
 const fail = (status, message) => Object.assign(new Error(message), {status});
+// Server rules (#261): replace only after a definite non-send, a decline or an alternative; the same
+// slot again only after a non-send. A question or other reply may hold a place: no new request.
+const failed = r => r.status === 'needs_action' && r.reason === 'delivery_failed';
+function replaceable(prev, body) {
+  const ok = failed(prev) || prev.status === 'declined' || (prev.status === 'needs_action' && prev.reply?.outcome === 'alternative');
+  if (!ok) throw fail(409, 'لا يمكن استبدال هذا الطلب');
+  if (!failed(prev) && prev.date === body.date && prev.minute === body.minute) throw fail(409, 'الموعد نفسه يحتاج تواصلًا مع المكان');
+}
+function holds(r) {
+  if (['approved', 'dispatching', 'awaiting_reply', 'delivery_unknown', 'confirmed'].includes(r.status)) return true;
+  if (r.status === 'draft') return true;
+  const was = r.status === 'cancelled' ? r.closedFrom : r.status;
+  return was === 'needs_action' && r.reason !== 'delivery_failed' && r.reply?.outcome !== 'alternative';
+}
 const CANCELLABLE = new Set(['draft', 'needs_action', 'declined', 'delivery_unknown']);
 
 function createBookingPreview(example, tripRevision, thread) {
@@ -17,6 +31,9 @@ function createBookingPreview(example, tripRevision, thread) {
     if (!target || body.maxPrice?.currency !== target.currency) throw fail(409, 'النشاط غير قابل للطلب');
     if (state.items.some(r => r.activityId === body.activityId && ['draft', 'approved', 'dispatching', 'awaiting_reply'].includes(r.status))) throw fail(409, 'طلب قائم');
     const based = body.basedOnRequestId ? find(body.basedOnRequestId) : null;
+    if (body.basedOnRequestId && !based) throw fail(404, 'طلب غير موجود');
+    if (based) replaceable(based, body);
+    else if (state.items.some(r => r.activityId === body.activityId && holds(r))) throw fail(409, 'قد يكون لدى المكان حجز لهذا النشاط');
     if (based) {based.status = 'cancelled'; based.revision++;}
     state.seq++;
     const r = {id: `br-p${state.seq}`, tripId: state.tripId, activityId: body.activityId, revision: 1, status: 'draft', reason: null,
@@ -37,7 +54,7 @@ function createBookingPreview(example, tripRevision, thread) {
       state.note = 'معاينة: لم يُرسل بريد فعلي.';
     } else {
       if (!CANCELLABLE.has(r.status)) throw fail(409, 'لا يمكن إلغاؤه من هنا');
-      Object.assign(r, {status: 'cancelled', revision: r.revision + 1});
+      Object.assign(r, {status: 'cancelled', closedFrom: r.status, revision: r.revision + 1});
     }
     return clone(r);
   }
