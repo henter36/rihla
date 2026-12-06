@@ -1,15 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-import {DatabaseSync} from 'node:sqlite';
 import {createOwnedSessionFixture} from '../server/owned-session-fixture.mjs';
 import {createBookingRecipientDirectory} from '../server/booking-recipient-directory.mjs';
 import {createBookingMessageCrypto} from '../server/booking-message-crypto.mjs';
 import {assertSchema} from './contract-response-check.mjs';
-const now=Date.UTC(2027,0,1,8),date='2027-01-15';
-const entry={id:'venue',serviceId:'dinner',serviceName:'Dinner',serviceType:'restaurant',currency:'EUR',email:'venue@example.invalid',placeId:'verified_place',sourceUrl:'https://example.invalid/contact',verifiedAt:new Date(now).toISOString(),approved:true,activityTitles:['Dinner']};
-const trip={id:'trip1',revision:1,routes:[],days:[{id:'d1',date,zone:'Europe/Madrid',start:540,end:1320,startPlace:'Base',endPlace:'Base',mode:'walk',activities:[{id:'dinner',title:'Dinner',place:'Venue',start:1140,duration:60}]}]};
-const draft={activityId:'dinner',tripRevision:1,date,minute:1140,windowStart:1140,windowEnd:1140,party:2,maxPrice:{minor:0,currency:'EUR'},basedOnRequestId:null};
+import {start as now} from './booking-request-fixture.mjs';
+import {entry,trip as makeTrip,draft,bindPlace} from './booking-request-service-fixture.mjs';
+const trip=makeTrip('trip1');
 async function setup(t,enabled=true){
  const crypto=createBookingMessageCrypto({activeKeyId:'v1',keys:new Map([['v1',Buffer.alloc(32,1)]])});
  let sends=0;
@@ -26,11 +24,7 @@ async function setup(t,enabled=true){
  });
  // Place confirmation uses the existing public fixture path/store method;
  // seed the verified station through the same approval storage hook.
- fixture.inspectOwner(a.id,(store,dbPath)=>{
-  const stop=store.getModel(trip.id).days[0].items.find(x=>x.activityId==='dinner');
-  const db=new DatabaseSync(dbPath);
-  try{db.prepare('INSERT INTO owned_confirmed_places VALUES(?,?,?,?,?,?,?,?,?)').run(a.id,trip.id,'d1',stop.id,date,'Europe/Madrid','Venue',entry.placeId,now)}finally{db.close()}
- });
+ fixture.inspectOwner(a.id,(store,dbPath)=>bindPlace({store,dbPath,ownerId:a.id,tripId:trip.id}));
  fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');
  const url='http'+ '://127.0.0.1:'+fixture.server.address().port,root='/trips/trip1/booking-requests';
  async function req(account,suffix='',data,status=200){
