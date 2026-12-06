@@ -76,6 +76,7 @@ export default function ActivityScreen({view,album,onBack,onAction,onError}){
    <Card>
     <Txt weight="bold" style={{fontSize:size.lg}}>عن النشاط</Txt>
     <Txt style={view.summary?null:s.muted}>{view.summary??view.summaryNote}</Txt>
+    {view.summarySource&&<Txt style={s.caption}>{view.summarySource}</Txt>}
    </Card>
    <View style={s.grid}>{view.facts.map(fct=><View key={fct.label} style={s.fact}><Txt style={s.factLabel}>{fct.label}</Txt><Txt weight="semibold" style={{fontSize:size.sm+1}}>{fct.value}</Txt></View>)}</View>
 

@@ -29,11 +29,19 @@ function contains(wishlist, candidate) {
   return (wishlist?.items ?? []).some(i => key(i) === key(candidate));
 }
 
-function wishlistError(error) {
+// The server reports only an Arabic message, so a full list is told apart by its size (limit 100, #164).
+const WISHLIST_LIMIT = 100;
+function wishlistError(error, wishlist) {
+  if (error?.status === 409 && (wishlist?.items?.length ?? 0) >= WISHLIST_LIMIT) return `القائمة ممتلئة (${WISHLIST_LIMIT} مكان)؛ احذف مكانًا ثم أضف الجديد.`;
   if (error?.status === 409) return 'تغيّرت القائمة أو المكان موجود فيها؛ حدّثناها.';
   if (error?.status === 404 || error?.status === 405) return 'قائمة الرغبات غير متاحة من الخادم بعد.';
   if (error?.offline) return 'لا اتصال؛ لم تتغير القائمة.';
   return 'تعذر تحديث قائمة الرغبات.';
 }
 
-module.exports = {wishlistView, toCandidate, toWishlistItem, contains, wishlistError};
+// The add button is offered only when the server list is loaded, not full, and lacks this place.
+function canAdd(wishlist, candidate) {
+  return !!wishlist && (wishlist.items?.length ?? 0) < WISHLIST_LIMIT && !contains(wishlist, candidate);
+}
+
+module.exports = {wishlistView, toCandidate, toWishlistItem, contains, canAdd, wishlistError, WISHLIST_LIMIT};
