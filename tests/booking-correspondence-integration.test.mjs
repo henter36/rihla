@@ -37,7 +37,11 @@ const facts={outcome:'confirmed',date:'2027-01-15',minute:1140,party:3,price:{mi
 const evidence={outcome:'Confirmed',date:'2027-01-15',minute:'19:00',party:'3 guests',price:'Total EUR 0',requiresPayment:'No payment required',extraDataRequested:'No additional information needed'};
 const response=()=>({ok:true,json:async()=>({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({...facts,evidence})}]}]})});
 function fixture(t,{noCrypto=false}={}){
- const f=setup(t),calls=[],withStore=(ownerId,fn)=>fn(ownerId==='A'?(noCrypto?f.open('A',null):f.a):f.b);
+ const f=setup(t),calls=[];
+ const withStore=(ownerId,fn)=>{
+  if(ownerId!=='A'){return fn(f.b)}
+  return fn(noCrypto?f.open('A',null):f.a);
+ };
  const archive=createBookingCorrespondenceArchive({withStore,key:Buffer.alloc(32,4)});f.handles.push(archive);
  class Client{async send(command){
   const messages=f.a.readBookingRequestMessages('a','r1').items;

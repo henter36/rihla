@@ -22,14 +22,21 @@ const msgId=x=>text(x,254)&&/^<[^<>\s@]+@[^<>\s@]+>$/.test(x);
 function signature(key,at,raw){
  return createHmac('sha256',key).update('rihla-booking-reply-intake-v1\0'+String(at)+'\0').update(raw).digest();
 }
+function validOptionalText(e,field,max,bytes=false){
+ if(!Object.hasOwn(e,field)){return true}
+ const value=e[field];
+ if(field!=='text'&&value===null){return true}
+ return typeof value==='string'&&(bytes?Buffer.byteLength(value):value.length)<=max;
+}
+function checkedEventShape(e,allowText){
+ const keys=['recipient','sender','senderAuthenticated','messageId','inReplyTo','evidence','facts'];
+ if(allowText&&e){keys.push(...['text','subject','language'].filter(field=>Object.hasOwn(e,field)))}
+ return exact(e,keys)&&validOptionalText(e,'text',24000,true)&&validOptionalText(e,'subject',300)&&validOptionalText(e,'language',35);
+}
 function decode(raw,allowText=false){
  let e;
  try{e=JSON.parse(raw.toString('utf8'))}catch{throw fail('BOOKING_REPLY_EVENT_INVALID')}
- const keys=['recipient','sender','senderAuthenticated','messageId','inReplyTo','evidence','facts'];
- if(allowText&&e){for(const field of ['text','subject','language']){if(Object.hasOwn(e,field)){keys.push(field)}}}
- if(!exact(e,keys)||Object.hasOwn(e,'text')&&(typeof e.text!=='string'||Buffer.byteLength(e.text)>24000)){throw fail('BOOKING_REPLY_EVENT_INVALID')}
- if(Object.hasOwn(e,'subject')&&e.subject!==null&&(typeof e.subject!=='string'||e.subject.length>300)){throw fail('BOOKING_REPLY_EVENT_INVALID')}
- if(Object.hasOwn(e,'language')&&e.language!==null&&(typeof e.language!=='string'||e.language.length>35)){throw fail('BOOKING_REPLY_EVENT_INVALID')}
+ if(!checkedEventShape(e,allowText)){throw fail('BOOKING_REPLY_EVENT_INVALID')}
  if(!mailbox(e.recipient)||!mailbox(e.sender)||!msgId(e.messageId)||!msgId(e.inReplyTo)||e.messageId===e.inReplyTo){throw fail('BOOKING_REPLY_EVENT_INVALID')}
  if(!['provider_structured','human_reviewed','unstructured','model_candidate'].includes(e.evidence)){throw fail('BOOKING_REPLY_EVENT_INVALID')}
  if(e.senderAuthenticated!==true){throw fail('BOOKING_REPLY_SENDER_UNVERIFIED',403)}
