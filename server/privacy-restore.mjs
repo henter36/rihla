@@ -6,6 +6,7 @@ import {statSync} from 'node:fs';
 import {openErasureJournal,accountFingerprint} from './privacy-erasure-journal.mjs';
 import {purgeExpiredPrivacyExports} from './privacy-exports.mjs';
 import {initializeBookingMailAliases} from './booking-mail-aliases.mjs';
+import {initializeBookingRequests,freezeRestoredBookingRequests} from './booking-request-store.mjs';
 import {initializeBookingInbox} from './booking-inbox.mjs';
 import {verifyFixtureErasureSchema,fixtureErasureTransaction,eraseFixtureOwnerRows,fixtureOwnerIds} from './privacy-delete-runner.mjs';
 export const PRIVATE_BACKUP_MAX_MS=35*86400000;
@@ -35,6 +36,7 @@ export function sanitizeFixtureBackup(stagedPath,{backupCreatedAt,now=Date.now()
    // Recognized additive migration for snapshots predating mail aliases.
    initializeBookingMailAliases(db);
    initializeBookingInbox(db);
+   initializeBookingRequests(db);
    verifyFixtureErasureSchema(db);
    const integrity=db.prepare('PRAGMA integrity_check').all();
    if(integrity.length!==1||Object.values(integrity[0])[0]!=='ok'){throw fail('PRIVACY_BACKUP_INTEGRITY_FAILED')}
@@ -49,6 +51,7 @@ export function sanitizeFixtureBackup(stagedPath,{backupCreatedAt,now=Date.now()
    const revokedSessions=db.prepare('DELETE FROM account_sessions').run().changes;
    // Restoring a snapshot must not revive disabled forwarding addresses.
    db.prepare('DELETE FROM owned_booking_mail_aliases').run();
+   freezeRestoredBookingRequests(db);
    purgeExpiredPrivacyExports(db,now);
    if(db.prepare('PRAGMA foreign_key_check').get()){throw fail('PRIVACY_BACKUP_INTEGRITY_FAILED')}
    return {removedAccounts:removed,revokedSessions};
