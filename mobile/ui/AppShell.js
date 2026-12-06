@@ -174,7 +174,7 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
   const keep=wishlist=>{setProgram(p=>p&&{...p,wishlist});return wishlist};
   const refresh=()=>source.get(`/trips/${program.tripId}/wishlist`).then(keep).catch(()=>null);
   request().then(keep).catch(e=>{
-   setNote(wm.wishlistError(e));
+   setNote(wm.wishlistError(e,program.wishlist));
    if(e.status===409)refresh();
   });
  };
@@ -274,7 +274,7 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
    {note!==''&&<View style={{padding:12}} role="status"><Banner tone="info" text={note}/></View>}
    {dest==='trips'&&program&&placing&&<AddActivitySheet view={plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
      onApprove={approvePlacement} onCancel={()=>setPlacing(null)}
-     onWishlist={program.wishlist&&!wm.contains(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>}
+     onWishlist={wm.canAdd(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>}
    {dest==='trips'&&program&&editFlow&&<EditFlow kind={editFlow.kind} activity={editFlow.activity} model={program.model} locality={program.title} api={editApi(source,program.tripId)} proposalId={editFlow.proposalId}
      onDone={finishEdit} onCancel={()=>setEditFlow(null)}/>}
    {dest==='trips'&&program?.visit&&!placing&&!editFlow&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)}
