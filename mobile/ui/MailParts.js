@@ -1,0 +1,61 @@
+// Smart booking mail parts (#184): arrivals on Trips, gaps in the program, connections in Account.
+import React from 'react';
+import {StyleSheet,View} from 'react-native';
+import {Banner,Button,Card,SectionHeader,Txt} from './components';
+const {color:c,size}=require('./tokens.cjs');
+
+export function Arrivals({items,onStart}){
+ if(!items?.length)return null;
+ return <View style={s.gap}>
+  {items.map(a=><Card key={a.id} style={s.gap}>
+   <Txt weight="bold">{a.title}</Txt>
+   <Txt>{a.text}</Txt>
+   {a.review&&<Txt style={s.caption}>{a.review}</Txt>}
+   {onStart&&<Button title={a.cta} accessibilityHint="يعبّئ «رحلة جديدة» من الحجز لتراجعه قبل الاقتراح" onPress={()=>onStart(a.id)}/>}
+  </Card>)}
+ </View>;
+}
+
+export function Gaps({items,onOpenUrl}){
+ if(!items?.length)return null;
+ return <View style={s.gap}>
+  <SectionHeader title="ما ينقص الرحلة"/>
+  {items.map(g=><Card key={g.id} style={s.gap}>
+   <Txt weight="bold">{g.title}</Txt>
+   <Txt style={s.muted}>{g.detail}</Txt>
+   {g.empty&&<Txt style={s.caption}>{g.empty}</Txt>}
+   {g.options.map(o=><View key={o.id} style={s.option}>
+    <Txt style={s.caption}>{o.kind}</Txt>
+    <Txt weight="semibold">{o.title}</Txt>
+    {o.detail&&<Txt style={s.muted}>{o.detail}</Txt>}
+    {o.facts&&<Txt>{o.facts}</Txt>}
+    <Txt style={s.caption}>{o.source}</Txt>
+    {o.url&&<Button variant="outline" title={o.cta} accessibilityHint="يفتح صفحة المزوّد؛ لا حجز داخل التطبيق" onPress={()=>onOpenUrl(o.url)}/>}
+   </View>)}
+  </Card>)}
+  <Txt style={s.caption}>اقتراحات لا حجز: تُكمل الحجز لدى المزوّد، ثم يصلنا التأكيد على بريدك.</Txt>
+ </View>;
+}
+
+export function MailConnections({items,busy,onConnect,onDisconnect}){
+ if(!items)return null;
+ return <View style={s.gap}>
+  <Txt weight="semibold">ربط البريد</Txt>
+  <Txt style={s.caption}>نقرأ رسائل الحجز والسفر فقط لاستخراج الحجوزات، ولا نرسل شيئًا ولا نطلب كلمة مرور.</Txt>
+  {items.map(x=><View key={x.provider} style={s.option}>
+   <View style={s.line}><Txt weight="semibold">{x.label}</Txt><Txt style={s.muted}>{x.account?`${x.account} · `:''}{x.status}</Txt></View>
+   {x.synced&&<Txt style={s.caption}>{x.synced}</Txt>}
+   {x.testing&&<Banner tone="info" text={x.testing}/>}
+   {x.action&&<Button title={x.action} disabled={busy} onPress={()=>onConnect(x.provider)}/>}
+   {x.connected&&<Button variant="quiet" title={`افصل ${x.label}`} disabled={busy} onPress={()=>onDisconnect(x.provider)}/>}
+  </View>)}
+ </View>;
+}
+
+const s=StyleSheet.create({
+ gap:{gap:8},
+ option:{gap:4,paddingTop:10,borderTopWidth:1,borderTopColor:c.border},
+ line:{flexDirection:'row-reverse',justifyContent:'space-between',flexWrap:'wrap',gap:6},
+ muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs+1},
+});
+

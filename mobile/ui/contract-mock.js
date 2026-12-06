@@ -6,6 +6,8 @@ const examples={
  '/trips/trip-ist/now':require('../../contracts/examples/proposed/now-before.json'),
  '/me/preferences':require('../../contracts/examples/proposed/preferences.json'),
  '/me/booking-inbox':require('../../contracts/examples/proposed/booking-inbox.json'),
+ '/trips/trip-ist/gaps':require('../../contracts/examples/proposed/trip-gaps.json'),
+ '/me/mail-connections/start':require('../../contracts/examples/proposed/mail-connection-start.json'),
  // current endpoint; example generated from the real server (see contracts/examples/current)
  '/trips/trip-ist/activities/a-cistern/offers':require('../../contracts/examples/proposed/activity-offers.json'),
  '/trips/trip-ist/placement-options':require('../../contracts/examples/proposed/placement-options.json'),
@@ -49,6 +51,20 @@ const fail=(status,message)=>Object.assign(new Error(message),{status});
 // «رحلة جديدة» (#34) in preview: one draft at a time; approval replaces the sample trip's program.
 let seq=0;// preview ids only; the real server issues request ids
 const uuid=()=>`00000000-0000-4000-8000-${String(++seq).padStart(12,'0')}`;
+const MAIL=/^\/me\/mail-connections\/(gmail|outlook)$/;
+function mailLink(mail,path){
+ const m=MAIL.exec(path);
+ if(!m)return undefined;
+ const c={provider:m[1],status:'connected',account:`m•••@${m[1]}.com`,mode:'testing',lastSyncAt:new Date().toISOString(),scope:'read_only_travel'};
+ mail.inbox={...mail.inbox,connections:[...(mail.inbox.connections??[]).filter(x=>x.provider!==m[1]),c]};
+ return clone(examples['/me/mail-connections/start']);
+}
+function mailUnlink(mail,path){
+ const m=MAIL.exec(path);
+ if(!m)return undefined;
+ mail.inbox={...mail.inbox,connections:(mail.inbox.connections??[]).map(x=>x.provider===m[1]?{...x,status:'disconnected',lastSyncAt:null}:x)};
+ return clone(mail.inbox);
+}
 function itineraryGet(gen,path){
  const m=/^\/itineraries\/([^/]+)(\/route-review)?$/.exec(path);
  const g=m&&gen.drafts[decodeURIComponent(m[1])];
@@ -135,13 +151,17 @@ export function createContractMock(){
  const edits={model:model0,proposals:{},seq:0,saved:pe.seedSaved(model0),placements:{}};
  let prefs={...examples['/me/preferences']};
  const gen={drafts:{}},trips=clone(examples['/me/trips']);
+ const mail={inbox:clone(examples['/me/booking-inbox'])};// mail connections (#184): preview links instantly, no provider page
  let wishlist=JSON.parse(JSON.stringify(examples['/trips/trip-ist/wishlist']));
  const conflict=()=>Object.assign(new Error('نسخة قديمة'),{status:409});
  return {
   preview:true,
   async get(path){
-   if(path==='/me/preferences')return prefs;
-   if(path==='/me/privacy')return clone(privacy);
+   // Mutable preview state by exact path; everything else falls through to the examples.
+   const live={'/me/preferences':()=>prefs,'/me/booking-inbox':()=>clone(mail.inbox),'/me/privacy':()=>clone(privacy),
+    '/trips/trip-ist/model':()=>clone(edits.model),'/me/trips':()=>clone(trips),'/itineraries/request-id':()=>({requestId:uuid()}),
+    '/trips/trip-ist/wishlist':()=>clone(wishlist)}[path];
+   if(live)return live();
    const ex=/^\/me\/privacy\/requests\/([^/]+)\/export$/.exec(path);
    if(ex){
     const r=privacy.requests.find(x=>x.id===decodeURIComponent(ex[1])&&x.kind==='export'&&x.status==='completed');
@@ -149,19 +169,17 @@ export function createContractMock(){
     if(Date.parse(r.downloadUntil)<=Date.now())throw fail(410,'انتهت مدة التنزيل');
     return {...clone(examples['/me/privacy/export']),generatedAt:r.updatedAt,privacyRequests:clone(privacy.requests)};
    }
-   if(path==='/trips/trip-ist/model')return clone(edits.model);
-   if(path==='/me/trips')return clone(trips);
-   if(path==='/itineraries/request-id')return {requestId:uuid()};
    const it=itineraryGet(gen,path);
    if(it!==undefined)return it;
    const tm=/^\/trips\/trip-ist\/proposals\/([^/]+)\/route-review$/.exec(path);
    if(tm&&edits.proposals[tm[1]])return clone(edits.proposals[tm[1]].tpl);
-   if(path==='/trips/trip-ist/wishlist')return JSON.parse(JSON.stringify(wishlist));
    if(!(path in examples))throw Object.assign(new Error('لا مثال لهذه النقطة في العقد'),{status:404});
    return JSON.parse(JSON.stringify(examples[path]));
   },
   async post(path,body){
    if(path.startsWith('/me/privacy/'))return privacyPost(privacy,path,body);
+   const linked=mailLink(mail,path);
+   if(linked!==undefined)return linked;
    const created=itineraryPost(gen,edits,trips,path,body);
    if(created!==undefined)return created;
    const edited=editPost(edits,path,body);
@@ -184,6 +202,8 @@ export function createContractMock(){
    throw Object.assign(new Error('غير مدعوم في المعاينة'),{status:404});
   },
   async delete(path){
+   const unlinked=mailUnlink(mail,path);
+   if(unlinked!==undefined)return unlinked;
    const m=/^\/trips\/trip-ist\/wishlist\/([^/?]+)\?baseRevision=(\d+)$/.exec(path);
    if(!m)throw Object.assign(new Error('غير مدعوم في المعاينة'),{status:404});
    if(Number(m[2])!==wishlist.revision)throw conflict();

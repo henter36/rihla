@@ -1,6 +1,6 @@
 // Edit one travel preference (issue #73). Changes apply to new programs only.
 import React,{useState} from 'react';
-import {Pressable,ScrollView,StyleSheet,View} from 'react-native';
+import {Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
 import {Banner,Button,Txt} from '../components';
 const {color:c,space,size,radius}=require('../tokens.cjs');
 
@@ -32,6 +32,21 @@ function Multi({options,value,onChange}){
   onPress={()=>onChange(on?[...set].filter(v=>v!==o.value):[...set,o.value])} style={[s.chip,on&&s.chipOn]}><Txt weight={on?'semibold':'regular'} style={on&&{color:c.onHeader}}>{o.label}</Txt></Pressable>})}</View>;
 }
 
+function Home({value,onChange}){
+ const v=value??{city:'',airport:null,hasCar:null};
+ const set=(k,x)=>onChange({...v,[k]:x});
+ return <View style={s.card}>
+  <Txt weight="semibold">المدينة</Txt>
+  <TextInput accessibilityLabel="المدينة" placeholder="مثال: الرياض" value={v.city} onChangeText={x=>set('city',x)} style={s.input}/>
+  <Txt weight="semibold">المطار المفضل (اختياري)</Txt>
+  <TextInput accessibilityLabel="رمز المطار" placeholder="RUH" autoCapitalize="characters" maxLength={3} value={v.airport??''} onChangeText={x=>set('airport',x)} style={s.input}/>
+  <Pressable accessibilityRole="checkbox" accessibilityState={{checked:v.hasCar===true}} aria-checked={v.hasCar===true} onPress={()=>set('hasCar',v.hasCar!==true)} style={[s.option,v.hasCar===true&&s.optionOn]}>
+   <Txt>{v.hasCar===true?'☑':'☐'} لديّ سيارة؛ اقترح القيادة حين تكون معقولة</Txt>
+  </Pressable>
+  <Button variant="quiet" title="امسح المدينة" onPress={()=>onChange(null)}/>
+ </View>;
+}
+
 export default function PreferenceEditor({editor,value,onSave,onCancel,saving,error}){
  const [draft,setDraft]=useState(value);
  const changed=JSON.stringify(draft)!==JSON.stringify(value);
@@ -53,6 +68,7 @@ export default function PreferenceEditor({editor,value,onSave,onCancel,saving,er
    <Button variant="quiet" title="بلا تفضيل" onPress={()=>setDraft(null)}/>
   </View>}
   {editor.kind==='multi'&&<Multi options={editor.options} value={draft} onChange={setDraft}/>}
+  {editor.kind==='home'&&<Home value={draft} onChange={setDraft}/>}
   <Banner tone="info" text="يُطبّق على البرامج الجديدة فقط؛ لا يغيّر رحلة قائمة دون اقتراح تعتمده."/>
   <View style={s.actions}>
    <Button flex title={saving?'جارٍ الحفظ…':'حفظ'} disabled={!changed||saving} onPress={()=>onSave(draft)}/>
@@ -61,6 +77,7 @@ export default function PreferenceEditor({editor,value,onSave,onCancel,saving,er
  </ScrollView>;
 }
 const s=StyleSheet.create({
+ input:{minHeight:44,borderWidth:1,borderColor:c.border,borderRadius:10,paddingHorizontal:12,textAlign:'right',backgroundColor:c.surface,fontSize:size.md},
  body:{padding:space.lg,gap:space.md,paddingBottom:120},
  head:{gap:4},back:{minHeight:44,justifyContent:'center',alignSelf:'flex-end'},
  muted:{color:c.muted,fontSize:size.sm},

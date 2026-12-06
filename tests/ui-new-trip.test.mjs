@@ -70,7 +70,7 @@ test('draft view: summary, honest note, per-day visits; expired drafts cannot be
 
 test('UI wiring: trips screen starts the flow; shell uses /itineraries/* and opens the saved trip', () => {
   const shell = read('mobile/ui/AppShell.js');
-  assert.ok(shell.includes("onStart={offline?null:()=>setNewTrip(true)}"));
+  assert.ok(shell.includes("const start=offline?null:()=>setNewTrip({});") && shell.includes("onStart={start}"));
   for (const p of ["'/itineraries/request-id'", "'/itineraries/generate'", '/route-review`', '/approve`,{reviewId,acceptTentativeActivities:true}']) assert.ok(shell.includes(p), p);
   assert.ok(shell.includes('load().then(()=>openProgram(tripId,title))'));
   const vm = require('../mobile/ui/view-models.cjs');

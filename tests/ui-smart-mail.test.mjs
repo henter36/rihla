@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {assertSchema} from './contract-response-check.mjs';
+const require = createRequire(import.meta.url);
+const mm = require('../mobile/ui/mail-model.cjs');
+const pm = require('../mobile/ui/prefs-model.cjs');
+const nt = require('../mobile/ui/new-trip-model.cjs');
+const read = p => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const ex = n => JSON.parse(read(`contracts/examples/proposed/${n}.json`));
+const NOW = Date.parse('2026-12-06T07:00:00Z');
+
+test('proposed examples match the #184 contract', () => {
+  assertSchema('BookingInbox', ex('booking-inbox'));
+  assertSchema('TripGaps', ex('trip-gaps'));
+  assertSchema('MailConnectionStart', ex('mail-connection-start'));
+  assertSchema('Preferences', ex('preferences'));
+});
+
+test('connections: shown only when the server reports them; testing mode explained; read-only wording', () => {
+  assert.equal(mm.connectionsView({address: null, items: []}), null);
+  const [gmail, outlook] = mm.connectionsView(ex('booking-inbox'), NOW);
+  assert.deepEqual([gmail.connected, gmail.account, gmail.action], [true, 'm•••@gmail.com', null]);
+  assert.match(gmail.status, /قراءة رسائل السفر فقط/);
+  assert.match(gmail.testing, /وضع الاختبار/);
+  assert.equal(gmail.synced, 'آخر مزامنة قبل 20 دقيقة');
+  assert.deepEqual([outlook.connected, outlook.action], [false, 'اربط Outlook']);
+  const reauth = mm.connectionsView({connections: [{...ex('booking-inbox').connections[0], status: 'needs_reauth'}]}, NOW)[0];
+  assert.equal(reauth.action, 'أعد ربط Gmail');
+});
+
+test('arrivals: unlinked bookings with a suggestion become «صمّم الرحلة» cards; model extraction asks for review', () => {
+  const inbox = ex('booking-inbox');
+  assert.deepEqual(mm.arrivalsView(inbox).map(a => [a.id, a.title, a.review]), [['inb-flight-1', 'وصلنا حجز طيرانك', null]]);
+  inbox.items[0].extracted.method = 'model_extraction';
+  assert.match(mm.arrivalsView(inbox)[0].review, /راجع التواريخ/);
+});
+
+test('booking pre-fills «رحلة جديدة» (dates, zone, fixed arrival); consent is still asked; long stays are clipped', () => {
+  const s = ex('booking-inbox').items[0].tripSuggestion;
+  const form = mm.formFromSuggestion(s, NOW);
+  assert.deepEqual([form.destination, form.startDate, form.days, form.zone, form.consent, form.fromBooking], ['إسطنبول', '2027-01-15', 5, 'Europe/Istanbul', false, true]);
+  assert.deepEqual(form.fixed, [{date: '2027-01-15', title: 'الوصول إلى مطار إسطنبول', place: 'إسطنبول', start: '14:00', duration: '60'}]);
+  const body = nt.buildRequest({...form, basePlace: 'فندق', consent: true}, '3f2b8c1e-5d4a-4b6c-9e7f-0a1b2c3d4e5f', NOW);
+  assertSchema('GenerationInput', body);
+  assert.equal(body.fixedAppointments.length, 1);
+  assert.match(mm.formFromSuggestion({...s, endDate: '2027-01-30'}, NOW).clipped, /نصمم أول 7/);
+});
+
+test('gaps: kinds in Arabic, price with source age and «قد يتغير», links open the provider', () => {
+  const [arrival, night] = mm.gapsView(ex('trip-gaps'), NOW + 2 * 3600000);
+  assert.equal(arrival.title, 'لا حجز وصول');
+  assert.deepEqual([arrival.options[0].kind, arrival.options[0].facts, arrival.options[0].cta], ['طيران', 'نحو 1,450 ريال', 'افتح لدى المزوّد']);
+  assert.match(arrival.options[0].source, /تحقق قبل 2 ساعة؛ السعر قد يتغير/);
+  assert.equal(night.options[1].facts, null);
+  const drive = mm.gapsView({items: [{id: 'g', kind: 'arrival_missing', dayIds: [], detail: 'x', options: [{id: 'd', kind: 'drive', title: 'الرياض ← العلا', detail: '', url: null, price: null, driveMinutes: 690, distanceKm: 1062.4, source: 'Routes', retrievedAt: '2026-12-06T07:00:00Z'}]}]}, NOW)[0].options[0];
+  assert.deepEqual([drive.facts, drive.cta, drive.url], ['القيادة 11 س و30 د · 1062 كم', 'افتح الطريق في الخرائط', null]);
+  assert.equal(mm.gapsView(null), null);
+  assert.deepEqual(mm.gapsView(ex('trip-gaps'), NOW, 'd3').map(g => g.id), ['gap-night']);
+  assert.deepEqual(mm.gapsView(ex('trip-gaps'), NOW, 'd2'), []);
+});
+
+test('home base: editor only when the server reports the field; payload keeps it; city required', () => {
+  const prefs = ex('preferences');
+  assert.equal(mm.homeBaseView(prefs).value, 'الرياض · RUH · لديك سيارة');
+  const {homeBase, ...old} = prefs;
+  assert.ok(homeBase);
+  assert.equal(mm.homeBaseView(old), null);
+  assert.ok(!('homeBase' in pm.toPayload(old)));
+  assert.throws(() => pm.applyEdit(old, 'homeBase', {city: 'جدة'}), /غير مدعومة/);
+  const next = pm.applyEdit(prefs, 'homeBase', {city: ' جدة ', airport: 'jed', hasCar: false});
+  assert.deepEqual(next.homeBase, {city: 'جدة', airport: 'JED', hasCar: false});
+  assertSchema('Preferences', next);
+  assert.equal(pm.applyEdit(prefs, 'homeBase', {city: ''}).homeBase, null);
+  assert.equal(pm.applyEdit(prefs, 'homeBase', {city: 'جدة', airport: 'JEDD'}).homeBase.airport, null);
+});
+
+test('UI wiring: arrivals on Trips, gaps in the day program, connections and home base in Account', () => {
+  const shell = read('mobile/ui/AppShell.js'), hook = read('mobile/ui/use-mail.js');
+  assert.ok(shell.includes('arrivals={mail.arrivals} onStartFrom={fromBooking}'));
+  assert.ok(shell.includes('gaps={mm.gapsView(program.gaps,Date.now(),'));
+  assert.ok(shell.includes('source.get(`/trips/${tripId}/gaps`).catch(()=>null)'));
+  assert.ok(hook.includes('source.post(`/me/mail-connections/${p}`,{})') && hook.includes('source.delete(`/me/mail-connections/${p}`)'));
+  assert.ok(read('mobile/ui/screens/AccountScreen.js').includes("onOpen?.('homeBase')"));
+  assert.ok(read('mobile/ui/MailParts.js').includes('يفتح صفحة المزوّد؛ لا حجز داخل التطبيق'));
+});
