@@ -10,7 +10,10 @@ const maxBytes=64000;
 function sameChannel(a,b){
  return bookingRecipientFingerprint(a)===bookingRecipientFingerprint(b)&&JSON.stringify(a.activityTitles)===JSON.stringify(b.activityTitles)&&a.evidence?.host===b.evidence?.host;
 }
-function transition(previous,proposal,now){
+function sameBinding(entry,binding){
+ return ['id','serviceId','serviceType','placeId','serviceName','currency','language'].every(k=>(entry[k]??null)===(binding[k]??null))&&JSON.stringify(entry.activityTitles)===JSON.stringify(binding.activityTitles);
+}
+function transition(previous,proposal,now,binding){
  if(proposal.status==='eligible_for_approval'){
   const entry=approveBookingRecipientProposal(proposal,{expectedProposalKey:proposal.proposalKey,approved:true,now});
   if(!entry){throw fail('BOOKING_DIRECTORY_PROPOSAL_INVALID')}
@@ -20,7 +23,7 @@ function transition(previous,proposal,now){
   }
   return {status:'pending',reason:previous?.entry?'channel_changed':'initial_approval',entry:previous?.entry??null,proposal};
  }
- if(previous?.status==='active'&&proposal.status==='booking_channel_review_required'){
+ if(previous?.status==='active'&&proposal.status==='booking_channel_review_required'&&sameBinding(previous.entry,binding)){
   return {...previous,reason:'recheck_incomplete'};
  }
  return {status:'review',reason:proposal.status,entry:previous?.entry??null,proposal:null};
@@ -56,7 +59,7 @@ export function openBookingRecipientRegistry(path,{clock=Date.now}={}){
     if(!Number.isSafeInteger(now)||now<0||now<(previous?.updatedAt??0)){throw fail('BOOKING_DIRECTORY_CLOCK_INVALID')}
     if(expectedRevision!==revision){throw fail('BOOKING_DIRECTORY_STALE')}
     const next=change(previous,now);
-    const {id:oldId,serviceId:oldService,revision:oldRevision,updatedAt,...body}=next;
+    const body={status:next.status,reason:next.reason,entry:next.entry,proposal:next.proposal};
     const encoded=JSON.stringify(body);
     if(Buffer.byteLength(encoded)>maxBytes){throw fail('BOOKING_DIRECTORY_RECORD_TOO_LARGE')}
     const count=previous?update.run(revision+1,now,encoded,recipientId,serviceId,revision).changes:insert.run(recipientId,serviceId,1,now,encoded).changes;
@@ -71,7 +74,7 @@ export function openBookingRecipientRegistry(path,{clock=Date.now}={}){
    recordResearch({binding,research,officialHosts,expectedRevision,maxAgeMs}){
     return write(binding?.id,binding?.serviceId,expectedRevision,(previous,now)=>{
      const proposal=proposeBookingRecipient({binding,research,officialHosts,now,maxAgeMs});
-     return transition(previous,proposal,now);
+     return transition(previous,proposal,now,binding);
     });
    },
    approve({id:recipientId,serviceId,expectedRevision,expectedProposalKey,approved}){

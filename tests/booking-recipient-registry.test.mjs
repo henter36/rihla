@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {openBookingRecipientRegistry} from '../server/booking-recipient-registry.mjs';
 import {bookingRecipientFingerprint} from '../server/booking-recipient-binding.mjs';
 import {inspectBookingContacts} from '../server/booking-contact-discovery.mjs';
-import {setup,start} from './booking-request-fixture.mjs';
+import {setup} from './booking-request-fixture.mjs';
 import {entry} from './booking-request-service-fixture.mjs';
 const day=86400000,host='museum.example.invalid';
 const binding={id:entry.id,serviceId:entry.serviceId,serviceType:'activity',serviceName:'Museum visit',currency:'EUR',placeId:'museum_place',activityTitles:['Museum'],venueName:'Museum'};
@@ -65,4 +65,10 @@ test('approval of stale or wrong proposal cannot activate a recipient',t=>{
  f.advance(30*day);
  assert.throws(()=>f.approve(p),{code:'BOOKING_DIRECTORY_APPROVAL_INVALID'});
  assert.equal(f.resolve(),null);
+});
+
+test('incomplete evidence cannot preserve approval after canonical service or place changes',t=>{
+ const f=fixture(t),a=f.approve(f.record(0));
+ const result=f.registry.recordResearch({binding:{...binding,placeId:'different_museum'},research:{candidates:[],authorityChecks:[]},officialHosts:hosts,expectedRevision:a.revision});
+ assert.equal(result.status,'review');assert.equal(f.resolve(),null);
 });
