@@ -11,17 +11,20 @@ import {createServer} from './index.mjs';
 import {createSessionScope} from './session-scope.mjs';
 import {handleFixturePrivacy,privacyCancelId,privacyExportId} from './privacy-fixture-http.mjs';
 import {openFixtureDeletionRunner} from './privacy-delete-runner.mjs';
+import {openFixtureBackups} from './privacy-backup-lifecycle.mjs';
+import {startFixturePrivacyMaintenance} from './privacy-maintenance.mjs';
 
 function reply(res,status,error){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
  res.end(JSON.stringify(error?{error}:{status:'revoked'}));
 }
-export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher}={}){
+export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-owned-session-')),accounts=new Map();
- let sessions,deletion,closed=false;
+ let sessions,deletion,backups,scheduled,closed=false;
  const dbPath=join(root,'accounts.sqlite');
  function cleanup(){
   if(closed)return;closed=true;
+  scheduled?.stop();backups?.close();
   for(const account of accounts.values())account.store.close();
   deletion?.close();sessions?.close();rmSync(root,{recursive:true,force:true});
  }
@@ -43,7 +46,12 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     accounts.set(id,{store,internalToken,listener,scope});credentials.push({id,...credential});
    }catch(e){store.close();throw e}
   }
-  deletion=openFixtureDeletionRunner(dbPath,{clock:privacyClock,key:randomBytes(32),journalPath:join(root,'erasure-journal.sqlite'),createJournal:true});
+  const key=randomBytes(32),journalPath=join(root,'erasure-journal.sqlite');
+  try{
+   deletion=openFixtureDeletionRunner(dbPath,{clock:privacyClock,key,journalPath,createJournal:true});
+   if(maintenance?.backupEveryMs!==undefined){backups=openFixtureBackups(join(root,'backups'),{livePath:dbPath,journalPath,key,clock:privacyClock})}
+  }finally{key.fill(0)}
+  if(maintenance!==null){scheduled=startFixturePrivacyMaintenance({...maintenance,runner:deletion,backups,clock:privacyClock})}
   const server=http.createServer((req,res)=>{
    try{
     if(closed)return reply(res,503,'FIXTURE_CLOSED');
@@ -70,7 +78,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
    }catch{return reply(res,503,'SESSION_UNAVAILABLE')}
   });
   server.once('close',cleanup);
-  return {server,accounts:credentials,cleanup,runPrivacyMaintenance:()=>deletion.run(),inspectOwner(id,fn){
+  return {server,accounts:credentials,cleanup,runPrivacyMaintenance:()=>deletion.run(),maintenanceStatus:()=>scheduled?.status()??null,inspectOwner(id,fn){
    const account=accounts.get(id);
    if(!account){throw Error('FIXTURE_ACCOUNT_UNKNOWN')}
    return fn(account.store);
