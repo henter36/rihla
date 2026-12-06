@@ -115,3 +115,30 @@ test('UI wiring: draft edit endpoints, one edit at a time, accepted edits drop a
   assert.ok(flow.includes('setDraft(d);setEdit(null);setRoute(null);setReview(null)'));
   assert.ok(flow.includes('{editId:edit.editId,baseRevision:rev()}'));
 });
+
+test('walking repair offered with a blocked review: shown in Arabic; accept keeps confirmed places at the next revision', () => {
+  const gf = require('../mobile/generation-form.cjs');
+  const timing = {status: 'route_repair_preview', changes: [{activityId: 'a1', title: 'آيا صوفيا', from: 540, to: 570, dayId: 'd2'}], previousAllocatedMinutes: 10, requiredMinutes: 25, routeRequests: 0, canApprove: false, saved: false, routeReviewRequired: true};
+  const v = em.reviewView({status: 'route_review_blocked', issues: [{code: 'ROUTE_ARRIVAL_CONFLICT'}], repair: timing}, null, null);
+  assert.equal(v.repair.title, 'تعديل التوقيت المقترح');
+  assert.match(v.repair.need, /المخصص لهذا الانتقال 10 دقيقة، والمشي يحتاج 25 دقيقة/);
+  assert.deepEqual(v.repair.changes, ['آيا صوفيا: 09:00 ← 09:30']);
+  assert.equal(v.repair.cta, 'أقبل تعديل التوقيت');
+  const reorder = em.repairView({...timing, kind: 'station_reorder', unreviewedLegs: 2, beforeOrder: [{activityId: 'a', title: 'أ', start: 540}], afterOrder: [{activityId: 'b', title: 'ب', start: 540}]});
+  assert.deepEqual([reorder.title, reorder.before, reorder.after], ['ترتيب بديل للمحطات', ['1. 09:00 · أ'], ['1. 09:00 · ب']]);
+  assert.match(reorder.warning, /^2 انتقالات جديدة تحتاج مراجعة/);
+  assert.equal(em.reviewView({status: 'route_review_blocked', issues: []}, null, null).repair, null);
+
+  const sample = JSON.parse(read('contracts/examples/current/trip-model.json'));
+  const draft = pe.generatedDraft(nt.buildRequest(filled(), ID, NOW), sample, new Date(NOW));
+  const raw = {...timing, editId: ID, proposal: {baseRevision: draft.trip.revision, next: draft.trip}};
+  assert.deepEqual(gf.repairAcceptance(draft, raw), {editId: ID, baseRevision: draft.trip.revision});
+  const tpl = pe.template(draft.model, 'trip-ist', {}, null);
+  const prior = em.changedStop(em.routeSelection(tpl), 0, 0, 'hotel-id', true);
+  const chosen = {'0:0': {label: tpl.days[0].stops[0].label, placeId: 'hotel-id', name: 'فندق السلطان'}};
+  const next = gf.repairSelection({...tpl, baseRevision: tpl.baseRevision + 1}, prior);
+  assert.deepEqual([next.days[0].stops[0].placeId, next.days[0].stops[0].confirmed], ['hotel-id', true]);
+  assert.deepEqual(em.carryChosen(next, chosen), {'0:0': chosen['0:0']});
+  const flow = read('mobile/ui/screens/NewTripFlow.js');
+  assert.ok(flow.includes('gf.repairAcceptance(draft,review.raw)') && flow.includes('gf.repairSelection(t,route.selection)'));
+});

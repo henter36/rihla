@@ -6,6 +6,7 @@ import {Banner,Button,Card,SectionHeader,Txt} from '../components';
 import {Radio} from '../PlaceSearch';
 import {RouteStep} from './EditFlow';
 const nt=require('../new-trip-model.cjs');
+const gf=require('../../generation-form.cjs');
 const em=require('../edit-model.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
@@ -111,7 +112,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null}){
  const call=(promise,then,onFail)=>{
   setBusy(true);setError('');
   return promise.then(then).catch(e=>{
-   if(e.body?.status==='route_review_blocked'){setReview(em.reviewView(e.body,route?.template,draft?.model));setStep('review');return}
+   if(e.body?.status==='route_review_blocked'){setReview({...em.reviewView(e.body,route?.template,draft?.model),raw:e.body.repair??null});setStep('review');return}
    setError(nt.generationError(e));onFail?.();
   }).finally(()=>setBusy(false));
  };
@@ -140,6 +141,12 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null}){
  // An accepted edit changes the draft: any earlier route review no longer applies.
  const acceptEdit=()=>call(api.editAccept(attempt,{editId:edit.editId,baseRevision:rev()}),d=>{setDraft(d);setEdit(null);setRoute(null);setReview(null)});
  const runReview=()=>call(api.review(attempt,route.selection),r=>{setReview(em.reviewView(r,route.template,draft.model));setAccepted(false);setStep('review')});
+ // Accepting the server's walking repair edits the draft, then the route is reviewed again with the
+ // places already confirmed (generation-form.repairSelection keeps them only at the next revision).
+ const acceptRepair=()=>call(api.editAccept(attempt,gf.repairAcceptance(draft,review.raw)).then(d=>{setDraft(d);return api.template(attempt)}),t=>{
+  const selection=gf.repairSelection(t,route.selection);
+  setRoute({template:t,selection,chosen:em.carryChosen(selection,route.chosen)});setReview(null);setStep('route');
+ });
  const approve=()=>call(api.approve(attempt,review.reviewId),r=>onSaved(r.trip.id,r.trip.destination??form.destination.trim()));
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen,draft?.model);
  const dv=draft&&nt.draftView(draft);
@@ -181,11 +188,23 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null}){
    <Button title="راجع الانتقالات" disabled={busy||!routeView.ready} onPress={runReview}/></>}
 
   {step==='review'&&review&&<>
-   {review.state==='blocked'?<Card style={s.gap}>
+   {review.state==='blocked'&&<Card style={s.gap}>
     <Txt weight="bold" accessibilityRole="header" aria-level={2}>لا يمكن الاعتماد بعد</Txt>
     {review.issues.map(t=><Banner key={t} tone="danger" text={t}/>)}
+    {review.suggestion&&<Txt>{review.suggestion}</Txt>}
     <Button variant="outline" title="عدّل الأماكن أو الوسائل" onPress={()=>setStep('route')}/>
-   </Card>:<>
+   </Card>}
+   {review.state==='blocked'&&review.repair&&<Card style={s.gap}>
+    <Txt weight="bold" accessibilityRole="header" aria-level={2}>{review.repair.title}</Txt>
+    <Txt style={s.muted}>{review.repair.need}</Txt>
+    {review.repair.changes.map(t=><Txt key={t}>{t}</Txt>)}
+    {review.repair.before.length>0&&<><Txt weight="semibold">الترتيب الحالي</Txt>{review.repair.before.map(t=><Txt key={t} style={s.muted}>{t}</Txt>)}
+     <Txt weight="semibold">الترتيب المقترح</Txt>{review.repair.after.map(t=><Txt key={t}>{t}</Txt>)}</>}
+    {review.repair.warning&&<Banner text={review.repair.warning}/>}
+    <Button title={review.repair.cta} disabled={busy} onPress={acceptRepair}/>
+    <Txt style={s.caption}>{review.repair.afterNote}</Txt>
+   </Card>}
+   {review.state!=='blocked'&&<>
     {review.days.map(d=><Card key={d.dayId} style={s.gap}>
      <Txt weight="semibold">{d.title}</Txt>
      {d.legs.map(l=><View key={l.key}><Txt>{l.text}</Txt><Txt style={s.caption}>{l.detail}</Txt></View>)}
