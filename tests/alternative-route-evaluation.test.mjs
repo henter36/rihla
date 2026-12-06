@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {evaluateReplacementRoutes} from '../server/alternative-route-evaluation.mjs';
+const date='2027-01-02';
+const a=(id,start,extra={})=>({id,title:id,place:id,start,duration:30,...extra});
+const day={id:'d',date,zone:'Europe/Madrid',mode:'walk',start:540,end:1100,startPlace:'Base',endPlace:'Base',activities:[a('A',600),a('old',720),a('B',900,{fixed:true})]};
+const trip={id:'trip',revision:1,days:[day],routes:[]};
+const ids=['close','better','long','unknown','closed'];
+const records=ids.map(id=>({id,name:id,place:id,status:'tentative_review_window',planningWindows:{[date]:{start:'10:00',end:'15:00'}},sourceReview:{eligibleDates:[date],excludedDates:id==='closed'?[date]:[],conflicts:[]},issues:[]}));
+function option(id,score=0){
+ const next=structuredClone(trip);next.days[0].activities[1]=a(id,720);
+ return {candidateId:id,preferenceScore:score,proposal:{baseRevision:1,next,affected:['d']}};
+}
+const options=ids.map(id=>option(id,id==='better'?9:0));
+const selection=new Map(['A','B','old',...ids.filter(id=>id!=='unknown')].map(id=>[id,{label:id,placeId:id,confirmed:true}]));
+function provider(calls,matrix={}){
+ return async x=>{const k=x.originPlaceId+'>'+x.destinationPlaceId;calls.push(k);if(matrix[k]===null)throw Error('route failure');return {status:'provider_response',source:'Google Maps',durationMinutes:matrix[k]??10}};
+}
+const run=(o={})=>evaluateReplacementRoutes({trip,dayId:'d',removedActivityId:'old',options,records,selection,...o.input},{route:o.route??provider([]),...o.settings});
+test('five alternatives compare actual incoming, outgoing and direct route estimates, not distance; preserve fixed visit',async()=>{
+ const calls=[],before=JSON.stringify([trip,options]);
+ const r=await run({route:provider(calls,{'A>B':15,'A>close':5,'close>B':5,'A>better':20,'better>B':25,'A>long':100})});
+ assert.deepEqual(r.options.map(x=>x.candidateId),['better','close','closed','unknown','long']);
+ assert.equal(r.options[0].routeDeltaMinutes,30);assert.equal(r.options[1].routeDeltaMinutes,-5);
+ assert.equal(r.options.find(x=>x.candidateId==='long').status,'local_route_conflict');
+ assert.equal(r.options.find(x=>x.candidateId==='closed').reason,'VISIT_EVIDENCE_REQUIRED');
+ assert.equal(r.options.find(x=>x.candidateId==='unknown').reason,'PLACE_SELECTION_REQUIRED');
+ assert.equal(calls.filter(k=>k==='A>B').length,1);assert.equal(r.routeRequests,7);assert.equal(r.canApprove,false);assert.equal(JSON.stringify([trip,options]),before);
+});
+test('failed provider and exhausted request budget stay conditional; no guessed delta',async()=>{
+ const r=await run({input:{options:[option('close')]},route:provider([],{'A>close':null})});
+ assert.equal(r.options[0].status,'conditional');assert.equal(r.options[0].routeDeltaMinutes,null);
+ const limited=await run({settings:{requestLimit:1}});assert.equal(limited.searchLimited,true);assert.equal(limited.routeRequests,1);assert.ok(limited.options.every(x=>x.status==='conditional'));
+});
+test('changed protected appointment, stale proposal and transit are not route-eligible',async()=>{
+ const changed=option('close');changed.proposal.next.days[0].activities[2].start++;
+ const stale=option('better');stale.proposal.baseRevision=0;
+ const calls=[],r=await run({input:{options:[changed,stale]},route:provider(calls)});
+ assert.equal(calls.length,0);assert.ok(r.options.every(x=>x.reason==='REPLACEMENT_PROPOSAL_MISMATCH'));
+ const t=structuredClone(trip);t.days[0].mode='transit';
+ const o=option('close');o.proposal.next.days[0].mode='transit';
+ const trans=await run({input:{trip:t,options:[o]},route:provider(calls)});assert.equal(trans.options[0].reason,'MODE_REQUIRES_TIMETABLE_REVIEW');assert.equal(calls.length,0);
+});

@@ -2086,6 +2086,35 @@
         }
       ],
       "gap": "التأييد من ناشرين ليس إثبات استقلال قانوني أو سلطة المصدر أو الإتاحة. لا توجد تغطية حية مثبتة، ولا يغيّر التدقيق عقد المسودة أو آلية الموافقة."
+    },
+    {
+      "id": "research.alternative-local-route-comparison",
+      "area": "البحث والتخطيط",
+      "rule": "مقارنة موضع البديل تستخدم تقديرات المسار من السابق إلى البديل ومنه إلى التالي مقارنة بالمسار المباشر، وتتحقق من نافذة الزيارة والانتقال والراحة وحماية بقية المحطات. لا تعامل المسافة الخطية أو فشل المزود كمسار صالح. حتى خمسة خيارات مرتبة، مع بيان نفاد البحث.",
+      "value": "حتى 5 خيارات؛ رصيد المسارات القائم 24 طلبًا للمقارنة الواحدة؛ هامش المسار القائم 5 دقائق.",
+      "decision": {
+        "by": "design",
+        "ref": "#279"
+      },
+      "evidence": [
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "const delta=incoming.minutes+outgoing.minutes-direct.minutes"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "rows.slice(0,5)"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "requestLimit=GEO_BUDGET.routeRequests"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "buffer:ROUTE_REVIEW_LIMITS.bufferMinutes"
+        }
+      ],
+      "gap": "محرك مقارنة داخلي للمشي والسيارة، يحتاج نقاط وصول مطابقة ومراجعة كاملة لليوم. لا يوجد عقد API أو واجهة جديدة بعد، ولا دعم الجدول الزمني للنقل العام. رصيد الطلبات موروث وليس سقفًا ماليًا معتمدًا."
     }
   ]
 }
