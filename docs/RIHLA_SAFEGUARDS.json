@@ -1,0 +1,497 @@
+{
+  "version": 1,
+  "note": "سجل القيود: كل قاعدة أمان أو مدة أو حد في رِحلة، ومن قررها، وأين تُطبَّق. الاختبار tests/safeguards-register.test.mjs يفشل إن تغيّر الدليل في الشيفرة دون تحديث السجل.",
+  "entries": [
+    {
+      "id": "booking.approval-required",
+      "area": "الحجز عن المسافر",
+      "rule": "لا يُرسل أي طلب حجز للمكان قبل اعتماد المسافر الصريح للشروط الحرفية، ومرة واحدة لكل اعتماد.",
+      "value": null,
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-06",
+        "ref": "#196"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-request.mjs",
+          "contains": "BOOKING_AUTHORIZATION_INVALID"
+        },
+        {
+          "file": "mobile/ui/booking-request-model.cjs",
+          "contains": "اعتمد وأرسل"
+        }
+      ]
+    },
+    {
+      "id": "booking.approval-expiry",
+      "area": "الحجز عن المسافر",
+      "rule": "ينتهي اعتماد المسافر إن لم يُرسل الطلب خلال المدة؛ بعدها يلزم اعتماد جديد.",
+      "value": "24 ساعة",
+      "decision": {
+        "by": "provisional",
+        "ref": "#256",
+        "why": "مدة اختارها الفريق ولم يقررها المالك"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-request-service.mjs",
+          "contains": "24*60*60000"
+        }
+      ]
+    },
+    {
+      "id": "booking.alternatives-to-traveler",
+      "area": "الحجز عن المسافر",
+      "rule": "أي بديل يقترحه المكان يُعرض على المسافر دائمًا؛ لا قبول آلي، والقبول يحتاج اعتمادًا جديدًا.",
+      "value": null,
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-06",
+        "ref": "#196"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-request.mjs",
+          "contains": "automatic acceptance of alternatives"
+        },
+        {
+          "file": "mobile/ui/booking-request-model.cjs",
+          "contains": "اقبل البديل وراجِعه"
+        }
+      ]
+    },
+    {
+      "id": "booking.no-resend-when-unknown",
+      "area": "الحجز عن المسافر",
+      "rule": "إن لم نعرف هل وصل البريد لا يُعاد الإرسال تلقائيًا؛ إعادة واحدة فقط بعد فشل مؤكد.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#242, #257"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-ses-sender.mjs",
+          "contains": "prior_dispatch_claim"
+        },
+        {
+          "file": "server/booking-ses-sender.mjs",
+          "contains": "BOOKING_RETRY_PROOF_REQUIRED"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-binding",
+      "area": "الحجز عن المسافر",
+      "rule": "يرتبط الطلب بمستلمه وقت الاعتماد؛ إن تغيّر بريد المكان بعده يتوقف الإرسال.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#286"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-ses-sender.mjs",
+          "contains": "BOOKING_RECIPIENT_CHANGED"
+        },
+        {
+          "file": "server/booking-request-service.mjs",
+          "contains": "BOOKING_RECIPIENT_CHANGED"
+        }
+      ]
+    },
+    {
+      "id": "booking.verified-recipients-only",
+      "area": "الحجز عن المسافر",
+      "rule": "نراسل فقط أماكن في دليل يعتمده المشغّل بمطابقة صارمة؛ ما يُكتشف من المواقع أو البحث لا يمنح إذن إرسال.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#251, #275"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-request-service.mjs",
+          "contains": "BOOKING_ACTIVITY_NOT_REQUESTABLE"
+        },
+        {
+          "file": "server/booking-contact-authority.mjs",
+          "contains": "recipientAuthorized:false"
+        }
+      ]
+    },
+    {
+      "id": "booking.replacement-rules",
+      "area": "الحجز عن المسافر",
+      "rule": "طلب جديد يحل محل سابق فقط بعد فشل مؤكد أو اعتذار أو بديل؛ الموعد نفسه فقط بعد فشل مؤكد. سؤال المكان أو رده بشروط أخرى يمنع طلبًا جديدًا للنشاط.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#261, #264"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-request-store.mjs",
+          "contains": "BOOKING_REQUEST_REPLACEMENT_UNSAFE"
+        },
+        {
+          "file": "server/booking-request-store.mjs",
+          "contains": "BOOKING_REQUEST_RECONCILIATION_REQUIRED"
+        },
+        {
+          "file": "mobile/ui/booking-request-model.cjs",
+          "contains": "أغلق الطلب هنا"
+        }
+      ]
+    },
+    {
+      "id": "booking.one-live-request",
+      "area": "الحجز عن المسافر",
+      "rule": "طلب حي واحد لكل نشاط؛ الإغلاق داخل التطبيق لا يلغي شيئًا لدى المكان.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#261"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-request-store.mjs",
+          "contains": "BOOKING_REQUEST_ACTIVITY_ACTIVE"
+        },
+        {
+          "file": "mobile/ui/booking-request-model.cjs",
+          "contains": "الإغلاق هنا لا يلغي شيئًا لدى المكان."
+        }
+      ]
+    },
+    {
+      "id": "booking.capacity",
+      "area": "الحجز عن المسافر",
+      "rule": "حد أقصى لطلبات الحجز المخزنة لكل مسافر.",
+      "value": "500 طلب",
+      "decision": {
+        "by": "provisional",
+        "ref": "#249",
+        "why": "حد تشغيلي اختاره الفريق"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-request-store.mjs",
+          "contains": "MAX_REQUESTS=500"
+        }
+      ]
+    },
+    {
+      "id": "booking.no-payment-no-personal-data",
+      "area": "الحجز عن المسافر",
+      "rule": "لا دفع داخل التطبيق ولا مشاركة لبيانات المسافر الشخصية؛ يُطلب من المكان ذكر المتطلب بدل طلب مستندات.",
+      "value": null,
+      "decision": {
+        "by": "owner",
+        "date": "2026-11",
+        "ref": "CLAUDE.md / #196"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-ses-sender.mjs",
+          "contains": "rather than charging or requesting sensitive documents"
+        },
+        {
+          "file": "mobile/ui/booking-request-model.cjs",
+          "contains": "لا ندفع عنك"
+        }
+      ]
+    },
+    {
+      "id": "booking.followup-thresholds",
+      "area": "الحجز عن المسافر",
+      "rule": "يُعد رد المكان متأخرًا بعد مدة من قبول الإرسال، أو حين يقترب الموعد؛ تقييم فقط بلا إرسال تلقائي.",
+      "value": "24 ساعة · أقل من 4 ساعات قبل الموعد",
+      "decision": {
+        "by": "provisional",
+        "ref": "#266",
+        "why": "عتبات مؤقتة من الفريق"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-followup-policy.mjs",
+          "contains": "delayMs=24*HOUR"
+        },
+        {
+          "file": "server/booking-followup-policy.mjs",
+          "contains": "urgentMinutes=240"
+        }
+      ]
+    },
+    {
+      "id": "mail.retention",
+      "area": "المراسلات والخصوصية",
+      "rule": "تُحذف مراسلات طلبات الحجز (المرسلة والردود) تلقائيًا بعد المدة، أو مع حذف الرحلة أو الحساب قبلها.",
+      "value": "90 يومًا بعد انتهاء الرحلة",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-06",
+        "ref": "#196"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-message-store.mjs",
+          "contains": "91*DAY"
+        },
+        {
+          "file": "contracts/examples/proposed/privacy.json",
+          "contains": "حتى 90 يومًا بعد انتهاء الرحلة"
+        }
+      ]
+    },
+    {
+      "id": "mail.keep-encrypted",
+      "area": "المراسلات والخصوصية",
+      "rule": "يُحتفظ بنص البريد مشفّرًا ومربوطًا بمالكه وطلبه، ويدخل التصدير والحذف.",
+      "value": "AES-256-GCM",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-06",
+        "ref": "#196"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-message-crypto.mjs",
+          "contains": "aes-256-gcm"
+        }
+      ]
+    },
+    {
+      "id": "mail.archive-before-send",
+      "area": "المراسلات والخصوصية",
+      "rule": "لا يُرسل بريد الحجز ما لم تُحفظ نسخته المشفّرة أولًا.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#242, #262"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-ses-sender.mjs",
+          "contains": "BOOKING_MAIL_ARCHIVE_REQUIRED"
+        }
+      ]
+    },
+    {
+      "id": "mail.archive-before-analysis",
+      "area": "المراسلات والخصوصية",
+      "rule": "رد المكان يُحفظ مشفّرًا قبل تحليله بالنموذج؛ إن تعذر الحفظ لا يُحلَّل ويبقى للمراجعة.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#252"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-reply-intake.mjs",
+          "contains": "direction:'received'"
+        }
+      ]
+    },
+    {
+      "id": "mail.text-is-data",
+      "area": "المراسلات والخصوصية",
+      "rule": "نص الرسائل بيانات غير موثوقة؛ الحالة تُقرأ من الحقول المعتمدة، ولا يُنفَّذ ما يطلبه النص.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#240"
+      },
+      "evidence": [
+        {
+          "file": "mobile/ui/booking-request-model.cjs",
+          "contains": "لن نتصرف بناءً على ما يطلبه النص"
+        }
+      ]
+    },
+    {
+      "id": "mail.connect-read-only",
+      "area": "المراسلات والخصوصية",
+      "rule": "ربط Gmail/Outlook للقراءة فقط ولرسائل السفر وحدها، مع عنوان تحويل؛ لا كلمات مرور ولا إرسال من بريد المسافر.",
+      "value": null,
+      "decision": {
+        "by": "owner",
+        "date": "2026-11",
+        "ref": "«الطريقين معًا» #184"
+      },
+      "evidence": [
+        {
+          "file": "contracts/openapi.yaml",
+          "contains": "نطاق القراءة فقط ورسائل السفر وحدها"
+        }
+      ]
+    },
+    {
+      "id": "privacy.send-permission-revocable",
+      "area": "المراسلات والخصوصية",
+      "rule": "إذن «الحجز عنك بالبريد» قابل للسحب، وسحبه يوقف الطلبات الجديدة.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#245"
+      },
+      "gap": "#259: الزر ما زال يظهر بعد سحب الإذن",
+      "evidence": [
+        {
+          "file": "contracts/examples/proposed/privacy.json",
+          "contains": "الحجز عنك بالبريد"
+        }
+      ]
+    },
+    {
+      "id": "contacts.review-only",
+      "area": "اكتشاف وسائل التواصل",
+      "rule": "ما يُستخرج من المواقع والبحث مرشحات للمراجعة فقط، ولا يُستبعد نشاط لغيابها.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#270, #272"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-contact-pages.mjs",
+          "contains": "requiresReview:true"
+        },
+        {
+          "file": "server/booking-contact-discovery.mjs",
+          "contains": "requiresReview:true"
+        }
+      ]
+    },
+    {
+      "id": "contacts.search-off-by-default",
+      "area": "اكتشاف وسائل التواصل",
+      "rule": "البحث بالنموذج عن وسائل الحجز الناقصة معطّل ما لم يُفعَّل صراحة.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#274"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-contact-research.mjs",
+          "contains": "allowSearch=false"
+        }
+      ]
+    },
+    {
+      "id": "contacts.page-limits",
+      "area": "اكتشاف وسائل التواصل",
+      "rule": "حد لعدد الصفحات المقروءة لكل موقع ولعدد المواقع في البحث الواحد.",
+      "value": "4 صفحات لكل موقع · 6 مواقع",
+      "decision": {
+        "by": "provisional",
+        "ref": "#272, #274",
+        "why": "حدود تشغيلية من الفريق"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-contact-pages.mjs",
+          "contains": "seen.size<4"
+        },
+        {
+          "file": "server/booking-contact-research.mjs",
+          "contains": "roots.size<6"
+        }
+      ]
+    },
+    {
+      "id": "contacts.new-host-via-authority",
+      "area": "اكتشاف وسائل التواصل",
+      "rule": "رابط من النموذج لا يفتح نطاقًا جديدًا إلا عبر دليل مستقل يعتمده المشغّل ويشير إلى موقع واحد مطابق.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#275, #282"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-contact-research.mjs",
+          "contains": "readAuthority"
+        }
+      ]
+    },
+    {
+      "id": "partners.redirect-first",
+      "area": "التخطيط والشركاء",
+      "rule": "حجوزات الشركاء (مثل Viator) بالتحويل إلى صفحة الشريك أولًا؛ لا حجز ولا دفع داخل التطبيق.",
+      "value": null,
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-06",
+        "ref": "#196"
+      },
+      "evidence": [
+        {
+          "file": "mobile/ui/activity-model.cjs",
+          "contains": "احجز من الشريك"
+        }
+      ]
+    },
+    {
+      "id": "drive.long-warning",
+      "area": "التخطيط والشركاء",
+      "rule": "اقتراحات القيادة بالسيارة بلا سقف، مع تنبيه للرحلة الطويلة.",
+      "value": "أكثر من 6 ساعات",
+      "decision": {
+        "by": "owner",
+        "date": "2026-11",
+        "ref": "«الخيار الثالث» #184"
+      },
+      "evidence": [
+        {
+          "file": "server/trip-gap-options.mjs",
+          "contains": "durationMinutes>360"
+        },
+        {
+          "file": "mobile/ui/mail-model.cjs",
+          "contains": "LONG_DRIVE = 360"
+        }
+      ]
+    },
+    {
+      "id": "trip.max-days",
+      "area": "التخطيط والشركاء",
+      "rule": "أقصى عدد أيام لإنشاء رحلة جديدة.",
+      "value": "7 أيام",
+      "decision": {
+        "by": "provisional",
+        "ref": "#113",
+        "why": "مطلوب رفعه إلى 14 من core"
+      },
+      "evidence": [
+        {
+          "file": "mobile/ui/new-trip-model.cjs",
+          "contains": "MAX_DAYS = 7"
+        }
+      ]
+    },
+    {
+      "id": "keys.runtime-only",
+      "area": "التخطيط والشركاء",
+      "rule": "مفاتيح المزوّدين في بيئة التشغيل فقط، لا في المستودع؛ واستدعاءات OpenAI بسقف يومي.",
+      "value": null,
+      "decision": {
+        "by": "owner",
+        "date": "2026-11",
+        "ref": "CLAUDE.md"
+      },
+      "evidence": [
+        {
+          "file": ".env.example",
+          "contains": "OPENAI_API_KEY="
+        },
+        {
+          "file": ".env.example",
+          "contains": "RIHLA_OPENAI_DAILY_LIMIT="
+        }
+      ]
+    }
+  ]
+}
