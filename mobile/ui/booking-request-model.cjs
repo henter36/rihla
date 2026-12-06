@@ -35,13 +35,13 @@ const STATUS = {
 const ACTIVE = new Set(['draft', 'approved', 'dispatching', 'awaiting_reply', 'confirmed', 'needs_action', 'delivery_unknown']);
 const ATTENTION = new Set(['draft', 'needs_action', 'delivery_unknown', 'declined']);
 
-function window(r) {
+function flexText(r) {
   return r.windowStart === r.windowEnd ? null : `مرونة ${f.clock(r.windowStart)}–${f.clock(r.windowEnd)}`;
 }
 function termLines(r) {
   return [
     {label: 'المكان', value: r.serviceName},
-    {label: 'الموعد', value: [f.dayDate(r.date), f.clock(r.minute), window(r)].filter(Boolean).join(' · ')},
+    {label: 'الموعد', value: [f.dayDate(r.date), f.clock(r.minute), flexText(r)].filter(Boolean).join(' · ')},
     {label: 'العدد', value: party(r.party)},
     {label: 'أقصى سعر إجمالي', value: money(r.maxPrice)},
   ];

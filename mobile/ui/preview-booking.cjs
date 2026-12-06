@@ -44,8 +44,9 @@ function createBookingPreview(example, tripRevision) {
       const m = LIST.exec(path);
       if (!m) return undefined;
       if (m[1] !== state.tripId) throw fail(404, 'رحلة غير موجودة');
-      const {seq, ...out} = state;
-      return clone({...out, tripRevision: tripRevision()});
+      const out = clone(state);
+      delete out.seq;
+      return {...out, tripRevision: tripRevision()};
     },
     post(path, body) {
       const m = LIST.exec(path);

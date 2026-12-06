@@ -23,7 +23,7 @@ export function RequestCard({card,busy,onChoice}){
  return <View style={s.gap}>
   <View style={s.head}><Txt weight="bold">طلب حجز عنك</Txt><StatusPill label={card.label} tone={PILL[card.tone]}/></View>
   <Lines lines={card.lines}/>
-  {card.text&&<Txt>{card.text}</Txt>}
+  {card.text?<Txt>{card.text}</Txt>:null}
   {card.notes.map(n=><Banner key={n} tone="info" text={n}/>)}
   {card.choices.length>0&&<View style={s.gap}>{card.choices.map(ch=>
    <Button key={ch.id} title={ch.label} variant={variantOf(ch)} disabled={busy} onPress={()=>onChoice(ch.id)}/>)}</View>}
