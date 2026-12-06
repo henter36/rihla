@@ -99,11 +99,15 @@ function stateDetail(r) {
     default: return {text: null, choices: []};
   }
 }
+function readLabel(r) {
+  if (r.status === 'draft') return null;
+  return r.reply ? 'اقرأ رد المكان' : 'اقرأ الرسالة المرسلة';
+}
 function requestCard(r) {
   const st = STATUS[r.status] ?? {label: 'حالة غير معروفة', tone: 'neutral'};
   const d = stateDetail(r);
   return {id: r.id, revision: r.revision, status: r.status, label: st.label, tone: st.tone, lines: termLines(r), text: d.text, notes: d.notes ?? [], alternative: d.alternative ?? null, choices: d.choices,
-    read: r.status === 'draft' ? null : (r.reply ? 'اقرأ رد المكان' : 'اقرأ الرسالة المرسلة')};
+    read: readLabel(r)};
 }
 
 // What the activity card shows: the latest live request, else «اطلب الحجز عنّي» when the server

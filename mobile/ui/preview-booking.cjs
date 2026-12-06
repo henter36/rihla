@@ -7,7 +7,8 @@ const clone = o => JSON.parse(JSON.stringify(o));
 const fail = (status, message) => Object.assign(new Error(message), {status});
 const CANCELLABLE = new Set(['draft', 'needs_action', 'declined', 'delivery_unknown']);
 
-function createBookingPreview(example, tripRevision, messages = {items: []}) {
+function createBookingPreview(example, tripRevision, thread) {
+  const messages = thread ?? {requestId: null, items: []};
   const state = {...clone(example), seq: 0};
   const find = id => state.items.find(r => r.id === id);
   function create(body) {
