@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DatabaseSync} from 'node:sqlite';
 import {createBookingRecipientDirectory} from '../server/booking-recipient-directory.mjs';
 import {createBookingRequestService} from '../server/booking-request-service.mjs';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -9,9 +8,8 @@ import {join} from 'node:path';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {openSessions} from '../server/account-sessions.mjs';
 import {assertSchema} from './contract-response-check.mjs';
-const start=Date.parse('2027-01-01T08:00:00Z');
-const trip=id=>({id,revision:1,routes:[],days:[{id:'d1',date:'2027-01-15',zone:'Europe/Madrid',start:540,end:1320,startPlace:'Base',endPlace:'Base',mode:'walk',activities:[{id:'dinner-stop',title:'Dinner',place:'Venue',start:1140,duration:60,earliest:540,latest:1320,fixed:false}]}]});
-const terms={recipientId:'restaurant',serviceType:'restaurant',serviceId:'dinner',date:'2027-01-15',zone:'Europe/Madrid',minute:1140,windowStart:1080,windowEnd:1200,party:3,maxPrice:{minor:0,currency:'EUR'}};
+import {start} from './booking-request-fixture.mjs';
+import {entry,trip,draft as input,bindPlace} from './booking-request-service-fixture.mjs';
 function setup(t){
  const root=mkdtempSync(join(tmpdir(),'rihla-requests-')),path=join(root,'db.sqlite'),handles=[];
  let now=start;const clock=()=>now;
@@ -22,12 +20,7 @@ function setup(t){
  return {a,b,open,root,path,handles,clock,advance:ms=>{now+=ms}};
 }
 
-const entry={id:'restaurant',serviceId:'dinner',serviceName:'Dinner reservation',serviceType:'restaurant',currency:'EUR',email:'venue@example.invalid',placeId:'verified_place',sourceUrl:'https://example.invalid/contact',verifiedAt:new Date(start).toISOString(),approved:true,activityTitles:['Dinner'],language:'es'};
-const input={activityId:'dinner-stop',tripRevision:1,date:terms.date,minute:terms.minute,windowStart:terms.windowStart,windowEnd:terms.windowEnd,party:terms.party,maxPrice:terms.maxPrice,basedOnRequestId:null};
-function bind(f){
- const db=new DatabaseSync(f.path);f.handles.push(db);
- db.prepare('INSERT INTO owned_confirmed_places(owner_id,trip_id,day_id,stop_id,date,zone,label,place_id,saved_at) VALUES(?,?,?,?,?,?,?,?,?)').run('A','a','d1',f.a.getModel('a').days[0].items.find(i=>i.activityId==='dinner-stop').id,terms.date,terms.zone,'Venue',entry.placeId,start);
-}
+function bind(f){bindPlace({store:f.a,dbPath:f.path,ownerId:'A',tripId:'a'})}
 function service(f,store=f.a,entries=[entry]){
  return createBookingRequestService({store,directory:createBookingRecipientDirectory({entries,clock:f.clock}),newId:()=> 'r1'});
 }
