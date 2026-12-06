@@ -14,6 +14,7 @@ import {reconcileEvidence,unifiedResearch} from './research-unified.mjs';
 import {configuredIndexLookup} from './public-index.mjs';
 import {discover} from './providers.mjs';
 import {createRouteReviews} from './route-review.mjs';
+import {generationRouteReadiness,routeReadinessNote} from './generation-route-readiness.mjs';
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate}={}){
@@ -149,7 +150,11 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    recheck(d);
    const options={reserveMinutes:GENERATION_LIMITS.transferReserveMinutes,restMinutes:Math.max(GENERATION_LIMITS.restMinutes,d.preferences?.minGapMinutes??0)};
    const repair=previewWalkingRepair(previous.trip,r,selection,options)??previewWalkingReorder(previous.trip,r,selection,options);
-   if(!repair)return r;
+   if(!repair){
+    if(r.status!=='route_review_ready')return r;
+    const audit=generationRouteReadiness(previous,r,clock());
+    return {...r,note:r.note+' '+routeReadinessNote(audit)};
+   }
    const editId=randomUUID();d.pendingRepair={id:editId,proposal:repair.proposal};
    return {...r,repair:{...repair,editId}};
   },

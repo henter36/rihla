@@ -1793,6 +1793,35 @@
         }
       ],
       "gap": "التقرير داخلي لا يغيّر عقد المسودة أو يثبت السلطة أو الإتاحة، ولا يرتبط بعد بمراجعة المسار الفعلية والتصنيف النهائي في التطبيق."
+    },
+    {
+      "id": "research.generation-route-readiness",
+      "area": "البحث والتخطيط",
+      "rule": "تقييم الانتقالات بعد تخصيص البرنامج يطابق معرّفات وأوقات كل انتقال في النسخة الحالية مع نتيجة مراجعة الخادم السارية؛ يميز تقدير الانتقال عن جاهزية النشاط ويحافظ على الموعد المحمي.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/generation-route-readiness.mjs",
+          "contains": "Date.parse(review.expiresAt)>now"
+        },
+        {
+          "file": "server/generation-route-readiness.mjs",
+          "contains": "leg.departure===edge.earliestDeparture"
+        },
+        {
+          "file": "server/generation-route-readiness.mjs",
+          "contains": "activityReady:null"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "generationRouteReadiness(previous,r,clock())"
+        }
+      ],
+      "gap": "يعرض ملخص الانتقالات في الملاحظة القائمة؛ لا يثبت بعد سلطة المصدر أو إتاحة المكان أو نقطة المدخل ولا يغير عقد العرض."
     }
   ]
 }
