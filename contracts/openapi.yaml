@@ -3230,6 +3230,141 @@ paths:
                 {"type":"object","required":["id","status","review"],"properties":{"id":{"type":"string"},"status":{"const":"linked"},"review":{"type":"object"}}}
         "409":
           description: "تغيّر الحجز أو الرحلة؛ أعد القراءة"
+  "/trips/{tripId}/booking-requests":
+    get:
+      tags:
+        - "traveler"
+      summary: "طلبات الحجز التي يرسلها التطبيق نيابة عن المسافر، والأنشطة القابلة للطلب"
+      operationId: "listBookingRequests"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/booking-requests.json"
+      x-notes: "يغلّف booking-request-store (#196). requestable: أنشطة الرحلة التي لها مستلم موثّق في دليل الخادم فقط؛ لا يُعرض البريد للعميل. note اختياري للعرض."
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/BookingRequestList"
+        "404":
+          description: "رحلة غير موجودة"
+    post:
+      tags:
+        - "traveler"
+      summary: "مسودة طلب حجز بشروط المسافر (لا يُرسل شيء)"
+      operationId: "createBookingRequest"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/booking-request-draft.json"
+      x-notes: "ينشئ draft فقط عبر newBookingRequest. الخادم يحلّ المستلم والخدمة والمنطقة من activityId ودليله الموثّق؛ 409 إن لم يكن النشاط قابلًا للطلب أو تغيّرت tripRevision. basedOnRequestId عند قبول بديل أو إعادة المحاولة: الشروط الجديدة يرسلها العميل صراحة ولا تُنسخ آليًا."
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/BookingRequestCreate"
+      responses:
+        "201":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/BookingRequestView"
+        "409":
+          description: "تغيّرت الرحلة أو الطلب، أو الحالة لا تسمح؛ أعد القراءة"
+  "/trips/{tripId}/booking-requests/{requestId}/approve":
+    post:
+      tags:
+        - "traveler"
+      summary: "اعتماد المسافر الصريح لإرسال الطلب بهذه الشروط"
+      operationId: "approveBookingRequest"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/booking-request-approved.json"
+      x-notes: "approveBookingRequest ثم الإرسال (#196): بعد الاعتماد فقط، ومرة واحدة لكل اعتماد. يعيد الحالة بعد محاولة الإرسال (awaiting_reply أو delivery_unknown أو needs_action). لا دفع ولا مشاركة بيانات شخصية."
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "requestId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/BookingRequestApprove"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/BookingRequestView"
+        "409":
+          description: "تغيّرت الرحلة أو الطلب، أو الحالة لا تسمح؛ أعد القراءة"
+  "/trips/{tripId}/booking-requests/{requestId}/cancel":
+    post:
+      tags:
+        - "traveler"
+      summary: "إغلاق طلب لم يُرسل أو ينتظر قرار المسافر"
+      operationId: "cancelBookingRequest"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/booking-request-cancelled.json"
+      x-notes: "مسموح من draft وneeds_action وdeclined وdelivery_unknown فقط. لا يُلغى طلب أُرسل وينتظر الرد من هنا (يحتاج رسالة إلغاء للمكان؛ لاحقًا)."
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "requestId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/BookingRequestCancel"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/BookingRequestView"
+        "409":
+          description: "تغيّرت الرحلة أو الطلب، أو الحالة لا تسمح؛ أعد القراءة"
   "/trips/{tripId}/wishlist":
     get:
       tags:
@@ -3961,3 +4096,11 @@ components:
     GapOption: {"type":"object","required":["id","kind","title","detail","url","price","driveMinutes","distanceKm","source","retrievedAt"],"properties":{"id":{"type":"string"},"kind":{"enum":["hotel","flight","drive"]},"title":{"type":"string","maxLength":200},"detail":{"type":"string","maxLength":280},"url":{"anyOf":[{"type":"string","format":"uri"},{"type":"null"}],"description":"صفحة المزوّد أو الشريك؛ لا حجز داخل التطبيق."},"price":{"anyOf":[{"type":"object","required":["amount","currency"],"properties":{"amount":{"type":"number","minimum":0},"currency":{"type":"string","pattern":"^[A-Z]{3}$"}}},{"type":"null"}]},"driveMinutes":{"anyOf":[{"type":"integer","minimum":0},{"type":"null"}]},"distanceKm":{"anyOf":[{"type":"number","minimum":0},{"type":"null"}]},"source":{"type":"string","maxLength":120},"retrievedAt":{"type":"string","format":"date-time"}},"additionalProperties":false}
     BookingReview: {"type":"object","required":["item","reviewToken","boundTripId","trips"],"additionalProperties":false,"properties":{"item":{"type":"object","required":["id","kind","summary","status","extracted"],"properties":{"id":{"type":"string"},"kind":{"enum":["lodging","flight"]},"summary":{"type":"string"},"status":{"const":"pending_link"},"extracted":{"$ref":"#/components/schemas/ExtractedBooking"},"reportedState":{"type":"string"}}},"reviewToken":{"type":"string","pattern":"^[a-f0-9]{64}$"},"boundTripId":{"anyOf":[{"type":"string"},{"type":"null"}]},"trips":{"type":"array","maxItems":20,"items":{"type":"object","required":["id","destination","startDate","endDate","revision"],"additionalProperties":false,"properties":{"id":{"type":"string"},"destination":{"anyOf":[{"type":"string"},{"type":"null"}]},"startDate":{"type":"string","format":"date"},"endDate":{"type":"string","format":"date"},"revision":{"type":"integer","minimum":1}}}}}}
     BookingReviewConfirm: {"type":"object","required":["tripId","baseRevision","reviewToken","confirm"],"additionalProperties":false,"properties":{"tripId":{"type":"string","minLength":1,"maxLength":200},"baseRevision":{"type":"integer","minimum":1},"reviewToken":{"type":"string","pattern":"^[a-f0-9]{64}$"},"confirm":{"const":true}}}
+    BookingMoney: {"type":"object","required":["minor","currency"],"additionalProperties":false,"properties":{"minor":{"type":"integer","minimum":0},"currency":{"type":"string","pattern":"^[A-Z]{3}$"}}}
+    BookingRequestReply: {"type":"object","required":["outcome","date","minute","party","price","requiresPayment","extraDataRequested","receivedAt"],"additionalProperties":false,"properties":{"outcome":{"enum":["confirmed","declined","alternative","question"]},"date":{"type":["string","null"],"format":"date"},"minute":{"type":["integer","null"],"minimum":0,"maximum":1439},"party":{"type":["integer","null"],"minimum":1,"maximum":100},"price":{"anyOf":[{"$ref":"#/components/schemas/BookingMoney"},{"type":"null"}]},"requiresPayment":{"type":["boolean","null"]},"extraDataRequested":{"type":["boolean","null"]},"receivedAt":{"type":"string","format":"date-time"}}}
+    BookingRequestView: {"type":"object","required":["id","tripId","activityId","revision","status","reason","serviceType","serviceName","date","zone","minute","windowStart","windowEnd","party","maxPrice","basedOnRequestId","createdAt","approvedAt","expiresAt","reply"],"additionalProperties":false,"properties":{"id":{"type":"string"},"tripId":{"type":"string"},"activityId":{"type":"string"},"revision":{"type":"integer","minimum":1},"status":{"enum":["draft","approved","dispatching","awaiting_reply","confirmed","declined","needs_action","delivery_unknown","cancelled"]},"reason":{"enum":["delivery_failed","reply_review_required",null]},"serviceType":{"enum":["restaurant","activity"]},"serviceName":{"type":"string","minLength":1,"maxLength":200},"date":{"type":"string","format":"date"},"zone":{"type":"string"},"minute":{"type":"integer","minimum":0,"maximum":1439},"windowStart":{"type":"integer","minimum":0,"maximum":1439},"windowEnd":{"type":"integer","minimum":0,"maximum":1439},"party":{"type":"integer","minimum":1,"maximum":100},"maxPrice":{"$ref":"#/components/schemas/BookingMoney"},"basedOnRequestId":{"type":["string","null"]},"createdAt":{"type":"string","format":"date-time"},"approvedAt":{"type":["string","null"],"format":"date-time"},"expiresAt":{"type":["string","null"],"format":"date-time"},"reply":{"anyOf":[{"$ref":"#/components/schemas/BookingRequestReply"},{"type":"null"}]}}}
+    BookingRequestable: {"type":"object","required":["activityId","serviceType","serviceName","currency","defaultParty"],"additionalProperties":false,"properties":{"activityId":{"type":"string"},"serviceType":{"enum":["restaurant","activity"]},"serviceName":{"type":"string","minLength":1,"maxLength":200},"currency":{"type":"string","pattern":"^[A-Z]{3}$"},"defaultParty":{"type":"integer","minimum":1,"maximum":100}}}
+    BookingRequestList: {"type":"object","required":["tripId","tripRevision","requestable","items"],"additionalProperties":false,"properties":{"tripId":{"type":"string"},"tripRevision":{"type":"integer","minimum":1},"requestable":{"type":"array","items":{"$ref":"#/components/schemas/BookingRequestable"}},"items":{"type":"array","items":{"$ref":"#/components/schemas/BookingRequestView"}},"note":{"type":["string","null"]}}}
+    BookingRequestCreate: {"type":"object","required":["activityId","tripRevision","date","minute","windowStart","windowEnd","party","maxPrice","basedOnRequestId"],"additionalProperties":false,"properties":{"activityId":{"type":"string","minLength":1,"maxLength":200},"tripRevision":{"type":"integer","minimum":1},"date":{"type":"string","format":"date"},"minute":{"type":"integer","minimum":0,"maximum":1439},"windowStart":{"type":"integer","minimum":0,"maximum":1439},"windowEnd":{"type":"integer","minimum":0,"maximum":1439},"party":{"type":"integer","minimum":1,"maximum":100},"maxPrice":{"$ref":"#/components/schemas/BookingMoney"},"basedOnRequestId":{"type":["string","null"]}}}
+    BookingRequestApprove: {"type":"object","required":["expectedRevision","confirm"],"additionalProperties":false,"properties":{"expectedRevision":{"type":"integer","minimum":1},"confirm":{"const":true}}}
+    BookingRequestCancel: {"type":"object","required":["expectedRevision"],"additionalProperties":false,"properties":{"expectedRevision":{"type":"integer","minimum":1}}}

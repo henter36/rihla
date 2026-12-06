@@ -16,12 +16,14 @@ function Choice({options,value,onChange}){
  </View>;
 }
 
-function Stepper({label,value,min,max,step=1,unit,onChange}){
+export function Stepper({label,value,min,max,step=1,unit,format,onChange}){
  const v=value??min;
+ let shown='—';
+ if(value!=null)shown=format?format(v):[v,unit].filter(Boolean).join(' ');
  return <View style={s.stepper}>
   <Txt weight="semibold" style={{flex:1}}>{label}</Txt>
   <Pressable accessibilityRole="button" accessibilityLabel={`إنقاص ${label}`} disabled={v<=min} onPress={()=>onChange(Math.max(min,v-step))} style={[s.stepBtn,v<=min&&{opacity:.4}]}><Txt weight="bold" style={s.stepText}>−</Txt></Pressable>
-  <Txt weight="bold" style={s.stepValue} accessibilityLiveRegion="polite">{value==null?'—':[v,unit].filter(Boolean).join(' ')}</Txt>
+  <Txt weight="bold" style={s.stepValue} accessibilityLiveRegion="polite">{shown}</Txt>
   <Pressable accessibilityRole="button" accessibilityLabel={`زيادة ${label}`} disabled={v>=max} onPress={()=>onChange(Math.min(max,v+step))} style={[s.stepBtn,v>=max&&{opacity:.4}]}><Txt weight="bold" style={s.stepText}>+</Txt></Pressable>
  </View>;
 }

@@ -1,0 +1,158 @@
+// «اطلب الحجز عنّي» (#196): the app emails the venue on the traveler's behalf — only after the
+// traveler approves the exact terms, once per approval. Any alternative the venue proposes is
+// always put back to the traveler; nothing is accepted, paid or shared automatically.
+// Contract: GET/POST /trips/{tripId}/booking-requests, …/{id}/approve, …/{id}/cancel (proposed).
+const f = require('./format.cjs');
+
+const EXPONENT = {JPY: 0, KRW: 0, KWD: 3, BHD: 3, OMR: 3, JOD: 3};
+const CURRENCY = {SAR: 'ر.س', TRY: 'ليرة', AED: 'د.إ', EUR: 'يورو', USD: 'دولار'};
+const exponent = c => EXPONENT[c] ?? 2;
+const currencyLabel = c => CURRENCY[c] ?? c;
+function money(p) {
+  if (!p || !Number.isInteger(p.minor) || !p.currency) return null;
+  const v = p.minor / 10 ** exponent(p.currency);
+  return `${Number.isInteger(v) ? v : v.toFixed(exponent(p.currency))} ${CURRENCY[p.currency] ?? p.currency}`;
+}
+// Whole-unit amount typed by the traveler → minor units; null when not a positive number.
+function toMinor(text, currency) {
+  const n = Number(String(text ?? '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,٬\s]/g, ''));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.round(n * 10 ** exponent(currency));
+}
+const party = n => f.arabicCount(n, {one: 'شخص واحد', two: 'شخصان', few: k => `${k} أشخاص`, many: k => `${k} شخصًا`});
+
+const STATUS = {
+  draft: {label: 'لم يُرسل بعد', tone: 'neutral'},
+  approved: {label: 'اعتمدته · يُرسل الآن', tone: 'neutral'},
+  dispatching: {label: 'يُرسل الآن', tone: 'neutral'},
+  awaiting_reply: {label: 'أُرسل · ننتظر رد المكان', tone: 'neutral'},
+  confirmed: {label: 'أكّد المكان الحجز', tone: 'ok'},
+  declined: {label: 'اعتذر المكان', tone: 'warn'},
+  needs_action: {label: 'يحتاج قرارك', tone: 'warn'},
+  delivery_unknown: {label: 'لا نعرف إن وصل الطلب', tone: 'warn'},
+  cancelled: {label: 'أُلغي', tone: 'neutral'},
+};
+const ACTIVE = new Set(['draft', 'approved', 'dispatching', 'awaiting_reply', 'confirmed', 'needs_action', 'delivery_unknown']);
+const ATTENTION = new Set(['draft', 'needs_action', 'delivery_unknown', 'declined']);
+
+function window(r) {
+  return r.windowStart === r.windowEnd ? null : `مرونة ${f.clock(r.windowStart)}–${f.clock(r.windowEnd)}`;
+}
+function termLines(r) {
+  return [
+    {label: 'المكان', value: r.serviceName},
+    {label: 'الموعد', value: [f.dayDate(r.date), f.clock(r.minute), window(r)].filter(Boolean).join(' · ')},
+    {label: 'العدد', value: party(r.party)},
+    {label: 'أقصى سعر إجمالي', value: money(r.maxPrice)},
+  ];
+}
+function alternativeText(reply, r) {
+  const parts = [
+    reply.date && reply.date !== r.date ? f.dayDate(reply.date) : null,
+    reply.minute != null ? `الساعة ${f.clock(reply.minute)}` : null,
+    reply.party != null && reply.party !== r.party ? party(reply.party) : null,
+    reply.price ? `بـ${money(reply.price)} إجمالًا` : null,
+  ].filter(Boolean);
+  return parts.length ? `اقترح المكان: ${parts.join(' · ')}` : 'اقترح المكان بديلًا لم نفهم تفاصيله؛ راجع الرد في بريدك.';
+}
+// The alternative becomes new terms only if every part is known; otherwise the traveler re-enters.
+function alternativeTerms(reply, r) {
+  if (reply?.outcome !== 'alternative' || reply.minute == null) return null;
+  const minute = reply.minute;
+  const maxPrice = reply.price && reply.price.currency === r.maxPrice.currency && reply.price.minor > r.maxPrice.minor ? reply.price : r.maxPrice;
+  return {date: reply.date ?? r.date, minute, windowStart: minute, windowEnd: minute, party: reply.party ?? r.party, maxPrice, basedOnRequestId: r.id};
+}
+const CHOICE = {
+  accept: {id: 'accept', label: 'اقبل البديل وراجِعه', primary: true},
+  other: {id: 'other', label: 'اطلب موعدًا آخر'},
+  retry: {id: 'retry', label: 'راجِع وأعد الإرسال', primary: true},
+  cancel: {id: 'cancel', label: 'ألغِ الطلب'},
+  approve: {id: 'approve', label: 'اعتمد وأرسل', primary: true},
+};
+function needsAction(r) {
+  if (r.reason === 'delivery_failed') return {text: 'لم يُرسل الطلب. لن نعيد المحاولة دون اعتمادك.', choices: [CHOICE.retry, CHOICE.cancel]};
+  const reply = r.reply;
+  const notes = [
+    reply?.requiresPayment ? 'يطلب المكان دفعًا مسبقًا؛ الدفع يتم مباشرة معه خارج التطبيق.' : null,
+    reply?.extraDataRequested ? 'يطلب المكان بيانات إضافية؛ لا نشاركها عنك. تواصل معه مباشرة إن رغبت.' : null,
+  ].filter(Boolean);
+  if (reply?.outcome === 'alternative') {
+    const alt = alternativeTerms(reply, r);
+    return {text: alternativeText(reply, r), notes, alternative: alt, choices: [alt ? CHOICE.accept : null, CHOICE.other, CHOICE.cancel].filter(Boolean)};
+  }
+  if (reply?.outcome === 'question') return {text: 'سأل المكان سؤالًا؛ اقرأ الرد في بريدك.', notes, choices: [CHOICE.other, CHOICE.cancel]};
+  return {text: 'وصل رد لا يطابق شروطك تمامًا؛ لم نقبله عنك.', notes, choices: [CHOICE.other, CHOICE.cancel]};
+}
+function stateDetail(r) {
+  switch (r.status) {
+    case 'draft': return {text: 'لن يُرسل شيء قبل اعتمادك.', choices: [CHOICE.approve, CHOICE.cancel]};
+    case 'awaiting_reply': return {text: 'أرسلنا بريدًا باسم رِحلة بهذه الشروط فقط. سننبهك عند وصول الرد.', choices: []};
+    case 'confirmed': return {text: r.reply?.price ? `السعر الإجمالي حسب رد المكان: ${money(r.reply.price)}. الدفع مباشرة مع المكان.` : 'الدفع مباشرة مع المكان.', choices: []};
+    case 'declined': return {text: 'لا توفر بهذه الشروط.', choices: [CHOICE.other]};
+    case 'delivery_unknown': return {text: 'تعذر التأكد من وصول البريد. لن نعيد الإرسال تلقائيًا كي لا يتكرر الحجز.', choices: [CHOICE.cancel]};
+    case 'needs_action': return needsAction(r);
+    default: return {text: null, choices: []};
+  }
+}
+function requestCard(r) {
+  const st = STATUS[r.status] ?? {label: 'حالة غير معروفة', tone: 'neutral'};
+  const d = stateDetail(r);
+  return {id: r.id, revision: r.revision, status: r.status, label: st.label, tone: st.tone, lines: termLines(r), text: d.text, notes: d.notes ?? [], alternative: d.alternative ?? null, choices: d.choices};
+}
+
+// What the activity card shows: the latest live request, else «اطلب الحجز عنّي» when the server
+// has a verified recipient for this activity, else nothing (no button without a working action).
+function activityBooking(list, activityId) {
+  if (!list || !activityId) return null;
+  const mine = (list.items ?? []).filter(r => r.activityId === activityId);
+  const live = mine.filter(r => ACTIVE.has(r.status)).at(-1) ?? mine.filter(r => r.status === 'declined').at(-1);
+  if (live) return {state: 'request', card: requestCard(live)};
+  const target = (list.requestable ?? []).find(x => x.activityId === activityId);
+  if (!target) return null;
+  return {state: 'can_request', title: 'اطلب الحجز عنّي', note: `نراسل ${target.serviceName} بالبريد باسم رِحلة بعد اعتمادك للشروط. لا دفع ولا مشاركة لبياناتك.`};
+}
+
+const FLEX = [{id: 0, label: 'بالضبط'}, {id: 30, label: '± 30 دقيقة'}, {id: 60, label: '± ساعة'}];
+function initialForm({list, activityId, item, day, from}) {
+  const target = (list?.requestable ?? []).find(x => x.activityId === activityId);
+  if (!target) return null;
+  const minute = from?.minute ?? item?.start ?? 720;
+  return {activityId, serviceName: target.serviceName, currency: target.currency, date: from?.date ?? day?.date,
+    minute, flex: from ? 0 : 30, party: from?.party ?? target.defaultParty,
+    price: from?.maxPrice ? String(from.maxPrice.minor / 10 ** exponent(target.currency)) : '', basedOnRequestId: from?.basedOnRequestId ?? null};
+}
+function check(form) {
+  if (!form?.date) return 'لا نعرف تاريخ النشاط.';
+  if (!Number.isInteger(form.party) || form.party < 1 || form.party > 100) return 'اختر عدد الأشخاص.';
+  if (toMinor(form.price, form.currency) == null) return 'اكتب أقصى سعر إجمالي تقبله؛ لن نوافق على أعلى منه.';
+  return null;
+}
+function buildCreate(form, tripRevision) {
+  const err = check(form);
+  if (err) return {error: err};
+  return {body: {activityId: form.activityId, tripRevision, date: form.date, minute: form.minute,
+    windowStart: Math.max(0, form.minute - form.flex), windowEnd: Math.min(1439, form.minute + form.flex), party: form.party,
+    maxPrice: {minor: toMinor(form.price, form.currency), currency: form.currency}, basedOnRequestId: form.basedOnRequestId ?? null}};
+}
+// The approval screen: the exact terms the email will carry, and what will and will not happen.
+function approvalView(r) {
+  return {title: 'راجع الطلب قبل الإرسال', lines: termLines(r),
+    promises: ['نرسل بريدًا واحدًا للمكان باسم رِحلة بهذه الشروط فقط.', 'لا ندفع عنك، ولا نشارك اسمك أو هاتفك أو أي مستند.', 'إن اقترح المكان بديلًا نسألك قبل أي خطوة.'],
+    cta: 'اعتمد وأرسل', revision: r.revision};
+}
+
+// «يحتاج إجراء منك»: requests waiting on the traveler, by activity title from the program.
+function attentionItems(list, model) {
+  const title = id => (model?.days ?? []).flatMap(d => d.items).find(i => i.activityId === id)?.title;
+  return (list?.items ?? []).filter(r => ATTENTION.has(r.status)).map(r => ({
+    id: `br:${r.id}`, kind: 'booking_request', title: `طلب حجز · ${title(r.activityId) ?? r.serviceName}`,
+    detail: STATUS[r.status].label, cta: 'افتح', tone: 'warn', target: {activityId: r.activityId},
+  }));
+}
+function bookingError(e) {
+  if (e?.status === 409) return 'تغيّر البرنامج أو الطلب منذ فتحته. أعد فتح النشاط وحاول مرة أخرى.';
+  if (e?.status === 404 || e?.status === 405) return 'طلب الحجز عنك غير متاح على هذا الخادم بعد.';
+  return 'تعذر إتمام الطلب الآن. لم يُرسل شيء.';
+}
+
+module.exports = {currencyLabel, money, toMinor, FLEX, requestCard, activityBooking, initialForm, check, buildCreate, approvalView, attentionItems, alternativeTerms, bookingError};

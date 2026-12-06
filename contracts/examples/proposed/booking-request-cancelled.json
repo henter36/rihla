@@ -1,0 +1,37 @@
+{
+  "id": "br-0",
+  "tripId": "trip-ist",
+  "activityId": "a-hagia",
+  "revision": 5,
+  "status": "cancelled",
+  "reason": "reply_review_required",
+  "serviceType": "activity",
+  "serviceName": "جولة مرشدة في آيا صوفيا (تجريبي)",
+  "date": "2026-12-20",
+  "zone": "Europe/Istanbul",
+  "minute": 540,
+  "windowStart": 540,
+  "windowEnd": 600,
+  "party": 2,
+  "maxPrice": {
+    "minor": 400000,
+    "currency": "TRY"
+  },
+  "basedOnRequestId": null,
+  "createdAt": "2026-12-05T18:00:00Z",
+  "approvedAt": "2026-12-05T18:02:00Z",
+  "expiresAt": "2026-12-06T18:02:00Z",
+  "reply": {
+    "outcome": "alternative",
+    "date": "2026-12-20",
+    "minute": 630,
+    "party": 2,
+    "price": {
+      "minor": 360000,
+      "currency": "TRY"
+    },
+    "requiresPayment": false,
+    "extraDataRequested": false,
+    "receivedAt": "2026-12-06T08:40:00Z"
+  }
+}

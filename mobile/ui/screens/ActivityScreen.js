@@ -53,7 +53,8 @@ function Album({album,onOpen}){
  </>;
 }
 
-export default function ActivityScreen({view,album,onBack,onAction,onError}){
+// request: «اطلب الحجز عنّي» block (#196); replaces the «لا خيارات حجز» card when present.
+export default function ActivityScreen({view,album,request,onBack,onAction,onError}){
  const [viewing,setViewing]=useState(null);
  if(viewing)return <Viewer img={viewing} onClose={()=>setViewing(null)}/>;
  const cover=album?.cover;
@@ -82,12 +83,13 @@ export default function ActivityScreen({view,album,onBack,onAction,onError}){
 
    {album&&<Album album={album} onOpen={setViewing}/>}
 
-   <Card>
+   {!(request&&view.booking.state==='none')&&<Card>
     <Txt weight="bold" style={{fontSize:size.lg}}>{view.booking.title}</Txt>
     {view.booking.state==='confirmed'&&<><StatusPill label="مؤكد" tone="success"/>{view.booking.detail!==''&&<Txt style={s.muted}>{view.booking.detail}</Txt>}</>}
     {view.booking.state==='offers'&&<>{view.booking.offers.map(o=><Offer key={o.id} o={o} onOpen={open}/>)}<Txt style={s.caption}>{view.booking.note}</Txt></>}
     {view.booking.state==='none'&&<Txt style={s.muted}>{view.booking.note}</Txt>}
-   </Card>
+   </Card>}
+   {view.booking.state!=='confirmed'&&request}
 
    <Card>
     <Txt weight="bold" style={{fontSize:size.lg}}>المصادر</Txt>

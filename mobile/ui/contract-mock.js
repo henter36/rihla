@@ -22,6 +22,8 @@ export const PREVIEW_TODAY='2026-12-04';
 // Sample candidate for the add-activity preview (discovery supplies real ones later).
 const clone=x=>JSON.parse(JSON.stringify(x));
 const pe=require('./preview-edits.cjs');
+const {createBookingPreview}=require('./preview-booking.cjs');
+const BOOKING_REQUESTS=require('../../contracts/examples/proposed/booking-requests.json');
 const EDIT_EXAMPLE=require('../../contracts/examples/current/edit-remove.json');
 const SAVED_EXAMPLE=require('../../contracts/examples/current/edit-route-saved.json');
 // Move/remove (#35) with route review (#16) against the preview trip; nothing changes before route-approve.
@@ -190,6 +192,7 @@ export function createContractMock(){
  const gen={drafts:{}},trips=clone(examples['/me/trips']);
  const mail={inbox:clone(examples['/me/booking-inbox'])};// mail connections (#184): preview links instantly, no provider page
  let wishlist=JSON.parse(JSON.stringify(examples['/trips/trip-ist/wishlist']));
+ const bookings=createBookingPreview(BOOKING_REQUESTS,()=>edits.model.revision);// #196
  const conflict=()=>Object.assign(new Error('نسخة قديمة'),{status:409});
  return {
   preview:true,
@@ -199,6 +202,8 @@ export function createContractMock(){
     '/trips/trip-ist/model':()=>clone(edits.model),'/me/trips':()=>clone(trips),'/itineraries/request-id':()=>({requestId:uuid()}),
     '/trips/trip-ist/wishlist':()=>clone(wishlist)}[path];
    if(live)return live();
+   const breq=bookings.get(path);
+   if(breq!==undefined)return breq;
    const br=bookingReview(mail,trips,path);
    if(br!==undefined)return br;
    const ex=/^\/me\/privacy\/requests\/([^/]+)\/export$/.exec(path);
@@ -217,7 +222,7 @@ export function createContractMock(){
   },
   async post(path,body){
    if(path.startsWith('/me/privacy/'))return privacyPost(privacy,path,body);
-   const mailed=bookingConfirm(mail,path,body)??mailLink(mail,path);
+   const mailed=bookings.post(path,body)??bookingConfirm(mail,path,body)??mailLink(mail,path);
    if(mailed!==undefined)return mailed;
    const created=itineraryPost(gen,edits,trips,path,body);
    if(created!==undefined)return created;
