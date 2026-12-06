@@ -59,6 +59,8 @@ test('missing, mismatched or conflicting evidence is not invented or transferred
  const evidence=await records();
  const absent=projectTrip(trip);
  assertSchema('TripModel',absent);assert.equal(visit(absent).summary,undefined);
+ const invalid=structuredClone(evidence);invalid[0].cardEvidence.find(r=>r.field==='summary').value=null;
+ assert.equal(visit(projectTrip(trip,{research:true,evidenceRecords:invalid})).summary,undefined);
  const conflict=structuredClone(evidence);
  conflict[0].cardEvidence.push({...conflict[0].cardEvidence.find(r=>r.field==='address'),value:'Another branch, Girona, ES'});
  const m=projectTrip(trip,{research:true,evidenceRecords:conflict});

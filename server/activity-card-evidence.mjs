@@ -72,7 +72,7 @@ function mixedObservation(o){
   if(['if you want','important notes','ملاحظات مهمة'].some(prefix=>value.startsWith(prefix))){return true}
   if(!value.startsWith('notes')){return false}
   const tail=value.slice(5).trimStart();
-  return tail.startsWith('/')||tail.startsWith(':');
+  return !tail||tail.startsWith('/')||tail.startsWith(':');
  });
 }
 export function extractActivityCardEvidence(card,inspection){
@@ -96,7 +96,7 @@ function validRow(row){
  if(!row||typeof row!=='object'||Array.isArray(row)||Object.keys(row).length!==9){return false}
  if(!text(row.activityId,2000)||!text(row.title,500)||!text(row.place,500)||row.date!==null&&!date(row.date)){return false}
  if(!publicUrl(row.url)||!stamp(row.retrievedAt)||!digest(row.sha256)){return false}
- return row.field==='address'?text(row.value,200):row.field==='summary'&&shortSummary(row.value)===row.value;
+ return row.field==='address'?text(row.value,200):row.field==='summary'&&text(row.value,280)&&shortSummary(row.value)===row.value;
 }
 function activityIndex(trip){
  return new Map(trip.days.flatMap(day=>day.activities.filter(a=>a.provenance!=='user_added').map(a=>[a.id,{a,date:day.date}])));
