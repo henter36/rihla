@@ -10,6 +10,7 @@ import {resolveBookingMailRecipient} from '../server/booking-mail-aliases.mjs';
 import {openFixtureDeletionRunner} from '../server/privacy-delete-runner.mjs';
 import {sanitizeFixtureBackup} from '../server/privacy-restore.mjs';
 import {PRIVACY_GRACE_MS} from '../server/privacy-requests.mjs';
+import {assertSchema} from './contract-response-check.mjs';
 const start=Date.parse('2027-01-01T08:00:00Z'),domain='mail.rihla.invalid';
 test('private forwarding addresses rotate, isolate owners and never revive on restore',t=>{
  const dir=mkdtempSync(join(tmpdir(),'rihla-mail-alias-')),path=join(dir,'live.sqlite'),staged=join(dir,'staged.sqlite'),journalPath=join(dir,'journal.sqlite'),handles=[];
@@ -44,6 +45,7 @@ test('private forwarding addresses rotate, isolate owners and never revive on re
  const active=a.issueBookingMailAlias('trip-A',domain);
  const receipt=a.generatePrivacyExport({kind:'export',confirm:true});
  const exported=a.readPrivacyExport(receipt.id);
+ assertSchema('PrivacyExport',exported);
  assert.equal(exported.mailAliases.length,2);
  assert.ok(!JSON.stringify(exported).includes(active.address));
  assert.ok(!JSON.stringify(exported).includes(other.address));

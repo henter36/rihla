@@ -5,6 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {statSync} from 'node:fs';
 import {openErasureJournal,accountFingerprint} from './privacy-erasure-journal.mjs';
 import {purgeExpiredPrivacyExports} from './privacy-exports.mjs';
+import {initializeBookingMailAliases} from './booking-mail-aliases.mjs';
 import {verifyFixtureErasureSchema,fixtureErasureTransaction,eraseFixtureOwnerRows,fixtureOwnerIds} from './privacy-delete-runner.mjs';
 export const PRIVATE_BACKUP_MAX_MS=35*86400000;
 const fail=code=>Object.assign(Error(code),{code});
@@ -30,6 +31,8 @@ export function sanitizeFixtureBackup(stagedPath,{backupCreatedAt,now=Date.now()
   db=new DatabaseSync(stagedPath);
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON');
   return fixtureErasureTransaction(db,()=>{
+   // Recognized additive migration for snapshots predating mail aliases.
+   initializeBookingMailAliases(db);
    verifyFixtureErasureSchema(db);
    const integrity=db.prepare('PRAGMA integrity_check').all();
    if(integrity.length!==1||Object.values(integrity[0])[0]!=='ok'){throw fail('PRIVACY_BACKUP_INTEGRITY_FAILED')}
