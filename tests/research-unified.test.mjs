@@ -98,3 +98,9 @@ test('general access without daylight evidence, unregistered source or absent en
   const r=await daylightFixture(options);assert.equal(r.summary.scheduled,0);assert.equal(r.activities[0].planningWindowBasis,undefined);
  }
 });
+
+test('a researched fixed session keeps the reviewed exact window for the allocated schedule gate',()=>{
+ const c={...card,date:'2027-01-02',start:'09:00',end:'09:30',calendar:{...card.calendar,type:'fixed',date:'2027-01-02',visitMinutes:30,openingStart:'09:00',openingEnd:'09:30'}};
+ const r=reconcileEvidence(...fixture({c,findings:[{...open,end:'09:30'}],context:'Mercat de les flors\nLloc: Rambla de la Llibertat'}));
+ assert.equal(r.summary.scheduled,1);assert.equal(r.activities[0].planningWindowBasis,'fixed_session');assert.deepEqual(r.activities[0].planningWindows,{'2027-01-02':{start:'09:00',end:'09:30'}});
+});

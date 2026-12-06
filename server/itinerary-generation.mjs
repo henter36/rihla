@@ -18,6 +18,7 @@ import {generationRouteReadiness,routeReadinessNote} from './generation-route-re
 import {generationSourceRegistry,generationSourceNote} from './generation-source-registry.mjs';
 import {daylightPlanNote} from './research-daylight-access.mjs';
 import {entranceSelectionAudit,entranceRouteNote} from './generation-entrance-readiness.mjs';
+import {generationScheduleGate} from './generation-schedule-gate.mjs';
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate}={}){
@@ -171,6 +172,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   approve(id,raw){
    const d=get(id);
    if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);
+   if(!d.preview.routeReviewAvailable||!generationScheduleGate(d.preview.trip,d.records).canReviewRoute)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
    if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==2||!uuid(raw.reviewId)||raw.acceptTentativeActivities!==true)throw fail('GENERATION_APPROVAL_REQUIRED',400);
    const r=routeReviews().approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices,_proposal,affected,confirmedPlaces)=>store.createGeneratedTrip(id,t,rev,choices,affected,confirmedPlaces,d.records));
    d.approved=true;d.pendingEdit=null;d.pendingRepair=null;

@@ -1987,6 +1987,35 @@
         }
       ],
       "gap": "المطابقة دليل على وجهة حساب المسار لا إثبات سلامة الوصول أو سلطة الناشر. لا توجد مطابقة مستقلة بين Place ID وإحداثيات المدخل، ولا يُغير عقد مراجعة المسار أو حفظ المسودة."
+    },
+    {
+      "id": "research.allocated-schedule-gate",
+      "area": "البحث والتخطيط",
+      "rule": "تدقيق نافذة النشاط بعد تخصيص البرنامج أو تعديله يطابق هوية المرشح واليوم والنافذة ويمنع مراجعة المسار وحفظ جدول فيه تعارض حاسم. الجلسة البحثية الثابتة تطابق موعدها الكامل، ومدخلات المسافر والحجوزات المحمية لا تُعامل كأنشطة بحثية.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/generation-schedule-gate.mjs",
+          "contains": "stop.fixed===true&&stop.start===lo&&stop.start+stop.duration===hi"
+        },
+        {
+          "file": "server/itinerary-planner.mjs",
+          "contains": "...gate.issues"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "generationScheduleGate(d.preview.trip,d.records).canReviewRoute"
+        },
+        {
+          "file": "server/research-unified.mjs",
+          "contains": "planningWindowBasis:'fixed_session'"
+        }
+      ],
+      "gap": "التدقيق يثبت الاتساق مع أدلة المسودة لا سلطة المصدر أو التوفر الفعلي؛ يحتاج الربط النهائي بين تلك الأدلة والملاحة والقيود الحية."
     }
   ]
 }
