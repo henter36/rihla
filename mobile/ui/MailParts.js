@@ -37,6 +37,19 @@ export function Gaps({items,onOpenUrl}){
  </View>;
 }
 
+export function Received({view}){
+ if(!view)return null;
+ return <View style={s.gap}>
+  <Txt weight="semibold">حجوزات وصلت</Txt>
+  {view.items.map(x=><View key={x.id} style={s.option}>
+   <Txt>{x.text}</Txt>
+   <Txt style={s.caption}>{x.status}</Txt>
+   {x.warn&&<Banner text={x.warn}/>}
+  </View>)}
+  {view.more&&<Txt style={s.caption}>{view.more}</Txt>}
+ </View>;
+}
+
 export function MailConnections({items,busy,onConnect,onDisconnect}){
  if(!items)return null;
  return <View style={s.gap}>

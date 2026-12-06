@@ -14,9 +14,10 @@ export function useMail({source,data,offline,setNote,reload}){
  };
  const connections=mm.connectionsView(data?.inbox);
  const homeBase=mm.homeBaseView(data?.preferences);
+ const received=mm.receivedView(data?.inbox);
  return {
-  account:connections||homeBase?{
-   connections,homeBase,busy,
+  account:connections||homeBase||received?{
+   connections,homeBase,received,busy,
    // The provider's consent page opens outside the app; the server finishes the link and the inbox reloads.
    onConnect:p=>run(source.post(`/me/mail-connections/${p}`,{}),r=>{
     if(source.preview){setNote('معاينة: رُبط حساب تجريبي دون صفحة المزوّد.');reload();return}

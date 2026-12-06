@@ -85,6 +85,19 @@ function gapsView(gaps, now = Date.now(), dayId = null) {
   return gaps.items.filter(g => !dayId || g.dayIds.length === 0 || g.dayIds.includes(dayId)).map(g => ({id: g.id, title: GAP[g.kind] ?? 'ينقص الرحلة', detail: g.detail, options: g.options.map(o => optionView(o, now)), empty: g.options.length === 0 ? 'لا اقتراحات متاحة الآن.' : null}));
 }
 
+// Bookings that reached the inbox (#199/#203), newest first. The reported state is what the
+// message says, not an independent confirmation.
+const ITEM_STATUS = {pending_link: 'بانتظار الربط برحلة', linked: 'مربوط برحلة', unparsed: 'لم نفهمه؛ يحتاج مراجعة'};
+const REPORTED = {reported_cancelled: 'الرسالة تذكر إلغاء الحجز', reported_pending: 'الرسالة تذكر أنه قيد الانتظار'};
+function receivedView(inbox, limit = 5) {
+  const items = (inbox?.items ?? []).filter(i => i.status !== 'dismissed');
+  if (!items.length) return null;
+  return {
+    items: items.slice(0, limit).map(i => ({id: i.id, text: i.summary, status: ITEM_STATUS[i.status] ?? '', warn: REPORTED[i.reportedState] ?? null})),
+    more: items.length > limit ? `و${items.length - limit} أخرى` : null,
+  };
+}
+
 function homeBaseView(prefs) {
   if (!prefs || !('homeBase' in prefs)) return null;
   const h = prefs.homeBase;
@@ -98,4 +111,4 @@ function mailError(e) {
   return e?.message || 'تعذر إكمال العملية.';
 }
 
-module.exports = {connectionsView, arrivalsView, formFromSuggestion, gapsView, homeBaseView, mailError, PROVIDERS};
+module.exports = {connectionsView, arrivalsView, formFromSuggestion, gapsView, homeBaseView, receivedView, mailError, PROVIDERS};

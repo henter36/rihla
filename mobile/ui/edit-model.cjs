@@ -228,7 +228,36 @@ function reviewView(result, template, model = null) {
     issues: (result.issues ?? []).map(named),
     obsolete: (result.issues ?? []).filter(i => i.code === 'ROUTE_SAVED_PLACE_OBSOLETE' && i.stopId).map(i => ({dayId: i.dayId, stopId: i.stopId})),
     suggestion: alt?.fitsWindow ? `بديل: ${MODE[alt.mode] ?? alt.mode} يصل ${f.clock(alt.arrival)}. غيّر الوسيلة ثم راجع مرة أخرى.` : null,
+    repair: result.repair ? repairView(result.repair) : null,
   };
+}
+
+// Walking repair the server may offer with a blocked review (route-repair.mjs): shift flexible
+// times, or swap two adjacent stops. Accepting edits the draft; the route is reviewed again.
+function repairView(r) {
+  const reorder = r.kind === 'station_reorder';
+  const order = list => (list ?? []).map((a, i) => `${i + 1}. ${f.clock(a.start)} · ${a.title}`);
+  return {
+    title: reorder ? 'ترتيب بديل للمحطات' : 'تعديل التوقيت المقترح',
+    need: `الوقت المخصص لهذا الانتقال ${r.previousAllocatedMinutes} دقيقة، والمشي يحتاج ${r.requiredMinutes} دقيقة. المواعيد الثابتة لا تتحرك.`,
+    changes: (r.changes ?? []).map(c => `${c.title}: ${f.clock(c.from)} ← ${f.clock(c.to)}`),
+    before: reorder ? order(r.beforeOrder) : [],
+    after: reorder ? order(r.afterOrder) : [],
+    warning: reorder && r.unreviewedLegs ? `${r.unreviewedLegs} انتقالات جديدة تحتاج مراجعة؛ لا ضمان أن يقصر المسار.` : null,
+    cta: reorder ? 'أقبل الترتيب البديل' : 'أقبل تعديل التوقيت',
+    afterNote: 'بعد القبول تعود لمراجعة الانتقالات؛ الأماكن التي أكدتها تبقى.',
+  };
+}
+
+// After a repair, stops keep their confirmed place; carry the shown names to their new positions.
+function carryChosen(selection, chosen) {
+  const byPlace = new Map(Object.values(chosen ?? {}).map(c => [c.placeId, c]));
+  const out = {};
+  selection.days.forEach((d, di) => d.stops.forEach((s, si) => {
+    const c = s.confirmed && byPlace.get(s.placeId);
+    if (c) out[`${di}:${si}`] = c;
+  }));
+  return out;
 }
 
 // «أضيفه بنفسي»: the traveler's own activity (#35). Unknown place or duration is sent as
@@ -270,4 +299,4 @@ function dropObsolete(route, obsolete) {
   return {...route, template, selection, chosen};
 }
 
-module.exports = {reuseGroups, applyReuse, dropObsolete, addRequest, DURATIONS, impactView, routeView, routeSelection, changedStop, changedMode, reviewView, editError, issueText, MODE};
+module.exports = {reuseGroups, applyReuse, dropObsolete, addRequest, DURATIONS, impactView, routeView, routeSelection, changedStop, changedMode, reviewView, editError, issueText, MODE, repairView, carryChosen};
