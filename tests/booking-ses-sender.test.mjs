@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {bookingRecipientFingerprint} from '../server/booking-recipient-binding.mjs';
 import {createSesBookingSender} from '../server/booking-ses-sender.mjs';
 const now=Date.parse('2027-01-01'),terms={recipientId:'venue-1',serviceType:'restaurant',serviceId:'dinner',date:'2027-01-15',zone:'Europe/Madrid',minute:1140,windowStart:1080,windowEnd:1200,party:3,maxPrice:{minor:0,currency:'EUR'}};
 const request={id:'req-1',status:'dispatching',attemptId:'attempt-1',terms,authorization:{terms:structuredClone(terms),expiresAt:now+60000}};
@@ -65,4 +66,14 @@ test('trusted directory language localizes the request and preserves exact terms
   assert.equal(message.Destination.ToAddresses[0],recipient.email);
  }
  assert.equal(f.calls.length,0);
+});
+
+test('activity-bound authorization cannot dispatch with a changed or absent recipient snapshot',async t=>{
+ const f=setup(t),fingerprint=bookingRecipientFingerprint(recipient);
+ const bound={...request,activityId:'visit',recipientFingerprint:fingerprint,authorization:{...request.authorization,recipientFingerprint:fingerprint}};
+ for(const change of [{request:bound,recipient:{...recipient,email:'changed@example.invalid'}},{request:bound,recipient:{...recipient,language:'es'}},{request:{...bound,authorization:request.authorization}},{request:{...request,activityId:'visit'}}]){
+  await assert.rejects(f.sender.send(input(f,change)),{code:'BOOKING_RECIPIENT_CHANGED'});
+ }
+ assert.equal(f.calls.length,0);assert.equal(f.claims.length,0);
+ assert.equal((await f.sender.send(input(f,{request:bound}))).outcome,'sent');
 });

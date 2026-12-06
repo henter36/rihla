@@ -1,6 +1,7 @@
 // SES v2 transport; inject the official AWS SDK constructors at deployment.
 // No network or credentials at module load. A provider MessageId means
 // accepted for sending, not delivered or confirmed by the restaurant.
+import {recipientMatchesAuthorization} from './booking-recipient-binding.mjs';
 import {createHmac} from 'node:crypto';
 const fail=code=>Object.assign(Error(code),{code});
 const text=(x,max)=>typeof x==='string'&&x.trim()===x&&x.length>0&&x.length<=max&&!/[<>\x00-\x1f\x7f]/.test(x);
@@ -48,6 +49,7 @@ export function createSesBookingSender({SESv2Client,SendEmailCommand,region,from
  return Object.freeze({
   prepare({ownerId,request,recipient,now=Date.now()}){
    if(closed||!validApproved(request,now)||!validMessageTerms(request.terms)){throw fail('BOOKING_MAIL_NOT_AUTHORIZED')}
+   if(!recipientMatchesAuthorization(request,recipient)){throw fail('BOOKING_RECIPIENT_CHANGED')}
    const address=makeReplyAddress(ownerId,request.id,replyDomain,key);
    const message=buildMessage(request.terms,recipient,address,fromAddress);
    return {replyAddress:address,message,language:bookingMailCopy(request.terms,recipient).language};
