@@ -50,6 +50,7 @@ function openDatabase(path,secret,create){
   }
   const meta=db.prepare('SELECT version,key_check FROM dispatch_meta WHERE singleton=1').get();
   if(meta?.version!==1||meta.key_check!==digest(secret,'rihla-dispatch-key-v1',[])){throw fail('DISPATCH_JOURNAL_KEY_MISMATCH')}
+  db.exec(`CREATE TABLE IF NOT EXISTS dispatch_prior_attempts(service_key TEXT NOT NULL,attempt_key TEXT PRIMARY KEY NOT NULL,claimed_at INTEGER NOT NULL,retained_until INTEGER NOT NULL,outcome TEXT NOT NULL CHECK(outcome='not_sent')); CREATE INDEX IF NOT EXISTS dispatch_prior_expiry ON dispatch_prior_attempts(retained_until);`);
   return db;
  }catch(e){db.close();throw e}
 }
@@ -62,31 +63,55 @@ export function openDispatchJournal(path,{key,create=false,excludePath}={}){
  const read=db.prepare('SELECT claimed_at,retained_until,outcome FROM dispatch_claims WHERE service_key=?');
  const insert=db.prepare("INSERT INTO dispatch_claims VALUES(?,?,?,?,'claimed') ON CONFLICT DO NOTHING");
  const finish=db.prepare("UPDATE dispatch_claims SET outcome=? WHERE service_key=? AND attempt_key=? AND outcome='claimed'");
- const checkAttempt=db.prepare('SELECT outcome FROM dispatch_claims WHERE service_key=? AND attempt_key=?');
+ const checkAttempt=db.prepare('SELECT outcome FROM dispatch_claims WHERE service_key=? AND attempt_key=? UNION ALL SELECT outcome FROM dispatch_prior_attempts WHERE service_key=? AND attempt_key=?');
+ const used=db.prepare('SELECT 1 FROM dispatch_claims WHERE attempt_key=? UNION ALL SELECT 1 FROM dispatch_prior_attempts WHERE attempt_key=?');
+ const archive=db.prepare("INSERT INTO dispatch_prior_attempts SELECT service_key,attempt_key,claimed_at,retained_until,outcome FROM dispatch_claims WHERE service_key=? AND attempt_key=? AND outcome='not_sent'");
+ const replace=db.prepare("UPDATE dispatch_claims SET attempt_key=?,claimed_at=?,retained_until=?,outcome='claimed' WHERE service_key=? AND attempt_key=? AND outcome='not_sent'");
+ function atomic(fn){
+  db.exec('BEGIN IMMEDIATE');
+  try{const result=fn();db.exec('COMMIT');return result}catch(e){db.exec('ROLLBACK');throw e}
+ }
+ function priorOutcome(service,attempt){return checkAttempt.get(service,attempt,service,attempt)?.outcome??null}
+ function claimTimes(terms,now){
+  const serviceDate=Date.parse(terms.date);
+  if(!time(now)||!time(serviceDate)||serviceDate+2*DAY<now){throw fail('DISPATCH_CLAIM_TIME_INVALID')}
+  return Math.max(now,serviceDate)+RETENTION;
+ }
  return Object.freeze({
   claim({ownerId,terms,attemptId,now}){
    const service=serviceFingerprint(secret,ownerId,terms),attempt=attemptFingerprint(secret,ownerId,attemptId);
-   if(!time(now)||!time(Date.parse(terms.date))||Date.parse(terms.date)+2*DAY<now){throw fail('DISPATCH_CLAIM_TIME_INVALID')}
-   // Keep through both the supported backup window and the service date.
-   const retainedUntil=Math.max(now,Date.parse(terms.date))+RETENTION;
-   return insert.run(service,attempt,now,retainedUntil).changes===1;
+   const retainedUntil=claimTimes(terms,now);
+   return atomic(()=>!used.get(attempt,attempt)&&insert.run(service,attempt,now,retainedUntil).changes===1);
+  },
+  // Only the server may call this after a fresh explicit authorization.
+  // The exact previous attempt must be the current, definitely non-sent
+  // attempt. A historical snapshot cannot consume the same release twice.
+  claimRetry({ownerId,terms,attemptId,previousAttemptId,now}){
+   const service=serviceFingerprint(secret,ownerId,terms),attempt=attemptFingerprint(secret,ownerId,attemptId),previous=attemptFingerprint(secret,ownerId,previousAttemptId);
+   const retainedUntil=claimTimes(terms,now);
+   return atomic(()=>{
+    if(used.get(attempt,attempt)||priorOutcome(service,previous)!=='not_sent'){return false}
+    if(archive.run(service,previous).changes!==1){return false}
+    if(replace.run(attempt,now,retainedUntil,service,previous).changes!==1){throw fail('DISPATCH_RETRY_CONFLICT')}
+    return true;
+   });
   },
   outcome({ownerId,terms}){
    const row=read.get(serviceFingerprint(secret,ownerId,terms));
    return row?{outcome:row.outcome,claimedAt:row.claimed_at}:null;
   },
   attemptOutcome({ownerId,terms,attemptId}){
-   return checkAttempt.get(serviceFingerprint(secret,ownerId,terms),attemptFingerprint(secret,ownerId,attemptId))?.outcome??null;
+   return priorOutcome(serviceFingerprint(secret,ownerId,terms),attemptFingerprint(secret,ownerId,attemptId));
   },
   finish({ownerId,terms,attemptId,outcome}){
    if(!['sent','not_sent','unknown'].includes(outcome)){throw fail('DISPATCH_OUTCOME_INVALID')}
    const service=serviceFingerprint(secret,ownerId,terms),attempt=attemptFingerprint(secret,ownerId,attemptId);
    if(finish.run(outcome,service,attempt).changes===1){return}
-   if(checkAttempt.get(service,attempt)?.outcome!==outcome){throw fail('DISPATCH_OUTCOME_CONFLICT')}
+   if(priorOutcome(service,attempt)!==outcome){throw fail('DISPATCH_OUTCOME_CONFLICT')}
   },
   prune(now){
    if(!time(now)){throw fail('DISPATCH_CLAIM_TIME_INVALID')}
-   return db.prepare('DELETE FROM dispatch_claims WHERE retained_until<=?').run(now).changes;
+   return atomic(()=>db.prepare('DELETE FROM dispatch_claims WHERE retained_until<=?').run(now).changes+db.prepare('DELETE FROM dispatch_prior_attempts WHERE retained_until<=?').run(now).changes);
   },
   close(){db.close();secret.fill(0)}
  });
