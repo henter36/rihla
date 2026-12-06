@@ -15,13 +15,21 @@ import {openFixtureDeletionRunner} from './privacy-delete-runner.mjs';
 import {openFixtureBackups} from './privacy-backup-lifecycle.mjs';
 import {startFixturePrivacyMaintenance} from './privacy-maintenance.mjs';
 import {handleFixtureBookingInbox} from './booking-inbox-fixture-http.mjs';
+import {createBookingRequestService} from './booking-request-service.mjs';
+import {bookingRequestPath,handleBookingRequestHttp} from './booking-request-http.mjs';
 import {createSyntheticMailIntake} from './booking-mail-intake.mjs';
 
 function reply(res,status,error){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
  res.end(JSON.stringify(error?{error}:{status:'revoked'}));
 }
-export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null}={}){
+function configuredBookingService(booking,scope,store,id,clock){
+ if(!booking){return null}
+ const guarded=scope.guardStore(store);
+ const dispatch=booking.dispatch?request=>booking.dispatch({ownerId:id,store:guarded,request,scope}):undefined;
+ return createBookingRequestService({store:guarded,directory:booking.directory,clock,dispatch,canSend:request=>scope.authorized()&&booking.canSend?.(id,request)===true});
+}
+export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-owned-session-')),accounts=new Map();
  let sessions,deletion,backups,scheduled,intake,intakeDb,closed=false;
  const dbPath=join(root,'accounts.sqlite');
@@ -36,7 +44,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
   const credentials=[];
   for(let i=0;i<2;i++){
    const id=randomUUID();sessions.provision(id);
-   const credential=sessions.issue(id),store=openOwnedStore(dbPath,{ownerId:id,clock:privacyClock});
+   const credential=sessions.issue(id),store=openOwnedStore(dbPath,{ownerId:id,clock:privacyClock,messageCrypto:booking?.messageCrypto});
    try{
     // An internal credential is distinct from every user session.
     const internalToken=randomBytes(32).toString('hex');
@@ -46,7 +54,8 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
      fetcher:async()=>{throw Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
     const listener=inner.listeners('request')[0];
     if(typeof listener!=='function')throw Error('OWNED_SESSION_HANDLER_MISSING');
-    accounts.set(id,{store,internalToken,listener,scope});credentials.push({id,...credential});
+    const bookingService=configuredBookingService(booking,scope,store,id,privacyClock);
+    accounts.set(id,{store,internalToken,listener,scope,bookingService});credentials.push({id,...credential});
    }catch(e){store.close();throw e}
   }
   const key=randomBytes(32),journalPath=join(root,'erasure-journal.sqlite');
@@ -79,6 +88,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
      if(raw.includes('?')){return reply(res,400,'BOOKING_INBOX_QUERY_INVALID')}
      return account.scope.run(token,()=>handleFixtureBookingInbox(res,account.scope,account.store));
     }
+    if(bookingRequestPath(path)){return account.scope.run(token,()=>handleBookingRequestHttp(req,res,account.scope,account.bookingService))}
     const preferences=path==='/me/preferences'&&['GET','PUT'].includes(req.method);
     const privacy=req.method==='GET'&&(path==='/me/privacy'||privacyExportId(path)!==null)||req.method==='POST'&&(path==='/me/privacy/requests'||privacyCancelId(path)!==null);
     if(privacy){return account.scope.run(token,()=>handleFixturePrivacy(req,res,account.scope,account.store))}
@@ -93,7 +103,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
   return {server,accounts:credentials,cleanup,...(intake?{receiveSyntheticMail:(raw,auth)=>intake.receive(raw,auth)}:{}),runPrivacyMaintenance:()=>deletion.run(),maintenanceStatus:()=>scheduled?.status()??null,inspectOwner(id,fn){
    const account=accounts.get(id);
    if(!account){throw Error('FIXTURE_ACCOUNT_UNKNOWN')}
-   return fn(account.store);
+   return fn(account.store,dbPath);
   }};
  }catch(e){cleanup();throw e}
 }

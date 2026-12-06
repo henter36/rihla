@@ -1,6 +1,6 @@
 // Internal owner-scoped durable state transitions. No provider calls here.
 import {createHash} from 'node:crypto';
-import {newBookingRequest,approveBookingRequest,beginBookingDispatch,recordBookingDispatch,recordBookingReply} from './booking-request.mjs';
+import {newBookingRequest,approveBookingRequest,beginBookingDispatch,recordBookingDispatch,recordBookingReply,cancelBookingRequest} from './booking-request.mjs';
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
 const MAX_REQUESTS=500;
 export function initializeBookingRequests(db){
@@ -71,7 +71,8 @@ export function bookingRequestsAccess(db,ownerId,{clock=Date.now}={}){
   approveBookingRequest:(id,input)=>advance(id,input,approveBookingRequest,true),
   beginBookingDispatch:(id,input)=>advance(id,input,beginBookingDispatch,true),
   recordBookingDispatch:(id,input)=>advance(id,input,recordBookingDispatch),
-  recordBookingReply:(id,input)=>advance(id,input,recordBookingReply)
+  recordBookingReply:(id,input)=>advance(id,input,recordBookingReply),
+  cancelBookingRequest:(id,input)=>advance(id,input,cancelBookingRequest)
  });
 }
 // Restoring a historical snapshot may resurrect an already-sent request.

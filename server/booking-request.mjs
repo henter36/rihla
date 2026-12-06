@@ -73,3 +73,10 @@ export function recordBookingReply(request,{expectedRevision,reply,sourceVerifie
  if(reply.outcome==='confirmed'&&at(now)<request.authorization.expiresAt&&withinTerms(reply,terms)){return transition(request,'confirmed',patch)}
  return transition(request,'needs_action',{...patch,reason:'reply_review_required'});
 }
+
+export function cancelBookingRequest(request,{expectedRevision}){
+ revision(request,expectedRevision);
+ if(!['draft','needs_action','declined','delivery_unknown'].includes(request.status)){throw fail('BOOKING_REQUEST_CANCEL_CONFLICT')}
+ // Local closure only. Retain the previous outcome and attempt identity.
+ return transition(request,'cancelled',{closedFrom:request.status});
+}
