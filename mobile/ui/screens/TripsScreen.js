@@ -2,14 +2,17 @@
 import React from 'react';
 import {Pressable,ScrollView,StyleSheet,View} from 'react-native';
 import {ActionRow,Banner,Button,Card,SectionHeader,StageProgress,Txt} from '../components';
+import {Arrivals} from '../MailParts';
 const {color:c,radius,space,size}=require('../tokens.cjs');
 
-export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOther}){
+export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOther,arrivals,onStartFrom}){
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.header}>
    <Txt weight="bold" style={s.h1} accessibilityRole="header" aria-level={1}>رحلاتي</Txt>
    {onStart&&<Button title="+ رحلة جديدة" onPress={()=>onStart('describe')}/>}
   </View>
+
+  <Arrivals items={arrivals} onStart={onStartFrom}/>
 
   {view.empty?<Card><Txt weight="bold" style={s.h2}>ابدأ رحلتك الأولى</Txt><Txt style={s.muted}>صفها بكلماتك، أو أرسل حجزًا موجودًا وسنبني البرنامج حوله.</Txt></Card>:
   <View style={s.hero} accessibilityLabel={`الرحلة القادمة ${view.focus.title}`}>

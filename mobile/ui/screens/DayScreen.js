@@ -2,9 +2,10 @@
 import React from 'react';
 import {Pressable,ScrollView,StyleSheet,View} from 'react-native';
 import {Banner,Button,Card,DayChips,LegRow,NoteRow,SectionHeader,Txt,VisitCard} from '../components';
+import {Gaps} from '../MailParts';
 const {color:c,space,size}=require('../tokens.cjs');
 
-export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,onAddOwn,wishlist,onFindTime,onRemoveWish}){
+export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onRemoveWish,gaps,onOpenUrl}){
  return <View style={{flex:1}}>
   <View style={s.header}>
    <View style={s.headRow}>
@@ -15,6 +16,7 @@ export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit
   </View>
   <View style={s.chipsBar}><DayChips chips={view.chips} onSelect={onSelectDay}/></View>
   <ScrollView contentContainerStyle={s.body}>
+   <Gaps items={gaps} onOpenUrl={onOpenUrl}/>
    {view.empty?<Card><Txt>{view.title}</Txt></Card>:<>
     <Card style={s.summary}>
      <View style={{flex:1}}><Txt weight="semibold">{view.summary}</Txt><Txt style={{color:c.muted,fontSize:size.sm}}>من {view.startPlace} إلى {view.endPlace}</Txt></View>
@@ -24,8 +26,7 @@ export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit
     <View style={{gap:4}}>
      {view.items.map(i=>i.type==='visit'?<VisitCard key={i.id} item={i} onPress={onOpenVisit}/>:i.type==='leg'?<LegRow key={i.id} item={i}/>:<NoteRow key={i.id} item={i}/>)}
     </View>
-    <Pressable accessibilityRole="button" onPress={onAdd} style={s.add}><Txt weight="semibold" style={{color:c.primary,textAlign:'center'}}>+ أضف نشاطًا لهذا اليوم</Txt></Pressable>
-    {onAddOwn&&<Button variant="quiet" title="أو أضف نشاطًا تعرفه بنفسك" accessibilityHint="حدث أو مكان ليس في نتائج رِحلة؛ نعرض أثره قبل الإضافة" onPress={onAddOwn}/>}
+    {onAdd&&<Pressable accessibilityRole="button" accessibilityHint="اكتب النشاط وابحث عن مكانه؛ نعرض أثره قبل الإضافة" onPress={onAdd} style={s.add}><Txt weight="semibold" style={{color:c.primary,textAlign:'center'}}>+ أضف نشاطًا لهذا اليوم</Txt></Pressable>}
     {wishlist&&<View style={s.wish}>
      <SectionHeader title="قائمة الرغبات" count={wishlist.count||null}/>
      {wishlist.count===0&&<Txt style={{color:c.muted,fontSize:size.sm}}>{wishlist.empty}</Txt>}

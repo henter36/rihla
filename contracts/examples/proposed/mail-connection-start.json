@@ -1,0 +1,4 @@
+{
+  "authUrl": "https://accounts.google.com/o/oauth2/v2/auth?client_id=synthetic&scope=gmail.readonly",
+  "expiresAt": "2026-12-06T07:00:00Z"
+}

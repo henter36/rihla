@@ -1,6 +1,7 @@
 import {coordinates} from './routing-point.mjs';
 import {checkPlaceId} from './place-id-check.mjs';
 import {savedSelections,diagnoseObsoletePlace} from './obsolete-place-review.mjs';
+import {savedOvernightDependencies,attachRequiredOvernightPlaces} from './overnight-boundary.mjs';
 // Short-lived server-side route review for one existing proposal.
 // Persist user-selected modes and the unchanged schedule, not Google estimates.
 import {createHash,randomUUID} from 'node:crypto';
@@ -69,6 +70,7 @@ export function routeReviewTemplate(current,proposal,saved=[]){
   return {dayId:d.id,date:d.date,zone:d.zone,stops,legs:edges.map(e=>({transitionId:e.id,from:e.fromItemId,to:e.toItemId,departure:e.earliestDeparture,deadline:e.arrivalDeadline,mode:modes.includes(d.mode)?d.mode:'walk'}))};
  });
  attachSavedPlaces(days,saved);
+ attachRequiredOvernightPlaces(current,days,saved);
  return {tripId:next.id,baseRevision:next.revision,fingerprint,days,canApprove:false};
 }
 function selectedDay(d,s){
@@ -128,9 +130,10 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
  return {
   template:templateFor,
   async review(current,proposalId,proposal,selection,{env=process.env,fetcher=fetch}={}){
-   const started=clock(),template=templateFor(current,proposal);
+   const started=clock(),saved=listConfirmedPlaces?.(current.id)??[],template=routeReviewTemplate(current,proposal,saved);
    const {all,choices,confirmedPlaces,firstDeparture,compareBlockedMode}=validateSelection(template,selection,started,current.days);
    const reused=savedSelections(template,confirmedPlaces);
+   const boundary=savedOvernightDependencies(current,template,confirmedPlaces,saved);
    prune(started);
    const key=hash([current.id,proposalId]);
    if(active.has(key)||active.size>=ROUTE_REVIEW_LIMITS.maxConcurrent)throw fail('ROUTE_REVIEW_BUSY');
@@ -158,7 +161,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
        status='provider_estimate_reviewed';
       }catch(error){
        const code=codeOf(error);
-       const obsolete=await diagnoseObsoletePlace({code,leg:e,reused,diagnostic,forget:forgetObsoleteConfirmedPlace,current,env,fetcher,remaining:ROUTE_REVIEW_LIMITS.requests-requests,isLive:()=>clock()<Math.min(firstDeparture,started+ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)});
+       const obsolete=await diagnoseObsoletePlace({code,leg:e,reused:[...reused,...boundary],diagnostic,forget:forgetObsoleteConfirmedPlace,current,env,fetcher,remaining:ROUTE_REVIEW_LIMITS.requests-requests,isLive:()=>clock()<Math.min(firstDeparture,started+ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)});
        requests+=obsolete.requests;
        if(obsolete.issues.length){
         for(const [id,ref] of refs){if(ref.tripId===current.id){refs.delete(id)}}
@@ -197,7 +200,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
     // No provider response, timings or coordinates are retained.
     const reviewId=randomUUID();
     for(const [id,r] of refs)if(r.tripId===current.id&&r.proposalId===proposalId)refs.delete(id);
-    refs.set(reviewId,{tripId:current.id,proposalId,revision:current.revision,fingerprint:template.fingerprint,expiresAt,choices,...(listConfirmedPlaces?{confirmedPlaces,reused}:{})});
+    refs.set(reviewId,{tripId:current.id,proposalId,revision:current.revision,fingerprint:template.fingerprint,expiresAt,choices,...(listConfirmedPlaces?{confirmedPlaces,reused:[...reused,...boundary]}:{})});
     return {status:'route_review_ready',canApprove:true,reviewId,expiresAt:new Date(expiresAt).toISOString(),requests,legs,note:'مراجعة تقديرات المزود للجدول المحدد، لا ضمان وصول أو تأكيد تشغيل أو حجز. لا تحفظ الاستجابة.'};
    }finally{active.delete(key)}
   },

@@ -4,6 +4,7 @@ import {openOwnedStore} from '../server/owned-store.mjs';
 import {projectTrip} from '../server/trip-model.mjs';
 import {routeReviewTemplate} from '../server/route-review.mjs';
 import {assertSchema} from './contract-response-check.mjs';
+import {applyCurrentRouteEvidence} from '../server/current-route-evidence.mjs';
 const now=Date.parse('2027-01-01T08:00:00Z');
 const trip={id:'trip',revision:1,days:[{id:'d1',date:'2027-01-02',zone:'Europe/Madrid',startPlace:'Hotel',endPlace:'Hotel',start:540,end:1080,mode:'walk',activities:[{id:'breakfast',title:'Breakfast',place:'Hotel',start:600,duration:30},{id:'visit',title:'Visit',place:'Hotel',start:720,duration:30}]}],routes:[]};
 test('read model exposes approved station IDs and hides only proven same-place transitions',t=>{
@@ -28,4 +29,30 @@ test('read model exposes approved station IDs and hides only proven same-place t
  assert.equal(final.days[0].items.find(i=>i.activityId==='breakfast').placeId,undefined);
  assert.equal(final.days[0].items.find(i=>i.activityId==='visit').placeId,'hotel-B');
  assert.equal(final.days[0].items.filter(i=>i.kind==='transition').length,3);
+});
+
+test('confirmed no-transfer day does not report missing route evidence and scores only its transfer scope',t=>{
+ const db=openOwnedStore(':memory:',{ownerId:'owner_A',clock:()=>now});t.after(()=>db.close());
+ db.create(trip);
+ const activities=projectTrip(trip).days[0].items.filter(i=>i.kind==='activity');
+ const rows=['$start',...activities.map(a=>a.id),'$end'].map(stopId=>({dayId:'d1',stopId,label:'Hotel',placeId:'hotel-A'}));
+ assert.equal(db.saveRouteReviewed({...trip,revision:2},1,[],'p1',['d1'],rows),true);
+ const current=db.get(trip.id),view=db.getModel(trip.id),day=view.days[0];
+ assert.equal(day.items.filter(i=>i.kind==='transition').length,0);
+ assert.equal(day.feasibility.score,null);
+ assert.ok(day.feasibility.reasons.some(r=>r.code==='CONFIRMED_NO_TRANSFERS'));
+ assert.ok(!day.feasibility.reasons.some(r=>r.code==='CURRENT_ROUTE_EVIDENCE_MISSING'));
+ const unknown=applyCurrentRouteEvidence(view,current,{now});
+ assert.equal(unknown.days[0].feasibility.score,null);
+ const scored=applyCurrentRouteEvidence(view,current,{now,walkBudgetKm:0});
+ assertSchema('TripModel',scored);
+ assert.equal(scored.days[0].feasibility.score,100);
+ assert.ok(scored.days[0].feasibility.reasons.some(r=>r.code==='MEASURED_TRANSFERS_ONLY'));
+ const blocked=structuredClone(view);blocked.days[0].feasibility.reasons.push({code:'OVERLAP',text:'Overlapping activity'});
+ assert.equal(applyCurrentRouteEvidence(blocked,current,{now,walkBudgetKm:1}).days[0].feasibility.score,0);
+ const stale=db.listConfirmedPlaces(trip.id).find(r=>r.stopId==='$end');
+ assert.equal(db.forgetObsoleteConfirmedPlace(trip.id,current.revision,stale),true);
+ const unconfirmed=applyCurrentRouteEvidence(db.getModel(trip.id),current,{now,walkBudgetKm:1});
+ assert.equal(unconfirmed.days[0].feasibility.score,null);
+ assert.ok(unconfirmed.days[0].feasibility.reasons.some(r=>r.code==='CURRENT_ROUTE_EVIDENCE_MISSING'));
 });
