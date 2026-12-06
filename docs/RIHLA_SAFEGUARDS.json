@@ -492,6 +492,255 @@
           "contains": "RIHLA_OPENAI_DAILY_LIMIT="
         }
       ]
+    },
+    {
+      "id": "booking.recipient-channel-change-approval",
+      "area": "الحجز عن المسافر",
+      "rule": "تغيّر بريد الحجز أو نطاق مصدره أو هوية المكان والخدمة يعلّق استخدام القناة حتى اعتماد الدليل الجديد صراحة؛ تعارض القنوات يحيلها للمراجعة.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#294, #288"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "channel_changed"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "sameChannel(previous.entry,entry)"
+        },
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "conflicting_booking_channels"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-reverify-same-channel",
+      "area": "الحجز عن المسافر",
+      "rule": "تجديد أدلة القناة المعتمدة المطابقة لا يحتاج موافقة جديدة؛ لا يستبدل دليل أحدث بدليل أقدم بحسب تاريخ انتهاء الصلاحية.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#294, #288"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "channel_reverified"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "older_evidence_ignored"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-expiry",
+      "area": "الحجز عن المسافر",
+      "rule": "صلاحية اعتماد قناة الحجز من أقدم دليل للتواصل أو إثبات النطاق؛ بعد انتهائها لا تُستخدم القناة حتى التجديد، دون استبعاد النشاط.",
+      "value": "30 يومًا · المدى 1–90 يومًا",
+      "decision": {
+        "by": "provisional",
+        "ref": "#294, #288",
+        "why": "قيمة تشغيلية أولية؛ يلزم قياس معدّل تغيّر وسائل التواصل بحسب نوع الجهة."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "maxAgeMs=30*DAY"
+        },
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "maxAgeMs<DAY||maxAgeMs>90*DAY"
+        },
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "Math.min(...sourceTimes)+maxAgeMs"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "Date.parse(r.entry.expiresAt)>now"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-refresh-window",
+      "area": "الحجز عن المسافر",
+      "rule": "تدخل القناة المعتمدة في قائمة المرشحات للتجديد قبل انتهاء صلاحيتها بالنافذة المحددة؛ لا تُسقط من جدول الرحلة.",
+      "value": "7 أيام قبل الانتهاء",
+      "decision": {
+        "by": "provisional",
+        "ref": "#294, #288",
+        "why": "نافذة أولية للتجديد الوقائي وليست منعًا من إعادة البحث عند الحاجة."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "withinMs=7*86400000"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "Date.parse(r.entry.expiresAt)<=now+withinMs"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-admin-approval",
+      "area": "الحجز عن المسافر",
+      "rule": "اعتماد القناة لأول مرة أو بعد تغيّرها يتطلب موافقة إدارية موثوقة على المقترح المحدد؛ لا تكفي نتيجة البحث ولا يُعاد استخدام موافقة لمقترح مختلف.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#294, #288"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "BOOKING_DIRECTORY_APPROVAL_INVALID"
+        },
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "expectedProposalKey!==proposal.proposalKey"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-incomplete-refresh",
+      "area": "الحجز عن المسافر",
+      "rule": "عند تعذر إعادة التحقق مؤقتًا يبقى الاعتماد السابق صالحًا فقط إن لم تنته صلاحيته ولم يتغير ربط المكان والخدمة؛ خلاف ذلك تُحال القناة للمراجعة دون استبعاد النشاط.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#294"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "recheck_incomplete"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "sameBinding(previous.entry,binding)"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "Date.parse(r.entry.expiresAt)>now"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-evidence-qualification",
+      "area": "الحجز عن المسافر",
+      "rule": "ترشيح البريد للدليل يتطلب قناة حجز صريحة واسم مكان مطابقًا ودليلًا حديثًا ونطاقًا موثوقًا؛ عدم اكتمال الدليل لا يثبت غياب النشاط.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#288"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "reservation_explicit"
+        },
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "c.source.matchedVenue===binding.venueName"
+        },
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "hosts.has(evidenceHost(c.source))"
+        },
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "excludeActivity:false"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-registry-cas",
+      "area": "الحجز عن المسافر",
+      "rule": "تسجيل نتائج البحث واعتماد القنوات بمعاملة ذرية ورقم نسخة مطابق لمنع نتيجة قديمة من تغيير قرار أحدث.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#294"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "BEGIN IMMEDIATE"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "expectedRevision!==revision"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "booking_recipient_events"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-registry-record-size",
+      "area": "الحجز عن المسافر",
+      "rule": "حد حجم سجل الجهة الواحد بعد ترميز بياناته وأدلته؛ تجاوز الحد يرفض الكتابة ولا يحذف النشاط.",
+      "value": "64,000 بايت",
+      "decision": {
+        "by": "provisional",
+        "ref": "#294",
+        "why": "حد اختاره الفريق ولم يُختبر على أدلة تشغيلية كبيرة."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "const maxBytes=64000"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "Buffer.byteLength(encoded)>maxBytes"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-directory-capacity",
+      "area": "الحجز عن المسافر",
+      "rule": "حد عدد مدخلات دليل الجهات في التهيئة الواحدة؛ تجاوز الحد يرفض تهيئة الدليل. يحتاج معالجة توسع السجل بدل تعطيل جميع الحجوزات.",
+      "value": "10,000 مدخل",
+      "decision": {
+        "by": "provisional",
+        "ref": "#251, #294",
+        "why": "حد سابق أصبح مؤثرًا على الدليل الدائم لأن المطابقة تحمّل المدخلات الفعالة؛ ينبغي استبداله باستعلام مقيد بالمكان."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-directory.mjs",
+          "contains": "entries.length>10000"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-refresh-batch",
+      "area": "الحجز عن المسافر",
+      "rule": "تحديد عدد المرشحات المعادة في دفعة تجديد واحدة؛ الدفعات اللاحقة تستكمل المتبقي.",
+      "value": "100 افتراضيًا · 1–1,000",
+      "decision": {
+        "by": "provisional",
+        "ref": "#294",
+        "why": "حد دفعة تشغيلي قابل للضبط وليس سقفًا لعدد الجهات."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "limit=100"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "limit<1||limit>1000"
+        }
+      ]
     }
   ]
 }
