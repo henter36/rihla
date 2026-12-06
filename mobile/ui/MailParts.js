@@ -29,6 +29,7 @@ export function Gaps({items,onOpenUrl}){
     <Txt weight="semibold">{o.title}</Txt>
     {o.detail&&<Txt style={s.muted}>{o.detail}</Txt>}
     {o.facts&&<Txt>{o.facts}</Txt>}
+    {o.warning&&<Banner text={o.warning}/>}
     <Txt style={s.caption}>{o.source}</Txt>
     {o.url&&<Button variant="outline" title={o.cta} accessibilityHint="يفتح صفحة المزوّد؛ لا حجز داخل التطبيق" onPress={()=>onOpenUrl(o.url)}/>}
    </View>)}

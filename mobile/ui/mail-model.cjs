@@ -63,6 +63,7 @@ const GAP = {
   departure_missing: 'لا حجز مغادرة',
   night_without_lodging: 'ليلة بلا مبيت',
 };
+const LONG_DRIVE = 360;
 const KIND = {hotel: 'فندق', flight: 'طيران', drive: 'بالسيارة'};
 const money = p => `${new Intl.NumberFormat('ar-SA-u-nu-latn').format(p.amount)} ${p.currency === 'SAR' ? 'ريال' : p.currency}`;
 
@@ -76,6 +77,8 @@ function optionView(o, now) {
     id: o.id, kind: KIND[o.kind], title: o.title, detail: o.detail, facts: facts.join(' · ') || null,
     source: `${o.source} · ${age < 1 ? 'تحقق قبل أقل من ساعة' : `تحقق قبل ${age} ساعة`}${o.price ? '؛ السعر قد يتغير' : ''}`,
     url: o.url, cta: o.kind === 'drive' ? 'افتح الطريق في الخرائط' : 'افتح لدى المزوّد',
+    // Owner decision (#184): any distance is shown; long drives carry a warning instead of a cap.
+    warning: o.kind === 'drive' && o.driveMinutes > LONG_DRIVE ? 'رحلة طويلة؛ خطّط لتوقف أو مبيت في الطريق.' : null,
   };
 }
 
