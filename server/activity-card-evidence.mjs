@@ -41,6 +41,11 @@ function structuredRows(card,event,source){
  const address=norm(venue?.name)===norm(card.place)?addressOf(venue):null;
  return [rowFor(card,'address',address,day,source),rowFor(card,'summary',shortSummary(event.description),day,source)].filter(Boolean);
 }
+const labelFields=new Map([
+ ['location','place'],['lloc','place'],['lugar','place'],['venue','place'],
+ ['address','address'],['adreça','address'],['dirección','address'],
+ ['description','summary'],['descripció','summary'],['descripción','summary']
+]);
 function labeledRows(card,match,source){
  // A venue heading and explicit same-place label must both match. Events
  // require a dated structured observation, so do not borrow generic text.
@@ -50,22 +55,31 @@ function labeledRows(card,match,source){
  if(start<0){return []}
  const fields=new Map();
  for(const line of lines.slice(start+1,start+7)){
-  const m=/^(Location|Lloc|Lugar|Venue|Address|Adreça|Dirección|Description|Descripció|Descripción)\s*:\s*(.+)$/i.exec(line);
-  if(!m){break}
-  const key=norm(m[1]);
-  const field=['location','lloc','lugar','venue'].includes(key)?'place':['address','adreça','dirección'].includes(key)?'address':'summary';
-  if(fields.has(field)&&fields.get(field)!==m[2]){return []}
-  fields.set(field,m[2]);
+  const colon=line.indexOf(':');
+  if(colon<1){break}
+  const field=labelFields.get(norm(line.slice(0,colon))),value=clean(line.slice(colon+1));
+  if(!field||!value){break}
+  if(fields.has(field)&&fields.get(field)!==value){return []}
+  fields.set(field,value);
  }
  if(norm(fields.get('place'))!==norm(card.place)){return []}
  const address=fields.get('address');
  return [rowFor(card,'address',text(address,200)?address:null,null,source),rowFor(card,'summary',shortSummary(fields.get('summary')),null,source)].filter(Boolean);
 }
+function mixedObservation(o){
+ return String(o.evidence??'').split('\n').slice(1).some(line=>{
+  const value=line.trimStart().toLowerCase();
+  if(['if you want','important notes','ملاحظات مهمة'].some(prefix=>value.startsWith(prefix))){return true}
+  if(!value.startsWith('notes')){return false}
+  const tail=value.slice(5).trimStart();
+  return tail.startsWith('/')||tail.startsWith(':');
+ });
+}
 export function extractActivityCardEvidence(card,inspection){
  if(card?.sourceReview?.identityReviewRequired||card?.sourceReview?.conflicts?.length){return []}
  const report=inspection?.result??inspection;
  if(report?.status!=='direct_source_inspection'){return []}
- const allowed=new Set([...(card.sources??[]),...(card.sourceReview?.observations??[]).filter(o=>!/\n\s*(?:Notes\s*(?:\/|:)|If you want|Important notes|ملاحظات مهمة)/i.test(o.evidence??'')).flatMap(o=>o.sources??[])].map(s=>canonical(s.url)).filter(Boolean));
+ const allowed=new Set([...(card.sources??[]),...(card.sourceReview?.observations??[]).filter(o=>!mixedObservation(o)).flatMap(o=>o.sources??[])].map(s=>canonical(s.url)).filter(Boolean));
  const rows=[];
  for(const page of (report.pages??[]).slice(0,12)){
   const url=canonical(page.url);
