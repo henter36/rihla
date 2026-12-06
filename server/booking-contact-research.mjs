@@ -13,15 +13,19 @@ function safeLead(raw){
  try{const u=new URL(raw);if(u.protocol!=='https:'||u.username||u.password||u.port){return null}u.hash='';return u.href}catch{return null}
 }
 const missing=(fields,items)=>fields.filter(field=>!items.some(c=>c.kind===field));
+function validResearchInput(place,officialHosts,rootUrls,authorityHosts,directoryUrls,wanted){
+ return !!place&&officialHosts instanceof Set&&Array.isArray(rootUrls)&&authorityHosts instanceof Set&&Array.isArray(directoryUrls)&&wanted.length>0&&wanted.every(f=>FIELDS.includes(f));
+}
 export async function researchBookingContacts({identity,rootUrls=[],officialHosts,authorityHosts=new Set(),directoryUrls=[],fields=FIELDS,language=null,allowSearch=false,discoverer=discover,env=process.env,fetcher=fetch,fetchPage,clock=Date.now}={}){
  const place=identityInput(identity),roots=new Set(),pages=[],items=new Map(),leads=[],authorityChecks=[];
  const scopedHosts=new Set(officialHosts instanceof Set?officialHosts:[]),checkedDirectories=new Set();
  const wanted=Array.isArray(fields)?[...new Set(fields)]:[];
+ const valid=validResearchInput(place,officialHosts,rootUrls,authorityHosts,directoryUrls,wanted);
  const result=searchStatus=>{
   const candidates=[...items.values()],missingFields=missing(wanted,candidates);
-  return {status:missingFields.length||!place||!wanted.length||wanted.some(f=>!FIELDS.includes(f))||searchStatus==='identity_or_fields_required'?'research_incomplete':'contact_candidates',searchStatus,candidates,missingFields,pages,leads,authorityChecks,requiresReview:true,excludeActivity:false};
+  return {status:missingFields.length||!valid?'research_incomplete':'contact_candidates',searchStatus,candidates,missingFields,pages,leads,authorityChecks,requiresReview:true,excludeActivity:false};
  };
- if(!place||!(officialHosts instanceof Set)||!Array.isArray(rootUrls)||!(authorityHosts instanceof Set)||!Array.isArray(directoryUrls)||!wanted.length||wanted.some(f=>!FIELDS.includes(f)))return result('identity_or_fields_required');
+ if(!valid){return result('identity_or_fields_required')}
  async function read(url){
   if(roots.has(url))return;
   roots.add(url);
