@@ -12,7 +12,7 @@ const mail=x=>text(x,254)&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.
 const phone=x=>text(x,40)&&/^\+?[0-9 ()-]{7,40}$/.test(x)&&x.replace(/\D/g,'').length>=7;
 const types=n=>(Array.isArray(n?.['@type'])?n['@type']:[n?.['@type']]).map(x=>typeof x==='string'?x.replace(/^https?:\/\/schema\.org\//,''):'');
 const venues=new Set(['Restaurant','FoodEstablishment','LocalBusiness','TouristAttraction','Museum','AmusementPark','Zoo','Aquarium','Park','SportsActivityLocation','EventVenue','PerformingArtsTheater']);
-function nodes(html){
+export function bookingVenueNodes(html){
  const out=[];
  function visit(n,depth=0){
   if(depth>8||out.length>=100||!n||typeof n!=='object'){return}
@@ -26,7 +26,7 @@ function nodes(html){
  }
  return out;
 }
-function match(n,identity){
+export function matchesBookingVenue(n,identity){
  const v=structuredVenue(n),a=v?.address;
  if(!v||norm(v.name)!==norm(identity.name)||!a||norm(a.city)!==norm(identity.city)||norm(a.country)!==norm(identity.country)){return false}
  return !identity.street||norm(a.street)===norm(identity.street);
@@ -53,7 +53,7 @@ export function inspectBookingContacts(page,{identity,officialHosts,now=Date.now
  if(!identity||!text(identity.name,500)||!text(identity.city,200)||!text(identity.country,200)||!(officialHosts instanceof Set)||!Number.isSafeInteger(now)){return result('identity_required')}
  const url=approvedURL(page?.url,officialHosts);
  if(!url||!iso(page?.retrievedAt)||Date.parse(page.retrievedAt)>now||typeof page.html!=='string'||Buffer.byteLength(page.html)>1024*1024){return result('direct_source_required')}
- const matches=nodes(page.html).filter(n=>match(n,identity));
+ const matches=bookingVenueNodes(page.html).filter(n=>matchesBookingVenue(n,identity));
  if(!matches.length){return result('no_exact_venue_match')}
  const sha256=createHash('sha256').update(page.html).digest('hex'),unique=new Map();
  for(const n of matches){
