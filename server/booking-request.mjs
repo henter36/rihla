@@ -1,6 +1,7 @@
 // Pure internal state machine. Durable CAS, authenticated actor/recipient
 // identity and channel dispatch must be implemented by a trusted caller.
 // No network calls, automatic acceptance of alternatives, or payment here.
+import {validRecipientFingerprint} from './booking-recipient-binding.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const text=(x,n)=>typeof x==='string'&&x.trim()===x&&x.length>0&&x.length<=n&&!/[<>\x00-\x1f\x7f]/.test(x);
 const int=(x,a,b)=>Number.isSafeInteger(x)&&x>=a&&x<=b;
@@ -28,19 +29,21 @@ function revision(request,expected){
 function transition(request,status,patch={}){
  return {...request,...patch,status,revision:request.revision+1};
 }
-export function newBookingRequest({id,tripId,terms,activityId,serviceName},{now=Date.now()}={}){
+export function newBookingRequest({id,tripId,terms,activityId,serviceName,recipientFingerprint},{now=Date.now()}={}){
  if(!text(id,128)||!text(tripId,200)||!validTerms(terms)){throw fail('BOOKING_REQUEST_INVALID')}
  if((activityId!==undefined||serviceName!==undefined)&&(!text(activityId,200)||!text(serviceName,200))){throw fail('BOOKING_REQUEST_ACTIVITY_INVALID')}
- return {id,tripId,...(activityId===undefined?{}:{activityId,serviceName}),revision:1,status:'draft',terms:structuredClone(terms),createdAt:at(now),authorization:null,attemptId:null,reply:null};
+ if(recipientFingerprint!==undefined&&!validRecipientFingerprint(recipientFingerprint)){throw fail('BOOKING_RECIPIENT_BINDING_INVALID')}
+ return {id,tripId,...(recipientFingerprint===undefined?{}:{recipientFingerprint}),...(activityId===undefined?{}:{activityId,serviceName}),revision:1,status:'draft',terms:structuredClone(terms),createdAt:at(now),authorization:null,attemptId:null,reply:null};
 }
 export function approveBookingRequest(request,{expectedRevision,confirm,expiresAt},{now=Date.now()}={}){
  revision(request,expectedRevision);
  if(request.status!=='draft'||confirm!==true||!int(expiresAt,at(now)+1,8640000000000000)){throw fail('BOOKING_AUTHORIZATION_INVALID')}
- return transition(request,'approved',{authorization:{approvedAt:now,expiresAt,terms:structuredClone(request.terms)}});
+ return transition(request,'approved',{authorization:{approvedAt:now,expiresAt,terms:structuredClone(request.terms),...(request.recipientFingerprint===undefined?{}:{recipientFingerprint:request.recipientFingerprint})}});
 }
 export function beginBookingDispatch(request,{expectedRevision,attemptId},{now=Date.now()}={}){
  revision(request,expectedRevision);
  if(request.status!=='approved'||!text(attemptId,128)||!request.authorization||at(now)>=request.authorization.expiresAt){throw fail('BOOKING_DISPATCH_NOT_AUTHORIZED')}
+ if(request.recipientFingerprint!==request.authorization.recipientFingerprint){throw fail('BOOKING_RECIPIENT_CHANGED')}
  if(JSON.stringify(request.terms)!==JSON.stringify(request.authorization.terms)){throw fail('BOOKING_AUTHORIZATION_CHANGED')}
  return transition(request,'dispatching',{attemptId});
 }

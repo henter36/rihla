@@ -1,5 +1,6 @@
 // Contract-shaped internal service. The caller supplies an authenticated
 // owner store. HTTP exposure and send/approve are separate slices.
+import {bookingRecipientFingerprint,recipientMatchesDraft} from './booking-recipient-binding.mjs';
 import {randomUUID} from 'node:crypto';
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
 const exact=(o,keys)=>o!==null&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
@@ -53,6 +54,7 @@ export function createBookingRequestService({store,directory,dispatch,canSend=()
    if(request.status!=='draft'||request.revision!==input.expectedRevision){throw fail('BOOKING_REQUEST_STALE')}
    const trip=ownedTrip(store,tripId),match=directory.match(trip,store.listConfirmedPlaces(tripId),request.activityId);
    if(!match||match.recipient.id!==request.terms.recipientId||match.recipient.serviceId!==request.terms.serviceId||match.recipient.currency!==request.terms.maxPrice.currency||match.date!==request.terms.date||match.zone!==request.terms.zone){throw fail('BOOKING_ACTIVITY_NOT_REQUESTABLE')}
+   if(!recipientMatchesDraft(request,match.recipient)){throw fail('BOOKING_RECIPIENT_CHANGED')}
    const approved=store.approveBookingRequest(id,{...input,expiresAt:clock()+24*60*60000});
    return bookingRequestView(await dispatch(approved));
   },
@@ -73,7 +75,7 @@ export function createBookingRequestService({store,directory,dispatch,canSend=()
    if(!match||match.date!==input.date||match.recipient.currency!==input.maxPrice?.currency){throw fail('BOOKING_ACTIVITY_NOT_REQUESTABLE')}
    const r=match.recipient;
    const terms={recipientId:r.id,serviceType:r.serviceType,serviceId:r.serviceId,date:input.date,zone:match.zone,minute:input.minute,windowStart:input.windowStart,windowEnd:input.windowEnd,party:input.party,maxPrice:input.maxPrice};
-   const draft={id:newId(),tripId,tripRevision:input.tripRevision,activityId:input.activityId,serviceName:r.serviceName,terms};
+   const draft={id:newId(),tripId,tripRevision:input.tripRevision,activityId:input.activityId,serviceName:r.serviceName,recipientFingerprint:bookingRecipientFingerprint(r),terms};
    if(input.basedOnRequestId===null){return bookingRequestView(store.createBookingRequest(draft))}
    if(typeof input.basedOnRequestId!=='string'||!input.basedOnRequestId){throw fail('BOOKING_REQUEST_INPUT_INVALID',400)}
    const previous=ownedRequest(tripId,input.basedOnRequestId);

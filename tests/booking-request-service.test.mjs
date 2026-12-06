@@ -57,3 +57,13 @@ test('directory rejects unapproved, future, invalid email and duplicate entries'
  }
  assert.throws(()=>createBookingRecipientDirectory({entries:[entry,entry],clock:()=>start}),{code:'BOOKING_DIRECTORY_DUPLICATE'});
 });
+
+test('a changed recipient under the same ID cannot consume the draft approval',async t=>{
+ const f=setup(t);bind(f);const s=service(f);s.create('a',input);
+ const stored=f.a.getBookingRequest('r1');
+ assert.match(stored.recipientFingerprint,/^[a-f0-9]{64}$/);
+ let sends=0;
+ const changed=createBookingRequestService({store:f.a,directory:createBookingRecipientDirectory({entries:[{...entry,email:'changed@example.invalid'}],clock:f.clock}),clock:f.clock,canSend:()=>true,dispatch:async()=>{sends++}});
+ await assert.rejects(changed.approve('a','r1',{expectedRevision:1,confirm:true}),{code:'BOOKING_RECIPIENT_CHANGED'});
+ assert.equal(f.a.getBookingRequest('r1').status,'draft');assert.equal(sends,0);
+});
