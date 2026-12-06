@@ -50,14 +50,18 @@ export function createSesBookingSender({SESv2Client,SendEmailCommand,region,from
    if(closed||!validApproved(request,now)||!validMessageTerms(request.terms)){throw fail('BOOKING_MAIL_NOT_AUTHORIZED')}
    const address=makeReplyAddress(ownerId,request.id,replyDomain,key);
    const message=buildMessage(request.terms,recipient,address,fromAddress);
-   return {replyAddress:address,message};
+   return {replyAddress:address,message,language:bookingMailCopy(request.terms,recipient).language};
   },
-  async send({ownerId,request,recipient,journal,now=Date.now()}){
+  async send({ownerId,request,recipient,journal,beforeSend,now=Date.now()}){
    if(closed){throw fail('BOOKING_SES_NOT_CONFIGURED')}
    const prepared=this.prepare({ownerId,request,recipient,now});
    if(typeof journal?.claim!=='function'||typeof journal?.finish!=='function'){throw fail('BOOKING_DISPATCH_JOURNAL_REQUIRED')}
    const claim={ownerId,terms:request.terms,attemptId:request.attemptId,now};
    if(!journal.claim(claim)){return {outcome:'unknown',reason:'prior_dispatch_claim',replyAddress:prepared.replyAddress}}
+   if(beforeSend!==undefined){
+    try{if(typeof beforeSend!=='function'||beforeSend(prepared)!==true){throw fail('BOOKING_MAIL_ARCHIVE_REQUIRED')}}
+    catch{journal.finish({...claim,outcome:'not_sent'});return {outcome:'not_sent',messageId:null,replyAddress:prepared.replyAddress}}
+   }
    let outcome='unknown',messageId=null;
    try{
     const result=await client.send(new SendEmailCommand(prepared.message),{abortSignal:AbortSignal.timeout(30000)});
