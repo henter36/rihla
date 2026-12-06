@@ -8,7 +8,7 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.header}>
    <Txt weight="bold" style={s.h1} accessibilityRole="header" aria-level={1}>رحلاتي</Txt>
-   <Button title="+ رحلة جديدة" onPress={()=>onStart?.('describe')}/>
+   {onStart&&<Button title="+ رحلة جديدة" onPress={()=>onStart('describe')}/>}
   </View>
 
   {view.empty?<Card><Txt weight="bold" style={s.h2}>ابدأ رحلتك الأولى</Txt><Txt style={s.muted}>صفها بكلماتك، أو أرسل حجزًا موجودًا وسنبني البرنامج حوله.</Txt></Card>:
@@ -29,15 +29,17 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
   {view.warnings.map(w=><Banner key={w} text={w}/>)}
 
   {view.actions.length>0&&<View style={s.section}>
-   <SectionHeader title="يحتاج إجراء منك" count={view.actions.length}/>
-   {view.actions.map(a=><ActionRow key={a.id} item={a} onPress={onAction}/>)}
+   {/* No button without a working action: until these can be done in the app they are reminders. */}
+   <SectionHeader title={onAction?'يحتاج إجراء منك':'ما ينقص الرحلة'} count={view.actions.length}/>
+   {!onAction&&<Txt style={{color:c.muted,fontSize:size.sm}}>تذكير فقط؛ لا تُنجز من التطبيق بعد.</Txt>}
+   {view.actions.map(a=><ActionRow key={a.id} item={a} onPress={onAction??null}/>)}
   </View>}
 
-  <View style={s.section}>
+  {onStart&&<View style={s.section}>
    <SectionHeader title="ابدأ رحلة جديدة"/>
    <View style={s.row}>{view.startOptions.map(o=><Pressable key={o.id} accessibilityRole="button" onPress={()=>onStart?.(o.id)} style={s.startCard}>
     <Txt weight="semibold" style={{fontSize:size.sm+1}}>{o.title}</Txt><Txt style={s.caption}>{o.hint}</Txt></Pressable>)}</View>
-  </View>
+  </View>}
 
   {view.others.length>0&&<View style={s.section}>
    <SectionHeader title="رحلات أخرى"/>

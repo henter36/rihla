@@ -144,6 +144,29 @@ function routeView(template, selection, chosen) {
   return {days, ready: confirmed, missing: selection.days.reduce((n, d) => n + d.stops.filter(s => !(s.confirmed && s.placeId)).length, 0)};
 }
 
+// One explicit tap for every unconfirmed stop that carries the label of a place the traveler
+// just chose (e.g. the hotel in 7 stops). Never applied without that tap.
+function reuseGroups(view) {
+  const groups = new Map();
+  for (const d of view.days) for (const st of d.stops) {
+    if (st.chosen || !st.reuse) continue;
+    const g = groups.get(st.label) ?? {label: st.label, placeId: st.reuse.placeId, name: st.reuse.name, stops: []};
+    g.stops.push({day: st.day, index: st.index, key: st.key});
+    groups.set(st.label, g);
+  }
+  return [...groups.values()].filter(g => g.stops.length > 1).map(g => ({...g, text: `«${g.name}» لكل محطات «${g.label}» الباقية (${g.stops.length})`}));
+}
+
+function applyReuse(route, group) {
+  let selection = route.selection;
+  const chosen = {...route.chosen};
+  for (const st of group.stops) {
+    selection = changedStop(selection, st.day, st.index, group.placeId, true);
+    chosen[st.key] = {label: group.label, placeId: group.placeId, name: group.name};
+  }
+  return {...route, selection, chosen};
+}
+
 function changedMode(selection, day, index, mode) {
   return {...selection, days: selection.days.map((d, i) => i !== day ? d : {...d, legs: d.legs.map((l, j) => j !== index ? l : {...l, mode})})};
 }
@@ -219,4 +242,4 @@ function dropObsolete(route, obsolete) {
   return {...route, template, selection, chosen};
 }
 
-module.exports = {dropObsolete, addRequest, DURATIONS, impactView, routeView, routeSelection, changedStop, changedMode, reviewView, editError, issueText, MODE};
+module.exports = {reuseGroups, applyReuse, dropObsolete, addRequest, DURATIONS, impactView, routeView, routeSelection, changedStop, changedMode, reviewView, editError, issueText, MODE};

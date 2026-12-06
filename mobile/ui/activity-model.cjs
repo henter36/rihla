@@ -29,11 +29,10 @@ function offerView(o){
 
 // A confirmed booking is not moved or removed from here; changes go through the booking flow.
 // Pinned/protected items keep their time: the server refuses to move or remove them (#35).
+// Only actions that work in this version are listed («بدائل» and «تثبيت» return when implemented).
 function actionsFor(item,confirmed){
- if(item.completed||confirmed)return [];
- const pin={id:'pin',label:item.fixed?'إلغاء التثبيت':'تثبيت'},alt={id:'alternatives',label:'بدائل'};
- if(item.fixed||item.protected)return [alt,pin];
- return [{id:'move',label:'نقل'},alt,pin,{id:'remove',label:'حذف'}];
+ if(item.completed||confirmed||item.fixed||item.protected)return [];
+ return [{id:'move',label:'نقل'},{id:'remove',label:'حذف'}];
 }
 
 function activityView({model,dayId,itemId,offers}){
@@ -48,6 +47,10 @@ function activityView({model,dayId,itemId,offers}){
  const offerList=(offers?.offers??[]).map(offerView);
  return {
   title:item.title,place:item.place!==item.title?item.place:null,
+  address:item.address??null,
+  maps:mapsLink(item),
+  summary:item.summary?.text??null,
+  summaryNote:item.summary?.text?null:'لا نبذة متحقق منها بعد عن هذا النشاط.',
   facts:[
    {label:'في برنامجك',value:`اليوم ${dayIndex+1} · ${f.dayDate(day.date)}`},
    {label:'الوقت',value:`${f.clock(item.start)} – ${f.clock(Math.min(1440,item.start+item.duration))}`},
@@ -60,8 +63,21 @@ function activityView({model,dayId,itemId,offers}){
    :offerList.length?{state:'offers',title:'احجز من الشريك',note:'الترتيب حسب التوفر والإلغاء والسعر والتقييم، لا حسب العمولة.',offers:offerList}
    :{state:'none',title:'لا خيارات حجز مرتبطة بعد',note:'إن كان يحتاج حجزًا فاحجزه من مصدره، ثم أرسل التأكيد ليُربط هنا.'},
   sources,
-  sourcesNote:sources.length?null:'لا مصادر مرتبطة بهذا العنصر؛ أُضيف يدويًا.',
+  sourcesNote:sourcesNote(item,sources),
   actions:actionsFor(item,confirmed),
  };
 }
-module.exports={activityView,offerView};
+// Google Maps URLs (official, no key): by confirmed place ID when we have one (#127),
+// otherwise an explicitly labelled name search — never presented as a confirmed location.
+function mapsLink(item){
+ const q=encodeURIComponent(item.place??item.title);
+ if(item.placeId)return {label:'افتح في الخرائط',url:`https://www.google.com/maps/search/?api=1&query=${q}&query_place_id=${encodeURIComponent(item.placeId)}`,note:null};
+ return {label:'ابحث عنه في الخرائط',url:`https://www.google.com/maps/search/?api=1&query=${q}`,note:'بحث بالاسم؛ تأكد أنه المكان الصحيح قبل الذهاب.'};
+}
+
+function sourcesNote(item,sources){
+ if(sources.length)return null;
+ return item.provenance==='user_added'?'أضفته بنفسك؛ لا يوجد مصدر مرتبط.':'لا يوجد مصدر مرتبط بهذا العنصر.';
+}
+
+module.exports={activityView,offerView,mapsLink};

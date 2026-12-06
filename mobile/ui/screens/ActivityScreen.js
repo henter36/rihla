@@ -67,9 +67,16 @@ export default function ActivityScreen({view,album,onBack,onAction,onError}){
    <View style={{gap:4}}>
     <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{view.title}</Txt>
     {view.place&&<Txt style={s.muted}>{view.place}</Txt>}
+    {view.address&&<Txt style={s.muted}>{view.address}</Txt>}
+    <Button variant="outline" title={view.maps.label} accessibilityHint={view.maps.note??'يفتح تطبيق الخرائط على هذا المكان'} onPress={()=>Linking.openURL(view.maps.url).catch(()=>onError?.('تعذر فتح الخرائط'))}/>
+    {view.maps.note&&<Txt style={s.caption}>{view.maps.note}</Txt>}
     {view.flags.length>0&&<View style={s.row}>{view.flags.map(fl=><StatusPill key={fl} label={fl}/>)}</View>}
    </View>
 
+   <Card>
+    <Txt weight="bold" style={{fontSize:size.lg}}>عن النشاط</Txt>
+    <Txt style={view.summary?null:s.muted}>{view.summary??view.summaryNote}</Txt>
+   </Card>
    <View style={s.grid}>{view.facts.map(fct=><View key={fct.label} style={s.fact}><Txt style={s.factLabel}>{fct.label}</Txt><Txt weight="semibold" style={{fontSize:size.sm+1}}>{fct.value}</Txt></View>)}</View>
 
    {album&&<Album album={album} onOpen={setViewing}/>}

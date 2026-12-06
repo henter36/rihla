@@ -16,7 +16,7 @@ function Confirm({text,busy,onConfirm,onCancel}){
  </Card>;
 }
 
-export default function PrivacyScreen({view,busy,error,onBack,onRevoke,onRequest,onCancelRequest,onDownload}){
+export default function PrivacyScreen({view,busy,error,preview=false,onBack,onRevoke,onRequest,onCancelRequest,onDownload}){
  const [pending,setPending]=useState(null);// {kind:'revoke'|'export'|'delete', id?}
  const text=pending&&view.available?confirmation(pending,view):null;
  const confirm=()=>{
@@ -32,6 +32,7 @@ export default function PrivacyScreen({view,busy,error,onBack,onRevoke,onRequest
    <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>بياناتي والخصوصية</Txt>
   </View>
   {error&&<Banner tone="danger" text={error}/>}
+  {preview&&<Banner tone="info" text="معاينة: لا يُحذف ولا يُصدَّر شيء فعليًا. مواعيد التنفيذ المعروضة توضيحية حتى يعمل التنفيذ التلقائي على الخادم."/>}
   {!view.available&&<Banner tone="info" text={view.message}/>}
   {view.available&&<>
    <Card style={s.gap}>

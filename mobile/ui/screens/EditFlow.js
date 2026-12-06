@@ -1,6 +1,6 @@
 // نقل نشاط أو حذفه عبر اقتراح ومراجعة الانتقالات — issues #35 و#16.
 // Nothing changes in the trip until the reviewed proposal is approved (route-approve).
-import React,{useState} from 'react';
+import React,{useEffect,useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
 import {Banner,Button,Card,SectionHeader,Txt} from '../components';
 import {Radio,StopSearch} from '../PlaceSearch';
@@ -18,12 +18,16 @@ function ChooseDay({model,value,onChange}){
  </View>;
 }
 
-function Compose({draft,onChange}){
+function Compose({draft,onChange,search,locality}){
  const set=(k,v)=>onChange({...draft,[k]:v});
+ const [finding,setFinding]=useState(false);
  return <View style={s.gap}>
   <SectionHeader title="ما النشاط؟"/>
   <TextInput accessibilityLabel="اسم النشاط" placeholder="مثال: عرض موسيقي في الساحة" value={draft.title} onChangeText={v=>set('title',v)} style={s.input}/>
-  <TextInput accessibilityLabel="المكان" placeholder="المكان (اسم أو عنوان عام)" value={draft.place} onChangeText={v=>set('place',v)} style={s.input}/>
+  <TextInput accessibilityLabel="المكان" placeholder="المكان (اسم أو عنوان عام)" value={draft.place} onChangeText={v=>onChange({...draft,place:v,placeChosen:false})} style={s.input}/>
+  {draft.placeChosen&&<Txt style={{color:c.primary,fontSize:size.sm}}>✓ اخترته من نتائج البحث</Txt>}
+  {!finding&&<Button variant="outline" title="ابحث عن المكان" accessibilityHint="يبحث بالاسم والمدينة ويملأ المكان من النتيجة التي تختارها" onPress={()=>setFinding(true)}/>}
+  {finding&&<StopSearch label={draft.place||draft.title} locality={locality} search={search} onPick={(p,name)=>{onChange({...draft,place:name,placeChosen:true});setFinding(false)}}/>}
   <SectionHeader title="كم يستغرق؟"/>
   <Radio label="المدة" options={[...em.DURATIONS.map(n=>({value:n,label:duration(n)})),{value:null,label:'لا أعرف'}]} value={draft.duration} onChange={v=>set('duration',v)}/>
   <SectionHeader title="متى؟"/>
@@ -50,9 +54,13 @@ function Impact({view,onAlternative}){
  </Card>;
 }
 
-function RouteStep({view,locality,search,open,onOpen,onPick,onMode}){
+function RouteStep({view,locality,search,open,onOpen,onPick,onMode,groups,onApplyGroup}){
  return <View style={s.gap}>
   <Banner tone="info" text="أكّد مكان كل محطة باختياره من نتائج البحث، واختر وسيلة كل انتقال. لا نطابق الأماكن بالاسم تلقائيًا."/>
+  {groups.map(g=><Card key={g.label} style={s.gap}>
+   <Txt>{`هل «${g.name}» هو «${g.label}» في كل الأيام؟`}</Txt>
+   <Button title={`طبّق: ${g.text}`} onPress={()=>onApplyGroup(g)}/>
+  </Card>)}
   {view.days.map(d=><Card key={d.dayId} style={s.gap}>
    <Txt weight="bold" accessibilityRole="header" aria-level={2}>{d.title}</Txt>
    {d.stops.map(st=><View key={st.key} style={s.stop}>
@@ -89,10 +97,11 @@ function Review({view}){
  </Card>;
 }
 
-const FIRST={move:'choose',remove:'confirm',add:'compose'};
-const DONE={remove:'حُذف النشاط من برنامجك.',move:'نُقل النشاط في برنامجك.',add:'أُضيف النشاط إلى برنامجك.'};
+// place: «أين نضعه؟» already created the proposal; the flow starts at its route review.
+const FIRST={move:'choose',remove:'confirm',add:'compose',place:'loading'};
+const DONE={remove:'حُذف النشاط من برنامجك.',move:'نُقل النشاط في برنامجك.',add:'أُضيف النشاط إلى برنامجك.',place:'أُضيف النشاط إلى برنامجك.'};
 
-export default function EditFlow({kind,activity,model,locality,api,onDone,onCancel}){
+export default function EditFlow({kind,activity,model,locality,api,proposalId,onDone,onCancel}){
  const [step,setStep]=useState(FIRST[kind]);
  const [draft,setDraft]=useState({title:'',place:'',duration:60,when:'auto',at:''});
  const [dayId,setDayId]=useState(activity.dayId);
@@ -121,9 +130,11 @@ export default function EditFlow({kind,activity,model,locality,api,onDone,onCanc
   try{body=requestFor(start)}catch(e){setError(e.message);return}
   call(api.preview(body),r=>{setImpact(em.impactView(r,model));setStep('impact')});
  };
- const startRoute=()=>call(api.template(impact.proposalId),t=>{
-  setRoute({proposalId:impact.proposalId,template:t,selection:em.routeSelection(t),chosen:{}});setStep('route');
+ const routeFor=pid=>call(api.template(pid),t=>{
+  setRoute({proposalId:pid,template:t,selection:em.routeSelection(t),chosen:{}});setStep('route');
  });
+ const startRoute=()=>routeFor(impact.proposalId);
+ useEffect(()=>{if(kind==='place'&&proposalId)routeFor(proposalId)},[]);// eslint-disable-line react-hooks/exhaustive-deps
  const pick=(st,p,name)=>{
   setRoute(r=>({...r,selection:em.changedStop(r.selection,st.day,st.index,p.placeId,p.confirmed),chosen:{...r.chosen,[st.key]:{label:st.label,placeId:p.placeId,name}}}));
   setOpen(null);
@@ -132,24 +143,27 @@ export default function EditFlow({kind,activity,model,locality,api,onDone,onCanc
  const runReview=()=>call(api.review(route.proposalId,route.selection),r=>{setReview(em.reviewView(r,route.template));setStep('review')});
  const approve=()=>call(api.approve(route.proposalId,review.reviewId),()=>onDone(DONE[kind]));
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen);
- const title={remove:`حذف «${activity.title}»`,move:`نقل «${activity.title}»`,add:'أضف نشاطًا من عندك'}[kind];
+ const title={remove:`حذف «${activity.title}»`,move:`نقل «${activity.title}»`,add:'أضف نشاطًا من عندك',place:`أضف «${activity.title}»`}[kind];
+ const fromDay=kind==='add'||kind==='place';
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.head}>
-   <Pressable accessibilityRole="button" accessibilityLabel={kind==='add'?'رجوع إلى اليوم':'رجوع إلى النشاط'} onPress={onCancel} style={s.back}><Txt style={{color:c.primary}}>{kind==='add'?'→ اليوم':'→ النشاط'}</Txt></Pressable>
+   <Pressable accessibilityRole="button" accessibilityLabel={fromDay?'رجوع إلى اليوم':'رجوع إلى النشاط'} onPress={onCancel} style={s.back}><Txt style={{color:c.primary}}>{fromDay?'→ اليوم':'→ النشاط'}</Txt></Pressable>
    <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{title}</Txt>
    <Txt style={s.muted}>لا يتغير برنامجك قبل أن تراجع الأثر والانتقالات وتعتمد.</Txt>
   </View>
   {error!==''&&<Banner tone="danger" text={error}/>}
   {step==='choose'&&<><ChooseDay model={model} value={dayId} onChange={setDayId}/>
    <Button title={busy?'جارٍ الحساب…':'اعرض الأثر'} disabled={busy} onPress={()=>preview()}/></>}
-  {step==='compose'&&<><Compose draft={draft} onChange={setDraft}/>
+  {step==='loading'&&<Txt style={s.muted}>{busy?'جارٍ تجهيز مراجعة الانتقالات…':'تعذر فتح المراجعة.'}</Txt>}
+  {step==='compose'&&<><Compose draft={draft} onChange={setDraft} search={api.search} locality={locality}/>
    <Button title={busy?'جارٍ الحساب…':'اعرض الأثر'} disabled={busy||!draft.title.trim()} onPress={()=>preview()}/></>}
   {step==='confirm'&&<Button title={busy?'جارٍ الحساب…':'اعرض أثر الحذف'} disabled={busy} onPress={()=>preview()}/>}
   {step==='impact'&&impact&&<><Impact view={impact} onAlternative={start=>preview(start)}/>
    {impact.state==='preview'&&<Button title={busy?'جارٍ التحميل…':'تابع لمراجعة الانتقالات'} disabled={busy||!impact.canContinue} onPress={startRoute}/>}
    {impact.state==='conflict'&&kind==='move'&&<Button variant="quiet" title="اختر يومًا آخر" onPress={()=>setStep('choose')}/>}
    {impact.state!=='preview'&&kind==='add'&&<Button variant="outline" title="عدّل التفاصيل" onPress={()=>setStep('compose')}/>}</>}
-  {step==='route'&&routeView&&<><RouteStep view={routeView} locality={locality} search={api.search} open={open} onOpen={setOpen} onPick={pick} onMode={mode}/>
+  {step==='route'&&routeView&&<><RouteStep view={routeView} locality={locality} search={api.search} open={open} onOpen={setOpen} onPick={pick} onMode={mode}
+    groups={em.reuseGroups(routeView)} onApplyGroup={g=>setRoute(r=>em.applyReuse(r,g))}/>
    {!routeView.ready&&<Txt style={s.muted}>{`باقي ${routeView.missing} من المحطات بلا تأكيد.`}</Txt>}
    <Button title={busy?'جارٍ المراجعة…':'راجع الانتقالات'} disabled={busy||!routeView.ready} onPress={runReview}/></>}
   {step==='review'&&review&&<><Review view={review}/>

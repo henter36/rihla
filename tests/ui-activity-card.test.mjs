@@ -1,4 +1,6 @@
 import test from 'node:test';
+import {createRequire} from 'node:module';
+const require = createRequire(import.meta.url);
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import am from '../mobile/ui/activity-model.cjs';
@@ -15,7 +17,7 @@ test('manual visit with partner offers: no price without fetchedAt, affiliate di
   for (const o of v.booking.offers) { assert.equal(o.price, 'السعر لدى الشريك'); assert.equal(o.affiliate, true); assert.equal(o.availability, 'التوفر غير متحقق'); }
   assert.match(v.booking.note, /لا حسب العمولة/);
   assert.equal(v.facts[0].value, 'اليوم 2 · الأحد 20 ديسمبر');
-  assert.deepEqual(v.actions.map(a => a.id), ['move', 'alternatives', 'pin', 'remove']);
+  assert.deepEqual(v.actions.map(a => a.id), ['move', 'remove']);
 });
 
 test('a price is shown only with its fetch time; unavailable offers cannot be opened', () => {
@@ -37,10 +39,34 @@ test('imported confirmation: confirmed state, provider and reference, no move/re
 test('no offers and no sources: honest empty states', () => {
   const v = am.activityView({model, dayId: 'd3', itemId: itemOf('d3', 'البازار الكبير').id, offers: null});
   assert.equal(v.booking.state, 'none');
-  assert.match(v.sourcesNote, /أُضيف يدويًا/);
+  assert.equal(v.sourcesNote, 'لا يوجد مصدر مرتبط بهذا العنصر.', 'no claim about how it was added');
+  assert.equal(v.summary, null);
+  assert.equal(v.summaryNote, 'لا نبذة متحقق منها بعد عن هذا النشاط.');
+  assert.equal(v.maps.label, 'ابحث عنه في الخرائط', 'a name search is never shown as a confirmed location');
+  assert.match(v.maps.note, /تأكد أنه المكان الصحيح/);
   assert.doesNotMatch(JSON.stringify(v), /\d{4}-\d{2}-\d{2}|manual_visit|unknown"/);
 });
 
 test('unknown item returns null', () => {
   assert.equal(am.activityView({model, dayId: 'd2', itemId: 'nope'}), null);
+});
+
+test('card: confirmed place opens maps by ID; summary, address and user-added note when present', () => {
+  const m = JSON.parse(JSON.stringify(model));
+  const it = m.days[2].items.find(i => i.title === 'البازار الكبير');
+  Object.assign(it, {placeId: 'ChIJ-example', address: 'بيازيد، إسطنبول', summary: {text: 'سوق مسقوف من القرن الخامس عشر.', sourceId: null}, provenance: 'user_added'});
+  const v = am.activityView({model: m, dayId: 'd3', itemId: it.id, offers: null});
+  assert.equal(v.maps.label, 'افتح في الخرائط');
+  assert.match(v.maps.url, /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=.+&query_place_id=ChIJ-example$/);
+  assert.equal(v.maps.note, null);
+  assert.deepEqual([v.address, v.summary, v.summaryNote], ['بيازيد، إسطنبول', 'سوق مسقوف من القرن الخامس عشر.', null]);
+  assert.equal(v.sourcesNote, 'أضفته بنفسك؛ لا يوجد مصدر مرتبط.');
+});
+
+test('day: a leg between two stops with the same name is a quiet note, not a warning', () => {
+  const dm = require('../mobile/ui/day-model.cjs');
+  const v = dm.dayProgramView({model, dayId: 'd1', today: '2026-12-04'});
+  assert.ok(!v.items.some(i => i.type === 'leg' && i.from === i.to), 'no «الفندق ← الفندق» leg');
+  assert.ok(v.items.some(i => i.type === 'note' && i.text === 'لا انتقال: في «الفندق» نفسه'));
+  assert.ok(!JSON.stringify(v).includes('المكان نفسه؟ يحتاج تأكيدًا'));
 });
