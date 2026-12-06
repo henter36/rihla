@@ -73,15 +73,29 @@ function itineraryGet(gen,path){
  g.tpl=pe.template(g.draft.model,'trip-ist',{},null);
  return clone(g.tpl);
 }
+// Draft edits (#34): preview keeps one pending change; accept bumps the draft revision.
+function draftEditPost(g,kind,body){
+ if(kind==='edit-preview'){
+  const {result,next}=pe.draftEdit(g.draft,body);
+  if(!next)return result;
+  const editId=`00000000-0000-4000-9000-${String(++seq).padStart(12,'0')}`;
+  g.pending={editId,next};g.tpl=null;
+  return {...result,editId};
+ }
+ if(body?.editId!==g.pending?.editId||body.baseRevision!==g.draft.trip.revision)throw Object.assign(fail(409,'تغيّرت المسودة؛ أعد المعاينة'),{code:'GENERATION_EDIT_STALE'});
+ g.draft=pe.wrapDraft({...g.pending.next,revision:g.draft.trip.revision+1},g.input);g.pending=null;
+ return clone(g.draft);
+}
 function itineraryPost(gen,edits,trips,path,body){
  if(path==='/itineraries/generate'){
   if(body?.consent!==true||!body.requestId)throw fail(400,'بيانات غير صالحة');
   gen.drafts[body.requestId]={draft:pe.generatedDraft(body,edits.model),input:body};
   return clone(gen.drafts[body.requestId].draft);
  }
- const m=/^\/itineraries\/([^/]+)\/(route-review|approve)$/.exec(path);
+ const m=/^\/itineraries\/([^/]+)\/(route-review|approve|edit-preview|edit-accept)$/.exec(path);
  const g=m&&gen.drafts[decodeURIComponent(m[1])];
  if(!g)return undefined;
+ if(m[2].startsWith('edit-'))return draftEditPost(g,m[2],body);
  if(m[2]==='route-review'){
   const result=pe.review(body,g.tpl);
   if(result.status!=='route_review_ready')throw Object.assign(fail(422,'لا يمكن الاعتماد'),{body:result});

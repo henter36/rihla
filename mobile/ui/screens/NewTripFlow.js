@@ -47,7 +47,7 @@ function Basics({form,onChange}){
  </View>;
 }
 
-function Draft({view}){
+function Draft({view,onEdit}){
  return <View style={s.gap}>
   <Txt style={s.muted}>{view.summary}</Txt>
   <Banner tone="info" text={view.note}/>
@@ -56,14 +56,49 @@ function Draft({view}){
   {view.days.map(d=><Card key={d.dayId} style={s.gap}>
    <Txt weight="bold" accessibilityRole="header" aria-level={2}>{d.title}</Txt>
    {d.empty&&<Txt style={s.muted}>لا أنشطة مقترحة لهذا اليوم.</Txt>}
-   {d.items.map(i=><View key={i.id} style={s.item}>
-    <Txt style={s.time}>{i.time}</Txt>
-    <View style={{flex:1}}><Txt weight="semibold">{i.title}{i.fixed?' · ثابت':''}</Txt>{i.place&&<Txt style={s.caption}>{i.place}</Txt>}</View>
+   {d.items.map(i=><View key={i.id} style={s.gap}>
+    <View style={s.item}>
+     <Txt style={s.time}>{i.time}</Txt>
+     <View style={{flex:1}}><Txt weight="semibold">{i.title}{i.fixed?' · ثابت':''}</Txt>{i.place&&<Txt style={s.caption}>{i.place}</Txt>}</View>
+    </View>
+    {onEdit&&i.editable&&<View style={s.row}>
+     <Button variant="quiet" title="بدّله" accessibilityHint={`بدائل لـ${i.title}`} onPress={()=>onEdit({kind:'replace',activityId:i.activityId,title:i.title})}/>
+     <Button variant="quiet" title="احذفه" accessibilityHint={`يحذف ${i.title} من المسودة`} onPress={()=>onEdit({kind:'remove',activityId:i.activityId,title:i.title})}/>
+    </View>}
    </View>)}
+   {onEdit&&<Button variant="outline" title="أضف نشاطًا مقترحًا لهذا اليوم" onPress={()=>onEdit({kind:'complete',dayId:d.dayId,title:d.title})}/>}
   </Card>)}
   {view.withheld.length>0&&<><SectionHeader title="لم نُدرجها"/>{view.withheld.map(t=><Txt key={t} style={s.caption}>• {t}</Txt>)}</>}
   {view.blockedNote&&<Banner text={view.blockedNote}/>}
  </View>;
+}
+
+// One draft edit at a time: options (replace/complete) → preview → accept, or remove → preview → accept.
+function EditPanel({edit,busy,onPick,onAccept,onClose}){
+ const ov=edit.options,pv=edit.preview;
+ return <Card style={s.gap}>
+  <Txt weight="bold" accessibilityRole="header" aria-level={2}>{pv?'راجع التعديل':ov?.title??edit.title}</Txt>
+  {!ov&&!pv&&<ActivityIndicator color={c.primary} accessibilityLabel="جارٍ التحميل"/>}
+  {ov&&!pv&&<>
+   {ov.empty&&<Txt style={s.muted}>{ov.empty}</Txt>}
+   {ov.options.map(o=><View key={o.id} style={s.option}>
+    <Txt weight="semibold">{o.name}</Txt>
+    {o.place&&<Txt style={s.caption}>{o.place}</Txt>}
+    <Txt style={s.muted}>{o.time}{o.shift?` · ${o.shift}`:''}</Txt>
+    <Txt style={s.caption}>{o.source}</Txt>
+    <Button variant="outline" title="اختره" disabled={busy} onPress={()=>onPick(o.id)}/>
+   </View>)}
+   {ov.note&&<Txt style={s.caption}>{ov.note}</Txt>}
+  </>}
+  {pv&&<>
+   <Txt>{pv.text}</Txt>
+   {pv.affected&&<Txt style={s.muted}>{pv.affected}</Txt>}
+   {pv.issues.map(t=><Banner key={t} tone={pv.blocked?'danger':'info'} text={t}/>)}
+   {pv.note&&<Txt style={s.caption}>{pv.note}</Txt>}
+   {!pv.blocked&&<Button title={busy?'جارٍ التطبيق…':'طبّق على المسودة'} disabled={busy} onPress={onAccept}/>}
+  </>}
+  <Button variant="quiet" title="تراجع" disabled={busy} onPress={onClose}/>
+ </Card>;
 }
 
 export default function NewTripFlow({api,onSaved,onCancel,initial=null}){
@@ -72,6 +107,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null}){
  const [attempt,setAttempt]=useState(null),[draft,setDraft]=useState(null);
  const [route,setRoute]=useState(null),[open,setOpen]=useState(null),[review,setReview]=useState(null),[accepted,setAccepted]=useState(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [edit,setEdit]=useState(null);// {kind,activityId|dayId,title,options,preview,editId}
  const call=(promise,then,onFail)=>{
   setBusy(true);setError('');
   return promise.then(then).catch(e=>{
@@ -93,6 +129,16 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null}){
   setOpen(null);
  };
  const mode=(l,m)=>setRoute(r=>({...r,selection:em.changedMode(r.selection,l.day,l.index,m)}));
+ const rev=()=>draft.trip.revision;
+ const startEdit=e=>{
+  setEdit(e);
+  call(api.editPreview(attempt,nt.editRequest(e,rev())),r=>setEdit(x=>x&&(e.kind==='remove'
+   ?{...x,preview:nt.editPreviewView(r,draft.model),editId:r.editId}
+   :{...x,options:nt.optionsView(r)})),()=>setEdit(null));
+ };
+ const pickOption=id=>call(api.editPreview(attempt,nt.editRequest(edit,rev(),id)),r=>setEdit(x=>x&&{...x,preview:nt.editPreviewView(r,draft.model),editId:r.editId}));
+ // An accepted edit changes the draft: any earlier route review no longer applies.
+ const acceptEdit=()=>call(api.editAccept(attempt,{editId:edit.editId,baseRevision:rev()}),d=>{setDraft(d);setEdit(null);setRoute(null);setReview(null)});
  const runReview=()=>call(api.review(attempt,route.selection),r=>{setReview(em.reviewView(r,route.template,draft.model));setAccepted(false);setStep('review')});
  const approve=()=>call(api.approve(attempt,review.reviewId),r=>onSaved(r.trip.id,r.trip.destination??form.destination.trim()));
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen,draft?.model);
@@ -124,7 +170,8 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null}){
    <Txt style={s.muted}>قد يستغرق دقيقة أو أكثر. لا تغلق الشاشة.</Txt>
   </Card>}
 
-  {step==='draft'&&dv&&<><Draft view={dv}/>
+  {step==='draft'&&dv&&edit&&<EditPanel edit={edit} busy={busy} onPick={pickOption} onAccept={acceptEdit} onClose={()=>setEdit(null)}/>}
+  {step==='draft'&&dv&&!edit&&<><Draft view={dv} onEdit={dv.expired?null:startEdit}/>
    {dv.canReview&&<Button title="أكّد الأماكن والانتقالات" disabled={busy} onPress={startRoute}/>}
    <Button variant="quiet" title="ابدأ من جديد" disabled={busy} onPress={()=>{setDraft(null);setAttempt(null);setRoute(null);setReview(null);setStep('basics')}}/></>}
 
@@ -159,6 +206,7 @@ const s=StyleSheet.create({
  chipOn:{borderColor:c.primary,backgroundColor:c.primarySoft},
  consent:{minHeight:44,padding:12,borderRadius:12,borderWidth:1,borderColor:c.border,backgroundColor:c.surface,justifyContent:'center'},
  input:{minHeight:44,borderWidth:1,borderColor:c.border,borderRadius:10,paddingHorizontal:12,textAlign:'right',backgroundColor:c.surface,fontSize:size.md},
- item:{flexDirection:'row-reverse',gap:10,alignItems:'flex-start'},time:{color:c.muted,minWidth:48,textAlign:'left',fontSize:size.sm},
+ item:{flexDirection:'row-reverse',gap:10,alignItems:'flex-start'},row:{flexDirection:'row-reverse',gap:8},
+ option:{gap:4,paddingTop:10,borderTopWidth:1,borderTopColor:c.border},time:{color:c.muted,minWidth:48,textAlign:'left',fontSize:size.sm},
  muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs+1},
 });
