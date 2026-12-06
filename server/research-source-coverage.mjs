@@ -98,6 +98,6 @@ export function journeySourceCoverage(state){
  const stages=state.stages??{},reports=Object.entries(stages).filter(([k,v])=>k.startsWith('provider:')&&v.status==='completed'&&['provider:discovery','provider:supplement_discovery'].includes(k)).map(([,v])=>v.value);
  const primary=stages.review_primary?.value,extra=stages.review_supplement?.value;
  const cards=[...(primary?.cards??stages.extract_local?.value?.cards??[]),...(extra?.cards??stages.discover_supplement?.value?.supplementalCandidates??[])];
- const pages=['inspect_primary','inspect_supplement'].flatMap(k=>stages[k]?.value?.pages??[]);
+ const pages=['inspect_primary','inspect_supplement','inspect_critical'].flatMap(k=>stages[k]?.value?.pages??[]);
  return measureSourceCoverage(state.sourceRegistry,state.input.destination,{reports,cards,inspection:{pages}});
 }

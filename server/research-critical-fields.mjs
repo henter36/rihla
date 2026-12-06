@@ -1,7 +1,7 @@
 // Internal diagnostic slice of #278. Search hints are not evidence, and
 // this report neither schedules activities nor certifies availability.
 import {activityTags} from './research-activity-preferences.mjs';
-import {approvedURL} from './research-source-inspection.mjs';
+import {candidateSourceUrls} from './research-source-inspection.mjs';
 
 function kindHint(card){
  if(card?.kind==='event')return 'dated_event';
@@ -26,8 +26,7 @@ function criticalFields(activity,kind,preferences){
  return [...fields];
 }
 function sourceState(card,activity,inspection,hosts){
- const sources=[...(card?.sources??[]),...(card?.sourceReview?.observations??[]).flatMap(o=>o.sources??[])];
- const urls=new Set(sources.map(s=>approvedURL(s?.url,hosts)).filter(Boolean));
+ const urls=new Set(candidateSourceUrls(card,hosts));
  const pages=(inspection?.pages??[]).filter(p=>urls.has(p.url));
  const retrieved=pages.filter(p=>p.status==='retrieved');
  const matched=retrieved.some(p=>(p.activities??[]).some(a=>a.activityId===activity.id));
@@ -65,3 +64,22 @@ export function criticalFieldDiagnostics(saved,inspection,result,hosts=new Set()
  const candidates=(result?.activities??[]).map(a=>diagnostic(a,index.get(a.id),inspection,input,hosts,scheduled));
  return {status:'diagnostic_only',providerRequests:0,sourceRequests:0,discovered:cards.length,reviewed:candidates.length,scheduledInDraft:candidates.filter(c=>c.scheduledInDraft).length,verifiedReady:null,candidates};
 }
+
+ // Prioritize evidence repair for pending candidates; a source already
+ // attempted (including failure) is not silently fetched again in this run.
+ export function criticalInspectionTargets(saved,inspection,diagnostics,hosts){
+  const cards=[...(saved?.result?.cards??[]),...(saved?.result?.supplementalCandidates??[])];
+  const index=new Map(cards.map(c=>[c.id,c]));
+  const attempted=new Set((inspection?.pages??[]).map(p=>p.url));
+  const candidates=(diagnostics?.candidates??[]).filter(c=>c.planningStatus==='pending'||c.scheduledInDraft);
+  const ordered=candidates.slice().sort((a,b)=>Number(b.planningStatus==='pending')-Number(a.planningStatus==='pending'));
+  const targets=new Map();
+  for(const candidate of ordered){
+   for(const url of candidateSourceUrls(index.get(candidate.activityId),hosts)){
+    if(attempted.has(url))continue;
+    const target=targets.get(url)??{url,activityIds:[]};
+    target.activityIds.push(candidate.activityId);targets.set(url,target);
+   }
+  }
+  return [...targets.values()];
+ }

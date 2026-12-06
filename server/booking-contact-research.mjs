@@ -13,7 +13,7 @@ function safeLead(raw){
  if(typeof raw!=='string'||raw.length>2000){return null}
  try{const u=new URL(raw);if(u.protocol!=='https:'||u.username||u.password||u.port){return null}u.hash='';return u.href}catch{return null}
 }
-const missing=(fields,items)=>fields.filter(field=>!items.some(c=>c.kind===field));
+const missing=(fields,items,requireReservationEmail=false)=>fields.filter(field=>!items.some(c=>c.kind===field&&(!requireReservationEmail||field!=='email'||c.purpose==='reservation_explicit'&&typeof c.source?.matchedVenue==='string')));
 function validResearchInput(place,officialHosts,rootUrls,authorityHosts,directoryUrls,wanted){
  return !!place&&officialHosts instanceof Set&&Array.isArray(rootUrls)&&authorityHosts instanceof Set&&Array.isArray(directoryUrls)&&wanted.length>0&&wanted.every(f=>FIELDS.includes(f));
 }
@@ -50,18 +50,18 @@ function createResearchScope({place,officialHosts,authorityHosts,fetchPage,clock
  }
  return {roots,pages,items,leads,authorityChecks,seed,readLead};
 }
-function resultFor(scope,wanted,searchStatus,valid){
- const candidates=[...scope.items.values()],missingFields=missing(wanted,candidates);
+function resultFor(scope,wanted,searchStatus,valid,requireReservationEmail){
+ const candidates=[...scope.items.values()],missingFields=missing(wanted,candidates,requireReservationEmail);
  return {status:missingFields.length||!valid?'research_incomplete':'contact_candidates',searchStatus,candidates,missingFields,pages:scope.pages,leads:scope.leads,authorityChecks:scope.authorityChecks,requiresReview:true,excludeActivity:false};
 }
-export async function researchBookingContacts({identity,rootUrls=[],officialHosts,authorityHosts=new Set(),directoryUrls=[],fields=FIELDS,language=null,allowSearch=false,discoverer=discover,env=process.env,fetcher=fetch,fetchPage,clock=Date.now}={}){
+export async function researchBookingContacts({identity,rootUrls=[],officialHosts,authorityHosts=new Set(),directoryUrls=[],fields=FIELDS,requireReservationEmail=false,language=null,allowSearch=false,discoverer=discover,env=process.env,fetcher=fetch,fetchPage,clock=Date.now}={}){
  const place=identityInput(identity),wanted=Array.isArray(fields)?[...new Set(fields)]:[];
  const valid=validResearchInput(place,officialHosts,rootUrls,authorityHosts,directoryUrls,wanted);
  const scope=createResearchScope({place,officialHosts:officialHosts instanceof Set?officialHosts:[],authorityHosts,fetchPage,clock});
- const result=searchStatus=>resultFor(scope,wanted,searchStatus,valid);
+ const result=searchStatus=>resultFor(scope,wanted,searchStatus,valid,requireReservationEmail);
  if(!valid){return result('identity_or_fields_required')}
  await scope.seed(rootUrls,directoryUrls);
- const gaps=missing(wanted,[...scope.items.values()]);
+ const gaps=missing(wanted,[...scope.items.values()],requireReservationEmail);
  if(!gaps.length)return result('not_needed');
  if(allowSearch!==true)return result('not_enabled');
  let report;

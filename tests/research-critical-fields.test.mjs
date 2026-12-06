@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {criticalFieldDiagnostics} from '../server/research-critical-fields.mjs';
+import {criticalFieldDiagnostics,criticalInspectionTargets} from '../server/research-critical-fields.mjs';
 const url='https://example.org/venue',hosts=new Set(['example.org']);
 const input={destination:'Girona',startDate:'2027-01-01',endDate:'2027-01-03'};
 function report({kind='place',name='Forest park',issues=[],pages=[],skipped=[],count=0,preferences,scheduled=false}={}){
@@ -39,4 +39,12 @@ test('reported closures and conflicts outrank missing evidence and never imply a
  const r=report({issues:['STRUCTURED_SESSION_CLOSURE_REVIEW'],scheduled:true});
  assert.equal(r.candidates[0].reason,'reported_closure_requires_review');assert.equal(r.scheduledInDraft,1);assert.equal(r.verifiedReady,null);
  assert.equal(report({issues:['DIRECT_FIELD_CONFLICT']}).candidates[0].reason,'conflicting_evidence');
+});
+
+test('targeted pass prioritizes pending candidates, excludes attempted and unrelated hosts, deduplicates shared sources',()=>{
+ const other=url+'/other',shared=url+'/shared',mixed=url+'/mixed';
+ const saved={result:{cards:[{id:'scheduled',sources:[{url:shared},{url:other}]},{id:'pending',sources:[{url},{url:shared},{url:'https://unknown.example.org/x'}],sourceReview:{observations:[{evidence:'entry\nNotes: mixed',sources:[{url:mixed}]}]}}]}};
+ const diagnosis={candidates:[{activityId:'scheduled',planningStatus:'tentative_review_window',scheduledInDraft:true},{activityId:'pending',planningStatus:'pending'}]};
+ const targets=criticalInspectionTargets(saved,{pages:[{url,status:'unavailable'}]},diagnosis,hosts);
+ assert.deepEqual(targets,[{url:shared,activityIds:['pending','scheduled']},{url:other,activityIds:['scheduled']}]);
 });

@@ -584,11 +584,15 @@
       "evidence": [
         {
           "file": "server/booking-recipient-registry.mjs",
-          "contains": "withinMs=7*86400000"
+          "contains": "withinMs=7*DAY"
         },
         {
           "file": "server/booking-recipient-registry.mjs",
           "contains": "Date.parse(r.entry.expiresAt)<=now+withinMs"
+        },
+        {
+          "file": "server/booking-recipient-refresh.mjs",
+          "contains": "withinMs=7*86400000"
         }
       ]
     },
@@ -1515,6 +1519,201 @@
           "contains": "DELETE FROM dispatch_provider_receipt WHERE retained_until<=?"
         }
       ]
+    },
+    {
+      "id": "booking.recipient-refresh-claim",
+      "area": "الحجز عن المسافر",
+      "rule": "تجديد جهة يتطلب مطالبة ذرية مؤقتة ونسخة السجل المطابقة؛ لا تكتب نتيجة بحث إذا انتهت المطالبة أو تغيّرت نسخة السجل، ولا تتجاوز موافقة أول اعتماد.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#289"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "lock.lease_until<=now"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "current?.revision===expectedRevision"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "Math.max(lock.lease_until,lock.next_at)<=now"
+        },
+        {
+          "file": "server/booking-recipient-refresh.mjs",
+          "contains": "refreshToken:token"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-refresh-lease",
+      "area": "الحجز عن المسافر",
+      "rule": "مدة مطالبة عامل التجديد قبل إتاحتها لعامل آخر.",
+      "value": "10 دقائق افتراضيًا · 1–60 دقيقة",
+      "decision": {
+        "by": "provisional",
+        "ref": "#289",
+        "why": "مدة تشغيلية اختارها الفريق؛ تُراجع مع زمن البحث الفعلي."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "leaseMs=10*60000"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "validDuration(leaseMs,60000,3600000)"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-refresh-cooldown",
+      "area": "الحجز عن المسافر",
+      "rule": "بعد محاولة التجديد يُؤجل التجديد الدوري للجهة نفسها، بما في ذلك الفشل، دون إعادة فورية؛ يستمر اعتماد القناة السابقة وفق صلاحيتها.",
+      "value": "6 ساعات افتراضيًا · دقيقة إلى 7 أيام",
+      "decision": {
+        "by": "provisional",
+        "ref": "#289",
+        "why": "فاصل اختاره الفريق لمنع التكرار المتزامن؛ لا يُعمم على بحث المستخدم عند الحاجة."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "cooldownMs=6*3600000"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "validDuration(cooldownMs,60000,7*DAY)"
+        },
+        {
+          "file": "server/booking-recipient-refresh.mjs",
+          "contains": "finally{registry.finishRefresh"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-refresh-worker-batch",
+      "area": "الحجز عن المسافر",
+      "rule": "عامل التجديد ينفذ دفعة واحدة من المرشحات بالترتيب الأقرب للانتهاء؛ الدفعات اللاحقة تكمل العمل.",
+      "value": "25 جهة افتراضيًا للعامل · حد قائمة 1–1,000",
+      "decision": {
+        "by": "provisional",
+        "ref": "#289",
+        "why": "حجم دفعة تشغيلية اختارها الفريق؛ لا يمثل سقفًا دائمًا لعدد الجهات."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-refresh.mjs",
+          "contains": "limit=25"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "limit<1||limit>1000"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": ".sort((a,b)=>Date.parse(a.entry.expiresAt)-Date.parse(b.entry.expiresAt))"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-refresh-window-range",
+      "area": "الحجز عن المسافر",
+      "rule": "نطاق نافذة مطالبة التجديد الدوري القابل للضبط.",
+      "value": "0–90 يومًا",
+      "decision": {
+        "by": "provisional",
+        "ref": "#289",
+        "why": "نطاق اختاره الفريق؛ القيمة الافتراضية 7 أيام في booking.recipient-refresh-window."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "validDuration(withinMs,0,90*DAY)"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-refresh-explicit-email",
+      "area": "الحجز عن المسافر",
+      "rule": "تجديد الدليل يستخدم خطة مرتبطة بالجهة والخدمة من مصدر داخلي موثوق، ويطلب بريد الحجز الصريح لا مجرد عنوان عام؛ لا إرسال بريد ولا موافقة أولية آلية.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#289"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-refresh.mjs",
+          "contains": "plan.binding.serviceId===candidate.serviceId"
+        },
+        {
+          "file": "server/booking-recipient-refresh.mjs",
+          "contains": "fields:['email'],requireReservationEmail:true"
+        },
+        {
+          "file": "server/booking-contact-research.mjs",
+          "contains": "c.purpose==='reservation_explicit'"
+        },
+        {
+          "file": "server/booking-recipient-refresh.mjs",
+          "contains": "registry.recordResearch"
+        }
+      ],
+      "gap": "عامل داخلي لدورة واحدة؛ موصل خطة المصادر الموثوقة والجدولة الإنتاجية لم يُفعّلا بعد."
+    },
+    {
+      "id": "research.critical-source-budget",
+      "area": "البحث والتخطيط",
+      "rule": "تُستخدم السعة المتبقية من ميزانية صفحات الرحلة لفحص روابط المرشحات المنسوبة التي لم تُقرأ، ويُسجَّل العدد الذي لم يُفحص؛ لا يرفع ذلك سقف الدورة الحالية.",
+      "value": "12 طلب مصدر إجمالًا (السقف الحالي، لا سقف مالي)",
+      "decision": {
+        "by": "provisional",
+        "ref": "#278 / #113",
+        "why": "سقف موروث من محرك الرحلة وليس قرارًا جديدًا من المالك؛ يُراجع مع نتائج الجودة ولا يُعد دليلًا على اكتمال البحث."
+      },
+      "evidence": [
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "sourceRequests:12,notFinancialCap:true"
+        },
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "JOURNEY_BUDGET.sourceRequests-finalInspection.sourceRequests"
+        },
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "unattemptedTargets:targets.filter"
+        }
+      ]
+    },
+    {
+      "id": "research.critical-source-provenance",
+      "area": "البحث والتخطيط",
+      "rule": "الفحص التكميلي الموجه لا يجلب رابطًا غير منسوب إلى المرشح أو خارج النطاقات المعتمدة ولا يكرر صفحة حاول جلبها في الدورة نفسها؛ الفشل لا يثبت غياب النشاط.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/research-critical-fields.mjs",
+          "contains": "if(attempted.has(url))continue"
+        },
+        {
+          "file": "server/research-source-inspection.mjs",
+          "contains": "filter(u=>jobs.has(u))"
+        },
+        {
+          "file": "server/research-source-inspection.mjs",
+          "contains": "candidateSourceUrls"
+        }
+      ],
+      "gap": "البحث عن مصدر رسمي جديد خارج الروابط المنسوبة، ومعالجة أخطاء القراءة وإثبات الحقول الحرجة، لم تكتمل بعد."
     }
   ]
 }

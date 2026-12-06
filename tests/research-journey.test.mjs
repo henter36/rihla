@@ -47,3 +47,20 @@ test('journey stores internal critical-field diagnostics without changing return
  assert.equal(diagnostics.status,'diagnostic_only');assert.equal(diagnostics.discovered,1);assert.equal(diagnostics.providerRequests,0);assert.equal(diagnostics.verifiedReady,null);
  assert.deepEqual(f.calls,['discovery','review','sources:8']);
 });
+
+test('unused source capacity repairs only unread attributed candidate sources and re-reconciles without paid discovery',async()=>{
+ const f=fixture({gaps:false}),url='https://agenda.example.org/first',other=url+'/other';
+ f.services.extract=async()=>({cards:[{id:'a',name:'Museum',kind:'place',sources:[{url},{url:other}]}]});
+ f.services.inspect=async(s,o)=>{
+  f.calls.push(o.onlyUrls?'targeted':'primary');
+  if(o.onlyUrls){assert.deepEqual(o.onlyUrls,[other]);assert.equal(o.maxPages,11);return {pages:[{url:other,status:'retrieved',activities:[{activityId:'a'}]}],sourceRequests:1}}
+  return {pages:[{url,status:'retrieved'}],sourceRequests:1};
+ };
+ f.services.reconcile=(s,i)=>({discovery:{required:false},activities:[{id:'a',name:'Museum',place:'Venue',status:i.pages.length===2?'tentative_review_window':'pending'}],preview:{trip:{days:[]}}});
+ const result=await runJourney(f.state,f);
+ assert.equal(result.activities[0].status,'tentative_review_window');
+ assert.deepEqual(f.calls,['discovery','review','primary','targeted']);
+ assert.equal(journeySummary(f.state).sourceRequests,2);
+ assert.equal(journeySummary(f.state).criticalInspection.unattemptedTargets,0);
+ await runJourney(f.state,f);assert.equal(f.calls.length,4);
+});
