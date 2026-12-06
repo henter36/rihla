@@ -23,8 +23,11 @@ test('signed backup lifecycle verifies age and bytes, sanitizes staged copy, pur
  const runner=openFixtureDeletionRunner(livePath,{clock:()=>now,key,journalPath,createJournal:true});handles.push(runner);
  const backups=openFixtureBackups(root,{livePath,journalPath,key,clock:()=>now});handles.push(backups);
  const first=backups.create();
+ assert.equal(first.version,2);
  assert.deepEqual(backups.list(),[first]);
- const meta=join(root,first.id+'.json'),file=join(root,first.id+'.sqlite'),original=readFileSync(meta,'utf8');
+ const meta=join(root,first.id+'.json'),file=join(root,first.id+'.enc'),original=readFileSync(meta,'utf8');
+ assert.ok(!readFileSync(file).includes(Buffer.from('SQLite format 3')));
+ assert.ok(!readFileSync(file).includes(Buffer.from('trip-A')));
  const forged=JSON.parse(original);forged.createdAt++;
  writeFileSync(meta,JSON.stringify(forged));
  assert.throws(()=>backups.stage(first.id,join(dir,'bad.sqlite')),{code:'PRIVACY_BACKUP_MANIFEST_INVALID'});
