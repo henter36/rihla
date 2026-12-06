@@ -28,9 +28,10 @@ function revision(request,expected){
 function transition(request,status,patch={}){
  return {...request,...patch,status,revision:request.revision+1};
 }
-export function newBookingRequest({id,tripId,terms},{now=Date.now()}={}){
+export function newBookingRequest({id,tripId,terms,activityId,serviceName},{now=Date.now()}={}){
  if(!text(id,128)||!text(tripId,200)||!validTerms(terms)){throw fail('BOOKING_REQUEST_INVALID')}
- return {id,tripId,revision:1,status:'draft',terms:structuredClone(terms),createdAt:at(now),authorization:null,attemptId:null,reply:null};
+ if((activityId!==undefined||serviceName!==undefined)&&(!text(activityId,200)||!text(serviceName,200))){throw fail('BOOKING_REQUEST_ACTIVITY_INVALID')}
+ return {id,tripId,...(activityId===undefined?{}:{activityId,serviceName}),revision:1,status:'draft',terms:structuredClone(terms),createdAt:at(now),authorization:null,attemptId:null,reply:null};
 }
 export function approveBookingRequest(request,{expectedRevision,confirm,expiresAt},{now=Date.now()}={}){
  revision(request,expectedRevision);
@@ -67,7 +68,7 @@ export function recordBookingReply(request,{expectedRevision,reply,sourceVerifie
  if(!['awaiting_reply','delivery_unknown'].includes(request.status)||sourceVerified!==true||threadMatched!==true||!validReply(reply)){throw fail('BOOKING_REPLY_UNVERIFIED')}
  const terms=request.authorization.terms;
  if(reply.requestId!==request.id||reply.recipientId!==terms.recipientId){throw fail('BOOKING_REPLY_MISMATCH')}
- const patch={reply:structuredClone(reply)};
+ const patch={reply:structuredClone(reply),replyReceivedAt:at(now)};
  if(reply.outcome==='declined'&&reply.serviceId===terms.serviceId){return transition(request,'declined',patch)}
  if(reply.outcome==='confirmed'&&at(now)<request.authorization.expiresAt&&withinTerms(reply,terms)){return transition(request,'confirmed',patch)}
  return transition(request,'needs_action',{...patch,reason:'reply_review_required'});
