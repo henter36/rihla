@@ -4,6 +4,7 @@ import {coordinates} from './routing-point.mjs';
 const clean=s=>typeof s==='string'?s.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase():'';
 const iso=s=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
 const keys=new Map([
+ ['hours','other'],['horari','other'],['horaris','other'],['horario','other'],['ساعات العمل','other'],['date','other'],['dates','other'],['fechas','other'],['price','other'],['preu','other'],['precio','other'],['booking','other'],['reserva','other'],
  ['location','venue'],['lloc','venue'],['lugar','venue'],['الموقع','venue'],
  ['access','access'],['accés','access'],['acceso','access'],['الدخول','access'],
  ['access point','entrance'],['entrance','entrance'],['punt d’accés','entrance'],["punt d'accés",'entrance'],['entrada','entrance'],['نقطة الدخول','entrance'],
@@ -35,24 +36,43 @@ function section(lines,h){
   const k=keys.get(clean(line.slice(0,i))),v=line.slice(i+1).trim();
   // Stop at unknown/new sections rather than borrowing another venue's facts.
   if(!k||!v)break;
-  if(values.has(k)&&values.get(k)!==v)return new Map();
-  values.set(k,v);
+  if(k==='other')continue;
+  const entries=values.get(k)??new Set();
+  entries.add(v);values.set(k,entries);
  }
  return values;
 }
-export function placeAccessObservations(card,lines,h){
- if(card.kind!=='place'||h<0)return [];
- const v=section(lines,h);
- if(!clean(card.place)||clean(v.get('venue'))!==clean(card.place))return [];
- const out=[],state=accessStates.get(clean(v.get('access'))),entrance=v.get('entrance'),closure=range(v.get('closure')??'');
- if(state)out.push({field:'placeAccess',value:state});
- // A named access point is not a navigable coordinate or proof of permission.
- if(entrance&&clean(entrance)!==clean(card.place)&&!/^https?:/i.test(entrance)){
-  out.push({field:'reportedAccessPoint',value:entrance});
-  const point=publishedPoint(v.get('point'));
+function uniqueValue(values,key){
+ const list=[...(values.get(key)??[])];
+ return list.length===1?list[0]:null;
+}
+function entranceObservations(card,v){
+ const entrance=uniqueValue(v,'entrance');
+ if(!entrance||clean(entrance)===clean(card.place)||/^https?:/i.test(entrance))return [];
+ const out=[{field:'reportedAccessPoint',value:entrance}],points=v.get('point')??[];
+ for(const raw of points){
+  const point=publishedPoint(raw);
   if(point)out.push({field:'reportedAccessCoordinates',value:{name:entrance,...point}});
  }
- if(closure)out.push({field:'reportedClosureRange',value:closure});
+ return out;
+}
+export function placeAccessObservations(card,lines,h){
+ if(!['place','event'].includes(card.kind)||h<0)return [];
+ const v=section(lines,h);
+ if(!clean(card.place)||clean(uniqueValue(v,'venue'))!==clean(card.place))return [];
+ const out=[];
+ // Do not discard negative observations on repeated labels. Keep each
+ // independently and let reconciliation identify conflicting values.
+ for(const value of v.get('access')??[]){
+  const state=accessStates.get(clean(value));
+  if(state)out.push({field:'placeAccess',value:state});
+ }
+ for(const value of v.get('closure')??[]){
+  const closure=range(value);
+  if(closure)out.push({field:'reportedClosureRange',value:closure});
+ }
+ // Ambiguous entrance names cannot bind coordinates to a specific gate.
+ if(card.kind==='place')out.push(...entranceObservations(card,v));
  return out;
 }
 export function reportedAccessBlocks(fields,date){

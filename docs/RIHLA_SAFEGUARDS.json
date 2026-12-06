@@ -1826,7 +1826,7 @@
     {
       "id": "research.place-access-observation",
       "area": "البحث والتخطيط",
-      "rule": "ملاحظات الإتاحة والمدخل والإغلاق المؤرخ تُنسب إلى القسم المطابق للمكان؛ الإحداثيات تؤخذ فقط من إحداثيات منشورة صراحةً لمدخل مسمى. الإغلاق المؤرخ يحجب اليوم ويبقى في سجل المرشح عند التعديل، واشتراط التصريح يبقي المكان للمراجعة.",
+      "rule": "ملاحظات الإتاحة والمدخل والإغلاق المؤرخ تُنسب إلى القسم المطابق للمكان؛ الإحداثيات تؤخذ فقط من إحداثيات منشورة صراحةً لمدخل مسمى. الإغلاق المؤرخ يحجب اليوم ويبقى في سجل المرشح عند التعديل، واشتراط التصريح يبقي المكان للمراجعة. تحفظ جميع ملاحظات التصريح والإغلاق عند تكرار التسميات المتعارضة، ولا يعرض البديل المشروط يومًا مغلقًا أو مكانًا يتطلب تصريحًا غير متحقق.",
       "value": null,
       "decision": {
         "by": "design",
@@ -1835,11 +1835,11 @@
       "evidence": [
         {
           "file": "server/research-place-access.mjs",
-          "contains": "clean(v.get('venue'))!==clean(card.place)"
+          "contains": "clean(uniqueValue(v,'venue'))!==clean(card.place)"
         },
         {
           "file": "server/research-source-fields.mjs",
-          "contains": "reportedAccessBlocks(fields.filter"
+          "contains": "reportedAccessBlocks(currentFields,d)"
         },
         {
           "file": "server/research-unified.mjs",
@@ -1851,7 +1851,15 @@
         },
         {
           "file": "server/research-unified.mjs",
-          "contains": "excludedDates:[...omitted].sort()"
+          "contains": "excludedDates:[...omitted].sort((a,b)=>a.localeCompare(b))"
+        },
+        {
+          "file": "server/research-unified.mjs",
+          "contains": "...(c.sourceReview?.excludedDates??[])"
+        },
+        {
+          "file": "server/research-place-access.mjs",
+          "contains": "for(const value of v.get('access')??[])"
         }
       ],
       "gap": "الإحداثيات المنشورة دليل مرشح لا نقطة ملاحة مؤكدة؛ إثبات السلطة وضوء النهار والإدراج دون ساعات يحتاج مزيدًا من التكامل."

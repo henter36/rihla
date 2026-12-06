@@ -77,3 +77,16 @@ test('coordinates are bound to the named entrance of the exact venue, never gues
  }
  assert.ok(!run(prefix.replace('Entrance: North gate\n','')+'41.98, 2.82',{c}).activities[0].fields.some(f=>f.field==='reportedAccessCoordinates'));
 });
+
+test('a repeated access label preserves the negative observation and every explicit closure',()=>{
+ const c={...card,kind:'place'};
+ const a=run('Mercat de les flors\nLloc: Rambla de la Llibertat\nAccess: public access\nHours: 09:00–14:00\nAccess: permit required\nClosure dates: 2027-01-01\nClosure dates: 2027-01-02',{c}).activities[0];
+ assert.deepEqual(a.fields.filter(f=>f.field==='placeAccess').map(f=>f.value),['public_access_reported','restricted_access_reported']);
+ assert.ok(a.conflictingFields.includes('placeAccess'));assert.deepEqual(a.excludedDates,['2027-01-01','2027-01-02']);
+});
+test('an explicitly dated event closure is retained and conflicting entrance names cannot bind coordinates',()=>{
+ const c={...card,kind:'event'},prefix='Mercat de les flors\nLloc: Rambla de la Llibertat\n';
+ const e=run(prefix+'Closure dates: 2027-01-02',{c}).activities[0];assert.deepEqual(e.excludedDates,['2027-01-02']);
+ const p=run(prefix+'Entrance: North gate\nEntrance: South gate\nEntrance coordinates: 41.98, 2.82',{c:{...c,kind:'place'}}).activities[0];
+ assert.ok(!p.fields.some(f=>f.field==='reportedAccessCoordinates'));
+});
