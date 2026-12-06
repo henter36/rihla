@@ -1,5 +1,6 @@
 // Operator-approved directory. No network lookup or email address supplied
 // by a traveler. A missing match affects booking only, not the itinerary.
+import {projectTrip} from './trip-model.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const text=(x,n)=>typeof x==='string'&&x.trim()===x&&x.length>0&&x.length<=n&&!/[<>\x00-\x1f\x7f]/.test(x);
 const identifier=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,200}$/.test(x);
@@ -35,7 +36,9 @@ export function createBookingRecipientDirectory({entries=[],clock=Date.now}={}){
    if(activities.length!==1){return null}
    const activity=activities[0];
    if(activity.completed||activity.bookingKey){return null}
-   const places=confirmedPlaces.filter(p=>p.dayId===day.id&&p.stopId===activityId&&p.label===activity.place);
+   const projected=projectTrip(trip).days.find(d=>d.id===day.id)?.items.find(i=>i.kind==='activity'&&i.activityId===activityId);
+   if(!projected){return null}
+   const places=confirmedPlaces.filter(p=>p.dayId===day.id&&p.stopId===projected.id&&p.label===activity.place);
    if(places.length!==1){return null}
    const matches=(byPlace.get(places[0].placeId)??[]).filter(e=>e.activityTitles.includes(activity.title));
    if(matches.length!==1){return null}

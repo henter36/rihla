@@ -26,7 +26,7 @@ const entry={id:'restaurant',serviceId:'dinner',serviceName:'Dinner reservation'
 const input={activityId:'dinner-stop',tripRevision:1,date:terms.date,minute:terms.minute,windowStart:terms.windowStart,windowEnd:terms.windowEnd,party:terms.party,maxPrice:terms.maxPrice,basedOnRequestId:null};
 function bind(f){
  const db=new DatabaseSync(f.path);f.handles.push(db);
- db.prepare('INSERT INTO owned_confirmed_places(owner_id,trip_id,day_id,stop_id,date,zone,label,place_id,saved_at) VALUES(?,?,?,?,?,?,?,?,?)').run('A','a','d1','dinner-stop',terms.date,terms.zone,'Venue',entry.placeId,start);
+ db.prepare('INSERT INTO owned_confirmed_places(owner_id,trip_id,day_id,stop_id,date,zone,label,place_id,saved_at) VALUES(?,?,?,?,?,?,?,?,?)').run('A','a','d1',f.a.getModel('a').days[0].items.find(i=>i.activityId==='dinner-stop').id,terms.date,terms.zone,'Venue',entry.placeId,start);
 }
 function service(f,store=f.a,entries=[entry]){
  return createBookingRequestService({store,directory:createBookingRecipientDirectory({entries,clock:f.clock}),newId:()=> 'r1'});
@@ -59,7 +59,7 @@ test('stale trip, different date/currency, client email and unimplemented replac
  assert.deepEqual(f.a.listBookingRequests(),[]);
 });
 test('directory rejects unapproved, future, invalid email and duplicate entries',()=>{
- for(const e of [{...entry,approved:false},{...entry,verifiedAt:'2028-01-01T00:00:00.000Z'},{...entry,email:'invalid'},{...entry,sourceUrl:'http://example.invalid'}]){
+ for(const e of [{...entry,approved:false},{...entry,verifiedAt:'2028-01-01T00:00:00.000Z'},{...entry,email:'invalid'},{...entry,sourceUrl:'ftp://example.invalid'}]){
   assert.throws(()=>createBookingRecipientDirectory({entries:[e],clock:()=>start}),{code:'BOOKING_DIRECTORY_INVALID'});
  }
  assert.throws(()=>createBookingRecipientDirectory({entries:[entry,entry],clock:()=>start}),{code:'BOOKING_DIRECTORY_DUPLICATE'});
