@@ -57,7 +57,10 @@ export function createSesBookingSender({SESv2Client,SendEmailCommand,region,from
    const prepared=this.prepare({ownerId,request,recipient,now});
    if(typeof journal?.claim!=='function'||typeof journal?.finish!=='function'){throw fail('BOOKING_DISPATCH_JOURNAL_REQUIRED')}
    const claim={ownerId,terms:request.terms,attemptId:request.attemptId,now};
-   if(!journal.claim(claim)){return {outcome:'unknown',reason:'prior_dispatch_claim',replyAddress:prepared.replyAddress}}
+   const previous=request.previousNonSend;
+   if(previous&&journal.attemptOutcome?.({ownerId,terms:previous.terms,attemptId:previous.attemptId})!=='not_sent'){throw fail('BOOKING_RETRY_PROOF_REQUIRED')}
+   const claimed=request.retryAttemptId?journal.claimRetry?.({...claim,previousAttemptId:request.retryAttemptId}):journal.claim(claim);
+   if(!claimed){return {outcome:'unknown',reason:'prior_dispatch_claim',replyAddress:prepared.replyAddress}}
    if(beforeSend!==undefined){
     try{if(typeof beforeSend!=='function'||beforeSend(prepared)!==true){throw fail('BOOKING_MAIL_ARCHIVE_REQUIRED')}}
     catch{journal.finish({...claim,outcome:'not_sent'});return {outcome:'not_sent',messageId:null,replyAddress:prepared.replyAddress}}
