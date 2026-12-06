@@ -104,8 +104,7 @@ export function BookingRequestBlock({list,activityId,item,day,api,onChanged}){
   if(id==='approve')return setMode({kind:'approve',request:list.items.find(r=>r.id===card.id)});
   if(id==='cancel')return run(()=>api.cancel(card.id,card.revision),()=>({kind:'card'}));
   if(id==='accept')return openForm(card.alternative);
-  const current=list.items.find(r=>r.id===card.id);
-  return openForm({date:current.date,minute:current.minute,party:current.party,maxPrice:current.maxPrice,basedOnRequestId:id==='other'&&current.status==='declined'?null:current.id});
+  return openForm(brm.replacementFrom(list.items.find(r=>r.id===card.id)));
  };
  let body;
  if(mode.kind==='form')body=<RequestForm form={mode.form} onChange={form=>{setError('');setMode(m=>({...m,form}))}} onSubmit={submit} onBack={()=>setMode({kind:'card'})} busy={busy} error={error}/>;
