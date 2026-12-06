@@ -11,7 +11,7 @@ const airport=x=>typeof x==='string'&&/^[A-Z]{3}$/.test(x);
 const finite=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0;
 const same=(a,b)=>text(a,200)&&text(b,200)&&a.normalize('NFKC').trim().toLowerCase()===b.normalize('NFKC').trim().toLowerCase();
 const id=(...values)=>createHash('sha256').update(JSON.stringify(values)).digest('hex').slice(0,32);
-const DAY=86400000,MAX_AGE=15*60000,MAX_DRIVE_MINUTES=360,MAX_DRIVE_METERS=600000;
+const DAY=86400000,MAX_AGE=15*60000;
 function fresh(at,now){
  const ms=Date.parse(at);
  return typeof at==='string'&&Number.isFinite(ms)&&new Date(ms).toISOString()===at&&ms<=now&&now-ms<=MAX_AGE;
@@ -87,7 +87,7 @@ function driveEligible(home,transport){
  return home?.hasCar===true&&transport&&placeId(transport.origin.placeId)&&placeId(transport.destination.placeId)&&transport.origin.placeId!==transport.destination.placeId;
 }
 function routeValid(r,now){
- return r?.status==='provider_response'&&r.source==='Google Maps'&&fresh(r.retrievedAt,now)&&Number.isSafeInteger(r.durationMinutes)&&r.durationMinutes>0&&r.durationMinutes<=MAX_DRIVE_MINUTES&&finite(r.distanceMeters)&&r.distanceMeters>0&&r.distanceMeters<=MAX_DRIVE_METERS;
+ return r?.status==='provider_response'&&r.source==='Google Maps'&&fresh(r.retrievedAt,now)&&Number.isSafeInteger(r.durationMinutes)&&r.durationMinutes>0&&finite(r.distanceMeters)&&r.distanceMeters>0;
 }
 async function driveOption(home,transport,{route,clock,env,fetcher}){
  if(!driveEligible(home,transport)){return null}
@@ -95,7 +95,7 @@ async function driveOption(home,transport,{route,clock,env,fetcher}){
  try{
   const r=await route({mode:'car',originPlaceId:origin.placeId,destinationPlaceId:destination.placeId},{env,fetcher});
   if(!routeValid(r,clock())){return null}
-  return {id:id('drive',origin.placeId,destination.placeId),kind:'drive',title:'القيادة بالسيارة الشخصية',detail:'تقدير المسار دون التوقفات؛ تحقق من الراحة والطقس والطرق وشروط عبور الحدود قبل السفر.',url:mapLink(origin,destination),price:null,driveMinutes:r.durationMinutes,distanceKm:r.distanceMeters/1000,source:r.source,retrievedAt:r.retrievedAt};
+  return {id:id('drive',origin.placeId,destination.placeId),kind:'drive',title:'القيادة بالسيارة الشخصية',detail:r.durationMinutes>360?'رحلة طويلة؛ خطّط لتوقف أو مبيت في الطريق. تحقق من الطقس والطرق وشروط عبور الحدود.':'تقدير المسار دون التوقفات؛ تحقق من الراحة والطقس والطرق وشروط عبور الحدود قبل السفر.',url:mapLink(origin,destination),price:null,driveMinutes:r.durationMinutes,distanceKm:r.distanceMeters/1000,source:r.source,retrievedAt:r.retrievedAt};
  }catch{return null}
 }
 export async function enrichTripGap(trip,gap,{homeBase=null,identity=null,hotelProvider,flightProvider,route=computeRoute,clock=Date.now,env=process.env,fetcher=fetch}={}){

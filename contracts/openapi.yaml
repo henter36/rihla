@@ -3171,6 +3171,65 @@ paths:
                 $ref: "#/components/schemas/TripGaps"
         "404":
           description: "رحلة غير موجودة"
+  "/me/booking-inbox/{itemId}/review":
+    get:
+      tags:
+        - "traveler"
+      summary: "مراجعة حجز وارد قبل ربطه برحلة: الحقول المستخرجة والرحلات التي تتسع له"
+      operationId: "readBookingReview"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/booking-review.json"
+      x-notes: "يغلّف bookingReviewAccess.readBookingReview (#220). trips: رحلات المالك التي تتسع لتواريخ الحجز مع revision الحالي."
+      security:
+        - devToken: []
+      parameters:
+        - name: "itemId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/BookingReview"
+        "409":
+          description: "غير مؤهل للمراجعة (ملغى، أو ناقص، أو مربوط سابقًا)"
+    post:
+      tags:
+        - "traveler"
+      summary: "اعتماد المسافر للحقول المعروضة وربط الحجز برحلة"
+      operationId: "confirmBookingReview"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/booking-review-confirmed.json"
+      x-notes: "يغلّف confirmBookingReview (#220). لا يثبت تأكيد المزود ولا يغيّر البرنامج. 409 عند تغيّر الحجز أو الرحلة."
+      security:
+        - devToken: []
+      parameters:
+        - name: "itemId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/BookingReviewConfirm"
+      responses:
+        "200":
+          description: "نجاح: عنصر الصندوق بعد الربط"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","required":["id","status","review"],"properties":{"id":{"type":"string"},"status":{"const":"linked"},"review":{"type":"object"}}}
+        "409":
+          description: "تغيّر الحجز أو الرحلة؛ أعد القراءة"
   "/trips/{tripId}/wishlist":
     get:
       tags:
@@ -3800,7 +3859,7 @@ components:
     PlacementProposal: {"type":"object","required":["id","baseRevision","next","issues","affected","requiresRouteReview","impact"],"properties":{"id":{"type":"string"},"baseRevision":{"type":"integer"},"next":{"$ref":"#/components/schemas/Trip"},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}},"affected":{"type":"array","items":{"type":"string"}},"requiresRouteReview":{"const":true},"impact":{"$ref":"#/components/schemas/PlacementImpact"}}}
     ActivityOffers: {"type":"object","required":["activityId","rankingBasis","offers"],"properties":{"activityId":{"type":"string"},"rankingBasis":{"const":"availability,cancellation,price,rating","description":"العمولة لا تدخل في الترتيب"},"offers":{"type":"array","maxItems":3,"items":{"$ref":"#/components/schemas/PartnerOffer"}}}}
     Preferences: {"type":"object","properties":{"revision":{"type":"integer","minimum":0},"pace":{"anyOf":[{"enum":["relaxed","moderate","intense"]},{"type":"null"}]},"maxWalkKm":{"anyOf":[{"type":"number","minimum":0},{"type":"null"}]},"travelers":{"anyOf":[{"type":"object","properties":{"adults":{"type":"integer","minimum":1},"children":{"type":"integer","minimum":0}},"required":["adults","children"]},{"type":"null"}]},"spendLevel":{"anyOf":[{"enum":["budget","moderate","premium"]},{"type":"null"}]},"interests":{"type":"array","items":{"enum":["nature","culture","history","art","family","shopping","food","workshops","markets","local_experiences","sport"]},"uniqueItems":true},"halalOnly":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"prayerAware":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"excludedPlaceIds":{"type":"array","items":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,256}$"},"maxItems":100,"uniqueItems":true},"homeBase":{"anyOf":[{"$ref":"#/components/schemas/HomeBase"},{"type":"null"}],"description":"مدينة السكن التي يحفظها المسافر بنفسه (#184). لا تتبّع للموقع. غيابها يعني أن الخادم لا يدعمها بعد."}},"required":["revision","pace","maxWalkKm","travelers","spendLevel","interests","halalOnly","prayerAware","excludedPlaceIds"],"additionalProperties":false}
-    BookingInbox: {"type":"object","properties":{"address":{"anyOf":[{"type":"string","format":"email"},{"type":"null"}]},"verifiedSenders":{"type":"integer"},"status":{"enum":["not_configured","ready"]},"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"receivedAt":{"type":"string","format":"date-time"},"kind":{"enum":["lodging","flight","activity","transport","other"]},"summary":{"type":"string"},"status":{"enum":["pending_link","linked","dismissed","unparsed"]},"sourceRef":{"type":"string"},"suggestedMatch":{"anyOf":[{"type":"object","properties":{"tripId":{"type":"string"},"dayId":{"anyOf":[{"type":"string"},{"type":"null"}]},"activityId":{"anyOf":[{"type":"string"},{"type":"null"}]},"confidence":{"type":"number","minimum":0,"maximum":1}},"required":["tripId","dayId","activityId","confidence"]},{"type":"null"}]},"extracted":{"anyOf":[{"$ref":"#/components/schemas/ExtractedBooking"},{"type":"null"}]},"tripSuggestion":{"anyOf":[{"$ref":"#/components/schemas/TripStartSuggestion"},{"type":"null"}]},"reportedState":{"enum":["reported_confirmed","reported_cancelled","reported_pending","unknown"],"description":"حالة يذكرها محتوى الرسالة وليست تأكيدًا مستقلًا أو موافقة المستخدم."}},"required":["id","receivedAt","kind","summary","status","sourceRef"]}},"connections":{"type":"array","maxItems":4,"items":{"$ref":"#/components/schemas/MailConnection"},"description":"ربط البريد للقراءة فقط (#10/#184). غيابها يعني أن الخادم لا يدعم الربط بعد."}},"required":["address","verifiedSenders","status","items"]}
+    BookingInbox: {"type":"object","properties":{"address":{"anyOf":[{"type":"string","format":"email"},{"type":"null"}]},"verifiedSenders":{"type":"integer"},"status":{"enum":["not_configured","ready"]},"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"receivedAt":{"type":"string","format":"date-time"},"kind":{"enum":["lodging","flight","activity","transport","other"]},"summary":{"type":"string"},"status":{"enum":["pending_link","linked","dismissed","unparsed"]},"sourceRef":{"type":"string"},"suggestedMatch":{"anyOf":[{"type":"object","properties":{"tripId":{"type":"string"},"dayId":{"anyOf":[{"type":"string"},{"type":"null"}]},"activityId":{"anyOf":[{"type":"string"},{"type":"null"}]},"confidence":{"type":"number","minimum":0,"maximum":1}},"required":["tripId","dayId","activityId","confidence"]},{"type":"null"}]},"extracted":{"anyOf":[{"$ref":"#/components/schemas/ExtractedBooking"},{"type":"null"}]},"tripSuggestion":{"anyOf":[{"$ref":"#/components/schemas/TripStartSuggestion"},{"type":"null"}]},"reportedState":{"enum":["reported_confirmed","reported_cancelled","reported_pending","unknown"],"description":"حالة يذكرها محتوى الرسالة وليست تأكيدًا مستقلًا أو موافقة المستخدم."},"review":{"type":"object","required":["state","tripId","reviewedAt"],"additionalProperties":false,"properties":{"state":{"const":"user_confirmed"},"tripId":{"type":"string"},"reviewedAt":{"type":"string","format":"date-time"}},"description":"اعتماد المسافر للحقول المعروضة وربطها بالرحلة؛ لا يثبت تأكيد المزود ولا يغيّر أصل الاستخراج."}},"required":["id","receivedAt","kind","summary","status","sourceRef"]}},"connections":{"type":"array","maxItems":4,"items":{"$ref":"#/components/schemas/MailConnection"},"description":"ربط البريد للقراءة فقط (#10/#184). غيابها يعني أن الخادم لا يدعم الربط بعد."}},"required":["address","verifiedSenders","status","items"]}
     AdminMetrics: {"type":"object","properties":{"range":{"enum":["1d","7d","30d"]},"generatedAt":{"type":"string","format":"date-time"},"metrics":{"type":"object","properties":{"errorsPer100Stops":{"anyOf":[{"type":"object","properties":{"value":{"type":"number"},"target":{"anyOf":[{"type":"number"},{"type":"null"}]},"sampleSize":{"type":"integer","minimum":1},"source":{"type":"string"},"windowStart":{"type":"string","format":"date-time"},"windowEnd":{"type":"string","format":"date-time"}},"required":["value","target","sampleSize","source","windowStart","windowEnd"]},{"type":"null"}]},"costPerPlanSar":{"anyOf":[{"type":"object","properties":{"value":{"type":"number"},"target":{"anyOf":[{"type":"number"},{"type":"null"}]},"sampleSize":{"type":"integer","minimum":1},"source":{"type":"string"},"windowStart":{"type":"string","format":"date-time"},"windowEnd":{"type":"string","format":"date-time"}},"required":["value","target","sampleSize","source","windowStart","windowEnd"]},{"type":"null"}]},"bookingExtractionAccuracy":{"anyOf":[{"type":"object","properties":{"value":{"type":"number"},"target":{"anyOf":[{"type":"number"},{"type":"null"}]},"sampleSize":{"type":"integer","minimum":1},"source":{"type":"string"},"windowStart":{"type":"string","format":"date-time"},"windowEnd":{"type":"string","format":"date-time"}},"required":["value","target","sampleSize","source","windowStart","windowEnd"]},{"type":"null"}]},"tripsUsingNowPct":{"anyOf":[{"type":"object","properties":{"value":{"type":"number"},"target":{"anyOf":[{"type":"number"},{"type":"null"}]},"sampleSize":{"type":"integer","minimum":1},"source":{"type":"string"},"windowStart":{"type":"string","format":"date-time"},"windowEnd":{"type":"string","format":"date-time"}},"required":["value","target","sampleSize","source","windowStart","windowEnd"]},{"type":"null"}]}},"required":["errorsPer100Stops","costPerPlanSar","bookingExtractionAccuracy","tripsUsingNowPct"]},"alerts":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string"},"severity":{"enum":["info","warning","danger"]},"text":{"type":"string"},"source":{"type":"string"},"checkedAt":{"type":"string","format":"date-time"}},"required":["kind","severity","text","source","checkedAt"]}},"qualityAudit":{"anyOf":[{"type":"null"},{"type":"object","required":["auditedStops","completeStops","incompleteStops","affectedCompleteStops","errorsByCategory","unknownByCategory","rootCauses"],"properties":{"auditedStops":{"type":"integer","minimum":0},"completeStops":{"type":"integer","minimum":0},"incompleteStops":{"type":"integer","minimum":0},"affectedCompleteStops":{"type":"integer","minimum":0},"errorsByCategory":{"type":"object","required":["closed","wrong_hours","impossible_transfer","nonexistent_place"],"properties":{"closed":{"type":"integer","minimum":0},"wrong_hours":{"type":"integer","minimum":0},"impossible_transfer":{"type":"integer","minimum":0},"nonexistent_place":{"type":"integer","minimum":0}}},"unknownByCategory":{"type":"object","required":["closed","wrong_hours","impossible_transfer","nonexistent_place"],"properties":{"closed":{"type":"integer","minimum":0},"wrong_hours":{"type":"integer","minimum":0},"impossible_transfer":{"type":"integer","minimum":0},"nonexistent_place":{"type":"integer","minimum":0}}},"rootCauses":{"type":"object","required":["source_missing","source_unreachable","source_stale","extraction_failed","identity_mismatch","planning_conflict","provider_failure","other","undetermined"],"properties":{"source_missing":{"type":"integer","minimum":0},"source_unreachable":{"type":"integer","minimum":0},"source_stale":{"type":"integer","minimum":0},"extraction_failed":{"type":"integer","minimum":0},"identity_mismatch":{"type":"integer","minimum":0},"planning_conflict":{"type":"integer","minimum":0},"provider_failure":{"type":"integer","minimum":0},"other":{"type":"integer","minimum":0},"undetermined":{"type":"integer","minimum":0}}}}}]}},"required":["range","generatedAt","metrics","alerts","qualityAudit"]}
     # Current response schemas: JSON flow style is valid YAML 1.2 / OpenAPI 3.1.
     ScheduleIssue: {"type":"object","required":["code"],"properties":{"day":{"type":"string"},"dayId":{"type":"string"},"code":{"type":"string"},"message":{"type":"string"},"blocking":{"type":"boolean"},"activityId":{"type":"string"},"transitionId":{"type":"string"},"arrival":{"type":"integer","minimum":0,"maximum":1440},"deadline":{"type":"integer","minimum":0,"maximum":1440},"stopId":{"type":"string","description":"المحطة المعنية في RouteReviewTemplate (مثل ROUTE_SAVED_PLACE_OBSOLETE: معرّف محفوظ لم يعد صالحًا وأُزيل؛ يحددها المسافر من جديد)."}}}
@@ -3900,3 +3959,5 @@ components:
     TripGaps: {"type":"object","required":["tripId","checkedAt","items"],"properties":{"tripId":{"type":"string"},"checkedAt":{"type":"string","format":"date-time"},"items":{"type":"array","items":{"$ref":"#/components/schemas/TripGap"}}},"additionalProperties":false}
     TripGap: {"type":"object","required":["id","kind","dayIds","detail","options"],"properties":{"id":{"type":"string"},"kind":{"enum":["lodging_missing","arrival_missing","departure_missing","night_without_lodging"]},"dayIds":{"type":"array","items":{"type":"string"}},"detail":{"type":"string","maxLength":280},"options":{"type":"array","maxItems":6,"items":{"$ref":"#/components/schemas/GapOption"}}},"additionalProperties":false}
     GapOption: {"type":"object","required":["id","kind","title","detail","url","price","driveMinutes","distanceKm","source","retrievedAt"],"properties":{"id":{"type":"string"},"kind":{"enum":["hotel","flight","drive"]},"title":{"type":"string","maxLength":200},"detail":{"type":"string","maxLength":280},"url":{"anyOf":[{"type":"string","format":"uri"},{"type":"null"}],"description":"صفحة المزوّد أو الشريك؛ لا حجز داخل التطبيق."},"price":{"anyOf":[{"type":"object","required":["amount","currency"],"properties":{"amount":{"type":"number","minimum":0},"currency":{"type":"string","pattern":"^[A-Z]{3}$"}}},{"type":"null"}]},"driveMinutes":{"anyOf":[{"type":"integer","minimum":0},{"type":"null"}]},"distanceKm":{"anyOf":[{"type":"number","minimum":0},{"type":"null"}]},"source":{"type":"string","maxLength":120},"retrievedAt":{"type":"string","format":"date-time"}},"additionalProperties":false}
+    BookingReview: {"type":"object","required":["item","reviewToken","boundTripId","trips"],"additionalProperties":false,"properties":{"item":{"type":"object","required":["id","kind","summary","status","extracted"],"properties":{"id":{"type":"string"},"kind":{"enum":["lodging","flight"]},"summary":{"type":"string"},"status":{"const":"pending_link"},"extracted":{"$ref":"#/components/schemas/ExtractedBooking"},"reportedState":{"type":"string"}}},"reviewToken":{"type":"string","pattern":"^[a-f0-9]{64}$"},"boundTripId":{"anyOf":[{"type":"string"},{"type":"null"}]},"trips":{"type":"array","maxItems":20,"items":{"type":"object","required":["id","destination","startDate","endDate","revision"],"additionalProperties":false,"properties":{"id":{"type":"string"},"destination":{"anyOf":[{"type":"string"},{"type":"null"}]},"startDate":{"type":"string","format":"date"},"endDate":{"type":"string","format":"date"},"revision":{"type":"integer","minimum":1}}}}}}
+    BookingReviewConfirm: {"type":"object","required":["tripId","baseRevision","reviewToken","confirm"],"additionalProperties":false,"properties":{"tripId":{"type":"string","minLength":1,"maxLength":200},"baseRevision":{"type":"integer","minimum":1},"reviewToken":{"type":"string","pattern":"^[a-f0-9]{64}$"},"confirm":{"const":true}}}

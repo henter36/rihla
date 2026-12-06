@@ -1,6 +1,7 @@
 // Smart booking mail parts (#184): arrivals on Trips, gaps in the program, connections in Account.
-import React from 'react';
-import {StyleSheet,View} from 'react-native';
+import React,{useState} from 'react';
+import {Pressable,StyleSheet,View} from 'react-native';
+import {Radio} from './PlaceSearch';
 import {Banner,Button,Card,SectionHeader,Txt} from './components';
 const {color:c,size}=require('./tokens.cjs');
 
@@ -38,7 +39,7 @@ export function Gaps({items,onOpenUrl}){
  </View>;
 }
 
-export function Received({view}){
+export function Received({view,onReview}){
  if(!view)return null;
  return <View style={s.gap}>
   <Txt weight="semibold">حجوزات وصلت</Txt>
@@ -46,8 +47,29 @@ export function Received({view}){
    <Txt>{x.text}</Txt>
    <Txt style={s.caption}>{x.status}</Txt>
    {x.warn&&<Banner text={x.warn}/>}
+   {x.reviewable&&onReview&&<Button variant="outline" title="راجعه واربطه برحلة" onPress={()=>onReview(x.id)}/>}
   </View>)}
   {view.more&&<Txt style={s.caption}>{view.more}</Txt>}
+ </View>;
+}
+
+export function BookingReviewPanel({view,busy,onConfirm,onClose}){
+ const [trip,setTrip]=useState(view.preselect),[ok,setOk]=useState(false);
+ return <View style={[s.gap,s.panel]}>
+  <Txt weight="bold" accessibilityRole="header" aria-level={2}>{view.title}</Txt>
+  {view.facts.map(x=><View key={x.label} style={s.line}><Txt style={s.muted}>{x.label}</Txt><Txt weight="semibold">{x.value}</Txt></View>)}
+  <Txt style={s.caption}>{view.method}</Txt>
+  {view.unverified&&<Txt style={s.caption}>{view.unverified}</Txt>}
+  {view.empty?<Banner text={view.empty}/>:<>
+   <Txt weight="semibold">اربطه برحلة</Txt>
+   <Radio label="الرحلة" options={view.trips} value={trip} onChange={setTrip}/>
+   <Pressable accessibilityRole="checkbox" accessibilityState={{checked:ok}} aria-checked={ok} onPress={()=>setOk(v=>!v)} style={[s.check,ok&&s.checkOn]}>
+    <Txt>{ok?'☑':'☐'} راجعتُ التفاصيل وهي مطابقة لحجزي</Txt>
+   </Pressable>
+   <Button title={busy?'جارٍ الربط…':'اربط الحجز'} disabled={busy||!ok||!trip} onPress={()=>onConfirm(trip)}/>
+  </>}
+  <Txt style={s.caption}>{view.note}</Txt>
+  <Button variant="quiet" title="ليس الآن" disabled={busy} onPress={onClose}/>
  </View>;
 }
 
@@ -67,7 +89,8 @@ export function MailConnections({items,busy,onConnect,onDisconnect}){
 }
 
 const s=StyleSheet.create({
- gap:{gap:8},
+ gap:{gap:8},panel:{padding:12,borderRadius:12,borderWidth:1,borderColor:c.primary},
+ check:{minHeight:44,padding:10,borderRadius:10,borderWidth:1,borderColor:c.border,justifyContent:'center'},checkOn:{borderColor:c.primary,backgroundColor:c.primarySoft},
  option:{gap:4,paddingTop:10,borderTopWidth:1,borderTopColor:c.border},
  line:{flexDirection:'row-reverse',justifyContent:'space-between',flexWrap:'wrap',gap:6},
  muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs+1},

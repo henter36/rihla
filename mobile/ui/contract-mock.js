@@ -59,6 +59,29 @@ function mailLink(mail,path){
  mail.inbox={...mail.inbox,connections:[...(mail.inbox.connections??[]).filter(x=>x.provider!==m[1]),c]};
  return clone(examples['/me/mail-connections/start']);
 }
+// «راجعه واربطه برحلة» (#220) in preview: trips that overlap the booking's dates.
+const REVIEW=/^\/me\/booking-inbox\/([^/]+)\/review$/;
+const TOKEN='a'.repeat(64);
+function bookingReview(mail,trips,path){
+ const m=REVIEW.exec(path);
+ if(!m)return undefined;
+ const item=mail.inbox.items.find(i=>i.id===decodeURIComponent(m[1]));
+ if(!item||item.status!=='pending_link'||!item.extracted||item.reportedState==='reported_cancelled')throw fail(409,'غير مؤهل للمراجعة');
+ const e=item.extracted,end=e.endDate??e.startDate;
+ const fit=trips.trips.filter(t=>t.startDate&&t.endDate&&e.startDate<=t.endDate&&end>=t.startDate).map(t=>({id:t.id,destination:t.destination,startDate:t.startDate,endDate:t.endDate,revision:2}));
+ return {item:clone(item),reviewToken:TOKEN,boundTripId:null,trips:fit};
+}
+function bookingConfirm(mail,path,body){
+ const m=REVIEW.exec(path);
+ if(!m)return undefined;
+ if(body?.reviewToken!==TOKEN||body.confirm!==true||body.baseRevision!==2)throw fail(409,'تغيّر الحجز أو الرحلة');
+ const id=decodeURIComponent(m[1]);
+ const item=mail.inbox.items.find(i=>i.id===id);
+ if(!item)throw fail(404,'غير موجود');
+ const out={...item,status:'linked',tripSuggestion:null,review:{state:'user_confirmed',tripId:body.tripId,reviewedAt:new Date().toISOString()}};
+ mail.inbox={...mail.inbox,items:mail.inbox.items.map(i=>i.id===id?out:i)};
+ return clone(out);
+}
 function mailUnlink(mail,path){
  const m=MAIL.exec(path);
  if(!m)return undefined;
@@ -176,6 +199,8 @@ export function createContractMock(){
     '/trips/trip-ist/model':()=>clone(edits.model),'/me/trips':()=>clone(trips),'/itineraries/request-id':()=>({requestId:uuid()}),
     '/trips/trip-ist/wishlist':()=>clone(wishlist)}[path];
    if(live)return live();
+   const br=bookingReview(mail,trips,path);
+   if(br!==undefined)return br;
    const ex=/^\/me\/privacy\/requests\/([^/]+)\/export$/.exec(path);
    if(ex){
     const r=privacy.requests.find(x=>x.id===decodeURIComponent(ex[1])&&x.kind==='export'&&x.status==='completed');
@@ -192,8 +217,8 @@ export function createContractMock(){
   },
   async post(path,body){
    if(path.startsWith('/me/privacy/'))return privacyPost(privacy,path,body);
-   const linked=mailLink(mail,path);
-   if(linked!==undefined)return linked;
+   const mailed=bookingConfirm(mail,path,body)??mailLink(mail,path);
+   if(mailed!==undefined)return mailed;
    const created=itineraryPost(gen,edits,trips,path,body);
    if(created!==undefined)return created;
    const edited=editPost(edits,path,body);

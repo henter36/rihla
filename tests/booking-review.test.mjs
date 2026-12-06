@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {openOwnedStore} from '../server/owned-store.mjs';
+import {openSessions} from '../server/account-sessions.mjs';
+import {ingestBookingMail} from '../server/booking-inbox.mjs';
+import {assertSchema} from './contract-response-check.mjs';
+const now=Date.parse('2027-01-01T08:00:00Z'),domain='mail.rihla.invalid';
+const hotel={'@context':'https://schema.org','@type':'LodgingReservation',reservationNumber:'SECRET',reservationStatus:'ReservationConfirmed',reservationFor:{'@type':'Hotel',name:'Hotel Sol',address:{addressLocality:'Madrid'}},checkinTime:'2027-01-15',checkoutTime:'2027-01-17'};
+const trip=id=>({id,revision:1,destination:'Madrid',routes:[],days:['2027-01-15','2027-01-16','2027-01-17','2027-01-18'].map((date,i)=>({id:'d'+i,date,zone:'Europe/Madrid',start:540,end:1140,startPlace:'Base',endPlace:'Base',mode:'walk',activities:[]}))});
+function setup(t){
+ const root=mkdtempSync(join(tmpdir(),'rihla-review-')),path=join(root,'db.sqlite');
+ const sessions=openSessions(path,{clock:()=>now});sessions.provision('A');sessions.provision('B');
+ const a=openOwnedStore(path,{ownerId:'A',clock:()=>now}),b=openOwnedStore(path,{ownerId:'B',clock:()=>now}),db=new DatabaseSync(path);
+ t.after(()=>{db.close();b.close();a.close();sessions.close();rmSync(root,{recursive:true,force:true})});
+ a.create(trip('a'));a.create(trip('a2'));b.create(trip('b'));
+ const alias=a.issueBookingMailAlias(null,domain);
+ function receive(overrides={},tripId=null){
+  const address=tripId?a.issueBookingMailAlias(tripId,domain).address:alias.address;
+  const html='<script type="application/ld+json">'+JSON.stringify({...hotel,...overrides})+'</script>';
+  ingestBookingMail(db,{recipient:address,deliveryId:'delivery-'+String(db.prepare('SELECT COUNT(*) AS n FROM owned_booking_mail_deliveries').get().n),channel:'forward',issuerKey:'synthetic',html},{domain,key:Buffer.alloc(32,8),clock:()=>now});
+  return a.listBookingInboxItems().find(i=>i.status==='pending_link');
+ }
+ return {a,b,db,receive};
+}
+const confirm=(review,tripId='a')=>({id:review.item.id,reviewToken:review.reviewToken,tripId,baseRevision:1,confirm:true});
+test('owner accepts a preview without mutating itinerary; approved nights cover the gap',t=>{
+ const f=setup(t),item=f.receive(),before=f.a.get('a'),review=f.a.readBookingReview(item.id);
+ assert.deepEqual(f.a.getTripGaps('a').items,[]);
+ const approved=f.a.confirmBookingReview(confirm(review));
+ assert.equal(approved.status,'linked');assert.deepEqual(approved.extracted,item.extracted);
+ assert.equal(approved.review.state,'user_confirmed');assert.equal(approved.reportedState,'reported_confirmed');
+ assert.deepEqual(f.a.get('a'),before);
+ assertSchema('BookingInbox',{address:null,status:'not_configured',verifiedSenders:0,items:f.a.listBookingInboxItems()});
+ assert.deepEqual(f.a.getTripGaps('a').items.map(x=>x.dayIds),[['d2']]);
+ assert.throws(()=>f.a.confirmBookingReview(confirm(review)),{code:'BOOKING_REVIEW_STALE'});
+ const receipt=f.a.generatePrivacyExport({kind:'export',confirm:true}),out=f.a.readPrivacyExport(receipt.id);
+ assert.equal(out.bookingInboxItems[0].review.tripId,'a');
+ assert.ok(!JSON.stringify(out.bookingInboxItems).includes('SECRET'));
+});
+test('stale review, wrong owner, wrong trip and missing explicit consent fail closed',t=>{
+ const f=setup(t),item=f.receive(),review=f.a.readBookingReview(item.id),input=confirm(review);
+ assert.throws(()=>f.b.readBookingReview(item.id),{status:404});
+ assert.throws(()=>f.b.confirmBookingReview(input),{status:404});
+ assert.throws(()=>f.a.confirmBookingReview({...input,tripId:'b'}),{status:404});
+ assert.throws(()=>f.a.confirmBookingReview({...input,confirm:false}),{status:400});
+ assert.throws(()=>f.a.confirmBookingReview({...input,reviewToken:'0'.repeat(64)}),{status:409});
+ assert.throws(()=>f.a.confirmBookingReview({...input,baseRevision:2}),{status:409});
+ assert.equal(f.a.listBookingInboxItems()[0].status,'pending_link');
+});
+test('trip-specific forwarding cannot link to another trip; cancellation cannot be confirmed as a booking',t=>{
+ const f=setup(t),item=f.receive({},'a'),review=f.a.readBookingReview(item.id);
+ assert.throws(()=>f.a.confirmBookingReview(confirm(review,'a2')),{status:409});
+ f.a.confirmBookingReview(confirm(review));
+ const cancelled=f.receive({reservationStatus:'ReservationCancelled'});
+ assert.throws(()=>f.a.readBookingReview(cancelled.id),{status:409});
+});
+test('model extracted dates need explicit review, and out-of-trip reservations fail',t=>{
+ const f=setup(t),item=f.receive(),review=f.a.readBookingReview(item.id);
+ const changed={...review.item,reportedState:'unknown',extracted:{...review.item.extracted,method:'model_extraction',unverifiedFields:['kind','startDate','endDate']}};
+ f.db.prepare('UPDATE owned_booking_inbox SET body=? WHERE id=?').run(JSON.stringify(changed),item.id);
+ assert.throws(()=>f.a.confirmBookingReview(confirm(review)),{status:409});
+ const current=f.a.readBookingReview(item.id);
+ const approved=f.a.confirmBookingReview(confirm(current));
+ assert.equal(approved.reportedState,'unknown');
+ assert.ok(approved.extracted.unverifiedFields.includes('startDate'));
+ assert.deepEqual(f.a.getTripGaps('a').items.map(x=>x.dayIds),[['d2']]);
+ const outside=f.receive({checkinTime:'2027-02-15',checkoutTime:'2027-02-17'});
+ assert.throws(()=>f.a.confirmBookingReview(confirm(f.a.readBookingReview(outside.id))),{status:409});
+});
