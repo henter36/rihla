@@ -37,6 +37,7 @@ function validatedRows(trip,affected,rows){
 }
 export function confirmedPlacesAccess(db,ownerId,{clock=Date.now}={}){
  const read=db.prepare('SELECT day_id,stop_id,date,zone,label,place_id,saved_at FROM owned_confirmed_places WHERE owner_id=? AND trip_id=? ORDER BY day_id,stop_id');
+ const removeStation=db.prepare('DELETE FROM owned_confirmed_places WHERE owner_id=? AND trip_id=? AND day_id=? AND stop_id=?');
  const removeDay=db.prepare('DELETE FROM owned_confirmed_places WHERE owner_id=? AND trip_id=? AND day_id=?');
  const forget=db.prepare('DELETE FROM owned_confirmed_places WHERE owner_id=? AND trip_id=? AND day_id=? AND stop_id=? AND place_id=? AND saved_at=? AND EXISTS (SELECT 1 FROM owned_trips WHERE owner_id=? AND id=? AND revision=?)');
  const insert=db.prepare('INSERT INTO owned_confirmed_places(owner_id,trip_id,day_id,stop_id,date,zone,label,place_id,saved_at) VALUES(?,?,?,?,?,?,?,?,?)');
@@ -44,6 +45,14 @@ export function confirmedPlacesAccess(db,ownerId,{clock=Date.now}={}){
   list(trip){
    const available=stations(trip);
    return read.all(ownerId,trip.id).filter(r=>matches(r,available.get(key(r.day_id,r.stop_id)))).map(r=>({dayId:r.day_id,stopId:r.stop_id,label:r.label,placeId:r.place_id,savedAt:new Date(r.saved_at).toISOString()}));
+  },
+  // Remove obsolete identities in the same transaction as every trip write.
+  // A rename followed by restoring the old label must not revive an ID.
+  prune(trip){
+   const available=stations(trip);
+   for(const row of read.all(ownerId,trip.id)){
+    if(!matches(row,available.get(key(row.day_id,row.stop_id)))){removeStation.run(ownerId,trip.id,row.day_id,row.stop_id)}
+   }
   },
   // A delayed rejection must not remove a newer approval or another station.
   forgetObsolete(tripId,revision,expected){

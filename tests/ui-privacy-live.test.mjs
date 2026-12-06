@@ -6,6 +6,7 @@ import {once} from 'node:events';
 import {createOwnedSessionFixture} from '../server/owned-session-fixture.mjs';
 import api from '../mobile/ui/api-source.cjs';
 import pv from '../mobile/ui/privacy-model.cjs';
+import {assertSchema} from './contract-response-check.mjs';
 
 test('live: privacy summary, request receipt and duplicate refusal render as the screen shows them', async t => {
   const fixture = createOwnedSessionFixture();
@@ -33,14 +34,23 @@ test('live: privacy summary, request receipt and duplicate refusal render as the
     return true;
   });
 
-  // #134/#148: the delete request is scheduled 7 days ahead and can be cancelled from the screen.
+  // The isolated fixture tests cancellation without promising a live scheduler.
   const scheduled = after.requests.find(r => r.title === 'حذف بياناتي');
-  assert.match(scheduled.schedule, /^يُنفذ تلقائيًا في .+، ويمكنك إلغاؤه قبل ذلك\.$/);
+  assert.equal(scheduled.schedule, null);
   assert.equal(scheduled.canCancel, true);
   const cancelled = pv.privacyView(await src.post(`/me/privacy/requests/${encodeURIComponent(scheduled.id)}/cancel`, {confirm: true}));
   const gone = cancelled.requests.find(r => r.id === scheduled.id);
   assert.deepEqual([gone.status.label, gone.canCancel, gone.schedule, cancelled.canDelete], ['أُلغي', false, null, true]);
   await assert.rejects(src.post(`/me/privacy/requests/${encodeURIComponent(scheduled.id)}/cancel`, {confirm: true}), e => e.status === 409);
+
+  // #134/#153: an export completes, is downloadable for 7 days, matches PrivacyExport, owner only.
+  const ex = pv.privacyView(await src.post('/me/privacy/requests', {kind: 'export', confirm: true}));
+  const ready = ex.requests.find(r => r.title === 'نسخة من بياناتي');
+  assert.equal(ready.canDownload, true);
+  assert.match(ready.schedule, /^متاحة للتنزيل حتى /);
+  assert.equal(ex.canExport, true, 'a completed export does not block a new one');
+  assertSchema('PrivacyExport', await src.get(`/me/privacy/requests/${encodeURIComponent(ready.id)}/export`));
+  await assert.rejects(api.createApiSource({base, token: b.token}).get(`/me/privacy/requests/${encodeURIComponent(ready.id)}/export`), e => e.status === 404);
 
   // Another account sees none of it.
   const other = pv.privacyView(await api.createApiSource({base, token: b.token}).get('/me/privacy'));

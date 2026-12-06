@@ -21,6 +21,8 @@ test('fixture erasure is deadline-bound, atomic on failure, retryable, owner-iso
  sessions.provision('owner_A');sessions.provision('owner_B');
  const a=openOwnedStore(path,{ownerId:'owner_A',clock:()=>now}),b=openOwnedStore(path,{ownerId:'owner_B',clock:()=>now});close.push(a,b);
  a.create(trip('trip-A'));b.create(trip('trip-B'));
+ const listA=a.addWishlistItem('trip-A',{baseRevision:0,item:{title:'Private garden A',place:'Park A'}});
+ const listB=b.addWishlistItem('trip-B',{baseRevision:0,item:{title:'Private garden B',place:'Park B'}});
  a.replacePreferences({...a.getPreferences(),interests:['nature']});
  a.putProposal('proposal',a.get('trip-A'),{baseRevision:1,next:a.get('trip-A')});
  a.rememberSources('City',[{url:'https://example.test/a',title:'source'}],'2027-01-01');
@@ -42,6 +44,9 @@ test('fixture erasure is deadline-bound, atomic on failure, retryable, owner-iso
  assert.equal(a.listPrivacyRequests().find(x=>x.id===deletion.id).status,'in_progress');
  assert.ok(a.get('trip-A'));assert.ok(a.getProposal('proposal','trip-A'));
  assert.equal(a.getPreferences().interests[0],'nature');
+ assert.deepEqual(a.readWishlist('trip-A'),listA);
+ assert.deepEqual(b.readWishlist('trip-B'),listB);
+ assert.throws(()=>a.addWishlistItem('trip-A',{baseRevision:1,item:{title:'Late item',place:'Park'}}),/PRIVACY_ACCOUNT_NOT_LIVE/);
  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM privacy_erasure_receipts').get().n,0);
  assert.equal(sessions.resolve(tokenA),null);
  assert.ok(sessions.resolve(tokenB));
@@ -54,6 +59,8 @@ test('fixture erasure is deadline-bound, atomic on failure, retryable, owner-iso
  assert.equal(sessions.resolve(tokenA),null);assert.ok(sessions.resolve(tokenB));
  assert.throws(()=>sessions.issue('owner_A'),{code:'SESSION_ACCOUNT_DISABLED'});
  assert.ok(b.get('trip-B'));
+ assert.deepEqual(b.readWishlist('trip-B'),listB);
+ assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM owned_wishlists WHERE owner_id=?').get('owner_A').n,0);
  const audit=raw.prepare('SELECT * FROM privacy_erasure_receipts ORDER BY kind').all();
  assert.equal(audit.length,2);
  const deleted=audit.find(x=>x.id===deletion.id);

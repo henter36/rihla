@@ -1,9 +1,9 @@
 // Traveler shell: three fixed destinations (رحلاتي · الآن · حسابي) — spec §5.
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
-import {ActivityIndicator,Platform,SafeAreaView,StyleSheet,View} from 'react-native';
+import {ActivityIndicator,Linking,Platform,SafeAreaView,StyleSheet,View} from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import {useFonts,IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold} from '@expo-google-fonts/ibm-plex-sans-arabic';
-import {AssistantFab,Banner,Button,TabBar,Txt} from './components';
+import {Banner,Button,TabBar,Txt} from './components';
 import TripsScreen from './screens/TripsScreen';
 import NowScreen from './screens/NowScreen';
 import AccountScreen from './screens/AccountScreen';
@@ -27,6 +27,10 @@ const {localClock}=require('../trip-presentation.cjs');
 const albm=require('./album-model.cjs');
 
 const EDITS=new Set(['move','remove']);
+// Directions to the next activity by name in the maps app (a search, not a verified route).
+function openDirections(name){
+ Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(name)}`).catch(()=>{});
+}
 // Today is the destination's date (day.zone), not the device's.
 async function loadLate(source,trip,now){
  const model=await source.get(`/trips/${trip.id}/model`);
@@ -35,8 +39,9 @@ async function loadLate(source,trip,now){
  const template=await source.get(`/trips/${trip.id}/active-replan?dayId=${encodeURIComponent(day.id)}`);
  return {tripId:trip.id,title:trip.destination??'',template,day};
 }
-function NowArea({late,nowView,source,onLate,onGo,onDone,onCancel}){
- if(!late)return <NowScreen view={nowView} onGo={onGo} onLate={onLate}/>;
+function NowArea({late,nowView,source,onLate,onDone,onCancel}){
+ const next=nowView?.next;
+ if(!late)return <NowScreen view={nowView} onGo={next?()=>openDirections(next):null} onLate={onLate}/>;
  return <RunningLate template={late.template} day={late.day} locality={late.title} api={lateApi(source,late.tripId)} now={Date.now} onDone={onDone} onCancel={onCancel}/>;
 }
 function lateApi(source,tripId){
@@ -145,19 +150,23 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
  },[data,today]);
 
  const [placing,setPlacing]=useState(null);// {candidate,result,busy,error}
- const openPlacement=chosen=>{
+ const openPlacement=(chosen,wishItemId=null)=>{
   if(offline){setNote(om.BLOCKED);return}
   const candidate=chosen??sampleCandidate;
   if(!candidate){setNote('أضف المكان إلى قائمة الرغبات، ثم اختر «جد له وقتًا».');return}
   const body={baseRevision:program.model.revision,candidate};
   source.post(`/trips/${program.tripId}/placement-options`,body)
-   .then(result=>setPlacing({candidate,result,busy:false,error:null}))
+   .then(result=>setPlacing({candidate,result,busy:false,error:null,wishItemId}))
    .catch(e=>setNote(e.status===404||e.status===405?'اقتراح أفضل موعد غير متاح من الخادم بعد.':(e.message||'تعذر حساب المواعيد')));
  };
  const approvePlacement=optionId=>{
   setPlacing(p=>({...p,busy:true,error:null}));
   source.post(`/trips/${program.tripId}/placement-options/${optionId}/propose`,{baseRevision:program.model.revision})
-   .then(()=>{setPlacing(null);setNote('أُنشئ اقتراح تعديل؛ يظهر في برنامجك بعد اعتماده.')})
+   // The proposal is not saved yet: continue to its route review and approval (same flow as edits).
+   .then(proposal=>{
+    setEditFlow({kind:'place',activity:{title:placing.candidate.title,dayId:null},proposalId:proposal.id,wishItemId:placing.wishItemId});
+    setPlacing(null);
+   })
    .catch(e=>setPlacing(p=>({...p,busy:false,error:e.status===409?'تغيّر البرنامج منذ حساب الخيارات؛ أعد المحاولة.':'تعذر إنشاء الاقتراح.'})));
  };
  const updateWishlist=request=>{
@@ -174,7 +183,7 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
  const removeFromWishlist=itemId=>updateWishlist(()=>source.delete(`/trips/${program.tripId}/wishlist/${encodeURIComponent(itemId)}?baseRevision=${program.wishlist?.revision??0}`));
  const findTime=itemId=>{
   const item=program.wishlist?.items.find(i=>i.id===itemId);
-  if(item)openPlacement(wm.toCandidate(item));
+  if(item)openPlacement(wm.toCandidate(item),item.id);
  };
  const [editing,setEditing]=useState(null);// {editor,saving,error}
  // One save path for toggles and editors: full profile, CAS on revision (contract Preferences).
@@ -216,7 +225,9 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
   if(activity)setEditFlow({kind:a.id,activity});
  };
  const finishEdit=message=>{
+  const wishItemId=editFlow?.wishItemId;
   setEditFlow(null);
+  if(wishItemId)removeFromWishlist(wishItemId);
   source.get(`/trips/${program.tripId}/model`)
    .then(model=>{persist({models:{[program.tripId]:model}});setProgram(p=>p&&{...p,model,visit:null});setNote(message)})
    .catch(()=>setNote(message+' أعد فتح البرنامج لرؤية التغيير.'));
@@ -264,7 +275,7 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
    {dest==='trips'&&program&&placing&&<AddActivitySheet view={plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
      onApprove={approvePlacement} onCancel={()=>setPlacing(null)}
      onWishlist={program.wishlist&&!wm.contains(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>}
-   {dest==='trips'&&program&&editFlow&&<EditFlow kind={editFlow.kind} activity={editFlow.activity} model={program.model} locality={program.title} api={editApi(source,program.tripId)}
+   {dest==='trips'&&program&&editFlow&&<EditFlow kind={editFlow.kind} activity={editFlow.activity} model={program.model} locality={program.title} api={editApi(source,program.tripId)} proposalId={editFlow.proposalId}
      onDone={finishEdit} onCancel={()=>setEditFlow(null)}/>}
    {dest==='trips'&&program?.visit&&!placing&&!editFlow&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)}
      onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={onActivityAction} onError={setNote}/>}
@@ -272,15 +283,15 @@ export default function AppShell({source,today,name,onExit,sampleCandidate,offli
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={()=>openPlacement()}
      onAddOwn={addOwn}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}/>}
-   {dest==='trips'&&!program&&<TripsScreen view={views.trips} onOpenTrip={id=>openProgram(id)} onAction={a=>soon(a.cta??'الحجز')} onStart={()=>soon('بدء رحلة')} onOpenOther={()=>soon('فتح الرحلة')}/>}
-   {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onGo={()=>soon('الاتجاهات')} onDone={finishLate} onCancel={()=>setLate(null)}/>}
+   {dest==='trips'&&!program&&<TripsScreen view={views.trips} onOpenTrip={id=>openProgram(id)} onAction={null} onStart={null} onOpenOther={id=>openProgram(id)}/>}
+   {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}/>}
    {dest==='account'&&editing&&!privacy&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
      saving={editing.saving} error={editing.error} onSave={saveEditor} onCancel={()=>setEditing(null)}/>}
-   {dest==='account'&&privacy&&<PrivacyArea privacy={privacy} closePrivacy={closePrivacy} sendPrivacy={sendPrivacy} downloadExport={downloadExport}/>}
+   {dest==='account'&&privacy&&<PrivacyArea privacy={privacy} preview={!!source.preview} closePrivacy={closePrivacy} sendPrivacy={sendPrivacy} downloadExport={downloadExport}/>}
    {dest==='account'&&!editing&&!privacy&&<AccountScreen view={views.account} name={name} error={error} onToggle={toggle} onOpen={openEditor}
      offlineInfo={{available:!!store,optedIn,freshness:offline?om.freshness(offline.savedAt,Date.now()):null}} onOfflineToggle={setOfflineOptIn}
      onCopyAddress={a=>Clipboard.setStringAsync(a).then(()=>setNote('نُسخ العنوان')).catch(()=>setError('تعذر النسخ'))}/>}
-   {nav.showsAssistant(dest)&&!program?.visit&&!placing&&!late&&!privacy&&!editFlow&&<AssistantFab onPress={()=>soon('المساعد')}/>}
+   {/* Assistant button returns when the assistant exists; no button that only says «المرحلة التالية». */}
   </View>
   <TabBar active={dest} onSelect={d=>{setNote('');setDest(d)}} badge={phase==='during'?null:views.trips.badge} live={nav.isLive(phase)}/>
  </SafeAreaView>;

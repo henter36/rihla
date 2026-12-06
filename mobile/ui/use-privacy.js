@@ -42,9 +42,9 @@ export function usePrivacy({source,offline,setNote}){
 }
 
 const enc=encodeURIComponent;
-export function PrivacyArea({privacy,closePrivacy,sendPrivacy,downloadExport}){
+export function PrivacyArea({privacy,preview,closePrivacy,sendPrivacy,downloadExport}){
  const view=privacy.loading?pv.LOADING:pv.privacyView(privacy.summary);
- return <PrivacyScreen view={view} busy={privacy.busy} error={privacy.error} onBack={closePrivacy}
+ return <PrivacyScreen view={view} busy={privacy.busy} error={privacy.error} preview={preview} onBack={closePrivacy}
   onRevoke={(id,done)=>sendPrivacy(`/me/privacy/integrations/${enc(id)}/revoke`,{},done)}
   onRequest={(kind,done)=>sendPrivacy('/me/privacy/requests',{kind},done)}
   onCancelRequest={(id,done)=>sendPrivacy(`/me/privacy/requests/${enc(id)}/cancel`,{},done)}

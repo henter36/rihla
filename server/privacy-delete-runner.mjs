@@ -6,7 +6,7 @@ import {createHmac} from 'node:crypto';
 import {PRIVACY_GRACE_MS} from './privacy-requests.mjs';
 import {purgeExpiredPrivacyExports} from './privacy-exports.mjs';
 const fail=code=>Object.assign(Error(code),{code});
-const ownedTables=['owned_privacy_exports','owned_confirmed_places','owned_proposals','owned_trips','owned_preferences','owned_attempts','owned_sources','owned_privacy_requests'];
+const ownedTables=['owned_privacy_exports','owned_confirmed_places','owned_wishlists','owned_proposals','owned_trips','owned_preferences','owned_attempts','owned_sources','owned_privacy_requests'];
 const expectedTables=new Set([...ownedTables,'session_accounts','account_sessions','privacy_erasure_receipts']);
 const MAX_TIME=8640000000000000;
 function verifySchema(db){
