@@ -38,7 +38,7 @@ export function purgeExpiredPrivacyExports(db,at){
  if(!Number.isSafeInteger(at)||at<0){throw fail('PRIVACY_CLOCK_INVALID',500)}
  return db.prepare('DELETE FROM owned_privacy_exports WHERE expires_at<=?').run(at).changes;
 }
-export function privacyExportsAccess(db,ownerId,{clock,requests,snapshot}){
+export function privacyExportsAccess(db,ownerId,{clock,requests,snapshot,readBookingMessages}){
  const complete=db.prepare("UPDATE owned_privacy_requests SET status='completed',updated_at=? WHERE owner_id=? AND id=? AND kind='export' AND status='received' AND created_at<=?");
  const read=db.prepare("SELECT status,kind,updated_at FROM owned_privacy_requests WHERE owner_id=? AND id=?");
  const insert=db.prepare('INSERT INTO owned_privacy_exports(request_id,owner_id,expires_at,body) VALUES(?,?,?,?)');
@@ -53,7 +53,7 @@ export function privacyExportsAccess(db,ownerId,{clock,requests,snapshot}){
     if(complete.run(at,ownerId,receipt.id,at).changes!==1){throw fail('PRIVACY_EXPORT_CONFLICT',409)}
     const data=snapshot(),history=requests.listPrivacyRequests();
     // Account creation time is not recorded by the current synthetic registry.
-    const body=JSON.stringify({version:1,generatedAt:new Date(at).toISOString(),scope:'traveler_account',account:{id:ownerId,createdAt:null},trips:data.trips.map(record=>{const wishlist=data.wishlists?.find(list=>list.tripId===record.trip.id);return {...exportTrip(record),...(wishlist?{wishlist}:{})}}),preferences:data.preferences,confirmedPlaces:data.confirmedPlaces.map(row=>pick(row,['tripId','dayId','stopId','placeId','savedAt'])),privacyRequests:history,...(data.mailAliases?.length?{mailAliases:data.mailAliases}:{}),...(data.inboxItems?.length?{bookingInboxItems:data.inboxItems}:{}),...(data.bookingRequestItems?.length?{bookingRequests:data.bookingRequestItems}:{}),...(data.bookingReplyReviewItems?.length?{bookingReplyReviews:data.bookingReplyReviewItems}:{})});
+    const body=JSON.stringify({version:1,generatedAt:new Date(at).toISOString(),scope:'traveler_account',account:{id:ownerId,createdAt:null},trips:data.trips.map(record=>{const wishlist=data.wishlists?.find(list=>list.tripId===record.trip.id);return {...exportTrip(record),...(wishlist?{wishlist}:{})}}),preferences:data.preferences,confirmedPlaces:data.confirmedPlaces.map(row=>pick(row,['tripId','dayId','stopId','placeId','savedAt'])),privacyRequests:history,...(data.mailAliases?.length?{mailAliases:data.mailAliases}:{}),...(data.inboxItems?.length?{bookingInboxItems:data.inboxItems}:{}),...(data.bookingRequestItems?.length?{bookingRequests:data.bookingRequestItems}:{}),...(data.bookingReplyReviewItems?.length?{bookingReplyReviews:data.bookingReplyReviewItems}:{}),...(data.bookingMessageIds?.length?{bookingMessageIds:data.bookingMessageIds}:{})});
     if(Buffer.byteLength(body)>MAX_BYTES){throw fail('PRIVACY_EXPORT_TOO_LARGE',413)}
     removeExpired.run(ownerId,at);
     insert.run(receipt.id,ownerId,at+PRIVACY_GRACE_MS,body);
@@ -70,7 +70,15 @@ export function privacyExportsAccess(db,ownerId,{clock,requests,snapshot}){
    if(at>=row.updated_at+PRIVACY_GRACE_MS){throw fail('PRIVACY_EXPORT_EXPIRED',410)}
    const stored=payload.get(ownerId,id);
    if(!stored||stored.expires_at!==row.updated_at+PRIVACY_GRACE_MS){throw fail('PRIVACY_EXPORT_NOT_FOUND',404)}
-   return JSON.parse(stored.body);
+   const result=JSON.parse(stored.body);
+   if(Object.hasOwn(result,'bookingMessageIds')){
+    if(typeof readBookingMessages!=='function'){throw fail('BOOKING_MESSAGE_CRYPTO_REQUIRED',503)}
+    const messages=readBookingMessages(result.bookingMessageIds,at);
+    delete result.bookingMessageIds;
+    result.bookingMessages=messages;
+   }
+   if(Buffer.byteLength(JSON.stringify(result))>MAX_BYTES){throw fail('PRIVACY_EXPORT_TOO_LARGE',413)}
+   return result;
   }
  });
 }

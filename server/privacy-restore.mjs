@@ -6,6 +6,7 @@ import {statSync} from 'node:fs';
 import {openErasureJournal,accountFingerprint} from './privacy-erasure-journal.mjs';
 import {purgeExpiredPrivacyExports} from './privacy-exports.mjs';
 import {initializeBookingMailAliases} from './booking-mail-aliases.mjs';
+import {initializeBookingMessages,purgeExpiredBookingMessages} from './booking-message-store.mjs';
 import {initializeBookingReplyReviews,freezeRestoredBookingReplyReviews} from './booking-reply-review-store.mjs';
 import {initializeBookingRequests,freezeRestoredBookingRequests} from './booking-request-store.mjs';
 import {initializeBookingInbox} from './booking-inbox.mjs';
@@ -39,6 +40,7 @@ export function sanitizeFixtureBackup(stagedPath,{backupCreatedAt,now=Date.now()
    initializeBookingInbox(db);
    initializeBookingRequests(db);
    initializeBookingReplyReviews(db);
+   initializeBookingMessages(db);
    verifyFixtureErasureSchema(db);
    const integrity=db.prepare('PRAGMA integrity_check').all();
    if(integrity.length!==1||Object.values(integrity[0])[0]!=='ok'){throw fail('PRIVACY_BACKUP_INTEGRITY_FAILED')}
@@ -56,6 +58,7 @@ export function sanitizeFixtureBackup(stagedPath,{backupCreatedAt,now=Date.now()
    freezeRestoredBookingRequests(db);
    freezeRestoredBookingReplyReviews(db);
    purgeExpiredPrivacyExports(db,now);
+   purgeExpiredBookingMessages(db,now);
    if(db.prepare('PRAGMA foreign_key_check').get()){throw fail('PRIVACY_BACKUP_INTEGRITY_FAILED')}
    return {removedAccounts:removed,revokedSessions};
   });
