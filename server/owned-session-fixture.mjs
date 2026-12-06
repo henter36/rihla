@@ -51,7 +51,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
    deletion=openFixtureDeletionRunner(dbPath,{clock:privacyClock,key,journalPath,createJournal:true});
    if(maintenance?.backupEveryMs!==undefined){backups=openFixtureBackups(join(root,'backups'),{livePath:dbPath,journalPath,key,clock:privacyClock})}
   }finally{key.fill(0)}
-  if(maintenance!==null){scheduled=startFixturePrivacyMaintenance({runner:deletion,backups,clock:privacyClock,...maintenance})}
+  if(maintenance!==null){scheduled=startFixturePrivacyMaintenance({...maintenance,runner:deletion,backups,clock:privacyClock})}
   const server=http.createServer((req,res)=>{
    try{
     if(closed)return reply(res,503,'FIXTURE_CLOSED');

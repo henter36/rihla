@@ -9,7 +9,8 @@ export function startFixturePrivacyMaintenance({runner,backups,clock=Date.now,in
  let stopped=false,lastBackup=null,lastRun=null;
  function tick(){
   if(stopped){return}
-  const now=clock();
+  let now;
+  try{now=clock()}catch{now=null}
   if(!Number.isSafeInteger(now)||now<0||lastRun&&now<lastRun.at){lastRun={at:lastRun?.at??null,ok:false,completed:0,failed:0,backupCreated:false,backupsPruned:0};return}
   const result={at:now,ok:true,completed:0,failed:0,backupCreated:false,backupsPruned:0};
   try{
