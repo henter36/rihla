@@ -128,9 +128,23 @@ function template(next, tripId, saved = {}, affected = null) {
   };
 }
 
+const previewId = label => 'preview-' + encodeURIComponent(label).replaceAll('%', '').slice(0, 60);
+
+// A real trip reaches editing already approved, so its stops carry saved place IDs (#138/#163).
+// The preview starts the same way: every existing stop is «مؤكد سابقًا»; only new stops ask.
+function seedSaved(model, at = '2026-12-01T09:00:00.000Z') {
+  const out = {};
+  for (const d of model.days) {
+    out[`${d.id}|$start`] = {placeId: previewId(d.startPlace), at};
+    out[`${d.id}|$end`] = {placeId: previewId(d.endPlace), at};
+    for (const i of d.items.filter(isStop)) out[`${d.id}|${i.id}`] = {placeId: previewId(i.place), at};
+  }
+  return out;
+}
+
 function places(query, now = new Date()) {
   const label = String(query?.query ?? '').split(' — ')[0].trim();
-  return {status: 'place_candidates', source: 'Google Maps', retrievedAt: now.toISOString(), places: [{placeId: 'preview-' + encodeURIComponent(label).replaceAll('%', '').slice(0, 60), name: `${label} (مثال للمعاينة)`, address: 'عنوان تجريبي — ليس مكانًا حقيقيًا', mapUrl: null}], note: 'نتائج مرشحة؛ يلزم اختيار الموقع المطابق.'};
+  return {status: 'place_candidates', source: 'Google Maps', retrievedAt: now.toISOString(), places: [{placeId: previewId(label), name: `${label} (مثال للمعاينة)`, address: 'عنوان تجريبي — ليس مكانًا حقيقيًا', mapUrl: null}], note: 'نتائج مرشحة؛ يلزم اختيار الموقع المطابق.'};
 }
 
 function review(selection, tpl) {
@@ -173,4 +187,4 @@ function placementOptions(model, candidate) {
     infeasible: options.length ? null : {code: 'NO_FREE_GAP', text: `لا وقت فارغ يتسع ${duration} دقيقة في أيام الرحلة`}};
 }
 
-module.exports = {preview, apply, template, places, review, remember, placementOptions, NOTE};
+module.exports = {preview, apply, template, places, review, remember, placementOptions, NOTE, seedSaved};

@@ -150,7 +150,19 @@ function routeView(template, selection, chosen, model = null) {
     })),
   }));
   const confirmed = selection.days.every(d => d.stops.every(s => s.confirmed && s.placeId));
-  return {days, ready: confirmed, missing: selection.days.reduce((n, d) => n + d.stops.filter(s => !(s.confirmed && s.placeId)).length, 0)};
+  const missing = selection.days.reduce((n, d) => n + d.stops.filter(s => !(s.confirmed && s.placeId)).length, 0);
+  for (const d of days) d.modeSummary = modeSummary(d.legs);
+  return {days, ready: confirmed, missing, hint: missing
+    ? `حدد مكان ${missing === 1 ? 'المحطة الجديدة' : `${missing} محطات`} فقط؛ المحطات المؤكدة من قبل محفوظة.`
+    : 'كل المحطات مؤكدة من قبل. راجع الانتقالات ثم اعتمد.'};
+}
+
+function modeSummary(legs) {
+  const n = {walk: 0, transit: 0};
+  for (const l of legs) n[l.mode] = (n[l.mode] ?? 0) + 1;
+  if (!n.transit) return `مشي (${n.walk})`;
+  if (!n.walk) return `نقل عام (${n.transit})`;
+  return `مشي ${n.walk} · نقل عام ${n.transit}`;
 }
 
 // One explicit tap for every unconfirmed stop that carries the label of a place the traveler

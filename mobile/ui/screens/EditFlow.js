@@ -54,31 +54,53 @@ function Impact({view,onAlternative}){
  </Card>;
 }
 
+function StopRow({st,open,locality,search,onOpen,onPick}){
+ return <View style={s.stop}>
+  <View style={s.line}>
+   <View style={{flex:1}}><Txt weight="semibold">{st.label}</Txt>{st.role&&<Txt style={s.caption}>{st.role}</Txt>}</View>
+   {st.chosen&&<Txt style={{color:c.primary,fontSize:size.sm}}>✓ {st.chosen}</Txt>}
+   {st.saved&&open!==st.key&&<Button variant="quiet" title="غيّر" accessibilityHint={`يغيّر المكان المؤكد سابقًا لـ${st.label}`} onPress={()=>onOpen(st.key)}/>}
+   {!st.chosen&&open!==st.key&&<Button variant="outline" title="حدد المكان" onPress={()=>onOpen(st.key)}/>}
+  </View>
+  {st.note&&<Txt style={s.caption}>{st.note}</Txt>}
+  {!st.chosen&&st.reuse&&open!==st.key&&<Button variant="quiet" title={`نفس المكان: ${st.reuse.name}`} onPress={()=>onPick(st,{placeId:st.reuse.placeId,confirmed:true},st.reuse.name)}/>}
+  {open===st.key&&<StopSearch label={st.label} locality={locality} search={search} onPick={(p,name)=>onPick(st,p,name)}/>}
+ </View>;
+}
+
+function Toggle({shown,text,onPress}){
+ return <Pressable accessibilityRole="button" accessibilityState={{expanded:shown}} onPress={onPress} style={s.toggle}>
+  <Txt style={{color:c.primary,fontSize:size.sm}}>{text}{shown?' · إخفاء':' · عرض'}</Txt>
+ </Pressable>;
+}
+
+// Only stops that still need a place are open; confirmed ones and transport modes are folded
+// (defaults kept) so a small edit is not a review of the whole day.
+function DayRoute({d,open,locality,search,onOpen,onPick,onMode}){
+ const [showDone,setShowDone]=useState(false),[showModes,setShowModes]=useState(false);
+ const row=st=><StopRow key={st.key} st={st} open={open} locality={locality} search={search} onOpen={onOpen} onPick={onPick}/>;
+ const pending=d.stops.filter(st=>!st.chosen||open===st.key),done=d.stops.filter(st=>st.chosen&&open!==st.key);
+ return <Card style={s.gap}>
+  <Txt weight="bold" accessibilityRole="header" aria-level={2}>{d.title}</Txt>
+  {pending.map(row)}
+  {done.length>0&&<Toggle shown={showDone} text={`✓ ${done.length} محطات مؤكدة`} onPress={()=>setShowDone(v=>!v)}/>}
+  {showDone&&done.map(row)}
+  {d.legs.length>0&&<Toggle shown={showModes} text={`الانتقالات: ${d.modeSummary}`} onPress={()=>setShowModes(v=>!v)}/>}
+  {showModes&&d.legs.map(l=><View key={`${l.day}:${l.index}`} style={s.leg}>
+   <Txt>{l.text}</Txt><Txt style={s.caption}>{l.window}</Txt>
+   <Radio label={`وسيلة ${l.text}`} options={[{value:'walk',label:em.MODE.walk},{value:'transit',label:em.MODE.transit}]} value={l.mode} onChange={m=>onMode(l,m)}/>
+  </View>)}
+ </Card>;
+}
+
 function RouteStep({view,locality,search,open,onOpen,onPick,onMode,groups,onApplyGroup}){
  return <View style={s.gap}>
-  <Banner tone="info" text="أكّد مكان كل محطة باختياره من نتائج البحث، واختر وسيلة كل انتقال. لا نطابق الأماكن بالاسم تلقائيًا."/>
+  <Banner tone="info" text={view.hint}/>
   {groups.map(g=><Card key={g.label} style={s.gap}>
    <Txt>{`هل «${g.name}» هو «${g.label}» في كل الأيام؟`}</Txt>
    <Button title={`طبّق: ${g.text}`} onPress={()=>onApplyGroup(g)}/>
   </Card>)}
-  {view.days.map(d=><Card key={d.dayId} style={s.gap}>
-   <Txt weight="bold" accessibilityRole="header" aria-level={2}>{d.title}</Txt>
-   {d.stops.map(st=><View key={st.key} style={s.stop}>
-    <View style={s.line}>
-     <View style={{flex:1}}><Txt weight="semibold">{st.label}</Txt>{st.role&&<Txt style={s.caption}>{st.role}</Txt>}</View>
-     {st.chosen&&<Txt style={{color:c.primary,fontSize:size.sm}}>✓ {st.chosen}</Txt>}
-     {st.saved&&open!==st.key&&<Button variant="quiet" title="غيّر" accessibilityHint={`يغيّر المكان المؤكد سابقًا لـ${st.label}`} onPress={()=>onOpen(st.key)}/>}
-     {!st.chosen&&open!==st.key&&<Button variant="outline" title="حدد المكان" onPress={()=>onOpen(st.key)}/>}
-    </View>
-    {st.note&&<Txt style={s.caption}>{st.note}</Txt>}
-    {!st.chosen&&st.reuse&&open!==st.key&&<Button variant="quiet" title={`نفس المكان: ${st.reuse.name}`} onPress={()=>onPick(st,{placeId:st.reuse.placeId,confirmed:true},st.reuse.name)}/>}
-    {open===st.key&&<StopSearch label={st.label} locality={locality} search={search} onPick={(p,name)=>onPick(st,p,name)}/>}
-   </View>)}
-   {d.legs.map(l=><View key={`${l.day}:${l.index}`} style={s.leg}>
-    <Txt>{l.text}</Txt><Txt style={s.caption}>{l.window}</Txt>
-    <Radio label={`وسيلة ${l.text}`} options={[{value:'walk',label:em.MODE.walk},{value:'transit',label:em.MODE.transit}]} value={l.mode} onChange={m=>onMode(l,m)}/>
-   </View>)}
-  </Card>)}
+  {view.days.map(d=><DayRoute key={d.dayId} d={d} open={open} locality={locality} search={search} onOpen={onOpen} onPick={onPick} onMode={onMode}/>)}
  </View>;
 }
 
@@ -177,7 +199,7 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
 const s=StyleSheet.create({
  body:{padding:space.lg,gap:space.lg,paddingBottom:120},
  head:{gap:6},back:{alignSelf:'flex-end',paddingVertical:6,minHeight:44,justifyContent:'center'},
- gap:{gap:8},wrap:{flexDirection:'row-reverse',flexWrap:'wrap',gap:8},
+ gap:{gap:8},toggle:{minHeight:44,justifyContent:'center'},wrap:{flexDirection:'row-reverse',flexWrap:'wrap',gap:8},
  line:{flexDirection:'row-reverse',alignItems:'center',gap:8},
  stop:{gap:6,paddingVertical:6,borderBottomWidth:1,borderBottomColor:c.border},
  leg:{gap:4,paddingVertical:6},

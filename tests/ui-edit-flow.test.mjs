@@ -218,3 +218,29 @@ test('route and review titles use the trip day number when only later days are a
   assert.match(v.days[0].title, /^اليوم 2 · /);
   assert.match(em.routeView(t, em.routeSelection(t), {}).days[0].title, /^اليوم 1 · /);// legacy callers without a model
 });
+
+test('lighter review: an approved trip asks only for the new stop; modes summarised; hint counts what is missing', () => {
+  const model = JSON.parse(read('contracts/examples/current/trip-model.json'));
+  const saved = pe.seedSaved(model);
+  const day = model.days[1];
+  const add = pe.preview(model, {kind: 'add', baseRevision: model.revision, dayId: day.id, title: 'عرض', place: 'الساحة', duration: 30});
+  const next = pe.apply(model, add.change, add.add);
+  const t = pe.template(next, 'trip-ist', saved, [day.id]);
+  const v = em.routeView(t, em.routeSelection(t), {}, next);
+  const open = v.days[0].stops.filter(s => !s.chosen);
+  assert.deepEqual(open.map(s => s.label), ['الساحة']);
+  assert.equal(v.missing, 1);
+  assert.match(v.hint, /^حدد مكان المحطة الجديدة فقط/);
+  assert.match(v.days[0].modeSummary, /^مشي \(\d+\)$/);
+  const removeT = pe.template(model, 'trip-ist', saved, [day.id]);
+  const rv = em.routeView(removeT, em.routeSelection(removeT), {}, model);
+  assert.equal(rv.missing, 0);
+  assert.match(rv.hint, /كل المحطات مؤكدة من قبل/);
+});
+
+test('day screen has one add entry that opens the composer with place search; no fixed sample candidate', () => {
+  const day = read('mobile/ui/screens/DayScreen.js'), shell = read('mobile/ui/AppShell.js');
+  assert.ok(!day.includes('أو أضف نشاطًا تعرفه بنفسك'));
+  assert.ok(shell.includes('onAdd={addOwn}'));
+  assert.ok(!shell.includes('sampleCandidate') && !read('mobile/ui/contract-mock.js').includes('PREVIEW_CANDIDATE'));
+});
