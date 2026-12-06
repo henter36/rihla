@@ -75,6 +75,9 @@ export function openDispatchJournal(path,{key,create=false,excludePath}={}){
    const row=read.get(serviceFingerprint(secret,ownerId,terms));
    return row?{outcome:row.outcome,claimedAt:row.claimed_at}:null;
   },
+  attemptOutcome({ownerId,terms,attemptId}){
+   return checkAttempt.get(serviceFingerprint(secret,ownerId,terms),attemptFingerprint(secret,ownerId,attemptId))?.outcome??null;
+  },
   finish({ownerId,terms,attemptId,outcome}){
    if(!['sent','not_sent','unknown'].includes(outcome)){throw fail('DISPATCH_OUTCOME_INVALID')}
    const service=serviceFingerprint(secret,ownerId,terms),attempt=attemptFingerprint(secret,ownerId,attemptId);
