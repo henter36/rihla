@@ -61,7 +61,20 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff,route}={}){
   }catch(e){db.exec('ROLLBACK');throw e}
  }catch(e){db.close();throw e}
  const now=()=>{const n=clock();if(!time(n))throw fail('SUPPORT_CLOCK_INVALID');return n};
- const get=caseId=>db.prepare('SELECT * FROM support_cases WHERE id=?').get(caseId);
+ // In the unified session fixture, deleting/disabled travelers cannot
+ // be accessed even by a previously assigned support principal. The
+ // standalone staff fixture has no session registry and keeps its policy.
+ const guarded=()=>!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_accounts'").get();
+ const ownerLive=id=>!guarded()||db.prepare('SELECT enabled FROM session_accounts WHERE id=?').get(id)?.enabled===1;
+ const get=caseId=>{
+  const row=db.prepare('SELECT * FROM support_cases WHERE id=?').get(caseId);
+  return row&&ownerLive(row.owner_id)?row:null;
+ };
+ const auditIdentity=(principal,caseId,row)=>{
+  if(!guarded()){return [caseId,principal.id]}
+  const actor=role(principal,'traveler')&&!ownerLive(principal.id)?null:principal.id;
+  return [row?caseId:null,actor];
+ };
  const audit=(caseId,actorId,action,n)=>{
   db.prepare('INSERT INTO support_audit(case_id,actor_id,action,at) VALUES(?,?,?,?)').run(caseId,actorId,action,n);
  };
@@ -134,7 +147,7 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff,route}={}){
     const actor={id:principal.id,roles:activeStaff?['support']:[]};
     const writeAudit=e=>{
      db.prepare('INSERT INTO support_access_audit(case_id,actor_id,trip_id,action,outcome,reason,at) VALUES(?,?,?,?,?,?,?)')
-      .run(caseId,principal.id,e.tripId,purpose,e.outcome,e.reason,n);
+      .run(...auditIdentity(principal,caseId,r),e.tripId,purpose,e.outcome,e.reason,n);
      return true;
     };
     // Unknown case and wrong role are denied without loading trip content.
@@ -178,7 +191,7 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff,route}={}){
    if(!id(tripId)||!categories.has(category)||typeof allowProposal!=='boolean'||!Number.isSafeInteger(duration)||duration<=0||duration>SUPPORT_MAX_DURATION_MS)throw fail('SUPPORT_INPUT_INVALID');
    const n=now(),expires=n+duration;if(!time(expires))throw fail('SUPPORT_CLOCK_INVALID');
    return tx(()=>{
-    if(!db.prepare('SELECT 1 FROM owned_trips WHERE id=? AND owner_id=?').get(tripId,principal.id))throw fail('SUPPORT_TRIP_NOT_FOUND');
+    if(!ownerLive(principal.id)||!db.prepare('SELECT 1 FROM owned_trips WHERE id=? AND owner_id=?').get(tripId,principal.id))throw fail('SUPPORT_TRIP_NOT_FOUND');
     if(db.prepare("SELECT 1 FROM support_cases WHERE owner_id=? AND trip_id=? AND status IN ('pending','active') AND expires_at>?").get(principal.id,tripId,n))throw fail('SUPPORT_CASE_ALREADY_OPEN');
     const caseId=randomUUID();
     db.prepare("INSERT INTO support_cases VALUES(?,?,?,NULL,?,'normal','pending',?,?,?)").run(caseId,tripId,principal.id,category,n,expires,allowProposal?1:0);
@@ -210,7 +223,7 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff,route}={}){
     role(principal,'traveler')&&role(principal,'support')?db.prepare('SELECT * FROM support_cases WHERE owner_id=? OR staff_id=? ORDER BY issued_at DESC,id LIMIT 200').all(principal.id,principal.id):
     role(principal,'traveler')?db.prepare('SELECT * FROM support_cases WHERE owner_id=? ORDER BY issued_at DESC,id LIMIT 200').all(principal.id):
     role(principal,'support')?db.prepare('SELECT * FROM support_cases WHERE staff_id=? ORDER BY issued_at DESC,id LIMIT 200').all(principal.id):[];
-   return rows.map(r=>view(effective(r,n)));
+   return rows.filter(r=>ownerLive(r.owner_id)).map(r=>view(effective(r,n)));
   },
   end(principal,caseId,action){
    if(!id(caseId)||!['close','revoke'].includes(action))throw fail('SUPPORT_INPUT_INVALID');
@@ -246,7 +259,7 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff,route}={}){
     const r=effective(get(caseId),n);
     const writeAudit=e=>{
      db.prepare('INSERT INTO support_access_audit(case_id,actor_id,trip_id,action,outcome,reason,at) VALUES(?,?,?,?,?,?,?)')
-      .run(caseId,principal.id,e.tripId??null,'propose_schedule',e.outcome,e.reason,n);
+      .run(...auditIdentity(principal,caseId,r),e.tripId??null,'propose_schedule',e.outcome,e.reason,n);
      return true;
     };
     if(!r||!staffActive(principal)){
@@ -309,7 +322,7 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff,route}={}){
     const r=get(caseId);
     const permitted=liveCase(r,n)&&r.staff_id===principal.id&&staffActive(principal);
     db.prepare('INSERT INTO support_access_audit(case_id,actor_id,trip_id,action,outcome,reason,at) VALUES(?,?,?,?,?,?,?)')
-     .run(caseId,principal.id,r?.trip_id??null,'repair_progress',permitted?'allowed':'denied',permitted?'support_case':'case_or_role_invalid',n);
+     .run(...auditIdentity(principal,caseId,r),r?.trip_id??null,'repair_progress',permitted?'allowed':'denied',permitted?'support_case':'case_or_role_invalid',n);
     if(!permitted)return {denied:true};
     const rows=db.prepare('SELECT x.status,y.repair_id AS applied FROM support_repairs x LEFT JOIN support_repair_results y ON y.repair_id=x.id WHERE x.case_id=? AND x.staff_id=?').all(caseId,principal.id);
     const counts={pending:0,rejected:0,handed_off:0,applied:0};
@@ -375,6 +388,7 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff,route}={}){
    if(!id(caseId))return [];
    const r=get(caseId);
    const owner=r&&role(principal,'traveler')&&principal.id===r.owner_id;
+   if(guarded()&&!r){return []}
    if(!owner&&!role(principal,'support_audit'))return [];
    return db.prepare('SELECT actor_id AS actorId,action,outcome,reason,at FROM support_access_audit WHERE case_id=? AND (?=0 OR outcome=\'allowed\') ORDER BY seq DESC LIMIT 500').all(caseId,owner&&!role(principal,'support_audit')?1:0);
   },

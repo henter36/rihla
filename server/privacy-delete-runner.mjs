@@ -1,17 +1,18 @@
 // Explicit trusted maintenance for the synthetic, single-file session fixture.
-// Never call from a public request. Production backup/restore and support
-// schema erasure are not implemented by this runner.
+// Never call from a public request. Production deployment is not implemented.
 import {DatabaseSync} from 'node:sqlite';
 import {openErasureJournal,accountFingerprint} from './privacy-erasure-journal.mjs';
 import {PRIVACY_GRACE_MS} from './privacy-requests.mjs';
 import {purgeExpiredPrivacyExports} from './privacy-exports.mjs';
+import {SUPPORT_ERASURE_TABLES,supportErasurePresent,eraseSupportOwnerRows,supportErasureOwnerIds} from './privacy-support-erasure.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const ownedTables=['owned_privacy_exports','owned_confirmed_places','owned_wishlists','owned_proposals','owned_trips','owned_preferences','owned_attempts','owned_sources','owned_privacy_requests'];
 const expectedTables=new Set([...ownedTables,'session_accounts','account_sessions','privacy_erasure_receipts']);
 const MAX_TIME=8640000000000000;
 export function verifyFixtureErasureSchema(db){
  const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(row=>row.name);
- if(tables.some(name=>!expectedTables.has(name))||[...expectedTables].filter(x=>x!=='privacy_erasure_receipts').some(name=>!tables.includes(name))){throw fail('PRIVACY_ERASURE_SCHEMA_UNSUPPORTED')}
+ if(tables.some(name=>!expectedTables.has(name)&&!SUPPORT_ERASURE_TABLES.includes(name))||[...expectedTables].filter(x=>x!=='privacy_erasure_receipts').some(name=>!tables.includes(name))){throw fail('PRIVACY_ERASURE_SCHEMA_UNSUPPORTED')}
+ supportErasurePresent(db);
 }
 export function fixtureErasureTransaction(db,fn){
  db.exec('BEGIN IMMEDIATE');
@@ -72,13 +73,14 @@ function archive(db,row,requests,at,key){
  }
 }
 export function eraseFixtureOwnerRows(db,ownerId){
+ eraseSupportOwnerRows(db,ownerId);
  for(const table of ownedTables){db.prepare('DELETE FROM '+table+' WHERE owner_id=?').run(ownerId)}
  db.prepare('DELETE FROM account_sessions WHERE account_id=?').run(ownerId);
  db.prepare('DELETE FROM session_accounts WHERE id=?').run(ownerId);
 }
 export function fixtureOwnerIds(db){
  const query=[...ownedTables.map(table=>'SELECT owner_id AS id FROM '+table),'SELECT id FROM session_accounts','SELECT account_id AS id FROM account_sessions'].join(' UNION ');
- return db.prepare(query).all().map(row=>row.id);
+ return [...new Set([...db.prepare(query).all().map(row=>row.id),...supportErasureOwnerIds(db)])];
 }
 function erase(db,row,at,key){
  fixtureErasureTransaction(db,()=>{
