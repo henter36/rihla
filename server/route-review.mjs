@@ -1,7 +1,7 @@
 import {coordinates} from './routing-point.mjs';
 import {checkPlaceId} from './place-id-check.mjs';
 import {savedSelections,diagnoseObsoletePlace} from './obsolete-place-review.mjs';
-import {savedOvernightDependencies} from './overnight-boundary.mjs';
+import {savedOvernightDependencies,attachRequiredOvernightPlaces} from './overnight-boundary.mjs';
 // Short-lived server-side route review for one existing proposal.
 // Persist user-selected modes and the unchanged schedule, not Google estimates.
 import {createHash,randomUUID} from 'node:crypto';
@@ -70,6 +70,7 @@ export function routeReviewTemplate(current,proposal,saved=[]){
   return {dayId:d.id,date:d.date,zone:d.zone,stops,legs:edges.map(e=>({transitionId:e.id,from:e.fromItemId,to:e.toItemId,departure:e.earliestDeparture,deadline:e.arrivalDeadline,mode:modes.includes(d.mode)?d.mode:'walk'}))};
  });
  attachSavedPlaces(days,saved);
+ attachRequiredOvernightPlaces(current,days,saved);
  return {tripId:next.id,baseRevision:next.revision,fingerprint,days,canApprove:false};
 }
 function selectedDay(d,s){
@@ -160,7 +161,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
        status='provider_estimate_reviewed';
       }catch(error){
        const code=codeOf(error);
-       const obsolete=await diagnoseObsoletePlace({code,leg:e,reused,diagnostic,forget:forgetObsoleteConfirmedPlace,current,env,fetcher,remaining:ROUTE_REVIEW_LIMITS.requests-requests,isLive:()=>clock()<Math.min(firstDeparture,started+ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)});
+       const obsolete=await diagnoseObsoletePlace({code,leg:e,reused:[...reused,...boundary],diagnostic,forget:forgetObsoleteConfirmedPlace,current,env,fetcher,remaining:ROUTE_REVIEW_LIMITS.requests-requests,isLive:()=>clock()<Math.min(firstDeparture,started+ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)});
        requests+=obsolete.requests;
        if(obsolete.issues.length){
         for(const [id,ref] of refs){if(ref.tripId===current.id){refs.delete(id)}}
