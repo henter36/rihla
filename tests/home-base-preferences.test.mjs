@@ -29,7 +29,7 @@ test('owner preferences preserve home base on older-client replacement and clear
  assert.equal(a.getPreferences().homeBase,null);
  const saved=a.replacePreferences({...a.getPreferences(),homeBase});
  assert.equal(saved.revision,2);assert.deepEqual(b.getPreferences().homeBase,null);
- const {homeBase:omitted,...oldClient}=saved;
+ const oldClient={...saved};delete oldClient.homeBase;
  const updated=a.replacePreferences({...oldClient,pace:'relaxed'});
  assert.deepEqual(updated.homeBase,homeBase);
  assert.throws(()=>a.replacePreferences(oldClient),{code:'PREFERENCES_REVISION_CONFLICT'});
