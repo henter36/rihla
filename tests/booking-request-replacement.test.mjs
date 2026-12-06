@@ -4,8 +4,10 @@ import {join} from 'node:path';
 import {setup,create,approve,terms,start} from './booking-request-fixture.mjs';
 import {openDispatchJournal} from '../server/booking-dispatch-journal.mjs';
 import {createSesBookingSender} from '../server/booking-ses-sender.mjs';
+import {bookingRecipientFingerprint} from '../server/booking-recipient-binding.mjs';
 import {createBookingDispatcher} from '../server/booking-dispatcher.mjs';
-const scope={activityId:'visit',serviceName:'Dinner'};
+const boundRecipient={id:terms.recipientId,serviceId:terms.serviceId,email:'venue@example.invalid',serviceName:'Dinner'};
+const scope={activityId:'visit',serviceName:'Dinner',recipientFingerprint:bookingRecipientFingerprint(boundRecipient)};
 function original(f,outcome='not_sent'){
  const item=create(f.a,'r1',scope);approve(f.a);
  f.a.beginBookingDispatch('r1',{expectedRevision:2,attemptId:'old-attempt'});
@@ -42,7 +44,7 @@ test('newly approved exact-slot retry consumes matching non-send journal evidenc
  class Command{constructor(input){this.input=input}}
  const sender=createSesBookingSender({SESv2Client:Client,SendEmailCommand:Command,enabled:true,region:'eu-west-1',fromAddress:'requests@example.invalid',replyDomain:'reply.example.invalid',replyKey:Buffer.alloc(32,2)});
  f.handles.push(sender);
- const dispatcher=createBookingDispatcher({withStore:(owner,fn)=>fn(f.a),resolveRecipient:(id,serviceId)=>({id,serviceId,email:'venue@example.invalid',serviceName:'Dinner'}),sender,journal,archiveOutgoing:()=>true,canDispatch:()=>true,clock:f.clock,newAttemptId:()=> 'new-attempt'});
+ const dispatcher=createBookingDispatcher({withStore:(owner,fn)=>fn(f.a),resolveRecipient:()=>boundRecipient,sender,journal,archiveOutgoing:()=>true,canDispatch:()=>true,clock:f.clock,newAttemptId:()=> 'new-attempt'});
  const result=await dispatcher.dispatch({ownerId:'A',requestId:'r2',expectedRevision:2});
  assert.equal(result.status,'awaiting_reply');assert.equal(calls,1);
  assert.equal(journal.attemptOutcome(claim),'not_sent');
