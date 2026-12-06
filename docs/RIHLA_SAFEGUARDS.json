@@ -1822,6 +1822,31 @@
         }
       ],
       "gap": "يعرض ملخص الانتقالات في الملاحظة القائمة؛ لا يثبت بعد سلطة المصدر أو إتاحة المكان أو نقطة المدخل ولا يغير عقد العرض."
+    },
+    {
+      "id": "research.place-access-observation",
+      "area": "البحث والتخطيط",
+      "rule": "ملاحظة الإتاحة والمدخل والإغلاق المؤرخ تُنسب إلى القسم المطابق للمكان؛ لا يتحول اسم المدخل إلى إحداثيات أو إتاحة مؤكدة. الإغلاق المؤرخ يحجب اليوم واشتراط التصريح يبقي المكان للمراجعة.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/research-place-access.mjs",
+          "contains": "clean(v.get('venue'))!==clean(card.place)"
+        },
+        {
+          "file": "server/research-source-fields.mjs",
+          "contains": "reportedAccessBlocks(fields.filter"
+        },
+        {
+          "file": "server/research-unified.mjs",
+          "contains": "ACCESS_PERMISSION_REVIEW_REQUIRED"
+        }
+      ],
+      "gap": "دعم الإتاحة النصية المقيدة محدود بالتسميات المطابقة؛ إثبات السلطة والمدخل والملاحة وضوء النهار والإدراج دون ساعات يحتاج مزيدًا من التكامل."
     }
   ]
 }

@@ -39,3 +39,12 @@ test('new supplementary discoveries remain unreviewed and outside timeline',asyn
  const r=await unifiedResearch(...fixture(),{...offline,supplement:true,discoverer:async()=>report});
  assert.equal(r.supplementAttempt.status,'completed');assert.equal(r.supplementalCandidates.length,1);assert.equal(r.supplementalCandidates[0].sourceReview.status,'not_reviewed');assert.equal(r.summary.scheduled,0);
 });
+
+test('explicit dated closure withholds a reviewed place on that day',()=>{
+ const c={...card,kind:'place'};const r=reconcileEvidence(...fixture({c,findings:[open],context:'Mercat de les flors\nLloc: Rambla de la Llibertat\nClosure dates: 2027-01-02'}));assert.equal(r.summary.scheduled,0);assert.equal(r.activities[0].issues[0],'DIRECT_SCHEDULE_CONTRADICTION');
+});
+test('permit requirement blocks placement and public access alone does not create a fabricated window',()=>{
+ const c={...card,kind:'place'};const prefix='Mercat de les flors\nLloc: Rambla de la Llibertat\nAccess: ';
+ const restricted=reconcileEvidence(...fixture({c,findings:[open],context:prefix+'permit required'}));assert.equal(restricted.summary.scheduled,0);assert.ok(restricted.activities[0].issues.includes('ACCESS_PERMISSION_REVIEW_REQUIRED'));
+ const publicOnly=reconcileEvidence(...fixture({c,context:prefix+'public access\nEntrance: North gate'}));assert.equal(publicOnly.summary.scheduled,0);assert.ok(!publicOnly.activities[0].missing.includes('OPENING_HOURS_OR_ACCESS'));assert.equal(publicOnly.canApprove,false);
+});

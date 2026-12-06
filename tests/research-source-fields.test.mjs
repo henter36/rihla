@@ -47,3 +47,15 @@ test('terminal punctuation does not discard historical weekday evidence',()=>{
  const u='https://example.org/memoria_promocio_2024.pdf',c={...card,sources:[{url:u}]};
  const a=run('Mercat de les flors\nDates: dissabtes.',{u,c,format:'pdf'}).activities[0];assert.equal(a.fields[0].sourcePeriodYear,2024);assert.deepEqual(a.fields[0].value,[6]);assert.deepEqual(a.candidateDates,[]);
 });
+
+test('public access and named entrance are separate observations, not opening hours',()=>{
+ const c={...card,kind:'place'};
+ const a=run('Mercat de les flors\nLloc: Rambla de la Llibertat\nAccés: accés públic\nEntrada: North gate\nDates de tancament: 2027-01-02',{c}).activities[0];
+ assert.equal(a.fields.find(x=>x.field==='placeAccess').value,'public_access_reported');assert.equal(a.fields.find(x=>x.field==='reportedAccessPoint').value,'North gate');assert.deepEqual(a.excludedDates,['2027-01-02']);assert.ok(!a.fields.some(x=>x.field==='openingHours'));assert.equal(a.scheduleConfirmed,false);
+});
+test('mismatched branch, nonexact permission and historical closure do not create current access claims',()=>{
+ const c={...card,kind:'place'};
+ const wrong=run('Mercat de les flors\nLloc: Other\nAccess: public access\nEntrance: Gate',{c}).activities[0];assert.ok(!wrong.fields.some(x=>x.field==='placeAccess'||x.field==='reportedAccessPoint'));
+ const uncertain=run('Mercat de les flors\nLloc: Rambla de la Llibertat\nAccess: public access except holidays',{c}).activities[0];assert.ok(!uncertain.fields.some(x=>x.field==='placeAccess'));
+ const u='https://example.org/memoria_2024.pdf',historical=run('Mercat de les flors\nLloc: Rambla de la Llibertat\nClosure dates: 2027-01-02',{c:{...c,sources:[{url:u}]},u,format:'pdf'}).activities[0];assert.deepEqual(historical.excludedDates,[]);
+});

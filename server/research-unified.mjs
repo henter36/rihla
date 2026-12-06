@@ -60,6 +60,7 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   let plan=planningCards.find(x=>x.id===c.id);
   if(c.sourceReview.identityReviewRequired)issues.push('ACTIVITY_IDENTITY_REVIEW_REQUIRED');
   if(f?.conflictingFields?.length)issues.push('DIRECT_FIELD_CONFLICT');
+  if(fields.some(x=>x.field==='placeAccess'&&x.value==='restricted_access_reported'))issues.push('ACCESS_PERMISSION_REVIEW_REQUIRED');
   if(c.sourceReview.conflicts.length)issues.push('REVIEW_DATE_CONFLICT');
   if(plan&&!issues.length){
    const cal=plan.calendar;
@@ -81,7 +82,8 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   if(issues.length&&candidateDates.length&&!c.sourceReview.identityReviewRequired&&!venueNeedsResolution(c.place)&&!f?.conflictingFields?.length)alternatives.push({activityId:c.id,name:c.name,place:c.place,dates:candidateDates,reason:issues[0],status:'conditional_alternative',scheduleConfirmed:false});
   const missing=new Set(['CURRENT_ORGANIZER_AUTHORITY','DATE_SPECIFIC_AVAILABILITY']);
   if(issues.includes('ACTIVITY_IDENTITY_REVIEW_REQUIRED'))missing.add('SPLIT_OR_IDENTIFY_ACTIVITY');
-  if(!fields.some(x=>x.field==='openingHours'))missing.add('OPENING_HOURS_OR_ACCESS');
+  if(!fields.some(x=>x.field==='openingHours'||x.field==='placeAccess'&&x.value==='public_access_reported'))missing.add('OPENING_HOURS_OR_ACCESS');
+  if(fields.some(x=>x.field==='placeAccess'&&x.value==='public_access_reported')&&!fields.some(x=>x.field==='reportedAccessPoint'))missing.add('ACCESS_POINT');
   if(!fields.some(x=>x.field==='reportedPrice'))missing.add('PRICE_OR_FREE_ENTRY');
   if(!fields.some(x=>x.field==='bookingNote'))missing.add('BOOKING_REQUIREMENTS');
   if(venueNeedsResolution(c.place)||!fields.some(x=>x.field==='venue'))missing.add('VENUE');
