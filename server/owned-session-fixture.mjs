@@ -43,7 +43,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     accounts.set(id,{store,internalToken,listener,scope});credentials.push({id,...credential});
    }catch(e){store.close();throw e}
   }
-  deletion=openFixtureDeletionRunner(dbPath,{clock:privacyClock,key:randomBytes(32)});
+  deletion=openFixtureDeletionRunner(dbPath,{clock:privacyClock,key:randomBytes(32),journalPath:join(root,'erasure-journal.sqlite'),createJournal:true});
   const server=http.createServer((req,res)=>{
    try{
     if(closed)return reply(res,503,'FIXTURE_CLOSED');
