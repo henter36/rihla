@@ -73,7 +73,7 @@ export function BookingRequestBlock({list,activityId,item,day,api,onChanged}){
  const submit=()=>{
   const built=brm.buildCreate(mode.form,list.tripRevision);
   if(built.error){setError(built.error);return}
-  run(()=>api.create(built.body),r=>({kind:'approve',request:r,form:mode.form}));
+  void run(()=>api.create(built.body),r=>({kind:'approve',request:r,form:mode.form}));
  };
  const choose=id=>{
   const card=block.card;

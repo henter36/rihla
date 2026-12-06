@@ -154,7 +154,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   const day=model?.days?.find(d=>d.items.some(i=>i.activityId===activityId));
   if(!day)return;
   setProgram(p=>p&&{...p,dayId:day.id});
-  openVisit(day.items.find(i=>i.activityId===activityId),day.id,tripId);
+  await openVisit(day.items.find(i=>i.activityId===activityId),day.id,tripId);
  };
  const reloadRequests=()=>{
   const tripId=program?.tripId;

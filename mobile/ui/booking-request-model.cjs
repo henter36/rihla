@@ -32,6 +32,11 @@ const STATUS = {
   delivery_unknown: {label: 'لا نعرف إن وصل الطلب', tone: 'warn'},
   cancelled: {label: 'أُلغي', tone: 'neutral'},
 };
+// Newest match; written out because older Hermes builds lack Array.prototype.findLast.
+function last(list, test) {
+  for (let i = list.length - 1; i >= 0; i--) if (test(list[i])) return list[i];
+  return undefined;
+}
 const ACTIVE = new Set(['draft', 'approved', 'dispatching', 'awaiting_reply', 'confirmed', 'needs_action', 'delivery_unknown']);
 const ATTENTION = new Set(['draft', 'needs_action', 'delivery_unknown', 'declined']);
 
@@ -105,7 +110,7 @@ function requestCard(r) {
 function activityBooking(list, activityId) {
   if (!list || !activityId) return null;
   const mine = (list.items ?? []).filter(r => r.activityId === activityId);
-  const live = mine.filter(r => ACTIVE.has(r.status)).at(-1) ?? mine.filter(r => r.status === 'declined').at(-1);
+  const live = last(mine, r => ACTIVE.has(r.status)) ?? last(mine, r => r.status === 'declined');
   if (live) return {state: 'request', card: requestCard(live)};
   const target = (list.requestable ?? []).find(x => x.activityId === activityId);
   if (!target) return null;
