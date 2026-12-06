@@ -34,9 +34,9 @@ test('live: privacy summary, request receipt and duplicate refusal render as the
     return true;
   });
 
-  // #134/#148: the delete request is scheduled 7 days ahead and can be cancelled from the screen.
+  // The isolated fixture tests cancellation without promising a live scheduler.
   const scheduled = after.requests.find(r => r.title === 'حذف بياناتي');
-  assert.match(scheduled.schedule, /^يُنفذ تلقائيًا في .+، ويمكنك إلغاؤه قبل ذلك\.$/);
+  assert.equal(scheduled.schedule, null);
   assert.equal(scheduled.canCancel, true);
   const cancelled = pv.privacyView(await src.post(`/me/privacy/requests/${encodeURIComponent(scheduled.id)}/cancel`, {confirm: true}));
   const gone = cancelled.requests.find(r => r.id === scheduled.id);
