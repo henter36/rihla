@@ -13,6 +13,7 @@ import {handleFixturePrivacy,privacyCancelId,privacyExportId} from './privacy-fi
 import {openFixtureDeletionRunner} from './privacy-delete-runner.mjs';
 import {openFixtureBackups} from './privacy-backup-lifecycle.mjs';
 import {startFixturePrivacyMaintenance} from './privacy-maintenance.mjs';
+import {handleFixtureBookingInbox} from './booking-inbox-fixture-http.mjs';
 
 function reply(res,status,error){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
@@ -66,6 +67,10 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     if(path!==raw.split('?')[0])return reply(res,404,'NOT_FOUND');
     if(path==='/session/logout'&&req.method==='POST'){
      sessions.revoke(token);return reply(res,200);
+    }
+    if(req.method==='GET'&&path==='/me/booking-inbox'){
+     if(raw.includes('?')){return reply(res,400,'BOOKING_INBOX_QUERY_INVALID')}
+     return account.scope.run(token,()=>handleFixtureBookingInbox(res,account.scope,account.store));
     }
     const preferences=path==='/me/preferences'&&['GET','PUT'].includes(req.method);
     const privacy=req.method==='GET'&&(path==='/me/privacy'||privacyExportId(path)!==null)||req.method==='POST'&&(path==='/me/privacy/requests'||privacyCancelId(path)!==null);
