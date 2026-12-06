@@ -24,8 +24,14 @@ function partyFor(trip){
  const n=(trip.travelers?.adults??1)+(trip.travelers?.children??0);
  return Number.isSafeInteger(n)&&n>=1&&n<=100?n:1;
 }
-export function createBookingRequestService({store,directory,newId=randomUUID}={}){
+export function createBookingRequestService({store,directory,dispatch,canSend=()=>false,clock=Date.now,newId=randomUUID}={}){
  if(typeof store?.get!=='function'||typeof store?.listConfirmedPlaces!=='function'||typeof directory?.match!=='function'){throw fail('BOOKING_REQUEST_SERVICE_INVALID',500)}
+ function ownedRequest(tripId,id){
+  ownedTrip(store,tripId);
+  const request=store.getBookingRequest(id);
+  if(!request||request.tripId!==tripId){throw fail('BOOKING_REQUEST_NOT_FOUND',404)}
+  return request;
+ }
  return Object.freeze({
   list(tripId){
    const trip=ownedTrip(store,tripId),places=store.listConfirmedPlaces(tripId),requestable=[];
@@ -37,8 +43,27 @@ export function createBookingRequestService({store,directory,newId=randomUUID}={
      requestable.push({activityId:activity.id,serviceType,serviceName,currency,defaultParty:partyFor(trip)});
     }
    }
-   const items=store.listBookingRequests().filter(r=>r.tripId===tripId).map(bookingRequestView);
+   const items=store.listBookingRequests().filter(r=>r.tripId===tripId&&r.activityId).map(bookingRequestView);
    return {tripId,tripRevision:trip.revision,requestable,items};
+  },
+  async approve(tripId,id,input){
+   if(!exact(input,['expectedRevision','confirm'])||input.confirm!==true){throw fail('BOOKING_REQUEST_INPUT_INVALID',400)}
+   const request=ownedRequest(tripId,id);
+   if(typeof dispatch!=='function'||canSend(request)!==true){throw fail('BOOKING_DISPATCH_UNAVAILABLE',503)}
+   if(request.status!=='draft'||request.revision!==input.expectedRevision){throw fail('BOOKING_REQUEST_STALE')}
+   const trip=ownedTrip(store,tripId),match=directory.match(trip,store.listConfirmedPlaces(tripId),request.activityId);
+   if(!match||match.recipient.id!==request.terms.recipientId||match.recipient.serviceId!==request.terms.serviceId||match.recipient.currency!==request.terms.maxPrice.currency||match.date!==request.terms.date||match.zone!==request.terms.zone){throw fail('BOOKING_ACTIVITY_NOT_REQUESTABLE')}
+   const approved=store.approveBookingRequest(id,{...input,expiresAt:clock()+24*60*60000});
+   return bookingRequestView(await dispatch(approved));
+  },
+  cancel(tripId,id,input){
+   if(!exact(input,['expectedRevision'])){throw fail('BOOKING_REQUEST_INPUT_INVALID',400)}
+   ownedRequest(tripId,id);
+   return bookingRequestView(store.cancelBookingRequest(id,input));
+  },
+  messages(tripId,id){
+   ownedRequest(tripId,id);
+   return store.readBookingRequestMessages(tripId,id);
   },
   create(tripId,input){
    if(!exact(input,fields)){throw fail('BOOKING_REQUEST_INPUT_INVALID',400)}
