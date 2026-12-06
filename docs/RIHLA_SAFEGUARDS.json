@@ -64,7 +64,7 @@
     {
       "id": "booking.no-resend-when-unknown",
       "area": "الحجز عن المسافر",
-      "rule": "إن لم نعرف هل وصل البريد لا يُعاد الإرسال تلقائيًا؛ إعادة واحدة فقط بعد فشل مؤكد.",
+      "rule": "لا إعادة تلقائية عند مجهولية الإرسال؛ يسمح بمحاولة جديدة بعد إثبات عدم الإرسال وتفويض جديد. لا يوجد حد إجمالي مثبت لعدد المحاولات المعتمدة تباعًا.",
       "value": null,
       "decision": {
         "by": "design",
@@ -78,8 +78,13 @@
         {
           "file": "server/booking-ses-sender.mjs",
           "contains": "BOOKING_RETRY_PROOF_REQUIRED"
+        },
+        {
+          "file": "server/booking-dispatch-journal.mjs",
+          "contains": "claimRetry"
         }
-      ]
+      ],
+      "gap": "العبارة السابقة «إعادة واحدة فقط» لا تطابق claimRetry؛ كل محاولة مؤكدة عدم الإرسال يمكن أن تتيح محاولة جديدة بتفويض مستقل."
     },
     {
       "id": "booking.recipient-binding",
@@ -490,6 +495,1024 @@
         {
           "file": ".env.example",
           "contains": "RIHLA_OPENAI_DAILY_LIMIT="
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-channel-change-approval",
+      "area": "الحجز عن المسافر",
+      "rule": "تغيّر بريد الحجز أو نطاق مصدره أو هوية المكان والخدمة يعلّق استخدام القناة حتى اعتماد الدليل الجديد صراحة؛ تعارض القنوات يحيلها للمراجعة.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#294, #288"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "channel_changed"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "sameChannel(previous.entry,entry)"
+        },
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "conflicting_booking_channels"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-reverify-same-channel",
+      "area": "الحجز عن المسافر",
+      "rule": "تجديد أدلة القناة المعتمدة المطابقة لا يحتاج موافقة جديدة؛ لا يستبدل دليل أحدث بدليل أقدم بحسب تاريخ انتهاء الصلاحية.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#294, #288"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "channel_reverified"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "older_evidence_ignored"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-expiry",
+      "area": "الحجز عن المسافر",
+      "rule": "صلاحية اعتماد قناة الحجز من أقدم دليل للتواصل أو إثبات النطاق؛ بعد انتهائها لا تُستخدم القناة حتى التجديد، دون استبعاد النشاط.",
+      "value": "30 يومًا · المدى 1–90 يومًا",
+      "decision": {
+        "by": "provisional",
+        "ref": "#294, #288",
+        "why": "قيمة تشغيلية أولية؛ يلزم قياس معدّل تغيّر وسائل التواصل بحسب نوع الجهة."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "maxAgeMs=30*DAY"
+        },
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "maxAgeMs<DAY||maxAgeMs>90*DAY"
+        },
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "Math.min(...sourceTimes)+maxAgeMs"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "Date.parse(r.entry.expiresAt)>now"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-refresh-window",
+      "area": "الحجز عن المسافر",
+      "rule": "تدخل القناة المعتمدة في قائمة المرشحات للتجديد قبل انتهاء صلاحيتها بالنافذة المحددة؛ لا تُسقط من جدول الرحلة.",
+      "value": "7 أيام قبل الانتهاء",
+      "decision": {
+        "by": "provisional",
+        "ref": "#294, #288",
+        "why": "نافذة أولية للتجديد الوقائي وليست منعًا من إعادة البحث عند الحاجة."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "withinMs=7*86400000"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "Date.parse(r.entry.expiresAt)<=now+withinMs"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-admin-approval",
+      "area": "الحجز عن المسافر",
+      "rule": "اعتماد القناة لأول مرة أو بعد تغيّرها يتطلب موافقة إدارية موثوقة على المقترح المحدد؛ لا تكفي نتيجة البحث ولا يُعاد استخدام موافقة لمقترح مختلف.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#294, #288"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "BOOKING_DIRECTORY_APPROVAL_INVALID"
+        },
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "expectedProposalKey!==proposal.proposalKey"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-incomplete-refresh",
+      "area": "الحجز عن المسافر",
+      "rule": "عند تعذر إعادة التحقق مؤقتًا يبقى الاعتماد السابق صالحًا فقط إن لم تنته صلاحيته ولم يتغير ربط المكان والخدمة؛ خلاف ذلك تُحال القناة للمراجعة دون استبعاد النشاط.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#294"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "recheck_incomplete"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "sameBinding(previous.entry,binding)"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "Date.parse(r.entry.expiresAt)>now"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-evidence-qualification",
+      "area": "الحجز عن المسافر",
+      "rule": "ترشيح البريد للدليل يتطلب قناة حجز صريحة واسم مكان مطابقًا ودليلًا حديثًا ونطاقًا موثوقًا؛ عدم اكتمال الدليل لا يثبت غياب النشاط.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#288"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "reservation_explicit"
+        },
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "c.source.matchedVenue===binding.venueName"
+        },
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "hosts.has(evidenceHost(c.source))"
+        },
+        {
+          "file": "server/booking-recipient-proposal.mjs",
+          "contains": "excludeActivity:false"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-registry-cas",
+      "area": "الحجز عن المسافر",
+      "rule": "تسجيل نتائج البحث واعتماد القنوات بمعاملة ذرية ورقم نسخة مطابق لمنع نتيجة قديمة من تغيير قرار أحدث.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#294"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "BEGIN IMMEDIATE"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "expectedRevision!==revision"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "booking_recipient_events"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-registry-record-size",
+      "area": "الحجز عن المسافر",
+      "rule": "حد حجم سجل الجهة الواحد بعد ترميز بياناته وأدلته؛ تجاوز الحد يرفض الكتابة ولا يحذف النشاط.",
+      "value": "64,000 بايت",
+      "decision": {
+        "by": "provisional",
+        "ref": "#294",
+        "why": "حد اختاره الفريق ولم يُختبر على أدلة تشغيلية كبيرة."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "const maxBytes=64000"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "Buffer.byteLength(encoded)>maxBytes"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-directory-capacity",
+      "area": "الحجز عن المسافر",
+      "rule": "حد عدد مدخلات دليل الجهات في التهيئة الواحدة؛ تجاوز الحد يرفض تهيئة الدليل. يحتاج معالجة توسع السجل بدل تعطيل جميع الحجوزات.",
+      "value": "10,000 مدخل",
+      "decision": {
+        "by": "provisional",
+        "ref": "#251, #294",
+        "why": "حد سابق أصبح مؤثرًا على الدليل الدائم لأن المطابقة تحمّل المدخلات الفعالة؛ ينبغي استبداله باستعلام مقيد بالمكان."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-directory.mjs",
+          "contains": "entries.length>10000"
+        }
+      ]
+    },
+    {
+      "id": "booking.recipient-refresh-batch",
+      "area": "الحجز عن المسافر",
+      "rule": "تحديد عدد المرشحات المعادة في دفعة تجديد واحدة؛ الدفعات اللاحقة تستكمل المتبقي.",
+      "value": "100 افتراضيًا · 1–1,000",
+      "decision": {
+        "by": "provisional",
+        "ref": "#294",
+        "why": "حد دفعة تشغيلي قابل للضبط وليس سقفًا لعدد الجهات."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "limit=100"
+        },
+        {
+          "file": "server/booking-recipient-registry.mjs",
+          "contains": "limit<1||limit>1000"
+        }
+      ]
+    },
+    {
+      "id": "mail.inbox-capacity",
+      "area": "المراسلات والخصوصية",
+      "rule": "حد حجوزات صندوق البريد المخزنة لكل مالك؛ تجاوز الحد يمنع المزيد.",
+      "value": "500 سجل",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "حد تخزين أولي."
+      },
+      "gap": "قد يتوقف الاستيراد عند تراكم الحجوزات؛ يلزم الأرشفة دون فقد.",
+      "evidence": [
+        {
+          "file": "server/booking-inbox.mjs",
+          "contains": "count+added>=500"
+        },
+        {
+          "file": "server/booking-inbox.mjs",
+          "contains": "count+candidates.length-1>500"
+        }
+      ]
+    },
+    {
+      "id": "mail.delivery-rate",
+      "area": "المراسلات والخصوصية",
+      "rule": "حد تسليمات البريد للمالك في آخر 24 ساعة.",
+      "value": "100 تسليم/24 ساعة",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "يحتاج قياس الاستخدام الفعلي."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-inbox.mjs",
+          "contains": "if(recent>=100)"
+        },
+        {
+          "file": "server/booking-inbox.mjs",
+          "contains": "at-DAY"
+        }
+      ]
+    },
+    {
+      "id": "mail.delivery-ledger-capacity",
+      "area": "المراسلات والخصوصية",
+      "rule": "حد إجمالي سجلات تسليم البريد لمنع التكرار لكل مالك.",
+      "value": "10,000 سجل",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "حد تخزين أولي."
+      },
+      "gap": "يلزم التحقق من دورة التنظيف؛ الحد ليس مدة احتفاظ.",
+      "evidence": [
+        {
+          "file": "server/booking-inbox.mjs",
+          "contains": "if(total>=10000)"
+        }
+      ]
+    },
+    {
+      "id": "mail.reservations-per-delivery",
+      "area": "المراسلات والخصوصية",
+      "rule": "أقصى عدد حجوزات مستخرجة من تسليم واحد.",
+      "value": "20 حجزًا",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "قد تحتاج الرسائل الجماعية معالجة مجزأة."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-inbox.mjs",
+          "contains": "candidates.length>20"
+        }
+      ]
+    },
+    {
+      "id": "mail.intake-size",
+      "area": "المراسلات والخصوصية",
+      "rule": "حد حجم طلب إدخال البريد الموقّع وحجم HTML.",
+      "value": "512 KiB للطلب · 256 KiB للـHTML",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "حماية موارد أولية؛ تحتاج الرسائل الكبيرة والمرفقات مسارًا بديلًا."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-mail-intake.mjs",
+          "contains": "MAX_BODY=512*1024"
+        },
+        {
+          "file": "server/booking-inbox.mjs",
+          "contains": "Buffer.byteLength(envelope.html)>256*1024"
+        }
+      ]
+    },
+    {
+      "id": "mail.reply-intake-size",
+      "area": "المراسلات والخصوصية",
+      "rule": "حد حجم طلب إدخال الرد ونصه.",
+      "value": "64 KiB للطلب · 24,000 بايت للنص",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "حماية موارد أولية؛ يلزم مسار للرسائل الأطول دون فقد."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-reply-intake.mjs",
+          "contains": "MAX_BODY=64*1024"
+        },
+        {
+          "file": "server/booking-reply-intake.mjs",
+          "contains": "Buffer.byteLength(e.text)>24000"
+        }
+      ]
+    },
+    {
+      "id": "mail.intake-signature-window",
+      "area": "المراسلات والخصوصية",
+      "rule": "نافذة قبول وقت الطلب الموقّع بين المحول والخادم لمنع إعادة تشغيل الطلبات القديمة.",
+      "value": "5 دقائق",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "لا تعني أن البريد نفسه يجب أن يصل خلال خمس دقائق."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-mail-intake.mjs",
+          "contains": "MAX_AGE=300000"
+        },
+        {
+          "file": "server/booking-reply-intake.mjs",
+          "contains": "MAX_AGE=300000"
+        }
+      ]
+    },
+    {
+      "id": "mail.alias-entropy",
+      "area": "المراسلات والخصوصية",
+      "rule": "عنوان التحويل يولّد من 24 بايت عشوائية بدل معرف متوقع للمسافر.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#292"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-mail-aliases.mjs",
+          "contains": "randomBytes(24)"
+        }
+      ]
+    },
+    {
+      "id": "mail.model-consent",
+      "area": "المراسلات والخصوصية",
+      "rule": "تحليل البريد والرد بالنموذج مشروط بالموافقة؛ store:false ليس ضمانًا لعدم احتفاظ المزود بسجلات أخرى.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#292"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-mail-model.mjs",
+          "contains": "BOOKING_MAIL_MODEL_CONSENT_REQUIRED"
+        },
+        {
+          "file": "server/booking-reply-model.mjs",
+          "contains": "BOOKING_REPLY_MODEL_CONSENT_REQUIRED"
+        },
+        {
+          "file": "server/booking-mail-model.mjs",
+          "contains": "store:false"
+        },
+        {
+          "file": "server/booking-reply-model.mjs",
+          "contains": "store:false"
+        }
+      ]
+    },
+    {
+      "id": "mail.model-bounds",
+      "area": "المراسلات والخصوصية",
+      "rule": "حدود الإدخال والمخرجات وعدد الحجوزات في تحليل البريد والرد.",
+      "value": "24,000 بايت إدخال · 10 حجوزات · 16,000 بايت مخرجات استخراج · 12,000 بايت مخرجات رد",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "ينبغي التجزئة بدل خسارة الحجوزات الزائدة."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-mail-model.mjs",
+          "contains": "MAX_TEXT=24000,MAX_ITEMS=10,MAX_OUTPUT=16000"
+        },
+        {
+          "file": "server/booking-reply-model.mjs",
+          "contains": "MAX_INPUT=24000,MAX_OUTPUT=12000"
+        }
+      ]
+    },
+    {
+      "id": "mail.model-timeout",
+      "area": "المراسلات والخصوصية",
+      "rule": "مهلة طلب تحليل البريد أو الرد من النموذج.",
+      "value": "30 ثانية",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "مهلة أولية."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-mail-model.mjs",
+          "contains": "AbortSignal.timeout(30000)"
+        },
+        {
+          "file": "server/booking-reply-model.mjs",
+          "contains": "AbortSignal.timeout(30000)"
+        }
+      ]
+    },
+    {
+      "id": "mail.archive-capacity",
+      "area": "المراسلات والخصوصية",
+      "rule": "حد عدد المراسلات غير المنتهية للمالك وحجم الحمولة قبل التشفير.",
+      "value": "1,000 رسالة · 64,000 بايت للحمولة",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "تعذر الأرشفة قد يمنع الإرسال أو التحليل."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-message-store.mjs",
+          "contains": "if(n>=1000)"
+        },
+        {
+          "file": "server/booking-message-store.mjs",
+          "contains": "Buffer.byteLength(value)>64000"
+        }
+      ]
+    },
+    {
+      "id": "mail.reply-review-capacity",
+      "area": "المراسلات والخصوصية",
+      "rule": "حد سجلات مراجعة الردود المخزنة للمالك.",
+      "value": "1,000 سجل",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "حد يحتاج دورة إغلاق وتنظيف."
+      },
+      "gap": "تراكم المراجعات قد يعطل معالجة الردود.",
+      "evidence": [
+        {
+          "file": "server/booking-reply-review-store.mjs",
+          "contains": "count.get(ownerId).n>=1000"
+        }
+      ]
+    },
+    {
+      "id": "booking.dispatch-journal-retention",
+      "area": "الحجز عن المسافر",
+      "rule": "مدة الاحتفاظ ببصمات منع التكرار من الأحدث بين المحاولة وتاريخ الخدمة.",
+      "value": "37 يومًا",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "تجاوز أفق النسخ الاحتياطية؛ البصمات ليست إخفاءً كاملاً للهوية."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-dispatch-journal.mjs",
+          "contains": "RETENTION=37*DAY"
+        },
+        {
+          "file": "server/booking-dispatch-journal.mjs",
+          "contains": "Math.max(now,serviceDate)+RETENTION"
+        }
+      ]
+    },
+    {
+      "id": "booking.dispatch-journal-separation",
+      "area": "الحجز عن المسافر",
+      "rule": "سجل منع التكرار مستقل عن قاعدة المسافر ولا يستعاد معها؛ يرفض الملف نفسه أو المفتاح غير المطابق.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#292"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-dispatch-journal.mjs",
+          "contains": "DISPATCH_JOURNAL_MUST_BE_SEPARATE"
+        },
+        {
+          "file": "server/booking-dispatch-journal.mjs",
+          "contains": "DISPATCH_JOURNAL_KEY_MISMATCH"
+        }
+      ]
+    },
+    {
+      "id": "booking.party-limit",
+      "area": "الحجز عن المسافر",
+      "rule": "حد عدد الأشخاص في طلب الحجز والرد القابل للتحقق.",
+      "value": "1–100 شخص",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "حجوزات المجموعات الأكبر تحتاج مسارًا مناسبًا."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-request.mjs",
+          "contains": "int(t.party,1,100)"
+        },
+        {
+          "file": "server/booking-request.mjs",
+          "contains": "int(reply.party,1,100)"
+        }
+      ]
+    },
+    {
+      "id": "booking.transport-timeout",
+      "area": "الحجز عن المسافر",
+      "rule": "مهلة محاولة مزود البريد؛ التعذر لا يثبت عدم الإرسال.",
+      "value": "30 ثانية",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "مهلة أولية؛ لا إعادة تلقائية عند نتيجة مجهولة."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-ses-sender.mjs",
+          "contains": "AbortSignal.timeout(30000)"
+        },
+        {
+          "file": "server/booking-ses-sender.mjs",
+          "contains": "maxAttempts:1"
+        }
+      ]
+    },
+    {
+      "id": "privacy.delete-grace",
+      "area": "المراسلات والخصوصية",
+      "rule": "فترة السماح قبل استحقاق تنفيذ طلب حذف الحساب.",
+      "value": "7 أيام",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "القيمة مطبقة ولم أتحقق من مرجع اعتماد المالك."
+      },
+      "gap": "التنفيذ الفعلي يحتاج عامل الصيانة الإنتاجي.",
+      "evidence": [
+        {
+          "file": "server/privacy-requests.mjs",
+          "contains": "PRIVACY_GRACE_MS=7*24*60*60*1000"
+        },
+        {
+          "file": "server/privacy-delete-runner.mjs",
+          "contains": "at-PRIVACY_GRACE_MS"
+        }
+      ]
+    },
+    {
+      "id": "privacy.export-retention",
+      "area": "المراسلات والخصوصية",
+      "rule": "مدة إتاحة نسخة التصدير بعد إنشائها وإزالتها عند انقضائها.",
+      "value": "7 أيام",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "مرتبطة بفترة السماح في الكود؛ يمكن فصل القيمتين."
+      },
+      "evidence": [
+        {
+          "file": "server/privacy-exports.mjs",
+          "contains": "at+PRIVACY_GRACE_MS"
+        },
+        {
+          "file": "server/privacy-requests.mjs",
+          "contains": "PRIVACY_GRACE_MS=7*24*60*60*1000"
+        }
+      ]
+    },
+    {
+      "id": "privacy.export-size",
+      "area": "المراسلات والخصوصية",
+      "rule": "حد حمولة تصدير بيانات المسافر؛ تجاوزه يرفض التصدير.",
+      "value": "16 MiB",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "حد أولي."
+      },
+      "gap": "يلزم تصدير مجزأ أو متدفق لضمان عدم منع الوصول عند كثرة البيانات.",
+      "evidence": [
+        {
+          "file": "server/privacy-exports.mjs",
+          "contains": "MAX_BYTES=16*1024*1024"
+        }
+      ]
+    },
+    {
+      "id": "privacy.backup-age",
+      "area": "المراسلات والخصوصية",
+      "rule": "أقصى عمر النسخ الخاصة المسموح باستعادتها وإبقائها ضمن دورة النسخ.",
+      "value": "35 يومًا",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "القيمة معلنة في وصف الخصوصية؛ لم أتحقق من مرجع اعتماد المالك."
+      },
+      "gap": "تشغيل دورة النسخ والحذف في الإنتاج غير مثبت.",
+      "evidence": [
+        {
+          "file": "server/privacy-restore.mjs",
+          "contains": "PRIVATE_BACKUP_MAX_MS=35*86400000"
+        },
+        {
+          "file": "server/privacy-backup-lifecycle.mjs",
+          "contains": "at-entry.createdAt<PRIVATE_BACKUP_MAX_MS"
+        }
+      ]
+    },
+    {
+      "id": "privacy.backup-encryption",
+      "area": "المراسلات والخصوصية",
+      "rule": "تشفير النسخ الاحتياطية الخاصة باستخدام AES-256-GCM والتحقق من سلامتها قبل الاستعادة.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#292"
+      },
+      "gap": "إدارة مفاتيح الإنتاج ودورة التدوير تحتاج إثبات تشغيل.",
+      "evidence": [
+        {
+          "file": "server/privacy-backup-crypto.mjs",
+          "contains": "createCipheriv('aes-256-gcm'"
+        },
+        {
+          "file": "server/privacy-backup-crypto.mjs",
+          "contains": "createDecipheriv('aes-256-gcm'"
+        }
+      ]
+    },
+    {
+      "id": "privacy.erasure-proof-retention",
+      "area": "المراسلات والخصوصية",
+      "rule": "الاحتفاظ بإيصالات الحذف ومطالبات الحذف المكتملة لمدة محسوبة بالسنوات التقويمية.",
+      "value": "3 سنوات",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "مدة حساسة تحتاج اعتمادًا وتحديد أساس الاحتفاظ؛ البصمة ليست بيانات مجهولة بالضرورة."
+      },
+      "evidence": [
+        {
+          "file": "server/privacy-delete-runner.mjs",
+          "contains": "d.setUTCFullYear(d.getUTCFullYear()+3)"
+        },
+        {
+          "file": "server/privacy-erasure-journal.mjs",
+          "contains": "d.setUTCFullYear(d.getUTCFullYear()+3)"
+        }
+      ]
+    },
+    {
+      "id": "privacy.deletion-batch",
+      "area": "المراسلات والخصوصية",
+      "rule": "عدد طلبات الحذف المستحقة في دورة واحدة.",
+      "value": "100 طلب/دورة",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "حجم دفعة لا سقف دائم."
+      },
+      "evidence": [
+        {
+          "file": "server/privacy-delete-runner.mjs",
+          "contains": "ORDER BY created_at,id LIMIT 100"
+        }
+      ]
+    },
+    {
+      "id": "providers.daily-attempt-limits",
+      "area": "التخطيط والشركاء",
+      "rule": "سقف يومي لكل مزود يحسب المحاولات؛ OpenAI والطقس معطلان افتراضيًا عند غياب الإعداد، وسقفا Places وRoutes حدان أقصيان.",
+      "value": "Places 100 · Routes 200 · OpenAI/Weather صفر افتراضيًا، حتى 1,000,000 بالإعداد",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "السقوف خيارات فريق؛ الجودة مقدمة على التوفير غير المدروس."
+      },
+      "gap": "صفر يعني تعطيل المزود عند عدم ضبطه.",
+      "evidence": [
+        {
+          "file": "server/provider-usage.mjs",
+          "contains": "places:{fixed:100"
+        },
+        {
+          "file": "server/provider-usage.mjs",
+          "contains": "routes:{fixed:200"
+        },
+        {
+          "file": "server/provider-usage.mjs",
+          "contains": "openai:{fixed:null"
+        },
+        {
+          "file": "server/provider-usage.mjs",
+          "contains": "weather:{fixed:null"
+        },
+        {
+          "file": "server/provider-usage.mjs",
+          "contains": "return d.fixed??0"
+        },
+        {
+          "file": "server/provider-usage.mjs",
+          "contains": "n>1000000"
+        }
+      ]
+    },
+    {
+      "id": "providers.inflight-window",
+      "area": "التخطيط والشركاء",
+      "rule": "نافذة قفل الطلب المتطابق الجاري تنفيذه لدى المزود.",
+      "value": "5 دقائق",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "حد هندسي لمنع التكرار وليس منعًا دائمًا للبحث."
+      },
+      "evidence": [
+        {
+          "file": "server/provider-usage.mjs",
+          "contains": "now+300000"
+        }
+      ]
+    },
+    {
+      "id": "providers.request-timeout",
+      "area": "التخطيط والشركاء",
+      "rule": "مهلة اتصال المزود العام في محرك البحث والتكامل.",
+      "value": "120 ثانية",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "مهلة تشغيلية أولية."
+      },
+      "evidence": [
+        {
+          "file": "server/providers.mjs",
+          "contains": "AbortSignal.timeout(120000)"
+        }
+      ]
+    },
+    {
+      "id": "contacts.source-inspection-budget",
+      "area": "اكتشاف وسائل التواصل",
+      "rule": "حدود فحص المصادر المباشر من حيث الحجم وعدد الصفحات والمهلة.",
+      "value": "1 MiB HTML · 5 MiB PDF · 12 صفحة · 60 ثانية للدورة · 12 ثانية للصفحة",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "ميزانية لكل محاولة لا مبرر لاستبعاد النشاط."
+      },
+      "evidence": [
+        {
+          "file": "server/research-source-inspection.mjs",
+          "contains": "MAX_BYTES=1024*1024,MAX_PDF_BYTES=5*1024*1024,MAX_PAGES=12"
+        },
+        {
+          "file": "server/research-source-inspection.mjs",
+          "contains": "deadlineMs=60000"
+        },
+        {
+          "file": "server/research-source-inspection.mjs",
+          "contains": "timeoutMs=12000"
+        }
+      ]
+    },
+    {
+      "id": "contacts.extract-candidate-limits",
+      "area": "اكتشاف وسائل التواصل",
+      "rule": "حدود عناصر الصفحة والمرشحات وروابط البحث التكميلي.",
+      "value": "500 رابط و500 كتلة نصية · 30 مرشحًا/صفحة · 50/موقع · 12 رابط بحث",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "يلزم بيان النقص واستكمال البحث."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-contact-pages.mjs",
+          "contains": "items.length>=500"
+        },
+        {
+          "file": "server/booking-contact-pages.mjs",
+          "contains": "extracted.blocks.slice(0,500)"
+        },
+        {
+          "file": "server/booking-contact-pages.mjs",
+          "contains": "values()].slice(0,30)"
+        },
+        {
+          "file": "server/booking-contact-pages.mjs",
+          "contains": "values()].slice(0,50)"
+        },
+        {
+          "file": "server/booking-contact-research.mjs",
+          "contains": "filter(Boolean))].slice(0,12)"
+        }
+      ]
+    },
+    {
+      "id": "account.session-limits",
+      "area": "الحساب والجلسات",
+      "rule": "أقصى عمر جلسة الحساب وعدد الجلسات المخزنة لكل حساب.",
+      "value": "8 ساعات · 10 جلسات",
+      "decision": {
+        "by": "provisional",
+        "ref": "#292",
+        "why": "يحتاج تقييم أثره أثناء الرحلة."
+      },
+      "evidence": [
+        {
+          "file": "server/account-sessions.mjs",
+          "contains": "SESSION_MAX_MS=8*60*60*1000"
+        },
+        {
+          "file": "server/account-sessions.mjs",
+          "contains": "SESSION_CAPACITY"
+        }
+      ]
+    },
+    {
+      "id": "booking.provider-receipt-binding",
+      "area": "الحجز عن المسافر",
+      "rule": "تُحفظ بصمة HMAC لمعرّف قبول المزود مع المحاولة والخدمة في معاملة إثبات الإرسال نفسها؛ لا تخزين للمعرّف الخام في سجل النقل.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#293"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-dispatch-journal.mjs",
+          "contains": "rihla-ses-receipt-v1"
+        },
+        {
+          "file": "server/booking-dispatch-journal.mjs",
+          "contains": "providerReceipt.run(provider,service,attempt)"
+        },
+        {
+          "file": "server/booking-ses-sender.mjs",
+          "contains": "providerMessageId:messageId"
+        }
+      ]
+    },
+    {
+      "id": "booking.outbound-thread-proof",
+      "area": "الحجز عن المسافر",
+      "rule": "لا يُربط الرد بمعرّف RFC المستنتج من معرّف SES أو نص الرسالة؛ يلزم إثبات نقل مستقل يطابق المستلم وعنوان الرد المشتق وبصمة المحاولة المقبولة.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#293"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "verifyTransportEvidence(transportEvidence)"
+        },
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "observed.toAddress!==recipient.email"
+        },
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "observed.replyToAddress!==expectedAlias"
+        },
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "journal.matchesProviderReceipt"
+        },
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "recipientMatchesAuthorization"
+        }
+      ],
+      "gap": "المحقق داخلي؛ مصدر إثبات النقل الفعلي وحفظ الربط الدائم لم يُفعّلا بعد."
+    },
+    {
+      "id": "booking.outbound-evidence-lengths",
+      "area": "الحجز عن المسافر",
+      "rule": "حدود شكل وطول معرّفات وعناوين إثبات النقل؛ المدخل غير المطابق لا يثبت سلسلة الرد.",
+      "value": "256 محرفًا لمعرّف المزود · 254 لمعرّف RFC والبريد · 190 لنطاق الرد",
+      "decision": {
+        "by": "provisional",
+        "ref": "#293",
+        "why": "حدود تحقق اختارها الفريق؛ قد ترفض معرّفًا أو نطاقًا صحيحًا لدى مزود آخر."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-dispatch-journal.mjs",
+          "contains": "text(providerMessageId,256)"
+        },
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "x.length<=254"
+        },
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "x.length<=190"
+        }
+      ]
+    },
+    {
+      "id": "booking.outbound-reply-key",
+      "area": "الحجز عن المسافر",
+      "rule": "اشتقاق عنوان الرد بمفتاح 32 بايت وبصمة HMAC مقتطعة، وتصفير نسخة المفتاح عند إغلاق المحقق.",
+      "value": "32 بايت · 48 محرفًا سداسيًا",
+      "decision": {
+        "by": "design",
+        "ref": "#293"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "replyKey.length!==32"
+        },
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "slice(0,48)"
+        },
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "key.fill(0)"
+        }
+      ]
+    },
+    {
+      "id": "booking.provider-receipt-retention",
+      "area": "الحجز عن المسافر",
+      "rule": "يتبع إيصال قبول المزود بصمة محاولة النقل في مدة الاحتفاظ نفسها ويُزال عند تنقية السجل.",
+      "value": "37 يومًا من الأحدث بين المحاولة وتاريخ الخدمة",
+      "decision": {
+        "by": "provisional",
+        "ref": "#293",
+        "why": "يرث مدة سجل النقل المؤقتة المسجلة في booking.dispatch-journal-retention؛ لا يضيف مدة مستقلة."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-dispatch-journal.mjs",
+          "contains": "RETENTION=37*DAY"
+        },
+        {
+          "file": "server/booking-dispatch-journal.mjs",
+          "contains": "DELETE FROM dispatch_provider_receipt WHERE retained_until<=?"
         }
       ]
     }
