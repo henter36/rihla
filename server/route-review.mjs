@@ -127,7 +127,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
  function prune(now){for(const [id,r] of refs)if(r.expiresAt<=now)refs.delete(id)}
  return {
   template:templateFor,
-  async review(current,proposalId,proposal,selection,{env=process.env,fetcher=fetch,retainConfirmedPlaces=false}={}){
+  async review(current,proposalId,proposal,selection,{env=process.env,fetcher=fetch,retainConfirmedPlaces=Boolean(listConfirmedPlaces)}={}){
    const started=clock(),template=templateFor(current,proposal);
    const {all,choices,confirmedPlaces,firstDeparture,compareBlockedMode}=validateSelection(template,selection,started,current.days);
    const reused=savedSelections(template,confirmedPlaces);
@@ -197,7 +197,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
     // No provider response, timings or coordinates are retained.
     const reviewId=randomUUID();
     for(const [id,r] of refs)if(r.tripId===current.id&&r.proposalId===proposalId)refs.delete(id);
-    refs.set(reviewId,{tripId:current.id,proposalId,revision:current.revision,fingerprint:template.fingerprint,expiresAt,choices,...(listConfirmedPlaces||retainConfirmedPlaces?{confirmedPlaces,reused}:{})});
+    refs.set(reviewId,{tripId:current.id,proposalId,revision:current.revision,fingerprint:template.fingerprint,expiresAt,choices,...(retainConfirmedPlaces?{confirmedPlaces,reused}:{})});
     return {status:'route_review_ready',canApprove:true,reviewId,expiresAt:new Date(expiresAt).toISOString(),requests,legs,note:'مراجعة تقديرات المزود للجدول المحدد، لا ضمان وصول أو تأكيد تشغيل أو حجز. لا تحفظ الاستجابة.'};
    }finally{active.delete(key)}
   },
