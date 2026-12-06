@@ -44,6 +44,11 @@ function legWindow(from,to){
  return `بين ${f.clock(from)} و${f.clock(to)}`;
 }
 function legItem(item){
+ // Same label at both ends (e.g. the hotel then a check-in at the hotel): not a trip to review.
+ // Shown as a quiet note; it is settled when the stops are confirmed in the route review.
+ if(item.status==='same_label_identity_unchecked'||(item.from&&item.from===item.to)){
+  return {type:'note',id:item.id,text:`لا انتقال: في «${item.from}» نفسه`,time:null};
+ }
  return {
   type:'leg',id:item.id,mode:MODE[item.mode]??'وسيلة غير محددة',
   from:item.from,to:item.to,

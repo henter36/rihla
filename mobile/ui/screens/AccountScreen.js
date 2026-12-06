@@ -30,26 +30,17 @@ export default function AccountScreen({view,name,onCopyAddress,onToggle,onOpen,e
    <View style={s.groupHead}><Txt weight="bold" style={s.h2}>تفضيلات السفر</Txt><Txt style={s.muted}>تُطبّق على كل برنامج جديد، ويمكن تغييرها لكل رحلة</Txt></View>
    {view.preferences.map(p=><ListRow key={p.id} label={p.label} value={p.value} onPress={()=>onOpen?.(p.id)}/>)}
    {view.toggles.map(t=><ToggleRow key={t.id} label={t.label} hint={t.hint} value={t.value} onValueChange={v=>onToggle?.(t.id,v)}/>)}
-   <ListRow label="أماكن لا أريدها" value={String(view.excluded)} onPress={()=>onOpen?.('excluded')}/>
+   <ListRow label="أماكن لا أريدها" value={String(view.excluded)}/>
   </View>
 
   {offlineInfo?.available&&<View style={s.group}>
    <View style={s.groupHead}><Txt weight="bold" style={s.h2}>القراءة دون اتصال</Txt><Txt style={s.muted}>نسخة من آخر برنامج معتمد وأقل تفاصيل الحجوزات، على هذا الجهاز فقط. لا جوازات ولا مرفقات.</Txt></View>
    <ToggleRow label="احفظ نسخة للعمل دون اتصال" hint={offlineInfo.freshness??(offlineInfo.optedIn?'تُحدَّث عند كل اتصال':'غير مفعّل')} value={offlineInfo.optedIn} onValueChange={onOfflineToggle}/>
   </View>}
-  <View style={s.group}>
-   <View style={s.groupHead}><Txt weight="bold" style={s.h2}>المسافرون والمستندات</Txt></View>
-   <ListRow label="المرافقون" value="مشاركة البرنامج" onPress={()=>onOpen?.('companions')}/>
-   <ListRow label="تذكير انتهاء الجوازات" hint="نحفظ تاريخ الانتهاء فقط، لا رقم الجواز" onPress={()=>onOpen?.('passports')}/>
-  </View>
-
+  {/* Companions, passports, notifications, locale and support return as each is built; no row that opens nothing. */}
   <View style={s.group}>
    <View style={s.groupHead}><Txt weight="bold" style={s.h2}>الحساب والخصوصية</Txt></View>
-   <ListRow label="الإشعارات" value="التنبيهات المهمة فقط" onPress={()=>onOpen?.('notifications')}/>
-   <ListRow label="اللغة والعملة" value="العربية · ر.س" onPress={()=>onOpen?.('locale')}/>
-   <ListRow label="كيف نربح: روابط الشراكة" value="اعرف أكثر" onPress={()=>onOpen?.('affiliate')}/>
    <ListRow label="بياناتي: تصدير أو حذف" value="أين تُخزّن؟" onPress={()=>onOpen?.('data')}/>
-   <ListRow label="المساعدة والدعم" onPress={()=>onOpen?.('support')}/>
   </View>
  </ScrollView>;
 }
