@@ -1664,6 +1664,135 @@
         }
       ],
       "gap": "عامل داخلي لدورة واحدة؛ موصل خطة المصادر الموثوقة والجدولة الإنتاجية لم يُفعّلا بعد."
+    },
+    {
+      "id": "research.critical-source-budget",
+      "area": "البحث والتخطيط",
+      "rule": "تُستخدم السعة المتبقية من ميزانية صفحات الرحلة لفحص روابط المرشحات المنسوبة التي لم تُقرأ، ويُسجَّل العدد الذي لم يُفحص؛ لا يرفع ذلك سقف الدورة الحالية.",
+      "value": "12 طلب مصدر إجمالًا (السقف الحالي، لا سقف مالي)",
+      "decision": {
+        "by": "provisional",
+        "ref": "#278 / #113",
+        "why": "سقف موروث من محرك الرحلة وليس قرارًا جديدًا من المالك؛ يُراجع مع نتائج الجودة ولا يُعد دليلًا على اكتمال البحث."
+      },
+      "evidence": [
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "sourceRequests:12,notFinancialCap:true"
+        },
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "JOURNEY_BUDGET.sourceRequests-finalInspection.sourceRequests"
+        },
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "unattemptedTargets:targets.filter"
+        }
+      ]
+    },
+    {
+      "id": "research.critical-source-provenance",
+      "area": "البحث والتخطيط",
+      "rule": "الفحص التكميلي الموجه لا يجلب رابطًا غير منسوب إلى المرشح أو خارج النطاقات المعتمدة ولا يكرر صفحة حاول جلبها في الدورة نفسها؛ الفشل لا يثبت غياب النشاط.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/research-critical-fields.mjs",
+          "contains": "if(attempted.has(url))continue"
+        },
+        {
+          "file": "server/research-source-inspection.mjs",
+          "contains": "filter(u=>jobs.has(u))"
+        },
+        {
+          "file": "server/research-source-inspection.mjs",
+          "contains": "candidateSourceUrls"
+        }
+      ],
+      "gap": "إصلاح فشل جلب المصدر نفسه، وإثبات سلطة المنظم والحقول الحرجة الأخرى وبوابة التحقق النهائي ما زالت غير مكتملة."
+    },
+    {
+      "id": "research.critical-review-budget",
+      "area": "البحث والتخطيط",
+      "rule": "مراجعة موعد المرشح المعلّق تستفيد من طلب مراجعة متبقٍ ضمن ميزانية الرحلة الموروثة؛ لا تكرر مرحلة فاشلة ولا تحول الاستشهاد وحده إلى تأكيد.",
+      "value": "4 طلبات مزود / 34 استدعاء أداة / 59,000 رمز إخراج في الدورة الحالية",
+      "decision": {
+        "by": "provisional",
+        "ref": "#278",
+        "why": "سقوف موروثة من محرك الرحلة لا قرار مالك؛ لا تمثل سقفًا ماليًا ويجب مراجعة أثرها في الجودة."
+      },
+      "evidence": [
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "providerRequests:4,toolCalls:34,outputTokens:59000"
+        },
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "priorPaid<JOURNEY_BUDGET.providerRequests"
+        },
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "!finalSaved.result.errors?.length"
+        }
+      ],
+      "gap": "إذا نفدت السعة الحالية يبقى النقص معلنًا؛ لم تُختبر بعد سياسة توسيع ميزانية البحث وفق الجودة."
+    },
+    {
+      "id": "research.critical-review-binding",
+      "area": "البحث والتخطيط",
+      "rule": "إصلاح موعد النشاط يقتصر على المرشح المعلّق ذي فجوة الموعد، ويطابق معرّفه واسمه وموقعه وتواريخه؛ لا يمحو الإغلاق أو التعارض السابق ولا يعدّ الاستشهاد تأكيدًا.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/research-critical-review.mjs",
+          "contains": "parseReview(report,selected,saved.input)"
+        },
+        {
+          "file": "server/research-critical-review.mjs",
+          "contains": "f.state!=='unknown'||!knownDates.has(f.date)"
+        },
+        {
+          "file": "server/research-critical-review.mjs",
+          "contains": "DATE_SPECIFIC_WINDOW_REQUIRED"
+        }
+      ]
+    },
+    {
+      "id": "research.final-readiness-audit",
+      "area": "البحث والتخطيط",
+      "rule": "فحص الجاهزية الداخلي يربط الدليل المسترجع بالمرشح وبصمة المصدر وتاريخه ونطاقه المسجل؛ لا يكفي التسجيل أو موقع منشور أو نافذة مراجعة لإثبات الجاهزية.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/research-final-verification.mjs",
+          "contains": "p.sha256===f.sha256"
+        },
+        {
+          "file": "server/research-final-verification.mjs",
+          "contains": "ACTIVITY_AUTHORITY_NOT_ESTABLISHED"
+        },
+        {
+          "file": "server/research-final-verification.mjs",
+          "contains": "ROUTE_NOT_VERIFIED"
+        },
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "state.finalVerification=finalVerificationAudit"
+        }
+      ],
+      "gap": "التقرير داخلي لا يغيّر عقد المسودة أو يثبت السلطة أو الإتاحة، ولا يرتبط بعد بمراجعة المسار الفعلية والتصنيف النهائي في التطبيق."
     }
   ]
 }

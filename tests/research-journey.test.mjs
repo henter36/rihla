@@ -38,3 +38,62 @@ test('failed discovery is persisted and not automatically retried',async()=>{
 test('expired state and missing host allowlist fail before network calls',async()=>{
  const f=fixture();f.state.createdAt=Date.now()-86400001;await assert.rejects(runJourney(f.state,f),{code:'JOURNEY_STALE'});assert.equal(f.calls.length,0);assert.throws(()=>newJourneyState(input,[]),{code:'APPROVED_HOSTS_REQUIRED'});
 });
+
+test('journey stores internal critical-field diagnostics without changing returned draft or calling providers again',async()=>{
+ const f=fixture({gaps:false});
+ const result=await runJourney(f.state,f);
+ assert.equal(result.criticalFields,undefined);
+ const diagnostics=journeySummary(f.state).criticalFields;
+ assert.equal(diagnostics.status,'diagnostic_only');assert.equal(diagnostics.discovered,1);assert.equal(diagnostics.providerRequests,0);assert.equal(diagnostics.verifiedReady,null);
+ assert.deepEqual(f.calls,['discovery','review','sources:8']);
+});
+
+test('unused source capacity repairs only unread attributed candidate sources and re-reconciles without paid discovery',async()=>{
+ const f=fixture({gaps:false}),url='https://agenda.example.org/first',other=url+'/other';
+ f.services.extract=async()=>({cards:[{id:'a',name:'Museum',kind:'place',sources:[{url},{url:other}]}]});
+ f.services.inspect=async(s,o)=>{
+  f.calls.push(o.onlyUrls?'targeted':'primary');
+  if(o.onlyUrls){assert.deepEqual(o.onlyUrls,[other]);assert.equal(o.maxPages,11);return {pages:[{url:other,status:'retrieved',activities:[{activityId:'a'}]}],sourceRequests:1}}
+  return {pages:[{url,status:'retrieved'}],sourceRequests:1};
+ };
+ f.services.reconcile=(s,i)=>({discovery:{required:false},activities:[{id:'a',name:'Museum',place:'Venue',status:i.pages.length===2?'tentative_review_window':'pending'}],preview:{trip:{days:[]}}});
+ const result=await runJourney(f.state,f);
+ assert.equal(result.activities[0].status,'tentative_review_window');
+ assert.deepEqual(f.calls,['discovery','review','primary','targeted']);
+ assert.equal(journeySummary(f.state).sourceRequests,2);
+ assert.equal(journeySummary(f.state).criticalInspection.unattemptedTargets,0);
+ await runJourney(f.state,f);assert.equal(f.calls.length,4);
+});
+
+test('journey uses a spare review request for exact pending date window and rereads new citation',async()=>{
+ const f=fixture({gaps:false}),url='https://agenda.example.org/first',fresh=url+'/new';
+ f.services.extract=async()=>({cards:[{id:'activity-1',name:'Market',place:'Square',kind:'event',sources:[{url}]}]});
+ f.services.discover=async(b,o)=>{
+  f.calls.push(o.profile);
+  if(!b.candidates)return {status:'research_candidate',text:'baseline'};
+  assert.equal(b.candidates[0].id,'activity-1');
+  assert.deepEqual(b.candidates[0].fields,['date','hours','closure']);
+  const text='1) activity-1 — Market — Square — 2027-01-02 — OPEN 10:00–12:00 SRC';
+  return {status:'research_candidate',text,citationParts:[{text,annotations:[{url:fresh,start_index:text.indexOf('SRC'),end_index:text.length}]}]};
+ };
+ f.services.inspect=async(s,o)=>{
+  f.calls.push(o.onlyUrls?'targeted':'primary');
+  const u=o.onlyUrls?fresh:url;
+  if(o.onlyUrls)assert.deepEqual(o.onlyUrls,[fresh]);
+  return {pages:[{url:u,status:'retrieved'}],sourceRequests:1};
+ };
+ f.services.reconcile=(s,i)=>{
+  const observed=s.result.cards[0].sourceReview?.observations?.length;
+  return {discovery:{required:false},activities:[{id:'activity-1',name:'Market',place:'Square',status:observed&&i.pages.length===2?'tentative_review_window':'pending',issues:observed?[]:['DATE_SPECIFIC_WINDOW_REQUIRED']}]};
+ };
+ const result=await runJourney(f.state,f);
+ assert.equal(result.activities[0].status,'tentative_review_window');
+ assert.deepEqual(f.calls,['discovery','review','primary','review','targeted']);
+ assert.equal(journeySummary(f.state).providerRequestsAttempted,3);
+ assert.equal(journeySummary(f.state).criticalReview.findings,1);
+});
+
+test('journey summary includes internal readiness audit without changing draft contract',async()=>{
+ const f=fixture({gaps:false});const out=await runJourney(f.state,f);
+ assert.equal(out.finalVerification,undefined);assert.equal(journeySummary(f.state).finalVerification.status,'internal_readiness_audit');assert.equal(journeySummary(f.state).finalVerification.ready,0);
+});

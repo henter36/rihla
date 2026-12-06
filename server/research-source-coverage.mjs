@@ -43,6 +43,11 @@ function match(registry,raw){
  const matches=registry.categories.flatMap(c=>c.sources.filter(s=>u.hostname===s.host&&(s.pathPrefix==='/'||u.pathname===s.pathPrefix||u.pathname.startsWith(s.pathPrefix+'/'))).map(s=>({...s,category:c.category}))).sort((a,b)=>b.pathPrefix.length-a.pathPrefix.length);
  return matches[0]??null;
 }
+export function registeredSourceScope(raw,destination,url){
+ if(!raw)return null;
+ const s=match(validateSourceRegistry(raw,destination),url);
+ return s?{sourceId:s.id,category:s.category}:null;
+}
 function candidateKey(c){
  // Do not merge dated sessions merely because the title and venue match.
  const cal=c.calendar??{};
@@ -95,9 +100,9 @@ export function measureSourceCoverage(raw,destination,{reports=[],cards=[],inspe
 }
 export function journeySourceCoverage(state){
  if(!state?.sourceRegistry)return null;
- const stages=state.stages??{},reports=Object.entries(stages).filter(([k,v])=>k.startsWith('provider:')&&v.status==='completed'&&['provider:discovery','provider:supplement_discovery'].includes(k)).map(([,v])=>v.value);
+ const stages=state.stages??{},reports=Object.entries(stages).filter(([k,v])=>k.startsWith('provider:')&&v.status==='completed'&&['provider:discovery','provider:supplement_discovery','provider:critical_review'].includes(k)).map(([,v])=>v.value);
  const primary=stages.review_primary?.value,extra=stages.review_supplement?.value;
  const cards=[...(primary?.cards??stages.extract_local?.value?.cards??[]),...(extra?.cards??stages.discover_supplement?.value?.supplementalCandidates??[])];
- const pages=['inspect_primary','inspect_supplement'].flatMap(k=>stages[k]?.value?.pages??[]);
+ const pages=['inspect_primary','inspect_supplement','inspect_critical'].flatMap(k=>stages[k]?.value?.pages??[]);
  return measureSourceCoverage(state.sourceRegistry,state.input.destination,{reports,cards,inspection:{pages}});
 }

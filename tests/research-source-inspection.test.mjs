@@ -14,3 +14,12 @@ test('different venue or compound name is never accepted as exact identity',()=>
 test('cancelled, date-only, or out-of-window event cannot yield usable fixed window',()=>{for(const e of [{...event,eventStatus:'EventCancelled'},{...event,startDate:'2027-01-02'},{...event,startDate:'2027-02-02T10:00:00+01:00',endDate:'2027-02-02T11:00:00+01:00'}])assert.equal(inspectPage(page(e),card,input,'Europe/Madrid').matchedEvents[0].usableFixedWindow,false)});
 test('deduplicated source retrieval with cap; no provider requests or itinerary changes',async()=>{let n=0;const saved={input,result:{cards:[card,{...card,id:'activity-2',sources:[{url},{url:url+'/other'},{url:'https://unknown.example.org/x'}]}]}};const before=JSON.stringify(saved);const r=await inspectSources(saved,{hosts,maxPages:1,fetchPage:async u=>{n++;assert.equal(u,url);return page(event)}});assert.equal(n,1);assert.equal(r.providerRequests,0);assert.equal(r.summary.matchedActivities,2);assert.equal(r.canApprove,false);assert.equal(JSON.stringify(saved),before);assert.ok(r.skipped.some(x=>x.reason==='REQUEST_BUDGET_EXHAUSTED'))});
 test('summary-contaminated citations are not retrieved and source failure stays explicit',async()=>{const c={...card,sources:[],sourceReview:{observations:[{evidence:'entry\nNotes / how I used sources:',sources:[{url:url+'/mixed'}]},{evidence:'entry',sources:[{url}]}]}};const r=await inspectSources({input,result:{cards:[c]}},{hosts,fetchPage:async u=>{assert.equal(u,url);throw Object.assign(Error('redirect'),{code:'REDIRECT_NOT_FOLLOWED'})}});assert.equal(r.sourceRequests,1);assert.equal(r.pages[0].reason,'REDIRECT_NOT_FOLLOWED');assert.equal(r.summary.matchedActivities,0)});
+
+test('targeted inspection uses only selected attributed URLs in priority order and retains all related cards',async()=>{
+ const second=url+'/other',unknown=url+'/not-attributed';
+ const saved={input,result:{cards:[card,{...card,id:'activity-2',sources:[{url:second},{url}]}]}};
+ const fetched=[];
+ const r=await inspectSources(saved,{hosts,maxPages:2,onlyUrls:[unknown,second,url,second],fetchPage:async u=>{fetched.push(u);return {...page(event),url:u}}});
+ assert.deepEqual(fetched,[second,url]);assert.equal(r.sourceRequests,2);
+ assert.equal(r.pages[1].activities.length,2);
+});
