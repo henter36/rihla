@@ -11,7 +11,9 @@ test('separate journal retains irreversible claims across restart without storin
  assert.throws(()=>openErasureJournal(data,{key,create:true,excludePath:data}),{code:'ERASURE_JOURNAL_MUST_BE_SEPARATE'});
  assert.throws(()=>openErasureJournal(path,{key,excludePath:data}),{code:'ENOENT'});
  let j=openErasureJournal(path,{key,create:true,excludePath:data});
- j.claim(claim);j.claim(claim);
+ assert.equal(j.claim(claim),claim.claimedAt);
+ assert.equal(j.claim({...claim,claimedAt:claim.claimedAt+10}),claim.claimedAt);
+ assert.throws(()=>j.claim({...claim,claimedAt:claim.claimedAt-1}),{code:'ERASURE_JOURNAL_CLAIM_CONFLICT'});
  assert.throws(()=>j.claim({...claim,ownerId:'owner_B'}),{code:'ERASURE_JOURNAL_CLAIM_CONFLICT'});
  assert.equal(j.list()[0].account_fingerprint,accountFingerprint(key,'owner_A'));
  assert.ok(!JSON.stringify(j.list()).includes('owner_A'));
@@ -23,6 +25,7 @@ test('separate journal retains irreversible claims across restart without storin
   assert.equal(j.list().length,1);
   j.complete(claim.id,claim.claimedAt+100);
   j.complete(claim.id,claim.claimedAt+100);
+  assert.throws(()=>j.claim(claim),{code:'ERASURE_JOURNAL_CLAIM_CONFLICT'});
   assert.throws(()=>j.complete(claim.id,claim.claimedAt+101),{code:'ERASURE_JOURNAL_COMPLETION_CONFLICT'});
   const expiry=j.list()[0].retained_until;
   assert.equal(j.prune(expiry-1),0);assert.equal(j.prune(expiry),1);

@@ -59,3 +59,30 @@ test('offline restore replays independent completed and pending claims and rejec
  assert.throws(()=>restoredSessions.issue('owner_A'),{code:'SESSION_ACCOUNT_DISABLED'});
  assert.throws(()=>restoredSessions.issue('owner_B'),{code:'SESSION_ACCOUNT_DISABLED'});
 });
+
+test('independent claim survives failure before local claim commits and retries with original time',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-claim-crash-')),path=join(dir,'live.sqlite'),staged=join(dir,'staged.sqlite'),journalPath=join(dir,'journal.sqlite'),key=Buffer.alloc(32,4),handles=[];
+ t.after(()=>{for(const handle of handles.toReversed()){handle.close()}rmSync(dir,{recursive:true,force:true})});
+ let now=start;
+ const sessions=openSessions(path,{clock:()=>now});handles.push(sessions);sessions.provision('owner_A');
+ const a=openOwnedStore(path,{ownerId:'owner_A',clock:()=>now});handles.push(a);a.create(trip('trip-A'));
+ const receipt=a.receivePrivacyRequest({kind:'delete',confirm:true});
+ const runner=openFixtureDeletionRunner(path,{clock:()=>now,key,journalPath,createJournal:true});handles.push(runner);
+ const raw=new DatabaseSync(path);handles.push(raw);
+ raw.prepare('VACUUM INTO ?').run(staged);
+ raw.exec("CREATE TRIGGER fail_claim BEFORE UPDATE OF enabled ON session_accounts BEGIN SELECT RAISE(ABORT,'claim_failure'); END");
+ now+=PRIVACY_GRACE_MS;
+ assert.deepEqual(runner.run(),{completed:0,failed:1});
+ assert.equal(a.listPrivacyRequests()[0].status,'received');
+ const journal=openErasureJournal(journalPath,{key,excludePath:path});handles.push(journal);
+ assert.equal(journal.list()[0].id,receipt.id);
+ assert.equal(journal.list()[0].claimed_at,now);
+ assert.equal(journal.list()[0].completed_at,null);
+ assert.equal(sanitizeFixtureBackup(staged,{backupCreatedAt:start,now,journalPath,key}).removedAccounts,1);
+ raw.exec('DROP TRIGGER fail_claim');
+ now++;
+ assert.deepEqual(runner.run(),{completed:1,failed:0});
+ assert.equal(journal.list()[0].claimed_at,now-1);
+ assert.equal(journal.list()[0].completed_at,now);
+ assert.equal(a.get('trip-A'),null);
+});

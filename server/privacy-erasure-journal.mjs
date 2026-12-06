@@ -51,7 +51,8 @@ export function openErasureJournal(path,{key,create=false,excludePath}={}){
    const fingerprint=accountFingerprint(secret,ownerId);
    db.prepare('INSERT INTO erasure_claims VALUES(?,?,?,?,NULL,NULL) ON CONFLICT(id) DO NOTHING').run(id,fingerprint,createdAt,claimedAt);
    const row=read.get(id);
-   if(row.account_fingerprint!==fingerprint||row.created_at!==createdAt||row.claimed_at!==claimedAt){throw fail('ERASURE_JOURNAL_CLAIM_CONFLICT')}
+   if(row.account_fingerprint!==fingerprint||row.created_at!==createdAt||row.claimed_at>claimedAt||row.completed_at!==null){throw fail('ERASURE_JOURNAL_CLAIM_CONFLICT')}
+   return row.claimed_at;
   },
   complete(id,at){
    const row=read.get(id);

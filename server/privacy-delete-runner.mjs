@@ -44,13 +44,16 @@ function expires(at){
  if(!Number.isSafeInteger(end)||end>MAX_TIME){throw fail('PRIVACY_CLOCK_INVALID')}
  return end;
 }
-function claim(db,id,at){
+function claim(db,id,at,journal){
  return fixtureErasureTransaction(db,()=>{
   verifyFixtureErasureSchema(db);
   const row=db.prepare("SELECT * FROM owned_privacy_requests WHERE id=? AND kind='delete' AND status IN ('received','in_progress') AND created_at<=? AND updated_at<=?").get(id,at-PRIVACY_GRACE_MS,at);
   if(!row){return null}
+  // Persist the due intent while the request is locked, before committing
+  // the local claim. A crash between databases cannot lose the intent.
+  const claimedAt=journal.claim({id:row.id,ownerId:row.owner_id,createdAt:row.created_at,claimedAt:row.status==='received'?at:row.updated_at});
   if(row.status==='received'){
-   db.prepare("UPDATE owned_privacy_requests SET status='in_progress',updated_at=? WHERE id=? AND status='received'").run(at,id);
+   db.prepare("UPDATE owned_privacy_requests SET status='in_progress',updated_at=? WHERE id=? AND status='received'").run(claimedAt,id);
    db.prepare('UPDATE session_accounts SET enabled=0 WHERE id=?').run(row.owner_id);
   }
   return row;
@@ -112,11 +115,8 @@ export function openFixtureDeletionRunner(path,{clock=Date.now,key,journalPath,c
    let completed=0,failed=0;
    for(const candidate of due){
     try{
-     const row=claim(db,candidate.id,at);
+     const row=claim(db,candidate.id,at,journal);
      if(row){
-      // Commit the irreversible claim outside the replaceable traveler DB
-      // before erasing any rows. A crash leaves a replayable claim.
-      journal.claim({id:row.id,ownerId:row.owner_id,createdAt:row.created_at,claimedAt:row.status==='received'?at:row.updated_at});
       erase(db,row,at,secret);
       journal.complete(row.id,at);
       completed++;
