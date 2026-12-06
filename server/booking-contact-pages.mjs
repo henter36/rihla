@@ -3,6 +3,7 @@
 import {createHash} from 'node:crypto';
 import {approvedURL,fetchPublicPage} from './research-source-inspection.mjs';
 import {htmlTextBlocks} from './research-source-text.mjs';
+import {reservationPurpose,keepContactCandidate} from './booking-contact-purpose.mjs';
 import {inspectBookingContacts} from './booking-contact-discovery.mjs';
 const MAX_BYTES=1024*1024;
 const norm=x=>typeof x==='string'?x.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase():'';
@@ -44,11 +45,11 @@ function schemeValue(raw,scheme,validate){
 }
 function anchorCandidate(a,url,hosts){
  const email=schemeValue(a.raw,'mailto',mail),telephone=schemeValue(a.raw,'tel',phone);
- if(email){return {kind:'email',value:email,field:'mailto'}}
- if(telephone){return {kind:'phone',value:telephone,field:'tel'}}
+ if(email){return {kind:'email',value:email,field:'mailto',...reservationPurpose(a.label)}}
+ if(telephone){return {kind:'phone',value:telephone,field:'tel',...reservationPurpose(a.label)}}
  if(bookingLabel(a.label)){
   const value=relativeURL(a.raw,url,hosts);
-  if(value&&value!==url){return {kind:'booking_link',value,field:'labeled_booking_link'}}
+  if(value&&value!==url){return {kind:'booking_link',value,field:'labeled_booking_link',...reservationPurpose(a.label)}}
  }
  return null;
 }
@@ -57,7 +58,9 @@ const phoneLabels=new Set(['tel','tel.','teléfono','telèfon','téléphone','te
 function labeledText(block){
  const i=block.indexOf(':');
  if(i<0||i>40){return []}
- const label=norm(block.slice(0,i)),value=block.slice(i+1).trim();
+ const label=norm(block.slice(0,i)),value=block.slice(i+1).trim(),purpose=reservationPurpose(label);
+ if(purpose.purpose&&mail(value)){return [{kind:'email',value,field:'labeled_text',...purpose}]}
+ if(purpose.purpose&&phone(value)){return [{kind:'phone',value,field:'labeled_text',...purpose}]}
  if(emailLabels.has(label)&&mail(value)){return [{kind:'email',value,field:'labeled_text'}]}
  if(phoneLabels.has(label)&&phone(value)){return [{kind:'phone',value,field:'labeled_text'}]}
  return [];
@@ -71,8 +74,7 @@ export function inspectOfficialContactPage(page,{identity,officialHosts,now=Date
  const links=anchors(page.html),candidates=new Map(),pages=new Set();
  function add(c){
   if(!c){return}
-  const key=JSON.stringify([c.kind,c.value]);
-  if(!candidates.has(key)){candidates.set(key,{...c,source:{url,retrievedAt:page.retrievedAt,sha256,identityMatch},status:'source_candidate'})}
+  keepContactCandidate(candidates,{...c,source:{url,retrievedAt:page.retrievedAt,sha256,identityMatch},status:'source_candidate'});
  }
  for(const a of links){
   add(anchorCandidate(a,url,officialHosts));
@@ -85,7 +87,7 @@ export function inspectOfficialContactPage(page,{identity,officialHosts,now=Date
  // event prose is not evidence that it is a reservation telephone.
  for(const block of extracted.blocks.slice(0,500)){for(const c of labeledText(block.text)){add(c)}}
  const structured=inspectBookingContacts(page,{identity,officialHosts,now});
- for(const c of structured.candidates){candidates.set(JSON.stringify([c.kind,c.value]),c)}
+ for(const c of structured.candidates){keepContactCandidate(candidates,c)}
  const list=[...candidates.values()].slice(0,30);
  return {status:list.length?'contact_candidates':'contact_not_published',candidates:list,contactPages:[...pages].slice(0,3),requiresReview:true,excludeActivity:false};
 }
@@ -111,8 +113,7 @@ export async function discoverOfficialBookingContacts({rootUrl,identity,official
   const inspected=await retrieveContactPage(url,{identity,officialHosts,fetchPage,clock});
   pages.push({url,status:inspected.status});
   for(const c of inspected.candidates){
-   const key=JSON.stringify([c.kind,c.value]);
-   if(!candidates.has(key)){candidates.set(key,c)}
+   keepContactCandidate(candidates,c);
   }
   if(url===root){pending.push(...inspected.contactPages)}
  }

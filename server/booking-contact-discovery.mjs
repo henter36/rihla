@@ -4,6 +4,7 @@
 // name and locality. A source candidate never removes an itinerary item.
 import {createHash} from 'node:crypto';
 import {approvedURL} from './research-source-inspection.mjs';
+import {reservationPurpose,keepContactCandidate} from './booking-contact-purpose.mjs';
 import {structuredVenue} from './activity-identity.mjs';
 const norm=x=>typeof x==='string'?x.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase():'';
 const text=(x,max)=>typeof x==='string'&&x.trim()===x&&x.length>0&&x.length<=max&&!/[<>\x00-\x1f\x7f]/.test(x);
@@ -41,10 +42,17 @@ function contacts(n,hosts){
  const out=[];
  if(mail(n.email)){out.push({kind:'email',value:n.email,field:'email'})}
  if(phone(n.telephone)){out.push({kind:'phone',value:n.telephone,field:'telephone'})}
+ const points=Array.isArray(n.contactPoint)?n.contactPoint:[n.contactPoint];
+ for(const point of points.slice(0,20)){
+  const purpose=reservationPurpose(point?.contactType);
+  if(!purpose.purpose){continue}
+  if(mail(point.email)){out.push({kind:'email',value:point.email,field:'contactPoint.email',...purpose})}
+  if(phone(point.telephone)){out.push({kind:'phone',value:point.telephone,field:'contactPoint.telephone',...purpose})}
+ }
  const actions=Array.isArray(n.potentialAction)?n.potentialAction:[n.potentialAction];
  for(const a of actions.slice(0,20)){
   const value=bookingURL(a,hosts);
-  if(value){out.push({kind:'booking_link',value,field:'potentialAction.ReserveAction.target'})}
+  if(value){out.push({kind:'booking_link',value,field:'potentialAction.ReserveAction.target',purpose:'reservation_explicit',purposeEvidence:'ReserveAction'})}
  }
  return out;
 }
@@ -58,8 +66,7 @@ export function inspectBookingContacts(page,{identity,officialHosts,now=Date.now
  const sha256=createHash('sha256').update(page.html).digest('hex'),unique=new Map();
  for(const n of matches){
   for(const c of contacts(n,officialHosts)){
-   const key=JSON.stringify([c.kind,c.value]);
-   if(!unique.has(key)){unique.set(key,{...c,source:{url,retrievedAt:page.retrievedAt,sha256,matchedVenue:n.name},status:'source_candidate'})}
+   keepContactCandidate(unique,{...c,source:{url,retrievedAt:page.retrievedAt,sha256,matchedVenue:n.name},status:'source_candidate'});
   }
  }
  const candidates=[...unique.values()].slice(0,20);

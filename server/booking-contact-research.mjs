@@ -1,3 +1,4 @@
+import {keepContactCandidate} from './booking-contact-purpose.mjs';
 import {discover} from './providers.mjs';
 import {approvedURL} from './research-source-inspection.mjs';
 import {verifyBookingWebsite} from './booking-contact-authority.mjs';
@@ -24,7 +25,7 @@ function createResearchScope({place,officialHosts,authorityHosts,fetchPage,clock
   roots.add(url);
   const found=await discoverOfficialBookingContacts({rootUrl:url,identity:place,officialHosts:scopedHosts,fetchPage,clock});
   pages.push(...found.pages);
-  for(const c of found.candidates){const key=JSON.stringify([c.kind,c.value]);if(!items.has(key)){items.set(key,c)}}
+  for(const c of found.candidates){keepContactCandidate(items,c)}
  }
  async function readAuthority(raw){
   const directoryUrl=approvedURL(raw,authorityHosts);
