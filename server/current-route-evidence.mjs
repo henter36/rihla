@@ -25,6 +25,17 @@ function projectLeg(item,day,trip,records,now){
  const r=matches[0];
  return {item:{...item,minutes:r.minutes,evidence:r.evidence,verifiedAt:r.checkedAt},observation:r};
 }
+function scoreNoTransfers(day,walkBudgetKm){
+ const reasons=day.feasibility.reasons.filter(r=>!['WALK_BUDGET_UNKNOWN','MEASURED_TRANSFERS_ONLY'].includes(r.code));
+ if(!day.items.some(i=>i.kind==='activity'||i.kind==='booking')){return {score:null,reasons}}
+ if(reasons.some(r=>['DAY_CONTINUITY','ARRIVAL_CONFLICT','OVERLAP','WINDOW_CONFLICT','DAY_END'].includes(r.code))){return {score:0,reasons}}
+ if(!Number.isFinite(walkBudgetKm)||walkBudgetKm<0){
+  reasons.push(reason('WALK_BUDGET_UNKNOWN','لم يُحدد حد المشي اليومي.'));
+  return {score:null,reasons};
+ }
+ reasons.push(reason('MEASURED_TRANSFERS_ONLY','الدرجة تخص الانتقالات فقط؛ لا تشمل المشي داخل المكان أو ساعات العمل.'));
+ return {score:100,reasons};
+}
 function scoreDay(day,legs,walkBudgetKm){
  const reasons=day.feasibility.reasons.filter(r=>r.code!=='CURRENT_ROUTE_EVIDENCE_MISSING');
  const blocking=reasons.some(r=>['DAY_CONTINUITY','ARRIVAL_CONFLICT','OVERLAP','WINDOW_CONFLICT','DAY_END'].includes(r.code));
@@ -57,8 +68,12 @@ function scoreDay(day,legs,walkBudgetKm){
  return {score:Math.round(70*margin+30*walking),reasons};
 }
 export function applyCurrentRouteEvidence(model,trip,{records=[],walkBudgetKm=null,now=Date.now()}={}){
- if(!Array.isArray(records)||!records.length||records.length>500||!Number.isFinite(now)){return model}
+ if(!Array.isArray(records)||records.length>500||!Number.isFinite(now)){return model}
+ const hasNoTransfers=day=>!day.items.some(item=>item.kind==='transition')&&day.feasibility.reasons.some(r=>r.code==='CONFIRMED_NO_TRANSFERS');
+ if(!records.length&&!model.days.some(hasNoTransfers)){return model}
  return {...model,days:model.days.map(day=>{
+  if(hasNoTransfers(day)){return {...day,feasibility:scoreNoTransfers(day,walkBudgetKm)}}
+  if(!records.length){return day}
   const rows=day.items.map(item=>projectLeg(item,day,trip,records,now));
   const legs=rows.filter(r=>r.item.kind==='transition'),items=rows.map(r=>r.item);
   return {...day,items,feasibility:scoreDay(day,legs,walkBudgetKm)};

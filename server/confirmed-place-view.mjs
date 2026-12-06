@@ -8,13 +8,21 @@ function dayView(day,rows){
  }
  const ids=new Map(rows.filter(row=>row.dayId===day.id&&labels.get(row.stopId)===row.label&&validId(row.placeId)).map(row=>[row.stopId,row.placeId]));
  const items=[];
+ let removed=0;
  for(const item of day.items){
   if(item.kind==='transition'){
    const id=ids.get(item.fromItemId);
-   if(id&&id===ids.get(item.toItemId)&&!['current_origin_reconfirmation_required','historical_transition_not_rechecked'].includes(item.status)){continue}
+   if(id&&id===ids.get(item.toItemId)&&!['current_origin_reconfirmation_required','historical_transition_not_rechecked'].includes(item.status)){removed++;continue}
   }
   if((item.kind==='activity'||item.kind==='booking')&&ids.has(item.id)){items.push({...item,placeId:ids.get(item.id)})}
   else{items.push(item)}
+ }
+ // All structural adjacencies were proven to have the same confirmed ID.
+ // Do not keep the generic missing-route warning for a no-transfer day.
+ if(removed>0&&!items.some(item=>item.kind==='transition')){
+  const reasons=day.feasibility.reasons.filter(reason=>reason.code!=='CURRENT_ROUTE_EVIDENCE_MISSING');
+  reasons.push({code:'CONFIRMED_NO_TRANSFERS',text:'كل محطات اليوم في المكان المؤكد نفسه؛ لا توجد انتقالات تحتاج قياسًا.'});
+  return {...day,items,feasibility:{score:null,reasons}};
  }
  return {...day,items};
 }

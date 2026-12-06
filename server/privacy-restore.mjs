@@ -4,6 +4,7 @@
 import {DatabaseSync} from 'node:sqlite';
 import {statSync} from 'node:fs';
 import {openErasureJournal,accountFingerprint} from './privacy-erasure-journal.mjs';
+import {purgeExpiredPrivacyExports} from './privacy-exports.mjs';
 import {verifyFixtureErasureSchema,fixtureErasureTransaction,eraseFixtureOwnerRows,fixtureOwnerIds} from './privacy-delete-runner.mjs';
 export const PRIVATE_BACKUP_MAX_MS=35*86400000;
 const fail=code=>Object.assign(Error(code),{code});
@@ -41,9 +42,9 @@ export function sanitizeFixtureBackup(stagedPath,{backupCreatedAt,now=Date.now()
    // Restoring old session state could undo logout or revocation. Require
    // all surviving users to authenticate again before service resumes.
    const revokedSessions=db.prepare('DELETE FROM account_sessions').run().changes;
-   // Never revive an old forwarding address that may have been rotated or
-   // disabled after this snapshot. All restored users can issue a new one.
+   // Restoring a snapshot must not revive disabled forwarding addresses.
    db.prepare('DELETE FROM owned_booking_mail_aliases').run();
+   purgeExpiredPrivacyExports(db,now);
    if(db.prepare('PRAGMA foreign_key_check').get()){throw fail('PRIVACY_BACKUP_INTEGRITY_FAILED')}
    return {removedAccounts:removed,revokedSessions};
   });
