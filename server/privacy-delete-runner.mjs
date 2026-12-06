@@ -3,10 +3,11 @@
 import {DatabaseSync} from 'node:sqlite';
 import {openErasureJournal,accountFingerprint} from './privacy-erasure-journal.mjs';
 import {PRIVACY_GRACE_MS} from './privacy-requests.mjs';
+import {purgeExpiredBookingMessages} from './booking-message-store.mjs';
 import {purgeExpiredPrivacyExports} from './privacy-exports.mjs';
 import {SUPPORT_ERASURE_TABLES,supportErasurePresent,eraseSupportOwnerRows,supportErasureOwnerIds} from './privacy-support-erasure.mjs';
 const fail=code=>Object.assign(Error(code),{code});
-const ownedTables=['owned_privacy_exports','owned_confirmed_places','owned_wishlists','owned_booking_mail_aliases','owned_booking_reply_reviews','owned_booking_requests','owned_booking_inbox','owned_booking_mail_deliveries','owned_proposals','owned_trips','owned_preferences','owned_attempts','owned_sources','owned_privacy_requests'];
+const ownedTables=['owned_privacy_exports','owned_confirmed_places','owned_wishlists','owned_booking_mail_aliases','owned_booking_messages','owned_booking_reply_reviews','owned_booking_requests','owned_booking_inbox','owned_booking_mail_deliveries','owned_proposals','owned_trips','owned_preferences','owned_attempts','owned_sources','owned_privacy_requests'];
 const expectedTables=new Set([...ownedTables,'session_accounts','account_sessions','privacy_erasure_receipts']);
 const MAX_TIME=8640000000000000;
 export function verifyFixtureErasureSchema(db){
@@ -108,6 +109,7 @@ export function openFixtureDeletionRunner(path,{clock=Date.now,key,journalPath,c
    expires(at);
    verifyFixtureErasureSchema(db);
    purgeExpiredPrivacyExports(db,at);
+   purgeExpiredBookingMessages(db,at);
    db.prepare('DELETE FROM privacy_erasure_receipts WHERE retained_until<=?').run(at);
    for(const receipt of db.prepare("SELECT id,executed_at FROM privacy_erasure_receipts WHERE kind='delete' AND status='completed'").all()){
     journal.complete(receipt.id,receipt.executed_at);

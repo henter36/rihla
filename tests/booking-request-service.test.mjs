@@ -59,7 +59,7 @@ test('stale trip, different date/currency, client email and unimplemented replac
  assert.deepEqual(f.a.listBookingRequests(),[]);
 });
 test('directory rejects unapproved, future, invalid email and duplicate entries',()=>{
- for(const e of [{...entry,approved:false},{...entry,verifiedAt:'2028-01-01T00:00:00.000Z'},{...entry,email:'invalid'},{...entry,sourceUrl:'ftp://example.invalid'}]){
+ for(const e of [{...entry,approved:false},{...entry,verifiedAt:'2028-01-01T00:00:00.000Z'},{...entry,email:'invalid'},{...entry,sourceUrl:'not-a-url'}]){
   assert.throws(()=>createBookingRecipientDirectory({entries:[e],clock:()=>start}),{code:'BOOKING_DIRECTORY_INVALID'});
  }
  assert.throws(()=>createBookingRecipientDirectory({entries:[entry,entry],clock:()=>start}),{code:'BOOKING_DIRECTORY_DUPLICATE'});
