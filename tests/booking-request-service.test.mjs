@@ -55,7 +55,7 @@ test('stale trip, different date/currency, client email and unimplemented replac
  assert.throws(()=>s.create('a',{...input,date:'2027-01-16'}),{code:'BOOKING_ACTIVITY_NOT_REQUESTABLE'});
  assert.throws(()=>s.create('a',{...input,maxPrice:{minor:0,currency:'USD'}}),{code:'BOOKING_ACTIVITY_NOT_REQUESTABLE'});
  assert.throws(()=>s.create('a',{...input,email:'attacker@example.invalid'}),{status:400});
- assert.throws(()=>s.create('a',{...input,basedOnRequestId:'r0'}),{code:'BOOKING_REQUEST_REPLACEMENT_NOT_READY'});
+ assert.throws(()=>s.create('a',{...input,basedOnRequestId:'r0'}),{status:404});
  assert.deepEqual(f.a.listBookingRequests(),[]);
 });
 test('directory rejects unapproved, future, invalid email and duplicate entries',()=>{

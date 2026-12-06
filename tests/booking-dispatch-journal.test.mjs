@@ -55,3 +55,31 @@ test('journal stores only fingerprints and bounded retention through service dat
  assert.equal(j.prune(expiry),1);assert.equal(j.outcome(claim),null);
  assert.throws(()=>j.claim({...claim,now:expiry}),{code:'DISPATCH_CLAIM_TIME_INVALID'});
 });
+
+test('explicit retry after definite non-send archives prior attempt and consumes release only once',t=>{
+ const f=setup(t),a=f.open(true),b=f.open();
+ a.claim(claim);a.finish({...claim,outcome:'not_sent'});
+ const retry={...claim,attemptId:'retry-1',previousAttemptId:claim.attemptId};
+ assert.equal(a.claimRetry(retry),true);
+ assert.equal(b.claimRetry({...retry,attemptId:'retry-2'}),false);
+ assert.equal(b.attemptOutcome(claim),'not_sent');
+ assert.equal(b.attemptOutcome(retry),'claimed');
+ assert.equal(b.claim({...claim,terms:{...terms,minute:1200}}),false);
+ a.finish({...retry,outcome:'not_sent'});
+ assert.equal(b.claimRetry({...retry,attemptId:'retry-2',previousAttemptId:'retry-1'}),true);
+ assert.equal(b.attemptOutcome(retry),'not_sent');
+ assert.equal(b.attemptOutcome({...retry,attemptId:'retry-2'}),'claimed');
+});
+test('retry cannot release sent, unknown, claimed, wrong owner, or unrelated service',t=>{
+ const f=setup(t),j=f.open(true);
+ j.claim(claim);
+ const retry={...claim,attemptId:'retry-1',previousAttemptId:claim.attemptId};
+ assert.equal(j.claimRetry(retry),false);
+ j.finish({...claim,outcome:'unknown'});
+ assert.equal(j.claimRetry(retry),false);
+ const sent={...claim,attemptId:'sent-1',terms:{...terms,minute:1200}};
+ j.claim(sent);j.finish({...sent,outcome:'sent'});
+ assert.equal(j.claimRetry({...sent,attemptId:'sent-2',previousAttemptId:sent.attemptId}),false);
+ assert.equal(j.claimRetry({...retry,ownerId:'owner_B'}),false);
+ assert.equal(j.claimRetry({...retry,terms:{...terms,minute:1300}}),false);
+});
