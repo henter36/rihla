@@ -43,7 +43,7 @@ export function createBookingRequestService({store,directory,dispatch,canSend=()
      requestable.push({activityId:activity.id,serviceType,serviceName,currency,defaultParty:partyFor(trip)});
     }
    }
-   const items=store.listBookingRequests().filter(r=>r.tripId===tripId).map(bookingRequestView);
+   const items=store.listBookingRequests().filter(r=>r.tripId===tripId&&r.activityId).map(bookingRequestView);
    return {tripId,tripRevision:trip.revision,requestable,items};
   },
   async approve(tripId,id,input){

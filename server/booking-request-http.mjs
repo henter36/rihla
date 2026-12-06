@@ -1,22 +1,9 @@
 // Owner-session booking HTTP adapter. No shared-token or public mail API.
+import {readOwnerJson,sendOwnerJson as send} from './owner-http-json.mjs';
 const fail=(code,status)=>Object.assign(new Error(code),{code,status});
 const pathPattern=/^\/trips\/([A-Za-z0-9_-]{1,200})\/booking-requests(?:\/([A-Za-z0-9_-]{1,128})\/(approve|cancel|messages))?$/;
 export const bookingRequestPath=path=>pathPattern.test(path);
-async function readRequest(req){
- const chunks=[];let size=0;
- for await(const chunk of req){
-  size+=chunk.length;
-  if(size>4096){throw fail('BOOKING_REQUEST_TOO_LARGE',413)}
-  chunks.push(chunk);
- }
- try{return JSON.parse(Buffer.concat(chunks).toString('utf8'))}
- catch{throw fail('BOOKING_REQUEST_INPUT_INVALID',400)}
-}
-function send(res,status,data){
- if(res.destroyed||res.writableEnded){return}
- res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
- res.end(JSON.stringify(data));
-}
+const readRequest=req=>readOwnerJson(req,{tooLarge:'BOOKING_REQUEST_TOO_LARGE',invalid:'BOOKING_REQUEST_INPUT_INVALID'});
 async function execute(req,scope,service,tripId,id,action){
  if(req.method==='GET'){
   if(!action){return {status:200,value:service.list(tripId)}}
