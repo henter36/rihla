@@ -17,6 +17,18 @@ function send(res,status,data){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
  res.end(JSON.stringify(data));
 }
+async function execute(req,scope,service,tripId,id,action){
+ if(req.method==='GET'){
+  if(!action){return {status:200,value:service.list(tripId)}}
+  if(action==='messages'){return {status:200,value:service.messages(tripId,id)}}
+ }
+ if(req.method!=='POST'||action==='messages'){throw fail('NOT_FOUND',404)}
+ const input=await readRequest(req);
+ scope.assertLive();
+ if(action==='approve'){return {status:200,value:await service.approve(tripId,id,input)}}
+ if(action==='cancel'){return {status:200,value:service.cancel(tripId,id,input)}}
+ return {status:201,value:service.create(tripId,input)};
+}
 export async function handleBookingRequestHttp(req,res,scope,service){
  try{
   if(!service){throw fail('BOOKING_DISPATCH_UNAVAILABLE',503)}
@@ -24,16 +36,7 @@ export async function handleBookingRequestHttp(req,res,scope,service){
   const matched=pathPattern.exec(req.url);
   if(!matched){throw fail('NOT_FOUND',404)}
   const [,tripId,id,action]=matched;
-  let value,status=200;
-  if(req.method==='GET'&&!action){value=service.list(tripId)}
-  else if(req.method==='GET'&&action==='messages'){value=service.messages(tripId,id)}
-  else if(req.method==='POST'&&action!=='messages'){
-   const input=await readRequest(req);
-   scope.assertLive();
-   if(action==='approve'){value=await service.approve(tripId,id,input)}
-   else if(action==='cancel'){value=service.cancel(tripId,id,input)}
-   else{value=service.create(tripId,input);status=201}
-  }else{throw fail('NOT_FOUND',404)}
+  const {status,value}=await execute(req,scope,service,tripId,id,action);
   scope.assertLive();
   send(res,status,value);
  }catch(e){

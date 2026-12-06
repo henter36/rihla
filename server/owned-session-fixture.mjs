@@ -23,6 +23,12 @@ function reply(res,status,error){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
  res.end(JSON.stringify(error?{error}:{status:'revoked'}));
 }
+function configuredBookingService(booking,scope,store,id,clock){
+ if(!booking){return null}
+ const guarded=scope.guardStore(store);
+ const dispatch=booking.dispatch?request=>booking.dispatch({ownerId:id,store:guarded,request,scope}):undefined;
+ return createBookingRequestService({store:guarded,directory:booking.directory,clock,dispatch,canSend:request=>scope.authorized()&&booking.canSend?.(id,request)===true});
+}
 export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null}={}){
  const root=mkdtempSync(join(tmpdir(),'rihla-owned-session-')),accounts=new Map();
  let sessions,deletion,backups,scheduled,intake,intakeDb,closed=false;
@@ -48,8 +54,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
      fetcher:async()=>{throw Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
     const listener=inner.listeners('request')[0];
     if(typeof listener!=='function')throw Error('OWNED_SESSION_HANDLER_MISSING');
-    const guarded=scope.guardStore(store);
-    const bookingService=booking?createBookingRequestService({store:guarded,directory:booking.directory,clock:privacyClock,dispatch:booking.dispatch?request=>booking.dispatch({ownerId:id,store:guarded,request,scope}):undefined,canSend:request=>scope.authorized()&&booking.canSend?.(id,request)===true}):null;
+    const bookingService=configuredBookingService(booking,scope,store,id,privacyClock);
     accounts.set(id,{store,internalToken,listener,scope,bookingService});credentials.push({id,...credential});
    }catch(e){store.close();throw e}
   }
