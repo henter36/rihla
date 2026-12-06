@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {openOwnedStore} from '../server/owned-store.mjs';
+import {openSessions} from '../server/account-sessions.mjs';
+import {openFixtureDeletionRunner} from '../server/privacy-delete-runner.mjs';
+import {sanitizeFixtureBackup} from '../server/privacy-restore.mjs';
+import {PRIVACY_GRACE_MS} from '../server/privacy-requests.mjs';
+import {createBookingMessageCrypto} from '../server/booking-message-crypto.mjs';
+import {purgeExpiredBookingMessages} from '../server/booking-message-store.mjs';
+import {assertSchema} from './contract-response-check.mjs';
+const start=Date.parse('2027-01-01T08:00:00Z');
+const trip=id=>({id,revision:1,routes:[],days:[{id:'d1',date:'2027-01-15',zone:'Europe/Madrid',start:540,end:1320,startPlace:'Base',endPlace:'Base',mode:'walk',activities:[]}]});
+const terms={recipientId:'restaurant',serviceType:'restaurant',serviceId:'dinner',date:'2027-01-15',zone:'Europe/Madrid',minute:1140,windowStart:1080,windowEnd:1200,party:3,maxPrice:{minor:0,currency:'EUR'}};
+const input={requestId:'r1',messageKey:'a'.repeat(64),direction:'sent',subject:'Private subject',text:'Private reservation text — رسالة الحجز',language:'ar'};
+function setup(t){
+ const root=mkdtempSync(join(tmpdir(),'rihla-msg-')),path=join(root,'db.sqlite'),handles=[];
+ let now=start;const clock=()=>now;
+ const crypto=createBookingMessageCrypto({activeKeyId:'v1',keys:new Map([['v1',Buffer.alloc(32,8)]])});handles.push(crypto);
+ t.after(()=>{for(const h of handles.toReversed()){h.close()}rmSync(root,{recursive:true,force:true})});
+ const sessions=openSessions(path,{clock});handles.push(sessions);sessions.provision('A');sessions.provision('B');
+ const open=(ownerId,messageCrypto=crypto,dbPath=path)=>{const s=openOwnedStore(dbPath,{ownerId,clock,messageCrypto});handles.push(s);return s};
+ const a=open('A'),b=open('B');a.create(trip('a'));b.create(trip('b'));
+ a.createBookingRequest({id:'r1',tripId:'a',tripRevision:1,terms});
+ a.approveBookingRequest('r1',{expectedRevision:1,confirm:true,expiresAt:start+60000});
+ a.beginBookingDispatch('r1',{expectedRevision:2,attemptId:'attempt-1'});
+ const db=new DatabaseSync(path);handles.push(db);
+ return {root,path,handles,clock,a,b,db,open,advance:ms=>{now+=ms}};
+}
+test('encrypted archive is owner and request scoped, deduplicated and contract compatible',t=>{
+ const f=setup(t),one=f.a.archiveBookingMessage(input);
+ assert.equal(f.a.archiveBookingMessage(input).created,false);
+ assert.throws(()=>f.a.archiveBookingMessage({...input,text:'different'}),{code:'BOOKING_MESSAGE_CONFLICT'});
+ assert.throws(()=>f.b.readBookingRequestMessages('a','r1'),{status:404});
+ assert.throws(()=>f.b.archiveBookingMessage(input),{status:404});
+ assert.throws(()=>f.a.readBookingRequestMessages('b','r1'),{status:404});
+ const row=f.db.prepare('SELECT * FROM owned_booking_messages').get();
+ assert.ok(!JSON.stringify(row).includes(input.text));assert.ok(!JSON.stringify(row).includes(input.subject));
+ const messages=f.a.readBookingRequestMessages('a','r1');assertSchema('BookingRequestMessages',messages);
+ assert.equal(messages.items[0].id,one.id);assert.equal(messages.items[0].text,input.text);
+ assert.throws(()=>f.open('A',null).readBookingRequestMessages('a','r1'),{code:'BOOKING_MESSAGE_CRYPTO_REQUIRED'});
+});
+test('privacy export persists IDs only, reads original text at download, and never restores deleted text',t=>{
+ const f=setup(t),item=f.a.archiveBookingMessage(input);
+ const receipt=f.a.generatePrivacyExport({kind:'export',confirm:true}),out=f.a.readPrivacyExport(receipt.id);
+ assertSchema('PrivacyExport',out);assert.equal(out.bookingMessages[0].text,input.text);assert.equal(out.bookingMessageIds,undefined);
+ const raw=f.db.prepare('SELECT body FROM owned_privacy_exports').get().body;
+ assert.ok(!raw.includes(input.text));assert.ok(!raw.includes(input.subject));assert.ok(!raw.includes(input.messageKey));
+ f.db.prepare('DELETE FROM owned_booking_messages WHERE id=?').run(item.id);
+ assert.deepEqual(f.a.readPrivacyExport(receipt.id).bookingMessages,[]);
+});
+test('expiry excludes ciphertext from read and export and purges old records',t=>{
+ const f=setup(t);f.a.archiveBookingMessage(input);
+ const expiry=f.db.prepare('SELECT expires_at FROM owned_booking_messages').get().expires_at;
+ f.advance(expiry-start);
+ assert.deepEqual(f.a.readBookingRequestMessages('a','r1').items,[]);
+ assert.deepEqual(f.a.bookingMessageIdsForExport(),[]);
+ assert.equal(purgeExpiredBookingMessages(f.db,f.clock()),1);
+});
+test('account erasure removes messages and independent erasure journal sanitizes backup',t=>{
+ const f=setup(t);f.a.archiveBookingMessage(input);
+ const staged=join(f.root,'staged.sqlite'),journalPath=join(f.root,'journal.sqlite'),key=Buffer.alloc(32,7);
+ f.db.prepare('VACUUM INTO ?').run(staged);
+ const runner=openFixtureDeletionRunner(f.path,{clock:f.clock,key,journalPath,createJournal:true});f.handles.push(runner);
+ f.a.receivePrivacyRequest({kind:'delete',confirm:true});f.advance(PRIVACY_GRACE_MS);
+ assert.deepEqual(runner.run(),{completed:1,failed:0});
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_booking_messages').get().n,0);
+ sanitizeFixtureBackup(staged,{backupCreatedAt:start,now:f.clock(),journalPath,key});
+ const restored=new DatabaseSync(staged);f.handles.push(restored);
+ assert.equal(restored.prepare('SELECT COUNT(*) AS n FROM owned_booking_messages').get().n,0);
+});

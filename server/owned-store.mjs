@@ -1,3 +1,4 @@
+import {initializeBookingMessages,bookingMessagesAccess} from './booking-message-store.mjs';
 import {initializeBookingReplyReviews,bookingReplyReviewsAccess} from './booking-reply-review-store.mjs';
 import {initializeBookingRequests,bookingRequestsAccess} from './booking-request-store.mjs';
 import {preferencesAccess} from './traveler-preferences.mjs';
@@ -18,7 +19,7 @@ import {recordSupportApproval} from './support-approval.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const validOwner=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
 
-export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
+export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
  if(!validOwner(ownerId))throw fail('OWNED_STORE_IDENTITY_REQUIRED');
  const db=new DatabaseSync(path);
  try{
@@ -49,6 +50,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
    initializeBookingInbox(db);
    initializeBookingRequests(db);
    initializeBookingReplyReviews(db);
+   initializeBookingMessages(db);
    initializePrivacyRequests(db);
    initializePrivacyExports(db);
    initializeConfirmedPlaces(db);
@@ -86,6 +88,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
  const bookingInbox=bookingInboxAccess(db,ownerId,{clock});
  const bookingRequests=bookingRequestsAccess(db,ownerId,{clock});
  const bookingReplyReviews=bookingReplyReviewsAccess(db,ownerId,{clock});
+ const bookingMessages=bookingMessagesAccess(db,ownerId,{clock,crypto:messageCrypto});
  const places=confirmedPlacesAccess(db,ownerId,{clock});
  const readModel=record=>confirmedPlaceView(projectTrip(record),places.list(record.trip));
  const requests=privacyRequestsAccess(db,ownerId,{clock});
@@ -93,10 +96,10 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
   const trips=db.prepare('SELECT id FROM owned_trips WHERE owner_id=? ORDER BY id').all(ownerId).map(row=>getRecord(row.id));
   const confirmedPlaces=trips.flatMap(record=>places.list(record.trip).map(row=>({tripId:record.trip.id,...row})));
   const lists=trips.map(record=>wishlists.readWishlist(record.trip.id)).filter(list=>list.revision>0);
-  const mailAliases=bookingMail.bookingMailAliasMetadata(),inboxItems=bookingInbox.listBookingInboxItems(),bookingRequestItems=bookingRequests.listBookingRequests(),bookingReplyReviewItems=bookingReplyReviews.listBookingReplyReviews();
-  return {version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces,...(lists.length?{wishlists:lists}:{}),...(mailAliases.length?{mailAliases}:{}),...(inboxItems.length?{inboxItems}:{}),...(bookingRequestItems.length?{bookingRequestItems}:{}),...(bookingReplyReviewItems.length?{bookingReplyReviewItems}:{})};
+  const mailAliases=bookingMail.bookingMailAliasMetadata(),inboxItems=bookingInbox.listBookingInboxItems(),bookingRequestItems=bookingRequests.listBookingRequests(),bookingReplyReviewItems=bookingReplyReviews.listBookingReplyReviews(),bookingMessageIds=bookingMessages.bookingMessageIdsForExport();
+  return {version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces,...(lists.length?{wishlists:lists}:{}),...(mailAliases.length?{mailAliases}:{}),...(inboxItems.length?{inboxItems}:{}),...(bookingRequestItems.length?{bookingRequestItems}:{}),...(bookingReplyReviewItems.length?{bookingReplyReviewItems}:{}),...(bookingMessageIds.length?{bookingMessageIds}:{})};
  };
- const exports=privacyExportsAccess(db,ownerId,{clock,requests,snapshot});
+ const exports=privacyExportsAccess(db,ownerId,{clock,requests,snapshot,readBookingMessages:bookingMessages.readExportBookingMessages});
  return Object.freeze({
   ...preferences,
   ...wishlists,
@@ -104,6 +107,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
   ...bookingInbox,
   ...bookingRequests,
   ...bookingReplyReviews,
+  ...bookingMessages,
   listConfirmedPlaces:id=>{const record=getRecord(id);return record?places.list(record.trip):[]},
   forgetObsoleteConfirmedPlace:(id,revision,expected)=>places.forgetObsolete(id,revision,expected),
   // Internal, owner-scoped snapshot, not a complete account export.
