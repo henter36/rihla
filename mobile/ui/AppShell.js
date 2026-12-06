@@ -5,6 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import {useFonts,IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold} from '@expo-google-fonts/ibm-plex-sans-arabic';
 import {Banner,Button,TabBar,Txt} from './components';
 import TripsScreen from './screens/TripsScreen';
+import NewTripFlow from './screens/NewTripFlow';
 import NowScreen from './screens/NowScreen';
 import AccountScreen from './screens/AccountScreen';
 import EditFlow from './screens/EditFlow';
@@ -43,6 +44,22 @@ function NowArea({late,nowView,source,onLate,onDone,onCancel}){
  const next=nowView?.next;
  if(!late)return <NowScreen view={nowView} onGo={next?()=>openDirections(next):null} onLate={onLate}/>;
  return <RunningLate template={late.template} day={late.day} locality={late.title} api={lateApi(source,late.tripId)} now={Date.now} onDone={onDone} onCancel={onCancel}/>;
+}
+const enc=encodeURIComponent;
+function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved}){
+ if(newTrip)return <NewTripFlow api={newTripApi(source)} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/>;
+ return <TripsScreen view={view} onOpenTrip={onOpen} onAction={null} onStart={offline?null:()=>setNewTrip(true)} onOpenOther={onOpen}/>;
+}
+function newTripApi(source){
+ return {
+  requestId:()=>source.get('/itineraries/request-id'),
+  generate:body=>source.post('/itineraries/generate',body),
+  read:id=>source.get(`/itineraries/${enc(id)}`),
+  template:id=>source.get(`/itineraries/${enc(id)}/route-review`),
+  review:(id,selection)=>source.post(`/itineraries/${enc(id)}/route-review`,selection),
+  approve:(id,reviewId)=>source.post(`/itineraries/${enc(id)}/approve`,{reviewId,acceptTentativeActivities:true}),
+  search:query=>source.post('/places/preview',query),
+ };
 }
 function lateApi(source,tripId){
  return {
@@ -84,6 +101,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  };
  const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(null),[note,setNote]=useState('');
  const [program,setProgram]=useState(null);// {tripId,title,model,dayId,visit}
+ const [newTrip,setNewTrip]=useState(false);
  const openVisit=async(item,dayId)=>{
   let offers=null;
   if(offline){setProgram(p=>({...p,visit:{itemId:item.id,dayId,offers:null}}));return}
@@ -94,8 +112,8 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   setProgram(p=>({...p,visit:{itemId:item.id,dayId,offers,album:null}}));
   album.then(a=>a&&setProgram(p=>p?.visit?.itemId===item.id?{...p,visit:{...p.visit,album:a}}:p));
  };
- const openProgram=async tripId=>{
-  const t0=data.trips.trips.find(x=>x.id===tripId);
+ const openProgram=async(tripId,title)=>{
+  const t0=title?{destination:title}:data.trips.trips.find(x=>x.id===tripId);
   if(offline){
    const stored=snapshotRef.current.models?.[tripId];
    if(stored){setProgram({tripId,title:t0?.destination??'',model:stored,dayId:null});return}
@@ -239,6 +257,8 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   loadLate(source,data.focus,Date.now()).then(setLate).catch(e=>setNote(e.message||'تعذر فتح إعادة الترتيب'));
  };
  const finishLate=message=>{setLate(null);setNote(message);load()};
+ // A just-approved trip (#34): refresh the list, then open its program.
+ const savedTrip=(tripId,title)=>{setNewTrip(false);setNote('حُفظت الرحلة. يمكنك تعديلها من هنا.');load().then(()=>openProgram(tripId,title))};
  const {privacy,openPrivacy,closePrivacy,sendPrivacy,downloadExport}=usePrivacy({source,offline,setNote});
  const openEditor=id=>{
   if(id==='data'){openPrivacy();return}
@@ -282,7 +302,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {dest==='trips'&&program&&!program.visit&&!placing&&!editFlow&&<DayScreen view={dm.dayProgramView({model:program.model,dayId:program.dayId,today})} tripTitle={program.title}
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={addOwn}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}/>}
-   {dest==='trips'&&!program&&<TripsScreen view={views.trips} onOpenTrip={id=>openProgram(id)} onAction={null} onStart={null} onOpenOther={id=>openProgram(id)}/>}
+   {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip}/>}
    {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}/>}
    {dest==='account'&&editing&&!privacy&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
      saving={editing.saving} error={editing.error} onSave={saveEditor} onCancel={()=>setEditing(null)}/>}

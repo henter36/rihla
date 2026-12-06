@@ -102,9 +102,8 @@ function tripsView({trips,actions,today}){
   actions:actionItems,
   others:list.filter(t=>t!==focus).map(otherTripView),
   startOptions:[
-   {id:'describe',title:'صف رحلتك',hint:'نصًا أو صوتًا'},
-   {id:'import',title:'من حجز موجود',hint:'حوّل التأكيد لبريدك الخاص'},
-   {id:'compare',title:'ساعدني أختار',hint:'قارن الوجهات'},
+   // Only starts that work today (#34); import and destination comparison return when built.
+   {id:'plan',title:'خطّط رحلة جديدة',hint:'الوجهة والتواريخ والاهتمامات، ونقترح برنامج كل يوم'},
   ],
   warnings,
  };

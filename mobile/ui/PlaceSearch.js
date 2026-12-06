@@ -36,6 +36,45 @@ export function StopSearch({label,locality,search,onPick}){
  </View>;
 }
 
+// One tap to search every stop that still needs a place (one search per label), then one
+// explicit «أؤكد» for the shown top results. Nothing is confirmed without that tap.
+export function BulkSuggest({stops,locality,search,onConfirm}){
+ const labels=[...new Set(stops.map(st=>st.label))];
+ const [found,setFound]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const run=async()=>{
+  setBusy(true);setError('');
+  const out=[];
+  for(const label of labels){
+   try{
+    const r=places.candidates(await search(places.placeQuery(label,locality)));
+    const top=r.places[0];
+    out.push(top?{label,result:r,place:top}:{label,place:null});
+   }catch(e){out.push({label,place:null,error:e.message})}
+  }
+  setFound(out);setBusy(false);
+ };
+ const confirm=()=>{
+  try{
+   const picks=found.filter(x=>x.place).map(x=>({label:x.label,pick:places.selectPlace(x.result,x.place.placeId),name:x.place.name}));
+   onConfirm(picks);setFound(null);
+  }catch(e){setError(e.message);setFound(null)}
+ };
+ if(!locality||labels.length<2)return null;
+ return <View style={s.search}>
+  {!found&&<Button variant="outline" title={busy?'جارٍ البحث…':`اقترح أماكن لـ${labels.length} محطات بالبحث`} disabled={busy} accessibilityHint="يبحث عن كل محطة ويعرض أول نتيجة لتؤكدها بنفسك" onPress={run}/>}
+  {error!==''&&<Banner tone="danger" text={error}/>}
+  {found&&<>
+   <Txt weight="semibold">راجع الاقتراحات قبل التأكيد</Txt>
+   {found.map(x=><View key={x.label} style={s.result}>
+    <Txt style={s.caption}>{x.label}</Txt>
+    {x.place?<><Txt weight="semibold">{x.place.name}</Txt>{x.place.address&&<Txt style={s.caption}>{x.place.address}</Txt>}</>:<Txt style={s.muted}>لا نتيجة؛ حدده يدويًا.</Txt>}
+   </View>)}
+   <Button title="أؤكد هذه الأماكن" disabled={!found.some(x=>x.place)} onPress={confirm}/>
+   <Button variant="quiet" title="لا، سأحددها واحدًا واحدًا" onPress={()=>setFound(null)}/>
+  </>}
+ </View>;
+}
+
 const s=StyleSheet.create({
  radios:{flexDirection:'row-reverse',flexWrap:'wrap',gap:8},
  radio:{minHeight:44,paddingHorizontal:14,justifyContent:'center',borderRadius:12,borderWidth:1,borderColor:c.border,backgroundColor:c.surface},

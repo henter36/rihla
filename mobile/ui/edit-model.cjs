@@ -152,9 +152,11 @@ function routeView(template, selection, chosen, model = null) {
   const confirmed = selection.days.every(d => d.stops.every(s => s.confirmed && s.placeId));
   const missing = selection.days.reduce((n, d) => n + d.stops.filter(s => !(s.confirmed && s.placeId)).length, 0);
   for (const d of days) d.modeSummary = modeSummary(d.legs);
-  return {days, ready: confirmed, missing, hint: missing
-    ? `حدد مكان ${missing === 1 ? 'المحطة الجديدة' : `${missing} محطات`} فقط؛ المحطات المؤكدة من قبل محفوظة.`
-    : 'كل المحطات مؤكدة من قبل. راجع الانتقالات ثم اعتمد.'};
+  const total = selection.days.reduce((n, d) => n + d.stops.length, 0);
+  let hint = 'كل المحطات مؤكدة من قبل. راجع الانتقالات ثم اعتمد.';
+  if (missing === total) hint = 'أكّد مكان كل محطة من نتائج البحث، أو اطلب الاقتراحات دفعة واحدة ثم أكّدها.';
+  else if (missing) hint = `حدد مكان ${missing === 1 ? 'المحطة الجديدة' : `${missing} محطات`} فقط؛ المحطات المؤكدة من قبل محفوظة.`;
+  return {days, ready: confirmed, missing, hint};
 }
 
 function modeSummary(legs) {

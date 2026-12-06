@@ -3,7 +3,7 @@
 import React,{useEffect,useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
 import {Banner,Button,Card,SectionHeader,Txt} from '../components';
-import {Radio,StopSearch} from '../PlaceSearch';
+import {BulkSuggest,Radio,StopSearch} from '../PlaceSearch';
 const em=require('../edit-model.cjs');
 const f=require('../format.cjs');
 const {duration}=require('../day-model.cjs');
@@ -93,9 +93,12 @@ function DayRoute({d,open,locality,search,onOpen,onPick,onMode}){
  </Card>;
 }
 
-function RouteStep({view,locality,search,open,onOpen,onPick,onMode,groups,onApplyGroup}){
+export function RouteStep({view,locality,search,open,onOpen,onPick,onMode,groups,onApplyGroup}){
+ const pending=view.days.flatMap(d=>d.stops.filter(st=>!st.chosen));
+ const confirmAll=picks=>{for(const p of picks)for(const st of pending.filter(x=>x.label===p.label))onPick(st,p.pick,p.name)};
  return <View style={s.gap}>
   <Banner tone="info" text={view.hint}/>
+  <BulkSuggest stops={pending} locality={locality} search={search} onConfirm={confirmAll}/>
   {groups.map(g=><Card key={g.label} style={s.gap}>
    <Txt>{`هل «${g.name}» هو «${g.label}» في كل الأيام؟`}</Txt>
    <Button title={`طبّق: ${g.text}`} onPress={()=>onApplyGroup(g)}/>
