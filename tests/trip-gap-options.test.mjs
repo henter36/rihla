@@ -51,10 +51,11 @@ test('missing identity, stale revision or no car never causes a route request',a
  }
  assert.equal(calls,0);
 });
-test('excessive or failed driving estimate never becomes an option; no retry',async()=>{
+test('long driving estimates remain eligible with a warning; failed routes are not retried',async()=>{
  let calls=0;
- const route=async()=>{calls++;return {...goodRoute,durationMinutes:361}};
- assert.deepEqual((await enrichTripGap(trip,arrival,{clock,route,homeBase,identity})).options,[]);
+ const route=async()=>{calls++;return {...goodRoute,durationMinutes:660,distanceMeters:1050000}};
+ const long=await enrichTripGap(trip,arrival,{clock,route,homeBase,identity});
+ assert.equal(long.options[0].driveMinutes,660);assert.equal(long.options[0].distanceKm,1050);assert.match(long.options[0].detail,/رحلة طويلة/);
  assert.equal(calls,1);
  const failed=await enrichTripGap(trip,arrival,{clock,homeBase,identity,route:async()=>{throw Error('unavailable')}});
  assert.deepEqual(failed.options,[]);
