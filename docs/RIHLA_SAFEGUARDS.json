@@ -1713,7 +1713,57 @@
           "contains": "candidateSourceUrls"
         }
       ],
-      "gap": "البحث عن مصدر رسمي جديد خارج الروابط المنسوبة، ومعالجة أخطاء القراءة وإثبات الحقول الحرجة، لم تكتمل بعد."
+      "gap": "إصلاح فشل جلب المصدر نفسه، وإثبات سلطة المنظم والحقول الحرجة الأخرى وبوابة التحقق النهائي ما زالت غير مكتملة."
+    },
+    {
+      "id": "research.critical-review-budget",
+      "area": "البحث والتخطيط",
+      "rule": "مراجعة موعد المرشح المعلّق تستفيد من طلب مراجعة متبقٍ ضمن ميزانية الرحلة الموروثة؛ لا تكرر مرحلة فاشلة ولا تحول الاستشهاد وحده إلى تأكيد.",
+      "value": "4 طلبات مزود / 34 استدعاء أداة / 59,000 رمز إخراج في الدورة الحالية",
+      "decision": {
+        "by": "provisional",
+        "ref": "#278",
+        "why": "سقوف موروثة من محرك الرحلة لا قرار مالك؛ لا تمثل سقفًا ماليًا ويجب مراجعة أثرها في الجودة."
+      },
+      "evidence": [
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "providerRequests:4,toolCalls:34,outputTokens:59000"
+        },
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "priorPaid<JOURNEY_BUDGET.providerRequests"
+        },
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "!finalSaved.result.errors?.length"
+        }
+      ],
+      "gap": "إذا نفدت السعة الحالية يبقى النقص معلنًا؛ لم تُختبر بعد سياسة توسيع ميزانية البحث وفق الجودة."
+    },
+    {
+      "id": "research.critical-review-binding",
+      "area": "البحث والتخطيط",
+      "rule": "إصلاح موعد النشاط يقتصر على المرشح المعلّق ذي فجوة الموعد، ويطابق معرّفه واسمه وموقعه وتواريخه؛ لا يمحو الإغلاق أو التعارض السابق ولا يعدّ الاستشهاد تأكيدًا.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/research-critical-review.mjs",
+          "contains": "parseReview(report,selected,saved.input)"
+        },
+        {
+          "file": "server/research-critical-review.mjs",
+          "contains": "f.state!=='unknown'||!knownDates.has(f.date)"
+        },
+        {
+          "file": "server/research-critical-review.mjs",
+          "contains": "DATE_SPECIFIC_WINDOW_REQUIRED"
+        }
+      ]
     }
   ]
 }

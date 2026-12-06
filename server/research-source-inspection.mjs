@@ -104,10 +104,7 @@ export function candidateSourceUrls(card,hosts){
  const sources=[...(card?.sources??[]),...(card?.sourceReview?.observations??[]).filter(o=>!tail.test(o.evidence??'')).flatMap(o=>o.sources??[])];
  return [...new Set(sources.map(s=>approvedURL(s.url,hosts)).filter(Boolean))];
 }
-export async function inspectSources(saved,{hosts,fetchPage=fetchPublicPage,maxPages=MAX_PAGES,deadlineMs=60000,onlyUrls}={}){
- if(!(hosts instanceof Set)||!hosts.size)throw coded('APPROVED_HOSTS_REQUIRED');
- if(!saved?.input?.planning?.zone||!Array.isArray(saved.result?.cards))throw coded('INVALID_SAVED_RESEARCH');
- const input=saved.input,zone=input.planning.zone;new Intl.DateTimeFormat('en',{timeZone:zone});
+function sourceJobs(saved,hosts){
  const cards=[...saved.result.cards,...(saved.result.supplementalCandidates??[])].slice(0,18),jobs=new Map(),skipped=[];
  for(const c of cards){
   const sources=[...(c.sources??[]),...(c.sourceReview?.observations??[]).filter(o=>!tail.test(o.evidence??'')).flatMap(o=>o.sources??[])];
@@ -118,6 +115,13 @@ export async function inspectSources(saved,{hosts,fetchPage=fetchPublicPage,maxP
    jobs.get(url).set(c.id,c);
   }
  }
+ return {jobs,skipped};
+}
+export async function inspectSources(saved,{hosts,fetchPage=fetchPublicPage,maxPages=MAX_PAGES,deadlineMs=60000,onlyUrls}={}){
+ if(!(hosts instanceof Set)||!hosts.size)throw coded('APPROVED_HOSTS_REQUIRED');
+ if(!saved?.input?.planning?.zone||!Array.isArray(saved.result?.cards))throw coded('INVALID_SAVED_RESEARCH');
+ const input=saved.input,zone=input.planning.zone;new Intl.DateTimeFormat('en',{timeZone:zone});
+ const {jobs,skipped}=sourceJobs(saved,hosts);
  // A targeted pass can choose only already-attributed, approved URLs.
  // Keep all related cards for the selected page; a shared page is read once.
  const selected=Array.isArray(onlyUrls)?[...new Set(onlyUrls)].filter(u=>jobs.has(u)).map(u=>[u,jobs.get(u)]):jobs;

@@ -64,3 +64,31 @@ test('unused source capacity repairs only unread attributed candidate sources an
  assert.equal(journeySummary(f.state).criticalInspection.unattemptedTargets,0);
  await runJourney(f.state,f);assert.equal(f.calls.length,4);
 });
+
+test('journey uses a spare review request for exact pending date window and rereads new citation',async()=>{
+ const f=fixture({gaps:false}),url='https://agenda.example.org/first',fresh=url+'/new';
+ f.services.extract=async()=>({cards:[{id:'activity-1',name:'Market',place:'Square',kind:'event',sources:[{url}]}]});
+ f.services.discover=async(b,o)=>{
+  f.calls.push(o.profile);
+  if(!b.candidates)return {status:'research_candidate',text:'baseline'};
+  assert.equal(b.candidates[0].id,'activity-1');
+  assert.deepEqual(b.candidates[0].fields,['date','hours','closure']);
+  const text='1) activity-1 — Market — Square — 2027-01-02 — OPEN 10:00–12:00 SRC';
+  return {status:'research_candidate',text,citationParts:[{text,annotations:[{url:fresh,start_index:text.indexOf('SRC'),end_index:text.length}]}]};
+ };
+ f.services.inspect=async(s,o)=>{
+  f.calls.push(o.onlyUrls?'targeted':'primary');
+  const u=o.onlyUrls?fresh:url;
+  if(o.onlyUrls)assert.deepEqual(o.onlyUrls,[fresh]);
+  return {pages:[{url:u,status:'retrieved'}],sourceRequests:1};
+ };
+ f.services.reconcile=(s,i)=>{
+  const observed=s.result.cards[0].sourceReview?.observations?.length;
+  return {discovery:{required:false},activities:[{id:'activity-1',name:'Market',place:'Square',status:observed&&i.pages.length===2?'tentative_review_window':'pending',issues:observed?[]:['DATE_SPECIFIC_WINDOW_REQUIRED']}]};
+ };
+ const result=await runJourney(f.state,f);
+ assert.equal(result.activities[0].status,'tentative_review_window');
+ assert.deepEqual(f.calls,['discovery','review','primary','review','targeted']);
+ assert.equal(journeySummary(f.state).providerRequestsAttempted,3);
+ assert.equal(journeySummary(f.state).criticalReview.findings,1);
+});
