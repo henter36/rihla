@@ -1,10 +1,11 @@
 // Trusted offline lifecycle for synthetic SQLite backups. No production
-// storage, encryption/KMS, live database replacement or remote copy assumed.
+// storage/KMS, live database replacement or remote copy assumed.
 import {DatabaseSync} from 'node:sqlite';
 import {createHash,createHmac,randomUUID,timingSafeEqual} from 'node:crypto';
-import {mkdirSync,lstatSync,realpathSync,openSync,closeSync,readSync,writeFileSync,readFileSync,fsyncSync,unlinkSync,readdirSync,copyFileSync,constants} from 'node:fs';
+import {mkdirSync,lstatSync,realpathSync,openSync,closeSync,readSync,writeFileSync,readFileSync,fsyncSync,unlinkSync,readdirSync,mkdtempSync,rmSync,linkSync,constants} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
 import {sanitizeFixtureBackup,PRIVATE_BACKUP_MAX_MS} from './privacy-restore.mjs';
+import {encryptFixtureBackup,decryptFixtureBackup} from './privacy-backup-crypto.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const validId=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
 const time=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
@@ -35,10 +36,10 @@ function fileDigest(path){
   return {sha256:hash.digest('hex'),size};
  }finally{closeSync(fd)}
 }
-const sign=(key,entry)=>createHmac('sha256',key).update('rihla-backup-manifest-v1\0'+JSON.stringify(entry)).digest('hex');
+const sign=(key,entry)=>createHmac('sha256',key).update('rihla-backup-manifest-v2\0'+JSON.stringify(entry)).digest('hex');
 function verifyManifest(raw,id,key){
  const {mac,...entry}=raw??{};
- if(Object.keys(entry).length!==5||entry.version!==1||entry.id!==id||!time(entry.createdAt)||!Number.isSafeInteger(entry.size)||entry.size<=0||!/^[a-f0-9]{64}$/.test(entry.sha256??'')||!/^[a-f0-9]{64}$/.test(mac??'')){throw fail('PRIVACY_BACKUP_MANIFEST_INVALID')}
+ if(Object.keys(entry).length!==5||entry.version!==2||entry.id!==id||!time(entry.createdAt)||!Number.isSafeInteger(entry.size)||entry.size<=0||!/^[a-f0-9]{64}$/.test(entry.sha256??'')||!/^[a-f0-9]{64}$/.test(mac??'')){throw fail('PRIVACY_BACKUP_MANIFEST_INVALID')}
  if(!timingSafeEqual(Buffer.from(mac,'hex'),Buffer.from(sign(key,entry),'hex'))){throw fail('PRIVACY_BACKUP_MANIFEST_INVALID')}
  return entry;
 }
@@ -59,7 +60,7 @@ export function openFixtureBackups(root,{livePath,journalPath,key,clock=Date.now
  const secret=Buffer.from(key);
  const paths=id=>{
   if(!validId(id)){throw fail('PRIVACY_BACKUP_ID_INVALID')}
-  return {data:join(dir,id+'.sqlite'),manifest:join(dir,id+'.json')};
+  return {data:join(dir,id+'.enc'),manifest:join(dir,id+'.json')};
  };
  function read(id){
   const {manifest}=paths(id);
@@ -70,7 +71,7 @@ export function openFixtureBackups(root,{livePath,journalPath,key,clock=Date.now
   const ids=new Set();
   for(const name of readdirSync(dir)){
    const dot=name.lastIndexOf('.'),id=name.slice(0,dot),extension=name.slice(dot);
-   if(!validId(id)||!['.json','.sqlite'].includes(extension)){throw fail('PRIVACY_BACKUP_INVENTORY_INVALID')}
+   if(!validId(id)||!['.json','.enc'].includes(extension)){throw fail('PRIVACY_BACKUP_INVENTORY_INVALID')}
    ids.add(id);
   }
   return [...ids].map(id=>{
@@ -84,19 +85,20 @@ export function openFixtureBackups(root,{livePath,journalPath,key,clock=Date.now
  return Object.freeze({
   create(){
    const at=clockTime(clock),id=randomUUID(),p=paths(id);
-   closeSync(openSync(p.data,'wx',0o600));
+   const work=mkdtempSync(join(dirname(live),'.rihla-backup-work-')),plain=join(work,'snapshot.sqlite');
    let db;
    try{
     db=new DatabaseSync(live);
     db.exec('PRAGMA busy_timeout=5000');
-    db.prepare('VACUUM INTO ?').run(p.data);
-    syncFile(p.data);
-    const entry={version:1,id,createdAt:at,...fileDigest(p.data)};
+    closeSync(openSync(plain,'wx',0o600));
+    db.prepare('VACUUM INTO ?').run(plain);
+    encryptFixtureBackup(plain,p.data,{key:secret,id,createdAt:at});
+    const entry={version:2,id,createdAt:at,...fileDigest(p.data)};
     writeFileSync(p.manifest,JSON.stringify({...entry,mac:sign(secret,entry)}),{flag:'wx',mode:0o600});
     syncFile(p.manifest);syncFile(dir);
     return entry;
    }catch(e){removeIfPresent(p.manifest);removeIfPresent(p.data);throw e}
-   finally{db?.close()}
+   finally{db?.close();rmSync(work,{recursive:true,force:true})}
   },
   list(){return inventory()},
   prune(){
@@ -119,13 +121,15 @@ export function openFixtureBackups(root,{livePath,journalPath,key,clock=Date.now
    const staged=join(parent,resolve(destination).split('/').at(-1));
    if(parent===dir||parent.startsWith(dir+'/')||staged===live||staged===journal){throw fail('PRIVACY_BACKUP_STAGE_INVALID')}
    if(!sameDigest(entry,fileDigest(p.data))){throw fail('PRIVACY_BACKUP_DIGEST_MISMATCH')}
-   copyFileSync(p.data,staged,constants.COPYFILE_EXCL);
+   const work=mkdtempSync(join(parent,'.rihla-restore-work-')),plain=join(work,'snapshot.sqlite');
    try{
-    if(!sameDigest(entry,fileDigest(staged))){throw fail('PRIVACY_BACKUP_DIGEST_MISMATCH')}
-    const result=sanitizeFixtureBackup(staged,{backupCreatedAt:entry.createdAt,now:at,journalPath:journal,key:secret});
-    syncFile(staged);syncFile(parent);
+    decryptFixtureBackup(p.data,plain,{key:secret,id,createdAt:entry.createdAt});
+    const result=sanitizeFixtureBackup(plain,{backupCreatedAt:entry.createdAt,now:at,journalPath:journal,key:secret});
+    syncFile(plain);
+    // Publish only a fully authenticated, sanitized file, never overwrite.
+    linkSync(plain,staged);syncFile(parent);
     return result;
-   }catch(e){removeIfPresent(staged);throw e}
+   }finally{rmSync(work,{recursive:true,force:true})}
   },
   close(){secret.fill(0)}
  });
