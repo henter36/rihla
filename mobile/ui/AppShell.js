@@ -62,6 +62,7 @@ function bookingApi(source,tripId){
   create:body=>source.post(base,body),
   approve:(id,expectedRevision)=>source.post(`${base}/${enc(id)}/approve`,{expectedRevision,confirm:true}),
   cancel:(id,expectedRevision)=>source.post(`${base}/${enc(id)}/cancel`,{expectedRevision}),
+  messages:id=>source.get(`${base}/${enc(id)}/messages`),
  };
 }
 // The activity's «اطلب الحجز عنّي» block, only when there is something it can do (#196).

@@ -1,0 +1,21 @@
+{
+  "requestId": "br-0",
+  "items": [
+    {
+      "id": "m-1",
+      "direction": "sent",
+      "at": "2026-12-05T18:02:30Z",
+      "subject": "Reservation request — RIHLA",
+      "language": "en",
+      "text": "Hello,\nRIHLA is contacting you on behalf of a traveler to request a reservation.\nService: Hagia Sophia guided tour (synthetic)\nDate: 2026-12-20\nLocal time: 09:00 (Europe/Istanbul)\nGuests: 2\nPlease confirm availability, total price and any conditions. If payment or more personal information is needed, please state the requirement rather than charging or requesting sensitive documents by email.\nPlease reply to this email. Thank you.\nRIHLA travel assistant"
+    },
+    {
+      "id": "m-2",
+      "direction": "received",
+      "at": "2026-12-06T08:40:00Z",
+      "subject": "Re: Reservation request — RIHLA",
+      "language": "en",
+      "text": "Hello,\nThe 09:00 tour is full on 20 December. We can offer 10:30 for 2 guests, total 3,600 TRY, payable on site.\nKind regards,\nExample Tours (synthetic)"
+    }
+  ]
+}

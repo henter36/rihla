@@ -1,12 +1,13 @@
 // Preview of «اطلب الحجز عنّي» (#196) on the proposed contract. No email is sent here:
 // approving moves the request to «ننتظر الرد» and says so in the list note.
 const LIST = /^\/trips\/([^/]+)\/booking-requests$/;
+const MSG = /^\/trips\/([^/]+)\/booking-requests\/([^/]+)\/messages$/;
 const ACT = /^\/trips\/([^/]+)\/booking-requests\/([^/]+)\/(approve|cancel)$/;
 const clone = o => JSON.parse(JSON.stringify(o));
 const fail = (status, message) => Object.assign(new Error(message), {status});
 const CANCELLABLE = new Set(['draft', 'needs_action', 'declined', 'delivery_unknown']);
 
-function createBookingPreview(example, tripRevision) {
+function createBookingPreview(example, tripRevision, messages = {items: []}) {
   const state = {...clone(example), seq: 0};
   const find = id => state.items.find(r => r.id === id);
   function create(body) {
@@ -41,6 +42,12 @@ function createBookingPreview(example, tripRevision) {
   }
   return {
     get(path) {
+      const msg = MSG.exec(path);
+      if (msg) {
+        const id = decodeURIComponent(msg[2]);
+        if (!find(id)) throw fail(404, 'طلب غير موجود');
+        return {requestId: id, items: messages.requestId === id ? clone(messages.items) : []};
+      }
       const m = LIST.exec(path);
       if (!m) return undefined;
       if (m[1] !== state.tripId) throw fail(404, 'رحلة غير موجودة');
