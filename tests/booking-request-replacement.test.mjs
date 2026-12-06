@@ -48,3 +48,12 @@ test('newly approved exact-slot retry consumes matching non-send journal evidenc
  assert.equal(journal.attemptOutcome(claim),'not_sent');
  assert.equal(journal.attemptOutcome({...claim,attemptId:'new-attempt'}),'sent');
 });
+
+test('a verified alternative requires new terms, while reported confirmation cannot be replaced',t=>{
+ const f=setup(t);original(f,'sent');
+ const reply={messageId:'reply-1',requestId:'r1',recipientId:terms.recipientId,serviceId:terms.serviceId,date:terms.date,zone:terms.zone,minute:1170,party:terms.party,price:terms.maxPrice,outcome:'alternative',requiresPayment:false,extraDataRequested:false};
+ f.a.recordBookingReply('r1',{expectedRevision:4,reply,sourceVerified:true,threadMatched:true});
+ assert.throws(()=>replace(f,{expectedPreviousRevision:5}),{code:'BOOKING_REQUEST_RECONCILIATION_REQUIRED'});
+ const next=replace(f,{expectedPreviousRevision:5,terms:{...terms,minute:1170}});
+ assert.equal(next.status,'draft');assert.equal(next.authorization,null);assert.equal(next.retryAttemptId,undefined);
+});

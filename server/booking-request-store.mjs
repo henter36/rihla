@@ -28,6 +28,21 @@ function mayHaveReservation(r){
  if(['draft','approved','dispatching','awaiting_reply','delivery_unknown','confirmed'].includes(status)){return status!=='draft'||r.status!=='cancelled'}
  return status==='needs_action'&&r.reason!=='delivery_failed'&&r.reply?.outcome!=='alternative';
 }
+function replacementEvidence(previous,request){
+ const nonSend=previous.status==='needs_action'&&previous.reason==='delivery_failed'&&typeof previous.attemptId==='string';
+ const rejected=previous.status==='declined'&&previous.reply?.outcome==='declined';
+ const alternative=previous.status==='needs_action'&&previous.reply?.outcome==='alternative'&&previous.reply.serviceId===previous.terms.serviceId;
+ if(!nonSend&&!rejected&&!alternative){throw fail('BOOKING_REQUEST_REPLACEMENT_UNSAFE')}
+ const sameSlot=identity(previous)===identity(request);
+ if(sameSlot&&!nonSend){throw fail('BOOKING_REQUEST_RECONCILIATION_REQUIRED')}
+ return {nonSend,sameSlot};
+}
+function replacementDraft(request,previous,{nonSend,sameSlot}){
+ const next={...request,basedOnRequestId:previous.id};
+ if(nonSend){next.previousNonSend={attemptId:previous.attemptId,terms:structuredClone(previous.terms)}}
+ if(sameSlot){next.retryAttemptId=previous.attemptId}
+ return next;
+}
 function tripMatches(db,ownerId,request,revision,now){
  const row=db.prepare('SELECT revision,body FROM owned_trips WHERE owner_id=? AND id=?').get(ownerId,request.tripId);
  if(!row){throw fail('BOOKING_REQUEST_TRIP_NOT_FOUND',404)}
@@ -83,20 +98,15 @@ export function bookingRequestsAccess(db,ownerId,{clock=Date.now}={}){
     const now=clock(),request=newBookingRequest(input,{now}),row=read.get(ownerId,input.basedOnRequestId),previous=stored(row);
     if(!previous||previous.tripId!==request.tripId||!request.activityId||previous.activityId!==request.activityId||!sameService(previous,request)){throw fail('BOOKING_REQUEST_NOT_FOUND',404)}
     if(previous.revision!==input.expectedPreviousRevision){throw fail('BOOKING_REQUEST_STALE')}
-    const nonSend=previous.status==='needs_action'&&previous.reason==='delivery_failed'&&typeof previous.attemptId==='string';
-    const rejected=previous.status==='declined'&&previous.reply?.outcome==='declined';
-    const alternative=previous.status==='needs_action'&&previous.reply?.outcome==='alternative'&&previous.reply.serviceId===previous.terms.serviceId;
-    if(!nonSend&&!rejected&&!alternative){throw fail('BOOKING_REQUEST_REPLACEMENT_UNSAFE')}
-    const sameSlot=identity(previous)===identity(request);
-    if(sameSlot&&!nonSend){throw fail('BOOKING_REQUEST_RECONCILIATION_REQUIRED')}
+    const evidence=replacementEvidence(previous,request);
     tripMatches(db,ownerId,request,input.tripRevision,now);
     const all=list.all(ownerId).map(stored);
     if(all.length>=MAX_REQUESTS){throw fail('BOOKING_REQUEST_CAPACITY')}
     if(all.some(r=>r.id!==previous.id&&r.tripId===request.tripId&&r.activityId===request.activityId&&mayHaveReservation(r))){throw fail('BOOKING_REQUEST_ACTIVITY_ACTIVE')}
     const closed={...cancelBookingRequest(previous,{expectedRevision:previous.revision}),supersededBy:request.id};
     delete closed.tripRevision;
-    const next={...request,basedOnRequestId:previous.id,...(nonSend?{previousNonSend:{attemptId:previous.attemptId,terms:structuredClone(previous.terms)},...(sameSlot?{retryAttemptId:previous.attemptId}:{})}:{})};
-    if(closeOld.run(closed.revision,sameSlot?historicIdentity(previous):row.identity_key,JSON.stringify(closed),ownerId,previous.id,previous.revision).changes!==1){throw fail('BOOKING_REQUEST_STALE')}
+    const next=replacementDraft(request,previous,evidence);
+    if(closeOld.run(closed.revision,evidence.sameSlot?historicIdentity(previous):row.identity_key,JSON.stringify(closed),ownerId,previous.id,previous.revision).changes!==1){throw fail('BOOKING_REQUEST_STALE')}
     if(insert.run(ownerId,next.id,next.tripId,next.revision,input.tripRevision,identity(next),null,JSON.stringify(next)).changes!==1){throw fail('BOOKING_REQUEST_DUPLICATE')}
     return {...next,tripRevision:input.tripRevision};
    });
