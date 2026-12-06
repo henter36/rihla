@@ -24,6 +24,7 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 const pe=require('./preview-edits.cjs');
 const {createBookingPreview}=require('./preview-booking.cjs');
 const BOOKING_REQUESTS=require('../../contracts/examples/proposed/booking-requests.json');
+const BOOKING_MESSAGES=require('../../contracts/examples/proposed/booking-request-messages.json');
 const EDIT_EXAMPLE=require('../../contracts/examples/current/edit-remove.json');
 const SAVED_EXAMPLE=require('../../contracts/examples/current/edit-route-saved.json');
 // Move/remove (#35) with route review (#16) against the preview trip; nothing changes before route-approve.
@@ -192,7 +193,7 @@ export function createContractMock(){
  const gen={drafts:{}},trips=clone(examples['/me/trips']);
  const mail={inbox:clone(examples['/me/booking-inbox'])};// mail connections (#184): preview links instantly, no provider page
  let wishlist=JSON.parse(JSON.stringify(examples['/trips/trip-ist/wishlist']));
- const bookings=createBookingPreview(BOOKING_REQUESTS,()=>edits.model.revision);// #196
+ const bookings=createBookingPreview(BOOKING_REQUESTS,()=>edits.model.revision,BOOKING_MESSAGES);// #196
  const conflict=()=>Object.assign(new Error('نسخة قديمة'),{status:409});
  return {
   preview:true,

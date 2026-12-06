@@ -1,3 +1,4 @@
+import {initializeBookingReplyReviews,bookingReplyReviewsAccess} from './booking-reply-review-store.mjs';
 import {initializeBookingRequests,bookingRequestsAccess} from './booking-request-store.mjs';
 import {preferencesAccess} from './traveler-preferences.mjs';
 import {detectTripGaps} from './trip-gaps.mjs';
@@ -47,6 +48,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
    initializeBookingMailAliases(db);
    initializeBookingInbox(db);
    initializeBookingRequests(db);
+   initializeBookingReplyReviews(db);
    initializePrivacyRequests(db);
    initializePrivacyExports(db);
    initializeConfirmedPlaces(db);
@@ -83,6 +85,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
  const bookingMail=bookingMailAliasesAccess(db,ownerId,{clock});
  const bookingInbox=bookingInboxAccess(db,ownerId,{clock});
  const bookingRequests=bookingRequestsAccess(db,ownerId,{clock});
+ const bookingReplyReviews=bookingReplyReviewsAccess(db,ownerId,{clock});
  const places=confirmedPlacesAccess(db,ownerId,{clock});
  const readModel=record=>confirmedPlaceView(projectTrip(record),places.list(record.trip));
  const requests=privacyRequestsAccess(db,ownerId,{clock});
@@ -90,8 +93,8 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
   const trips=db.prepare('SELECT id FROM owned_trips WHERE owner_id=? ORDER BY id').all(ownerId).map(row=>getRecord(row.id));
   const confirmedPlaces=trips.flatMap(record=>places.list(record.trip).map(row=>({tripId:record.trip.id,...row})));
   const lists=trips.map(record=>wishlists.readWishlist(record.trip.id)).filter(list=>list.revision>0);
-  const mailAliases=bookingMail.bookingMailAliasMetadata(),inboxItems=bookingInbox.listBookingInboxItems(),bookingRequestItems=bookingRequests.listBookingRequests();
-  return {version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces,...(lists.length?{wishlists:lists}:{}),...(mailAliases.length?{mailAliases}:{}),...(inboxItems.length?{inboxItems}:{}),...(bookingRequestItems.length?{bookingRequestItems}:{})};
+  const mailAliases=bookingMail.bookingMailAliasMetadata(),inboxItems=bookingInbox.listBookingInboxItems(),bookingRequestItems=bookingRequests.listBookingRequests(),bookingReplyReviewItems=bookingReplyReviews.listBookingReplyReviews();
+  return {version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces,...(lists.length?{wishlists:lists}:{}),...(mailAliases.length?{mailAliases}:{}),...(inboxItems.length?{inboxItems}:{}),...(bookingRequestItems.length?{bookingRequestItems}:{}),...(bookingReplyReviewItems.length?{bookingReplyReviewItems}:{})};
  };
  const exports=privacyExportsAccess(db,ownerId,{clock,requests,snapshot});
  return Object.freeze({
@@ -100,6 +103,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now}={}){
   ...bookingMail,
   ...bookingInbox,
   ...bookingRequests,
+  ...bookingReplyReviews,
   listConfirmedPlaces:id=>{const record=getRecord(id);return record?places.list(record.trip):[]},
   forgetObsoleteConfirmedPlace:(id,revision,expected)=>places.forgetObsolete(id,revision,expected),
   // Internal, owner-scoped snapshot, not a complete account export.
