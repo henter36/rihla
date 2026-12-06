@@ -62,7 +62,7 @@ function buildRequest(form, requestId, now = Date.now()) {
   if (!zone) throw new Error('اختر البلد ليُحسب توقيت الوجهة.');
   if (!Number.isInteger(form.days) || form.days < 1 || form.days > MAX_DAYS) throw new Error(`عدد الأيام من 1 إلى ${MAX_DAYS}.`);
   const max = PACES.find(p => p.value === form.pace)?.max;
-  const legacy = {destination: form.destination, startDate: form.startDate, endDate: endDate(form), basePlace: form.basePlace, zone, mode: form.mode, start: form.start, end: form.end, interests: form.interests, maxDailyActivities: max ? String(max) : '', minGap: '', fixed: []};
+  const legacy = {destination: form.destination, startDate: form.startDate, endDate: endDate(form), basePlace: form.basePlace, zone, mode: form.mode, start: form.start, end: form.end, interests: form.interests, maxDailyActivities: max ? String(max) : '', minGap: '', fixed: form.fixed ?? []};
   return gf.buildGeneration(legacy, requestId, true, now);
 }
 

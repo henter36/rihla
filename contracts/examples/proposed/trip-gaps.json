@@ -1,0 +1,68 @@
+{
+  "tripId": "trip-ist",
+  "checkedAt": "2026-12-06T07:00:00Z",
+  "items": [
+    {
+      "id": "gap-arrival",
+      "kind": "arrival_missing",
+      "dayIds": [
+        "d1"
+      ],
+      "detail": "لا حجز وصول إلى إسطنبول في 19 ديسمبر.",
+      "options": [
+        {
+          "id": "opt-flight-1",
+          "kind": "flight",
+          "title": "الرياض (RUH) ← إسطنبول (IST)، 19 ديسمبر صباحًا",
+          "detail": "مباشر · نحو 4 ساعات و30 دقيقة",
+          "url": "https://partner.example/flights?from=RUH&to=IST&date=2026-12-19",
+          "price": {
+            "amount": 1450,
+            "currency": "SAR"
+          },
+          "driveMinutes": null,
+          "distanceKm": null,
+          "source": "مثال تجريبي",
+          "retrievedAt": "2026-12-06T07:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "gap-night",
+      "kind": "night_without_lodging",
+      "dayIds": [
+        "d3"
+      ],
+      "detail": "ليلة 21 ديسمبر بلا مبيت مؤكد.",
+      "options": [
+        {
+          "id": "opt-hotel-1",
+          "kind": "hotel",
+          "title": "فندق في السلطان أحمد",
+          "detail": "قرب أنشطة اليوم الثالث",
+          "url": "https://partner.example/hotels?city=istanbul&checkin=2026-12-21",
+          "price": {
+            "amount": 520,
+            "currency": "SAR"
+          },
+          "driveMinutes": null,
+          "distanceKm": null,
+          "source": "مثال تجريبي",
+          "retrievedAt": "2026-12-06T07:00:00Z"
+        },
+        {
+          "id": "opt-hotel-2",
+          "kind": "hotel",
+          "title": "فندق في كاراكوي",
+          "detail": "قرب رصيف العبارات",
+          "url": "https://partner.example/hotels?city=istanbul&area=karakoy",
+          "price": null,
+          "driveMinutes": null,
+          "distanceKm": null,
+          "source": "مثال تجريبي",
+          "retrievedAt": "2026-12-06T07:00:00Z"
+        }
+      ]
+    }
+  ]
+}

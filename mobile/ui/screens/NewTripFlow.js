@@ -66,8 +66,8 @@ function Draft({view}){
  </View>;
 }
 
-export default function NewTripFlow({api,onSaved,onCancel}){
- const [form,setForm]=useState(()=>nt.initialForm());
+export default function NewTripFlow({api,onSaved,onCancel,initial=null}){
+ const [form,setForm]=useState(()=>initial??nt.initialForm());
  const [step,setStep]=useState('basics');// basics → generating → draft → route → review
  const [attempt,setAttempt]=useState(null),[draft,setDraft]=useState(null);
  const [route,setRoute]=useState(null),[open,setOpen]=useState(null),[review,setReview]=useState(null),[accepted,setAccepted]=useState(false);
@@ -108,6 +108,12 @@ export default function NewTripFlow({api,onSaved,onCancel}){
   </View>
   {error!==''&&<Banner tone="danger" text={error}/>}
 
+  {step==='basics'&&form.fromBooking&&<Card style={s.gap}>
+   <Txt weight="semibold">من حجزك</Txt>
+   <Txt style={s.muted}>عبّأنا الوجهة والتواريخ من الحجز؛ راجعها وأكمل الباقي.</Txt>
+   {form.clipped&&<Txt style={s.caption}>{form.clipped}</Txt>}
+   {(form.fixed??[]).map(x=><Txt key={x.date+x.start} style={s.caption}>• موعد ثابت: {x.title} · {x.date} {x.start}</Txt>)}
+  </Card>}
   {step==='basics'&&<><Basics form={form} onChange={setForm}/>
    {formError&&form.destination.trim()!==''&&<Txt style={s.caption}>{formError}</Txt>}
    <Button title="اقترح البرنامج" disabled={busy||!!formError} onPress={generate}/>

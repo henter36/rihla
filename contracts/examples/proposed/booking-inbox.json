@@ -1,6 +1,88 @@
 {
-  "address": null,
-  "verifiedSenders": 0,
-  "items": [],
-  "status": "not_configured"
+  "address": "trips-7f3k9q@in.rihla.example",
+  "verifiedSenders": 1,
+  "status": "ready",
+  "connections": [
+    {
+      "provider": "gmail",
+      "status": "connected",
+      "account": "m•••@gmail.com",
+      "mode": "testing",
+      "lastSyncAt": "2026-12-06T06:40:00Z",
+      "scope": "read_only_travel"
+    }
+  ],
+  "items": [
+    {
+      "id": "inb-flight-1",
+      "receivedAt": "2026-12-06T06:38:00Z",
+      "kind": "flight",
+      "summary": "طيران الرياض ← إسطنبول، 15 يناير، عودة 19 يناير",
+      "status": "pending_link",
+      "sourceRef": "mail:gmail:synthetic-1",
+      "suggestedMatch": null,
+      "extracted": {
+        "kind": "flight",
+        "title": "الرياض ← إسطنبول",
+        "city": "إسطنبول",
+        "country": "تركيا",
+        "startDate": "2027-01-15",
+        "endDate": "2027-01-19",
+        "startTime": null,
+        "endTime": null,
+        "from": "RUH",
+        "to": "IST",
+        "travelers": 2,
+        "method": "structured_markup",
+        "unverifiedFields": []
+      },
+      "tripSuggestion": {
+        "destination": "إسطنبول",
+        "startDate": "2027-01-15",
+        "endDate": "2027-01-19",
+        "basePlace": null,
+        "zone": "Europe/Istanbul",
+        "fixed": [
+          {
+            "title": "الوصول إلى مطار إسطنبول",
+            "date": "2027-01-15",
+            "start": 840,
+            "duration": 60
+          }
+        ]
+      }
+    },
+    {
+      "id": "inb-hotel-1",
+      "receivedAt": "2026-12-05T18:02:00Z",
+      "kind": "lodging",
+      "summary": "فندق قرب ساحة السلطان أحمد، 19–21 ديسمبر",
+      "status": "linked",
+      "sourceRef": "forward:synthetic-2",
+      "suggestedMatch": {
+        "tripId": "trip-ist",
+        "dayId": null,
+        "activityId": null,
+        "confidence": 1
+      },
+      "extracted": {
+        "kind": "lodging",
+        "title": "فندق قرب ساحة السلطان أحمد",
+        "city": "إسطنبول",
+        "country": "تركيا",
+        "startDate": "2026-12-19",
+        "endDate": "2026-12-21",
+        "startTime": 900,
+        "endTime": 720,
+        "from": null,
+        "to": null,
+        "travelers": 2,
+        "method": "model_extraction",
+        "unverifiedFields": [
+          "endTime"
+        ]
+      },
+      "tripSuggestion": null
+    }
+  ]
 }
