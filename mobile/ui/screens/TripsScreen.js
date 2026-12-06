@@ -5,7 +5,7 @@ import {ActionRow,Banner,Button,Card,SectionHeader,StageProgress,Txt} from '../c
 import {Arrivals} from '../MailParts';
 const {color:c,radius,space,size}=require('../tokens.cjs');
 
-export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOther,arrivals,onStartFrom}){
+export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOther,arrivals,onStartFrom,onOpenBooking}){
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.header}>
    <Txt weight="bold" style={s.h1} accessibilityRole="header" aria-level={1}>رحلاتي</Txt>
@@ -36,6 +36,11 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
    <SectionHeader title={onAction?'يحتاج إجراء منك':'ما ينقص الرحلة'} count={view.actions.length}/>
    {!onAction&&<Txt style={{color:c.muted,fontSize:size.sm}}>تذكير فقط؛ لا تُنجز من التطبيق بعد.</Txt>}
    {view.actions.map(a=><ActionRow key={a.id} item={a} onPress={onAction??null}/>)}
+  </View>}
+
+  {view.bookingAttention?.length>0&&<View style={s.section}>
+   <SectionHeader title="طلبات الحجز عنك" count={view.bookingAttention.length}/>
+   {view.bookingAttention.map(a=><ActionRow key={a.id} item={a} onPress={onOpenBooking?()=>onOpenBooking(a.target.activityId):null}/>)}
   </View>}
 
   {onStart&&<View style={s.section}>

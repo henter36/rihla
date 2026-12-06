@@ -1,0 +1,25 @@
+{
+  "id": "br-1",
+  "tripId": "trip-ist",
+  "activityId": "a-lunch",
+  "revision": 1,
+  "status": "draft",
+  "reason": null,
+  "serviceType": "restaurant",
+  "serviceName": "مطعم تجريبي في أمينونو",
+  "date": "2026-12-20",
+  "zone": "Europe/Istanbul",
+  "minute": 720,
+  "windowStart": 690,
+  "windowEnd": 750,
+  "party": 2,
+  "maxPrice": {
+    "minor": 300000,
+    "currency": "TRY"
+  },
+  "basedOnRequestId": null,
+  "createdAt": "2026-12-06T09:30:00Z",
+  "approvedAt": null,
+  "expiresAt": null,
+  "reply": null
+}

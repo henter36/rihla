@@ -1,0 +1,59 @@
+// Preview of «اطلب الحجز عنّي» (#196) on the proposed contract. No email is sent here:
+// approving moves the request to «ننتظر الرد» and says so in the list note.
+const LIST = /^\/trips\/([^/]+)\/booking-requests$/;
+const ACT = /^\/trips\/([^/]+)\/booking-requests\/([^/]+)\/(approve|cancel)$/;
+const clone = o => JSON.parse(JSON.stringify(o));
+const fail = (status, message) => Object.assign(new Error(message), {status});
+const CANCELLABLE = new Set(['draft', 'needs_action', 'declined', 'delivery_unknown']);
+
+function createBookingPreview(example, tripRevision) {
+  const state = {...clone(example), seq: 0};
+  const find = id => state.items.find(r => r.id === id);
+  function create(body) {
+    if (body?.tripRevision !== tripRevision()) throw fail(409, 'تغيّرت الرحلة');
+    const target = state.requestable.find(x => x.activityId === body.activityId);
+    if (!target || body.maxPrice?.currency !== target.currency) throw fail(409, 'النشاط غير قابل للطلب');
+    if (state.items.some(r => r.activityId === body.activityId && ['draft', 'approved', 'dispatching', 'awaiting_reply'].includes(r.status))) throw fail(409, 'طلب قائم');
+    const based = body.basedOnRequestId ? find(body.basedOnRequestId) : null;
+    if (based) {based.status = 'cancelled'; based.revision++;}
+    state.seq++;
+    const r = {id: `br-p${state.seq}`, tripId: state.tripId, activityId: body.activityId, revision: 1, status: 'draft', reason: null,
+      serviceType: target.serviceType, serviceName: target.serviceName, date: body.date, zone: 'Europe/Istanbul', minute: body.minute,
+      windowStart: body.windowStart, windowEnd: body.windowEnd, party: body.party, maxPrice: body.maxPrice,
+      basedOnRequestId: body.basedOnRequestId ?? null, createdAt: new Date().toISOString(), approvedAt: null, expiresAt: null, reply: null};
+    state.items.push(r);
+    return clone(r);
+  }
+  function act(id, verb, body) {
+    const r = find(id);
+    if (!r) throw fail(404, 'طلب غير موجود');
+    if (body?.expectedRevision !== r.revision) throw fail(409, 'نسخة قديمة');
+    if (verb === 'approve') {
+      if (r.status !== 'draft' || body.confirm !== true) throw fail(409, 'لا يمكن اعتماده');
+      const now = Date.now();
+      Object.assign(r, {status: 'awaiting_reply', revision: r.revision + 3, approvedAt: new Date(now).toISOString(), expiresAt: new Date(now + 86400000).toISOString()});
+      state.note = 'معاينة: لم يُرسل بريد فعلي.';
+    } else {
+      if (!CANCELLABLE.has(r.status)) throw fail(409, 'لا يمكن إلغاؤه من هنا');
+      Object.assign(r, {status: 'cancelled', revision: r.revision + 1});
+    }
+    return clone(r);
+  }
+  return {
+    get(path) {
+      const m = LIST.exec(path);
+      if (!m) return undefined;
+      if (m[1] !== state.tripId) throw fail(404, 'رحلة غير موجودة');
+      const out = clone(state);
+      delete out.seq;
+      return {...out, tripRevision: tripRevision()};
+    },
+    post(path, body) {
+      const m = LIST.exec(path);
+      if (m) return m[1] === state.tripId ? create(body) : undefined;
+      const a = ACT.exec(path);
+      return a ? act(decodeURIComponent(a[2]), a[3], body) : undefined;
+    },
+  };
+}
+module.exports = {createBookingPreview};
