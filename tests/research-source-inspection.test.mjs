@@ -23,3 +23,9 @@ test('targeted inspection uses only selected attributed URLs in priority order a
  assert.deepEqual(fetched,[second,url]);assert.equal(r.sourceRequests,2);
  assert.equal(r.pages[1].activities.length,2);
 });
+
+test('structured event keeps only explicit named HTTPS organizer declarations without following links',()=>{
+ const e={...event,organizer:[{name:'City Arts',url:'https://agenda.example.org/'},{name:'City Arts',url:'https://agenda.example.org/#about'},{name:'Other',url:'http://other.example.org/'},{name:'No link'},{url:'https://other.example.org/'}]};
+ const r=inspectPage(page(e),card,input,'Europe/Madrid').matchedEvents[0];
+ assert.deepEqual(r.organizers,[{name:'City Arts',url:'https://agenda.example.org/'}]);assert.equal(r.bookingConfirmed,false);
+});

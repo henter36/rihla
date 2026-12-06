@@ -2016,6 +2016,35 @@
         }
       ],
       "gap": "التدقيق يثبت الاتساق مع أدلة المسودة لا سلطة المصدر أو التوفر الفعلي؛ يحتاج الربط النهائي بين تلك الأدلة والملاحة والقيود الحية."
+    },
+    {
+      "id": "research.organizer-session-claim",
+      "area": "البحث والتخطيط",
+      "rule": "ادعاء المنظم المنشور في البيانات المنظمة يطابق الفعالية والموقع والجلسة الثابتة وتوقيتها وحالتها، واسم المنظم ونطاقه المسجل، مع إسناده لبصمة الصفحة. لا تتبع روابطه ولا ترفع الادعاء إلى إثبات سلطة مستقل أو تأكيد إتاحة.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#278"
+      },
+      "evidence": [
+        {
+          "file": "server/research-source-inspection.mjs",
+          "contains": "organizers:reportedOrganizers(e.organizer)"
+        },
+        {
+          "file": "server/research-organizer-evidence.mjs",
+          "contains": "event.eventStatus==='EventScheduled'"
+        },
+        {
+          "file": "server/research-organizer-evidence.mjs",
+          "contains": "norm(o.name)!==norm(match.source.name)"
+        },
+        {
+          "file": "server/research-final-verification.mjs",
+          "contains": "const organizerClaims=organizerSessionEvidence"
+        }
+      ],
+      "gap": "يتطلب مصدرًا مسجلًا كمنظم مطابق الاسم والنطاق، ولا يستقل بإثبات سلطة المنظم. البيانات النصية والأماكن الدائمة والتحقق المستقل من الموقع الرسمي غير مكتملة."
     }
   ]
 }
