@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {bookingRecipientFingerprint} from '../server/booking-recipient-binding.mjs';
+import {createOutboundThreadVerifier} from '../server/booking-outbound-thread.mjs';
 import {listBookingFollowups} from '../server/booking-followup-service.mjs';
 import {createBookingDispatcher} from '../server/booking-dispatcher.mjs';
 import {createSesBookingSender} from '../server/booking-ses-sender.mjs';
@@ -82,4 +84,20 @@ test('old accepted outcome without timestamp remains under review; invalid recei
  f.journal.finish({...claim,outcome:'sent'});
  f.dispatcher.recover({...args,expectedRevision:3});
  assert.equal(listBookingFollowups({ownerId:'A',store:f.a,journal:f.journal,clock:f.clock})[0].reason,'transport_receipt_missing');
+});
+
+test('actual observed RFC header is correlated with transport receipt and exact reply alias',async t=>{
+ const f=fixture(t),recipient=f.deps.resolveRecipient(terms.recipientId,terms.serviceId);
+ create(f.a,'r1',{activityId:'visit',serviceName:'Dinner',recipientFingerprint:bookingRecipientFingerprint(recipient)});approve(f.a);
+ const request=await f.dispatcher.dispatch(args);
+ const evidence={providerMessageId:'synthetic-accepted',rfcMessageId:'<actual-rfc@provider.example.invalid>',toAddress:recipient.email,replyToAddress:f.calls[0].ReplyToAddresses[0]};
+ const verifier=createOutboundThreadVerifier({journal:f.journal,replyKey:Buffer.alloc(32,2),replyDomain:'reply.example.invalid',verifyTransportEvidence:async e=>e});
+ f.handles.push(verifier);
+ const input={ownerId:'A',request,recipient,transportEvidence:evidence};
+ assert.equal((await verifier.verify(input)).outboundRfcMessageId,evidence.rfcMessageId);
+ for(const change of [{providerMessageId:'other'},{rfcMessageId:'synthetic-accepted'},{replyToAddress:'other@example.invalid'},{toAddress:'other@example.invalid'}]){
+  assert.equal(await verifier.verify({...input,transportEvidence:{...evidence,...change}}),null);
+ }
+ assert.equal(await verifier.verify({...input,ownerId:'B'}),null);
+ assert.equal(await verifier.verify({...input,request:{...request,recipientFingerprint:undefined}}),null);
 });

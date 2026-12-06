@@ -1388,6 +1388,133 @@
           "contains": "SESSION_CAPACITY"
         }
       ]
+    },
+    {
+      "id": "booking.provider-receipt-binding",
+      "area": "الحجز عن المسافر",
+      "rule": "تُحفظ بصمة HMAC لمعرّف قبول المزود مع المحاولة والخدمة في معاملة إثبات الإرسال نفسها؛ لا تخزين للمعرّف الخام في سجل النقل.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#293"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-dispatch-journal.mjs",
+          "contains": "rihla-ses-receipt-v1"
+        },
+        {
+          "file": "server/booking-dispatch-journal.mjs",
+          "contains": "providerReceipt.run(provider,service,attempt)"
+        },
+        {
+          "file": "server/booking-ses-sender.mjs",
+          "contains": "providerMessageId:messageId"
+        }
+      ]
+    },
+    {
+      "id": "booking.outbound-thread-proof",
+      "area": "الحجز عن المسافر",
+      "rule": "لا يُربط الرد بمعرّف RFC المستنتج من معرّف SES أو نص الرسالة؛ يلزم إثبات نقل مستقل يطابق المستلم وعنوان الرد المشتق وبصمة المحاولة المقبولة.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#293"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "verifyTransportEvidence(transportEvidence)"
+        },
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "observed.toAddress!==recipient.email"
+        },
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "observed.replyToAddress!==expectedAlias"
+        },
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "journal.matchesProviderReceipt"
+        },
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "recipientMatchesAuthorization"
+        }
+      ],
+      "gap": "المحقق داخلي؛ مصدر إثبات النقل الفعلي وحفظ الربط الدائم لم يُفعّلا بعد."
+    },
+    {
+      "id": "booking.outbound-evidence-lengths",
+      "area": "الحجز عن المسافر",
+      "rule": "حدود شكل وطول معرّفات وعناوين إثبات النقل؛ المدخل غير المطابق لا يثبت سلسلة الرد.",
+      "value": "256 محرفًا لمعرّف المزود · 254 لمعرّف RFC والبريد · 190 لنطاق الرد",
+      "decision": {
+        "by": "provisional",
+        "ref": "#293",
+        "why": "حدود تحقق اختارها الفريق؛ قد ترفض معرّفًا أو نطاقًا صحيحًا لدى مزود آخر."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-dispatch-journal.mjs",
+          "contains": "text(providerMessageId,256)"
+        },
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "x.length<=254"
+        },
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "x.length<=190"
+        }
+      ]
+    },
+    {
+      "id": "booking.outbound-reply-key",
+      "area": "الحجز عن المسافر",
+      "rule": "اشتقاق عنوان الرد بمفتاح 32 بايت وبصمة HMAC مقتطعة، وتصفير نسخة المفتاح عند إغلاق المحقق.",
+      "value": "32 بايت · 48 محرفًا سداسيًا",
+      "decision": {
+        "by": "design",
+        "ref": "#293"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "replyKey.length!==32"
+        },
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "slice(0,48)"
+        },
+        {
+          "file": "server/booking-outbound-thread.mjs",
+          "contains": "key.fill(0)"
+        }
+      ]
+    },
+    {
+      "id": "booking.provider-receipt-retention",
+      "area": "الحجز عن المسافر",
+      "rule": "يتبع إيصال قبول المزود بصمة محاولة النقل في مدة الاحتفاظ نفسها ويُزال عند تنقية السجل.",
+      "value": "37 يومًا من الأحدث بين المحاولة وتاريخ الخدمة",
+      "decision": {
+        "by": "provisional",
+        "ref": "#293",
+        "why": "يرث مدة سجل النقل المؤقتة المسجلة في booking.dispatch-journal-retention؛ لا يضيف مدة مستقلة."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-dispatch-journal.mjs",
+          "contains": "RETENTION=37*DAY"
+        },
+        {
+          "file": "server/booking-dispatch-journal.mjs",
+          "contains": "DELETE FROM dispatch_provider_receipt WHERE retained_until<=?"
+        }
+      ]
     }
   ]
 }

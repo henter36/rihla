@@ -72,7 +72,7 @@ export function createSesBookingSender({SESv2Client,SendEmailCommand,region,from
     const result=await client.send(new SendEmailCommand(prepared.message),{abortSignal:AbortSignal.timeout(30000)});
     if(text(result?.MessageId,256)){outcome='sent';messageId=result.MessageId}
    }catch{/* uncertain delivery; never retry automatically */}
-   journal.finish({...claim,outcome});
+   journal.finish({...claim,outcome,...(outcome==='sent'?{providerMessageId:messageId}:{})});
    return {outcome,messageId,replyAddress:prepared.replyAddress};
   },
   close(){if(!closed){closed=true;key.fill(0);client.destroy?.()}}

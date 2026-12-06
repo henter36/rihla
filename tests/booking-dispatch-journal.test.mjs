@@ -83,3 +83,20 @@ test('retry cannot release sent, unknown, claimed, wrong owner, or unrelated ser
  assert.equal(j.claimRetry({...retry,ownerId:'owner_B'}),false);
  assert.equal(j.claimRetry({...retry,terms:{...terms,minute:1300}}),false);
 });
+
+test('provider receipt is attempt-bound, immutable and persisted only as fingerprint',t=>{
+ const f=setup(t),j=f.open(true),providerMessageId='synthetic-acceptance-id';
+ j.claim(claim);
+ assert.throws(()=>j.finish({...claim,outcome:'unknown',providerMessageId}),{code:'DISPATCH_PROVIDER_RECEIPT_INVALID'});
+ j.finish({...claim,outcome:'sent',acceptedAt:now,providerMessageId});
+ const reopened=f.open();
+ assert.equal(reopened.matchesProviderReceipt({...claim,providerMessageId}),true);
+ for(const different of [{ownerId:'owner_B'},{attemptId:'other'},{providerMessageId:'other'}]){
+  assert.equal(reopened.matchesProviderReceipt({...claim,providerMessageId,...different}),false);
+ }
+ assert.throws(()=>j.finish({...claim,outcome:'sent',providerMessageId:'other'}),{code:'DISPATCH_PROVIDER_RECEIPT_CONFLICT'});
+ const db=new DatabaseSync(f.path);f.handles.push(db);
+ assert.ok(!JSON.stringify(db.prepare('SELECT * FROM dispatch_provider_receipt').all()).includes(providerMessageId));
+ j.prune(Date.parse(terms.date)+37*86400000);
+ assert.equal(reopened.matchesProviderReceipt({...claim,providerMessageId}),false);
+});
