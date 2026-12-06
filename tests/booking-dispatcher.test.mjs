@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {listBookingFollowups} from '../server/booking-followup-service.mjs';
 import {createBookingDispatcher} from '../server/booking-dispatcher.mjs';
 import {createSesBookingSender} from '../server/booking-ses-sender.mjs';
 import {openDispatchJournal} from '../server/booking-dispatch-journal.mjs';
@@ -55,4 +56,30 @@ test('recovery of unrelated or absent attempt remains unknown and never resends'
  const claim={ownerId:'A',terms,attemptId:'other-attempt',now:start};
  f.journal.claim(claim);f.journal.finish({...claim,outcome:'sent'});
  assert.equal(f.dispatcher.recover({...args,expectedRevision:3}).status,'delivery_unknown');assert.equal(f.calls.length,0);
+});
+
+test('provider acceptance timestamp is durable and not inferred from archive or claim time',async t=>{
+ const f=fixture(t);create(f.a);approve(f.a);
+ const result=await f.dispatcher.dispatch(args);
+ const claim={ownerId:'A',terms,attemptId:result.attemptId};
+ assert.equal(f.journal.acceptanceTime(claim),start);
+ assert.equal(f.journal.acceptanceTime({...claim,attemptId:'other-attempt'}),null);
+ assert.equal(f.journal.acceptanceTime({...claim,ownerId:'B'}),null);
+ const current=()=>listBookingFollowups({ownerId:'A',store:f.a,journal:f.journal,clock:f.clock});
+ assert.equal(current()[0].status,'waiting');
+ f.advance(25*3600000);
+ assert.equal(current()[0].status,'followup_due');
+ f.a.enqueueBookingReplyReview({requestId:'r1',messageKey:'a'.repeat(64),reason:'unverified_reply_facts'});
+ assert.equal(current()[0].reason,'reply_received');
+});
+test('old accepted outcome without timestamp remains under review; invalid receipt rolls back',t=>{
+ const f=fixture(t);create(f.a);approve(f.a);
+ f.a.beginBookingDispatch('r1',{expectedRevision:2,attemptId:'attempt-1'});
+ const claim={ownerId:'A',terms,attemptId:'attempt-1',now:start};
+ f.journal.claim(claim);
+ assert.throws(()=>f.journal.finish({...claim,outcome:'sent',acceptedAt:start-1}),{code:'DISPATCH_ACCEPTANCE_INVALID'});
+ assert.equal(f.journal.attemptOutcome(claim),'claimed');
+ f.journal.finish({...claim,outcome:'sent'});
+ f.dispatcher.recover({...args,expectedRevision:3});
+ assert.equal(listBookingFollowups({ownerId:'A',store:f.a,journal:f.journal,clock:f.clock})[0].reason,'transport_receipt_missing');
 });
