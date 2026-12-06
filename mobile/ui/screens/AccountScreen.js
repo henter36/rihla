@@ -2,7 +2,7 @@
 import React from 'react';
 import {ScrollView,StyleSheet,View} from 'react-native';
 import {Banner,Button,Card,ListRow,ToggleRow,Txt} from '../components';
-import {MailConnections,Received} from '../MailParts';
+import {BookingReviewPanel,MailConnections,Received} from '../MailParts';
 const {color:c,radius,space,size}=require('../tokens.cjs');
 
 export default function AccountScreen({view,name,onCopyAddress,onToggle,onOpen,error,offlineInfo,onOfflineToggle,mail}){
@@ -24,7 +24,8 @@ export default function AccountScreen({view,name,onCopyAddress,onToggle,onOpen,e
    <Txt style={s.caption}>{view.inbox.senders}</Txt>
    {view.inbox.pending&&<Banner tone="info" text={view.inbox.pending}/>}
    </>:<Txt style={s.muted}>{view.inbox.message}</Txt>}
-   {mail&&<Received view={mail.received}/>}
+   {mail?.review&&<BookingReviewPanel key={mail.review.title+mail.review.facts[1]?.value} view={mail.review} busy={mail.busy} onConfirm={mail.onConfirmReview} onClose={mail.onCloseReview}/>}
+   {mail&&!mail.review&&<Received view={mail.received} onReview={mail.onReview}/>}
    {mail&&<MailConnections items={mail.connections} busy={mail.busy} onConnect={mail.onConnect} onDisconnect={mail.onDisconnect}/>}
   </Card>}
 

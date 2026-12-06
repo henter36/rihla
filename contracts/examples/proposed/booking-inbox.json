@@ -83,6 +83,32 @@
         ]
       },
       "tripSuggestion": null
+    },
+    {
+      "id": "inb-hotel-2",
+      "receivedAt": "2026-12-06T09:10:00Z",
+      "kind": "lodging",
+      "summary": "تأكيد مذكور في الرسالة — فندق في السلطان أحمد",
+      "status": "pending_link",
+      "sourceRef": "mail:synthetic-3",
+      "suggestedMatch": null,
+      "extracted": {
+        "kind": "lodging",
+        "title": "فندق في السلطان أحمد",
+        "city": "إسطنبول",
+        "country": "تركيا",
+        "startDate": "2026-12-19",
+        "endDate": "2026-12-21",
+        "startTime": 900,
+        "endTime": 720,
+        "from": null,
+        "to": null,
+        "travelers": 2,
+        "method": "structured_markup",
+        "unverifiedFields": []
+      },
+      "tripSuggestion": null,
+      "reportedState": "reported_confirmed"
     }
   ]
 }

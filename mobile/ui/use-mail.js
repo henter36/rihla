@@ -7,6 +7,7 @@ const om=require('./offline-model.cjs');
 
 export function useMail({source,data,offline,setNote,reload}){
  const [busy,setBusy]=useState(false);
+ const [review,setReview]=useState(null);// {id,raw,view}
  const run=(promise,then)=>{
   if(offline){setNote(om.BLOCKED);return}
   setBusy(true);
@@ -17,7 +18,10 @@ export function useMail({source,data,offline,setNote,reload}){
  const received=mm.receivedView(data?.inbox);
  return {
   account:connections||homeBase||received?{
-   connections,homeBase,received,busy,
+   connections,homeBase,received,busy,review:review?.view??null,
+   onReview:id=>run(source.get(`/me/booking-inbox/${encodeURIComponent(id)}/review`),r=>setReview({id,raw:r,view:mm.bookingReviewView(r)})),
+   onConfirmReview:tripId=>run(source.post(`/me/booking-inbox/${encodeURIComponent(review.id)}/review`,mm.confirmBody(review.raw,tripId)),()=>{setReview(null);setNote('رُبط الحجز بالرحلة.');reload()}),
+   onCloseReview:()=>setReview(null),
    // The provider's consent page opens outside the app; the server finishes the link and the inbox reloads.
    onConnect:p=>run(source.post(`/me/mail-connections/${p}`,{}),r=>{
     if(source.preview){setNote('معاينة: رُبط حساب تجريبي دون صفحة المزوّد.');reload();return}
