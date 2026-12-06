@@ -83,7 +83,7 @@ function draftView(draft, now = Date.now()) {
     const visits = d.items.filter(it => it.kind === 'activity' || it.kind === 'booking');
     return {
       dayId: d.id, title: dayTitle(d, i), empty: visits.length === 0,
-      items: visits.map(it => ({id: it.id, time: f.clock(it.start), title: it.title, place: it.place !== it.title ? it.place : null, fixed: !!(it.fixed || it.protected)})),
+      items: visits.map(it => ({id: it.id, activityId: it.activityId, time: f.clock(it.start), title: it.title, place: it.place !== it.title ? it.place : null, fixed: !!(it.fixed || it.protected), editable: it.kind === 'activity' && !(it.fixed || it.protected)})),
     };
   });
   const c = draft.coverage;
@@ -100,10 +100,42 @@ function draftView(draft, now = Date.now()) {
   };
 }
 
+// Draft edits before saving (#34): request bodies follow the server's closed key sets.
+function editRequest(edit, revision, candidateId) {
+  if (edit.kind === 'remove') return {kind: 'remove', baseRevision: revision, activityId: edit.activityId};
+  return gf.candidateEdit(edit.kind === 'replace' ? {kind: 'replace', activityId: edit.activityId} : {kind: 'complete', dayId: edit.dayId}, revision, candidateId);
+}
+
+function optionsView(result) {
+  const r = result.replaced;
+  return {
+    title: r ? `بدائل «${r.title}»` : 'أنشطة مقترحة لهذا اليوم',
+    note: result.note,
+    empty: result.options.length ? null : (r ? 'لا بديل يتسع في الوقت نفسه الآن.' : 'لا اقتراحات تتسع في هذا اليوم الآن.'),
+    options: result.options.map(o => ({
+      id: o.candidateId, name: o.name, place: o.place !== o.name ? o.place : null,
+      time: `${f.clock(o.start)} · ${o.duration} دقيقة`,
+      shift: o.shiftMinutes ? `يُزاح ما بعده ${o.shiftMinutes} دقيقة` : null,
+      source: o.sourceUrls.length ? 'له مصدر منشور' : 'بلا مصدر مرتبط بعد',
+    })),
+  };
+}
+
+function editPreviewView(result, model) {
+  const title = id => model.days.flatMap(d => d.items).find(i => i.activityId === id)?.title ?? 'النشاط';
+  let text;
+  if (result.status === 'replacement_preview') text = `«${result.candidate.name}» بدل «${result.replaced.title}» في ${f.clock(result.candidate.start)}.`;
+  else if (result.status === 'completion_preview') text = `يُضاف «${result.candidate.name}» في ${f.clock(result.candidate.start)}.`;
+  else if (result.status === 'edit_preview') text = result.changes.map(c => (c.kind === 'remove' ? `يُحذف «${title(c.activityId)}» من المسودة.` : `يتغير «${title(c.activityId)}».`)).join(' ');
+  else return {blocked: true, text: 'لا يمكن تطبيق هذا التعديل.', issues: (result.issues ?? []).map(x => x.message ?? x.code)};
+  const n = result.affectedDays?.length ?? 0;
+  return {blocked: false, text, issues: (result.issues ?? []).map(x => x.message ?? x.code), affected: n > 1 ? `يؤثر في ${n} أيام` : null, note: result.note};
+}
+
 function generationError(e) {
   if (e?.offline) return 'لا اتصال؛ لم يُرسل الطلب.';
   if (e?.status === 404 || e?.status === 405) return 'توليد البرامج غير متاح على هذا الخادم بعد.';
   return e?.message || 'تعذر توليد المسودة.';
 }
 
-module.exports = {initialForm, buildRequest, check, endDate, zoneFor, zoneOf, draftView, generationError, ZONES, INTERESTS, PACES, MAX_DAYS};
+module.exports = {initialForm, buildRequest, check, endDate, zoneFor, zoneOf, draftView, generationError, editRequest, optionsView, editPreviewView, ZONES, INTERESTS, PACES, MAX_DAYS};

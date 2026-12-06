@@ -62,6 +62,8 @@ function newTripApi(source){
   template:id=>source.get(`/itineraries/${enc(id)}/route-review`),
   review:(id,selection)=>source.post(`/itineraries/${enc(id)}/route-review`,selection),
   approve:(id,reviewId)=>source.post(`/itineraries/${enc(id)}/approve`,{reviewId,acceptTentativeActivities:true}),
+  editPreview:(id,body)=>source.post(`/itineraries/${enc(id)}/edit-preview`,body),
+  editAccept:(id,body)=>source.post(`/itineraries/${enc(id)}/edit-accept`,body),
   search:query=>source.post('/places/preview',query),
  };
 }

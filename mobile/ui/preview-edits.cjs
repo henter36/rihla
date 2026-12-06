@@ -201,9 +201,16 @@ function generatedDraft(input, sample, now = new Date()) {
     return {...clone(src), id: tag, date: new Date(Date.parse(input.startDate) + i * DAY).toISOString().slice(0, 10), zone: input.planning.zone, startPlace: base, endPlace: base, mode: input.planning.mode, items};
   });
   const model = {...clone(sample), revision: 1, days, bookings: [], sources: [], candidates: [], legacyRoutes: []};
-  const trip = {id: sample.id, revision: 1, destination: input.destination, routes: [], days: days.map(d => ({id: d.id, date: d.date, zone: d.zone, startPlace: d.startPlace, endPlace: d.endPlace, start: d.start, end: d.end, mode: d.mode,
+  return wrapDraft(model, input, now);
+}
+
+// ItineraryDraft around a preview model; the trip mirrors the model so edits stay consistent.
+function wrapDraft(model, input, now = new Date()) {
+  const days = model.days;
+  const trip = {id: model.id, revision: model.revision, destination: input.destination, routes: [], days: days.map(d => ({id: d.id, date: d.date, zone: d.zone, startPlace: d.startPlace, endPlace: d.endPlace, start: d.start, end: d.end, mode: d.mode,
     activities: d.items.filter(isStop).map(it => ({id: it.activityId, title: it.title, place: it.place, start: it.start, duration: it.duration, ...(Number.isInteger(it.earliest) ? {earliest: it.earliest, latest: it.latest} : {}), fixed: false}))}))};
   const count = d => d.items.filter(isStop).length;
+  const n = days.length;
   return {
     status: 'itinerary_draft', requestId: input.requestId, expiresAt: new Date(now.getTime() + 30 * 60000).toISOString(), trip, model,
     daySummaries: days.map(d => ({dayId: d.id, date: d.date, activityCount: count(d), empty: count(d) === 0, timeline: []})),
@@ -217,4 +224,56 @@ function generatedDraft(input, sample, now = new Date()) {
   };
 }
 
-module.exports = {preview, apply, template, places, review, remember, placementOptions, NOTE, seedSaved, generatedDraft};
+// Draft edits in preview (#34): replacement/completion options from a small sample pool, remove,
+// then edit-accept. Shapes follow ItineraryEditResult; the content is sample data.
+const POOL = [['متحف الآثار', 'متحف إسطنبول للآثار'], ['قصر توبكابي', 'قصر توبكابي'], ['المسجد الأزرق', 'السلطان أحمد'], ['برج غلطة', 'غلطة'], ['سوق التوابل', 'إمينونو']];
+const EDIT_NOTE = 'معاينة: بدائل من قائمة تجريبية؛ الأوقات والتوفر غير مؤكدة.';
+function poolFor(model, start, duration) {
+  const used = new Set(model.days.flatMap(d => d.items.filter(isStop).map(i => i.title)));
+  return POOL.filter(([name]) => !used.has(name)).slice(0, 3).map(([name, place], k) => ({kind: 'insert', fromDayId: null, fromDate: null, candidateId: `pool-${k}-${name.length}`, name, place,
+    start, duration, earliest: start, latest: start, shiftMinutes: 0, preferenceScore: 0.8 - k * 0.1, neighborStraightLineMeters: null, sourceUrls: []}));
+}
+function freeStart(day, duration) {
+  const busy = day.items.filter(isStop);
+  return [day.start, ...busy.map(b => b.start + b.duration + 30)].sort((a, b) => a - b).find(fitsIn(day, duration, busy));
+}
+function insert(model, dayId, c) {
+  const next = apply(model, {kind: 'add', activityId: c.candidateId + '-' + dayId, to: {dayId, start: c.start, duration: c.duration}}, {title: c.name, place: c.place});
+  const item = findItem(next, c.candidateId + '-' + dayId).item;
+  Object.assign(item, {provenance: null, status: 'candidate'});
+  return next;
+}
+function draftEdit(draft, body) {
+  const model = draft.model, base = {baseRevision: draft.trip.revision, canApprove: false, saved: false};
+  if (body?.baseRevision !== draft.trip.revision) throw fail(409, 'GENERATION_EDIT_STALE', 'تغيّرت المسودة');
+  if (body.kind === 'remove') {
+    const r = preview(model, {kind: 'remove', baseRevision: model.revision, activityId: body.activityId});
+    const next = apply(model, r.change);
+    return {result: {status: 'edit_preview', proposal: {baseRevision: base.baseRevision, next: wrapDraft(next, {destination: draft.trip.destination}).trip, affected: r.affected}, model: next, changes: [r.change], affectedDays: r.affected, issues: [], routeRequests: 0, canApprove: false, saved: false, routeReviewRequired: true, note: EDIT_NOTE}, next};
+  }
+  if (body.kind === 'replacement-options' || body.kind === 'replace') {
+    const found = findItem(model, body.activityId);
+    if (!found) throw fail(404, 'EDIT_ACTIVITY_NOT_FOUND', 'غير موجود');
+    const {day, item} = found, replaced = {activityId: item.activityId, title: item.title, start: item.start, duration: item.duration};
+    const options = poolFor(model, item.start, item.duration);
+    if (body.kind === 'replacement-options') return {result: {status: 'replacement_options', ...base, dayId: day.id, replaced, options, routeRequests: 0, note: EDIT_NOTE}};
+    const c = options.find(o => o.candidateId === body.candidateId);
+    if (!c) throw fail(409, 'EDIT_REPLACEMENT_UNAVAILABLE', 'البديل لم يعد متاحًا');
+    const next = insert(apply(model, preview(model, {kind: 'remove', baseRevision: model.revision, activityId: item.activityId}).change), day.id, c);
+    return {result: {status: 'replacement_preview', ...base, proposal: {baseRevision: base.baseRevision, next: wrapDraft(next, {destination: draft.trip.destination}).trip, affected: [day.id]}, replaced, candidate: c, affectedDays: [day.id], routeReviewRequired: true, note: EDIT_NOTE}, next};
+  }
+  if (body.kind === 'completion-options' || body.kind === 'complete-day') {
+    const day = model.days.find(d => d.id === body.dayId);
+    if (!day) throw fail(404, 'EDIT_DAY_NOT_FOUND', 'يوم غير موجود');
+    const start = freeStart(day, 90);
+    const options = start === undefined ? [] : poolFor(model, start, 90);
+    if (body.kind === 'completion-options') return {result: {status: 'completion_options', ...base, dayId: day.id, replaced: null, options, routeRequests: 0, note: options.length ? EDIT_NOTE : 'لا وقت فارغ يتسع نشاطًا آخر في هذا اليوم.'}};
+    const c = options.find(o => o.candidateId === body.candidateId);
+    if (!c) throw fail(409, 'EDIT_COMPLETION_UNAVAILABLE', 'الاقتراح لم يعد متاحًا');
+    const next = insert(model, day.id, c);
+    return {result: {status: 'completion_preview', ...base, proposal: {baseRevision: base.baseRevision, next: wrapDraft(next, {destination: draft.trip.destination}).trip, affected: [day.id]}, candidate: c, affectedDays: [day.id], routeReviewRequired: true, note: EDIT_NOTE}, next};
+  }
+  throw fail(400, 'EDIT_INPUT_INVALID', 'تعديل غير صالح');
+}
+
+module.exports = {preview, apply, template, places, review, remember, placementOptions, NOTE, seedSaved, generatedDraft, wrapDraft, draftEdit};
