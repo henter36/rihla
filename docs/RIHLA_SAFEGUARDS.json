@@ -1693,7 +1693,7 @@
     {
       "id": "research.critical-source-provenance",
       "area": "البحث والتخطيط",
-      "rule": "الفحص التكميلي الموجه لا يجلب رابطًا غير منسوب إلى المرشح أو خارج النطاقات المعتمدة ولا يكرر صفحة حاول جلبها في الدورة نفسها؛ الفشل لا يثبت غياب النشاط.",
+      "rule": "الفحص التكميلي الموجه لا يجلب رابطًا غير منسوب إلى المرشح أو خارج النطاقات المعتمدة ولا يكرر صفحة حاول جلبها في الدورة نفسها؛ الفشل لا يثبت غياب النشاط. تشمل قراءة المصدر الجديد المرشحين الذين عولجت نافذتهم ولو لم يخصصوا بعد، ولا تعتبر إحالة الصفحة إلى معرّف النشاط وحدها تطابقًا مستخرجًا.",
       "value": null,
       "decision": {
         "by": "design",
@@ -1711,6 +1711,18 @@
         {
           "file": "server/research-source-inspection.mjs",
           "contains": "candidateSourceUrls"
+        },
+        {
+          "file": "server/research-critical-fields.mjs",
+          "contains": "reviewed.has(c.activityId)"
+        },
+        {
+          "file": "server/research-critical-fields.mjs",
+          "contains": "a.textEvidence?.status==='text_evidence_found'"
+        },
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "hosts,repairedIds)"
         }
       ],
       "gap": "إصلاح فشل جلب المصدر نفسه، وإثبات سلطة المنظم والحقول الحرجة الأخرى وبوابة التحقق النهائي ما زالت غير مكتملة."

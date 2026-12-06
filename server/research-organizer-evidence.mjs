@@ -55,25 +55,34 @@ export function organizerSessionEvidence(record,day,stop,{inspection={},registry
 // A separate registered institutional publisher naming the same organizer
 // and exact session corroborates the declaration, not corporate independence
 // or the actual operation of the event.
+function institutionalEvidence(page,{registry,destination,hosts}){
+ const url=publicLink(page.url);
+ if(page.status!=='retrieved'||!url||!hosts.has(new URL(url).hostname)||!page.sha256||!page.retrievedAt)return null;
+ const scope=registeredSourceScope(registry,destination,url);
+ if(scope?.category!=='local_institutions')return null;
+ return {url,sourceId:scope.sourceId,sha256:page.sha256,retrievedAt:page.retrievedAt};
+}
+function matchesClaim(o,claim,page,url){
+ return new URL(url).hostname!==new URL(claim.url).hostname&&!(page.sha256===claim.sha256)&&norm(o.name)===norm(claim.name)&&o.url===claim.organizerUrl;
+}
+function corroborationRows(page,institution,claims,record,day,stop){
+ const activity=page.activities?.find(a=>a.activityId===record.id),rows=[];
+ for(const event of activity?.matchedEvents??[]){
+  if(!exactSession(event,record,day,stop))continue;
+  const organizers=reportedOrganizers(event.organizers);
+  if(organizers.length!==1)continue;
+  for(const claim of claims.filter(c=>matchesClaim(organizers[0],c,page,institution.url))){
+   rows.push({status:'cross_publisher_organizer_claim',organizer:claim,institution});
+  }
+ }
+ return rows;
+}
 export function corroboratedOrganizerClaims(claims,record,day,stop,{inspection={},registry,destination,hosts=new Set()}={}){
  if(!registry||!claims.length)return [];
  const rows=[];
  for(const page of inspection.pages??[]){
-  const url=publicLink(page.url);
-  if(page.status!=='retrieved'||!url||!hosts.has(new URL(url).hostname)||!page.sha256||!page.retrievedAt)continue;
-  const scope=registeredSourceScope(registry,destination,url);
-  if(scope?.category!=='local_institutions')continue;
-  const activity=page.activities?.find(a=>a.activityId===record.id);
-  for(const event of activity?.matchedEvents??[]){
-   if(!exactSession(event,record,day,stop))continue;
-   const organizers=reportedOrganizers(event.organizers);
-   if(organizers.length!==1)continue;
-   const o=organizers[0];
-   for(const claim of claims){
-    if(new URL(url).hostname===new URL(claim.url).hostname||page.sha256===claim.sha256||norm(o.name)!==norm(claim.name)||o.url!==claim.organizerUrl)continue;
-    rows.push({status:'cross_publisher_organizer_claim',organizer:claim,institution:{url,sourceId:scope.sourceId,sha256:page.sha256,retrievedAt:page.retrievedAt}});
-   }
-  }
+  const institution=institutionalEvidence(page,{registry,destination,hosts});
+  if(institution)rows.push(...corroborationRows(page,institution,claims,record,day,stop));
  }
  return rows;
 }

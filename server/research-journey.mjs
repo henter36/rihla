@@ -95,6 +95,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   let result=await stage('reconcile_final',()=>reconcile(finalSaved,finalInspection));
   const diagnosis=criticalFieldDiagnostics(finalSaved,finalInspection,result,hosts);
   const reviewTargets=criticalReviewTargets(finalSaved,result,diagnosis);
+  let repairedIds=[];
   const priorPaid=Object.keys(state.stages).filter(k=>k.startsWith('provider:')&&k!=='provider:critical_review').length;
   // The existing review profile fits the remaining call/tool/token budget:
   // discovery + primary review (+ optional supplement discovery) + critical review.
@@ -109,13 +110,14 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
    if(reviewReport){
     const applied=applyCriticalReview(finalSaved,reviewTargets,reviewReport);
     finalSaved=applied.saved;
+    repairedIds=reviewTargets.map(t=>t.id);
     state.criticalReview={status:'review_observations_received',targetCount:reviewTargets.length,findings:applied.findings,rejected:applied.rejected};
     result=await stage('reconcile_targeted_review',()=>reconcile(finalSaved,finalInspection));
    }
   }else{
    state.criticalReview={status:reviewTargets.length?'existing_budget_or_review_failure':'no_date_window_targets',targetCount:reviewTargets.length};
   }
-  const targets=criticalInspectionTargets(finalSaved,finalInspection,criticalFieldDiagnostics(finalSaved,finalInspection,result,hosts),hosts);
+  const targets=criticalInspectionTargets(finalSaved,finalInspection,criticalFieldDiagnostics(finalSaved,finalInspection,result,hosts),hosts,repairedIds);
   const remaining=JOURNEY_BUDGET.sourceRequests-finalInspection.sourceRequests;
   if(targets.length&&Number.isSafeInteger(remaining)&&remaining>0){
    const extra=await stage('inspect_critical',()=>inspect(finalSaved,{hosts,maxPages:remaining,onlyUrls:targets.map(t=>t.url)}));

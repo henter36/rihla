@@ -97,3 +97,26 @@ test('journey summary includes internal readiness audit without changing draft c
  const f=fixture({gaps:false});const out=await runJourney(f.state,f);
  assert.equal(out.finalVerification,undefined);assert.equal(journeySummary(f.state).finalVerification.status,'internal_readiness_audit');assert.equal(journeySummary(f.state).finalVerification.ready,0);
 });
+
+test('new citation is read even when the repaired candidate is tentative and not allocated',async()=>{
+ const f=fixture({gaps:false}),url='https://agenda.example.org/first',fresh=url+'/new';
+ f.services.extract=async()=>({cards:[{id:'activity-1',name:'Market',place:'Square',kind:'event',sources:[{url}]}]});
+ f.services.discover=async(b,o)=>{
+  f.calls.push(o.profile);
+  if(!b.candidates)return {status:'research_candidate',text:'baseline'};
+  const text='1) activity-1 — Market — Square — 2027-01-02 — OPEN 10:00–12:00 SRC';
+  return {status:'research_candidate',text,citationParts:[{text,annotations:[{url:fresh,start_index:text.indexOf('SRC'),end_index:text.length}]}]};
+ };
+ f.services.inspect=async(s,o)=>{
+  f.calls.push(o.onlyUrls?'targeted':'primary');
+  if(o.onlyUrls){assert.deepEqual(o.onlyUrls,[fresh]);}
+  return {pages:[{url:o.onlyUrls?fresh:url,status:'retrieved'}],sourceRequests:1};
+ };
+ f.services.reconcile=(s,i)=>{
+  const observed=s.result.cards[0].sourceReview?.observations?.length;
+  return {discovery:{required:false},activities:[{id:'activity-1',name:'Market',place:'Square',status:observed?'tentative_review_window':'pending',issues:observed?[]:['DATE_SPECIFIC_WINDOW_REQUIRED']}],preview:{trip:{days:[]}}};
+ };
+ const result=await runJourney(f.state,f);
+ assert.equal(result.activities[0].status,'tentative_review_window');assert.deepEqual(f.calls,['discovery','review','primary','review','targeted']);
+ assert.equal(journeySummary(f.state).sourceRequests,2);assert.equal(journeySummary(f.state).criticalInspection.unattemptedTargets,0);
+});

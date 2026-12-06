@@ -29,7 +29,7 @@ function sourceState(card,activity,inspection,hosts){
  const urls=new Set(candidateSourceUrls(card,hosts));
  const pages=(inspection?.pages??[]).filter(p=>urls.has(p.url));
  const retrieved=pages.filter(p=>p.status==='retrieved');
- const matched=retrieved.some(p=>(p.activities??[]).some(a=>a.activityId===activity.id));
+ const matched=retrieved.some(p=>(p.activities??[]).some(a=>a.activityId===activity.id&&(a.matchedEvents?.length>0||a.textEvidence?.status==='text_evidence_found'&&a.textEvidence.matches?.length>0)));
  const skipped=(inspection?.skipped??[]).filter(p=>p.activityId===activity.id||urls.has(p.url));
  return {retrieved:retrieved.length,matched,failed:pages.filter(p=>p.status==='unavailable').length,skipped:skipped.length};
 }
@@ -67,11 +67,12 @@ export function criticalFieldDiagnostics(saved,inspection,result,hosts=new Set()
 
  // Prioritize evidence repair for pending candidates; a source already
  // attempted (including failure) is not silently fetched again in this run.
- export function criticalInspectionTargets(saved,inspection,diagnostics,hosts){
+ export function criticalInspectionTargets(saved,inspection,diagnostics,hosts,reviewedIds=[]){
   const cards=[...(saved?.result?.cards??[]),...(saved?.result?.supplementalCandidates??[])];
   const index=new Map(cards.map(c=>[c.id,c]));
   const attempted=new Set((inspection?.pages??[]).map(p=>p.url));
-  const candidates=(diagnostics?.candidates??[]).filter(c=>c.planningStatus==='pending'||c.scheduledInDraft);
+  const reviewed=new Set(reviewedIds);
+  const candidates=(diagnostics?.candidates??[]).filter(c=>c.planningStatus==='pending'||c.scheduledInDraft||reviewed.has(c.activityId));
   const ordered=candidates.slice().sort((a,b)=>Number(b.planningStatus==='pending')-Number(a.planningStatus==='pending'));
   const targets=new Map();
   for(const candidate of ordered){
