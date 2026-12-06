@@ -63,7 +63,7 @@ function institutionalEvidence(page,{registry,destination,hosts}){
  return {url,sourceId:scope.sourceId,sha256:page.sha256,retrievedAt:page.retrievedAt};
 }
 function matchesClaim(o,claim,page,url){
- return new URL(url).hostname!==new URL(claim.url).hostname&&!(page.sha256===claim.sha256)&&norm(o.name)===norm(claim.name)&&o.url===claim.organizerUrl;
+ return new URL(url).hostname!==new URL(claim.url).hostname&&page.sha256!==claim.sha256&&norm(o.name)===norm(claim.name)&&o.url===claim.organizerUrl;
 }
 function corroborationRows(page,institution,claims,record,day,stop){
  const activity=page.activities?.find(a=>a.activityId===record.id),rows=[];
