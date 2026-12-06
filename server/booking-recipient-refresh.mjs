@@ -10,7 +10,7 @@ async function refreshOne(candidate,{registry,loadPlan,researcher,researchOption
  try{
   const plan=await loadPlan(candidate.id,candidate.serviceId);
   if(!planMatches(candidate,plan)){return 'plan_unavailable'}
-  const research=await researcher({...researchOptions,identity:plan.identity,officialHosts:plan.officialHosts,authorityHosts:plan.authorityHosts??new Set(),rootUrls:plan.rootUrls??[],directoryUrls:plan.directoryUrls??[],fields:['email'],language:plan.binding.language??null});
+  const research=await researcher({...researchOptions,identity:plan.identity,officialHosts:plan.officialHosts,authorityHosts:plan.authorityHosts??new Set(),rootUrls:plan.rootUrls??[],directoryUrls:plan.directoryUrls??[],fields:['email'],requireReservationEmail:true,language:plan.binding.language??null});
   const result=registry.recordResearch({binding:plan.binding,research,officialHosts:plan.officialHosts,expectedRevision:candidate.revision,maxAgeMs:plan.maxAgeMs,refreshToken:token});
   return result.reason;
  }catch(e){return ['BOOKING_DIRECTORY_STALE','BOOKING_DIRECTORY_REFRESH_CLAIM_LOST'].includes(e?.code)?'stale':'refresh_failed'}
