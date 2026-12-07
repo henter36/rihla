@@ -36,14 +36,15 @@ test('failed provider and exhausted request budget stay conditional; no guessed 
  assert.equal(r.options[0].status,'conditional');assert.equal(r.options[0].routeDeltaMinutes,null);
  const limited=await run({settings:{requestLimit:1}});assert.equal(limited.searchLimited,true);assert.equal(limited.routeRequests,1);assert.ok(limited.options.every(x=>x.status==='conditional'));
 });
-test('changed protected appointment, stale proposal and transit are not route-eligible',async()=>{
+test('changed protected appointment and stale proposal are not route-eligible; transit without a timetable is conditional',async()=>{
  const changed=option('close');changed.proposal.next.days[0].activities[2].start++;
  const stale=option('better');stale.proposal.baseRevision=0;
  const calls=[],r=await run({input:{options:[changed,stale]},route:provider(calls)});
  assert.equal(calls.length,0);assert.ok(r.options.every(x=>x.reason==='REPLACEMENT_PROPOSAL_MISMATCH'));
  const t=structuredClone(trip);t.days[0].mode='transit';
  const o=option('close');o.proposal.next.days[0].mode='transit';
- const trans=await run({input:{trip:t,options:[o]},route:provider(calls)});assert.equal(trans.options[0].reason,'MODE_REQUIRES_TIMETABLE_REVIEW');assert.equal(calls.length,0);
+ const trans=await run({input:{trip:t,options:[o]},route:provider(calls),settings:{clock:()=>Date.parse('2027-01-01T00:00:00Z')}});
+ assert.equal(trans.options[0].reason,'ROUTE_ESTIMATE_UNAVAILABLE');assert.ok(calls.length>0);
 });
 
 test('a locally feasible replacement cannot hide an unrelated return-to-base conflict',async()=>{
@@ -65,4 +66,28 @@ test('published coordinates allow estimates but an apparent conflict at an uncon
  points.set('close',{label:'close',point:{latitude:41.98,longitude:2.82},basis:'published_point'});
  const r=await run({input:{options:[option('close')],selection:points},route:async x=>({status:'provider_response',source:'Google Maps',durationMinutes:x.destinationPoint?100:10})});
  assert.equal(r.options[0].status,'conditional');assert.equal(r.options[0].reason,'PUBLISHED_POINT_ROUTE_CONFLICT');assert.ok(r.routeRequests>0);assert.equal(r.options[0].canApprove,false);
+});
+
+test('transit uses the actual local departure and full boarding timeline, with time-bound cache keys',async()=>{
+ const t=structuredClone(trip);t.days[0].mode='transit';
+ const o=option('close');o.proposal.next.days[0].mode='transit';
+ const calls=[],clock=()=>Date.parse('2027-01-01T00:00:00Z');
+ const route=async x=>{
+  calls.push(x);
+  const ms=Date.parse(x.departureTime);
+  return {status:'provider_response',source:'Google Maps',durationMinutes:5,legs:[{steps:[{travelMode:'TRANSIT',transitDetails:{stopDetails:{departureStop:{name:'First'},arrivalStop:{name:'Second'},departureTime:new Date(ms+5*60000).toISOString(),arrivalTime:new Date(ms+20*60000).toISOString()}}}]}]};
+ };
+ const r=await run({input:{trip:t,options:[o]},route,settings:{clock}});
+ assert.equal(r.options[0].status,'day_route_estimate_fits');assert.equal(r.options[0].routeDeltaMinutes,20);
+ assert.equal(r.options[0].arrivalMinutes,670);assert.equal(r.options[0].dayTravelDeltaMinutes,0);
+ assert.equal(calls.find(x=>x.originPlaceId==='A'&&x.destinationPlaceId==='close').departureTime,'2027-01-02T09:45:00.000Z');
+ assert.ok(calls.every(x=>x.mode==='transit'&&x.departureTime));
+ assert.equal(new Set(calls.map(x=>JSON.stringify(x))).size,calls.length);
+ const shifted=structuredClone(o);shifted.proposal.next.days[0].activities[1].start=750;
+ calls.length=0;
+ await run({input:{trip:t,options:[o,shifted]},route,settings:{clock}});
+ assert.equal(new Set(calls.filter(x=>x.originPlaceId==='close'&&x.destinationPlaceId==='B').map(x=>x.departureTime)).size,2);
+ calls.length=0;
+ const expired=await run({input:{trip:t,options:[o]},route,settings:{clock:()=>Date.parse('2027-01-03T00:00:00Z')}});
+ assert.equal(expired.options[0].status,'conditional');assert.equal(calls.length,0);
 });

@@ -34,18 +34,7 @@ function candidateWindow(c,day,scheduled,existing){
  if(lo===null||hi===null||!Number.isInteger(duration)||duration<1||duration>1440||hi-lo<duration)return null;
  return {lo,hi,duration};
 }
-function candidateOptions(trip,day,old,records,preferences,{now=Date.now(),reserve=30,rest=15,fixedCandidateIds=[],includeAll=false}={}){
- if(day.activeResume||day.activities.some(a=>a.completed)||Date.parse(localInstant(day.date,day.start,day.zone))<=now)throw fail('EDIT_ACTIVE_DAY_REQUIRED');
- const others=day.activities.filter(a=>a.id!==old?.id),scheduled=trip.days.flatMap(d=>d.activities);
- const fixedIds=new Set(fixedCandidateIds);
- const points=geographicPoints(records),policy=activityPolicy(records.map(c=>({...c,durationMinutes:c.planningVisitMinutes})),preferences);
- const gap=reserve+Math.max(rest,policy?.preferences.minGapMinutes??0),options=[];
- for(const c of records){
-  const donor=trip.days.find(d=>d.activities.some(a=>a.id===c.id)),existing=donor?.activities.find(a=>a.id===c.id);
-  if(fixedIds.has(c.id)||!donorAllowed(c,donor,existing,day,old,now))continue;
-  const window=candidateWindow(c,day,scheduled,existing);if(!window)continue;
-  const {lo,hi,duration}=window;
-  const decision=policy?.decisions.get(c.id);if(decision&&!decision.eligible)continue;
+function placementChoice(c,day,old,others,{lo,hi,duration},{reserve,gap,policy,points}){
   // Preserve every other activity and use the same planning reserves as generation.
   const bounds={earliest:Math.max(lo,day.start+reserve),latest:Math.min(hi,day.end-reserve)};
   let cursor=bounds.earliest;const choices=[];
@@ -62,7 +51,21 @@ function candidateOptions(trip,day,old,records,preferences,{now=Date.now(),reser
   for(const a of others){offer(a.start-gap,prev,a);cursor=Math.max(cursor,a.start+a.duration+gap);prev=a}
   offer(bounds.latest,prev,null);
   choices.sort((a,b)=>a.shift-b.shift);
-  const best=choices[0];if(!best)continue;
+  return choices[0]??null;
+}
+function candidateOptions(trip,day,old,records,preferences,{now=Date.now(),reserve=30,rest=15,fixedCandidateIds=[],includeAll=false}={}){
+ if(day.activeResume||day.activities.some(a=>a.completed)||Date.parse(localInstant(day.date,day.start,day.zone))<=now)throw fail('EDIT_ACTIVE_DAY_REQUIRED');
+ const others=day.activities.filter(a=>a.id!==old?.id),scheduled=trip.days.flatMap(d=>d.activities);
+ const fixedIds=new Set(fixedCandidateIds);
+ const points=geographicPoints(records),policy=activityPolicy(records.map(c=>({...c,durationMinutes:c.planningVisitMinutes})),preferences);
+ const gap=reserve+Math.max(rest,policy?.preferences.minGapMinutes??0),options=[];
+ for(const c of records){
+  const donor=trip.days.find(d=>d.activities.some(a=>a.id===c.id)),existing=donor?.activities.find(a=>a.id===c.id);
+  if(fixedIds.has(c.id)||!donorAllowed(c,donor,existing,day,old,now))continue;
+  const window=candidateWindow(c,day,scheduled,existing);if(!window)continue;
+  const {duration}=window;
+  const decision=policy?.decisions.get(c.id);if(decision&&!decision.eligible)continue;
+  const best=placementChoice(c,day,old,others,window,{reserve,gap,policy,points});if(!best)continue;
   const next=structuredClone(trip),d=next.days.find(d=>d.id===day.id);
   if(existing){const source=next.days.find(x=>x.id===donor.id);source.activities=source.activities.filter(a=>a.id!==existing.id)}
   d.activities=d.activities.filter(a=>a.id!==old?.id);d.activities.push(best.activity);d.activities.sort((a,b)=>a.start-b.start||a.id.localeCompare(b.id));next.routes=[];

@@ -36,7 +36,7 @@ const routeCheck=r=>({status:r.status,reason:r.reason??null,routeDeltaMinutes:r.
 export async function replacementRouteList(preview,prepared,records,preferences,context,{now,route,env,fetcher,rest}){
  const selection=replacementSelection(preview,prepared.dayId,records,context,now);
  const options=new Map(prepared.options.map(o=>[o.candidateId,o]));
- const comparison=route||env.GOOGLE_MAPS_API_KEY?await evaluateReplacementRoutes({trip:preview.trip,dayId:prepared.dayId,removedActivityId:prepared.replaced.activityId,options:prepared.options,records,selection},{route,env,fetcher,restMinutes:Math.max(rest,preferences?.minGapMinutes??0)}):{routeRequests:0,searchLimited:false,options:prepared.options.slice(0,5).map(o=>({candidateId:o.candidateId,status:'conditional',reason:'ROUTE_PROVIDER_NOT_CONFIGURED'}))};
+ const comparison=route||env.GOOGLE_MAPS_API_KEY?await evaluateReplacementRoutes({trip:preview.trip,dayId:prepared.dayId,removedActivityId:prepared.replaced.activityId,options:prepared.options,records,selection},{route,env,fetcher,clock:()=>now,restMinutes:Math.max(rest,preferences?.minGapMinutes??0)}):{routeRequests:0,searchLimited:false,options:prepared.options.slice(0,5).map(o=>({candidateId:o.candidateId,status:'conditional',reason:'ROUTE_PROVIDER_NOT_CONFIGURED'}))};
  const cards=comparison.options.map(row=>{
   const {proposal,...card}=options.get(row.candidateId);
   return {...card,routeCheck:routeCheck(row)};

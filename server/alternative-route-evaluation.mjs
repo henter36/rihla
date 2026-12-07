@@ -1,6 +1,7 @@
 // Internal, explicit evaluation of already constructed replacement proposals.
 // No automatic place selection, persistence, or change to the itinerary.
 import {computeRoute} from './providers.mjs';
+import {localInstant,transitTimeline} from './research-transport.mjs';
 import {coordinates,waypoint} from './routing-point.mjs';
 import {replacementOptions} from './activity-replacement.mjs';
 import {GEO_BUDGET} from './research-geo.mjs';
@@ -40,18 +41,37 @@ function hasPublishedPoint(day,selection){
  return day.activities.some(a=>['published_point','published_entrance'].includes(selection.get(a.id)?.basis));
 }
 const conditional=(option,reason)=>({candidateId:option.candidateId,status:'conditional',reason,routeDeltaMinutes:null,arrivalMinutes:null,canApprove:false});
-function routeReader({route,env,fetcher,requestLimit}){
+// Reuse the same timetable horizon and local-clock rules as route review.
+const MIN=60000,DAY=1440*MIN;
+function scheduledDeparture(day,minute,clock){
+ try{
+  const time=localInstant(day.date,minute,day.zone),ms=Date.parse(time),now=clock();
+  return ms>now&&ms<=now+100*DAY?time:null;
+ }catch{return null}
+}
+function routeMinutes(result,day,departureTime,departure){
+ if(result?.status!=='provider_response'||result.source!=='Google Maps'||!int(result.durationMinutes))return null;
+ if(day.mode!=='transit')return result.durationMinutes;
+ const timeline=transitTimeline(result,departureTime,day);
+ const elapsed=Math.ceil((timeline.arrivalMs-Date.parse(departureTime))/MIN);
+ // Clock changes cannot be represented by subtracting local minutes.
+ return int(elapsed)&&timeline.arrival-departure===elapsed?elapsed:null;
+}
+function routeReader({route,env,fetcher,requestLimit,clock}){
  const cache=new Map();let requests=0,searchLimited=false;
- async function read(from,to,mode){
+ async function read(from,to,day,departure){
   if(same(from,to))return {minutes:0,buffer:0};
-  const key=JSON.stringify([from,to,mode]);
+  const mode=day.mode,departureTime=mode==='transit'?scheduledDeparture(day,departure,clock):null;
+  if(mode==='transit'&&!departureTime)return null;
+  const key=JSON.stringify([from,to,mode,departureTime]);
   if(!cache.has(key)){
    if(requests>=requestLimit){searchLimited=true;return null;}
    requests++;
-   const input={...(from.point?{originPoint:from.point}:{originPlaceId:from.placeId}),...(to.point?{destinationPoint:to.point}:{destinationPlaceId:to.placeId}),mode};
+   const input={...(from.point?{originPoint:from.point}:{originPlaceId:from.placeId}),...(to.point?{destinationPoint:to.point}:{destinationPlaceId:to.placeId}),mode,...(departureTime?{departureTime}:{})};
    const promise=Promise.resolve().then(()=>route(input,{env,fetcher})).then(r=>{
-    if(r?.status!=='provider_response'||r.source!=='Google Maps'||!int(r.durationMinutes))return null;
-    return {minutes:r.durationMinutes,buffer:ROUTE_REVIEW_LIMITS.bufferMinutes};
+    const minutes=routeMinutes(r,day,departureTime,departure);
+    if(minutes===null)return null;
+    return {minutes,buffer:ROUTE_REVIEW_LIMITS.bufferMinutes};
    }).catch(()=>null);
    cache.set(key,promise);
   }
@@ -62,27 +82,38 @@ function routeReader({route,env,fetcher,requestLimit}){
 // Audit the unchanged legs and the return to lodging as well as the inserted
 // activity. Baseline may already conflict; its measured travel sum can still
 // be compared, without presenting it as a feasible itinerary.
+function dayStops(day){
+ return [{id:'$start',label:day.startPlace,end:day.start,activity:false},...day.activities.map(a=>({id:a.id,label:a.place,start:a.start,end:a.start+a.duration,activity:true})),{id:'$end',label:day.endPlace,start:day.end,activity:false}];
+}
+function legDeparture(from,to,restMinutes){
+ return from.end+(from.activity&&to.activity?restMinutes:0);
+}
+function incompleteDay(reason){return {status:'conditional',reason,travelMinutes:null};}
+const unavailableReason=reader=>reader.summary().searchLimited?'ROUTE_SEARCH_LIMITED':'ROUTE_ESTIMATE_UNAVAILABLE';
+function accumulateLeg(summary,leg,departure,to){
+ const arrival=departure+leg.minutes+leg.buffer;
+ summary.travelMinutes+=leg.minutes;summary.bufferMinutes+=leg.buffer;
+ if(arrival>to.start){summary.fits=false;}
+ if(to.activity){summary.waitingMinutes+=Math.max(0,to.start-arrival);}
+}
 async function dayRouteEstimate(day,selection,reader,restMinutes){
- const stops=[{id:'$start',label:day.startPlace,end:day.start,activity:false},...day.activities.map(a=>({id:a.id,label:a.place,start:a.start,end:a.start+a.duration,activity:true})),{id:'$end',label:day.endPlace,start:day.end,activity:false}];
- const points=stops.map(s=>endpoint(s,selection));
- if(points.some(p=>!p))return {status:'conditional',reason:'PLACE_SELECTION_REQUIRED',travelMinutes:null};
- let travelMinutes=0,bufferMinutes=0,waitingMinutes=0,fits=true;
+ const stops=dayStops(day),points=stops.map(s=>endpoint(s,selection));
+ if(points.some(p=>!p))return incompleteDay('PLACE_SELECTION_REQUIRED');
+ const summary={travelMinutes:0,bufferMinutes:0,waitingMinutes:0,fits:true};
  for(let i=1;i<stops.length;i++){
-  const from=stops[i-1],to=stops[i],leg=await reader.read(points[i-1],points[i],day.mode);
-  if(!leg)return {status:'conditional',reason:reader.summary().searchLimited?'ROUTE_SEARCH_LIMITED':'ROUTE_ESTIMATE_UNAVAILABLE',travelMinutes:null};
-  const rest=from.activity&&to.activity?restMinutes:0;
-  const arrival=from.end+rest+leg.minutes+leg.buffer;
-  travelMinutes+=leg.minutes;bufferMinutes+=leg.buffer;
-  if(arrival>to.start)fits=false;
-  if(to.activity)waitingMinutes+=Math.max(0,to.start-arrival);
+  const to=stops[i],departure=legDeparture(stops[i-1],to,restMinutes);
+  const leg=await reader.read(points[i-1],points[i],day,departure);
+  if(!leg)return incompleteDay(unavailableReason(reader));
+  accumulateLeg(summary,leg,departure,to);
  }
- return {status:fits?'day_route_estimate_fits':'day_route_conflict',reason:fits?null:'DAY_ROUTE_ARRIVAL_CONFLICT',travelMinutes,bufferMinutes,waitingMinutes};
+ const {fits,...totals}=summary;
+ return {status:fits?'day_route_estimate_fits':'day_route_conflict',reason:fits?null:'DAY_ROUTE_ARRIVAL_CONFLICT',...totals};
 }
 async function evaluate(trip,dayId,removed,option,records,selection,reader,restMinutes){
  const target=replacementDay(trip,dayId,removed,option);
  if(!target)return conditional(option,'REPLACEMENT_PROPOSAL_MISMATCH');
  const {day,candidate}=target;
- if(!['walk','car'].includes(day.mode))return conditional(option,'MODE_REQUIRES_TIMETABLE_REVIEW');
+ if(!['walk','car','transit'].includes(day.mode))return conditional(option,'MODE_REQUIRES_TIMETABLE_REVIEW');
  const record=records.find(r=>r.id===candidate.id);
  if(!record||!generationScheduleGate({days:[{...day,activities:[candidate]}]},[record]).canReviewRoute)return conditional(option,'VISIT_EVIDENCE_REQUIRED');
  const row=await evaluateLocation(day,candidate,option,selection,reader,restMinutes);
@@ -95,10 +126,12 @@ async function evaluate(trip,dayId,removed,option,records,selection,reader,restM
 async function evaluateLocation(day,c,option,selection,reader,restMinutes){
  const {before,after}=neighbors(day,c),a=endpoint(before,selection),b=endpoint(after,selection),p=endpoint({id:c.id,label:c.place},selection);
  if(!a||!b||!p)return conditional(option,'PLACE_SELECTION_REQUIRED');
- const incoming=await reader.read(a,p,day.mode),outgoing=await reader.read(p,b,day.mode),direct=await reader.read(a,b,day.mode);
- if(!incoming||!outgoing||!direct)return conditional(option,reader.summary().searchLimited?'ROUTE_SEARCH_LIMITED':'ROUTE_ESTIMATE_UNAVAILABLE');
- const arrival=before.minute+(before.activity?restMinutes:0)+incoming.minutes+incoming.buffer;
- const nextArrival=c.start+c.duration+(after.activity?restMinutes:0)+outgoing.minutes+outgoing.buffer;
+ const departure=before.minute+(before.activity?restMinutes:0),nextDeparture=c.start+c.duration+(after.activity?restMinutes:0);
+ const directDeparture=before.minute+(before.activity&&after.activity?restMinutes:0);
+ const incoming=await reader.read(a,p,day,departure),outgoing=await reader.read(p,b,day,nextDeparture),direct=await reader.read(a,b,day,directDeparture);
+ if(!incoming||!outgoing||!direct)return conditional(option,unavailableReason(reader));
+ const arrival=departure+incoming.minutes+incoming.buffer;
+ const nextArrival=nextDeparture+outgoing.minutes+outgoing.buffer;
  const fits=arrival<=c.start&&nextArrival<=after.minute;
  const delta=incoming.minutes+outgoing.minutes-direct.minutes;
  const local={candidateId:c.id,routeDeltaMinutes:delta,arrivalMinutes:arrival,nextArrivalMinutes:nextArrival,waitingMinutes:Math.max(0,c.start-arrival),visitMinutes:c.duration,bufferMinutes:incoming.buffer+outgoing.buffer,directRouteMinutes:direct.minutes,preferenceScore:option.preferenceScore??0,canApprove:false};
@@ -107,9 +140,9 @@ async function evaluateLocation(day,c,option,selection,reader,restMinutes){
  return {...local,status:full.status,reason:full.reason,dayTravelMinutes:full.travelMinutes,dayBufferMinutes:full.bufferMinutes??null,dayWaitingMinutes:full.waitingMinutes??null,dayTravelDeltaMinutes:null};
 }
 const rank={day_route_estimate_fits:0,conditional:1,local_route_conflict:2,day_route_conflict:2};
-export async function evaluateReplacementRoutes({trip,dayId,removedActivityId,options,records,selection},{route=computeRoute,env=process.env,fetcher=fetch,restMinutes=15,requestLimit=GEO_BUDGET.routeRequests}={}){
+export async function evaluateReplacementRoutes({trip,dayId,removedActivityId,options,records,selection},{route=computeRoute,env=process.env,fetcher=fetch,restMinutes=15,requestLimit=GEO_BUDGET.routeRequests,clock=Date.now}={}){
  if(!(selection instanceof Map)||!Array.isArray(options)||!Array.isArray(records)||!int(restMinutes)||!Number.isSafeInteger(requestLimit)||requestLimit<1||requestLimit>GEO_BUDGET.routeRequests)throw Error('INVALID_ALTERNATIVE_EVALUATION');
- const reader=routeReader({route,env,fetcher,requestLimit}),rows=[];
+ const reader=routeReader({route,env,fetcher,requestLimit,clock}),rows=[];
  for(const option of options)rows.push(await evaluate(trip,dayId,removedActivityId,option,records,selection,reader,restMinutes));
  const original=trip.days.find(d=>d.id===dayId);
  const baseline=rows.some(r=>r.status==='day_route_estimate_fits')?await dayRouteEstimate(original,selection,reader,restMinutes):null;
