@@ -181,11 +181,13 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   const preview=assembleItinerary(input,result);
   return {requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,discoveryInput:input.discoveryInput,records:result.activities,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
  }
- function persistDraft(d,terminalProgress){
-  if(durableDrafts){
-   const saved=store.completeGenerationJob(d.requestId,{tripId:d.preview.trip.id,revision:d.preview.trip.revision,expiresAt:d.expiresAt,draft:d,...(terminalProgress?{terminalProgress}:{})});
-   d.snapshotFingerprint=saved.snapshotFingerprint;
-  }else{store.finishGeneration(d.requestId,'draft_ready')}
+ function persistDurableDraft(d,terminalProgress){
+  const saved=store.completeGenerationJob(d.requestId,{tripId:d.preview.trip.id,revision:d.preview.trip.revision,expiresAt:d.expiresAt,draft:d,...(terminalProgress?{terminalProgress}:{})});
+  d.snapshotFingerprint=saved.snapshotFingerprint;
+ }
+ function persistDraft(d){
+  if(durableDrafts)persistDurableDraft(d);
+  else store.finishGeneration(d.requestId,'draft_ready');
  }
  async function executeClaimed(input,normalized){
   busy=true;activeRequestId=input.requestId;
@@ -193,7 +195,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    let completed;
    const rawResult=researcher?await researcher(input.discoveryInput):await live(input.discoveryInput,input.requestId,(result,terminal)=>{
     const draft=buildDraft(input,normalized,result);
-    persistDraft(draft,terminal);completed=draft;
+    persistDurableDraft(draft,terminal);completed=draft;
    });
    const d=completed??buildDraft(input,normalized,rawResult);
    if(!completed)persistDraft(d);
