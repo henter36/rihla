@@ -2663,6 +2663,39 @@
           "contains": "\"duplicateOf\""
         }
       ]
+    },
+    {
+      "id": "research.draft-route-selection-hints",
+      "area": "البحث والتخطيط",
+      "rule": "بعد مراجعة مسار ناجحة في مسودة التوليد، يعاد استخدام معرّفات الأماكن المؤكدة واختيار وسيلة النقل فقط للمحطة والانتقال المطابقين في الهوية والتسمية، حتى بعد تعديل المسودة. تحذف الاختيارات التي لم تعد مطابقة فور قبول التعديل. لا يحفظ إحداثيات المسافر أو نتيجة المزود أو يمدد صلاحية المراجعة أو يعتمد الانتقال تلقائيًا؛ يلزم فحص المسار الجديد، ولا تستمر التلميحات بعد انتهاء المراجعة أو اعتماد المسودة.",
+      "value": "عمر مراجعة المسار الحالي، دون تمديد",
+      "decision": {
+        "by": "design",
+        "ref": "#181"
+      },
+      "evidence": [
+        {
+          "file": "server/generation-route-hints.mjs",
+          "contains": "stop.point===undefined&&waypoint(stop.placeId,undefined)"
+        },
+        {
+          "file": "server/generation-route-hints.mjs",
+          "contains": "hints.expiresAt<=now"
+        },
+        {
+          "file": "server/generation-route-hints.mjs",
+          "contains": "e?.from===c.from&&e?.to===c.to"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "d.routeHints=retainDraftRouteHints(d.routeHints,d.preview,clock())"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "d.routeHints=captureDraftRouteHints(previous,selection,r,clock())"
+        }
+      ],
+      "gap": "إعادة استخدام الاختيارات لا تعني إعادة استخدام تقدير المسار؛ حساب الانتقالات المتأثرة فقط يحتاج آلية إثبات صالحة ضمن عمر المراجعة."
     }
   ]
 }

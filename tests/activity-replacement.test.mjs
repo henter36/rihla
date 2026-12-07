@@ -174,3 +174,36 @@ test('focused discovery can offer a reviewed fixed session at its exact time and
   assert.equal(store.list().length,0);
  }finally{store.close()}
 });
+
+test('edited generation draft carries only unchanged confirmed IDs and chosen modes within the review lifetime',async()=>{
+ const store=openStore(':memory:');let time=now,calls=0;
+ try{
+  const g=createItineraryGeneration({store,clock:()=>time,researcher:research,route:async x=>{
+   calls++;
+   const ms=Date.parse(x.departureTime);
+   return {status:'provider_response',source:'Google Maps',durationMinutes:5,...(x.mode==='transit'?{legs:[{steps:[{travelMode:'TRANSIT',transitDetails:{stopDetails:{departureStop:{name:'A'},arrivalStop:{name:'B'},departureTime:new Date(ms+60000).toISOString(),arrivalTime:new Date(ms+5*60000).toISOString()}}}]}]}:{})};
+  }});
+  const draft=await g.generate(raw),s=g.template(id);delete s.canApprove;
+  for(const stop of s.days[0].stops){stop.placeId=stop.label.replaceAll(' ','-');stop.confirmed=true;}
+  const first=s.days[0].stops[0];delete first.placeId;first.point={latitude:41.98,longitude:2.82};
+  s.days[0].legs.at(-1).mode='transit';
+  assert.equal((await g.review(id,s)).canApprove,true);
+  const oldCalls=calls;
+  const edit=g.editPreview(id,{...list,kind:'replace',candidateId:'museum'});
+  const edited=g.editAccept(id,{editId:edit.editId,baseRevision:1}),view=g.template(id);
+  assert.equal(edited.trip.revision,2);
+  assert.equal(view.days[0].stops[0].savedPlaceId,undefined);
+  assert.equal(view.days[0].stops.find(x=>x.label==='Venue museum').savedPlaceId,undefined);
+  assert.equal(view.days[0].stops.find(x=>x.label==='Fixed venue').savedPlaceId,'Fixed-venue');
+  assert.equal(view.days[0].stops.at(-1).savedPlaceId,'Base');
+  assert.equal(view.days[0].legs.at(-1).mode,'transit');
+  assert.ok(view.days[0].stops.every(x=>x.confirmed===false));
+  assert.equal(calls,oldCalls);
+  assert.equal(store.list().length,0);
+  assert.deepEqual(edited.trip.days[0].activities.find(a=>a.fixed),draft.trip.days[0].activities.find(a=>a.fixed));
+  time+=11*60000;
+  const expired=g.template(id);
+  assert.ok(expired.days[0].stops.every(x=>x.savedPlaceId===undefined));
+  assert.ok(expired.days[0].legs.every(x=>x.mode==='walk'));
+ }finally{store.close()}
+});
