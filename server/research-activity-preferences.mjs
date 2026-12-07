@@ -23,7 +23,7 @@ const words={
 const patterns=Object.fromEntries(Object.entries(words).map(([k,v])=>[k,new RegExp('(?:^|[^\\p{L}])(?:'+v+')(?:$|[^\\p{L}])','iu')]));
 const effort=['low','moderate','high'];
 const defaults={interests:[],deprioritize:[],excludedActivityIds:[],childAges:[],requireAgeEvidence:false,maxEffort:null,maxVisitMinutes:null,maxDailyActivities:null,maxDailyVisitMinutes:null,minGapMinutes:0,dailyAdmissionBudget:null};
-const uniqueList=(a,test,max)=>Array.isArray(a)&&a.length<=max&&new Set(a).size===a.length&&a.every(test);
+const uniqueList=(a,test,max)=>Array.isArray(a)&&a.length<=max&&new Set(a).size===a.length&&a.every(value=>test(value));
 export function normalizeActivityPreferences(raw){
  if(raw===undefined||raw===null)return null;
  if(!object(raw)||Object.keys(raw).some(k=>!Object.hasOwn(defaults,k)))throw fail('INVALID_ACTIVITY_PREFERENCES');
