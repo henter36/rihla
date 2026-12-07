@@ -161,21 +161,22 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   return result;
  }
  const proposal=d=>({baseRevision:d.preview.trip.revision,next:d.preview.trip,issues:d.preview.issues,affected:d.preview.trip.days.map(x=>x.id)});
- async function live(input){
+ async function live(input,requestId){
   const hosts=(env.RIHLA_GENERATION_HOSTS??'').split(',').map(s=>s.trim()).filter(Boolean);
   const state=newJourneyState(input,hosts,clock());
   const configuration=generationSourceRegistry(input.destination,env);
   state.sourceRegistry=configuration.registry;
   const services={validate:x=>x,discover,extract:researchActivities,enrich:enrichResearch,inspect:inspectSources,reconcile:reconcileEvidence,supplement:unifiedResearch,lookupIndex:configuredIndexLookup(env)};
-  // The journey stage journal remains in memory; only attempt status is
-  // durable here. No raw search responses or stage bodies are written by API.
-  const result=await runJourney(state,{services,save:()=>{},env,fetcher});
+  // Only progress metadata is durable; raw provider and inspection values
+  // remain in memory. This journal is not yet sufficient to replay results.
+  const save=durableDrafts?state=>store.checkpointGenerationProgress(requestId,state):()=>{};
+  const result=await runJourney(state,{services,save,env,fetcher});
   return {...result,sourceRegistryStatus:configuration.status,verificationContext:generationVerificationContext(state)};
  }
  async function executeClaimed(input,normalized){
   busy=true;activeRequestId=input.requestId;
   try{
-   const rawResult=await (researcher??live)(input.discoveryInput);
+   const rawResult=researcher?await researcher(input.discoveryInput):await live(input.discoveryInput,input.requestId);
    const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
    const preview=assembleItinerary(input,result);
    const d={requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,discoveryInput:input.discoveryInput,records:result.activities,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
