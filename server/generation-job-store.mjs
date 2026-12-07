@@ -15,6 +15,7 @@ export function initializeGenerationJobMetadata(db){
   owner_id TEXT NOT NULL,id TEXT NOT NULL,expires_at INTEGER NOT NULL,body TEXT NOT NULL,
   PRIMARY KEY(owner_id,id),FOREIGN KEY(owner_id,id) REFERENCES owned_attempts(owner_id,id) ON DELETE CASCADE);
   CREATE INDEX IF NOT EXISTS owned_generation_draft_expiry ON owned_generation_drafts(expires_at);`);
+ if(!db.prepare('PRAGMA table_info(owned_generation_drafts)').all().some(c=>c.name==='focused_gap_keys')){db.exec("ALTER TABLE owned_generation_drafts ADD COLUMN focused_gap_keys TEXT NOT NULL DEFAULT '[]'")}
 }
 export function purgeExpiredGenerationDrafts(db,at){
  if(!time(at)){throw fail('GENERATION_CLOCK_INVALID')}
@@ -40,6 +41,8 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
  const purge=db.prepare('DELETE FROM owned_generation_drafts WHERE owner_id=? AND expires_at<=?');
  const advance=db.prepare("UPDATE owned_attempts SET result_revision=? WHERE owner_id=? AND id=? AND status='draft_ready' AND input_fingerprint IS NOT NULL AND result_trip_id=? AND result_revision=? AND result_expires_at>?");
  const replaceBody=db.prepare('UPDATE owned_generation_drafts SET body=? WHERE owner_id=? AND id=? AND expires_at=?');
+ const gapKeys=db.prepare('SELECT focused_gap_keys FROM owned_generation_drafts WHERE owner_id=? AND id=? AND expires_at=?');
+ const saveGapKeys=db.prepare('UPDATE owned_generation_drafts SET focused_gap_keys=? WHERE owner_id=? AND id=? AND expires_at=?');
  const count=db.prepare('SELECT COUNT(*) AS n FROM owned_attempts WHERE owner_id=?');
  const finish=db.prepare("UPDATE owned_attempts SET status='draft_ready',result_trip_id=?,result_revision=?,result_expires_at=? WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL");
  function checkedClock(){const at=clock();if(!time(at)){throw fail('GENERATION_CLOCK_INVALID')}return at}
@@ -91,6 +94,24 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
    db.exec('COMMIT');return next;
   }catch(e){db.exec('ROLLBACK');throw e}
  }
+ // Claim before contacting the provider. Only the fingerprint of the same
+ // public gap is retained; the original draft lifetime is unchanged.
+ function claimFocusedGap(id,baseRevision,key){
+  requireId(id);const now=checkedClock();
+  if(!Number.isSafeInteger(baseRevision)||baseRevision<1||typeof key!=='string'||!/^[a-f0-9]{64}$/.test(key)){throw fail('GENERATION_FOCUSED_GAP_INVALID')}
+  db.exec('BEGIN IMMEDIATE');
+  try{
+   const job=view(rowFor.get(ownerId,id),now);
+   if(!job?.draftTripId||job.draftRevision!==baseRevision){throw fail('GENERATION_EDIT_STALE')}
+   const row=gapKeys.get(ownerId,id,job.expiresAt);
+   if(!row){throw fail('GENERATION_LEDGER_CONFLICT')}
+   const keys=JSON.parse(row.focused_gap_keys);
+   if(!Array.isArray(keys)||keys.some(x=>typeof x!=='string'||!/^[a-f0-9]{64}$/.test(x))){throw fail('GENERATION_LEDGER_CONFLICT')}
+   if(keys.includes(key)){db.exec('COMMIT');return false}
+   if(saveGapKeys.run(JSON.stringify([...keys,key]),ownerId,id,job.expiresAt).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
+   db.exec('COMMIT');return true;
+  }catch(e){db.exec('ROLLBACK');throw e}
+ }
  function readDraft(id){
   requireId(id);const now=checkedClock();
   purge.run(ownerId,now);
@@ -107,6 +128,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   readGenerationJob:id=>{requireId(id);const at=checkedClock();purge.run(ownerId,at);return view(rowFor.get(ownerId,id),at)},
   readGenerationDraft:readDraft,
   updateGenerationDraft:updateDraft,
+  claimGenerationFocusedGap:claimFocusedGap,
   completeGenerationJob:complete
  });
 }

@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {generationDraftSnapshot,restoreGenerationDraftSnapshot} from '../server/generation-draft-snapshot.mjs';
+import {discoverFocusedGap,focusedGapFingerprint} from '../server/generation-focused-replacement.mjs';
 import {restoreVerificationContext} from '../server/generation-verification-snapshot.mjs';
 import {generationSourceReadiness} from '../server/generation-source-readiness.mjs';
 import {sourceRegistryTemplate} from '../server/research-source-coverage.mjs';
@@ -157,4 +158,47 @@ test('restored source context preserves exact attribution only under current mat
  assert.equal(revoked.inspection.pages.length,0);
  assert.equal(revoked.hosts.size,0);
  assert.equal(restoreVerificationContext(snapshot.verificationEvidence,{...options,destination:'Other'}),null);
+});
+
+test('focused gap claim survives restart and revision changes, isolates owners and expires with the draft',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-generation-gap-')),path=join(dir,'db.sqlite');
+ let at=now,a=openOwnedStore(path,{ownerId:'owner_A',clock:()=>at});
+ const b=openOwnedStore(path,{ownerId:'owner_B',clock:()=>at});
+ try{
+  const key=focusedGapFingerprint({input:{destination:'City'},gap:{date:'2027-01-02',earliest:'10:00',latest:'11:00'}}),other='d'.repeat(64),expiresAt=at+1800000;
+  for(const store of [a,b]){
+   store.claimGenerationJob(id,normalized);
+   store.completeGenerationJob(id,{tripId,revision:1,expiresAt,draft:fixtureDraft()});
+  }
+  assert.equal(a.claimGenerationFocusedGap(id,1,key),true);
+  assert.equal(a.claimGenerationFocusedGap(id,1,key),false);
+  a.close();a=openOwnedStore(path,{ownerId:'owner_A',clock:()=>at});
+  assert.equal(a.claimGenerationFocusedGap(id,1,key),false);
+  assert.equal(b.claimGenerationFocusedGap(id,1,key),true);
+  const edited=fixtureDraft();edited.preview.trip.revision=2;
+  a.updateGenerationDraft(id,1,edited);
+  assert.throws(()=>a.claimGenerationFocusedGap(id,1,other),{code:'GENERATION_EDIT_STALE'});
+  assert.equal(a.claimGenerationFocusedGap(id,2,key),false);
+  assert.equal(a.claimGenerationFocusedGap(id,2,other),true);
+  at=expiresAt;
+  assert.throws(()=>a.claimGenerationFocusedGap(id,2,'e'.repeat(64)),{code:'GENERATION_EDIT_STALE'});
+ }finally{b.close();a.close();rmSync(dir,{recursive:true,force:true})}
+});
+test('focused research claims the gap before the external call and does not replay an uncertain prior attempt',async()=>{
+ const store=openOwnedStore(':memory:',{ownerId:'owner_A',clock:()=>now});
+ try{
+  store.claimGenerationJob(id,normalized);
+  store.completeGenerationJob(id,{tripId,revision:1,expiresAt:now+1800000,draft:fixtureDraft()});
+  function draft(){
+   const d=fixtureDraft();
+   return {...d,requestId:id,discoveryInput:{destination:'City',preferences:'local'},verificationContext:{destination:'City',hosts:new Set(['example.org']),inspection:{pages:[]}}};
+  }
+  let calls=0;
+  const services={current:()=>true,clock:()=>now,rest:15,reserve:30,claimAttempt:store.claimGenerationFocusedGap,research:async()=>{calls++;throw Error('uncertain')}};
+  const prepared={dayId:'d1',replaced:{activityId:'a'}};
+  await discoverFocusedGap(draft(),prepared,services);
+  assert.equal(calls,1);
+  await discoverFocusedGap(draft(),prepared,services);
+  assert.equal(calls,1);
+ }finally{store.close()}
 });
