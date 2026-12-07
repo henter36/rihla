@@ -2440,6 +2440,115 @@
           "contains": "موعد ثابت أدخلته"
         }
       ]
+    },
+    {
+      "id": "ci.feedback-skip-only-with-pr",
+      "area": "التطوير والفحص الآلي",
+      "rule": "يتوقف تقرير الفرع التلقائي مبكرًا فقط إذا كان للفرع نفسه PR مفتوح إلى main، لأن verify وownership وSonarCloud تفحص كل push إليه. التشغيل اليدوي والفرع بلا PR والـPR إلى فرع آخر يعمل فيها التقرير دائمًا.",
+      "value": "تخطٍّ عند PR مفتوح إلى main فقط",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-07",
+        "ref": "#323"
+      },
+      "evidence": [
+        {
+          "file": "scripts/feedback-gate.mjs",
+          "contains": "p.base?.ref === 'main' && p.head?.ref === branch"
+        },
+        {
+          "file": ".github/workflows/branch-feedback.yml",
+          "contains": "workflow_dispatch:"
+        }
+      ]
+    },
+    {
+      "id": "ci.feedback-fail-open",
+      "area": "التطوير والفحص الآلي",
+      "rule": "إذا تعذر التحقق من وجود PR (خطأ شبكة، أو رد غير متوقع، أو تعطل الخطوة) يعمل التقرير كاملًا ولا يتوقف.",
+      "value": "يعمل عند الشك",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-07",
+        "ref": "#323"
+      },
+      "evidence": [
+        {
+          "file": "scripts/feedback-gate.mjs",
+          "contains": "pull request query failed"
+        },
+        {
+          "file": ".github/workflows/branch-feedback.yml",
+          "contains": "continue-on-error: true"
+        },
+        {
+          "file": ".github/workflows/branch-feedback.yml",
+          "contains": "steps.gate.outputs.run != 'false'"
+        }
+      ]
+    },
+    {
+      "id": "ci.sonar-local-on-every-pr",
+      "area": "التطوير والفحص الآلي",
+      "rule": "قواعد SonarJS نفسها التي يشغّلها تقرير الفرع تعمل في verify على كل push إلى PR، بإعداد واحد مشترك، على الفرع مدموجًا فوق main.",
+      "value": "verify على كل PR",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-07",
+        "ref": "#323"
+      },
+      "evidence": [
+        {
+          "file": ".github/workflows/verify.yml",
+          "contains": "scripts/sonar-local.mjs --base \"$(git rev-parse HEAD^1)\""
+        },
+        {
+          "file": "scripts/sonarjs/setup.sh",
+          "contains": "eslint-plugin-sonarjs@3"
+        }
+      ]
+    },
+    {
+      "id": "ci.sonar-no-false-success",
+      "area": "التطوير والفحص الآلي",
+      "rule": "فحص SonarJS لا ينجح إذا غابت الأداة، أو تعذر تشغيلها، أو خرجت بخطأ تشغيل أو إعداد، أو لم تُقرأ نتيجتها، أو تعذر تحليل ملف، أو بقي ملف متغير دون فحص، أو فشل حساب الفروق.",
+      "value": "فشل لا نجاح",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-07",
+        "ref": "#90"
+      },
+      "evidence": [
+        {
+          "file": "scripts/sonar-local.mjs",
+          "contains": "return failed('TOOL_MISSING'"
+        },
+        {
+          "file": "scripts/sonar-local.mjs",
+          "contains": "FILES_NOT_SCANNED"
+        }
+      ]
+    },
+    {
+      "id": "ci.merge-on-fresh-main",
+      "area": "التطوير والفحص الآلي",
+      "rule": "لا يُدمج PR إلا إذا نجحت الفحوص الإلزامية على رأسه الحالي، وشُغّل verify بعد آخر تغيّر في main. وإلا يُحدَّث الفرع ويُعاد الفحص.",
+      "value": "merge-gate قبل كل دمج",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-07",
+        "ref": "#323"
+      },
+      "evidence": [
+        {
+          "file": "scripts/merge-gate.mjs",
+          "contains": "verify ran before main moved"
+        },
+        {
+          "file": "docs/COLLABORATION_ar.md",
+          "contains": "node scripts/merge-gate.mjs"
+        }
+      ]
     }
   ]
 }

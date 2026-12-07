@@ -52,6 +52,16 @@ jobs:
           npm --prefix mobile ci --no-audit --no-fund
       - name: Core and server tests
         run: npm test
+      # The same SonarJS check branch feedback runs, now on every pull request push, so skipping
+      # branch feedback while a pull request is open loses nothing (owner, 2026-12-07). HEAD is the
+      # merge of the branch with main; HEAD^1 is that main, so the diff is exactly the branch.
+      - name: SonarJS rules on the lines the pull request changes
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          cli="$(bash scripts/sonarjs/setup.sh "$RUNNER_TEMP/sonarjs" "$GITHUB_WORKSPACE")"
+          SONAR_ESLINT_JS="$cli" SONAR_ESLINT_CONFIG="$RUNNER_TEMP/sonarjs/eslint.config.mjs" \
+            node scripts/sonar-local.mjs --base "$(git rev-parse HEAD^1)" --head "$(git rev-parse HEAD)"
       - name: Library capacity and performance regression (synthetic data)
         run: node scripts/library-load-benchmark.mjs
       - name: Library parallel connection and race regression (synthetic data)
