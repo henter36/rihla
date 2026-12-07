@@ -8,6 +8,7 @@ import {RouteStep} from './EditFlow';
 const nt=require('../new-trip-model.cjs');
 const gf=require('../../generation-form.cjs');
 const em=require('../edit-model.cjs');
+const fm=require('../fixed-model.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
 function Chips({options,values,onToggle,label}){
@@ -22,6 +23,44 @@ function Field({label,value,onChange,placeholder,hint}){
   <Txt weight="semibold">{label}</Txt>
   <TextInput accessibilityLabel={label} placeholder={placeholder} value={value} onChangeText={onChange} style={s.input}/>
   {hint&&<Txt style={s.caption}>{hint}</Txt>}
+ </View>;
+}
+
+// «مواعيد ثابتة» (#309): placed as given, never moved by Rihla.
+function FixedAppointments({form,onChange}){
+ const [draft,setDraft]=useState(null),[error,setError]=useState('');
+ const view=fm.listView(form);
+ const set=(k,v)=>{setDraft(d=>({...d,[k]:v}));setError('')};
+ const save=()=>{
+  const problem=fm.check(form,draft);
+  if(problem){setError(problem);return}
+  onChange(fm.add(form,draft));setDraft(null);setError('');
+ };
+ return <View style={s.gap}>
+  <Txt weight="semibold">مواعيد ثابتة</Txt>
+  <Txt style={s.caption}>حجز أو موعد لا يتغير، مثل عرض أو اجتماع أو مطعم محجوز. {view.note}</Txt>
+  {view.items.map(i=><Card key={i.key} style={s.fixedRow}>
+   <View style={{flex:1,minWidth:0}}>
+    <Txt weight="semibold">{i.title}</Txt>
+    <Txt style={s.caption}>{i.when} · {i.place}</Txt>
+    {i.outside&&<Txt style={{color:c.dangerFg,fontSize:size.sm}}>{i.outside}</Txt>}
+   </View>
+   <Button variant="quiet" title="احذفه" accessibilityHint={`يحذف الموعد الثابت ${i.title}`} onPress={()=>onChange(fm.remove(form,i.index))}/>
+  </Card>)}
+  {draft?<Card style={s.gap}>
+   <Field label="اسم الموعد" value={draft.title} onChange={v=>set('title',v)} placeholder="مثال: عرض الدراويش"/>
+   <Field label="المكان" value={draft.place} onChange={v=>set('place',v)} placeholder="اسم المكان أو العنوان العام"/>
+   <Txt weight="semibold">اليوم</Txt>
+   <Radio label="يوم الموعد" options={fm.dayOptions(form)} value={draft.date} onChange={v=>set('date',v)}/>
+   <Field label="الوقت" value={draft.start} onChange={v=>set('start',v)} placeholder="16:30"/>
+   <Txt weight="semibold">المدة</Txt>
+   <Radio label="مدة الموعد" options={fm.DURATIONS} value={draft.duration} onChange={v=>set('duration',v)}/>
+   {error!==''&&<Banner tone="danger" text={error}/>}
+   <View style={s.row}>
+    <Button flex title="أضفه" onPress={save}/>
+    <Button flex variant="quiet" title="إلغاء" onPress={()=>{setDraft(null);setError('')}}/>
+   </View>
+  </Card>:view.canAdd&&<Button variant="outline" title="+ أضف موعدًا ثابتًا" onPress={()=>setDraft(fm.blank(form))}/>}
  </View>;
 }
 
@@ -42,6 +81,7 @@ function Basics({form,onChange}){
   <Radio label="إيقاع اليوم" options={nt.PACES} value={form.pace} onChange={v=>set('pace',v)}/>
   <Txt weight="semibold">التنقل</Txt>
   <Radio label="التنقل" options={[{value:'walk',label:em.MODE.walk},{value:'transit',label:em.MODE.transit}]} value={form.mode} onChange={v=>set('mode',v)}/>
+  <FixedAppointments form={form} onChange={onChange}/>
   <Pressable accessibilityRole="checkbox" accessibilityState={{checked:form.consent}} aria-checked={form.consent} onPress={()=>set('consent',!form.consent)} style={[s.consent,form.consent&&s.chipOn]}>
    <Txt>{form.consent?'☑':'☐'} أوافق على إرسال الوجهة والتواريخ والاهتمامات للبحث. لا يُرسل مكان إقامتك.</Txt>
   </Pressable>
@@ -167,7 +207,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null}){
    <Txt weight="semibold">من حجزك</Txt>
    <Txt style={s.muted}>عبّأنا الوجهة والتواريخ من الحجز؛ راجعها وأكمل الباقي.</Txt>
    {form.clipped&&<Txt style={s.caption}>{form.clipped}</Txt>}
-   {(form.fixed??[]).map(x=><Txt key={x.date+x.start} style={s.caption}>• موعد ثابت: {x.title} · {x.date} {x.start}</Txt>)}
+   {(form.fixed??[]).length>0&&<Txt style={s.caption}>ومواعيده الثابتة تحت «مواعيد ثابتة».</Txt>}
   </Card>}
   {step==='basics'&&<><Basics form={form} onChange={setForm}/>
    {formError&&form.destination.trim()!==''&&<Txt style={s.caption}>{formError}</Txt>}
@@ -225,6 +265,7 @@ const s=StyleSheet.create({
  gap:{gap:8},wrap:{flexDirection:'row-reverse',flexWrap:'wrap',gap:8},
  chip:{minHeight:44,paddingHorizontal:14,justifyContent:'center',borderRadius:22,borderWidth:1,borderColor:c.border,backgroundColor:c.surface},
  chipOn:{borderColor:c.primary,backgroundColor:c.primarySoft},
+ fixedRow:{flexDirection:'row-reverse',alignItems:'center',gap:8},
  consent:{minHeight:44,padding:12,borderRadius:12,borderWidth:1,borderColor:c.border,backgroundColor:c.surface,justifyContent:'center'},
  input:{minHeight:44,borderWidth:1,borderColor:c.border,borderRadius:10,paddingHorizontal:12,textAlign:'right',backgroundColor:c.surface,fontSize:size.md},
  item:{flexDirection:'row-reverse',gap:10,alignItems:'flex-start'},row:{flexDirection:'row-reverse',gap:8},

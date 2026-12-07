@@ -1,0 +1,80 @@
+// #309: fixed appointments added by hand when creating a trip.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {assertSchema} from './contract-response-check.mjs';
+const require = createRequire(import.meta.url);
+const fm = require('../mobile/ui/fixed-model.cjs');
+const nt = require('../mobile/ui/new-trip-model.cjs');
+const read = p => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const now = Date.parse('2026-12-07T09:00:00Z');
+const form = () => ({...nt.initialForm(now), destination: 'إسطنبول', basePlace: 'فندق السلطان', startDate: '2026-12-20', days: 3, consent: true});
+const show = {title: 'عرض الدراويش', place: 'مركز هوجاباشا', date: '2026-12-21', start: '19:00', duration: '60'};
+
+test('days to choose from are the trip days; a new appointment starts on day 1 for an hour', () => {
+  assert.deepEqual(fm.dayOptions(form()).map(o => o.label), ['اليوم 1 · 20 ديسمبر', 'اليوم 2 · 21 ديسمبر', 'اليوم 3 · 22 ديسمبر']);
+  assert.deepEqual(fm.blank(form()), {title: '', place: '', date: '2026-12-20', start: '', duration: '60'});
+  assert.deepEqual(fm.dayOptions({...form(), startDate: ''}), []);
+  assert.equal(fm.listView({...form(), startDate: ''}).canAdd, false);
+});
+
+test('the same rules as the generation request, in the traveler\'s words', () => {
+  const f = form();
+  assert.equal(fm.check(f, show), null);
+  assert.equal(fm.check(f, {...show, title: ' '}), 'اكتب اسم الموعد.');
+  assert.equal(fm.check(f, {...show, place: ''}), 'اكتب مكان الموعد.');
+  assert.equal(fm.check(f, {...show, date: '2026-12-25'}), 'اختر يومًا من أيام الرحلة.');
+  assert.equal(fm.check(f, {...show, start: '7pm'}), 'اكتب الوقت بصيغة 16:30.');
+  assert.equal(fm.check(f, {...show, start: '19:30'}), 'يجب أن يقع الموعد بين 09:00 و20:00.');
+  assert.equal(fm.check(f, {...show, start: '08:30'}), 'يجب أن يقع الموعد بين 09:00 و20:00.');
+  const withShow = fm.add(f, show);
+  assert.equal(fm.check(withShow, {...show, title: 'عشاء', start: '18:30'}), 'يتداخل مع «عرض الدراويش».');
+  assert.equal(fm.check(withShow, {...show, title: 'عشاء', start: '18:00'}), null, 'ending as the show starts is fine');
+  const full = {...f, fixed: Array.from({length: 20}, (_, i) => ({...show, date: '2026-12-20', start: '09:00', title: 'x' + i}))};
+  assert.equal(fm.check(full, show), 'حد المواعيد الثابتة 20.');
+  assert.equal(fm.listView(full).canAdd, false);
+});
+
+test('added appointments are sorted, removable, and reach the generation request unchanged', () => {
+  let f = fm.add(form(), show);
+  f = fm.add(f, {title: ' متحف ', place: 'آيا صوفيا', date: '2026-12-20', start: '10:00', duration: '90'});
+  assert.deepEqual(f.fixed.map(a => a.title), ['متحف', 'عرض الدراويش']);
+  const view = fm.listView(f);
+  assert.deepEqual(view.items.map(i => i.when), ['اليوم 1 · 20 ديسمبر · من 10:00 إلى 11:30', 'اليوم 2 · 21 ديسمبر · من 19:00 إلى 20:00']);
+  assert.match(view.note, /لا يحرّكه/);
+  const body = nt.buildRequest(f, '00000000-0000-4000-8000-000000000001', now);
+  assertSchema('GenerationInput', body);
+  assert.deepEqual(body.fixedAppointments, [{date: '2026-12-20', title: 'متحف', place: 'آيا صوفيا', start: 600, duration: 90}, {date: '2026-12-21', title: 'عرض الدراويش', place: 'مركز هوجاباشا', start: 1140, duration: 60}]);
+  assert.deepEqual(fm.remove(f, 0).fixed.map(a => a.title), ['عرض الدراويش']);
+});
+
+test('changing the dates flags appointments left outside the trip instead of dropping them', () => {
+  const f = {...fm.add(form(), show), days: 1};
+  const [item] = fm.listView(f).items;
+  assert.equal(item.outside, 'خارج تواريخ الرحلة؛ احذفه أو عدّل التواريخ.');
+  assert.equal(item.when, '21 ديسمبر · من 19:00 إلى 20:00');
+  assert.ok(nt.check(f, now), 'the request is refused until it is fixed');
+  assert.equal(nt.check(fm.remove(f, 0), now), null);
+});
+
+test('wiring: the basics step offers «أضف موعدًا ثابتًا»; booking-filled forms show them in the same list', () => {
+  const flow = read('mobile/ui/screens/NewTripFlow.js');
+  assert.match(flow, /<FixedAppointments form=\{form\} onChange=\{onChange\}\/>/);
+  assert.match(flow, /\+ أضف موعدًا ثابتًا/);
+  assert.ok(!flow.includes('• موعد ثابت:'), 'no second, read-only list');
+});
+
+test('preview: the generated draft keeps the fixed appointment at its time, marked fixed and not editable', () => {
+  const pe = require('../mobile/ui/preview-edits.cjs');
+  const sample = JSON.parse(read('contracts/examples/current/trip-model.json'));
+  const body = nt.buildRequest(fm.add(form(), show), '00000000-0000-4000-8000-000000000002', now);
+  const draft = pe.generatedDraft(body, sample, new Date(now));
+  const view = nt.draftView(draft, now);
+  const item = view.days[1].items.find(i => i.title === 'عرض الدراويش');
+  assert.deepEqual([item.time, item.fixed, item.editable], ['19:00', true, false]);
+  const day = draft.model.days[1];
+  const stops = day.items.filter(i => i.kind === 'activity');
+  assert.ok(stops.every(i => i === stops.find(x => x.title === 'عرض الدراويش') || i.start + i.duration <= 1140 || 1200 <= i.start), 'nothing overlaps it');
+  assert.equal(draft.trip.days[1].activities.find(a => a.title === 'عرض الدراويش').fixed, true);
+});
