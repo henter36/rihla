@@ -222,12 +222,19 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   if(!row)return;
   const reviews=row.review_checkpoints?JSON.parse(row.review_checkpoints):{};
   const stages=state.stages;
-  const candidates=[['provider:primary_review',stages.extract_local?.value?.cards],['provider:supplement_review',stages.discover_supplement?.value?.supplementalCandidates]];
+  const targetIds=new Set(state.criticalReviewTargetIds??[]);
+  const criticalCards=[...(stages.review_primary?.value?.cards??[]),...(stages.review_supplement?.value?.cards??[])].filter(c=>targetIds.has(c.id));
+  const candidates=[['provider:primary_review',stages.extract_local?.value?.cards],['provider:supplement_review',stages.discover_supplement?.value?.supplementalCandidates],['provider:critical_review',criticalCards]];
+  const supplement=stages['provider:supplement_discovery'];
   let changed=false;
+  if(supplement?.status==='completed'&&!Object.hasOwn(reviews,'provider:supplement_discovery')){
+   reviews['provider:supplement_discovery']=projectDiscoveryCheckpoint(supplement.value,state.input,{allowEmpty:true});
+   changed=true;
+  }
   for(const [name,cards] of candidates){
    const step=stages[name];
    if(step?.status!=='completed'||Object.hasOwn(reviews,name))continue;
-   if(!Array.isArray(cards)){throw fail('GENERATION_PROGRESS_INVALID')}
+   if(!Array.isArray(cards)||(name==='provider:critical_review'&&(!targetIds.size||cards.length!==targetIds.size))){throw fail('GENERATION_PROGRESS_INVALID')}
    reviews[name]=projectReviewCheckpoint(step.value,cards,state.input);
    changed=true;
   }
