@@ -142,3 +142,26 @@ test('walking repair offered with a blocked review: shown in Arabic; accept keep
   const flow = read('mobile/ui/screens/NewTripFlow.js');
   assert.ok(flow.includes('gf.repairAcceptance(draft,review.raw)') && flow.includes('gf.repairSelection(t,route.selection)'));
 });
+
+test('alternatives carry the whole-day route check (#279): fits first, conflicts disabled, unchecked explained', () => {
+  const opt = (id, routeCheck) => ({kind: 'insert', fromDayId: null, fromDate: null, candidateId: id, name: id, place: id, start: 600, duration: 60, earliest: 600, latest: 600, shiftMinutes: 0, preferenceScore: 0.5, neighborStraightLineMeters: null, sourceUrls: [], ...(routeCheck ? {routeCheck} : {})});
+  const result = {status: 'replacement_options', baseRevision: 3, dayId: 'd1', replaced: {activityId: 'a', title: 'متحف', start: 600, duration: 60}, canApprove: false, saved: false, routeRequests: 7, searchLimited: true, note: 'مسودة',
+    options: [
+      opt('conflict', {status: 'day_route_conflict', reason: 'DAY_ROUTE_ARRIVAL_CONFLICT', routeDeltaMinutes: 25, dayTravelDeltaMinutes: null}),
+      opt('unchecked', {status: 'conditional', reason: 'MODE_REQUIRES_TIMETABLE_REVIEW', routeDeltaMinutes: null, dayTravelDeltaMinutes: null}),
+      opt('fits', {status: 'day_route_estimate_fits', reason: null, routeDeltaMinutes: 6, dayTravelDeltaMinutes: 3}),
+      opt('saves', {status: 'day_route_estimate_fits', reason: null, routeDeltaMinutes: -4, dayTravelDeltaMinutes: -11}),
+      opt('legacy'),
+    ]};
+  assertSchema('ItineraryEditResult', result);
+  const {searchLimited, ...legacy} = result;
+  assertSchema('ItineraryEditResult', {...legacy, routeRequests: 0, options: [opt('legacy')]});
+  const v = nt.optionsView(result);
+  assert.deepEqual(v.options.map(o => o.id), ['fits', 'saves', 'unchecked', 'legacy', 'conflict']);
+  assert.deepEqual(v.options.map(o => o.route?.text ?? null), [
+    'يزيد التنقل في اليوم 3 دقائق.', 'يوفّر 11 دقيقة من التنقل في اليوم.', 'النقل العام يحتاج مراجعة الجداول؛ لم نقدّر المسار.', null,
+    'لا يكتمل اليوم بهذا البديل: الانتقالات لا تتسع قبل المواعيد التالية أو العودة للسكن.']);
+  assert.deepEqual(v.options.map(o => !!o.route?.blocked), [false, false, false, false, true]);
+  assert.equal(v.limited, 'قدّرنا مسارات بعض البدائل فقط ضمن حد الطلبات.');
+  assert.match(read('mobile/ui/screens/NewTripFlow.js'), /disabled=\{busy\|\|!!o\.route\?\.blocked\}/);
+});
