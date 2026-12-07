@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {restoreDurableDraft} from './generation-durable-coordinator.mjs';
 import {createReplacementRouteSession} from './alternative-route-evaluation.mjs';
 import {runFocusedReplacementResearch} from './replacement-discovery.mjs';
 import {discoverFocusedGap,needsFocusedReplacement} from './generation-focused-replacement.mjs';
@@ -11,7 +12,7 @@ import {replacementOptions,completionOptions,retimeReplacement} from './activity
 import {summarizeItinerary} from './itinerary-planner.mjs';
 import {previewWalkingRepair,previewWalkingReorder} from './route-repair.mjs';
 // Local-development generation coordinator. Durable attempt IDs prevent
-// replay after a crash; draft contents and route references are ephemeral.
+// replay after a crash; route references remain ephemeral even with opt-in draft storage.
 import {normalizeGeneration,assembleItinerary,GENERATION_LIMITS} from './itinerary-planner.mjs';
 import {newJourneyState,runJourney,JOURNEY_BUDGET} from './research-journey.mjs';
 import {researchActivities} from './research-plan.mjs';
@@ -39,7 +40,7 @@ function chooseOfferedReplacement(candidates,start,records,preferences,target){
  return null;
 }
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,focusedResearch=researcher?null:runFocusedReplacementResearch}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,focusedResearch=researcher?null:runFocusedReplacementResearch}={}){
  const drafts=new Map();let busy=false,reviews;
  // Construct the review service only when reviewing a generated itinerary.
  // Independent discovery endpoints must never access the trip store.
@@ -50,7 +51,26 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  };
  const routeReviews=()=>reviews??=createRouteReviews({clock,...(route?{route}:{}),listConfirmedPlaces:id=>routeHints(id)?.places??[],listTransportChoices:id=>routeHints(id)?.choices??[]});
  const prune=()=>{for(const [id,d] of drafts)if(d.expiresAt<=clock())drafts.delete(id)};
- const get=id=>{prune();if(!uuid(id))throw fail('GENERATION_ID_INVALID',400);const d=drafts.get(id);if(!d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);return d};
+ function get(id){
+  prune();
+  if(!uuid(id))throw fail('GENERATION_ID_INVALID',400);
+  const cached=drafts.get(id);
+  if(!durableDrafts){
+   if(!cached)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
+   return cached;
+  }
+  const stored=store.readGenerationDraft(id);
+  if(stored){
+   if(cached?.snapshotFingerprint===stored.snapshotFingerprint)return cached;
+   const d=restoreDurableDraft(stored,{env});
+   drafts.set(id,d);return d;
+  }
+  if(cached?.approved&&store.readGenerationJob(id)?.status==='saved')return cached;
+  drafts.delete(id);throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
+ }
+ function ensureCurrent(d){
+  if(durableDrafts&&get(d.requestId)!==d)throw fail('GENERATION_EDIT_STALE');
+ }
  function recheck(d){
   if(!recommendationGate||d.approved)return;
   const ids=new Set(d.preview.trip.days.flatMap(day=>day.activities.filter(a=>!a.bookingKey&&a.provenance!=='user_added').map(a=>a.id)));
@@ -112,7 +132,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  function assertReplacementCurrent(d,previous,context,activeContext){
   if(d.expiresAt<=clock()||drafts.get(d.requestId)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
   if(d.approved||d.preview!==previous||d.replacementPlaces!==context||activeContext?.expiresAt<=clock())throw fail('GENERATION_EDIT_STALE');
-  recheck(d);
+  ensureCurrent(d);recheck(d);
  }
  async function listReplacements(d,prepared,records){
   const previous=d.preview,context=d.replacementPlaces,now=clock();
@@ -123,7 +143,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   let result=await compare(prepared,records);
   assertReplacementCurrent(d,previous,context,activeContext);
   if(needsFocusedReplacement(result)){
-   await discoverFocusedGap(d,prepared,{research:focusedResearch,current,env,fetcher,clock,rest:GENERATION_LIMITS.restMinutes,reserve:GENERATION_LIMITS.transferReserveMinutes});
+   await discoverFocusedGap(d,prepared,{research:focusedResearch,current,env,fetcher,clock,rest:GENERATION_LIMITS.restMinutes,reserve:GENERATION_LIMITS.transferReserveMinutes,...(durableDrafts?{claimAttempt:store.claimGenerationFocusedGap,checkpointResult:store.checkpointGenerationFocusedResult}:{})});
    assertReplacementCurrent(d,previous,context,activeContext);
    const updated=visibleRecords(d);
    if(updated.some(c=>!records.includes(c))){
@@ -156,18 +176,32 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(!researcher&&env.RIHLA_GENERATION_ENABLED!=='1')throw fail('GENERATION_DISABLED',503);
    const input=normalizeGeneration(raw,{now:clock()});prune();
    const cached=drafts.get(input.requestId),normalized=JSON.stringify(input);
+   if(durableDrafts&&store.readGenerationJob(input.requestId)){
+    const prior=store.claimGenerationJob(input.requestId,normalized);
+    if(prior.created||(!prior.job.draftTripId&&!(cached?.approved&&prior.job.status==='saved')))throw fail('GENERATION_ATTEMPT_ALREADY_RECORDED');
+    const d=get(input.requestId);recheck(d);return output(d);
+   }
+   if(durableDrafts&&cached)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
    if(cached){if(cached.normalized!==normalized)throw fail('GENERATION_REQUEST_ID_REUSED');recheck(cached);return output(cached)}
    if(busy||drafts.size>=GENERATION_LIMITS.maxDrafts)throw fail('GENERATION_BUSY',429);
    // Claim atomically in SQLite before invoking any provider.
-   if(!store.claimGeneration(input.requestId,clock()))throw fail('GENERATION_ATTEMPT_ALREADY_RECORDED');
+   const claimed=durableDrafts?store.claimGenerationJob(input.requestId,normalized).created:store.claimGeneration(input.requestId,clock());
+   if(!claimed)throw fail('GENERATION_ATTEMPT_ALREADY_RECORDED');
    busy=true;
    try{
     const rawResult=await (researcher??live)(input.discoveryInput);
     const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
     const preview=assembleItinerary(input,result);
     const d={requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,discoveryInput:input.discoveryInput,records:result.activities,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
-    store.finishGeneration(input.requestId,'draft_ready');drafts.set(input.requestId,d);publishAudit(d);return output(d);
-   }catch(e){store.finishGeneration(input.requestId,'blocked');throw e}
+    if(durableDrafts){
+     const saved=store.completeGenerationJob(input.requestId,{tripId:preview.trip.id,revision:preview.trip.revision,expiresAt:d.expiresAt,draft:d});
+     d.snapshotFingerprint=saved.snapshotFingerprint;
+    }else{store.finishGeneration(input.requestId,'draft_ready')}
+    drafts.set(input.requestId,d);publishAudit(d);return output(d);
+   }catch(e){
+    if(!durableDrafts||store.readGenerationJob(input.requestId)?.status==='started'){store.finishGeneration(input.requestId,'blocked')}
+    throw e;
+   }
    finally{busy=false}
   },
   read(id){const d=get(id);recheck(d);return output(d)},
@@ -222,7 +256,12 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(recommendationGate&&d.records.some(c=>scheduled.has(c.id)&&recommendationGate.research(c)==='excluded'))throw fail('GENERATION_RECOMMENDATION_REVIEW_REQUIRED');
    const withheld=d.preview.withheld.filter(w=>!scheduled.has(w.activityId));
    if(pending.replacedId&&d.records.some(c=>c.id===pending.replacedId))withheld.push({activityId:pending.replacedId,reason:'REPLACED_BY_TRAVELER'});
-   d.preview=summarizeItinerary(trip,d.records,d.preferences,withheld);
+   const next=summarizeItinerary(trip,d.records,d.preferences,withheld);
+   if(durableDrafts){
+    const saved=store.updateGenerationDraft(id,raw.baseRevision,{...d,preview:next},d.snapshotFingerprint);
+    d.snapshotFingerprint=saved.snapshotFingerprint;
+   }
+   d.preview=next;
    d.routeHints=retainDraftRouteHints(d.routeHints,d.preview,clock());
    d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;
    d.replacementPlaces=replacementContextFromHints(d.routeHints,d.preview);d.replacementChecks=null;d.auditRouteReviewed=false;publishAudit(d);
@@ -240,7 +279,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    const r=await routeReviews().review(previous.trip,id,proposal(d),selection,{env,fetcher});
    if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
    if(d.approved||d.preview!==previous)throw fail('GENERATION_EDIT_STALE');
-   recheck(d);
+   ensureCurrent(d);recheck(d);
    d.replacementPlaces=captureReplacementPlaces(previous,selection,clock(),r);
    d.routeHints=captureDraftRouteHints(previous,selection,r,clock());
    const options={reserveMinutes:GENERATION_LIMITS.transferReserveMinutes,restMinutes:Math.max(GENERATION_LIMITS.restMinutes,d.preferences?.minGapMinutes??0)};
@@ -260,7 +299,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);
    if(!d.preview.routeReviewAvailable||!generationScheduleGate(d.preview.trip,d.records).canReviewRoute)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
    if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==2||!uuid(raw.reviewId)||raw.acceptTentativeActivities!==true)throw fail('GENERATION_APPROVAL_REQUIRED',400);
-   const r=routeReviews().approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices,_proposal,affected,confirmedPlaces)=>store.createGeneratedTrip(id,t,rev,choices,affected,confirmedPlaces,d.records));
+   const r=routeReviews().approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices,_proposal,affected,confirmedPlaces)=>store.createGeneratedTrip(id,t,rev,choices,affected,confirmedPlaces,d.records,d.snapshotFingerprint));
    d.approved=true;d.routeHints=null;d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;d.replacementPlaces=null;d.replacementChecks=null;publishAudit(d);
    return {...r,status:'itinerary_saved',bookingExecuted:false,availabilityConfirmed:false,note:'حفظ شخصي للجدول بعد مراجعة النقل؛ لا تأكيد نشاط أو حجز. لم تحفظ أدلة المزود، وأعد مراجعة المسار عند الاستخدام.'};
   }

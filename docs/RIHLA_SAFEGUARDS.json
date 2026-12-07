@@ -2073,7 +2073,7 @@
     {
       "id": "research.generation-source-corroboration",
       "area": "البحث والتخطيط",
-      "rule": "يعاد تدقيق دليل المصدر على النسخة المخصصة الحالية بالاعتماد على بيانات منظمة من الصفحات المسترجعة. تصريح المنظم تؤيده جهة محلية مسجلة على نطاق مختلف وبصمة مختلفة عند تطابق الهوية والجلسة والمنظم؛ لا يستنتج استقلال الجهة أو الإتاحة. يبقى سياق التدقيق في المسودة المؤقتة ولا تعرض الصفحات الخام.",
+      "rule": "يعاد تدقيق دليل المصدر على النسخة المخصصة الحالية بالاعتماد على بيانات منظمة من الصفحات المسترجعة. تصريح المنظم تؤيده جهة محلية مسجلة على نطاق مختلف وبصمة مختلفة عند تطابق الهوية والجلسة والمنظم؛ لا يستنتج استقلال الجهة أو الإتاحة. يبقى سياق التدقيق في المسودة المؤقتة؛ يدعم التخزين الداخلي استعادة حقائق الصفحات المنظمة ضمن صلاحية المسودة وإعدادات المصدر الحالية دون الصفحات الخام.",
       "value": null,
       "decision": {
         "by": "design",
@@ -2095,6 +2095,10 @@
         {
           "file": "server/itinerary-generation.mjs",
           "contains": "generationSourceReadiness(preview.trip,d.records,d.verificationContext)"
+        },
+        {
+          "file": "server/generation-verification-snapshot.mjs",
+          "contains": "A registry change cannot retroactively promote previously read material."
         }
       ],
       "gap": "التأييد من ناشرين ليس إثبات استقلال قانوني أو سلطة المصدر أو الإتاحة. لا توجد تغطية حية مثبتة، ولا يغيّر التدقيق عقد المسودة أو آلية الموافقة."
@@ -2568,7 +2572,7 @@
     {
       "id": "research.focused-replacement-gap-attempt",
       "area": "البحث والتخطيط",
-      "rule": "يبدأ البحث الموجّه آليًا إذا نفدت البدائل ذات النوافذ القابلة للجدولة أو تعارضت جميع الخيارات بعد المقارنة، ولا يُعاد طلب الفجوة العامة نفسها في عمر المسودة حتى عند عدم العثور على شيء؛ تشترك الطلبات المتزامنة في المحاولة وتُسلسل الفجوات المختلفة. تدمج الأدلة المنظمة للهوية الجديدة فقط في المسودة الحالية، دون تغيير الجدول أو الحجز أو تجاوز مراجعة المسار. لا يُطلق بحثًا جديدًا بسبب غياب مزود المسارات أو نقاط الوصول وحدهما أو نفاد رصيد المسار. لا يدمج سياق الأدلة الجديد إن اختلفت الوجهة أو قائمة النطاقات المعتمدة.",
+      "rule": "يبدأ البحث الموجّه آليًا إذا نفدت البدائل ذات النوافذ القابلة للجدولة أو تعارضت جميع الخيارات بعد المقارنة، ولا يُعاد طلب الفجوة العامة نفسها في عمر المسودة حتى عند عدم العثور على شيء؛ تشترك الطلبات المتزامنة في المحاولة وتُسلسل الفجوات المختلفة. تدمج الأدلة المنظمة للهوية الجديدة فقط في المسودة الحالية، دون تغيير الجدول أو الحجز أو تجاوز مراجعة المسار. لا يُطلق بحثًا جديدًا بسبب غياب مزود المسارات أو نقاط الوصول وحدهما أو نفاد رصيد المسار. لا يدمج سياق الأدلة الجديد إن اختلفت الوجهة أو قائمة النطاقات المعتمدة. يدعم السجل الدائم مطالبة ذرية ببصمة الفجوة العامة قبل الاتصال، مقيدة بالمالك ومعرف المسودة والنسخة الحالية؛ تبقى البصمة خلال تعديلات المسودة حتى تنتهي صلاحيتها، ولا تعاد المحاولة ذات النتيجة المجهولة. عند إضافة مرشحين جدد يحفظ الجسم المنظم قبل عرضهم، دون تغيير نسخة الجدول أو المواعيد أو الصلاحية، مع مطابقة بصمة الجسم السابق والمطالبة المسجلة؛ يرفض كتابة متأخرة بعد تعديل أو حفظ نتائج أخرى. المنسق الداخلي الاختياري يمرر المطالبة والحفظ الدائمين للبحث الموجه.",
       "value": "محاولة بحث موجه واحدة لكل فجوة عامة خلال عمر المسودة القائم؛ لا حد جديد لعدد الفجوات",
       "decision": {
         "by": "design",
@@ -2585,19 +2589,47 @@
           "contains": "if(d.focusedAttempts.has(key))return d.focusedAttempts.get(key)"
         },
         {
-          "file": "server/generation-focused-replacement.mjs",
-          "contains": "if(current())mergeReviewed(d,result)"
-        },
-        {
           "file": "server/itinerary-generation.mjs",
           "contains": "assertReplacementCurrent(d,previous,context,activeContext)"
         },
         {
           "file": "server/generation-focused-replacement.mjs",
           "contains": "!sameHosts(ctx.hosts,next.hosts)"
+        },
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "if(keys.includes(key))"
+        },
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "job.draftRevision!==baseRevision"
+        },
+        {
+          "file": "server/generation-focused-replacement.mjs",
+          "contains": "if(claimAttempt&&!claimAttempt(d.requestId,d.preview.trip.revision,focusedGapFingerprint(target)))return;"
+        },
+        {
+          "file": "server/generation-focused-replacement.mjs",
+          "contains": "const addition=reviewedAddition(d,result)"
+        },
+        {
+          "file": "server/generation-focused-replacement.mjs",
+          "contains": "d.snapshotFingerprint=token"
+        },
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "onlyResearchAdded(JSON.parse(stored.body),snapshot)"
+        },
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "fingerprint(stored.body)!==expectedFingerprint"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "claimAttempt:store.claimGenerationFocusedGap,checkpointResult:store.checkpointGenerationFocusedResult"
         }
       ],
-      "gap": "المحاولة محفوظة في المسودة المؤقتة فقط. لا إعادة تلقائية بسبب تعطل عابر، ولا قياس حي للبدائل الجديدة حتى الآن. إصلاح نقطة الوصول الناقصة أو نفاد رصيد المقارنة يحتاج مسارًا مستقلًا."
+      "gap": "مسار المنسق الداخلي الاختياري منفذ؛ التفعيل من HTTP والاختبار الحي غير منفذين. لا إعادة تلقائية بسبب تعطل عابر."
     },
     {
       "id": "research.generation-evidence-projection",
@@ -2951,7 +2983,7 @@
     {
       "id": "research.generation-draft-snapshot",
       "area": "البحث والتخطيط",
-      "rule": "جسم المسودة المنظم فقط في جدول مملوك مرتبط بسجل المحاولة، وحفظه وحالة الاكتمال في معاملة واحدة. يعاد بناء نموذج العرض وقواعد الجدولة من الجدول والأدلة المنظمة؛ لا يحفظ مرجع اعتماد مسار أو جسم صفحات أو سجل مزود خام. يزال الجسم عند الحفظ النهائي أو انتهاء الصلاحية أو حذف المالك؛ عند استعادة نسخة احتياطية قديمة يزال الجسم مع إبقاء معرّفات المحاولات لتجنب إحياء مسودة قديمة.",
+      "rule": "جسم المسودة المنظم فقط في جدول مملوك مرتبط بسجل المحاولة، وحفظه وحالة الاكتمال في معاملة واحدة. يعاد بناء نموذج العرض وقواعد الجدولة من الجدول والأدلة المنظمة؛ لا يحفظ مرجع اعتماد مسار أو جسم صفحات أو سجل مزود خام. يزال الجسم عند الحفظ النهائي أو انتهاء الصلاحية أو حذف المالك؛ عند استعادة نسخة احتياطية قديمة يزال الجسم مع إبقاء معرّفات المحاولات لتجنب إحياء مسودة قديمة. التعديل المقبول يكتب الجسم والنسخة التالية في معاملة واحدة بشرط تطابق المالك ومعرف المسودة والنسخة السابقة وبقاء الصلاحية، دون تمديدها. يرفض الحفظ النهائي لنسخة قديمة. تحفظ حقائق التدقيق المباشر المنظمة للمرشحين دون أجسام الصفحات أو نصوص الاستجابة؛ عند الاستعادة تقاطع النطاقات مع إعدادات الخادم الحالية، ولا تستعاد صفة المصدر المسجل إلا ببصمة سجل مطابقة. تطابق بصمة الجسم السابق إلزامي عند حفظ تعديل، لمنع فقد نتيجة بحث تكميلي لم تغيّر نسخة الجدول. المنسق يدعم مسارًا داخليًا اختياريًا يقرأ الجسم الأحدث قبل العمليات، ويحفظ التوليد والتعديل قبل العرض، ولا يستعيد موافقة مسار أو تحرير معلق؛ الحفظ النهائي يطابق بصمة الجسم ضمن المعاملة.",
       "value": "صلاحية المسودة الحالية دون تمديد",
       "decision": {
         "by": "design",
@@ -2981,9 +3013,53 @@
         {
           "file": "server/privacy-delete-runner.mjs",
           "contains": "'owned_generation_drafts'"
+        },
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "snapshot.trip.revision!==baseRevision+1"
+        },
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "advance.run(snapshot.trip.revision,ownerId,id,job.draftTripId,baseRevision,now)"
+        },
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "replaceBody.run(body,ownerId,id,job.expiresAt)"
+        },
+        {
+          "file": "server/generation-verification-snapshot.mjs",
+          "contains": "snapshot.hosts.filter(h=>current.has(h))"
+        },
+        {
+          "file": "server/generation-verification-snapshot.mjs",
+          "contains": "snapshot.registryFingerprint===registryFingerprint(registry,destination)"
+        },
+        {
+          "file": "server/generation-verification-snapshot.mjs",
+          "contains": "ids.has(a?.activityId)"
+        },
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "checkedBody(id,job,expectedFingerprint)"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "durableDrafts=false"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "store.updateGenerationDraft(id,raw.baseRevision,{...d,preview:next},d.snapshotFingerprint)"
+        },
+        {
+          "file": "server/owned-store.mjs",
+          "contains": "digest('hex')!==expectedFingerprint"
+        },
+        {
+          "file": "server/generation-durable-coordinator.mjs",
+          "contains": "pendingEdit:null,pendingRepair:null,approved:false"
         }
       ],
-      "gap": "التخزين داخلي غير مفعل في التوليد؛ يلزم ربط استعادة سياق الأدلة المنظم، تحديث النسخة بعد التعديل، منع تكرار البحث الموجه، وإدراج بيانات المسودة الشخصية في عقد تصدير المالك قبل التفعيل."
+      "gap": "مسار المنسق الداخلي اختياري وغير مفعّل من مصنع HTTP؛ يلزم عقد القبول السريع والمتابعة وتصدير بيانات المسودة قبل التفعيل. استرجاع مرحلة مزود بدأت ولم تكتمل غير مثبت."
     }
   ]
 }
