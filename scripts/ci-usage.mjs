@@ -18,21 +18,27 @@ export function summarize(rows) {
   return {byWorkflow: by, total};
 }
 
-async function get(fetcher, token, url) {
-  const r = await fetcher(`https://api.github.com/${url}`, {headers: {Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json'}});
-  if (!r.ok) throw new Error(`HTTP ${r.status} on ${url.split('?')[0]}`);
+const API = 'https://api.github.com';
+async function get(fetcher, token, segments, query = '') {
+  const u = new URL(`/${segments.map(x => encodeURIComponent(String(x))).join('/')}${query}`, API);
+  if (u.origin !== API) throw new Error('unexpected API origin');
+  const r = await fetcher(u.href, {headers: {Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json'}});
+  if (!r.ok) throw new Error(`HTTP ${r.status} on ${u.pathname}`);
   return r.json();
 }
 
 export async function usage({repo, since, until, token, fetcher = fetch}) {
+  const [owner, name] = String(repo).split('/');
+  const window = encodeURIComponent(since + ".." + until);
+  const range = `?per_page=100&created=${window}`;
   const row = async run => {
-    const jobs = (await get(fetcher, token, `repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`)).jobs;
+    const jobs = (await get(fetcher, token, ['repos', owner, name, 'actions', 'runs', run.id, 'jobs'], '?per_page=100')).jobs;
     // A feedback run stopped by the gate skips the report step.
     const skippedEarly = jobs.some(j => (j.steps ?? []).some(s => s.name === 'Report' && s.conclusion === 'skipped'));
     return {workflow: run.name, minutes: billedMinutes(jobs), skippedEarly};
   };
   const pages = async (page, acc) => {
-    const list = await get(fetcher, token, `repos/${repo}/actions/runs?per_page=100&page=${page}&created=${since}..${until}`);
+    const list = await get(fetcher, token, ['repos', owner, name, 'actions', 'runs'], `${range}&page=${page}`);
     const rows = [...acc, ...await Promise.all(list.workflow_runs.filter(r => r.status === 'completed').map(row))];
     return list.workflow_runs.length < 100 || page >= 50 ? rows : pages(page + 1, rows);
   };

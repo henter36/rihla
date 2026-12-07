@@ -8,9 +8,17 @@ const REPO = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/, SHA = /
 // Text from the API printed on one line, without control characters.
 export const clean = s => String(s).replaceAll(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 300);
 
-async function get(fetcher, token, url) {
-  const r = await fetcher(`https://api.github.com/${url}`, {headers: {Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}});
-  if (!r.ok) throw new Error(`HTTP ${r.status} on ${url.split('?')[0]}`);
+const API = 'https://api.github.com';
+// Every path segment encoded, and the request can only ever go to the GitHub API.
+function apiUrl(segments, query = '') {
+  const u = new URL(`/${segments.map(s => encodeURIComponent(String(s))).join('/')}${query}`, API);
+  if (u.origin !== API) throw new Error('unexpected API origin');
+  return u;
+}
+async function get(fetcher, token, segments, query) {
+  const u = apiUrl(segments, query);
+  const r = await fetcher(u.href, {headers: {Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}});
+  if (!r.ok) throw new Error(`HTTP ${r.status} on ${u.pathname}`);
   return r.json();
 }
 // The latest finished run of a check; a run cancelled because a newer one replaced it does not count.
@@ -24,10 +32,11 @@ export async function mergeGate({repo, pr, token, fetcher = fetch}) {
   const problems = [];
   let p, main, checks;
   try {
-    p = await get(fetcher, token, `repos/${repo}/pulls/${pr}`);
-    main = await get(fetcher, token, `repos/${repo}/commits/main`);
+    const [owner, name] = String(repo).split('/');
+    p = await get(fetcher, token, ['repos', owner, name, 'pulls', Number(pr)]);
+    main = await get(fetcher, token, ['repos', owner, name, 'commits', 'main']);
     if (!SHA.test(String(p.head?.sha))) throw new Error('unexpected head commit');
-    checks = await get(fetcher, token, `repos/${repo}/commits/${p.head.sha}/check-runs?per_page=100`);
+    checks = await get(fetcher, token, ['repos', owner, name, 'commits', p.head.sha, 'check-runs'], '?per_page=100');
   } catch (e) {
     return {ok: false, problems: [`cannot read the pull request or its checks: ${e.message}`]};
   }
