@@ -108,3 +108,42 @@ export function metricCards(metrics) {
 export function alertRows(metrics) {
   return (metrics?.alerts ?? []).map(a => ({tone: ['info', 'warning', 'danger'].includes(a.severity) ? a.severity : 'info', text: a.text}));
 }
+
+// «جودة إعداد الرحلات» (#300, owner decision 2026-12-07): the operational checks of trip drafts
+// live here, not in the traveler's app. Counts only — no traveler or activity names.
+const pct = (part, whole) => (Number.isInteger(part) && Number.isInteger(whole) && whole > 0 ? `${Math.round((part / whole) * 100)}%` : '—');
+const of = (part, whole) => (Number.isInteger(part) && Number.isInteger(whole) ? `${part} من ${whole}` : '—');
+export function qualityCards(q) {
+  if (!q) return [];
+  const a = q.activities ?? {};
+  return [
+    {label: 'مسودات رحلات جديدة', value: String(q.drafts ?? '—'), sub: null},
+    {label: 'مسودات رُوجعت مساراتها', value: pct(q.routeReviewed, q.drafts), sub: of(q.routeReviewed, q.drafts)},
+    {label: 'اعتماد منعه تدقيق الجدول', value: String(q.approvalBlocked ?? '—'), sub: `من ${(q.approved ?? 0) + (q.approvalBlocked ?? 0)} محاولة اعتماد`},
+    {label: 'أنشطة لها مصدر مسجّل', value: pct(a.sourceScoped, a.scheduled), sub: of(a.sourceScoped, a.scheduled)},
+    {label: 'جلسات تصريح منظمها مؤيَّد', value: String(a.corroborated ?? '—'), sub: null},
+    {label: 'زيارات بتقدير ضوء النهار', value: String(a.daylight ?? '—'), sub: null},
+    {label: 'وجهات بسجل مصادر مهيأ', value: pct(q.sourceRegistry?.configured, (q.sourceRegistry?.configured ?? 0) + (q.sourceRegistry?.notConfigured ?? 0) + (q.sourceRegistry?.invalid ?? 0)),
+      sub: q.sourceRegistry?.invalid ? `ملف سجل غير صالح: ${q.sourceRegistry.invalid}` : null},
+  ];
+}
+const REGISTRY = {configured: 'مهيأ', not_configured: 'غير مهيأ', destination_not_configured: 'غير مهيأ لهذه الوجهة', configuration_invalid: 'ملف غير صالح'};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const validItineraryId = id => UUID.test(String(id ?? '').trim().toLowerCase());
+function entranceText(a) {
+  if (a.entranceRoute) return of(a.entranceRoute.matched, a.entranceRoute.total);
+  return a.daylight ? 'لم تُراجع' : 'لا زيارات نهارية';
+}
+export function auditRows(a) {
+  if (!a) return [];
+  const route = a.routeReadiness ? of(a.routeReadiness.reviewed, a.routeReadiness.scheduled) : 'لم تُراجع للنسخة الحالية';
+  return [
+    {label: 'النسخة', value: String(a.revision)},
+    {label: 'سجل المصادر', value: [REGISTRY[a.sourceRegistry?.status] ?? '—', a.sourceRegistry?.registered != null ? `رُجع إلى ${of(a.sourceRegistry.consulted, a.sourceRegistry.registered)}` : null].filter(Boolean).join(' · ')},
+    {label: 'تدقيق الجدول', value: `مطابق ${a.scheduleGate.reviewed} · يحتاج معالجة ${a.scheduleGate.issues} · من المسافر ${a.scheduleGate.travelerSupplied}`, warn: a.scheduleGate.issues > 0},
+    {label: 'أدلة المصادر', value: a.sourceReadiness ? `مصدر مسجّل ${of(a.sourceReadiness.scoped, a.sourceReadiness.total)} · منظم مؤيَّد ${a.sourceReadiness.corroborated}` : '—'},
+    {label: 'محطات رُوجعت انتقالاتها', value: route, warn: !a.routeReadiness},
+    {label: 'مداخل زيارات النهار', value: entranceText(a)},
+    {label: 'الإتاحة الفعلية', value: 'غير مؤكدة (لا يثبتها أي تدقيق هنا)'},
+  ];
+}
