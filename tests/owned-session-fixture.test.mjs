@@ -119,7 +119,7 @@ test('authenticated preferences are isolated by session and cannot be written af
 test('opt-in fixture host schedules an accepted job independently of the traveler session',async t=>{
  let calls=0;
  const fixture=createOwnedSessionFixture({sessionClock:()=>before,planningClock:()=>before,privacyClock:()=>before,generationResearcher:async()=>{calls++;return {activities:[],preview:{trip:{days:[]}}}},generationSchedule:{intervalMs:100,setTimer:()=>1,clearTimer:()=>{}}});
- t.after(async()=>{if(fixture.server.listening)await new Promise(r=>fixture.server.close(r));await fixture.cleanup()});
+ t.after(async()=>{if(fixture.server.listening){await new Promise(r=>fixture.server.close(r))}await fixture.cleanup()});
  fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');
  await fixture.runGenerationSchedule();
  const [a,b]=fixture.accounts,base='http://127.0.0.1:'+fixture.server.address().port,headers={Authorization:'Bearer '+a.token,'Content-Type':'application/json'};
