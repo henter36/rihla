@@ -50,10 +50,11 @@ test('real server: an unknown or ended draft answers 404 GENERATION_DRAFT_UNAVAI
 
 test('screens: kept on generate, cleared on save or dismiss and on sign-out; resume reads once, never generates', () => {
   const flow = read('mobile/ui/screens/NewTripFlow.js'), shell = read('mobile/ui/AppShell.js'), store = read('mobile/ui/offline-store.js'), trips = read('mobile/ui/screens/TripsScreen.js');
-  assert.match(flow, /setAttempt\(requestId\);onAttempt\?\.\(requestId,form\.destination\);return api\.generate/);
+  assert.match(flow, /setAttempt\(requestId\);onAttempt\?\.\(requestId,form\.destination\);return submit\(nt\.buildRequest\(form,requestId\)\)/);
   assert.match(flow, /onAttempt\?\.\(null\);onSaved\(/);
   const resume = flow.slice(flow.indexOf('begin.current=()=>{'), flow.indexOf('useEffect(()=>begin.current(),[]);'));
-  assert.match(resume, /api\.read\(resume\.requestId\)/);
+  assert.match(resume, /api\.jobStatus\(id\)/);
+  assert.match(resume, /return legacyResume\(id\)/);
   assert.doesNotMatch(resume, /api\.generate|api\.requestId/);
   assert.match(store, /clear\(\) \{\n {6}remove\(key, 'snapshot'\);\n {6}remove\(key, 'optin'\);\n {6}remove\(key, 'pending'\);/);
   assert.match(shell, /onDismiss:\(\)=>pending\.remember\(null\)/);

@@ -84,6 +84,8 @@ function newTripApi(source){
  return {
   requestId:()=>source.get('/itineraries/request-id'),
   generate:body=>source.post('/itineraries/generate',body),
+  acceptJob:body=>source.post('/itineraries/jobs',body),
+  jobStatus:id=>source.get(`/itineraries/jobs/${enc(id)}`),
   read:id=>source.get(`/itineraries/${enc(id)}`),
   template:id=>source.get(`/itineraries/${enc(id)}/route-review`),
   review:(id,selection)=>source.post(`/itineraries/${enc(id)}/route-review`,selection),
