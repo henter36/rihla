@@ -84,7 +84,7 @@ const check = (name, conclusion = 'success', at = '05:00:00') => ({name, status:
 function gh({pull = {}, mainAt = '04:00:00', runs = REQUIRED.map(n => check(n))} = {}) {
   return async url => {
     let body = {check_runs: runs};
-    if (url.includes('/pulls/')) body = {state: 'open', mergeable: true, base: {ref: 'main'}, head: {sha: 'abcdef1234'}, ...pull};
+    if (url.includes('/pulls/')) body = {state: 'open', mergeable: true, base: {ref: 'main'}, head: {sha: 'a'.repeat(40)}, ...pull};
     else if (url.endsWith('/commits/main')) body = {sha: 'fedcba9876', commit: {committer: {date: T(mainAt)}}};
     return {ok: true, status: 200, json: async () => body};
   };
@@ -104,6 +104,10 @@ test('merge gate: passes only when the required checks passed after main last mo
   assert.match((await gate(gh({pull: {state: 'closed'}}))).problems.join(), /is closed/);
   assert.match((await gate(gh({pull: {base: {ref: 'dev'}}}))).problems.join(), /not main/);
   assert.match((await gate(gh({pull: {mergeable: false}}))).problems.join(), /conflicts/);
+  assert.deepEqual((await mergeGate({repo: '../x', pr: 5, token: 't', fetcher: () => assert.fail('not asked')})).problems, ['invalid repository or pull request number']);
+  assert.match((await gate(gh({pull: {head: {sha: '../../evil'}}}))).problems[0], /unexpected head commit/);
+  const {clean} = await import('../scripts/merge-gate.mjs');
+  assert.equal(clean('a\nb\r\u001b[31mc'), 'a b [31mc');
   const down = await gate(async () => ({ok: false, status: 502, json: async () => ({})}));
   assert.deepEqual([down.ok, /cannot read/.test(down.problems[0])], [false, true]);
 });

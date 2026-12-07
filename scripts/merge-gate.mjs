@@ -4,6 +4,9 @@
 // and verify tested it merged with the main that is current now (not an older main).
 //   GH_TOKEN=… node scripts/merge-gate.mjs --repo owner/name --pr <n>
 export const REQUIRED = ['verify', 'ownership', 'SonarCloud Code Analysis'];
+const REPO = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/, SHA = /^[0-9a-f]{40}$/;
+// Text from the API printed on one line, without control characters.
+export const clean = s => String(s).replaceAll(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 300);
 
 async function get(fetcher, token, url) {
   const r = await fetcher(`https://api.github.com/${url}`, {headers: {Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}});
@@ -17,11 +20,13 @@ function latest(runs, name) {
 }
 
 export async function mergeGate({repo, pr, token, fetcher = fetch}) {
+  if (!REPO.test(String(repo)) || !/^\d{1,7}$/.test(String(pr))) return {ok: false, problems: ['invalid repository or pull request number']};
   const problems = [];
   let p, main, checks;
   try {
     p = await get(fetcher, token, `repos/${repo}/pulls/${pr}`);
     main = await get(fetcher, token, `repos/${repo}/commits/main`);
+    if (!SHA.test(String(p.head?.sha))) throw new Error('unexpected head commit');
     checks = await get(fetcher, token, `repos/${repo}/commits/${p.head.sha}/check-runs?per_page=100`);
   } catch (e) {
     return {ok: false, problems: [`cannot read the pull request or its checks: ${e.message}`]};
@@ -48,6 +53,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const args = Object.fromEntries(process.argv.slice(2).reduce((acc, v, i, all) => (v.startsWith('--') ? [...acc, [v.slice(2), all[i + 1]]] : acc), []));
   if (!args.repo || !args.pr || !process.env.GH_TOKEN) { console.error('usage: GH_TOKEN=… merge-gate.mjs --repo owner/name --pr <n>'); process.exit(2); }
   const r = await mergeGate({repo: args.repo, pr: args.pr, token: process.env.GH_TOKEN});
-  console.log(r.ok ? `merge gate: pass (head ${r.head.slice(0, 7)} on main ${r.main.slice(0, 7)})` : `merge gate: blocked\n- ${r.problems.join('\n- ')}`);
+  console.log(r.ok ? `merge gate: pass (head ${clean(r.head).slice(0, 7)} on main ${clean(r.main).slice(0, 7)})` : `merge gate: blocked\n- ${r.problems.map(clean).join('\n- ')}`);
   process.exit(r.ok ? 0 : 1);
 }

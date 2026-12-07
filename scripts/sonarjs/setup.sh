@@ -15,5 +15,5 @@ cat > "$dir/tsconfig.json" <<CFG
 CFG
 cp "$(dirname "$0")/eslint.config.mjs" "$dir/eslint.config.mjs"
 cli="$dir/node_modules/eslint/bin/eslint.js"
-test -f "$cli" || { echo "::error::ESLint CLI missing after install: $cli" >&2; exit 1; }
+[[ -f "$cli" ]] || { echo "::error::ESLint CLI missing after install: $cli" >&2; exit 1; }
 echo "$cli"

@@ -25,18 +25,18 @@ async function get(fetcher, token, url) {
 }
 
 export async function usage({repo, since, until, token, fetcher = fetch}) {
-  const rows = [];
-  for (let page = 1; page < 50; page++) {
+  const row = async run => {
+    const jobs = (await get(fetcher, token, `repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`)).jobs;
+    // A feedback run stopped by the gate skips the report step.
+    const skippedEarly = jobs.some(j => (j.steps ?? []).some(s => s.name === 'Report' && s.conclusion === 'skipped'));
+    return {workflow: run.name, minutes: billedMinutes(jobs), skippedEarly};
+  };
+  const pages = async (page, acc) => {
     const list = await get(fetcher, token, `repos/${repo}/actions/runs?per_page=100&page=${page}&created=${since}..${until}`);
-    for (const run of list.workflow_runs) {
-      if (run.status !== 'completed') continue;
-      const jobs = (await get(fetcher, token, `repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`)).jobs;
-      // A feedback run stopped by the gate skips the report step.
-      const skippedEarly = jobs.some(j => (j.steps ?? []).some(s => s.name === 'Report' && s.conclusion === 'skipped'));
-      rows.push({workflow: run.name, minutes: billedMinutes(jobs), skippedEarly});
-    }
-    if (list.workflow_runs.length < 100) break;
-  }
+    const rows = [...acc, ...await Promise.all(list.workflow_runs.filter(r => r.status === 'completed').map(row))];
+    return list.workflow_runs.length < 100 || page >= 50 ? rows : pages(page + 1, rows);
+  };
+  const rows = await pages(1, []);
   return summarize(rows);
 }
 
@@ -46,7 +46,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // --gh: go through an authenticated gh CLI instead of a token (e.g. a local session).
   const {execFileSync} = await import('node:child_process');
   const viaGh = async url => {
-    try { return {ok: true, status: 200, json: async () => JSON.parse(execFileSync(args.gh, ['api', url.replace('https://api.github.com/', '')], {encoding: 'utf8', maxBuffer: 64 * 1024 * 1024}))}; } catch { return {ok: false, status: 0, json: async () => ({})}; }
+    try {
+      const body = JSON.parse(execFileSync(args.gh, ['api', url.replace('https://api.github.com/', '')], {encoding: 'utf8', maxBuffer: 64 * 1024 * 1024}));
+      return {ok: true, status: 200, json: async () => body};
+    } catch {
+      return {ok: false, status: 0, json: async () => ({})};
+    }
   };
   const s = await usage({repo: args.repo, since: args.since, until: args.until, token: process.env.GH_TOKEN, ...(args.gh ? {fetcher: viaGh} : {})});
   console.log(`| workflow | runs | stopped early | billed minutes |\n| --- | --- | --- | --- |`);
