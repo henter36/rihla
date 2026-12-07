@@ -11,7 +11,7 @@ function ItemRow({item,onOpenVisit}){
  return <NoteRow item={item}/>;
 }
 
-export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging}){
+export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed}){
  return <View style={{flex:1}}>
   <View style={s.header}>
    <View style={s.headRow}>
@@ -40,6 +40,7 @@ export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit
      {view.items.map(i=><ItemRow key={i.id} item={i} onOpenVisit={onOpenVisit}/>)}
     </View>
     {onAdd&&<Pressable accessibilityRole="button" accessibilityHint="اكتب النشاط وابحث عن مكانه؛ نعرض أثره قبل الإضافة" onPress={onAdd} style={s.add}><Txt weight="semibold" style={{color:c.primary,textAlign:'center'}}>+ أضف نشاطًا لهذا اليوم</Txt></Pressable>}
+    {onAddFixed&&<Button variant="outline" title="+ أضف موعدًا ثابتًا" accessibilityHint="حجز أو موعد لا يتغير؛ نعرض أثره على اليوم قبل الإضافة" onPress={onAddFixed}/>}
     {wishlist&&<View style={s.wish}>
      <SectionHeader title="قائمة الرغبات" count={wishlist.count||null}/>
      {wishlist.count===0&&<Txt style={{color:c.muted,fontSize:size.sm}}>{wishlist.empty}</Txt>}

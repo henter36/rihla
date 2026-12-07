@@ -24,6 +24,7 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 const pe=require('./preview-edits.cjs');
 const {createBookingPreview}=require('./preview-booking.cjs');
 const {createLodgingPreview}=require('./preview-lodging.cjs');
+const {createFixedPreview}=require('./preview-fixed.cjs');
 const BOOKING_REQUESTS=require('../../contracts/examples/proposed/booking-requests.json');
 const BOOKING_MESSAGES=require('../../contracts/examples/proposed/booking-request-messages.json');
 const EDIT_EXAMPLE=require('../../contracts/examples/current/edit-remove.json');
@@ -196,6 +197,7 @@ export function createContractMock(){
  let wishlist=JSON.parse(JSON.stringify(examples['/trips/trip-ist/wishlist']));
  const bookings=createBookingPreview(BOOKING_REQUESTS,()=>edits.model.revision,BOOKING_MESSAGES);// #196
  const lodging=createLodgingPreview(()=>edits.model,m=>{edits.model=m});// #308
+ const fixed=createFixedPreview(()=>edits.model,m=>{edits.model=m});// #309
  const conflict=()=>Object.assign(new Error('نسخة قديمة'),{status:409});
  return {
   preview:true,
@@ -225,7 +227,7 @@ export function createContractMock(){
   },
   async post(path,body){
    if(path.startsWith('/me/privacy/'))return privacyPost(privacy,path,body);
-   const mailed=lodging.post(path,body)??bookings.post(path,body)??bookingConfirm(mail,path,body)??mailLink(mail,path);
+   const mailed=lodging.post(path,body)??fixed.post(path,body)??bookings.post(path,body)??bookingConfirm(mail,path,body)??mailLink(mail,path);
    if(mailed!==undefined)return mailed;
    const created=itineraryPost(gen,edits,trips,path,body);
    if(created!==undefined)return created;

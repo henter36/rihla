@@ -2,6 +2,7 @@
 // Sources: the TripModel item (+ model.sources/bookings) and, when available,
 // GET /trips/{tripId}/activities/{activityId}/offers (contract PartnerOffer).
 const f=require('./format.cjs');
+const fm=require('./fixed-model.cjs');
 const {duration}=require('./day-model.cjs');
 
 const AVAILABILITY={available:'متاح في هذا اليوم',unavailable:'غير متاح في هذا اليوم',unknown:'التوفر غير متحقق'};
@@ -35,6 +36,12 @@ function actionsFor(item,confirmed){
  return [{id:'move',label:'نقل'},{id:'remove',label:'حذف'}];
 }
 
+function bookingCard(booking,confirmed,offerList){
+ if(fm.isManual(booking))return {state:'confirmed',title:'موعد ثابت أدخلته',detail:'لا يحرّكه رِحلة، ولم يُحجز عن طريقنا.'};// #309
+ if(confirmed)return {state:'confirmed',title:'محجوز ومؤكد',detail:[booking?.provider?`لدى ${booking.provider}`:null,booking?.reference?`المرجع ${booking.reference}`:null].filter(Boolean).join(' · ')};
+ if(offerList.length)return {state:'offers',title:'احجز من الشريك',note:'الترتيب حسب التوفر والإلغاء والسعر والتقييم، لا حسب العمولة.',offers:offerList};
+ return {state:'none',title:'لا خيارات حجز مرتبطة بعد',note:'إن كان يحتاج حجزًا فاحجزه من مصدره، ثم أرسل التأكيد ليُربط هنا.'};
+}
 function activityView({model,dayId,itemId,offers}){
  const dayIndex=(model?.days??[]).findIndex(d=>d.id===dayId);
  const day=model?.days?.[dayIndex];
@@ -59,10 +66,7 @@ function activityView({model,dayId,itemId,offers}){
    {label:'نافذة مرنة',value:item.earliest!=null&&item.latest!=null?`${f.clock(item.earliest)} – ${f.clock(item.latest)}`:'غير محددة'},
   ],
   flags:[item.fixed||item.protected?'مثبّت':null,item.completed?'تم':null].filter(Boolean),
-  booking:confirmed
-   ?{state:'confirmed',title:'محجوز ومؤكد',detail:[booking?.provider?`لدى ${booking.provider}`:null,booking?.reference?`المرجع ${booking.reference}`:null].filter(Boolean).join(' · ')}
-   :offerList.length?{state:'offers',title:'احجز من الشريك',note:'الترتيب حسب التوفر والإلغاء والسعر والتقييم، لا حسب العمولة.',offers:offerList}
-   :{state:'none',title:'لا خيارات حجز مرتبطة بعد',note:'إن كان يحتاج حجزًا فاحجزه من مصدره، ثم أرسل التأكيد ليُربط هنا.'},
+  booking:bookingCard(booking,confirmed,offerList),
   sources,
   sourcesNote:sourcesNote(item,sources),
   actions:actionsFor(item,confirmed),

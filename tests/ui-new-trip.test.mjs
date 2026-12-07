@@ -165,3 +165,11 @@ test('alternatives carry the whole-day route check (#279): fits first, conflicts
   assert.equal(v.limited, 'قدّرنا مسارات بعض البدائل فقط ضمن حد الطلبات.');
   assert.match(read('mobile/ui/screens/NewTripFlow.js'), /disabled=\{busy\|\|!!o\.route\?\.blocked\}/);
 });
+
+test('#316 route reasons read in Arabic, not the generic fallback', () => {
+  const ntm = require('../mobile/ui/new-trip-model.cjs');
+  const base = {status: 'replacement_options', baseRevision: 1, dayId: 'd1', replaced: null, canApprove: false, saved: false, routeRequests: 0, note: ''};
+  const opt = (id, reason) => ({candidateId: id, name: id, place: id, start: 600, duration: 60, sourceUrls: [], routeCheck: {status: 'conditional', reason, routeDeltaMinutes: null, dayTravelDeltaMinutes: null}});
+  const v = ntm.optionsView({...base, options: [opt('a', 'PUBLISHED_POINT_REVIEW_REQUIRED'), opt('b', 'ROUTE_PROVIDER_NOT_CONFIGURED')]});
+  assert.deepEqual(v.options.map(o => o.route.text), ['موقع البديل يحتاج تأكيدًا قبل تقدير المسار.', 'تقدير المسارات غير مفعّل الآن.']);
+});

@@ -18,6 +18,7 @@ import ActivityScreen from './screens/ActivityScreen';
 import PreferenceEditor from './screens/PreferenceEditor';
 import AddActivitySheet from './screens/AddActivitySheet';
 import LodgingFlow from './screens/LodgingFlow';
+import FixedOnTrip from './screens/FixedOnTrip';
 import {BookingRequestBlock} from './BookingRequest';
 const {color:c}=require('./tokens.cjs');
 const nav=require('./nav-policy.cjs');
@@ -117,7 +118,19 @@ function mailLodgings(inbox){
 }
 // The program's «المبيت» card and day line; no button offline (changes need the server).
 function lodgingProps(model,dayId,open){
- return {lodging:lm.summary(model),lodgingLine:lm.dayLine(model,dayId),onLodging:open||null};
+ return {lodging:lm.summary(model),lodgingLine:lm.dayLine(model,dayId),onLodging:open?()=>open({kind:'lodging'}):null,onAddFixed:open?()=>open({kind:'fixed',dayId}):null};
+}
+// A fixed appointment on a saved trip (#309) is recorded through booking-preview/accept (#307).
+function bookingChangeApi(source,tripId){
+ return {
+  preview:body=>source.post(`/trips/${tripId}/booking-preview`,body),
+  accept:body=>source.post(`/trips/${tripId}/booking-accept`,body),
+ };
+}
+// Full-screen flows opened from the program's day (#308 lodging, #309 fixed appointment).
+function ProgramSheet({sheet,program,source,inbox,onDone,onCancel}){
+ if(sheet.kind==='fixed')return <FixedOnTrip model={program.model} dayId={sheet.dayId} api={bookingChangeApi(source,program.tripId)} onDone={onDone} onCancel={onCancel}/>;
+ return <LodgingFlow model={program.model} locality={program.title} mailLodgings={mailLodgings(inbox)} api={lodgingApi(source,program.tripId)} onDone={onDone} onCancel={onCancel}/>;
 }
 function editTarget(model,visit){
  const day=model.days.find(d=>d.id===visit.dayId);
@@ -313,10 +326,10 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   reloadModel(message);
  };
  // المبيت المتعدد (#308): its own reviewed flow; the program reloads only after approval.
- const [lodging,setLodging]=useState(false);
- const openLodging=()=>setLodging(true);// offline: the program gives no button (onLodging null)
- const finishLodging=message=>{
-  setLodging(false);
+ const [sheet,setSheet]=useState(null);// {kind:'lodging'|'fixed',dayId?}
+ const openSheet=setSheet;// offline: the program gives no button (onLodging/onAddFixed null)
+ const finishSheet=message=>{
+  setSheet(null);
   reloadModel(message);
  };
  // «تأخرت» (#35): today's active re-plan for the focused trip.
@@ -357,7 +370,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  if(!fontsLoaded||(!data&&!error))return <SafeAreaView style={s.center}><ActivityIndicator color={c.primary}/></SafeAreaView>;
  if(!data)return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/></SafeAreaView>;
  const phase=nav.phaseOf(data.focus);
- const flowOpen=!!(lodging||placing||editFlow);// one full-screen flow at a time over the program
+ const flowOpen=!!(sheet||placing||editFlow);// one full-screen flow at a time over the program
  return <SafeAreaView style={s.safe}>
   {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{source.preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي'}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
   <View style={{flex:1}} role="main">
@@ -368,15 +381,14 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
      onWishlist={wm.canAdd(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>}
    {dest==='trips'&&program&&editFlow&&<EditFlow kind={editFlow.kind} activity={editFlow.activity} model={program.model} locality={program.title} api={editApi(source,program.tripId)} proposalId={editFlow.proposalId}
      onDone={finishEdit} onCancel={()=>setEditFlow(null)}/>}
-   {dest==='trips'&&program&&lodging&&<LodgingFlow model={program.model} locality={program.title} mailLodgings={mailLodgings(data.inbox)} api={lodgingApi(source,program.tripId)}
-     onDone={finishLodging} onCancel={()=>setLodging(false)}/>}
+   {dest==='trips'&&program&&sheet&&<ProgramSheet sheet={sheet} program={program} source={source} inbox={data.inbox} onDone={finishSheet} onCancel={()=>setSheet(null)}/>}
    {dest==='trips'&&program?.visit&&!flowOpen&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)} request={offline?null:requestFor(program,source,reloadRequests)}
      onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={onActivityAction} onError={setNote}/>}
    {dest==='trips'&&program&&!program.visit&&!flowOpen&&<DayScreen view={dm.dayProgramView({model:program.model,dayId:program.dayId,today})} tripTitle={program.title}
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={addOwn}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}
      gaps={mm.gapsView(program.gaps,Date.now(),dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onOpenUrl={u=>openExternal(u,setNote)}
-     {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openLodging)}/>}
+     {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}/>}
    {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking}/>}
    {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}/>}
    {dest==='account'&&editing&&!privacy&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}

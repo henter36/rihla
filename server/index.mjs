@@ -80,7 +80,7 @@ const draftRoutes=[
   [({p})=>p[2]==='route-review'&&p.length===3, ({req,p,send,generation})=>
     handleReview(req,send,()=>generation.template(p[1]),input=>generation.review(p[1],input))],
   [({req,p})=>req.method==='POST'&&p[2]==='edit-preview'&&p.length===3, async ({req,p,send,generation})=>{
-    return send(200,generation.editPreview(p[1],await body(req)));
+    return send(200,await generation.editPreview(p[1],await body(req)));
   }],
   [({req,p})=>req.method==='POST'&&p[2]==='edit-accept'&&p.length===3, async ({req,p,send,generation})=>{
     return send(200,generation.editAccept(p[1],await body(req)));
