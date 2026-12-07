@@ -2507,7 +2507,7 @@
         },
         {
           "file": "server/itinerary-generation.mjs",
-          "contains": "assertReplacementCurrent(d,previous,context)"
+          "contains": "assertReplacementCurrent(d,previous,context,activeContext)"
         },
         {
           "file": "server/generation-focused-replacement.mjs",
