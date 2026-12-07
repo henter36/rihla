@@ -1,0 +1,32 @@
+{
+  "address": "trips-7f3k9q@in.rihla.example",
+  "verifiedSenders": 1,
+  "status": "ready",
+  "connections": [
+    {
+      "provider": "gmail",
+      "status": "connected",
+      "account": "m•••@gmail.com",
+      "mode": "testing",
+      "lastSyncAt": "2026-12-06T06:40:00Z",
+      "scope": "read_only_travel"
+    }
+  ],
+  "items": [
+    {
+      "id": "inb-tickets-dup",
+      "receivedAt": "2026-12-07T05:10:00Z",
+      "kind": "activity",
+      "summary": "جولة بحرية في البوسفور، 21 ديسمبر 14:00 — المرجع EX-1001",
+      "status": "pending_link",
+      "sourceRef": "mail:gmail:synthetic-9",
+      "suggestedMatch": null,
+      "duplicateOf": {
+        "tripId": "trip-ist",
+        "bookingId": "booking:4266e80b5f4d09543a6c673e5e5df06166960750208c28defe326fbb06d9d64f"
+      },
+      "extracted": null,
+      "tripSuggestion": null
+    }
+  ]
+}
