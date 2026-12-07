@@ -1,6 +1,7 @@
 // Internal metadata for the existing owner-scoped generation ledger.
 // Short-lived structured drafts are separate from the durable attempt ID.
 import {createHash} from 'node:crypto';
+import {initializeGenerationQueue,purgeGenerationQueue,discardGenerationQueue} from './generation-queue-store.mjs';
 import {generationDraftSnapshot,restoreGenerationDraftSnapshot} from './generation-draft-snapshot.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
@@ -15,13 +16,16 @@ export function initializeGenerationJobMetadata(db){
   owner_id TEXT NOT NULL,id TEXT NOT NULL,expires_at INTEGER NOT NULL,body TEXT NOT NULL,
   PRIMARY KEY(owner_id,id),FOREIGN KEY(owner_id,id) REFERENCES owned_attempts(owner_id,id) ON DELETE CASCADE);
   CREATE INDEX IF NOT EXISTS owned_generation_draft_expiry ON owned_generation_drafts(expires_at);`);
+ initializeGenerationQueue(db);
  if(!db.prepare('PRAGMA table_info(owned_generation_drafts)').all().some(c=>c.name==='focused_gap_keys')){db.exec("ALTER TABLE owned_generation_drafts ADD COLUMN focused_gap_keys TEXT NOT NULL DEFAULT '[]'")}
 }
 export function purgeExpiredGenerationDrafts(db,at){
  if(!time(at)){throw fail('GENERATION_CLOCK_INVALID')}
+ purgeGenerationQueue(db,at);
  return db.prepare('DELETE FROM owned_generation_drafts WHERE expires_at<=?').run(at).changes;
 }
 export function discardRestoredGenerationDrafts(db){
+ discardGenerationQueue(db);
  db.exec('DELETE FROM owned_generation_drafts');
 }
 // Read within the caller's export transaction: no nested transaction, writes,
@@ -62,7 +66,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
  const gapKeys=db.prepare('SELECT focused_gap_keys FROM owned_generation_drafts WHERE owner_id=? AND id=? AND expires_at=?');
  const saveGapKeys=db.prepare('UPDATE owned_generation_drafts SET focused_gap_keys=? WHERE owner_id=? AND id=? AND expires_at=?');
  const count=db.prepare('SELECT COUNT(*) AS n FROM owned_attempts WHERE owner_id=?');
- const finish=db.prepare("UPDATE owned_attempts SET status='draft_ready',result_trip_id=?,result_revision=?,result_expires_at=? WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL");
+ const finish=db.prepare("UPDATE owned_attempts SET status='draft_ready',result_trip_id=?,result_revision=?,result_expires_at=? WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
  function checkedClock(){const at=clock();if(!time(at)){throw fail('GENERATION_CLOCK_INVALID')}return at}
  function claim(id,normalized){
   requireId(id);
