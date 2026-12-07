@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {sonarCheck, sonarMarkdown, GATE_RULES, diagnostic} from '../scripts/sonar-local.mjs';
-import {feedbackDecision} from '../scripts/feedback-gate.mjs';
+import {feedbackDecision, verifyCovers} from '../scripts/feedback-gate.mjs';
 import {mergeGate, REQUIRED, testedPair, clean} from '../scripts/merge-gate.mjs';
 const read = p => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
@@ -56,7 +56,8 @@ test('SonarJS: every way the tool can fail is a failure, never a pass (#90)', ()
 const PUSHED = 'c'.repeat(40);
 const pr = (over = {}) => ({number: 7, state: 'open', draft: false, base: {ref: 'main'}, head: {ref: 'core/x', sha: PUSHED, repo: {full_name: 'o/r'}}, ...over});
 const answer = (body, status = 200) => async () => ({ok: status < 400, status, json: async () => body});
-const ask = over => feedbackDecision({event: 'push', repo: 'o/r', branch: 'core/x', sha: PUSHED, token: 't', ...over});
+const VERIFY = read('.github/workflows/verify.yml');
+const ask = over => feedbackDecision({event: 'push', repo: 'o/r', branch: 'core/x', sha: PUSHED, token: 't', verifyYml: VERIFY, ...over});
 
 test('branch feedback: open pull request into main → skipped; no pull request → runs', async () => {
   assert.equal((await ask({fetcher: answer([pr()])})).run, false);
@@ -67,6 +68,10 @@ test('branch feedback: open pull request into main → skipped; no pull request 
   assert.equal((await ask({fetcher: answer([pr({draft: true})])})).run, true, 'draft → runs');
   assert.equal((await ask({fetcher: answer([pr({head: {ref: 'core/x', sha: 'd'.repeat(40), repo: {full_name: 'o/r'}}})])})).run, true, 'PR head is not the pushed commit (yet) → runs');
   assert.equal((await ask({sha: '', fetcher: answer([pr()])})).run, true, 'unknown pushed commit → runs');
+  assert.equal((await ask({fetcher: answer([{...pr(), draft: undefined}])})).run, true, 'draft unknown → runs');
+  assert.equal(verifyCovers(VERIFY), true);
+  assert.equal((await ask({verifyYml: 'name: RIHLA verification (old, no shared SonarJS)', fetcher: () => assert.fail('not asked')})).run, true, 'branch still carrying the old verify → runs');
+  assert.equal((await ask({verifyYml: null, fetcher: () => assert.fail('not asked')})).run, true, 'verify.yml unreadable → runs');
   let url;
   await ask({fetcher: async u => { url = u; return {ok: true, status: 200, json: async () => []}; }});
   assert.match(url, /state=open&base=main&head=o%3Acore%2Fx$/);
@@ -124,7 +129,13 @@ test('merge gate: blocks on anything not proven (GPT review on #324)', async () 
   await blocked({runs: [check('verify', 'success', '05:00:00', {app: {slug: 'someone-else'}}), check('ownership'), check('SonarCloud Code Analysis')]}, /verify: no run from github-actions/);
   await blocked({pull: {mergeable: null}}, /not confirmed it mergeable \(null\)/);
   await blocked({pull: {mergeable: false}}, /not confirmed it mergeable \(false\)/);
-  await blocked({pull: {draft: true}}, /draft/);
+  await blocked({pull: {draft: true}}, /not confirmed ready \(draft: true\)/);
+  await blocked({pull: {draft: undefined}}, /not confirmed ready \(draft: undefined\)/);
+  // A newer run that is queued has no start time yet: it still decides (GPT re-review on #324).
+  for (const status of ['queued', 'pending', 'waiting']) {
+    await blocked({runs: [...REQUIRED.map(c => check(c.name, 'success', '05:00:00')), check('verify', null, '00:00:00', {status, started_at: null})]}, new RegExp(`verify: newest run is ${status}`));
+  }
+  await blocked({runs: [...REQUIRED.map(c => check(c.name)), check('verify', 'success', '05:00:00', {id: 'x'})]}, /verify: a run without a valid id/);
   await blocked({pull: {state: 'closed'}}, /is closed/);
   await blocked({pull: {base: {ref: 'dev'}}}, /not main/);
   await blocked({pull: {head: {sha: '../../evil'}}}, /unexpected head or main commit/);

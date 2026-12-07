@@ -2,11 +2,12 @@
 // Merge gate for a pull request (docs/COLLABORATION_ar.md §4). This plan has no branch protection,
 // so the merger runs this immediately before merging, then merges with the head SHA it printed.
 // It passes only on proof, never on timing:
-//  - the pull request is open, not a draft, into main, and GitHub says it is mergeable (true);
+//  - the pull request is open, draft === false, into main, and GitHub says it is mergeable (true);
 //  - the newest run of each required check, from the expected app, finished with success;
 //  - the newest verify run recorded (RIHLA_TESTED) that it tested exactly this head merged
 //    with exactly the current main. Any missing or older data blocks.
-// Left open (no branch protection): main can still move between this check and the merge call.
+// Left open (no branch protection): main can still move between this check and the merge call, so
+// the merger runs the gate again right before merging and merges with the head SHA it printed.
 //   GH_TOKEN=… node scripts/merge-gate.mjs --repo owner/name --pr <n>
 export const REQUIRED = [
   {name: 'verify', app: 'github-actions'},
@@ -37,15 +38,17 @@ async function get(fetcher, token, segments, query) {
   return r.json();
 }
 // The newest run of a check from the expected app, whatever its state: an older success never
-// stands in for a newer run that is still going, failed or was cancelled.
+// stands in for a newer run that is queued, still going, failed or was cancelled. Check run ids
+// grow with every new run, and a queued run has no start time yet, so the id decides.
 function newest(runs, {name, app}) {
-  return runs.filter(c => c.name === name && c.app?.slug === app)
-    .sort((a, b) => (Date.parse(b.started_at) || 0) - (Date.parse(a.started_at) || 0) || b.id - a.id)[0] ?? null;
+  const mine = runs.filter(c => c.name === name && c.app?.slug === app);
+  if (mine.some(c => !Number.isSafeInteger(c.id) || c.id < 1)) return {invalid: true};
+  return mine.sort((a, b) => b.id - a.id)[0] ?? null;
 }
 function pullProblems(p, pr) {
   const out = [];
   if (p.state !== 'open') out.push(`pull request #${pr} is ${p.state}`);
-  if (p.draft) out.push('pull request is a draft');
+  if (p.draft !== false) out.push(`pull request is not confirmed ready (draft: ${p.draft})`);
   if (p.base?.ref !== 'main') out.push(`base is ${p.base?.ref}, not main`);
   if (p.mergeable !== true) out.push(`GitHub has not confirmed it mergeable (${p.mergeable})`);
   return out;
@@ -55,6 +58,7 @@ function checkProblems(runs, head) {
   for (const check of REQUIRED) {
     const c = newest(runs, check);
     if (!c) out.push(`${check.name}: no run from ${check.app} on head ${head.slice(0, 7)}`);
+    else if (c.invalid) out.push(`${check.name}: a run without a valid id`);
     else if (c.status !== 'completed') out.push(`${check.name}: newest run is ${c.status}`);
     else if (c.conclusion !== 'success') out.push(`${check.name}: newest run ${c.conclusion}`);
   }
@@ -82,7 +86,7 @@ export async function mergeGate({repo, pr, token, fetcher = fetch}) {
   }
   const problems = [...pullProblems(p, pr), ...checkProblems(runs, p.head.sha)];
   const verify = newest(runs, REQUIRED[0]);
-  if (verify?.status === 'completed' && verify.conclusion === 'success') {
+  if (!verify?.invalid && verify?.status === 'completed' && verify.conclusion === 'success') {
     try {
       const notes = await get(fetcher, token, ['repos', owner, name, 'check-runs', verify.id, 'annotations'], '?per_page=100');
       problems.push(...pairProblems(testedPair(notes), p.head.sha, main));
