@@ -5,15 +5,15 @@ import {generationDraftsForExport} from './generation-job-store.mjs';
 import {normalizeGeneration} from './itinerary-planner.mjs';
 const fail=()=>Object.assign(Error('GENERATION_EXPORT_INVALID'),{code:'GENERATION_EXPORT_INVALID',status:500});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-function queueRows(db,ownerId,at){
- return db.prepare("SELECT q.id,q.body,q.expires_at,a.created_at,a.input_fingerprint FROM owned_generation_queue q JOIN owned_attempts a ON a.owner_id=q.owner_id AND a.id=q.id WHERE q.owner_id=? AND a.status='started' AND q.expires_at>? AND a.input_fingerprint IS NOT NULL ORDER BY q.id").all(ownerId,at);
+function retainedInputRows(db,ownerId,at){
+ return db.prepare("SELECT q.id,q.body,q.expires_at,a.created_at,a.input_fingerprint FROM owned_generation_queue q JOIN owned_attempts a ON a.owner_id=q.owner_id AND a.id=q.id WHERE q.owner_id=? AND a.status='started' AND q.expires_at>? AND a.input_fingerprint IS NOT NULL UNION ALL SELECT id,resume_input AS body,resume_expires_at AS expires_at,created_at,input_fingerprint FROM owned_attempts WHERE owner_id=? AND status='started' AND resume_expires_at>? AND resume_input IS NOT NULL AND input_fingerprint IS NOT NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id) ORDER BY id").all(ownerId,at,ownerId,at);
 }
 function checkScope(ownerId,at){
  if(typeof ownerId!=='string'||!ownerId||!Number.isSafeInteger(at)||at<0||at>8640000000000000){throw fail()}
 }
 export function generationExportReferences(db,ownerId,at){
  checkScope(ownerId,at);
- const pending=queueRows(db,ownerId,at).map(row=>row.id);
+ const pending=retainedInputRows(db,ownerId,at).map(row=>row.id);
  const drafts=generationDraftsForExport(db,ownerId,at).map(d=>({requestId:d.requestId,tripId:d.trip.id,revision:d.trip.revision}));
  return {pending,drafts};
 }
@@ -33,7 +33,7 @@ export function readGenerationExport(db,ownerId,refs,at){
  const ids=new Set(refs.pending),drafts=new Map(refs.drafts.map(d=>[d.requestId,d]));
  db.exec('BEGIN');
  try{
-  const generationRequests=queueRows(db,ownerId,at).filter(row=>ids.has(row.id)).map(pendingInput);
+  const generationRequests=retainedInputRows(db,ownerId,at).filter(row=>ids.has(row.id)).map(pendingInput);
   const generationDrafts=generationDraftsForExport(db,ownerId,at).filter(d=>{
    const ref=drafts.get(d.requestId);
    return ref?.tripId===d.trip.id&&ref.revision===d.trip.revision;

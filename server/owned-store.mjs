@@ -140,7 +140,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
    }catch(e){db.exec('ROLLBACK');throw e}
   },
   finishGeneration:(id,status)=>{
-   if(!['draft_ready','blocked'].includes(status)||db.prepare("UPDATE owned_attempts SET status=? WHERE owner_id=? AND id=? AND status='started' AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)").run(status,ownerId,id).changes!==1)throw fail('GENERATION_LEDGER_CONFLICT');
+   if(!['draft_ready','blocked'].includes(status)||db.prepare("UPDATE owned_attempts SET status=?,resume_input=NULL,resume_expires_at=NULL WHERE owner_id=? AND id=? AND status='started' AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)").run(status,ownerId,id).changes!==1)throw fail('GENERATION_LEDGER_CONFLICT');
   },
   createGeneratedTrip:(requestId,t,rev,choices,affected,confirmedPlaces,evidenceRecords=[],expectedFingerprint)=>{
    if(!Number.isSafeInteger(rev)||rev<1||t.revision!==rev+1)return false;

@@ -85,7 +85,16 @@ test('generation export references never extend the retention of queued inputs o
  assert.ok(!JSON.stringify(data).includes('OTHER-OWNER'));
  assert.throws(()=>b.readPrivacyExport(receipt.id),{status:404});
  a.acceptGenerationQueue(raw(ids[2]));
+ a.takeGenerationQueue(ids[2]);
  assert.deepEqual(a.readPrivacyExport(receipt.id).generationRequests.map(x=>x.requestId),[ids[0]]);
+ const retainedReceipt=a.generatePrivacyExport({kind:'export',confirm:true});
+ const retained=a.readPrivacyExport(retainedReceipt.id);
+ assertSchema('PrivacyExport',retained);
+ assert.deepEqual(retained.generationRequests.map(x=>x.requestId),[ids[0],ids[2]]);
+ assert.deepEqual(retained.generationRequests[1].input.fixedAppointments,raw(ids[2]).fixedAppointments);
+ assert.ok(!db.prepare('SELECT body FROM owned_privacy_exports WHERE request_id=?').get(retainedReceipt.id).body.includes('PRIVATE-'));
+ a.finishGeneration(ids[2],'blocked');
+ assert.deepEqual(a.readPrivacyExport(retainedReceipt.id).generationRequests.map(x=>x.requestId),[ids[0]]);
  await g.runQueued(ids[0]);
  assert.deepEqual(a.readPrivacyExport(receipt.id).generationRequests,[]);
  assert.deepEqual(a.readPrivacyExport(receipt.id).generationDrafts.map(x=>x.requestId),[ids[1]]);
