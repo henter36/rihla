@@ -36,6 +36,10 @@ export function openSessions(path,{clock=Date.now}={}){
     db.exec('COMMIT');return {token,expiresAt:end};
    }catch(e){db.exec('ROLLBACK');throw e}
   },
+  // Trusted service lookup, not a credential or a session.
+  isAccountLive(id){
+   return validId(id)&&db.prepare('SELECT enabled FROM session_accounts WHERE id=?').get(id)?.enabled===1;
+  },
   resolve(token){
    if(!validToken(token))return null;
    const n=now();
