@@ -63,3 +63,31 @@ test('matching institutional event corroborates the named organizer only for the
  assert.equal(run({...second,activities:[{activityId:record.id,matchedEvents:[{...event,eventStatus:'EventCancelled'}]}]}).corroboratedOrganizers.length,0);
  assert.equal(run(second,{...stop,fixed:true,title:'Other'}).organizerClaims.length,0);
 });
+
+test('fixed sessions require their exact reviewed window, not a flexible or raw session observation',()=>{
+ const session={...record,planningWindowBasis:'fixed_session',planningWindows:{[date]:{start:'10:00',end:'10:30'}},status:'tentative_review_window',sourceReview:{eligibleDates:[date],excludedDates:[],conflicts:[]}};
+ const reasons=(a,s)=>audit(a,s).stops[0].reasons;
+ assert.ok(!reasons(session,{...stop,fixed:true}).includes('VISIT_WINDOW_NOT_ESTABLISHED'));
+ for(const s of [stop,{...stop,fixed:true,duration:15},{...stop,fixed:true,start:610}]){
+  assert.ok(reasons(session,s).includes('VISIT_WINDOW_NOT_ESTABLISHED'));
+ }
+ const rawOnly={...session,planningWindows:{},identity:{sessions:[{date,start:'10:00',end:'10:30',status:'source_session_candidate'}]}};
+ assert.ok(reasons(rawOnly,{...stop,fixed:true}).includes('VISIT_WINDOW_NOT_ESTABLISHED'));
+});
+test('identity mismatch cannot lend source or entrance evidence to the allocated stop',()=>{
+ const a={...record,fields:[field,{...field,field:'reportedAccessCoordinates',value:{latitude:1,longitude:2}}]};
+ for(const [r,s] of [[a,{...stop,place:'Another branch'}],[{...a,sourceReview:{identityReviewRequired:true}},stop]]){
+  const result=audit(r,s).stops[0];
+  assert.ok(result.reasons.includes('IDENTITY_REVIEW_REQUIRED'));
+  assert.equal(result.registeredPrimarySourceCount,0);
+  assert.deepEqual(result.directSources,[]);
+  assert.deepEqual(result.reportedEntranceCoordinates,[]);
+ }
+});
+test('review conflicts, pending evidence and unreviewed dates are distinct from closure',()=>{
+ const a={...record,status:'pending',sourceReview:{eligibleDates:['2027-01-03'],excludedDates:[],conflicts:[{date,reason:'contradictory hours'}]}};
+ const r=audit(a).stops[0];
+ for(const reason of ['VISIT_DATE_NOT_REVIEWED','VISIT_EVIDENCE_CONFLICT','VISIT_EVIDENCE_NOT_REVIEWED'])assert.ok(r.reasons.includes(reason));
+ assert.equal(r.status,'incomplete');
+ assert.ok(!r.reasons.includes('VISIT_DATE_RESTRICTED'));
+});

@@ -17,21 +17,32 @@ function sourceEvidence(record,context){
 }
 function windowMatches(day,stop,record){
  const window=record.planningWindows?.[day.date],lo=minutes(window?.start),hi=minutes(window?.end);
- if(lo!==null&&hi!==null&&stop.start>=lo&&stop.start+stop.duration<=hi)return true;
- return (record.identity?.sessions??[]).some(s=>s.date===day.date&&minutes(s.start)===stop.start&&minutes(s.end)===stop.start+stop.duration&&s.status==='source_session_candidate');
+ if(record.planningWindowBasis==='fixed_session'){
+  return stop.fixed===true&&lo!==null&&hi!==null&&hi>lo&&stop.start===lo&&stop.start+stop.duration===hi;
+ }
+ return lo!==null&&hi!==null&&hi>lo&&stop.start>=lo&&stop.start+stop.duration<=hi;
+}
+function visitDiagnostics(day,stop,record){
+ const reasons=new Set(record.issues??[]);
+ const identityMatches=record.name===stop.title&&record.place===stop.place&&!record.sourceReview?.identityReviewRequired;
+ if(!identityMatches)reasons.add('IDENTITY_REVIEW_REQUIRED');
+ if(record.sourceReview?.excludedDates?.includes(day.date))reasons.add('VISIT_DATE_RESTRICTED');
+ if(record.sourceReview?.conflicts?.length)reasons.add('VISIT_EVIDENCE_CONFLICT');
+ if(record.sourceReview?.eligibleDates&&!record.sourceReview.eligibleDates.includes(day.date))reasons.add('VISIT_DATE_NOT_REVIEWED');
+ if(record.status&&record.status!=='tentative_review_window')reasons.add('VISIT_EVIDENCE_NOT_REVIEWED');
+ if(!windowMatches(day,stop,record))reasons.add('VISIT_WINDOW_NOT_ESTABLISHED');
+ return {reasons,identityMatches};
 }
 function assessStop(day,stop,record,context){
  const base={activityId:stop.id,date:day.date};
  if(stop.provenance==='user_added'||stop.id.startsWith('user-fixed-'))return {...base,status:'traveler_supplied',reasons:[]};
  if(!record)return {...base,status:'incomplete',reasons:['RESEARCH_RECORD_MISSING']};
- const reasons=new Set(record.issues??[]);
- if(record.name!==stop.title||record.place!==stop.place||record.sourceReview?.identityReviewRequired)reasons.add('IDENTITY_REVIEW_REQUIRED');
- if(record.sourceReview?.excludedDates?.includes(day.date)||record.sourceReview?.conflicts?.includes(day.date))reasons.add('VISIT_DATE_RESTRICTED');
- if(!windowMatches(day,stop,record))reasons.add('VISIT_WINDOW_NOT_ESTABLISHED');
- const sources=sourceEvidence(record,context);
+ const {reasons,identityMatches}=visitDiagnostics(day,stop,record);
+ // Do not attribute source or entrance evidence to an ambiguous or different venue.
+ const sources=identityMatches?sourceEvidence(record,context):[];
  const scoped=sources.filter(s=>['organizers','local_institutions'].includes(s.scope?.category));
  const accessPoints=scoped.filter(s=>s.field==='reportedAccessCoordinates');
- const organizerClaims=organizerSessionEvidence(record,day,stop,context);
+ const organizerClaims=identityMatches?organizerSessionEvidence(record,day,stop,context):[];
  const corroboratedOrganizers=corroboratedOrganizerClaims(organizerClaims,record,day,stop,context);
  // A registered source, published point or reviewed window is not sufficient.
  for(const reason of ['ACTIVITY_AUTHORITY_NOT_ESTABLISHED','ACCESS_RESTRICTIONS_NOT_VERIFIED','NAVIGATION_POINT_NOT_VERIFIED','ROUTE_NOT_VERIFIED'])reasons.add(reason);
