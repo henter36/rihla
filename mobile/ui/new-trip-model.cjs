@@ -106,18 +106,44 @@ function editRequest(edit, revision, candidateId) {
   return gf.candidateEdit(edit.kind === 'replace' ? {kind: 'replace', activityId: edit.activityId} : {kind: 'complete', dayId: edit.dayId}, revision, candidateId);
 }
 
+// Route check per alternative (#279): whole-day estimate after the swap, including the return to
+// the lodging. It orders and explains; picking still goes through preview, route review and approval.
+const ROUTE_REASON = {
+  MODE_REQUIRES_TIMETABLE_REVIEW: 'النقل العام يحتاج مراجعة الجداول؛ لم نقدّر المسار.',
+  PLACE_SELECTION_REQUIRED: 'حدّد مواقع المحطات أولًا لنقدّر المسار.',
+  ROUTE_SEARCH_LIMITED: 'لم نقدّر مسار هذا البديل ضمن حد الطلبات.',
+  ROUTE_ESTIMATE_UNAVAILABLE: 'تعذّر تقدير المسار الآن.',
+  VISIT_EVIDENCE_REQUIRED: 'موعد الزيارة يحتاج تحققًا قبل تقدير المسار.',
+};
+const minutesText = n => f.arabicCount(n, {one: 'دقيقة', two: 'دقيقتان', few: k => `${k} دقائق`, many: k => `${k} دقيقة`});
+function travelText(delta) {
+  if (delta == null) return 'اليوم يكتمل بهذا البديل حسب التقدير.';
+  if (delta === 0) return 'لا يغيّر زمن التنقل في اليوم.';
+  return delta > 0 ? `يزيد التنقل في اليوم ${minutesText(delta)}.` : `يوفّر ${minutesText(-delta)} من التنقل في اليوم.`;
+}
+function routeView(check) {
+  if (!check) return null;
+  if (check.status === 'day_route_estimate_fits') return {tone: 'ok', text: travelText(check.dayTravelDeltaMinutes ?? check.routeDeltaMinutes), blocked: false};
+  if (check.status === 'day_route_conflict' || check.status === 'local_route_conflict')
+    return {tone: 'warn', text: 'لا يكتمل اليوم بهذا البديل: الانتقالات لا تتسع قبل المواعيد التالية أو العودة للسكن.', blocked: true};
+  return {tone: 'neutral', text: ROUTE_REASON[check.reason] ?? 'لم نتحقق من مسار هذا البديل بعد.', blocked: false};
+}
+const RANK = {day_route_estimate_fits: 0, conditional: 1, undefined: 1, day_route_conflict: 2, local_route_conflict: 2};
 function optionsView(result) {
   const r = result.replaced;
+  const options = result.options.map((o, i) => ({
+    id: o.candidateId, name: o.name, place: o.place !== o.name ? o.place : null,
+    time: `${f.clock(o.start)} · ${o.duration} دقيقة`,
+    shift: o.shiftMinutes ? `يُزاح ما بعده ${o.shiftMinutes} دقيقة` : null,
+    source: o.sourceUrls.length ? 'له مصدر منشور' : 'بلا مصدر مرتبط بعد',
+    route: routeView(o.routeCheck), rank: RANK[o.routeCheck?.status] ?? 1, order: i,
+  })).sort((a, b) => a.rank - b.rank || a.order - b.order).map(({rank, order, ...o}) => o);
   return {
     title: r ? `بدائل «${r.title}»` : 'أنشطة مقترحة لهذا اليوم',
     note: result.note,
+    limited: result.searchLimited ? 'قدّرنا مسارات بعض البدائل فقط ضمن حد الطلبات.' : null,
     empty: result.options.length ? null : (r ? 'لا بديل يتسع في الوقت نفسه الآن.' : 'لا اقتراحات تتسع في هذا اليوم الآن.'),
-    options: result.options.map(o => ({
-      id: o.candidateId, name: o.name, place: o.place !== o.name ? o.place : null,
-      time: `${f.clock(o.start)} · ${o.duration} دقيقة`,
-      shift: o.shiftMinutes ? `يُزاح ما بعده ${o.shiftMinutes} دقيقة` : null,
-      source: o.sourceUrls.length ? 'له مصدر منشور' : 'بلا مصدر مرتبط بعد',
-    })),
+    options,
   };
 }
 
