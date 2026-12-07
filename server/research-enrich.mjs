@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import { discover } from './providers.mjs';
 import { evidenceSegments, normalizeActivities, buildPreview, planningInput, verificationQueue } from './research-plan.mjs';
 import { extractLocal } from './research-local.mjs';
@@ -8,7 +9,25 @@ const key=c=>clean(c.name).normalize('NFKC').toLowerCase()+'|'+clean(c.place).no
 const safeCode=e=>typeof e?.code==='string'&&/^[A-Z_]{1,60}$/.test(e.code)?e.code:'REVIEW_FAILED';
 
 // Fresh cited web-search observations are not proof of organizer authority.
+function reviewIdentity(cards,input){
+ return createHash('sha256').update(JSON.stringify({destination:input.destination,startDate:input.startDate,endDate:input.endDate,cards:cards.map(c=>({id:c.id,name:c.name,place:c.place}))})).digest('hex');
+}
+const invalidCheckpoint=()=>Object.assign(Error('INVALID_REVIEW_CHECKPOINT'),{code:'INVALID_REVIEW_CHECKPOINT'});
+function readReviewCheckpoint(report,cards,input){
+ if(report.identity!==reviewIdentity(cards,input)||!Array.isArray(report.findings)||!Array.isArray(report.rejected)){throw invalidCheckpoint()}
+ return {findings:structuredClone(report.findings),rejected:structuredClone(report.rejected)};
+}
+export function projectReviewCheckpoint(report,cards,body){
+ const input=research(body),{findings,rejected}=parseReview(report,cards,input);
+ // Exact cited observations are retained for downstream conflict and source
+ // checks; never retain the provider response, citationParts or raw usage.
+ const sources=Array.isArray(report.sources)?report.sources.map(s=>({url:s.url,title:typeof s.title==='string'?s.title.slice(0,300):''})):[];
+ return {version:1,status:'review_checkpoint',identity:reviewIdentity(cards,input),findings,rejected,sources,
+  checkedAt:typeof report.checkedAt==='string'&&Number.isFinite(Date.parse(report.checkedAt))?report.checkedAt:null,
+  searchCalls:Number.isSafeInteger(report.searchCalls)&&report.searchCalls>=0?report.searchCalls:null};
+}
 export function parseReview(report,cards,input){
+ if(report?.version===1&&report.status==='review_checkpoint')return readReviewCheckpoint(report,cards,input);
  const findings=[],rejected=[];
  for(const seg of evidenceSegments(report)){
   const header=seg.excerpt.split(/\r?\n/,1)[0];
