@@ -3,14 +3,14 @@
 import {approvedURL} from './research-source-inspection.mjs';
 import {reportedOrganizers} from './research-organizer-evidence.mjs';
 import {coordinates} from './routing-point.mjs';
-const fail=()=>Object.assign(Error('GENERATION_INSPECTION_INVALID'),{code:'GENERATION_INSPECTION_INVALID'});
+const fail=()=>Object.assign(new Error('GENERATION_INSPECTION_INVALID'),{code:'GENERATION_INSPECTION_INVALID'});
 const scalar=x=>x===null||['string','boolean'].includes(typeof x)||typeof x==='number'&&Number.isFinite(x);
 function fields(raw,keys){
  return Object.fromEntries(keys.filter(k=>raw!=null&&Object.hasOwn(raw,k)&&scalar(raw[k])).map(k=>[k,raw[k]]));
 }
 function list(raw,project){
  if(!Array.isArray(raw)){throw fail()}
- return raw.map(project);
+ return raw.map(item=>project(item));
 }
 const strings=raw=>list(raw,x=>{
  if(typeof x!=='string'){throw fail()}
