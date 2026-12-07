@@ -115,3 +115,23 @@ test('authenticated preferences are isolated by session and cannot be written af
  await req(a,path,changed,401,{},'PUT');
  assert.deepEqual(await req(b,path),initial);
 });
+
+test('opt-in fixture host schedules an accepted job independently of the traveler session',async t=>{
+ let calls=0;
+ const fixture=createOwnedSessionFixture({sessionClock:()=>before,planningClock:()=>before,privacyClock:()=>before,generationResearcher:async()=>{calls++;return {activities:[],preview:{trip:{days:[]}}}},generationSchedule:{intervalMs:100,setTimer:()=>1,clearTimer:()=>{}}});
+ t.after(async()=>{if(fixture.server.listening)await new Promise(r=>fixture.server.close(r));await fixture.cleanup()});
+ fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');
+ await fixture.runGenerationSchedule();
+ const [a,b]=fixture.accounts,base='http://127.0.0.1:'+fixture.server.address().port,headers={Authorization:'Bearer '+a.token,'Content-Type':'application/json'};
+ const {requestId}=await (await fetch(base+'/itineraries/request-id',{headers})).json();
+ const raw={requestId,destination:'City',startDate:date,endDate:date,planning:{basePlace:'Private lodging',zone:'Europe/Madrid',mode:'walk',start:540,end:1080},fixedAppointments:[{date,title:'Fixed',place:'Venue F',start:840,duration:30}],consent:true};
+ fixture.inspectOwner(a.id,store=>store.acceptGenerationQueue(raw));
+ const logout=await fetch(base+'/session/logout',{method:'POST',headers});assert.equal(logout.status,200);await logout.text();
+ const result=await fixture.runGenerationSchedule();
+ assert.deepEqual(result,{draftReady:1,idle:1,busy:0,notTaken:0,failed:0});
+ assert.equal(fixture.inspectOwner(a.id,store=>store.readGenerationDraft(requestId)).snapshot.trip.days[0].activities[0].start,840);
+ assert.equal(fixture.inspectOwner(b.id,store=>store.readGenerationDraft(requestId)),null);
+ assert.equal((await fixture.runGenerationSchedule()).idle,2);
+ assert.equal(calls,1);
+ const blocked=await fetch(base+'/itineraries/'+requestId,{headers});assert.equal(blocked.status,401);await blocked.text();
+});
