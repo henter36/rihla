@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseReview,applyReview,enrichResearch} from '../server/research-enrich.mjs';
+import {parseReview,applyReview,enrichResearch,projectReviewCheckpoint} from '../server/research-enrich.mjs';
 const input={destination:'Girona',startDate:'2027-01-01',endDate:'2027-01-03',preferences:'family',planning:{basePlace:'Hotel',zone:'Europe/Madrid',mode:'walk',start:540,end:1200}};
 const card={id:'activity-1',name:'Market',place:'Square',kind:'event',description:'market',date:null,start:null,end:null,priceText:null,bookingUrl:null,sources:[{url:'https://example.org/old'}],calendar:{type:'range',visitMinutes:30,excludedDates:['2027-01-01'],eligibleDates:['2027-01-02','2027-01-03'],openingStart:'09:00',openingEnd:'15:00',exceptionCheckPending:true,warnings:[]}};
 function report(lines){const text=lines.map((s,i)=>(i+1)+') '+s+' SRC'+i).join('\n\n');const annotations=[...text.matchAll(/SRC\d+/g)].map(m=>({url:'https://example.org/'+m[0],start_index:m.index,end_index:m.index+m[0].length}));return {status:'research_candidate',text,citationParts:[{text,annotations}],sources:annotations.map(a=>({url:a.url})),checkedAt:'2026-12-04T00:00:00Z',searchCalls:1}}
@@ -43,4 +43,21 @@ test('exact reviewed dates resolve an unknown permanent place without inventing 
  assert.equal(applyReview([c],[]).planningCards.length,0);
  const closed=parseReview(report([line('2027-01-02','CLOSED')]),[c],input).findings;
  assert.equal(applyReview([c],[...observations,...closed]).planningCards.length,0);
+});
+
+test('structured review replay preserves conflicting and unknown observations without raw provider output',async()=>{
+ const raw=report([line('2027-01-01','CLOSED'),line('2027-01-02','OPEN 10:00–12:00'),line('2027-01-02','CLOSED'),line('2027-01-03','UNKNOWN'),'activity-1 — Other — Square — 2027-01-03 — CLOSED']);
+ raw.raw={secret:'RAW-PROVIDER-MARKER'};
+ const stored=JSON.parse(JSON.stringify(projectReviewCheckpoint(raw,[card],input)));
+ assert.equal(stored.text,undefined);assert.equal(stored.citationParts,undefined);
+ assert.ok(!JSON.stringify(stored).includes('RAW-PROVIDER-MARKER'));
+ assert.deepEqual(parseReview(stored,[card],input),parseReview(raw,[card],input));
+ const original=await enrichResearch(input,baseline,{...offline,allowSupplement:false,discoverer:async()=>raw});
+ const replay=await enrichResearch(input,baseline,{...offline,allowSupplement:false,discoverer:async()=>stored});
+ assert.deepEqual(replay.cards,original.cards);
+ assert.deepEqual(replay.preview.coverage,original.preview.coverage);
+ assert.deepEqual(replay.reviewRejected,original.reviewRejected);
+ assert.equal(replay.canApprove,false);
+ assert.throws(()=>parseReview(stored,[{...card,place:'Different'}],input),{code:'INVALID_REVIEW_CHECKPOINT'});
+ assert.throws(()=>parseReview(stored,[card],{...input,endDate:'2027-01-04'}),{code:'INVALID_REVIEW_CHECKPOINT'});
 });
