@@ -87,10 +87,10 @@ paths:
         - "traveler"
       summary: "قبول سريع لطلب إعداد مسودة رحلة"
       operationId: "acceptItineraryJob"
-      x-status: "proposed"
-      x-source: "-"
+      x-status: "current"
+      x-source: "server/generation-job-http.mjs"
       x-examples: "examples/proposed/generation-job.json"
-      x-notes: "جلسة المالك مطلوبة؛ يحفظ الطلب قبل القبول، وتكرار المعرّف والمدخل لا ينشئ محاولة جديدة. لا يغيّر POST التوليد الحالي. 202 للطلب المقبول الجاري أو المنتظر، و200 لحالة طلب سابق منتهية."
+      x-notes: "جلسة المالك مطلوبة؛ يحفظ الطلب قبل القبول، وتكرار المعرّف والمدخل لا ينشئ محاولة جديدة. لا يغيّر POST التوليد الحالي. 202 للطلب المقبول الجاري أو المنتظر، و200 لحالة طلب سابق منتهية. متاح في مضيف الجلسات الاصطناعي عند تفعيل الجدولة فقط؛ لا تشغيل إنتاجي."
       security:
         - devToken: []
       requestBody:
@@ -126,10 +126,10 @@ paths:
         - "traveler"
       summary: "قراءة حالة التوليد واسترجاع مرجع النتيجة"
       operationId: "readItineraryJob"
-      x-status: "proposed"
-      x-source: "-"
+      x-status: "current"
+      x-source: "server/generation-job-http.mjs"
       x-examples: "examples/proposed/generation-job.json"
-      x-notes: "قراءة معزولة بالمالك فقط؛ لا استدعاء خارجي أو إعادة تشغيل من GET. draft_ready يتطلب جسمًا محفوظًا صالحًا؛ يُقرأ عبر GET /itineraries/{itineraryId} باستعمال requestId. saved يتطلب رحلة محفوظة لنفس المالك. لا يستدل من started وحدها على عامل حي. unknown_outcome لا يعيد الإرسال."
+      x-notes: "قراءة معزولة بالمالك فقط؛ لا استدعاء خارجي أو إعادة تشغيل من GET. draft_ready يتطلب جسمًا محفوظًا صالحًا؛ يُقرأ عبر GET /itineraries/{itineraryId} باستعمال requestId. saved يتطلب رحلة محفوظة لنفس المالك. لا يستدل من started وحدها على عامل حي. unknown_outcome لا يعيد الإرسال. متاح في مضيف الجلسات الاصطناعي عند تفعيل الجدولة فقط؛ running دليل المنفذ المحلي لا سجل محاولة قديمة."
       security:
         - devToken: []
       parameters:
@@ -150,6 +150,8 @@ paths:
           description: "جلسة غير مصرح بها"
         "404":
           description: "الطلب غير موجود للمالك"
+        "503":
+          description: "تعذر قراءة الحالة بسبب عدم إتاحة التخزين"
   "/itineraries/{itineraryId}":
     get:
       tags:
