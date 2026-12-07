@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {adminAuditProjection} from './generation-admin-audit.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {replacementOptions,completionOptions} from './activity-replacement.mjs';
 import {summarizeItinerary} from './itinerary-planner.mjs';
@@ -14,15 +15,15 @@ import {reconcileEvidence,unifiedResearch} from './research-unified.mjs';
 import {configuredIndexLookup} from './public-index.mjs';
 import {discover} from './providers.mjs';
 import {createRouteReviews} from './route-review.mjs';
-import {generationRouteReadiness,routeReadinessNote} from './generation-route-readiness.mjs';
-import {generationSourceRegistry,generationSourceNote} from './generation-source-registry.mjs';
-import {daylightPlanNote} from './research-daylight-access.mjs';
-import {entranceSelectionAudit,entranceRouteNote} from './generation-entrance-readiness.mjs';
-import {generationScheduleGate} from './generation-schedule-gate.mjs';
-import {generationVerificationContext,generationSourceReadiness,sourceReadinessNote} from './generation-source-readiness.mjs';
+import {generationRouteReadiness,routeReadinessSummary} from './generation-route-readiness.mjs';
+import {generationSourceRegistry,generationSourceSummary} from './generation-source-registry.mjs';
+import {daylightPlanCount} from './research-daylight-access.mjs';
+import {entranceSelectionAudit,entranceRouteSummary} from './generation-entrance-readiness.mjs';
+import {generationScheduleGate,scheduleGateSummary} from './generation-schedule-gate.mjs';
+import {generationVerificationContext,generationSourceReadiness,sourceReadinessSummary} from './generation-source-readiness.mjs';
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit}={}){
  const drafts=new Map();let busy=false,reviews;
  // Construct the review service only when reviewing a generated itinerary.
  // Independent discovery endpoints must never access the trip store.
@@ -43,9 +44,21 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   const ids=new Set(visible.map(c=>c.id));
   return summarizeItinerary(d.preview.trip,visible,d.preferences,d.preview.withheld.filter(w=>ids.has(w.activityId)));
  }
+ // Internal counts; the admin projection is never part of traveler output.
+ function draftAudit(d,preview){
+  return {sourceRegistry:generationSourceSummary(d.sourceRegistryStatus,d.sourceCoverage),daylight:daylightPlanCount(d.records,preview.trip),scheduleGate:scheduleGateSummary(generationScheduleGate(preview.trip,d.records)),sourceReadiness:sourceReadinessSummary(generationSourceReadiness(preview.trip,d.records,d.verificationContext)),routeReadiness:null,entranceRoute:null};
+ }
+ function publishAudit(d){
+  if(!generationAudit)return;
+  try{
+   const a=draftAudit(d,d.preview),r=d.routeAudit;
+   if(r?.revision===d.preview.trip.revision&&r.expiresAt>clock())Object.assign(a,{routeReadiness:r.routeReadiness,entranceRoute:r.entranceRoute});
+   generationAudit.publish({sampleId:d.auditSampleId,createdAt:d.auditCreatedAt,audit:adminAuditProjection(d.preview.trip.id,d.preview.trip.revision,d.expiresAt,a),approved:d.approved,reviewed:d.auditRouteReviewed===true,routeExpiresAt:r?.expiresAt??null});
+  }catch{generationAudit.measurementFailed();}
+ }
  const output=d=>{
   const preview=visiblePreview(d);
-  return {...preview,note:preview.note+generationSourceNote(d.sourceRegistryStatus,d.sourceCoverage)+daylightPlanNote(d.records,preview.trip)+sourceReadinessNote(generationSourceReadiness(preview.trip,d.records,d.verificationContext)),requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})};
+  return {...preview,requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})};
  };
  // Only alternatives explicitly produced by the research reconciliation
  // stage; never promote the withheld list or a private activity into a card.
@@ -97,12 +110,17 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
     const rawResult=await (researcher??live)(input.discoveryInput);
     const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
     const preview=assembleItinerary(input,result);
-    const d={requestId:input.requestId,normalized,preview,records:result.activities,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
-    store.finishGeneration(input.requestId,'draft_ready');drafts.set(input.requestId,d);return output(d);
+    const d={requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,records:result.activities,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
+    store.finishGeneration(input.requestId,'draft_ready');drafts.set(input.requestId,d);publishAudit(d);return output(d);
    }catch(e){store.finishGeneration(input.requestId,'blocked');throw e}
    finally{busy=false}
   },
   read(id){const d=get(id);recheck(d);return output(d)},
+  audit(id){
+   const d=get(id);recheck(d);const preview=visiblePreview(d),audit=draftAudit(d,preview),r=d.routeAudit;
+   if(r?.revision===preview.trip.revision&&r.expiresAt>clock())Object.assign(audit,{routeReadiness:r.routeReadiness,entranceRoute:r.entranceRoute});
+   return audit;
+  },
   alternatives(id){const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);return alternatives(d)},
   editPreview(id,raw){
    const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);
@@ -144,7 +162,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    const withheld=d.preview.withheld.filter(w=>!scheduled.has(w.activityId));
    if(pending.replacedId&&d.records.some(c=>c.id===pending.replacedId))withheld.push({activityId:pending.replacedId,reason:'REPLACED_BY_TRAVELER'});
    d.preview=summarizeItinerary(trip,d.records,d.preferences,withheld);
-   d.pendingEdit=null;d.pendingRepair=null;
+   d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;d.auditRouteReviewed=false;publishAudit(d);
    return output(d);
   },
   template(id){
@@ -154,7 +172,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   },
   async review(id,selection){
    const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
-   const previous=d.preview;d.pendingRepair=null;
+   const previous=d.preview;d.pendingRepair=null;d.routeAudit=null;publishAudit(d);
    const entrances=entranceSelectionAudit(previous,d.records,selection);
    const r=await routeReviews().review(previous.trip,id,proposal(d),selection,{env,fetcher});
    if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
@@ -165,7 +183,9 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(!repair){
     if(r.status!=='route_review_ready')return r;
     const audit=generationRouteReadiness(previous,r,clock());
-    return {...r,note:r.note+' '+routeReadinessNote(audit)+entranceRouteNote(entrances,audit)+sourceReadinessNote(generationSourceReadiness(previous.trip,d.records,d.verificationContext))};
+    d.routeAudit={revision:previous.trip.revision,expiresAt:Date.parse(r.expiresAt),routeReadiness:routeReadinessSummary(audit),entranceRoute:entranceRouteSummary(entrances,audit)};
+    d.auditRouteReviewed=true;publishAudit(d);
+    return {...r,note:'راجعنا أوقات التنقل. لا يعني ذلك أن الأنشطة مفتوحة أو متاحة.'};
    }
    const editId=randomUUID();d.pendingRepair={id:editId,proposal:repair.proposal};
    return {...r,repair:{...repair,editId}};
@@ -176,7 +196,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(!d.preview.routeReviewAvailable||!generationScheduleGate(d.preview.trip,d.records).canReviewRoute)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
    if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==2||!uuid(raw.reviewId)||raw.acceptTentativeActivities!==true)throw fail('GENERATION_APPROVAL_REQUIRED',400);
    const r=routeReviews().approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices,_proposal,affected,confirmedPlaces)=>store.createGeneratedTrip(id,t,rev,choices,affected,confirmedPlaces,d.records));
-   d.approved=true;d.pendingEdit=null;d.pendingRepair=null;
+   d.approved=true;d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;publishAudit(d);
    return {...r,status:'itinerary_saved',bookingExecuted:false,availabilityConfirmed:false,note:'حفظ شخصي للجدول بعد مراجعة النقل؛ لا تأكيد نشاط أو حجز. لم تحفظ أدلة المزود، وأعد مراجعة المسار عند الاستخدام.'};
   }
  };

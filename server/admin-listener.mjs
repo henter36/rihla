@@ -20,7 +20,7 @@ function reject(res,status,error){
 function localRequest(req){
  return ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)&&/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(req.headers.host??'');
 }
-export function createAdminListener({libraryHandler,supportHandler,metricsHandler,assets=loadAssets()}={}){
+export function createAdminListener({libraryHandler,supportHandler,metricsHandler,generationHandler,assets=loadAssets()}={}){
  if(typeof libraryHandler!=='function'||typeof supportHandler!=='function')throw Error('ADMIN_HANDLER_CONFIG_INVALID');
  return http.createServer({requestTimeout:30000,headersTimeout:10000},async(req,res)=>{
   try{
@@ -33,6 +33,9 @@ export function createAdminListener({libraryHandler,supportHandler,metricsHandle
    }
    if((path==='/admin/metrics'||path.startsWith('/admin/metrics?'))&&typeof metricsHandler==='function'){
     return await metricsHandler(req,res);
+   }
+   if(typeof generationHandler==='function'&&(path==='/admin/generation-quality'||path.startsWith('/admin/generation-quality?')||/^\/admin\/itineraries\/[^/]+\/audit$/.test(path))){
+    return await generationHandler(req,res);
    }
    if(!path.startsWith('/library/')&&!path.startsWith('/support/')){
     return reject(res,404,'NOT_FOUND');

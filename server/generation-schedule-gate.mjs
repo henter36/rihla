@@ -27,6 +27,6 @@ export function generationScheduleGate(trip,records){
  }
  return {reviewed,travelerSupplied,issues,canReviewRoute:issues.length===0,availabilityConfirmed:false};
 }
-export function scheduleGateNote(audit){
- return ' مراجعة نافذة الزيارة: '+audit.reviewed+' نشاطًا بحثيًا مطابقًا لأدلة المسودة، و'+audit.issues.length+' نشاطًا يحتاج معالجة، و'+audit.travelerSupplied+' محطة من إدخال المسافر أو حجزه؛ لا تأكيد للإتاحة الفعلية.';
+export function scheduleGateSummary(audit){
+ return {reviewed:audit.reviewed,issues:audit.issues.length,travelerSupplied:audit.travelerSupplied};
 }

@@ -9,7 +9,7 @@ import {geographicPoints,geographySummary} from './research-geography.mjs';
 import {localInstant} from './research-transport.mjs';
 import {projectTrip} from './trip-model.mjs';
 import {assess} from '../core/dist/engine.js';
-import {generationScheduleGate,scheduleGateNote} from './generation-schedule-gate.mjs';
+import {generationScheduleGate} from './generation-schedule-gate.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const only=(x,keys)=>obj(x)&&Object.keys(x).every(k=>keys.includes(k));
 const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
@@ -99,5 +99,5 @@ export function summarizeItinerary(trip,records,prefs,withheld=[]){
  // Never expose raw provider journals or claim these source observations
  // establish actual opening, availability, costs or booking requirements.
  const scheduled=days.flatMap(d=>d.activities).length;
- return {status:'itinerary_draft',trip,model,daySummaries,issues,withheld,geography:geographySummary(days,geographicPoints(records)),coverage:{totalDays:days.length,daysWithActivities:daySummaries.filter(d=>!d.empty).length,scheduledActivities:scheduled},cost:{admission:null,transport:null,total:null,currency:null,status:'unknown_requires_current_evidence'},routeReviewAvailable:!issues.some(i=>i.blocking),canApprove:false,bookingExecuted:false,note:'مسودة آلية غير معتمدة. 30 دقيقة احتياط انتقال و15 دقيقة راحة افتراضات تخطيطية قابلة للمراجعة، وليست زمن مسار أو استراحة مضمونة. المصادر والأسعار والتوفر تحتاج تحققًا؛ لا حجز.'+scheduleGateNote(gate)};
+ return {status:'itinerary_draft',trip,model,daySummaries,issues,withheld,geography:geographySummary(days,geographicPoints(records)),coverage:{totalDays:days.length,daysWithActivities:daySummaries.filter(d=>!d.empty).length,scheduledActivities:scheduled},cost:{admission:null,transport:null,total:null,currency:null,status:'unknown_requires_current_evidence'},routeReviewAvailable:!issues.some(i=>i.blocking),canApprove:false,bookingExecuted:false,note:'هذا برنامج مقترح. لم تُجرَ أي حجوزات، والأسعار والتوفر غير مؤكّدين.'};
 }
