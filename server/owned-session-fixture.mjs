@@ -33,6 +33,15 @@ function configuredBookingService(booking,scope,store,id,clock){
  const dispatch=booking.dispatch?request=>booking.dispatch({ownerId:id,store:guarded,request,scope}):undefined;
  return createBookingRequestService({store:guarded,directory:booking.directory,clock,dispatch,canSend:request=>scope.authorized()&&booking.canSend?.(id,request)===true});
 }
+function configuredGenerationSchedule(config,accounts,sessions,clock,researcher){
+ if(config===null)return null;
+ const dispatches=[...accounts.entries()].map(([ownerId,account])=>{
+  const store=generationWorkerStore({store:account.store,ownerId,isAccountLive:sessions.isAccountLive});
+  const generation=createItineraryGeneration({store,clock,durableDrafts:true,researcher,env:Object.freeze({}),fetcher:async()=>{throw Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
+  return createGenerationQueueDispatch({store,generation});
+ });
+ return startGenerationQueueSchedule({...config,dispatches});
+}
 export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null,generationSchedule=null}={}){
  if(generationSchedule!==null&&typeof generationResearcher!=='function'){throw Error('FIXTURE_GENERATION_RESEARCHER_REQUIRED')}
  const root=mkdtempSync(join(tmpdir(),'rihla-owned-session-')),accounts=new Map();
@@ -82,14 +91,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
    intake=createSyntheticMailIntake(intakeDb,{...mailIntake,clock:privacyClock});
   }
   if(maintenance!==null){scheduled=startFixturePrivacyMaintenance({...maintenance,runner:deletion,backups,clock:privacyClock})}
-  if(generationSchedule!==null){
-   const dispatches=[...accounts.entries()].map(([ownerId,account])=>{
-    const store=generationWorkerStore({store:account.store,ownerId,isAccountLive:sessions.isAccountLive});
-    const generation=createItineraryGeneration({store,clock:planningClock,durableDrafts:true,researcher:generationResearcher,env:Object.freeze({}),fetcher:async()=>{throw Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
-    return createGenerationQueueDispatch({store,generation});
-   });
-   generationScheduler=startGenerationQueueSchedule({...generationSchedule,dispatches});
-  }
+  generationScheduler=configuredGenerationSchedule(generationSchedule,accounts,sessions,planningClock,generationResearcher);
   const server=http.createServer((req,res)=>{
    try{
     if(closed)return reply(res,503,'FIXTURE_CLOSED');
