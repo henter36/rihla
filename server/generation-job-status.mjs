@@ -8,7 +8,7 @@ export function readGenerationStatus(store,requestId){
  if(job.status==='started'||job.status==='blocked')return state('unknown_outcome');
  if(job.status==='saved'){
   const trip=job.savedTripId?store.get(job.savedTripId):null;
-  return trip?.id===job.savedTripId?{...state('saved'),savedTripId:trip.id}:state('unavailable');
+  return trip&&trip.id===job.savedTripId?{...state('saved'),savedTripId:trip.id}:state('unavailable');
  }
  if(job.status==='draft_ready'){
   const stored=store.readGenerationDraft(requestId);
