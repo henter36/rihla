@@ -2397,6 +2397,40 @@
           "contains": "mode==='transit'&&!departureTime"
         }
       ]
+    },
+    {
+      "id": "research.replacement-focused-discovery",
+      "area": "البحث والتخطيط",
+      "rule": "البحث الموجه للاستبدال يرسل تاريخ الفجوة ونافذتها ومعالم عامة من سجل البحث فقط، دون مقر المبيت الحقيقي أو أسماء الحجوزات والمواعيد المحمية؛ يعيد الاستفادة من استخراج الاستشهادات والمراجعة الموجهة وفحص المصدر والتوفيق، ويستبعد الهوية المكررة ويحتفظ بالحالة المشروطة دون إدراج أو حجز.",
+      "value": "دورة البحث التكميلي القائمة: طلب اكتشاف + طلب مراجعة، حتى 6 مرشحين و4 صفحات مباشرة.",
+      "decision": {
+        "by": "provisional",
+        "ref": "#279",
+        "why": "إعادة استخدام إعدادات البحث التكميلي الحالية؛ تكلفة إضافية عند استدعاء الدورة، وتحتاج قياسًا حيًا قبل اعتماد حدودها."
+      },
+      "evidence": [
+        {
+          "file": "server/replacement-discovery.mjs",
+          "contains": "REPLACEMENT_DISCOVERY_POLICY=Object.freeze({providerRequests:2,candidates:6,sourceRequests:4,notFinancialCap:true})"
+        },
+        {
+          "file": "server/replacement-discovery.mjs",
+          "contains": "basePlace:'مركز الوجهة'"
+        },
+        {
+          "file": "server/replacement-discovery.mjs",
+          "contains": "allowSupplement:false"
+        },
+        {
+          "file": "server/replacement-discovery.mjs",
+          "contains": "const candidates=result.activities.filter"
+        },
+        {
+          "file": "server/providers.mjs",
+          "contains": "إذا ورد replacementGap"
+        }
+      ],
+      "gap": "خدمة داخلية غير مربوطة بعد بقائمة البدائل؛ يلزم منع تكرار الطلب على نفس الفجوة، دمج الأدلة في المسودة الحالية دون إفساد التدقيق، ثم المقارنة الفعلية والاختبار الحي."
     }
   ]
 }
