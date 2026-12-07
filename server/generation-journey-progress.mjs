@@ -1,7 +1,8 @@
 // Durable progress must not serialize provider results or source page bodies.
-// This projection is diagnostic evidence, not a replayable journey state.
+// Progress alone is not a replayable journey state; external results must be supplied separately.
 const PROVIDERS=new Set(['provider:discovery','provider:primary_review','provider:supplement_discovery','provider:supplement_review','provider:critical_review']);
 const STAGES=new Set([...PROVIDERS,'extract_local','review_primary','inspect_primary','reconcile_primary','discover_supplement','review_supplement','inspect_supplement','reconcile_final','reconcile_targeted_review','inspect_critical','reconcile_critical']);
+const EXTERNAL=new Set([...PROVIDERS,'inspect_primary','inspect_supplement','inspect_critical']);
 const STATES=new Set(['created','running','completed','blocked']);
 const STEP_STATES=new Set(['started','completed','failed']);
 const stamp=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
@@ -15,6 +16,37 @@ export function projectJourneyProgress(state){
  if(state?.version!==1||!STATES.has(state.status)||!stamp(state.createdAt)||!state.stages||Array.isArray(state.stages)||typeof state.stages!=='object'){throw fail()}
  const stages=Object.entries(state.stages).map(([name,step])=>stageEntry(name,step));
  return {version:1,createdAt:state.createdAt,status:state.status,stages};
+}
+const needsReview=()=>Object.assign(Error('STAGE_REQUIRES_REVIEW'),{code:'STAGE_REQUIRES_REVIEW'});
+function checkpointKind(name,value){
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ if(name==='provider:discovery'||name==='provider:supplement_discovery'){
+  return value.version===1&&value.status==='research_candidate'&&Array.isArray(value.cards);
+ }
+ if(PROVIDERS.has(name)){
+  return value.version===1&&value.status==='review_checkpoint'&&Array.isArray(value.findings)&&Array.isArray(value.rejected);
+ }
+ return value.status==='direct_source_inspection'&&Array.isArray(value.pages)&&Number.isSafeInteger(value.sourceRequests)&&value.sourceRequests>=0;
+}
+// Internal reconstruction only. The caller must validate source policy and
+// checkpoint identities against the original job before enabling execution.
+export function restoreJourneyProgress(progress,results){
+ if(progress?.version!==1||!stamp(progress.createdAt)||!Array.isArray(progress.stages)||!results||typeof results!=='object'||Array.isArray(results))throw fail();
+ if(!['created','running'].includes(progress.status))throw needsReview();
+ if(progress.status==='created'&&progress.stages.length)throw fail();
+ const stages={};
+ for(const entry of progress.stages){
+  const {name,...step}=stageEntry(entry?.name,entry);
+  if(Object.hasOwn(stages,name))throw fail();
+  if(step.status==='failed')throw needsReview();
+  if(EXTERNAL.has(name)){
+   if(step.status!=='completed'||!Object.hasOwn(results,name)||!checkpointKind(name,results[name]))throw needsReview();
+   step.value=structuredClone(results[name]);
+  }
+  stages[name]=step;
+ }
+ if(Object.keys(results).some(name=>!EXTERNAL.has(name)||!Object.hasOwn(stages,name)))throw fail();
+ return {createdAt:progress.createdAt,status:progress.status,stages};
 }
 export function validateJourneyProgressAdvance(previous,next){
  if(!previous)return;

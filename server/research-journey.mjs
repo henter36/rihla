@@ -1,3 +1,4 @@
+import {restoreJourneyProgress} from './generation-journey-progress.mjs';
 import {discoveryBrief} from './research-discovery-brief.mjs';
 import {criticalFieldDiagnostics,criticalInspectionTargets} from './research-critical-fields.mjs';
 import {criticalReviewTargets,applyCriticalReview} from './research-critical-review.mjs';
@@ -21,6 +22,15 @@ export function newJourneyState(input,hosts,now=Date.now()){
  if(!cleanHosts(hosts))throw fail('APPROVED_HOSTS_REQUIRED');
  return {version:1,input,hosts:[...new Set(hosts.map(s=>s.toLowerCase()))].sort(),createdAt:now,stages:{},status:'created'};
 }
+const reconstructedJourneys=new WeakSet();
+// No worker/HTTP activation: the owner-scoped loader must validate original
+// input, checkpoint identities, current source policy and execution ownership.
+export function restoreProjectedJourneyState(input,hosts,progress,results){
+ const restored=restoreJourneyProgress(progress,results);
+ const state={...newJourneyState(input,hosts,restored.createdAt),...restored};
+ reconstructedJourneys.add(state);
+ return state;
+}
 export function journeySummary(state){
  const stages=Object.entries(state.stages??{}).map(([name,s])=>({name,status:s.status,...(s.code?{code:s.code}:{})}));
  const paid=stages.filter(s=>s.name.startsWith('provider:')).length;
@@ -40,8 +50,29 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
  // Orchestrators may catch provider errors to produce a partial draft; a
  // checkpoint failure must halt the entire run before any further work.
  let checkpointFailed=false,checkpointFailure;
+ const replayOrder=reconstructedJourneys.has(state)?Object.keys(state.stages):null;
+ let replayIndex=0,rebuildDepth=0,replayFailure;
  function requireCheckpoint(){
   if(checkpointFailed){throw checkpointFailure}
+  if(replayFailure){throw replayFailure}
+ }
+ function refuseReplay(){
+  replayFailure??=fail('STAGE_REQUIRES_REVIEW');throw replayFailure;
+ }
+ function checkReplayOrder(name){
+  if(!replayOrder||replayIndex===replayOrder.length)return;
+  if(replayOrder[replayIndex]!==name)refuseReplay();
+  replayIndex++;
+ }
+ async function rebuildCompleted(name,old,fn){
+  if(!replayOrder||!replayableStage(name,state.stages))refuseReplay();
+  rebuildDepth++;
+  try{
+   const value=await fn();
+   requireCheckpoint();
+   state.stages[name]={...old,value};return value;
+  }catch(e){replayFailure??=e||fail('STAGE_REQUIRES_REVIEW');throw replayFailure}
+  finally{rebuildDepth--}
  }
  async function persist(){
   requireCheckpoint();
@@ -52,9 +83,12 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
  // Recompute interrupted local work, or replay an orchestrator whose child
  // call either never started or has a durable completed result.
  async function stage(name,fn){
-  requireCheckpoint();
+  requireCheckpoint();checkReplayOrder(name);
   const old=state.stages[name];
-  if(old?.status==='completed')return old.value;
+  if(old?.status==='completed'){
+   return Object.hasOwn(old,'value')?old.value:rebuildCompleted(name,old,fn);
+  }
+  if(rebuildDepth)refuseReplay();
   if(old&&(old.status!=='started'||!replayableStage(name,state.stages)))throw fail('STAGE_REQUIRES_REVIEW');
   state.stages[name]=old??{status:'started',startedAt:Date.now()};
   await persist();
@@ -153,6 +187,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   }else{
    state.criticalInspection={status:targets.length?'existing_budget_exhausted':'no_unread_attributed_sources',targetCount:targets.length,sourceRequests:0,unattemptedTargets:targets.length};
   }
+  if(replayOrder&&replayIndex!==replayOrder.length)refuseReplay();
   state.criticalFields=criticalFieldDiagnostics(finalSaved,finalInspection,result,hosts);
   state.finalVerification=finalVerificationAudit(result,{inspection:finalInspection,registry:state.sourceRegistry,destination:input.destination,hosts});
   const sourceCoverage=journeySourceCoverage(state);
@@ -160,7 +195,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   return state.result;
  }catch(e){
   state.status='blocked';state.code=codeOf(e);
-  if(!checkpointFailed){await persist()}
+  if(!checkpointFailed&&!replayFailure){await persist()}
   requireCheckpoint();throw e;
  }
 }
