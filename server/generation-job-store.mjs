@@ -1,0 +1,93 @@
+// Internal metadata for the existing owner-scoped generation ledger.
+// Short-lived structured drafts are separate from the durable attempt ID.
+import {createHash} from 'node:crypto';
+import {generationDraftSnapshot,restoreGenerationDraftSnapshot} from './generation-draft-snapshot.mjs';
+const fail=code=>Object.assign(Error(code),{code});
+const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
+const time=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
+function requireId(id){if(!uuid(id)){throw fail('GENERATION_ID_INVALID')}}
+export function initializeGenerationJobMetadata(db){
+ const existing=new Set(db.prepare('PRAGMA table_info(owned_attempts)').all().map(c=>c.name));
+ for(const [name,type] of [['input_fingerprint','TEXT'],['result_trip_id','TEXT'],['result_revision','INTEGER'],['result_expires_at','INTEGER']]){
+  if(!existing.has(name)){db.exec('ALTER TABLE owned_attempts ADD COLUMN '+name+' '+type)}
+ }
+ db.exec(`CREATE TABLE IF NOT EXISTS owned_generation_drafts(
+  owner_id TEXT NOT NULL,id TEXT NOT NULL,expires_at INTEGER NOT NULL,body TEXT NOT NULL,
+  PRIMARY KEY(owner_id,id),FOREIGN KEY(owner_id,id) REFERENCES owned_attempts(owner_id,id) ON DELETE CASCADE);
+  CREATE INDEX IF NOT EXISTS owned_generation_draft_expiry ON owned_generation_drafts(expires_at);`);
+}
+export function purgeExpiredGenerationDrafts(db,at){
+ if(!time(at)){throw fail('GENERATION_CLOCK_INVALID')}
+ return db.prepare('DELETE FROM owned_generation_drafts WHERE expires_at<=?').run(at).changes;
+}
+export function discardRestoredGenerationDrafts(db){
+ db.exec('DELETE FROM owned_generation_drafts');
+}
+export function generationInputFingerprint(normalized){
+ if(typeof normalized!=='string'||!normalized){throw fail('GENERATION_INPUT_INVALID')}
+ return createHash('sha256').update(normalized).digest('hex');
+}
+function view(row,now){
+ if(!row)return null;
+ const resultAvailable=row.status==='draft_ready'&&row.has_body===1&&row.result_expires_at>now&&uuid(row.result_trip_id);
+ return {requestId:row.id,status:row.status,createdAt:row.created_at,managed:row.input_fingerprint!==null,...(resultAvailable?{draftTripId:row.result_trip_id,draftRevision:row.result_revision,expiresAt:row.result_expires_at}:{}),...(row.status==='saved'&&uuid(row.result_trip_id)?{savedTripId:row.result_trip_id}:{})};
+}
+export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
+ const rowFor=db.prepare('SELECT id,created_at,status,input_fingerprint,result_trip_id,result_revision,result_expires_at,EXISTS(SELECT 1 FROM owned_generation_drafts d WHERE d.owner_id=owned_attempts.owner_id AND d.id=owned_attempts.id) AS has_body FROM owned_attempts WHERE owner_id=? AND id=?');
+ const insert=db.prepare("INSERT INTO owned_attempts(owner_id,id,created_at,status,input_fingerprint) VALUES(?,?,?,'started',?)");
+ const bodyFor=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
+ const putBody=db.prepare('INSERT INTO owned_generation_drafts(owner_id,id,expires_at,body) VALUES(?,?,?,?)');
+ const purge=db.prepare('DELETE FROM owned_generation_drafts WHERE owner_id=? AND expires_at<=?');
+ const count=db.prepare('SELECT COUNT(*) AS n FROM owned_attempts WHERE owner_id=?');
+ const finish=db.prepare("UPDATE owned_attempts SET status='draft_ready',result_trip_id=?,result_revision=?,result_expires_at=? WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL");
+ function checkedClock(){const at=clock();if(!time(at)){throw fail('GENERATION_CLOCK_INVALID')}return at}
+ function claim(id,normalized){
+  requireId(id);
+  const at=checkedClock(),fingerprint=generationInputFingerprint(normalized);
+  db.exec('BEGIN IMMEDIATE');
+  try{
+   purge.run(ownerId,at);
+   const row=rowFor.get(ownerId,id);
+   if(row){
+    if(row.input_fingerprint===null){throw fail('GENERATION_ATTEMPT_ALREADY_RECORDED')}
+    if(row.input_fingerprint!==fingerprint){throw fail('GENERATION_REQUEST_ID_REUSED')}
+    db.exec('COMMIT');return {created:false,job:view(row,at)};
+   }
+   if(Number(count.get(ownerId).n)>=10000){throw fail('GENERATION_LEDGER_CAPACITY')}
+   insert.run(ownerId,id,at,fingerprint);
+   const job=view(rowFor.get(ownerId,id),at);
+   db.exec('COMMIT');return {created:true,job};
+  }catch(e){db.exec('ROLLBACK');throw e}
+ }
+ function complete(id,{tripId,revision,expiresAt,draft}={}){
+  requireId(id);const now=checkedClock();
+  if(!uuid(tripId)||!Number.isSafeInteger(revision)||revision<1||!time(expiresAt)||expiresAt<=now){throw fail('GENERATION_RESULT_INVALID')}
+  const snapshot=generationDraftSnapshot(draft);
+  if(snapshot.trip.id!==tripId||snapshot.trip.revision!==revision){throw fail('GENERATION_RESULT_INVALID')}
+  const body=JSON.stringify(snapshot);
+  db.exec('BEGIN IMMEDIATE');
+  try{
+   if(finish.run(tripId,revision,expiresAt,ownerId,id).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
+   putBody.run(ownerId,id,expiresAt,body);
+   const job=view(rowFor.get(ownerId,id),now);
+   db.exec('COMMIT');return job;
+  }catch(e){db.exec('ROLLBACK');throw e}
+ }
+ function readDraft(id){
+  requireId(id);const now=checkedClock();
+  purge.run(ownerId,now);
+  const job=view(rowFor.get(ownerId,id),now);
+  if(!job?.draftTripId)return null;
+  const stored=bodyFor.get(ownerId,id);
+  if(!stored||stored.expires_at!==job.expiresAt){throw fail('GENERATION_LEDGER_CONFLICT')}
+  const restored=restoreGenerationDraftSnapshot(JSON.parse(stored.body));
+  if(restored.snapshot.trip.id!==job.draftTripId||restored.snapshot.trip.revision!==job.draftRevision){throw fail('GENERATION_LEDGER_CONFLICT')}
+  return {job,...restored};
+ }
+ return Object.freeze({
+  claimGenerationJob:claim,
+  readGenerationJob:id=>{requireId(id);const at=checkedClock();purge.run(ownerId,at);return view(rowFor.get(ownerId,id),at)},
+  readGenerationDraft:readDraft,
+  completeGenerationJob:complete
+ });
+}

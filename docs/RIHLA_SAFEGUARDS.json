@@ -2888,6 +2888,76 @@
         }
       ],
       "gap": "ليس إعادة استخدام إثبات مسار بين مراجعتين أو تعديلين؛ يبقى ذلك مشروطًا بعقد ودليل صالح وشروط المزود."
+    },
+    {
+      "id": "research.generation-job-metadata",
+      "area": "البحث والتخطيط",
+      "rule": "سجل محاولة التوليد المملوك نفسه يدعم داخليًا بصمة المدخل المطبع ومعرّف المسودة ونسختها وصلاحيتها. المطالبة ذرية ومعزولة بحسب المالك؛ المعرّف نفسه والمدخل نفسه يعيدان السجل دون إنشاء محاولة ثانية، والمدخل المختلف يرفض، ولا تُتبنى محاولة قديمة مجهولة المدخل. لا يحفظ المدخل الخام أو صفحات المصادر أو بيانات المزود. معرّف المسودة المنتهي لا يعاد عرضه، ولا يسمح ذلك بتكرار المحاولة. يعتمد حذف المالك على جدول المحاولات القائم. حالة draft_ready للمحاولة المدارة ترتبط بحفظ جسم المسودة المنظم ذريًا؛ لا تظهر إحالة بعد انتهاء الصلاحية أو غياب الجسم.",
+      "value": "سقف سجل المحاولات الموروث؛ صلاحية النتيجة يحددها المنسق الحالي",
+      "decision": {
+        "by": "design",
+        "ref": "#320"
+      },
+      "evidence": [
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "WHERE owner_id=? AND id=?"
+        },
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "if(row.input_fingerprint!==fingerprint)"
+        },
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "if(row.input_fingerprint===null)"
+        },
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "row.result_expires_at>now"
+        },
+        {
+          "file": "server/owned-store.mjs",
+          "contains": "initializeGenerationJobMetadata(db)"
+        }
+      ],
+      "gap": "واجهة القبول السريع وربط المنسق وتحديث المسودة بعد قبول التعديل وسجل المراحل الخارجي لم تنفذ بعد. لا يستدل من started على وجود عامل حي."
+    },
+    {
+      "id": "research.generation-draft-snapshot",
+      "area": "البحث والتخطيط",
+      "rule": "جسم المسودة المنظم فقط في جدول مملوك مرتبط بسجل المحاولة، وحفظه وحالة الاكتمال في معاملة واحدة. يعاد بناء نموذج العرض وقواعد الجدولة من الجدول والأدلة المنظمة؛ لا يحفظ مرجع اعتماد مسار أو جسم صفحات أو سجل مزود خام. يزال الجسم عند الحفظ النهائي أو انتهاء الصلاحية أو حذف المالك؛ عند استعادة نسخة احتياطية قديمة يزال الجسم مع إبقاء معرّفات المحاولات لتجنب إحياء مسودة قديمة.",
+      "value": "صلاحية المسودة الحالية دون تمديد",
+      "decision": {
+        "by": "design",
+        "ref": "#320"
+      },
+      "evidence": [
+        {
+          "file": "server/generation-draft-snapshot.mjs",
+          "contains": "summarizeItinerary(snapshot.trip,snapshot.records,snapshot.preferences,snapshot.withheld)"
+        },
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "putBody.run(ownerId,id,expiresAt,body)"
+        },
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "WHERE expires_at<=?"
+        },
+        {
+          "file": "server/owned-store.mjs",
+          "contains": "DELETE FROM owned_generation_drafts WHERE owner_id=? AND id=?"
+        },
+        {
+          "file": "server/privacy-restore.mjs",
+          "contains": "discardRestoredGenerationDrafts(db)"
+        },
+        {
+          "file": "server/privacy-delete-runner.mjs",
+          "contains": "'owned_generation_drafts'"
+        }
+      ],
+      "gap": "التخزين داخلي غير مفعل في التوليد؛ يلزم ربط استعادة سياق الأدلة المنظم، تحديث النسخة بعد التعديل، منع تكرار البحث الموجه، وإدراج بيانات المسودة الشخصية في عقد تصدير المالك قبل التفعيل."
     }
   ]
 }

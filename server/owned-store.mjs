@@ -1,3 +1,4 @@
+import {initializeGenerationJobMetadata,generationJobAccess} from './generation-job-store.mjs';
 import {initializeBookingMessages,bookingMessagesAccess} from './booking-message-store.mjs';
 import {initializeBookingReplyReviews,bookingReplyReviewsAccess} from './booking-reply-review-store.mjs';
 import {initializeBookingRequests,bookingRequestsAccess} from './booking-request-store.mjs';
@@ -45,6 +46,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
     CREATE TRIGGER IF NOT EXISTS owned_trip_owner_immutable BEFORE UPDATE OF owner_id ON owned_trips
       WHEN NEW.owner_id<>OLD.owner_id BEGIN SELECT RAISE(ABORT,'owner immutable'); END;
    `);
+   initializeGenerationJobMetadata(db);
    initializeWishlists(db,true);
    initializeBookingMailAliases(db);
    initializeBookingInbox(db);
@@ -108,6 +110,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
   ...bookingRequests,
   ...bookingReplyReviews,
   ...bookingMessages,
+  ...generationJobAccess(db,ownerId,{clock}),
   listConfirmedPlaces:id=>{const record=getRecord(id);return record?places.list(record.trip):[]},
   forgetObsoleteConfirmedPlace:(id,revision,expected)=>places.forgetObsolete(id,revision,expected),
   // Internal, owner-scoped snapshot, not a complete account export.
@@ -128,7 +131,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
    try{
     const count=Number(db.prepare('SELECT COUNT(*) AS n FROM owned_attempts WHERE owner_id=?').get(ownerId).n);
     if(count>=10000)throw fail('GENERATION_LEDGER_CAPACITY');
-    const r=db.prepare("INSERT INTO owned_attempts VALUES(?,?,?,'started') ON CONFLICT(owner_id,id) DO NOTHING").run(ownerId,id,at);
+    const r=db.prepare("INSERT INTO owned_attempts(owner_id,id,created_at,status) VALUES(?,?,?,'started') ON CONFLICT(owner_id,id) DO NOTHING").run(ownerId,id,at);
     db.exec('COMMIT');return r.changes===1;
    }catch(e){db.exec('ROLLBACK');throw e}
   },
@@ -142,9 +145,10 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
    if(evidence.length){record.cardEvidence=evidence}
    db.exec('BEGIN IMMEDIATE');
    try{
-    if(db.prepare("UPDATE owned_attempts SET status='saved' WHERE owner_id=? AND id=? AND status='draft_ready'").run(ownerId,requestId).changes!==1){db.exec('ROLLBACK');return false}
+    if(db.prepare("UPDATE owned_attempts SET status='saved',result_trip_id=?,result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready' AND (input_fingerprint IS NULL OR (result_trip_id=? AND result_revision=? AND result_expires_at>? AND EXISTS(SELECT 1 FROM owned_generation_drafts d WHERE d.owner_id=owned_attempts.owner_id AND d.id=owned_attempts.id)))").run(t.id,ownerId,requestId,t.id,rev,clock()).changes!==1){db.exec('ROLLBACK');return false}
     insert(record);
     if(confirmedPlaces!==undefined){places.replaceApproved(t,affected,confirmedPlaces)}
+    db.prepare('DELETE FROM owned_generation_drafts WHERE owner_id=? AND id=?').run(ownerId,requestId);
     db.exec('COMMIT');return true;
    }catch(e){db.exec('ROLLBACK');throw e}
   },
