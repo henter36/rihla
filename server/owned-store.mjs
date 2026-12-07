@@ -145,9 +145,10 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
    if(evidence.length){record.cardEvidence=evidence}
    db.exec('BEGIN IMMEDIATE');
    try{
-    if(db.prepare("UPDATE owned_attempts SET status='saved',result_trip_id=?,result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready' AND (input_fingerprint IS NULL OR result_trip_id=?)").run(t.id,ownerId,requestId,t.id).changes!==1){db.exec('ROLLBACK');return false}
+    if(db.prepare("UPDATE owned_attempts SET status='saved',result_trip_id=?,result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready' AND (input_fingerprint IS NULL OR (result_trip_id=? AND result_revision=? AND result_expires_at>? AND EXISTS(SELECT 1 FROM owned_generation_drafts d WHERE d.owner_id=owned_attempts.owner_id AND d.id=owned_attempts.id)))").run(t.id,ownerId,requestId,t.id,rev,clock()).changes!==1){db.exec('ROLLBACK');return false}
     insert(record);
     if(confirmedPlaces!==undefined){places.replaceApproved(t,affected,confirmedPlaces)}
+    db.prepare('DELETE FROM owned_generation_drafts WHERE owner_id=? AND id=?').run(ownerId,requestId);
     db.exec('COMMIT');return true;
    }catch(e){db.exec('ROLLBACK');throw e}
   },

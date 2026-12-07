@@ -1,0 +1,38 @@
+// Versioned server-owned draft, not a serialized provider journal or approval.
+import {validateCoreTrip} from './trip-model.mjs';
+import {normalizeActivityPreferences} from './research-activity-preferences.mjs';
+import {summarizeItinerary} from './itinerary-planner.mjs';
+const fail=()=>Object.assign(Error('GENERATION_DRAFT_SNAPSHOT_INVALID'),{code:'GENERATION_DRAFT_SNAPSHOT_INVALID'});
+const pick=(x,keys)=>Object.fromEntries(keys.filter(k=>x!=null&&Object.hasOwn(x,k)).map(k=>[k,x[k]]));
+const array=x=>Array.isArray(x)?x:[];
+function tripForStorage(t){
+ validateCoreTrip(t);
+ if(t.routes.length||t.bookingHistory||t.lodgingPlan||t.days.some(d=>d.activeResume||d.skippedActivities)){throw fail()}
+ return {...pick(t,['id','revision','destination','destinationCity','destinationCountry','travelers']),routes:[],days:t.days.map(d=>({...pick(d,['id','date','zone','startPlace','endPlace','start','end','mode']),activities:d.activities.map(a=>pick(a,['id','title','place','start','duration','earliest','latest','fixed','completed','bookingKey','bookingEvidence','provenance']))}))};
+}
+function identityForStorage(i){
+ return {...pick(i,['activityId','venueName','locationStatus','issues']),venueObservations:array(i.venueObservations).map(v=>({...pick(v,['name','pointKind','point']),sources:array(v.sources).map(s=>pick(s,['url']))}))};
+}
+function recordForStorage(c){
+ return {...pick(c,['id','name','place','status','planningVisitMinutes','planningWindows','planningWindowBasis','planningEntrance','directEvidenceCount','historicalEvidenceCount','directCandidateDates','issues','missing','canApprove']),
+  ...(c.identity?{identity:identityForStorage(c.identity)}:{}),
+  sourceReview:pick(c.sourceReview,['status','eligibleDates','excludedDates','conflicts','unresolved','identityReviewRequired','independentOrganizerConfirmation']),
+  fields:array(c.fields).map(f=>pick(f,['field','value','url','sha256','retrievedAt','page','sourcePeriodYear','matchedName','authority','status'])),
+  cardEvidence:array(c.cardEvidence).map(e=>pick(e,['activityId','title','place','date','field','value','url','retrievedAt','sha256'])),
+  ...(c.source?{source:pick(c.source,['url'])}:{}),
+  ...(Array.isArray(c.sources)?{sources:c.sources.map(s=>pick(s,['url']))}:{})};
+}
+export function generationDraftSnapshot(d){
+ if(!Array.isArray(d?.records)||!Array.isArray(d.preview?.withheld)||!Array.isArray(d.fixedCandidateIds)||!Array.isArray(d.alternatives)||d.approved){throw fail()}
+ const trip=tripForStorage(d.preview.trip),preferences=normalizeActivityPreferences(d.preferences),records=d.records.map(recordForStorage);
+ const withheld=d.preview.withheld.map(w=>pick(w,['activityId','reason']));
+ summarizeItinerary(trip,records,preferences,withheld);
+ return structuredClone({version:1,trip,records,preferences,withheld,fixedCandidateIds:[...d.fixedCandidateIds],
+  alternatives:d.alternatives.map(a=>pick(a,['activityId','name','place','dates','reason','status','scheduleConfirmed'])),
+  ...(typeof d.preview.allocationStrategy==='string'?{allocationStrategy:d.preview.allocationStrategy}:{})});
+}
+export function restoreGenerationDraftSnapshot(raw){
+ if(raw?.version!==1){throw fail()}
+ const snapshot=generationDraftSnapshot({preview:{trip:raw.trip,withheld:raw.withheld,allocationStrategy:raw.allocationStrategy},records:raw.records,preferences:raw.preferences,fixedCandidateIds:raw.fixedCandidateIds,alternatives:raw.alternatives});
+ return {snapshot,preview:{...summarizeItinerary(snapshot.trip,snapshot.records,snapshot.preferences,snapshot.withheld),...(snapshot.allocationStrategy?{allocationStrategy:snapshot.allocationStrategy}:{})}};
+}
