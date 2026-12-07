@@ -59,6 +59,7 @@ export function openStore(path){
     db.exec('COMMIT');return true;
    }catch(e){db.exec('ROLLBACK');throw e}
   },
+  listTransportChoices:id=>getRecord(id)?.transportChoices??[],
   get:id=>getRecord(id)?.trip??null,
   getModel:id=>{const r=getRecord(id);return r?projectTrip(r):null},
   list:()=>db.prepare('SELECT id FROM trips ORDER BY rowid DESC').all().map(x=>getRecord(x.id).trip),
