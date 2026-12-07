@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newJourneyState,runJourney,journeySummary,JOURNEY_BUDGET} from '../server/research-journey.mjs';
+import {newJourneyState,restoreProjectedJourneyState,runJourney,journeySummary,JOURNEY_BUDGET} from '../server/research-journey.mjs';
+import {projectJourneyProgress,validateJourneyProgressAdvance} from '../server/generation-journey-progress.mjs';
 const input={destination:'City',startDate:'2027-01-01',endDate:'2027-01-02',planning:{zone:'Europe/Madrid'}};
 function fixture({gaps=true,failReview=false,failDiscovery=false}={}){
  const state=newJourneyState(input,['agenda.example.org']),calls=[],snapshots=[];
@@ -201,4 +202,79 @@ test('failed terminal checkpoint is not retried as a blocked write',async()=>{
  await assert.rejects(runJourney(f.state,{...f,save}),e=>e===failure);
  assert.equal(f.state.status,'blocked');assert.equal(writesAfterFailure,0);
  assert.equal(f.snapshots.at(-1).status,'running');
+});
+
+function projectedResults(snapshot){
+ const results={};
+ for(const [name,step] of Object.entries(snapshot.stages)){
+  if(step.status!=='completed')continue;
+  if(name==='provider:discovery'||name==='provider:supplement_discovery'){
+   results[name]={version:1,status:'research_candidate',cards:[]};
+  }else if(name.startsWith('provider:')){
+   results[name]={version:1,status:'review_checkpoint',findings:[],rejected:[]};
+  }else if(name.startsWith('inspect_'))results[name]=step.value;
+ }
+ return results;
+}
+function projectedFixture(snapshot){
+ const progress=projectJourneyProgress(snapshot);
+ const state=restoreProjectedJourneyState(input,snapshot.hosts,progress,projectedResults(snapshot));
+ const f=fixture();
+ f.services.extract=async(b,o)=>{
+  assert.equal(o.localOnly,true);assert.equal(o.reuseReport.status,'research_candidate');
+  return {cards:[{id:'activity-1'}]};
+ };
+ let previous=progress;
+ f.save=s=>{
+  const next=projectJourneyProgress(s);validateJourneyProgressAdvance(previous,next);
+  previous=next;
+ };
+ return {state,f};
+}
+test('projected journal reconstructs completed local stages without rewriting their times or contacting completed providers',async()=>{
+ const original=fixture(),expected=await runJourney(original.state,original);
+ const snapshot=original.snapshots.find(s=>s.stages.reconcile_final?.status==='started');
+ const {state,f}=projectedFixture(snapshot);
+ assert.equal(Object.hasOwn(state.stages.review_primary,'value'),false);
+ const old=projectJourneyProgress(state);
+ assert.deepEqual(await runJourney(state,f),expected);
+ assert.deepEqual(f.calls,[]);
+ const current=projectJourneyProgress(state);
+ for(const prior of old.stages.filter(s=>s.status==='completed')){
+  assert.deepEqual(current.stages.find(s=>s.name===prior.name),prior);
+ }
+});
+test('projected interrupted orchestration may start its previously unstarted external child',async()=>{
+ const original=fixture(),expected=await runJourney(original.state,original);
+ const snapshot=original.snapshots.find(s=>s.stages.review_primary?.status==='started'&&!s.stages['provider:primary_review']);
+ const {state,f}=projectedFixture(snapshot);
+ assert.deepEqual(await runJourney(state,f),expected);
+ assert.deepEqual(f.calls,['review','sources:8','supplement','review','sources:4']);
+});
+test('projected recovery rejects missing completed external evidence and unknown outcomes before execution',async()=>{
+ const original=fixture();await runJourney(original.state,original);
+ const snapshot=original.snapshots.find(s=>s.stages.reconcile_final?.status==='started');
+ const results=projectedResults(snapshot);delete results['provider:primary_review'];
+ assert.throws(()=>restoreProjectedJourneyState(input,snapshot.hosts,projectJourneyProgress(snapshot),results),{code:'STAGE_REQUIRES_REVIEW'});
+ const unknown=original.snapshots.find(s=>s.stages['provider:primary_review']?.status==='started');
+ assert.throws(()=>projectedFixture(unknown),{code:'STAGE_REQUIRES_REVIEW'});
+ const malformed=projectJourneyProgress(snapshot);malformed.stages.push(malformed.stages[0]);
+ assert.throws(()=>restoreProjectedJourneyState(input,snapshot.hosts,malformed,projectedResults(snapshot)),{code:'GENERATION_PROGRESS_INVALID'});
+});
+test('reconstructing a completed orchestrator cannot silently start a new external child',async()=>{
+ const original=fixture();await runJourney(original.state,original);
+ const snapshot=structuredClone(original.snapshots.find(s=>s.stages.review_primary?.status==='completed'));
+ delete snapshot.stages['provider:primary_review'];
+ const {state,f}=projectedFixture(snapshot);
+ await assert.rejects(runJourney(state,f),{code:'STAGE_REQUIRES_REVIEW'});
+ assert.deepEqual(f.calls,[]);assert.equal(state.result,undefined);
+});
+test('projected recovery stops if recomputation would skip an already recorded stage',async()=>{
+ const original=fixture();await runJourney(original.state,original);
+ const snapshot=original.snapshots.find(s=>s.stages.reconcile_final?.status==='started');
+ const {state,f}=projectedFixture(snapshot);
+ const reconcile=f.services.reconcile;
+ f.services.reconcile=(s,i)=>({...reconcile(s,i),discovery:{required:false}});
+ await assert.rejects(runJourney(state,f),{code:'STAGE_REQUIRES_REVIEW'});
+ assert.deepEqual(f.calls,[]);assert.equal(state.result,undefined);
 });
