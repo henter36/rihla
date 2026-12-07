@@ -188,10 +188,53 @@ async function comparePlacements(options,check){
  }
  return [...best.values()];
 }
-export async function evaluateReplacementRoutes({trip,dayId,removedActivityId,options,records,selection},{route=computeRoute,env=process.env,fetcher=fetch,restMinutes=15,requestLimit=GEO_BUDGET.routeRequests,clock=Date.now,retime}={}){
+// Compare only blocked legs. Never silently change the chosen mode or
+// assume that a car can be left or collected at another location.
+const otherMode=mode=>mode==='walk'?'transit':mode==='transit'?'walk':null;
+async function alternativeModeLeg(from,to,day,departure,deadline,reader){
+ const original=await reader.read(from,to,day,departure);
+ if(!original)return null;
+ if(departure+original.minutes+original.buffer<=deadline)return {changed:false};
+ const mode=otherMode(day.mode);
+ if(!mode)return null;
+ const alternative=await reader.read(from,to,{...day,mode},departure);
+ return alternative&&departure+alternative.minutes+alternative.buffer<=deadline?{changed:true,mode}:null;
+}
+async function compareBlockedDay(day,selection,reader,restMinutes){
+ const stops=dayStops(day),points=stops.map(s=>endpoint(s,selection));
+ if(points.some(p=>!p))return null;
+ let mode=null;
+ for(let i=1;i<stops.length;i++){
+  const to=stops[i],departure=legDeparture(stops[i-1],to,restMinutes);
+  const result=await alternativeModeLeg(points[i-1],points[i],day,departure,to.start,reader);
+  if(!result)return null;
+  if(result.changed)mode=result.mode;
+ }
+ return mode;
+}
+const modeConflict=row=>['local_route_conflict','day_route_conflict'].includes(row.status)||row.reason==='PUBLISHED_POINT_ROUTE_CONFLICT';
+function placementForModeComparison(row,options,retime){
+ const initial=options.find(o=>o.candidateId===row.candidateId&&(o.start??null)===row.baseStart);
+ if(!initial||row.proposedStart===undefined)return initial;
+ return retime?.(initial,row.proposedStart);
+}
+async function compareConflictingModes(rows,options,trip,dayId,removed,selection,reader,restMinutes,retime){
+ for(const row of rows){
+  if(!modeConflict(row))continue;
+  const option=placementForModeComparison(row,options,retime);
+  if(!option)continue;
+  const target=replacementDay(trip,dayId,removed,option);
+  if(!target||!otherMode(target.day.mode))continue;
+  const mode=await compareBlockedDay(target.day,selection,reader,restMinutes);
+  if(mode)Object.assign(row,{status:'conditional',reason:mode==='transit'?'TRANSIT_ALTERNATIVE_REVIEW_REQUIRED':'WALK_ALTERNATIVE_REVIEW_REQUIRED',routeDeltaMinutes:null,dayTravelDeltaMinutes:null,dayTravelMinutes:null});
+  else if(reader.summary().searchLimited)Object.assign(row,{status:'conditional',reason:'ROUTE_SEARCH_LIMITED'});
+ }
+}
+export async function evaluateReplacementRoutes({trip,dayId,removedActivityId,options,records,selection},{route=computeRoute,env=process.env,fetcher=fetch,restMinutes=15,requestLimit=GEO_BUDGET.routeRequests,clock=Date.now,retime,compareModes=false}={}){
  if(!(selection instanceof Map)||!Array.isArray(options)||!Array.isArray(records)||!int(restMinutes)||!Number.isSafeInteger(requestLimit)||requestLimit<1||requestLimit>GEO_BUDGET.routeRequests)throw Error('INVALID_ALTERNATIVE_EVALUATION');
  const reader=routeReader({route,env,fetcher,requestLimit,clock});
  const rows=await comparePlacements(options,option=>evaluate(trip,dayId,removedActivityId,option,records,selection,reader,restMinutes,retime));
+ if(compareModes)await compareConflictingModes(rows,options,trip,dayId,removedActivityId,selection,reader,restMinutes,retime);
  const original=trip.days.find(d=>d.id===dayId);
  const baseline=rows.some(r=>r.status==='day_route_estimate_fits')?await dayRouteEstimate(original,selection,reader,restMinutes):null;
  for(const row of rows){

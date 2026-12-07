@@ -74,10 +74,7 @@ function candidateOptions(trip,day,old,records,preferences,{now=Date.now(),reser
   const decision=policy?.decisions.get(c.id);if(decision&&!decision.eligible)continue;
   const choices=placementChoices(c,day,old,others,window,{reserve,gap,policy,points});
   const offered=old&&allPlacements?choices:choices.slice(0,1);
-  for(const choice of offered){
-   const option=buildCandidateOption(trip,day,old,c,existing,donor,choice,duration,decision);
-   if(option)options.push(option);
-  }
+  options.push(...offered.map(choice=>buildCandidateOption(trip,day,old,c,existing,donor,choice,duration,decision)).filter(Boolean));
  }
  // Unknown distance is never treated as a short route; rank primarily by
  // preferences and keeping the original timing.

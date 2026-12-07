@@ -130,3 +130,34 @@ test('unavailable direct detour comparator does not reject a feasible complete d
  assert.equal(r.options[0].status,'day_route_estimate_fits');assert.equal(r.options[0].routeDeltaMinutes,null);
  assert.equal(typeof r.options[0].dayTravelDeltaMinutes,'number');
 });
+
+test('walking conflict can be rescued by transit on the affected leg; mode review remains mandatory',async()=>{
+ const calls=[],clock=()=>Date.parse('2027-01-01T00:00:00Z');
+ const route=async x=>{
+  calls.push(x);
+  if(x.mode==='walk')return {status:'provider_response',source:'Google Maps',durationMinutes:x.originPlaceId==='A'&&x.destinationPlaceId==='close'?120:10};
+  const ms=Date.parse(x.departureTime);
+  return {status:'provider_response',source:'Google Maps',durationMinutes:15,legs:[{steps:[{travelMode:'TRANSIT',transitDetails:{stopDetails:{departureStop:{name:'First'},arrivalStop:{name:'Second'},departureTime:new Date(ms+60000).toISOString(),arrivalTime:new Date(ms+15*60000).toISOString()}}}]}]};
+ };
+ const r=await run({input:{options:[option('close')]},route,settings:{clock,compareModes:true}});
+ assert.equal(r.options[0].status,'conditional');assert.equal(r.options[0].reason,'TRANSIT_ALTERNATIVE_REVIEW_REQUIRED');
+ assert.equal(r.options[0].routeDeltaMinutes,null);assert.equal(r.options[0].dayTravelDeltaMinutes,null);assert.equal(r.canApprove,false);
+ assert.deepEqual(calls.filter(x=>x.mode==='transit').map(x=>[x.originPlaceId,x.destinationPlaceId,x.departureTime]),[['A','close','2027-01-02T09:45:00.000Z']]);
+ assert.equal(new Set(calls.map(x=>JSON.stringify(x))).size,calls.length);
+ assert.equal(trip.days[0].mode,'walk');
+});
+test('missing timetable cannot rescue a route and car availability is not invented',async()=>{
+ const clock=()=>Date.parse('2027-01-01T00:00:00Z'),calls=[];
+ const route=async x=>{
+  calls.push(x);
+  if(x.mode==='walk')return {status:'provider_response',source:'Google Maps',durationMinutes:x.originPlaceId==='A'&&x.destinationPlaceId==='close'?120:10};
+  return {status:'provider_response',source:'Google Maps',durationMinutes:5};
+ };
+ const r=await run({input:{options:[option('close')]},route,settings:{clock,compareModes:true}});
+ assert.equal(r.options[0].status,'local_route_conflict');
+ assert.equal(calls.filter(x=>x.mode==='transit').length,1);assert.ok(calls.every(x=>x.mode!=='car'));
+ const t=structuredClone(trip);t.days[0].mode='car';
+ const o=option('close');o.proposal.next.days[0].mode='car';calls.length=0;
+ const car=await run({input:{trip:t,options:[o]},route:async x=>{calls.push(x);return {status:'provider_response',source:'Google Maps',durationMinutes:x.originPlaceId==='A'&&x.destinationPlaceId==='close'?120:10}},settings:{clock,compareModes:true}});
+ assert.equal(car.options[0].status,'local_route_conflict');assert.ok(calls.every(x=>x.mode==='car'));
+});
