@@ -268,3 +268,33 @@ test('queued worker failure never hands off the same request again',async()=>{
   assert.equal(calls,1);
  }finally{store.close()}
 });
+
+test('terminal journey checkpoint publishes the organized draft before runner returns; restart cannot repeat research',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-terminal-checkpoint-')),path=join(dir,'db.sqlite');
+ const store=openOwnedStore(path,{ownerId:'owner_A',clock}),peer=openOwnedStore(path,{ownerId:'owner_A',clock});
+ let calls=0;
+ const env={RIHLA_GENERATION_ENABLED:'1',RIHLA_GENERATION_HOSTS:'example.org'};
+ const journeyRunner=async(state,{save})=>{
+  calls++;
+  state.status='running';
+  state.stages['provider:discovery']={status:'started',startedAt:now};
+  await save(state);
+  state.stages['provider:discovery']={status:'completed',startedAt:now,completedAt:now,value:{private:'raw marker'}};
+  state.status='completed';state.result=result;
+  await save(state);
+  assert.equal(peer.readGenerationProgress(requestId).status,'completed');
+  assert.equal(peer.readGenerationDraft(requestId).job.status,'draft_ready');
+  assert.ok(!JSON.stringify(peer.readGenerationDraft(requestId)).includes('raw marker'));
+  throw Error('synthetic interruption after terminal commit');
+ };
+ try{
+  const g=createItineraryGeneration({store,clock,env,durableDrafts:true,journeyRunner});
+  assert.equal(g.acceptQueued(raw).status,'queued');
+  await assert.rejects(g.runQueued(requestId),/synthetic interruption/);
+  const restored=createItineraryGeneration({store:peer,clock,env,durableDrafts:true,journeyRunner});
+  assert.equal(restored.jobStatus(requestId).status,'draft_ready');
+  assert.equal(restored.read(requestId).trip.days[0].activities.find(a=>a.fixed).start,840);
+  assert.equal(await restored.runQueued(requestId),null);
+  assert.equal(calls,1);
+ }finally{peer.close();store.close();rmSync(dir,{recursive:true,force:true})}
+});
