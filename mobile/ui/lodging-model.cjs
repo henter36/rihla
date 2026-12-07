@@ -2,6 +2,7 @@
 // contract documents (LodgingPreviewRequest, #307), and what the preview shows.
 // A lodging plan is the traveler's own plan, not a booking; the server decides.
 const f = require('./format.cjs');
+const {acceptanceFor} = require('./change-model.cjs');
 
 const DAY = 86400000;
 const nights = n => f.arabicCount(n, {one: 'ليلة واحدة', two: 'ليلتان', few: k => `${k} ليالٍ`, many: k => `${k} ليلة`});
@@ -154,9 +155,7 @@ function previewView(preview) {
 }
 
 function acceptBody(model, preview) {
-  if (preview?.status !== 'lodging_plan_preview' || preview.canAccept !== true || preview.saved !== false || preview.providerMutation !== false) return null;
-  if (preview.proposal?.baseRevision !== model.revision || typeof preview.previewId !== 'string') return null;
-  return {previewId: preview.previewId, baseRevision: model.revision, acceptChange: true};
+  return acceptanceFor(model, preview, 'lodging_plan_preview');
 }
 
 const ERRORS = {

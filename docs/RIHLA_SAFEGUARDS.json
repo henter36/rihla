@@ -2187,7 +2187,7 @@
           "contains": "providerMutation:false"
         },
         {
-          "file": "mobile/ui/lodging-model.cjs",
+          "file": "mobile/ui/change-model.cjs",
           "contains": "preview.providerMutation !== false"
         },
         {
@@ -2437,6 +2437,31 @@
         {
           "file": "server/alternative-route-evaluation.mjs",
           "contains": "mode==='transit'&&!departureTime"
+        }
+      ]
+    },
+    {
+      "id": "trip.fixed-saved-user-reported",
+      "area": "التخطيط والشركاء",
+      "rule": "الموعد الثابت المضاف إلى رحلة محفوظة يُسجَّل إبلاغًا من المسافر بعد معاينة أثره واعتماد صريح؛ لا يُحجز ولا يُرسل لأي جهة. دون رقم حجز تكون الجهة manual ولا تُعرض للمسافر.",
+      "value": "booking-preview ثم booking-accept؛ providerMutation = false",
+      "decision": {
+        "by": "design",
+        "ref": "#309",
+        "why": "الخادم يسجل الموعد الثابت على الرحلة المحفوظة حجزًا يدويًا"
+      },
+      "evidence": [
+        {
+          "file": "server/booking-change.mjs",
+          "contains": "providerMutation:false"
+        },
+        {
+          "file": "mobile/ui/fixed-model.cjs",
+          "contains": "const MANUAL = 'manual'"
+        },
+        {
+          "file": "mobile/ui/activity-model.cjs",
+          "contains": "موعد ثابت أدخلته"
         }
       ]
     }

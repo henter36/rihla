@@ -296,4 +296,4 @@ function draftEdit(draft, body) {
   throw fail(400, 'EDIT_INPUT_INVALID', 'تعديل غير صالح');
 }
 
-module.exports = {preview, apply, template, places, review, remember, placementOptions, NOTE, seedSaved, generatedDraft, wrapDraft, draftEdit};
+module.exports = {preview, apply, template, places, review, remember, placementOptions, NOTE, seedSaved, generatedDraft, wrapDraft, draftEdit, relink};
