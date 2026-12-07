@@ -36,10 +36,11 @@ export function replacementSelection(preview,dayId,records,context,now){
 const routeCheck=r=>({status:r.status,reason:r.reason??null,routeDeltaMinutes:r.routeDeltaMinutes??null,dayTravelDeltaMinutes:r.dayTravelDeltaMinutes??null});
 export async function replacementRouteList(preview,prepared,records,preferences,context,{now,route,env,fetcher,rest}){
  const selection=replacementSelection(preview,prepared.dayId,records,context,now);
- const options=new Map(prepared.options.map(o=>[o.candidateId,o]));
- const comparison=route||env.GOOGLE_MAPS_API_KEY?await evaluateReplacementRoutes({trip:preview.trip,dayId:prepared.dayId,removedActivityId:prepared.replaced.activityId,options:prepared.options,records,selection},{route,env,fetcher,clock:()=>now,retime:(option,start)=>retimeReplacement(option,start,records,preferences,prepared.replaced.start),restMinutes:Math.max(rest,preferences?.minGapMinutes??0)}):{routeRequests:0,searchLimited:false,options:prepared.options.slice(0,5).map(o=>({candidateId:o.candidateId,status:'conditional',reason:'ROUTE_PROVIDER_NOT_CONFIGURED'}))};
+ const firstByCandidate=new Map();
+ for(const o of prepared.options){if(!firstByCandidate.has(o.candidateId))firstByCandidate.set(o.candidateId,o);}
+ const comparison=route||env.GOOGLE_MAPS_API_KEY?await evaluateReplacementRoutes({trip:preview.trip,dayId:prepared.dayId,removedActivityId:prepared.replaced.activityId,options:prepared.options,records,selection},{route,env,fetcher,clock:()=>now,compareModes:true,retime:(option,start)=>retimeReplacement(option,start,records,preferences,prepared.replaced.start),restMinutes:Math.max(rest,preferences?.minGapMinutes??0)}):{routeRequests:0,searchLimited:false,options:[...firstByCandidate.values()].slice(0,5).map(o=>({candidateId:o.candidateId,baseStart:o.start,status:'conditional',reason:'ROUTE_PROVIDER_NOT_CONFIGURED'}))};
  const cards=comparison.options.map(row=>{
-  const option=options.get(row.candidateId),adjusted=row.proposedStart===undefined?option:retimeReplacement(option,row.proposedStart,records,preferences,prepared.replaced.start);
+  const option=prepared.options.find(o=>o.candidateId===row.candidateId&&o.start===row.baseStart)??firstByCandidate.get(row.candidateId),adjusted=row.proposedStart===undefined?option:retimeReplacement(option,row.proposedStart,records,preferences,prepared.replaced.start);
   const {proposal,...card}=adjusted??option;
   if(!adjusted)return {...card,routeCheck:routeCheck({status:'conditional',reason:'REPLACEMENT_PROPOSAL_MISMATCH'})};
   return {...card,routeCheck:routeCheck(row)};
