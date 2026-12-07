@@ -66,3 +66,18 @@ test('a failed queue write rolls back acceptance and leaves no phantom job',()=>
   assert.equal(a.acceptGenerationQueue(rawInput()).created,true);
  }finally{db.close();a.close();rmSync(dir,{recursive:true,force:true})}
 });
+
+test('reconnecting after the first planned day begins returns the recorded attempt without renewing expiry',()=>{
+ let at=now;
+ const a=openOwnedStore(':memory:',{ownerId:'owner_A',clock:()=>at});
+ try{
+  const raw=rawInput();
+  assert.equal(a.acceptGenerationQueue(raw).created,true);
+  at=Date.parse('2027-01-02T09:00:00Z');
+  assert.deepEqual(a.acceptGenerationQueue(raw),{created:false,queued:false});
+  assert.equal(a.takeGenerationQueue(requestId),null);
+  assert.equal(readGenerationStatus(a,requestId).status,'unknown_outcome');
+  assert.throws(()=>a.acceptGenerationQueue({...raw,destination:'Other'}),{code:'GENERATION_REQUEST_ID_REUSED'});
+  assert.throws(()=>a.acceptGenerationQueue({...raw,requestId:'22222222-2222-4222-8222-222222222222'}),{code:'GENERATION_DATE_OR_ZONE_INVALID'});
+ }finally{a.close()}
+});
