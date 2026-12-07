@@ -85,7 +85,7 @@ test('branch feedback: a manual run and any unconfirmed answer always run', asyn
 // ── Merge gate: proof that verify tested this head merged with the current main ──
 const HEAD = 'a'.repeat(40), MAIN = 'f'.repeat(40), OLD = 'e'.repeat(40), MERGE = 'b'.repeat(40);
 const T = iso => `2026-12-07T${iso}Z`;
-const APP = {verify: 'github-actions', ownership: 'github-actions', 'SonarCloud Code Analysis': 'sonarcloud'};
+const APP = {verify: 'github-actions', ownership: 'github-actions', 'SonarCloud Code Analysis': 'sonarqubecloud'};
 let nextId = 1;
 const check = (name, conclusion = 'success', at = '05:00:00', over = {}) => ({id: nextId++, name, app: {slug: APP[name]}, status: 'completed', conclusion, started_at: T(at), ...over});
 const tested = (base = MAIN, head = HEAD) => [{title: 'RIHLA_TESTED', message: `base=${base} head=${head} merge=${MERGE}`}];
@@ -120,7 +120,7 @@ test('merge gate: blocks on anything not proven (GPT review on #324)', async () 
   await blocked({runs: [...REQUIRED.map(c => check(c.name)), check('verify', null, '06:00:00', {status: 'in_progress'})]}, /verify: newest run is in_progress/);
   await blocked({runs: [...REQUIRED.map(c => check(c.name)), check('verify', 'cancelled', '06:00:00')]}, /verify: newest run cancelled/);
   await blocked({runs: [check('verify'), check('ownership'), check('SonarCloud Code Analysis', 'failure')]}, /SonarCloud Code Analysis: newest run failure/);
-  await blocked({runs: [check('verify'), check('ownership')]}, /SonarCloud Code Analysis: no run from sonarcloud/);
+  await blocked({runs: [check('verify'), check('ownership')]}, /SonarCloud Code Analysis: no run from sonarqubecloud/);
   await blocked({runs: [check('verify', 'success', '05:00:00', {app: {slug: 'someone-else'}}), check('ownership'), check('SonarCloud Code Analysis')]}, /verify: no run from github-actions/);
   await blocked({pull: {mergeable: null}}, /not confirmed it mergeable \(null\)/);
   await blocked({pull: {mergeable: false}}, /not confirmed it mergeable \(false\)/);

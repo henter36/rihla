@@ -11,7 +11,7 @@
 export const REQUIRED = [
   {name: 'verify', app: 'github-actions'},
   {name: 'ownership', app: 'github-actions'},
-  {name: 'SonarCloud Code Analysis', app: 'sonarcloud'},
+  {name: 'SonarCloud Code Analysis', app: 'sonarqubecloud'},
 ];
 const REPO = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/, SHA = /^[0-9a-f]{40}$/;
 // Text from the API printed on one line, without control characters.
