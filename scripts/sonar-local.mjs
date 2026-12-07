@@ -36,7 +36,7 @@ const failed = (error, detail) => ({ok: false, error, detail, gate: [], other: [
 // Pure enough to test: git and eslint are injected; cwd strips paths from file names.
 export function sonarCheck({base, head, cwd = process.cwd(), eslintJs, config, git, eslint, exists = existsSync, roots = []}) {
   const range = `${base}...${head}`;
-  const names = git(['diff', '--name-only', '--diff-filter=AM', range]);
+  const names = git(['diff', '--name-only', '--diff-filter=AMR', range]);
   if (names.status !== 0 || names.error) return failed('GIT_DIFF_FAILED', diagnostic(names.stderr ?? names.error?.message, roots));
   const files = names.stdout.split('\n').filter(f => JS.test(f));
   if (!files.length) return {ok: true, error: null, gate: [], other: [], files};

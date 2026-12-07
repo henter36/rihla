@@ -1,12 +1,27 @@
 #!/usr/bin/env node
-// Merge gate for a pull request (docs/COLLABORATION_ar.md). Without branch protection on this
-// plan, the merger runs this before merging: the required checks passed on the PR's current head,
-// and verify tested it merged with the main that is current now (not an older main).
+// Merge gate for a pull request (docs/COLLABORATION_ar.md §4). This plan has no branch protection,
+// so the merger runs this immediately before merging, then merges with the head SHA it printed.
+// It passes only on proof, never on timing:
+//  - the pull request is open, not a draft, into main, and GitHub says it is mergeable (true);
+//  - the newest run of each required check, from the expected app, finished with success;
+//  - the newest verify run recorded (RIHLA_TESTED) that it tested exactly this head merged
+//    with exactly the current main. Any missing or older data blocks.
+// Left open (no branch protection): main can still move between this check and the merge call.
 //   GH_TOKEN=… node scripts/merge-gate.mjs --repo owner/name --pr <n>
-export const REQUIRED = ['verify', 'ownership', 'SonarCloud Code Analysis'];
+export const REQUIRED = [
+  {name: 'verify', app: 'github-actions'},
+  {name: 'ownership', app: 'github-actions'},
+  {name: 'SonarCloud Code Analysis', app: 'sonarcloud'},
+];
 const REPO = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/, SHA = /^[0-9a-f]{40}$/;
 // Text from the API printed on one line, without control characters.
 export const clean = s => String(s).replaceAll(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 300);
+// What verify records about its own checkout (see verify.yml, «Record what this run tests»).
+export function testedPair(annotations) {
+  const a = (annotations ?? []).filter(x => x?.title === 'RIHLA_TESTED').at(-1);
+  const m = /^base=([0-9a-f]{40}) head=([0-9a-f]{40}) merge=([0-9a-f]{40})$/.exec(String(a?.message ?? '').trim());
+  return m ? {base: m[1], head: m[2], merge: m[3]} : null;
+}
 
 const API = 'https://api.github.com';
 // Every path segment encoded, and the request can only ever go to the GitHub API.
@@ -21,47 +36,77 @@ async function get(fetcher, token, segments, query) {
   if (!r.ok) throw new Error(`HTTP ${r.status} on ${u.pathname}`);
   return r.json();
 }
-// The latest finished run of a check; a run cancelled because a newer one replaced it does not count.
-function latest(runs, name) {
-  return runs.filter(c => c.name === name && c.status === 'completed' && c.conclusion !== 'cancelled')
-    .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))[0] ?? null;
+// The newest run of a check from the expected app, whatever its state: an older success never
+// stands in for a newer run that is still going, failed or was cancelled.
+function newest(runs, {name, app}) {
+  return runs.filter(c => c.name === name && c.app?.slug === app)
+    .sort((a, b) => (Date.parse(b.started_at) || 0) - (Date.parse(a.started_at) || 0) || b.id - a.id)[0] ?? null;
+}
+function pullProblems(p, pr) {
+  const out = [];
+  if (p.state !== 'open') out.push(`pull request #${pr} is ${p.state}`);
+  if (p.draft) out.push('pull request is a draft');
+  if (p.base?.ref !== 'main') out.push(`base is ${p.base?.ref}, not main`);
+  if (p.mergeable !== true) out.push(`GitHub has not confirmed it mergeable (${p.mergeable})`);
+  return out;
+}
+function checkProblems(runs, head) {
+  const out = [];
+  for (const check of REQUIRED) {
+    const c = newest(runs, check);
+    if (!c) out.push(`${check.name}: no run from ${check.app} on head ${head.slice(0, 7)}`);
+    else if (c.status !== 'completed') out.push(`${check.name}: newest run is ${c.status}`);
+    else if (c.conclusion !== 'success') out.push(`${check.name}: newest run ${c.conclusion}`);
+  }
+  return out;
+}
+function pairProblems(pair, head, main) {
+  if (!pair) return ['verify: no RIHLA_TESTED record of the tested merge'];
+  const out = [];
+  if (pair.head !== head) out.push(`verify tested head ${pair.head.slice(0, 7)}, not ${head.slice(0, 7)}`);
+  if (pair.base !== main) out.push(`verify tested on main ${pair.base.slice(0, 7)}; main is now ${main.slice(0, 7)}: update the branch and let verify run again`);
+  return out;
 }
 
 export async function mergeGate({repo, pr, token, fetcher = fetch}) {
   if (!REPO.test(String(repo)) || !/^\d{1,7}$/.test(String(pr))) return {ok: false, problems: ['invalid repository or pull request number']};
-  const problems = [];
-  let p, main, checks;
+  const [owner, name] = String(repo).split('/');
+  let p, main, runs;
   try {
-    const [owner, name] = String(repo).split('/');
     p = await get(fetcher, token, ['repos', owner, name, 'pulls', Number(pr)]);
-    main = await get(fetcher, token, ['repos', owner, name, 'commits', 'main']);
-    if (!SHA.test(String(p.head?.sha))) throw new Error('unexpected head commit');
-    checks = await get(fetcher, token, ['repos', owner, name, 'commits', p.head.sha, 'check-runs'], '?per_page=100');
+    main = (await get(fetcher, token, ['repos', owner, name, 'commits', 'main'])).sha;
+    if (!SHA.test(String(p.head?.sha)) || !SHA.test(String(main))) throw new Error('unexpected head or main commit');
+    runs = (await get(fetcher, token, ['repos', owner, name, 'commits', p.head.sha, 'check-runs'], '?per_page=100&filter=all')).check_runs ?? [];
   } catch (e) {
     return {ok: false, problems: [`cannot read the pull request or its checks: ${e.message}`]};
   }
-  if (p.state !== 'open') problems.push(`pull request #${pr} is ${p.state}`);
-  if (p.base?.ref !== 'main') problems.push(`base is ${p.base?.ref}, not main`);
-  if (p.mergeable === false) problems.push('conflicts with main');
-  const runs = checks.check_runs ?? [];
-  for (const name of REQUIRED) {
-    const c = latest(runs, name);
-    if (!c) problems.push(`${name}: no finished run on head ${p.head.sha.slice(0, 7)}`);
-    else if (c.conclusion !== 'success') problems.push(`${name}: ${c.conclusion}`);
+  const problems = [...pullProblems(p, pr), ...checkProblems(runs, p.head.sha)];
+  const verify = newest(runs, REQUIRED[0]);
+  if (verify?.status === 'completed' && verify.conclusion === 'success') {
+    try {
+      const notes = await get(fetcher, token, ['repos', owner, name, 'check-runs', verify.id, 'annotations'], '?per_page=100');
+      problems.push(...pairProblems(testedPair(notes), p.head.sha, main));
+    } catch (e) {
+      problems.push(`verify: cannot read what it tested (${e.message})`);
+    }
   }
-  // verify runs on the merge of the head with main at the time it started. If main moved since,
-  // that is not the version that would be merged: update the branch so verify runs again.
-  const verify = latest(runs, 'verify'), mainAt = Date.parse(main.commit?.committer?.date);
-  if (verify && Number.isFinite(mainAt) && Date.parse(verify.started_at) < mainAt) {
-    problems.push(`verify ran before main moved to ${main.sha.slice(0, 7)}: update the branch and let verify run again`);
-  }
-  return {ok: problems.length === 0, problems, head: p.head.sha, main: main.sha};
+  return {ok: problems.length === 0, problems, head: p.head.sha, main};
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const args = Object.fromEntries(process.argv.slice(2).reduce((acc, v, i, all) => (v.startsWith('--') ? [...acc, [v.slice(2), all[i + 1]]] : acc), []));
-  if (!args.repo || !args.pr || !process.env.GH_TOKEN) { console.error('usage: GH_TOKEN=… merge-gate.mjs --repo owner/name --pr <n>'); process.exit(2); }
-  const r = await mergeGate({repo: args.repo, pr: args.pr, token: process.env.GH_TOKEN});
-  console.log(r.ok ? `merge gate: pass (head ${clean(r.head).slice(0, 7)} on main ${clean(r.main).slice(0, 7)})` : `merge gate: blocked\n- ${r.problems.map(clean).join('\n- ')}`);
+  if (!args.repo || !args.pr || !(process.env.GH_TOKEN || args.gh)) { console.error('usage: GH_TOKEN=… merge-gate.mjs --repo owner/name --pr <n> [--gh <path to gh>]'); process.exit(2); }
+  // --gh: go through an authenticated gh CLI instead of a token (e.g. a local session).
+  const {execFileSync} = await import('node:child_process');
+  const viaGh = async url => {
+    try {
+      const body = JSON.parse(execFileSync(args.gh, ['api', url.replace(`${API}/`, '')], {encoding: 'utf8', maxBuffer: 16 * 1024 * 1024}));
+      return {ok: true, status: 200, json: async () => body};
+    } catch {
+      return {ok: false, status: 0, json: async () => ({})};
+    }
+  };
+  const r = await mergeGate({repo: args.repo, pr: args.pr, token: process.env.GH_TOKEN, ...(args.gh ? {fetcher: viaGh} : {})});
+  console.log(r.ok ? `merge gate: pass — merge with sha=${clean(r.head)} (tested on main ${clean(r.main).slice(0, 7)})` : `merge gate: blocked\n- ${r.problems.map(clean).join('\n- ')}`);
   process.exit(r.ok ? 0 : 1);
 }

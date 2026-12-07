@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Measured Actions use per workflow in a time window: runs, and minutes as billed (each job
-// rounded up to a whole minute). For comparing before and after a CI change with real numbers.
+// Actions use per workflow in a time window: runs, and minutes with each job rounded up to a whole
+// minute, over all attempts (re-runs included). An estimate of billing, not the invoice: compare
+// two windows measured the same way before claiming a saving.
 //   GH_TOKEN=… node scripts/ci-usage.mjs --repo owner/name --since <ISO> --until <ISO>
 export const billedMinutes = jobs => jobs.reduce((sum, j) => {
   const a = Date.parse(j.started_at), b = Date.parse(j.completed_at);
@@ -32,7 +33,7 @@ export async function usage({repo, since, until, token, fetcher = fetch}) {
   const created = encodeURIComponent(`${since}..${until}`);
   const range = `?per_page=100&created=${created}`;
   const row = async run => {
-    const jobs = (await get(fetcher, token, ['repos', owner, name, 'actions', 'runs', run.id, 'jobs'], '?per_page=100')).jobs;
+    const jobs = (await get(fetcher, token, ['repos', owner, name, 'actions', 'runs', run.id, 'jobs'], '?per_page=100&filter=all')).jobs;
     // A feedback run stopped by the gate skips the report step.
     const skippedEarly = jobs.some(j => (j.steps ?? []).some(s => s.name === 'Report' && s.conclusion === 'skipped'));
     return {workflow: run.name, minutes: billedMinutes(jobs), skippedEarly};

@@ -44,9 +44,11 @@ function contractSection() {
   return r.status === 0;
 }
 
-// SonarJS on changed lines: the shared check (also run by verify on pull requests).
+// SonarJS on changed lines: the shared check (also run by verify on pull requests). It runs on the
+// tree checked out here, the branch merged with main, so lines are counted on that tree: main
+// against the local merge (HEAD), not against the branch head before the merge.
 function sonarSection() {
-  const r = sonarCheck({base: args.base, head: args.head, ...localTools()});
+  const r = sonarCheck({base: args.base, head: 'HEAD', ...localTools()});
   out(sonarMarkdown(r));
   return r.ok;
 }

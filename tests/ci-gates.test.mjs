@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {sonarCheck, sonarMarkdown, GATE_RULES, diagnostic} from '../scripts/sonar-local.mjs';
 import {feedbackDecision} from '../scripts/feedback-gate.mjs';
-import {mergeGate, REQUIRED} from '../scripts/merge-gate.mjs';
+import {mergeGate, REQUIRED, testedPair, clean} from '../scripts/merge-gate.mjs';
 const read = p => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 // ── SonarJS check (#90) ──
@@ -53,16 +53,20 @@ test('SonarJS: every way the tool can fail is a failure, never a pass (#90)', ()
 });
 
 // ── Branch feedback: skip only when a pull request into main covers the push ──
-const pr = (over = {}) => ({number: 7, state: 'open', base: {ref: 'main'}, head: {ref: 'core/x', repo: {full_name: 'o/r'}}, ...over});
+const PUSHED = 'c'.repeat(40);
+const pr = (over = {}) => ({number: 7, state: 'open', draft: false, base: {ref: 'main'}, head: {ref: 'core/x', sha: PUSHED, repo: {full_name: 'o/r'}}, ...over});
 const answer = (body, status = 200) => async () => ({ok: status < 400, status, json: async () => body});
-const ask = over => feedbackDecision({event: 'push', repo: 'o/r', branch: 'core/x', token: 't', ...over});
+const ask = over => feedbackDecision({event: 'push', repo: 'o/r', branch: 'core/x', sha: PUSHED, token: 't', ...over});
 
 test('branch feedback: open pull request into main → skipped; no pull request → runs', async () => {
   assert.equal((await ask({fetcher: answer([pr()])})).run, false);
   assert.equal((await ask({fetcher: answer([])})).run, true, 'closed (no open PR) → runs');
   assert.equal((await ask({fetcher: answer([pr()])})).run, false, 'reopened = open again → skipped');
   assert.equal((await ask({fetcher: answer([pr({base: {ref: 'release'}})])})).run, true, 'into another base → runs');
-  assert.equal((await ask({fetcher: answer([pr({head: {ref: 'core/x', repo: {full_name: 'fork/r'}}})])})).run, true, 'same branch name from a fork → runs');
+  assert.equal((await ask({fetcher: answer([pr({head: {ref: 'core/x', sha: PUSHED, repo: {full_name: 'fork/r'}}})])})).run, true, 'same branch name from a fork → runs');
+  assert.equal((await ask({fetcher: answer([pr({draft: true})])})).run, true, 'draft → runs');
+  assert.equal((await ask({fetcher: answer([pr({head: {ref: 'core/x', sha: 'd'.repeat(40), repo: {full_name: 'o/r'}}})])})).run, true, 'PR head is not the pushed commit (yet) → runs');
+  assert.equal((await ask({sha: '', fetcher: answer([pr()])})).run, true, 'unknown pushed commit → runs');
   let url;
   await ask({fetcher: async u => { url = u; return {ok: true, status: 200, json: async () => []}; }});
   assert.match(url, /state=open&base=main&head=o%3Acore%2Fx$/);
@@ -78,38 +82,57 @@ test('branch feedback: a manual run and any unconfirmed answer always run', asyn
   assert.equal((await ask({token: '', fetcher: () => assert.fail('no token: not asked')})).run, true);
 });
 
-// ── Merge gate: required checks on the current head, verify after main last moved ──
+// ── Merge gate: proof that verify tested this head merged with the current main ──
+const HEAD = 'a'.repeat(40), MAIN = 'f'.repeat(40), OLD = 'e'.repeat(40), MERGE = 'b'.repeat(40);
 const T = iso => `2026-12-07T${iso}Z`;
-const check = (name, conclusion = 'success', at = '05:00:00') => ({name, status: 'completed', conclusion, started_at: T(at)});
-function gh({pull = {}, mainAt = '04:00:00', runs = REQUIRED.map(n => check(n))} = {}) {
+const APP = {verify: 'github-actions', ownership: 'github-actions', 'SonarCloud Code Analysis': 'sonarcloud'};
+let nextId = 1;
+const check = (name, conclusion = 'success', at = '05:00:00', over = {}) => ({id: nextId++, name, app: {slug: APP[name]}, status: 'completed', conclusion, started_at: T(at), ...over});
+const tested = (base = MAIN, head = HEAD) => [{title: 'RIHLA_TESTED', message: `base=${base} head=${head} merge=${MERGE}`}];
+function gh({pull = {}, main = MAIN, runs = REQUIRED.map(c => check(c.name)), notes = tested()} = {}) {
   return async url => {
     let body = {check_runs: runs};
-    if (url.includes('/pulls/')) body = {state: 'open', mergeable: true, base: {ref: 'main'}, head: {sha: 'a'.repeat(40)}, ...pull};
-    else if (url.endsWith('/commits/main')) body = {sha: 'fedcba9876', commit: {committer: {date: T(mainAt)}}};
+    if (url.includes('/pulls/')) body = {state: 'open', draft: false, mergeable: true, base: {ref: 'main'}, head: {sha: HEAD}, ...pull};
+    else if (url.endsWith('/commits/main')) body = {sha: main};
+    else if (url.includes('/annotations')) body = notes;
     return {ok: true, status: 200, json: async () => body};
   };
 }
 const gate = fetcher => mergeGate({repo: 'o/r', pr: 5, token: 't', fetcher});
+const blocked = async (opts, pattern) => {
+  const r = await gate(gh(opts));
+  assert.equal(r.ok, false, String(pattern));
+  assert.match(r.problems.join(' | '), pattern);
+};
 
-test('merge gate: passes only when the required checks passed after main last moved', async () => {
-  assert.equal((await gate(gh())).ok, true);
-  const stale = await gate(gh({mainAt: '06:00:00'}));
-  assert.equal(stale.ok, false);
-  assert.match(stale.problems[0], /verify ran before main moved/);
-  const failed = await gate(gh({runs: [check('verify', 'failure'), check('ownership'), check('SonarCloud Code Analysis')]}));
-  assert.deepEqual(failed.problems, ['verify: failure']);
-  const superseded = await gate(gh({runs: [...REQUIRED.map(n => check(n)), check('ownership', 'cancelled', '05:30:00')]}));
-  assert.equal(superseded.ok, true, 'a cancelled duplicate does not hide the successful run');
-  assert.match((await gate(gh({runs: [check('verify'), check('ownership')]}))).problems.join(), /SonarCloud Code Analysis: no finished run/);
-  assert.match((await gate(gh({pull: {state: 'closed'}}))).problems.join(), /is closed/);
-  assert.match((await gate(gh({pull: {base: {ref: 'dev'}}}))).problems.join(), /not main/);
-  assert.match((await gate(gh({pull: {mergeable: false}}))).problems.join(), /conflicts/);
+test('merge gate: passes on proof that verify tested this head on the current main', async () => {
+  const r = await gate(gh());
+  assert.deepEqual([r.ok, r.head, r.main], [true, HEAD, MAIN]);
+  assert.deepEqual(testedPair(tested()), {base: MAIN, head: HEAD, merge: MERGE});
+  assert.equal(testedPair([{title: 'RIHLA_TESTED', message: 'base=x head=y merge=z'}]), null);
+});
+
+test('merge gate: blocks on anything not proven (GPT review on #324)', async () => {
+  await blocked({main: 'd'.repeat(40), notes: tested(OLD)}, /tested on main eeeeeee; main is now ddddddd/);
+  await blocked({notes: tested(MAIN, 'd'.repeat(40))}, /tested head ddddddd/);
+  await blocked({notes: []}, /no RIHLA_TESTED record/);
+  // The newest run decides; an older success never stands in for it.
+  await blocked({runs: [...REQUIRED.map(c => check(c.name)), check('verify', null, '06:00:00', {status: 'in_progress'})]}, /verify: newest run is in_progress/);
+  await blocked({runs: [...REQUIRED.map(c => check(c.name)), check('verify', 'cancelled', '06:00:00')]}, /verify: newest run cancelled/);
+  await blocked({runs: [check('verify'), check('ownership'), check('SonarCloud Code Analysis', 'failure')]}, /SonarCloud Code Analysis: newest run failure/);
+  await blocked({runs: [check('verify'), check('ownership')]}, /SonarCloud Code Analysis: no run from sonarcloud/);
+  await blocked({runs: [check('verify', 'success', '05:00:00', {app: {slug: 'someone-else'}}), check('ownership'), check('SonarCloud Code Analysis')]}, /verify: no run from github-actions/);
+  await blocked({pull: {mergeable: null}}, /not confirmed it mergeable \(null\)/);
+  await blocked({pull: {mergeable: false}}, /not confirmed it mergeable \(false\)/);
+  await blocked({pull: {draft: true}}, /draft/);
+  await blocked({pull: {state: 'closed'}}, /is closed/);
+  await blocked({pull: {base: {ref: 'dev'}}}, /not main/);
+  await blocked({pull: {head: {sha: '../../evil'}}}, /unexpected head or main commit/);
+  await blocked({main: 'not-a-sha'}, /unexpected head or main commit/);
   assert.deepEqual((await mergeGate({repo: '../x', pr: 5, token: 't', fetcher: () => assert.fail('not asked')})).problems, ['invalid repository or pull request number']);
-  assert.match((await gate(gh({pull: {head: {sha: '../../evil'}}}))).problems[0], /unexpected head commit/);
-  const {clean} = await import('../scripts/merge-gate.mjs');
-  assert.equal(clean('a\nb\r\u001b[31mc'), 'a b [31mc');
   const down = await gate(async () => ({ok: false, status: 502, json: async () => ({})}));
   assert.deepEqual([down.ok, /cannot read/.test(down.problems[0])], [false, true]);
+  assert.equal(clean('a\nb\r\u001b[31mc'), 'a b [31mc');
 });
 
 // ── The workflows say what the tests assume ──
@@ -127,6 +150,7 @@ test('workflows: every feedback step after the gate is guarded; verify runs the 
     assert.ok(!wf.includes('eslint-plugin-sonarjs@'), 'no second inline copy of the rules');
   }
   assert.match(verify, /pull_request:/);
+  assert.match(verify, /if: github\.event_name == 'pull_request'[\s\S]*?git rev-list --parents -n 1 HEAD[\s\S]*?::notice title=RIHLA_TESTED::base=\$base head=\$head merge=\$merge/);
   assert.match(verify, /branches:\n\s+- main/, 'verify still runs on main after every merge');
 });
 
