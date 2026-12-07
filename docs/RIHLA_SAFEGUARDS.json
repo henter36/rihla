@@ -2911,7 +2911,7 @@
         },
         {
           "file": "server/itinerary-generation.mjs",
-          "contains": "persistDraft(draft,terminal);completed=draft"
+          "contains": "persistDurableDraft(draft,terminal);completed=draft"
         }
       ],
       "gap": "الاستئناف من سجل كامل موجود في محرك البحث وCLI؛ سجل التقدم المنظم والاكتمال الذري مع المسودة مرتبطان بالمنسق الداخلي. استعادة نتائج المراحل الوسيطة وإثبات العامل عبر العمليات وربط HTTP لم تكتمل. لا إعادة تشغيل حي."
