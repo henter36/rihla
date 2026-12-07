@@ -190,7 +190,11 @@ async function comparePlacements(options,check){
 }
 // Compare only blocked legs. Never silently change the chosen mode or
 // assume that a car can be left or collected at another location.
-const otherMode=mode=>mode==='walk'?'transit':mode==='transit'?'walk':null;
+function otherMode(mode){
+ if(mode==='walk')return 'transit';
+ if(mode==='transit')return 'walk';
+ return null;
+}
 async function alternativeModeLeg(from,to,day,departure,deadline,reader){
  const original=await reader.read(from,to,day,departure);
  if(!original)return null;
