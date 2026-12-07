@@ -118,9 +118,9 @@ test('blocking issues stop approval; errors read in Arabic', () => {
 test('wiring: the program opens the lodging flow on the documented endpoints; offline cannot', () => {
   const shell = read('mobile/ui/AppShell.js');
   assert.ok(shell.includes('`/trips/${tripId}/lodging-preview`') && shell.includes('`/trips/${tripId}/lodging-accept`'));
-  assert.match(shell, /lodgingProps\(program\.model,[^\n]*,!offline&&openLodging\)/);
-  assert.match(shell, /onLodging:open\|\|null/);
-  assert.match(shell, /<LodgingFlow model=\{program\.model\}/);
+  assert.match(shell, /lodgingProps\(program\.model,[^\n]*,!offline&&openSheet\)/);
+  assert.match(shell, /onLodging:open\?\(\)=>open\(\{kind:'lodging'\}\):null/);
+  assert.match(shell, /return <LodgingFlow model=\{program\.model\}/);
   const day = read('mobile/ui/screens/DayScreen.js');
   assert.match(day, /lodgingLine\?\?/);
   const flow = read('mobile/ui/screens/LodgingFlow.js');

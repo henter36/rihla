@@ -1,6 +1,7 @@
 // Daily program view model from GET /trips/{tripId}/model (TripModel, contract 0.2+).
 // Read-only. Nothing is shown as confirmed unless the server marks it so.
 const f=require('./format.cjs');
+const fm=require('./fixed-model.cjs');
 
 const MODE={walk:'مشي',car:'سيارة',transit:'نقل عام',taxi:'أجرة'};
 const TRANSITION_STATUS={
@@ -20,6 +21,13 @@ const range=(start,dur)=>{
  return a&&b?`${a} – ${b}`:null;
 };
 
+const BADGE={bookable:{label:'احجز من الشريك',tone:'warn',detail:null},not_required:{label:'لا يحتاج حجزًا',tone:'neutral',detail:null}};
+// A fixed appointment the traveler entered (#309) is «موعدك», never «مؤكد لدى manual».
+function bookingBadge(state,booking){
+ if(fm.isManual(booking))return {label:'موعدك',tone:'neutral',detail:null};
+ if(state==='confirmed')return {label:'مؤكد',tone:'success',detail:booking?.provider?`لدى ${booking.provider}`:null};
+ return BADGE[state]??null;
+}
 function visitItem(item,bookingsById){
  const confirmed=item.kind==='booking'&&item.status==='imported_confirmation';
  const flags=[];
@@ -31,9 +39,7 @@ function visitItem(item,bookingsById){
  return {
   type:'visit',id:item.id,activityId:item.activityId,title:item.title,place:item.place,
   time:range(item.start,item.duration),length:duration(item.duration),
-  booking:state==='confirmed'?{label:'مؤكد',tone:'success',detail:booking?.provider?`لدى ${booking.provider}`:null}
-   :state==='bookable'?{label:'احجز من الشريك',tone:'warn',detail:null}
-   :state==='not_required'?{label:'لا يحتاج حجزًا',tone:'neutral',detail:null}:null,
+  booking:bookingBadge(state,booking),
   flags,
   sources:item.sourceIds?.length??0,
  };
