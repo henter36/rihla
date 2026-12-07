@@ -132,3 +132,47 @@ test('handoff and retained input are atomic, and terminal or backup recovery rem
   assert.equal(a.acceptGenerationQueue({...rawInput(),requestId:other}).created,false);
  }finally{db.close();a.close();rmSync(dir,{recursive:true,force:true})}
 });
+
+test('fenced handoff and compare-and-swap recovery reject stale workers before checkpoint or completion',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-execution-fence-')),path=join(dir,'db.sqlite');
+ const clock=()=>now,a=openOwnedStore(path,{ownerId:'owner_A',clock}),b=openOwnedStore(path,{ownerId:'owner_A',clock}),other=openOwnedStore(path,{ownerId:'owner_B',clock});
+ try{
+  a.acceptGenerationQueue(rawInput());
+  const first=a.takeGenerationExecution(requestId);
+  assert.ok(first.executionToken);
+  assert.equal(b.takeGenerationExecution(requestId),null);
+  assert.equal(other.readGenerationRecovery(requestId),null);
+  const expected=b.readGenerationRecovery(requestId);
+  assert.equal(expected.progress,null);
+  const recovered=b.claimGenerationRecovery(requestId,expected);
+  assert.deepEqual(recovered.input,first.input);
+  assert.notEqual(recovered.executionToken,first.executionToken);
+  assert.equal(a.claimGenerationRecovery(requestId,expected),null);
+  assert.equal(other.claimGenerationRecovery(requestId,expected),null);
+  const state={version:1,status:'running',createdAt:now,stages:{}};
+  assert.throws(()=>a.checkpointGenerationProgress(requestId,state,{executionToken:first.executionToken}),{code:'GENERATION_LEDGER_CONFLICT'});
+  assert.throws(()=>a.checkpointGenerationProgress(requestId,state),{code:'GENERATION_LEDGER_CONFLICT'});
+  assert.throws(()=>a.finishGeneration(requestId,'blocked',first.executionToken),{code:'GENERATION_LEDGER_CONFLICT'});
+  b.checkpointGenerationProgress(requestId,state,{executionToken:recovered.executionToken});
+  b.finishGeneration(requestId,'blocked',recovered.executionToken);
+  assert.equal(a.readGenerationRecovery(requestId),null);
+ }finally{other.close();b.close();a.close();rmSync(dir,{recursive:true,force:true})}
+});
+test('ownership transfer compares exact durable progress and refuses unresolved external operations',()=>{
+ const a=openOwnedStore(':memory:',{ownerId:'owner_A',clock:()=>now});
+ try{
+  a.acceptGenerationQueue(rawInput());
+  const first=a.takeGenerationExecution(requestId),expected=a.readGenerationRecovery(requestId);
+  const state={version:1,status:'running',createdAt:now,stages:{'provider:discovery':{status:'started',startedAt:now}}};
+  a.checkpointGenerationProgress(requestId,state,{executionToken:first.executionToken});
+  assert.equal(a.claimGenerationRecovery(requestId,expected),null);
+  assert.throws(()=>a.claimGenerationRecovery(requestId,a.readGenerationRecovery(requestId)),{code:'STAGE_REQUIRES_REVIEW'});
+  assert.equal(a.readGenerationRecovery(requestId).executionToken,first.executionToken);
+  a.finishGeneration(requestId,'blocked',first.executionToken);
+  const legacy='22222222-2222-4222-8222-222222222222';
+  a.acceptGenerationQueue({...rawInput(),requestId:legacy});
+  a.takeGenerationQueue(legacy);
+  assert.equal(a.readGenerationRecovery(legacy),null);
+  assert.equal(a.claimGenerationRecovery(legacy,expected),null);
+ }finally{a.close()}
+});
