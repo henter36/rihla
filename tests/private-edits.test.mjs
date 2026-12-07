@@ -20,5 +20,34 @@ test('missing time auto-selects tentative free slot; missing location or duratio
 test('manual activity moves between days; source-based visit requires date evidence',()=>{const p=preview(trip,add),t=p.proposal.next,a=t.days[0].activities[0];const m=preview(t,{kind:'move',baseRevision:1,activityId:a.id,dayId:'d2',start:600});assert.equal(m.status,'edit_preview');assert.deepEqual(m.proposal.next.days[0].activities,[fixed]);assert.equal(m.proposal.next.days[1].activities[0].id,a.id);const other=structuredClone(t);delete other.days[0].activities[0].provenance;assert.throws(()=>preview(other,{kind:'move',baseRevision:1,activityId:a.id,dayId:'d2',start:600}),{code:'EDIT_DATE_EVIDENCE_REQUIRED'})});
 test('protected and stale edits rejected, removal preview does not write',()=>{assert.throws(()=>preview(trip,{kind:'remove',baseRevision:1,activityId:'fixed'}),{code:'EDIT_PROTECTED_ACTIVITY'});assert.throws(()=>preview(trip,{...add,baseRevision:2}),{code:'EDIT_REVISION_CONFLICT'});const p=preview(trip,add),t=p.proposal.next,a=t.days[0].activities[0],removed=preview(t,{kind:'remove',baseRevision:1,activityId:a.id});assert.equal(removed.proposal.next.days[0].activities.length,1);assert.equal(t.days[0].activities.length,2)});
 test('hard preferences not bypassed by unknown user-added price or suitability',()=>{const p=previewPrivateEdit(trip,add,{now,preferences:{dailyAdmissionBudget:{currency:'EUR',amount:20},maxEffort:'low'}});assert.equal(p.status,'edit_conflict');assert.ok(p.issues.some(i=>i.code==='EFFORT_UNKNOWN'))});
-test('generated draft changes require explicit acceptance and invalidate prior route reference',async()=>{const db=openStore(':memory:');const raw={requestId:'11111111-1111-4111-8111-111111111111',destination:'City',startDate:date,endDate:date,planning:{basePlace:'Base',zone:'Europe/Madrid',mode:'walk',start:540,end:1080},fixedAppointments:[{date,title:'Fixed',place:'Museum',start:720,duration:60}],consent:true};try{const g=createItineraryGeneration({store:db,clock,researcher:async()=>({activities:[],preview:{trip:{days:[]}}}),route});const first=await g.generate(raw),s=g.template(raw.requestId);delete s.canApprove;for(const d of s.days)for(const stop of d.stops){stop.confirmed=true;stop.placeId=stop.label}const r=await g.review(raw.requestId,s);assert.equal(r.canApprove,true);const p=g.editPreview(raw.requestId,add);assert.equal(g.read(raw.requestId).trip.revision,1);const changed=g.editAccept(raw.requestId,{editId:p.editId,baseRevision:1});assert.equal(changed.trip.revision,2);assert.equal(changed.trip.days[0].activities.length,2);assert.throws(()=>g.editAccept(raw.requestId,{editId:p.editId,baseRevision:1}),{code:'GENERATION_EDIT_STALE'});assert.throws(()=>g.approve(raw.requestId,{reviewId:r.reviewId,acceptTentativeActivities:true}),{code:'ROUTE_REVIEW_REQUIRED'});const template2=g.template(raw.requestId);assert.ok(template2.days[0].stops.some(stop=>stop.savedPlaceId==='Museum'));const s2=presentation.routeSelection(template2);for(const d of s2.days)for(const stop of d.stops){stop.confirmed=true;stop.placeId=stop.label}const rr=await g.review(raw.requestId,s2);g.approve(raw.requestId,{reviewId:rr.reviewId,acceptTentativeActivities:true});assert.equal(db.get(first.trip.id).revision,3);assert.equal(db.get(first.trip.id).days[0].activities[0].provenance,'user_added')}finally{db.close()}});
+test('generated draft changes require explicit acceptance and invalidate prior route reference',async()=>{
+ const db=openStore(':memory:');
+ const raw={requestId:'11111111-1111-4111-8111-111111111111',destination:'City',startDate:date,endDate:date,planning:{basePlace:'Base',zone:'Europe/Madrid',mode:'walk',start:540,end:1080},fixedAppointments:[{date,title:'Fixed',place:'Museum',start:720,duration:60}],consent:true};
+ try{
+  const g=createItineraryGeneration({store:db,clock,researcher:async()=>({activities:[],preview:{trip:{days:[]}}}),route});
+  const first=await g.generate(raw),s=presentation.routeSelection(g.template(raw.requestId));
+  for(const d of s.days){
+   for(const stop of d.stops){stop.confirmed=true;stop.placeId=stop.label}
+  }
+  const r=await g.review(raw.requestId,s);
+  assert.equal(r.canApprove,true);
+  const p=g.editPreview(raw.requestId,add);
+  assert.equal(g.read(raw.requestId).trip.revision,1);
+  const changed=g.editAccept(raw.requestId,{editId:p.editId,baseRevision:1});
+  assert.equal(changed.trip.revision,2);
+  assert.equal(changed.trip.days[0].activities.length,2);
+  assert.throws(()=>g.editAccept(raw.requestId,{editId:p.editId,baseRevision:1}),{code:'GENERATION_EDIT_STALE'});
+  assert.throws(()=>g.approve(raw.requestId,{reviewId:r.reviewId,acceptTentativeActivities:true}),{code:'ROUTE_REVIEW_REQUIRED'});
+  const template2=g.template(raw.requestId);
+  assert.ok(template2.days[0].stops.some(stop=>stop.savedPlaceId==='Museum'));
+  const s2=presentation.routeSelection(template2);
+  for(const d of s2.days){
+   for(const stop of d.stops){stop.confirmed=true;stop.placeId=stop.label}
+  }
+  const rr=await g.review(raw.requestId,s2);
+  g.approve(raw.requestId,{reviewId:rr.reviewId,acceptTentativeActivities:true});
+  assert.equal(db.get(first.trip.id).revision,3);
+  assert.equal(db.get(first.trip.id).days[0].activities[0].provenance,'user_added');
+ }finally{db.close()}
+});
 test('HTTP private edit authenticated; legacy approval cannot bypass route review even with one label',async()=>{const db=openStore(':memory:'),t=structuredClone(trip);t.days=t.days.slice(0,1);t.days[0].activities=[];db.create(t);const token='test-edit-token-1234',server=createServer({store:db,token,env:{}});server.listen(0,'127.0.0.1');await once(server,'listening');try{const root='http://127.0.0.1:'+server.address().port+'/trips/trip',post=(path,b,auth=true)=>fetch(root+path,{method:'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(b)});assert.equal((await post('/edit-preview',add,false)).status,401);const r=await post('/edit-preview',{...add,place:'Base'});assert.equal(r.status,201);const p=await r.json();assert.equal((await post('/proposals/'+p.id+'/approve',{})).status,409);assert.equal(db.get('trip').days[0].activities.length,0)}finally{await new Promise(resolve=>server.close(resolve));db.close()}});
