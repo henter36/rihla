@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {evaluateReplacementRoutes} from '../server/alternative-route-evaluation.mjs';
+import {evaluateReplacementRoutes,reviewReplacementCandidates} from '../server/alternative-route-evaluation.mjs';
 const date='2027-01-02';
 const a=(id,start,extra={})=>({id,title:id,place:id,start,duration:30,...extra});
 const day={id:'d',date,zone:'Europe/Madrid',mode:'walk',start:540,end:1100,startPlace:'Base',endPlace:'Base',activities:[a('A',600),a('old',720),a('B',900,{fixed:true})]};
@@ -12,9 +12,13 @@ function option(id,score=0){
  return {candidateId:id,preferenceScore:score,proposal:{baseRevision:1,next,affected:['d']}};
 }
 const options=ids.map(id=>option(id,id==='better'?9:0));
-const selection=new Map(['A','B','old',...ids.filter(id=>id!=='unknown')].map(id=>[id,{label:id,placeId:id,confirmed:true}]));
+const selection=new Map([...['A','B','old',...ids.filter(id=>id!=='unknown')].map(id=>[id,{label:id,placeId:id,confirmed:true}]),...['$start','$end'].map(id=>[id,{label:'Base',placeId:'Base',confirmed:true}])]);
 function provider(calls,matrix={}){
- return async x=>{const k=x.originPlaceId+'>'+x.destinationPlaceId;calls.push(k);if(matrix[k]===null)throw Error('route failure');return {status:'provider_response',source:'Google Maps',durationMinutes:matrix[k]??10}};
+ return async x=>{
+  const k=x.originPlaceId+'>'+x.destinationPlaceId;calls.push(k);
+  if(matrix[k]===null){throw Error('route failure');}
+  return {status:'provider_response',source:'Google Maps',durationMinutes:matrix[k]??10};
+ };
 }
 const run=(o={})=>evaluateReplacementRoutes({trip,dayId:'d',removedActivityId:'old',options,records,selection,...o.input},{route:o.route??provider([]),...o.settings});
 test('five alternatives compare actual incoming, outgoing and direct route estimates, not distance; preserve fixed visit',async()=>{
@@ -25,7 +29,7 @@ test('five alternatives compare actual incoming, outgoing and direct route estim
  assert.equal(r.options.find(x=>x.candidateId==='long').status,'local_route_conflict');
  assert.equal(r.options.find(x=>x.candidateId==='closed').reason,'VISIT_EVIDENCE_REQUIRED');
  assert.equal(r.options.find(x=>x.candidateId==='unknown').reason,'PLACE_SELECTION_REQUIRED');
- assert.equal(calls.filter(k=>k==='A>B').length,1);assert.equal(r.routeRequests,7);assert.equal(r.canApprove,false);assert.equal(JSON.stringify([trip,options]),before);
+ assert.equal(calls.filter(k=>k==='A>B').length,1);assert.equal(r.routeRequests,11);assert.equal(r.options[0].status,'day_route_estimate_fits');assert.equal(r.options[0].dayTravelDeltaMinutes,25);assert.equal(r.canApprove,false);assert.equal(JSON.stringify([trip,options]),before);
 });
 test('failed provider and exhausted request budget stay conditional; no guessed delta',async()=>{
  const r=await run({input:{options:[option('close')]},route:provider([],{'A>close':null})});
@@ -40,4 +44,18 @@ test('changed protected appointment, stale proposal and transit are not route-el
  const t=structuredClone(trip);t.days[0].mode='transit';
  const o=option('close');o.proposal.next.days[0].mode='transit';
  const trans=await run({input:{trip:t,options:[o]},route:provider(calls)});assert.equal(trans.options[0].reason,'MODE_REQUIRES_TIMETABLE_REVIEW');assert.equal(calls.length,0);
+});
+
+test('a locally feasible replacement cannot hide an unrelated return-to-base conflict',async()=>{
+ const r=await run({input:{options:[option('close')]},route:provider([],{'B>Base':200})});
+ assert.equal(r.options[0].status,'day_route_conflict');assert.equal(r.options[0].reason,'DAY_ROUTE_ARRIVAL_CONFLICT');assert.equal(r.options[0].routeDeltaMinutes,10);
+ const missing=new Map(selection);missing.delete('$end');
+ const u=await run({input:{options:[option('close')],selection:missing}});assert.equal(u.options[0].status,'conditional');assert.equal(u.options[0].reason,'PLACE_SELECTION_REQUIRED');
+});
+test('internal adapter evaluates actual replacement proposals including candidates beyond the legacy six-card list',async()=>{
+ const candidates=Array.from({length:7},(_,i)=>({id:'candidate'+i,name:'Candidate '+i,place:'Venue '+i,status:'tentative_review_window',planningVisitMinutes:30,planningWindows:{[date]:{start:'10:00',end:'15:00'}},sourceReview:{eligibleDates:[date],excludedDates:[],conflicts:[]},issues:[],fields:[]}));
+ const endpoints=new Map(selection);for(const c of candidates)endpoints.set(c.id,{label:c.place,placeId:c.id,confirmed:true});
+ const matrix={};for(const c of candidates.slice(0,6))matrix['A>'+c.id]=110;
+ const calls=[];const r=await reviewReplacementCandidates({trip,activityId:'old',records:candidates,selection:endpoints,planningOptions:{now:Date.parse('2027-01-01T00:00:00Z')}},{route:provider(calls,matrix)});
+ assert.equal(r.evaluated,7);assert.equal(r.options.length,5);assert.equal(r.options[0].candidateId,'candidate6');assert.equal(r.options[0].status,'day_route_estimate_fits');assert.equal(r.canApprove,false);assert.equal(new Set(calls).size,calls.length);
 });

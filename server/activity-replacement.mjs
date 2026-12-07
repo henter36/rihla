@@ -20,7 +20,7 @@ export function completionOptions(trip,dayId,records,preferences,options={}){
  if(!day)throw fail('EDIT_DAY_NOT_FOUND');
  return candidateOptions(trip,day,null,records,preferences,options);
 }
-function candidateOptions(trip,day,old,records,preferences,{now=Date.now(),reserve=30,rest=15,fixedCandidateIds=[]}={}){
+function candidateOptions(trip,day,old,records,preferences,{now=Date.now(),reserve=30,rest=15,fixedCandidateIds=[],includeAll=false}={}){
  if(day.activeResume||day.activities.some(a=>a.completed)||Date.parse(localInstant(day.date,day.start,day.zone))<=now)throw fail('EDIT_ACTIVE_DAY_REQUIRED');
  const others=day.activities.filter(a=>a.id!==old?.id),scheduled=trip.days.flatMap(d=>d.activities);
  const fixedIds=new Set(fixedCandidateIds);
@@ -59,5 +59,5 @@ function candidateOptions(trip,day,old,records,preferences,{now=Date.now(),reser
  // Unknown distance is never treated as a short route; rank primarily by
  // preferences and keeping the original timing.
  options.sort((a,b)=>Number(a.kind==='move')-Number(b.kind==='move')||b.preferenceScore-a.preferenceScore||a.shiftMinutes-b.shiftMinutes||(a.neighborStraightLineMeters??Infinity)-(b.neighborStraightLineMeters??Infinity)||a.candidateId.localeCompare(b.candidateId));
- return {dayId:day.id,replaced:old?{activityId:old.id,title:old.title,start:old.start,duration:old.duration}:null,options:options.slice(0,6),canApprove:false,saved:false,routeRequests:0,note:'خيارات من نوافذ البحث المراجعة، لا تأكيد تشغيل أو توفر. النقل بين الأيام لا يفرغ يوم المصدر. المسافات الاسترشادية ليست مسارات. لا تغيير حتى القبول وإعادة مراجعة الانتقالات.'};
+ return {dayId:day.id,replaced:old?{activityId:old.id,title:old.title,start:old.start,duration:old.duration}:null,options:includeAll?options:options.slice(0,6),canApprove:false,saved:false,routeRequests:0,note:'خيارات من نوافذ البحث المراجعة، لا تأكيد تشغيل أو توفر. النقل بين الأيام لا يفرغ يوم المصدر. المسافات الاسترشادية ليست مسارات. لا تغيير حتى القبول وإعادة مراجعة الانتقالات.'};
 }
