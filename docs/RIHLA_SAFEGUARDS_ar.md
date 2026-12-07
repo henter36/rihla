@@ -5,7 +5,7 @@
 كل قاعدة أمان، أو مدة احتفاظ، أو حد تشغيلي في التطبيق: ما هي، وقيمتها، ومن قررها، وأين تُطبَّق في الشيفرة.
 إن تغيّرت قاعدة في الشيفرة أو حُذفت دون تحديث هذا السجل يفشل الاختبار `tests/safeguards-register.test.mjs`، فلا يُدمج التغيير قبل مراجعته.
 
-**الإجمالي:** 106 قيدًا · قرارات المالك: 10 · مؤقتة تحتاج قرارك: 50 · فجوات معروفة: 32
+**الإجمالي:** 107 قيدًا · قرارات المالك: 10 · مؤقتة تحتاج قرارك: 50 · فجوات معروفة: 32
 
 ## تحتاج قرارك
 
@@ -195,10 +195,11 @@
 | `providers.daily-attempt-limits` | سقف يومي لكل مزود يحسب المحاولات؛ OpenAI والطقس معطلان افتراضيًا عند غياب الإعداد، وسقفا Places وRoutes حدان أقصيان. | Places 100 · Routes 200 · OpenAI/Weather صفر افتراضيًا، حتى 1,000,000 بالإعداد | مؤقت · يحتاج قرارك · #292 | `server/provider-usage.mjs` |
 | `providers.inflight-window` | نافذة قفل الطلب المتطابق الجاري تنفيذه لدى المزود. | 5 دقائق | مؤقت · يحتاج قرارك · #292 | `server/provider-usage.mjs` |
 | `providers.request-timeout` | مهلة اتصال المزود العام في محرك البحث والتكامل. | 120 ثانية | مؤقت · يحتاج قرارك · #292 | `server/providers.mjs` |
-| `lodging.not-a-booking` | خطة المبيت يدخلها المسافر بنفسه: لا تحجز ولا تغيّر شيئًا لدى الفندق، وتُحفظ فقط بعد معاينة أثرها على الأيام واعتماد صريح. | معاينة ثم «اعتمد»؛ providerMutation = false | قاعدة أمان (مراجعة الدمج) · #308 | `server/lodging-plan.mjs`<br>`mobile/ui/lodging-model.cjs`<br>`mobile/ui/screens/LodgingFlow.js` |
+| `lodging.not-a-booking` | خطة المبيت يدخلها المسافر بنفسه: لا تحجز ولا تغيّر شيئًا لدى الفندق، وتُحفظ فقط بعد معاينة أثرها على الأيام واعتماد صريح. | معاينة ثم «اعتمد»؛ providerMutation = false | قاعدة أمان (مراجعة الدمج) · #308 | `server/lodging-plan.mjs`<br>`mobile/ui/change-model.cjs`<br>`mobile/ui/screens/LodgingFlow.js` |
 | `lodging.slot-minutes` | وقت الدخول والخروج المخطط اختياري، ويشغل خانة ربع ساعة في البرنامج؛ والخروج من إقامة يسبق الدخول إلى التالية بربع ساعة على الأقل. | 15 دقيقة | قرار المالك · 2026-12-07 · #308 | `server/lodging-plan.mjs`<br>`mobile/ui/lodging-model.cjs` |
 | `trip.fixed-not-moved` | الموعد الثابت الذي يدخله المسافر يوضع كما هو، ولا يحرّكه رِحلة آليًا: لا في إعداد البرنامج، ولا في «تأخرت»، ولا في البدائل. | ثابت ومحمي | قاعدة أمان (مراجعة الدمج) · #309 | `mobile/ui/fixed-model.cjs`<br>`server/private-edits.mjs` |
 | `trip.fixed-max` | حد المواعيد الثابتة عند إنشاء رحلة، وكل موعد داخل ساعات اليوم ودون تداخل مع غيره. | 20 موعدًا | مؤقت · يحتاج قرارك · #309 | `mobile/generation-form.cjs`<br>`mobile/ui/fixed-model.cjs` |
+| `trip.fixed-saved-user-reported` | الموعد الثابت المضاف إلى رحلة محفوظة يُسجَّل إبلاغًا من المسافر بعد معاينة أثره واعتماد صريح؛ لا يُحجز ولا يُرسل لأي جهة. دون رقم حجز تكون الجهة manual ولا تُعرض للمسافر. | booking-preview ثم booking-accept؛ providerMutation = false | قاعدة أمان (مراجعة الدمج) · #309 | `server/booking-change.mjs`<br>`mobile/ui/fixed-model.cjs`<br>`mobile/ui/activity-model.cjs` |
 
 ## الحساب والجلسات
 
