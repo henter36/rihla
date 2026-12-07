@@ -154,3 +154,23 @@ test('when the existing replacement has a route conflict, search the gap and com
   assert.equal(store.list().length,0);
  }finally{store.close()}
 });
+
+test('focused discovery can offer a reviewed fixed session at its exact time and protect it after explicit edit acceptance',async()=>{
+ const store=openStore(':memory:');
+ const context={destination:raw.destination,hosts:new Set(['example.org']),inspection:{pages:[]}};
+ const session={...card('replacement-1','Local workshop',{start:'12:00',end:'12:45'}),planningWindowBasis:'fixed_session'};
+ try{
+  const g=createItineraryGeneration({store,clock:()=>now,researcher:async()=>({activities:[records[0]],preview:{trip:{days:[]}},verificationContext:context}),focusedResearch:async()=>({status:'focused_replacement_reviewed',records:[session],verificationContext:context})});
+  const draft=await g.generate(raw),options=await g.editPreview(id,list);
+  assert.deepEqual(options.options.map(o=>[o.candidateId,o.start,o.duration]),[['replacement-1',720,45]]);
+  const preview=g.editPreview(id,{...list,kind:'replace',candidateId:'replacement-1'});
+  assert.equal(preview.canApprove,false);
+  assert.equal(preview.proposal.next.days[0].activities.find(a=>a.id==='replacement-1').fixed,true);
+  assert.deepEqual(g.read(id).trip,draft.trip);
+  const accepted=g.editAccept(id,{editId:preview.editId,baseRevision:1});
+  assert.equal(accepted.routeReviewAvailable,true);
+  assert.equal(accepted.trip.days[0].activities.find(a=>a.id==='replacement-1').fixed,true);
+  assert.deepEqual(accepted.trip.days[0].activities.find(a=>a.id==='user-fixed-1'),draft.trip.days[0].activities.find(a=>a.id==='user-fixed-1'));
+  assert.equal(store.list().length,0);
+ }finally{store.close()}
+});
