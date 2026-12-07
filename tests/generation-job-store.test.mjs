@@ -87,3 +87,47 @@ test('a failed draft write rolls back the status transition and leaves no false 
   assert.ok(store.readGenerationDraft(id));
  }finally{raw.close();store.close();rmSync(dir,{recursive:true,force:true})}
 });
+
+test('accepted edit compare-and-swap preserves the latest draft and original expiration across processes',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-generation-revision-')),path=join(dir,'db.sqlite');
+ let at=now;
+ const a=openOwnedStore(path,{ownerId:'owner_A',clock:()=>at}),b=openOwnedStore(path,{ownerId:'owner_A',clock:()=>at}),other=openOwnedStore(path,{ownerId:'owner_B',clock:()=>at});
+ try{
+  const initial=fixtureDraft(),expiresAt=at+1800000;
+  a.claimGenerationJob(id,normalized);
+  a.completeGenerationJob(id,{tripId,revision:1,expiresAt,draft:initial});
+  const next=fixtureDraft();next.preview.trip.revision=2;
+  const activity=next.preview.trip.days[0].activities.find(x=>!x.fixed);
+  activity.start+=15;
+  at+=60000;
+  assert.equal(a.updateGenerationDraft(id,1,next).draftRevision,2);
+  assert.equal(b.readGenerationDraft(id).preview.trip.revision,2);
+  assert.deepEqual(b.readGenerationDraft(id).preview.trip,next.preview.trip);
+  assert.equal(b.readGenerationJob(id).expiresAt,expiresAt);
+  assert.throws(()=>b.updateGenerationDraft(id,1,next),{code:'GENERATION_EDIT_STALE'});
+  assert.throws(()=>other.updateGenerationDraft(id,1,next),{code:'GENERATION_EDIT_STALE'});
+  assert.deepEqual(b.readGenerationDraft(id).preview.trip.days[0].activities.find(x=>x.fixed),initial.preview.trip.days[0].activities.find(x=>x.fixed));
+  assert.equal(a.createGeneratedTrip(id,{...initial.preview.trip,revision:2},1,[]),false);
+  at=expiresAt;
+  const later=structuredClone(next);later.preview.trip.revision=3;
+  assert.throws(()=>a.updateGenerationDraft(id,2,later),{code:'GENERATION_EDIT_STALE'});
+  assert.equal(a.readGenerationDraft(id),null);
+ }finally{other.close();b.close();a.close();rmSync(dir,{recursive:true,force:true})}
+});
+test('failure during revision write rolls back both the body and revision',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-generation-revision-atomic-')),path=join(dir,'db.sqlite');
+ const store=openOwnedStore(path,{ownerId:'owner_A',clock:()=>now}),raw=new DatabaseSync(path);
+ try{
+  const first=fixtureDraft();
+  store.claimGenerationJob(id,normalized);
+  store.completeGenerationJob(id,{tripId,revision:1,expiresAt:now+1800000,draft:first});
+  const second=fixtureDraft();second.preview.trip.revision=2;
+  raw.exec("CREATE TRIGGER fail_revision BEFORE UPDATE ON owned_generation_drafts BEGIN SELECT RAISE(ABORT,'test_failure'); END");
+  assert.throws(()=>store.updateGenerationDraft(id,1,second),/test_failure/);
+  assert.equal(store.readGenerationJob(id).draftRevision,1);
+  assert.deepEqual(store.readGenerationDraft(id).preview.trip,first.preview.trip);
+  raw.exec('DROP TRIGGER fail_revision');
+  store.updateGenerationDraft(id,1,second);
+  assert.equal(store.readGenerationDraft(id).preview.trip.revision,2);
+ }finally{raw.close();store.close();rmSync(dir,{recursive:true,force:true})}
+});

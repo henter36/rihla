@@ -38,6 +38,8 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
  const bodyFor=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
  const putBody=db.prepare('INSERT INTO owned_generation_drafts(owner_id,id,expires_at,body) VALUES(?,?,?,?)');
  const purge=db.prepare('DELETE FROM owned_generation_drafts WHERE owner_id=? AND expires_at<=?');
+ const advance=db.prepare("UPDATE owned_attempts SET result_revision=? WHERE owner_id=? AND id=? AND status='draft_ready' AND input_fingerprint IS NOT NULL AND result_trip_id=? AND result_revision=? AND result_expires_at>?");
+ const replaceBody=db.prepare('UPDATE owned_generation_drafts SET body=? WHERE owner_id=? AND id=? AND expires_at=?');
  const count=db.prepare('SELECT COUNT(*) AS n FROM owned_attempts WHERE owner_id=?');
  const finish=db.prepare("UPDATE owned_attempts SET status='draft_ready',result_trip_id=?,result_revision=?,result_expires_at=? WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL");
  function checkedClock(){const at=clock();if(!time(at)){throw fail('GENERATION_CLOCK_INVALID')}return at}
@@ -73,6 +75,22 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
    db.exec('COMMIT');return job;
   }catch(e){db.exec('ROLLBACK');throw e}
  }
+ // An accepted edit must be durable before the coordinator publishes it.
+ // Concurrent processes can never replace a newer revision with an old one.
+ function updateDraft(id,baseRevision,draft){
+  requireId(id);const now=checkedClock(),snapshot=generationDraftSnapshot(draft);
+  if(!Number.isSafeInteger(baseRevision)||baseRevision<1||!Number.isSafeInteger(baseRevision+1)||snapshot.trip.revision!==baseRevision+1){throw fail('GENERATION_EDIT_STALE')}
+  const body=JSON.stringify(snapshot);
+  db.exec('BEGIN IMMEDIATE');
+  try{
+   const job=view(rowFor.get(ownerId,id),now);
+   if(!job?.draftTripId||job.draftTripId!==snapshot.trip.id||job.draftRevision!==baseRevision){throw fail('GENERATION_EDIT_STALE')}
+   if(advance.run(snapshot.trip.revision,ownerId,id,job.draftTripId,baseRevision,now).changes!==1){throw fail('GENERATION_EDIT_STALE')}
+   if(replaceBody.run(body,ownerId,id,job.expiresAt).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
+   const next=view(rowFor.get(ownerId,id),now);
+   db.exec('COMMIT');return next;
+  }catch(e){db.exec('ROLLBACK');throw e}
+ }
  function readDraft(id){
   requireId(id);const now=checkedClock();
   purge.run(ownerId,now);
@@ -88,6 +106,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   claimGenerationJob:claim,
   readGenerationJob:id=>{requireId(id);const at=checkedClock();purge.run(ownerId,at);return view(rowFor.get(ownerId,id),at)},
   readGenerationDraft:readDraft,
+  updateGenerationDraft:updateDraft,
   completeGenerationJob:complete
  });
 }
