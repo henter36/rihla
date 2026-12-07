@@ -26,6 +26,7 @@ jobs:
     permissions:
       contents: read
       issues: write
+      pull-requests: read
     timeout-minutes: 25
     env:
       CI: 'true'
@@ -34,16 +35,34 @@ jobs:
       GOOGLE_WEATHER_API_KEY: ''
       RIHLA_DEV_TOKEN: ''
     steps:
+      # Once the branch has an open pull request, verify, ownership and SonarCloud check every
+      # push there; this report would repeat them. Stop early (owner, 2026-12-07: fewer runs).
+      - name: Skip when a pull request is open
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          n=$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$BRANCH" --jq 'length')
+          if [ "$n" != "0" ]; then
+            echo "open=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Pull request open for $BRANCH; verify on the pull request covers this push."
+          fi
       - name: Checkout
+        if: steps.pr.outputs.open != 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 tag resolved at review
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Node.js 22 LTS
+        if: steps.pr.outputs.open != 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 tag resolved at review
         with:
           node-version: '22.x'
       - name: Merge current main (local only, never pushed)
+        if: steps.pr.outputs.open != 'true'
         id: merge
         shell: bash
         run: |
@@ -58,8 +77,10 @@ jobs:
             git merge --abort
           fi
       - name: Install
+        if: steps.pr.outputs.open != 'true'
         run: npm --prefix core ci --ignore-scripts --no-audit --no-fund
       - name: SonarJS rules (isolated install, not a project dependency)
+        if: steps.pr.outputs.open != 'true'
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/sonarjs"
@@ -81,6 +102,7 @@ jobs:
           export default [{files: ['**/*.mjs', '**/*.cjs', '**/*.js'], plugins: {sonarjs}, languageOptions: {parser: tsParser, parserOptions: {project: join(here, 'tsconfig.json'), tsconfigRootDir: here, ecmaFeatures: {jsx: true}}}, rules: {...sonarjs.configs.recommended.rules, ...extra}}];
           CFG
       - name: Report
+        if: steps.pr.outputs.open != 'true'
         id: report
         shell: bash
         env:
@@ -115,5 +137,5 @@ jobs:
             gh api "repos/$REPO/issues/$issue/comments" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
           fi
       - name: Fail when the branch is not merge-ready
-        if: steps.report.outputs.status != '0'
+        if: steps.pr.outputs.open != 'true' && (steps.report.outputs.status != '0')
         run: exit 1
