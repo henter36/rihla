@@ -81,6 +81,75 @@ paths:
           description: "بيانات غير صالحة"
         "401":
           description: "غير مصرح"
+  "/itineraries/jobs":
+    post:
+      tags:
+        - "traveler"
+      summary: "قبول سريع لطلب إعداد مسودة رحلة"
+      operationId: "acceptItineraryJob"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/generation-job.json"
+      x-notes: "جلسة المالك مطلوبة؛ يحفظ الطلب قبل القبول، وتكرار المعرّف والمدخل لا ينشئ محاولة جديدة. لا يغيّر POST التوليد الحالي. 202 للطلب المقبول الجاري أو المنتظر، و200 لحالة طلب سابق منتهية."
+      security:
+        - devToken: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/GenerationInput"
+      responses:
+        "202":
+          description: "تم قبول الطلب وتسجيله؛ لا يعني اكتمال الجدول"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/GenerationJobActive"}
+        "200":
+          description: "حالة طلب سابق دون إنشاء محاولة ثانية"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/GenerationJobStatus"}
+        "400":
+          description: "مدخلات غير صالحة"
+        "401":
+          description: "جلسة غير مصرح بها"
+        "409":
+          description: "المعرّف نفسه بمدخل مختلف أو محاولة قديمة لا يمكن تبنيها"
+        "503":
+          description: "خدمة التوليد غير متاحة"
+  "/itineraries/jobs/{requestId}":
+    get:
+      tags:
+        - "traveler"
+      summary: "قراءة حالة التوليد واسترجاع مرجع النتيجة"
+      operationId: "readItineraryJob"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/generation-job.json"
+      x-notes: "قراءة معزولة بالمالك فقط؛ لا استدعاء خارجي أو إعادة تشغيل من GET. draft_ready يتطلب جسمًا محفوظًا صالحًا؛ يُقرأ عبر GET /itineraries/{itineraryId} باستعمال requestId. saved يتطلب رحلة محفوظة لنفس المالك. لا يستدل من started وحدها على عامل حي. unknown_outcome لا يعيد الإرسال."
+      security:
+        - devToken: []
+      parameters:
+        - name: "requestId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "حالة مثبتة للطلب دون بدء بحث"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/GenerationJobStatus"}
+        "401":
+          description: "جلسة غير مصرح بها"
+        "404":
+          description: "الطلب غير موجود للمالك"
   "/itineraries/{itineraryId}":
     get:
       tags:
@@ -4117,6 +4186,8 @@ components:
     RouteReviewedSave: {"type":"object","required":["status","trip","routeEvidencePersisted","routeRecheckRequired","note"],"properties":{"status":{"const":"schedule_saved_after_route_review"},"trip":{"$ref":"#/components/schemas/Trip"},"routeEvidencePersisted":{"const":false},"routeRecheckRequired":{"const":true},"note":{"type":"string"}}}
     TripWithIssues: {"type":"object","required":["trip","issues"],"properties":{"trip":{"$ref":"#/components/schemas/Trip"},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}}}}
     TripModelSave: {"type":"object","required":["trip","model"],"properties":{"trip":{"$ref":"#/components/schemas/Trip"},"model":{"$ref":"#/components/schemas/TripModel"}}}
+    GenerationJobActive: {"type":"object","additionalProperties":false,"required":["requestId","status"],"properties":{"requestId":{"type":"string","format":"uuid"},"status":{"enum":["queued","running"]},"stage":{"enum":["acceptance","discovery","verification","planning","persisting"]}}}
+    GenerationJobStatus: {"oneOf":[{"$ref":"#/components/schemas/GenerationJobActive"},{"type":"object","additionalProperties":false,"required":["requestId","status","draftTripId","draftRevision","expiresAt"],"properties":{"requestId":{"type":"string","format":"uuid"},"status":{"const":"draft_ready"},"draftTripId":{"type":"string","format":"uuid"},"draftRevision":{"type":"integer","minimum":1},"expiresAt":{"type":"string","format":"date-time"}}},{"type":"object","additionalProperties":false,"required":["requestId","status","savedTripId"],"properties":{"requestId":{"type":"string","format":"uuid"},"status":{"const":"saved"},"savedTripId":{"type":"string","format":"uuid"}}},{"type":"object","additionalProperties":false,"required":["requestId","status"],"properties":{"requestId":{"type":"string","format":"uuid"},"status":{"enum":["blocked","unknown_outcome","unavailable"]},"stage":{"enum":["acceptance","discovery","verification","planning","persisting"]}}}]}
     ItineraryDraft: {"type":"object","required":["status","requestId","expiresAt","trip","model","daySummaries","issues","withheld","geography","coverage","cost","routeReviewAvailable","canApprove","bookingExecuted","note","researchBudget"],"properties":{"status":{"enum":["itinerary_draft","itinerary_saved"]},"requestId":{"type":"string"},"expiresAt":{"type":"string","format":"date-time"},"trip":{"$ref":"#/components/schemas/Trip"},"model":{"$ref":"#/components/schemas/TripModel"},"daySummaries":{"type":"array","items":{"type":"object","required":["dayId","date","activityCount","empty","timeline"],"properties":{"dayId":{"type":"string"},"date":{"type":"string","format":"date"},"activityCount":{"type":"integer","minimum":0},"empty":{"type":"boolean"},"timeline":{"type":"array","items":{"type":"object","required":["transitionId","from","to","suggestedMode","earliestDeparture","arrivalDeadline","allocatedMinutes","planningReserveMinutes","restReserveMinutes","status","verified"],"properties":{"transitionId":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"suggestedMode":{"type":"string"},"earliestDeparture":{"type":"integer","minimum":0,"maximum":1440},"arrivalDeadline":{"type":"integer","minimum":0,"maximum":1440},"allocatedMinutes":{"type":"integer"},"planningReserveMinutes":{"type":"integer"},"restReserveMinutes":{"type":"integer"},"status":{"const":"unverified_transfer_reserve"},"verified":{"const":false}}}}}}},"issues":{"type":"array","items":{"$ref":"#/components/schemas/ScheduleIssue"}},"withheld":{"type":"array","items":{"type":"object","required":["activityId","reason"],"properties":{"activityId":{"type":"string"},"reason":{"type":"string"}}}},"geography":{"type":"object","required":["knownActivityCount","totalActivityCount","knownPairCount","knownActivityChainMeters","includesBaseOrActualRoute","kind"],"properties":{"knownActivityCount":{"type":"integer","minimum":0},"totalActivityCount":{"type":"integer","minimum":0},"knownPairCount":{"type":"integer","minimum":0},"knownActivityChainMeters":{"anyOf":[{"type":"integer"},{"type":"null"}]},"includesBaseOrActualRoute":{"const":false},"kind":{"const":"published_points_straight_line_hint"}}},"coverage":{"type":"object","required":["totalDays","daysWithActivities","scheduledActivities"],"properties":{"totalDays":{"type":"integer","minimum":0},"daysWithActivities":{"type":"integer","minimum":0},"scheduledActivities":{"type":"integer","minimum":0}}},"cost":{"type":"object","required":["admission","transport","total","currency","status"],"properties":{"admission":{"type":"null"},"transport":{"type":"null"},"total":{"type":"null"},"currency":{"type":"null"},"status":{"const":"unknown_requires_current_evidence"}}},"routeReviewAvailable":{"type":"boolean"},"canApprove":{"const":false},"bookingExecuted":{"const":false},"note":{"type":"string"},"researchBudget":{"type":"object","properties":{"providerRequests":{"type":"integer"},"toolCalls":{"type":"integer"},"outputTokens":{"type":"integer"},"sourceRequests":{"type":"integer"},"notFinancialCap":{"const":true}},"required":["providerRequests","toolCalls","outputTokens","sourceRequests","notFinancialCap"]},"allocationStrategy":{"type":"string"},"savedTripId":{"type":"string"}}}
     ItinerarySaved: {"type":"object","required":["status","trip","routeEvidencePersisted","routeRecheckRequired","bookingExecuted","availabilityConfirmed","note"],"properties":{"status":{"const":"itinerary_saved"},"trip":{"$ref":"#/components/schemas/Trip"},"routeEvidencePersisted":{"const":false},"routeRecheckRequired":{"const":true},"bookingExecuted":{"const":false},"availabilityConfirmed":{"const":false},"note":{"type":"string"}}}
     ConditionalAlternatives: {"type":"object","required":["status","cards","canApprove","bookingExecuted","note"],"properties":{"status":{"const":"conditional_alternatives"},"cards":{"type":"array","items":{"type":"object","required":["activityId","name","place","dates","reason","sourceUrls","status","scheduleConfirmed","availabilityConfirmed","canApprove"],"properties":{"activityId":{"type":"string"},"name":{"type":"string"},"place":{"type":"string"},"dates":{"type":"array","items":{"type":"string","format":"date"}},"reason":{"type":"string"},"sourceUrls":{"type":"array","items":{"type":"string"}},"status":{"const":"conditional_alternative"},"scheduleConfirmed":{"const":false},"availabilityConfirmed":{"const":false},"canApprove":{"const":false}}}},"canApprove":{"const":false},"bookingExecuted":{"const":false},"note":{"type":"string"}}}
