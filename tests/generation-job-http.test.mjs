@@ -31,6 +31,9 @@ test('job HTTP accepts before research; long synthetic work remains queryable an
   await request(null,root,raw,401);
   await request(a,root,{...raw,ownerId:b.id},400);
   await request(a,root,{...raw,consent:false},400);
+  await request(a,root,{...raw,activityPreferences:{interests:['not-a-real-interest']}},400);
+  await request(a,root,{...raw,planning:{...raw.planning,zone:'Invalid/Zone'}},400);
+  await request(a,root+'/'+id,undefined,404);
   const accepted=await request(a,root,raw,202);
   assertCurrentResponse('acceptItineraryJob',202,accepted);
   assert.equal(accepted.status,'queued');assert.equal(calls,0);
