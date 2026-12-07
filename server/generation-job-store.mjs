@@ -24,6 +24,17 @@ export function purgeExpiredGenerationDrafts(db,at){
 export function discardRestoredGenerationDrafts(db){
  db.exec('DELETE FROM owned_generation_drafts');
 }
+// Read within the caller's export transaction: no nested transaction, writes,
+// provider calls, or operational fingerprints in the exported projection.
+export function generationDraftsForExport(db,ownerId,at){
+ if(typeof ownerId!=='string'||!ownerId||!time(at)){throw fail('GENERATION_EXPORT_INVALID')}
+ const rows=db.prepare("SELECT a.id,a.result_trip_id,a.result_revision,a.result_expires_at,d.body FROM owned_attempts a JOIN owned_generation_drafts d ON d.owner_id=a.owner_id AND d.id=a.id WHERE a.owner_id=? AND a.status='draft_ready' AND a.input_fingerprint IS NOT NULL AND a.result_expires_at>? AND d.expires_at=a.result_expires_at ORDER BY a.id").all(ownerId,at);
+ return rows.map(row=>{
+  const {snapshot}=restoreGenerationDraftSnapshot(JSON.parse(row.body));
+  if(snapshot.trip.id!==row.result_trip_id||snapshot.trip.revision!==row.result_revision){throw fail('GENERATION_LEDGER_CONFLICT')}
+  return {requestId:row.id,expiresAt:new Date(row.result_expires_at).toISOString(),trip:snapshot.trip,preferences:snapshot.preferences,...(snapshot.discoveryInput?{discoveryInput:snapshot.discoveryInput}:{})};
+ });
+}
 export function generationInputFingerprint(normalized){
  if(typeof normalized!=='string'||!normalized){throw fail('GENERATION_INPUT_INVALID')}
  return createHash('sha256').update(normalized).digest('hex');
