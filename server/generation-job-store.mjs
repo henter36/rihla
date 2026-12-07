@@ -141,14 +141,22 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
    db.exec('COMMIT');return fingerprint(body);
   }catch(e){db.exec('ROLLBACK');throw e}
  }
+ function readDraftRow(id,now){
+  db.exec('BEGIN IMMEDIATE');
+  try{
+   purge.run(ownerId,now);
+   const job=view(rowFor.get(ownerId,id),now);
+   if(!job?.draftTripId){db.exec('COMMIT');return null}
+   const stored=bodyFor.get(ownerId,id);
+   if(!stored||stored.expires_at!==job.expiresAt){throw fail('GENERATION_LEDGER_CONFLICT')}
+   db.exec('COMMIT');return {job,stored};
+  }catch(e){db.exec('ROLLBACK');throw e}
+ }
  function readDraft(id){
-  requireId(id);const now=checkedClock();
-  purge.run(ownerId,now);
-  const job=view(rowFor.get(ownerId,id),now);
-  if(!job?.draftTripId)return null;
-  const stored=bodyFor.get(ownerId,id);
-  if(!stored||stored.expires_at!==job.expiresAt){throw fail('GENERATION_LEDGER_CONFLICT')}
-  const restored=restoreGenerationDraftSnapshot(JSON.parse(stored.body));
+  requireId(id);
+  const row=readDraftRow(id,checkedClock());
+  if(!row)return null;
+  const {job,stored}=row,restored=restoreGenerationDraftSnapshot(JSON.parse(stored.body));
   if(restored.snapshot.trip.id!==job.draftTripId||restored.snapshot.trip.revision!==job.draftRevision){throw fail('GENERATION_LEDGER_CONFLICT')}
   return {job,...restored,snapshotFingerprint:fingerprint(stored.body)};
  }
