@@ -41,7 +41,7 @@ function chooseOfferedReplacement(candidates,start,records,preferences,target){
  return null;
 }
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,focusedResearch=researcher?null:runFocusedReplacementResearch}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,focusedResearch=researcher?null:runFocusedReplacementResearch}={}){
  const drafts=new Map();let busy=false,reviews,activeRequestId=null;
  // Construct the review service only when reviewing a generated itinerary.
  // Independent discovery endpoints must never access the trip store.
@@ -161,28 +161,44 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   return result;
  }
  const proposal=d=>({baseRevision:d.preview.trip.revision,next:d.preview.trip,issues:d.preview.issues,affected:d.preview.trip.days.map(x=>x.id)});
- async function live(input){
+ async function live(input,requestId,onComplete){
   const hosts=(env.RIHLA_GENERATION_HOSTS??'').split(',').map(s=>s.trim()).filter(Boolean);
   const state=newJourneyState(input,hosts,clock());
   const configuration=generationSourceRegistry(input.destination,env);
   state.sourceRegistry=configuration.registry;
   const services={validate:x=>x,discover,extract:researchActivities,enrich:enrichResearch,inspect:inspectSources,reconcile:reconcileEvidence,supplement:unifiedResearch,lookupIndex:configuredIndexLookup(env)};
-  // The journey stage journal remains in memory; only attempt status is
-  // durable here. No raw search responses or stage bodies are written by API.
-  const result=await runJourney(state,{services,save:()=>{},env,fetcher});
-  return {...result,sourceRegistryStatus:configuration.status,verificationContext:generationVerificationContext(state)};
+  // Persist terminal progress together with the organized draft, not before it.
+  const resultWithContext=result=>({...result,sourceRegistryStatus:configuration.status,verificationContext:generationVerificationContext(state)});
+  const save=durableDrafts?checkpoint=>{
+   if(checkpoint.status==='completed')return onComplete(resultWithContext(checkpoint.result),checkpoint);
+   return store.checkpointGenerationProgress(requestId,checkpoint);
+  }:()=>{};
+  const result=await journeyRunner(state,{services,save,env,fetcher});
+  return resultWithContext(result);
+ }
+ function buildDraft(input,normalized,rawResult){
+  const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
+  const preview=assembleItinerary(input,result);
+  return {requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,discoveryInput:input.discoveryInput,records:result.activities,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
+ }
+ function persistDurableDraft(d,terminalProgress){
+  const saved=store.completeGenerationJob(d.requestId,{tripId:d.preview.trip.id,revision:d.preview.trip.revision,expiresAt:d.expiresAt,draft:d,...(terminalProgress?{terminalProgress}:{})});
+  d.snapshotFingerprint=saved.snapshotFingerprint;
+ }
+ function persistDraft(d){
+  if(durableDrafts)persistDurableDraft(d);
+  else store.finishGeneration(d.requestId,'draft_ready');
  }
  async function executeClaimed(input,normalized){
   busy=true;activeRequestId=input.requestId;
   try{
-   const rawResult=await (researcher??live)(input.discoveryInput);
-   const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
-   const preview=assembleItinerary(input,result);
-   const d={requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,discoveryInput:input.discoveryInput,records:result.activities,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
-   if(durableDrafts){
-    const saved=store.completeGenerationJob(input.requestId,{tripId:preview.trip.id,revision:preview.trip.revision,expiresAt:d.expiresAt,draft:d});
-    d.snapshotFingerprint=saved.snapshotFingerprint;
-   }else{store.finishGeneration(input.requestId,'draft_ready')}
+   let completed;
+   const rawResult=researcher?await researcher(input.discoveryInput):await live(input.discoveryInput,input.requestId,(result,terminal)=>{
+    const draft=buildDraft(input,normalized,result);
+    persistDurableDraft(draft,terminal);completed=draft;
+   });
+   const d=completed??buildDraft(input,normalized,rawResult);
+   if(!completed)persistDraft(d);
    drafts.set(input.requestId,d);publishAudit(d);return output(d);
   }catch(e){
    if(!durableDrafts||store.readGenerationJob(input.requestId)?.status==='started'){store.finishGeneration(input.requestId,'blocked')}

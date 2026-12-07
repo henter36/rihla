@@ -1,6 +1,7 @@
 // Internal metadata for the existing owner-scoped generation ledger.
 // Short-lived structured drafts are separate from the durable attempt ID.
 import {createHash} from 'node:crypto';
+import {projectJourneyProgress,validateJourneyProgressAdvance} from './generation-journey-progress.mjs';
 import {initializeGenerationQueue,purgeGenerationQueue,discardGenerationQueue} from './generation-queue-store.mjs';
 import {generationDraftSnapshot,restoreGenerationDraftSnapshot} from './generation-draft-snapshot.mjs';
 const fail=code=>Object.assign(Error(code),{code});
@@ -9,7 +10,7 @@ const time=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
 function requireId(id){if(!uuid(id)){throw fail('GENERATION_ID_INVALID')}}
 export function initializeGenerationJobMetadata(db){
  const existing=new Set(db.prepare('PRAGMA table_info(owned_attempts)').all().map(c=>c.name));
- for(const [name,type] of [['input_fingerprint','TEXT'],['result_trip_id','TEXT'],['result_revision','INTEGER'],['result_expires_at','INTEGER']]){
+ for(const [name,type] of [['input_fingerprint','TEXT'],['result_trip_id','TEXT'],['result_revision','INTEGER'],['result_expires_at','INTEGER'],['journey_progress','TEXT']]){
   if(!existing.has(name)){db.exec('ALTER TABLE owned_attempts ADD COLUMN '+name+' '+type)}
  }
  db.exec(`CREATE TABLE IF NOT EXISTS owned_generation_drafts(
@@ -57,6 +58,9 @@ function view(row,now){
 }
 export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
  const rowFor=db.prepare('SELECT id,created_at,status,input_fingerprint,result_trip_id,result_revision,result_expires_at,EXISTS(SELECT 1 FROM owned_generation_drafts d WHERE d.owner_id=owned_attempts.owner_id AND d.id=owned_attempts.id) AS has_body FROM owned_attempts WHERE owner_id=? AND id=?');
+ const progressFor=db.prepare("SELECT journey_progress FROM owned_attempts WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
+ const putProgress=db.prepare("UPDATE owned_attempts SET journey_progress=? WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL");
+ const readProgress=db.prepare('SELECT journey_progress FROM owned_attempts WHERE owner_id=? AND id=?');
  const insert=db.prepare("INSERT INTO owned_attempts(owner_id,id,created_at,status,input_fingerprint) VALUES(?,?,?,'started',?)");
  const bodyFor=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
  const putBody=db.prepare('INSERT INTO owned_generation_drafts(owner_id,id,expires_at,body) VALUES(?,?,?,?)');
@@ -86,14 +90,17 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
    db.exec('COMMIT');return {created:true,job};
   }catch(e){db.exec('ROLLBACK');throw e}
  }
- function complete(id,{tripId,revision,expiresAt,draft}={}){
+ function complete(id,{tripId,revision,expiresAt,draft,terminalProgress}={}){
   requireId(id);const now=checkedClock();
   if(!uuid(tripId)||!Number.isSafeInteger(revision)||revision<1||!time(expiresAt)||expiresAt<=now){throw fail('GENERATION_RESULT_INVALID')}
   const snapshot=generationDraftSnapshot(draft);
   if(snapshot.trip.id!==tripId||snapshot.trip.revision!==revision){throw fail('GENERATION_RESULT_INVALID')}
   const body=JSON.stringify(snapshot);
+  const terminal=terminalProgress===undefined?null:projectJourneyProgress(terminalProgress);
+  if(terminal&&terminal.status!=='completed'){throw fail('GENERATION_PROGRESS_INVALID')}
   db.exec('BEGIN IMMEDIATE');
   try{
+   if(terminal)writeProgress(id,terminal);
    if(finish.run(tripId,revision,expiresAt,ownerId,id).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
    putBody.run(ownerId,id,expiresAt,body);
    const job=view(rowFor.get(ownerId,id),now);
@@ -175,7 +182,25 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   if(restored.snapshot.trip.id!==job.draftTripId||restored.snapshot.trip.revision!==job.draftRevision){throw fail('GENERATION_LEDGER_CONFLICT')}
   return {job,...restored,snapshotFingerprint:fingerprint(stored.body)};
  }
+ function writeProgress(id,next){
+  const row=progressFor.get(ownerId,id);
+  if(!row){throw fail('GENERATION_LEDGER_CONFLICT')}
+  validateJourneyProgressAdvance(row.journey_progress?JSON.parse(row.journey_progress):null,next);
+  if(putProgress.run(JSON.stringify(next),ownerId,id).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
+ }
+ function checkpointProgress(id,state){
+  requireId(id);
+  const next=projectJourneyProgress(state);
+  if(next.status==='completed'){throw fail('GENERATION_PROGRESS_INVALID')}
+  db.exec('BEGIN IMMEDIATE');
+  try{
+   writeProgress(id,next);
+   db.exec('COMMIT');return next;
+  }catch(e){db.exec('ROLLBACK');throw e}
+ }
  return Object.freeze({
+  checkpointGenerationProgress:checkpointProgress,
+  readGenerationProgress:id=>{requireId(id);const row=readProgress.get(ownerId,id);return row?.journey_progress?JSON.parse(row.journey_progress):null},
   claimGenerationJob:claim,
   readGenerationJob:id=>{requireId(id);const at=checkedClock();purge.run(ownerId,at);return view(rowFor.get(ownerId,id),at)},
   readGenerationDraft:readDraft,
