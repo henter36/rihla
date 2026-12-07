@@ -2834,6 +2834,39 @@
         }
       ],
       "gap": "دون حماية فروع، قد يتقدم main بين الفحص واستدعاء الدمج؛ واجهة الدمج لا تقبل شرطًا على قاعدة main."
+    },
+    {
+      "id": "research.generation-job-metadata",
+      "area": "البحث والتخطيط",
+      "rule": "سجل محاولة التوليد المملوك نفسه يدعم داخليًا بصمة المدخل المطبع ومعرّف المسودة ونسختها وصلاحيتها. المطالبة ذرية ومعزولة بحسب المالك؛ المعرّف نفسه والمدخل نفسه يعيدان السجل دون إنشاء محاولة ثانية، والمدخل المختلف يرفض، ولا تُتبنى محاولة قديمة مجهولة المدخل. لا يحفظ المدخل الخام أو صفحات المصادر أو بيانات المزود. معرّف المسودة المنتهي لا يعاد عرضه، ولا يسمح ذلك بتكرار المحاولة. يعتمد حذف المالك على جدول المحاولات القائم.",
+      "value": "سقف سجل المحاولات الموروث؛ صلاحية النتيجة يحددها المنسق الحالي",
+      "decision": {
+        "by": "design",
+        "ref": "#320"
+      },
+      "evidence": [
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "WHERE owner_id=? AND id=?"
+        },
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "if(row.input_fingerprint!==fingerprint)"
+        },
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "if(row.input_fingerprint===null)"
+        },
+        {
+          "file": "server/generation-job-store.mjs",
+          "contains": "row.result_expires_at>now"
+        },
+        {
+          "file": "server/owned-store.mjs",
+          "contains": "initializeGenerationJobMetadata(db)"
+        }
+      ],
+      "gap": "هذه بيانات وصفية داخلية غير مربوطة بنقطة قبول سريع أو جسم مسودة دائم؛ الاستئناف بعد إعادة تشغيل الخادم لم يكتمل، ولا يستدل من started على وجود عامل حي."
     }
   ]
 }
