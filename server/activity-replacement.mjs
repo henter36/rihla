@@ -34,7 +34,7 @@ function candidateWindow(c,day,scheduled,existing){
  if(lo===null||hi===null||!Number.isInteger(duration)||duration<1||duration>1440||hi-lo<duration)return null;
  return {lo,hi,duration};
 }
-function placementChoice(c,day,old,others,{lo,hi,duration},{reserve,gap,policy,points}){
+function placementChoices(c,day,old,others,{lo,hi,duration},{reserve,gap,policy,points}){
   // Preserve every other activity and use the same planning reserves as generation.
   const bounds={earliest:Math.max(lo,day.start+reserve),latest:Math.min(hi,day.end-reserve)};
   let cursor=bounds.earliest;const choices=[];
@@ -51,7 +51,7 @@ function placementChoice(c,day,old,others,{lo,hi,duration},{reserve,gap,policy,p
   for(const a of others){offer(a.start-gap,prev,a);cursor=Math.max(cursor,a.start+a.duration+gap);prev=a}
   offer(bounds.latest,prev,null);
   choices.sort((a,b)=>a.shift-b.shift);
-  return choices[0]??null;
+  return choices;
 }
 function buildCandidateOption(trip,day,old,c,existing,donor,best,duration,decision){
   const next=structuredClone(trip),d=next.days.find(d=>d.id===day.id);
@@ -60,7 +60,7 @@ function buildCandidateOption(trip,day,old,c,existing,donor,best,duration,decisi
   if(assess(next).some(i=>i.blocking&&i.code!=='ROUTE_UNVERIFIED'))return null;
   return {kind:existing?'move':'insert',fromDayId:donor?.id??null,fromDate:donor?.date??null,candidateId:c.id,name:c.name,place:c.place,start:best.activity.start,duration,earliest:best.activity.earliest,latest:best.activity.latest,shiftMinutes:best.shift,preferenceScore:decision?.score??0,neighborStraightLineMeters:best.geo,sourceUrls:[...new Set((c.fields??[]).map(f=>f.url).filter(u=>typeof u==='string'&&/^https:\/\//.test(u)))].slice(0,6),proposal:{baseRevision:trip.revision,next,issues:[],affected:existing?[donor.id,day.id]:[day.id],requiresRouteReview:true}};
 }
-function candidateOptions(trip,day,old,records,preferences,{now=Date.now(),reserve=30,rest=15,fixedCandidateIds=[],includeAll=false}={}){
+function candidateOptions(trip,day,old,records,preferences,{now=Date.now(),reserve=30,rest=15,fixedCandidateIds=[],includeAll=false,allPlacements=false}={}){
  if(day.activeResume||day.activities.some(a=>a.completed)||Date.parse(localInstant(day.date,day.start,day.zone))<=now)throw fail('EDIT_ACTIVE_DAY_REQUIRED');
  const others=day.activities.filter(a=>a.id!==old?.id),scheduled=trip.days.flatMap(d=>d.activities);
  const fixedIds=new Set(fixedCandidateIds);
@@ -72,9 +72,12 @@ function candidateOptions(trip,day,old,records,preferences,{now=Date.now(),reser
   const window=candidateWindow(c,day,scheduled,existing);if(!window)continue;
   const {duration}=window;
   const decision=policy?.decisions.get(c.id);if(decision&&!decision.eligible)continue;
-  const best=placementChoice(c,day,old,others,window,{reserve,gap,policy,points});if(!best)continue;
-  const option=buildCandidateOption(trip,day,old,c,existing,donor,best,duration,decision);
-  if(option)options.push(option);
+  const choices=placementChoices(c,day,old,others,window,{reserve,gap,policy,points});
+  const offered=old&&allPlacements?choices:choices.slice(0,1);
+  for(const choice of offered){
+   const option=buildCandidateOption(trip,day,old,c,existing,donor,choice,duration,decision);
+   if(option)options.push(option);
+  }
  }
  // Unknown distance is never treated as a short route; rank primarily by
  // preferences and keeping the original timing.

@@ -85,7 +85,12 @@ test('transit uses the actual local departure and full boarding timeline, with t
  assert.equal(new Set(calls.map(x=>JSON.stringify(x))).size,calls.length);
  const shifted=structuredClone(o);shifted.proposal.next.days[0].activities[1].start=750;
  calls.length=0;
- await run({input:{trip:t,options:[o,shifted]},route,settings:{clock}});
+ const badFirst=async x=>{
+  const result=await route(x);
+  if(x.originPlaceId==='close'&&x.destinationPlaceId==='B'&&x.departureTime==='2027-01-02T11:45:00.000Z')return {...result,durationMinutes:200};
+  return result;
+ };
+ await run({input:{trip:t,options:[o,shifted]},route:badFirst,settings:{clock}});
  assert.equal(new Set(calls.filter(x=>x.originPlaceId==='close'&&x.destinationPlaceId==='B').map(x=>x.departureTime)).size,2);
  calls.length=0;
  const expired=await run({input:{trip:t,options:[o]},route,settings:{clock:()=>Date.parse('2027-01-03T00:00:00Z')}});
@@ -107,4 +112,21 @@ test('retiming is evaluated again at the adjusted transit departure, not assumed
  const outbound=calls.filter(x=>x.originPlaceId==='close'&&x.destinationPlaceId==='B').map(x=>x.departureTime);
  assert.equal(new Set(outbound).size,2);
  assert.equal(o.proposal.next.days[0].activities[1].start,720);
+});
+
+test('an alternative may use a different gap when its preferred gap conflicts; only one card per candidate',async()=>{
+ const later=option('close');later.start=970;later.proposal.next.days[0].activities=[a('A',600),a('B',900,{fixed:true}),a('close',970)];
+ const primary=option('close');primary.start=720;
+ const openRecords=records.map(r=>r.id==='close'?{...r,planningWindows:{[date]:{start:'10:00',end:'18:00'}}}:r);
+ const calls=[],r=await run({input:{options:[primary,option('better',9),later],records:openRecords},route:provider(calls,{'A>close':150,'B>close':5,'close>Base':5})});
+ const chosen=r.options.find(x=>x.candidateId==='close');
+ assert.equal(chosen.status,'day_route_estimate_fits');assert.equal(chosen.baseStart,970);
+ assert.equal(r.options.filter(x=>x.candidateId==='close').length,1);
+ assert.equal(r.options.length,2);assert.equal(new Set(calls).size,calls.length);
+ assert.deepEqual(later.proposal.next.days[0].activities[1],trip.days[0].activities[2]);
+});
+test('unavailable direct detour comparator does not reject a feasible complete day',async()=>{
+ const r=await run({input:{options:[option('close')]},route:provider([],{'A>B':null})});
+ assert.equal(r.options[0].status,'day_route_estimate_fits');assert.equal(r.options[0].routeDeltaMinutes,null);
+ assert.equal(typeof r.options[0].dayTravelDeltaMinutes,'number');
 });
