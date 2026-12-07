@@ -29,8 +29,8 @@ async function get(fetcher, token, segments, query = '') {
 
 export async function usage({repo, since, until, token, fetcher = fetch}) {
   const [owner, name] = String(repo).split('/');
-  const window = encodeURIComponent(since + ".." + until);
-  const range = `?per_page=100&created=${window}`;
+  const created = encodeURIComponent(`${since}..${until}`);
+  const range = `?per_page=100&created=${created}`;
   const row = async run => {
     const jobs = (await get(fetcher, token, ['repos', owner, name, 'actions', 'runs', run.id, 'jobs'], '?per_page=100')).jobs;
     // A feedback run stopped by the gate skips the report step.
