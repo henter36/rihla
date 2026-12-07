@@ -1,3 +1,6 @@
+import {projectInspectionCheckpoint} from '../server/generation-inspection-checkpoint.mjs';
+import {activityIdentity} from '../server/activity-identity.mjs';
+import {attributeSourceFields} from '../server/research-source-fields.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { approvedURL,publicIPv4,inspectPage,inspectSources } from '../server/research-source-inspection.mjs';
@@ -28,4 +31,20 @@ test('structured event keeps only explicit named HTTPS organizer declarations wi
  const e={...event,organizer:[{name:'City Arts',url:'https://agenda.example.org/'},{name:'City Arts',url:'https://agenda.example.org/#about'},{name:'Other',url:'http://other.example.org/'},{name:'No link'},{url:'https://other.example.org/'}]};
  const r=inspectPage(page(e),card,input,'Europe/Madrid').matchedEvents[0];
  assert.deepEqual(r.organizers,[{name:'City Arts',url:'https://agenda.example.org/'}]);assert.equal(r.bookingConfirmed,false);
+});
+
+test('direct inspection checkpoint preserves extracted evidence and rejects unapproved URLs without raw pages',async()=>{
+ const saved={input,result:{cards:[card]}};
+ const html=page({...event,location:{name:card.place,address:{streetAddress:'Main Street',addressLocality:'City'},geo:{latitude:42,longitude:2}},organizer:{name:'City Arts',url:'https://agenda.example.org/'}}).html+'<h2>Flower Workshop</h2><p>Civic Centre</p><p>Hours: 10:00–11:00</p>';
+ let requests=0;
+ const result=await inspectSources(saved,{hosts,fetchPage:async()=>{requests++;return {url,html,retrievedAt:'2026-12-04T00:00:00Z'}}});
+ const stored=projectInspectionCheckpoint({...result,html:'RAW-PAGE-MARKER',pages:result.pages.map(p=>({...p,bytes:'RAW-PAGE-MARKER',activities:p.activities.map(a=>({...a,raw:'RAW-PAGE-MARKER'}))}))},hosts);
+ assert.deepEqual(stored,result);
+ assert.equal(requests,1);
+ assert.ok(!JSON.stringify(stored).includes('RAW-PAGE-MARKER'));
+ assert.deepEqual(activityIdentity(card,input,stored),activityIdentity(card,input,result));
+ assert.deepEqual(attributeSourceFields(saved,stored),attributeSourceFields(saved,result));
+ assert.throws(()=>projectInspectionCheckpoint(stored,new Set(['other.example.org'])),{code:'GENERATION_INSPECTION_INVALID'});
+ const unavailable=await inspectSources(saved,{hosts,fetchPage:async()=>{throw Object.assign(Error('offline'),{code:'FETCH_FAILED'})}});
+ assert.deepEqual(projectInspectionCheckpoint(unavailable,hosts),unavailable);
 });
