@@ -35,7 +35,7 @@ export function generationQueueAccess(db,ownerId,{clock=Date.now}={}){
  }
  function readPending(id,at){
   const row=pending.get(ownerId,id,at);
-  if(row&&fingerprint(row.body)!==row.input_fingerprint)throw fail('GENERATION_LEDGER_CONFLICT');
+  if(row&&fingerprint(row.body)!==row.input_fingerprint){throw fail('GENERATION_LEDGER_CONFLICT')}
   return row;
  }
  function accept(raw){
