@@ -7,6 +7,15 @@ import {validateSourceRegistry,discoverySourceHints,journeySourceCoverage} from 
 export const JOURNEY_BUDGET=Object.freeze({providerRequests:4,toolCalls:34,outputTokens:59000,sourceRequests:12,notFinancialCap:true});
 const fail=code=>Object.assign(Error(code),{code});
 const codeOf=e=>typeof e?.code==='string'&&/^[A-Z_]{1,60}$/.test(e.code)?e.code:'STAGE_FAILED';
+// Only explicitly local computations or orchestration with a separately
+// journaled provider child can resume after a process interruption.
+const LOCAL_STAGES=new Set(['extract_local','reconcile_primary','reconcile_final','reconcile_targeted_review','reconcile_critical']);
+const CHILD_PROVIDER=new Map([['review_primary','provider:primary_review'],['discover_supplement','provider:supplement_discovery'],['review_supplement','provider:supplement_review']]);
+function replayableStage(name,stages){
+ if(LOCAL_STAGES.has(name))return true;
+ const child=CHILD_PROVIDER.get(name);
+ return !!child&&(!stages[child]||stages[child].status==='completed');
+}
 const cleanHosts=hosts=>Array.isArray(hosts)&&hosts.length>0&&hosts.length<=30&&hosts.every(h=>typeof h==='string'&&/^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(h));
 export function newJourneyState(input,hosts,now=Date.now()){
  if(!cleanHosts(hosts))throw fail('APPROVED_HOSTS_REQUIRED');
@@ -28,22 +37,24 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
  const stale=Date.now()-state.createdAt;
  if(!Number.isFinite(stale)||stale<0||stale>86400000)throw fail('JOURNEY_STALE');
  const persist=()=>save(state);
- // A started/failed stage is never repeated automatically. A local or
- // external failure is visible in the durable journal before any retry.
+ // External calls are never repeated after a started/failed checkpoint.
+ // Recompute interrupted local work, or replay an orchestrator whose child
+ // call either never started or has a durable completed result.
  async function stage(name,fn){
   const old=state.stages[name];
   if(old?.status==='completed')return old.value;
-  if(old)throw fail('STAGE_REQUIRES_REVIEW');
-  state.stages[name]={status:'started',startedAt:Date.now()};
+  if(old&&(old.status!=='started'||!replayableStage(name,state.stages)))throw fail('STAGE_REQUIRES_REVIEW');
+  state.stages[name]=old??{status:'started',startedAt:Date.now()};
   await persist();
-  try{
-   const value=await fn();
-   state.stages[name]={...state.stages[name],status:'completed',completedAt:Date.now(),value};
-   await persist();return value;
-  }catch(e){
+  let value;
+  try{value=await fn();}
+  catch(e){
    state.stages[name]={...state.stages[name],status:'failed',code:codeOf(e)};
    await persist();throw e;
   }
+  // A failed checkpoint write must not be recorded as a provider failure.
+  state.stages[name]={...state.stages[name],status:'completed',completedAt:Date.now(),value};
+  await persist();return value;
  }
  const paid=(id,body,profile)=>stage('provider:'+id,()=>{
   if(profile==='review')return discover(body,{env,fetcher,profile});
