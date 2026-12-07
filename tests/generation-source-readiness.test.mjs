@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {generationVerificationContext,generationSourceReadiness,sourceReadinessNote} from '../server/generation-source-readiness.mjs';
+import {generationVerificationContext,generationSourceReadiness,sourceReadinessSummary} from '../server/generation-source-readiness.mjs';
 import {sourceRegistryTemplate} from '../server/research-source-coverage.mjs';
 const date='2027-01-02',url='https://agenda.example.org/event',stamp='2026-12-06T00:00:00Z',digest='a'.repeat(64);
 const registry=sourceRegistryTemplate('City');registry.languages=['en'];
@@ -14,12 +14,12 @@ test('ephemeral context discards raw bodies and failed retrievals, retains exact
  assert.equal(context.inspection.pages.length,1);assert.ok(!JSON.stringify(context).includes('raw'));
  const report=generationSourceReadiness(trip,[record],context);
  assert.equal(report.stops[0].registeredPrimarySourceCount,1);assert.equal(report.ready,0);
- assert.ok(sourceReadinessNote(report).includes('1 من 1'));
+ assert.deepEqual(sourceReadinessSummary(report),{total:1,scoped:1,corroborated:0});
 });
 test('source report uses current allocated stops, never stale research preview or removed activity',()=>{
  const context=generationVerificationContext(state);
  const moved={days:[{...trip.days[0],date:'2027-01-03'}]};
  assert.ok(generationSourceReadiness(moved,[record],context).stops[0].reasons.includes('VISIT_WINDOW_NOT_ESTABLISHED'));
- assert.equal(sourceReadinessNote(generationSourceReadiness({days:[]},[record],context)),'');
+ assert.deepEqual(sourceReadinessSummary(generationSourceReadiness({days:[]},[record],context)),{total:0,scoped:0,corroborated:0});
  assert.equal(generationSourceReadiness(trip,[record],undefined),null);
 });

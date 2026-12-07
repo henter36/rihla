@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {generationSourceRegistry,generationSourceNote} from '../server/generation-source-registry.mjs';
+import {generationSourceRegistry,generationSourceSummary} from '../server/generation-source-registry.mjs';
 import {sourceRegistryTemplate,discoverySourceHints} from '../server/research-source-coverage.mjs';
 const file='/operator/registry.json',env={RIHLA_GENERATION_SOURCE_REGISTRY_FILE:file};
 const registry=sourceRegistryTemplate('Girona');
@@ -19,8 +19,8 @@ test('unconfigured, unreadable, relative and invalid registry do not suppress br
  let reads=0;assert.equal(generationSourceRegistry('Girona',{RIHLA_GENERATION_SOURCE_REGISTRY_FILE:'relative'},()=>{reads++}).status,'configuration_invalid');assert.equal(reads,0);
  const wrong={...registry,languages:[]};const r=generationSourceRegistry('Girona',env,()=>JSON.stringify(wrong));assert.equal(r.status,'configuration_invalid');assert.deepEqual(discoverySourceHints(r.registry,'Girona').sourceTargets,[]);
 });
-test('coverage note distinguishes consulted sources from merely registered sources and never asserts authority',()=>{
- const s=generationSourceNote('configured',{categories:[{registeredSources:3,consultedSources:1}]});
- assert.ok(s.includes('1 من 3'));assert.ok(s.includes('لا يثبت'));assert.ok(generationSourceNote('configuration_invalid').includes('استمر البحث العام'));
- assert.equal(generationSourceNote(undefined),'');
+test('source coverage counts distinguish unavailable configuration from zero counts',()=>{
+ assert.deepEqual(generationSourceSummary('configured',{categories:[{registeredSources:3,consultedSources:1}]}),{status:'configured',registered:3,consulted:1});
+ assert.deepEqual(generationSourceSummary('configuration_invalid'),{status:'configuration_invalid',registered:null,consulted:null});
+ assert.equal(generationSourceSummary(undefined),null);
 });

@@ -32,6 +32,6 @@ export function generationRouteReadiness(preview,review,now){
  }
  return {tripId:preview?.trip?.id,revision:preview?.trip?.revision,scheduled:rows.length,routeReviewed:rows.filter(r=>r.routeStatus==='adjacent_routes_estimate_reviewed').length,activityReady:null,rows};
 }
-export function routeReadinessNote(audit){
- return 'تمت مراجعة تقديرات الانتقال المحيطة بـ '+audit.routeReviewed+' من '+audit.scheduled+' محطة في هذه النسخة. هذا ليس تحققًا من تشغيل الأنشطة أو إتاحتها أو نقطة الدخول الفعلية.';
+export function routeReadinessSummary(audit){
+ return {reviewed:audit.routeReviewed,scheduled:audit.scheduled};
 }

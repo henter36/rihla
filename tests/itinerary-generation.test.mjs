@@ -56,8 +56,8 @@ test('generated itinerary saves explicit party and destination only on approval'
   const r=await g.review(requestId,s);
   assert.equal(r.canApprove,true);
   assert.ok(r.legs.some(l=>l.mode==='transit'));
-  assert.ok(r.note.includes('5 من 5 محطة'));
-  assert.ok(r.note.includes('ليس تحققًا من تشغيل الأنشطة'));
+  assert.deepEqual(g.audit(requestId).routeReadiness,{reviewed:5,scheduled:5});
+  assert.equal(r.note,'راجعنا أوقات التنقل. لا يعني ذلك أن الأنشطة مفتوحة أو متاحة.');assert.equal(r.audit,undefined);
   assert.equal(store.list().length,0);
   assert.throws(()=>g.approve(requestId,{reviewId:r.reviewId,acceptTentativeActivities:false}),{code:'GENERATION_APPROVAL_REQUIRED'});
   assert.equal(store.list().length,0);
@@ -128,13 +128,13 @@ test('generated daylight visit route distinguishes the published entrance from a
  };
  try{
   const g=createItineraryGeneration({store,clock,researcher:async()=>({...result,activities:[record,...result.activities.slice(1)]}),route});
-  const draft=await g.generate(raw);assert.ok(draft.note.includes('ضوء النهار'));
+  const draft=await g.generate(raw);assert.equal(g.audit(requestId).daylight,1);assert.ok(!draft.note.includes('ضوء النهار'));
   const s=g.template(requestId);delete s.canApprove;
   for(const day of s.days)for(const st of day.stops){st.confirmed=true;st.placeId=st.label==='Private lodging'?'base':st.id.replaceAll(':','_').replaceAll('$','_');}
   const entrance=s.days.flatMap(d=>d.stops).find(st=>st.label===record.place);assert.ok(entrance);
-  const generic=await g.review(requestId,s);assert.equal(generic.canApprove,true);assert.ok(generic.note.includes('0 من 1 زيارة'));
+  const generic=await g.review(requestId,s);assert.equal(generic.canApprove,true);assert.deepEqual(g.audit(requestId).entranceRoute,{matched:0,total:1});
   entrance.placeId='';entrance.point=point;
-  const exact=await g.review(requestId,s);assert.equal(exact.canApprove,true);assert.ok(exact.note.includes('1 من 1 زيارة'));assert.ok(matched>0);
+  const exact=await g.review(requestId,s);assert.equal(exact.canApprove,true);assert.deepEqual(g.audit(requestId).entranceRoute,{matched:1,total:1});assert.ok(matched>0);
   assert.equal(store.list().length,0);
  }finally{store.close()}
 });
@@ -157,9 +157,9 @@ test('generated draft and route review report source evidence on allocated stops
  const context={inspection:{pages:[]},destination:raw.destination,hosts:new Set(['example.org'])};
  try{
   const g=createItineraryGeneration({store,clock,researcher:async()=>({...result,verificationContext:context}),route:async()=>({status:'provider_response',source:'Google Maps',durationMinutes:5})});
-  const draft=await g.generate(raw);assert.ok(draft.note.includes('0 من 4 محطة بحثية'));assert.equal(draft.verificationContext,undefined);
+  const draft=await g.generate(raw);assert.deepEqual(g.audit(requestId).sourceReadiness,{total:4,scoped:0,corroborated:0});assert.equal(draft.audit,undefined);assert.equal(draft.note,'هذا برنامج مقترح. لم تُجرَ أي حجوزات، والأسعار والتوفر غير مؤكّدين.');assert.equal(draft.verificationContext,undefined);
   const selection=g.template(requestId);delete selection.canApprove;
   for(const day of selection.days){for(const stop of day.stops){stop.placeId=stop.label==='Private lodging'?'base':stop.id.replaceAll(':','_').replaceAll('$','_');stop.confirmed=true;}}
-  const reviewed=await g.review(requestId,selection);assert.equal(reviewed.canApprove,true);assert.ok(reviewed.note.includes('0 من 4 محطة بحثية'));assert.equal(reviewed.verificationContext,undefined);
+  const reviewed=await g.review(requestId,selection);assert.equal(reviewed.canApprove,true);assert.deepEqual(g.audit(requestId).sourceReadiness,{total:4,scoped:0,corroborated:0});assert.equal(reviewed.audit,undefined);assert.equal(reviewed.verificationContext,undefined);
  }finally{store.close()}
 });

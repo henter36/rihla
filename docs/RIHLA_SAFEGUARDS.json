@@ -1804,7 +1804,7 @@
           "contains": "state.finalVerification=finalVerificationAudit"
         }
       ],
-      "gap": "يعاد تدقيق الأدلة في مسار التطبيق على النسخة المخصصة، ويظهر ملخصها في الملاحظة؛ لا يثبت السلطة أو الإتاحة ولا يغلق التصنيف النهائي."
+      "gap": "يعاد التدقيق على النسخة المخصصة ويحتفظ بملخص منظم داخلي؛ ربط الحقول بالواجهة والإدارة ينتظر اعتماد العقد. لا يثبت السلطة أو الإتاحة."
     },
     {
       "id": "research.generation-route-readiness",
@@ -1900,7 +1900,7 @@
         },
         {
           "file": "server/itinerary-generation.mjs",
-          "contains": "generationSourceNote(d.sourceRegistryStatus,d.sourceCoverage)"
+          "contains": "generationSourceSummary(d.sourceRegistryStatus,d.sourceCoverage)"
         }
       ],
       "gap": "يحتاج المشغل تهيئة ملف السجل للوجهة؛ دعم إدارة سجلات الوجهات من لوحة الإدارة وبيانات المصدر الحية غير متحقق بعد."
@@ -1966,7 +1966,7 @@
         },
         {
           "file": "server/itinerary-generation.mjs",
-          "contains": "daylightPlanNote(d.records,preview.trip)"
+          "contains": "daylightPlanCount(d.records,preview.trip)"
         }
       ],
       "gap": "حساب النهار تقريبي لا يحسب التضاريس أو الطقس، والحالات القطبية أو عبور اليوم المحلي غير محسومة. التسجيل لا يثبت سلطة المصدر على المكان ولا يثبت المدخل أو المسار؛ نافذة النهار لا تُعامل كساعات تشغيل."
@@ -1995,7 +1995,7 @@
         },
         {
           "file": "server/itinerary-generation.mjs",
-          "contains": "entranceRouteNote(entrances,audit)"
+          "contains": "entranceRouteSummary(entrances,audit)"
         }
       ],
       "gap": "المطابقة دليل على وجهة حساب المسار لا إثبات سلامة الوصول أو سلطة الناشر. لا توجد مطابقة مستقلة بين Place ID وإحداثيات المدخل، ولا يُغير عقد مراجعة المسار أو حفظ المسودة."
@@ -2082,10 +2082,39 @@
         },
         {
           "file": "server/itinerary-generation.mjs",
-          "contains": "generationSourceReadiness(previous.trip,d.records,d.verificationContext)"
+          "contains": "generationSourceReadiness(preview.trip,d.records,d.verificationContext)"
         }
       ],
       "gap": "التأييد من ناشرين ليس إثبات استقلال قانوني أو سلطة المصدر أو الإتاحة. لا توجد تغطية حية مثبتة، ولا يغيّر التدقيق عقد المسودة أو آلية الموافقة."
+    },
+    {
+      "id": "research.traveler-note-audit-separation",
+      "area": "البحث والتخطيط",
+      "rule": "نص المسودة ومراجعة النقل مختصر للمسافر؛ نتائج التدقيق أعداد منظمة داخل المسودة المؤقتة، ولا تعرض عبر HTTP قبل اعتماد العقد. ملخص النقل والمدخل يبطل عند تغيير النسخة أو بدء مراجعة جديدة أو انتهاء صلاحية مراجعة النقل.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#300"
+      },
+      "evidence": [
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "function draftAudit(d,preview)"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "r?.revision===preview.trip.revision&&r.expiresAt>clock()"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;"
+        },
+        {
+          "file": "server/itinerary-planner.mjs",
+          "contains": "هذا برنامج مقترح. لم تُجرَ أي حجوزات، والأسعار والتوفر غير مؤكّدين."
+        }
+      ],
+      "gap": "ملخص التدقيق الداخلي ليس نقطة API أو لوحة إدارة؛ عرض الأرقام المنظمة يتطلب عقدًا مشتركًا معتمدًا. لا تخزين إضافي أو إطالة لصلاحية المسودة."
     }
   ]
 }
