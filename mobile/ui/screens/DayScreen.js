@@ -5,7 +5,13 @@ import {Banner,Button,Card,DayChips,LegRow,NoteRow,SectionHeader,Txt,VisitCard} 
 import {Gaps} from '../MailParts';
 const {color:c,space,size}=require('../tokens.cjs');
 
-export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onRemoveWish,gaps,onOpenUrl}){
+function ItemRow({item,onOpenVisit}){
+ if(item.type==='visit')return <VisitCard item={item} onPress={onOpenVisit}/>;
+ if(item.type==='leg')return <LegRow item={item}/>;
+ return <NoteRow item={item}/>;
+}
+
+export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging}){
  return <View style={{flex:1}}>
   <View style={s.header}>
    <View style={s.headRow}>
@@ -19,12 +25,19 @@ export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit
    <Gaps items={gaps} onOpenUrl={onOpenUrl}/>
    {view.empty?<Card><Txt>{view.title}</Txt></Card>:<>
     <Card style={s.summary}>
-     <View style={{flex:1}}><Txt weight="semibold">{view.summary}</Txt><Txt style={{color:c.muted,fontSize:size.sm}}>من {view.startPlace} إلى {view.endPlace}</Txt></View>
+     <View style={{flex:1}}><Txt weight="semibold">{view.summary}</Txt><Txt style={{color:c.muted,fontSize:size.sm}}>{lodgingLine??`من ${view.startPlace} إلى ${view.endPlace}`}</Txt></View>
      {view.feasibility&&<View style={s.feas}><Txt weight="bold" style={{color:c.primary,fontSize:20,textAlign:'center'}}>{view.feasibility.score}</Txt><Txt style={{color:c.primary,fontSize:11,textAlign:'center'}}>قابلية التنفيذ</Txt></View>}
     </Card>
+    {lodging&&<Card style={s.lodging}>
+     <View style={{flex:1,gap:2}}>
+      <Txt weight="semibold">{lodging.title}</Txt>
+      {lodging.empty?<Txt style={{color:c.muted,fontSize:size.sm}}>{lodging.text}</Txt>:lodging.lines.map(l=><Txt key={l} style={{fontSize:size.sm}}>{l}</Txt>)}
+     </View>
+     {onLodging&&<Button variant={lodging.empty?'primary':'outline'} title={lodging.cta} onPress={onLodging}/>}
+    </Card>}
     {view.warning&&<Banner text={view.warning}/>}
     <View style={{gap:4}}>
-     {view.items.map(i=>i.type==='visit'?<VisitCard key={i.id} item={i} onPress={onOpenVisit}/>:i.type==='leg'?<LegRow key={i.id} item={i}/>:<NoteRow key={i.id} item={i}/>)}
+     {view.items.map(i=><ItemRow key={i.id} item={i} onOpenVisit={onOpenVisit}/>)}
     </View>
     {onAdd&&<Pressable accessibilityRole="button" accessibilityHint="اكتب النشاط وابحث عن مكانه؛ نعرض أثره قبل الإضافة" onPress={onAdd} style={s.add}><Txt weight="semibold" style={{color:c.primary,textAlign:'center'}}>+ أضف نشاطًا لهذا اليوم</Txt></Pressable>}
     {wishlist&&<View style={s.wish}>
@@ -50,6 +63,7 @@ const s=StyleSheet.create({
  chipsBar:{backgroundColor:c.header,paddingBottom:12},
  body:{padding:space.lg,gap:space.md,paddingBottom:120},
  summary:{flexDirection:'row-reverse',alignItems:'center',gap:12},
+ lodging:{flexDirection:'row-reverse',alignItems:'center',gap:12},
  feas:{backgroundColor:c.primarySoft,borderRadius:12,paddingHorizontal:12,paddingVertical:6},
  wish:{gap:8,marginTop:8},
  wishItem:{flexDirection:'row-reverse',alignItems:'center',gap:10},
