@@ -20,7 +20,7 @@ export function generationExportReferences(db,ownerId,at){
 function pendingInput(row){
  if(createHash('sha256').update(row.body).digest('hex')!==row.input_fingerprint){throw fail()}
  const stored=JSON.parse(row.body),first=stored.days[0];
- const raw={requestId:row.id,destination:stored.discoveryInput.destination,startDate:first.date,endDate:stored.days.at(-1).date,planning:{basePlace:first.startPlace,zone:first.zone,mode:first.mode,start:first.start,end:first.end},...stored.metadata,...(stored.preferences?{activityPreferences:stored.preferences}:{}),fixedAppointments:stored.days.flatMap(day=>day.activities.map(a=>({date:day.date,title:a.title,place:a.place,start:a.start,duration:a.duration}))),consent:true};
+ const raw={requestId:row.id,destination:stored.discoveryInput.destination,startDate:first.date,endDate:stored.days.at(-1).date,planning:{basePlace:first.startPlace,zone:first.zone,mode:first.mode,start:first.start,end:first.end},...stored.metadata,...(stored.preferences?{activityPreferences:stored.preferences}:{}),fixedAppointments:stored.days.flatMap(day=>day.activities.map(a=>({id:a.id,date:day.date,title:a.title,place:a.place,start:a.start,duration:a.duration}))).sort((a,b)=>Number(a.id.slice(11))-Number(b.id.slice(11))).map(({id,...appointment})=>appointment),consent:true};
  // The original accepted body is authoritative; validate the projected input
  // with the original acceptance time, not the download time.
  const normalized=normalizeGeneration(raw,{now:row.created_at});
