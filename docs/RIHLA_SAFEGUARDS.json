@@ -2515,6 +2515,48 @@
         }
       ],
       "gap": "المحاولة محفوظة في المسودة المؤقتة فقط. لا إعادة تلقائية بسبب تعطل عابر، ولا قياس حي للبدائل الجديدة حتى الآن. إصلاح نقطة الوصول الناقصة أو نفاد رصيد المقارنة يحتاج مسارًا مستقلًا."
+    },
+    {
+      "id": "research.generation-evidence-projection",
+      "area": "البحث والتخطيط",
+      "rule": "حد سجلات الأدلة في الإسقاط العام لا يطبّق على سجل المرشحين المتراكم في مسودة التوليد الداخلية المراجعة؛ يبقى تحقق الهوية وتفرّد المعرف وحد الحقول لكل سجل. عند حفظ أو إثراء بطاقات الأنشطة تُفرز أدلة المحطات المجدولة المطابقة للهوية والتاريخ قبل حدود الصفوف، كي لا يحجب المرشحون غير المختارون دليل النشاط المختار. لا يُحفظ مخزون المرشحين في الرحلة.",
+      "value": "100 سجل في الإسقاط العام فقط؛ لا حد تراكمي اعتباطي جديد لمسودة التوليد؛ 100 حقل/سجل و1000 صف في إثراء البطاقة (حدود قائمة).",
+      "decision": {
+        "by": "provisional",
+        "ref": "#279",
+        "why": "حدود الإسقاط العام والحقول والصفوف موروثة وليست اعتمادًا من المالك؛ لا تُستخدم كحد للبحث المتراكم. يلزم قياس زمن الاستجابة وحجم النموذج عند الاستخدام الحي."
+      },
+      "evidence": [
+        {
+          "file": "server/trip-model.mjs",
+          "contains": "records.length>100"
+        },
+        {
+          "file": "server/trip-model.mjs",
+          "contains": "export function projectGenerationTrip(trip,evidenceRecords)"
+        },
+        {
+          "file": "server/trip-model.mjs",
+          "contains": "evidence.has(e.id)"
+        },
+        {
+          "file": "server/trip-model.mjs",
+          "contains": "e.fields:[]).slice(0,100)"
+        },
+        {
+          "file": "server/activity-card-evidence.mjs",
+          "contains": "const scheduled=records.filter"
+        },
+        {
+          "file": "server/activity-card-evidence.mjs",
+          "contains": "rows.slice(0,1000)"
+        },
+        {
+          "file": "server/itinerary-planner.mjs",
+          "contains": "model=projectGenerationTrip(trip,records)"
+        }
+      ],
+      "gap": "إسقاط المرشحين يبقى كاملًا ضمن العقد الحالي؛ حجم الاستجابة قد يزيد، ويحتاج قياسًا واقعيًا قبل تقرير فصل العرض أو التصفح على دفعات. حدود صفوف البطاقات قائمة وتحتاج تقييمًا منفصلًا."
     }
   ]
 }

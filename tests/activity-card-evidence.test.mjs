@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {inspectSources} from '../server/research-source-inspection.mjs';
 import {extractActivityCardEvidence} from '../server/activity-card-evidence.mjs';
-import {projectTrip} from '../server/trip-model.mjs';
+import {projectTrip,projectGenerationTrip} from '../server/trip-model.mjs';
 import {createItineraryGeneration} from '../server/itinerary-generation.mjs';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {assertSchema} from './contract-response-check.mjs';
@@ -103,4 +103,22 @@ test('a labeled venue page can populate a reusable description without a new pro
  const restricted='https://maps.google.com/place';
  const bad={...inspection,pages:inspection.pages.map(p=>({...p,url:restricted}))};
  assert.deepEqual(extractActivityCardEvidence({...c,sources:[{url:restricted}]},bad),[]);
+});
+
+test('a candidate selected after more than 100 focused records keeps its sources and stored card evidence',async t=>{
+ const selected=(await records())[0],pool=Array.from({length:120},(_,i)=>({id:'unused-'+i,name:'Unused '+i,place:'Other '+i}));
+ pool.push({...selected,fields:[{url,field:'venue',value:card.place}]});
+ const model=projectGenerationTrip(trip,pool);
+ check(model);
+ assert.equal(model.candidates.length,121);
+ assert.ok(model.candidates.some(c=>c.activityId===selected.id));
+ assert.throws(()=>projectTrip(trip,{research:true,evidenceRecords:pool}),{code:'TRIP_EVIDENCE_INVALID'});
+ assert.throws(()=>projectGenerationTrip(trip,[...pool,selected]),{code:'TRIP_EVIDENCE_INVALID'});
+ const store=openOwnedStore(':memory:',{ownerId:'owner_A',clock:()=>now});
+ t.after(()=>store.close());
+ assert.equal(store.claimGeneration('large-pool',now),true);
+ store.finishGeneration('large-pool','draft_ready');
+ assert.equal(store.createGeneratedTrip('large-pool',trip,1,[],['d1'],[],pool),true);
+ check(store.getModel(trip.id));
+ assert.equal(store.getModel(trip.id).candidates.length,0);
 });

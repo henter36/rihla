@@ -118,9 +118,20 @@ function bookingParts(key){
 }
 // Stable IDs are scoped to a trip, not positions, display labels or times.
 // A transition is an adjacency relation, not a provider route confirmation.
-export function projectTrip(raw,{research=false,evidenceRecords=[],reviewedBookingPolicies=[],routeObservations=[],walkBudgetKm=null,now=Date.now()}={}){
+export function projectTrip(raw,options={}){
+ const records=options.evidenceRecords??[];
+ if(!Array.isArray(records)||records.length>100)throw fail('TRIP_EVIDENCE_INVALID');
+ return project(raw,options);
+}
+// Only the server-owned, short-lived generation draft can accumulate reviewed
+// records through focused searches. Do not apply the generic import limit to
+// that accumulated pool, and retain all candidate identities and references.
+export function projectGenerationTrip(trip,evidenceRecords){
+ return project(trip,{research:true,evidenceRecords});
+}
+function project(raw,{research=false,evidenceRecords=[],reviewedBookingPolicies=[],routeObservations=[],walkBudgetKm=null,now=Date.now()}={}){
  const r=readTripRecord(raw),t=r.trip,bookings=new Map(),sources=new Map(),candidates=[],selectedModes=new Map((r.transportChoices??[]).map(c=>[c.transitionId,c.mode]));
- if(!Array.isArray(evidenceRecords)||evidenceRecords.length>100)throw fail('TRIP_EVIDENCE_INVALID');
+ if(!Array.isArray(evidenceRecords))throw fail('TRIP_EVIDENCE_INVALID');
  const history=t.bookingHistory??[],latestBookings=new Map(history.map(h=>[h.bookingKey,h]));
  const evidence=new Map();
  for(const e of evidenceRecords){
