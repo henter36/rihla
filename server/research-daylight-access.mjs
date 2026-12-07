@@ -41,8 +41,7 @@ export function daylightAccessPlan(card,fields,{input,planning,registry,allowed}
  if(!first)return null;
  return {...card,planningWindowBasis:'daylight_estimate',planningEntrance:point,calendar:{...card.calendar,type:'range',eligibleDates:dates,dateWindows,openingStart:first.start,openingEnd:first.end,exceptionCheckPending:false,warnings:[]}};
 }
-export function daylightPlanNote(records,trip){
+export function daylightPlanCount(records,trip){
  const ids=new Set((records??[]).filter(c=>c.planningWindowBasis==='daylight_estimate').map(c=>c.id));
- const count=(trip?.days??[]).flatMap(d=>d.activities??[]).filter(a=>ids.has(a.id)).length;
- return count?' '+count+' زيارة ضمن تقدير ضوء النهار بناءً على دخول عام نهاري منشور؛ لا تمثل ساعات تشغيل مؤكدة أو ضمان الوصول.':'';
+ return (trip?.days??[]).flatMap(d=>d.activities??[]).filter(a=>ids.has(a.id)).length;
 }

@@ -12,11 +12,8 @@ export function generationSourceReadiness(trip,records,context){
  if(!context)return null;
  return finalVerificationAudit({activities:records,preview:{trip}},context);
 }
-export function sourceReadinessNote(audit){
- if(!audit)return '';
+export function sourceReadinessSummary(audit){
+ if(!audit)return null;
  const research=audit.stops.filter(s=>s.status!=='traveler_supplied');
- if(!research.length)return '';
- const scoped=research.filter(s=>s.registeredPrimarySourceCount>0||s.organizerClaims?.length).length;
- const corroborated=research.filter(s=>s.corroboratedOrganizers?.length).length;
- return ' تدقيق مصادر النسخة الحالية: '+scoped+' من '+research.length+' محطة بحثية لها أدلة من مصدر مسجل ذي صلة، و'+corroborated+' جلسة لها تصريح منظم تؤيده جهة محلية مسجلة أخرى؛ لا يثبت ذلك استقلال الناشر أو الإتاحة الفعلية.';
+ return {total:research.length,scoped:research.filter(s=>s.registeredPrimarySourceCount>0||s.organizerClaims?.length).length,corroborated:research.filter(s=>s.corroboratedOrganizers?.length).length};
 }

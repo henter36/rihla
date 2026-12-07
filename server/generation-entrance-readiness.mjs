@@ -28,9 +28,8 @@ export function entranceSelectionAudit(preview,records,selection){
  }
  return rows;
 }
-export function entranceRouteNote(rows,routeAudit){
- if(!rows.length)return '';
+export function entranceRouteSummary(rows,routeAudit){
  const reviewed=new Set(routeAudit.rows.filter(r=>r.routeStatus==='adjacent_routes_estimate_reviewed').map(r=>JSON.stringify([r.dayId,r.activityId])));
  const matched=rows.filter(r=>r.windowMatches&&r.entranceMatches&&reviewed.has(JSON.stringify([r.dayId,r.activityId]))).length;
- return ' زيارات النهار: طابق المسار المدخل المنشور ونافذة الزيارة في '+matched+' من '+rows.length+' زيارة؛ البقية لم يثبت تطابقها مع المدخل والنافذة. لا ضمان للإتاحة الفعلية.';
+ return {matched,total:rows.length};
 }

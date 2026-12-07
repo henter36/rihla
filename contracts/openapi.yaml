@@ -3679,9 +3679,9 @@ paths:
         - "admin"
       summary: "جودة إعداد الرحلات: أعداد مجمّعة لتدقيقات المسودات (#300)"
       operationId: "readGenerationQuality"
-      x-status: "proposed"
-      x-source: "-"
-      x-examples: "examples/proposed/generation-quality.json"
+      x-status: "current"
+      x-source: "server/admin-generation-http.mjs"
+      x-examples: "examples/current/generation-quality.json"
       x-notes: "قرار المالك 2026-12-07: التفاصيل التشغيلية للإدارة لا للمسافر. أعداد فقط، بلا معرّفات مسافرين أو أسماء أنشطة. يتطلب metrics_read."
       security:
         - staffSession: []
@@ -3700,19 +3700,27 @@ paths:
             "application/json":
               schema:
                 {"$ref":"#/components/schemas/GenerationQuality"}
+        "400":
+          description: "نافذة غير صالحة"
+        "401":
+          description: "جلسة موظف مطلوبة"
         "403":
           description: "لا صلاحية قراءة المؤشرات"
         "404":
           description: "غير موجود أو انتهت صلاحيته"
+        "405":
+          description: "قراءة فقط"
+        "503":
+          description: "التدقيق أو القياس غير متاح"
   "/admin/itineraries/{itineraryId}/audit":
     get:
       tags:
         - "admin"
       summary: "تدقيق مسودة واحدة لفحص شكوى (#300)"
       operationId: "readGenerationAudit"
-      x-status: "proposed"
-      x-source: "-"
-      x-examples: "examples/proposed/generation-audit.json"
+      x-status: "current"
+      x-source: "server/admin-generation-http.mjs"
+      x-examples: "examples/current/generation-audit.json"
       x-notes: "قرار المالك 2026-12-07. أرقام فقط من draftAudit؛ بلا محتوى البرنامج أو بيانات المسافر. routeReadiness وentranceRoute null إن لم تُراجَع المسارات أو تغيّرت النسخة أو انتهت المراجعة. لا يُعرض في واجهة المسافر."
       security:
         - staffSession: []
@@ -3729,10 +3737,18 @@ paths:
             "application/json":
               schema:
                 {"$ref":"#/components/schemas/GenerationAudit"}
+        "400":
+          description: "نافذة غير صالحة"
+        "401":
+          description: "جلسة موظف مطلوبة"
         "403":
           description: "لا صلاحية قراءة المؤشرات"
         "404":
           description: "غير موجود أو انتهت صلاحيته"
+        "405":
+          description: "قراءة فقط"
+        "503":
+          description: "التدقيق أو القياس غير متاح"
   "/admin/metrics":
     get:
       tags:
@@ -4199,5 +4215,5 @@ components:
     BookingRequestCancel: {"type":"object","required":["expectedRevision"],"additionalProperties":false,"properties":{"expectedRevision":{"type":"integer","minimum":1}}}
     BookingRequestMessage: {"type":"object","required":["id","direction","at","subject","text","language"],"additionalProperties":false,"properties":{"id":{"type":"string"},"direction":{"enum":["sent","received"]},"at":{"type":"string","format":"date-time"},"subject":{"type":["string","null"],"maxLength":300},"text":{"type":"string","maxLength":24000},"language":{"type":["string","null"]}}}
     BookingRequestMessages: {"type":"object","required":["requestId","items"],"additionalProperties":false,"properties":{"requestId":{"type":"string"},"items":{"type":"array","items":{"$ref":"#/components/schemas/BookingRequestMessage"}}}}
-    GenerationAudit: {"type":"object","required":["itineraryId","revision","expiresAt","sourceRegistry","daylight","scheduleGate","sourceReadiness","routeReadiness","entranceRoute","availabilityConfirmed"],"additionalProperties":false,"properties":{"itineraryId":{"type":"string"},"revision":{"type":"integer","minimum":1},"expiresAt":{"type":"string","format":"date-time"},"sourceRegistry":{"type":"object","required":["status","registered","consulted"],"additionalProperties":false,"properties":{"status":{"enum":["configured","not_configured","destination_not_configured","configuration_invalid"]},"registered":{"anyOf":[{"type":"integer","minimum":0},{"type":"null"}]},"consulted":{"anyOf":[{"type":"integer","minimum":0},{"type":"null"}]}}},"daylight":{"type":"integer","minimum":0},"scheduleGate":{"type":"object","required":["reviewed","issues","travelerSupplied"],"additionalProperties":false,"properties":{"reviewed":{"type":"integer","minimum":0},"issues":{"type":"integer","minimum":0},"travelerSupplied":{"type":"integer","minimum":0}}},"sourceReadiness":{"anyOf":[{"type":"object","required":["total","scoped","corroborated"],"additionalProperties":false,"properties":{"total":{"type":"integer","minimum":0},"scoped":{"type":"integer","minimum":0},"corroborated":{"type":"integer","minimum":0}}},{"type":"null"}]},"routeReadiness":{"anyOf":[{"type":"object","required":["reviewed","scheduled"],"additionalProperties":false,"properties":{"reviewed":{"type":"integer","minimum":0},"scheduled":{"type":"integer","minimum":0}}},{"type":"null"}]},"entranceRoute":{"anyOf":[{"type":"object","required":["matched","total"],"additionalProperties":false,"properties":{"matched":{"type":"integer","minimum":0},"total":{"type":"integer","minimum":0}}},{"type":"null"}]},"availabilityConfirmed":{"const":false}}}
+    GenerationAudit: {"type":"object","required":["itineraryId","revision","expiresAt","sourceRegistry","daylight","scheduleGate","sourceReadiness","routeReadiness","entranceRoute","availabilityConfirmed"],"additionalProperties":false,"properties":{"itineraryId":{"type":"string"},"revision":{"type":"integer","minimum":1},"expiresAt":{"type":"string","format":"date-time"},"sourceRegistry":{"anyOf":[{"type":"object","required":["status","registered","consulted"],"additionalProperties":false,"properties":{"status":{"enum":["configured","not_configured","destination_not_configured","configuration_invalid"]},"registered":{"anyOf":[{"type":"integer","minimum":0},{"type":"null"}]},"consulted":{"anyOf":[{"type":"integer","minimum":0},{"type":"null"}]}}},{"type":"null"}]},"daylight":{"type":"integer","minimum":0},"scheduleGate":{"type":"object","required":["reviewed","issues","travelerSupplied"],"additionalProperties":false,"properties":{"reviewed":{"type":"integer","minimum":0},"issues":{"type":"integer","minimum":0},"travelerSupplied":{"type":"integer","minimum":0}}},"sourceReadiness":{"anyOf":[{"type":"object","required":["total","scoped","corroborated"],"additionalProperties":false,"properties":{"total":{"type":"integer","minimum":0},"scoped":{"type":"integer","minimum":0},"corroborated":{"type":"integer","minimum":0}}},{"type":"null"}]},"routeReadiness":{"anyOf":[{"type":"object","required":["reviewed","scheduled"],"additionalProperties":false,"properties":{"reviewed":{"type":"integer","minimum":0},"scheduled":{"type":"integer","minimum":0}}},{"type":"null"}]},"entranceRoute":{"anyOf":[{"type":"object","required":["matched","total"],"additionalProperties":false,"properties":{"matched":{"type":"integer","minimum":0},"total":{"type":"integer","minimum":0}}},{"type":"null"}]},"availabilityConfirmed":{"const":false}}}
     GenerationQuality: {"type":"object","required":["range","generatedAt","drafts","routeReviewed","approved","approvalBlocked","activities","sourceRegistry"],"additionalProperties":false,"properties":{"range":{"enum":["1d","7d","30d"]},"generatedAt":{"type":"string","format":"date-time"},"drafts":{"type":"integer","minimum":0},"routeReviewed":{"type":"integer","minimum":0},"approved":{"type":"integer","minimum":0},"approvalBlocked":{"type":"integer","minimum":0},"activities":{"type":"object","required":["scheduled","sourceScoped","corroborated","daylight"],"additionalProperties":false,"properties":{"scheduled":{"type":"integer","minimum":0},"sourceScoped":{"type":"integer","minimum":0},"corroborated":{"type":"integer","minimum":0},"daylight":{"type":"integer","minimum":0}}},"sourceRegistry":{"type":"object","required":["configured","notConfigured","invalid"],"additionalProperties":false,"properties":{"configured":{"type":"integer","minimum":0},"notConfigured":{"type":"integer","minimum":0},"invalid":{"type":"integer","minimum":0}}}}}
