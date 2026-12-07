@@ -120,3 +120,37 @@ test('new citation is read even when the repaired candidate is tentative and not
  assert.equal(result.activities[0].status,'tentative_review_window');assert.deepEqual(f.calls,['discovery','review','primary','review','targeted']);
  assert.equal(journeySummary(f.state).sourceRequests,2);assert.equal(journeySummary(f.state).criticalInspection.unattemptedTargets,0);
 });
+
+test('resume local extraction and orchestration from checkpoints without replaying completed provider calls',async()=>{
+ const original=fixture();const expected=await runJourney(original.state,original);
+ const cases=[
+  ['extract_local',null,['review','sources:8','supplement','review','sources:4']],
+  ['review_primary','provider:primary_review',['sources:8','supplement','review','sources:4']],
+  ['discover_supplement','provider:supplement_discovery',['review','sources:4']],
+  ['review_supplement','provider:supplement_review',['sources:4']],
+  ['reconcile_final',null,[]]
+ ];
+ for(const [stage,child,calls] of cases){
+  const snapshot=original.snapshots.find(x=>x.stages[stage]?.status==='started'&&(!child||x.stages[child]?.status==='completed'));
+  assert.ok(snapshot,stage);
+  const resumed=fixture();
+  assert.deepEqual(await runJourney(structuredClone(snapshot),resumed),expected,stage);
+  assert.deepEqual(resumed.calls,calls,stage);
+ }
+});
+test('interrupted orchestrator with a child not yet started can start that child exactly once',async()=>{
+ const original=fixture();await runJourney(original.state,original);
+ const snapshot=original.snapshots.find(x=>x.stages.review_primary?.status==='started'&&!x.stages['provider:primary_review']);
+ assert.ok(snapshot);
+ const resumed=fixture();await runJourney(structuredClone(snapshot),resumed);
+ assert.deepEqual(resumed.calls,['review','sources:8','supplement','review','sources:4']);
+});
+test('interrupted external child or source inspection remains blocked with no additional network work',async()=>{
+ const original=fixture();await runJourney(original.state,original);
+ for(const name of ['provider:primary_review','provider:supplement_discovery','provider:supplement_review','inspect_primary','inspect_supplement']){
+  const snapshot=original.snapshots.find(x=>x.stages[name]?.status==='started');
+  assert.ok(snapshot,name);
+  const resumed=fixture();await assert.rejects(runJourney(structuredClone(snapshot),resumed),{code:'STAGE_REQUIRES_REVIEW'});
+  assert.deepEqual(resumed.calls,[],name);
+ }
+});

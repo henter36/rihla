@@ -2834,6 +2834,35 @@
         }
       ],
       "gap": "دون حماية فروع، قد يتقدم main بين الفحص واستدعاء الدمج؛ واجهة الدمج لا تقبل شرطًا على قاعدة main."
+    },
+    {
+      "id": "research.journey-checkpoint-replay",
+      "area": "البحث والتخطيط",
+      "rule": "استئناف سجل رحلة البحث يعيد استخدام المراحل المكتملة، ويعيد حساب المرحلة المحلية المتوقفة أو المنسق ذي الاستدعاء الخارجي الفرعي المسجل مستقلًا إذا لم يبدأ الفرعي أو اكتملت نتيجته. لا يعيد مرحلة خارجية بدأت ولم تثبت نتيجتها أو مرحلة فاشلة تلقائيًا. لا يوسم خطأ حفظ نتيجة مكتملة كفشل مزود.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#320"
+      },
+      "evidence": [
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "const LOCAL_STAGES=new Set"
+        },
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "const CHILD_PROVIDER=new Map"
+        },
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "old.status!=='started'||!replayableStage(name,state.stages)"
+        },
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "await persist();return value;"
+        }
+      ],
+      "gap": "الاستئناف من سجل محفوظ موجود في محرك البحث وCLI؛ ربط سجل دائم معزول للمالك ونتيجة المسودة وواجهة قبول سريع لا يزال مطلوبًا. لا إعادة تشغيل حي."
     }
   ]
 }
