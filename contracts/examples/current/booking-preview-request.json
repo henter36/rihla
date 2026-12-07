@@ -1,0 +1,14 @@
+{
+  "baseRevision": 1,
+  "provider": "Test Travel",
+  "reference": "ABC123",
+  "serviceRef": "train-1",
+  "serviceType": "train",
+  "status": "confirmed",
+  "sourceRef": "synthetic-message-1",
+  "dayId": "d1",
+  "title": "قطار اصطناعي",
+  "place": "Synthetic station",
+  "start": 1020,
+  "duration": 60
+}
