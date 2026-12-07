@@ -81,3 +81,96 @@ test('replacement retimes a reachable published candidate and previews the offer
   assert.deepEqual(g.read(id).trip,draft.trip);assert.equal(store.list().length,0);
  }finally{store.close()}
 });
+
+test('focused replacement automatically fills an empty reviewed list, coalesces repeated requests, and preserves the trip',async()=>{
+ const store=openStore(':memory:');let calls=0;
+ const context={destination:raw.destination,hosts:new Set(['example.org']),inspection:{pages:[]}};
+ const existing=[records[0],...records.slice(2)];
+ const fresh=card('replacement-1','New nature garden');
+ try{
+  const g=createItineraryGeneration({store,clock:()=>now,researcher:async()=>({activities:existing,preview:{trip:{days:[]}},verificationContext:context}),focusedResearch:async({target})=>{
+   calls++;
+   assert.equal(target.input.startDate,date);
+   assert.ok(!JSON.stringify(target).includes('Fixed venue'));
+   return {status:'focused_replacement_reviewed',records:[fresh,{...card('replacement-2','Unverified event'),status:'pending',issues:['DATE_SPECIFIC_WINDOW_REQUIRED']}],verificationContext:context};
+  }});
+  const draft=await g.generate(raw),[first,second]=await Promise.all([g.editPreview(id,list),g.editPreview(id,list)]);
+  assert.equal(calls,1);
+  assert.deepEqual(first.options.map(o=>o.candidateId),['replacement-1']);
+  assert.deepEqual(second.options,first.options);
+  assert.equal((await g.editPreview(id,list)).options[0].candidateId,'replacement-1');
+  assert.equal(calls,1);
+  const preview=g.editPreview(id,{...list,kind:'replace',candidateId:'replacement-1'});
+  assert.equal(preview.canApprove,false);
+  assert.deepEqual(g.read(id).trip,draft.trip);
+  assert.equal(store.list().length,0);
+  assert.deepEqual(preview.proposal.next.days[0].activities.find(a=>a.fixed),draft.trip.days[0].activities.find(a=>a.fixed));
+ }finally{store.close()}
+});
+test('empty focused discovery is not retried for the same gap in the same draft',async()=>{
+ const store=openStore(':memory:');let calls=0;
+ const context={destination:raw.destination,hosts:new Set(['example.org']),inspection:{pages:[]}};
+ try{
+  const g=createItineraryGeneration({store,clock:()=>now,researcher:async()=>({activities:[records[0]],preview:{trip:{days:[]}},verificationContext:context}),focusedResearch:async()=>{
+   calls++;return {status:'focused_replacement_unavailable',records:[]};
+  }});
+  await g.generate(raw);
+  assert.equal((await g.editPreview(id,list)).options.length,0);
+  assert.equal((await g.editPreview(id,list)).options.length,0);
+  assert.equal(calls,1);
+ }finally{store.close()}
+});
+
+test('when the existing replacement has a route conflict, search the gap and compare the new candidate with the same route reader',async()=>{
+ const store=openStore(':memory:'),keys=[];
+ const context={destination:raw.destination,hosts:new Set(['example.org']),inspection:{pages:[]}};
+ let searches=0;
+ const published=(c,latitude)=>({...c,identity:{activityId:c.id,venueName:c.place,locationStatus:'published_point_review_required',issues:[],venueObservations:[{name:c.place,pointKind:'published_location_not_verified_entrance',point:{latitude,longitude:2.82},sources:[{url:'https://example.org/'+c.id}]}]}});
+ const far=published(records[1],41.98),near=published(card('replacement-1','Nearby nature garden'),42);
+ try{
+  const g=createItineraryGeneration({store,clock:()=>now,researcher:async()=>({activities:[records[0],far],preview:{trip:{days:[]}},verificationContext:context}),focusedResearch:async()=>{
+   searches++;
+   return {status:'focused_replacement_reviewed',records:[near],verificationContext:context};
+  },route:async x=>{
+   keys.push(JSON.stringify(x));
+   const blocked=x.originPoint?.latitude===41.98||x.destinationPoint?.latitude===41.98;
+   return {status:'provider_response',source:'Google Maps',durationMinutes:blocked?1200:5};
+  }});
+  const draft=await g.generate(raw),s=g.template(id);delete s.canApprove;
+  for(const day of s.days){
+   for(const stop of day.stops){stop.placeId=stop.label.replaceAll(' ','-');stop.confirmed=true;}
+  }
+  assert.equal((await g.review(id,s)).canApprove,true);
+  keys.length=0;
+  const result=await g.editPreview(id,list);
+  assert.equal(searches,1);
+  assert.equal(result.options[0].candidateId,'replacement-1');
+  assert.equal(result.options[0].routeCheck.status,'day_route_estimate_fits');
+  assert.equal(result.routeRequests,keys.length);
+  assert.equal(new Set(keys).size,keys.length);
+  assert.ok(result.routeRequests<=24);
+  assert.equal(result.saved,false);
+  assert.deepEqual(g.read(id).trip,draft.trip);
+  assert.equal(store.list().length,0);
+ }finally{store.close()}
+});
+
+test('focused discovery can offer a reviewed fixed session at its exact time and protect it after explicit edit acceptance',async()=>{
+ const store=openStore(':memory:');
+ const context={destination:raw.destination,hosts:new Set(['example.org']),inspection:{pages:[]}};
+ const session={...card('replacement-1','Local workshop',{start:'12:00',end:'12:45'}),planningWindowBasis:'fixed_session'};
+ try{
+  const g=createItineraryGeneration({store,clock:()=>now,researcher:async()=>({activities:[records[0]],preview:{trip:{days:[]}},verificationContext:context}),focusedResearch:async()=>({status:'focused_replacement_reviewed',records:[session],verificationContext:context})});
+  const draft=await g.generate(raw),options=await g.editPreview(id,list);
+  assert.deepEqual(options.options.map(o=>[o.candidateId,o.start,o.duration]),[['replacement-1',720,45]]);
+  const preview=g.editPreview(id,{...list,kind:'replace',candidateId:'replacement-1'});
+  assert.equal(preview.canApprove,false);
+  assert.equal(preview.proposal.next.days[0].activities.find(a=>a.id==='replacement-1').fixed,true);
+  assert.deepEqual(g.read(id).trip,draft.trip);
+  const accepted=g.editAccept(id,{editId:preview.editId,baseRevision:1});
+  assert.equal(accepted.routeReviewAvailable,true);
+  assert.equal(accepted.trip.days[0].activities.find(a=>a.id==='replacement-1').fixed,true);
+  assert.deepEqual(accepted.trip.days[0].activities.find(a=>a.id==='user-fixed-1'),draft.trip.days[0].activities.find(a=>a.id==='user-fixed-1'));
+  assert.equal(store.list().length,0);
+ }finally{store.close()}
+});

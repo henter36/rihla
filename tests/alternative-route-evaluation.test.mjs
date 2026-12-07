@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {evaluateReplacementRoutes,reviewReplacementCandidates} from '../server/alternative-route-evaluation.mjs';
+import {replacementOptions,retimeReplacement} from '../server/activity-replacement.mjs';
 const date='2027-01-02';
 const a=(id,start,extra={})=>({id,title:id,place:id,start,duration:30,...extra});
 const day={id:'d',date,zone:'Europe/Madrid',mode:'walk',start:540,end:1100,startPlace:'Base',endPlace:'Base',activities:[a('A',600),a('old',720),a('B',900,{fixed:true})]};
@@ -160,4 +161,28 @@ test('missing timetable cannot rescue a route and car availability is not invent
  const o=option('close');o.proposal.next.days[0].mode='car';calls.length=0;
  const car=await run({input:{trip:t,options:[o]},route:async x=>{calls.push(x);return {status:'provider_response',source:'Google Maps',durationMinutes:x.originPlaceId==='A'&&x.destinationPlaceId==='close'?120:10}},settings:{clock,compareModes:true}});
  assert.equal(car.options[0].status,'local_route_conflict');assert.ok(calls.every(x=>x.mode==='car'));
+});
+
+test('reviewed fixed-session alternative fits only its exact window; no retiming or invented fixed status',async()=>{
+ const session={...records[0],id:'session',name:'Workshop',place:'Workshop venue',planningWindowBasis:'fixed_session',planningVisitMinutes:30,planningWindows:{[date]:{start:'12:15',end:'12:45'}}};
+ const badDuration={...session,id:'bad-duration',name:'Wrong duration',planningVisitMinutes:20};
+ const overlap={...session,id:'overlap',name:'Overlapping session',planningWindows:{[date]:{start:'14:45',end:'15:15'}}};
+ const recordsForDay=[session,badDuration,overlap];
+ const prepared=replacementOptions(trip,'old',recordsForDay,undefined,{now:Date.parse('2027-01-01T00:00:00Z'),fixedCandidateIds:['session'],includeAll:true,allPlacements:true});
+ assert.deepEqual(prepared.options.map(o=>o.candidateId),['session']);
+ const chosen=prepared.options[0],activity=chosen.proposal.next.days[0].activities.find(a=>a.id==='session');
+ assert.deepEqual([activity.start,activity.duration,activity.fixed],[735,30,true]);
+ assert.equal(retimeReplacement(chosen,736,recordsForDay),null);
+ assert.deepEqual(chosen.proposal.next.days[0].activities.find(a=>a.id==='B'),trip.days[0].activities[2]);
+ const endpoints=new Map(selection);endpoints.set('session',{label:session.place,placeId:'session',confirmed:true});
+ const calls=[],args={trip,dayId:'d',removedActivityId:'old',options:[chosen],records:recordsForDay,selection:endpoints};
+ const reviewed=await evaluateReplacementRoutes(args,{route:provider(calls)});
+ assert.equal(reviewed.options[0].status,'day_route_estimate_fits');
+ assert.equal(reviewed.canApprove,false);
+ const conflict=await evaluateReplacementRoutes(args,{route:provider([],{'A>session':200})});
+ assert.equal(conflict.options[0].status,'local_route_conflict');
+ const forged=structuredClone(chosen);forged.proposal.next.days[0].activities.find(a=>a.id==='session').fixed=false;
+ const wrong=await evaluateReplacementRoutes({...args,options:[forged]},{route:provider([])});
+ assert.equal(wrong.options[0].reason,'VISIT_EVIDENCE_REQUIRED');
+ assert.equal(trip.days[0].activities[1].id,'old');
 });
