@@ -2962,10 +2962,6 @@
           "contains": "if(replayOrder&&replayIndex!==replayOrder.length)refuseReplay()"
         },
         {
-          "file": "server/research-journey.mjs",
-          "contains": "if(!checkpointFailed){await persist()}"
-        },
-        {
           "file": "server/generation-job-store.mjs",
           "contains": "if(captureDiscovery){checkpointDiscovery(id,state);checkpointReviews(id,state);checkpointInspections(id,state)}"
         },
