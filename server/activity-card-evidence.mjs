@@ -124,7 +124,7 @@ export function collectActivityCardEvidence(trip,records){
   const found=index.get(r?.id);
   return found&&found.a.title===r.name&&found.a.place===r.place;
  });
- return pruneActivityCardEvidence(trip,scheduled.flatMap(r=>Array.isArray(r.cardEvidence)?r.cardEvidence.slice(0,100).filter(row=>row?.activityId===r.id&&row.title===r.name&&row.place===r.place&&(row.date===null||row.date===index.get(r.id).date)):[]));
+ return pruneActivityCardEvidence(trip,scheduled.flatMap(r=>Array.isArray(r.cardEvidence)?r.cardEvidence.filter(row=>row?.activityId===r.id&&row.title===r.name&&row.place===r.place&&(row.date===null||row.date===index.get(r.id).date)).slice(0,100):[]));
 }
 function sourceId(tripId,row){
  return 'source:'+createHash('sha256').update(JSON.stringify([tripId,row.activityId,row.date,row.field,row.value,row.url,row.retrievedAt,row.sha256])).digest('hex');
