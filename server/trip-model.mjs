@@ -129,25 +129,33 @@ export function projectTrip(raw,options={}){
 export function projectGenerationTrip(trip,evidenceRecords){
  return project(trip,{research:true,evidenceRecords});
 }
-function project(raw,{research=false,evidenceRecords=[],reviewedBookingPolicies=[],routeObservations=[],walkBudgetKm=null,now=Date.now()}={}){
- const r=readTripRecord(raw),t=r.trip,bookings=new Map(),sources=new Map(),candidates=[],selectedModes=new Map((r.transportChoices??[]).map(c=>[c.transitionId,c.mode]));
- if(!Array.isArray(evidenceRecords))throw fail('TRIP_EVIDENCE_INVALID');
- const history=t.bookingHistory??[],latestBookings=new Map(history.map(h=>[h.bookingKey,h]));
- const evidence=new Map();
+function sourceRefs(t,e,sources){
+ const refs=[];
+ for(const f of (Array.isArray(e.fields)?e.fields:[]).slice(0,100)){
+  if(!obj(f)||!str(f.url,2000)||!str(f.field,100))continue;
+  let u;try{u=new URL(f.url)}catch{continue}
+  if(u.protocol!=='https:'||u.username||u.password)continue;
+  const id=stable('source',t.id,e.id,f.url,f.field,f.value??null,f.sha256??null,f.page??null);
+  if(!sources.has(id))sources.set(id,{id,activityId:e.id,url:f.url,field:f.field,value:f.value??null,retrievedAt:typeof f.retrievedAt==='string'?f.retrievedAt:null,sourcePeriodYear:f.sourcePeriodYear??null,status:'source_observation_unconfirmed',authority:'not_established'});
+  if(!refs.includes(id))refs.push(id);
+ }
+ return refs;
+}
+function projectEvidence(t,evidenceRecords){
+ const evidence=new Map(),sources=new Map(),candidates=[];
  for(const e of evidenceRecords){
   if(!obj(e)||!str(e.id)||evidence.has(e.id)||!str(e.name)||!str(e.place))throw fail('TRIP_EVIDENCE_INVALID');
-  const refs=[];
-  for(const f of (Array.isArray(e.fields)?e.fields:[]).slice(0,100)){
-   if(!obj(f)||!str(f.url,2000)||!str(f.field,100))continue;
-   let u;try{u=new URL(f.url)}catch{continue}
-   if(u.protocol!=='https:'||u.username||u.password)continue;
-   const id=stable('source',t.id,e.id,f.url,f.field,f.value??null,f.sha256??null,f.page??null);
-   if(!sources.has(id))sources.set(id,{id,activityId:e.id,url:f.url,field:f.field,value:f.value??null,retrievedAt:typeof f.retrievedAt==='string'?f.retrievedAt:null,sourcePeriodYear:f.sourcePeriodYear??null,status:'source_observation_unconfirmed',authority:'not_established'});
-   if(!refs.includes(id))refs.push(id);
-  }
+  const refs=sourceRefs(t,e,sources);
   evidence.set(e.id,{name:e.name,place:e.place,refs});
   candidates.push({id:stable('candidate',t.id,e.id),activityId:e.id,name:e.name,place:e.place,status:e.status==='tentative_review_window'?'tentative_review_window':'pending',sourceIds:refs,availabilityConfirmed:false});
  }
+ return {evidence,sources,candidates};
+}
+function project(raw,{research=false,evidenceRecords=[],reviewedBookingPolicies=[],routeObservations=[],walkBudgetKm=null,now=Date.now()}={}){
+ const r=readTripRecord(raw),t=r.trip,bookings=new Map(),selectedModes=new Map((r.transportChoices??[]).map(c=>[c.transitionId,c.mode]));
+ if(!Array.isArray(evidenceRecords))throw fail('TRIP_EVIDENCE_INVALID');
+ const history=t.bookingHistory??[],latestBookings=new Map(history.map(h=>[h.bookingKey,h]));
+ const {evidence,sources,candidates}=projectEvidence(t,evidenceRecords);
  const days=t.days.map(d=>{
   const items=[];let previous={id:'$start',place:d.startPlace,finish:d.start};const resume=d.activeResume,anchor=resume?.afterActivityId===null?'$start':resume?stable('activity',t.id,resume.afterActivityId):null;let past=!!resume&&anchor!=='$start';
   function transition(next){
