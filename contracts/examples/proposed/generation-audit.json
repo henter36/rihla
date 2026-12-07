@@ -1,0 +1,30 @@
+{
+  "itineraryId": "7c1e2f9a-3b4d-4e5f-8a6b-1c2d3e4f5a6b",
+  "revision": 4,
+  "expiresAt": "2026-12-07T09:00:00.000Z",
+  "sourceRegistry": {
+    "status": "configured",
+    "registered": 12,
+    "consulted": 7
+  },
+  "daylight": 1,
+  "scheduleGate": {
+    "reviewed": 6,
+    "issues": 1,
+    "travelerSupplied": 2
+  },
+  "sourceReadiness": {
+    "total": 7,
+    "scoped": 5,
+    "corroborated": 1
+  },
+  "routeReadiness": {
+    "reviewed": 5,
+    "scheduled": 9
+  },
+  "entranceRoute": {
+    "matched": 1,
+    "total": 1
+  },
+  "availabilityConfirmed": false
+}

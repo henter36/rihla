@@ -59,3 +59,36 @@ test('console markup: RTL Arabic, no inline script or style, CSP-friendly', () =
   const js = readFileSync(new URL('../admin/console.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(js, /innerHTML|localStorage|sessionStorage|eval\(/);
 });
+
+test('trip-draft quality lives in the admin console, not the traveler app (#300)', async () => {
+  const {qualityCards, auditRows, validItineraryId} = await import('../admin/console-model.mjs');
+  const {assertSchema} = await import('./contract-response-check.mjs');
+  const ex = n => JSON.parse(readFileSync(new URL(`../contracts/examples/proposed/${n}.json`, import.meta.url), 'utf8'));
+  const quality = ex('generation-quality'), audit = ex('generation-audit');
+  assertSchema('GenerationQuality', quality);
+  assertSchema('GenerationAudit', audit);
+  assertSchema('GenerationAudit', {...audit, routeReadiness: null, entranceRoute: null, sourceReadiness: null});
+  assert.deepEqual(qualityCards(quality).map(c => [c.label, c.value, c.sub]), [
+    ['مسودات رحلات جديدة', '48', null],
+    ['مسودات رُوجعت مساراتها', '65%', '31 من 48'],
+    ['اعتماد منعه تدقيق الجدول', '5', 'من 27 محاولة اعتماد'],
+    ['أنشطة لها مصدر مسجّل', '59%', '171 من 290'],
+    ['جلسات تصريح منظمها مؤيَّد', '24', null],
+    ['زيارات بتقدير ضوء النهار', '19', null],
+    ['وجهات بسجل مصادر مهيأ', '63%', 'ملف سجل غير صالح: 1'],
+  ]);
+  assert.deepEqual(qualityCards(null), []);
+  const rows = auditRows(audit);
+  assert.equal(rows.find(r => r.label === 'تدقيق الجدول').warn, true);
+  assert.equal(rows.find(r => r.label === 'محطات رُوجعت انتقالاتها').value, '5 من 9');
+  assert.equal(auditRows({...audit, routeReadiness: null}).find(r => r.label === 'محطات رُوجعت انتقالاتها').value, 'لم تُراجع للنسخة الحالية');
+  assert.equal(rows.at(-1).value, 'غير مؤكدة (لا يثبتها أي تدقيق هنا)');
+  assert.equal(validItineraryId(audit.itineraryId), true);
+  assert.equal(validItineraryId('../../admin/metrics'), false);
+  const js = readFileSync(new URL('../admin/console.mjs', import.meta.url), 'utf8');
+  assert.match(js, /admin\\\/itineraries\\\/\[0-9a-f-\]\{36\}\\\/audit/, 'only a UUID-shaped audit path is allowed');
+  // The traveler app never reads these.
+  for (const f of ['mobile/ui/AppShell.js', 'mobile/ui/new-trip-model.cjs', 'mobile/ui/edit-model.cjs']) {
+    assert.doesNotMatch(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /generation-quality|\/audit\b|sourceReadiness|scheduleGate/);
+  }
+});

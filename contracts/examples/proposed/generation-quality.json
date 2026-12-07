@@ -1,0 +1,19 @@
+{
+  "range": "7d",
+  "generatedAt": "2026-12-07T04:00:00.000Z",
+  "drafts": 48,
+  "routeReviewed": 31,
+  "approved": 22,
+  "approvalBlocked": 5,
+  "activities": {
+    "scheduled": 290,
+    "sourceScoped": 171,
+    "corroborated": 24,
+    "daylight": 19
+  },
+  "sourceRegistry": {
+    "configured": 30,
+    "notConfigured": 17,
+    "invalid": 1
+  }
+}

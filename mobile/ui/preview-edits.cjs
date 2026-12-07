@@ -228,6 +228,12 @@ function wrapDraft(model, input, now = new Date()) {
 // then edit-accept. Shapes follow ItineraryEditResult; the content is sample data.
 const POOL = [['متحف الآثار', 'متحف إسطنبول للآثار'], ['قصر توبكابي', 'قصر توبكابي'], ['المسجد الأزرق', 'السلطان أحمد'], ['برج غلطة', 'غلطة'], ['سوق التوابل', 'إمينونو']];
 const EDIT_NOTE = 'معاينة: بدائل من قائمة تجريبية؛ الأوقات والتوفر غير مؤكدة.';
+// Preview of the whole-day route check (#279): one fits, one does not, one unchecked.
+const ROUTE_CHECKS = [
+  {status: 'day_route_estimate_fits', reason: null, routeDeltaMinutes: 6, dayTravelDeltaMinutes: 8},
+  {status: 'day_route_conflict', reason: 'DAY_ROUTE_ARRIVAL_CONFLICT', routeDeltaMinutes: 25, dayTravelDeltaMinutes: null},
+  {status: 'conditional', reason: 'ROUTE_ESTIMATE_UNAVAILABLE', routeDeltaMinutes: null, dayTravelDeltaMinutes: null},
+];
 function poolFor(model, start, duration) {
   const used = new Set(model.days.flatMap(d => d.items.filter(isStop).map(i => i.title)));
   return POOL.filter(([name]) => !used.has(name)).slice(0, 3).map(([name, place], k) => ({kind: 'insert', fromDayId: null, fromDate: null, candidateId: `pool-${k}-${name.length}`, name, place,
@@ -256,7 +262,7 @@ function draftEdit(draft, body) {
     if (!found) throw fail(404, 'EDIT_ACTIVITY_NOT_FOUND', 'غير موجود');
     const {day, item} = found, replaced = {activityId: item.activityId, title: item.title, start: item.start, duration: item.duration};
     const options = poolFor(model, item.start, item.duration);
-    if (body.kind === 'replacement-options') return {result: {status: 'replacement_options', ...base, dayId: day.id, replaced, options, routeRequests: 0, note: EDIT_NOTE}};
+    if (body.kind === 'replacement-options') return {result: {status: 'replacement_options', ...base, dayId: day.id, replaced, options: options.map((o, k) => ({...o, routeCheck: ROUTE_CHECKS[k]})), routeRequests: 4, note: EDIT_NOTE}};
     const c = options.find(o => o.candidateId === body.candidateId);
     if (!c) throw fail(409, 'EDIT_REPLACEMENT_UNAVAILABLE', 'البديل لم يعد متاحًا');
     const next = insert(apply(model, preview(model, {kind: 'remove', baseRevision: model.revision, activityId: item.activityId}).change), day.id, c);
