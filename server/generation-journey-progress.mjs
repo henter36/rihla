@@ -1,5 +1,6 @@
 // Durable progress must not serialize provider results or source page bodies.
 // Progress alone is not a replayable journey state; external results must be supplied separately.
+import {journeyPolicyFingerprint} from './generation-journey-policy.mjs';
 const PROVIDERS=new Set(['provider:discovery','provider:primary_review','provider:supplement_discovery','provider:supplement_review','provider:critical_review']);
 const STAGES=new Set([...PROVIDERS,'extract_local','review_primary','inspect_primary','reconcile_primary','discover_supplement','review_supplement','inspect_supplement','reconcile_final','reconcile_targeted_review','inspect_critical','reconcile_critical']);
 const EXTERNAL=new Set([...PROVIDERS,'inspect_primary','inspect_supplement','inspect_critical']);
@@ -15,7 +16,7 @@ function stageEntry(name,step){
 export function projectJourneyProgress(state){
  if(state?.version!==1||!STATES.has(state.status)||!stamp(state.createdAt)||!state.stages||Array.isArray(state.stages)||typeof state.stages!=='object'){throw fail()}
  const stages=Object.entries(state.stages).map(([name,step])=>stageEntry(name,step));
- return {version:1,createdAt:state.createdAt,status:state.status,stages};
+ return {version:1,createdAt:state.createdAt,status:state.status,stages,...(state.hosts===undefined?{}:{sourcePolicyFingerprint:journeyPolicyFingerprint(state)})};
 }
 const needsReview=()=>Object.assign(Error('STAGE_REQUIRES_REVIEW'),{code:'STAGE_REQUIRES_REVIEW'});
 function checkpointKind(name,value){
@@ -50,7 +51,7 @@ export function restoreJourneyProgress(progress,results){
 }
 export function validateJourneyProgressAdvance(previous,next){
  if(!previous)return;
- if(previous.createdAt!==next.createdAt||previous.status==='completed'||previous.status==='blocked'){throw fail()}
+ if(previous.createdAt!==next.createdAt||previous.status==='completed'||previous.status==='blocked'||previous.sourcePolicyFingerprint!==next.sourcePolicyFingerprint){throw fail()}
  const byName=new Map(next.stages.map(s=>[s.name,s]));
  for(const prior of previous.stages){
   const step=byName.get(prior.name);

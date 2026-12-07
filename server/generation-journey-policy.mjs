@@ -1,0 +1,14 @@
+// Bind replay to the policy actually used before the first external call.
+// Only a digest is durable; no destination, host list or registry body is copied.
+import {createHash} from 'node:crypto';
+import {validateSourceRegistry} from './research-source-coverage.mjs';
+const fail=()=>Object.assign(Error('STAGE_REQUIRES_REVIEW'),{code:'STAGE_REQUIRES_REVIEW'});
+export function journeyPolicyFingerprint({input,hosts,sourceRegistry}={}){
+ if(typeof input?.destination!=='string'||!input.destination.trim()||!Array.isArray(hosts)||!hosts.length||hosts.length>30||hosts.some(h=>typeof h!=='string'||!/^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(h)))throw fail();
+ const allowed=[...new Set(hosts.map(h=>h.toLowerCase()))].sort();
+ const registry=sourceRegistry==null?null:validateSourceRegistry(sourceRegistry,input.destination);
+ return createHash('sha256').update(JSON.stringify({version:1,destination:input.destination,hosts:allowed,registry})).digest('hex');
+}
+export function assertJourneyPolicy(progress,context){
+ if(!progress||progress.sourcePolicyFingerprint!==journeyPolicyFingerprint(context))throw fail();
+}

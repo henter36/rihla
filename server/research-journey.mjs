@@ -1,4 +1,5 @@
 import {restoreJourneyProgress} from './generation-journey-progress.mjs';
+import {assertJourneyPolicy} from './generation-journey-policy.mjs';
 import {discoveryBrief} from './research-discovery-brief.mjs';
 import {criticalFieldDiagnostics,criticalInspectionTargets} from './research-critical-fields.mjs';
 import {criticalReviewTargets,applyCriticalReview} from './research-critical-review.mjs';
@@ -29,6 +30,14 @@ export function restoreProjectedJourneyState(input,hosts,progress,results){
  const restored=restoreJourneyProgress(progress,results);
  const state={...newJourneyState(input,hosts,restored.createdAt),...restored};
  reconstructedJourneys.add(state);
+ return state;
+}
+// Strict entry point for a future owner-scoped recovery worker. Old journals
+// without a fingerprint, or any changed source policy, cannot authorize replay.
+export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progress,results){
+ assertJourneyPolicy(progress,{input,hosts,sourceRegistry});
+ const state=restoreProjectedJourneyState(input,hosts,progress,results);
+ if(sourceRegistry!=null)state.sourceRegistry=validateSourceRegistry(sourceRegistry,input.destination);
  return state;
 }
 export function journeySummary(state){
