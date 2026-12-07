@@ -19,6 +19,7 @@ import PreferenceEditor from './screens/PreferenceEditor';
 import AddActivitySheet from './screens/AddActivitySheet';
 import LodgingFlow from './screens/LodgingFlow';
 import FixedOnTrip from './screens/FixedOnTrip';
+import BookingsScreen from './screens/BookingsScreen';
 import {BookingRequestBlock} from './BookingRequest';
 const {color:c}=require('./tokens.cjs');
 const nav=require('./nav-policy.cjs');
@@ -118,7 +119,8 @@ function mailLodgings(inbox){
 }
 // The program's «المبيت» card and day line; no button offline (changes need the server).
 function lodgingProps(model,dayId,open){
- return {lodging:lm.summary(model),lodgingLine:lm.dayLine(model,dayId),onLodging:open?()=>open({kind:'lodging'}):null,onAddFixed:open?()=>open({kind:'fixed',dayId}):null};
+ return {lodging:lm.summary(model),lodgingLine:lm.dayLine(model,dayId),onLodging:open?()=>open({kind:'lodging'}):null,onAddFixed:open?()=>open({kind:'fixed',dayId}):null,
+  bookings:(model.bookings??[]).length,onBookings:open?()=>open({kind:'bookings'}):null};
 }
 // A fixed appointment on a saved trip (#309) is recorded through booking-preview/accept (#307).
 function bookingChangeApi(source,tripId){
@@ -127,8 +129,9 @@ function bookingChangeApi(source,tripId){
   accept:body=>source.post(`/trips/${tripId}/booking-accept`,body),
  };
 }
-// Full-screen flows opened from the program's day (#308 lodging, #309 fixed appointment).
+// Full-screen flows opened from the program's day (#308 lodging, #309 fixed appointment, #310 bookings).
 function ProgramSheet({sheet,program,source,inbox,onDone,onCancel}){
+ if(sheet.kind==='bookings')return <BookingsScreen model={program.model} api={bookingChangeApi(source,program.tripId)} onDone={onDone} onCancel={onCancel}/>;
  if(sheet.kind==='fixed')return <FixedOnTrip model={program.model} dayId={sheet.dayId} api={bookingChangeApi(source,program.tripId)} onDone={onDone} onCancel={onCancel}/>;
  return <LodgingFlow model={program.model} locality={program.title} mailLodgings={mailLodgings(inbox)} api={lodgingApi(source,program.tripId)} onDone={onDone} onCancel={onCancel}/>;
 }
