@@ -62,12 +62,30 @@ function attachSavedPlaces(days,saved){
   }
  }
 }
-export function routeReviewTemplate(current,proposal,saved=[]){
+// Retain a mode only for the same adjacency and endpoint labels.
+function retainedModeChoices(current,choices){
+ const selected=new Map(choices.filter(c=>modes.includes(c.mode)).map(c=>[c.transitionId,c]));
+ const retained=new Map();
+ for(const day of projectTrip(current).days){
+  for(const edge of day.items.filter(i=>i.kind==='transition')){
+   const choice=selected.get(edge.id);
+   if(choice?.dayId===day.id)retained.set(edge.id,{from:edge.from,to:edge.to,mode:choice.mode});
+  }
+ }
+ return retained;
+}
+function legMode(edge,day,retained){
+ const previous=retained.get(edge.id);
+ if(previous?.from===edge.from&&previous?.to===edge.to)return previous.mode;
+ return modes.includes(day.mode)?day.mode:'walk';
+}
+export function routeReviewTemplate(current,proposal,saved=[],choices=[]){
  const {next,model,affected,fingerprint}=checked(current,proposal);
+ const retained=retainedModeChoices(current,choices);
  const days=model.days.filter(d=>affected.has(d.id)).map(d=>{
   const edges=d.items.filter(i=>i.kind==='transition');
   const stops=[{id:'$start',label:d.startPlace,placeId:'',confirmed:false},...d.items.filter(i=>i.kind==='activity'||i.kind==='booking').map(i=>({id:i.id,label:i.place,placeId:'',confirmed:false})),{id:'$end',label:d.endPlace,placeId:'',confirmed:false}];
-  return {dayId:d.id,date:d.date,zone:d.zone,stops,legs:edges.map(e=>({transitionId:e.id,from:e.fromItemId,to:e.toItemId,departure:e.earliestDeparture,deadline:e.arrivalDeadline,mode:modes.includes(d.mode)?d.mode:'walk'}))};
+  return {dayId:d.id,date:d.date,zone:d.zone,stops,legs:edges.map(e=>({transitionId:e.id,from:e.fromItemId,to:e.toItemId,departure:e.earliestDeparture,deadline:e.arrivalDeadline,mode:legMode(e,d,retained)}))};
  });
  attachSavedPlaces(days,saved);
  attachRequiredOvernightPlaces(current,days,saved);
@@ -123,14 +141,14 @@ function validateSelection(template,selection,now,tripDays){
  if(!all.length||all.length>ROUTE_REVIEW_LIMITS.transitions||all.filter(e=>e.fromId!==e.toId).length>ROUTE_REVIEW_LIMITS.requests){throw fail('ROUTE_REVIEW_BUDGET_EXCEEDED')}
  return {all,choices,confirmedPlaces,firstDeparture,compareBlockedMode:selection.compareBlockedMode===true};
 }
-export function createRouteReviews({clock=Date.now,route=computeRoute,listConfirmedPlaces,forgetObsoleteConfirmedPlace,diagnostic=checkPlaceId}={}){
- const templateFor=(current,proposal)=>routeReviewTemplate(current,proposal,listConfirmedPlaces?.(current.id)??[]);
+export function createRouteReviews({clock=Date.now,route=computeRoute,listConfirmedPlaces,forgetObsoleteConfirmedPlace,listTransportChoices,diagnostic=checkPlaceId}={}){
+ const templateFor=(current,proposal)=>routeReviewTemplate(current,proposal,listConfirmedPlaces?.(current.id)??[],listTransportChoices?.(current.id)??[]);
  const refs=new Map(),active=new Set();
  function prune(now){for(const [id,r] of refs)if(r.expiresAt<=now)refs.delete(id)}
  return {
   template:templateFor,
   async review(current,proposalId,proposal,selection,{env=process.env,fetcher=fetch}={}){
-   const started=clock(),saved=listConfirmedPlaces?.(current.id)??[],template=routeReviewTemplate(current,proposal,saved);
+   const started=clock(),saved=listConfirmedPlaces?.(current.id)??[],template=routeReviewTemplate(current,proposal,saved,listTransportChoices?.(current.id)??[]);
    const {all,choices,confirmedPlaces,firstDeparture,compareBlockedMode}=validateSelection(template,selection,started,current.days);
    const reused=savedSelections(template,confirmedPlaces);
    const boundary=savedOvernightDependencies(current,template,confirmedPlaces,saved);

@@ -155,6 +155,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
    const items=db.prepare('SELECT body FROM owned_booking_inbox WHERE owner_id=? AND trip_id=?').all(ownerId,id).map(row=>JSON.parse(row.body));
    return detectTripGaps(record.trip,{items,now:clock()});
   },
+  listTransportChoices:id=>getRecord(id)?.transportChoices??[],
   get:id=>getRecord(id)?.trip??null,
   getModel:id=>{const r=getRecord(id);return r?readModel(r):null},
   list:()=>db.prepare('SELECT id FROM owned_trips WHERE owner_id=? ORDER BY rowid DESC').all(ownerId).map(x=>getRecord(x.id).trip),
