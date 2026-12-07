@@ -2261,6 +2261,162 @@
       ]
     },
     {
+      "id": "research.alternative-local-route-comparison",
+      "area": "البحث والتخطيط",
+      "rule": "مقارنة موضع البديل تستخدم تقديرات المسار من السابق إلى البديل ومنه إلى التالي مقارنة بالمسار المباشر، وتتحقق من نافذة الزيارة والانتقال والراحة وحماية بقية المحطات. لا تعامل المسافة الخطية أو فشل المزود كمسار صالح. حتى خمسة خيارات مرتبة، مع بيان نفاد البحث. يراجع كذلك جميع انتقالات اليوم والعودة، ويحسب فرق السفر عن اليوم الأصلي عندما يتوفر قياسه؛ يستخدم منتج مقترحات الاستبدال القائم دون قصر المقارنة الداخلية على الستة المعروضة. تعرض قائمة الاستبدال نتيجة تقدير المسار لكل خيار، ويُعاد استخدام النتائج المتطابقة داخل الطلب الواحد. الإحداثيات المنشورة لا تُعد تأكيدًا من المسافر، ويظل التعارض عند نقطة منشورة مشروطًا حتى مراجعة الموقع. الاختيار لا يحفظ الجدول. يشمل النقل العام بتوقيت مغادرة محلي محدد وتسلسل ركوب ووصول متحقق منه؛ لا تُستخدم مدة مجردة بدل جدول النقل. تدخل ساعة المغادرة في مفتاح إعادة الاستخدام للنقل العام. عند تعارض الوقت الأولي مع الوصول، يجرب المحرك توقيتًا مشتقًا من الوصول والنافذة المتبقية ويعيد فحص اليوم، والنقل العام في وقت المغادرة المعدل؛ لا يتحرك أي نشاط آخر ولا تُتجاوز سياسة الزيارة والتفضيلات.",
+      "value": "حتى 5 خيارات؛ هامش المسار القائم 5 دقائق.",
+      "decision": {
+        "by": "design",
+        "ref": "#279"
+      },
+      "evidence": [
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "const delta=incoming.minutes+outgoing.minutes-direct.minutes"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "rows.slice(0,5)"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "requestLimit=GEO_BUDGET.routeRequests"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "buffer:ROUTE_REVIEW_LIMITS.bufferMinutes"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "dayRouteEstimate(day,selection,reader,restMinutes)"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "row.dayTravelDeltaMinutes=row.dayTravelMinutes-baseline.travelMinutes"
+        },
+        {
+          "file": "server/activity-replacement.mjs",
+          "contains": "options:includeAll?options:options.slice(0,6)"
+        },
+        {
+          "file": "server/generation-replacement-routes.mjs",
+          "contains": "routeCheck:routeCheck(row)"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "PUBLISHED_POINT_ROUTE_CONFLICT"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "if(listing)return listReplacements(d,result,records)"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "cache.set(key,promise)"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "const timeline=transitTimeline(result,departureTime,day)"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "JSON.stringify([from,to,mode,departureTime])"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "const repaired=await evaluateLocation(next.day,next.candidate,adjusted,selection,reader,restMinutes)"
+        },
+        {
+          "file": "server/activity-replacement.mjs",
+          "contains": "export function retimeReplacement"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "prior.offered.get(raw.candidateId)"
+        }
+      ],
+      "gap": "المقارنة تدعم المشي والسيارة والنقل العام وفق نمط اليوم، وتصحيح وقت البديل داخل موضعه الحالي. مقارنة الوسائل والبحث عبر مواضع أخرى والاختبار الحي متبقية. تستخدم نقاط المسار المختارة سابقًا أو إحداثيات منشورة منسوبة؛ لا حل مستقل لنقطة وصول مفقودة."
+    },
+    {
+      "id": "research.alternative-route-request-limit",
+      "area": "البحث والتخطيط",
+      "rule": "رصيد استدعاءات المسارات لكل قائمة بدائل، مع إعادة استخدام نتيجة المسار المشترك في الطلب نفسه وإظهار searchLimited عند عدم اكتمال المقارنة؛ ليس سقفًا ماليًا ولا مبررًا لإخفاء الخيار.",
+      "value": "24 طلبًا (GEO_BUDGET.routeRequests)",
+      "decision": {
+        "by": "provisional",
+        "ref": "#279",
+        "why": "رصيد تشغيلي موروث يحتاج اعتماد المالك بعد تجربة تكلفة وجودة واقعية."
+      },
+      "evidence": [
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "requestLimit=GEO_BUDGET.routeRequests"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "if(requests>=requestLimit){searchLimited=true;return null;}"
+        },
+        {
+          "file": "server/generation-replacement-routes.mjs",
+          "contains": "searchLimited:comparison.searchLimited"
+        }
+      ]
+    },
+    {
+      "id": "research.alternative-route-selection-lifetime",
+      "area": "البحث والتخطيط",
+      "rule": "تعاد الاستفادة فقط من Place ID الذي سبق اختياره ضمن مراجعة مسار مقبولة المدخلات لنفس النسخة، دون حفظ استجابة المزود أو الإحداثيات التي اختارها المسافر. تبطل بيانات المقارنة عند تعديل النسخة أو بدء مراجعة جديدة أو اعتمادها أو انتهاء صلاحية المراجعة؛ تعارض مسار مثبت في القائمة يمنع معاينة الخيار خلال الصلاحية. يربط التوقيت المصحح المعروض بمعاينة الاستبدال خلال صلاحية القائمة؛ يعاد التحقق من قواعد الزيارة عند الاختيار، ولا يُستبدل توقيت مصحح منتهي الصلاحية بصمت.",
+      "value": "عمر المراجعة القائم (حتى 10 دقائق، لا يتجاوز عمر المسودة)",
+      "decision": {
+        "by": "design",
+        "ref": "#279"
+      },
+      "evidence": [
+        {
+          "file": "server/generation-replacement-routes.mjs",
+          "contains": "s.point===undefined"
+        },
+        {
+          "file": "server/generation-replacement-routes.mjs",
+          "contains": "context?.revision===preview.trip.revision&&context.expiresAt>now"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "d.replacementPlaces=null;d.replacementChecks=null"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "EDIT_REPLACEMENT_ROUTE_CONFLICT"
+        }
+      ],
+      "gap": "اختيار الإحداثيات اليدوي لا يُحتفظ به في سياق البدائل، وتقدير نقطة منشورة لا يثبت سلامة الدخول. يلزم مراجعة المسار مجددًا قبل الحفظ."
+    },
+    {
+      "id": "research.alternative-transit-horizon",
+      "area": "البحث والتخطيط",
+      "rule": "طلب النقل العام للبدائل يتطلب مغادرة مستقبلية محلية غير ملتبسة، ضمن مدى مراجعة النقل القائم؛ لا تُستبدل البيانات الناقصة بتقدير مشي أو سيارة، ولا يُقبل عبور تغير ساعة لا تمثله دقائق الجدول.",
+      "value": "100 يوم من وقت المقارنة (موروث من route-review)",
+      "decision": {
+        "by": "provisional",
+        "ref": "#279",
+        "why": "نفس مدى مراجعة النقل الحالية؛ يعتمد على مدى بيانات المزود ويحتاج اختبارًا حيًا ومراجعة المالك."
+      },
+      "evidence": [
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "ms>now&&ms<=now+100*DAY"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "timeline.arrival-departure===elapsed"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "mode==='transit'&&!departureTime"
+        }
+      ]
+    },
+    {
       "id": "trip.fixed-saved-user-reported",
       "area": "التخطيط والشركاء",
       "rule": "الموعد الثابت المضاف إلى رحلة محفوظة يُسجَّل إبلاغًا من المسافر بعد معاينة أثره واعتماد صريح؛ لا يُحجز ولا يُرسل لأي جهة. دون رقم حجز تكون الجهة manual ولا تُعرض للمسافر.",
