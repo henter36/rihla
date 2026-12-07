@@ -28,6 +28,13 @@ export function generationInputFingerprint(normalized){
  if(typeof normalized!=='string'||!normalized){throw fail('GENERATION_INPUT_INVALID')}
  return createHash('sha256').update(normalized).digest('hex');
 }
+const fingerprint=body=>createHash('sha256').update(body).digest('hex');
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function onlyResearchAdded(old,next){
+ const {records:previous,verificationEvidence:previousEvidence,...before}=old;
+ const {records,verificationEvidence,...after}=next;
+ return same(before,after)&&records.length>previous.length&&previous.every((c,i)=>same(c,records[i]));
+}
 function view(row,now){
  if(!row)return null;
  const resultAvailable=row.status==='draft_ready'&&row.has_body===1&&row.result_expires_at>now&&uuid(row.result_trip_id);
@@ -80,7 +87,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
  }
  // An accepted edit must be durable before the coordinator publishes it.
  // Concurrent processes can never replace a newer revision with an old one.
- function updateDraft(id,baseRevision,draft){
+ function updateDraft(id,baseRevision,draft,expectedFingerprint){
   requireId(id);const now=checkedClock(),snapshot=generationDraftSnapshot(draft);
   if(!Number.isSafeInteger(baseRevision)||baseRevision<1||!Number.isSafeInteger(baseRevision+1)||snapshot.trip.revision!==baseRevision+1){throw fail('GENERATION_EDIT_STALE')}
   const body=JSON.stringify(snapshot);
@@ -88,10 +95,11 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   try{
    const job=view(rowFor.get(ownerId,id),now);
    if(!job?.draftTripId||job.draftTripId!==snapshot.trip.id||job.draftRevision!==baseRevision){throw fail('GENERATION_EDIT_STALE')}
+   checkedBody(id,job,expectedFingerprint);
    if(advance.run(snapshot.trip.revision,ownerId,id,job.draftTripId,baseRevision,now).changes!==1){throw fail('GENERATION_EDIT_STALE')}
    if(replaceBody.run(body,ownerId,id,job.expiresAt).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
    const next=view(rowFor.get(ownerId,id),now);
-   db.exec('COMMIT');return next;
+   db.exec('COMMIT');return {...next,snapshotFingerprint:fingerprint(body)};
   }catch(e){db.exec('ROLLBACK');throw e}
  }
  // Claim before contacting the provider. Only the fingerprint of the same
@@ -112,6 +120,27 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
    db.exec('COMMIT');return true;
   }catch(e){db.exec('ROLLBACK');throw e}
  }
+ function checkedBody(id,job,expectedFingerprint){
+  const stored=bodyFor.get(ownerId,id);
+  if(!stored||stored.expires_at!==job.expiresAt){throw fail('GENERATION_LEDGER_CONFLICT')}
+  if(fingerprint(stored.body)!==expectedFingerprint){throw fail('GENERATION_EDIT_STALE')}
+  return stored;
+ }
+ // New candidates are not a traveler edit. Keep the itinerary revision
+ // unchanged, but compare the exact prior snapshot to prevent lost updates.
+ function checkpointFocused(id,baseRevision,key,draft,expectedFingerprint){
+  requireId(id);const now=checkedClock(),snapshot=generationDraftSnapshot(draft),body=JSON.stringify(snapshot);
+  db.exec('BEGIN IMMEDIATE');
+  try{
+   const job=view(rowFor.get(ownerId,id),now);
+   if(!job?.draftTripId||job.draftTripId!==snapshot.trip.id||job.draftRevision!==baseRevision||snapshot.trip.revision!==baseRevision){throw fail('GENERATION_EDIT_STALE')}
+   const stored=checkedBody(id,job,expectedFingerprint);
+   const keys=JSON.parse(gapKeys.get(ownerId,id,job.expiresAt).focused_gap_keys);
+   if(!keys.includes(key)||!onlyResearchAdded(JSON.parse(stored.body),snapshot)){throw fail('GENERATION_FOCUSED_RESULT_INVALID')}
+   if(replaceBody.run(body,ownerId,id,job.expiresAt).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
+   db.exec('COMMIT');return fingerprint(body);
+  }catch(e){db.exec('ROLLBACK');throw e}
+ }
  function readDraft(id){
   requireId(id);const now=checkedClock();
   purge.run(ownerId,now);
@@ -121,7 +150,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   if(!stored||stored.expires_at!==job.expiresAt){throw fail('GENERATION_LEDGER_CONFLICT')}
   const restored=restoreGenerationDraftSnapshot(JSON.parse(stored.body));
   if(restored.snapshot.trip.id!==job.draftTripId||restored.snapshot.trip.revision!==job.draftRevision){throw fail('GENERATION_LEDGER_CONFLICT')}
-  return {job,...restored};
+  return {job,...restored,snapshotFingerprint:fingerprint(stored.body)};
  }
  return Object.freeze({
   claimGenerationJob:claim,
@@ -129,6 +158,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   readGenerationDraft:readDraft,
   updateGenerationDraft:updateDraft,
   claimGenerationFocusedGap:claimFocusedGap,
+  checkpointGenerationFocusedResult:checkpointFocused,
   completeGenerationJob:complete
  });
 }

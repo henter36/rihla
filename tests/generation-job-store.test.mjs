@@ -104,11 +104,11 @@ test('accepted edit compare-and-swap preserves the latest draft and original exp
   const activity=next.preview.trip.days[0].activities.find(x=>!x.fixed);
   activity.start+=15;
   at+=60000;
-  assert.equal(a.updateGenerationDraft(id,1,next).draftRevision,2);
+  assert.equal(a.updateGenerationDraft(id,1,next,a.readGenerationDraft(id).snapshotFingerprint).draftRevision,2);
   assert.equal(b.readGenerationDraft(id).preview.trip.revision,2);
   assert.deepEqual(b.readGenerationDraft(id).preview.trip,next.preview.trip);
   assert.equal(b.readGenerationJob(id).expiresAt,expiresAt);
-  assert.throws(()=>b.updateGenerationDraft(id,1,next),{code:'GENERATION_EDIT_STALE'});
+  assert.throws(()=>b.updateGenerationDraft(id,1,next,b.readGenerationDraft(id).snapshotFingerprint),{code:'GENERATION_EDIT_STALE'});
   assert.throws(()=>other.updateGenerationDraft(id,1,next),{code:'GENERATION_EDIT_STALE'});
   assert.deepEqual(b.readGenerationDraft(id).preview.trip.days[0].activities.find(x=>x.fixed),initial.preview.trip.days[0].activities.find(x=>x.fixed));
   assert.equal(a.createGeneratedTrip(id,{...initial.preview.trip,revision:2},1,[]),false);
@@ -127,11 +127,11 @@ test('failure during revision write rolls back both the body and revision',()=>{
   store.completeGenerationJob(id,{tripId,revision:1,expiresAt:now+1800000,draft:first});
   const second=fixtureDraft();second.preview.trip.revision=2;
   raw.exec("CREATE TRIGGER fail_revision BEFORE UPDATE ON owned_generation_drafts BEGIN SELECT RAISE(ABORT,'test_failure'); END");
-  assert.throws(()=>store.updateGenerationDraft(id,1,second),/test_failure/);
+  assert.throws(()=>store.updateGenerationDraft(id,1,second,store.readGenerationDraft(id).snapshotFingerprint),/test_failure/);
   assert.equal(store.readGenerationJob(id).draftRevision,1);
   assert.deepEqual(store.readGenerationDraft(id).preview.trip,first.preview.trip);
   raw.exec('DROP TRIGGER fail_revision');
-  store.updateGenerationDraft(id,1,second);
+  store.updateGenerationDraft(id,1,second,store.readGenerationDraft(id).snapshotFingerprint);
   assert.equal(store.readGenerationDraft(id).preview.trip.revision,2);
  }finally{raw.close();store.close();rmSync(dir,{recursive:true,force:true})}
 });
@@ -176,7 +176,7 @@ test('focused gap claim survives restart and revision changes, isolates owners a
   assert.equal(a.claimGenerationFocusedGap(id,1,key),false);
   assert.equal(b.claimGenerationFocusedGap(id,1,key),true);
   const edited=fixtureDraft();edited.preview.trip.revision=2;
-  a.updateGenerationDraft(id,1,edited);
+  a.updateGenerationDraft(id,1,edited,a.readGenerationDraft(id).snapshotFingerprint);
   assert.throws(()=>a.claimGenerationFocusedGap(id,1,other),{code:'GENERATION_EDIT_STALE'});
   assert.equal(a.claimGenerationFocusedGap(id,2,key),false);
   assert.equal(a.claimGenerationFocusedGap(id,2,other),true);
@@ -199,6 +199,62 @@ test('focused research claims the gap before the external call and does not repl
   await discoverFocusedGap(draft(),prepared,services);
   assert.equal(calls,1);
   await discoverFocusedGap(draft(),prepared,services);
+  assert.equal(calls,1);
+ }finally{store.close()}
+});
+
+test('focused research is durable before exposure and cannot overwrite a concurrent draft checkpoint',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-focused-result-')),path=join(dir,'db.sqlite');
+ const store=openOwnedStore(path,{ownerId:'owner_A',clock:()=>now}),other=openOwnedStore(path,{ownerId:'owner_A',clock:()=>now});
+ try{
+  const initial=fixtureDraft(),expiresAt=now+1800000;
+  initial.verificationContext={destination:'City',hosts:new Set(['example.org']),inspection:{pages:[]}};
+  store.claimGenerationJob(id,normalized);
+  store.completeGenerationJob(id,{tripId,revision:1,expiresAt,draft:initial});
+  const first=store.readGenerationDraft(id);
+  const d={...initial,requestId:id,snapshotFingerprint:first.snapshotFingerprint,discoveryInput:{destination:'City'}};
+  const fresh={...initial.records[0],id:'replacement-1',name:'Museum',place:'Museum venue'};
+  let calls=0;
+  const services={current:()=>true,clock:()=>now,rest:15,reserve:30,claimAttempt:store.claimGenerationFocusedGap,checkpointResult:store.checkpointGenerationFocusedResult,research:async()=>{
+   calls++;
+   return {status:'focused_replacement_reviewed',records:[fresh],verificationContext:d.verificationContext};
+  }};
+  const prepared={dayId:'d1',replaced:{activityId:'a'}};
+  await discoverFocusedGap(d,prepared,services);
+  assert.equal(calls,1);
+  assert.equal(d.records.length,2);
+  const restored=other.readGenerationDraft(id);
+  assert.equal(restored.snapshot.records.length,2);
+  assert.equal(restored.snapshot.records[1].id,fresh.id);
+  assert.deepEqual(restored.preview.trip,first.preview.trip);
+  assert.equal(restored.job.draftRevision,1);
+  assert.equal(restored.job.expiresAt,expiresAt);
+  assert.equal(restored.snapshotFingerprint,d.snapshotFingerprint);
+  const edit=fixtureDraft();edit.preview.trip.revision=2;
+  assert.throws(()=>other.updateGenerationDraft(id,1,edit,first.snapshotFingerprint),{code:'GENERATION_EDIT_STALE'});
+  const again={...initial,requestId:id,snapshotFingerprint:restored.snapshotFingerprint,records:restored.snapshot.records,discoveryInput:{destination:'City'}};
+  await discoverFocusedGap(again,prepared,services);
+  assert.equal(calls,1);
+ }finally{other.close();store.close();rmSync(dir,{recursive:true,force:true})}
+});
+test('failed focused result checkpoint exposes no new candidate and leaves the claim non-replayable',async()=>{
+ const store=openOwnedStore(':memory:',{ownerId:'owner_A',clock:()=>now});
+ try{
+  const initial=fixtureDraft();
+  initial.verificationContext={destination:'City',hosts:new Set(['example.org']),inspection:{pages:[]}};
+  store.claimGenerationJob(id,normalized);
+  store.completeGenerationJob(id,{tripId,revision:1,expiresAt:now+1800000,draft:initial});
+  const d={...initial,requestId:id,snapshotFingerprint:store.readGenerationDraft(id).snapshotFingerprint,discoveryInput:{destination:'City'}};
+  let calls=0;
+  const services={current:()=>true,clock:()=>now,rest:15,reserve:30,claimAttempt:store.claimGenerationFocusedGap,checkpointResult:()=>{throw Error('checkpoint failure')},research:async()=>{
+   calls++;
+   return {status:'focused_replacement_reviewed',records:[{...initial.records[0],id:'new',name:'Museum',place:'Museum'}],verificationContext:d.verificationContext};
+  }};
+  const prepared={dayId:'d1',replaced:{activityId:'a'}};
+  await assert.rejects(discoverFocusedGap(d,prepared,services),/checkpoint failure/);
+  assert.equal(d.records.length,1);
+  assert.equal(store.readGenerationDraft(id).snapshot.records.length,1);
+  await discoverFocusedGap({...initial,requestId:id,discoveryInput:{destination:'City'}},prepared,services);
   assert.equal(calls,1);
  }finally{store.close()}
 });

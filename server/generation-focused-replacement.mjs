@@ -16,15 +16,14 @@ function novelRecords(existing,records){
  return out;
 }
 const sameHosts=(a,b)=>b instanceof Set&&a.size===b.size&&[...a].every(host=>b.has(host));
-function mergeReviewed(d,result){
+function reviewedAddition(d,result){
  const ctx=d.verificationContext,next=result?.verificationContext;
  if(result?.status!=='focused_replacement_reviewed'||!Array.isArray(result.records)||next?.destination!==ctx.destination||!sameHosts(ctx.hosts,next.hosts)||!Array.isArray(next.inspection?.pages))return;
  const novel=novelRecords(d.records,result.records);
  if(!novel.length)return;
  const ids=new Set(novel.map(c=>c.id));
  const pages=next.inspection.pages.map(p=>({...p,activities:(p.activities??[]).filter(a=>ids.has(a.activityId))})).filter(p=>p.activities.length);
- d.records=[...d.records,...novel];
- d.verificationContext={...ctx,inspection:{pages:[...ctx.inspection.pages,...pages]}};
+ return {records:[...d.records,...novel],verificationContext:{...ctx,inspection:{pages:[...ctx.inspection.pages,...pages]}}};
 }
 // Queue requests on this draft so concurrent different gaps cannot allocate
 // the same candidate IDs. The same public gap shares one attempt, including
@@ -41,7 +40,7 @@ function gapSession(d,target,task){
  d.focusedTail=pending.catch(()=>{});
  return pending;
 }
-export async function discoverFocusedGap(d,prepared,{research,current,env,fetcher,clock,rest,reserve,claimAttempt}){
+export async function discoverFocusedGap(d,prepared,{research,current,env,fetcher,clock,rest,reserve,claimAttempt,checkpointResult}){
  const context=d.verificationContext;
  if(!research||!context?.hosts?.size)return;
  const target=replacementSearchTarget({trip:d.preview.trip,dayId:prepared.dayId,activityId:prepared.replaced.activityId,records:d.records,discoveryInput:d.discoveryInput,now:clock(),rest:Math.max(rest,d.preferences?.minGapMinutes??0),reserve});
@@ -50,6 +49,13 @@ export async function discoverFocusedGap(d,prepared,{research,current,env,fetche
   if(!current())return;
   if(claimAttempt&&!claimAttempt(d.requestId,d.preview.trip.revision,focusedGapFingerprint(target)))return;
   const result=await Promise.resolve().then(()=>research({target,records:d.records,hosts:context.hosts,registry:context.registry,env,fetcher,clock})).catch(()=>null);
-  if(current())mergeReviewed(d,result);
+  if(!current())return;
+  const addition=reviewedAddition(d,result);
+  if(!addition)return;
+  if(checkpointResult){
+   const token=checkpointResult(d.requestId,d.preview.trip.revision,focusedGapFingerprint(target),{...d,...addition},d.snapshotFingerprint);
+   d.snapshotFingerprint=token;
+  }
+  Object.assign(d,addition);
  });
 }
