@@ -200,15 +200,29 @@ function generatedDraft(input, sample, now = new Date()) {
       : {...clone(it), id: re(it.id), activityId: `${it.activityId}-${tag}`, place: it.place === startLabel ? base : it.place, bookingId: null, serviceId: null, fixed: false, protected: false, completed: false, provenance: null});
     return {...clone(src), id: tag, date: new Date(Date.parse(input.startDate) + i * DAY).toISOString().slice(0, 10), zone: input.planning.zone, startPlace: base, endPlace: base, mode: input.planning.mode, items};
   });
+  placeFixed(days, input.fixedAppointments ?? [], sample);
   const model = {...clone(sample), revision: 1, days, bookings: [], sources: [], candidates: [], legacyRoutes: []};
   return wrapDraft(model, input, now);
+}
+// The traveler's fixed appointments (#309) stand as given; sample stops that overlap them make way.
+function placeFixed(days, fixed, sample) {
+  const shape = sample.days.flatMap(d => d.items).find(i => i.kind === 'activity');
+  fixed.forEach((a, k) => {
+    const day = days.find(d => d.date === a.date);
+    if (!day) return;
+    const end = a.start + a.duration;
+    day.items = day.items.filter(i => !isStop(i) || i.start + i.duration <= a.start || end <= i.start);
+    day.items.push({...clone(shape), id: `${day.id}:fixed-${k}`, activityId: `fixed-${k}`, title: a.title, place: a.place, start: a.start, duration: a.duration,
+      earliest: a.start, latest: a.start, fixed: true, protected: true, completed: false, bookingId: null, serviceId: null, status: 'manual_visit', provenance: 'user_added', sourceIds: [], sourceRefs: [], bookingState: 'unknown'});
+    relink(day);
+  });
 }
 
 // ItineraryDraft around a preview model; the trip mirrors the model so edits stay consistent.
 function wrapDraft(model, input, now = new Date()) {
   const days = model.days;
   const trip = {id: model.id, revision: model.revision, destination: input.destination, routes: [], days: days.map(d => ({id: d.id, date: d.date, zone: d.zone, startPlace: d.startPlace, endPlace: d.endPlace, start: d.start, end: d.end, mode: d.mode,
-    activities: d.items.filter(isStop).map(it => ({id: it.activityId, title: it.title, place: it.place, start: it.start, duration: it.duration, ...(Number.isInteger(it.earliest) ? {earliest: it.earliest, latest: it.latest} : {}), fixed: false}))}))};
+    activities: d.items.filter(isStop).map(it => ({id: it.activityId, title: it.title, place: it.place, start: it.start, duration: it.duration, ...(Number.isInteger(it.earliest) ? {earliest: it.earliest, latest: it.latest} : {}), fixed: !!it.fixed}))}))};
   const count = d => d.items.filter(isStop).length;
   const n = days.length;
   return {
