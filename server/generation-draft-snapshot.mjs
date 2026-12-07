@@ -32,10 +32,12 @@ export function generationDraftSnapshot(d){
  return structuredClone({version:1,trip,records,preferences,withheld,fixedCandidateIds:[...d.fixedCandidateIds],
   alternatives:d.alternatives.map(a=>pick(a,['activityId','name','place','dates','reason','status','scheduleConfirmed'])),
   ...(verificationEvidence?{verificationEvidence}:{}),
+  ...(d.discoveryInput?{discoveryInput:pick(d.discoveryInput,['destination','preferences','activityPreferences'])}:{}),
+  ...(typeof d.auditSampleId==='string'&&Number.isSafeInteger(d.auditCreatedAt)?{auditSampleId:d.auditSampleId,auditCreatedAt:d.auditCreatedAt}:{}),
   ...(typeof d.preview.allocationStrategy==='string'?{allocationStrategy:d.preview.allocationStrategy}:{})});
 }
 export function restoreGenerationDraftSnapshot(raw){
  if(raw?.version!==1){throw fail()}
- const snapshot=generationDraftSnapshot({preview:{trip:raw.trip,withheld:raw.withheld,allocationStrategy:raw.allocationStrategy},records:raw.records,preferences:raw.preferences,fixedCandidateIds:raw.fixedCandidateIds,alternatives:raw.alternatives,verificationEvidence:raw.verificationEvidence});
+ const snapshot=generationDraftSnapshot({preview:{trip:raw.trip,withheld:raw.withheld,allocationStrategy:raw.allocationStrategy},records:raw.records,preferences:raw.preferences,fixedCandidateIds:raw.fixedCandidateIds,alternatives:raw.alternatives,verificationEvidence:raw.verificationEvidence,discoveryInput:raw.discoveryInput,auditSampleId:raw.auditSampleId,auditCreatedAt:raw.auditCreatedAt});
  return {snapshot,preview:{...summarizeItinerary(snapshot.trip,snapshot.records,snapshot.preferences,snapshot.withheld),...(snapshot.allocationStrategy?{allocationStrategy:snapshot.allocationStrategy}:{})}};
 }

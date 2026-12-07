@@ -6,6 +6,9 @@ import {openStore} from '../server/store.mjs';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {createServer} from '../server/index.mjs';
 import {once} from 'node:events';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {travelerReadModel} from '../server/traveler-read-model.mjs';
 import {assertCurrentResponse} from './contract-response-check.mjs';
 const now=Date.parse('2027-01-01T00:00:00Z'),clock=()=>now;
@@ -162,4 +165,59 @@ test('generated draft and route review report source evidence on allocated stops
   for(const day of selection.days){for(const stop of day.stops){stop.placeId=stop.label==='Private lodging'?'base':stop.id.replaceAll(':','_').replaceAll('$','_');stop.confirmed=true;}}
   const reviewed=await g.review(requestId,selection);assert.equal(reviewed.canApprove,true);assert.deepEqual(g.audit(requestId).sourceReadiness,{total:4,scoped:0,corroborated:0});assert.equal(reviewed.audit,undefined);assert.equal(reviewed.verificationContext,undefined);
  }finally{store.close()}
+});
+
+test('opt-in durable coordinator restores accepted edits after reopen, never repeats research or accepts old review',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-coordinator-restart-')),path=join(dir,'db.sqlite');
+ let store=openOwnedStore(path,{ownerId:'owner_A',clock}),calls=0;
+ const route=async()=>({status:'provider_response',source:'Google Maps',durationMinutes:5});
+ const services={durableDrafts:true,clock,researcher:async()=>{calls++;return result},route};
+ function selection(g){
+  const selected=g.template(requestId);delete selected.canApprove;
+  for(const day of selected.days){for(const stop of day.stops){stop.placeId=stop.id.replaceAll(':','_').replaceAll('$','_');stop.confirmed=true;}}
+  return selected;
+ }
+ try{
+  let g=createItineraryGeneration({...services,store});
+  const first=await g.generate(raw);
+  const edit=g.editPreview(requestId,{kind:'remove',baseRevision:1,activityId:'b'});
+  assert.equal(edit.status,'edit_preview');
+  const accepted=g.editAccept(requestId,{editId:edit.editId,baseRevision:1});
+  assert.equal(accepted.trip.revision,2);
+  assert.ok(!accepted.trip.days.flatMap(d=>d.activities).some(a=>a.id==='b'));
+  const reviewed=await g.review(requestId,selection(g));assert.equal(reviewed.canApprove,true);
+  store.close();store=openOwnedStore(path,{ownerId:'owner_A',clock});
+  g=createItineraryGeneration({...services,store});
+  const restored=g.read(requestId);
+  assert.deepEqual(restored.trip,accepted.trip);
+  assert.deepEqual(restored.model,accepted.model);
+  assert.deepEqual(await g.generate(raw),restored);
+  assert.equal(calls,1);
+  assert.equal(restored.expiresAt,first.expiresAt);
+  assert.throws(()=>g.approve(requestId,{reviewId:reviewed.reviewId,acceptTentativeActivities:true}),{code:'ROUTE_REVIEW_REQUIRED'});
+  await assert.rejects(g.generate({...raw,destination:'Other'}),{code:'GENERATION_REQUEST_ID_REUSED'});
+  const fresh=await g.review(requestId,selection(g));
+  assert.equal(fresh.canApprove,true);
+  const saved=g.approve(requestId,{reviewId:fresh.reviewId,acceptTentativeActivities:true});
+  assert.equal(saved.status,'itinerary_saved');
+  assert.equal(store.list().length,1);
+  assert.equal(store.readGenerationDraft(requestId),null);
+  assert.equal(store.readGenerationJob(requestId).status,'saved');
+ }finally{store.close();rmSync(dir,{recursive:true,force:true})}
+});
+test('opt-in durable coordinator invalidates a pending edit on another process after accepted revision',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-coordinator-conflict-')),path=join(dir,'db.sqlite');
+ const a=openOwnedStore(path,{ownerId:'owner_A',clock}),b=openOwnedStore(path,{ownerId:'owner_A',clock});
+ const other=openOwnedStore(path,{ownerId:'owner_B',clock});
+ const services={durableDrafts:true,clock,researcher:async()=>result};
+ try{
+  const g=createItineraryGeneration({...services,store:a}),second=createItineraryGeneration({...services,store:b});
+  await g.generate(raw);
+  const edit=second.editPreview(requestId,{kind:'remove',baseRevision:1,activityId:'a'});
+  const newer=g.editPreview(requestId,{kind:'remove',baseRevision:1,activityId:'b'});
+  g.editAccept(requestId,{editId:newer.editId,baseRevision:1});
+  assert.throws(()=>second.editAccept(requestId,{editId:edit.editId,baseRevision:1}),{code:'GENERATION_EDIT_STALE'});
+  assert.equal(second.read(requestId).trip.revision,2);
+  assert.throws(()=>createItineraryGeneration({...services,store:other}).read(requestId),{code:'GENERATION_DRAFT_UNAVAILABLE'});
+ }finally{other.close();b.close();a.close();rmSync(dir,{recursive:true,force:true})}
 });

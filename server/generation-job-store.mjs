@@ -31,9 +31,9 @@ export function generationInputFingerprint(normalized){
 const fingerprint=body=>createHash('sha256').update(body).digest('hex');
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function onlyResearchAdded(old,next){
- const {records:previous,verificationEvidence:previousEvidence,...before}=old;
- const {records,verificationEvidence,...after}=next;
- return same(before,after)&&records.length>previous.length&&previous.every((c,i)=>same(c,records[i]));
+ const {records:previous}=old,{records}=next;
+ const unchanged=x=>Object.fromEntries(Object.entries(x).filter(([key])=>!['records','verificationEvidence'].includes(key)));
+ return same(unchanged(old),unchanged(next))&&records.length>previous.length&&previous.every((c,i)=>same(c,records[i]));
 }
 function view(row,now){
  if(!row)return null;
@@ -82,7 +82,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
    if(finish.run(tripId,revision,expiresAt,ownerId,id).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
    putBody.run(ownerId,id,expiresAt,body);
    const job=view(rowFor.get(ownerId,id),now);
-   db.exec('COMMIT');return job;
+   db.exec('COMMIT');return {...job,snapshotFingerprint:fingerprint(body)};
   }catch(e){db.exec('ROLLBACK');throw e}
  }
  // An accepted edit must be durable before the coordinator publishes it.

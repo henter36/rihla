@@ -15,6 +15,7 @@ import {initializePrivacyExports,privacyExportsAccess} from './privacy-exports.m
 // #19: opt-in persistent ownership store. ownerId MUST be resolved by trusted
 // server authentication, not supplied by a traveler. No legacy migration here.
 import {DatabaseSync} from 'node:sqlite';
+import {createHash} from 'node:crypto';
 import {makeTripRecord,readTripRecord,projectTrip,appendTripNote} from './trip-model.mjs';
 import {recordSupportApproval} from './support-approval.mjs';
 const fail=code=>Object.assign(Error(code),{code});
@@ -138,13 +139,15 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
   finishGeneration:(id,status)=>{
    if(!['draft_ready','blocked'].includes(status)||db.prepare("UPDATE owned_attempts SET status=? WHERE owner_id=? AND id=? AND status='started'").run(status,ownerId,id).changes!==1)throw fail('GENERATION_LEDGER_CONFLICT');
   },
-  createGeneratedTrip:(requestId,t,rev,choices,affected,confirmedPlaces,evidenceRecords=[])=>{
+  createGeneratedTrip:(requestId,t,rev,choices,affected,confirmedPlaces,evidenceRecords=[],expectedFingerprint)=>{
    if(!Number.isSafeInteger(rev)||rev<1||t.revision!==rev+1)return false;
    const record=recordFor(t,[],choices);
    const evidence=collectActivityCardEvidence(t,evidenceRecords);
    if(evidence.length){record.cardEvidence=evidence}
    db.exec('BEGIN IMMEDIATE');
    try{
+    const body=db.prepare('SELECT body FROM owned_generation_drafts WHERE owner_id=? AND id=?').get(ownerId,requestId);
+    if(body&&createHash('sha256').update(body.body).digest('hex')!==expectedFingerprint){db.exec('ROLLBACK');return false}
     if(db.prepare("UPDATE owned_attempts SET status='saved',result_trip_id=?,result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready' AND (input_fingerprint IS NULL OR (result_trip_id=? AND result_revision=? AND result_expires_at>? AND EXISTS(SELECT 1 FROM owned_generation_drafts d WHERE d.owner_id=owned_attempts.owner_id AND d.id=owned_attempts.id)))").run(t.id,ownerId,requestId,t.id,rev,clock()).changes!==1){db.exec('ROLLBACK');return false}
     insert(record);
     if(confirmedPlaces!==undefined){places.replaceApproved(t,affected,confirmedPlaces)}
