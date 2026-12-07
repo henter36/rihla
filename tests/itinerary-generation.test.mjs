@@ -298,3 +298,33 @@ test('terminal journey checkpoint publishes the organized draft before runner re
   assert.equal(calls,1);
  }finally{peer.close();store.close();rmSync(dir,{recursive:true,force:true})}
 });
+
+test('terminal draft write failure rolls back progress and result together',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-terminal-rollback-')),path=join(dir,'db.sqlite');
+ const store=openOwnedStore(path,{ownerId:'owner_A',clock});
+ const {DatabaseSync}=await import('node:sqlite'),db=new DatabaseSync(path);
+ let calls=0;
+ const env={RIHLA_GENERATION_ENABLED:'1',RIHLA_GENERATION_HOSTS:'example.org'};
+ const journeyRunner=async(state,{save})=>{
+  calls++;
+  state.status='running';
+  state.stages['provider:discovery']={status:'started',startedAt:now};
+  await save(state);
+  state.stages['provider:discovery']={status:'completed',startedAt:now,completedAt:now};
+  state.status='completed';state.result=result;
+  await save(state);
+  return result;
+ };
+ try{
+  db.exec("CREATE TRIGGER fail_terminal_draft BEFORE INSERT ON owned_generation_drafts BEGIN SELECT RAISE(ABORT,'terminal_write_failed'); END");
+  const g=createItineraryGeneration({store,clock,env,durableDrafts:true,journeyRunner});
+  assert.equal(g.acceptQueued(raw).status,'queued');
+  await assert.rejects(g.runQueued(requestId),/terminal_write_failed/);
+  assert.equal(store.readGenerationProgress(requestId).status,'running');
+  assert.equal(store.readGenerationDraft(requestId),null);
+  assert.equal(g.jobStatus(requestId).status,'unknown_outcome');
+  db.exec('DROP TRIGGER fail_terminal_draft');
+  assert.equal(await g.runQueued(requestId),null);
+  assert.equal(calls,1);
+ }finally{db.close();store.close();rmSync(dir,{recursive:true,force:true})}
+});
