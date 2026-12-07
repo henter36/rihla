@@ -82,3 +82,54 @@ test('a saved transit choice survives a later time edit but not a changed endpoi
   assert.deepEqual(db.listTransportChoices('missing'),[]);
  }finally{db.close()}
 });
+
+test('identical provider queries share only one review-local response, with independent time windows',async()=>{
+ const current={...structuredClone(trip),days:[{...structuredClone(trip.days[0]),endPlace:'Base'},{...structuredClone(trip.days[0]),id:'d2',date:'2027-01-03',endPlace:'Base',activities:[{id:'a2',title:'Park',place:'Park',start:570,duration:30},{id:'b2',title:'Museum',place:'Museum',start:660,duration:30,fixed:true}]}]};
+ const p={baseRevision:1,next:current,issues:[],affected:['d1','d2']};
+ function selection(){
+  const template=routeReviewTemplate(current,p);delete template.canApprove;
+  for(const day of template.days){
+   for(const stop of day.stops){stop.placeId=stop.label;stop.confirmed=true;}
+  }
+  return template;
+ }
+ const calls=[],service=createRouteReviews({clock:()=>now,route:async input=>{calls.push(input);return walk}});
+ const r=await service.review(current,'p',p,selection(),{env:{}});
+ assert.equal(r.canApprove,true);
+ assert.equal(r.legs.length,6);
+ assert.equal(r.requests,3);
+ assert.equal(calls.length,3);
+ const again=await service.review(current,'p',p,selection(),{env:{}});
+ assert.equal(again.requests,3);assert.equal(calls.length,6);
+ assert.throws(()=>service.approve(current,'p',p,r.reviewId,()=>true),{code:'ROUTE_REVIEW_REQUIRED'});
+ const tight=structuredClone(current);tight.days[1].activities[0].start=550;
+ const q={baseRevision:1,next:tight,issues:[],affected:['d1','d2']};
+ const chosen=routeReviewTemplate(current,q);delete chosen.canApprove;
+ for(const day of chosen.days){
+  for(const stop of day.stops){stop.placeId=stop.label;stop.confirmed=true;}
+ }
+ const blocked=await service.review(current,'q',q,chosen,{env:{}});
+ assert.equal(blocked.canApprove,false);
+ assert.equal(blocked.issues[0].dayId,'d2');
+ assert.equal(blocked.issues[0].code,'ROUTE_ARRIVAL_CONFLICT');
+ assert.equal(blocked.requests,3);
+});
+test('transit queries at different departures are never reused across dates in one review',async()=>{
+ const current={...structuredClone(trip),days:[{...structuredClone(trip.days[0]),endPlace:'Base'},{...structuredClone(trip.days[0]),id:'d2',date:'2027-01-03',endPlace:'Base',activities:[{id:'a2',title:'Park',place:'Park',start:570,duration:30},{id:'b2',title:'Museum',place:'Museum',start:660,duration:30,fixed:true}]}]};
+ const p={baseRevision:1,next:current,issues:[],affected:['d1','d2']},s=routeReviewTemplate(current,p);delete s.canApprove;
+ for(const day of s.days){
+  for(const stop of day.stops){stop.placeId=stop.label;stop.confirmed=true;}
+  day.legs[1].mode='transit';
+ }
+ const calls=[],service=createRouteReviews({clock:()=>now,route:async input=>{
+  calls.push(input);
+  if(input.mode!=='transit')return walk;
+  const ms=Date.parse(input.departureTime);
+  return {status:'provider_response',source:'Google Maps',durationMinutes:15,legs:[{steps:[{travelMode:'TRANSIT',transitDetails:{stopDetails:{departureStop:{name:'A'},arrivalStop:{name:'B'},departureTime:new Date(ms+60000).toISOString(),arrivalTime:new Date(ms+900000).toISOString()}}}]}]};
+ }});
+ const r=await service.review(current,'p',p,s,{env:{}});
+ assert.equal(r.canApprove,true);assert.equal(r.requests,4);
+ const transitCalls=calls.filter(c=>c.mode==='transit');
+ assert.equal(transitCalls.length,2);
+ assert.notEqual(transitCalls[0].departureTime,transitCalls[1].departureTime);
+});
