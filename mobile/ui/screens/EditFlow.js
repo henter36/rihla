@@ -1,10 +1,11 @@
 // نقل نشاط أو حذفه عبر اقتراح ومراجعة الانتقالات — issues #35 و#16.
 // Nothing changes in the trip until the reviewed proposal is approved (route-approve).
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
 import {Banner,Button,Card,SectionHeader,Txt} from '../components';
 import {BulkSuggest,Radio,StopSearch} from '../PlaceSearch';
 const em=require('../edit-model.cjs');
+const rm=require('../recheck-model.cjs');
 const f=require('../format.cjs');
 const {duration}=require('../day-model.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
@@ -107,14 +108,14 @@ export function RouteStep({view,locality,search,open,onOpen,onPick,onMode,groups
  </View>;
 }
 
-function Review({view}){
+function Review({view,title}){
  if(view.state==='blocked')return <Card style={s.gap}>
   <Txt weight="bold" accessibilityRole="header" aria-level={2}>لا يمكن الاعتماد بعد</Txt>
   {view.issues.map(t=><Banner key={t} tone="danger" text={t}/>)}
   {view.suggestion&&<Txt>{view.suggestion}</Txt>}
  </Card>;
  return <Card style={s.gap}>
-  <Txt weight="bold" accessibilityRole="header" aria-level={2}>الانتقالات بعد التعديل</Txt>
+  <Txt weight="bold" accessibilityRole="header" aria-level={2}>{title}</Txt>
   {view.days.map(d=><View key={d.dayId} style={s.gap}>
    <Txt weight="semibold">{d.title}</Txt>
    {d.legs.map(l=><View key={l.key}><Txt>{l.text}</Txt><Txt style={s.caption}>{l.detail}</Txt></View>)}
@@ -124,8 +125,10 @@ function Review({view}){
 }
 
 // place: «أين نضعه؟» already created the proposal; the flow starts at its route review.
-const FIRST={move:'choose',remove:'confirm',add:'compose',place:'loading'};
-const DONE={remove:'حُذف النشاط من برنامجك.',move:'نُقل النشاط في برنامجك.',add:'أُضيف النشاط إلى برنامجك.',place:'أُضيف النشاط إلى برنامجك.'};
+// recheck (#311): a no-op proposal for one day, then the same route review with saved choices.
+const FIRST={move:'choose',remove:'confirm',add:'compose',place:'loading',recheck:'loading'};
+const DONE={remove:'حُذف النشاط من برنامجك.',move:'نُقل النشاط في برنامجك.',add:'أُضيف النشاط إلى برنامجك.',place:'أُضيف النشاط إلى برنامجك.',recheck:rm.TEXT.done};
+const FROM_DAY=new Set(['add','place','recheck']);
 
 export default function EditFlow({kind,activity,model,locality,api,proposalId,onDone,onCancel}){
  const [step,setStep]=useState(FIRST[kind]);
@@ -160,7 +163,22 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
   setRoute({proposalId:pid,template:t,selection:em.routeSelection(t),chosen:{}});setStep('route');
  });
  const startRoute=()=>routeFor(impact.proposalId);
- useEffect(()=>{if(kind==='place'&&proposalId)routeFor(proposalId)},[]);// eslint-disable-line react-hooks/exhaustive-deps
+ const recheck=()=>{
+  let body;
+  try{body=rm.recheckRequest(model,activity.dayId)}catch(e){setError(e.message);return}
+  call(api.propose(body),p=>{
+   const titles=rm.moved(model,activity.dayId,p);
+   if(titles.length){setError(rm.TEXT.moved(titles));return}
+   routeFor(p.id);
+  });
+ };
+ // Runs once on open: a placement starts at its route review, a re-check first asks for its proposal.
+ const begin=useRef(null);
+ begin.current=()=>{
+  if(kind==='place'&&proposalId){routeFor(proposalId)}
+  if(kind==='recheck'){recheck()}
+ };
+ useEffect(()=>begin.current(),[]);
  const pick=(st,p,name)=>{
   setRoute(r=>({...r,selection:em.changedStop(r.selection,st.day,st.index,p.placeId,p.confirmed),chosen:{...r.chosen,[st.key]:{label:st.label,placeId:p.placeId,name}}}));
   setOpen(null);
@@ -169,18 +187,18 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
  const runReview=()=>call(api.review(route.proposalId,route.selection),r=>{setReview(em.reviewView(r,route.template,model));setStep('review')});
  const approve=()=>call(api.approve(route.proposalId,review.reviewId),()=>onDone(DONE[kind]));
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen,model);
- const title={remove:`حذف «${activity.title}»`,move:`نقل «${activity.title}»`,add:'أضف نشاطًا من عندك',place:`أضف «${activity.title}»`}[kind];
- const fromDay=kind==='add'||kind==='place';
+ const title={remove:`حذف «${activity.title}»`,move:`نقل «${activity.title}»`,add:'أضف نشاطًا من عندك',place:`أضف «${activity.title}»`,recheck:rm.TEXT.title}[kind];
+ const fromDay=FROM_DAY.has(kind),isRecheck=kind==='recheck',approveLabel=isRecheck?rm.TEXT.approve:'اعتمد التعديل';
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.head}>
    <Pressable accessibilityRole="button" accessibilityLabel={fromDay?'رجوع إلى اليوم':'رجوع إلى النشاط'} onPress={onCancel} style={s.back}><Txt style={{color:c.primary}}>{fromDay?'→ اليوم':'→ النشاط'}</Txt></Pressable>
    <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{title}</Txt>
-   <Txt style={s.muted}>لا يتغير برنامجك قبل أن تراجع الأثر والانتقالات وتعتمد.</Txt>
+   <Txt style={s.muted}>{isRecheck?rm.TEXT.intro:'لا يتغير برنامجك قبل أن تراجع الأثر والانتقالات وتعتمد.'}</Txt>
   </View>
   {error!==''&&<Banner tone="danger" text={error}/>}
   {step==='choose'&&<><ChooseDay model={model} value={dayId} onChange={setDayId}/>
    <Button title={busy?'جارٍ الحساب…':'اعرض الأثر'} disabled={busy} onPress={()=>preview()}/></>}
-  {step==='loading'&&<Txt style={s.muted}>{busy?'جارٍ تجهيز مراجعة الانتقالات…':'تعذر فتح المراجعة.'}</Txt>}
+  {step==='loading'&&error===''&&<Txt style={s.muted}>{busy?'جارٍ تجهيز مراجعة الانتقالات…':'تعذر فتح المراجعة.'}</Txt>}
   {step==='compose'&&<><Compose draft={draft} onChange={setDraft} search={api.search} locality={locality}/>
    <Button title={busy?'جارٍ الحساب…':'اعرض الأثر'} disabled={busy||!draft.title.trim()} onPress={()=>preview()}/></>}
   {step==='confirm'&&<Button title={busy?'جارٍ الحساب…':'اعرض أثر الحذف'} disabled={busy} onPress={()=>preview()}/>}
@@ -192,9 +210,9 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
     groups={em.reuseGroups(routeView)} onApplyGroup={g=>setRoute(r=>em.applyReuse(r,g))}/>
    {!routeView.ready&&<Txt style={s.muted}>{`باقي ${routeView.missing} من المحطات بلا تأكيد.`}</Txt>}
    <Button title={busy?'جارٍ المراجعة…':'راجع الانتقالات'} disabled={busy||!routeView.ready} onPress={runReview}/></>}
-  {step==='review'&&review&&<><Review view={review}/>
+  {step==='review'&&review&&<><Review view={review} title={isRecheck?rm.TEXT.reviewTitle:'الانتقالات بعد التعديل'}/>
    {review.state==='ready'
-    ?<Button title={busy?'جارٍ الحفظ…':'اعتمد التعديل'} disabled={busy} onPress={approve}/>
+    ?<Button title={busy?'جارٍ الحفظ…':approveLabel} disabled={busy} onPress={approve}/>
     :<Button variant="outline" title="عدّل الاختيارات" onPress={()=>setStep('route')}/>}</>}
   <Button variant="quiet" title="إلغاء دون تغيير" onPress={onCancel}/>
  </ScrollView>;

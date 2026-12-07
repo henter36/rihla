@@ -3,6 +3,7 @@ import React from 'react';
 import {Pressable,ScrollView,StyleSheet,View} from 'react-native';
 import {Banner,Button,Card,DayChips,LegRow,NoteRow,SectionHeader,Txt,VisitCard} from '../components';
 import {Gaps} from '../MailParts';
+const rcm=require('../recheck-model.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
 function ItemRow({item,onOpenVisit}){
@@ -11,7 +12,7 @@ function ItemRow({item,onOpenVisit}){
  return <NoteRow item={item}/>;
 }
 
-export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed,bookings,onBookings}){
+export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed,bookings,onBookings,onRecheck}){
  return <View style={{flex:1}}>
   <View style={s.header}>
    <View style={s.headRow}>
@@ -43,6 +44,7 @@ export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit
     <View style={{gap:4}}>
      {view.items.map(i=><ItemRow key={i.id} item={i} onOpenVisit={onOpenVisit}/>)}
     </View>
+    {onRecheck&&<Button variant="outline" title={rcm.TEXT.button} accessibilityHint={rcm.TEXT.hint} onPress={onRecheck}/>}
     {onAdd&&<Pressable accessibilityRole="button" accessibilityHint="اكتب النشاط وابحث عن مكانه؛ نعرض أثره قبل الإضافة" onPress={onAdd} style={s.add}><Txt weight="semibold" style={{color:c.primary,textAlign:'center'}}>+ أضف نشاطًا لهذا اليوم</Txt></Pressable>}
     {onAddFixed&&<Button variant="outline" title="+ أضف موعدًا ثابتًا" accessibilityHint="حجز أو موعد لا يتغير؛ نعرض أثره على اليوم قبل الإضافة" onPress={onAddFixed}/>}
     {wishlist&&<View style={s.wish}>

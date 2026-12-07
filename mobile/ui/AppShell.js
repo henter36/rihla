@@ -25,6 +25,7 @@ const {color:c}=require('./tokens.cjs');
 const nav=require('./nav-policy.cjs');
 const vm=require('./view-models.cjs');
 const dm=require('./day-model.cjs');
+const rcm=require('./recheck-model.cjs');
 const am=require('./activity-model.cjs');
 const brm=require('./booking-request-model.cjs');
 const pm=require('./prefs-model.cjs');
@@ -100,6 +101,7 @@ function editApi(source,tripId){
  const proposal=pid=>`/trips/${tripId}/proposals/${pid}`;
  return {
   preview:body=>source.post(`/trips/${tripId}/edit-preview`,body),
+  propose:body=>source.post(`/trips/${tripId}/proposals`,body),
   template:pid=>source.get(`${proposal(pid)}/route-review`),
   search:query=>source.post('/places/preview',query),
   review:(pid,selection)=>source.post(`${proposal(pid)}/route-review`,selection),
@@ -121,6 +123,10 @@ function mailLodgings(inbox){
 function lodgingProps(model,dayId,open){
  return {lodging:lm.summary(model),lodgingLine:lm.dayLine(model,dayId),onLodging:open?()=>open({kind:'lodging'}):null,onAddFixed:open?()=>open({kind:'fixed',dayId}):null,
   bookings:(model.bookings??[]).length,onBookings:open?()=>open({kind:'bookings'}):null};
+}
+// «أعد حساب التنقل» (#311): offered only online, for a day ahead with a real transition to check.
+function recheckProps(model,dayId,today,start){
+ return {onRecheck:start&&rcm.recheckable(model,dayId,today)?()=>start(dayId):null};
 }
 // A fixed appointment on a saved trip (#309) is recorded through booking-preview/accept (#307).
 function bookingChangeApi(source,tripId){
@@ -322,6 +328,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   const activity=editTarget(program.model,program.visit);
   if(activity)setEditFlow({kind:a.id,activity});
  };
+ const recheckDay=dayId=>setEditFlow({kind:'recheck',activity:{dayId,title:''}});
  const finishEdit=message=>{
   const wishItemId=editFlow?.wishItemId;
   setEditFlow(null);
@@ -391,7 +398,8 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={addOwn}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}
      gaps={mm.gapsView(program.gaps,Date.now(),dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onOpenUrl={u=>openExternal(u,setNote)}
-     {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}/>}
+     {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}
+     {...recheckProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,today,!offline&&recheckDay)}/>}
    {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking}/>}
    {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}/>}
    {dest==='account'&&editing&&!privacy&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
