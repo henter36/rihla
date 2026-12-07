@@ -53,6 +53,13 @@ function placementChoice(c,day,old,others,{lo,hi,duration},{reserve,gap,policy,p
   choices.sort((a,b)=>a.shift-b.shift);
   return choices[0]??null;
 }
+function buildCandidateOption(trip,day,old,c,existing,donor,best,duration,decision){
+  const next=structuredClone(trip),d=next.days.find(d=>d.id===day.id);
+  if(existing){const source=next.days.find(x=>x.id===donor.id);source.activities=source.activities.filter(a=>a.id!==existing.id)}
+  d.activities=d.activities.filter(a=>a.id!==old?.id);d.activities.push(best.activity);d.activities.sort((a,b)=>a.start-b.start||a.id.localeCompare(b.id));next.routes=[];
+  if(assess(next).some(i=>i.blocking&&i.code!=='ROUTE_UNVERIFIED'))return null;
+  return {kind:existing?'move':'insert',fromDayId:donor?.id??null,fromDate:donor?.date??null,candidateId:c.id,name:c.name,place:c.place,start:best.activity.start,duration,earliest:best.activity.earliest,latest:best.activity.latest,shiftMinutes:best.shift,preferenceScore:decision?.score??0,neighborStraightLineMeters:best.geo,sourceUrls:[...new Set((c.fields??[]).map(f=>f.url).filter(u=>typeof u==='string'&&/^https:\/\//.test(u)))].slice(0,6),proposal:{baseRevision:trip.revision,next,issues:[],affected:existing?[donor.id,day.id]:[day.id],requiresRouteReview:true}};
+}
 function candidateOptions(trip,day,old,records,preferences,{now=Date.now(),reserve=30,rest=15,fixedCandidateIds=[],includeAll=false}={}){
  if(day.activeResume||day.activities.some(a=>a.completed)||Date.parse(localInstant(day.date,day.start,day.zone))<=now)throw fail('EDIT_ACTIVE_DAY_REQUIRED');
  const others=day.activities.filter(a=>a.id!==old?.id),scheduled=trip.days.flatMap(d=>d.activities);
@@ -66,14 +73,33 @@ function candidateOptions(trip,day,old,records,preferences,{now=Date.now(),reser
   const {duration}=window;
   const decision=policy?.decisions.get(c.id);if(decision&&!decision.eligible)continue;
   const best=placementChoice(c,day,old,others,window,{reserve,gap,policy,points});if(!best)continue;
-  const next=structuredClone(trip),d=next.days.find(d=>d.id===day.id);
-  if(existing){const source=next.days.find(x=>x.id===donor.id);source.activities=source.activities.filter(a=>a.id!==existing.id)}
-  d.activities=d.activities.filter(a=>a.id!==old?.id);d.activities.push(best.activity);d.activities.sort((a,b)=>a.start-b.start||a.id.localeCompare(b.id));next.routes=[];
-  if(assess(next).some(i=>i.blocking&&i.code!=='ROUTE_UNVERIFIED'))continue;
-  options.push({kind:existing?'move':'insert',fromDayId:donor?.id??null,fromDate:donor?.date??null,candidateId:c.id,name:c.name,place:c.place,start:best.activity.start,duration,earliest:best.activity.earliest,latest:best.activity.latest,shiftMinutes:best.shift,preferenceScore:decision?.score??0,neighborStraightLineMeters:best.geo,sourceUrls:[...new Set((c.fields??[]).map(f=>f.url).filter(u=>typeof u==='string'&&/^https:\/\//.test(u)))].slice(0,6),proposal:{baseRevision:trip.revision,next,issues:[],affected:existing?[donor.id,day.id]:[day.id],requiresRouteReview:true}});
+  const option=buildCandidateOption(trip,day,old,c,existing,donor,best,duration,decision);
+  if(option)options.push(option);
  }
  // Unknown distance is never treated as a short route; rank primarily by
  // preferences and keeping the original timing.
  options.sort((a,b)=>Number(a.kind==='move')-Number(b.kind==='move')||b.preferenceScore-a.preferenceScore||a.shiftMinutes-b.shiftMinutes||(a.neighborStraightLineMeters??Infinity)-(b.neighborStraightLineMeters??Infinity)||a.candidateId.localeCompare(b.candidateId));
  return {dayId:day.id,replaced:old?{activityId:old.id,title:old.title,start:old.start,duration:old.duration}:null,options:includeAll?options:options.slice(0,6),canApprove:false,saved:false,routeRequests:0,note:'خيارات من نوافذ البحث المراجعة، لا تأكيد تشغيل أو توفر. النقل بين الأيام لا يفرغ يوم المصدر. المسافات الاسترشادية ليست مسارات. لا تغيير حتى القبول وإعادة مراجعة الانتقالات.'};
+}
+
+function withinGap(day,i,start,duration){
+ const before=day.activities[i-1],after=day.activities[i+1];
+ return start>=(before?before.start+before.duration:day.start)&&start+duration<=(after?.start??day.end);
+}
+// Reapply the same visit policy; never move a different activity or booking.
+export function retimeReplacement(option,start,records,preferences,target=option.start){
+ if(!Number.isSafeInteger(start)||option.kind!=='insert'||!Number.isInteger(option.earliest)||!Number.isInteger(option.latest)||start<option.earliest||start+option.duration>option.latest)return null;
+ const next=structuredClone(option.proposal.next),day=next.days.find(d=>d.id===option.proposal.affected[0]),i=day?.activities.findIndex(a=>a.id===option.candidateId);
+ if(i==null||i<0||option.proposal.affected.length!==1)return null;
+ const old=day.activities[i];
+ if(locked(old)||old.start!==option.start||old.duration!==option.duration||!withinGap(day,i,start,old.duration))return null;
+ const c=records.find(r=>r.id===old.id);
+ if(!c||c.planningWindowBasis==='fixed_session')return null;
+ const window=candidateWindow(c,day,next.days.flatMap(d=>d.activities),old);
+ if(!window||start<window.lo||start+old.duration>window.hi)return null;
+ const policy=activityPolicy(records.map(r=>({...r,durationMinutes:r.planningVisitMinutes})),preferences),activity={...old,start};
+ if(policy?.decisions.get(c.id)?.eligible===false||policy?.dayReason({...day,activities:day.activities.filter(a=>a.id!==old.id)},c,activity))return null;
+ day.activities[i]=activity;
+ if(assess(next).some(x=>x.blocking&&x.code!=='ROUTE_UNVERIFIED'))return null;
+ return {...option,start,shiftMinutes:Math.abs(start-target),proposal:{...option.proposal,next}};
 }

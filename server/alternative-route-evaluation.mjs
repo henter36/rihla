@@ -109,19 +109,44 @@ async function dayRouteEstimate(day,selection,reader,restMinutes){
  const {fits,...totals}=summary;
  return {status:fits?'day_route_estimate_fits':'day_route_conflict',reason:fits?null:'DAY_ROUTE_ARRIVAL_CONFLICT',...totals};
 }
-async function evaluate(trip,dayId,removed,option,records,selection,reader,restMinutes){
+async function evaluate(trip,dayId,removed,option,records,selection,reader,restMinutes,retime){
  const target=replacementDay(trip,dayId,removed,option);
  if(!target)return conditional(option,'REPLACEMENT_PROPOSAL_MISMATCH');
  const {day,candidate}=target;
  if(!['walk','car','transit'].includes(day.mode))return conditional(option,'MODE_REQUIRES_TIMETABLE_REVIEW');
  const record=records.find(r=>r.id===candidate.id);
  if(!record||!generationScheduleGate({days:[{...day,activities:[candidate]}]},[record]).canReviewRoute)return conditional(option,'VISIT_EVIDENCE_REQUIRED');
- const row=await evaluateLocation(day,candidate,option,selection,reader,restMinutes);
+ const initial=await evaluateLocation(day,candidate,option,selection,reader,restMinutes);
+ const row=await tryRetiming({trip,dayId,removed,day,candidate,option,initial,selection,reader,restMinutes,retime});
  if(hasPublishedPoint(day,selection)){
   if(row.status==='day_route_estimate_fits')return {...row,reason:'PUBLISHED_POINT_REVIEW_REQUIRED'};
   if(row.status==='day_route_conflict'||row.status==='local_route_conflict')return {...row,status:'conditional',reason:'PUBLISHED_POINT_ROUTE_CONFLICT'};
  }
  return row;
+}
+function repairStart(day,c,option,row){
+ if(!Number.isInteger(option.earliest)||!Number.isInteger(option.latest))return null;
+ const {after}=neighbors(day,c);
+ const lo=Math.max(option.earliest,row.arrivalMinutes);
+ let hi=option.latest-c.duration;
+ if(day.mode!=='transit')hi=Math.min(hi,c.start+after.minute-row.nextArrivalMinutes);
+ if(lo>hi)return null;
+ const target=Math.min(hi,Math.max(lo,c.start));
+ if(target!==c.start)return target;
+ return day.mode==='transit'&&lo<c.start?lo:null;
+}
+async function tryRetiming({trip,dayId,removed,day,candidate,option,initial,selection,reader,restMinutes,retime}){
+ if(!retime||initial.status!=='local_route_conflict')return initial;
+ const start=repairStart(day,candidate,option,initial);
+ if(start===null)return initial;
+ const adjusted=retime(option,start);
+ if(!adjusted)return initial;
+ const next=replacementDay(trip,dayId,removed,adjusted);
+ if(!next)return initial;
+ const repaired=await evaluateLocation(next.day,next.candidate,adjusted,selection,reader,restMinutes);
+ if(repaired.status==='day_route_estimate_fits')return {...repaired,proposedStart:adjusted.start};
+ if(repaired.status==='conditional')return {...initial,status:'conditional',reason:repaired.reason};
+ return initial;
 }
 async function evaluateLocation(day,c,option,selection,reader,restMinutes){
  const {before,after}=neighbors(day,c),a=endpoint(before,selection),b=endpoint(after,selection),p=endpoint({id:c.id,label:c.place},selection);
@@ -140,10 +165,10 @@ async function evaluateLocation(day,c,option,selection,reader,restMinutes){
  return {...local,status:full.status,reason:full.reason,dayTravelMinutes:full.travelMinutes,dayBufferMinutes:full.bufferMinutes??null,dayWaitingMinutes:full.waitingMinutes??null,dayTravelDeltaMinutes:null};
 }
 const rank={day_route_estimate_fits:0,conditional:1,local_route_conflict:2,day_route_conflict:2};
-export async function evaluateReplacementRoutes({trip,dayId,removedActivityId,options,records,selection},{route=computeRoute,env=process.env,fetcher=fetch,restMinutes=15,requestLimit=GEO_BUDGET.routeRequests,clock=Date.now}={}){
+export async function evaluateReplacementRoutes({trip,dayId,removedActivityId,options,records,selection},{route=computeRoute,env=process.env,fetcher=fetch,restMinutes=15,requestLimit=GEO_BUDGET.routeRequests,clock=Date.now,retime}={}){
  if(!(selection instanceof Map)||!Array.isArray(options)||!Array.isArray(records)||!int(restMinutes)||!Number.isSafeInteger(requestLimit)||requestLimit<1||requestLimit>GEO_BUDGET.routeRequests)throw Error('INVALID_ALTERNATIVE_EVALUATION');
  const reader=routeReader({route,env,fetcher,requestLimit,clock}),rows=[];
- for(const option of options)rows.push(await evaluate(trip,dayId,removedActivityId,option,records,selection,reader,restMinutes));
+ for(const option of options)rows.push(await evaluate(trip,dayId,removedActivityId,option,records,selection,reader,restMinutes,retime));
  const original=trip.days.find(d=>d.id===dayId);
  const baseline=rows.some(r=>r.status==='day_route_estimate_fits')?await dayRouteEstimate(original,selection,reader,restMinutes):null;
  for(const row of rows){

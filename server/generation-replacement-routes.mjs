@@ -1,6 +1,7 @@
 // Estimate routes using already selected place IDs and attributed published
 // points. Published points are not traveler confirmations or verified entrances.
 import {coordinates,waypoint} from './routing-point.mjs';
+import {retimeReplacement} from './activity-replacement.mjs';
 import {geographicPoints} from './research-geography.mjs';
 import {evaluateReplacementRoutes} from './alternative-route-evaluation.mjs';
 import {ROUTE_REVIEW_LIMITS} from './route-review.mjs';
@@ -36,9 +37,11 @@ const routeCheck=r=>({status:r.status,reason:r.reason??null,routeDeltaMinutes:r.
 export async function replacementRouteList(preview,prepared,records,preferences,context,{now,route,env,fetcher,rest}){
  const selection=replacementSelection(preview,prepared.dayId,records,context,now);
  const options=new Map(prepared.options.map(o=>[o.candidateId,o]));
- const comparison=route||env.GOOGLE_MAPS_API_KEY?await evaluateReplacementRoutes({trip:preview.trip,dayId:prepared.dayId,removedActivityId:prepared.replaced.activityId,options:prepared.options,records,selection},{route,env,fetcher,clock:()=>now,restMinutes:Math.max(rest,preferences?.minGapMinutes??0)}):{routeRequests:0,searchLimited:false,options:prepared.options.slice(0,5).map(o=>({candidateId:o.candidateId,status:'conditional',reason:'ROUTE_PROVIDER_NOT_CONFIGURED'}))};
+ const comparison=route||env.GOOGLE_MAPS_API_KEY?await evaluateReplacementRoutes({trip:preview.trip,dayId:prepared.dayId,removedActivityId:prepared.replaced.activityId,options:prepared.options,records,selection},{route,env,fetcher,clock:()=>now,retime:(option,start)=>retimeReplacement(option,start,records,preferences,prepared.replaced.start),restMinutes:Math.max(rest,preferences?.minGapMinutes??0)}):{routeRequests:0,searchLimited:false,options:prepared.options.slice(0,5).map(o=>({candidateId:o.candidateId,status:'conditional',reason:'ROUTE_PROVIDER_NOT_CONFIGURED'}))};
  const cards=comparison.options.map(row=>{
-  const {proposal,...card}=options.get(row.candidateId);
+  const option=options.get(row.candidateId),adjusted=row.proposedStart===undefined?option:retimeReplacement(option,row.proposedStart,records,preferences,prepared.replaced.start);
+  const {proposal,...card}=adjusted??option;
+  if(!adjusted)return {...card,routeCheck:routeCheck({status:'conditional',reason:'REPLACEMENT_PROPOSAL_MISMATCH'})};
   return {...card,routeCheck:routeCheck(row)};
  });
  return {...prepared,status:'replacement_options',baseRevision:preview.trip.revision,routeRequests:comparison.routeRequests,searchLimited:comparison.searchLimited,options:cards,note:'بدائل مقترحة؛ راجع المسار قبل اعتماد أي تعديل.'};

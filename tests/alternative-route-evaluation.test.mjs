@@ -91,3 +91,20 @@ test('transit uses the actual local departure and full boarding timeline, with t
  const expired=await run({input:{trip:t,options:[o]},route,settings:{clock:()=>Date.parse('2027-01-03T00:00:00Z')}});
  assert.equal(expired.options[0].status,'conditional');assert.equal(calls.length,0);
 });
+
+test('retiming is evaluated again at the adjusted transit departure, not assumed feasible',async()=>{
+ const t=structuredClone(trip);t.days[0].mode='transit';
+ const o=option('close');o.earliest=650;o.latest=870;o.duration=30;o.start=720;o.proposal.next.days[0].mode='transit';
+ const calls=[],clock=()=>Date.parse('2027-01-01T00:00:00Z');
+ const route=async x=>{
+  calls.push(x);
+  const ms=Date.parse(x.departureTime),duration=x.destinationPlaceId==='close'?80:10;
+  return {status:'provider_response',source:'Google Maps',durationMinutes:duration,legs:[{steps:[{travelMode:'TRANSIT',transitDetails:{stopDetails:{departureStop:{name:'First'},arrivalStop:{name:'Second'},departureTime:new Date(ms+60000).toISOString(),arrivalTime:new Date(ms+duration*60000).toISOString()}}}]}]};
+ };
+ const retime=(option,start)=>{const adjusted=structuredClone(option);adjusted.start=start;adjusted.proposal.next.days[0].activities[1].start=start;return adjusted;};
+ const r=await run({input:{trip:t,options:[o]},route,settings:{clock,retime}});
+ assert.equal(r.options[0].status,'day_route_estimate_fits');assert.equal(r.options[0].proposedStart,730);
+ const outbound=calls.filter(x=>x.originPlaceId==='close'&&x.destinationPlaceId==='B').map(x=>x.departureTime);
+ assert.equal(new Set(outbound).size,2);
+ assert.equal(o.proposal.next.days[0].activities[1].start,720);
+});

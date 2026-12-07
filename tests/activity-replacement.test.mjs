@@ -63,3 +63,21 @@ test('replacement listing estimates published candidate routes after a validated
   assert.equal(typeof r.options[0].routeCheck.dayTravelDeltaMinutes,'number');assert.equal(r.canApprove,false);assert.deepEqual(g.read(id).trip,draft.trip);assert.equal(store.list().length,0);
  }finally{store.close()}
 });
+
+test('replacement retimes a reachable published candidate and previews the offered time without moving fixed visits',async()=>{
+ const store=openStore(':memory:');
+ const published={...records[1],identity:{activityId:'museum',venueName:'Venue museum',locationStatus:'published_point_review_required',issues:[],venueObservations:[{name:'Venue museum',pointKind:'published_location_not_verified_entrance',point:{latitude:41.98,longitude:2.82},sources:[{url:'https://example.org/museum'}]}]}};
+ try{
+  const g=createItineraryGeneration({store,clock:()=>now,researcher:async()=>({activities:[records[0],published,...records.slice(2)],preview:{trip:{days:[]}}}),route:async x=>({status:'provider_response',source:'Google Maps',durationMinutes:x.destinationPoint?55:5})});
+  const draft=await g.generate(raw),old=draft.trip.days[0].activities[0],s=g.template(id);delete s.canApprove;
+  for(const day of s.days){for(const stop of day.stops){stop.placeId=stop.label.replaceAll(' ','-');stop.confirmed=true;}}
+  assert.equal((await g.review(id,s)).canApprove,true);
+  const result=await g.editPreview(id,list),card=result.options[0];
+  assert.equal(card.routeCheck.status,'day_route_estimate_fits');assert.ok(card.start>old.start);
+  const preview=g.editPreview(id,{...list,kind:'replace',candidateId:'museum'});
+  assert.equal(preview.candidate.start,card.start);
+  assert.equal(preview.proposal.next.days[0].activities.find(a=>a.id==='museum').start,card.start);
+  assert.deepEqual(preview.proposal.next.days[0].activities.find(a=>a.fixed),draft.trip.days[0].activities.find(a=>a.fixed));
+  assert.deepEqual(g.read(id).trip,draft.trip);assert.equal(store.list().length,0);
+ }finally{store.close()}
+});

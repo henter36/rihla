@@ -3,7 +3,7 @@ import {captureReplacementPlaces,replacementRouteList,reviewedConflict} from './
 import {ROUTE_REVIEW_LIMITS} from './route-review.mjs';
 import {adminAuditProjection} from './generation-admin-audit.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
-import {replacementOptions,completionOptions} from './activity-replacement.mjs';
+import {replacementOptions,completionOptions,retimeReplacement} from './activity-replacement.mjs';
 import {summarizeItinerary} from './itinerary-planner.mjs';
 import {previewWalkingRepair,previewWalkingReorder} from './route-repair.mjs';
 // Local-development generation coordinator. Durable attempt IDs prevent
@@ -95,7 +95,8 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   if(recommendationGate)result.options=result.options.filter(o=>recommendationGate.research(records.find(c=>c.id===o.candidateId))!=='excluded');
   d.replacementChecks??=new Map();
   const conflicts=new Set(result.options.filter(o=>['day_route_conflict','local_route_conflict'].includes(o.routeCheck.status)).map(o=>o.candidateId));
-  d.replacementChecks.set(prepared.replaced.activityId,{revision:previous.trip.revision,expiresAt:Math.min(d.expiresAt,context?.expiresAt??Infinity,clock()+ROUTE_REVIEW_LIMITS.ttlMinutes*60000),conflicts});
+  const offered=new Map(result.options.map(o=>[o.candidateId,o.start]));
+  d.replacementChecks.set(prepared.replaced.activityId,{revision:previous.trip.revision,expiresAt:Math.min(d.expiresAt,context?.expiresAt??Infinity,clock()+ROUTE_REVIEW_LIMITS.ttlMinutes*60000),conflicts,offered});
   return result;
  }
  const proposal=d=>({baseRevision:d.preview.trip.revision,next:d.preview.trip,issues:d.preview.issues,affected:d.preview.trip.days.map(x=>x.id)});
@@ -156,7 +157,12 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
     const result=replacementOptions(d.preview.trip,raw.activityId,records,d.preferences,{now:clock(),reserve:GENERATION_LIMITS.transferReserveMinutes,rest:GENERATION_LIMITS.restMinutes,fixedCandidateIds:d.fixedCandidateIds,includeAll:true});
     if(listing)return listReplacements(d,result,records);
     if(reviewedConflict(d.replacementChecks,raw.activityId,raw.candidateId,d.preview.trip.revision,clock()))throw fail('EDIT_REPLACEMENT_ROUTE_CONFLICT');
-    const chosen=result.options.find(c=>c.candidateId===raw.candidateId);
+    const original=result.options.find(c=>c.candidateId===raw.candidateId);
+    if(!original)throw fail('EDIT_REPLACEMENT_UNAVAILABLE');
+    const prior=d.replacementChecks?.get(raw.activityId);
+    const offered=prior?.revision===d.preview.trip.revision?prior.offered.get(raw.candidateId):undefined;
+    if(offered!==undefined&&offered!==original.start&&prior.expiresAt<=clock())throw fail('EDIT_REPLACEMENT_UNAVAILABLE');
+    const chosen=offered!==undefined&&offered!==original.start?retimeReplacement(original,offered,records,d.preferences,result.replaced.start):original;
     if(!chosen)throw fail('EDIT_REPLACEMENT_UNAVAILABLE');
     const editId=randomUUID();
     d.pendingEdit={id:editId,proposal:chosen.proposal,replacedId:raw.activityId,candidateId:chosen.candidateId};
