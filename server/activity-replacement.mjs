@@ -32,6 +32,7 @@ function candidateWindow(c,day,scheduled,existing){
  if(!c.sourceReview?.eligibleDates?.includes(day.date)||c.sourceReview?.excludedDates?.includes(day.date))return null;
  const w=c.planningWindows?.[day.date],lo=minute(w?.start),hi=minute(w?.end),duration=c.planningVisitMinutes;
  if(lo===null||hi===null||!Number.isInteger(duration)||duration<1||duration>1440||hi-lo<duration)return null;
+ if(c.planningWindowBasis==='fixed_session'&&hi-lo!==duration)return null;
  return {lo,hi,duration};
 }
 function placementChoices(c,day,old,others,{lo,hi,duration},{reserve,gap,policy,points}){
@@ -41,7 +42,7 @@ function placementChoices(c,day,old,others,{lo,hi,duration},{reserve,gap,policy,
   function offer(end,prev,next){
    const latestStart=Math.min(end,bounds.latest)-duration;
    if(cursor>latestStart)return;
-   const target=old?.start??cursor,start=Math.max(cursor,Math.min(target,latestStart)),activity={id:c.id,title:c.name,place:c.place,start,duration,...bounds,fixed:false};
+   const target=old?.start??cursor,start=Math.max(cursor,Math.min(target,latestStart)),activity={id:c.id,title:c.name,place:c.place,start,duration,...bounds,fixed:c.planningWindowBasis==='fixed_session'};
    if(policy?.dayReason({...day,activities:others},c,activity))return;
    const p=points.get(c.id),anchors=[prev,next].filter(Boolean).map(a=>points.get(a.id));
    const geo=p&&anchors.length&&anchors.every(Boolean)?Math.round(anchors.reduce((n,a)=>n+straightLineMeters(p,a),0)):null;
@@ -68,7 +69,8 @@ function candidateOptions(trip,day,old,records,preferences,{now=Date.now(),reser
  const gap=reserve+Math.max(rest,policy?.preferences.minGapMinutes??0),options=[];
  for(const c of records){
   const donor=trip.days.find(d=>d.activities.some(a=>a.id===c.id)),existing=donor?.activities.find(a=>a.id===c.id);
-  if(fixedIds.has(c.id)||!donorAllowed(c,donor,existing,day,old,now))continue;
+  if(fixedIds.has(c.id)&&c.planningWindowBasis!=='fixed_session')continue;
+  if(!donorAllowed(c,donor,existing,day,old,now))continue;
   const window=candidateWindow(c,day,scheduled,existing);if(!window)continue;
   const {duration}=window;
   const decision=policy?.decisions.get(c.id);if(decision&&!decision.eligible)continue;

@@ -117,7 +117,14 @@ export function pruneActivityCardEvidence(trip,rows){
 }
 export function collectActivityCardEvidence(trip,records){
  if(!Array.isArray(records)){return []}
- return pruneActivityCardEvidence(trip,records.slice(0,100).flatMap(r=>Array.isArray(r?.cardEvidence)?r.cardEvidence.slice(0,100).filter(row=>row?.activityId===r.id&&row.title===r.name&&row.place===r.place):[]));
+ // Filter by exact scheduled identity before any row limit. Unscheduled
+ // discovery candidates must never consume the budget for a selected visit.
+ const index=activityIndex(trip);
+ const scheduled=records.filter(r=>{
+  const found=index.get(r?.id);
+  return found&&found.a.title===r.name&&found.a.place===r.place;
+ });
+ return pruneActivityCardEvidence(trip,scheduled.flatMap(r=>Array.isArray(r.cardEvidence)?r.cardEvidence.filter(row=>row?.activityId===r.id&&row.title===r.name&&row.place===r.place&&(row.date===null||row.date===index.get(r.id).date)).slice(0,100):[]));
 }
 function sourceId(tripId,row){
  return 'source:'+createHash('sha256').update(JSON.stringify([tripId,row.activityId,row.date,row.field,row.value,row.url,row.retrievedAt,row.sha256])).digest('hex');
