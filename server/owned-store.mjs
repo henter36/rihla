@@ -13,6 +13,7 @@ import {confirmedPlaceView} from './confirmed-place-view.mjs';
 import {collectActivityCardEvidence,pruneActivityCardEvidence} from './activity-card-evidence.mjs';
 import {initializePrivacyRequests,privacyRequestsAccess} from './privacy-requests.mjs';
 import {initializePrivacyExports,privacyExportsAccess} from './privacy-exports.mjs';
+import {generationExportReferences,readGenerationExport} from './generation-privacy-export.mjs';
 // #19: opt-in persistent ownership store. ownerId MUST be resolved by trusted
 // server authentication, not supplied by a traveler. No legacy migration here.
 import {DatabaseSync} from 'node:sqlite';
@@ -103,7 +104,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
   const mailAliases=bookingMail.bookingMailAliasMetadata(),inboxItems=bookingInbox.listBookingInboxItems(),bookingRequestItems=bookingRequests.listBookingRequests(),bookingReplyReviewItems=bookingReplyReviews.listBookingReplyReviews(),bookingMessageIds=bookingMessages.bookingMessageIdsForExport();
   return {version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces,...(lists.length?{wishlists:lists}:{}),...(mailAliases.length?{mailAliases}:{}),...(inboxItems.length?{inboxItems}:{}),...(bookingRequestItems.length?{bookingRequestItems}:{}),...(bookingReplyReviewItems.length?{bookingReplyReviewItems}:{}),...(bookingMessageIds.length?{bookingMessageIds}:{})};
  };
- const exports=privacyExportsAccess(db,ownerId,{clock,requests,snapshot,readBookingMessages:bookingMessages.readExportBookingMessages});
+ const exports=privacyExportsAccess(db,ownerId,{clock,requests,snapshot,readBookingMessages:bookingMessages.readExportBookingMessages,generationReferences:at=>generationExportReferences(db,ownerId,at),readGenerationData:(refs,at)=>readGenerationExport(db,ownerId,refs,at)});
  return Object.freeze({
   ...preferences,
   ...wishlists,
