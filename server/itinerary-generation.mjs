@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {readGenerationStatus} from './generation-job-status.mjs';
 import {restoreDurableDraft} from './generation-durable-coordinator.mjs';
 import {createReplacementRouteSession} from './alternative-route-evaluation.mjs';
 import {runFocusedReplacementResearch} from './replacement-discovery.mjs';
@@ -41,7 +42,7 @@ function chooseOfferedReplacement(candidates,start,records,preferences,target){
 }
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,focusedResearch=researcher?null:runFocusedReplacementResearch}={}){
- const drafts=new Map();let busy=false,reviews;
+ const drafts=new Map();let busy=false,reviews,activeRequestId=null;
  // Construct the review service only when reviewing a generated itinerary.
  // Independent discovery endpoints must never access the trip store.
  const draftForTrip=id=>[...drafts.values()].find(d=>d.preview.trip.id===id&&!d.approved&&d.expiresAt>clock());
@@ -171,7 +172,47 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   const result=await runJourney(state,{services,save:()=>{},env,fetcher});
   return {...result,sourceRegistryStatus:configuration.status,verificationContext:generationVerificationContext(state)};
  }
+ async function executeClaimed(input,normalized){
+  busy=true;activeRequestId=input.requestId;
+  try{
+   const rawResult=await (researcher??live)(input.discoveryInput);
+   const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
+   const preview=assembleItinerary(input,result);
+   const d={requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,discoveryInput:input.discoveryInput,records:result.activities,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
+   if(durableDrafts){
+    const saved=store.completeGenerationJob(input.requestId,{tripId:preview.trip.id,revision:preview.trip.revision,expiresAt:d.expiresAt,draft:d});
+    d.snapshotFingerprint=saved.snapshotFingerprint;
+   }else{store.finishGeneration(input.requestId,'draft_ready')}
+   drafts.set(input.requestId,d);publishAudit(d);return output(d);
+  }catch(e){
+   if(!durableDrafts||store.readGenerationJob(input.requestId)?.status==='started'){store.finishGeneration(input.requestId,'blocked')}
+   throw e;
+  }
+  finally{busy=false;activeRequestId=null}
+ }
+ function requireQueue(){
+  if(!durableDrafts||typeof store.takeGenerationQueue!=='function')throw fail('GENERATION_QUEUE_DISABLED',503);
+  if(!researcher&&env.RIHLA_GENERATION_ENABLED!=='1')throw fail('GENERATION_DISABLED',503);
+ }
+ function jobStatus(id){
+  const status=readGenerationStatus(store,id);
+  if(status?.status==='unknown_outcome'&&activeRequestId===id&&store.readGenerationJob(id)?.status==='started')return {requestId:id,status:'running'};
+  return status;
+ }
  return {
+  acceptQueued(raw){
+   requireQueue();
+   store.acceptGenerationQueue(raw);
+   return jobStatus(raw.requestId);
+  },
+  jobStatus(id){requireQueue();return jobStatus(id)},
+  async runQueued(id){
+   requireQueue();prune();
+   if(busy||drafts.size>=GENERATION_LIMITS.maxDrafts)throw fail('GENERATION_BUSY',429);
+   const input=store.takeGenerationQueue(id);
+   if(!input)return null;
+   return executeClaimed(input,JSON.stringify(input));
+  },
   async generate(raw){
    if(!researcher&&env.RIHLA_GENERATION_ENABLED!=='1')throw fail('GENERATION_DISABLED',503);
    const input=normalizeGeneration(raw,{now:clock()});prune();
@@ -187,22 +228,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    // Claim atomically in SQLite before invoking any provider.
    const claimed=durableDrafts?store.claimGenerationJob(input.requestId,normalized).created:store.claimGeneration(input.requestId,clock());
    if(!claimed)throw fail('GENERATION_ATTEMPT_ALREADY_RECORDED');
-   busy=true;
-   try{
-    const rawResult=await (researcher??live)(input.discoveryInput);
-    const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
-    const preview=assembleItinerary(input,result);
-    const d={requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,discoveryInput:input.discoveryInput,records:result.activities,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
-    if(durableDrafts){
-     const saved=store.completeGenerationJob(input.requestId,{tripId:preview.trip.id,revision:preview.trip.revision,expiresAt:d.expiresAt,draft:d});
-     d.snapshotFingerprint=saved.snapshotFingerprint;
-    }else{store.finishGeneration(input.requestId,'draft_ready')}
-    drafts.set(input.requestId,d);publishAudit(d);return output(d);
-   }catch(e){
-    if(!durableDrafts||store.readGenerationJob(input.requestId)?.status==='started'){store.finishGeneration(input.requestId,'blocked')}
-    throw e;
-   }
-   finally{busy=false}
+   return executeClaimed(input,normalized);
   },
   read(id){const d=get(id);recheck(d);return output(d)},
   audit(id){

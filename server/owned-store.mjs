@@ -1,4 +1,5 @@
 import {initializeGenerationJobMetadata,generationJobAccess} from './generation-job-store.mjs';
+import {generationQueueAccess} from './generation-queue-store.mjs';
 import {initializeBookingMessages,bookingMessagesAccess} from './booking-message-store.mjs';
 import {initializeBookingReplyReviews,bookingReplyReviewsAccess} from './booking-reply-review-store.mjs';
 import {initializeBookingRequests,bookingRequestsAccess} from './booking-request-store.mjs';
@@ -112,6 +113,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
   ...bookingReplyReviews,
   ...bookingMessages,
   ...generationJobAccess(db,ownerId,{clock}),
+  ...generationQueueAccess(db,ownerId,{clock}),
   listConfirmedPlaces:id=>{const record=getRecord(id);return record?places.list(record.trip):[]},
   forgetObsoleteConfirmedPlace:(id,revision,expected)=>places.forgetObsolete(id,revision,expected),
   // Internal, owner-scoped snapshot, not a complete account export.
@@ -137,7 +139,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
    }catch(e){db.exec('ROLLBACK');throw e}
   },
   finishGeneration:(id,status)=>{
-   if(!['draft_ready','blocked'].includes(status)||db.prepare("UPDATE owned_attempts SET status=? WHERE owner_id=? AND id=? AND status='started'").run(status,ownerId,id).changes!==1)throw fail('GENERATION_LEDGER_CONFLICT');
+   if(!['draft_ready','blocked'].includes(status)||db.prepare("UPDATE owned_attempts SET status=? WHERE owner_id=? AND id=? AND status='started' AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)").run(status,ownerId,id).changes!==1)throw fail('GENERATION_LEDGER_CONFLICT');
   },
   createGeneratedTrip:(requestId,t,rev,choices,affected,confirmedPlaces,evidenceRecords=[],expectedFingerprint)=>{
    if(!Number.isSafeInteger(rev)||rev<1||t.revision!==rev+1)return false;

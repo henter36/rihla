@@ -222,3 +222,49 @@ test('opt-in durable coordinator invalidates a pending edit on another process a
   assert.throws(()=>createItineraryGeneration({...services,store:other}).read(requestId),{code:'GENERATION_DRAFT_UNAVAILABLE'});
  }finally{other.close();b.close();a.close();rmSync(dir,{recursive:true,force:true})}
 });
+
+test('queued generation uses one existing pipeline after restart and exposes only local active execution',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-queued-worker-')),path=join(dir,'db.sqlite');
+ let a=openOwnedStore(path,{ownerId:'owner_A',clock}),calls=0,release;
+ const b=openOwnedStore(path,{ownerId:'owner_A',clock}),other=openOwnedStore(path,{ownerId:'owner_B',clock});
+ const pending=new Promise(resolve=>{release=resolve});
+ const services={durableDrafts:true,clock,researcher:async input=>{calls++;assert.ok(!JSON.stringify(input).includes('Private'));await pending;return result}};
+ try{
+  let g=createItineraryGeneration({...services,store:a});
+  assert.deepEqual(g.acceptQueued(raw),{requestId,status:'queued'});
+  assert.equal(calls,0);
+  a.close();a=null;a=openOwnedStore(path,{ownerId:'owner_A',clock});
+  g=createItineraryGeneration({...services,store:a});
+  const peer=createItineraryGeneration({...services,store:b});
+  const foreign=createItineraryGeneration({...services,store:other});
+  assert.equal(peer.jobStatus(requestId).status,'queued');
+  assert.equal(foreign.jobStatus(requestId),null);
+  const work=g.runQueued(requestId);
+  assert.equal(calls,1);
+  assert.equal(g.jobStatus(requestId).status,'running');
+  assert.equal(peer.jobStatus(requestId).status,'unknown_outcome');
+  assert.equal(await peer.runQueued(requestId),null);
+  assert.equal(await foreign.runQueued(requestId),null);
+  await assert.rejects(g.runQueued(requestId),{code:'GENERATION_BUSY'});
+  release();
+  const draft=await work;
+  assert.equal(draft.trip.days[0].activities.find(x=>x.fixed).start,840);
+  assert.equal(peer.jobStatus(requestId).status,'draft_ready');
+  assert.deepEqual(peer.read(requestId).trip,draft.trip);
+  assert.equal(await peer.runQueued(requestId),null);
+  assert.equal(peer.acceptQueued(raw).status,'draft_ready');
+  assert.equal(calls,1);
+ }finally{release();other.close();b.close();a?.close();rmSync(dir,{recursive:true,force:true})}
+});
+test('queued worker failure never hands off the same request again',async()=>{
+ const store=openOwnedStore(':memory:',{ownerId:'owner_A',clock});let calls=0;
+ try{
+  const g=createItineraryGeneration({store,durableDrafts:true,clock,researcher:async()=>{calls++;throw Error('synthetic provider failure')}});
+  assert.equal(g.acceptQueued(raw).status,'queued');
+  await assert.rejects(g.runQueued(requestId),/synthetic provider failure/);
+  assert.equal(g.jobStatus(requestId).status,'unknown_outcome');
+  assert.equal(await g.runQueued(requestId),null);
+  assert.equal(g.acceptQueued(raw).status,'unknown_outcome');
+  assert.equal(calls,1);
+ }finally{store.close()}
+});
