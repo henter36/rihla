@@ -1,5 +1,8 @@
 // Administrative directory holds only audit projections, not owner stores.
-const count=n=>{if(!Number.isSafeInteger(n)||n<0)throw Error('GENERATION_AUDIT_COUNT_INVALID');return n};
+const count=n=>{
+ if(!Number.isSafeInteger(n)||n<0){throw Error('GENERATION_AUDIT_COUNT_INVALID');}
+ return n;
+};
 const pick=(o,keys)=>o==null?null:Object.fromEntries(keys.map(k=>[k,count(o[k])]));
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 function registrySummary(r){
@@ -36,7 +39,7 @@ export function createGenerationAuditService({ledger,clock=Date.now}={}){
    const now=clock();prune(now);const d=drafts.get(id);
    if(!d)return null;
    const audit=structuredClone(d.audit);
-   if(!(d.routeExpiresAt>now)){audit.routeReadiness=null;audit.entranceRoute=null}
+   if(d.routeExpiresAt===null||!Number.isFinite(d.routeExpiresAt)||d.routeExpiresAt<=now){audit.routeReadiness=null;audit.entranceRoute=null}
    return audit;
   },
   quality(range){

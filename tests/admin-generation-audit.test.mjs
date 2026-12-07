@@ -50,3 +50,21 @@ test('ledger overwrites a cohort, honors rolling windows and retention; unavaila
   const service=createGenerationAuditService({ledger,clock:()=>initial});service.measurementFailed();assert.throws(()=>service.quality('7d'),/UNAVAILABLE/);
  }finally{ledger.close()}
 });
+
+test('expired route evidence is removed while the draft remains readable; numeric projection excludes injected content',()=>{
+ let now=initial;
+ const ledger=openGenerationQualityLedger(':memory:'),service=createGenerationAuditService({ledger,clock:()=>now}),itineraryId=randomUUID(),sampleId=randomUUID();
+ const audit={itineraryId,revision:1,expiresAt:new Date(initial+30*60000).toISOString(),sourceRegistry:{status:'configured',registered:2,consulted:1,private:'private source'},daylight:1,scheduleGate:{reviewed:2,issues:0,travelerSupplied:0},sourceReadiness:{total:2,scoped:1,corroborated:0},routeReadiness:{reviewed:2,scheduled:2},entranceRoute:{matched:1,total:1},private:'private itinerary'};
+ try{
+  service.publish({sampleId,createdAt:initial,audit,reviewed:true,routeExpiresAt:initial+60000});
+  const before=service.read(itineraryId);
+  assert.equal(before.routeReadiness.reviewed,2);
+  assert.ok(!JSON.stringify(before).includes('private'));
+  now+=60000;
+  const after=service.read(itineraryId);
+  assert.equal(after.routeReadiness,null);assert.equal(after.entranceRoute,null);assert.equal(after.revision,1);
+  assert.equal(service.quality('1d').routeReviewed,1);
+  now=initial+30*60000;
+  assert.equal(service.read(itineraryId),null);
+ }finally{ledger.close()}
+});
