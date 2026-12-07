@@ -81,3 +81,54 @@ test('reconnecting after the first planned day begins returns the recorded attem
   assert.throws(()=>a.acceptGenerationQueue({...raw,requestId:'22222222-2222-4222-8222-222222222222'}),{code:'GENERATION_DATE_OR_ZONE_INVALID'});
  }finally{a.close()}
 });
+
+test('handoff retains the exact normalized input without authorizing another dispatch',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-retained-input-')),path=join(dir,'db.sqlite');
+ let at=now;const clock=()=>at;
+ let a=openOwnedStore(path,{ownerId:'owner_A',clock});
+ const b=openOwnedStore(path,{ownerId:'owner_B',clock}),db=new DatabaseSync(path);
+ try{
+  const raw=rawInput(),expected=normalizeGeneration(raw,{now});
+  a.acceptGenerationQueue(raw);
+  assert.equal(a.readRetainedGenerationInput(requestId),null);
+  assert.deepEqual(a.takeGenerationQueue(requestId),expected);
+  a.close();a=openOwnedStore(path,{ownerId:'owner_A',clock});
+  assert.deepEqual(a.readRetainedGenerationInput(requestId),expected);
+  assert.equal(a.readRetainedGenerationInput(requestId).days[0].activities[0].start,840);
+  assert.equal(b.readRetainedGenerationInput(requestId),null);
+  assert.equal(a.nextGenerationQueuedId(),null);
+  assert.equal(a.takeGenerationQueue(requestId),null);
+  assert.equal(readGenerationStatus(a,requestId).status,'unknown_outcome');
+  assert.deepEqual(a.acceptGenerationQueue(raw),{created:false,queued:false});
+  db.prepare('UPDATE owned_attempts SET resume_input=? WHERE owner_id=? AND id=?').run('{}','owner_A',requestId);
+  assert.throws(()=>a.readRetainedGenerationInput(requestId),{code:'GENERATION_LEDGER_CONFLICT'});
+  db.prepare('UPDATE owned_attempts SET resume_input=? WHERE owner_id=? AND id=?').run(JSON.stringify(expected),'owner_A',requestId);
+  at+=30*60000;
+  assert.equal(a.readRetainedGenerationInput(requestId),null);
+  purgeExpiredGenerationDrafts(db,at);
+  assert.deepEqual({...db.prepare('SELECT resume_input,resume_expires_at FROM owned_attempts WHERE owner_id=? AND id=?').get('owner_A',requestId)},{resume_input:null,resume_expires_at:null});
+ }finally{db.close();a.close();b.close();rmSync(dir,{recursive:true,force:true})}
+});
+test('handoff and retained input are atomic, and terminal or backup recovery removes the input',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-retained-atomic-')),path=join(dir,'db.sqlite');
+ const a=openOwnedStore(path,{ownerId:'owner_A',clock:()=>now}),db=new DatabaseSync(path);
+ try{
+  a.acceptGenerationQueue(rawInput());
+  db.exec("CREATE TRIGGER fail_handoff BEFORE DELETE ON owned_generation_queue BEGIN SELECT RAISE(ABORT,'test_failure'); END");
+  assert.throws(()=>a.takeGenerationQueue(requestId),/test_failure/);
+  assert.equal(a.isGenerationQueued(requestId),true);
+  assert.equal(a.readRetainedGenerationInput(requestId),null);
+  db.exec('DROP TRIGGER fail_handoff');
+  a.takeGenerationQueue(requestId);
+  a.finishGeneration(requestId,'blocked');
+  assert.equal(a.readRetainedGenerationInput(requestId),null);
+  assert.equal(db.prepare('SELECT resume_input FROM owned_attempts WHERE id=?').get(requestId).resume_input,null);
+  const other='22222222-2222-4222-8222-222222222222';
+  a.acceptGenerationQueue({...rawInput(),requestId:other});
+  a.takeGenerationQueue(other);
+  discardRestoredGenerationDrafts(db);
+  assert.equal(a.readRetainedGenerationInput(other),null);
+  assert.equal(db.prepare('SELECT resume_input FROM owned_attempts WHERE id=?').get(other).resume_input,null);
+  assert.equal(a.acceptGenerationQueue({...rawInput(),requestId:other}).created,false);
+ }finally{db.close();a.close();rmSync(dir,{recursive:true,force:true})}
+});
