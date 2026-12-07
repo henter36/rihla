@@ -81,3 +81,42 @@ test('replacement retimes a reachable published candidate and previews the offer
   assert.deepEqual(g.read(id).trip,draft.trip);assert.equal(store.list().length,0);
  }finally{store.close()}
 });
+
+test('focused replacement automatically fills an empty reviewed list, coalesces repeated requests, and preserves the trip',async()=>{
+ const store=openStore(':memory:');let calls=0;
+ const context={destination:raw.destination,hosts:new Set(['example.org']),inspection:{pages:[]}};
+ const existing=[records[0],...records.slice(2)];
+ const fresh=card('replacement-1','New nature garden');
+ try{
+  const g=createItineraryGeneration({store,clock:()=>now,researcher:async()=>({activities:existing,preview:{trip:{days:[]}},verificationContext:context}),focusedResearch:async({target})=>{
+   calls++;
+   assert.equal(target.input.startDate,date);
+   assert.ok(!JSON.stringify(target).includes('Fixed venue'));
+   return {status:'focused_replacement_reviewed',records:[fresh,{...card('replacement-2','Unverified event'),status:'pending',issues:['DATE_SPECIFIC_WINDOW_REQUIRED']}],verificationContext:context};
+  }});
+  const draft=await g.generate(raw),[first,second]=await Promise.all([g.editPreview(id,list),g.editPreview(id,list)]);
+  assert.equal(calls,1);
+  assert.deepEqual(first.options.map(o=>o.candidateId),['replacement-1']);
+  assert.deepEqual(second.options,first.options);
+  assert.equal((await g.editPreview(id,list)).options[0].candidateId,'replacement-1');
+  assert.equal(calls,1);
+  const preview=g.editPreview(id,{...list,kind:'replace',candidateId:'replacement-1'});
+  assert.equal(preview.canApprove,false);
+  assert.deepEqual(g.read(id).trip,draft.trip);
+  assert.equal(store.list().length,0);
+  assert.deepEqual(preview.proposal.next.days[0].activities.find(a=>a.fixed),draft.trip.days[0].activities.find(a=>a.fixed));
+ }finally{store.close()}
+});
+test('empty focused discovery is not retried for the same gap in the same draft',async()=>{
+ const store=openStore(':memory:');let calls=0;
+ const context={destination:raw.destination,hosts:new Set(['example.org']),inspection:{pages:[]}};
+ try{
+  const g=createItineraryGeneration({store,clock:()=>now,researcher:async()=>({activities:[records[0]],preview:{trip:{days:[]}},verificationContext:context}),focusedResearch:async()=>{
+   calls++;return {status:'focused_replacement_unavailable',records:[]};
+  }});
+  await g.generate(raw);
+  assert.equal((await g.editPreview(id,list)).options.length,0);
+  assert.equal((await g.editPreview(id,list)).options.length,0);
+  assert.equal(calls,1);
+ }finally{store.close()}
+});

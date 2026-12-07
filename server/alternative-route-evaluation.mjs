@@ -79,6 +79,10 @@ function routeReader({route,env,fetcher,requestLimit,clock}){
  }
  return {read,summary:()=>({routeRequests:requests,searchLimited})};
 }
+// The list owns one reader across its original and focused candidate passes.
+export function createReplacementRouteSession({route=computeRoute,env=process.env,fetcher=fetch,clock=Date.now}={}){
+ return routeReader({route,env,fetcher,requestLimit:GEO_BUDGET.routeRequests,clock});
+}
 // Audit the unchanged legs and the return to lodging as well as the inserted
 // activity. Baseline may already conflict; its measured travel sum can still
 // be compared, without presenting it as a feasible itinerary.
@@ -234,9 +238,9 @@ async function compareConflictingModes(rows,options,trip,dayId,removed,selection
   else if(reader.summary().searchLimited)Object.assign(row,{status:'conditional',reason:'ROUTE_SEARCH_LIMITED'});
  }
 }
-export async function evaluateReplacementRoutes({trip,dayId,removedActivityId,options,records,selection},{route=computeRoute,env=process.env,fetcher=fetch,restMinutes=15,requestLimit=GEO_BUDGET.routeRequests,clock=Date.now,retime,compareModes=false}={}){
+export async function evaluateReplacementRoutes({trip,dayId,removedActivityId,options,records,selection},{route=computeRoute,env=process.env,fetcher=fetch,restMinutes=15,requestLimit=GEO_BUDGET.routeRequests,clock=Date.now,retime,compareModes=false,session}={}){
  if(!(selection instanceof Map)||!Array.isArray(options)||!Array.isArray(records)||!int(restMinutes)||!Number.isSafeInteger(requestLimit)||requestLimit<1||requestLimit>GEO_BUDGET.routeRequests)throw Error('INVALID_ALTERNATIVE_EVALUATION');
- const reader=routeReader({route,env,fetcher,requestLimit,clock});
+ const reader=session??routeReader({route,env,fetcher,requestLimit,clock});
  const rows=await comparePlacements(options,option=>evaluate(trip,dayId,removedActivityId,option,records,selection,reader,restMinutes,retime));
  if(compareModes)await compareConflictingModes(rows,options,trip,dayId,removedActivityId,selection,reader,restMinutes,retime);
  const original=trip.days.find(d=>d.id===dayId);

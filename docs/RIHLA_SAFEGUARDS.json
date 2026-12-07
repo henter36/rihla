@@ -2364,7 +2364,7 @@
     {
       "id": "research.alternative-route-request-limit",
       "area": "البحث والتخطيط",
-      "rule": "رصيد استدعاءات المسارات لكل قائمة بدائل، مع إعادة استخدام نتيجة المسار المشترك في الطلب نفسه وإظهار searchLimited عند عدم اكتمال المقارنة؛ ليس سقفًا ماليًا ولا مبررًا لإخفاء الخيار.",
+      "rule": "رصيد استدعاءات المسارات لكل قائمة بدائل، مع إعادة استخدام نتيجة المسار المشترك في الطلب نفسه وإظهار searchLimited عند عدم اكتمال المقارنة؛ ليس سقفًا ماليًا ولا مبررًا لإخفاء الخيار. يشترك فحص المرشحين الأوليين والمرشحين الجدد من البحث الموجّه في قارئ واحد ورصيد واحد للقائمة.",
       "value": "24 طلبًا (GEO_BUDGET.routeRequests)",
       "decision": {
         "by": "provisional",
@@ -2383,6 +2383,10 @@
         {
           "file": "server/generation-replacement-routes.mjs",
           "contains": "searchLimited:comparison.searchLimited"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "session:createReplacementRouteSession"
         }
       ]
     },
@@ -2473,6 +2477,36 @@
         }
       ],
       "gap": "خدمة داخلية غير مربوطة بعد بقائمة البدائل؛ يلزم منع تكرار الطلب على نفس الفجوة، دمج الأدلة في المسودة الحالية دون إفساد التدقيق، ثم المقارنة الفعلية والاختبار الحي."
+    },
+    {
+      "id": "research.focused-replacement-gap-attempt",
+      "area": "البحث والتخطيط",
+      "rule": "يبدأ البحث الموجّه آليًا إذا نفدت البدائل ذات النوافذ القابلة للجدولة أو تعارضت جميع الخيارات بعد المقارنة، ولا يُعاد طلب الفجوة العامة نفسها في عمر المسودة حتى عند عدم العثور على شيء؛ تشترك الطلبات المتزامنة في المحاولة وتُسلسل الفجوات المختلفة. تدمج الأدلة المنظمة للهوية الجديدة فقط في المسودة الحالية، دون تغيير الجدول أو الحجز أو تجاوز مراجعة المسار. لا يُطلق بحثًا جديدًا بسبب غياب مزود المسارات أو نقاط الوصول وحدهما أو نفاد رصيد المسار.",
+      "value": "محاولة بحث موجه واحدة لكل فجوة عامة خلال عمر المسودة القائم؛ لا حد جديد لعدد الفجوات",
+      "decision": {
+        "by": "design",
+        "ref": "#279",
+        "why": "منع تكرار الاستدعاءات بلا تغير في الحاجة، مع الحفاظ على الأتمتة والجودة"
+      },
+      "evidence": [
+        {
+          "file": "server/generation-focused-replacement.mjs",
+          "contains": "return !result.searchLimited&&result.options.every(rejected)"
+        },
+        {
+          "file": "server/generation-focused-replacement.mjs",
+          "contains": "if(d.focusedAttempts.has(key))return d.focusedAttempts.get(key)"
+        },
+        {
+          "file": "server/generation-focused-replacement.mjs",
+          "contains": "if(current())mergeReviewed(d,result)"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "assertReplacementCurrent(d,previous,context)"
+        }
+      ],
+      "gap": "المحاولة محفوظة في المسودة المؤقتة فقط. لا إعادة تلقائية بسبب تعطل عابر، ولا قياس حي للبدائل الجديدة حتى الآن. إصلاح نقطة الوصول الناقصة أو نفاد رصيد المقارنة يحتاج مسارًا مستقلًا."
     }
   ]
 }
