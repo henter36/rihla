@@ -27,25 +27,36 @@ function statusFor(store,id,isRunning){
  if(status?.status==='unknown_outcome'&&isRunning(id)&&store.readGenerationJob(id)?.status==='started')return {requestId:id,status:'running'};
  return status;
 }
+function jobError(e,scope){
+ if(!scope.authorized())return [401,'SESSION_NOT_LIVE'];
+ if(conflict.has(e?.code))return [409,e.code];
+ if(e?.status===400)return [400,'GENERATION_INPUT_INVALID'];
+ const code=e?.code??'';
+ const invalid=/^GENERATION_.*INVALID$/.test(code)&&!unavailable.has(code);
+ if(invalid||['GENERATION_APPOINTMENT_CONFLICT','INVALID_ACTIVITY_PREFERENCES','INVALID_TIME_ZONE','LOCAL_TIME_INVALID','AMBIGUOUS_LOCAL_TIME','NONEXISTENT_LOCAL_TIME'].includes(code))return [400,'GENERATION_INPUT_INVALID'];
+ return [503,'GENERATION_UNAVAILABLE'];
+}
+async function accept(req,res,{scope,store,isRunning}){
+ const raw=await readInput(req);
+ scope.assertLive();store.acceptGenerationQueue(raw);
+ const status=statusFor(store,raw.requestId,isRunning);
+ return send(res,scope,['queued','running'].includes(status.status)?202:200,status);
+}
+function read(res,{path,scope,store,isRunning}){
+ const id=path.slice(JOBS.length+1);
+ if(!path.startsWith(JOBS+'/')||!uuid.test(id))return send(res,scope,404,{error:'NOT_FOUND'});
+ const status=statusFor(store,id,isRunning);
+ return send(res,scope,status?200:404,status??{error:'NOT_FOUND'});
+}
 export async function handleGenerationJobHttp(req,res,{path,scope,store,isRunning=()=>false}){
  try{
   scope.assertLive();
-  if(req.method==='POST'&&path===JOBS){
-   const raw=await readInput(req);
-   scope.assertLive();store.acceptGenerationQueue(raw);
-   const status=statusFor(store,raw.requestId,isRunning);
-   return send(res,scope,['queued','running'].includes(status.status)?202:200,status);
-  }
-  const id=path.slice(JOBS.length+1);
-  if(req.method==='GET'&&uuid.test(id)&&path.startsWith(JOBS+'/')){
-   const status=statusFor(store,id,isRunning);
-   return send(res,scope,status?200:404,status??{error:'NOT_FOUND'});
-  }
+  const context={path,scope,store,isRunning};
+  if(req.method==='POST'&&path===JOBS)return await accept(req,res,context);
+  if(req.method==='GET')return read(res,context);
   return send(res,scope,404,{error:'NOT_FOUND'});
  }catch(e){
-  if(!scope.authorized())return send(res,scope,401,{error:'SESSION_NOT_LIVE'});
-  if(conflict.has(e?.code))return send(res,scope,409,{error:e.code});
-  if(e?.status===400||(/^GENERATION_.*INVALID$/.test(e?.code??'')&&!unavailable.has(e.code))||e?.code==='GENERATION_APPOINTMENT_CONFLICT')return send(res,scope,400,{error:'GENERATION_INPUT_INVALID'});
-  return send(res,scope,503,{error:'GENERATION_UNAVAILABLE'});
+  const [status,error]=jobError(e,scope);
+  return send(res,scope,status,{error});
  }
 }
