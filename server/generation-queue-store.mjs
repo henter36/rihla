@@ -25,6 +25,7 @@ export function generationQueueAccess(db,ownerId,{clock=Date.now}={}){
  const put=db.prepare('INSERT INTO owned_generation_queue(owner_id,id,expires_at,body) VALUES(?,?,?,?)');
  const pending=db.prepare("SELECT q.body,q.expires_at,a.input_fingerprint FROM owned_generation_queue q JOIN owned_attempts a ON a.owner_id=q.owner_id AND a.id=q.id WHERE q.owner_id=? AND q.id=? AND a.status='started' AND q.expires_at>?");
  const remove=db.prepare('DELETE FROM owned_generation_queue WHERE owner_id=? AND id=?');
+ const purgeOwner=db.prepare('DELETE FROM owned_generation_queue WHERE owner_id=? AND expires_at<=?');
  const count=db.prepare('SELECT COUNT(*) AS n FROM owned_attempts WHERE owner_id=?');
  function time(){const at=clock();if(!validTime(at))throw fail('GENERATION_CLOCK_INVALID');return at}
  function transaction(fn){
@@ -42,6 +43,7 @@ export function generationQueueAccess(db,ownerId,{clock=Date.now}={}){
   const first=input.days[0],expiresAt=Math.min(at+GENERATION_LIMITS.ttlMinutes*60000,Date.parse(localInstant(first.date,first.start,first.zone)));
   if(!validTime(expiresAt)||expiresAt<=at)throw fail('GENERATION_WINDOW_INVALID');
   return transaction(()=>{
+   purgeOwner.run(ownerId,at);
    const prior=find.get(ownerId,id);
    if(prior){
     if(prior.input_fingerprint===null)throw fail('GENERATION_ATTEMPT_ALREADY_RECORDED');
@@ -56,7 +58,8 @@ export function generationQueueAccess(db,ownerId,{clock=Date.now}={}){
  }
  function take(id){
   return transaction(()=>{
-   const row=readPending(id,time());
+   const at=time();purgeOwner.run(ownerId,at);
+   const row=readPending(id,at);
    if(!row)return null;
    if(remove.run(ownerId,id).changes!==1)throw fail('GENERATION_LEDGER_CONFLICT');
    return JSON.parse(row.body);
