@@ -36,11 +36,23 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
  if(state.status==='completed')return state.result;
  const stale=Date.now()-state.createdAt;
  if(!Number.isFinite(stale)||stale<0||stale>86400000)throw fail('JOURNEY_STALE');
- const persist=()=>save(state);
+ // A failed persistence operation is not a recoverable provider error.
+ // Orchestrators may catch provider errors to produce a partial draft; a
+ // checkpoint failure must halt the entire run before any further work.
+ let checkpointFailed=false,checkpointFailure;
+ function requireCheckpoint(){
+  if(checkpointFailed){throw checkpointFailure}
+ }
+ async function persist(){
+  requireCheckpoint();
+  try{return await save(state)}
+  catch(e){checkpointFailed=true;checkpointFailure=e;throw e}
+ }
  // External calls are never repeated after a started/failed checkpoint.
  // Recompute interrupted local work, or replay an orchestrator whose child
  // call either never started or has a durable completed result.
  async function stage(name,fn){
+  requireCheckpoint();
   const old=state.stages[name];
   if(old?.status==='completed')return old.value;
   if(old&&(old.status!=='started'||!replayableStage(name,state.stages)))throw fail('STAGE_REQUIRES_REVIEW');
@@ -49,9 +61,11 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   let value;
   try{value=await fn();}
   catch(e){
+   requireCheckpoint();
    state.stages[name]={...state.stages[name],status:'failed',code:codeOf(e)};
    await persist();throw e;
   }
+  requireCheckpoint();
   // A failed checkpoint write must not be recorded as a provider failure.
   state.stages[name]={...state.stages[name],status:'completed',completedAt:Date.now(),value};
   await persist();return value;
@@ -116,6 +130,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
    try{
     reviewReport=await paid('critical_review',{destination:input.destination,startDate:input.startDate,endDate:input.endDate,candidates:reviewTargets},'review');
    }catch(e){
+    requireCheckpoint();
     state.criticalReview={status:'failed',code:codeOf(e),targetCount:reviewTargets.length};
    }
    if(reviewReport){
@@ -143,5 +158,9 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   const sourceCoverage=journeySourceCoverage(state);
   state.result=sourceCoverage?{...result,sourceCoverage}:result;state.status='completed';await persist();
   return state.result;
- }catch(e){state.status='blocked';state.code=codeOf(e);await persist();throw e;}
+ }catch(e){
+  state.status='blocked';state.code=codeOf(e);
+  if(!checkpointFailed){await persist()}
+  requireCheckpoint();throw e;
+ }
 }
