@@ -54,3 +54,37 @@ test('discovery checkpoint persists with progress, is isolated and expires witho
   assert.equal(a.readGenerationDiscovery(other),null);
  }finally{db.close();a?.close();b.close();rmSync(dir,{recursive:true,force:true})}
 });
+
+test('completed primary and supplemental review observations are stored with progress, not replayed across owners',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-review-checkpoints-')),path=join(dir,'db.sqlite');
+ let at=now;const clock=()=>at;
+ let a=openOwnedStore(path,{ownerId:'owner_A',clock});
+ const b=openOwnedStore(path,{ownerId:'owner_B',clock}),db=new DatabaseSync(path);
+ function review(c){
+  const text='1) '+c.id+' — '+c.name+' — '+c.place+' — 2027-01-02 — OPEN 10:00–12:00 SRC1';
+  return {status:'research_candidate',text,citationParts:[{text,annotations:[{url,start_index:text.indexOf('SRC1'),end_index:text.length}]}],sources:[{url}],raw:{secret:'RAW-REVIEW-MARKER'}};
+ }
+ function step(value){return {status:'completed',startedAt:now+2,completedAt:now+3,value}}
+ try{
+  a.claimGenerationJob(id,'normalized');
+  const s=complete(),cards=projectDiscoveryCheckpoint(report,input).cards;
+  s.stages.extract_local=step({cards});s.stages['provider:primary_review']=step(review(cards[0]));
+  a.checkpointGenerationProgress(id,s,{captureDiscovery:true});
+  const prior=a.readGenerationReviews(id);
+  assert.equal(prior['provider:primary_review'].findings.length,1);
+  assert.equal(b.readGenerationReviews(id),null);
+  const supplemental={...cards[0],id:'unified-supplement-1'};
+  s.stages.discover_supplement=step({supplementalCandidates:[supplemental]});
+  s.stages['provider:supplement_review']=step(review(supplemental));
+  a.checkpointGenerationProgress(id,s,{captureDiscovery:true});
+  a.close();a=null;a=openOwnedStore(path,{ownerId:'owner_A',clock});
+  const restored=a.readGenerationReviews(id);
+  assert.deepEqual(restored['provider:primary_review'],prior['provider:primary_review']);
+  assert.equal(restored['provider:supplement_review'].findings[0].activityId,supplemental.id);
+  assert.ok(!JSON.stringify(restored).includes('RAW-REVIEW-MARKER'));
+  assert.equal(restored['provider:primary_review'].citationParts,undefined);
+  at+=30*60000;assert.equal(a.readGenerationReviews(id),null);
+  purgeExpiredGenerationDrafts(db,at);
+  assert.equal(db.prepare('SELECT review_checkpoints FROM owned_attempts WHERE owner_id=? AND id=?').get('owner_A',id).review_checkpoints,null);
+ }finally{db.close();a?.close();b.close();rmSync(dir,{recursive:true,force:true})}
+});
