@@ -207,3 +207,34 @@ test('edited generation draft carries only unchanged confirmed IDs and chosen mo
   assert.ok(expired.days[0].legs.every(x=>x.mode==='walk'));
  }finally{store.close()}
 });
+
+test('second replacement after a draft edit compares fresh routes using only still-matching selected place IDs',async()=>{
+ const store=openStore(':memory:');let time=now;const calls=[];
+ const fresh=card('replacement-1','Local garden');
+ const published={...fresh,identity:{activityId:fresh.id,venueName:fresh.place,locationStatus:'published_point_review_required',issues:[],venueObservations:[{name:fresh.place,pointKind:'published_location_not_verified_entrance',point:{latitude:41.98,longitude:2.82},sources:[{url:'https://example.org/'+fresh.id}]}]}};
+ try{
+  const g=createItineraryGeneration({store,clock:()=>time,researcher:async()=>({activities:[records[0],records[1],published],preview:{trip:{days:[]}}}),route:async x=>{calls.push(x);return {status:'provider_response',source:'Google Maps',durationMinutes:5}}});
+  const draft=await g.generate(raw),s=g.template(id);delete s.canApprove;
+  for(const stop of s.days[0].stops){stop.placeId=stop.label.replaceAll(' ','-');stop.confirmed=true}
+  const original=await g.review(id,s);
+  assert.equal(original.canApprove,true);
+  const edit=g.editPreview(id,{...list,kind:'replace',candidateId:'museum'});
+  const accepted=g.editAccept(id,{editId:edit.editId,baseRevision:1});
+  assert.equal(accepted.trip.revision,2);
+  assert.throws(()=>g.approve(id,{reviewId:original.reviewId,acceptTentativeActivities:true}),{code:'ROUTE_REVIEW_REQUIRED'});
+  calls.length=0;
+  const next={kind:'replacement-options',activityId:'museum',baseRevision:2};
+  const result=await g.editPreview(id,next);
+  assert.equal(result.options.find(o=>o.candidateId===fresh.id).routeCheck.status,'day_route_estimate_fits');
+  assert.ok(calls.length>0);
+  assert.equal(result.routeRequests,calls.length);
+  assert.ok(!calls.some(x=>[x.originPlaceId,x.destinationPlaceId].includes('Venue-park')));
+  assert.deepEqual(g.read(id).trip,accepted.trip);
+  assert.deepEqual(accepted.trip.days[0].activities.find(a=>a.fixed),draft.trip.days[0].activities.find(a=>a.fixed));
+  assert.equal(store.list().length,0);
+  time+=11*60000;calls.length=0;
+  const expired=await g.editPreview(id,next);
+  assert.equal(expired.options.find(o=>o.candidateId===fresh.id).routeCheck.reason,'PLACE_SELECTION_REQUIRED');
+  assert.equal(calls.length,0);
+ }finally{store.close()}
+});

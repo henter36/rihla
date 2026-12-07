@@ -37,3 +37,18 @@ export function retainDraftRouteHints(hints,preview,now){
   const e=choices.get(key(c.dayId,c.transitionId));return e?.from===c.from&&e?.to===c.to;
  })};
 }
+
+// Rebind only retained Place IDs, not route checks, to the new draft revision.
+export function replacementContextFromHints(hints,preview){
+ if(!hints)return null;
+ const days=new Map();
+ for(const day of preview.model.days){
+  const ids=new Map();
+  for(const p of hints.places.filter(p=>p.dayId===day.id)){
+   const activityId=['$start','$end'].includes(p.stopId)?p.stopId:day.items.find(i=>i.id===p.stopId&&i.place===p.label)?.activityId;
+   if(activityId)ids.set(activityId,{label:p.label,placeId:p.placeId,confirmed:true});
+  }
+  days.set(day.id,ids);
+ }
+ return {revision:preview.trip.revision,expiresAt:hints.expiresAt,days};
+}

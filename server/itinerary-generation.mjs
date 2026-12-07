@@ -4,7 +4,7 @@ import {runFocusedReplacementResearch} from './replacement-discovery.mjs';
 import {discoverFocusedGap,needsFocusedReplacement} from './generation-focused-replacement.mjs';
 import {captureReplacementPlaces,replacementRouteList,reviewedConflict} from './generation-replacement-routes.mjs';
 import {ROUTE_REVIEW_LIMITS} from './route-review.mjs';
-import {captureDraftRouteHints,retainDraftRouteHints} from './generation-route-hints.mjs';
+import {captureDraftRouteHints,retainDraftRouteHints,replacementContextFromHints} from './generation-route-hints.mjs';
 import {adminAuditProjection} from './generation-admin-audit.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {replacementOptions,completionOptions,retimeReplacement} from './activity-replacement.mjs';
@@ -224,7 +224,8 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(pending.replacedId&&d.records.some(c=>c.id===pending.replacedId))withheld.push({activityId:pending.replacedId,reason:'REPLACED_BY_TRAVELER'});
    d.preview=summarizeItinerary(trip,d.records,d.preferences,withheld);
    d.routeHints=retainDraftRouteHints(d.routeHints,d.preview,clock());
-   d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;d.replacementPlaces=null;d.replacementChecks=null;d.auditRouteReviewed=false;publishAudit(d);
+   d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;
+   d.replacementPlaces=replacementContextFromHints(d.routeHints,d.preview);d.replacementChecks=null;d.auditRouteReviewed=false;publishAudit(d);
    return output(d);
   },
   template(id){
