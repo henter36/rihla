@@ -141,6 +141,22 @@ function validateSelection(template,selection,now,tripDays){
  if(!all.length||all.length>ROUTE_REVIEW_LIMITS.transitions||all.filter(e=>e.fromId!==e.toId).length>ROUTE_REVIEW_LIMITS.requests){throw fail('ROUTE_REVIEW_BUDGET_EXCEEDED')}
  return {all,choices,confirmedPlaces,firstDeparture,compareBlockedMode:selection.compareBlockedMode===true};
 }
+// A single review may contain the exact same provider query more than once.
+ // Share only that query in this review; each leg still checks its own window.
+function routeInput(e,mode){
+ return {...(e.from.point?{originPoint:e.from.point}:{originPlaceId:e.from.placeId}),...(e.to.point?{destinationPoint:e.to.point}:{destinationPlaceId:e.to.placeId}),mode,...(mode==='transit'?{departureTime:e.departureTime}:{})};
+}
+function reviewReader(route,env,fetcher,onRequest){
+ const cache=new Map();
+ return async input=>{
+  const key=JSON.stringify(input);
+  if(cache.has(key))return cache.get(key);
+  onRequest();
+  const result=await route(input,{env,fetcher});
+  cache.set(key,result);
+  return result;
+ };
+}
 export function createRouteReviews({clock=Date.now,route=computeRoute,listConfirmedPlaces,forgetObsoleteConfirmedPlace,listTransportChoices,diagnostic=checkPlaceId}={}){
  const templateFor=(current,proposal)=>routeReviewTemplate(current,proposal,listConfirmedPlaces?.(current.id)??[],listTransportChoices?.(current.id)??[]);
  const refs=new Map(),active=new Set();
@@ -160,14 +176,14 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
    for(const [id,r] of refs)if(r.tripId===current.id&&r.proposalId===proposalId)refs.delete(id);
    try{
     const legs=[];let requests=0;
+    const readRoute=reviewReader(route,env,fetcher,()=>{requests++;});
     for(const e of all){
      if(clock()>=firstDeparture||clock()-started>=ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)throw fail('ROUTE_REVIEW_EXPIRED');
      let arrival=e.departure,status=e.from.point?'same_confirmed_point':'same_confirmed_place_id',durationMinutes=0,transit=null,bufferMinutes=0;
      if(e.fromId!==e.toId){
-      requests++;
       let result;
       try{
-       result=await route({...(e.from.point?{originPoint:e.from.point}:{originPlaceId:e.from.placeId}),...(e.to.point?{destinationPoint:e.to.point}:{destinationPlaceId:e.to.placeId}),mode:e.mode,...(e.mode==='transit'?{departureTime:e.departureTime}:{})},{env,fetcher});
+       result=await readRoute(routeInput(e,e.mode));
        if(result?.status!=='provider_response'||result.source!=='Google Maps'||!int(result.durationMinutes,0,1440))throw fail('INVALID_ROUTE_RESULT');
        // Transit requires real provider stop/timing evidence. Walking is an
        // estimate checked against the user's exact window, not live traffic.
@@ -193,9 +209,8 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
         else if(comparisonAt>=firstDeparture||comparisonAt-started>=ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)option.reason='ROUTE_REVIEW_EXPIRED';
         else if(mode==='transit'&&e.ms>comparisonAt+100*DAY)option.reason='TRANSIT_DATE_OUT_OF_RANGE';
         else {
-         requests++;
          try{
-          const other=await route({...(e.from.point?{originPoint:e.from.point}:{originPlaceId:e.from.placeId}),...(e.to.point?{destinationPoint:e.to.point}:{destinationPlaceId:e.to.placeId}),mode,...(mode==='transit'?{departureTime:e.departureTime}:{})},{env,fetcher});
+          const other=await readRoute(routeInput(e,mode));
           if(other?.status!=='provider_response'||other.source!=='Google Maps'||!int(other.durationMinutes,0,1440))throw fail('INVALID_ROUTE_RESULT');
           if(clock()>=firstDeparture||clock()-started>=ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)throw fail('ROUTE_REVIEW_EXPIRED');
           const timeline=mode==='transit'?transitTimeline(other,e.departureTime,e):null;

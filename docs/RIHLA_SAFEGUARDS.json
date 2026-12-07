@@ -2675,6 +2675,31 @@
           "contains": "\"duplicateOf\""
         }
       ]
+    },
+    {
+      "id": "transport.review-local-identical-query",
+      "area": "البحث والتخطيط",
+      "rule": "داخل طلب مراجعة مسار واحد فقط تعاد الاستفادة من نتيجة الاستعلام المطابق حرفيًا لدى المزود (نقطتا المسار بالترتيب والوسيلة ووقت مغادرة النقل العام). يفحص كل انتقال نافذته الزمنية وهامشه واستحقاقه مستقلًا حتى عند مشاركة الاستعلام؛ لا يشارك النتيجة بين الطلبات أو الرحلات أو المالكين ولا يحفظها. عداد الطلبات يحسب استدعاءات المزود الفعلية والتشخيص، وسقف قبول عدد الانتقالات القائم لا يتغير.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#311"
+      },
+      "evidence": [
+        {
+          "file": "server/route-review.mjs",
+          "contains": "const readRoute=reviewReader(route,env,fetcher,()=>{requests++;});"
+        },
+        {
+          "file": "server/route-review.mjs",
+          "contains": "const key=JSON.stringify(input);"
+        },
+        {
+          "file": "server/route-review.mjs",
+          "contains": "if(arrivalMs>e.deadlineMs||arrival>e.deadline)throw fail('ROUTE_ARRIVAL_CONFLICT')"
+        }
+      ],
+      "gap": "ليس إعادة استخدام إثبات مسار بين مراجعتين أو تعديلين؛ يبقى ذلك مشروطًا بعقد ودليل صالح وشروط المزود."
     }
   ]
 }
