@@ -17,6 +17,7 @@ import DayScreen from './screens/DayScreen';
 import ActivityScreen from './screens/ActivityScreen';
 import PreferenceEditor from './screens/PreferenceEditor';
 import AddActivitySheet from './screens/AddActivitySheet';
+import LodgingFlow from './screens/LodgingFlow';
 import {BookingRequestBlock} from './BookingRequest';
 const {color:c}=require('./tokens.cjs');
 const nav=require('./nav-policy.cjs');
@@ -30,6 +31,7 @@ const om=require('./offline-model.cjs');
 const wm=require('./wishlist-model.cjs');
 const {localClock}=require('../trip-presentation.cjs');
 const albm=require('./album-model.cjs');
+const lm=require('./lodging-model.cjs');
 
 const EDITS=new Set(['move','remove']);
 // Directions to the next activity by name in the maps app (a search, not a verified route).
@@ -101,6 +103,21 @@ function editApi(source,tripId){
   review:(pid,selection)=>source.post(`${proposal(pid)}/route-review`,selection),
   approve:(pid,reviewId)=>source.post(`${proposal(pid)}/route-approve`,{reviewId}),
  };
+}
+function lodgingApi(source,tripId){
+ return {
+  preview:body=>source.post(`/trips/${tripId}/lodging-preview`,body),
+  accept:body=>source.post(`/trips/${tripId}/lodging-accept`,body),
+  search:query=>source.post('/places/preview',query),
+ };
+}
+// Lodging confirmations read from mail (#184) prefill the nights they cover (#308).
+function mailLodgings(inbox){
+ return (inbox?.items??[]).filter(i=>i.kind==='lodging'&&i.extracted&&i.reportedState!=='reported_cancelled').map(i=>i.extracted);
+}
+// The program's «المبيت» card and day line; no button offline (changes need the server).
+function lodgingProps(model,dayId,open){
+ return {lodging:lm.summary(model),lodgingLine:lm.dayLine(model,dayId),onLodging:open||null};
 }
 function editTarget(model,visit){
  const day=model.days.find(d=>d.id===visit.dayId);
@@ -270,6 +287,13 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const toggle=(id,value)=>{
   savePreference(id,value).catch(()=>setNote('تعذر حفظ التغيير.'));
  };
+ // After an approved change: the saved program replaces the shown one (and its offline copy).
+ const reloadModel=message=>{
+  const tripId=program.tripId;
+  source.get(`/trips/${tripId}/model`)
+   .then(model=>{persist({models:{[tripId]:model}});setProgram(p=>p&&{...p,model,visit:null});setNote(message)})
+   .catch(()=>setNote(message+' أعد فتح البرنامج لرؤية التغيير.'));
+ };
  // Move/remove through a reviewed proposal (#35, #16); the trip reloads only after approval.
  const [editFlow,setEditFlow]=useState(null);// {kind,activity}
  const addOwn=()=>{
@@ -286,9 +310,14 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   const wishItemId=editFlow?.wishItemId;
   setEditFlow(null);
   if(wishItemId)removeFromWishlist(wishItemId);
-  source.get(`/trips/${program.tripId}/model`)
-   .then(model=>{persist({models:{[program.tripId]:model}});setProgram(p=>p&&{...p,model,visit:null});setNote(message)})
-   .catch(()=>setNote(message+' أعد فتح البرنامج لرؤية التغيير.'));
+  reloadModel(message);
+ };
+ // المبيت المتعدد (#308): its own reviewed flow; the program reloads only after approval.
+ const [lodging,setLodging]=useState(false);
+ const openLodging=()=>setLodging(true);// offline: the program gives no button (onLodging null)
+ const finishLodging=message=>{
+  setLodging(false);
+  reloadModel(message);
  };
  // «تأخرت» (#35): today's active re-plan for the focused trip.
  const [late,setLate]=useState(null);// {tripId,title,template,day}
@@ -328,6 +357,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  if(!fontsLoaded||(!data&&!error))return <SafeAreaView style={s.center}><ActivityIndicator color={c.primary}/></SafeAreaView>;
  if(!data)return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/></SafeAreaView>;
  const phase=nav.phaseOf(data.focus);
+ const flowOpen=!!(lodging||placing||editFlow);// one full-screen flow at a time over the program
  return <SafeAreaView style={s.safe}>
   {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{source.preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي'}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
   <View style={{flex:1}} role="main">
@@ -338,12 +368,15 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
      onWishlist={wm.canAdd(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>}
    {dest==='trips'&&program&&editFlow&&<EditFlow kind={editFlow.kind} activity={editFlow.activity} model={program.model} locality={program.title} api={editApi(source,program.tripId)} proposalId={editFlow.proposalId}
      onDone={finishEdit} onCancel={()=>setEditFlow(null)}/>}
-   {dest==='trips'&&program?.visit&&!placing&&!editFlow&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)} request={offline?null:requestFor(program,source,reloadRequests)}
+   {dest==='trips'&&program&&lodging&&<LodgingFlow model={program.model} locality={program.title} mailLodgings={mailLodgings(data.inbox)} api={lodgingApi(source,program.tripId)}
+     onDone={finishLodging} onCancel={()=>setLodging(false)}/>}
+   {dest==='trips'&&program?.visit&&!flowOpen&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)} request={offline?null:requestFor(program,source,reloadRequests)}
      onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={onActivityAction} onError={setNote}/>}
-   {dest==='trips'&&program&&!program.visit&&!placing&&!editFlow&&<DayScreen view={dm.dayProgramView({model:program.model,dayId:program.dayId,today})} tripTitle={program.title}
+   {dest==='trips'&&program&&!program.visit&&!flowOpen&&<DayScreen view={dm.dayProgramView({model:program.model,dayId:program.dayId,today})} tripTitle={program.title}
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={addOwn}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}
-     gaps={mm.gapsView(program.gaps,Date.now(),dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onOpenUrl={u=>openExternal(u,setNote)}/>}
+     gaps={mm.gapsView(program.gaps,Date.now(),dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onOpenUrl={u=>openExternal(u,setNote)}
+     {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openLodging)}/>}
    {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking}/>}
    {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}/>}
    {dest==='account'&&editing&&!privacy&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
