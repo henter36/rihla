@@ -283,3 +283,21 @@ test('draft export projection reads the caller transaction, isolates owners and 
   assert.equal(a.readGenerationDraft(id).job.status,'draft_ready');
  }finally{db.close();b.close();a.close();rmSync(dir,{recursive:true,force:true})}
 });
+
+test('a stale or missing execution token cannot publish a recovered draft',()=>{
+ const store=openOwnedStore(':memory:',{ownerId:'owner_A',clock:()=>now});
+ try{
+  const date='2027-01-02';
+  store.acceptGenerationQueue({requestId:id,destination:'City',startDate:date,endDate:date,planning:{basePlace:'Private lodging',zone:'Europe/Madrid',mode:'walk',start:540,end:1080},fixedAppointments:[{date,title:'Fixed',place:'Venue F',start:840,duration:30}],consent:true});
+  const first=store.takeGenerationExecution(id);
+  const recovered=store.claimGenerationRecovery(id,store.readGenerationRecovery(id));
+  const args={tripId,revision:1,expiresAt:now+1800000,draft:fixtureDraft()};
+  assert.throws(()=>store.completeGenerationJob(id,{...args,executionToken:first.executionToken}),{code:'GENERATION_LEDGER_CONFLICT'});
+  assert.throws(()=>store.completeGenerationJob(id,args),{code:'GENERATION_LEDGER_CONFLICT'});
+  assert.equal(store.readGenerationDraft(id),null);
+  assert.equal(store.completeGenerationJob(id,{...args,executionToken:recovered.executionToken}).status,'draft_ready');
+  assert.equal(store.readGenerationDraft(id).preview.trip.days[0].activities.find(x=>x.fixed).start,840);
+  assert.equal(store.readGenerationRecovery(id),null);
+  assert.equal(store.readRetainedGenerationInput(id),null);
+ }finally{store.close()}
+});
