@@ -3,6 +3,7 @@
 import {createHash} from 'node:crypto';
 import {projectDiscoveryCheckpoint} from './research-plan.mjs';
 import {projectReviewCheckpoint} from './research-enrich.mjs';
+import {projectInspectionCheckpoint} from './generation-inspection-checkpoint.mjs';
 import {GENERATION_LIMITS} from './itinerary-planner.mjs';
 import {projectJourneyProgress,validateJourneyProgressAdvance} from './generation-journey-progress.mjs';
 import {initializeGenerationQueue,purgeGenerationQueue,discardGenerationQueue} from './generation-queue-store.mjs';
@@ -13,7 +14,7 @@ const time=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
 function requireId(id){if(!uuid(id)){throw fail('GENERATION_ID_INVALID')}}
 export function initializeGenerationJobMetadata(db){
  const existing=new Set(db.prepare('PRAGMA table_info(owned_attempts)').all().map(c=>c.name));
- for(const [name,type] of [['input_fingerprint','TEXT'],['result_trip_id','TEXT'],['result_revision','INTEGER'],['result_expires_at','INTEGER'],['journey_progress','TEXT'],['discovery_checkpoint','TEXT'],['discovery_expires_at','INTEGER'],['review_checkpoints','TEXT']]){
+ for(const [name,type] of [['input_fingerprint','TEXT'],['result_trip_id','TEXT'],['result_revision','INTEGER'],['result_expires_at','INTEGER'],['journey_progress','TEXT'],['discovery_checkpoint','TEXT'],['discovery_expires_at','INTEGER'],['review_checkpoints','TEXT'],['inspection_checkpoints','TEXT']]){
   if(!existing.has(name)){db.exec('ALTER TABLE owned_attempts ADD COLUMN '+name+' '+type)}
  }
  db.exec(`CREATE TABLE IF NOT EXISTS owned_generation_drafts(
@@ -26,12 +27,12 @@ export function initializeGenerationJobMetadata(db){
 export function purgeExpiredGenerationDrafts(db,at){
  if(!time(at)){throw fail('GENERATION_CLOCK_INVALID')}
  purgeGenerationQueue(db,at);
- db.prepare('UPDATE owned_attempts SET discovery_checkpoint=NULL,discovery_expires_at=NULL,review_checkpoints=NULL WHERE discovery_expires_at<=?').run(at);
+ db.prepare('UPDATE owned_attempts SET discovery_checkpoint=NULL,discovery_expires_at=NULL,review_checkpoints=NULL,inspection_checkpoints=NULL WHERE discovery_expires_at<=?').run(at);
  return db.prepare('DELETE FROM owned_generation_drafts WHERE expires_at<=?').run(at).changes;
 }
 export function discardRestoredGenerationDrafts(db){
  discardGenerationQueue(db);
- db.exec('UPDATE owned_attempts SET discovery_checkpoint=NULL,discovery_expires_at=NULL,review_checkpoints=NULL');
+ db.exec('UPDATE owned_attempts SET discovery_checkpoint=NULL,discovery_expires_at=NULL,review_checkpoints=NULL,inspection_checkpoints=NULL');
  db.exec('DELETE FROM owned_generation_drafts');
 }
 // Read within the caller's export transaction: no nested transaction, writes,
@@ -65,10 +66,11 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
  const rowFor=db.prepare('SELECT id,created_at,status,input_fingerprint,result_trip_id,result_revision,result_expires_at,EXISTS(SELECT 1 FROM owned_generation_drafts d WHERE d.owner_id=owned_attempts.owner_id AND d.id=owned_attempts.id) AS has_body FROM owned_attempts WHERE owner_id=? AND id=?');
  const progressFor=db.prepare("SELECT journey_progress FROM owned_attempts WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
  const putProgress=db.prepare("UPDATE owned_attempts SET journey_progress=? WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL");
- const discoveryFor=db.prepare("SELECT discovery_checkpoint,review_checkpoints FROM owned_attempts WHERE owner_id=? AND id=? AND status='started' AND discovery_expires_at>?");
+ const discoveryFor=db.prepare("SELECT discovery_checkpoint,review_checkpoints,inspection_checkpoints FROM owned_attempts WHERE owner_id=? AND id=? AND status='started' AND discovery_expires_at>?");
  const putDiscovery=db.prepare("UPDATE owned_attempts SET discovery_checkpoint=?,discovery_expires_at=? WHERE owner_id=? AND id=? AND status='started' AND discovery_checkpoint IS NULL AND created_at+?>?");
  const putReviews=db.prepare("UPDATE owned_attempts SET review_checkpoints=? WHERE owner_id=? AND id=? AND status='started' AND discovery_expires_at>?");
- const clearDiscovery=db.prepare("UPDATE owned_attempts SET discovery_checkpoint=NULL,discovery_expires_at=NULL,review_checkpoints=NULL WHERE owner_id=? AND id=?");
+ const putInspections=db.prepare("UPDATE owned_attempts SET inspection_checkpoints=? WHERE owner_id=? AND id=? AND status='started' AND discovery_expires_at>?");
+ const clearDiscovery=db.prepare("UPDATE owned_attempts SET discovery_checkpoint=NULL,discovery_expires_at=NULL,review_checkpoints=NULL,inspection_checkpoints=NULL WHERE owner_id=? AND id=?");
  const readProgress=db.prepare('SELECT journey_progress FROM owned_attempts WHERE owner_id=? AND id=?');
  const insert=db.prepare("INSERT INTO owned_attempts(owner_id,id,created_at,status,input_fingerprint) VALUES(?,?,?,'started',?)");
  const bodyFor=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
@@ -205,7 +207,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   db.exec('BEGIN IMMEDIATE');
   try{
    writeProgress(id,next);
-   if(captureDiscovery){checkpointDiscovery(id,state);checkpointReviews(id,state)}
+   if(captureDiscovery){checkpointDiscovery(id,state);checkpointReviews(id,state);checkpointInspections(id,state)}
    db.exec('COMMIT');return next;
   }catch(e){db.exec('ROLLBACK');throw e}
  }
@@ -240,7 +242,21 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   }
   if(changed&&putReviews.run(JSON.stringify(reviews),ownerId,id,now).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
  }
+ function checkpointInspections(id,state){
+  const now=checkedClock(),row=discoveryFor.get(ownerId,id,now);
+  if(!row)return;
+  const inspections=row.inspection_checkpoints?JSON.parse(row.inspection_checkpoints):{};
+  let changed=false;
+  for(const name of ['inspect_primary','inspect_supplement','inspect_critical']){
+   const step=state.stages[name];
+   if(step?.status!=='completed'||Object.hasOwn(inspections,name))continue;
+   inspections[name]=projectInspectionCheckpoint(step.value,new Set(state.hosts));
+   changed=true;
+  }
+  if(changed&&putInspections.run(JSON.stringify(inspections),ownerId,id,now).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
+ }
  return Object.freeze({
+  readGenerationInspections:id=>{requireId(id);const row=discoveryFor.get(ownerId,id,checkedClock());return row?.inspection_checkpoints?JSON.parse(row.inspection_checkpoints):null},
   readGenerationReviews:id=>{requireId(id);const row=discoveryFor.get(ownerId,id,checkedClock());return row?.review_checkpoints?JSON.parse(row.review_checkpoints):null},
   readGenerationDiscovery:id=>{requireId(id);const row=discoveryFor.get(ownerId,id,checkedClock());return row?JSON.parse(row.discovery_checkpoint):null},
   checkpointGenerationProgress:checkpointProgress,
