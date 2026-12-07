@@ -27,7 +27,7 @@ export function generationQueueAccess(db,ownerId,{clock=Date.now}={}){
  const remove=db.prepare('DELETE FROM owned_generation_queue WHERE owner_id=? AND id=?');
  const purgeOwner=db.prepare('DELETE FROM owned_generation_queue WHERE owner_id=? AND expires_at<=?');
  const count=db.prepare('SELECT COUNT(*) AS n FROM owned_attempts WHERE owner_id=?');
- function time(){const at=clock();if(!validTime(at))throw fail('GENERATION_CLOCK_INVALID');return at}
+ function time(){const at=clock();if(!validTime(at)){throw fail('GENERATION_CLOCK_INVALID')}return at}
  function transaction(fn){
   db.exec('BEGIN IMMEDIATE');
   try{const result=fn();db.exec('COMMIT');return result}
