@@ -16,7 +16,7 @@ const now=Date.parse('2027-01-01T00:00:00Z'),normalized='{"base":"private lodgin
 function fixtureDraft(){
  const date='2027-01-02',input=normalizeGeneration({requestId:id,destination:'City',startDate:date,endDate:date,planning:{basePlace:'Private lodging',zone:'Europe/Madrid',mode:'walk',start:540,end:1080},fixedAppointments:[{date,title:'Fixed',place:'Venue F',start:840,duration:30}],consent:true},{now});
  const records=[{id:'a',name:'Park',place:'Venue A',status:'tentative_review_window',issues:[],planningVisitMinutes:45,planningWindows:{[date]:{start:'10:00',end:'16:00'}},sourceReview:{eligibleDates:[date],excludedDates:[],conflicts:[],observations:[{evidence:'raw source page marker'}]},fields:[{field:'venue',value:'Venue A',url:'https://example.org/a',evidence:'raw source page marker'}]}];
- return {preview:assembleItinerary(input,{activities:records},{id:tripId}),records,preferences:input.preferences,fixedCandidateIds:[],alternatives:[],approved:false,routeAudit:{raw:'route response marker'},normalized:'raw private input marker'};
+ return {preview:assembleItinerary(input,{activities:records},{id:tripId}),records,discoveryInput:{destination:'City'},preferences:input.preferences,fixedCandidateIds:[],alternatives:[],approved:false,routeAudit:{raw:'route response marker'},normalized:'raw private input marker'};
 }
 test('owner-scoped generation metadata and draft are durable, idempotent and do not retain raw input',()=>{
  const dir=mkdtempSync(join(tmpdir(),'rihla-generation-job-')),path=join(dir,'db.sqlite');let a,b,c,d;

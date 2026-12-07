@@ -62,7 +62,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   const stored=store.readGenerationDraft(id);
   if(stored){
    if(cached?.snapshotFingerprint===stored.snapshotFingerprint)return cached;
-   const d=restoreDurableDraft(stored,{env,clock});
+   const d=restoreDurableDraft(stored,{env});
    drafts.set(id,d);return d;
   }
   if(cached?.approved&&store.readGenerationJob(id)?.status==='saved')return cached;
@@ -178,9 +178,10 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    const cached=drafts.get(input.requestId),normalized=JSON.stringify(input);
    if(durableDrafts&&store.readGenerationJob(input.requestId)){
     const prior=store.claimGenerationJob(input.requestId,normalized);
-    if(prior.created||!prior.job.draftTripId&&!(cached?.approved&&prior.job.status==='saved'))throw fail('GENERATION_ATTEMPT_ALREADY_RECORDED');
+    if(prior.created||(!prior.job.draftTripId&&!(cached?.approved&&prior.job.status==='saved')))throw fail('GENERATION_ATTEMPT_ALREADY_RECORDED');
     const d=get(input.requestId);recheck(d);return output(d);
    }
+   if(durableDrafts&&cached)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
    if(cached){if(cached.normalized!==normalized)throw fail('GENERATION_REQUEST_ID_REUSED');recheck(cached);return output(cached)}
    if(busy||drafts.size>=GENERATION_LIMITS.maxDrafts)throw fail('GENERATION_BUSY',429);
    // Claim atomically in SQLite before invoking any provider.

@@ -2,7 +2,7 @@
 // Restoring a draft never restores an approval, route observation or edit ID.
 import {generationSourceRegistry} from './generation-source-registry.mjs';
 import {restoreVerificationContext} from './generation-verification-snapshot.mjs';
-export function restoreDurableDraft(stored,{env,clock}){
+export function restoreDurableDraft(stored,{env}){
  const {job,snapshot,preview,snapshotFingerprint}=stored,trip=preview.trip;
  const configuration=generationSourceRegistry(trip.destination,env);
  const hosts=(env.RIHLA_GENERATION_HOSTS??'').split(',').map(s=>s.trim()).filter(Boolean);
