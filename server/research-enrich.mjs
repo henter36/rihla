@@ -21,8 +21,10 @@ export function projectReviewCheckpoint(report,cards,body){
  const input=research(body),{findings,rejected}=parseReview(report,cards,input);
  // Exact cited observations are retained for downstream conflict and source
  // checks; never retain the provider response, citationParts or raw usage.
- const sources=Array.isArray(report.sources)?report.sources.map(s=>({url:s.url,title:typeof s.title==='string'?s.title.slice(0,300):''})):[];
- return {version:1,status:'review_checkpoint',identity:reviewIdentity(cards,input),findings,rejected,sources,
+ const safeSource=s=>{try{const u=new URL(s?.url);return u.protocol==='https:'&&!u.username&&!u.password}catch{return false}};
+ const sources=items=>Array.isArray(items)?items.filter(safeSource).map(s=>({url:s.url,title:typeof s.title==='string'?s.title.slice(0,300):''})):[];
+
+ return {version:1,status:'review_checkpoint',identity:reviewIdentity(cards,input),findings,rejected,sources:sources(report.sources),consultedSources:sources(report.consultedSources),
   checkedAt:typeof report.checkedAt==='string'&&Number.isFinite(Date.parse(report.checkedAt))?report.checkedAt:null,
   searchCalls:Number.isSafeInteger(report.searchCalls)&&report.searchCalls>=0?report.searchCalls:null};
 }
