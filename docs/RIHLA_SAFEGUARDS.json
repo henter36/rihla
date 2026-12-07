@@ -2417,7 +2417,7 @@
     {
       "id": "research.alternative-route-selection-lifetime",
       "area": "البحث والتخطيط",
-      "rule": "تعاد الاستفادة فقط من Place ID الذي سبق اختياره ضمن مراجعة مسار مقبولة المدخلات لنفس النسخة، دون حفظ استجابة المزود أو الإحداثيات التي اختارها المسافر. تبطل بيانات المقارنة عند تعديل النسخة أو بدء مراجعة جديدة أو اعتمادها أو انتهاء صلاحية المراجعة؛ تعارض مسار مثبت في القائمة يمنع معاينة الخيار خلال الصلاحية. يربط التوقيت المصحح المعروض بمعاينة الاستبدال خلال صلاحية القائمة؛ يعاد التحقق من قواعد الزيارة عند الاختيار، ولا يُستبدل توقيت مصحح منتهي الصلاحية بصمت. إن انتهت صلاحية السياق خلال البحث أو المقارنة، لا تعرض قائمة تستند إليه؛ السياق المنتهي قبل بدء القائمة لا يضيّق صلاحية العرض الجديد.",
+      "rule": "تعاد الاستفادة فقط من Place ID الذي سبق اختياره ضمن مراجعة مسار مقبولة المدخلات لنفس النسخة، دون حفظ استجابة المزود أو الإحداثيات التي اختارها المسافر. تبطل بيانات المقارنة عند تعديل النسخة أو بدء مراجعة جديدة أو اعتمادها أو انتهاء صلاحية المراجعة؛ تعارض مسار مثبت في القائمة يمنع معاينة الخيار خلال الصلاحية. يربط التوقيت المصحح المعروض بمعاينة الاستبدال خلال صلاحية القائمة؛ يعاد التحقق من قواعد الزيارة عند الاختيار، ولا يُستبدل توقيت مصحح منتهي الصلاحية بصمت. إن انتهت صلاحية السياق خلال البحث أو المقارنة، لا تعرض قائمة تستند إليه؛ السياق المنتهي قبل بدء القائمة لا يضيّق صلاحية العرض الجديد. بعد قبول تعديل المسودة يمكن إعادة ربط معرّفات المحطات المطابقة من مراجعة ناجحة سابقة بالنسخة الجديدة دون تمديد صلاحيتها، لتقييم البديل التالي من جديد؛ تبطل جميع نتائج المقارنة والمراجع السابقة.",
       "value": "عمر المراجعة القائم (حتى 10 دقائق، لا يتجاوز عمر المسودة)",
       "decision": {
         "by": "design",
@@ -2443,6 +2443,14 @@
         {
           "file": "server/itinerary-generation.mjs",
           "contains": "activeContext?.expiresAt<=clock()"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "d.replacementPlaces=replacementContextFromHints(d.routeHints,d.preview);d.replacementChecks=null"
+        },
+        {
+          "file": "server/generation-route-hints.mjs",
+          "contains": "revision:preview.trip.revision,expiresAt:hints.expiresAt,days"
         }
       ],
       "gap": "اختيار الإحداثيات اليدوي لا يُحتفظ به في سياق البدائل، وتقدير نقطة منشورة لا يثبت سلامة الدخول. يلزم مراجعة المسار مجددًا قبل الحفظ."
@@ -2675,6 +2683,157 @@
           "contains": "\"duplicateOf\""
         }
       ]
+    },
+    {
+      "id": "research.draft-route-selection-hints",
+      "area": "البحث والتخطيط",
+      "rule": "بعد مراجعة مسار ناجحة في مسودة التوليد، يعاد استخدام معرّفات الأماكن المؤكدة واختيار وسيلة النقل فقط للمحطة والانتقال المطابقين في الهوية والتسمية، حتى بعد تعديل المسودة. تحذف الاختيارات التي لم تعد مطابقة فور قبول التعديل. لا يحفظ إحداثيات المسافر أو نتيجة المزود أو يمدد صلاحية المراجعة أو يعتمد الانتقال تلقائيًا؛ يلزم فحص المسار الجديد، ولا تستمر التلميحات بعد انتهاء المراجعة أو اعتماد المسودة. تستفيد مقارنة البديل التالي من المعرفات المطابقة نفسها وتطلب تقديرات جديدة دون حمل نتيجة المقارنة السابقة.",
+      "value": "عمر مراجعة المسار الحالي، دون تمديد",
+      "decision": {
+        "by": "design",
+        "ref": "#181"
+      },
+      "evidence": [
+        {
+          "file": "server/generation-route-hints.mjs",
+          "contains": "stop.point===undefined&&waypoint(stop.placeId,undefined)"
+        },
+        {
+          "file": "server/generation-route-hints.mjs",
+          "contains": "hints.expiresAt<=now"
+        },
+        {
+          "file": "server/generation-route-hints.mjs",
+          "contains": "e?.from===c.from&&e?.to===c.to"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "d.routeHints=retainDraftRouteHints(d.routeHints,d.preview,clock())"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "d.routeHints=captureDraftRouteHints(previous,selection,r,clock())"
+        }
+      ],
+      "gap": "إعادة استخدام الاختيارات لا تعني إعادة استخدام تقدير المسار؛ حساب الانتقالات المتأثرة فقط يحتاج آلية إثبات صالحة ضمن عمر المراجعة."
+    },
+    {
+      "id": "ci.feedback-skip-only-with-pr",
+      "area": "التطوير والفحص الآلي",
+      "rule": "يتوقف تقرير الفرع التلقائي مبكرًا فقط إذا كان للفرع نفسه، في المستودع نفسه، PR مفتوح غير مسودة إلى main ورأسه هو الـcommit المدفوع بالضبط، لأن verify وownership وSonarCloud تفحص ذلك الـcommit مدموجًا مع main. التشغيل اليدوي، والفرع بلا PR، والمسودة، والـPR إلى فرع آخر، والرأس المختلف: يعمل التقرير فيها دائمًا.",
+      "value": "تخطٍّ عند PR مفتوح إلى main فقط",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-07",
+        "ref": "#323"
+      },
+      "evidence": [
+        {
+          "file": "scripts/feedback-gate.mjs",
+          "contains": "p.base?.ref === 'main' && p.head?.ref === branch"
+        },
+        {
+          "file": ".github/workflows/branch-feedback.yml",
+          "contains": "workflow_dispatch:"
+        },
+        {
+          "file": "scripts/feedback-gate.mjs",
+          "contains": "pr.head?.sha !== sha"
+        }
+      ]
+    },
+    {
+      "id": "ci.feedback-fail-open",
+      "area": "التطوير والفحص الآلي",
+      "rule": "إذا تعذر التحقق من وجود PR (خطأ شبكة، أو رد غير متوقع، أو تعطل الخطوة) يعمل التقرير كاملًا ولا يتوقف.",
+      "value": "يعمل عند الشك",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-07",
+        "ref": "#323"
+      },
+      "evidence": [
+        {
+          "file": "scripts/feedback-gate.mjs",
+          "contains": "pull request query failed"
+        },
+        {
+          "file": ".github/workflows/branch-feedback.yml",
+          "contains": "continue-on-error: true"
+        },
+        {
+          "file": ".github/workflows/branch-feedback.yml",
+          "contains": "steps.gate.outputs.run != 'false'"
+        }
+      ]
+    },
+    {
+      "id": "ci.sonar-local-on-every-pr",
+      "area": "التطوير والفحص الآلي",
+      "rule": "قواعد SonarJS نفسها التي يشغّلها تقرير الفرع تعمل في verify على كل push إلى PR، بإعداد واحد مشترك، على الفرع مدموجًا فوق main.",
+      "value": "verify على كل PR",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-07",
+        "ref": "#323"
+      },
+      "evidence": [
+        {
+          "file": ".github/workflows/verify.yml",
+          "contains": "scripts/sonar-local.mjs --base \"$(git rev-parse HEAD^1)\""
+        },
+        {
+          "file": "scripts/sonarjs/setup.sh",
+          "contains": "eslint-plugin-sonarjs@3"
+        }
+      ]
+    },
+    {
+      "id": "ci.sonar-no-false-success",
+      "area": "التطوير والفحص الآلي",
+      "rule": "فحص SonarJS لا ينجح إذا غابت الأداة، أو تعذر تشغيلها، أو خرجت بخطأ تشغيل أو إعداد، أو لم تُقرأ نتيجتها، أو تعذر تحليل ملف، أو بقي ملف متغير دون فحص، أو فشل حساب الفروق.",
+      "value": "فشل لا نجاح",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-07",
+        "ref": "#90"
+      },
+      "evidence": [
+        {
+          "file": "scripts/sonar-local.mjs",
+          "contains": "return failed('TOOL_MISSING'"
+        },
+        {
+          "file": "scripts/sonar-local.mjs",
+          "contains": "FILES_NOT_SCANNED"
+        }
+      ]
+    },
+    {
+      "id": "ci.merge-on-fresh-main",
+      "area": "التطوير والفحص الآلي",
+      "rule": "لا يُدمج PR إلا بإثبات، لا بالتوقيت. الشروط: PR مفتوح غير مسودة إلى main، وGitHub يؤكد قابليته للدمج (true)، وأحدث تشغيل لكل فحص إلزامي من التطبيق المتوقع ناجح، وverify سجّل (RIHLA_TESTED) أنه فحص هذا الرأس مدموجًا مع main الحالي بالضبط. ثم يُدمج بالرأس المفحوص (sha).",
+      "value": "merge-gate قبل كل دمج + الدمج بـ sha الرأس",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-07",
+        "ref": "#323"
+      },
+      "evidence": [
+        {
+          "file": "scripts/merge-gate.mjs",
+          "contains": "no RIHLA_TESTED record of the tested merge"
+        },
+        {
+          "file": ".github/workflows/verify.yml",
+          "contains": "::notice title=RIHLA_TESTED::"
+        },
+        {
+          "file": "docs/COLLABORATION_ar.md",
+          "contains": "node scripts/merge-gate.mjs"
+        }
+      ],
+      "gap": "دون حماية فروع، قد يتقدم main بين الفحص واستدعاء الدمج؛ واجهة الدمج لا تقبل شرطًا على قاعدة main."
     },
     {
       "id": "transport.review-local-identical-query",
