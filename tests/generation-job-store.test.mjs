@@ -6,6 +6,9 @@ import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {generationDraftSnapshot,restoreGenerationDraftSnapshot} from '../server/generation-draft-snapshot.mjs';
+import {restoreVerificationContext} from '../server/generation-verification-snapshot.mjs';
+import {generationSourceReadiness} from '../server/generation-source-readiness.mjs';
+import {sourceRegistryTemplate} from '../server/research-source-coverage.mjs';
 import {assembleItinerary,normalizeGeneration} from '../server/itinerary-planner.mjs';
 const id='11111111-1111-4111-8111-111111111111',tripId='22222222-2222-4222-8222-222222222222';
 const now=Date.parse('2027-01-01T00:00:00Z'),normalized='{"base":"private lodging","destination":"City"}';
@@ -130,4 +133,28 @@ test('failure during revision write rolls back both the body and revision',()=>{
   store.updateGenerationDraft(id,1,second);
   assert.equal(store.readGenerationDraft(id).preview.trip.revision,2);
  }finally{raw.close();store.close();rmSync(dir,{recursive:true,force:true})}
+});
+
+test('restored source context preserves exact attribution only under current matching source policy',()=>{
+ const draft=fixtureDraft(),url='https://example.org/a',sha256='b'.repeat(64),retrievedAt='2027-01-01T00:00:00Z';
+ const registry=sourceRegistryTemplate('City');registry.languages=['en'];
+ Object.assign(registry.categories.find(c=>c.category==='organizers'),{access:'public_review_allowed',basis:'fixture',sources:[{id:'organizer',name:'Organizer',host:'example.org',pathPrefix:'/a',language:'en',activityTypes:[],basis:'fixture'}]});
+ Object.assign(draft.records[0].fields[0],{sourcePeriodYear:null,sha256,retrievedAt});
+ draft.verificationContext={destination:'City',hosts:new Set(['example.org']),registry,inspection:{pages:[{url,status:'retrieved',sha256,retrievedAt,html:'raw page marker',activities:[{activityId:'a',matchedEvents:[],textEvidence:{context:'raw page marker'}},{activityId:'removed',matchedEvents:[]}]}]}};
+ const snapshot=generationDraftSnapshot(draft),restored=restoreGenerationDraftSnapshot(JSON.parse(JSON.stringify(snapshot)));
+ assert.ok(!JSON.stringify(snapshot).includes('raw page marker'));
+ assert.deepEqual(restored.snapshot.verificationEvidence,snapshot.verificationEvidence);
+ const options={destination:'City',hosts:new Set(['example.org']),registry,records:restored.snapshot.records};
+ const context=restoreVerificationContext(restored.snapshot.verificationEvidence,options);
+ assert.equal(context.inspection.pages[0].activities.length,1);
+ const audit=generationSourceReadiness(restored.preview.trip,options.records,context);
+ assert.equal(audit.stops.find(x=>x.activityId==='a').registeredPrimarySourceCount,1);
+ assert.equal(audit.ready,0);
+ const changed=restoreVerificationContext(snapshot.verificationEvidence,{...options,registry:sourceRegistryTemplate('City')});
+ assert.equal(changed.registry,undefined);
+ assert.equal(generationSourceReadiness(restored.preview.trip,options.records,changed).stops.find(x=>x.activityId==='a').registeredPrimarySourceCount,0);
+ const revoked=restoreVerificationContext(snapshot.verificationEvidence,{...options,hosts:new Set()});
+ assert.equal(revoked.inspection.pages.length,0);
+ assert.equal(revoked.hosts.size,0);
+ assert.equal(restoreVerificationContext(snapshot.verificationEvidence,{...options,destination:'Other'}),null);
 });
