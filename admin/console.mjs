@@ -1,5 +1,5 @@
 // Unified admin console (issue #75). Same-origin only; token kept in memory.
-import {sectionsFor, rolesText, reviewQueue, metricCards, alertRows} from './console-model.mjs';
+import {sectionsFor, rolesText, reviewQueue, metricCards, alertRows, qualityCards, auditRows, validItineraryId} from './console-model.mjs';
 
 const $ = id => document.getElementById(id);
 const state = {token: '', library: null, support: null, epoch: 0};
@@ -24,7 +24,7 @@ function note(id, text, error = false) {
   $(id).classList.toggle('error', error);
 }
 
-const ALLOWED = /^\/(?:library\/(?:me|drafts)|support\/(?:me|cases)|admin\/metrics)$/;
+const ALLOWED = /^\/(?:library\/(?:me|drafts)|support\/(?:me|cases)|admin\/metrics|admin\/generation-quality\?range=7d|admin\/itineraries\/[0-9a-f-]{36}\/audit)$/;
 async function api(path) {
   if (!ALLOWED.test(path) || !state.token) throw new Error('طلب غير صالح');
   const res = await fetch(path, {headers: {Authorization: 'Bearer ' + state.token}, cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer'});
@@ -65,6 +65,31 @@ function renderAlerts(metrics) {
     : [el('p', {class: 'muted'}, metrics ? 'لا تنبيهات حالية.' : 'التنبيهات تظهر بعد تفعيل مؤشرات الإدارة في الخادم.')]));
 }
 
+// #300: operational checks of trip drafts, for staff only.
+function renderQuality(quality) {
+  $('quality').hidden = !quality;
+  $('quality-cards').replaceChildren(...qualityCards(quality).map(c => el('div', {class: 'metric'},
+    el('div', {class: 'label'}, c.label), el('div', {class: 'value'}, c.value), c.sub ? el('div', {class: 'label'}, c.sub) : null)));
+}
+
+async function checkAudit(event) {
+  event.preventDefault();
+  const id = $('audit-id').value.trim().toLowerCase();
+  $('audit').replaceChildren();
+  if (!validItineraryId(id)) {
+    note('audit-note', 'رقم المسودة غير صالح.', true);
+    return;
+  }
+  note('audit-note', 'جارٍ الفحص…');
+  try {
+    const audit = await api(`/admin/itineraries/${id}/audit`);
+    $('audit').replaceChildren(...auditRows(audit).flatMap(r => [el('dt', {}, r.label), el('dd', r.warn ? {class: 'warn'} : {}, r.value)]));
+    note('audit-note', '');
+  } catch (e) {
+    note('audit-note', e.status === 404 ? 'لا مسودة بهذا الرقم، أو انتهت صلاحيتها.' : 'تعذر الفحص الآن.', true);
+  }
+}
+
 function renderQueue(rows) {
   $('queue').replaceChildren(...rows.map(r => el('tr', {},
     el('td', {}, el('strong', {}, r.title), el('span', {class: 'sub'}, r.detail), r.blocked ? el('span', {class: 'tag'}, r.blocked) : null),
@@ -79,13 +104,15 @@ async function refresh() {
   note('notice', 'جارٍ التحديث…');
   try {
     const libRoles = state.library?.roles ?? [];
-    const [drafts, cases, metrics] = await Promise.all([
+    const [drafts, cases, metrics, quality] = await Promise.all([
       libRoles.length ? optional('/library/drafts') : null,
       (state.support?.roles ?? []).includes('support_dispatch') ? optional('/support/cases') : null,
       optional('/admin/metrics'),
+      optional('/admin/generation-quality?range=7d'),
     ]);
     if (epoch !== state.epoch) return;
     renderMetrics(metrics);
+    renderQuality(quality);
     renderAlerts(metrics);
     renderQueue(reviewQueue({drafts, cases, me: state.library?.id ?? state.support?.id, now: Date.now()}));
     $('subtitle').textContent = 'آخر تحديث الآن';
@@ -141,3 +168,4 @@ $('refresh').addEventListener('click', () => {
   refresh().catch(() => note('notice', 'تعذر تحميل البيانات. حاول التحديث.', true));
 });
 $('logout').addEventListener('click', () => logout('تم الخروج.'));
+$('audit-form').addEventListener('submit', checkAudit);

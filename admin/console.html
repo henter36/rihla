@@ -21,6 +21,16 @@
    <div class="head"><div><h1 id="title">نظرة عامة</h1><p id="subtitle" class="muted"></p></div><div class="row"><button id="refresh" type="button">تحديث</button><button id="logout" type="button" class="quiet">خروج</button></div></div>
    <p id="notice" role="status" aria-live="polite"></p>
    <section aria-label="المؤشرات" id="metrics" class="grid"></section>
+   <section class="card" id="quality" aria-labelledby="quality-title" hidden>
+    <div class="card-head"><h2 id="quality-title">جودة إعداد الرحلات</h2><span class="muted">آخر 7 أيام</span></div>
+    <p class="hint">تدقيقات تشغيلية لمسودات الرحلات. لا تظهر للمسافر، ولا تثبت إتاحة أي نشاط.</p>
+    <div id="quality-cards" class="grid"></div>
+    <form id="audit-form" class="audit-form"><label for="audit-id">فحص مسودة برقمها</label>
+     <div class="row"><input id="audit-id" type="text" inputmode="latin" autocomplete="off" spellcheck="false" dir="ltr" maxlength="36" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"><button type="submit">افحص</button></div>
+    </form>
+    <p id="audit-note" role="status" aria-live="polite"></p>
+    <dl id="audit" class="audit"></dl>
+   </section>
    <div class="split">
     <section class="card grow" aria-labelledby="queue-title">
      <div class="card-head"><h2 id="queue-title">قائمة المراجعة</h2><span id="queue-count" class="muted"></span></div>
