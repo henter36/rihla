@@ -1,0 +1,7 @@
+{
+  "baseRevision": 1,
+  "stays": [
+    {"id": "stay-1", "name": "Hotel A", "place": "Hotel-A", "checkInDate": "2027-01-02", "checkOutDate": "2027-01-04", "checkInMinute": 900, "checkOutMinute": 540},
+    {"id": "stay-2", "name": "Hotel B", "place": "Hotel-B", "checkInDate": "2027-01-04", "checkOutDate": "2027-01-05", "checkInMinute": null}
+  ]
+}
