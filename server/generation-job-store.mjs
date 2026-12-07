@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {projectDiscoveryCheckpoint} from './research-plan.mjs';
 import {projectReviewCheckpoint} from './research-enrich.mjs';
 import {projectInspectionCheckpoint} from './generation-inspection-checkpoint.mjs';
+import {recoverySnapshot} from './generation-recovery-snapshot.mjs';
 import {GENERATION_LIMITS} from './itinerary-planner.mjs';
 import {projectJourneyProgress,validateJourneyProgressAdvance} from './generation-journey-progress.mjs';
 import {initializeGenerationQueue,purgeGenerationQueue,discardGenerationQueue} from './generation-queue-store.mjs';
@@ -71,6 +72,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
  const putReviews=db.prepare("UPDATE owned_attempts SET review_checkpoints=? WHERE owner_id=? AND id=? AND status='started' AND discovery_expires_at>?");
  const putInspections=db.prepare("UPDATE owned_attempts SET inspection_checkpoints=? WHERE owner_id=? AND id=? AND status='started' AND discovery_expires_at>?");
  const clearDiscovery=db.prepare("UPDATE owned_attempts SET discovery_checkpoint=NULL,discovery_expires_at=NULL,review_checkpoints=NULL,inspection_checkpoints=NULL WHERE owner_id=? AND id=?");
+ const recoveryFor=db.prepare("SELECT resume_input,input_fingerprint,journey_progress,discovery_checkpoint,discovery_expires_at,review_checkpoints,inspection_checkpoints FROM owned_attempts WHERE owner_id=? AND id=? AND status='started' AND resume_input IS NOT NULL AND resume_expires_at>? AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
  const readProgress=db.prepare('SELECT journey_progress FROM owned_attempts WHERE owner_id=? AND id=?');
  const insert=db.prepare("INSERT INTO owned_attempts(owner_id,id,created_at,status,input_fingerprint) VALUES(?,?,?,'started',?)");
  const bodyFor=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
@@ -256,6 +258,10 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   if(changed&&putInspections.run(JSON.stringify(inspections),ownerId,id,now).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
  }
  return Object.freeze({
+  readGenerationRecoverySnapshot:id=>{
+   requireId(id);const at=checkedClock();
+   return recoverySnapshot(recoveryFor.get(ownerId,id,at),id,at);
+  },
   readGenerationInspections:id=>{requireId(id);const row=discoveryFor.get(ownerId,id,checkedClock());return row?.inspection_checkpoints?JSON.parse(row.inspection_checkpoints):null},
   readGenerationReviews:id=>{requireId(id);const row=discoveryFor.get(ownerId,id,checkedClock());return row?.review_checkpoints?JSON.parse(row.review_checkpoints):null},
   readGenerationDiscovery:id=>{requireId(id);const row=discoveryFor.get(ownerId,id,checkedClock());return row?JSON.parse(row.discovery_checkpoint):null},
