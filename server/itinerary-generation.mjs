@@ -1,4 +1,7 @@
 import {randomUUID} from 'node:crypto';
+import {createReplacementRouteSession} from './alternative-route-evaluation.mjs';
+import {runFocusedReplacementResearch} from './replacement-discovery.mjs';
+import {discoverFocusedGap,needsFocusedReplacement} from './generation-focused-replacement.mjs';
 import {captureReplacementPlaces,replacementRouteList,reviewedConflict} from './generation-replacement-routes.mjs';
 import {ROUTE_REVIEW_LIMITS} from './route-review.mjs';
 import {adminAuditProjection} from './generation-admin-audit.mjs';
@@ -35,7 +38,7 @@ function chooseOfferedReplacement(candidates,start,records,preferences,target){
  return null;
 }
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,focusedResearch=researcher?null:runFocusedReplacementResearch}={}){
  const drafts=new Map();let busy=false,reviews;
  // Construct the review service only when reviewing a generated itinerary.
  // Independent discovery endpoints must never access the trip store.
@@ -96,17 +99,38 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   }
   return {status:'conditional_alternatives',cards,canApprove:false,bookingExecuted:false,note:'بدائل بحثية مشروطة تحتاج تحققًا مستقلاً من الملاءمة والتوفر وساعات العمل والتنقل؛ لا تعديل للجدول أو الحجز.'};
  }
- async function listReplacements(d,prepared,records){
-  const previous=d.preview,context=d.replacementPlaces;
-  const result=await replacementRouteList(previous,prepared,records,d.preferences,context,{now:clock(),route,env,fetcher,rest:GENERATION_LIMITS.restMinutes});
+ function visibleRecords(d){return recommendationGate?d.records.filter(c=>recommendationGate.research(c)!=='excluded'):d.records}
+ function prepareReplacement(d,activityId,records){
+  return replacementOptions(d.preview.trip,activityId,records,d.preferences,{now:clock(),reserve:GENERATION_LIMITS.transferReserveMinutes,rest:GENERATION_LIMITS.restMinutes,fixedCandidateIds:d.fixedCandidateIds,includeAll:true,allPlacements:true});
+ }
+ function assertReplacementCurrent(d,previous,context,activeContext){
   if(d.expiresAt<=clock()||drafts.get(d.requestId)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
-  if(d.approved||d.preview!==previous||d.replacementPlaces!==context)throw fail('GENERATION_EDIT_STALE');
+  if(d.approved||d.preview!==previous||d.replacementPlaces!==context||activeContext?.expiresAt<=clock())throw fail('GENERATION_EDIT_STALE');
   recheck(d);
+ }
+ async function listReplacements(d,prepared,records){
+  const previous=d.preview,context=d.replacementPlaces,now=clock();
+  const activeContext=context?.expiresAt>now?context:null;
+  const current=()=>d.expiresAt>clock()&&drafts.get(d.requestId)===d&&!d.approved&&d.preview===previous&&d.replacementPlaces===context&&(!activeContext||activeContext.expiresAt>clock());
+  const services={now,route,env,fetcher,rest:GENERATION_LIMITS.restMinutes,session:createReplacementRouteSession({route,env,fetcher,clock:()=>now})};
+  const compare=(p,rs)=>replacementRouteList(previous,p,rs,d.preferences,activeContext,services);
+  let result=await compare(prepared,records);
+  assertReplacementCurrent(d,previous,context,activeContext);
+  if(needsFocusedReplacement(result)){
+   await discoverFocusedGap(d,prepared,{research:focusedResearch,current,env,fetcher,clock,rest:GENERATION_LIMITS.restMinutes,reserve:GENERATION_LIMITS.transferReserveMinutes});
+   assertReplacementCurrent(d,previous,context,activeContext);
+   const updated=visibleRecords(d);
+   if(updated.some(c=>!records.includes(c))){
+    records=updated;
+    result=await compare(prepareReplacement(d,prepared.replaced.activityId,records),records);
+    assertReplacementCurrent(d,previous,context,activeContext);
+   }
+  }
   if(recommendationGate)result.options=result.options.filter(o=>recommendationGate.research(records.find(c=>c.id===o.candidateId))!=='excluded');
   d.replacementChecks??=new Map();
   const conflicts=new Set(result.options.filter(o=>['day_route_conflict','local_route_conflict'].includes(o.routeCheck.status)).map(o=>o.candidateId));
   const offered=new Map(result.options.map(o=>[o.candidateId,o.start]));
-  d.replacementChecks.set(prepared.replaced.activityId,{revision:previous.trip.revision,expiresAt:Math.min(d.expiresAt,context?.expiresAt??Infinity,clock()+ROUTE_REVIEW_LIMITS.ttlMinutes*60000),conflicts,offered});
+  d.replacementChecks.set(prepared.replaced.activityId,{revision:previous.trip.revision,expiresAt:Math.min(d.expiresAt,activeContext?.expiresAt??Infinity,clock()+ROUTE_REVIEW_LIMITS.ttlMinutes*60000),conflicts,offered});
   return result;
  }
  const proposal=d=>({baseRevision:d.preview.trip.revision,next:d.preview.trip,issues:d.preview.issues,affected:d.preview.trip.days.map(x=>x.id)});
@@ -135,7 +159,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
     const rawResult=await (researcher??live)(input.discoveryInput);
     const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
     const preview=assembleItinerary(input,result);
-    const d={requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,records:result.activities,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
+    const d={requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,discoveryInput:input.discoveryInput,records:result.activities,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
     store.finishGeneration(input.requestId,'draft_ready');drafts.set(input.requestId,d);publishAudit(d);return output(d);
    }catch(e){store.finishGeneration(input.requestId,'blocked');throw e}
    finally{busy=false}
@@ -149,7 +173,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   alternatives(id){const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);return alternatives(d)},
   editPreview(id,raw){
    const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);
-   const records=recommendationGate?d.records.filter(c=>recommendationGate.research(c)!=='excluded'):d.records;
+   const records=visibleRecords(d);
    if(raw?.kind==='completion-options'||raw?.kind==='complete-day'){
     const listing=raw.kind==='completion-options',keys=listing?['kind','baseRevision','dayId']:['kind','baseRevision','dayId','candidateId'];
     if(raw.baseRevision!==d.preview.trip.revision||Object.keys(raw).length!==keys.length||Object.keys(raw).some(k=>!keys.includes(k))||typeof raw.dayId!=='string'||(!listing&&typeof raw.candidateId!=='string'))throw fail('EDIT_INPUT_INVALID',400);
@@ -164,7 +188,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(raw?.kind==='replacement-options'||raw?.kind==='replace'){
     const listing=raw.kind==='replacement-options',keys=listing?['kind','baseRevision','activityId']:['kind','baseRevision','activityId','candidateId'];
     if(raw.baseRevision!==d.preview.trip.revision||Object.keys(raw).length!==keys.length||Object.keys(raw).some(k=>!keys.includes(k))||typeof raw.activityId!=='string'||(!listing&&typeof raw.candidateId!=='string'))throw fail('EDIT_INPUT_INVALID',400);
-    const result=replacementOptions(d.preview.trip,raw.activityId,records,d.preferences,{now:clock(),reserve:GENERATION_LIMITS.transferReserveMinutes,rest:GENERATION_LIMITS.restMinutes,fixedCandidateIds:d.fixedCandidateIds,includeAll:true,allPlacements:true});
+    const result=prepareReplacement(d,raw.activityId,records);
     if(listing)return listReplacements(d,result,records);
     if(reviewedConflict(d.replacementChecks,raw.activityId,raw.candidateId,d.preview.trip.revision,clock()))throw fail('EDIT_REPLACEMENT_ROUTE_CONFLICT');
     const candidates=result.options.filter(c=>c.candidateId===raw.candidateId);
