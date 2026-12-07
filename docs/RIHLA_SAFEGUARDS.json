@@ -2802,7 +2802,7 @@
     {
       "id": "ci.sonar-local-on-every-pr",
       "area": "التطوير والفحص الآلي",
-      "rule": "قواعد SonarJS نفسها التي يشغّلها تقرير الفرع تعمل في verify على كل push إلى PR، بإعداد واحد مشترك، على الفرع مدموجًا فوق main.",
+      "rule": "قواعد SonarJS نفسها التي يشغّلها تقرير الفرع تعمل في verify على كل push إلى PR، بإعداد واحد مشترك، على الفرع مدموجًا فوق main. يشمل قاعدتي الموثوقية اللتين يأخذهما SonarCloud من unicorn (S7723 وS7727) بعد أن فاتتا الفحص المحلي على #370.",
       "value": "verify على كل PR",
       "decision": {
         "by": "owner",
@@ -2817,6 +2817,10 @@
         {
           "file": "scripts/sonarjs/setup.sh",
           "contains": "eslint-plugin-sonarjs@3"
+        },
+        {
+          "file": "scripts/sonar-local.mjs",
+          "contains": "'unicorn/throw-new-error', 'unicorn/no-array-callback-reference']);"
         }
       ]
     },
