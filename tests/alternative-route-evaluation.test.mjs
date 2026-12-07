@@ -85,7 +85,12 @@ test('transit uses the actual local departure and full boarding timeline, with t
  assert.equal(new Set(calls.map(x=>JSON.stringify(x))).size,calls.length);
  const shifted=structuredClone(o);shifted.proposal.next.days[0].activities[1].start=750;
  calls.length=0;
- await run({input:{trip:t,options:[o,shifted]},route,settings:{clock}});
+ const badFirst=async x=>{
+  const result=await route(x);
+  if(x.originPlaceId==='close'&&x.destinationPlaceId==='B'&&x.departureTime==='2027-01-02T11:45:00.000Z')return {...result,durationMinutes:200};
+  return result;
+ };
+ await run({input:{trip:t,options:[o,shifted]},route:badFirst,settings:{clock}});
  assert.equal(new Set(calls.filter(x=>x.originPlaceId==='close'&&x.destinationPlaceId==='B').map(x=>x.departureTime)).size,2);
  calls.length=0;
  const expired=await run({input:{trip:t,options:[o]},route,settings:{clock:()=>Date.parse('2027-01-03T00:00:00Z')}});
@@ -107,4 +112,52 @@ test('retiming is evaluated again at the adjusted transit departure, not assumed
  const outbound=calls.filter(x=>x.originPlaceId==='close'&&x.destinationPlaceId==='B').map(x=>x.departureTime);
  assert.equal(new Set(outbound).size,2);
  assert.equal(o.proposal.next.days[0].activities[1].start,720);
+});
+
+test('an alternative may use a different gap when its preferred gap conflicts; only one card per candidate',async()=>{
+ const later=option('close');later.start=970;later.proposal.next.days[0].activities=[a('A',600),a('B',900,{fixed:true}),a('close',970)];
+ const primary=option('close');primary.start=720;
+ const openRecords=records.map(r=>r.id==='close'?{...r,planningWindows:{[date]:{start:'10:00',end:'18:00'}}}:r);
+ const calls=[],r=await run({input:{options:[primary,option('better',9),later],records:openRecords},route:provider(calls,{'A>close':150,'B>close':5,'close>Base':5})});
+ const chosen=r.options.find(x=>x.candidateId==='close');
+ assert.equal(chosen.status,'day_route_estimate_fits');assert.equal(chosen.baseStart,970);
+ assert.equal(r.options.filter(x=>x.candidateId==='close').length,1);
+ assert.equal(r.options.length,2);assert.equal(new Set(calls).size,calls.length);
+ assert.deepEqual(later.proposal.next.days[0].activities[1],trip.days[0].activities[2]);
+});
+test('unavailable direct detour comparator does not reject a feasible complete day',async()=>{
+ const r=await run({input:{options:[option('close')]},route:provider([],{'A>B':null})});
+ assert.equal(r.options[0].status,'day_route_estimate_fits');assert.equal(r.options[0].routeDeltaMinutes,null);
+ assert.equal(typeof r.options[0].dayTravelDeltaMinutes,'number');
+});
+
+test('walking conflict can be rescued by transit on the affected leg; mode review remains mandatory',async()=>{
+ const calls=[],clock=()=>Date.parse('2027-01-01T00:00:00Z');
+ const route=async x=>{
+  calls.push(x);
+  if(x.mode==='walk')return {status:'provider_response',source:'Google Maps',durationMinutes:x.originPlaceId==='A'&&x.destinationPlaceId==='close'?120:10};
+  const ms=Date.parse(x.departureTime);
+  return {status:'provider_response',source:'Google Maps',durationMinutes:15,legs:[{steps:[{travelMode:'TRANSIT',transitDetails:{stopDetails:{departureStop:{name:'First'},arrivalStop:{name:'Second'},departureTime:new Date(ms+60000).toISOString(),arrivalTime:new Date(ms+15*60000).toISOString()}}}]}]};
+ };
+ const r=await run({input:{options:[option('close')]},route,settings:{clock,compareModes:true}});
+ assert.equal(r.options[0].status,'conditional');assert.equal(r.options[0].reason,'TRANSIT_ALTERNATIVE_REVIEW_REQUIRED');
+ assert.equal(r.options[0].routeDeltaMinutes,null);assert.equal(r.options[0].dayTravelDeltaMinutes,null);assert.equal(r.canApprove,false);
+ assert.deepEqual(calls.filter(x=>x.mode==='transit').map(x=>[x.originPlaceId,x.destinationPlaceId,x.departureTime]),[['A','close','2027-01-02T09:45:00.000Z']]);
+ assert.equal(new Set(calls.map(x=>JSON.stringify(x))).size,calls.length);
+ assert.equal(trip.days[0].mode,'walk');
+});
+test('missing timetable cannot rescue a route and car availability is not invented',async()=>{
+ const clock=()=>Date.parse('2027-01-01T00:00:00Z'),calls=[];
+ const route=async x=>{
+  calls.push(x);
+  if(x.mode==='walk')return {status:'provider_response',source:'Google Maps',durationMinutes:x.originPlaceId==='A'&&x.destinationPlaceId==='close'?120:10};
+  return {status:'provider_response',source:'Google Maps',durationMinutes:5};
+ };
+ const r=await run({input:{options:[option('close')]},route,settings:{clock,compareModes:true}});
+ assert.equal(r.options[0].status,'local_route_conflict');
+ assert.equal(calls.filter(x=>x.mode==='transit').length,1);assert.ok(calls.every(x=>x.mode!=='car'));
+ const t=structuredClone(trip);t.days[0].mode='car';
+ const o=option('close');o.proposal.next.days[0].mode='car';calls.length=0;
+ const car=await run({input:{trip:t,options:[o]},route:async x=>{calls.push(x);return {status:'provider_response',source:'Google Maps',durationMinutes:x.originPlaceId==='A'&&x.destinationPlaceId==='close'?120:10}},settings:{clock,compareModes:true}});
+ assert.equal(car.options[0].status,'local_route_conflict');assert.ok(calls.every(x=>x.mode==='car'));
 });

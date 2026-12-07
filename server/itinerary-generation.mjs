@@ -24,6 +24,16 @@ import {entranceSelectionAudit,entranceRouteSummary} from './generation-entrance
 import {generationScheduleGate,scheduleGateSummary} from './generation-schedule-gate.mjs';
 import {generationVerificationContext,generationSourceReadiness,sourceReadinessSummary} from './generation-source-readiness.mjs';
 const fail=(code,status=409)=>Object.assign(Error(code),{code,status});
+function chooseOfferedReplacement(candidates,start,records,preferences,target){
+ if(start===undefined)return candidates[0];
+ const exact=candidates.find(c=>c.start===start);
+ if(exact)return exact;
+ for(const option of candidates){
+  const adjusted=retimeReplacement(option,start,records,preferences,target);
+  if(adjusted)return adjusted;
+ }
+ return null;
+}
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit}={}){
  const drafts=new Map();let busy=false,reviews;
@@ -154,15 +164,15 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(raw?.kind==='replacement-options'||raw?.kind==='replace'){
     const listing=raw.kind==='replacement-options',keys=listing?['kind','baseRevision','activityId']:['kind','baseRevision','activityId','candidateId'];
     if(raw.baseRevision!==d.preview.trip.revision||Object.keys(raw).length!==keys.length||Object.keys(raw).some(k=>!keys.includes(k))||typeof raw.activityId!=='string'||(!listing&&typeof raw.candidateId!=='string'))throw fail('EDIT_INPUT_INVALID',400);
-    const result=replacementOptions(d.preview.trip,raw.activityId,records,d.preferences,{now:clock(),reserve:GENERATION_LIMITS.transferReserveMinutes,rest:GENERATION_LIMITS.restMinutes,fixedCandidateIds:d.fixedCandidateIds,includeAll:true});
+    const result=replacementOptions(d.preview.trip,raw.activityId,records,d.preferences,{now:clock(),reserve:GENERATION_LIMITS.transferReserveMinutes,rest:GENERATION_LIMITS.restMinutes,fixedCandidateIds:d.fixedCandidateIds,includeAll:true,allPlacements:true});
     if(listing)return listReplacements(d,result,records);
     if(reviewedConflict(d.replacementChecks,raw.activityId,raw.candidateId,d.preview.trip.revision,clock()))throw fail('EDIT_REPLACEMENT_ROUTE_CONFLICT');
-    const original=result.options.find(c=>c.candidateId===raw.candidateId);
-    if(!original)throw fail('EDIT_REPLACEMENT_UNAVAILABLE');
+    const candidates=result.options.filter(c=>c.candidateId===raw.candidateId);
+    if(!candidates.length)throw fail('EDIT_REPLACEMENT_UNAVAILABLE');
     const prior=d.replacementChecks?.get(raw.activityId);
     const offered=prior?.revision===d.preview.trip.revision?prior.offered.get(raw.candidateId):undefined;
-    if(offered!==undefined&&offered!==original.start&&prior.expiresAt<=clock())throw fail('EDIT_REPLACEMENT_UNAVAILABLE');
-    const chosen=offered!==undefined&&offered!==original.start?retimeReplacement(original,offered,records,d.preferences,result.replaced.start):original;
+    if(offered!==undefined&&offered!==candidates[0].start&&prior.expiresAt<=clock())throw fail('EDIT_REPLACEMENT_UNAVAILABLE');
+    const chosen=chooseOfferedReplacement(candidates,offered,records,d.preferences,result.replaced.start);
     if(!chosen)throw fail('EDIT_REPLACEMENT_UNAVAILABLE');
     const editId=randomUUID();
     d.pendingEdit={id:editId,proposal:chosen.proposal,replacedId:raw.activityId,candidateId:chosen.candidateId};

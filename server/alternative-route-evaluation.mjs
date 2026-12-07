@@ -40,7 +40,7 @@ function neighbors(day,c){
 function hasPublishedPoint(day,selection){
  return day.activities.some(a=>['published_point','published_entrance'].includes(selection.get(a.id)?.basis));
 }
-const conditional=(option,reason)=>({candidateId:option.candidateId,status:'conditional',reason,routeDeltaMinutes:null,arrivalMinutes:null,canApprove:false});
+const conditional=(option,reason)=>({candidateId:option.candidateId,preferenceScore:option.preferenceScore??0,status:'conditional',reason,routeDeltaMinutes:null,arrivalMinutes:null,canApprove:false});
 // Reuse the same timetable horizon and local-clock rules as route review.
 const MIN=60000,DAY=1440*MIN;
 function scheduledDeparture(day,minute,clock){
@@ -154,21 +154,91 @@ async function evaluateLocation(day,c,option,selection,reader,restMinutes){
  const departure=before.minute+(before.activity?restMinutes:0),nextDeparture=c.start+c.duration+(after.activity?restMinutes:0);
  const directDeparture=before.minute+(before.activity&&after.activity?restMinutes:0);
  const incoming=await reader.read(a,p,day,departure),outgoing=await reader.read(p,b,day,nextDeparture),direct=await reader.read(a,b,day,directDeparture);
- if(!incoming||!outgoing||!direct)return conditional(option,unavailableReason(reader));
+ if(!incoming||!outgoing)return conditional(option,unavailableReason(reader));
  const arrival=departure+incoming.minutes+incoming.buffer;
  const nextArrival=nextDeparture+outgoing.minutes+outgoing.buffer;
  const fits=arrival<=c.start&&nextArrival<=after.minute;
- const delta=incoming.minutes+outgoing.minutes-direct.minutes;
- const local={candidateId:c.id,routeDeltaMinutes:delta,arrivalMinutes:arrival,nextArrivalMinutes:nextArrival,waitingMinutes:Math.max(0,c.start-arrival),visitMinutes:c.duration,bufferMinutes:incoming.buffer+outgoing.buffer,directRouteMinutes:direct.minutes,preferenceScore:option.preferenceScore??0,canApprove:false};
+ const delta=direct?incoming.minutes+outgoing.minutes-direct.minutes:null;
+ const local={candidateId:c.id,routeDeltaMinutes:delta,arrivalMinutes:arrival,nextArrivalMinutes:nextArrival,waitingMinutes:Math.max(0,c.start-arrival),visitMinutes:c.duration,bufferMinutes:incoming.buffer+outgoing.buffer,directRouteMinutes:direct?.minutes??null,preferenceScore:option.preferenceScore??0,canApprove:false};
  if(!fits)return {...local,status:'local_route_conflict',reason:'ROUTE_ARRIVAL_CONFLICT',dayTravelDeltaMinutes:null};
  const full=await dayRouteEstimate(day,selection,reader,restMinutes);
  return {...local,status:full.status,reason:full.reason,dayTravelMinutes:full.travelMinutes,dayBufferMinutes:full.bufferMinutes??null,dayWaitingMinutes:full.waitingMinutes??null,dayTravelDeltaMinutes:null};
 }
 const rank={day_route_estimate_fits:0,conditional:1,local_route_conflict:2,day_route_conflict:2};
-export async function evaluateReplacementRoutes({trip,dayId,removedActivityId,options,records,selection},{route=computeRoute,env=process.env,fetcher=fetch,restMinutes=15,requestLimit=GEO_BUDGET.routeRequests,clock=Date.now,retime}={}){
+function candidatePlacements(options){
+ const groups=new Map();
+ for(const o of options){
+  if(!groups.has(o.candidateId))groups.set(o.candidateId,[]);
+  groups.get(o.candidateId).push(o);
+ }
+ return [...groups.values()];
+}
+async function comparePlacements(options,check){
+ const groups=candidatePlacements(options),best=new Map();
+ // First give every candidate a chance at its preferred slot; then try
+ // the remaining gaps only for candidates whose first slot does not fit.
+ for(let round=0;groups.some(g=>round<g.length);round++){
+  for(const group of groups){
+   const option=group[round];if(!option)continue;
+   const previous=best.get(option.candidateId);
+   if(previous?.status==='day_route_estimate_fits')continue;
+   const row={...await check(option),baseStart:option.start??null};
+   if(!previous||rank[row.status]<rank[previous.status])best.set(option.candidateId,row);
+  }
+ }
+ return [...best.values()];
+}
+// Compare only blocked legs. Never silently change the chosen mode or
+// assume that a car can be left or collected at another location.
+function otherMode(mode){
+ if(mode==='walk')return 'transit';
+ if(mode==='transit')return 'walk';
+ return null;
+}
+async function alternativeModeLeg(from,to,day,departure,deadline,reader){
+ const original=await reader.read(from,to,day,departure);
+ if(!original)return null;
+ if(departure+original.minutes+original.buffer<=deadline)return {changed:false};
+ const mode=otherMode(day.mode);
+ if(!mode)return null;
+ const alternative=await reader.read(from,to,{...day,mode},departure);
+ return alternative&&departure+alternative.minutes+alternative.buffer<=deadline?{changed:true,mode}:null;
+}
+async function compareBlockedDay(day,selection,reader,restMinutes){
+ const stops=dayStops(day),points=stops.map(s=>endpoint(s,selection));
+ if(points.some(p=>!p))return null;
+ let mode=null;
+ for(let i=1;i<stops.length;i++){
+  const to=stops[i],departure=legDeparture(stops[i-1],to,restMinutes);
+  const result=await alternativeModeLeg(points[i-1],points[i],day,departure,to.start,reader);
+  if(!result)return null;
+  if(result.changed)mode=result.mode;
+ }
+ return mode;
+}
+const modeConflict=row=>['local_route_conflict','day_route_conflict'].includes(row.status)||row.reason==='PUBLISHED_POINT_ROUTE_CONFLICT';
+function placementForModeComparison(row,options,retime){
+ const initial=options.find(o=>o.candidateId===row.candidateId&&(o.start??null)===row.baseStart);
+ if(!initial||row.proposedStart===undefined)return initial;
+ return retime?.(initial,row.proposedStart);
+}
+async function compareConflictingModes(rows,options,trip,dayId,removed,selection,reader,restMinutes,retime){
+ for(const row of rows){
+  if(!modeConflict(row))continue;
+  const option=placementForModeComparison(row,options,retime);
+  if(!option)continue;
+  const target=replacementDay(trip,dayId,removed,option);
+  if(!target||!otherMode(target.day.mode))continue;
+  const mode=await compareBlockedDay(target.day,selection,reader,restMinutes);
+  if(mode)Object.assign(row,{status:'conditional',reason:mode==='transit'?'TRANSIT_ALTERNATIVE_REVIEW_REQUIRED':'WALK_ALTERNATIVE_REVIEW_REQUIRED',routeDeltaMinutes:null,dayTravelDeltaMinutes:null,dayTravelMinutes:null});
+  else if(reader.summary().searchLimited)Object.assign(row,{status:'conditional',reason:'ROUTE_SEARCH_LIMITED'});
+ }
+}
+export async function evaluateReplacementRoutes({trip,dayId,removedActivityId,options,records,selection},{route=computeRoute,env=process.env,fetcher=fetch,restMinutes=15,requestLimit=GEO_BUDGET.routeRequests,clock=Date.now,retime,compareModes=false}={}){
  if(!(selection instanceof Map)||!Array.isArray(options)||!Array.isArray(records)||!int(restMinutes)||!Number.isSafeInteger(requestLimit)||requestLimit<1||requestLimit>GEO_BUDGET.routeRequests)throw Error('INVALID_ALTERNATIVE_EVALUATION');
- const reader=routeReader({route,env,fetcher,requestLimit,clock}),rows=[];
- for(const option of options)rows.push(await evaluate(trip,dayId,removedActivityId,option,records,selection,reader,restMinutes,retime));
+ const reader=routeReader({route,env,fetcher,requestLimit,clock});
+ const rows=await comparePlacements(options,option=>evaluate(trip,dayId,removedActivityId,option,records,selection,reader,restMinutes,retime));
+ if(compareModes)await compareConflictingModes(rows,options,trip,dayId,removedActivityId,selection,reader,restMinutes,retime);
  const original=trip.days.find(d=>d.id===dayId);
  const baseline=rows.some(r=>r.status==='day_route_estimate_fits')?await dayRouteEstimate(original,selection,reader,restMinutes):null;
  for(const row of rows){
@@ -181,6 +251,6 @@ export async function evaluateReplacementRoutes({trip,dayId,removedActivityId,op
 // Use the same candidate policy/proposal builder as the current edit flow.
 // Candidate builder is shared with the HTTP list and the subsequent edit preview.
 export function reviewReplacementCandidates({trip,activityId,records,preferences,selection,planningOptions={}},services={}){
- const prepared=replacementOptions(trip,activityId,records,preferences,{...planningOptions,includeAll:true});
+ const prepared=replacementOptions(trip,activityId,records,preferences,{...planningOptions,includeAll:true,allPlacements:true});
  return evaluateReplacementRoutes({trip,dayId:prepared.dayId,removedActivityId:activityId,options:prepared.options,records,selection},{...services,restMinutes:Math.max(planningOptions.rest??15,preferences?.minGapMinutes??0)});
 }
