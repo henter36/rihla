@@ -9,6 +9,7 @@ import {join} from 'node:path';
 import {openOwnedStore} from './owned-store.mjs';
 import {openSessions} from './account-sessions.mjs';
 import {createServer} from './index.mjs';
+import {generationJobPath,handleGenerationJobHttp} from './generation-job-http.mjs';
 import {createItineraryGeneration} from './itinerary-generation.mjs';
 import {generationWorkerStore} from './generation-worker-auth.mjs';
 import {createGenerationQueueDispatch} from './generation-queue-dispatch.mjs';
@@ -38,7 +39,9 @@ function configuredGenerationSchedule(config,accounts,sessions,clock,researcher)
  const dispatches=[...accounts.entries()].map(([ownerId,account])=>{
   const store=generationWorkerStore({store:account.store,ownerId,isAccountLive:sessions.isAccountLive});
   const generation=createItineraryGeneration({store,clock,durableDrafts:true,researcher,env:Object.freeze({}),fetcher:async()=>{throw Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
-  return createGenerationQueueDispatch({store,generation});
+  const dispatch=createGenerationQueueDispatch({store,generation});
+  account.generationDispatch=dispatch;
+  return dispatch;
  });
  return startGenerationQueueSchedule({...config,dispatches});
 }
@@ -71,7 +74,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     // An internal credential is distinct from every user session.
     const internalToken=randomBytes(32).toString('hex');
     const scope=createSessionScope({resolve:sessions.resolve,ownerId:id});
-    const inner=createServer({store:scope.guardStore(store),requestAuthorized:scope.authorized,token:internalToken,env:Object.freeze({}),planningClock,
+    const inner=createServer({store:scope.guardStore(store),requestAuthorized:scope.authorized,durableGenerationDrafts:generationSchedule!==null,token:internalToken,env:Object.freeze({}),planningClock,
      ...(generationResearcher?{generationResearcher}:{}),
      fetcher:async()=>{throw Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
     const listener=inner.listeners('request')[0];
@@ -110,6 +113,10 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     if(req.method==='GET'&&path==='/me/booking-inbox'){
      if(raw.includes('?')){return reply(res,400,'BOOKING_INBOX_QUERY_INVALID')}
      return account.scope.run(token,()=>handleFixtureBookingInbox(res,account.scope,account.store));
+    }
+    if(generationJobPath(path)){
+     if(!account.generationDispatch)return reply(res,404,'NOT_FOUND');
+     return account.scope.run(token,()=>handleGenerationJobHttp(req,res,{path,scope:account.scope,store:account.scope.guardStore(account.store),isRunning:account.generationDispatch.isRunning}));
     }
     if(bookingRequestPath(path)){return account.scope.run(token,()=>handleBookingRequestHttp(req,res,account.scope,account.bookingService))}
     const preferences=path==='/me/preferences'&&['GET','PUT'].includes(req.method);
