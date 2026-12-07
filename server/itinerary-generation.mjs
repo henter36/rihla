@@ -103,33 +103,34 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  function prepareReplacement(d,activityId,records){
   return replacementOptions(d.preview.trip,activityId,records,d.preferences,{now:clock(),reserve:GENERATION_LIMITS.transferReserveMinutes,rest:GENERATION_LIMITS.restMinutes,fixedCandidateIds:d.fixedCandidateIds,includeAll:true,allPlacements:true});
  }
- function assertReplacementCurrent(d,previous,context){
+ function assertReplacementCurrent(d,previous,context,activeContext){
   if(d.expiresAt<=clock()||drafts.get(d.requestId)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
-  if(d.approved||d.preview!==previous||d.replacementPlaces!==context)throw fail('GENERATION_EDIT_STALE');
+  if(d.approved||d.preview!==previous||d.replacementPlaces!==context||activeContext?.expiresAt<=clock())throw fail('GENERATION_EDIT_STALE');
   recheck(d);
  }
  async function listReplacements(d,prepared,records){
   const previous=d.preview,context=d.replacementPlaces,now=clock();
-  const current=()=>d.expiresAt>clock()&&drafts.get(d.requestId)===d&&!d.approved&&d.preview===previous&&d.replacementPlaces===context;
+  const activeContext=context?.expiresAt>now?context:null;
+  const current=()=>d.expiresAt>clock()&&drafts.get(d.requestId)===d&&!d.approved&&d.preview===previous&&d.replacementPlaces===context&&(!activeContext||activeContext.expiresAt>clock());
   const services={now,route,env,fetcher,rest:GENERATION_LIMITS.restMinutes,session:createReplacementRouteSession({route,env,fetcher,clock:()=>now})};
-  const compare=(p,rs)=>replacementRouteList(previous,p,rs,d.preferences,context,services);
+  const compare=(p,rs)=>replacementRouteList(previous,p,rs,d.preferences,activeContext,services);
   let result=await compare(prepared,records);
-  assertReplacementCurrent(d,previous,context);
+  assertReplacementCurrent(d,previous,context,activeContext);
   if(needsFocusedReplacement(result)){
    await discoverFocusedGap(d,prepared,{research:focusedResearch,current,env,fetcher,clock,rest:GENERATION_LIMITS.restMinutes,reserve:GENERATION_LIMITS.transferReserveMinutes});
-   assertReplacementCurrent(d,previous,context);
+   assertReplacementCurrent(d,previous,context,activeContext);
    const updated=visibleRecords(d);
    if(updated.some(c=>!records.includes(c))){
     records=updated;
     result=await compare(prepareReplacement(d,prepared.replaced.activityId,records),records);
-    assertReplacementCurrent(d,previous,context);
+    assertReplacementCurrent(d,previous,context,activeContext);
    }
   }
   if(recommendationGate)result.options=result.options.filter(o=>recommendationGate.research(records.find(c=>c.id===o.candidateId))!=='excluded');
   d.replacementChecks??=new Map();
   const conflicts=new Set(result.options.filter(o=>['day_route_conflict','local_route_conflict'].includes(o.routeCheck.status)).map(o=>o.candidateId));
   const offered=new Map(result.options.map(o=>[o.candidateId,o.start]));
-  d.replacementChecks.set(prepared.replaced.activityId,{revision:previous.trip.revision,expiresAt:Math.min(d.expiresAt,context?.expiresAt??Infinity,clock()+ROUTE_REVIEW_LIMITS.ttlMinutes*60000),conflicts,offered});
+  d.replacementChecks.set(prepared.replaced.activityId,{revision:previous.trip.revision,expiresAt:Math.min(d.expiresAt,activeContext?.expiresAt??Infinity,clock()+ROUTE_REVIEW_LIMITS.ttlMinutes*60000),conflicts,offered});
   return result;
  }
  const proposal=d=>({baseRevision:d.preview.trip.revision,next:d.preview.trip,issues:d.preview.issues,affected:d.preview.trip.days.map(x=>x.id)});

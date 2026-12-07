@@ -14,9 +14,10 @@ function novelRecords(existing,records){
  }
  return out;
 }
+const sameHosts=(a,b)=>b instanceof Set&&a.size===b.size&&[...a].every(host=>b.has(host));
 function mergeReviewed(d,result){
  const ctx=d.verificationContext,next=result?.verificationContext;
- if(result?.status!=='focused_replacement_reviewed'||!Array.isArray(result.records)||next?.destination!==ctx.destination||!Array.isArray(next.inspection?.pages))return;
+ if(result?.status!=='focused_replacement_reviewed'||!Array.isArray(result.records)||next?.destination!==ctx.destination||!sameHosts(ctx.hosts,next.hosts)||!Array.isArray(next.inspection?.pages))return;
  const novel=novelRecords(d.records,result.records);
  if(!novel.length)return;
  const ids=new Set(novel.map(c=>c.id));

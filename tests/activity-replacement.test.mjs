@@ -120,3 +120,37 @@ test('empty focused discovery is not retried for the same gap in the same draft'
   assert.equal(calls,1);
  }finally{store.close()}
 });
+
+test('when the existing replacement has a route conflict, search the gap and compare the new candidate with the same route reader',async()=>{
+ const store=openStore(':memory:'),keys=[];
+ const context={destination:raw.destination,hosts:new Set(['example.org']),inspection:{pages:[]}};
+ let searches=0;
+ const published=(c,latitude)=>({...c,identity:{activityId:c.id,venueName:c.place,locationStatus:'published_point_review_required',issues:[],venueObservations:[{name:c.place,pointKind:'published_location_not_verified_entrance',point:{latitude,longitude:2.82},sources:[{url:'https://example.org/'+c.id}]}]}});
+ const far=published(records[1],41.98),near=published(card('replacement-1','Nearby nature garden'),42);
+ try{
+  const g=createItineraryGeneration({store,clock:()=>now,researcher:async()=>({activities:[records[0],far],preview:{trip:{days:[]}},verificationContext:context}),focusedResearch:async()=>{
+   searches++;
+   return {status:'focused_replacement_reviewed',records:[near],verificationContext:context};
+  },route:async x=>{
+   keys.push(JSON.stringify(x));
+   const blocked=x.originPoint?.latitude===41.98||x.destinationPoint?.latitude===41.98;
+   return {status:'provider_response',source:'Google Maps',durationMinutes:blocked?1200:5};
+  }});
+  const draft=await g.generate(raw),s=g.template(id);delete s.canApprove;
+  for(const day of s.days){
+   for(const stop of day.stops){stop.placeId=stop.label.replaceAll(' ','-');stop.confirmed=true;}
+  }
+  assert.equal((await g.review(id,s)).canApprove,true);
+  keys.length=0;
+  const result=await g.editPreview(id,list);
+  assert.equal(searches,1);
+  assert.equal(result.options[0].candidateId,'replacement-1');
+  assert.equal(result.options[0].routeCheck.status,'day_route_estimate_fits');
+  assert.equal(result.routeRequests,keys.length);
+  assert.equal(new Set(keys).size,keys.length);
+  assert.ok(result.routeRequests<=24);
+  assert.equal(result.saved,false);
+  assert.deepEqual(g.read(id).trip,draft.trip);
+  assert.equal(store.list().length,0);
+ }finally{store.close()}
+});
