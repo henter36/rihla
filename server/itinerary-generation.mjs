@@ -4,6 +4,7 @@ import {runFocusedReplacementResearch} from './replacement-discovery.mjs';
 import {discoverFocusedGap,needsFocusedReplacement} from './generation-focused-replacement.mjs';
 import {captureReplacementPlaces,replacementRouteList,reviewedConflict} from './generation-replacement-routes.mjs';
 import {ROUTE_REVIEW_LIMITS} from './route-review.mjs';
+import {captureDraftRouteHints,retainDraftRouteHints,replacementContextFromHints} from './generation-route-hints.mjs';
 import {adminAuditProjection} from './generation-admin-audit.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {replacementOptions,completionOptions,retimeReplacement} from './activity-replacement.mjs';
@@ -42,7 +43,12 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  const drafts=new Map();let busy=false,reviews;
  // Construct the review service only when reviewing a generated itinerary.
  // Independent discovery endpoints must never access the trip store.
- const routeReviews=()=>reviews??=createRouteReviews({clock,...(route?{route}:{}),...(typeof store.listConfirmedPlaces==='function'?{listConfirmedPlaces:()=>[]}:{})});
+ const draftForTrip=id=>[...drafts.values()].find(d=>d.preview.trip.id===id&&!d.approved&&d.expiresAt>clock());
+ const routeHints=id=>{
+  const d=draftForTrip(id);
+  return d?retainDraftRouteHints(d.routeHints,d.preview,clock()):null;
+ };
+ const routeReviews=()=>reviews??=createRouteReviews({clock,...(route?{route}:{}),listConfirmedPlaces:id=>routeHints(id)?.places??[],listTransportChoices:id=>routeHints(id)?.choices??[]});
  const prune=()=>{for(const [id,d] of drafts)if(d.expiresAt<=clock())drafts.delete(id)};
  const get=id=>{prune();if(!uuid(id))throw fail('GENERATION_ID_INVALID',400);const d=drafts.get(id);if(!d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);return d};
  function recheck(d){
@@ -217,7 +223,9 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    const withheld=d.preview.withheld.filter(w=>!scheduled.has(w.activityId));
    if(pending.replacedId&&d.records.some(c=>c.id===pending.replacedId))withheld.push({activityId:pending.replacedId,reason:'REPLACED_BY_TRAVELER'});
    d.preview=summarizeItinerary(trip,d.records,d.preferences,withheld);
-   d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;d.replacementPlaces=null;d.replacementChecks=null;d.auditRouteReviewed=false;publishAudit(d);
+   d.routeHints=retainDraftRouteHints(d.routeHints,d.preview,clock());
+   d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;
+   d.replacementPlaces=replacementContextFromHints(d.routeHints,d.preview);d.replacementChecks=null;d.auditRouteReviewed=false;publishAudit(d);
    return output(d);
   },
   template(id){
@@ -234,6 +242,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(d.approved||d.preview!==previous)throw fail('GENERATION_EDIT_STALE');
    recheck(d);
    d.replacementPlaces=captureReplacementPlaces(previous,selection,clock(),r);
+   d.routeHints=captureDraftRouteHints(previous,selection,r,clock());
    const options={reserveMinutes:GENERATION_LIMITS.transferReserveMinutes,restMinutes:Math.max(GENERATION_LIMITS.restMinutes,d.preferences?.minGapMinutes??0)};
    const repair=previewWalkingRepair(previous.trip,r,selection,options)??previewWalkingReorder(previous.trip,r,selection,options);
    if(!repair){
@@ -252,7 +261,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(!d.preview.routeReviewAvailable||!generationScheduleGate(d.preview.trip,d.records).canReviewRoute)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
    if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==2||!uuid(raw.reviewId)||raw.acceptTentativeActivities!==true)throw fail('GENERATION_APPROVAL_REQUIRED',400);
    const r=routeReviews().approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices,_proposal,affected,confirmedPlaces)=>store.createGeneratedTrip(id,t,rev,choices,affected,confirmedPlaces,d.records));
-   d.approved=true;d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;d.replacementPlaces=null;d.replacementChecks=null;publishAudit(d);
+   d.approved=true;d.routeHints=null;d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;d.replacementPlaces=null;d.replacementChecks=null;publishAudit(d);
    return {...r,status:'itinerary_saved',bookingExecuted:false,availabilityConfirmed:false,note:'حفظ شخصي للجدول بعد مراجعة النقل؛ لا تأكيد نشاط أو حجز. لم تحفظ أدلة المزود، وأعد مراجعة المسار عند الاستخدام.'};
   }
  };
