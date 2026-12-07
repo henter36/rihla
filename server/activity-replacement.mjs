@@ -20,6 +20,20 @@ export function completionOptions(trip,dayId,records,preferences,options={}){
  if(!day)throw fail('EDIT_DAY_NOT_FOUND');
  return candidateOptions(trip,day,null,records,preferences,options);
 }
+function donorAllowed(c,donor,existing,day,old,now){
+ if(!existing)return true;
+ if(old||donor.id===day.id||locked(existing)||existing.provenance==='user_added'||donor.activities.length<2)return false;
+ if(donor.activeResume||donor.activities.some(a=>a.completed)||Date.parse(localInstant(donor.date,donor.start,donor.zone))<=now)return false;
+ return existing.title===c.name&&existing.place===c.place&&existing.duration===c.planningVisitMinutes;
+}
+function candidateWindow(c,day,scheduled,existing){
+ if(scheduled.some(a=>a.id!==existing?.id&&key(a.title,a.place)===key(c.name,c.place)))return null;
+ if(c.status!=='tentative_review_window'||c.issues?.length||c.sourceReview?.identityReviewRequired||c.sourceReview?.conflicts?.length)return null;
+ if(!c.sourceReview?.eligibleDates?.includes(day.date)||c.sourceReview?.excludedDates?.includes(day.date))return null;
+ const w=c.planningWindows?.[day.date],lo=minute(w?.start),hi=minute(w?.end),duration=c.planningVisitMinutes;
+ if(lo===null||hi===null||!Number.isInteger(duration)||duration<1||duration>1440||hi-lo<duration)return null;
+ return {lo,hi,duration};
+}
 function candidateOptions(trip,day,old,records,preferences,{now=Date.now(),reserve=30,rest=15,fixedCandidateIds=[],includeAll=false}={}){
  if(day.activeResume||day.activities.some(a=>a.completed)||Date.parse(localInstant(day.date,day.start,day.zone))<=now)throw fail('EDIT_ACTIVE_DAY_REQUIRED');
  const others=day.activities.filter(a=>a.id!==old?.id),scheduled=trip.days.flatMap(d=>d.activities);
@@ -28,10 +42,9 @@ function candidateOptions(trip,day,old,records,preferences,{now=Date.now(),reser
  const gap=reserve+Math.max(rest,policy?.preferences.minGapMinutes??0),options=[];
  for(const c of records){
   const donor=trip.days.find(d=>d.activities.some(a=>a.id===c.id)),existing=donor?.activities.find(a=>a.id===c.id);
-  if(fixedIds.has(c.id)||existing&&(old||donor.id===day.id||locked(existing)||existing.provenance==='user_added'||donor.activities.length<2||donor.activeResume||donor.activities.some(a=>a.completed)||Date.parse(localInstant(donor.date,donor.start,donor.zone))<=now||existing.title!==c.name||existing.place!==c.place||existing.duration!==c.planningVisitMinutes))continue;
-  if(scheduled.some(a=>a.id!==existing?.id&&key(a.title,a.place)===key(c.name,c.place))||c.status!=='tentative_review_window'||c.issues?.length||c.sourceReview?.identityReviewRequired||c.sourceReview?.conflicts?.length||!c.sourceReview?.eligibleDates?.includes(day.date)||c.sourceReview?.excludedDates?.includes(day.date))continue;
-  const w=c.planningWindows?.[day.date],lo=minute(w?.start),hi=minute(w?.end),duration=c.planningVisitMinutes;
-  if(lo===null||hi===null||!Number.isInteger(duration)||duration<1||duration>1440||hi-lo<duration)continue;
+  if(fixedIds.has(c.id)||!donorAllowed(c,donor,existing,day,old,now))continue;
+  const window=candidateWindow(c,day,scheduled,existing);if(!window)continue;
+  const {lo,hi,duration}=window;
   const decision=policy?.decisions.get(c.id);if(decision&&!decision.eligible)continue;
   // Preserve every other activity and use the same planning reserves as generation.
   const bounds={earliest:Math.max(lo,day.start+reserve),latest:Math.min(hi,day.end-reserve)};

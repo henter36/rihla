@@ -2174,8 +2174,8 @@
     {
       "id": "research.alternative-local-route-comparison",
       "area": "البحث والتخطيط",
-      "rule": "مقارنة موضع البديل تستخدم تقديرات المسار من السابق إلى البديل ومنه إلى التالي مقارنة بالمسار المباشر، وتتحقق من نافذة الزيارة والانتقال والراحة وحماية بقية المحطات. لا تعامل المسافة الخطية أو فشل المزود كمسار صالح. حتى خمسة خيارات مرتبة، مع بيان نفاد البحث. يراجع كذلك جميع انتقالات اليوم والعودة، ويحسب فرق السفر عن اليوم الأصلي عندما يتوفر قياسه؛ يستخدم منتج مقترحات الاستبدال القائم دون قصر المقارنة الداخلية على الستة المعروضة.",
-      "value": "حتى 5 خيارات؛ رصيد المسارات القائم 24 طلبًا للمقارنة الواحدة؛ هامش المسار القائم 5 دقائق.",
+      "rule": "مقارنة موضع البديل تستخدم تقديرات المسار من السابق إلى البديل ومنه إلى التالي مقارنة بالمسار المباشر، وتتحقق من نافذة الزيارة والانتقال والراحة وحماية بقية المحطات. لا تعامل المسافة الخطية أو فشل المزود كمسار صالح. حتى خمسة خيارات مرتبة، مع بيان نفاد البحث. يراجع كذلك جميع انتقالات اليوم والعودة، ويحسب فرق السفر عن اليوم الأصلي عندما يتوفر قياسه؛ يستخدم منتج مقترحات الاستبدال القائم دون قصر المقارنة الداخلية على الستة المعروضة. تعرض قائمة الاستبدال نتيجة تقدير المسار لكل خيار، ويُعاد استخدام النتائج المتطابقة داخل الطلب الواحد. الإحداثيات المنشورة لا تُعد تأكيدًا من المسافر، ويظل التعارض عند نقطة منشورة مشروطًا حتى مراجعة الموقع. الاختيار لا يحفظ الجدول.",
+      "value": "حتى 5 خيارات؛ هامش المسار القائم 5 دقائق.",
       "decision": {
         "by": "design",
         "ref": "#279"
@@ -2208,9 +2208,79 @@
         {
           "file": "server/activity-replacement.mjs",
           "contains": "options:includeAll?options:options.slice(0,6)"
+        },
+        {
+          "file": "server/generation-replacement-routes.mjs",
+          "contains": "routeCheck:routeCheck(row)"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "PUBLISHED_POINT_ROUTE_CONFLICT"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "if(listing)return listReplacements(d,result,records)"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "cache.set(key,promise)"
         }
       ],
-      "gap": "محرك داخلي للمشي والسيارة، يتطلب نقاط وصول مؤكدة كمدخل، لا يثبت سلامة الإتاحة. لا يوجد عقد API أو واجهة جديدة بعد، ولا دعم الجدول الزمني للنقل العام. رصيد الطلبات موروث وليس سقفًا ماليًا معتمدًا."
+      "gap": "المقارنة الحالية للمشي والسيارة؛ النقل العام ومقارنة الوسائل والتحسين الآلي للنافذة والاختبار الحي متبقية. تستخدم نقاط المسار المختارة سابقًا أو إحداثيات منشورة منسوبة؛ لا حل مستقل لنقطة وصول مفقودة."
+    },
+    {
+      "id": "research.alternative-route-request-limit",
+      "area": "البحث والتخطيط",
+      "rule": "رصيد استدعاءات المسارات لكل قائمة بدائل، مع إعادة استخدام نتيجة المسار المشترك في الطلب نفسه وإظهار searchLimited عند عدم اكتمال المقارنة؛ ليس سقفًا ماليًا ولا مبررًا لإخفاء الخيار.",
+      "value": "24 طلبًا (GEO_BUDGET.routeRequests)",
+      "decision": {
+        "by": "provisional",
+        "ref": "#279",
+        "why": "رصيد تشغيلي موروث يحتاج اعتماد المالك بعد تجربة تكلفة وجودة واقعية."
+      },
+      "evidence": [
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "requestLimit=GEO_BUDGET.routeRequests"
+        },
+        {
+          "file": "server/alternative-route-evaluation.mjs",
+          "contains": "if(requests>=requestLimit){searchLimited=true;return null;}"
+        },
+        {
+          "file": "server/generation-replacement-routes.mjs",
+          "contains": "searchLimited:comparison.searchLimited"
+        }
+      ]
+    },
+    {
+      "id": "research.alternative-route-selection-lifetime",
+      "area": "البحث والتخطيط",
+      "rule": "تعاد الاستفادة فقط من Place ID الذي سبق اختياره ضمن مراجعة مسار مقبولة المدخلات لنفس النسخة، دون حفظ استجابة المزود أو الإحداثيات التي اختارها المسافر. تبطل بيانات المقارنة عند تعديل النسخة أو بدء مراجعة جديدة أو اعتمادها أو انتهاء صلاحية المراجعة؛ تعارض مسار مثبت في القائمة يمنع معاينة الخيار خلال الصلاحية.",
+      "value": "عمر المراجعة القائم (حتى 10 دقائق، لا يتجاوز عمر المسودة)",
+      "decision": {
+        "by": "design",
+        "ref": "#279"
+      },
+      "evidence": [
+        {
+          "file": "server/generation-replacement-routes.mjs",
+          "contains": "s.point===undefined"
+        },
+        {
+          "file": "server/generation-replacement-routes.mjs",
+          "contains": "context?.revision===preview.trip.revision&&context.expiresAt>now"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "d.replacementPlaces=null;d.replacementChecks=null"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "EDIT_REPLACEMENT_ROUTE_CONFLICT"
+        }
+      ],
+      "gap": "اختيار الإحداثيات اليدوي لا يُحتفظ به في سياق البدائل، وتقدير نقطة منشورة لا يثبت سلامة الدخول. يلزم مراجعة المسار مجددًا قبل الحفظ."
     }
   ]
 }

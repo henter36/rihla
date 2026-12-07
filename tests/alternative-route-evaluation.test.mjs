@@ -59,3 +59,10 @@ test('internal adapter evaluates actual replacement proposals including candidat
  const calls=[];const r=await reviewReplacementCandidates({trip,activityId:'old',records:candidates,selection:endpoints,planningOptions:{now:Date.parse('2027-01-01T00:00:00Z')}},{route:provider(calls,matrix)});
  assert.equal(r.evaluated,7);assert.equal(r.options.length,5);assert.equal(r.options[0].candidateId,'candidate6');assert.equal(r.options[0].status,'day_route_estimate_fits');assert.equal(r.canApprove,false);assert.equal(new Set(calls).size,calls.length);
 });
+
+test('published coordinates allow estimates but an apparent conflict at an unconfirmed point stays conditional',async()=>{
+ const points=new Map(selection);
+ points.set('close',{label:'close',point:{latitude:41.98,longitude:2.82},basis:'published_point'});
+ const r=await run({input:{options:[option('close')],selection:points},route:async x=>({status:'provider_response',source:'Google Maps',durationMinutes:x.destinationPoint?100:10})});
+ assert.equal(r.options[0].status,'conditional');assert.equal(r.options[0].reason,'PUBLISHED_POINT_ROUTE_CONFLICT');assert.ok(r.routeRequests>0);assert.equal(r.options[0].canApprove,false);
+});

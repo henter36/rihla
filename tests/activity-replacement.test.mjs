@@ -14,10 +14,10 @@ test('replacement options only include reviewed same-date candidates; acceptance
   const g=createItineraryGeneration({store,clock:()=>now,researcher:research,route:async()=>{calls++;return {status:'provider_response',source:'Google Maps',durationMinutes:5}}});
   const draft=await g.generate(raw),before=structuredClone(draft.trip);
   assert.deepEqual(before.days[0].activities.map(a=>a.id),['park','user-fixed-1']);
-  const options=g.editPreview(id,list);
+  const options=await g.editPreview(id,list);
   assert.equal(options.status,'replacement_options');assert.deepEqual(options.options.map(x=>x.candidateId),['museum']);assert.ok(options.options.every(x=>!x.proposal));
   assert.equal(options.options[0].start,before.days[0].activities[0].start);
-  assert.equal(options.options[0].neighborStraightLineMeters,null);
+  assert.equal(options.options[0].neighborStraightLineMeters,null);assert.equal(options.options[0].routeCheck.status,'conditional');assert.equal(options.routeRequests,0);
   assert.throws(()=>g.editPreview(id,{...list,activityId:'user-fixed-1'}),{code:'EDIT_PROTECTED_ACTIVITY'});
   assert.throws(()=>g.editPreview(id,{...list,kind:'replace',candidateId:'pending'}),{code:'EDIT_REPLACEMENT_UNAVAILABLE'});
   const preview=g.editPreview(id,{...list,kind:'replace',candidateId:'museum'});
@@ -43,6 +43,23 @@ test('candidate withdrawn after preview cannot be accepted, and no replacement i
   excluded.add('museum');
   assert.throws(()=>g.editAccept(id,{editId:preview.editId,baseRevision:1}),{code:'GENERATION_RECOMMENDATION_REVIEW_REQUIRED'});
   assert.deepEqual(g.read(id).trip,draft.trip);
-  assert.equal(g.editPreview(id,list).options.length,0);
+  assert.equal((await g.editPreview(id,list)).options.length,0);
+ }finally{store.close()}
+});
+
+test('replacement listing estimates published candidate routes after a validated route selection, without changing the schedule',async()=>{
+ const store=openStore(':memory:');let calls=0;
+ const published={...records[1],identity:{activityId:'museum',venueName:'Venue museum',locationStatus:'published_point_review_required',issues:[],venueObservations:[{name:'Venue museum',pointKind:'published_location_not_verified_entrance',point:{latitude:41.98,longitude:2.82},sources:[{url:'https://example.org/museum'}]}]}};
+ const evidence=[records[0],published,...records.slice(2)];
+ try{
+  const g=createItineraryGeneration({store,clock:()=>now,researcher:async()=>({activities:evidence,preview:{trip:{days:[]}}}),route:async()=>{calls++;return {status:'provider_response',source:'Google Maps',durationMinutes:5}}});
+  const draft=await g.generate(raw);
+  const unknown=await g.editPreview(id,list);assert.equal(unknown.routeRequests,0);assert.equal(unknown.options[0].routeCheck.status,'conditional');
+  const s=g.template(id);delete s.canApprove;
+  for(const day of s.days){for(const stop of day.stops){stop.placeId=stop.label.replaceAll(' ','-');stop.confirmed=true;}}
+  const review=await g.review(id,s);assert.equal(review.canApprove,true);
+  const before=calls,r=await g.editPreview(id,list);assert.equal(r.routeRequests,calls-before);assert.ok(r.routeRequests>0);
+  assert.equal(r.options[0].routeCheck.status,'day_route_estimate_fits');assert.equal(r.options[0].routeCheck.reason,'PUBLISHED_POINT_REVIEW_REQUIRED');
+  assert.equal(typeof r.options[0].routeCheck.dayTravelDeltaMinutes,'number');assert.equal(r.canApprove,false);assert.deepEqual(g.read(id).trip,draft.trip);assert.equal(store.list().length,0);
  }finally{store.close()}
 });

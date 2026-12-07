@@ -1,4 +1,6 @@
 import {randomUUID} from 'node:crypto';
+import {captureReplacementPlaces,replacementRouteList,reviewedConflict} from './generation-replacement-routes.mjs';
+import {ROUTE_REVIEW_LIMITS} from './route-review.mjs';
 import {adminAuditProjection} from './generation-admin-audit.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {replacementOptions,completionOptions} from './activity-replacement.mjs';
@@ -84,6 +86,18 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   }
   return {status:'conditional_alternatives',cards,canApprove:false,bookingExecuted:false,note:'بدائل بحثية مشروطة تحتاج تحققًا مستقلاً من الملاءمة والتوفر وساعات العمل والتنقل؛ لا تعديل للجدول أو الحجز.'};
  }
+ async function listReplacements(d,prepared,records){
+  const previous=d.preview,context=d.replacementPlaces;
+  const result=await replacementRouteList(previous,prepared,records,d.preferences,context,{now:clock(),route,env,fetcher,rest:GENERATION_LIMITS.restMinutes});
+  if(d.expiresAt<=clock()||drafts.get(d.requestId)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
+  if(d.approved||d.preview!==previous||d.replacementPlaces!==context)throw fail('GENERATION_EDIT_STALE');
+  recheck(d);
+  if(recommendationGate)result.options=result.options.filter(o=>recommendationGate.research(records.find(c=>c.id===o.candidateId))!=='excluded');
+  d.replacementChecks??=new Map();
+  const conflicts=new Set(result.options.filter(o=>['day_route_conflict','local_route_conflict'].includes(o.routeCheck.status)).map(o=>o.candidateId));
+  d.replacementChecks.set(prepared.replaced.activityId,{revision:previous.trip.revision,expiresAt:Math.min(d.expiresAt,context?.expiresAt??Infinity,clock()+ROUTE_REVIEW_LIMITS.ttlMinutes*60000),conflicts});
+  return result;
+ }
  const proposal=d=>({baseRevision:d.preview.trip.revision,next:d.preview.trip,issues:d.preview.issues,affected:d.preview.trip.days.map(x=>x.id)});
  async function live(input){
   const hosts=(env.RIHLA_GENERATION_HOSTS??'').split(',').map(s=>s.trim()).filter(Boolean);
@@ -139,8 +153,9 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(raw?.kind==='replacement-options'||raw?.kind==='replace'){
     const listing=raw.kind==='replacement-options',keys=listing?['kind','baseRevision','activityId']:['kind','baseRevision','activityId','candidateId'];
     if(raw.baseRevision!==d.preview.trip.revision||Object.keys(raw).length!==keys.length||Object.keys(raw).some(k=>!keys.includes(k))||typeof raw.activityId!=='string'||(!listing&&typeof raw.candidateId!=='string'))throw fail('EDIT_INPUT_INVALID',400);
-    const result=replacementOptions(d.preview.trip,raw.activityId,records,d.preferences,{now:clock(),reserve:GENERATION_LIMITS.transferReserveMinutes,rest:GENERATION_LIMITS.restMinutes,fixedCandidateIds:d.fixedCandidateIds});
-    if(listing)return {...result,status:'replacement_options',baseRevision:d.preview.trip.revision,options:result.options.map(({proposal,...card})=>card)};
+    const result=replacementOptions(d.preview.trip,raw.activityId,records,d.preferences,{now:clock(),reserve:GENERATION_LIMITS.transferReserveMinutes,rest:GENERATION_LIMITS.restMinutes,fixedCandidateIds:d.fixedCandidateIds,includeAll:true});
+    if(listing)return listReplacements(d,result,records);
+    if(reviewedConflict(d.replacementChecks,raw.activityId,raw.candidateId,d.preview.trip.revision,clock()))throw fail('EDIT_REPLACEMENT_ROUTE_CONFLICT');
     const chosen=result.options.find(c=>c.candidateId===raw.candidateId);
     if(!chosen)throw fail('EDIT_REPLACEMENT_UNAVAILABLE');
     const editId=randomUUID();
@@ -162,7 +177,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    const withheld=d.preview.withheld.filter(w=>!scheduled.has(w.activityId));
    if(pending.replacedId&&d.records.some(c=>c.id===pending.replacedId))withheld.push({activityId:pending.replacedId,reason:'REPLACED_BY_TRAVELER'});
    d.preview=summarizeItinerary(trip,d.records,d.preferences,withheld);
-   d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;d.auditRouteReviewed=false;publishAudit(d);
+   d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;d.replacementPlaces=null;d.replacementChecks=null;d.auditRouteReviewed=false;publishAudit(d);
    return output(d);
   },
   template(id){
@@ -172,12 +187,13 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   },
   async review(id,selection){
    const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
-   const previous=d.preview;d.pendingRepair=null;d.routeAudit=null;publishAudit(d);
+   const previous=d.preview;d.pendingRepair=null;d.routeAudit=null;d.replacementPlaces=null;d.replacementChecks=null;publishAudit(d);
    const entrances=entranceSelectionAudit(previous,d.records,selection);
    const r=await routeReviews().review(previous.trip,id,proposal(d),selection,{env,fetcher});
    if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
    if(d.approved||d.preview!==previous)throw fail('GENERATION_EDIT_STALE');
    recheck(d);
+   d.replacementPlaces=captureReplacementPlaces(previous,selection,clock(),r);
    const options={reserveMinutes:GENERATION_LIMITS.transferReserveMinutes,restMinutes:Math.max(GENERATION_LIMITS.restMinutes,d.preferences?.minGapMinutes??0)};
    const repair=previewWalkingRepair(previous.trip,r,selection,options)??previewWalkingReorder(previous.trip,r,selection,options);
    if(!repair){
@@ -196,7 +212,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(!d.preview.routeReviewAvailable||!generationScheduleGate(d.preview.trip,d.records).canReviewRoute)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
    if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==2||!uuid(raw.reviewId)||raw.acceptTentativeActivities!==true)throw fail('GENERATION_APPROVAL_REQUIRED',400);
    const r=routeReviews().approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices,_proposal,affected,confirmedPlaces)=>store.createGeneratedTrip(id,t,rev,choices,affected,confirmedPlaces,d.records));
-   d.approved=true;d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;publishAudit(d);
+   d.approved=true;d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;d.replacementPlaces=null;d.replacementChecks=null;publishAudit(d);
    return {...r,status:'itinerary_saved',bookingExecuted:false,availabilityConfirmed:false,note:'حفظ شخصي للجدول بعد مراجعة النقل؛ لا تأكيد نشاط أو حجز. لم تحفظ أدلة المزود، وأعد مراجعة المسار عند الاستخدام.'};
   }
  };

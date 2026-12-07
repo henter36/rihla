@@ -22,7 +22,12 @@ function replacementDay(trip,dayId,removed,option){
 }
 function endpoint(station,selection){
  const s=selection.get(station.id);
- if(s?.confirmed!==true||s.label!==station.label)return null;
+ if(!s||s.label!==station.label)return null;
+ if(s.basis==='published_point'||s.basis==='published_entrance'){
+  const p=coordinates(s.point);
+  return p&&!s.placeId?{point:p}:null;
+ }
+ if(s.confirmed!==true)return null;
  const p=coordinates(s.point),placeId=s.point!==undefined&&s.placeId===''?undefined:s.placeId;
  if(!waypoint(placeId,s.point))return null;
  return p?{point:p}:{placeId};
@@ -30,6 +35,9 @@ function endpoint(station,selection){
 function neighbors(day,c){
  const i=day.activities.indexOf(c),prev=day.activities[i-1],next=day.activities[i+1];
  return {before:{id:prev?.id??'$start',label:prev?.place??day.startPlace,minute:prev?prev.start+prev.duration:day.start,activity:!!prev},after:{id:next?.id??'$end',label:next?.place??day.endPlace,minute:next?.start??day.end,activity:!!next}};
+}
+function hasPublishedPoint(day,selection){
+ return day.activities.some(a=>['published_point','published_entrance'].includes(selection.get(a.id)?.basis));
 }
 const conditional=(option,reason)=>({candidateId:option.candidateId,status:'conditional',reason,routeDeltaMinutes:null,arrivalMinutes:null,canApprove:false});
 function routeReader({route,env,fetcher,requestLimit}){
@@ -73,10 +81,18 @@ async function dayRouteEstimate(day,selection,reader,restMinutes){
 async function evaluate(trip,dayId,removed,option,records,selection,reader,restMinutes){
  const target=replacementDay(trip,dayId,removed,option);
  if(!target)return conditional(option,'REPLACEMENT_PROPOSAL_MISMATCH');
- const {day,candidate:c}=target;
+ const {day,candidate}=target;
  if(!['walk','car'].includes(day.mode))return conditional(option,'MODE_REQUIRES_TIMETABLE_REVIEW');
- const record=records.find(r=>r.id===c.id);
- if(!record||!generationScheduleGate({days:[{...day,activities:[c]}]},[record]).canReviewRoute)return conditional(option,'VISIT_EVIDENCE_REQUIRED');
+ const record=records.find(r=>r.id===candidate.id);
+ if(!record||!generationScheduleGate({days:[{...day,activities:[candidate]}]},[record]).canReviewRoute)return conditional(option,'VISIT_EVIDENCE_REQUIRED');
+ const row=await evaluateLocation(day,candidate,option,selection,reader,restMinutes);
+ if(hasPublishedPoint(day,selection)){
+  if(row.status==='day_route_estimate_fits')return {...row,reason:'PUBLISHED_POINT_REVIEW_REQUIRED'};
+  if(row.status==='day_route_conflict'||row.status==='local_route_conflict')return {...row,status:'conditional',reason:'PUBLISHED_POINT_ROUTE_CONFLICT'};
+ }
+ return row;
+}
+async function evaluateLocation(day,c,option,selection,reader,restMinutes){
  const {before,after}=neighbors(day,c),a=endpoint(before,selection),b=endpoint(after,selection),p=endpoint({id:c.id,label:c.place},selection);
  if(!a||!b||!p)return conditional(option,'PLACE_SELECTION_REQUIRED');
  const incoming=await reader.read(a,p,day.mode),outgoing=await reader.read(p,b,day.mode),direct=await reader.read(a,b,day.mode);
@@ -105,7 +121,7 @@ export async function evaluateReplacementRoutes({trip,dayId,removedActivityId,op
 }
 
 // Use the same candidate policy/proposal builder as the current edit flow.
-// Internal adapter; the current HTTP contract still returns zero route calls.
+// Candidate builder is shared with the HTTP list and the subsequent edit preview.
 export function reviewReplacementCandidates({trip,activityId,records,preferences,selection,planningOptions={}},services={}){
  const prepared=replacementOptions(trip,activityId,records,preferences,{...planningOptions,includeAll:true});
  return evaluateReplacementRoutes({trip,dayId:prepared.dayId,removedActivityId:activityId,options:prepared.options,records,selection},{...services,restMinutes:Math.max(planningOptions.rest??15,preferences?.minGapMinutes??0)});
