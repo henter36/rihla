@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {createItineraryGeneration} from '../server/itinerary-generation.mjs';
 import {createGenerationQueueDispatch} from '../server/generation-queue-dispatch.mjs';
+import {startGenerationQueueSchedule} from '../server/generation-queue-schedule.mjs';
 const first='11111111-1111-4111-8111-111111111111',second='22222222-2222-4222-8222-222222222222',now=Date.parse('2027-01-01T00:00:00Z');
 function raw(requestId){
  return {requestId,destination:'City',startDate:'2027-01-02',endDate:'2027-01-02',planning:{basePlace:'Private lodging',zone:'Europe/Madrid',mode:'walk',start:540,end:1080},fixedAppointments:[{date:'2027-01-02',title:'Fixed',place:'Venue F',start:840,duration:30}],consent:true};
@@ -36,4 +37,22 @@ test('dispatch resumes pending queue after restart and serializes work without r
   assert.equal(b.nextGenerationQueuedId(),first);
   assert.equal(calls,2);
  }finally{release();a?.close();b.close();rmSync(dir,{recursive:true,force:true})}
+});
+
+test('host scheduler executes persisted pending work without a traveler request',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-scheduled-dispatch-')),path=join(dir,'db.sqlite');
+ const clock=()=>now;
+ let store=openOwnedStore(path,{ownerId:'owner_A',clock}),schedule,calls=0;
+ try{
+  store.acceptGenerationQueue(raw(first));
+  store.close();store=null;store=openOwnedStore(path,{ownerId:'owner_A',clock});
+  const generation=createItineraryGeneration({store,clock,durableDrafts:true,researcher:async()=>{calls++;return {activities:[],preview:{trip:{days:[]}}}}});
+  const dispatch=createGenerationQueueDispatch({store,generation});
+  schedule=startGenerationQueueSchedule({dispatches:[dispatch],intervalMs:100,setTimer:()=>1,clearTimer:()=>{}});
+  assert.deepEqual(await schedule.tick(),{draftReady:1,idle:0,busy:0,notTaken:0,failed:0});
+  assert.equal(generation.jobStatus(first).status,'draft_ready');
+  assert.equal(generation.read(first).trip.days[0].activities[0].start,840);
+  assert.equal((await schedule.tick()).idle,1);
+  assert.equal(calls,1);
+ }finally{await schedule?.stop();store?.close();rmSync(dir,{recursive:true,force:true})}
 });
