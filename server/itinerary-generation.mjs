@@ -171,7 +171,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   const resultWithContext=result=>({...result,sourceRegistryStatus:configuration.status,verificationContext:generationVerificationContext(state)});
   const save=durableDrafts?checkpoint=>{
    if(checkpoint.status==='completed')return onComplete(resultWithContext(checkpoint.result),checkpoint);
-   return store.checkpointGenerationProgress(requestId,checkpoint);
+   return store.checkpointGenerationProgress(requestId,checkpoint,{captureDiscovery:journeyRunner===runJourney});
   }:()=>{};
   const result=await journeyRunner(state,{services,save,env,fetcher});
   return resultWithContext(result);
