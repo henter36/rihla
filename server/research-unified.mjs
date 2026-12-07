@@ -7,7 +7,7 @@ import { extractLocal } from './research-local.mjs';
 import { research } from './validate.mjs';
 import { discover } from './providers.mjs';
 import { nextSupplementId,venueNeedsResolution } from './research-replay.mjs';
-import {daylightAccessPlan,daylightPlanNote} from './research-daylight-access.mjs';
+import {daylightAccessPlan,daylightPlanCount} from './research-daylight-access.mjs';
 
 // Linear scan of line beginnings, not unbounded whitespace backtracking.
 // Standalone Notes is treated conservatively as a non-evidence heading.
@@ -96,7 +96,7 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   activities.push({id:c.id,name:c.name,place:c.place,identity,planningWindows,...basis,planningVisitMinutes:!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?plan.calendar.visitMinutes:null,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,cardEvidence:extractActivityCardEvidence(c,inspection),sourceReview:{...c.sourceReview,...(plan?.planningWindowBasis==='daylight_estimate'&&!issues.length?{eligibleDates:plan.calendar.eligibleDates}:{}),excludedDates:[...omitted].sort((a,b)=>a.localeCompare(b))},canApprove:false});
  }
  const preview=buildPreview(schedulable,input,p,{activityPreferences,activityFacts});
- const daylightNote=daylightPlanNote(activities,preview.trip);if(daylightNote)preview.notes.push(daylightNote.trim());
+ if(daylightPlanCount(activities,preview.trip))preview.notes.push('تقدير ضوء النهار لا يمثل ساعات تشغيل مؤكدة.');
  preview.unscheduled.push(...reviewed.filter(c=>blocked.has(c.id)).map(c=>({id:c.id,reason:blocked.get(c.id)})));
  preview.notes.push('تمت مقارنة نوافذ المراجعة بأدلة النص المحفوظة. الأدلة العامة لا ترقى وحدها إلى موعد مؤكد؛ لا احتساب لمسار فعلي.');
  // Keep previous supplementary candidates without spending again.
