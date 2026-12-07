@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {assertSchema} from './contract-response-check.mjs';
+import {previewBookingChange} from '../server/booking-change.mjs';
 const require = createRequire(import.meta.url);
 const fm = require('../mobile/ui/fixed-model.cjs');
 const nt = require('../mobile/ui/new-trip-model.cjs');
@@ -77,4 +78,85 @@ test('preview: the generated draft keeps the fixed appointment at its time, mark
   const stops = day.items.filter(i => i.kind === 'activity');
   assert.ok(stops.every(i => i === stops.find(x => x.title === 'عرض الدراويش') || i.start + i.duration <= 1140 || 1200 <= i.start), 'nothing overlaps it');
   assert.equal(draft.trip.days[1].activities.find(a => a.title === 'عرض الدراويش').fixed, true);
+});
+
+// ── Part 2: on a saved trip, through booking-preview/accept (#307) ──
+const {createFixedPreview} = require('../mobile/ui/preview-fixed.cjs');
+const am = require('../mobile/ui/activity-model.cjs');
+const dm = require('../mobile/ui/day-model.cjs');
+const serverNow = Date.parse('2027-01-01T00:00:00Z');
+const serverTrip = () => ({id: 'trip-s', revision: 1, routes: [], days: [{id: 'd1', date: '2027-01-02', zone: 'Europe/Madrid', start: 540, end: 1260, startPlace: 'Base', endPlace: 'Base', mode: 'walk',
+  activities: [{id: 'visit', title: 'Museum', place: 'Museum', start: 600, duration: 60}]}]});
+const dinner = {dayId: 'd1', title: 'عشاء', place: 'Mikla', start: '19:30', duration: '90', provider: '', reference: ''};
+
+test('saved trip: the documented body, with or without a booking reference, accepted by the real server', () => {
+  const trip = serverTrip();
+  const {body} = fm.savedRequest(trip, dinner);
+  assertSchema('BookingPreviewRequest', body);
+  assert.deepEqual([body.provider, body.reference, body.serviceRef, body.sourceRef, body.start, body.duration], ['manual', '2027-01-02T19:30', 'appointment', 'traveler-entry:2027-01-02T19:30', 1170, 90]);
+  const preview = previewBookingChange(trip, body, {now: serverNow});
+  assert.equal(preview.status, 'booking_change_preview');
+  const view = fm.savedPreviewView(trip, preview);
+  assert.deepEqual([view.state, view.canAccept, view.text], ['ready', true, 'يُضاف «عشاء» موعدًا ثابتًا في اليوم 1 من 19:30 إلى 21:00.']);
+  assert.equal(preview.proposal.next.days[0].activities.find(a => a.title === 'عشاء').fixed, true);
+  const withRef = fm.savedRequest(trip, {...dinner, provider: 'OpenTable', reference: 'OT-77'}).body;
+  assert.deepEqual([withRef.provider, withRef.reference], ['OpenTable', 'OT-77']);
+  assert.equal(previewBookingChange(trip, withRef, {now: serverNow}).canAccept, true);
+});
+
+test('saved trip: form errors stay in the form', () => {
+  const trip = serverTrip();
+  assert.equal(fm.savedRequest(trip, {...dinner, title: ''}).error, 'اكتب اسم الموعد.');
+  assert.equal(fm.savedRequest(trip, {...dinner, start: '25:00'}).error, 'اكتب الوقت بصيغة 16:30.');
+  assert.equal(fm.savedRequest(trip, {...dinner, start: '23:30'}).error, 'اختر مدة تنتهي قبل منتصف الليل.');
+  assert.equal(fm.savedRequest(trip, {...dinner, provider: 'OpenTable'}).error, 'اكتب الجهة ورقم الحجز معًا، أو اتركهما فارغين.');
+  assert.equal(fm.savedRequest(trip, {...dinner, provider: 'Manual', reference: 'x'}).error, 'اكتب اسم الجهة كما في الحجز.');
+  assert.equal(fm.savedRequest(trip, {...dinner, dayId: 'd9'}).error, 'اختر يومًا من أيام الرحلة.');
+});
+
+test('saved trip: overlap is shown with the activity it hits; an exact match asks to link it', () => {
+  const trip = serverTrip();
+  const clash = previewBookingChange(trip, fm.savedRequest(trip, {...dinner, start: '10:30', duration: '60'}).body, {now: serverNow});
+  const view = fm.savedPreviewView(trip, clash);
+  assert.equal(view.state, 'conflict');
+  assert.equal(view.canAccept, false);
+  assert.match(view.issues[0].text, /يتداخل مع نشاط آخر/);
+  const match = previewBookingChange(trip, fm.savedRequest(trip, {...dinner, title: 'Museum', place: 'Museum', start: '10:00', duration: '60'}).body, {now: serverNow});
+  const link = fm.savedPreviewView(trip, match);
+  assert.equal(link.state, 'link');
+  assert.equal(link.candidates[0].text, '«Museum» من 10:00 إلى 11:00: اجعله هو الموعد الثابت');
+  const linked = previewBookingChange(trip, fm.savedRequest(trip, {...dinner, title: 'Museum', place: 'Museum', start: '10:00', duration: '60'}, 'visit').body, {now: serverNow});
+  assert.equal(fm.savedPreviewView(trip, linked).text, 'يصبح «Museum» موعدًا ثابتًا في اليوم 1 من 10:00 إلى 11:00.');
+  assert.equal(fm.savedError({code: 'BOOKING_LINK_MISMATCH'}), 'تغيّر النشاط المطابق؛ راجع من جديد.');
+  assert.equal(fm.savedError({status: 405}), 'إضافة موعد ثابت غير متاحة من الخادم بعد.');
+});
+
+test('preview mock: add, approve, then the day and the card show «موعدك», not a booking with «manual»', () => {
+  let model = JSON.parse(read('contracts/examples/current/trip-model.json'));
+  const mock = createFixedPreview(() => model, m => {model = m;});
+  const form2 = {...fm.savedForm('d2'), title: 'عشاء', place: 'ميكلا', start: '20:00', duration: '90'};
+  const preview = mock.post('/trips/trip-ist/booking-preview', fm.savedRequest(model, form2).body);
+  assertSchema('BookingChangeResult', preview);
+  assert.equal(fm.savedPreviewView(model, preview).state, 'ready');
+  const accept = fm.savedAccept(model, preview);
+  assertSchema('ChangeAcceptance', accept);
+  mock.post('/trips/trip-ist/booking-accept', accept);
+  const view = dm.dayProgramView({model, dayId: 'd2', today: '2026-12-07'});
+  const card = view.items.find(i => i.title === 'عشاء');
+  assert.deepEqual(card.booking, {label: 'موعدك', tone: 'neutral', detail: null});
+  assert.ok(card.flags.includes('مثبّت'));
+  const act = am.activityView({model, dayId: 'd2', itemId: card.id, offers: null});
+  assert.equal(act.booking.title, 'موعد ثابت أدخلته');
+  assert.deepEqual(act.actions, []);
+  assert.ok(!JSON.stringify(act).includes('manual'));
+  const overlap = mock.post('/trips/trip-ist/booking-preview', fm.savedRequest(model, {...form2, title: 'آخر', start: '20:30'}).body);
+  assert.equal(fm.savedPreviewView(model, overlap).state, 'conflict');
+});
+
+test('wiring: the day offers «أضف موعدًا ثابتًا» online only, on booking-preview/accept', () => {
+  const shell = read('mobile/ui/AppShell.js');
+  assert.ok(shell.includes('`/trips/${tripId}/booking-preview`') && shell.includes('`/trips/${tripId}/booking-accept`'));
+  assert.match(shell, /onAddFixed:open\?\(\)=>open\(\{kind:'fixed',dayId\}\):null/);
+  assert.match(read('mobile/ui/screens/DayScreen.js'), /onAddFixed&&<Button/);
+  assert.ok(!/BookingWorkspace|booking-form/.test(shell + read('mobile/ui/screens/FixedOnTrip.js')));
 });

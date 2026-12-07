@@ -1,6 +1,7 @@
 // Daily program view model from GET /trips/{tripId}/model (TripModel, contract 0.2+).
 // Read-only. Nothing is shown as confirmed unless the server marks it so.
 const f=require('./format.cjs');
+const fm=require('./fixed-model.cjs');
 
 const MODE={walk:'مشي',car:'سيارة',transit:'نقل عام',taxi:'أجرة'};
 const TRANSITION_STATUS={
@@ -31,7 +32,8 @@ function visitItem(item,bookingsById){
  return {
   type:'visit',id:item.id,activityId:item.activityId,title:item.title,place:item.place,
   time:range(item.start,item.duration),length:duration(item.duration),
-  booking:state==='confirmed'?{label:'مؤكد',tone:'success',detail:booking?.provider?`لدى ${booking.provider}`:null}
+  booking:fm.isManual(booking)?{label:'موعدك',tone:'neutral',detail:null}
+   :state==='confirmed'?{label:'مؤكد',tone:'success',detail:booking?.provider?`لدى ${booking.provider}`:null}
    :state==='bookable'?{label:'احجز من الشريك',tone:'warn',detail:null}
    :state==='not_required'?{label:'لا يحتاج حجزًا',tone:'neutral',detail:null}:null,
   flags,
