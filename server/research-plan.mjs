@@ -159,7 +159,7 @@ export function projectDiscoveryCheckpoint(report,body){
  const sources=items=>Array.isArray(items)?items.filter(s=>safeURL(s?.url)).map(s=>({url:s.url,title:typeof s.title==='string'?s.title.slice(0,300):''})):[];
  return {version:1,status:'research_candidate',destination:input.destination,startDate:input.startDate,endDate:input.endDate,
   cards:normalized.cards,rejected:normalized.rejected,rejections:normalized.rejections,unparsedEvidenceBlocks:local.unparsed,evidenceBlockCount:segments.length,
-  sources:sources(report.sources),consultedSources:sources(report.consultedSources),checkedAt:report.checkedAt??null,searchCalls:report.searchCalls??null};
+  sources:sources(report.sources),consultedSources:sources(report.consultedSources),checkedAt:typeof report.checkedAt==='string'&&Number.isFinite(Date.parse(report.checkedAt))?report.checkedAt:null,searchCalls:Number.isSafeInteger(report.searchCalls)&&report.searchCalls>=0?report.searchCalls:null};
 }
 function localCheckpointPreview(checkpoint,input,p,recommendationGate){
  if(checkpoint.destination!==input.destination||checkpoint.startDate!==input.startDate||checkpoint.endDate!==input.endDate||!Array.isArray(checkpoint.cards)||checkpoint.cards.length>12){throw new ProviderError('INVALID_DISCOVERY_CHECKPOINT','نتيجة الاكتشاف المحفوظة لا تطابق الطلب')}
