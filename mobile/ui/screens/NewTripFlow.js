@@ -87,8 +87,10 @@ function EditPanel({edit,busy,onPick,onAccept,onClose}){
     {o.place&&<Txt style={s.caption}>{o.place}</Txt>}
     <Txt style={s.muted}>{o.time}{o.shift?` · ${o.shift}`:''}</Txt>
     <Txt style={s.caption}>{o.source}</Txt>
-    <Button variant="outline" title="اختره" disabled={busy} onPress={()=>onPick(o.id)}/>
+    {o.route?<Txt style={[s.caption,o.route.tone==='warn'&&s.warn,o.route.tone==='ok'&&s.ok]}>{o.route.text}</Txt>:null}
+    <Button variant="outline" title="اختره" disabled={busy||!!o.route?.blocked} onPress={()=>onPick(o.id)}/>
    </View>)}
+   {ov.limited?<Txt style={s.caption}>{ov.limited}</Txt>:null}
    {ov.note&&<Txt style={s.caption}>{ov.note}</Txt>}
   </>}
   {pv&&<>
@@ -227,5 +229,5 @@ const s=StyleSheet.create({
  input:{minHeight:44,borderWidth:1,borderColor:c.border,borderRadius:10,paddingHorizontal:12,textAlign:'right',backgroundColor:c.surface,fontSize:size.md},
  item:{flexDirection:'row-reverse',gap:10,alignItems:'flex-start'},row:{flexDirection:'row-reverse',gap:8},
  option:{gap:4,paddingTop:10,borderTopWidth:1,borderTopColor:c.border},time:{color:c.muted,minWidth:48,textAlign:'left',fontSize:size.sm},
- muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs+1},
+ muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs+1},warn:{color:c.warnFg},ok:{color:c.successFg},
 });
