@@ -8,7 +8,7 @@ const array=x=>Array.isArray(x)?x:[];
 const pick=(x,keys)=>Object.fromEntries(keys.filter(k=>x!=null&&Object.hasOwn(x,k)).map(k=>[k,x[k]]));
 const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const stamp=x=>typeof x==='string'&&Number.isFinite(Date.parse(x));
-const hostList=x=>[...new Set(array(x).filter(h=>typeof h==='string'&&/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/i.test(h)).map(h=>h.toLowerCase()))].sort();
+const hostList=x=>[...new Set(array(x).filter(h=>typeof h==='string'&&/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/i.test(h)).map(h=>h.toLowerCase()))].sort((a,b)=>a.localeCompare(b));
 function registryFingerprint(registry,destination){
  if(!registry)return null;
  return createHash('sha256').update(JSON.stringify(validateSourceRegistry(registry,destination))).digest('hex');
