@@ -31,6 +31,19 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # Proof for the merge gate (scripts/merge-gate.mjs): on a pull request the checkout is the
+      # merge commit; its parents are the main and the head that this run tests. Recorded as an
+      # annotation the gate reads back; anything else fails here.
+      - name: Record what this run tests
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          read -r merge base head extra <<< "$(git rev-list --parents -n 1 HEAD)"
+          if [[ -z "$head" || -n "$extra" ]]; then echo "::error::checkout is not a two-parent merge commit"; exit 1; fi
+          if [[ "$head" != "$PR_HEAD" ]]; then echo "::error::merge commit head parent $head is not the pull request head $PR_HEAD"; exit 1; fi
+          echo "::notice title=RIHLA_TESTED::base=$base head=$head merge=$merge"
       - name: Node.js 22 LTS
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 tag resolved at review
         with:
@@ -52,6 +65,16 @@ jobs:
           npm --prefix mobile ci --no-audit --no-fund
       - name: Core and server tests
         run: npm test
+      # The same SonarJS check branch feedback runs, now on every pull request push, so skipping
+      # branch feedback while a pull request is open loses nothing (owner, 2026-12-07). HEAD is the
+      # merge of the branch with main; HEAD^1 is that main, so the diff is exactly the branch.
+      - name: SonarJS rules on the lines the pull request changes
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          cli="$(bash scripts/sonarjs/setup.sh "$RUNNER_TEMP/sonarjs" "$GITHUB_WORKSPACE")"
+          SONAR_ESLINT_JS="$cli" SONAR_ESLINT_CONFIG="$RUNNER_TEMP/sonarjs/eslint.config.mjs" \
+            node scripts/sonar-local.mjs --base "$(git rev-parse HEAD^1)" --head "$(git rev-parse HEAD)"
       - name: Library capacity and performance regression (synthetic data)
         run: node scripts/library-load-benchmark.mjs
       - name: Library parallel connection and race regression (synthetic data)

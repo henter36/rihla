@@ -26,6 +26,7 @@ jobs:
     permissions:
       contents: read
       issues: write
+      pull-requests: read
     timeout-minutes: 25
     env:
       CI: 'true'
@@ -43,7 +44,17 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 tag resolved at review
         with:
           node-version: '22.x'
+      # Owner, 2026-12-07: skip only an automatic push run when this branch has an open pull
+      # request into main (verify, ownership and SonarCloud check every push there). A manual run,
+      # a run without a pull request, or a run where the query fails always continues.
+      - name: Skip when a pull request into main covers this push
+        id: gate
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/feedback-gate.mjs
       - name: Merge current main (local only, never pushed)
+        if: steps.gate.outputs.run != 'false'
         id: merge
         shell: bash
         run: |
@@ -58,29 +69,17 @@ jobs:
             git merge --abort
           fi
       - name: Install
+        if: steps.gate.outputs.run != 'false'
         run: npm --prefix core ci --ignore-scripts --no-audit --no-fund
       - name: SonarJS rules (isolated install, not a project dependency)
+        if: steps.gate.outputs.run != 'false'
         shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/sonarjs"
-          npm --prefix "$RUNNER_TEMP/sonarjs" install --ignore-scripts --no-save --no-audit --no-fund eslint@9 eslint-plugin-sonarjs@3 typescript@5 @typescript-eslint/parser@8 >/dev/null
-          # Type-aware parsing (allowJs) so SonarJS rules that need types run too,
-          # e.g. S6959 reduce-initial-value, which failed SonarCloud on #103.
-          cat > "$RUNNER_TEMP/sonarjs/tsconfig.json" <<CFG
-          {"compilerOptions":{"allowJs":true,"checkJs":false,"noEmit":true,"module":"nodenext","moduleResolution":"nodenext","target":"es2022","skipLibCheck":true,"types":[]},"include":["$GITHUB_WORKSPACE/**/*.mjs","$GITHUB_WORKSPACE/**/*.cjs","$GITHUB_WORKSPACE/**/*.js"],"exclude":["$GITHUB_WORKSPACE/**/node_modules/**","$GITHUB_WORKSPACE/core/dist/**"]}
-          CFG
-          cat > "$RUNNER_TEMP/sonarjs/eslint.config.mjs" <<'CFG'
-          import sonarjs from 'eslint-plugin-sonarjs';
-          import tsParser from '@typescript-eslint/parser';
-          import {dirname, join} from 'node:path';
-          import {fileURLToPath} from 'node:url';
-          const here = dirname(fileURLToPath(import.meta.url));
-          // Recommended rules plus every SonarJS rule SonarCloud classifies as a bug.
-          const BUGS = ['reduce-initial-value', 'no-alphabetical-sort', 'no-array-delete', 'no-in-misuse', 'no-misleading-array-reverse', 'no-incorrect-string-concat', 'no-try-promise', 'no-for-in-iterable', 'void-use', 'argument-type', 'operation-returning-nan', 'no-associative-arrays', 'no-unthrown-error', 'no-ignored-return', 'non-existent-operator', 'no-same-argument-assert', 'no-inverted-boolean-check', 'no-misused-promises'];
-          const extra = Object.fromEntries(BUGS.filter(r => sonarjs.rules[r]).map(r => ['sonarjs/' + r, 'error']));
-          export default [{files: ['**/*.mjs', '**/*.cjs', '**/*.js'], plugins: {sonarjs}, languageOptions: {parser: tsParser, parserOptions: {project: join(here, 'tsconfig.json'), tsconfigRootDir: here, ecmaFeatures: {jsx: true}}}, rules: {...sonarjs.configs.recommended.rules, ...extra}}];
-          CFG
+          cli="$(bash scripts/sonarjs/setup.sh "$RUNNER_TEMP/sonarjs" "$GITHUB_WORKSPACE")"
+          echo "SONAR_ESLINT_JS=$cli" >> "$GITHUB_ENV"
+          echo "SONAR_ESLINT_CONFIG=$RUNNER_TEMP/sonarjs/eslint.config.mjs" >> "$GITHUB_ENV"
       - name: Report
+        if: steps.gate.outputs.run != 'false'
         id: report
         shell: bash
         env:
@@ -90,8 +89,7 @@ jobs:
           BRANCH: ${{ github.ref_name }}
         run: |
           set +e
-          SONAR_ESLINT_BIN="$RUNNER_TEMP/sonarjs/node_modules/.bin/eslint" SONAR_ESLINT_CONFIG="$RUNNER_TEMP/sonarjs/eslint.config.mjs" \
-            node scripts/branch-report.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --branch "$BRANCH" > "$RUNNER_TEMP/report.md"
+          node scripts/branch-report.mjs --base "$BASE_SHA" --head "$HEAD_SHA" --branch "$BRANCH" > "$RUNNER_TEMP/report.md"
           status=$?
           cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
           echo "status=$status" >> "$GITHUB_OUTPUT"
@@ -115,5 +113,5 @@ jobs:
             gh api "repos/$REPO/issues/$issue/comments" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
           fi
       - name: Fail when the branch is not merge-ready
-        if: steps.report.outputs.status != '0'
+        if: steps.gate.outputs.run != 'false' && steps.report.outputs.status != '0'
         run: exit 1
