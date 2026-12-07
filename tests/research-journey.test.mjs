@@ -154,3 +154,51 @@ test('interrupted external child or source inspection remains blocked with no ad
   assert.deepEqual(resumed.calls,[],name);
  }
 });
+
+test('failed durable checkpoint halts the run even when review orchestration catches the error',async()=>{
+ for(const status of ['started','completed']){
+  const f=fixture(),failure=Object.assign(Error('synthetic storage failure'),{code:'CHECKPOINT_WRITE_FAILED'});
+  let failed=false,writesAfterFailure=0;
+  const save=s=>{
+   if(failed){writesAfterFailure++;return}
+   if(s.stages['provider:primary_review']?.status===status){failed=true;throw failure}
+   f.save(s);
+  };
+  await assert.rejects(runJourney(f.state,{...f,save}),e=>e===failure);
+  assert.deepEqual(f.calls,status==='started'?['discovery']:['discovery','review']);
+  assert.equal(writesAfterFailure,0);
+  assert.equal(f.state.status,'blocked');
+  assert.equal(f.state.stages['provider:primary_review'].status,status);
+  assert.equal(f.state.stages.inspect_primary,undefined);
+ }
+});
+test('failed critical review checkpoint prevents targeted inspection and partial draft publication',async()=>{
+ const f=fixture({gaps:false}),url='https://agenda.example.org/first';
+ f.services.extract=async()=>({cards:[{id:'activity-1',name:'Market',place:'Square',kind:'event',sources:[{url}]}]});
+ f.services.reconcile=()=>({discovery:{required:false},activities:[{id:'activity-1',name:'Market',place:'Square',status:'pending',issues:['DATE_SPECIFIC_WINDOW_REQUIRED']}]});
+ const failure=Object.assign(Error('synthetic storage failure'),{code:'CHECKPOINT_WRITE_FAILED'});
+ let failed=false,writesAfterFailure=0;
+ const save=s=>{
+  if(failed){writesAfterFailure++;return}
+  if(s.stages['provider:critical_review']?.status==='completed'){failed=true;throw failure}
+  f.save(s);
+ };
+ await assert.rejects(runJourney(f.state,{...f,save}),e=>e===failure);
+ assert.deepEqual(f.calls,['discovery','review','sources:8','review']);
+ assert.equal(f.state.status,'blocked');assert.equal(f.state.result,undefined);
+ assert.equal(f.state.stages['provider:critical_review'].status,'completed');
+ assert.equal(f.state.stages.inspect_critical,undefined);
+ assert.equal(writesAfterFailure,0);
+});
+test('failed terminal checkpoint is not retried as a blocked write',async()=>{
+ const f=fixture({gaps:false}),failure=Error('synthetic terminal storage failure');
+ let failed=false,writesAfterFailure=0;
+ const save=s=>{
+  if(failed){writesAfterFailure++;return}
+  if(s.status==='completed'){failed=true;throw failure}
+  f.save(s);
+ };
+ await assert.rejects(runJourney(f.state,{...f,save}),e=>e===failure);
+ assert.equal(f.state.status,'blocked');assert.equal(writesAfterFailure,0);
+ assert.equal(f.snapshots.at(-1).status,'running');
+});
