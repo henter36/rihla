@@ -113,6 +113,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   // Do not retry an interrupted/failed paid stage or extend a failed review.
   if(reviewTargets.length&&priorPaid<JOURNEY_BUDGET.providerRequests&&!finalSaved.result.errors?.length){
    let reviewReport;
+   state.criticalReviewTargetIds=reviewTargets.map(t=>t.id);
    try{
     reviewReport=await paid('critical_review',{destination:input.destination,startDate:input.startDate,endDate:input.endDate,candidates:reviewTargets},'review');
    }catch(e){
