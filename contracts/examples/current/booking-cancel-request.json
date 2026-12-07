@@ -1,0 +1,9 @@
+{
+  "baseRevision": 2,
+  "provider": "Test Travel",
+  "reference": "ABC123",
+  "serviceRef": "train-1",
+  "serviceType": "train",
+  "status": "cancelled",
+  "sourceRef": "synthetic-message-2"
+}

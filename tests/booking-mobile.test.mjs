@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import h from '../mobile/booking-form.cjs';
 import {createFixtureServer} from '../server/device-fixture.mjs';
+import {assertSchema} from './contract-response-check.mjs';
 async function withFixture(bookingChanges,fn){
  const f=createFixtureServer({bookingChanges});f.server.listen(0,'127.0.0.1');await once(f.server,'listening');
  const root='http://127.0.0.1:'+f.server.address().port;
@@ -26,10 +27,10 @@ test('opt-in fixture and mobile contract: link visit, second service, conflictin
  const form={...h.newBooking('d1'),provider:'fixture-travel',reference:'fixture-reference',serviceRef:'fixture-service-a',sourceRef:'fixture-message-1',title:a.title,place:a.place,start:'10:00',duration:'30'};
  assert.deepEqual(h.matchingVisits(model,form).map(x=>x.activityId),['fixture-a']);
  assert.throws(()=>h.bookingRequest(model,form));
- const raw=h.bookingRequest(model,{...form,linkActivityId:'fixture-a'});
+ const raw=h.bookingRequest(model,{...form,linkActivityId:'fixture-a'});assertSchema('BookingPreviewRequest',raw);
  const preview=await req(path+'/booking-preview',raw);
  assert.equal(preview.kind,'link');assert.equal(preview.saved,false);assert.equal((await req(path+'/model')).revision,model.revision);
- const save=async(p)=>{const r=await req(path+'/booking-accept',h.bookingAcceptance(model,p));assert.equal(r.providerMutation,false);assert.equal(r.routeReviewRequired,true);model=r.model};
+ const save=async(p)=>{const body=h.bookingAcceptance(model,p);assertSchema('ChangeAcceptance',body);const r=await req(path+'/booking-accept',body);assert.equal(r.providerMutation,false);assert.equal(r.routeReviewRequired,true);model=r.model};
  await save(preview);assert.equal(model.revision,2);
  assert.equal(model.days[0].items.find(x=>x.activityId==='fixture-a').protected,true);
  assert.throws(()=>h.bookingAcceptance(model,preview));
@@ -44,7 +45,7 @@ test('opt-in fixture and mobile contract: link visit, second service, conflictin
  assert.equal(update.before.activityId,update.after.activityId);await save(update);
  booking=model.bookings.find(b=>b.reference===form.reference);service=booking.services.find(v=>v.serviceRef===second.serviceRef);
  const cancel=h.bookingRequest(model,{...h.existingBooking(model,booking,service,'cancel'),sourceRef:'fixture-message-4'});
- assert.equal(cancel.status,'cancelled');assert.equal(cancel.start,undefined);assert.equal(cancel.dayId,undefined);
+ assertSchema('BookingPreviewRequest',cancel);assert.equal(cancel.status,'cancelled');assert.equal(cancel.start,undefined);assert.equal(cancel.dayId,undefined);
  await save(await req(path+'/booking-preview',cancel));
  assert.equal(model.bookingHistory.length,4);assert.equal(model.bookings.find(b=>b.reference===form.reference).services.find(v=>v.serviceRef===second.serviceRef).status,'cancelled_reported');
  assert.deepEqual(model.days[0].items.find(x=>x.activityId==='fixture-b'),legacy);
