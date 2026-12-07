@@ -150,6 +150,23 @@ async function extract(report,segments,{env,fetcher}){
  throw new ProviderError('EXTRACTION_INCOMPLETE','انتهت محاولات الاستخراج');
 }
 
+// A durable discovery result contains validated local candidates and the
+// attribution metadata needed for the next stage, not the provider response.
+export function projectDiscoveryCheckpoint(report,body){
+ const input=research(body),segments=evidenceSegments(report);
+ if(!segments.length)throw new ProviderError('UNANCHORED_CITATIONS','لا توجد مواضع استشهاد قابلة للربط ببطاقات');
+ const local=extractLocal(segments),normalized=normalizeActivities(local,segments,input);
+ const sources=items=>Array.isArray(items)?items.filter(s=>safeURL(s?.url)).map(s=>({url:s.url,title:typeof s.title==='string'?s.title.slice(0,300):''})):[];
+ return {version:1,status:'research_candidate',destination:input.destination,startDate:input.startDate,endDate:input.endDate,
+  cards:normalized.cards,rejected:normalized.rejected,rejections:normalized.rejections,unparsedEvidenceBlocks:local.unparsed,evidenceBlockCount:segments.length,
+  sources:sources(report.sources),consultedSources:sources(report.consultedSources),checkedAt:typeof report.checkedAt==='string'&&Number.isFinite(Date.parse(report.checkedAt))?report.checkedAt:null,searchCalls:Number.isSafeInteger(report.searchCalls)&&report.searchCalls>=0?report.searchCalls:null};
+}
+function localCheckpointPreview(checkpoint,input,p,recommendationGate){
+ if(checkpoint.destination!==input.destination||checkpoint.startDate!==input.startDate||checkpoint.endDate!==input.endDate||!Array.isArray(checkpoint.cards)||checkpoint.cards.length>12){throw new ProviderError('INVALID_DISCOVERY_CHECKPOINT','نتيجة الاكتشاف المحفوظة لا تطابق الطلب')}
+ const cards=recommendationGate?checkpoint.cards.filter(c=>recommendationGate.research(c)!=='excluded'):checkpoint.cards;
+ const preview=buildPreview(cards,input,p);
+ return {status:'cited_candidates',text:null,sources:recommendationGate?[...new Map(cards.flatMap(c=>c.sources??[]).map(s=>[s.url,s])).values()]:checkpoint.sources,checkedAt:checkpoint.checkedAt,searchCalls:checkpoint.searchCalls,usage:{research:null,extraction:null,extractionAttempts:[]},cards,rejected:checkpoint.rejected,rejections:checkpoint.rejections,extractionMode:'local',unparsedEvidenceBlocks:checkpoint.unparsedEvidenceBlocks,evidenceBlockCount:checkpoint.evidenceBlockCount,preview,verificationQueue:verificationQueue(cards,preview),note:'الاستشهاد يربط نتيجة النموذج بمصدر، ولا يعني تحققًا مستقلاً من الفعالية.',...(recommendationGate?{excludedCount:checkpoint.cards.length-cards.length,structuredOnly:true}:{})};
+}
 export async function researchActivities(body,{env=process.env,fetcher=fetch,store,onResearch,reuseReport,localOnly=false,recommendationGate}={}){
  const input=research(body);
  assert(daysBetween(input.startDate,input.endDate)<=45,'مدة البحث لا تتجاوز 45 يومًا');
@@ -158,6 +175,7 @@ export async function researchActivities(body,{env=process.env,fetcher=fetch,sto
  if(localOnly&&!reuseReport)throw new ProviderError('OFFLINE_REQUIRES_CHECKPOINT','المعالجة المحلية تتطلب بحثًا محفوظًا');
  const report=reuseReport??await discover({...input,...(sourceHints.length?{sourceHints}:{})},{env,fetcher});
  if(onResearch)await onResearch(report);
+ if(localOnly&&report.version===1&&report.status==='research_candidate'&&Array.isArray(report.cards))return localCheckpointPreview(report,input,p,recommendationGate);
  const segments=evidenceSegments(report);
  if(!segments.length)throw new ProviderError('UNANCHORED_CITATIONS','لا توجد مواضع استشهاد قابلة للربط ببطاقات');
  const local=extractLocal(segments);
