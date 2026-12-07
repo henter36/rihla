@@ -105,9 +105,22 @@ function stateDetail(r) {
     default: return {text: null, choices: []};
   }
 }
+// #263: a kept copy of our email is not proof it was sent. «أرسلنا» only once the mail provider
+// accepted it (the request moved on to awaiting a reply or got one); otherwise say what is known.
+const SENT = new Set(['awaiting_reply', 'confirmed', 'declined']);
+function sentState(r) {
+  if (!r) return 'unknown';
+  if (r.reply || SENT.has(r.status)) return 'sent';
+  if (r.status === 'delivery_unknown') return 'unconfirmed';
+  if (r.status === 'needs_action' && r.reason === 'delivery_failed') return 'not_sent';
+  if (r.status === 'approved' || r.status === 'dispatching') return 'sending';
+  return 'unknown';
+}
+const SENT_TITLE = {sent: 'أرسلنا باسم رِحلة', unconfirmed: 'نص رسالتنا · لا نعرف إن أُرسلت', not_sent: 'نص رسالتنا · لم تُرسل', sending: 'نص رسالتنا · يُرسل الآن', unknown: 'نص رسالتنا'};
 function readLabel(r) {
   if (r.status === 'draft') return null;
-  return r.reply ? 'اقرأ رد المكان' : 'اقرأ الرسالة المرسلة';
+  if (r.reply) return 'اقرأ رد المكان';
+  return sentState(r) === 'sent' ? 'اقرأ الرسالة المرسلة' : 'اقرأ نص رسالتنا';
 }
 function requestCard(r) {
   const st = STATUS[r.status] ?? {label: 'حالة غير معروفة', tone: 'neutral'};
@@ -170,9 +183,10 @@ function attentionItems(list, model) {
 // Owner decision (#196): the emails are kept. Shown as plain text, in their own direction;
 // the decision still rests on the approved fields, never on what the text says.
 const RTL = new Set(['ar', 'fa', 'he', 'ur']);
-function messagesView(data) {
+function messagesView(data, request = null) {
+  const sent = SENT_TITLE[sentState(request)];
   const items = (data?.items ?? []).map(m => ({
-    id: m.id, title: m.direction === 'sent' ? 'أرسلنا باسم رِحلة' : 'رد المكان', when: f.shortDate(String(m.at).slice(0, 10)),
+    id: m.id, title: m.direction === 'sent' ? sent : 'رد المكان', when: f.shortDate(String(m.at).slice(0, 10)),
     subject: m.subject, text: m.text, rtl: RTL.has(String(m.language ?? '').split('-')[0]),
   }));
   return {items, empty: items.length ? null : 'لا رسائل محفوظة لهذا الطلب بعد.',

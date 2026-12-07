@@ -108,7 +108,7 @@ test('kept emails (owner decision #196): read in their own direction; the text d
   assert.equal(card.read, 'اقرأ رد المكان');
   assert.equal(card.text.includes('بريدك'), false);
   assert.equal(brm.requestCard(ex('booking-request-draft')).read, null);
-  const v = brm.messagesView(ex('booking-request-messages'));
+  const v = brm.messagesView(ex('booking-request-messages'), ex('booking-requests').items[0]);
   assert.deepEqual(v.items.map(m => [m.title, m.when, m.rtl]), [['أرسلنا باسم رِحلة', '5 ديسمبر', false], ['رد المكان', '6 ديسمبر', false]]);
   assert.match(v.note, /لن نتصرف بناءً على ما يطلبه النص/);
   assert.equal(brm.messagesView({items: [{...ex('booking-request-messages').items[1], language: 'ar'}]}).items[0].rtl, true);
@@ -154,4 +154,20 @@ test('replacement follows the server rules (#261): only after non-send, decline 
   assert.throws(() => pq.post('/trips/trip-ist/booking-requests', {...body, minute: 600}), e => e.status === 409, 'a question cannot be replaced');
   pq.post('/trips/trip-ist/booking-requests/br-0/cancel', {expectedRevision: 4});
   assert.throws(() => pq.post('/trips/trip-ist/booking-requests', {...body, minute: 600, basedOnRequestId: null}), e => e.status === 409, 'closing here does not free the activity');
+});
+
+test('#263: «أرسلنا» only after the mail provider accepted; a kept copy is not proof of sending', () => {
+  const msgs = {items: [ex('booking-request-messages').items[0]]};
+  const r = ex('booking-requests').items[0];
+  const title = req => brm.messagesView(msgs, req).items[0].title;
+  assert.equal(title({...r, status: 'awaiting_reply', reply: null}), 'أرسلنا باسم رِحلة');
+  for (const status of ['confirmed', 'declined']) assert.equal(title({...r, status}), 'أرسلنا باسم رِحلة');
+  assert.equal(title({...r, status: 'delivery_unknown', reply: null}), 'نص رسالتنا · لا نعرف إن أُرسلت');
+  assert.equal(title({...r, status: 'needs_action', reason: 'delivery_failed', reply: null}), 'نص رسالتنا · لم تُرسل');
+  for (const status of ['approved', 'dispatching']) assert.equal(title({...r, status, reply: null}), 'نص رسالتنا · يُرسل الآن');
+  assert.equal(title(null), 'نص رسالتنا', 'request unknown: never claims sending');
+  assert.equal(title({...r, status: 'cancelled', reply: null}), 'نص رسالتنا');
+  assert.equal(brm.requestCard({...r, status: 'delivery_unknown', reply: null}).read, 'اقرأ نص رسالتنا');
+  assert.equal(brm.requestCard({...r, status: 'awaiting_reply', reply: null}).read, 'اقرأ الرسالة المرسلة');
+  assert.match(read('mobile/ui/BookingRequest.js'), /brm\.messagesView\(m,request\)/);
 });

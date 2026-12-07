@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {openOwnedStore} from '../server/owned-store.mjs';
+import {generationDraftsForExport} from '../server/generation-job-store.mjs';
 import {generationDraftSnapshot,restoreGenerationDraftSnapshot} from '../server/generation-draft-snapshot.mjs';
 import {discoverFocusedGap,focusedGapFingerprint} from '../server/generation-focused-replacement.mjs';
 import {restoreVerificationContext} from '../server/generation-verification-snapshot.mjs';
@@ -257,4 +258,28 @@ test('failed focused result checkpoint exposes no new candidate and leaves the c
   await discoverFocusedGap({...initial,requestId:id,discoveryInput:{destination:'City'}},prepared,services);
   assert.equal(calls,1);
  }finally{store.close()}
+});
+
+test('draft export projection reads the caller transaction, isolates owners and excludes expired drafts and provider internals',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-generation-export-')),path=join(dir,'db.sqlite');
+ const a=openOwnedStore(path,{ownerId:'owner_A',clock:()=>now}),b=openOwnedStore(path,{ownerId:'owner_B',clock:()=>now}),db=new DatabaseSync(path);
+ try{
+  a.claimGenerationJob(id,normalized);
+  b.claimGenerationJob(id,'other input');
+  a.completeGenerationJob(id,{tripId,revision:1,expiresAt:now+1800000,draft:fixtureDraft()});
+  db.exec('BEGIN');
+  const entries=generationDraftsForExport(db,'owner_A',now);
+  assert.equal(entries.length,1);
+  assert.equal(entries[0].requestId,id);
+  assert.deepEqual(entries[0].trip,fixtureDraft().preview.trip);
+  assert.equal(entries[0].trip.days[0].activities.find(x=>x.fixed).start,840);
+  assert.deepEqual(generationDraftsForExport(db,'owner_B',now),[]);
+  assert.deepEqual(generationDraftsForExport(db,'owner_A',now+1800000),[]);
+  db.exec('COMMIT');
+  const serialized=JSON.stringify(entries);
+  for(const key of ['input_fingerprint','snapshotFingerprint','focused_gap_keys','verificationEvidence','raw source page marker','route response marker','raw private input marker','auditSampleId']){
+   assert.ok(!serialized.includes(key),key);
+  }
+  assert.equal(a.readGenerationDraft(id).job.status,'draft_ready');
+ }finally{db.close();b.close();a.close();rmSync(dir,{recursive:true,force:true})}
 });
