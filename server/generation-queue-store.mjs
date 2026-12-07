@@ -24,6 +24,7 @@ export function generationQueueAccess(db,ownerId,{clock=Date.now}={}){
  const insert=db.prepare("INSERT INTO owned_attempts(owner_id,id,created_at,status,input_fingerprint) VALUES(?,?,?,'started',?)");
  const put=db.prepare('INSERT INTO owned_generation_queue(owner_id,id,expires_at,body) VALUES(?,?,?,?)');
  const pending=db.prepare("SELECT q.body,q.expires_at,a.input_fingerprint FROM owned_generation_queue q JOIN owned_attempts a ON a.owner_id=q.owner_id AND a.id=q.id WHERE q.owner_id=? AND q.id=? AND a.status='started' AND q.expires_at>?");
+ const next=db.prepare("SELECT q.id FROM owned_generation_queue q JOIN owned_attempts a ON a.owner_id=q.owner_id AND a.id=q.id WHERE q.owner_id=? AND a.status='started' AND q.expires_at>? ORDER BY a.created_at,q.id LIMIT 1");
  const remove=db.prepare('DELETE FROM owned_generation_queue WHERE owner_id=? AND id=?');
  const purgeOwner=db.prepare('DELETE FROM owned_generation_queue WHERE owner_id=? AND expires_at<=?');
  const count=db.prepare('SELECT COUNT(*) AS n FROM owned_attempts WHERE owner_id=?');
@@ -65,5 +66,5 @@ export function generationQueueAccess(db,ownerId,{clock=Date.now}={}){
    return JSON.parse(row.body);
   });
  }
- return Object.freeze({acceptGenerationQueue:accept,isGenerationQueued:id=>!!readPending(id,time()),takeGenerationQueue:take});
+ return Object.freeze({acceptGenerationQueue:accept,isGenerationQueued:id=>!!readPending(id,time()),takeGenerationQueue:take,nextGenerationQueuedId:()=>next.get(ownerId,time())?.id??null});
 }
