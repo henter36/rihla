@@ -1,3 +1,4 @@
+import {inspectSources} from '../server/research-source-inspection.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -93,5 +94,26 @@ test('completed primary and supplemental review observations are stored with pro
   at+=30*60000;assert.equal(a.readGenerationReviews(id),null);
   purgeExpiredGenerationDrafts(db,at);
   assert.equal(db.prepare('SELECT review_checkpoints FROM owned_attempts WHERE owner_id=? AND id=?').get('owner_A',id).review_checkpoints,null);
+ }finally{db.close();a?.close();b.close();rmSync(dir,{recursive:true,force:true})}
+});
+
+test('direct inspection checkpoint survives owner reopen and expires with discovery',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-inspection-checkpoints-')),path=join(dir,'db.sqlite');
+ let at=now;const clock=()=>at;
+ let a=openOwnedStore(path,{ownerId:'owner_A',clock});
+ const b=openOwnedStore(path,{ownerId:'owner_B',clock}),db=new DatabaseSync(path);
+ try{
+  a.claimGenerationJob(id,'normalized');
+  const s=complete(),cards=projectDiscoveryCheckpoint(report,input).cards;
+  s.hosts=['example.org'];
+  const inspection=await inspectSources({input,result:{cards}},{hosts:new Set(s.hosts),fetchPage:async u=>({url:u,html:'<h2>Forest park</h2><p>North valley</p><p>Hours: 10:00–12:00</p>',retrievedAt:new Date(now).toISOString()})});
+  s.stages.inspect_primary={status:'completed',startedAt:now+2,completedAt:now+3,value:inspection};
+  a.checkpointGenerationProgress(id,s,{captureDiscovery:true});
+  assert.equal(b.readGenerationInspections(id),null);
+  a.close();a=null;a=openOwnedStore(path,{ownerId:'owner_A',clock});
+  assert.deepEqual(a.readGenerationInspections(id),{inspect_primary:inspection});
+  at+=30*60000;assert.equal(a.readGenerationInspections(id),null);
+  purgeExpiredGenerationDrafts(db,at);
+  assert.equal(db.prepare('SELECT inspection_checkpoints FROM owned_attempts WHERE owner_id=? AND id=?').get('owner_A',id).inspection_checkpoints,null);
  }finally{db.close();a?.close();b.close();rmSync(dir,{recursive:true,force:true})}
 });
