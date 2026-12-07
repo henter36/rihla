@@ -151,3 +151,15 @@ test('final schedule gate blocks a mismatched researched fixed slot before any r
   assert.equal(draft.trip.days[0].activities.find(a=>a.id==='user-fixed-1').start,840);
  }finally{store.close()}
 });
+
+test('generated draft and route review report source evidence on allocated stops without exposing inspection journal',async()=>{
+ const store=openStore(':memory:');
+ const context={inspection:{pages:[]},destination:raw.destination,hosts:new Set(['example.org'])};
+ try{
+  const g=createItineraryGeneration({store,clock,researcher:async()=>({...result,verificationContext:context}),route:async()=>({status:'provider_response',source:'Google Maps',durationMinutes:5})});
+  const draft=await g.generate(raw);assert.ok(draft.note.includes('0 من 4 محطة بحثية'));assert.equal(draft.verificationContext,undefined);
+  const selection=g.template(requestId);delete selection.canApprove;
+  for(const day of selection.days){for(const stop of day.stops){stop.placeId=stop.label==='Private lodging'?'base':stop.id.replaceAll(':','_').replaceAll('$','_');stop.confirmed=true;}}
+  const reviewed=await g.review(requestId,selection);assert.equal(reviewed.canApprove,true);assert.ok(reviewed.note.includes('0 من 4 محطة بحثية'));assert.equal(reviewed.verificationContext,undefined);
+ }finally{store.close()}
+});

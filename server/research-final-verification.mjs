@@ -1,7 +1,7 @@
 // Internal readiness audit; it does not change tentative itinerary approval.
 import {registeredSourceScope} from './research-source-coverage.mjs';
 import {approvedURL} from './research-source-inspection.mjs';
-import {organizerSessionEvidence} from './research-organizer-evidence.mjs';
+import {organizerSessionEvidence,corroboratedOrganizerClaims} from './research-organizer-evidence.mjs';
 const minutes=s=>typeof s==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s)?Number(s.slice(0,2))*60+Number(s.slice(3)):null;
 function sourceEvidence(record,context){
  const {inspection,registry,destination,hosts}=context,rows=[];
@@ -32,9 +32,10 @@ function assessStop(day,stop,record,context){
  const scoped=sources.filter(s=>['organizers','local_institutions'].includes(s.scope?.category));
  const accessPoints=scoped.filter(s=>s.field==='reportedAccessCoordinates');
  const organizerClaims=organizerSessionEvidence(record,day,stop,context);
+ const corroboratedOrganizers=corroboratedOrganizerClaims(organizerClaims,record,day,stop,context);
  // A registered source, published point or reviewed window is not sufficient.
  for(const reason of ['ACTIVITY_AUTHORITY_NOT_ESTABLISHED','ACCESS_RESTRICTIONS_NOT_VERIFIED','NAVIGATION_POINT_NOT_VERIFIED','ROUTE_NOT_VERIFIED'])reasons.add(reason);
- return {...base,status:'incomplete',reasons:[...reasons],directSources:sources,registeredPrimarySourceCount:new Set(scoped.map(s=>s.url)).size,organizerClaims,reportedEntranceCoordinates:accessPoints.map(s=>({point:s.value,url:s.url,retrievedAt:s.retrievedAt}))};
+ return {...base,status:'incomplete',reasons:[...reasons],directSources:sources,registeredPrimarySourceCount:new Set(scoped.map(s=>s.url)).size,organizerClaims,corroboratedOrganizers,reportedEntranceCoordinates:accessPoints.map(s=>({point:s.value,url:s.url,retrievedAt:s.retrievedAt}))};
 }
 export function finalVerificationAudit(result,{inspection={},registry,destination,hosts=new Set()}={}){
  const records=new Map((result?.activities??[]).map(a=>[a.id,a])),context={inspection,registry,destination,hosts};
