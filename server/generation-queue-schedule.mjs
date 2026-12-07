@@ -28,9 +28,9 @@ export function startGenerationQueueSchedule({dispatches,intervalMs,setTimer=set
   inFlight=Promise.resolve().then(cycle).finally(()=>{inFlight=null});
   return inFlight;
  }
- const handle=setTimer(()=>{void tick()},intervalMs);
+ const handle=setTimer(tick,intervalMs);
  handle?.unref?.();
- void tick();
+ tick();
  return Object.freeze({
   tick,
   status:()=>last?{...last}:null,
