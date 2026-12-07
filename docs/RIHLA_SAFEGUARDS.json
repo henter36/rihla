@@ -2915,7 +2915,7 @@
         },
         {
           "file": "server/research-plan.mjs",
-          "contains": "export function projectDiscoveryCheckpoint(report,body)"
+          "contains": "export function projectDiscoveryCheckpoint(report,body,{allowEmpty=false}={})"
         },
         {
           "file": "server/generation-job-store.mjs",
