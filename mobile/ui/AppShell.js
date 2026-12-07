@@ -25,6 +25,7 @@ const {color:c}=require('./tokens.cjs');
 const nav=require('./nav-policy.cjs');
 const vm=require('./view-models.cjs');
 const dm=require('./day-model.cjs');
+const nt=require('./new-trip-model.cjs');
 const rcm=require('./recheck-model.cjs');
 const am=require('./activity-model.cjs');
 const brm=require('./booking-request-model.cjs');
@@ -55,11 +56,13 @@ function NowArea({late,nowView,source,onLate,onDone,onCancel}){
  return <RunningLate template={late.template} day={late.day} locality={late.title} api={lateApi(source,late.tripId)} now={Date.now} onDone={onDone} onCancel={onCancel}/>;
 }
 const enc=encodeURIComponent;
-function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking}){
- if(newTrip)return <NewTripFlow api={newTripApi(source)} initial={newTrip.initial} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/>;
+function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending}){
+ if(newTrip)return <NewTripFlow api={newTripApi(source)} initial={newTrip.initial} resume={newTrip.resume??null} onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/>;
  const start=offline?null:()=>setNewTrip({});
  const fromBooking=offline?null:id=>{const initial=mail.formFor(id);if(initial)setNewTrip({initial})};
- return <TripsScreen view={view} onOpenTrip={onOpen} onAction={null} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking} onOpenBooking={offline?null:onOpenBooking}/>;
+ // A new trip still being built when the app closed (#320); reading it back needs the server.
+ const resume=pending.record&&!offline?{...nt.pendingView(pending.record),onResume:()=>setNewTrip({resume:pending.record}),onDismiss:()=>pending.remember(null)}:null;
+ return <TripsScreen view={view} onOpenTrip={onOpen} onAction={null} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking} onOpenBooking={offline?null:onOpenBooking} resume={resume}/>;
 }
 function bookingApi(source,tripId){
  const base=`/trips/${tripId}/booking-requests`;
@@ -157,6 +160,14 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   Promise.resolve(offlineStore).then(st=>{setStore(st);setOptedIn(st.optedIn())}).catch(()=>setStore(null));
  },[offlineStore]);
  const snapshotRef=React.useRef({models:{}});
+ // #320: the request ID of a new trip still being built, kept per account on the device.
+ const [pendingRecord,setPendingRecord]=useState(null);
+ useEffect(()=>{if(store?.loadPending)setPendingRecord(nt.readPending(store.loadPending()))},[store]);
+ const pending={record:pendingRecord,remember:(requestId,destination)=>{
+  const record=requestId?nt.pendingRecord(requestId,destination):null;
+  setPendingRecord(record);
+  try{if(record)store?.savePending(JSON.stringify(record));else store?.clearPending()}catch{/* device storage unavailable: the flow still works */}
+ }};
  const persist=(patch)=>{
   snapshotRef.current={...snapshotRef.current,...patch,models:{...snapshotRef.current.models,...(patch.models??{})}};
   if(!store?.optedIn())return;
@@ -400,7 +411,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
      gaps={mm.gapsView(program.gaps,Date.now(),dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onOpenUrl={u=>openExternal(u,setNote)}
      {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}
      {...recheckProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,today,!offline&&recheckDay)}/>}
-   {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking}/>}
+   {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending}/>}
    {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}/>}
    {dest==='account'&&editing&&!privacy&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
      saving={editing.saving} error={editing.error} onSave={saveEditor} onCancel={()=>setEditing(null)}/>}

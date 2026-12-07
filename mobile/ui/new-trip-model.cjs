@@ -168,4 +168,31 @@ function generationError(e) {
   return e?.message || 'تعذر توليد المسودة.';
 }
 
-module.exports = {initialForm, buildRequest, check, endDate, zoneFor, zoneOf, draftView, generationError, editRequest, optionsView, editPreviewView, ZONES, INTERESTS, PACES, MAX_DAYS};
+// A generation that outlives the app (#320): only the request ID and the destination the traveler
+// typed are kept on the device, per account, for at most an hour from the request. The server
+// keeps a finished draft for 30 minutes; reading it back never starts a new search.
+const PENDING_TTL_MS = 60 * 60000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+function pendingRecord(requestId, destination, now = Date.now()) {
+  if (!UUID.test(requestId ?? '')) throw new Error('معرّف الطلب غير صالح');
+  return {v: 1, requestId, destination: String(destination ?? '').trim().slice(0, 80), savedAt: now};
+}
+function readPending(text, now = Date.now()) {
+  let p;
+  try { p = JSON.parse(text ?? 'null'); } catch { return null; }
+  if (p?.v !== 1 || !UUID.test(p.requestId ?? '') || typeof p.destination !== 'string' || !Number.isFinite(p.savedAt)) return null;
+  const age = now - p.savedAt;
+  return age >= 0 && age <= PENDING_TTL_MS ? p : null;
+}
+function pendingView(p) {
+  const where = p.destination ? `«${p.destination}»` : 'رحلتك';
+  return {title: `برنامج ${where} كان قيد الإعداد`, text: 'لم تحفظه بعد. نسترجعه كما هو دون بحث جديد.', cta: 'استرجعه', dismiss: 'تجاهله'};
+}
+// Not found: still being built, or the 30-minute draft has ended. Never retried automatically.
+function resumeError(e) {
+  if (e?.code === 'GENERATION_DRAFT_UNAVAILABLE' || e?.status === 404) return 'لم نجد المسودة: ربما ما زال البحث جاريًا أو انتهت مدتها (30 دقيقة). حاول بعد قليل، أو ابدأ رحلة جديدة.';
+  return generationError(e);
+}
+
+module.exports = {initialForm, buildRequest, check, endDate, zoneFor, zoneOf, draftView, generationError, editRequest, optionsView, editPreviewView, ZONES, INTERESTS, PACES, MAX_DAYS,
+  PENDING_TTL_MS, pendingRecord, readPending, pendingView, resumeError};
