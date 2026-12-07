@@ -60,3 +60,37 @@ test('export failure rolls back receipt and payload; a later valid request can s
  assert.throws(()=>store.generatePrivacyExport({kind:'export',confirm:true,ownerId:'owner_B'}),{status:400});
  assert.equal(store.generatePrivacyExport({kind:'export',confirm:true}).status,'completed');
 });
+
+test('generation export references never extend the retention of queued inputs or drafts',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-export-generation-')),path=join(dir,'owned.sqlite');
+ let now=start;const clock=()=>now;
+ const a=openOwnedStore(path,{ownerId:'owner_A',clock}),b=openOwnedStore(path,{ownerId:'owner_B',clock}),db=new DatabaseSync(path);
+ t.after(()=>{db.close();a.close();b.close();rmSync(dir,{recursive:true,force:true})});
+ const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333'];
+ const raw=id=>({requestId:id,destination:'City',destinationCountry:'Country',travelers:{adults:2,children:1},startDate:'2027-01-02',endDate:'2027-01-02',planning:{basePlace:'PRIVATE-LODGING',zone:'Europe/Madrid',mode:'walk',start:540,end:1080},activityPreferences:{interests:['nature']},fixedAppointments:[{date:'2027-01-02',title:'PRIVATE-LATE',place:'Venue L',start:840,duration:30},{date:'2027-01-02',title:'PRIVATE-EARLY',place:'Venue E',start:600,duration:30}],consent:true});
+ a.acceptGenerationQueue(raw(ids[0]));a.acceptGenerationQueue(raw(ids[1]));b.acceptGenerationQueue({...raw(ids[0]),destination:'OTHER-OWNER'});
+ const {createItineraryGeneration}=await import('../server/itinerary-generation.mjs');
+ const g=createItineraryGeneration({store:a,clock,durableDrafts:true,researcher:async()=>({activities:[],preview:{trip:{days:[]}}})});
+ await g.runQueued(ids[1]);
+ const receipt=a.generatePrivacyExport({kind:'export',confirm:true});
+ const persisted=db.prepare('SELECT body FROM owned_privacy_exports WHERE request_id=?').get(receipt.id).body;
+ assert.ok(persisted.includes('generationRefs'));assert.ok(!persisted.includes('PRIVATE-'));
+ const data=a.readPrivacyExport(receipt.id);
+ assertSchema('PrivacyExport',data);
+ assert.equal(data.generationRefs,undefined);
+ assert.deepEqual(data.generationRequests.map(x=>x.requestId),[ids[0]]);
+ assert.deepEqual(data.generationRequests[0].input.fixedAppointments,raw(ids[0]).fixedAppointments);
+ assert.equal(data.generationDrafts[0].requestId,ids[1]);
+ assert.equal(data.generationDrafts[0].trip.days[0].activities[1].start,840);
+ assert.ok(!JSON.stringify(data).includes('OTHER-OWNER'));
+ assert.throws(()=>b.readPrivacyExport(receipt.id),{status:404});
+ a.acceptGenerationQueue(raw(ids[2]));
+ assert.deepEqual(a.readPrivacyExport(receipt.id).generationRequests.map(x=>x.requestId),[ids[0]]);
+ await g.runQueued(ids[0]);
+ assert.deepEqual(a.readPrivacyExport(receipt.id).generationRequests,[]);
+ assert.deepEqual(a.readPrivacyExport(receipt.id).generationDrafts.map(x=>x.requestId),[ids[1]]);
+ now+=30*60000;
+ const expired=a.readPrivacyExport(receipt.id);
+ assert.deepEqual(expired.generationRequests,[]);assert.deepEqual(expired.generationDrafts,[]);
+ assert.ok(!JSON.stringify(expired).includes('PRIVATE-'));
+});
