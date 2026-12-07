@@ -152,17 +152,21 @@ async function extract(report,segments,{env,fetcher}){
 
 // A durable discovery result contains validated local candidates and the
 // attribution metadata needed for the next stage, not the provider response.
-export function projectDiscoveryCheckpoint(report,body){
+export function projectDiscoveryCheckpoint(report,body,{allowEmpty=false}={}){
  const input=research(body),segments=evidenceSegments(report);
- if(!segments.length)throw new ProviderError('UNANCHORED_CITATIONS','لا توجد مواضع استشهاد قابلة للربط ببطاقات');
+ if(!segments.length&&!allowEmpty)throw new ProviderError('UNANCHORED_CITATIONS','لا توجد مواضع استشهاد قابلة للربط ببطاقات');
  const local=extractLocal(segments),normalized=normalizeActivities(local,segments,input);
  const sources=items=>Array.isArray(items)?items.filter(s=>safeURL(s?.url)).map(s=>({url:s.url,title:typeof s.title==='string'?s.title.slice(0,300):''})):[];
  return {version:1,status:'research_candidate',destination:input.destination,startDate:input.startDate,endDate:input.endDate,
   cards:normalized.cards,rejected:normalized.rejected,rejections:normalized.rejections,unparsedEvidenceBlocks:local.unparsed,evidenceBlockCount:segments.length,
   sources:sources(report.sources),consultedSources:sources(report.consultedSources),checkedAt:typeof report.checkedAt==='string'&&Number.isFinite(Date.parse(report.checkedAt))?report.checkedAt:null,searchCalls:Number.isSafeInteger(report.searchCalls)&&report.searchCalls>=0?report.searchCalls:null};
 }
+export function validateDiscoveryCheckpoint(checkpoint,input){
+ if(checkpoint?.version!==1||checkpoint.status!=='research_candidate'||checkpoint.destination!==input.destination||checkpoint.startDate!==input.startDate||checkpoint.endDate!==input.endDate||!Array.isArray(checkpoint.cards)||checkpoint.cards.length>12||!Array.isArray(checkpoint.unparsedEvidenceBlocks)){throw new ProviderError('INVALID_DISCOVERY_CHECKPOINT','نتيجة الاكتشاف المحفوظة لا تطابق الطلب')}
+ return checkpoint;
+}
 function localCheckpointPreview(checkpoint,input,p,recommendationGate){
- if(checkpoint.destination!==input.destination||checkpoint.startDate!==input.startDate||checkpoint.endDate!==input.endDate||!Array.isArray(checkpoint.cards)||checkpoint.cards.length>12){throw new ProviderError('INVALID_DISCOVERY_CHECKPOINT','نتيجة الاكتشاف المحفوظة لا تطابق الطلب')}
+ validateDiscoveryCheckpoint(checkpoint,input);
  const cards=recommendationGate?checkpoint.cards.filter(c=>recommendationGate.research(c)!=='excluded'):checkpoint.cards;
  const preview=buildPreview(cards,input,p);
  return {status:'cited_candidates',text:null,sources:recommendationGate?[...new Map(cards.flatMap(c=>c.sources??[]).map(s=>[s.url,s])).values()]:checkpoint.sources,checkedAt:checkpoint.checkedAt,searchCalls:checkpoint.searchCalls,usage:{research:null,extraction:null,extractionAttempts:[]},cards,rejected:checkpoint.rejected,rejections:checkpoint.rejections,extractionMode:'local',unparsedEvidenceBlocks:checkpoint.unparsedEvidenceBlocks,evidenceBlockCount:checkpoint.evidenceBlockCount,preview,verificationQueue:verificationQueue(cards,preview),note:'الاستشهاد يربط نتيجة النموذج بمصدر، ولا يعني تحققًا مستقلاً من الفعالية.',...(recommendationGate?{excludedCount:checkpoint.cards.length-cards.length,structuredOnly:true}:{})};

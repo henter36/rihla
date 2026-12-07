@@ -2,7 +2,7 @@ import {activityIdentity} from './activity-identity.mjs';
 import {extractActivityCardEvidence} from './activity-card-evidence.mjs';
 import { attributeSourceFields } from './research-source-fields.mjs';
 import { applyReview } from './research-enrich.mjs';
-import { buildPreview, planningInput, evidenceSegments, normalizeActivities } from './research-plan.mjs';
+import { buildPreview, planningInput, evidenceSegments, normalizeActivities, validateDiscoveryCheckpoint } from './research-plan.mjs';
 import { extractLocal } from './research-local.mjs';
 import { research } from './validate.mjs';
 import { discover } from './providers.mjs';
@@ -105,6 +105,14 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
  return {status:'unified_historical_draft',canApprove:false,providerRequests:0,sourceRequests:0,activities,preview,alternatives,supplementalCandidates,discovery:{required:gaps.length>0,gaps,excludedNames:[...reviewed,...supplementalCandidates].map(c=>c.name)},directFieldSummary:direct.summary,withheldMixedObservations:cards.flatMap(c=>c.sourceReview?.observations??[]).length-observations.length,previousSupplementAttempt:saved.previousSupplement?.attempt??null,supplementReport:saved.previousSupplement?.report??null,summary:{candidates:reviewed.length,baselineCandidates:originals.length,supplementalCandidates:supplementalCandidates.length,scheduled:preview.coverage.scheduledActivities,conditionalAlternatives:alternatives.length,confirmed:0,undercoveredDates:gaps.map(x=>x.date)},note:'إعادة معالجة تاريخية لا تثبت صلاحية المصادر الآن. لا يرسل هذا المسار حجوزات أو يعتمد برنامجًا.'};
 }
 
+function supplementalExtraction(report,input){
+ if(report?.version===1&&report.status==='research_candidate'&&Array.isArray(report.cards)){
+  const checkpoint=validateDiscoveryCheckpoint(report,input);
+  return {cards:checkpoint.cards,rejected:checkpoint.rejected,unparsedCount:checkpoint.unparsedEvidenceBlocks.length,unparsedEvidence:[]};
+ }
+ const segments=evidenceSegments(report),local=extractLocal(segments),normalized=normalizeActivities(local,segments,input);
+ return {cards:normalized.cards,rejected:normalized.rejected,unparsedCount:local.unparsed.length,unparsedEvidence:segments.filter(s=>local.unparsed.includes(s.id)).map(s=>({id:s.id,sources:s.sources??[],excerpt:s.excerpt}))};
+}
 export async function unifiedResearch(saved,inspection,{supplement=false,discoverer=discover,env=process.env,fetcher=fetch}={}){
  let result=reconcileEvidence(saved,inspection);
  if(!supplement||!result.discovery.required)return result;
@@ -118,7 +126,7 @@ export async function unifiedResearch(saved,inspection,{supplement=false,discove
  try{
   const report=await discoverer({...input,uncoveredDates:result.discovery.gaps.map(g=>g.date),coverageGaps:result.discovery.gaps,excludedNames:result.discovery.excludedNames},{env,fetcher,profile:'supplement'});
   result.supplementReport=report;
-  const segments=evidenceSegments(report),local=extractLocal(segments),normalized=normalizeActivities(local,segments,input);
+  const normalized=supplementalExtraction(report,input);
   const seen=new Set([...saved.result.cards,...result.supplementalCandidates].map(key));
   const room=Math.max(0,6-result.supplementalCandidates.length);
   const additions=[];
@@ -130,7 +138,7 @@ export async function unifiedResearch(saved,inspection,{supplement=false,discove
    seen.add(k);
    additions.push({...c,id:nextSupplementId([...saved.result.cards,...result.supplementalCandidates,...additions]),sourceReview:{status:'not_reviewed',independentOrganizerConfirmation:false}});
   }
-  const attempt={...result.supplementAttempt,status:'completed',newCandidates:additions.length,usage:report.usage??null,searchCalls:report.searchCalls??null,unparsedBlocks:local.unparsed.length,unparsedEvidence:segments.filter(s=>local.unparsed.includes(s.id)).map(s=>({id:s.id,sources:s.sources??[],excerpt:s.excerpt})),rejected:normalized.rejected};
+  const attempt={...result.supplementAttempt,status:'completed',newCandidates:additions.length,usage:report.usage??null,searchCalls:report.searchCalls??null,unparsedBlocks:normalized.unparsedCount,unparsedEvidence:normalized.unparsedEvidence,rejected:normalized.rejected};
   result=reconcileEvidence({...saved,result:{...saved.result,supplementalCandidates:[...result.supplementalCandidates,...additions]}},inspection);
   result.providerRequests=1;result.supplementAttempt=attempt;result.supplementReport=report;
  }catch(e){result.supplementAttempt={...result.supplementAttempt,status:'failed',code:reason(e)};}
