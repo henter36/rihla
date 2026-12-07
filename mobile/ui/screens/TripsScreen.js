@@ -5,12 +5,21 @@ import {ActionRow,Banner,Button,Card,SectionHeader,StageProgress,Txt} from '../c
 import {Arrivals} from '../MailParts';
 const {color:c,radius,space,size}=require('../tokens.cjs');
 
-export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOther,arrivals,onStartFrom,onOpenBooking}){
+export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOther,arrivals,onStartFrom,onOpenBooking,resume}){
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.header}>
    <Txt weight="bold" style={s.h1} accessibilityRole="header" aria-level={1}>رحلاتي</Txt>
    {onStart&&<Button title="+ رحلة جديدة" onPress={()=>onStart('describe')}/>}
   </View>
+
+  {resume&&<Card style={s.resume}>
+   <Txt weight="semibold">{resume.title}</Txt>
+   <Txt style={s.muted}>{resume.text}</Txt>
+   <View style={s.row}>
+    <Button flex title={resume.cta} onPress={resume.onResume}/>
+    <Button flex variant="quiet" title={resume.dismiss} accessibilityHint="يزيل التذكير من هذا الجهاز؛ لا يحذف شيئًا من الخادم" onPress={resume.onDismiss}/>
+   </View>
+  </Card>}
 
   <Arrivals items={arrivals} onStart={onStartFrom}/>
 
@@ -60,6 +69,7 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
 }
 const s=StyleSheet.create({
  body:{padding:space.lg,gap:space.xl,paddingBottom:120},
+ resume:{gap:8},
  header:{flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center'},
  h1:{fontSize:size.xxl},h2:{fontSize:size.xl},muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs},
  hero:{backgroundColor:c.surface,borderWidth:1,borderColor:c.border,borderRadius:radius.hero,overflow:'hidden'},

@@ -53,9 +53,14 @@ export async function openOfflineStore({base, token}) {
     },
     load: () => readText(key, 'snapshot'),
     save: text => writeText(key, 'snapshot', text),
+    // A new trip still being built (#320): request ID and destination only, not the offline copy.
+    loadPending: () => readText(key, 'pending'),
+    savePending: text => writeText(key, 'pending', text),
+    clearPending: () => remove(key, 'pending'),
     clear() {
       remove(key, 'snapshot');
       remove(key, 'optin');
+      remove(key, 'pending');
     },
   };
 }

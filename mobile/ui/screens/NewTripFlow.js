@@ -1,6 +1,6 @@
 // «رحلة جديدة» (#34, #113): basics → AI draft → route review → approval → the saved trip.
 // Nothing is saved before /approve; the draft is private and expires on the server.
-import React,{useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
 import {Banner,Button,Card,SectionHeader,Txt} from '../components';
 import {Radio} from '../PlaceSearch';
@@ -144,10 +144,10 @@ function EditPanel({edit,busy,onPick,onAccept,onClose}){
  </Card>;
 }
 
-export default function NewTripFlow({api,onSaved,onCancel,initial=null}){
- const [form,setForm]=useState(()=>initial??nt.initialForm());
- const [step,setStep]=useState('basics');// basics → generating → draft → route → review
- const [attempt,setAttempt]=useState(null),[draft,setDraft]=useState(null);
+export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=null,onAttempt}){
+ const [form,setForm]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
+ const [step,setStep]=useState(resume?'generating':'basics');// basics → generating → draft → route → review
+ const [attempt,setAttempt]=useState(resume?.requestId??null),[draft,setDraft]=useState(null);
  const [route,setRoute]=useState(null),[open,setOpen]=useState(null),[review,setReview]=useState(null),[accepted,setAccepted]=useState(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const [edit,setEdit]=useState(null);// {kind,activityId|dayId,title,options,preview,editId}
@@ -161,11 +161,20 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null}){
  const formError=nt.check(form);
  const generate=()=>{
   setStep('generating');
-  call(api.requestId().then(({requestId})=>{setAttempt(requestId);return api.generate(nt.buildRequest(form,requestId))}),
+  call(api.requestId().then(({requestId})=>{setAttempt(requestId);onAttempt?.(requestId,form.destination);return api.generate(nt.buildRequest(form,requestId))}),
    d=>{setDraft(d);setStep('draft')},()=>setStep('basics'));
  };
  // The generation may finish after a dropped connection: read it back without searching again.
  const recover=()=>call(api.read(attempt),d=>{setDraft(d);setStep('draft')});
+ // Reopened after the app closed (#320): read the same request back once; a miss is explained, not retried.
+ const begin=useRef(null);
+ begin.current=()=>{
+  if(!resume)return;
+  setBusy(true);
+  api.read(resume.requestId).then(d=>{setDraft(d);setStep('draft')})
+   .catch(e=>{setError(nt.resumeError(e));setStep('basics')}).finally(()=>setBusy(false));
+ };
+ useEffect(()=>begin.current(),[]);
  const startRoute=()=>call(api.template(attempt),t=>{setRoute({template:t,selection:em.routeSelection(t),chosen:{}});setStep('route')});
  const pick=(st,p,name)=>{
   setRoute(r=>({...r,selection:em.changedStop(r.selection,st.day,st.index,p.placeId,p.confirmed),chosen:{...r.chosen,[st.key]:{label:st.label,placeId:p.placeId,name}}}));
@@ -189,7 +198,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null}){
   const selection=gf.repairSelection(t,route.selection);
   setRoute({template:t,selection,chosen:em.carryChosen(selection,route.chosen)});setReview(null);setStep('route');
  });
- const approve=()=>call(api.approve(attempt,review.reviewId),r=>onSaved(r.trip.id,r.trip.destination??form.destination.trim()));
+ const approve=()=>call(api.approve(attempt,review.reviewId),r=>{onAttempt?.(null);onSaved(r.trip.id,r.trip.destination??form.destination.trim())});
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen,draft?.model);
  const dv=draft&&nt.draftView(draft);
  const locality=form.destination.trim();
