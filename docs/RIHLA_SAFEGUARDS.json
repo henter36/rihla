@@ -2170,6 +2170,52 @@
         }
       ],
       "gap": "التنقية عند الوصول فقط؛ لا عامل حذف دوري مستقل في حال توقف الخدمة. فشل القياس يجعل المؤشر غير متاح في عمر الخدمة."
+    },
+    {
+      "id": "lodging.not-a-booking",
+      "area": "التخطيط والشركاء",
+      "rule": "خطة المبيت يدخلها المسافر بنفسه: لا تحجز ولا تغيّر شيئًا لدى الفندق، وتُحفظ فقط بعد معاينة أثرها على الأيام واعتماد صريح.",
+      "value": "معاينة ثم «اعتمد»؛ providerMutation = false",
+      "decision": {
+        "by": "design",
+        "ref": "#308",
+        "why": "خطة التوحيد: المبيت المتعدد ينتقل إلى الواجهة الجديدة دون أن يُفهم حجزًا"
+      },
+      "evidence": [
+        {
+          "file": "server/lodging-plan.mjs",
+          "contains": "providerMutation:false"
+        },
+        {
+          "file": "mobile/ui/lodging-model.cjs",
+          "contains": "preview.providerMutation !== false"
+        },
+        {
+          "file": "mobile/ui/screens/LodgingFlow.js",
+          "contains": "خطة المبيت لا تحجز شيئًا"
+        }
+      ]
+    },
+    {
+      "id": "lodging.slot-minutes",
+      "area": "التخطيط والشركاء",
+      "rule": "وقت الدخول والخروج المخطط اختياري، ويشغل خانة ربع ساعة في البرنامج؛ والخروج من إقامة يسبق الدخول إلى التالية بربع ساعة على الأقل.",
+      "value": "15 دقيقة",
+      "decision": {
+        "by": "provisional",
+        "ref": "#308",
+        "why": "قيمة الخادم الحالية؛ تنتظر قرار المالك"
+      },
+      "evidence": [
+        {
+          "file": "server/lodging-plan.mjs",
+          "contains": "slotMinutes=15"
+        },
+        {
+          "file": "mobile/ui/lodging-model.cjs",
+          "contains": "LAST_SLOT = 1440 - 15"
+        }
+      ]
     }
   ]
 }
