@@ -1,3 +1,4 @@
+import {projectDiscoveryCheckpoint} from '../server/research-plan.mjs';
 import {sourceRegistryTemplate} from '../server/research-source-coverage.mjs';
 import {inspectSources} from '../server/research-source-inspection.mjs';
 import test from 'node:test';
@@ -103,4 +104,19 @@ test('a researched fixed session keeps the reviewed exact window for the allocat
  const c={...card,date:'2027-01-02',start:'09:00',end:'09:30',calendar:{...card.calendar,type:'fixed',date:'2027-01-02',visitMinutes:30,openingStart:'09:00',openingEnd:'09:30'}};
  const r=reconcileEvidence(...fixture({c,findings:[{...open,end:'09:30'}],context:'Mercat de les flors\nLloc: Rambla de la Llibertat'}));
  assert.equal(r.summary.scheduled,1);assert.equal(r.activities[0].planningWindowBasis,'fixed_session');assert.deepEqual(r.activities[0].planningWindows,{'2027-01-02':{start:'09:00',end:'09:30'}});
+});
+
+test('supplemental discovery replay retains same candidate identities and planning without raw report',async()=>{
+ const text='1) New Workshop — Studio — 2027-01-01 إلى 2027-01-03؛ 10:00–12:00. زيارة 30 دقيقة. SRC\n\nImportant notes\nRAW-SUPPLEMENT-MARKER';
+ const pos=Array.from(text.slice(0,text.indexOf('SRC'))).length;
+ const raw={status:'research_candidate',text,citationParts:[{text,annotations:[{url:'https://example.org/workshop',start_index:pos,end_index:pos+3}]}]};
+ const stored=JSON.parse(JSON.stringify(projectDiscoveryCheckpoint(raw,input,{allowEmpty:true})));
+ assert.ok(!JSON.stringify(stored).includes('RAW-SUPPLEMENT-MARKER'));
+ const original=await unifiedResearch(...fixture(),{...offline,supplement:true,discoverer:async()=>raw});
+ const restored=await unifiedResearch(...fixture(),{...offline,supplement:true,discoverer:async()=>stored});
+ assert.equal(restored.supplementAttempt.status,'completed');
+ assert.deepEqual(restored.supplementalCandidates,original.supplementalCandidates);
+ assert.deepEqual(restored.summary,original.summary);
+ assert.deepEqual(restored.preview.coverage,original.preview.coverage);
+ assert.equal(restored.canApprove,false);
 });
