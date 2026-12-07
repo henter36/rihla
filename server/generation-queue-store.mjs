@@ -1,5 +1,6 @@
 // Internal durable acceptance; a queue entry proves no execution has been
-// dispatched yet. Taking it is a one-way handoff, not a retry or lease.
+// dispatched yet. Taking it atomically retains the normalized input in the
+// existing attempt, but never requeues it or authorizes another execution.
 import {createHash} from 'node:crypto';
 import {GENERATION_LIMITS,normalizeGeneration} from './itinerary-planner.mjs';
 import {localInstant} from './research-transport.mjs';
@@ -14,10 +15,12 @@ export function initializeGenerationQueue(db){
 }
 export function purgeGenerationQueue(db,at){
  if(!validTime(at))throw fail('GENERATION_CLOCK_INVALID');
+ db.prepare('UPDATE owned_attempts SET resume_input=NULL,resume_expires_at=NULL WHERE resume_expires_at<=?').run(at);
  return db.prepare('DELETE FROM owned_generation_queue WHERE expires_at<=?').run(at).changes;
 }
 export function discardGenerationQueue(db){
  db.exec('DELETE FROM owned_generation_queue');
+ db.exec('UPDATE owned_attempts SET resume_input=NULL,resume_expires_at=NULL WHERE resume_input IS NOT NULL OR resume_expires_at IS NOT NULL');
 }
 export function generationQueueAccess(db,ownerId,{clock=Date.now}={}){
  const find=db.prepare('SELECT status,input_fingerprint,created_at FROM owned_attempts WHERE owner_id=? AND id=?');
@@ -27,6 +30,8 @@ export function generationQueueAccess(db,ownerId,{clock=Date.now}={}){
  const next=db.prepare("SELECT q.id FROM owned_generation_queue q JOIN owned_attempts a ON a.owner_id=q.owner_id AND a.id=q.id WHERE q.owner_id=? AND a.status='started' AND q.expires_at>? ORDER BY a.created_at,q.id LIMIT 1");
  const remove=db.prepare('DELETE FROM owned_generation_queue WHERE owner_id=? AND id=?');
  const purgeOwner=db.prepare('DELETE FROM owned_generation_queue WHERE owner_id=? AND expires_at<=?');
+ const retain=db.prepare("UPDATE owned_attempts SET resume_input=?,resume_expires_at=? WHERE owner_id=? AND id=? AND status='started' AND resume_input IS NULL AND resume_expires_at IS NULL");
+ const retained=db.prepare("SELECT resume_input AS body,input_fingerprint FROM owned_attempts WHERE owner_id=? AND id=? AND status='started' AND resume_expires_at>? AND resume_input IS NOT NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
  const count=db.prepare('SELECT COUNT(*) AS n FROM owned_attempts WHERE owner_id=?');
  function time(){const at=clock();if(!validTime(at)){throw fail('GENERATION_CLOCK_INVALID')}return at}
  function transaction(fn){
@@ -67,9 +72,16 @@ export function generationQueueAccess(db,ownerId,{clock=Date.now}={}){
    const at=time();purgeOwner.run(ownerId,at);
    const row=readPending(id,at);
    if(!row)return null;
+   if(retain.run(row.body,row.expires_at,ownerId,id).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
    if(remove.run(ownerId,id).changes!==1)throw fail('GENERATION_LEDGER_CONFLICT');
    return JSON.parse(row.body);
   });
  }
- return Object.freeze({acceptGenerationQueue:accept,isGenerationQueued:id=>!!readPending(id,time()),takeGenerationQueue:take,nextGenerationQueuedId:()=>next.get(ownerId,time())?.id??null});
+ function readRetained(id){
+  const row=retained.get(ownerId,id,time());
+  if(!row)return null;
+  if(fingerprint(row.body)!==row.input_fingerprint){throw fail('GENERATION_LEDGER_CONFLICT')}
+  return JSON.parse(row.body);
+ }
+ return Object.freeze({readRetainedGenerationInput:readRetained,acceptGenerationQueue:accept,isGenerationQueued:id=>!!readPending(id,time()),takeGenerationQueue:take,nextGenerationQueuedId:()=>next.get(ownerId,time())?.id??null});
 }

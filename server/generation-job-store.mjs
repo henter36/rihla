@@ -14,7 +14,7 @@ const time=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
 function requireId(id){if(!uuid(id)){throw fail('GENERATION_ID_INVALID')}}
 export function initializeGenerationJobMetadata(db){
  const existing=new Set(db.prepare('PRAGMA table_info(owned_attempts)').all().map(c=>c.name));
- for(const [name,type] of [['input_fingerprint','TEXT'],['result_trip_id','TEXT'],['result_revision','INTEGER'],['result_expires_at','INTEGER'],['journey_progress','TEXT'],['discovery_checkpoint','TEXT'],['discovery_expires_at','INTEGER'],['review_checkpoints','TEXT'],['inspection_checkpoints','TEXT']]){
+ for(const [name,type] of [['input_fingerprint','TEXT'],['result_trip_id','TEXT'],['result_revision','INTEGER'],['result_expires_at','INTEGER'],['journey_progress','TEXT'],['discovery_checkpoint','TEXT'],['discovery_expires_at','INTEGER'],['review_checkpoints','TEXT'],['inspection_checkpoints','TEXT'],['resume_input','TEXT'],['resume_expires_at','INTEGER']]){
   if(!existing.has(name)){db.exec('ALTER TABLE owned_attempts ADD COLUMN '+name+' '+type)}
  }
  db.exec(`CREATE TABLE IF NOT EXISTS owned_generation_drafts(
@@ -81,7 +81,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
  const gapKeys=db.prepare('SELECT focused_gap_keys FROM owned_generation_drafts WHERE owner_id=? AND id=? AND expires_at=?');
  const saveGapKeys=db.prepare('UPDATE owned_generation_drafts SET focused_gap_keys=? WHERE owner_id=? AND id=? AND expires_at=?');
  const count=db.prepare('SELECT COUNT(*) AS n FROM owned_attempts WHERE owner_id=?');
- const finish=db.prepare("UPDATE owned_attempts SET status='draft_ready',result_trip_id=?,result_revision=?,result_expires_at=? WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
+ const finish=db.prepare("UPDATE owned_attempts SET status='draft_ready',result_trip_id=?,result_revision=?,result_expires_at=?,resume_input=NULL,resume_expires_at=NULL WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
  function checkedClock(){const at=clock();if(!time(at)){throw fail('GENERATION_CLOCK_INVALID')}return at}
  function claim(id,normalized){
   requireId(id);
