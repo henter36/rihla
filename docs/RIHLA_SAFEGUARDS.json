@@ -1780,7 +1780,7 @@
     {
       "id": "research.final-readiness-audit",
       "area": "البحث والتخطيط",
-      "rule": "فحص الجاهزية الداخلي يربط الدليل المسترجع بالمرشح وبصمة المصدر وتاريخه ونطاقه المسجل؛ لا يكفي التسجيل أو موقع منشور أو نافذة مراجعة لإثبات الجاهزية.",
+      "rule": "فحص الجاهزية الداخلي يربط الدليل المسترجع بالمرشح وبصمة المصدر وتاريخه ونطاقه المسجل؛ لا يكفي التسجيل أو موقع منشور أو نافذة مراجعة لإثبات الجاهزية. يميّز التدقيق بين تضارب الأدلة والإغلاق الصريح، ولا يحتسب مصدرًا أو مدخلًا لمحطة مختلفة الهوية أو ملتبسة الفرع. الجلسة الثابتة تحتاج نافذة مراجعة مطابقة كاملة وتثبيتًا؛ الملاحظة الخام عن جلسة لا تكفي.",
       "value": null,
       "decision": {
         "by": "design",
@@ -1802,6 +1802,18 @@
         {
           "file": "server/research-journey.mjs",
           "contains": "state.finalVerification=finalVerificationAudit"
+        },
+        {
+          "file": "server/research-final-verification.mjs",
+          "contains": "const sources=identityMatches?sourceEvidence(record,context):[]"
+        },
+        {
+          "file": "server/research-final-verification.mjs",
+          "contains": "stop.fixed===true&&lo!==null&&hi!==null"
+        },
+        {
+          "file": "server/research-final-verification.mjs",
+          "contains": "reasons.add('VISIT_EVIDENCE_CONFLICT')"
         }
       ],
       "gap": "يعاد التدقيق على النسخة المخصصة ويحتفظ بملخص منظم داخلي؛ ربط الحقول بالواجهة والإدارة ينتظر اعتماد العقد. لا يثبت السلطة أو الإتاحة."
@@ -2053,7 +2065,7 @@
         },
         {
           "file": "server/research-final-verification.mjs",
-          "contains": "const organizerClaims=organizerSessionEvidence"
+          "contains": "const organizerClaims=identityMatches?organizerSessionEvidence"
         }
       ],
       "gap": "يتطلب مصدرًا مسجلًا كمنظم مطابق الاسم والنطاق، ولا يستقل بإثبات سلطة المنظم. البيانات النصية والأماكن الدائمة والتحقق المستقل من الموقع الرسمي غير مكتملة."
