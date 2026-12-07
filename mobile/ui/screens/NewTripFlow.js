@@ -6,6 +6,7 @@ import {Banner,Button,Card,SectionHeader,Txt} from '../components';
 import {Radio} from '../PlaceSearch';
 import {RouteStep} from './EditFlow';
 const nt=require('../new-trip-model.cjs');
+const gj=require('../generation-job.cjs');
 const gf=require('../../generation-form.cjs');
 const em=require('../edit-model.cjs');
 const fm=require('../fixed-model.cjs');
@@ -147,7 +148,7 @@ function EditPanel({edit,busy,onPick,onAccept,onClose}){
 export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=null,onAttempt}){
  const [form,setForm]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
  const [step,setStep]=useState(resume?'generating':'basics');// basics → generating → draft → route → review
- const [attempt,setAttempt]=useState(resume?.requestId??null),[draft,setDraft]=useState(null);
+ const [attempt,setAttempt]=useState(resume?.requestId??null),[draft,setDraft]=useState(null),[wait,setWait]=useState(null);
  const [route,setRoute]=useState(null),[open,setOpen]=useState(null),[review,setReview]=useState(null),[accepted,setAccepted]=useState(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const [edit,setEdit]=useState(null);// {kind,activityId|dayId,title,options,preview,editId}
@@ -159,20 +160,49 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   }).finally(()=>setBusy(false));
  };
  const formError=nt.check(form);
+ const showDraft=d=>{setWait(null);setDraft(d);setStep('draft')};
+ // #320: the server keeps the accepted request; this screen only reads its state while open.
+ const timer=useRef(null),alive=useRef(true);
+ useEffect(()=>()=>{alive.current=false;clearTimeout(timer.current)},[]);
+ const stopJob=text=>{setWait(null);onAttempt?.(null);setAttempt(null);setError(text);setStep('basics')};
+ const follow=(status,id,n)=>{
+  if(!alive.current)return;
+  const o=gj.jobOutcome(status);
+  if(o.kind==='wait'){setWait(o);setStep('generating');timer.current=setTimeout(()=>poll(id,n+1),gj.pollDelay(n));return}
+  if(o.kind==='draft'){call(api.read(id),showDraft,()=>setStep('basics'));return}
+  if(o.kind==='saved'){onAttempt?.(null);onSaved(o.tripId,form.destination.trim());return}
+  stopJob(o.text);
+ };
+ const poll=(id,n)=>api.jobStatus(id).then(st=>follow(st,id,n)).catch(e=>{
+  if(!alive.current)return;
+  if(e?.status===404)return stopJob(gj.NOT_FOUND);
+  timer.current=setTimeout(()=>poll(id,n+1),gj.pollDelay(n));// a dropped read is read again, never re-sent
+ });
+ // A server without the jobs route keeps the earlier single request (development server).
+ const submit=body=>api.acceptJob(body).then(status=>({status}),e=>{
+  if(!gj.routeMissing(e))throw e;
+  return api.generate(body).then(d=>({draft:d}));
+ });
  const generate=()=>{
-  setStep('generating');
-  call(api.requestId().then(({requestId})=>{setAttempt(requestId);onAttempt?.(requestId,form.destination);return api.generate(nt.buildRequest(form,requestId))}),
-   d=>{setDraft(d);setStep('draft')},()=>setStep('basics'));
+  setStep('generating');setWait(null);
+  let id=null;
+  call(api.requestId().then(({requestId})=>{id=requestId;setAttempt(requestId);onAttempt?.(requestId,form.destination);return submit(nt.buildRequest(form,requestId))}),
+   r=>r.draft?showDraft(r.draft):follow(r.status,id,0),()=>setStep('basics'));
  };
  // The generation may finish after a dropped connection: read it back without searching again.
  const recover=()=>call(api.read(attempt),d=>{setDraft(d);setStep('draft')});
  // Reopened after the app closed (#320): read the same request back once; a miss is explained, not retried.
  const begin=useRef(null);
+ const legacyResume=id=>api.read(id).then(showDraft).catch(e=>{setError(nt.resumeError(e));setStep('basics')});
  begin.current=()=>{
   if(!resume)return;
+  const id=resume.requestId;
   setBusy(true);
-  api.read(resume.requestId).then(d=>{setDraft(d);setStep('draft')})
-   .catch(e=>{setError(nt.resumeError(e));setStep('basics')}).finally(()=>setBusy(false));
+  api.jobStatus(id).then(st=>follow(st,id,0)).catch(e=>{
+   if(gj.routeMissing(e))return legacyResume(id);
+   if(e?.status===404)return stopJob(gj.NOT_FOUND);
+   setError(nt.resumeError(e));setStep('basics');
+  }).finally(()=>setBusy(false));
  };
  useEffect(()=>begin.current(),[]);
  const startRoute=()=>call(api.template(attempt),t=>{setRoute({template:t,selection:em.routeSelection(t),chosen:{}});setStep('route')});
@@ -225,8 +255,10 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
 
   {step==='generating'&&<Card style={[s.gap,{alignItems:'center'}]}>
    <ActivityIndicator color={c.primary} accessibilityLabel="جارٍ التوليد"/>
-   <Txt style={s.muted}>قد يستغرق دقيقة أو أكثر. لا تغلق الشاشة.</Txt>
+   {wait?<><Txt weight="semibold" accessibilityLiveRegion="polite">{wait.stage}</Txt><Txt style={s.muted}>{wait.text}</Txt></>
+    :<Txt style={s.muted}>قد يستغرق دقيقة أو أكثر. لا تغلق الشاشة.</Txt>}
   </Card>}
+  {step==='generating'&&wait&&<Button variant="outline" title="عد إلى رحلاتي" accessibilityHint="الطلب يكتمل دونك؛ تجده في «رحلاتي»" onPress={onCancel}/>}
 
   {step==='draft'&&dv&&edit&&<EditPanel edit={edit} busy={busy} onPick={pickOption} onAccept={acceptEdit} onClose={()=>setEdit(null)}/>}
   {step==='draft'&&dv&&!edit&&<><Draft view={dv} onEdit={dv.expired?null:startEdit}/>

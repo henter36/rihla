@@ -25,6 +25,7 @@ const prc=require('./preview-recheck.cjs');
 const pe=require('./preview-edits.cjs');
 const {createBookingPreview}=require('./preview-booking.cjs');
 const {createLodgingPreview}=require('./preview-lodging.cjs');
+const {createJobPreview}=require('./preview-generation-job.cjs');
 const {createFixedPreview}=require('./preview-fixed.cjs');
 const BOOKING_REQUESTS=require('../../contracts/examples/proposed/booking-requests.json');
 const BOOKING_MESSAGES=require('../../contracts/examples/proposed/booking-request-messages.json');
@@ -206,6 +207,7 @@ export function createContractMock(){
  const bookings=createBookingPreview(BOOKING_REQUESTS,()=>edits.model.revision,BOOKING_MESSAGES);// #196
  const lodging=createLodgingPreview(()=>edits.model,m=>{edits.model=m});// #308
  const fixed=createFixedPreview(()=>edits.model,m=>{edits.model=m});// #309
+ const jobs=createJobPreview(body=>{gen.drafts[body.requestId]={draft:pe.generatedDraft(body,edits.model),input:body}});// #320
  const conflict=()=>Object.assign(new Error('نسخة قديمة'),{status:409});
  return {
   preview:true,
@@ -226,6 +228,8 @@ export function createContractMock(){
     if(Date.parse(r.downloadUntil)<=Date.now())throw fail(410,'انتهت مدة التنزيل');
     return {...clone(examples['/me/privacy/export']),generatedAt:r.updatedAt,privacyRequests:clone(privacy.requests)};
    }
+   const job=/^\/itineraries\/jobs\/([^/]+)$/.exec(path);
+   if(job)return jobs.status(decodeURIComponent(job[1]));
    const it=itineraryGet(gen,path);
    if(it!==undefined)return it;
    const tm=/^\/trips\/trip-ist\/proposals\/([^/]+)\/route-review$/.exec(path);
@@ -235,6 +239,7 @@ export function createContractMock(){
   },
   async post(path,body){
    if(path.startsWith('/me/privacy/'))return privacyPost(privacy,path,body);
+   if(path==='/itineraries/jobs')return jobs.accept(body);
    const mailed=lodging.post(path,body)??fixed.post(path,body)??bookings.post(path,body)??bookingConfirm(mail,path,body)??mailLink(mail,path);
    if(mailed!==undefined)return mailed;
    const created=itineraryPost(gen,edits,trips,path,body);
