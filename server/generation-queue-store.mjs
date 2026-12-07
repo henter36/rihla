@@ -20,7 +20,7 @@ export function discardGenerationQueue(db){
  db.exec('DELETE FROM owned_generation_queue');
 }
 export function generationQueueAccess(db,ownerId,{clock=Date.now}={}){
- const find=db.prepare('SELECT status,input_fingerprint FROM owned_attempts WHERE owner_id=? AND id=?');
+ const find=db.prepare('SELECT status,input_fingerprint,created_at FROM owned_attempts WHERE owner_id=? AND id=?');
  const insert=db.prepare("INSERT INTO owned_attempts(owner_id,id,created_at,status,input_fingerprint) VALUES(?,?,?,'started',?)");
  const put=db.prepare('INSERT INTO owned_generation_queue(owner_id,id,expires_at,body) VALUES(?,?,?,?)');
  const pending=db.prepare("SELECT q.body,q.expires_at,a.input_fingerprint FROM owned_generation_queue q JOIN owned_attempts a ON a.owner_id=q.owner_id AND a.id=q.id WHERE q.owner_id=? AND q.id=? AND a.status='started' AND q.expires_at>?");
@@ -39,18 +39,23 @@ export function generationQueueAccess(db,ownerId,{clock=Date.now}={}){
   if(row&&fingerprint(row.body)!==row.input_fingerprint){throw fail('GENERATION_LEDGER_CONFLICT')}
   return row;
  }
+ function matchPrior(prior,raw,at){
+  if(prior.input_fingerprint===null)throw fail('GENERATION_ATTEMPT_ALREADY_RECORDED');
+  // Revalidate against the original acceptance time, not the reconnect time.
+  // The original fingerprint must match and expiry is never renewed.
+  const input=normalizeGeneration(raw,{now:prior.created_at});
+  if(prior.input_fingerprint!==fingerprint(JSON.stringify(input)))throw fail('GENERATION_REQUEST_ID_REUSED');
+  return {created:false,queued:!!readPending(input.requestId,at)};
+ }
  function accept(raw){
-  const at=time(),input=normalizeGeneration(raw,{now:at}),id=input.requestId,body=JSON.stringify(input),hash=fingerprint(body);
-  const first=input.days[0],expiresAt=Math.min(at+GENERATION_LIMITS.ttlMinutes*60000,Date.parse(localInstant(first.date,first.start,first.zone)));
-  if(!validTime(expiresAt)||expiresAt<=at)throw fail('GENERATION_WINDOW_INVALID');
+  const at=time();
   return transaction(()=>{
    purgeOwner.run(ownerId,at);
-   const prior=find.get(ownerId,id);
-   if(prior){
-    if(prior.input_fingerprint===null)throw fail('GENERATION_ATTEMPT_ALREADY_RECORDED');
-    if(prior.input_fingerprint!==hash)throw fail('GENERATION_REQUEST_ID_REUSED');
-    return {created:false,queued:!!readPending(id,at)};
-   }
+   const prior=typeof raw?.requestId==='string'?find.get(ownerId,raw.requestId):null;
+   if(prior)return matchPrior(prior,raw,at);
+   const input=normalizeGeneration(raw,{now:at}),id=input.requestId,body=JSON.stringify(input),hash=fingerprint(body);
+   const first=input.days[0],expiresAt=Math.min(at+GENERATION_LIMITS.ttlMinutes*60000,Date.parse(localInstant(first.date,first.start,first.zone)));
+   if(!validTime(expiresAt)||expiresAt<=at)throw fail('GENERATION_WINDOW_INVALID');
    if(Number(count.get(ownerId).n)>=10000)throw fail('GENERATION_LEDGER_CAPACITY');
    insert.run(ownerId,id,at,hash);
    put.run(ownerId,id,expiresAt,body);
