@@ -32,7 +32,7 @@ function connectionsView(inbox, now = Date.now()) {
 
 // «وصلنا حجزك»: bookings with a start suggestion that are not linked to a trip yet.
 function arrivalsView(inbox) {
-  return (inbox?.items ?? []).filter(i => i.status === 'pending_link' && i.tripSuggestion).map(i => ({
+  return (inbox?.items ?? []).filter(i => i.status === 'pending_link' && !i.duplicateOf && i.tripSuggestion).map(i => ({
     id: i.id,
     title: i.kind === 'flight' ? 'وصلنا حجز طيرانك' : 'وصلنا حجز إقامتك',
     text: i.summary,
@@ -92,12 +92,14 @@ function gapsView(gaps, now = Date.now(), dayId = null) {
 // Bookings that reached the inbox (#199/#203), newest first. The reported state is what the
 // message says, not an independent confirmation.
 const ITEM_STATUS = {pending_link: 'بانتظار الربط برحلة', linked: 'مربوط برحلة', unparsed: 'لم نفهمه؛ يحتاج مراجعة'};
+// #310: the server found the same booking (provider and reference) already in a trip: never a second copy.
+const DUPLICATE = 'مطابق لحجز مسجّل في رحلتك؛ لن يُضاف مرة ثانية';
 const REPORTED = {reported_cancelled: 'الرسالة تذكر إلغاء الحجز', reported_pending: 'الرسالة تذكر أنه قيد الانتظار'};
 function receivedView(inbox, limit = 5) {
   const items = (inbox?.items ?? []).filter(i => i.status !== 'dismissed');
   if (!items.length) return null;
   return {
-    items: items.slice(0, limit).map(i => ({id: i.id, text: i.summary, status: ITEM_STATUS[i.status] ?? '', warn: REPORTED[i.reportedState] ?? null, reviewable: reviewable(i)})),
+    items: items.slice(0, limit).map(i => ({id: i.id, text: i.summary, status: i.duplicateOf ? DUPLICATE : ITEM_STATUS[i.status] ?? '', warn: REPORTED[i.reportedState] ?? null, reviewable: reviewable(i)})),
     more: items.length > limit ? `و${items.length - limit} أخرى` : null,
   };
 }
@@ -105,7 +107,7 @@ function receivedView(inbox, limit = 5) {
 // «اربطه برحلة» (#220): the traveler confirms the displayed facts and picks a trip that fits them.
 // This links the booking; it does not verify it with the provider or change the program.
 function reviewable(i) {
-  return i.status === 'pending_link' && ['flight', 'lodging'].includes(i.kind) && !!i.extracted && i.reportedState !== 'reported_cancelled';
+  return i.status === 'pending_link' && !i.duplicateOf && ['flight', 'lodging'].includes(i.kind) && !!i.extracted && i.reportedState !== 'reported_cancelled';
 }
 function bookingReviewView(r) {
   const e = r.item.extracted;
