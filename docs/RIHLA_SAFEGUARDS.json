@@ -2187,7 +2187,7 @@
           "contains": "providerMutation:false"
         },
         {
-          "file": "mobile/ui/lodging-model.cjs",
+          "file": "mobile/ui/change-model.cjs",
           "contains": "preview.providerMutation !== false"
         },
         {

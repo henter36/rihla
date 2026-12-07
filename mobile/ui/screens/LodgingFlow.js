@@ -4,8 +4,9 @@ import React,{useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
 import {Banner,Button,Card,SectionHeader,Txt} from '../components';
 import {StopSearch} from '../PlaceSearch';
+import {FlowActions,FlowHeader,flow} from '../FlowParts';
 const lm=require('../lodging-model.cjs');
-const {color:c,space,size}=require('../tokens.cjs');
+const {color:c,size}=require('../tokens.cjs');
 
 function Stay({view,stay,index,locality,search,onChange,onPick,onSplit,onMerge}){
  const [finding,setFinding]=useState(false);
@@ -67,31 +68,21 @@ export default function LodgingFlow({model,locality,mailLodgings,api,onDone,onCa
   api.accept(body).then(()=>onDone('حُفظ المبيت. الانتقالات من أماكن المبيت لم تُراجع بعد.')).catch(e=>{setError(lm.lodgingError(e));setPreview(null);setBusy(false)});
  };
  return <ScrollView contentContainerStyle={s.body}>
-  <View style={{gap:4}}>
-   <Pressable accessibilityRole="button" accessibilityLabel="رجوع إلى البرنامج" onPress={onCancel} style={s.back}><Txt style={{color:c.primary}}>→ البرنامج</Txt></Pressable>
-   <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>أين تبيت؟</Txt>
-   <Txt style={s.muted}>{form.total} في هذه الرحلة. يبدأ كل يوم وينتهي من مكان مبيته.</Txt>
-  </View>
+  <FlowHeader subtitle={`${form.total} في هذه الرحلة. يبدأ كل يوم وينتهي من مكان مبيته.`} onCancel={onCancel}>
+   <Txt weight="bold" style={s.h1} accessibilityRole="header" aria-level={1}>أين تبيت؟</Txt>
+  </FlowHeader>
   {error!==''&&<Banner tone="danger" text={error}/>}
   {preview?<Review view={lm.previewView(preview)} busy={busy} onAccept={accept} onBack={()=>setPreview(null)}/>:<>
    {form.stays.map((v,i)=><Stay key={v.id} view={v} stay={stays[i]} index={i} locality={locality} search={api.search}
      onChange={(idx,k,val)=>edit(lm.setField(stays,idx,k,val))} onPick={(idx,name)=>edit(lm.pickPlace(stays,idx,name))} onSplit={(idx,d)=>edit(lm.split(stays,idx,d))} onMerge={idx=>edit(lm.merge(stays,idx))}/>)}
    <Txt style={s.caption}>خطة المبيت لا تحجز شيئًا ولا تغيّر حجزك لدى الفندق.</Txt>
-   <View style={s.row}>
-    <Button flex title={busy?'جارٍ الحساب…':'راجع أثر المبيت'} disabled={busy} onPress={review}/>
-    <Button flex variant="quiet" title="إلغاء" onPress={onCancel}/>
-   </View>
+   <FlowActions title="راجع أثر المبيت" busy={busy} onReview={review} onCancel={onCancel}/>
   </>}
  </ScrollView>;
 }
-const s=StyleSheet.create({
- body:{padding:space.lg,gap:space.md,paddingBottom:120},
- back:{minHeight:44,justifyContent:'center',alignSelf:'flex-end'},
+const s={...flow,...StyleSheet.create({
  stay:{gap:8},
- row:{flexDirection:'row-reverse',alignItems:'center',gap:8},
  time:{flex:1,minWidth:0,gap:4},
  chips:{flexDirection:'row-reverse',flexWrap:'wrap',gap:8},
  chip:{minHeight:44,paddingHorizontal:14,justifyContent:'center',borderRadius:12,borderWidth:1,borderColor:c.primary},
- muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs+1},
- input:{minHeight:44,borderWidth:1,borderColor:c.border,borderRadius:10,paddingHorizontal:12,textAlign:'right',backgroundColor:c.surface,fontSize:size.md},
-});
+})};

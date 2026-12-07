@@ -3,6 +3,7 @@
 // A fixed appointment is placed as given: Rihla never moves it (generation, «تأخرت», alternatives).
 const f = require('./format.cjs');
 const {parseTime} = require('../trip-presentation.cjs');
+const {acceptanceFor} = require('./change-model.cjs');
 
 const DAY = 86400000;
 const MAX = 20;// generation-form.cjs: «حد المواعيد 20»
@@ -117,9 +118,7 @@ function savedPreviewView(model, preview) {
     note: 'لا يحرّكه رِحلة بعد ذلك، ولا نحجز أو نرسل شيئًا لأي جهة. تحتاج الانتقالات حوله إلى مراجعة.'};
 }
 function savedAccept(model, preview) {
-  if (preview?.status !== 'booking_change_preview' || preview.canAccept !== true || preview.saved !== false || preview.providerMutation !== false) return null;
-  if (preview.proposal?.baseRevision !== model.revision || typeof preview.previewId !== 'string') return null;
-  return {previewId: preview.previewId, baseRevision: model.revision, acceptChange: true};
+  return acceptanceFor(model, preview, 'booking_change_preview');
 }
 const ERRORS = {
   BOOKING_REVISION_CONFLICT: 'تغيّر البرنامج؛ أعد فتحه ثم أضف الموعد.',
