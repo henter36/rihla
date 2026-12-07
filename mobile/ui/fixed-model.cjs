@@ -132,6 +132,10 @@ const ERRORS = {
   BOOKING_INPUT_INVALID: 'راجع بيانات الموعد.',
   BOOKING_HISTORY_CAPACITY: 'بلغت الرحلة حد السجلات.',
   FIXTURE_OPERATION_BLOCKED: 'غير متاح على خادم الاختبار.',
+  BOOKING_SERVICE_NOT_FOUND: 'الخدمة لم تعد في البرنامج؛ أعد فتح الحجوزات.',
+  BOOKING_OLD_OBSERVATION: 'هذا التغيير مسجّل من قبل.',
+  BOOKING_SERVICE_TYPE_CONFLICT: 'نوع الخدمة يختلف عن المسجّل؛ راجع الحجز.',
+  BOOKING_LEGACY_RECONCILIATION_REQUIRED: 'سُجّل هذا الحجز قبل حفظ مرجع الخدمة؛ لا يُعدَّل من هنا بعد.',
 };
 function savedError(e) {
   return ERRORS[e?.code ?? e?.error] ?? (e?.status === 404 || e?.status === 405 ? 'إضافة موعد ثابت غير متاحة من الخادم بعد.' : 'تعذر إضافة الموعد.');

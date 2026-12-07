@@ -11,7 +11,7 @@ function ItemRow({item,onOpenVisit}){
  return <NoteRow item={item}/>;
 }
 
-export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed}){
+export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed,bookings,onBookings}){
  return <View style={{flex:1}}>
   <View style={s.header}>
    <View style={s.headRow}>
@@ -34,6 +34,10 @@ export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit
       {lodging.empty?<Txt style={{color:c.muted,fontSize:size.sm}}>{lodging.text}</Txt>:lodging.lines.map(l=><Txt key={l} style={{fontSize:size.sm}}>{l}</Txt>)}
      </View>
      {onLodging&&<Button variant={lodging.empty?'primary':'outline'} title={lodging.cta} onPress={onLodging}/>}
+    </Card>}
+    {onBookings&&bookings>0&&<Card style={s.lodging}>
+     <Txt weight="semibold" style={{flex:1}}>حجوزاتي ({bookings})</Txt>
+     <Button variant="outline" title="افتحها" accessibilityHint="الحجوزات وتسجيل تعديل أو إلغاء أبلغك به المزوّد" onPress={onBookings}/>
     </Card>}
     {view.warning&&<Banner text={view.warning}/>}
     <View style={{gap:4}}>
