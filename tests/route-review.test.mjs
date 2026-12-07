@@ -59,3 +59,26 @@ test('comparison is opt-in and incomplete transit details never count as a fitti
  s.compareBlockedMode='true';
  await assert.rejects(service.review(trip,'p',proposal,s,{env:{}}),{code:'ROUTE_SELECTION_MISMATCH'});assert.equal(calls,3);
 });
+
+test('a saved transit choice survives a later time edit but not a changed endpoint',async()=>{
+ const db=openStore(':memory:');
+ try{
+  db.create(trip);
+  const service=createRouteReviews({clock:()=>now,route:mock,listTransportChoices:db.listTransportChoices});
+  const p=await service.review(trip,'p',proposal,fixture(),{env:{}});
+  service.approve(trip,'p',proposal,p.reviewId,db.saveRouteReviewed);
+  const current=db.get(trip.id),next=structuredClone(current);
+  next.days[0].activities[0].start+=5;
+  const edit={baseRevision:current.revision,next,issues:[],affected:['d1']};
+  const template=service.template(current,edit);
+  assert.equal(template.days[0].legs[1].mode,'transit');
+  assert.equal(template.days[0].legs[0].mode,'walk');
+  assert.equal(template.canApprove,false);
+  assert.equal(template.days[0].legs[1].departure,605);
+  const moved=structuredClone(edit);
+  moved.next.days[0].activities[0].place='Different park';
+  assert.equal(service.template(current,moved).days[0].legs[1].mode,'walk');
+  assert.equal(db.listTransportChoices(trip.id).find(c=>c.mode==='transit').mode,'transit');
+  assert.deepEqual(db.listTransportChoices('missing'),[]);
+ }finally{db.close()}
+});

@@ -2464,6 +2464,32 @@
           "contains": "موعد ثابت أدخلته"
         }
       ]
+    },
+    {
+      "id": "transport.saved-leg-mode-reuse",
+      "area": "التخطيط والشركاء",
+      "rule": "يُعاد اختيار وسيلة الانتقال المعتمدة سابقًا في قالب مراجعة رحلة محفوظة عند بقاء معرّف الانتقال وطرفيه كما هما، حتى إذا تغيّر التوقيت. عند تغيير أحد المكانين يعود القالب إلى وسيلة اليوم. لا يثبت ذلك صلاحية المسار أو التوقيت ولا يلغي مراجعة المزود أو الاعتماد.",
+      "value": "إعادة استعمال اختيار المستخدم؛ لا حفظ لبيانات مزود المسار",
+      "decision": {
+        "by": "design",
+        "ref": "#181",
+        "why": "منع تغيير وسيلة النقل المحفوظة بصمت أثناء التعديلات"
+      },
+      "evidence": [
+        {
+          "file": "server/route-review.mjs",
+          "contains": "previous?.from===edge.from&&previous?.to===edge.to"
+        },
+        {
+          "file": "server/route-review.mjs",
+          "contains": "listTransportChoices?.(current.id)??[]"
+        },
+        {
+          "file": "server/owned-store.mjs",
+          "contains": "listTransportChoices:id=>getRecord(id)?.transportChoices??[]"
+        }
+      ],
+      "gap": "قالب إعادة التخطيط أثناء اليوم لا يحتوي وسيلة لكل انتقال في العقد الحالي. يحتاج تنسيق الواجهة والعقد قبل إكمال #181 في هذا المسار."
     }
   ]
 }
