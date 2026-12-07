@@ -86,7 +86,8 @@ export function BookingRequestBlock({list,activityId,item,day,api,onChanged}){
  };
  const read=id=>{
   setBusy(true);setError('');
-  api.messages(id).then(m=>setMessages({id,view:brm.messagesView(m)})).catch(e=>setError(brm.bookingError(e))).finally(()=>setBusy(false));
+  const request=(list?.items??[]).find(r=>r.id===id)??null;
+  api.messages(id).then(m=>setMessages({id,view:brm.messagesView(m,request)})).catch(e=>setError(brm.bookingError(e))).finally(()=>setBusy(false));
  };
  const openForm=from=>{setError('');setMode({kind:'form',form:brm.initialForm({list,activityId,item,day,from})})};
  // «عدّل الشروط»: the unsent draft is closed first, so there is never a second live draft.
