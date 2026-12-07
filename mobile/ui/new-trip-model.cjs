@@ -116,6 +116,8 @@ const ROUTE_REASON = {
   VISIT_EVIDENCE_REQUIRED: 'موعد الزيارة يحتاج تحققًا قبل تقدير المسار.',
   PUBLISHED_POINT_REVIEW_REQUIRED: 'موقع البديل يحتاج تأكيدًا قبل تقدير المسار.',
   ROUTE_PROVIDER_NOT_CONFIGURED: 'تقدير المسارات غير مفعّل الآن.',
+  TRANSIT_ALTERNATIVE_REVIEW_REQUIRED: 'لا يتسع مشيًا، وقد يتسع بالنقل العام؛ اختر الوسيلة وراجعها قبل الاعتماد.',
+  WALK_ALTERNATIVE_REVIEW_REQUIRED: 'لا يتسع بالنقل العام، وقد يتسع مشيًا؛ اختر الوسيلة وراجعها قبل الاعتماد.',
 };
 const minutesText = n => f.arabicCount(n, {one: 'دقيقة', two: 'دقيقتان', few: k => `${k} دقائق`, many: k => `${k} دقيقة`});
 function travelText(delta) {

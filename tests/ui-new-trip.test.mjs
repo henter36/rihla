@@ -170,6 +170,8 @@ test('#316 route reasons read in Arabic, not the generic fallback', () => {
   const ntm = require('../mobile/ui/new-trip-model.cjs');
   const base = {status: 'replacement_options', baseRevision: 1, dayId: 'd1', replaced: null, canApprove: false, saved: false, routeRequests: 0, note: ''};
   const opt = (id, reason) => ({candidateId: id, name: id, place: id, start: 600, duration: 60, sourceUrls: [], routeCheck: {status: 'conditional', reason, routeDeltaMinutes: null, dayTravelDeltaMinutes: null}});
-  const v = ntm.optionsView({...base, options: [opt('a', 'PUBLISHED_POINT_REVIEW_REQUIRED'), opt('b', 'ROUTE_PROVIDER_NOT_CONFIGURED')]});
-  assert.deepEqual(v.options.map(o => o.route.text), ['موقع البديل يحتاج تأكيدًا قبل تقدير المسار.', 'تقدير المسارات غير مفعّل الآن.']);
+  const v = ntm.optionsView({...base, options: [opt('a', 'PUBLISHED_POINT_REVIEW_REQUIRED'), opt('b', 'ROUTE_PROVIDER_NOT_CONFIGURED'), opt('c', 'TRANSIT_ALTERNATIVE_REVIEW_REQUIRED'), opt('d', 'WALK_ALTERNATIVE_REVIEW_REQUIRED')]});
+  assert.deepEqual(v.options.map(o => o.route.text), ['موقع البديل يحتاج تأكيدًا قبل تقدير المسار.', 'تقدير المسارات غير مفعّل الآن.',
+    'لا يتسع مشيًا، وقد يتسع بالنقل العام؛ اختر الوسيلة وراجعها قبل الاعتماد.', 'لا يتسع بالنقل العام، وقد يتسع مشيًا؛ اختر الوسيلة وراجعها قبل الاعتماد.']);
+  assert.ok(v.options.every(o => !o.route.blocked), '#321: a mode alternative is conditional, not blocked');
 });
