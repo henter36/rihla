@@ -9,6 +9,10 @@ import {join} from 'node:path';
 import {openOwnedStore} from './owned-store.mjs';
 import {openSessions} from './account-sessions.mjs';
 import {createServer} from './index.mjs';
+import {createItineraryGeneration} from './itinerary-generation.mjs';
+import {generationWorkerStore} from './generation-worker-auth.mjs';
+import {createGenerationQueueDispatch} from './generation-queue-dispatch.mjs';
+import {startGenerationQueueSchedule} from './generation-queue-schedule.mjs';
 import {createSessionScope} from './session-scope.mjs';
 import {handleFixturePrivacy,privacyCancelId,privacyExportId} from './privacy-fixture-http.mjs';
 import {openFixtureDeletionRunner} from './privacy-delete-runner.mjs';
@@ -29,15 +33,24 @@ function configuredBookingService(booking,scope,store,id,clock){
  const dispatch=booking.dispatch?request=>booking.dispatch({ownerId:id,store:guarded,request,scope}):undefined;
  return createBookingRequestService({store:guarded,directory:booking.directory,clock,dispatch,canSend:request=>scope.authorized()&&booking.canSend?.(id,request)===true});
 }
-export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null}={}){
+export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null,generationSchedule=null}={}){
+ if(generationSchedule!==null&&typeof generationResearcher!=='function'){throw Error('FIXTURE_GENERATION_RESEARCHER_REQUIRED')}
  const root=mkdtempSync(join(tmpdir(),'rihla-owned-session-')),accounts=new Map();
- let sessions,deletion,backups,scheduled,intake,intakeDb,closed=false;
+ let sessions,deletion,backups,scheduled,intake,intakeDb,closed=false,generationScheduler,cleanupPending;
  const dbPath=join(root,'accounts.sqlite');
- function cleanup(){
-  if(closed)return;closed=true;
-  scheduled?.stop();backups?.close();intake?.close();intakeDb?.close();
+ function finishCleanup(){
+  backups?.close();intake?.close();intakeDb?.close();
   for(const account of accounts.values())account.store.close();
   deletion?.close();sessions?.close();rmSync(root,{recursive:true,force:true});
+ }
+ function cleanup(){
+  if(closed)return cleanupPending;
+  closed=true;scheduled?.stop();
+  if(generationScheduler){
+   cleanupPending=generationScheduler.stop().then(finishCleanup);
+   return cleanupPending;
+  }
+  finishCleanup();
  }
  try{
   sessions=openSessions(dbPath,{clock:sessionClock});
@@ -69,6 +82,14 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
    intake=createSyntheticMailIntake(intakeDb,{...mailIntake,clock:privacyClock});
   }
   if(maintenance!==null){scheduled=startFixturePrivacyMaintenance({...maintenance,runner:deletion,backups,clock:privacyClock})}
+  if(generationSchedule!==null){
+   const dispatches=[...accounts.entries()].map(([ownerId,account])=>{
+    const store=generationWorkerStore({store:account.store,ownerId,isAccountLive:sessions.isAccountLive});
+    const generation=createItineraryGeneration({store,clock:planningClock,durableDrafts:true,researcher:generationResearcher,env:Object.freeze({}),fetcher:async()=>{throw Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
+    return createGenerationQueueDispatch({store,generation});
+   });
+   generationScheduler=startGenerationQueueSchedule({...generationSchedule,dispatches});
+  }
   const server=http.createServer((req,res)=>{
    try{
     if(closed)return reply(res,503,'FIXTURE_CLOSED');
@@ -100,7 +121,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
    }catch{return reply(res,503,'SESSION_UNAVAILABLE')}
   });
   server.once('close',cleanup);
-  return {server,accounts:credentials,cleanup,...(intake?{receiveSyntheticMail:(raw,auth)=>intake.receive(raw,auth)}:{}),runPrivacyMaintenance:()=>deletion.run(),maintenanceStatus:()=>scheduled?.status()??null,inspectOwner(id,fn){
+  return {server,accounts:credentials,cleanup,...(generationScheduler?{runGenerationSchedule:generationScheduler.tick,generationScheduleStatus:generationScheduler.status}:{}),...(intake?{receiveSyntheticMail:(raw,auth)=>intake.receive(raw,auth)}:{}),runPrivacyMaintenance:()=>deletion.run(),maintenanceStatus:()=>scheduled?.status()??null,inspectOwner(id,fn){
    const account=accounts.get(id);
    if(!account){throw Error('FIXTURE_ACCOUNT_UNKNOWN')}
    return fn(account.store,dbPath);
