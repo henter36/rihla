@@ -17,7 +17,7 @@ function replacementDay(trip,dayId,removed,option){
  if(!same(trip.days.filter(d=>d.id!==dayId),next.days.filter(d=>d.id!==dayId)))return null;
  if(!same({...day,activities:[]},{...n,activities:[]}))return null;
  const old=day.activities.find(a=>a.id===removed),candidate=n.activities.find(a=>a.id===option.candidateId);
- if(!old||locked(old)||!candidate||locked(candidate)||candidate.id===old.id||day.activities.some(a=>a.id===candidate.id))return null;
+ if(!old||locked(old)||!candidate||candidate.completed||candidate.bookingKey||candidate.id===old.id||day.activities.some(a=>a.id===candidate.id))return null;
  if(!same(day.activities.filter(a=>a.id!==removed),n.activities.filter(a=>a.id!==candidate.id)))return null;
  return {day:n,candidate};
 }
@@ -79,6 +79,10 @@ function routeReader({route,env,fetcher,requestLimit,clock}){
  }
  return {read,summary:()=>({routeRequests:requests,searchLimited})};
 }
+// The list owns one reader across its original and focused candidate passes.
+export function createReplacementRouteSession({route=computeRoute,env=process.env,fetcher=fetch,clock=Date.now}={}){
+ return routeReader({route,env,fetcher,requestLimit:GEO_BUDGET.routeRequests,clock});
+}
 // Audit the unchanged legs and the return to lodging as well as the inserted
 // activity. Baseline may already conflict; its measured travel sum can still
 // be compared, without presenting it as a feasible itinerary.
@@ -115,7 +119,7 @@ async function evaluate(trip,dayId,removed,option,records,selection,reader,restM
  const {day,candidate}=target;
  if(!['walk','car','transit'].includes(day.mode))return conditional(option,'MODE_REQUIRES_TIMETABLE_REVIEW');
  const record=records.find(r=>r.id===candidate.id);
- if(!record||!generationScheduleGate({days:[{...day,activities:[candidate]}]},[record]).canReviewRoute)return conditional(option,'VISIT_EVIDENCE_REQUIRED');
+ if(!record||Boolean(candidate.fixed)!==(record.planningWindowBasis==='fixed_session')||!generationScheduleGate({days:[{...day,activities:[candidate]}]},[record]).canReviewRoute)return conditional(option,'VISIT_EVIDENCE_REQUIRED');
  const initial=await evaluateLocation(day,candidate,option,selection,reader,restMinutes);
  const row=await tryRetiming({trip,dayId,removed,day,candidate,option,initial,selection,reader,restMinutes,retime});
  if(hasPublishedPoint(day,selection)){
@@ -234,9 +238,9 @@ async function compareConflictingModes(rows,options,trip,dayId,removed,selection
   else if(reader.summary().searchLimited)Object.assign(row,{status:'conditional',reason:'ROUTE_SEARCH_LIMITED'});
  }
 }
-export async function evaluateReplacementRoutes({trip,dayId,removedActivityId,options,records,selection},{route=computeRoute,env=process.env,fetcher=fetch,restMinutes=15,requestLimit=GEO_BUDGET.routeRequests,clock=Date.now,retime,compareModes=false}={}){
+export async function evaluateReplacementRoutes({trip,dayId,removedActivityId,options,records,selection},{route=computeRoute,env=process.env,fetcher=fetch,restMinutes=15,requestLimit=GEO_BUDGET.routeRequests,clock=Date.now,retime,compareModes=false,session}={}){
  if(!(selection instanceof Map)||!Array.isArray(options)||!Array.isArray(records)||!int(restMinutes)||!Number.isSafeInteger(requestLimit)||requestLimit<1||requestLimit>GEO_BUDGET.routeRequests)throw Error('INVALID_ALTERNATIVE_EVALUATION');
- const reader=routeReader({route,env,fetcher,requestLimit,clock});
+ const reader=session??routeReader({route,env,fetcher,requestLimit,clock});
  const rows=await comparePlacements(options,option=>evaluate(trip,dayId,removedActivityId,option,records,selection,reader,restMinutes,retime));
  if(compareModes)await compareConflictingModes(rows,options,trip,dayId,removedActivityId,selection,reader,restMinutes,retime);
  const original=trip.days.find(d=>d.id===dayId);

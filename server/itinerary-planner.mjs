@@ -7,7 +7,7 @@ import {activityPolicy} from './research-activity-preferences.mjs';
 import {scheduleFlexibleCards} from './research-scheduling.mjs';
 import {geographicPoints,geographySummary} from './research-geography.mjs';
 import {localInstant} from './research-transport.mjs';
-import {projectTrip} from './trip-model.mjs';
+import {projectGenerationTrip} from './trip-model.mjs';
 import {assess} from '../core/dist/engine.js';
 import {generationScheduleGate} from './generation-schedule-gate.mjs';
 const fail=code=>Object.assign(Error(code),{code});
@@ -83,7 +83,7 @@ export function assembleItinerary(input,result,{id=randomUUID()}={}){
  return {...summarizeItinerary(trip,records,prefs,withheld),allocationStrategy:allocation.strategy};
 }
 export function summarizeItinerary(trip,records,prefs,withheld=[]){
- const days=trip.days,reserve=GENERATION_LIMITS.transferReserveMinutes,rest=Math.max(GENERATION_LIMITS.restMinutes,prefs?.minGapMinutes??0),model=projectTrip(trip,{research:true,evidenceRecords:records});
+ const days=trip.days,reserve=GENERATION_LIMITS.transferReserveMinutes,rest=Math.max(GENERATION_LIMITS.restMinutes,prefs?.minGapMinutes??0),model=projectGenerationTrip(trip,records);
  const gate=generationScheduleGate(trip,records);
  const issues=[...assess(trip).filter(i=>i.code!=='ROUTE_UNVERIFIED'),...gate.issues];
  const daySummaries=days.map(d=>{
