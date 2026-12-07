@@ -71,7 +71,7 @@ export function measureSourceCoverage(raw,destination,{reports=[],cards=[],inspe
  // Only provider-reported consulted URLs count as consultation. Citations
  // alone, model prose and planned targets do not.
  for(const report of reports){
-  if(!obj(report)||report.status!=='research_candidate')continue;
+  if(!obj(report)||!(report.status==='research_candidate'||report.status==='review_checkpoint'&&report.version===1))continue;
   for(const s of (report.consultedSources??[]).slice(0,500))record(s.url,'consulted');
   for(const s of (report.sources??[]).slice(0,100))record(s.url,'cited');
  }
