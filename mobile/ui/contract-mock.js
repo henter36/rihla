@@ -21,6 +21,7 @@ const examples={
 export const PREVIEW_TODAY='2026-12-04';
 // Sample candidate for the add-activity preview (discovery supplies real ones later).
 const clone=x=>JSON.parse(JSON.stringify(x));
+const prc=require('./preview-recheck.cjs');
 const pe=require('./preview-edits.cjs');
 const {createBookingPreview}=require('./preview-booking.cjs');
 const {createLodgingPreview}=require('./preview-lodging.cjs');
@@ -40,6 +41,7 @@ function editPost(state,path,body){
   state.proposals[id]={next,tpl:pe.template(next,'trip-ist',state.saved,r.affected)};
   return {status:'edit_preview',id,proposal:EDIT_EXAMPLE.proposal,model:clone(r.add?next:state.model),changes:[r.change],affectedDays:r.affected,issues:[],routeRequests:0,canApprove:false,saved:false,routeReviewRequired:true,note:pe.NOTE};
  }
+ if(path==='/trips/trip-ist/proposals')return recheckProposal(state,body);
  const m=/^\/trips\/trip-ist\/proposals\/([^/]+)\/(route-review|route-approve)$/.exec(path);
  const pr=m&&state.proposals[m[1]];
  if(!pr)return undefined;
@@ -53,6 +55,12 @@ function editPost(state,path,body){
  return {...clone(SAVED_EXAMPLE)};
 }
 const fail=(status,message)=>Object.assign(new Error(message),{status});
+// «أعد حساب التنقل» (#311): only the no-op delay is mirrored (preview-recheck.cjs).
+function recheckProposal(state,body){
+ const r=prc.propose(state.model,state.saved,body,++state.seq);
+ state.proposals[r.id]=r.stored;
+ return r.result;
+}
 // «رحلة جديدة» (#34) in preview: one draft at a time; approval replaces the sample trip's program.
 let seq=0;// preview ids only; the real server issues request ids
 const uuid=()=>`00000000-0000-4000-8000-${String(++seq).padStart(12,'0')}`;
