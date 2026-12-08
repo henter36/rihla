@@ -8,6 +8,7 @@ import {extractStructuredBookingMail} from './booking-mail-extraction.mjs';
 import {bookingTripSuggestion} from './booking-trip-suggestion.mjs';
 import {bookingReviewAccess} from './booking-review.mjs';
 import {bookingFactIdentity} from './booking-fact-identity.mjs';
+import {proposeBookingAssociation} from './booking-association.mjs';
 import {initializeBookingPlaceEvidence,bookingPlaceEvidenceAccess,insertReceivedBookingPlaceEvidence} from './booking-place-evidence-store.mjs';
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const bounded=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n&&!/[\x00-\x1f\x7f]/.test(x);
@@ -37,7 +38,7 @@ export function bookingInboxAccess(db,ownerId,{clock=Date.now}={}){
    if(!rows.length){return []}
    const items=rows.map(row=>({tripId:row.trip_id,item:JSON.parse(row.body)}));
    const windows=db.prepare("SELECT json_extract(body,'$.trip.days[0].date') AS startDate,json_extract(body,'$.trip.days[#-1].date') AS endDate FROM owned_trips WHERE owner_id=?").all(ownerId);
-   return items.map(({tripId,item})=>({...item,tripSuggestion:bookingTripSuggestion(item,{tripId,windows,items,now:clock()})}));
+   return items.map(({tripId,item})=>({...item,tripSuggestion:item.association&&item.association.state!=='unmatched'?null:bookingTripSuggestion(item,{tripId,windows,items,now:clock()})}));
   }
  });
 }
@@ -73,7 +74,18 @@ function retainOriginalPlaces(db,ownerId,item,candidate,issuerKey,canRetainPlace
  const evidence=candidate.placeEvidence.filter(e=>canRetainPlaceEvidence({ownerId,issuerKey,role:e.role,source:e.source})===true).map(e=>({...e,sourceRef:item.sourceRef,retention:'allowed'}));
  if(evidence.length)insertReceivedBookingPlaceEvidence(db,ownerId,item,evidence);
 }
-export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now,canRetainPlaceEvidence}={}){
+// The trusted caller opts in; the envelope cannot turn this on. Read all
+// owner trips in the same transaction as the inbox insert.
+function ownerTrips(db,ownerId,enabled){
+ if(enabled!==true)return null;
+ return db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? ORDER BY id').all(ownerId).map(row=>({...JSON.parse(row.body).trip,id:row.id,revision:row.revision}));
+}
+function associate(item,trips,tripId){
+ if(trips===null||item.status!=='pending_link')return item;
+ const association=proposeBookingAssociation(item,{trips,boundTripId:tripId});
+ return {...item,association:{...association,associationRevision:1}};
+}
+export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now,canRetainPlaceEvidence,prepareAssociations=false}={}){
  const input=validatedEnvelope(envelope),at=clock();
  if(!Buffer.isBuffer(key)||key.length!==32||!time(at)){throw fail('BOOKING_MAIL_CONFIG_INVALID',500)}
  // In this slice all deliveries use a currently valid forwarding alias.
@@ -88,7 +100,7 @@ export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now,canReta
   if(db.prepare('SELECT 1 FROM owned_booking_mail_deliveries WHERE owner_id=? AND delivery_key=?').get(ownerId,deliveryKey)){
    db.exec('COMMIT');return {added:0,duplicate:true};
   }
-  const count=checkCapacity(db,ownerId,at);
+  const count=checkCapacity(db,ownerId,at),trips=ownerTrips(db,ownerId,prepareAssociations);
   const extracted=extractStructuredBookingMail(input.html,{includePlaceEvidence:typeof canRetainPlaceEvidence==='function'});
   const candidates=extracted.length?extracted:[null];
   if(candidates.length>20){throw fail('BOOKING_MAIL_TOO_MANY_RESERVATIONS',400)}
@@ -99,7 +111,7 @@ export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now,canReta
    const fingerprint=dedup(key,ownerId,tripId,input,candidate,deliveryKey,index);
    if(existing.get(ownerId,fingerprint)){continue}
    if(count+added>=500){throw fail('BOOKING_MAIL_INBOX_CAPACITY',409)}
-   const id=randomUUID(),item=preview(candidate,at,id);
+   const id=randomUUID(),item=associate(preview(candidate,at,id),trips,tripId);
    insert.run(ownerId,id,tripId,at,fingerprint,JSON.stringify(item));
    retainOriginalPlaces(db,ownerId,item,candidate,input.issuerKey,canRetainPlaceEvidence);
    added++;

@@ -39,8 +39,31 @@ function tripRow(db,ownerId,id){
 function validated(input){
  return input&&typeof input==='object'&&!Array.isArray(input)&&Object.keys(input).length===5&&text(input.id,128)&&text(input.tripId,200)&&Number.isSafeInteger(input.baseRevision)&&input.baseRevision>=1&&typeof input.reviewToken==='string'&&/^[a-f0-9]{64}$/.test(input.reviewToken)&&input.confirm===true;
 }
+const unlinkable=item=>item.status==='pending_link'&&['auto_linked_needs_review','ambiguous_needs_review'].includes(item.association?.state);
+function validUnlink(input){
+ return input&&typeof input==='object'&&!Array.isArray(input)&&Object.keys(input).length===4&&text(input.id,128)&&Number.isSafeInteger(input.associationRevision)&&input.associationRevision>=1&&typeof input.reviewToken==='string'&&/^[a-f0-9]{64}$/.test(input.reviewToken)&&input.confirm===true;
+}
 export function bookingReviewAccess(db,ownerId,{clock=Date.now}={}){
  return Object.freeze({
+  readBookingAssociation(id){
+   const row=read(db,ownerId,id),item=JSON.parse(row.body);
+   if(!unlinkable(item))throw fail('BOOKING_ASSOCIATION_NOT_ELIGIBLE',409);
+   return {item:reviewedItem(row),reviewToken:token(row)};
+  },
+  unlinkBookingAssociation(input){
+   if(!validUnlink(input))throw fail('BOOKING_ASSOCIATION_INPUT_INVALID',400);
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    const row=read(db,ownerId,input.id),item=JSON.parse(row.body);
+    if(!unlinkable(item)||token(row)!==input.reviewToken||item.association.associationRevision!==input.associationRevision)throw fail('BOOKING_ASSOCIATION_STALE',409);
+    const association={state:'unlinked_by_traveler',candidates:[],issues:[],reviewRequired:true,associationRevision:input.associationRevision+1};
+    const next={...item,association,tripSuggestion:null};
+    const changed=db.prepare('UPDATE owned_booking_inbox SET trip_id=NULL,body=? WHERE owner_id=? AND id=? AND body=?').run(JSON.stringify(next),ownerId,row.id,row.body);
+    if(changed.changes!==1)throw fail('BOOKING_ASSOCIATION_STALE',409);
+    db.exec('COMMIT');
+    return {id:row.id,association,itineraryChanged:false,providerMutation:false};
+   }catch(e){db.exec('ROLLBACK');throw e}
+  },
   readBookingReview(id){
    const row=read(db,ownerId,id),item=JSON.parse(row.body);
    if(!eligible(item)){throw fail('BOOKING_REVIEW_NOT_ELIGIBLE',409)}
@@ -57,7 +80,12 @@ export function bookingReviewAccess(db,ownerId,{clock=Date.now}={}){
     if(trip.revision!==input.baseRevision||!fits(item.extracted,JSON.parse(trip.body).trip)){throw fail('BOOKING_REVIEW_TRIP_CONFLICT',409)}
     const now=clock();
     if(!Number.isSafeInteger(now)||now<0||now>8640000000000000){throw fail('BOOKING_REVIEW_CLOCK_INVALID',500)}
+    // A tentative association is a separate state, not a confirmed booking.
+    // Do not silently confirm a changed candidate revision.
+    const candidate=item.association?.candidates.find(c=>c.tripId===input.tripId);
+    if(candidate&&candidate.baseRevision!==input.baseRevision)throw fail('BOOKING_REVIEW_STALE',409);
     const next={...item,status:'linked',tripSuggestion:null,review:{state:'user_confirmed',tripId:input.tripId,reviewedAt:new Date(now).toISOString()}};
+    delete next.association;
     const changed=db.prepare('UPDATE owned_booking_inbox SET trip_id=?,body=? WHERE owner_id=? AND id=? AND body=?').run(input.tripId,JSON.stringify(next),ownerId,row.id,row.body);
     if(changed.changes!==1){throw fail('BOOKING_REVIEW_STALE',409)}
     db.exec('COMMIT');return row.place_body===null?next:{...next,placeEvidence:JSON.parse(row.place_body)};
