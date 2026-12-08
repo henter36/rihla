@@ -29,3 +29,27 @@ test('cancellations remain review-only; reject malformed, mismatched and oversiz
  assert.deepEqual(extractStructuredBookingMail(html(hotel)+'x'.repeat(300000)),[]);
  assert.equal(extractStructuredBookingMail(html({'@context':'https://schema.org','@graph':[hotel,flight]})).length,2);
 });
+
+test('opt-in segment extraction preserves explicit departure and arrival without changing legacy inbox facts',()=>{
+ const [old]=extractStructuredBookingMail(html(flight));
+ const [enriched]=extractStructuredBookingMail(html(flight),{includeFlightSegments:true});
+ const {flightSegments,...legacy}=enriched.extracted;
+ assert.deepEqual(legacy,old.extracted);
+ assert.equal(enriched.reviewRequired,true);
+ assertSchema('ExtractedBooking',enriched.extracted);
+ assert.deepEqual(flightSegments,[{id:'segment-1',departureAirport:'RUH',arrivalAirport:'IST',departureAt:'2027-01-14T20:00:00.000Z',arrivalAt:'2027-01-15T00:00:00.000Z',departureZone:null,departureLocalDate:'2027-01-14',departureLocalMinute:1380,terminal:null,source:'structured_markup',unverifiedFields:['departureZone','terminal']}]);
+ assert.equal(enriched.extracted.startTime,180);
+ assert.deepEqual(extractStructuredBookingMail(html(hotel),{includeFlightSegments:true}),extractStructuredBookingMail(html(hotel)));
+});
+test('offset-free flight dates do not become invented departure instants or airport zones',()=>{
+ const bare={...flight,reservationFor:{...flight.reservationFor,departureTime:'2027-01-14T23:00:00',arrivalTime:'2027-01-15T03:00:00',departureTerminal:'T2'}};
+ const [item]=extractStructuredBookingMail(html(bare),{includeFlightSegments:true});
+ const [segment]=item.extracted.flightSegments;
+ assertSchema('ExtractedBooking',item.extracted);
+ assert.equal(segment.departureAt,null);
+ assert.equal(segment.arrivalAt,null);
+ assert.equal(segment.departureZone,null);
+ assert.equal(segment.departureLocalMinute,1380);
+ assert.equal(segment.terminal,'T2');
+ assert.ok(segment.unverifiedFields.includes('departureAt'));
+});
