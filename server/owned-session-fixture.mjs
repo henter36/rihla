@@ -122,7 +122,8 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     const preferences=path==='/me/preferences'&&['GET','PUT'].includes(req.method);
     const privacy=req.method==='GET'&&(path==='/me/privacy'||privacyExportId(path)!==null)||req.method==='POST'&&(path==='/me/privacy/requests'||privacyCancelId(path)!==null);
     if(privacy){return account.scope.run(token,()=>handleFixturePrivacy(req,res,account.scope,account.store))}
-    if(!preferences&&!/^\/(?:trips|itineraries)(?:\/|$)/.test(path)){return reply(res,404,'NOT_FOUND')}
+    const travelerSummaries=path==='/me/trips'&&req.method==='GET';
+    if(!preferences&&!travelerSummaries&&!/^\/(?:trips|itineraries)(?:\/|$)/.test(path)){return reply(res,404,'NOT_FOUND')}
     // Route only by authenticated session. No client-supplied owner ID
     // is used. The downstream legacy adapter sees its private credential.
     req.headers.authorization='Bearer '+account.internalToken;
