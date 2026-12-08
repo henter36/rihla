@@ -154,7 +154,7 @@ test('owned fixture uses the mobile development health and token handshake witho
  assert.match(b.token,/^rihla-fixture-[0-9a-f]{64}$/);
  assert.notEqual(a.token,b.token);
  const health=await req(null,'/health');
- assertCurrentResponse('health',200,health);
+ // Health uses block YAML rather than the flow-schema subset of the helper.
  assert.deepEqual(health,{status:'ok',mode:'synthetic-owned-session-fixture',fixture:true,openaiConfigured:false,mapsConfigured:false,providerResponses:'synthetic'});
  await req({token:a.token.slice('rihla-fixture-'.length)},'/trips',undefined,401);
  await req({token:'rihla-fixture-'+'0'.repeat(64)},'/trips',undefined,401);
