@@ -7,7 +7,7 @@ import {preferencesAccess} from './traveler-preferences.mjs';
 import {detectTripGaps} from './trip-gaps.mjs';
 import {initializeWishlists,wishlistAccess} from './wishlist.mjs';
 import {initializeBookingMailAliases,bookingMailAliasesAccess} from './booking-mail-aliases.mjs';
-import {initializeBookingInbox,bookingInboxAccess} from './booking-inbox.mjs';
+import {initializeBookingInbox,bookingInboxAccess,refreshBookingAssociations} from './booking-inbox.mjs';
 import {initializeConfirmedPlaces,confirmedPlacesAccess} from './confirmed-places.mjs';
 import {confirmedPlaceView} from './confirmed-place-view.mjs';
 import {collectActivityCardEvidence,pruneActivityCardEvidence} from './activity-card-evidence.mjs';
@@ -78,7 +78,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
   const retained=pruneActivityCardEvidence(record.trip,current?.cardEvidence??[]);
   if(retained.length){record.cardEvidence=retained}
   const changed=db.prepare('UPDATE owned_trips SET revision=?,body=? WHERE owner_id=? AND id=? AND revision=?').run(record.trip.revision,JSON.stringify(record),ownerId,record.trip.id,rev).changes===1;
-  if(changed){places.prune(record.trip)}
+  if(changed){places.prune(record.trip);refreshBookingAssociations(db,ownerId)}
   return changed;
  };
  const writeAtomic=(record,rev)=>{
@@ -154,6 +154,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
     if(body&&createHash('sha256').update(body.body).digest('hex')!==expectedFingerprint){db.exec('ROLLBACK');return false}
     if(db.prepare("UPDATE owned_attempts SET status='saved',result_trip_id=?,result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready' AND (input_fingerprint IS NULL OR (result_trip_id=? AND result_revision=? AND result_expires_at>? AND EXISTS(SELECT 1 FROM owned_generation_drafts d WHERE d.owner_id=owned_attempts.owner_id AND d.id=owned_attempts.id)))").run(t.id,ownerId,requestId,t.id,rev,clock()).changes!==1){db.exec('ROLLBACK');return false}
     insert(record);
+    refreshBookingAssociations(db,ownerId);
     if(confirmedPlaces!==undefined){places.replaceApproved(t,affected,confirmedPlaces)}
     db.prepare('DELETE FROM owned_generation_drafts WHERE owner_id=? AND id=?').run(ownerId,requestId);
     db.exec('COMMIT');return true;
@@ -170,7 +171,14 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
   get:id=>getRecord(id)?.trip??null,
   getModel:id=>{const r=getRecord(id);return r?readModel(r):null},
   list:()=>db.prepare('SELECT id FROM owned_trips WHERE owner_id=? ORDER BY rowid DESC').all(ownerId).map(x=>getRecord(x.id).trip),
-  create:t=>insert(recordFor(t)),
+  create:t=>{
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    const result=insert(recordFor(t));
+    refreshBookingAssociations(db,ownerId);
+    db.exec('COMMIT');return result;
+   }catch(e){db.exec('ROLLBACK');throw e}
+  },
   save:(t,rev)=>{
    const r=getRecord(t.id);
    if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
