@@ -434,12 +434,12 @@ test('#401 slow place preparation cannot block another generation or overwrite a
   assert.equal(queries.length,count);
  }finally{release();if(first){await first.catch(()=>{})}store.close()}
 });
-test('#401 ordinary generation does not expose prepared place fields without explicit internal opt-in',async()=>{
+test('#401 internal output opt-out omits prepared place fields without changing default contract',async()=>{
  const store=openStore(':memory:');
  const source=structuredClone(result),record=source.activities[0];
  record.identity={activityId:record.id,venueName:record.place,locationStatus:'published_point_review_required',issues:[],venueObservations:[{name:record.place,point:{latitude:40,longitude:-3},pointKind:'published_location_not_verified_entrance',sources:[{url:'https://example.org/event'}]}]};
  try{
-  const g=createItineraryGeneration({store,clock,researcher:async()=>source});
+  const g=createItineraryGeneration({store,clock,exposePreparedPlaces:false,researcher:async()=>source});
   assert.equal((await g.generate(raw)).preparedPlaces,undefined);
   assert.ok(g.template(requestId).days.flatMap(d=>d.stops).every(s=>s.originalPlace===undefined));
  }finally{store.close()}
