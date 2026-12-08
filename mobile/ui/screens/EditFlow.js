@@ -67,6 +67,12 @@ function StopRow({st,open,locality,search,onOpen,onPick}){
    {!st.chosen&&open!==st.key&&<Button variant="outline" title="حدد المكان" onPress={()=>onOpen(st.key)}/>}
   </View>
   {st.note&&<Txt style={s.caption}>{st.note}</Txt>}
+  {!st.chosen&&st.options.length>0&&open!==st.key&&<View style={s.gap}>
+   <Txt style={s.caption}>{ap.TEXT.choose}</Txt>
+   {st.options.map(o=><Pressable key={o.placeId} accessibilityRole="button" accessibilityLabel={`اختر ${o.name}`} onPress={()=>onPick(st,{placeId:o.placeId,confirmed:true},o.name,o.address)} style={s.option}>
+    <Txt weight="semibold">{o.name}</Txt>{o.address&&<Txt style={s.caption}>{o.address}</Txt>}
+   </Pressable>)}
+  </View>}
   {!st.chosen&&st.reuse&&open!==st.key&&<Button variant="quiet" title={`نفس المكان: ${st.reuse.name}`} onPress={()=>onPick(st,{placeId:st.reuse.placeId,confirmed:true},st.reuse.name)}/>}
   {open===st.key&&<StopSearch label={st.label} locality={locality} search={search} onPick={(p,name,address)=>onPick(st,p,name,address)}/>}
  </View>;
@@ -186,7 +192,7 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
   let prepared=null;
   call(api.template(pid).then(t=>ap.prepare({proposalId:pid,template:t,selection:em.routeSelection(t),chosen:{}},locality,api.search)).then(p=>{
    prepared=p;setRoute(p.route);
-   if(p.missing.length){setNote(ap.TEXT.missing(p.missing));setStep('route');return null}
+   if(p.missing.length){setNote(ap.noteFor(p));setStep('route');return null}
    return reviewed(pid,p.route.selection,p.route.template);
   }).catch(e=>{
    if(prepared&&e.body?.status==='route_review_blocked'){
@@ -261,6 +267,7 @@ const s=StyleSheet.create({
  line:{flexDirection:'row-reverse',alignItems:'center',gap:8},
  stop:{gap:6,paddingVertical:6,borderBottomWidth:1,borderBottomColor:c.border},
  leg:{gap:4,paddingVertical:6},
+ option:{minHeight:44,padding:10,borderRadius:10,borderWidth:1,borderColor:c.border,backgroundColor:c.surface,gap:2},
  muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs+1},
  input:{minHeight:44,borderWidth:1,borderColor:c.border,borderRadius:10,paddingHorizontal:12,textAlign:'right',backgroundColor:c.surface,fontSize:size.md},
 });

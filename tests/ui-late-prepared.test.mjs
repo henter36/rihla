@@ -84,3 +84,16 @@ test('the screen prepares on open, offers the device location in one tap, and st
   assert.doesNotMatch(src, /لا نقرأ موقع الجهاز/);
   assert.match(src, /onPress=\{\(\)=>send\(form\)\}/);
 });
+
+test('#401: approved places in the «تأخرت» template are used without a search', async () => {
+  const t = {...template, startPlace: 'فندق السلطان', startSavedPlaceId: 'hotel-id', endSavedPlaceId: 'hotel-id',
+    activities: template.activities.map(a => a.id === 'a1' ? {...a, savedPlaceId: 'aya-id'} : a)};
+  const s = searching();
+  const p = await lm.prepareLate(t, blank, 'إسطنبول', s.search);
+  assert.deepEqual(s.q, ['البازار الكبير — إسطنبول'], 'only the stop without an approved place is searched');
+  assert.equal(p.stops.a1.placeId, 'aya-id');
+  assert.equal(p.stops.$return.placeId, 'hotel-id');
+  assert.deepEqual(p.current, {placeId: 'hotel-id', name: 'فندق السلطان', label: 'فندق السلطان'});
+  const after = await lm.prepareLate(t, {...blank, completedCount: 1}, 'إسطنبول', searching().search);
+  assert.equal(after.current.placeId, 'aya-id', 'after a finished visit: its approved place');
+});
