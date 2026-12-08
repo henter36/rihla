@@ -117,8 +117,8 @@ function chosenName({done, saved, picked}) {
   return picked?.name ?? 'مكان مؤكد';
 }
 
-// Route review: every stop is confirmed by an explicit place choice; same-label stops can
-// reuse a chosen place only by an explicit tap (never matched automatically).
+// Route review: Rihla fills each stop from the first search result (auto-places.cjs) and the
+// traveler sees the places before saving; this step is for a place not found or changed by hand.
 // model (optional) names days by their place in the trip: the template holds affected days only.
 function routeView(template, selection, chosen, model = null) {
   const labelOf = (d, id) => d.stops.find(s => s.id === id)?.label ?? id;
@@ -153,9 +153,9 @@ function routeView(template, selection, chosen, model = null) {
   const missing = selection.days.reduce((n, d) => n + d.stops.filter(s => !(s.confirmed && s.placeId)).length, 0);
   for (const d of days) d.modeSummary = modeSummary(d.legs);
   const total = selection.days.reduce((n, d) => n + d.stops.length, 0);
-  let hint = 'كل المحطات مؤكدة من قبل. راجع الانتقالات ثم اعتمد.';
-  if (missing === total) hint = 'أكّد مكان كل محطة من نتائج البحث، أو اطلب الاقتراحات دفعة واحدة ثم أكّدها.';
-  else if (missing) hint = `حدد مكان ${missing === 1 ? 'المحطة الجديدة' : `${missing} محطات`} فقط؛ المحطات المؤكدة من قبل محفوظة.`;
+  let hint = 'كل المحطات لها أماكن. غيّر ما تريد ثم راجع الانتقالات.';
+  if (missing === total) hint = 'حدد مكان كل محطة من نتائج البحث، أو اطلب الاقتراحات دفعة واحدة.';
+  else if (missing) hint = `حدد مكان ${missing === 1 ? 'محطة واحدة' : missing + ' محطات'} فقط؛ بقية الأماكن جاهزة.`;
   return {days, ready: confirmed, missing, hint};
 }
 

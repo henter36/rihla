@@ -11,6 +11,7 @@ const nt=require('../new-trip-model.cjs');
 const gj=require('../generation-job.cjs');
 const gf=require('../../generation-form.cjs');
 const em=require('../edit-model.cjs');
+const ap=require('../auto-places.cjs');
 const fm=require('../fixed-model.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
@@ -155,6 +156,10 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const [route,setRoute]=useState(null),[open,setOpen]=useState(null),[review,setReview]=useState(null),[accepted,setAccepted]=useState(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const [edit,setEdit]=useState(null);// {kind,activityId|dayId,title,options,preview,editId}
+ const [note,setNote]=useState(null);
+ // Places Rihla found or the traveler changed, kept across draft edits so a deletion asks nothing again.
+ const known=useRef(ap.emptyKnown());
+ const locality=String(draft?.trip?.destination??form.destination??'').trim();
  const call=(promise,then,onFail)=>{
   setBusy(true);setError('');
   return promise.then(then).catch(e=>{
@@ -187,7 +192,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   return api.generate(body).then(d=>({draft:d}));
  });
  const generate=()=>{
-  setStep('generating');setWait(null);
+  known.current=ap.emptyKnown();setStep('generating');setWait(null);
   let id=null;
   call(api.requestId().then(({requestId})=>{id=requestId;setAttempt(requestId);onAttempt?.(requestId,form.destination);return submit(nt.buildRequest(form,requestId))}),
    r=>r.draft?showDraft(r.draft):follow(r.status,id,0),()=>setStep('basics'));
@@ -208,9 +213,27 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   }).finally(()=>setBusy(false));
  };
  useEffect(()=>begin.current(),[]);
- const startRoute=()=>call(api.template(attempt),t=>{setRoute({template:t,selection:em.routeSelection(t),chosen:{}});setStep('route')});
- const pick=(st,p,name)=>{
-  setRoute(r=>({...r,selection:em.changedStop(r.selection,st.day,st.index,p.placeId,p.confirmed),chosen:{...r.chosen,[st.key]:{label:st.label,placeId:p.placeId,name}}}));
+ // Rihla prepares the places and reviews the transitions; the traveler only looks and saves.
+ // A label with no search result is the only thing left to choose by hand.
+ const showReview=(r,t)=>{setReview(em.reviewView(r,t,draft.model));setAccepted(false);setStep('review')};
+ const startRoute=()=>{
+  setNote(null);
+  let prepared=null;
+  call(api.template(attempt).then(t=>ap.prepare({template:t,selection:em.routeSelection(t),chosen:{}},locality,api.search,known.current,`${attempt}|${locality}`)).then(p=>{
+   prepared=p;known.current=p.known;setRoute(p.route);
+   if(p.missing.length){setNote(ap.TEXT.missing(p.missing));setStep('route');return null}
+   return api.review(attempt,p.route.selection).then(r=>showReview(r,p.route.template));
+  }).catch(e=>{
+   if(prepared&&e.body?.status==='route_review_blocked'){setReview({...em.reviewView(e.body,prepared.route.template,draft.model),raw:e.body.repair??null});setStep('review');return}
+   throw e;
+  }));
+ };
+ const pick=(st,p,name,address=null)=>{
+  setRoute(r=>{
+   const next={...r,selection:em.changedStop(r.selection,st.day,st.index,p.placeId,p.confirmed),chosen:{...r.chosen,[st.key]:{label:st.label,placeId:p.placeId,name,address}}};
+   known.current=ap.remember(known.current,next);
+   return next;
+  });
   setOpen(null);
  };
  const mode=(l,m)=>setRoute(r=>({...r,selection:em.changedMode(r.selection,l.day,l.index,m)}));
@@ -224,7 +247,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const pickOption=id=>call(api.editPreview(attempt,nt.editRequest(edit,rev(),id)),r=>setEdit(x=>x&&{...x,preview:nt.editPreviewView(r,draft.model),editId:r.editId}));
  // An accepted edit changes the draft: any earlier route review no longer applies.
  const acceptEdit=()=>call(api.editAccept(attempt,{editId:edit.editId,baseRevision:rev()}),d=>{setDraft(d);setEdit(null);setRoute(null);setReview(null)});
- const runReview=()=>call(api.review(attempt,route.selection),r=>{setReview(em.reviewView(r,route.template,draft.model));setAccepted(false);setStep('review')});
+ const runReview=()=>call(api.review(attempt,route.selection),r=>showReview(r,route.template));
  // Accepting the server's walking repair edits the draft, then the route is reviewed again with the
  // places already confirmed (generation-form.repairSelection keeps them only at the next revision).
  const acceptRepair=()=>call(api.editAccept(attempt,gf.repairAcceptance(draft,review.raw)).then(d=>{setDraft(d);return api.template(attempt)}),t=>{
@@ -234,14 +257,14 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const approve=()=>call(api.approve(attempt,review.reviewId),r=>{onAttempt?.(null);onSaved(r.trip.id,r.trip.destination??form.destination.trim())});
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen,draft?.model);
  const dv=draft&&nt.draftView(draft);
- const locality=form.destination.trim();
+ const placeList=ap.placesView(route);
  const back={basics:onCancel,draft:null,route:()=>setStep('draft'),review:()=>setStep('route')}[step]??null;
 
  return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
   <View style={s.head}>
    {back&&<Pressable accessibilityRole="button" accessibilityLabel="رجوع" onPress={back} style={s.back}><Txt style={{color:c.primary}}>→ رجوع</Txt></Pressable>}
    <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{dv?dv.title:'رحلة جديدة'}</Txt>
-   <Txt style={s.muted}>{{basics:'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم أكّد الأماكن والانتقالات لحفظ الرحلة.',route:'أكّد أماكن المحطات ووسيلة الانتقال.',review:'الانتقالات بعد المراجعة.'}[step]}</Txt>
+   <Txt style={s.muted}>{{basics:'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم نجهّز الأماكن والانتقالات لتعتمدها.',route:'غيّر مكان أي محطة أو وسيلة الانتقال.',review:'راجع الأماكن والانتقالات ثم احفظ.'}[step]}</Txt>
   </View>
   {error!==''&&<Banner tone="danger" text={error}/>}
 
@@ -265,9 +288,10 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
 
   {step==='draft'&&dv&&edit&&<EditPanel edit={edit} busy={busy} onPick={pickOption} onAccept={acceptEdit} onClose={()=>setEdit(null)}/>}
   {step==='draft'&&dv&&!edit&&<><Draft view={dv} onEdit={dv.expired?null:startEdit}/>
-   {dv.canReview&&<Button title="أكّد الأماكن والانتقالات" disabled={busy} onPress={startRoute}/>}
-   <Button variant="quiet" title="ابدأ من جديد" disabled={busy} onPress={()=>{setDraft(null);setAttempt(null);setRoute(null);setReview(null);setStep('basics')}}/></>}
+   {dv.canReview&&<Button title={busy?ap.TEXT.preparing:'جهّز الأماكن والانتقالات'} disabled={busy} onPress={startRoute}/>}
+   <Button variant="quiet" title="ابدأ من جديد" disabled={busy} onPress={()=>{known.current=ap.emptyKnown();setDraft(null);setAttempt(null);setRoute(null);setReview(null);setStep('basics')}}/></>}
 
+  {step==='route'&&note&&<Banner tone="info" text={note}/>}
   {step==='route'&&routeView&&<><RouteStep view={routeView} locality={locality} search={api.search} open={open} onOpen={setOpen} onPick={pick} onMode={mode}
     groups={em.reuseGroups(routeView)} onApplyGroup={g=>setRoute(r=>em.applyReuse(r,g))}/>
    {!routeView.ready&&<Txt style={s.muted}>باقي {routeView.missing} من المحطات بلا تأكيد.</Txt>}
@@ -291,6 +315,16 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
     <Txt style={s.caption}>{review.repair.afterNote}</Txt>
    </Card>}
    {review.state!=='blocked'&&<>
+    {placeList.length>0&&<Card style={s.gap}>
+     <Txt weight="bold" accessibilityRole="header" aria-level={2}>الأماكن</Txt>
+     <Txt style={s.caption}>{ap.TEXT.review}</Txt>
+     {placeList.map(p=><View key={p.label+p.name} style={s.gap}>
+      <Txt weight="semibold">{p.label}</Txt>
+      <Txt>{p.name}</Txt>{p.address&&<Txt style={s.caption}>{p.address}</Txt>}
+      {p.conflict&&<Txt style={{color:c.warnFg,fontSize:size.sm}}>{ap.TEXT.conflict}</Txt>}
+     </View>)}
+     <Button variant="outline" title="غيّر مكانًا" accessibilityHint="يفتح المحطات لتغيير مكان أي منها" onPress={()=>setStep('route')}/>
+    </Card>}
     {review.days.map(d=><Card key={d.dayId} style={s.gap}>
      <Txt weight="semibold">{d.title}</Txt>
      {d.legs.map(l=><View key={l.key}><Txt>{l.text}</Txt><Txt style={s.caption}>{l.detail}</Txt></View>)}
