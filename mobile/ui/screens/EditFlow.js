@@ -3,6 +3,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
 import {Banner,Button,Card,SectionHeader,Txt} from '../components';
+import {TimePicker} from '../Pickers';
 import {BulkSuggest,Radio,StopSearch} from '../PlaceSearch';
 const em=require('../edit-model.cjs');
 const ap=require('../auto-places.cjs');
@@ -35,7 +36,7 @@ function Compose({draft,onChange,search,locality}){
   <Radio label="المدة" options={[...em.DURATIONS.map(n=>({value:n,label:duration(n)})),{value:null,label:'لا أعرف'}]} value={draft.duration} onChange={v=>set('duration',v)}/>
   <SectionHeader title="متى؟"/>
   <Radio label="متى نضيفه" options={[{value:'auto',label:'أول وقت يتسع'},{value:'fixed',label:'في وقت محدد'}]} value={draft.when} onChange={v=>set('when',v)}/>
-  {draft.when==='fixed'&&<TextInput accessibilityLabel="الوقت المحدد" placeholder="16:30" value={draft.at} onChangeText={v=>set('at',v)} style={s.input} keyboardType="numbers-and-punctuation"/>}
+  {draft.when==='fixed'&&<TimePicker label="الوقت المحدد" value={draft.at} onChange={v=>set('at',v)}/>}
   <Txt style={s.caption}>يبقى خاصًا برحلتك ويظهر «أضفته بنفسك»، ولا يدخل نتائج رِحلة العامة.</Txt>
  </View>;
 }

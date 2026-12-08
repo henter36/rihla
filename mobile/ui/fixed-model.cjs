@@ -29,7 +29,7 @@ function check(form, a, others = form.fixed ?? []) {
   if (!a.place.trim() || a.place.trim().length > 300) return 'اكتب مكان الموعد.';
   if (!tripDates(form).includes(a.date)) return 'اختر يومًا من أيام الرحلة.';
   const at = parseTime(a.start.trim()), duration = Number(a.duration);
-  if (at === null) return 'اكتب الوقت بصيغة 16:30.';
+  if (at === null) return 'اختر الوقت.';
   if (!Number.isInteger(duration) || duration < 1 || duration > 720) return 'اختر مدة الموعد.';
   const dayStart = parseTime(form.start), dayEnd = parseTime(form.end);
   if (at < dayStart || at + duration > dayEnd) return `يجب أن يقع الموعد بين ${form.start} و${form.end}.`;
@@ -84,7 +84,7 @@ function savedRequest(model, form, linkActivityId = null) {
   if (!text(form.title, 200)) return {error: 'اكتب اسم الموعد.'};
   if (!text(form.place, 300)) return {error: 'اكتب مكان الموعد.'};
   const start = parseTime(form.start.trim()), duration = Number(form.duration);
-  if (start === null) return {error: 'اكتب الوقت بصيغة 16:30.'};
+  if (start === null) return {error: 'اختر الوقت.'};
   if (!Number.isInteger(duration) || duration < 1 || start + duration > 1440) return {error: 'اختر مدة تنتهي قبل منتصف الليل.'};
   const provider = form.provider.trim(), reference = form.reference.trim();
   if (!!provider !== !!reference) return {error: 'اكتب الجهة ورقم الحجز معًا، أو اتركهما فارغين.'};

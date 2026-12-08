@@ -33,7 +33,7 @@ const CODES = {
   EDIT_ACTIVITY_NOT_FOUND: 'لم يعد هذا النشاط في البرنامج.',
   EDIT_DUPLICATE_ACTIVITY: 'هذا النشاط بالاسم والمكان نفسيهما موجود في الرحلة.',
   EDIT_ACTIVITY_INVALID: 'راجع الاسم والمكان والمدة.',
-  EDIT_TIME_INVALID: 'اكتب الوقت بصيغة 16:30.',
+  EDIT_TIME_INVALID: 'اختر الوقت.',
   ROUTE_PLACE_CONFIRMATION_REQUIRED: 'أكّد كل محطة باختيار مكانها من نتائج البحث.',
   ROUTE_OVERNIGHT_BASE_MISMATCH: 'مكان المبيت في نهاية يوم يجب أن يطابق بداية اليوم التالي.',
   ROUTE_DEPARTURE_NOT_FUTURE: 'بعض الانتقالات وقتها مضى؛ لا تُراجع من هنا.',
@@ -272,7 +272,7 @@ function addRequest(model, dayId, draft) {
   if (Number.isInteger(draft.duration)) body.duration = draft.duration;
   if (draft.at) {
     const start = tp.parseTime(draft.at);
-    if (start === null) throw new Error('اكتب الوقت بصيغة 16:30.');
+    if (start === null) throw new Error('اختر الوقت.');
     body.start = start;
   }
   return body;

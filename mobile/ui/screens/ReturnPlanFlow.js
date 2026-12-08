@@ -3,9 +3,11 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {ScrollView,TextInput,View} from 'react-native';
 import {Banner,Button,Card,Txt} from '../components';
+import {TimePicker} from '../Pickers';
 import {Radio} from '../PlaceSearch';
 import {FlowHeader,flow as s} from '../FlowParts';
 import LocationCapture from '../../LocationCapture';
+import {useFixture} from '../fixture-context';
 const rp=require('../return-plan-model.cjs');
 const {color:c}=require('../tokens.cjs');
 
@@ -24,7 +26,7 @@ function Departure({days,zone,busy,onSubmit}){
   <Input label="مطار الإقلاع" value={form.airport} onChange={v=>set('airport',v)} placeholder="IST"/>
   <Txt weight="semibold">يوم الإقلاع</Txt>
   <Radio label="يوم الإقلاع" options={days} value={form.date} onChange={v=>set('date',v)}/>
-  <Input label="وقت الإقلاع" value={form.time} onChange={v=>set('time',v)} placeholder="02:30"/>
+  <TimePicker label="وقت الإقلاع" value={form.time} onChange={v=>set('time',v)} fallbackHour={12}/>
   {error!==''&&<Banner tone="danger" text={error}/>}
   <Txt style={s.caption}>كما في تذكرتك وبتوقيت مدينة الإقلاع. نستخدمه لهذا الاقتراح فقط، وليس تأكيدًا من الناقل.</Txt>
   <Button title="احسب وقت الخروج" disabled={busy} onPress={submit}/>
@@ -52,6 +54,7 @@ function Ready({view,busy,onAdjust}){
 }
 
 export default function ReturnPlanFlow({model,dayId,api,onCancel}){
+ const fixture=useFixture();
  const day=model.days.find(d=>d.id===dayId);
  const [choice,setChoice]=useState({}),[preview,setPreview]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const run=next=>{
@@ -80,7 +83,7 @@ export default function ReturnPlanFlow({model,dayId,api,onCancel}){
   {view?.ask==='flight'&&view.choices.map(k=><Button key={k.key} variant="outline" title={k.text} disabled={busy} onPress={()=>run({...choice,bookingItemId:k.bookingItemId,segmentId:k.segmentId})}/>)}
   {view?.ask==='origin'&&<Card style={s.gap}>
    <Button variant="outline" title="من آخر إقامة" disabled={busy} onPress={()=>run({...choice,origin:{kind:'last_lodging'}})}/>
-   <LocationCapture purpose="active" Button={Button} disabled={busy} onInvalidate={()=>{}} onCapture={fix=>run({...choice,origin:{kind:'current_location',locationConsent:true,latitude:fix.point.latitude,longitude:fix.point.longitude}})}/>
+   <LocationCapture purpose="active" fixture={fixture} Button={Button} disabled={busy} onInvalidate={()=>{}} onCapture={fix=>run({...choice,origin:{kind:'current_location',locationConsent:true,latitude:fix.point.latitude,longitude:fix.point.longitude}})}/>
   </Card>}
   {(view?.ask==='destination'||view?.ask==='departure')&&<Button variant="quiet" title="لا رحلة طيران: أعود إلى مدينتي" disabled={busy} onPress={()=>run({...choice,manualDeparture:undefined,destination:{kind:'home_base'}})}/>}
   {view?.state==='route_unavailable'&&<Button variant="outline" title="حاول مرة أخرى" disabled={busy} onPress={()=>run(choice)}/>}

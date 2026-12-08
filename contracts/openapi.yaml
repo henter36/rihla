@@ -3335,6 +3335,7 @@ paths:
       operationId: "unlinkBookingAssociation"
       x-status: "proposed"
       x-source: "-"
+      x-examples: "examples/proposed/booking-association-unlink.json"
       x-notes: "#401: لا يغير الحجز لدى المزود أو يحذف الرحلة. يمنع إعادة الربط الآلي بعد فك المسافر له؛ التعارض في إصدار الارتباط أو رمز المراجعة يعيد 409."
       security:
         - devToken: []
