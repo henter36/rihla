@@ -24,9 +24,18 @@ import {createBookingRequestService} from './booking-request-service.mjs';
 import {bookingRequestPath,handleBookingRequestHttp} from './booking-request-http.mjs';
 import {createSyntheticMailIntake} from './booking-mail-intake.mjs';
 
-function reply(res,status,error){
+function jsonReply(res,status,body){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
- res.end(JSON.stringify(error?{error}:{status:'revoked'}));
+ res.end(JSON.stringify(body));
+}
+function reply(res,status,error){
+ return jsonReply(res,status,error?{error}:{status:'revoked'});
+}
+const fixtureTokenPrefix='rihla-fixture-';
+function fixtureSessionToken(req){
+ const auth=req.headers.authorization;
+ if(typeof auth!=='string'||!/^Bearer rihla-fixture-[0-9a-f]{64}$/.test(auth)||req.headersDistinct.authorization?.length!==1)return null;
+ return auth.slice(7+fixtureTokenPrefix.length);
 }
 function configuredBookingService(booking,scope,store,id,clock){
  if(!booking){return null}
@@ -93,7 +102,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     const listener=inner.listeners('request')[0];
     if(typeof listener!=='function')throw Error('OWNED_SESSION_HANDLER_MISSING');
     const bookingService=configuredBookingService(booking,scope,store,id,privacyClock);
-    accounts.set(id,{store,internalToken,listener,scope,bookingService});credentials.push({id,...credential});
+    accounts.set(id,{store,internalToken,listener,scope,bookingService});credentials.push({id,...credential,token:fixtureTokenPrefix+credential.token});
    }catch(e){store.close();throw e}
   }
   const key=randomBytes(32),journalPath=join(root,'erasure-journal.sqlite');
@@ -114,9 +123,11 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
    try{
     if(closed)return reply(res,503,'FIXTURE_CLOSED');
     if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress))return reply(res,403,'LOOPBACK_REQUIRED');
-    const auth=req.headers.authorization;
-    if(typeof auth!=='string'||!/^Bearer [0-9a-f]{64}$/.test(auth)||req.headersDistinct.authorization?.length!==1)return reply(res,401,'UNAUTHORIZED');
-    const token=auth.slice(7),principal=sessions.resolve(token),account=accounts.get(principal?.id);
+    // Health is public only on this loopback fixture; no account facts or keys.
+    if(req.method==='GET'&&req.url==='/health')return jsonReply(res,200,{status:'ok',mode:'synthetic-owned-session-fixture',fixture:true,openaiConfigured:false,mapsConfigured:false,providerResponses:'synthetic'});
+    const token=fixtureSessionToken(req);
+    if(token===null)return reply(res,401,'UNAUTHORIZED');
+    const principal=sessions.resolve(token),account=accounts.get(principal?.id);
     if(!account)return reply(res,401,'UNAUTHORIZED');
     const raw=String(req.url??'');
     if(!raw.startsWith('/')||raw.startsWith('//'))return reply(res,404,'NOT_FOUND');

@@ -147,3 +147,22 @@ test('opt-in fixture host schedules an accepted job independently of the travele
  assert.equal(calls,1);
  const blocked=await fetch(base+'/itineraries/'+requestId,{headers});assert.equal(blocked.status,401);await blocked.text();
 });
+
+test('owned fixture uses the mobile development health and token handshake without exposing a raw session',async t=>{
+ const {a,b,req}=await setup(t);
+ assert.match(a.token,/^rihla-fixture-[0-9a-f]{64}$/);
+ assert.match(b.token,/^rihla-fixture-[0-9a-f]{64}$/);
+ assert.notEqual(a.token,b.token);
+ const health=await req(null,'/health');
+ assertCurrentResponse('health',200,health);
+ assert.deepEqual(health,{status:'ok',mode:'synthetic-owned-session-fixture',fixture:true,openaiConfigured:false,mapsConfigured:false,providerResponses:'synthetic'});
+ await req({token:a.token.slice('rihla-fixture-'.length)},'/trips',undefined,401);
+ await req({token:'rihla-fixture-'+'0'.repeat(64)},'/trips',undefined,401);
+ await req(null,'/health?owner='+a.id,undefined,401);
+ await req(a,'/health',{},404);
+ await req(a,'/trips',input,201);
+ assert.equal((await req(a,'/me/trips')).trips.length,1);
+ assert.deepEqual((await req(b,'/me/trips')).trips,[]);
+ await req(a,'/session/logout',{},200);
+ await req(a,'/trips',undefined,401);
+});
