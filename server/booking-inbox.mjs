@@ -8,7 +8,7 @@ import {extractStructuredBookingMail} from './booking-mail-extraction.mjs';
 import {bookingTripSuggestion} from './booking-trip-suggestion.mjs';
 import {bookingReviewAccess} from './booking-review.mjs';
 import {bookingFactIdentity} from './booking-fact-identity.mjs';
-import {initializeBookingPlaceEvidence,bookingPlaceEvidenceAccess} from './booking-place-evidence-store.mjs';
+import {initializeBookingPlaceEvidence,bookingPlaceEvidenceAccess,insertReceivedBookingPlaceEvidence} from './booking-place-evidence-store.mjs';
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const bounded=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n&&!/[\x00-\x1f\x7f]/.test(x);
 const time=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
@@ -67,7 +67,13 @@ function checkCapacity(db,ownerId,at){
  const count=db.prepare('SELECT COUNT(*) AS n FROM owned_booking_inbox WHERE owner_id=?').get(ownerId).n;
  return count;
 }
-export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now}={}){
+function retainOriginalPlaces(db,ownerId,item,candidate,issuerKey,canRetainPlaceEvidence){
+ if(typeof canRetainPlaceEvidence!=='function'||!candidate?.placeEvidence?.length)return;
+ // Rights are decided by a trusted adapter, never by a field in the email.
+ const evidence=candidate.placeEvidence.filter(e=>canRetainPlaceEvidence({ownerId,issuerKey,role:e.role,source:e.source})===true).map(e=>({...e,sourceRef:item.sourceRef,retention:'allowed'}));
+ if(evidence.length)insertReceivedBookingPlaceEvidence(db,ownerId,item,evidence);
+}
+export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now,canRetainPlaceEvidence}={}){
  const input=validatedEnvelope(envelope),at=clock();
  if(!Buffer.isBuffer(key)||key.length!==32||!time(at)){throw fail('BOOKING_MAIL_CONFIG_INVALID',500)}
  // In this slice all deliveries use a currently valid forwarding alias.
@@ -83,7 +89,7 @@ export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now}={}){
    db.exec('COMMIT');return {added:0,duplicate:true};
   }
   const count=checkCapacity(db,ownerId,at);
-  const extracted=extractStructuredBookingMail(input.html);
+  const extracted=extractStructuredBookingMail(input.html,{includePlaceEvidence:typeof canRetainPlaceEvidence==='function'});
   const candidates=extracted.length?extracted:[null];
   if(candidates.length>20){throw fail('BOOKING_MAIL_TOO_MANY_RESERVATIONS',400)}
   const existing=db.prepare('SELECT 1 FROM owned_booking_inbox WHERE owner_id=? AND dedup_key=?');
@@ -94,7 +100,9 @@ export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now}={}){
    if(existing.get(ownerId,fingerprint)){continue}
    if(count+added>=500){throw fail('BOOKING_MAIL_INBOX_CAPACITY',409)}
    const id=randomUUID(),item=preview(candidate,at,id);
-   insert.run(ownerId,id,tripId,at,fingerprint,JSON.stringify(item));added++;
+   insert.run(ownerId,id,tripId,at,fingerprint,JSON.stringify(item));
+   retainOriginalPlaces(db,ownerId,item,candidate,input.issuerKey,canRetainPlaceEvidence);
+   added++;
   }
   db.prepare('INSERT INTO owned_booking_mail_deliveries VALUES(?,?,?)').run(ownerId,deliveryKey,at);
   db.exec('COMMIT');return {added,duplicate:added===0};

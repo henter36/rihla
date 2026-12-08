@@ -131,3 +131,22 @@ test('account erasure and restored backups remove original venue evidence withou
   }finally{restored.close()}
  }finally{runner.close()}
 });
+
+test('trusted ingress retains authorized original evidence atomically, ignores envelope rights and deduplicates',t=>{
+ const f=setup(t),alias=f.a.issueBookingMailAlias(null,domain);
+ const markup={...hotel,reservationFor:{...hotel.reservationFor,address:{addressLocality:'Madrid',streetAddress:'10 Example Street',postalCode:'12345',addressCountry:'ES'},geo:{latitude:40,longitude:-3}}};
+ const envelope={recipient:alias.address,deliveryId:'authorized-original',channel:'forward',issuerKey:'synthetic',html:'<script type="application/ld+json">'+JSON.stringify(markup)+'</script>',retention:'allowed'};
+ const opts={domain,key:Buffer.alloc(32,8),clock:()=>now};
+ const rights=[];
+ const authorized={...opts,canRetainPlaceEvidence:context=>{rights.push(context);return context.ownerId==='A'&&context.issuerKey==='synthetic'}};
+ assert.deepEqual(ingestBookingMail(f.db,envelope,authorized),{added:1,duplicate:false});
+ const item=f.a.listBookingInboxItems()[0],review=f.a.readBookingReview(item.id);
+ assert.deepEqual(review.item.placeEvidence,[{role:'lodging',name:'Hotel Sol',iataCode:null,address:{streetAddress:'10 Example Street',postalCode:'12345',city:'Madrid',region:null,country:'ES'},point:{latitude:40,longitude:-3},source:'reservation_markup',reviewRequired:true,sourceRef:item.sourceRef,retention:'allowed'}]);
+ assert.deepEqual(rights,[{ownerId:'A',issuerKey:'synthetic',role:'lodging',source:'reservation_markup'}]);
+ assert.deepEqual(ingestBookingMail(f.db,{...envelope,deliveryId:'same-facts'},authorized),{added:0,duplicate:true});
+ assert.equal(rights.length,1);
+ const untrusted={...markup,reservationNumber:'another'};
+ ingestBookingMail(f.db,{...envelope,deliveryId:'untrusted-rights',html:'<script type="application/ld+json">'+JSON.stringify(untrusted)+'</script>'},opts);
+ assert.equal(f.a.listBookingPlaceEvidence().length,1);
+ assert.deepEqual(f.b.listBookingPlaceEvidence(),[]);
+});
