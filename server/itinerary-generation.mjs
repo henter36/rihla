@@ -44,7 +44,7 @@ function chooseOfferedReplacement(candidates,start,records,preferences,target){
  return null;
 }
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=typeof preparePlaceSearch==='function'}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=true}={}){
  if(fencedRecovery&&(!durableDrafts||researcher||journeyRunner!==runJourney)){throw fail('GENERATION_RECOVERY_DISABLED',503)}
  const drafts=new Map();let busy=false,reviews,activeRequestId=null;
  // Construct the review service only when reviewing a generated itinerary.
@@ -240,8 +240,9 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   try{
    return await api.refreshPreparedPlaces(d.requestId);
   }catch(e){
-   if(e?.code!=='GENERATION_EDIT_STALE')throw e;
-   return output(get(d.requestId));
+   // A separately published draft must survive a discarded preparation.
+   if(!['GENERATION_EDIT_STALE','GENERATION_DRAFT_UNAVAILABLE','GENERATION_PLACE_PREPARATION_UNAVAILABLE','GENERATION_PLACE_PREPARATION_INVALID'].includes(e?.code))throw e;
+   const latest=get(d.requestId);recheck(latest);return output(latest);
   }
  }
  function requireQueue(){
@@ -405,7 +406,10 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   // consume route requests while one or more stations remain uncertain.
   async reviewPrepared(id){
    const d=get(id);recheck(d);
-   const {selection,missing}=preparedRouteSelection(api.template(id),accessFor(d,visiblePreview(d)));
+   if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
+   const preview=visiblePreview(d);
+   const template=attachDraftOriginalPlaces(routeReviews().template(d.preview.trip,proposal(d)),preparedFor(d,preview));
+   const {selection,missing}=preparedRouteSelection(template,accessFor(d,preview));
    if(!selection)return {status:'places_need_review',missing,canApprove:false};
    return api.review(id,selection);
   },
