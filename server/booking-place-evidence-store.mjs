@@ -21,6 +21,15 @@ function validateEvidence(e){
  if(!keys(e,['role','name','iataCode','address','point','source','sourceRef','retention','reviewRequired']))return false;
  return roles.includes(e.role)&&field(e.name,200)&&(e.iataCode===null||typeof e.iataCode==='string'&&/^[A-Z]{3}$/.test(e.iataCode))&&address(e.address)&&point(e.point)&&sources.includes(e.source)&&id(e.sourceRef)&&e.retention==='allowed'&&e.reviewRequired===true;
 }
+// Trusted synchronous ingress only, within the transaction that inserts
+// the booking. Reuse the same shape validator as manual staging.
+export function insertReceivedBookingPlaceEvidence(db,ownerId,item,evidence){
+ if(!Array.isArray(evidence)||!evidence.length||!evidence.every(e=>validateEvidence(e)&&e.sourceRef===item.sourceRef))throw fail('BOOKING_PLACE_EVIDENCE_INVALID',400);
+ if(new Set(evidence.map(e=>e.role)).size!==evidence.length)throw fail('BOOKING_PLACE_EVIDENCE_AMBIGUOUS',409);
+ const row=db.prepare('SELECT body FROM owned_booking_inbox WHERE owner_id=? AND id=?').get(ownerId,item.id);
+ if(!row||row.body!==JSON.stringify(item)||item.status!=='pending_link')throw fail('BOOKING_PLACE_EVIDENCE_STALE',409);
+ db.prepare('INSERT INTO owned_booking_place_evidence(owner_id,booking_item_id,body) VALUES(?,?,?)').run(ownerId,item.id,JSON.stringify(evidence));
+}
 const token=body=>createHash('sha256').update(body).digest('hex');
 export function initializeBookingPlaceEvidence(db){
  db.exec(`CREATE TABLE IF NOT EXISTS owned_booking_place_evidence(
