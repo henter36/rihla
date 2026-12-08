@@ -99,7 +99,7 @@ test('preview mock: review, approve, then the day says where it starts and ends'
   assert.equal(model.revision, 3);
   assert.deepEqual(lm.summary(model).lines, ['فندق السلطان · ليلة واحدة (19 ديسمبر ← 20 ديسمبر)', 'فندق البوسفور · ليلة واحدة (20 ديسمبر ← 21 ديسمبر)']);
   assert.equal(lm.summary(model).cta, 'عدّل المبيت');
-  assert.deepEqual(['d1', 'd2', 'd3'].map(d => lm.dayLine(model, d)), ['تبدأ من الفندق وتنتهي في فندق السلطان', 'تبدأ من فندق السلطان وتنتهي في فندق البوسفور', 'تبدأ من فندق البوسفور وتنتهي في الفندق']);
+  assert.deepEqual(['d1', 'd2', 'd3'].map(d => lm.dayLine(model, d)), ['تبدأ من الفندق وتنتهي في فندق السلطان', 'تبدأ من فندق السلطان وتنتهي في فندق البوسفور', 'تبدأ وتنتهي في فندق البوسفور'], 'departure day ends at the last stay (owner, #383)');
   // Same plan again: nothing to approve.
   const again = mock.post('/trips/trip-ist/lodging-preview', lm.check(model, lm.initialStays(model)).body);
   assert.equal(lm.previewView(again).unchanged, true);

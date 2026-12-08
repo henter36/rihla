@@ -40,6 +40,11 @@ function validateFixtureRecovery(recovery,schedule,researcher){
  if(recovery===null){return}
  if(!schedule||researcher!==undefined||typeof recovery.prepare!=='function'||recoveryServices.some(k=>typeof recovery.services?.[k]!=='function')){throw new Error('FIXTURE_GENERATION_RECOVERY_INVALID')}
 }
+function prepareRecovery(accounts,recovery){
+ if(recovery===null){return}
+ let index=0;
+ for(const account of accounts.values()){recovery.prepare(account.store,index++)}
+}
 function configuredGenerationSchedule(config,accounts,sessions,clock,researcher,recovery){
  if(config===null)return null;
  const dispatches=[...accounts.entries()].map(([ownerId,account])=>{
@@ -102,11 +107,8 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
    intake=createSyntheticMailIntake(intakeDb,{...mailIntake,clock:privacyClock});
   }
   if(maintenance!==null){scheduled=startFixturePrivacyMaintenance({...maintenance,runner:deletion,backups,clock:privacyClock})}
-  if(generationRecovery!==null){
-   // Synthetic pre-start journal only: never call this from a request.
-   let index=0;
-   for(const account of accounts.values()){generationRecovery.prepare(account.store,index++)}
-  }
+  // Synthetic pre-start journal only: never call this from a request.
+  prepareRecovery(accounts,generationRecovery);
   generationScheduler=configuredGenerationSchedule(generationSchedule,accounts,sessions,planningClock,generationResearcher,generationRecovery);
   const server=http.createServer((req,res)=>{
    try{
@@ -129,7 +131,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     }
     if(generationJobPath(path)){
      if(!account.generationDispatch)return reply(res,404,'NOT_FOUND');
-     return account.scope.run(token,()=>handleGenerationJobHttp(req,res,{path,scope:account.scope,store:account.scope.guardStore(account.store),isRunning:account.generationDispatch.isRunning}));
+     return account.scope.run(token,()=>handleGenerationJobHttp(req,res,{path,scope:account.scope,store:account.scope.guardStore(account.store),isRunning:account.generationDispatch.isRunning,isRecoveryQueued:account.generationDispatch.isRecoveryQueued}));
     }
     if(bookingRequestPath(path)){return account.scope.run(token,()=>handleBookingRequestHttp(req,res,account.scope,account.bookingService))}
     const preferences=path==='/me/preferences'&&['GET','PUT'].includes(req.method);

@@ -6,7 +6,7 @@ import {newJourneyState} from '../server/research-journey.mjs';
 import {sourceRegistryTemplate} from '../server/research-source-coverage.mjs';
 import {assertCurrentResponse} from './contract-response-check.mjs';
 import gj from '../mobile/ui/generation-job.cjs';
-const id='11111111-1111-4111-8111-111111111111',unknown='22222222-2222-4222-8222-222222222222';
+const id='11111111-1111-4111-8111-111111111111',waiting='22222222-2222-4222-8222-222222222222',unknown='33333333-3333-4333-8333-333333333333';
 const date=new Date(Date.now()+2*86400000).toISOString().slice(0,10),url='https://agenda.example.org/event';
 const raw={requestId:id,destination:'City',startDate:date,endDate:date,planning:{basePlace:'Private lodging',zone:'Europe/Madrid',mode:'walk',start:540,end:1080},fixedAppointments:[{date,title:'Fixed',place:'Venue F',start:840,duration:30}],consent:true};
 function discovery(){
@@ -26,7 +26,7 @@ test('synthetic startup resumes a saved result through authenticated job HTTP an
  let release,entered,discoveries=0,inspections=0;
  const gate=new Promise(r=>{release=r}),started=new Promise(r=>{entered=r});
  const services={discover:async()=>{discoveries++;throw new Error('unexpected discovery')},extract:async()=>({cards:[]}),enrich:async()=>({cards:[],supplementalCandidates:[],errors:[]}),inspect:async()=>{inspections++;entered();await gate;return inspection},reconcile:()=>({activities:[],preview:{trip:{days:[]}},discovery:{required:false}}),supplement:async()=>{throw new Error('unexpected supplement')},lookupIndex:async()=>{throw new Error('unexpected index')}};
- const fixture=createOwnedSessionFixture({generationRecovery:{services,prepare(store,index){if(index===0){seed(store,id,true);seed(store,unknown,false)}}},generationSchedule:{intervalMs:100,setTimer:()=>1,clearTimer:()=>{}}});
+ const fixture=createOwnedSessionFixture({generationRecovery:{services,prepare(store,index){if(index===0){seed(store,id,true);seed(store,waiting,true);seed(store,unknown,false)}}},generationSchedule:{intervalMs:100,setTimer:()=>1,clearTimer:()=>{}}});
  t.after(async()=>{release();if(fixture.server.listening){await new Promise(r=>fixture.server.close(r))}await fixture.cleanup()});
  fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');
  const [a,b]=fixture.accounts,base='http://127.0.0.1:'+fixture.server.address().port;
@@ -40,6 +40,11 @@ test('synthetic startup resumes a saved result through authenticated job HTTP an
   const running=await get(a,'/itineraries/jobs/'+id,200);
   assertCurrentResponse('readItineraryJob',200,running);
   assert.equal(running.status,'running');assert.equal(gj.jobOutcome(running).kind,'wait');
+  const queued=await get(a,'/itineraries/jobs/'+waiting,200);
+  assertCurrentResponse('readItineraryJob',200,queued);
+  assert.equal(queued.status,'queued');assert.equal(gj.jobOutcome(queued).kind,'wait');
+  assert.equal((await get(a,'/itineraries/jobs/'+unknown,200)).status,'unknown_outcome');
+  await get(b,'/itineraries/jobs/'+waiting,404);
   await get(b,'/itineraries/jobs/'+id,404);
   await get(b,'/itineraries/'+id,404);
   release();await fixture.runGenerationSchedule();
@@ -49,11 +54,13 @@ test('synthetic startup resumes a saved result through authenticated job HTTP an
   const draft=await get(a,'/itineraries/'+id,200);
   assertCurrentResponse('readItinerary',200,draft);
   assert.equal(draft.trip.id,ready.draftTripId);assert.equal(draft.trip.days[0].activities[0].start,840);
+  assert.equal((await fixture.runGenerationSchedule()).draftReady,1);
+  assert.equal((await get(a,'/itineraries/jobs/'+waiting,200)).status,'draft_ready');
   assert.equal((await fixture.runGenerationSchedule()).failed,1);
   const unresolved=await get(a,'/itineraries/jobs/'+unknown,200);
   assert.equal(unresolved.status,'unknown_outcome');assert.match(gj.jobOutcome(unresolved).text,/لن نعيد البحث تلقائيًا/);
   assert.equal((await fixture.runGenerationSchedule()).idle,2);
-  assert.equal(discoveries,0);assert.equal(inspections,1);
+  assert.equal(discoveries,0);assert.equal(inspections,2);
   await get(b,'/itineraries/'+id,404);
  }finally{release()}
 });

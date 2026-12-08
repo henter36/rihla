@@ -22,9 +22,10 @@ function send(res,scope,status,data){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
  res.end(JSON.stringify(data));
 }
-function statusFor(store,id,isRunning){
+function statusFor(store,id,isRunning,isRecoveryQueued){
  const status=readGenerationStatus(store,id);
  if(status?.status==='unknown_outcome'&&isRunning(id)&&store.readGenerationJob(id)?.status==='started')return {requestId:id,status:'running'};
+ if(status?.status==='unknown_outcome'&&store.readGenerationJob(id)?.status==='started'&&isRecoveryQueued(id)){return {requestId:id,status:'queued'}}
  return status;
 }
 function jobError(e,scope){
@@ -36,22 +37,22 @@ function jobError(e,scope){
  if(invalid||['GENERATION_APPOINTMENT_CONFLICT','INVALID_ACTIVITY_PREFERENCES','INVALID_TIME_ZONE','LOCAL_TIME_INVALID','AMBIGUOUS_LOCAL_TIME','NONEXISTENT_LOCAL_TIME'].includes(code))return [400,'GENERATION_INPUT_INVALID'];
  return [503,'GENERATION_UNAVAILABLE'];
 }
-async function accept(req,res,{scope,store,isRunning}){
+async function accept(req,res,{scope,store,isRunning,isRecoveryQueued}){
  const raw=await readInput(req);
  scope.assertLive();store.acceptGenerationQueue(raw);
- const status=statusFor(store,raw.requestId,isRunning);
+ const status=statusFor(store,raw.requestId,isRunning,isRecoveryQueued);
  return send(res,scope,['queued','running'].includes(status.status)?202:200,status);
 }
-function read(res,{path,scope,store,isRunning}){
+function read(res,{path,scope,store,isRunning,isRecoveryQueued}){
  const id=path.slice(JOBS.length+1);
  if(!path.startsWith(JOBS+'/')||!uuid.test(id))return send(res,scope,404,{error:'NOT_FOUND'});
- const status=statusFor(store,id,isRunning);
+ const status=statusFor(store,id,isRunning,isRecoveryQueued);
  return send(res,scope,status?200:404,status??{error:'NOT_FOUND'});
 }
-export async function handleGenerationJobHttp(req,res,{path,scope,store,isRunning=()=>false}){
+export async function handleGenerationJobHttp(req,res,{path,scope,store,isRunning=()=>false,isRecoveryQueued=()=>false}){
  try{
   scope.assertLive();
-  const context={path,scope,store,isRunning};
+  const context={path,scope,store,isRunning,isRecoveryQueued};
   if(req.method==='POST'&&path===JOBS)return await accept(req,res,context);
   if(req.method==='GET')return read(res,context);
   return send(res,scope,404,{error:'NOT_FOUND'});
