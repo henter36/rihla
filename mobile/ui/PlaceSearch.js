@@ -22,7 +22,7 @@ export function StopSearch({label,locality,search,onPick}){
   search(query).then(r=>setFound(places.candidates(r))).catch(e=>setError(e.message||'تعذر البحث')).finally(()=>setBusy(false));
  };
  const pick=p=>{
-  try{onPick(places.selectPlace(found,p.placeId),p.name)}catch(e){setError(e.message);setFound(null)}
+  try{onPick(places.selectPlace(found,p.placeId),p.name,p.address)}catch(e){setError(e.message);setFound(null)}
  };
  return <View style={s.search}>
   <TextInput accessibilityLabel="اسم المكان" placeholder="اسم المكان أو أقرب معلم" value={name} onChangeText={setName} style={s.input}/>
