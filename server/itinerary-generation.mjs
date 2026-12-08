@@ -102,7 +102,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    generationAudit.publish({sampleId:d.auditSampleId,createdAt:d.auditCreatedAt,audit:adminAuditProjection(d.preview.trip.id,d.preview.trip.revision,d.expiresAt,a),approved:d.approved,reviewed:d.auditRouteReviewed===true,routeExpiresAt:r?.expiresAt??null});
   }catch{generationAudit.measurementFailed();}
  }
- const originalPlaces=(d,preview)=>draftOriginalPlaces(preview,d.records.filter(c=>!recommendationGate||recommendationGate.research(c)!=='excluded'));
+ const originalPlaces=(d,preview)=>draftOriginalPlaces(preview,d.records.filter(c=>!recommendationGate||recommendationGate.research(c)!=='excluded'),d.verificationContext?.registry);
  const accessFor=(d,preview)=>publishedAccessPoints(preview,d.records,d.verificationContext);
  const preparedFor=(d,preview)=>currentPreparedPlaces(preview,originalPlaces(d,preview),d.preparedPlaces);
  const output=d=>{

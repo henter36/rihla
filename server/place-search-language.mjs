@@ -15,20 +15,21 @@ export function supportedPlaceLanguage(raw){
  }catch{/* an unsupported hint must not block search */}
  return null;
 }
+export function registeredPlaceLanguage(registry,sourceRef){
+ if(!registry||!sourceRef)return null;
+ try{
+  const u=new URL(sourceRef);
+  if(u.protocol!=='https:'||u.username||u.password||u.port)return null;
+  const matches=(registry.categories??[]).filter(c=>c.access==='public_review_allowed').flatMap(c=>c.sources??[]).filter(s=>u.hostname===s.host&&(s.pathPrefix==='/'||u.pathname===s.pathPrefix||u.pathname.startsWith(s.pathPrefix+'/')));
+  const specific=matches.toSorted((a,b)=>b.pathPrefix.length-a.pathPrefix.length)[0];
+  return supportedPlaceLanguage(specific?.language);
+ }catch{return null}
+}
 export function preparedPlaceLanguage(registry,sourceRef){
  if(!registry)return 'ar';
+ const registered=registeredPlaceLanguage(registry,sourceRef);
+ if(registered)return registered;
  const languages=[...new Set((registry.languages??[]).map(value=>supportedPlaceLanguage(value)).filter(Boolean))];
- if(sourceRef){
-  try{
-   const u=new URL(sourceRef);
-   if(u.protocol==='https:'&&!u.username&&!u.password&&!u.port){
-    const matches=(registry.categories??[]).filter(c=>c.access==='public_review_allowed').flatMap(c=>c.sources??[]).filter(s=>u.hostname===s.host&&(s.pathPrefix==='/'||u.pathname===s.pathPrefix||u.pathname.startsWith(s.pathPrefix+'/')));
-    const specific=matches.toSorted((a,b)=>b.pathPrefix.length-a.pathPrefix.length)[0];
-    const code=supportedPlaceLanguage(specific?.language);
-    if(code)return code;
-   }
-  }catch{/* no verified source language */}
- }
  // Do not guess one language of a multilingual destination. Preserve
  // ordinary Arabic behavior when no unambiguous preference is configured.
  return languages.length===1?languages[0]:'ar';
