@@ -2,6 +2,7 @@ import {restoreJourneyProgress} from './generation-journey-progress.mjs';
 import {assertJourneyPolicy} from './generation-journey-policy.mjs';
 import {projectInspectionCheckpoint} from './generation-inspection-checkpoint.mjs';
 import {isDeepStrictEqual} from 'node:util';
+import {assertRecoveredReview,assertRecoveredInspection} from './generation-recovery-evidence.mjs';
 import {discoveryBrief} from './research-discovery-brief.mjs';
 import {criticalFieldDiagnostics,criticalInspectionTargets} from './research-critical-fields.mjs';
 import {criticalReviewTargets,applyCriticalReview} from './research-critical-review.mjs';
@@ -26,6 +27,7 @@ export function newJourneyState(input,hosts,now=Date.now()){
  return {version:1,input,hosts:[...new Set(hosts.map(s=>s.toLowerCase()))].sort(),createdAt:now,stages:{},status:'created'};
 }
 const reconstructedJourneys=new WeakSet();
+const policyBoundJourneys=new WeakSet();
 // No worker/HTTP activation: the owner-scoped loader must validate original
 // input, checkpoint identities, current source policy and execution ownership.
 export function restoreProjectedJourneyState(input,hosts,progress,results){
@@ -52,6 +54,7 @@ export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progre
  validateRecoveredInspections(results,hosts);
  const state=restoreProjectedJourneyState(input,hosts,progress,results);
  if(sourceRegistry!=null)state.sourceRegistry=validateSourceRegistry(sourceRegistry,input.destination);
+ policyBoundJourneys.add(state);
  return state;
 }
 export function journeySummary(state){
@@ -127,12 +130,26 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   state.stages[name]={...state.stages[name],status:'completed',completedAt:Date.now(),value};
   await persist();return value;
  }
- const paid=(id,body,profile)=>stage('provider:'+id,()=>{
+ function verifyRecovered(check){
+  try{check()}catch{refuseReplay()}
+ }
+ const recovered=name=>policyBoundJourneys.has(state)&&replayOrder.includes(name);
+ const paid=async(id,body,profile,reviewCards=body.candidates)=>{
+ const name='provider:'+id;
+ const value=await stage(name,()=>{
   if(profile==='review')return discover(body,{env,fetcher,profile});
   const prior=state.stages.review_primary?.value?.cards??state.stages.extract_local?.value?.cards??[];
   const brief=discoveryBrief(input,{...(profile==='supplement'?{uncoveredDates:body.uncoveredDates,cards:prior}:{})});
   return discover({...body,discoveryBrief:brief,...(state.sourceRegistry?{sourceDiscoveryPlan:discoverySourceHints(state.sourceRegistry,input.destination,journeySourceCoverage(state))}:{})},{env,fetcher,profile});
  });
+ if(profile==='review'&&recovered(name)){verifyRecovered(()=>assertRecoveredReview(value,reviewCards,input))}
+ return value;
+ };
+ async function inspectionStage(name,saved,options){
+  const value=await stage(name,()=>inspect(saved,options));
+  if(recovered(name)){verifyRecovered(()=>assertRecoveredInspection(value,saved,options))}
+  return value;
+ }
  const hosts=new Set(state.hosts);
  state.status='running';await persist();
  try{
@@ -153,7 +170,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
    return paid('primary_review',b,'review');
   }}));
   const primarySaved={input,at:state.createdAt,result:primary,...(state.sourceRegistry?{sourceRegistry:state.sourceRegistry}:{})};
-  const inspection=await stage('inspect_primary',()=>inspect(primarySaved,{hosts,maxPages:8}));
+  const inspection=await inspectionStage('inspect_primary',primarySaved,{hosts,maxPages:8});
   const draft=await stage('reconcile_primary',()=>reconcile(primarySaved,inspection));
   // Supplement only after the first source reconciliation. Do not extend
   // paid work after a failed primary review, even if gaps remain.
@@ -170,7 +187,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
      return paid('supplement_review',b,'review');
     }}));
     finalSaved={...primarySaved,result:{...primary,supplementalCandidates:reviewed.cards,errors:[...(primary.errors??[]),...(reviewed.errors??[])]}};
-    const extra=await stage('inspect_supplement',()=>inspect({input,result:{cards:reviewed.cards,supplementalCandidates:[]}},{hosts,maxPages:4}));
+    const extra=await inspectionStage('inspect_supplement',{input,result:{cards:reviewed.cards,supplementalCandidates:[]}},{hosts,maxPages:4});
     finalInspection={status:'direct_source_inspection',pages:[...inspection.pages,...extra.pages],skipped:[...(inspection.skipped??[]),...(extra.skipped??[])],sourceRequests:inspection.sourceRequests+extra.sourceRequests};
    }
   }
@@ -186,7 +203,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
    state.criticalReviewTargetIds=reviewTargets.map(t=>t.id);
    let reviewReport;
    try{
-    reviewReport=await paid('critical_review',{destination:input.destination,startDate:input.startDate,endDate:input.endDate,candidates:reviewTargets},'review');
+    reviewReport=await paid('critical_review',{destination:input.destination,startDate:input.startDate,endDate:input.endDate,candidates:reviewTargets},'review',[...finalSaved.result.cards,...(finalSaved.result.supplementalCandidates??[])].filter(c=>state.criticalReviewTargetIds.includes(c.id)));
    }catch(e){
     requireCheckpoint();
     state.criticalReview={status:'failed',code:codeOf(e),targetCount:reviewTargets.length};
@@ -204,7 +221,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   const targets=criticalInspectionTargets(finalSaved,finalInspection,criticalFieldDiagnostics(finalSaved,finalInspection,result,hosts),hosts,repairedIds);
   const remaining=JOURNEY_BUDGET.sourceRequests-finalInspection.sourceRequests;
   if(targets.length&&Number.isSafeInteger(remaining)&&remaining>0){
-   const extra=await stage('inspect_critical',()=>inspect(finalSaved,{hosts,maxPages:remaining,onlyUrls:targets.map(t=>t.url)}));
+   const extra=await inspectionStage('inspect_critical',finalSaved,{hosts,maxPages:remaining,onlyUrls:targets.map(t=>t.url)});
    finalInspection={...finalInspection,pages:[...finalInspection.pages,...extra.pages],skipped:[...(finalInspection.skipped??[]),...(extra.skipped??[])].filter(s=>!extra.pages.some(p=>p.url===s.url)),sourceRequests:finalInspection.sourceRequests+extra.sourceRequests};
    result=await stage('reconcile_critical',()=>reconcile(finalSaved,finalInspection));
    state.criticalInspection={status:'attempted',targetCount:targets.length,sourceRequests:extra.sourceRequests,unattemptedTargets:targets.filter(t=>!extra.pages.some(p=>p.url===t.url)).length};

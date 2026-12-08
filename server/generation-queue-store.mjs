@@ -34,6 +34,7 @@ export function generationQueueAccess(db,ownerId,{clock=Date.now}={}){
  const retain=db.prepare("UPDATE owned_attempts SET resume_input=?,resume_expires_at=?,execution_token=? WHERE owner_id=? AND id=? AND status='started' AND resume_input IS NULL AND resume_expires_at IS NULL");
  const retained=db.prepare("SELECT resume_input AS body,input_fingerprint FROM owned_attempts WHERE owner_id=? AND id=? AND status='started' AND resume_expires_at>? AND resume_input IS NOT NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
  const recovery=db.prepare("SELECT resume_input AS body,input_fingerprint,execution_token,journey_progress FROM owned_attempts WHERE owner_id=? AND id=? AND status='started' AND resume_expires_at>? AND resume_input IS NOT NULL AND execution_token IS NOT NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
+ const interrupted=db.prepare("SELECT id FROM owned_attempts WHERE owner_id=? AND status='started' AND resume_expires_at>? AND resume_input IS NOT NULL AND execution_token IS NOT NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id) ORDER BY created_at,id");
  const transfer=db.prepare("UPDATE owned_attempts SET execution_token=? WHERE owner_id=? AND id=? AND status='started' AND execution_token=? AND journey_progress IS ?");
  const count=db.prepare('SELECT COUNT(*) AS n FROM owned_attempts WHERE owner_id=?');
  function time(){const at=clock();if(!validTime(at)){throw fail('GENERATION_CLOCK_INVALID')}return at}
@@ -110,5 +111,5 @@ export function generationQueueAccess(db,ownerId,{clock=Date.now}={}){
    return {input:JSON.parse(row.body),progress,executionToken:token};
   });
  }
- return Object.freeze({takeGenerationExecution:id=>take(id,true),readGenerationRecovery:readRecovery,claimGenerationRecovery:claimRecovery,readRetainedGenerationInput:readRetained,acceptGenerationQueue:accept,isGenerationQueued:id=>!!readPending(id,time()),takeGenerationQueue:id=>take(id),nextGenerationQueuedId:()=>next.get(ownerId,time())?.id??null});
+ return Object.freeze({listGenerationRecoveryCandidates:()=>interrupted.all(ownerId,time()).map(row=>row.id),takeGenerationExecution:id=>take(id,true),readGenerationRecovery:readRecovery,claimGenerationRecovery:claimRecovery,readRetainedGenerationInput:readRetained,acceptGenerationQueue:accept,isGenerationQueued:id=>!!readPending(id,time()),takeGenerationQueue:id=>take(id),nextGenerationQueuedId:()=>next.get(ownerId,time())?.id??null});
 }

@@ -174,9 +174,10 @@ test('ci-usage: minutes as billed (each job rounded up), early stops counted', a
 });
 
 test('#370 parity: SonarCloud reliability rules taken from unicorn are installed and gate the check', () => {
-  for (const rule of ['unicorn/throw-new-error', 'unicorn/no-array-callback-reference']) assert.ok(GATE_RULES.has(rule), rule);
+  for (const rule of ['unicorn/new-for-builtins', 'unicorn/no-array-callback-reference']) assert.ok(GATE_RULES.has(rule), rule);
   const config = read('scripts/sonarjs/eslint.config.mjs'), setup = read('scripts/sonarjs/setup.sh');
-  assert.match(config, /'unicorn\/throw-new-error': 'error', 'unicorn\/no-array-callback-reference': 'error'/);
+  assert.match(config, /'unicorn\/new-for-builtins': 'error', 'unicorn\/no-array-callback-reference': 'error'/);
+  assert.ok(!GATE_RULES.has('unicorn/throw-new-error'), 'S7723 covers every built-in constructor, not Error only');
   assert.match(config, /plugins: \{sonarjs, unicorn\}/);
   assert.match(setup, /eslint-plugin-unicorn@60/);
 });
