@@ -198,6 +198,12 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   if(durableDrafts)persistDurableDraft(d);
   else store.finishGeneration(d.requestId,'draft_ready');
  }
+ function finishFailedExecution(id,executionToken){
+  if(durableDrafts&&store.readGenerationJob(id)?.status!=='started'){return}
+  if(executionToken===null){store.finishGeneration(id,'blocked');return}
+  try{store.finishGeneration(id,'blocked',executionToken)}
+  catch(e){if(e?.code!=='GENERATION_LEDGER_CONFLICT'){throw e}}
+ }
  async function executeClaimed(input,normalized,executionToken=null,recovered){
   busy=true;activeRequestId=input.requestId;
   try{
@@ -212,10 +218,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(!completed)persistDraft(d);
    drafts.set(input.requestId,d);publishAudit(d);return output(d);
   }catch(e){
-   if(!durableDrafts||store.readGenerationJob(input.requestId)?.status==='started'){
-    if(executionToken===null){store.finishGeneration(input.requestId,'blocked')}
-    else{try{store.finishGeneration(input.requestId,'blocked',executionToken)}catch(finishError){if(finishError?.code!=='GENERATION_LEDGER_CONFLICT'){throw finishError}}}
-   }
+   finishFailedExecution(input.requestId,executionToken);
    throw e;
   }
   finally{busy=false;activeRequestId=null}
