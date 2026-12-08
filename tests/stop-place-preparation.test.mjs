@@ -56,7 +56,7 @@ test('truncated or unclassified search cannot promote a single corroborated cand
 test('provider failure is distinct from an empty complete search and is never retried automatically',async()=>{
  const reads=new Map();let calls=0;
  const input={stations:[station],destination:'Madrid',evidence:[{...station,evidence:original}]};
- const search=async()=>{calls++;throw Error('synthetic unknown outcome')};
+ const search=async()=>{calls++;throw new Error('synthetic unknown outcome')};
  const first=await prepareStopPlaces(input,{search,reads});
  const again=await prepareStopPlaces(input,{search,reads});
  assert.equal(first.stations[0].searchOutcome,'provider_failed');
