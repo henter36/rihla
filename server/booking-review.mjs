@@ -16,7 +16,7 @@ function reviewedItem(row){
 }
 function eligible(item){
  const e=item?.extracted;
- if(item?.status!=='pending_link'||!e||item.reportedState==='reported_cancelled'||!['flight','lodging'].includes(e.kind)){return false}
+ if(item?.status!=='pending_link'||item.duplicateOf||!e||item.reportedState==='reported_cancelled'||!['flight','lodging'].includes(e.kind)){return false}
  if(!text(e.title,200)||!text(e.city,120)||!date(e.startDate)||!Array.isArray(e.unverifiedFields)){return false}
  return e.kind==='lodging'?date(e.endDate)&&e.endDate>e.startDate:e.endDate===null||date(e.endDate)&&e.endDate>=e.startDate;
 }

@@ -212,3 +212,24 @@ test('an opted-in unmatched booking is reconsidered after trip creation or revis
  assert.equal(f.a.listBookingInboxItems()[0].association.state,'unlinked_by_traveler');
  assert.equal(f.a.listBookingInboxItems()[0].association.associationRevision,4);
 });
+
+test('trusted provider and exact reference match an existing registered booking, not another owner or merely similar reference',t=>{
+ const f=setup(t),manual=trip('manual');
+ manual.days[0].activities=[{id:'hotel-activity',title:'Hotel Sol',place:'Hotel Sol',start:600,duration:60,bookingKey:JSON.stringify(['Example Hotel','SECRET']),bookingEvidence:'user'}];
+ f.a.create(manual);
+ const alias=f.a.issueBookingMailAlias(null,domain);
+ const send=(deliveryId,markup,opts={})=>ingestBookingMail(f.db,{recipient:alias.address,deliveryId,channel:'forward',issuerKey:'trusted-hotel',html:'<script type="application/ld+json">'+JSON.stringify(markup)+'</script>'},{domain,key:Buffer.alloc(32,8),clock:()=>now,prepareAssociations:true,...opts});
+ const resolveBookingProvider=({ownerId,issuerKey})=>ownerId==='A'&&issuerKey==='trusted-hotel'?' example HOTEL ':null;
+ send('registered',hotel,{resolveBookingProvider});
+ const duplicate=f.a.listBookingInboxItems()[0];
+ assert.deepEqual(duplicate.duplicateOf,{tripId:'manual',bookingId:f.a.getModel('manual').bookings[0].id});
+ assert.equal(duplicate.association.state,'duplicate');
+ assert.equal(duplicate.tripSuggestion,null);
+ assert.throws(()=>f.a.readBookingReview(duplicate.id),{code:'BOOKING_REVIEW_NOT_ELIGIBLE'});
+ send('different',{...hotel,reservationNumber:'secret'},{resolveBookingProvider});
+ assert.equal(f.a.listBookingInboxItems().filter(item=>item.duplicateOf).length,1);
+ const bAlias=f.b.issueBookingMailAlias(null,domain);
+ ingestBookingMail(f.db,{recipient:bAlias.address,deliveryId:'other',channel:'forward',issuerKey:'trusted-hotel',html:'<script type="application/ld+json">'+JSON.stringify(hotel)+'</script>'},{domain,key:Buffer.alloc(32,8),clock:()=>now,prepareAssociations:true,resolveBookingProvider:()=> 'Example Hotel'});
+ assert.equal(f.b.listBookingInboxItems()[0].duplicateOf,undefined);
+ assert.deepEqual(f.a.get('manual'),manual);
+});
