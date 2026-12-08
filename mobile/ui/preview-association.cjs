@@ -22,7 +22,8 @@ function read(inbox, path, token) {
   const item = inbox.items.find(i => i.id === decodeURIComponent(m[1]));
   if (!item) throw fail(404, 'غير موجود');
   if (item.status !== 'pending_link' || !linkable(item.association)) throw fail(409, 'لا ارتباط تلقائي لفكّه');
-  return {item: structuredClone(item), reviewToken: token};
+  // The projection proposed for the contract (BookingAssociationRead): only what unlinking needs.
+  return {item: {id: item.id, status: item.status, association: structuredClone(item.association)}, reviewToken: token};
 }
 const UNLINK = /^\/me\/booking-inbox\/([^/]+)\/association\/unlink$/;
 function unlink(inbox, path, body, token) {
