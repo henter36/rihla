@@ -82,7 +82,8 @@ function originalView(evidence){
 function searchOutcome(result){
  if(result?.status!=='place_candidates'||!Array.isArray(result.places))return {status:'provider_failed',rows:[],complete:false};
  const rows=candidates(result),complete=result.complete===true&&rows.length===result.places.length;
- const status=complete?(rows.length?'found':'no_matches'):'incomplete';
+ let status='incomplete';
+ if(complete)status=rows.length?'found':'no_matches';
  return {status,rows,complete};
 }
 async function readCandidates(query,reads,search,options){
