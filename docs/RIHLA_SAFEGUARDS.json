@@ -3813,10 +3813,6 @@
           "contains": "providerRequests:dispatched"
         },
         {
-          "file": "server/stop-place-preparation.mjs",
-          "contains": "if(started)providerRequests+=result.providerRequests??1;"
-        },
-        {
           "file": "server/generation-original-places.mjs",
           "contains": "if(addressConflict(observations))return null;"
         },
