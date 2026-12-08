@@ -32,3 +32,10 @@ test('equivalent evidence with reordered object fields retains a prepared propos
  const source={...p,originalPlace:{name:'Museum',point:{longitude:2,latitude:40},sourceRef:'source'},proposedPlace:null};
  assert.deepEqual(currentPreparedPlaces(preview,[source],[p]),[p]);
 });
+
+test('a trusted published access point can serve a route preview without a provider place ID',()=>{
+ const t=structuredClone(template);delete t.days[0].stops[1].proposedPlace;
+ const access=[{dayId:'d1',stopId:'a',label:'Museum',point:{latitude:40,longitude:2}}];
+ assert.deepEqual(preparedRouteSelection(t,access).selection.days[0].stops[1],{id:'a',label:'Museum',point:{latitude:40,longitude:2},confirmed:true});
+ assert.equal(preparedRouteSelection(t,[{...access[0],label:'Other'}]).selection,null);
+});

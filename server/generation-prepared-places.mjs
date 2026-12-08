@@ -1,6 +1,7 @@
 // Request-local preparation; never serialize provider names/addresses or
 // trigger a lookup on read, restore, or route template. One call per query.
 import {prepareStopPlaces} from './stop-place-preparation.mjs';
+import {accessPointIndex} from './generation-published-access.mjs';
 const stationKey=p=>JSON.stringify([p.dayId,p.stopId,p.label]);
 function evidenceKey(e){
  if(!e)return null;
@@ -20,14 +21,15 @@ export function currentPreparedPlaces(preview,original,prepared=[]){
  }
  return rows;
 }
-export async function prepareGeneratedPlaces(preview,original,{search,env,fetcher}){
+export async function prepareGeneratedPlaces(preview,original,{search,env,fetcher,accessPoints=[]}){
  const stations=preview.model.days.flatMap(day=>[
   {dayId:day.id,stopId:'$start',label:day.startPlace},
   ...day.items.filter(i=>i.kind==='activity'||i.kind==='booking').map(i=>({dayId:day.id,stopId:i.id,label:i.place})),
   {dayId:day.id,stopId:'$end',label:day.endPlace}
  ]);
  const evidence=original.map(p=>({dayId:p.dayId,stopId:p.stopId,label:p.label,evidence:p.originalPlace}));
- return prepareStopPlaces({stations,evidence,destination:preview.trip.destination},{search,env,fetcher});
+ const known=accessPointIndex(accessPoints);
+ return prepareStopPlaces({stations:stations.filter(s=>!known.has(stationKey(s))),evidence,destination:preview.trip.destination},{search,env,fetcher});
 }
 
 // A provider match is a proposed endpoint for preview only. Never promote
@@ -41,11 +43,13 @@ function proposedId(stop){
  const p=stop.proposedPlace;
  return p?.match==='matched'&&p.source==='provider_candidate'&&validId(p.placeId)?p.placeId:null;
 }
-export function preparedRouteSelection(template){
- const missing=[],days=[];
+export function preparedRouteSelection(template,accessPoints=[]){
+ const known=accessPointIndex(accessPoints),missing=[],days=[];
  for(const day of template.days){
   const stops=day.stops.map(stop=>{
    const placeId=proposedId(stop);
+   const point=known.get(stationKey({dayId:day.dayId,stopId:stop.id,label:stop.label}));
+   if(!placeId&&point)return {id:stop.id,label:stop.label,point,confirmed:true};
    if(!placeId)missing.push({dayId:day.dayId,stopId:stop.id,label:stop.label});
    return {id:stop.id,label:stop.label,placeId:placeId??'',confirmed:!!placeId};
   });

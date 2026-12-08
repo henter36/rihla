@@ -9,6 +9,7 @@ import {ROUTE_REVIEW_LIMITS} from './route-review.mjs';
 import {captureDraftRouteHints,retainDraftRouteHints,replacementContextFromHints} from './generation-route-hints.mjs';
 import {draftOriginalPlaces,attachDraftOriginalPlaces} from './generation-original-places.mjs';
 import {prepareGeneratedPlaces,currentPreparedPlaces,preparedRouteSelection} from './generation-prepared-places.mjs';
+import {publishedAccessPoints} from './generation-published-access.mjs';
 import {adminAuditProjection} from './generation-admin-audit.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {replacementOptions,completionOptions,retimeReplacement} from './activity-replacement.mjs';
@@ -102,6 +103,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   }catch{generationAudit.measurementFailed();}
  }
  const originalPlaces=(d,preview)=>draftOriginalPlaces(preview,d.records.filter(c=>!recommendationGate||recommendationGate.research(c)!=='excluded'));
+ const accessFor=(d,preview)=>publishedAccessPoints(preview,d.records,d.verificationContext);
  const preparedFor=(d,preview)=>currentPreparedPlaces(preview,originalPlaces(d,preview),d.preparedPlaces);
  const output=d=>{
   const preview=visiblePreview(d),preparedPlaces=d.approved?[]:preparedFor(d,preview);
@@ -224,7 +226,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    // lookup on replay/recovery; transient provider results remain in memory.
    if(typeof preparePlaceSearch==='function'&&recovered===undefined&&d.preview.routeReviewAvailable){
     const preview=visiblePreview(d);
-    const result=await prepareGeneratedPlaces(preview,originalPlaces(d,preview),{search:preparePlaceSearch,env,fetcher});
+    const result=await prepareGeneratedPlaces(preview,originalPlaces(d,preview),{search:preparePlaceSearch,env,fetcher,accessPoints:accessFor(d,preview)});
     d.preparedPlaces=result.stations;
    }
    drafts.set(input.requestId,d);publishAudit(d);return output(d);
@@ -376,7 +378,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   // consume route requests while one or more stations remain uncertain.
   async reviewPrepared(id){
    const d=get(id);recheck(d);
-   const {selection,missing}=preparedRouteSelection(api.template(id));
+   const {selection,missing}=preparedRouteSelection(api.template(id),accessFor(d,visiblePreview(d)));
    if(!selection)return {status:'places_need_review',missing,canApprove:false};
    return api.review(id,selection);
   },

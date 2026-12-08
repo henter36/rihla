@@ -71,8 +71,9 @@ function view(row,match){
 }
 function proposal(rows,evidence){
  const exact=rows.filter(row=>strongMatch(row,evidence));
- const best=exact.length===1?exact[0]:rows[0]??null;
- return {proposedPlace:best?view(best,exact.length===1?'matched':'uncertain'):null,alternatives:rows.filter(row=>row.placeId!==best?.placeId).map(row=>view(row,'uncertain'))};
+ const unique=exact.length===1,best=unique?exact[0]:rows[0]??null;
+ const match=unique?'matched':'uncertain';
+ return {proposedPlace:best?view(best,match):null,alternatives:rows.filter(row=>row.placeId!==best?.placeId).map(row=>view(row,'uncertain'))};
 }
 function originalView(evidence){
  if(!evidence)return null;
