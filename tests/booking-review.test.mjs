@@ -233,3 +233,17 @@ test('trusted provider and exact reference match an existing registered booking,
  assert.equal(f.b.listBookingInboxItems()[0].duplicateOf,undefined);
  assert.deepEqual(f.a.get('manual'),manual);
 });
+
+test('exact trusted booking facts across forwarding scopes do not produce another card or override an unlink',t=>{
+ const f=setup(t),account=f.a.issueBookingMailAlias(null,domain),specific=f.a.issueBookingMailAlias('a',domain);
+ const send=(deliveryId,address,channel,markup,issuerKey='synthetic')=>ingestBookingMail(f.db,{recipient:address,deliveryId,channel,issuerKey,html:'<script type="application/ld+json">'+JSON.stringify(markup)+'</script>'},{domain,key:Buffer.alloc(32,8),clock:()=>now,prepareAssociations:true});
+ assert.deepEqual(send('first',specific.address,'forward',hotel),{added:1,duplicate:false});
+ const item=f.a.listBookingInboxItems()[0],link=f.a.readBookingAssociation(item.id);
+ f.a.unlinkBookingAssociation({id:item.id,associationRevision:1,reviewToken:link.reviewToken,confirm:true});
+ assert.deepEqual(send('second',account.address,'gmail',hotel),{added:0,duplicate:true});
+ assert.equal(f.a.listBookingInboxItems()[0].association.state,'unlinked_by_traveler');
+ assert.deepEqual(send('changed',account.address,'forward',{...hotel,checkoutTime:'2027-01-18'}),{added:1,duplicate:false});
+ assert.deepEqual(send('cancelled',account.address,'outlook',{...hotel,reservationStatus:'ReservationCancelled'}),{added:1,duplicate:false});
+ assert.deepEqual(send('other-issuer',account.address,'forward',hotel,'different-provider'),{added:1,duplicate:false});
+ assert.equal(f.a.listBookingInboxItems().length,4);
+});

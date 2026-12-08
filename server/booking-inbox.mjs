@@ -61,6 +61,15 @@ function dedup(key,ownerId,tripId,envelope,candidate,deliveryKey,index){
  }
  return bookingFactIdentity(key,{ownerId,tripId,issuerKey:envelope.issuerKey,reference:candidate.reference,extracted:candidate.extracted,reservationState:candidate.reservationState}).exact;
 }
+// Check prior scoped fingerprints without migrating or exposing references.
+// A forwarding alias is not a new reservation identity. Do not overwrite
+// the existing card, binding, or explicit unlink. Changed facts/state are
+// separate review cards; absence of trusted issuer/reference is not equality.
+function sameFactsInOwner(existing,key,ownerId,trips,input,candidate,deliveryKey,index){
+ if(trips===null||!candidate?.reference||!bounded(input.issuerKey,200))return false;
+ const scopes=[null,...trips.map(t=>t.id)];
+ return scopes.some(scope=>Boolean(existing.get(ownerId,dedup(key,ownerId,scope,input,candidate,deliveryKey,index))));
+}
 function checkCapacity(db,ownerId,at){
  const recent=db.prepare('SELECT COUNT(*) AS n FROM owned_booking_mail_deliveries WHERE owner_id=? AND received_at>?').get(ownerId,at-DAY).n;
  if(recent>=100){throw fail('BOOKING_MAIL_RATE_LIMIT',429)}
@@ -132,7 +141,7 @@ export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now,canReta
   let added=0;
   for(const [index,candidate] of candidates.entries()){
    const fingerprint=dedup(key,ownerId,tripId,input,candidate,deliveryKey,index);
-   if(existing.get(ownerId,fingerprint)){continue}
+   if(existing.get(ownerId,fingerprint)||sameFactsInOwner(existing,key,ownerId,trips,input,candidate,deliveryKey,index)){continue}
    if(count+added>=500){throw fail('BOOKING_MAIL_INBOX_CAPACITY',409)}
    const id=randomUUID(),matched=matchRegistered(db,ownerId,preview(candidate,at,id),candidate,input.issuerKey,resolveBookingProvider);
    const item=associate(matched,trips,tripId);
