@@ -4,6 +4,7 @@ import {once} from 'node:events';
 import http from 'node:http';
 import {createOwnedSessionFixture} from '../server/owned-session-fixture.mjs';
 import generation from '../mobile/generation-form.cjs';
+import {assertCurrentResponse} from './contract-response-check.mjs';
 const before=Date.parse('2027-01-01T08:00:00Z'),date='2027-01-02';
 const activity=(id,title,start,end)=>({id,name:title,place:'fixture-'+id,status:'tentative_review_window',planningVisitMinutes:30,planningWindows:{[date]:{start,end}},sourceReview:{eligibleDates:[date],excludedDates:[],conflicts:[]},issues:[],fields:[]});
 async function setup(t){
@@ -32,6 +33,17 @@ test('shared database authenticated sessions: create, list, read, model and muta
  for(const suffix of ['/notes','/bookings','/proposals','/edit-preview','/active-replan','/active-approve','/proposals/guessed/approve','/proposals/guessed/route-approve'])await req(b,root+suffix,{},404);
  assert.equal((await req(a,root)).trip.revision,first.trip.revision);
  await req(a,'/usage',undefined,404);await req(a,'/places/preview',{},404);
+});
+test('traveler home loads its own trip summaries through the authenticated fixture',async t=>{
+ const {a,b,req}=await setup(t),{trip:first}=await req(a,'/trips',input,201),{trip:second}=await req(b,'/trips',input,201);
+ await req(null,'/me/trips',undefined,401);
+ const owner=await req(a,'/me/trips');
+ assertCurrentResponse('listTripSummaries',200,owner);
+ assert.deepEqual(owner.trips.map(x=>x.id),[first.id]);
+ const other=await req(b,'/me/trips',undefined,200,{'X-User-Id':a.id});
+ assertCurrentResponse('listTripSummaries',200,other);
+ assert.deepEqual(other.trips.map(x=>x.id),[second.id]);
+ await req(a,'/me/trips',{},404);
 });
 test('draft and proposal references cannot cross shared database account boundaries',async t=>{
  const {a,b,req}=await setup(t),{requestId}=await req(a,'/itineraries/request-id');
