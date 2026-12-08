@@ -1,7 +1,7 @@
 // #383: evaluate request-local route observations. The caller resolves
 // endpoints and obtains provider evidence; no network or itinerary mutation here.
 import {flightReturnTiming,groundReturnTiming} from './return-plan-timing.mjs';
-import {transitTimeline} from './research-transport.mjs';
+import {returnTransitTimeline} from './research-transport.mjs';
 const MIN=60000;
 const modes=['car','taxi','walk','transit'];
 const int=x=>Number.isSafeInteger(x)&&x>=0;
@@ -13,8 +13,7 @@ function valid(row,now){
 function transitEvidence(row,zone){
  if(!timestamp(row.departureTime))return null;
  try{
-  const date=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(row.departureTime));
-  const transit=transitTimeline(row.route,row.departureTime,{date,zone});
+  const transit=returnTransitTimeline(row.route,row.departureTime,zone);
   return {transit,durationMinutes:Math.ceil((transit.arrivalMs-Date.parse(row.departureTime))/MIN)};
  }catch{return null}
 }
