@@ -172,3 +172,11 @@ test('ci-usage: minutes as billed (each job rounded up), early stops counted', a
   assert.deepEqual(s.byWorkflow.A, {runs: 2, skipped: 1, minutes: 3});
   assert.deepEqual(s.total, {runs: 3, minutes: 6});
 });
+
+test('#370 parity: SonarCloud reliability rules taken from unicorn are installed and gate the check', () => {
+  for (const rule of ['unicorn/throw-new-error', 'unicorn/no-array-callback-reference']) assert.ok(GATE_RULES.has(rule), rule);
+  const config = read('scripts/sonarjs/eslint.config.mjs'), setup = read('scripts/sonarjs/setup.sh');
+  assert.match(config, /'unicorn\/throw-new-error': 'error', 'unicorn\/no-array-callback-reference': 'error'/);
+  assert.match(config, /plugins: \{sonarjs, unicorn\}/);
+  assert.match(setup, /eslint-plugin-unicorn@60/);
+});

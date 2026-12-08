@@ -7,7 +7,7 @@ set -euo pipefail
 dir="$1"; ws="$2"
 mkdir -p "$dir"
 npm --prefix "$dir" install --ignore-scripts --no-save --no-audit --no-fund \
-  eslint@9 eslint-plugin-sonarjs@3 typescript@5 @typescript-eslint/parser@8 >/dev/null
+  eslint@9 eslint-plugin-sonarjs@3 eslint-plugin-unicorn@60 typescript@5 @typescript-eslint/parser@8 >/dev/null
 # Type-aware parsing (allowJs) so SonarJS rules that need types run too,
 # e.g. S6959 reduce-initial-value, which failed SonarCloud on #103.
 cat > "$dir/tsconfig.json" <<CFG
