@@ -64,7 +64,7 @@ export default function RunningLate({template,day,locality,api,now,onDone,onCanc
   if(!form)return;
   let live=true;
   setPreparing(true);
-  lm.prepareLate(template,form,locality,api.search,known.current).then(p=>{
+  lm.prepareLate(template,form,locality,api.search,known.current,day).then(p=>{
    if(!live)return;
    known.current=p.known;
    const at=new Date(now()).toISOString();
@@ -120,7 +120,7 @@ export default function RunningLate({template,day,locality,api,now,onDone,onCanc
   <View style={s.gap}><SectionHeader title="أين أنتم الآن؟"/>
    {current&&open!=='$current'?<View style={s.line}><Txt style={{flex:1,color:c.primary}}>✓ {current}</Txt><Button variant="quiet" title="غيّر" onPress={()=>setOpen('$current')}/></View>
     :<StopSearch label="" locality={locality} search={api.search} onPick={pickCurrent}/>}
-   {assumed&&open!=='$current'&&<Txt style={s.caption}>افترضنا أنكم هنا حسب آخر ما أنهيتموه. إن لم يكن كذلك غيّره أو استخدم موقع الجهاز.</Txt>}
+   {assumed&&open!=='$current'&&<Txt style={s.caption}>افترضنا أنكم هنا: في آخر ما أنهيتموه، أو في مبيت اليوم إن لم تنهوا شيئًا. إن لم يكن كذلك غيّره أو استخدم موقع الجهاز.</Txt>}
    <LocationCapture purpose="active" fixture={fixture} Button={Button} disabled={busy} onCapture={useFix} onInvalidate={dropFix}/>
    <Txt style={s.caption}>{lm.CURRENT_NOTE}</Txt>
   </View>
