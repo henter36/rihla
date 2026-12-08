@@ -17,7 +17,7 @@ export function supportedPlaceLanguage(raw){
 }
 export function preparedPlaceLanguage(registry,sourceRef){
  if(!registry)return 'ar';
- const languages=[...new Set((registry.languages??[]).map(supportedPlaceLanguage).filter(Boolean))];
+ const languages=[...new Set((registry.languages??[]).map(value=>supportedPlaceLanguage(value)).filter(Boolean))];
  if(sourceRef){
   try{
    const u=new URL(sourceRef);
