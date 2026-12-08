@@ -4,7 +4,16 @@ import {createHash} from 'node:crypto';
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
 const text=(x,n)=>typeof x==='string'&&x.trim().length>0&&x.length<=n&&!/[<>\x00-\x1f\x7f]/.test(x);
-const token=body=>createHash('sha256').update(body).digest('hex');
+// Preserve historical tokens for old cards; bind new evidence to the exact
+// reviewed body without copying it into the legacy inbox fingerprint.
+function token(row){
+ const body=row.place_body===null?row.body:JSON.stringify(['booking-review-place-v1',row.body,row.place_body]);
+ return createHash('sha256').update(body).digest('hex');
+}
+function reviewedItem(row){
+ const item=JSON.parse(row.body);
+ return row.place_body===null?item:{...item,placeEvidence:JSON.parse(row.place_body)};
+}
 function eligible(item){
  const e=item?.extracted;
  if(item?.status!=='pending_link'||!e||item.reportedState==='reported_cancelled'||!['flight','lodging'].includes(e.kind)){return false}
@@ -18,7 +27,7 @@ function fits(e,trip){
 }
 function read(db,ownerId,id){
  if(!text(id,128)){throw fail('BOOKING_REVIEW_INPUT_INVALID',400)}
- const row=db.prepare('SELECT id,trip_id,body FROM owned_booking_inbox WHERE owner_id=? AND id=?').get(ownerId,id);
+ const row=db.prepare('SELECT i.id,i.trip_id,i.body,p.body AS place_body FROM owned_booking_inbox i LEFT JOIN owned_booking_place_evidence p ON p.owner_id=i.owner_id AND p.booking_item_id=i.id WHERE i.owner_id=? AND i.id=?').get(ownerId,id);
  if(!row){throw fail('BOOKING_REVIEW_NOT_FOUND',404)}
  return row;
 }
@@ -35,14 +44,14 @@ export function bookingReviewAccess(db,ownerId,{clock=Date.now}={}){
   readBookingReview(id){
    const row=read(db,ownerId,id),item=JSON.parse(row.body);
    if(!eligible(item)){throw fail('BOOKING_REVIEW_NOT_ELIGIBLE',409)}
-   return {item,reviewToken:token(row.body),boundTripId:row.trip_id};
+   return {item:reviewedItem(row),reviewToken:token(row),boundTripId:row.trip_id};
   },
   confirmBookingReview(input){
    if(!validated(input)){throw fail('BOOKING_REVIEW_INPUT_INVALID',400)}
    db.exec('BEGIN IMMEDIATE');
    try{
     const row=read(db,ownerId,input.id),item=JSON.parse(row.body);
-    if(token(row.body)!==input.reviewToken||!eligible(item)){throw fail('BOOKING_REVIEW_STALE',409)}
+    if(token(row)!==input.reviewToken||!eligible(item)){throw fail('BOOKING_REVIEW_STALE',409)}
     if(row.trip_id!==null&&row.trip_id!==input.tripId){throw fail('BOOKING_REVIEW_TRIP_CONFLICT',409)}
     const trip=tripRow(db,ownerId,input.tripId);
     if(trip.revision!==input.baseRevision||!fits(item.extracted,JSON.parse(trip.body).trip)){throw fail('BOOKING_REVIEW_TRIP_CONFLICT',409)}
@@ -51,7 +60,7 @@ export function bookingReviewAccess(db,ownerId,{clock=Date.now}={}){
     const next={...item,status:'linked',tripSuggestion:null,review:{state:'user_confirmed',tripId:input.tripId,reviewedAt:new Date(now).toISOString()}};
     const changed=db.prepare('UPDATE owned_booking_inbox SET trip_id=?,body=? WHERE owner_id=? AND id=? AND body=?').run(input.tripId,JSON.stringify(next),ownerId,row.id,row.body);
     if(changed.changes!==1){throw fail('BOOKING_REVIEW_STALE',409)}
-    db.exec('COMMIT');return next;
+    db.exec('COMMIT');return row.place_body===null?next:{...next,placeEvidence:JSON.parse(row.place_body)};
    }catch(e){db.exec('ROLLBACK');throw e}
   }
  });

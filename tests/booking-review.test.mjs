@@ -71,3 +71,20 @@ test('model extracted dates need explicit review, and out-of-trip reservations f
  const outside=f.receive({checkinTime:'2027-02-15',checkoutTime:'2027-02-17'});
  assert.throws(()=>f.a.confirmBookingReview(confirm(f.a.readBookingReview(outside.id))),{status:409});
 });
+
+test('new original venue evidence invalidates an earlier booking review without altering the itinerary',t=>{
+ const f=setup(t),item=f.receive(),before=f.a.get('a'),old=f.a.readBookingReview(item.id);
+ const evidence=[{role:'lodging',name:'Hotel Sol',iataCode:null,address:{streetAddress:'10 Example Street',postalCode:'12345',city:'Madrid',region:null,country:'ES'},point:{latitude:40,longitude:-3},source:'reservation_markup',sourceRef:item.sourceRef,retention:'allowed',reviewRequired:true}];
+ f.a.stageBookingPlaceEvidence(item.id,old.reviewToken,evidence);
+ assert.throws(()=>f.b.readBookingPlaceEvidence(item.id),{status:404});
+ assert.throws(()=>f.a.confirmBookingReview(confirm(old)),{code:'BOOKING_REVIEW_STALE'});
+ const fresh=f.a.readBookingReview(item.id);
+ assert.notEqual(fresh.reviewToken,old.reviewToken);
+ assert.deepEqual(fresh.item.placeEvidence,evidence);
+ const result=f.a.confirmBookingReview(confirm(fresh));
+ assert.deepEqual(result.placeEvidence,evidence);
+ assert.equal(result.review.state,'user_confirmed');
+ assert.deepEqual(f.a.get('a'),before);
+ assert.equal(f.a.listBookingInboxItems()[0].placeEvidence,undefined);
+ assert.throws(()=>f.a.stageBookingPlaceEvidence(item.id,fresh.reviewToken,evidence),{code:'BOOKING_PLACE_EVIDENCE_STALE'});
+});
