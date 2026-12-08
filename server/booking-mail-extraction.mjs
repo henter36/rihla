@@ -89,20 +89,30 @@ function lodging(r){
  if(!title||!location||!start||!end||end.date<=start.date){return null}
  return {kind:'lodging',title,...location,startDate:start.date,endDate:end.date,startTime:start.minute,endTime:end.minute,from:null,to:null,travelers:party(r.numAdults)&&Number.isSafeInteger(r.numChildren)&&r.numChildren>=0?party(r.numAdults+r.numChildren):null};
 }
-function flight(r){
+// Explicit offset establishes an instant, not an IANA zone. Preserve the
+// original local date/minute separately; the zone needs independent evidence.
+function segment(f,departure,arrival,from,to){
+ const departureAt=departure.instant===null?null:new Date(departure.instant).toISOString();
+ const arrivalAt=arrival.instant===null?null:new Date(arrival.instant).toISOString();
+ const value={id:'segment-1',departureAirport:from,arrivalAirport:to,departureAt,arrivalAt,departureZone:null,departureLocalDate:departure.date,departureLocalMinute:departure.minute,terminal:clean(f.departureTerminal,80),source:'structured_markup'};
+ const unverifiedFields=Object.keys(value).filter(k=>value[k]===null);
+ return {...value,unverifiedFields};
+}
+function flight(r,includeFlightSegments){
  const f=r.reservationFor;
  if(!schemaType(f?.['@type'],'Flight')){return null}
  const departure=dateTime(f.departureTime),arrival=dateTime(f.arrivalTime),from=code(f.departureAirport?.iataCode),to=code(f.arrivalAirport?.iataCode),location=locality(f.arrivalAirport);
  if(!departure||!arrival||!from||!to||!location){return null}
  // Cross-zone chronology cannot be inferred from wall-clock times.
  if(departure.instant!==null&&arrival.instant!==null&&arrival.instant<=departure.instant){return null}
- return {kind:'flight',title:from+' → '+to,...location,startDate:arrival.date,endDate:null,startTime:arrival.minute,endTime:null,from,to,travelers:party(r.numPassengers)};
+ return {kind:'flight',title:from+' → '+to,...location,startDate:arrival.date,endDate:null,startTime:arrival.minute,endTime:null,from,to,travelers:party(r.numPassengers),...(includeFlightSegments===true?{flightSegments:[segment(f,departure,arrival,from,to)]}:{})};
 }
-export function extractStructuredBookingMail(html){
+// Keep durable inbox fingerprints unchanged until the segment migration is ready.
+export function extractStructuredBookingMail(html,{includeFlightSegments=false}={}){
  if(typeof html!=='string'||Buffer.byteLength(html)>MAX_HTML){return []}
  const output=[];
  for(const r of structuredScripts(html)){
-  const value=schemaType(r['@type'],'FlightReservation')?flight(r):lodging(r);
+  const value=schemaType(r['@type'],'FlightReservation')?flight(r,includeFlightSegments):lodging(r);
   if(!value){continue}
   // Reference is internal matching evidence only. Do not expose it on the
   // inbox card, and never copy passenger names or arbitrary markup.
