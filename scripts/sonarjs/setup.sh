@@ -14,6 +14,9 @@ cat > "$dir/tsconfig.json" <<CFG
 {"compilerOptions":{"allowJs":true,"checkJs":false,"noEmit":true,"module":"nodenext","moduleResolution":"nodenext","target":"es2022","skipLibCheck":true,"types":[]},"include":["$ws/**/*.mjs","$ws/**/*.cjs","$ws/**/*.js"],"exclude":["$ws/**/node_modules/**","$ws/core/dist/**"]}
 CFG
 cp "$(dirname "$0")/eslint.config.mjs" "$dir/eslint.config.mjs"
+cp "$(dirname "$0")/rihla-rules.mjs" "$dir/rihla-rules.mjs"
+# The advisory S2259 rule must still find the #394/#402 shapes; a regression warns, never blocks.
+node "$(dirname "$0")/check-rihla-rules.mjs" "$dir" >&2 || echo "::warning::advisory S2259 rule self-check failed" >&2
 cli="$dir/node_modules/eslint/bin/eslint.js"
 [[ -f "$cli" ]] || { echo "::error::ESLint CLI missing after install: $cli" >&2; exit 1; }
 echo "$cli"
