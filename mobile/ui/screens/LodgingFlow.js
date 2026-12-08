@@ -4,6 +4,7 @@ import React,{useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
 import {Banner,Button,Card,SectionHeader,Txt} from '../components';
 import {StopSearch} from '../PlaceSearch';
+import {TimePicker} from '../Pickers';
 import {FlowActions,FlowHeader,flow} from '../FlowParts';
 const lm=require('../lodging-model.cjs');
 const {color:c,size}=require('../tokens.cjs');
@@ -18,10 +19,8 @@ function Stay({view,stay,index,locality,search,onChange,onPick,onSplit,onMerge})
   <TextInput accessibilityLabel={`اسم مكان المبيت، ${view.title}`} placeholder="اسم الفندق أو السكن" placeholderTextColor={c.muted} value={stay.name} onChangeText={v=>set('name',v)} style={s.input}/>
   {!finding&&<Button variant="outline" title="ابحث عن المكان" accessibilityHint="يبحث بالاسم والمدينة ويملأ الاسم من النتيجة التي تختارها" onPress={()=>setFinding(true)}/>}
   {finding&&<StopSearch label={stay.name} locality={locality} search={search} onPick={(_,name)=>{onPick(index,name);setFinding(false)}}/>}
-  <View style={s.row}>
-   <View style={s.time}><Txt style={s.caption}>الدخول (اختياري)</Txt><TextInput accessibilityLabel={`وقت الدخول، ${view.title} (اختياري)`} placeholder="15:00" placeholderTextColor={c.muted} value={stay.checkInTime} onChangeText={v=>set('checkInTime',v)} style={s.input} keyboardType="numbers-and-punctuation"/></View>
-   <View style={s.time}><Txt style={s.caption}>الخروج (اختياري)</Txt><TextInput accessibilityLabel={`وقت الخروج، ${view.title} (اختياري)`} placeholder="11:00" placeholderTextColor={c.muted} value={stay.checkOutTime} onChangeText={v=>set('checkOutTime',v)} style={s.input} keyboardType="numbers-and-punctuation"/></View>
-  </View>
+  <TimePicker label={`وقت الدخول، ${view.title} (اختياري)`} value={stay.checkInTime} onChange={v=>set('checkInTime',v)} optional fallbackHour={15}/>
+  <TimePicker label={`وقت الخروج، ${view.title} (اختياري)`} value={stay.checkOutTime} onChange={v=>set('checkOutTime',v)} optional fallbackHour={11}/>
   <Txt style={s.caption}>الوقتان اختياريان؛ يُحجز لكل منهما ربع ساعة في البرنامج.</Txt>
   {view.splits.length>0&&<>
    <Txt style={s.muted}>غيّر السكن ابتداءً من ليلة:</Txt>
