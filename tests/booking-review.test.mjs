@@ -247,4 +247,15 @@ test('return booking association reads only retained airport evidence on owner t
  assert.equal(f.a.save({...before,revision:3},2),true);
  assert.equal(f.a.listBookingInboxItems().find(x=>x.id===denied.id).association.state,'unmatched');
  assert.equal(f.a.listBookingInboxItems().find(x=>x.id===item.id).association.candidates[0].baseRevision,3);
+ const deniedReview=f.a.readBookingReview(denied.id);
+ assert.throws(()=>f.a.confirmBookingReview({...confirm(deniedReview,'a'),baseRevision:3}),{code:'BOOKING_REVIEW_TRIP_CONFLICT'});
+ const validReview=f.a.readBookingReview(item.id);
+ assert.throws(()=>f.a.confirmBookingReview({...confirm(validReview,'a'),baseRevision:2}),{code:'BOOKING_REVIEW_TRIP_CONFLICT'});
+ assert.throws(()=>f.b.confirmBookingReview({...confirm(validReview,'a'),baseRevision:3}),{code:'BOOKING_REVIEW_NOT_FOUND'});
+ const approved=f.a.confirmBookingReview({...confirm(validReview,'a'),baseRevision:3});
+ assert.equal(approved.review.state,'user_confirmed');
+ assert.equal(approved.review.tripId,'a');
+ assert.equal(approved.extracted.startDate,'2027-01-19');
+ assert.equal(approved.extracted.flightSegments[0].departureLocalDate,'2027-01-18');
+ assert.deepEqual(f.a.get('a'),{...before,revision:3});
 });
