@@ -186,3 +186,29 @@ test('ambiguous owner trips remain candidates; unlink is explicit, durable and i
  assert.equal(f.a.listBookingInboxItems()[0].association.state,'unlinked_by_traveler');
  assert.equal(f.a.listBookingInboxItems()[0].tripSuggestion,null);
 });
+
+test('an opted-in unmatched booking is reconsidered after trip creation or revision, but never after explicit unlink',t=>{
+ const f=setup(t),alias=f.a.issueBookingMailAlias(null,domain);
+ const later={...hotel,checkinTime:'2027-02-15',checkoutTime:'2027-02-17'};
+ ingestBookingMail(f.db,{recipient:alias.address,deliveryId:'later-booking',channel:'forward',issuerKey:'synthetic',html:'<script type="application/ld+json">'+JSON.stringify(later)+'</script>'},{domain,key:Buffer.alloc(32,8),clock:()=>now,prepareAssociations:true});
+ const initial=f.a.listBookingInboxItems()[0];
+ assert.equal(initial.association.state,'unmatched');
+ const old=f.a.readBookingReview(initial.id);
+ const next={...trip('later'),days:trip('later').days.map((d,i)=>({...d,date:'2027-02-'+String(15+i)}))};
+ f.b.create({...next,id:'other-later'});
+ assert.equal(f.a.listBookingInboxItems()[0].association.state,'unmatched');
+ f.a.create(next);
+ const linked=f.a.listBookingInboxItems()[0];
+ assert.equal(linked.association.state,'auto_linked_needs_review');
+ assert.deepEqual(linked.association.candidates,[{tripId:'later',baseRevision:1,reason:'lodging_overlap'}]);
+ assert.equal(linked.association.associationRevision,2);
+ assert.throws(()=>f.a.confirmBookingReview(confirm(old,'later')),{code:'BOOKING_REVIEW_STALE'});
+ assert.equal(f.a.save({...next,revision:2},1),true);
+ const fresh=f.a.readBookingAssociation(initial.id);
+ assert.equal(fresh.item.association.candidates[0].baseRevision,2);
+ assert.equal(fresh.item.association.associationRevision,3);
+ f.a.unlinkBookingAssociation({id:initial.id,reviewToken:fresh.reviewToken,associationRevision:3,confirm:true});
+ f.a.create({...next,id:'second-later'});
+ assert.equal(f.a.listBookingInboxItems()[0].association.state,'unlinked_by_traveler');
+ assert.equal(f.a.listBookingInboxItems()[0].association.associationRevision,4);
+});

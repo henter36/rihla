@@ -80,6 +80,22 @@ function ownerTrips(db,ownerId,enabled){
  if(enabled!==true)return null;
  return db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? ORDER BY id').all(ownerId).map(row=>({...JSON.parse(row.body).trip,id:row.id,revision:row.revision}));
 }
+// Called only in the existing trip-write transaction. Recalculate only
+// records already opted in; never revive a traveler-unlinked association.
+export function refreshBookingAssociations(db,ownerId){
+ const rows=db.prepare("SELECT id,trip_id,body FROM owned_booking_inbox WHERE owner_id=? AND json_extract(body,'$.status')='pending_link' AND json_extract(body,'$.association.state') IN ('auto_linked_needs_review','ambiguous_needs_review','unmatched') ORDER BY id").all(ownerId);
+ if(!rows.length)return;
+ const trips=ownerTrips(db,ownerId,true);
+ const update=db.prepare('UPDATE owned_booking_inbox SET body=? WHERE owner_id=? AND id=? AND body=?');
+ for(const row of rows){
+  const item=JSON.parse(row.body),prior=item.association;
+  const proposal=proposeBookingAssociation(item,{trips,boundTripId:row.trip_id});
+  const unchanged={...proposal,associationRevision:prior.associationRevision};
+  if(JSON.stringify(unchanged)===JSON.stringify(prior))continue;
+  const association={...proposal,associationRevision:prior.associationRevision+1};
+  if(update.run(JSON.stringify({...item,association}),ownerId,row.id,row.body).changes!==1)throw fail('BOOKING_ASSOCIATION_STALE',409);
+ }
+}
 function associate(item,trips,tripId){
  if(trips===null||item.status!=='pending_link')return item;
  const association=proposeBookingAssociation(item,{trips,boundTripId:tripId});
