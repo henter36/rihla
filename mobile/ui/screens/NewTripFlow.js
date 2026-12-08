@@ -3,6 +3,8 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
 import {Banner,Button,Card,SectionHeader,Txt} from '../components';
+import {DatePicker,TimePicker} from '../Pickers';
+const pm=require('../picker-model.cjs');
 import {Radio} from '../PlaceSearch';
 import {RouteStep} from './EditFlow';
 const nt=require('../new-trip-model.cjs');
@@ -55,7 +57,7 @@ function FixedAppointments({form,onChange}){
    <Field label="المكان" value={draft.place} onChange={v=>set('place',v)} placeholder="اسم المكان أو العنوان العام"/>
    <Txt weight="semibold">اليوم</Txt>
    <Radio label="يوم الموعد" options={fm.dayOptions(form)} value={draft.date} onChange={v=>set('date',v)}/>
-   <Field label="الوقت" value={draft.start} onChange={v=>set('start',v)} placeholder="16:30"/>
+   <TimePicker label="الوقت" value={draft.start} onChange={v=>set('start',v)}/>
    <Txt weight="semibold">المدة</Txt>
    <Radio label="مدة الموعد" options={fm.DURATIONS} value={draft.duration} onChange={v=>set('duration',v)}/>
    {error!==''&&<Banner tone="danger" text={error}/>}
@@ -74,7 +76,8 @@ function Basics({form,onChange}){
   <Field label="إلى أين؟" value={form.destination} onChange={v=>set('destination',v)} placeholder="مثال: إسطنبول"/>
   {!auto&&form.destination.trim()!==''&&<><Txt style={s.caption}>في أي بلد؟ نحتاجه لتوقيت الوجهة.</Txt>
    <Radio label="البلد" options={nt.ZONES} value={form.zone} onChange={v=>set('zone',v)}/></>}
-  <Field label="تاريخ البداية" value={form.startDate} onChange={v=>set('startDate',v)} placeholder="2026-12-20" hint={`تنتهي في ${nt.endDate(form)||'—'}`}/>
+  <DatePicker label="تاريخ البداية" value={form.startDate} onChange={v=>set('startDate',v)} min={pm.localToday()}/>
+  <Txt style={s.caption}>{`تنتهي في ${nt.endDate(form)||'—'}`}</Txt>
   <Txt weight="semibold">كم يومًا؟</Txt>
   <Radio label="عدد الأيام" options={Array.from({length:nt.MAX_DAYS},(_,i)=>({value:i+1,label:String(i+1)}))} value={form.days} onChange={v=>set('days',v)}/>
   <Field label="أين ستقيم؟" value={form.basePlace} onChange={v=>set('basePlace',v)} placeholder="اسم الفندق أو الحي" hint="يبدأ منه كل يوم وينتهي إليه. لا يُرسل لمحرك البحث."/>

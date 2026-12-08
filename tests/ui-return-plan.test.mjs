@@ -27,7 +27,7 @@ test('ready estimate: leave time and airport arrival in local time; a flight aft
 test('missing departure is asked for, never guessed; ground return has no airport', () => {
   const needs = rp.view(ex('return-plan-needs-departure'), '2027-01-04');
   assert.equal(needs.ask, 'departure');
-  assert.match(needs.text, /اكتبه كما في تذكرتك؛ لا نخمنه/);
+  assert.match(needs.text, /حدده كما في تذكرتك؛ لا نخمنه/);
   const ground = rp.view(ex('return-plan-ground'), '2027-01-04');
   assert.equal(ground.text, 'اخرج من الفندق الأخير الساعة 10:00.');
   assert.equal(ground.flight, null);
@@ -40,7 +40,7 @@ test('a typed ticket time becomes RFC3339 in the departure zone, daylight saving
   assert.equal(rp.zonedIso('2027-01-15', '09:30', 'Europe/Madrid'), '2027-01-15T09:30:00+01:00');
   assert.equal(rp.zonedIso('2027-01-15', '23:10', 'America/New_York'), '2027-01-15T23:10:00-05:00');
   assert.match(rp.manualDeparture({airport: 'IS', date: '2027-01-05', time: '02:00'}, 'Europe/Istanbul').error, /ثلاثة أحرف/);
-  assert.match(rp.manualDeparture({airport: 'IST', date: '2027-01-05', time: '25:00'}, 'Europe/Istanbul').error, /02:30/);
+  assert.match(rp.manualDeparture({airport: 'IST', date: '2027-01-05', time: '25:00'}, 'Europe/Istanbul').error, /اختر وقت الإقلاع/);
   assert.match(rp.manualDeparture({airport: 'IST', date: '', time: '02:00'}, 'Europe/Istanbul').error, /يوم الإقلاع/);
   const body = rp.request(model, {manualDeparture: rp.manualDeparture({airport: 'IST', date: '2027-01-05', time: '02:00'}, 'Europe/Istanbul').value});
   assertSchema('ReturnPlanPreviewRequest', body);

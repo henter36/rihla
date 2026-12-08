@@ -3,6 +3,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {ScrollView,TextInput,View} from 'react-native';
 import {Banner,Button,Card,Txt} from '../components';
+import {TimePicker} from '../Pickers';
 import {Radio} from '../PlaceSearch';
 import {FlowHeader,flow as s} from '../FlowParts';
 import LocationCapture from '../../LocationCapture';
@@ -24,7 +25,7 @@ function Departure({days,zone,busy,onSubmit}){
   <Input label="مطار الإقلاع" value={form.airport} onChange={v=>set('airport',v)} placeholder="IST"/>
   <Txt weight="semibold">يوم الإقلاع</Txt>
   <Radio label="يوم الإقلاع" options={days} value={form.date} onChange={v=>set('date',v)}/>
-  <Input label="وقت الإقلاع" value={form.time} onChange={v=>set('time',v)} placeholder="02:30"/>
+  <TimePicker label="وقت الإقلاع" value={form.time} onChange={v=>set('time',v)} fallbackHour={12}/>
   {error!==''&&<Banner tone="danger" text={error}/>}
   <Txt style={s.caption}>كما في تذكرتك وبتوقيت مدينة الإقلاع. نستخدمه لهذا الاقتراح فقط، وليس تأكيدًا من الناقل.</Txt>
   <Button title="احسب وقت الخروج" disabled={busy} onPress={submit}/>
