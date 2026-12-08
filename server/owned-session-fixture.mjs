@@ -9,6 +9,7 @@ import {join} from 'node:path';
 import {openOwnedStore} from './owned-store.mjs';
 import {openSessions} from './account-sessions.mjs';
 import {createServer} from './index.mjs';
+import {fixtureFetch} from './device-fixture.mjs';
 import {generationJobPath,handleGenerationJobHttp} from './generation-job-http.mjs';
 import {createItineraryGeneration} from './itinerary-generation.mjs';
 import {generationWorkerStore} from './generation-worker-auth.mjs';
@@ -24,9 +25,18 @@ import {createBookingRequestService} from './booking-request-service.mjs';
 import {bookingRequestPath,handleBookingRequestHttp} from './booking-request-http.mjs';
 import {createSyntheticMailIntake} from './booking-mail-intake.mjs';
 
-function reply(res,status,error){
+function jsonReply(res,status,body){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
- res.end(JSON.stringify(error?{error}:{status:'revoked'}));
+ res.end(JSON.stringify(body));
+}
+function reply(res,status,error){
+ return jsonReply(res,status,error?{error}:{status:'revoked'});
+}
+const fixtureTokenPrefix='rihla-fixture-';
+function fixtureSessionToken(req){
+ const auth=req.headers.authorization;
+ if(typeof auth!=='string'||!/^Bearer rihla-fixture-[0-9a-f]{64}$/.test(auth)||req.headersDistinct.authorization?.length!==1)return null;
+ return auth.slice(7+fixtureTokenPrefix.length);
 }
 function configuredBookingService(booking,scope,store,id,clock){
  if(!booking){return null}
@@ -57,7 +67,19 @@ function configuredGenerationSchedule(config,accounts,sessions,clock,researcher,
  });
  return startGenerationQueueSchedule({...config,dispatches});
 }
-export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null,generationSchedule=null,generationRecovery=null}={}){
+function fixtureProviderConfig(syntheticMaps){
+ if(typeof syntheticMaps!=='boolean')throw new Error('FIXTURE_MAP_MODE_INVALID');
+ if(syntheticMaps)return {env:Object.freeze({GOOGLE_MAPS_API_KEY:'synthetic-not-a-provider-key'}),fetcher:fixtureFetch};
+ return {env:Object.freeze({}),fetcher:async()=>{throw new Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}};
+}
+function fixtureRouteAllowed(req,path,raw,syntheticMaps){
+ if(/^\/(?:trips|itineraries)(?:\/|$)/.test(path))return true;
+ if(path==='/me/preferences'&&['GET','PUT'].includes(req.method))return true;
+ if(path==='/me/trips'&&req.method==='GET')return true;
+ return syntheticMaps&&req.method==='POST'&&['/places/preview','/routes/preview'].includes(raw);
+}
+export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null,generationSchedule=null,generationRecovery=null,syntheticMaps=false}={}){
+ const providerConfig=fixtureProviderConfig(syntheticMaps);
  validateFixtureRecovery(generationRecovery,generationSchedule,generationResearcher);
  if(generationSchedule!==null&&generationRecovery===null&&typeof generationResearcher!=='function'){throw new Error('FIXTURE_GENERATION_RESEARCHER_REQUIRED')}
  const root=mkdtempSync(join(tmpdir(),'rihla-owned-session-')),accounts=new Map();
@@ -87,13 +109,12 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     // An internal credential is distinct from every user session.
     const internalToken=randomBytes(32).toString('hex');
     const scope=createSessionScope({resolve:sessions.resolve,ownerId:id});
-    const inner=createServer({store:scope.guardStore(store),requestAuthorized:scope.authorized,durableGenerationDrafts:generationSchedule!==null,token:internalToken,env:Object.freeze({}),planningClock,
-     ...(generationResearcher?{generationResearcher}:{}),
-     fetcher:async()=>{throw Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
+    const inner=createServer({store:scope.guardStore(store),requestAuthorized:scope.authorized,durableGenerationDrafts:generationSchedule!==null,token:internalToken,...providerConfig,planningClock,
+     ...(generationResearcher?{generationResearcher}:{})});
     const listener=inner.listeners('request')[0];
     if(typeof listener!=='function')throw Error('OWNED_SESSION_HANDLER_MISSING');
     const bookingService=configuredBookingService(booking,scope,store,id,privacyClock);
-    accounts.set(id,{store,internalToken,listener,scope,bookingService});credentials.push({id,...credential});
+    accounts.set(id,{store,internalToken,listener,scope,bookingService});credentials.push({id,...credential,token:fixtureTokenPrefix+credential.token});
    }catch(e){store.close();throw e}
   }
   const key=randomBytes(32),journalPath=join(root,'erasure-journal.sqlite');
@@ -114,9 +135,11 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
    try{
     if(closed)return reply(res,503,'FIXTURE_CLOSED');
     if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress))return reply(res,403,'LOOPBACK_REQUIRED');
-    const auth=req.headers.authorization;
-    if(typeof auth!=='string'||!/^Bearer [0-9a-f]{64}$/.test(auth)||req.headersDistinct.authorization?.length!==1)return reply(res,401,'UNAUTHORIZED');
-    const token=auth.slice(7),principal=sessions.resolve(token),account=accounts.get(principal?.id);
+    // Health is public only on this loopback fixture; no account facts or keys.
+    if(req.method==='GET'&&req.url==='/health')return jsonReply(res,200,{status:'ok',mode:'synthetic-owned-session-fixture',fixture:true,openaiConfigured:false,mapsConfigured:false,providerResponses:'synthetic'});
+    const token=fixtureSessionToken(req);
+    if(token===null)return reply(res,401,'UNAUTHORIZED');
+    const principal=sessions.resolve(token),account=accounts.get(principal?.id);
     if(!account)return reply(res,401,'UNAUTHORIZED');
     const raw=String(req.url??'');
     if(!raw.startsWith('/')||raw.startsWith('//'))return reply(res,404,'NOT_FOUND');
@@ -134,11 +157,9 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
      return account.scope.run(token,()=>handleGenerationJobHttp(req,res,{path,scope:account.scope,store:account.scope.guardStore(account.store),isRunning:account.generationDispatch.isRunning,isRecoveryQueued:account.generationDispatch.isRecoveryQueued}));
     }
     if(bookingRequestPath(path)){return account.scope.run(token,()=>handleBookingRequestHttp(req,res,account.scope,account.bookingService))}
-    const preferences=path==='/me/preferences'&&['GET','PUT'].includes(req.method);
     const privacy=req.method==='GET'&&(path==='/me/privacy'||privacyExportId(path)!==null)||req.method==='POST'&&(path==='/me/privacy/requests'||privacyCancelId(path)!==null);
     if(privacy){return account.scope.run(token,()=>handleFixturePrivacy(req,res,account.scope,account.store))}
-    const travelerSummaries=path==='/me/trips'&&req.method==='GET';
-    if(!preferences&&!travelerSummaries&&!/^\/(?:trips|itineraries)(?:\/|$)/.test(path)){return reply(res,404,'NOT_FOUND')}
+    if(!fixtureRouteAllowed(req,path,raw,syntheticMaps)){return reply(res,404,'NOT_FOUND')}
     // Route only by authenticated session. No client-supplied owner ID
     // is used. The downstream legacy adapter sees its private credential.
     req.headers.authorization='Bearer '+account.internalToken;
