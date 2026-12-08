@@ -2802,7 +2802,7 @@
     {
       "id": "ci.sonar-local-on-every-pr",
       "area": "التطوير والفحص الآلي",
-      "rule": "قواعد SonarJS نفسها التي يشغّلها تقرير الفرع تعمل في verify على كل push إلى PR، بإعداد واحد مشترك، على الفرع مدموجًا فوق main. يشمل S7727 (unicorn/no-array-callback-reference) كاملة، وS7723 جزئيًا عبر unicorn/throw-new-error (Error وحده)، بعد أن فاتتا الفحص المحلي على #370.",
+      "rule": "قواعد SonarJS نفسها التي يشغّلها تقرير الفرع تعمل في verify على كل push إلى PR، بإعداد واحد مشترك، على الفرع مدموجًا فوق main. يشمل قاعدتي الموثوقية اللتين يأخذهما SonarCloud من unicorn: S7723 (unicorn/new-for-builtins) وS7727 (unicorn/no-array-callback-reference)، بعد أن فاتتا الفحص المحلي على #370.",
       "value": "verify على كل PR",
       "decision": {
         "by": "owner",
@@ -2820,10 +2820,9 @@
         },
         {
           "file": "scripts/sonar-local.mjs",
-          "contains": "'unicorn/throw-new-error', 'unicorn/no-array-callback-reference']);"
+          "contains": "'unicorn/new-for-builtins', 'unicorn/no-array-callback-reference']);"
         }
-      ],
-      "gap": "S7723 في SonarCloud هي unicorn/new-for-builtins (كل المنشئات المدمجة)، والفحص المحلي يغطي Error فقط؛ التوسعة بعد اختبار Date()/Map()/Error() في #90."
+      ]
     },
     {
       "id": "ci.sonar-no-false-success",
