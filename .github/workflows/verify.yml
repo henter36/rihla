@@ -75,6 +75,8 @@ jobs:
           cli="$(bash scripts/sonarjs/setup.sh "$RUNNER_TEMP/sonarjs" "$GITHUB_WORKSPACE")"
           SONAR_ESLINT_JS="$cli" SONAR_ESLINT_CONFIG="$RUNNER_TEMP/sonarjs/eslint.config.mjs" \
             node scripts/sonar-local.mjs --base "$(git rev-parse HEAD^1)" --head "$(git rev-parse HEAD)"
+          # The advisory S2259 rule must still find the #394/#402 shapes; a regression warns, never blocks.
+          node scripts/sonarjs/check-rihla-rules.mjs "$RUNNER_TEMP/sonarjs" || echo "::warning::advisory S2259 rule self-check failed"
       - name: Library capacity and performance regression (synthetic data)
         run: node scripts/library-load-benchmark.mjs
       - name: Library parallel connection and race regression (synthetic data)

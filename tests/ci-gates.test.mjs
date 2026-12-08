@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {sonarCheck, sonarMarkdown, GATE_RULES, diagnostic} from '../scripts/sonar-local.mjs';
+import {sonarCheck, sonarMarkdown, GATE_RULES, ADVISORY_RULES, diagnostic} from '../scripts/sonar-local.mjs';
 import {feedbackDecision, verifyCovers} from '../scripts/feedback-gate.mjs';
 import {mergeGate, REQUIRED, testedPair, clean} from '../scripts/merge-gate.mjs';
 const read = p => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -178,6 +178,21 @@ test('#370 parity: SonarCloud reliability rules taken from unicorn are installed
   const config = read('scripts/sonarjs/eslint.config.mjs'), setup = read('scripts/sonarjs/setup.sh');
   assert.match(config, /'unicorn\/new-for-builtins': 'error', 'unicorn\/no-array-callback-reference': 'error'/);
   assert.ok(!GATE_RULES.has('unicorn/throw-new-error'), 'S7723 covers every built-in constructor, not Error only');
-  assert.match(config, /plugins: \{sonarjs, unicorn\}/);
+  assert.match(config, /plugins: \{sonarjs, unicorn, rihla\}/);
   assert.match(setup, /eslint-plugin-unicorn@60/);
+});
+
+test('#324: advisory S2259 approximation is reported in its own section and never gates', () => {
+  assert.ok(ADVISORY_RULES.has('rihla/optional-then-direct'));
+  assert.ok(!GATE_RULES.has('rihla/optional-then-direct'), 'advisory only, per review: a false positive cannot block a merge');
+  const r = sonarCheck({...base, git: git(), eslint: lint(1, result([{ruleId: 'rihla/optional-then-direct', line: 2, message: 'm'}]))});
+  assert.equal(r.ok, true);
+  assert.equal(r.advisory.length, 1);
+  assert.equal(r.other.length, 0);
+  assert.match(sonarMarkdown(r), /⚠️ 1 تحذير موثوقية تقريبي .*لا يمنع الدمج/);
+  const config = read('scripts/sonarjs/eslint.config.mjs'), setup = read('scripts/sonarjs/setup.sh'), verify = read('.github/workflows/verify.yml');
+  assert.match(config, /import rihla from '\.\/rihla-rules\.mjs';/);
+  assert.match(config, /'rihla\/optional-then-direct': 'warn'/);
+  assert.match(setup, /cp "\$\(dirname "\$0"\)\/rihla-rules\.mjs" "\$dir\/rihla-rules\.mjs"/);
+  assert.match(verify, /node scripts\/sonarjs\/check-rihla-rules\.mjs "\$RUNNER_TEMP\/sonarjs" \|\| echo "::warning::/);
 });

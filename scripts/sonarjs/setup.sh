@@ -14,6 +14,7 @@ cat > "$dir/tsconfig.json" <<CFG
 {"compilerOptions":{"allowJs":true,"checkJs":false,"noEmit":true,"module":"nodenext","moduleResolution":"nodenext","target":"es2022","skipLibCheck":true,"types":[]},"include":["$ws/**/*.mjs","$ws/**/*.cjs","$ws/**/*.js"],"exclude":["$ws/**/node_modules/**","$ws/core/dist/**"]}
 CFG
 cp "$(dirname "$0")/eslint.config.mjs" "$dir/eslint.config.mjs"
+cp "$(dirname "$0")/rihla-rules.mjs" "$dir/rihla-rules.mjs"
 cli="$dir/node_modules/eslint/bin/eslint.js"
 [[ -f "$cli" ]] || { echo "::error::ESLint CLI missing after install: $cli" >&2; exit 1; }
 echo "$cli"
