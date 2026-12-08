@@ -41,14 +41,42 @@ export async function discover(input,{env=process.env,fetcher=fetch,profile='dis
 }
 export async function computeRoute(input,{env=process.env,fetcher=fetch}={}){if(!env.GOOGLE_MAPS_API_KEY)throw missing('Google Maps');const modes={car:'DRIVE',walk:'WALK',transit:'TRANSIT'};if(!modes[input.mode])throw new ProviderError('BAD_INPUT','وسيلة نقل غير مدعومة');if(input.mode==='transit'&&!input.departureTime)throw new ProviderError('BAD_INPUT','وقت المغادرة مطلوب للنقل العام');const origin=waypoint(input.originPlaceId,input.originPoint),destination=waypoint(input.destinationPlaceId,input.destinationPoint);if(!origin||!destination)throw new ProviderError('BAD_INPUT','نقطة انتقال غير صالحة');const body={origin,destination,travelMode:modes[input.mode],languageCode:'ar',units:'METRIC',...(input.departureTime?{departureTime:input.departureTime}:{})};const raw=await request(fetcher,'https://routes.googleapis.com/directions/v2:computeRoutes',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':env.GOOGLE_MAPS_API_KEY,'X-Goog-FieldMask':'routes.duration,routes.distanceMeters,routes.legs.steps.travelMode,routes.legs.steps.transitDetails'+(input.mode==='transit'?',routes.legs.steps.staticDuration,routes.legs.steps.distanceMeters,routes.travelAdvisory.transitFare':'')},body:JSON.stringify(body)},'routes','compute_route',env);const route=raw.routes?.[0];if(!route||!/^\d+(\.\d+)?s$/.test(route.duration??''))throw new ProviderError('NO_ROUTE','لم يرجع المزود مسارًا');return {status:'provider_response',source:'Google Maps',retrievedAt:new Date().toISOString(),durationMinutes:Math.ceil(Number(route.duration.slice(0,-1))/60),distanceMeters:route.distanceMeters??null,legs:route.legs??[],...(input.mode==='transit'?{transitFare:route.travelAdvisory?.transitFare??null}:{}),note:'نتيجة مزود لحظية/مجدولة حسب الطلب؛ لا تحفظ تلقائيًا ولا تعني ضمان الوصول.'};}
 
+// Text Search (New) currently exposes at most 60 results across pages.
+// This is the provider's documented response limit, not a search budget.
+// A repeated cursor or reaching that ceiling does not establish uniqueness.
+const PREPARED_PLACES_PROVIDER_MAX=60;
+function placeRows(raw,pageSize,includeLocation){
+ const entries=Array.isArray(raw?.places)?raw.places:[];
+ const places=entries.filter(x=>typeof x?.id==='string'&&x.id&&typeof x.displayName?.text==='string').slice(0,pageSize).map(x=>({placeId:x.id,name:x.displayName.text,address:typeof x.formattedAddress==='string'?x.formattedAddress:null,mapUrl:httpsURL(x.googleMapsUri)?x.googleMapsUri:null,...(includeLocation===true?{point:x.location??null}:{})}));
+ const valid=!!raw&&(Array.isArray(raw.places)||raw.places===undefined)&&places.length===entries.length;
+ return {places,valid};
+}
+async function preparedSearchPages(load,pageSize){
+ const seen=new Set(),places=[];
+ let pageToken,providerRequests=0,valid=true;
+ do{
+  let raw;
+  providerRequests++;
+  try{raw=await load(pageToken)}catch{
+   return {places,complete:false,providerFailed:true,providerRequests};
+  }
+  const page=placeRows(raw,pageSize,true);
+  valid=valid&&page.valid;
+  places.push(...page.places);
+  pageToken=raw?.nextPageToken;
+  if(!pageToken)return {places,complete:valid&&places.length<PREPARED_PLACES_PROVIDER_MAX,providerFailed:false,providerRequests};
+  if(typeof pageToken!=='string'||seen.has(pageToken)||providerRequests>=Math.ceil(PREPARED_PLACES_PROVIDER_MAX/pageSize))break;
+  seen.add(pageToken);
+ }while(pageToken);
+ return {places,complete:false,providerFailed:false,providerRequests};
+}
 export async function searchPlaces(input,{env=process.env,fetcher=fetch,includeLocation=false}={}){
  if(!env.GOOGLE_MAPS_API_KEY)throw missing('Google Maps');
  if(typeof input.query!=='string'||!input.query.trim()||input.query.length>400)throw new ProviderError('BAD_INPUT','استعلام موقع غير صالح');
  const pageSize=includeLocation===true?20:5;
- const raw=await request(fetcher,'https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':env.GOOGLE_MAPS_API_KEY,'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress,places.googleMapsUri'+(includeLocation===true?',places.location,nextPageToken':'')},body:JSON.stringify({textQuery:input.query,pageSize,languageCode:'ar'})},'places','text_search',env);
- const entries=Array.isArray(raw.places)?raw.places:[];
- const places=entries.filter(x=>typeof x.id==='string'&&x.id&&typeof x.displayName?.text==='string').slice(0,pageSize).map(x=>({placeId:x.id,name:x.displayName.text,address:typeof x.formattedAddress==='string'?x.formattedAddress:null,mapUrl:httpsURL(x.googleMapsUri)?x.googleMapsUri:null,...(includeLocation===true?{point:x.location??null}:{})}));
- return {status:'place_candidates',source:'Google Maps',retrievedAt:new Date().toISOString(),places,...(includeLocation===true?{complete:!raw.nextPageToken&&entries.length<pageSize&&places.length===entries.length}:{}),note:'نتائج مرشحة؛ يلزم اختيار الموقع المطابق. لا تثبت نتيجة البحث موعد الفعالية ولا تحفظ بيانات Google تلقائيًا.'};
+ const load=pageToken=>request(fetcher,'https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':env.GOOGLE_MAPS_API_KEY,'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress,places.googleMapsUri'+(includeLocation===true?',places.location,nextPageToken':'')},body:JSON.stringify({textQuery:input.query,pageSize,languageCode:'ar',...(pageToken?{pageToken}:{})})},'places','text_search',env);
+ const result=includeLocation===true?await preparedSearchPages(load,pageSize):{places:placeRows(await load(),pageSize,false).places};
+ return {status:'place_candidates',source:'Google Maps',retrievedAt:new Date().toISOString(),...result,note:'نتائج مرشحة؛ يلزم اختيار الموقع المطابق. لا تثبت نتيجة البحث موعد الفعالية ولا تحفظ بيانات Google تلقائيًا.'};
 }
 
  // Same Text Search endpoint and quota, no richer hours/price fields.
