@@ -61,7 +61,13 @@ test('changed draft searches only newly introduced or changed stations, includin
 
 test('request-local query journal retains completed and failed requests across discarded preparations',async()=>{
  const preview={trip:{destination:'City'},model:{days:[{id:'d1',startPlace:'Hotel',endPlace:'Hotel',items:[{id:'a',kind:'activity',place:'City Museum'}]}]}};
- const calls=[],reads=new Map(),search=async({query})=>{calls.push(query);if(query==='City Museum City')throw new Error('unknown provider outcome');return {status:'place_candidates',places:[]}};
+ const calls=[],reads=new Map(),search=async({query})=>{
+  calls.push(query);
+  if(query==='City Museum City'){
+   throw new Error('unknown provider outcome');
+  }
+  return {status:'place_candidates',places:[]};
+ };
  const first=await prepareGeneratedPlaces(preview,[],{search,reads});
  assert.equal(first.providerRequests,2);
  // Simulate a stale refresh whose station results were discarded.
