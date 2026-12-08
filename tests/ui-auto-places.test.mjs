@@ -65,9 +65,9 @@ test('no result or a failed search is named, the rest stays prepared; no guess i
 test('both flows prepare places and review without a tap; nothing is saved before the explicit save', () => {
   const nt = read('mobile/ui/screens/NewTripFlow.js'), ef = read('mobile/ui/screens/EditFlow.js');
   assert.match(nt, /ap\.prepare\(/);
-  assert.match(nt, /return api\.review\(attempt,p\.route\.selection\)/);
+  assert.match(nt, /return reviewed\(p\.route\.selection,p\.route\.template\)/);
   assert.match(nt, /title="غيّر مكانًا"/);
   assert.match(nt, /disabled=\{busy\|\|!accepted\} onPress=\{approve\}/, 'saving stays an explicit tap');
-  assert.match(ef, /return api\.review\(pid,p\.route\.selection\)/);
+  assert.match(ef, /return reviewed\(pid,p\.route\.selection,p\.route\.template\)/);
   assert.match(ef, /st\.chosen&&!st\.locked&&open!==st\.key/, 'any found place can be changed');
 });

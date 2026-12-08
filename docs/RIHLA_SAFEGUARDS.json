@@ -3564,7 +3564,7 @@
         },
         {
           "file": "mobile/ui/screens/NewTripFlow.js",
-          "contains": "return api.review(attempt,p.route.selection)"
+          "contains": "return reviewed(p.route.selection,p.route.template);"
         },
         {
           "file": "tests/ui-auto-places.test.mjs",
@@ -3572,6 +3572,29 @@
         }
       ],
       "gap": "المطابقة بالاسم والوجهة قد تختار مكانًا خاطئًا لاسم شائع؛ الضمان هو عرض الاسم والعنوان قبل الحفظ. حل الأماكن في الخادم من أدلة البحث نفسها (دون بحث إضافي) يحتاج عملًا في الخادم واتفاق عقد."
+    },
+    {
+      "id": "transport.fitting-mode-chosen-by-rihla",
+      "area": "التخطيط والشركاء",
+      "rule": "إذا لم يتسع انتقال بالوسيلة المختارة وأفاد الخادم بتقدير من المزود أن الوسيلة الأخرى (المشي أو النقل العام) تتسع، تبدّلها رِحلة وتعيد المراجعة دون سؤال، وتذكر ما بدّلته فوق المراجعة. كل انتقال يُبدَّل مرة واحدة على الأكثر؛ دون تقدير يتسع لا تبديل، ولا يُحفظ شيء قبل الاعتماد الصريح.",
+      "value": "تبديل واحد لكل انتقال",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-08",
+        "ref": "#34",
+        "why": "قرار المالك: النظام يجهّز كل ما يلزم والمستخدم يستعرض ويوافق؛ الوسيلة التي تتسع معروفة من مقارنة الخادم."
+      },
+      "evidence": [
+        {
+          "file": "mobile/ui/auto-mode.cjs",
+          "contains": "if (!c || !alt || alt.fitsWindow !== true || alt.status !== 'provider_estimate') return null;"
+        },
+        {
+          "file": "tests/ui-auto-mode.test.mjs",
+          "contains": "assert.equal(calls, 2, 'switched once, then the blocked result is shown');"
+        }
+      ],
+      "gap": "يعتمد على أن الخادم يقارن انتقالًا واحدًا في كل مراجعة؛ يومٌ فيه عدة تعارضات يحتاج عدة مراجعات (حتى ثمانٍ)."
     }
   ]
 }

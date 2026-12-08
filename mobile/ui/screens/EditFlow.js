@@ -6,6 +6,7 @@ import {Banner,Button,Card,SectionHeader,Txt} from '../components';
 import {BulkSuggest,Radio,StopSearch} from '../PlaceSearch';
 const em=require('../edit-model.cjs');
 const ap=require('../auto-places.cjs');
+const am=require('../auto-mode.cjs');
 const rm=require('../recheck-model.cjs');
 const f=require('../format.cjs');
 const {duration}=require('../day-model.cjs');
@@ -150,7 +151,7 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
  const [route,setRoute]=useState(null);// {proposalId,template,selection,chosen}
  const [open,setOpen]=useState(null);
  const [review,setReview]=useState(null);
- const [busy,setBusy]=useState(false),[error,setError]=useState(''),[note,setNote]=useState(null);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[note,setNote]=useState(null),[modeNotes,setModeNotes]=useState([]);
  const call=(promise,then)=>{
   setBusy(true);setError('');
   promise.then(then).catch(e=>{
@@ -173,13 +174,19 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
  };
  // Saved places are kept; any stop without one is found by Rihla, then the transitions are
  // reviewed at once. Only a place the search could not find is left to choose by hand.
+ // A leg that does not fit is switched to the mode the server found fitting, then reviewed again.
+ const reviewed=(pid,sel,t)=>am.reviewFitting(x=>api.review(pid,x),sel).then(({result,selection,changes})=>{
+  setModeNotes(changes.map(c=>am.changeText(c,t)));
+  const view=em.reviewView(result,t,model);
+  setRoute(r=>r&&em.dropObsolete({...r,selection},view.obsolete??[]));setReview(view);setStep('review');
+ });
  const routeFor=pid=>{
-  setNote(null);
+  setNote(null);setModeNotes([]);
   let prepared=null;
   call(api.template(pid).then(t=>ap.prepare({proposalId:pid,template:t,selection:em.routeSelection(t),chosen:{}},locality,api.search)).then(p=>{
    prepared=p;setRoute(p.route);
    if(p.missing.length){setNote(ap.TEXT.missing(p.missing));setStep('route');return null}
-   return api.review(pid,p.route.selection).then(r=>{setReview(em.reviewView(r,p.route.template,model));setStep('review')});
+   return reviewed(pid,p.route.selection,p.route.template);
   }).catch(e=>{
    if(prepared&&e.body?.status==='route_review_blocked'){
     const view=em.reviewView(e.body,prepared.route.template,model);
@@ -210,7 +217,7 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
   setOpen(null);
  };
  const mode=(l,m)=>setRoute(r=>({...r,selection:em.changedMode(r.selection,l.day,l.index,m)}));
- const runReview=()=>call(api.review(route.proposalId,route.selection),r=>{setReview(em.reviewView(r,route.template,model));setStep('review')});
+ const runReview=()=>{setModeNotes([]);call(reviewed(route.proposalId,route.selection,route.template))};
  const approve=()=>call(api.approve(route.proposalId,review.reviewId),()=>onDone(DONE[kind]));
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen,model);
  const title={remove:`حذف «${activity.title}»`,move:`نقل «${activity.title}»`,add:'أضف نشاطًا من عندك',place:`أضف «${activity.title}»`,recheck:rm.TEXT.title}[kind];
@@ -237,7 +244,8 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
     groups={em.reuseGroups(routeView)} onApplyGroup={g=>setRoute(r=>em.applyReuse(r,g))}/>
    {!routeView.ready&&<Txt style={s.muted}>{`باقي ${routeView.missing} من المحطات بلا تأكيد.`}</Txt>}
    <Button title={busy?'جارٍ المراجعة…':'راجع الانتقالات'} disabled={busy||!routeView.ready} onPress={runReview}/></>}
-  {step==='review'&&review&&<>{review.state==='ready'&&<FoundPlaces list={ap.placesView(route).filter(p=>p.auto)} onChange={()=>setStep('route')}/>}
+  {step==='review'&&review&&<>{modeNotes.map(t=><Banner key={t} tone="info" text={t}/>)}
+   {review.state==='ready'&&<FoundPlaces list={ap.placesView(route).filter(p=>p.auto)} onChange={()=>setStep('route')}/>}
    <Review view={review} title={isRecheck?rm.TEXT.reviewTitle:'الانتقالات بعد التعديل'}/>
    {review.state==='ready'
     ?<Button title={busy?'جارٍ الحفظ…':approveLabel} disabled={busy} onPress={approve}/>
