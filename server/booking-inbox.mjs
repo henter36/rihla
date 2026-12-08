@@ -7,6 +7,7 @@ import {resolveBookingMailRecipient} from './booking-mail-aliases.mjs';
 import {extractStructuredBookingMail} from './booking-mail-extraction.mjs';
 import {bookingTripSuggestion} from './booking-trip-suggestion.mjs';
 import {bookingReviewAccess} from './booking-review.mjs';
+import {bookingFactIdentity} from './booking-fact-identity.mjs';
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const bounded=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n&&!/[\x00-\x1f\x7f]/.test(x);
 const time=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
@@ -53,7 +54,7 @@ function dedup(key,ownerId,tripId,envelope,candidate,deliveryKey,index){
  if(!candidate?.reference||!bounded(envelope.issuerKey,200)){
   return hash(key,'booking-delivery-item-v1',[deliveryKey,index]);
  }
- return hash(key,'booking-facts-v1',[ownerId,tripId,envelope.issuerKey,candidate.reference,candidate.extracted,candidate.reservationState]);
+ return bookingFactIdentity(key,{ownerId,tripId,issuerKey:envelope.issuerKey,reference:candidate.reference,extracted:candidate.extracted,reservationState:candidate.reservationState}).exact;
 }
 function checkCapacity(db,ownerId,at){
  const recent=db.prepare('SELECT COUNT(*) AS n FROM owned_booking_mail_deliveries WHERE owner_id=? AND received_at>?').get(ownerId,at-DAY).n;
