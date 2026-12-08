@@ -15,7 +15,7 @@ function airDestination(flight,resolved){
 }
 function homeDestination(home,resolved){
  if(!label(home?.city))return null;
- const name=[home.city,home.country].filter(label).join('، ');
+ const name=[home.city,home.country].filter(value=>label(value)).join('، ');
  const matches=resolved?.city===home.city&&(!home.country||resolved.country===home.country)&&validId(resolved.placeId)&&label(resolved.label);
  return point(matches?resolved.label:name,'home_base',matches?resolved.placeId:null);
 }
