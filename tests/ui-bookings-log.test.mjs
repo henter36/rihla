@@ -45,7 +45,7 @@ test('record a change: the documented body, before/after on the day, then the da
   const form = bm.updateForm(t.model, museum.activityId);
   assert.deepEqual(form, {dayId: 'd1', start: '18:00', duration: '60'});
   assert.equal(bm.updateRequest(t.model, museum.activityId, form, AT).error, 'لم يتغير اليوم أو الوقت أو المدة.');
-  assert.equal(bm.updateRequest(t.model, museum.activityId, {...form, start: '7pm'}, AT).error, 'اكتب الوقت بصيغة 16:30.');
+  assert.equal(bm.updateRequest(t.model, museum.activityId, {...form, start: '7pm'}, AT).error, 'اختر الوقت.');
   const {body} = bm.updateRequest(t.model, museum.activityId, {...form, dayId: 'd3', start: '17:00'}, AT);
   assertSchema('BookingPreviewRequest', body);
   assert.deepEqual([body.provider, body.reference, body.serviceRef, body.status, body.dayId, body.start, body.sourceRef], ['museum pass', 'MP-9', 'appointment', 'confirmed', 'd3', 1020, `traveler-report:${AT}`]);

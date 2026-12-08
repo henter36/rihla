@@ -3,6 +3,7 @@
 import React,{useState} from 'react';
 import {ScrollView,TextInput,View} from 'react-native';
 import {Banner,Button,Card,Txt} from '../components';
+import {TimePicker} from '../Pickers';
 import {Radio} from '../PlaceSearch';
 import {FlowActions,FlowHeader,flow as s} from '../FlowParts';
 const fm=require('../fixed-model.cjs');
@@ -55,7 +56,7 @@ export default function FixedOnTrip({model,dayId,api,onDone,onCancel}){
    <Input label="المكان" value={form.place} onChange={v=>set('place',v)} placeholder="اسم المكان أو العنوان العام"/>
    <Txt weight="semibold">اليوم</Txt>
    <Radio label="يوم الموعد" options={fm.savedDayOptions(model)} value={form.dayId} onChange={v=>set('dayId',v)}/>
-   <Input label="الوقت" value={form.start} onChange={v=>set('start',v)} placeholder="19:30"/>
+   <TimePicker label="الوقت" value={form.start} onChange={v=>set('start',v)} fallbackHour={19}/>
    <Txt weight="semibold">المدة</Txt>
    <Radio label="مدة الموعد" options={fm.DURATIONS} value={form.duration} onChange={v=>set('duration',v)}/>
    {booking?<Card style={s.gap}>

@@ -1,8 +1,9 @@
 // «حجوزاتي» — #310. The trip's bookings in one list; record a change or a cancellation the provider
 // reported, see its effect on the day, then «اعتمد». Nothing is sent to any provider.
 import React,{useState} from 'react';
-import {ScrollView,TextInput,View} from 'react-native';
+import {ScrollView,View} from 'react-native';
 import {Banner,Button,Card,StatusPill,Txt} from '../components';
+import {TimePicker} from '../Pickers';
 import {Radio} from '../PlaceSearch';
 import {FlowActions,FlowHeader,flow as s} from '../FlowParts';
 const bm=require('../bookings-model.cjs');
@@ -75,8 +76,7 @@ export default function BookingsScreen({model,api,onDone,onCancel}){
   {edit&&!edit.cancel&&!edit.preview&&<Card style={s.gap}>
    <Txt weight="semibold">الموعد الجديد كما أبلغك المزوّد</Txt>
    <Radio label="اليوم" options={fm.savedDayOptions(model)} value={edit.form.dayId} onChange={v=>setForm('dayId',v)}/>
-   <Txt weight="semibold">الوقت</Txt>
-   <TextInput accessibilityLabel="الوقت" placeholder="16:30" placeholderTextColor={c.muted} value={edit.form.start} onChangeText={v=>setForm('start',v)} style={s.input}/>
+   <TimePicker label="الوقت" value={edit.form.start} onChange={v=>setForm('start',v)}/>
    <Txt weight="semibold">المدة</Txt>
    <Radio label="المدة" options={durations(edit.form.duration)} value={edit.form.duration} onChange={v=>setForm('duration',v)}/>
    <FlowActions title="راجع أثره على اليوم" busy={busy} onReview={()=>preview(bm.updateRequest(model,edit.activityId,edit.form))} onCancel={()=>setEdit(null)}/>
