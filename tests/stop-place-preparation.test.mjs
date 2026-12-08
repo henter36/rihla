@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {prepareStopPlaces,PREPARED_POINT_TOLERANCE_METERS} from '../server/stop-place-preparation.mjs';
 import {searchPlaces} from '../server/providers.mjs';
+import {preparedPlaceLanguage,supportedPlaceLanguage} from '../server/place-search-language.mjs';
 const station={dayId:'d1',stopId:'s',label:'Museum'};
 const original={role:'activity',name:'Museum',iataCode:null,address:null,point:{latitude:40,longitude:2},source:'published_source',sourceRef:'https://example.org/museum',retention:'request_only',reviewRequired:true};
 const candidate=(placeId,latitude,longitude,name='Museum',address='Madrid, Spain')=>({placeId,name,address,point:{latitude,longitude}});
@@ -182,4 +183,41 @@ test('a dispatched transport failure remains an observed request',async()=>{
  const result=await prepareStopPlaces(input,{env:{GOOGLE_MAPS_API_KEY:'synthetic'},search,fetcher:async()=>{throw new Error('unknown transport result')}});
  assert.equal(result.providerRequests,1);
  assert.equal(result.stations[0].searchOutcome,'provider_failed');
+});
+
+const multilingualRegistry={languages:['es','ca'],categories:[{access:'public_review_allowed',sources:[{host:'example.org',pathPrefix:'/',language:'es'},{host:'example.org',pathPrefix:'/ca',language:'ca'}]},{access:'not_authorized',sources:[{host:'other.example.org',pathPrefix:'/',language:'ca'}]}]};
+test('exact registered source path selects a supported language without guessing for other sources',()=>{
+ assert.equal(preparedPlaceLanguage(multilingualRegistry,'https://example.org/ca/museum'),'ca');
+ assert.equal(preparedPlaceLanguage(multilingualRegistry,'https://example.org/catalan'),'es');
+ assert.equal(preparedPlaceLanguage(multilingualRegistry,'https://example.org.evil.invalid/ca/museum'),'ar');
+ assert.equal(preparedPlaceLanguage(multilingualRegistry,'https://other.example.org/museum'),'ar');
+ assert.equal(preparedPlaceLanguage({languages:['es-ES'],categories:[]},null),'es');
+ assert.equal(preparedPlaceLanguage({languages:['zz'],categories:[]},null),'ar');
+ assert.equal(supportedPlaceLanguage('zh-Hant'),'zh-TW');
+ assert.equal(supportedPlaceLanguage('he'),'iw');
+ assert.equal(supportedPlaceLanguage('not a locale'),null);
+});
+test('prepared source-language requests are distinct in the request-local journal and unchanged across pages',async()=>{
+ const reads=new Map(),calls=[],env={GOOGLE_MAPS_API_KEY:'synthetic'};
+ const fetcher=async(_url,opts)=>{
+  const body=JSON.parse(opts.body);calls.push(body);
+  return {ok:true,json:async()=>body.pageToken?{places:[{id:'near',displayName:{text:'Museum'},location:{latitude:40,longitude:2}}]}:{places:[{id:'far',displayName:{text:'Museum'},location:{latitude:41,longitude:2}}],nextPageToken:'next'}};
+ };
+ const input={stations:[station,{...station,stopId:'s2'}],destination:'Madrid',evidence:[{...station,evidence:{...original,sourceRef:'https://example.org/museum'}},{...station,stopId:'s2',evidence:{...original,sourceRef:'https://example.org/ca/museum'}}]};
+ const result=await prepareStopPlaces(input,{env,fetcher,reads,registry:multilingualRegistry});
+ assert.deepEqual(calls.map(c=>c.languageCode),['es','es','ca','ca']);
+ assert.deepEqual(calls[1],{...calls[0],pageToken:'next'});
+ assert.deepEqual(calls[3],{...calls[2],pageToken:'next'});
+ assert.equal(result.providerRequests,4);
+ assert.ok(result.stations.every(s=>s.proposedPlace.match==='matched'));
+ assert.equal((await prepareStopPlaces(input,{env,fetcher,reads,registry:multilingualRegistry})).providerRequests,0);
+ await searchPlaces({query:'Museum Madrid'},{env,fetcher,languageCode:'ca'});
+ assert.equal(calls.at(-1).languageCode,'ar');
+});
+test('a preferred source language is not evidence of a translated or geographically conflicting name',async()=>{
+ const result=await prepareStopPlaces({stations:[station],destination:'Madrid',evidence:[{...station,evidence:original}]},{registry:multilingualRegistry,search:async(_input,options)=>{
+  assert.equal(options.languageCode,'es');
+  return {status:'place_candidates',complete:true,places:[candidate('translated',40,2,'Museo'),candidate('far',41,2)]};
+ }});
+ assert.equal(result.stations[0].proposedPlace.match,'uncertain');
 });
