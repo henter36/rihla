@@ -40,13 +40,13 @@ function parseDate(v) {
   return Number.isFinite(d.getTime()) && iso(d) === v ? d : null;
 }
 // One month as weeks of 7 cells (Sunday first); days before min are disabled.
-function monthView(year, month, {value = null, min = null} = {}) {
+function monthView(year, month, {value = '', min = ''} = {}) {
   const first = new Date(Date.UTC(year, month, 1));
   const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   const cells = Array.from({length: first.getUTCDay()}, () => null);
   for (let d = 1; d <= days; d++) {
     const date = iso(new Date(Date.UTC(year, month, d)));
-    cells.push({date, day: d, selected: date === value, disabled: typeof min === 'string' && date.localeCompare(min) < 0});
+    cells.push({date, day: d, selected: typeof value === 'string' && date === value, disabled: typeof min === 'string' && date.localeCompare(min) < 0});
   }
   while (cells.length % 7) cells.push(null);
   const weeks = [];

@@ -38,7 +38,7 @@ export function TimePicker({label,value,onChange,optional=false,fallbackHour=9})
 }
 
 // value: "YYYY-MM-DD"; min: earliest selectable date.
-export function DatePicker({label,value,onChange,min=null}){
+export function DatePicker({label,value,onChange,min=''}){
  const [at,setAt]=useState(()=>pm.startMonth(value,min));
  const v=pm.monthView(at.year,at.month,{value,min});
  const move=d=>setAt(x=>pm.shiftMonth(x.year,x.month,d));
