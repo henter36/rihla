@@ -47,7 +47,10 @@ function Result({view,busy,onSkip}){
 
 export default function RunningLate({template,day,locality,api,now,onDone,onCancel}){
  const fixture=useFixture();
- const [form,setForm]=useState(()=>{try{return lm.active.initializeActive(template,day,now())}catch{return null}});
+ // Finished visits are assumed from the schedule; the traveler corrects them below.
+ const [start]=useState(()=>{try{return lm.scheduleHistory(template,lm.active.initializeActive(template,day,now()),now())}catch{return {form:null,assumed:null}}});
+ const [form,setForm]=useState(start.form);
+ const [doneAssumed,setDoneAssumed]=useState(start.assumed);
  const [chosen,setChosen]=useState({});
  const [current,setCurrent]=useState(null);// name of the confirmed current place
  const [open,setOpen]=useState(null);
@@ -64,7 +67,7 @@ export default function RunningLate({template,day,locality,api,now,onDone,onCanc
   if(!form)return;
   let live=true;
   setPreparing(true);
-  lm.prepareLate(template,form,locality,api.search,known.current).then(p=>{
+  lm.prepareLate(template,form,locality,api.search,known.current,day).then(p=>{
    if(!live)return;
    known.current=p.known;
    const at=new Date(now()).toISOString();
@@ -116,11 +119,12 @@ export default function RunningLate({template,day,locality,api,now,onDone,onCanc
   </View>
   {error!==''&&<Banner tone="danger" text={error}/>}
   {history.length>1&&<View style={s.gap}><SectionHeader title="ما الذي أنهيتموه؟"/>
-   <Radio label="ما أنهيتموه" options={history} value={form.completedCount} onChange={n=>{edit(f=>({...lm.active.changeHistory(template,f,n,now()),...(assumed?{currentId:'',capturedAt:null}:{})}));setChosen({})}}/></View>}
+   <Radio label="ما أنهيتموه" options={history} value={form.completedCount} onChange={n=>{edit(f=>({...lm.active.changeHistory(template,f,n,now()),...(assumed?{currentId:'',capturedAt:null}:{})}));setChosen({});setDoneAssumed(null)}}/>
+   {doneAssumed&&<Txt style={s.caption}>{lm.ASSUMED_DONE(doneAssumed)}</Txt>}</View>}
   <View style={s.gap}><SectionHeader title="أين أنتم الآن؟"/>
    {current&&open!=='$current'?<View style={s.line}><Txt style={{flex:1,color:c.primary}}>✓ {current}</Txt><Button variant="quiet" title="غيّر" onPress={()=>setOpen('$current')}/></View>
     :<StopSearch label="" locality={locality} search={api.search} onPick={pickCurrent}/>}
-   {assumed&&open!=='$current'&&<Txt style={s.caption}>افترضنا أنكم هنا حسب آخر ما أنهيتموه. إن لم يكن كذلك غيّره أو استخدم موقع الجهاز.</Txt>}
+   {assumed&&open!=='$current'&&<Txt style={s.caption}>افترضنا أنكم هنا: في آخر ما أنهيتموه، أو في مبيت اليوم إن لم تنهوا شيئًا. إن لم يكن كذلك غيّره أو استخدم موقع الجهاز.</Txt>}
    <LocationCapture purpose="active" fixture={fixture} Button={Button} disabled={busy} onCapture={useFix} onInvalidate={dropFix}/>
    <Txt style={s.caption}>{lm.CURRENT_NOTE}</Txt>
   </View>
