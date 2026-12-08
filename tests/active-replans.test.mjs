@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {projectTrip} from '../server/trip-model.mjs';
 import {createActiveReplans} from '../server/active-replans.mjs';
 import {openStore} from '../server/store.mjs';
 import {createServer} from '../server/index.mjs';
@@ -29,3 +30,18 @@ test('stale clock, completed history forgery, protected skip, or passed departur
 test('explicit completion of elapsed prefix only; newly reported history is not an independent verification',async()=>{const t=structuredClone(trip);delete t.days[0].activities[0].completed;const g=createActiveReplans({clock,route});const p=await g.preview(t,input());assert.equal(p.history[0].completed,true);assert.equal(t.days[0].activities[0].completed,undefined)});
 test('stale approval after another saved edit or elapsed departure',async()=>{let n=now;const db=openStore(':memory:');try{db.create(trip);const g=createActiveReplans({store:db,clock:()=>n,route});const p=await g.preview(trip,input());db.addNote('t',{baseRevision:2,dayId:'d1',text:'New note'},'n');assert.throws(()=>g.approve(db.get('t'),{baseRevision:3,reviewId:p.reviewId,acceptChanges:true,acceptSkipIds:[]}),{code:'ACTIVE_REVIEW_STALE'});n+=60001;assert.throws(()=>g.approve(trip,{baseRevision:2,reviewId:p.reviewId,acceptChanges:true,acceptSkipIds:[]}),{code:'ACTIVE_REVIEW_STALE'})}finally{db.close()}});
 test('authenticated HTTP active preview and approve, no location persisted',async()=>{const db=openStore(':memory:'),token='synthetic-active-token-1234';db.create(trip);const server=createServer({store:db,env:{},token,activeRoute:route,activeClock:clock});server.listen(0,'127.0.0.1');await once(server,'listening');try{const root='http://127.0.0.1:'+server.address().port+'/trips/t',post=(path,b,auth=true)=>fetch(root+path,{method:'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(b)});assert.equal((await post('/active-replan',input(),false)).status,401);const res=await post('/active-replan',input());assert.equal(res.status,200);const p=await res.json();const save=await post('/active-approve',{baseRevision:2,reviewId:p.reviewId,acceptChanges:true,acceptSkipIds:[]});assert.equal(save.status,200);assert.equal(db.get('t').revision,3)}finally{await new Promise(resolve=>server.close(resolve));db.close()}});
+
+test('#401 active template reuses exact saved station identities and never searches by label',()=>{
+ const model=projectTrip(trip),day=model.days[0],visitId=day.items.find(i=>i.activityId==='flex').id;
+ const rows=[{dayId:'d1',stopId:'$start',label:'Base',placeId:'old-hotel'},{dayId:'d1',stopId:'$end',label:'Base',placeId:'new-hotel'},{dayId:'d1',stopId:visitId,label:'Hall',placeId:'hall-id'},{dayId:'d2',stopId:'$start',label:'Base',placeId:'different-day'}];
+ const calls=[],g=createActiveReplans({store:{listConfirmedPlaces:id=>{calls.push(id);return rows}},clock,route:async()=>{throw new Error('no route needed')}});
+ const template=g.template(trip,'d1');
+ assert.deepEqual(calls,['t']);
+ assert.equal(template.startPlace,'Base');
+ assert.equal(template.startSavedPlaceId,'old-hotel');
+ assert.equal(template.endSavedPlaceId,'new-hotel');
+ assert.equal(template.activities.find(a=>a.id==='flex').savedPlaceId,'hall-id');
+ assert.equal(template.activities.find(a=>a.id==='booking').savedPlaceId,undefined);
+ const stale=createActiveReplans({store:{listConfirmedPlaces:()=>[{...rows[2],label:'Other Hall'}]}});
+ assert.equal(stale.template(trip,'d1').activities.find(a=>a.id==='flex').savedPlaceId,undefined);
+});

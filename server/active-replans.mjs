@@ -62,15 +62,29 @@ function prepare(trip,raw,now){
  const overdue=visits.filter(a=>locked(a)&&a.start<raw.readyAt);
  return {day,history,remaining,visits,skip,endpoints,origin,at,departure:raw.readyAt,overdue,explicitOrder:raw.order!==undefined};
 }
-export function activeDayTemplate(trip,dayId){
+// Saved identities are already filtered by owner, trip, date, zone and label
+// by the store; repeat the exact station match here. Never reuse by name.
+function activeSavedPlaces(trip,dayId,saved){
+ const day=projectTrip(trip).days.find(d=>d.id===dayId);
+ const index=new Map(saved.filter(r=>r.dayId===dayId&&typeof r.placeId==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(r.placeId)).map(r=>[r.stopId,r]));
+ const match=(stopId,label)=>{const row=index.get(stopId);return row?.label===label?row.placeId:null};
+ const activities=new Map();
+ for(const item of day.items.filter(i=>i.kind==='activity'||i.kind==='booking')){
+  const id=match(item.id,item.place);
+  if(id)activities.set(item.activityId,id);
+ }
+ return {activities,start:match('$start',day.startPlace),end:match('$end',day.endPlace)};
+}
+export function activeDayTemplate(trip,dayId,saved=[]){
  validateCoreTrip(trip);const day=trip.days.find(d=>d.id===dayId);if(!day)throw fail('ACTIVE_DAY_INVALID',404);
- return {tripId:trip.id,baseRevision:trip.revision,dayId,date:day.date,zone:day.zone,completedIds:day.activities.filter(a=>a.completed).map(a=>a.id),activities:day.activities.map(a=>({id:a.id,title:a.title,place:a.place,start:a.start,duration:a.duration,completed:!!a.completed,protected:locked(a)})),endPlace:day.endPlace,limits:ACTIVE_LIMITS,note:'أبلغ عن الزيارات المكتملة بالترتيب، واختر نقطة الانطلاق ووقت استعداد مستقبلي ووسيلة كل انتقال. لا GPS تلقائي.'};
+ const ids=activeSavedPlaces(trip,dayId,saved);
+ return {tripId:trip.id,baseRevision:trip.revision,dayId,date:day.date,zone:day.zone,startPlace:day.startPlace,...(ids.start?{startSavedPlaceId:ids.start}:{}),...(ids.end?{endSavedPlaceId:ids.end}:{}),completedIds:day.activities.filter(a=>a.completed).map(a=>a.id),activities:day.activities.map(a=>({id:a.id,title:a.title,place:a.place,start:a.start,duration:a.duration,completed:!!a.completed,protected:locked(a),...(ids.activities.has(a.id)?{savedPlaceId:ids.activities.get(a.id)}:{})})),endPlace:day.endPlace,limits:ACTIVE_LIMITS,note:'أبلغ عن الزيارات المكتملة بالترتيب، واختر نقطة الانطلاق ووقت استعداد مستقبلي ووسيلة كل انتقال. لا GPS تلقائي.'};
 }
 export function createActiveReplans({store,clock=Date.now,route=computeRoute,env=process.env,fetcher=fetch}={}){
  const refs=new Map(),active=new Set();
  const prune=()=>{for(const [id,r] of refs)if(r.expiresAt<=clock())refs.delete(id)};
  return {
-  template:activeDayTemplate,
+  template:(trip,dayId)=>activeDayTemplate(trip,dayId,store?.listConfirmedPlaces?.(trip.id)??[]),
   async preview(trip,raw){
    const started=clock(),q=prepare(trip,raw,started);prune();
    const key=trip.id;
