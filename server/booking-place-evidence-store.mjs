@@ -9,9 +9,10 @@ const keys=(x,names)=>obj(x)&&Object.keys(x).length===names.length&&names.every(
 const roles=['lodging','activity','departure_airport','arrival_airport'];
 const sources=['reservation_markup','published_source','traveler_entered'];
 const addressKeys=['streetAddress','postalCode','city','region','country'];
+const addressLimits={streetAddress:300,postalCode:40,city:120,region:120,country:120};
 function address(x){
  if(x===null)return true;
- return keys(x,addressKeys)&&addressKeys.every(k=>field(x[k],k==='streetAddress'?300:k==='postalCode'?40:120));
+ return keys(x,addressKeys)&&addressKeys.every(k=>field(x[k],addressLimits[k]));
 }
 function point(x){
  return x===null||keys(x,['latitude','longitude'])&&Number.isFinite(x.latitude)&&Math.abs(x.latitude)<=90&&Number.isFinite(x.longitude)&&Math.abs(x.longitude)<=180;
@@ -42,7 +43,7 @@ export function bookingPlaceEvidenceAccess(db,ownerId){
   // Append once only, so a later evidence update cannot silently overwrite
   // facts that a traveler might already have reviewed.
   stageBookingPlaceEvidence(itemId,reviewToken,evidence){
-   if(!id(itemId)||typeof reviewToken!=='string'||!/^[a-f0-9]{64}$/.test(reviewToken)||!Array.isArray(evidence)||!evidence.length||!evidence.every(validateEvidence))throw fail('BOOKING_PLACE_EVIDENCE_INVALID',400);
+   if(!id(itemId)||typeof reviewToken!=='string'||!/^[a-f0-9]{64}$/.test(reviewToken)||!Array.isArray(evidence)||!evidence.length||!evidence.every(e=>validateEvidence(e)))throw fail('BOOKING_PLACE_EVIDENCE_INVALID',400);
    if(new Set(evidence.map(e=>e.role)).size!==evidence.length)throw fail('BOOKING_PLACE_EVIDENCE_AMBIGUOUS',409);
    db.exec('BEGIN IMMEDIATE');
    try{
