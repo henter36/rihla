@@ -165,7 +165,7 @@ test('transport counts survive wrappers and exclude locally rejected ledger rese
  const env={GOOGLE_MAPS_API_KEY:'synthetic'},input={stations:[station],destination:'Madrid',evidence:[{...station,evidence:original}]};
  let calls=0,reservations=0,finishes=0;
  const fetcher=async()=>{calls++;return {ok:true,json:async()=>({places:[{id:'near',displayName:{text:'Museum'},location:{latitude:40,longitude:2}}],nextPageToken:'next'})}};
- const ledger={reserve(){reservations++;if(reservations===2)throw new Error('local daily quota');return {attemptId:'first'}},finish(){finishes++}};
+ const ledger={reserve(){reservations++;if(reservations===2){throw new Error('local daily quota');}return {attemptId:'first'}},finish(){finishes++}};
  const search=(i,o)=>searchPlaces(i,{...o,ledger});
  const result=await prepareStopPlaces(input,{env,fetcher,search});
  assert.equal(result.providerRequests,1);
