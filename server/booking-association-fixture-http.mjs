@@ -2,7 +2,7 @@
 // They are not exposed in the ordinary traveler router or a live mail ingress.
 import {readOwnerJson,sendOwnerJson as send} from './owner-http-json.mjs';
 const pattern=/^\/me\/booking-inbox\/([^/]*)\/association(?:\/(unlink))?$/;
-const fail=(code,status)=>Object.assign(Error(code),{code,status});
+const fail=(code,status)=>Object.assign(new Error(code),{code,status});
 export const bookingAssociationFixturePath=path=>pattern.test(path);
 function itemId(raw){
  try{return decodeURIComponent(raw)}catch{throw fail('BOOKING_ASSOCIATION_INPUT_INVALID',400)}
