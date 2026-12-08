@@ -34,19 +34,27 @@ function configuredBookingService(booking,scope,store,id,clock){
  const dispatch=booking.dispatch?request=>booking.dispatch({ownerId:id,store:guarded,request,scope}):undefined;
  return createBookingRequestService({store:guarded,directory:booking.directory,clock,dispatch,canSend:request=>scope.authorized()&&booking.canSend?.(id,request)===true});
 }
-function configuredGenerationSchedule(config,accounts,sessions,clock,researcher){
+const recoveryServices=['discover','extract','enrich','inspect','reconcile','supplement','lookupIndex'];
+const recoveryEnv=Object.freeze({RIHLA_GENERATION_ENABLED:'1',RIHLA_GENERATION_HOSTS:'agenda.example.org'});
+function validateFixtureRecovery(recovery,schedule,researcher){
+ if(recovery===null){return}
+ if(!schedule||researcher!==undefined||typeof recovery.prepare!=='function'||recoveryServices.some(k=>typeof recovery.services?.[k]!=='function')){throw new Error('FIXTURE_GENERATION_RECOVERY_INVALID')}
+}
+function configuredGenerationSchedule(config,accounts,sessions,clock,researcher,recovery){
  if(config===null)return null;
  const dispatches=[...accounts.entries()].map(([ownerId,account])=>{
-  const store=generationWorkerStore({store:account.store,ownerId,isAccountLive:sessions.isAccountLive});
-  const generation=createItineraryGeneration({store,clock,durableDrafts:true,researcher,env:Object.freeze({}),fetcher:async()=>{throw Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
-  const dispatch=createGenerationQueueDispatch({store,generation});
+  const recovering=recovery!==null;
+  const store=generationWorkerStore({store:account.store,ownerId,isAccountLive:sessions.isAccountLive,allowRecovery:recovering});
+  const generation=createItineraryGeneration({store,clock,durableDrafts:true,...(recovering?{fencedRecovery:true,journeyServices:Object.fromEntries(recoveryServices.map(k=>[k,recovery.services[k]])),env:recoveryEnv}:{researcher,env:Object.freeze({})}),fetcher:async()=>{throw new Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
+  const dispatch=createGenerationQueueDispatch({store,generation,recoverInterruptedOnStartup:recovering});
   account.generationDispatch=dispatch;
   return dispatch;
  });
  return startGenerationQueueSchedule({...config,dispatches});
 }
-export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null,generationSchedule=null}={}){
- if(generationSchedule!==null&&typeof generationResearcher!=='function'){throw Error('FIXTURE_GENERATION_RESEARCHER_REQUIRED')}
+export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null,generationSchedule=null,generationRecovery=null}={}){
+ validateFixtureRecovery(generationRecovery,generationSchedule,generationResearcher);
+ if(generationSchedule!==null&&generationRecovery===null&&typeof generationResearcher!=='function'){throw new Error('FIXTURE_GENERATION_RESEARCHER_REQUIRED')}
  const root=mkdtempSync(join(tmpdir(),'rihla-owned-session-')),accounts=new Map();
  let sessions,deletion,backups,scheduled,intake,intakeDb,closed=false,generationScheduler,cleanupPending;
  const dbPath=join(root,'accounts.sqlite');
@@ -94,7 +102,12 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
    intake=createSyntheticMailIntake(intakeDb,{...mailIntake,clock:privacyClock});
   }
   if(maintenance!==null){scheduled=startFixturePrivacyMaintenance({...maintenance,runner:deletion,backups,clock:privacyClock})}
-  generationScheduler=configuredGenerationSchedule(generationSchedule,accounts,sessions,planningClock,generationResearcher);
+  if(generationRecovery!==null){
+   // Synthetic pre-start journal only: never call this from a request.
+   let index=0;
+   for(const account of accounts.values()){generationRecovery.prepare(account.store,index++)}
+  }
+  generationScheduler=configuredGenerationSchedule(generationSchedule,accounts,sessions,planningClock,generationResearcher,generationRecovery);
   const server=http.createServer((req,res)=>{
    try{
     if(closed)return reply(res,503,'FIXTURE_CLOSED');
