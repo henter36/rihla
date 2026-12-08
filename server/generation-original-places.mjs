@@ -6,24 +6,47 @@ const norm=x=>typeof x==='string'?x.normalize('NFKC').trim().replace(/\s+/g,' ')
 function sourceUrl(raw){
  try{const u=new URL(raw);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash?u.href:null}catch{return null}
 }
-function observationSource(record,point){
- const observations=record.identity?.venueObservations??[];
- for(const o of observations){
-  if(norm(o.name)!==norm(record.place)||o.pointKind!=='published_location_not_verified_entrance'||JSON.stringify(coordinates(o.point))!==JSON.stringify(point))continue;
-  const url=(o.sources??[]).map(s=>sourceUrl(s.url)).find(Boolean);
-  if(url)return url;
+const addressKeys={streetAddress:['street',300],postalCode:['postalCode',40],city:['city',120],region:['region',120],country:['country',120]};
+function publishedAddress(raw){
+ if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
+ const address=Object.fromEntries(Object.entries(addressKeys).map(([key,[from,max]])=>{
+  const value=raw[from];
+  return [key,typeof value==='string'&&value.trim()&&value.trim().length<=max?value.trim():null];
+ }));
+ return Object.values(address).some(Boolean)?address:null;
+}
+function addressConflict(observations){
+ return Object.keys(addressKeys).some(key=>new Set(observations.map(o=>norm(o.address?.[key])).filter(Boolean)).size>1);
+}
+function addressCount(o){return Object.values(o.address??{}).filter(Boolean).length;}
+function originalObservation(record,point){
+ const identity=record.identity;
+ if(!identity||identity.activityId!==record.id||norm(identity.venueName)!==norm(record.place)||identity.locationStatus==='ambiguous'||identity.issues?.some(i=>['VENUE_POINT_CONFLICT','VENUE_LOCALITY_CONFLICT'].includes(i)))return null;
+ const observations=[];
+ for(const o of identity.venueObservations??[]){
+  if(norm(o.name)!==norm(record.place))continue;
+  const sourceRef=(o.sources??[]).map(s=>sourceUrl(s.url)).find(Boolean);
+  if(!sourceRef)continue;
+  const publishedPoint=o.pointKind==='published_location_not_verified_entrance'?coordinates(o.point):null;
+  observations.push({sourceRef,address:publishedAddress(o.address),point:publishedPoint});
  }
- return null;
+ if(addressConflict(observations))return null;
+ // Preserve the published point when available. Do not combine address
+ // components from separate observations into an invented source record.
+ const eligible=point?observations.filter(o=>JSON.stringify(o.point)===JSON.stringify(point)):observations.filter(o=>!o.point&&o.address);
+ if(!point&&observations.some(o=>o.point))return null;
+ return eligible.sort((a,b)=>addressCount(b)-addressCount(a))[0]??null;
 }
 export function draftOriginalPlaces(preview,records){
  const points=geographicPoints(records),byId=new Map(records.map(r=>[r.id,r])),prepared=[];
  for(const day of preview.model.days){
   for(const item of day.items.filter(i=>i.kind==='activity')){
-   const record=byId.get(item.activityId),point=points.get(item.activityId);
-   if(!record||!point||record.sourceReview?.identityReviewRequired||record.sourceReview?.conflicts?.length||norm(record.place)!==norm(item.place)||norm(record.name)!==norm(item.title))continue;
-   const sourceRef=observationSource(record,point);
-   if(!sourceRef||record.place.length>200)continue;
-   prepared.push({dayId:day.id,stopId:item.id,label:item.place,savedPlaceId:null,originalPlace:{role:'activity',name:record.place,iataCode:null,address:null,point,source:'published_source',sourceRef,retention:'request_only',reviewRequired:true},proposedPlace:null,alternatives:[]});
+   const record=byId.get(item.activityId);
+   if(!record||record.sourceReview?.identityReviewRequired||record.sourceReview?.conflicts?.length||norm(record.place)!==norm(item.place)||norm(record.name)!==norm(item.title)||record.place.length>200)continue;
+   const observation=originalObservation(record,points.get(item.activityId));
+   if(!observation)continue;
+   const {sourceRef,address,point}=observation;
+   prepared.push({dayId:day.id,stopId:item.id,label:item.place,savedPlaceId:null,originalPlace:{role:'activity',name:record.place,iataCode:null,address,point,source:'published_source',sourceRef,retention:'request_only',reviewRequired:true},proposedPlace:null,alternatives:[]});
   }
  }
  return prepared;
