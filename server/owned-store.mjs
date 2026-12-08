@@ -102,9 +102,10 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
   const confirmedPlaces=trips.flatMap(record=>places.list(record.trip).map(row=>({tripId:record.trip.id,...row})));
   const lists=trips.map(record=>wishlists.readWishlist(record.trip.id)).filter(list=>list.revision>0);
   const mailAliases=bookingMail.bookingMailAliasMetadata(),inboxItems=bookingInbox.listBookingInboxItems(),bookingRequestItems=bookingRequests.listBookingRequests(),bookingReplyReviewItems=bookingReplyReviews.listBookingReplyReviews(),bookingMessageIds=bookingMessages.bookingMessageIdsForExport();
-  return {version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces,...(lists.length?{wishlists:lists}:{}),...(mailAliases.length?{mailAliases}:{}),...(inboxItems.length?{inboxItems}:{}),...(bookingRequestItems.length?{bookingRequestItems}:{}),...(bookingReplyReviewItems.length?{bookingReplyReviewItems}:{}),...(bookingMessageIds.length?{bookingMessageIds}:{})};
+  const bookingPlaceEvidence=bookingInbox.listBookingPlaceEvidence();
+  return {version:1,scope:'saved_trips_and_preferences',trips,preferences:preferences.getPreferences(),confirmedPlaces,...(bookingPlaceEvidence.length?{bookingPlaceEvidence}:{}),...(lists.length?{wishlists:lists}:{}),...(mailAliases.length?{mailAliases}:{}),...(inboxItems.length?{inboxItems}:{}),...(bookingRequestItems.length?{bookingRequestItems}:{}),...(bookingReplyReviewItems.length?{bookingReplyReviewItems}:{}),...(bookingMessageIds.length?{bookingMessageIds}:{})};
  };
- const exports=privacyExportsAccess(db,ownerId,{clock,requests,snapshot,readBookingMessages:bookingMessages.readExportBookingMessages,generationReferences:at=>generationExportReferences(db,ownerId,at),readGenerationData:(refs,at)=>readGenerationExport(db,ownerId,refs,at)});
+ const exports=privacyExportsAccess(db,ownerId,{clock,requests,snapshot,readBookingMessages:bookingMessages.readExportBookingMessages,readBookingPlaceEvidence:()=>bookingInbox.listBookingPlaceEvidence(),generationReferences:at=>generationExportReferences(db,ownerId,at),readGenerationData:(refs,at)=>readGenerationExport(db,ownerId,refs,at)});
  return Object.freeze({
   ...preferences,
   ...wishlists,

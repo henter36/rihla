@@ -8,6 +8,7 @@ import {extractStructuredBookingMail} from './booking-mail-extraction.mjs';
 import {bookingTripSuggestion} from './booking-trip-suggestion.mjs';
 import {bookingReviewAccess} from './booking-review.mjs';
 import {bookingFactIdentity} from './booking-fact-identity.mjs';
+import {initializeBookingPlaceEvidence,bookingPlaceEvidenceAccess} from './booking-place-evidence-store.mjs';
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const bounded=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n&&!/[\x00-\x1f\x7f]/.test(x);
 const time=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
@@ -25,10 +26,12 @@ export function initializeBookingInbox(db){
  FOREIGN KEY(owner_id,trip_id) REFERENCES owned_trips(owner_id,id) ON DELETE CASCADE);
  CREATE INDEX IF NOT EXISTS owned_booking_inbox_received ON owned_booking_inbox(owner_id,received_at);
  CREATE INDEX IF NOT EXISTS owned_booking_delivery_received ON owned_booking_mail_deliveries(owner_id,received_at);`);
+ initializeBookingPlaceEvidence(db);
 }
 export function bookingInboxAccess(db,ownerId,{clock=Date.now}={}){
  return Object.freeze({
   ...bookingReviewAccess(db,ownerId,{clock}),
+  ...bookingPlaceEvidenceAccess(db,ownerId),
   listBookingInboxItems(){
    const rows=db.prepare('SELECT trip_id,body FROM owned_booking_inbox WHERE owner_id=? ORDER BY received_at DESC,id LIMIT 500').all(ownerId);
    if(!rows.length){return []}
