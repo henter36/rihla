@@ -233,7 +233,8 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  // published. A delayed result never replaces a newer or approved draft.
  async function executeClaimed(input,normalized,executionToken=null,recovered=undefined){
   const d=await executeResearch(input,normalized,executionToken,recovered);
-  if(typeof preparePlaceSearch!=='function'||recovered!==undefined||!d.preview.routeReviewAvailable||d.approved||get(d.requestId)!==d)return output(get(d.requestId));
+  if(typeof preparePlaceSearch!=='function'||recovered!==undefined||!d.preview.routeReviewAvailable)return output(d);
+  if(d.approved||get(d.requestId)!==d)return output(get(d.requestId));
   d.placeReads=new Map();
   d.preparedPlaces=[];
   try{
