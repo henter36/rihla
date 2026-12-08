@@ -2258,23 +2258,25 @@
     {
       "id": "trip.fixed-max",
       "area": "التخطيط والشركاء",
-      "rule": "حد المواعيد الثابتة عند إنشاء رحلة، وكل موعد داخل ساعات اليوم ودون تداخل مع غيره.",
-      "value": "20 موعدًا",
+      "rule": "لا حد لعدد المواعيد الثابتة. كل موعد يقع داخل ساعات يومه ولا يتداخل مع غيره، وهذا وحده يحد عددها في الرحلة.",
+      "value": "بلا حد عددي",
       "decision": {
-        "by": "provisional",
+        "by": "owner",
+        "date": "2026-12-08",
         "ref": "#309",
-        "why": "قيمة القاعدة المشتركة الحالية"
+        "why": "قرار المالك: «لا تضع حد للمواعيد»."
       },
       "evidence": [
         {
-          "file": "mobile/generation-form.cjs",
-          "contains": "f.fixed.length>20"
+          "file": "mobile/ui/fixed-model.cjs",
+          "contains": "canAdd: dates.length > 0"
         },
         {
-          "file": "mobile/ui/fixed-model.cjs",
-          "contains": "const MAX = 20"
+          "file": "tests/ui-fixed-appointments.test.mjs",
+          "contains": "assert.equal(many.fixed.length, 22);"
         }
-      ]
+      ],
+      "gap": "الخادم ما زال يرفض أكثر من 20 موعدًا عند توليد البرنامج (GENERATION_LIMITS.fixedAppointments)؛ إزالته عند GPT."
     },
     {
       "id": "research.alternative-local-route-comparison",
