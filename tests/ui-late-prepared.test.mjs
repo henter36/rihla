@@ -11,17 +11,19 @@ const template = {tripId: 't', baseRevision: 2, dayId: 'd1', date: '2026-12-20',
 const blank = {completedCount: 0, skipIds: [], order: null, ready: '10:00', currentId: '', currentFix: null, capturedAt: null, stops: {}};
 const searching = () => { const q = []; return {q, search: async x => { q.push(x.query); return pe.places(x); }}; };
 
-test('«تأخرت» arrives prepared: every remaining stop has a place; nothing finished and no start place means no assumption', async () => {
+test('«تأخرت» arrives prepared: every stop has a place; with nothing finished the traveler is assumed at the day\'s lodging', async () => {
   const s = searching();
   const p = await lm.prepareLate(template, blank, 'إسطنبول', s.search);
   assert.deepEqual(Object.keys(p.stops).sort((a, b) => a.localeCompare(b)), ['$return', 'a1', 'a2']);
   assert.ok(Object.values(p.stops).every(x => x.confirmed && x.placeId));
-  assert.equal(p.current, null, 'the end place may be a new hotel: not assumed as where the traveler is');
-  assert.equal(s.q.filter(x => x.startsWith('فندق السلطان')).length, 1);
+  assert.equal(p.current.label, 'فندق السلطان', 'owner decision: assumed at the lodging unless something says otherwise');
+  assert.equal(s.q.filter(x => x.startsWith('فندق السلطان')).length, 1, 'one search for a label used twice');
   const rows = lm.stopsView(template, {...blank, stops: p.stops}, p.chosen);
   assert.ok(rows.every(r => r.chosen), 'no «حدد المكان» left');
-  const started = await lm.prepareLate({...template, startPlace: 'فندق البداية'}, blank, 'إسطنبول', searching().search);
-  assert.equal(started.current.label, 'فندق البداية', 'a stated start place is assumed');
+  const moving = await lm.prepareLate(template, blank, 'إسطنبول', searching().search, new Map(), {startPlace: 'فندق الأمس'});
+  assert.equal(moving.current.label, 'فندق الأمس', 'a hotel change today: the day starts at last night\'s hotel');
+  const stated = await lm.prepareLate({...template, startPlace: 'فندق البداية'}, blank, 'إسطنبول', searching().search, new Map(), {startPlace: 'غيره'});
+  assert.equal(stated.current.label, 'فندق البداية');
 });
 
 test('after a finished visit the assumed place is that visit; a set current place or device reading is kept', async () => {
@@ -52,9 +54,23 @@ test('an invalidated device reading is dropped with its result; a chosen place s
   assert.match(lm.CURRENT_NOTE, /دقيقتين/);
 });
 
+test('finished visits are assumed from the schedule; the traveler corrects them', () => {
+  const at = h => Date.parse(`2026-12-20T${String(h - 3).padStart(2, '0')}:00:00Z`);
+  const r = lm.scheduleHistory(template, blank, at(11));
+  assert.equal(r.form.completedCount, 1, 'آيا صوفيا ended at 10:30');
+  assert.equal(r.assumed, 'آيا صوفيا');
+  assert.match(lm.ASSUMED_DONE(r.assumed), /حسب الجدول/);
+  assert.equal(lm.scheduleHistory(template, blank, at(10)).assumed, null, 'nothing has ended yet: nothing assumed');
+  assert.equal(lm.scheduleHistory(template, blank, at(13)).form.completedCount, 2, 'every visit whose time passed, in order');
+  assert.equal(lm.scheduleHistory(template, {...blank, completedCount: 2}, at(13)).assumed, null, 'already recorded');
+  const src = read('mobile/ui/screens/RunningLate.js');
+  assert.match(src, /lm\.scheduleHistory\(template,lm\.active\.initializeActive\(template,day,now\(\)\),now\(\)\)/);
+  assert.match(src, /setDoneAssumed\(null\)/, 'a correction clears the assumption note');
+});
+
 test('the screen prepares on open, offers the device location in one tap, and still sends nothing before «احسب»', () => {
   const src = read('mobile/ui/screens/RunningLate.js');
-  assert.match(src, /lm\.prepareLate\(template,form,locality,api\.search,known\.current\)/);
+  assert.match(src, /lm\.prepareLate\(template,form,locality,api\.search,known\.current,day\)/);
   assert.match(src, /<LocationCapture purpose="active" fixture=\{fixture\}/, 'fixture readings in the synthetic environment');
   assert.match(src, /onInvalidate=\{dropFix\}/);
   assert.match(src, /setForm\(lm\.dropFix\);setResult\(null\)/, 'a result built on a dropped reading is cleared');

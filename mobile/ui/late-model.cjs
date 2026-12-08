@@ -88,11 +88,28 @@ function lateError(e) {
 // labels, and the traveler is assumed at the last finished visit (or the day's base) unless a
 // current place or device reading is already set. Labels without a result stay open; nothing is
 // sent before «احسب» and nothing saved before «اعتمد».
-async function prepareLate(template, form, locality, search, known = new Map()) {
+// Owner decision (2026-12-08): what the schedule says has ended is assumed done (in order, only
+// visits whose time has passed — the same rule the server enforces); the traveler corrects it.
+function scheduleHistory(template, form, now) {
+  const options = historyOptions(template, now);
+  const last = options.at(-1);
+  if (!form || !last || last.value <= form.completedCount) return {form, assumed: null};
+  return {form: active.changeHistory(template, form, last.value, now), assumed: template.activities[last.value - 1].title};
+}
+const ASSUMED_DONE = title => `افترضنا أنكم أنهيتم حتى «${title}» حسب الجدول. غيّره إن لم يكن كذلك.`;
+
+const text = x => typeof x === 'string' && x.trim() !== '' ? x : null;
+function lodgingOf(template, day) {
+  return text(template.startPlace) ?? text(day?.startPlace) ?? text(template.endPlace);
+}
+
+async function prepareLate(template, form, locality, search, known = new Map(), day = null) {
   const open = active.stopRows(template, form).filter(r => !form.stops[r.activityId]?.confirmed);
   const done = form.completedCount;
-  // Nothing finished yet: only a stated start place is assumed; the end place may be a new hotel.
-  const here = done > 0 ? template.activities[done - 1].place : template.startPlace ?? null;
+  // Owner decision (2026-12-08): with nothing finished, the traveler is assumed at the day's lodging
+  // unless something says otherwise. The day's start place is last night's lodging, so a hotel
+  // change today still starts from the old hotel; the end place is only a fallback.
+  const here = done > 0 ? template.activities[done - 1].place : lodgingOf(template, day);
   const needCurrent = !form.currentId && !form.currentFix && typeof here === 'string' && here.trim() !== '';
   const labels = [...new Set([...open.map(r => r.label), ...(needCurrent ? [here] : [])])];
   const {found} = await ap.resolve(labels, locality, search, known);
@@ -113,4 +130,4 @@ const dropFix = form => form?.currentFix ? {...form, currentFix: null, capturedA
 
 const CURRENT_NOTE = 'لا نحفظ هذه النقطة. قراءة الجهاز صالحة دقيقتين، والمكان المحدد عشر دقائق.';
 
-module.exports = {dropFix, CURRENT_NOTE, prepareLate, historyOptions, readyOptions, stopsView, resultView, lateError, MODE, active};
+module.exports = {scheduleHistory, ASSUMED_DONE, dropFix, CURRENT_NOTE, prepareLate, historyOptions, readyOptions, stopsView, resultView, lateError, MODE, active};
