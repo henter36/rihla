@@ -88,3 +88,19 @@ test('new original venue evidence invalidates an earlier booking review without 
  assert.equal(f.a.listBookingInboxItems()[0].placeEvidence,undefined);
  assert.throws(()=>f.a.stageBookingPlaceEvidence(item.id,fresh.reviewToken,evidence),{code:'BOOKING_PLACE_EVIDENCE_STALE'});
 });
+
+test('owner export reads original venue evidence only while the source booking still exists',t=>{
+ const f=setup(t),item=f.receive(),review=f.a.readBookingReview(item.id);
+ const evidence=[{role:'lodging',name:'Hotel Sol',iataCode:null,address:{streetAddress:'10 Example Street',postalCode:null,city:'Madrid',region:null,country:'ES'},point:{latitude:40,longitude:-3},source:'reservation_markup',sourceRef:item.sourceRef,retention:'allowed',reviewRequired:true}];
+ f.a.stageBookingPlaceEvidence(item.id,review.reviewToken,evidence);
+ const receipt=f.a.generatePrivacyExport({kind:'export',confirm:true});
+ const own=f.a.readPrivacyExport(receipt.id);
+ assert.deepEqual(own.bookingPlaceEvidence,[{bookingItemId:item.id,evidence}]);
+ assert.equal(own.bookingPlaceRefs,undefined);
+ const other=f.b.generatePrivacyExport({kind:'export',confirm:true});
+ assert.equal(f.b.readPrivacyExport(other.id).bookingPlaceEvidence,undefined);
+ f.db.exec('PRAGMA foreign_keys=ON');
+ f.db.prepare('DELETE FROM owned_booking_inbox WHERE owner_id=? AND id=?').run('A',item.id);
+ assert.deepEqual(f.a.readPrivacyExport(receipt.id).bookingPlaceEvidence,[]);
+ assert.deepEqual(f.a.listBookingPlaceEvidence(),[]);
+});
