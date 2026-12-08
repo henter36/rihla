@@ -190,9 +190,9 @@ test('#324: advisory S2259 approximation is reported in its own section and neve
   assert.equal(r.advisory.length, 1);
   assert.equal(r.other.length, 0);
   assert.match(sonarMarkdown(r), /⚠️ 1 تحذير موثوقية تقريبي .*لا يمنع الدمج/);
-  const config = read('scripts/sonarjs/eslint.config.mjs'), setup = read('scripts/sonarjs/setup.sh'), verify = read('.github/workflows/verify.yml');
+  const config = read('scripts/sonarjs/eslint.config.mjs'), setup = read('scripts/sonarjs/setup.sh');
   assert.match(config, /import rihla from '\.\/rihla-rules\.mjs';/);
   assert.match(config, /'rihla\/optional-then-direct': 'warn'/);
   assert.match(setup, /cp "\$\(dirname "\$0"\)\/rihla-rules\.mjs" "\$dir\/rihla-rules\.mjs"/);
-  assert.match(verify, /node scripts\/sonarjs\/check-rihla-rules\.mjs "\$RUNNER_TEMP\/sonarjs" \|\| echo "::warning::/);
+  assert.match(setup, /node "\$\(dirname "\$0"\)\/check-rihla-rules\.mjs" "\$dir" >&2 \|\| echo "::warning::advisory S2259 rule self-check failed" >&2/, 'self-check on every install; stdout stays the CLI path');
 });

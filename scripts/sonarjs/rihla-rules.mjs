@@ -4,8 +4,15 @@
 //   a?.id === b.id && use(a.label)          // a?.id equal to a non-literal does not prove a exists
 //   …x?.kind…;  if (x !== null && x.kind)   // x may still be undefined; !== null is half a guard
 // Advisory only (#324 review): reported, never blocking, so a false positive cannot stop a merge.
+// Known limits (an approximation, not a data-flow analysis): only && chains and one function are
+// considered; reassignment, optional calls x?.(), IIFEs, || / ?? and early returns are not
+// followed; a user function such as valid(x?.id) is never taken as proof.
 const isId = (n, name) => n?.type === 'Identifier' && (name === undefined || n.name === name);
-const nullish = n => (n?.type === 'Literal' && n.value === null) || isId(n, 'undefined');
+// Globals a file may shadow (const undefined = …, function f(Array) …); shadowed ones prove nothing.
+let shadowed = new Set();
+const global = (n, name) => isId(n, name) && !shadowed.has(name);
+const nullish = n => (n?.type === 'Literal' && n.value === null) || global(n, 'undefined');
+const isUndefined = n => global(n, 'undefined');
 const literal = n => n?.type === 'Literal' && n.value !== null || n?.type === 'TemplateLiteral' && n.expressions.length === 0;
 // x?.a.b… → the identifier x when the chain starts with an optional read on it.
 function optionalBase(n) {
@@ -19,25 +26,33 @@ function optionalBase(n) {
 }
 // Names this && operand proves non-null when it is true; partial: only one of null/undefined excluded.
 const EQ = new Set(['===', '==']), NE = new Set(['!==', '!=']);
+// x != null excludes both; x !== null or x !== undefined only one (partial).
+// x?.a !== undefined proves x (x?.a is undefined when x is missing); x?.a !== null does not.
+const provesBase = (op, b) => (EQ.has(op) && literal(b)) || (op === '!=' && nullish(b)) || (op === '!==' && isUndefined(b));
+function nullCompare(op, a, b, full, partial) {
+  if (!isId(a) || !nullish(b)) return;
+  if (op === '!=') full.add(a.name);
+  if (op === '!==') partial.add(a.name);
+}
+// typeof x === 'object' is also true for null (partial); typeof x?.a === 'string' proves x.
+function typeofCompare(op, a, b, full, partial) {
+  if (a?.type !== 'UnaryExpression' || a.operator !== 'typeof' || !EQ.has(op) || !literal(b) || b.value === 'undefined') return;
+  if (isId(a.argument)) (b.value === 'object' ? partial : full).add(a.argument.name);
+  const ab = optionalBase(a.argument);
+  if (ab) full.add(ab);
+}
 function compareSide(op, a, b, full, partial) {
-  if (isId(a) && nullish(b)) {
-    if (op === '!=') full.add(a.name);
-    if (op === '!==') partial.add(a.name);
-  }
+  nullCompare(op, a, b, full, partial);
   const base = optionalBase(a);
-  if (base && ((EQ.has(op) && literal(b)) || (NE.has(op) && nullish(b)))) full.add(base);
-  if (a?.type === 'UnaryExpression' && a.operator === 'typeof' && EQ.has(op) && literal(b) && b.value !== 'undefined') {
-    if (isId(a.argument)) full.add(a.argument.name);
-    const ab = optionalBase(a.argument);
-    if (ab) full.add(ab);
-  }
+  if (base && provesBase(op, b)) full.add(base);
+  typeofCompare(op, a, b, full, partial);
 }
 // Built-in checks whose true result proves the argument is a value: Array.isArray, Number.is*,
 // and ['a', 'b'].includes(x?.k) (true only when x?.k is one of the literals).
 function callProves(t, full) {
   const c = t.type === 'CallExpression' && t.callee?.type === 'MemberExpression' ? t.callee : null;
   if (!c) return;
-  const typed = (isId(c.object, 'Array') && c.property?.name === 'isArray') || (isId(c.object, 'Number') && ['isFinite', 'isInteger', 'isSafeInteger'].includes(c.property?.name));
+  const typed = (global(c.object, 'Array') && c.property?.name === 'isArray') || (global(c.object, 'Number') && ['isFinite', 'isInteger', 'isSafeInteger'].includes(c.property?.name));
   const listed = c.property?.name === 'includes' && c.object?.type === 'ArrayExpression' && c.object.elements.length > 0 && c.object.elements.every(e => literal(e));
   if (!typed && !listed) return;
   const a = t.arguments[0];
@@ -105,6 +120,8 @@ export const optionalThenDirect = {
         seen.push(node);
       },
       'Program:exit'() {
+        const manager = context.sourceCode?.scopeManager ?? context.getSourceCode?.().scopeManager;
+        shadowed = new Set((manager?.scopes ?? []).flatMap(sc => sc.variables.filter(v => v.defs.length > 0).map(v => v.name)).filter(n => ['undefined', 'Array', 'Number'].includes(n)));
         const reported = new Set();
         const report = (n, name, why) => {
           if (reported.has(n.range[0])) return;
