@@ -103,6 +103,17 @@ function associate(item,trips,tripId,placeEvidence){
  const association=proposeBookingAssociation(item,{trips,placeEvidence,boundTripId:tripId});
  return {...item,association:{...association,associationRevision:1}};
 }
+// Re-delivery with newly authorized evidence may enrich an unchanged pending
+// card only. Do not reopen an approved/unlinked card or overwrite evidence.
+function backfillOriginalPlaces(db,ownerId,row,candidate,issuerKey,canRetainPlaceEvidence){
+ if(row.place_body!==null||typeof canRetainPlaceEvidence!=='function')return false;
+ const item=JSON.parse(row.body);
+ if(item.status!=='pending_link'||item.association?.state==='unlinked_by_traveler'||item.review?.state==='user_confirmed')return false;
+ const evidence=retainedOriginalPlaces(ownerId,item,candidate,issuerKey,canRetainPlaceEvidence);
+ if(!evidence.length)return false;
+ insertReceivedBookingPlaceEvidence(db,ownerId,item,evidence);
+ return true;
+}
 export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now,canRetainPlaceEvidence,prepareAssociations=false}={}){
  const input=validatedEnvelope(envelope),at=clock();
  if(!Buffer.isBuffer(key)||key.length!==32||!time(at)){throw fail('BOOKING_MAIL_CONFIG_INVALID',500)}
@@ -122,12 +133,16 @@ export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now,canReta
   const extracted=extractStructuredBookingMail(input.html,{includePlaceEvidence:typeof canRetainPlaceEvidence==='function'});
   const candidates=extracted.length?extracted:[null];
   if(candidates.length>20){throw fail('BOOKING_MAIL_TOO_MANY_RESERVATIONS',400)}
-  const existing=db.prepare('SELECT 1 FROM owned_booking_inbox WHERE owner_id=? AND dedup_key=?');
+  const existing=db.prepare('SELECT i.body,p.body AS place_body FROM owned_booking_inbox i LEFT JOIN owned_booking_place_evidence p ON p.owner_id=i.owner_id AND p.booking_item_id=i.id WHERE i.owner_id=? AND i.dedup_key=?');
   const insert=db.prepare('INSERT INTO owned_booking_inbox VALUES(?,?,?,?,?,?)');
-  let added=0;
+  let added=0,backfilled=false;
   for(const [index,candidate] of candidates.entries()){
    const fingerprint=dedup(key,ownerId,tripId,input,candidate,deliveryKey,index);
-   if(existing.get(ownerId,fingerprint)){continue}
+   const prior=existing.get(ownerId,fingerprint);
+   if(prior){
+    if(backfillOriginalPlaces(db,ownerId,prior,candidate,input.issuerKey,canRetainPlaceEvidence))backfilled=true;
+    continue;
+   }
    if(count+added>=500){throw fail('BOOKING_MAIL_INBOX_CAPACITY',409)}
    const id=randomUUID(),raw=preview(candidate,at,id);
    const placeEvidence=retainedOriginalPlaces(ownerId,raw,candidate,input.issuerKey,canRetainPlaceEvidence);
@@ -136,6 +151,7 @@ export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now,canReta
    if(placeEvidence.length){insertReceivedBookingPlaceEvidence(db,ownerId,item,placeEvidence)}
    added++;
   }
+  if(backfilled)refreshBookingAssociations(db,ownerId);
   db.prepare('INSERT INTO owned_booking_mail_deliveries VALUES(?,?,?)').run(ownerId,deliveryKey,at);
   db.exec('COMMIT');return {added,duplicate:added===0};
  }catch(e){db.exec('ROLLBACK');throw e}
