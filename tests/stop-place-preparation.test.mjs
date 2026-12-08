@@ -166,7 +166,11 @@ test('transport counts survive wrappers and exclude locally rejected ledger rese
  let calls=0,reservations=0,finishes=0;
  const fetcher=async()=>{calls++;return {ok:true,json:async()=>({places:[{id:'near',displayName:{text:'Museum'},location:{latitude:40,longitude:2}}],nextPageToken:'next'})}};
  const ledger={reserve(){reservations++;if(reservations===2){throw new Error('local daily quota');}return {attemptId:'first'}},finish(){finishes++}};
- const search=(i,o)=>searchPlaces(i,{...o,ledger});
+ const search=async(i,o)=>{
+  const {providerRequests,...result}=await searchPlaces(i,{...o,ledger});
+  assert.equal(providerRequests,calls);
+  return result;
+ };
  const result=await prepareStopPlaces(input,{env,fetcher,search});
  assert.equal(result.providerRequests,1);
  assert.equal(result.stations[0].searchOutcome,'provider_failed');
@@ -182,4 +186,13 @@ test('a dispatched transport failure remains an observed request',async()=>{
  const result=await prepareStopPlaces(input,{env:{GOOGLE_MAPS_API_KEY:'synthetic'},search,fetcher:async()=>{throw new Error('unknown transport result')}});
  assert.equal(result.providerRequests,1);
  assert.equal(result.stations[0].searchOutcome,'provider_failed');
+});
+
+test('a failing optional transport observer does not suppress the actual request',async()=>{
+ let calls=0;
+ const result=await searchPlaces({query:'Museum Madrid'},{env:{GOOGLE_MAPS_API_KEY:'synthetic'},includeLocation:true,onTransportAttempt:()=>{throw new Error('observer failed')},fetcher:async()=>{calls++;return {ok:true,json:async()=>({places:[{id:'near',displayName:{text:'Museum'},location:{latitude:40,longitude:2}}]})}}});
+ assert.equal(calls,1);
+ assert.equal(result.providerRequests,1);
+ assert.equal(result.complete,true);
+ assert.equal(result.providerFailed,false);
 });
