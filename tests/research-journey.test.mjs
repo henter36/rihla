@@ -334,3 +334,36 @@ test('policy-bound replay cannot swallow a recovered review identity mismatch an
  await assert.rejects(runJourney(state,f),{code:'STAGE_REQUIRES_REVIEW'});
  assert.deepEqual(f.calls,[]);assert.equal(state.result,undefined);
 });
+
+test('expanded workflow reserves a fifth request for unresolved date windows only',async()=>{
+ for(const profile of ['legacy','expanded_v1']){
+  const f=fixture(),url='https://agenda.example.org/event';
+  f.state.modelBudgetProfile=profile;
+  f.services.extract=async()=>({cards:[{id:'activity-1',name:'Market',place:'Square',kind:'event',sources:[{url}]}]});
+  f.services.reconcile=(s,i)=>({discovery:{required:true},activities:[{id:'activity-1',name:'Market',place:'Square',status:'pending',issues:['DATE_SPECIFIC_WINDOW_REQUIRED']}]});
+  f.services.discover=async(b,o)=>{
+   f.calls.push(o.profile);
+   assert.equal(o.modelBudgetProfile,profile==='expanded_v1'?profile:undefined);
+   return {status:'research_candidate',text:'saved raw report'};
+  };
+  await runJourney(f.state,f);
+  const summary=journeySummary(f.state);
+  assert.equal(summary.providerRequestsAttempted,profile==='expanded_v1'?5:4);
+  assert.equal(summary.budget.providerRequests,profile==='expanded_v1'?5:4);
+  const count=f.calls.length;
+  await runJourney(f.state,f);
+  assert.equal(f.calls.length,count);
+ }
+ const complete=fixture({gaps:false});
+ complete.state.modelBudgetProfile='expanded_v1';
+ await runJourney(complete.state,complete);
+ assert.equal(journeySummary(complete.state).providerRequestsAttempted,2);
+});
+test('model profile is bound to recovery without invalidating default fingerprints',()=>{
+ const state=newJourneyState(input,['agenda.example.org'],Date.now(),12,'expanded_v1');
+ const progress=projectJourneyProgress(state);
+ assert.throws(()=>restorePolicyBoundJourneyState(input,state.hosts,null,progress,{}),{code:'STAGE_REQUIRES_REVIEW'});
+ const restored=restorePolicyBoundJourneyState(input,state.hosts,null,progress,{},12,'expanded_v1');
+ assert.equal(journeySummary(restored).budget.toolCalls,64);
+ assert.equal(journeySummary(restored).budget.outputTokens,105000);
+});
