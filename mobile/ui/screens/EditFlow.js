@@ -115,7 +115,7 @@ function FoundPlaces({list,onChange}){
  return <Card style={s.gap}>
   <Txt weight="bold" accessibilityRole="header" aria-level={2}>الأماكن</Txt>
   <Txt style={s.caption}>{ap.TEXT.review}</Txt>
-  {list.map(p=><View key={p.label+p.name} style={s.gap}><Txt weight="semibold">{p.label}</Txt><Txt>{p.name}</Txt>{p.address&&<Txt style={s.caption}>{p.address}</Txt>}</View>)}
+  {list.map(p=><View key={p.label+p.name} style={s.gap}><Txt weight="semibold">{p.label}</Txt><Txt>{p.name}</Txt>{p.address&&<Txt style={s.caption}>{p.address}</Txt>}{p.conflict&&<Txt style={{color:c.warnFg,fontSize:size.sm}}>{ap.TEXT.conflict}</Txt>}</View>)}
   <Button variant="outline" title="غيّر مكانًا" onPress={onChange}/>
  </Card>;
 }
