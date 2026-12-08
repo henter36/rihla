@@ -91,8 +91,9 @@ function lateError(e) {
 async function prepareLate(template, form, locality, search, known = new Map()) {
   const open = active.stopRows(template, form).filter(r => !form.stops[r.activityId]?.confirmed);
   const done = form.completedCount;
-  const here = done > 0 ? template.activities[done - 1].place : template.endPlace;
-  const needCurrent = !form.currentId && !form.currentFix;
+  // Nothing finished yet: only a stated start place is assumed; the end place may be a new hotel.
+  const here = done > 0 ? template.activities[done - 1].place : template.startPlace ?? null;
+  const needCurrent = !form.currentId && !form.currentFix && typeof here === 'string' && here.trim() !== '';
   const labels = [...new Set([...open.map(r => r.label), ...(needCurrent ? [here] : [])])];
   const {found} = await ap.resolve(labels, locality, search, known);
   const at = l => found.get(String(l ?? '').trim().toLowerCase());
@@ -107,4 +108,9 @@ async function prepareLate(template, form, locality, search, known = new Map()) 
   return {stops, chosen, current: c ? {placeId: c.placeId, name: c.name, label: here} : null, known: new Map([...known, ...found])};
 }
 
-module.exports = {prepareLate, historyOptions, readyOptions, stopsView, resultView, lateError, MODE, active};
+// A device reading that was invalidated is removed; a chosen place stays.
+const dropFix = form => form?.currentFix ? {...form, currentFix: null, capturedAt: null} : form;
+
+const CURRENT_NOTE = 'لا نحفظ هذه النقطة. قراءة الجهاز صالحة دقيقتين، والمكان المحدد عشر دقائق.';
+
+module.exports = {dropFix, CURRENT_NOTE, prepareLate, historyOptions, readyOptions, stopsView, resultView, lateError, MODE, active};

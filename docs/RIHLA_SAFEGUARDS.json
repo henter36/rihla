@@ -3607,7 +3607,7 @@
     {
       "id": "trip.late-prepared-by-rihla",
       "area": "التخطيط والشركاء",
-      "rule": "تفتح «تأخرت» جاهزة: لكل محطة متبقية مكان من بحث واحد باسمها، ويُفترض أن المسافر في آخر ما أنهاه (أو مبيت اليوم إن لم ينهِ شيئًا) مع عبارة «افترضنا أنكم هنا». موقع الجهاز اختياري بنقرة واحدة، قراءة واحدة لا تُحفظ ولا تُرسل قبل «احسب بقية اليوم». المكان الذي يختاره المسافر أو قراءة الجهاز لا تُستبدل، ولا يُعتمد شيء قبل «اعتمد الترتيب الجديد».",
+      "rule": "تفتح «تأخرت» جاهزة: لكل محطة متبقية مكان من بحث واحد باسمها. يُفترض أن المسافر في آخر ما أنهاه، أو في مكان البداية إن ذُكر؛ إن لم ينهِ شيئًا ولم يُذكر مكان البداية فلا افتراض (مكان النهاية قد يكون فندقًا جديدًا). اختيار المسافر لمكانه أو قراءة الجهاز لا يستبدلها تجهيز متأخر. موقع الجهاز اختياري بنقرة: قراءة واحدة صالحة دقيقتين، اصطناعية في بيئة الاختبار، لا تُحفظ ولا تُرسل قبل «احسب بقية اليوم»، وتُحذف مع النتيجة المبنية عليها إذا أُبطلت (انتقال التطبيق للخلفية أو قراءة جديدة). لا يُعتمد شيء قبل «اعتمد الترتيب الجديد».",
       "value": "بحث واحد لكل اسم",
       "decision": {
         "by": "owner",
@@ -3618,11 +3618,11 @@
       "evidence": [
         {
           "file": "mobile/ui/late-model.cjs",
-          "contains": "const here = done > 0 ? template.activities[done - 1].place : template.endPlace;"
+          "contains": "const here = done > 0 ? template.activities[done - 1].place : template.startPlace ?? null;"
         },
         {
           "file": "mobile/ui/screens/RunningLate.js",
-          "contains": "<LocationCapture purpose=\"active\" Button={Button} disabled={busy} onCapture={useFix} onInvalidate={()=>{}}/>"
+          "contains": "<LocationCapture purpose=\"active\" fixture={fixture} Button={Button} disabled={busy} onCapture={useFix} onInvalidate={dropFix}/>"
         },
         {
           "file": "tests/ui-late-prepared.test.mjs",

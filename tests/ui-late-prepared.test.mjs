@@ -11,15 +11,17 @@ const template = {tripId: 't', baseRevision: 2, dayId: 'd1', date: '2026-12-20',
 const blank = {completedCount: 0, skipIds: [], order: null, ready: '10:00', currentId: '', currentFix: null, capturedAt: null, stops: {}};
 const searching = () => { const q = []; return {q, search: async x => { q.push(x.query); return pe.places(x); }}; };
 
-test('«تأخرت» arrives prepared: every remaining stop has a place, the traveler is assumed at the day base', async () => {
+test('«تأخرت» arrives prepared: every remaining stop has a place; nothing finished and no start place means no assumption', async () => {
   const s = searching();
   const p = await lm.prepareLate(template, blank, 'إسطنبول', s.search);
   assert.deepEqual(Object.keys(p.stops).sort((a, b) => a.localeCompare(b)), ['$return', 'a1', 'a2']);
   assert.ok(Object.values(p.stops).every(x => x.confirmed && x.placeId));
-  assert.equal(p.current.label, 'فندق السلطان', 'nothing finished yet: the day base');
-  assert.equal(s.q.filter(x => x.startsWith('فندق السلطان')).length, 1, 'one search for a label used twice');
+  assert.equal(p.current, null, 'the end place may be a new hotel: not assumed as where the traveler is');
+  assert.equal(s.q.filter(x => x.startsWith('فندق السلطان')).length, 1);
   const rows = lm.stopsView(template, {...blank, stops: p.stops}, p.chosen);
   assert.ok(rows.every(r => r.chosen), 'no «حدد المكان» left');
+  const started = await lm.prepareLate({...template, startPlace: 'فندق البداية'}, blank, 'إسطنبول', searching().search);
+  assert.equal(started.current.label, 'فندق البداية', 'a stated start place is assumed');
 });
 
 test('after a finished visit the assumed place is that visit; a set current place or device reading is kept', async () => {
@@ -42,10 +44,26 @@ test('places already chosen are not searched again; a label without result stays
   assert.ok(none.stops.a1);
 });
 
+test('an invalidated device reading is dropped with its result; a chosen place stays', () => {
+  const withFix = {...blank, currentFix: {point: {latitude: 41, longitude: 29}, capturedAt: 'x'}, capturedAt: 'x'};
+  assert.deepEqual(lm.dropFix(withFix), {...blank, currentFix: null, capturedAt: null});
+  const chosen = {...blank, currentId: 'p1', capturedAt: 'y'};
+  assert.equal(lm.dropFix(chosen), chosen);
+  assert.match(lm.CURRENT_NOTE, /دقيقتين/);
+});
+
 test('the screen prepares on open, offers the device location in one tap, and still sends nothing before «احسب»', () => {
   const src = read('mobile/ui/screens/RunningLate.js');
   assert.match(src, /lm\.prepareLate\(template,form,locality,api\.search,known\.current\)/);
-  assert.match(src, /<LocationCapture purpose="active"/);
+  assert.match(src, /<LocationCapture purpose="active" fixture=\{fixture\}/, 'fixture readings in the synthetic environment');
+  assert.match(src, /onInvalidate=\{dropFix\}/);
+  assert.match(src, /setForm\(lm\.dropFix\);setResult\(null\)/, 'a result built on a dropped reading is cleared');
+  assert.match(src, /const assume=p\.current&&!own\.current;/, 'a late preparation never overrides the traveler\'s own choice');
+  assert.match(src, /const pickCurrent=\(p,name\)=>\{own\.current=true;/);
+  assert.match(src, /const useFix=fix=>\{own\.current=true;/);
+  assert.match(src, /const fixture=useFixture\(\);/);
+  assert.match(read('mobile/App.js'), /<FixtureContext\.Provider value=\{fixture\}><AppShell /);
+  assert.match(read('mobile/ui/screens/ReturnPlanFlow.js'), /<LocationCapture purpose="active" fixture=\{fixture\}/);
   assert.match(src, /افترضنا أنكم هنا/);
   assert.doesNotMatch(src, /لا نقرأ موقع الجهاز/);
   assert.match(src, /onPress=\{\(\)=>send\(form\)\}/);

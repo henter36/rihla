@@ -6,6 +6,7 @@ import {Banner,Button,Card,Txt} from '../components';
 import {Radio} from '../PlaceSearch';
 import {FlowHeader,flow as s} from '../FlowParts';
 import LocationCapture from '../../LocationCapture';
+import {useFixture} from '../fixture-context';
 const rp=require('../return-plan-model.cjs');
 const {color:c}=require('../tokens.cjs');
 
@@ -52,6 +53,7 @@ function Ready({view,busy,onAdjust}){
 }
 
 export default function ReturnPlanFlow({model,dayId,api,onCancel}){
+ const fixture=useFixture();
  const day=model.days.find(d=>d.id===dayId);
  const [choice,setChoice]=useState({}),[preview,setPreview]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const run=next=>{
@@ -80,7 +82,7 @@ export default function ReturnPlanFlow({model,dayId,api,onCancel}){
   {view?.ask==='flight'&&view.choices.map(k=><Button key={k.key} variant="outline" title={k.text} disabled={busy} onPress={()=>run({...choice,bookingItemId:k.bookingItemId,segmentId:k.segmentId})}/>)}
   {view?.ask==='origin'&&<Card style={s.gap}>
    <Button variant="outline" title="من آخر إقامة" disabled={busy} onPress={()=>run({...choice,origin:{kind:'last_lodging'}})}/>
-   <LocationCapture purpose="active" Button={Button} disabled={busy} onInvalidate={()=>{}} onCapture={fix=>run({...choice,origin:{kind:'current_location',locationConsent:true,latitude:fix.point.latitude,longitude:fix.point.longitude}})}/>
+   <LocationCapture purpose="active" fixture={fixture} Button={Button} disabled={busy} onInvalidate={()=>{}} onCapture={fix=>run({...choice,origin:{kind:'current_location',locationConsent:true,latitude:fix.point.latitude,longitude:fix.point.longitude}})}/>
   </Card>}
   {(view?.ask==='destination'||view?.ask==='departure')&&<Button variant="quiet" title="لا رحلة طيران: أعود إلى مدينتي" disabled={busy} onPress={()=>run({...choice,manualDeparture:undefined,destination:{kind:'home_base'}})}/>}
   {view?.state==='route_unavailable'&&<Button variant="outline" title="حاول مرة أخرى" disabled={busy} onPress={()=>run(choice)}/>}
