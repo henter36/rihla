@@ -28,7 +28,8 @@
           "isAndroidForegroundServiceEnabled": false
         }
       ],
-      "expo-font"
+      "expo-font",
+      "expo-sharing"
     ]
   }
 }
