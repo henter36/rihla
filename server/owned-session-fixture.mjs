@@ -79,8 +79,11 @@ function fixtureRouteAllowed(req,path,raw,syntheticMaps){
  if(path==='/me/trips'&&req.method==='GET')return true;
  return syntheticMaps&&req.method==='POST'&&['/places/preview','/routes/preview'].includes(raw);
 }
+function validateBookingAssociationPreview(value){
+ if(typeof value!=='boolean'){throw new Error('FIXTURE_ASSOCIATION_MODE_INVALID')}
+}
 export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null,generationSchedule=null,generationRecovery=null,syntheticMaps=false,bookingAssociationPreview=false}={}){
- if(typeof bookingAssociationPreview!=='boolean'){throw Error('FIXTURE_ASSOCIATION_MODE_INVALID')}
+ validateBookingAssociationPreview(bookingAssociationPreview);
  const providerConfig=fixtureProviderConfig(syntheticMaps);
  validateFixtureRecovery(generationRecovery,generationSchedule,generationResearcher);
  if(generationSchedule!==null&&generationRecovery===null&&typeof generationResearcher!=='function'){throw new Error('FIXTURE_GENERATION_RESEARCHER_REQUIRED')}
