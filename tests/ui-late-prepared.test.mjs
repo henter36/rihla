@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import lm from '../mobile/ui/late-model.cjs';
+import pe from '../mobile/ui/preview-edits.cjs';
+
+const read = p => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const template = {tripId: 't', baseRevision: 2, dayId: 'd1', date: '2026-12-20', zone: 'Europe/Istanbul', completedIds: [], endPlace: 'فندق السلطان', limits: {}, note: '',
+  activities: [{id: 'a1', title: 'آيا صوفيا', place: 'آيا صوفيا', start: 540, duration: 90, completed: false, protected: false},
+    {id: 'a2', title: 'البازار', place: 'البازار الكبير', start: 660, duration: 60, completed: false, protected: true}]};
+const blank = {completedCount: 0, skipIds: [], order: null, ready: '10:00', currentId: '', currentFix: null, capturedAt: null, stops: {}};
+const searching = () => { const q = []; return {q, search: async x => { q.push(x.query); return pe.places(x); }}; };
+
+test('«تأخرت» arrives prepared: every remaining stop has a place, the traveler is assumed at the day base', async () => {
+  const s = searching();
+  const p = await lm.prepareLate(template, blank, 'إسطنبول', s.search);
+  assert.deepEqual(Object.keys(p.stops).sort((a, b) => a.localeCompare(b)), ['$return', 'a1', 'a2']);
+  assert.ok(Object.values(p.stops).every(x => x.confirmed && x.placeId));
+  assert.equal(p.current.label, 'فندق السلطان', 'nothing finished yet: the day base');
+  assert.equal(s.q.filter(x => x.startsWith('فندق السلطان')).length, 1, 'one search for a label used twice');
+  const rows = lm.stopsView(template, {...blank, stops: p.stops}, p.chosen);
+  assert.ok(rows.every(r => r.chosen), 'no «حدد المكان» left');
+});
+
+test('after a finished visit the assumed place is that visit; a set current place or device reading is kept', async () => {
+  const p = await lm.prepareLate(template, {...blank, completedCount: 1}, 'إسطنبول', searching().search);
+  assert.equal(p.current.label, 'آيا صوفيا');
+  assert.equal(p.stops.a1, undefined, 'a finished visit is not a remaining stop');
+  const kept = await lm.prepareLate(template, {...blank, currentId: 'mine', capturedAt: new Date().toISOString()}, 'إسطنبول', searching().search);
+  assert.equal(kept.current, null);
+  const fix = await lm.prepareLate(template, {...blank, currentFix: {point: {latitude: 41, longitude: 29}}}, 'إسطنبول', searching().search);
+  assert.equal(fix.current, null);
+});
+
+test('places already chosen are not searched again; a label without result stays open', async () => {
+  const first = await lm.prepareLate(template, blank, 'إسطنبول', searching().search);
+  const again = searching();
+  await lm.prepareLate(template, blank, 'إسطنبول', again.search, first.known);
+  assert.deepEqual(again.q, []);
+  const none = await lm.prepareLate(template, blank, 'إسطنبول', async x => x.query.startsWith('البازار') ? {status: 'place_candidates', source: 'Google Maps', retrievedAt: new Date().toISOString(), places: []} : pe.places(x));
+  assert.equal(none.stops.a2, undefined);
+  assert.ok(none.stops.a1);
+});
+
+test('the screen prepares on open, offers the device location in one tap, and still sends nothing before «احسب»', () => {
+  const src = read('mobile/ui/screens/RunningLate.js');
+  assert.match(src, /lm\.prepareLate\(template,form,locality,api\.search,known\.current\)/);
+  assert.match(src, /<LocationCapture purpose="active"/);
+  assert.match(src, /افترضنا أنكم هنا/);
+  assert.doesNotMatch(src, /لا نقرأ موقع الجهاز/);
+  assert.match(src, /onPress=\{\(\)=>send\(form\)\}/);
+});
