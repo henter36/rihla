@@ -64,7 +64,7 @@ test('check builds the documented body, and the server accepts it as is', () => 
   assertCurrentResponse('lodgingPreview', 200, preview);
   const view = lm.previewView(preview);
   assert.equal(view.canAccept, true);
-  assert.deepEqual(view.days.map(d => d.after), ['تبدأ من Airport وتنتهي في Hotel A', 'تبدأ وتنتهي في Hotel A', 'تبدأ من Hotel A وتنتهي في Hotel B', 'تبدأ من Hotel B وتنتهي في Airport']);
+  assert.deepEqual(view.days.map(d => d.after), ['تبدأ من Airport وتنتهي في Hotel A', 'تبدأ وتنتهي في Hotel A', 'تبدأ من Hotel A وتنتهي في Hotel B', 'تبدأ وتنتهي في Hotel B']);
   assert.ok(view.days[0].slots[0].startsWith('تسجيل دخول مخطط — Hotel A'));
   assert.match(view.note, /وليست حجزًا/);
 });

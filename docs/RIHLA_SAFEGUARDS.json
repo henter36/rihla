@@ -2190,7 +2190,7 @@
     {
       "id": "lodging.not-a-booking",
       "area": "التخطيط والشركاء",
-      "rule": "خطة المبيت يدخلها المسافر بنفسه: لا تحجز ولا تغيّر شيئًا لدى الفندق، وتُحفظ فقط بعد معاينة أثرها على الأيام واعتماد صريح.",
+      "rule": "خطة المبيت يدخلها المسافر بنفسه: لا تحجز ولا تغيّر شيئًا لدى الفندق، وتُحفظ فقط بعد معاينة أثرها على الأيام واعتماد صريح. عند معاينة المبيت، ينتهي يوم المغادرة افتراضيًا في آخر إقامة مخططة ويبدأ اليوم الأول من نقطة بدايته الأصلية؛ تبقى المواعيد والحجوزات ثابتة ولا تُنشأ خطة عودة تلقائيًا.",
       "value": "معاينة ثم «اعتمد»؛ providerMutation = false",
       "decision": {
         "by": "design",
@@ -2209,8 +2209,13 @@
         {
           "file": "mobile/ui/screens/LodgingFlow.js",
           "contains": "خطة المبيت لا تحجز شيئًا"
+        },
+        {
+          "file": "server/lodging-plan.mjs",
+          "contains": "next.days.at(-1).endPlace=stays.at(-1).place"
         }
-      ]
+      ],
+      "gap": "خطة العودة المقترحة بحسب حجز المغادرة أو وجهة المسافر تحتاج عقدًا مستقلًا في #383."
     },
     {
       "id": "lodging.slot-minutes",
@@ -2258,12 +2263,13 @@
     {
       "id": "trip.fixed-max",
       "area": "التخطيط والشركاء",
-      "rule": "حد المواعيد الثابتة عند إنشاء رحلة، وكل موعد داخل ساعات اليوم ودون تداخل مع غيره.",
-      "value": "20 موعدًا",
+      "rule": "لا حد عددي اعتباطي للمواعيد الثابتة عند إنشاء الرحلة؛ كل موعد داخل ساعات يومه ودون تداخل مع غيره. تبقى حماية حجم جسم الطلب العامة، ويستوعب حد بنية اليوم جميع الدقائق الممكنة في نافذته.",
+      "value": "بلا حد عددي مستقل؛ ساعات اليوم وعدم التداخل",
       "decision": {
-        "by": "provisional",
-        "ref": "#309",
-        "why": "قيمة القاعدة المشتركة الحالية"
+        "by": "owner",
+        "date": "2026-12-08",
+        "ref": "#383",
+        "why": "قرار المالك: لا تضع حدًا للمواعيد"
       },
       "evidence": [
         {
@@ -2273,8 +2279,25 @@
         {
           "file": "mobile/ui/fixed-model.cjs",
           "contains": "const MAX = 20"
+        },
+        {
+          "file": "server/itinerary-planner.mjs",
+          "contains": "a.start<d.start||a.start+a.duration>d.end||d.activities.some"
+        },
+        {
+          "file": "server/trip-model.mjs",
+          "contains": "d.activities.length>Math.max(1000,d.end-d.start)"
+        },
+        {
+          "file": "server/index.mjs",
+          "contains": "if(size>262144)"
+        },
+        {
+          "file": "server/generation-job-http.mjs",
+          "contains": "if(bytes>262144)"
         }
-      ]
+      ],
+      "gap": "الخادم يقبل العدد دون الحد السابق؛ إزالة حد الواجهة القديم في #384 بعد دمج الخادم."
     },
     {
       "id": "research.alternative-local-route-comparison",
@@ -2802,7 +2825,7 @@
     {
       "id": "ci.sonar-local-on-every-pr",
       "area": "التطوير والفحص الآلي",
-      "rule": "قواعد SonarJS نفسها التي يشغّلها تقرير الفرع تعمل في verify على كل push إلى PR، بإعداد واحد مشترك، على الفرع مدموجًا فوق main.",
+      "rule": "قواعد SonarJS نفسها التي يشغّلها تقرير الفرع تعمل في verify على كل push إلى PR، بإعداد واحد مشترك، على الفرع مدموجًا فوق main. يشمل S7727 (unicorn/no-array-callback-reference) كاملة، وS7723 جزئيًا عبر unicorn/throw-new-error (Error وحده)، بعد أن فاتتا الفحص المحلي على #370.",
       "value": "verify على كل PR",
       "decision": {
         "by": "owner",
@@ -2817,8 +2840,13 @@
         {
           "file": "scripts/sonarjs/setup.sh",
           "contains": "eslint-plugin-sonarjs@3"
+        },
+        {
+          "file": "scripts/sonar-local.mjs",
+          "contains": "'unicorn/throw-new-error', 'unicorn/no-array-callback-reference']);"
         }
-      ]
+      ],
+      "gap": "S7723 في SonarCloud هي unicorn/new-for-builtins (كل المنشئات المدمجة)، والفحص المحلي يغطي Error فقط؛ التوسعة بعد اختبار Date()/Map()/Error() في #90."
     },
     {
       "id": "ci.sonar-no-false-success",
