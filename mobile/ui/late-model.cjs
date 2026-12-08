@@ -4,6 +4,7 @@
 const f = require('./format.cjs');
 const active = require('../active-form.cjs');
 const {localClock} = require('../trip-presentation.cjs');
+const ap = require('./auto-places.cjs');
 
 const MODE = {walk: 'مشي', transit: 'نقل عام'};
 const CODES = {
@@ -83,4 +84,33 @@ function lateError(e) {
   return CODES[e?.code] ?? (e?.message || 'تعذر ترتيب بقية اليوم.');
 }
 
-module.exports = {historyOptions, readyOptions, stopsView, resultView, lateError, MODE, active};
+// Rihla prepares «تأخرت» (owner decision, 2026-12-08): remaining stops get places by their
+// labels, and the traveler is assumed at the last finished visit (or the day's base) unless a
+// current place or device reading is already set. Labels without a result stay open; nothing is
+// sent before «احسب» and nothing saved before «اعتمد».
+async function prepareLate(template, form, locality, search, known = new Map()) {
+  const open = active.stopRows(template, form).filter(r => !form.stops[r.activityId]?.confirmed);
+  const done = form.completedCount;
+  // Nothing finished yet: only a stated start place is assumed; the end place may be a new hotel.
+  const here = done > 0 ? template.activities[done - 1].place : template.startPlace ?? null;
+  const needCurrent = !form.currentId && !form.currentFix && typeof here === 'string' && here.trim() !== '';
+  const labels = [...new Set([...open.map(r => r.label), ...(needCurrent ? [here] : [])])];
+  const {found} = await ap.resolve(labels, locality, search, known);
+  const at = l => found.get(String(l ?? '').trim().toLowerCase());
+  const stops = {}, chosen = {};
+  for (const r of open) {
+    const p = at(r.label);
+    if (!p) continue;
+    stops[r.activityId] = {placeId: p.placeId, confirmed: true};
+    chosen[r.activityId] = {label: r.label, placeId: p.placeId, name: p.name};
+  }
+  const c = needCurrent ? at(here) : null;
+  return {stops, chosen, current: c ? {placeId: c.placeId, name: c.name, label: here} : null, known: new Map([...known, ...found])};
+}
+
+// A device reading that was invalidated is removed; a chosen place stays.
+const dropFix = form => form?.currentFix ? {...form, currentFix: null, capturedAt: null} : form;
+
+const CURRENT_NOTE = 'لا نحفظ هذه النقطة. قراءة الجهاز صالحة دقيقتين، والمكان المحدد عشر دقائق.';
+
+module.exports = {dropFix, CURRENT_NOTE, prepareLate, historyOptions, readyOptions, stopsView, resultView, lateError, MODE, active};
