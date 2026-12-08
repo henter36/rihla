@@ -226,7 +226,8 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    // lookup on replay/recovery; transient provider results remain in memory.
    if(typeof preparePlaceSearch==='function'&&recovered===undefined&&d.preview.routeReviewAvailable){
     const preview=visiblePreview(d);
-    const result=await prepareGeneratedPlaces(preview,originalPlaces(d,preview),{search:preparePlaceSearch,env,fetcher,accessPoints:accessFor(d,preview)});
+    d.placeReads=new Map();
+    const result=await prepareGeneratedPlaces(preview,originalPlaces(d,preview),{search:preparePlaceSearch,env,fetcher,accessPoints:accessFor(d,preview),reads:d.placeReads});
     d.preparedPlaces=result.stations;
    }
    drafts.set(input.requestId,d);publishAudit(d);return output(d);
@@ -378,13 +379,13 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   // search journal; never replay requests with unknown outcomes.
   async refreshPreparedPlaces(id){
    const d=get(id);recheck(d);
-   if(d.approved||!d.preview.routeReviewAvailable||typeof preparePlaceSearch!=='function'||!Array.isArray(d.preparedPlaces))throw fail('GENERATION_PLACE_PREPARATION_UNAVAILABLE');
+   if(d.approved||!d.preview.routeReviewAvailable||typeof preparePlaceSearch!=='function'||!Array.isArray(d.preparedPlaces)||!(d.placeReads instanceof Map))throw fail('GENERATION_PLACE_PREPARATION_UNAVAILABLE');
    if(d.preparingPlaces)throw fail('GENERATION_BUSY',429);
    const previous=d.preview,prior=d.preparedPlaces;
    d.preparingPlaces=true;
    try{
     const preview=visiblePreview(d);
-    const result=await prepareGeneratedPlaces(preview,originalPlaces(d,preview),{search:preparePlaceSearch,env,fetcher,accessPoints:accessFor(d,preview),prior});
+    const result=await prepareGeneratedPlaces(preview,originalPlaces(d,preview),{search:preparePlaceSearch,env,fetcher,accessPoints:accessFor(d,preview),prior,reads:d.placeReads});
     if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
     if(d.approved||d.preview!==previous||d.preparedPlaces!==prior)throw fail('GENERATION_EDIT_STALE');
     ensureCurrent(d);recheck(d);
@@ -428,7 +429,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(!d.preview.routeReviewAvailable||!generationScheduleGate(d.preview.trip,d.records).canReviewRoute)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
    if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==2||!uuid(raw.reviewId)||raw.acceptTentativeActivities!==true)throw fail('GENERATION_APPROVAL_REQUIRED',400);
    const r=routeReviews().approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices,_proposal,affected,confirmedPlaces)=>store.createGeneratedTrip(id,t,rev,choices,affected,confirmedPlaces,d.records,d.snapshotFingerprint));
-   d.approved=true;d.routeHints=null;d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;d.replacementPlaces=null;d.replacementChecks=null;publishAudit(d);
+   d.approved=true;d.placeReads?.clear();d.preparedPlaces=null;d.routeHints=null;d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;d.replacementPlaces=null;d.replacementChecks=null;publishAudit(d);
    return {...r,status:'itinerary_saved',bookingExecuted:false,availabilityConfirmed:false,note:'حفظ شخصي للجدول بعد مراجعة النقل؛ لا تأكيد نشاط أو حجز. لم تحفظ أدلة المزود، وأعد مراجعة المسار عند الاستخدام.'};
   }
   };

@@ -41,10 +41,10 @@ test('a trusted published access point can serve a route preview without a provi
 });
 
 test('changed draft searches only newly introduced or changed stations, including prior zero results',async()=>{
- const preview={trip:{destination:'City'},model:{days:[{id:'d1',startPlace:'Hotel',endPlace:'Hotel',items:[{id:'a',kind:'activity',place:'Museum'},{id:'b',kind:'activity',place:'Park'}]}]}};
+ const preview={trip:{destination:'City'},model:{days:[{id:'d1',startPlace:'Hotel',endPlace:'Hotel',items:[{id:'a',kind:'activity',place:'City Museum'},{id:'b',kind:'activity',place:'Park'}]}]}};
  const calls=[],search=async({query})=>{calls.push(query);return {status:'place_candidates',places:[]}};
  const first=await prepareGeneratedPlaces(preview,[],{search});
- assert.deepEqual(calls,['Hotel City','Museum City','Park City']);
+ assert.deepEqual(calls,['Hotel City','City Museum City','Park City']);
  const changed=structuredClone(preview);
  changed.model.days[0].items[1].place='New park';
  calls.length=0;
@@ -57,4 +57,16 @@ test('changed draft searches only newly introduced or changed stations, includin
  const third=await prepareGeneratedPlaces(changed,[],{search,prior:second.stations});
  assert.equal(third.providerRequests,0);
  assert.deepEqual(calls,[]);
+});
+
+test('request-local query journal retains completed and failed requests across discarded preparations',async()=>{
+ const preview={trip:{destination:'City'},model:{days:[{id:'d1',startPlace:'Hotel',endPlace:'Hotel',items:[{id:'a',kind:'activity',place:'City Museum'}]}]}};
+ const calls=[],reads=new Map(),search=async({query})=>{calls.push(query);if(query==='City Museum City')throw new Error('unknown provider outcome');return {status:'place_candidates',places:[]}};
+ const first=await prepareGeneratedPlaces(preview,[],{search,reads});
+ assert.equal(first.providerRequests,2);
+ // Simulate a stale refresh whose station results were discarded.
+ const second=await prepareGeneratedPlaces(preview,[],{search,reads});
+ assert.equal(second.providerRequests,0);
+ assert.deepEqual(calls,['Hotel City','City Museum City']);
+ assert.deepEqual(second.stations,first.stations);
 });

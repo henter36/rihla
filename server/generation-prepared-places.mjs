@@ -29,7 +29,7 @@ export function currentPreparedPlaces(preview,original,prepared=[]){
 export function retainedPreparedPlaces(preview,original,prepared=[]){
  return projectPreparedPlaces(preview,original,prepared,false);
 }
-export async function prepareGeneratedPlaces(preview,original,{search,env,fetcher,accessPoints=[],prior=[]}){
+export async function prepareGeneratedPlaces(preview,original,{search,env,fetcher,accessPoints=[],prior=[],reads=new Map()}){
  const stations=preview.model.days.flatMap(day=>[
   {dayId:day.id,stopId:'$start',label:day.startPlace},
   ...day.items.filter(i=>i.kind==='activity'||i.kind==='booking').map(i=>({dayId:day.id,stopId:i.id,label:i.place})),
@@ -40,7 +40,7 @@ export async function prepareGeneratedPlaces(preview,original,{search,env,fetche
  const retained=retainedPreparedPlaces(preview,original,prior).filter(p=>!known.has(stationKey(p)));
  const attempted=new Set(retained.map(p=>stationKey(p)));
  const missing=stations.filter(s=>!known.has(stationKey(s))&&!attempted.has(stationKey(s)));
- const result=await prepareStopPlaces({stations:missing,evidence,destination:preview.trip.destination},{search,env,fetcher});
+ const result=await prepareStopPlaces({stations:missing,evidence,destination:preview.trip.destination},{search,env,fetcher,reads});
  return {stations:[...retained,...result.stations],providerRequests:result.providerRequests};
 }
 

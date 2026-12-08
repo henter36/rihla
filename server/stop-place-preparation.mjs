@@ -86,8 +86,8 @@ async function readCandidates(query,reads,search,options){
  }
  return reads.get(query);
 }
-export async function prepareStopPlaces({stations=[],saved=[],evidence=[],destination=null}={}, {search=searchPlaces,env=process.env,fetcher=fetch}={}){
- const savedIndex=stationIndex(saved),sourceIndex=stationIndex(evidence),reads=new Map(),out=[];
+export async function prepareStopPlaces({stations=[],saved=[],evidence=[],destination=null}={}, {search=searchPlaces,env=process.env,fetcher=fetch,reads=new Map()}={}){
+ const savedIndex=stationIndex(saved),sourceIndex=stationIndex(evidence),out=[],before=reads.size;
  for(const station of stations){
   const {dayId,stopId,label}=station,key=stationKey(dayId,stopId,label);
   const prior=savedIndex.get(key)??[],savedId=uniqueSaved(prior);
@@ -97,5 +97,5 @@ export async function prepareStopPlaces({stations=[],saved=[],evidence=[],destin
   const rows=await readCandidates(queryFor(label,station.locality??destination,source),reads,search,{env,fetcher});
   out.push({...base,...proposal(rows,source)});
  }
- return {stations:out,providerRequests:reads.size};
+ return {stations:out,providerRequests:reads.size-before};
 }
