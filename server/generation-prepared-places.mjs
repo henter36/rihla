@@ -10,7 +10,7 @@ export function currentPreparedPlaces(preview,original,prepared=[]){
   for(const item of stations){
    const key=stationKey({dayId:day.id,stopId:item.id,label:item.place});
    const prior=byKey.get(key),source=byOriginal.get(key);
-   if(prior)rows.push({...prior,originalPlace:source?.originalPlace??null});
+   if(prior&&JSON.stringify(prior.originalPlace??null)===JSON.stringify(source?.originalPlace??null))rows.push(prior);
    else if(source)rows.push(source);
   }
  }
@@ -24,4 +24,29 @@ export async function prepareGeneratedPlaces(preview,original,{search,env,fetche
  ]);
  const evidence=original.map(p=>({dayId:p.dayId,stopId:p.stopId,label:p.label,evidence:p.originalPlace}));
  return prepareStopPlaces({stations,evidence,destination:preview.trip.destination},{search,env,fetcher});
+}
+
+// A provider match is a proposed endpoint for preview only. Never promote
+// uncertain alternatives, even when the name matches another station.
+// Reuse the exact route template; the ordinary review still validates its
+// revision, time windows, overnight dependencies and provider budget.
+const validId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(x);
+function proposedId(stop){
+ if(validId(stop.requiredPlaceId))return stop.requiredPlaceId;
+ if(validId(stop.savedPlaceId))return stop.savedPlaceId;
+ const p=stop.proposedPlace;
+ return p?.match==='matched'&&p.source==='provider_candidate'&&validId(p.placeId)?p.placeId:null;
+}
+export function preparedRouteSelection(template){
+ const missing=[],days=[];
+ for(const day of template.days){
+  const stops=day.stops.map(stop=>{
+   const placeId=proposedId(stop);
+   if(!placeId)missing.push({dayId:day.dayId,stopId:stop.id,label:stop.label});
+   return {id:stop.id,label:stop.label,placeId:placeId??'',confirmed:!!placeId};
+  });
+  days.push({dayId:day.dayId,date:day.date,zone:day.zone,stops,legs:structuredClone(day.legs)});
+ }
+ if(missing.length)return {selection:null,missing};
+ return {selection:{tripId:template.tripId,baseRevision:template.baseRevision,fingerprint:template.fingerprint,days},missing};
 }

@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {preparedRouteSelection,currentPreparedPlaces} from '../server/generation-prepared-places.mjs';
+const candidate=(placeId,match='matched')=>({placeId,match,source:'provider_candidate',name:'Place',address:'Address'});
+const template={tripId:'trip',baseRevision:2,fingerprint:'exact',canApprove:false,days:[{dayId:'d1',date:'2027-01-02',zone:'Europe/Madrid',stops:[{id:'$start',label:'Hotel',savedPlaceId:'hotel-id'},{id:'a',label:'Museum',proposedPlace:candidate('museum-id')},{id:'$end',label:'Hotel',requiredPlaceId:'hotel-id'}],legs:[{transitionId:'l',from:'$start',to:'a',departure:540,deadline:600,mode:'walk'}]}]};
+test('prepared route selection reuses exact saved and matched stops without modifying template',()=>{
+ const before=structuredClone(template),result=preparedRouteSelection(template);
+ assert.deepEqual(result.missing,[]);
+ assert.equal(result.selection.baseRevision,2);
+ assert.equal(result.selection.fingerprint,'exact');
+ assert.deepEqual(result.selection.days[0].stops.map(s=>s.placeId),['hotel-id','museum-id','hotel-id']);
+ assert.ok(result.selection.days[0].stops.every(s=>s.confirmed));
+ assert.deepEqual(template,before);
+ assert.equal(result.selection.canApprove,undefined);
+});
+test('uncertain or invalid station blocks automatic route preview regardless of same-name alternatives',()=>{
+ const t=structuredClone(template);
+ t.days[0].stops[1].proposedPlace=candidate('museum-id','uncertain');
+ t.days[0].stops[1].alternatives=[candidate('other-id')];
+ assert.deepEqual(preparedRouteSelection(t),{selection:null,missing:[{dayId:'d1',stopId:'a',label:'Museum'}]});
+});
+test('prepared result is not reused when the original evidence changes',()=>{
+ const preview={model:{days:[{id:'d1',startPlace:'Hotel',endPlace:'Hotel',items:[{id:'a',kind:'activity',place:'Museum'}]}]}};
+ const original={dayId:'d1',stopId:'a',label:'Museum',originalPlace:{sourceRef:'new'},proposedPlace:null,alternatives:[]};
+ const prior={...original,originalPlace:{sourceRef:'old'},proposedPlace:candidate('old-id')};
+ assert.deepEqual(currentPreparedPlaces(preview,[original],[prior]),[original]);
+});

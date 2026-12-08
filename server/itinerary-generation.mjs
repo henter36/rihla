@@ -8,7 +8,7 @@ import {captureReplacementPlaces,replacementRouteList,reviewedConflict} from './
 import {ROUTE_REVIEW_LIMITS} from './route-review.mjs';
 import {captureDraftRouteHints,retainDraftRouteHints,replacementContextFromHints} from './generation-route-hints.mjs';
 import {draftOriginalPlaces,attachDraftOriginalPlaces} from './generation-original-places.mjs';
-import {prepareGeneratedPlaces,currentPreparedPlaces} from './generation-prepared-places.mjs';
+import {prepareGeneratedPlaces,currentPreparedPlaces,preparedRouteSelection} from './generation-prepared-places.mjs';
 import {adminAuditProjection} from './generation-admin-audit.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {replacementOptions,completionOptions,retimeReplacement} from './activity-replacement.mjs';
@@ -247,7 +247,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   if(status?.status==='unknown_outcome'&&activeRequestId===id&&store.readGenerationJob(id)?.status==='started')return {requestId:id,status:'running'};
   return status;
  }
- return {
+ const api={
   acceptQueued(raw){
    requireQueue();
    store.acceptGenerationQueue(raw);
@@ -372,6 +372,14 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(d.approved||!d.preview.routeReviewAvailable){throw fail('GENERATION_DRAFT_NOT_REVIEWABLE')}
    return attachDraftOriginalPlaces(routeReviews().template(d.preview.trip,proposal(d)),preparedFor(d,visiblePreview(d)));
   },
+  // Trusted internal preview entry, not a new HTTP operation. Never
+  // consume route requests while one or more stations remain uncertain.
+  async reviewPrepared(id){
+   const d=get(id);recheck(d);
+   const {selection,missing}=preparedRouteSelection(api.template(id));
+   if(!selection)return {status:'places_need_review',missing,canApprove:false};
+   return api.review(id,selection);
+  },
   async review(id,selection){
    const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
    const previous=d.preview;d.pendingRepair=null;d.routeAudit=null;d.replacementPlaces=null;d.replacementChecks=null;publishAudit(d);
@@ -403,5 +411,6 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    d.approved=true;d.routeHints=null;d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;d.replacementPlaces=null;d.replacementChecks=null;publishAudit(d);
    return {...r,status:'itinerary_saved',bookingExecuted:false,availabilityConfirmed:false,note:'حفظ شخصي للجدول بعد مراجعة النقل؛ لا تأكيد نشاط أو حجز. لم تحفظ أدلة المزود، وأعد مراجعة المسار عند الاستخدام.'};
   }
- };
+  };
+ return api;
 }
