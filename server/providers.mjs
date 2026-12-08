@@ -84,7 +84,11 @@ export async function searchPlaces(input,{env=process.env,fetcher=fetch,includeL
  if(typeof input.query!=='string'||!input.query.trim()||input.query.length>400)throw new ProviderError('BAD_INPUT','استعلام موقع غير صالح');
  const pageSize=includeLocation===true?20:5;
  let providerRequests=0;
- const dispatched=()=>{providerRequests++;onTransportAttempt?.();};
+ const dispatched=()=>{
+  providerRequests++;
+  // Instrumentation is diagnostic; it must never change transport behavior.
+  try{onTransportAttempt?.();}catch{/* the internal transport count remains authoritative */}
+ };
  const load=pageToken=>request(fetcher,'https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':env.GOOGLE_MAPS_API_KEY,'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress,places.googleMapsUri'+(includeLocation===true?',places.location,nextPageToken':'')},body:JSON.stringify({textQuery:input.query,pageSize,languageCode:'ar',...(pageToken?{pageToken}:{})})},'places','text_search',env,undefined,{onTransportAttempt:dispatched,ledger});
  const result=includeLocation===true?await preparedSearchPages(load,pageSize):{places:placeRows(await load(),pageSize,false).places};
  return {status:'place_candidates',source:'Google Maps',retrievedAt:new Date().toISOString(),...result,...(includeLocation===true?{providerRequests}:{}),note:'نتائج مرشحة؛ يلزم اختيار الموقع المطابق. لا تثبت نتيجة البحث موعد الفعالية ولا تحفظ بيانات Google تلقائيًا.'};
