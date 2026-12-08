@@ -102,7 +102,7 @@ function check(model, stays) {
     if (!name) return {error: `اكتب اسم المكان في ${label}.`};
     if (name.length > 200 || place.length > 300) return {error: `اسم المكان في ${label} طويل جدًا.`};
     const checkInMinute = parseTime(s.checkInTime), checkOutMinute = parseTime(s.checkOutTime);
-    if (checkInMinute === undefined || checkOutMinute === undefined || checkInMinute > LAST_SLOT || checkOutMinute > LAST_SLOT) return {error: `اكتب الوقت في ${label} بصيغة 15:00، أو اتركه فارغًا.`};
+    if (checkInMinute === undefined || checkOutMinute === undefined || checkInMinute > LAST_SLOT || checkOutMinute > LAST_SLOT) return {error: `اختر وقتًا في ${label} ينتهي ربعه قبل منتصف الليل، أو اتركه بلا وقت.`};
     const prev = out.at(-1);
     if (prev && prev.checkOutMinute !== null && checkInMinute !== null && prev.checkOutMinute + 15 > checkInMinute) return {error: `الخروج من الإقامة ${i} يجب أن يسبق الدخول إلى الإقامة ${i + 1}.`};
     out.push({id: s.id, name, place, checkInDate: s.checkInDate, checkOutDate: s.checkOutDate, checkInMinute, checkOutMinute});

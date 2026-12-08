@@ -26,7 +26,7 @@ test('the same rules as the generation request, in the traveler\'s words', () =>
   assert.equal(fm.check(f, {...show, title: ' '}), 'اكتب اسم الموعد.');
   assert.equal(fm.check(f, {...show, place: ''}), 'اكتب مكان الموعد.');
   assert.equal(fm.check(f, {...show, date: '2026-12-25'}), 'اختر يومًا من أيام الرحلة.');
-  assert.equal(fm.check(f, {...show, start: '7pm'}), 'اكتب الوقت بصيغة 16:30.');
+  assert.equal(fm.check(f, {...show, start: '7pm'}), 'اختر الوقت.');
   assert.equal(fm.check(f, {...show, start: '19:30'}), 'يجب أن يقع الموعد بين 09:00 و20:00.');
   assert.equal(fm.check(f, {...show, start: '08:30'}), 'يجب أن يقع الموعد بين 09:00 و20:00.');
   const withShow = fm.add(f, show);
@@ -115,7 +115,7 @@ test('saved trip: the documented body, with or without a booking reference, acce
 test('saved trip: form errors stay in the form', () => {
   const trip = serverTrip();
   assert.equal(fm.savedRequest(trip, {...dinner, title: ''}).error, 'اكتب اسم الموعد.');
-  assert.equal(fm.savedRequest(trip, {...dinner, start: '25:00'}).error, 'اكتب الوقت بصيغة 16:30.');
+  assert.equal(fm.savedRequest(trip, {...dinner, start: '25:00'}).error, 'اختر الوقت.');
   assert.equal(fm.savedRequest(trip, {...dinner, start: '23:30'}).error, 'اختر مدة تنتهي قبل منتصف الليل.');
   assert.equal(fm.savedRequest(trip, {...dinner, provider: 'OpenTable'}).error, 'اكتب الجهة ورقم الحجز معًا، أو اتركهما فارغين.');
   assert.equal(fm.savedRequest(trip, {...dinner, provider: 'Manual', reference: 'x'}).error, 'اكتب اسم الجهة كما في الحجز.');
