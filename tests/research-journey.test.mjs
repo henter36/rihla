@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newJourneyState,restoreProjectedJourneyState,runJourney,journeySummary,JOURNEY_BUDGET} from '../server/research-journey.mjs';
+import {newJourneyState,restoreProjectedJourneyState,restorePolicyBoundJourneyState,runJourney,journeySummary,JOURNEY_BUDGET} from '../server/research-journey.mjs';
 import {projectJourneyProgress,validateJourneyProgressAdvance} from '../server/generation-journey-progress.mjs';
+import {sourceRegistryTemplate} from '../server/research-source-coverage.mjs';
 const input={destination:'City',startDate:'2027-01-01',endDate:'2027-01-02',planning:{zone:'Europe/Madrid'}};
 function fixture({gaps=true,failReview=false,failDiscovery=false}={}){
  const state=newJourneyState(input,['agenda.example.org']),calls=[],snapshots=[];
@@ -277,4 +278,44 @@ test('projected recovery stops if recomputation would skip an already recorded s
  f.services.reconcile=(s,i)=>({...reconcile(s,i),discovery:{required:false}});
  await assert.rejects(runJourney(state,f),{code:'STAGE_REQUIRES_REVIEW'});
  assert.deepEqual(f.calls,[]);assert.equal(state.result,undefined);
+});
+
+test('policy-bound recovery accepts identical current policy and rejects removed or newly added hosts before execution',async()=>{
+ const f=fixture({gaps:false});await runJourney(f.state,f);
+ const snapshot=f.snapshots.find(s=>s.stages.review_primary?.status==='started');
+ const progress=projectJourneyProgress(snapshot),results=projectedResults(snapshot);
+ assert.match(progress.sourcePolicyFingerprint,/^[a-f0-9]{64}$/);
+ assert.ok(!JSON.stringify(progress).includes('agenda.example.org'));
+ const restored=restorePolicyBoundJourneyState(input,['AGENDA.EXAMPLE.ORG','agenda.example.org'],null,progress,results);
+ assert.equal(projectJourneyProgress(restored).sourcePolicyFingerprint,progress.sourcePolicyFingerprint);
+ for(const hosts of [['other.example.org'],['agenda.example.org','new.example.org']]){
+  assert.throws(()=>restorePolicyBoundJourneyState(input,hosts,null,progress,results),{code:'STAGE_REQUIRES_REVIEW'});
+ }
+ const legacy={...progress};delete legacy.sourcePolicyFingerprint;
+ assert.throws(()=>restorePolicyBoundJourneyState(input,snapshot.hosts,null,legacy,results),{code:'STAGE_REQUIRES_REVIEW'});
+ assert.throws(()=>validateJourneyProgressAdvance(progress,{...progress,sourcePolicyFingerprint:'0'.repeat(64)}),{code:'GENERATION_PROGRESS_INVALID'});
+});
+test('policy-bound recovery does not inherit changed registry authority or destination',()=>{
+ const f=fixture(),registry=sourceRegistryTemplate(input.destination);
+ registry.languages=['en'];
+ const category=registry.categories.find(c=>c.category==='organizers');
+ Object.assign(category,{access:'public_review_allowed',basis:'Public event pages',sources:[{id:'agenda',name:'Agenda',host:'agenda.example.org',pathPrefix:'/events',language:'en',activityTypes:['market'],basis:'Public calendar'}]});
+ f.state.sourceRegistry=registry;
+ const progress=projectJourneyProgress(f.state);
+ const restored=restorePolicyBoundJourneyState(input,f.state.hosts,structuredClone(registry),progress,{});
+ assert.deepEqual(restored.sourceRegistry,registry);
+ const changed=structuredClone(registry);changed.categories.find(c=>c.category==='organizers').sources[0].pathPrefix='/';
+ assert.throws(()=>restorePolicyBoundJourneyState(input,f.state.hosts,changed,progress,{}),{code:'STAGE_REQUIRES_REVIEW'});
+ assert.throws(()=>restorePolicyBoundJourneyState(input,f.state.hosts,null,progress,{}),{code:'STAGE_REQUIRES_REVIEW'});
+ assert.throws(()=>restorePolicyBoundJourneyState({...input,destination:'Other'},f.state.hosts,null,progress,{}),{code:'STAGE_REQUIRES_REVIEW'});
+});
+
+test('policy-bound recovery rejects unauthorized direct inspection evidence and excess source budget',()=>{
+ const f=fixture(),state=f.state,progress=projectJourneyProgress(state);
+ const inspection={status:'direct_source_inspection',providerRequests:0,sourceRequests:1,canApprove:false,pages:[{url:'https://other.example.org/event',status:'unavailable',reason:'FETCH_FAILED'}],skipped:[],summary:{},note:''};
+ const results={inspect_primary:inspection};
+ const historical={...progress,status:'running',stages:[{name:'inspect_primary',status:'completed',startedAt:progress.createdAt,completedAt:progress.createdAt}]};
+ assert.throws(()=>restorePolicyBoundJourneyState(input,state.hosts,null,historical,results),{code:'GENERATION_INSPECTION_INVALID'});
+ inspection.pages=Array.from({length:13},(_,i)=>({url:'https://agenda.example.org/event/'+i,status:'unavailable',reason:'FETCH_FAILED'}));inspection.sourceRequests=13;
+ assert.throws(()=>restorePolicyBoundJourneyState(input,state.hosts,null,historical,results),{code:'STAGE_REQUIRES_REVIEW'});
 });
