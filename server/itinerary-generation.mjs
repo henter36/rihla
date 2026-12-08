@@ -394,7 +394,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    d.preparingPlaces=true;
    try{
     const preview=visiblePreview(d);
-    const result=await prepareGeneratedPlaces(preview,originalPlaces(d,preview),{search:preparePlaceSearch,env,fetcher,accessPoints:accessFor(d,preview),prior,reads:d.placeReads});
+    const result=await prepareGeneratedPlaces(preview,originalPlaces(d,preview),{search:preparePlaceSearch,env,fetcher,accessPoints:accessFor(d,preview),prior,reads:d.placeReads,registry:d.verificationContext?.registry});
     if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
     if(d.approved||d.preview!==previous||d.preparedPlaces!==prior)throw fail('GENERATION_EDIT_STALE');
     ensureCurrent(d);recheck(d);
