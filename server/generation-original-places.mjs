@@ -33,8 +33,11 @@ function originalObservation(record,point){
  if(addressConflict(observations))return null;
  // Preserve the published point when available. Do not combine address
  // components from separate observations into an invented source record.
- const eligible=point?observations.filter(o=>JSON.stringify(o.point)===JSON.stringify(point)):observations.filter(o=>!o.point&&o.address);
- if(!point&&observations.some(o=>o.point))return null;
+ const located=point?observations.filter(o=>JSON.stringify(o.point)===JSON.stringify(point)):[];
+ // A point from an ineligible source must not suppress a separate eligible address.
+ // If an eligible point disagrees with the verified point, do not bypass that conflict.
+ if(!located.length&&observations.some(o=>o.point))return null;
+ const eligible=located.length?located:observations.filter(o=>!o.point&&o.address);
  return eligible.toSorted((a,b)=>addressCount(b)-addressCount(a))[0]??null;
 }
 export function draftOriginalPlaces(preview,records){
