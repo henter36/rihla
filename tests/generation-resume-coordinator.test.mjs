@@ -21,9 +21,9 @@ const inspection={status:'direct_source_inspection',providerRequests:0,sourceReq
 function services(calls){
  return {discover:async()=>{calls.discovery++;return discovery()},extract:async()=>({cards:[]}),enrich:async()=>({cards:[],supplementalCandidates:[],errors:[]}),inspect:async()=>{calls.inspection++;return inspection},reconcile:()=>({activities:[],preview:{trip:{days:[]}},discovery:{required:false}})};
 }
-function startCheckpoint(store){
+function startCheckpoint(store,sourceBudget=12){
  store.acceptGenerationQueue(raw);
- const first=store.takeGenerationExecution(id),state=newJourneyState(first.input.discoveryInput,['agenda.example.org']);
+ const first=store.takeGenerationExecution(id),state=newJourneyState(first.input.discoveryInput,['agenda.example.org'],Date.now(),sourceBudget);
  state.sourceRegistry=sourceRegistryTemplate('City');state.status='running';
  state.stages['provider:discovery']={status:'completed',startedAt:state.createdAt,completedAt:state.createdAt,value:discovery()};
  store.checkpointGenerationProgress(id,state,{captureDiscovery:true,executionToken:first.executionToken});
@@ -75,5 +75,27 @@ test('fenced dispatch needs explicit internal opt-in; worker recovery capability
   assert.throws(()=>worker.readGenerationRecoverySnapshot(id),{code:'GENERATION_WORKER_NOT_AUTHORIZED'});
   const legacy=createItineraryGeneration({store,env,durableDrafts:true});
   await assert.rejects(legacy.resumeQueued(id),{code:'GENERATION_RECOVERY_DISABLED'});
+ }finally{store.close()}
+});
+
+test('expanded source budget survives trusted coordinator recovery and completed draft restart',async()=>{
+ const store=openOwnedStore(':memory:',{ownerId:'owner_A'}),calls={discovery:0,inspection:0};
+ try{
+  startCheckpoint(store,24);
+  const options={store,env,durableDrafts:true,fencedRecovery:true,journeyServices:services(calls),fetcher:async()=>{throw new Error('unexpected network')}};
+  const wrong=createItineraryGeneration(options);
+  assert.equal(wrong.canResumeQueued(id),false);
+  await assert.rejects(wrong.resumeQueued(id),{code:'STAGE_REQUIRES_REVIEW'});
+  assert.deepEqual(calls,{discovery:0,inspection:0});
+  const expanded=createItineraryGeneration({...options,sourceBudgetOptions:{expanded:true}});
+  assert.equal(expanded.canResumeQueued(id),true);
+  const draft=await expanded.resumeQueued(id);
+  assert.equal(draft.researchBudget.sourceRequests,24);
+  assert.equal(draft.trip.days[0].activities[0].start,840);
+  assert.deepEqual(calls,{discovery:0,inspection:1});
+  assert.equal(store.readGenerationDraft(id).snapshot.sourceBudget,24);
+  const restart=createItineraryGeneration(options);
+  assert.equal(restart.read(id).researchBudget.sourceRequests,24);
+  assert.deepEqual(calls,{discovery:0,inspection:1});
  }finally{store.close()}
 });

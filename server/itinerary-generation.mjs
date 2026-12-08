@@ -19,6 +19,7 @@ import {previewWalkingRepair,previewWalkingReorder} from './route-repair.mjs';
 // replay after a crash; route references remain ephemeral even with opt-in draft storage.
 import {normalizeGeneration,assembleItinerary,GENERATION_LIMITS} from './itinerary-planner.mjs';
 import {newJourneyState,restorePolicyBoundJourneyState,runJourney,JOURNEY_BUDGET} from './research-journey.mjs';
+import {sourceBudgetForTrip,validateSourceBudget} from './research-source-budget.mjs';
 import {researchActivities} from './research-plan.mjs';
 import {enrichResearch} from './research-enrich.mjs';
 import {inspectSources} from './research-source-inspection.mjs';
@@ -44,8 +45,9 @@ function chooseOfferedReplacement(candidates,start,records,preferences,target){
  return null;
 }
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=true}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=true,sourceBudgetOptions}={}){
  if(fencedRecovery&&(!durableDrafts||researcher||journeyRunner!==runJourney)){throw fail('GENERATION_RECOVERY_DISABLED',503)}
+ const budgetOptions=Object.freeze({...sourceBudgetOptions});
  const drafts=new Map();let busy=false,reviews,activeRequestId=null;
  // Construct the review service only when reviewing a generated itinerary.
  // Independent discovery endpoints must never access the trip store.
@@ -107,7 +109,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  const preparedFor=(d,preview)=>currentPreparedPlaces(preview,originalPlaces(d,preview),d.preparedPlaces);
  const output=d=>{
   const preview=visiblePreview(d),preparedPlaces=d.approved||!exposePreparedPlaces?[]:preparedFor(d,preview);
-  return {...preview,...(preparedPlaces.length?{preparedPlaces}:{}),requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})};
+  return {...preview,...(preparedPlaces.length?{preparedPlaces}:{}),requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:{...JOURNEY_BUDGET,sourceRequests:validateSourceBudget(d.sourceBudget)},...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})};
  };
  // Only alternatives explicitly produced by the research reconciliation
  // stage; never promote the withheld list or a private activity into a card.
@@ -174,7 +176,8 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  }
  function configuredJourney(input,progress,results){
   const {hosts,configuration}=journeyConfiguration(input);
-  const state=progress?restorePolicyBoundJourneyState(input,hosts,configuration.registry,progress,results):newJourneyState(input,hosts,clock());
+  const sourceBudget=sourceBudgetForTrip(input,budgetOptions);
+  const state=progress?restorePolicyBoundJourneyState(input,hosts,configuration.registry,progress,results,sourceBudget):newJourneyState(input,hosts,clock(),sourceBudget);
   state.sourceRegistry=configuration.registry;
   return {state,configuration};
  }
@@ -182,7 +185,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   const {state,configuration}=recovered??configuredJourney(input,null,{});
   const services={validate:x=>x,discover,extract:researchActivities,enrich:enrichResearch,inspect:inspectSources,reconcile:reconcileEvidence,supplement:unifiedResearch,lookupIndex:configuredIndexLookup(env),...journeyServices};
   // Persist terminal progress together with the organized draft, not before it.
-  const resultWithContext=result=>({...result,sourceRegistryStatus:configuration.status,verificationContext:generationVerificationContext(state)});
+  const resultWithContext=result=>({...result,sourceBudget:state.sourceBudget,sourceRegistryStatus:configuration.status,verificationContext:generationVerificationContext(state)});
   const save=durableDrafts?checkpoint=>{
    if(checkpoint.status==='completed')return onComplete(resultWithContext(checkpoint.result),checkpoint);
    if(executionToken!==null){return store.checkpointGenerationProgress(requestId,checkpoint,{captureDiscovery:true,executionToken})}
@@ -194,7 +197,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  function buildDraft(input,normalized,rawResult){
   const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
   const preview=assembleItinerary(input,result);
-  return {requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,discoveryInput:input.discoveryInput,records:result.activities,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
+  return {requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,discoveryInput:input.discoveryInput,records:result.activities,sourceBudget:validateSourceBudget(result.sourceBudget),sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
  }
  function persistDurableDraft(d,terminalProgress,executionToken=null){
   const saved=store.completeGenerationJob(d.requestId,{tripId:d.preview.trip.id,revision:d.preview.trip.revision,expiresAt:d.expiresAt,draft:d,...(terminalProgress?{terminalProgress}:{}),...(executionToken===null?{}:{executionToken})});

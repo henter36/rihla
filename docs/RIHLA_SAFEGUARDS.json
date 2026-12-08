@@ -1676,7 +1676,7 @@
     {
       "id": "research.critical-source-budget",
       "area": "البحث والتخطيط",
-      "rule": "تُستخدم السعة المتبقية من ميزانية صفحات الرحلة لفحص روابط المرشحات المنسوبة التي لم تُقرأ، ويُسجّل العدد الذي لم يُفحص. يقبل المنسق ميزانية موسعة داخلية صريحة مرتبطة ببصمة الاستعادة؛ لا يرفع الإعداد الافتراضي أو السقف المالي.",
+      "rule": "تُستخدم السعة المتبقية من ميزانية صفحات الرحلة لفحص روابط المرشحات المنسوبة التي لم تُقرأ، ويُسجّل العدد الذي لم يُفحص. يقبل المنسق ميزانية موسعة داخلية صريحة مرتبطة ببصمة الاستعادة؛ لا يرفع الإعداد الافتراضي أو السقف المالي. يختار منسق التوليد الميزانية من إعداد داخلي موثوق عند بدء الطلب أو استرجاعه، وتحفظ القيمة غير الافتراضية مع المسودة وتعرض القيمة الفعلية بعد إعادة فتحها.",
       "value": "12 افتراضيًا؛ توسعة داخلية 24 للرحلات حتى 7 أيام و36 للأطول؛ ضبط صريح 12–36. لا تفعيل HTTP.",
       "decision": {
         "by": "provisional",
@@ -1703,6 +1703,18 @@
         {
           "file": "server/generation-journey-policy.mjs",
           "contains": "budget===DEFAULT_SOURCE_REQUESTS?{}:{sourceBudget:budget}"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "sourceBudgetForTrip(input,budgetOptions)"
+        },
+        {
+          "file": "server/generation-draft-snapshot.mjs",
+          "contains": "sourceBudget===DEFAULT_SOURCE_REQUESTS?{}:{sourceBudget}"
+        },
+        {
+          "file": "server/generation-durable-coordinator.mjs",
+          "contains": "sourceBudget:snapshot.sourceBudget"
         }
       ]
     },

@@ -26,7 +26,7 @@ const cleanHosts=hosts=>Array.isArray(hosts)&&hosts.length>0&&hosts.length<=30&&
 export function newJourneyState(input,hosts,now=Date.now(),sourceBudget=DEFAULT_SOURCE_REQUESTS){
  validateSourceBudget(sourceBudget);
  if(!cleanHosts(hosts))throw fail('APPROVED_HOSTS_REQUIRED');
- return {version:1,input,hosts:[...new Set(hosts.map(s=>s.toLowerCase()))].sort(),createdAt:now,stages:{},status:'created',sourceBudget};
+ return {version:1,input,hosts:[...new Set(hosts.map(s=>s.toLowerCase()))].sort((a,b)=>a<b?-1:a>b?1:0),createdAt:now,stages:{},status:'created',sourceBudget};
 }
 const reconstructedJourneys=new WeakSet();
 const policyBoundJourneys=new WeakSet();
