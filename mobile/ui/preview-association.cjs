@@ -12,6 +12,18 @@ function seedAssociations(inbox) {
   if (inbox.items.some(i => i.id === AUTO_ITEM.id)) return inbox;
   return {...inbox, items: [structuredClone(AUTO_ITEM), ...inbox.items]};
 }
+const READ = /^\/me\/booking-inbox\/([^/]+)\/association$/;
+const linkable = a => ['auto_linked_needs_review', 'ambiguous_needs_review'].includes(a?.state);
+// GET …/association: the item and its current token, also for an item the review refuses
+// (cancelled, missing fields) — unlinking never depends on review eligibility.
+function read(inbox, path, token) {
+  const m = READ.exec(path);
+  if (!m) return undefined;
+  const item = inbox.items.find(i => i.id === decodeURIComponent(m[1]));
+  if (!item) throw fail(404, 'غير موجود');
+  if (item.status !== 'pending_link' || !linkable(item.association)) throw fail(409, 'لا ارتباط تلقائي لفكّه');
+  return {item: structuredClone(item), reviewToken: token};
+}
 const UNLINK = /^\/me\/booking-inbox\/([^/]+)\/association\/unlink$/;
 function unlink(inbox, path, body, token) {
   const m = UNLINK.exec(path);
@@ -20,8 +32,8 @@ function unlink(inbox, path, body, token) {
   const item = inbox.items.find(i => i.id === id);
   if (!item) throw fail(404, 'غير موجود');
   const a = item.association;
-  if (a?.state !== 'auto_linked_needs_review' || body?.associationRevision !== a.associationRevision || body.reviewToken !== token || body.confirm !== true) throw fail(409, 'تغيّر الارتباط');
+  if (!linkable(a) || body?.associationRevision !== a.associationRevision || body.reviewToken !== token || body.confirm !== true) throw fail(409, 'تغيّر الارتباط');
   const association = {state: 'unlinked_by_traveler', candidates: [], issues: [], reviewRequired: true, associationRevision: a.associationRevision + 1};
   return {inbox: {...inbox, items: inbox.items.map(i => i.id === id ? {...i, association} : i)}, receipt: {id, association, itineraryChanged: false, providerMutation: false}};
 }
-module.exports = {seedAssociations, unlink, AUTO_ITEM};
+module.exports = {seedAssociations, read, unlink, AUTO_ITEM};

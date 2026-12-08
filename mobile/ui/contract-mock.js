@@ -222,6 +222,8 @@ export function createContractMock(){
    if(live)return live();
    const breq=bookings.get(path);
    if(breq!==undefined)return breq;
+   const assoc=pa.read(mail.inbox,path,TOKEN);
+   if(assoc!==undefined)return assoc;
    const br=bookingReview(mail,trips,path);
    if(br!==undefined)return br;
    const ex=/^\/me\/privacy\/requests\/([^/]+)\/export$/.exec(path);

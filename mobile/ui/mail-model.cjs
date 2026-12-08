@@ -112,8 +112,11 @@ function associationView(i, tripName = id => id) {
   const names = (a.candidates ?? []).map(c => `«${tripName(c.tripId)}»`).join(' و');
   const issues = (a.issues ?? []).map(x => ISSUE[x]).filter(Boolean);
   if (a.state === 'auto_linked_needs_review') return {status: `رُبط تلقائيًا برحلة ${names} · يحتاج تأكيدًا`, issues, confirm: 'أكّد', unlink: 'افكّ الربط', choose: false};
-  if (a.state === 'ambiguous_needs_review') return {status: `يطابق رحلات ${names}؛ اختر رحلته`, issues, confirm: 'اختر الرحلة', unlink: null, choose: true};
-  if (a.state === 'unlinked_by_traveler') return {status: 'فككتَ ربطه؛ لن نربطه تلقائيًا مرة أخرى', issues: [], confirm: null, unlink: null, choose: false};
+  if (a.state === 'ambiguous_needs_review') return {status: `يطابق رحلات ${names}؛ اختر رحلته`, issues, confirm: 'اختر الرحلة', unlink: 'لا تربطه', choose: true};
+  // Unlinking stops automatic linking only; the traveler can still link it by hand (#422 review).
+  if (a.state === 'unlinked_by_traveler') return {status: 'فككتَ ربطه؛ لن نربطه تلقائيًا مرة أخرى', issues, confirm: 'اربطه يدويًا', unlink: null, choose: false};
+  // No automatic link: the reasons stay visible (e.g. the trip bound to the address is gone).
+  if (a.state === 'unmatched') return {status: 'لم نجد رحلة تطابقه تلقائيًا', issues, confirm: 'راجعه واربطه برحلة', unlink: null, choose: false};
   return null;
 }
 function receivedView(inbox, limit = 5, tripName) {
@@ -122,7 +125,7 @@ function receivedView(inbox, limit = 5, tripName) {
   return {
     items: items.slice(0, limit).map(i => {
       const a = i.duplicateOf ? null : associationView(i, tripName);
-      return {id: i.id, text: i.summary, status: i.duplicateOf ? DUPLICATE : a?.status ?? ITEM_STATUS[i.status] ?? '', warn: REPORTED[i.reportedState] ?? null, issues: a?.issues ?? [], reviewable: reviewable(i) && a?.confirm !== null, cta: a?.confirm ?? 'راجعه واربطه برحلة', unlink: a?.unlink ?? null};
+      return {id: i.id, text: i.summary, status: i.duplicateOf ? DUPLICATE : a?.status ?? ITEM_STATUS[i.status] ?? '', warn: REPORTED[i.reportedState] ?? null, issues: a?.issues ?? [], reviewable: reviewable(i), cta: a?.confirm ?? 'راجعه واربطه برحلة', unlink: a?.unlink ?? null};
     }),
     more: items.length > limit ? `و${items.length - limit} أخرى` : null,
   };
@@ -164,7 +167,7 @@ function preselected(r) {
 }
 function unlinkBody(r) {
   const a = r.item?.association;
-  if (a?.state !== 'auto_linked_needs_review') throw new Error('لا ارتباط تلقائي لفكّه.');
+  if (!['auto_linked_needs_review', 'ambiguous_needs_review'].includes(a?.state)) throw new Error('لا ارتباط تلقائي لفكّه.');
   return {associationRevision: a.associationRevision, reviewToken: r.reviewToken, confirm: true};
 }
 const UNLINKED = 'فُكّ الربط. بقي الحجز في صندوقك ولم يتغير شيء لدى المزوّد.';
