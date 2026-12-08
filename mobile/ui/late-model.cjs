@@ -88,6 +88,16 @@ function lateError(e) {
 // labels, and the traveler is assumed at the last finished visit (or the day's base) unless a
 // current place or device reading is already set. Labels without a result stay open; nothing is
 // sent before «احسب» and nothing saved before «اعتمد».
+// Owner decision (2026-12-08): what the schedule says has ended is assumed done (in order, only
+// visits whose time has passed — the same rule the server enforces); the traveler corrects it.
+function scheduleHistory(template, form, now) {
+  const options = historyOptions(template, now);
+  const last = options.at(-1);
+  if (!form || !last || last.value <= form.completedCount) return {form, assumed: null};
+  return {form: active.changeHistory(template, form, last.value, now), assumed: template.activities[last.value - 1].title};
+}
+const ASSUMED_DONE = title => `افترضنا أنكم أنهيتم حتى «${title}» حسب الجدول. غيّره إن لم يكن كذلك.`;
+
 const text = x => typeof x === 'string' && x.trim() !== '' ? x : null;
 function lodgingOf(template, day) {
   return text(template.startPlace) ?? text(day?.startPlace) ?? text(template.endPlace);
@@ -120,4 +130,4 @@ const dropFix = form => form?.currentFix ? {...form, currentFix: null, capturedA
 
 const CURRENT_NOTE = 'لا نحفظ هذه النقطة. قراءة الجهاز صالحة دقيقتين، والمكان المحدد عشر دقائق.';
 
-module.exports = {dropFix, CURRENT_NOTE, prepareLate, historyOptions, readyOptions, stopsView, resultView, lateError, MODE, active};
+module.exports = {scheduleHistory, ASSUMED_DONE, dropFix, CURRENT_NOTE, prepareLate, historyOptions, readyOptions, stopsView, resultView, lateError, MODE, active};

@@ -54,6 +54,20 @@ test('an invalidated device reading is dropped with its result; a chosen place s
   assert.match(lm.CURRENT_NOTE, /دقيقتين/);
 });
 
+test('finished visits are assumed from the schedule; the traveler corrects them', () => {
+  const at = h => Date.parse(`2026-12-20T${String(h - 3).padStart(2, '0')}:00:00Z`);
+  const r = lm.scheduleHistory(template, blank, at(11));
+  assert.equal(r.form.completedCount, 1, 'آيا صوفيا ended at 10:30');
+  assert.equal(r.assumed, 'آيا صوفيا');
+  assert.match(lm.ASSUMED_DONE(r.assumed), /حسب الجدول/);
+  assert.equal(lm.scheduleHistory(template, blank, at(10)).assumed, null, 'nothing has ended yet: nothing assumed');
+  assert.equal(lm.scheduleHistory(template, blank, at(13)).form.completedCount, 2, 'every visit whose time passed, in order');
+  assert.equal(lm.scheduleHistory(template, {...blank, completedCount: 2}, at(13)).assumed, null, 'already recorded');
+  const src = read('mobile/ui/screens/RunningLate.js');
+  assert.match(src, /lm\.scheduleHistory\(template,lm\.active\.initializeActive\(template,day,now\(\)\),now\(\)\)/);
+  assert.match(src, /setDoneAssumed\(null\)/, 'a correction clears the assumption note');
+});
+
 test('the screen prepares on open, offers the device location in one tap, and still sends nothing before «احسب»', () => {
   const src = read('mobile/ui/screens/RunningLate.js');
   assert.match(src, /lm\.prepareLate\(template,form,locality,api\.search,known\.current,day\)/);
