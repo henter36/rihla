@@ -19,6 +19,7 @@ import PreferenceEditor from './screens/PreferenceEditor';
 import AddActivitySheet from './screens/AddActivitySheet';
 import LodgingFlow from './screens/LodgingFlow';
 import FixedOnTrip from './screens/FixedOnTrip';
+import ReturnPlanFlow from './screens/ReturnPlanFlow';
 import BookingsScreen from './screens/BookingsScreen';
 import {BookingRequestBlock} from './BookingRequest';
 const {color:c}=require('./tokens.cjs');
@@ -26,6 +27,7 @@ const nav=require('./nav-policy.cjs');
 const vm=require('./view-models.cjs');
 const dm=require('./day-model.cjs');
 const nt=require('./new-trip-model.cjs');
+const rpm=require('./return-plan-model.cjs');
 const rcm=require('./recheck-model.cjs');
 const am=require('./activity-model.cjs');
 const brm=require('./booking-request-model.cjs');
@@ -127,6 +129,7 @@ function mailLodgings(inbox){
 // The program's «المبيت» card and day line; no button offline (changes need the server).
 function lodgingProps(model,dayId,open){
  return {lodging:lm.summary(model),lodgingLine:lm.dayLine(model,dayId),onLodging:open?()=>open({kind:'lodging'}):null,onAddFixed:open?()=>open({kind:'fixed',dayId}):null,
+  onReturnPlan:open&&rpm.isDepartureDay(model,dayId)?()=>open({kind:'return',dayId}):null,
   bookings:(model.bookings??[]).length,onBookings:open?()=>open({kind:'bookings'}):null};
 }
 // «أعد حساب التنقل» (#311): offered only online, for a day ahead with a real transition to check.
@@ -140,9 +143,14 @@ function bookingChangeApi(source,tripId){
   accept:body=>source.post(`/trips/${tripId}/booking-accept`,body),
  };
 }
+// «خطة العودة» (#383, proposed): a read-only estimate, never saved.
+function returnPlanApi(source,tripId){
+ return {preview:body=>source.post(`/trips/${tripId}/return-plan-preview`,body)};
+}
 // Full-screen flows opened from the program's day (#308 lodging, #309 fixed appointment, #310 bookings).
 function ProgramSheet({sheet,program,source,inbox,onDone,onCancel}){
  if(sheet.kind==='bookings')return <BookingsScreen model={program.model} api={bookingChangeApi(source,program.tripId)} onDone={onDone} onCancel={onCancel}/>;
+ if(sheet.kind==='return')return <ReturnPlanFlow model={program.model} dayId={sheet.dayId} api={returnPlanApi(source,program.tripId)} onCancel={onCancel}/>;
  if(sheet.kind==='fixed')return <FixedOnTrip model={program.model} dayId={sheet.dayId} api={bookingChangeApi(source,program.tripId)} onDone={onDone} onCancel={onCancel}/>;
  return <LodgingFlow model={program.model} locality={program.title} mailLodgings={mailLodgings(inbox)} api={lodgingApi(source,program.tripId)} onDone={onDone} onCancel={onCancel}/>;
 }
