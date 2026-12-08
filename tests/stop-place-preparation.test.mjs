@@ -19,6 +19,8 @@ test('unique exact name and corroborating published point match even without str
  assert.equal(result.proposedPlace.point,undefined);
  assert.deepEqual(result.alternatives.map(p=>[p.placeId,p.match]),[['far','uncertain']]);
  assert.equal(PREPARED_POINT_TOLERANCE_METERS,100);
+ assert.equal((await prepare([candidate('inside',40.00089,2)])).proposedPlace.match,'matched');
+ assert.equal((await prepare([candidate('outside',40.00091,2)])).proposedPlace.match,'uncertain');
 });
 test('multiple nearby names, missing point, mismatch, and conflicting address stay uncertain',async()=>{
  const near=candidate('near',40,2),far=candidate('far',40.002,2);
