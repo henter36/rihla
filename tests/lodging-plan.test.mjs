@@ -16,7 +16,7 @@ test('three nights in two hotels link day endpoints without occupying the whole 
  const t=trip(),before=structuredClone(t),r=previewLodgingPlan(t,raw,{now});
  assert.equal(r.canAccept,true);assert.deepEqual(t,before);assert.deepEqual(r.stays.map(s=>s.nights),[2,1]);
  const n=r.proposal.next;
- assert.deepEqual(n.days.map(d=>[d.startPlace,d.endPlace]),[['Airport','Hotel-A'],['Hotel-A','Hotel-A'],['Hotel-A','Hotel-B'],['Hotel-B','Airport']]);
+ assert.deepEqual(n.days.map(d=>[d.startPlace,d.endPlace]),[['Airport','Hotel-A'],['Hotel-A','Hotel-A'],['Hotel-A','Hotel-B'],['Hotel-B','Hotel-B']]);
  assert.deepEqual(n.days.flatMap(d=>d.activities.filter(a=>!a.id.startsWith('lodging-slot:'))),before.days.flatMap(d=>d.activities));
  assert.equal(n.days[1].activities.length,1);
  assert.deepEqual(n.days[2].activities.map(a=>[a.id,a.start]),[['lodging-slot:stay-1:check-out',540],['visit-2',720],['lodging-slot:stay-2:check-in',960]]);
@@ -58,7 +58,7 @@ test('HTTP lodging form preview, explicit acceptance, update and independent rou
   assert.equal((await req('/lodging-preview',h.lodgingRequest(model,h.lodgingForm(model)))).status,'lodging_unchanged');
   form=h.lodgingForm(model);form[1].name='Hotel B changed';form[1].place='Hotel-B-new';
   const update=await req('/lodging-preview',h.lodgingRequest(model,form));saved=await req('/lodging-accept',h.lodgingAcceptance(model,update));model=saved.model;
-  assert.equal(model.revision,3);assert.equal(model.days[2].endPlace,'Hotel-B-new');assert.equal(model.days[3].startPlace,'Hotel-B-new');
+  assert.equal(model.revision,3);assert.equal(model.days[2].endPlace,'Hotel-B-new');assert.equal(model.days[3].startPlace,'Hotel-B-new');assert.equal(model.days[3].endPlace,'Hotel-B-new');
   assert.equal(saved.trip.days[2].activities.filter(a=>a.id==='lodging-slot:stay-2:check-in').length,1);
   assert.deepEqual(saved.trip.days[1].activities[0],trip().days[1].activities[0]);
   const q=await req('/route-recheck',{baseRevision:3},201);assert.equal(calls,0);
@@ -69,4 +69,17 @@ test('HTTP lodging form preview, explicit acceptance, update and independent rou
   assert.equal(approved.trip.revision,4);assert.deepEqual(approved.trip.days,saved.trip.days);assert.deepEqual(approved.trip.lodgingPlan,saved.trip.lodgingPlan);assert.deepEqual(approved.trip.routes,[]);
   assert.equal((await req('/model')).revision,4);
  }finally{await new Promise(r=>server.close(r));store.close()}
+});
+
+test('a legacy lodging plan with the old departure endpoint is corrected by preview without changing the original booking',()=>{
+ const original=trip(),initial=previewLodgingPlan(original,raw,{now}).proposal.next;
+ initial.days.at(-1).endPlace='Old-base';
+ assert.doesNotThrow(()=>validateCoreTrip(initial));
+ const corrected=previewLodgingPlan(initial,raw,{now});
+ assert.equal(corrected.status,'lodging_plan_preview');
+ assert.equal(corrected.proposal.next.days.at(-1).endPlace,'Hotel-B');
+ assert.equal(initial.days.at(-1).endPlace,'Old-base');
+ assert.deepEqual(corrected.affectedDays,['d4']);
+ assert.deepEqual(corrected.proposal.next.days.flatMap(d=>d.activities),initial.days.flatMap(d=>d.activities));
+ assert.equal(previewLodgingPlan(corrected.proposal.next,raw,{now}).status,'lodging_unchanged');
 });

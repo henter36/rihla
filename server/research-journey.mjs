@@ -1,4 +1,7 @@
 import {restoreJourneyProgress} from './generation-journey-progress.mjs';
+import {assertJourneyPolicy} from './generation-journey-policy.mjs';
+import {projectInspectionCheckpoint} from './generation-inspection-checkpoint.mjs';
+import {isDeepStrictEqual} from 'node:util';
 import {discoveryBrief} from './research-discovery-brief.mjs';
 import {criticalFieldDiagnostics,criticalInspectionTargets} from './research-critical-fields.mjs';
 import {criticalReviewTargets,applyCriticalReview} from './research-critical-review.mjs';
@@ -6,7 +9,7 @@ import {finalVerificationAudit} from './research-final-verification.mjs';
 import {validateSourceRegistry,discoverySourceHints,journeySourceCoverage} from './research-source-coverage.mjs';
 // One bounded workflow for a new trip. Dependency injection keeps tests offline.
 export const JOURNEY_BUDGET=Object.freeze({providerRequests:4,toolCalls:34,outputTokens:59000,sourceRequests:12,notFinancialCap:true});
-const fail=code=>Object.assign(Error(code),{code});
+const fail=code=>Object.assign(new Error(code),{code});
 const codeOf=e=>typeof e?.code==='string'&&/^[A-Z_]{1,60}$/.test(e.code)?e.code:'STAGE_FAILED';
 // Only explicitly local computations or orchestration with a separately
 // journaled provider child can resume after a process interruption.
@@ -29,6 +32,26 @@ export function restoreProjectedJourneyState(input,hosts,progress,results){
  const restored=restoreJourneyProgress(progress,results);
  const state={...newJourneyState(input,hosts,restored.createdAt),...restored};
  reconstructedJourneys.add(state);
+ return state;
+}
+// Strict entry point for a future owner-scoped recovery worker. Old journals
+// without a fingerprint, or any changed source policy, cannot authorize replay.
+function validateRecoveredInspections(results,hosts){
+ let requests=0;
+ const allowed=new Set(hosts.map(h=>h.toLowerCase()));
+ for(const name of ['inspect_primary','inspect_supplement','inspect_critical']){
+  if(!Object.hasOwn(results,name))continue;
+  const value=results[name];
+  if(!isDeepStrictEqual(projectInspectionCheckpoint(value,allowed),value)){throw fail('STAGE_REQUIRES_REVIEW')}
+  requests+=value.sourceRequests;
+ }
+ if(requests>JOURNEY_BUDGET.sourceRequests){throw fail('STAGE_REQUIRES_REVIEW')}
+}
+export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progress,results){
+ assertJourneyPolicy(progress,{input,hosts,sourceRegistry});
+ validateRecoveredInspections(results,hosts);
+ const state=restoreProjectedJourneyState(input,hosts,progress,results);
+ if(sourceRegistry!=null)state.sourceRegistry=validateSourceRegistry(sourceRegistry,input.destination);
  return state;
 }
 export function journeySummary(state){

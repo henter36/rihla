@@ -117,3 +117,40 @@ test('direct inspection checkpoint survives owner reopen and expires with discov
   assert.equal(db.prepare('SELECT inspection_checkpoints FROM owned_attempts WHERE owner_id=? AND id=?').get('owner_A',id).inspection_checkpoints,null);
  }finally{db.close();a?.close();b.close();rmSync(dir,{recursive:true,force:true})}
 });
+test('atomic recovery snapshot keeps input and evidence together, rejects missing evidence and isolates owners',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-recovery-snapshot-')),path=join(dir,'db.sqlite');
+ let at=now;const clock=()=>at;
+ let a=openOwnedStore(path,{ownerId:'owner_A',clock});
+ const b=openOwnedStore(path,{ownerId:'owner_B',clock}),db=new DatabaseSync(path);
+ try{
+  const raw={requestId:id,destination:input.destination,startDate:input.startDate,endDate:input.endDate,planning:input.planning,fixedAppointments:[{date:input.startDate,title:'Fixed',place:'Venue F',start:840,duration:30}],consent:true};
+  a.acceptGenerationQueue(raw);
+  assert.equal(a.readGenerationRecoverySnapshot(id),null);
+  const {input:normalized,executionToken}=a.takeGenerationExecution(id);
+  assert.deepEqual(a.readGenerationRecoverySnapshot(id),{input:normalized,progress:null,results:{},claim:{executionToken,progress:null}});
+  const s=complete();s.input=normalized.discoveryInput;
+  a.checkpointGenerationProgress(id,s,{captureDiscovery:true,executionToken});
+  a.close();a=null;a=openOwnedStore(path,{ownerId:'owner_A',clock});
+  const snapshot=a.readGenerationRecoverySnapshot(id);
+  assert.deepEqual(snapshot.input,normalized);
+  assert.equal(snapshot.input.days[0].activities[0].start,840);
+  assert.deepEqual(snapshot.progress,a.readGenerationProgress(id));
+  assert.deepEqual(snapshot.results['provider:discovery'],a.readGenerationDiscovery(id));
+  assert.equal(b.readGenerationRecoverySnapshot(id),null);
+  db.prepare('UPDATE owned_attempts SET discovery_checkpoint=NULL WHERE owner_id=? AND id=?').run('owner_A',id);
+  assert.throws(()=>a.readGenerationRecoverySnapshot(id),{code:'STAGE_REQUIRES_REVIEW'});
+  db.prepare('UPDATE owned_attempts SET discovery_checkpoint=? WHERE owner_id=? AND id=?').run(JSON.stringify(snapshot.results['provider:discovery']),'owner_A',id);
+  at+=30*60000;
+  assert.equal(a.readGenerationRecoverySnapshot(id),null);
+ }finally{db.close();a?.close();b.close();rmSync(dir,{recursive:true,force:true})}
+});
+test('recovery snapshot refuses a journal with an unresolved external request',()=>{
+ const a=openOwnedStore(':memory:',{ownerId:'owner_A',clock:()=>now});
+ try{
+  a.acceptGenerationQueue({requestId:id,destination:input.destination,startDate:input.startDate,endDate:input.endDate,planning:input.planning,consent:true});
+  const {input:normalized,executionToken}=a.takeGenerationExecution(id);
+  const s=state();s.input=normalized.discoveryInput;
+  a.checkpointGenerationProgress(id,s,{captureDiscovery:true,executionToken});
+  assert.throws(()=>a.readGenerationRecoverySnapshot(id),{code:'STAGE_REQUIRES_REVIEW'});
+ }finally{a.close()}
+});
