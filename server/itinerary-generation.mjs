@@ -8,7 +8,7 @@ import {captureReplacementPlaces,replacementRouteList,reviewedConflict} from './
 import {ROUTE_REVIEW_LIMITS} from './route-review.mjs';
 import {captureDraftRouteHints,retainDraftRouteHints,replacementContextFromHints} from './generation-route-hints.mjs';
 import {draftOriginalPlaces,attachDraftOriginalPlaces} from './generation-original-places.mjs';
-import {prepareGeneratedPlaces,currentPreparedPlaces,preparedRouteSelection} from './generation-prepared-places.mjs';
+import {prepareGeneratedPlaces,currentPreparedPlaces,retainedPreparedPlaces,preparedRouteSelection} from './generation-prepared-places.mjs';
 import {publishedAccessPoints} from './generation-published-access.mjs';
 import {adminAuditProjection} from './generation-admin-audit.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
@@ -364,7 +364,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    }
    d.preview=next;
    d.routeHints=retainDraftRouteHints(d.routeHints,d.preview,clock());
-   if(d.preparedPlaces)d.preparedPlaces=preparedFor(d,d.preview);
+   if(d.preparedPlaces)d.preparedPlaces=retainedPreparedPlaces(d.preview,originalPlaces(d,d.preview),d.preparedPlaces);
    d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;
    d.replacementPlaces=replacementContextFromHints(d.routeHints,d.preview);d.replacementChecks=null;d.auditRouteReviewed=false;publishAudit(d);
    return output(d);
@@ -373,6 +373,24 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    const d=get(id);recheck(d);
    if(d.approved||!d.preview.routeReviewAvailable){throw fail('GENERATION_DRAFT_NOT_REVIEWABLE')}
    return attachDraftOriginalPlaces(routeReviews().template(d.preview.trip,proposal(d)),preparedFor(d,visiblePreview(d)));
+  },
+  // Explicit internal continuation only. Restored drafts have no in-memory
+  // search journal; never replay requests with unknown outcomes.
+  async refreshPreparedPlaces(id){
+   const d=get(id);recheck(d);
+   if(d.approved||!d.preview.routeReviewAvailable||typeof preparePlaceSearch!=='function'||!Array.isArray(d.preparedPlaces))throw fail('GENERATION_PLACE_PREPARATION_UNAVAILABLE');
+   if(d.preparingPlaces)throw fail('GENERATION_BUSY',429);
+   const previous=d.preview,prior=d.preparedPlaces;
+   d.preparingPlaces=true;
+   try{
+    const preview=visiblePreview(d);
+    const result=await prepareGeneratedPlaces(preview,originalPlaces(d,preview),{search:preparePlaceSearch,env,fetcher,accessPoints:accessFor(d,preview),prior});
+    if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
+    if(d.approved||d.preview!==previous||d.preparedPlaces!==prior)throw fail('GENERATION_EDIT_STALE');
+    ensureCurrent(d);recheck(d);
+    d.preparedPlaces=result.stations;
+    return output(d);
+   }finally{d.preparingPlaces=false}
   },
   // Trusted internal preview entry, not a new HTTP operation. Never
   // consume route requests while one or more stations remain uncertain.

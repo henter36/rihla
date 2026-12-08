@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {preparedRouteSelection,currentPreparedPlaces} from '../server/generation-prepared-places.mjs';
+import {preparedRouteSelection,currentPreparedPlaces,prepareGeneratedPlaces,retainedPreparedPlaces} from '../server/generation-prepared-places.mjs';
 const candidate=(placeId,match='matched')=>({placeId,match,source:'provider_candidate',name:'Place',address:'Address'});
 const template={tripId:'trip',baseRevision:2,fingerprint:'exact',canApprove:false,days:[{dayId:'d1',date:'2027-01-02',zone:'Europe/Madrid',stops:[{id:'$start',label:'Hotel',savedPlaceId:'hotel-id'},{id:'a',label:'Museum',proposedPlace:candidate('museum-id')},{id:'$end',label:'Hotel',requiredPlaceId:'hotel-id'}],legs:[{transitionId:'l',from:'$start',to:'a',departure:540,deadline:600,mode:'walk'}]}]};
 test('prepared route selection reuses exact saved and matched stops without modifying template',()=>{
@@ -38,4 +38,23 @@ test('a trusted published access point can serve a route preview without a provi
  const access=[{dayId:'d1',stopId:'a',label:'Museum',point:{latitude:40,longitude:2}}];
  assert.deepEqual(preparedRouteSelection(t,access).selection.days[0].stops[1],{id:'a',label:'Museum',point:{latitude:40,longitude:2},confirmed:true});
  assert.equal(preparedRouteSelection(t,[{...access[0],label:'Other'}]).selection,null);
+});
+
+test('changed draft searches only newly introduced or changed stations, including prior zero results',async()=>{
+ const preview={trip:{destination:'City'},model:{days:[{id:'d1',startPlace:'Hotel',endPlace:'Hotel',items:[{id:'a',kind:'activity',place:'Museum'},{id:'b',kind:'activity',place:'Park'}]}]}};
+ const calls=[],search=async({query})=>{calls.push(query);return {status:'place_candidates',places:[]}};
+ const first=await prepareGeneratedPlaces(preview,[],{search});
+ assert.deepEqual(calls,['Hotel City','Museum City','Park City']);
+ const changed=structuredClone(preview);
+ changed.model.days[0].items[1].place='New park';
+ calls.length=0;
+ const second=await prepareGeneratedPlaces(changed,[],{search,prior:first.stations});
+ assert.deepEqual(calls,['New park City']);
+ assert.equal(second.providerRequests,1);
+ assert.equal(second.stations.some(p=>p.label==='Park'),false);
+ assert.equal(retainedPreparedPlaces(changed,[],second.stations).length,4);
+ calls.length=0;
+ const third=await prepareGeneratedPlaces(changed,[],{search,prior:second.stations});
+ assert.equal(third.providerRequests,0);
+ assert.deepEqual(calls,[]);
 });

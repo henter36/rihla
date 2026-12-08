@@ -7,7 +7,7 @@ function evidenceKey(e){
  if(!e)return null;
  return JSON.stringify([e.role,e.name,e.iataCode,e.source,e.sourceRef,e.retention,e.address?.streetAddress,e.address?.postalCode,e.address?.city,e.address?.region,e.address?.country,e.point?.latitude,e.point?.longitude,e.reviewRequired]);
 }
-export function currentPreparedPlaces(preview,original,prepared=[]){
+function projectPreparedPlaces(preview,original,prepared,includeOriginal){
  const byKey=new Map(prepared.map(p=>[stationKey(p),p])),byOriginal=new Map(original.map(p=>[stationKey(p),p]));
  const rows=[];
  for(const day of preview.model.days){
@@ -16,12 +16,20 @@ export function currentPreparedPlaces(preview,original,prepared=[]){
    const key=stationKey({dayId:day.id,stopId:item.id,label:item.place});
    const prior=byKey.get(key),source=byOriginal.get(key);
    if(prior&&evidenceKey(prior.originalPlace)===evidenceKey(source?.originalPlace))rows.push(prior);
-   else if(source)rows.push(source);
+   else if(includeOriginal&&source)rows.push(source);
   }
  }
  return rows;
 }
-export async function prepareGeneratedPlaces(preview,original,{search,env,fetcher,accessPoints=[]}){
+export function currentPreparedPlaces(preview,original,prepared=[]){
+ return projectPreparedPlaces(preview,original,prepared,true);
+}
+// Only attempted stations belong to the request-local search memory. Original
+// evidence alone is not a record of a search, including after an edit.
+export function retainedPreparedPlaces(preview,original,prepared=[]){
+ return projectPreparedPlaces(preview,original,prepared,false);
+}
+export async function prepareGeneratedPlaces(preview,original,{search,env,fetcher,accessPoints=[],prior=[]}){
  const stations=preview.model.days.flatMap(day=>[
   {dayId:day.id,stopId:'$start',label:day.startPlace},
   ...day.items.filter(i=>i.kind==='activity'||i.kind==='booking').map(i=>({dayId:day.id,stopId:i.id,label:i.place})),
@@ -29,7 +37,11 @@ export async function prepareGeneratedPlaces(preview,original,{search,env,fetche
  ]);
  const evidence=original.map(p=>({dayId:p.dayId,stopId:p.stopId,label:p.label,evidence:p.originalPlace}));
  const known=accessPointIndex(accessPoints);
- return prepareStopPlaces({stations:stations.filter(s=>!known.has(stationKey(s))),evidence,destination:preview.trip.destination},{search,env,fetcher});
+ const retained=retainedPreparedPlaces(preview,original,prior).filter(p=>!known.has(stationKey(p)));
+ const attempted=new Set(retained.map(p=>stationKey(p)));
+ const missing=stations.filter(s=>!known.has(stationKey(s))&&!attempted.has(stationKey(s)));
+ const result=await prepareStopPlaces({stations:missing,evidence,destination:preview.trip.destination},{search,env,fetcher});
+ return {stations:[...retained,...result.stations],providerRequests:result.providerRequests};
 }
 
 // A provider match is a proposed endpoint for preview only. Never promote
