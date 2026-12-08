@@ -44,7 +44,7 @@ function chooseOfferedReplacement(candidates,start,records,preferences,target){
  return null;
 }
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=typeof preparePlaceSearch==='function'}={}){
  if(fencedRecovery&&(!durableDrafts||researcher||journeyRunner!==runJourney)){throw fail('GENERATION_RECOVERY_DISABLED',503)}
  const drafts=new Map();let busy=false,reviews,activeRequestId=null;
  // Construct the review service only when reviewing a generated itinerary.
@@ -106,7 +106,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  const accessFor=(d,preview)=>publishedAccessPoints(preview,d.records,d.verificationContext);
  const preparedFor=(d,preview)=>currentPreparedPlaces(preview,originalPlaces(d,preview),d.preparedPlaces);
  const output=d=>{
-  const preview=visiblePreview(d),preparedPlaces=d.approved?[]:preparedFor(d,preview);
+  const preview=visiblePreview(d),preparedPlaces=d.approved||!exposePreparedPlaces?[]:preparedFor(d,preview);
   return {...preview,...(preparedPlaces.length?{preparedPlaces}:{}),requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})};
  };
  // Only alternatives explicitly produced by the research reconciliation
@@ -210,7 +210,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   try{store.finishGeneration(id,'blocked',executionToken)}
   catch(e){if(e?.code!=='GENERATION_LEDGER_CONFLICT'){throw e}}
  }
- async function executeClaimed(input,normalized,executionToken=null,recovered=undefined){
+ async function executeResearch(input,normalized,executionToken,recovered){
   busy=true;activeRequestId=input.requestId;
   try{
    let completed;
@@ -222,20 +222,26 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(executionToken!==null&&!completed){throw fail('GENERATION_PROGRESS_INVALID')}
    const d=completed??buildDraft(input,normalized,rawResult);
    if(!completed)persistDraft(d);
-   // Explicit trusted opt-in only, after terminal draft persistence. No
-   // lookup on replay/recovery; transient provider results remain in memory.
-   if(typeof preparePlaceSearch==='function'&&recovered===undefined&&d.preview.routeReviewAvailable){
-    const preview=visiblePreview(d);
-    d.placeReads=new Map();
-    const result=await prepareGeneratedPlaces(preview,originalPlaces(d,preview),{search:preparePlaceSearch,env,fetcher,accessPoints:accessFor(d,preview),reads:d.placeReads});
-    d.preparedPlaces=result.stations;
-   }
-   drafts.set(input.requestId,d);publishAudit(d);return output(d);
+   drafts.set(input.requestId,d);publishAudit(d);return d;
   }catch(e){
    finishFailedExecution(input.requestId,executionToken);
    throw e;
   }
   finally{busy=false;activeRequestId=null}
+ }
+ // Preparation runs after the research lock is released and the draft is
+ // published. A delayed result never replaces a newer or approved draft.
+ async function executeClaimed(input,normalized,executionToken=null,recovered=undefined){
+  const d=await executeResearch(input,normalized,executionToken,recovered);
+  if(typeof preparePlaceSearch!=='function'||recovered!==undefined||!d.preview.routeReviewAvailable||d.approved||get(d.requestId)!==d)return output(get(d.requestId));
+  d.placeReads=new Map();
+  d.preparedPlaces=[];
+  try{
+   return await api.refreshPreparedPlaces(d.requestId);
+  }catch(e){
+   if(e?.code!=='GENERATION_EDIT_STALE')throw e;
+   return output(get(d.requestId));
+  }
  }
  function requireQueue(){
   if(!durableDrafts||typeof store.takeGenerationQueue!=='function')throw fail('GENERATION_QUEUE_DISABLED',503);
@@ -373,7 +379,8 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   template(id){
    const d=get(id);recheck(d);
    if(d.approved||!d.preview.routeReviewAvailable){throw fail('GENERATION_DRAFT_NOT_REVIEWABLE')}
-   return attachDraftOriginalPlaces(routeReviews().template(d.preview.trip,proposal(d)),preparedFor(d,visiblePreview(d)));
+   const template=routeReviews().template(d.preview.trip,proposal(d));
+   return exposePreparedPlaces?attachDraftOriginalPlaces(template,preparedFor(d,visiblePreview(d))):template;
   },
   // Explicit internal continuation only. Restored drafts have no in-memory
   // search journal; never replay requests with unknown outcomes.
