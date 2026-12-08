@@ -328,3 +328,21 @@ test('terminal draft write failure rolls back progress and result together',asyn
   assert.equal(calls,1);
  }finally{db.close();store.close();rmSync(dir,{recursive:true,force:true})}
 });
+
+test('fixed appointments have no arbitrary count limit and remain private and intact in the draft',()=>{
+ const fixedAppointments=Array.from({length:22},(_,i)=>({date:raw.startDate,title:'Fixed '+i,place:'Same place',start:540+i*30,duration:30}));
+ const normalized=normalizeGeneration({...raw,fixedAppointments},{now});
+ const draft=assembleItinerary(normalized,{activities:[],preview:{trip:{days:[]}}});
+ assert.equal(draft.trip.days[0].activities.length,22);
+ assert.deepEqual(draft.trip.days[0].activities.map(a=>a.start),fixedAppointments.map(a=>a.start));
+ assert.ok(!JSON.stringify(normalized.discoveryInput).includes('Same place'));
+ assert.throws(()=>normalizeGeneration({...raw,fixedAppointments:[...fixedAppointments,{...fixedAppointments[0]}]},{now}),{code:'GENERATION_APPOINTMENT_CONFLICT'});
+ assert.throws(()=>normalizeGeneration({...raw,fixedAppointments:[...fixedAppointments,{...fixedAppointments[0],start:1200}]},{now}),{code:'GENERATION_APPOINTMENT_CONFLICT'});
+});
+test('a physically valid minute-resolution day is not rejected by the generic stored-trip count guard',()=>{
+ const fixedAppointments=Array.from({length:1001},(_,i)=>({date:raw.startDate,title:'A',place:'P',start:i,duration:1}));
+ const normalized=normalizeGeneration({...raw,planning:{...raw.planning,start:0,end:1200},fixedAppointments},{now});
+ const draft=assembleItinerary(normalized,{activities:[],preview:{trip:{days:[]}}});
+ assert.equal(draft.trip.days[0].activities.length,1001);
+ assert.equal(draft.trip.days[0].activities.at(-1).start,1000);
+});
