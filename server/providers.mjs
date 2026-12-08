@@ -51,24 +51,34 @@ function placeRows(raw,pageSize,includeLocation){
  const valid=!!raw&&(Array.isArray(raw.places)||raw.places===undefined)&&places.length===entries.length;
  return {places,valid};
 }
+function addPagePlaces(places,page){
+ let added=0,consistent=true;
+ for(const place of page.places){
+  const prior=places.get(place.placeId);
+  if(!prior){places.set(place.placeId,place);added++;continue}
+  if(JSON.stringify(prior)!==JSON.stringify(place))consistent=false;
+ }
+ return {added,consistent};
+}
 async function preparedSearchPages(load,pageSize){
- const seen=new Set(),places=[];
- let pageToken,providerRequests=0,valid=true;
+ const seen=new Set(),places=new Map();
+ let pageToken,providerRequests=0,valid=true,received=0;
+ const outcome=(complete,providerFailed=false)=>({places:[...places.values()],complete,providerFailed,providerRequests});
  do{
   let raw;
   providerRequests++;
   try{raw=await load(pageToken)}catch{
-   return {places,complete:false,providerFailed:true,providerRequests};
+   return outcome(false,true);
   }
-  const page=placeRows(raw,pageSize,true);
-  valid=valid&&page.valid;
-  places.push(...page.places);
-  pageToken=raw?.nextPageToken;
-  if(!pageToken)return {places,complete:valid&&places.length<PREPARED_PLACES_PROVIDER_MAX,providerFailed:false,providerRequests};
-  if(typeof pageToken!=='string'||seen.has(pageToken)||!page.places.length||places.length>=PREPARED_PLACES_PROVIDER_MAX)break;
+  const page=placeRows(raw,pageSize,true),progress=addPagePlaces(places,page);
+  received+=page.places.length;
+  valid=valid&&page.valid&&progress.consistent;
+  if(!raw||!Object.hasOwn(raw,'nextPageToken'))return outcome(valid&&received<PREPARED_PLACES_PROVIDER_MAX);
+  pageToken=raw.nextPageToken;
+  if(typeof pageToken!=='string'||!pageToken.trim()||seen.has(pageToken)||!progress.added||received>=PREPARED_PLACES_PROVIDER_MAX)break;
   seen.add(pageToken);
  }while(pageToken);
- return {places,complete:false,providerFailed:false,providerRequests};
+ return outcome(false);
 }
 export async function searchPlaces(input,{env=process.env,fetcher=fetch,includeLocation=false}={}){
  if(!env.GOOGLE_MAPS_API_KEY)throw missing('Google Maps');

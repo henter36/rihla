@@ -41,14 +41,17 @@ function queryFor(label,locality,evidence){
  return query.length&&query.length<=400?query:null;
 }
 function candidates(result){
- if(result?.status!=='place_candidates'||!Array.isArray(result.places))return [];
  const found=new Map();
+ let consistent=true;
  for(const row of result.places){
-  if(!row||!id(row.placeId)||!txt(row.name)||row.name.length>300)continue;
+  if(!row||!id(row.placeId)||!txt(row.name)||row.name.length>300){consistent=false;continue}
   const address=typeof row.address==='string'&&row.address.length<=600?row.address:null;
-  found.set(row.placeId,{placeId:row.placeId,name:row.name,address,point:coordinates(row.point)});
+  const candidate={placeId:row.placeId,name:row.name,address,point:coordinates(row.point)};
+  const prior=found.get(row.placeId);
+  if(prior&&JSON.stringify(prior)!==JSON.stringify(candidate)){consistent=false;continue}
+  found.set(row.placeId,candidate);
  }
- return [...found.values()];
+ return {rows:[...found.values()],consistent};
 }
 function containsAddressPart(address,value){
  const part=norm(value);
@@ -81,17 +84,17 @@ function originalView(evidence){
 }
 function searchOutcome(result){
  if(result?.status!=='place_candidates'||!Array.isArray(result.places))return {status:'provider_failed',rows:[],complete:false};
- const rows=candidates(result),complete=result.complete===true&&result.providerFailed!==true&&rows.length===result.places.length;
+ const {rows,consistent}=candidates(result),complete=result.complete===true&&result.providerFailed!==true&&consistent;
  let status='incomplete';
  if(result.providerFailed===true)status='provider_failed';
  else if(complete)status=rows.length?'found':'no_matches';
- const providerRequests=Number.isSafeInteger(result.providerRequests)&&result.providerRequests>0?result.providerRequests:1;
+ const providerRequests=Number.isSafeInteger(result.providerRequests)&&result.providerRequests>=0?result.providerRequests:1;
  return {status,rows,complete,providerRequests};
 }
 async function readCandidates(query,reads,search,options){
  if(!query)return {status:'not_requested',rows:[],complete:false};
  if(!reads.has(query)){
-  reads.set(query,Promise.resolve().then(()=>search({query},{...options,includeLocation:true})).then(searchOutcome).catch(()=>({status:'provider_failed',rows:[],complete:false})));
+  reads.set(query,Promise.resolve().then(()=>search({query},{...options,includeLocation:true})).then(searchOutcome).catch(e=>({status:'provider_failed',rows:[],complete:false,providerRequests:search===searchPlaces&&['NOT_CONFIGURED','BAD_INPUT'].includes(e?.code)?0:1})));
  }
  return reads.get(query);
 }

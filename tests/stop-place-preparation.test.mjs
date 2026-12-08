@@ -122,3 +122,41 @@ test('provider documented sixty-result ceiling never implies exhaustive matching
  assert.equal(prepared.providerRequests,3);
  assert.equal(calls,3);
 });
+
+test('invalid present continuation tokens cannot establish a complete match',async()=>{
+ const env={GOOGLE_MAPS_API_KEY:'synthetic'},input={stations:[station],destination:'Madrid',evidence:[{...station,evidence:original}]};
+ for(const nextPageToken of ['',null,false,0,' ']){
+  let calls=0;
+  const fetcher=async()=>{calls++;return {ok:true,json:async()=>({places:[{id:'near',displayName:{text:'Museum'},location:{latitude:40,longitude:2}}],nextPageToken})}};
+  const prepared=await prepareStopPlaces(input,{env,fetcher});
+  assert.equal(prepared.stations[0].proposedPlace.match,'uncertain');
+  assert.equal(prepared.stations[0].searchOutcome,'incomplete');
+  assert.equal(calls,1);
+ }
+});
+test('identical duplicate rows do not undermine a completed search, conflicting rows do',async()=>{
+ const near=candidate('near',40,2);
+ assert.equal((await prepare([near,{...near}])).proposedPlace.match,'matched');
+ assert.equal((await prepare([near,candidate('near',41,2)])).proposedPlace.match,'uncertain');
+});
+test('duplicate-only continuation page stops even when the cursor changes',async()=>{
+ const env={GOOGLE_MAPS_API_KEY:'synthetic'},input={stations:[station],destination:'Madrid',evidence:[{...station,evidence:original}]};
+ let calls=0;
+ const fetcher=async()=>{
+  const page=++calls;
+  return {ok:true,json:async()=>({places:[{id:'near',displayName:{text:'Museum'},location:{latitude:40,longitude:2}}],nextPageToken:'page-'+page})};
+ };
+ const prepared=await prepareStopPlaces(input,{env,fetcher});
+ assert.equal(prepared.stations[0].proposedPlace.match,'uncertain');
+ assert.equal(prepared.stations[0].searchOutcome,'incomplete');
+ assert.equal(prepared.providerRequests,2);
+ assert.equal(calls,2);
+});
+test('preflight without a provider key reports zero provider requests',async()=>{
+ const input={stations:[station],destination:'Madrid',evidence:[{...station,evidence:original}]};
+ let calls=0;
+ const prepared=await prepareStopPlaces(input,{env:{},fetcher:async()=>{calls++;throw new Error('unexpected request')}});
+ assert.equal(prepared.stations[0].searchOutcome,'provider_failed');
+ assert.equal(prepared.providerRequests,0);
+ assert.equal(calls,0);
+});
