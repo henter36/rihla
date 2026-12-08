@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newJourneyState,restoreProjectedJourneyState,restorePolicyBoundJourneyState,runJourney,journeySummary,JOURNEY_BUDGET} from '../server/research-journey.mjs';
 import {projectJourneyProgress,validateJourneyProgressAdvance} from '../server/generation-journey-progress.mjs';
+import {projectReviewCheckpoint} from '../server/research-enrich.mjs';
 import {sourceRegistryTemplate} from '../server/research-source-coverage.mjs';
 const input={destination:'City',startDate:'2027-01-01',endDate:'2027-01-02',planning:{zone:'Europe/Madrid'}};
 function fixture({gaps=true,failReview=false,failDiscovery=false}={}){
@@ -318,4 +319,18 @@ test('policy-bound recovery rejects unauthorized direct inspection evidence and 
  assert.throws(()=>restorePolicyBoundJourneyState(input,state.hosts,null,historical,results),{code:'GENERATION_INSPECTION_INVALID'});
  inspection.pages=Array.from({length:13},(_,i)=>({url:'https://agenda.example.org/event/'+i,status:'unavailable',reason:'FETCH_FAILED'}));inspection.sourceRequests=13;
  assert.throws(()=>restorePolicyBoundJourneyState(input,state.hosts,null,historical,results),{code:'STAGE_REQUIRES_REVIEW'});
+});
+
+test('policy-bound replay cannot swallow a recovered review identity mismatch and then contact another source',async()=>{
+ const original=fixture({gaps:false});await runJourney(original.state,original);
+ const snapshot=original.snapshots.find(s=>s.stages['provider:primary_review']?.status==='completed');
+ const results=projectedResults(snapshot),card={id:'activity-1',name:'Market',place:'Square'};
+ const body={...input,preferences:'family'};
+ results['provider:primary_review']=projectReviewCheckpoint({status:'research_candidate',citationParts:[],sources:[]},[card],body);
+ const state=restorePolicyBoundJourneyState(body,snapshot.hosts,null,projectJourneyProgress(snapshot),results);
+ const f=fixture({gaps:false});
+ f.services.extract=async()=>({cards:[{...card,place:'Other'}]});
+ f.services.enrich=async(b,r,o)=>{try{await o.discoverer({...b,candidates:r.cards},{profile:'review'})}catch{}return {cards:r.cards,supplementalCandidates:[],errors:[]}};
+ await assert.rejects(runJourney(state,f),{code:'STAGE_REQUIRES_REVIEW'});
+ assert.deepEqual(f.calls,[]);assert.equal(state.result,undefined);
 });

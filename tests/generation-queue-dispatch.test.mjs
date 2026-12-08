@@ -56,3 +56,41 @@ test('host scheduler executes persisted pending work without a traveler request'
   assert.equal(calls,1);
  }finally{await schedule?.stop();store?.close();rmSync(dir,{recursive:true,force:true})}
 });
+
+test('trusted startup inventories interrupted jobs once, skips unresolved attempts, and continues pending work',async()=>{
+ const calls=[],store={listGenerationRecoveryCandidates(){calls.push('inventory');return [first,second]},nextGenerationQueuedId(){calls.push('pending');return 'queued'}};
+ let busy=true,release,entered;
+ const gate=new Promise(r=>{release=r}),started=new Promise(r=>{entered=r});
+ const generation={async resumeQueued(id){calls.push('resume:'+id);if(id===first){if(busy){busy=false;throw Object.assign(new Error('busy'),{code:'GENERATION_BUSY'})}throw Object.assign(new Error('unknown'),{code:'STAGE_REQUIRES_REVIEW'})}entered();await gate;return {}},async runQueued(id){calls.push('run:'+id);return {}}};
+ const dispatch=createGenerationQueueDispatch({store,generation,recoverInterruptedOnStartup:true});
+ assert.deepEqual(await dispatch.tick(),{status:'busy'});
+ assert.deepEqual(await dispatch.tick(),{status:'attempt_failed'});
+ const work=dispatch.tick();
+ try{
+  await started;
+  assert.equal(dispatch.isRunning(second),true);
+  assert.deepEqual(await dispatch.tick(),{status:'busy'});
+  release();
+  assert.deepEqual(await work,{status:'draft_ready'});
+ }finally{release();await work}
+ assert.deepEqual(await dispatch.tick(),{status:'draft_ready'});
+ assert.deepEqual(calls,['inventory','resume:'+first,'resume:'+first,'resume:'+second,'pending','run:queued']);
+});
+test('startup recovery inventory is owner scoped, excludes legacy and pending jobs and expires without adoption',()=>{
+ let at=now;const a=openOwnedStore(':memory:',{ownerId:'owner_A',clock:()=>at});
+ const third='33333333-3333-4333-8333-333333333333';
+ try{
+  a.acceptGenerationQueue(raw(first));a.takeGenerationExecution(first);
+  a.acceptGenerationQueue(raw(second));a.takeGenerationQueue(second);
+  a.acceptGenerationQueue(raw(third));
+  assert.deepEqual(a.listGenerationRecoveryCandidates(),[first]);
+  at+=30*60000;assert.deepEqual(a.listGenerationRecoveryCandidates(),[]);
+ }finally{a.close()}
+});
+test('normal dispatch never inventories interrupted attempts and startup requires explicit worker capability',async()=>{
+ const store={nextGenerationQueuedId:()=>null,listGenerationRecoveryCandidates(){throw new Error('unexpected inventory')}};
+ const generation={runQueued(){throw new Error('unexpected execution')}};
+ const dispatch=createGenerationQueueDispatch({store,generation});
+ assert.deepEqual(await dispatch.tick(),{status:'idle'});
+ assert.throws(()=>createGenerationQueueDispatch({store,generation,recoverInterruptedOnStartup:true}),/GENERATION_RECOVERY_DISABLED/);
+});
