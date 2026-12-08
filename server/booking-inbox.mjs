@@ -68,11 +68,10 @@ function checkCapacity(db,ownerId,at){
  const count=db.prepare('SELECT COUNT(*) AS n FROM owned_booking_inbox WHERE owner_id=?').get(ownerId).n;
  return count;
 }
-function retainOriginalPlaces(db,ownerId,item,candidate,issuerKey,canRetainPlaceEvidence){
- if(typeof canRetainPlaceEvidence!=='function'||!candidate?.placeEvidence?.length)return;
+function retainedOriginalPlaces(ownerId,item,candidate,issuerKey,canRetainPlaceEvidence){
+ if(typeof canRetainPlaceEvidence!=='function'||!candidate?.placeEvidence?.length)return [];
  // Rights are decided by a trusted adapter, never by a field in the email.
- const evidence=candidate.placeEvidence.filter(e=>canRetainPlaceEvidence({ownerId,issuerKey,role:e.role,source:e.source})===true).map(e=>({...e,sourceRef:item.sourceRef,retention:'allowed'}));
- if(evidence.length)insertReceivedBookingPlaceEvidence(db,ownerId,item,evidence);
+ return candidate.placeEvidence.filter(e=>canRetainPlaceEvidence({ownerId,issuerKey,role:e.role,source:e.source})===true).map(e=>({...e,sourceRef:item.sourceRef,retention:'allowed'}));
 }
 // The trusted caller opts in; the envelope cannot turn this on. Read all
 // owner trips in the same transaction as the inbox insert.
@@ -87,18 +86,21 @@ export function refreshBookingAssociations(db,ownerId){
  if(!rows.length)return;
  const trips=ownerTrips(db,ownerId,true);
  const update=db.prepare('UPDATE owned_booking_inbox SET body=? WHERE owner_id=? AND id=? AND body=?');
+ const readEvidence=db.prepare('SELECT body FROM owned_booking_place_evidence WHERE owner_id=? AND booking_item_id=?');
  for(const row of rows){
   const item=JSON.parse(row.body),prior=item.association;
-  const proposal=proposeBookingAssociation(item,{trips,boundTripId:row.trip_id});
+  const stored=readEvidence.get(ownerId,row.id);
+  const placeEvidence=stored?JSON.parse(stored.body):[];
+  const proposal=proposeBookingAssociation(item,{trips,placeEvidence,boundTripId:row.trip_id});
   const unchanged={...proposal,associationRevision:prior.associationRevision};
   if(JSON.stringify(unchanged)===JSON.stringify(prior))continue;
   const association={...proposal,associationRevision:prior.associationRevision+1};
   if(update.run(JSON.stringify({...item,association}),ownerId,row.id,row.body).changes!==1)throw fail('BOOKING_ASSOCIATION_STALE',409);
  }
 }
-function associate(item,trips,tripId){
+function associate(item,trips,tripId,placeEvidence){
  if(trips===null||item.status!=='pending_link')return item;
- const association=proposeBookingAssociation(item,{trips,boundTripId:tripId});
+ const association=proposeBookingAssociation(item,{trips,placeEvidence,boundTripId:tripId});
  return {...item,association:{...association,associationRevision:1}};
 }
 export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now,canRetainPlaceEvidence,prepareAssociations=false}={}){
@@ -127,9 +129,11 @@ export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now,canReta
    const fingerprint=dedup(key,ownerId,tripId,input,candidate,deliveryKey,index);
    if(existing.get(ownerId,fingerprint)){continue}
    if(count+added>=500){throw fail('BOOKING_MAIL_INBOX_CAPACITY',409)}
-   const id=randomUUID(),item=associate(preview(candidate,at,id),trips,tripId);
+   const id=randomUUID(),raw=preview(candidate,at,id);
+   const placeEvidence=retainedOriginalPlaces(ownerId,raw,candidate,input.issuerKey,canRetainPlaceEvidence);
+   const item=associate(raw,trips,tripId,placeEvidence);
    insert.run(ownerId,id,tripId,at,fingerprint,JSON.stringify(item));
-   retainOriginalPlaces(db,ownerId,item,candidate,input.issuerKey,canRetainPlaceEvidence);
+   if(placeEvidence.length){insertReceivedBookingPlaceEvidence(db,ownerId,item,placeEvidence)}
    added++;
   }
   db.prepare('INSERT INTO owned_booking_mail_deliveries VALUES(?,?,?)').run(ownerId,deliveryKey,at);
