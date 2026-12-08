@@ -299,3 +299,20 @@ test('a new delivery may enrich an unchanged pending duplicate once without repl
  assert.deepEqual(f.a.readBookingReview(item.id),enriched);
  assert.deepEqual(f.b.listBookingInboxItems(),[]);
 });
+
+test('association read contract permits unlink of a cancelled booking and exposes only required fields',t=>{
+ const f=setup(t),alias=f.a.issueBookingMailAlias(null,domain);
+ const cancelled={...hotel,reservationStatus:'ReservationCancelled'};
+ ingestBookingMail(f.db,{recipient:alias.address,deliveryId:'cancelled-association',channel:'forward',issuerKey:'synthetic',html:'<script type="application/ld+json">'+JSON.stringify(cancelled)+'</script>'},{domain,key:Buffer.alloc(32,8),clock:()=>now,prepareAssociations:true});
+ const item=f.a.listBookingInboxItems()[0];
+ assert.ok(item.association.issues.includes('reported_cancelled'));
+ assert.throws(()=>f.a.readBookingReview(item.id),{status:409});
+ const before=f.a.get('a'),read=f.a.readBookingAssociation(item.id);
+ assertSchema('BookingAssociationRead',read);
+ assert.deepEqual(read.item,{id:item.id,status:'pending_link',association:item.association});
+ assert.throws(()=>f.b.readBookingAssociation(item.id),{status:404});
+ assert.throws(()=>f.a.readBookingAssociation('missing'),{status:404});
+ assert.equal(f.a.unlinkBookingAssociation({id:item.id,associationRevision:read.item.association.associationRevision,reviewToken:read.reviewToken,confirm:true}).providerMutation,false);
+ assert.throws(()=>f.a.readBookingAssociation(item.id),{status:409});
+ assert.deepEqual(f.a.get('a'),before);
+});
