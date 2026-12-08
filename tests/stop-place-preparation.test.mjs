@@ -7,7 +7,7 @@ const original={role:'activity',name:'Museum',iataCode:null,address:null,point:{
 const candidate=(placeId,latitude,longitude,name='Museum',address='Madrid, Spain')=>({placeId,name,address,point:{latitude,longitude}});
 async function prepare(rows,evidence=original){
  const calls=[];
- const result=await prepareStopPlaces({stations:[station],destination:'Madrid',evidence:[{...station,evidence}]},{search:async(input,opts)=>{calls.push({input,location:opts.includeLocation});return {status:'place_candidates',places:rows}}});
+ const result=await prepareStopPlaces({stations:[station],destination:'Madrid',evidence:[{...station,evidence}]},{search:async(input,opts)=>{calls.push({input,location:opts.includeLocation});return {status:'place_candidates',places:rows,complete:true}}});
  assert.equal(calls.length,1);
  assert.equal(calls[0].location,true);
  return result.stations[0];
@@ -45,4 +45,80 @@ test('location field is requested only by internal opt-in and not exposed on ord
  assert.ok(calls[1].includes('places.location'));
  assert.equal(ordinary.places[0].point,undefined);
  assert.deepEqual(prepared.places[0].point,{latitude:40,longitude:2});
+});
+
+test('truncated or unclassified search cannot promote a single corroborated candidate',async()=>{
+ const rows=[candidate('near',40,2)];
+ for(const complete of [false,undefined]){
+  const r=await prepareStopPlaces({stations:[station],destination:'Madrid',evidence:[{...station,evidence:original}]},{search:async()=>({status:'place_candidates',places:rows,complete})});
+  assert.equal(r.stations[0].proposedPlace.match,'uncertain');
+  assert.equal(r.stations[0].searchOutcome,'incomplete');
+ }
+});
+test('provider failure is distinct from an empty complete search and is never retried automatically',async()=>{
+ const reads=new Map();let calls=0;
+ const input={stations:[station],destination:'Madrid',evidence:[{...station,evidence:original}]};
+ const search=async()=>{calls++;throw new Error('synthetic unknown outcome')};
+ const first=await prepareStopPlaces(input,{search,reads});
+ const again=await prepareStopPlaces(input,{search,reads});
+ assert.equal(first.stations[0].searchOutcome,'provider_failed');
+ assert.deepEqual(again.stations,first.stations);
+ assert.equal(calls,1);
+ assert.equal(again.providerRequests,0);
+ const empty=await prepareStopPlaces(input,{search:async()=>({status:'place_candidates',places:[],complete:true})});
+ assert.equal(empty.stations[0].searchOutcome,'no_matches');
+ assert.equal(empty.stations[0].proposedPlace,null);
+});
+test('prepared provider follows continuation pages without changing ordinary response',async()=>{
+ const calls=[],env={GOOGLE_MAPS_API_KEY:'synthetic'};
+ const row=(id,latitude)=>({id,displayName:{text:'Museum'},formattedAddress:'Madrid',location:{latitude,longitude:2}});
+ const fetcher=async(_url,opts)=>{
+  const body=JSON.parse(opts.body);
+  calls.push({body,mask:opts.headers['X-Goog-FieldMask']});
+  return {ok:true,json:async()=>body.pageToken?{places:[row('near',40)]}:{places:[row('far',41)],nextPageToken:'synthetic-token'}};
+ };
+ const ordinary=await searchPlaces({query:'Museum Madrid'},{env,fetcher});
+ const reads=new Map(),input={stations:[station],destination:'Madrid',evidence:[{...station,evidence:original}]};
+ const internal=await prepareStopPlaces(input,{env,fetcher,reads});
+ assert.equal(calls[0].body.pageSize,5);
+ assert.equal(calls[1].body.pageSize,20);
+ assert.ok(calls[1].mask.includes('nextPageToken'));
+ assert.ok(!calls[0].mask.includes('nextPageToken'));
+ assert.equal(ordinary.complete,undefined);
+ assert.deepEqual(calls[2].body,{...calls[1].body,pageToken:'synthetic-token'});
+ assert.equal(internal.stations[0].proposedPlace.placeId,'near');
+ assert.equal(internal.stations[0].proposedPlace.match,'matched');
+ assert.equal(internal.providerRequests,2);
+ assert.equal((await prepareStopPlaces(input,{env,fetcher,reads})).providerRequests,0);
+ assert.equal(calls.length,3);
+});
+test('later page failure or repeated cursor leaves earlier candidates uncertain and does not retry',async()=>{
+ const env={GOOGLE_MAPS_API_KEY:'synthetic'},input={stations:[station],destination:'Madrid',evidence:[{...station,evidence:original}]};
+ for(const fail of [true,false]){
+  let calls=0;
+  const reads=new Map(),fetcher=async(_url,opts)=>{
+   calls++;
+   if(fail&&JSON.parse(opts.body).pageToken){throw new Error('unknown second page')}
+   return {ok:true,json:async()=>({places:[{id:'near',displayName:{text:'Museum'},location:{latitude:40,longitude:2}}],nextPageToken:'repeat'})};
+  };
+  const first=await prepareStopPlaces(input,{env,fetcher,reads});
+  assert.equal(first.stations[0].searchOutcome,fail?'provider_failed':'incomplete');
+  assert.equal(first.stations[0].proposedPlace.match,'uncertain');
+  assert.equal(first.providerRequests,2);
+  assert.equal((await prepareStopPlaces(input,{env,fetcher,reads})).providerRequests,0);
+  assert.equal(calls,2);
+ }
+});
+test('provider documented sixty-result ceiling never implies exhaustive matching',async()=>{
+ const env={GOOGLE_MAPS_API_KEY:'synthetic'},input={stations:[station],destination:'Madrid',evidence:[{...station,evidence:original}]};
+ let calls=0;
+ const fetcher=async()=>{
+  const page=++calls;
+  return {ok:true,json:async()=>({places:Array.from({length:20},(_,i)=>({id:'place-'+page+'-'+i,displayName:{text:'Museum'},location:{latitude:page===1&&i===0?40:41,longitude:2}})),...(page<3?{nextPageToken:'page-'+page}:{})})};
+ };
+ const prepared=await prepareStopPlaces(input,{env,fetcher});
+ assert.equal(prepared.stations[0].proposedPlace.match,'uncertain');
+ assert.equal(prepared.stations[0].searchOutcome,'incomplete');
+ assert.equal(prepared.providerRequests,3);
+ assert.equal(calls,3);
 });
