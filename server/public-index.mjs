@@ -4,7 +4,7 @@ import {createLibraryPartnerMatches} from './library-partner-matches.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {createPublicImages} from './public-images.mjs';
 import {diagnoseLibrary} from './library-quality.mjs';
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash,randomInt,randomUUID} from 'node:crypto';
 import {mkdirSync,readFileSync} from 'node:fs';
 import {dirname,isAbsolute} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -115,7 +115,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     if(!busy)throw e;
     const remaining=deadline-performance.now();
     if(remaining<=0)throw fail('INDEX_BUSY');
-    Atomics.wait(sleeper,0,0,Math.min(remaining,10+Math.random()*40));
+    Atomics.wait(sleeper,0,0,Math.min(remaining,randomInt(10,50)));
    }
   }
   try{const r=fn();db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}
