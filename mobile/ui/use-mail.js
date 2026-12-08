@@ -15,13 +15,16 @@ export function useMail({source,data,offline,setNote,reload}){
  };
  const connections=mm.connectionsView(data?.inbox);
  const homeBase=mm.homeBaseView(data?.preferences);
- const received=mm.receivedView(data?.inbox);
+ const tripName=id=>(data?.trips?.trips??[]).find(t=>t.id===id)?.destination??'رحلتك';
+ const received=mm.receivedView(data?.inbox,5,tripName);
  return {
   account:connections||homeBase||received?{
    connections,homeBase,received,busy,review:review?.view??null,
    onReview:id=>run(source.get(`/me/booking-inbox/${encodeURIComponent(id)}/review`),r=>setReview({id,raw:r,view:mm.bookingReviewView(r)})),
    onConfirmReview:tripId=>run(source.post(`/me/booking-inbox/${encodeURIComponent(review.id)}/review`,mm.confirmBody(review.raw,tripId)),()=>{setReview(null);setNote('رُبط الحجز بالرحلة.');reload()}),
    onCloseReview:()=>setReview(null),
+   // Unlinking needs the current review token; the booking stays in the inbox (#401).
+   onUnlink:id=>run(source.get(`/me/booking-inbox/${encodeURIComponent(id)}/review`).then(r=>source.post(`/me/booking-inbox/${encodeURIComponent(id)}/association/unlink`,mm.unlinkBody(r))),()=>{setNote(mm.UNLINKED);reload()}),
    // The provider's consent page opens outside the app; the server finishes the link and the inbox reloads.
    onConnect:p=>run(source.post(`/me/mail-connections/${p}`,{}),r=>{
     if(source.preview){setNote('معاينة: رُبط حساب تجريبي دون صفحة المزوّد.');reload();return}

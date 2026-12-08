@@ -39,7 +39,7 @@ export function Gaps({items,onOpenUrl}){
  </View>;
 }
 
-export function Received({view,onReview}){
+export function Received({view,onReview,onUnlink}){
  if(!view)return null;
  return <View style={s.gap}>
   <Txt weight="semibold">حجوزات وصلت</Txt>
@@ -47,7 +47,9 @@ export function Received({view,onReview}){
    <Txt>{x.text}</Txt>
    <Txt style={s.caption}>{x.status}</Txt>
    {x.warn&&<Banner text={x.warn}/>}
-   {x.reviewable&&onReview&&<Button variant="outline" title="راجعه واربطه برحلة" onPress={()=>onReview(x.id)}/>}
+   {x.issues.map(t=><Banner key={t} text={t}/>)}
+   {x.reviewable&&onReview&&<Button variant="outline" title={x.cta} onPress={()=>onReview(x.id)}/>}
+   {x.unlink&&onUnlink&&<Button variant="quiet" title={x.unlink} accessibilityHint="يفكّ الربط فقط؛ يبقى الحجز ولا يتغير لدى المزوّد" onPress={()=>onUnlink(x.id)}/>}
   </View>)}
   {view.more&&<Txt style={s.caption}>{view.more}</Txt>}
  </View>;

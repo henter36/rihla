@@ -100,7 +100,7 @@ test('received bookings: shown even before the address is configured; reported c
   assert.deepEqual(v.items.map(i => [i.id, i.status, i.warn]), [['a', 'بانتظار الربط برحلة', null], ['b', 'بانتظار الربط برحلة', 'الرسالة تذكر إلغاء الحجز'], ['c', 'لم نفهمه؛ يحتاج مراجعة', null]]);
   assert.equal(mm.receivedView(inbox, 2).more, 'و1 أخرى');
   assert.equal(mm.receivedView({items: []}), null);
-  assert.ok(read('mobile/ui/screens/AccountScreen.js').includes('<Received view={mail.received} onReview={mail.onReview}/>'));
+  assert.ok(read('mobile/ui/screens/AccountScreen.js').includes('<Received view={mail.received} onReview={mail.onReview} onUnlink={mail.onUnlink}/>'));
 });
 
 test('booking review (#220): examples valid; facts, method and missing fields in Arabic; confirm body from the chosen trip', () => {

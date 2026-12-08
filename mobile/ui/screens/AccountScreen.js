@@ -25,7 +25,7 @@ export default function AccountScreen({view,name,onCopyAddress,onToggle,onOpen,e
    {view.inbox.pending&&<Banner tone="info" text={view.inbox.pending}/>}
    </>:<Txt style={s.muted}>{view.inbox.message}</Txt>}
    {mail?.review&&<BookingReviewPanel key={mail.review.title+mail.review.facts[1]?.value} view={mail.review} busy={mail.busy} onConfirm={mail.onConfirmReview} onClose={mail.onCloseReview}/>}
-   {mail&&!mail.review&&<Received view={mail.received} onReview={mail.onReview}/>}
+   {mail&&!mail.review&&<Received view={mail.received} onReview={mail.onReview} onUnlink={mail.onUnlink}/>}
    {mail&&<MailConnections items={mail.connections} busy={mail.busy} onConnect={mail.onConnect} onDisconnect={mail.onDisconnect}/>}
   </Card>}
 

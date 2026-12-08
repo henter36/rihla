@@ -3721,6 +3721,14 @@
         {
           "file": "server/owned-store.mjs",
           "contains": "refreshBookingAssociations(db,ownerId)"
+        },
+        {
+          "file": "mobile/ui/mail-model.cjs",
+          "contains": "return {status: `رُبط تلقائيًا برحلة ${names} · يحتاج تأكيدًا`, issues, confirm: 'أكّد', unlink: 'افكّ الربط', choose: false};"
+        },
+        {
+          "file": "tests/ui-booking-association.test.mjs",
+          "contains": "assert.ok(out.inbox.items.some(i => i.id === auto.id), 'still in the inbox');"
         }
       ],
       "gap": "داخلي واختياري؛ لا تفعيل HTTP أو البريد الحي حتى تكامل الارتباط مع أدلة الإقلاع والتكرار والتصدير وعرضه للمسافر."
