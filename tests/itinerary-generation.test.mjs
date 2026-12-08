@@ -353,7 +353,7 @@ test('#401 generated draft exposes existing published venue evidence without new
  record.identity={activityId:record.id,venueName:record.place,locationStatus:'published_point_review_required',issues:[],venueObservations:[{name:record.place,point:{latitude:40,longitude:-3},pointKind:'published_location_not_verified_entrance',sources:[{url:'https://example.org/event'}]}]};
  let researchCalls=0;
  try{
-  const g=createItineraryGeneration({store,clock,researcher:async()=>{researchCalls++;return source},route:async()=>{throw Error('no route until explicit review')}});
+  const g=createItineraryGeneration({store,clock,researcher:async()=>{researchCalls++;return source},route:async()=>{throw new Error('no route until explicit review')}});
   const d=await g.generate(raw),p=d.preparedPlaces[0];
   assert.equal(d.preparedPlaces.length,1);
   assert.equal(p.originalPlace.source,'published_source');
