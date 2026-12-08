@@ -8,6 +8,8 @@ import {spawnSync} from 'node:child_process';
 import {existsSync} from 'node:fs';
 
 // Rules whose findings fail Reliability/Security ratings on SonarCloud.
+// Reported in their own section and never gating (#324): approximations that may be wrong.
+export const ADVISORY_RULES = new Set(['rihla/optional-then-direct']);
 export const GATE_RULES = new Set(['sonarjs/reduce-initial-value', 'sonarjs/no-alphabetical-sort', 'sonarjs/no-array-delete', 'sonarjs/no-in-misuse', 'sonarjs/no-misleading-array-reverse', 'sonarjs/no-incorrect-string-concat', 'sonarjs/no-try-promise', 'sonarjs/no-for-in-iterable', 'sonarjs/void-use', 'sonarjs/argument-type', 'sonarjs/operation-returning-nan', 'sonarjs/no-associative-arrays', 'sonarjs/no-unthrown-error', 'sonarjs/no-ignored-return', 'sonarjs/non-existent-operator', 'sonarjs/no-same-argument-assert', 'sonarjs/no-inverted-boolean-check', 'sonarjs/no-unenclosed-multiline-block', 'sonarjs/no-os-command-from-path', 'sonarjs/slow-regex', 'sonarjs/no-ignored-exceptions', 'sonarjs/no-misused-promises', 'sonarjs/no-identical-expressions', 'sonarjs/no-all-duplicated-branches', 'sonarjs/no-element-overwrite', 'sonarjs/no-use-of-empty-return-value', 'sonarjs/no-collection-size-mischeck', 'sonarjs/no-redundant-assignments', 'sonarjs/no-gratuitous-expressions',
   // From unicorn, reported by SonarCloud as reliability (#370, #90): S7723 new-for-builtins, S7727.
   'unicorn/new-for-builtins', 'unicorn/no-array-callback-reference']);
@@ -68,8 +70,9 @@ export function sonarCheck({base, head, cwd = process.cwd(), eslintJs, config, g
   // Like SonarCloud's "new code": only findings on lines this branch added or changed.
   const findings = results.flatMap(f => f.messages.map(m => ({file: rel(f.filePath), line: m.line, rule: m.ruleId, msg: m.message})))
     .filter(f => touched.get(f.file)?.has(f.line));
-  const gate = findings.filter(f => GATE_RULES.has(f.rule)), other = findings.filter(f => !GATE_RULES.has(f.rule));
-  return {ok: gate.length === 0, error: null, gate, other, files};
+  const gate = findings.filter(f => GATE_RULES.has(f.rule)), advisory = findings.filter(f => ADVISORY_RULES.has(f.rule));
+  const other = findings.filter(f => !GATE_RULES.has(f.rule) && !ADVISORY_RULES.has(f.rule));
+  return {ok: gate.length === 0, error: null, gate, advisory, other, files};
 }
 
 const REASON = {
@@ -90,6 +93,10 @@ export function sonarMarkdown(r) {
   if (!r.files.length) return [...out, 'لا ملفات JavaScript متغيرة.'].join('\n');
   out.push(`${r.gate.length ? '❌' : '✅'} ${r.gate.length} ملاحظة موثوقية/أمان (تُسقط فحص SonarCloud) · ${r.other.length} ملاحظة صيانة (قد تخفض تقييم الصيانة على الشيفرة الجديدة).`);
   for (const f of r.gate.slice(0, 25)) out.push(`- \`${f.file}:${f.line}\` ${f.rule.replace('sonarjs/', '')} — ${f.msg}`);
+  if (r.advisory?.length) {
+    out.push(`⚠️ ${r.advisory.length} تحذير موثوقية تقريبي (قد يعدّه SonarCloud S2259؛ لا يمنع الدمج):`);
+    for (const f of r.advisory.slice(0, 15)) out.push(`- \`${f.file}:${f.line}\` ${f.msg}`);
+  }
   if (r.other.length) {
     const byRule = r.other.reduce((acc, f) => ({...acc, [f.rule]: (acc[f.rule] ?? 0) + 1}), {});
     out.push('<details><summary>ملاحظات الصيانة حسب القاعدة</summary>\n');
