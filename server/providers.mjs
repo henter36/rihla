@@ -65,7 +65,7 @@ async function preparedSearchPages(load,pageSize){
   places.push(...page.places);
   pageToken=raw?.nextPageToken;
   if(!pageToken)return {places,complete:valid&&places.length<PREPARED_PLACES_PROVIDER_MAX,providerFailed:false,providerRequests};
-  if(typeof pageToken!=='string'||seen.has(pageToken)||providerRequests>=Math.ceil(PREPARED_PLACES_PROVIDER_MAX/pageSize))break;
+  if(typeof pageToken!=='string'||seen.has(pageToken)||!page.places.length||places.length>=PREPARED_PLACES_PROVIDER_MAX)break;
   seen.add(pageToken);
  }while(pageToken);
  return {places,complete:false,providerFailed:false,providerRequests};
