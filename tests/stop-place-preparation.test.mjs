@@ -160,3 +160,26 @@ test('preflight without a provider key reports zero provider requests',async()=>
  assert.equal(prepared.providerRequests,0);
  assert.equal(calls,0);
 });
+
+test('transport counts survive wrappers and exclude locally rejected ledger reservations',async()=>{
+ const env={GOOGLE_MAPS_API_KEY:'synthetic'},input={stations:[station],destination:'Madrid',evidence:[{...station,evidence:original}]};
+ let calls=0,reservations=0,finishes=0;
+ const fetcher=async()=>{calls++;return {ok:true,json:async()=>({places:[{id:'near',displayName:{text:'Museum'},location:{latitude:40,longitude:2}}],nextPageToken:'next'})}};
+ const ledger={reserve(){reservations++;if(reservations===2)throw new Error('local daily quota');return {attemptId:'first'}},finish(){finishes++}};
+ const search=(i,o)=>searchPlaces(i,{...o,ledger});
+ const result=await prepareStopPlaces(input,{env,fetcher,search});
+ assert.equal(result.providerRequests,1);
+ assert.equal(result.stations[0].searchOutcome,'provider_failed');
+ assert.equal(result.stations[0].proposedPlace.match,'uncertain');
+ assert.equal(reservations,2);assert.equal(finishes,1);assert.equal(calls,1);
+ const local=await prepareStopPlaces(input,{env:{},fetcher,search});
+ assert.equal(local.providerRequests,0);
+ assert.equal(calls,1);
+});
+test('a dispatched transport failure remains an observed request',async()=>{
+ const input={stations:[station],destination:'Madrid',evidence:[{...station,evidence:original}]};
+ const search=(i,o)=>searchPlaces(i,o);
+ const result=await prepareStopPlaces(input,{env:{GOOGLE_MAPS_API_KEY:'synthetic'},search,fetcher:async()=>{throw new Error('unknown transport result')}});
+ assert.equal(result.providerRequests,1);
+ assert.equal(result.stations[0].searchOutcome,'provider_failed');
+});
