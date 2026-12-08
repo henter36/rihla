@@ -9,6 +9,7 @@ import { normalizeCalendar } from './research-calendar.mjs';
 import { extractLocal } from './research-local.mjs';
 import { evaluateCoverage } from './research-quality.mjs';
 import { activityPolicy } from './research-activity-preferences.mjs';
+import {prioritizeResearchCandidates} from './research-candidate-priority.mjs';
 
 const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
 const minute=s=>typeof s==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(s)?Number(s.slice(0,2))*60+Number(s.slice(3)):null;
@@ -50,7 +51,7 @@ export const extractionSchema={type:'object',additionalProperties:false,properti
 
 export function normalizeActivities(raw,segments,input){
  if(!obj(raw)||!Array.isArray(raw.activities))throw new ProviderError('INVALID_EXTRACTION','استجابة استخراج غير صالحة');
- const cards=[],seen=new Set(),rejections=[];
+ const cards=[],seen=new Set(),rejections=[],indices=new Map();
  const reject=(i,reason)=>rejections.push({index:i,reason});
  for(const [i,x] of raw.activities.slice(0,30).entries()){
   const e=segments.find(s=>s.id===x?.evidenceId);
@@ -64,9 +65,12 @@ export function normalizeActivities(raw,segments,input){
   if(seen.has(key)){reject(i,'DUPLICATE');continue;}seen.add(key);
   const fixed=calendar.type==='fixed'&&x.kind==='event'&&calendar.date&&calendar.openingStart&&calendar.openingEnd;
   cards.push({id:'activity-'+(cards.length+1),name:clean(x.name),place:clean(x.place),description:clean(x.description),kind:x.kind,date:calendar.date,start:fixed?calendar.openingStart:null,end:fixed?calendar.openingEnd:null,durationMinutes:fixed?calendar.visitMinutes:null,calendar,priceText:str(x.priceText,200)&&contains(x.quote,x.priceText)?clean(x.priceText):null,bookingUrl:safeURL(x.bookingUrl)&&contains(x.quote,x.bookingUrl)?x.bookingUrl:null,source:{url:e.url,title:e.title,excerpt:clean(x.quote)},sources:e.sources??[{url:e.url,title:e.title}],status:'cited_candidate',verification:'independent_source_check_pending',mapSearchUrl:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.place+' '+input.destination)});
-  if(cards.length>=12)break;
+  indices.set(cards.at(-1).id,i);
  }
- return {cards,rejected:rejections.length,rejections};
+ const selected=prioritizeResearchCandidates(cards,12,input.activityPreferences);
+ const selectedIds=new Set(selected.map(c=>c.id));
+ for(const c of cards.filter(c=>!selectedIds.has(c.id)))reject(indices.get(c.id),'CANDIDATE_NOT_SELECTED_FOR_REVIEW');
+ return {cards:selected,rejected:rejections.length,rejections};
 }
 
 export function planningInput(p){

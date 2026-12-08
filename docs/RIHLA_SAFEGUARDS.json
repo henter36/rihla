@@ -3927,6 +3927,35 @@
         }
       ],
       "gap": "المسار داخلي غير مفعل؛ لم تتكامل الواجهة بعد مع نقاط الدخول المنشورة، ويحتاج تمثيلها للعرض والاعتماد ضمن العقد القائم أو اقتراح عقد منفصل."
+    },
+    {
+      "id": "research.candidate-review-selection",
+      "area": "البحث والتخطيط",
+      "rule": "يُفحص الاستخراج المنسوب قبل اختيار المرشحات للمراجعة؛ عند تجاوز السقف الموروث تُقدّم النوافذ المدعومة وتغطية الأيام الأقل تمثيلًا ثم تفضيلات المسافر كإشارات ترتيب فقط. تحفظ معرفات المرشحات ويُميز غير المختار عن فشل التحقق؛ لا يعد الترتيب إثباتًا للإتاحة.",
+      "value": "30 مدخل استخراج / 12 مرشحًا للمراجعة (سقوف موروثة، لا زيادة أو خفض)",
+      "decision": {
+        "by": "provisional",
+        "ref": "#32 / #113",
+        "why": "المرحلة الأولى تعالج ترتيب المرشحات قبل القص؛ السقوف نفسها تحتاج توسعة متوافقة مع الاستعادة والمراجعة."
+      },
+      "evidence": [
+        {
+          "file": "server/research-plan.mjs",
+          "contains": "raw.activities.slice(0,30)"
+        },
+        {
+          "file": "server/research-plan.mjs",
+          "contains": "prioritizeResearchCandidates(cards,12,input.activityPreferences)"
+        },
+        {
+          "file": "server/research-plan.mjs",
+          "contains": "CANDIDATE_NOT_SELECTED_FOR_REVIEW"
+        },
+        {
+          "file": "server/research-candidate-priority.mjs",
+          "contains": "return cards.filter(c=>selected.has(c.id))"
+        }
+      ]
     }
   ]
 }
