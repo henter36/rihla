@@ -27,6 +27,11 @@ function withHour(value, h) { const t = parseTime(value); return timeText(h, t?.
 function withMinute(value, min, fallbackHour = 9) { const t = parseTime(value); return timeText(t?.h ?? fallbackHour, min); }
 
 const iso = d => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+// The traveler's own calendar day (device time zone), not UTC: just after midnight in Riyadh is
+// still the previous day in UTC.
+const localToday = (now = new Date()) => `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+// Every minute, for a time that is not on a quarter (a ticket at 16:40, a show at 00:05).
+const ALL_MINUTES = Array.from({length: 60}, (_, m) => ({value: m, label: pad(m)}));
 const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const WEEK = ['أحد', 'إثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
 function parseDate(v) {
@@ -57,4 +62,4 @@ function startMonth(value, today) {
   return {year: d.getUTCFullYear(), month: d.getUTCMonth()};
 }
 
-module.exports = {parseTime, timeOptions, withHour, withMinute, parseDate, monthView, shiftMonth, startMonth, iso};
+module.exports = {localToday, ALL_MINUTES, parseTime, timeOptions, withHour, withMinute, parseDate, monthView, shiftMonth, startMonth, iso};

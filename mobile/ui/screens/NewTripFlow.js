@@ -74,7 +74,7 @@ function Basics({form,onChange}){
   <Field label="إلى أين؟" value={form.destination} onChange={v=>set('destination',v)} placeholder="مثال: إسطنبول"/>
   {!auto&&form.destination.trim()!==''&&<><Txt style={s.caption}>في أي بلد؟ نحتاجه لتوقيت الوجهة.</Txt>
    <Radio label="البلد" options={nt.ZONES} value={form.zone} onChange={v=>set('zone',v)}/></>}
-  <DatePicker label="تاريخ البداية" value={form.startDate} onChange={v=>set('startDate',v)} min={pm.iso(new Date())}/>
+  <DatePicker label="تاريخ البداية" value={form.startDate} onChange={v=>set('startDate',v)} min={pm.localToday()}/>
   <Txt style={s.caption}>{`تنتهي في ${nt.endDate(form)||'—'}`}</Txt>
   <Txt weight="semibold">كم يومًا؟</Txt>
   <Radio label="عدد الأيام" options={Array.from({length:nt.MAX_DAYS},(_,i)=>({value:i+1,label:String(i+1)}))} value={form.days} onChange={v=>set('days',v)}/>

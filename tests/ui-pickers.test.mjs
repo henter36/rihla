@@ -19,6 +19,24 @@ test('time picker produces the same "HH:MM" the forms already validate', () => {
   assert.equal(form.start, '16:30');
 });
 
+test('any minute can be picked without typing: 16:40, 00:05, 23:59 keep their minute', () => {
+  assert.equal(pm.ALL_MINUTES.length, 60);
+  assert.equal(pm.withMinute(pm.withHour('', 16), 40), '16:40');
+  assert.equal(pm.withMinute(pm.withHour('', 0), 5), '00:05');
+  assert.equal(pm.withMinute(pm.withHour('', 23), 59), '23:59');
+  assert.equal(pm.withHour('16:40', 17), '17:40', 'changing the hour keeps a non-quarter minute');
+  assert.deepEqual(pm.timeOptions('00:05').minutes.map(m => m.label), ['00', '05', '15', '30', '45']);
+  const src = read('mobile/ui/Pickers.js');
+  assert.match(src, /'دقيقة أخرى'/);
+  assert.match(src, /pm\.ALL_MINUTES\.map/);
+});
+
+test('the earliest start date is the traveler\'s local day, not UTC', () => {
+  const justAfterMidnight = new Date(2026, 11, 9, 0, 30);
+  assert.equal(pm.localToday(justAfterMidnight), '2026-12-09');
+  assert.match(read('mobile/ui/screens/NewTripFlow.js'), /min=\{pm\.localToday\(\)\}/);
+});
+
 test('date picker: real month grid, Sunday first, days before today disabled, ISO value', () => {
   const v = pm.monthView(2026, 11, {value: '2026-12-20', min: '2026-12-08'});
   assert.equal(v.title, 'ديسمبر 2026');

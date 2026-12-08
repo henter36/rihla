@@ -15,7 +15,7 @@ function Chip({label,on,disabled,onPress,a11y}){
 // value: "HH:MM" or ''. optional adds «بلا وقت» to clear it.
 export function TimePicker({label,value,onChange,optional=false,fallbackHour=9}){
  const o=pm.timeOptions(value);
- const scroll=useRef(null),first=useRef(null);
+ const scroll=useRef(null),first=useRef(null),[every,setEvery]=useState(false);
  // Open near the chosen hour (or a sensible one) instead of midnight.
  first.current=()=>{const h=o.hour??fallbackHour;scroll.current?.scrollTo?.({x:Math.max(0,(h-2)*52),animated:false})};
  useEffect(()=>first.current(),[]);
@@ -28,8 +28,12 @@ export function TimePicker({label,value,onChange,optional=false,fallbackHour=9})
   <Txt style={s.caption}>الدقائق</Txt>
   <View style={s.wrap} accessibilityRole="radiogroup" accessibilityLabel={`${label}: الدقائق`}>
    {o.minutes.map(m=><Chip key={m.value} label={m.label} a11y={`الدقيقة ${m.label}`} on={o.minute===m.value} onPress={()=>onChange(pm.withMinute(value,m.value,fallbackHour))}/>)}
+   <Chip label={every?'إخفاء الدقائق':'دقيقة أخرى'} on={false} onPress={()=>setEvery(x=>!x)}/>
    {optional&&value!==''&&<Chip label="بلا وقت" on={false} onPress={()=>onChange('')}/>}
   </View>
+  {every&&<View style={s.wrap} accessibilityRole="radiogroup" accessibilityLabel={`${label}: كل الدقائق`}>
+   {pm.ALL_MINUTES.map(m=><Chip key={m.value} label={m.label} a11y={`الدقيقة ${m.label}`} on={o.minute===m.value} onPress={()=>{onChange(pm.withMinute(value,m.value,fallbackHour));setEvery(false)}}/>)}
+  </View>}
  </View>;
 }
 
