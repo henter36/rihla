@@ -2,6 +2,7 @@
 // No provider search, route estimate, entrance verification or new storage.
 import {geographicPoints} from './research-geography.mjs';
 import {coordinates} from './routing-point.mjs';
+import {registeredPlaceLanguage} from './place-search-language.mjs';
 const norm=x=>typeof x==='string'?x.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase():'';
 function sourceUrl(raw){
  try{const u=new URL(raw);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash?u.href:null}catch{return null}
@@ -19,13 +20,14 @@ function addressConflict(observations){
  return Object.keys(addressKeys).some(key=>new Set(observations.map(o=>norm(o.address?.[key])).filter(Boolean)).size>1);
 }
 function addressCount(o){return Object.values(o.address??{}).filter(Boolean).length;}
-function originalObservation(record,point){
+function originalObservation(record,point,registry){
  const identity=record.identity;
  if(!identity||identity.activityId!==record.id||norm(identity.venueName)!==norm(record.place)||identity.locationStatus==='ambiguous'||identity.issues?.some(i=>['VENUE_POINT_CONFLICT','VENUE_LOCALITY_CONFLICT'].includes(i)))return null;
  const observations=[];
  for(const o of identity.venueObservations??[]){
   if(norm(o.name)!==norm(record.place))continue;
-  const sourceRef=(o.sources??[]).map(s=>sourceUrl(s.url)).find(Boolean);
+  const eligibleSources=(o.sources??[]).map(s=>sourceUrl(s.url)).filter(Boolean);
+  const sourceRef=eligibleSources.find(url=>registeredPlaceLanguage(registry,url))??eligibleSources[0];
   if(!sourceRef)continue;
   const publishedPoint=o.pointKind==='published_location_not_verified_entrance'?coordinates(o.point):null;
   observations.push({sourceRef,address:publishedAddress(o.address),point:publishedPoint});
@@ -40,13 +42,13 @@ function originalObservation(record,point){
  const eligible=located.length?located:observations.filter(o=>!o.point&&o.address);
  return eligible.toSorted((a,b)=>addressCount(b)-addressCount(a))[0]??null;
 }
-export function draftOriginalPlaces(preview,records){
+export function draftOriginalPlaces(preview,records,registry=null){
  const points=geographicPoints(records),byId=new Map(records.map(r=>[r.id,r])),prepared=[];
  for(const day of preview.model.days){
   for(const item of day.items.filter(i=>i.kind==='activity')){
    const record=byId.get(item.activityId);
    if(!record||record.sourceReview?.identityReviewRequired||record.sourceReview?.conflicts?.length||norm(record.place)!==norm(item.place)||norm(record.name)!==norm(item.title)||record.place.length>200)continue;
-   const observation=originalObservation(record,points.get(item.activityId));
+   const observation=originalObservation(record,points.get(item.activityId),registry);
    if(!observation)continue;
    const {sourceRef,address,point}=observation;
    prepared.push({dayId:day.id,stopId:item.id,label:item.place,savedPlaceId:null,originalPlace:{role:'activity',name:record.place,iataCode:null,address,point,source:'published_source',sourceRef,retention:'request_only',reviewRequired:true},proposedPlace:null,alternatives:[]});

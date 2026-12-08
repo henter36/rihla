@@ -63,3 +63,17 @@ test('a restored point-only observation cannot reconstruct an omitted address',(
  assert.equal(p.originalPlace.address,null);
  assert.deepEqual(p.originalPlace.point,point);
 });
+
+test('later registered URL of the same observation supplies its source language',async()=>{
+ const registered='https://local.example.org/ca/museum';
+ const registry={languages:['es','ca'],categories:[{access:'public_review_allowed',sources:[{host:'local.example.org',pathPrefix:'/ca',language:'ca'}]}]};
+ const observed={...observation,sources:[{url},{url:registered}]};
+ const [prepared]=draftOriginalPlaces(preview,[{...record,identity:{...record.identity,venueObservations:[observed]}}],registry);
+ assert.equal(prepared.originalPlace.sourceRef,registered);
+ const result=await prepareStopPlaces({stations:[{dayId:'d',stopId:'s',label:'City Museum'}],evidence:[{...prepared,evidence:prepared.originalPlace}],destination:'Spain'},{registry,search:async(_input,opts)=>{
+  assert.equal(opts.languageCode,'ca');
+  return {status:'place_candidates',complete:true,places:[{placeId:'museum',name:'City Museum',address:'1 Main St, 12345 Madrid, Spain',point}]};
+ }});
+ assert.equal(result.stations[0].proposedPlace.placeId,'museum');
+ assert.equal(result.stations[0].proposedPlace.match,'matched');
+});
