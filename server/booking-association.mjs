@@ -1,6 +1,6 @@
 // #401: internal proposal of trip associations, not user confirmation,
 // itinerary mutation or carrier verification. Reads are owner-scoped by
-// the caller. This module is not yet connected to ingestion or HTTP.
+// the caller. Used by opt-in ingestion; no public activation.
 const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
 const norm=x=>typeof x==='string'?x.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' '):'';
 function window(trip){
@@ -49,6 +49,16 @@ function flags(item,candidates,conflicts){
  if(candidates.some(c=>conflicts.includes(c.tripId)))issues.push('schedule_conflict');
  return issues;
 }
+// The explicit alias records intended association, not confirmed facts.
+function boundAssociation(item,trips,candidates,boundTripId,conflictingTripIds){
+  const bound=trips.find(t=>validTrip(t)&&t.id===boundTripId);
+  if(!bound)return empty('unmatched',['bound_trip_unavailable']);
+  const candidate=candidates.find(c=>c.tripId===boundTripId);
+  const boundCandidate=candidate??{tripId:bound.id,baseRevision:bound.revision,reason:'explicit_trip_alias'};
+  const issues=flags(item,candidate?candidates:[...candidates,boundCandidate],conflictingTripIds);
+  if(!candidate)issues.push('bound_trip_mismatch');
+  return {state:'auto_linked_needs_review',candidates:[boundCandidate],issues,reviewRequired:true};
+}
 export function proposeBookingAssociation(item,{trips=[],placeEvidence=[],boundTripId=null,conflictingTripIds=[],unlinkedByTraveler=false}={}){
  if(unlinkedByTraveler||item?.status==='dismissed'||item?.review?.state==='user_confirmed')return empty('unchanged');
  if(item?.duplicateOf)return empty('duplicate');
@@ -60,17 +70,7 @@ export function proposeBookingAssociation(item,{trips=[],placeEvidence=[],boundT
   const match=tripCandidate(item,trip,placeEvidence);
   if(match)candidates.push(match);
  }
- // An explicit trip forwarding alias is evidence of intended association
- // even when the dates or destination conflict; expose the mismatch.
- if(boundTripId!==null){
-  const bound=trips.find(t=>validTrip(t)&&t.id===boundTripId);
-  if(!bound)return empty('unmatched',['bound_trip_unavailable']);
-  const candidate=candidates.find(c=>c.tripId===boundTripId);
-  const boundCandidate=candidate??{tripId:bound.id,baseRevision:bound.revision,reason:'explicit_trip_alias'};
-  const issues=flags(item,candidate?candidates:[...candidates,boundCandidate],conflictingTripIds);
-  if(!candidate)issues.push('bound_trip_mismatch');
-  return {state:'auto_linked_needs_review',candidates:[boundCandidate],issues,reviewRequired:true};
- }
+ if(boundTripId!==null)return boundAssociation(item,trips,candidates,boundTripId,conflictingTripIds);
  const issues=flags(item,candidates,conflictingTripIds);
  if(!candidates.length)return empty('unmatched',issues);
  // Preserve every plausible trip; do not arbitrarily assign an ambiguous
