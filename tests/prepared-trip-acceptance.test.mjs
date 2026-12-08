@@ -57,7 +57,9 @@ test('three-day HTTP journey delivers prepared activity matches to mobile, with 
   assert.deepEqual((await req(path)).preparedPlaces,draft.preparedPlaces);
   assert.deepEqual((await req('/itineraries/generate',raw)).preparedPlaces,draft.preparedPlaces);
   assert.equal(searches.length,count);
-  const prepared=await ap.prepare({template,selection:em.routeSelection(template),chosen:{}},raw.destination,async()=>{throw new Error('server prepared the proposals; do not search again')});
+  let uiSearches=0;
+  const prepared=await ap.prepare({template,selection:em.routeSelection(template),chosen:{}},raw.destination,async()=>{uiSearches++;throw new Error('server prepared the proposals; do not search again')});
+  assert.equal(uiSearches,0);
   const selection=prepared.route.selection;
   const missing=[];
   for(const [di,day] of selection.days.entries())for(const [si,stop] of day.stops.entries()){
