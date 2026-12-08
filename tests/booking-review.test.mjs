@@ -8,6 +8,9 @@ import {openOwnedStore} from '../server/owned-store.mjs';
 import {openSessions} from '../server/account-sessions.mjs';
 import {ingestBookingMail} from '../server/booking-inbox.mjs';
 import {assertSchema} from './contract-response-check.mjs';
+import {openFixtureDeletionRunner} from '../server/privacy-delete-runner.mjs';
+import {sanitizeFixtureBackup} from '../server/privacy-restore.mjs';
+import {PRIVACY_GRACE_MS} from '../server/privacy-requests.mjs';
 const now=Date.parse('2027-01-01T08:00:00Z'),domain='mail.rihla.invalid';
 const hotel={'@context':'https://schema.org','@type':'LodgingReservation',reservationNumber:'SECRET',reservationStatus:'ReservationConfirmed',reservationFor:{'@type':'Hotel',name:'Hotel Sol',address:{addressLocality:'Madrid'}},checkinTime:'2027-01-15',checkoutTime:'2027-01-17'};
 const trip=id=>({id,revision:1,destination:'Madrid',routes:[],days:['2027-01-15','2027-01-16','2027-01-17','2027-01-18'].map((date,i)=>({id:'d'+i,date,zone:'Europe/Madrid',start:540,end:1140,startPlace:'Base',endPlace:'Base',mode:'walk',activities:[]}))});
@@ -24,7 +27,7 @@ function setup(t){
   ingestBookingMail(db,{recipient:address,deliveryId:'delivery-'+String(db.prepare('SELECT COUNT(*) AS n FROM owned_booking_mail_deliveries').get().n),channel:'forward',issuerKey:'synthetic',html},{domain,key:Buffer.alloc(32,8),clock:()=>now});
   return a.listBookingInboxItems().find(i=>i.status==='pending_link');
  }
- return {a,b,db,receive};
+ return {a,b,db,receive,path,root};
 }
 const confirm=(review,tripId='a')=>({id:review.item.id,reviewToken:review.reviewToken,tripId,baseRevision:1,confirm:true});
 test('owner accepts a preview without mutating itinerary; approved nights cover the gap',t=>{
@@ -103,4 +106,28 @@ test('owner export reads original venue evidence only while the source booking s
  f.db.prepare('DELETE FROM owned_booking_inbox WHERE owner_id=? AND id=?').run('A',item.id);
  assert.deepEqual(f.a.readPrivacyExport(receipt.id).bookingPlaceEvidence,[]);
  assert.deepEqual(f.a.listBookingPlaceEvidence(),[]);
+});
+
+test('account erasure and restored backups remove original venue evidence without touching the other owner',t=>{
+ const f=setup(t),item=f.receive(),review=f.a.readBookingReview(item.id);
+ const evidence=[{role:'lodging',name:'Hotel Sol',iataCode:null,address:{streetAddress:'10 Example Street',postalCode:null,city:'Madrid',region:null,country:'ES'},point:{latitude:40,longitude:-3},source:'reservation_markup',sourceRef:item.sourceRef,retention:'allowed',reviewRequired:true}];
+ f.a.stageBookingPlaceEvidence(item.id,review.reviewToken,evidence);
+ const alias=f.b.issueBookingMailAlias(null,domain);
+ ingestBookingMail(f.db,{recipient:alias.address,deliveryId:'other-owner',channel:'forward',issuerKey:'synthetic',html:'<script type="application/ld+json">'+JSON.stringify(hotel)+'</script>'},{domain,key:Buffer.alloc(32,8),clock:()=>now});
+ const other=f.b.listBookingInboxItems()[0],otherReview=f.b.readBookingReview(other.id);
+ f.b.stageBookingPlaceEvidence(other.id,otherReview.reviewToken,[{...evidence[0],sourceRef:other.sourceRef}]);
+ const staged=join(f.root,'staged.sqlite'),journalPath=join(f.root,'journal.sqlite'),key=Buffer.alloc(32,7);
+ f.db.prepare('VACUUM INTO ?').run(staged);
+ const runner=openFixtureDeletionRunner(f.path,{clock:()=>now+PRIVACY_GRACE_MS,key,journalPath,createJournal:true});
+ try{
+  f.a.receivePrivacyRequest({kind:'delete',confirm:true});
+  assert.deepEqual(runner.run(),{completed:1,failed:0});
+  assert.deepEqual(f.a.listBookingPlaceEvidence(),[]);
+  assert.equal(f.b.listBookingPlaceEvidence().length,1);
+  sanitizeFixtureBackup(staged,{backupCreatedAt:now,now:now+PRIVACY_GRACE_MS,journalPath,key});
+  const restored=new DatabaseSync(staged);
+  try{
+   assert.deepEqual(restored.prepare('SELECT owner_id FROM owned_booking_place_evidence').all().map(row=>row.owner_id),['B']);
+  }finally{restored.close()}
+ }finally{runner.close()}
 });

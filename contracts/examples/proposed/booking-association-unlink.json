@@ -1,0 +1,12 @@
+{
+  "id": "synthetic-booking",
+  "association": {
+    "state": "unlinked_by_traveler",
+    "candidates": [],
+    "issues": [],
+    "reviewRequired": true,
+    "associationRevision": 2
+  },
+  "itineraryChanged": false,
+  "providerMutation": false
+}
