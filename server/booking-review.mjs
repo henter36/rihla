@@ -59,7 +59,8 @@ export function bookingReviewAccess(db,ownerId,{clock=Date.now}={}){
   readBookingAssociation(id){
    const row=read(db,ownerId,id),item=JSON.parse(row.body);
    if(!unlinkable(item))throw fail('BOOKING_ASSOCIATION_NOT_ELIGIBLE',409);
-   return {item:reviewedItem(row),reviewToken:token(row)};
+   // Unlinking needs the current association, not the extracted booking or source evidence.
+   return {item:{id:item.id,status:item.status,association:item.association},reviewToken:token(row)};
   },
   unlinkBookingAssociation(input){
    if(!validUnlink(input))throw fail('BOOKING_ASSOCIATION_INPUT_INVALID',400);
