@@ -20,6 +20,7 @@ test('explicit current location and resolved place are optional; location is not
  assert.deepEqual(returnOrigin(trip,{choice}),{point:{label:'موقعي الحالي',source:'current_location',placeId:null},location:{latitude:24.7,longitude:46.7}});
  assert.equal(returnOrigin(trip,{choice:{...choice,locationConsent:false}}),null);
  assert.equal(returnOrigin(trip,{choice:{...choice,latitude:91}}),null);
+ assert.equal(returnOrigin(trip,{choice:{kind:'selected_place',placeId:'chosen'},selected:null}),null);
  assert.equal(returnOrigin(trip,{choice:{kind:'selected_place',placeId:'chosen'},selected:{placeId:'other',label:'Other'}}),null);
  assert.deepEqual(returnOrigin(trip,{choice:{kind:'selected_place',placeId:'chosen'},selected:{placeId:'chosen',label:'Chosen'}}),{point:{label:'Chosen',source:'selected_place',placeId:'chosen'}});
  assert.deepEqual(trip,before);

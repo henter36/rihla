@@ -33,7 +33,7 @@ function lodgingOrigin(trip,items,saved){
 // remain in the internal route input, never in the public point.
 export function returnOrigin(trip,{choice={kind:'last_lodging'},items=[],saved=[],selected=null}={}){
  if(choice.kind==='last_lodging')return lodgingOrigin(trip,items,saved);
- if(choice.kind==='selected_place'&&validId(choice.placeId)&&selected?.placeId===choice.placeId&&label(selected.label)){
+ if(choice.kind==='selected_place'&&selected!==null&&validId(choice.placeId)&&selected.placeId===choice.placeId&&label(selected.label)){
   return {point:point(selected.label,'selected_place',choice.placeId)};
  }
  if(choice.kind==='current_location'&&choice.locationConsent===true){
