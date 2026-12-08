@@ -8,7 +8,7 @@ function window(trip){
  return date(first)&&date(last)&&first<=last?{first,last}:null;
 }
 function cityMatches(city,country,trip){
- const parts=String(trip.destination??'').split(/[,،]/u).map(norm).filter(Boolean);
+ const parts=String(trip.destination??'').split(/[,،]/u).map(value=>norm(value)).filter(Boolean);
  const name=norm(city),nation=norm(country);
  return Boolean(name&&parts[0]===name&&(!nation||parts.length<2||parts.at(-1)===nation));
 }
@@ -66,9 +66,10 @@ export function proposeBookingAssociation(item,{trips=[],placeEvidence=[],boundT
   const bound=trips.find(t=>validTrip(t)&&t.id===boundTripId);
   if(!bound)return empty('unmatched',['bound_trip_unavailable']);
   const candidate=candidates.find(c=>c.tripId===boundTripId);
-  const issues=flags(item,candidates,conflictingTripIds);
+  const boundCandidate=candidate??{tripId:bound.id,baseRevision:bound.revision,reason:'explicit_trip_alias'};
+  const issues=flags(item,candidate?candidates:[...candidates,boundCandidate],conflictingTripIds);
   if(!candidate)issues.push('bound_trip_mismatch');
-  return {state:'auto_linked_needs_review',candidates:[candidate??{tripId:bound.id,baseRevision:bound.revision,reason:'explicit_trip_alias'}],issues,reviewRequired:true};
+  return {state:'auto_linked_needs_review',candidates:[boundCandidate],issues,reviewRequired:true};
  }
  const issues=flags(item,candidates,conflictingTripIds);
  if(!candidates.length)return empty('unmatched',issues);

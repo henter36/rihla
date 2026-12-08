@@ -20,9 +20,10 @@ test('multiple matching trips and cancelled or conflicting reservations retain v
 });
 test('explicit forwarding alias preserves the intended trip with a mismatch warning; missing bound trip does not choose another',()=>{
  const trips=[trip('a','Barcelona'),trip('b')];
- const p=proposeBookingAssociation(hotel,{trips,boundTripId:'a'});
+ const p=proposeBookingAssociation(hotel,{trips,boundTripId:'a',conflictingTripIds:['a']});
  assert.deepEqual(p.candidates,[{tripId:'a',baseRevision:3,reason:'explicit_trip_alias'}]);
  assert.ok(p.issues.includes('bound_trip_mismatch'));
+ assert.ok(p.issues.includes('schedule_conflict'));
  assert.deepEqual(proposeBookingAssociation(hotel,{trips,boundTripId:'missing'}).issues,['bound_trip_unavailable']);
 });
 test('return flight uses its departure city and date only when present; arrival is never read as departure',()=>{
