@@ -26,6 +26,8 @@ function apply(model, stays) {
     const a = days.findIndex(d => d.date === s.checkInDate), b = days.findIndex(d => d.date === s.checkOutDate);
     for (let i = a; i < b; i++) {days[i].endPlace = s.place; days[i + 1].startPlace = s.place;}
   }
+  // Departure day ends at the last stay (owner, 2026-12-08, #383), as server/lodging-plan.mjs does.
+  if (stays.length) days[days.length - 1].endPlace = stays[stays.length - 1].place;
   return days;
 }
 function slots(stays, date) {
@@ -37,7 +39,8 @@ function createLodgingPreview(getModel, setModel) {
   function preview(body, model) {
     if (body?.baseRevision !== model.revision) throw fail(409, 'LODGING_REVISION_CONFLICT');
     const stays = normalize(model.days, body);
-    if (JSON.stringify(model.lodgingPlan?.stays ?? null) === JSON.stringify(stays)) return {result: {status: 'lodging_unchanged', canAccept: false, saved: false}};
+    const departureSet = model.days[model.days.length - 1].endPlace === stays[stays.length - 1]?.place;
+    if (JSON.stringify(model.lodgingPlan?.stays ?? null) === JSON.stringify(stays) && departureSet) return {result: {status: 'lodging_unchanged', canAccept: false, saved: false}};
     const after = apply(model, stays), before = model.lodgingPlan?.stays ?? [];
     const days = model.days.map((d, i) => ({dayId: d.id, date: d.date, beforeStart: d.startPlace, beforeEnd: d.endPlace, afterStart: after[i].startPlace, afterEnd: after[i].endPlace, slots: slots(stays, d.date)}));
     const affected = days.filter(d => d.beforeStart !== d.afterStart || d.beforeEnd !== d.afterEnd || JSON.stringify(d.slots) !== JSON.stringify(slots(before, d.date))).map(d => d.dayId);

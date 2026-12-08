@@ -32,9 +32,17 @@ test('the same rules as the generation request, in the traveler\'s words', () =>
   const withShow = fm.add(f, show);
   assert.equal(fm.check(withShow, {...show, title: 'عشاء', start: '18:30'}), 'يتداخل مع «عرض الدراويش».');
   assert.equal(fm.check(withShow, {...show, title: 'عشاء', start: '18:00'}), null, 'ending as the show starts is fine');
-  const full = {...f, fixed: Array.from({length: 20}, (_, i) => ({...show, date: '2026-12-20', start: '09:00', title: 'x' + i}))};
-  assert.equal(fm.check(full, show), 'حد المواعيد الثابتة 20.');
-  assert.equal(fm.listView(full).canAdd, false);
+  // No count limit (owner, 2026-12-08): 22 back-to-back half-hour appointments (more than the old 20) fill the day.
+  let many = f;
+  for (let i = 0; i < 22; i++) {
+    const at = 540 + i * 30, hh = String(Math.floor(at / 60)).padStart(2, '0'), mm = String(at % 60).padStart(2, '0');
+    const next = {...show, date: '2026-12-20', start: `${hh}:${mm}`, duration: '30', title: 'x' + i};
+    assert.equal(fm.check(many, next), null, `appointment ${i + 1}`);
+    many = fm.add(many, next);
+  }
+  assert.equal(many.fixed.length, 22);
+  assert.equal(fm.listView(many).canAdd, true);
+  assert.match(fm.check(many, {...show, date: '2026-12-20', start: '09:00', duration: '30', title: 'y'}), /يتداخل/, 'overlap still refused');
 });
 
 test('added appointments are sorted, removable, and reach the generation request unchanged', () => {

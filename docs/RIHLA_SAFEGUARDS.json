@@ -2273,14 +2273,6 @@
       },
       "evidence": [
         {
-          "file": "mobile/generation-form.cjs",
-          "contains": "f.fixed.length>20"
-        },
-        {
-          "file": "mobile/ui/fixed-model.cjs",
-          "contains": "const MAX = 20"
-        },
-        {
           "file": "server/itinerary-planner.mjs",
           "contains": "a.start<d.start||a.start+a.duration>d.end||d.activities.some"
         },
@@ -2295,9 +2287,16 @@
         {
           "file": "server/generation-job-http.mjs",
           "contains": "if(bytes>262144)"
+        },
+        {
+          "file": "mobile/ui/fixed-model.cjs",
+          "contains": "canAdd: dates.length > 0"
+        },
+        {
+          "file": "tests/ui-fixed-appointments.test.mjs",
+          "contains": "assert.equal(many.fixed.length, 22);"
         }
-      ],
-      "gap": "الخادم يقبل العدد دون الحد السابق؛ إزالة حد الواجهة القديم في #384 بعد دمج الخادم."
+      ]
     },
     {
       "id": "research.alternative-local-route-comparison",
