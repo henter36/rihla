@@ -48,6 +48,22 @@ export function restoreJourneyProgress(progress,results){
  if(Object.keys(results).some(name=>!EXTERNAL.has(name)||!Object.hasOwn(stages,name)))throw fail();
  return {createdAt:progress.createdAt,status:progress.status,stages};
 }
+// Ownership transfer is allowed only if the durable journal proves that no
+// external operation has an unresolved outcome. Results/policy are validated
+// separately before the recovered worker is allowed to execute.
+export function assertRecoverableJourneyProgress(progress){
+ if(progress===null)return;
+ if(progress?.version!==1||!stamp(progress.createdAt)||!Array.isArray(progress.stages))throw fail();
+ if(!['created','running'].includes(progress.status))throw needsReview();
+ if(progress.status==='created'&&progress.stages.length)throw fail();
+ const seen=new Set();
+ for(const entry of progress.stages){
+  const step=stageEntry(entry?.name,entry);
+  if(seen.has(step.name))throw fail();
+  seen.add(step.name);
+  if(step.status==='failed'||(EXTERNAL.has(step.name)&&step.status!=='completed'))throw needsReview();
+ }
+}
 export function validateJourneyProgressAdvance(previous,next){
  if(!previous)return;
  if(previous.createdAt!==next.createdAt||previous.status==='completed'||previous.status==='blocked'){throw fail()}
