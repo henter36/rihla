@@ -23,7 +23,7 @@ function buildGeneration(f,id,consent,now=Date.now()){
  if(!Array.isArray(f.interests)||new Set(f.interests).size!==f.interests.length||f.interests.some(x=>!interests.includes(x)))fail('اهتمامات غير صالحة');
  function limit(v,min,max){if(v==='')return undefined;if(typeof v!=='string'||!/^\d{1,3}$/.test(v)||Number(v)<min||Number(v)>max)fail('راجع الحدود العددية');return Number(v)}
  const maxDailyActivities=limit(f.maxDailyActivities,1,40),minGapMinutes=limit(f.minGap,0,180);
- if(!Array.isArray(f.fixed)||f.fixed.length>20)fail('حد المواعيد 20');
+ if(!Array.isArray(f.fixed))fail('راجع المواعيد الثابتة');
  const fixedAppointments=f.fixed.map(a=>{
   const at=parseTime(a.start),duration=limit(a.duration,1,720);
   if(!date(a.date)||a.date<startDate||a.date>endDate||!str(a.title,200)||!str(a.place,300)||at===null||duration===undefined||at<start||at+duration>end)fail('راجع الموعد الثابت ووقته ومكانه');

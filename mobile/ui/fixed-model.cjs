@@ -6,7 +6,8 @@ const {parseTime} = require('../trip-presentation.cjs');
 const {acceptanceFor} = require('./change-model.cjs');
 
 const DAY = 86400000;
-const MAX = 20;// generation-form.cjs: «حد المواعيد 20»
+// No count limit (owner, 2026-12-08): each appointment must fit inside the day's hours and not
+// overlap another, which already bounds how many a trip can hold.
 const DURATIONS = [{value: '30', label: 'نصف ساعة'}, {value: '60', label: 'ساعة'}, {value: '90', label: 'ساعة ونصف'}, {value: '120', label: 'ساعتان'}, {value: '180', label: '3 ساعات'}];
 const iso = ms => new Date(ms).toISOString().slice(0, 10);
 
@@ -24,7 +25,6 @@ function blank(form) {
 
 // Same rules as generation-form, said in the traveler's words; null when the appointment can be added.
 function check(form, a, others = form.fixed ?? []) {
-  if (others.length >= MAX) return `حد المواعيد الثابتة ${MAX}.`;
   if (!a.title.trim() || a.title.trim().length > 200) return 'اكتب اسم الموعد.';
   if (!a.place.trim() || a.place.trim().length > 300) return 'اكتب مكان الموعد.';
   if (!tripDates(form).includes(a.date)) return 'اختر يومًا من أيام الرحلة.';
@@ -58,7 +58,7 @@ function listView(form) {
       when: `${day >= 0 ? `اليوم ${day + 1} · ` : ''}${f.shortDate(a.date)} · من ${a.start} إلى ${f.clock(end) ?? ''}`,
       outside: day < 0 ? 'خارج تواريخ الرحلة؛ احذفه أو عدّل التواريخ.' : null};
   });
-  return {items, canAdd: items.length < MAX && dates.length > 0, note: 'لا يحرّكه رِحلة أبدًا: يُبنى اليوم حوله.'};
+  return {items, canAdd: dates.length > 0, note: 'لا يحرّكه رِحلة أبدًا: يُبنى اليوم حوله.'};
 }
 
 
@@ -141,5 +141,5 @@ function savedError(e) {
   return ERRORS[e?.code ?? e?.error] ?? (e?.status === 404 || e?.status === 405 ? 'إضافة موعد ثابت غير متاحة من الخادم بعد.' : 'تعذر إضافة الموعد.');
 }
 
-module.exports = {MAX, DURATIONS, tripDates, dayOptions, blank, check, add, remove, listView,
+module.exports = {DURATIONS, tripDates, dayOptions, blank, check, add, remove, listView,
   MANUAL, isManual, savedForm, savedDayOptions, savedRequest, savedPreviewView, savedAccept, savedError};
