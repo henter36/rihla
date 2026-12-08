@@ -1,5 +1,6 @@
 import {waypoint} from './routing-point.mjs';
 import {meterProviderCall} from './provider-meter.mjs';
+import {supportedPlaceLanguage} from './place-search-language.mjs';
 export class ProviderError extends Error { constructor(code,message){super(message);this.code=code;} }
 const missing=(name)=>new ProviderError('NOT_CONFIGURED',`${name} غير مفعّل`);
 async function request(fetcher,url,options,provider,operation,env,model,{onTransportAttempt,ledger}={}){return meterProviderCall(provider,operation,{env,fetcher,model,ledger,descriptor:JSON.stringify([url,options.headers,options.body])},async()=>{let r;try{onTransportAttempt?.();r=await fetcher(url,{...options,redirect:'error',signal:AbortSignal.timeout(120000)});}catch{throw new ProviderError('PROVIDER_UNAVAILABLE','تعذر الاتصال بالمزود');}if(!r.ok){throw new ProviderError('PROVIDER_ERROR',`تعذر تنفيذ الطلب لدى المزود (${r.status})`);}try{return await r.json();}catch{throw new ProviderError('PROVIDER_ERROR','استجابة غير صالحة');}});}
@@ -79,13 +80,14 @@ async function preparedSearchPages(load,pageSize){
  }while(pageToken);
  return outcome(false);
 }
-export async function searchPlaces(input,{env=process.env,fetcher=fetch,includeLocation=false,onTransportAttempt,ledger}={}){
+export async function searchPlaces(input,{env=process.env,fetcher=fetch,includeLocation=false,onTransportAttempt,ledger,languageCode}={}){
  if(!env.GOOGLE_MAPS_API_KEY)throw missing('Google Maps');
  if(typeof input.query!=='string'||!input.query.trim()||input.query.length>400)throw new ProviderError('BAD_INPUT','استعلام موقع غير صالح');
  const pageSize=includeLocation===true?20:5;
+ const preferredLanguage=includeLocation===true?(supportedPlaceLanguage(languageCode)??'ar'):'ar';
  let providerRequests=0;
  const dispatched=()=>{providerRequests++;onTransportAttempt?.();};
- const load=pageToken=>request(fetcher,'https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':env.GOOGLE_MAPS_API_KEY,'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress,places.googleMapsUri'+(includeLocation===true?',places.location,nextPageToken':'')},body:JSON.stringify({textQuery:input.query,pageSize,languageCode:'ar',...(pageToken?{pageToken}:{})})},'places','text_search',env,undefined,{onTransportAttempt:dispatched,ledger});
+ const load=pageToken=>request(fetcher,'https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':env.GOOGLE_MAPS_API_KEY,'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress,places.googleMapsUri'+(includeLocation===true?',places.location,nextPageToken':'')},body:JSON.stringify({textQuery:input.query,pageSize,languageCode:preferredLanguage,...(pageToken?{pageToken}:{})})},'places','text_search',env,undefined,{onTransportAttempt:dispatched,ledger});
  const result=includeLocation===true?await preparedSearchPages(load,pageSize):{places:placeRows(await load(),pageSize,false).places};
  return {status:'place_candidates',source:'Google Maps',retrievedAt:new Date().toISOString(),...result,...(includeLocation===true?{providerRequests}:{}),note:'نتائج مرشحة؛ يلزم اختيار الموقع المطابق. لا تثبت نتيجة البحث موعد الفعالية ولا تحفظ بيانات Google تلقائيًا.'};
 }
