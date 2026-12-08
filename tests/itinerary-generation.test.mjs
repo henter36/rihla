@@ -346,3 +346,61 @@ test('a physically valid minute-resolution day is not rejected by the generic st
  assert.equal(draft.trip.days[0].activities.length,1001);
  assert.equal(draft.trip.days[0].activities.at(-1).start,1000);
 });
+
+test('#401 generated draft exposes existing published venue evidence without new provider calls or claiming a verified entrance',async()=>{
+ const store=openStore(':memory:');
+ const source=structuredClone(result),record=source.activities[0];
+ record.identity={activityId:record.id,venueName:record.place,locationStatus:'published_point_review_required',issues:[],venueObservations:[{name:record.place,point:{latitude:40,longitude:-3},pointKind:'published_location_not_verified_entrance',sources:[{url:'https://example.org/event'}]}]};
+ let researchCalls=0;
+ try{
+  const g=createItineraryGeneration({store,clock,researcher:async()=>{researchCalls++;return source},route:async()=>{throw new Error('no route until explicit review')}});
+  const d=await g.generate(raw),p=d.preparedPlaces[0];
+  assert.equal(d.preparedPlaces.length,1);
+  assert.equal(p.originalPlace.source,'published_source');
+  assert.equal(p.originalPlace.retention,'request_only');
+  assert.equal(p.originalPlace.reviewRequired,true);
+  assert.deepEqual(p.originalPlace.point,{latitude:40,longitude:-3});
+  assert.equal(p.proposedPlace,null);
+  assert.equal(p.savedPlaceId,null);
+  const template=g.template(requestId);
+  const stop=template.days.find(day=>day.dayId===p.dayId).stops.find(s=>s.id===p.stopId);
+  assert.deepEqual(stop.originalPlace,p.originalPlace);
+  assert.equal(stop.confirmed,false);
+  assert.deepEqual(g.read(requestId).preparedPlaces,d.preparedPlaces);
+  assert.equal(researchCalls,1);
+  assert.equal(store.list().length,0);
+ }finally{store.close()}
+});
+
+test('#401 optional generation preparation searches once per query, exposes uncertain proposals and never searches on read',async()=>{
+ const store=openStore(':memory:'),queries=[];
+ try{
+  const g=createItineraryGeneration({store,clock,researcher:async()=>result,preparePlaceSearch:async({query})=>{queries.push(query);return {status:'place_candidates',places:[{placeId:'synthetic-'+queries.length,name:query,address:'Synthetic address'}]}}});
+  const d=await g.generate(raw);
+  assert.ok(queries.length>0);
+  assert.equal(new Set(queries).size,queries.length);
+  assert.ok(d.preparedPlaces.some(p=>p.proposedPlace?.match==='uncertain'));
+  assert.ok(d.preparedPlaces.every(p=>p.savedPlaceId===null));
+  const count=queries.length,template=g.template(requestId);
+  assert.ok(template.days.some(day=>day.stops.some(s=>s.proposedPlace?.match==='uncertain'&&s.confirmed===false)));
+  assert.deepEqual(g.read(requestId).preparedPlaces,d.preparedPlaces);
+  assert.deepEqual((await g.generate(raw)).preparedPlaces,d.preparedPlaces);
+  assert.equal(queries.length,count);
+  assert.equal(store.list().length,0);
+ }finally{store.close()}
+});
+
+test('#401 internal prepared route preview does not call routing for incomplete matches',async()=>{
+ const store=openStore(':memory:');
+ let routes=0;
+ try{
+  const g=createItineraryGeneration({store,clock,researcher:async()=>result,preparePlaceSearch:async()=>({status:'place_candidates',places:[{placeId:'candidate',name:'Museum',address:'Unknown address'}]}),route:async()=>{routes++;throw new Error('must not route uncertain endpoints')}});
+  await g.generate(raw);
+  const review=await g.reviewPrepared(requestId);
+  assert.equal(review.status,'places_need_review');
+  assert.equal(review.canApprove,false);
+  assert.ok(review.missing.length>0);
+  assert.equal(routes,0);
+  assert.equal(store.list().length,0);
+ }finally{store.close()}
+});

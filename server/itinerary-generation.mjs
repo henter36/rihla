@@ -7,6 +7,9 @@ import {discoverFocusedGap,needsFocusedReplacement} from './generation-focused-r
 import {captureReplacementPlaces,replacementRouteList,reviewedConflict} from './generation-replacement-routes.mjs';
 import {ROUTE_REVIEW_LIMITS} from './route-review.mjs';
 import {captureDraftRouteHints,retainDraftRouteHints,replacementContextFromHints} from './generation-route-hints.mjs';
+import {draftOriginalPlaces,attachDraftOriginalPlaces} from './generation-original-places.mjs';
+import {prepareGeneratedPlaces,currentPreparedPlaces,retainedPreparedPlaces,preparedRouteSelection} from './generation-prepared-places.mjs';
+import {publishedAccessPoints} from './generation-published-access.mjs';
 import {adminAuditProjection} from './generation-admin-audit.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {replacementOptions,completionOptions,retimeReplacement} from './activity-replacement.mjs';
@@ -41,7 +44,7 @@ function chooseOfferedReplacement(candidates,start,records,preferences,target){
  return null;
 }
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch}={}){
  if(fencedRecovery&&(!durableDrafts||researcher||journeyRunner!==runJourney)){throw fail('GENERATION_RECOVERY_DISABLED',503)}
  const drafts=new Map();let busy=false,reviews,activeRequestId=null;
  // Construct the review service only when reviewing a generated itinerary.
@@ -99,9 +102,12 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    generationAudit.publish({sampleId:d.auditSampleId,createdAt:d.auditCreatedAt,audit:adminAuditProjection(d.preview.trip.id,d.preview.trip.revision,d.expiresAt,a),approved:d.approved,reviewed:d.auditRouteReviewed===true,routeExpiresAt:r?.expiresAt??null});
   }catch{generationAudit.measurementFailed();}
  }
+ const originalPlaces=(d,preview)=>draftOriginalPlaces(preview,d.records.filter(c=>!recommendationGate||recommendationGate.research(c)!=='excluded'));
+ const accessFor=(d,preview)=>publishedAccessPoints(preview,d.records,d.verificationContext);
+ const preparedFor=(d,preview)=>currentPreparedPlaces(preview,originalPlaces(d,preview),d.preparedPlaces);
  const output=d=>{
-  const preview=visiblePreview(d);
-  return {...preview,requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})};
+  const preview=visiblePreview(d),preparedPlaces=d.approved?[]:preparedFor(d,preview);
+  return {...preview,...(preparedPlaces.length?{preparedPlaces}:{}),requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})};
  };
  // Only alternatives explicitly produced by the research reconciliation
  // stage; never promote the withheld list or a private activity into a card.
@@ -216,6 +222,14 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(executionToken!==null&&!completed){throw fail('GENERATION_PROGRESS_INVALID')}
    const d=completed??buildDraft(input,normalized,rawResult);
    if(!completed)persistDraft(d);
+   // Explicit trusted opt-in only, after terminal draft persistence. No
+   // lookup on replay/recovery; transient provider results remain in memory.
+   if(typeof preparePlaceSearch==='function'&&recovered===undefined&&d.preview.routeReviewAvailable){
+    const preview=visiblePreview(d);
+    d.placeReads=new Map();
+    const result=await prepareGeneratedPlaces(preview,originalPlaces(d,preview),{search:preparePlaceSearch,env,fetcher,accessPoints:accessFor(d,preview),reads:d.placeReads});
+    d.preparedPlaces=result.stations;
+   }
    drafts.set(input.requestId,d);publishAudit(d);return output(d);
   }catch(e){
    finishFailedExecution(input.requestId,executionToken);
@@ -236,7 +250,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   if(status?.status==='unknown_outcome'&&activeRequestId===id&&store.readGenerationJob(id)?.status==='started')return {requestId:id,status:'running'};
   return status;
  }
- return {
+ const api={
   acceptQueued(raw){
    requireQueue();
    store.acceptGenerationQueue(raw);
@@ -351,6 +365,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    }
    d.preview=next;
    d.routeHints=retainDraftRouteHints(d.routeHints,d.preview,clock());
+   if(d.preparedPlaces)d.preparedPlaces=retainedPreparedPlaces(d.preview,originalPlaces(d,d.preview),d.preparedPlaces);
    d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;
    d.replacementPlaces=replacementContextFromHints(d.routeHints,d.preview);d.replacementChecks=null;d.auditRouteReviewed=false;publishAudit(d);
    return output(d);
@@ -358,7 +373,33 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   template(id){
    const d=get(id);recheck(d);
    if(d.approved||!d.preview.routeReviewAvailable){throw fail('GENERATION_DRAFT_NOT_REVIEWABLE')}
-   return routeReviews().template(d.preview.trip,proposal(d));
+   return attachDraftOriginalPlaces(routeReviews().template(d.preview.trip,proposal(d)),preparedFor(d,visiblePreview(d)));
+  },
+  // Explicit internal continuation only. Restored drafts have no in-memory
+  // search journal; never replay requests with unknown outcomes.
+  async refreshPreparedPlaces(id){
+   const d=get(id);recheck(d);
+   if(d.approved||!d.preview.routeReviewAvailable||typeof preparePlaceSearch!=='function'||!Array.isArray(d.preparedPlaces)||!(d.placeReads instanceof Map))throw fail('GENERATION_PLACE_PREPARATION_UNAVAILABLE');
+   if(d.preparingPlaces)throw fail('GENERATION_BUSY',429);
+   const previous=d.preview,prior=d.preparedPlaces;
+   d.preparingPlaces=true;
+   try{
+    const preview=visiblePreview(d);
+    const result=await prepareGeneratedPlaces(preview,originalPlaces(d,preview),{search:preparePlaceSearch,env,fetcher,accessPoints:accessFor(d,preview),prior,reads:d.placeReads});
+    if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
+    if(d.approved||d.preview!==previous||d.preparedPlaces!==prior)throw fail('GENERATION_EDIT_STALE');
+    ensureCurrent(d);recheck(d);
+    d.preparedPlaces=result.stations;
+    return output(d);
+   }finally{d.preparingPlaces=false}
+  },
+  // Trusted internal preview entry, not a new HTTP operation. Never
+  // consume route requests while one or more stations remain uncertain.
+  async reviewPrepared(id){
+   const d=get(id);recheck(d);
+   const {selection,missing}=preparedRouteSelection(api.template(id),accessFor(d,visiblePreview(d)));
+   if(!selection)return {status:'places_need_review',missing,canApprove:false};
+   return api.review(id,selection);
   },
   async review(id,selection){
    const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
@@ -388,8 +429,9 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(!d.preview.routeReviewAvailable||!generationScheduleGate(d.preview.trip,d.records).canReviewRoute)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
    if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==2||!uuid(raw.reviewId)||raw.acceptTentativeActivities!==true)throw fail('GENERATION_APPROVAL_REQUIRED',400);
    const r=routeReviews().approve(d.preview.trip,id,proposal(d),raw.reviewId,(t,rev,choices,_proposal,affected,confirmedPlaces)=>store.createGeneratedTrip(id,t,rev,choices,affected,confirmedPlaces,d.records,d.snapshotFingerprint));
-   d.approved=true;d.routeHints=null;d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;d.replacementPlaces=null;d.replacementChecks=null;publishAudit(d);
+   d.approved=true;d.placeReads?.clear();d.preparedPlaces=null;d.routeHints=null;d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;d.replacementPlaces=null;d.replacementChecks=null;publishAudit(d);
    return {...r,status:'itinerary_saved',bookingExecuted:false,availabilityConfirmed:false,note:'حفظ شخصي للجدول بعد مراجعة النقل؛ لا تأكيد نشاط أو حجز. لم تحفظ أدلة المزود، وأعد مراجعة المسار عند الاستخدام.'};
   }
- };
+  };
+ return api;
 }
