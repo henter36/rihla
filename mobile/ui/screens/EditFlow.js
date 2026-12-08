@@ -5,6 +5,7 @@ import {Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
 import {Banner,Button,Card,SectionHeader,Txt} from '../components';
 import {BulkSuggest,Radio,StopSearch} from '../PlaceSearch';
 const em=require('../edit-model.cjs');
+const ap=require('../auto-places.cjs');
 const rm=require('../recheck-model.cjs');
 const f=require('../format.cjs');
 const {duration}=require('../day-model.cjs');
@@ -60,12 +61,12 @@ function StopRow({st,open,locality,search,onOpen,onPick}){
   <View style={s.line}>
    <View style={{flex:1}}><Txt weight="semibold">{st.label}</Txt>{st.role&&<Txt style={s.caption}>{st.role}</Txt>}</View>
    {st.chosen&&<Txt style={{color:c.primary,fontSize:size.sm}}>✓ {st.chosen}</Txt>}
-   {st.saved&&open!==st.key&&<Button variant="quiet" title="غيّر" accessibilityHint={`يغيّر المكان المؤكد سابقًا لـ${st.label}`} onPress={()=>onOpen(st.key)}/>}
+   {st.chosen&&!st.locked&&open!==st.key&&<Button variant="quiet" title="غيّر" accessibilityHint={`يغيّر مكان ${st.label}`} onPress={()=>onOpen(st.key)}/>}
    {!st.chosen&&open!==st.key&&<Button variant="outline" title="حدد المكان" onPress={()=>onOpen(st.key)}/>}
   </View>
   {st.note&&<Txt style={s.caption}>{st.note}</Txt>}
   {!st.chosen&&st.reuse&&open!==st.key&&<Button variant="quiet" title={`نفس المكان: ${st.reuse.name}`} onPress={()=>onPick(st,{placeId:st.reuse.placeId,confirmed:true},st.reuse.name)}/>}
-  {open===st.key&&<StopSearch label={st.label} locality={locality} search={search} onPick={(p,name)=>onPick(st,p,name)}/>}
+  {open===st.key&&<StopSearch label={st.label} locality={locality} search={search} onPick={(p,name,address)=>onPick(st,p,name,address)}/>}
  </View>;
 }
 
@@ -108,6 +109,17 @@ export function RouteStep({view,locality,search,open,onOpen,onPick,onMode,groups
  </View>;
 }
 
+// Places Rihla found for this change, shown before approval so a wrong match can be changed.
+function FoundPlaces({list,onChange}){
+ if(!list.length)return null;
+ return <Card style={s.gap}>
+  <Txt weight="bold" accessibilityRole="header" aria-level={2}>الأماكن</Txt>
+  <Txt style={s.caption}>{ap.TEXT.review}</Txt>
+  {list.map(p=><View key={p.label+p.name} style={s.gap}><Txt weight="semibold">{p.label}</Txt><Txt>{p.name}</Txt>{p.address&&<Txt style={s.caption}>{p.address}</Txt>}{p.conflict&&<Txt style={{color:c.warnFg,fontSize:size.sm}}>{ap.TEXT.conflict}</Txt>}</View>)}
+  <Button variant="outline" title="غيّر مكانًا" onPress={onChange}/>
+ </Card>;
+}
+
 function Review({view,title}){
  if(view.state==='blocked')return <Card style={s.gap}>
   <Txt weight="bold" accessibilityRole="header" aria-level={2}>لا يمكن الاعتماد بعد</Txt>
@@ -138,7 +150,7 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
  const [route,setRoute]=useState(null);// {proposalId,template,selection,chosen}
  const [open,setOpen]=useState(null);
  const [review,setReview]=useState(null);
- const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[note,setNote]=useState(null);
  const call=(promise,then)=>{
   setBusy(true);setError('');
   promise.then(then).catch(e=>{
@@ -159,9 +171,23 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
   try{body=requestFor(start)}catch(e){setError(e.message);return}
   call(api.preview(body),r=>{setImpact(em.impactView(r,model));setStep('impact')});
  };
- const routeFor=pid=>call(api.template(pid),t=>{
-  setRoute({proposalId:pid,template:t,selection:em.routeSelection(t),chosen:{}});setStep('route');
- });
+ // Saved places are kept; any stop without one is found by Rihla, then the transitions are
+ // reviewed at once. Only a place the search could not find is left to choose by hand.
+ const routeFor=pid=>{
+  setNote(null);
+  let prepared=null;
+  call(api.template(pid).then(t=>ap.prepare({proposalId:pid,template:t,selection:em.routeSelection(t),chosen:{}},locality,api.search)).then(p=>{
+   prepared=p;setRoute(p.route);
+   if(p.missing.length){setNote(ap.TEXT.missing(p.missing));setStep('route');return null}
+   return api.review(pid,p.route.selection).then(r=>{setReview(em.reviewView(r,p.route.template,model));setStep('review')});
+  }).catch(e=>{
+   if(prepared&&e.body?.status==='route_review_blocked'){
+    const view=em.reviewView(e.body,prepared.route.template,model);
+    setReview(view);setRoute(r=>r&&em.dropObsolete(r,view.obsolete));setStep('review');return;
+   }
+   throw e;
+  }));
+ };
  const startRoute=()=>routeFor(impact.proposalId);
  const recheck=()=>{
   let body;
@@ -179,8 +205,8 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
   if(kind==='recheck'){recheck()}
  };
  useEffect(()=>begin.current(),[]);
- const pick=(st,p,name)=>{
-  setRoute(r=>({...r,selection:em.changedStop(r.selection,st.day,st.index,p.placeId,p.confirmed),chosen:{...r.chosen,[st.key]:{label:st.label,placeId:p.placeId,name}}}));
+ const pick=(st,p,name,address=null)=>{
+  setRoute(r=>({...r,selection:em.changedStop(r.selection,st.day,st.index,p.placeId,p.confirmed),chosen:{...r.chosen,[st.key]:{label:st.label,placeId:p.placeId,name,address}}}));
   setOpen(null);
  };
  const mode=(l,m)=>setRoute(r=>({...r,selection:em.changedMode(r.selection,l.day,l.index,m)}));
@@ -206,11 +232,13 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
    {impact.state==='preview'&&<Button title={busy?'جارٍ التحميل…':'تابع لمراجعة الانتقالات'} disabled={busy||!impact.canContinue} onPress={startRoute}/>}
    {impact.state==='conflict'&&kind==='move'&&<Button variant="quiet" title="اختر يومًا آخر" onPress={()=>setStep('choose')}/>}
    {impact.state!=='preview'&&kind==='add'&&<Button variant="outline" title="عدّل التفاصيل" onPress={()=>setStep('compose')}/>}</>}
+  {step==='route'&&note&&<Banner tone="info" text={note}/>}
   {step==='route'&&routeView&&<><RouteStep view={routeView} locality={locality} search={api.search} open={open} onOpen={setOpen} onPick={pick} onMode={mode}
     groups={em.reuseGroups(routeView)} onApplyGroup={g=>setRoute(r=>em.applyReuse(r,g))}/>
    {!routeView.ready&&<Txt style={s.muted}>{`باقي ${routeView.missing} من المحطات بلا تأكيد.`}</Txt>}
    <Button title={busy?'جارٍ المراجعة…':'راجع الانتقالات'} disabled={busy||!routeView.ready} onPress={runReview}/></>}
-  {step==='review'&&review&&<><Review view={review} title={isRecheck?rm.TEXT.reviewTitle:'الانتقالات بعد التعديل'}/>
+  {step==='review'&&review&&<>{review.state==='ready'&&<FoundPlaces list={ap.placesView(route).filter(p=>p.auto)} onChange={()=>setStep('route')}/>}
+   <Review view={review} title={isRecheck?rm.TEXT.reviewTitle:'الانتقالات بعد التعديل'}/>
    {review.state==='ready'
     ?<Button title={busy?'جارٍ الحفظ…':approveLabel} disabled={busy} onPress={approve}/>
     :<Button variant="outline" title="عدّل الاختيارات" onPress={()=>setStep('route')}/>}</>}

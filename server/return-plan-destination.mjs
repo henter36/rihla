@@ -10,21 +10,24 @@ function airDestination(flight,resolved){
  const name=flight.airport+(label(flight.terminal)?' — '+flight.terminal:'');
  // The lookup must establish the airport code, zone and (when stated)
  // terminal identity; a similarly named airport is not interchangeable.
- const matches=resolved!==null&&resolved.airport===flight.airport&&resolved.zone===flight.zone&&(!flight.terminal||resolved.terminal===flight.terminal)&&validId(resolved.placeId)&&label(resolved.label);
+ if(!resolved)return point(name,source);
+ const matches=resolved.airport===flight.airport&&resolved.zone===flight.zone&&(!flight.terminal||resolved.terminal===flight.terminal)&&validId(resolved.placeId)&&label(resolved.label);
  return point(matches?resolved.label:name,source,matches?resolved.placeId:null);
 }
 function homeDestination(home,resolved){
- if(home===null||!label(home.city))return null;
+ if(!home||!label(home.city))return null;
  const name=[home.city,home.country].filter(value=>label(value)).join('، ');
- const matches=resolved!==null&&resolved.city===home.city&&(!home.country||resolved.country===home.country)&&validId(resolved.placeId)&&label(resolved.label);
+ if(!resolved)return point(name,'home_base');
+ const matches=resolved.city===home.city&&(!home.country||resolved.country===home.country)&&validId(resolved.placeId)&&label(resolved.label);
  return point(matches?resolved.label:name,'home_base',matches?resolved.placeId:null);
 }
 // The requested ground destination applies only when there is no selected
 // flight; an airport-bound preview cannot silently route to a home city.
 export function returnDestination({flight=null,choice={kind:'home_base'},homeBase=null,resolved=null}={}){
  if(flight)return airDestination(flight,resolved);
- if(choice?.kind==='home_base')return homeDestination(homeBase,resolved);
- if(choice!==null&&resolved!==null&&choice.kind==='selected_place'&&validId(choice.placeId)&&resolved.placeId===choice.placeId&&label(resolved.label)){
+ if(!choice)return null;
+ if(choice.kind==='home_base')return homeDestination(homeBase,resolved);
+ if(resolved&&choice.kind==='selected_place'&&validId(choice.placeId)&&resolved.placeId===choice.placeId&&label(resolved.label)){
   return point(resolved.label,'selected_place',choice.placeId);
  }
  return null;

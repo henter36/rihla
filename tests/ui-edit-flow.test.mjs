@@ -230,12 +230,12 @@ test('lighter review: an approved trip asks only for the new stop; modes summari
   const open = v.days[0].stops.filter(s => !s.chosen);
   assert.deepEqual(open.map(s => s.label), ['الساحة']);
   assert.equal(v.missing, 1);
-  assert.match(v.hint, /^حدد مكان المحطة الجديدة فقط/);
+  assert.match(v.hint, /^حدد مكان محطة واحدة فقط/);
   assert.match(v.days[0].modeSummary, /^مشي \(\d+\)$/);
   const removeT = pe.template(model, 'trip-ist', saved, [day.id]);
   const rv = em.routeView(removeT, em.routeSelection(removeT), {}, model);
   assert.equal(rv.missing, 0);
-  assert.match(rv.hint, /كل المحطات مؤكدة من قبل/);
+  assert.match(rv.hint, /كل المحطات لها أماكن/);
 });
 
 test('day screen has one add entry that opens the composer with place search; no fixed sample candidate', () => {
