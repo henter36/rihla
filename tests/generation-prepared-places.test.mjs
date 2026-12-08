@@ -25,3 +25,10 @@ test('prepared result is not reused when the original evidence changes',()=>{
  const prior={...original,originalPlace:{sourceRef:'old'},proposedPlace:candidate('old-id')};
  assert.deepEqual(currentPreparedPlaces(preview,[original],[prior]),[original]);
 });
+
+test('equivalent evidence with reordered object fields retains a prepared proposal',()=>{
+ const preview={model:{days:[{id:'d1',startPlace:'Hotel',endPlace:'Hotel',items:[{id:'a',kind:'activity',place:'Museum'}]}]}};
+ const p={dayId:'d1',stopId:'a',label:'Museum',originalPlace:{sourceRef:'source',point:{latitude:40,longitude:2},name:'Museum'},proposedPlace:candidate('museum-id'),alternatives:[]};
+ const source={...p,originalPlace:{name:'Museum',point:{longitude:2,latitude:40},sourceRef:'source'},proposedPlace:null};
+ assert.deepEqual(currentPreparedPlaces(preview,[source],[p]),[p]);
+});

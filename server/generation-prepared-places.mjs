@@ -2,6 +2,10 @@
 // trigger a lookup on read, restore, or route template. One call per query.
 import {prepareStopPlaces} from './stop-place-preparation.mjs';
 const stationKey=p=>JSON.stringify([p.dayId,p.stopId,p.label]);
+function evidenceKey(e){
+ if(!e)return null;
+ return JSON.stringify([e.role,e.name,e.iataCode,e.source,e.sourceRef,e.retention,e.address?.streetAddress,e.address?.postalCode,e.address?.city,e.address?.region,e.address?.country,e.point?.latitude,e.point?.longitude,e.reviewRequired]);
+}
 export function currentPreparedPlaces(preview,original,prepared=[]){
  const byKey=new Map(prepared.map(p=>[stationKey(p),p])),byOriginal=new Map(original.map(p=>[stationKey(p),p]));
  const rows=[];
@@ -10,7 +14,7 @@ export function currentPreparedPlaces(preview,original,prepared=[]){
   for(const item of stations){
    const key=stationKey({dayId:day.id,stopId:item.id,label:item.place});
    const prior=byKey.get(key),source=byOriginal.get(key);
-   if(prior&&JSON.stringify(prior.originalPlace??null)===JSON.stringify(source?.originalPlace??null))rows.push(prior);
+   if(prior&&evidenceKey(prior.originalPlace)===evidenceKey(source?.originalPlace))rows.push(prior);
    else if(source)rows.push(source);
   }
  }

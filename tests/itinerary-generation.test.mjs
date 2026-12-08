@@ -389,3 +389,18 @@ test('#401 optional generation preparation searches once per query, exposes unce
   assert.equal(store.list().length,0);
  }finally{store.close()}
 });
+
+test('#401 internal prepared route preview does not call routing for incomplete matches',async()=>{
+ const store=openStore(':memory:');
+ let routes=0;
+ try{
+  const g=createItineraryGeneration({store,clock,researcher:async()=>result,preparePlaceSearch:async()=>({status:'place_candidates',places:[{placeId:'candidate',name:'Museum',address:'Unknown address'}]}),route:async()=>{routes++;throw new Error('must not route uncertain endpoints')}});
+  await g.generate(raw);
+  const review=await g.reviewPrepared(requestId);
+  assert.equal(review.status,'places_need_review');
+  assert.equal(review.canApprove,false);
+  assert.ok(review.missing.length>0);
+  assert.equal(routes,0);
+  assert.equal(store.list().length,0);
+ }finally{store.close()}
+});
