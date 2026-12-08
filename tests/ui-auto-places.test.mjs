@@ -95,3 +95,23 @@ test('both flows prepare places and review without a tap; nothing is saved befor
   assert.match(ef, /return reviewed\(pid,p\.route\.selection,p\.route\.template\)/);
   assert.match(ef, /st\.chosen&&!st\.locked&&open!==st\.key/, 'any found place can be changed');
 });
+
+test('#401: the server\'s «matched» proposal is used without a search; «uncertain» offers its alternatives as taps', async () => {
+  const t = structuredClone(template);
+  t.days[0].stops[1].proposedPlace = {placeId: 'aya', name: 'آيا صوفيا', address: 'السلطان أحمد', match: 'matched', source: 'provider_candidate'};
+  t.days[1].stops[1].proposedPlace = {placeId: 'baz1', name: 'البازار الكبير', address: 'الفاتح', match: 'uncertain', source: 'provider_candidate'};
+  t.days[1].stops[1].alternatives = [{placeId: 'baz2', name: 'بازار التوابل', address: 'أمينونو', match: 'uncertain', source: 'provider_candidate'}, {placeId: 'baz1', name: 'البازار الكبير', address: 'الفاتح', match: 'uncertain', source: 'provider_candidate'}];
+  const s = searching();
+  const p = await ap.prepare({template: t, selection: em.routeSelection(t), chosen: {}}, 'إسطنبول', s.search, null, 'r|إسطنبول');
+  assert.deepEqual(s.queries, ['فندق البوسفور — إسطنبول'], 'no search for a stop the server prepared or left to choose');
+  assert.equal(p.route.selection.days[0].stops[1].placeId, 'aya');
+  assert.equal(p.route.chosen['0:1'].address, 'السلطان أحمد');
+  assert.deepEqual(p.ambiguous, ['بازار'], 'uncertain: not chosen automatically');
+  const v = em.routeView(t, p.route.selection, p.route.chosen);
+  const st = v.days[1].stops[1];
+  assert.deepEqual(st.options.map(o => o.placeId), ['baz1', 'baz2'], 'proposal first, duplicates removed');
+  assert.equal(v.days[0].stops[1].options.length, 0, 'a chosen stop offers nothing');
+  assert.match(read('mobile/ui/screens/EditFlow.js'), /st\.options\.map\(o=>/);
+  assert.match(ap.noteFor(p), /لـ«بازار» أكثر من مكان محتمل؛ اختر المقصود/);
+  assert.doesNotMatch(ap.noteFor(p), /لم نجد/, 'an uncertain place is not called «not found»');
+});
