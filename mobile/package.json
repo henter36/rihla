@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@expo-google-fonts/ibm-plex-sans-arabic": "^0.4.2",
-    "expo": "~54.0.0",
+    "expo": "~58.1.1",
     "expo-clipboard": "~8.0.8",
     "expo-crypto": "~15.0.9",
     "expo-file-system": "~19.0.24",
