@@ -41,7 +41,7 @@ test('real loopback HTTP reads only owner association and rejects stale or inval
  assert.equal(response.headers.get('cache-control'),'no-store');
  const link=await response.json();
  assertSchema('BookingAssociationRead',link);
- assert.deepEqual(Object.keys(link.item).sort(),['association','id','status']);
+ assert.deepEqual(Object.keys(link.item).toSorted(),['association','id','status']);
  assert.ok(link.item.association.issues.includes('reported_cancelled'));
  assert.equal((await call(b,path)).status,404);
  assert.equal((await call(null,path)).status,401);
