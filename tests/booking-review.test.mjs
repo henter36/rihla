@@ -247,3 +247,17 @@ test('exact trusted booking facts across forwarding scopes do not produce anothe
  assert.deepEqual(send('other-issuer',account.address,'forward',hotel,'different-provider'),{added:1,duplicate:false});
  assert.equal(f.a.listBookingInboxItems().length,4);
 });
+
+test('changed permitted original place evidence is preserved separately; identical evidence and explicit unlink are respected',t=>{
+ const f=setup(t),account=f.a.issueBookingMailAlias(null,domain),specific=f.a.issueBookingMailAlias('a',domain);
+ const send=(deliveryId,address,streetAddress)=>ingestBookingMail(f.db,{recipient:address,deliveryId,channel:'forward',issuerKey:'synthetic',html:'<script type="application/ld+json">'+JSON.stringify({...hotel,reservationFor:{...hotel.reservationFor,address:{addressLocality:'Madrid',streetAddress}}})+'</script>'},{domain,key:Buffer.alloc(32,8),clock:()=>now,prepareAssociations:true,canRetainPlaceEvidence:()=>true});
+ assert.deepEqual(send('original',specific.address,'10 Example Street'),{added:1,duplicate:false});
+ const first=f.a.listBookingInboxItems()[0],review=f.a.readBookingAssociation(first.id);
+ f.a.unlinkBookingAssociation({id:first.id,associationRevision:1,reviewToken:review.reviewToken,confirm:true});
+ assert.deepEqual(send('identical',account.address,'10 Example Street'),{added:0,duplicate:true});
+ assert.deepEqual(send('updated',account.address,'20 Example Street'),{added:1,duplicate:false});
+ assert.deepEqual(send('repeat-update',specific.address,'20 Example Street'),{added:0,duplicate:true});
+ assert.equal(f.a.listBookingInboxItems().length,2);
+ assert.ok(f.a.listBookingInboxItems().every(item=>item.association.state==='unlinked_by_traveler'));
+ assert.deepEqual(f.a.listBookingPlaceEvidence().map(row=>row.evidence[0].address.streetAddress).sort(),['10 Example Street','20 Example Street']);
+});
