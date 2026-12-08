@@ -14,7 +14,7 @@ const time=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
 function requireId(id){if(!uuid(id)){throw fail('GENERATION_ID_INVALID')}}
 export function initializeGenerationJobMetadata(db){
  const existing=new Set(db.prepare('PRAGMA table_info(owned_attempts)').all().map(c=>c.name));
- for(const [name,type] of [['input_fingerprint','TEXT'],['result_trip_id','TEXT'],['result_revision','INTEGER'],['result_expires_at','INTEGER'],['journey_progress','TEXT'],['discovery_checkpoint','TEXT'],['discovery_expires_at','INTEGER'],['review_checkpoints','TEXT'],['inspection_checkpoints','TEXT'],['resume_input','TEXT'],['resume_expires_at','INTEGER']]){
+ for(const [name,type] of [['input_fingerprint','TEXT'],['result_trip_id','TEXT'],['result_revision','INTEGER'],['result_expires_at','INTEGER'],['journey_progress','TEXT'],['discovery_checkpoint','TEXT'],['discovery_expires_at','INTEGER'],['review_checkpoints','TEXT'],['inspection_checkpoints','TEXT'],['resume_input','TEXT'],['resume_expires_at','INTEGER'],['execution_token','TEXT']]){
   if(!existing.has(name)){db.exec('ALTER TABLE owned_attempts ADD COLUMN '+name+' '+type)}
  }
  db.exec(`CREATE TABLE IF NOT EXISTS owned_generation_drafts(
@@ -64,7 +64,7 @@ function view(row,now){
 }
 export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
  const rowFor=db.prepare('SELECT id,created_at,status,input_fingerprint,result_trip_id,result_revision,result_expires_at,EXISTS(SELECT 1 FROM owned_generation_drafts d WHERE d.owner_id=owned_attempts.owner_id AND d.id=owned_attempts.id) AS has_body FROM owned_attempts WHERE owner_id=? AND id=?');
- const progressFor=db.prepare("SELECT journey_progress FROM owned_attempts WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
+ const progressFor=db.prepare("SELECT journey_progress FROM owned_attempts WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL AND execution_token IS ? AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
  const putProgress=db.prepare("UPDATE owned_attempts SET journey_progress=? WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL");
  const discoveryFor=db.prepare("SELECT discovery_checkpoint,review_checkpoints,inspection_checkpoints FROM owned_attempts WHERE owner_id=? AND id=? AND status='started' AND discovery_expires_at>?");
  const putDiscovery=db.prepare("UPDATE owned_attempts SET discovery_checkpoint=?,discovery_expires_at=? WHERE owner_id=? AND id=? AND status='started' AND discovery_checkpoint IS NULL AND created_at+?>?");
@@ -81,7 +81,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
  const gapKeys=db.prepare('SELECT focused_gap_keys FROM owned_generation_drafts WHERE owner_id=? AND id=? AND expires_at=?');
  const saveGapKeys=db.prepare('UPDATE owned_generation_drafts SET focused_gap_keys=? WHERE owner_id=? AND id=? AND expires_at=?');
  const count=db.prepare('SELECT COUNT(*) AS n FROM owned_attempts WHERE owner_id=?');
- const finish=db.prepare("UPDATE owned_attempts SET status='draft_ready',result_trip_id=?,result_revision=?,result_expires_at=?,resume_input=NULL,resume_expires_at=NULL WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
+ const finish=db.prepare("UPDATE owned_attempts SET status='draft_ready',result_trip_id=?,result_revision=?,result_expires_at=?,resume_input=NULL,resume_expires_at=NULL,execution_token=NULL WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL AND execution_token IS ? AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
  function checkedClock(){const at=clock();if(!time(at)){throw fail('GENERATION_CLOCK_INVALID')}return at}
  function claim(id,normalized){
   requireId(id);
@@ -101,7 +101,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
    db.exec('COMMIT');return {created:true,job};
   }catch(e){db.exec('ROLLBACK');throw e}
  }
- function complete(id,{tripId,revision,expiresAt,draft,terminalProgress}={}){
+ function complete(id,{tripId,revision,expiresAt,draft,terminalProgress,executionToken=null}={}){
   requireId(id);const now=checkedClock();
   if(!uuid(tripId)||!Number.isSafeInteger(revision)||revision<1||!time(expiresAt)||expiresAt<=now){throw fail('GENERATION_RESULT_INVALID')}
   const snapshot=generationDraftSnapshot(draft);
@@ -111,8 +111,8 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   if(terminal&&terminal.status!=='completed'){throw fail('GENERATION_PROGRESS_INVALID')}
   db.exec('BEGIN IMMEDIATE');
   try{
-   if(terminal)writeProgress(id,terminal);
-   if(finish.run(tripId,revision,expiresAt,ownerId,id).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
+   if(terminal)writeProgress(id,terminal,executionToken);
+   if(finish.run(tripId,revision,expiresAt,ownerId,id,executionToken).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
    putBody.run(ownerId,id,expiresAt,body);
    clearDiscovery.run(ownerId,id);
    const job=view(rowFor.get(ownerId,id),now);
@@ -194,19 +194,19 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   if(restored.snapshot.trip.id!==job.draftTripId||restored.snapshot.trip.revision!==job.draftRevision){throw fail('GENERATION_LEDGER_CONFLICT')}
   return {job,...restored,snapshotFingerprint:fingerprint(stored.body)};
  }
- function writeProgress(id,next){
-  const row=progressFor.get(ownerId,id);
+ function writeProgress(id,next,executionToken=null){
+  const row=progressFor.get(ownerId,id,executionToken);
   if(!row){throw fail('GENERATION_LEDGER_CONFLICT')}
   validateJourneyProgressAdvance(row.journey_progress?JSON.parse(row.journey_progress):null,next);
   if(putProgress.run(JSON.stringify(next),ownerId,id).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
  }
- function checkpointProgress(id,state,{captureDiscovery=false}={}){
+ function checkpointProgress(id,state,{captureDiscovery=false,executionToken=null}={}){
   requireId(id);
   const next=projectJourneyProgress(state);
   if(next.status==='completed'){throw fail('GENERATION_PROGRESS_INVALID')}
   db.exec('BEGIN IMMEDIATE');
   try{
-   writeProgress(id,next);
+   writeProgress(id,next,executionToken);
    if(captureDiscovery){checkpointDiscovery(id,state);checkpointReviews(id,state);checkpointInspections(id,state)}
    db.exec('COMMIT');return next;
   }catch(e){db.exec('ROLLBACK');throw e}
