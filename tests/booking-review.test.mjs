@@ -312,6 +312,9 @@ test('association read contract permits unlink of a cancelled booking and expose
  assert.deepEqual(read.item,{id:item.id,status:'pending_link',association:item.association});
  assert.throws(()=>f.b.readBookingAssociation(item.id),{status:404});
  assert.throws(()=>f.a.readBookingAssociation('missing'),{status:404});
+ for(const invalid of ['', '   ', 'x'.repeat(129), '<x>', 'a\n']){
+  assert.throws(()=>f.a.readBookingAssociation(invalid),{status:400});
+ }
  assert.equal(f.a.unlinkBookingAssociation({id:item.id,associationRevision:read.item.association.associationRevision,reviewToken:read.reviewToken,confirm:true}).providerMutation,false);
  assert.throws(()=>f.a.readBookingAssociation(item.id),{status:409});
  assert.deepEqual(f.a.get('a'),before);
