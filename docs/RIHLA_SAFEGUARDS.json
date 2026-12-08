@@ -3564,7 +3564,7 @@
         },
         {
           "file": "mobile/ui/screens/NewTripFlow.js",
-          "contains": "return api.review(attempt,p.route.selection)"
+          "contains": "return reviewed(p.route.selection,p.route.template);"
         },
         {
           "file": "tests/ui-auto-places.test.mjs",
@@ -3576,6 +3576,60 @@
         }
       ],
       "gap": "المطابقة بالاسم والوجهة قد تختار مكانًا خاطئًا لاسم شائع؛ الضمان هو عرض الاسم والعنوان قبل الحفظ. حل الأماكن في الخادم من أدلة البحث نفسها (دون بحث إضافي) يحتاج عملًا في الخادم واتفاق عقد."
+    },
+    {
+      "id": "transport.fitting-mode-chosen-by-rihla",
+      "area": "التخطيط والشركاء",
+      "rule": "تطلب رِحلة من الخادم مقارنة الوسيلة الأخرى للانتقال الذي لا يتسع (compareBlockedMode). إذا أفاد بتقدير من المزود أن المشي أو النقل العام يتسع، تبدّل الوسيلة وتعيد المراجعة دون سؤال، وتذكر ما بدّلته فوق المراجعة. كل انتقال يُبدَّل مرة واحدة، وحتى ثمانية انتقالات؛ عند بلوغ الحد يُقال ذلك صراحة لا كأنه لا حل. دون تقدير يتسع (أو عند تعذّر المزود) لا تبديل ولا إعادة تلقائية، ولا يُحفظ شيء قبل الاعتماد الصريح.",
+      "value": "تبديل واحد لكل انتقال",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-08",
+        "ref": "#34",
+        "why": "قرار المالك: النظام يجهّز كل ما يلزم والمستخدم يستعرض ويوافق؛ الوسيلة التي تتسع معروفة من مقارنة الخادم."
+      },
+      "evidence": [
+        {
+          "file": "mobile/ui/auto-mode.cjs",
+          "contains": "if (!c || !alt || alt.fitsWindow !== true || alt.status !== 'provider_estimate') return null;"
+        },
+        {
+          "file": "tests/ui-auto-mode.test.mjs",
+          "contains": "assert.equal(calls, 2, 'switched once, then the blocked result is shown');"
+        },
+        {
+          "file": "mobile/ui/auto-mode.cjs",
+          "contains": "let current = {...selection, compareBlockedMode: true};"
+        }
+      ],
+      "gap": "يعتمد على أن الخادم يقارن انتقالًا واحدًا في كل مراجعة؛ يومٌ فيه عدة تعارضات يحتاج عدة مراجعات (حتى ثمانٍ)."
+    },
+    {
+      "id": "trip.late-prepared-by-rihla",
+      "area": "التخطيط والشركاء",
+      "rule": "تفتح «تأخرت» جاهزة: لكل محطة متبقية مكان من بحث واحد باسمها. يُفترض أن المسافر في آخر ما أنهاه، أو في مكان البداية إن ذُكر؛ إن لم ينهِ شيئًا ولم يُذكر مكان البداية فلا افتراض (مكان النهاية قد يكون فندقًا جديدًا). اختيار المسافر لمكانه أو قراءة الجهاز لا يستبدلها تجهيز متأخر. موقع الجهاز اختياري بنقرة: قراءة واحدة صالحة دقيقتين، اصطناعية في بيئة الاختبار، لا تُحفظ ولا تُرسل قبل «احسب بقية اليوم»، وتُحذف مع النتيجة المبنية عليها إذا أُبطلت (انتقال التطبيق للخلفية أو قراءة جديدة). لا يُعتمد شيء قبل «اعتمد الترتيب الجديد».",
+      "value": "بحث واحد لكل اسم",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-08",
+        "ref": "#35",
+        "why": "قرار المالك: النظام يجهّز كل ما يلزم والمستخدم يستعرض ويوافق، ولا يبحث بنفسه."
+      },
+      "evidence": [
+        {
+          "file": "mobile/ui/late-model.cjs",
+          "contains": "const here = done > 0 ? template.activities[done - 1].place : template.startPlace ?? null;"
+        },
+        {
+          "file": "mobile/ui/screens/RunningLate.js",
+          "contains": "<LocationCapture purpose=\"active\" fixture={fixture} Button={Button} disabled={busy} onCapture={useFix} onInvalidate={dropFix}/>"
+        },
+        {
+          "file": "tests/ui-late-prepared.test.mjs",
+          "contains": "assert.ok(rows.every(r => r.chosen), 'no «حدد المكان» left');"
+        }
+      ],
+      "gap": "قالب «تأخرت» من الخادم لا يحمل معرّفات الأماكن المعتمدة في الرحلة، فيُبحث عنها من جديد بالاسم؛ إضافتها للقالب عمل خادم (#401). صلاحية المكان المفترض عشر دقائق كقيد الخادم."
     }
   ]
 }

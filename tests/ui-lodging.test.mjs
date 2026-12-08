@@ -72,8 +72,8 @@ test('check builds the documented body, and the server accepts it as is', () => 
 test('invalid input is refused in the form, not sent', () => {
   const trip = serverTrip();
   const one = lm.pickPlace(lm.initialStays(trip), 0, 'Hotel A');
-  assert.match(lm.check(trip, lm.setField(one, 0, 'checkInTime', '25:00')).error, /بصيغة 15:00/);
-  assert.match(lm.check(trip, lm.setField(one, 0, 'checkInTime', '23:50')).error, /بصيغة 15:00/, 'a 15-minute slot must fit the day');
+  assert.match(lm.check(trip, lm.setField(one, 0, 'checkInTime', '25:00')).error, /ينتهي ربعه قبل منتصف الليل/);
+  assert.match(lm.check(trip, lm.setField(one, 0, 'checkInTime', '23:50')).error, /ينتهي ربعه قبل منتصف الليل/, 'a 15-minute slot must fit the day');
   assert.match(lm.check(trip, [{...one[0], checkOutDate: dates[2]}]).error, /لكل الليالي/);
   assert.match(lm.check(trip, [{...one[0], checkInDate: dates[1]}]).error, /دون فجوة/);
   assert.match(lm.check(trip, lm.setField(one, 0, 'name', 'x'.repeat(201))).error, /طويل/);

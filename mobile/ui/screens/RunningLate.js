@@ -1,21 +1,24 @@
-// «تأخرت؟» — re-plan the rest of today (issue #35). Location is entered by the traveler
-// (place search), never read from GPS here; nothing is saved before «اعتمد».
-import React,{useState} from 'react';
+// «تأخرت؟» — re-plan the rest of today (issue #35). Rihla fills the remaining stops' places and
+// assumes the traveler is at the last finished visit (or the day's base); the device location is
+// one optional tap. Everything shown can be changed; nothing is saved before «اعتمد».
+import React,{useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,View} from 'react-native';
 import {Banner,Button,Card,SectionHeader,Txt} from '../components';
 import {Radio,StopSearch} from '../PlaceSearch';
+import LocationCapture from '../../LocationCapture';
+import {useFixture} from '../fixture-context';
 const lm=require('../late-model.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
 function Stops({rows,open,onOpen,onPick,onMode,locality,search}){
  return <View style={s.gap}>
   <SectionHeader title="المحطات المتبقية"/>
-  <Txt style={s.muted}>أكّد مكان كل محطة واختر وسيلة الوصول إليها. المواعيد المحمية لا تتحرك.</Txt>
+  <Txt style={s.muted}>جهّزنا أماكن المحطات؛ غيّر ما تريد. المواعيد المحمية لا تتحرك.</Txt>
   {rows.map(r=><Card key={r.key} style={s.gap}>
    <View style={s.line}>
     <View style={{flex:1}}><Txt weight="semibold">{r.title}</Txt><Txt style={s.caption}>{r.label}{r.locked?' · محمي':''}</Txt></View>
-    {r.chosen?<Txt style={{color:c.primary,fontSize:size.sm}}>✓ {r.chosen}</Txt>
-     :open!==r.key&&<Button variant="outline" title="حدد المكان" onPress={()=>onOpen(r.key)}/>}
+    {r.chosen&&<Txt style={{color:c.primary,fontSize:size.sm}}>✓ {r.chosen}</Txt>}
+    {open!==r.key&&<Button variant={r.chosen?'quiet':'outline'} title={r.chosen?'غيّر':'حدد المكان'} onPress={()=>onOpen(r.key)}/>}
    </View>
    {!r.chosen&&r.reuse&&open!==r.key&&<Button variant="quiet" title={`نفس المكان: ${r.reuse.name}`} onPress={()=>onPick(r,{placeId:r.reuse.placeId,confirmed:true},r.reuse.name)}/>}
    {open===r.key&&<StopSearch label={r.label} locality={locality} search={search} onPick={(p,name)=>onPick(r,p,name)}/>}
@@ -43,19 +46,51 @@ function Result({view,busy,onSkip}){
 }
 
 export default function RunningLate({template,day,locality,api,now,onDone,onCancel}){
+ const fixture=useFixture();
  const [form,setForm]=useState(()=>{try{return lm.active.initializeActive(template,day,now())}catch{return null}});
  const [chosen,setChosen]=useState({});
  const [current,setCurrent]=useState(null);// name of the confirmed current place
  const [open,setOpen]=useState(null);
  const [result,setResult]=useState(null);// {raw,view}
- const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[assumed,setAssumed]=useState(false),[preparing,setPreparing]=useState(false);
+ const known=useRef(new Map());
+ // Set once the traveler chooses a place or a device reading; a late preparation never overrides it.
+ const own=useRef(false);
+ // Prepare places whenever the finished visits change: remaining stops by their labels, and the
+ // current place as the last finished visit (or the day's base). Labels with no result stay open.
+ const completed=form?.completedCount;
+ const prepare=useRef(null);
+ prepare.current=()=>{
+  if(!form)return;
+  let live=true;
+  setPreparing(true);
+  lm.prepareLate(template,form,locality,api.search,known.current).then(p=>{
+   if(!live)return;
+   known.current=p.known;
+   const at=new Date(now()).toISOString();
+   const assume=p.current&&!own.current;
+   setForm(f=>{
+    const stops={...f.stops};
+    for(const [k,v] of Object.entries(p.stops))if(!stops[k]?.confirmed)stops[k]={...v,mode:stops[k]?.mode??'walk'};
+    return assume&&!f.currentId&&!f.currentFix?{...f,stops,currentId:p.current.placeId,capturedAt:at}:{...f,stops};
+   });
+   setChosen(ch=>({...p.chosen,...ch}));
+   if(assume){setCurrent(p.current.name);setAssumed(true)}
+  }).catch(()=>{}).finally(()=>live&&setPreparing(false));
+  return ()=>{live=false};
+ };
+ useEffect(()=>prepare.current(),[completed]);
  if(!form)return <View style={s.body}><Banner tone="info" text="إعادة ترتيب اليوم متاحة بعد بدايته وقبل نهايته."/><Button variant="quiet" title="رجوع" onPress={onCancel}/></View>;
  const history=lm.historyOptions(template,now());
  const ready=lm.readyOptions(day,now());
  const rows=lm.stopsView(template,form,chosen);
  const edit=fn=>{setResult(null);setError('');setForm(fn)};
  const pickStop=(r,p,name)=>{edit(f=>({...f,stops:{...f.stops,[r.key]:{...p,mode:f.stops[r.key]?.mode??'walk'}}}));setChosen(ch=>({...ch,[r.key]:{label:r.label,placeId:p.placeId,name}}));setOpen(null)};
- const pickCurrent=(p,name)=>{edit(f=>({...f,currentId:p.placeId,capturedAt:new Date(now()).toISOString()}));setCurrent(name);setOpen(null)};
+ const pickCurrent=(p,name)=>{own.current=true;edit(f=>({...f,currentId:p.placeId,currentFix:null,capturedAt:new Date(now()).toISOString()}));setCurrent(name);setAssumed(false);setOpen(null)};
+ // One device reading, sent only when the rest of the day is calculated; never stored.
+ const useFix=fix=>{own.current=true;edit(f=>({...f,currentId:'',currentFix:fix,capturedAt:fix.capturedAt}));setCurrent('موقعي الحالي');setAssumed(false);setOpen(null)};
+ // A reading invalidated (app to background, a new reading started) is dropped with any result built on it.
+ const dropFix=()=>{setForm(lm.dropFix);setResult(null);setCurrent(c=>c==='موقعي الحالي'?null:c)};
  const send=next=>{
   let body;
   try{body=lm.active.buildActive(template,day,next,now())}catch(e){setError(e.message);return}
@@ -81,15 +116,18 @@ export default function RunningLate({template,day,locality,api,now,onDone,onCanc
   </View>
   {error!==''&&<Banner tone="danger" text={error}/>}
   {history.length>1&&<View style={s.gap}><SectionHeader title="ما الذي أنهيتموه؟"/>
-   <Radio label="ما أنهيتموه" options={history} value={form.completedCount} onChange={n=>{edit(f=>lm.active.changeHistory(template,f,n,now()));setChosen({})}}/></View>}
+   <Radio label="ما أنهيتموه" options={history} value={form.completedCount} onChange={n=>{edit(f=>({...lm.active.changeHistory(template,f,n,now()),...(assumed?{currentId:'',capturedAt:null}:{})}));setChosen({})}}/></View>}
   <View style={s.gap}><SectionHeader title="أين أنتم الآن؟"/>
    {current&&open!=='$current'?<View style={s.line}><Txt style={{flex:1,color:c.primary}}>✓ {current}</Txt><Button variant="quiet" title="غيّر" onPress={()=>setOpen('$current')}/></View>
     :<StopSearch label="" locality={locality} search={api.search} onPick={pickCurrent}/>}
-   <Txt style={s.caption}>تكتبه بنفسك؛ لا نقرأ موقع الجهاز ولا نحفظ هذه النقطة. صلاحيته عشر دقائق.</Txt>
+   {assumed&&open!=='$current'&&<Txt style={s.caption}>افترضنا أنكم هنا حسب آخر ما أنهيتموه. إن لم يكن كذلك غيّره أو استخدم موقع الجهاز.</Txt>}
+   <LocationCapture purpose="active" fixture={fixture} Button={Button} disabled={busy} onCapture={useFix} onInvalidate={dropFix}/>
+   <Txt style={s.caption}>{lm.CURRENT_NOTE}</Txt>
   </View>
   <View style={s.gap}><SectionHeader title="متى تكونون جاهزين للانطلاق؟"/>
    <Radio label="وقت الاستعداد" options={ready} value={form.ready} onChange={v=>edit(f=>({...f,ready:v}))}/></View>
   <Stops rows={rows} open={open} onOpen={setOpen} onPick={pickStop} onMode={(r,m)=>edit(f=>({...f,stops:{...f.stops,[r.key]:{...f.stops[r.key],mode:m}}}))} locality={locality} search={api.search}/>
+  {preparing&&<Txt style={s.muted} accessibilityLiveRegion="polite">نجهّز أماكن المحطات…</Txt>}
   {result&&<Result view={result.view} busy={busy} onSkip={skip}/>}
   {result?.view.state==='ready'
    ?<Button title={busy?'جارٍ الحفظ…':'اعتمد الترتيب الجديد'} disabled={busy} onPress={approve}/>

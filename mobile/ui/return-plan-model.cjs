@@ -58,7 +58,7 @@ function manualDeparture(form, zone) {
   if (!AIRPORT.test(airport)) return {error: 'اكتب رمز المطار كما في تذكرتك، ثلاثة أحرف (مثال: IST).'};
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date ?? '')) return {error: 'اختر يوم الإقلاع.'};
   const t = /^(\d{1,2}):(\d{2})$/.exec(String(form.time ?? '').trim());
-  if (!t || Number(t[1]) > 23 || Number(t[2]) > 59) return {error: 'اكتب وقت الإقلاع بصيغة 02:30.'};
+  if (!t || Number(t[1]) > 23 || Number(t[2]) > 59) return {error: 'اختر وقت الإقلاع.'};
   const time = `${t[1].padStart(2, '0')}:${t[2]}`;
   return {value: {airport, departureAt: zonedIso(form.date, time, zone), zone}};
 }
@@ -69,7 +69,7 @@ function request(model, choice = {}) {
 
 const ASK = {needs_departure_details: 'departure', choose_flight: 'flight', needs_origin: 'origin', needs_destination: 'destination'};
 const STATUS_TEXT = {
-  needs_departure_details: 'لا نعرف وقت إقلاع رحلة العودة. اكتبه كما في تذكرتك؛ لا نخمنه.',
+  needs_departure_details: 'لا نعرف وقت إقلاع رحلة العودة. حدده كما في تذكرتك؛ لا نخمنه.',
   choose_flight: 'وجدنا أكثر من رحلة قد تكون رحلة عودتك. اختر رحلتك.',
   needs_origin: 'من أين ستخرج يوم المغادرة؟',
   needs_destination: 'إلى أين تعود؟ لا نفترض أن عندك رحلة طيران.',

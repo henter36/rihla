@@ -143,7 +143,7 @@ test('own activity (#35): request never guesses; needs-input, preview and confli
   assert.deepEqual(em.addRequest({revision: 2}, 'd1', {title: 'عرض', place: '', duration: null, at: ''}),
     {kind: 'add', baseRevision: 2, dayId: 'd1', title: 'عرض'}, 'unknown place and duration are left out, not invented');
   assert.throws(() => em.addRequest({revision: 2}, 'd1', {title: '  '}), /اسم النشاط/);
-  assert.throws(() => em.addRequest({revision: 2}, 'd1', {title: 'x', at: '6pm'}), /16:30/);
+  assert.throws(() => em.addRequest({revision: 2}, 'd1', {title: 'x', at: '6pm'}), /اختر الوقت/);
   assertSchema('PrivateEditResult', ex('edit-add'));
   assertSchema('PrivateEditResult', ex('edit-needs-input'));
   assert.equal(em.impactView(ex('edit-add'), {days: []}).lines[0], 'يُضاف «Sunset walk» في اليوم 1 · 09:00');

@@ -77,7 +77,7 @@ function updateRequest(model, activityId, form, at = new Date().toISOString()) {
   const day = model.days.find(d => d.id === form.dayId);
   if (!day) return {error: 'اختر يومًا من أيام الرحلة.'};
   const start = parseTime(String(form.start).trim()), duration = Number(form.duration);
-  if (start === null) return {error: 'اكتب الوقت بصيغة 16:30.'};
+  if (start === null) return {error: 'اختر الوقت.'};
   if (!Number.isInteger(duration) || duration < 1 || start + duration > 1440) return {error: 'اختر مدة تنتهي قبل منتصف الليل.'};
   if (day.id === found.day.id && start === found.item.start && duration === found.item.duration) return {error: 'لم يتغير اليوم أو الوقت أو المدة.'};
   return {body: {...base(model, hit.booking, hit.service, `traveler-report:${at}`), status: 'confirmed', dayId: day.id, title: found.item.title, place: found.item.place, start, duration}};

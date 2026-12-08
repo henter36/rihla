@@ -3,6 +3,8 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
 import {Banner,Button,Card,SectionHeader,Txt} from '../components';
+import {DatePicker,TimePicker} from '../Pickers';
+const pm=require('../picker-model.cjs');
 import {Radio} from '../PlaceSearch';
 import {RouteStep} from './EditFlow';
 const nt=require('../new-trip-model.cjs');
@@ -10,6 +12,7 @@ const gj=require('../generation-job.cjs');
 const gf=require('../../generation-form.cjs');
 const em=require('../edit-model.cjs');
 const ap=require('../auto-places.cjs');
+const am=require('../auto-mode.cjs');
 const fm=require('../fixed-model.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
@@ -54,7 +57,7 @@ function FixedAppointments({form,onChange}){
    <Field label="المكان" value={draft.place} onChange={v=>set('place',v)} placeholder="اسم المكان أو العنوان العام"/>
    <Txt weight="semibold">اليوم</Txt>
    <Radio label="يوم الموعد" options={fm.dayOptions(form)} value={draft.date} onChange={v=>set('date',v)}/>
-   <Field label="الوقت" value={draft.start} onChange={v=>set('start',v)} placeholder="16:30"/>
+   <TimePicker label="الوقت" value={draft.start} onChange={v=>set('start',v)}/>
    <Txt weight="semibold">المدة</Txt>
    <Radio label="مدة الموعد" options={fm.DURATIONS} value={draft.duration} onChange={v=>set('duration',v)}/>
    {error!==''&&<Banner tone="danger" text={error}/>}
@@ -73,7 +76,8 @@ function Basics({form,onChange}){
   <Field label="إلى أين؟" value={form.destination} onChange={v=>set('destination',v)} placeholder="مثال: إسطنبول"/>
   {!auto&&form.destination.trim()!==''&&<><Txt style={s.caption}>في أي بلد؟ نحتاجه لتوقيت الوجهة.</Txt>
    <Radio label="البلد" options={nt.ZONES} value={form.zone} onChange={v=>set('zone',v)}/></>}
-  <Field label="تاريخ البداية" value={form.startDate} onChange={v=>set('startDate',v)} placeholder="2026-12-20" hint={`تنتهي في ${nt.endDate(form)||'—'}`}/>
+  <DatePicker label="تاريخ البداية" value={form.startDate} onChange={v=>set('startDate',v)} min={pm.localToday()}/>
+  <Txt style={s.caption}>{`تنتهي في ${nt.endDate(form)||'—'}`}</Txt>
   <Txt weight="semibold">كم يومًا؟</Txt>
   <Radio label="عدد الأيام" options={Array.from({length:nt.MAX_DAYS},(_,i)=>({value:i+1,label:String(i+1)}))} value={form.days} onChange={v=>set('days',v)}/>
   <Field label="أين ستقيم؟" value={form.basePlace} onChange={v=>set('basePlace',v)} placeholder="اسم الفندق أو الحي" hint="يبدأ منه كل يوم وينتهي إليه. لا يُرسل لمحرك البحث."/>
@@ -153,7 +157,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const [route,setRoute]=useState(null),[open,setOpen]=useState(null),[review,setReview]=useState(null),[accepted,setAccepted]=useState(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const [edit,setEdit]=useState(null);// {kind,activityId|dayId,title,options,preview,editId}
- const [note,setNote]=useState(null);
+ const [note,setNote]=useState(null),[modeNotes,setModeNotes]=useState([]);
  // Places Rihla found or the traveler changed, kept across draft edits so a deletion asks nothing again.
  const known=useRef(ap.emptyKnown());
  const locality=String(draft?.trip?.destination??form.destination??'').trim();
@@ -213,13 +217,19 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  // Rihla prepares the places and reviews the transitions; the traveler only looks and saves.
  // A label with no search result is the only thing left to choose by hand.
  const showReview=(r,t)=>{setReview(em.reviewView(r,t,draft.model));setAccepted(false);setStep('review')};
+ // A leg that does not fit is switched to the mode the server found fitting, then reviewed again.
+ const reviewed=(sel,t)=>am.reviewFitting(x=>api.review(attempt,x),sel).then(({result,selection,changes,exhausted})=>{
+  setRoute(r=>r&&{...r,selection});setModeNotes([...changes.map(c=>am.changeText(c,t)),...(exhausted?[am.EXHAUSTED(changes.length)]:[])]);
+  if(result.status==='route_review_blocked'){setReview({...em.reviewView(result,t,draft.model),raw:result.repair??null});setStep('review');return}
+  showReview(result,t);
+ });
  const startRoute=()=>{
-  setNote(null);
+  setNote(null);setModeNotes([]);
   let prepared=null;
   call(api.template(attempt).then(t=>ap.prepare({template:t,selection:em.routeSelection(t),chosen:{}},locality,api.search,known.current,`${attempt}|${locality}`)).then(p=>{
    prepared=p;known.current=p.known;setRoute(p.route);
    if(p.missing.length){setNote(ap.TEXT.missing(p.missing));setStep('route');return null}
-   return api.review(attempt,p.route.selection).then(r=>showReview(r,p.route.template));
+   return reviewed(p.route.selection,p.route.template);
   }).catch(e=>{
    if(prepared&&e.body?.status==='route_review_blocked'){setReview({...em.reviewView(e.body,prepared.route.template,draft.model),raw:e.body.repair??null});setStep('review');return}
    throw e;
@@ -244,7 +254,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const pickOption=id=>call(api.editPreview(attempt,nt.editRequest(edit,rev(),id)),r=>setEdit(x=>x&&{...x,preview:nt.editPreviewView(r,draft.model),editId:r.editId}));
  // An accepted edit changes the draft: any earlier route review no longer applies.
  const acceptEdit=()=>call(api.editAccept(attempt,{editId:edit.editId,baseRevision:rev()}),d=>{setDraft(d);setEdit(null);setRoute(null);setReview(null)});
- const runReview=()=>call(api.review(attempt,route.selection),r=>showReview(r,route.template));
+ const runReview=()=>{setModeNotes([]);call(reviewed(route.selection,route.template))};
  // Accepting the server's walking repair edits the draft, then the route is reviewed again with the
  // places already confirmed (generation-form.repairSelection keeps them only at the next revision).
  const acceptRepair=()=>call(api.editAccept(attempt,gf.repairAcceptance(draft,review.raw)).then(d=>{setDraft(d);return api.template(attempt)}),t=>{
@@ -295,6 +305,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    <Button title="راجع الانتقالات" disabled={busy||!routeView.ready} onPress={runReview}/></>}
 
   {step==='review'&&review&&<>
+   {modeNotes.map(t=><Banner key={t} tone="info" text={t}/>)}
    {review.state==='blocked'&&<Card style={s.gap}>
     <Txt weight="bold" accessibilityRole="header" aria-level={2}>لا يمكن الاعتماد بعد</Txt>
     {review.issues.map(t=><Banner key={t} tone="danger" text={t}/>)}
