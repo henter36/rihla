@@ -1,0 +1,125 @@
+// «خطة العودة» (#383, contract ReturnPlanPreview, proposed): a read-only estimate of when to leave the
+// last stay for the departure airport (or for home), never a booking and never a change to the trip.
+// Departure facts come from the traveler's linked flight or from what they type from their ticket;
+// an arrival time is never read as a departure.
+const SOURCE = {
+  confirmed_linked_lodging: 'آخر فندق حجزته',
+  planned_lodging: 'آخر إقامة خططتها',
+  day_base: 'نقطة يومك الأخير',
+  selected_place: 'مكان اخترته',
+  current_location: 'موقعك الآن',
+  linked_flight: 'من حجز الطيران',
+  traveler_reported_flight: 'من بيانات تذكرتك',
+  home_base: 'مدينتك',
+};
+const MODE = {car: 'سيارة', taxi: 'سيارة أجرة', walk: 'مشيًا', transit: 'نقل عام'};
+const BUFFER = {airport: 'قبل الإقلاع في المطار', route: 'احتياط للطريق', car_return: 'لإعادة السيارة المستأجرة'};
+const AIRPORT = /^[A-Z]{3}$/;
+
+function isDepartureDay(model, dayId) {
+  const days = model?.days ?? [];
+  return days.length > 0 && days[days.length - 1].id === dayId;
+}
+
+function parts(iso, zone) {
+  const f = new Intl.DateTimeFormat('en-CA', {timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+  const p = Object.fromEntries(f.formatToParts(new Date(iso)).map(x => [x.type, x.value]));
+  return {date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}`};
+}
+const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const dayLabel = date => `${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]}`;
+
+// Local time in the destination zone; the date is added whenever it is not the reference day,
+// so a 02:00 flight after midnight never reads as the same evening.
+function when(iso, zone, refDate) {
+  if (!iso) return null;
+  const p = parts(iso, zone);
+  return p.date === refDate ? p.time : `${p.time} (${dayLabel(p.date)})`;
+}
+
+// The UTC offset of a zone at a wall-clock moment, so a typed ticket time becomes RFC3339.
+function offsetMinutes(zone, utcMs) {
+  const name = new Intl.DateTimeFormat('en-US', {timeZone: zone, timeZoneName: 'longOffset'}).formatToParts(new Date(utcMs)).find(p => p.type === 'timeZoneName').value;
+  const m = /GMT([+-])(\d{2}):?(\d{2})?/.exec(name);
+  if (!m) return 0;
+  return (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] ?? 0));
+}
+function zonedIso(date, time, zone) {
+  const [h, min] = time.split(':').map(Number), [y, mo, d] = date.split('-').map(Number);
+  const wall = Date.UTC(y, mo - 1, d, h, min);
+  let off = offsetMinutes(zone, wall);
+  off = offsetMinutes(zone, wall - off * 60000);
+  const sign = off < 0 ? '-' : '+', a = Math.abs(off);
+  return `${date}T${time}:00${sign}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
+}
+
+function manualDeparture(form, zone) {
+  const airport = String(form.airport ?? '').trim().toUpperCase();
+  if (!AIRPORT.test(airport)) return {error: 'اكتب رمز المطار كما في تذكرتك، ثلاثة أحرف (مثال: IST).'};
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date ?? '')) return {error: 'اختر يوم الإقلاع.'};
+  const t = /^(\d{1,2}):(\d{2})$/.exec(String(form.time ?? '').trim());
+  if (!t || Number(t[1]) > 23 || Number(t[2]) > 59) return {error: 'اكتب وقت الإقلاع بصيغة 02:30.'};
+  const time = `${t[1].padStart(2, '0')}:${t[2]}`;
+  return {value: {airport, departureAt: zonedIso(form.date, time, zone), zone}};
+}
+
+function request(model, choice = {}) {
+  return {baseRevision: model.revision, ...choice};
+}
+
+const ASK = {needs_departure_details: 'departure', choose_flight: 'flight', needs_origin: 'origin', needs_destination: 'destination'};
+const STATUS_TEXT = {
+  needs_departure_details: 'لا نعرف وقت إقلاع رحلة العودة. اكتبه كما في تذكرتك؛ لا نخمنه.',
+  choose_flight: 'وجدنا أكثر من رحلة قد تكون رحلة عودتك. اختر رحلتك.',
+  needs_origin: 'من أين ستخرج يوم المغادرة؟',
+  needs_destination: 'إلى أين تعود؟ لا نفترض أن عندك رحلة طيران.',
+  route_unavailable: 'تعذر حساب الطريق الآن. لم نكرر الطلب؛ حاول بعد قليل.',
+  schedule_conflict: 'وقت الخروج يتعارض مع مواعيد في يومك. لم نغيّر شيئًا؛ راجعها.',
+};
+
+function view(preview, refDate) {
+  const zone = preview.zone;
+  const at = iso => when(iso, zone, refDate);
+  const origin = preview.origin ? `${preview.origin.label} (${SOURCE[preview.origin.source] ?? ''})` : null;
+  const destination = preview.destination ? `${preview.destination.label} (${SOURCE[preview.destination.source] ?? ''})` : null;
+  const flight = preview.flight ? {
+    text: [preview.flight.label, preview.flight.airport, preview.flight.departureAt ? `الإقلاع ${at(preview.flight.departureAt)}` : null, preview.flight.terminal ? `مبنى ${preview.flight.terminal}` : null].filter(Boolean).join(' · '),
+    reported: preview.flight.evidence === 'traveler_reported',
+  } : null;
+  const base = {state: preview.status, ask: ASK[preview.status] ?? null, origin, destination, flight, note: preview.note,
+    disclaimer: 'تقدير للمساعدة؛ ليس تأكيدًا من المطار أو الناقل، ولا حجزًا.'};
+  if (preview.status !== 'ready_estimate') {
+    return {...base, text: STATUS_TEXT[preview.status] ?? 'لم نكمل الاقتراح.', choices: preview.flightChoices.map(c => ({key: `${c.bookingItemId}|${c.segmentId}`, bookingItemId: c.bookingItemId, segmentId: c.segmentId, text: [c.label, c.airport, c.departureAt ? at(c.departureAt) : 'وقت الإقلاع غير معروف'].filter(Boolean).join(' · ')})),
+      conflicts: preview.conflicts.map(k => ({key: k.activityId, text: `${k.title}: ${k.reason}${k.protected ? ' (محمي، لا يتحرك)' : ''}`}))};
+  }
+  const target = preview.recommendedAirportArrivalAt ? ' لتصل ' + at(preview.recommendedAirportArrivalAt) : '';
+  const from = preview.origin ? 'من ' + preview.origin.label + ' ' : '';
+  return {...base,
+    text: `اخرج ${from}الساعة ${at(preview.leaveAt)}${target}.`,
+    options: preview.options.map((o, i) => ({key: `${o.mode}-${i}`, text: `${MODE[o.mode] ?? o.mode} · ${o.durationMinutes} دقيقة · تصل ${at(o.estimatedArrivalAt)}`, retrieved: `حُسب الطريق ${at(o.retrievedAt)} · ${o.source}`})),
+    buffers: preview.buffers.map(b => ({kind: b.kind, minutes: b.minutes, adjustable: b.adjustable, text: `${b.minutes} دقيقة ${BUFFER[b.kind] ?? ''}`, source: b.source === 'policy' ? `سياسة موثقة: ${b.basis}` : `اقتراح يمكنك ضبطه: ${b.basis}`})),
+    conflicts: [], choices: []};
+}
+
+// Changing a suggested buffer asks for a new estimate; a documented policy is never reduced.
+function adjust(choice, preview, kind, delta) {
+  const b = preview.buffers.find(x => x.kind === kind);
+  if (!b?.adjustable) return null;
+  const minutes = Math.max(0, b.minutes + delta);
+  if (kind === 'route') return {...choice, routeBufferMinutes: minutes};
+  if (kind === 'car_return') return {...choice, carReturnBufferMinutes: minutes};
+  if (kind === 'airport' && preview.flight?.departureAt) {
+    return {...choice, requestedAirportArrivalAt: new Date(Date.parse(preview.flight.departureAt) - minutes * 60000).toISOString().replace('.000Z', 'Z')};
+  }
+  return null;
+}
+
+function errorText(e) {
+  if (e?.offline) return 'لا اتصال؛ لم يُرسل الطلب.';
+  if (e?.status === 409) return 'تغيّرت رحلتك أو الحجز منذ فتح الصفحة. أعد فتح خطة العودة.';
+  if (e?.status === 404 && e.code !== 'NOT_FOUND') return 'خطة العودة غير متاحة بعد في هذا الخادم.';
+  if (e?.status === 404) return 'لم نجد الرحلة أو الحجز.';
+  return 'تعذر اقتراح خطة العودة. حاول مرة أخرى.';
+}
+
+module.exports = {SOURCE, MODE, dayLabel, isDepartureDay, when, zonedIso, manualDeparture, request, view, adjust, errorText};
