@@ -61,6 +61,7 @@ test('unlinking reads the association token, also for a booking the review refus
   const r = pa.read(box, `/me/booking-inbox/${auto.id}/association`, 'c'.repeat(64));
   assert.equal(r.reviewToken, 'c'.repeat(64));
   assert.deepEqual(Object.keys(r.item).sort((a, b) => a.localeCompare(b)), ['association', 'id', 'status'], 'only the projection, no booking details or evidence');
+  assertSchema('BookingAssociationRead', r);
   assert.deepEqual(mm.unlinkBody(r), {associationRevision: 1, reviewToken: 'c'.repeat(64), confirm: true});
   assert.equal(mm.receivedView(box, 5, name).items[0].reviewable, false, 'not reviewable, yet unlinkable');
   assert.equal(mm.receivedView(box, 5, name).items[0].unlink, 'افكّ الربط');
