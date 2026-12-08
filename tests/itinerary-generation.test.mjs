@@ -346,3 +346,28 @@ test('a physically valid minute-resolution day is not rejected by the generic st
  assert.equal(draft.trip.days[0].activities.length,1001);
  assert.equal(draft.trip.days[0].activities.at(-1).start,1000);
 });
+
+test('#401 generated draft exposes existing published venue evidence without new provider calls or claiming a verified entrance',async()=>{
+ const store=openStore(':memory:');
+ const source=structuredClone(result),record=source.activities[0];
+ record.identity={activityId:record.id,venueName:record.place,locationStatus:'published_point_review_required',issues:[],venueObservations:[{name:record.place,point:{latitude:40,longitude:-3},pointKind:'published_location_not_verified_entrance',sources:[{url:'https://example.org/event'}]}]};
+ let researchCalls=0;
+ try{
+  const g=createItineraryGeneration({store,clock,researcher:async()=>{researchCalls++;return source},route:async()=>{throw Error('no route until explicit review')}});
+  const d=await g.generate(raw),p=d.preparedPlaces[0];
+  assert.equal(d.preparedPlaces.length,1);
+  assert.equal(p.originalPlace.source,'published_source');
+  assert.equal(p.originalPlace.retention,'request_only');
+  assert.equal(p.originalPlace.reviewRequired,true);
+  assert.deepEqual(p.originalPlace.point,{latitude:40,longitude:-3});
+  assert.equal(p.proposedPlace,null);
+  assert.equal(p.savedPlaceId,null);
+  const template=g.template(requestId);
+  const stop=template.days.find(day=>day.dayId===p.dayId).stops.find(s=>s.id===p.stopId);
+  assert.deepEqual(stop.originalPlace,p.originalPlace);
+  assert.equal(stop.confirmed,false);
+  assert.deepEqual(g.read(requestId).preparedPlaces,d.preparedPlaces);
+  assert.equal(researchCalls,1);
+  assert.equal(store.list().length,0);
+ }finally{store.close()}
+});

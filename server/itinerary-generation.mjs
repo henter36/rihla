@@ -7,6 +7,7 @@ import {discoverFocusedGap,needsFocusedReplacement} from './generation-focused-r
 import {captureReplacementPlaces,replacementRouteList,reviewedConflict} from './generation-replacement-routes.mjs';
 import {ROUTE_REVIEW_LIMITS} from './route-review.mjs';
 import {captureDraftRouteHints,retainDraftRouteHints,replacementContextFromHints} from './generation-route-hints.mjs';
+import {draftOriginalPlaces,attachDraftOriginalPlaces} from './generation-original-places.mjs';
 import {adminAuditProjection} from './generation-admin-audit.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {replacementOptions,completionOptions,retimeReplacement} from './activity-replacement.mjs';
@@ -99,9 +100,10 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    generationAudit.publish({sampleId:d.auditSampleId,createdAt:d.auditCreatedAt,audit:adminAuditProjection(d.preview.trip.id,d.preview.trip.revision,d.expiresAt,a),approved:d.approved,reviewed:d.auditRouteReviewed===true,routeExpiresAt:r?.expiresAt??null});
   }catch{generationAudit.measurementFailed();}
  }
+ const originalPlaces=(d,preview)=>draftOriginalPlaces(preview,d.records.filter(c=>!recommendationGate||recommendationGate.research(c)!=='excluded'));
  const output=d=>{
-  const preview=visiblePreview(d);
-  return {...preview,requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})};
+  const preview=visiblePreview(d),preparedPlaces=d.approved?[]:originalPlaces(d,preview);
+  return {...preview,...(preparedPlaces.length?{preparedPlaces}:{}),requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})};
  };
  // Only alternatives explicitly produced by the research reconciliation
  // stage; never promote the withheld list or a private activity into a card.
@@ -358,7 +360,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   template(id){
    const d=get(id);recheck(d);
    if(d.approved||!d.preview.routeReviewAvailable){throw fail('GENERATION_DRAFT_NOT_REVIEWABLE')}
-   return routeReviews().template(d.preview.trip,proposal(d));
+   return attachDraftOriginalPlaces(routeReviews().template(d.preview.trip,proposal(d)),originalPlaces(d,visiblePreview(d)));
   },
   async review(id,selection){
    const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');
