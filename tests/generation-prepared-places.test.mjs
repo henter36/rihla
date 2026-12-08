@@ -42,7 +42,7 @@ test('a trusted published access point can serve a route preview without a provi
 
 test('changed draft searches only newly introduced or changed stations, including prior zero results',async()=>{
  const preview={trip:{destination:'City'},model:{days:[{id:'d1',startPlace:'Hotel',endPlace:'Hotel',items:[{id:'a',kind:'activity',place:'City Museum'},{id:'b',kind:'activity',place:'Park'}]}]}};
- const calls=[],search=async({query})=>{calls.push(query);return {status:'place_candidates',places:[]}};
+ const calls=[],search=async({query},{onTransportAttempt})=>{onTransportAttempt();calls.push(query);return {status:'place_candidates',places:[]}};
  const first=await prepareGeneratedPlaces(preview,[],{search});
  assert.deepEqual(calls,['Hotel City','City Museum City','Park City']);
  const changed=structuredClone(preview);
@@ -61,8 +61,8 @@ test('changed draft searches only newly introduced or changed stations, includin
 
 test('request-local query journal retains completed and failed requests across discarded preparations',async()=>{
  const preview={trip:{destination:'City'},model:{days:[{id:'d1',startPlace:'Hotel',endPlace:'Hotel',items:[{id:'a',kind:'activity',place:'City Museum'}]}]}};
- const calls=[],reads=new Map(),search=async({query})=>{
-  calls.push(query);
+ const calls=[],reads=new Map(),search=async({query},{onTransportAttempt})=>{
+  onTransportAttempt();calls.push(query);
   if(query==='City Museum City'){
    throw new Error('unknown provider outcome');
   }

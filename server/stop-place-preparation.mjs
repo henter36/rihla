@@ -88,14 +88,23 @@ function searchOutcome(result){
  let status='incomplete';
  if(result.providerFailed===true)status='provider_failed';
  else if(complete)status=rows.length?'found':'no_matches';
- const providerRequests=Number.isSafeInteger(result.providerRequests)&&result.providerRequests>=0?result.providerRequests:1;
- return {status,rows,complete,providerRequests};
+ return {status,rows,complete};
+}
+async function searchWithCount(query,search,options){
+ let dispatched=0;
+ try{
+  const result=await search({query},{...options,includeLocation:true,onTransportAttempt:()=>{dispatched++;}});
+  // An injected adapter can report its own count when it does not use the
+  // transport hook. An uninstrumented adapter cannot establish a count.
+  const reported=result?.providerRequests;
+  return {...searchOutcome(result),providerRequests:dispatched|| (Number.isSafeInteger(reported)&&reported>=0?reported:0)};
+ }catch{
+  return {status:'provider_failed',rows:[],complete:false,providerRequests:dispatched};
+ }
 }
 async function readCandidates(query,reads,search,options){
  if(!query)return {status:'not_requested',rows:[],complete:false};
- if(!reads.has(query)){
-  reads.set(query,Promise.resolve().then(()=>search({query},{...options,includeLocation:true})).then(searchOutcome).catch(e=>({status:'provider_failed',rows:[],complete:false,providerRequests:search===searchPlaces&&['NOT_CONFIGURED','BAD_INPUT'].includes(e?.code)?0:1})));
- }
+ if(!reads.has(query))reads.set(query,Promise.resolve().then(()=>searchWithCount(query,search,options)));
  return reads.get(query);
 }
 export async function prepareStopPlaces({stations=[],saved=[],evidence=[],destination=null}={}, {search=searchPlaces,env=process.env,fetcher=fetch,reads=new Map()}={}){
@@ -110,7 +119,7 @@ export async function prepareStopPlaces({stations=[],saved=[],evidence=[],destin
   const query=queryFor(label,station.locality??destination,source);
   const started=!!query&&!reads.has(query);
   const result=await readCandidates(query,reads,search,{env,fetcher});
-  if(started)providerRequests+=result.providerRequests??1;
+  if(started)providerRequests+=result.providerRequests??0;
   out.push({...base,...proposal(result.rows,source,result.complete),searchOutcome:result.status});
  }
  return {stations:out,providerRequests};
