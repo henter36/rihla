@@ -1,6 +1,7 @@
 // The owner confirms the displayed facts; this is not provider verification.
 // No mutation of itinerary or supplier, and no automatic acceptance.
 import {createHash} from 'node:crypto';
+import {proposeBookingAssociation} from './booking-association.mjs';
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
 const text=(x,n)=>typeof x==='string'&&x.trim().length>0&&x.length<=n&&!/[<>\x00-\x1f\x7f]/.test(x);
@@ -24,6 +25,16 @@ function fits(e,trip){
  const first=trip.days?.[0]?.date,last=trip.days?.at(-1)?.date;
  if(!date(first)||!date(last)||last<first){return false}
  return e.kind==='lodging'?first<last&&e.startDate<last&&e.endDate>first:e.startDate>=first&&e.startDate<=last&&(e.endDate===null||e.endDate<=last);
+}
+// A return flight may land after the holiday ends. Reuse the same
+// departure-evidence check as the tentative proposal; never treat arrival
+// time or an unverified airport as proof of a departure within the trip.
+function fitsReviewedBooking(item,trip,placeBody){
+ if(fits(item.extracted,trip))return true;
+ if(item.extracted.kind!=='flight'||placeBody===null)return false;
+ const placeEvidence=JSON.parse(placeBody);
+ const proposal=proposeBookingAssociation(item,{trips:[trip],placeEvidence});
+ return proposal.candidates.some(c=>c.tripId===trip.id&&c.reason==='flight_departure');
 }
 function read(db,ownerId,id){
  if(!text(id,128)){throw fail('BOOKING_REVIEW_INPUT_INVALID',400)}
@@ -77,7 +88,7 @@ export function bookingReviewAccess(db,ownerId,{clock=Date.now}={}){
     if(token(row)!==input.reviewToken||!eligible(item)){throw fail('BOOKING_REVIEW_STALE',409)}
     if(row.trip_id!==null&&row.trip_id!==input.tripId){throw fail('BOOKING_REVIEW_TRIP_CONFLICT',409)}
     const trip=tripRow(db,ownerId,input.tripId);
-    if(trip.revision!==input.baseRevision||!fits(item.extracted,JSON.parse(trip.body).trip)){throw fail('BOOKING_REVIEW_TRIP_CONFLICT',409)}
+    if(trip.revision!==input.baseRevision||!fitsReviewedBooking(item,JSON.parse(trip.body).trip,row.place_body)){throw fail('BOOKING_REVIEW_TRIP_CONFLICT',409)}
     const now=clock();
     if(!Number.isSafeInteger(now)||now<0||now>8640000000000000){throw fail('BOOKING_REVIEW_CLOCK_INVALID',500)}
     // A tentative association is a separate state, not a confirmed booking.

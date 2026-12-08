@@ -353,7 +353,7 @@ test('#401 generated draft exposes existing published venue evidence without new
  record.identity={activityId:record.id,venueName:record.place,locationStatus:'published_point_review_required',issues:[],venueObservations:[{name:record.place,point:{latitude:40,longitude:-3},pointKind:'published_location_not_verified_entrance',sources:[{url:'https://example.org/event'}]}]};
  let researchCalls=0;
  try{
-  const g=createItineraryGeneration({store,clock,researcher:async()=>{researchCalls++;return source},route:async()=>{throw new Error('no route until explicit review')}});
+  const g=createItineraryGeneration({store,clock,exposePreparedPlaces:true,researcher:async()=>{researchCalls++;return source},route:async()=>{throw new Error('no route until explicit review')}});
   const d=await g.generate(raw),p=d.preparedPlaces[0];
   assert.equal(d.preparedPlaces.length,1);
   assert.equal(p.originalPlace.source,'published_source');
@@ -402,5 +402,45 @@ test('#401 internal prepared route preview does not call routing for incomplete 
   assert.ok(review.missing.length>0);
   assert.equal(routes,0);
   assert.equal(store.list().length,0);
+ }finally{store.close()}
+});
+
+test('#401 slow place preparation cannot block another generation or overwrite an accepted edit',async()=>{
+ const store=openOwnedStore(':memory:',{ownerId:'owner_A',clock}),queries=[];
+ const secondId='22222222-2222-4222-8222-222222222222';
+ let release,started;
+ const pending=new Promise(resolve=>{release=resolve}),entered=new Promise(resolve=>{started=resolve});
+ const g=createItineraryGeneration({store,clock,durableDrafts:true,researcher:async()=>result,preparePlaceSearch:async({query})=>{
+  queries.push(query);
+  if(queries.length===1){started();await pending}
+  return {status:'place_candidates',places:[]};
+ }});
+ let first;
+ try{
+  first=g.generate(raw);
+  await entered;
+  const second=await g.generate({...raw,requestId:secondId});
+  assert.equal(second.requestId,secondId);
+  const edit=g.editPreview(requestId,{kind:'remove',baseRevision:1,activityId:'b'});
+  const edited=g.editAccept(requestId,{editId:edit.editId,baseRevision:1});
+  assert.equal(edited.trip.revision,2);
+  release();
+  const latest=await first;
+  assert.equal(latest.trip.revision,2);
+  assert.ok(!latest.trip.days.flatMap(d=>d.activities).some(a=>a.id==='b'));
+  assert.equal(g.read(requestId).trip.revision,2);
+  const count=queries.length;
+  await g.refreshPreparedPlaces(requestId);
+  assert.equal(queries.length,count);
+ }finally{release();if(first){await first.catch(()=>{})}store.close()}
+});
+test('#401 internal output opt-out omits prepared place fields without changing default contract',async()=>{
+ const store=openStore(':memory:');
+ const source=structuredClone(result),record=source.activities[0];
+ record.identity={activityId:record.id,venueName:record.place,locationStatus:'published_point_review_required',issues:[],venueObservations:[{name:record.place,point:{latitude:40,longitude:-3},pointKind:'published_location_not_verified_entrance',sources:[{url:'https://example.org/event'}]}]};
+ try{
+  const g=createItineraryGeneration({store,clock,exposePreparedPlaces:false,researcher:async()=>source});
+  assert.equal((await g.generate(raw)).preparedPlaces,undefined);
+  assert.ok(g.template(requestId).days.flatMap(d=>d.stops).every(s=>s.originalPlace===undefined));
  }finally{store.close()}
 });

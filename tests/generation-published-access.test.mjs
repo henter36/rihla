@@ -22,7 +22,7 @@ test('registered inspected named entrance without street address is reused and n
 });
 test('centroid, conflicting gate, missing provenance, closure and wrong station cannot serve automatic routing',()=>{
  for(const c of [
-  {...record,fields:[field('placeAccess','public_access_reported')]},
+  {...record,identity:{venueObservations:[{name:'Park',point,pointKind:'published_location_not_verified_entrance',sources:[{url}]}]},fields:[field('placeAccess','public_access_reported')]},
   {...record,fields:[...record.fields,field('reportedAccessCoordinates',{name:'South gate',...point})]},
   {...record,fields:[...record.fields,field('reportedClosureRange',{from:date,to:date})]},
   {...record,fields:[...record.fields,field('placeAccess','restricted_access_reported')]},
