@@ -371,3 +371,21 @@ test('#401 generated draft exposes existing published venue evidence without new
   assert.equal(store.list().length,0);
  }finally{store.close()}
 });
+
+test('#401 optional generation preparation searches once per query, exposes uncertain proposals and never searches on read',async()=>{
+ const store=openStore(':memory:'),queries=[];
+ try{
+  const g=createItineraryGeneration({store,clock,researcher:async()=>result,preparePlaceSearch:async({query})=>{queries.push(query);return {status:'place_candidates',places:[{placeId:'synthetic-'+queries.length,name:query,address:'Synthetic address'}]}}});
+  const d=await g.generate(raw);
+  assert.ok(queries.length>0);
+  assert.equal(new Set(queries).size,queries.length);
+  assert.ok(d.preparedPlaces.some(p=>p.proposedPlace?.match==='uncertain'));
+  assert.ok(d.preparedPlaces.every(p=>p.savedPlaceId===null));
+  const count=queries.length,template=g.template(requestId);
+  assert.ok(template.days.some(day=>day.stops.some(s=>s.proposedPlace?.match==='uncertain'&&s.confirmed===false)));
+  assert.deepEqual(g.read(requestId).preparedPlaces,d.preparedPlaces);
+  assert.deepEqual((await g.generate(raw)).preparedPlaces,d.preparedPlaces);
+  assert.equal(queries.length,count);
+  assert.equal(store.list().length,0);
+ }finally{store.close()}
+});

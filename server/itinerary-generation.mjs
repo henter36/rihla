@@ -8,6 +8,7 @@ import {captureReplacementPlaces,replacementRouteList,reviewedConflict} from './
 import {ROUTE_REVIEW_LIMITS} from './route-review.mjs';
 import {captureDraftRouteHints,retainDraftRouteHints,replacementContextFromHints} from './generation-route-hints.mjs';
 import {draftOriginalPlaces,attachDraftOriginalPlaces} from './generation-original-places.mjs';
+import {prepareGeneratedPlaces,currentPreparedPlaces} from './generation-prepared-places.mjs';
 import {adminAuditProjection} from './generation-admin-audit.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {replacementOptions,completionOptions,retimeReplacement} from './activity-replacement.mjs';
@@ -42,7 +43,7 @@ function chooseOfferedReplacement(candidates,start,records,preferences,target){
  return null;
 }
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch}={}){
  if(fencedRecovery&&(!durableDrafts||researcher||journeyRunner!==runJourney)){throw fail('GENERATION_RECOVERY_DISABLED',503)}
  const drafts=new Map();let busy=false,reviews,activeRequestId=null;
  // Construct the review service only when reviewing a generated itinerary.
@@ -101,8 +102,9 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   }catch{generationAudit.measurementFailed();}
  }
  const originalPlaces=(d,preview)=>draftOriginalPlaces(preview,d.records.filter(c=>!recommendationGate||recommendationGate.research(c)!=='excluded'));
+ const preparedFor=(d,preview)=>currentPreparedPlaces(preview,originalPlaces(d,preview),d.preparedPlaces);
  const output=d=>{
-  const preview=visiblePreview(d),preparedPlaces=d.approved?[]:originalPlaces(d,preview);
+  const preview=visiblePreview(d),preparedPlaces=d.approved?[]:preparedFor(d,preview);
   return {...preview,...(preparedPlaces.length?{preparedPlaces}:{}),requestId:d.requestId,expiresAt:new Date(d.expiresAt).toISOString(),researchBudget:JOURNEY_BUDGET,...(d.approved?{status:'itinerary_saved',savedTripId:d.preview.trip.id,canApprove:false}: {})};
  };
  // Only alternatives explicitly produced by the research reconciliation
@@ -218,6 +220,13 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(executionToken!==null&&!completed){throw fail('GENERATION_PROGRESS_INVALID')}
    const d=completed??buildDraft(input,normalized,rawResult);
    if(!completed)persistDraft(d);
+   // Explicit trusted opt-in only, after terminal draft persistence. No
+   // lookup on replay/recovery; transient provider results remain in memory.
+   if(typeof preparePlaceSearch==='function'&&recovered===undefined&&d.preview.routeReviewAvailable){
+    const preview=visiblePreview(d);
+    const result=await prepareGeneratedPlaces(preview,originalPlaces(d,preview),{search:preparePlaceSearch,env,fetcher});
+    d.preparedPlaces=result.stations;
+   }
    drafts.set(input.requestId,d);publishAudit(d);return output(d);
   }catch(e){
    finishFailedExecution(input.requestId,executionToken);
@@ -353,6 +362,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    }
    d.preview=next;
    d.routeHints=retainDraftRouteHints(d.routeHints,d.preview,clock());
+   if(d.preparedPlaces)d.preparedPlaces=preparedFor(d,d.preview);
    d.pendingEdit=null;d.pendingRepair=null;d.routeAudit=null;
    d.replacementPlaces=replacementContextFromHints(d.routeHints,d.preview);d.replacementChecks=null;d.auditRouteReviewed=false;publishAudit(d);
    return output(d);
@@ -360,7 +370,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   template(id){
    const d=get(id);recheck(d);
    if(d.approved||!d.preview.routeReviewAvailable){throw fail('GENERATION_DRAFT_NOT_REVIEWABLE')}
-   return attachDraftOriginalPlaces(routeReviews().template(d.preview.trip,proposal(d)),originalPlaces(d,visiblePreview(d)));
+   return attachDraftOriginalPlaces(routeReviews().template(d.preview.trip,proposal(d)),preparedFor(d,visiblePreview(d)));
   },
   async review(id,selection){
    const d=get(id);recheck(d);if(d.approved||!d.preview.routeReviewAvailable)throw fail('GENERATION_DRAFT_NOT_REVIEWABLE');

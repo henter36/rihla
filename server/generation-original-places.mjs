@@ -32,6 +32,6 @@ export function attachDraftOriginalPlaces(template,prepared){
  const index=new Map(prepared.map(p=>[JSON.stringify([p.dayId,p.stopId,p.label]),p]));
  return {...template,days:template.days.map(day=>({...day,stops:day.stops.map(stop=>{
   const source=index.get(JSON.stringify([day.dayId,stop.id,stop.label]));
-  return source&&!stop.savedPlaceId&&!stop.requiredPlaceId?{...stop,originalPlace:source.originalPlace}:stop;
+  return source&&!stop.savedPlaceId&&!stop.requiredPlaceId?{...stop,originalPlace:source.originalPlace,proposedPlace:source.proposedPlace,alternatives:source.alternatives}:stop;
  })}))};
 }
