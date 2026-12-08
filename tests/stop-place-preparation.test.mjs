@@ -214,7 +214,9 @@ test('prepared source-language requests are distinct in the request-local journa
  assert.deepEqual(calls[3],{...calls[2],pageToken:'next'});
  assert.equal(result.providerRequests,4);
  assert.ok(result.stations.every(s=>s.proposedPlace.match==='matched'));
+ const callsBeforeRepeat=calls.length;
  assert.equal((await prepareStopPlaces(input,{env,fetcher,reads,registry:multilingualRegistry})).providerRequests,0);
+ assert.equal(calls.length,callsBeforeRepeat);
  await searchPlaces({query:'Museum Madrid'},{env,fetcher,languageCode:'ca'});
  assert.equal(calls.at(-1).languageCode,'ar');
 });
@@ -233,4 +235,17 @@ test('a failing optional transport observer does not suppress the actual request
  assert.equal(result.providerRequests,1);
  assert.equal(result.complete,true);
  assert.equal(result.providerFailed,false);
+});
+
+test('successful wrapped paginated search reports the actual count separately from observer',async()=>{
+ const env={GOOGLE_MAPS_API_KEY:'synthetic'},calls=[];
+ const fetcher=async(_url,opts)=>{
+  const page=JSON.parse(opts.body);calls.push(page);
+  const place={id:page.pageToken?'near':'far',displayName:{text:'Museum'},location:{latitude:page.pageToken?40:41,longitude:2}};
+  return {ok:true,json:async()=>({places:[place],...(page.pageToken?{}:{nextPageToken:'next'})})};
+ };
+ const result=await searchPlaces({query:'Museum Madrid'},{env,fetcher,includeLocation:true});
+ assert.equal(result.complete,true);
+ assert.equal(result.providerRequests,2);
+ assert.equal(calls.length,2);
 });
