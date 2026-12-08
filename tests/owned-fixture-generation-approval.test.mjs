@@ -7,7 +7,7 @@ const input={requestId:id,destination:'Synthetic City',startDate:date,endDate:da
 test('synthetic owned job can review places and routes and save the same draft without network',async t=>{
  let calls=0;
  const fixture=createOwnedSessionFixture({planningClock:()=>now,sessionClock:()=>now,privacyClock:()=>now,syntheticMaps:true,generationResearcher:async()=>{calls++;return {activities:[],preview:{trip:{days:[]}}}},generationSchedule:{intervalMs:100,setTimer:()=>1,clearTimer:()=>{}}});
- t.after(async()=>{if(fixture.server.listening)await new Promise(r=>fixture.server.close(r));await fixture.cleanup()});
+ t.after(async()=>{if(fixture.server.listening){await new Promise(r=>fixture.server.close(r))}await fixture.cleanup()});
  fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');await fixture.runGenerationSchedule();
  const [a,b]=fixture.accounts,base='http://127.0.0.1:'+fixture.server.address().port,root='/itineraries/'+id;
  async function req(account,path,data,status=200){
@@ -26,8 +26,8 @@ test('synthetic owned job can review places and routes and save the same draft w
  for(const day of selection.days){
   for(const stop of day.stops){
    const result=await req(a,'/places/preview',{query:stop.label});
-   assert.equal(result.places[0].id,stop.label);
-   stop.placeId=result.places[0].id;stop.confirmed=true;
+   assert.equal(result.places[0].placeId,stop.label);
+   stop.placeId=result.places[0].placeId;stop.confirmed=true;
   }
  }
  const review=await req(a,root+'/route-review',selection);

@@ -67,8 +67,19 @@ function configuredGenerationSchedule(config,accounts,sessions,clock,researcher,
  });
  return startGenerationQueueSchedule({...config,dispatches});
 }
-export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null,generationSchedule=null,generationRecovery=null,syntheticMaps=false}={}){
+function fixtureProviderConfig(syntheticMaps){
  if(typeof syntheticMaps!=='boolean')throw new Error('FIXTURE_MAP_MODE_INVALID');
+ if(syntheticMaps)return {env:Object.freeze({GOOGLE_MAPS_API_KEY:'synthetic-not-a-provider-key'}),fetcher:fixtureFetch};
+ return {env:Object.freeze({}),fetcher:async()=>{throw new Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}};
+}
+function fixtureRouteAllowed(req,path,raw,syntheticMaps){
+ if(/^\/(?:trips|itineraries)(?:\/|$)/.test(path))return true;
+ if(path==='/me/preferences'&&['GET','PUT'].includes(req.method))return true;
+ if(path==='/me/trips'&&req.method==='GET')return true;
+ return syntheticMaps&&req.method==='POST'&&['/places/preview','/routes/preview'].includes(raw);
+}
+export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null,generationSchedule=null,generationRecovery=null,syntheticMaps=false}={}){
+ const providerConfig=fixtureProviderConfig(syntheticMaps);
  validateFixtureRecovery(generationRecovery,generationSchedule,generationResearcher);
  if(generationSchedule!==null&&generationRecovery===null&&typeof generationResearcher!=='function'){throw new Error('FIXTURE_GENERATION_RESEARCHER_REQUIRED')}
  const root=mkdtempSync(join(tmpdir(),'rihla-owned-session-')),accounts=new Map();
@@ -98,9 +109,8 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     // An internal credential is distinct from every user session.
     const internalToken=randomBytes(32).toString('hex');
     const scope=createSessionScope({resolve:sessions.resolve,ownerId:id});
-    const inner=createServer({store:scope.guardStore(store),requestAuthorized:scope.authorized,durableGenerationDrafts:generationSchedule!==null,token:internalToken,env:Object.freeze(syntheticMaps?{GOOGLE_MAPS_API_KEY:'synthetic-not-a-provider-key'}:{}),planningClock,
-     ...(generationResearcher?{generationResearcher}:{}),
-     fetcher:syntheticMaps?fixtureFetch:async()=>{throw Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
+    const inner=createServer({store:scope.guardStore(store),requestAuthorized:scope.authorized,durableGenerationDrafts:generationSchedule!==null,token:internalToken,...providerConfig,planningClock,
+     ...(generationResearcher?{generationResearcher}:{})});
     const listener=inner.listeners('request')[0];
     if(typeof listener!=='function')throw Error('OWNED_SESSION_HANDLER_MISSING');
     const bookingService=configuredBookingService(booking,scope,store,id,privacyClock);
@@ -147,12 +157,9 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
      return account.scope.run(token,()=>handleGenerationJobHttp(req,res,{path,scope:account.scope,store:account.scope.guardStore(account.store),isRunning:account.generationDispatch.isRunning,isRecoveryQueued:account.generationDispatch.isRecoveryQueued}));
     }
     if(bookingRequestPath(path)){return account.scope.run(token,()=>handleBookingRequestHttp(req,res,account.scope,account.bookingService))}
-    const preferences=path==='/me/preferences'&&['GET','PUT'].includes(req.method);
     const privacy=req.method==='GET'&&(path==='/me/privacy'||privacyExportId(path)!==null)||req.method==='POST'&&(path==='/me/privacy/requests'||privacyCancelId(path)!==null);
     if(privacy){return account.scope.run(token,()=>handleFixturePrivacy(req,res,account.scope,account.store))}
-    const travelerSummaries=path==='/me/trips'&&req.method==='GET';
-    const mapsPreview=syntheticMaps&&req.method==='POST'&&['/places/preview','/routes/preview'].includes(raw);
-    if(!preferences&&!travelerSummaries&&!mapsPreview&&!/^\/(?:trips|itineraries)(?:\/|$)/.test(path)){return reply(res,404,'NOT_FOUND')}
+    if(!fixtureRouteAllowed(req,path,raw,syntheticMaps)){return reply(res,404,'NOT_FOUND')}
     // Route only by authenticated session. No client-supplied owner ID
     // is used. The downstream legacy adapter sees its private credential.
     req.headers.authorization='Bearer '+account.internalToken;
