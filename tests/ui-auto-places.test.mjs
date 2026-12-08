@@ -30,21 +30,43 @@ test('Rihla prepares every place: one search per label, no tap, ready for review
 
 test('an accepted deletion asks nothing again: known places are reused without a new search', async () => {
   const first = searching();
-  const p = await ap.prepare({template, selection: em.routeSelection(template), chosen: {}}, 'إسطنبول', first.search);
+  const p = await ap.prepare({template, selection: em.routeSelection(template), chosen: {}}, 'إسطنبول', first.search, null, 'req-1|إسطنبول');
   const fewer = structuredClone(template);
   fewer.days[0].stops.splice(1, 1); fewer.days[0].legs = [{transitionId: 'y', from: '$start', to: '$end', departure: 540, deadline: 700, mode: 'walk'}];
   const again = searching();
-  const q = await ap.prepare({template: fewer, selection: em.routeSelection(fewer), chosen: {}}, 'إسطنبول', again.search, p.known);
+  const q = await ap.prepare({template: fewer, selection: em.routeSelection(fewer), chosen: {}}, 'إسطنبول', again.search, p.known, 'req-1|إسطنبول');
   assert.deepEqual(again.queries, [], 'no search and no question after the edit');
   assert.equal(em.routeView(fewer, q.route.selection, q.route.chosen).ready, true);
 });
 
-test('a place the traveler changed wins over the first result next time', async () => {
-  const p = await ap.prepare({template, selection: em.routeSelection(template), chosen: {}}, 'إسطنبول', searching().search);
-  const changed = {...p.route.chosen, '0:1': {label: 'آيا صوفيا', placeId: 'mine', name: 'اختياري', address: null}};
+test('a place the traveler changed for a stop wins for that stop; the label then has two places and is not guessed', async () => {
+  const p = await ap.prepare({template, selection: em.routeSelection(template), chosen: {}}, 'إسطنبول', searching().search, null, 'req-1|إسطنبول');
+  const sel = em.changedStop(p.route.selection, 0, 0, 'mine', true);
+  const changed = {...p.route, selection: sel, chosen: {...p.route.chosen, '0:0': {label: 'فندق البوسفور', placeId: 'mine', name: 'فندقي', address: 'شارع ١'}}};
   const known = ap.remember(p.known, changed);
-  const q = await ap.prepare({template, selection: em.routeSelection(template), chosen: {}}, 'إسطنبول', searching().search, known);
-  assert.equal(q.route.selection.days[0].stops[1].placeId, 'mine');
+  const again = searching();
+  const q = await ap.prepare({template, selection: em.routeSelection(template), chosen: {}}, 'إسطنبول', again.search, known, 'req-1|إسطنبول');
+  assert.equal(q.route.selection.days[0].stops[0].placeId, 'mine', 'the stop keeps the traveler\'s own place');
+  assert.notEqual(q.route.selection.days[0].stops[2].placeId, 'mine');
+  assert.deepEqual(again.queries, [], 'nothing searched again');
+  const extra = structuredClone(template);
+  extra.days[1].stops.push({id: 'a9', label: 'فندق البوسفور'});
+  const r = await ap.prepare({template: extra, selection: em.routeSelection(extra), chosen: {}}, 'إسطنبول', searching().search, known, 'req-1|إسطنبول');
+  assert.deepEqual(r.ambiguous, ['فندق البوسفور'], 'two places for one name: the new stop is left for the traveler');
+  assert.equal(r.route.selection.days[1].stops[3].confirmed, false);
+  assert.ok(ap.placesView(changed).some(x => x.conflict), 'the review marks the name with two places');
+});
+
+test('memory belongs to one draft and destination: same name in another city or a new request is searched again', async () => {
+  const p = await ap.prepare({template, selection: em.routeSelection(template), chosen: {}}, 'إسطنبول', searching().search, null, 'req-1|إسطنبول');
+  const other = searching();
+  const q = await ap.prepare({template, selection: em.routeSelection(template), chosen: {}}, 'أنقرة', other.search, p.known, 'req-1|أنقرة');
+  assert.equal(other.queries.length, 3, 'another destination: nothing reused');
+  assert.ok(other.queries.every(x => x.endsWith('— أنقرة')));
+  const fresh = searching();
+  await ap.prepare({template, selection: em.routeSelection(template), chosen: {}}, 'إسطنبول', fresh.search, q.known, 'req-2|إسطنبول');
+  assert.equal(fresh.queries.length, 3, 'a new request starts empty');
+  assert.equal(ap.emptyKnown().stops.size, 0);
 });
 
 test('no result or a failed search is named, the rest stays prepared; no guess is invented', async () => {
@@ -66,6 +88,8 @@ test('both flows prepare places and review without a tap; nothing is saved befor
   const nt = read('mobile/ui/screens/NewTripFlow.js'), ef = read('mobile/ui/screens/EditFlow.js');
   assert.match(nt, /ap\.prepare\(/);
   assert.match(nt, /return reviewed\(p\.route\.selection,p\.route\.template\)/);
+  assert.match(nt, /known\.current,`\$\{attempt\}\|\$\{locality\}`/, 'memory scoped to the request and destination');
+  assert.match(nt, /title="ابدأ من جديد" disabled=\{busy\} onPress=\{\(\)=>\{known\.current=ap\.emptyKnown\(\)/);
   assert.match(nt, /title="غيّر مكانًا"/);
   assert.match(nt, /disabled=\{busy\|\|!accepted\} onPress=\{approve\}/, 'saving stays an explicit tap');
   assert.match(ef, /return reviewed\(pid,p\.route\.selection,p\.route\.template\)/);

@@ -22,9 +22,12 @@ function switched(result, selection, tried) {
 }
 
 // review(selection) → server result. A blocked result may come back or be thrown with .body.
+// compareBlockedMode asks the server (route-review.mjs) to compare the other mode for the
+// blocked leg; without it there is no comparison to act on. exhausted: the switch limit was
+// reached while a fitting switch was still offered — said as such, not as «no solution».
 async function reviewFitting(review, selection, max = 8) {
   const tried = new Set(), changes = [];
-  let current = selection;
+  let current = {...selection, compareBlockedMode: true};
   for (;;) {
     let result;
     try { result = await review(current); }
@@ -32,8 +35,9 @@ async function reviewFitting(review, selection, max = 8) {
       if (!blocked(e?.body)) throw e;
       result = e.body;
     }
-    const next = blocked(result) && tried.size < max ? switched(result, current, tried) : null;
-    if (!next) return {result, selection: current, changes};
+    const next = blocked(result) ? switched(result, current, tried) : null;
+    const exhausted = !!next && tried.size >= max;
+    if (!next || exhausted) return {result, selection: current, changes, exhausted};
     tried.add(next.key); changes.push(next.change); current = next.selection;
   }
 }
@@ -46,4 +50,6 @@ function changeText(change, template) {
   return `اخترنا ${NAME[change.to]} بدل ${NAME[change.from]}${where} لأن ${NAME[change.from]} لا يصل في الوقت.`;
 }
 
-module.exports = {reviewFitting, changeText, switched};
+const EXHAUSTED = n => `بدّلنا وسيلة ${n} انتقالات وما زال انتقال آخر يحتاج تبديلًا؛ راجعه من «عدّل الأماكن أو الوسائل».`;
+
+module.exports = {reviewFitting, changeText, switched, EXHAUSTED};

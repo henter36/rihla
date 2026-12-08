@@ -116,7 +116,7 @@ function FoundPlaces({list,onChange}){
  return <Card style={s.gap}>
   <Txt weight="bold" accessibilityRole="header" aria-level={2}>الأماكن</Txt>
   <Txt style={s.caption}>{ap.TEXT.review}</Txt>
-  {list.map(p=><View key={p.label+p.name} style={s.gap}><Txt weight="semibold">{p.label}</Txt><Txt>{p.name}</Txt>{p.address&&<Txt style={s.caption}>{p.address}</Txt>}</View>)}
+  {list.map(p=><View key={p.label+p.name} style={s.gap}><Txt weight="semibold">{p.label}</Txt><Txt>{p.name}</Txt>{p.address&&<Txt style={s.caption}>{p.address}</Txt>}{p.conflict&&<Txt style={{color:c.warnFg,fontSize:size.sm}}>{ap.TEXT.conflict}</Txt>}</View>)}
   <Button variant="outline" title="غيّر مكانًا" onPress={onChange}/>
  </Card>;
 }
@@ -175,8 +175,8 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
  // Saved places are kept; any stop without one is found by Rihla, then the transitions are
  // reviewed at once. Only a place the search could not find is left to choose by hand.
  // A leg that does not fit is switched to the mode the server found fitting, then reviewed again.
- const reviewed=(pid,sel,t)=>am.reviewFitting(x=>api.review(pid,x),sel).then(({result,selection,changes})=>{
-  setModeNotes(changes.map(c=>am.changeText(c,t)));
+ const reviewed=(pid,sel,t)=>am.reviewFitting(x=>api.review(pid,x),sel).then(({result,selection,changes,exhausted})=>{
+  setModeNotes([...changes.map(c=>am.changeText(c,t)),...(exhausted?[am.EXHAUSTED(changes.length)]:[])]);
   const view=em.reviewView(result,t,model);
   setRoute(r=>r&&em.dropObsolete({...r,selection},view.obsolete??[]));setReview(view);setStep('review');
  });

@@ -58,3 +58,41 @@ test('both flows review through the fitting step and show what changed; saving s
   }
   assert.match(nt, /disabled=\{busy\|\|!accepted\} onPress=\{approve\}/);
 });
+
+test('against the real route review: the comparison is requested, the late walk is switched to transit, and the review is ready', async () => {
+  const {createRouteReviews, routeReviewTemplate} = await import('../server/route-review.mjs');
+  const em = (await import('../mobile/ui/edit-model.cjs')).default;
+  const date = '2027-01-02', now = Date.parse('2027-01-02T07:00:00Z');
+  const trip = {id: 'trip', revision: 1, days: [{id: 'd1', date, zone: 'Europe/Madrid', start: 540, end: 780, startPlace: 'Base', endPlace: 'Museum', mode: 'walk',
+    activities: [{id: 'a', title: 'Park', place: 'Park', start: 570, duration: 30}, {id: 'b', title: 'Museum', place: 'Museum', start: 660, duration: 30, fixed: true}]}], routes: []};
+  const proposal = {baseRevision: 1, next: trip, issues: [], affected: ['d1']};
+  const template = routeReviewTemplate(trip, proposal);
+  let selection = em.routeSelection(template);
+  selection.days[0].stops.forEach((st, i) => { selection = em.changedStop(selection, 0, i, st.label, true); });
+  const calls = [];
+  const service = createRouteReviews({clock: () => now, route: async input => {
+    calls.push(input.mode);
+    if (input.mode === 'walk') return {status: 'provider_response', source: 'Google Maps', durationMinutes: 50};
+    const depart = Date.parse(input.departureTime);
+    return {status: 'provider_response', source: 'Google Maps', durationMinutes: 15, legs: [{steps: [{travelMode: 'TRANSIT', transitDetails: {stopDetails: {departureStop: {name: 'A'}, arrivalStop: {name: 'B'}, departureTime: new Date(depart + 60000).toISOString(), arrivalTime: new Date(depart + 900000).toISOString()}, transitLine: {nameShort: 'T1'}}}]}]};
+  }});
+  const r = await am.reviewFitting(s => service.review(trip, 'p', proposal, s, {env: {}}), selection);
+  assert.ok(r.changes.length >= 1, 'at least the first late walk was switched');
+  assert.equal(r.changes[0].from, 'walk');
+  assert.equal(r.changes[0].to, 'transit');
+  assert.equal(r.result.canApprove, true, JSON.stringify(r.result.issues ?? []));
+  assert.ok(r.result.reviewId, 'a real review reference, approval still explicit');
+  assert.equal(r.exhausted, false);
+  assert.ok(calls.includes('transit'), 'the comparison was asked for');
+  assert.equal(trip.days[0].activities[0].start, 570, 'nothing in the trip changed');
+});
+
+test('the limit is said as such, not as «no solution»', async () => {
+  const sel = {fingerprint: 'f', days: [{dayId: 'd1', stops: [], legs: Array.from({length: 10}, (_, i) => ({transitionId: 't' + i, mode: 'walk'}))}]};
+  let n = 0;
+  const r = await am.reviewFitting(async s => { const l = s.days[0].legs.find(x => x.mode === 'walk'); n++; return blocked(l.transitionId, 'walk', fits); }, sel, 3);
+  assert.equal(r.changes.length, 3);
+  assert.equal(r.exhausted, true);
+  assert.equal(n, 4);
+  assert.match(am.EXHAUSTED(3), /بدّلنا وسيلة 3 انتقالات/);
+});
