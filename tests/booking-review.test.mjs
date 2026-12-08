@@ -259,3 +259,26 @@ test('return booking association reads only retained airport evidence on owner t
  assert.equal(approved.extracted.flightSegments[0].departureLocalDate,'2027-01-18');
  assert.deepEqual(f.a.get('a'),{...before,revision:3});
 });
+
+test('a new delivery may enrich an unchanged pending duplicate once without replacing its identity',t=>{
+ const f=setup(t),alias=f.a.issueBookingMailAlias(null,domain);
+ const markup={...hotel,reservationFor:{...hotel.reservationFor,address:{addressLocality:'Madrid',addressCountry:'ES'},geo:{latitude:40,longitude:-3}}};
+ const html='<script type="application/ld+json">'+JSON.stringify(markup)+'</script>';
+ const envelope={recipient:alias.address,deliveryId:'before-rights',channel:'forward',issuerKey:'synthetic',html};
+ const opts={domain,key:Buffer.alloc(32,8),clock:()=>now,prepareAssociations:true};
+ ingestBookingMail(f.db,envelope,opts);
+ const item=f.a.listBookingInboxItems()[0],old=f.a.readBookingReview(item.id);
+ assert.equal(old.item.placeEvidence,undefined);
+ const allowed={...opts,canRetainPlaceEvidence:()=>true};
+ assert.deepEqual(ingestBookingMail(f.db,{...envelope,deliveryId:'after-rights'},allowed),{added:0,duplicate:true});
+ const enriched=f.a.readBookingReview(item.id);
+ assert.notEqual(enriched.reviewToken,old.reviewToken);
+ assert.equal(enriched.item.placeEvidence[0].sourceRef,item.sourceRef);
+ assert.deepEqual(enriched.item.placeEvidence[0].point,{latitude:40,longitude:-3});
+ assert.equal(f.a.listBookingInboxItems().length,1);
+ assert.throws(()=>f.a.confirmBookingReview(confirm(old)),{code:'BOOKING_REVIEW_STALE'});
+ const changed=html.replace('"latitude":40','"latitude":41');
+ ingestBookingMail(f.db,{...envelope,deliveryId:'different-point',html:changed},allowed);
+ assert.deepEqual(f.a.readBookingReview(item.id),enriched);
+ assert.deepEqual(f.b.listBookingInboxItems(),[]);
+});
