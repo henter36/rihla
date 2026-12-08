@@ -1,0 +1,22 @@
+{
+  "item": {
+    "id": "synthetic-booking",
+    "status": "pending_link",
+    "association": {
+      "state": "auto_linked_needs_review",
+      "candidates": [
+        {
+          "tripId": "synthetic-trip",
+          "baseRevision": 1,
+          "reason": "lodging_overlap"
+        }
+      ],
+      "issues": [
+        "reported_cancelled"
+      ],
+      "reviewRequired": true,
+      "associationRevision": 1
+    }
+  },
+  "reviewToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}
