@@ -69,9 +69,9 @@ function strongMatch(candidate,evidence){
 function view(row,match){
  return {placeId:row.placeId,name:row.name,address:row.address,match,source:'provider_candidate'};
 }
-function proposal(rows,evidence){
+function proposal(rows,evidence,complete){
  const exact=rows.filter(row=>strongMatch(row,evidence));
- const unique=exact.length===1,best=unique?exact[0]:rows[0]??null;
+ const unique=complete&&exact.length===1,best=exact.length===1?exact[0]:rows[0]??null;
  const match=unique?'matched':'uncertain';
  return {proposedPlace:best?view(best,match):null,alternatives:rows.filter(row=>row.placeId!==best?.placeId).map(row=>view(row,'uncertain'))};
 }
@@ -79,10 +79,16 @@ function originalView(evidence){
  if(!evidence)return null;
  return {role:evidence.role??'activity',source:evidence.source,sourceRef:evidence.sourceRef??null,retention:evidence.retention??'request_only',name:evidence.name??null,iataCode:evidence.iataCode??null,address:evidence.address??null,point:coordinates(evidence.point),reviewRequired:true};
 }
+function searchOutcome(result){
+ if(result?.status!=='place_candidates'||!Array.isArray(result.places))return {status:'provider_failed',rows:[],complete:false};
+ const rows=candidates(result),complete=result.complete===true&&rows.length===result.places.length;
+ const status=complete?(rows.length?'found':'no_matches'):'incomplete';
+ return {status,rows,complete};
+}
 async function readCandidates(query,reads,search,options){
- if(!query)return [];
+ if(!query)return {status:'not_requested',rows:[],complete:false};
  if(!reads.has(query)){
-  reads.set(query,Promise.resolve().then(()=>search({query},{...options,includeLocation:true})).then(candidates).catch(()=>[]));
+  reads.set(query,Promise.resolve().then(()=>search({query},{...options,includeLocation:true})).then(searchOutcome).catch(()=>({status:'provider_failed',rows:[],complete:false})));
  }
  return reads.get(query);
 }
@@ -93,9 +99,9 @@ export async function prepareStopPlaces({stations=[],saved=[],evidence=[],destin
   const prior=savedIndex.get(key)??[],savedId=uniqueSaved(prior);
   const source=original(sourceIndex.get(key)??[]),originalPlace=originalView(source);
   const base={dayId,stopId,label,originalPlace,savedPlaceId:savedId};
-  if(savedId){out.push({...base,proposedPlace:null,alternatives:[]});continue}
-  const rows=await readCandidates(queryFor(label,station.locality??destination,source),reads,search,{env,fetcher});
-  out.push({...base,...proposal(rows,source)});
+  if(savedId){out.push({...base,proposedPlace:null,alternatives:[],searchOutcome:'saved'});continue}
+  const result=await readCandidates(queryFor(label,station.locality??destination,source),reads,search,{env,fetcher});
+  out.push({...base,...proposal(result.rows,source,result.complete),searchOutcome:result.status});
  }
  return {stations:out,providerRequests:reads.size-before};
 }
