@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import { discover } from './providers.mjs';
 import { evidenceSegments, normalizeActivities, buildPreview, planningInput, verificationQueue } from './research-plan.mjs';
 import { extractLocal } from './research-local.mjs';
-import { iso, minute } from './research-calendar.mjs';
+import { iso, minute, compareIsoDates } from './research-calendar.mjs';
 import { research, assert } from './validate.mjs';
 const clean=s=>typeof s==='string'?s.trim().replace(/\s+/g,' '):'';
 const key=c=>clean(c.name).normalize('NFKC').toLowerCase()+'|'+clean(c.place).normalize('NFKC').toLowerCase();
@@ -49,7 +49,7 @@ export function applyReview(cards,findings){
  const reviewed=[],planningCards=[];
  for(const c of cards){
   const observations=findings.filter(f=>f.activityId===c.id);
-  const dates=[...new Set(observations.map(f=>f.date))].sort();
+  const dates=[...new Set(observations.map(f=>f.date))].sort(compareIsoDates);
   const windows={},closed=[],conflicts=[],unresolved=[];
   const original=c.calendar??{};
   // A compound, season-uncertain identity needs a separate identity review.
@@ -64,7 +64,7 @@ export function applyReview(cards,findings){
    if(states.has('unknown')){unresolved.push(d);continue;}
    if(open.length)windows[d]={start:open[0].start,end:open[0].end};
   }
-  const excludedDates=[...new Set([...(c.calendar?.excludedDates??[]),...closed])].sort();
+  const excludedDates=[...new Set([...(c.calendar?.excludedDates??[]),...closed])].sort(compareIsoDates);
   const eligibleDates=Object.keys(windows).filter(d=>!excludedDates.includes(d)&&!conflicts.includes(d));
   const sourceReview={status:identityReviewRequired?'identity_review_required':conflicts.length?'conflicting_evidence':eligibleDates.length?'review_candidate':closed.length?'closure_reported':'unresolved',observations,eligibleDates:identityReviewRequired?[]:eligibleDates,excludedDates,conflicts,unresolved,identityReviewRequired,independentOrganizerConfirmation:false};
   reviewed.push({...c,sourceReview});

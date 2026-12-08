@@ -1,5 +1,6 @@
 // Field-level observations from already downloaded source excerpts.
 // No network, no LLM, no itinerary mutation, no organizer authority inference.
+import {compareIsoDates} from './research-calendar.mjs';
 import {placeAccessObservations,reportedAccessBlocks} from './research-place-access.mjs';
 const tidy=s=>typeof s==='string'?s.trim().replace(/\s+/g,' '):'';
 const norm=s=>tidy(s).normalize('NFKC').replace(/[’‘ʼ]/g,"'").toLowerCase();
@@ -141,8 +142,8 @@ export function attributeSourceFields(saved,inspection){
   const currentFields=fields.filter(f=>f.sourcePeriodYear===null);
   for(const d of days){if(reportedAccessBlocks(currentFields,d))excluded.add(d);}
   const disagreements=['weeklyRecurrence','dateRange','openingHours','placeAccess','reportedAccessCoordinates'].filter(k=>new Set(fields.filter(f=>f.field===k&&f.sourcePeriodYear===null).map(f=>JSON.stringify(f.value))).size>1);
-  const candidateDates=disagreements.length||card.sourceReview?.identityReviewRequired?[]:[...candidates].filter(d=>!excluded.has(d)).sort();
-  return {activityId:card.id,name:card.name,status:fields.length?'direct_field_evidence_pending_review':'no_attributed_fields',fields,candidateDates,excludedDates:[...excluded].sort(),outsideTripDates:[...new Set(pastOrOutside)].sort(),conflictingFields:disagreements,scheduleConfirmed:false,organizerConfirmed:false,bookingConfirmed:false};
+  const candidateDates=disagreements.length||card.sourceReview?.identityReviewRequired?[]:[...candidates].filter(d=>!excluded.has(d)).sort(compareIsoDates);
+  return {activityId:card.id,name:card.name,status:fields.length?'direct_field_evidence_pending_review':'no_attributed_fields',fields,candidateDates,excludedDates:[...excluded].sort(compareIsoDates),outsideTripDates:[...new Set(pastOrOutside)].sort(compareIsoDates),conflictingFields:disagreements,scheduleConfirmed:false,organizerConfirmed:false,bookingConfirmed:false};
  });
  return {status:'historical_source_field_audit',providerRequests:0,sourceRequests:0,canApprove:false,activities,rejected,summary:{activitiesWithFields:activities.filter(a=>a.fields.length).length,activitiesWithDateCandidates:activities.filter(a=>a.candidateDates.length).length,fieldObservations:activities.reduce((n,a)=>n+a.fields.length,0),confirmedActivities:0},note:'المعلومات ملاحظات من نصوص المصادر المحفوظة. نمط التكرار ليس تأكيدًا ليوم محدد؛ العرض طوال اليوم لا يعني فتح موقع مغلق 24 ساعة. الوثائق التاريخية لا تولد تواريخ جديدة. لا تغيير للبرنامج أو اعتماد للحجوزات.'};
 }

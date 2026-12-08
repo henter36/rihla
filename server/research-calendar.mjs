@@ -1,4 +1,9 @@
 // All inputs are cited model text, not independently verified organizer data.
+// ISO date ordering is ordinal, independent of the host locale.
+export function compareIsoDates(a,b){
+ if(a===b){return 0}
+ return a<b?-1:1;
+}
 const clean=s=>typeof s==='string'?s.trim().replace(/\s+/g,' '):'';
 const contains=(a,b)=>!!clean(b)&&clean(a).includes(clean(b));
 export const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
@@ -38,7 +43,7 @@ export function closureDates(text,from,to){
   }
   if(usable)evidence.push(m[0]);
  }
- return {dates:[...found].sort(),evidence};
+ return {dates:[...found].sort(compareIsoDates),evidence};
 }
 
 const names=[
@@ -73,7 +78,7 @@ export function normalizeCalendar(x,block,input){
  const exclusionsEvidence=witness(block,x.exclusionsEvidence);
  const closures=closureDates(block,from,to);
  const explicit=Array.isArray(x.excludedDates)&&exclusionsEvidence&&exception.test(exclusionsEvidence)?x.excludedDates.filter(d=>iso(d)&&contains(exclusionsEvidence,d)):[];
- const excludedDates=[...new Set([...explicit,...closures.dates])].sort();
+ const excludedDates=[...new Set([...explicit,...closures.dates])].sort(compareIsoDates);
  // Any closure language is a reason to keep a flexible schedule out of the
  // timeline until independently reviewed. Listed exclusions are still visible.
  const exceptionCheckPending=exception.test(arabicPlain(block));
