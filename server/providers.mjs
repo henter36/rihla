@@ -44,9 +44,11 @@ export async function computeRoute(input,{env=process.env,fetcher=fetch}={}){if(
 export async function searchPlaces(input,{env=process.env,fetcher=fetch,includeLocation=false}={}){
  if(!env.GOOGLE_MAPS_API_KEY)throw missing('Google Maps');
  if(typeof input.query!=='string'||!input.query.trim()||input.query.length>400)throw new ProviderError('BAD_INPUT','استعلام موقع غير صالح');
- const raw=await request(fetcher,'https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':env.GOOGLE_MAPS_API_KEY,'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress,places.googleMapsUri'+(includeLocation===true?',places.location':'')},body:JSON.stringify({textQuery:input.query,pageSize:5,languageCode:'ar'})},'places','text_search',env);
- const places=(Array.isArray(raw.places)?raw.places:[]).filter(x=>typeof x.id==='string'&&x.id&&typeof x.displayName?.text==='string').slice(0,5).map(x=>({placeId:x.id,name:x.displayName.text,address:typeof x.formattedAddress==='string'?x.formattedAddress:null,mapUrl:httpsURL(x.googleMapsUri)?x.googleMapsUri:null,...(includeLocation===true?{point:x.location??null}:{})}));
- return {status:'place_candidates',source:'Google Maps',retrievedAt:new Date().toISOString(),places,note:'نتائج مرشحة؛ يلزم اختيار الموقع المطابق. لا تثبت نتيجة البحث موعد الفعالية ولا تحفظ بيانات Google تلقائيًا.'};
+ const pageSize=includeLocation===true?20:5;
+ const raw=await request(fetcher,'https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':env.GOOGLE_MAPS_API_KEY,'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress,places.googleMapsUri'+(includeLocation===true?',places.location,nextPageToken':'')},body:JSON.stringify({textQuery:input.query,pageSize,languageCode:'ar'})},'places','text_search',env);
+ const entries=Array.isArray(raw.places)?raw.places:[];
+ const places=entries.filter(x=>typeof x.id==='string'&&x.id&&typeof x.displayName?.text==='string').slice(0,pageSize).map(x=>({placeId:x.id,name:x.displayName.text,address:typeof x.formattedAddress==='string'?x.formattedAddress:null,mapUrl:httpsURL(x.googleMapsUri)?x.googleMapsUri:null,...(includeLocation===true?{point:x.location??null}:{})}));
+ return {status:'place_candidates',source:'Google Maps',retrievedAt:new Date().toISOString(),places,...(includeLocation===true?{complete:!raw.nextPageToken&&entries.length<pageSize&&places.length===entries.length}:{}),note:'نتائج مرشحة؛ يلزم اختيار الموقع المطابق. لا تثبت نتيجة البحث موعد الفعالية ولا تحفظ بيانات Google تلقائيًا.'};
 }
 
  // Same Text Search endpoint and quota, no richer hours/price fields.
