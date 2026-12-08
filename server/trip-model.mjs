@@ -23,7 +23,7 @@ export function validateCoreTrip(t){
  tripMetadata(t);
  const days=new Set(),activities=new Set();let previous='';
  for(const d of t.days){
-  if(!obj(d)||!str(d.id)||days.has(d.id)||!date(d.date)||d.date<=previous||!str(d.zone)||!str(d.startPlace)||!str(d.endPlace)||!modes.includes(d.mode)||!int(d.start,0,1440)||!int(d.end,d.start,1440)||!Array.isArray(d.activities)||d.activities.length>1000)throw fail('TRIP_DAY_INVALID');
+  if(!obj(d)||!str(d.id)||days.has(d.id)||!date(d.date)||d.date<=previous||!str(d.zone)||!str(d.startPlace)||!str(d.endPlace)||!modes.includes(d.mode)||!int(d.start,0,1440)||!int(d.end,d.start,1440)||!Array.isArray(d.activities)||d.activities.length>Math.max(1000,d.end-d.start))throw fail('TRIP_DAY_INVALID');
   try{new Intl.DateTimeFormat('en',{timeZone:d.zone})}catch{throw fail('TRIP_ZONE_INVALID')}
   days.add(d.id);previous=d.date;
   for(const a of d.activities){

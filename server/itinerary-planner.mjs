@@ -15,9 +15,9 @@ const only=(x,keys)=>obj(x)&&Object.keys(x).every(k=>keys.includes(k));
 const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
 const minute=x=>typeof x==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(x)?Number(x.slice(0,2))*60+Number(x.slice(3)):null;
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export const GENERATION_LIMITS=Object.freeze({days:7,fixedAppointments:20,candidates:18,transferReserveMinutes:30,restMinutes:15,maxDrafts:20,ttlMinutes:30});
+export const GENERATION_LIMITS=Object.freeze({days:7,candidates:18,transferReserveMinutes:30,restMinutes:15,maxDrafts:20,ttlMinutes:30});
 export function normalizeGeneration(raw,{now=Date.now()}={}){
- if(!only(raw,['requestId','destination','destinationCity','destinationCountry','travelers','startDate','endDate','planning','activityPreferences','fixedAppointments','consent'])||!uuid(raw.requestId)||raw.consent!==true||!only(raw.planning,['basePlace','zone','mode','start','end'])||!['walk','transit'].includes(raw.planning.mode)||!Array.isArray(raw.fixedAppointments??[])||(raw.fixedAppointments??[]).length>GENERATION_LIMITS.fixedAppointments)throw fail('GENERATION_INPUT_INVALID');
+ if(!only(raw,['requestId','destination','destinationCity','destinationCountry','travelers','startDate','endDate','planning','activityPreferences','fixedAppointments','consent'])||!uuid(raw.requestId)||raw.consent!==true||!only(raw.planning,['basePlace','zone','mode','start','end'])||!['walk','transit'].includes(raw.planning.mode)||!Array.isArray(raw.fixedAppointments??[]))throw fail('GENERATION_INPUT_INVALID');
  const r=research({destination:raw.destination,startDate:raw.startDate,endDate:raw.endDate,preferences:'تجارب محلية متنوعة',activityPreferences:raw.activityPreferences});
  const p=planningInput(raw.planning);
  if(p.end>1439||p.end-p.start<120||Date.parse(r.endDate)-Date.parse(r.startDate)>(GENERATION_LIMITS.days-1)*86400000)throw fail('GENERATION_WINDOW_INVALID');

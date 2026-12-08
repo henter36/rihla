@@ -45,15 +45,17 @@ export function previewLodgingPlan(trip,raw,{now=Date.now()}={}){
  validateLodgingPlan(trip);
  if(trip.days.some(d=>d.activeResume||d.activities.some(a=>a.completed)||Date.parse(localInstant(d.date,d.start,d.zone))<=now))throw fail('LODGING_FUTURE_TRIP_REQUIRED');
  const stays=normalizeStays(trip.days,raw.stays),next=structuredClone(trip);
- if(trip.lodgingPlan&&JSON.stringify(trip.lodgingPlan.stays)===JSON.stringify(stays))return {status:'lodging_unchanged',canAccept:false,saved:false};
+ if(trip.lodgingPlan&&JSON.stringify(trip.lodgingPlan.stays)===JSON.stringify(stays)&&trip.days.at(-1).endPlace===stays.at(-1).place)return {status:'lodging_unchanged',canAccept:false,saved:false};
  // Only remove markers created by this plan; all other fixed/booked items
- // and first/last trip endpoints remain unchanged.
+ // remain unchanged. The first endpoint is preserved; departure defaults
+ // to the final planned stay. A separate return plan is not a booking.
  const oldIds=new Set(plannedSlots(trip.lodgingPlan?.stays??[]).map(x=>x.activity.id));
  for(const d of next.days)d.activities=d.activities.filter(a=>!oldIds.has(a.id));
  for(const s of stays){
   const a=next.days.findIndex(d=>d.date===s.checkInDate),b=next.days.findIndex(d=>d.date===s.checkOutDate);
   for(let i=a;i<b;i++){next.days[i].endPlace=s.place;next.days[i+1].startPlace=s.place}
  }
+ next.days.at(-1).endPlace=stays.at(-1).place;
  for(const {date,activity} of plannedSlots(stays)){
   if(next.days.some(d=>d.activities.some(a=>a.id===activity.id)))throw fail('LODGING_SLOT_ID_CONFLICT');
   const d=next.days.find(d=>d.date===date);d.activities.push(activity);d.activities.sort((a,b)=>a.start-b.start||a.id.localeCompare(b.id));
