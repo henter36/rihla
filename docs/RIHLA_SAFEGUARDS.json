@@ -3630,6 +3630,37 @@
         }
       ],
       "gap": "قالب «تأخرت» من الخادم لا يحمل معرّفات الأماكن المعتمدة في الرحلة، فيُبحث عنها من جديد بالاسم؛ إضافتها للقالب عمل خادم (#401). صلاحية المكان المفترض عشر دقائق كقيد الخادم."
+    },
+    {
+      "id": "booking.original-place-retention",
+      "area": "المراسلات والخصوصية",
+      "rule": "يحفظ دليل مكان الحجز الأصلي فقط إذا أثبت المتصل الموثوق حق الاحتفاظ به؛ لا تحفظ نتائج الخرائط باعتبارها مصدرًا أصليًا. يرتبط الدليل بالمالك وعنصر صندوق الحجز؛ لا يكتب فوق دليل مخزن أو حجز اعتمده المسافر. إضافة الدليل تبطل رمز المراجعة السابق، والحذف يشمل الجدول والنسخ المستعادة، ويقرأ التصدير الدليل الموجود وقت التنزيل دون إحياء المحذوف.",
+      "value": null,
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-08",
+        "ref": "#401",
+        "why": "العقد المعتمد: حق حفظ المصدر وعزل المالك والتصدير والحذف."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-place-evidence-store.mjs",
+          "contains": "e.retention==='allowed'"
+        },
+        {
+          "file": "server/booking-review.mjs",
+          "contains": "booking-review-place-v1"
+        },
+        {
+          "file": "server/privacy-delete-runner.mjs",
+          "contains": "'owned_booking_place_evidence','owned_booking_inbox'"
+        },
+        {
+          "file": "server/privacy-exports.mjs",
+          "contains": "result.bookingPlaceEvidence=readBookingPlaceEvidence().filter(row=>ids.has(row.bookingItemId));"
+        }
+      ],
+      "gap": "لم يُفعّل إدخال الدليل من البريد أو البحث؛ يلزم توثيق حقوق المصدر وربط الارتباط والمراجعة في المعاملة قبل التفعيل."
     }
   ]
 }
