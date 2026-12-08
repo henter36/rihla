@@ -4,6 +4,9 @@
 import {searchPlaces} from './providers.mjs';
 import {venueNeedsResolution} from './research-replay.mjs';
 import {coordinates} from './routing-point.mjs';
+import {straightLineMeters} from './research-geography.mjs';
+// Provisional matching tolerance, not proof of an entrance or a search cap.
+export const PREPARED_POINT_TOLERANCE_METERS=100;
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(x);
 const txt=x=>typeof x==='string'&&x.trim().length>0;
 const norm=x=>typeof x==='string'?x.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim():'';
@@ -43,7 +46,7 @@ function candidates(result){
  for(const row of result.places){
   if(!row||!id(row.placeId)||!txt(row.name)||row.name.length>300)continue;
   const address=typeof row.address==='string'&&row.address.length<=600?row.address:null;
-  found.set(row.placeId,{placeId:row.placeId,name:row.name,address});
+  found.set(row.placeId,{placeId:row.placeId,name:row.name,address,point:coordinates(row.point)});
  }
  return [...found.values()];
 }
@@ -51,17 +54,25 @@ function containsAddressPart(address,value){
  const part=norm(value);
  return part.length>0&&(' '+norm(address)+' ').includes(' '+part+' ');
 }
-function strongMatch(candidate,evidence){
- // A name or provider ranking alone does not establish identity. A
- // matching original venue name, street and postal code are stronger.
- if(!evidence||!evidence.address||!norm(evidence.name)||norm(candidate.name)!==norm(evidence.name))return false;
+function addressConsistent(candidate,evidence){
  const a=evidence.address;
- return containsAddressPart(candidate.address,a.streetAddress)&&containsAddressPart(candidate.address,a.postalCode)&&(!a.city||containsAddressPart(candidate.address,a.city))&&(!a.country||containsAddressPart(candidate.address,a.country));
+ return !a||['streetAddress','postalCode','city','region','country'].every(key=>!a[key]||containsAddressPart(candidate.address,a[key]));
+}
+function strongMatch(candidate,evidence){
+ if(!evidence||!norm(evidence.name)||norm(candidate.name)!==norm(evidence.name)||!addressConsistent(candidate,evidence))return false;
+ const originalPoint=coordinates(evidence.point);
+ // If a source publishes a point, a geographically conflicting candidate
+ // cannot be rescued by a textual match. Missing provider point is uncertain.
+ if(originalPoint)return !!candidate.point&&straightLineMeters(originalPoint,candidate.point)<=PREPARED_POINT_TOLERANCE_METERS;
+ return !!evidence.address?.streetAddress&&!!evidence.address?.postalCode;
+}
+function view(row,match){
+ return {placeId:row.placeId,name:row.name,address:row.address,match,source:'provider_candidate'};
 }
 function proposal(rows,evidence){
  const exact=rows.filter(row=>strongMatch(row,evidence));
  const best=exact.length===1?exact[0]:rows[0]??null;
- return {proposedPlace:best?{...best,match:exact.length===1?'matched':'uncertain',source:'provider_candidate'}:null,alternatives:rows.filter(row=>row.placeId!==best?.placeId).map(row=>({...row,match:'uncertain',source:'provider_candidate'}))};
+ return {proposedPlace:best?view(best,exact.length===1?'matched':'uncertain'):null,alternatives:rows.filter(row=>row.placeId!==best?.placeId).map(row=>view(row,'uncertain'))};
 }
 function originalView(evidence){
  if(!evidence)return null;
@@ -70,7 +81,7 @@ function originalView(evidence){
 async function readCandidates(query,reads,search,options){
  if(!query)return [];
  if(!reads.has(query)){
-  reads.set(query,Promise.resolve().then(()=>search({query},options)).then(candidates).catch(()=>[]));
+  reads.set(query,Promise.resolve().then(()=>search({query},{...options,includeLocation:true})).then(candidates).catch(()=>[]));
  }
  return reads.get(query);
 }
