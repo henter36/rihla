@@ -228,7 +228,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   let prepared=null;
   call(api.template(attempt).then(t=>ap.prepare({template:t,selection:em.routeSelection(t),chosen:{}},locality,api.search,known.current,`${attempt}|${locality}`)).then(p=>{
    prepared=p;known.current=p.known;setRoute(p.route);
-   if(p.missing.length){setNote(ap.TEXT.missing(p.missing));setStep('route');return null}
+   if(p.missing.length){setNote(ap.noteFor(p));setStep('route');return null}
    return reviewed(p.route.selection,p.route.template);
   }).catch(e=>{
    if(prepared&&e.body?.status==='route_review_blocked'){setReview({...em.reviewView(e.body,prepared.route.template,draft.model),raw:e.body.repair??null});setStep('review');return}

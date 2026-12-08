@@ -98,13 +98,25 @@ function scheduleHistory(template, form, now) {
 }
 const ASSUMED_DONE = title => `افترضنا أنكم أنهيتم حتى «${title}» حسب الجدول. غيّره إن لم يكن كذلك.`;
 
+const validId = x => typeof x === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(x);
+// The approved place of where the traveler is assumed to be: the last finished visit, or the
+// day's start (last night's lodging).
+function savedPlaceAt(template, done) {
+  const id = done > 0 ? template.activities[done - 1].savedPlaceId : template.startSavedPlaceId;
+  return validId(id) ? id : null;
+}
+
 const text = x => typeof x === 'string' && x.trim() !== '' ? x : null;
 function lodgingOf(template, day) {
   return text(template.startPlace) ?? text(day?.startPlace) ?? text(template.endPlace);
 }
 
 async function prepareLate(template, form, locality, search, known = new Map(), day = null) {
-  const open = active.stopRows(template, form).filter(r => !form.stops[r.activityId]?.confirmed);
+  const rows = active.stopRows(template, form).filter(r => !form.stops[r.activityId]?.confirmed);
+  // #401: places already approved for this trip come from the template; only the rest is searched.
+  const savedOf = r => r.activityId === '$return' ? template.endSavedPlaceId : template.activities.find(a => a.id === r.activityId)?.savedPlaceId;
+  const saved = rows.filter(r => validId(savedOf(r)));
+  const open = rows.filter(r => !validId(savedOf(r)));
   const done = form.completedCount;
   // Owner decision (2026-12-08): with nothing finished, the traveler is assumed at the day's lodging
   // unless something says otherwise. The day's start place is last night's lodging, so a hotel
@@ -112,16 +124,23 @@ async function prepareLate(template, form, locality, search, known = new Map(), 
   const here = done > 0 ? template.activities[done - 1].place : lodgingOf(template, day);
   const needCurrent = !form.currentId && !form.currentFix && typeof here === 'string' && here.trim() !== '';
   const labels = [...new Set([...open.map(r => r.label), ...(needCurrent ? [here] : [])])];
-  const {found} = await ap.resolve(labels, locality, search, known);
+  const savedHere = needCurrent ? savedPlaceAt(template, done) : null;
+  const toSearch = savedHere && !open.some(r => r.label === here) ? labels.filter(l => l !== here) : labels;
+  const {found} = await ap.resolve(toSearch, locality, search, known);
   const at = l => found.get(String(l ?? '').trim().toLowerCase());
   const stops = {}, chosen = {};
+  for (const r of saved) {
+    stops[r.activityId] = {placeId: savedOf(r), confirmed: true};
+    chosen[r.activityId] = {label: r.label, placeId: savedOf(r), name: r.label};
+  }
   for (const r of open) {
     const p = at(r.label);
     if (!p) continue;
     stops[r.activityId] = {placeId: p.placeId, confirmed: true};
     chosen[r.activityId] = {label: r.label, placeId: p.placeId, name: p.name};
   }
-  const c = needCurrent ? at(here) : null;
+  let c = null;
+  if (needCurrent) c = savedHere ? {placeId: savedHere, name: here} : at(here);
   return {stops, chosen, current: c ? {placeId: c.placeId, name: c.name, label: here} : null, known: new Map([...known, ...found])};
 }
 

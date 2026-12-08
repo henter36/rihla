@@ -5,6 +5,7 @@ const f = require('./format.cjs');
 // Selection building is shared with the legacy screens (same contract rules).
 const tp = require('../trip-presentation.cjs');
 const {changedStop} = tp;
+const ap = require('./auto-places.cjs');
 
 // A place the traveler confirmed in an approved review comes back as savedPlaceId (#127):
 // it is pre-selected (the ID only; Google's name is not stored) and can be changed.
@@ -134,6 +135,7 @@ function routeView(template, selection, chosen, model = null) {
       const reuse = done ? null : Object.values(chosen).find(c => c.label === s.label) ?? null;
       return {
         key, day: di, index: si, label: s.label,
+        options: done ? [] : ap.serverOptions(s),
         role: ROLE[s.id] ?? null,
         chosen: locked ? (LOCKED[s.id] ?? 'نفس مكان المبيت المؤكد') : chosenName({done, saved, picked: chosen[key]}),
         saved,
