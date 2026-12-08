@@ -13,6 +13,7 @@ test('flight return targets the exact airport and terminal, not home or first se
   assert.equal(returnDestination({flight,resolved:{...resolved,...changed}}).placeId,null);
  }
  assert.equal(returnDestination({flight,resolved:null}).placeId,null);
+ assert.equal(returnDestination({flight,resolved:undefined}).placeId,null);
  assert.equal(returnDestination({flight:{...flight,evidence:'details_missing'},resolved}),null);
  assert.equal(returnDestination({flight:{...flight,evidence:'traveler_reported'},resolved}).source,'traveler_reported_flight');
 });
@@ -28,6 +29,7 @@ test('ground return uses the saved city and country without inventing a precise 
 test('explicit selected destination requires the exact server-resolved place identity',()=>{
  const choice={kind:'selected_place',placeId:'fixture-destination'};
  assert.equal(returnDestination({choice,resolved:null}),null);
+ assert.equal(returnDestination({choice,resolved:undefined}),null);
  assert.equal(returnDestination({choice:null,resolved:{placeId:'fixture-destination',label:'Selected'}}),null);
  assert.equal(returnDestination({choice,resolved:{placeId:'other',label:'Other'}}),null);
  assert.deepEqual(returnDestination({choice,resolved:{placeId:'fixture-destination',label:'Selected'}}),{label:'Selected',source:'selected_place',placeId:'fixture-destination'});
