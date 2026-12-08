@@ -1,0 +1,37 @@
+{
+  "tripId": "trip-example",
+  "baseRevision": 3,
+  "origin": {
+    "label": "الفندق الأخير",
+    "source": "planned_lodging",
+    "placeId": "hotel-example"
+  },
+  "destination": {
+    "label": "وجهة المسافر التالية",
+    "source": "selected_place",
+    "placeId": "home-example"
+  },
+  "flight": null,
+  "flightChoices": [],
+  "zone": "Europe/Istanbul",
+  "leaveAt": "2027-01-04T10:00:00+03:00",
+  "recommendedAirportArrivalAt": null,
+  "options": [
+    {
+      "mode": "car",
+      "durationMinutes": 120,
+      "distanceMeters": 150000,
+      "retrievedAt": "2027-01-04T09:50:00+03:00",
+      "estimatedArrivalAt": "2027-01-04T12:00:00+03:00",
+      "leaveAt": "2027-01-04T10:00:00+03:00",
+      "source": "مزود المسار (مثال اصطناعي)"
+    }
+  ],
+  "buffers": [],
+  "conflicts": [],
+  "note": "مثال اصطناعي لعودة برية دون حجز طيران.",
+  "saved": false,
+  "providerMutation": false,
+  "bookingExecuted": false,
+  "status": "ready_estimate"
+}
