@@ -1,0 +1,91 @@
+// Real local HTTP and mobile selection helpers; all provider responses synthetic.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {createServer} from '../server/index.mjs';
+import {openStore} from '../server/store.mjs';
+import {searchPlaces} from '../server/providers.mjs';
+import {fixtureFetch,fixtureResearch} from '../server/device-fixture.mjs';
+import h from '../mobile/generation-form.cjs';
+import em from '../mobile/ui/edit-model.cjs';
+import ap from '../mobile/ui/auto-places.cjs';
+import p from '../mobile/trip-presentation.cjs';
+const origin={latitude:42,longitude:2},token='synthetic-preparation-test-token';
+async function sourceResearch(input){
+ const source=await fixtureResearch(input);
+ for(const card of source.activities){
+  card.identity={activityId:card.id,venueName:card.place,locationStatus:'published_point_review_required',issues:[],venueObservations:[{name:card.place,point:origin,pointKind:'published_location_not_verified_entrance',sources:[{url:'https://example.invalid/'+card.id}]}]};
+ }
+ return source;
+}
+test('three-day HTTP journey delivers prepared activity matches to mobile, with no second search or premature save',async()=>{
+ const store=openStore(':memory:'),searches=[],routes=[];
+ const fetcher=async(url,options)=>{
+  const body=JSON.parse(options.body);
+  if(url==='https://places.googleapis.com/v1/places:searchText'){
+   searches.push(body);
+   const id=/^(fixture-[A-Za-z0-9_-]+)(?:\s|$)/.exec(body.textQuery)?.[1];
+   if(!id)throw new Error('unexpected synthetic query');
+   return new Response(JSON.stringify({places:[{id,displayName:{text:id},formattedAddress:'Synthetic address for '+id,location:origin}]}),{headers:{'Content-Type':'application/json'}});
+  }
+  if(url==='https://routes.googleapis.com/directions/v2:computeRoutes'){
+   routes.push(body);
+   return fixtureFetch(url,options);
+  }
+  throw new Error('unexpected external request');
+ };
+ const server=createServer({store,token,env:{GOOGLE_MAPS_API_KEY:'synthetic-not-a-provider-key'},fetcher,generationResearcher:sourceResearch,generationPlaceSearch:searchPlaces});
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ try{
+  const base='http://127.0.0.1:'+server.address().port;
+  async function req(path,data,status=200){
+   const res=await fetch(base+path,{method:data===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(data===undefined?{}:{body:JSON.stringify(data)})});
+   const result=await res.json();assert.equal(res.status,status,JSON.stringify(result).slice(0,500));return result;
+  }
+  const {requestId}=await req('/itineraries/request-id'),path='/itineraries/'+requestId;
+  const raw=h.buildGeneration(h.journeyFixtureForm(),requestId,true);
+  const draft=await req('/itineraries/generate',raw);
+  assert.equal(draft.coverage.daysWithActivities,3);
+  assert.equal(store.list().length,0);
+  assert.equal(routes.length,0);
+  const count=searches.length;
+  assert.ok(count>0);
+  assert.equal(new Set(searches.map(q=>q.textQuery)).size,count);
+  assert.equal(draft.preparedPlaces.filter(s=>s.proposedPlace?.match==='matched').length,3);
+  assert.ok(draft.preparedPlaces.every(s=>s.savedPlaceId===null));
+  const template=await req(path+'/route-review');
+  assert.deepEqual((await req(path)).preparedPlaces,draft.preparedPlaces);
+  assert.deepEqual((await req('/itineraries/generate',raw)).preparedPlaces,draft.preparedPlaces);
+  assert.equal(searches.length,count);
+  const prepared=await ap.prepare({template,selection:em.routeSelection(template),chosen:{}},raw.destination,async()=>{throw new Error('server prepared the proposals; do not search again')});
+  const selection=prepared.route.selection;
+  const missing=[];
+  for(const [di,day] of selection.days.entries())for(const [si,stop] of day.stops.entries()){
+   const evidence=template.days[di].stops[si];
+   if(evidence.proposedPlace?.match==='matched'){
+    assert.equal(stop.placeId,evidence.proposedPlace.placeId);
+    assert.equal(stop.confirmed,true);
+   }else{
+    assert.equal(stop.confirmed,false);
+    assert.ok(ap.serverOptions(evidence).length>0);
+    missing.push(stop.label);
+    // Synthetic traveler chooses one of the actual server candidates.
+    stop.placeId=ap.serverOptions(evidence)[0].placeId;stop.confirmed=true;
+   }
+  }
+  assert.ok(missing.includes('fixture-fixed'));
+  assert.equal(searches.length,count);
+  assert.equal(p.selectionReady(selection),true);
+  const review=await req(path+'/route-review',selection);
+  assert.equal(review.canApprove,true);
+  assert.ok(routes.length>0);
+  assert.equal(store.list().length,0);
+  const saved=await req(path+'/approve',{reviewId:review.reviewId,acceptTentativeActivities:true},201);
+  assert.equal(saved.bookingExecuted,false);
+  assert.equal(saved.availabilityConfirmed,false);
+  assert.equal(saved.trip.days.length,3);
+  assert.equal(saved.trip.days[0].activities.find(a=>a.fixed).start,840);
+  assert.equal(store.list().length,1);
+  assert.equal(searches.length,count);
+ }finally{await new Promise(resolve=>server.close(resolve));store.close()}
+});
