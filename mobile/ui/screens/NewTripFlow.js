@@ -156,7 +156,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const [edit,setEdit]=useState(null);// {kind,activityId|dayId,title,options,preview,editId}
  const [note,setNote]=useState(null),[modeNotes,setModeNotes]=useState([]);
  // Places Rihla found or the traveler changed, kept across draft edits so a deletion asks nothing again.
- const known=useRef(new Map());
+ const known=useRef(ap.emptyKnown());
  const locality=String(draft?.trip?.destination??form.destination??'').trim();
  const call=(promise,then,onFail)=>{
   setBusy(true);setError('');
@@ -190,7 +190,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   return api.generate(body).then(d=>({draft:d}));
  });
  const generate=()=>{
-  setStep('generating');setWait(null);
+  known.current=ap.emptyKnown();setStep('generating');setWait(null);
   let id=null;
   call(api.requestId().then(({requestId})=>{id=requestId;setAttempt(requestId);onAttempt?.(requestId,form.destination);return submit(nt.buildRequest(form,requestId))}),
    r=>r.draft?showDraft(r.draft):follow(r.status,id,0),()=>setStep('basics'));
@@ -223,7 +223,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const startRoute=()=>{
   setNote(null);setModeNotes([]);
   let prepared=null;
-  call(api.template(attempt).then(t=>ap.prepare({template:t,selection:em.routeSelection(t),chosen:{}},locality,api.search,known.current)).then(p=>{
+  call(api.template(attempt).then(t=>ap.prepare({template:t,selection:em.routeSelection(t),chosen:{}},locality,api.search,known.current,`${attempt}|${locality}`)).then(p=>{
    prepared=p;known.current=p.known;setRoute(p.route);
    if(p.missing.length){setNote(ap.TEXT.missing(p.missing));setStep('route');return null}
    return reviewed(p.route.selection,p.route.template);
@@ -235,7 +235,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const pick=(st,p,name,address=null)=>{
   setRoute(r=>{
    const next={...r,selection:em.changedStop(r.selection,st.day,st.index,p.placeId,p.confirmed),chosen:{...r.chosen,[st.key]:{label:st.label,placeId:p.placeId,name,address}}};
-   known.current=ap.remember(known.current,next.chosen);
+   known.current=ap.remember(known.current,next);
    return next;
   });
   setOpen(null);
@@ -293,7 +293,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   {step==='draft'&&dv&&edit&&<EditPanel edit={edit} busy={busy} onPick={pickOption} onAccept={acceptEdit} onClose={()=>setEdit(null)}/>}
   {step==='draft'&&dv&&!edit&&<><Draft view={dv} onEdit={dv.expired?null:startEdit}/>
    {dv.canReview&&<Button title={busy?ap.TEXT.preparing:'جهّز الأماكن والانتقالات'} disabled={busy} onPress={startRoute}/>}
-   <Button variant="quiet" title="ابدأ من جديد" disabled={busy} onPress={()=>{setDraft(null);setAttempt(null);setRoute(null);setReview(null);setStep('basics')}}/></>}
+   <Button variant="quiet" title="ابدأ من جديد" disabled={busy} onPress={()=>{known.current=ap.emptyKnown();setDraft(null);setAttempt(null);setRoute(null);setReview(null);setStep('basics')}}/></>}
 
   {step==='route'&&note&&<Banner tone="info" text={note}/>}
   {step==='route'&&routeView&&<><RouteStep view={routeView} locality={locality} search={api.search} open={open} onOpen={setOpen} onPick={pick} onMode={mode}
@@ -326,6 +326,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
      {placeList.map(p=><View key={p.label+p.name} style={s.gap}>
       <Txt weight="semibold">{p.label}</Txt>
       <Txt>{p.name}</Txt>{p.address&&<Txt style={s.caption}>{p.address}</Txt>}
+      {p.conflict&&<Txt style={{color:c.warnFg,fontSize:size.sm}}>{ap.TEXT.conflict}</Txt>}
      </View>)}
      <Button variant="outline" title="غيّر مكانًا" accessibilityHint="يفتح المحطات لتغيير مكان أي منها" onPress={()=>setStep('route')}/>
     </Card>}
