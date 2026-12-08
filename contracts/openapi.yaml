@@ -3327,6 +3327,40 @@ paths:
                 {"type":"object","required":["id","status","review"],"properties":{"id":{"type":"string"},"status":{"const":"linked"},"review":{"type":"object"}}}
         "409":
           description: "تغيّر الحجز أو الرحلة؛ أعد القراءة"
+  "/me/booking-inbox/{itemId}/association":
+    get:
+      tags:
+        - "traveler"
+      summary: "قراءة الارتباط غير المؤكد ورمز فكه الحالي"
+      operationId: "readBookingAssociation"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/booking-association-read.json"
+      x-notes: "#401: قراءة للمالك فقط؛ لا تشترط أهلية اعتماد الحجز (يمكن فك ارتباط حجز ملغى أو ناقص). مقتصرة على ارتباط تلقائي أو ملتبس غير مؤكد. لا تعديل ولا استدعاء مزود ولا عرض تفاصيل الحجز أو أدلة المكان. الرمز مرتبط بجسم الحجز والدليل الحالي، ولا يحل محل التحقق من الملكية والإصدار عند الفك. لا تفعيل HTTP حتى اعتماد العقد."
+      security:
+        - devToken: []
+      parameters:
+        - name: "itemId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            minLength: 1
+            maxLength: 128
+            pattern: "^(?=[\\s\\S]*\\S)[^<>\\x00-\\x1f\\x7f]+$"
+      responses:
+        "200":
+          description: "الارتباط القابل للفك ورمز المراجعة"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/BookingAssociationRead"
+        "400":
+          description: "معرف عنصر غير صالح"
+        "404":
+          description: "العنصر غير متاح للمالك"
+        "409":
+          description: "لا ارتباط غير مؤكد قابل للفك"
   "/me/booking-inbox/{itemId}/association/unlink":
     post:
       tags:
@@ -4341,6 +4375,7 @@ components:
     PreparedPlaceCandidate: {"type":"object","properties":{"placeId":{"type":"string","minLength":1,"maxLength":256},"name":{"type":"string","minLength":1,"maxLength":300},"address":{"anyOf":[{"type":"string","maxLength":600},{"type":"null"}]},"match":{"enum":["matched","uncertain"]},"source":{"const":"provider_candidate"}},"required":["placeId","name","address","match","source"],"additionalProperties":false,"description":"مقترح مؤقت للعرض والمراجعة، وليس اعتمادًا أو تأكيدًا للناقل. لا حفظ لاسم أو عنوان المزود دون حق مثبت."}
     BookingAssociation: {"type":"object","properties":{"state":{"enum":["auto_linked_needs_review","ambiguous_needs_review","unmatched","duplicate","unlinked_by_traveler"]},"candidates":{"type":"array","items":{"type":"object","properties":{"tripId":{"type":"string","minLength":1,"maxLength":256},"baseRevision":{"type":"integer","minimum":1},"reason":{"enum":["lodging_overlap","flight_arrival","flight_departure","explicit_trip_alias"]}},"required":["tripId","baseRevision","reason"],"additionalProperties":false}},"issues":{"type":"array","items":{"enum":["reported_cancelled","reservation_state_unverified","multiple_trips","schedule_conflict","bound_trip_mismatch","bound_trip_unavailable"]}},"reviewRequired":{"const":true},"associationRevision":{"type":"integer","minimum":1}},"required":["state","candidates","issues","reviewRequired","associationRevision"],"additionalProperties":false,"description":"مقترح #401. الربط الآلي لا يغير review.state ولا يثبت حجزًا أو يحمي موعدًا. في الالتباس تظهر الرحلات المرشحة كلها دون اختيار اعتباطي. لا يعاد الربط بعد فكّه صراحة."}
     PreparedStationPlace: {"type":"object","properties":{"dayId":{"type":"string","minLength":1,"maxLength":256},"stopId":{"type":"string","minLength":1,"maxLength":256},"label":{"type":"string"},"savedPlaceId":{"anyOf":[{"type":"string","minLength":1,"maxLength":256},{"type":"null"}]},"originalPlace":{"anyOf":[{"$ref":"#/components/schemas/OriginalPlaceEvidence"},{"type":"null"}]},"proposedPlace":{"anyOf":[{"$ref":"#/components/schemas/PreparedPlaceCandidate"},{"type":"null"}]},"alternatives":{"type":"array","items":{"$ref":"#/components/schemas/PreparedPlaceCandidate"}}},"required":["dayId","stopId","label","savedPlaceId","originalPlace","proposedPlace","alternatives"],"additionalProperties":false}
+    BookingAssociationRead: {"type":"object","required":["item","reviewToken"],"additionalProperties":false,"properties":{"item":{"type":"object","required":["id","status","association"],"additionalProperties":false,"properties":{"id":{"type":"string","minLength":1,"maxLength":256},"status":{"const":"pending_link"},"association":{"$ref":"#/components/schemas/BookingAssociation"}}},"reviewToken":{"type":"string","pattern":"^[a-f0-9]{64}$"}}}
     BookingAssociationUnlink: {"type":"object","properties":{"associationRevision":{"type":"integer","minimum":1},"reviewToken":{"type":"string","pattern":"^[a-f0-9]{64}$"},"confirm":{"const":true}},"required":["associationRevision","reviewToken","confirm"],"additionalProperties":false}
     BookingAssociationUnlinkReceipt: {"type":"object","properties":{"id":{"type":"string","minLength":1,"maxLength":256},"association":{"$ref":"#/components/schemas/BookingAssociation"},"itineraryChanged":{"const":false},"providerMutation":{"const":false}},"required":["id","association","itineraryChanged","providerMutation"],"additionalProperties":false}
     ReturnPlanFlightSegment: {"type":"object","properties":{"id":{"type":"string","minLength":1,"maxLength":256},"departureAirport":{"anyOf":[{"type":"string","pattern":"^[A-Z]{3}$"},{"type":"null"}]},"arrivalAirport":{"anyOf":[{"type":"string","pattern":"^[A-Z]{3}$"},{"type":"null"}]},"departureAt":{"anyOf":[{"type":"string","format":"date-time","pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$"},{"type":"null"}]},"arrivalAt":{"anyOf":[{"type":"string","format":"date-time","pattern":"^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$"},{"type":"null"}]},"departureZone":{"anyOf":[{"type":"string","minLength":1,"maxLength":120},{"type":"null"}]},"departureLocalDate":{"anyOf":[{"type":"string","format":"date"},{"type":"null"}]},"departureLocalMinute":{"anyOf":[{"type":"integer","minimum":0,"maximum":1439},{"type":"null"}]},"terminal":{"anyOf":[{"type":"string","minLength":1,"maxLength":80},{"type":"null"}]},"source":{"enum":["structured_markup","model_extraction"]},"unverifiedFields":{"type":"array","items":{"type":"string","minLength":1,"maxLength":80}}},"required":["id","departureAirport","arrivalAirport","departureAt","arrivalAt","departureZone","departureLocalDate","departureLocalMinute","terminal","source","unverifiedFields"],"additionalProperties":false,"description":"حقول الإقلاع والوصول منفصلة عن startTime/endTime القديمة (الوصول). لا تُستنتج المنطقة أو التوقيت. لا يُعتمد وقت الإقلاع غير المؤكد."}
