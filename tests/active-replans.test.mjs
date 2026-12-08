@@ -34,7 +34,7 @@ test('authenticated HTTP active preview and approve, no location persisted',asyn
 test('#401 active template reuses exact saved station identities and never searches by label',()=>{
  const model=projectTrip(trip),day=model.days[0],visitId=day.items.find(i=>i.activityId==='flex').id;
  const rows=[{dayId:'d1',stopId:'$start',label:'Base',placeId:'old-hotel'},{dayId:'d1',stopId:'$end',label:'Base',placeId:'new-hotel'},{dayId:'d1',stopId:visitId,label:'Hall',placeId:'hall-id'},{dayId:'d2',stopId:'$start',label:'Base',placeId:'different-day'}];
- const calls=[],g=createActiveReplans({store:{listConfirmedPlaces:id=>{calls.push(id);return rows}},clock,route:async()=>{throw Error('no route needed')}});
+ const calls=[],g=createActiveReplans({store:{listConfirmedPlaces:id=>{calls.push(id);return rows}},clock,route:async()=>{throw new Error('no route needed')}});
  const template=g.template(trip,'d1');
  assert.deepEqual(calls,['t']);
  assert.equal(template.startPlace,'Base');
