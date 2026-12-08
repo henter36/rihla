@@ -46,7 +46,7 @@ function monthView(year, month, {value = null, min = null} = {}) {
   const cells = Array.from({length: first.getUTCDay()}, () => null);
   for (let d = 1; d <= days; d++) {
     const date = iso(new Date(Date.UTC(year, month, d)));
-    cells.push({date, day: d, selected: date === value, disabled: !!min && date < min});
+    cells.push({date, day: d, selected: date === value, disabled: typeof min === 'string' && date.localeCompare(min) < 0});
   }
   while (cells.length % 7) cells.push(null);
   const weeks = [];
