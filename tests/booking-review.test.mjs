@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {openSessions} from '../server/account-sessions.mjs';
 import {ingestBookingMail} from '../server/booking-inbox.mjs';
+import {extractStructuredBookingMail} from '../server/booking-mail-extraction.mjs';
 import {assertSchema} from './contract-response-check.mjs';
 import {openFixtureDeletionRunner} from '../server/privacy-delete-runner.mjs';
 import {sanitizeFixtureBackup} from '../server/privacy-restore.mjs';
@@ -211,4 +212,39 @@ test('an opted-in unmatched booking is reconsidered after trip creation or revis
  f.a.create({...next,id:'second-later'});
  assert.equal(f.a.listBookingInboxItems()[0].association.state,'unlinked_by_traveler');
  assert.equal(f.a.listBookingInboxItems()[0].association.associationRevision,4);
+});
+
+test('return booking association reads only retained airport evidence on owner trip refresh',t=>{
+ const f=setup(t),alias=f.a.issueBookingMailAlias(null,domain);
+ const flight={'@context':'https://schema.org','@type':'FlightReservation',reservationNumber:'RETURN',reservationStatus:'ReservationConfirmed',reservationFor:{'@type':'Flight',departureAirport:{iataCode:'MAD',name:'Madrid Airport',address:{addressLocality:'Madrid',addressCountry:'ES'}},arrivalAirport:{iataCode:'RUH',name:'Riyadh Airport',address:{addressLocality:'Riyadh',addressCountry:'SA'}},departureTime:'2027-01-18T23:00:00+01:00',arrivalTime:'2027-01-19T07:00:00+03:00'}};
+ const html='<script type="application/ld+json">'+JSON.stringify(flight)+'</script>';
+ const opts={domain,key:Buffer.alloc(32,8),clock:()=>now,prepareAssociations:true};
+ ingestBookingMail(f.db,{recipient:alias.address,deliveryId:'return-with-rights',channel:'forward',issuerKey:'synthetic',html},{...opts,canRetainPlaceEvidence:context=>context.role==='departure_airport'});
+ const item=f.a.listBookingInboxItems()[0];
+ assert.equal(item.association.state,'unmatched','legacy ingress does not activate the flight segment migration');
+ assert.equal(f.a.readBookingReview(item.id).item.placeEvidence[0].iataCode,'MAD');
+ // Seed the already-defined structured segment shape; live extraction of
+ // segments remains disabled until the identity migration is approved.
+ const [candidate]=extractStructuredBookingMail(html,{includeFlightSegments:true});
+ const store=f.db.prepare('UPDATE owned_booking_inbox SET body=? WHERE owner_id=? AND id=?');
+ const read=f.db.prepare('SELECT body FROM owned_booking_inbox WHERE owner_id=? AND id=?');
+ const staged=JSON.parse(read.get('A',item.id).body);
+ store.run(JSON.stringify({...staged,extracted:candidate.extracted}),'A',item.id);
+ const before=f.a.get('a');
+ assert.equal(f.a.save({...before,revision:2},1),true);
+ const updated=f.a.listBookingInboxItems()[0];
+ assert.equal(updated.association.state,'ambiguous_needs_review');
+ assert.deepEqual(updated.association.candidates,[{tripId:'a',baseRevision:2,reason:'flight_departure'},{tripId:'a2',baseRevision:1,reason:'flight_departure'}]);
+ assert.equal(updated.review,undefined);
+ assert.equal(updated.status,'pending_link');
+ assert.deepEqual(f.b.listBookingInboxItems(),[]);
+ assert.deepEqual(f.a.get('a'),{...before,revision:2});
+ const deniedHtml=html.replace('RETURN','RETURN-DENIED');
+ ingestBookingMail(f.db,{recipient:alias.address,deliveryId:'return-no-rights',channel:'forward',issuerKey:'synthetic',html:deniedHtml},{...opts,canRetainPlaceEvidence:()=>false});
+ const denied=f.a.listBookingInboxItems().find(x=>x.id!==item.id);
+ const deniedStored=JSON.parse(read.get('A',denied.id).body);
+ store.run(JSON.stringify({...deniedStored,extracted:candidate.extracted}),'A',denied.id);
+ assert.equal(f.a.save({...before,revision:3},2),true);
+ assert.equal(f.a.listBookingInboxItems().find(x=>x.id===denied.id).association.state,'unmatched');
+ assert.equal(f.a.listBookingInboxItems().find(x=>x.id===item.id).association.candidates[0].baseRevision,3);
 });
