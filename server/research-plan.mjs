@@ -1,3 +1,4 @@
+import {discoveryCandidateLimit,validateModelBudgetProfile} from './research-model-budget.mjs';
 import {scheduleFlexibleCards} from './research-scheduling.mjs';
 import {geographicPoints} from './research-geography.mjs';
 import {meterProviderCall} from './provider-meter.mjs';
@@ -49,7 +50,7 @@ const string={type:'string'},nullable={type:['string','null']};
 const fields={evidenceId:string,quote:string,name:string,place:string,kind:{type:'string',enum:['event','place']},description:string,date:nullable,start:nullable,end:nullable,priceText:nullable,bookingUrl:nullable,scheduleType:{type:'string',enum:['fixed','range','weekly','daily','unknown']},dateFrom:nullable,dateTo:nullable,weekdays:{type:'array',items:{type:'integer'}},excludedDates:{type:'array',items:string},visitMinutes:{type:['integer','null']},dateEvidence:nullable,hoursEvidence:nullable,recurrenceEvidence:nullable,durationEvidence:nullable,exclusionsEvidence:nullable};
 export const extractionSchema={type:'object',additionalProperties:false,properties:{activities:{type:'array',items:{type:'object',additionalProperties:false,properties:fields,required:Object.keys(fields)}}},required:['activities']};
 
-export function normalizeActivities(raw,segments,input){
+export function normalizeActivities(raw,segments,input,{modelBudgetProfile='legacy',allowEmpty=false}={}){
  if(!obj(raw)||!Array.isArray(raw.activities))throw new ProviderError('INVALID_EXTRACTION','استجابة استخراج غير صالحة');
  const cards=[],seen=new Set(),rejections=[],indices=new Map();
  const reject=(i,reason)=>rejections.push({index:i,reason});
@@ -67,7 +68,7 @@ export function normalizeActivities(raw,segments,input){
   cards.push({id:'activity-'+(cards.length+1),name:clean(x.name),place:clean(x.place),description:clean(x.description),kind:x.kind,date:calendar.date,start:fixed?calendar.openingStart:null,end:fixed?calendar.openingEnd:null,durationMinutes:fixed?calendar.visitMinutes:null,calendar,priceText:str(x.priceText,200)&&contains(x.quote,x.priceText)?clean(x.priceText):null,bookingUrl:safeURL(x.bookingUrl)&&contains(x.quote,x.bookingUrl)?x.bookingUrl:null,source:{url:e.url,title:e.title,excerpt:clean(x.quote)},sources:e.sources??[{url:e.url,title:e.title}],status:'cited_candidate',verification:'independent_source_check_pending',mapSearchUrl:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.place+' '+input.destination)});
   indices.set(cards.at(-1).id,i);
  }
- const selected=prioritizeResearchCandidates(cards,12,input.activityPreferences);
+ const selected=prioritizeResearchCandidates(cards,discoveryCandidateLimit(modelBudgetProfile,allowEmpty),input.activityPreferences);
  const selectedIds=new Set(selected.map(c=>c.id));
  for(const c of cards.filter(c=>!selectedIds.has(c.id)))reject(indices.get(c.id),'CANDIDATE_NOT_SELECTED_FOR_REVIEW');
  return {cards:selected,rejected:rejections.length,rejections};
@@ -156,26 +157,28 @@ async function extract(report,segments,{env,fetcher}){
 
 // A durable discovery result contains validated local candidates and the
 // attribution metadata needed for the next stage, not the provider response.
-export function projectDiscoveryCheckpoint(report,body,{allowEmpty=false}={}){
+export function projectDiscoveryCheckpoint(report,body,{allowEmpty=false,modelBudgetProfile='legacy'}={}){
  const input=research(body),segments=evidenceSegments(report);
  if(!segments.length&&!allowEmpty)throw new ProviderError('UNANCHORED_CITATIONS','لا توجد مواضع استشهاد قابلة للربط ببطاقات');
- const local=extractLocal(segments),normalized=normalizeActivities(local,segments,input);
+ const local=extractLocal(segments),normalized=normalizeActivities(local,segments,input,{allowEmpty,modelBudgetProfile});
  const sources=items=>Array.isArray(items)?items.filter(s=>safeURL(s?.url)).map(s=>({url:s.url,title:typeof s.title==='string'?s.title.slice(0,300):''})):[];
  return {version:1,status:'research_candidate',destination:input.destination,startDate:input.startDate,endDate:input.endDate,
-  cards:normalized.cards,rejected:normalized.rejected,rejections:normalized.rejections,unparsedEvidenceBlocks:local.unparsed,evidenceBlockCount:segments.length,
+  ...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile,allowEmpty}),cards:normalized.cards,rejected:normalized.rejected,rejections:normalized.rejections,unparsedEvidenceBlocks:local.unparsed,evidenceBlockCount:segments.length,
   sources:sources(report.sources),consultedSources:sources(report.consultedSources),checkedAt:typeof report.checkedAt==='string'&&Number.isFinite(Date.parse(report.checkedAt))?report.checkedAt:null,searchCalls:Number.isSafeInteger(report.searchCalls)&&report.searchCalls>=0?report.searchCalls:null};
 }
-export function validateDiscoveryCheckpoint(checkpoint,input){
- if(checkpoint?.version!==1||checkpoint.status!=='research_candidate'||checkpoint.destination!==input.destination||checkpoint.startDate!==input.startDate||checkpoint.endDate!==input.endDate||!Array.isArray(checkpoint.cards)||checkpoint.cards.length>12||!Array.isArray(checkpoint.unparsedEvidenceBlocks)){throw new ProviderError('INVALID_DISCOVERY_CHECKPOINT','نتيجة الاكتشاف المحفوظة لا تطابق الطلب')}
+export function validateDiscoveryCheckpoint(checkpoint,input,{modelBudgetProfile='legacy',allowEmpty=false}={}){
+ validateModelBudgetProfile(modelBudgetProfile);
+ if(checkpoint?.version!==1||checkpoint.status!=='research_candidate'||checkpoint.destination!==input.destination||checkpoint.startDate!==input.startDate||checkpoint.endDate!==input.endDate||!Array.isArray(checkpoint.cards)||checkpoint.cards.length>discoveryCandidateLimit(modelBudgetProfile,allowEmpty)||!Array.isArray(checkpoint.unparsedEvidenceBlocks)){throw new ProviderError('INVALID_DISCOVERY_CHECKPOINT','نتيجة الاكتشاف المحفوظة لا تطابق الطلب')}
+ if((checkpoint.modelBudgetProfile??'legacy')!==modelBudgetProfile||(modelBudgetProfile!=='legacy'&&checkpoint.allowEmpty!==allowEmpty)){throw new ProviderError('INVALID_DISCOVERY_CHECKPOINT','ملف الاكتشاف المحفوظ لا يطابق الطلب')}
  return checkpoint;
 }
-function localCheckpointPreview(checkpoint,input,p,recommendationGate){
- validateDiscoveryCheckpoint(checkpoint,input);
+function localCheckpointPreview(checkpoint,input,p,recommendationGate,modelBudgetProfile){
+ validateDiscoveryCheckpoint(checkpoint,input,{modelBudgetProfile});
  const cards=recommendationGate?checkpoint.cards.filter(c=>recommendationGate.research(c)!=='excluded'):checkpoint.cards;
  const preview=buildPreview(cards,input,p);
  return {status:'cited_candidates',text:null,sources:recommendationGate?[...new Map(cards.flatMap(c=>c.sources??[]).map(s=>[s.url,s])).values()]:checkpoint.sources,checkedAt:checkpoint.checkedAt,searchCalls:checkpoint.searchCalls,usage:{research:null,extraction:null,extractionAttempts:[]},cards,rejected:checkpoint.rejected,rejections:checkpoint.rejections,extractionMode:'local',unparsedEvidenceBlocks:checkpoint.unparsedEvidenceBlocks,evidenceBlockCount:checkpoint.evidenceBlockCount,preview,verificationQueue:verificationQueue(cards,preview),note:'الاستشهاد يربط نتيجة النموذج بمصدر، ولا يعني تحققًا مستقلاً من الفعالية.',...(recommendationGate?{excludedCount:checkpoint.cards.length-cards.length,structuredOnly:true}:{})};
 }
-export async function researchActivities(body,{env=process.env,fetcher=fetch,store,onResearch,reuseReport,localOnly=false,recommendationGate}={}){
+export async function researchActivities(body,{env=process.env,fetcher=fetch,store,onResearch,reuseReport,localOnly=false,recommendationGate,modelBudgetProfile='legacy'}={}){
  const input=research(body);
  assert(daysBetween(input.startDate,input.endDate)<=45,'مدة البحث لا تتجاوز 45 يومًا');
  const p=planningInput(body.planning);
@@ -183,7 +186,7 @@ export async function researchActivities(body,{env=process.env,fetcher=fetch,sto
  if(localOnly&&!reuseReport)throw new ProviderError('OFFLINE_REQUIRES_CHECKPOINT','المعالجة المحلية تتطلب بحثًا محفوظًا');
  const report=reuseReport??await discover({...input,...(sourceHints.length?{sourceHints}:{})},{env,fetcher});
  if(onResearch)await onResearch(report);
- if(localOnly&&report.version===1&&report.status==='research_candidate'&&Array.isArray(report.cards))return localCheckpointPreview(report,input,p,recommendationGate);
+ if(localOnly&&report.version===1&&report.status==='research_candidate'&&Array.isArray(report.cards))return localCheckpointPreview(report,input,p,recommendationGate,modelBudgetProfile);
  const segments=evidenceSegments(report);
  if(!segments.length)throw new ProviderError('UNANCHORED_CITATIONS','لا توجد مواضع استشهاد قابلة للربط ببطاقات');
  const local=extractLocal(segments);
@@ -191,7 +194,7 @@ export async function researchActivities(body,{env=process.env,fetcher=fetch,sto
  // If some blocks are irregular, only those blocks go to the paid extractor.
  const remaining=segments.filter(s=>local.unparsed.includes(s.id));
  const extracted=remaining.length&&!localOnly?await extract(report,remaining,{env,fetcher}):{result:{activities:[]},usage:null,usageAttempts:[]};
- const {cards:normalizedCards,rejected,rejections}=normalizeActivities({activities:[...local.activities,...extracted.result.activities??[]]},segments,input);
+ const {cards:normalizedCards,rejected,rejections}=normalizeActivities({activities:[...local.activities,...extracted.result.activities??[]]},segments,input,{modelBudgetProfile});
  const extractionMode=localOnly||!remaining.length?'local':local.activities.length?'hybrid':'model';
  const cards=recommendationGate?normalizedCards.filter(c=>recommendationGate.research(c)!=='excluded'):normalizedCards;
  const excludedCount=normalizedCards.length-cards.length;

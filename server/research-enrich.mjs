@@ -1,3 +1,4 @@
+import {candidateBudget,expandedResearchLimits} from './research-model-budget.mjs';
 import {createHash} from 'node:crypto';
 import { discover } from './providers.mjs';
 import { evidenceSegments, normalizeActivities, buildPreview, planningInput, verificationQueue } from './research-plan.mjs';
@@ -85,17 +86,18 @@ export function applyReview(cards,findings){
  }
  return {reviewed,planningCards};
 }
-export async function enrichResearch(body,baseline,{env=process.env,fetcher=fetch,store,discoverer=discover,allowSupplement=true}={}){
+export async function enrichResearch(body,baseline,{env=process.env,fetcher=fetch,store,discoverer=discover,allowSupplement=true,modelBudgetProfile='legacy'}={}){
  const input=research(body),p=planningInput(body.planning);
  assert(p,'المراجعة تتطلب إعدادات المعاينة');
  assert((Date.parse(input.endDate)-Date.parse(input.startDate))/86400000<45,'مدة الرحلة لا تتجاوز 45 يومًا');
- assert(Array.isArray(baseline?.cards)&&baseline.cards.length<=12,'مرشحات البحث غير صالحة');
+ assert(Array.isArray(baseline?.cards)&&baseline.cards.length<=candidateBudget(modelBudgetProfile).primary,'مرشحات البحث غير صالحة');
+ const expanded=expandedResearchLimits(modelBudgetProfile,'review');
  const cards=baseline.cards,attempts=[],errors=[];
  let findings=[],reviewRejected=[],supplemental=[];
  if(cards.length){
-  attempts.push({stage:'review',maxToolCalls:8,maxOutputTokens:12000,status:'started'});
+  attempts.push({stage:'review',maxToolCalls:expanded?.tools??8,maxOutputTokens:expanded?.tokens??12000,status:'started'});
   try{
-   const r=await discoverer({destination:input.destination,startDate:input.startDate,endDate:input.endDate,candidates:cards.map(c=>({id:c.id,name:c.name,place:c.place,sourceHints:c.sources?.map(x=>x.url).slice(0,4),fields:['date','hours','closure','price','booking']}))},{env,fetcher,profile:'review'});
+   const r=await discoverer({destination:input.destination,startDate:input.startDate,endDate:input.endDate,candidates:cards.map(c=>({id:c.id,name:c.name,place:c.place,sourceHints:c.sources?.map(x=>x.url).slice(0,4),fields:['date','hours','closure','price','booking']}))},{env,fetcher,profile:'review',...(expanded?{modelBudgetProfile}:{})});
    ({findings,rejected:reviewRejected}=parseReview(r,cards,input));
    Object.assign(attempts.at(-1),{status:'completed',searchCalls:r.searchCalls,usage:r.usage??null});
    store?.rememberSources(input.destination,r.sources,r.checkedAt);

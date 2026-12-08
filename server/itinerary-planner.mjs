@@ -1,3 +1,4 @@
+import {candidateBudget} from './research-model-budget.mjs';
 import {tripMetadata} from './trip-metadata.mjs';
 // Deterministic private itinerary assembly. Source candidates are not confirmed.
 import {randomUUID} from 'node:crypto';
@@ -40,11 +41,11 @@ export function normalizeGeneration(raw,{now=Date.now()}={}){
  return {requestId:raw.requestId,discoveryInput,days,preferences:r.activityPreferences??null,metadata:tripMetadata(raw,{errorCode:'GENERATION_METADATA_INVALID'})};
 }
 const identity=(name,place)=>JSON.stringify([name,place].map(s=>s.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()));
-export function assembleItinerary(input,result,{id=randomUUID()}={}){
+export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfile='legacy'}={}){
  const days=structuredClone(input.days),prefs=input.preferences;
  const reserve=GENERATION_LIMITS.transferReserveMinutes,rest=Math.max(GENERATION_LIMITS.restMinutes,prefs?.minGapMinutes??0);
  const records=result?.activities;
- if(!Array.isArray(records)||records.length>GENERATION_LIMITS.candidates||new Set(records.map(c=>c.id)).size!==records.length||records.some(c=>!str(c.id,100)||!str(c.name,500)||!str(c.place,500)||c.id.startsWith('user-fixed-')))throw fail('GENERATION_EVIDENCE_INVALID');
+ if(!Array.isArray(records)||records.length>candidateBudget(modelBudgetProfile).total||new Set(records.map(c=>c.id)).size!==records.length||records.some(c=>!str(c.id,100)||!str(c.name,500)||!str(c.place,500)||c.id.startsWith('user-fixed-')))throw fail('GENERATION_EVIDENCE_INVALID');
  const scheduledResearch=result?.preview?.trip?.days??[];
  const fixedCandidates=scheduledResearch.flatMap(d=>(d.activities??[]).filter(a=>a.fixed).map(a=>({date:d.date,a})));
  const cards=[],fixed=[],withheld=[];
