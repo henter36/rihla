@@ -23,7 +23,7 @@ function createRunner() {
     perform(start, done, onError, () => {
       running = false;
       onBusy(false);
-    });
+    }).catch(onError); // perform handles its own errors; this keeps the promise handled
     return true;
   };
 }
