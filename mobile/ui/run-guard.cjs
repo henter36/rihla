@@ -1,12 +1,29 @@
 // One account action at a time, and none while offline: start() is called only after both
 // checks, so a blocked or overlapping tap sends no request (#422 review).
+async function perform(start, done, onError, release) {
+  try {
+    const result = await start();
+    await done(result);
+  } catch (e) {
+    onError(e);
+  } finally {
+    release();
+  }
+}
 function createRunner() {
   let running = false;
-  return function run({offline, onBlocked, onBusy, onError}, start, then) {
-    if (offline) { onBlocked(); return false; }
+  return function run({offline, onBlocked, onBusy, onError}, start, done) {
+    if (offline) {
+      onBlocked();
+      return false;
+    }
     if (running) return false;
-    running = true; onBusy(true);
-    Promise.resolve().then(start).then(then).catch(onError).finally(() => { running = false; onBusy(false); });
+    running = true;
+    onBusy(true);
+    perform(start, done, onError, () => {
+      running = false;
+      onBusy(false);
+    });
     return true;
   };
 }

@@ -119,7 +119,7 @@ function associationView(i, tripName = id => id) {
   if (a.state === 'unmatched') return {status: 'لم نجد رحلة تطابقه تلقائيًا', issues, confirm: 'راجعه واربطه برحلة', unlink: null, choose: false};
   return null;
 }
-function receivedView(inbox, limit = 5, tripName) {
+function receivedView(inbox, limit = 5, tripName = id => id) {
   const items = (inbox?.items ?? []).filter(i => i.status !== 'dismissed');
   if (!items.length) return null;
   return {
