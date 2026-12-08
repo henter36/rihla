@@ -95,11 +95,38 @@ const ITEM_STATUS = {pending_link: 'بانتظار الربط برحلة', linke
 // #310: the server found the same booking (provider and reference) already in a trip: never a second copy.
 const DUPLICATE = 'مطابق لحجز مسجّل في رحلتك؛ لن يُضاف مرة ثانية';
 const REPORTED = {reported_cancelled: 'الرسالة تذكر إلغاء الحجز', reported_pending: 'الرسالة تذكر أنه قيد الانتظار'};
-function receivedView(inbox, limit = 5) {
+// #401 (owner decision, 2026-12-08): a matching booking is linked automatically and shown as
+// «يحتاج تأكيدًا». Confirming is the existing review; unlinking keeps the booking in the inbox and
+// changes nothing at the provider. More than one matching trip: the traveler chooses.
+const ISSUE = {
+  reported_cancelled: 'الرسالة تذكر إلغاء الحجز',
+  reservation_state_unverified: 'حالة الحجز غير مؤكدة في الرسالة',
+  multiple_trips: 'يطابق أكثر من رحلة',
+  schedule_conflict: 'يتعارض مع برنامج الرحلة',
+  bound_trip_mismatch: 'لا يطابق تواريخ الرحلة المرتبطة بعنوان البريد',
+  bound_trip_unavailable: 'الرحلة المرتبطة بعنوان البريد لم تعد متاحة',
+};
+function associationView(i, tripName = id => id) {
+  const a = i.association;
+  if (i.status !== 'pending_link' || a == null) return null;
+  const names = (a.candidates ?? []).map(c => `«${tripName(c.tripId)}»`).join(' و');
+  const issues = (a.issues ?? []).map(x => ISSUE[x]).filter(Boolean);
+  if (a.state === 'auto_linked_needs_review') return {status: `رُبط تلقائيًا برحلة ${names} · يحتاج تأكيدًا`, issues, confirm: 'أكّد', unlink: 'افكّ الربط', choose: false};
+  if (a.state === 'ambiguous_needs_review') return {status: `يطابق رحلات ${names}؛ اختر رحلته`, issues, confirm: 'اختر الرحلة', unlink: 'لا تربطه', choose: true};
+  // Unlinking stops automatic linking only; the traveler can still link it by hand (#422 review).
+  if (a.state === 'unlinked_by_traveler') return {status: 'فككتَ ربطه؛ لن نربطه تلقائيًا مرة أخرى', issues, confirm: 'اربطه يدويًا', unlink: null, choose: false};
+  // No automatic link: the reasons stay visible (e.g. the trip bound to the address is gone).
+  if (a.state === 'unmatched') return {status: 'لم نجد رحلة تطابقه تلقائيًا', issues, confirm: 'راجعه واربطه برحلة', unlink: null, choose: false};
+  return null;
+}
+function receivedView(inbox, limit = 5, tripName = id => id) {
   const items = (inbox?.items ?? []).filter(i => i.status !== 'dismissed');
   if (!items.length) return null;
   return {
-    items: items.slice(0, limit).map(i => ({id: i.id, text: i.summary, status: i.duplicateOf ? DUPLICATE : ITEM_STATUS[i.status] ?? '', warn: REPORTED[i.reportedState] ?? null, reviewable: reviewable(i)})),
+    items: items.slice(0, limit).map(i => {
+      const a = i.duplicateOf ? null : associationView(i, tripName);
+      return {id: i.id, text: i.summary, status: i.duplicateOf ? DUPLICATE : a?.status ?? ITEM_STATUS[i.status] ?? '', warn: REPORTED[i.reportedState] ?? null, issues: a?.issues ?? [], reviewable: reviewable(i), cta: a?.confirm ?? 'راجعه واربطه برحلة', unlink: a?.unlink ?? null};
+    }),
     more: items.length > limit ? `و${items.length - limit} أخرى` : null,
   };
 }
@@ -126,11 +153,24 @@ function bookingReviewView(r) {
     method: e.method === 'model_extraction' ? 'استخرجناه آليًا من نص الرسالة؛ راجع كل حقل.' : 'من بيانات الحجز المضمّنة في الرسالة.',
     unverified: e.unverifiedFields.length ? `لم تذكر الرسالة: ${e.unverifiedFields.map(k => FIELD[k] ?? k).join('، ')}.` : null,
     trips: r.trips.map(t => ({value: t.id, label: `${t.destination ?? 'رحلة'} · ${f.dateRange(t.startDate, t.endDate)}`})),
-    preselect: r.boundTripId ?? (r.trips.length === 1 ? r.trips[0].id : null),
+    preselect: preselected(r),
     empty: r.trips.length ? null : 'لا رحلة لديك تتسع لتواريخ هذا الحجز. صمّم رحلة لها أولًا.',
     note: 'الربط يعني أنك راجعت هذه التفاصيل؛ لا يثبت الحجز لدى المزوّد ولا يغيّر برنامجك.',
   };
 }
+// The automatically linked trip is preselected; with several candidates the traveler chooses.
+function preselected(r) {
+  const a = r.item?.association;
+  const auto = a?.state === 'auto_linked_needs_review' && a.candidates?.length === 1 ? a.candidates[0].tripId : null;
+  const offered = id => id && r.trips.some(t => t.id === id) ? id : null;
+  return offered(auto) ?? r.boundTripId ?? (r.trips.length === 1 ? r.trips[0].id : null);
+}
+function unlinkBody(r) {
+  const a = r.item?.association;
+  if (!['auto_linked_needs_review', 'ambiguous_needs_review'].includes(a?.state)) throw new Error('لا ارتباط تلقائي لفكّه.');
+  return {associationRevision: a.associationRevision, reviewToken: r.reviewToken, confirm: true};
+}
+const UNLINKED = 'فُكّ الربط. بقي الحجز في صندوقك ولم يتغير شيء لدى المزوّد.';
 const FIELD = {country: 'البلد', startTime: 'وقت البداية', endTime: 'وقت النهاية', travelers: 'عدد المسافرين', endDate: 'تاريخ العودة', from: 'مطار المغادرة', to: 'مطار الوصول', title: 'الاسم', city: 'المدينة', startDate: 'التاريخ', kind: 'النوع'};
 function confirmBody(r, tripId) {
   const t = r.trips.find(x => x.id === tripId);
@@ -152,4 +192,4 @@ function mailError(e) {
   return e?.message || 'تعذر إكمال العملية.';
 }
 
-module.exports = {connectionsView, arrivalsView, formFromSuggestion, gapsView, homeBaseView, receivedView, bookingReviewView, confirmBody, reviewable, mailError, PROVIDERS};
+module.exports = {associationView, unlinkBody, UNLINKED, connectionsView, arrivalsView, formFromSuggestion, gapsView, homeBaseView, receivedView, bookingReviewView, confirmBody, reviewable, mailError, PROVIDERS};

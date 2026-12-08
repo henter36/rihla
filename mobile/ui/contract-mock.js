@@ -28,6 +28,7 @@ const {createLodgingPreview}=require('./preview-lodging.cjs');
 const {createJobPreview}=require('./preview-generation-job.cjs');
 const {createReturnPlanPreview}=require('./preview-return-plan.cjs');
 const {createFixedPreview}=require('./preview-fixed.cjs');
+const pa=require('./preview-association.cjs');
 const BOOKING_REQUESTS=require('../../contracts/examples/proposed/booking-requests.json');
 const BOOKING_MESSAGES=require('../../contracts/examples/proposed/booking-request-messages.json');
 const EDIT_EXAMPLE=require('../../contracts/examples/current/edit-remove.json');
@@ -203,7 +204,7 @@ export function createContractMock(){
  const edits={model:model0,proposals:{},seq:0,saved:pe.seedSaved(model0),placements:{}};
  let prefs={...examples['/me/preferences']};
  const gen={drafts:{}},trips=clone(examples['/me/trips']);
- const mail={inbox:clone(examples['/me/booking-inbox'])};// mail connections (#184): preview links instantly, no provider page
+ const mail={inbox:pa.seedAssociations(clone(examples['/me/booking-inbox']))};// #401 one auto-linked lodging// mail connections (#184): preview links instantly, no provider page
  let wishlist=JSON.parse(JSON.stringify(examples['/trips/trip-ist/wishlist']));
  const bookings=createBookingPreview(BOOKING_REQUESTS,()=>edits.model.revision,BOOKING_MESSAGES);// #196
  const lodging=createLodgingPreview(()=>edits.model,m=>{edits.model=m});// #308
@@ -221,6 +222,8 @@ export function createContractMock(){
    if(live)return live();
    const breq=bookings.get(path);
    if(breq!==undefined)return breq;
+   const assoc=pa.read(mail.inbox,path,TOKEN);
+   if(assoc!==undefined)return assoc;
    const br=bookingReview(mail,trips,path);
    if(br!==undefined)return br;
    const ex=/^\/me\/privacy\/requests\/([^/]+)\/export$/.exec(path);
@@ -243,6 +246,8 @@ export function createContractMock(){
    if(path.startsWith('/me/privacy/'))return privacyPost(privacy,path,body);
    if(path==='/itineraries/jobs')return jobs.accept(body);
    if(path==='/trips/trip-ist/return-plan-preview')return returnPlan(body);
+   const unlinked=pa.unlink(mail.inbox,path,body,TOKEN);
+   if(unlinked!==undefined){mail.inbox=unlinked.inbox;return unlinked.receipt}
    const mailed=lodging.post(path,body)??fixed.post(path,body)??bookings.post(path,body)??bookingConfirm(mail,path,body)??mailLink(mail,path);
    if(mailed!==undefined)return mailed;
    const created=itineraryPost(gen,edits,trips,path,body);
