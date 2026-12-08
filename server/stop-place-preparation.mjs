@@ -2,6 +2,7 @@
 // Candidate data is request-local; only explicit approval can save a Place ID.
 // The caller supplies trusted, owner-scoped stations and source records.
 import {searchPlaces} from './providers.mjs';
+import {preparedPlaceLanguage} from './place-search-language.mjs';
 import {venueNeedsResolution} from './research-replay.mjs';
 import {coordinates} from './routing-point.mjs';
 import {straightLineMeters} from './research-geography.mjs';
@@ -102,12 +103,12 @@ async function searchWithCount(query,search,options){
   return {status:'provider_failed',rows:[],complete:false,providerRequests:dispatched};
  }
 }
-async function readCandidates(query,reads,search,options){
+async function readCandidates(query,key,reads,search,options){
  if(!query)return {status:'not_requested',rows:[],complete:false};
- if(!reads.has(query))reads.set(query,Promise.resolve().then(()=>searchWithCount(query,search,options)));
- return reads.get(query);
+ if(!reads.has(key))reads.set(key,Promise.resolve().then(()=>searchWithCount(query,search,options)));
+ return reads.get(key);
 }
-export async function prepareStopPlaces({stations=[],saved=[],evidence=[],destination=null}={}, {search=searchPlaces,env=process.env,fetcher=fetch,reads=new Map()}={}){
+export async function prepareStopPlaces({stations=[],saved=[],evidence=[],destination=null}={}, {search=searchPlaces,env=process.env,fetcher=fetch,reads=new Map(),registry=null}={}){
  const savedIndex=stationIndex(saved),sourceIndex=stationIndex(evidence),out=[];
  let providerRequests=0;
  for(const station of stations){
@@ -117,8 +118,9 @@ export async function prepareStopPlaces({stations=[],saved=[],evidence=[],destin
   const base={dayId,stopId,label,originalPlace,savedPlaceId:savedId};
   if(savedId){out.push({...base,proposedPlace:null,alternatives:[],searchOutcome:'saved'});continue}
   const query=queryFor(label,station.locality??destination,source);
-  const started=!!query&&!reads.has(query);
-  const result=await readCandidates(query,reads,search,{env,fetcher});
+  const languageCode=preparedPlaceLanguage(registry,source?.sourceRef),readKey=JSON.stringify([query,languageCode]);
+  const started=!!query&&!reads.has(readKey);
+  const result=await readCandidates(query,readKey,reads,search,{env,fetcher,languageCode});
   if(started)providerRequests+=result.providerRequests??0;
   out.push({...base,...proposal(result.rows,source,result.complete),searchOutcome:result.status});
  }
