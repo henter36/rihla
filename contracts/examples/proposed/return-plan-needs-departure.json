@@ -1,0 +1,32 @@
+{
+  "tripId": "trip-example",
+  "baseRevision": 3,
+  "origin": {
+    "label": "الفندق الأخير",
+    "source": "planned_lodging",
+    "placeId": "hotel-example"
+  },
+  "destination": null,
+  "flight": {
+    "bookingItemId": "booking-example",
+    "segmentId": "segment-return",
+    "airport": "IST",
+    "departureAt": null,
+    "zone": null,
+    "terminal": null,
+    "evidence": "details_missing",
+    "label": "إسطنبول إلى الرياض"
+  },
+  "flightChoices": [],
+  "zone": "Europe/Istanbul",
+  "leaveAt": null,
+  "recommendedAirportArrivalAt": null,
+  "options": [],
+  "buffers": [],
+  "conflicts": [],
+  "note": "وقت الإقلاع غير محفوظ؛ راجع تذكرتك.",
+  "saved": false,
+  "providerMutation": false,
+  "bookingExecuted": false,
+  "status": "needs_departure_details"
+}
