@@ -28,7 +28,7 @@ function localArrival(ms,day){
 function duration(s){return typeof s==='string'&&/^\d+(?:\.\d+)?s$/.test(s)?Number(s.slice(0,-1))*1000:null}
 function stamp(s){return typeof s==='string'&&/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(s)&&Number.isFinite(Date.parse(s))?Date.parse(s):null}
 const txt=s=>typeof s==='string'&&s.trim()?s:null;
-export function transitTimeline(result,requestedAt,day){
+function buildTransitTimeline(result,requestedAt,local){
  const start=stamp(requestedAt);
  if(start===null||!int(result.durationMinutes,0,1440))throw fail('INVALID_TRANSIT_DURATION');
  const steps=(Array.isArray(result.legs)?result.legs:[]).flatMap(l=>Array.isArray(l.steps)?l.steps:[]);
@@ -44,18 +44,29 @@ export function transitTimeline(result,requestedAt,day){
   if(depart===null||arrive===null||depart<cursor||arrive<=depart||arrive-start>DAY)throw fail('TRANSIT_TIMELINE_CONFLICT');
   const depName=txt(st.departureStop?.name),arrName=txt(st.arrivalStop?.name);
   if(!depName||!arrName)throw fail('TRANSIT_STOP_MISSING');
-  boardings.push({departureStop:depName,arrivalStop:arrName,departureTime:st.departureTime,arrivalTime:st.arrivalTime,departureLocal:localArrival(depart,day),arrivalLocal:localArrival(arrive,day),line:txt(t.transitLine?.nameShort)??txt(t.transitLine?.name),vehicle:txt(t.transitLine?.vehicle?.type),headsign:txt(t.headsign),stopCount:int(t.stopCount,0,10000)?t.stopCount:null,waitingMinutes:Math.ceil((depart-cursor)/MIN)});
+  boardings.push({departureStop:depName,arrivalStop:arrName,departureTime:st.departureTime,arrivalTime:st.arrivalTime,departureLocal:local(depart),arrivalLocal:local(arrive),line:txt(t.transitLine?.nameShort)??txt(t.transitLine?.name),vehicle:txt(t.transitLine?.vehicle?.type),headsign:txt(t.headsign),stopCount:int(t.stopCount,0,10000)?t.stopCount:null,waitingMinutes:Math.ceil((depart-cursor)/MIN)});
   cursor=arrive;
  }
  if(!boardings.length)throw fail('TRANSIT_BOARDING_MISSING');
  // Use the later of reported route duration and reconstructed stop/walk
  // timeline. No departure of a different train is silently substituted.
  const arrivalMs=Math.max(cursor,start+result.durationMinutes*MIN);
- const arrival=localArrival(arrivalMs,day);
+ const arrival=local(arrivalMs);
  const fare=result.transitFare,units=typeof fare?.units==='string'||typeof fare?.units==='number'?String(fare.units):'';
  const nanos=fare?.nanos??0;
  const publishedFare=fare&&/^[A-Z]{3}$/.test(fare.currencyCode??'')&&/^\d{1,12}$/.test(units)&&int(nanos,0,999999999)?{currency:fare.currencyCode,amount:Number(units)+nanos/1e9}:null;
  return {arrival,arrivalMs,boardings,transfers:Math.max(0,boardings.length-1),walkingMinutes:Math.ceil(walking/MIN),walkingMeters:walkingDistanceKnown?walkingMeters:null,reportedFare:publishedFare};
+}
+export function transitTimeline(result,requestedAt,day){
+ return buildTransitTimeline(result,requestedAt,ms=>localArrival(ms,day));
+}
+// Return previews use absolute provider instants rather than same-day
+// minute subtraction. Preserve dates when midnight or a clock fold occurs.
+export function returnTransitTimeline(result,requestedAt,zone){
+ const f=formatter(zone);
+ const local=ms=>parts(Math.ceil(ms/MIN)*MIN,f);
+ const timeline=buildTransitTimeline(result,requestedAt,ms=>local(ms).minutes);
+ return {...timeline,arrivalDate:local(timeline.arrivalMs).date,boardings:timeline.boardings.map(b=>({...b,departureDate:local(Date.parse(b.departureTime)).date,arrivalDate:local(Date.parse(b.arrivalTime)).date}))};
 }
 export function transportPlan(manifest,saved){
  const source=saved?.result?.preview?.trip?.days;
