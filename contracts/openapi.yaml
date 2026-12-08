@@ -3345,6 +3345,9 @@ paths:
           required: true
           schema:
             type: "string"
+            minLength: 1
+            maxLength: 128
+            pattern: "^(?=[\\s\\S]*\\S)[^<>\\x00-\\x1f\\x7f]+$"
       responses:
         "200":
           description: "الارتباط القابل للفك ورمز المراجعة"
@@ -3352,6 +3355,8 @@ paths:
             "application/json":
               schema:
                 $ref: "#/components/schemas/BookingAssociationRead"
+        "400":
+          description: "معرف عنصر غير صالح"
         "404":
           description: "العنصر غير متاح للمالك"
         "409":
