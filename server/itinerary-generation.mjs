@@ -15,7 +15,7 @@ import {previewWalkingRepair,previewWalkingReorder} from './route-repair.mjs';
 // Local-development generation coordinator. Durable attempt IDs prevent
 // replay after a crash; route references remain ephemeral even with opt-in draft storage.
 import {normalizeGeneration,assembleItinerary,GENERATION_LIMITS} from './itinerary-planner.mjs';
-import {newJourneyState,runJourney,JOURNEY_BUDGET} from './research-journey.mjs';
+import {newJourneyState,restorePolicyBoundJourneyState,runJourney,JOURNEY_BUDGET} from './research-journey.mjs';
 import {researchActivities} from './research-plan.mjs';
 import {enrichResearch} from './research-enrich.mjs';
 import {inspectSources} from './research-source-inspection.mjs';
@@ -41,7 +41,8 @@ function chooseOfferedReplacement(candidates,start,records,preferences,target){
  return null;
 }
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,focusedResearch=researcher?null:runFocusedReplacementResearch}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch}={}){
+ if(fencedRecovery&&(!durableDrafts||researcher||journeyRunner!==runJourney)){throw fail('GENERATION_RECOVERY_DISABLED',503)}
  const drafts=new Map();let busy=false,reviews,activeRequestId=null;
  // Construct the review service only when reviewing a generated itinerary.
  // Independent discovery endpoints must never access the trip store.
@@ -161,16 +162,24 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   return result;
  }
  const proposal=d=>({baseRevision:d.preview.trip.revision,next:d.preview.trip,issues:d.preview.issues,affected:d.preview.trip.days.map(x=>x.id)});
- async function live(input,requestId,onComplete){
+ function journeyConfiguration(input){
   const hosts=(env.RIHLA_GENERATION_HOSTS??'').split(',').map(s=>s.trim()).filter(Boolean);
-  const state=newJourneyState(input,hosts,clock());
-  const configuration=generationSourceRegistry(input.destination,env);
+  return {hosts,configuration:generationSourceRegistry(input.destination,env)};
+ }
+ function configuredJourney(input,progress,results){
+  const {hosts,configuration}=journeyConfiguration(input);
+  const state=progress?restorePolicyBoundJourneyState(input,hosts,configuration.registry,progress,results):newJourneyState(input,hosts,clock());
   state.sourceRegistry=configuration.registry;
-  const services={validate:x=>x,discover,extract:researchActivities,enrich:enrichResearch,inspect:inspectSources,reconcile:reconcileEvidence,supplement:unifiedResearch,lookupIndex:configuredIndexLookup(env)};
+  return {state,configuration};
+ }
+ async function live(input,requestId,onComplete,executionToken=null,recovered){
+  const {state,configuration}=recovered??configuredJourney(input,null,{});
+  const services={validate:x=>x,discover,extract:researchActivities,enrich:enrichResearch,inspect:inspectSources,reconcile:reconcileEvidence,supplement:unifiedResearch,lookupIndex:configuredIndexLookup(env),...journeyServices};
   // Persist terminal progress together with the organized draft, not before it.
   const resultWithContext=result=>({...result,sourceRegistryStatus:configuration.status,verificationContext:generationVerificationContext(state)});
   const save=durableDrafts?checkpoint=>{
    if(checkpoint.status==='completed')return onComplete(resultWithContext(checkpoint.result),checkpoint);
+   if(executionToken!==null){return store.checkpointGenerationProgress(requestId,checkpoint,{captureDiscovery:true,executionToken})}
    return store.checkpointGenerationProgress(requestId,checkpoint,{captureDiscovery:journeyRunner===runJourney});
   }:()=>{};
   const result=await journeyRunner(state,{services,save,env,fetcher});
@@ -181,27 +190,32 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   const preview=assembleItinerary(input,result);
   return {requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,discoveryInput:input.discoveryInput,records:result.activities,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
  }
- function persistDurableDraft(d,terminalProgress){
-  const saved=store.completeGenerationJob(d.requestId,{tripId:d.preview.trip.id,revision:d.preview.trip.revision,expiresAt:d.expiresAt,draft:d,...(terminalProgress?{terminalProgress}:{})});
+ function persistDurableDraft(d,terminalProgress,executionToken=null){
+  const saved=store.completeGenerationJob(d.requestId,{tripId:d.preview.trip.id,revision:d.preview.trip.revision,expiresAt:d.expiresAt,draft:d,...(terminalProgress?{terminalProgress}:{}),...(executionToken===null?{}:{executionToken})});
   d.snapshotFingerprint=saved.snapshotFingerprint;
  }
  function persistDraft(d){
   if(durableDrafts)persistDurableDraft(d);
   else store.finishGeneration(d.requestId,'draft_ready');
  }
- async function executeClaimed(input,normalized){
+ async function executeClaimed(input,normalized,executionToken=null,recovered){
   busy=true;activeRequestId=input.requestId;
   try{
    let completed;
    const rawResult=researcher?await researcher(input.discoveryInput):await live(input.discoveryInput,input.requestId,(result,terminal)=>{
     const draft=buildDraft(input,normalized,result);
+    if(executionToken!==null){persistDurableDraft(draft,terminal,executionToken);completed=draft;return}
     persistDurableDraft(draft,terminal);completed=draft;
-   });
+   },executionToken,recovered);
+   if(executionToken!==null&&!completed){throw fail('GENERATION_PROGRESS_INVALID')}
    const d=completed??buildDraft(input,normalized,rawResult);
    if(!completed)persistDraft(d);
    drafts.set(input.requestId,d);publishAudit(d);return output(d);
   }catch(e){
-   if(!durableDrafts||store.readGenerationJob(input.requestId)?.status==='started'){store.finishGeneration(input.requestId,'blocked')}
+   if(!durableDrafts||store.readGenerationJob(input.requestId)?.status==='started'){
+    if(executionToken===null){store.finishGeneration(input.requestId,'blocked')}
+    else{try{store.finishGeneration(input.requestId,'blocked',executionToken)}catch(finishError){if(finishError?.code!=='GENERATION_LEDGER_CONFLICT'){throw finishError}}}
+   }
    throw e;
   }
   finally{busy=false;activeRequestId=null}
@@ -209,6 +223,10 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  function requireQueue(){
   if(!durableDrafts||typeof store.takeGenerationQueue!=='function')throw fail('GENERATION_QUEUE_DISABLED',503);
   if(!researcher&&env.RIHLA_GENERATION_ENABLED!=='1')throw fail('GENERATION_DISABLED',503);
+ }
+ function requireFencedRecovery(){
+  requireQueue();
+  if(!fencedRecovery||['takeGenerationExecution','readGenerationRecoverySnapshot','claimGenerationRecovery'].some(name=>typeof store[name]!=='function')){throw fail('GENERATION_RECOVERY_DISABLED',503)}
  }
  function jobStatus(id){
   const status=readGenerationStatus(store,id);
@@ -225,9 +243,25 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   async runQueued(id){
    requireQueue();prune();
    if(busy||drafts.size>=GENERATION_LIMITS.maxDrafts)throw fail('GENERATION_BUSY',429);
+   if(fencedRecovery){
+    requireFencedRecovery();
+    const claimed=store.takeGenerationExecution(id);
+    return claimed?executeClaimed(claimed.input,JSON.stringify(claimed.input),claimed.executionToken):null;
+   }
    const input=store.takeGenerationQueue(id);
    if(!input)return null;
    return executeClaimed(input,JSON.stringify(input));
+  },
+  // Trusted worker entry only; no HTTP route or automatic adoption is enabled.
+  async resumeQueued(id){
+   requireFencedRecovery();prune();
+   if(busy||drafts.size>=GENERATION_LIMITS.maxDrafts){throw fail('GENERATION_BUSY',429)}
+   const snapshot=store.readGenerationRecoverySnapshot(id);
+   if(!snapshot){return null}
+   const recovered=configuredJourney(snapshot.input.discoveryInput,snapshot.progress,snapshot.results);
+   const claimed=store.claimGenerationRecovery(id,snapshot.claim);
+   if(!claimed){return null}
+   return executeClaimed(claimed.input,JSON.stringify(claimed.input),claimed.executionToken,recovered);
   },
   async generate(raw){
    if(!researcher&&env.RIHLA_GENERATION_ENABLED!=='1')throw fail('GENERATION_DISABLED',503);
