@@ -81,6 +81,23 @@ function setStop(route, di, si, label, p) {
   };
 }
 
+const validId = x => typeof x === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(x);
+const candidate = c => c != null && validId(c.placeId) && typeof c.name === 'string' && c.name.trim() !== '';
+function serverProposal(template, di, si) {
+  const stop = template?.days?.[di]?.stops?.[si];
+  const p = stop == null ? null : stop.proposedPlace;
+  if (!candidate(p)) return {};
+  if (p.match === 'matched') return {place: {placeId: p.placeId, name: p.name, address: p.address ?? null, auto: true}};
+  return {uncertain: true};
+}
+// The server's proposal and alternatives for a stop the traveler still has to choose.
+function serverOptions(templateStop) {
+  if (templateStop == null) return [];
+  const list = [templateStop.proposedPlace, ...(Array.isArray(templateStop.alternatives) ? templateStop.alternatives : [])].filter(c => candidate(c));
+  const seen = new Set();
+  return list.filter(c => !seen.has(c.placeId) && seen.add(c.placeId)).map(c => ({placeId: c.placeId, name: c.name, address: c.address ?? null}));
+}
+
 // Template → selection with every place Rihla can stand behind filled. scope ties the memory to
 // this draft and destination; a new trip or «ابدأ من جديد» starts a new scope.
 async function prepare(route, locality, search, known = null, scope = norm(locality)) {
@@ -88,6 +105,14 @@ async function prepare(route, locality, search, known = null, scope = norm(local
   const toSearch = [], ambiguous = [];
   next.selection.days.forEach((d, di) => d.stops.forEach((st, si) => {
     if (st.confirmed && st.placeId) return;
+    // #401: the server's own preparation comes first. «matched» is proposed like a search result;
+    // «uncertain» is never chosen here — the route step offers its alternatives as taps.
+    const server = serverProposal(route.template, di, si);
+    if (server.place) { next = setStop(next, di, si, st.label, server.place); return; }
+    if (server.uncertain) {
+      if (!ambiguous.includes(st.label)) ambiguous.push(st.label);
+      return;
+    }
     const hit = lookup(mem, d, st);
     if (hit.place) next = setStop(next, di, si, st.label, hit.place);
     else if (hit.ambiguous) { if (!ambiguous.includes(st.label)) ambiguous.push(st.label); }
@@ -100,7 +125,7 @@ async function prepare(route, locality, search, known = null, scope = norm(local
     if (p) next = setStop(next, di, si, st.label, p);
   }));
   mem = remember(mem, next);
-  return {route: next, missing: [...missing, ...ambiguous], ambiguous, known: mem};
+  return {route: next, missing: [...missing, ...ambiguous], notFound: missing, ambiguous, known: mem};
 }
 
 // Review list: one line per distinct place; a label with two places is marked so both addresses
@@ -115,11 +140,19 @@ function placesView(route) {
 }
 
 const quoted = l => '«' + l + '»';
+// What the route step says about the stops left open: not found vs. more than one possible place.
+function noteFor(p) {
+  const parts = [];
+  if (p.notFound?.length) parts.push(TEXT.missing(p.notFound));
+  if (p.ambiguous?.length) parts.push(`لـ${p.ambiguous.map(l => quoted(l)).join('، ')} أكثر من مكان محتمل؛ اختر المقصود.`);
+  return parts.join(' ');
+}
 const TEXT = {
   preparing: 'نجهّز أماكن المحطات ونراجع الانتقالات…',
   missing: labels => `لم نجد مكان ${labels.map(l => quoted(l)).join('، ')}؛ حدده من البحث وتبقى بقية الأماكن كما هي.`,
   review: 'اقترحنا هذه الأماكن من الخرائط حسب الاسم والوجهة. تأكد أنها المقصودة؛ يمكنك تغيير أي منها قبل الحفظ.',
   conflict: 'لهذا الاسم أكثر من مكان في رحلتك؛ تأكد من العنوان.',
+  choose: 'لم نتأكد من هذا المكان؛ اختر المقصود:',
 };
 
-module.exports = {pendingLabels, resolve, remember, placesView, prepare, emptyKnown, TEXT};
+module.exports = {noteFor, pendingLabels, resolve, remember, placesView, prepare, emptyKnown, serverOptions, TEXT};
