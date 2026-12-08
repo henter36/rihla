@@ -215,8 +215,8 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  // A label with no search result is the only thing left to choose by hand.
  const showReview=(r,t)=>{setReview(em.reviewView(r,t,draft.model));setAccepted(false);setStep('review')};
  // A leg that does not fit is switched to the mode the server found fitting, then reviewed again.
- const reviewed=(sel,t)=>am.reviewFitting(x=>api.review(attempt,x),sel).then(({result,selection,changes})=>{
-  setRoute(r=>r&&{...r,selection});setModeNotes(changes.map(c=>am.changeText(c,t)));
+ const reviewed=(sel,t)=>am.reviewFitting(x=>api.review(attempt,x),sel).then(({result,selection,changes,exhausted})=>{
+  setRoute(r=>r&&{...r,selection});setModeNotes([...changes.map(c=>am.changeText(c,t)),...(exhausted?[am.EXHAUSTED(changes.length)]:[])]);
   if(result.status==='route_review_blocked'){setReview({...em.reviewView(result,t,draft.model),raw:result.repair??null});setStep('review');return}
   showReview(result,t);
  });
