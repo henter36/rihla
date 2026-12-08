@@ -78,6 +78,37 @@ function locality(place){
  const city=clean(address.addressLocality,120),country=clean(address.addressCountry,120)??clean(address.addressCountry?.name,120);
  return city?{city,...(country?{country}:{})}:null;
 }
+// Original reservation markup is evidence, not a verified venue or map result.
+// Keep it separate from legacy facts/fingerprints until storage and review
+// contracts are approved. Never copy guest/contact data or raw payloads.
+function coordinate(value,limit){
+ const n=typeof value==='string'&&/^[+-]?\d+(?:\.\d+)?$/.test(value)?Number(value):value;
+ return typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=limit?n:null;
+}
+function venuePoint(geo){
+ if(!object(geo))return null;
+ const latitude=coordinate(geo.latitude,90),longitude=coordinate(geo.longitude,180);
+ return latitude===null||longitude===null?null:{latitude,longitude};
+}
+function venueAddress(address){
+ if(!object(address))return null;
+ const value={streetAddress:clean(address.streetAddress,300),postalCode:clean(address.postalCode,40),city:clean(address.addressLocality,120),region:clean(address.addressRegion,120),country:clean(address.addressCountry,120)??clean(address.addressCountry?.name,120)};
+ return Object.values(value).some(v=>v!==null)?value:null;
+}
+function venueEvidence(venue,role){
+ if(!object(venue))return null;
+ const name=clean(venue.name,200),iataCode=code(venue.iataCode),address=venueAddress(venue.address),point=venuePoint(venue.geo);
+ if(!name&&!iataCode&&!address&&!point)return null;
+ return {role,name,iataCode,address,point,source:'reservation_markup',reviewRequired:true};
+}
+function bookingPlaceEvidence(r,kind){
+ const venue=r.reservationFor;
+ if(kind==='lodging'){
+  const evidence=venueEvidence(venue,'lodging');
+  return evidence?[evidence]:[];
+ }
+ return [venueEvidence(venue.departureAirport,'departure_airport'),venueEvidence(venue.arrivalAirport,'arrival_airport')].filter(e=>e!==null);
+}
 function missing(extracted){
  const fields=['country','startTime','endTime','travelers'];
  if(extracted.kind==='flight'){fields.push('endDate','from','to')}
@@ -108,7 +139,7 @@ function flight(r,includeFlightSegments){
  return {kind:'flight',title:from+' → '+to,...location,startDate:arrival.date,endDate:null,startTime:arrival.minute,endTime:null,from,to,travelers:party(r.numPassengers),...(includeFlightSegments===true?{flightSegments:[segment(f,departure,arrival,from,to)]}:{})};
 }
 // Keep durable inbox fingerprints unchanged until the segment migration is ready.
-export function extractStructuredBookingMail(html,{includeFlightSegments=false}={}){
+export function extractStructuredBookingMail(html,{includeFlightSegments=false,includePlaceEvidence=false}={}){
  if(typeof html!=='string'||Buffer.byteLength(html)>MAX_HTML){return []}
  const output=[];
  for(const r of structuredScripts(html)){
@@ -117,7 +148,7 @@ export function extractStructuredBookingMail(html,{includeFlightSegments=false}=
   // Reference is internal matching evidence only. Do not expose it on the
   // inbox card, and never copy passenger names or arbitrary markup.
   const extracted={...value,method:'structured_markup',unverifiedFields:missing(value)};
-  output.push({extracted,reservationState:reservationState(r.reservationStatus),reference:clean(r.reservationNumber,120),reviewRequired:true});
+  output.push({extracted,reservationState:reservationState(r.reservationStatus),reference:clean(r.reservationNumber,120),reviewRequired:true,...(includePlaceEvidence===true?{placeEvidence:bookingPlaceEvidence(r,value.kind)}:{})});
  }
  return output;
 }
