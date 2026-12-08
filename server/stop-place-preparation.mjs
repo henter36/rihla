@@ -81,10 +81,12 @@ function originalView(evidence){
 }
 function searchOutcome(result){
  if(result?.status!=='place_candidates'||!Array.isArray(result.places))return {status:'provider_failed',rows:[],complete:false};
- const rows=candidates(result),complete=result.complete===true&&rows.length===result.places.length;
+ const rows=candidates(result),complete=result.complete===true&&result.providerFailed!==true&&rows.length===result.places.length;
  let status='incomplete';
- if(complete)status=rows.length?'found':'no_matches';
- return {status,rows,complete};
+ if(result.providerFailed===true)status='provider_failed';
+ else if(complete)status=rows.length?'found':'no_matches';
+ const providerRequests=Number.isSafeInteger(result.providerRequests)&&result.providerRequests>0?result.providerRequests:1;
+ return {status,rows,complete,providerRequests};
 }
 async function readCandidates(query,reads,search,options){
  if(!query)return {status:'not_requested',rows:[],complete:false};
@@ -94,15 +96,19 @@ async function readCandidates(query,reads,search,options){
  return reads.get(query);
 }
 export async function prepareStopPlaces({stations=[],saved=[],evidence=[],destination=null}={}, {search=searchPlaces,env=process.env,fetcher=fetch,reads=new Map()}={}){
- const savedIndex=stationIndex(saved),sourceIndex=stationIndex(evidence),out=[],before=reads.size;
+ const savedIndex=stationIndex(saved),sourceIndex=stationIndex(evidence),out=[];
+ let providerRequests=0;
  for(const station of stations){
   const {dayId,stopId,label}=station,key=stationKey(dayId,stopId,label);
   const prior=savedIndex.get(key)??[],savedId=uniqueSaved(prior);
   const source=original(sourceIndex.get(key)??[]),originalPlace=originalView(source);
   const base={dayId,stopId,label,originalPlace,savedPlaceId:savedId};
   if(savedId){out.push({...base,proposedPlace:null,alternatives:[],searchOutcome:'saved'});continue}
-  const result=await readCandidates(queryFor(label,station.locality??destination,source),reads,search,{env,fetcher});
+  const query=queryFor(label,station.locality??destination,source);
+  const started=!!query&&!reads.has(query);
+  const result=await readCandidates(query,reads,search,{env,fetcher});
+  if(started)providerRequests+=result.providerRequests??1;
   out.push({...base,...proposal(result.rows,source,result.complete),searchOutcome:result.status});
  }
- return {stations:out,providerRequests:reads.size-before};
+ return {stations:out,providerRequests};
 }
