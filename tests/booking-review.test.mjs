@@ -150,3 +150,65 @@ test('trusted ingress retains authorized original evidence atomically, ignores e
  assert.equal(f.a.listBookingPlaceEvidence().length,1);
  assert.deepEqual(f.b.listBookingPlaceEvidence(),[]);
 });
+
+test('trusted opt-in links a structured booking tentatively without changing itinerary or protecting a reservation',t=>{
+ const f=setup(t),before=f.a.get('a'),alias=f.a.issueBookingMailAlias('a',domain);
+ const envelope={recipient:alias.address,deliveryId:'tentative',channel:'forward',issuerKey:'synthetic',html:'<script type="application/ld+json">'+JSON.stringify(hotel)+'</script>'};
+ ingestBookingMail(f.db,envelope,{domain,key:Buffer.alloc(32,8),clock:()=>now,prepareAssociations:true});
+ const item=f.a.listBookingInboxItems()[0],review=f.a.readBookingReview(item.id);
+ assert.equal(item.status,'pending_link');
+ assert.equal(item.review,undefined);
+ assert.equal(item.association.state,'auto_linked_needs_review');
+ assert.deepEqual(item.association.candidates,[{tripId:'a',baseRevision:1,reason:'lodging_overlap'}]);
+ assertSchema('BookingAssociation',item.association);
+ assert.deepEqual(f.a.get('a'),before);
+ assert.deepEqual(f.a.getTripGaps('a').items,[]);
+ assert.equal(f.a.confirmBookingReview(confirm(review)).association,undefined);
+ assert.deepEqual(f.a.get('a'),before);
+});
+test('ambiguous owner trips remain candidates; unlink is explicit, durable and invalidates old review',t=>{
+ const f=setup(t),alias=f.a.issueBookingMailAlias(null,domain);
+ const envelope={recipient:alias.address,deliveryId:'ambiguous',channel:'forward',issuerKey:'synthetic',html:'<script type="application/ld+json">'+JSON.stringify(hotel)+'</script>'};
+ const opts={domain,key:Buffer.alloc(32,8),clock:()=>now,prepareAssociations:true};
+ ingestBookingMail(f.db,envelope,opts);
+ const item=f.a.listBookingInboxItems()[0],old=f.a.readBookingReview(item.id),link=f.a.readBookingAssociation(item.id);
+ assert.equal(item.association.state,'ambiguous_needs_review');
+ assert.deepEqual(item.association.candidates.map(c=>c.tripId),['a','a2']);
+ const input={id:item.id,associationRevision:1,reviewToken:link.reviewToken,confirm:true};
+ assert.throws(()=>f.b.unlinkBookingAssociation(input),{status:404});
+ assert.throws(()=>f.a.unlinkBookingAssociation({...input,confirm:false}),{status:400});
+ const receipt=f.a.unlinkBookingAssociation(input);
+ assertSchema('BookingAssociationUnlinkReceipt',receipt);
+ assert.equal(receipt.association.state,'unlinked_by_traveler');
+ assert.throws(()=>f.a.confirmBookingReview(confirm(old)),{code:'BOOKING_REVIEW_STALE'});
+ assert.throws(()=>f.a.unlinkBookingAssociation(input),{status:409});
+ assert.deepEqual(ingestBookingMail(f.db,{...envelope,deliveryId:'replay-facts'},opts),{added:0,duplicate:true});
+ assert.equal(f.a.listBookingInboxItems()[0].association.state,'unlinked_by_traveler');
+ assert.equal(f.a.listBookingInboxItems()[0].tripSuggestion,null);
+});
+
+test('an opted-in unmatched booking is reconsidered after trip creation or revision, but never after explicit unlink',t=>{
+ const f=setup(t),alias=f.a.issueBookingMailAlias(null,domain);
+ const later={...hotel,checkinTime:'2027-02-15',checkoutTime:'2027-02-17'};
+ ingestBookingMail(f.db,{recipient:alias.address,deliveryId:'later-booking',channel:'forward',issuerKey:'synthetic',html:'<script type="application/ld+json">'+JSON.stringify(later)+'</script>'},{domain,key:Buffer.alloc(32,8),clock:()=>now,prepareAssociations:true});
+ const initial=f.a.listBookingInboxItems()[0];
+ assert.equal(initial.association.state,'unmatched');
+ const old=f.a.readBookingReview(initial.id);
+ const next={...trip('later'),days:trip('later').days.map((d,i)=>({...d,date:'2027-02-'+String(15+i)}))};
+ f.b.create({...next,id:'other-later'});
+ assert.equal(f.a.listBookingInboxItems()[0].association.state,'unmatched');
+ f.a.create(next);
+ const linked=f.a.listBookingInboxItems()[0];
+ assert.equal(linked.association.state,'auto_linked_needs_review');
+ assert.deepEqual(linked.association.candidates,[{tripId:'later',baseRevision:1,reason:'lodging_overlap'}]);
+ assert.equal(linked.association.associationRevision,2);
+ assert.throws(()=>f.a.confirmBookingReview(confirm(old,'later')),{code:'BOOKING_REVIEW_STALE'});
+ assert.equal(f.a.save({...next,revision:2},1),true);
+ const fresh=f.a.readBookingAssociation(initial.id);
+ assert.equal(fresh.item.association.candidates[0].baseRevision,2);
+ assert.equal(fresh.item.association.associationRevision,3);
+ f.a.unlinkBookingAssociation({id:initial.id,reviewToken:fresh.reviewToken,associationRevision:3,confirm:true});
+ f.a.create({...next,id:'second-later'});
+ assert.equal(f.a.listBookingInboxItems()[0].association.state,'unlinked_by_traveler');
+ assert.equal(f.a.listBookingInboxItems()[0].association.associationRevision,4);
+});
