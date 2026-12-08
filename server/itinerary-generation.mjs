@@ -172,7 +172,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   state.sourceRegistry=configuration.registry;
   return {state,configuration};
  }
- async function live(input,requestId,onComplete,executionToken=null,recovered){
+ async function live(input,requestId,onComplete,executionToken=null,recovered=undefined){
   const {state,configuration}=recovered??configuredJourney(input,null,{});
   const services={validate:x=>x,discover,extract:researchActivities,enrich:enrichResearch,inspect:inspectSources,reconcile:reconcileEvidence,supplement:unifiedResearch,lookupIndex:configuredIndexLookup(env),...journeyServices};
   // Persist terminal progress together with the organized draft, not before it.
@@ -204,7 +204,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   try{store.finishGeneration(id,'blocked',executionToken)}
   catch(e){if(e?.code!=='GENERATION_LEDGER_CONFLICT'){throw e}}
  }
- async function executeClaimed(input,normalized,executionToken=null,recovered){
+ async function executeClaimed(input,normalized,executionToken=null,recovered=undefined){
   busy=true;activeRequestId=input.requestId;
   try{
    let completed;
@@ -256,6 +256,15 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    return executeClaimed(input,JSON.stringify(input));
   },
   // Trusted worker entry only; no HTTP route or automatic adoption is enabled.
+  canResumeQueued(id){
+   try{
+    requireFencedRecovery();
+    const snapshot=store.readGenerationRecoverySnapshot(id);
+    if(!snapshot){return false}
+    configuredJourney(snapshot.input.discoveryInput,snapshot.progress,snapshot.results);
+    return true;
+   }catch{return false}
+  },
   async resumeQueued(id){
    requireFencedRecovery();prune();
    if(busy||drafts.size>=GENERATION_LIMITS.maxDrafts){throw fail('GENERATION_BUSY',429)}

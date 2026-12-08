@@ -23,6 +23,7 @@ export function createGenerationQueueDispatch({store,generation,recoverInterrupt
  }
  return Object.freeze({
   isRunning:id=>runningId===id,
+  isRecoveryQueued:id=>runningId!==id&&startupIds?.includes(id)===true&&generation.canResumeQueued?.(id)===true,
   async tick(){
    if(active)return {status:'busy'};
    active=true;
