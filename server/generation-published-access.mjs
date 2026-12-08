@@ -19,7 +19,7 @@ function trustedField(f,record,context){
 }
 function accessPoint(record,context,date){
  if(record.status!=='tentative_review_window'||record.issues?.length||record.identity?.issues?.some(i=>['VENUE_POINT_CONFLICT','VENUE_LOCALITY_CONFLICT'].includes(i))||record.sourceReview?.identityReviewRequired||record.sourceReview?.conflicts?.length)return null;
- const fields=(record.fields??[]).filter(eligibleField);
+ const fields=(record.fields??[]).filter(f=>eligibleField(f));
  if(record.sourceReview?.excludedDates?.includes(date)||reportedAccessBlocks(fields,date)||fields.some(f=>f.field==='placeAccess'&&f.value==='restricted_access_reported'))return null;
  const points=fields.filter(f=>f.field==='reportedAccessCoordinates'&&coordinates(f.value)&&norm(f.value.name)&&norm(f.value.name)!==norm(record.place));
  if(!points.length||new Set(points.map(f=>JSON.stringify([norm(f.value.name),pointKey(f.value)]))).size!==1)return null;
