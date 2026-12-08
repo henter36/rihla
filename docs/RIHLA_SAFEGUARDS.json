@@ -3746,6 +3746,35 @@
         }
       ],
       "gap": "لا اعتماد إنتاجي لهذه المسافة؛ يلزم التحقق من تسعير حقل الإحداثيات وحقوق استخدام بيانات المزود، ودعم الأماكن متعددة المداخل واللغات."
+    },
+    {
+      "id": "trip.published-access-point-preview",
+      "area": "التخطيط والشركاء",
+      "rule": "نقطة الدخول المنشورة ذات الاسم المميز عن اسم المكان، المرتبطة بمحطة محددة ومصدر منظم أو جهة محلية مسجلة، تُستخدم مؤقتًا في معاينة المسار الداخلية دون بحث مكان إضافي. يشترط فحص المصدر نفسه ومطابقة بصمته وتاريخ استرجاعه وربط الدليل بالنشاط، ووجود تصريح دخول عام وعدم تعارض النقاط أو الإغلاق أو القيود. لا تستخدم نقطة وسط المكان باعتبارها مدخلًا، ولا تثبت هذه المعاينة الوصول الفعلي أو الاعتماد.",
+      "value": "معاينة فقط؛ لا بحث إضافي لنقطة الدخول المطابقة",
+      "decision": {
+        "by": "design",
+        "ref": "#401"
+      },
+      "evidence": [
+        {
+          "file": "server/generation-published-access.mjs",
+          "contains": "registeredSourceScope(context.registry,context.destination,f.url)"
+        },
+        {
+          "file": "server/generation-published-access.mjs",
+          "contains": "reportedAccessBlocks(fields,date)"
+        },
+        {
+          "file": "server/generation-prepared-places.mjs",
+          "contains": "stations.filter(s=>!known.has(stationKey(s)))"
+        },
+        {
+          "file": "server/generation-prepared-places.mjs",
+          "contains": "if(!placeId&&point)return {id:stop.id,label:stop.label,point,confirmed:true};"
+        }
+      ],
+      "gap": "المسار داخلي غير مفعل؛ لم تتكامل الواجهة بعد مع نقاط الدخول المنشورة، ويحتاج تمثيلها للعرض والاعتماد ضمن العقد القائم أو اقتراح عقد منفصل."
     }
   ]
 }
