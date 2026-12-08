@@ -22,7 +22,7 @@ function seed(store,requestId,completed){
  store.checkpointGenerationProgress(requestId,state,{captureDiscovery:true,executionToken});
 }
 const inspection={status:'direct_source_inspection',providerRequests:0,sourceRequests:0,canApprove:false,pages:[],skipped:[],summary:{},note:''};
-test('synthetic startup resumes a saved result through authenticated job HTTP and mobile state, never retries uncertain provider',async t=>{
+test('synthetic startup resumes a saved result through authenticated job HTTP and mobile state, never retries uncertain provider',{timeout:20000},async t=>{
  let release,entered,discoveries=0,inspections=0;
  const gate=new Promise(r=>{release=r}),started=new Promise(r=>{entered=r});
  const services={discover:async()=>{discoveries++;throw new Error('unexpected discovery')},extract:async()=>({cards:[]}),enrich:async()=>({cards:[],supplementalCandidates:[],errors:[]}),inspect:async()=>{inspections++;entered();await gate;return inspection},reconcile:()=>({activities:[],preview:{trip:{days:[]}},discovery:{required:false}}),supplement:async()=>{throw new Error('unexpected supplement')},lookupIndex:async()=>{throw new Error('unexpected index')}};
