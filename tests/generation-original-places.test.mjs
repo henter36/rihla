@@ -22,6 +22,7 @@ test('address-only evidence is projected from the exact published observation an
  const result=await prepareStopPlaces({stations:[{dayId:'d',stopId:'s',label:'City Museum'}],evidence:[{...prepared,evidence:prepared.originalPlace}],destination:'Spain'},{search:async({query})=>{calls.push(query);return {status:'place_candidates',complete:true,places:[{placeId:'museum',name:'City Museum',address:'1 Main St, 12345 Madrid, Spain',point}]}}});
  assert.deepEqual(calls,['City Museum 1 Main St 12345 Madrid Spain']);
  assert.equal(result.stations[0].proposedPlace.match,'matched');
+ assert.equal(result.stations[0].proposedPlace.placeId,'museum');
 });
 test('point-only evidence remains useful and partial addresses are not fabricated',()=>{
  const located={...observation,point,pointKind:'published_location_not_verified_entrance',address:null};
@@ -45,4 +46,20 @@ test('published point and address from the same observation stay together',()=>{
  assert.deepEqual(p.originalPlace.point,point);
  assert.equal(p.originalPlace.address.streetAddress,'1 Main St');
  assert.equal(p.originalPlace.reviewRequired,true);
+});
+
+test('an ineligible point URL cannot suppress a separately published valid address',()=>{
+ const located={...observation,address:null,point,pointKind:'published_location_not_verified_entrance',sources:[{url:'https://example.org/map?token=private'}]};
+ const [p]=project([located,observation],{locationStatus:'published_point_review_required'});
+ assert.equal(p.originalPlace.sourceRef,url);
+ assert.equal(p.originalPlace.point,null);
+ assert.equal(p.originalPlace.address.streetAddress,'1 Main St');
+ assert.deepEqual(project([located]),[]);
+});
+test('a restored point-only observation cannot reconstruct an omitted address',()=>{
+ const reduced={name:observation.name,point:null,pointKind:null,sources:observation.sources};
+ assert.deepEqual(project([reduced]),[]);
+ const [p]=project([{...reduced,point,pointKind:'published_location_not_verified_entrance'}],{locationStatus:'published_point_review_required'});
+ assert.equal(p.originalPlace.address,null);
+ assert.deepEqual(p.originalPlace.point,point);
 });
