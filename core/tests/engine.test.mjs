@@ -16,3 +16,12 @@ test('stale revision cannot be approved',()=>{const t=trip(),p=propose(t,{kind:'
 test('estimated route not treated as verified',()=>{const t=trip();t.routes[0].evidence='estimate';assert.ok(assess(t).some(x=>x.code==='ROUTE_UNVERIFIED'));});
 
 test('booking evidence persists and cannot be upgraded by duplicate',()=>{const b={provider:'X',reference:'z',day:'d2',title:'Restaurant',place:'B',start:800,duration:60,status:'confirmed',evidence:'user'};const x=importBooking(trip(),b);assert.equal(x.trip.days[1].activities[0].bookingEvidence,'user');assert.equal(importBooking(x.trip,{...b,evidence:'provider'}).evidence,'user');});
+
+test('delay keeps unrelated unverified days out of the affected scope without hiding warnings',()=>{
+ const t=trip();t.routes=[];t.days[1].activities.push(a('other','D',700,30));
+ const p=propose(t,{kind:'delay',day:'d1',minutes:5});
+ assert.deepEqual(p.affected,['d1']);assert.ok(p.issues.some(x=>x.day==='d2'&&x.code==='ROUTE_UNVERIFIED'));
+ assert.deepEqual(p.next.days[1],t.days[1]);assert.throws(()=>approve(t,p));
+ t.days[1].activities.push(a('overlap','D',710,30));
+ assert.ok(propose(t,{kind:'delay',day:'d1',minutes:5}).affected.includes('d2'));
+});

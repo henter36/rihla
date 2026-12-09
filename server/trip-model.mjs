@@ -81,12 +81,15 @@ function validateNotes(notes,t){
  return notes;
 }
 function validateTransportChoices(choices,t){
- if(!Array.isArray(choices)||choices.length>60)throw fail('TRIP_TRANSPORT_CHOICES_INVALID');
+ if(!Array.isArray(choices))throw fail('TRIP_TRANSPORT_CHOICES_INVALID');
  const ids=new Map();
  for(const d of t.days){
   const stops=['$start',...d.activities.map(a=>stable('activity',t.id,a.id)),'$end'];
   for(let i=1;i<stops.length;i++)ids.set(stable('transition',t.id,d.id,stops[i-1],stops[i]),d.id);
  }
+ // Choices are bounded by the actual unique transitions of the validated trip,
+ // not by the per-review provider budget. Partial edits retain unaffected days.
+ if(choices.length>ids.size)throw fail('TRIP_TRANSPORT_CHOICES_INVALID');
  const seen=new Set();
  for(const c of choices){
   if(!obj(c)||Object.keys(c).some(k=>!['dayId','transitionId','mode'].includes(k))||ids.get(c.transitionId)!==c.dayId||!str(c.dayId)||seen.has(c.transitionId)||!['walk','transit'].includes(c.mode))throw fail('TRIP_TRANSPORT_CHOICES_INVALID');
