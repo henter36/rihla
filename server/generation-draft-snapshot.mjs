@@ -1,3 +1,4 @@
+import {validateModelBudgetProfile} from './research-model-budget.mjs';
 import {DEFAULT_SOURCE_REQUESTS,validateSourceBudget} from './research-source-budget.mjs';
 // Versioned server-owned draft, not a serialized provider journal or approval.
 import {captureVerificationSnapshot,normalizeVerificationSnapshot} from './generation-verification-snapshot.mjs';
@@ -27,13 +28,14 @@ function recordForStorage(c){
 export function generationDraftSnapshot(d){
  if(!Array.isArray(d?.records)||!Array.isArray(d.preview?.withheld)||!Array.isArray(d.fixedCandidateIds)||!Array.isArray(d.alternatives)||d.approved){throw fail()}
  const trip=tripForStorage(d.preview.trip),preferences=normalizeActivityPreferences(d.preferences),records=d.records.map(recordForStorage);
- const sourceBudget=validateSourceBudget(d.sourceBudget);
+ const sourceBudget=validateSourceBudget(d.sourceBudget),modelBudgetProfile=validateModelBudgetProfile(d.modelBudgetProfile);
  const withheld=d.preview.withheld.map(w=>pick(w,['activityId','reason']));
  const verificationEvidence=d.verificationContext?captureVerificationSnapshot(d.verificationContext,trip.destination,records):normalizeVerificationSnapshot(d.verificationEvidence,trip.destination,records);
  summarizeItinerary(trip,records,preferences,withheld);
  return structuredClone({version:1,trip,records,preferences,withheld,fixedCandidateIds:[...d.fixedCandidateIds],
   alternatives:d.alternatives.map(a=>pick(a,['activityId','name','place','dates','reason','status','scheduleConfirmed'])),
   ...(sourceBudget===DEFAULT_SOURCE_REQUESTS?{}:{sourceBudget}),
+  ...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile}),
   ...(verificationEvidence?{verificationEvidence}:{}),
   ...(d.discoveryInput?{discoveryInput:pick(d.discoveryInput,['destination','preferences','activityPreferences'])}:{}),
   ...(typeof d.auditSampleId==='string'&&Number.isSafeInteger(d.auditCreatedAt)?{auditSampleId:d.auditSampleId,auditCreatedAt:d.auditCreatedAt}:{}),
@@ -41,6 +43,6 @@ export function generationDraftSnapshot(d){
 }
 export function restoreGenerationDraftSnapshot(raw){
  if(raw?.version!==1){throw fail()}
- const snapshot=generationDraftSnapshot({preview:{trip:raw.trip,withheld:raw.withheld,allocationStrategy:raw.allocationStrategy},records:raw.records,sourceBudget:raw.sourceBudget,preferences:raw.preferences,fixedCandidateIds:raw.fixedCandidateIds,alternatives:raw.alternatives,verificationEvidence:raw.verificationEvidence,discoveryInput:raw.discoveryInput,auditSampleId:raw.auditSampleId,auditCreatedAt:raw.auditCreatedAt});
+ const snapshot=generationDraftSnapshot({preview:{trip:raw.trip,withheld:raw.withheld,allocationStrategy:raw.allocationStrategy},records:raw.records,sourceBudget:raw.sourceBudget,modelBudgetProfile:raw.modelBudgetProfile,preferences:raw.preferences,fixedCandidateIds:raw.fixedCandidateIds,alternatives:raw.alternatives,verificationEvidence:raw.verificationEvidence,discoveryInput:raw.discoveryInput,auditSampleId:raw.auditSampleId,auditCreatedAt:raw.auditCreatedAt});
  return {snapshot,preview:{...summarizeItinerary(snapshot.trip,snapshot.records,snapshot.preferences,snapshot.withheld),...(snapshot.allocationStrategy?{allocationStrategy:snapshot.allocationStrategy}:{})}};
 }

@@ -1,3 +1,4 @@
+import {validateModelBudgetProfile} from './research-model-budget.mjs';
 // Bind replay to the policy actually used before the first external call.
 // Only a digest is durable; no destination, host list or registry body is copied.
 import {DEFAULT_SOURCE_REQUESTS,validateSourceBudget} from './research-source-budget.mjs';
@@ -9,13 +10,13 @@ function compareHosts(a,b){
  if(a>b){return 1}
  return 0;
 }
-export function journeyPolicyFingerprint({input,hosts,sourceRegistry,sourceBudget=DEFAULT_SOURCE_REQUESTS}={}){
+export function journeyPolicyFingerprint({input,hosts,sourceRegistry,sourceBudget=DEFAULT_SOURCE_REQUESTS,modelBudgetProfile='legacy'}={}){
  if(typeof input?.destination!=='string'||!input.destination.trim()||!Array.isArray(hosts)||!hosts.length||hosts.length>30||hosts.some(h=>typeof h!=='string'||!/^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(h)))throw fail();
  const allowed=[...new Set(hosts.map(h=>h.toLowerCase()))].sort(compareHosts);
  const registry=sourceRegistry==null?null:validateSourceRegistry(sourceRegistry,input.destination);
- const budget=validateSourceBudget(sourceBudget);
+ const budget=validateSourceBudget(sourceBudget),profile=validateModelBudgetProfile(modelBudgetProfile);
  // Keep the original fingerprint for the default profile and bind every expansion.
- return createHash('sha256').update(JSON.stringify({version:1,destination:input.destination,hosts:allowed,registry,...(budget===DEFAULT_SOURCE_REQUESTS?{}:{sourceBudget:budget})})).digest('hex');
+ return createHash('sha256').update(JSON.stringify({version:1,destination:input.destination,hosts:allowed,registry,...(budget===DEFAULT_SOURCE_REQUESTS?{}:{sourceBudget:budget}),...(profile==='legacy'?{}:{modelBudgetProfile:profile})})).digest('hex');
 }
 export function assertJourneyPolicy(progress,context){
  if(!progress||progress.sourcePolicyFingerprint!==journeyPolicyFingerprint(context))throw fail();
