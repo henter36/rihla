@@ -21,3 +21,20 @@ test('proposed return preview request requires revision and explicit location co
  assert.throws(()=>assertSchema('ReturnPlanPreviewRequest',{baseRevision:3,ownerId:'other'}));
  assert.throws(()=>assertSchema('ReturnPlanPreviewRequest',{baseRevision:3,manualDeparture:{airport:'IST',departureAt:'2027-01-05T02:00:00',zone:'Europe/Istanbul'}}));
 });
+
+test('proposed return contract accepts review prefill and unapproved airport candidates without breaking old previews',()=>{
+ const missing=example('return-plan-needs-departure');
+ const manualDeparture={airport:'IST',departureAt:'2027-01-05T02:00:00+03:00',zone:'Europe/Istanbul',terminal:null,bookingItemId:'booking'};
+ const departureReview={bookingItemId:'booking',segmentId:'segment',manualDeparture,departureLocalDate:'2027-01-05',departureLocalMinute:120,reviewRequired:true};
+ const candidate={airport:'IST',ident:'SYN',name:'Synthetic airport',country:'TR',city:'Istanbul',type:'large_airport',scheduledService:true,sourceUrl:'https://ourairports.com/data/',reviewRequired:true};
+ assertSchema('ReturnPlanPreview',{...missing,departureReview,airportCandidates:[]});
+ assertSchema('ReturnPlanPreview',{...missing,departureReview:null,airportCandidates:[candidate]});
+ assert.throws(()=>assertSchema('ReturnPlanPreview',{...missing,departureReview:{...departureReview,reviewRequired:false}}));
+ assert.throws(()=>assertSchema('ReturnPlanPreview',{...missing,airportCandidates:[{...candidate,placeId:'unverified'}]}));
+});
+test('proposed return contract distinguishes explicit ground return and traveler-confirmed airport selection',()=>{
+ assertSchema('ReturnPlanPreviewRequest',{baseRevision:3,returnKind:'ground',destination:{kind:'home_base'}});
+ assertSchema('ReturnPlanPreviewRequest',{baseRevision:3,returnKind:'auto',destination:{kind:'selected_airport',placeId:'synthetic',airport:'IST',terminal:null,confirm:true}});
+ assert.throws(()=>assertSchema('ReturnPlanPreviewRequest',{baseRevision:3,returnKind:'ground',bookingItemId:'b'}));
+ assert.throws(()=>assertSchema('ReturnPlanPreviewRequest',{baseRevision:3,destination:{kind:'selected_airport',placeId:'synthetic',airport:'IST',terminal:null,confirm:false}}));
+});
