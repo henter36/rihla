@@ -21,7 +21,7 @@ const identify=(ownerId,markup,includeFlightSegments)=>{
 
 test('rehearse segment migration against persisted legacy inbox facts without changing a review card',t=>{
  const dir=mkdtempSync(join(tmpdir(),'rihla-flight-replay-')),path=join(dir,'live.sqlite'),handles=[];
- t.after(()=>{for(const h of handles.toReversed())h.close();rmSync(dir,{recursive:true,force:true})});
+ t.after(()=>{for(const h of handles.toReversed()){h.close()}rmSync(dir,{recursive:true,force:true})});
  const sessions=openSessions(path,{clock:()=>now});handles.push(sessions);
  sessions.provision('owner_A');sessions.provision('owner_B');
  const a=openOwnedStore(path,{ownerId:'owner_A',clock:()=>now}),b=openOwnedStore(path,{ownerId:'owner_B',clock:()=>now});handles.push(a,b);
