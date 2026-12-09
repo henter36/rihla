@@ -1,3 +1,4 @@
+import {DEFAULT_SOURCE_REQUESTS,MAX_SOURCE_REQUESTS} from './research-source-budget.mjs';
 import {structuredVenue} from './activity-identity.mjs';
 import {reportedOrganizers} from './research-organizer-evidence.mjs';
 import https from 'node:https';
@@ -5,7 +6,7 @@ import { lookup } from 'node:dns/promises';
 import { createHash } from 'node:crypto';
 import { htmlTextBlocks,pdfTextBlocks,findTextEvidence } from './research-source-text.mjs';
 
-const MAX_BYTES=1024*1024,MAX_PDF_BYTES=5*1024*1024,MAX_PAGES=12;
+const MAX_BYTES=1024*1024,MAX_PDF_BYTES=5*1024*1024;
 const clean=s=>typeof s==='string'?s.trim().replace(/\s+/g,' '):'';
 const norm=s=>clean(s).normalize('NFKC').toLocaleLowerCase('en');
 const types=n=>Array.isArray(n?.['@type'])?n['@type']:[n?.['@type']];
@@ -127,7 +128,7 @@ async function inspectSourceJob(url,related,{hosts,fetchPage,remaining,deadline,
    const extracted=pdf?(timeLeft>0?pdfTextBlocks(page.bytes,{timeoutMs:timeLeft}):{status:'parse_budget_exhausted',format:'pdf',blocks:[]}):htmlTextBlocks(page.html);
    return {url,format:pdf?'pdf':'html',retrievedAt:page.retrievedAt,sha256:sha(page.bytes??page.html),status:'retrieved',textExtraction:{status:extracted.status,pageLimit:extracted.pageLimit??null,truncated:extracted.truncated??false,blocks:extracted.blocks.length},activities:[...related.values()].map(c=>({activityId:c.id,...(pdf?{status:'pdf_text_only',matchedEvents:[]}:inspectPage(page,c,input,zone)),textEvidence:findTextEvidence(extracted,c)}))};
 }
-export async function inspectSources(saved,{hosts,fetchPage=fetchPublicPage,maxPages=MAX_PAGES,deadlineMs=60000,onlyUrls}={}){
+export async function inspectSources(saved,{hosts,fetchPage=fetchPublicPage,maxPages=DEFAULT_SOURCE_REQUESTS,deadlineMs=60000,onlyUrls}={}){
  if(!(hosts instanceof Set)||!hosts.size)throw coded('APPROVED_HOSTS_REQUIRED');
  if(!saved?.input?.planning?.zone||!Array.isArray(saved.result?.cards))throw coded('INVALID_SAVED_RESEARCH');
  const input=saved.input,zone=input.planning.zone;new Intl.DateTimeFormat('en',{timeZone:zone}).resolvedOptions();
@@ -135,10 +136,11 @@ export async function inspectSources(saved,{hosts,fetchPage=fetchPublicPage,maxP
  // A targeted pass can choose only already-attributed, approved URLs.
  // Keep all related cards for the selected page; a shared page is read once.
  const selected=Array.isArray(onlyUrls)?[...new Set(onlyUrls)].filter(u=>jobs.has(u)).map(u=>[u,jobs.get(u)]):jobs;
+ const pageLimit=Number.isSafeInteger(maxPages)?Math.min(MAX_SOURCE_REQUESTS,Math.max(0,maxPages)):0;
  const pages=[],started=Date.now();let requests=0;
  for(const [url,related] of selected){
   const remaining=deadlineMs-(Date.now()-started);
-  if(requests>=Math.min(MAX_PAGES,Math.max(0,maxPages))||remaining<=0){skipped.push({url,reason:'REQUEST_BUDGET_EXHAUSTED'});continue;}
+  if(requests>=pageLimit||remaining<=0){skipped.push({url,reason:'REQUEST_BUDGET_EXHAUSTED'});continue;}
   requests++;
   try{
    pages.push(await inspectSourceJob(url,related,{hosts,fetchPage,remaining,deadline:started+deadlineMs,input,zone}));

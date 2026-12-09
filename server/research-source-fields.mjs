@@ -1,3 +1,4 @@
+import {MAX_SOURCE_REQUESTS} from './research-source-budget.mjs';
 // Field-level observations from already downloaded source excerpts.
 // No network, no LLM, no itinerary mutation, no organizer authority inference.
 import {placeAccessObservations,reportedAccessBlocks} from './research-place-access.mjs';
@@ -118,7 +119,7 @@ export function attributeSourceFields(saved,inspection){
  const cards=[...result.cards,...(result.supplementalCandidates??[])].slice(0,18),days=tripDays(input),rejected=[];
  const activities=cards.map(card=>{
   const allowed=relatedSources(card),fields=[];
-  for(const page of report.pages.slice(0,12)){
+  for(const page of report.pages.slice(0,MAX_SOURCE_REQUESTS)){
    if(page.status!=='retrieved')continue;
    for(const a of (page.activities??[]).filter(a=>a.activityId===card.id)){
     if(!allowed.has(canonical(page.url))){rejected.push({activityId:card.id,reason:'UNRELATED_SOURCE'});continue;}

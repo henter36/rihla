@@ -1,3 +1,4 @@
+import {DEFAULT_SOURCE_REQUESTS,validateSourceBudget} from './research-source-budget.mjs';
 import {restoreJourneyProgress} from './generation-journey-progress.mjs';
 import {assertJourneyPolicy} from './generation-journey-policy.mjs';
 import {projectInspectionCheckpoint} from './generation-inspection-checkpoint.mjs';
@@ -9,7 +10,7 @@ import {criticalReviewTargets,applyCriticalReview} from './research-critical-rev
 import {finalVerificationAudit} from './research-final-verification.mjs';
 import {validateSourceRegistry,discoverySourceHints,journeySourceCoverage} from './research-source-coverage.mjs';
 // One bounded workflow for a new trip. Dependency injection keeps tests offline.
-export const JOURNEY_BUDGET=Object.freeze({providerRequests:4,toolCalls:34,outputTokens:59000,sourceRequests:12,notFinancialCap:true});
+export const JOURNEY_BUDGET=Object.freeze({providerRequests:4,toolCalls:34,outputTokens:59000,sourceRequests:DEFAULT_SOURCE_REQUESTS,notFinancialCap:true});
 const fail=code=>Object.assign(new Error(code),{code});
 const codeOf=e=>typeof e?.code==='string'&&/^[A-Z_]{1,60}$/.test(e.code)?e.code:'STAGE_FAILED';
 // Only explicitly local computations or orchestration with a separately
@@ -22,23 +23,29 @@ function replayableStage(name,stages){
  return !!child&&(!stages[child]||stages[child].status==='completed');
 }
 const cleanHosts=hosts=>Array.isArray(hosts)&&hosts.length>0&&hosts.length<=30&&hosts.every(h=>typeof h==='string'&&/^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(h));
-export function newJourneyState(input,hosts,now=Date.now()){
+function compareHosts(a,b){
+ if(a<b)return -1;
+ if(a>b)return 1;
+ return 0;
+}
+export function newJourneyState(input,hosts,now=Date.now(),sourceBudget=DEFAULT_SOURCE_REQUESTS){
+ validateSourceBudget(sourceBudget);
  if(!cleanHosts(hosts))throw fail('APPROVED_HOSTS_REQUIRED');
- return {version:1,input,hosts:[...new Set(hosts.map(s=>s.toLowerCase()))].sort(),createdAt:now,stages:{},status:'created'};
+ return {version:1,input,hosts:[...new Set(hosts.map(s=>s.toLowerCase()))].sort(compareHosts),createdAt:now,stages:{},status:'created',sourceBudget};
 }
 const reconstructedJourneys=new WeakSet();
 const policyBoundJourneys=new WeakSet();
 // No worker/HTTP activation: the owner-scoped loader must validate original
 // input, checkpoint identities, current source policy and execution ownership.
-export function restoreProjectedJourneyState(input,hosts,progress,results){
+export function restoreProjectedJourneyState(input,hosts,progress,results,sourceBudget=DEFAULT_SOURCE_REQUESTS){
  const restored=restoreJourneyProgress(progress,results);
- const state={...newJourneyState(input,hosts,restored.createdAt),...restored};
+ const state={...newJourneyState(input,hosts,restored.createdAt,sourceBudget),...restored};
  reconstructedJourneys.add(state);
  return state;
 }
 // Strict entry point for a future owner-scoped recovery worker. Old journals
 // without a fingerprint, or any changed source policy, cannot authorize replay.
-function validateRecoveredInspections(results,hosts){
+function validateRecoveredInspections(results,hosts,sourceBudget){
  let requests=0;
  const allowed=new Set(hosts.map(h=>h.toLowerCase()));
  for(const name of ['inspect_primary','inspect_supplement','inspect_critical']){
@@ -47,12 +54,13 @@ function validateRecoveredInspections(results,hosts){
   if(!isDeepStrictEqual(projectInspectionCheckpoint(value,allowed),value)){throw fail('STAGE_REQUIRES_REVIEW')}
   requests+=value.sourceRequests;
  }
- if(requests>JOURNEY_BUDGET.sourceRequests){throw fail('STAGE_REQUIRES_REVIEW')}
+ if(requests>sourceBudget){throw fail('STAGE_REQUIRES_REVIEW')}
 }
-export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progress,results){
- assertJourneyPolicy(progress,{input,hosts,sourceRegistry});
- validateRecoveredInspections(results,hosts);
- const state=restoreProjectedJourneyState(input,hosts,progress,results);
+export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progress,results,sourceBudget=DEFAULT_SOURCE_REQUESTS){
+ validateSourceBudget(sourceBudget);
+ assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget});
+ validateRecoveredInspections(results,hosts,sourceBudget);
+ const state=restoreProjectedJourneyState(input,hosts,progress,results,sourceBudget);
  if(sourceRegistry!=null)state.sourceRegistry=validateSourceRegistry(sourceRegistry,input.destination);
  policyBoundJourneys.add(state);
  return state;
@@ -62,10 +70,11 @@ export function journeySummary(state){
  const paid=stages.filter(s=>s.name.startsWith('provider:')).length;
  const sourceRequests=['inspect_primary','inspect_supplement','inspect_critical'].reduce((n,k)=>n+(state.stages?.[k]?.value?.sourceRequests??0),0);
  const result=state.result,sourceCoverage=journeySourceCoverage(state);
- return {status:state.status,canApprove:false,budget:JOURNEY_BUDGET,providerRequestsAttempted:paid,sourceRequests,stages,summary:result?.summary??null,coverage:result?.preview?.coverageQuality??null,...(state.indexLookup?{indexLookup:state.indexLookup}:{}),...(sourceCoverage?{sourceCoverage}:{}),...(state.criticalFields?{criticalFields:state.criticalFields}:{}),...(state.criticalInspection?{criticalInspection:state.criticalInspection}:{}),...(state.criticalReview?{criticalReview:state.criticalReview}:{}),...(state.finalVerification?{finalVerification:state.finalVerification}:{}),activities:result?.activities?.map(a=>({id:a.id,name:a.name,place:a.place,status:a.status,issues:a.issues,missing:a.missing,directEvidenceCount:a.directEvidenceCount}))??[],alternatives:result?.alternatives??[],note:'مسودة غير معتمدة؛ لا ضمان للتوفر أو المسار أو الحجز. عدد الطلبات يشمل المحاولات المسجلة وليس فاتورة المزود.'};
+ return {status:state.status,canApprove:false,budget:{...JOURNEY_BUDGET,sourceRequests:validateSourceBudget(state.sourceBudget)},providerRequestsAttempted:paid,sourceRequests,stages,summary:result?.summary??null,coverage:result?.preview?.coverageQuality??null,...(state.indexLookup?{indexLookup:state.indexLookup}:{}),...(sourceCoverage?{sourceCoverage}:{}),...(state.criticalFields?{criticalFields:state.criticalFields}:{}),...(state.criticalInspection?{criticalInspection:state.criticalInspection}:{}),...(state.criticalReview?{criticalReview:state.criticalReview}:{}),...(state.finalVerification?{finalVerification:state.finalVerification}:{}),activities:result?.activities?.map(a=>({id:a.id,name:a.name,place:a.place,status:a.status,issues:a.issues,missing:a.missing,directEvidenceCount:a.directEvidenceCount}))??[],alternatives:result?.alternatives??[],note:'مسودة غير معتمدة؛ لا ضمان للتوفر أو المسار أو الحجز. عدد الطلبات يشمل المحاولات المسجلة وليس فاتورة المزود.'};
 }
 export async function runJourney(state,{services,save,env,fetcher}={}){
  if(state?.version!==1||!cleanHosts(state.hosts)||!state.stages||typeof save!=='function'||!services)throw fail('INVALID_JOURNEY_STATE');
+ const sourceBudget=validateSourceBudget(state.sourceBudget);
  const {validate,discover,extract,enrich,inspect,reconcile,supplement}=services;
  const input=validate(state.input); // validate all input before any paid request
  if(state.sourceRegistry)validateSourceRegistry(state.sourceRegistry,input.destination);
@@ -219,7 +228,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
    state.criticalReview={status:reviewTargets.length?'existing_budget_or_review_failure':'no_date_window_targets',targetCount:reviewTargets.length};
   }
   const targets=criticalInspectionTargets(finalSaved,finalInspection,criticalFieldDiagnostics(finalSaved,finalInspection,result,hosts),hosts,repairedIds);
-  const remaining=JOURNEY_BUDGET.sourceRequests-finalInspection.sourceRequests;
+  const remaining=sourceBudget-finalInspection.sourceRequests;
   if(targets.length&&Number.isSafeInteger(remaining)&&remaining>0){
    const extra=await inspectionStage('inspect_critical',finalSaved,{hosts,maxPages:remaining,onlyUrls:targets.map(t=>t.url)});
    finalInspection={...finalInspection,pages:[...finalInspection.pages,...extra.pages],skipped:[...(finalInspection.skipped??[]),...(extra.skipped??[])].filter(s=>!extra.pages.some(p=>p.url===s.url)),sourceRequests:finalInspection.sourceRequests+extra.sourceRequests};
