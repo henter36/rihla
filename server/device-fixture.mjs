@@ -88,7 +88,7 @@ export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),n
   seedFixture(store,now);
   // This string only satisfies the adapter's configuration check. It is
   // never a valid key and every outbound call is intercepted.
-  const inner=createServer({store,requestAuthorized:()=>live,env:{GOOGLE_MAPS_API_KEY:'synthetic-not-a-provider-key'},fetcher:fixtureFetch,token,generationResearcher:preparedFixtureResearch,generationPlaceSearch:searchPlaces});
+  const inner=createServer({store,requestAuthorized:()=>live,env:{GOOGLE_MAPS_API_KEY:'synthetic-not-a-provider-key'},fetcher:fixtureFetch,token,generationResearcher:preparedFixtureResearch,generationPlaceSearch:searchPlaces,generationModelBudgetProfile:'expanded_v1'});
   const handler=inner.listeners('request')[0];
   const handle=(req,res)=>{
    const path=req.url?.split('?')[0];

@@ -10,8 +10,8 @@ const pick=(x,keys)=>Object.fromEntries(keys.filter(k=>x!=null&&Object.hasOwn(x,
 const array=x=>Array.isArray(x)?x:[];
 function tripForStorage(t){
  validateCoreTrip(t);
- if(t.routes.length||t.bookingHistory||t.lodgingPlan||t.days.some(d=>d.activeResume||d.skippedActivities)){throw fail()}
- return {...pick(t,['id','revision','destination','destinationCity','destinationCountry','travelers']),routes:[],days:t.days.map(d=>({...pick(d,['id','date','zone','startPlace','endPlace','start','end','mode']),activities:d.activities.map(a=>pick(a,['id','title','place','start','duration','earliest','latest','fixed','completed','bookingKey','bookingEvidence','provenance']))}))};
+ if(t.routes.length||t.bookingHistory||t.days.some(d=>d.activeResume||d.skippedActivities)){throw fail()}
+ return {...pick(t,['id','revision','destination','destinationCity','destinationCountry','travelers','lodgingPlan']),routes:[],days:t.days.map(d=>({...pick(d,['id','date','zone','startPlace','endPlace','start','end','mode']),activities:d.activities.map(a=>pick(a,['id','title','place','start','duration','earliest','latest','fixed','completed','bookingKey','bookingEvidence','provenance']))}))};
 }
 function identityForStorage(i){
  return {...pick(i,['activityId','venueName','locationStatus','issues']),venueObservations:array(i.venueObservations).map(v=>({...pick(v,['name','pointKind','point']),sources:array(v.sources).map(s=>pick(s,['url']))}))};
@@ -32,7 +32,7 @@ export function generationDraftSnapshot(d){
  const withheld=d.preview.withheld.map(w=>pick(w,['activityId','reason']));
  const verificationEvidence=d.verificationContext?captureVerificationSnapshot(d.verificationContext,trip.destination,records):normalizeVerificationSnapshot(d.verificationEvidence,trip.destination,records);
  summarizeItinerary(trip,records,preferences,withheld);
- return structuredClone({version:1,trip,records,preferences,withheld,fixedCandidateIds:[...d.fixedCandidateIds],
+ return structuredClone({version:trip.lodgingPlan?2:1,trip,records,preferences,withheld,fixedCandidateIds:[...d.fixedCandidateIds],
   alternatives:d.alternatives.map(a=>pick(a,['activityId','name','place','dates','reason','status','scheduleConfirmed'])),
   ...(sourceBudget===DEFAULT_SOURCE_REQUESTS?{}:{sourceBudget}),
   ...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile}),
@@ -42,7 +42,7 @@ export function generationDraftSnapshot(d){
   ...(typeof d.preview.allocationStrategy==='string'?{allocationStrategy:d.preview.allocationStrategy}:{})});
 }
 export function restoreGenerationDraftSnapshot(raw){
- if(raw?.version!==1){throw fail()}
+ if(![1,2].includes(raw?.version)||raw.version===2!==Boolean(raw.trip?.lodgingPlan)){throw fail()}
  const snapshot=generationDraftSnapshot({preview:{trip:raw.trip,withheld:raw.withheld,allocationStrategy:raw.allocationStrategy},records:raw.records,sourceBudget:raw.sourceBudget,modelBudgetProfile:raw.modelBudgetProfile,preferences:raw.preferences,fixedCandidateIds:raw.fixedCandidateIds,alternatives:raw.alternatives,verificationEvidence:raw.verificationEvidence,discoveryInput:raw.discoveryInput,auditSampleId:raw.auditSampleId,auditCreatedAt:raw.auditCreatedAt});
  return {snapshot,preview:{...summarizeItinerary(snapshot.trip,snapshot.records,snapshot.preferences,snapshot.withheld),...(snapshot.allocationStrategy?{allocationStrategy:snapshot.allocationStrategy}:{})}};
 }
