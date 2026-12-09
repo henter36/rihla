@@ -161,11 +161,11 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  // Places Rihla found or the traveler changed, kept across draft edits so a deletion asks nothing again.
  const known=useRef(ap.emptyKnown());
  const locality=String(draft?.trip?.destination??form.destination??'').trim();
- const call=(promise,then,onFail)=>{
+ const call=(promise,then,onFail,errorText=nt.generationError)=>{
   setBusy(true);setError('');
   return promise.then(then).catch(e=>{
    if(e.body?.status==='route_review_blocked'){setReview({...em.reviewView(e.body,route?.template,draft?.model),raw:e.body.repair??null});setStep('review');return}
-   setError(nt.generationError(e));onFail?.();
+   setError(errorText(e));onFail?.();
   }).finally(()=>setBusy(false));
  };
  const formError=nt.check(form);
@@ -245,15 +245,17 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  };
  const mode=(l,m)=>setRoute(r=>({...r,selection:em.changedMode(r.selection,l.day,l.index,m)}));
  const rev=()=>draft.trip.revision;
+ // Draft edits explain edit failures, not generation ones (#312).
+ const editCall=(promise,then,onFail)=>call(promise,then,onFail,e=>nt.editError(e,draft));
  const startEdit=e=>{
   setEdit(e);
-  call(api.editPreview(attempt,nt.editRequest(e,rev())),r=>setEdit(x=>x&&(e.kind==='remove'
+  editCall(api.editPreview(attempt,nt.editRequest(e,rev())),r=>setEdit(x=>x&&(e.kind==='remove'
    ?{...x,preview:nt.editPreviewView(r,draft.model),editId:r.editId}
    :{...x,options:nt.optionsView(r)})),()=>setEdit(null));
  };
- const pickOption=id=>call(api.editPreview(attempt,nt.editRequest(edit,rev(),id)),r=>setEdit(x=>x&&{...x,preview:nt.editPreviewView(r,draft.model),editId:r.editId}));
+ const pickOption=id=>editCall(api.editPreview(attempt,nt.editRequest(edit,rev(),id)),r=>setEdit(x=>x&&{...x,preview:nt.editPreviewView(r,draft.model),editId:r.editId}));
  // An accepted edit changes the draft: any earlier route review no longer applies.
- const acceptEdit=()=>call(api.editAccept(attempt,{editId:edit.editId,baseRevision:rev()}),d=>{setDraft(d);setEdit(null);setRoute(null);setReview(null)});
+ const acceptEdit=()=>editCall(api.editAccept(attempt,{editId:edit.editId,baseRevision:rev()}),d=>{setDraft(d);setEdit(null);setRoute(null);setReview(null)});
  const runReview=()=>{setModeNotes([]);call(reviewed(route.selection,route.template))};
  // Accepting the server's walking repair edits the draft, then the route is reviewed again with the
  // places already confirmed (generation-form.repairSelection keeps them only at the next revision).
