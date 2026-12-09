@@ -32,7 +32,7 @@ export function flightCorrelationAccess(db,ownerId){
  return Object.freeze({
   listPossibleFlightMatches(itemId){
    if(!bounded(itemId,128)||!db.prepare('SELECT 1 FROM owned_booking_inbox WHERE owner_id=? AND id=?').get(ownerId,itemId)){
-    throw Object.assign(Error('BOOKING_REVIEW_NOT_FOUND'),{status:404,code:'BOOKING_REVIEW_NOT_FOUND'});
+    throw Object.assign(new Error('BOOKING_REVIEW_NOT_FOUND'),{status:404,code:'BOOKING_REVIEW_NOT_FOUND'});
    }
    const rows=db.prepare(`SELECT i.body FROM owned_booking_flight_correlations c
     JOIN owned_booking_flight_correlations peers ON peers.owner_id=c.owner_id AND peers.correlation_key=c.correlation_key
