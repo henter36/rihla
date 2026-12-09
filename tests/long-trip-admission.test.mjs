@@ -45,11 +45,8 @@ test('14-day queued generation survives coordinator recreation and draft read wi
 
 function confirmedSelection(template){
  const {canApprove,...selection}=structuredClone(template);
- for(const day of selection.days){
-  for(const stop of day.stops){
-   stop.placeId=stop.id==='$start'||stop.id==='$end'?'base':stop.id;
-   stop.confirmed=true;
-  }
+ for(const [dayIndex,day] of selection.days.entries()){
+  day.stops=day.stops.map((stop,index)=>({id:stop.id,label:stop.label,confirmed:true,placeId:stop.id==='$start'||stop.id==='$end'?'base':'synthetic-'+dayIndex+'-'+index}));
  }
  return selection;
 }
