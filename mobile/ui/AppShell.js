@@ -226,21 +226,23 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   await openVisit(day.items.find(i=>i.activityId===activityId),day.id,tripId);
  };
  // «يحتاج إجراء منك» (#411): every action opens where it is done (trips-actions.cjs decides where).
- const openDay=async dayId=>{
-  const tripId=data.focus?.id,model=tripId&&await openProgram(tripId);
+ const openDay=async(tripId,dayId)=>{
+  const model=await openProgram(tripId);
   const day=dayId&&(model??snapshotRef.current.models?.[tripId])?.days?.find(d=>d.id===dayId);
   if(day)setProgram(p=>p&&{...p,dayId:day.id});
   return day?.id??null;
  };
  const runAction=action=>{
+  const tripId=data.focus?.id;
+  if(!tripId)return;
   const plan=ta.planAction(action,{offline:!!offline,actions:data.actions?.items??[]});
   if(plan.note){setNote(plan.note);return}
   if(plan.open==='inbox_review'){setDest('account');mail.account?.onReview(plan.inboxItemId);return}
   if(plan.open==='account'){setDest('account');return}
   if(plan.open==='activity'){openBooking(plan.activityId);return}
-  if(plan.open==='recheck'){openDay(plan.dayId).then(dayId=>dayId&&recheckDay(dayId));return}
-  if(plan.open==='day'){openDay(plan.dayId);return}
-  openProgram(data.focus.id);
+  if(plan.open==='recheck'){openDay(tripId,plan.dayId).then(dayId=>dayId&&recheckDay(dayId));return}
+  if(plan.open==='day'){openDay(tripId,plan.dayId);return}
+  openProgram(tripId);
  };
  const reloadRequests=()=>{
   const tripId=program?.tripId;

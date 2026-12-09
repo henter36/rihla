@@ -7,36 +7,31 @@
 
 const NEEDS_SERVER = 'يحتاج هذا الإجراء اتصالًا بالإنترنت.';
 
+const PLAN = {
+  // The first activity still to book; without one, the program itself.
+  book_all: (_target, ctx) => {
+    const first = ctx.actions.find(a => a.kind === 'book_activity' && a.target?.activityId);
+    return first ? planAction(first, ctx) : {open: 'program'};
+  },
+  link_confirmation: (target, {offline}) => {
+    if (offline) return {note: NEEDS_SERVER};
+    return target.inboxItemId ? {open: 'inbox_review', inboxItemId: target.inboxItemId} : {open: 'account'};
+  },
+  book_activity: (target, {offline}) => {
+    if (offline) return {note: NEEDS_SERVER};
+    return target.activityId ? {open: 'activity', activityId: target.activityId} : {open: 'program'};
+  },
+  // Reading the day works offline; checking its transitions needs the server.
+  review_route: (target, {offline}) =>
+    offline || !target.dayId ? {open: 'day', dayId: target.dayId ?? null} : {open: 'recheck', dayId: target.dayId},
+  resolve_conflict: (target, {offline}) =>
+    target.activityId && !offline ? {open: 'activity', activityId: target.activityId} : {open: 'day', dayId: target.dayId ?? null},
+  fill_gap: target => ({open: 'day', dayId: target.dayId ?? null}),
+};
+
 function planAction(action, {offline = false, actions = []} = {}) {
-  const kind = action?.kind;
-  const target = action?.target ?? {};
-  if (kind === 'book_all') {
-    // The first activity still to book; without one, the program itself.
-    const first = actions.find(a => a.kind === 'book_activity' && a.target?.activityId);
-    if (first) return planAction(first, {offline, actions});
-    return {open: 'program'};
-  }
-  if (kind === 'link_confirmation') {
-    if (offline) return {note: NEEDS_SERVER};
-    if (!target.inboxItemId) return {open: 'account'};
-    return {open: 'inbox_review', inboxItemId: target.inboxItemId};
-  }
-  if (kind === 'book_activity') {
-    if (offline) return {note: NEEDS_SERVER};
-    if (!target.activityId) return {open: 'program'};
-    return {open: 'activity', activityId: target.activityId};
-  }
-  if (kind === 'review_route') {
-    // Reading the day works offline; checking its transitions needs the server.
-    if (offline || !target.dayId) return {open: 'day', dayId: target.dayId ?? null};
-    return {open: 'recheck', dayId: target.dayId};
-  }
-  if (kind === 'resolve_conflict') {
-    if (target.activityId && !offline) return {open: 'activity', activityId: target.activityId};
-    return {open: 'day', dayId: target.dayId ?? null};
-  }
-  if (kind === 'fill_gap') return {open: 'day', dayId: target.dayId ?? null};
-  return {open: 'program'};
+  const plan = PLAN[action?.kind];
+  return plan ? plan(action.target ?? {}, {offline, actions}) : {open: 'program'};
 }
 
 module.exports = {planAction, NEEDS_SERVER};
