@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sourceBudgetForTrip,validateSourceBudget} from '../server/research-source-budget.mjs';
+import {sourceBudgetForTrip,validateSourceBudget,inspectionDeadlineMs} from '../server/research-source-budget.mjs';
 import {newJourneyState,restorePolicyBoundJourneyState,runJourney,journeySummary} from '../server/research-journey.mjs';
 import {projectJourneyProgress} from '../server/generation-journey-progress.mjs';
 import {inspectSources} from '../server/research-source-inspection.mjs';
@@ -58,4 +58,26 @@ test('journey spends expanded capacity only on remaining attributed sources',asy
  assert.equal(new Set(used).size,24);
  await runJourney(state,{services,save:()=>{}});
  assert.equal(used.length,24);
+});
+
+test('source inspection shares existing aggregate active time across passes and restart',()=>{
+ const primary={status:'completed',startedAt:1000,completedAt:51000};
+ const supplement={status:'completed',startedAt:1000000,completedAt:1030000};
+ const stages={inspect_primary:primary,inspect_supplement:supplement,'provider:discovery':{status:'completed',startedAt:0,completedAt:999999}};
+ assert.equal(inspectionDeadlineMs(12,stages,'inspect_critical'),60000);
+ assert.equal(inspectionDeadlineMs(24,stages,'inspect_critical'),100000);
+ assert.equal(inspectionDeadlineMs(24,{inspect_primary:primary},'inspect_supplement'),60000);
+ const recovered=JSON.parse(JSON.stringify(stages));
+ assert.equal(inspectionDeadlineMs(24,recovered,'inspect_critical'),100000);
+ recovered.inspect_primary.completedAt=151000;
+ assert.equal(inspectionDeadlineMs(24,recovered,'inspect_critical'),0);
+ recovered.inspect_primary.completedAt=0;
+ assert.equal(inspectionDeadlineMs(24,recovered,'inspect_critical'),0);
+});
+test('zero remaining inspection time does not contact even an attributed host',async()=>{
+ let calls=0;
+ const result=await inspectSources({input,result:{cards:[card]}},{hosts,maxPages:24,deadlineMs:0,fetchPage:async()=>{calls++;throw new Error('unexpected')}});
+ assert.equal(calls,0);
+ assert.equal(result.sourceRequests,0);
+ assert.ok(result.skipped.some(x=>x.reason==='REQUEST_BUDGET_EXHAUSTED'));
 });
