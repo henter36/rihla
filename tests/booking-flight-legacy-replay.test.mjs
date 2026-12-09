@@ -19,7 +19,7 @@ const identify=(ownerId,markup,includeFlightSegments)=>{
  return bookingFactIdentity(key,{ownerId,tripId:null,issuerKey,reference:candidate.reference,extracted:candidate.extracted,reservationState:candidate.reservationState});
 };
 
-test('rehearse segment migration against persisted legacy inbox facts without changing a review card',t=>{
+function fixture(t){
  const dir=mkdtempSync(join(tmpdir(),'rihla-flight-replay-')),path=join(dir,'live.sqlite'),handles=[];
  t.after(()=>{for(const h of handles.toReversed()){h.close()}rmSync(dir,{recursive:true,force:true})});
  const sessions=openSessions(path,{clock:()=>now});handles.push(sessions);
@@ -27,8 +27,12 @@ test('rehearse segment migration against persisted legacy inbox facts without ch
  const a=openOwnedStore(path,{ownerId:'owner_A',clock:()=>now}),b=openOwnedStore(path,{ownerId:'owner_B',clock:()=>now});handles.push(a,b);
  const aa=a.issueBookingMailAlias(null,domain),bb=b.issueBookingMailAlias(null,domain);
  const db=new DatabaseSync(path);handles.push(db);
- const ingest=input=>ingestBookingMail(db,input,{domain,key,clock:()=>now});
+ const ingest=(input,options={})=>ingestBookingMail(db,input,{domain,key,clock:()=>now,...options});
  const message={recipient:aa.address,channel:'forward',deliveryId:'original',issuerKey,html:html(flight)};
+ return {a,b,db,ingest,message,bb};
+}
+test('rehearse segment migration against persisted legacy inbox facts without changing a review card',t=>{
+ const {a,b,db,ingest,message,bb}=fixture(t);
  assert.deepEqual(ingest(message),{added:1,duplicate:false});
  const read=db.prepare('SELECT id,dedup_key,body FROM owned_booking_inbox WHERE owner_id=?');
  const original=read.get('owner_A');
@@ -57,4 +61,59 @@ test('rehearse segment migration against persisted legacy inbox facts without ch
  assert.notEqual(second.dedup_key,original.dedup_key);
  assert.notEqual(second.id,original.id);
  assert.equal(b.listBookingInboxItems().length,1);
+});
+
+const revisedFlight=()=>html({...flight,reservationFor:{...flight.reservationFor,departureTime:'2027-01-15T21:00:00+01:00'}});
+const segments={includeFlightSegments:true,prepareAssociations:true};
+
+test('enriched replay preserves an approved legacy card and stages distinct departure evidence for review',t=>{
+ const {a,b,db,ingest,message,bb}=fixture(t);
+ a.create({id:'trip-a',revision:1,destination:'Riyadh',routes:[],days:['2027-01-15','2027-01-16','2027-01-17'].map((date,i)=>({id:'d'+i,date,zone:'Asia/Riyadh',start:540,end:1140,startPlace:'Base',endPlace:'Base',mode:'walk',activities:[]}))});
+ assert.deepEqual(ingest({...message,includeFlightSegments:true}),{added:1,duplicate:false});
+ const legacy=a.listBookingInboxItems()[0];
+ assert.equal(legacy.extracted.flightSegments,undefined);
+ const review=a.readBookingReview(legacy.id);
+ a.confirmBookingReview({id:legacy.id,tripId:'trip-a',baseRevision:1,reviewToken:review.reviewToken,confirm:true});
+ const read=db.prepare('SELECT body,dedup_key,trip_id FROM owned_booking_inbox WHERE owner_id=? AND id=?');
+ const approved=read.get('owner_A',legacy.id),before=a.get('trip-a');
+ assert.deepEqual(ingest({...message,deliveryId:'enriched'},segments),{added:1,duplicate:false});
+ const next=a.listBookingInboxItems().find(item=>item.id!==legacy.id);
+ assert.equal(next.status,'pending_link');
+ assert.equal(next.review,undefined);
+ assert.equal(next.association,undefined);
+ assert.match(next.summary,/تحتاج مراجعة مع حجز سابق/);
+ assert.equal(next.extracted.flightSegments[0].departureAt,'2027-01-15T19:00:00.000Z');
+ assert.equal(read.get('owner_A',next.id).dedup_key,identify('owner_A',message.html,true).exact);
+ assert.deepEqual(read.get('owner_A',legacy.id),approved);
+ const token=a.readBookingReview(next.id).reviewToken;
+ assert.deepEqual(ingest({...message,channel:'gmail',deliveryId:'same-segments'},segments),{added:0,duplicate:true});
+ assert.equal(a.readBookingReview(next.id).reviewToken,token);
+ assert.deepEqual(ingest({...message,deliveryId:'changed',html:revisedFlight()},segments),{added:1,duplicate:false});
+ assert.equal(a.listBookingInboxItems().length,3);
+ assert.deepEqual(read.get('owner_A',legacy.id),approved);
+ assert.deepEqual(a.get('trip-a'),before);
+ assert.throws(()=>b.readBookingReview(next.id),{status:404});
+ assert.deepEqual(ingest({...message,recipient:bb.address},segments),{added:1,duplicate:false});
+ const receipt=a.generatePrivacyExport({kind:'export',confirm:true}),exported=a.readPrivacyExport(receipt.id);
+ assert.equal(exported.bookingInboxItems.length,3);
+ assert.equal(exported.bookingInboxItems.filter(item=>item.extracted.flightSegments).length,2);
+ assert.equal(JSON.stringify(exported).includes('dedup_key'),false);
+});
+
+test('an enriched first delivery anchors the legacy key without duplicating either replay mode',t=>{
+ const {a,db,ingest,message}=fixture(t);
+ assert.deepEqual(ingest(message,segments),{added:1,duplicate:false});
+ const original=a.listBookingInboxItems()[0];
+ assert.equal(original.extracted.flightSegments[0].departureAt,'2027-01-15T19:00:00.000Z');
+ const row=db.prepare('SELECT dedup_key FROM owned_booking_inbox WHERE owner_id=? AND id=?').get('owner_A',original.id);
+ assert.equal(row.dedup_key,identify('owner_A',message.html,true).legacy);
+ const review=a.readBookingReview(original.id);
+ assert.deepEqual(ingest({...message,deliveryId:'legacy',channel:'gmail'},{canRetainPlaceEvidence:()=>true}),{added:0,duplicate:true});
+ assert.deepEqual(a.listBookingPlaceEvidence(),[]);
+ assert.deepEqual(ingest({...message,deliveryId:'enriched-replay'},segments),{added:0,duplicate:true});
+ assert.equal(a.readBookingReview(original.id).reviewToken,review.reviewToken);
+ assert.deepEqual(ingest({...message,deliveryId:'changed',html:revisedFlight()},segments),{added:1,duplicate:false});
+ assert.deepEqual(ingest({...message,deliveryId:'changed-replay',html:revisedFlight()},segments),{added:0,duplicate:true});
+ assert.equal(a.listBookingInboxItems().length,2);
+ assert.equal(a.readBookingReview(original.id).reviewToken,review.reviewToken);
 });

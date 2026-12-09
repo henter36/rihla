@@ -51,14 +51,32 @@ function preview(candidate,receivedAt,id){
  const label={reported_confirmed:'تأكيد مذكور في الرسالة',reported_cancelled:'إلغاء مذكور في الرسالة',reported_pending:'حجز قيد الانتظار',unknown:'حالة غير متحققة'}[state];
  return {id,receivedAt:new Date(receivedAt).toISOString(),kind:extracted?.kind??'other',summary:extracted?label+' — '+extracted.title:'تعذر استخراج الحجز؛ يحتاج مراجعة',status:extracted?'pending_link':'unparsed',sourceRef:'mail:'+id,suggestedMatch:null,extracted,tripSuggestion:null,reportedState:state};
 }
-function dedup(key,ownerId,tripId,envelope,candidate,deliveryKey,index){
- // Same reservation reference and exact extracted facts/state can match
- // across channels. With no reference or trusted issuer identity, only
- // suppress a replay of the same delivery; never guess booking equality.
+function dedupIdentity(key,ownerId,tripId,envelope,candidate,deliveryKey,index){
+ // Without trusted issuer and reservation reference, only match a delivery.
  if(!candidate?.reference||!bounded(envelope.issuerKey,200)){
-  return hash(key,'booking-delivery-item-v1',[deliveryKey,index]);
+  return {exact:hash(key,'booking-delivery-item-v1',[deliveryKey,index]),legacy:null};
  }
- return bookingFactIdentity(key,{ownerId,tripId,issuerKey:envelope.issuerKey,reference:candidate.reference,extracted:candidate.extracted,reservationState:candidate.reservationState}).exact;
+ return bookingFactIdentity(key,{ownerId,tripId,issuerKey:envelope.issuerKey,reference:candidate.reference,extracted:candidate.extracted,reservationState:candidate.reservationState});
+}
+function dedup(key,ownerId,tripId,envelope,candidate,deliveryKey,index){
+ return dedupIdentity(key,ownerId,tripId,envelope,candidate,deliveryKey,index).exact;
+}
+// Keep one compatibility anchor per historical identity. The first enriched
+// observation can occupy the unused legacy key; subsequent exact comparisons
+// use the immutable extracted facts on that anchor. A collision is evidence
+// requiring review, not authority to overwrite or approve the earlier card.
+function findBookingObservation(existing,scope,candidate,index){
+ const {key,ownerId,tripId,input,deliveryKey}=scope;
+ const identity=dedupIdentity(key,ownerId,tripId,input,candidate,deliveryKey,index);
+ const exact=existing.get(ownerId,identity.exact);
+ if(exact||identity.legacy===null)return {fingerprint:identity.exact,prior:exact,reviewOnly:false};
+ const anchor=existing.get(ownerId,identity.legacy);
+ if(!anchor)return {fingerprint:identity.legacy,prior:null,reviewOnly:false};
+ const stored=JSON.parse(anchor.body);
+ const priorCandidate={...candidate,extracted:stored.extracted,reservationState:stored.reportedState};
+ const priorIdentity=dedupIdentity(key,ownerId,tripId,input,priorCandidate,deliveryKey,index);
+ if(priorIdentity.exact===identity.exact)return {fingerprint:identity.legacy,prior:anchor,reviewOnly:false};
+ return {fingerprint:identity.exact,prior:null,reviewOnly:true};
 }
 function checkCapacity(db,ownerId,at){
  const recent=db.prepare('SELECT COUNT(*) AS n FROM owned_booking_mail_deliveries WHERE owner_id=? AND received_at>?').get(ownerId,at-DAY).n;
@@ -108,13 +126,14 @@ function associate(item,trips,tripId,placeEvidence){
 function backfillOriginalPlaces(db,ownerId,row,candidate,issuerKey,canRetainPlaceEvidence){
  if(row.place_body!==null||typeof canRetainPlaceEvidence!=='function')return false;
  const item=JSON.parse(row.body);
+ if(item.extracted?.flightSegments&&!candidate?.extracted?.flightSegments)return false;
  if(item.status!=='pending_link'||item.association?.state==='unlinked_by_traveler'||item.review?.state==='user_confirmed')return false;
  const evidence=retainedOriginalPlaces(ownerId,item,candidate,issuerKey,canRetainPlaceEvidence);
  if(!evidence.length)return false;
  insertReceivedBookingPlaceEvidence(db,ownerId,item,evidence);
  return true;
 }
-export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now,canRetainPlaceEvidence,prepareAssociations=false}={}){
+export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now,canRetainPlaceEvidence,prepareAssociations=false,includeFlightSegments=false}={}){
  const input=validatedEnvelope(envelope),at=clock();
  if(!Buffer.isBuffer(key)||key.length!==32||!time(at)){throw fail('BOOKING_MAIL_CONFIG_INVALID',500)}
  // In this slice all deliveries use a currently valid forwarding alias.
@@ -130,23 +149,23 @@ export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now,canReta
    db.exec('COMMIT');return {added:0,duplicate:true};
   }
   const count=checkCapacity(db,ownerId,at),trips=ownerTrips(db,ownerId,prepareAssociations);
-  const extracted=extractStructuredBookingMail(input.html,{includePlaceEvidence:typeof canRetainPlaceEvidence==='function'});
+  const extracted=extractStructuredBookingMail(input.html,{includePlaceEvidence:typeof canRetainPlaceEvidence==='function',includeFlightSegments:includeFlightSegments===true});
   const candidates=extracted.length?extracted:[null];
   if(candidates.length>20){throw fail('BOOKING_MAIL_TOO_MANY_RESERVATIONS',400)}
   const existing=db.prepare('SELECT i.body,p.body AS place_body FROM owned_booking_inbox i LEFT JOIN owned_booking_place_evidence p ON p.owner_id=i.owner_id AND p.booking_item_id=i.id WHERE i.owner_id=? AND i.dedup_key=?');
   const insert=db.prepare('INSERT INTO owned_booking_inbox VALUES(?,?,?,?,?,?)');
   let added=0,backfilled=false;
   for(const [index,candidate] of candidates.entries()){
-   const fingerprint=dedup(key,ownerId,tripId,input,candidate,deliveryKey,index);
-   const prior=existing.get(ownerId,fingerprint);
+   const {fingerprint,prior,reviewOnly}=findBookingObservation(existing,{key,ownerId,tripId,input,deliveryKey},candidate,index);
    if(prior){
     if(backfillOriginalPlaces(db,ownerId,prior,candidate,input.issuerKey,canRetainPlaceEvidence))backfilled=true;
     continue;
    }
    if(count+added>=500){throw fail('BOOKING_MAIL_INBOX_CAPACITY',409)}
    const id=randomUUID(),raw=preview(candidate,at,id);
+   if(reviewOnly)raw.summary='بيانات إقلاع تحتاج مراجعة مع حجز سابق — '+raw.summary;
    const placeEvidence=retainedOriginalPlaces(ownerId,raw,candidate,input.issuerKey,canRetainPlaceEvidence);
-   const item=associate(raw,trips,tripId,placeEvidence);
+   const item=associate(raw,reviewOnly?null:trips,tripId,placeEvidence);
    insert.run(ownerId,id,tripId,at,fingerprint,JSON.stringify(item));
    if(placeEvidence.length){insertReceivedBookingPlaceEvidence(db,ownerId,item,placeEvidence)}
    added++;
