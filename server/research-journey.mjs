@@ -183,12 +183,12 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
    await persist();
   }
   const report=await paid('discovery',initial,'discovery');
-  const baseline=await stage('extract_local',()=>extract(input,{env,fetcher,reuseReport:report,localOnly:true}));
+  const baseline=await stage('extract_local',()=>extract(input,{env,fetcher,reuseReport:report,localOnly:true,modelBudgetProfile:state.modelBudgetProfile}));
   const primary=await stage('review_primary',()=>enrich(input,baseline,{env,fetcher,allowSupplement:false,modelBudgetProfile:state.modelBudgetProfile,discoverer:(b,o)=>{
    if(o.profile!=='review')throw fail('UNEXPECTED_PROVIDER_PROFILE');
    return paid('primary_review',b,'review');
   }}));
-  const primarySaved={input,at:state.createdAt,result:primary,...(state.sourceRegistry?{sourceRegistry:state.sourceRegistry}:{})};
+  const primarySaved={input,at:state.createdAt,result:primary,modelBudgetProfile:state.modelBudgetProfile,...(state.sourceRegistry?{sourceRegistry:state.sourceRegistry}:{})};
   const inspection=await inspectionStage('inspect_primary',primarySaved,{hosts,maxPages:8});
   const draft=await stage('reconcile_primary',()=>reconcile(primarySaved,inspection));
   // Supplement only after the first source reconciliation. Do not extend
@@ -206,7 +206,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
      return paid('supplement_review',b,'review');
     }}));
     finalSaved={...primarySaved,result:{...primary,supplementalCandidates:reviewed.cards,errors:[...(primary.errors??[]),...(reviewed.errors??[])]}};
-    const extra=await inspectionStage('inspect_supplement',{input,result:{cards:reviewed.cards,supplementalCandidates:[]}},{hosts,maxPages:4});
+    const extra=await inspectionStage('inspect_supplement',{input,modelBudgetProfile:state.modelBudgetProfile,result:{cards:reviewed.cards,supplementalCandidates:[]}},{hosts,maxPages:4});
     finalInspection={status:'direct_source_inspection',pages:[...inspection.pages,...extra.pages],skipped:[...(inspection.skipped??[]),...(extra.skipped??[])],sourceRequests:inspection.sourceRequests+extra.sourceRequests};
    }
   }

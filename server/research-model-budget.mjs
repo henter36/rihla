@@ -24,6 +24,16 @@ export function expandedResearchLimits(profile,operation){
  return limits[operation];
 }
 
+const legacyCandidates=Object.freeze({primary:12,supplement:6,total:18,supplementPool:12});
+const expandedCandidates=Object.freeze({primary:16,supplement:12,total:28,supplementPool:30});
+export function candidateBudget(profile){
+ return validateModelBudgetProfile(profile)==='expanded_v1'?expandedCandidates:legacyCandidates;
+}
+export function discoveryCandidateLimit(profile,allowEmpty=false){
+ const budget=candidateBudget(profile);
+ return allowEmpty?budget.supplementPool:budget.primary;
+}
+
 // Metadata uses the same ceilings as the actual request. These are not usage.
 export function reviewOperationBudget(profile,operation){
  const expanded=expandedResearchLimits(profile,operation);

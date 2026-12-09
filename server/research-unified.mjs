@@ -1,4 +1,5 @@
-import {reviewOperationBudget} from './research-model-budget.mjs';
+import {prioritizeResearchCandidates} from './research-candidate-priority.mjs';
+import {candidateBudget,reviewOperationBudget} from './research-model-budget.mjs';
 import {activityIdentity} from './activity-identity.mjs';
 import {extractActivityCardEvidence} from './activity-card-evidence.mjs';
 import { attributeSourceFields } from './research-source-fields.mjs';
@@ -41,8 +42,9 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
  const input=research(saved?.input),p=planningInput(saved?.input?.planning);
  if(!p||!Array.isArray(saved?.result?.cards))throw fail('INVALID_SAVED_ENRICHMENT');
  const direct=attributeSourceFields(saved,inspection);
- const originals=saved.result.cards.slice(0,12);
- const supplementalCandidates=(saved.result.supplementalCandidates??[]).slice(0,6);
+ const budget=candidateBudget(saved.modelBudgetProfile);
+ const originals=saved.result.cards.slice(0,budget.primary);
+ const supplementalCandidates=(saved.result.supplementalCandidates??[]).slice(0,budget.supplement);
  const cards=[...originals,...supplementalCandidates];
  const observations=cards.flatMap(c=>c.sourceReview?.observations??[]).filter(f=>!hasTail(f.evidence));
  const {reviewed,planningCards}=applyReview(cards,observations);
@@ -106,18 +108,25 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
  return {status:'unified_historical_draft',canApprove:false,providerRequests:0,sourceRequests:0,activities,preview,alternatives,supplementalCandidates,discovery:{required:gaps.length>0,gaps,excludedNames:[...reviewed,...supplementalCandidates].map(c=>c.name)},directFieldSummary:direct.summary,withheldMixedObservations:cards.flatMap(c=>c.sourceReview?.observations??[]).length-observations.length,previousSupplementAttempt:saved.previousSupplement?.attempt??null,supplementReport:saved.previousSupplement?.report??null,summary:{candidates:reviewed.length,baselineCandidates:originals.length,supplementalCandidates:supplementalCandidates.length,scheduled:preview.coverage.scheduledActivities,conditionalAlternatives:alternatives.length,confirmed:0,undercoveredDates:gaps.map(x=>x.date)},note:'إعادة معالجة تاريخية لا تثبت صلاحية المصادر الآن. لا يرسل هذا المسار حجوزات أو يعتمد برنامجًا.'};
 }
 
-function supplementalExtraction(report,input){
+function supplementalExtraction(report,input,modelBudgetProfile){
  if(report?.version===1&&report.status==='research_candidate'&&Array.isArray(report.cards)){
-  const checkpoint=validateDiscoveryCheckpoint(report,input);
+  const checkpoint=validateDiscoveryCheckpoint(report,input,{allowEmpty:true,modelBudgetProfile});
   return {cards:checkpoint.cards,rejected:checkpoint.rejected,unparsedCount:checkpoint.unparsedEvidenceBlocks.length,unparsedEvidence:[]};
  }
- const segments=evidenceSegments(report),local=extractLocal(segments),normalized=normalizeActivities(local,segments,input);
+ const segments=evidenceSegments(report),local=extractLocal(segments),normalized=normalizeActivities(local,segments,input,{allowEmpty:true,modelBudgetProfile});
  return {cards:normalized.cards,rejected:normalized.rejected,unparsedCount:local.unparsed.length,unparsedEvidence:segments.filter(s=>local.unparsed.includes(s.id)).map(s=>({id:s.id,sources:s.sources??[],excerpt:s.excerpt}))};
 }
-export async function unifiedResearch(saved,inspection,{supplement=false,discoverer=discover,env=process.env,fetcher=fetch,modelBudgetProfile='legacy'}={}){
+function novelCandidates(cards,seen,room,preferences,gaps){
+ const distinct=new Set(seen),novel=[];
+ for(const c of cards){const k=key(c);if(!distinct.has(k)){distinct.add(k);novel.push(c)}}
+ return prioritizeResearchCandidates(novel,room,preferences,new Set(gaps.map(g=>g.date)));
+}
+export async function unifiedResearch(saved,inspection,{supplement=false,discoverer=discover,env=process.env,fetcher=fetch,modelBudgetProfile=saved.modelBudgetProfile??'legacy'}={}){
+ saved={...saved,modelBudgetProfile};
+ const budget=candidateBudget(modelBudgetProfile),expanded=modelBudgetProfile==='expanded_v1';
  let result=reconcileEvidence(saved,inspection);
  if(!supplement||!result.discovery.required)return result;
- if(result.supplementalCandidates.length>=6){result.supplementAttempt={status:'skipped',code:'CANDIDATE_LIMIT_REACHED'};return result;}
+ if(result.supplementalCandidates.length>=budget.supplement){result.supplementAttempt={status:'skipped',code:'CANDIDATE_LIMIT_REACHED'};return result;}
  if(saved.previousSupplement?.attempt?.status==='completed'){result.supplementAttempt={status:'skipped',code:'SAVED_SUPPLEMENT_REUSED'};return result;}
  const input=research(saved.input);
  // Single explicitly requested paid discovery; no automatic retry, no
@@ -125,13 +134,14 @@ export async function unifiedResearch(saved,inspection,{supplement=false,discove
  result.providerRequests=1;
  result.supplementAttempt={status:'started',...reviewOperationBudget(modelBudgetProfile,'supplement'),notFinancialCap:true};
  try{
-  const report=await discoverer({...input,uncoveredDates:result.discovery.gaps.map(g=>g.date),coverageGaps:result.discovery.gaps,excludedNames:result.discovery.excludedNames},{env,fetcher,profile:'supplement',...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile})});
+  const report=await discoverer({...input,uncoveredDates:result.discovery.gaps.map(g=>g.date),coverageGaps:result.discovery.gaps,excludedNames:result.discovery.excludedNames},{env,fetcher,profile:'supplement',...(expanded?{modelBudgetProfile:saved.modelBudgetProfile}:{})});
   result.supplementReport=report;
-  const normalized=supplementalExtraction(report,input);
+  const normalized=supplementalExtraction(report,input,saved.modelBudgetProfile);
   const seen=new Set([...saved.result.cards,...result.supplementalCandidates].map(key));
-  const room=Math.max(0,6-result.supplementalCandidates.length);
+  const room=Math.max(0,budget.supplement-result.supplementalCandidates.length);
   const additions=[];
-  for(const c of normalized.cards){
+  const pool=expanded?novelCandidates(normalized.cards,seen,room,input.activityPreferences,result.discovery.gaps):normalized.cards;
+  for(const c of pool){
    const k=key(c);
    if(seen.has(k)||additions.length>=room){
     continue;
