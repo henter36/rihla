@@ -83,6 +83,32 @@ function fixtureRouteAllowed(req,path,raw,syntheticMaps){
 function validateBookingAssociationPreview(value){
  if(typeof value!=='boolean'){throw new Error('FIXTURE_ASSOCIATION_MODE_INVALID')}
 }
+function returnFixtureRoute(req,res,{account,token,returnPlanPreview,privacyClock}){
+ if(!returnPlanPreview)return reply(res,404,'NOT_FOUND');
+ return account.scope.run(token,()=>handleReturnPlanFixture(req,res,{scope:account.scope,store:account.store,clock:privacyClock}));
+}
+function associationFixtureRoute(req,res,{account,token,bookingAssociationPreview}){
+ if(!bookingAssociationPreview){return reply(res,404,'NOT_FOUND')}
+ return account.scope.run(token,()=>handleBookingAssociationFixture(req,res,account.scope,account.store));
+}
+function generationFixtureRoute(req,res,{path,account,token}){
+ if(!account.generationDispatch)return reply(res,404,'NOT_FOUND');
+ return account.scope.run(token,()=>handleGenerationJobHttp(req,res,{path,scope:account.scope,store:account.scope.guardStore(account.store),isRunning:account.generationDispatch.isRunning,isRecoveryQueued:account.generationDispatch.isRecoveryQueued}));
+}
+function inboxFixtureRoute(req,res,{raw,account,token}){
+ if(raw.includes('?')){return reply(res,400,'BOOKING_INBOX_QUERY_INVALID')}
+ return account.scope.run(token,()=>handleFixtureBookingInbox(res,account.scope,account.store));
+}
+function ownerSpecialHandler(method,path){
+ if(method==='GET'&&path==='/me/booking-inbox')return inboxFixtureRoute;
+ if(returnPlanFixturePath(path))return returnFixtureRoute;
+ if(bookingAssociationFixturePath(path))return associationFixtureRoute;
+ if(generationJobPath(path))return generationFixtureRoute;
+ if(bookingRequestPath(path))return (req,res,{account,token})=>account.scope.run(token,()=>handleBookingRequestHttp(req,res,account.scope,account.bookingService));
+ const privacy=method==='GET'&&(path==='/me/privacy'||privacyExportId(path)!==null)||method==='POST'&&(path==='/me/privacy/requests'||privacyCancelId(path)!==null);
+ if(privacy)return (req,res,{account,token})=>account.scope.run(token,()=>handleFixturePrivacy(req,res,account.scope,account.store));
+ return null;
+}
 export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null,generationSchedule=null,generationRecovery=null,syntheticMaps=false,bookingAssociationPreview=false,returnPlanPreview=false}={}){
  validateBookingAssociationPreview(bookingAssociationPreview);
  if(typeof returnPlanPreview!=='boolean')throw new Error('FIXTURE_RETURN_MODE_INVALID');
@@ -155,25 +181,8 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     if(path==='/session/logout'&&req.method==='POST'){
      sessions.revoke(token);return reply(res,200);
     }
-    if(req.method==='GET'&&path==='/me/booking-inbox'){
-     if(raw.includes('?')){return reply(res,400,'BOOKING_INBOX_QUERY_INVALID')}
-     return account.scope.run(token,()=>handleFixtureBookingInbox(res,account.scope,account.store));
-    }
-    if(returnPlanFixturePath(path)){
-     if(!returnPlanPreview)return reply(res,404,'NOT_FOUND');
-     return account.scope.run(token,()=>handleReturnPlanFixture(req,res,{scope:account.scope,store:account.store,clock:privacyClock}));
-    }
-    if(bookingAssociationFixturePath(path)){
-     if(!bookingAssociationPreview){return reply(res,404,'NOT_FOUND')}
-     return account.scope.run(token,()=>handleBookingAssociationFixture(req,res,account.scope,account.store));
-    }
-    if(generationJobPath(path)){
-     if(!account.generationDispatch)return reply(res,404,'NOT_FOUND');
-     return account.scope.run(token,()=>handleGenerationJobHttp(req,res,{path,scope:account.scope,store:account.scope.guardStore(account.store),isRunning:account.generationDispatch.isRunning,isRecoveryQueued:account.generationDispatch.isRecoveryQueued}));
-    }
-    if(bookingRequestPath(path)){return account.scope.run(token,()=>handleBookingRequestHttp(req,res,account.scope,account.bookingService))}
-    const privacy=req.method==='GET'&&(path==='/me/privacy'||privacyExportId(path)!==null)||req.method==='POST'&&(path==='/me/privacy/requests'||privacyCancelId(path)!==null);
-    if(privacy){return account.scope.run(token,()=>handleFixturePrivacy(req,res,account.scope,account.store))}
+    const special=ownerSpecialHandler(req.method,path);
+    if(special)return special(req,res,{path,raw,account,token,returnPlanPreview,bookingAssociationPreview,privacyClock});
     if(!fixtureRouteAllowed(req,path,raw,syntheticMaps)){return reply(res,404,'NOT_FOUND')}
     // Route only by authenticated session. No client-supplied owner ID
     // is used. The downstream legacy adapter sees its private credential.

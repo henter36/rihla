@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
+import {createRequire} from 'node:module';
 import {DatabaseSync} from 'node:sqlite';
 import {ingestBookingMail} from '../server/booking-inbox.mjs';
 import {confirmedPlacesAccess} from '../server/confirmed-places.mjs';
 import {createOwnedSessionFixture} from '../server/owned-session-fixture.mjs';
 import {assertSchema} from './contract-response-check.mjs';
+const rp=createRequire(import.meta.url)('../mobile/ui/return-plan-model.cjs');
 const now=Date.parse('2027-01-01T08:00:00Z');
 const trip={id:'trip-return',revision:1,destination:'Madrid',routes:[],days:[{id:'d1',date:'2027-01-15',zone:'Europe/Madrid',start:540,end:1140,startPlace:'Base',endPlace:'Base',mode:'walk',activities:[]}]};
 const path='/trips/trip-return/return-plan-preview';
@@ -86,7 +88,10 @@ test('HTTP prepares the linked return ticket and routes from last hotel after on
  assert.equal(pending.departureReview.manualDeparture.airport,'MAD');
  assert.equal(pending.departureReview.departureLocalMinute,1380);
  assert.equal(pending.options.length,0);
- const accepted={...request,segmentId:pending.departureReview.segmentId,manualDeparture:pending.departureReview.manualDeparture};
+ const review=rp.departureReview(pending);
+ assert.match(review.text,/MAD · 15 يناير الساعة 23:00/);
+ const accepted=rp.request({revision:1},rp.useTicket({mode:'taxi'},review));
+ assertSchema('ReturnPlanPreviewRequest',accepted);
  const answer=await call(a,path,accepted);
  assert.equal(answer.status,200);
  const ready=await answer.json();
@@ -97,6 +102,22 @@ test('HTTP prepares the linked return ticket and routes from last hotel after on
  assert.equal(ready.flight.evidence,'traveler_reported');
  assert.equal(ready.leaveAt,'2027-01-15T18:30:00.000Z');
  assert.equal(ready.recommendedAirportArrivalAt,'2027-01-15T19:00:00.000Z');
+ const view=rp.view(ready,'2027-01-15');
+ assert.match(view.text,/19:30.*20:00/);
+ assert.equal(view.flight.reported,true);
+ assert.match(view.disclaimer,/ليس تأكيدًا/);
+ const ground=rp.request({revision:1},{...rp.groundChoice(accepted),destination:{kind:'selected_place',placeId:'fixture-next-city'}});
+ assertSchema('ReturnPlanPreviewRequest',ground);
+ assert.equal(Object.hasOwn(ground,'manualDeparture'),false);
+ assert.equal(Object.hasOwn(ground,'bookingItemId'),false);
+ const groundResponse=await call(a,path,ground);
+ assert.equal(groundResponse.status,200);
+ const byRoad=await groundResponse.json();
+ assertSchema('ReturnPlanPreview',byRoad);
+ assert.equal(byRoad.status,'ready_estimate');
+ assert.equal(byRoad.flight,null);
+ assert.equal(byRoad.origin.placeId,'fixture-last-hotel');
+ assert.equal(byRoad.destination.placeId,'fixture-next-city');
  assert.deepEqual(f.inspectOwner(a.id,store=>store.exportTravelSnapshot()),before);
  assert.equal((await call(b,path,accepted)).status,404);
  f.inspectOwner(a.id,(store,path)=>{
