@@ -63,10 +63,12 @@ export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progre
  assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget,modelBudgetProfile});
  validateRecoveredInspections(results,hosts,sourceBudget);
  const state=restoreProjectedJourneyState(input,hosts,progress,results,sourceBudget,modelBudgetProfile);
+ if(providerStageCount(state)>modelJourneyBudget(modelBudgetProfile).providerRequests){throw fail('STAGE_REQUIRES_REVIEW')}
  if(sourceRegistry!=null)state.sourceRegistry=validateSourceRegistry(sourceRegistry,input.destination);
  policyBoundJourneys.add(state);
  return state;
 }
+function providerStageCount(state){return Object.keys(state.stages).filter(k=>k.startsWith('provider:')).length;}
 export function journeyBudget(state){
  return {...JOURNEY_BUDGET,...modelJourneyBudget(state.modelBudgetProfile),sourceRequests:validateSourceBudget(state.sourceBudget)};
 }
@@ -80,6 +82,7 @@ export function journeySummary(state){
 export async function runJourney(state,{services,save,env,fetcher}={}){
  if(state?.version!==1||!cleanHosts(state.hosts)||!state.stages||typeof save!=='function'||!services)throw fail('INVALID_JOURNEY_STATE');
  const sourceBudget=validateSourceBudget(state.sourceBudget),modelBudget=modelJourneyBudget(state.modelBudgetProfile);
+ if(providerStageCount(state)>modelBudget.providerRequests){throw fail('STAGE_REQUIRES_REVIEW')}
  const {validate,discover,extract,enrich,inspect,reconcile,supplement}=services;
  const input=validate(state.input); // validate all input before any paid request
  if(state.sourceRegistry)validateSourceRegistry(state.sourceRegistry,input.destination);
@@ -150,7 +153,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
  const recovered=name=>policyBoundJourneys.has(state)&&replayOrder.includes(name);
  const paid=async(id,body,profile,reviewCards=body.candidates)=>{
  const name='provider:'+id;
- if(!Object.hasOwn(state.stages,name)&&Object.keys(state.stages).filter(k=>k.startsWith('provider:')).length>=modelBudget.providerRequests){throw fail('MODEL_REQUEST_BUDGET_EXHAUSTED')}
+ if(!Object.hasOwn(state.stages,name)&&providerStageCount(state)>=modelBudget.providerRequests){throw fail('MODEL_REQUEST_BUDGET_EXHAUSTED')}
  const providerOptions={env,fetcher,profile,...(state.modelBudgetProfile==='expanded_v1'?{modelBudgetProfile:state.modelBudgetProfile}:{})};
  const value=await stage(name,()=>{
   if(profile==='review')return discover(body,providerOptions);
@@ -192,7 +195,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   // paid work after a failed primary review, even if gaps remain.
   let finalSaved=primarySaved,finalInspection=inspection;
   if(draft.discovery.required&&!primary.errors?.length){
-   const additional=await stage('discover_supplement',()=>supplement(primarySaved,inspection,{supplement:true,env,fetcher,discoverer:(b,o)=>{
+   const additional=await stage('discover_supplement',()=>supplement(primarySaved,inspection,{supplement:true,env,fetcher,modelBudgetProfile:state.modelBudgetProfile,discoverer:(b,o)=>{
     if(o.profile!=='supplement')throw fail('UNEXPECTED_PROVIDER_PROFILE');
     return paid('supplement_discovery',b,'supplement');
    }}));

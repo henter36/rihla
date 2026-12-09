@@ -1,5 +1,5 @@
 import {prioritizeResearchCandidates} from './research-candidate-priority.mjs';
-import {candidateBudget,expandedResearchLimits} from './research-model-budget.mjs';
+import {candidateBudget,reviewOperationBudget} from './research-model-budget.mjs';
 import {activityIdentity} from './activity-identity.mjs';
 import {extractActivityCardEvidence} from './activity-card-evidence.mjs';
 import { attributeSourceFields } from './research-source-fields.mjs';
@@ -121,8 +121,9 @@ function novelCandidates(cards,seen,room,preferences,gaps){
  for(const c of cards){const k=key(c);if(!distinct.has(k)){distinct.add(k);novel.push(c)}}
  return prioritizeResearchCandidates(novel,room,preferences,new Set(gaps.map(g=>g.date)));
 }
-export async function unifiedResearch(saved,inspection,{supplement=false,discoverer=discover,env=process.env,fetcher=fetch}={}){
- const budget=candidateBudget(saved.modelBudgetProfile),expanded=expandedResearchLimits(saved.modelBudgetProfile,'supplement');
+export async function unifiedResearch(saved,inspection,{supplement=false,discoverer=discover,env=process.env,fetcher=fetch,modelBudgetProfile=saved.modelBudgetProfile??'legacy'}={}){
+ saved={...saved,modelBudgetProfile};
+ const budget=candidateBudget(modelBudgetProfile),expanded=modelBudgetProfile==='expanded_v1';
  let result=reconcileEvidence(saved,inspection);
  if(!supplement||!result.discovery.required)return result;
  if(result.supplementalCandidates.length>=budget.supplement){result.supplementAttempt={status:'skipped',code:'CANDIDATE_LIMIT_REACHED'};return result;}
@@ -131,7 +132,7 @@ export async function unifiedResearch(saved,inspection,{supplement=false,discove
  // Single explicitly requested paid discovery; no automatic retry, no
  // promotion of new candidates into the itinerary.
  result.providerRequests=1;
- result.supplementAttempt={status:'started',maxToolCalls:expanded?.tools??6,maxOutputTokens:expanded?.tokens??10000,notFinancialCap:true};
+ result.supplementAttempt={status:'started',...reviewOperationBudget(modelBudgetProfile,'supplement'),notFinancialCap:true};
  try{
   const report=await discoverer({...input,uncoveredDates:result.discovery.gaps.map(g=>g.date),coverageGaps:result.discovery.gaps,excludedNames:result.discovery.excludedNames},{env,fetcher,profile:'supplement',...(expanded?{modelBudgetProfile:saved.modelBudgetProfile}:{})});
   result.supplementReport=report;

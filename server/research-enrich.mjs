@@ -1,4 +1,4 @@
-import {candidateBudget,expandedResearchLimits} from './research-model-budget.mjs';
+import {candidateBudget,reviewOperationBudget} from './research-model-budget.mjs';
 import {createHash} from 'node:crypto';
 import { discover } from './providers.mjs';
 import { evidenceSegments, normalizeActivities, buildPreview, planningInput, verificationQueue } from './research-plan.mjs';
@@ -91,13 +91,13 @@ export async function enrichResearch(body,baseline,{env=process.env,fetcher=fetc
  assert(p,'المراجعة تتطلب إعدادات المعاينة');
  assert((Date.parse(input.endDate)-Date.parse(input.startDate))/86400000<45,'مدة الرحلة لا تتجاوز 45 يومًا');
  assert(Array.isArray(baseline?.cards)&&baseline.cards.length<=candidateBudget(modelBudgetProfile).primary,'مرشحات البحث غير صالحة');
- const expanded=expandedResearchLimits(modelBudgetProfile,'review');
+ const reviewBudget=reviewOperationBudget(modelBudgetProfile,'review'),supplementBudget=reviewOperationBudget(modelBudgetProfile,'supplement');
  const cards=baseline.cards,attempts=[],errors=[];
  let findings=[],reviewRejected=[],supplemental=[];
  if(cards.length){
-  attempts.push({stage:'review',maxToolCalls:expanded?.tools??8,maxOutputTokens:expanded?.tokens??12000,status:'started'});
+  attempts.push({stage:'review',...reviewBudget,status:'started'});
   try{
-   const r=await discoverer({destination:input.destination,startDate:input.startDate,endDate:input.endDate,candidates:cards.map(c=>({id:c.id,name:c.name,place:c.place,sourceHints:c.sources?.map(x=>x.url).slice(0,4),fields:['date','hours','closure','price','booking']}))},{env,fetcher,profile:'review',...(expanded?{modelBudgetProfile}:{})});
+   const r=await discoverer({destination:input.destination,startDate:input.startDate,endDate:input.endDate,candidates:cards.map(c=>({id:c.id,name:c.name,place:c.place,sourceHints:c.sources?.map(x=>x.url).slice(0,4),fields:['date','hours','closure','price','booking']}))},{env,fetcher,profile:'review',...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile})});
    ({findings,rejected:reviewRejected}=parseReview(r,cards,input));
    Object.assign(attempts.at(-1),{status:'completed',searchCalls:r.searchCalls,usage:r.usage??null});
    store?.rememberSources(input.destination,r.sources,r.checkedAt);
@@ -109,14 +109,14 @@ export async function enrichResearch(body,baseline,{env=process.env,fetcher=fetc
  preview.notes.push('المراجعة الثانية استشهادات بحث جديدة، لا تحقق مستقل من محتوى صفحة المنظم؛ البرنامج غير قابل للاعتماد.');
  // At most one additional discovery, only after a completed review, or when no baseline candidates exist.
  if(allowSupplement&&preview.coverageQuality.undercoveredDates.length&&(!cards.length||attempts[0]?.status==='completed')){
-  attempts.push({stage:'supplement',maxToolCalls:6,maxOutputTokens:10000,status:'started'});
+  attempts.push({stage:'supplement',...supplementBudget,status:'started'});
   try{
-   const r=await discoverer({...input,uncoveredDates:preview.coverageQuality.undercoveredDates,coverageGaps:preview.coverageQuality.days.filter(d=>d.needsDiscovery).map(d=>({date:d.date,additionalActivityCount:Math.max(0,d.minActivities-d.activityCount),additionalActivityMinutes:Math.max(0,d.minActivityMinutes-d.activityMinutes)})),excludedNames:cards.map(c=>c.name)},{env,fetcher,profile:'supplement'});
-   const segments=evidenceSegments(r),raw=extractLocal(segments),result=normalizeActivities(raw,segments,input),seen=new Set(cards.map(key));
-   supplemental=result.cards.filter(c=>{const k=key(c);if(seen.has(k))return false;seen.add(k);return true;}).slice(0,6).map((c,i)=>({...c,id:'supplement-'+(i+1),sourceReview:{status:'not_reviewed',independentOrganizerConfirmation:false}}));
+   const r=await discoverer({...input,uncoveredDates:preview.coverageQuality.undercoveredDates,coverageGaps:preview.coverageQuality.days.filter(d=>d.needsDiscovery).map(d=>({date:d.date,additionalActivityCount:Math.max(0,d.minActivities-d.activityCount),additionalActivityMinutes:Math.max(0,d.minActivityMinutes-d.activityMinutes)})),excludedNames:cards.map(c=>c.name)},{env,fetcher,profile:'supplement',...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile})});
+   const segments=evidenceSegments(r),raw=extractLocal(segments),result=normalizeActivities(raw,segments,input,{allowEmpty:true,modelBudgetProfile}),seen=new Set(cards.map(key));
+   supplemental=result.cards.filter(c=>{const k=key(c);if(seen.has(k))return false;seen.add(k);return true;}) .slice(0,candidateBudget(modelBudgetProfile).supplement).map((c,i)=>({...c,id:'supplement-'+(i+1),sourceReview:{status:'not_reviewed',independentOrganizerConfirmation:false}}));
    Object.assign(attempts.at(-1),{status:'completed',searchCalls:r.searchCalls,usage:r.usage??null,unparsedBlocks:raw.unparsed.length});
    store?.rememberSources(input.destination,r.sources,r.checkedAt);
   }catch(e){attempts.at(-1).status='failed';errors.push({stage:'supplement',code:safeCode(e)});}
  }
- return {status:'enriched_candidates',canApprove:false,cards:reviewed,supplementalCandidates:supplemental,preview,verificationQueue:verificationQueue([...reviewed,...supplemental],preview),reviewRejected,reviewEvidenceCount:findings.length,attempts,errors,budget:{maxAdditionalRequests:2,maxAdditionalToolCalls:14,maxAdditionalOutputTokens:22000,notFinancialCap:true},note:'مراجعة مصدر ثانية عبر البحث، وليست إثباتًا مباشرًا من المنظم. الأسعار والحجوزات لا تعتمد آليًا؛ الأنشطة التكميلية تحتاج مراجعة لاحقة.'};
+ return {status:'enriched_candidates',canApprove:false,cards:reviewed,supplementalCandidates:supplemental,preview,verificationQueue:verificationQueue([...reviewed,...supplemental],preview),reviewRejected,reviewEvidenceCount:findings.length,attempts,errors,budget:{maxAdditionalRequests:2,maxAdditionalToolCalls:reviewBudget.maxToolCalls+supplementBudget.maxToolCalls,maxAdditionalOutputTokens:reviewBudget.maxOutputTokens+supplementBudget.maxOutputTokens,notFinancialCap:true},note:'مراجعة مصدر ثانية عبر البحث، وليست إثباتًا مباشرًا من المنظم. الأسعار والحجوزات لا تعتمد آليًا؛ الأنشطة التكميلية تحتاج مراجعة لاحقة.'};
 }
