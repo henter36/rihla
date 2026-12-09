@@ -324,3 +324,32 @@ test('unified return response matches approved contract and configured explicit 
  assert.equal(incomplete.status,'needs_departure_details');
  assert.equal(calls.length,1);
 });
+
+test('configured defaults and selected ground endpoints work without retyping a linked flight',async t=>{
+ const {a}=fixture(t);
+ const calls=[],fetcher=async (url,options)=>{
+  calls.push({url,mask:options.headers['X-Goog-FieldMask']});
+  return new Response(JSON.stringify({id:'home'}));
+ };
+ const service=configuredReturnPlanService({env:{GOOGLE_MAPS_API_KEY:'synthetic',RIHLA_RETURN_ROUTE_MINUTES:'20'},fetcher,allowSelectedPlaceLookup:true,route:async()=>evidence.observations[0].route});
+ const result=await service.evaluate(a,'trip-a',{baseRevision:1,returnKind:'ground',destination:{kind:'selected_place',placeId:'home'},mode:'taxi'});
+ assertSchema('ReturnPlanPreview',result);
+ assert.equal(result.status,'ready_estimate');
+ assert.equal(result.destination.placeId,'home');
+ assert.equal(result.buffers[0].minutes,20);
+ assert.equal(result.buffers[0].source,'suggested');
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].mask,'id');
+});
+test('home lookup uses owner preference and rejects another country',async t=>{
+ const {a}=fixture(t);
+ a.replacePreferences({...a.getPreferences(),homeBase:{city:'Riyadh',country:'Saudi Arabia'}});
+ const calls=[],route=async()=>evidence.observations[0].route;
+ const service=createReturnPlanService({defaults:evidence.defaults,lookupHomeBase:async input=>{calls.push(input);return {...input,placeId:'home',label:'Riyadh'}},route});
+ const input={baseRevision:1,returnKind:'ground',mode:'taxi'};
+ const result=await service.evaluate(a,'trip-a',input);
+ assert.equal(result.status,'ready_estimate');
+ assert.deepEqual(calls,[{city:'Riyadh',country:'Saudi Arabia'}]);
+ const wrong=createReturnPlanService({defaults:evidence.defaults,lookupHomeBase:async()=>({city:'Riyadh',country:'Other',placeId:'wrong',label:'Wrong'}),route});
+ assert.equal((await wrong.evaluate(a,'trip-a',input)).status,'needs_destination');
+});

@@ -31,6 +31,31 @@ function currentSnapshot(store,tripId,input,context,fingerprint){
  if(latest.fingerprint!==fingerprint)throw fail('RETURN_CONTEXT_STALE',409);
  return latest;
 }
+async function resolvePlace(choice,lookup){
+ if(choice?.kind!=='selected_place'||typeof lookup!=='function')return null;
+ let row;
+ try{row=await lookup({placeId:choice.placeId})}catch{return null}
+ return row!=null&&row.placeId===choice.placeId&&typeof row.label==='string'&&row.label.trim()&&row.label.length<=300?row:null;
+}
+async function resolveHome(home,lookup){
+ if(!home?.city||typeof lookup!=='function')return null;
+ let row;
+ try{row=await lookup({city:home.city,country:home.country??null})}catch{return null}
+ return row!=null&&row.city===home.city&&(!home.country||row.country===home.country)?row:null;
+}
+async function locationContext(store,tripId,input,context,initial,dependencies){
+ if(initial.preview.status==='needs_origin'&&input.origin?.kind==='selected_place'){
+  context.resolvedOrigin=await resolvePlace(input.origin,dependencies.lookupPlace);
+  return currentSnapshot(store,tripId,input,context,initial.fingerprint);
+ }
+ return initial;
+}
+async function groundContext(store,tripId,input,context,initial,dependencies){
+ if(initial.preview.status!=='needs_destination'||initial.preview.flight)return initial;
+ const choice=input.destination??{kind:'home_base'};
+ context.resolvedDestination=choice.kind==='home_base'?await resolveHome(initial.homeBase,dependencies.lookupHomeBase):await resolvePlace(choice,dependencies.lookupPlace);
+ return currentSnapshot(store,tripId,input,context,initial.fingerprint);
+}
 async function airportContext(store,tripId,input,context,initial,dependencies){
  if(initial.preview.status!=='needs_destination'||!initial.preview.flight)return initial;
  const explicit=input.destination?.kind==='selected_airport';
@@ -44,7 +69,7 @@ async function airportContext(store,tripId,input,context,initial,dependencies){
 // the airport arrival deadline. The transit evaluator still checks arrival.
 function transitDeparture(input,initial,endpoints){
  const value=input.requestedLeaveAt;
- if(!initial.preview.flight)return value;
+ if(!initial.preview.flight)return value??initial.groundLeaveAt??undefined;
  if(typeof value!=='string'||Date.parse(value)>=Date.parse(endpoints.airportArrivalAt))return undefined;
  return value;
 }
@@ -61,7 +86,9 @@ export async function previewOwnedReturnPlanWithRoutes(store,tripId,request,evid
  // accept a route observation supplied by the caller as a provider result.
  const input=structuredClone(request),context=structuredClone(routeEvidence(evidence));
  const snapshot=store.readReturnPlanRouting(tripId,input,context);
- const initial=await airportContext(store,tripId,input,context,snapshot,dependencies);
+ const located=await locationContext(store,tripId,input,context,snapshot,dependencies);
+ const ground=await groundContext(store,tripId,input,context,located,dependencies);
+ const initial=await airportContext(store,tripId,input,context,ground,dependencies);
  const endpoints=ready(initial,input,context);
  if(!endpoints||typeof dependencies.route!=='function')return initial.preview;
  const observations=await readReturnRouteObservations({...endpoints,mode:input.mode,carAvailable:context.carAvailable,transitDepartureAt:transitDeparture(input,initial,endpoints),transitArrivalAt:transitArrival(input,initial,endpoints),now:initial.now},dependencies);

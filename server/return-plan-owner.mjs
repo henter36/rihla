@@ -3,7 +3,7 @@
 // service must bind request-local provider observations to resolved endpoints.
 import {createHash} from 'node:crypto';
 import {validateReturnPlanRequest} from './return-plan-request.mjs';
-import {returnPlanPreview} from './return-plan-preview.mjs';
+import {returnPlanPreview,groundDeparture} from './return-plan-preview.mjs';
 import {prepareReturnDeparture,returnDepartureLookup} from './return-plan-flight-choice.mjs';
 const fail=(code,status)=>Object.assign(new Error(code),{code,status});
 function trustedEvidence(evidence={}){
@@ -29,7 +29,10 @@ export function ownedReturnPlanSnapshot(db,ownerId,tripId,request,evidence,{getR
   const departureContext={items,bookingItemId:request.bookingItemId,segmentId:request.segmentId,now};
   const departureLookup=request.returnKind!=='ground'&&request.manualDeparture===undefined?returnDepartureLookup(record.trip,departureContext):null;
   const departureReview=departureLookup&&evidence?.airportIdentity?prepareReturnDeparture(record.trip,{...departureContext,airportIdentity:evidence.airportIdentity}):null;
-  db.exec('COMMIT');return {preview,fingerprint,now,departureReview,departureLookup};
+  const homeBase=ctx.homeBase;
+  let groundLeaveAt=null;
+  if(!preview.flight){try{groundLeaveAt=groundDeparture(record.trip.days.at(-1),request.requestedLeaveAt)}catch{/* unresolved timing */}}
+  db.exec('COMMIT');return {preview,fingerprint,now,departureReview,departureLookup,homeBase,groundLeaveAt};
  }catch(e){db.exec('ROLLBACK');throw e}
 }
 
