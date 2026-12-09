@@ -155,7 +155,7 @@ function bookingChangeApi(source,tripId){
 }
 // «خطة العودة» (#383, proposed): a read-only estimate, never saved.
 function returnPlanApi(source,tripId){
- return {preview:body=>source.post(`/trips/${tripId}/return-plan-preview`,body)};
+ return {preview:body=>source.post(`/trips/${tripId}/return-plan-preview`,body),search:query=>source.post('/places/preview',query)};
 }
 // Full-screen flows opened from the program's day (#308 lodging, #309 fixed appointment, #310 bookings).
 function ProgramSheet({sheet,program,source,inbox,onDone,onCancel}){
