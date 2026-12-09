@@ -66,7 +66,7 @@ function formFromSuggestion(s, now = Date.now()) {
     basePlace: s.basePlace ?? '', zone: s.zone ?? null,
     fixed: inside.map(x => ({date: x.date, title: x.title, place: s.destination, start: hhmm(x.start), duration: String(x.duration)})),
     clipped: days > nt.MAX_DAYS ? clippedText(days, lastDesigned, s.endDate, outside) : null,
-    overnight: overnight.length ? `يتجاوز منتصف الليل فلم نضفه: ${overnight.map(x => `«${x.title}» ${f.dayDate(x.date)}`).join('، ')}؛ أضفه بوقت داخل اليوم إن أردت.` : null,
+    overnight: overnight.length ? `يتجاوز منتصف الليل فلم نضفه: ${namedDates(overnight)}؛ أضفه بوقت داخل اليوم إن أردت.` : null,
     fromBooking: true,
   };
 }
@@ -78,12 +78,13 @@ function dayAround(base, fixed) {
   const end = Math.max(mins(base.end), ...fixed.map(x => Math.min(1440, x.start + x.duration)));
   return {start: hhmm(start), end: hhmm(Math.min(end, 1439))};
 }
+const namedDates = list => list.map(x => '«' + x.title + '» ' + f.dayDate(x.date)).join('، ');
 function clippedText(days, lastDesigned, endDate, outside) {
   const parts = [
     `الحجز ${f.daysCount(days)}؛ نصمم أول ${f.daysCount(nt.MAX_DAYS)} الآن حتى ${f.dayDate(lastDesigned)}.`,
     `الأيام بعده حتى ${f.dayDate(endDate)} لم تُصمَّم بعد، وتبقى في حجزك كما هي.`,
   ];
-  if (outside.length) parts.push(`مواعيد ثابتة خارج هذا الجزء: ${outside.map(x => `«${x.title}» ${f.dayDate(x.date)}`).join('، ')}.`);
+  if (outside.length) parts.push(`مواعيد ثابتة خارج هذا الجزء: ${namedDates(outside)}.`);
   return parts.join(' ');
 }
 
