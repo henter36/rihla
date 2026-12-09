@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import {openStore} from '../server/store.mjs';
 import {createServer} from '../server/index.mjs';
 import {fixtureFetch} from '../server/device-fixture.mjs';
@@ -82,6 +83,9 @@ test('late model: Arabic errors and blocked options', () => {
 });
 
 test('device-test server: blocked optional routes do not stop the shell from loading', () => {
+  // The absent-route rule moved to shell-load.cjs (#411); the shell loads its sections through it.
   const shell = readFileSync(new URL('../mobile/ui/AppShell.js', import.meta.url), 'utf8');
-  assert.ok(shell.includes("e.code==='FIXTURE_OPERATION_BLOCKED'"));
+  assert.ok(shell.includes('sl.loadOptional('));
+  const sl = createRequire(import.meta.url)('../mobile/ui/shell-load.cjs');
+  assert.equal(sl.isAbsent({status: 403, code: 'FIXTURE_OPERATION_BLOCKED'}), true);
 });

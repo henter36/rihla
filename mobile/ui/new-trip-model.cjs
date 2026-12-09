@@ -120,7 +120,7 @@ const ROUTE_REASON = {
   TRANSIT_ALTERNATIVE_REVIEW_REQUIRED: 'لا يتسع مشيًا، وقد يتسع بالنقل العام؛ اختر الوسيلة وراجعها قبل الاعتماد.',
   WALK_ALTERNATIVE_REVIEW_REQUIRED: 'لا يتسع بالنقل العام، وقد يتسع مشيًا؛ اختر الوسيلة وراجعها قبل الاعتماد.',
 };
-const minutesText = n => f.arabicCount(n, {one: 'دقيقة', two: 'دقيقتان', few: k => `${k} دقائق`, many: k => `${k} دقيقة`});
+const minutesText = n => f.minutes(n, true);
 function travelText(delta) {
   if (delta == null) return 'اليوم يكتمل بهذا البديل حسب التقدير.';
   if (delta === 0) return 'لا يغيّر زمن التنقل في اليوم.';
@@ -138,8 +138,8 @@ function optionsView(result) {
   const r = result.replaced;
   const options = result.options.map((o, i) => ({
     id: o.candidateId, name: o.name, place: o.place !== o.name ? o.place : null,
-    time: `${f.clock(o.start)} · ${o.duration} دقيقة`,
-    shift: o.shiftMinutes ? `يُزاح ما بعده ${o.shiftMinutes} دقيقة` : null,
+    time: `${f.clock(o.start)} · ${f.minutes(o.duration)}`,
+    shift: o.shiftMinutes ? `يُزاح ما بعده ${f.minutes(o.shiftMinutes, true)}` : null,
     source: o.sourceUrls.length ? 'له مصدر منشور' : 'بلا مصدر مرتبط بعد',
     route: routeView(o.routeCheck), rank: RANK[o.routeCheck?.status] ?? 1, order: i,
   })).sort((a, b) => a.rank - b.rank || a.order - b.order).map(({rank, order, ...o}) => o);

@@ -3,6 +3,7 @@
 import React from 'react';
 import {Pressable,ScrollView,StyleSheet,Switch,Text,View} from 'react-native';
 import Svg,{Circle,Path,Rect} from 'react-native-svg';
+import fmt from './format.cjs';
 const {color:c,font,size,radius,space,touch}=require('./tokens.cjs');
 const {DESTINATIONS}=require('./nav-policy.cjs');
 
@@ -114,7 +115,7 @@ export function LegRow({item}){
  return <View style={s.leg} accessibilityLabel={`انتقال ${item.mode} من ${item.from} إلى ${item.to}${item.status?'، '+item.status:''}`}>
   <View style={s.legLine}/>
   <View style={{flex:1,gap:2}}>
-   <Txt style={{fontSize:13,color:c.text}}>{item.mode}{item.minutes!=null?` · ${item.minutes} دقيقة`:''}{item.window?` · ${item.window}`:''}</Txt>
+   <Txt style={{fontSize:13,color:c.text}}>{item.mode}{item.minutes!=null?` · ${fmt.minutes(item.minutes)}`:''}{item.window?` · ${item.window}`:''}</Txt>
    {item.status&&<Txt style={{fontSize:12,color:c.warnFg}}>{item.status}</Txt>}
   </View>
  </View>;

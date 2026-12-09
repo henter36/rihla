@@ -40,6 +40,9 @@ const {localClock}=require('../trip-presentation.cjs');
 const albm=require('./album-model.cjs');
 const lm=require('./lodging-model.cjs');
 const rck=require('./route-check-model.cjs');
+const ta=require('./trips-actions.cjs');
+const sl=require('./shell-load.cjs');
+const cm=require('./checklist-model.cjs');
 
 const EDITS=new Set(['move','remove']);
 // Directions to the next activity by name in the maps app (a search, not a verified route).
@@ -54,19 +57,19 @@ async function loadLate(source,trip,now){
  const template=await source.get(`/trips/${trip.id}/active-replan?dayId=${encodeURIComponent(day.id)}`);
  return {tripId:trip.id,title:trip.destination??'',template,day};
 }
-function NowArea({late,nowView,source,onLate,onDone,onCancel}){
+function NowArea({late,nowView,source,onLate,onDone,onCancel,checks,onToggleCheck}){
  const next=nowView?.next;
- if(!late)return <NowScreen view={nowView} onGo={next?()=>openDirections(next):null} onLate={onLate}/>;
+ if(!late)return <NowScreen view={nowView} onGo={next?()=>openDirections(next):null} onLate={onLate} checks={checks} onToggleCheck={onToggleCheck}/>;
  return <RunningLate template={late.template} day={late.day} locality={late.title} api={lateApi(source,late.tripId)} now={Date.now} onDone={onDone} onCancel={onCancel}/>;
 }
 const enc=encodeURIComponent;
-function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending}){
+function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction}){
  if(newTrip)return <NewTripFlow api={newTripApi(source)} initial={newTrip.initial} resume={newTrip.resume??null} onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/>;
  const start=offline?null:()=>setNewTrip({});
  const fromBooking=offline?null:id=>{const initial=mail.formFor(id);if(initial)setNewTrip({initial})};
  // A new trip still being built when the app closed (#320); reading it back needs the server.
  const resume=pending.record&&!offline?{...nt.pendingView(pending.record),onResume:()=>setNewTrip({resume:pending.record}),onDismiss:()=>pending.remember(null)}:null;
- return <TripsScreen view={view} onOpenTrip={onOpen} onAction={null} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking} onOpenBooking={offline?null:onOpenBooking} resume={resume}/>;
+ return <TripsScreen view={view} onOpenTrip={onOpen} onAction={onAction} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking} onOpenBooking={offline?null:onOpenBooking} resume={resume}/>;
 }
 function bookingApi(source,tripId){
  const base=`/trips/${tripId}/booking-requests`;
@@ -180,6 +183,14 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  // #320: the request ID of a new trip still being built, kept per account on the device.
  const [pendingRecord,setPendingRecord]=useState(null);
  useEffect(()=>{if(store?.loadPending)setPendingRecord(nt.readPending(store.loadPending()))},[store]);
+ // «ما يهمّك الآن» (#411): ticks kept per account on the device, so reopening the app keeps them.
+ const [checksText,setChecksText]=useState('');
+ useEffect(()=>{try{setChecksText(store?.loadChecks?.()??'')}catch{setChecksText('')}},[store]);
+ const toggleCheck=(tripId,itemId,done)=>{
+  const next=cm.writeCheck(checksText,tripId,itemId,done);
+  setChecksText(next);
+  try{store?.saveChecks?.(next)}catch{/* device storage unavailable: the tick lasts until the app closes */}
+ };
  const pending={record:pendingRecord,remember:(requestId,destination)=>{
   const record=requestId?nt.pendingRecord(requestId,destination):null;
   setPendingRecord(record);
@@ -224,6 +235,26 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   setProgram(p=>p&&{...p,dayId:day.id});
   await openVisit(day.items.find(i=>i.activityId===activityId),day.id,tripId);
  };
+ // «يحتاج إجراء منك» (#411): every action opens where it is done (trips-actions.cjs decides where).
+ const openDay=async(tripId,dayId)=>{
+  const model=await openProgram(tripId);
+  const found=ta.findDay(model??snapshotRef.current.models?.[tripId],dayId);
+  if(found)setProgram(p=>p&&{...p,dayId:found});
+  return found;
+ };
+ const actionHandlers={
+  note:plan=>setNote(plan.note),
+  inbox_review:plan=>{setDest('account');mail.account?.onReview(plan.inboxItemId)},
+  account:()=>setDest('account'),
+  activity:plan=>void openBooking(plan.activityId),
+  recheck:(plan,tripId)=>void openDay(tripId,plan.dayId).then(id=>id&&recheckDay(id)).catch(()=>null),
+  day:(plan,tripId)=>void openDay(tripId,plan.dayId).catch(()=>null),
+  program:(_plan,tripId)=>void openProgram(tripId),
+ };
+ const runAction=action=>{
+  const tripId=data.focus?.id;
+  if(tripId)ta.runPlan(ta.planAction(action,{offline:!!offline,actions:data.actions?.items??[]}),actionHandlers,tripId);
+ };
  const reloadRequests=()=>{
   const tripId=program?.tripId;
   source.get(`/trips/${tripId}/booking-requests`).then(requests=>{
@@ -236,20 +267,20 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    setError('');
    const trips=await source.get('/me/trips');
    const focus=nav.focusTrip(trips.trips);
-   // Preferences and booking inbox are still 'proposed' on the live server (C5 #64, inbox deferred):
-   // a 404/405 there must not block Trips and Now.
-   // The device-test server (8788) refuses some routes with 403 FIXTURE_OPERATION_BLOCKED: same as absent.
-   const optional=path=>source.get(path).catch(e=>{
-    if(e.status===404||e.status===405||e.code==='FIXTURE_OPERATION_BLOCKED'){return null;}
-    throw e;
+   // Only the trip list is required (#411). Each other section loads beside it; a proposed route
+   // that is absent (404/405, or 403 FIXTURE_OPERATION_BLOCKED on the device-test server) reads as
+   // null, and any other failure is reported on its own tab without blocking Trips and Now.
+   const get=path=>()=>source.get(path);
+   const {values,unavailable}=await sl.loadOptional({
+    actions:focus&&get(`/trips/${focus.id}/actions`),
+    now:focus&&get(`/trips/${focus.id}/now`),
+    preferences:get('/me/preferences'),
+    inbox:get('/me/booking-inbox'),
+    requests:focus&&get(`/trips/${focus.id}/booking-requests`),
    });
-   const [actions,now,preferences,inbox,requests]=await Promise.all([
-    focus?source.get(`/trips/${focus.id}/actions`):null,
-    focus?source.get(`/trips/${focus.id}/now`):{phase:'none'},
-    optional('/me/preferences'),optional('/me/booking-inbox'),
-    focus?source.get(`/trips/${focus.id}/booking-requests`).catch(()=>null):null,
-   ]);
-   setData({trips,actions,now,preferences,inbox,focus,requests});
+   const {actions,preferences,inbox,requests}=values;
+   const now=focus?values.now:{phase:'none'};
+   setData({trips,actions,now,preferences,inbox,focus,requests,unavailable});
    setOffline(null);
    persist({trips,actions,now,preferences});
    setDest(d=>d??nav.initialDestination(nav.phaseOf(focus)));
@@ -269,8 +300,8 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  useEffect(()=>{load()},[load]);
 
  const views=useMemo(()=>data&&{
-  trips:{...vm.tripsView({trips:data.trips,actions:data.actions,today}),bookingAttention:brm.attentionItems(data.requests)},
-  now:vm.nowView({now:data.now,trip:data.focus}),
+  trips:{...vm.tripsView({trips:data.trips,actions:data.actions,today,actionsUnavailable:data.unavailable?.includes('actions')}),bookingAttention:brm.attentionItems(data.requests)},
+  now:vm.nowView({now:data.now,trip:data.focus,unavailable:data.unavailable?.includes('now')}),
   account:vm.accountView({preferences:data.preferences,inbox:data.inbox}),
  },[data,today]);
 
@@ -407,7 +438,8 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
 
  const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!(sheet||placing||editFlow)),today);
  if(!fontsLoaded||(!data&&!error))return <SafeAreaView style={s.center}><ActivityIndicator color={c.primary}/></SafeAreaView>;
- if(!data)return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/></SafeAreaView>;
+ // A remembered development connection can go stale (#306): leave it from the error screen too.
+ if(!data)return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/>{onExit&&<Button variant="quiet" title="غيّر الاتصال" onPress={()=>{store?.clear();onExit()}}/>}</SafeAreaView>;
  const phase=nav.phaseOf(data.focus);
  const flowOpen=!!(sheet||placing||editFlow);// one full-screen flow at a time over the program
  return <SafeAreaView style={s.safe}>
@@ -415,6 +447,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   <View style={{flex:1}} role="main">
    {offline&&<View style={{padding:12}} role="status"><Banner text={`${om.freshness(offline.savedAt,Date.now())} · ${om.OFFLINE_NOTE}`}/></View>}
    {note!==''&&<View style={{padding:12}} role="status"><Banner tone="info" text={note}/></View>}
+   {!offline&&sl.unavailableNote(data.unavailable,dest)&&<View style={s.partial} role="status"><Banner text={sl.unavailableNote(data.unavailable,dest)}/><Button variant="outline" title="أعد المحاولة" onPress={load}/></View>}
    {dest==='trips'&&program&&placing&&<AddActivitySheet view={plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
      onApprove={approvePlacement} onCancel={()=>setPlacing(null)}
      onWishlist={wm.canAdd(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>}
@@ -429,8 +462,9 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
      gaps={mm.gapsView(program.gaps,Date.now(),dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onOpenUrl={u=>openExternal(u,setNote)}
      {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}
      {...recheckProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,today,!offline&&recheckDay)}/>}
-   {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending}/>}
-   {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}/>}
+   {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} onAction={data.focus?runAction:null}/>}
+   {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}
+     checks={data.focus?cm.readChecks(checksText,data.focus.id):{}} onToggleCheck={data.focus?(itemId,done)=>toggleCheck(data.focus.id,itemId,done):null}/>}
    {dest==='account'&&editing&&!privacy&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
      saving={editing.saving} error={editing.error} onSave={saveEditor} onCancel={()=>setEditing(null)}/>}
    {dest==='account'&&privacy&&<PrivacyArea privacy={privacy} preview={!!source.preview} closePrivacy={closePrivacy} sendPrivacy={sendPrivacy} downloadExport={downloadExport}/>}
@@ -446,6 +480,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
 const s=StyleSheet.create({
  safe:{flex:1,backgroundColor:c.bg,paddingTop:Platform.OS==='android'?24:0},
  center:{flex:1,alignItems:'center',justifyContent:'center',gap:12,padding:24,backgroundColor:c.bg},
+ partial:{padding:12,gap:8},
  preview:{backgroundColor:c.warnBg,paddingHorizontal:12,paddingVertical:6,flexDirection:'row-reverse',justifyContent:'space-between'},
  previewText:{color:c.warnFg,fontSize:12},
 });

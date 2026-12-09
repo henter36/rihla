@@ -143,9 +143,12 @@ test('device fixture enables real server preparation without caller injection or
    const routePath=tripPath+'/proposals/'+proposal.id+'/route-review';
    const later=await req(routePath);
    assert.deepEqual(await req(routePath),later);
+   const seen=new Set();
    for(const row of later.days)for(const stop of row.stops){
     const key=JSON.stringify([row.dayId,stop.id]);
     assert.ok(expected.has(key),key);
+    assert.ok(!seen.has(key),'duplicate station '+key);
+    seen.add(key);
     assert.equal(stop.savedPlaceId,expected.get(key),stop.label);
     const savedAt=Date.parse(stop.savedAt);
     assert.ok(savedAt>=beforeApproval&&savedAt<=afterApproval,stop.savedAt);
@@ -154,6 +157,8 @@ test('device fixture enables real server preparation without caller injection or
    }
   }
   assert.deepEqual(new Set(observed.keys()),new Set(expected.keys()));
+  assert.deepEqual(new Set(model.days.map(day=>day.id)),new Set(selection.days.map(day=>day.dayId)));
+  assert.equal(model.days.length,selection.days.length);
   for(const day of model.days){
    const items=day.items.filter(item=>item.kind==='activity'||item.kind==='booking');
    const stops=selection.days.find(row=>row.dayId===day.id).stops.filter(stop=>stop.id!=='$start'&&stop.id!=='$end');
