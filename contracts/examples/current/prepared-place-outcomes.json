@@ -1,0 +1,210 @@
+{
+  "preparedPlaces": [
+    {
+      "dayId": "d1",
+      "stopId": "stop0",
+      "label": "Synthetic Museum",
+      "savedPlaceId": "synthetic-saved",
+      "originalPlace": null,
+      "proposedPlace": null,
+      "alternatives": [],
+      "searchOutcome": "saved"
+    },
+    {
+      "dayId": "d1",
+      "stopId": "stop1",
+      "label": "Synthetic Museum",
+      "savedPlaceId": null,
+      "originalPlace": null,
+      "proposedPlace": {
+        "placeId": "synthetic-museum",
+        "name": "Synthetic Museum",
+        "address": "Synthetic address",
+        "match": "uncertain",
+        "source": "provider_candidate"
+      },
+      "alternatives": [],
+      "searchOutcome": "found"
+    },
+    {
+      "dayId": "d1",
+      "stopId": "stop2",
+      "label": "Synthetic Museum",
+      "savedPlaceId": null,
+      "originalPlace": null,
+      "proposedPlace": {
+        "placeId": "synthetic-museum",
+        "name": "Synthetic Museum",
+        "address": "Synthetic address",
+        "match": "uncertain",
+        "source": "provider_candidate"
+      },
+      "alternatives": [],
+      "searchOutcome": "incomplete"
+    },
+    {
+      "dayId": "d1",
+      "stopId": "stop3",
+      "label": "Synthetic Museum",
+      "savedPlaceId": null,
+      "originalPlace": null,
+      "proposedPlace": null,
+      "alternatives": [],
+      "searchOutcome": "no_matches"
+    },
+    {
+      "dayId": "d1",
+      "stopId": "stop4",
+      "label": "Synthetic Museum",
+      "savedPlaceId": null,
+      "originalPlace": null,
+      "proposedPlace": null,
+      "alternatives": [],
+      "searchOutcome": "provider_failed"
+    },
+    {
+      "dayId": "d1",
+      "stopId": "stop5",
+      "label": "Synthetic Museum",
+      "savedPlaceId": null,
+      "originalPlace": null,
+      "proposedPlace": null,
+      "alternatives": [],
+      "searchOutcome": "not_requested"
+    },
+    {
+      "dayId": "d1",
+      "stopId": "stop6",
+      "label": "Synthetic Museum",
+      "savedPlaceId": null,
+      "originalPlace": null,
+      "proposedPlace": null,
+      "alternatives": [],
+      "searchOutcome": "deadline_deferred"
+    },
+    {
+      "dayId": "d1",
+      "stopId": "legacy",
+      "label": "Synthetic Museum",
+      "savedPlaceId": null,
+      "originalPlace": null,
+      "proposedPlace": null,
+      "alternatives": []
+    }
+  ],
+  "routeReviewTemplate": {
+    "tripId": "synthetic-trip",
+    "baseRevision": 1,
+    "fingerprint": "synthetic-fingerprint",
+    "canApprove": false,
+    "days": [
+      {
+        "dayId": "d1",
+        "date": "2027-01-02",
+        "zone": "Europe/Madrid",
+        "stops": [
+          {
+            "id": "stop0",
+            "label": "Synthetic Museum",
+            "placeId": "",
+            "confirmed": false,
+            "savedPlaceId": "synthetic-saved",
+            "originalPlace": null,
+            "proposedPlace": null,
+            "alternatives": [],
+            "searchOutcome": "saved"
+          },
+          {
+            "id": "stop1",
+            "label": "Synthetic Museum",
+            "placeId": "",
+            "confirmed": false,
+            "savedPlaceId": null,
+            "originalPlace": null,
+            "proposedPlace": {
+              "placeId": "synthetic-museum",
+              "name": "Synthetic Museum",
+              "address": "Synthetic address",
+              "match": "uncertain",
+              "source": "provider_candidate"
+            },
+            "alternatives": [],
+            "searchOutcome": "found"
+          },
+          {
+            "id": "stop2",
+            "label": "Synthetic Museum",
+            "placeId": "",
+            "confirmed": false,
+            "savedPlaceId": null,
+            "originalPlace": null,
+            "proposedPlace": {
+              "placeId": "synthetic-museum",
+              "name": "Synthetic Museum",
+              "address": "Synthetic address",
+              "match": "uncertain",
+              "source": "provider_candidate"
+            },
+            "alternatives": [],
+            "searchOutcome": "incomplete"
+          },
+          {
+            "id": "stop3",
+            "label": "Synthetic Museum",
+            "placeId": "",
+            "confirmed": false,
+            "savedPlaceId": null,
+            "originalPlace": null,
+            "proposedPlace": null,
+            "alternatives": [],
+            "searchOutcome": "no_matches"
+          },
+          {
+            "id": "stop4",
+            "label": "Synthetic Museum",
+            "placeId": "",
+            "confirmed": false,
+            "savedPlaceId": null,
+            "originalPlace": null,
+            "proposedPlace": null,
+            "alternatives": [],
+            "searchOutcome": "provider_failed"
+          },
+          {
+            "id": "stop5",
+            "label": "Synthetic Museum",
+            "placeId": "",
+            "confirmed": false,
+            "savedPlaceId": null,
+            "originalPlace": null,
+            "proposedPlace": null,
+            "alternatives": [],
+            "searchOutcome": "not_requested"
+          },
+          {
+            "id": "stop6",
+            "label": "Synthetic Museum",
+            "placeId": "",
+            "confirmed": false,
+            "savedPlaceId": null,
+            "originalPlace": null,
+            "proposedPlace": null,
+            "alternatives": [],
+            "searchOutcome": "deadline_deferred"
+          },
+          {
+            "id": "legacy",
+            "label": "Synthetic Museum",
+            "placeId": "",
+            "confirmed": false,
+            "savedPlaceId": null,
+            "originalPlace": null,
+            "proposedPlace": null,
+            "alternatives": []
+          }
+        ],
+        "legs": []
+      }
+    ]
+  }
+}

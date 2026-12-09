@@ -70,7 +70,9 @@ jobs:
           fi
       - name: Install
         if: steps.gate.outputs.run != 'false'
-        run: npm --prefix core ci --ignore-scripts --no-audit --no-fund
+        run: |
+          npm --prefix core ci --ignore-scripts --no-audit --no-fund
+          npm --prefix mobile ci --ignore-scripts --no-audit --no-fund
       - name: SonarJS rules (isolated install, not a project dependency)
         if: steps.gate.outputs.run != 'false'
         shell: bash

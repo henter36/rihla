@@ -175,3 +175,33 @@ test('#316 route reasons read in Arabic, not the generic fallback', () => {
     'لا يتسع مشيًا، وقد يتسع بالنقل العام؛ اختر الوسيلة وراجعها قبل الاعتماد.', 'لا يتسع بالنقل العام، وقد يتسع مشيًا؛ اختر الوسيلة وراجعها قبل الاعتماد.']);
   assert.ok(v.options.every(o => !o.route.blocked), '#321: a mode alternative is conditional, not blocked');
 });
+
+test('#312 iPhone: a draft edit failure explains the edit, by the server code first (#447 review)', () => {
+  const NOW_MS = Date.parse('2026-12-09T08:00:00Z');
+  const open = {status: 'itinerary_draft', routeReviewAvailable: true, expiresAt: '2026-12-09T08:20:00Z'};
+  const expired = {...open, expiresAt: '2026-12-09T07:59:00Z'};
+  const gone = nt.editError({status: 404, code: 'GENERATION_DRAFT_UNAVAILABLE'}, open, NOW_MS);
+  assert.match(gone, /انتهت مدة المسودة/);
+  assert.doesNotMatch(gone, /احفظ|بقيت كما هي/, 'an unavailable draft cannot be saved');
+  const stale = nt.editError({status: 409, code: 'GENERATION_EDIT_STALE'}, open, NOW_MS);
+  assert.match(stale, /تغيّرت المسودة أو اعتُمدت/);
+  assert.doesNotMatch(stale, /احفظ/);
+  for (const status of [404, 405]) {
+    assert.match(nt.editError({status}, open, NOW_MS), /غير متاح على هذا الخادم.*احفظها/, 'no code: an older server; save is offered while the draft is open');
+    for (const draft of [expired, {...open, routeReviewAvailable: false}, {...open, status: 'itinerary_saved'}, null]) {
+      const text = nt.editError({status}, draft, NOW_MS);
+      assert.match(text, /غير متاح على هذا الخادم/);
+      assert.doesNotMatch(text, /احفظ|بقيت كما هي/, 'no save advice for a draft that cannot be approved');
+    }
+  }
+  assert.match(nt.editError({status: 409, code: 'EDIT_PROTECTED_ACTIVITY'}, open, NOW_MS), /مثبّت/, 'server edit codes keep their wording');
+  assert.match(nt.editError({offline: true}, open, NOW_MS), /لا اتصال/);
+  for (const e of [{status: 404}, {status: 404, code: 'GENERATION_DRAFT_UNAVAILABLE'}, {status: 409, code: 'GENERATION_EDIT_STALE'}]) assert.doesNotMatch(nt.editError(e, open, NOW_MS), /توليد/);
+  assert.match(nt.generationError({status: 404}), /توليد البرامج غير متاح/, 'generation itself is unchanged');
+  const flow = readFileSync(new URL('../mobile/ui/screens/NewTripFlow.js', import.meta.url), 'utf8');
+  assert.match(flow, /const editCall=\(promise,then,onFail\)=>call\(promise,then,onFail,e=>nt\.editError\(e,draft\)\);/);
+  for (const name of ['startEdit', 'pickOption', 'acceptEdit']) {
+    const body = new RegExp(`const ${name}=(?:[^\\n]*\\n){1,3}`).exec(flow)[0];
+    assert.match(body, /editCall\(api\.edit(Preview|Accept)/, `${name} uses the edit message`);
+  }
+});

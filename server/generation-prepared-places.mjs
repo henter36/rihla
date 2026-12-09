@@ -22,18 +22,14 @@ function projectPreparedPlaces(preview,original,prepared,includeOriginal){
  return rows;
 }
 export function currentPreparedPlaces(preview,original,prepared=[]){
- return projectPreparedPlaces(preview,original,prepared,true).map(row=>{
-  const projected={...row};
-  delete projected.searchOutcome;
-  return projected;
- });
+ return projectPreparedPlaces(preview,original,prepared,true).map(row=>({...row}));
 }
 // Only attempted stations belong to the request-local search memory. Original
 // evidence alone is not a record of a search, including after an edit.
 export function retainedPreparedPlaces(preview,original,prepared=[]){
  return projectPreparedPlaces(preview,original,prepared,false);
 }
-export async function prepareGeneratedPlaces(preview,original,{search,env,fetcher,accessPoints=[],prior=[],reads=new Map(),registry=null}){
+export async function prepareGeneratedPlaces(preview,original,{search,env,fetcher,accessPoints=[],prior=[],reads=new Map(),registry=null,signal}){
  const stations=preview.model.days.flatMap(day=>[
   {dayId:day.id,stopId:'$start',label:day.startPlace},
   ...day.items.filter(i=>i.kind==='activity'||i.kind==='booking').map(i=>({dayId:day.id,stopId:i.id,label:i.place})),
@@ -44,7 +40,7 @@ export async function prepareGeneratedPlaces(preview,original,{search,env,fetche
  const retained=retainedPreparedPlaces(preview,original,prior).filter(p=>!known.has(stationKey(p)));
  const attempted=new Set(retained.map(p=>stationKey(p)));
  const missing=stations.filter(s=>!known.has(stationKey(s))&&!attempted.has(stationKey(s)));
- const result=await prepareStopPlaces({stations:missing,evidence,destination:preview.trip.destination},{search,env,fetcher,reads,registry});
+ const result=await prepareStopPlaces({stations:missing,evidence,destination:preview.trip.destination},{search,env,fetcher,reads,registry,signal});
  return {stations:[...retained,...result.stations],providerRequests:result.providerRequests};
 }
 
