@@ -9,6 +9,9 @@ import {openOwnedStore} from '../server/owned-store.mjs';
 import {ingestBookingMail} from '../server/booking-inbox.mjs';
 import {extractStructuredBookingMail} from '../server/booking-mail-extraction.mjs';
 import {bookingFactIdentity} from '../server/booking-fact-identity.mjs';
+import {openFixtureDeletionRunner} from '../server/privacy-delete-runner.mjs';
+import {sanitizeFixtureBackup} from '../server/privacy-restore.mjs';
+import {PRIVACY_GRACE_MS} from '../server/privacy-requests.mjs';
 
 const domain='mail.rihla.invalid',now=Date.parse('2027-01-01T08:00:00Z'),key=Buffer.alloc(32,9);
 const issuerKey='synthetic-airline';
@@ -29,7 +32,7 @@ function fixture(t){
  const db=new DatabaseSync(path);handles.push(db);
  const ingest=(input,options={})=>ingestBookingMail(db,input,{domain,key,clock:()=>now,...options});
  const message={recipient:aa.address,channel:'forward',deliveryId:'original',issuerKey,html:html(flight)};
- return {a,b,db,ingest,message,bb};
+ return {a,b,db,ingest,message,bb,dir,path};
 }
 test('rehearse segment migration against persisted legacy inbox facts without changing a review card',t=>{
  const {a,b,db,ingest,message,bb}=fixture(t);
@@ -65,10 +68,12 @@ test('rehearse segment migration against persisted legacy inbox facts without ch
 
 const revisedFlight=()=>html({...flight,reservationFor:{...flight.reservationFor,departureTime:'2027-01-15T21:00:00+01:00'}});
 const segments={includeFlightSegments:true,prepareAssociations:true};
+const trip=id=>({id,revision:1,destination:'Riyadh',routes:[],days:['2027-01-15','2027-01-16','2027-01-17'].map((date,i)=>({id:'d'+i,date,zone:'Asia/Riyadh',start:540,end:1140,startPlace:'Base',endPlace:'Base',mode:'walk',activities:[]}))});
+const confirm=(store,itemId,tripId)=>({id:itemId,tripId,baseRevision:1,reviewToken:store.readBookingReview(itemId).reviewToken,confirm:true});
 
 test('enriched replay preserves an approved legacy card and stages distinct departure evidence for review',t=>{
  const {a,b,db,ingest,message,bb}=fixture(t);
- a.create({id:'trip-a',revision:1,destination:'Riyadh',routes:[],days:['2027-01-15','2027-01-16','2027-01-17'].map((date,i)=>({id:'d'+i,date,zone:'Asia/Riyadh',start:540,end:1140,startPlace:'Base',endPlace:'Base',mode:'walk',activities:[]}))});
+ a.create(trip('trip-a'));
  assert.deepEqual(ingest({...message,includeFlightSegments:true}),{added:1,duplicate:false});
  const legacy=a.listBookingInboxItems()[0];
  assert.equal(legacy.extracted.flightSegments,undefined);
@@ -83,7 +88,9 @@ test('enriched replay preserves an approved legacy card and stages distinct depa
  assert.equal(next.association,undefined);
  assert.match(next.summary,/تحتاج مراجعة مع حجز سابق/);
  assert.equal(next.extracted.flightSegments[0].departureAt,'2027-01-15T19:00:00.000Z');
- assert.equal(read.get('owner_A',next.id).dedup_key,identify('owner_A',message.html,true).exact);
+ const identity=identify('owner_A',message.html,true);
+ assert.equal(read.get('owner_A',next.id).dedup_key,identity.legacy+':'+identity.exact);
+ assert.throws(()=>a.confirmBookingReview(confirm(a,next.id,'trip-a')),{code:'BOOKING_REVIEW_TRIP_CONFLICT'});
  assert.deepEqual(read.get('owner_A',legacy.id),approved);
  const token=a.readBookingReview(next.id).reviewToken;
  assert.deepEqual(ingest({...message,channel:'gmail',deliveryId:'same-segments'},segments),{added:0,duplicate:true});
@@ -120,4 +127,45 @@ test('an enriched first delivery anchors the legacy key without duplicating eith
  assert.deepEqual(ingest({...message,deliveryId:'changed-replay',html:revisedFlight()},segments),{added:0,duplicate:true});
  assert.equal(a.listBookingInboxItems().length,2);
  assert.equal(a.readBookingReview(original.id).reviewToken,enrichedReview.reviewToken);
+});
+
+test('a compatible observation cannot be approved twice in either order or another trip',t=>{
+ const {a,b,ingest,message,bb}=fixture(t);
+ a.create(trip('trip-a'));a.create(trip('trip-a2'));b.create(trip('trip-b'));
+ ingest(message);
+ const old=a.listBookingInboxItems()[0];
+ const oldReview=confirm(a,old.id,'trip-a2');
+ ingest({...message,deliveryId:'enriched'},segments);
+ const enriched=a.listBookingInboxItems().find(x=>x.id!==old.id);
+ a.confirmBookingReview(confirm(a,enriched.id,'trip-a'));
+ assert.throws(()=>a.confirmBookingReview(oldReview),{code:'BOOKING_REVIEW_TRIP_CONFLICT'});
+ assert.equal(a.listBookingInboxItems().filter(x=>x.status==='linked').length,1);
+ ingest({...message,recipient:bb.address},segments);
+ const other=b.listBookingInboxItems()[0];
+ assert.equal(b.confirmBookingReview(confirm(b,other.id,'trip-b')).status,'linked');
+});
+
+test('erasure and restored backups remove all flight observations and preserve another owner',t=>{
+ const {a,b,db,ingest,message,bb,dir,path}=fixture(t);
+ ingest(message);
+ ingest({...message,deliveryId:'enriched'},segments);
+ ingest({...message,deliveryId:'changed',html:revisedFlight()},segments);
+ ingest({...message,recipient:bb.address},segments);
+ const staged=join(dir,'staged.sqlite'),journalPath=join(dir,'journal.sqlite');
+ db.prepare('VACUUM INTO ?').run(staged);
+ const later=now+PRIVACY_GRACE_MS;
+ const runner=openFixtureDeletionRunner(path,{clock:()=>later,key,journalPath,createJournal:true});
+ try{
+  a.receivePrivacyRequest({kind:'delete',confirm:true});
+  assert.deepEqual(runner.run(),{completed:1,failed:0});
+  assert.deepEqual(a.listBookingInboxItems(),[]);
+  assert.equal(b.listBookingInboxItems().length,1);
+  assert.equal(sanitizeFixtureBackup(staged,{backupCreatedAt:now,now:later,journalPath,key}).removedAccounts,1);
+  const restored=new DatabaseSync(staged);
+  try{
+   const rows=restored.prepare('SELECT owner_id,body FROM owned_booking_inbox').all();
+   assert.deepEqual(rows.map(row=>row.owner_id),['owner_B']);
+   assert.equal(JSON.parse(rows[0].body).extracted.flightSegments.length,1);
+  }finally{restored.close()}
+ }finally{runner.close()}
 });

@@ -38,9 +38,18 @@ function fitsReviewedBooking(item,trip,placeBody){
 }
 function read(db,ownerId,id){
  if(!text(id,128)){throw fail('BOOKING_REVIEW_INPUT_INVALID',400)}
- const row=db.prepare('SELECT i.id,i.trip_id,i.body,p.body AS place_body FROM owned_booking_inbox i LEFT JOIN owned_booking_place_evidence p ON p.owner_id=i.owner_id AND p.booking_item_id=i.id WHERE i.owner_id=? AND i.id=?').get(ownerId,id);
+ const row=db.prepare('SELECT i.id,i.trip_id,i.dedup_key,i.body,p.body AS place_body FROM owned_booking_inbox i LEFT JOIN owned_booking_place_evidence p ON p.owner_id=i.owner_id AND p.booking_item_id=i.id WHERE i.owner_id=? AND i.id=?').get(ownerId,id);
  if(!row){throw fail('BOOKING_REVIEW_NOT_FOUND',404)}
  return row;
+}
+// A legacy HMAC and its enriched observations form a private compatibility
+// group, not proof of equal flights. Only one may be accepted pending an
+// explicit replacement flow. Keep this check inside the write transaction.
+function assertNoLinkedObservation(db,ownerId,row,item){
+ if(item.extracted.kind!=='flight')return;
+ const group=row.dedup_key.split(':')[0];
+ const conflict=db.prepare("SELECT 1 FROM owned_booking_inbox WHERE owner_id=? AND id<>? AND (dedup_key=? OR dedup_key GLOB ?) AND json_extract(body,'$.status')='linked' LIMIT 1").get(ownerId,row.id,group,group+':*');
+ if(conflict)throw fail('BOOKING_REVIEW_TRIP_CONFLICT',409);
 }
 function tripRow(db,ownerId,id){
  const row=db.prepare('SELECT revision,body FROM owned_trips WHERE owner_id=? AND id=?').get(ownerId,id);
@@ -87,6 +96,7 @@ export function bookingReviewAccess(db,ownerId,{clock=Date.now}={}){
    try{
     const row=read(db,ownerId,input.id),item=JSON.parse(row.body);
     if(token(row)!==input.reviewToken||!eligible(item)){throw fail('BOOKING_REVIEW_STALE',409)}
+    assertNoLinkedObservation(db,ownerId,row,item);
     if(row.trip_id!==null&&row.trip_id!==input.tripId){throw fail('BOOKING_REVIEW_TRIP_CONFLICT',409)}
     const trip=tripRow(db,ownerId,input.tripId);
     if(trip.revision!==input.baseRevision||!fitsReviewedBooking(item,JSON.parse(trip.body).trip,row.place_body)){throw fail('BOOKING_REVIEW_TRIP_CONFLICT',409)}
