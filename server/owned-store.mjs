@@ -5,6 +5,7 @@ import {initializeBookingReplyReviews,bookingReplyReviewsAccess} from './booking
 import {initializeBookingRequests,bookingRequestsAccess} from './booking-request-store.mjs';
 import {preferencesAccess} from './traveler-preferences.mjs';
 import {detectTripGaps} from './trip-gaps.mjs';
+import {ownedReturnPlanPreview} from './return-plan-owner.mjs';
 import {initializeWishlists,wishlistAccess} from './wishlist.mjs';
 import {initializeBookingMailAliases,bookingMailAliasesAccess} from './booking-mail-aliases.mjs';
 import {initializeBookingInbox,bookingInboxAccess,refreshBookingAssociations} from './booking-inbox.mjs';
@@ -117,6 +118,8 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
   ...generationJobAccess(db,ownerId,{clock}),
   ...generationQueueAccess(db,ownerId,{clock}),
   listConfirmedPlaces:id=>{const record=getRecord(id);return record?places.list(record.trip):[]},
+  // Internal only. The trusted service supplies request-local provider evidence.
+  previewReturnPlan:(id,request,evidence)=>ownedReturnPlanPreview(db,ownerId,id,request,evidence,{getRecord,places,preferences,clock}),
   forgetObsoleteConfirmedPlace:(id,revision,expected)=>places.forgetObsolete(id,revision,expected),
   // Internal, owner-scoped snapshot, not a complete account export.
   // A trusted caller must authenticate the requester before opening the store.

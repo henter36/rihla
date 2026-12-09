@@ -4202,6 +4202,36 @@
           "contains": "AbortSignal.any([signal,timeout])"
         }
       ]
+    },
+    {
+      "id": "trip.return-owner-preview",
+      "area": "التخطيط والرحلات",
+      "rule": "تُقرأ معاينة العودة الداخلية من مخزن المالك في معاملة قراءة متسقة؛ تتحقق من معرف الرحلة وإصدارها قبل العمل، وتقرأ الحجوزات المرتبطة أو غير المخصصة لذلك المالك ومواقع الرحلة المعتمدة ومقره وتوقيت الخادم. لا تسمح لسياق المزود باستبدال هذه البيانات أو إثبات مراجعة دليل الإقلاع. تبقى الحجوزات التي لا تحمل دليل إقلاع مراجعًا بحاجة إلى استكمال من المسافر. لا تغيير للبرنامج ولا اتصال خارجي من هذا المسار.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#383",
+        "why": "ربط معاينة العودة بمصدر الحقيقة المملوك دون اعتماد بيانات مقدم الطلب أو تعديل الرحلة."
+      },
+      "evidence": [
+        {
+          "file": "server/return-plan-owner.mjs",
+          "contains": "WHERE owner_id=? AND (trip_id=? OR trip_id IS NULL)"
+        },
+        {
+          "file": "server/return-plan-owner.mjs",
+          "contains": "savedPlaces:places.list(record.trip)"
+        },
+        {
+          "file": "server/return-plan-owner.mjs",
+          "contains": "record.trip.revision!==request.baseRevision"
+        },
+        {
+          "file": "server/owned-store.mjs",
+          "contains": "previewReturnPlan:(id,request,evidence)=>ownedReturnPlanPreview"
+        }
+      ],
+      "gap": "معاينة داخلية فقط؛ لم تُربط بعد بنقطة HTTP أو حل هوية الوجهة أو جلب المسارات وربط ملاحظاتها بنقاط الانطلاق والوصول أو دليل المقطع المراجع."
     }
   ]
 }

@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {openSessions} from '../server/account-sessions.mjs';
+import {openOwnedStore} from '../server/owned-store.mjs';
+import {confirmedPlacesAccess} from '../server/confirmed-places.mjs';
+import {ingestBookingMail} from '../server/booking-inbox.mjs';
+import {assertSchema} from './contract-response-check.mjs';
+const now=Date.parse('2027-01-04T12:00:00Z'),clock=()=>now,domain='mail.rihla.invalid',key=Buffer.alloc(32,9);
+const trip=id=>({id,revision:1,destination:'Istanbul',routes:[],days:[{id:'d',date:'2027-01-04',zone:'Europe/Istanbul',start:540,end:1200,startPlace:'Hotel',endPlace:'Hotel',mode:'walk',activities:[]},{id:'d2',date:'2027-01-05',zone:'Europe/Istanbul',start:540,end:1200,startPlace:'Hotel',endPlace:'Hotel',mode:'walk',activities:[]}]});
+const flight={'@context':'https://schema.org','@type':'FlightReservation',reservationNumber:'RETURN',reservationStatus:'ReservationConfirmed',reservationFor:{'@type':'Flight',departureAirport:{iataCode:'IST',address:{addressLocality:'Istanbul'}},arrivalAirport:{iataCode:'RUH',address:{addressLocality:'Riyadh'}},departureTime:'2027-01-05T23:00:00+03:00',arrivalTime:'2027-01-05T23:55:00+03:00'}};
+const evidence={resolvedDestination:{airport:'IST',zone:'Europe/Istanbul',placeId:'airport',label:'Synthetic airport'},defaults:{airport:{minutes:180,source:'suggested',basis:'Synthetic reserve'},route:{minutes:15,source:'suggested',basis:'Synthetic route'}},observations:[{mode:'taxi',route:{status:'provider_response',source:'Synthetic provider',retrievedAt:new Date(now).toISOString(),durationMinutes:50,distanceMeters:43000}}]};
+function fixture(t){
+ const dir=mkdtempSync(join(tmpdir(),'rihla-return-owner-')),path=join(dir,'live.sqlite');
+ const sessions=openSessions(path,{clock});sessions.provision('owner_A');sessions.provision('owner_B');
+ const a=openOwnedStore(path,{ownerId:'owner_A',clock}),b=openOwnedStore(path,{ownerId:'owner_B',clock}),db=new DatabaseSync(path);
+ t.after(()=>{db.close();b.close();a.close();sessions.close();rmSync(dir,{recursive:true,force:true})});
+ a.create(trip('trip-a'));a.create(trip('trip-a2'));b.create(trip('trip-b'));
+ const places=confirmedPlacesAccess(db,'owner_A',{clock});
+ db.exec('BEGIN IMMEDIATE');
+ places.replaceApproved(a.get('trip-a'),['d2'],[{dayId:'d2',stopId:'$end',label:'Hotel',placeId:'hotel-a'}]);
+ db.exec('COMMIT');
+ const receive=(store,scope,id,markup=flight)=>{
+  const recipient=store.issueBookingMailAlias(scope,domain).address;
+  ingestBookingMail(db,{recipient,deliveryId:id,channel:'forward',issuerKey:'synthetic-airline',html:'<script type="application/ld+json">'+JSON.stringify(markup)+'</script>'},{domain,key,clock});
+  return store.listBookingInboxItems().find(item=>item.status==='pending_link'&&item.reportedState==='reported_confirmed');
+ };
+ const approve=(store,item,tripId)=>store.confirmBookingReview({id:item.id,tripId,baseRevision:1,reviewToken:store.readBookingReview(item.id).reviewToken,confirm:true});
+ return {a,b,receive,approve};
+}
+test('owner preview reads approved booking and last saved place, and supports manual departure without a write',t=>{
+ const {a,b,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','a');approve(a,item,'trip-a');
+ const other=receive(b,'trip-b','b');approve(b,other,'trip-b');
+ const before=a.exportTravelSnapshot();
+ const pending=a.previewReturnPlan('trip-a',{baseRevision:1},evidence);
+ assertSchema('ReturnPlanPreview',pending);
+ assert.equal(pending.status,'needs_departure_details');
+ assert.equal(pending.flight.bookingItemId,item.id);
+ const request={baseRevision:1,bookingItemId:item.id,manualDeparture:{airport:'IST',departureAt:'2027-01-05T20:00:00Z',zone:'Europe/Istanbul'}};
+ const result=a.previewReturnPlan('trip-a',request,evidence);
+ assertSchema('ReturnPlanPreview',result);
+ assert.equal(result.status,'ready_estimate');
+ assert.equal(result.origin.placeId,'hotel-a');
+ assert.equal(result.flight.evidence,'traveler_reported');
+ assert.equal(result.leaveAt,'2027-01-05T15:55:00.000Z');
+ assert.deepEqual(a.exportTravelSnapshot(),before);
+ assert.throws(()=>b.previewReturnPlan('trip-a',request,evidence),{code:'RETURN_TRIP_NOT_FOUND',status:404});
+ assert.throws(()=>a.previewReturnPlan('trip-a',{...request,baseRevision:2},evidence),{code:'RETURN_REVISION_CONFLICT',status:409});
+ assert.equal(a.previewReturnPlan('trip-a',{...request,bookingItemId:other.id},evidence).status,'needs_departure_details');
+});
+test('request and provider context cannot inject booking evidence or another trip cancellation',t=>{
+ const {a,b,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','a');approve(a,item,'trip-a');
+ receive(a,'trip-a2','a2-cancel',{...flight,reservationStatus:'ReservationCancelled'});
+ receive(b,'trip-b','b-cancel',{...flight,reservationStatus:'ReservationCancelled'});
+ const request={baseRevision:1,bookingItemId:item.id,manualDeparture:{airport:'IST',departureAt:'2027-01-05T20:00:00Z',zone:'Europe/Istanbul'}};
+ assert.equal(a.previewReturnPlan('trip-a',request,{...evidence,items:[],savedPlaces:[],now:0,segmentReviewed:()=>true}).status,'ready_estimate');
+ assert.throws(()=>a.previewReturnPlan('trip-a',{...request,ownerId:'owner_B'},evidence),{code:'RETURN_INPUT_INVALID'});
+ receive(a,null,'unbound-cancel',{...flight,reservationStatus:'ReservationCancelled'});
+ assert.equal(a.previewReturnPlan('trip-a',request,evidence).status,'needs_departure_details');
+});
