@@ -166,6 +166,9 @@ test('erasure and restored backups remove all flight observations and preserve a
    const rows=restored.prepare('SELECT owner_id,body FROM owned_booking_inbox').all();
    assert.deepEqual(rows.map(row=>row.owner_id),['owner_B']);
    assert.equal(JSON.parse(rows[0].body).extracted.flightSegments.length,1);
+   const correlations=restored.prepare('SELECT owner_id FROM owned_booking_flight_correlations').all();
+   assert.deepEqual(correlations.map(row=>row.owner_id),['owner_B']);
+   assert.deepEqual(db.prepare('SELECT owner_id FROM owned_booking_flight_correlations').all().map(row=>row.owner_id),['owner_B']);
   }finally{restored.close()}
  }finally{runner.close()}
 });
@@ -235,4 +238,52 @@ test('replacement rejects stale revision, changed evidence and an unrelated book
  assert.throws(()=>a.acceptFlightReplacement({...input,previewToken:fresh.previewToken,confirm:true}),{status:409});
  assert.equal(a.listBookingInboxItems().filter(x=>x.status==='linked').length,1);
  assert.equal(a.listBookingInboxItems().find(x=>x.id===old.id).status,'linked');
+});
+
+test('trusted correlation identifies potential updates across arrival changes and forwarding scopes without merging',t=>{
+ const {a,b,db,ingest,message,bb}=fixture(t);
+ a.create(trip('trip-a'));b.create(trip('trip-b'));
+ ingest(message);
+ const old=a.listBookingInboxItems()[0];
+ assert.deepEqual(a.listPossibleFlightMatches(old.id),[]);
+ a.confirmBookingReview(confirm(a,old.id,'trip-a'));
+ // Only a match under the historical scope can recover the old reference.
+ ingest({...message,deliveryId:'annotate-original'},segments);
+ const current=a.listBookingInboxItems().find(x=>x.id!==old.id);
+ assert.deepEqual(a.listPossibleFlightMatches(old.id).map(x=>x.id),[current.id]);
+ const scoped=a.issueBookingMailAlias('trip-a',domain);
+ const changed=html({...flight,reservationFor:{...flight.reservationFor,arrivalTime:'2027-01-16T07:00:00+03:00'}});
+ assert.deepEqual(ingest({...message,recipient:scoped.address,deliveryId:'arrival-change',html:changed},segments),{added:1,duplicate:false});
+ const update=a.listBookingInboxItems().find(x=>![old.id,current.id].includes(x.id));
+ assert.equal(update.status,'pending_link');
+ assert.equal(update.association,undefined);
+ assert.match(update.summary,/تحتاج مراجعة مع حجز سابق/);
+ assert.deepEqual(new Set(a.listPossibleFlightMatches(update.id).map(x=>x.id)),new Set([old.id,current.id]));
+ assert.equal(a.listBookingInboxItems().find(x=>x.id===old.id).status,'linked');
+ assert.deepEqual(ingest({...message,recipient:scoped.address,deliveryId:'arrival-replay',html:changed},segments),{added:0,duplicate:true});
+ ingest({...message,recipient:bb.address},segments);
+ const other=b.listBookingInboxItems()[0];
+ assert.deepEqual(b.listPossibleFlightMatches(other.id),[]);
+ assert.throws(()=>b.listPossibleFlightMatches(old.id),{status:404});
+ ingest({...message,deliveryId:'different-issuer',issuerKey:'other-airline',html:changed},segments);
+ const unrelated=a.listBookingInboxItems().find(x=>![old.id,current.id,update.id].includes(x.id));
+ assert.deepEqual(a.listPossibleFlightMatches(unrelated.id),[]);
+ const receipt=a.generatePrivacyExport({kind:'export',confirm:true}),out=a.readPrivacyExport(receipt.id);
+ assert.equal(out.bookingInboxItems.length,4);
+ assert.equal(JSON.stringify(out).includes('correlation_key'),false);
+ assert.equal(JSON.stringify(out).includes('SYNTHETIC-RETURN'),false);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_booking_flight_correlations WHERE owner_id=?').get('owner_A').n,4);
+});
+
+test('unverified issuer or absent reference never establishes a cross-scope flight correlation',t=>{
+ const {a,db,ingest,message}=fixture(t);
+ a.create(trip('trip-a'));
+ const scoped=a.issueBookingMailAlias('trip-a',domain);
+ for(const [i,recipient] of [message.recipient,scoped.address].entries()){
+  ingest({...message,recipient,deliveryId:'no-ref-'+i,html:html({...flight,reservationNumber:undefined})},segments);
+  ingest({...message,recipient,deliveryId:'no-issuer-'+i,issuerKey:undefined},segments);
+ }
+ assert.equal(a.listBookingInboxItems().length,4);
+ for(const item of a.listBookingInboxItems()){assert.deepEqual(a.listPossibleFlightMatches(item.id),[])}
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_booking_flight_correlations').get().n,0);
 });

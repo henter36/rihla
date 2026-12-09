@@ -8,6 +8,7 @@ import {extractStructuredBookingMail} from './booking-mail-extraction.mjs';
 import {bookingTripSuggestion} from './booking-trip-suggestion.mjs';
 import {bookingReviewAccess} from './booking-review.mjs';
 import {bookingFactIdentity} from './booking-fact-identity.mjs';
+import {flightCorrelationKey,initializeFlightCorrelation,rememberFlightCorrelation,hasFlightCorrelation,flightCorrelationAccess} from './booking-flight-correlation.mjs';
 import {proposeBookingAssociation} from './booking-association.mjs';
 import {initializeBookingPlaceEvidence,bookingPlaceEvidenceAccess,insertReceivedBookingPlaceEvidence} from './booking-place-evidence-store.mjs';
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
@@ -28,11 +29,13 @@ export function initializeBookingInbox(db){
  CREATE INDEX IF NOT EXISTS owned_booking_inbox_received ON owned_booking_inbox(owner_id,received_at);
  CREATE INDEX IF NOT EXISTS owned_booking_delivery_received ON owned_booking_mail_deliveries(owner_id,received_at);`);
  initializeBookingPlaceEvidence(db);
+ initializeFlightCorrelation(db);
 }
 export function bookingInboxAccess(db,ownerId,{clock=Date.now}={}){
  return Object.freeze({
   ...bookingReviewAccess(db,ownerId,{clock}),
   ...bookingPlaceEvidenceAccess(db,ownerId),
+  ...flightCorrelationAccess(db,ownerId),
   listBookingInboxItems(){
    const rows=db.prepare('SELECT trip_id,body FROM owned_booking_inbox WHERE owner_id=? ORDER BY received_at DESC,id LIMIT 500').all(ownerId);
    if(!rows.length){return []}
@@ -84,7 +87,7 @@ function findBookingObservation(existing,groupExists,scope,candidate,index){
  const priorCandidate={...candidate,extracted:stored.extracted,reservationState:stored.reportedState};
  const priorIdentity=dedupIdentity(key,ownerId,tripId,input,priorCandidate,deliveryKey,index);
  if(priorIdentity.exact===identity.exact)return {fingerprint:identity.legacy,prior:anchor,reviewOnly:false};
- return {fingerprint:relatedKey,prior:null,reviewOnly:true};
+ return {fingerprint:relatedKey,prior:null,reviewOnly:true,anchor};
 }
 function checkCapacity(db,ownerId,at){
  const recent=db.prepare('SELECT COUNT(*) AS n FROM owned_booking_mail_deliveries WHERE owner_id=? AND received_at>?').get(ownerId,at-DAY).n;
@@ -154,22 +157,34 @@ function buildInboxObservation(candidate,{at,id,ownerId,issuerKey,canRetainPlace
  const placeEvidence=retainedOriginalPlaces(ownerId,raw,candidate,issuerKey,canRetainPlaceEvidence);
  return {item:associate(raw,reviewOnly?null:trips,tripId,placeEvidence),placeEvidence};
 }
+function observationCorrelation(db,{key,ownerId,input,includeFlightSegments},observed,match){
+ if(includeFlightSegments!==true||!observed)return {key:null,reviewOnly:match.reviewOnly};
+ const correlation=flightCorrelationKey(key,{ownerId,issuerKey:input.issuerKey,reference:observed.reference,extracted:observed.extracted});
+ // A historical row is annotated only via its exact/legacy match under
+ // its original scope. We never infer a missing reference from its body.
+ const known=match.prior??match.anchor;
+ if(known)rememberFlightCorrelation(db,ownerId,known.id,correlation);
+ return {key:correlation,reviewOnly:match.reviewOnly||hasFlightCorrelation(db,ownerId,correlation)};
+}
 function storeBookingObservations(db,candidates,{key,ownerId,tripId,input,deliveryKey,at,count,trips,canRetainPlaceEvidence,includeFlightSegments}){
- const existing=db.prepare('SELECT i.body,p.body AS place_body FROM owned_booking_inbox i LEFT JOIN owned_booking_place_evidence p ON p.owner_id=i.owner_id AND p.booking_item_id=i.id WHERE i.owner_id=? AND i.dedup_key=?');
+ const existing=db.prepare('SELECT i.id,i.body,p.body AS place_body FROM owned_booking_inbox i LEFT JOIN owned_booking_place_evidence p ON p.owner_id=i.owner_id AND p.booking_item_id=i.id WHERE i.owner_id=? AND i.dedup_key=?');
  const groupExists=db.prepare('SELECT 1 FROM owned_booking_inbox WHERE owner_id=? AND dedup_key GLOB ? LIMIT 1');
  const insert=db.prepare('INSERT INTO owned_booking_inbox VALUES(?,?,?,?,?,?)');
  let added=0,backfilled=false;
  for(const [index,observed] of candidates.entries()){
   const candidate=persistedCandidate(observed,includeFlightSegments);
-  const {fingerprint,prior,reviewOnly}=findBookingObservation(existing,groupExists,{key,ownerId,tripId,input,deliveryKey},candidate,index);
+  const match=findBookingObservation(existing,groupExists,{key,ownerId,tripId,input,deliveryKey},candidate,index);
+  const {fingerprint,prior}=match;
+  const correlation=observationCorrelation(db,{key,ownerId,input,includeFlightSegments},observed,match);
   if(prior){
    if(backfillOriginalPlaces(db,ownerId,prior,observed,input.issuerKey,canRetainPlaceEvidence))backfilled=true;
    continue;
   }
   if(count+added>=500){throw fail('BOOKING_MAIL_INBOX_CAPACITY',409)}
   const id=randomUUID();
-  const {item,placeEvidence}=buildInboxObservation(candidate,{at,id,ownerId,issuerKey:input.issuerKey,canRetainPlaceEvidence,trips,tripId,reviewOnly});
+  const {item,placeEvidence}=buildInboxObservation(candidate,{at,id,ownerId,issuerKey:input.issuerKey,canRetainPlaceEvidence,trips,tripId,reviewOnly:correlation.reviewOnly});
   insert.run(ownerId,id,tripId,at,fingerprint,JSON.stringify(item));
+  rememberFlightCorrelation(db,ownerId,id,correlation.key);
   if(placeEvidence.length){insertReceivedBookingPlaceEvidence(db,ownerId,item,placeEvidence)}
   added++;
  }
