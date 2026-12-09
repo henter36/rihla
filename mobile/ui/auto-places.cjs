@@ -102,7 +102,9 @@ function serverOptions(templateStop) {
 // this draft and destination; a new trip or «ابدأ من جديد» starts a new scope.
 async function prepare(route, locality, search, known = null, scope = norm(locality)) {
   let mem = scoped(known, scope), next = route;
-  const toSearch = [], ambiguous = [];
+  // Only the stops sent to search receive a search result: identity (day, stop, label), never
+  // the label alone, so an uncertain, ambiguous or already-filled stop of the same name is untouched.
+  const toSearch = [], ambiguous = [], searched = new Set();
   next.selection.days.forEach((d, di) => d.stops.forEach((st, si) => {
     if (st.confirmed && st.placeId) return;
     // #401: the server's own preparation comes first. «matched» is proposed like a search result;
@@ -116,11 +118,14 @@ async function prepare(route, locality, search, known = null, scope = norm(local
     const hit = lookup(mem, d, st);
     if (hit.place) next = setStop(next, di, si, st.label, hit.place);
     else if (hit.ambiguous) { if (!ambiguous.includes(st.label)) ambiguous.push(st.label); }
-    else if (!toSearch.some(l => norm(l) === norm(st.label))) toSearch.push(st.label);
+    else {
+      searched.add(stopKey(d, st));
+      if (!toSearch.some(l => norm(l) === norm(st.label))) toSearch.push(st.label);
+    }
   }));
   const {found, missing} = await resolve(toSearch, locality, search);
   next.selection.days.forEach((d, di) => d.stops.forEach((st, si) => {
-    if (st.confirmed && st.placeId) return;
+    if (!searched.has(stopKey(d, st))) return;
     const p = found.get(key(st.label));
     if (p) next = setStop(next, di, si, st.label, p);
   }));

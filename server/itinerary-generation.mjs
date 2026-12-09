@@ -317,7 +317,11 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
     const d=get(input.requestId);recheck(d);return output(d);
    }
    if(durableDrafts&&cached)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
-   if(cached){if(cached.normalized!==normalized)throw fail('GENERATION_REQUEST_ID_REUSED');await api.waitForPreparation(input.requestId);const d=get(input.requestId);recheck(d);return output(d)}
+   if(cached){
+    if(cached.normalized!==normalized){throw fail('GENERATION_REQUEST_ID_REUSED')}
+    await api.waitForPreparation(input.requestId);
+    const d=get(input.requestId);recheck(d);return output(d);
+   }
    if(busy||drafts.size>=GENERATION_LIMITS.maxDrafts)throw fail('GENERATION_BUSY',429);
    // Claim atomically in SQLite before invoking any provider.
    const claimed=durableDrafts?store.claimGenerationJob(input.requestId,normalized).created:store.claimGeneration(input.requestId,clock());
