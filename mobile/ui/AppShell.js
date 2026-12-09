@@ -40,6 +40,7 @@ const {localClock}=require('../trip-presentation.cjs');
 const albm=require('./album-model.cjs');
 const lm=require('./lodging-model.cjs');
 const rck=require('./route-check-model.cjs');
+const ta=require('./trips-actions.cjs');
 const sl=require('./shell-load.cjs');
 const cm=require('./checklist-model.cjs');
 
@@ -62,13 +63,13 @@ function NowArea({late,nowView,source,onLate,onDone,onCancel,checks,onToggleChec
  return <RunningLate template={late.template} day={late.day} locality={late.title} api={lateApi(source,late.tripId)} now={Date.now} onDone={onDone} onCancel={onCancel}/>;
 }
 const enc=encodeURIComponent;
-function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending}){
+function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction}){
  if(newTrip)return <NewTripFlow api={newTripApi(source)} initial={newTrip.initial} resume={newTrip.resume??null} onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/>;
  const start=offline?null:()=>setNewTrip({});
  const fromBooking=offline?null:id=>{const initial=mail.formFor(id);if(initial)setNewTrip({initial})};
  // A new trip still being built when the app closed (#320); reading it back needs the server.
  const resume=pending.record&&!offline?{...nt.pendingView(pending.record),onResume:()=>setNewTrip({resume:pending.record}),onDismiss:()=>pending.remember(null)}:null;
- return <TripsScreen view={view} onOpenTrip={onOpen} onAction={null} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking} onOpenBooking={offline?null:onOpenBooking} resume={resume}/>;
+ return <TripsScreen view={view} onOpenTrip={onOpen} onAction={onAction} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking} onOpenBooking={offline?null:onOpenBooking} resume={resume}/>;
 }
 function bookingApi(source,tripId){
  const base=`/trips/${tripId}/booking-requests`;
@@ -233,6 +234,26 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   if(!day)return;
   setProgram(p=>p&&{...p,dayId:day.id});
   await openVisit(day.items.find(i=>i.activityId===activityId),day.id,tripId);
+ };
+ // «يحتاج إجراء منك» (#411): every action opens where it is done (trips-actions.cjs decides where).
+ const openDay=async(tripId,dayId)=>{
+  const model=await openProgram(tripId);
+  const found=ta.findDay(model??snapshotRef.current.models?.[tripId],dayId);
+  if(found)setProgram(p=>p&&{...p,dayId:found});
+  return found;
+ };
+ const actionHandlers={
+  note:plan=>setNote(plan.note),
+  inbox_review:plan=>{setDest('account');mail.account?.onReview(plan.inboxItemId)},
+  account:()=>setDest('account'),
+  activity:plan=>void openBooking(plan.activityId),
+  recheck:(plan,tripId)=>void openDay(tripId,plan.dayId).then(id=>id&&recheckDay(id)).catch(()=>null),
+  day:(plan,tripId)=>void openDay(tripId,plan.dayId).catch(()=>null),
+  program:(_plan,tripId)=>void openProgram(tripId),
+ };
+ const runAction=action=>{
+  const tripId=data.focus?.id;
+  if(tripId)ta.runPlan(ta.planAction(action,{offline:!!offline,actions:data.actions?.items??[]}),actionHandlers,tripId);
  };
  const reloadRequests=()=>{
   const tripId=program?.tripId;
@@ -440,7 +461,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
      gaps={mm.gapsView(program.gaps,Date.now(),dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onOpenUrl={u=>openExternal(u,setNote)}
      {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}
      {...recheckProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,today,!offline&&recheckDay)}/>}
-   {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending}/>}
+   {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} onAction={data.focus?runAction:null}/>}
    {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}
      checks={data.focus?cm.readChecks(checksText,data.focus.id):{}} onToggleCheck={data.focus?(itemId,done)=>toggleCheck(data.focus.id,itemId,done):null}/>}
    {dest==='account'&&editing&&!privacy&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
