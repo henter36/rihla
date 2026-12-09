@@ -80,8 +80,9 @@ function fixtureRouteAllowed(req,path,raw,syntheticMaps){
  if(path==='/me/trips'&&req.method==='GET')return true;
  return syntheticMaps&&req.method==='POST'&&['/places/preview','/routes/preview'].includes(raw);
 }
-function validateBookingAssociationPreview(value){
- if(typeof value!=='boolean'){throw new Error('FIXTURE_ASSOCIATION_MODE_INVALID')}
+function validateFixturePreviews(bookingAssociationPreview,returnPlanPreview){
+ if(typeof bookingAssociationPreview!=='boolean'){throw new Error('FIXTURE_ASSOCIATION_MODE_INVALID')}
+ if(typeof returnPlanPreview!=='boolean')throw new Error('FIXTURE_RETURN_MODE_INVALID');
 }
 function returnFixtureRoute(req,res,{account,token,returnPlanPreview,privacyClock}){
  if(!returnPlanPreview)return reply(res,404,'NOT_FOUND');
@@ -109,9 +110,27 @@ function ownerSpecialHandler(method,path){
  if(privacy)return (req,res,{account,token})=>account.scope.run(token,()=>handleFixturePrivacy(req,res,account.scope,account.store));
  return null;
 }
+function provisionFixtureAccounts({accounts,sessions,dbPath,privacyClock,booking,generationSchedule,providerConfig,planningClock,generationResearcher}){
+ const credentials=[];
+ for(let i=0;i<2;i++){
+  const id=randomUUID();sessions.provision(id);
+  const credential=sessions.issue(id),store=openOwnedStore(dbPath,{ownerId:id,clock:privacyClock,messageCrypto:booking?.messageCrypto});
+  try{
+   // An internal credential is distinct from every user session.
+   const internalToken=randomBytes(32).toString('hex');
+   const scope=createSessionScope({resolve:sessions.resolve,ownerId:id});
+   const inner=createServer({store:scope.guardStore(store),requestAuthorized:scope.authorized,durableGenerationDrafts:generationSchedule!==null,token:internalToken,...providerConfig,planningClock,
+    ...(generationResearcher?{generationResearcher}:{})});
+   const listener=inner.listeners('request')[0];
+   if(typeof listener!=='function')throw Error('OWNED_SESSION_HANDLER_MISSING');
+   const bookingService=configuredBookingService(booking,scope,store,id,privacyClock);
+   accounts.set(id,{store,internalToken,listener,scope,bookingService});credentials.push({id,...credential,token:fixtureTokenPrefix+credential.token});
+  }catch(e){store.close();throw e}
+ }
+ return credentials;
+}
 export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null,generationSchedule=null,generationRecovery=null,syntheticMaps=false,bookingAssociationPreview=false,returnPlanPreview=false}={}){
- validateBookingAssociationPreview(bookingAssociationPreview);
- if(typeof returnPlanPreview!=='boolean')throw new Error('FIXTURE_RETURN_MODE_INVALID');
+ validateFixturePreviews(bookingAssociationPreview,returnPlanPreview);
  const providerConfig=fixtureProviderConfig(syntheticMaps);
  validateFixtureRecovery(generationRecovery,generationSchedule,generationResearcher);
  if(generationSchedule!==null&&generationRecovery===null&&typeof generationResearcher!=='function'){throw new Error('FIXTURE_GENERATION_RESEARCHER_REQUIRED')}
@@ -134,22 +153,7 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
  }
  try{
   sessions=openSessions(dbPath,{clock:sessionClock});
-  const credentials=[];
-  for(let i=0;i<2;i++){
-   const id=randomUUID();sessions.provision(id);
-   const credential=sessions.issue(id),store=openOwnedStore(dbPath,{ownerId:id,clock:privacyClock,messageCrypto:booking?.messageCrypto});
-   try{
-    // An internal credential is distinct from every user session.
-    const internalToken=randomBytes(32).toString('hex');
-    const scope=createSessionScope({resolve:sessions.resolve,ownerId:id});
-    const inner=createServer({store:scope.guardStore(store),requestAuthorized:scope.authorized,durableGenerationDrafts:generationSchedule!==null,token:internalToken,...providerConfig,planningClock,
-     ...(generationResearcher?{generationResearcher}:{})});
-    const listener=inner.listeners('request')[0];
-    if(typeof listener!=='function')throw Error('OWNED_SESSION_HANDLER_MISSING');
-    const bookingService=configuredBookingService(booking,scope,store,id,privacyClock);
-    accounts.set(id,{store,internalToken,listener,scope,bookingService});credentials.push({id,...credential,token:fixtureTokenPrefix+credential.token});
-   }catch(e){store.close();throw e}
-  }
+  const credentials=provisionFixtureAccounts({accounts,sessions,dbPath,privacyClock,booking,generationSchedule,providerConfig,planningClock,generationResearcher});
   const key=randomBytes(32),journalPath=join(root,'erasure-journal.sqlite');
   try{
    deletion=openFixtureDeletionRunner(dbPath,{clock:privacyClock,key,journalPath,createJournal:true});

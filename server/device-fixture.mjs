@@ -5,6 +5,7 @@ import {createServer as createHttpsServer} from 'node:https';
 import {randomBytes} from 'node:crypto';
 import {createServer} from './index.mjs';
 import {openOwnedStore} from './owned-store.mjs';
+import {createDeviceReturnPreview,returnPlanFixturePath} from './return-plan-fixture-http.mjs';
 const DAY=86400000;
 const fail=code=>Object.assign(Error(code),{code});
 export const FIXTURE_TOKEN_PREFIX='rihla-fixture-';
@@ -76,9 +77,17 @@ export function seedFixture(store,now=Date.now()){
  const trip={id:'fixture-trip',revision:1,days:[{id:'d1',date,zone:'Europe/Madrid',start:540,end:1080,startPlace:'fixture-base',endPlace:'fixture-base',mode:'walk',activities:[{id:'fixture-a',title:names[0],place:places[0],start:600,duration:30},{id:'fixture-b',title:names[1],place:places[1],start:720,duration:45,fixed:true,bookingKey:'["fixture","synthetic-booking"]',bookingEvidence:'user'}]},{id:'d2',date:new Date(now+3*DAY).toISOString().slice(0,10),zone:'Europe/Madrid',start:540,end:1080,startPlace:'fixture-base',endPlace:'fixture-base',mode:'walk',activities:[{id:'fixture-c',title:names[2],place:places[2],start:660,duration:30}]}],routes:[]};
  store.create(trip);return trip;
 }
-export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),now=Date.now(),bookingChanges=false}={}){
+function seedReturnFixture(store,now){
+ const date=new Date(now+3*DAY).toISOString().slice(0,10),place='فندق اختبار العودة';
+ const trip={id:'fixture-return-trip',revision:1,destination:'اختبار العودة',routes:[],days:[{id:'return-day',date,zone:'Europe/Madrid',start:540,end:1080,startPlace:place,endPlace:place,mode:'walk',activities:[]}]};
+ store.create(trip);
+ if(!store.saveRouteReviewed({...trip,revision:2},1,[],'fixture-return-seed',['return-day'],[{dayId:'return-day',stopId:'$end',label:place,placeId:'fixture-last-hotel'}]))throw fail('FIXTURE_RETURN_SEED_FAILED');
+ store.replacePreferences({...store.getPreferences(),homeBase:{city:'مدينة اختبار العودة',country:'بلد اصطناعي'}});
+}
+export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),now=Date.now(),bookingChanges=false,returnPlanPreview=false}={}){
  const binding=fixtureBinding(host,tls);
  if(typeof bookingChanges!=='boolean')throw fail('FIXTURE_BOOKING_MODE_INVALID');
+ if(typeof returnPlanPreview!=='boolean')throw fail('FIXTURE_RETURN_MODE_INVALID');
  if(!/^rihla-fixture-[a-f0-9]{48}$/.test(token))throw fail('FIXTURE_TOKEN_INVALID');
  // Separate in-memory database; no path accepted.
  // One synthetic owner, bound to the random fixture token, never a real account.
@@ -86,6 +95,8 @@ export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),n
  let live=true;
  try{
   seedFixture(store,now);
+  if(returnPlanPreview)seedReturnFixture(store,now);
+  const returnPreview=createDeviceReturnPreview({token,store,isLive:()=>live,enabled:returnPlanPreview});
   // This string only satisfies the adapter's configuration check. It is
   // never a valid key and every outbound call is intercepted.
   const inner=createServer({store,requestAuthorized:()=>live,env:{GOOGLE_MAPS_API_KEY:'synthetic-not-a-provider-key'},fetcher:fixtureFetch,token,generationResearcher:preparedFixtureResearch,generationPlaceSearch:searchPlaces,generationModelBudgetProfile:'expanded_v1'});
@@ -95,6 +106,7 @@ export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),n
    if(req.method==='GET'&&path==='/health'){
     res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({status:'ok',mode:'synthetic-device-fixture',fixture:true,openaiConfigured:false,mapsConfigured:false,providerResponses:'synthetic',database:'memory',bookingChanges}));return;
    }
+   if(returnPlanFixturePath(path??''))return returnPreview(req,res);
    // The mock never executes raw research, external source inspection,
    // mail, payment, usage-status or booking import.
    if(!(/^\/trips(?:\/|$)/.test(path??'')||/^\/itineraries(?:\/|$)/.test(path??'')||req.method==='GET'&&path==='/me/trips'||['/discover/nearby','/places/preview','/routes/preview'].includes(path))||/\/bookings$/.test(path??'')||(!bookingChanges&&/\/(?:booking-preview|booking-accept)$/.test(path??''))){

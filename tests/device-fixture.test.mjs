@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
+import {assertSchema} from './contract-response-check.mjs';
 import {createFixtureServer,fixtureBinding,fixtureFetch,fixtureToken} from '../server/device-fixture.mjs';
 import connection from '../mobile/dev-connection.cjs';
 const {normalizeEndpoint}=connection;
@@ -27,6 +28,7 @@ test('fixture HTTP session authenticates, provides isolated synthetic data, bloc
   const get=path=>fetch(base+path,{headers}),post=(path,b)=>fetch(base+path,{method:'POST',headers,body:JSON.stringify(b)});
   const health=await (await get('/health')).json();assert.equal(health.fixture,true);assert.equal(health.openaiConfigured,false);
   assert.equal((await fetch(base+'/trips')).status,401);
+  assert.equal((await post('/trips/fixture-trip/return-plan-preview',{baseRevision:1})).status,404);
   const trips=await (await get('/trips')).json();assert.equal(trips.length,1);assert.equal(trips[0].days.length,2);assert.equal(trips[0].days[0].activities[1].fixed,true);
   const r=await post('/places/preview',{query:'fixture'});assert.equal(r.status,200);assert.ok(JSON.stringify(await r.json()).includes('اصطناعي'));
   const route=await post('/routes/preview',{originPlaceId:'fixture-a',destinationPlaceId:'fixture-b',mode:'walk'});assert.equal(route.status,200);assert.equal((await route.json()).durationMinutes,5);
@@ -37,4 +39,38 @@ test('fixture HTTP session authenticates, provides isolated synthetic data, bloc
 });
 test('fresh fixture has a new token and clean data, no production database path',async()=>{
  const a=createFixtureServer(),b=createFixtureServer();assert.notEqual(a.token,b.token);assert.notEqual(fixtureToken(),fixtureToken());for(const f of [a,b]){f.server.listen(0,'127.0.0.1');await once(f.server,'listening');await new Promise(resolve=>f.server.close(resolve))}
+});
+
+test('opt-in device return uses synthetic saved lodging and home; the route is authenticated and read-only',async()=>{
+ const f=createFixtureServer({returnPlanPreview:true});f.server.listen(0,'127.0.0.1');await once(f.server,'listening');
+ try{
+  const base='http://127.0.0.1:'+f.server.address().port,path='/trips/fixture-return-trip/return-plan-preview';
+  const headers={Authorization:'Bearer '+f.token,'Content-Type':'application/json'};
+  const post=(body,auth=headers)=>fetch(base+path,{method:'POST',headers:auth,body:JSON.stringify(body)});
+  const model=()=>fetch(base+'/trips/fixture-return-trip/model',{headers}).then(r=>r.json());
+  const before=await model();
+  assert.equal(before.revision,2);
+  assert.equal((await post({baseRevision:2},{'Content-Type':'application/json'})).status,401);
+  assert.equal((await post({baseRevision:2},{...headers,Authorization:'Bearer wrong'})).status,401);
+  assert.equal((await post({baseRevision:1})).status,409);
+  const ground=await post({baseRevision:2,mode:'taxi'});
+  assert.equal(ground.status,200);
+  const result=await ground.json();
+  assertSchema('ReturnPlanPreview',result);
+  assert.equal(result.status,'ready_estimate');
+  assert.equal(result.origin.placeId,'fixture-last-hotel');
+  assert.equal(result.destination.placeId,'fixture-home-city');
+  assert.equal(result.options[0].source,'Synthetic fixture');
+  const day=result.zone==='Europe/Madrid'?before.days.at(-1).date:null;
+  assert.ok(day);
+  const air=await post({baseRevision:2,mode:'taxi',manualDeparture:{airport:'MAD',departureAt:day+'T22:00:00Z',zone:'Europe/Madrid'}});
+  assert.equal(air.status,200);
+  const flight=await air.json();
+  assertSchema('ReturnPlanPreview',flight);
+  assert.equal(flight.status,'ready_estimate');
+  assert.equal(flight.destination.placeId,'fixture-airport-mad');
+  assert.equal(flight.flight.evidence,'traveler_reported');
+  assert.deepEqual(await model(),before);
+  assert.equal((await post({baseRevision:2,ownerId:'other'})).status,400);
+ }finally{await new Promise(resolve=>f.server.close(resolve))}
 });
