@@ -32,3 +32,16 @@ test('manual ticket details may complete missing zone but cannot override a know
  assert.equal(returnFlightChoice(trip,{items:[incomplete],manualDeparture:{...manual,zone:'Invalid/Zone'},now}).status,'needs_departure_details');
  assert.equal(returnFlightChoice(trip,{items:[item],now:Date.parse('2027-01-05T00:00:00Z')}).status,'needs_departure_details');
 });
+
+test('manual details for a selected return segment use its departure airport, not the booking origin',()=>{
+ const outbound={...segment,id:'outbound',departureAirport:'RUH',arrivalAirport:'IST',departureAt:'2026-12-28T09:00:00Z',departureZone:'Asia/Riyadh',departureLocalDate:'2026-12-28',departureLocalMinute:720};
+ const roundTrip={...item,extracted:{...item.extracted,from:'RUH',to:'RUH',flightSegments:[outbound,segment]}};
+ const selected=returnFlightChoice(trip,{items:[roundTrip],segmentId:'s',manualDeparture:manual,now});
+ assert.equal(selected.status,'flight_selected');
+ assert.equal(selected.flight.segmentId,'s');
+ assert.equal(selected.flight.airport,'IST');
+ assert.equal(selected.flight.evidence,'traveler_reported');
+ assert.equal(returnFlightChoice(trip,{items:[roundTrip],segmentId:'s',manualDeparture:{...manual,airport:'RUH'},now}).status,'needs_departure_details');
+ const legacy={...item,extracted:{...item.extracted,flightSegments:undefined}};
+ assert.equal(returnFlightChoice(trip,{items:[legacy],manualDeparture:{...manual,airport:'RUH'},now}).status,'needs_departure_details');
+});
