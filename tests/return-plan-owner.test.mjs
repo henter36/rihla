@@ -24,9 +24,9 @@ function fixture(t){
  db.exec('BEGIN IMMEDIATE');
  places.replaceApproved(a.get('trip-a'),['d2'],[{dayId:'d2',stopId:'$end',label:'Hotel',placeId:'hotel-a'}]);
  db.exec('COMMIT');
- const receive=(store,scope,id,markup=flight)=>{
+ const receive=(store,scope,id,markup=flight,options={})=>{
   const recipient=store.issueBookingMailAlias(scope,domain).address;
-  ingestBookingMail(db,{recipient,deliveryId:id,channel:'forward',issuerKey:'synthetic-airline',html:'<script type="application/ld+json">'+JSON.stringify(markup)+'</script>'},{domain,key,clock});
+  ingestBookingMail(db,{recipient,deliveryId:id,channel:'forward',issuerKey:'synthetic-airline',html:'<script type="application/ld+json">'+JSON.stringify(markup)+'</script>'},{domain,key,clock,...options});
   return store.listBookingInboxItems().find(item=>item.status==='pending_link'&&item.reportedState==='reported_confirmed');
  };
  const approve=(store,item,tripId)=>store.confirmBookingReview({id:item.id,tripId,baseRevision:1,reviewToken:store.readBookingReview(item.id).reviewToken,confirm:true});
@@ -104,4 +104,38 @@ test('a trip revision change during a provider read rejects the stale estimate',
   return evidence.observations[0].route;
  };
  await assert.rejects(previewOwnedReturnPlanWithRoutes(a,'trip-a',input,evidence,{route}),{code:'RETURN_REVISION_CONFLICT',status:409});
+});
+
+test('prepare reviewed departure from stored structured ticket without retyping facts or changing booking',t=>{
+ const {a,b,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','structured',flight,{includeFlightSegments:true});
+ approve(a,item,'trip-a');
+ const request={baseRevision:1,bookingItemId:item.id};
+ const airportIdentity={airport:'IST',zone:'Europe/Istanbul',terminal:null,sourceUrl:'https://example.invalid/airports/IST'};
+ const before=a.exportTravelSnapshot();
+ assert.equal(a.previewReturnPlan('trip-a',request,evidence).status,'needs_departure_details');
+ const review=a.prepareReturnDeparture('trip-a',request,airportIdentity);
+ assert.equal(review.reviewRequired,true);
+ assert.equal(review.bookingItemId,item.id);
+ assert.equal(review.departureLocalDate,'2027-01-05');
+ assert.equal(review.departureLocalMinute,1380);
+ assert.equal(review.manualDeparture.departureAt,'2027-01-05T20:00:00.000Z');
+ assert.equal(review.manualDeparture.zone,'Europe/Istanbul');
+ assert.deepEqual(a.exportTravelSnapshot(),before);
+ // Preview alone does not confirm the ticket. Use the existing explicit
+ // manual-departure request only after the traveler accepts the prefill.
+ assert.equal(a.previewReturnPlan('trip-a',request,evidence).status,'needs_departure_details');
+ const accepted={...request,segmentId:review.segmentId,manualDeparture:review.manualDeparture};
+ const result=a.previewReturnPlan('trip-a',accepted,evidence);
+ assertSchema('ReturnPlanPreview',result);
+ assert.equal(result.status,'ready_estimate');
+ assert.equal(result.flight.evidence,'traveler_reported');
+ assert.throws(()=>b.prepareReturnDeparture('trip-a',request,airportIdentity),{status:404});
+ assert.equal(a.prepareReturnDeparture('trip-a2',request,airportIdentity),null);
+ for(const bad of [{...airportIdentity,airport:'SAW'},{...airportIdentity,zone:'Europe/London'},{...airportIdentity,terminal:'T1'},{...airportIdentity,sourceUrl:null}]){
+  assert.equal(a.prepareReturnDeparture('trip-a',request,bad),null);
+ }
+ receive(a,null,'cancel',{...flight,reservationStatus:'ReservationCancelled'});
+ assert.equal(a.prepareReturnDeparture('trip-a',request,airportIdentity),null);
+ assert.equal(a.previewReturnPlan('trip-a',accepted,evidence).status,'needs_departure_details');
 });

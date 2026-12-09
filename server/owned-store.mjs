@@ -121,6 +121,8 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
   // Internal only. The trusted service supplies request-local provider evidence.
   previewReturnPlan:(id,request,evidence)=>ownedReturnPlanPreview(db,ownerId,id,request,evidence,{getRecord,places,preferences,clock}),
   readReturnPlanRouting:(id,request,evidence)=>ownedReturnPlanSnapshot(db,ownerId,id,request,evidence,{getRecord,places,preferences,clock}),
+  // Internal prefill only; the traveler still explicitly confirms the displayed departure.
+  prepareReturnDeparture:(id,request,airportIdentity)=>ownedReturnPlanSnapshot(db,ownerId,id,request,{airportIdentity},{getRecord,places,preferences,clock}).departureReview,
   forgetObsoleteConfirmedPlace:(id,revision,expected)=>places.forgetObsolete(id,revision,expected),
   // Internal, owner-scoped snapshot, not a complete account export.
   // A trusted caller must authenticate the requester before opening the store.

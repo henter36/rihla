@@ -75,3 +75,29 @@ export function returnFlightChoice(trip,{items=[],bookingItemId,segmentId,manual
  if(flight.evidence!=='linked_user_confirmed'||instant(flight.departureAt)<=now)return result('needs_departure_details',flight);
  return result('flight_selected',flight);
 }
+
+// Read-only prefill for a separate explicit traveler confirmation. No
+// automatic promotion of imported facts to a reviewed departure.
+function validAirportIdentity(identity,flight){
+ if(!identity||identity.airport!==flight.airport||(identity.terminal??null)!==flight.terminal||!label(identity.sourceUrl)||!label(identity.zone))return false;
+ try{
+  const url=new URL(identity.sourceUrl);
+  return url.protocol==='https:'&&!url.username&&!url.password;
+ }catch{return false}
+}
+export function prepareReturnDeparture(trip,{items=[],bookingItemId,segmentId,airportIdentity,now}={}){
+ const matches=candidates(trip,items).filter(c=>(!bookingItemId||c.flight.bookingItemId===bookingItemId)&&(!segmentId||c.flight.segmentId===segmentId));
+ if(matches.length!==1)return null;
+ const {item,flight}=matches[0];
+ if(item.reportedState!=='reported_confirmed'||cancelled(item,items)||!flight.airport||!flight.departureAt||instant(flight.departureAt)<=now)return null;
+ if(!validAirportIdentity(airportIdentity,flight)||flight.zone&&flight.zone!==airportIdentity.zone)return null;
+ const segments=item.extracted.flightSegments??[];
+ const found=segments.filter(s=>s.id===flight.segmentId);
+ if(found.length!==1)return null;
+ const segment=found[0],local=localDateTime(instant(flight.departureAt),airportIdentity.zone);
+ if(!local||local.date!==segment.departureLocalDate||local.minute!==segment.departureLocalMinute)return null;
+ const missing=segment.unverifiedFields;
+ if(missing.includes('departureLocalDate')||missing.includes('departureLocalMinute'))return null;
+ const manualDeparture={bookingItemId:item.id,airport:flight.airport,departureAt:flight.departureAt,zone:airportIdentity.zone,terminal:flight.terminal};
+ return {bookingItemId:item.id,segmentId:flight.segmentId,manualDeparture,departureLocalDate:local.date,departureLocalMinute:local.minute,reviewRequired:true};
+}
