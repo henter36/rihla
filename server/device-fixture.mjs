@@ -1,3 +1,4 @@
+import {searchPlaces} from './providers.mjs';
 // Device acceptance sandbox: no .env, production DB, credentials or real fetch.
 import {createServer as createHttpServer} from 'node:http';
 import {createServer as createHttpsServer} from 'node:https';
@@ -27,7 +28,8 @@ export async function fixtureFetch(url,options){
  if(url==='https://places.googleapis.com/v1/places:searchText'){
   const center=b.locationBias?.circle?.center??point;
   const match=typeof b.textQuery==='string'?/^(fixture-[A-Za-z0-9_-]+)(?:\s|$)/.exec(b.textQuery):null;
-  const matches=match?[{id:match[1],name:match[1]+' (اصطناعي)'}]:names.map((name,i)=>({id:places[i],name:name+' (اصطناعي)'}));
+  const preparing=b.pageSize===20;
+  const matches=match?[{id:match[1],name:preparing?match[1]:match[1]+' (اصطناعي)'}]:names.map((name,i)=>({id:places[i],name:name+' (اصطناعي)'}));
   return response({places:matches.map((p,i)=>({id:p.id,displayName:{text:p.name},formattedAddress:'عنوان اصطناعي — ليس مكانًا حقيقيًا',location:{latitude:Math.min(90,center.latitude+.001*i),longitude:center.longitude}}))});
  }
  if(url==='https://routes.googleapis.com/directions/v2:computeRoutes'){
@@ -61,6 +63,14 @@ export async function fixtureResearch(input){
  }
  return {activities,preview:{trip:{days:[]}},status:'synthetic_fixture'};
 }
+// Only fixture-generated activity evidence, never user-entered lodging or bookings.
+export async function preparedFixtureResearch(input){
+ const result=await fixtureResearch(input);
+ for(const card of result.activities){
+  card.identity={activityId:card.id,venueName:card.place,locationStatus:'published_point_review_required',issues:[],venueObservations:[{name:card.place,point,pointKind:'published_location_not_verified_entrance',sources:[{url:'https://example.invalid/'+card.id}]}]};
+ }
+ return result;
+}
 export function seedFixture(store,now=Date.now()){
  const date=new Date(now+2*DAY).toISOString().slice(0,10);
  const trip={id:'fixture-trip',revision:1,days:[{id:'d1',date,zone:'Europe/Madrid',start:540,end:1080,startPlace:'fixture-base',endPlace:'fixture-base',mode:'walk',activities:[{id:'fixture-a',title:names[0],place:places[0],start:600,duration:30},{id:'fixture-b',title:names[1],place:places[1],start:720,duration:45,fixed:true,bookingKey:'["fixture","synthetic-booking"]',bookingEvidence:'user'}]},{id:'d2',date:new Date(now+3*DAY).toISOString().slice(0,10),zone:'Europe/Madrid',start:540,end:1080,startPlace:'fixture-base',endPlace:'fixture-base',mode:'walk',activities:[{id:'fixture-c',title:names[2],place:places[2],start:660,duration:30}]}],routes:[]};
@@ -76,7 +86,7 @@ export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),n
   seedFixture(store,now);
   // This string only satisfies the adapter's configuration check. It is
   // never a valid key and every outbound call is intercepted.
-  const inner=createServer({store,env:{GOOGLE_MAPS_API_KEY:'synthetic-not-a-provider-key'},fetcher:fixtureFetch,token,generationResearcher:fixtureResearch});
+  const inner=createServer({store,env:{GOOGLE_MAPS_API_KEY:'synthetic-not-a-provider-key'},fetcher:fixtureFetch,token,generationResearcher:preparedFixtureResearch,generationPlaceSearch:searchPlaces});
   const handler=inner.listeners('request')[0];
   const handle=(req,res)=>{
    const path=req.url?.split('?')[0];
