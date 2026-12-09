@@ -47,7 +47,8 @@ test('booking pre-fills «رحلة جديدة» (dates, zone, fixed arrival); co
   const body = nt.buildRequest({...form, basePlace: 'فندق', consent: true}, '3f2b8c1e-5d4a-4b6c-9e7f-0a1b2c3d4e5f', NOW);
   assertSchema('GenerationInput', body);
   assert.equal(body.fixedAppointments.length, 1);
-  assert.match(mm.formFromSuggestion({...s, endDate: '2027-01-30'}, NOW).clipped, /نصمم أول 7/);
+  assert.equal(mm.formFromSuggestion({...s, endDate: '2027-01-30'}, NOW).clipped, 'الحجز 16 يومًا؛ نصمم أول 14 يومًا الآن.');
+  assert.equal(mm.formFromSuggestion({...s, endDate: '2027-01-28'}, NOW).clipped, null, '14 days fit (#113)');
 });
 
 test('gaps: kinds in Arabic, price with source age and «قد يتغير», links open the provider', () => {

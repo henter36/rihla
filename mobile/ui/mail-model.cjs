@@ -52,7 +52,7 @@ function formFromSuggestion(s, now = Date.now()) {
     days: Math.max(1, Math.min(nt.MAX_DAYS, days)),
     basePlace: s.basePlace ?? '', zone: s.zone ?? null,
     fixed: s.fixed.map(x => ({date: x.date, title: x.title, place: s.destination, start: hhmm(x.start), duration: String(x.duration)})),
-    clipped: days > nt.MAX_DAYS ? `الحجز ${days} أيام؛ نصمم أول ${nt.MAX_DAYS} الآن.` : null,
+    clipped: days > nt.MAX_DAYS ? `الحجز ${f.daysCount(days)}؛ نصمم أول ${f.daysCount(nt.MAX_DAYS)} الآن.` : null,
     fromBooking: true,
   };
 }

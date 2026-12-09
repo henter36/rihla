@@ -157,7 +157,7 @@ function routeView(template, selection, chosen, model = null) {
   const total = selection.days.reduce((n, d) => n + d.stops.length, 0);
   let hint = 'كل المحطات لها أماكن. غيّر ما تريد ثم راجع الانتقالات.';
   if (missing === total) hint = 'حدد مكان كل محطة من نتائج البحث، أو اطلب الاقتراحات دفعة واحدة.';
-  else if (missing) hint = `حدد مكان ${missing === 1 ? 'محطة واحدة' : missing + ' محطات'} فقط؛ بقية الأماكن جاهزة.`;
+  else if (missing) hint = `حدد مكان ${f.arabicCount(missing, {one: 'محطة واحدة', two: 'محطتين', few: k => `${k} محطات`, many: k => `${k} محطة`})} فقط؛ بقية الأماكن جاهزة.`;
   return {days, ready: confirmed, missing, hint};
 }
 
