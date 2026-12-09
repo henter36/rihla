@@ -40,6 +40,7 @@ const {localClock}=require('../trip-presentation.cjs');
 const albm=require('./album-model.cjs');
 const lm=require('./lodging-model.cjs');
 const rck=require('./route-check-model.cjs');
+const sl=require('./shell-load.cjs');
 
 const EDITS=new Set(['move','remove']);
 // Directions to the next activity by name in the maps app (a search, not a verified route).
@@ -236,20 +237,20 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    setError('');
    const trips=await source.get('/me/trips');
    const focus=nav.focusTrip(trips.trips);
-   // Preferences and booking inbox are still 'proposed' on the live server (C5 #64, inbox deferred):
-   // a 404/405 there must not block Trips and Now.
-   // The device-test server (8788) refuses some routes with 403 FIXTURE_OPERATION_BLOCKED: same as absent.
-   const optional=path=>source.get(path).catch(e=>{
-    if(e.status===404||e.status===405||e.code==='FIXTURE_OPERATION_BLOCKED'){return null;}
-    throw e;
+   // Only the trip list is required (#411). Each other section loads beside it; a proposed route
+   // that is absent (404/405, or 403 FIXTURE_OPERATION_BLOCKED on the device-test server) reads as
+   // null, and any other failure is reported on its own tab without blocking Trips and Now.
+   const get=path=>()=>source.get(path);
+   const {values,unavailable}=await sl.loadOptional({
+    actions:focus&&get(`/trips/${focus.id}/actions`),
+    now:focus&&get(`/trips/${focus.id}/now`),
+    preferences:get('/me/preferences'),
+    inbox:get('/me/booking-inbox'),
+    requests:focus&&get(`/trips/${focus.id}/booking-requests`),
    });
-   const [actions,now,preferences,inbox,requests]=await Promise.all([
-    focus?source.get(`/trips/${focus.id}/actions`):null,
-    focus?source.get(`/trips/${focus.id}/now`):{phase:'none'},
-    optional('/me/preferences'),optional('/me/booking-inbox'),
-    focus?source.get(`/trips/${focus.id}/booking-requests`).catch(()=>null):null,
-   ]);
-   setData({trips,actions,now,preferences,inbox,focus,requests});
+   const {actions,preferences,inbox,requests}=values;
+   const now=focus?values.now:{phase:'none'};
+   setData({trips,actions,now,preferences,inbox,focus,requests,unavailable});
    setOffline(null);
    persist({trips,actions,now,preferences});
    setDest(d=>d??nav.initialDestination(nav.phaseOf(focus)));
@@ -269,8 +270,8 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  useEffect(()=>{load()},[load]);
 
  const views=useMemo(()=>data&&{
-  trips:{...vm.tripsView({trips:data.trips,actions:data.actions,today}),bookingAttention:brm.attentionItems(data.requests)},
-  now:vm.nowView({now:data.now,trip:data.focus}),
+  trips:{...vm.tripsView({trips:data.trips,actions:data.actions,today,actionsUnavailable:data.unavailable?.includes('actions')}),bookingAttention:brm.attentionItems(data.requests)},
+  now:vm.nowView({now:data.now,trip:data.focus,unavailable:data.unavailable?.includes('now')}),
   account:vm.accountView({preferences:data.preferences,inbox:data.inbox}),
  },[data,today]);
 
@@ -415,6 +416,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   <View style={{flex:1}} role="main">
    {offline&&<View style={{padding:12}} role="status"><Banner text={`${om.freshness(offline.savedAt,Date.now())} · ${om.OFFLINE_NOTE}`}/></View>}
    {note!==''&&<View style={{padding:12}} role="status"><Banner tone="info" text={note}/></View>}
+   {!offline&&sl.unavailableNote(data.unavailable,dest)&&<View style={s.partial} role="status"><Banner text={sl.unavailableNote(data.unavailable,dest)}/><Button variant="outline" title="أعد المحاولة" onPress={load}/></View>}
    {dest==='trips'&&program&&placing&&<AddActivitySheet view={plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
      onApprove={approvePlacement} onCancel={()=>setPlacing(null)}
      onWishlist={wm.canAdd(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>}
@@ -446,6 +448,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
 const s=StyleSheet.create({
  safe:{flex:1,backgroundColor:c.bg,paddingTop:Platform.OS==='android'?24:0},
  center:{flex:1,alignItems:'center',justifyContent:'center',gap:12,padding:24,backgroundColor:c.bg},
+ partial:{padding:12,gap:8},
  preview:{backgroundColor:c.warnBg,paddingHorizontal:12,paddingVertical:6,flexDirection:'row-reverse',justifyContent:'space-between'},
  previewText:{color:c.warnFg,fontSize:12},
 });

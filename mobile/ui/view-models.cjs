@@ -77,12 +77,13 @@ function otherTripView(t){
  return {id:t.id,title:placeName(t),subtitle:f.dateRange(t.startDate,t.endDate)??'',tag:null,cta:null};
 }
 
-function tripsView({trips,actions,today}){
+function tripsView({trips,actions,today,actionsUnavailable=false}){
  const list=trips?.trips??[];
  const focus=nav.focusTrip(list);
  const actionItems=focus?actionsView(actions):[];
  const warnings=[];
- if(focus&&Number.isInteger(focus.actionCount)&&focus.actionCount!==actionItems.length)
+ // When the actions failed to load (#411) the count cannot be compared; the shell says so instead.
+ if(focus&&!actionsUnavailable&&Number.isInteger(focus.actionCount)&&focus.actionCount!==actionItems.length)
   warnings.push(`عدد الإجراءات في الملخص (${focus.actionCount}) لا يطابق القائمة (${actionItems.length})`);
  const book=focus?.stages?.book;
  const remainingBookings=known(book)?Math.max(0,book.total-book.done):0;
@@ -112,7 +113,9 @@ function tripsView({trips,actions,today}){
 const dayUnit=n=>(n===null?'':f.arabicCount(n,{zero:'يوم',one:'يوم',two:'يومان',few:()=>'أيام',many:()=>'يومًا'}));
 // before_trip (contract 0.3): items for a trip more than 7 days away.
 const CHECK_GROUPS=[['before_trip','قبل السفر'],['this_week','هذا الأسبوع'],['three_days_before','قبل السفر بـ 3 أيام'],['travel_day','يوم السفر']];
-function nowView({now,trip}){
+function nowView({now,trip,unavailable=false}){
+ // A failed load is not «no trip» (#411): say it could not be loaded.
+ if(unavailable&&trip)return {mode:'unavailable',title:'تعذر تحميل «الآن»',hint:'بقية التطبيق يعمل، وبرنامج الرحلة متاح من «رحلاتي».'};
  if(!now||now.phase==='none'||now.phase==='planning')return {mode:'idle',title:'لا رحلة قريبة',hint:'ابدأ رحلة من «رحلاتي» وستظهر هنا قائمة التجهيز.'};
  if(now.phase==='before'){
   const b=now.before??{};
