@@ -407,7 +407,8 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
 
  const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!(sheet||placing||editFlow)),today);
  if(!fontsLoaded||(!data&&!error))return <SafeAreaView style={s.center}><ActivityIndicator color={c.primary}/></SafeAreaView>;
- if(!data)return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/></SafeAreaView>;
+ // A remembered development connection can go stale (#306): leave it from the error screen too.
+ if(!data)return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/>{onExit&&<Button variant="quiet" title="غيّر الاتصال" onPress={()=>{store?.clear();onExit()}}/>}</SafeAreaView>;
  const phase=nav.phaseOf(data.focus);
  const flowOpen=!!(sheet||placing||editFlow);// one full-screen flow at a time over the program
  return <SafeAreaView style={s.safe}>
