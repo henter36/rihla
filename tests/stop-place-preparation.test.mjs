@@ -249,3 +249,20 @@ test('successful wrapped paginated search reports the actual count separately fr
  assert.equal(result.providerRequests,2);
  assert.equal(calls.length,2);
 });
+
+test('one preparation cancellation stops subsequent distinct queries and page transport',async()=>{
+ const controller=new AbortController(),calls=[];
+ const input={stations:[station,{...station,stopId:'s2',label:'Another museum'}],destination:'Madrid',evidence:[{...station,evidence:original}]};
+ const result=await prepareStopPlaces(input,{env:{GOOGLE_MAPS_API_KEY:'synthetic'},signal:controller.signal,fetcher:async(_url,opts)=>{
+  calls.push(JSON.parse(opts.body));assert.ok(opts.signal instanceof AbortSignal);
+  controller.abort();
+  assert.equal(opts.signal.aborted,true);
+  return {ok:true,json:async()=>({places:[{id:'near',displayName:{text:'Museum'},location:{latitude:40,longitude:2}}],nextPageToken:'next'})};
+ }});
+ assert.equal(calls.length,1);
+ assert.equal(result.providerRequests,1);
+ assert.equal(result.stations[0].searchOutcome,'provider_failed');
+ assert.equal(result.stations[0].proposedPlace.match,'uncertain');
+ assert.equal(result.stations[1].searchOutcome,'deadline_deferred');
+ assert.equal(result.stations[1].proposedPlace,null);
+});

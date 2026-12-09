@@ -136,3 +136,38 @@ test('local test server opts in only with generation enabled, explicit preparati
   }finally{await new Promise(resolve=>server.close(resolve));store.close()}
  }
 });
+
+test('duplicate HTTP generation and draft/template reads await the same in-flight preparation',async()=>{
+ const store=openStore(':memory:'),searches=[];
+ let release,entered;
+ const pending=new Promise(resolve=>{release=resolve}),started=new Promise(resolve=>{entered=resolve});
+ const fetcher=async(url,options)=>{
+  assert.equal(url,'https://places.googleapis.com/v1/places:searchText');
+  searches.push(JSON.parse(options.body).textQuery);
+  if(searches.length===1){entered();await pending}
+  return fixtureFetch(url,options);
+ };
+ const server=createServer({store,token,env:{GOOGLE_MAPS_API_KEY:'synthetic-not-a-provider-key'},fetcher,generationResearcher:sourceResearch,generationPlaceSearch:searchPlaces});
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ const requests=[];
+ try{
+  const base='http://127.0.0.1:'+server.address().port,headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+  const req=async(path,data)=>{const res=await fetch(base+path,{headers,...(data===undefined?{}:{method:'POST',body:JSON.stringify(data)})});assert.equal(res.status,200);return res.json()};
+  const {requestId}=await req('/itineraries/request-id'),path='/itineraries/'+requestId;
+  const raw=h.buildGeneration(h.journeyFixtureForm(),requestId,true);
+  requests.push(req('/itineraries/generate',raw));
+  await started;
+  const settled=[];
+  for(const [p,data] of [['/itineraries/generate',raw],[path,undefined],[path+'/route-review',undefined]])requests.push(req(p,data).then(x=>{settled.push(p);return x}));
+  await req('/itineraries/request-id');
+  assert.deepEqual(settled,[]);
+  assert.equal(searches.length,1);
+  release();
+  const [first,duplicate,read,template]=await Promise.all(requests);
+  assert.deepEqual(duplicate.preparedPlaces,first.preparedPlaces);
+  assert.deepEqual(read.preparedPlaces,first.preparedPlaces);
+  assert.ok(template.days.flatMap(d=>d.stops).some(s=>s.proposedPlace?.match==='matched'));
+  assert.equal(new Set(searches).size,searches.length);
+  assert.equal(store.list().length,0);
+ }finally{release();await Promise.allSettled(requests);await new Promise(resolve=>server.close(resolve));store.close()}
+});

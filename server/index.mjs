@@ -62,7 +62,7 @@ const itineraryRoutes=[
 
 async function handleReview(req,send,template,preview) {
   if (req.method==='GET') {
-    return send(200,template());
+    return send(200,await template());
   }
   if (req.method==='POST') {
     const result=await preview(await body(req));
@@ -72,13 +72,14 @@ async function handleReview(req,send,template,preview) {
 }
 const draftRoutes=[
   [({req,p})=>req.method==='GET'&&p.length===2, async ({p,send,generation})=>{
+    await generation.waitForPreparation(p[1]);
     return send(200,generation.read(p[1]));
   }],
   [({req,p})=>req.method==='GET'&&p.length===3&&p[2]==='alternatives', async ({p,send,generation})=>{
     return send(200,generation.alternatives(p[1]));
   }],
   [({p})=>p[2]==='route-review'&&p.length===3, ({req,p,send,generation})=>
-    handleReview(req,send,()=>generation.template(p[1]),input=>generation.review(p[1],input))],
+    handleReview(req,send,async()=>{await generation.waitForPreparation(p[1]);return generation.template(p[1])},input=>generation.review(p[1],input))],
   [({req,p})=>req.method==='POST'&&p[2]==='edit-preview'&&p.length===3, async ({req,p,send,generation})=>{
     return send(200,await generation.editPreview(p[1],await body(req)));
   }],

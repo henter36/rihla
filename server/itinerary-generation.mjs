@@ -45,8 +45,9 @@ function chooseOfferedReplacement(candidates,start,records,preferences,target){
  return null;
 }
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=true,sourceBudgetOptions}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=true,sourceBudgetOptions,placePreparationTimeoutMs=180000}={}){
  if(fencedRecovery&&(!durableDrafts||researcher||journeyRunner!==runJourney)){throw fail('GENERATION_RECOVERY_DISABLED',503)}
+ if(!Number.isSafeInteger(placePreparationTimeoutMs)||placePreparationTimeoutMs<=0||placePreparationTimeoutMs>2147483647){throw fail('GENERATION_PLACE_TIMEOUT_INVALID',503)}
  const budgetOptions=Object.freeze({...sourceBudgetOptions});
  const drafts=new Map();let busy=false,reviews,activeRequestId=null;
  // Construct the review service only when reviewing a generated itinerary.
@@ -240,6 +241,11 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   if(d.approved||get(d.requestId)!==d)return output(get(d.requestId));
   d.placeReads=new Map();
   d.preparedPlaces=[];
+  d.initialPreparation=completeInitialPreparation(d);
+  try{return await d.initialPreparation}
+  finally{delete d.initialPreparation}
+ }
+ async function completeInitialPreparation(d){
   try{
    return await api.refreshPreparedPlaces(d.requestId);
   }catch(e){
@@ -307,15 +313,21 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(durableDrafts&&store.readGenerationJob(input.requestId)){
     const prior=store.claimGenerationJob(input.requestId,normalized);
     if(prior.created||(!prior.job.draftTripId&&!(cached?.approved&&prior.job.status==='saved')))throw fail('GENERATION_ATTEMPT_ALREADY_RECORDED');
+    await api.waitForPreparation(input.requestId);
     const d=get(input.requestId);recheck(d);return output(d);
    }
    if(durableDrafts&&cached)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
-   if(cached){if(cached.normalized!==normalized)throw fail('GENERATION_REQUEST_ID_REUSED');recheck(cached);return output(cached)}
+   if(cached){if(cached.normalized!==normalized)throw fail('GENERATION_REQUEST_ID_REUSED');await api.waitForPreparation(input.requestId);const d=get(input.requestId);recheck(d);return output(d)}
    if(busy||drafts.size>=GENERATION_LIMITS.maxDrafts)throw fail('GENERATION_BUSY',429);
    // Claim atomically in SQLite before invoking any provider.
    const claimed=durableDrafts?store.claimGenerationJob(input.requestId,normalized).created:store.claimGeneration(input.requestId,clock());
    if(!claimed)throw fail('GENERATION_ATTEMPT_ALREADY_RECORDED');
    return executeClaimed(input,normalized);
+  },
+  // HTTP readers share an existing preparation; they never start a search.
+  async waitForPreparation(id){
+   const d=get(id);recheck(d);
+   if(d.initialPreparation)await d.initialPreparation;
   },
   read(id){const d=get(id);recheck(d);return output(d)},
   audit(id){
@@ -397,7 +409,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    d.preparingPlaces=true;
    try{
     const preview=visiblePreview(d);
-    const result=await prepareGeneratedPlaces(preview,originalPlaces(d,preview),{search:preparePlaceSearch,env,fetcher,accessPoints:accessFor(d,preview),prior,reads:d.placeReads,registry:d.verificationContext?.registry});
+    const result=await prepareGeneratedPlaces(preview,originalPlaces(d,preview),{search:preparePlaceSearch,env,fetcher,accessPoints:accessFor(d,preview),prior,reads:d.placeReads,registry:d.verificationContext?.registry,signal:AbortSignal.timeout(placePreparationTimeoutMs)});
     if(d.expiresAt<=clock()||drafts.get(id)!==d)throw fail('GENERATION_DRAFT_UNAVAILABLE',404);
     if(d.approved||d.preview!==previous||d.preparedPlaces!==prior)throw fail('GENERATION_EDIT_STALE');
     ensureCurrent(d);recheck(d);
