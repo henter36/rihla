@@ -47,3 +47,17 @@ test('trips actions: «رحلاتي» receives a working handler, no longer null
   assert.match(shell, /onAction=\{data\.focus\?runAction:null\}/);
   assert.match(shell, /ta\.planAction\(action,/);
 });
+
+test('findDay and runPlan pick the day and the single handler', () => {
+  const {findDay, runPlan} = require('../mobile/ui/trips-actions.cjs');
+  assert.equal(findDay({days: [{id: 'd1'}, {id: 'd2'}]}, 'd2'), 'd2');
+  assert.equal(findDay({days: [{id: 'd1'}]}, 'dx'), null);
+  assert.equal(findDay(null, 'd1'), null);
+  assert.equal(findDay({days: [{id: 'd1'}]}, null), null);
+  const calls = [];
+  const h = {note: p => calls.push(['note', p.note]), day: (p, t) => calls.push(['day', p.dayId, t]), program: (_p, t) => calls.push(['program', t])};
+  runPlan({note: 'x'}, h, 't1');
+  runPlan({open: 'day', dayId: 'd1'}, h, 't1');
+  runPlan({open: 'unknown'}, h, 't1');
+  assert.deepEqual(calls, [['note', 'x'], ['day', 'd1', 't1'], ['program', 't1']]);
+});

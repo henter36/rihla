@@ -34,4 +34,11 @@ function planAction(action, {offline = false, actions = []} = {}) {
   return plan ? plan(action.target ?? {}, {offline, actions}) : {open: 'program'};
 }
 
-module.exports = {planAction, NEEDS_SERVER};
+// The day the action points at, if the trip's program has it.
+function findDay(model, dayId) { return (dayId && model?.days?.find(d => d.id === dayId)?.id) ?? null; }
+// Calls the one handler the plan names: a note, or the place to open (program when unknown).
+function runPlan(plan, handlers, tripId) {
+  const key = plan.note ? 'note' : plan.open;
+  return (handlers[key] ?? handlers.program)(plan, tripId);
+}
+module.exports = {planAction, findDay, runPlan, NEEDS_SERVER};
