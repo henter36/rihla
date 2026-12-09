@@ -5,7 +5,10 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {createSupportFixture} from '../server/support-fixture.mjs';
 test('browser module parses as JavaScript',()=>{
- execFileSync(process.execPath,['--check',fileURLToPath(new URL('../admin/support.mjs',import.meta.url))]);
+ const check=(args,input)=>execFileSync(process.execPath,['--check',...args],{input,stdio:['pipe','pipe','pipe']});
+ assert.doesNotThrow(()=>check([fileURLToPath(new URL('../admin/support.mjs',import.meta.url))]));
+ // The check bites: a syntax error fails the child process.
+ assert.throws(()=>check(['--input-type=module','-'],'export const x = ;'),{status:1});
 });
 test('support console assets have restrictive headers and no embedded credentials; identity comes from session',async t=>{
  const f=createSupportFixture({clock:()=>100000});
