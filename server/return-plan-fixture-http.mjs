@@ -18,7 +18,11 @@ function syntheticService(clock,signal){
   signal.throwIfAborted();
   return {status:'provider_response',source:'Synthetic fixture',retrievedAt:new Date(clock()).toISOString(),durationMinutes:15,distanceMeters:1000};
  };
- return createReturnPlanService({lookupPlace,route,defaults:configuredReturnDefaults({})});
+ const lookupAirport=async ({airport,terminal})=>{
+  signal.throwIfAborted();
+  return airport==='MAD'&&terminal===null?[{airport,terminal,zone:'Europe/Madrid',placeId:'fixture-airport-mad',label:'مطار اختبار اصطناعي',sourceUrl:'https://example.invalid/fixture-airport'}]:[];
+ };
+ return createReturnPlanService({lookupPlace,lookupAirport,route,defaults:configuredReturnDefaults({})});
 }
 async function execute(req,{scope,store,clock,signal}){
  if(req.url.includes('?'))throw fail('RETURN_INPUT_INVALID',400);

@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
+import {DatabaseSync} from 'node:sqlite';
+import {ingestBookingMail} from '../server/booking-inbox.mjs';
+import {confirmedPlacesAccess} from '../server/confirmed-places.mjs';
 import {createOwnedSessionFixture} from '../server/owned-session-fixture.mjs';
 import {assertSchema} from './contract-response-check.mjs';
 const now=Date.parse('2027-01-01T08:00:00Z');
@@ -46,4 +49,63 @@ test('owner fixture returns the proposed preview without changing trip or exposi
  assert.equal(unresolved.status,'needs_destination');
  await call(a,'/session/logout',null);
  assert.equal((await call(a)).status,401);
+});
+
+const domain='mail.rihla.invalid',key=Buffer.alloc(32,7);
+const flight={'@context':'https://schema.org','@type':'FlightReservation',reservationNumber:'SYNTHETIC-RETURN',reservationStatus:'ReservationConfirmed',reservationFor:{'@type':'Flight',departureAirport:{iataCode:'MAD',address:{addressLocality:'Madrid'}},arrivalAirport:{iataCode:'CDG',address:{addressLocality:'Paris'}},departureTime:'2027-01-15T23:00:00+01:00',arrivalTime:'2027-01-15T23:55:00+01:00'}};
+function receiveFlight(store,db,deliveryId,markup,scope){
+ const recipient=store.issueBookingMailAlias(scope,domain).address;
+ ingestBookingMail(db,{recipient,deliveryId,channel:'forward',issuerKey:'synthetic-airline',html:'<script type="application/ld+json">'+JSON.stringify(markup)+'</script>'},{domain,key,clock:()=>now,includeFlightSegments:true});
+}
+function seedReturnFlight(f,owner){
+ return f.inspectOwner(owner.id,(store,path)=>{
+  const db=new DatabaseSync(path);
+  try{
+   const places=confirmedPlacesAccess(db,owner.id,{clock:()=>now});
+   db.exec('BEGIN IMMEDIATE');
+   places.replaceApproved(store.get(trip.id),['d1'],[{dayId:'d1',stopId:'$end',label:'Base',placeId:'fixture-last-hotel'}]);
+   db.exec('COMMIT');
+   receiveFlight(store,db,'flight',flight,trip.id);
+   const item=store.listBookingInboxItems().find(i=>i.status==='pending_link');
+   assert.ok(item);
+   store.confirmBookingReview({id:item.id,tripId:trip.id,baseRevision:1,reviewToken:store.readBookingReview(item.id).reviewToken,confirm:true});
+   return item.id;
+  }finally{db.close()}
+ });
+}
+test('HTTP prepares the linked return ticket and routes from last hotel after one explicit confirmation',async t=>{
+ const {f,a,b,call}=await setup(t,true);
+ const bookingItemId=seedReturnFlight(f,a),before=f.inspectOwner(a.id,store=>store.exportTravelSnapshot());
+ const request={baseRevision:1,bookingItemId,mode:'taxi'};
+ const response=await call(a,path,request);
+ assert.equal(response.status,200);
+ const pending=await response.json();
+ assertSchema('ReturnPlanPreview',pending);
+ assert.equal(pending.status,'needs_departure_details');
+ assert.equal(pending.departureReview.reviewRequired,true);
+ assert.equal(pending.departureReview.manualDeparture.airport,'MAD');
+ assert.equal(pending.departureReview.departureLocalMinute,1380);
+ assert.equal(pending.options.length,0);
+ const accepted={...request,segmentId:pending.departureReview.segmentId,manualDeparture:pending.departureReview.manualDeparture};
+ const answer=await call(a,path,accepted);
+ assert.equal(answer.status,200);
+ const ready=await answer.json();
+ assertSchema('ReturnPlanPreview',ready);
+ assert.equal(ready.status,'ready_estimate');
+ assert.equal(ready.origin.placeId,'fixture-last-hotel');
+ assert.equal(ready.destination.placeId,'fixture-airport-mad');
+ assert.equal(ready.flight.evidence,'traveler_reported');
+ assert.equal(ready.leaveAt,'2027-01-15T18:30:00.000Z');
+ assert.equal(ready.recommendedAirportArrivalAt,'2027-01-15T19:00:00.000Z');
+ assert.deepEqual(f.inspectOwner(a.id,store=>store.exportTravelSnapshot()),before);
+ assert.equal((await call(b,path,accepted)).status,404);
+ f.inspectOwner(a.id,(store,path)=>{
+  const db=new DatabaseSync(path);
+  try{receiveFlight(store,db,'cancel',{...flight,reservationStatus:'ReservationCancelled'},null)}finally{db.close()}
+ });
+ const cancelled=await (await call(a,path,accepted)).json();
+ assertSchema('ReturnPlanPreview',cancelled);
+ assert.equal(cancelled.status,'needs_departure_details');
+ assert.equal(cancelled.departureReview,null);
+ assert.deepEqual(cancelled.options,[]);
 });
