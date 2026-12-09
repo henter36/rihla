@@ -55,8 +55,9 @@ function formFromSuggestion(s, now = Date.now()) {
   const designed = Math.max(1, Math.min(nt.MAX_DAYS, days));
   const lastDesigned = new Date(Date.parse(s.startDate) + (designed - 1) * DAY).toISOString().slice(0, 10);
   const inRange = s.fixed.filter(x => x.date <= lastDesigned), outside = s.fixed.filter(x => x.date > lastDesigned);
-  // An appointment past midnight fits no single day: named for the traveler, not a broken form.
-  const inside = inRange.filter(x => x.start + x.duration <= 1440), overnight = inRange.filter(x => x.start + x.duration > 1440);
+  // A day ends at 23:59, so an appointment reaching midnight (or beyond) fits no single day. It is
+  // named for the traveler with its real time untouched, never shortened silently (#459 review).
+  const inside = inRange.filter(x => x.start + x.duration < 1440), overnight = inRange.filter(x => x.start + x.duration >= 1440);
   const base = nt.initialForm(now);
   return {
     ...base,
@@ -66,7 +67,7 @@ function formFromSuggestion(s, now = Date.now()) {
     basePlace: s.basePlace ?? '', zone: s.zone ?? null,
     fixed: inside.map(x => ({date: x.date, title: x.title, place: s.destination, start: hhmm(x.start), duration: String(x.duration)})),
     clipped: days > nt.MAX_DAYS ? clippedText(days, lastDesigned, s.endDate, outside) : null,
-    overnight: overnight.length ? `يتجاوز منتصف الليل فلم نضفه: ${namedDates(overnight)}؛ أضفه بوقت داخل اليوم إن أردت.` : null,
+    overnight: overnight.length ? `يمتد إلى منتصف الليل أو بعده فلم نضفه إلى البرنامج، ويبقى في حجزك بوقته: ${namedDates(overnight)}.` : null,
     fromBooking: true,
   };
 }
@@ -75,8 +76,8 @@ function formFromSuggestion(s, now = Date.now()) {
 function dayAround(base, fixed) {
   const mins = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
   const start = Math.min(mins(base.start), ...fixed.map(x => x.start));
-  const end = Math.max(mins(base.end), ...fixed.map(x => Math.min(1440, x.start + x.duration)));
-  return {start: hhmm(start), end: hhmm(Math.min(end, 1439))};
+  const end = Math.max(mins(base.end), ...fixed.map(x => x.start + x.duration));
+  return {start: hhmm(start), end: hhmm(end)};
 }
 const namedDates = list => list.map(x => '«' + x.title + '» ' + f.dayDate(x.date)).join('، ');
 function clippedText(days, lastDesigned, endDate, outside) {

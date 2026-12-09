@@ -160,7 +160,27 @@ test('booked appointments widen the day: an evening show no longer breaks the fo
   const form = mm.formFromSuggestion(s, NOW);
   assert.deepEqual([form.start, form.end], ['07:00', '21:00']);
   assert.deepEqual(form.fixed.map(x => x.title), ['جولة فجر', 'عرض مسائي']);
-  assert.match(form.overnight, /يتجاوز منتصف الليل فلم نضفه: «حفل متأخر»/);
+  assert.match(form.overnight, /يمتد إلى منتصف الليل أو بعده فلم نضفه إلى البرنامج، ويبقى في حجزك بوقته: «حفل متأخر»/);
   assert.equal(form.clipped, null);
   assert.equal(nt.check({...form, consent: true, interests: ['art']}, NOW), null);
+});
+
+test('#459 review: an appointment ending exactly at midnight is named, not shortened, and never breaks the form', () => {
+  const base = {destination: 'مدريد', startDate: '2027-01-15', endDate: '2027-01-16', basePlace: 'فندق', zone: 'Europe/Madrid'};
+  const cases = [
+    [{date: '2027-01-15', title: 'حتى منتصف الليل', start: 1380, duration: 60}, false],
+    [{date: '2027-01-15', title: 'بعد منتصف الليل', start: 1380, duration: 90}, false],
+    [{date: '2027-01-15', title: 'قبيل منتصف الليل', start: 1380, duration: 59}, true],
+  ];
+  for (const [appointment, scheduled] of cases) {
+    const form = mm.formFromSuggestion({...base, fixed: [appointment]}, NOW);
+    assert.equal(nt.check({...form, consent: true, interests: ['art']}, NOW), null, `${appointment.title}: the form is valid`);
+    assert.equal(form.fixed.length, scheduled ? 1 : 0, appointment.title);
+    if (scheduled) {
+      assert.deepEqual([form.fixed[0].start, form.fixed[0].duration, form.end], ['23:00', '59', '23:59'], 'kept exactly as booked');
+    } else {
+      assert.match(form.overnight, new RegExp(`ويبقى في حجزك بوقته: «${appointment.title}»`));
+      assert.equal(form.end, '20:00', 'the day is not stretched for an appointment it does not schedule');
+    }
+  }
 });
