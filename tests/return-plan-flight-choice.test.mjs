@@ -45,3 +45,16 @@ test('manual details for a selected return segment use its departure airport, no
  const legacy={...item,extracted:{...item.extracted,flightSegments:undefined}};
  assert.equal(returnFlightChoice(trip,{items:[legacy],manualDeparture:{...manual,airport:'RUH'},now}).status,'needs_departure_details');
 });
+
+test('single segment without trusted airport retains the aggregate-origin check',()=>{
+ const incomplete={...item,extracted:{...item.extracted,flightSegments:[{...segment,source:'model',unverifiedFields:['departureAirport']}]}};
+ assert.equal(returnFlightChoice(trip,{items:[incomplete],manualDeparture:{...manual,airport:'RUH'},now}).status,'needs_departure_details');
+ assert.equal(returnFlightChoice(trip,{items:[incomplete],manualDeparture:manual,now}).status,'flight_selected');
+});
+test('trusted departure airport remains usable without a segment ID',()=>{
+ const noId={...item,extracted:{...item.extracted,from:'RUH',flightSegments:[{...segment,id:null}]}};
+ const chosen=returnFlightChoice(trip,{items:[noId],manualDeparture:manual,now});
+ assert.equal(chosen.status,'flight_selected');
+ assert.equal(chosen.flight.segmentId,null);
+ assert.equal(returnFlightChoice(trip,{items:[noId],manualDeparture:{...manual,airport:'RUH'},now}).status,'needs_departure_details');
+});
