@@ -10,6 +10,8 @@ import {confirmedPlacesAccess} from '../server/confirmed-places.mjs';
 import {ingestBookingMail} from '../server/booking-inbox.mjs';
 import {assertSchema} from './contract-response-check.mjs';
 import {previewOwnedReturnPlanWithRoutes} from '../server/return-plan-owner-routing.mjs';
+import {configuredReturnPlanService,createReturnPlanService} from '../server/return-plan-service.mjs';
+import {writeFileSync} from 'node:fs';
 const now=Date.parse('2027-01-04T12:00:00Z'),clock=()=>now,domain='mail.rihla.invalid',key=Buffer.alloc(32,9);
 const trip=id=>({id,revision:1,destination:'Istanbul',routes:[],days:[{id:'d',date:'2027-01-04',zone:'Europe/Istanbul',start:540,end:1200,startPlace:'Hotel',endPlace:'Hotel',mode:'walk',activities:[]},{id:'d2',date:'2027-01-05',zone:'Europe/Istanbul',start:540,end:1200,startPlace:'Hotel',endPlace:'Hotel',mode:'walk',activities:[]}]});
 const flight={'@context':'https://schema.org','@type':'FlightReservation',reservationNumber:'RETURN',reservationStatus:'ReservationConfirmed',reservationFor:{'@type':'Flight',departureAirport:{iataCode:'IST',address:{addressLocality:'Istanbul'}},arrivalAirport:{iataCode:'RUH',address:{addressLocality:'Riyadh'}},departureTime:'2027-01-05T23:00:00+03:00',arrivalTime:'2027-01-05T23:55:00+03:00'}};
@@ -24,9 +26,9 @@ function fixture(t){
  db.exec('BEGIN IMMEDIATE');
  places.replaceApproved(a.get('trip-a'),['d2'],[{dayId:'d2',stopId:'$end',label:'Hotel',placeId:'hotel-a'}]);
  db.exec('COMMIT');
- const receive=(store,scope,id,markup=flight)=>{
+ const receive=(store,scope,id,markup=flight,options={})=>{
   const recipient=store.issueBookingMailAlias(scope,domain).address;
-  ingestBookingMail(db,{recipient,deliveryId:id,channel:'forward',issuerKey:'synthetic-airline',html:'<script type="application/ld+json">'+JSON.stringify(markup)+'</script>'},{domain,key,clock});
+  ingestBookingMail(db,{recipient,deliveryId:id,channel:'forward',issuerKey:'synthetic-airline',html:'<script type="application/ld+json">'+JSON.stringify(markup)+'</script>'},{domain,key,clock,...options});
   return store.listBookingInboxItems().find(item=>item.status==='pending_link'&&item.reportedState==='reported_confirmed');
  };
  const approve=(store,item,tripId)=>store.confirmBookingReview({id:item.id,tripId,baseRevision:1,reviewToken:store.readBookingReview(item.id).reviewToken,confirm:true});
@@ -106,6 +108,40 @@ test('a trip revision change during a provider read rejects the stale estimate',
  await assert.rejects(previewOwnedReturnPlanWithRoutes(a,'trip-a',input,evidence,{route}),{code:'RETURN_REVISION_CONFLICT',status:409});
 });
 
+test('prepare reviewed departure from stored structured ticket without retyping facts or changing booking',t=>{
+ const {a,b,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','structured',flight,{includeFlightSegments:true});
+ approve(a,item,'trip-a');
+ const request={baseRevision:1,bookingItemId:item.id};
+ const airportIdentity={airport:'IST',zone:'Europe/Istanbul',terminal:null,sourceUrl:'https://example.invalid/airports/IST'};
+ const before=a.exportTravelSnapshot();
+ assert.equal(a.previewReturnPlan('trip-a',request,evidence).status,'needs_departure_details');
+ const review=a.prepareReturnDeparture('trip-a',request,airportIdentity);
+ assert.equal(review.reviewRequired,true);
+ assert.equal(review.bookingItemId,item.id);
+ assert.equal(review.departureLocalDate,'2027-01-05');
+ assert.equal(review.departureLocalMinute,1380);
+ assert.equal(review.manualDeparture.departureAt,'2027-01-05T20:00:00.000Z');
+ assert.equal(review.manualDeparture.zone,'Europe/Istanbul');
+ assert.deepEqual(a.exportTravelSnapshot(),before);
+ // Preview alone does not confirm the ticket. Use the existing explicit
+ // manual-departure request only after the traveler accepts the prefill.
+ assert.equal(a.previewReturnPlan('trip-a',request,evidence).status,'needs_departure_details');
+ const accepted={...request,segmentId:review.segmentId,manualDeparture:review.manualDeparture};
+ const result=a.previewReturnPlan('trip-a',accepted,evidence);
+ assertSchema('ReturnPlanPreview',result);
+ assert.equal(result.status,'ready_estimate');
+ assert.equal(result.flight.evidence,'traveler_reported');
+ assert.throws(()=>b.prepareReturnDeparture('trip-a',request,airportIdentity),{status:404});
+ assert.equal(a.prepareReturnDeparture('trip-a2',request,airportIdentity),null);
+ for(const bad of [{...airportIdentity,airport:'SAW'},{...airportIdentity,zone:'Europe/London'},{...airportIdentity,terminal:'T1'},{...airportIdentity,sourceUrl:null}]){
+  assert.equal(a.prepareReturnDeparture('trip-a',request,bad),null);
+ }
+ receive(a,null,'cancel',{...flight,reservationStatus:'ReservationCancelled'});
+ assert.equal(a.prepareReturnDeparture('trip-a',request,airportIdentity),null);
+ assert.equal(a.previewReturnPlan('trip-a',accepted,evidence).status,'needs_departure_details');
+});
+
 test('airport lookup resolves missing destination before route without exposing reservation details',async t=>{
  const {a,receive,approve}=fixture(t);
  const item=receive(a,'trip-a','a');approve(a,item,'trip-a');
@@ -170,4 +206,52 @@ test('arrival query uses access walking and rejects late or incomplete provider 
  assert.equal((await previewOwnedReturnPlanWithRoutes(a,'trip-a',input,evidence,{route:async()=>incomplete})).status,'route_unavailable');
  const late={...routeResult,durationMinutes:90};
  assert.equal((await previewOwnedReturnPlanWithRoutes(a,'trip-a',input,evidence,{route:async()=>late})).status,'route_unavailable');
+});
+
+test('configured service prepares ticket and routes after explicit confirmation',async t=>{
+ const {a,b,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','service',flight,{includeFlightSegments:true});
+ approve(a,item,'trip-a');
+ const dir=mkdtempSync(join(tmpdir(),'rihla-return-config-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const registry=join(dir,'airports.json'),catalog=join(dir,'airports.csv');
+ const airport={airport:'IST',terminal:null,placeId:'airport',zone:'Europe/Istanbul',label:'Synthetic airport',sourceUrl:'https://example.invalid/IST'};
+ writeFileSync(registry,JSON.stringify([airport]));
+ writeFileSync(catalog,'ident,type,name,iata_code,iso_country,municipality,latitude_deg,longitude_deg,scheduled_service\nSYN,large_airport,Synthetic airport,IST,TR,Istanbul,41,28,yes\n');
+ const calls=[],env={GOOGLE_MAPS_API_KEY:'synthetic',RIHLA_AIRPORT_REGISTRY_FILE:registry,RIHLA_AIRPORT_CANDIDATES_FILE:catalog};
+ const fetcher=async url=>{calls.push(url);return new Response(JSON.stringify({id:'airport',types:['airport'],timeZone:{id:'Europe/Istanbul'}}))};
+ const route=async input=>{calls.push(input);return evidence.observations[0].route};
+ const service=configuredReturnPlanService({env,fetcher,route});
+ const input={baseRevision:1,bookingItemId:item.id,mode:'taxi'},before=a.exportTravelSnapshot();
+ assert.equal(calls.length,0);
+ const prepared=await service.prepare(a,'trip-a',input);
+ assert.equal(prepared.preview.status,'needs_departure_details');
+ assert.equal(prepared.departureReview.reviewRequired,true);
+ assert.equal(calls.length,1);
+ const accepted={...input,segmentId:prepared.departureReview.segmentId,manualDeparture:prepared.departureReview.manualDeparture};
+ const result=await service.preview(a,'trip-a',accepted,{defaults:evidence.defaults});
+ assertSchema('ReturnPlanPreview',result);
+ assert.equal(result.status,'ready_estimate');
+ assert.equal(result.leaveAt,'2027-01-05T15:55:00.000Z');
+ assert.deepEqual(calls[2],{originPlaceId:'hotel-a',destinationPlaceId:'airport',mode:'car'});
+ assert.deepEqual(a.exportTravelSnapshot(),before);
+ await assert.rejects(service.prepare(b,'trip-a',input),{status:404});
+ const fallback=configuredReturnPlanService({env:{RIHLA_AIRPORT_CANDIDATES_FILE:catalog},fetcher,route});
+ const unresolved=await fallback.prepare(a,'trip-a',input);
+ assert.equal(unresolved.departureReview,null);
+ assert.equal(unresolved.airportCandidates[0].reviewRequired,true);
+ assert.equal((await fallback.preview(a,'trip-a',accepted,{defaults:evidence.defaults})).status,'needs_destination');
+ receive(a,null,'cancel',{...flight,reservationStatus:'ReservationCancelled'});
+ assert.equal((await service.prepare(a,'trip-a',input)).departureReview,null);
+ assert.equal(calls.length,3);
+});
+test('service discards identity after booking change during lookup',async t=>{
+ const {a,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','service',flight,{includeFlightSegments:true});
+ approve(a,item,'trip-a');
+ const service=createReturnPlanService({lookupAirport:async()=>{
+  receive(a,null,'cancel',{...flight,reservationStatus:'ReservationCancelled'});
+  return [{airport:'IST',terminal:null,zone:'Europe/Istanbul',sourceUrl:'https://example.invalid/IST'}];
+ }});
+ await assert.rejects(service.prepare(a,'trip-a',{baseRevision:1,bookingItemId:item.id}),{code:'RETURN_CONTEXT_STALE',status:409});
 });

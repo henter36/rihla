@@ -4,6 +4,7 @@
 import {createHash} from 'node:crypto';
 import {validateReturnPlanRequest} from './return-plan-request.mjs';
 import {returnPlanPreview} from './return-plan-preview.mjs';
+import {prepareReturnDeparture,returnDepartureLookup} from './return-plan-flight-choice.mjs';
 const fail=(code,status)=>Object.assign(new Error(code),{code,status});
 function trustedEvidence(evidence={}){
  const {resolvedOrigin,resolvedDestination,defaults,observations,carAvailable,carReturnRequired}=evidence;
@@ -25,7 +26,10 @@ export function ownedReturnPlanSnapshot(db,ownerId,tripId,request,evidence,{getR
   const ctx={...trustedEvidence(evidence),items,savedPlaces:places.list(record.trip),homeBase:preferences.getPreferences().homeBase,now};
   const fingerprint=createHash('sha256').update(JSON.stringify([ownerId,record.trip,ctx.items,ctx.savedPlaces,ctx.homeBase])).digest('hex');
   const preview=returnPlanPreview(record.trip,request,ctx);
-  db.exec('COMMIT');return {preview,fingerprint,now};
+  const departureContext={items,bookingItemId:request.bookingItemId,segmentId:request.segmentId,now};
+  const departureLookup=request.manualDeparture===undefined?returnDepartureLookup(record.trip,departureContext):null;
+  const departureReview=departureLookup&&evidence?.airportIdentity?prepareReturnDeparture(record.trip,{...departureContext,airportIdentity:evidence.airportIdentity}):null;
+  db.exec('COMMIT');return {preview,fingerprint,now,departureReview,departureLookup};
  }catch(e){db.exec('ROLLBACK');throw e}
 }
 
