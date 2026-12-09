@@ -61,3 +61,16 @@ test('structured review replay preserves conflicting and unknown observations wi
  assert.throws(()=>parseReview(stored,[{...card,place:'Different'}],input),{code:'INVALID_REVIEW_CHECKPOINT'});
  assert.throws(()=>parseReview(stored,[card],{...input,endDate:'2027-01-04'}),{code:'INVALID_REVIEW_CHECKPOINT'});
 });
+
+test('review and supplement attempt metadata matches each selected model profile',async()=>{
+ for(const [profile,expected] of [['legacy',[[8,12000],[6,10000]]],['expanded_v1',[[12,18000],[10,16000]]]]){
+  const calls=[];
+  const result=await enrichResearch(input,baseline,{...offline,modelBudgetProfile:profile,discoverer:async(b,o)=>{
+   calls.push(o);return o.profile==='review'?report([line('2027-01-02','OPEN 10:00–12:00')]):report(['New Workshop — Studio — 2027-01-01 إلى 2027-01-03؛ 10:00–12:00. زيارة 30 دقيقة.']);
+  }});
+  assert.deepEqual(result.attempts.map(a=>[a.maxToolCalls,a.maxOutputTokens]),expected);
+  assert.deepEqual(calls.map(o=>o.modelBudgetProfile??'legacy'),[profile,profile]);
+  assert.equal(result.budget.maxAdditionalToolCalls,expected[0][0]+expected[1][0]);
+  assert.equal(result.budget.maxAdditionalOutputTokens,expected[0][1]+expected[1][1]);
+ }
+});

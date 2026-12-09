@@ -23,3 +23,10 @@ export function expandedResearchLimits(profile,operation){
  }
  return limits[operation];
 }
+
+// Metadata uses the same ceilings as the actual request. These are not usage.
+export function reviewOperationBudget(profile,operation){
+ const expanded=expandedResearchLimits(profile,operation);
+ const limits=expanded??(operation==='review'?{tools:8,tokens:12000}:{tools:6,tokens:10000});
+ return {maxToolCalls:limits.tools,maxOutputTokens:limits.tokens};
+}
