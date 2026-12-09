@@ -11,12 +11,11 @@ const ex = name => JSON.parse(read(`contracts/examples/current/${name}.json`));
 const model = ex('trip-model');
 
 test('examples generated from the real server match the contract', () => {
-  for (const n of ['edit-remove', 'edit-move', 'edit-conflict']) assertSchema('PrivateEditResult', ex(n));
-  assertSchema('RouteReviewTemplate', ex('edit-route-template'));
-  assertSchema('RouteReviewReady', ex('edit-route-ready'));
-  assertSchema('RouteReviewBlocked', ex('edit-route-blocked'));
-  assertSchema('RouteReviewedSave', ex('edit-route-saved'));
-  assertSchema('PlaceResults', ex('edit-places'));
+  const pairs = [...['edit-remove', 'edit-move', 'edit-conflict'].map(n => ['PrivateEditResult', n]), ['RouteReviewTemplate', 'edit-route-template'], ['RouteReviewReady', 'edit-route-ready'], ['RouteReviewBlocked', 'edit-route-blocked'], ['RouteReviewedSave', 'edit-route-saved'], ['PlaceResults', 'edit-places']];
+  for (const [schema, name] of pairs) assert.doesNotThrow(() => assertSchema(schema, ex(name)), name);
+  // The check bites: an edit result without its status matches no variant.
+  const {status, ...broken} = ex('edit-remove');
+  assert.throws(() => assertSchema('PrivateEditResult', broken), /union mismatch/);
 });
 
 test('impact: remove and move lines use the result model; conflict offers server windows', () => {

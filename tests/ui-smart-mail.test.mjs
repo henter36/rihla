@@ -12,10 +12,12 @@ const ex = n => JSON.parse(read(`contracts/examples/proposed/${n}.json`));
 const NOW = Date.parse('2026-12-06T07:00:00Z');
 
 test('proposed examples match the #184 contract', () => {
-  assertSchema('BookingInbox', ex('booking-inbox'));
-  assertSchema('TripGaps', ex('trip-gaps'));
-  assertSchema('MailConnectionStart', ex('mail-connection-start'));
-  assertSchema('Preferences', ex('preferences'));
+  for (const [schema, name] of [['BookingInbox', 'booking-inbox'], ['TripGaps', 'trip-gaps'], ['MailConnectionStart', 'mail-connection-start'], ['Preferences', 'preferences']]) {
+    assert.doesNotThrow(() => assertSchema(schema, ex(name)), schema);
+  }
+  // The check bites: an inbox without its address is rejected.
+  const {address, ...broken} = ex('booking-inbox');
+  assert.throws(() => assertSchema('BookingInbox', broken), /missing address/);
 });
 
 test('connections: shown only when the server reports them; testing mode explained; read-only wording', () => {

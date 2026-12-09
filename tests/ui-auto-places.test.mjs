@@ -115,3 +115,15 @@ test('#401: the server\'s «matched» proposal is used without a search; «uncer
   assert.match(ap.noteFor(p), /لـ«بازار» أكثر من مكان محتمل؛ اختر المقصود/);
   assert.doesNotMatch(ap.noteFor(p), /لم نجد/, 'an uncertain place is not called «not found»');
 });
+
+test('#441: a search result fills only the stops sent to search, never an uncertain stop sharing its name', async () => {
+  const t = structuredClone(template);
+  t.days[0].stops[1] = {id: 'a1', label: 'بازار', proposedPlace: {placeId: 'baz1', name: 'البازار الكبير', address: 'الفاتح', match: 'uncertain', source: 'provider_candidate'}, alternatives: [{placeId: 'baz2', name: 'بازار التوابل', address: 'أمينونو', match: 'uncertain', source: 'provider_candidate'}]};
+  const s = searching();
+  const p = await ap.prepare({template: t, selection: em.routeSelection(t), chosen: {}}, 'إسطنبول', s.search, null, 'r|إسطنبول');
+  assert.ok(s.queries.includes('بازار — إسطنبول'), 'the day-2 «بازار» is searched');
+  assert.ok(p.route.selection.days[1].stops[1].placeId, 'and filled from the search');
+  assert.ok(!p.route.selection.days[0].stops[1].placeId, 'the uncertain day-1 «بازار» stays open for the traveler');
+  assert.deepEqual(p.ambiguous, ['بازار']);
+  assert.deepEqual(em.routeView(t, p.route.selection, p.route.chosen).days[0].stops[1].options.map(o => o.placeId), ['baz1', 'baz2']);
+});
