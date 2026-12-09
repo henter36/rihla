@@ -1,3 +1,4 @@
+import {candidateBudget} from './research-model-budget.mjs';
 // Validate recovered observations against the locally reconstructed targets
 // before any later external work. No source fetch or model call happens here.
 import {parseReview} from './research-enrich.mjs';
@@ -19,7 +20,7 @@ export function assertRecoveredReview(report,cards,input){
 }
 function attributedCards(saved,hosts){
  const jobs=new Map();
- for(const c of [...saved.result.cards,...(saved.result.supplementalCandidates??[])].slice(0,18)){
+ for(const c of [...saved.result.cards,...(saved.result.supplementalCandidates??[])].slice(0,candidateBudget(saved.modelBudgetProfile).total)){
   for(const url of candidateSourceUrls(c,hosts)){
    if(!jobs.has(url)){jobs.set(url,new Map())}
    jobs.get(url).set(c.id,c);

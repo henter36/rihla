@@ -1,3 +1,4 @@
+import {candidateBudget} from './research-model-budget.mjs';
 import {MAX_SOURCE_REQUESTS} from './research-source-budget.mjs';
 // Field-level observations from already downloaded source excerpts.
 // No network, no LLM, no itinerary mutation, no organizer authority inference.
@@ -116,7 +117,7 @@ function tripDays(input){
 export function attributeSourceFields(saved,inspection){
  const input=saved?.input,result=saved?.result,report=inspection?.result??inspection;
  if(!iso(input?.startDate)||!iso(input?.endDate)||input.startDate>input.endDate||Date.parse(input.endDate)-Date.parse(input.startDate)>=45*86400000||!Array.isArray(result?.cards)||report?.status!=='direct_source_inspection'||!Array.isArray(report.pages))throw Error('INVALID_SAVED_SOURCE_EVIDENCE');
- const cards=[...result.cards,...(result.supplementalCandidates??[])].slice(0,18),days=tripDays(input),rejected=[];
+ const cards=[...result.cards,...(result.supplementalCandidates??[])].slice(0,candidateBudget(saved.modelBudgetProfile).total),days=tripDays(input),rejected=[];
  const activities=cards.map(card=>{
   const allowed=relatedSources(card),fields=[];
   for(const page of report.pages.slice(0,MAX_SOURCE_REQUESTS)){

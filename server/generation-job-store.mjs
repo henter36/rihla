@@ -218,7 +218,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   if(stage?.status!=='completed')return;
   const now=checkedClock(),job=rowFor.get(ownerId,id),ttl=GENERATION_LIMITS.ttlMinutes*60000,expiresAt=job.created_at+ttl;
   if(expiresAt<=now||discoveryFor.get(ownerId,id,now))return;
-  const checkpoint=projectDiscoveryCheckpoint(stage.value,state.input);
+  const checkpoint=projectDiscoveryCheckpoint(stage.value,state.input,{modelBudgetProfile:state.modelBudgetProfile});
   putDiscovery.run(JSON.stringify(checkpoint),expiresAt,ownerId,id,ttl,now);
  }
  function checkpointReviews(id,state){
@@ -232,7 +232,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   const supplement=stages['provider:supplement_discovery'];
   let changed=false;
   if(supplement?.status==='completed'&&!Object.hasOwn(reviews,'provider:supplement_discovery')){
-   reviews['provider:supplement_discovery']=projectDiscoveryCheckpoint(supplement.value,state.input,{allowEmpty:true});
+   reviews['provider:supplement_discovery']=projectDiscoveryCheckpoint(supplement.value,state.input,{allowEmpty:true,modelBudgetProfile:state.modelBudgetProfile});
    changed=true;
   }
   for(const [name,cards] of candidates){
