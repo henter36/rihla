@@ -51,5 +51,6 @@ export function configuredReturnPlanService({env=process.env,fetcher=fetch,route
   const result=await checkPlaceId(placeId,options);
   return result.status==='valid'?{placeId,label:'المكان الذي اخترته'}:null;
  }:undefined;
- return createReturnPlanService({lookupAirport:configuredGoogleAirportLookup(options),airportCatalog:configuredAirportCandidates({env}),lookupSelectedAirport,lookupPlace,lookupHomeBase,defaults:configuredReturnDefaults(env),route,env,fetcher});
+ const routeWithContext=typeof route==='function'?(input,context)=>route(input,{...context,ledger,signal}):undefined;
+ return createReturnPlanService({lookupAirport:configuredGoogleAirportLookup(options),airportCatalog:configuredAirportCandidates({env}),lookupSelectedAirport,lookupPlace,lookupHomeBase,defaults:configuredReturnDefaults(env),route:routeWithContext,env,fetcher});
 }
