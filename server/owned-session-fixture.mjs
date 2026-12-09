@@ -25,6 +25,7 @@ import {bookingAssociationFixturePath,handleBookingAssociationFixture} from './b
 import {createBookingRequestService} from './booking-request-service.mjs';
 import {bookingRequestPath,handleBookingRequestHttp} from './booking-request-http.mjs';
 import {createSyntheticMailIntake} from './booking-mail-intake.mjs';
+import {returnPlanFixturePath,handleReturnPlanFixture} from './return-plan-fixture-http.mjs';
 
 function jsonReply(res,status,body){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
@@ -82,8 +83,9 @@ function fixtureRouteAllowed(req,path,raw,syntheticMaps){
 function validateBookingAssociationPreview(value){
  if(typeof value!=='boolean'){throw new Error('FIXTURE_ASSOCIATION_MODE_INVALID')}
 }
-export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null,generationSchedule=null,generationRecovery=null,syntheticMaps=false,bookingAssociationPreview=false}={}){
+export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null,generationSchedule=null,generationRecovery=null,syntheticMaps=false,bookingAssociationPreview=false,returnPlanPreview=false}={}){
  validateBookingAssociationPreview(bookingAssociationPreview);
+ if(typeof returnPlanPreview!=='boolean')throw new Error('FIXTURE_RETURN_MODE_INVALID');
  const providerConfig=fixtureProviderConfig(syntheticMaps);
  validateFixtureRecovery(generationRecovery,generationSchedule,generationResearcher);
  if(generationSchedule!==null&&generationRecovery===null&&typeof generationResearcher!=='function'){throw new Error('FIXTURE_GENERATION_RESEARCHER_REQUIRED')}
@@ -156,6 +158,10 @@ export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=D
     if(req.method==='GET'&&path==='/me/booking-inbox'){
      if(raw.includes('?')){return reply(res,400,'BOOKING_INBOX_QUERY_INVALID')}
      return account.scope.run(token,()=>handleFixtureBookingInbox(res,account.scope,account.store));
+    }
+    if(returnPlanFixturePath(path)){
+     if(!returnPlanPreview)return reply(res,404,'NOT_FOUND');
+     return account.scope.run(token,()=>handleReturnPlanFixture(req,res,{scope:account.scope,store:account.store,clock:privacyClock}));
     }
     if(bookingAssociationFixturePath(path)){
      if(!bookingAssociationPreview){return reply(res,404,'NOT_FOUND')}

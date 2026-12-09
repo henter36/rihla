@@ -1,0 +1,47 @@
+// Proposed #383 endpoint in the explicit, loopback-only owner fixture.
+// No network adapter, real provider credentials, or public route is enabled.
+import {readOwnerJson,sendOwnerJson as send} from './owner-http-json.mjs';
+import {createReturnPlanService} from './return-plan-service.mjs';
+import {configuredReturnDefaults} from './return-plan-config.mjs';
+const pattern=/^\/trips\/([^/]*)\/return-plan-preview$/;
+const fail=(code,status)=>Object.assign(new Error(code),{code,status});
+export const returnPlanFixturePath=path=>pattern.test(path);
+function tripId(raw){
+ try{return decodeURIComponent(raw)}catch{throw fail('RETURN_INPUT_INVALID',400)}
+}
+function syntheticService(clock,signal){
+ const lookupPlace=async ({placeId})=>{
+  signal.throwIfAborted();
+  return /^fixture-[A-Za-z0-9_-]+$/.test(placeId)?{placeId,label:'مكان اختبار اصطناعي'}:null;
+ };
+ const route=async ()=>{
+  signal.throwIfAborted();
+  return {status:'provider_response',source:'Synthetic fixture',retrievedAt:new Date(clock()).toISOString(),durationMinutes:15,distanceMeters:1000};
+ };
+ return createReturnPlanService({lookupPlace,route,defaults:configuredReturnDefaults({})});
+}
+async function execute(req,{scope,store,clock,signal}){
+ if(req.url.includes('?'))throw fail('RETURN_INPUT_INVALID',400);
+ const match=pattern.exec(req.url);
+ if(!match||req.method!=='POST')throw fail('NOT_FOUND',404);
+ const id=tripId(match[1]);
+ const input=await readOwnerJson(req,{tooLarge:'RETURN_INPUT_TOO_LARGE',invalid:'RETURN_INPUT_INVALID'});
+ scope.assertLive();
+ signal.throwIfAborted();
+ return syntheticService(clock,signal).evaluate(scope.guardStore(store),id,input);
+}
+export async function handleReturnPlanFixture(req,res,{scope,store,clock}){
+ const controller=new AbortController();
+ const onClose=()=>controller.abort();
+ res.once('close',onClose);
+ try{
+  const result=await execute(req,{scope,store,clock,signal:controller.signal});
+  scope.assertLive();
+  send(res,200,result);
+ }catch(e){
+  if(!scope.authorized())return send(res,401,{error:'SESSION_NOT_LIVE'});
+  const status=[400,404,409,413].includes(e?.status)?e.status:503;
+  const code=typeof e?.code==='string'&&/^(?:RETURN_[A-Z_]+|NOT_FOUND)$/.test(e.code)?e.code:'RETURN_UNAVAILABLE';
+  send(res,status,{error:code});
+ }finally{res.off('close',onClose)}
+}
