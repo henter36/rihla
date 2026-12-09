@@ -19,7 +19,7 @@ function ready(snapshot,request,evidence){
  if(p.status!=='route_unavailable'||!origin||!p.destination?.placeId)return null;
  const reserves=returnBuffers({flight:p.flight,requestedAirportArrivalAt:request.requestedAirportArrivalAt,routeBufferMinutes:request.routeBufferMinutes,carReturnBufferMinutes:request.carReturnBufferMinutes,defaults:evidence.defaults,carReturnRequired:evidence.carReturnRequired===true&&evidence.carAvailable===true&&(!request.mode||request.mode==='car')});
  if(!reserves)return null;
- return {origin,destination:p.destination,airportArrivalAt:reserves.airportArrivalAt};
+ return {origin,destination:p.destination,airportArrivalAt:reserves.airportArrivalAt,routeBufferMinutes:reserves.routeBufferMinutes};
 }
 function routeEvidence(evidence){
  const {resolvedOrigin,resolvedDestination,defaults,carAvailable,carReturnRequired}=evidence;
@@ -45,6 +45,14 @@ function transitDeparture(input,initial,endpoints){
  if(typeof value!=='string'||Date.parse(value)>=Date.parse(endpoints.airportArrivalAt))return undefined;
  return value;
 }
+// Query an arrival-based route with the reserve subtracted. Do not
+// silently override an explicit, even invalid, traveler departure.
+function transitArrival(input,initial,endpoints){
+ if(!initial.preview.flight||input.requestedLeaveAt!==undefined)return undefined;
+ const at=Date.parse(endpoints.airportArrivalAt)-endpoints.routeBufferMinutes*60000;
+ if(!Number.isFinite(at)||at<=initial.now)return undefined;
+ return new Date(at).toISOString();
+}
 export async function previewOwnedReturnPlanWithRoutes(store,tripId,request,evidence={},dependencies={}){
  // Copy request-local values once; never read caller-mutated coordinates or
  // accept a route observation supplied by the caller as a provider result.
@@ -53,7 +61,7 @@ export async function previewOwnedReturnPlanWithRoutes(store,tripId,request,evid
  const initial=await airportContext(store,tripId,input,context,snapshot,dependencies);
  const endpoints=ready(initial,input,context);
  if(!endpoints||typeof dependencies.route!=='function')return initial.preview;
- const observations=await readReturnRouteObservations({...endpoints,mode:input.mode,carAvailable:context.carAvailable,transitDepartureAt:transitDeparture(input,initial,endpoints),now:initial.now},dependencies);
+ const observations=await readReturnRouteObservations({...endpoints,mode:input.mode,carAvailable:context.carAvailable,transitDepartureAt:transitDeparture(input,initial,endpoints),transitArrivalAt:transitArrival(input,initial,endpoints),now:initial.now},dependencies);
  const latest=currentSnapshot(store,tripId,input,{...context,observations},initial.fingerprint);
  return latest.preview;
 }

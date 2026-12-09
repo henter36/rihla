@@ -10,7 +10,7 @@ test('airport lookup receives only the code and terminal, and requires an exact 
  assert.deepEqual(result,{airport:'IST',zone:'Europe/Istanbul',terminal:null,placeId:'airport',label:'Synthetic airport'});
 });
 test('reject incomplete evidence, wrong terminal, zone, source and ambiguous place IDs',async()=>{
- for(const rows of [[],[null,undefined],[{...row,zone:'Asia/Riyadh'}],[{...row,terminal:'T1'}],[{...row,sourceUrl:'ftp://example.invalid'}],[{...row,sourceUrl:null}],[{...row,placeId:null}],[row,{...row,placeId:'different'}]]){
+ for(const rows of [[],[null,undefined],[{...row,zone:'Asia/Riyadh'}],[{...row,terminal:'T1'}],[{...row,sourceUrl:'file:///synthetic'}],[{...row,sourceUrl:null}],[{...row,placeId:null}],[row,{...row,placeId:'different'}]]){
   assert.equal(await resolveReturnAirport(flight,{lookupAirport:async()=>rows}),null);
  }
  const terminal={...flight,terminal:'T1'};

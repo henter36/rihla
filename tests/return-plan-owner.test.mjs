@@ -150,7 +150,24 @@ test('flight transit reads an explicit departure and rejects arrival beyond the 
  const late=await previewOwnedReturnPlanWithRoutes(a,'trip-a',input,evidence,{route:async()=>transitRoute('2027-01-05T17:10:00Z')});
  assert.equal(late.status,'route_unavailable');
  const absent={...input};delete absent.requestedLeaveAt;
- assert.equal((await previewOwnedReturnPlanWithRoutes(a,'trip-a',absent,evidence,{route})).status,'route_unavailable');
+ const automatic=await previewOwnedReturnPlanWithRoutes(a,'trip-a',absent,evidence,{route});
+ assert.equal(automatic.status,'ready_estimate');
+ assert.equal(automatic.leaveAt,'2027-01-05T15:40:00.000Z');
+ assert.deepEqual(calls[1],{originPlaceId:'hotel-a',destinationPlaceId:'airport',mode:'transit',arrivalTime:'2027-01-05T16:45:00.000Z'});
  assert.equal((await previewOwnedReturnPlanWithRoutes(a,'trip-a',{...input,requestedLeaveAt:'2027-01-05T17:00:00Z'},evidence,{route})).status,'route_unavailable');
- assert.equal(calls.length,1);
+ assert.equal(calls.length,2);
+});
+
+test('arrival query uses access walking and rejects late or incomplete provider evidence',async t=>{
+ const {a,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','a');approve(a,item,'trip-a');
+ const input={baseRevision:1,mode:'transit',bookingItemId:item.id,manualDeparture:{airport:'IST',departureAt:'2027-01-05T20:00:00Z',zone:'Europe/Istanbul'}};
+ const routeResult={...evidence.observations[0].route,durationMinutes:50,legs:[{steps:[{travelMode:'WALK',staticDuration:'600s',distanceMeters:500},{travelMode:'TRANSIT',transitDetails:{stopDetails:{departureStop:{name:'A'},arrivalStop:{name:'B'},departureTime:'2027-01-05T15:55:00Z',arrivalTime:'2027-01-05T16:30:00Z'}}}]}]};
+ const result=await previewOwnedReturnPlanWithRoutes(a,'trip-a',input,evidence,{route:async()=>routeResult});
+ assertSchema('ReturnPlanPreview',result);
+ assert.equal(result.leaveAt,'2027-01-05T15:45:00.000Z');
+ const incomplete={...routeResult,legs:[]};
+ assert.equal((await previewOwnedReturnPlanWithRoutes(a,'trip-a',input,evidence,{route:async()=>incomplete})).status,'route_unavailable');
+ const late={...routeResult,durationMinutes:90};
+ assert.equal((await previewOwnedReturnPlanWithRoutes(a,'trip-a',input,evidence,{route:async()=>late})).status,'route_unavailable');
 });
