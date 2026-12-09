@@ -127,25 +127,43 @@ test('device fixture enables real server preparation without caller injection or
   const review=await req(path+'/route-review',selection);
   assert.equal(review.canApprove,true);
   assert.equal((await req('/trips')).length,1);
+  const beforeApproval=Date.now();
   const saved=await req(path+'/approve',{reviewId:review.reviewId,acceptTentativeActivities:true});
+  const afterApproval=Date.now();
   assert.equal(saved.bookingExecuted,false);
   const tripPath='/trips/'+saved.trip.id;
   const model=await req(tripPath+'/model');
   assert.equal(model.revision,saved.trip.revision);
   const expected=new Map(selection.days.flatMap(day=>day.stops.map(stop=>[JSON.stringify([day.dayId,stop.id]),stop.placeId])));
-  const observed=new Set();
+  const observed=new Map();
+  // Ensure a timestamp regenerated during the later reads falls outside the approval interval.
+  await new Promise(resolve=>setTimeout(resolve,20));
   for(const day of selection.days){
    const proposal=await req(tripPath+'/proposals',{kind:'delay',day:day.dayId,minutes:0});
-   const later=await req(tripPath+'/proposals/'+proposal.id+'/route-review');
+   const routePath=tripPath+'/proposals/'+proposal.id+'/route-review';
+   const later=await req(routePath);
+   assert.deepEqual(await req(routePath),later);
    for(const row of later.days)for(const stop of row.stops){
     const key=JSON.stringify([row.dayId,stop.id]);
+    assert.ok(expected.has(key),key);
     assert.equal(stop.savedPlaceId,expected.get(key),stop.label);
-    assert.ok(stop.savedAt);
-    observed.add(key);
+    const savedAt=Date.parse(stop.savedAt);
+    assert.ok(savedAt>=beforeApproval&&savedAt<=afterApproval,stop.savedAt);
+    if(observed.has(key))assert.equal(stop.savedAt,observed.get(key));
+    observed.set(key,stop.savedAt);
    }
   }
-  assert.equal(observed.size,expected.size);
-  assert.ok(model.days.flatMap(day=>day.items).filter(item=>item.kind==='activity'||item.kind==='booking').every(item=>item.placeId));
+  assert.deepEqual([...observed.keys()].sort(),[...expected.keys()].sort());
+  for(const day of model.days){
+   const items=day.items.filter(item=>item.kind==='activity'||item.kind==='booking');
+   const stops=selection.days.find(row=>row.dayId===day.id).stops.filter(stop=>stop.id!=='$start'&&stop.id!=='$end');
+   assert.deepEqual(items.map(item=>item.id).sort(),stops.map(stop=>stop.id).sort());
+   for(const item of items){
+    const key=JSON.stringify([day.id,item.id]);
+    assert.ok(expected.has(key),key);
+    assert.equal(item.placeId,expected.get(key),item.id);
+   }
+  }
   assert.equal((await req('/trips')).length,2);
  }finally{await new Promise(resolve=>f.server.close(resolve))}
 });
