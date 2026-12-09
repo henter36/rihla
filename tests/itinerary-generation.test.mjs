@@ -444,3 +444,30 @@ test('#401 internal output opt-out omits prepared place fields without changing 
   assert.ok(g.template(requestId).days.flatMap(d=>d.stops).every(s=>s.originalPlace===undefined));
  }finally{store.close()}
 });
+
+test('expanded coordinator accepts 28 records using trusted configuration and restores without research',async()=>{
+ const store=openOwnedStore(':memory:',{ownerId:'owner_A',clock});let calls=0;
+ const activities=Array.from({length:28},(_,i)=>({...card('expanded-'+i,dates[i%3]),status:'pending',issues:['DATE_SPECIFIC_WINDOW_REQUIRED']}));
+ try{
+  const g=createItineraryGeneration({store,clock,durableDrafts:true,modelBudgetProfile:'expanded_v1',researcher:async()=>{calls++;return {activities,preview:{trip:{days:[]}}}}});
+  const draft=await g.generate(raw);
+  assert.equal(draft.withheld.length,28);
+  assert.equal(draft.researchBudget.providerRequests,5);
+  assert.equal(draft.trip.days[0].activities.find(a=>a.fixed).start,840);
+  const restored=createItineraryGeneration({store,clock,durableDrafts:true,researcher:async()=>{throw new Error('unexpected research')}});
+  const read=restored.read(requestId);
+  assert.equal(read.withheld.length,28);
+  assert.deepEqual(read.researchBudget,draft.researchBudget);
+  assert.equal(calls,1);
+  assert.equal(store.list().length,0);
+ }finally{store.close()}
+});
+test('legacy coordinator cannot be expanded by a research result field',async()=>{
+ const store=openStore(':memory:');
+ const activities=Array.from({length:28},(_,i)=>card('expanded-'+i,dates[i%3]));
+ try{
+  const g=createItineraryGeneration({store,clock,researcher:async()=>({activities,modelBudgetProfile:'expanded_v1'})});
+  await assert.rejects(g.generate(raw),{code:'GENERATION_EVIDENCE_INVALID'});
+  assert.equal(store.list().length,0);
+ }finally{store.close()}
+});
