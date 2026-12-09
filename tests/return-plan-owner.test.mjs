@@ -12,6 +12,7 @@ import {assertSchema} from './contract-response-check.mjs';
 import {previewOwnedReturnPlanWithRoutes} from '../server/return-plan-owner-routing.mjs';
 import {configuredReturnPlanService,createReturnPlanService} from '../server/return-plan-service.mjs';
 import {writeFileSync} from 'node:fs';
+import {computeRoute} from '../server/providers.mjs';
 const now=Date.parse('2027-01-04T12:00:00Z'),clock=()=>now,domain='mail.rihla.invalid',key=Buffer.alloc(32,9);
 const trip=id=>({id,revision:1,destination:'Istanbul',routes:[],days:[{id:'d',date:'2027-01-04',zone:'Europe/Istanbul',start:540,end:1200,startPlace:'Hotel',endPlace:'Hotel',mode:'walk',activities:[]},{id:'d2',date:'2027-01-05',zone:'Europe/Istanbul',start:540,end:1200,startPlace:'Hotel',endPlace:'Hotel',mode:'walk',activities:[]}]});
 const flight={'@context':'https://schema.org','@type':'FlightReservation',reservationNumber:'RETURN',reservationStatus:'ReservationConfirmed',reservationFor:{'@type':'Flight',departureAirport:{iataCode:'IST',address:{addressLocality:'Istanbul'}},arrivalAirport:{iataCode:'RUH',address:{addressLocality:'Riyadh'}},departureTime:'2027-01-05T23:00:00+03:00',arrivalTime:'2027-01-05T23:55:00+03:00'}};
@@ -352,4 +353,33 @@ test('home lookup uses owner preference and rejects another country',async t=>{
  assert.deepEqual(calls,[{city:'Riyadh',country:'Saudi Arabia'}]);
  const wrong=createReturnPlanService({defaults:evidence.defaults,lookupHomeBase:async()=>({city:'Riyadh',country:'Other',placeId:'wrong',label:'Wrong'}),route});
  assert.equal((await wrong.evaluate(a,'trip-a',input)).status,'needs_destination');
+});
+
+test('configured return route receives the shared ledger and abort signal',async t=>{
+ const {a}=fixture(t);
+ const controller=new AbortController(),ledger={},calls=[];
+ const service=configuredReturnPlanService({env:{},ledger,signal:controller.signal,route:async (input,context)=>{
+  calls.push({input,context});return evidence.observations[0].route;
+ }});
+ const result=await service.evaluate(a,'trip-a',{baseRevision:1,returnKind:'ground',destination:{kind:'selected_place',placeId:'home'},mode:'taxi'},{resolvedDestination:{placeId:'home',label:'Home'}});
+ assert.equal(result.status,'ready_estimate');
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].context.ledger,ledger);
+ assert.equal(calls[0].context.signal,controller.signal);
+});
+
+test('route provider charges the injected ledger and does not dispatch an aborted request',async ()=>{
+ const events=[],controller=new AbortController();
+ const ledger={reserve(provider,operation){events.push([provider,operation]);return {attemptId:'synthetic'}},finish(id,status){events.push([id,status])}};
+ let calls=0;
+ const fetcher=async ()=>{calls++;return new Response(JSON.stringify({routes:[{duration:'60s',distanceMeters:100}]}))};
+ const input={originPlaceId:'hotel-a',destinationPlaceId:'home',mode:'car'};
+ const options={env:{GOOGLE_MAPS_API_KEY:'synthetic',RIHLA_ROUTES_DAILY_LIMIT:'10'},fetcher,ledger,signal:controller.signal};
+ const result=await computeRoute(input,options);
+ assert.equal(result.status,'provider_response');
+ assert.deepEqual(events,[['routes','compute_route'],['synthetic','response']]);
+ controller.abort();
+ await assert.rejects(computeRoute(input,options),{name:'AbortError'});
+ assert.equal(calls,1);
+ assert.equal(events.length,2);
 });
