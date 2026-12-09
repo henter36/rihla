@@ -50,6 +50,7 @@ function manualChoice(m,selected,now){
  if(!airport(m?.airport)||ms===null||ms<=now||!local)return null;
  const known=selected?.flight;
  if(known?.airport&&known.airport!==m.airport||known?.departureAt&&instant(known.departureAt)!==ms||known?.zone&&known.zone!==m.zone)return null;
+ if(known?.terminal&&m.terminal!=null&&known.terminal!==m.terminal)return null;
  // Aggregate origin is not the return segment's airport. Fall back only
  // when no trusted segment airport is known and the booking is not multi-leg.
  if(selected&&!known?.airport&&(selected.item.extracted.flightSegments?.length??0)<=1&&airport(selected.item.extracted.from)&&selected.item.extracted.from!==m.airport)return null;

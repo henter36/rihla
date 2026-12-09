@@ -24,16 +24,24 @@ function manual(x){
   typeof x.airport==='string'&&/^[A-Z]{3}$/.test(x.airport)&&timestamp(x.departureAt)&&text(x.zone,120)&&
   optional(x,'terminal',nullable(v=>text(v,80)))&&optional(x,'bookingItemId',nullable(id));
 }
+function selectedAirport(x){
+ return shape(x,['kind','placeId','airport','terminal','confirm'])&&x.kind==='selected_airport'&&id(x.placeId)&&/^[A-Z]{3}$/.test(x.airport)&&typeof x.airport==='string'&&nullable(v=>text(v,80))(x.terminal)&&x.confirm===true;
+}
+function groundOnly(input){
+ if(input.returnKind!=='ground')return true;
+ return !['bookingItemId','segmentId','manualDeparture','requestedAirportArrivalAt'].some(k=>Object.hasOwn(input,k))&&input.destination?.kind!=='selected_airport';
+}
 const checks={
  bookingItemId:id,segmentId:id,manualDeparture:manual,origin,
- destination:x=>placeChoice(x,'home_base'),
+ destination:x=>placeChoice(x,'home_base')||selectedAirport(x),
+ returnKind:x=>['auto','ground'].includes(x),
  mode:x=>['car','taxi','walk','transit'].includes(x),
  requestedAirportArrivalAt:timestamp,requestedLeaveAt:timestamp,
  routeBufferMinutes:integer,carReturnBufferMinutes:integer
 };
 export function validateReturnPlanRequest(input){
  if(!shape(input,['baseRevision'],Object.keys(checks))||!integer(input.baseRevision)||input.baseRevision===0||
-  !Object.entries(checks).every(([key,check])=>optional(input,key,check))){
+  !Object.entries(checks).every(([key,check])=>optional(input,key,check))||!groundOnly(input)){
   throw Object.assign(new Error('RETURN_INPUT_INVALID'),{code:'RETURN_INPUT_INVALID',status:400});
  }
  return input;

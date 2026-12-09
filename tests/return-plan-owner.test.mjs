@@ -255,3 +255,72 @@ test('service discards identity after booking change during lookup',async t=>{
  }});
  await assert.rejects(service.prepare(a,'trip-a',{baseRevision:1,bookingItemId:item.id}),{code:'RETURN_CONTEXT_STALE',status:409});
 });
+
+test('explicit ground preview keeps linked flight unchanged and rejects conflicting flight fields',async t=>{
+ const {a,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','ground',flight,{includeFlightSegments:true});
+ approve(a,item,'trip-a');
+ const before=a.exportTravelSnapshot(),calls=[];
+ const service=createReturnPlanService({lookupAirport:async()=>{throw new Error('ground must not query airport')},route:async input=>{calls.push(input);return evidence.observations[0].route}});
+ const input={baseRevision:1,returnKind:'ground',mode:'taxi',destination:{kind:'selected_place',placeId:'home'}};
+ const prepared=await service.prepare(a,'trip-a',input);
+ assert.equal(prepared.preview.flight,null);
+ assert.equal(prepared.departureReview,null);
+ assert.deepEqual(prepared.airportCandidates,[]);
+ const result=await service.preview(a,'trip-a',input,{defaults:evidence.defaults,resolvedDestination:{placeId:'home',label:'Home'}});
+ assert.equal(result.status,'ready_estimate');
+ assert.equal(result.flight,null);
+ assert.equal(result.recommendedAirportArrivalAt,null);
+ assert.equal(calls.length,1);
+ assert.deepEqual(a.exportTravelSnapshot(),before);
+ await assert.rejects(service.prepare(a,'trip-a',{...input,bookingItemId:item.id}),{code:'RETURN_INPUT_INVALID',status:400});
+});
+test('explicit airport selection routes only after checking place and ticket compatibility',async t=>{
+ const {a,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','manual-airport');approve(a,item,'trip-a');
+ const calls=[],lookups=[];
+ const service=createReturnPlanService({lookupSelectedAirport:async input=>{lookups.push(input);return {placeId:input.placeId,zone:'Europe/Istanbul',types:['airport'],label:'Selected airport'}},route:async input=>{calls.push(input);return evidence.observations[0].route}});
+ const request={baseRevision:1,mode:'taxi',bookingItemId:item.id,manualDeparture:{airport:'IST',departureAt:'2027-01-05T20:00:00Z',zone:'Europe/Istanbul'},destination:{kind:'selected_airport',placeId:'selected-airport',airport:'IST',terminal:null,confirm:true}};
+ const result=await service.preview(a,'trip-a',request,{defaults:evidence.defaults});
+ assert.equal(result.status,'ready_estimate');
+ assert.equal(result.destination.placeId,'selected-airport');
+ assert.deepEqual(lookups,[{placeId:'selected-airport'}]);
+ assert.equal(calls.length,1);
+ const wrong={...request,destination:{...request.destination,airport:'SAW'}};
+ assert.equal((await service.preview(a,'trip-a',wrong,{defaults:evidence.defaults})).status,'needs_destination');
+ assert.equal(lookups.length,1);
+ assert.equal(calls.length,1);
+ const wrongZone=createReturnPlanService({lookupSelectedAirport:async()=>({placeId:'selected-airport',zone:'Asia/Riyadh',types:['airport'],label:'Wrong zone'}),route:async()=>{throw new Error('must not route')}});
+ assert.equal((await wrongZone.preview(a,'trip-a',request,{defaults:evidence.defaults})).status,'needs_destination');
+ await assert.rejects(service.preview(a,'trip-a',{...request,destination:{...request.destination,confirm:false}},{defaults:evidence.defaults}),{code:'RETURN_INPUT_INVALID',status:400});
+});
+
+test('unified return response matches approved contract and configured explicit airport adapter is opt-in',async t=>{
+ const {a,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','unified',flight,{includeFlightSegments:true});
+ approve(a,item,'trip-a');
+ const calls=[],fetcher=async (url,options)=>{
+  calls.push({url,mask:options.headers['X-Goog-FieldMask']});
+  return new Response(JSON.stringify({id:'chosen',types:['airport'],timeZone:{id:'Europe/Istanbul'},displayName:{text:'Chosen airport'}}));
+ };
+ const route=async()=>evidence.observations[0].route;
+ const env={GOOGLE_MAPS_API_KEY:'synthetic'};
+ const request={baseRevision:1,mode:'taxi',bookingItemId:item.id,manualDeparture:{airport:'IST',departureAt:'2027-01-05T20:00:00Z',zone:'Europe/Istanbul'},destination:{kind:'selected_airport',placeId:'chosen',airport:'IST',terminal:null,confirm:true}};
+ const disabled=configuredReturnPlanService({env,fetcher,route});
+ const no=await disabled.evaluate(a,'trip-a',request,{defaults:evidence.defaults});
+ assertSchema('ReturnPlanPreview',no);
+ assert.equal(no.status,'needs_destination');
+ assert.equal(calls.length,0);
+ const service=configuredReturnPlanService({env,fetcher,route,allowSelectedAirportLookup:true});
+ const ready=await service.evaluate(a,'trip-a',request,{defaults:evidence.defaults});
+ assertSchema('ReturnPlanPreview',ready);
+ assert.equal(ready.status,'ready_estimate');
+ assert.equal(ready.destination.placeId,'chosen');
+ assert.equal(ready.departureReview,null);
+ assert.deepEqual(ready.airportCandidates,[]);
+ assert.equal(calls.length,1);
+ const incomplete=await service.evaluate(a,'trip-a',{baseRevision:1,bookingItemId:item.id},{defaults:evidence.defaults});
+ assertSchema('ReturnPlanPreview',incomplete);
+ assert.equal(incomplete.status,'needs_departure_details');
+ assert.equal(calls.length,1);
+});

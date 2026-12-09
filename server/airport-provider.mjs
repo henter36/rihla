@@ -33,11 +33,11 @@ function index(rows){
  }
  return map;
 }
-async function fetchDetails(row,{env,fetcher,signal,ledger,clock}){
+async function fetchDetails(row,{env,fetcher,signal,ledger,clock},mask='id,types,timeZone'){
  signal?.throwIfAborted();
  if(!env.GOOGLE_MAPS_API_KEY)throw new ProviderError('NOT_CONFIGURED','Google Maps غير مفعّل');
  const url='https://places.googleapis.com/v1/places/'+encodeURIComponent(row.placeId);
- const headers={'X-Goog-Api-Key':env.GOOGLE_MAPS_API_KEY,'X-Goog-FieldMask':'id,types,timeZone'};
+ const headers={'X-Goog-Api-Key':env.GOOGLE_MAPS_API_KEY,'X-Goog-FieldMask':mask};
  return meterProviderCall('places','airport_identity',{env,fetcher,ledger,clock,descriptor:JSON.stringify([url,headers])},async()=>{
   const timeout=AbortSignal.timeout(10000);
   const response=await fetcher(url,{method:'GET',headers,redirect:'error',signal:signal?AbortSignal.any([signal,timeout]):timeout});
@@ -51,7 +51,7 @@ export function createGoogleAirportLookup(rows,{env=process.env,fetcher=fetch,si
   const row=map.get(key(code,terminal));
   if(!row)return [];
   let body;
-  try{body=await fetchDetails(row,{env,fetcher,signal,ledger,clock})}catch{return []}
+  try{body=await fetchDetails(row,{env,fetcher,signal,ledger,clock},'id,types,timeZone')}catch{return []}
   // No code or terminal is inferred from the Google name. The mapping
   // must be independently checked by the operator. Do not use a moved
   // or different Place ID, or treat another kind of venue as an airport.
@@ -70,4 +70,16 @@ export function configuredGoogleAirportLookup({env=process.env,...options}={}){
  let rows;
  try{rows=JSON.parse(readFileSync(path,'utf8'))}catch{throw new Error('AIRPORT_REGISTRY_FILE_INVALID')}
  return createGoogleAirportLookup(rows,{...options,env});
+}
+
+// Explicitly injected adapter for a place the traveler selected. Google
+// confirms the place and zone, not the ticket's IATA code or terminal.
+export function createGoogleSelectedAirportLookup({env=process.env,fetcher=fetch,signal,ledger,clock=Date.now}={}){
+ return async ({placeId}={})=>{
+  if(!id(placeId))return null;
+  let body;
+  try{body=await fetchDetails({placeId},{env,fetcher,signal,ledger,clock},'id,types,timeZone,displayName')}catch{return null}
+  if(body?.id!==placeId||!Array.isArray(body?.types)||!body.types.includes('airport')||!zone(body.timeZone?.id)||!label(body.displayName?.text,300))return null;
+  return {placeId,types:body.types,zone:body.timeZone.id,label:body.displayName.text};
+ };
 }

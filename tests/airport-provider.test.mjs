@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createGoogleAirportLookup,configuredGoogleAirportLookup} from '../server/airport-provider.mjs';
+import {createGoogleAirportLookup,configuredGoogleAirportLookup,createGoogleSelectedAirportLookup} from '../server/airport-provider.mjs';
 const row={airport:'IST',terminal:null,placeId:'synthetic-airport',zone:'Europe/Istanbul',label:'Synthetic airport',sourceUrl:'https://example.invalid/airport'};
 const details={id:row.placeId,types:['airport'],timeZone:{id:row.zone}};
 const response=body=>new Response(JSON.stringify(body),{headers:{'Content-Type':'application/json'}});
@@ -60,4 +60,17 @@ test('deployment loads an operator registry once, without calls or default activ
  const reloaded=configuredGoogleAirportLookup({env:{RIHLA_AIRPORT_REGISTRY_FILE:path,GOOGLE_MAPS_API_KEY:'synthetic'},fetcher});
  assert.deepEqual(await reloaded({airport:'IST'}),[]);
  assert.equal(calls,1);
+});
+
+test('selected airport details are verified without claiming IATA or terminal identity',async()=>{
+ const calls=[],body={...details,displayName:{text:'Synthetic airport'}};
+ const lookup=createGoogleSelectedAirportLookup({env:{GOOGLE_MAPS_API_KEY:'synthetic'},fetcher:async (url,options)=>{calls.push({url,mask:options.headers['X-Goog-FieldMask']});return response(body)}});
+ assert.deepEqual(await lookup({placeId:row.placeId}),{placeId:row.placeId,types:['airport'],zone:row.zone,label:'Synthetic airport'});
+ assert.equal(calls[0].mask,'id,types,timeZone,displayName');
+ assert.equal(await lookup({placeId:'../../wrong'}),null);
+ assert.equal(calls.length,1);
+ for(const bad of [{...body,id:'different'},{...body,types:['restaurant']},{...body,timeZone:{id:'Invalid/Zone'}},{...body,displayName:null}]){
+  const rejected=createGoogleSelectedAirportLookup({env:{GOOGLE_MAPS_API_KEY:'synthetic'},fetcher:async()=>response(bad)});
+  assert.equal(await rejected({placeId:row.placeId}),null);
+ }
 });
