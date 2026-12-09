@@ -6,6 +6,9 @@ import {createServer} from '../server/index.mjs';
 import {openStore} from '../server/store.mjs';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {makeTripRecord} from '../server/trip-model.mjs';
+import {createFixtureServer} from '../server/device-fixture.mjs';
+import em from '../mobile/ui/edit-model.cjs';
+import ap from '../mobile/ui/auto-places.cjs';
 const clock=()=>Date.parse('2027-01-01T00:00:00Z');
 const dates=Array.from({length:14},(_,i)=>new Date(Date.UTC(2027,0,2+i)).toISOString().slice(0,10));
 const cards=dates.map((date,i)=>({id:'venue-'+i,name:'Park '+i,place:'Venue '+i,status:'tentative_review_window',planningVisitMinutes:30,planningWindows:{[date]:{start:'10:00',end:'14:00'}},sourceReview:{eligibleDates:[date],excludedDates:[],conflicts:[]},issues:[],fields:[]}));
@@ -119,4 +122,61 @@ test('expanded HTTP generation saves 84 choices and a partial edit retains the o
   assert.equal(model.days.flatMap(d=>d.items).filter(item=>item.kind==='transition').length,84);
   assert.equal(store.get(id).revision,saved.trip.revision+1);
  }finally{await new Promise(resolve=>server.close(resolve));store.close()}
+});
+
+test('14-day device fixture prepares stations, saves lodging and reuses choices for one edited day',async()=>{
+ const f=createFixtureServer();f.server.listen(0,'127.0.0.1');await once(f.server,'listening');
+ try{
+  const base='http://127.0.0.1:'+f.server.address().port,headers={Authorization:'Bearer '+f.token,'Content-Type':'application/json'};
+  async function req(path,data){
+   const res=await fetch(base+path,{headers,...(data===undefined?{}:{method:'POST',body:JSON.stringify(data)})});
+   const value=await res.json();assert.ok(res.ok,JSON.stringify(value).slice(0,500));return value;
+  }
+  const days=Array.from({length:14},(_,i)=>new Date(Date.now()+(i+3)*86400000).toISOString().slice(0,10));
+  const {requestId}=await req('/itineraries/request-id'),path='/itineraries/'+requestId;
+  const raw={requestId,destination:'اختبار رحلة طويلة',startDate:days[0],endDate:days.at(-1),planning:{basePlace:'fixture-base',zone:'Europe/Madrid',mode:'walk',start:540,end:1200},fixedAppointments:[{date:days.at(-1),title:'موعد ثابت أخير',place:'fixture-fixed',start:840,duration:30}],consent:true};
+  const draft=await req('/itineraries/generate',raw);
+  assert.equal(draft.coverage.daysWithActivities,14);
+  assert.equal(draft.coverage.scheduledActivities,15);
+  assert.equal(draft.model.lodgingPlan.status,'user_planned');
+  assert.equal(draft.model.lodgingPlan.stays[0].checkOutDate,days.at(-1));
+  const template=await req(path+'/route-review');
+  const prepared=await ap.prepare({template,selection:em.routeSelection(template),chosen:{}},raw.destination,async()=>{throw new Error('unexpected mobile fallback for prepared fixture places')});
+  const selection=prepared.route.selection;
+  for(const [di,day] of selection.days.entries())for(const [si,stop] of day.stops.entries()){
+   if(stop.confirmed)continue;
+   const candidate=ap.serverOptions(template.days[di].stops[si])[0];
+   assert.ok(candidate,stop.label);stop.placeId=candidate.placeId;stop.confirmed=true;
+  }
+  assert.equal(selection.days.length,14);
+  assert.equal(selection.days.flatMap(d=>d.stops).length,43);
+  const review=await req(path+'/route-review',selection);
+  assert.equal(review.canApprove,true);
+  assert.equal(review.legs.length,29);
+  assert.equal((await req('/trips')).length,1);
+  const saved=await req(path+'/approve',{reviewId:review.reviewId,acceptTentativeActivities:true});
+  assert.equal(saved.bookingExecuted,false);assert.equal(saved.availabilityConfirmed,false);
+  assert.deepEqual(saved.trip.lodgingPlan,draft.trip.lodgingPlan);
+  assert.equal(saved.trip.days.at(-1).activities.find(a=>a.fixed).start,840);
+  const tripPath='/trips/'+saved.trip.id,model=await req(tripPath+'/model');
+  assert.equal(model.days.length,14);
+  assert.deepEqual(model.lodgingPlan,draft.model.lodgingPlan);
+  const expected=new Map(selection.days.flatMap(day=>day.stops.map(stop=>[JSON.stringify([day.dayId,stop.id]),stop.placeId])));
+  const recheck=await req(tripPath+'/route-recheck',{baseRevision:saved.trip.revision});
+  assert.equal(recheck.template.days.flatMap(d=>d.stops).length,43);
+  for(const day of recheck.template.days)for(const stop of day.stops)assert.equal(stop.savedPlaceId,expected.get(JSON.stringify([day.dayId,stop.id])));
+  const proposal=await req(tripPath+'/proposals',{kind:'delay',day:saved.trip.days[0].id,minutes:5});
+  assert.deepEqual(proposal.affected,[saved.trip.days[0].id]);
+  const editPath=tripPath+'/proposals/'+proposal.id,editTemplate=await req(editPath+'/route-review');
+  assert.equal(editTemplate.days.length,1);
+  const edit=em.routeSelection(editTemplate);
+  for(const [i,stop] of edit.days[0].stops.entries()){
+   stop.placeId=editTemplate.days[0].stops[i].savedPlaceId;stop.confirmed=true;
+  }
+  const checked=await req(editPath+'/route-review',edit);assert.equal(checked.canApprove,true);
+  const approved=await req(editPath+'/route-approve',{reviewId:checked.reviewId});
+  assert.deepEqual(approved.trip.days.slice(1),saved.trip.days.slice(1));
+  assert.deepEqual(approved.trip.lodgingPlan,saved.trip.lodgingPlan);
+  assert.equal((await req('/trips')).length,2);
+ }finally{await new Promise(resolve=>f.server.close(resolve))}
 });
