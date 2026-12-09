@@ -126,12 +126,25 @@ function associate(item,trips,tripId,placeEvidence){
 function backfillOriginalPlaces(db,ownerId,row,candidate,issuerKey,canRetainPlaceEvidence){
  if(row.place_body!==null||typeof canRetainPlaceEvidence!=='function')return false;
  const item=JSON.parse(row.body);
- if(item.extracted?.flightSegments&&!candidate?.extracted?.flightSegments)return false;
+ if(item.extracted?.flightSegments&&JSON.stringify(item.extracted.flightSegments)!==JSON.stringify(candidate?.extracted?.flightSegments))return false;
  if(item.status!=='pending_link'||item.association?.state==='unlinked_by_traveler'||item.review?.state==='user_confirmed')return false;
  const evidence=retainedOriginalPlaces(ownerId,item,candidate,issuerKey,canRetainPlaceEvidence);
  if(!evidence.length)return false;
  insertReceivedBookingPlaceEvidence(db,ownerId,item,evidence);
  return true;
+}
+// Read explicit segments for local comparison only; legacy mode never writes
+// them to the inbox or changes the historical fingerprint.
+function persistedCandidate(observed,enabled){
+ if(enabled===true||!observed?.extracted?.flightSegments)return observed;
+ const {flightSegments,...extracted}=observed.extracted;
+ return {...observed,extracted};
+}
+function buildInboxObservation(candidate,{at,id,ownerId,issuerKey,canRetainPlaceEvidence,trips,tripId,reviewOnly}){
+ const raw=preview(candidate,at,id);
+ if(reviewOnly)raw.summary='بيانات إقلاع تحتاج مراجعة مع حجز سابق — '+raw.summary;
+ const placeEvidence=retainedOriginalPlaces(ownerId,raw,candidate,issuerKey,canRetainPlaceEvidence);
+ return {item:associate(raw,reviewOnly?null:trips,tripId,placeEvidence),placeEvidence};
 }
 export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now,canRetainPlaceEvidence,prepareAssociations=false,includeFlightSegments=false}={}){
  const input=validatedEnvelope(envelope),at=clock();
@@ -149,23 +162,22 @@ export function ingestBookingMail(db,envelope,{domain,key,clock=Date.now,canReta
    db.exec('COMMIT');return {added:0,duplicate:true};
   }
   const count=checkCapacity(db,ownerId,at),trips=ownerTrips(db,ownerId,prepareAssociations);
-  const extracted=extractStructuredBookingMail(input.html,{includePlaceEvidence:typeof canRetainPlaceEvidence==='function',includeFlightSegments:includeFlightSegments===true});
+  const extracted=extractStructuredBookingMail(input.html,{includePlaceEvidence:typeof canRetainPlaceEvidence==='function',includeFlightSegments:true});
   const candidates=extracted.length?extracted:[null];
   if(candidates.length>20){throw fail('BOOKING_MAIL_TOO_MANY_RESERVATIONS',400)}
   const existing=db.prepare('SELECT i.body,p.body AS place_body FROM owned_booking_inbox i LEFT JOIN owned_booking_place_evidence p ON p.owner_id=i.owner_id AND p.booking_item_id=i.id WHERE i.owner_id=? AND i.dedup_key=?');
   const insert=db.prepare('INSERT INTO owned_booking_inbox VALUES(?,?,?,?,?,?)');
   let added=0,backfilled=false;
-  for(const [index,candidate] of candidates.entries()){
+  for(const [index,observed] of candidates.entries()){
+   const candidate=persistedCandidate(observed,includeFlightSegments);
    const {fingerprint,prior,reviewOnly}=findBookingObservation(existing,{key,ownerId,tripId,input,deliveryKey},candidate,index);
    if(prior){
-    if(backfillOriginalPlaces(db,ownerId,prior,candidate,input.issuerKey,canRetainPlaceEvidence))backfilled=true;
+    if(backfillOriginalPlaces(db,ownerId,prior,observed,input.issuerKey,canRetainPlaceEvidence))backfilled=true;
     continue;
    }
    if(count+added>=500){throw fail('BOOKING_MAIL_INBOX_CAPACITY',409)}
-   const id=randomUUID(),raw=preview(candidate,at,id);
-   if(reviewOnly)raw.summary='بيانات إقلاع تحتاج مراجعة مع حجز سابق — '+raw.summary;
-   const placeEvidence=retainedOriginalPlaces(ownerId,raw,candidate,input.issuerKey,canRetainPlaceEvidence);
-   const item=associate(raw,reviewOnly?null:trips,tripId,placeEvidence);
+   const id=randomUUID();
+   const {item,placeEvidence}=buildInboxObservation(candidate,{at,id,ownerId,issuerKey:input.issuerKey,canRetainPlaceEvidence,trips,tripId,reviewOnly});
    insert.run(ownerId,id,tripId,at,fingerprint,JSON.stringify(item));
    if(placeEvidence.length){insertReceivedBookingPlaceEvidence(db,ownerId,item,placeEvidence)}
    added++;

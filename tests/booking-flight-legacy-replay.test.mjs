@@ -108,12 +108,16 @@ test('an enriched first delivery anchors the legacy key without duplicating eith
  const row=db.prepare('SELECT dedup_key FROM owned_booking_inbox WHERE owner_id=? AND id=?').get('owner_A',original.id);
  assert.equal(row.dedup_key,identify('owner_A',message.html,true).legacy);
  const review=a.readBookingReview(original.id);
- assert.deepEqual(ingest({...message,deliveryId:'legacy',channel:'gmail'},{canRetainPlaceEvidence:()=>true}),{added:0,duplicate:true});
+ assert.deepEqual(ingest({...message,deliveryId:'legacy-changed',channel:'gmail',html:revisedFlight()},{canRetainPlaceEvidence:()=>true}),{added:0,duplicate:true});
  assert.deepEqual(a.listBookingPlaceEvidence(),[]);
  assert.deepEqual(ingest({...message,deliveryId:'enriched-replay'},segments),{added:0,duplicate:true});
  assert.equal(a.readBookingReview(original.id).reviewToken,review.reviewToken);
+ assert.deepEqual(ingest({...message,deliveryId:'legacy-same',channel:'gmail'},{canRetainPlaceEvidence:()=>true}),{added:0,duplicate:true});
+ const enrichedReview=a.readBookingReview(original.id);
+ assert.ok(enrichedReview.item.placeEvidence.length>0);
+ assert.notEqual(enrichedReview.reviewToken,review.reviewToken);
  assert.deepEqual(ingest({...message,deliveryId:'changed',html:revisedFlight()},segments),{added:1,duplicate:false});
  assert.deepEqual(ingest({...message,deliveryId:'changed-replay',html:revisedFlight()},segments),{added:0,duplicate:true});
  assert.equal(a.listBookingInboxItems().length,2);
- assert.equal(a.readBookingReview(original.id).reviewToken,review.reviewToken);
+ assert.equal(a.readBookingReview(original.id).reviewToken,enrichedReview.reviewToken);
 });
