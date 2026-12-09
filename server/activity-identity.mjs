@@ -1,3 +1,4 @@
+import {MAX_SOURCE_REQUESTS} from './research-source-budget.mjs';
 // A source observation is not organizer authority or ticket availability.
 import {createHash} from 'node:crypto';
 import {coordinates} from './routing-point.mjs';
@@ -24,7 +25,7 @@ export function activityIdentity(card,input,inspection){
  const allowed=new Set([...(card.sources??[]),...(card.sourceReview?.observations??[]).filter(o=>!/\n\s*(?:Notes\s*(?:\/|:)|If you want|Important notes|ملاحظات مهمة)/i.test(o.evidence??'')).flatMap(o=>o.sources??[])].map(s=>url(s.url)).filter(Boolean));
  const original=alias(card.name);
  const sessions=new Map(),venues=new Map(),issues=new Set();
- for(const page of (report?.pages??[]).slice(0,12)){
+ for(const page of (report?.pages??[]).slice(0,MAX_SOURCE_REQUESTS)){
   const sourceUrl=url(page.url);
   if(page.status!=='retrieved'||!sourceUrl||!allowed.has(sourceUrl))continue;
   for(const result of (page.activities??[]).filter(a=>a.activityId===card.id)){

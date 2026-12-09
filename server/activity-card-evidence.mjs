@@ -1,3 +1,4 @@
+import {MAX_SOURCE_REQUESTS} from './research-source-budget.mjs';
 // Short public-source card observations. Never persist raw page or map
 // provider responses, coordinates, personal appointments or guessed content.
 import {createHash} from 'node:crypto';
@@ -81,7 +82,7 @@ export function extractActivityCardEvidence(card,inspection){
  if(report?.status!=='direct_source_inspection'){return []}
  const allowed=new Set([...(card.sources??[]),...(card.sourceReview?.observations??[]).filter(o=>!mixedObservation(o)).flatMap(o=>o.sources??[])].map(s=>canonical(s.url)).filter(Boolean));
  const rows=[];
- for(const page of (report.pages??[]).slice(0,12)){
+ for(const page of (report.pages??[]).slice(0,MAX_SOURCE_REQUESTS)){
   const url=canonical(page.url);
   if(page.status!=='retrieved'||page.format!=='html'||!allowed.has(url)||!stamp(page.retrievedAt)||!digest(page.sha256)){continue}
   const source={url,retrievedAt:page.retrievedAt,sha256:page.sha256};
