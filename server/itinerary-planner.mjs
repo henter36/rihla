@@ -21,7 +21,7 @@ export function normalizeGeneration(raw,{now=Date.now()}={}){
  if(!only(raw,['requestId','destination','destinationCity','destinationCountry','travelers','startDate','endDate','planning','activityPreferences','fixedAppointments','consent'])||!uuid(raw.requestId)||raw.consent!==true||!only(raw.planning,['basePlace','zone','mode','start','end'])||!['walk','transit'].includes(raw.planning.mode)||!Array.isArray(raw.fixedAppointments??[]))throw fail('GENERATION_INPUT_INVALID');
  const r=research({destination:raw.destination,startDate:raw.startDate,endDate:raw.endDate,preferences:'تجارب محلية متنوعة',activityPreferences:raw.activityPreferences});
  const p=planningInput(raw.planning);
- if(p.end>1439||p.end-p.start<120||Date.parse(r.endDate)-Date.parse(r.startDate)>(GENERATION_LIMITS.days-1)*86400000)throw fail('GENERATION_WINDOW_INVALID');
+ if(p.end>1439||Date.parse(r.endDate)-Date.parse(r.startDate)>(GENERATION_LIMITS.days-1)*86400000)throw fail('GENERATION_WINDOW_INVALID');
  const days=Array.from({length:1+(Date.parse(r.endDate)-Date.parse(r.startDate))/86400000},(_,i)=>{
   const d=new Date(Date.parse(r.startDate)+i*86400000).toISOString().slice(0,10);
   const start=Date.parse(localInstant(d,p.start,p.zone)),end=Date.parse(localInstant(d,p.end,p.zone));
@@ -81,7 +81,7 @@ export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfi
  const {records,cards,fixed,withheld,usedNames}=prepareCandidates(result,days,modelBudgetProfile);
  // Never count unknown admission or child suitability as zero/confirmed.
  const policy=activityPolicy([...cards,...fixed.map(x=>({id:x.c.id,name:x.c.name,place:x.c.place,durationMinutes:x.a.duration}))],prefs);
- const slots=days.map(d=>({...d,start:d.start+reserve,end:d.end-reserve}));
+ const slots=days.map(d=>({...d,start:d.start+reserve,end:d.end-reserve})).filter(d=>d.start<d.end);
  const gap=reserve+rest;
  for(const {c,date,a} of fixed.sort((a,b)=>a.date.localeCompare(b.date)||a.a.start-b.a.start)){
   const d=slots.find(x=>x.date===date),decision=policy?.decisions.get(c.id),reason=policy?.dayReason(d??{activities:[]},c,a);
@@ -105,7 +105,10 @@ export function summarizeItinerary(trip,records,prefs,withheld=[]){
   // Insufficient reserve is a warning, not a reason to move the user's
   // appointment. The route-review gate must test actual travel.
   if(timeline.some(t=>t.allocatedMinutes<t.planningReserveMinutes+t.restReserveMinutes))issues.push({day:d.id,code:'TRANSFER_OR_REST_RESERVE_SHORT',blocking:false,message:'الوقت الاحتياطي أقل من الافتراض؛ يلزم فحص المسار دون تحريك الموعد الثابت'});
-  if(empty)issues.push({day:d.id,code:'NO_SCHEDULABLE_ACTIVITY',blocking:true,message:'لا توجد أنشطة ذات نافذة مراجعة مناسبة؛ اليوم غير مكتمل'});
+  if(empty){
+   const shortWindow=d.end-d.start<120&&d.startPlace===d.endPlace;
+   issues.push({day:d.id,code:shortWindow?'SHORT_WINDOW_FREE_TIME':'NO_SCHEDULABLE_ACTIVITY',blocking:!shortWindow,message:shortWindow?'النافذة قصيرة ولم تُجدول زيارة موثقة؛ الوقت متاح للراحة، ولا يعني ذلك اكتمال البحث.':'لا توجد أنشطة ذات نافذة مراجعة مناسبة؛ اليوم غير مكتمل'});
+  }
   if(prefs?.maxDailyActivities!==null&&prefs?.maxDailyActivities!==undefined&&count>prefs.maxDailyActivities||prefs?.maxDailyVisitMinutes!=null&&d.activities.reduce((n,a)=>n+a.duration,0)>prefs.maxDailyVisitMinutes)issues.push({day:d.id,code:'USER_FIXED_PREFERENCE_CONFLICT',blocking:true,message:'المواعيد الثابتة تتجاوز قيد اليوم؛ لم يتم حذفها'});
   return {dayId:d.id,date:d.date,activityCount:count,empty,timeline};
  });
