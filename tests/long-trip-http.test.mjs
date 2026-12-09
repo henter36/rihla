@@ -13,7 +13,7 @@ function selectionFor(template){
 }
 async function exercise(profile){
  const store=openStore(':memory:'),routes=[];
- const server=createServer({store,token,env:{},planningClock:clock,...(profile?{generationModelBudgetProfile:profile}:{}),generationResearcher:async()=>({activities:cards,preview:{trip:{days:[]}}}),generationRoute:async input=>{routes.push(input);return {status:'provider_response',source:'Google Maps',durationMinutes:5}},fetcher:async()=>{throw Error('Unexpected network')}});
+ const server=createServer({store,token,env:{},planningClock:clock,...(profile?{generationModelBudgetProfile:profile}:{}),generationResearcher:async()=>({activities:cards,preview:{trip:{days:[]}}}),generationRoute:async input=>{routes.push(input);return {status:'provider_response',source:'Google Maps',durationMinutes:5}},fetcher:async()=>{throw new Error('Unexpected network')}});
  server.listen(0,'127.0.0.1');await once(server,'listening');
  try{
   const base='http://127.0.0.1:'+server.address().port,headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
