@@ -9,8 +9,9 @@ const dm = require('../mobile/ui/day-model.cjs');
 const read = p => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 test('minutes and hours agree with the number', () => {
-  assert.deepEqual([0, 1, 2, 3, 5, 10, 11, 25, 100].map(f.minutes), ['0 دقيقة', 'دقيقة واحدة', 'دقيقتان', '3 دقائق', '5 دقائق', '10 دقائق', '11 دقيقة', '25 دقيقة', '100 دقيقة']);
-  assert.deepEqual([1, 2, 3, 12].map(f.hours), ['ساعة واحدة', 'ساعتان', '3 ساعات', '12 ساعة']);
+  assert.deepEqual([0, 1, 2, 3, 5, 10, 11, 25, 100].map(n => f.minutes(n)), ['0 دقيقة', 'دقيقة واحدة', 'دقيقتان', '3 دقائق', '5 دقائق', '10 دقائق', '11 دقيقة', '25 دقيقة', '100 دقيقة']);
+  assert.deepEqual([1, 2, 3, 12].map(n => f.hours(n)), ['ساعة واحدة', 'ساعتان', '3 ساعات', '12 ساعة']);
+  assert.deepEqual([f.minutes(2, true), f.hours(2, true), f.hours(3, true)], ['دقيقتين', 'ساعتين', '3 ساعات'], 'after «قبل»، «يوفّر»: the oblique dual');
   assert.equal(f.minutes(-1), null);
   assert.equal(dm.duration(65), 'ساعة و5 دقائق');
   assert.equal(dm.duration(5), '5 دقائق');

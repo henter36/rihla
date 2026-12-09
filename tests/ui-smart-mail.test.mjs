@@ -54,7 +54,7 @@ test('gaps: kinds in Arabic, price with source age and «قد يتغير», link
   const [arrival, night] = mm.gapsView(ex('trip-gaps'), NOW + 2 * 3600000);
   assert.equal(arrival.title, 'لا حجز وصول');
   assert.deepEqual([arrival.options[0].kind, arrival.options[0].facts, arrival.options[0].cta], ['طيران', 'نحو 1,450 ريال', 'افتح لدى المزوّد']);
-  assert.match(arrival.options[0].source, /تحقق قبل 2 ساعة؛ السعر قد يتغير/);
+  assert.match(arrival.options[0].source, /تحقق قبل ساعتين؛ السعر قد يتغير/);
   assert.equal(night.options[1].facts, null);
   const drive = mm.gapsView({items: [{id: 'g', kind: 'arrival_missing', dayIds: [], detail: 'x', options: [{id: 'd', kind: 'drive', title: 'الرياض ← العلا', detail: '', url: null, price: null, driveMinutes: 690, distanceKm: 1062.4, source: 'Routes', retrievedAt: '2026-12-06T07:00:00Z'}]}]}, NOW)[0].options[0];
   assert.deepEqual([drive.facts, drive.cta, drive.url], ['القيادة 11 س و30 د · 1062 كم', 'افتح الطريق في الخرائط', null]);

@@ -21,8 +21,9 @@ function arabicCount(n, forms) {
 }
 
 // «5 دقائق»، «11 دقيقة»، «دقيقتان»: counted units with the right agreement, in one place.
-const minutes = n => arabicCount(n, {zero: '0 دقيقة', one: 'دقيقة واحدة', two: 'دقيقتان', few: k => `${k} دقائق`, many: k => `${k} دقيقة`});
-const hours = n => arabicCount(n, {zero: '0 ساعة', one: 'ساعة واحدة', two: 'ساعتان', few: k => `${k} ساعات`, many: k => `${k} ساعة`});
+// oblique: the dual after a preposition or as an object («قبل ساعتين»، «يوفّر دقيقتين»).
+const minutes = (n, oblique = false) => arabicCount(n, {zero: '0 دقيقة', one: 'دقيقة واحدة', two: oblique ? 'دقيقتين' : 'دقيقتان', few: k => `${k} دقائق`, many: k => `${k} دقيقة`});
+const hours = (n, oblique = false) => arabicCount(n, {zero: '0 ساعة', one: 'ساعة واحدة', two: oblique ? 'ساعتين' : 'ساعتان', few: k => `${k} ساعات`, many: k => `${k} ساعة`});
 
 function dayDate(iso) {
   const t = parse(iso);
