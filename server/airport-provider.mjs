@@ -2,6 +2,8 @@
 // The mapping is supplied by a trusted service, never a traveler or search
 // result. No Google content is cached. The paid lookup is not enabled by
 // default; callers must explicitly inject this adapter.
+import {readFileSync} from 'node:fs';
+import {isAbsolute} from 'node:path';
 import {meterProviderCall} from './provider-meter.mjs';
 import {ProviderError} from './providers.mjs';
 const airport=x=>typeof x==='string'&&/^[A-Z]{3}$/.test(x);
@@ -56,4 +58,16 @@ export function createGoogleAirportLookup(rows,{env=process.env,fetcher=fetch,si
   if(body?.id!==row.placeId||body?.timeZone?.id!==row.zone||!Array.isArray(body?.types)||!body.types.includes('airport'))return [];
   return [{...row}];
  };
+}
+
+// The deployment config is an operator-owned file, not a client-supplied
+// path. Load once when explicitly constructing the service; invalid config
+// is surfaced without its path or contents. No network at initialization.
+export function configuredGoogleAirportLookup({env=process.env,...options}={}){
+ const path=env.RIHLA_AIRPORT_REGISTRY_FILE;
+ if(path===undefined||path==='')return undefined;
+ if(typeof path!=='string'||!isAbsolute(path)||path.includes('\0'))throw new Error('AIRPORT_REGISTRY_FILE_INVALID');
+ let rows;
+ try{rows=JSON.parse(readFileSync(path,'utf8'))}catch{throw new Error('AIRPORT_REGISTRY_FILE_INVALID')}
+ return createGoogleAirportLookup(rows,{...options,env});
 }

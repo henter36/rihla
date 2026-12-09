@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createGoogleAirportLookup} from '../server/airport-provider.mjs';
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createGoogleAirportLookup,configuredGoogleAirportLookup} from '../server/airport-provider.mjs';
 const row={airport:'IST',terminal:null,placeId:'synthetic-airport',zone:'Europe/Istanbul',label:'Synthetic airport',sourceUrl:'https://example.invalid/airport'};
 const details={id:row.placeId,types:['airport'],timeZone:{id:row.zone}};
 const response=body=>new Response(JSON.stringify(body),{headers:{'Content-Type':'application/json'}});
@@ -35,4 +38,26 @@ test('registry rejects ambiguous or malformed mappings and does not retain calle
  const lookup=createGoogleAirportLookup([mutable],{env:{GOOGLE_MAPS_API_KEY:'synthetic'},fetcher:async()=>response(details)});
  mutable.placeId='different';
  assert.deepEqual(await lookup({airport:'IST'}),[row]);
+});
+
+test('deployment loads an operator registry once, without calls or default activation',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-airport-registry-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const path=join(dir,'airports.json');
+ let calls=0;
+ const fetcher=async()=>{calls++;return response(details)};
+ assert.equal(configuredGoogleAirportLookup({env:{},fetcher}),undefined);
+ assert.throws(()=>configuredGoogleAirportLookup({env:{RIHLA_AIRPORT_REGISTRY_FILE:'relative.json'},fetcher}),/AIRPORT_REGISTRY_FILE_INVALID/);
+ assert.throws(()=>configuredGoogleAirportLookup({env:{RIHLA_AIRPORT_REGISTRY_FILE:path},fetcher}),/AIRPORT_REGISTRY_FILE_INVALID/);
+ writeFileSync(path,'not JSON');
+ assert.throws(()=>configuredGoogleAirportLookup({env:{RIHLA_AIRPORT_REGISTRY_FILE:path},fetcher}),/AIRPORT_REGISTRY_FILE_INVALID/);
+ writeFileSync(path,JSON.stringify([row]));
+ const lookup=configuredGoogleAirportLookup({env:{RIHLA_AIRPORT_REGISTRY_FILE:path,GOOGLE_MAPS_API_KEY:'synthetic'},fetcher});
+ assert.equal(calls,0);
+ writeFileSync(path,JSON.stringify([]));
+ assert.deepEqual(await lookup({airport:'IST'}),[row]);
+ assert.equal(calls,1);
+ const reloaded=configuredGoogleAirportLookup({env:{RIHLA_AIRPORT_REGISTRY_FILE:path,GOOGLE_MAPS_API_KEY:'synthetic'},fetcher});
+ assert.deepEqual(await reloaded({airport:'IST'}),[]);
+ assert.equal(calls,1);
 });
