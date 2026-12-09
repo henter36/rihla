@@ -1,3 +1,4 @@
+import {createRouteReviews,routeReviewTemplate} from '../server/route-review.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {normalizeGeneration} from '../server/itinerary-planner.mjs';
@@ -40,4 +41,57 @@ test('14-day queued generation survives coordinator recreation and draft read wi
   assert.equal(store.list().length,0);
   assert.equal(draft.canApprove,false);
  }finally{store.close()}
+});
+
+function confirmedSelection(template){
+ const {canApprove,...selection}=structuredClone(template);
+ for(const [dayIndex,day] of selection.days.entries()){
+  day.stops=day.stops.map((stop,index)=>({id:stop.id,label:stop.label,confirmed:true,placeId:stop.id==='$start'||stop.id==='$end'?'base':'synthetic-'+dayIndex+'-'+index}));
+ }
+ return selection;
+}
+test('14-day expanded coordinator reviews every transition and saves one unchanged schedule on explicit approval',async()=>{
+ const store=openOwnedStore(':memory:',{ownerId:'owner_A',clock}),calls=[];
+ try{
+  const g=createItineraryGeneration({store,clock,durableDrafts:true,modelBudgetProfile:'expanded_v1',researcher:async()=>({activities:cards,preview:{trip:{days:[]}}}),route:async input=>{
+   calls.push(input);return {status:'provider_response',source:'Google Maps',durationMinutes:5};
+  }});
+  const draft=await g.generate(raw);
+  const selection=confirmedSelection(g.template(requestId)),expected=selection.days.flatMap(d=>d.legs).length;
+  assert.ok(expected>24);
+  const reviewed=await g.review(requestId,selection);
+  assert.equal(reviewed.status,'route_review_ready');
+  assert.equal(reviewed.legs.length,expected);
+  assert.equal(reviewed.requests,calls.length);
+  assert.ok(calls.length>24);
+  assert.equal(store.list().length,0);
+  const saved=g.approve(requestId,{reviewId:reviewed.reviewId,acceptTentativeActivities:true});
+  assert.deepEqual(saved.trip.days,draft.trip.days);
+  assert.deepEqual(saved.trip.routes,[]);
+  assert.equal(saved.bookingExecuted,false);
+  assert.equal(store.list().length,1);
+ }finally{store.close()}
+});
+test('long route review counts identical walking queries once but checks every window',async()=>{
+ const trip={id:'synthetic',revision:1,routes:[],days:days.map((date,i)=>({id:'d'+i,date,zone:'Europe/Madrid',startPlace:'Base',endPlace:'Base',start:540,end:1200,mode:'walk',activities:[{id:'a'+i,title:'Park',place:'Park',start:600,duration:45}]}))};
+ const proposal={baseRevision:1,next:trip,issues:[],affected:trip.days.map(d=>d.id)};
+ const selection=confirmedSelection(routeReviewTemplate(trip,proposal));
+ for(const day of selection.days){day.stops[1].placeId='park'}
+ const calls=[];
+ const service=createRouteReviews({clock,longTripBudget:{requests:2,transitions:28},route:async input=>{calls.push(input);return {status:'provider_response',source:'Google Maps',durationMinutes:5}}});
+ const review=await service.review(trip,'p',proposal,selection,{env:{}});
+ assert.equal(review.requests,2);
+ assert.equal(review.legs.length,28);
+ assert.equal(review.canApprove,true);
+ const different=structuredClone(selection);different.days.at(-1).stops[1].placeId='another-park';
+ await assert.rejects(service.review(trip,'p2',proposal,different,{env:{}}),{code:'ROUTE_REVIEW_BUDGET_EXCEEDED'});
+ assert.equal(calls.length,2);
+ const changed=structuredClone(trip);changed.days.at(-1).activities[0].start=541;
+ const altered={...proposal,next:changed},shortSelection=confirmedSelection(routeReviewTemplate(changed,altered));
+ for(const day of shortSelection.days){day.stops[1].placeId='park'}
+ const blocked=await service.review(changed,'p3',altered,shortSelection,{env:{}});
+ assert.equal(blocked.canApprove,false);
+ assert.equal(blocked.issues[0].code,'ROUTE_ARRIVAL_CONFLICT');
+ assert.equal(blocked.issues[0].dayId,changed.days.at(-1).id);
+ assert.equal(blocked.reviewId,undefined);
 });
