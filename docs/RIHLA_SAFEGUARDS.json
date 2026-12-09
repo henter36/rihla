@@ -4202,6 +4202,48 @@
           "contains": "AbortSignal.any([signal,timeout])"
         }
       ]
+    },
+    {
+      "id": "booking.flight-replay-identity",
+      "area": "الحجز عن المسافر",
+      "rule": "استخراج مقاطع الطيران من الرسائل خيار داخلي صريح معطل افتراضيًا. تبقى بصمة المالك والرحلة والمصدر والمرجع والحقائق السابقة قابلة للقراءة؛ عند أول سجل مقطع دون بصمة تاريخية تحفظ البطاقة في مفتاح التوافق ويحسب التطابق الدقيق من حقائقها المحفوظة. تطابق المقطع الدقيق يعيد البطاقة بلا تكرار؛ تطابق التوافق وحده لا يثبت تطابق الإقلاع، فيحفظ دليل الإقلاع المختلف أو غير المعروف سابقًا في بطاقة مراجعة مستقلة بلا ربط تلقائي أو تعديل بطاقة سابقة. تُقرأ المقاطع المنظمة مؤقتًا للمقارنة فقط في الوضع القديم دون حفظها أو تغيير بصمته؛ لا تُستكمل أدلة المكان لبطاقة مقطع إلا عند تطابق المقاطع المستخرجة مع المقاطع المحفوظة. الرسالة نفسها لا تفعّل الخيار. تحفظ المشاهدات الإضافية بمفتاح داخلي يجمع بصمة التوافق والبصمة الدقيقة داخل جدول المالك نفسه. عند الاعتماد تمنع المعاملة الذرية وجود بطاقة مرتبطة أخرى من مجموعة التوافق نفسها، حتى عند اختيار رحلة مختلفة لنفس المالك؛ لا يعتبر ذلك إلغاءً أو تعديلًا أو تطابقًا مؤكدًا. لا تصدر المفاتيح الداخلية ولا تنشأ جداول إضافية.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#383",
+        "why": "الحفاظ على الاعتماد والمصدر السابق وعدم إهدار دليل إقلاع جديد دون افتراض تطابق غير مثبت."
+      },
+      "evidence": [
+        {
+          "file": "server/booking-inbox.mjs",
+          "contains": "includeFlightSegments=false"
+        },
+        {
+          "file": "server/booking-inbox.mjs",
+          "contains": "if(priorIdentity.exact===identity.exact)"
+        },
+        {
+          "file": "server/booking-inbox.mjs",
+          "contains": "reviewOnly?null:trips"
+        },
+        {
+          "file": "server/booking-inbox.mjs",
+          "contains": "JSON.stringify(item.extracted.flightSegments)!==JSON.stringify(candidate?.extracted?.flightSegments)"
+        },
+        {
+          "file": "server/booking-inbox.mjs",
+          "contains": "persistedCandidate(observed,includeFlightSegments)"
+        },
+        {
+          "file": "server/booking-inbox.mjs",
+          "contains": "identity.legacy+':'+identity.exact"
+        },
+        {
+          "file": "server/booking-review.mjs",
+          "contains": "assertNoLinkedObservation(db,ownerId,row,item)"
+        }
+      ],
+      "gap": "اختياري داخلي فقط؛ يلزم مسار عرض ومراجعة واستبدال صريح للحجز المرتبط قبل التفعيل العام، وكذلك معالجة الحالات التي تختلف فيها بصمة الوصول أو نطاق عنوان التحويل. لا تفعيل في موصل البريد أو HTTP."
     }
   ]
 }
