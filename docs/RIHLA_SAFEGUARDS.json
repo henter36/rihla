@@ -1317,12 +1317,12 @@
     {
       "id": "contacts.source-inspection-budget",
       "area": "اكتشاف وسائل التواصل",
-      "rule": "حدود فحص المصادر المباشر من حيث الحجم وعدد الصفحات والمهلة.",
-      "value": "1 MiB HTML · 5 MiB PDF · 12 صفحة افتراضيًا، حتى 36 بطلب داخلي صريح · 60 ثانية للدورة · 12 ثانية للصفحة",
+      "rule": "حدود فحص المصادر المباشر من حيث الحجم وعدد الصفحات والمهلة. مهلة 60 ثانية تخص استدعاء الفحص الواحد، لا الرحلة كلها. يحسب محرك الرحلة الزمن الفعلي لمراحل القراءة المكتملة ضمن مجموع 180 ثانية الموروث من ثلاث مراحل، من طوابعها المحفوظة حتى بعد الاستعادة، ولا يستهلك انتظار النموذج هذا الرصيد. في الملف الموسع فقط يمكن للفحص النقدي استعمال الوقت غير المستهلك من المرحلتين السابقتين. نفاد الرصيد يمنع نقلًا جديدًا ولا يعني غياب النشاط.",
+      "value": "1 MiB HTML · 5 MiB PDF · 12 صفحة افتراضيًا، حتى 36 بطلب داخلي صريح · 60 ثانية لكل فحص عادي · 180 ثانية إجماليًا للقراءة في الرحلة · 12 ثانية للصفحة",
       "decision": {
         "by": "provisional",
         "ref": "#292",
-        "why": "ميزانية لكل محاولة لا مبرر لاستبعاد النشاط."
+        "why": "تصحيح وصف المهلة الموروثة، لا خفض للحد القائم؛ إعادة توزيع الزمن المتبقي للملف الموسع فقط، اختبار قبل التفعيل."
       },
       "evidence": [
         {
@@ -1344,6 +1344,18 @@
         {
           "file": "server/research-source-inspection.mjs",
           "contains": "Math.min(MAX_SOURCE_REQUESTS,Math.max(0,maxPages))"
+        },
+        {
+          "file": "server/research-source-budget.mjs",
+          "contains": "INSPECTION_TOTAL_MS=3*INSPECTION_PASS_MS"
+        },
+        {
+          "file": "server/research-source-budget.mjs",
+          "contains": "step.completedAt-step.startedAt"
+        },
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "deadlineMs:inspectionDeadlineMs(sourceBudget,state.stages,name)"
         }
       ]
     },

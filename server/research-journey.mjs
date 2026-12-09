@@ -1,5 +1,5 @@
 import {validateModelBudgetProfile,modelJourneyBudget} from './research-model-budget.mjs';
-import {DEFAULT_SOURCE_REQUESTS,validateSourceBudget} from './research-source-budget.mjs';
+import {DEFAULT_SOURCE_REQUESTS,validateSourceBudget,inspectionDeadlineMs} from './research-source-budget.mjs';
 import {restoreJourneyProgress} from './generation-journey-progress.mjs';
 import {assertJourneyPolicy} from './generation-journey-policy.mjs';
 import {projectInspectionCheckpoint} from './generation-inspection-checkpoint.mjs';
@@ -162,7 +162,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
  return value;
  };
  async function inspectionStage(name,saved,options){
-  const value=await stage(name,()=>inspect(saved,options));
+  const value=await stage(name,()=>inspect(saved,{...options,deadlineMs:inspectionDeadlineMs(sourceBudget,state.stages,name)}));
   if(recovered(name)){verifyRecovered(()=>assertRecoveredInspection(value,saved,options))}
   return value;
  }
