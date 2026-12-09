@@ -67,6 +67,48 @@ function request(model, choice = {}) {
   return {baseRevision: model.revision, ...choice};
 }
 
+// #476: «لا رحلة طيران» is an explicit ground return (returnKind:'ground'). It drops every flight
+// field — booking, segment, typed departure, airport arrival — and cancels or changes no booking.
+const GROUND_KEYS = ['origin', 'mode', 'routeBufferMinutes', 'carReturnBufferMinutes', 'requestedLeaveAt'];
+function groundChoice(choice = {}) {
+  const kept = Object.fromEntries(GROUND_KEYS.filter(k => choice[k] !== undefined).map(k => [k, choice[k]]));
+  const destination = choice.destination?.kind === 'selected_place' ? choice.destination : {kind: 'home_base'};
+  return {...kept, returnKind: 'ground', destination};
+}
+
+// #476: the departure the server read from the stored ticket, shown in the airport's own local time
+// for the traveler to confirm. One tap sends exactly that departure; nothing is accepted without it.
+const hhmm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+function departureReview(preview) {
+  const r = preview?.departureReview;
+  if (r?.reviewRequired !== true) return null;
+  const d = r.manualDeparture;
+  const facts = [d.airport, d.terminal ? `مبنى ${d.terminal}` : null, `${dayLabel(r.departureLocalDate)} الساعة ${hhmm(r.departureLocalMinute)}`].filter(Boolean);
+  return {
+    text: `من تذكرتك المحفوظة: ${facts.join(' · ')} بتوقيت المطار.`,
+    note: 'راجعه كما في تذكرتك؛ لا نعتمده قبل موافقتك، وليس تأكيدًا من الناقل.',
+    departure: {bookingItemId: r.bookingItemId, segmentId: r.segmentId, manualDeparture: d},
+  };
+}
+function useTicket(choice, review) {
+  return {...choice, ...review.departure};
+}
+
+// #476: candidate airports are a reading aid (names, not routing places). The traveler finds the
+// airport's location and confirms it; the server checks the place, its type and the ticket.
+function airportCandidates(preview) {
+  return (preview?.airportCandidates ?? []).map(c => ({key: `${c.airport}|${c.ident}`, text: `${c.name} (${c.airport}) · ${[c.city, c.country].filter(Boolean).join('، ')}`}));
+}
+function airportCode(preview) {
+  return preview?.flight?.airport ?? preview?.departureReview?.manualDeparture?.airport ?? preview?.airportCandidates?.[0]?.airport ?? null;
+}
+function airportChoice(choice, preview, placeId) {
+  const airport = airportCode(preview);
+  if (!AIRPORT.test(airport ?? '') || typeof placeId !== 'string' || !placeId) return null;
+  const terminal = preview?.flight?.terminal ?? preview?.departureReview?.manualDeparture?.terminal ?? null;
+  return {...choice, destination: {kind: 'selected_airport', placeId, airport, terminal, confirm: true}};
+}
+
 const ASK = {needs_departure_details: 'departure', choose_flight: 'flight', needs_origin: 'origin', needs_destination: 'destination'};
 const STATUS_TEXT = {
   needs_departure_details: 'لا نعرف وقت إقلاع رحلة العودة. حدده كما في تذكرتك؛ لا نخمنه.',
@@ -122,4 +164,4 @@ function errorText(e) {
   return 'تعذر اقتراح خطة العودة. حاول مرة أخرى.';
 }
 
-module.exports = {SOURCE, MODE, dayLabel, isDepartureDay, when, zonedIso, manualDeparture, request, view, adjust, errorText};
+module.exports = {SOURCE, MODE, dayLabel, isDepartureDay, when, zonedIso, manualDeparture, request, groundChoice, departureReview, useTicket, airportCandidates, airportCode, airportChoice, view, adjust, errorText};
