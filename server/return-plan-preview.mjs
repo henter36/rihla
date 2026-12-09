@@ -21,6 +21,7 @@ function groundDeparture(day,requested){
  return localInstant(day.date,day.end,day.zone);
 }
 function flightState(trip,request,ctx){
+ if(request.returnKind==='ground')return {status:'no_flight',flight:null,flightChoices:[]};
  const result=returnFlightChoice(trip,{items:ctx.items,bookingItemId:request.bookingItemId,segmentId:request.segmentId,manualDeparture:request.manualDeparture,now:ctx.now});
  // Existing link review alone must never promote a segment to reviewed
  // departure evidence. The trusted service must verify that exact evidence.

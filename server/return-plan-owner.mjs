@@ -27,7 +27,7 @@ export function ownedReturnPlanSnapshot(db,ownerId,tripId,request,evidence,{getR
   const fingerprint=createHash('sha256').update(JSON.stringify([ownerId,record.trip,ctx.items,ctx.savedPlaces,ctx.homeBase])).digest('hex');
   const preview=returnPlanPreview(record.trip,request,ctx);
   const departureContext={items,bookingItemId:request.bookingItemId,segmentId:request.segmentId,now};
-  const departureLookup=request.manualDeparture===undefined?returnDepartureLookup(record.trip,departureContext):null;
+  const departureLookup=request.returnKind!=='ground'&&request.manualDeparture===undefined?returnDepartureLookup(record.trip,departureContext):null;
   const departureReview=departureLookup&&evidence?.airportIdentity?prepareReturnDeparture(record.trip,{...departureContext,airportIdentity:evidence.airportIdentity}):null;
   db.exec('COMMIT');return {preview,fingerprint,now,departureReview,departureLookup};
  }catch(e){db.exec('ROLLBACK');throw e}

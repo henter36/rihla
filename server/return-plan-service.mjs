@@ -10,7 +10,11 @@ async function lookupOne(lookup,hint){
  const row=rows[0];
  return row!=null&&row.airport===hint.airport&&(row.terminal??null)===hint.terminal?row:null;
 }
-export function createReturnPlanService({lookupAirport,airportCatalog,route,env,fetcher}={}){
+function candidateSummary(row){
+ const {airport,ident,name,country,city,type,scheduledService,sourceUrl}=row;
+ return {airport,ident,name,country,city,type,scheduledService,sourceUrl,reviewRequired:true};
+}
+export function createReturnPlanService({lookupAirport,airportCatalog,route,lookupSelectedAirport,env,fetcher}={}){
  return Object.freeze({
   async prepare(store,tripId,request){
    const input=structuredClone(request),first=store.readReturnPlanRouting(tripId,input,{});
@@ -18,10 +22,10 @@ export function createReturnPlanService({lookupAirport,airportCatalog,route,env,
    const latest=store.readReturnPlanRouting(tripId,input,identity?{airportIdentity:identity}:{});
    if(latest.fingerprint!==first.fingerprint)throw Object.assign(new Error('RETURN_CONTEXT_STALE'),{code:'RETURN_CONTEXT_STALE',status:409});
    const departureReview=latest.departureReview,code=first.departureLookup?.airport??latest.preview.flight?.airport;
-   return {preview:latest.preview,departureReview,airportCandidates:departureReview||!code?[]:airportCatalog?.lookup(code)??[]};
+   return {preview:latest.preview,departureReview,airportCandidates:departureReview||!code?[]:(airportCatalog?.lookup(code)??[]).map(candidateSummary)};
   },
   preview(store,tripId,request,evidence={}){
-   return previewOwnedReturnPlanWithRoutes(store,tripId,request,evidence,{lookupAirport,route,env,fetcher});
+   return previewOwnedReturnPlanWithRoutes(store,tripId,request,evidence,{lookupAirport,lookupSelectedAirport,route,env,fetcher});
   }
  });
 }
