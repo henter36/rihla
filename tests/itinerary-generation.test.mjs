@@ -491,11 +491,9 @@ test('initial overnight base survives durable draft restoration and explicit app
   assert.deepEqual(restored.read(requestId).trip.lodgingPlan,plan);
   assert.equal(calls,1);
   const selection=restored.template(requestId);delete selection.canApprove;
+  let placeIndex=0;
   for(const day of selection.days){
-   for(const stop of day.stops){
-    stop.placeId=stop.label==='Private lodging'?'base':'place-'+stop.id;
-    stop.confirmed=true;
-   }
+   day.stops=day.stops.map(stop=>({id:stop.id,label:stop.label,placeId:stop.label==='Private lodging'?'base':'place-'+(++placeIndex),confirmed:true}));
   }
   const review=await restored.review(requestId,selection);
   assert.equal(review.canApprove,true);
