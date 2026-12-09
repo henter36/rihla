@@ -115,7 +115,7 @@ function selectedLeg(d,edge,leg,ids,now){
 function checkSelectionHeader(template,selection){
  if(!only(selection,['tripId','baseRevision','fingerprint','days','compareBlockedMode'])||selection.compareBlockedMode!==undefined&&typeof selection.compareBlockedMode!=='boolean'||selection.tripId!==template.tripId||selection.baseRevision!==template.baseRevision||selection.fingerprint!==template.fingerprint||!Array.isArray(selection.days)||selection.days.length!==template.days.length){throw fail('ROUTE_SELECTION_MISMATCH')}
 }
-function validateSelection(template,selection,now,tripDays){
+function validateSelection(template,selection,now,tripDays,budget){
  checkSelectionHeader(template,selection);
  const all=[],choices=[],confirmedPlaces=[];
  let previousEnd=null,previousIndex=-2,firstDeparture=Infinity;
@@ -138,13 +138,23 @@ function validateSelection(template,selection,now,tripDays){
    choices.push({dayId:d.dayId,transitionId:edge.transitionId,mode:leg.mode});
   }
  }
- if(!all.length||all.length>ROUTE_REVIEW_LIMITS.transitions||all.filter(e=>e.fromId!==e.toId).length>ROUTE_REVIEW_LIMITS.requests){throw fail('ROUTE_REVIEW_BUDGET_EXCEEDED')}
+ validateReviewBudget(all,budget);
  return {all,choices,confirmedPlaces,firstDeparture,compareBlockedMode:selection.compareBlockedMode===true};
 }
 // A single review may contain the exact same provider query more than once.
  // Share only that query in this review; each leg still checks its own window.
 function routeInput(e,mode){
  return {...(e.from.point?{originPoint:e.from.point}:{originPlaceId:e.from.placeId}),...(e.to.point?{destinationPoint:e.to.point}:{destinationPlaceId:e.to.placeId}),mode,...(mode==='transit'?{departureTime:e.departureTime}:{})};
+}
+function validateReviewBudget(all,budget){
+ const distinct=new Set(all.filter(e=>e.fromId!==e.toId).map(e=>JSON.stringify(routeInput(e,e.mode))));
+ if(!all.length||all.length>budget.transitions||distinct.size>budget.requests){throw fail('ROUTE_REVIEW_BUDGET_EXCEEDED')}
+}
+export const LONG_TRIP_ROUTE_BUDGET=Object.freeze({requests:60,transitions:84});
+function configuredLongBudget(options){
+ if(options===undefined)return null;
+ if(!only(options,['requests','transitions'])||!int(options.requests,1,Number.MAX_SAFE_INTEGER)||!int(options.transitions,1,Number.MAX_SAFE_INTEGER)){throw fail('ROUTE_REVIEW_BUDGET_INVALID')}
+ return Object.freeze({requests:options.requests,transitions:options.transitions});
 }
 function reviewReader(route,env,fetcher,onRequest){
  const cache=new Map();
@@ -157,7 +167,8 @@ function reviewReader(route,env,fetcher,onRequest){
   return result;
  };
 }
-export function createRouteReviews({clock=Date.now,route=computeRoute,listConfirmedPlaces,forgetObsoleteConfirmedPlace,listTransportChoices,diagnostic=checkPlaceId}={}){
+export function createRouteReviews({clock=Date.now,route=computeRoute,listConfirmedPlaces,forgetObsoleteConfirmedPlace,listTransportChoices,diagnostic=checkPlaceId,longTripBudget}={}){
+ const longBudget=configuredLongBudget(longTripBudget);
  const templateFor=(current,proposal)=>routeReviewTemplate(current,proposal,listConfirmedPlaces?.(current.id)??[],listTransportChoices?.(current.id)??[]);
  const refs=new Map(),active=new Set();
  function prune(now){for(const [id,r] of refs)if(r.expiresAt<=now)refs.delete(id)}
@@ -165,7 +176,8 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
   template:templateFor,
   async review(current,proposalId,proposal,selection,{env=process.env,fetcher=fetch}={}){
    const started=clock(),saved=listConfirmedPlaces?.(current.id)??[],template=routeReviewTemplate(current,proposal,saved,listTransportChoices?.(current.id)??[]);
-   const {all,choices,confirmedPlaces,firstDeparture,compareBlockedMode}=validateSelection(template,selection,started,current.days);
+   const budget=current.days.length>7&&longBudget?longBudget:ROUTE_REVIEW_LIMITS;
+   const {all,choices,confirmedPlaces,firstDeparture,compareBlockedMode}=validateSelection(template,selection,started,current.days,budget);
    const reused=savedSelections(template,confirmedPlaces);
    const boundary=savedOvernightDependencies(current,template,confirmedPlaces,saved);
    prune(started);
@@ -176,7 +188,10 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
    for(const [id,r] of refs)if(r.tripId===current.id&&r.proposalId===proposalId)refs.delete(id);
    try{
     const legs=[];let requests=0;
-    const readRoute=reviewReader(route,env,fetcher,()=>{requests++;});
+    const readRoute=reviewReader(route,env,fetcher,()=>{
+     if(requests>=budget.requests){throw fail('ROUTE_REVIEW_BUDGET_EXCEEDED')}
+     requests++;
+    });
     for(const e of all){
      if(clock()>=firstDeparture||clock()-started>=ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)throw fail('ROUTE_REVIEW_EXPIRED');
      let arrival=e.departure,status=e.from.point?'same_confirmed_point':'same_confirmed_place_id',durationMinutes=0,transit=null,bufferMinutes=0;
@@ -195,7 +210,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
        status='provider_estimate_reviewed';
       }catch(error){
        const code=codeOf(error);
-       const obsolete=await diagnoseObsoletePlace({code,leg:e,reused:[...reused,...boundary],diagnostic,forget:forgetObsoleteConfirmedPlace,current,env,fetcher,remaining:ROUTE_REVIEW_LIMITS.requests-requests,isLive:()=>clock()<Math.min(firstDeparture,started+ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)});
+       const obsolete=await diagnoseObsoletePlace({code,leg:e,reused:[...reused,...boundary],diagnostic,forget:forgetObsoleteConfirmedPlace,current,env,fetcher,remaining:budget.requests-requests,isLive:()=>clock()<Math.min(firstDeparture,started+ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)});
        requests+=obsolete.requests;
        if(obsolete.issues.length){
         for(const [id,ref] of refs){if(ref.tripId===current.id){refs.delete(id)}}
@@ -205,7 +220,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
        if(compareBlockedMode&&code==='ROUTE_ARRIVAL_CONFLICT'){
         const mode=e.mode==='walk'?'transit':'walk',option={mode,status:'not_checked',fitsWindow:false};
         const comparisonAt=clock();
-        if(requests>=ROUTE_REVIEW_LIMITS.requests)option.reason='ROUTE_REVIEW_BUDGET_EXCEEDED';
+        if(requests>=budget.requests)option.reason='ROUTE_REVIEW_BUDGET_EXCEEDED';
         else if(comparisonAt>=firstDeparture||comparisonAt-started>=ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)option.reason='ROUTE_REVIEW_EXPIRED';
         else if(mode==='transit'&&e.ms>comparisonAt+100*DAY)option.reason='TRANSIT_DATE_OUT_OF_RANGE';
         else {
