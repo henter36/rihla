@@ -120,3 +120,15 @@ test('supplemental discovery replay retains same candidate identities and planni
  assert.deepEqual(restored.preview.coverage,original.preview.coverage);
  assert.equal(restored.canApprove,false);
 });
+
+test('unified supplement reports selected profile ceilings even when provider fails',async()=>{
+ for(const [profile,tools,tokens] of [['legacy',6,10000],['expanded_v1',10,16000]]){
+  const calls=[];
+  const result=await unifiedResearch(...fixture(),{...offline,supplement:true,modelBudgetProfile:profile,discoverer:async(b,o)=>{calls.push(o);throw new Error('synthetic failure')}});
+  assert.equal(result.supplementAttempt.status,'failed');
+  assert.equal(result.supplementAttempt.maxToolCalls,tools);
+  assert.equal(result.supplementAttempt.maxOutputTokens,tokens);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].modelBudgetProfile??'legacy',profile);
+ }
+});

@@ -78,7 +78,7 @@ test('the screen prepares on open, offers the device location in one tap, and st
   assert.match(src, /const pickCurrent=\(p,name\)=>\{own\.current=true;/);
   assert.match(src, /const useFix=fix=>\{own\.current=true;/);
   assert.match(src, /const fixture=useFixture\(\);/);
-  assert.match(read('mobile/App.js'), /<FixtureContext\.Provider value=\{fixture\}><AppShell /);
+  assert.match(read('mobile/App.js'), /<FixtureContext\.Provider value=\{fixture\}>(?:<MonitoringScope [^>]*\/>)?<AppShell /);
   assert.match(read('mobile/ui/screens/ReturnPlanFlow.js'), /<LocationCapture purpose="active" fixture=\{fixture\}/);
   assert.match(src, /افترضنا أنكم هنا/);
   assert.doesNotMatch(src, /لا نقرأ موقع الجهاز/);

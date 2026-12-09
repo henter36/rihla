@@ -1770,28 +1770,48 @@
     {
       "id": "research.critical-review-budget",
       "area": "البحث والتخطيط",
-      "rule": "مراجعة موعد المرشح المعلّق تستفيد من طلب مراجعة متبقٍ ضمن ميزانية الرحلة الموروثة؛ لا تكرر مرحلة فاشلة ولا تحول الاستشهاد وحده إلى تأكيد.",
-      "value": "4 طلبات مزود / 34 استدعاء أداة / 59,000 رمز إخراج في الدورة الحالية",
+      "rule": "مراجعة موعد المرشح المعلّق تستفيد من طلب مراجعة متبقٍ ضمن ميزانية الرحلة. يتيح ملف تطوير اختياري طلب مراجعة خامسًا بعد البحث التكميلي عند وجود فجوة محددة، ويوسع حدود الأدوات والرموز وعدد الاقتراحات في تعليمات النموذج دون تغيير الافتراضي؛ لا تكرر مرحلة فاشلة ولا تحول الاستشهاد إلى تأكيد. تربط بصمة الاستعادة ملف الميزانية وتحفظه المسودة المكتملة.",
+      "value": "افتراضي 4 طلبات / 34 أداة / 59,000 رمز؛ موسع اختياري 5 طلبات / 64 أداة / 105,000 رمز، اكتشاف حتى 16 اقتراحًا ومراجعة حتى 30 كتلة وتكميلي حتى 12 اقتراحًا قبل حدود القبول الموروثة. ليست سقفًا ماليًا.",
       "decision": {
         "by": "provisional",
         "ref": "#278",
-        "why": "سقوف موروثة من محرك الرحلة لا قرار مالك؛ لا تمثل سقفًا ماليًا ويجب مراجعة أثرها في الجودة."
+        "why": "قيم تطوير أولية لاختبار جودة الجدول وتكلفته؛ لا تفعيل حي أو اعتماد نهائي."
       },
       "evidence": [
         {
-          "file": "server/research-journey.mjs",
+          "file": "server/research-model-budget.mjs",
           "contains": "providerRequests:4,toolCalls:34,outputTokens:59000"
         },
         {
+          "file": "server/research-model-budget.mjs",
+          "contains": "providerRequests:5,toolCalls:64,outputTokens:105000"
+        },
+        {
           "file": "server/research-journey.mjs",
-          "contains": "priorPaid<JOURNEY_BUDGET.providerRequests"
+          "contains": "priorPaid<modelBudget.providerRequests"
+        },
+        {
+          "file": "server/research-journey.mjs",
+          "contains": "MODEL_REQUEST_BUDGET_EXHAUSTED"
+        },
+        {
+          "file": "server/providers.mjs",
+          "contains": "max_tool_calls:expanded?.tools??config?.tools??12"
         },
         {
           "file": "server/research-journey.mjs",
           "contains": "!finalSaved.result.errors?.length"
+        },
+        {
+          "file": "server/generation-journey-policy.mjs",
+          "contains": "profile==='legacy'?{}:{modelBudgetProfile:profile}"
+        },
+        {
+          "file": "server/generation-draft-snapshot.mjs",
+          "contains": "modelBudgetProfile==='legacy'?{}:{modelBudgetProfile}"
         }
       ],
-      "gap": "إذا نفدت السعة الحالية يبقى النقص معلنًا؛ لم تُختبر بعد سياسة توسيع ميزانية البحث وفق الجودة."
+      "gap": "لم يقس بعد أثر التوسعة على رحلة حية؛ تبقى حدود قبول المرشحات الأساسية والتكميلية بحاجة توسعة وتنسيق."
     },
     {
       "id": "research.critical-review-binding",
@@ -3049,7 +3069,7 @@
         },
         {
           "file": "server/research-journey.mjs",
-          "contains": "assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget})"
+          "contains": "assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget,modelBudgetProfile})"
         },
         {
           "file": "server/research-journey.mjs",
@@ -3662,35 +3682,6 @@
       "gap": "التجهيز الاصطناعي متاح للاختبار بعد الدمج. فصل عدم البحث/النتيجة الفارغة/الفشل/تأجيل المهلة في العقد والواجهة يحتاج اعتماد المالك؛ لا تفعيل حي قبل استكماله. مهلة التجهيز المشتركة مؤقتة وقابلة للضبط."
     },
     {
-      "id": "trip.prepared-place-time-budget",
-      "area": "التخطيط والشركاء",
-      "rule": "مهلة تشغيل مشتركة لعملية تجهيز الأماكن الواحدة، لا عدد مرشحات ولا إثبات عدم وجود مكان. تنتقل إشارة الإلغاء إلى الطلب والصفحات؛ لا نقل جديد بعد انقضائها. يجوز للمشغل ضبطها داخليًا؛ تبقى مهلة المزود العامة قائمة.",
-      "value": "180 ثانية افتراضيًا لكل عملية تجهيز (إعداد داخلي)",
-      "decision": {
-        "by": "provisional",
-        "ref": "#401",
-        "why": "منع تراكم انتظار صفحات ومزودين؛ يقاس الأداء قبل التشغيل الحقيقي، ولا تستبعد الأنشطة بسبب انتهاء المهلة."
-      },
-      "evidence": [
-        {
-          "file": "server/itinerary-generation.mjs",
-          "contains": "placePreparationTimeoutMs=180000"
-        },
-        {
-          "file": "server/itinerary-generation.mjs",
-          "contains": "signal:AbortSignal.timeout(placePreparationTimeoutMs)"
-        },
-        {
-          "file": "server/stop-place-preparation.mjs",
-          "contains": "status:'deadline_deferred'"
-        },
-        {
-          "file": "server/providers.mjs",
-          "contains": "AbortSignal.any([signal,timeout])"
-        }
-      ]
-    },
-    {
       "id": "transport.fitting-mode-chosen-by-rihla",
       "area": "التخطيط والشركاء",
       "rule": "تطلب رِحلة من الخادم مقارنة الوسيلة الأخرى للانتقال الذي لا يتسع (compareBlockedMode). إذا أفاد بتقدير من المزود أن المشي أو النقل العام يتسع، تبدّل الوسيلة وتعيد المراجعة دون سؤال، وتذكر ما بدّلته فوق المراجعة. كل انتقال يُبدَّل مرة واحدة، وحتى ثمانية انتقالات؛ عند بلوغ الحد يُقال ذلك صراحة لا كأنه لا حل. دون تقدير يتسع (أو عند تعذّر المزود) لا تبديل ولا إعادة تلقائية، ولا يُحفظ شيء قبل الاعتماد الصريح.",
@@ -4015,6 +4006,77 @@
         {
           "file": "server/research-candidate-priority.mjs",
           "contains": "return cards.filter(c=>selected.has(c.id))"
+        }
+      ]
+    },
+    {
+      "id": "privacy.mobile-error-monitoring",
+      "area": "المراسلات والخصوصية",
+      "rule": "مراقبة أخطاء تطبيق المسافر (Sentry) لا تعمل إلا بعنوان مشروع rihla-mobile في منطقة US وبيئة test أو development وإصدار محدد يُضمَّن عند البناء، ولا يُحفظ عنوان أو رمز في المستودع. تبدأ فقط في الواجهة الجديدة المتصلة بخادم، لا في المعاينة ولا الواجهة القديمة، وتُسقط الأحداث بعد مغادرتها. الحدث يُبنى من قائمة سماح: نوع الخطأ، والرسالة إن كانت رمزًا فقط، ومواضع الشيفرة باسم ملف الحزمة، والإصدار، والبيئة، والمكوّن، ونظام التشغيل. لا نصوص شاشة ولا حقول ولا مسار تنقل ولا طلبات ولا رموز ولا بيانات حجز ولا هوية مسافر، ولا تسجيل شاشة أو لقطات أو تتبع أداء أو جلسات. المكتبة @sentry/core وحدها (MIT) دون طبقة أصلية أو أداة بناء، فكل حدث يمر بالمرشح؛ يلتقط أخطاء JavaScript غير المعالجة ثم يمرّرها لمعالج React Native كما كان. تعطل المراقبة لا يصل إلى المسافر.",
+      "value": "US · test/development · أخطاء JavaScript فقط · @sentry/core (MIT)",
+      "decision": {
+        "by": "provisional",
+        "ref": "#379",
+        "why": "اختار المالك المكتبة الخفيفة MIT بدل الرسمية ذات أداة البناء FSL-1.1-MIT (#445، 2026-12-09). لا بيانات حقيقية قبل #19/#30؛ تفعيل الإنتاج ورفع خرائط المصدر قرارات لاحقة."
+      },
+      "evidence": [
+        {
+          "file": "mobile/ui/monitoring-policy.cjs",
+          "contains": "const ENVIRONMENTS = new Set(['test', 'development']);"
+        },
+        {
+          "file": "mobile/ui/monitoring-policy.cjs",
+          "contains": "value: typeof v?.value === 'string' && CODE.test(v.value) ? v.value : '[redacted]',"
+        },
+        {
+          "file": "mobile/ui/monitoring-policy.cjs",
+          "contains": "maxBreadcrumbs: 0,"
+        },
+        {
+          "file": "mobile/App.js",
+          "contains": "<FixtureContext.Provider value={fixture}><MonitoringScope component=\"app-shell\"/>"
+        },
+        {
+          "file": "tests/ui-monitoring.test.mjs",
+          "contains": "for (const p of PII) assert.ok(!body.includes(p), `envelope leaked ${p}`);"
+        },
+        {
+          "file": "mobile/ui/monitoring.js",
+          "contains": "import * as core from '@sentry/core';"
+        },
+        {
+          "file": "mobile/ui/monitoring.js",
+          "contains": "previous?.(error, fatal);"
+        }
+      ],
+      "gap": "لا عنوان مضبوط في أي بناء بعد؛ يلزم بناء يتضمن العنوان وعطل اصطناعي يظهر في المشروع للتحقق. وعود مرفوضة غير معالجة وأعطال الطبقة الأصلية لا تُلتقط. لوحة الإدارة تحتاج سماح CSP لنطاق الإرسال في الخادم (مجال GPT). خرائط المصدر غير مرفوعة."
+    },
+    {
+      "id": "trip.prepared-place-time-budget",
+      "area": "التخطيط والشركاء",
+      "rule": "مهلة تشغيل مشتركة لعملية تجهيز الأماكن الواحدة، لا عدد مرشحات ولا إثبات عدم وجود مكان. تنتقل إشارة الإلغاء إلى الطلب والصفحات؛ لا نقل جديد بعد انقضائها. يجوز للمشغل ضبطها داخليًا؛ تبقى مهلة المزود العامة قائمة.",
+      "value": "180 ثانية افتراضيًا لكل عملية تجهيز (إعداد داخلي)",
+      "decision": {
+        "by": "provisional",
+        "ref": "#401",
+        "why": "منع تراكم انتظار صفحات ومزودين؛ يقاس الأداء قبل التشغيل الحقيقي، ولا تستبعد الأنشطة بسبب انتهاء المهلة."
+      },
+      "evidence": [
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "placePreparationTimeoutMs=180000"
+        },
+        {
+          "file": "server/itinerary-generation.mjs",
+          "contains": "signal:AbortSignal.timeout(placePreparationTimeoutMs)"
+        },
+        {
+          "file": "server/stop-place-preparation.mjs",
+          "contains": "status:'deadline_deferred'"
+        },
+        {
+          "file": "server/providers.mjs",
+          "contains": "AbortSignal.any([signal,timeout])"
         }
       ]
     }

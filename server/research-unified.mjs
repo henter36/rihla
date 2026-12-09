@@ -1,3 +1,4 @@
+import {reviewOperationBudget} from './research-model-budget.mjs';
 import {activityIdentity} from './activity-identity.mjs';
 import {extractActivityCardEvidence} from './activity-card-evidence.mjs';
 import { attributeSourceFields } from './research-source-fields.mjs';
@@ -113,7 +114,7 @@ function supplementalExtraction(report,input){
  const segments=evidenceSegments(report),local=extractLocal(segments),normalized=normalizeActivities(local,segments,input);
  return {cards:normalized.cards,rejected:normalized.rejected,unparsedCount:local.unparsed.length,unparsedEvidence:segments.filter(s=>local.unparsed.includes(s.id)).map(s=>({id:s.id,sources:s.sources??[],excerpt:s.excerpt}))};
 }
-export async function unifiedResearch(saved,inspection,{supplement=false,discoverer=discover,env=process.env,fetcher=fetch}={}){
+export async function unifiedResearch(saved,inspection,{supplement=false,discoverer=discover,env=process.env,fetcher=fetch,modelBudgetProfile='legacy'}={}){
  let result=reconcileEvidence(saved,inspection);
  if(!supplement||!result.discovery.required)return result;
  if(result.supplementalCandidates.length>=6){result.supplementAttempt={status:'skipped',code:'CANDIDATE_LIMIT_REACHED'};return result;}
@@ -122,9 +123,9 @@ export async function unifiedResearch(saved,inspection,{supplement=false,discove
  // Single explicitly requested paid discovery; no automatic retry, no
  // promotion of new candidates into the itinerary.
  result.providerRequests=1;
- result.supplementAttempt={status:'started',maxToolCalls:6,maxOutputTokens:10000,notFinancialCap:true};
+ result.supplementAttempt={status:'started',...reviewOperationBudget(modelBudgetProfile,'supplement'),notFinancialCap:true};
  try{
-  const report=await discoverer({...input,uncoveredDates:result.discovery.gaps.map(g=>g.date),coverageGaps:result.discovery.gaps,excludedNames:result.discovery.excludedNames},{env,fetcher,profile:'supplement'});
+  const report=await discoverer({...input,uncoveredDates:result.discovery.gaps.map(g=>g.date),coverageGaps:result.discovery.gaps,excludedNames:result.discovery.excludedNames},{env,fetcher,profile:'supplement',...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile})});
   result.supplementReport=report;
   const normalized=supplementalExtraction(report,input);
   const seen=new Set([...saved.result.cards,...result.supplementalCandidates].map(key));
