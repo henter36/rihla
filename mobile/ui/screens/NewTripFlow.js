@@ -281,6 +281,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    <Txt weight="semibold">من حجزك</Txt>
    <Txt style={s.muted}>عبّأنا الوجهة والتواريخ من الحجز؛ راجعها وأكمل الباقي.</Txt>
    {form.clipped&&<Txt style={s.caption}>{form.clipped}</Txt>}
+   {form.overnight&&<Txt style={s.caption}>{form.overnight}</Txt>}
    {(form.fixed??[]).length>0&&<Txt style={s.caption}>ومواعيده الثابتة تحت «مواعيد ثابتة».</Txt>}
   </Card>}
   {step==='basics'&&<><Basics form={form} onChange={setForm}/>
