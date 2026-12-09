@@ -168,12 +168,19 @@ function generationError(e) {
   if (e?.status === 404 || e?.status === 405) return 'توليد البرامج غير متاح على هذا الخادم بعد.';
   return e?.message || 'تعذر توليد المسودة.';
 }
-// Edits to a draft (#312, iPhone): a server without draft editing is not «generation unavailable».
-// The draft stays as it is; saving it and editing the saved program is the way forward.
-// Server edit codes (a fixed activity, a duplicate…) keep their wording from edit-model.
-function editError(e) {
-  if (e?.status === 404 || e?.status === 405) return 'تعديل المسودة غير متاح على هذا الخادم بعد؛ بقيت كما هي. احفظها ثم عدّل البرنامج من رحلاتي.';
-  if (e?.status === 409 && !e.code) return 'تغيّرت المسودة قبل التعديل؛ لم يُطبَّق شيء. أعد المحاولة على النسخة الحالية.';
+// Edits to a draft (#312, iPhone): an edit failure is not «generation unavailable». The server's
+// code comes first (#447 review): an expired draft cannot be saved, so saving is suggested only
+// when the draft is still open for review and approval.
+const reviewable = (draft, now) => draft?.status === 'itinerary_draft' && draft.routeReviewAvailable === true && Date.parse(draft.expiresAt) > now;
+function editError(e, draft = null, now = Date.now()) {
+  if (e?.code === 'GENERATION_DRAFT_UNAVAILABLE') return 'انتهت مدة المسودة أو لم تعد متاحة (30 دقيقة)؛ لم يُطبَّق التعديل. ابدأ رحلة جديدة، أو استرجعها إن كان إعدادها ما زال جاريًا.';
+  if (e?.code === 'GENERATION_EDIT_STALE') return 'تغيّرت المسودة أو اعتُمدت قبل التعديل؛ لم يُطبَّق شيء. افتح المسودة الحالية ثم أعد المحاولة.';
+  if (!e?.code && (e?.status === 404 || e?.status === 405)) {
+    return reviewable(draft, now)
+      ? 'تعديل المسودة غير متاح على هذا الخادم بعد؛ بقيت كما هي. راجعها واحفظها، ثم عدّل البرنامج من رحلاتي.'
+      : 'تعديل المسودة غير متاح على هذا الخادم بعد؛ لم يُطبَّق التعديل.';
+  }
+  // Server edit codes (a fixed activity, a duplicate…) keep their wording from edit-model.
   return em.editError(e);
 }
 

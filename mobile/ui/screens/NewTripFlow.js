@@ -246,7 +246,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const mode=(l,m)=>setRoute(r=>({...r,selection:em.changedMode(r.selection,l.day,l.index,m)}));
  const rev=()=>draft.trip.revision;
  // Draft edits explain edit failures, not generation ones (#312).
- const editCall=(promise,then,onFail)=>call(promise,then,onFail,nt.editError);
+ const editCall=(promise,then,onFail)=>call(promise,then,onFail,e=>nt.editError(e,draft));
  const startEdit=e=>{
   setEdit(e);
   editCall(api.editPreview(attempt,nt.editRequest(e,rev())),r=>setEdit(x=>x&&(e.kind==='remove'
