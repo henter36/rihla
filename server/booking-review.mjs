@@ -63,8 +63,65 @@ const unlinkable=item=>item.status==='pending_link'&&['auto_linked_needs_review'
 function validUnlink(input){
  return input&&typeof input==='object'&&!Array.isArray(input)&&Object.keys(input).length===4&&text(input.id,128)&&Number.isSafeInteger(input.associationRevision)&&input.associationRevision>=1&&typeof input.reviewToken==='string'&&/^[a-f0-9]{64}$/.test(input.reviewToken)&&input.confirm===true;
 }
+function replacementInput(input,accept=false){
+ const names=accept?['previousId','replacementId','tripId','baseRevision','previewToken','confirm']:['previousId','replacementId','tripId','baseRevision'];
+ if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==names.length||!names.every(k=>Object.hasOwn(input,k)))throw fail('BOOKING_REPLACEMENT_INPUT_INVALID',400);
+ if(!text(input.previousId,128)||!text(input.replacementId,128)||input.previousId===input.replacementId||!text(input.tripId,200)||!Number.isSafeInteger(input.baseRevision)||input.baseRevision<1)throw fail('BOOKING_REPLACEMENT_INPUT_INVALID',400);
+ if(accept&&(input.confirm!==true||typeof input.previewToken!=='string'||!/^[a-f0-9]{64}$/.test(input.previewToken)))throw fail('BOOKING_REPLACEMENT_INPUT_INVALID',400);
+}
+function replacementGroup(row){
+ const group=row.dedup_key.split(':')[0];
+ return /^[a-f0-9]{64}$/.test(group)?group:null;
+}
+function replacementPair(previous,next,input){
+ const old=JSON.parse(previous.body),candidate=JSON.parse(next.body);
+ if(old.status!=='linked'||old.review?.state!=='user_confirmed'||old.review.tripId!==input.tripId||previous.trip_id!==input.tripId||old.extracted?.kind!=='flight')throw fail('BOOKING_REPLACEMENT_CONFLICT',409);
+ if(!eligible(candidate)||candidate.extracted.kind!=='flight'||candidate.reportedState!=='reported_confirmed'||candidate.extracted.method!=='structured_markup')throw fail('BOOKING_REPLACEMENT_CONFLICT',409);
+ if(next.trip_id!==null&&next.trip_id!==input.tripId)throw fail('BOOKING_REPLACEMENT_CONFLICT',409);
+ const group=replacementGroup(previous);
+ if(!group||group!==replacementGroup(next))throw fail('BOOKING_REPLACEMENT_CONFLICT',409);
+ return {old,candidate,group};
+}
+function replacementContext(db,ownerId,input){
+ const previous=read(db,ownerId,input.previousId),next=read(db,ownerId,input.replacementId);
+ const {old,candidate,group}=replacementPair(previous,next,input);
+ const trip=tripRow(db,ownerId,input.tripId);
+ if(trip.revision!==input.baseRevision||!fitsReviewedBooking(candidate,JSON.parse(trip.body).trip,next.place_body))throw fail('BOOKING_REPLACEMENT_CONFLICT',409);
+ const third=db.prepare("SELECT 1 FROM owned_booking_inbox WHERE owner_id=? AND id NOT IN (?,?) AND (dedup_key=? OR dedup_key GLOB ?) AND json_extract(body,'$.status')='linked' LIMIT 1").get(ownerId,previous.id,next.id,group,group+':*');
+ if(third)throw fail('BOOKING_REPLACEMENT_CONFLICT',409);
+ const previewToken=createHash('sha256').update(JSON.stringify(['flight-replacement-v1',ownerId,input.tripId,trip.revision,previous.id,token(previous),next.id,token(next)])).digest('hex');
+ return {previous,next,old,candidate,previewToken};
+}
+function replacementPreview(db,ownerId,input){
+ replacementInput(input);
+ const {previous,next,previewToken}=replacementContext(db,ownerId,input);
+ return {previous:reviewedItem(previous),replacement:reviewedItem(next),tripId:input.tripId,baseRevision:input.baseRevision,previewToken,itineraryChanged:false,providerMutation:false};
+}
+function replaceReviewedFlight(db,ownerId,input,clock){
+ replacementInput(input,true);
+ db.exec('BEGIN IMMEDIATE');
+ try{
+  const {previous,next,old,candidate,previewToken}=replacementContext(db,ownerId,input);
+  if(previewToken!==input.previewToken)throw fail('BOOKING_REPLACEMENT_STALE',409);
+  const now=clock();
+  if(!Number.isSafeInteger(now)||now<0||now>8640000000000000)throw fail('BOOKING_REVIEW_CLOCK_INVALID',500);
+  // Keep original reviewed facts, source and evidence for export/history.
+  // A local dismissal is not a supplier cancellation.
+  const retired={...old,status:'dismissed',tripSuggestion:null,summary:'استُبدلت بيانات هذا الحجز محليًا — '+old.summary};
+  const accepted={...candidate,status:'linked',tripSuggestion:null,review:{state:'user_confirmed',tripId:input.tripId,reviewedAt:new Date(now).toISOString()}};
+  delete accepted.association;
+  const write=db.prepare('UPDATE owned_booking_inbox SET trip_id=?,body=? WHERE owner_id=? AND id=? AND body=?');
+  if(write.run(input.tripId,JSON.stringify(retired),ownerId,previous.id,previous.body).changes!==1)throw fail('BOOKING_REPLACEMENT_STALE',409);
+  if(write.run(input.tripId,JSON.stringify(accepted),ownerId,next.id,next.body).changes!==1)throw fail('BOOKING_REPLACEMENT_STALE',409);
+  db.exec('COMMIT');
+  return {previous:retired,replacement:next.place_body===null?accepted:{...accepted,placeEvidence:JSON.parse(next.place_body)},itineraryChanged:false,providerMutation:false};
+ }catch(e){db.exec('ROLLBACK');throw e}
+}
 export function bookingReviewAccess(db,ownerId,{clock=Date.now}={}){
  return Object.freeze({
+  // Internal only, pending a separately approved public contract and UI.
+  previewFlightReplacement(input){return replacementPreview(db,ownerId,input)},
+  acceptFlightReplacement(input){return replaceReviewedFlight(db,ownerId,input,clock)},
   readBookingAssociation(id){
    const row=read(db,ownerId,id),item=JSON.parse(row.body);
    if(!unlinkable(item))throw fail('BOOKING_ASSOCIATION_NOT_ELIGIBLE',409);
