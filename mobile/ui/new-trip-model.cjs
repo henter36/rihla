@@ -3,6 +3,7 @@
 // The request is built by the shared generation-form rules so both UIs send the same thing.
 const gf = require('../generation-form.cjs');
 const f = require('./format.cjs');
+const em = require('./edit-model.cjs');
 const DAY = 86400000;
 
 // Destination → IANA zone, so the traveler never types a zone. Unknown cities pick from ZONES.
@@ -167,6 +168,14 @@ function generationError(e) {
   if (e?.status === 404 || e?.status === 405) return 'توليد البرامج غير متاح على هذا الخادم بعد.';
   return e?.message || 'تعذر توليد المسودة.';
 }
+// Edits to a draft (#312, iPhone): a server without draft editing is not «generation unavailable».
+// The draft stays as it is; saving it and editing the saved program is the way forward.
+// Server edit codes (a fixed activity, a duplicate…) keep their wording from edit-model.
+function editError(e) {
+  if (e?.status === 404 || e?.status === 405) return 'تعديل المسودة غير متاح على هذا الخادم بعد؛ بقيت كما هي. احفظها ثم عدّل البرنامج من رحلاتي.';
+  if (e?.status === 409 && !e.code) return 'تغيّرت المسودة قبل التعديل؛ لم يُطبَّق شيء. أعد المحاولة على النسخة الحالية.';
+  return em.editError(e);
+}
 
 // A generation that outlives the app (#320): only the request ID and the destination the traveler
 // typed are kept on the device, per account, for at most an hour from the request. The server
@@ -194,5 +203,5 @@ function resumeError(e) {
   return generationError(e);
 }
 
-module.exports = {initialForm, buildRequest, check, endDate, zoneFor, zoneOf, draftView, generationError, editRequest, optionsView, editPreviewView, ZONES, INTERESTS, PACES, MAX_DAYS,
+module.exports = {initialForm, buildRequest, check, endDate, zoneFor, zoneOf, draftView, generationError, editError, editRequest, optionsView, editPreviewView, ZONES, INTERESTS, PACES, MAX_DAYS,
   PENDING_TTL_MS, pendingRecord, readPending, pendingView, resumeError};

@@ -175,3 +175,22 @@ test('#316 route reasons read in Arabic, not the generic fallback', () => {
     'لا يتسع مشيًا، وقد يتسع بالنقل العام؛ اختر الوسيلة وراجعها قبل الاعتماد.', 'لا يتسع بالنقل العام، وقد يتسع مشيًا؛ اختر الوسيلة وراجعها قبل الاعتماد.']);
   assert.ok(v.options.every(o => !o.route.blocked), '#321: a mode alternative is conditional, not blocked');
 });
+
+test('#312 iPhone: a draft edit the server cannot do says so, not «generation unavailable»', () => {
+  for (const status of [404, 405]) {
+    const text = nt.editError({status});
+    assert.match(text, /تعديل المسودة غير متاح/);
+    assert.match(text, /بقيت كما هي/);
+    assert.doesNotMatch(text, /توليد/);
+  }
+  assert.match(nt.editError({status: 409}), /تغيّرت المسودة/);
+  assert.match(nt.editError({status: 409, code: 'EDIT_PROTECTED_ACTIVITY'}), /مثبّت/, 'server edit codes keep their wording');
+  assert.match(nt.editError({offline: true}), /لا اتصال/);
+  assert.match(nt.generationError({status: 404}), /توليد البرامج غير متاح/, 'generation itself is unchanged');
+  const flow = readFileSync(new URL('../mobile/ui/screens/NewTripFlow.js', import.meta.url), 'utf8');
+  assert.match(flow, /const editCall=\(promise,then,onFail\)=>call\(promise,then,onFail,nt\.editError\);/);
+  for (const name of ['startEdit', 'pickOption', 'acceptEdit']) {
+    const body = new RegExp(`const ${name}=(?:[^\\n]*\\n){1,3}`).exec(flow)[0];
+    assert.match(body, /editCall\(api\.edit(Preview|Accept)/, `${name} uses the edit message`);
+  }
+});
