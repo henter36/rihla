@@ -50,22 +50,29 @@ const string={type:'string'},nullable={type:['string','null']};
 const fields={evidenceId:string,quote:string,name:string,place:string,kind:{type:'string',enum:['event','place']},description:string,date:nullable,start:nullable,end:nullable,priceText:nullable,bookingUrl:nullable,scheduleType:{type:'string',enum:['fixed','range','weekly','daily','unknown']},dateFrom:nullable,dateTo:nullable,weekdays:{type:'array',items:{type:'integer'}},excludedDates:{type:'array',items:string},visitMinutes:{type:['integer','null']},dateEvidence:nullable,hoursEvidence:nullable,recurrenceEvidence:nullable,durationEvidence:nullable,exclusionsEvidence:nullable};
 export const extractionSchema={type:'object',additionalProperties:false,properties:{activities:{type:'array',items:{type:'object',additionalProperties:false,properties:fields,required:Object.keys(fields)}}},required:['activities']};
 
+function candidateFieldError(x,e){
+ if(!obj(x)||!e)return 'EVIDENCE_BLOCK_MISSING';
+ if(!str(x.quote,1600)||!contains(e.excerpt,x.quote))return 'QUOTE_NOT_IN_BLOCK';
+ if(!str(x.name,240)||!str(x.place,300)||!contains(e.excerpt,x.name)||!contains(e.excerpt,x.place))return 'IDENTITY_NOT_IN_BLOCK';
+ if(!str(x.description,1000)||!['event','place'].includes(x.kind))return 'INVALID_ACTIVITY_FIELDS';
+ return null;
+}
+function citedCard(x,e,calendar,input,number){
+ const fixed=calendar.type==='fixed'&&x.kind==='event'&&calendar.date&&calendar.openingStart&&calendar.openingEnd;
+ return {id:'activity-'+number,name:clean(x.name),place:clean(x.place),description:clean(x.description),kind:x.kind,date:calendar.date,start:fixed?calendar.openingStart:null,end:fixed?calendar.openingEnd:null,durationMinutes:fixed?calendar.visitMinutes:null,calendar,priceText:str(x.priceText,200)&&contains(x.quote,x.priceText)?clean(x.priceText):null,bookingUrl:safeURL(x.bookingUrl)&&contains(x.quote,x.bookingUrl)?x.bookingUrl:null,source:{url:e.url,title:e.title,excerpt:clean(x.quote)},sources:e.sources??[{url:e.url,title:e.title}],status:'cited_candidate',verification:'independent_source_check_pending',mapSearchUrl:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.place+' '+input.destination)};
+}
 export function normalizeActivities(raw,segments,input,{modelBudgetProfile='legacy',allowEmpty=false}={}){
  if(!obj(raw)||!Array.isArray(raw.activities))throw new ProviderError('INVALID_EXTRACTION','استجابة استخراج غير صالحة');
  const cards=[],seen=new Set(),rejections=[],indices=new Map();
  const reject=(i,reason)=>rejections.push({index:i,reason});
  for(const [i,x] of raw.activities.slice(0,30).entries()){
-  const e=segments.find(s=>s.id===x?.evidenceId);
-  if(!obj(x)||!e){reject(i,'EVIDENCE_BLOCK_MISSING');continue;}
-  if(!str(x.quote,1600)||!contains(e.excerpt,x.quote)){reject(i,'QUOTE_NOT_IN_BLOCK');continue;}
-  if(!str(x.name,240)||!str(x.place,300)||!contains(e.excerpt,x.name)||!contains(e.excerpt,x.place)){reject(i,'IDENTITY_NOT_IN_BLOCK');continue;}
-  if(!str(x.description,1000)||!['event','place'].includes(x.kind)){reject(i,'INVALID_ACTIVITY_FIELDS');continue;}
+  const e=segments.find(s=>s.id===x?.evidenceId),error=candidateFieldError(x,e);
+  if(error){reject(i,error);continue;}
   const {calendar,outside}=normalizeCalendar(x,e.excerpt,input);
   if(outside){reject(i,'OUTSIDE_TRIP_DATES');continue;}
   const key=[clean(x.name).toLowerCase(),clean(x.place).toLowerCase(),calendar.date??calendar.dateFrom??''].join('|');
   if(seen.has(key)){reject(i,'DUPLICATE');continue;}seen.add(key);
-  const fixed=calendar.type==='fixed'&&x.kind==='event'&&calendar.date&&calendar.openingStart&&calendar.openingEnd;
-  cards.push({id:'activity-'+(cards.length+1),name:clean(x.name),place:clean(x.place),description:clean(x.description),kind:x.kind,date:calendar.date,start:fixed?calendar.openingStart:null,end:fixed?calendar.openingEnd:null,durationMinutes:fixed?calendar.visitMinutes:null,calendar,priceText:str(x.priceText,200)&&contains(x.quote,x.priceText)?clean(x.priceText):null,bookingUrl:safeURL(x.bookingUrl)&&contains(x.quote,x.bookingUrl)?x.bookingUrl:null,source:{url:e.url,title:e.title,excerpt:clean(x.quote)},sources:e.sources??[{url:e.url,title:e.title}],status:'cited_candidate',verification:'independent_source_check_pending',mapSearchUrl:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.place+' '+input.destination)});
+  cards.push(citedCard(x,e,calendar,input,cards.length+1));
   indices.set(cards.at(-1).id,i);
  }
  const selected=prioritizeResearchCandidates(cards,discoveryCandidateLimit(modelBudgetProfile,allowEmpty),input.activityPreferences);
@@ -178,6 +185,9 @@ function localCheckpointPreview(checkpoint,input,p,recommendationGate,modelBudge
  const preview=buildPreview(cards,input,p);
  return {status:'cited_candidates',text:null,sources:recommendationGate?[...new Map(cards.flatMap(c=>c.sources??[]).map(s=>[s.url,s])).values()]:checkpoint.sources,checkedAt:checkpoint.checkedAt,searchCalls:checkpoint.searchCalls,usage:{research:null,extraction:null,extractionAttempts:[]},cards,rejected:checkpoint.rejected,rejections:checkpoint.rejections,extractionMode:'local',unparsedEvidenceBlocks:checkpoint.unparsedEvidenceBlocks,evidenceBlockCount:checkpoint.evidenceBlockCount,preview,verificationQueue:verificationQueue(cards,preview),note:'الاستشهاد يربط نتيجة النموذج بمصدر، ولا يعني تحققًا مستقلاً من الفعالية.',...(recommendationGate?{excludedCount:checkpoint.cards.length-cards.length,structuredOnly:true}:{})};
 }
+function researchResult({report,extracted,cards,excludedCount,rejected,rejections,extractionMode,localOnly,local,segments,preview,recommendationGate}){
+ return {status:'cited_candidates',text:recommendationGate?null:report.text,sources:recommendationGate?[...new Map(cards.flatMap(c=>c.sources??[]).map(s=>[s.url,s])).values()]:report.sources,...(recommendationGate?{excludedCount,structuredOnly:true}:{}),checkedAt:report.checkedAt,searchCalls:report.searchCalls,usage:{research:report.usage,extraction:extracted.usage,extractionAttempts:extracted.usageAttempts},cards,rejected,rejections,extractionMode,unparsedEvidenceBlocks:localOnly?local.unparsed:[],evidenceBlockCount:segments.length,preview,verificationQueue:verificationQueue(cards,preview),note:'الاستشهاد يربط نتيجة النموذج بمصدر، ولا يعني تحققًا مستقلاً من الفعالية.'};
+}
 export async function researchActivities(body,{env=process.env,fetcher=fetch,store,onResearch,reuseReport,localOnly=false,recommendationGate,modelBudgetProfile='legacy'}={}){
  const input=research(body);
  assert(daysBetween(input.startDate,input.endDate)<=45,'مدة البحث لا تتجاوز 45 يومًا');
@@ -201,5 +211,5 @@ export async function researchActivities(body,{env=process.env,fetcher=fetch,sto
  const preview=buildPreview(cards,input,p);
  // Register cited URLs, not Google content, not a claim of source validation.
  store?.rememberSources(input.destination,report.sources,report.checkedAt);
- return {status:'cited_candidates',text:recommendationGate?null:report.text,sources:recommendationGate?[...new Map(cards.flatMap(c=>c.sources??[]).map(s=>[s.url,s])).values()]:report.sources,...(recommendationGate?{excludedCount,structuredOnly:true}:{}),checkedAt:report.checkedAt,searchCalls:report.searchCalls,usage:{research:report.usage,extraction:extracted.usage,extractionAttempts:extracted.usageAttempts},cards,rejected,rejections,extractionMode,unparsedEvidenceBlocks:localOnly?local.unparsed:[],evidenceBlockCount:segments.length,preview,verificationQueue:verificationQueue(cards,preview),note:'الاستشهاد يربط نتيجة النموذج بمصدر، ولا يعني تحققًا مستقلاً من الفعالية.'};
+ return researchResult({report,extracted,cards,excludedCount,rejected,rejections,extractionMode,localOnly,local,segments,preview,recommendationGate});
 }

@@ -41,11 +41,21 @@ export function normalizeGeneration(raw,{now=Date.now()}={}){
  return {requestId:raw.requestId,discoveryInput,days,preferences:r.activityPreferences??null,metadata:tripMetadata(raw,{errorCode:'GENERATION_METADATA_INVALID'})};
 }
 const identity=(name,place)=>JSON.stringify([name,place].map(s=>s.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()));
-export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfile='legacy'}={}){
- const days=structuredClone(input.days),prefs=input.preferences;
- const reserve=GENERATION_LIMITS.transferReserveMinutes,rest=Math.max(GENERATION_LIMITS.restMinutes,prefs?.minGapMinutes??0);
+function validatedRecords(result,modelBudgetProfile){
  const records=result?.activities;
  if(!Array.isArray(records)||records.length>candidateBudget(modelBudgetProfile).total||new Set(records.map(c=>c.id)).size!==records.length||records.some(c=>!str(c.id,100)||!str(c.name,500)||!str(c.place,500)||c.id.startsWith('user-fixed-')))throw fail('GENERATION_EVIDENCE_INVALID');
+ return records;
+}
+function reviewedWindows(c,days){
+ const windows={};
+  for(const d of days){
+   const w=c.planningWindows?.[d.date],lo=minute(w?.start),hi=minute(w?.end);
+   if(lo!==null&&hi!==null&&hi>lo&&c.sourceReview?.eligibleDates?.includes(d.date)&&!c.sourceReview?.excludedDates?.includes(d.date))windows[d.date]={start:w.start,end:w.end};
+  }
+ return windows;
+}
+function prepareCandidates(result,days,modelBudgetProfile){
+ const records=validatedRecords(result,modelBudgetProfile);
  const scheduledResearch=result?.preview?.trip?.days??[];
  const fixedCandidates=scheduledResearch.flatMap(d=>(d.activities??[]).filter(a=>a.fixed).map(a=>({date:d.date,a})));
  const cards=[],fixed=[],withheld=[];
@@ -58,15 +68,17 @@ export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfi
   if(matched&&integer(matched.a.start,0,1439)&&integer(matched.a.duration,1,1440)&&c.sourceReview?.eligibleDates?.includes(matched.date)&&!c.sourceReview?.excludedDates?.includes(matched.date)){
    fixed.push({c,...matched});continue;
   }
-  const duration=c.planningVisitMinutes,windows={};
-  for(const d of days){
-   const w=c.planningWindows?.[d.date],lo=minute(w?.start),hi=minute(w?.end);
-   if(lo!==null&&hi!==null&&hi>lo&&c.sourceReview?.eligibleDates?.includes(d.date)&&!c.sourceReview?.excludedDates?.includes(d.date))windows[d.date]={start:w.start,end:w.end};
-  }
+  const duration=c.planningVisitMinutes,windows=reviewedWindows(c,days);
   const dates=Object.keys(windows);
   if(!integer(duration,1,1440)||!dates.length){reject('DATE_OR_DURATION_UNCONFIRMED');continue}
   cards.push({id:c.id,name:c.name,place:c.place,sourceReview:c.sourceReview,fields:c.fields,durationMinutes:duration,calendar:{type:'range',eligibleDates:dates,dateWindows:windows,openingStart:windows[dates[0]].start,openingEnd:windows[dates[0]].end,visitMinutes:duration,exceptionCheckPending:false,warnings:[]}});
  }
+ return {records,cards,fixed,withheld,usedNames};
+}
+export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfile='legacy'}={}){
+ const days=structuredClone(input.days),prefs=input.preferences;
+ const reserve=GENERATION_LIMITS.transferReserveMinutes,rest=Math.max(GENERATION_LIMITS.restMinutes,prefs?.minGapMinutes??0);
+ const {records,cards,fixed,withheld,usedNames}=prepareCandidates(result,days,modelBudgetProfile);
  // Never count unknown admission or child suitability as zero/confirmed.
  const policy=activityPolicy([...cards,...fixed.map(x=>({id:x.c.id,name:x.c.name,place:x.c.place,durationMinutes:x.a.duration}))],prefs);
  const slots=days.map(d=>({...d,start:d.start+reserve,end:d.end-reserve}));
