@@ -20,6 +20,11 @@ function arabicCount(n, forms) {
   return forms.many(n);
 }
 
+// «5 دقائق»، «11 دقيقة»، «دقيقتان»: counted units with the right agreement, in one place.
+// oblique: the dual after a preposition or as an object («قبل ساعتين»، «يوفّر دقيقتين»).
+const minutes = (n, oblique = false) => arabicCount(n, {zero: '0 دقيقة', one: 'دقيقة واحدة', two: oblique ? 'دقيقتين' : 'دقيقتان', few: k => `${k} دقائق`, many: k => `${k} دقيقة`});
+const hours = (n, oblique = false) => arabicCount(n, {zero: '0 ساعة', one: 'ساعة واحدة', two: oblique ? 'ساعتين' : 'ساعتان', few: k => `${k} ساعات`, many: k => `${k} ساعة`});
+
 function dayDate(iso) {
   const t = parse(iso);
   return t ? `${WEEKDAYS[t.getUTCDay()]} ${t.getUTCDate()} ${MONTHS[t.getUTCMonth()]}` : null;
@@ -59,4 +64,4 @@ function clock(minute) {
 }
 const travelers = n => (n >= 1 ? arabicCount(n, {one: 'مسافر واحد', two: 'مسافران', few: k => `${k} مسافرين`, many: k => `${k} مسافرًا`}) : null);
 
-module.exports = {arabicCount, dayDate, shortDate, monthYear, dateRange, daysBetween, daysCount, inDays, tripLength, clock, travelers};
+module.exports = {arabicCount, minutes, hours, dayDate, shortDate, monthYear, dateRange, daysBetween, daysCount, inDays, tripLength, clock, travelers};

@@ -471,3 +471,60 @@ test('legacy coordinator cannot be expanded by a research result field',async()=
   assert.equal(store.list().length,0);
  }finally{store.close()}
 });
+
+test('initial overnight base survives durable draft restoration and explicit approval without creating a booking',async()=>{
+ const store=openOwnedStore(':memory:',{ownerId:'owner_A',clock});
+ let calls=0;
+ const services={store,clock,durableDrafts:true,researcher:async input=>{
+  calls++;
+  assert.ok(!JSON.stringify(input).includes('Private lodging'));
+  return result;
+ },route:async()=>({status:'provider_response',source:'Google Maps',durationMinutes:5})};
+ try{
+  const g=createItineraryGeneration(services),draft=await g.generate(raw);
+  const plan={status:'user_planned',stays:[{id:'initial-base',name:'Private lodging',place:'Private lodging',checkInDate:dates[0],checkOutDate:dates[2],checkInMinute:null,checkOutMinute:null}]};
+  assert.deepEqual(draft.trip.lodgingPlan,plan);
+  assert.deepEqual(draft.model.lodgingPlan,plan);
+  assert.deepEqual(draft.model.bookings,[]);
+  assert.equal(store.list().length,0);
+  const restored=createItineraryGeneration(services);
+  assert.deepEqual(restored.read(requestId).trip.lodgingPlan,plan);
+  assert.equal(calls,1);
+  const selection=restored.template(requestId);delete selection.canApprove;
+  let placeIndex=0;
+  for(const day of selection.days){
+   day.stops=day.stops.map(stop=>({id:stop.id,label:stop.label,placeId:stop.label==='Private lodging'?'base':'place-'+(++placeIndex),confirmed:true}));
+  }
+  const review=await restored.review(requestId,selection);
+  assert.equal(review.canApprove,true);
+  const saved=restored.approve(requestId,{reviewId:review.reviewId,acceptTentativeActivities:true});
+  assert.equal(saved.bookingExecuted,false);
+  assert.equal(saved.availabilityConfirmed,false);
+  assert.deepEqual(store.get(saved.trip.id).lodgingPlan,plan);
+  assert.deepEqual(store.getModel(saved.trip.id).bookings,[]);
+  assert.equal(store.list().length,1);
+ }finally{store.close()}
+});
+test('a single-day outing does not invent lodging; long base labels retain their exact location',()=>{
+ const day=assembleItinerary(normalizeGeneration({...raw,endDate:dates[0]},{now}),{activities:[]});
+ assert.equal(day.trip.lodgingPlan,undefined);
+ const place='A'.repeat(250);
+ const trip=assembleItinerary(normalizeGeneration({...raw,planning:{...raw.planning,basePlace:place}},{now}),result).trip;
+ assert.equal(trip.lodgingPlan.stays[0].name.length,200);
+ assert.equal(trip.lodgingPlan.stays[0].place,place);
+ assert.equal(trip.days.at(-1).endPlace,place);
+ assert.throws(()=>normalizeGeneration({...raw,planning:{...raw.planning,basePlace:'Invalid\nplace'}},{now}),{code:'GENERATION_INPUT_INVALID'});
+});
+
+test('legacy queued base whitespace is normalized consistently; lodging display does not split Unicode',()=>{
+ const legacy=input();
+ for(const day of legacy.days){day.startPlace='  Private lodging  ';day.endPlace='  Private lodging  '}
+ const trip=assembleItinerary(legacy,result).trip;
+ assert.equal(trip.lodgingPlan.stays[0].place,'Private lodging');
+ assert.ok(trip.days.every(d=>d.startPlace==='Private lodging'&&d.endPlace==='Private lodging'));
+ const place='A'.repeat(199)+'😀';
+ const unicode=assembleItinerary(normalizeGeneration({...raw,planning:{...raw.planning,basePlace:place}},{now}),result).trip;
+ assert.equal(unicode.lodgingPlan.stays[0].name,'A'.repeat(199));
+ assert.equal(unicode.lodgingPlan.stays[0].place,place);
+ assert.throws(()=>normalizeGeneration({...raw,planning:{...raw.planning,basePlace:'\tPrivate lodging'}},{now}),{code:'GENERATION_INPUT_INVALID'});
+});
