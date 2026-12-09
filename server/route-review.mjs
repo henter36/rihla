@@ -156,13 +156,24 @@ function configuredLongBudget(options){
  if(!only(options,['requests','transitions'])||!int(options.requests,1,Number.MAX_SAFE_INTEGER)||!int(options.transitions,1,Number.MAX_SAFE_INTEGER)){throw fail('ROUTE_REVIEW_BUDGET_INVALID')}
  return Object.freeze({requests:options.requests,transitions:options.transitions});
 }
-function reviewReader(route,env,fetcher,onRequest){
+async function withinReview(invoke,signal){
+ signal.throwIfAborted();
+ let abort;
+ const expired=new Promise((_,reject)=>{
+  abort=()=>reject(signal.reason);
+  signal.addEventListener('abort',abort,{once:true});
+ });
+ try{return await Promise.race([expired,Promise.resolve().then(()=>{signal.throwIfAborted();return invoke()})])}
+ finally{signal.removeEventListener('abort',abort)}
+}
+function reviewReader(route,env,fetcher,signal,onRequest){
  const cache=new Map();
  return async input=>{
   const key=JSON.stringify(input);
   if(cache.has(key))return cache.get(key);
+  signal.throwIfAborted();
   onRequest();
-  const result=await route(input,{env,fetcher});
+  const result=withinReview(()=>route(input,{env,fetcher,signal}),signal);
   cache.set(key,result);
   return result;
  };
@@ -184,16 +195,22 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
    const key=hash([current.id,proposalId]);
    if(active.has(key)||active.size>=ROUTE_REVIEW_LIMITS.maxConcurrent)throw fail('ROUTE_REVIEW_BUSY');
    if(refs.size+active.size>=ROUTE_REVIEW_LIMITS.maxReviews)throw fail('ROUTE_REVIEW_CAPACITY');
+   const deadline=Math.min(firstDeparture,started+ROUTE_REVIEW_LIMITS.ttlMinutes*MIN);
+   const remaining=deadline-clock();
+   if(remaining<=0)throw fail('ROUTE_REVIEW_EXPIRED');
+   const controller=new AbortController(),signal=controller.signal;
+   const timer=setTimeout(()=>controller.abort(fail('ROUTE_REVIEW_EXPIRED')),remaining);
    active.add(key);
    for(const [id,r] of refs)if(r.tripId===current.id&&r.proposalId===proposalId)refs.delete(id);
    try{
     const legs=[];let requests=0;
-    const readRoute=reviewReader(route,env,fetcher,()=>{
+    const readRoute=reviewReader(route,env,fetcher,signal,()=>{
      if(requests>=budget.requests){throw fail('ROUTE_REVIEW_BUDGET_EXCEEDED')}
      requests++;
     });
     for(const e of all){
-     if(clock()>=firstDeparture||clock()-started>=ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)throw fail('ROUTE_REVIEW_EXPIRED');
+     signal.throwIfAborted();
+     if(clock()>=deadline)throw fail('ROUTE_REVIEW_EXPIRED');
      let arrival=e.departure,status=e.from.point?'same_confirmed_point':'same_confirmed_place_id',durationMinutes=0,transit=null,bufferMinutes=0;
      if(e.fromId!==e.toId){
       let result;
@@ -209,8 +226,11 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
        if(arrivalMs>e.deadlineMs||arrival>e.deadline)throw fail('ROUTE_ARRIVAL_CONFLICT');
        status='provider_estimate_reviewed';
       }catch(error){
+       signal.throwIfAborted();
        const code=codeOf(error);
-       const obsolete=await diagnoseObsoletePlace({code,leg:e,reused:[...reused,...boundary],diagnostic,forget:forgetObsoleteConfirmedPlace,current,env,fetcher,remaining:budget.requests-requests,isLive:()=>clock()<Math.min(firstDeparture,started+ROUTE_REVIEW_LIMITS.ttlMinutes*MIN)});
+       const boundedDiagnostic=typeof diagnostic==='function'?(id,options)=>withinReview(()=>diagnostic(id,{...options,signal}),signal):undefined;
+       const obsolete=await diagnoseObsoletePlace({code,leg:e,reused:[...reused,...boundary],diagnostic:boundedDiagnostic,forget:forgetObsoleteConfirmedPlace,current,env,fetcher,remaining:budget.requests-requests,isLive:()=>!signal.aborted&&clock()<deadline});
+       signal.throwIfAborted();
        requests+=obsolete.requests;
        if(obsolete.issues.length){
         for(const [id,ref] of refs){if(ref.tripId===current.id){refs.delete(id)}}
@@ -232,7 +252,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
           const arrivalMs=(timeline?.arrivalMs??(e.ms+other.durationMinutes*MIN))+ROUTE_REVIEW_LIMITS.bufferMinutes*MIN;
           const alternativeArrival=e.departure+Math.ceil((arrivalMs-e.ms)/MIN);
           Object.assign(option,{status:'provider_estimate',arrival:alternativeArrival,durationMinutes:other.durationMinutes,bufferMinutes:ROUTE_REVIEW_LIMITS.bufferMinutes,fitsWindow:arrivalMs<=e.deadlineMs&&alternativeArrival<=e.deadline,...(timeline?{transit:timeline}:{})});
-         }catch(otherError){option.status='unavailable';option.reason=codeOf(otherError)}
+         }catch(otherError){signal.throwIfAborted();option.status='unavailable';option.reason=codeOf(otherError)}
         }
         comparison={dayId:e.dayId,transitionId:e.transitionId,selectedMode:e.mode,departure:e.departure,deadline:e.deadline,selectedArrival:arrival,alternative:option,canApprove:false,note:'بديل لنفس المحطات والموعد فقط؛ اختر الوسيلة ثم أعد مراجعة الجدول. لا تغيير تلقائي.'};
        }
@@ -241,7 +261,8 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
      }
      legs.push({dayId:e.dayId,transitionId:e.transitionId,mode:e.mode,status,departure:e.departure,arrival,deadline:e.deadline,durationMinutes,bufferMinutes,...(transit?{transit}:{})});
     }
-    const now=clock(),expiresAt=Math.min(started+ROUTE_REVIEW_LIMITS.ttlMinutes*MIN,firstDeparture);
+    signal.throwIfAborted();
+    const now=clock(),expiresAt=deadline;
     if(now>=expiresAt)throw fail('ROUTE_REVIEW_EXPIRED');
     // Only a successful review creates a reference. For the owner-scoped
     // store, retain explicit Place IDs in memory until approval or expiry.
@@ -250,7 +271,7 @@ export function createRouteReviews({clock=Date.now,route=computeRoute,listConfir
     for(const [id,r] of refs)if(r.tripId===current.id&&r.proposalId===proposalId)refs.delete(id);
     refs.set(reviewId,{tripId:current.id,proposalId,revision:current.revision,fingerprint:template.fingerprint,expiresAt,choices,...(listConfirmedPlaces?{confirmedPlaces,reused:[...reused,...boundary]}:{})});
     return {status:'route_review_ready',canApprove:true,reviewId,expiresAt:new Date(expiresAt).toISOString(),requests,legs,note:'مراجعة تقديرات المزود للجدول المحدد، لا ضمان وصول أو تأكيد تشغيل أو حجز. لا تحفظ الاستجابة.'};
-   }finally{active.delete(key)}
+   }finally{clearTimeout(timer);active.delete(key)}
   },
   approve(current,proposalId,proposal,reviewId,save){
    const now=clock();prune(now);
