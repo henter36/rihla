@@ -105,3 +105,31 @@ test('a trip revision change during a provider read rejects the stale estimate',
  };
  await assert.rejects(previewOwnedReturnPlanWithRoutes(a,'trip-a',input,evidence,{route}),{code:'RETURN_REVISION_CONFLICT',status:409});
 });
+
+test('airport lookup resolves missing destination before route without exposing reservation details',async t=>{
+ const {a,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','a');approve(a,item,'trip-a');
+ const input={baseRevision:1,mode:'taxi',bookingItemId:item.id,manualDeparture:{airport:'IST',departureAt:'2027-01-05T20:00:00Z',zone:'Europe/Istanbul'}};
+ const calls=[],context={...evidence,resolvedDestination:undefined};
+ const lookupAirport=async args=>{calls.push(args);return [{...evidence.resolvedDestination,terminal:null,sourceUrl:'https://example.invalid/airports/IST'}]};
+ const route=async args=>{calls.push(args);return evidence.observations[0].route};
+ const result=await previewOwnedReturnPlanWithRoutes(a,'trip-a',input,context,{lookupAirport,route});
+ assertSchema('ReturnPlanPreview',result);
+ assert.equal(result.status,'ready_estimate');
+ assert.deepEqual(calls,[{airport:'IST',terminal:null},{originPlaceId:'hotel-a',destinationPlaceId:'airport',mode:'car'}]);
+ const unresolved=await previewOwnedReturnPlanWithRoutes(a,'trip-a',input,context,{lookupAirport:async()=>[],route});
+ assert.equal(unresolved.status,'needs_destination');
+ assert.equal(calls.length,2);
+});
+test('a cancellation during airport identity lookup prevents all route reads',async t=>{
+ const {a,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','a');approve(a,item,'trip-a');
+ const input={baseRevision:1,mode:'taxi',bookingItemId:item.id,manualDeparture:{airport:'IST',departureAt:'2027-01-05T20:00:00Z',zone:'Europe/Istanbul'}};
+ let routeCalls=0;
+ const lookupAirport=async()=>{
+  receive(a,null,'cancel',{...flight,reservationStatus:'ReservationCancelled'});
+  return [{...evidence.resolvedDestination,terminal:null,sourceUrl:'https://example.invalid/airports/IST'}];
+ };
+ await assert.rejects(previewOwnedReturnPlanWithRoutes(a,'trip-a',input,{...evidence,resolvedDestination:undefined},{lookupAirport,route:async()=>{routeCalls++;return evidence.observations[0].route}}),{code:'RETURN_CONTEXT_STALE',status:409});
+ assert.equal(routeCalls,0);
+});

@@ -4,6 +4,7 @@
 import {readReturnRouteObservations} from './return-plan-route-reader.mjs';
 import {returnBuffers} from './return-plan-buffers.mjs';
 import {coordinates} from './routing-point.mjs';
+import {resolveReturnAirport} from './return-airport-identity.mjs';
 const fail=(code,status)=>Object.assign(new Error(code),{code,status});
 function routeOrigin(preview,request){
  if(preview.origin?.placeId)return {point:preview.origin};
@@ -24,15 +25,26 @@ function routeEvidence(evidence){
  const {resolvedOrigin,resolvedDestination,defaults,carAvailable,carReturnRequired}=evidence;
  return {resolvedOrigin,resolvedDestination,defaults,carAvailable,carReturnRequired};
 }
+function currentSnapshot(store,tripId,input,context,fingerprint){
+ const latest=store.readReturnPlanRouting(tripId,input,context);
+ if(latest.fingerprint!==fingerprint)throw fail('RETURN_CONTEXT_STALE',409);
+ return latest;
+}
+async function airportContext(store,tripId,input,context,initial,dependencies){
+ if(initial.preview.status!=='needs_destination'||!initial.preview.flight||typeof dependencies.lookupAirport!=='function')return initial;
+ const destination=await resolveReturnAirport(initial.preview.flight,dependencies);
+ context.resolvedDestination=destination;
+ return currentSnapshot(store,tripId,input,context,initial.fingerprint);
+}
 export async function previewOwnedReturnPlanWithRoutes(store,tripId,request,evidence={},dependencies={}){
  // Copy request-local values once; never read caller-mutated coordinates or
  // accept a route observation supplied by the caller as a provider result.
  const input=structuredClone(request),context=structuredClone(routeEvidence(evidence));
- const initial=store.readReturnPlanRouting(tripId,input,context);
+ const snapshot=store.readReturnPlanRouting(tripId,input,context);
+ const initial=await airportContext(store,tripId,input,context,snapshot,dependencies);
  const endpoints=ready(initial,input,context);
  if(!endpoints||typeof dependencies.route!=='function')return initial.preview;
  const observations=await readReturnRouteObservations({...endpoints,mode:input.mode,carAvailable:context.carAvailable,transitDepartureAt:initial.preview.flight?undefined:input.requestedLeaveAt,now:initial.now},dependencies);
- const latest=store.readReturnPlanRouting(tripId,input,{...context,observations});
- if(latest.fingerprint!==initial.fingerprint)throw fail('RETURN_CONTEXT_STALE',409);
+ const latest=currentSnapshot(store,tripId,input,{...context,observations},initial.fingerprint);
  return latest.preview;
 }
