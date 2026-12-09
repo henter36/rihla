@@ -169,3 +169,70 @@ test('erasure and restored backups remove all flight observations and preserve a
   }finally{restored.close()}
  }finally{runner.close()}
 });
+
+test('explicit replacement preserves the prior reviewed observation and changes only the local active booking',t=>{
+ const {a,b,db,ingest,message}=fixture(t);
+ a.create(trip('trip-a'));
+ ingest(message);
+ const old=a.listBookingInboxItems()[0];
+ const approved=a.confirmBookingReview(confirm(a,old.id,'trip-a'));
+ ingest({...message,deliveryId:'new-departure'},segments);
+ const candidate=a.listBookingInboxItems().find(x=>x.id!==old.id);
+ const input={previousId:old.id,replacementId:candidate.id,tripId:'trip-a',baseRevision:1};
+ const before=a.get('trip-a'),snapshot=a.listBookingInboxItems();
+ const preview=a.previewFlightReplacement(input);
+ assert.deepEqual(preview.previous,approved);
+ assert.equal(preview.replacement.id,candidate.id);
+ assert.equal(preview.replacement.status,'pending_link');
+ assert.equal(preview.providerMutation,false);
+ assert.deepEqual(a.listBookingInboxItems(),snapshot);
+ assert.throws(()=>b.previewFlightReplacement(input),{status:404});
+ const acceptance={...input,previewToken:preview.previewToken,confirm:true};
+ assert.throws(()=>a.acceptFlightReplacement({...acceptance,confirm:false}),{status:400});
+ assert.throws(()=>a.acceptFlightReplacement({...acceptance,previewToken:'0'.repeat(64)}),{code:'BOOKING_REPLACEMENT_STALE'});
+ assert.deepEqual(a.listBookingInboxItems(),snapshot);
+ const result=a.acceptFlightReplacement(acceptance);
+ assert.equal(result.previous.status,'dismissed');
+ assert.deepEqual(result.previous.extracted,approved.extracted);
+ assert.deepEqual(result.previous.review,approved.review);
+ assert.equal(result.previous.reportedState,approved.reportedState);
+ assert.equal(result.replacement.status,'linked');
+ assert.equal(result.replacement.review.tripId,'trip-a');
+ assert.equal(result.replacement.extracted.flightSegments[0].departureAt,'2027-01-15T19:00:00.000Z');
+ assert.equal(result.itineraryChanged,false);
+ assert.equal(result.providerMutation,false);
+ assert.deepEqual(a.get('trip-a'),before);
+ assert.equal(a.listBookingInboxItems().filter(x=>x.status==='linked').length,1);
+ assert.throws(()=>a.acceptFlightReplacement(acceptance),{status:409});
+ assert.deepEqual(ingest({...message,deliveryId:'legacy-replay'}),{added:0,duplicate:true});
+ assert.deepEqual(ingest({...message,deliveryId:'segment-replay'},segments),{added:0,duplicate:true});
+ assert.equal(a.listBookingInboxItems().filter(x=>x.status==='linked').length,1);
+ const receipt=a.generatePrivacyExport({kind:'export',confirm:true}),out=a.readPrivacyExport(receipt.id);
+ assert.equal(out.bookingInboxItems.length,2);
+ assert.equal(out.bookingInboxItems.find(x=>x.id===old.id).status,'dismissed');
+ assert.equal(JSON.stringify(out).includes('dedup_key'),false);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_booking_inbox WHERE owner_id=?').get('owner_A').n,2);
+});
+
+test('replacement rejects stale revision, changed evidence and an unrelated booking',t=>{
+ const {a,ingest,message}=fixture(t);
+ a.create(trip('trip-a'));
+ ingest(message);
+ const old=a.listBookingInboxItems()[0];
+ a.confirmBookingReview(confirm(a,old.id,'trip-a'));
+ ingest({...message,deliveryId:'new-departure'},segments);
+ const candidate=a.listBookingInboxItems().find(x=>x.id!==old.id);
+ const input={previousId:old.id,replacementId:candidate.id,tripId:'trip-a',baseRevision:1};
+ const preview=a.previewFlightReplacement(input);
+ ingest({...message,deliveryId:'unrelated',html:message.html.replace('SYNTHETIC-RETURN','UNRELATED')},segments);
+ const unrelated=a.listBookingInboxItems().find(x=>x.id!==old.id&&x.id!==candidate.id);
+ assert.throws(()=>a.previewFlightReplacement({...input,replacementId:unrelated.id}),{status:409});
+ ingest({...message,deliveryId:'with-place'}, {...segments,canRetainPlaceEvidence:()=>true});
+ assert.throws(()=>a.acceptFlightReplacement({...input,previewToken:preview.previewToken,confirm:true}),{code:'BOOKING_REPLACEMENT_STALE'});
+ const fresh=a.previewFlightReplacement(input);
+ const before=a.get('trip-a');
+ assert.equal(a.save({...before,revision:2},1),true);
+ assert.throws(()=>a.acceptFlightReplacement({...input,previewToken:fresh.previewToken,confirm:true}),{status:409});
+ assert.equal(a.listBookingInboxItems().filter(x=>x.status==='linked').length,1);
+ assert.equal(a.listBookingInboxItems().find(x=>x.id===old.id).status,'linked');
+});
