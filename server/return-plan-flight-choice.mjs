@@ -52,7 +52,7 @@ function manualChoice(m,selected,now){
  if(known?.airport&&known.airport!==m.airport||known?.departureAt&&instant(known.departureAt)!==ms||known?.zone&&known.zone!==m.zone)return null;
  // Aggregate origin is not the return segment's airport. Fall back only
  // when no trusted segment airport is known and the booking is not multi-leg.
- if(selected&&!known?.airport&&!(selected.item.extracted.flightSegments?.length>1)&&airport(selected.item.extracted.from)&&selected.item.extracted.from!==m.airport)return null;
+ if(selected&&!known?.airport&&(selected.item.extracted.flightSegments?.length??0)<=1&&airport(selected.item.extracted.from)&&selected.item.extracted.from!==m.airport)return null;
  return {bookingItemId:known?.bookingItemId??null,segmentId:known?.segmentId??null,airport:m.airport,departureAt:m.departureAt,zone:m.zone,terminal:m.terminal??known?.terminal??null,evidence:'traveler_reported',label:known?.label??m.airport};
 }
 const result=(status,flight=null,flightChoices=[])=>({status,flight,flightChoices});
