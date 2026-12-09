@@ -22,11 +22,7 @@ function projectPreparedPlaces(preview,original,prepared,includeOriginal){
  return rows;
 }
 export function currentPreparedPlaces(preview,original,prepared=[]){
- return projectPreparedPlaces(preview,original,prepared,true).map(row=>{
-  const projected={...row};
-  delete projected.searchOutcome;
-  return projected;
- });
+ return projectPreparedPlaces(preview,original,prepared,true).map(row=>({...row}));
 }
 // Only attempted stations belong to the request-local search memory. Original
 // evidence alone is not a record of a search, including after an edit.

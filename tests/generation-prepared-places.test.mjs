@@ -76,5 +76,5 @@ test('request-local query journal retains completed and failed requests across d
  assert.deepEqual(calls,['Hotel City','City Museum City']);
  assert.deepEqual(second.stations,first.stations);
  assert.equal(second.stations.find(s=>s.stopId==='a').searchOutcome,'provider_failed');
- assert.ok(currentPreparedPlaces(preview,[],second.stations).every(s=>s.searchOutcome===undefined));
+ assert.deepEqual(currentPreparedPlaces(preview,[],second.stations),second.stations);
 });

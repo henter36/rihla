@@ -1,3 +1,4 @@
+import {assertSchema} from './contract-response-check.mjs';
 // Real local HTTP and mobile selection helpers; all provider responses synthetic.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -52,8 +53,11 @@ test('three-day HTTP journey delivers prepared activity matches to mobile, with 
   assert.ok(count>0);
   assert.equal(new Set(searches.map(q=>q.textQuery)).size,count);
   assert.equal(draft.preparedPlaces.filter(s=>s.proposedPlace?.match==='matched').length,3);
+  for(const station of draft.preparedPlaces){assertSchema('PreparedStationPlace',station);assert.equal(station.searchOutcome,'found')}
   assert.ok(draft.preparedPlaces.every(s=>s.savedPlaceId===null));
   const template=await req(path+'/route-review');
+  assertSchema('RouteReviewTemplate',template);
+  assert.ok(template.days.flatMap(d=>d.stops).every(s=>s.searchOutcome==='found'));
   assert.deepEqual((await req(path)).preparedPlaces,draft.preparedPlaces);
   assert.deepEqual((await req('/itineraries/generate',raw)).preparedPlaces,draft.preparedPlaces);
   assert.equal(searches.length,count);
@@ -170,4 +174,30 @@ test('duplicate HTTP generation and draft/template reads await the same in-fligh
   assert.equal(new Set(searches).size,searches.length);
   assert.equal(store.list().length,0);
  }finally{release();await Promise.allSettled(requests);await new Promise(resolve=>server.close(resolve));store.close()}
+});
+
+test('empty and failed searches are distinguishable in HTTP draft and template without another provider call',async()=>{
+ const store=openStore(':memory:'),calls=[];
+ const fetcher=async(url,options)=>{
+  assert.equal(url,'https://places.googleapis.com/v1/places:searchText');
+  const {textQuery}=JSON.parse(options.body);calls.push(textQuery);
+  if(textQuery.includes('fixture-fixed')){throw new Error('synthetic failure')}
+  return new Response(JSON.stringify({places:[]}),{headers:{'Content-Type':'application/json'}});
+ };
+ const server=createServer({store,token,env:{GOOGLE_MAPS_API_KEY:'synthetic-not-a-provider-key'},fetcher,generationResearcher:sourceResearch,generationPlaceSearch:searchPlaces});
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ try{
+  const base='http://127.0.0.1:'+server.address().port,headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+  const req=async(path,data)=>{const res=await fetch(base+path,{headers,...(data===undefined?{}:{method:'POST',body:JSON.stringify(data)})});assert.equal(res.status,200);return res.json()};
+  const {requestId}=await req('/itineraries/request-id'),path='/itineraries/'+requestId;
+  const draft=await req('/itineraries/generate',h.buildGeneration(h.journeyFixtureForm(),requestId,true));
+  const count=calls.length;
+  assert.ok(draft.preparedPlaces.some(s=>s.searchOutcome==='no_matches'));
+  assert.ok(draft.preparedPlaces.some(s=>s.label==='fixture-fixed'&&s.searchOutcome==='provider_failed'));
+  assert.ok(draft.preparedPlaces.every(s=>s.proposedPlace===null));
+  const template=await req(path+'/route-review');assertSchema('RouteReviewTemplate',template);
+  for(const day of template.days){for(const stop of day.stops){const row=draft.preparedPlaces.find(s=>s.dayId===day.dayId&&s.stopId===stop.id&&s.label===stop.label);assert.equal(stop.searchOutcome,row?.searchOutcome)}}
+  assert.deepEqual((await req(path)).preparedPlaces,draft.preparedPlaces);
+  assert.equal(calls.length,count);assert.equal(store.list().length,0);
+ }finally{await new Promise(resolve=>server.close(resolve));store.close()}
 });
