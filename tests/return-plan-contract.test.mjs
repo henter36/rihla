@@ -36,5 +36,6 @@ test('proposed return contract distinguishes explicit ground return and traveler
  assertSchema('ReturnPlanPreviewRequest',{baseRevision:3,returnKind:'ground',destination:{kind:'home_base'}});
  assertSchema('ReturnPlanPreviewRequest',{baseRevision:3,returnKind:'auto',destination:{kind:'selected_airport',placeId:'synthetic',airport:'IST',terminal:null,confirm:true}});
  assert.throws(()=>assertSchema('ReturnPlanPreviewRequest',{baseRevision:3,returnKind:'ground',bookingItemId:'b'}));
+ assert.throws(()=>assertSchema('ReturnPlanPreviewRequest',{baseRevision:3,returnKind:'ground',destination:{kind:'selected_airport',placeId:'synthetic',airport:'IST',terminal:null,confirm:true}}));
  assert.throws(()=>assertSchema('ReturnPlanPreviewRequest',{baseRevision:3,destination:{kind:'selected_airport',placeId:'synthetic',airport:'IST',terminal:null,confirm:false}}));
 });
