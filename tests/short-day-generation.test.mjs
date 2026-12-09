@@ -41,3 +41,42 @@ test('short window protects user appointment even when planning reserve cannot f
   assert.equal(calls,1);assert.equal(store.list().length,0);
  }finally{store.close()}
 });
+
+function selectLodging(template,endPlaceId='lodging'){
+ const {canApprove,...selection}=structuredClone(template);
+ const day=selection.days[0];
+ day.stops=day.stops.map(stop=>({id:stop.id,label:stop.label,placeId:stop.id==='$end'?endPlaceId:'lodging',confirmed:true}));
+ return selection;
+}
+test('one-minute free window may be saved only after checking the actual lodging identity and explicit approval',async()=>{
+ const store=openOwnedStore(':memory:',{ownerId:'owner_A',clock});
+ let routes=0;
+ try{
+  const g=createItineraryGeneration({store,clock,durableDrafts:true,researcher:async()=>({activities:[]}),route:async()=>{
+   routes++;return {status:'provider_response',source:'Google Maps',durationMinutes:10};
+  }});
+  const draft=await g.generate({...raw,planning:{...raw.planning,end:1081}});
+  assert.equal(draft.routeReviewAvailable,true);
+  assert.equal(draft.coverage.daysWithActivities,0);
+  assert.equal(draft.canApprove,false);
+  assert.throws(()=>g.approve(requestId,{reviewId:requestId,acceptTentativeActivities:true}),{code:'ROUTE_REVIEW_REQUIRED'});
+  const template=g.template(requestId);
+  const blocked=await g.review(requestId,selectLodging(template,'different-lodging'));
+  assert.equal(blocked.canApprove,false);
+  assert.equal(blocked.issues[0].code,'ROUTE_ARRIVAL_CONFLICT');
+  assert.equal(routes,1);
+  assert.equal(store.list().length,0);
+  const reviewed=await g.review(requestId,selectLodging(template));
+  assert.equal(reviewed.status,'route_review_ready');
+  assert.equal(reviewed.requests,0);
+  assert.equal(routes,1);
+  assert.equal(reviewed.legs[0].status,'same_confirmed_place_id');
+  assert.equal(store.list().length,0);
+  const saved=g.approve(requestId,{reviewId:reviewed.reviewId,acceptTentativeActivities:true});
+  assert.deepEqual(saved.trip.days,draft.trip.days);
+  assert.deepEqual(saved.trip.days[0].activities,[]);
+  assert.equal(saved.availabilityConfirmed,false);
+  assert.equal(saved.bookingExecuted,false);
+  assert.equal(store.list().length,1);
+ }finally{store.close()}
+});
