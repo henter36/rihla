@@ -84,7 +84,7 @@ test('a stop without a saved place is not searched automatically: the day keeps 
   calls.length = 0;
   const check = await rck.runCheck(editApi(source, saved.id), model, 'd1');
   assert.deepEqual(check, {state: 'skipped'});
-  assert.ok(!calls.some(c => /places\/preview|route-review$/.test(c) && c.startsWith('POST')), 'no search and no review');
+  assert.ok(!calls.some(c => c.startsWith('POST') && (c.includes('/places/preview') || c.endsWith('/route-review'))), 'no search and no review');
   const view = dm.dayProgramView({model, dayId: 'd1', today: TODAY});
   assert.equal(rck.withCheck(view, check), view, 'the original warning and «أعد حساب التنقل» stay');
 });
