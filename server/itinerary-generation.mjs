@@ -27,7 +27,7 @@ import {inspectSources} from './research-source-inspection.mjs';
 import {reconcileEvidence,unifiedResearch} from './research-unified.mjs';
 import {configuredIndexLookup} from './public-index.mjs';
 import {discover} from './providers.mjs';
-import {createRouteReviews} from './route-review.mjs';
+import {createRouteReviews,LONG_TRIP_ROUTE_BUDGET} from './route-review.mjs';
 import {generationRouteReadiness,routeReadinessSummary} from './generation-route-readiness.mjs';
 import {generationSourceRegistry,generationSourceSummary} from './generation-source-registry.mjs';
 import {daylightPlanCount} from './research-daylight-access.mjs';
@@ -46,7 +46,7 @@ function chooseOfferedReplacement(candidates,start,records,preferences,target){
  return null;
 }
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=true,sourceBudgetOptions,modelBudgetProfile='legacy',placePreparationTimeoutMs=180000}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=true,sourceBudgetOptions,modelBudgetProfile='legacy',longTripRouteBudget=modelBudgetProfile==='expanded_v1'?LONG_TRIP_ROUTE_BUDGET:undefined,placePreparationTimeoutMs=180000}={}){
  if(fencedRecovery&&(!durableDrafts||researcher||journeyRunner!==runJourney)){throw fail('GENERATION_RECOVERY_DISABLED',503)}
  if(!Number.isSafeInteger(placePreparationTimeoutMs)||placePreparationTimeoutMs<=0||placePreparationTimeoutMs>2147483647){throw fail('GENERATION_PLACE_TIMEOUT_INVALID',503)}
  const budgetOptions=Object.freeze({...sourceBudgetOptions});
@@ -59,7 +59,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   const d=draftForTrip(id);
   return d?retainDraftRouteHints(d.routeHints,d.preview,clock()):null;
  };
- const routeReviews=()=>reviews??=createRouteReviews({clock,...(route?{route}:{}),listConfirmedPlaces:id=>routeHints(id)?.places??[],listTransportChoices:id=>routeHints(id)?.choices??[]});
+ const routeReviews=()=>reviews??=createRouteReviews({clock,longTripBudget:longTripRouteBudget,...(route?{route}:{}),listConfirmedPlaces:id=>routeHints(id)?.places??[],listTransportChoices:id=>routeHints(id)?.choices??[]});
  const prune=()=>{for(const [id,d] of drafts)if(d.expiresAt<=clock())drafts.delete(id)};
  function get(id){
   prune();

@@ -4,7 +4,7 @@ import {createServer as createHttpServer} from 'node:http';
 import {createServer as createHttpsServer} from 'node:https';
 import {randomBytes} from 'node:crypto';
 import {createServer} from './index.mjs';
-import {openStore} from './store.mjs';
+import {openOwnedStore} from './owned-store.mjs';
 const DAY=86400000;
 const fail=code=>Object.assign(Error(code),{code});
 export const FIXTURE_TOKEN_PREFIX='rihla-fixture-';
@@ -81,12 +81,14 @@ export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),n
  if(typeof bookingChanges!=='boolean')throw fail('FIXTURE_BOOKING_MODE_INVALID');
  if(!/^rihla-fixture-[a-f0-9]{48}$/.test(token))throw fail('FIXTURE_TOKEN_INVALID');
  // Separate in-memory database; no path accepted.
- const store=openStore(':memory:');
+ // One synthetic owner, bound to the random fixture token, never a real account.
+ const store=openOwnedStore(':memory:',{ownerId:'device-fixture'});
+ let live=true;
  try{
   seedFixture(store,now);
   // This string only satisfies the adapter's configuration check. It is
   // never a valid key and every outbound call is intercepted.
-  const inner=createServer({store,env:{GOOGLE_MAPS_API_KEY:'synthetic-not-a-provider-key'},fetcher:fixtureFetch,token,generationResearcher:preparedFixtureResearch,generationPlaceSearch:searchPlaces});
+  const inner=createServer({store,requestAuthorized:()=>live,env:{GOOGLE_MAPS_API_KEY:'synthetic-not-a-provider-key'},fetcher:fixtureFetch,token,generationResearcher:preparedFixtureResearch,generationPlaceSearch:searchPlaces});
   const handler=inner.listeners('request')[0];
   const handle=(req,res)=>{
    const path=req.url?.split('?')[0];
@@ -102,7 +104,7 @@ export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),n
   };
   const server=binding.secure?createHttpsServer({key:tls.key,cert:tls.cert,minVersion:'TLSv1.2'},handle):createHttpServer(handle);
   server.requestTimeout=120000;server.headersTimeout=15000;
-  server.on('close',()=>store.close());
+  server.on('close',()=>{live=false;store.close()});
   return {server,token,host:binding.host,secure:binding.secure};
  }catch(e){store.close();throw e}
 }
