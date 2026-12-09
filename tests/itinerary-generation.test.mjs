@@ -515,3 +515,16 @@ test('a single-day outing does not invent lodging; long base labels retain their
  assert.equal(trip.days.at(-1).endPlace,place);
  assert.throws(()=>normalizeGeneration({...raw,planning:{...raw.planning,basePlace:'Invalid\nplace'}},{now}),{code:'GENERATION_INPUT_INVALID'});
 });
+
+test('legacy queued base whitespace is normalized consistently; lodging display does not split Unicode',()=>{
+ const legacy=input();
+ for(const day of legacy.days){day.startPlace='  Private lodging  ';day.endPlace='  Private lodging  '}
+ const trip=assembleItinerary(legacy,result).trip;
+ assert.equal(trip.lodgingPlan.stays[0].place,'Private lodging');
+ assert.ok(trip.days.every(d=>d.startPlace==='Private lodging'&&d.endPlace==='Private lodging'));
+ const place='A'.repeat(199)+'😀';
+ const unicode=assembleItinerary(normalizeGeneration({...raw,planning:{...raw.planning,basePlace:place}},{now}),result).trip;
+ assert.equal(unicode.lodgingPlan.stays[0].name,'A'.repeat(199));
+ assert.equal(unicode.lodgingPlan.stays[0].place,place);
+ assert.throws(()=>normalizeGeneration({...raw,planning:{...raw.planning,basePlace:'\tPrivate lodging'}},{now}),{code:'GENERATION_INPUT_INVALID'});
+});
