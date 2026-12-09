@@ -38,8 +38,8 @@ test('entry: the traveler build shows no server choice, token, legacy screens or
 test('entry: a dev build reopens the shell directly, and «خروج» forgets the connection', () => {
   const app = read('mobile/App.js');
   assert.match(app, /useState\(\(\)=>em\.readRemembered\(loadDevSession\(\)\)\)/);
-  assert.match(app, /useState\(\(\)=>remembered\?openShell\(remembered\):null\)/);
-  assert.match(app, /saveDevSession\(em\.rememberText\(\{base,token\}\)\);setShell\(openShell\(token\)\)/);
+  assert.match(app, /setShell\(openDevShell\(base,memo\)\)/);
+  assert.match(app, /if\(shell&&token\)saveDevSession\(em\.rememberText\(\{base,token\}\)\)/);
   assert.match(app, /onExit=\{\(\)=>\{clearDevSession\(\);setShell\(null\)\}\}/);
   assert.match(app, /disconnect=\{\(\)=>\{clearDevSession\(\);setSession\(null\)\}\}/);
   // A stale connection can be left from the shell's error screen as well.
