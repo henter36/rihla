@@ -9,6 +9,7 @@ import {openOwnedStore} from '../server/owned-store.mjs';
 import {confirmedPlacesAccess} from '../server/confirmed-places.mjs';
 import {ingestBookingMail} from '../server/booking-inbox.mjs';
 import {assertSchema} from './contract-response-check.mjs';
+import {previewOwnedReturnPlanWithRoutes} from '../server/return-plan-owner-routing.mjs';
 const now=Date.parse('2027-01-04T12:00:00Z'),clock=()=>now,domain='mail.rihla.invalid',key=Buffer.alloc(32,9);
 const trip=id=>({id,revision:1,destination:'Istanbul',routes:[],days:[{id:'d',date:'2027-01-04',zone:'Europe/Istanbul',start:540,end:1200,startPlace:'Hotel',endPlace:'Hotel',mode:'walk',activities:[]},{id:'d2',date:'2027-01-05',zone:'Europe/Istanbul',start:540,end:1200,startPlace:'Hotel',endPlace:'Hotel',mode:'walk',activities:[]}]});
 const flight={'@context':'https://schema.org','@type':'FlightReservation',reservationNumber:'RETURN',reservationStatus:'ReservationConfirmed',reservationFor:{'@type':'Flight',departureAirport:{iataCode:'IST',address:{addressLocality:'Istanbul'}},arrivalAirport:{iataCode:'RUH',address:{addressLocality:'Riyadh'}},departureTime:'2027-01-05T23:00:00+03:00',arrivalTime:'2027-01-05T23:55:00+03:00'}};
@@ -62,4 +63,45 @@ test('request and provider context cannot inject booking evidence or another tri
  assert.throws(()=>a.previewReturnPlan('trip-a',{...request,ownerId:'owner_B'},evidence),{code:'RETURN_INPUT_INVALID'});
  receive(a,null,'unbound-cancel',{...flight,reservationStatus:'ReservationCancelled'});
  assert.equal(a.previewReturnPlan('trip-a',request,evidence).status,'needs_departure_details');
+});
+
+test('route orchestration sends only resolved endpoints and does not trust supplied observations',async t=>{
+ const {a,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','a');approve(a,item,'trip-a');
+ const input={baseRevision:1,mode:'taxi',bookingItemId:item.id,manualDeparture:{airport:'IST',departureAt:'2027-01-05T20:00:00Z',zone:'Europe/Istanbul'}};
+ const calls=[],route=async args=>{calls.push(args);return evidence.observations[0].route};
+ const before=a.exportTravelSnapshot();
+ const result=await previewOwnedReturnPlanWithRoutes(a,'trip-a',input,evidence,{route});
+ assertSchema('ReturnPlanPreview',result);
+ assert.deepEqual(calls,[{originPlaceId:'hotel-a',destinationPlaceId:'airport',mode:'car'}]);
+ assert.equal(result.status,'ready_estimate');
+ assert.equal(result.leaveAt,'2027-01-05T15:55:00.000Z');
+ assert.deepEqual(a.exportTravelSnapshot(),before);
+ const noAdapter=await previewOwnedReturnPlanWithRoutes(a,'trip-a',input,evidence);
+ assert.equal(noAdapter.status,'route_unavailable');
+ const wrongAirport=await previewOwnedReturnPlanWithRoutes(a,'trip-a',input,{...evidence,resolvedDestination:{...evidence.resolvedDestination,airport:'SAW'}},{route});
+ assert.equal(wrongAirport.status,'needs_destination');
+ assert.equal(calls.length,1);
+});
+
+test('asynchronous routes cannot be applied after booking or trip changes',async t=>{
+ const {a,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','a');approve(a,item,'trip-a');
+ const input={baseRevision:1,mode:'taxi',bookingItemId:item.id,manualDeparture:{airport:'IST',departureAt:'2027-01-05T20:00:00Z',zone:'Europe/Istanbul'}};
+ const changedBooking=async()=>{
+  receive(a,null,'cancel',{...flight,reservationStatus:'ReservationCancelled'});
+  return evidence.observations[0].route;
+ };
+ await assert.rejects(previewOwnedReturnPlanWithRoutes(a,'trip-a',input,evidence,{route:changedBooking}),{code:'RETURN_CONTEXT_STALE',status:409});
+ assert.equal(a.previewReturnPlan('trip-a',input,evidence).status,'needs_departure_details');
+});
+test('a trip revision change during a provider read rejects the stale estimate',async t=>{
+ const {a,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','a');approve(a,item,'trip-a');
+ const input={baseRevision:1,mode:'taxi',bookingItemId:item.id,manualDeparture:{airport:'IST',departureAt:'2027-01-05T20:00:00Z',zone:'Europe/Istanbul'}};
+ const route=async()=>{
+  assert.equal(a.save({...a.get('trip-a'),revision:2},1),true);
+  return evidence.observations[0].route;
+ };
+ await assert.rejects(previewOwnedReturnPlanWithRoutes(a,'trip-a',input,evidence,{route}),{code:'RETURN_REVISION_CONFLICT',status:409});
 });

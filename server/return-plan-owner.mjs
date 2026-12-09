@@ -1,6 +1,7 @@
 // #383: bind the read-only preview to a consistent owner-scoped snapshot.
 // This is not an HTTP handler and makes no external calls. A future trusted
 // service must bind request-local provider observations to resolved endpoints.
+import {createHash} from 'node:crypto';
 import {validateReturnPlanRequest} from './return-plan-request.mjs';
 import {returnPlanPreview} from './return-plan-preview.mjs';
 const fail=(code,status)=>Object.assign(new Error(code),{code,status});
@@ -8,7 +9,7 @@ function trustedEvidence(evidence={}){
  const {resolvedOrigin,resolvedDestination,defaults,observations,carAvailable,carReturnRequired}=evidence;
  return {resolvedOrigin,resolvedDestination,defaults,observations,carAvailable,carReturnRequired};
 }
-export function ownedReturnPlanPreview(db,ownerId,tripId,request,evidence,{getRecord,places,preferences,clock}){
+export function ownedReturnPlanSnapshot(db,ownerId,tripId,request,evidence,{getRecord,places,preferences,clock}){
  validateReturnPlanRequest(request);
  if(typeof tripId!=='string'||!tripId||tripId.length>256)throw fail('RETURN_TRIP_NOT_FOUND',404);
  db.exec('BEGIN');
@@ -22,7 +23,10 @@ export function ownedReturnPlanPreview(db,ownerId,tripId,request,evidence,{getRe
   // A linked booking alone is not proof of separately reviewed departure
   // evidence. Until that evidence exists, manual confirmation remains usable.
   const ctx={...trustedEvidence(evidence),items,savedPlaces:places.list(record.trip),homeBase:preferences.getPreferences().homeBase,now};
-  const result=returnPlanPreview(record.trip,request,ctx);
-  db.exec('COMMIT');return result;
+  const fingerprint=createHash('sha256').update(JSON.stringify([ownerId,record.trip,ctx.items,ctx.savedPlaces,ctx.homeBase])).digest('hex');
+  const preview=returnPlanPreview(record.trip,request,ctx);
+  db.exec('COMMIT');return {preview,fingerprint,now};
  }catch(e){db.exec('ROLLBACK');throw e}
 }
+
+export function ownedReturnPlanPreview(...args){return ownedReturnPlanSnapshot(...args).preview}
