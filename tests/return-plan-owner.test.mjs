@@ -133,3 +133,24 @@ test('a cancellation during airport identity lookup prevents all route reads',as
  await assert.rejects(previewOwnedReturnPlanWithRoutes(a,'trip-a',input,{...evidence,resolvedDestination:undefined},{lookupAirport,route:async()=>{routeCalls++;return evidence.observations[0].route}}),{code:'RETURN_CONTEXT_STALE',status:409});
  assert.equal(routeCalls,0);
 });
+
+test('flight transit reads an explicit departure and rejects arrival beyond the airport reserve',async t=>{
+ const {a,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','a');approve(a,item,'trip-a');
+ const input={baseRevision:1,mode:'transit',bookingItemId:item.id,manualDeparture:{airport:'IST',departureAt:'2027-01-05T20:00:00Z',zone:'Europe/Istanbul'},requestedLeaveAt:'2027-01-05T15:30:00Z'};
+ const calls=[];
+ const transitRoute=arrival=>({...evidence.observations[0].route,durationMinutes:60,legs:[{steps:[{travelMode:'TRANSIT',transitDetails:{stopDetails:{departureStop:{name:'A'},arrivalStop:{name:'B'},departureTime:'2027-01-05T15:40:00Z',arrivalTime:arrival}}}]}]});
+ const route=async args=>{calls.push(args);return transitRoute('2027-01-05T16:30:00Z')};
+ const result=await previewOwnedReturnPlanWithRoutes(a,'trip-a',input,evidence,{route});
+ assertSchema('ReturnPlanPreview',result);
+ assert.equal(result.status,'ready_estimate');
+ assert.equal(result.options[0].mode,'transit');
+ assert.equal(result.options[0].leaveAt,input.requestedLeaveAt.replace('Z','.000Z'));
+ assert.deepEqual(calls,[{originPlaceId:'hotel-a',destinationPlaceId:'airport',mode:'transit',departureTime:input.requestedLeaveAt}]);
+ const late=await previewOwnedReturnPlanWithRoutes(a,'trip-a',input,evidence,{route:async()=>transitRoute('2027-01-05T17:10:00Z')});
+ assert.equal(late.status,'route_unavailable');
+ const absent={...input};delete absent.requestedLeaveAt;
+ assert.equal((await previewOwnedReturnPlanWithRoutes(a,'trip-a',absent,evidence,{route})).status,'route_unavailable');
+ assert.equal((await previewOwnedReturnPlanWithRoutes(a,'trip-a',{...input,requestedLeaveAt:'2027-01-05T17:00:00Z'},evidence,{route})).status,'route_unavailable');
+ assert.equal(calls.length,1);
+});

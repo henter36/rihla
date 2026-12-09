@@ -14,7 +14,7 @@ function source(x){
  try{const u=new URL(x);return u.protocol==='https:'&&!u.username&&!u.password}catch{return false}
 }
 function matching(row,flight){
- return row?.airport===flight.airport&&row.zone===flight.zone&&(row.terminal??null)===(flight.terminal??null)&&placeId(row.placeId)&&label(row.label,300)&&source(row.sourceUrl);
+ return row!=null&&row.airport===flight.airport&&row.zone===flight.zone&&(row.terminal??null)===(flight.terminal??null)&&placeId(row.placeId)&&label(row.label,300)&&source(row.sourceUrl);
 }
 export async function resolveReturnAirport(flight,{lookupAirport}={}){
  if(!['traveler_reported','linked_user_confirmed'].includes(flight?.evidence)||!code(flight.airport)||!zone(flight.zone)||typeof lookupAirport!=='function')return null;

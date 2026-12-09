@@ -19,7 +19,7 @@ function ready(snapshot,request,evidence){
  if(p.status!=='route_unavailable'||!origin||!p.destination?.placeId)return null;
  const reserves=returnBuffers({flight:p.flight,requestedAirportArrivalAt:request.requestedAirportArrivalAt,routeBufferMinutes:request.routeBufferMinutes,carReturnBufferMinutes:request.carReturnBufferMinutes,defaults:evidence.defaults,carReturnRequired:evidence.carReturnRequired===true&&evidence.carAvailable===true&&(!request.mode||request.mode==='car')});
  if(!reserves)return null;
- return {origin,destination:p.destination};
+ return {origin,destination:p.destination,airportArrivalAt:reserves.airportArrivalAt};
 }
 function routeEvidence(evidence){
  const {resolvedOrigin,resolvedDestination,defaults,carAvailable,carReturnRequired}=evidence;
@@ -36,6 +36,15 @@ async function airportContext(store,tripId,input,context,initial,dependencies){
  context.resolvedDestination=destination;
  return currentSnapshot(store,tripId,input,context,initial.fingerprint);
 }
+// A flight departure deadline cannot be sent as a transit departure time.
+// Use the traveler's explicit requested leave time only if it is before
+// the airport arrival deadline. The transit evaluator still checks arrival.
+function transitDeparture(input,initial,endpoints){
+ const value=input.requestedLeaveAt;
+ if(!initial.preview.flight)return value;
+ if(typeof value!=='string'||Date.parse(value)>=Date.parse(endpoints.airportArrivalAt))return undefined;
+ return value;
+}
 export async function previewOwnedReturnPlanWithRoutes(store,tripId,request,evidence={},dependencies={}){
  // Copy request-local values once; never read caller-mutated coordinates or
  // accept a route observation supplied by the caller as a provider result.
@@ -44,7 +53,7 @@ export async function previewOwnedReturnPlanWithRoutes(store,tripId,request,evid
  const initial=await airportContext(store,tripId,input,context,snapshot,dependencies);
  const endpoints=ready(initial,input,context);
  if(!endpoints||typeof dependencies.route!=='function')return initial.preview;
- const observations=await readReturnRouteObservations({...endpoints,mode:input.mode,carAvailable:context.carAvailable,transitDepartureAt:initial.preview.flight?undefined:input.requestedLeaveAt,now:initial.now},dependencies);
+ const observations=await readReturnRouteObservations({...endpoints,mode:input.mode,carAvailable:context.carAvailable,transitDepartureAt:transitDeparture(input,initial,endpoints),now:initial.now},dependencies);
  const latest=currentSnapshot(store,tripId,input,{...context,observations},initial.fingerprint);
  return latest.preview;
 }
