@@ -21,6 +21,8 @@ export function normalizeGeneration(raw,{now=Date.now()}={}){
  if(!only(raw,['requestId','destination','destinationCity','destinationCountry','travelers','startDate','endDate','planning','activityPreferences','fixedAppointments','consent'])||!uuid(raw.requestId)||raw.consent!==true||!only(raw.planning,['basePlace','zone','mode','start','end'])||!['walk','transit'].includes(raw.planning.mode)||!Array.isArray(raw.fixedAppointments??[]))throw fail('GENERATION_INPUT_INVALID');
  const r=research({destination:raw.destination,startDate:raw.startDate,endDate:raw.endDate,preferences:'تجارب محلية متنوعة',activityPreferences:raw.activityPreferences});
  const p=planningInput(raw.planning);
+ p.basePlace=p.basePlace.trim();
+ if(/[\x00-\x1f\x7f]/.test(p.basePlace))throw fail('GENERATION_INPUT_INVALID');
  if(p.end>1439||p.end-p.start<120||Date.parse(r.endDate)-Date.parse(r.startDate)>(GENERATION_LIMITS.days-1)*86400000)throw fail('GENERATION_WINDOW_INVALID');
  const days=Array.from({length:1+(Date.parse(r.endDate)-Date.parse(r.startDate))/86400000},(_,i)=>{
   const d=new Date(Date.parse(r.startDate)+i*86400000).toISOString().slice(0,10);
@@ -93,6 +95,12 @@ export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfi
  const allocation=scheduleFlexibleCards(cards,slots,{gapMinutes:gap,policy,identityKey:identity,usedIdentities:usedNames,geographicHints:geographicPoints(records),fallbackReason:()=> 'NO_SLOT_WITH_TRANSFER_AND_REST_RESERVE'});
  withheld.push(...allocation.withheld.map(w=>({activityId:w.id,reason:w.reason})));
  const trip={id,revision:1,days,routes:[],destination:input.discoveryInput.destination.trim(),...input.metadata};
+ // The traveler explicitly supplied the overnight base; do not ask twice.
+ // A single-day outing has no implied overnight stay or hotel reservation.
+ if(days.length>1){
+  const place=days[0].startPlace;
+  trip.lodgingPlan={status:'user_planned',stays:[{id:'initial-base',name:place.slice(0,200).trim(),place,checkInDate:days[0].date,checkOutDate:days.at(-1).date,checkInMinute:null,checkOutMinute:null}]};
+ }
  return {...summarizeItinerary(trip,records,prefs,withheld),allocationStrategy:allocation.strategy};
 }
 export function summarizeItinerary(trip,records,prefs,withheld=[]){
