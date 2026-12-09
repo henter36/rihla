@@ -294,3 +294,33 @@ test('explicit airport selection routes only after checking place and ticket com
  assert.equal((await wrongZone.preview(a,'trip-a',request,{defaults:evidence.defaults})).status,'needs_destination');
  await assert.rejects(service.preview(a,'trip-a',{...request,destination:{...request.destination,confirm:false}},{defaults:evidence.defaults}),{code:'RETURN_INPUT_INVALID',status:400});
 });
+
+test('unified return response matches approved contract and configured explicit airport adapter is opt-in',async t=>{
+ const {a,receive,approve}=fixture(t);
+ const item=receive(a,'trip-a','unified',flight,{includeFlightSegments:true});
+ approve(a,item,'trip-a');
+ const calls=[],fetcher=async (url,options)=>{
+  calls.push({url,mask:options.headers['X-Goog-FieldMask']});
+  return new Response(JSON.stringify({id:'chosen',types:['airport'],timeZone:{id:'Europe/Istanbul'},displayName:{text:'Chosen airport'}}));
+ };
+ const route=async()=>evidence.observations[0].route;
+ const env={GOOGLE_MAPS_API_KEY:'synthetic'};
+ const request={baseRevision:1,mode:'taxi',bookingItemId:item.id,manualDeparture:{airport:'IST',departureAt:'2027-01-05T20:00:00Z',zone:'Europe/Istanbul'},destination:{kind:'selected_airport',placeId:'chosen',airport:'IST',terminal:null,confirm:true}};
+ const disabled=configuredReturnPlanService({env,fetcher,route});
+ const no=await disabled.evaluate(a,'trip-a',request,{defaults:evidence.defaults});
+ assertSchema('ReturnPlanPreview',no);
+ assert.equal(no.status,'needs_destination');
+ assert.equal(calls.length,0);
+ const service=configuredReturnPlanService({env,fetcher,route,allowSelectedAirportLookup:true});
+ const ready=await service.evaluate(a,'trip-a',request,{defaults:evidence.defaults});
+ assertSchema('ReturnPlanPreview',ready);
+ assert.equal(ready.status,'ready_estimate');
+ assert.equal(ready.destination.placeId,'chosen');
+ assert.equal(ready.departureReview,null);
+ assert.deepEqual(ready.airportCandidates,[]);
+ assert.equal(calls.length,1);
+ const incomplete=await service.evaluate(a,'trip-a',{baseRevision:1,bookingItemId:item.id},{defaults:evidence.defaults});
+ assertSchema('ReturnPlanPreview',incomplete);
+ assert.equal(incomplete.status,'needs_departure_details');
+ assert.equal(calls.length,1);
+});
