@@ -25,16 +25,18 @@ function accessWalkMillis(step){
  const ms=Number(step.staticDuration.slice(0,-1))*1000;
  return Number.isFinite(ms)&&ms<=86400000?ms:null;
 }
+function firstBoardingDeparture(step,access,now){
+ const at=transitTime(step.transitDetails?.stopDetails?.departureTime,now);
+ if(at===null)return null;
+ const leave=Math.floor((Date.parse(at)-access)/60000)*60000;
+ return leave>now?new Date(leave).toISOString():null;
+}
 function arrivalRouteDeparture(route,now){
  const steps=(Array.isArray(route?.legs)?route.legs:[]).flatMap(leg=>Array.isArray(leg.steps)?leg.steps:[]);
  if(!steps.length||steps.length>200)return null;
  let access=0;
  for(const step of steps){
-  if(step.travelMode==='TRANSIT'){
-   const at=transitTime(step.transitDetails?.stopDetails?.departureTime,now);
-   const leave=at===null?NaN:Math.floor((Date.parse(at)-access)/60000)*60000;
-   return Number.isFinite(leave)&&leave>now?new Date(leave).toISOString():null;
-  }
+  if(step.travelMode==='TRANSIT')return firstBoardingDeparture(step,access,now);
   const ms=accessWalkMillis(step);
   if(ms===null)return null;
   access+=ms;
@@ -49,10 +51,11 @@ export async function readReturnRouteObservations({origin,destination,mode,carAv
  const departureTime=transitTime(transitDepartureAt,now);
  const arrivalTime=transitDepartureAt===undefined?transitTime(transitArrivalAt,now):null;
  const allowed=allowedModes(mode,carAvailable,departureTime??arrivalTime),reads=new Map();
+ const transitSchedule=arrivalTime?{arrivalTime}:{departureTime};
  for(const m of allowed){
   const providerMode=m==='taxi'?'car':m;
   if(reads.has(providerMode))continue;
-  const input={...endpoints,mode:providerMode,...(providerMode==='transit'?(arrivalTime?{arrivalTime}:{departureTime}):{})};
+  const input={...endpoints,mode:providerMode,...(providerMode==='transit'?transitSchedule:{})};
   reads.set(providerMode,Promise.resolve().then(()=>route(input,{env,fetcher})).catch(()=>null));
  }
  const observations=await Promise.all(allowed.map(async m=>{
