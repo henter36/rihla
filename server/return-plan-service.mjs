@@ -8,7 +8,7 @@ async function lookupOne(lookup,hint){
  try{rows=await lookup(hint)}catch{return null}
  if(!Array.isArray(rows)||rows.length!==1)return null;
  const row=rows[0];
- return row?.airport===hint.airport&&(row.terminal??null)===hint.terminal?row:null;
+ return row!=null&&row.airport===hint.airport&&(row.terminal??null)===hint.terminal?row:null;
 }
 export function createReturnPlanService({lookupAirport,airportCatalog,route,env,fetcher}={}){
  return Object.freeze({
