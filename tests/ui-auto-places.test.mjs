@@ -176,3 +176,38 @@ test('#441 each outcome: what the app does and what the traveler reads', async (
   assert.equal(again.route.selection.days[0].stops[4].placeId, 'mine');
   assert.ok(!again.held.some(h => h.label === label('none')));
 });
+
+test('#449 review: a held stop takes only the traveler\'s explicit choice for that very stop, never a same-name place', async () => {
+  const st = (id, outcome) => ({id, label: 'بازار', placeId: '', confirmed: false, ...(outcome ? {searchOutcome: outcome} : {})});
+  const t = {tripId: 't', baseRevision: 1, fingerprint: 'f', canApprove: false, days: [
+    {dayId: 'd1', date: '2027-01-02', zone: 'Europe/Madrid', legs: [], stops: [st('A')]},
+    {dayId: 'd2', date: '2027-01-03', zone: 'Europe/Madrid', legs: [], stops: [st('B', 'provider_failed')]},
+  ]};
+  // Round 1: A (older server, no field) is searched and filled automatically; B waits.
+  const one = await ap.prepare({template: t, selection: em.routeSelection(t), chosen: {}}, 'إسطنبول', searching().search, null, 'r|إسطنبول');
+  assert.ok(one.route.selection.days[0].stops[0].placeId, 'A: filled');
+  assert.ok(!one.route.selection.days[1].stops[0].placeId, 'B: open');
+  // Round 2 (e.g. after an edit): A's automatic result is in memory under the same name; B stays open.
+  const s2 = searching();
+  const two = await ap.prepare({template: t, selection: em.routeSelection(t), chosen: {}}, 'إسطنبول', s2.search, one.known, 'r|إسطنبول');
+  assert.ok(two.route.selection.days[0].stops[0].placeId, 'A: from memory');
+  assert.ok(!two.route.selection.days[1].stops[0].placeId, 'B: not filled from A by name');
+  assert.deepEqual(two.held, [{label: 'بازار', outcome: 'provider_failed'}]);
+  assert.deepEqual(s2.queries, [], 'nothing searched again');
+  // The traveler explicitly chooses B's place: it stays for B.
+  const chosen = {...two.route, selection: em.changedStop(two.route.selection, 1, 0, 'baz-b', true), chosen: {...two.route.chosen, '1:0': {label: 'بازار', placeId: 'baz-b', name: 'بازار ب', address: null}}};
+  const three = await ap.prepare({template: t, selection: em.routeSelection(t), chosen: {}}, 'إسطنبول', searching().search, ap.remember(two.known, chosen), 'r|إسطنبول');
+  assert.equal(three.route.selection.days[1].stops[0].placeId, 'baz-b');
+  assert.deepEqual(three.held, []);
+});
+
+test('#449 review: one name with two different reasons keeps both', async () => {
+  const st = (id, outcome) => ({id, label: 'سوق', placeId: '', confirmed: false, searchOutcome: outcome});
+  const t = {tripId: 't', baseRevision: 1, fingerprint: 'f', canApprove: false, days: [{dayId: 'd1', date: '2027-01-02', zone: 'Europe/Madrid', legs: [], stops: [st('a', 'no_matches'), st('b', 'provider_failed'), st('c', 'no_matches')]}]};
+  const p = await ap.prepare({template: t, selection: em.routeSelection(t), chosen: {}}, 'مدريد', searching().search, null, 'r|مدريد');
+  assert.deepEqual(p.held.map(h => h.outcome), ['no_matches', 'provider_failed']);
+  assert.deepEqual(p.missing, ['سوق'], 'the name is listed once');
+  const note = ap.noteFor(p);
+  assert.match(note, /لم يُرجع البحث نتيجة لـ«سوق»/);
+  assert.match(note, /تعذر البحث عن «سوق»/);
+});

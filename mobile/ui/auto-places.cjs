@@ -120,10 +120,16 @@ async function prepare(route, locality, search, known = null, scope = norm(local
       if (!ambiguous.includes(st.label)) ambiguous.push(st.label);
       return;
     }
+    // A stop the server left open takes only the traveler's own explicit choice for this very stop
+    // (#449 review): never a place by name from another stop, nor an automatic result.
+    if (server.held) {
+      const own = mem.stops.get(stopKey(d, st));
+      if (own && !own.auto) next = setStop(next, di, si, st.label, own);
+      else if (!held.some(h => h.label === st.label && h.outcome === server.held)) held.push({label: st.label, outcome: server.held});
+      return;
+    }
     const hit = lookup(mem, d, st);
     if (hit.place) next = setStop(next, di, si, st.label, hit.place);
-    // A place the traveler chose in this draft still counts; otherwise the stop waits, with its reason.
-    else if (server.held) { if (!held.some(h => h.label === st.label)) held.push({label: st.label, outcome: server.held}); }
     else if (hit.ambiguous) { if (!ambiguous.includes(st.label)) ambiguous.push(st.label); }
     else {
       searched.add(stopKey(d, st));
@@ -137,7 +143,7 @@ async function prepare(route, locality, search, known = null, scope = norm(local
     if (p) next = setStop(next, di, si, st.label, p);
   }));
   mem = remember(mem, next);
-  const heldLabels = held.map(h => h.label).filter(l => !ambiguous.includes(l));
+  const heldLabels = [...new Set(held.map(h => h.label))].filter(l => !ambiguous.includes(l));
   return {route: next, missing: [...missing, ...ambiguous, ...heldLabels], notFound: missing, ambiguous, held, known: mem};
 }
 
