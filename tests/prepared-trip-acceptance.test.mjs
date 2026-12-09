@@ -116,6 +116,37 @@ test('device fixture enables real server preparation without caller injection or
   const prepared=await ap.prepare({template,selection:em.routeSelection(template),chosen:{}},raw.destination,async()=>{throw new Error('unexpected mobile fallback')});
   assert.ok(prepared.route.selection.days.flatMap(d=>d.stops).some(s=>s.label==='fixture-fixed'&&!s.confirmed));
   assert.equal((await req('/trips')).length,1);
+  // Explicitly choose the unresolved lodging/fixed stops from the actual server candidates.
+  const selection=prepared.route.selection;
+  for(const [di,day] of selection.days.entries())for(const [si,stop] of day.stops.entries()){
+   if(stop.confirmed)continue;
+   const candidate=ap.serverOptions(template.days[di].stops[si])[0];
+   assert.ok(candidate);
+   stop.placeId=candidate.placeId;stop.confirmed=true;
+  }
+  const review=await req(path+'/route-review',selection);
+  assert.equal(review.canApprove,true);
+  assert.equal((await req('/trips')).length,1);
+  const saved=await req(path+'/approve',{reviewId:review.reviewId,acceptTentativeActivities:true});
+  assert.equal(saved.bookingExecuted,false);
+  const tripPath='/trips/'+saved.trip.id;
+  const model=await req(tripPath+'/model');
+  assert.equal(model.revision,saved.trip.revision);
+  const expected=new Map(selection.days.flatMap(day=>day.stops.map(stop=>[JSON.stringify([day.dayId,stop.id]),stop.placeId])));
+  const observed=new Set();
+  for(const day of selection.days){
+   const proposal=await req(tripPath+'/proposals',{kind:'delay',day:day.dayId,minutes:0});
+   const later=await req(tripPath+'/proposals/'+proposal.id+'/route-review');
+   for(const row of later.days)for(const stop of row.stops){
+    const key=JSON.stringify([row.dayId,stop.id]);
+    assert.equal(stop.savedPlaceId,expected.get(key),stop.label);
+    assert.ok(stop.savedAt);
+    observed.add(key);
+   }
+  }
+  assert.equal(observed.size,expected.size);
+  assert.ok(model.days.flatMap(day=>day.items).filter(item=>item.kind==='activity'||item.kind==='booking').every(item=>item.placeId));
+  assert.equal((await req('/trips')).length,2);
  }finally{await new Promise(resolve=>f.server.close(resolve))}
 });
 test('local test server opts in only with generation enabled, explicit preparation flag and maps config',async()=>{
