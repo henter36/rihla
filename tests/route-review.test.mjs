@@ -137,7 +137,7 @@ test('transit queries at different departures are never reused across dates in o
 test('a stalled adapter is aborted at the existing departure deadline and releases the review slot',async()=>{
  const near=Date.parse('2027-01-02T08:00:00Z')-100;
  let stalled=true,seenSignal;
- const service=createRouteReviews({clock:()=>near,route:async (input,{signal})=>{
+ const service=createRouteReviews({clock:()=>stalled?near:now,route:async (input,{signal})=>{
   if(stalled){seenSignal=signal;return new Promise(()=>{})}
   return mock(input);
  }});
