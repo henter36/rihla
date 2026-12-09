@@ -83,12 +83,17 @@ function setStop(route, di, si, label, p) {
 
 const validId = x => typeof x === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(x);
 const candidate = c => c != null && validId(c.placeId) && typeof c.name === 'string' && c.name.trim() !== '';
+// searchOutcome (#441, owner-approved contract): the server already searched this stop, so the app
+// never searches it again on its own. Absent field: an older server, the earlier behavior.
+const HELD = new Set(['saved', 'incomplete', 'no_matches', 'provider_failed', 'not_requested', 'deadline_deferred']);
 function serverProposal(template, di, si) {
   const stop = template?.days?.[di]?.stops?.[si];
   const p = stop == null ? null : stop.proposedPlace;
-  if (!candidate(p)) return {};
-  if (p.match === 'matched') return {place: {placeId: p.placeId, name: p.name, address: p.address ?? null, auto: true}};
-  return {uncertain: true};
+  const outcome = stop?.searchOutcome;
+  if (candidate(p) && p.match === 'matched' && outcome !== 'incomplete') return {place: {placeId: p.placeId, name: p.name, address: p.address ?? null, auto: true}};
+  if (candidate(p) || serverOptions(stop).length) return {uncertain: true};
+  if (HELD.has(outcome)) return {held: outcome};
+  return {};
 }
 // The server's proposal and alternatives for a stop the traveler still has to choose.
 function serverOptions(templateStop) {
@@ -104,7 +109,7 @@ async function prepare(route, locality, search, known = null, scope = norm(local
   let mem = scoped(known, scope), next = route;
   // Only the stops sent to search receive a search result: identity (day, stop, label), never
   // the label alone, so an uncertain, ambiguous or already-filled stop of the same name is untouched.
-  const toSearch = [], ambiguous = [], searched = new Set();
+  const toSearch = [], ambiguous = [], searched = new Set(), held = [];
   next.selection.days.forEach((d, di) => d.stops.forEach((st, si) => {
     if (st.confirmed && st.placeId) return;
     // #401: the server's own preparation comes first. «matched» is proposed like a search result;
@@ -113,6 +118,14 @@ async function prepare(route, locality, search, known = null, scope = norm(local
     if (server.place) { next = setStop(next, di, si, st.label, server.place); return; }
     if (server.uncertain) {
       if (!ambiguous.includes(st.label)) ambiguous.push(st.label);
+      return;
+    }
+    // A stop the server left open takes only the traveler's own explicit choice for this very stop
+    // (#449 review): never a place by name from another stop, nor an automatic result.
+    if (server.held) {
+      const own = mem.stops.get(stopKey(d, st));
+      if (own && !own.auto) next = setStop(next, di, si, st.label, own);
+      else if (!held.some(h => h.label === st.label && h.outcome === server.held)) held.push({label: st.label, outcome: server.held});
       return;
     }
     const hit = lookup(mem, d, st);
@@ -130,7 +143,8 @@ async function prepare(route, locality, search, known = null, scope = norm(local
     if (p) next = setStop(next, di, si, st.label, p);
   }));
   mem = remember(mem, next);
-  return {route: next, missing: [...missing, ...ambiguous], notFound: missing, ambiguous, known: mem};
+  const heldLabels = [...new Set(held.map(h => h.label))].filter(l => !ambiguous.includes(l));
+  return {route: next, missing: [...missing, ...ambiguous, ...heldLabels], notFound: missing, ambiguous, held, known: mem};
 }
 
 // Review list: one line per distinct place; a label with two places is marked so both addresses
@@ -150,8 +164,21 @@ function noteFor(p) {
   const parts = [];
   if (p.notFound?.length) parts.push(TEXT.missing(p.notFound));
   if (p.ambiguous?.length) parts.push(`لـ${p.ambiguous.map(l => quoted(l)).join('، ')} أكثر من مكان محتمل؛ اختر المقصود.`);
+  for (const [outcome, text] of Object.entries(HELD_TEXT)) {
+    const labels = (p.held ?? []).filter(h => h.outcome === outcome).map(h => quoted(h.label));
+    if (labels.length) parts.push(text(labels.join('، ')));
+  }
   return parts.join(' ');
 }
+// Why a stop the server already searched is left to the traveler. «No result» is not «not there».
+const HELD_TEXT = {
+  no_matches: l => `لم يُرجع البحث نتيجة لـ${l}، وهذا لا يعني أنه غير موجود؛ ابحث عنه أو اختر مكانًا.`,
+  provider_failed: l => `تعذر البحث عن ${l} لدى مزوّد الخرائط الآن؛ ابحث عنه بنفسك أو أعد المحاولة لاحقًا.`,
+  deadline_deferred: l => `لم نكمل البحث عن ${l} في الوقت المتاح؛ ابحث عنه أو أعد المحاولة.`,
+  not_requested: l => `لم نجد صيغة بحث مناسبة لـ${l}؛ حدده من البحث.`,
+  incomplete: l => `نتائج ${l} ناقصة؛ حدده من البحث.`,
+  saved: l => `${l} محفوظ سابقًا لكنه يحتاج تحديدًا من جديد.`,
+};
 const TEXT = {
   preparing: 'نجهّز أماكن المحطات ونراجع الانتقالات…',
   missing: labels => `لم نجد مكان ${labels.map(l => quoted(l)).join('، ')}؛ حدده من البحث وتبقى بقية الأماكن كما هي.`,
