@@ -1,5 +1,6 @@
-// Preview of «خطة العودة» (#383, proposed): returns the synthetic contract examples, never saves.
-// No flight is known until the traveler types one; «مدينتي» gives the ground return.
+// Preview of «خطة العودة» (#383, #476, proposed): returns the synthetic contract examples, never saves.
+// The stored ticket is offered for review first; after the departure, the airport's place is asked
+// for (synthetic candidates) until the traveler confirms one; returnKind:'ground' gives the ground return.
 const READY = require('../../contracts/examples/proposed/return-plan-preview.json');
 const NEEDS = require('../../contracts/examples/proposed/return-plan-needs-departure.json');
 const GROUND = require('../../contracts/examples/proposed/return-plan-ground.json');
@@ -48,13 +49,29 @@ function estimate(body) {
   return out;
 }
 
+// The synthetic stored ticket's departure, as the server would prepare it for review (#473/#477).
+const REVIEW = {bookingItemId: READY.flight.bookingItemId, segmentId: READY.flight.segmentId, departureLocalDate: '2027-01-05', departureLocalMinute: 120, reviewRequired: true,
+  manualDeparture: {airport: READY.flight.airport, departureAt: READY.flight.departureAt, zone: READY.flight.zone, terminal: null, bookingItemId: READY.flight.bookingItemId}};
+const CANDIDATES = [{airport: 'IST', ident: 'SYN1', name: 'مطار اصطناعي للمعاينة', country: 'TR', city: 'إسطنبول', type: 'large_airport', scheduledService: true, sourceUrl: 'https://ourairports.com/data/', reviewRequired: true}];
+function needsAirport(body) {
+  const out = estimate(body);
+  return {...clone(NEEDS), status: 'needs_destination', flight: out.flight, zone: out.zone, destination: null, airportCandidates: clone(CANDIDATES)};
+}
+function withAirport(body) {
+  const out = estimate(body);
+  out.destination = {label: 'المطار الذي اخترته', source: 'selected_place', placeId: body.destination.placeId};
+  return out;
+}
+
 function createReturnPlanPreview(getModel) {
   return function preview(body) {
     const model = getModel();
     if (!Number.isInteger(body?.baseRevision)) throw fail(400, 'بيانات غير صالحة');
     if (body.baseRevision !== model.revision) throw fail(409, 'تغيرت مراجعة الرحلة');
-    let out = clone(NEEDS);
-    if (body.destination?.kind === 'home_base') out = clone(GROUND);
+    let out = {...clone(NEEDS), departureReview: clone(REVIEW), airportCandidates: []};
+    if (body.returnKind === 'ground' || body.destination?.kind === 'home_base') out = clone(GROUND);
+    else if (body.destination?.kind === 'selected_airport' && body.destination.confirm === true) out = withAirport(body);
+    else if (body.manualDeparture && body.bookingItemId) out = needsAirport(body);
     else if (body.manualDeparture || body.bookingItemId) out = estimate(body);
     return {...out, tripId: 'trip-ist', baseRevision: model.revision};
   };
