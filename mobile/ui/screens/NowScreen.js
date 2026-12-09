@@ -1,19 +1,20 @@
 // الآن — spec §4.4 (during) and §5.3 (before)
-import React,{useState} from 'react';
+import React from 'react';
 import {Pressable,ScrollView,StyleSheet,View} from 'react-native';
 import {Banner,Button,Card,Icon,SectionHeader,Txt} from '../components';
 const {color:c,radius,space,size}=require('../tokens.cjs');
+const cm=require('../checklist-model.cjs');
 
+// A server «done» (item.fixed) cannot be unticked here; the rest are kept on the device (#411).
 function Check({item,onToggle}){
- return <Pressable accessibilityRole="checkbox" accessibilityState={{checked:item.done}} aria-checked={item.done} onPress={()=>onToggle(item.id)} style={s.check}>
+ const locked=item.fixed||!onToggle;
+ return <Pressable accessibilityRole="checkbox" accessibilityState={{checked:item.done,disabled:locked}} aria-checked={item.done} disabled={locked} onPress={()=>onToggle(item.id,!item.done)} style={s.check}>
   <View style={[s.box,item.done&&{backgroundColor:c.primary,borderColor:c.primary}]}>{item.done&&<Icon name="check" tint={c.onHeader} size={16}/>}</View>
   <Txt style={[{flex:1},item.done&&{color:c.muted,textDecorationLine:'line-through'}]}>{item.title}</Txt>
  </Pressable>;
 }
 
-export default function NowScreen({view,onGo,onLate}){
- const [done,setDone]=useState({});
- const toggle=id=>setDone(d=>({...d,[id]:!d[id]}));
+export default function NowScreen({view,onGo,onLate,checks={},onToggleCheck=null}){
  if(view.mode==='before')return <ScrollView contentContainerStyle={{paddingBottom:120}}>
   <View style={s.head}>
    <Txt style={s.headMuted}>رحلتك القادمة</Txt>
@@ -25,9 +26,9 @@ export default function NowScreen({view,onGo,onLate}){
   </View>
   <View style={s.body}>
    <SectionHeader title="ما يهمّك الآن"/>
-   {view.groups.map(g=><Card key={g.id}>
+   {cm.applyChecks(view.groups,checks).map(g=><Card key={g.id}>
     <Txt weight="bold" style={{fontSize:size.xs+1,color:g.id==='this_week'?c.warnFg:c.muted}}>{g.label}</Txt>
-    {g.items.map(i=><Check key={i.id} item={{...i,done:done[i.id]??i.done}} onToggle={toggle}/>)}
+    {g.items.map(i=><Check key={i.id} item={i} onToggle={onToggleCheck}/>)}
    </Card>)}
   </View>
  </ScrollView>;

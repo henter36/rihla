@@ -40,6 +40,7 @@ const {localClock}=require('../trip-presentation.cjs');
 const albm=require('./album-model.cjs');
 const lm=require('./lodging-model.cjs');
 const rck=require('./route-check-model.cjs');
+const cm=require('./checklist-model.cjs');
 
 const EDITS=new Set(['move','remove']);
 // Directions to the next activity by name in the maps app (a search, not a verified route).
@@ -54,9 +55,9 @@ async function loadLate(source,trip,now){
  const template=await source.get(`/trips/${trip.id}/active-replan?dayId=${encodeURIComponent(day.id)}`);
  return {tripId:trip.id,title:trip.destination??'',template,day};
 }
-function NowArea({late,nowView,source,onLate,onDone,onCancel}){
+function NowArea({late,nowView,source,onLate,onDone,onCancel,checks,onToggleCheck}){
  const next=nowView?.next;
- if(!late)return <NowScreen view={nowView} onGo={next?()=>openDirections(next):null} onLate={onLate}/>;
+ if(!late)return <NowScreen view={nowView} onGo={next?()=>openDirections(next):null} onLate={onLate} checks={checks} onToggleCheck={onToggleCheck}/>;
  return <RunningLate template={late.template} day={late.day} locality={late.title} api={lateApi(source,late.tripId)} now={Date.now} onDone={onDone} onCancel={onCancel}/>;
 }
 const enc=encodeURIComponent;
@@ -180,6 +181,14 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  // #320: the request ID of a new trip still being built, kept per account on the device.
  const [pendingRecord,setPendingRecord]=useState(null);
  useEffect(()=>{if(store?.loadPending)setPendingRecord(nt.readPending(store.loadPending()))},[store]);
+ // «ما يهمّك الآن» (#411): ticks kept per account on the device, so reopening the app keeps them.
+ const [checksText,setChecksText]=useState('');
+ useEffect(()=>{try{setChecksText(store?.loadChecks?.()??'')}catch{setChecksText('')}},[store]);
+ const toggleCheck=(tripId,itemId,done)=>{
+  const next=cm.writeCheck(checksText,tripId,itemId,done);
+  setChecksText(next);
+  try{store?.saveChecks?.(next)}catch{/* device storage unavailable: the tick lasts until the app closes */}
+ };
  const pending={record:pendingRecord,remember:(requestId,destination)=>{
   const record=requestId?nt.pendingRecord(requestId,destination):null;
   setPendingRecord(record);
@@ -430,7 +439,8 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
      {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}
      {...recheckProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,today,!offline&&recheckDay)}/>}
    {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending}/>}
-   {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}/>}
+   {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}
+     checks={data.focus?cm.readChecks(checksText,data.focus.id):{}} onToggleCheck={data.focus?(itemId,done)=>toggleCheck(data.focus.id,itemId,done):null}/>}
    {dest==='account'&&editing&&!privacy&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
      saving={editing.saving} error={editing.error} onSave={saveEditor} onCancel={()=>setEditing(null)}/>}
    {dest==='account'&&privacy&&<PrivacyArea privacy={privacy} preview={!!source.preview} closePrivacy={closePrivacy} sendPrivacy={sendPrivacy} downloadExport={downloadExport}/>}
