@@ -133,3 +133,28 @@ test('transit queries at different departures are never reused across dates in o
  assert.equal(transitCalls.length,2);
  assert.notEqual(transitCalls[0].departureTime,transitCalls[1].departureTime);
 });
+
+test('a stalled adapter is aborted at the existing departure deadline and releases the review slot',async()=>{
+ const near=Date.parse('2027-01-02T08:00:00Z')-100;
+ let stalled=true,seenSignal;
+ const service=createRouteReviews({clock:()=>near,route:async (input,{signal})=>{
+  if(stalled){seenSignal=signal;return new Promise(()=>{})}
+  return mock(input);
+ }});
+ await assert.rejects(service.review(trip,'p',proposal,fixture(),{env:{}}),{code:'ROUTE_REVIEW_EXPIRED'});
+ assert.equal(seenSignal.aborted,true);
+ stalled=false;
+ const result=await service.review(trip,'p',proposal,fixture(),{env:{}});
+ assert.equal(result.canApprove,true);
+});
+test('a failed route stops the review without repeated requests or approval',async()=>{
+ const calls=[],service=createRouteReviews({clock:()=>now,route:async input=>{
+  calls.push(input);
+  throw Object.assign(new Error('synthetic failure'),{code:'PROVIDER_UNAVAILABLE'});
+ }});
+ const result=await service.review(trip,'p',proposal,fixture(),{env:{}});
+ assert.equal(result.canApprove,false);
+ assert.equal(result.requests,1);
+ assert.equal(result.reviewId,undefined);
+ assert.equal(calls.length,1);
+});
