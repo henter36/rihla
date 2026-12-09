@@ -59,7 +59,9 @@ export function propose(trip:Trip,edit:Edit):Proposal {
  if(edit.kind==='endPlace'){if(!edit.place.trim())throw Error('empty location');d.endPlace=edit.place;for(let j=i+1;j<next.days.length;j++)affected.push(next.days[j].id);}
  const reflowIssues=reflow(next,d,0);
  const issues=assess(next);for(const x of reflowIssues)if(!issues.some(y=>y.day===x.day&&y.code===x.code&&y.message===x.message))issues.push(x);
- for(const x of issues)if(!affected.includes(x.day))affected.push(x.day);
+ // Missing route evidence on an untouched day is not a schedule change.
+ // Keep all issues visible; only structural conflicts extend review scope.
+ for(const x of issues)if(x.code!=='ROUTE_UNVERIFIED'&&!affected.includes(x.day))affected.push(x.day);
  return {baseRevision:trip.revision,next,issues,affected};
 }
 export function approve(current:Trip,p:Proposal):Trip {
