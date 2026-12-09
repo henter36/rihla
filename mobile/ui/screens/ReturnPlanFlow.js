@@ -44,12 +44,12 @@ function TicketReview({review,busy,onUse}){
 }
 
 // #476: when the airport's place is not known, the traveler finds it and confirms it explicitly.
-function AirportPick({code,candidates,search,busy,onConfirm}){
+function AirportPick({code,city,candidates,search,busy,onConfirm}){
  const [picked,setPicked]=useState(null);
  return <Card style={s.gap}>
   <Txt weight="semibold">{`حدد موقع مطار ${code}`}</Txt>
   {candidates.length>0&&<Txt style={s.caption}>{'مطارات بهذا الرمز للمساعدة فقط، وليست موقعًا معتمدًا: '+candidates.map(c=>c.text).join('؛ ')}</Txt>}
-  {!picked&&<StopSearch label={`مطار ${code}`} locality="" search={search} onPick={(placeId,name,address)=>setPicked({placeId,name,address})}/>}
+  {!picked&&<StopSearch label={`مطار ${code}`} locality={city} search={search} onPick={(selection,name,address)=>setPicked({placeId:selection.placeId,name,address})}/>}
   {picked&&<>
    <Txt>{picked.name}{picked.address?` — ${picked.address}`:''}</Txt>
    <Button title={`نعم، هذا مطار رحلتي (${code})`} disabled={busy} onPress={()=>onConfirm(picked.placeId)}/>
@@ -107,7 +107,7 @@ export default function ReturnPlanFlow({model,dayId,api,onCancel}){
    {view.conflicts.map(k=><Banner key={k.key} tone="danger" text={k.text}/>)}
   </Card>}
   {review&&<TicketReview review={review} busy={busy} onUse={()=>run(rp.useTicket(choice,review))}/>}
-  {view?.ask==='destination'&&code&&<AirportPick code={code} candidates={rp.airportCandidates(preview)} search={api.search} busy={busy} onConfirm={placeId=>{const next=rp.airportChoice(choice,preview,placeId);if(next)run(next)}}/>}
+  {view?.ask==='destination'&&code&&<AirportPick code={code} city={rp.airportCity(preview)} candidates={rp.airportCandidates(preview)} search={api.search} busy={busy} onConfirm={placeId=>{const next=rp.airportChoice(choice,preview,placeId);if(next)run(next)}}/>}
   {view?.ask==='departure'&&<Departure days={days} zone={preview.zone} busy={busy} onSubmit={manualDeparture=>run({...choice,manualDeparture})}/>}
   {view?.ask==='flight'&&view.choices.map(k=><Button key={k.key} variant="outline" title={k.text} disabled={busy} onPress={()=>run({...choice,bookingItemId:k.bookingItemId,segmentId:k.segmentId})}/>)}
   {view?.ask==='origin'&&<Card style={s.gap}>

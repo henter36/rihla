@@ -102,6 +102,10 @@ function airportCandidates(preview) {
 function airportCode(preview) {
   return preview?.flight?.airport ?? preview?.departureReview?.manualDeparture?.airport ?? preview?.airportCandidates?.[0]?.airport ?? null;
 }
+// The candidates' city fills the search; the traveler can still change it. Never a guessed place.
+function airportCity(preview) {
+  return preview?.airportCandidates?.find(c => c.airport === airportCode(preview))?.city ?? '';
+}
 function airportChoice(choice, preview, placeId) {
   const airport = airportCode(preview);
   if (!AIRPORT.test(airport ?? '') || typeof placeId !== 'string' || !placeId) return null;
@@ -131,7 +135,9 @@ function view(preview, refDate) {
   const base = {state: preview.status, ask: ASK[preview.status] ?? null, origin, destination, flight, note: preview.note,
     disclaimer: 'تقدير للمساعدة؛ ليس تأكيدًا من المطار أو الناقل، ولا حجزًا.'};
   if (preview.status !== 'ready_estimate') {
-    return {...base, text: STATUS_TEXT[preview.status] ?? 'لم نكمل الاقتراح.', choices: preview.flightChoices.map(c => ({key: `${c.bookingItemId}|${c.segmentId}`, bookingItemId: c.bookingItemId, segmentId: c.segmentId, text: [c.label, c.airport, c.departureAt ? at(c.departureAt) : 'وقت الإقلاع غير معروف'].filter(Boolean).join(' · ')})),
+    // A known flight whose airport place is not settled is not «no flight» (#476).
+    const airportOnly = preview.status === 'needs_destination' && AIRPORT.test(preview.flight?.airport ?? '');
+    return {...base, text: airportOnly ? `نعرف رحلتك من ${preview.flight.airport}؛ بقي تحديد موقع المطار لنحسب الطريق إليه.` : STATUS_TEXT[preview.status] ?? 'لم نكمل الاقتراح.', choices: preview.flightChoices.map(c => ({key: `${c.bookingItemId}|${c.segmentId}`, bookingItemId: c.bookingItemId, segmentId: c.segmentId, text: [c.label, c.airport, c.departureAt ? at(c.departureAt) : 'وقت الإقلاع غير معروف'].filter(Boolean).join(' · ')})),
       conflicts: preview.conflicts.map(k => ({key: k.activityId, text: `${k.title}: ${k.reason}${k.protected ? ' (محمي، لا يتحرك)' : ''}`}))};
   }
   const target = preview.recommendedAirportArrivalAt ? ' لتصل ' + at(preview.recommendedAirportArrivalAt) : '';
@@ -164,4 +170,4 @@ function errorText(e) {
   return 'تعذر اقتراح خطة العودة. حاول مرة أخرى.';
 }
 
-module.exports = {SOURCE, MODE, dayLabel, isDepartureDay, when, zonedIso, manualDeparture, request, groundChoice, departureReview, useTicket, airportCandidates, airportCode, airportChoice, view, adjust, errorText};
+module.exports = {SOURCE, MODE, dayLabel, isDepartureDay, when, zonedIso, manualDeparture, request, groundChoice, departureReview, useTicket, airportCandidates, airportCode, airportCity, airportChoice, view, adjust, errorText};

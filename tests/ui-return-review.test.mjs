@@ -47,6 +47,9 @@ test('an unknown airport place is chosen and confirmed by the traveler; candidat
   assert.equal(needs.status, 'needs_destination');
   assert.equal(rp.airportCode(needs), 'IST');
   assert.deepEqual(rp.airportCandidates(needs).map(c => c.text), ['مطار اصطناعي للمعاينة (IST) · إسطنبول، TR']);
+  assert.equal(rp.airportCity(needs), 'إسطنبول', 'the search starts from the candidates\' city');
+  assert.equal(rp.view(needs, '2027-01-04').text, 'نعرف رحلتك من IST؛ بقي تحديد موقع المطار لنحسب الطريق إليه.', 'a known flight is never «no flight»');
+  assert.equal(rp.airportCity({}), '');
   const choice = rp.airportChoice(rp.useTicket({}, review), needs, 'synthetic-airport-place');
   assert.deepEqual(choice.destination, {kind: 'selected_airport', placeId: 'synthetic-airport-place', airport: 'IST', terminal: null, confirm: true});
   const ready = step(choice);
@@ -70,6 +73,8 @@ test('wiring: the flow offers the ticket, the airport search and the ground retu
   const screen = read('mobile/ui/screens/ReturnPlanFlow.js');
   assert.match(screen, /\{review&&<TicketReview review=\{review\} busy=\{busy\} onUse=\{\(\)=>run\(rp\.useTicket\(choice,review\)\)\}\/>\}/);
   assert.match(screen, /title="نعم، هذا موعد رحلتي"/);
+  // StopSearch hands over {placeId, confirmed} (place-selection.selectPlace), not a bare id.
+  assert.match(screen, /onPick=\{\(selection,name,address\)=>setPicked\(\{placeId:selection\.placeId,name,address\}\)\}/);
   assert.match(screen, /view\?\.ask==='destination'&&code&&<AirportPick/);
   assert.match(screen, /onPress=\{\(\)=>run\(rp\.groundChoice\(choice\)\)\}/);
   assert.doesNotMatch(screen, /manualDeparture:undefined,destination:\{kind:'home_base'\}/, 'the old ground request kept booking fields');
