@@ -160,13 +160,15 @@ function editPreviewView(result, model) {
   else if (result.status === 'edit_preview') text = result.changes.map(c => (c.kind === 'remove' ? `يُحذف «${title(c.activityId)}» من المسودة.` : `يتغير «${title(c.activityId)}».`)).join(' ');
   else return {blocked: true, text: 'لا يمكن تطبيق هذا التعديل.', issues: (result.issues ?? []).map(x => x.message ?? x.code)};
   const n = result.affectedDays?.length ?? 0;
-  return {blocked: false, text, issues: (result.issues ?? []).map(x => x.message ?? x.code), affected: n > 1 ? `يؤثر في ${f.arabicCount(n, {one: 'يوم واحد', two: 'يومين', few: k => `${k} أيام`, many: k => `${k} يومًا`})}` : null, note: result.note};
+  return {blocked: false, text, issues: (result.issues ?? []).map(x => x.message ?? x.code), affected: n > 1 ? `يؤثر في ${daysAfterIn(n)}` : null, note: result.note};
 }
 
+// Days after «في» (genitive dual «يومين»).
+const daysAfterIn = n => f.arabicCount(n, {one: 'يوم واحد', two: 'يومين', few: k => `${k} أيام`, many: k => `${k} يومًا`});
 // «9 أنشطة في 3 أيام»، «14 نشاطًا في 12 من 14 يومًا»: counts agree with the number (#113: up to 14 days).
 function draftSummary(c) {
   const acts = f.arabicCount(c.scheduledActivities, {zero: 'لا أنشطة', one: 'نشاط واحد', two: 'نشاطان', few: k => `${k} أنشطة`, many: k => `${k} نشاطًا`});
-  const total = f.arabicCount(c.totalDays, {one: 'يوم واحد', two: 'يومين', few: k => `${k} أيام`, many: k => `${k} يومًا`});
+  const total = daysAfterIn(c.totalDays);
   return c.daysWithActivities === c.totalDays ? `${acts} في ${total}` : `${acts} في ${c.daysWithActivities} من ${total}`;
 }
 function generationError(e) {

@@ -121,6 +121,8 @@ function chosenName({done, saved, picked}) {
 // Route review: Rihla fills each stop from the first search result (auto-places.cjs) and the
 // traveler sees the places before saving; this step is for a place not found or changed by hand.
 // model (optional) names days by their place in the trip: the template holds affected days only.
+// «حدد مكان 28 محطة»: the count agrees with the number (genitive dual after «مكان»).
+const stationsText = n => f.arabicCount(n, {one: 'محطة واحدة', two: 'محطتين', few: k => `${k} محطات`, many: k => `${k} محطة`});
 function routeView(template, selection, chosen, model = null) {
   const labelOf = (d, id) => d.stops.find(s => s.id === id)?.label ?? id;
   const days = template.days.map((d, di) => ({
@@ -157,7 +159,7 @@ function routeView(template, selection, chosen, model = null) {
   const total = selection.days.reduce((n, d) => n + d.stops.length, 0);
   let hint = 'كل المحطات لها أماكن. غيّر ما تريد ثم راجع الانتقالات.';
   if (missing === total) hint = 'حدد مكان كل محطة من نتائج البحث، أو اطلب الاقتراحات دفعة واحدة.';
-  else if (missing) hint = `حدد مكان ${f.arabicCount(missing, {one: 'محطة واحدة', two: 'محطتين', few: k => `${k} محطات`, many: k => `${k} محطة`})} فقط؛ بقية الأماكن جاهزة.`;
+  else if (missing) hint = `حدد مكان ${stationsText(missing)} فقط؛ بقية الأماكن جاهزة.`;
   return {days, ready: confirmed, missing, hint};
 }
 

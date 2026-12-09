@@ -215,3 +215,17 @@ test('#113: up to 14 days, and counts agree with the number in the draft summary
     assert.equal(nt.draftSummary({scheduledActivities, daysWithActivities, totalDays}), text);
   }
 });
+
+test('#113: the route step counts stations with the right form', () => {
+  const stop = i => ({id: 's' + i, label: 'محطة ' + i, placeId: '', confirmed: false});
+  const t = n => ({tripId: 't', baseRevision: 1, fingerprint: 'f', canApprove: false, days: [{dayId: 'd1', date: '2027-01-02', zone: 'Europe/Madrid', legs: [], stops: Array.from({length: n}, (_, i) => stop(i))}]});
+  const hint = (n, open) => {
+    const tt = t(n);
+    let sel = em.routeSelection(tt);
+    for (let i = open; i < n; i++) sel = em.changedStop(sel, 0, i, 'p' + i, true);
+    return em.routeView(tt, sel, {}).hint;
+  };
+  assert.match(hint(30, 28), /حدد مكان 28 محطة فقط/);
+  assert.match(hint(5, 2), /حدد مكان محطتين فقط/);
+  assert.match(hint(5, 3), /حدد مكان 3 محطات فقط/);
+});
