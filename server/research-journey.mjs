@@ -1,3 +1,4 @@
+import {validateModelBudgetProfile,modelJourneyBudget} from './research-model-budget.mjs';
 import {DEFAULT_SOURCE_REQUESTS,validateSourceBudget,inspectionDeadlineMs} from './research-source-budget.mjs';
 import {restoreJourneyProgress} from './generation-journey-progress.mjs';
 import {assertJourneyPolicy} from './generation-journey-policy.mjs';
@@ -28,18 +29,19 @@ function compareHosts(a,b){
  if(a>b)return 1;
  return 0;
 }
-export function newJourneyState(input,hosts,now=Date.now(),sourceBudget=DEFAULT_SOURCE_REQUESTS){
+export function newJourneyState(input,hosts,now=Date.now(),sourceBudget=DEFAULT_SOURCE_REQUESTS,modelBudgetProfile='legacy'){
  validateSourceBudget(sourceBudget);
+ validateModelBudgetProfile(modelBudgetProfile);
  if(!cleanHosts(hosts))throw fail('APPROVED_HOSTS_REQUIRED');
- return {version:1,input,hosts:[...new Set(hosts.map(s=>s.toLowerCase()))].sort(compareHosts),createdAt:now,stages:{},status:'created',sourceBudget};
+ return {version:1,input,hosts:[...new Set(hosts.map(s=>s.toLowerCase()))].sort(compareHosts),createdAt:now,stages:{},status:'created',sourceBudget,modelBudgetProfile};
 }
 const reconstructedJourneys=new WeakSet();
 const policyBoundJourneys=new WeakSet();
 // No worker/HTTP activation: the owner-scoped loader must validate original
 // input, checkpoint identities, current source policy and execution ownership.
-export function restoreProjectedJourneyState(input,hosts,progress,results,sourceBudget=DEFAULT_SOURCE_REQUESTS){
+export function restoreProjectedJourneyState(input,hosts,progress,results,sourceBudget=DEFAULT_SOURCE_REQUESTS,modelBudgetProfile='legacy'){
  const restored=restoreJourneyProgress(progress,results);
- const state={...newJourneyState(input,hosts,restored.createdAt,sourceBudget),...restored};
+ const state={...newJourneyState(input,hosts,restored.createdAt,sourceBudget,modelBudgetProfile),...restored};
  reconstructedJourneys.add(state);
  return state;
 }
@@ -56,25 +58,31 @@ function validateRecoveredInspections(results,hosts,sourceBudget){
  }
  if(requests>sourceBudget){throw fail('STAGE_REQUIRES_REVIEW')}
 }
-export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progress,results,sourceBudget=DEFAULT_SOURCE_REQUESTS){
+export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progress,results,sourceBudget=DEFAULT_SOURCE_REQUESTS,modelBudgetProfile='legacy'){
  validateSourceBudget(sourceBudget);
- assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget});
+ assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget,modelBudgetProfile});
  validateRecoveredInspections(results,hosts,sourceBudget);
- const state=restoreProjectedJourneyState(input,hosts,progress,results,sourceBudget);
+ const state=restoreProjectedJourneyState(input,hosts,progress,results,sourceBudget,modelBudgetProfile);
+ if(providerStageCount(state)>modelJourneyBudget(modelBudgetProfile).providerRequests){throw fail('STAGE_REQUIRES_REVIEW')}
  if(sourceRegistry!=null)state.sourceRegistry=validateSourceRegistry(sourceRegistry,input.destination);
  policyBoundJourneys.add(state);
  return state;
+}
+function providerStageCount(state){return Object.keys(state.stages).filter(k=>k.startsWith('provider:')).length;}
+export function journeyBudget(state){
+ return {...JOURNEY_BUDGET,...modelJourneyBudget(state.modelBudgetProfile),sourceRequests:validateSourceBudget(state.sourceBudget)};
 }
 export function journeySummary(state){
  const stages=Object.entries(state.stages??{}).map(([name,s])=>({name,status:s.status,...(s.code?{code:s.code}:{})}));
  const paid=stages.filter(s=>s.name.startsWith('provider:')).length;
  const sourceRequests=['inspect_primary','inspect_supplement','inspect_critical'].reduce((n,k)=>n+(state.stages?.[k]?.value?.sourceRequests??0),0);
  const result=state.result,sourceCoverage=journeySourceCoverage(state);
- return {status:state.status,canApprove:false,budget:{...JOURNEY_BUDGET,sourceRequests:validateSourceBudget(state.sourceBudget)},providerRequestsAttempted:paid,sourceRequests,stages,summary:result?.summary??null,coverage:result?.preview?.coverageQuality??null,...(state.indexLookup?{indexLookup:state.indexLookup}:{}),...(sourceCoverage?{sourceCoverage}:{}),...(state.criticalFields?{criticalFields:state.criticalFields}:{}),...(state.criticalInspection?{criticalInspection:state.criticalInspection}:{}),...(state.criticalReview?{criticalReview:state.criticalReview}:{}),...(state.finalVerification?{finalVerification:state.finalVerification}:{}),activities:result?.activities?.map(a=>({id:a.id,name:a.name,place:a.place,status:a.status,issues:a.issues,missing:a.missing,directEvidenceCount:a.directEvidenceCount}))??[],alternatives:result?.alternatives??[],note:'مسودة غير معتمدة؛ لا ضمان للتوفر أو المسار أو الحجز. عدد الطلبات يشمل المحاولات المسجلة وليس فاتورة المزود.'};
+ return {status:state.status,canApprove:false,budget:journeyBudget(state),providerRequestsAttempted:paid,sourceRequests,stages,summary:result?.summary??null,coverage:result?.preview?.coverageQuality??null,...(state.indexLookup?{indexLookup:state.indexLookup}:{}),...(sourceCoverage?{sourceCoverage}:{}),...(state.criticalFields?{criticalFields:state.criticalFields}:{}),...(state.criticalInspection?{criticalInspection:state.criticalInspection}:{}),...(state.criticalReview?{criticalReview:state.criticalReview}:{}),...(state.finalVerification?{finalVerification:state.finalVerification}:{}),activities:result?.activities?.map(a=>({id:a.id,name:a.name,place:a.place,status:a.status,issues:a.issues,missing:a.missing,directEvidenceCount:a.directEvidenceCount}))??[],alternatives:result?.alternatives??[],note:'مسودة غير معتمدة؛ لا ضمان للتوفر أو المسار أو الحجز. عدد الطلبات يشمل المحاولات المسجلة وليس فاتورة المزود.'};
 }
 export async function runJourney(state,{services,save,env,fetcher}={}){
  if(state?.version!==1||!cleanHosts(state.hosts)||!state.stages||typeof save!=='function'||!services)throw fail('INVALID_JOURNEY_STATE');
- const sourceBudget=validateSourceBudget(state.sourceBudget);
+ const sourceBudget=validateSourceBudget(state.sourceBudget),modelBudget=modelJourneyBudget(state.modelBudgetProfile);
+ if(providerStageCount(state)>modelBudget.providerRequests){throw fail('STAGE_REQUIRES_REVIEW')}
  const {validate,discover,extract,enrich,inspect,reconcile,supplement}=services;
  const input=validate(state.input); // validate all input before any paid request
  if(state.sourceRegistry)validateSourceRegistry(state.sourceRegistry,input.destination);
@@ -145,11 +153,13 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
  const recovered=name=>policyBoundJourneys.has(state)&&replayOrder.includes(name);
  const paid=async(id,body,profile,reviewCards=body.candidates)=>{
  const name='provider:'+id;
+ if(!Object.hasOwn(state.stages,name)&&providerStageCount(state)>=modelBudget.providerRequests){throw fail('MODEL_REQUEST_BUDGET_EXHAUSTED')}
+ const providerOptions={env,fetcher,profile,...(state.modelBudgetProfile==='expanded_v1'?{modelBudgetProfile:state.modelBudgetProfile}:{})};
  const value=await stage(name,()=>{
-  if(profile==='review')return discover(body,{env,fetcher,profile});
+  if(profile==='review')return discover(body,providerOptions);
   const prior=state.stages.review_primary?.value?.cards??state.stages.extract_local?.value?.cards??[];
   const brief=discoveryBrief(input,{...(profile==='supplement'?{uncoveredDates:body.uncoveredDates,cards:prior}:{})});
-  return discover({...body,discoveryBrief:brief,...(state.sourceRegistry?{sourceDiscoveryPlan:discoverySourceHints(state.sourceRegistry,input.destination,journeySourceCoverage(state))}:{})},{env,fetcher,profile});
+  return discover({...body,discoveryBrief:brief,...(state.sourceRegistry?{sourceDiscoveryPlan:discoverySourceHints(state.sourceRegistry,input.destination,journeySourceCoverage(state))}:{})},providerOptions);
  });
  if(profile==='review'&&recovered(name)){verifyRecovered(()=>assertRecoveredReview(value,reviewCards,input))}
  return value;
@@ -174,7 +184,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   }
   const report=await paid('discovery',initial,'discovery');
   const baseline=await stage('extract_local',()=>extract(input,{env,fetcher,reuseReport:report,localOnly:true}));
-  const primary=await stage('review_primary',()=>enrich(input,baseline,{env,fetcher,allowSupplement:false,discoverer:(b,o)=>{
+  const primary=await stage('review_primary',()=>enrich(input,baseline,{env,fetcher,allowSupplement:false,modelBudgetProfile:state.modelBudgetProfile,discoverer:(b,o)=>{
    if(o.profile!=='review')throw fail('UNEXPECTED_PROVIDER_PROFILE');
    return paid('primary_review',b,'review');
   }}));
@@ -185,13 +195,13 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   // paid work after a failed primary review, even if gaps remain.
   let finalSaved=primarySaved,finalInspection=inspection;
   if(draft.discovery.required&&!primary.errors?.length){
-   const additional=await stage('discover_supplement',()=>supplement(primarySaved,inspection,{supplement:true,env,fetcher,discoverer:(b,o)=>{
+   const additional=await stage('discover_supplement',()=>supplement(primarySaved,inspection,{supplement:true,env,fetcher,modelBudgetProfile:state.modelBudgetProfile,discoverer:(b,o)=>{
     if(o.profile!=='supplement')throw fail('UNEXPECTED_PROVIDER_PROFILE');
     return paid('supplement_discovery',b,'supplement');
    }}));
    const newCards=additional.supplementalCandidates??[];
    if(newCards.length){
-    const reviewed=await stage('review_supplement',()=>enrich(input,{cards:newCards},{env,fetcher,allowSupplement:false,discoverer:(b,o)=>{
+    const reviewed=await stage('review_supplement',()=>enrich(input,{cards:newCards},{env,fetcher,allowSupplement:false,modelBudgetProfile:state.modelBudgetProfile,discoverer:(b,o)=>{
      if(o.profile!=='review')throw fail('UNEXPECTED_PROVIDER_PROFILE');
      return paid('supplement_review',b,'review');
     }}));
@@ -208,7 +218,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   // The existing review profile fits the remaining call/tool/token budget:
   // discovery + primary review (+ optional supplement discovery) + critical review.
   // Do not retry an interrupted/failed paid stage or extend a failed review.
-  if(reviewTargets.length&&priorPaid<JOURNEY_BUDGET.providerRequests&&!finalSaved.result.errors?.length){
+  if(reviewTargets.length&&priorPaid<modelBudget.providerRequests&&!finalSaved.result.errors?.length){
    state.criticalReviewTargetIds=reviewTargets.map(t=>t.id);
    let reviewReport;
    try{

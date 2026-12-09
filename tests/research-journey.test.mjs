@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newJourneyState,restoreProjectedJourneyState,restorePolicyBoundJourneyState,runJourney,journeySummary,JOURNEY_BUDGET} from '../server/research-journey.mjs';
@@ -333,4 +334,61 @@ test('policy-bound replay cannot swallow a recovered review identity mismatch an
  f.services.enrich=async(b,r,o)=>{try{await o.discoverer({...b,candidates:r.cards},{profile:'review'})}catch{}return {cards:r.cards,supplementalCandidates:[],errors:[]}};
  await assert.rejects(runJourney(state,f),{code:'STAGE_REQUIRES_REVIEW'});
  assert.deepEqual(f.calls,[]);assert.equal(state.result,undefined);
+});
+
+test('expanded workflow reserves a fifth request for unresolved date windows only',async()=>{
+ for(const profile of ['legacy','expanded_v1']){
+  const f=fixture(),url='https://agenda.example.org/event';
+  f.state.modelBudgetProfile=profile;
+  f.services.extract=async()=>({cards:[{id:'activity-1',name:'Market',place:'Square',kind:'event',sources:[{url}]}]});
+  f.services.reconcile=(s,i)=>({discovery:{required:true},activities:[{id:'activity-1',name:'Market',place:'Square',status:'pending',issues:['DATE_SPECIFIC_WINDOW_REQUIRED']}]});
+  const payloads=[];
+  f.services.discover=async(b,o)=>{
+   f.calls.push(o.profile);payloads.push(b);
+   assert.equal(o.modelBudgetProfile,profile==='expanded_v1'?profile:undefined);
+   return {status:'research_candidate',text:'saved raw report'};
+  };
+  await runJourney(f.state,f);
+  const summary=journeySummary(f.state);
+  assert.equal(summary.providerRequestsAttempted,profile==='expanded_v1'?5:4);
+  assert.equal(summary.budget.providerRequests,profile==='expanded_v1'?5:4);
+  if(profile==='expanded_v1'){
+   assert.deepEqual(payloads[4].candidates.map(c=>({id:c.id,name:c.name,place:c.place,fields:c.fields})),[{id:'activity-1',name:'Market',place:'Square',fields:['date','hours','closure']}]);
+  }else{assert.equal(payloads.length,4)}
+  const count=f.calls.length;
+  await runJourney(f.state,f);
+  assert.equal(f.calls.length,count);
+ }
+ const complete=fixture({gaps:false});
+ complete.state.modelBudgetProfile='expanded_v1';
+ await runJourney(complete.state,complete);
+ assert.equal(journeySummary(complete.state).providerRequestsAttempted,2);
+});
+test('model profile is bound to recovery without invalidating default fingerprints',()=>{
+ const state=newJourneyState(input,['agenda.example.org'],Date.now(),12,'expanded_v1');
+ const progress=projectJourneyProgress(state);
+ assert.throws(()=>restorePolicyBoundJourneyState(input,state.hosts,null,progress,{}),{code:'STAGE_REQUIRES_REVIEW'});
+ const restored=restorePolicyBoundJourneyState(input,state.hosts,null,progress,{},12,'expanded_v1');
+ assert.equal(journeySummary(restored).budget.toolCalls,64);
+ assert.equal(journeySummary(restored).budget.outputTokens,105000);
+ const legacy=newJourneyState(input,state.hosts,state.createdAt);
+ const historical=createHash('sha256').update(JSON.stringify({version:1,destination:input.destination,hosts:state.hosts,registry:null})).digest('hex');
+ const old={...projectJourneyProgress(legacy),sourcePolicyFingerprint:historical};
+ assert.equal(projectJourneyProgress(legacy).sourcePolicyFingerprint,historical);
+ assert.equal(journeySummary(restorePolicyBoundJourneyState(input,state.hosts,null,old,{})).budget.providerRequests,4);
+});
+
+test('legacy journey rejects an over-budget restored provider journal before any external call',async()=>{
+ const f=fixture(),state=f.state;
+ const names=['discovery','primary_review','supplement_discovery','supplement_review','critical_review'];
+ const now=state.createdAt,results={};
+ for(const name of names){
+  const key='provider:'+name;
+  state.stages[key]={status:'completed',startedAt:now,completedAt:now};
+  results[key]=name.includes('discovery')?{version:1,status:'research_candidate',cards:[]}:{version:1,status:'review_checkpoint',findings:[],rejected:[]};
+ }
+ state.status='running';
+ assert.throws(()=>restorePolicyBoundJourneyState(input,state.hosts,null,projectJourneyProgress(state),results),{code:'STAGE_REQUIRES_REVIEW'});
+ await assert.rejects(runJourney(state,f),{code:'STAGE_REQUIRES_REVIEW'});
+ assert.deepEqual(f.calls,[]);
 });

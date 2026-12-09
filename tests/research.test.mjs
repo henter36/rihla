@@ -27,3 +27,20 @@ test('research on gpt-5-mini uses low effort and one request even when token bud
  }}),e=>e.code==='UNSOURCED_RESULT'&&e.diagnostics.reason==='max_output_tokens');
  assert.equal(n,1);
 });
+
+test('expanded research profile sets provider request and prompt limits only when explicitly selected',async()=>{
+ const profiles=[['discovery',18,35000,'حتى 16 اقتراحًا'],['review',12,18000,'حتى 30 كتلة'],['supplement',10,16000,'حتى 12 اقتراحًا']];
+ for(const [profile,tools,tokens,phrase] of profiles){
+  await discover({destination:'Synthetic'},{profile,modelBudgetProfile:'expanded_v1',env:{OPENAI_API_KEY:'fake',OPENAI_MODEL:'test'},fetcher:async(_,o)=>{
+   const b=JSON.parse(o.body);
+   assert.equal(b.max_tool_calls,tools);
+   assert.equal(b.max_output_tokens,tokens);
+   assert.ok(b.instructions.includes(phrase));
+   assert.equal(b.store,false);
+   return new Response(JSON.stringify(raw));
+  }});
+ }
+ let calls=0;
+ await assert.rejects(discover({destination:'Synthetic'},{profile:'booking_contact',modelBudgetProfile:'expanded_v1',env:{OPENAI_API_KEY:'fake',OPENAI_MODEL:'test'},fetcher:async()=>{calls++;return new Response(JSON.stringify(raw))}}),{code:'INVALID_MODEL_BUDGET_OPERATION'});
+ assert.equal(calls,0);
+});
