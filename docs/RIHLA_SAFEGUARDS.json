@@ -4274,7 +4274,7 @@
         },
         {
           "file": "server/return-plan-owner-routing.mjs",
-          "contains": "latest.fingerprint!==initial.fingerprint"
+          "contains": "latest.fingerprint!==fingerprint"
         },
         {
           "file": "server/return-plan-owner-routing.mjs",
