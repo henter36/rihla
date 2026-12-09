@@ -83,6 +83,7 @@ test('expanded HTTP generation saves 84 choices and a partial edit retains the o
   assert.equal(review.canApprove,true);
   assert.equal(review.legs.length,84);
   assert.equal(review.requests,6);
+  assert.equal(calls.length,6);
   assert.equal(store.list().length,0);
   const saved=await req(path+'/approve',{reviewId:review.reviewId,acceptTentativeActivities:true}),id=saved.trip.id,tripPath='/trips/'+id;
   const initial=store.listTransportChoices(id);
@@ -91,7 +92,14 @@ test('expanded HTTP generation saves 84 choices and a partial edit retains the o
   assert.deepEqual(saved.trip.days,draft.trip.days);
   assert.deepEqual(saved.trip.routes,[]);
   assert.throws(()=>makeTripRecord(saved.trip,[],[...initial,initial[0]]),{code:'TRIP_TRANSPORT_CHOICES_INVALID'});
-  const proposal=await req(tripPath+'/proposals',{kind:'delay',day:'d1',minutes:0});
+  assert.throws(()=>makeTripRecord(saved.trip,[],[initial[0],initial[0]]),{code:'TRIP_TRANSPORT_CHOICES_INVALID'});
+  const recheck=await req(tripPath+'/route-recheck',{baseRevision:saved.trip.revision});
+  const savedSelection=selectionFor(recheck.template);
+  for(const [di,day] of savedSelection.days.entries())day.stops=recheck.template.days[di].stops.map(s=>({id:s.id,label:s.label,confirmed:true,placeId:s.savedPlaceId}));
+  const full=await req(tripPath+'/proposals/'+recheck.id+'/route-review',savedSelection);
+  assert.equal(full.canApprove,true);assert.equal(full.legs.length,84);assert.equal(full.requests,6);assert.equal(calls.length,12);
+  const proposal=await req(tripPath+'/proposals',{kind:'delay',day:'d1',minutes:5});
+  assert.deepEqual(proposal.affected,['d1']);
   const editPath=tripPath+'/proposals/'+proposal.id,editTemplate=await req(editPath+'/route-review');
   assert.equal(editTemplate.days.length,1);
   const edit=selectionFor(editTemplate);
@@ -99,6 +107,7 @@ test('expanded HTTP generation saves 84 choices and a partial edit retains the o
   edit.days[0].legs[0].mode='transit';
   const checked=await req(editPath+'/route-review',edit);
   assert.equal(checked.canApprove,true);
+  assert.equal(checked.requests,6);assert.equal(calls.length,18);
   await req(editPath+'/route-approve',{reviewId:checked.reviewId});
   const retained=store.listTransportChoices(id);
   assert.equal(retained.length,84);

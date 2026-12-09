@@ -57,10 +57,14 @@ export async function openOfflineStore({base, token}) {
     loadPending: () => readText(key, 'pending'),
     savePending: text => writeText(key, 'pending', text),
     clearPending: () => remove(key, 'pending'),
+    // What the traveler ticked in «ما يهمّك الآن» (#411), kept whether or not the offline copy is on.
+    loadChecks: () => readText(key, 'checks'),
+    saveChecks: text => writeText(key, 'checks', text),
     clear() {
       remove(key, 'snapshot');
       remove(key, 'optin');
       remove(key, 'pending');
+      remove(key, 'checks');
     },
   };
 }
