@@ -48,17 +48,45 @@ function arrivalsView(inbox) {
 
 const hhmm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 // Pre-fills «رحلة جديدة»; the traveler still reviews and consents before generation.
+// A booking longer than the design limit (#113): design its first MAX_DAYS days with their fixed
+// appointments, and say exactly what is not covered yet. Nothing is dropped from the booking itself.
 function formFromSuggestion(s, now = Date.now()) {
   const days = Math.round((Date.parse(s.endDate) - Date.parse(s.startDate)) / DAY) + 1;
+  const designed = Math.max(1, Math.min(nt.MAX_DAYS, days));
+  const lastDesigned = new Date(Date.parse(s.startDate) + (designed - 1) * DAY).toISOString().slice(0, 10);
+  const inRange = s.fixed.filter(x => x.date <= lastDesigned), outside = s.fixed.filter(x => x.date > lastDesigned);
+  // A day ends at 23:59, so an appointment reaching midnight (or beyond) fits no single day. It is
+  // named for the traveler with its real time untouched, never shortened silently (#459 review).
+  const inside = inRange.filter(x => x.start + x.duration < 1440), overnight = inRange.filter(x => x.start + x.duration >= 1440);
+  const base = nt.initialForm(now);
   return {
-    ...nt.initialForm(now),
+    ...base,
+    ...dayAround(base, inside),
     destination: s.destination, startDate: s.startDate,
-    days: Math.max(1, Math.min(nt.MAX_DAYS, days)),
+    days: designed,
     basePlace: s.basePlace ?? '', zone: s.zone ?? null,
-    fixed: s.fixed.map(x => ({date: x.date, title: x.title, place: s.destination, start: hhmm(x.start), duration: String(x.duration)})),
-    clipped: days > nt.MAX_DAYS ? `الحجز ${days} أيام؛ نصمم أول ${nt.MAX_DAYS} الآن.` : null,
+    fixed: inside.map(x => ({date: x.date, title: x.title, place: s.destination, start: hhmm(x.start), duration: String(x.duration)})),
+    clipped: days > nt.MAX_DAYS ? clippedText(days, lastDesigned, s.endDate, outside) : null,
+    overnight: overnight.length ? `يمتد إلى منتصف الليل أو بعده فلم نضفه إلى البرنامج، ويبقى في حجزك بوقته: ${namedDates(overnight)}.` : null,
     fromBooking: true,
   };
+}
+// The day opens before the earliest booked appointment and closes after the latest one (an evening
+// show must not make the form invalid); never past midnight.
+function dayAround(base, fixed) {
+  const mins = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const start = Math.min(mins(base.start), ...fixed.map(x => x.start));
+  const end = Math.max(mins(base.end), ...fixed.map(x => x.start + x.duration));
+  return {start: hhmm(start), end: hhmm(end)};
+}
+const namedDates = list => list.map(x => '«' + x.title + '» ' + f.dayDate(x.date)).join('، ');
+function clippedText(days, lastDesigned, endDate, outside) {
+  const parts = [
+    `الحجز ${f.daysCount(days)}؛ نصمم أول ${f.daysCount(nt.MAX_DAYS)} الآن حتى ${f.dayDate(lastDesigned)}.`,
+    `الأيام بعده حتى ${f.dayDate(endDate)} لم تُصمَّم بعد، وتبقى في حجزك كما هي.`,
+  ];
+  if (outside.length) parts.push(`مواعيد ثابتة خارج هذا الجزء: ${namedDates(outside)}.`);
+  return parts.join(' ');
 }
 
 const GAP = {

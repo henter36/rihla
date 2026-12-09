@@ -17,7 +17,7 @@ function buildGeneration(f,id,consent,now=Date.now()){
  const {destination,startDate,endDate,basePlace,zone,mode}=f;
  if(!str(destination,200)||!str(basePlace,300)||!str(zone,100)||!['walk','transit'].includes(mode))fail('أكمل الوجهة والمبيت والمنطقة الزمنية والوسيلة');
  const current=localClock(zone,now);
- if(!current||!date(startDate)||!date(endDate)||startDate<=current.date||endDate<startDate||Date.parse(endDate)-Date.parse(startDate)>6*DAY)fail('اختر 1–7 أيام مستقبلية وفق توقيت الوجهة');
+ if(!current||!date(startDate)||!date(endDate)||startDate<=current.date||endDate<startDate||Date.parse(endDate)-Date.parse(startDate)>13*DAY)fail('اختر 1–14 يومًا مستقبلية وفق توقيت الوجهة');
  const start=parseTime(f.start),end=parseTime(f.end);
  if(start===null||end===null||end-start<120)fail('حدد وقتًا صالحًا لليوم لا يقل عن ساعتين');
  if(!Array.isArray(f.interests)||new Set(f.interests).size!==f.interests.length||f.interests.some(x=>!interests.includes(x)))fail('اهتمامات غير صالحة');

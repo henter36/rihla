@@ -47,7 +47,8 @@ test('booking pre-fills «رحلة جديدة» (dates, zone, fixed arrival); co
   const body = nt.buildRequest({...form, basePlace: 'فندق', consent: true}, '3f2b8c1e-5d4a-4b6c-9e7f-0a1b2c3d4e5f', NOW);
   assertSchema('GenerationInput', body);
   assert.equal(body.fixedAppointments.length, 1);
-  assert.match(mm.formFromSuggestion({...s, endDate: '2027-01-30'}, NOW).clipped, /نصمم أول 7/);
+  assert.match(mm.formFromSuggestion({...s, endDate: '2027-01-30'}, NOW).clipped, /^الحجز 16 يومًا؛ نصمم أول 14 يومًا الآن حتى /);
+  assert.equal(mm.formFromSuggestion({...s, endDate: '2027-01-28'}, NOW).clipped, null, '14 days fit (#113)');
 });
 
 test('gaps: kinds in Arabic, price with source age and «قد يتغير», links open the provider', () => {
@@ -134,4 +135,52 @@ test('long drive: the UI does not repeat the warning the server already put in d
   const opt = d => mm.gapsView({items: [{id: 'g', kind: 'arrival_missing', dayIds: [], detail: 'x', options: [{id: 'd', kind: 'drive', title: 't', detail: d, url: null, price: null, driveMinutes: 660, distanceKm: 1050, source: 'Google Maps', retrievedAt: '2026-12-06T07:00:00Z'}]}]}, NOW)[0].options[0];
   assert.equal(opt('رحلة طويلة؛ خطّط لتوقف أو مبيت في الطريق. تحقق من الطقس.').warning, null);
   assert.ok(opt('تقدير المسار').warning);
+});
+
+test('#113: a booking longer than 14 days designs its first 14 with their appointments and names what is left', () => {
+  const s = {destination: 'مدريد', startDate: '2027-01-15', endDate: '2027-01-30', basePlace: 'فندق', zone: 'Europe/Madrid', fixed: [
+    {date: '2027-01-20', title: 'عرض أ', start: 1140, duration: 120},
+    {date: '2027-01-30', title: 'عرض ب', start: 1140, duration: 120},
+  ]};
+  const form = mm.formFromSuggestion(s, NOW);
+  assert.equal(form.days, 14);
+  assert.deepEqual(form.fixed.map(x => x.title), ['عرض أ'], 'the appointment inside the designed part stays');
+  assert.match(form.clipped, /الحجز 16 يومًا؛ نصمم أول 14 يومًا الآن حتى الخميس 28 يناير/);
+  assert.match(form.clipped, /لم تُصمَّم بعد، وتبقى في حجزك كما هي/, 'not presented as the whole trip; nothing dropped from the booking');
+  assert.match(form.clipped, /مواعيد ثابتة خارج هذا الجزء: «عرض ب» السبت 30 يناير/);
+  assert.equal(nt.check({...form, consent: true, interests: ['art']}, NOW), null, 'the form is valid as prepared');
+});
+
+test('booked appointments widen the day: an evening show no longer breaks the form; past midnight is named', () => {
+  const s = {destination: 'مدريد', startDate: '2027-01-15', endDate: '2027-01-17', basePlace: 'فندق', zone: 'Europe/Madrid', fixed: [
+    {date: '2027-01-15', title: 'جولة فجر', start: 420, duration: 60},
+    {date: '2027-01-16', title: 'عرض مسائي', start: 1140, duration: 120},
+    {date: '2027-01-17', title: 'حفل متأخر', start: 1380, duration: 120},
+  ]};
+  const form = mm.formFromSuggestion(s, NOW);
+  assert.deepEqual([form.start, form.end], ['07:00', '21:00']);
+  assert.deepEqual(form.fixed.map(x => x.title), ['جولة فجر', 'عرض مسائي']);
+  assert.match(form.overnight, /يمتد إلى منتصف الليل أو بعده فلم نضفه إلى البرنامج، ويبقى في حجزك بوقته: «حفل متأخر»/);
+  assert.equal(form.clipped, null);
+  assert.equal(nt.check({...form, consent: true, interests: ['art']}, NOW), null);
+});
+
+test('#459 review: an appointment ending exactly at midnight is named, not shortened, and never breaks the form', () => {
+  const base = {destination: 'مدريد', startDate: '2027-01-15', endDate: '2027-01-16', basePlace: 'فندق', zone: 'Europe/Madrid'};
+  const cases = [
+    [{date: '2027-01-15', title: 'حتى منتصف الليل', start: 1380, duration: 60}, false],
+    [{date: '2027-01-15', title: 'بعد منتصف الليل', start: 1380, duration: 90}, false],
+    [{date: '2027-01-15', title: 'قبيل منتصف الليل', start: 1380, duration: 59}, true],
+  ];
+  for (const [appointment, scheduled] of cases) {
+    const form = mm.formFromSuggestion({...base, fixed: [appointment]}, NOW);
+    assert.equal(nt.check({...form, consent: true, interests: ['art']}, NOW), null, `${appointment.title}: the form is valid`);
+    assert.equal(form.fixed.length, scheduled ? 1 : 0, appointment.title);
+    if (scheduled) {
+      assert.deepEqual([form.fixed[0].start, form.fixed[0].duration, form.end], ['23:00', '59', '23:59'], 'kept exactly as booked');
+    } else {
+      assert.match(form.overnight, new RegExp(`ويبقى في حجزك بوقته: «${appointment.title}»`));
+      assert.equal(form.end, '20:00', 'the day is not stretched for an appointment it does not schedule');
+    }
+  }
 });

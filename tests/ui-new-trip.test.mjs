@@ -59,7 +59,7 @@ test('draft view: summary, honest note, per-day visits; expired drafts cannot be
   const sample = JSON.parse(read('contracts/examples/current/trip-model.json'));
   const draft = pe.generatedDraft(nt.buildRequest(filled(), ID, NOW), sample, new Date(NOW));
   const v = nt.draftView(draft, NOW);
-  assert.match(v.summary, /^\d+ نشاطًا في 3 من 3 أيام$/);
+  assert.equal(v.summary, '7 أنشطة في 3 أيام');
   assert.match(v.note, /غير معتمدة/);
   assert.equal(v.days.length, 3);
   assert.ok(v.days[1].items.length > 0 && /^\d\d:\d\d$/.test(v.days[1].items[0].time));
@@ -204,4 +204,28 @@ test('#312 iPhone: a draft edit failure explains the edit, by the server code fi
     const body = new RegExp(`const ${name}=(?:[^\\n]*\\n){1,3}`).exec(flow)[0];
     assert.match(body, /editCall\(api\.edit(Preview|Accept)/, `${name} uses the edit message`);
   }
+});
+
+test('#113: up to 14 days, and counts agree with the number in the draft summary', () => {
+  assert.equal(nt.MAX_DAYS, 14);
+  assert.equal(nt.check({...filled(), days: 14}, NOW), null, 'a 14-day request passes the shared generation rules');
+  assert.match(nt.check({...filled(), days: 15}, NOW), /من 1 إلى 14/);
+  const counts = [[14, 14, 14, '14 نشاطًا في 14 يومًا'], [14, 12, 14, '14 نشاطًا في 12 من 14 يومًا'], [2, 2, 2, 'نشاطان في يومين'], [9, 3, 3, '9 أنشطة في 3 أيام'], [1, 1, 1, 'نشاط واحد في يوم واحد']];
+  for (const [scheduledActivities, daysWithActivities, totalDays, text] of counts) {
+    assert.equal(nt.draftSummary({scheduledActivities, daysWithActivities, totalDays}), text);
+  }
+});
+
+test('#113: the route step counts stations with the right form', () => {
+  const stop = i => ({id: 's' + i, label: 'محطة ' + i, placeId: '', confirmed: false});
+  const t = n => ({tripId: 't', baseRevision: 1, fingerprint: 'f', canApprove: false, days: [{dayId: 'd1', date: '2027-01-02', zone: 'Europe/Madrid', legs: [], stops: Array.from({length: n}, (_, i) => stop(i))}]});
+  const hint = (n, open) => {
+    const tt = t(n);
+    let sel = em.routeSelection(tt);
+    for (let i = open; i < n; i++) sel = em.changedStop(sel, 0, i, 'p' + i, true);
+    return em.routeView(tt, sel, {}).hint;
+  };
+  assert.match(hint(30, 28), /حدد مكان 28 محطة فقط/);
+  assert.match(hint(5, 2), /حدد مكان محطتين فقط/);
+  assert.match(hint(5, 3), /حدد مكان 3 محطات فقط/);
 });
