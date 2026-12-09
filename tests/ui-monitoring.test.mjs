@@ -22,14 +22,13 @@ test('monitoring starts only with the rihla-mobile US DSN, a test or development
   assert.equal(mp.monitoringConfig({...ok, release: 'any'}), null);
 });
 
-test('Sentry options: errors only — no PII, replay, screenshots, breadcrumbs, sessions, tracing or native crash path', () => {
+test('Sentry options: errors only — no PII, breadcrumbs, client reports, logs, tracing or integrations', () => {
   const o = mp.sentryOptions(ok, () => ({active: true, component: 'app-shell'}));
-  for (const k of ['enableNative', 'enableNativeCrashHandling', 'sendDefaultPii', 'attachScreenshot', 'attachViewHierarchy', 'attachThreads', 'enableAutoSessionTracking', 'sendClientReports', 'enableCaptureFailedRequests', 'enableAutoPerformanceTracing', 'enableUserInteractionTracing', 'enableAppStartTracking', 'enableNativeFramesTracking', 'enableStallTracking', 'enableWatchdogTerminationTracking', 'enableLogs']) {
-    assert.equal(o[k], false, k);
-  }
-  for (const k of ['maxBreadcrumbs', 'tracesSampleRate', 'replaysSessionSampleRate', 'replaysOnErrorSampleRate']) assert.equal(o[k], 0, k);
+  for (const k of ['sendDefaultPii', 'sendClientReports', 'enableLogs']) assert.equal(o[k], false, k);
+  assert.equal(o.maxBreadcrumbs, 0);
+  assert.ok(!('tracesSampleRate' in o) && !('tracesSampler' in o), 'tracing stays off');
+  assert.deepEqual(o.integrations, []);
   assert.equal(o.beforeBreadcrumb({message: 'x'}), null);
-  assert.equal(o.beforeSendTransaction({}), null);
   assert.deepEqual([o.dsn, o.environment, o.release], [DSN, 'test', 'rihla-mobile@1.0.0']);
 });
 
@@ -99,35 +98,59 @@ test('wiring: only the server shell starts monitoring; preview and legacy screen
   const bridge = read('mobile/ui/monitoring.js');
   assert.match(bridge, /process\.env\.EXPO_PUBLIC_SENTRY_DSN/);
   assert.match(bridge, /catch \{\n {4}return \(\) => \{\};/, 'a monitoring failure does not reach the traveler');
-  assert.doesNotMatch(bridge, /captureMessage|setUser|addBreadcrumb|setContext|setExtra/);
+  assert.match(bridge, /if \(state\.active\) monitor\.capture\(error, fatal\);\n {4}previous\?\.\(error, fatal\);/, 'React Native\'s own handler still runs');
+  assert.match(bridge, /import \* as core from '@sentry\/core';/);
+  assert.doesNotMatch(bridge, /captureMessage|setUser|addBreadcrumb|setContext|setExtra|@sentry\/react-native/);
   for (const f of ['mobile/app.json', 'mobile/package.json', 'mobile/ui/monitoring.js', 'mobile/ui/monitoring-policy.cjs']) {
     assert.doesNotMatch(read(f), /sntrys_|SENTRY_AUTH_TOKEN|ingest\.us\.sentry\.io\/\d/, `${f}: no token or DSN in the repository`);
   }
 });
 
-test('through the real Sentry core pipeline, the sent envelope carries none of the synthetic personal data', async () => {
-  const core = createRequire(new URL('../mobile/package.json', import.meta.url))('@sentry/core');
+const core = createRequire(new URL('../mobile/package.json', import.meta.url))('@sentry/core');
+function monitorWith(active = true) {
   const sent = [];
-  const transport = opts => core.createTransport(opts, async req => {
-    sent.push(typeof req.body === 'string' ? req.body : new TextDecoder().decode(req.body));
-    return {statusCode: 200};
+  const send = async (url, init) => {
+    sent.push({url, body: init.body});
+    return {status: 200};
+  };
+  const m = mp.createMonitor({core, config: ok, current: () => ({active, component: 'app-shell'}), send});
+  return {m, sent};
+}
+
+test('the app\'s own client (@sentry/core) sends one envelope to the US project, free of the synthetic personal data', async () => {
+  const {m, sent} = monitorWith();
+  // The global scope is never consulted: whatever another part of the app set there is not sent.
+  core.getGlobalScope().setUser({email: 'm.traveler@example.com'});
+  core.getGlobalScope().setTag('booking', 'SYNTHETIC-PNR-77');
+  const e = Object.assign(new TypeError('Cannot read x of SYNTHETIC-PNR-77 for m.traveler@example.com'), {
+    stack: 'TypeError: x\n    at render (address at file:///Users/mohammed/app/index.bundle?token=rihla-fixture-SECRET:10:4)\ncommit@app:///main.jsbundle:2:9',
   });
-  const options = mp.sentryOptions(ok, () => ({active: true, component: 'app-shell'}));
-  const client = new core.ServerRuntimeClient({...options, transport, stackParser: core.createStackParser(), integrations: [], platform: 'javascript', runtime: {name: 'node', version: process.version}});
-  const scope = new core.Scope();
-  scope.setClient(client);
-  scope.setUser({email: 'm.traveler@example.com'});
-  scope.setTag('booking', 'SYNTHETIC-PNR-77');
-  scope.addBreadcrumb({message: 'typed فندق السلطان'});
-  client.init();
-  const e = Object.assign(new TypeError('Cannot read x of SYNTHETIC-PNR-77 for m.traveler@example.com'), {stack: 'TypeError: x\n    at render (file:///Users/mohammed/app/index.bundle:10:4)'});
-  client.captureException(e, {captureContext: {extra: {token: 'rihla-fixture-SECRET'}}}, scope);
-  await client.flush(2000);
+  m.capture(e, true);
+  await m.client.flush(2000);
+  core.getGlobalScope().setUser(null).setTag('booking', undefined);
   assert.equal(sent.length, 1, 'exactly one envelope');
-  for (const p of PII) assert.ok(!sent[0].includes(p), `envelope leaked ${p}`);
-  const item = JSON.parse(sent[0].split('\n')[2]);
+  assert.equal(new URL(sent[0].url).host, 'o123.ingest.us.sentry.io');
+  assert.match(sent[0].url, new RegExp(`/api/${mp.PROJECT_ID}/envelope/`));
+  const body = String(sent[0].body);
+  for (const p of PII) assert.ok(!body.includes(p), `envelope leaked ${p}`);
+  const item = JSON.parse(body.split('\n')[2]);
   assert.deepEqual(item.tags, {component: 'app-shell'});
-  assert.equal(item.exception.values[0].value, '[redacted]');
+  assert.equal(item.level, 'fatal');
+  assert.deepEqual([item.release, item.environment], ['rihla-mobile@1.0.0', 'test']);
+  const [v] = item.exception.values;
+  assert.deepEqual([v.type, v.value, v.mechanism], ['TypeError', '[redacted]', {type: 'onerror', handled: false}]);
+  assert.deepEqual(v.stacktrace.frames.map(f => [f.filename, f.function, f.lineno, f.colno]), [['main.jsbundle', 'commit', 2, 9], ['index.bundle', 'render', 10, 4]]);
   assert.equal(item.user, undefined);
   assert.equal(item.breadcrumbs, undefined);
+});
+
+test('the client sends nothing when inactive, and a failing network never throws to the app', async () => {
+  const idle = monitorWith(false);
+  idle.m.capture(new Error('E'), false);
+  await idle.m.client.flush(500);
+  assert.equal(idle.sent.length, 0);
+  const broken = mp.createMonitor({core, config: ok, current: () => ({active: true, component: 'app-shell'}), send: () => Promise.reject(new Error('offline'))});
+  assert.doesNotThrow(() => broken.capture(new Error('E'), false));
+  await broken.client.flush(500);
+  assert.equal(mp.stackLine('garbage'), undefined);
 });

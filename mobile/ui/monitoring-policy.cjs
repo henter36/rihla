@@ -3,6 +3,7 @@
 // Allow-list: an event keeps only the error type, a code-like message, stack positions,
 // the release, the environment and the component. No screen text, fields, breadcrumbs,
 // requests, tokens, booking data or traveler identity; no replay, screenshots or tracing.
+// JavaScript errors only (owner, #445): no native crash path, no build-time tool.
 
 // rihla-mobile on Sentry's US region only. Another project or region is refused.
 const PROJECT_ID = '4512562368151552';
@@ -70,38 +71,81 @@ function sanitizeEvent(event, {active, component, environment, release} = {}) {
   };
 }
 
-// JS errors only, through the sanitizer. enableNative:false keeps native crash reports
-// (which bypass beforeSend) off until reviewed separately.
+// Errors only, through the sanitizer. No tracesSampleRate: leaving it out keeps tracing off
+// (even 0 would enable it). @sentry/core alone (MIT, owner choice #445): no native
+// layer, no build tool; every event passes beforeSend.
 function sentryOptions(config, current) {
   return {
     dsn: config.dsn,
     environment: config.environment,
     release: config.release,
-    enableNative: false,
-    enableNativeCrashHandling: false,
     sendDefaultPii: false,
-    attachScreenshot: false,
-    attachViewHierarchy: false,
-    attachThreads: false,
     attachStacktrace: true,
     maxBreadcrumbs: 0,
     beforeBreadcrumb: () => null,
-    enableAutoSessionTracking: false,
     sendClientReports: false,
-    enableCaptureFailedRequests: false,
-    tracesSampleRate: 0,
-    enableAutoPerformanceTracing: false,
-    enableUserInteractionTracing: false,
-    enableAppStartTracking: false,
-    enableNativeFramesTracking: false,
-    enableStallTracking: false,
-    enableWatchdogTerminationTracking: false,
     enableLogs: false,
-    replaysSessionSampleRate: 0,
-    replaysOnErrorSampleRate: 0,
+    integrations: [],
     beforeSend: event => sanitizeEvent(event, {...current(), environment: config.environment, release: config.release}),
-    beforeSendTransaction: () => null,
   };
 }
 
-module.exports = {monitoringConfig, sanitizeEvent, sentryOptions, PROJECT_ID};
+// Hermes/JSC stack lines: "at fn (file:1:2)", "at fn (address at file:1:2)", "fn@file:1:2".
+// Plain string steps, no backtracking pattern; long lines are cut first.
+const POSITION = /:(\d{1,9}):(\d{1,9})$/;
+function stackLine(raw) {
+  let s = String(raw).slice(0, 500).trim(), fn = '?';
+  if (s.startsWith('at ')) {
+    s = s.slice(3);
+    const open = s.lastIndexOf(' (');
+    if (open >= 0 && s.endsWith(')')) {
+      fn = s.slice(0, open) || '?';
+      s = s.slice(open + 2, -1);
+    }
+    if (s.startsWith('address at ')) s = s.slice(11);
+  } else {
+    const at = s.indexOf('@');
+    if (at >= 0) {
+      fn = s.slice(0, at) || '?';
+      s = s.slice(at + 1);
+    }
+  }
+  const m = POSITION.exec(s);
+  if (!m) return undefined;
+  return {filename: s.slice(0, m.index), function: fn, lineno: Number(m[1]), colno: Number(m[2]), in_app: !s.includes('node_modules')};
+}
+
+// The client the app uses. core: @sentry/core; send(url, init): the platform fetch.
+// Returns capture(error, fatal); nothing here throws to the caller.
+function createMonitor({core, config, current, send}) {
+  const stackParser = core.createStackParser([50, stackLine]);
+  class RihlaClient extends core.Client {
+    eventFromException(exception, hint) {
+      return Promise.resolve(core.eventFromUnknownInput(this, stackParser, exception, hint));
+    }
+    eventFromMessage() {
+      return Promise.resolve({}); // messages are not errors; sanitizeEvent drops them
+    }
+  }
+  const transport = options => core.createTransport(options, request =>
+    send(options.url, {method: 'POST', body: request.body, headers: {'Content-Type': 'application/x-sentry-envelope'}}).then(r => ({statusCode: r.status})),
+  );
+  const client = new RihlaClient({...sentryOptions(config, current), transport, stackParser});
+  client.init();
+  return {
+    client,
+    capture(error, fatal) {
+      try {
+        // A fresh scope: no user, tags, context or breadcrumbs from anywhere else.
+        const scope = new core.Scope();
+        scope.setClient(client);
+        scope.setLevel(fatal ? 'fatal' : 'error');
+        client.captureException(error, {mechanism: {type: 'onerror', handled: !fatal}}, scope);
+      } catch {
+        // Monitoring never reaches the traveler.
+      }
+    },
+  };
+}
+
+module.exports = {monitoringConfig, sanitizeEvent, sentryOptions, createMonitor, stackLine, PROJECT_ID};
