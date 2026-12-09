@@ -6,11 +6,11 @@ const nt = require('./new-trip-model.cjs');
 const DAY = 86400000;
 function ago(iso, now) {
   const min = Math.max(0, Math.round((now - Date.parse(iso)) / 60000));
-  if (min < 60) return `قبل ${min} دقيقة`;
-  if (min < 1440) return `قبل ${Math.round(min / 60)} ساعة`;
+  if (min < 60) return `قبل ${f.minutes(min)}`;
+  if (min < 1440) return `قبل ${f.hours(Math.round(min / 60))}`;
   return `في ${f.shortDate(iso.slice(0, 10))}`;
 }
-const hours = m => (m < 60 ? `${m} دقيقة` : `${Math.floor(m / 60)} س${m % 60 ? ` و${m % 60} د` : ''}`);
+const hours = m => (m < 60 ? f.minutes(m) : `${Math.floor(m / 60)} س${m % 60 ? ` و${m % 60} د` : ''}`);
 
 const PROVIDERS = [{id: 'gmail', label: 'Gmail'}, {id: 'outlook', label: 'Outlook'}];
 const CONN_STATUS = {connected: 'مربوط · قراءة رسائل السفر فقط', needs_reauth: 'انتهى الإذن؛ أعد الربط', disconnected: 'غير مربوط'};
@@ -75,7 +75,7 @@ function optionView(o, now) {
   const age = Math.round((now - Date.parse(o.retrievedAt)) / 3600000);
   return {
     id: o.id, kind: KIND[o.kind], title: o.title, detail: o.detail, facts: facts.join(' · ') || null,
-    source: `${o.source} · ${age < 1 ? 'تحقق قبل أقل من ساعة' : `تحقق قبل ${age} ساعة`}${o.price ? '؛ السعر قد يتغير' : ''}`,
+    source: `${o.source} · ${age < 1 ? 'تحقق قبل أقل من ساعة' : `تحقق قبل ${f.hours(age)}`}${o.price ? '؛ السعر قد يتغير' : ''}`,
     url: o.url, cta: o.kind === 'drive' ? 'افتح الطريق في الخرائط' : 'افتح لدى المزوّد',
     // Owner decision (#184): any distance is shown; long drives carry a warning instead of a cap.
     // The server may already say it in `detail` (#219): never repeat it.
