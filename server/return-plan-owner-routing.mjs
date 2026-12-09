@@ -4,6 +4,7 @@
 import {readReturnRouteObservations} from './return-plan-route-reader.mjs';
 import {returnBuffers} from './return-plan-buffers.mjs';
 import {coordinates} from './routing-point.mjs';
+import {resolveSelectedReturnAirport} from './return-selected-airport.mjs';
 import {resolveReturnAirport} from './return-airport-identity.mjs';
 const fail=(code,status)=>Object.assign(new Error(code),{code,status});
 function routeOrigin(preview,request){
@@ -31,8 +32,10 @@ function currentSnapshot(store,tripId,input,context,fingerprint){
  return latest;
 }
 async function airportContext(store,tripId,input,context,initial,dependencies){
- if(initial.preview.status!=='needs_destination'||!initial.preview.flight||typeof dependencies.lookupAirport!=='function')return initial;
- const destination=await resolveReturnAirport(initial.preview.flight,dependencies);
+ if(initial.preview.status!=='needs_destination'||!initial.preview.flight)return initial;
+ const explicit=input.destination?.kind==='selected_airport';
+ if(!explicit&&typeof dependencies.lookupAirport!=='function')return initial;
+ const destination=explicit?await resolveSelectedReturnAirport(initial.preview.flight,input.destination,dependencies):await resolveReturnAirport(initial.preview.flight,dependencies);
  context.resolvedDestination=destination;
  return currentSnapshot(store,tripId,input,context,initial.fingerprint);
 }
