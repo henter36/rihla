@@ -1,5 +1,6 @@
 // #383: internal read-only composition; not an HTTP endpoint.
 // Only the service layer may supply owner records and request-local observations.
+import {validateReturnPlanRequest} from './return-plan-request.mjs';
 import {returnOrigin} from './return-plan-origin.mjs';
 import {returnFlightChoice} from './return-plan-flight-choice.mjs';
 import {returnDestination} from './return-plan-destination.mjs';
@@ -44,6 +45,7 @@ function finish(trip,base,options,reserves){
  }catch{return reply(base,'route_unavailable')}
 }
 export function returnPlanPreview(trip,request,ctx={}){
+ validateReturnPlanRequest(request);
  if(request.baseRevision!==trip.revision)throw new Error('RETURN_REVISION_CONFLICT');
  const day=trip.days.at(-1);
  if(!day)throw new Error('RETURN_TRIP_INVALID');
