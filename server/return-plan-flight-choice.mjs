@@ -50,7 +50,9 @@ function manualChoice(m,selected,now){
  if(!airport(m?.airport)||ms===null||ms<=now||!local)return null;
  const known=selected?.flight;
  if(known?.airport&&known.airport!==m.airport||known?.departureAt&&instant(known.departureAt)!==ms||known?.zone&&known.zone!==m.zone)return null;
- if(selected&&airport(selected.item.extracted.from)&&selected.item.extracted.from!==m.airport)return null;
+ // A multi-segment reservation's aggregate origin describes the first leg,
+ // not the selected return leg. Use it only for legacy records without segments.
+ if(selected&&!known?.segmentId&&airport(selected.item.extracted.from)&&selected.item.extracted.from!==m.airport)return null;
  return {bookingItemId:known?.bookingItemId??null,segmentId:known?.segmentId??null,airport:m.airport,departureAt:m.departureAt,zone:m.zone,terminal:m.terminal??known?.terminal??null,evidence:'traveler_reported',label:known?.label??m.airport};
 }
 const result=(status,flight=null,flightChoices=[])=>({status,flight,flightChoices});
