@@ -62,7 +62,7 @@ const itineraryRoutes=[
 
 async function handleReview(req,send,template,preview) {
   if (req.method==='GET') {
-    return send(200,template());
+    return send(200,await template());
   }
   if (req.method==='POST') {
     const result=await preview(await body(req));
@@ -72,13 +72,14 @@ async function handleReview(req,send,template,preview) {
 }
 const draftRoutes=[
   [({req,p})=>req.method==='GET'&&p.length===2, async ({p,send,generation})=>{
+    await generation.waitForPreparation(p[1]);
     return send(200,generation.read(p[1]));
   }],
   [({req,p})=>req.method==='GET'&&p.length===3&&p[2]==='alternatives', async ({p,send,generation})=>{
     return send(200,generation.alternatives(p[1]));
   }],
   [({p})=>p[2]==='route-review'&&p.length===3, ({req,p,send,generation})=>
-    handleReview(req,send,()=>generation.template(p[1]),input=>generation.review(p[1],input))],
+    handleReview(req,send,async()=>{await generation.waitForPreparation(p[1]);return generation.template(p[1])},input=>generation.review(p[1],input))],
   [({req,p})=>req.method==='POST'&&p[2]==='edit-preview'&&p.length===3, async ({req,p,send,generation})=>{
     return send(200,await generation.editPreview(p[1],await body(req)));
   }],
@@ -496,11 +497,17 @@ async function dispatch(req,context,tracking) {
   }
   throw err(404,'مسار غير موجود');
 }
+// Test/development opt-in only. Explicit injected adapters remain supported.
+function configuredGenerationPlaceSearch(env,adapter){
+  if(typeof adapter==='function')return adapter;
+  if(env.RIHLA_GENERATION_PREPARE_PLACES==='1'&&env.RIHLA_GENERATION_ENABLED==='1'&&env.GOOGLE_MAPS_API_KEY)return searchPlaces;
+  return undefined;
+}
 export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHLA_DEV_TOKEN,observer,generationResearcher,generationRoute,generationPlaceSearch,activeRoute,activeClock,routeReviewRoute,recommendationDelivery,recommendationGate,planningClock=Date.now,readReviewedBookingPolicies,readCurrentRouteEvidence,requestAuthorized,readPlacementMatrix,generationAudit,durableGenerationDrafts=false,partnerOffers=configuredPartnerOffers(env)}={}){
   if(!token||token.length<16||token==='replace-with-random-local-token'){
     throw Error('Set a random RIHLA_DEV_TOKEN, at least 16 characters');
   }
-  const secret=Buffer.from('Bearer '+token),routeReviews=createRouteReviews({clock:planningClock,listTransportChoices:id=>store.listTransportChoices?.(id)??[],...(routeReviewRoute?{route:routeReviewRoute}:{}),...(requestAuthorized&&store.listConfirmedPlaces?{listConfirmedPlaces:store.listConfirmedPlaces,forgetObsoleteConfirmedPlace:store.forgetObsoleteConfirmedPlace}:{})}),generation=createItineraryGeneration({store,env,fetcher,clock:planningClock,researcher:generationResearcher,route:generationRoute,recommendationGate,generationAudit,durableDrafts:durableGenerationDrafts,preparePlaceSearch:generationPlaceSearch}),activeReplans=createActiveReplans({store,env,fetcher,...(activeRoute?{route:activeRoute}:{}),clock:activeClock??planningClock});
+  const secret=Buffer.from('Bearer '+token),routeReviews=createRouteReviews({clock:planningClock,listTransportChoices:id=>store.listTransportChoices?.(id)??[],...(routeReviewRoute?{route:routeReviewRoute}:{}),...(requestAuthorized&&store.listConfirmedPlaces?{listConfirmedPlaces:store.listConfirmedPlaces,forgetObsoleteConfirmedPlace:store.forgetObsoleteConfirmedPlace}:{})}),generation=createItineraryGeneration({store,env,fetcher,clock:planningClock,researcher:generationResearcher,route:generationRoute,recommendationGate,generationAudit,durableDrafts:durableGenerationDrafts,preparePlaceSearch:configuredGenerationPlaceSearch(env,generationPlaceSearch)}),activeReplans=createActiveReplans({store,env,fetcher,...(activeRoute?{route:activeRoute}:{}),clock:activeClock??planningClock});
   const placements=createPlacementOptions({clock:planningClock,readMatrix:readPlacementMatrix});
   const bookingPreviews=new Map();
   const pruneBookingPreviews=()=>{

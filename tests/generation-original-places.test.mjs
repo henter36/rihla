@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {draftOriginalPlaces,attachDraftOriginalPlaces} from '../server/generation-original-places.mjs';
@@ -76,4 +77,21 @@ test('later registered URL of the same observation supplies its source language'
  }});
  assert.equal(result.stations[0].proposedPlace.placeId,'museum');
  assert.equal(result.stations[0].proposedPlace.match,'matched');
+});
+
+test('optional place outcomes pass both response schemas and follow exact station identity',()=>{
+ const example=JSON.parse(readFileSync(new URL('../contracts/examples/current/prepared-place-outcomes.json',import.meta.url),'utf8'));
+ const {preparedPlaces,routeReviewTemplate}=example;
+ for(const row of preparedPlaces){assertSchema('PreparedStationPlace',row)}
+ assertSchema('RouteReviewTemplate',routeReviewTemplate);
+ const bare=structuredClone(routeReviewTemplate);
+ for(const stop of bare.days[0].stops){delete stop.searchOutcome;delete stop.proposedPlace;delete stop.alternatives;delete stop.originalPlace}
+ const attached=attachDraftOriginalPlaces(bare,preparedPlaces);
+ assert.deepEqual(attached.days[0].stops.map(s=>s.searchOutcome),preparedPlaces.map(s=>s.searchOutcome));
+ assert.equal(attached.days[0].stops.at(-1).searchOutcome,undefined);
+ assert.throws(()=>assertSchema('PreparedStationPlace',{...preparedPlaces[0],searchOutcome:'untrusted'}));
+ const invalid=structuredClone(routeReviewTemplate);invalid.days[0].stops[0].searchOutcome='untrusted';
+ assert.throws(()=>assertSchema('RouteReviewTemplate',invalid));
+ const changed=structuredClone(bare);changed.days[0].stops[1].label='Different label';
+ assert.equal(attachDraftOriginalPlaces(changed,preparedPlaces).days[0].stops[1].searchOutcome,undefined);
 });
