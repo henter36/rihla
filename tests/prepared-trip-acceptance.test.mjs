@@ -153,11 +153,12 @@ test('device fixture enables real server preparation without caller injection or
     observed.set(key,stop.savedAt);
    }
   }
-  assert.deepEqual([...observed.keys()].sort(),[...expected.keys()].sort());
+  assert.deepEqual(new Set(observed.keys()),new Set(expected.keys()));
   for(const day of model.days){
    const items=day.items.filter(item=>item.kind==='activity'||item.kind==='booking');
    const stops=selection.days.find(row=>row.dayId===day.id).stops.filter(stop=>stop.id!=='$start'&&stop.id!=='$end');
-   assert.deepEqual(items.map(item=>item.id).sort(),stops.map(stop=>stop.id).sort());
+   assert.deepEqual(new Set(items.map(item=>item.id)),new Set(stops.map(stop=>stop.id)));
+   assert.equal(items.length,stops.length);
    for(const item of items){
     const key=JSON.stringify([day.id,item.id]);
     assert.ok(expected.has(key),key);
