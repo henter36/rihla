@@ -11,7 +11,7 @@ import {nearbyDiscovery} from './nearby-discovery.mjs';
 import {previewBookingChange} from './booking-change.mjs';
 import {matchBookingActivities} from './booking-match.mjs';
 import {previewLodgingPlan} from './lodging-plan.mjs';
-import {createRouteReviews,needsRouteReview} from './route-review.mjs';
+import {createRouteReviews,needsRouteReview,LONG_TRIP_ROUTE_BUDGET} from './route-review.mjs';
 import {openOperations,operationsPath,httpOperation,classifyFailure,safeRecord,traceContext} from './operations.mjs';
 import {performance} from 'node:perf_hooks';
 import {usageStatus} from './provider-usage.mjs';
@@ -507,7 +507,7 @@ export function createServer({store,env=process.env,fetcher=fetch,token=env.RIHL
   if(!token||token.length<16||token==='replace-with-random-local-token'){
     throw Error('Set a random RIHLA_DEV_TOKEN, at least 16 characters');
   }
-  const secret=Buffer.from('Bearer '+token),routeReviews=createRouteReviews({clock:planningClock,listTransportChoices:id=>store.listTransportChoices?.(id)??[],...(routeReviewRoute?{route:routeReviewRoute}:{}),...(requestAuthorized&&store.listConfirmedPlaces?{listConfirmedPlaces:store.listConfirmedPlaces,forgetObsoleteConfirmedPlace:store.forgetObsoleteConfirmedPlace}:{})}),generation=createItineraryGeneration({store,env,fetcher,clock:planningClock,researcher:generationResearcher,route:generationRoute,recommendationGate,generationAudit,durableDrafts:durableGenerationDrafts,modelBudgetProfile:generationModelBudgetProfile,preparePlaceSearch:configuredGenerationPlaceSearch(env,generationPlaceSearch)}),activeReplans=createActiveReplans({store,env,fetcher,...(activeRoute?{route:activeRoute}:{}),clock:activeClock??planningClock});
+  const secret=Buffer.from('Bearer '+token),routeReviews=createRouteReviews({clock:planningClock,longTripBudget:generationModelBudgetProfile==='expanded_v1'?LONG_TRIP_ROUTE_BUDGET:undefined,listTransportChoices:id=>store.listTransportChoices?.(id)??[],...(routeReviewRoute?{route:routeReviewRoute}:{}),...(requestAuthorized&&store.listConfirmedPlaces?{listConfirmedPlaces:store.listConfirmedPlaces,forgetObsoleteConfirmedPlace:store.forgetObsoleteConfirmedPlace}:{})}),generation=createItineraryGeneration({store,env,fetcher,clock:planningClock,researcher:generationResearcher,route:generationRoute,recommendationGate,generationAudit,durableDrafts:durableGenerationDrafts,modelBudgetProfile:generationModelBudgetProfile,preparePlaceSearch:configuredGenerationPlaceSearch(env,generationPlaceSearch)}),activeReplans=createActiveReplans({store,env,fetcher,...(activeRoute?{route:activeRoute}:{}),clock:activeClock??planningClock});
   const placements=createPlacementOptions({clock:planningClock,readMatrix:readPlacementMatrix});
   const bookingPreviews=new Map();
   const pruneBookingPreviews=()=>{
