@@ -3968,6 +3968,44 @@
           "contains": "return cards.filter(c=>selected.has(c.id))"
         }
       ]
+    },
+    {
+      "id": "privacy.mobile-error-monitoring",
+      "area": "المراسلات والخصوصية",
+      "rule": "مراقبة أخطاء تطبيق المسافر (Sentry) لا تعمل إلا بعنوان مشروع rihla-mobile في منطقة US وبيئة test أو development وإصدار محدد يُضمَّن عند البناء، ولا يُحفظ عنوان أو رمز في المستودع. تبدأ فقط في الواجهة الجديدة المتصلة بخادم، لا في المعاينة ولا الواجهة القديمة، وتُسقط الأحداث بعد مغادرتها. الحدث يُبنى من قائمة سماح: نوع الخطأ، والرسالة إن كانت رمزًا فقط، ومواضع الشيفرة باسم ملف الحزمة، والإصدار، والبيئة، والمكوّن، ونظام التشغيل. لا نصوص شاشة ولا حقول ولا مسار تنقل ولا طلبات ولا رموز ولا بيانات حجز ولا هوية مسافر، ولا تسجيل شاشة أو لقطات أو تتبع أداء أو جلسات. أعطال الطبقة الأصلية معطّلة لأنها لا تمر بالمرشح. تعطل المراقبة لا يصل إلى المسافر.",
+      "value": "US · test/development · أخطاء JavaScript فقط",
+      "decision": {
+        "by": "provisional",
+        "ref": "#379",
+        "why": "لا بيانات حقيقية قبل #19/#30؛ تفعيل الإنتاج وأعطال الطبقة الأصلية ورفع خرائط المصدر قرارات لاحقة."
+      },
+      "evidence": [
+        {
+          "file": "mobile/ui/monitoring-policy.cjs",
+          "contains": "const ENVIRONMENTS = new Set(['test', 'development']);"
+        },
+        {
+          "file": "mobile/ui/monitoring-policy.cjs",
+          "contains": "value: typeof v?.value === 'string' && CODE.test(v.value) ? v.value : '[redacted]',"
+        },
+        {
+          "file": "mobile/ui/monitoring-policy.cjs",
+          "contains": "enableNative: false,"
+        },
+        {
+          "file": "mobile/ui/monitoring-policy.cjs",
+          "contains": "maxBreadcrumbs: 0,"
+        },
+        {
+          "file": "mobile/App.js",
+          "contains": "<FixtureContext.Provider value={fixture}><MonitoringScope component=\"app-shell\"/>"
+        },
+        {
+          "file": "tests/ui-monitoring.test.mjs",
+          "contains": "for (const p of PII) assert.ok(!sent[0].includes(p), `envelope leaked ${p}`);"
+        }
+      ],
+      "gap": "لا عنوان مضبوط في أي بناء بعد؛ يلزم بناء تطوير جديد وعطل اصطناعي يظهر في المشروع للتحقق. لوحة الإدارة تحتاج سماح CSP لنطاق الإرسال في الخادم (مجال GPT). خرائط المصدر غير مرفوعة."
     }
   ]
 }

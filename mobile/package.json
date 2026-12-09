@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@expo-google-fonts/ibm-plex-sans-arabic": "^0.4.2",
+    "@sentry/react-native": "~8.28.1",
     "expo": "~58.1.1",
     "expo-clipboard": "~58.0.4",
     "expo-crypto": "~58.0.9",
@@ -22,6 +23,9 @@
     "react-native-svg": "15.16.0"
   },
   "overrides": {
-    "minimatch": "^11.0.11"
+    "minimatch": "^11.0.11",
+    "@sentry/bundler-plugins": {
+      "glob": "^14.0.6"
+    }
   }
 }
