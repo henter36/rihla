@@ -40,7 +40,7 @@ export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit
      <Txt weight="semibold" style={{flex:1}}>حجوزاتي ({bookings})</Txt>
      <Button variant="outline" title="افتحها" accessibilityHint="الحجوزات وتسجيل تعديل أو إلغاء أبلغك به المزوّد" onPress={onBookings}/>
     </Card>}
-    {view.warning&&<Banner text={view.warning}/>}
+    {view.warning&&<Banner text={view.warning} tone={view.warningTone}/>}
     <View style={{gap:4}}>
      {view.items.map(i=><ItemRow key={i.id} item={i} onOpenVisit={onOpenVisit}/>)}
     </View>

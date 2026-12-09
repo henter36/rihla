@@ -1,4 +1,4 @@
-import {validateModelBudgetProfile} from './research-model-budget.mjs';
+import {validateModelBudgetProfile,candidateBudget} from './research-model-budget.mjs';
 import {randomUUID} from 'node:crypto';
 import {readGenerationStatus} from './generation-job-status.mjs';
 import {restoreDurableDraft} from './generation-durable-coordinator.mjs';
@@ -198,8 +198,8 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  }
  function buildDraft(input,normalized,rawResult){
   const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
-  const preview=assembleItinerary(input,result);
-  return {requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,discoveryInput:input.discoveryInput,records:result.activities,sourceBudget:validateSourceBudget(result.sourceBudget),modelBudgetProfile:validateModelBudgetProfile(result.modelBudgetProfile),sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,GENERATION_LIMITS.candidates)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
+  const preview=assembleItinerary(input,result,{modelBudgetProfile});
+  return {requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,discoveryInput:input.discoveryInput,records:result.activities,sourceBudget:validateSourceBudget(result.sourceBudget),modelBudgetProfile,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,candidateBudget(modelBudgetProfile).total)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
  }
  function persistDurableDraft(d,terminalProgress,executionToken=null){
   const saved=store.completeGenerationJob(d.requestId,{tripId:d.preview.trip.id,revision:d.preview.trip.revision,expiresAt:d.expiresAt,draft:d,...(terminalProgress?{terminalProgress}:{}),...(executionToken===null?{}:{executionToken})});

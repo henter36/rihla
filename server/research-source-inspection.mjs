@@ -1,3 +1,4 @@
+import {candidateBudget} from './research-model-budget.mjs';
 import {DEFAULT_SOURCE_REQUESTS,MAX_SOURCE_REQUESTS} from './research-source-budget.mjs';
 import {structuredVenue} from './activity-identity.mjs';
 import {reportedOrganizers} from './research-organizer-evidence.mjs';
@@ -107,7 +108,7 @@ export function candidateSourceUrls(card,hosts){
  return [...new Set(sources.map(s=>approvedURL(s.url,hosts)).filter(Boolean))];
 }
 function sourceJobs(saved,hosts){
- const cards=[...saved.result.cards,...(saved.result.supplementalCandidates??[])].slice(0,18),jobs=new Map(),skipped=[];
+ const cards=[...saved.result.cards,...(saved.result.supplementalCandidates??[])].slice(0,candidateBudget(saved.modelBudgetProfile).total),jobs=new Map(),skipped=[];
  for(const c of cards){
   const sources=[...(c.sources??[]),...(c.sourceReview?.observations??[]).filter(o=>!tail.test(o.evidence??'')).flatMap(o=>o.sources??[])];
   for(const source of sources){
