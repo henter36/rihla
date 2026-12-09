@@ -5,7 +5,7 @@ import {once} from 'node:events';
 import {createServer} from '../server/index.mjs';
 import {openStore} from '../server/store.mjs';
 import {searchPlaces} from '../server/providers.mjs';
-import {fixtureFetch,fixtureResearch} from '../server/device-fixture.mjs';
+import {createFixtureServer,fixtureFetch,fixtureResearch} from '../server/device-fixture.mjs';
 import h from '../mobile/generation-form.cjs';
 import em from '../mobile/ui/edit-model.cjs';
 import ap from '../mobile/ui/auto-places.cjs';
@@ -90,4 +90,49 @@ test('three-day HTTP journey delivers prepared activity matches to mobile, with 
   assert.equal(store.list().length,1);
   assert.equal(searches.length,count);
  }finally{await new Promise(resolve=>server.close(resolve));store.close()}
+});
+
+test('device fixture enables real server preparation without caller injection or provider network',async()=>{
+ const f=createFixtureServer();f.server.listen(0,'127.0.0.1');await once(f.server,'listening');
+ try{
+  const base='http://127.0.0.1:'+f.server.address().port;
+  async function req(path,data){
+   const res=await fetch(base+path,{method:data===undefined?'GET':'POST',headers:{Authorization:'Bearer '+f.token,'Content-Type':'application/json'},...(data===undefined?{}:{body:JSON.stringify(data)})});
+   const result=await res.json();assert.ok(res.ok,JSON.stringify(result).slice(0,500));return result;
+  }
+  const {requestId}=await req('/itineraries/request-id'),path='/itineraries/'+requestId;
+  const raw=h.buildGeneration(h.journeyFixtureForm(),requestId,true);
+  const draft=await req('/itineraries/generate',raw);
+  assert.equal(draft.coverage.daysWithActivities,3);
+  assert.equal(draft.preparedPlaces.filter(s=>s.proposedPlace?.match==='matched').length,3);
+  assert.ok(draft.preparedPlaces.some(s=>s.label==='fixture-fixed'&&s.proposedPlace?.match==='uncertain'));
+  assert.ok(draft.preparedPlaces.every(s=>s.savedPlaceId===null));
+  assert.deepEqual((await req(path)).preparedPlaces,draft.preparedPlaces);
+  const template=await req(path+'/route-review');
+  const prepared=await ap.prepare({template,selection:em.routeSelection(template),chosen:{}},raw.destination,async()=>{throw new Error('unexpected mobile fallback')});
+  assert.ok(prepared.route.selection.days.flatMap(d=>d.stops).some(s=>s.label==='fixture-fixed'&&!s.confirmed));
+  assert.equal((await req('/trips')).length,1);
+ }finally{await new Promise(resolve=>f.server.close(resolve))}
+});
+test('local test server opts in only with generation enabled, explicit preparation flag and maps config',async()=>{
+ for(const enabled of [false,true]){
+  const store=openStore(':memory:');let calls=0;
+  const env={RIHLA_GENERATION_ENABLED:'1',GOOGLE_MAPS_API_KEY:'synthetic-not-a-provider-key',RIHLA_GENERATION_PREPARE_PLACES:enabled?'1':'0'};
+  const fetcher=async(url,options)=>{assert.equal(url,'https://places.googleapis.com/v1/places:searchText');calls++;return fixtureFetch(url,options)};
+  const server=createServer({store,token,env,fetcher,generationResearcher:sourceResearch});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  try{
+   const base='http://127.0.0.1:'+server.address().port;
+   const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+   const {requestId}=await (await fetch(base+'/itineraries/request-id',{headers})).json();
+   const raw=h.buildGeneration(h.journeyFixtureForm(),requestId,true);
+   const res=await fetch(base+'/itineraries/generate',{method:'POST',headers,body:JSON.stringify(raw)});
+   const draft=await res.json();assert.ok(res.ok,JSON.stringify(draft).slice(0,500));
+   assert.equal(calls>0,enabled);
+   assert.equal((draft.preparedPlaces??[]).some(s=>s.proposedPlace?.match==='matched'),enabled);
+   const count=calls;
+   await fetch(base+'/itineraries/'+requestId,{headers});
+   assert.equal(calls,count);
+  }finally{await new Promise(resolve=>server.close(resolve));store.close()}
+ }
 });
