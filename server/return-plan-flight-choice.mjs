@@ -85,19 +85,29 @@ function validAirportIdentity(identity,flight){
   return url.protocol==='https:'&&!url.username&&!url.password;
  }catch{return false}
 }
-export function prepareReturnDeparture(trip,{items=[],bookingItemId,segmentId,airportIdentity,now}={}){
+function departureCandidate(trip,{items=[],bookingItemId,segmentId,now}={}){
  const matches=candidates(trip,items).filter(c=>(!bookingItemId||c.flight.bookingItemId===bookingItemId)&&(!segmentId||c.flight.segmentId===segmentId));
  if(matches.length!==1)return null;
  const {item,flight}=matches[0];
  if(item.reportedState!=='reported_confirmed'||cancelled(item,items)||!flight.airport||!flight.departureAt||instant(flight.departureAt)<=now)return null;
- if(!validAirportIdentity(airportIdentity,flight)||flight.zone&&flight.zone!==airportIdentity.zone)return null;
  const segments=item.extracted.flightSegments??[];
  const found=segments.filter(s=>s.id===flight.segmentId);
  if(found.length!==1)return null;
- const segment=found[0],local=localDateTime(instant(flight.departureAt),airportIdentity.zone);
+ const segment=found[0],missing=segment.unverifiedFields;
+ if(!Array.isArray(missing)||missing.includes('departureLocalDate')||missing.includes('departureLocalMinute'))return null;
+ return {item,flight,segment};
+}
+export function returnDepartureLookup(trip,context){
+ const candidate=departureCandidate(trip,context);
+ return candidate?{airport:candidate.flight.airport,terminal:candidate.flight.terminal}:null;
+}
+export function prepareReturnDeparture(trip,{airportIdentity,...context}={}){
+ const candidate=departureCandidate(trip,context);
+ if(!candidate)return null;
+ const {item,flight,segment}=candidate;
+ if(!validAirportIdentity(airportIdentity,flight)||flight.zone&&flight.zone!==airportIdentity.zone)return null;
+ const local=localDateTime(instant(flight.departureAt),airportIdentity.zone);
  if(!local||local.date!==segment.departureLocalDate||local.minute!==segment.departureLocalMinute)return null;
- const missing=segment.unverifiedFields;
- if(missing.includes('departureLocalDate')||missing.includes('departureLocalMinute'))return null;
  const manualDeparture={bookingItemId:item.id,airport:flight.airport,departureAt:flight.departureAt,zone:airportIdentity.zone,terminal:flight.terminal};
  return {bookingItemId:item.id,segmentId:flight.segmentId,manualDeparture,departureLocalDate:local.date,departureLocalMinute:local.minute,reviewRequired:true};
 }
