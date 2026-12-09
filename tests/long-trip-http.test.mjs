@@ -143,6 +143,12 @@ test('14-day device fixture prepares stations, saves lodging and reuses choices 
   const template=await req(path+'/route-review');
   const prepared=await ap.prepare({template,selection:em.routeSelection(template),chosen:{}},raw.destination,async()=>{throw new Error('unexpected mobile fallback for prepared fixture places')});
   const selection=prepared.route.selection;
+  const matched=template.days.flatMap((day,di)=>day.stops.map((stop,si)=>({stop,selected:selection.days[di].stops[si]}))).filter(({stop})=>stop.proposedPlace?.match==='matched'&&stop.searchOutcome!=='incomplete');
+  assert.ok(matched.length>0,'fixture must exercise automatic station preparation');
+  for(const {stop,selected} of matched){
+   assert.equal(selected.confirmed,true,stop.label);
+   assert.equal(selected.placeId,stop.proposedPlace.placeId,stop.label);
+  }
   for(const [di,day] of selection.days.entries())for(const [si,stop] of day.stops.entries()){
    if(stop.confirmed)continue;
    const candidate=ap.serverOptions(template.days[di].stops[si])[0];
