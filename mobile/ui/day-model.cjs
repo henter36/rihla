@@ -14,7 +14,7 @@ const duration=m=>{
  const h=Math.floor(m/60),r=m%60;
  const hours=h?f.arabicCount(h,{one:'ساعة',two:'ساعتان',few:k=>`${k} ساعات`,many:k=>`${k} ساعة`}):'';
  if(!r)return hours;
- return hours?`${hours} و${r} دقيقة`:`${r} دقيقة`;
+ return hours?`${hours} و${f.minutes(r)}`:f.minutes(r);
 };
 const range=(start,dur)=>{
  const a=f.clock(start),b=f.clock(Math.min(1440,start+dur));

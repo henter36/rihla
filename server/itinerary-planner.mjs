@@ -21,6 +21,8 @@ export function normalizeGeneration(raw,{now=Date.now()}={}){
  if(!only(raw,['requestId','destination','destinationCity','destinationCountry','travelers','startDate','endDate','planning','activityPreferences','fixedAppointments','consent'])||!uuid(raw.requestId)||raw.consent!==true||!only(raw.planning,['basePlace','zone','mode','start','end'])||!['walk','transit'].includes(raw.planning.mode)||!Array.isArray(raw.fixedAppointments??[]))throw fail('GENERATION_INPUT_INVALID');
  const r=research({destination:raw.destination,startDate:raw.startDate,endDate:raw.endDate,preferences:'تجارب محلية متنوعة',activityPreferences:raw.activityPreferences});
  const p=planningInput(raw.planning);
+ if(/[\x00-\x1f\x7f]/.test(p.basePlace))throw fail('GENERATION_INPUT_INVALID');
+ p.basePlace=p.basePlace.trim();
  if(p.end>1439||p.end-p.start<120||Date.parse(r.endDate)-Date.parse(r.startDate)>(GENERATION_LIMITS.days-1)*86400000)throw fail('GENERATION_WINDOW_INVALID');
  const days=Array.from({length:1+(Date.parse(r.endDate)-Date.parse(r.startDate))/86400000},(_,i)=>{
   const d=new Date(Date.parse(r.startDate)+i*86400000).toISOString().slice(0,10);
@@ -77,6 +79,10 @@ function prepareCandidates(result,days,modelBudgetProfile){
 }
 export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfile='legacy'}={}){
  const days=structuredClone(input.days),prefs=input.preferences;
+ // Legacy queued requests may contain surrounding spaces; normalize both endpoints together.
+ for(const day of days){
+  day.startPlace=day.startPlace.trim();day.endPlace=day.endPlace.trim();
+ }
  const reserve=GENERATION_LIMITS.transferReserveMinutes,rest=Math.max(GENERATION_LIMITS.restMinutes,prefs?.minGapMinutes??0);
  const {records,cards,fixed,withheld,usedNames}=prepareCandidates(result,days,modelBudgetProfile);
  // Never count unknown admission or child suitability as zero/confirmed.
@@ -93,6 +99,15 @@ export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfi
  const allocation=scheduleFlexibleCards(cards,slots,{gapMinutes:gap,policy,identityKey:identity,usedIdentities:usedNames,geographicHints:geographicPoints(records),fallbackReason:()=> 'NO_SLOT_WITH_TRANSFER_AND_REST_RESERVE'});
  withheld.push(...allocation.withheld.map(w=>({activityId:w.id,reason:w.reason})));
  const trip={id,revision:1,days,routes:[],destination:input.discoveryInput.destination.trim(),...input.metadata};
+ // The traveler explicitly supplied the overnight base; do not ask twice.
+ // A single-day outing has no implied overnight stay or hotel reservation.
+ const place=days[0].startPlace;
+ // Legacy inputs with embedded control characters retain the prior schedule behavior,
+ // but cannot be represented as a valid lodging plan. No fabricated replacement.
+ if(days.length>1&&!/[\x00-\x1f\x7f]/.test(place)){
+  const name=place.slice(0,200).replace(/[\uD800-\uDBFF]$/u,'').trim();
+  trip.lodgingPlan={status:'user_planned',stays:[{id:'initial-base',name,place,checkInDate:days[0].date,checkOutDate:days.at(-1).date,checkInMinute:null,checkOutMinute:null}]};
+ }
  return {...summarizeItinerary(trip,records,prefs,withheld),allocationStrategy:allocation.strategy};
 }
 export function summarizeItinerary(trip,records,prefs,withheld=[]){
