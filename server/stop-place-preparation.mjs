@@ -105,10 +105,11 @@ async function searchWithCount(query,search,options){
 }
 async function readCandidates(query,key,reads,search,options){
  if(!query)return {status:'not_requested',rows:[],complete:false};
+ if(!reads.has(key)&&options.signal?.aborted)return {status:'deadline_deferred',rows:[],complete:false};
  if(!reads.has(key))reads.set(key,Promise.resolve().then(()=>searchWithCount(query,search,options)));
  return reads.get(key);
 }
-export async function prepareStopPlaces({stations=[],saved=[],evidence=[],destination=null}={}, {search=searchPlaces,env=process.env,fetcher=fetch,reads=new Map(),registry=null}={}){
+export async function prepareStopPlaces({stations=[],saved=[],evidence=[],destination=null}={}, {search=searchPlaces,env=process.env,fetcher=fetch,reads=new Map(),registry=null,signal}={}){
  const savedIndex=stationIndex(saved),sourceIndex=stationIndex(evidence),out=[];
  let providerRequests=0;
  for(const station of stations){
@@ -120,7 +121,7 @@ export async function prepareStopPlaces({stations=[],saved=[],evidence=[],destin
   const query=queryFor(label,station.locality??destination,source);
   const languageCode=preparedPlaceLanguage(registry,source?.sourceRef),readKey=JSON.stringify([query,languageCode]);
   const started=!!query&&!reads.has(readKey);
-  const result=await readCandidates(query,readKey,reads,search,{env,fetcher,languageCode});
+  const result=await readCandidates(query,readKey,reads,search,{env,fetcher,languageCode,signal});
   if(started)providerRequests+=result.providerRequests??0;
   out.push({...base,...proposal(result.rows,source,result.complete),searchOutcome:result.status});
  }

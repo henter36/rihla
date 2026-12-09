@@ -12,6 +12,7 @@ import NowScreen from './screens/NowScreen';
 import AccountScreen from './screens/AccountScreen';
 import EditFlow from './screens/EditFlow';
 import {PrivacyArea,usePrivacy} from './use-privacy';
+import {useRouteCheck} from './use-route-check';
 import RunningLate from './screens/RunningLate';
 import DayScreen from './screens/DayScreen';
 import ActivityScreen from './screens/ActivityScreen';
@@ -38,6 +39,7 @@ const wm=require('./wishlist-model.cjs');
 const {localClock}=require('../trip-presentation.cjs');
 const albm=require('./album-model.cjs');
 const lm=require('./lodging-model.cjs');
+const rck=require('./route-check-model.cjs');
 
 const EDITS=new Set(['move','remove']);
 // Directions to the next activity by name in the maps app (a search, not a verified route).
@@ -131,6 +133,11 @@ function lodgingProps(model,dayId,open){
  return {lodging:lm.summary(model),lodgingLine:lm.dayLine(model,dayId),onLodging:open?()=>open({kind:'lodging'}):null,onAddFixed:open?()=>open({kind:'fixed',dayId}):null,
   onReturnPlan:open&&rpm.isDepartureDay(model,dayId)?()=>open({kind:'return',dayId}):null,
   bookings:(model.bookings??[]).length,onBookings:open?()=>open({kind:'bookings'}):null};
+}
+// The day the automatic transition check looks at (#312): online, a program open, no visit or flow.
+function routeCheckTarget(program,source,today,idle){
+ if(!idle||!program||program.visit)return null;
+ return {tripId:program.tripId,model:program.model,dayId:dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,api:editApi(source,program.tripId)};
 }
 // «أعد حساب التنقل» (#311): offered only online, for a day ahead with a real transition to check.
 function recheckProps(model,dayId,today,start){
@@ -398,6 +405,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  };
  const soon=label=>setNote(`«${label}» يأتي في المرحلة التالية من التنفيذ.`);
 
+ const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!(sheet||placing||editFlow)),today);
  if(!fontsLoaded||(!data&&!error))return <SafeAreaView style={s.center}><ActivityIndicator color={c.primary}/></SafeAreaView>;
  if(!data)return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/></SafeAreaView>;
  const phase=nav.phaseOf(data.focus);
@@ -415,7 +423,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {dest==='trips'&&program&&sheet&&<ProgramSheet sheet={sheet} program={program} source={source} inbox={data.inbox} onDone={finishSheet} onCancel={()=>setSheet(null)}/>}
    {dest==='trips'&&program?.visit&&!flowOpen&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)} request={offline?null:requestFor(program,source,reloadRequests)}
      onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={onActivityAction} onError={setNote}/>}
-   {dest==='trips'&&program&&!program.visit&&!flowOpen&&<DayScreen view={dm.dayProgramView({model:program.model,dayId:program.dayId,today})} tripTitle={program.title}
+   {dest==='trips'&&program&&!program.visit&&!flowOpen&&<DayScreen view={rck.withCheck(dm.dayProgramView({model:program.model,dayId:program.dayId,today}),routeCheck)} tripTitle={program.title}
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={addOwn}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}
      gaps={mm.gapsView(program.gaps,Date.now(),dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onOpenUrl={u=>openExternal(u,setNote)}
