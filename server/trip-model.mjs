@@ -13,6 +13,7 @@ const modes=['car','walk','transit','taxi'];
 const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
 const stable=(kind,...parts)=>kind+':'+createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 const locked=a=>!!(a.fixed||a.completed||a.bookingKey);
+const validDurationBasis=a=>a.durationBasis===undefined||(!a.bookingKey&&['published','model_estimate','traveler'].includes(a.durationBasis));
 // Structural checks only: overlapping or infeasible legacy schedules must
 // survive migration so assess() can report their conflicts.
 export function validateCoreTrip(t){
@@ -28,6 +29,7 @@ export function validateCoreTrip(t){
   days.add(d.id);previous=d.date;
   for(const a of d.activities){
    if(!obj(a)||!str(a.id,2000)||activities.has(a.id)||!str(a.title)||!str(a.place)||!int(a.start,0,1440)||!int(a.duration,1,1440)||a.earliest!==undefined&&!int(a.earliest,0,1440)||a.latest!==undefined&&!int(a.latest,0,1440)||['fixed','completed'].some(k=>a[k]!==undefined&&typeof a[k]!=='boolean')||a.bookingKey!==undefined&&!str(a.bookingKey,2000)||a.bookingEvidence!==undefined&&!['user','provider'].includes(a.bookingEvidence)||a.provenance!==undefined&&a.provenance!=='user_added')throw fail('TRIP_ACTIVITY_INVALID');
+   if(!validDurationBasis(a))throw fail('TRIP_ACTIVITY_INVALID');
    activities.add(a.id);
   }
   if(d.skippedActivities!==undefined){
@@ -36,7 +38,7 @@ export function validateCoreTrip(t){
    }
    for(const s of d.skippedActivities){
     const a=s?.activity;
-    if(!obj(a)||!str(a.id,2000)||activities.has(a.id)||!str(a.title)||!str(a.place)||locked(a)||!int(a.start,0,1439)||!int(a.duration,1,1440)||s.provenance!=='user_approved_skip'){
+    if(!obj(a)||!str(a.id,2000)||activities.has(a.id)||!str(a.title)||!str(a.place)||locked(a)||!int(a.start,0,1439)||!int(a.duration,1,1440)||s.provenance!=='user_approved_skip'||!validDurationBasis(a)){
      throw fail('TRIP_SKIPPED_INVALID');
     }
     activities.add(a.id);
@@ -181,7 +183,7 @@ function project(raw,{research=false,evidenceRecords=[],reviewedBookingPolicies=
     bookings.get(bookingId).services.push({id:serviceId,activityId:a.id,dayId:d.id,evidence:a.bookingEvidence==='provider'?'legacy_provider_reported':'user_reported',status:'imported_confirmation',sourceIds:[],...(h?{serviceRef:parts.serviceRef,serviceType:h.serviceType,sourceRef:h.sourceRef,recordedAt:h.recordedAt}:{})});
    }
    const e=evidence.get(a.id),sourceIds=e&&e.name===a.title&&e.place===a.place?e.refs:[];
-   items.push({id,kind:a.bookingKey?'booking':'activity',activityId:a.id,title:a.title,place:a.place,start:a.start,duration:a.duration,earliest:a.earliest??null,latest:a.latest??null,protected:locked(a),completed:!!a.completed,fixed:!!a.fixed,bookingId,serviceId,sourceIds,status:a.bookingKey?'imported_confirmation':a.completed?'completed':a.provenance==='user_added'?'user_added_unverified':research?'tentative_research_visit':'manual_visit',provenance:a.provenance??null,availabilityConfirmed:false});
+   items.push({id,kind:a.bookingKey?'booking':'activity',activityId:a.id,title:a.title,place:a.place,start:a.start,duration:a.duration,...(a.durationBasis===undefined?{}:{durationBasis:a.durationBasis}),earliest:a.earliest??null,latest:a.latest??null,protected:locked(a),completed:!!a.completed,fixed:!!a.fixed,bookingId,serviceId,sourceIds,status:a.bookingKey?'imported_confirmation':a.completed?'completed':a.provenance==='user_added'?'user_added_unverified':research?'tentative_research_visit':'manual_visit',provenance:a.provenance??null,availabilityConfirmed:false});
    previous={id,place:a.place,finish:a.start+a.duration};
   }
   transition({id:'$end',place:d.endPlace,start:d.end});
