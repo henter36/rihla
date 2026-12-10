@@ -1,6 +1,7 @@
 // Internal metadata for the existing owner-scoped generation ledger.
 // Short-lived structured drafts are separate from the durable attempt ID.
 import {createHash} from 'node:crypto';
+import {validateModelFirstCheckpoint} from './research-model-first-checkpoint.mjs';
 import {projectDiscoveryCheckpoint} from './research-plan.mjs';
 import {projectReviewCheckpoint} from './research-enrich.mjs';
 import {projectInspectionCheckpoint} from './generation-inspection-checkpoint.mjs';
@@ -218,7 +219,9 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   if(stage?.status!=='completed')return;
   const now=checkedClock(),job=rowFor.get(ownerId,id),ttl=GENERATION_LIMITS.ttlMinutes*60000,expiresAt=job.created_at+ttl;
   if(expiresAt<=now||discoveryFor.get(ownerId,id,now))return;
-  const checkpoint=projectDiscoveryCheckpoint(stage.value,state.input,{modelBudgetProfile:state.modelBudgetProfile});
+  const checkpoint=state.researchStrategy==='model_first'
+   ?validateModelFirstCheckpoint(stage.value,state.input,{modelBudgetProfile:state.modelBudgetProfile})
+   :projectDiscoveryCheckpoint(stage.value,state.input,{modelBudgetProfile:state.modelBudgetProfile});
   putDiscovery.run(JSON.stringify(checkpoint),expiresAt,ownerId,id,ttl,now);
  }
  function checkpointReviews(id,state){
