@@ -60,5 +60,5 @@ test('versioned instructions and schema have stable distinct fingerprints and in
  assert.equal(request.instructions,two.instructions);assert.deepEqual(request.text.format,two.format);
  two.format.schema.properties.schemaVersion.enum[0]=99;
  assert.equal(structuredDiscoveryDefinition(2).format.schema.properties.schemaVersion.enum[0],2);
- assert.throws(()=>structuredDiscoveryDefinition(3),{code:'MODEL_FIRST_VERSION_UNSUPPORTED'});
+ assert.throws(()=>structuredDiscoveryDefinition(4),{code:'MODEL_FIRST_VERSION_UNSUPPORTED'});
 });

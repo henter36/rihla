@@ -1,10 +1,11 @@
 // #483: offline experiment only. No transport, environment keys, production
 // configuration, or independent trip model. Provider compatibility is unproven.
+import {projectScheduleProposals} from './research-model-schedule-proposals.mjs';
 import {pendingModelVisitProposal} from './research-model-visit-estimate.mjs';
 import {discoveryRequestBody,parseResearch,ProviderError} from './providers.mjs';
 import {normalizeActivities,projectDiscoveryCheckpoint,buildPreview,planningInput} from './research-plan.mjs';
 
-import {modelFirstGoal as goal,modelFirstCalibrationSchema,modelFirstVisitSchema,structuredDiscoveryDefinition,MODEL_FIRST_CALIBRATION_VERSION,MODEL_FIRST_VISIT_VERSION} from './research-model-first-definition.mjs';
+import {modelFirstGoal as goal,modelFirstCalibrationSchema,modelFirstVisitSchema,modelFirstScheduleSchema,structuredDiscoveryDefinition,MODEL_FIRST_CALIBRATION_VERSION,MODEL_FIRST_VISIT_VERSION,MODEL_FIRST_SCHEDULE_VERSION} from './research-model-first-definition.mjs';
 export {modelFirstCalibrationSchema,modelFirstVisitSchema} from './research-model-first-definition.mjs';
 export function calibrationRequests(input,{model,modelBudgetProfile='legacy',naturalRequest}={}){
  const A=discoveryRequestBody(input,{model,modelBudgetProfile});
@@ -21,6 +22,11 @@ export function calibrationRequests(input,{model,modelBudgetProfile='legacy',nat
 export function structuredVisitRequest(input,options){
  const {C}=calibrationRequests(input,options);
  const {instructions,format}=structuredDiscoveryDefinition(MODEL_FIRST_VISIT_VERSION);
+ return {...C,instructions,text:{format}};
+}
+export function structuredScheduleRequest(input,options){
+ const {C}=calibrationRequests(input,options);
+ const {instructions,format}=structuredDiscoveryDefinition(MODEL_FIRST_SCHEDULE_VERSION);
  return {...C,instructions,text:{format}};
 }
 function matches(value,schema){
@@ -52,18 +58,23 @@ export function replayStructuredCalibration(raw,input,{modelBudgetProfile='legac
  const part=report.citationParts[0];
  let parsed;
  try{parsed=JSON.parse(part.text)}catch{throw invalid()}
- const withProposals=acceptVisitProposals&&parsed?.schemaVersion===2;
- if(requiredVersion!==undefined&&requiredVersion!==(withProposals?2:1))throw invalid();
- if(!matches(parsed,withProposals?modelFirstVisitSchema:modelFirstCalibrationSchema))throw invalid();
+ const withSchedule=acceptVisitProposals&&requiredVersion===MODEL_FIRST_SCHEDULE_VERSION&&parsed?.schemaVersion===MODEL_FIRST_SCHEDULE_VERSION;
+ const withProposals=withSchedule||(acceptVisitProposals&&parsed?.schemaVersion===2);
+ let version=MODEL_FIRST_CALIBRATION_VERSION;
+ if(withProposals)version=MODEL_FIRST_VISIT_VERSION;
+ if(withSchedule)version=MODEL_FIRST_SCHEDULE_VERSION;
+ if(requiredVersion!==undefined&&requiredVersion!==version)throw invalid();
+ const schemas={[MODEL_FIRST_CALIBRATION_VERSION]:modelFirstCalibrationSchema,[MODEL_FIRST_VISIT_VERSION]:modelFirstVisitSchema,[MODEL_FIRST_SCHEDULE_VERSION]:modelFirstScheduleSchema};
+ if(!matches(parsed,schemas[version]))throw invalid();
  const segments=[],activities=parsed.activities.map((card,i)=>{
   const evidenceId='e'+(i+1),annotation=citedQuote(part,card);
   if(annotation)segments.push({id:evidenceId,url:annotation.url,title:annotation.title,excerpt:card.quote,sources:[{url:annotation.url,title:annotation.title}]});
-  const {sourceUrl,visitProposal,...activity}=card;
+  const {sourceUrl,visitProposal,scheduleProposal,...activity}=card;
   return {...activity,evidenceId};
  });
  const normalized=normalizeActivities({activities},segments,input,{modelBudgetProfile,traceCandidates:true});
  const cards=withProposals?attachVisitProposals(normalized,parsed.activities):normalized.cards;
- return {...normalized,cards,generatedCandidates:activities.length,attributedCandidates:segments.length,searchCalls:report.searchCalls,usage:report.usage};
+ return {...normalized,cards,...(withSchedule?{modelScheduleHints:projectScheduleProposals(normalized,parsed.activities,input)}:{}),generatedCandidates:activities.length,attributedCandidates:segments.length,searchCalls:report.searchCalls,usage:report.usage};
 }
 
 function attachVisitProposals(normalized,activities){
