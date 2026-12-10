@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {newJourneyState,restorePolicyBoundJourneyState,runJourney} from '../server/research-journey.mjs';
 import {journeyPolicyFingerprint} from '../server/generation-journey-policy.mjs';
 import {projectJourneyProgress} from '../server/generation-journey-progress.mjs';
+import {discoverStructured} from '../server/research-model-first-provider.mjs';
 import {researchActivities} from '../server/research-plan.mjs';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -75,4 +76,25 @@ test('model_first cannot silently fall back to legacy if the structured service 
  delete f.services.discoverStructured;
  await assert.rejects(runJourney(state,{...f,save:()=>{}}),{code:'MODEL_FIRST_UNAVAILABLE'});
  assert.deepEqual(f.calls,[]);
+});
+
+test('internal journey sends structured discovery through the metered transport adapter and checkpoints the result',async()=>{
+ const f=fixture(),state=newJourneyState(input,hosts,Date.now(),undefined,'legacy','model_first');
+ const requests=[];
+ f.services.discoverStructured=discoverStructured;
+ f.services.lookupIndex=async()=>({status:'index_examined',hints:[{sourceUrl:url}],venues:[],sessions:[]});
+ const result=await runJourney(state,{...f,env:{OPENAI_API_KEY:'fixture',OPENAI_MODEL:'gpt-5-mini'},fetcher:async(address,options)=>{
+  assert.equal(address,'https://api.openai.com/v1/responses');
+  const body=JSON.parse(options.body);requests.push(body);
+  assert.equal(body.text.format.type,'json_schema');
+  assert.equal(body.store,false);
+  const context=JSON.parse(body.input);
+  assert.deepEqual(context.sourceHints,[url]);
+  assert.ok(context.discoveryBrief);
+  return new Response(JSON.stringify(response()));
+ },save:()=>{}});
+ assert.equal(requests.length,1);
+ assert.equal(state.stages['provider:discovery'].value.cards.length,1);
+ assert.ok(!JSON.stringify(state.stages['provider:discovery'].value).includes('RAW-ONLY-MARKER'));
+ assert.equal(result.activities[0].verification,'independent_source_check_pending');
 });

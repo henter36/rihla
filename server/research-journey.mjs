@@ -163,13 +163,14 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
  const providerOptions={env,fetcher,profile,...(state.modelBudgetProfile==='expanded_v1'?{modelBudgetProfile:state.modelBudgetProfile}:{})};
  const value=await stage(name,async()=>{
   if(profile==='review')return discover(body,providerOptions);
-  if(id==='discovery'&&strategy==='model_first'){
-   const raw=await services.discoverStructured(body,providerOptions);
-   return projectModelFirstCheckpoint(raw,input,{modelBudgetProfile:state.modelBudgetProfile});
-  }
   const prior=state.stages.review_primary?.value?.cards??state.stages.extract_local?.value?.cards??[];
   const brief=discoveryBrief(input,{...(profile==='supplement'?{uncoveredDates:body.uncoveredDates,cards:prior}:{})});
-  return discover({...body,discoveryBrief:brief,...(state.sourceRegistry?{sourceDiscoveryPlan:discoverySourceHints(state.sourceRegistry,input.destination,journeySourceCoverage(state))}:{})},providerOptions);
+  const context={...body,discoveryBrief:brief,...(state.sourceRegistry?{sourceDiscoveryPlan:discoverySourceHints(state.sourceRegistry,input.destination,journeySourceCoverage(state))}:{})};
+  if(id==='discovery'&&strategy==='model_first'){
+   const raw=await services.discoverStructured(context,providerOptions);
+   return projectModelFirstCheckpoint(raw,input,{modelBudgetProfile:state.modelBudgetProfile});
+  }
+  return discover(context,providerOptions);
  });
  if(id==='discovery'&&strategy==='model_first')validateModelFirstCheckpoint(value,input,{modelBudgetProfile:state.modelBudgetProfile});
  if(profile==='review'&&recovered(name)){verifyRecovered(()=>assertRecoveredReview(value,reviewCards,input))}

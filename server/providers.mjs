@@ -48,13 +48,26 @@ export function discoveryRequestBody(input,{model,profile='discovery',modelBudge
  const instructions=researchInstructions(profile,config,expanded);
  return {model,store:false,...(/^gpt-5-(mini|nano)(-\d{4}-\d{2}-\d{2})?$/.test(model)?{reasoning:{effort:'low'}}:{}),instructions,input:JSON.stringify(input),tools:[{type:'web_search',search_context_size:'high'}],include:['web_search_call.action.sources'],tool_choice:'required',max_tool_calls:expanded?.tools??config?.tools??12,max_output_tokens:expanded?.tokens??config?.tokens??25000};
 }
+function requestResearchResponse(body,{env,fetcher,profile}){
+ return request(fetcher,'https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)},'openai',profile,env,{model:body.model});
+}
 export async function discover(input,{env=process.env,fetcher=fetch,profile='discovery',modelBudgetProfile='legacy'}={}){
  if(!env.OPENAI_API_KEY||!env.OPENAI_MODEL)throw missing('OpenAI');
  const model=env.OPENAI_MODEL;
  const body=discoveryRequestBody(input,{model,profile,modelBudgetProfile});
- const raw=await request(fetcher,'https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)},'openai',profile,env,{model});
+ const raw=await requestResearchResponse(body,{env,fetcher,profile});
  // No automatic paid repeat of a failed web search. Distinguish failure causes.
  return parseResearch(raw);
+}
+// Internal structured discovery uses the same request transport and discovery
+// ledger operation. The caller cannot replace the configured model or ceilings.
+export async function requestStructuredDiscovery(input,{env=process.env,fetcher=fetch,modelBudgetProfile='legacy',instructions,format}={}){
+ if(!env.OPENAI_API_KEY||!env.OPENAI_MODEL)throw missing('OpenAI');
+ if(typeof instructions!=='string'||!instructions.trim()||format?.type!=='json_schema'||format.strict!==true||format.schema?.type!=='object'){
+  throw new ProviderError('BAD_INPUT','مخطط الاكتشاف المنظم غير صالح');
+ }
+ const body=discoveryRequestBody(input,{model:env.OPENAI_MODEL,modelBudgetProfile});
+ return requestResearchResponse({...body,instructions,text:{format}},{env,fetcher,profile:'discovery'});
 }
 export async function computeRoute(input,{env=process.env,fetcher=fetch,signal,ledger}={}){if(!env.GOOGLE_MAPS_API_KEY){throw missing('Google Maps');}const modes={car:'DRIVE',walk:'WALK',transit:'TRANSIT'};if(!modes[input.mode]){throw new ProviderError('BAD_INPUT','وسيلة نقل غير مدعومة');}if(input.mode==='transit'&&Boolean(input.departureTime)===Boolean(input.arrivalTime)){throw new ProviderError('BAD_INPUT','حدد وقت المغادرة أو الوصول للنقل العام');}if(input.arrivalTime&&input.mode!=='transit'){throw new ProviderError('BAD_INPUT','وقت الوصول مخصص للنقل العام');}const origin=waypoint(input.originPlaceId,input.originPoint),destination=waypoint(input.destinationPlaceId,input.destinationPoint);if(!origin||!destination){throw new ProviderError('BAD_INPUT','نقطة انتقال غير صالحة');}const body={origin,destination,travelMode:modes[input.mode],languageCode:'ar',units:'METRIC',...(input.departureTime?{departureTime:input.departureTime}:{}),...(input.arrivalTime?{arrivalTime:input.arrivalTime}:{})};const raw=await request(fetcher,'https://routes.googleapis.com/directions/v2:computeRoutes',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':env.GOOGLE_MAPS_API_KEY,'X-Goog-FieldMask':'routes.duration,routes.distanceMeters,routes.legs.steps.travelMode,routes.legs.steps.transitDetails'+(input.mode==='transit'?',routes.legs.steps.staticDuration,routes.legs.steps.distanceMeters,routes.travelAdvisory.transitFare':'')},body:JSON.stringify(body)},'routes','compute_route',env,{signal,ledger});const route=raw.routes?.[0];if(!route||!/^\d+(\.\d+)?s$/.test(route.duration??'')){throw new ProviderError('NO_ROUTE','لم يرجع المزود مسارًا');}return {status:'provider_response',source:'Google Maps',retrievedAt:new Date().toISOString(),durationMinutes:Math.ceil(Number(route.duration.slice(0,-1))/60),distanceMeters:route.distanceMeters??null,legs:route.legs??[],...(input.mode==='transit'?{transitFare:route.travelAdvisory?.transitFare??null}:{}),note:'نتيجة مزود لحظية/مجدولة حسب الطلب؛ لا تحفظ تلقائيًا ولا تعني ضمان الوصول.'};}
 
