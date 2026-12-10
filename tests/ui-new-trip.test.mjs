@@ -268,3 +268,16 @@ test('leaving the new-trip flow: this attempt is reopened on return; an older at
   assert.match(shell, /useEffect\(\(\)=>\{if\(newTrip&&!newTrip\.resume\)newTripOpenedAt\.current=Date\.now\(\)\},\[newTrip\]\);/);
   assert.match(shell, /if\(dest==='trips'&&!program\)return;\n {2}setNewTrip\(t=>nt\.reopenOnReturn\(t,pendingRecord,newTripOpenedAt\.current\)\);\n \},\[dest,program\]\);/);
 });
+
+// #485: generated drafts carry source_observation_unconfirmed (server trip-model projection);
+// it must read as what it is, not «غير مصنّف».
+test('draft source line: a value read from the source and not yet confirmed is named as such', () => {
+  const sample = JSON.parse(read('contracts/examples/current/trip-model.json'));
+  const draft = pe.generatedDraft(nt.buildRequest(filled(), ID, NOW), sample, new Date(NOW));
+  const first = draft.model.days.flatMap(d => d.items).find(it => it.kind === 'activity');
+  const model = {...draft.model,
+    days: draft.model.days.map(d => ({...d, items: d.items.map(it => it.id === first.id ? {...it, sourceIds: ['o1']} : it)})),
+    sources: [{id: 'o1', activityId: 'z', url: 'https://agenda.example.org/fixture', field: 'openingHours', status: 'source_observation_unconfirmed', authority: 'organizer', retrievedAt: null}]};
+  const line = nt.draftView({...draft, model}, NOW).days.flatMap(d => d.items).find(i => i.id === first.id).source;
+  assert.equal(line, 'المصدر: agenda.example.org · مقروء من المصدر، غير مؤكد');
+});
