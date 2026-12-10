@@ -5,7 +5,8 @@ import {createOwnedSessionFixture} from '../server/owned-session-fixture.mjs';
 import {researchActivities} from '../server/research-plan.mjs';
 import {reconcileEvidenceWithEligibleVisitProposals} from '../server/research-unified.mjs';
 import {modelPlanningAvailability} from '../server/model-planning-availability.mjs';
-import {structuredDiscoveryIdentity} from '../server/research-model-first-definition.mjs';
+import {discoverStructured} from '../server/research-model-first-provider.mjs';
+import {structuredDiscoveryDefinition,structuredDiscoveryIdentity} from '../server/research-model-first-definition.mjs';
 import {projectModelFirstCheckpoint} from '../server/research-model-first-checkpoint.mjs';
 import {newJourneyState} from '../server/research-journey.mjs';
 import {sourceRegistryTemplate} from '../server/research-source-coverage.mjs';
@@ -82,16 +83,28 @@ function structuredResponse(version=2){
 }
 for(const version of [2,3]){
  test('authenticated synthetic HTTP model_first V'+version+' organizes the draft and protects fixed visits',async t=>{
- let discoveries=0;
+ let discoveries=0,transportCalls=0;
  const noNetwork=async()=>{throw new Error('unexpected provider')};
  const services={
-  discover:noNetwork,discoverStructured:async context=>{
+  discover:noNetwork,discoverStructured:async(context,options)=>{
    discoveries++;
    if(version===3)assert.deepEqual(context.planningAvailability,[{date,intervals:[{start:570,end:795},{start:915,end:1050}]}]);
    else assert.equal(context.planningAvailability,undefined);
    assert.ok(!JSON.stringify(context).includes('Private lodging'));
    assert.ok(!JSON.stringify(context).includes('Venue F'));
-   return structuredResponse(version)
+   if(version===2)return structuredResponse(version);
+   const definition=structuredDiscoveryIdentity(version),expected=structuredDiscoveryDefinition(version);
+   return discoverStructured(context,{...options,env:{...options.env,OPENAI_API_KEY:'offline-fixture-key'},modelFirstDefinition:definition,fetcher:async(address,request)=>{
+    transportCalls++;
+    assert.equal(address,'https://api.openai.com/v1/responses');
+    const sent=JSON.parse(request.body);
+    assert.equal(sent.model,'synthetic-fixture-model');
+    assert.equal(sent.instructions,expected.instructions);
+    assert.deepEqual(sent.text.format,expected.format);
+    assert.deepEqual(JSON.parse(sent.input),context);
+    assert.equal(sent.store,false);
+    return new Response(JSON.stringify(structuredResponse(version)));
+   }});
   },extract:researchActivities,
   enrich:async(b,r)=>({cards:r.cards.map(c=>({...c,sourceReview:{observations:[{activityId:c.id,date,state:'open',start:'09:00',end:'17:00',sources:[{url}],evidence:'fixture'}]}})),supplementalCandidates:[],errors:[{stage:'review',code:'FIXTURE_NO_SUPPLEMENT'}]}),
   inspect:async()=>({...inspection,sourceRequests:1,pages:[{url,status:'retrieved',format:'html',sha256:'a'.repeat(64),retrievedAt:new Date().toISOString(),activities:[{activityId:'activity-1',textEvidence:{matches:[{context:'Museum\nLocation: Venue A\nHours: 09:00–17:00',excerpt:'Museum',matchedName:'Museum',page:null,observedTimeTokens:['09:00','17:00'],observedDateTokens:[]}]}}]}]}),
@@ -130,7 +143,7 @@ for(const version of [2,3]){
  });
  await request(b,'/itineraries/'+id,undefined,404);
  assert.deepEqual(await request(a,'/itineraries/jobs',raw,200),ready);
- await fixture.runGenerationSchedule();assert.equal(discoveries,1);
+ await fixture.runGenerationSchedule();assert.equal(discoveries,1);assert.equal(transportCalls,version===3?1:0);
 });
 }
 
