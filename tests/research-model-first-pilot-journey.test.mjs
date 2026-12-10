@@ -122,7 +122,8 @@ for(const scenario of [
   assert.equal(calls,1);
   assert.equal(inspectionCalls,0);
   assert.equal(store.readGenerationDraft(requestId),null);
-  assert.equal(generation.jobStatus(requestId).status,'blocked');
+  assert.equal(store.readGenerationJob(requestId).status,'blocked');
+  assert.equal(generation.jobStatus(requestId).status,'unknown_outcome');
   assert.equal(ledger.status(env).providers.find(p=>p.provider==='openai').attempts,1);
  });
 }
