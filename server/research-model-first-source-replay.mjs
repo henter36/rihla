@@ -94,7 +94,7 @@ export function projectConsultedSourceAudit(audit){
  const rows=audit.rows.map((row,index)=>{
   if(row.index!==index||!matchStates.includes(row.status))throw invalidCheckpoint();
   if(row.candidateId!==undefined){
-   if(row.status!=='SOURCE_MATCHED_PENDING_READ'||typeof row.candidateId!=='string'||!/^activity-[1-9][0-9]*$/.test(row.candidateId)||seen.has(row.candidateId))throw invalidCheckpoint();
+   if(row.status!=='SOURCE_MATCHED_PENDING_READ'||typeof row.candidateId!=='string'||!/^activity-[1-9]\d*$/.test(row.candidateId)||seen.has(row.candidateId))throw invalidCheckpoint();
    seen.add(row.candidateId);
   }
   return {index,status:row.status,...(row.candidateId===undefined?{}:{candidateId:row.candidateId})};
@@ -111,14 +111,7 @@ export function validateConsultedSourceCheckpoint(checkpoint,options){
  if(consultedSourceFallback!==true||checkpoint.modelFirstDefinition?.version!==3||!(hosts instanceof Set)||checkpoint.sources?.length!==0||checkpoint.evidenceBlockCount!==0||!Array.isArray(checkpoint.consultedSources))throw invalidCheckpoint();
  projectConsultedSourceAudit(audit);
  if(audit.generatedCandidates!==checkpoint.generatedCandidates)throw invalidCheckpoint();
- const seen=new Set();
- for(const [i,row] of audit.rows.entries()){
-  if(row.index!==i||!matchStates.includes(row.status))throw invalidCheckpoint();
-  if(row.candidateId!==undefined){
-   if(row.status!=='SOURCE_MATCHED_PENDING_READ'||seen.has(row.candidateId)||!checkpoint.cards.some(c=>c.id===row.candidateId))throw invalidCheckpoint();
-   seen.add(row.candidateId);
-  }
- }
+ const seen=new Set(audit.rows.filter(r=>r.candidateId!==undefined).map(r=>r.candidateId));
  const urls=new Set(checkpoint.consultedSources.map(s=>s.url));
  if(checkpoint.cards.length!==seen.size)throw invalidCheckpoint();
  for(const c of checkpoint.cards){
