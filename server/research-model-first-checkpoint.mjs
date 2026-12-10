@@ -1,0 +1,20 @@
+// M1 offline slice: use the same durable discovery checkpoint and candidate
+// normalizer as legacy. No live provider client or additional data store.
+import {parseResearch,ProviderError} from './providers.mjs';
+import {replayStructuredCalibration} from './research-model-first-calibration.mjs';
+import {validateDiscoveryCheckpoint} from './research-plan.mjs';
+import {research} from './validate.mjs';
+
+export function projectModelFirstCheckpoint(raw,body,{modelBudgetProfile='legacy'}={}){
+ const input=research(body);
+ const report=parseResearch(raw);
+ const normalized=replayStructuredCalibration(raw,input,{modelBudgetProfile});
+ const sources=items=>items.map(s=>({url:s.url,title:typeof s.title==='string'?s.title.slice(0,300):''}));
+ return {version:1,status:'research_candidate',researchStrategy:'model_first',destination:input.destination,startDate:input.startDate,endDate:input.endDate,
+  ...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile,allowEmpty:false}),cards:normalized.cards,rejected:normalized.rejected,rejections:normalized.rejections,unparsedEvidenceBlocks:[],evidenceBlockCount:normalized.attributedCandidates,
+  sources:sources(report.sources),consultedSources:sources(report.consultedSources),checkedAt:report.checkedAt,searchCalls:report.searchCalls};
+}
+export function validateModelFirstCheckpoint(checkpoint,input,options){
+ if(checkpoint?.researchStrategy!=='model_first')throw new ProviderError('INVALID_DISCOVERY_CHECKPOINT','استراتيجية نتيجة الاكتشاف المحفوظة لا تطابق الطلب');
+ return validateDiscoveryCheckpoint(checkpoint,input,options);
+}
