@@ -1,13 +1,14 @@
-// #483: offline candidate-source experiment; not a discovery checkpoint,
-// not a fallback for production parseResearch, and never an approval.
+// #483: consulted-source proposals for explicit V3 pilot and offline replay.
+// No change to production parseResearch or approval rules.
 import {researchDiagnostics,ProviderError} from './providers.mjs';
-import {parseStructuredScheduleText} from './research-model-first-calibration.mjs';
+import {parseStructuredScheduleText,attachVisitProposals} from './research-model-first-calibration.mjs';
 import {approvedURL,inspectSources} from './research-source-inspection.mjs';
 import {attributeSourceFields} from './research-source-fields.mjs';
 import {candidateBudget} from './research-model-budget.mjs';
 import {research} from './validate.mjs';
-import {planningInput} from './research-plan.mjs';
-import {minute} from './research-calendar.mjs';
+import {planningInput,normalizeActivities} from './research-plan.mjs';
+import {projectScheduleProposals} from './research-model-schedule-proposals.mjs';
+import {minute,iso} from './research-calendar.mjs';
 
 function consultedUrls(raw,hosts){
  const urls=new Set();
@@ -20,6 +21,7 @@ function consultedUrls(raw,hosts){
 }
 function eligibleCard(card,index,urls,hosts){
  const url=typeof card.sourceUrl==='string'?approvedURL(card.sourceUrl,hosts):null;
+ if(!card.sourceUrl?.trim())return {index,status:'SOURCE_URL_MISSING'};
  if(!url)return {index,status:'SOURCE_NOT_APPROVED'};
  // Exact URL membership, never an inferred match from a hostname, title,
  // model quote or another activity's source. Read the approved URL only.
@@ -53,6 +55,82 @@ function classify(row,inspection,direct,input){
  if(obs?.excludedDates?.includes(card.date??card.proposedDate)||obs?.conflictingFields?.length)return {index,status:'DIRECT_EVIDENCE_CONFLICT'};
  const supported=card.kind==='event'&&card.scheduleType==='fixed'?structuredWindow(page,card):card.kind==='place'&&textWindow(obs,card,input);
  return {index,status:supported?'SOURCE_WINDOW_SUPPORTED':'DIRECT_EVIDENCE_INSUFFICIENT'};
+}
+// This is only a proposal projection. The model quote may help normalize
+// a candidate but is never stored as a citation or direct page observation.
+export function projectConsultedSourceCheckpoint(raw,input,{hosts,modelBudgetProfile,modelFirstDefinition}){
+ const d=researchDiagnostics(raw);
+ if(d.status!=='completed'||!d.completedSearchCalls||d.textParts!==1||d.citations!==0||d.refused||d.reason!==null)return null;
+ if(!(hosts instanceof Set)||!hosts.size)throw new TypeError('CONSULTED_SOURCE_HOSTS_REQUIRED');
+ const text=raw.output.filter(x=>x.type==='message').flatMap(x=>x.content??[]).find(x=>x.type==='output_text'&&typeof x.text==='string'&&x.text.trim()).text;
+ const parsed=parseStructuredScheduleText(text),urls=consultedUrls(raw,hosts),segments=[],associations=new Map();
+ const rows=parsed.activities.slice(0,30).map((card,index)=>{
+  const row=eligibleCard(card,index,urls,hosts);
+  if(row.card){
+   const id='e'+(index+1),url=row.card.sources[0].url;
+   segments.push({id,url,title:'',excerpt:card.quote,sources:[{url,title:''}]});
+   associations.set(id,{kind:'consulted_url',observedUrl:card.sourceUrl,url,date:row.card.date??row.card.proposedDate,start:card.start,end:card.end,scheduleType:card.scheduleType});
+  }
+  return {index,status:row.status};
+ });
+ const activities=parsed.activities.map((a,i)=>{
+  const {sourceUrl,visitProposal,scheduleProposal,...card}=a;
+  return {...card,evidenceId:'e'+(i+1)};
+ });
+ const normalized=normalizeActivities({activities},segments,input,{modelBudgetProfile,traceCandidates:true});
+ const byId=new Map(normalized.candidateTrace.filter(r=>r.disposition==='selected_for_review').map(r=>[r.candidateId,associations.get(r.evidenceId)]));
+ const proposals=normalized.cards.map(c=>({...c,priceText:null,bookingUrl:null,calendar:{...c.calendar,fieldEvidence:{},...(c.kind==='place'?{visitMinutes:null}:{})}}));
+ const cards=attachVisitProposals({...normalized,cards:proposals},parsed.activities).map(c=>({...c,status:'consulted_candidate',source:{url:c.source.url,title:''},sourceAssociation:byId.get(c.id)}));
+ for(const trace of normalized.candidateTrace.filter(t=>t.disposition==='selected_for_review'))rows[trace.index].candidateId=trace.candidateId;
+ return {version:1,status:'research_candidate',researchStrategy:'model_first',destination:input.destination,startDate:input.startDate,endDate:input.endDate,
+  ...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile,allowEmpty:false}),modelFirstDefinition,cards,modelScheduleHints:projectScheduleProposals(normalized,parsed.activities,input),generatedCandidates:activities.length,candidateTrace:normalized.candidateTrace,rejected:normalized.rejected,rejections:normalized.rejections,unparsedEvidenceBlocks:[],evidenceBlockCount:0,sources:[],consultedSources:[...urls].map(url=>({url,title:''})),checkedAt:new Date().toISOString(),searchCalls:d.completedSearchCalls,consultedSourceAudit:{generatedCandidates:activities.length,withSourceUrl:parsed.activities.filter(a=>a.sourceUrl.trim()).length,rows}};
+}
+
+const invalidCheckpoint=()=>new ProviderError('INVALID_DISCOVERY_CHECKPOINT','Consulted-source checkpoint is invalid');
+const matchStates=['SOURCE_URL_MISSING','SOURCE_NOT_APPROVED','SOURCE_NOT_IN_COMPLETED_SEARCH','IDENTITY_MISSING','SOURCE_MATCHED_PENDING_READ'];
+export function projectConsultedSourceAudit(audit){
+ if(!Number.isSafeInteger(audit?.generatedCandidates)||audit.generatedCandidates<0||!Number.isSafeInteger(audit.withSourceUrl)||audit.withSourceUrl<0||audit.withSourceUrl>audit.generatedCandidates||!Array.isArray(audit.rows)||audit.rows.length!==Math.min(30,audit.generatedCandidates))throw invalidCheckpoint();
+ const seen=new Set();
+ const rows=audit.rows.map((row,index)=>{
+  if(row.index!==index||!matchStates.includes(row.status))throw invalidCheckpoint();
+  if(row.candidateId!==undefined){
+   if(row.status!=='SOURCE_MATCHED_PENDING_READ'||typeof row.candidateId!=='string'||!/^activity-[1-9]\d*$/.test(row.candidateId)||seen.has(row.candidateId))throw invalidCheckpoint();
+   seen.add(row.candidateId);
+  }
+  return {index,status:row.status,...(row.candidateId===undefined?{}:{candidateId:row.candidateId})};
+ });
+ return {generatedCandidates:audit.generatedCandidates,withSourceUrl:audit.withSourceUrl,rows};
+}
+export function validateConsultedSourceCheckpoint(checkpoint,options){
+ const audit=checkpoint.consultedSourceAudit;
+ if(audit===undefined){
+  if(checkpoint.cards.some(c=>c.sourceAssociation!==undefined||c.status==='consulted_candidate'))throw invalidCheckpoint();
+  return;
+ }
+ const {hosts,consultedSourceFallback}=options??{};
+ if(consultedSourceFallback!==true||checkpoint.modelFirstDefinition?.version!==3||!(hosts instanceof Set)||checkpoint.sources?.length!==0||checkpoint.evidenceBlockCount!==0||!Array.isArray(checkpoint.consultedSources))throw invalidCheckpoint();
+ projectConsultedSourceAudit(audit);
+ if(audit.generatedCandidates!==checkpoint.generatedCandidates)throw invalidCheckpoint();
+ const seen=new Set(audit.rows.filter(r=>r.candidateId!==undefined).map(r=>r.candidateId));
+ const urls=new Set(checkpoint.consultedSources.map(s=>s.url));
+ if(checkpoint.cards.length!==seen.size)throw invalidCheckpoint();
+ for(const c of checkpoint.cards){
+  const a=c.sourceAssociation;
+  if(c.status!=='consulted_candidate'||!seen.has(c.id)||a?.kind!=='consulted_url'||!urls.has(a.observedUrl)||approvedURL(a.observedUrl,hosts)!==a.url||c.source?.url!==a.url||c.sources?.length!==1||c.sources[0].url!==a.url)throw invalidCheckpoint();
+  if(c.source.excerpt!==undefined||c.priceText!==null||c.bookingUrl!==null||Object.keys(c.calendar?.fieldEvidence??{}).length)throw invalidCheckpoint();
+ }
+}
+// Read only the original matched page, never a later review's different URL.
+// Reuse the actual inspection and direct attribution from the full journey.
+export function consultedWindowDecision(card,inspection,input,modelBudgetProfile){
+ const a=card.sourceAssociation;
+ if(!a)return null;
+ const candidate={id:card.id,name:card.name,place:card.place,kind:card.kind,sources:[{url:a.url}],date:card.kind==='event'?a.date:null,proposedDate:a.date,start:a.start,end:a.end,scheduleType:a.scheduleType};
+ if(!iso(a.date)||a.date<input.startDate||a.date>input.endDate)return {status:'DIRECT_EVIDENCE_INSUFFICIENT',date:a.date,start:a.start,end:a.end};
+ const saved={input,modelBudgetProfile,result:{cards:[candidate]}};
+ const direct=attributeSourceFields(saved,inspection);
+ const result=classify({card:candidate,index:0},inspection,direct,input);
+ return {status:result.status,date:a.date,start:a.start,end:a.end};
 }
 export async function replayConsultedSourceCandidates(raw,body,{hosts,fetchPage,modelBudgetProfile='legacy'}={}){
  if(!(hosts instanceof Set)||!hosts.size||typeof fetchPage!=='function')throw new TypeError('OFFLINE_REPLAY_READER_REQUIRED');

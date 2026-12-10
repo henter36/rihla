@@ -7,6 +7,9 @@ import {openUsageLedger} from '../server/provider-usage.mjs';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {createItineraryGeneration} from '../server/itinerary-generation.mjs';
 import {modelFirstDeviceServices,MODEL_FIRST_DEVICE_ENV} from '../server/model-first-device-fixture.mjs';
+import {inspectSources} from '../server/research-source-inspection.mjs';
+import {structuredDiscoveryIdentity} from '../server/research-model-first-definition.mjs';
+import {projectModelFirstCheckpoint,validateModelFirstCheckpoint} from '../server/research-model-first-checkpoint.mjs';
 import {createMeteredV3JourneyServices} from '../server/research-model-first-pilot.mjs';
 import {pilotDraftReport,pilotFailureDiagnostics} from '../server/research-v3-pilot-report.mjs';
 
@@ -131,4 +134,59 @@ test('pilot failure diagnostic projection cannot leak arbitrary provider error f
  const d=pilotFailureDiagnostics({code:'UNSOURCED_RESULT',diagnostics:{status:'untrusted secret',reason:'private response',searchCalls:-1,completedSearchCalls:0,textParts:1,citations:0,refused:false,outputTokens:42,reasoningTokens:4,raw:'do not disclose'}});
  assert.deepEqual(d,{status:'unknown',reason:null,searchCalls:null,completedSearchCalls:0,textParts:1,citations:0,refused:false,outputTokens:42,reasoningTokens:4,failedChecks:['RESPONSE_NOT_COMPLETED','NO_COMPLETED_SEARCH','NO_HTTPS_CITATION']});
  assert.equal(pilotFailureDiagnostics({code:'OTHER',diagnostics:{raw:'secret'}}),null);
+});
+
+test('opt-in uncited V3 durable journey verifies original source before scheduling and retains distinct diagnostics',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-v3-consulted-')),path=join(dir,'trip.sqlite');
+ const ledger=openUsageLedger(join(dir,'usage.sqlite'));
+ let store=openOwnedStore(path,{ownerId:'pilot-test'});
+ t.after(()=>{store.close();ledger.close();rmSync(dir,{recursive:true,force:true})});
+ const date=new Date(Date.now()+2*86400000).toISOString().slice(0,10),requestId='11111111-1111-4111-8111-111111111111';
+ const calls=[],reads=[],hosts=new Set(['agenda.example.org']);
+ const rawCard=(name,place,sourceUrl=url)=>({name,place,kind:'event',description:'Synthetic concert',quote:name+' — '+place+' — '+date+' 17:00–18:30 — 90 minutes',date,start:'17:00',end:'18:30',priceText:null,bookingUrl:null,scheduleType:'fixed',dateFrom:null,dateTo:null,weekdays:[],excludedDates:[],visitMinutes:90,dateEvidence:date,hoursEvidence:'17:00–18:30',recurrenceEvidence:null,durationEvidence:'90 minutes',exclusionsEvidence:null,sourceUrl,visitProposal:null,scheduleProposal:{date,start:1020}});
+ const first=rawCard('Synthetic evening concert','Concert hall'),other=rawCard('Unverified concert','Other hall'),unknown=rawCard('Unknown URL','Third hall',url+'/invented'),outside=rawCard('Unapproved URL','Fourth hall','https://outside.example.org/event');
+ const raw=await envelope(JSON.stringify({schemaVersion:3,activities:[first,other,unknown,outside]}),[]).json();
+ const options={modelFirstDefinition:structuredDiscoveryIdentity(3),modelBudgetProfile:'legacy',hosts,consultedSourceFallback:true};
+ const checkpoint=projectModelFirstCheckpoint(raw,{destination:'Madrid',startDate:date,endDate:date,preferences:'Local events'},options);
+ assert.equal(checkpoint.sources.length,0);
+ assert.equal(checkpoint.evidenceBlockCount,0);
+ assert.equal(checkpoint.cards.length,2);
+ assert.throws(()=>validateModelFirstCheckpoint(checkpoint,{destination:'Madrid',startDate:date,endDate:date,preferences:'Local events'},{...options,consultedSourceFallback:false}),{code:'INVALID_DISCOVERY_CHECKPOINT'});
+ const corrupted=structuredClone(checkpoint);corrupted.cards[0].sourceAssociation.observedUrl=url+'/invented';
+ assert.throws(()=>validateModelFirstCheckpoint(corrupted,{destination:'Madrid',startDate:date,endDate:date,preferences:'Local events'},options),{code:'INVALID_DISCOVERY_CHECKPOINT'});
+ const model=createMeteredV3JourneyServices({ledger,fetcher:async(_address,request)=>{
+  const body=JSON.parse(request.body),input=JSON.parse(body.input);
+  if(body.text?.format){calls.push('discovery');return new Response(JSON.stringify(raw))}
+  calls.push('review');
+  const text=input.candidates.map((c,i)=>(i+1)+') '+c.id+' — '+c.name+' — '+c.place+' — '+date+' — OPEN 17:00–18:30').join('\n');
+  const annotations=text.split('\n').map(line=>{const start=Array.from(text.slice(0,text.indexOf(line))).length;return {type:'url_citation',url,start_index:start,end_index:start+Array.from(line).length}});
+  return envelope(text,annotations);
+ }});
+ const fixture=modelFirstDeviceServices();
+ const journeyServices={...model,lookupIndex:fixture.lookupIndex,inspect:(saved,options)=>inspectSources(saved,{...options,fetchPage:async u=>{
+  reads.push(u);
+  const offset=new Intl.DateTimeFormat('en',{timeZone:'Europe/Madrid',timeZoneName:'longOffset'}).formatToParts(new Date(date+'T12:00:00Z')).find(p=>p.type==='timeZoneName').value.replace('GMT','');
+  const html='<script type="application/ld+json">'+JSON.stringify({'@context':'https://schema.org','@type':'Event',name:first.name,location:{'@type':'Place',name:first.place},startDate:date+'T17:00:00'+offset,endDate:date+'T18:30:00'+offset,eventStatus:'https://schema.org/EventScheduled'})+'</script>';
+  return {url:u,html,format:'html',retrievedAt:new Date().toISOString()};
+ }})};
+ // Use the real review, extraction and reconciliation; only the external
+ // model and HTML reader are injected. Avoid additional paid test requests.
+ const coordinator=()=>createItineraryGeneration({store,env,fetcher:blocked,durableDrafts:true,fencedRecovery:true,researchStrategy:'model_first',modelFirstVersion:3,consultedSourceFallback:true,journeyServices:{...journeyServices,supplement:async(saved)=>({...saved.result,supplementalCandidates:[]})}});
+ const generation=coordinator();
+ generation.acceptQueued({requestId,destination:'Madrid',startDate:date,endDate:date,planning:{basePlace:'Synthetic base',zone:'Europe/Madrid',mode:'walk',start:540,end:1260},consent:true});
+ await generation.runQueued(requestId);
+ const draft=generation.read(requestId);
+ assert.deepEqual(draft.trip.days[0].activities.map(a=>a.title),[first.name]);
+ assert.equal(draft.canApprove,false);
+ assert.deepEqual(calls,['discovery','review']);
+ assert.deepEqual(reads,[url]);
+ store.close();store=openOwnedStore(path,{ownerId:'pilot-test'});
+ const reopened=coordinator().read(requestId),report=pilotDraftReport(store,requestId,reopened);
+ assert.deepEqual(reopened.trip,draft.trip);
+ assert.deepEqual(report.consultedSourceAudit.rows.map(r=>r.status),['SOURCE_MATCHED_PENDING_READ','SOURCE_MATCHED_PENDING_READ','SOURCE_NOT_IN_COMPLETED_SEARCH','SOURCE_NOT_APPROVED']);
+ assert.equal(report.consultedSourceAudit.withSourceUrl,4);
+ assert.deepEqual(report.evidenceSummary.candidates.map(c=>[c.sourceBasis,c.consultedSourceDecision]),[['consulted_url','SOURCE_WINDOW_SUPPORTED'],['consulted_url','DIRECT_EVIDENCE_INSUFFICIENT']]);
+ assert.equal(report.initialCandidateAudit.unaccounted,0);
+ assert.equal(ledger.status(env).providers.find(p=>p.provider==='openai').attempts,2);
+ assert.deepEqual(calls,['discovery','review']);
 });

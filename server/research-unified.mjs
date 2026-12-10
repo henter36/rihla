@@ -1,3 +1,4 @@
+import {consultedWindowDecision} from './research-model-first-source-replay.mjs';
 import {projectEligibleVisitEstimates} from './research-visit-eligibility.mjs';
 import {modelVisitEstimateFields} from './research-model-visit-estimate.mjs';
 import {prioritizeResearchCandidates} from './research-candidate-priority.mjs';
@@ -40,6 +41,9 @@ const inputWithZone=(input,p)=>({...input,planning:p});
 
 // A consolidated historical draft: source observations strengthen or restrict
 // candidates, never certify publisher authority or actual availability.
+function eligibleDaylightDates(plan,issues){
+ return plan?.planningWindowBasis==='daylight_estimate'&&!issues.length?{eligibleDates:plan.calendar.eligibleDates}:{};
+}
 export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.input?.activityPreferences,activityFacts=[]}={}){
  const input=research(saved?.input),p=planningInput(saved?.input?.planning);
  if(!p||!Array.isArray(saved?.result?.cards))throw fail('INVALID_SAVED_ENRICHMENT');
@@ -58,8 +62,10 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   const ranges=fields.filter(x=>x.field==='dateRange').map(x=>x.value);
   const hours=fields.filter(x=>x.field==='openingHours').map(x=>x.value);
   const omitted=new Set([...(f?.excludedDates??[]),...(c.sourceReview?.excludedDates??[]),...(c.sourceReview?.conflicts??[])]);
-  const allowed=d=>!omitted.has(d)&&rules.every(r=>r.includes(weekday(d)))&&ranges.every(r=>d>=r.from&&d<=r.to);
+  const consulted=consultedWindowDecision(c,inspection,input,saved.modelBudgetProfile);
+  const allowed=d=>(!consulted||consulted.status==='SOURCE_WINDOW_SUPPORTED'&&d===consulted.date)&&!omitted.has(d)&&rules.every(r=>r.includes(weekday(d)))&&ranges.every(r=>d>=r.from&&d<=r.to);
   const identity=activityIdentity(c,inputWithZone(saved.input,p),inspection),issues=[];
+  if(consulted&&consulted.status!=='SOURCE_WINDOW_SUPPORTED')issues.push(consulted.status);
   if(identity.issues.includes('STRUCTURED_SESSION_CLOSURE_REVIEW'))issues.push('STRUCTURED_SESSION_CLOSURE_REVIEW');
   if(identity.issues.includes('VENUE_POINT_CONFLICT')||identity.issues.includes('VENUE_LOCALITY_CONFLICT'))issues.push('VENUE_IDENTITY_REVIEW_REQUIRED');
   if(venueNeedsResolution(c.place))issues.push('VENUE_IDENTITY_REQUIRED');
@@ -75,7 +81,7 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
     if(!allowed(d))return false;
     const w=cal.dateWindows?.[d]??{start:cal.openingStart,end:cal.openingEnd};
     // A mismatched opening interval is not silently narrowed or extended.
-    return hours.every(h=>h.start===w.start&&h.end===w.end);
+    return (!consulted||w.start===consulted.start&&w.end===consulted.end)&&hours.every(h=>h.start===w.start&&h.end===w.end);
    });
    if(!dates.length)issues.push('DIRECT_SCHEDULE_CONTRADICTION');
    else {
@@ -86,7 +92,7 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   }else if(!issues.length)issues.push('DATE_SPECIFIC_WINDOW_REQUIRED');
   if(issues.length)blocked.set(c.id,issues[0]);
   const candidateDates=(f?.candidateDates??[]).filter(allowed);
-  if(issues.length&&candidateDates.length&&!issues.includes('ACCESS_PERMISSION_REVIEW_REQUIRED')&&!c.sourceReview.identityReviewRequired&&!venueNeedsResolution(c.place)&&!f?.conflictingFields?.length)alternatives.push({activityId:c.id,name:c.name,place:c.place,dates:candidateDates,reason:issues[0],status:'conditional_alternative',scheduleConfirmed:false});
+  if(issues.length&&candidateDates.length&&(!consulted||consulted.status==='SOURCE_WINDOW_SUPPORTED')&&!issues.includes('ACCESS_PERMISSION_REVIEW_REQUIRED')&&!c.sourceReview.identityReviewRequired&&!venueNeedsResolution(c.place)&&!f?.conflictingFields?.length)alternatives.push({activityId:c.id,name:c.name,place:c.place,dates:candidateDates,reason:issues[0],status:'conditional_alternative',scheduleConfirmed:false});
   const missing=new Set(['CURRENT_ORGANIZER_AUTHORITY','DATE_SPECIFIC_AVAILABILITY']);
   if(issues.includes('ACTIVITY_IDENTITY_REVIEW_REQUIRED'))missing.add('SPLIT_OR_IDENTIFY_ACTIVITY');
   if(!fields.some(x=>x.field==='openingHours'||x.field==='placeAccess'&&x.value==='public_access_reported'))missing.add('OPENING_HOURS_OR_ACCESS');
@@ -98,7 +104,8 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   const basis={};
   if(!issues.length&&plan?.planningWindowBasis)Object.assign(basis,{planningWindowBasis:plan.planningWindowBasis,planningEntrance:plan.planningEntrance});
   else if(!issues.length&&plan?.calendar.type==='fixed')Object.assign(basis,{planningWindowBasis:'fixed_session'});
-  activities.push({id:c.id,name:c.name,place:c.place,identity,planningWindows,...basis,planningVisitMinutes:!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?plan.calendar.visitMinutes:null,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,cardEvidence:extractActivityCardEvidence(c,inspection),sourceReview:{...c.sourceReview,...(plan?.planningWindowBasis==='daylight_estimate'&&!issues.length?{eligibleDates:plan.calendar.eligibleDates}:{}),excludedDates:[...omitted].sort((a,b)=>a.localeCompare(b))},canApprove:false});
+  const reviewedDates=consulted?{eligibleDates:Object.keys(planningWindows)}:eligibleDaylightDates(plan,issues);
+  activities.push({id:c.id,name:c.name,place:c.place,...(consulted?{sourceBasis:'consulted_url',consultedSourceDecision:consulted.status}:{}),identity,planningWindows,...basis,planningVisitMinutes:!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?plan.calendar.visitMinutes:null,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,cardEvidence:extractActivityCardEvidence(c,inspection),sourceReview:{...c.sourceReview,...reviewedDates,excludedDates:[...omitted].sort((a,b)=>a.localeCompare(b))},canApprove:false});
  }
  const preview=buildPreview(schedulable,input,p,{activityPreferences,activityFacts});
  if(daylightPlanCount(activities,preview.trip))preview.notes.push('تقدير ضوء النهار لا يمثل ساعات تشغيل مؤكدة.');

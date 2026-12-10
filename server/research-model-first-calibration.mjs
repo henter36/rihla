@@ -85,7 +85,7 @@ export function replayStructuredCalibration(raw,input,{modelBudgetProfile='legac
  return {...normalized,cards,...(withSchedule?{modelScheduleHints:projectScheduleProposals(normalized,parsed.activities,input)}:{}),generatedCandidates:activities.length,attributedCandidates:segments.length,searchCalls:report.searchCalls,usage:report.usage};
 }
 
-function attachVisitProposals(normalized,activities){
+export function attachVisitProposals(normalized,activities){
  const proposals=new Map(normalized.candidateTrace.filter(row=>row.disposition==='selected_for_review').map(row=>[row.candidateId,activities[row.index].visitProposal]));
  return normalized.cards.map(card=>{
   const proposal=pendingModelVisitProposal(card,proposals.get(card.id));
