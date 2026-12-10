@@ -1,3 +1,5 @@
+import {validateResearchStrategy,validateModelFirstIdentity} from './generation-journey-policy.mjs';
+import {modelFirstVisitServices} from './research-model-first-visit-services.mjs';
 import {primaryTraceContext,initialCandidateAudit} from './generation-candidate-audit.mjs';
 import {validateModelBudgetProfile,candidateBudget} from './research-model-budget.mjs';
 import {randomUUID} from 'node:crypto';
@@ -47,11 +49,15 @@ function chooseOfferedReplacement(candidates,start,records,preferences,target){
  return null;
 }
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=true,sourceBudgetOptions,modelBudgetProfile='legacy',longTripRouteBudget=modelBudgetProfile==='expanded_v1'?LONG_TRIP_ROUTE_BUDGET:undefined,placePreparationTimeoutMs=180000}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=true,sourceBudgetOptions,modelBudgetProfile='legacy',researchStrategy='legacy',longTripRouteBudget=modelBudgetProfile==='expanded_v1'?LONG_TRIP_ROUTE_BUDGET:undefined,placePreparationTimeoutMs=180000}={}){
  if(fencedRecovery&&(!durableDrafts||researcher||journeyRunner!==runJourney)){throw fail('GENERATION_RECOVERY_DISABLED',503)}
  if(!Number.isSafeInteger(placePreparationTimeoutMs)||placePreparationTimeoutMs<=0||placePreparationTimeoutMs>2147483647){throw fail('GENERATION_PLACE_TIMEOUT_INVALID',503)}
  const budgetOptions=Object.freeze({...sourceBudgetOptions});
  validateModelBudgetProfile(modelBudgetProfile);
+ validateResearchStrategy(researchStrategy);
+ if(researchStrategy==='model_first'&&(!fencedRecovery||!durableDrafts||researcher||journeyRunner!==runJourney))throw fail('MODEL_FIRST_REQUIRES_DURABLE_RECOVERY',503);
+ const modelFirstModel=researchStrategy==='model_first'?validateModelFirstIdentity(researchStrategy,env.OPENAI_MODEL??''):undefined;
+ const policyOptions={modelBudgetProfile,researchStrategy,modelFirstModel};
  const drafts=new Map();let busy=false,reviews,activeRequestId=null;
  // Construct the review service only when reviewing a generated itinerary.
  // Independent discovery endpoints must never access the trip store.
@@ -181,13 +187,15 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  function configuredJourney(input,progress,results){
   const {hosts,configuration}=journeyConfiguration(input);
   const sourceBudget=sourceBudgetForTrip(input,budgetOptions);
-  const state=progress?restorePolicyBoundJourneyState(input,hosts,configuration.registry,progress,results,sourceBudget,modelBudgetProfile):newJourneyState(input,hosts,clock(),sourceBudget,modelBudgetProfile);
+  const state=progress?restorePolicyBoundJourneyState(input,hosts,configuration.registry,progress,results,sourceBudget,policyOptions):newJourneyState(input,hosts,clock(),sourceBudget,modelBudgetProfile,researchStrategy);
+  if(modelFirstModel!==undefined)state.modelFirstModel=modelFirstModel;
   state.sourceRegistry=configuration.registry;
   return {state,configuration};
  }
  async function live(input,requestId,onComplete,executionToken=null,recovered=undefined){
   const {state,configuration}=recovered??configuredJourney(input,null,{});
-  const services={validate:x=>x,discover,extract:researchActivities,enrich:enrichResearch,inspect:inspectSources,reconcile:reconcileEvidence,supplement:unifiedResearch,lookupIndex:configuredIndexLookup(env),...journeyServices};
+  const baseServices={validate:x=>x,discover,extract:researchActivities,enrich:enrichResearch,inspect:inspectSources,reconcile:reconcileEvidence,supplement:unifiedResearch,lookupIndex:configuredIndexLookup(env)};
+  const services={...(researchStrategy==='model_first'?modelFirstVisitServices(baseServices):baseServices),...journeyServices};
   // Persist terminal progress together with the organized draft, not before it.
   const resultWithContext=result=>({...result,sourceBudget:state.sourceBudget,modelBudgetProfile:state.modelBudgetProfile,sourceRegistryStatus:configuration.status,verificationContext:generationVerificationContext(state),...primaryTraceContext(state)});
   const save=durableDrafts?checkpoint=>{
@@ -195,7 +203,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(executionToken!==null){return store.checkpointGenerationProgress(requestId,checkpoint,{captureDiscovery:true,executionToken})}
    return store.checkpointGenerationProgress(requestId,checkpoint,{captureDiscovery:journeyRunner===runJourney});
   }:()=>{};
-  const result=await journeyRunner(state,{services,save,env,fetcher});
+  const result=await journeyRunner(state,{services,save,env:modelFirstModel===undefined?env:{...env,OPENAI_MODEL:modelFirstModel},fetcher});
   return resultWithContext(result);
  }
  function buildDraft(input,normalized,rawResult){
