@@ -3,7 +3,7 @@
 // GET /trips/{tripId}/activities/{activityId}/offers (contract PartnerOffer).
 const f=require('./format.cjs');
 const fm=require('./fixed-model.cjs');
-const {duration}=require('./day-model.cjs');
+const {duration,visitLength}=require('./day-model.cjs');
 
 const AVAILABILITY={available:'متاح في هذا اليوم',unavailable:'غير متاح في هذا اليوم',unknown:'التوفر غير متحقق'};
 // source_observation_unconfirmed: what the server sends for a value read from the source page and
@@ -63,7 +63,7 @@ function activityView({model,dayId,itemId,offers}){
   facts:[
    {label:'في برنامجك',value:`اليوم ${dayIndex+1} · ${f.dayDate(day.date)}`},
    {label:'الوقت',value:`${f.clock(item.start)} – ${f.clock(Math.min(1440,item.start+item.duration))}`},
-   {label:'المدة المقترحة',value:duration(item.duration)},
+   {label:'المدة المقترحة',value:visitLength(item)},
    {label:'نافذة مرنة',value:item.earliest!=null&&item.latest!=null?`${f.clock(item.earliest)} – ${f.clock(item.latest)}`:'غير محددة'},
   ],
   flags:[item.fixed||item.protected?'مثبّت':null,item.completed?'تم':null].filter(Boolean),

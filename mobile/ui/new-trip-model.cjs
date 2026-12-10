@@ -2,6 +2,7 @@
 // Contract: GenerationInput, ItineraryDraft, RouteReviewTemplate, ItinerarySaved (/itineraries/*).
 // The request is built by the shared generation-form rules so both UIs send the same thing.
 const am = require('./activity-model.cjs');
+const dm = require('./day-model.cjs');
 const gf = require('../generation-form.cjs');
 const f = require('./format.cjs');
 const em = require('./edit-model.cjs');
@@ -77,6 +78,8 @@ function dayTitle(day, i) {
   return `اليوم ${i + 1} · ${f.dayDate(day.date)}`;
 }
 
+const NOTHING_FOUND = 'لم نجد أنشطة نستطيع التحقق منها لهذه الرحلة، فلا يُحفظ برنامج فارغ. جرّب «أضف نشاطًا مقترحًا» ليوم، أو ابدأ من جديد بوجهة أو اهتمامات أخرى.';
+
 function draftView(draft, now = Date.now()) {
   const model = draft.model;
   const names = new Map((model.candidates ?? []).map(c => [c.activityId, c.name]));
@@ -85,19 +88,23 @@ function draftView(draft, now = Date.now()) {
     const visits = d.items.filter(it => it.kind === 'activity' || it.kind === 'booking');
     return {
       dayId: d.id, title: dayTitle(d, i), empty: visits.length === 0,
-      items: visits.map(it => ({id: it.id, activityId: it.activityId, time: f.clock(it.start), title: it.title, place: it.place !== it.title ? it.place : null, fixed: !!(it.fixed || it.protected), source: am.sourceLine(it, model.sources), editable: it.kind === 'activity' && !(it.fixed || it.protected)})),
+      items: visits.map(it => ({id: it.id, activityId: it.activityId, time: f.clock(it.start), title: it.title, place: it.place !== it.title ? it.place : null, fixed: !!(it.fixed || it.protected), length: dm.visitLength(it), source: am.sourceLine(it, model.sources), editable: it.kind === 'activity' && !(it.fixed || it.protected)})),
     };
   });
+  // #483: a draft with no visit on any day is said once, and is not offered for review or saving.
+  const nothing = days.length > 0 && days.every(d => d.empty);
+  if (nothing) for (const d of days) d.empty = false;
   const c = draft.coverage;
   return {
     title: draft.trip?.destination ?? 'مسودة الرحلة',
+    nothing: nothing ? NOTHING_FOUND : null,
     summary: draftSummary(c),
     days,
     issues: (draft.issues ?? []).map(x => x.message ?? x.code),
     withheld: (draft.withheld ?? []).map(w => `${names.get(w.activityId) ?? 'نشاط'}: ${w.reason}`),
     expired,
-    canReview: !expired && draft.status === 'itinerary_draft' && draft.routeReviewAvailable === true,
-    blockedNote: draft.routeReviewAvailable ? null : 'لا يمكن اعتماد هذه المسودة قبل معالجة الأيام الناقصة أو التعارضات أعلاه.',
+    canReview: !expired && !nothing && draft.status === 'itinerary_draft' && draft.routeReviewAvailable === true,
+    blockedNote: nothing || draft.routeReviewAvailable ? null : 'لا يمكن اعتماد هذه المسودة قبل معالجة الأيام الناقصة أو التعارضات أعلاه.',
     note: 'مسودة غير معتمدة: الأوقات تقديرية، والتوفر والأسعار غير مؤكدة، ولا حجز.',
   };
 }

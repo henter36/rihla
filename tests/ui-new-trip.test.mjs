@@ -281,3 +281,22 @@ test('draft source line: a value read from the source and not yet confirmed is n
   const line = nt.draftView({...draft, model}, NOW).days.flatMap(d => d.items).find(i => i.id === first.id).source;
   assert.equal(line, 'المصدر: agenda.example.org · مقروء من المصدر، غير مؤكد');
 });
+
+// #483 (MAD22-03): a live run produced a stored draft with no visit at all. The screen said
+// «لا أنشطة مقترحة لهذا اليوم» under every day and still offered review and saving.
+test('a draft with no visit on any day: one message, no review or saving, completion still offered', () => {
+  const sample = JSON.parse(read('contracts/examples/current/trip-model.json'));
+  const draft = pe.generatedDraft(nt.buildRequest(filled(), ID, NOW), sample, new Date(NOW));
+  const bare = {...draft, routeReviewAvailable: true,
+    model: {...draft.model, days: draft.model.days.map(d => ({...d, items: d.items.filter(it => it.kind !== 'activity' && it.kind !== 'booking')}))}};
+  const v = nt.draftView(bare, NOW);
+  assert.match(v.nothing, /^لم نجد أنشطة نستطيع التحقق منها لهذه الرحلة، فلا يُحفظ برنامج فارغ\./);
+  assert.equal(v.canReview, false, 'no route review, so no saving, for an empty program');
+  assert.equal(v.blockedNote, null, 'one message, not a second one about missing days');
+  assert.ok(v.days.length > 0 && v.days.every(d => !d.empty && d.items.length === 0), 'the per-day line is not repeated');
+  const one = nt.draftView(draft, NOW);
+  assert.equal(one.nothing, null, 'a draft with visits is unchanged');
+  const screen = read('mobile/ui/screens/NewTripFlow.js');
+  assert.match(screen, /\{view\.nothing&&<Banner tone="warn" text=\{view\.nothing\}\/>\}/);
+  assert.match(screen, /\{onEdit&&<Button variant="outline" title="أضف نشاطًا مقترحًا لهذا اليوم"/, 'filling a day from reviewed candidates stays available');
+});
