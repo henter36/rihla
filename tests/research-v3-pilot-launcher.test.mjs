@@ -39,3 +39,16 @@ test('V3 pilot refuses an invalid ID, missing key or disabled live quota before 
  assert.equal(existsSync(join(cwd,'.rihla-research')),false);
  assert.equal(existsSync(join(cwd,'usage.sqlite')),false);
 });
+
+test('V3 live preflight requires priced budget configuration before opening storage',t=>{
+ const {run,cwd}=setup(t);
+ const env={OPENAI_API_KEY:'synthetic-never-send',RIHLA_OPENAI_DAILY_LIMIT:'4'};
+ const missing=run(['--approved-live','case-b',date],env);
+ assert.equal(missing.status,1);assert.match(missing.stderr,/PILOT_RATES_REQUIRED/);
+ const rates=JSON.stringify({'synthetic-test-model':{inputUsdPerMillion:2,cachedUsdPerMillion:1,outputUsdPerMillion:8,searchUsdPerCall:0.01}});
+ const cap=run(['--approved-live','case-b',date],{...env,RIHLA_OPENAI_RATES_JSON:rates});
+ assert.equal(cap.status,1);assert.match(cap.stderr,/PILOT_USD_CAP_INVALID/);
+ const bound=run(['--approved-live','case-b',date],{...env,RIHLA_OPENAI_RATES_JSON:rates,RIHLA_PILOT_USD_CAP:'4'});
+ assert.equal(bound.status,1);assert.match(bound.stderr,/PILOT_INPUT_BOUND_REQUIRED/);
+ assert.equal(existsSync(join(cwd,'usage.sqlite')),false);
+});
