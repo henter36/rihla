@@ -130,3 +130,35 @@ test('HTTP prepares the linked return ticket and routes from last hotel after on
  assert.equal(cancelled.departureReview,null);
  assert.deepEqual(cancelled.options,[]);
 });
+
+test('HTTP conflict recovery keeps the protected appointment and selects a compatible route',async t=>{
+ const {f,a,call}=await setup(t,true);
+ const conflictTrip={...structuredClone(trip),id:'trip-conflict'};
+ conflictTrip.days[0].end=1200;
+ conflictTrip.days[0].activities=[{id:'protected-visit',title:'موعد محجوز للاختبار',place:'Fixture venue',start:1140,duration:25,fixed:true,bookingKey:'["fixture","synthetic-booking"]',bookingEvidence:'user'}];
+ f.inspectOwner(a.id,store=>store.create(conflictTrip));
+ const before=f.inspectOwner(a.id,store=>store.exportTravelSnapshot());
+ const url='/trips/trip-conflict/return-plan-preview';
+ const choice={origin:{kind:'selected_place',placeId:'fixture-origin'},manualDeparture:{airport:'MAD',departureAt:'2027-01-15T22:00:00Z',zone:'Europe/Madrid'}};
+ const preview=async mode=>{
+  const request=rp.request(conflictTrip,{...choice,...(mode?{mode}:{})});
+  assertSchema('ReturnPlanPreviewRequest',request);
+  const response=await call(a,url,request);
+  assert.equal(response.status,200);
+  const result=await response.json();assertSchema('ReturnPlanPreview',result);return result;
+ };
+ const transit=await preview('transit');
+ assert.equal(transit.status,'schedule_conflict');
+ assert.deepEqual(transit.conflicts.map(c=>[c.activityId,c.protected]),[['protected-visit',true]]);
+ assert.equal(transit.options[0].leaveAt,'2027-01-15T18:15:00.000Z');
+ assert.match(rp.view(transit,'2027-01-15').conflicts[0].text,/محمي/);
+ const taxi=await preview('taxi');
+ assert.equal(taxi.status,'ready_estimate');
+ assert.equal(taxi.leaveAt,'2027-01-15T18:30:00.000Z');
+ assert.deepEqual(taxi.conflicts,[]);
+ const automatic=await preview();
+ assert.equal(automatic.status,'ready_estimate');
+ assert.ok(automatic.options.some(x=>x.mode==='taxi'));
+ assert.ok(automatic.options.every(x=>x.mode!=='transit'));
+ assert.deepEqual(f.inspectOwner(a.id,store=>store.exportTravelSnapshot()),before);
+});
