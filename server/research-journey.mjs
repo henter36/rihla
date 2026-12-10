@@ -62,9 +62,9 @@ function validateRecoveredInspections(results,hosts,sourceBudget){
  if(requests>sourceBudget){throw fail('STAGE_REQUIRES_REVIEW')}
 }
 export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progress,results,sourceBudget=DEFAULT_SOURCE_REQUESTS,policyOptions='legacy'){
- const {modelBudgetProfile='legacy',researchStrategy='legacy',modelFirstModel,modelFirstDefinition}=typeof policyOptions==='string'?{modelBudgetProfile:policyOptions}:policyOptions;
+ const {modelBudgetProfile='legacy',researchStrategy='legacy',modelFirstModel,modelFirstDefinition,modelAvailability}=typeof policyOptions==='string'?{modelBudgetProfile:policyOptions}:policyOptions;
  validateSourceBudget(sourceBudget);
- assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget,modelBudgetProfile,researchStrategy,modelFirstModel,modelFirstDefinition});
+ assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget,modelBudgetProfile,researchStrategy,modelFirstModel,modelFirstDefinition,modelAvailability});
  validateRecoveredInspections(results,hosts,sourceBudget);
  const state=restoreProjectedJourneyState(input,hosts,progress,results,sourceBudget,modelBudgetProfile,researchStrategy);
  if(providerStageCount(state)>modelJourneyBudget(modelBudgetProfile).providerRequests){throw fail('STAGE_REQUIRES_REVIEW')}
@@ -77,6 +77,7 @@ export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progre
    try{validateModelFirstCheckpoint(discovery.value,input,{modelBudgetProfile,modelFirstDefinition:state.modelFirstDefinition})}catch{throw fail('STAGE_REQUIRES_REVIEW')}
   }
  }
+ if(modelAvailability!==undefined)state.modelAvailability=modelAvailability;
  if(sourceRegistry!=null)state.sourceRegistry=validateSourceRegistry(sourceRegistry,input.destination);
  policyBoundJourneys.add(state);
  return state;
@@ -177,7 +178,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   const brief=discoveryBrief(input,{...(profile==='supplement'?{uncoveredDates:body.uncoveredDates,cards:prior}:{})});
   const context={...body,discoveryBrief:brief,...(state.sourceRegistry?{sourceDiscoveryPlan:discoverySourceHints(state.sourceRegistry,input.destination,journeySourceCoverage(state))}:{})};
   if(id==='discovery'&&strategy==='model_first'){
-   const raw=await services.discoverStructured(context,providerOptions);
+   const raw=await services.discoverStructured(state.modelAvailability===undefined?context:{...context,planningAvailability:state.modelAvailability},providerOptions);
    return projectModelFirstCheckpoint(raw,input,{modelBudgetProfile:state.modelBudgetProfile,modelFirstDefinition:state.modelFirstDefinition});
   }
   return discover(context,providerOptions);

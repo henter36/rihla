@@ -24,3 +24,18 @@ export function validateScheduleHints(hints,cards,input){
  return hints;
 }
 function invalid(){return new ProviderError('INVALID_DISCOVERY_CHECKPOINT','اقتراحات التوقيت المحفوظة لا تطابق المرشحات أو تواريخ الرحلة')}
+
+// Only the validated primary checkpoint may supply timing. A supplemental
+// candidate or a later identity replacement cannot inherit a hint by ID.
+export function retainedScheduleHints(state,records){
+ const checkpoint=state.stages['provider:discovery']?.value;
+ const hints=validateScheduleHints(checkpoint?.modelScheduleHints,checkpoint?.cards??[],state.input);
+ const primary=new Map(checkpoint.cards.map(c=>[c.id,c]));
+ const final=new Map(records.map(c=>[c.id,c]));
+ const retained=new Map();
+ for(const hint of hints){
+  const a=primary.get(hint.candidateId),b=final.get(hint.candidateId);
+  if(a&&b&&a.name===b.name&&a.place===b.place)retained.set(hint.candidateId,{date:hint.date,start:hint.start});
+ }
+ return retained;
+}

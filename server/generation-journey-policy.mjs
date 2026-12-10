@@ -1,4 +1,4 @@
-import {assertStructuredDiscoveryIdentity} from './research-model-first-definition.mjs';
+import {MODEL_FIRST_SCHEDULE_VERSION,assertStructuredDiscoveryIdentity} from './research-model-first-definition.mjs';
 import {validateModelBudgetProfile} from './research-model-budget.mjs';
 // Bind replay to the policy actually used before the first external call.
 // Only a digest is durable; no destination, host list or registry body is copied.
@@ -20,7 +20,7 @@ export function validateModelFirstIdentity(strategy,model){
  if(strategy!=='model_first'||typeof model!=='string'||!model.trim()||model.trim()!==model)throw fail();
  return model;
 }
-export function journeyPolicyFingerprint({input,hosts,sourceRegistry,sourceBudget=DEFAULT_SOURCE_REQUESTS,modelBudgetProfile='legacy',researchStrategy='legacy',modelFirstModel,modelFirstDefinition}={}){
+export function journeyPolicyFingerprint({input,hosts,sourceRegistry,sourceBudget=DEFAULT_SOURCE_REQUESTS,modelBudgetProfile='legacy',researchStrategy='legacy',modelFirstModel,modelFirstDefinition,modelAvailability}={}){
  if(typeof input?.destination!=='string'||!input.destination.trim()||!Array.isArray(hosts)||!hosts.length||hosts.length>30||hosts.some(h=>typeof h!=='string'||!/^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(h)))throw fail();
  const allowed=[...new Set(hosts.map(h=>h.toLowerCase()))].sort(compareHosts);
  const registry=sourceRegistry==null?null:validateSourceRegistry(sourceRegistry,input.destination);
@@ -28,8 +28,9 @@ export function journeyPolicyFingerprint({input,hosts,sourceRegistry,sourceBudge
  const model=validateModelFirstIdentity(strategy,modelFirstModel);
  if(modelFirstDefinition!==undefined&&strategy!=='model_first')throw fail();
  const definition=modelFirstDefinition===undefined?undefined:assertStructuredDiscoveryIdentity(modelFirstDefinition);
+ if(modelAvailability!==undefined&&definition?.version!==MODEL_FIRST_SCHEDULE_VERSION)throw fail();
  // Keep the original fingerprint for the default profile and bind every expansion.
- return createHash('sha256').update(JSON.stringify({version:1,destination:input.destination,hosts:allowed,registry,...(budget===DEFAULT_SOURCE_REQUESTS?{}:{sourceBudget:budget}),...(profile==='legacy'?{}:{modelBudgetProfile:profile}),...(strategy==='legacy'?{}:{researchStrategy:strategy}),...(model===undefined?{}:{modelFirstModel:model}),...(definition===undefined?{}:{modelFirstDefinition:definition})})).digest('hex');
+ return createHash('sha256').update(JSON.stringify({version:1,destination:input.destination,hosts:allowed,registry,...(budget===DEFAULT_SOURCE_REQUESTS?{}:{sourceBudget:budget}),...(profile==='legacy'?{}:{modelBudgetProfile:profile}),...(strategy==='legacy'?{}:{researchStrategy:strategy}),...(model===undefined?{}:{modelFirstModel:model}),...(definition===undefined?{}:{modelFirstDefinition:definition}),...(modelAvailability===undefined?{}:{modelAvailability})})).digest('hex');
 }
 export function assertJourneyPolicy(progress,context){
  if(!progress||progress.sourcePolicyFingerprint!==journeyPolicyFingerprint(context))throw fail();
