@@ -16,9 +16,15 @@ function syntheticService(clock,signal){
   signal.throwIfAborted();
   return /^fixture-[A-Za-z0-9_-]+$/.test(placeId)?{placeId,label:'مكان اختبار اصطناعي'}:null;
  };
- const route=async ()=>{
+ const route=async input=>{
   signal.throwIfAborted();
-  return {status:'provider_response',source:'Synthetic fixture',retrievedAt:new Date(clock()).toISOString(),durationMinutes:15,distanceMeters:1000};
+  const result={status:'provider_response',source:'Synthetic fixture',retrievedAt:new Date(clock()).toISOString(),durationMinutes:15,distanceMeters:1000};
+  if(input.mode!=='transit')return result;
+  // Synthetic timetable, not a real timetable or a live provider response.
+  const arrival=input.arrivalTime===undefined?Date.parse(input.departureTime)+40*60000:Date.parse(input.arrivalTime);
+  const departure=arrival-30*60000;
+  if(!Number.isFinite(arrival)||departure<=clock())return null;
+  return {...result,durationMinutes:30,legs:[{steps:[{travelMode:'TRANSIT',transitDetails:{stopDetails:{departureStop:{name:'محطة اختبار أ'},arrivalStop:{name:'محطة اختبار ب'},departureTime:new Date(departure).toISOString(),arrivalTime:new Date(arrival).toISOString()}}}]}]};
  };
  const lookupAirport=async ({airport,terminal})=>{
   signal.throwIfAborted();
