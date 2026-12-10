@@ -5,14 +5,26 @@ import {replayStructuredCalibration} from './research-model-first-calibration.mj
 import {validateDiscoveryCheckpoint} from './research-plan.mjs';
 import {research} from './validate.mjs';
 import {projectCandidateTrace} from './research-candidate-trace.mjs';
+import {traceUnavailableFields} from './research-diagnostic-status.mjs';
 
+// Only diagnostic projection errors are recoverable here. A malformed
+// provider response, wrong request identity or invalid candidate checkpoint
+// still fails the existing stage/recovery checks.
+function traceFields(normalized){
+ try{
+  return {generatedCandidates:normalized.generatedCandidates,candidateTrace:projectCandidateTrace(normalized.candidateTrace,normalized.generatedCandidates,normalized.cards)};
+ }catch(e){
+  if(e?.code!=='INVALID_CANDIDATE_TRACE')throw e;
+  return traceUnavailableFields();
+ }
+}
 export function projectModelFirstCheckpoint(raw,body,{modelBudgetProfile='legacy'}={}){
  const input=research(body);
  const report=parseResearch(raw);
  const normalized=replayStructuredCalibration(raw,input,{modelBudgetProfile,acceptVisitProposals:true});
  const sources=items=>items.map(s=>({url:s.url,title:typeof s.title==='string'?s.title.slice(0,300):''}));
  return {version:1,status:'research_candidate',researchStrategy:'model_first',destination:input.destination,startDate:input.startDate,endDate:input.endDate,
-  ...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile,allowEmpty:false}),cards:normalized.cards,generatedCandidates:normalized.generatedCandidates,candidateTrace:projectCandidateTrace(normalized.candidateTrace,normalized.generatedCandidates,normalized.cards),rejected:normalized.rejected,rejections:normalized.rejections,unparsedEvidenceBlocks:[],evidenceBlockCount:normalized.attributedCandidates,
+  ...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile,allowEmpty:false}),cards:normalized.cards,...traceFields(normalized),rejected:normalized.rejected,rejections:normalized.rejections,unparsedEvidenceBlocks:[],evidenceBlockCount:normalized.attributedCandidates,
   sources:sources(report.sources),consultedSources:sources(report.consultedSources),checkedAt:report.checkedAt,searchCalls:report.searchCalls};
 }
 export function validateModelFirstCheckpoint(checkpoint,input,options){
@@ -20,6 +32,8 @@ export function validateModelFirstCheckpoint(checkpoint,input,options){
  const validated=validateDiscoveryCheckpoint(checkpoint,input,options);
  // Checkpoints written before this diagnostic was added can still be replayed;
  // their missing trace is unknown, not zero lost candidates.
- if(validated.candidateTrace===undefined&&validated.generatedCandidates===undefined)return validated;
- return {...validated,candidateTrace:projectCandidateTrace(validated.candidateTrace,validated.generatedCandidates,validated.cards)};
+ const {candidateTrace,generatedCandidates,candidateTraceDiagnostic,...rest}=validated;
+ if(candidateTraceDiagnostic!==undefined)return {...rest,...traceUnavailableFields()};
+ if(candidateTrace===undefined&&generatedCandidates===undefined)return validated;
+ return {...rest,...traceFields({candidateTrace,generatedCandidates,cards:validated.cards})};
 }
