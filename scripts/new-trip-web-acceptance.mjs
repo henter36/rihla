@@ -143,7 +143,7 @@ try{
   await until(()=>exists('button','افتح الواجهة الجديدة على هذا الخادم'),'connected');
   await press('button','افتح الواجهة الجديدة على هذا الخادم');
  }
- // The draft as the screen shows it: per day, time · title · place? · source, in order.
+ // The draft as the screen shows it: per day, time · title · place? · length · source, in order.
  async function assertDraftShown(draft,label){
   const view=nt.draftView(draft,Date.now()),shown=await lines();
   for(const [i,day] of view.days.entries()){
@@ -153,7 +153,7 @@ try{
    assert.equal(block.filter(l=>/^\d\d:\d\d$/.test(l)).length,day.items.length,label+': no extra or missing visits on '+day.title);
    let at=0;
    for(const item of day.items){
-    for(const want of [item.time,item.title+(item.fixed?' · ثابت':''),...(item.place?[item.place]:[]),item.source]){
+    for(const want of [item.time,item.title+(item.fixed?' · ثابت':''),...(item.place?[item.place]:[]),...(item.length?[item.length]:[]),item.source]){
      const k=block.indexOf(want,at);
      assert.ok(k>=at,`${label}: «${want}» shown in its place on ${day.title}`);
      at=k+1;
