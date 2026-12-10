@@ -87,7 +87,7 @@ function fixtureRouteAllowed(req,path,raw,syntheticMaps){
  return syntheticMaps&&req.method==='POST'&&['/places/preview','/routes/preview'].includes(raw);
 }
 function validateBookingAssociationPreview(value){
- if(typeof value!=='boolean'){throw new Error('FIXTURE_ASSOCIATION_MODE_INVALID')}
+ if(typeof value!=='boolean'){throw new TypeError('FIXTURE_ASSOCIATION_MODE_INVALID')}
 }
 export function createOwnedSessionFixture({planningClock=Date.now,sessionClock=Date.now,privacyClock=Date.now,generationResearcher,maintenance=null,mailIntake=null,booking=null,generationSchedule=null,generationRecovery=null,syntheticMaps=false,bookingAssociationPreview=false}={}){
  validateBookingAssociationPreview(bookingAssociationPreview);
