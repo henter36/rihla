@@ -24,7 +24,7 @@ const knownFailures=new Set(['HOST_NOT_APPROVED','NON_PUBLIC_ADDRESS','DNS_TIMEO
 export async function probeMadridReader(hosts,{execute=false,reader=fetchPublicPage,clock=Date.now}={}){
  if(!(hosts instanceof Set)||!hosts.size||hosts.size>30)throw new TypeError('APPROVED_HOSTS_REQUIRED');
  const rows=[];
- for(const host of [...hosts].sort()){
+ for(const host of [...hosts].sort((a,b)=>a.localeCompare(b,'en'))){
   const url=targets.find(u=>new URL(u).hostname===host);
   if(!url||!approvedURL(url,hosts)){rows.push({hostname:host,status:'NO_CONFIGURED_PROBE'});continue}
   if(!execute){rows.push({hostname:host,status:'planned',url});continue}
