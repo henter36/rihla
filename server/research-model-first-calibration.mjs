@@ -1,7 +1,7 @@
 // #483: offline experiment only. No transport, environment keys, production
 // configuration, or independent trip model. Provider compatibility is unproven.
 import {discoveryRequestBody,parseResearch,ProviderError} from './providers.mjs';
-import {extractionSchema,normalizeActivities} from './research-plan.mjs';
+import {extractionSchema,normalizeActivities,projectDiscoveryCheckpoint,buildPreview,planningInput} from './research-plan.mjs';
 
 const {evidenceId,...activityFields}=extractionSchema.properties.activities.items.properties;
 const fields={...activityFields,sourceUrl:{type:'string'}};
@@ -35,7 +35,7 @@ function citedQuote(part,card){
  // hypothesis about annotation placement, to be checked against real output.
  const encoded=JSON.stringify(card.quote);
  const start=part.text.indexOf(encoded);
- if(start<0||part.text.indexOf(encoded,start+encoded.length)>=0)return null;
+ if(start<0||part.text.includes(encoded,start+encoded.length))return null;
  const from=Array.from(part.text.slice(0,start)).length;
  const to=from+Array.from(encoded).length;
  return part.annotations.find(a=>a.url===card.sourceUrl&&Number.isInteger(a.start_index)&&Number.isInteger(a.end_index)&&a.start_index>=from&&a.end_index<=to&&a.end_index>a.start_index)??null;
@@ -55,4 +55,30 @@ export function replayStructuredCalibration(raw,input,{modelBudgetProfile='legac
  });
  const normalized=normalizeActivities({activities},segments,input,{modelBudgetProfile});
  return {...normalized,generatedCandidates:activities.length,attributedCandidates:segments.length,searchCalls:report.searchCalls,usage:report.usage};
+}
+
+// Compare only recorded responses, never issue a provider request here.
+// Numbered evidence blocks are observable, not a count of all generated
+// activities. The structured arm exposes its candidate count explicitly.
+function numberedReplay(raw,input,modelBudgetProfile){
+ const report=parseResearch(raw);
+ const checkpoint=projectDiscoveryCheckpoint(report,input,{modelBudgetProfile});
+ return {cards:checkpoint.cards,generatedCandidates:null,attributedCandidates:checkpoint.evidenceBlockCount,unparsedEvidenceBlocks:checkpoint.unparsedEvidenceBlocks.length,rejections:checkpoint.rejections,searchCalls:report.searchCalls,usage:report.usage};
+}
+function summarizeReplay(replay,input,planning){
+ const preview=buildPreview(replay.cards,input,planning);
+ const reasons={};
+ for(const {reason} of replay.rejections)reasons[reason]=(reasons[reason]??0)+1;
+ const unaccounted=replay.generatedCandidates===null?null:replay.generatedCandidates-replay.cards.length-replay.rejections.length;
+ return {generatedCandidates:replay.generatedCandidates,citedUnits:replay.attributedCandidates,unparsedEvidenceBlocks:replay.unparsedEvidenceBlocks??null,normalizedCandidates:replay.cards.length,normalizationRejections:reasons,unaccountedCandidates:unaccounted,scheduledCandidates:preview?.coverage.scheduledActivities??null,daysCovered:preview?.coverage.daysWithActivities??null,unscheduled:preview?.unscheduled??null,searchCalls:replay.searchCalls,usage:replay.usage,independentVerification:false};
+}
+export function compareCalibrationReplay({A,B,C},input,{modelBudgetProfile='legacy',planning}={}){
+ const p=planningInput(planning);
+ return {
+  status:'offline_replay',
+  A:summarizeReplay(numberedReplay(A,input,modelBudgetProfile),input,p),
+  B:summarizeReplay(numberedReplay(B,input,modelBudgetProfile),input,p),
+  C:summarizeReplay(replayStructuredCalibration(C,input,{modelBudgetProfile}),input,p),
+  providerCost:null,providerLatency:null
+ };
 }
