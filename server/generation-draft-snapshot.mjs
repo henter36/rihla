@@ -1,3 +1,4 @@
+import {validateModelVisitEstimateRecord} from './research-model-visit-estimate.mjs';
 import {validateModelBudgetProfile} from './research-model-budget.mjs';
 import {DEFAULT_SOURCE_REQUESTS,validateSourceBudget} from './research-source-budget.mjs';
 // Versioned server-owned draft, not a serialized provider journal or approval.
@@ -17,7 +18,10 @@ function identityForStorage(i){
  return {...pick(i,['activityId','venueName','locationStatus','issues']),venueObservations:array(i.venueObservations).map(v=>({...pick(v,['name','pointKind','point']),sources:array(v.sources).map(s=>pick(s,['url']))}))};
 }
 function recordForStorage(c){
+ const estimate=c.planningVisitEstimate===undefined?null:validateModelVisitEstimateRecord(c.planningVisitEstimate);
+ if(estimate&&(c.planningWindowBasis==='fixed_session'||c.planningVisitMinutes!=null&&c.planningVisitMinutes!==estimate.minutes)){throw fail()}
  return {...pick(c,['id','name','place','status','planningVisitMinutes','planningWindows','planningWindowBasis','planningEntrance','directEvidenceCount','historicalEvidenceCount','directCandidateDates','issues','missing','canApprove']),
+  ...(estimate?{planningVisitEstimate:estimate}:{}),
   ...(c.identity?{identity:identityForStorage(c.identity)}:{}),
   sourceReview:pick(c.sourceReview,['status','eligibleDates','excludedDates','conflicts','unresolved','identityReviewRequired','independentOrganizerConfirmation']),
   fields:array(c.fields).map(f=>pick(f,['field','value','url','sha256','retrievedAt','page','sourcePeriodYear','matchedName','authority','status'])),

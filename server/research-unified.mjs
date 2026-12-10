@@ -1,3 +1,4 @@
+import {modelVisitEstimateFields} from './research-model-visit-estimate.mjs';
 import {prioritizeResearchCandidates} from './research-candidate-priority.mjs';
 import {candidateBudget,reviewOperationBudget} from './research-model-budget.mjs';
 import {activityIdentity} from './activity-identity.mjs';
@@ -106,6 +107,15 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
  // Supplemental candidates are now included in the same reconciliation loop.
  const gaps=preview.coverageQuality.days.filter(d=>d.needsDiscovery).map(d=>({date:d.date,additionalActivityCount:Math.max(0,d.minActivities-d.activityCount),additionalActivityMinutes:Math.max(0,d.minActivityMinutes-d.activityMinutes)}));
  return {status:'unified_historical_draft',canApprove:false,providerRequests:0,sourceRequests:0,activities,preview,alternatives,supplementalCandidates,discovery:{required:gaps.length>0,gaps,excludedNames:[...reviewed,...supplementalCandidates].map(c=>c.name)},directFieldSummary:direct.summary,withheldMixedObservations:cards.flatMap(c=>c.sourceReview?.observations??[]).length-observations.length,previousSupplementAttempt:saved.previousSupplement?.attempt??null,supplementReport:saved.previousSupplement?.report??null,summary:{candidates:reviewed.length,baselineCandidates:originals.length,supplementalCandidates:supplementalCandidates.length,scheduled:preview.coverage.scheduledActivities,conditionalAlternatives:alternatives.length,confirmed:0,undercoveredDates:gaps.map(x=>x.date)},note:'إعادة معالجة تاريخية لا تثبت صلاحية المصادر الآن. لا يرسل هذا المسار حجوزات أو يعتمد برنامجًا.'};
+}
+
+
+// Explicit internal entry point; legacy reconciliation remains byte-for-byte
+// unchanged. A model estimate is diagnostic metadata, not a new source field.
+export function reconcileEvidenceWithVisitEstimates(saved,inspection,options){
+ const result=reconcileEvidence(saved,inspection,options);
+ const candidates=new Map([...saved.result.cards,...(saved.result.supplementalCandidates??[])].map(c=>[c.id,c]));
+ return {...result,activities:result.activities.map(c=>({...c,...modelVisitEstimateFields(candidates.get(c.id),true)}))};
 }
 
 function supplementalExtraction(report,input,modelBudgetProfile){
