@@ -102,7 +102,7 @@ for(const scenario of [
    else raw.output[1].content[0].annotations=[];
    return new Response(JSON.stringify(raw));
   }});
-  const generation=createItineraryGeneration({store,env,fetcher:blocked,durableDrafts:true,fencedRecovery:true,researchStrategy:'model_first',modelFirstVersion:3,journeyServices:{...model,inspect:async()=>{inspectionCalls++;throw Error('UNEXPECTED_INSPECTION')}}});
+  const generation=createItineraryGeneration({store,env,fetcher:blocked,durableDrafts:true,fencedRecovery:true,researchStrategy:'model_first',modelFirstVersion:3,journeyServices:{...model,inspect:async()=>{inspectionCalls++;throw new Error('UNEXPECTED_INSPECTION')}}});
   const date=new Date(Date.now()+2*86400000).toISOString().slice(0,10),requestId='11111111-1111-4111-8111-111111111111';
   generation.acceptQueued({requestId,destination:'Madrid',startDate:date,endDate:date,planning:{basePlace:'Synthetic base',zone:'Europe/Madrid',mode:'walk',start:540,end:1080},consent:true});
   await assert.rejects(generation.runQueued(requestId),error=>{
