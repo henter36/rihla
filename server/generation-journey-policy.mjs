@@ -14,13 +14,19 @@ export function validateResearchStrategy(strategy='legacy'){
  if(!['legacy','model_first'].includes(strategy))throw fail();
  return strategy;
 }
-export function journeyPolicyFingerprint({input,hosts,sourceRegistry,sourceBudget=DEFAULT_SOURCE_REQUESTS,modelBudgetProfile='legacy',researchStrategy='legacy'}={}){
+export function validateModelFirstIdentity(strategy,model){
+ if(model===undefined)return undefined;
+ if(strategy!=='model_first'||typeof model!=='string'||!model.trim()||model.trim()!==model)throw fail();
+ return model;
+}
+export function journeyPolicyFingerprint({input,hosts,sourceRegistry,sourceBudget=DEFAULT_SOURCE_REQUESTS,modelBudgetProfile='legacy',researchStrategy='legacy',modelFirstModel}={}){
  if(typeof input?.destination!=='string'||!input.destination.trim()||!Array.isArray(hosts)||!hosts.length||hosts.length>30||hosts.some(h=>typeof h!=='string'||!/^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(h)))throw fail();
  const allowed=[...new Set(hosts.map(h=>h.toLowerCase()))].sort(compareHosts);
  const registry=sourceRegistry==null?null:validateSourceRegistry(sourceRegistry,input.destination);
  const budget=validateSourceBudget(sourceBudget),profile=validateModelBudgetProfile(modelBudgetProfile),strategy=validateResearchStrategy(researchStrategy);
+ const model=validateModelFirstIdentity(strategy,modelFirstModel);
  // Keep the original fingerprint for the default profile and bind every expansion.
- return createHash('sha256').update(JSON.stringify({version:1,destination:input.destination,hosts:allowed,registry,...(budget===DEFAULT_SOURCE_REQUESTS?{}:{sourceBudget:budget}),...(profile==='legacy'?{}:{modelBudgetProfile:profile}),...(strategy==='legacy'?{}:{researchStrategy:strategy})})).digest('hex');
+ return createHash('sha256').update(JSON.stringify({version:1,destination:input.destination,hosts:allowed,registry,...(budget===DEFAULT_SOURCE_REQUESTS?{}:{sourceBudget:budget}),...(profile==='legacy'?{}:{modelBudgetProfile:profile}),...(strategy==='legacy'?{}:{researchStrategy:strategy}),...(model===undefined?{}:{modelFirstModel:model})})).digest('hex');
 }
 export function assertJourneyPolicy(progress,context){
  if(!progress||progress.sourcePolicyFingerprint!==journeyPolicyFingerprint(context))throw fail();
