@@ -77,7 +77,7 @@ function prepareCandidates(result,days,modelBudgetProfile){
  }
  return {records,cards,fixed,withheld,usedNames};
 }
-export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfile='legacy'}={}){
+export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfile='legacy',modelScheduleHints}={}){
  const days=structuredClone(input.days),prefs=input.preferences;
  // Legacy queued requests may contain surrounding spaces; normalize both endpoints together.
  for(const day of days){
@@ -96,7 +96,7 @@ export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfi
   }
   d.activities.push({...a,fixed:true});d.activities.sort((a,b)=>a.start-b.start);usedNames.add(identity(c.name,c.place));
  }
- const allocation=scheduleFlexibleCards(cards,slots,{gapMinutes:gap,policy,identityKey:identity,usedIdentities:usedNames,geographicHints:geographicPoints(records),fallbackReason:()=> 'NO_SLOT_WITH_TRANSFER_AND_REST_RESERVE'});
+ const allocation=scheduleFlexibleCards(cards,slots,{gapMinutes:gap,policy,identityKey:identity,usedIdentities:usedNames,geographicHints:geographicPoints(records),modelScheduleHints,fallbackReason:()=> 'NO_SLOT_WITH_TRANSFER_AND_REST_RESERVE'});
  withheld.push(...allocation.withheld.map(w=>({activityId:w.id,reason:w.reason})));
  const trip={id,revision:1,days,routes:[],destination:input.discoveryInput.destination.trim(),...input.metadata};
  // The traveler explicitly supplied the overnight base; do not ask twice.

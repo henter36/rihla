@@ -4,6 +4,9 @@ import {once} from 'node:events';
 import {createOwnedSessionFixture} from '../server/owned-session-fixture.mjs';
 import {researchActivities} from '../server/research-plan.mjs';
 import {reconcileEvidenceWithEligibleVisitProposals} from '../server/research-unified.mjs';
+import {modelPlanningAvailability} from '../server/model-planning-availability.mjs';
+import {structuredDiscoveryIdentity} from '../server/research-model-first-definition.mjs';
+import {projectModelFirstCheckpoint} from '../server/research-model-first-checkpoint.mjs';
 import {newJourneyState} from '../server/research-journey.mjs';
 import {sourceRegistryTemplate} from '../server/research-source-coverage.mjs';
 import {assertCurrentResponse} from './contract-response-check.mjs';
@@ -71,23 +74,31 @@ test('fixture recovery requires complete synthetic service set and explicit sche
  assert.throws(()=>createOwnedSessionFixture({generationRecovery:{services:{},prepare(){}},generationSchedule:{intervalMs:100}}),/FIXTURE_GENERATION_RECOVERY_INVALID/);
 });
 
-function structuredResponse(){
+function structuredResponse(version=2){
  const quote='Museum — Venue A — daily 09:00–17:00 — 75 minutes';
  const activity={name:'Museum',place:'Venue A',kind:'place',description:'Collection',quote,date:null,start:'09:00',end:'17:00',priceText:null,bookingUrl:null,scheduleType:'daily',dateFrom:null,dateTo:null,weekdays:[],excludedDates:[],visitMinutes:75,dateEvidence:null,hoursEvidence:'09:00–17:00',recurrenceEvidence:'daily',durationEvidence:'75 minutes',exclusionsEvidence:null,sourceUrl:url,visitProposal:null};
- const text=JSON.stringify({schemaVersion:2,activities:[activity]}),offset=Array.from(text.slice(0,text.indexOf(JSON.stringify(quote)))).length;
+ const text=JSON.stringify({schemaVersion:version,activities:[version===3?{...activity,scheduleProposal:{date,start:660}}:activity]}),offset=Array.from(text.slice(0,text.indexOf(JSON.stringify(quote)))).length;
  return {status:'completed',output:[{type:'web_search_call',status:'completed',action:{sources:[{url}]}},{type:'message',content:[{type:'output_text',text,annotations:[{type:'url_citation',url,start_index:offset+1,end_index:offset+2}]}]}]};
 }
-test('authenticated synthetic HTTP runs model_first queue, reads the same organized draft and protects fixed visits',async t=>{
+for(const version of [2,3]){
+ test('authenticated synthetic HTTP model_first V'+version+' organizes the draft and protects fixed visits',async t=>{
  let discoveries=0;
  const noNetwork=async()=>{throw new Error('unexpected provider')};
  const services={
-  discover:noNetwork,discoverStructured:async()=>{discoveries++;return structuredResponse()},extract:researchActivities,
+  discover:noNetwork,discoverStructured:async context=>{
+   discoveries++;
+   if(version===3)assert.deepEqual(context.planningAvailability,[{date,intervals:[{start:570,end:795},{start:915,end:1050}]}]);
+   else assert.equal(context.planningAvailability,undefined);
+   assert.ok(!JSON.stringify(context).includes('Private lodging'));
+   assert.ok(!JSON.stringify(context).includes('Venue F'));
+   return structuredResponse(version)
+  },extract:researchActivities,
   enrich:async(b,r)=>({cards:r.cards.map(c=>({...c,sourceReview:{observations:[{activityId:c.id,date,state:'open',start:'09:00',end:'17:00',sources:[{url}],evidence:'fixture'}]}})),supplementalCandidates:[],errors:[{stage:'review',code:'FIXTURE_NO_SUPPLEMENT'}]}),
   inspect:async()=>({...inspection,sourceRequests:1,pages:[{url,status:'retrieved',format:'html',sha256:'a'.repeat(64),retrievedAt:new Date().toISOString(),activities:[{activityId:'activity-1',textEvidence:{matches:[{context:'Museum\nLocation: Venue A\nHours: 09:00–17:00',excerpt:'Museum',matchedName:'Museum',page:null,observedTimeTokens:['09:00','17:00'],observedDateTokens:[]}]}}]}]}),
   reconcile:reconcileEvidenceWithEligibleVisitProposals,supplement:noNetwork,lookupIndex:async()=>({status:'index_examined',hints:[],venues:[],sessions:[]})
  };
  assert.throws(()=>createOwnedSessionFixture({generationRecovery:{researchStrategy:'model_first',services:{...services,discoverStructured:undefined},prepare(){}},generationSchedule:{intervalMs:100}}),/FIXTURE_GENERATION_RECOVERY_INVALID/);
- const fixture=createOwnedSessionFixture({generationRecovery:{researchStrategy:'model_first',services,prepare(){}},generationSchedule:{intervalMs:100,setTimer:()=>1,clearTimer:()=>{}}});
+ const fixture=createOwnedSessionFixture({generationRecovery:{researchStrategy:'model_first',modelFirstVersion:version,services,prepare(){}},generationSchedule:{intervalMs:100,setTimer:()=>1,clearTimer:()=>{}}});
  t.after(async()=>{if(fixture.server.listening){await new Promise(r=>fixture.server.close(r))}await fixture.cleanup()});
  fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');await fixture.runGenerationSchedule();
  const [a,b]=fixture.accounts,base='http://127.0.0.1:'+fixture.server.address().port;
@@ -105,14 +116,45 @@ test('authenticated synthetic HTTP runs model_first queue, reads the same organi
  assertCurrentResponse('readItinerary',200,draft);assert.equal(draft.trip.id,ready.draftTripId);
  assert.equal(draft.trip.days[0].activities.find(x=>x.id==='user-fixed-1').start,840);
  assert.equal(draft.trip.days[0].activities.find(x=>x.id==='activity-1').duration,75);
+ if(version===3)assert.equal(draft.trip.days[0].activities.find(x=>x.id==='activity-1').start,660);
  assert.equal(draft.canApprove,false);
  assert.equal(draft.initialCandidateAudit,undefined);
  fixture.inspectOwner(a.id,store=>{
   const saved=store.readGenerationDraft(id);
   assert.equal(saved.snapshot.initialCandidateAudit.unaccounted,0);
   assert.equal(saved.snapshot.initialCandidateAudit.scheduledTentative,1);
+  if(version===3)assert.equal(saved.snapshot.allocationStrategy,'model_schedule_hint');
  });
  await request(b,'/itineraries/'+id,undefined,404);
  assert.deepEqual(await request(a,'/itineraries/jobs',raw,200),ready);
  await fixture.runGenerationSchedule();assert.equal(discoveries,1);
+});
+}
+
+test('V3 persisted discovery resumes before assembly without a second model request',async t=>{
+ let discoveries=0;
+ const noNetwork=async()=>{throw new Error('unexpected provider')};
+ const services={
+  discover:noNetwork,discoverStructured:async()=>{discoveries++;return structuredResponse(3)},extract:researchActivities,
+  enrich:async(b,r)=>({cards:r.cards.map(c=>({...c,sourceReview:{observations:[{activityId:c.id,date,state:'open',start:'09:00',end:'17:00',sources:[{url}],evidence:'fixture'}]}})),supplementalCandidates:[],errors:[{stage:'review',code:'FIXTURE_NO_SUPPLEMENT'}]}),
+  inspect:async()=>({...inspection,sourceRequests:1,pages:[{url,status:'retrieved',format:'html',sha256:'a'.repeat(64),retrievedAt:new Date().toISOString(),activities:[{activityId:'activity-1',textEvidence:{matches:[{context:'Museum\nLocation: Venue A\nHours: 09:00–17:00',excerpt:'Museum',matchedName:'Museum',page:null,observedTimeTokens:['09:00','17:00'],observedDateTokens:[]}]}}]}]}),
+  reconcile:reconcileEvidenceWithEligibleVisitProposals,supplement:noNetwork,lookupIndex:noNetwork
+ };
+ const fixture=createOwnedSessionFixture({generationRecovery:{researchStrategy:'model_first',modelFirstVersion:3,services,prepare(store,index){
+  if(index!==0)return;
+  store.acceptGenerationQueue(raw);
+  const {input,executionToken}=store.takeGenerationExecution(id),state=newJourneyState(input.discoveryInput,['agenda.example.org'],Date.now(),undefined,'legacy','model_first');
+  state.sourceRegistry=sourceRegistryTemplate('City');state.status='running';
+  state.modelFirstModel='synthetic-fixture-model';state.modelFirstDefinition=structuredDiscoveryIdentity(3);state.modelAvailability=modelPlanningAvailability(input);
+  state.stages['provider:discovery']={status:'completed',startedAt:state.createdAt,completedAt:state.createdAt,modelFirstDefinition:state.modelFirstDefinition,value:projectModelFirstCheckpoint(structuredResponse(3),input.discoveryInput,{modelFirstDefinition:state.modelFirstDefinition})};
+  store.checkpointGenerationProgress(id,state,{captureDiscovery:true,executionToken});
+ }},generationSchedule:{intervalMs:100,setTimer:()=>1,clearTimer:()=>{}}});
+ t.after(async()=>{if(fixture.server.listening){await new Promise(r=>fixture.server.close(r))}await fixture.cleanup()});
+ fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');await fixture.runGenerationSchedule();
+ const account=fixture.accounts[0],base='http://127.0.0.1:'+fixture.server.address().port;
+ const response=await fetch(base+'/itineraries/'+id,{headers:{Authorization:'Bearer '+account.token}});
+ const draft=await response.json();assert.equal(response.status,200,JSON.stringify(draft));assertCurrentResponse('readItinerary',200,draft);
+ assert.equal(draft.trip.days[0].activities.find(a=>a.id==='activity-1').start,660);
+ assert.equal(draft.trip.days[0].activities.find(a=>a.id==='user-fixed-1').start,840);
+ assert.equal(discoveries,0);
 });

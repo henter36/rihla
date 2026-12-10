@@ -68,7 +68,7 @@ function configuredGenerationSchedule(config,accounts,sessions,clock,researcher,
   const recovering=recovery!==null;
   const strategy=recovery?.researchStrategy??'legacy';
   const store=generationWorkerStore({store:account.store,ownerId,isAccountLive:sessions.isAccountLive,allowRecovery:recovering});
-  const generation=createItineraryGeneration({store,clock,durableDrafts:true,...(recovering?{fencedRecovery:true,researchStrategy:strategy,journeyServices:Object.fromEntries(recoveryServiceNames(recovery).map(k=>[k,recovery.services[k]])),env:strategy==='model_first'?structuredRecoveryEnv:recoveryEnv}:{researcher,env:Object.freeze({})}),fetcher:async()=>{throw new Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
+  const generation=createItineraryGeneration({store,clock,durableDrafts:true,...(recovering?{fencedRecovery:true,researchStrategy:strategy,modelFirstVersion:recovery.modelFirstVersion,journeyServices:Object.fromEntries(recoveryServiceNames(recovery).map(k=>[k,recovery.services[k]])),env:strategy==='model_first'?structuredRecoveryEnv:recoveryEnv}:{researcher,env:Object.freeze({})}),fetcher:async()=>{throw new Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
   const dispatch=createGenerationQueueDispatch({store,generation,recoverInterruptedOnStartup:recovering});
   account.generationDispatch=dispatch;
   return dispatch;
