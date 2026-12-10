@@ -6,7 +6,9 @@ const fm=require('./fixed-model.cjs');
 const {duration}=require('./day-model.cjs');
 
 const AVAILABILITY={available:'متاح في هذا اليوم',unavailable:'غير متاح في هذا اليوم',unknown:'التوفر غير متحقق'};
-const SOURCE_STATUS={verified:'متحقق',candidate:'مرشح يحتاج تحقق',stale:'قديم يحتاج إعادة تحقق'};
+// source_observation_unconfirmed: what the server sends for a value read from the source page and
+// not yet confirmed (trip-model projection). Without it every generated activity read «غير مصنّف».
+const SOURCE_STATUS={verified:'متحقق',candidate:'مرشح يحتاج تحقق',stale:'قديم يحتاج إعادة تحقق',source_observation_unconfirmed:'مقروء من المصدر، غير مؤكد'};
 const host=url=>{try{return new URL(url).host.replace(/^www\./,'')}catch{return null}};
 const when=iso=>{const d=String(iso??'').slice(0,10);return f.shortDate(d);};
 
