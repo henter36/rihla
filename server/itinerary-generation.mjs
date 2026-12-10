@@ -374,7 +374,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
     const answer=await modelEditProposer(context);
     if(get(id)!==d||d.approved||d.preview!==previous||d.pendingEdit!==pending||d.pendingRepair!==repair)throw fail('GENERATION_EDIT_STALE');
     recheck(d);
-    const operation=modelEditOperation(previous.trip,answer);
+    const operation=modelEditOperation(previous.trip,answer,visibleRecords(d));
     if(operation===null)return {status:'model_edit_needs_input',baseRevision:previous.trip.revision,saved:false,canApprove:false};
     return api.editPreview(id,operation);
    }finally{d.modelEditInFlight=false}
