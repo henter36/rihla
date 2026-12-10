@@ -17,6 +17,11 @@ const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinit
 const minute=x=>typeof x==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(x)?Number(x.slice(0,2))*60+Number(x.slice(3)):null;
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 export const GENERATION_LIMITS=Object.freeze({days:14,candidates:18,transferReserveMinutes:30,restMinutes:15,maxDrafts:20,ttlMinutes:30});
+// One source of planning reserves for availability, allocation and display.
+export function generationReserves(preferences){
+ const reserve=GENERATION_LIMITS.transferReserveMinutes,rest=Math.max(GENERATION_LIMITS.restMinutes,preferences?.minGapMinutes??0);
+ return {reserve,rest,gap:reserve+rest};
+}
 export function normalizeGeneration(raw,{now=Date.now()}={}){
  if(!only(raw,['requestId','destination','destinationCity','destinationCountry','travelers','startDate','endDate','planning','activityPreferences','fixedAppointments','consent'])||!uuid(raw.requestId)||raw.consent!==true||!only(raw.planning,['basePlace','zone','mode','start','end'])||!['walk','transit'].includes(raw.planning.mode)||!Array.isArray(raw.fixedAppointments??[]))throw fail('GENERATION_INPUT_INVALID');
  const r=research({destination:raw.destination,startDate:raw.startDate,endDate:raw.endDate,preferences:'تجارب محلية متنوعة',activityPreferences:raw.activityPreferences});
@@ -83,12 +88,11 @@ export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfi
  for(const day of days){
   day.startPlace=day.startPlace.trim();day.endPlace=day.endPlace.trim();
  }
- const reserve=GENERATION_LIMITS.transferReserveMinutes,rest=Math.max(GENERATION_LIMITS.restMinutes,prefs?.minGapMinutes??0);
+ const {reserve,gap}=generationReserves(prefs);
  const {records,cards,fixed,withheld,usedNames}=prepareCandidates(result,days,modelBudgetProfile);
  // Never count unknown admission or child suitability as zero/confirmed.
  const policy=activityPolicy([...cards,...fixed.map(x=>({id:x.c.id,name:x.c.name,place:x.c.place,durationMinutes:x.a.duration}))],prefs);
  const slots=days.map(d=>({...d,start:d.start+reserve,end:d.end-reserve}));
- const gap=reserve+rest;
  for(const {c,date,a} of fixed.sort((a,b)=>a.date.localeCompare(b.date)||a.a.start-b.a.start)){
   const d=slots.find(x=>x.date===date),decision=policy?.decisions.get(c.id),reason=policy?.dayReason(d??{activities:[]},c,a);
   if(!d||usedNames.has(identity(c.name,c.place))||decision&&!decision.eligible||reason||a.start<d.start||a.start+a.duration>d.end||d.activities.some(x=>a.start<x.start+x.duration+gap&&a.start+a.duration+gap>x.start)){
@@ -111,7 +115,7 @@ export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfi
  return {...summarizeItinerary(trip,records,prefs,withheld),allocationStrategy:allocation.strategy};
 }
 export function summarizeItinerary(trip,records,prefs,withheld=[]){
- const days=trip.days,reserve=GENERATION_LIMITS.transferReserveMinutes,rest=Math.max(GENERATION_LIMITS.restMinutes,prefs?.minGapMinutes??0),model=projectGenerationTrip(trip,records);
+ const days=trip.days,{reserve,rest}=generationReserves(prefs),model=projectGenerationTrip(trip,records);
  const gate=generationScheduleGate(trip,records);
  const issues=[...assess(trip).filter(i=>i.code!=='ROUTE_UNVERIFIED'),...gate.issues];
  const daySummaries=days.map(d=>{

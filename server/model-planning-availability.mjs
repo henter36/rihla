@@ -1,10 +1,9 @@
 // Minimum context for an experimental model to organize the whole trip.
 // Availability is derived from normalized, owner-scoped inputs. No personal
 // title, booking identity, private base, coordinates, or provider data.
-import {GENERATION_LIMITS} from './itinerary-planner.mjs';
+import {generationReserves} from './itinerary-planner.mjs';
 export function modelPlanningAvailability(input){
- const reserve=GENERATION_LIMITS.transferReserveMinutes;
- const gap=reserve+Math.max(GENERATION_LIMITS.restMinutes,input.preferences?.minGapMinutes??0);
+ const {reserve,gap}=generationReserves(input.preferences);
  return input.days.map(day=>{
   const intervals=[],end=day.end-reserve;
   let cursor=day.start+reserve;
