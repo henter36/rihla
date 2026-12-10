@@ -27,7 +27,7 @@ export function pilotRequestEnvelope(descriptor,model,config){
 export function openPilotBudget(path,config){
  const db=new DatabaseSync(path);
  db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS v3_pilot_budget(id TEXT PRIMARY KEY, reserved_micros INTEGER NOT NULL, charged_micros INTEGER NOT NULL, outcome TEXT NOT NULL, estimate_micros INTEGER);');
- const totals=()=>db.prepare('SELECT COALESCE(SUM(charged_micros),0) AS used,COALESCE(SUM(estimate_micros),0) AS estimated,COUNT(*) AS attempts,COALESCE(SUM(CASE WHEN outcome='bound_exceeded' THEN 1 ELSE 0 END),0) AS violations FROM v3_pilot_budget').get();
+ const totals=()=>db.prepare("SELECT COALESCE(SUM(charged_micros),0) AS used,COALESCE(SUM(estimate_micros),0) AS estimated,COUNT(*) AS attempts,COALESCE(SUM(CASE WHEN outcome='bound_exceeded' THEN 1 ELSE 0 END),0) AS violations FROM v3_pilot_budget").get();
  return {
   reserve(envelope){
    const id=randomUUID();
