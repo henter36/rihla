@@ -13,7 +13,7 @@ function stageEntry(name,step){
  if(!STAGES.has(name)||!STEP_STATES.has(step?.status)||!stamp(step.startedAt)){throw fail()}
  if(step.status==='completed'&&(!stamp(step.completedAt)||step.completedAt<step.startedAt)){throw fail()}
  const definition=step.modelFirstDefinition;
- if(definition!==undefined&&(name!=='provider:discovery'||![1,2].includes(definition?.version)||!/^([a-f0-9]{64})$/.test(definition?.fingerprint??'')))throw fail();
+ if(definition!==undefined&&(name!=='provider:discovery'||![1,2,3].includes(definition?.version)||!/^([a-f0-9]{64})$/.test(definition?.fingerprint??'')))throw fail();
  return {name,status:step.status,startedAt:step.startedAt,...(definition===undefined?{}:{modelFirstDefinition:{version:definition.version,fingerprint:definition.fingerprint}}),...(step.status==='completed'?{completedAt:step.completedAt}:{})};
 }
 export function projectJourneyProgress(state){
