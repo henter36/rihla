@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {discoverStructured} from '../server/research-model-first-provider.mjs';
 import {structuredScheduleRequest,structuredVisitRequest} from '../server/research-model-first-calibration.mjs';
 import {structuredDiscoveryDefinition,structuredDiscoveryIdentity} from '../server/research-model-first-definition.mjs';
 import {projectModelFirstCheckpoint,validateModelFirstCheckpoint} from '../server/research-model-first-checkpoint.mjs';
@@ -49,4 +50,23 @@ test('durable V3 checkpoint validates identity, date, minutes and duplicate hint
  const recovered=restoreJourneyProgress(progress,{'provider:discovery':value});
  assert.deepEqual(recovered.stages['provider:discovery'].value.modelScheduleHints,value.modelScheduleHints);
  assert.deepEqual(recovered.stages['provider:discovery'].modelFirstDefinition,definition);
+});
+
+test('V3 transport uses the exact bound definition, preserves tool budget and projects a cited result',async()=>{
+ const env={OPENAI_API_KEY:'fixture',OPENAI_MODEL:'fixture'};
+ const context={...input,planningAvailability:[{date:slot.date,intervals:[{start:600,end:900}]}]};
+ let sent,calls=0;
+ const raw=await discoverStructured(context,{env,modelFirstDefinition:definition,fetcher:async(address,request)=>{
+  calls++;assert.equal(address,'https://api.openai.com/v1/responses');sent=JSON.parse(request.body);return new Response(JSON.stringify(response(slot)));
+ }});
+ assert.equal(calls,1);assert.deepEqual(sent,structuredScheduleRequest(context,{model:'fixture'}));
+ assert.deepEqual(projectModelFirstCheckpoint(raw,input,{modelFirstDefinition:definition}).modelScheduleHints,[{candidateId:'activity-1',...slot}]);
+});
+test('V3 transport rejects conflicting or corrupted definition before any call, without implicit fallback',async()=>{
+ const env={OPENAI_API_KEY:'fixture',OPENAI_MODEL:'fixture'};let calls=0;
+ const fetcher=async()=>{calls++;throw new Error('unexpected provider')};
+ await assert.rejects(discoverStructured(input,{env,modelFirstDefinition:definition,includeVisitProposals:true,fetcher}),{code:'BAD_INPUT'});
+ await assert.rejects(discoverStructured(input,{env,modelFirstDefinition:{...definition,fingerprint:'0'.repeat(64)},fetcher}),{code:'STAGE_REQUIRES_REVIEW'});
+ await assert.rejects(discoverStructured(input,{env,modelFirstDefinition:definition}),{code:'BAD_INPUT'});
+ assert.equal(calls,0);
 });
