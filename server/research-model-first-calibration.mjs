@@ -42,6 +42,14 @@ function matches(value,schema){
  });
 }
 const invalid=()=>new ProviderError('INVALID_EXTRACTION','استجابة معايرة منظمة غير صالحة');
+ // Reuse the exact V3 schema for the separate consulted-source experiment.
+export function parseStructuredScheduleText(text){
+ let parsed;
+ try{parsed=JSON.parse(text)}catch{throw invalid()}
+ if(!matches(parsed,modelFirstScheduleSchema))throw invalid();
+ return parsed;
+}
+
 function citedQuote(part,card){
  // Do not assign a global citation to every activity. This is an offline
  // hypothesis about annotation placement, to be checked against real output.
