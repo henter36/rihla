@@ -36,3 +36,21 @@ test('owner-scoped progress persists after restart but does not authorize replay
   assert.throws(()=>a.checkpointGenerationProgress(id,state()),{code:'GENERATION_PROGRESS_INVALID'});
  }finally{a?.close();b.close();rmSync(dir,{recursive:true,force:true})}
 });
+
+test('pilot supplement failure keeps only known code and sanitized counters, immutable after failure',()=>{
+ const initial=state();
+ initial.stages['provider:supplement_discovery']={status:'started',startedAt:now+1};
+ const after=structuredClone(initial);
+ after.stages['provider:supplement_discovery']={status:'failed',startedAt:now+1,pilotFailure:{code:'UNSOURCED_RESULT',researchDiagnostics:{status:'completed',reason:null,completedSearchCalls:1,searchCalls:1,citations:0,textParts:1,refused:false,outputTokens:10,reasoningTokens:2,raw:'private error marker'}}};
+ const progress=projectJourneyProgress(after);
+ assert.doesNotThrow(()=>validateJourneyProgressAdvance(projectJourneyProgress(initial),progress));
+ const failure=progress.stages[1].pilotFailure;
+ assert.equal(failure.code,'UNSOURCED_RESULT');
+ assert.deepEqual(failure.researchDiagnostics.failedChecks,['NO_HTTPS_CITATION']);
+ assert.ok(!JSON.stringify(progress).includes('private error marker'));
+ const changed=structuredClone(after);
+ changed.stages['provider:supplement_discovery'].pilotFailure.code='PROVIDER_ERROR';
+ assert.throws(()=>validateJourneyProgressAdvance(progress,projectJourneyProgress(changed)),{code:'GENERATION_PROGRESS_INVALID'});
+ changed.stages['provider:supplement_discovery'].pilotFailure.code='UNEXPECTED_SECRET';
+ assert.deepEqual(projectJourneyProgress(changed).stages[1].pilotFailure,{code:'STAGE_FAILED',researchDiagnostics:null});
+});

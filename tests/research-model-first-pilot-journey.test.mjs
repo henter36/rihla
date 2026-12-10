@@ -192,3 +192,38 @@ test('opt-in uncited V3 durable journey verifies original source before scheduli
  assert.equal(ledger.status(env).providers.find(p=>p.provider==='openai').attempts,2);
  assert.deepEqual(calls,['discovery','review']);
 });
+
+test('uncited pilot with no admitted sources preserves supplement failure after reopening an empty draft',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-v3-supplement-failure-')),path=join(dir,'trip.sqlite');
+ const ledger=openUsageLedger(join(dir,'usage.sqlite'));
+ let store=openOwnedStore(path,{ownerId:'pilot-test'});
+ t.after(()=>{store.close();ledger.close();rmSync(dir,{recursive:true,force:true})});
+ const calls=[];
+ const model=createMeteredV3JourneyServices({ledger,fetcher:async(_address,request)=>{
+  const body=JSON.parse(request.body),input=JSON.parse(body.input);
+  if(body.text?.format){
+   calls.push('discovery');
+   const raw=await discovery(input).json(),part=raw.output[1].content[0];
+   const parsed=JSON.parse(part.text);
+   for(const activity of parsed.activities)activity.sourceUrl='https://unapproved.example.org/event';
+   part.text=JSON.stringify(parsed);part.annotations=[];
+   return new Response(JSON.stringify(raw));
+  }
+  calls.push('supplement');
+  return envelope('Synthetic supplement without annotations',[]);
+ }});
+ const fixture=modelFirstDeviceServices();
+ const coordinator=()=>createItineraryGeneration({store,env,fetcher:blocked,durableDrafts:true,fencedRecovery:true,researchStrategy:'model_first',modelFirstVersion:3,consultedSourceFallback:true,journeyServices:{...model,lookupIndex:fixture.lookupIndex}});
+ const generation=coordinator(),date=new Date(Date.now()+2*86400000).toISOString().slice(0,10),requestId='11111111-1111-4111-8111-111111111111';
+ generation.acceptQueued({requestId,destination:'Madrid',startDate:date,endDate:date,planning:{basePlace:'Synthetic base',zone:'Europe/Madrid',mode:'walk',start:540,end:1080},consent:true});
+ await generation.runQueued(requestId);
+ const draft=generation.read(requestId);
+ assert.equal(draft.trip.days[0].activities.length,0);
+ assert.deepEqual(calls,['discovery','supplement']);
+ store.close();store=openOwnedStore(path,{ownerId:'pilot-test'});
+ const reopened=coordinator().read(requestId),report=pilotDraftReport(store,requestId,reopened);
+ assert.deepEqual(reopened.trip,draft.trip);
+ assert.equal(report.supplementFailure.code,'UNSOURCED_RESULT');
+ assert.deepEqual(report.supplementFailure.researchDiagnostics.failedChecks,['NO_HTTPS_CITATION']);
+ assert.deepEqual(calls,['discovery','supplement']);
+});

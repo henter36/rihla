@@ -1,3 +1,4 @@
+import {pilotFailureDiagnostics} from './research-v3-pilot-report.mjs';
 import {assertStructuredDiscoveryIdentity} from './research-model-first-definition.mjs';
 import {validateModelBudgetProfile,modelJourneyBudget} from './research-model-budget.mjs';
 import {DEFAULT_SOURCE_REQUESTS,validateSourceBudget,inspectionDeadlineMs} from './research-source-budget.mjs';
@@ -157,7 +158,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   try{value=await fn();}
   catch(e){
    requireCheckpoint();
-   state.stages[name]={...state.stages[name],status:'failed',code:codeOf(e)};
+   state.stages[name]={...state.stages[name],status:'failed',code:codeOf(e),...(state.consultedSourceFallback&&name==='provider:supplement_discovery'?{pilotFailure:{code:codeOf(e),researchDiagnostics:pilotFailureDiagnostics(e)}}:{})};
    await persist();throw e;
   }
   requireCheckpoint();

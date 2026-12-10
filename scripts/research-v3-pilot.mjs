@@ -27,7 +27,7 @@ function publicCase(){
  if(!env.OPENAI_MODEL?.trim())throw refuse('PILOT_MODEL_REQUIRED');
  journeyPolicyFingerprint({input:normalized.discoveryInput,hosts});
  const limit=dailyLimit('openai',env),rates=openAIRate(env,env.OPENAI_MODEL);
- return {input,plan:{destination:input.destination,date,model:env.OPENAI_MODEL,hosts,modelBudget:modelJourneyBudget('legacy'),dailyAttemptLimit:limit,ratesConfigured:rates!==null,rates:rates??null,notFinancialCap:true,pilotUsdCap:env.RIHLA_PILOT_USD_CAP??null,inputTokenBound:env.RIHLA_PILOT_INPUT_TOKEN_BOUND??null,consultedSourceFallback:true,routeReviewIncluded:false,approvalIncluded:false}};
+ return {input,plan:{destination:input.destination,date,model:env.OPENAI_MODEL,hosts,modelBudget:modelJourneyBudget('legacy'),dailyAttemptLimit:limit,ratesConfigured:rates!==null,rates:rates??null,notFinancialCap:true,pilotUsdCap:env.RIHLA_PILOT_USD_CAP??null,inputTokenBound:env.RIHLA_PILOT_INPUT_TOKEN_BOUND??null,consultedSourceFallback:true,discoveryReaderHostHints:true,routeReviewIncluded:false,approvalIncluded:false}};
 }
 function trackedLedger(ledger,budget,config,model){
  const attempts=new Map();

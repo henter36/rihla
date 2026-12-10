@@ -10,6 +10,7 @@ export function pilotDraftReport(store,requestId,draft){
   consultedSourceAudit:snapshot?.consultedSourceAudit??null,
   initialModelTimingAudit:snapshot?.initialModelTimingAudit??null,
   journeyProgress:progress??null,
+  supplementFailure:progress?.stages?.find(s=>s.name==='provider:supplement_discovery'&&s.status==='failed')?.pilotFailure??null,
   evidenceSummary:snapshot?{
    candidates:snapshot.records.map(c=>({id:c.id,name:c.name,place:c.place,status:c.status,directEvidenceCount:c.directEvidenceCount??null,...(c.sourceBasis==='consulted_url'?{sourceBasis:c.sourceBasis,consultedSourceDecision:c.consultedSourceDecision}:{}),issues:c.issues??[],missing:c.missing??[]}))
   }:null
