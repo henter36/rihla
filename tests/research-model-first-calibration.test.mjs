@@ -96,6 +96,7 @@ test('multiday Girona replay distinguishes missing days and unaffiliated citatio
  assert.equal(result.C.citedUnits,0);
  assert.equal(result.C.normalizationRejections.EVIDENCE_BLOCK_MISSING,1);
  assert.equal(result.C.unaccountedCandidates,0);
+ assert.deepEqual(result.C.candidateTrace,[{index:0,disposition:'not_selected',reason:'EVIDENCE_BLOCK_MISSING'}]);
  assert.equal(result.C.daysCovered,0);
  t.diagnostic('RIHLA_MODEL_FIRST_REPLAY '+JSON.stringify(result));
 });
