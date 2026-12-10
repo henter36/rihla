@@ -42,3 +42,20 @@ test('unknown and malformed timing hints leave the legacy allocation unchanged',
  assert.deepEqual(proposed,baseline);
  assert.deepEqual(b,a);
 });
+
+test('model timing cannot force an activity rejected by the traveler policy',()=>{
+ const d=days();
+ const policy={decisions:new Map([['a',{eligible:true,score:0,tags:[]}]]),dayReason:(_day,_card,a)=>a.start===840?'FIXTURE_PREFERENCE_CONFLICT':null};
+ const r=scheduleFlexibleCards([card('a',[dates[0]])],d,{policy,modelScheduleHints:new Map([['a',{date:dates[0],start:840}]])});
+ assert.notEqual(r.strategy,'model_schedule_hint');
+ assert.equal(d[0].activities[0].start,540);
+});
+test('model timing cannot treat a missing geographic pair as a shorter route',()=>{
+ const d=days();
+ const points=new Map([['a',{latitude:40,longitude:3}],['b',{latitude:40,longitude:4}],['fixed',{latitude:40,longitude:5}]]);
+ d[0].activities.push(fixed());
+ const r=scheduleFlexibleCards([card('a',[dates[0]]),card('b')],d,{geographicHints:points,gapMinutes:30,modelScheduleHints:new Map([['a',{date:dates[0],start:840}],['b',{date:dates[0],start:540}]])});
+ assert.equal(r.daysCovered,2);
+ assert.equal(r.geography.knownPairCount,1);
+ assert.deepEqual(d[0].activities.find(a=>a.id==='fixed'),fixed());
+});

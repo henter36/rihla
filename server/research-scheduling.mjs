@@ -7,6 +7,22 @@ import {knownChain,straightLineMeters,geographySummary} from './research-geograp
 const sum=d=>d.activities.reduce((n,a)=>n+a.duration,0);
 const descriptor=(c,policy)=>({place:c.place,tags:policy?.decisions.get(c.id)?.tags??activityTags(c.name)});
 const relevance=(c,o,policy,points,crowd,now)=>evaluateCandidate(c,o,{decision:policy?.decisions.get(c.id),points,crowd,now}).score;
+function candidateStarts(cursor,latestStart,date,hint){
+ if(hint!=null&&hint.date===date&&Number.isInteger(hint.start)&&hint.start>cursor&&hint.start<=latestStart)return [cursor,hint.start];
+ return [cursor];
+}
+function offerInterval({c,d,earliest,latest,cursor,end,policy,points,modelHint,choices,reasons}){
+ const latestStart=end-c.calendar.visitMinutes;
+ if(cursor>latestStart)return;
+ for(const start of candidateStarts(cursor,latestStart,d.date,modelHint)){
+  const a={id:c.id,title:c.name,place:c.place,start,duration:c.calendar.visitMinutes,earliest,latest,fixed:false};
+  const why=policy?.dayReason(d,c,a);
+  if(why){reasons.add(why);continue}
+  const before=points?knownChain(d.activities,points):null;
+  const delta=before?.count&&points.has(c.id)?knownChain([...d.activities,a],points).meters-before.meters:null;
+  choices.push({day:d,activity:a,slack:latestStart-start,delta});
+ }
+}
 function options(c,days,gap,policy,points,modelHint){
  const cal=c.calendar,choices=[],reasons=new Set();
  if(c.sourceReview?.identityReviewRequired){return {choices,reasons:new Set(['ACTIVITY_IDENTITY_REVIEW_REQUIRED'])}}
@@ -23,20 +39,7 @@ function options(c,days,gap,policy,points,modelHint){
   const earliest=Math.max(d.start,lo),latest=Math.min(d.end,hi);
   if(latest-earliest<cal.visitMinutes)continue;
   let cursor=earliest;
-  const offer=end=>{
-   const latestStart=end-cal.visitMinutes;
-   if(cursor>latestStart)return;
-   const starts=[cursor];
-   if(modelHint?.date===d.date&&Number.isInteger(modelHint.start)&&modelHint.start>cursor&&modelHint.start<=latestStart)starts.push(modelHint.start);
-   for(const start of starts){
-    const a={id:c.id,title:c.name,place:c.place,start,duration:cal.visitMinutes,earliest,latest,fixed:false};
-    const why=policy?.dayReason(d,c,a);
-    if(why){reasons.add(why);continue}
-    const before=points?knownChain(d.activities,points):null;
-    const delta=before?.count&&points.has(c.id)?knownChain([...d.activities,a],points).meters-before.meters:null;
-    choices.push({day:d,activity:a,slack:latestStart-start,delta});
-   }
-  };
+  const offer=end=>offerInterval({c,d,earliest,latest,cursor,end,policy,points,modelHint,choices,reasons});
   for(const a of [...d.activities].sort((a,b)=>a.start-b.start)){
    offer(Math.min(latest,a.start-gap));
    cursor=Math.max(cursor,a.start+a.duration+gap);
@@ -94,7 +97,7 @@ function preferModelSchedule(proposed,baseline,hints,points){
  if(proposed.scheduled.length!==baseline.scheduled.length||!proposed.scheduled.every(c=>baseline.scheduled.some(b=>b.id===c.id)))return false;
  if(compare(proposed.quality,baseline.quality)<0||matchedHints(proposed,hints)<=matchedHints(baseline,hints))return false;
  const before=geographySummary(baseline.days,points),after=geographySummary(proposed.days,points);
- return before.knownPairCount===after.knownPairCount&&after.knownActivityChainMeters<=before.knownActivityChainMeters;
+ return before.knownPairCount===after.knownPairCount&&(before.knownPairCount===0||after.knownActivityChainMeters<=before.knownActivityChainMeters);
 }
 export function scheduleFlexibleCards(cards,days,{gapMinutes=0,policy=null,identityKey,usedIdentities=[],geographicHints=new Map(),crowdObservations,now,modelScheduleHints,fallbackReason=c=>c.calendar?.exceptionCheckPending?'EXCEPTIONS_REQUIRE_REVIEW':c.calendar?.warnings?.[0]??'NO_FLEXIBLE_SLOT'}={}){
  const args={gapMinutes,policy,identityKey,usedIdentities,fallbackReason,crowd:crowdObservations,now};
