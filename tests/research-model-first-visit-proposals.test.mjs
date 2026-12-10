@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {structuredVisitRequest,calibrationRequests,replayStructuredCalibration} from '../server/research-model-first-calibration.mjs';
 import {projectModelFirstCheckpoint,validateModelFirstCheckpoint} from '../server/research-model-first-checkpoint.mjs';
 import {discoverStructured} from '../server/research-model-first-provider.mjs';
+import {structuredDiscoveryDefinition,MODEL_FIRST_CALIBRATION_VERSION,MODEL_FIRST_VISIT_VERSION} from '../server/research-model-first-definition.mjs';
 const input={destination:'Madrid',startDate:'2026-12-22',endDate:'2026-12-22',preferences:'family'};
 const url='https://example.org/museum',quote='Museum — Venue — daily 09:00–17:00';
 const base={name:'Museum',place:'Venue',kind:'place',description:'Collection',quote,date:null,start:'09:00',end:'17:00',priceText:null,bookingUrl:null,scheduleType:'daily',dateFrom:null,dateTo:null,weekdays:[],excludedDates:[],visitMinutes:null,dateEvidence:null,hoursEvidence:'09:00–17:00',recurrenceEvidence:'daily',durationEvidence:null,exclusionsEvidence:null,sourceUrl:url};
@@ -48,4 +49,16 @@ test('event and fixed duration are not invented from a proposal',()=>{
  const card={...base,kind:'event',scheduleType:'fixed',date:'2026-12-22',end:null,visitProposal:proposal};
  const c=projectModelFirstCheckpoint(response(card),input).cards[0];
  assert.equal(c.modelVisitProposal,undefined);assert.equal(c.calendar.visitMinutes,null);
+});
+
+test('versioned instructions and schema have stable distinct fingerprints and independent request copies',()=>{
+ const one=structuredDiscoveryDefinition(MODEL_FIRST_CALIBRATION_VERSION),two=structuredDiscoveryDefinition(MODEL_FIRST_VISIT_VERSION);
+ assert.match(one.fingerprint,/^[a-f0-9]{64}$/);
+ assert.notEqual(one.fingerprint,two.fingerprint);
+ assert.deepEqual(structuredDiscoveryDefinition(2),two);
+ const request=structuredVisitRequest(input,{model:'fixture'});
+ assert.equal(request.instructions,two.instructions);assert.deepEqual(request.text.format,two.format);
+ two.format.schema.properties.schemaVersion.enum[0]=99;
+ assert.equal(structuredDiscoveryDefinition(2).format.schema.properties.schemaVersion.enum[0],2);
+ assert.throws(()=>structuredDiscoveryDefinition(3),{code:'MODEL_FIRST_VERSION_UNSUPPORTED'});
 });

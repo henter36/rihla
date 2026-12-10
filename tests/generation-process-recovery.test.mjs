@@ -6,6 +6,7 @@ import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openOwnedStore} from '../server/owned-store.mjs';
+import {structuredDiscoveryIdentity} from '../server/research-model-first-definition.mjs';
 import {readGenerationStatus} from '../server/generation-job-status.mjs';
 const run=promisify(execFile);
 const id='11111111-1111-4111-8111-111111111111';
@@ -103,6 +104,8 @@ test('structured generation uses the same durable worker and refuses a changed s
  const journal=store.readGenerationProgress(id),checkpoint=store.readGenerationDiscovery(id);
  assert.equal(journal.stages.find(s=>s.name==='provider:discovery').status,'completed');
  assert.equal(checkpoint.researchStrategy,'model_first');
+ assert.deepEqual(checkpoint.modelFirstDefinition,structuredDiscoveryIdentity(2));
+ assert.deepEqual(journal.stages.find(s=>s.name==='provider:discovery').modelFirstDefinition,checkpoint.modelFirstDefinition);
  assert.equal(checkpoint.cards.length,1);
  assert.deepEqual(history(),['structured']);
  for(const [strategy,model] of [['legacy','fixture-model'],['model_first','different-model']]){
