@@ -7,10 +7,11 @@ export function pilotDraftReport(store,requestId,draft){
   coverage:draft.coverage,days:draft.trip.days,sources:draft.model.sources,
   withheld:draft.withheld,issues:draft.issues,
   initialCandidateAudit:snapshot?.initialCandidateAudit??null,
+  consultedSourceAudit:snapshot?.consultedSourceAudit??null,
   initialModelTimingAudit:snapshot?.initialModelTimingAudit??null,
   journeyProgress:progress??null,
   evidenceSummary:snapshot?{
-   candidates:snapshot.records.map(c=>({id:c.id,name:c.name,place:c.place,status:c.status,directEvidenceCount:c.directEvidenceCount??null,issues:c.issues??[],missing:c.missing??[]}))
+   candidates:snapshot.records.map(c=>({id:c.id,name:c.name,place:c.place,status:c.status,directEvidenceCount:c.directEvidenceCount??null,...(c.sourceBasis==='consulted_url'?{sourceBasis:c.sourceBasis,consultedSourceDecision:c.consultedSourceDecision}:{}),issues:c.issues??[],missing:c.missing??[]}))
   }:null
  };
 }
