@@ -45,6 +45,7 @@ test('structured discovery uses runJourney and resumes its durable checkpoint wi
  }}),/simulated stop/);
  assert.equal(checkpoint.researchStrategy,'model_first');
  assert.equal(checkpoint.cards.length,1);
+ assert.deepEqual(checkpoint.candidateTrace,[{index:0,disposition:'selected_for_review',candidateId:'activity-1',evidenceId:'e1'}]);
  assert.ok(!JSON.stringify(checkpoint).includes('RAW-ONLY-MARKER'));
  assert.deepEqual(f.calls,['structured']);
  const resumed=restorePolicyBoundJourneyState(input,hosts,null,progress,{'provider:discovery':checkpoint},undefined,{researchStrategy:'model_first'});
@@ -67,6 +68,8 @@ test('model_first checkpoint uses existing owner-scoped database, not raw provid
   const checkpoint=a.readGenerationDiscovery(id);
   assert.equal(checkpoint.researchStrategy,'model_first');
   assert.equal(checkpoint.cards.length,1);
+  assert.equal(checkpoint.generatedCandidates,1);
+  assert.deepEqual(checkpoint.candidateTrace,[{index:0,disposition:'selected_for_review',candidateId:'activity-1',evidenceId:'e1'}]);
   assert.ok(!JSON.stringify(checkpoint).includes('RAW-ONLY-MARKER'));
  }finally{a.close();b.close();rmSync(dir,{recursive:true,force:true})}
 });
