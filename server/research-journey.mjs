@@ -60,7 +60,8 @@ function validateRecoveredInspections(results,hosts,sourceBudget){
  }
  if(requests>sourceBudget){throw fail('STAGE_REQUIRES_REVIEW')}
 }
-export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progress,results,sourceBudget=DEFAULT_SOURCE_REQUESTS,modelBudgetProfile='legacy',researchStrategy='legacy'){
+export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progress,results,sourceBudget=DEFAULT_SOURCE_REQUESTS,policyOptions='legacy'){
+ const {modelBudgetProfile='legacy',researchStrategy='legacy'}=typeof policyOptions==='string'?{modelBudgetProfile:policyOptions}:policyOptions;
  validateSourceBudget(sourceBudget);
  assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget,modelBudgetProfile,researchStrategy});
  validateRecoveredInspections(results,hosts,sourceBudget);

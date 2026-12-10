@@ -47,7 +47,7 @@ test('structured discovery uses runJourney and resumes its durable checkpoint wi
  assert.equal(checkpoint.cards.length,1);
  assert.ok(!JSON.stringify(checkpoint).includes('RAW-ONLY-MARKER'));
  assert.deepEqual(f.calls,['structured']);
- const resumed=restorePolicyBoundJourneyState(input,hosts,null,progress,{'provider:discovery':checkpoint},undefined,'legacy','model_first');
+ const resumed=restorePolicyBoundJourneyState(input,hosts,null,progress,{'provider:discovery':checkpoint},undefined,{researchStrategy:'model_first'});
  const result=await runJourney(resumed,{...f,save:()=>{}});
  assert.deepEqual(f.calls,['structured']);
  assert.equal(result.activities[0].name,'Session');
