@@ -3,25 +3,39 @@
 const reasons=new Set(['EVIDENCE_BLOCK_MISSING','QUOTE_NOT_IN_BLOCK','IDENTITY_NOT_IN_BLOCK','INVALID_ACTIVITY_FIELDS','OUTSIDE_TRIP_DATES','DUPLICATE']);
 const id=(v,prefix)=>typeof v==='string'&&new RegExp('^'+prefix+'[1-9][0-9]*$').test(v);
 function invalid(){throw Object.assign(new Error('INVALID_CANDIDATE_TRACE'),{code:'INVALID_CANDIDATE_TRACE'});}
+function projectIdentified(row,index){
+ const {disposition,reason,candidateId,evidenceId}=row;
+ if(!id(candidateId,'activity-')||evidenceId!=='e'+(index+1))invalid();
+ if(disposition==='deferred'){
+  if(reason!=='CANDIDATE_NOT_SELECTED_FOR_REVIEW')invalid();
+  return {index,disposition,candidateId,evidenceId,reason};
+ }
+ return {index,disposition,candidateId,evidenceId};
+}
+function projectRejected(row,index){
+ const {disposition,reason,relatedCandidateId}=row;
+ if(!reasons.has(reason))invalid();
+ if(reason==='DUPLICATE'){
+  if(!id(relatedCandidateId,'activity-'))invalid();
+  return {index,disposition,reason,relatedCandidateId};
+ }
+ return {index,disposition,reason};
+}
 function projectRow(row,index){
  if(row?.index!==index)invalid();
- const {disposition,reason,candidateId,evidenceId,relatedCandidateId}=row;
- const result={index,disposition};
- if(disposition==='selected_for_review'||disposition==='deferred'){
-  if(!id(candidateId,'activity-')||evidenceId!=='e'+(index+1))invalid();
-  if(disposition==='deferred'&&reason!=='CANDIDATE_NOT_SELECTED_FOR_REVIEW')invalid();
-  return {...result,candidateId,evidenceId,...(disposition==='deferred'?{reason}:{})};
+ switch(row.disposition){
+  case 'selected_for_review':
+  case 'deferred':return projectIdentified(row,index);
+  case 'not_processed':
+   if(index<30||row.reason!=='EXTRACTION_CANDIDATE_LIMIT')invalid();
+   return {index,disposition:row.disposition,reason:row.reason};
+  case 'not_selected':return projectRejected(row,index);
+  default:return invalid();
  }
- if(disposition==='not_processed'&&index>=30&&reason==='EXTRACTION_CANDIDATE_LIMIT')return {...result,reason};
- if(disposition==='not_selected'&&reasons.has(reason)){
-  if(reason==='DUPLICATE'&&!id(relatedCandidateId,'activity-'))invalid();
-  return {...result,reason,...(reason==='DUPLICATE'?{relatedCandidateId}:{})};
- }
- return invalid();
 }
 export function projectCandidateTrace(trace,count,cards){
  if(!Number.isSafeInteger(count)||count<0||!Array.isArray(trace)||trace.length!==count||!Array.isArray(cards))invalid();
- const rows=trace.map(projectRow),known=new Set(),selected=new Set(cards.map(c=>c.id));
+ const rows=trace.map((row,index)=>projectRow(row,index)),known=new Set(),selected=new Set(cards.map(c=>c.id));
  for(const row of rows){
   if(row.candidateId){
    if(known.has(row.candidateId)||selected.has(row.candidateId)!==(row.disposition==='selected_for_review'))invalid();
