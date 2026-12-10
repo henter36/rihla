@@ -32,15 +32,18 @@ const nt=require('../mobile/ui/new-trip-model.cjs');
 const args=process.argv.slice(2);
 const webDir=args.includes('--web')?resolve(args[args.indexOf('--web')+1]??''):null;
 const modelFirst=args.includes('--model-first');
-if(!webDir||!existsSync(join(webDir,'index.html')))throw Error('Pass --web DIR with an Expo web export (see the header).');
-const chrome=process.env.RIHLA_BROWSER||['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'].find(existsSync);
-if(!chrome)throw Error('Chrome/Chromium is required');
+if(!webDir||!existsSync(join(webDir,'index.html')))throw new Error('Pass --web DIR with an Expo web export (see the header).');
+const chrome=process.env.RIHLA_BROWSER||['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'].find(p=>existsSync(p));
+if(!chrome)throw new Error('Chrome/Chromium is required');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let diagnose=async()=>'';
 async function until(fn,label,timeout=30000){
  const end=Date.now()+timeout;
- while(Date.now()<end){if(await fn())return;await sleep(150)}
- throw Error('Acceptance timed out: '+label+'\nScreen: '+(await diagnose().catch(()=>'')));
+ while(Date.now()<end){
+  if(await fn())return;
+  await sleep(150);
+ }
+ throw new Error('Acceptance timed out: '+label+'\nScreen: '+(await diagnose().catch(()=>'')));
 }
 
 // The app's default server is http://127.0.0.1:8788 (App.js); serve the build and proxy the
@@ -48,12 +51,12 @@ async function until(fn,label,timeout=30000){
 const fixture=createFixtureServer({host:'127.0.0.1',...(modelFirst?{generationStrategy:'model_first'}:{})});
 if(modelFirst&&fixture.generationStrategy!=='model_first'){
  fixture.server.close?.();
- throw Error('MODEL_FIRST_FIXTURE_UNAVAILABLE: the device fixture does not report generationStrategy model_first yet.');
+ throw new Error('MODEL_FIRST_FIXTURE_UNAVAILABLE: the device fixture does not report generationStrategy model_first yet.');
 }
 const TYPES={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.ttf':'font/ttf','.ico':'image/x-icon'};
 let apiPort;
 const front=http.createServer(async(req,res)=>{
- const path=decodeURIComponent(new URL(req.url,'http://x').pathname);
+ const path=decodeURIComponent(req.url.split('?')[0]);
  if(req.method==='GET'){
   const file=normalize(join(webDir,path==='/'?'index.html':path));
   if(file.startsWith(webDir)&&existsSync(file)&&statSync(file).isFile()){
@@ -78,18 +81,21 @@ try{
  child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-extensions','--no-first-run','--no-default-browser-check','--no-proxy-server','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--window-size=390,844','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','pipe'],detached:grouped});
  let exited=false;child.on('exit',()=>{exited=true});
  const portFile=join(profile,'DevToolsActivePort');
- await until(()=>{if(exited)throw Error('Browser failed to start');return existsSync(portFile)},'Chrome startup',45000);
+ await until(()=>{
+  if(exited)throw new Error('Browser failed to start');
+  return existsSync(portFile);
+ },'Chrome startup',45000);
  const port=readFileSync(portFile,'utf8').split('\n')[0];
  const target=(await (await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(x=>x.type==='page');
  ws=new WebSocket(target.webSocketDebuggerUrl);await new Promise((ok,ko)=>{ws.addEventListener('open',ok,{once:true});ws.addEventListener('error',ko,{once:true})});
  let seq=0;const pending=new Map(),errors=[],requests=new Map(),bodies=[];
  const cdp=(method,params={})=>new Promise((ok,ko)=>{
-  const id=++seq,timer=setTimeout(()=>{pending.delete(id);ko(Error('CDP timeout: '+method))},20000);
+  const id=++seq,timer=setTimeout(()=>{pending.delete(id);ko(new Error('CDP timeout: '+method))},20000);
   pending.set(id,{ok,ko,timer});ws.send(JSON.stringify({id,method,params}));
  });
  ws.addEventListener('message',event=>{
   const m=JSON.parse(event.data);
-  if(m.id){const p=pending.get(m.id);if(p){pending.delete(m.id);clearTimeout(p.timer);m.error?p.ko(Error(m.error.message)):p.ok(m.result)}}
+  if(m.id){const p=pending.get(m.id);if(p){pending.delete(m.id);clearTimeout(p.timer);m.error?p.ko(new Error(m.error.message)):p.ok(m.result)}}
   if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description??m.params.exceptionDetails.text);
   if(m.method==='Network.requestWillBeSent'&&m.params.request.url.startsWith(base+'/itineraries'))requests.set(m.params.requestId,{method:m.params.request.method,path:m.params.request.url.slice(base.length)});
   if(m.method==='Network.loadingFinished'&&requests.has(m.params.requestId)){
@@ -100,7 +106,7 @@ try{
  await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Network.enable');
  const evaluate=async expression=>{
   const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
-  if(r.exceptionDetails)throw Error('DOM evaluation failed: '+r.exceptionDetails.text);
+  if(r.exceptionDetails)throw new Error('DOM evaluation failed: '+r.exceptionDetails.text);
   return r.result.value;
  };
  const q=JSON.stringify;
@@ -109,7 +115,7 @@ try{
  const exists=(role,name,exact=true)=>evaluate(`!!(${FIND})(${q(role)},${q(name)},${exact})`);
  async function pressAt(expr,label){
   const box=await evaluate(`(()=>{const e=${expr};if(!e)return null;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
-  if(!box)throw Error('Not found: '+label);
+  if(!box)throw new Error('Not found: '+label);
   for(const type of ['mouseMoved','mousePressed','mouseReleased'])await cdp('Input.dispatchMouseEvent',{type,x:box.x,y:box.y,button:'left',clickCount:1});
   await sleep(250);
  }
@@ -194,7 +200,8 @@ try{
  const review=bodies.filter(b=>b.method==='POST'&&b.path===`/itineraries/${requestId}/route-review`).at(-1)?.json;
  assert.ok(review,'route review body captured');
  const legs=JSON.stringify(review).match(/"durationMinutes":\d+/g)?.length??0;
- const shownLegs=(await lines()).filter(l=>/\d+ د · تصل \d\d:\d\d/.test(l)).length;
+ // One line per leg: «<mode> <N> د · تصل HH:MM …» (edit-model). Plain string checks, no regex.
+ const shownLegs=(await lines()).filter(l=>l.includes(' د · تصل ')&&l.includes(' بهامش ')).length;
  assert.ok(legs>0,'the route review estimated legs');
  assert.equal(shownLegs,legs,'one line with duration and arrival per estimated leg');
 

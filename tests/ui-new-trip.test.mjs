@@ -237,9 +237,10 @@ test('draft view: each activity names its source sites and check state, or says 
   const draft = pe.generatedDraft(nt.buildRequest(filled(), ID, NOW), sample, new Date(NOW));
   const items = draft.model.days.flatMap(d => d.items).filter(it => it.kind === 'activity');
   const [a, b, c] = items;
+  const patch = new Map([[a.id, {sourceIds: ['s1', 's2']}], [b.id, {sourceIds: ['s3', 's4']}], [c.id, {sourceIds: [], provenance: 'user_added'}]]);
   const src = (id, activityId, url, status) => ({id, activityId, url, field: 'openingHours', status, authority: 'organizer', retrievedAt: '2026-12-01T10:00:00Z'});
   const model = {...draft.model,
-    days: draft.model.days.map(d => ({...d, items: d.items.map(it => it.id === a.id ? {...it, sourceIds: ['s1', 's2']} : it.id === b.id ? {...it, sourceIds: ['s3', 's4']} : it.id === c.id ? {...it, sourceIds: [], provenance: 'user_added'} : it)})),
+    days: draft.model.days.map(d => ({...d, items: d.items.map(it => ({...it, ...patch.get(it.id)}))})),
     sources: [src('s1', 'x', 'https://www.agenda.example.org/a', 'verified'), src('s2', 'x', 'https://agenda.example.org/b', 'verified'),
       src('s3', 'y', 'https://museum.example.org/', 'verified'), src('s4', 'y', 'https://blog.example.net/', 'candidate')]};
   const v = nt.draftView({...draft, model}, NOW);
