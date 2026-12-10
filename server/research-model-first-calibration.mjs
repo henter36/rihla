@@ -60,9 +60,12 @@ export function replayStructuredCalibration(raw,input,{modelBudgetProfile='legac
  try{parsed=JSON.parse(part.text)}catch{throw invalid()}
  const withSchedule=acceptVisitProposals&&requiredVersion===MODEL_FIRST_SCHEDULE_VERSION&&parsed?.schemaVersion===MODEL_FIRST_SCHEDULE_VERSION;
  const withProposals=withSchedule||(acceptVisitProposals&&parsed?.schemaVersion===2);
- const version=withSchedule?MODEL_FIRST_SCHEDULE_VERSION:withProposals?MODEL_FIRST_VISIT_VERSION:MODEL_FIRST_CALIBRATION_VERSION;
+ let version=MODEL_FIRST_CALIBRATION_VERSION;
+ if(withProposals)version=MODEL_FIRST_VISIT_VERSION;
+ if(withSchedule)version=MODEL_FIRST_SCHEDULE_VERSION;
  if(requiredVersion!==undefined&&requiredVersion!==version)throw invalid();
- if(!matches(parsed,withSchedule?modelFirstScheduleSchema:withProposals?modelFirstVisitSchema:modelFirstCalibrationSchema))throw invalid();
+ const schemas={[MODEL_FIRST_CALIBRATION_VERSION]:modelFirstCalibrationSchema,[MODEL_FIRST_VISIT_VERSION]:modelFirstVisitSchema,[MODEL_FIRST_SCHEDULE_VERSION]:modelFirstScheduleSchema};
+ if(!matches(parsed,schemas[version]))throw invalid();
  const segments=[],activities=parsed.activities.map((card,i)=>{
   const evidenceId='e'+(i+1),annotation=citedQuote(part,card);
   if(annotation)segments.push({id:evidenceId,url:annotation.url,title:annotation.title,excerpt:card.quote,sources:[{url:annotation.url,title:annotation.title}]});

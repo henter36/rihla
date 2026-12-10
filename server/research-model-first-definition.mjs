@@ -23,12 +23,17 @@ export const modelFirstGoal=goal;
 export function structuredDiscoveryDefinition(version){
  if(![MODEL_FIRST_CALIBRATION_VERSION,MODEL_FIRST_VISIT_VERSION,MODEL_FIRST_SCHEDULE_VERSION].includes(version))throw Object.assign(new Error('MODEL_FIRST_VERSION_UNSUPPORTED'),{code:'MODEL_FIRST_VERSION_UNSUPPORTED'});
  const v3=version===MODEL_FIRST_SCHEDULE_VERSION,v2=version===MODEL_FIRST_VISIT_VERSION||v3;
- const instructions=goal+' أعد بطاقات منظمة بالمخطط المحدد، لكل بطاقة رابط مصدر واستشهاد مرتبط بمقتطف quote يدعم الاسم والمكان والتواريخ والساعات. اترك المجهول null أو مصفوفة فارغة، ولا تعتبر التقدير دليلًا.'+(v2?' استخدم schemaVersion='+version+'. لكل زيارة ذاتية مرنة اقترح مدة بالدقائق وسببًا موجزًا حسب اهتمامات المسافر والوقت المتاح، داخل visitProposal مستقل عن quote والأدلة المنشورة. لا تضع التقدير في durationEvidence. عند جولة منظمة أو نشاط حساس أو نهاية جلسة إلزامية مجهولة استخدم requires_verified_duration دون تخمين؛ عند الشك unknown. لا تعتبر التصنيف دليلًا على الإتاحة أو السلامة. اجعل visitProposal=null إذا لم يكن تقدير المدة مناسبًا.':'');
+ const baseInstructions=goal+' أعد بطاقات منظمة بالمخطط المحدد، لكل بطاقة رابط مصدر واستشهاد مرتبط بمقتطف quote يدعم الاسم والمكان والتواريخ والساعات. اترك المجهول null أو مصفوفة فارغة، ولا تعتبر التقدير دليلًا.'+(v2?' استخدم schemaVersion='+version+'. لكل زيارة ذاتية مرنة اقترح مدة بالدقائق وسببًا موجزًا حسب اهتمامات المسافر والوقت المتاح، داخل visitProposal مستقل عن quote والأدلة المنشورة. لا تضع التقدير في durationEvidence. عند جولة منظمة أو نشاط حساس أو نهاية جلسة إلزامية مجهولة استخدم requires_verified_duration دون تخمين؛ عند الشك unknown. لا تعتبر التصنيف دليلًا على الإتاحة أو السلامة. اجعل visitProposal=null إذا لم يكن تقدير المدة مناسبًا.':'');
  const scheduleInstructions=v3?' اقترح توزيع الأنشطة على الأيام وترتيبها في برنامج واحد وفق سياق الرحلة. scheduleProposal يعبّر عن تاريخ الزيارة المحلي YYYY-MM-DD ووقت البدء بالدقائق منذ منتصف الليل، لا عن ساعات العمل المنشورة. استخدم null للبديل غير المختار أو عند عدم كفاية المعلومات. لا تحرّك جلسة ثابتة ولا تدّع أن الاقتراح يثبت المسار أو الإتاحة.':'';
- const format={type:'json_schema',name:v3?'rihla_model_first_schedule_v3':v2?'rihla_model_first_visit_v2':'rihla_model_first_calibration',strict:true,schema:structuredClone(v3?modelFirstScheduleSchema:v2?modelFirstVisitSchema:modelFirstCalibrationSchema)};
- const completeInstructions=instructions+scheduleInstructions;
- const fingerprint=createHash('sha256').update(JSON.stringify({version,instructions:completeInstructions,format})).digest('hex');
- return {version,instructions:completeInstructions,format,fingerprint};
+ const schemas={
+  [MODEL_FIRST_CALIBRATION_VERSION]:{name:'rihla_model_first_calibration',schema:modelFirstCalibrationSchema},
+  [MODEL_FIRST_VISIT_VERSION]:{name:'rihla_model_first_visit_v2',schema:modelFirstVisitSchema},
+  [MODEL_FIRST_SCHEDULE_VERSION]:{name:'rihla_model_first_schedule_v3',schema:modelFirstScheduleSchema}
+ };
+ const format={type:'json_schema',name:schemas[version].name,strict:true,schema:structuredClone(schemas[version].schema)};
+ const instructions=baseInstructions+scheduleInstructions;
+ const fingerprint=createHash('sha256').update(JSON.stringify({version,instructions,format})).digest('hex');
+ return {version,instructions,format,fingerprint};
 }
 
 export function structuredDiscoveryIdentity(version){
