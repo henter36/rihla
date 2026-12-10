@@ -5,6 +5,7 @@ import {mkdtempSync,rmSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {openUsageLedger} from '../server/provider-usage.mjs';
 
 const script=fileURLToPath(new URL('../scripts/research-v3-pilot.mjs',import.meta.url));
 const date=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
@@ -51,4 +52,22 @@ test('V3 live preflight requires priced budget configuration before opening stor
  const bound=run(['--approved-live','case-b',date],{...env,RIHLA_OPENAI_RATES_JSON:rates,RIHLA_PILOT_USD_CAP:'4'});
  assert.equal(bound.status,1);assert.match(bound.stderr,/PILOT_INPUT_BOUND_REQUIRED/);
  assert.equal(existsSync(join(cwd,'usage.sqlite')),false);
+});
+
+test('V3 live launcher refuses a priced request before provider ledger reservation',t=>{
+ const {run,cwd}=setup(t);
+ const rates=JSON.stringify({'synthetic-test-model':{inputUsdPerMillion:2,cachedUsdPerMillion:1,outputUsdPerMillion:8,searchUsdPerCall:0.01}});
+ const env={OPENAI_API_KEY:'synthetic-never-send',OPENAI_MODEL:'synthetic-test-model',RIHLA_OPENAI_DAILY_LIMIT:'4',RIHLA_OPENAI_RATES_JSON:rates,RIHLA_PILOT_USD_CAP:'0.000001',RIHLA_PILOT_INPUT_TOKEN_BOUND:'1000000'};
+ const result=run(['--approved-live','case-c',date],env);
+ assert.equal(result.status,1,result.stderr);
+ const report=JSON.parse(result.stdout);
+ assert.equal(report.status,'failed');
+ assert.equal(report.code,'PILOT_USD_CAP_REACHED');
+ assert.deepEqual(report.usage,[]);
+ assert.equal(report.financialBudget.attempts,0);
+ const ledger=openUsageLedger(join(cwd,'usage.sqlite'));
+ try{
+  const row=ledger.status(env).providers.find(p=>p.provider==='openai');
+  assert.equal(row.attempts,0);
+ }finally{ledger.close()}
 });
