@@ -1,6 +1,6 @@
 // «خطة العودة» — #383. Read-only estimate from the last stay to the departure airport (or home);
 // nothing is saved, moved or booked. Missing departure facts are asked for, never guessed.
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useReducer,useRef,useState} from 'react';
 import {ScrollView,TextInput,View} from 'react-native';
 import {Banner,Button,Card,Txt} from '../components';
 import {TimePicker} from '../Pickers';
@@ -59,10 +59,30 @@ function AirportPick({code,city,candidates,search,busy,onConfirm}){
  </Card>;
 }
 
-function Ready({view,busy,onAdjust}){
+// #481: a place the traveler names when the lodging or the destination cannot be resolved.
+function PlacePick({title,locality,search,busy,onPick}){
+ const [open,setOpen]=useState(false);
+ if(!open)return <Button variant="outline" title={title} disabled={busy} onPress={()=>setOpen(true)}/>;
+ return <Card style={s.gap}>
+  <Txt weight="semibold">{title}</Txt>
+  <StopSearch label="" locality={locality} search={search} onPick={selection=>{setOpen(false);onPick(selection.placeId)}}/>
+  <Button variant="quiet" title="إلغاء" disabled={busy} onPress={()=>setOpen(false)}/>
+ </Card>;
+}
+
+// #481: the engine's modes (none assumed); a mode that failed is marked, not hidden.
+function ModePick({options,busy,onPick}){
+ return <Card style={s.gap}>
+  <Txt weight="semibold">وسيلة الانتقال</Txt>
+  <Radio label="وسيلة الانتقال" options={options.map(o=>({value:o.value,label:o.failed?`${o.label} (تعذّرت)`:o.label}))} value={options.find(o=>o.current)?.value??null} onChange={v=>{if(!busy)onPick(v)}}/>
+ </Card>;
+}
+
+function Ready({view,busy,stale,onAdjust}){
  return <>
   <Card style={s.gap}>
-   <Txt weight="bold" accessibilityLiveRegion="polite">{view.text}</Txt>
+   {stale&&<Txt style={s.caption}>تقدير سابق؛ نعيد الحساب الآن.</Txt>}
+   <Txt weight="bold" accessibilityLiveRegion="polite" style={stale?s.muted:null}>{view.text}</Txt>
    {view.origin&&<Txt style={s.muted}>من: {view.origin}</Txt>}
    {view.destination&&<Txt style={s.muted}>إلى: {view.destination}</Txt>}
    {view.flight&&<Txt style={s.muted}>{view.flight.text}{view.flight.reported?' (من بيانات تذكرتك)':''}</Txt>}
@@ -79,14 +99,31 @@ function Ready({view,busy,onAdjust}){
  </>;
 }
 
-export default function ReturnPlanFlow({model,dayId,api,onCancel}){
+export default function ReturnPlanFlow({model,dayId,locality='',api,onCancel}){
  const fixture=useFixture();
  const day=model.days.find(d=>d.id===dayId);
- const [choice,setChoice]=useState({}),[preview,setPreview]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const run=next=>{
-  setChoice(next);setBusy(true);setError('');
-  api.preview(rp.request(model,next)).then(setPreview).catch(e=>setError(rp.errorText(e))).finally(()=>setBusy(false));
+ const [choice,setChoice]=useState({}),[busy,setBusy]=useState(false),[typing,setTyping]=useState(false);
+ const [state,dispatch]=useReducer(rp.previewState,{seq:0,preview:null,stale:false,error:''});
+ const seq=useRef(0),last=useRef(null);
+ // #481: an unchanged request (the body itself, revision included) is not sent again, except
+ // «حاول مرة أخرى»; a late reply is ignored; a changed program drops the old estimate and asks again.
+ const run=(next,force=false,drop=false)=>{
+  if(!next)return;
+  const body=rp.request(model,next);
+  if(!force&&last.current&&rp.sameRequest(body,last.current)&&state.preview&&!state.error)return;
+  const id=++seq.current;
+  last.current=body;setChoice(next);setBusy(true);setTyping(false);dispatch({type:'start',seq:id,drop});
+  api.preview(body)
+   .then(preview=>dispatch({type:'done',seq:id,preview}))
+   .catch(e=>dispatch({type:'fail',seq:id,error:rp.errorText(e)}))
+   .finally(()=>{if(id===seq.current)setBusy(false)});
  };
+ const revision=useRef(model.revision),again=useRef(null);
+ again.current=()=>run(choice,true,true);
+ useEffect(()=>{
+  if(revision.current!==model.revision){revision.current=model.revision;again.current()}
+ },[model.revision]);
+ const {preview,error,stale}=state;
  const begin=useRef(null);
  begin.current=()=>run({});
  useEffect(()=>begin.current(),[]);
@@ -94,6 +131,7 @@ export default function ReturnPlanFlow({model,dayId,api,onCancel}){
  const review=preview?rp.departureReview(preview):null,code=preview?rp.airportCode(preview):null;
  // A departure after midnight falls on the day after the trip's last day.
  const days=[...model.days.slice(-2).map(d=>d.date),nextDate(model.days.at(-1)?.date)].filter(Boolean).map(d=>({value:d,label:rp.dayLabel(d)}));
+ const can=rp.controls({choice,preview,review,code,typing});
  const adjust=(kind,delta)=>{const next=rp.adjust(choice,preview,kind,delta);if(next)run(next)};
  return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
   <FlowHeader subtitle="اقتراح لوقت الخروج من آخر إقامة. لا نحفظ شيئًا ولا نغيّر برنامجك ولا نحجز." onCancel={onCancel}>
@@ -108,15 +146,20 @@ export default function ReturnPlanFlow({model,dayId,api,onCancel}){
   </Card>}
   {review&&<TicketReview review={review} busy={busy} onUse={()=>run(rp.useTicket(choice,review))}/>}
   {view?.ask==='destination'&&code&&<AirportPick code={code} city={rp.airportCity(preview)} candidates={rp.airportCandidates(preview)} search={api.search} busy={busy} onConfirm={placeId=>{const next=rp.airportChoice(choice,preview,placeId);if(next)run(next)}}/>}
-  {view?.ask==='departure'&&<Departure days={days} zone={preview.zone} busy={busy} onSubmit={manualDeparture=>run({...choice,manualDeparture})}/>}
+  {(view?.ask==='departure'||typing)&&<Departure days={days} zone={preview?.zone} busy={busy} onSubmit={manualDeparture=>run(rp.flightChoice(choice,manualDeparture))}/>}
   {view?.ask==='flight'&&view.choices.map(k=><Button key={k.key} variant="outline" title={k.text} disabled={busy} onPress={()=>run({...choice,bookingItemId:k.bookingItemId,segmentId:k.segmentId})}/>)}
   {view?.ask==='origin'&&<Card style={s.gap}>
    <Button variant="outline" title="من آخر إقامة" disabled={busy} onPress={()=>run({...choice,origin:{kind:'last_lodging'}})}/>
    <LocationCapture purpose="active" fixture={fixture} Button={Button} disabled={busy} onInvalidate={()=>{}} onCapture={fix=>run({...choice,origin:{kind:'current_location',locationConsent:true,latitude:fix.point.latitude,longitude:fix.point.longitude}})}/>
+   <PlacePick title="اختر مكان الانطلاق" locality={locality} search={api.search} busy={busy} onPick={placeId=>run(rp.originChoice(choice,placeId))}/>
   </Card>}
-  {(view?.ask==='destination'||view?.ask==='departure')&&<Button variant="quiet" title="لا رحلة طيران: أعود إلى مدينتي" disabled={busy} onPress={()=>run(rp.groundChoice(choice))}/>}
-  {view?.state==='route_unavailable'&&<Button variant="outline" title="حاول مرة أخرى" disabled={busy} onPress={()=>run(choice)}/>}
-  {view?.state==='ready_estimate'&&<Ready view={view} busy={busy} onAdjust={adjust}/>}
+  {view?.state==='ready_estimate'&&<Ready view={view} busy={busy} stale={stale} onAdjust={adjust}/>}
+  {can.retry&&<Button variant="outline" title="حاول مرة أخرى" disabled={busy} onPress={()=>run(choice,true)}/>}
+  {can.modes&&<ModePick options={rp.modeOptions(choice,preview)} busy={busy} onPick={mode=>run(rp.modeChoice(choice,mode))}/>}
+  {can.changeOrigin&&<PlacePick title="غيّر مكان الانطلاق" locality={locality} search={api.search} busy={busy} onPick={placeId=>run(rp.originChoice(choice,placeId))}/>}
+  {can.groundDestination&&<PlacePick title={view?.ask==='destination'?'اختر وجهتك':'غيّر وجهتك'} locality={locality} search={api.search} busy={busy} onPick={placeId=>run(rp.groundDestination(choice,placeId))}/>}
+  {can.toGround&&<Button variant="quiet" title="لا رحلة طيران: أعود إلى مدينتي" disabled={busy} onPress={()=>run(rp.groundChoice(choice))}/>}
+  {can.typeFlight&&<Button variant="quiet" title="عندي رحلة طيران: أدخل موعدها" disabled={busy} onPress={()=>setTyping(true)}/>}
   {view&&<Txt style={s.caption}>{view.disclaimer}</Txt>}
   <Button variant="quiet" title="إغلاق" onPress={onCancel}/>
  </ScrollView>;

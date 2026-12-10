@@ -34,6 +34,12 @@ function applyAirport(out, body) {
   airport.minutes = minutes;
   moveBy(out, delta, true);
 }
+// #481: the preview follows what the traveler chose — the start they named and the mode they picked.
+function applyChoice(out, body) {
+  if (body.origin?.kind === 'selected_place') out.origin = {label: 'المكان الذي اخترته', source: 'selected_place', placeId: body.origin.placeId};
+  if (body.mode && Array.isArray(out.options)) out.options = out.options.map(o => ({...o, mode: body.mode}));
+  return out;
+}
 function estimate(body) {
   const out = clone(READY);
   if (body.manualDeparture) {
@@ -46,7 +52,7 @@ function estimate(body) {
   }
   applyRoute(out, body);
   applyAirport(out, body);
-  return out;
+  return applyChoice(out, body);
 }
 
 // The synthetic stored ticket's departure, as the server would prepare it for review (#473/#477).
@@ -69,7 +75,7 @@ function createReturnPlanPreview(getModel) {
     if (!Number.isInteger(body?.baseRevision)) throw fail(400, 'بيانات غير صالحة');
     if (body.baseRevision !== model.revision) throw fail(409, 'تغيرت مراجعة الرحلة');
     let out = {...clone(NEEDS), departureReview: clone(REVIEW), airportCandidates: []};
-    if (body.returnKind === 'ground' || body.destination?.kind === 'home_base') out = clone(GROUND);
+    if (body.returnKind === 'ground' || body.destination?.kind === 'home_base') out = applyChoice(clone(GROUND), body);
     else if (body.destination?.kind === 'selected_airport' && body.destination.confirm === true) out = withAirport(body);
     else if (body.manualDeparture && body.bookingItemId) out = needsAirport(body);
     else if (body.manualDeparture || body.bookingItemId) out = estimate(body);
