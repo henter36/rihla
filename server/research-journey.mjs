@@ -69,6 +69,7 @@ export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progre
  const state=restoreProjectedJourneyState(input,hosts,progress,results,sourceBudget,modelBudgetProfile,researchStrategy);
  if(providerStageCount(state)>modelJourneyBudget(modelBudgetProfile).providerRequests){throw fail('STAGE_REQUIRES_REVIEW')}
  if(modelFirstModel!==undefined)state.modelFirstModel=modelFirstModel;
+ if(consultedSourceFallback)state.consultedSourceFallback=true;
  if(modelFirstDefinition!==undefined){
   state.modelFirstDefinition=assertStructuredDiscoveryIdentity(modelFirstDefinition);
   const discovery=state.stages['provider:discovery'];
@@ -78,7 +79,6 @@ export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progre
   }
  }
  if(modelAvailability!==undefined)state.modelAvailability=modelAvailability;
- if(consultedSourceFallback)state.consultedSourceFallback=true;
  if(sourceRegistry!=null)state.sourceRegistry=validateSourceRegistry(sourceRegistry,input.destination);
  policyBoundJourneys.add(state);
  return state;
