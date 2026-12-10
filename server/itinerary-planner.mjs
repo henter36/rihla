@@ -96,7 +96,7 @@ export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfi
   }
   d.activities.push({...a,fixed:true});d.activities.sort((a,b)=>a.start-b.start);usedNames.add(identity(c.name,c.place));
  }
- const allocation=scheduleFlexibleCards(cards,slots,{gapMinutes:gap,policy,identityKey:identity,usedIdentities:usedNames,geographicHints:geographicPoints(records),modelScheduleHints,fallbackReason:()=> 'NO_SLOT_WITH_TRANSFER_AND_REST_RESERVE'});
+ const allocation=scheduleFlexibleCards(cards,slots,{gapMinutes:gap,policy,identityKey:identity,usedIdentities:usedNames,geographicHints:geographicPoints(records),modelScheduleHints,measureModelTiming:modelScheduleHints!==undefined,fallbackReason:()=> 'NO_SLOT_WITH_TRANSFER_AND_REST_RESERVE'});
  withheld.push(...allocation.withheld.map(w=>({activityId:w.id,reason:w.reason})));
  const trip={id,revision:1,days,routes:[],destination:input.discoveryInput.destination.trim(),...input.metadata};
  // The traveler explicitly supplied the overnight base; do not ask twice.
@@ -108,7 +108,7 @@ export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfi
   const name=place.slice(0,200).replace(/[\uD800-\uDBFF]$/u,'').trim();
   trip.lodgingPlan={status:'user_planned',stays:[{id:'initial-base',name,place,checkInDate:days[0].date,checkOutDate:days.at(-1).date,checkInMinute:null,checkOutMinute:null}]};
  }
- return {...summarizeItinerary(trip,records,prefs,withheld),allocationStrategy:allocation.strategy};
+ return {...summarizeItinerary(trip,records,prefs,withheld),allocationStrategy:allocation.strategy,...(allocation.timingComparison?{initialModelTimingAudit:allocation.timingComparison}:{})};
 }
 export function summarizeItinerary(trip,records,prefs,withheld=[]){
  const days=trip.days,reserve=GENERATION_LIMITS.transferReserveMinutes,rest=Math.max(GENERATION_LIMITS.restMinutes,prefs?.minGapMinutes??0),model=projectGenerationTrip(trip,records);
