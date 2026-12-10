@@ -22,7 +22,7 @@ function fixture(){
  const calls=[];
  const services={validate:x=>x,discover:async()=>{throw new Error('unexpected legacy provider')},discoverStructured:async()=>{calls.push('structured');return response()},extract:researchActivities,
   enrich:async(b,r)=>({cards:r.cards,supplementalCandidates:[],errors:[]}),
-  inspect:async()=>({status:'direct_source_inspection',pages:[],skipped:[],sourceRequests:0}),
+  inspect:async()=>({status:'direct_source_inspection',providerRequests:0,canApprove:false,pages:[],skipped:[],sourceRequests:0,summary:{},note:''}),
   reconcile:(s)=>({activities:s.result.cards,discovery:{required:false}}),
   supplement:async()=>{throw new Error('unexpected supplement')}};
  return {services,calls,env:{},fetcher:async()=>{throw new Error('unexpected network')}};
