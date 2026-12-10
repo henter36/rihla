@@ -1,6 +1,6 @@
 // Internal M2 fixture boundary, not a public operation or live model client.
 // The existing private-edit engine is the only authority for feasibility.
-const fail=(code,status=400)=>Object.assign(Error(code),{code,status});
+const fail=(code,status=400)=>Object.assign(new Error(code),{code,status});
 const exact=(o,keys)=>o!==null&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
 const locked=a=>Boolean(a.fixed||a.completed||a.bookingKey);
 export function modelEditContext(trip,records,preferences,raw){
@@ -14,7 +14,7 @@ function activityContext(a,evidence){
  const time={start:a.start,duration:a.duration};
  if(locked(a))return {...time,protected:true};
  const c=evidence.get(a.id);
- const matches=c?.name===a.title&&c?.place===a.place&&c.status==='tentative_review_window'&&!c.issues?.length&&!c.sourceReview?.identityReviewRequired&&!c.sourceReview?.conflicts?.length;
+ const matches=c!=null&&c.name===a.title&&c.place===a.place&&c.status==='tentative_review_window'&&!c.issues?.length&&!c.sourceReview?.identityReviewRequired&&!c.sourceReview?.conflicts?.length;
  const windows=matches?Object.fromEntries(Object.entries(c.planningWindows??{}).filter(([date])=>c.sourceReview?.eligibleDates?.includes(date)&&!c.sourceReview?.excludedDates?.includes(date)).map(([date,w])=>[date,{start:w.start,end:w.end}])):{};
  return {...time,id:a.id,title:a.title,protected:false,windows};
 }
