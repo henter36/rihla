@@ -213,13 +213,14 @@ function errorText(e) {
 const COMPUTED = new Set(['ready_estimate', 'schedule_conflict', 'route_unavailable']);
 function controls({choice = {}, preview = null, review = null, code = null, typing = false} = {}) {
   const state = preview?.status ?? null, ask = ASK[state] ?? null, computed = COMPUTED.has(state);
-  const ground = choice.returnKind === 'ground' || (computed && !preview.flight);
+  const flight = preview?.flight ?? null;
+  const ground = choice.returnKind === 'ground' || (computed && flight === null);
   return {
     modes: computed,
     retry: state === 'route_unavailable',
     changeOrigin: computed,
     groundDestination: computed ? ground : ask === 'destination' && !code && choice.returnKind === 'ground',
-    toGround: choice.returnKind !== 'ground' && (ask === 'destination' || ask === 'departure' || (state === 'schedule_conflict' && preview.flight != null)),
+    toGround: choice.returnKind !== 'ground' && (ask === 'destination' || ask === 'departure' || (state === 'schedule_conflict' && flight !== null)),
     typeFlight: !review && !typing && ask !== 'departure' && (ground || (ask === 'destination' && !code)),
   };
 }
