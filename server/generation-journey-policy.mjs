@@ -20,6 +20,9 @@ export function validateModelFirstIdentity(strategy,model){
  if(strategy!=='model_first'||typeof model!=='string'||!model.trim()||model.trim()!==model)throw fail();
  return model;
 }
+function validateConsultedPolicy(enabled,definition){
+ if(typeof enabled!=='boolean'||enabled&&definition?.version!==MODEL_FIRST_SCHEDULE_VERSION)throw fail();
+}
 export function journeyPolicyFingerprint({input,hosts,sourceRegistry,sourceBudget=DEFAULT_SOURCE_REQUESTS,modelBudgetProfile='legacy',researchStrategy='legacy',modelFirstModel,modelFirstDefinition,modelAvailability,consultedSourceFallback=false}={}){
  if(typeof input?.destination!=='string'||!input.destination.trim()||!Array.isArray(hosts)||!hosts.length||hosts.length>30||hosts.some(h=>typeof h!=='string'||!/^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(h)))throw fail();
  const allowed=[...new Set(hosts.map(h=>h.toLowerCase()))].sort(compareHosts);
@@ -29,7 +32,7 @@ export function journeyPolicyFingerprint({input,hosts,sourceRegistry,sourceBudge
  if(modelFirstDefinition!==undefined&&strategy!=='model_first')throw fail();
  const definition=modelFirstDefinition===undefined?undefined:assertStructuredDiscoveryIdentity(modelFirstDefinition);
  if(modelAvailability!==undefined&&definition?.version!==MODEL_FIRST_SCHEDULE_VERSION)throw fail();
- if(typeof consultedSourceFallback!=='boolean'||consultedSourceFallback&&definition?.version!==MODEL_FIRST_SCHEDULE_VERSION)throw fail();
+ validateConsultedPolicy(consultedSourceFallback,definition);
  // Keep the original fingerprint for the default profile and bind every expansion.
  return createHash('sha256').update(JSON.stringify({version:1,destination:input.destination,hosts:allowed,registry,...(budget===DEFAULT_SOURCE_REQUESTS?{}:{sourceBudget:budget}),...(profile==='legacy'?{}:{modelBudgetProfile:profile}),...(strategy==='legacy'?{}:{researchStrategy:strategy}),...(model===undefined?{}:{modelFirstModel:model}),...(definition===undefined?{}:{modelFirstDefinition:definition}),...(modelAvailability===undefined?{}:{modelAvailability}),...(consultedSourceFallback?{consultedSourceFallback:true}:{})})).digest('hex');
 }
