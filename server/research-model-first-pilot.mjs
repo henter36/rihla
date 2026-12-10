@@ -5,7 +5,7 @@ import {MODEL_FIRST_SCHEDULE_VERSION,structuredDiscoveryIdentity} from './resear
 
 export function createMeteredV3Discovery({ledger,fetcher}={}){
  if(typeof ledger?.reserve!=='function'||typeof ledger?.finish!=='function'||typeof fetcher!=='function'){
-  throw new Error('V3_PILOT_METERED_TRANSPORT_REQUIRED');
+  throw new TypeError('V3_PILOT_METERED_TRANSPORT_REQUIRED');
  }
  const definition=structuredDiscoveryIdentity(MODEL_FIRST_SCHEDULE_VERSION);
  // The explicit ledger is mandatory: an injected fetcher alone bypasses
