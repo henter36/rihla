@@ -61,12 +61,27 @@ function citedCard(x,e,calendar,input,number){
  const fixed=calendar.type==='fixed'&&x.kind==='event'&&calendar.date&&calendar.openingStart&&calendar.openingEnd;
  return {id:'activity-'+number,name:clean(x.name),place:clean(x.place),description:clean(x.description),kind:x.kind,date:calendar.date,start:fixed?calendar.openingStart:null,end:fixed?calendar.openingEnd:null,durationMinutes:fixed?calendar.visitMinutes:null,calendar,priceText:str(x.priceText,200)&&contains(x.quote,x.priceText)?clean(x.priceText):null,bookingUrl:safeURL(x.bookingUrl)&&contains(x.quote,x.bookingUrl)?x.bookingUrl:null,source:{url:e.url,title:e.title,excerpt:clean(x.quote)},sources:e.sources??[{url:e.url,title:e.title}],status:'cited_candidate',verification:'independent_source_check_pending',mapSearchUrl:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.place+' '+input.destination)};
 }
+function candidateTracer(enabled){
+ if(!enabled)return null;
+ const trace=new Map();
+ return {
+  reject(index,reason,relatedCandidateId){
+   trace.set(index,{index,disposition:'not_selected',reason,...(relatedCandidateId?{relatedCandidateId}:{})});
+  },
+  select(index,card,evidenceId){trace.set(index,{index,disposition:'selected_for_review',candidateId:card.id,evidenceId});},
+  defer(index){trace.set(index,{...trace.get(index),disposition:'deferred',reason:'CANDIDATE_NOT_SELECTED_FOR_REVIEW'});},
+  finish(count){
+   for(let i=30;i<count;i++)trace.set(i,{index:i,disposition:'not_processed',reason:'EXTRACTION_CANDIDATE_LIMIT'});
+   return [...trace.values()].sort((a,b)=>a.index-b.index);
+  }
+ };
+}
 export function normalizeActivities(raw,segments,input,{modelBudgetProfile='legacy',allowEmpty=false,traceCandidates=false}={}){
  if(!obj(raw)||!Array.isArray(raw.activities))throw new ProviderError('INVALID_EXTRACTION','استجابة استخراج غير صالحة');
- const cards=[],seen=new Map(),rejections=[],indices=new Map(),trace=new Map();
+ const cards=[],seen=new Map(),rejections=[],indices=new Map(),trace=candidateTracer(traceCandidates);
  const reject=(i,reason,relatedCandidateId)=>{
   rejections.push({index:i,reason});
-  if(traceCandidates)trace.set(i,{index:i,disposition:'not_selected',reason,...(relatedCandidateId?{relatedCandidateId}:{})});
+  trace?.reject(i,reason,relatedCandidateId);
  };
  for(const [i,x] of raw.activities.slice(0,30).entries()){
   const e=segments.find(s=>s.id===x?.evidenceId),error=candidateFieldError(x,e);
@@ -78,19 +93,17 @@ export function normalizeActivities(raw,segments,input,{modelBudgetProfile='lega
   const card=citedCard(x,e,calendar,input,cards.length+1);
   cards.push(card);seen.set(key,card.id);
   indices.set(card.id,i);
-  if(traceCandidates)trace.set(i,{index:i,disposition:'selected_for_review',candidateId:card.id,evidenceId:e.id});
+  trace?.select(i,card,e.id);
  }
  const selected=prioritizeResearchCandidates(cards,discoveryCandidateLimit(modelBudgetProfile,allowEmpty),input.activityPreferences);
  const selectedIds=new Set(selected.map(c=>c.id));
  for(const c of cards.filter(c=>!selectedIds.has(c.id))){
-  const i=indices.get(c.id),prior=trace.get(i);
-  reject(i,'CANDIDATE_NOT_SELECTED_FOR_REVIEW');
-  if(traceCandidates)trace.set(i,{...prior,disposition:'deferred',reason:'CANDIDATE_NOT_SELECTED_FOR_REVIEW'});
+  const i=indices.get(c.id);
+  rejections.push({index:i,reason:'CANDIDATE_NOT_SELECTED_FOR_REVIEW'});
+  trace?.defer(i);
  }
- // Expose the existing processing ceiling, without classifying unprocessed
- // candidates as invalid or silently changing the legacy return shape.
- if(traceCandidates)for(let i=30;i<raw.activities.length;i++)trace.set(i,{index:i,disposition:'not_processed',reason:'EXTRACTION_CANDIDATE_LIMIT'});
- return {cards:selected,rejected:rejections.length,rejections,...(traceCandidates?{candidateTrace:[...trace.values()].sort((a,b)=>a.index-b.index)}:{})};
+ // Report the existing processing ceiling without changing legacy behavior.
+ return {cards:selected,rejected:rejections.length,rejections,...(trace?{candidateTrace:trace.finish(raw.activities.length)}:{})};
 }
 
 export function planningInput(p){
