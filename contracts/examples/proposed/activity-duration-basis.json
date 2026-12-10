@@ -1,0 +1,162 @@
+{
+  "status": "proposed",
+  "cases": {
+    "modelEstimate": {
+      "storedActivity": {
+        "id": "activity-1",
+        "title": "زيارة متحف — مثال اصطناعي",
+        "place": "متحف الاختبار",
+        "start": 600,
+        "duration": 60,
+        "durationBasis": "model_estimate"
+      },
+      "modelItem": {
+        "id": "activity-1",
+        "kind": "activity",
+        "activityId": "activity-1",
+        "title": "زيارة متحف — مثال اصطناعي",
+        "place": "متحف الاختبار",
+        "start": 600,
+        "duration": 60,
+        "durationBasis": "model_estimate",
+        "earliest": 540,
+        "latest": 1020,
+        "protected": false,
+        "completed": false,
+        "fixed": false,
+        "bookingId": null,
+        "serviceId": null,
+        "sourceIds": [],
+        "status": "tentative_research_visit",
+        "provenance": null,
+        "availabilityConfirmed": false,
+        "sourceRefs": [],
+        "verifiedAt": null,
+        "bookingState": "unknown"
+      }
+    },
+    "travelerChangedDuration": {
+      "storedActivity": {
+        "id": "activity-1",
+        "title": "زيارة متحف — مثال اصطناعي",
+        "place": "متحف الاختبار",
+        "start": 600,
+        "duration": 75,
+        "durationBasis": "traveler"
+      },
+      "modelItem": {
+        "id": "activity-1",
+        "kind": "activity",
+        "activityId": "activity-1",
+        "title": "زيارة متحف — مثال اصطناعي",
+        "place": "متحف الاختبار",
+        "start": 600,
+        "duration": 75,
+        "durationBasis": "traveler",
+        "earliest": 540,
+        "latest": 1020,
+        "protected": false,
+        "completed": false,
+        "fixed": false,
+        "bookingId": null,
+        "serviceId": null,
+        "sourceIds": [],
+        "status": "tentative_research_visit",
+        "provenance": null,
+        "availabilityConfirmed": false,
+        "sourceRefs": [],
+        "verifiedAt": null,
+        "bookingState": "unknown"
+      }
+    },
+    "startOnlyChanged": {
+      "storedActivity": {
+        "id": "activity-1",
+        "title": "زيارة متحف — مثال اصطناعي",
+        "place": "متحف الاختبار",
+        "start": 660,
+        "duration": 60,
+        "durationBasis": "model_estimate"
+      },
+      "modelItem": {
+        "id": "activity-1",
+        "kind": "activity",
+        "activityId": "activity-1",
+        "title": "زيارة متحف — مثال اصطناعي",
+        "place": "متحف الاختبار",
+        "start": 660,
+        "duration": 60,
+        "durationBasis": "model_estimate",
+        "earliest": 540,
+        "latest": 1020,
+        "protected": false,
+        "completed": false,
+        "fixed": false,
+        "bookingId": null,
+        "serviceId": null,
+        "sourceIds": [],
+        "status": "tentative_research_visit",
+        "provenance": null,
+        "availabilityConfirmed": false,
+        "sourceRefs": [],
+        "verifiedAt": null,
+        "bookingState": "unknown"
+      }
+    },
+    "legacy": {
+      "modelItem": {
+        "id": "activity-1",
+        "kind": "activity",
+        "activityId": "activity-1",
+        "title": "زيارة متحف — مثال اصطناعي",
+        "place": "متحف الاختبار",
+        "start": 600,
+        "duration": 60,
+        "earliest": 540,
+        "latest": 1020,
+        "protected": false,
+        "completed": false,
+        "fixed": false,
+        "bookingId": null,
+        "serviceId": null,
+        "sourceIds": [],
+        "status": "tentative_research_visit",
+        "provenance": null,
+        "availabilityConfirmed": false,
+        "sourceRefs": [],
+        "verifiedAt": null,
+        "bookingState": "unknown"
+      }
+    },
+    "published": {
+      "modelItem": {
+        "id": "activity-1",
+        "kind": "activity",
+        "activityId": "activity-1",
+        "title": "زيارة متحف — مثال اصطناعي",
+        "place": "متحف الاختبار",
+        "start": 600,
+        "duration": 90,
+        "durationBasis": "published",
+        "earliest": 540,
+        "latest": 1020,
+        "protected": false,
+        "completed": false,
+        "fixed": false,
+        "bookingId": null,
+        "serviceId": null,
+        "sourceIds": [
+          "synthetic-duration-source"
+        ],
+        "status": "tentative_research_visit",
+        "provenance": null,
+        "availabilityConfirmed": false,
+        "sourceRefs": [
+          "synthetic-duration-source"
+        ],
+        "verifiedAt": null,
+        "bookingState": "unknown"
+      }
+    }
+  }
+}
