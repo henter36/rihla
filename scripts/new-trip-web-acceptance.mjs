@@ -5,7 +5,8 @@
 //   2. each activity names its source (or says it has none),
 //   3. transfer durations are shown for every leg the route review estimated,
 //   4. leaving the screen (another tab) and coming back reopens the same draft without a new
-//      search; after a full reload the draft is still stored on the server unchanged. The web
+//      search; saving approves once and keeps the reviewed order and times; after a full reload
+//      the saved trip is listed again and unchanged on the server. The web
 //      build keeps nothing on the device by design, so reopening after closing the page is a
 //      phone check (file storage), not a web one.
 // Usage: the project does not depend on react-dom/react-native-web, so build the web export from a
@@ -38,11 +39,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let diagnose=async()=>'';
 async function until(fn,label,timeout=30000){
  const end=Date.now()+timeout;
- while(Date.now()<end){
+ const tick=async()=>{
   if(await fn())return;
+  if(Date.now()>=end)throw new Error('Acceptance timed out: '+label+'\nScreen: '+(await diagnose().catch(()=>'')));
   await sleep(150);
- }
- throw new Error('Acceptance timed out: '+label+'\nScreen: '+(await diagnose().catch(()=>'')));
+  return tick();
+ };
+ return tick();
 }
 
 // The app's default server is http://127.0.0.1:8788 (App.js); serve the build and proxy the
@@ -115,7 +118,10 @@ try{
  async function pressAt(expr,label){
   const box=await evaluate(`(()=>{const e=${expr};if(!e)return null;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
   if(!box)throw new Error('Not found: '+label);
-  for(const type of ['mouseMoved','mousePressed','mouseReleased'])await cdp('Input.dispatchMouseEvent',{type,x:box.x,y:box.y,button:'left',clickCount:1});
+  const mouse=type=>cdp('Input.dispatchMouseEvent',{type,x:box.x,y:box.y,button:'left',clickCount:1});
+  await mouse('mouseMoved');
+  await mouse('mousePressed');
+  await mouse('mouseReleased');
   await sleep(250);
  }
  const press=(role,name,exact=true)=>pressAt(`(${FIND})(${q(role)},${q(name)},${exact})`,role+' '+name);
@@ -188,15 +194,23 @@ try{
 
  // 3. Places and transfers: every estimated leg shows its duration and arrival.
  await press('button','جهّز الأماكن والانتقالات');
- for(let round=0;round<20;round++){
-  if(await exists('button','احفظ الرحلة'))break;
-  if(await exists('button','لكل محطات',false)){await press('button','لكل محطات',false);continue}
-  if(await exists('button','(اصطناعي)',false)){await press('button','(اصطناعي)',false);continue}
-  for(const name of ['راجع الانتقالات والأماكن','راجع الانتقالات','تابع'])if(await exists('button',name)){await press('button',name);break}
-  await sleep(500);
- }
+ // Confirm each proposed place until the review is reached (synthetic places carry «(اصطناعي)»).
+ const confirmPlaces=async round=>{
+  if(round>=20||await exists('button','احفظ الرحلة'))return;
+  if(await exists('button','لكل محطات',false))await press('button','لكل محطات',false);
+  else if(await exists('button','(اصطناعي)',false))await press('button','(اصطناعي)',false);
+  else{
+   const next=['راجع الانتقالات والأماكن','راجع الانتقالات','تابع'];
+   const found=(await Promise.all(next.map(name=>exists('button',name)))).indexOf(true);
+   if(found>=0)await press('button',next[found]);
+   await sleep(500);
+  }
+  return confirmPlaces(round+1);
+ };
+ await confirmPlaces(0);
+
  await until(()=>exists('button','احفظ الرحلة'),'route review shown',60000);
- const review=bodies.filter(b=>b.method==='POST'&&b.path===`/itineraries/${requestId}/route-review`).at(-1)?.json;
+ const review=bodies.findLast(b=>b.method==='POST'&&b.path===`/itineraries/${requestId}/route-review`)?.json;
  assert.ok(review,'route review body captured');
  const legs=JSON.stringify(review).match(/"durationMinutes":\d+/g)?.length??0;
  // One line per leg: «<mode> <N> د · تصل HH:MM …» (edit-model). Plain string checks, no regex.
@@ -204,16 +218,29 @@ try{
  assert.ok(legs>0,'the route review estimated legs');
  assert.equal(shownLegs,legs,'one line with duration and arrival per estimated leg');
 
- // 4. Full reload: the web build keeps nothing on the device by design; the draft is still
- //    stored on the server, unchanged.
+ // 4. Save: one approval, and the saved trip keeps the reviewed visits in the same order and times.
+ // Saving needs the explicit acknowledgement first; without it nothing is sent.
+ await press('button','احفظ الرحلة');await sleep(500);
+ assert.equal([...requests.values()].some(r=>r.path===`/itineraries/${requestId}/approve`),false,'no approval before the acknowledgement');
+ await press('checkbox','أفهم أن الأنشطة مرشحات غير مؤكدة التوفر',false);
+ await press('button','احفظ الرحلة');
+ await until(()=>bodies.some(b=>b.method==='POST'&&b.path===`/itineraries/${requestId}/approve`),'approval answered',60000);
+ const approved=bodies.findLast(b=>b.method==='POST'&&b.path===`/itineraries/${requestId}/approve`).json;
+ assert.ok(approved?.trip?.id,'the approval returned the saved trip');
+ const visits=t=>t.days.map(d=>(d.activities??[]).map(a=>[a.title,a.start]));
+ assert.deepEqual(visits(approved.trip),draft.trip.days.map(d=>(d.activities??[]).map(a=>[a.title,a.start])),'saved in the reviewed order and times');
+ assert.equal([...requests.values()].filter(r=>r.method==='POST'&&r.path===`/itineraries/${requestId}/approve`).length,1,'one approval request');
+
+ // 5. Full reload: the web build keeps nothing on the device by design; the saved trip is on the
+ //    server and listed again, unchanged, with no new search.
  await cdp('Page.navigate',{url:'about:blank'});await sleep(300);
  await connect();
- const stored=await (await fetch(`${base}/itineraries/${requestId}`,{headers:{Authorization:'Bearer '+fixture.token}})).json();
- assert.deepEqual(stored.model.days.map(d=>d.items.filter(i=>i.kind!=='transition').map(i=>[i.id,i.start])),
-  draft.model.days.map(d=>d.items.filter(i=>i.kind!=='transition').map(i=>[i.id,i.start])),'server copy keeps the same order and times');
+ await until(async()=>(await lines()).includes(approved.trip.title??'مدريد'),'saved trip listed after reload');
+ const stored=await (await fetch(`${base}/trips/${encodeURIComponent(approved.trip.id)}`,{headers:{Authorization:'Bearer '+fixture.token}})).json();
+ assert.deepEqual(visits(stored.trip??stored),visits(approved.trip),'server copy keeps the same order and times');
  assert.equal(generateCalls(),searches,'reload does not search again');
  assert.deepEqual(errors,[]);
- console.log(`PASS: «رحلة جديدة» web, ${modelFirst?'model_first':'legacy'} fixture — 3 days, ${view.days.reduce((n,d)=>n+d.items.length,0)} visits in server order with sources, ${shownLegs} transfer lines, resume without a new search, server copy intact after reload`);
+ console.log(`PASS: «رحلة جديدة» web, ${modelFirst?'model_first':'legacy'} fixture — 3 days, ${view.days.reduce((n,d)=>n+d.items.length,0)} visits in server order with sources, ${shownLegs} transfer lines, resume without a new search, saved once, listed and intact after reload`);
 }finally{
  try{ws?.close()}catch{/* closing */}
  signalBrowser('SIGTERM');await sleep(400);signalBrowser('SIGKILL');
