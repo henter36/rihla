@@ -64,7 +64,7 @@ test('one estimate at a time: a late reply is ignored, a failure hides the old e
 
 test('wiring: no repeated request without a change, explicit retry, search for start and destination, mode choice', () => {
   const screen = read('mobile/ui/screens/ReturnPlanFlow.js');
-  assert.match(screen, /const body=rp\.request\(model,next\);\n  if\(!force&&last\.current&&rp\.sameRequest\(body,last\.current\)&&state\.preview&&!state\.error\)return;/, 'the body itself, revision included, is compared');
+  assert.match(screen, /const body=rp\.request\(model,next\);\n {2}if\(!force&&last\.current&&rp\.sameRequest\(body,last\.current\)&&state\.preview&&!state\.error\)return;/, 'the body itself, revision included, is compared');
   assert.match(screen, /api\.preview\(body\)/, 'what is compared is exactly what is sent');
   assert.match(screen, /\.then\(preview=>dispatch\(\{type:'done',seq:id,preview\}\)\)/);
   assert.match(screen, /\.finally\(\(\)=>\{if\(id===seq\.current\)setBusy\(false\)\}\)/);
