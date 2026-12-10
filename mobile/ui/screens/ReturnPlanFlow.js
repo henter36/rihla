@@ -120,7 +120,9 @@ export default function ReturnPlanFlow({model,dayId,locality='',api,onCancel}){
  };
  const revision=useRef(model.revision),again=useRef(null);
  again.current=()=>run(choice,true,true);
- useEffect(()=>{if(revision.current===model.revision)return;revision.current=model.revision;again.current()},[model.revision]);
+ useEffect(()=>{
+  if(revision.current!==model.revision){revision.current=model.revision;again.current()}
+ },[model.revision]);
  const {preview,error,stale}=state;
  const begin=useRef(null);
  begin.current=()=>run({});

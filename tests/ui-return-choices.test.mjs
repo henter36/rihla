@@ -126,6 +126,6 @@ test('a changed program revision drops the old estimate and asks again; older re
   assert.equal(st.preview.leaveAt, 'NEW');
   const screen = read('mobile/ui/screens/ReturnPlanFlow.js');
   assert.match(screen, /again\.current=\(\)=>run\(choice,true,true\);/);
-  assert.match(screen, /useEffect\(\(\)=>\{if\(revision\.current===model\.revision\)return;revision\.current=model\.revision;again\.current\(\)\},\[model\.revision\]\);/);
+  assert.match(screen, /useEffect\(\(\)=>\{\n {2}if\(revision\.current!==model\.revision\)\{revision\.current=model\.revision;again\.current\(\)\}\n \},\[model\.revision\]\);/);
   assert.match(screen, /dispatch\(\{type:'start',seq:id,drop\}\)/);
 });
