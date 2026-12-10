@@ -61,3 +61,17 @@ test('initial audit rejects fabricated counts and does not fabricate old trace',
  assert.throws(()=>projectInitialCandidateAudit({...audit,unaccounted:42}),{code:'INVALID_INITIAL_CANDIDATE_AUDIT'});
  assert.throws(()=>projectInitialCandidateAudit({...audit,revision:2}),{code:'INVALID_INITIAL_CANDIDATE_AUDIT'});
 });
+
+test('diagnostic faults preserve the assembled draft and do not invent a candidate count',()=>{
+ const result={activities:records},preview=assembleItinerary(input,result);
+ const corrupt={...checkpoint,generatedCandidates:42};
+ const context=primaryTraceContext({researchStrategy:'model_first',stages:{'provider:discovery':{value:corrupt}}});
+ assert.deepEqual(context,{primaryTraceDiagnostic:{status:'diagnostic_unavailable',code:'CANDIDATE_TRACE_INVALID'}});
+ assert.deepEqual(initialCandidateAudit({...result,...context},result,preview),context.primaryTraceDiagnostic);
+ assert.deepEqual(initialCandidateAudit({...result,primaryDiscoveryTrace:corrupt},result,preview),{status:'diagnostic_unavailable',code:'INITIAL_CANDIDATE_AUDIT_INVALID'});
+ const audit=initialCandidateAudit({...result,primaryDiscoveryTrace:checkpoint},result,preview);
+ const snapshot=generationDraftSnapshot({preview,records,preferences:input.preferences,fixedCandidateIds:[],alternatives:[],approved:false,initialCandidateAudit:{...audit,unaccounted:42,raw:'RAW-MARKER'}});
+ assert.deepEqual(snapshot.initialCandidateAudit,{status:'diagnostic_unavailable',code:'INITIAL_CANDIDATE_AUDIT_INVALID'});
+ assert.equal(JSON.stringify(snapshot).includes('RAW-MARKER'),false);
+ assert.deepEqual(restoreGenerationDraftSnapshot(snapshot).preview.trip,preview.trip);
+});

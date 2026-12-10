@@ -17,5 +17,9 @@ test('old checkpoint is replayable but does not acquire fabricated trace',()=>{
  const input={destination:'Madrid',startDate:'2026-12-22',endDate:'2026-12-22'};
  const checkpoint={...input,version:1,status:'research_candidate',researchStrategy:'model_first',cards,unparsedEvidenceBlocks:[]};
  assert.equal(validateModelFirstCheckpoint(checkpoint,input).candidateTrace,undefined);
- assert.throws(()=>validateModelFirstCheckpoint({...checkpoint,generatedCandidates:2,candidateTrace:[first]},input),{code:'INVALID_CANDIDATE_TRACE'});
+ const recovered=validateModelFirstCheckpoint({...checkpoint,generatedCandidates:2,candidateTrace:[first]},input);
+ assert.deepEqual(recovered.cards,cards);
+ assert.equal(recovered.candidateTrace,undefined);
+ assert.deepEqual(recovered.candidateTraceDiagnostic,{status:'diagnostic_unavailable',code:'CANDIDATE_TRACE_INVALID'});
+ assert.throws(()=>validateModelFirstCheckpoint({...checkpoint,destination:'Different'},input),{code:'INVALID_DISCOVERY_CHECKPOINT'});
 });
