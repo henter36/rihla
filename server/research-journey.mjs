@@ -179,7 +179,8 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   const brief=discoveryBrief(input,{...(profile==='supplement'?{uncoveredDates:body.uncoveredDates,cards:prior}:{})});
   const context={...body,discoveryBrief:brief,...(state.sourceRegistry?{sourceDiscoveryPlan:discoverySourceHints(state.sourceRegistry,input.destination,journeySourceCoverage(state))}:{})};
   if(id==='discovery'&&strategy==='model_first'){
-   const raw=await services.discoverStructured(state.modelAvailability===undefined?context:{...context,planningAvailability:state.modelAvailability},providerOptions);
+   const coveredContext=state.consultedSourceFallback?{...context,independentReaderCoverage:{exactHostnames:state.hosts,note:'Prefer original HTTPS pages on these exact hosts when relevant. Other discoveries are useful for coverage diagnosis but cannot be independently read under this pilot policy. Return the actual observed URL, never rewrite or invent it.'}}:context;
+   const raw=await services.discoverStructured(state.modelAvailability===undefined?coveredContext:{...coveredContext,planningAvailability:state.modelAvailability},providerOptions);
    return projectModelFirstCheckpoint(raw,input,{modelBudgetProfile:state.modelBudgetProfile,modelFirstDefinition:state.modelFirstDefinition,consultedSourceFallback:state.consultedSourceFallback===true,hosts:new Set(state.hosts)});
   }
   return discover(context,providerOptions);
