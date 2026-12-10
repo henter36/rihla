@@ -23,29 +23,39 @@ function offerInterval({c,d,earliest,latest,cursor,end,policy,points,modelHint,c
   choices.push({day:d,activity:a,slack:latestStart-start,delta});
  }
 }
+function eligibleCalendar(cal){
+ return cal&&['range','weekly','daily'].includes(cal.type)&&Array.isArray(cal.eligibleDates)&&Number.isInteger(cal.visitMinutes)&&cal.visitMinutes>0&&!cal.exceptionCheckPending&&!cal.warnings?.includes('SCHEDULE_TEXT_UNCERTAIN');
+}
+function excludedDate(c,date){
+ const cal=c.calendar;
+ return !cal.eligibleDates.includes(date)||cal.excludedDates?.includes(date)||c.sourceReview?.excludedDates?.includes(date)||c.sourceReview?.conflicts?.includes(date);
+}
+function offerDay({c,d,gap,policy,points,modelHint,choices,reasons}){
+ const cal=c.calendar,w=cal.dateWindows?.[d.date];
+ if(cal.dateWindows&&!w)return;
+ const lo=minute(w?.start??cal.openingStart),hi=minute(w?.end??cal.openingEnd);
+ if(lo===null||hi===null)return;
+ const earliest=Math.max(d.start,lo),latest=Math.min(d.end,hi);
+ if(latest-earliest<cal.visitMinutes)return;
+ let cursor=earliest;
+ const offer=end=>offerInterval({c,d,earliest,latest,cursor,end,policy,points,modelHint,choices,reasons});
+ for(const a of [...d.activities].sort((a,b)=>a.start-b.start)){
+  offer(Math.min(latest,a.start-gap));
+  cursor=Math.max(cursor,a.start+a.duration+gap);
+  if(cursor+cal.visitMinutes>latest)break;
+ }
+ offer(latest);
+}
 function options(c,days,gap,policy,points,modelHint){
- const cal=c.calendar,choices=[],reasons=new Set();
+ const choices=[],reasons=new Set();
  if(c.sourceReview?.identityReviewRequired){return {choices,reasons:new Set(['ACTIVITY_IDENTITY_REVIEW_REQUIRED'])}}
- if(!cal||!['range','weekly','daily'].includes(cal.type)||!Array.isArray(cal.eligibleDates)||!Number.isInteger(cal.visitMinutes)||cal.visitMinutes<=0||cal.exceptionCheckPending||cal.warnings?.includes('SCHEDULE_TEXT_UNCERTAIN'))return {choices,reasons};
+ if(!eligibleCalendar(c.calendar))return {choices,reasons};
  for(const d of days){
-  if(!cal.eligibleDates.includes(d.date)||cal.excludedDates?.includes(d.date)||c.sourceReview?.excludedDates?.includes(d.date)||c.sourceReview?.conflicts?.includes(d.date)){
+  if(excludedDate(c,d.date)){
    reasons.add('DATE_EXCLUDED_OR_CONFLICTING');
    continue;
   }
-  const w=cal.dateWindows?.[d.date];
-  if(cal.dateWindows&&!w)continue;
-  const lo=minute(w?.start??cal.openingStart),hi=minute(w?.end??cal.openingEnd);
-  if(lo===null||hi===null)continue;
-  const earliest=Math.max(d.start,lo),latest=Math.min(d.end,hi);
-  if(latest-earliest<cal.visitMinutes)continue;
-  let cursor=earliest;
-  const offer=end=>offerInterval({c,d,earliest,latest,cursor,end,policy,points,modelHint,choices,reasons});
-  for(const a of [...d.activities].sort((a,b)=>a.start-b.start)){
-   offer(Math.min(latest,a.start-gap));
-   cursor=Math.max(cursor,a.start+a.duration+gap);
-   if(cursor+cal.visitMinutes>latest)break;
-  }
-  offer(latest);
+  offerDay({c,d,gap,policy,points,modelHint,choices,reasons});
  }
  choices.sort((a,b)=>Number(matchesHint(b,modelHint))-Number(matchesHint(a,modelHint))||Number(a.day.activities.length>0)-Number(b.day.activities.length>0)||(points?(Number(a.delta===null)-Number(b.delta===null)||(a.delta??0)-(b.delta??0)):0)||sum(a.day)-sum(b.day)||a.day.date.localeCompare(b.day.date)||a.activity.start-b.activity.start);
  return {choices,reasons};
