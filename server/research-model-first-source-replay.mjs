@@ -98,7 +98,10 @@ export function projectConsultedSourceCheckpoint(raw,input,{hosts,modelBudgetPro
   const {sourceUrl,visitProposal,scheduleProposal,...card}=a;
   return {...card,evidenceId:'e'+(i+1)};
  });
- const normalized=normalizeActivities({activities},segments,input,{modelBudgetProfile,traceCandidates:true});
+ // The quote is model text, not an excerpt verified against the page.
+ // Let eligible proposals reach the original-page check without requiring
+ // the model to repeat their identity inside that text.
+ const normalized=normalizeActivities({activities},segments,input,{modelBudgetProfile,traceCandidates:true,provisionalConsultedSource:true});
  const byId=new Map(normalized.candidateTrace.filter(r=>r.disposition==='selected_for_review').map(r=>[r.candidateId,associations.get(r.evidenceId)]));
  const proposals=normalized.cards.map(c=>({...c,priceText:null,bookingUrl:null,calendar:{...c.calendar,fieldEvidence:{},...(c.kind==='place'?{visitMinutes:null}:{})}}));
  const cards=attachVisitProposals({...normalized,cards:proposals},parsed.activities).map(c=>({...c,status:'consulted_candidate',source:{url:c.source.url,title:''},sourceAssociation:byId.get(c.id)}));
