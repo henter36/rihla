@@ -1,7 +1,8 @@
 import {validateModelBudgetProfile,modelJourneyBudget} from './research-model-budget.mjs';
 import {DEFAULT_SOURCE_REQUESTS,validateSourceBudget,inspectionDeadlineMs} from './research-source-budget.mjs';
 import {restoreJourneyProgress} from './generation-journey-progress.mjs';
-import {assertJourneyPolicy} from './generation-journey-policy.mjs';
+import {assertJourneyPolicy,validateResearchStrategy} from './generation-journey-policy.mjs';
+import {projectModelFirstCheckpoint,validateModelFirstCheckpoint} from './research-model-first-checkpoint.mjs';
 import {projectInspectionCheckpoint} from './generation-inspection-checkpoint.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {assertRecoveredReview,assertRecoveredInspection} from './generation-recovery-evidence.mjs';
@@ -29,19 +30,20 @@ function compareHosts(a,b){
  if(a>b)return 1;
  return 0;
 }
-export function newJourneyState(input,hosts,now=Date.now(),sourceBudget=DEFAULT_SOURCE_REQUESTS,modelBudgetProfile='legacy'){
+export function newJourneyState(input,hosts,now=Date.now(),sourceBudget=DEFAULT_SOURCE_REQUESTS,modelBudgetProfile='legacy',researchStrategy='legacy'){
  validateSourceBudget(sourceBudget);
  validateModelBudgetProfile(modelBudgetProfile);
+ validateResearchStrategy(researchStrategy);
  if(!cleanHosts(hosts))throw fail('APPROVED_HOSTS_REQUIRED');
- return {version:1,input,hosts:[...new Set(hosts.map(s=>s.toLowerCase()))].sort(compareHosts),createdAt:now,stages:{},status:'created',sourceBudget,modelBudgetProfile};
+ return {version:1,input,hosts:[...new Set(hosts.map(s=>s.toLowerCase()))].sort(compareHosts),createdAt:now,stages:{},status:'created',sourceBudget,modelBudgetProfile,...(researchStrategy==='legacy'?{}:{researchStrategy})};
 }
 const reconstructedJourneys=new WeakSet();
 const policyBoundJourneys=new WeakSet();
 // No worker/HTTP activation: the owner-scoped loader must validate original
 // input, checkpoint identities, current source policy and execution ownership.
-export function restoreProjectedJourneyState(input,hosts,progress,results,sourceBudget=DEFAULT_SOURCE_REQUESTS,modelBudgetProfile='legacy'){
+export function restoreProjectedJourneyState(input,hosts,progress,results,sourceBudget=DEFAULT_SOURCE_REQUESTS,modelBudgetProfile='legacy',researchStrategy='legacy'){
  const restored=restoreJourneyProgress(progress,results);
- const state={...newJourneyState(input,hosts,restored.createdAt,sourceBudget,modelBudgetProfile),...restored};
+ const state={...newJourneyState(input,hosts,restored.createdAt,sourceBudget,modelBudgetProfile,researchStrategy),...restored};
  reconstructedJourneys.add(state);
  return state;
 }
@@ -58,11 +60,11 @@ function validateRecoveredInspections(results,hosts,sourceBudget){
  }
  if(requests>sourceBudget){throw fail('STAGE_REQUIRES_REVIEW')}
 }
-export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progress,results,sourceBudget=DEFAULT_SOURCE_REQUESTS,modelBudgetProfile='legacy'){
+export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progress,results,sourceBudget=DEFAULT_SOURCE_REQUESTS,modelBudgetProfile='legacy',researchStrategy='legacy'){
  validateSourceBudget(sourceBudget);
- assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget,modelBudgetProfile});
+ assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget,modelBudgetProfile,researchStrategy});
  validateRecoveredInspections(results,hosts,sourceBudget);
- const state=restoreProjectedJourneyState(input,hosts,progress,results,sourceBudget,modelBudgetProfile);
+ const state=restoreProjectedJourneyState(input,hosts,progress,results,sourceBudget,modelBudgetProfile,researchStrategy);
  if(providerStageCount(state)>modelJourneyBudget(modelBudgetProfile).providerRequests){throw fail('STAGE_REQUIRES_REVIEW')}
  if(sourceRegistry!=null)state.sourceRegistry=validateSourceRegistry(sourceRegistry,input.destination);
  policyBoundJourneys.add(state);
@@ -85,6 +87,9 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
  if(providerStageCount(state)>modelBudget.providerRequests){throw fail('STAGE_REQUIRES_REVIEW')}
  const {validate,discover,extract,enrich,inspect,reconcile,supplement}=services;
  const input=validate(state.input); // validate all input before any paid request
+ const strategy=validateResearchStrategy(state.researchStrategy);
+ // Internal offline service only. No HTTP/production configuration exposes it.
+ if(strategy==='model_first'&&!state.stages['provider:discovery']&&typeof services.discoverStructured!=='function')throw fail('MODEL_FIRST_UNAVAILABLE');
  if(state.sourceRegistry)validateSourceRegistry(state.sourceRegistry,input.destination);
  if(state.status==='completed')return state.result;
  const stale=Date.now()-state.createdAt;
@@ -157,10 +162,15 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
  const providerOptions={env,fetcher,profile,...(state.modelBudgetProfile==='expanded_v1'?{modelBudgetProfile:state.modelBudgetProfile}:{})};
  const value=await stage(name,()=>{
   if(profile==='review')return discover(body,providerOptions);
+  if(id==='discovery'&&strategy==='model_first'){
+   const raw=await services.discoverStructured(body,providerOptions);
+   return projectModelFirstCheckpoint(raw,input,{modelBudgetProfile:state.modelBudgetProfile});
+  }
   const prior=state.stages.review_primary?.value?.cards??state.stages.extract_local?.value?.cards??[];
   const brief=discoveryBrief(input,{...(profile==='supplement'?{uncoveredDates:body.uncoveredDates,cards:prior}:{})});
   return discover({...body,discoveryBrief:brief,...(state.sourceRegistry?{sourceDiscoveryPlan:discoverySourceHints(state.sourceRegistry,input.destination,journeySourceCoverage(state))}:{})},providerOptions);
  });
+ if(id==='discovery'&&strategy==='model_first')validateModelFirstCheckpoint(value,input,{modelBudgetProfile:state.modelBudgetProfile});
  if(profile==='review'&&recovered(name)){verifyRecovered(()=>assertRecoveredReview(value,reviewCards,input))}
  return value;
  };

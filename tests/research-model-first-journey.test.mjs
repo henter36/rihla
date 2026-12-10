@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {newJourneyState,restorePolicyBoundJourneyState,runJourney} from '../server/research-journey.mjs';
+import {journeyPolicyFingerprint} from '../server/generation-journey-policy.mjs';
+import {projectJourneyProgress} from '../server/generation-journey-progress.mjs';
+import {researchActivities} from '../server/research-plan.mjs';
+import {openOwnedStore} from '../server/owned-store.mjs';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+const input={destination:'Madrid',startDate:'2026-12-22',endDate:'2026-12-22',preferences:'culture'};
+const hosts=['example.org'],url='https://example.org/event';
+const quote='Session — Venue — 2026-12-22 10:00–11:00';
+function response(){
+ const card={name:'Session',place:'Venue',kind:'event',description:'Synthetic session',quote,date:'2026-12-22',start:'10:00',end:'11:00',priceText:null,bookingUrl:null,scheduleType:'fixed',dateFrom:null,dateTo:null,weekdays:[],excludedDates:[],visitMinutes:null,dateEvidence:'2026-12-22',hoursEvidence:'10:00–11:00',recurrenceEvidence:null,durationEvidence:null,exclusionsEvidence:null,sourceUrl:url};
+ const text=JSON.stringify({activities:[card]});
+ const start=Array.from(text.slice(0,text.indexOf(JSON.stringify(quote)))).length;
+ return {status:'completed',raw:'RAW-ONLY-MARKER',output:[{type:'web_search_call',status:'completed',action:{sources:[{url}]}},{type:'message',content:[{type:'output_text',text,annotations:[{type:'url_citation',url,start_index:start+1,end_index:start+2}]}]}]};
+}
+function fixture(){
+ const calls=[];
+ const services={validate:x=>x,discover:async()=>{throw Error('unexpected legacy provider')},discoverStructured:async()=>{calls.push('structured');return response()},extract:researchActivities,
+  enrich:async(b,r)=>({cards:r.cards,supplementalCandidates:[],errors:[]}),
+  inspect:async()=>({status:'direct_source_inspection',pages:[],skipped:[],sourceRequests:0}),
+  reconcile:(s)=>({activities:s.result.cards,discovery:{required:false}}),
+  supplement:async()=>{throw Error('unexpected supplement')}};
+ return {services,calls,env:{},fetcher:async()=>{throw Error('unexpected network')}};
+}
+test('model_first policy binds strategy without changing the legacy fingerprint',()=>{
+ const legacy=newJourneyState(input,hosts),structured=newJourneyState(input,hosts,Date.now(),undefined,'legacy','model_first');
+ assert.equal(journeyPolicyFingerprint(legacy),journeyPolicyFingerprint({...legacy,researchStrategy:'legacy'}));
+ assert.notEqual(journeyPolicyFingerprint(legacy),journeyPolicyFingerprint(structured));
+ assert.throws(()=>newJourneyState(input,hosts,Date.now(),undefined,'legacy','unknown'),{code:'STAGE_REQUIRES_REVIEW'});
+ assert.throws(()=>restorePolicyBoundJourneyState(input,hosts,null,projectJourneyProgress(structured),{}),{code:'STAGE_REQUIRES_REVIEW'});
+});
+test('structured discovery uses runJourney and resumes its durable checkpoint without repeating discovery',async()=>{
+ const f=fixture(),state=newJourneyState(input,hosts,Date.now(),undefined,'legacy','model_first');
+ let progress,checkpoint;
+ await assert.rejects(runJourney(state,{...f,save:s=>{
+  if(s.stages['provider:discovery']?.status==='completed'&&!s.stages.extract_local){
+   progress=projectJourneyProgress(s);checkpoint=structuredClone(s.stages['provider:discovery'].value);
+   throw Error('simulated stop after checkpoint');
+  }
+ }}),/simulated stop/);
+ assert.equal(checkpoint.researchStrategy,'model_first');
+ assert.equal(checkpoint.cards.length,1);
+ assert.ok(!JSON.stringify(checkpoint).includes('RAW-ONLY-MARKER'));
+ assert.deepEqual(f.calls,['structured']);
+ const resumed=restorePolicyBoundJourneyState(input,hosts,null,progress,{'provider:discovery':checkpoint},undefined,'legacy','model_first');
+ const result=await runJourney(resumed,{...f,save:()=>{}});
+ assert.deepEqual(f.calls,['structured']);
+ assert.equal(result.activities[0].name,'Session');
+ assert.equal(result.activities[0].verification,'independent_source_check_pending');
+});
+test('model_first checkpoint uses existing owner-scoped database, not raw provider response',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-model-first-')),path=join(dir,'db.sqlite');
+ const id='11111111-1111-4111-8111-111111111111',f=fixture();
+ let a=openOwnedStore(path,{ownerId:'owner_A'});
+ const b=openOwnedStore(path,{ownerId:'owner_B'});
+ try{
+  a.claimGenerationJob(id,'normalized');
+  const state=newJourneyState(input,hosts,Date.now(),undefined,'legacy','model_first');
+  await runJourney(state,{...f,save:s=>{if(s.status!=='completed')a.checkpointGenerationProgress(id,s,{captureDiscovery:true})}});
+  assert.equal(b.readGenerationDiscovery(id),null);
+  a.close();a=openOwnedStore(path,{ownerId:'owner_A'});
+  const checkpoint=a.readGenerationDiscovery(id);
+  assert.equal(checkpoint.researchStrategy,'model_first');
+  assert.equal(checkpoint.cards.length,1);
+  assert.ok(!JSON.stringify(checkpoint).includes('RAW-ONLY-MARKER'));
+ }finally{a.close();b.close();rmSync(dir,{recursive:true,force:true})}
+});
+test('model_first cannot silently fall back to legacy if the structured service is absent',async()=>{
+ const f=fixture(),state=newJourneyState(input,hosts,Date.now(),undefined,'legacy','model_first');
+ delete f.services.discoverStructured;
+ await assert.rejects(runJourney(state,{...f,save:()=>{}}),{code:'MODEL_FIRST_UNAVAILABLE'});
+ assert.deepEqual(f.calls,[]);
+});
