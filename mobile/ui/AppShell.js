@@ -160,7 +160,7 @@ function returnPlanApi(source,tripId){
 // Full-screen flows opened from the program's day (#308 lodging, #309 fixed appointment, #310 bookings).
 function ProgramSheet({sheet,program,source,inbox,onDone,onCancel}){
  if(sheet.kind==='bookings')return <BookingsScreen model={program.model} api={bookingChangeApi(source,program.tripId)} onDone={onDone} onCancel={onCancel}/>;
- if(sheet.kind==='return')return <ReturnPlanFlow model={program.model} dayId={sheet.dayId} api={returnPlanApi(source,program.tripId)} onCancel={onCancel}/>;
+ if(sheet.kind==='return')return <ReturnPlanFlow model={program.model} dayId={sheet.dayId} locality={program.title} api={returnPlanApi(source,program.tripId)} onCancel={onCancel}/>;
  if(sheet.kind==='fixed')return <FixedOnTrip model={program.model} dayId={sheet.dayId} api={bookingChangeApi(source,program.tripId)} onDone={onDone} onCancel={onCancel}/>;
  return <LodgingFlow model={program.model} locality={program.title} mailLodgings={mailLodgings(inbox)} api={lodgingApi(source,program.tripId)} onDone={onDone} onCancel={onCancel}/>;
 }
