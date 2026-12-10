@@ -122,7 +122,7 @@ function provisionFixtureAccounts({accounts,sessions,dbPath,privacyClock,booking
    const inner=createServer({store:scope.guardStore(store),requestAuthorized:scope.authorized,durableGenerationDrafts:generationSchedule!==null,token:internalToken,...providerConfig,planningClock,
     ...(generationResearcher?{generationResearcher}:{})});
    const listener=inner.listeners('request')[0];
-   if(typeof listener!=='function')throw Error('OWNED_SESSION_HANDLER_MISSING');
+   if(typeof listener!=='function')throw new Error('OWNED_SESSION_HANDLER_MISSING');
    const bookingService=configuredBookingService(booking,scope,store,id,privacyClock);
    accounts.set(id,{store,internalToken,listener,scope,bookingService});credentials.push({id,...credential,token:fixtureTokenPrefix+credential.token});
   }catch(e){store.close();throw e}
