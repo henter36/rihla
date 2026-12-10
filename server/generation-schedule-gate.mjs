@@ -9,6 +9,8 @@ function visitIssue(day,stop,record){
  if(record.planningWindowBasis==='fixed_session'){
   return stop.fixed===true&&stop.start===lo&&stop.start+stop.duration===hi?null:'GENERATION_FIXED_SESSION_CHANGED';
  }
+ const entries=(record.fields??[]).filter(f=>f.field==='lastEntry'&&f.sourcePeriodYear===null).map(f=>minute(f.value));
+ if(entries.some(cutoff=>cutoff===null||stop.start>cutoff))return 'GENERATION_VISIT_OUTSIDE_WINDOW';
  return stop.start>=lo&&stop.start+stop.duration<=hi?null:'GENERATION_VISIT_OUTSIDE_WINDOW';
 }
 export function generationScheduleGate(trip,records){
