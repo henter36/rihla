@@ -1,3 +1,4 @@
+import {modelVisitEstimateRecord} from './research-model-visit-estimate.mjs';
 import {prioritizeResearchCandidates} from './research-candidate-priority.mjs';
 import {candidateBudget,reviewOperationBudget} from './research-model-budget.mjs';
 import {activityIdentity} from './activity-identity.mjs';
@@ -38,7 +39,7 @@ const inputWithZone=(input,p)=>({...input,planning:p});
 
 // A consolidated historical draft: source observations strengthen or restrict
 // candidates, never certify publisher authority or actual availability.
-export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.input?.activityPreferences,activityFacts=[]}={}){
+export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.input?.activityPreferences,activityFacts=[],retainModelVisitEstimates=false}={}){
  const input=research(saved?.input),p=planningInput(saved?.input?.planning);
  if(!p||!Array.isArray(saved?.result?.cards))throw fail('INVALID_SAVED_ENRICHMENT');
  const direct=attributeSourceFields(saved,inspection);
@@ -94,6 +95,8 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   if(venueNeedsResolution(c.place)||!fields.some(x=>x.field==='venue'))missing.add('VENUE');
   const planningWindows=!issues.length&&plan&&['range','weekly','daily','fixed'].includes(plan.calendar.type)?Object.fromEntries(plan.calendar.eligibleDates.map(d=>[d,plan.calendar.dateWindows?.[d]??{start:plan.calendar.openingStart,end:plan.calendar.openingEnd}])):{};
   const basis={};
+  const estimate=retainModelVisitEstimates?modelVisitEstimateRecord(c):null;
+  if(estimate)basis.planningVisitEstimate=estimate;
   if(!issues.length&&plan?.planningWindowBasis)Object.assign(basis,{planningWindowBasis:plan.planningWindowBasis,planningEntrance:plan.planningEntrance});
   else if(!issues.length&&plan?.calendar.type==='fixed')Object.assign(basis,{planningWindowBasis:'fixed_session'});
   activities.push({id:c.id,name:c.name,place:c.place,identity,planningWindows,...basis,planningVisitMinutes:!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?plan.calendar.visitMinutes:null,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,cardEvidence:extractActivityCardEvidence(c,inspection),sourceReview:{...c.sourceReview,...(plan?.planningWindowBasis==='daylight_estimate'&&!issues.length?{eligibleDates:plan.calendar.eligibleDates}:{}),excludedDates:[...omitted].sort((a,b)=>a.localeCompare(b))},canApprove:false});
