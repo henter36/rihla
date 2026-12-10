@@ -14,3 +14,23 @@ export function pilotDraftReport(store,requestId,draft){
   }:null
  };
 }
+
+// Do not serialize errors, raw text, source URLs, provider IDs or arbitrary
+// fields. A rejected response has only the counters from parseResearch.
+const count=value=>Number.isSafeInteger(value)&&value>=0?value:null;
+export function pilotFailureDiagnostics(error){
+ if(error?.code!=='UNSOURCED_RESULT'||!error.diagnostics)return null;
+ const d=error.diagnostics;
+ const status=['completed','incomplete','failed','cancelled','queued','in_progress'].includes(d.status)?d.status:'unknown';
+ const reason=['max_output_tokens','content_filter'].includes(d.reason)?d.reason:null;
+ const completedSearchCalls=count(d.completedSearchCalls),citations=count(d.citations),textParts=count(d.textParts);
+ const refused=typeof d.refused==='boolean'?d.refused:null;
+ const failedChecks=[];
+ if(status!=='completed')failedChecks.push('RESPONSE_NOT_COMPLETED');
+ if(completedSearchCalls===0)failedChecks.push('NO_COMPLETED_SEARCH');
+ if(citations===0)failedChecks.push('NO_HTTPS_CITATION');
+ if(textParts===0)failedChecks.push('NO_OUTPUT_TEXT');
+ if(refused===true)failedChecks.push('MODEL_REFUSAL');
+ if(reason==='content_filter')failedChecks.push('CONTENT_FILTER');
+ return {status,reason,searchCalls:count(d.searchCalls),completedSearchCalls,textParts,citations,refused,outputTokens:count(d.outputTokens),reasoningTokens:count(d.reasoningTokens),failedChecks};
+}
