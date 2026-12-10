@@ -1,3 +1,4 @@
+import {projectConsultedSourceAudit} from './research-model-first-source-replay.mjs';
 import {retainModelTimingAudit} from './generation-model-timing-audit.mjs';
 import {retainedInitialCandidateAudit} from './generation-candidate-audit.mjs';
 import {validateModelVisitEstimateRecord} from './research-model-visit-estimate.mjs';
@@ -23,6 +24,7 @@ function recordForStorage(c){
  const estimate=c.planningVisitEstimate===undefined?null:validateModelVisitEstimateRecord(c.planningVisitEstimate);
  if(estimate&&(c.planningWindowBasis==='fixed_session'||c.planningVisitMinutes!=null&&c.planningVisitMinutes!==estimate.minutes)){throw fail()}
  return {...pick(c,['id','name','place','status','planningVisitMinutes','planningWindows','planningWindowBasis','planningEntrance','directEvidenceCount','historicalEvidenceCount','directCandidateDates','issues','missing','canApprove']),
+  ...(c.sourceBasis==='consulted_url'?{sourceBasis:c.sourceBasis,consultedSourceDecision:c.consultedSourceDecision}:{}),
   ...(estimate?{planningVisitEstimate:estimate}:{}),
   ...(c.identity?{identity:identityForStorage(c.identity)}:{}),
   sourceReview:pick(c.sourceReview,['status','eligibleDates','excludedDates','conflicts','unresolved','identityReviewRequired','independentOrganizerConfirmation']),
@@ -43,6 +45,7 @@ export function generationDraftSnapshot(d){
   ...(sourceBudget===DEFAULT_SOURCE_REQUESTS?{}:{sourceBudget}),
   ...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile}),
   ...(verificationEvidence?{verificationEvidence}:{}),
+  ...(d.consultedSourceAudit===undefined?{}:{consultedSourceAudit:projectConsultedSourceAudit(d.consultedSourceAudit)}),
   ...(d.initialCandidateAudit?{initialCandidateAudit:retainedInitialCandidateAudit(d.initialCandidateAudit)}:{}),
   ...(d.initialModelTimingAudit===undefined?{}:{initialModelTimingAudit:retainModelTimingAudit(d.initialModelTimingAudit)}),
   ...(d.discoveryInput?{discoveryInput:pick(d.discoveryInput,['destination','preferences','activityPreferences'])}:{}),
@@ -51,6 +54,6 @@ export function generationDraftSnapshot(d){
 }
 export function restoreGenerationDraftSnapshot(raw){
  if(![1,2].includes(raw?.version)||raw.version===2!==Boolean(raw.trip?.lodgingPlan)){throw fail()}
- const snapshot=generationDraftSnapshot({preview:{trip:raw.trip,withheld:raw.withheld,allocationStrategy:raw.allocationStrategy},records:raw.records,sourceBudget:raw.sourceBudget,modelBudgetProfile:raw.modelBudgetProfile,preferences:raw.preferences,fixedCandidateIds:raw.fixedCandidateIds,alternatives:raw.alternatives,verificationEvidence:raw.verificationEvidence,initialCandidateAudit:raw.initialCandidateAudit,initialModelTimingAudit:raw.initialModelTimingAudit,discoveryInput:raw.discoveryInput,auditSampleId:raw.auditSampleId,auditCreatedAt:raw.auditCreatedAt});
+ const snapshot=generationDraftSnapshot({preview:{trip:raw.trip,withheld:raw.withheld,allocationStrategy:raw.allocationStrategy},records:raw.records,sourceBudget:raw.sourceBudget,modelBudgetProfile:raw.modelBudgetProfile,preferences:raw.preferences,fixedCandidateIds:raw.fixedCandidateIds,alternatives:raw.alternatives,verificationEvidence:raw.verificationEvidence,consultedSourceAudit:raw.consultedSourceAudit,initialCandidateAudit:raw.initialCandidateAudit,initialModelTimingAudit:raw.initialModelTimingAudit,discoveryInput:raw.discoveryInput,auditSampleId:raw.auditSampleId,auditCreatedAt:raw.auditCreatedAt});
  return {snapshot,preview:{...summarizeItinerary(snapshot.trip,snapshot.records,snapshot.preferences,snapshot.withheld),...(snapshot.allocationStrategy?{allocationStrategy:snapshot.allocationStrategy}:{})}};
 }
