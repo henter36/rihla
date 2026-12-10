@@ -10,6 +10,7 @@ import { research } from './validate.mjs';
 import { discover } from './providers.mjs';
 import { nextSupplementId,venueNeedsResolution } from './research-replay.mjs';
 import {daylightAccessPlan,daylightPlanCount} from './research-daylight-access.mjs';
+import {reviewedVisitWindow} from './research-visit-window.mjs';
 
 // Linear scan of line beginnings, not unbounded whitespace backtracking.
 // Standalone Notes is treated conservatively as a non-evidence heading.
@@ -54,7 +55,6 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   const fields=evidence.filter(active),historical=evidence.filter(x=>!active(x));
   const rules=fields.filter(x=>x.field==='weeklyRecurrence').map(x=>x.value);
   const ranges=fields.filter(x=>x.field==='dateRange').map(x=>x.value);
-  const hours=fields.filter(x=>x.field==='openingHours').map(x=>x.value);
   const omitted=new Set([...(f?.excludedDates??[]),...(c.sourceReview?.excludedDates??[]),...(c.sourceReview?.conflicts??[])]);
   const allowed=d=>!omitted.has(d)&&rules.every(r=>r.includes(weekday(d)))&&ranges.every(r=>d>=r.from&&d<=r.to);
   const identity=activityIdentity(c,inputWithZone(saved.input,p),inspection),issues=[];
@@ -63,22 +63,20 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   if(venueNeedsResolution(c.place))issues.push('VENUE_IDENTITY_REQUIRED');
   let plan=planningCards.find(x=>x.id===c.id);
   if(c.sourceReview.identityReviewRequired)issues.push('ACTIVITY_IDENTITY_REVIEW_REQUIRED');
-  if(f?.conflictingFields?.length)issues.push('DIRECT_FIELD_CONFLICT');
+  if(f?.conflictingFields?.some(k=>k!=='openingHours'))issues.push('DIRECT_FIELD_CONFLICT');
   if(fields.some(x=>x.field==='placeAccess'&&x.value==='restricted_access_reported'))issues.push('ACCESS_PERMISSION_REVIEW_REQUIRED');
   if(c.sourceReview.conflicts.length)issues.push('REVIEW_DATE_CONFLICT');
   if(!plan&&!issues.length)plan=daylightAccessPlan(c,fields,{input,planning:p,registry:saved.sourceRegistry,allowed});
   if(plan&&!issues.length){
    const cal=plan.calendar;
-   const dates=cal.eligibleDates.filter(d=>{
-    if(!allowed(d))return false;
-    const w=cal.dateWindows?.[d]??{start:cal.openingStart,end:cal.openingEnd};
-    // A mismatched opening interval is not silently narrowed or extended.
-    return hours.every(h=>h.start===w.start&&h.end===w.end);
-   });
-   if(!dates.length)issues.push('DIRECT_SCHEDULE_CONTRADICTION');
+   const windows=Object.fromEntries(cal.eligibleDates.filter(allowed).flatMap(d=>{
+    const window=reviewedVisitWindow({...plan,identity},fields,d);
+    return window?[[d,window]]:[];
+   }));
+   const dates=Object.keys(windows);
+   if(!dates.length)issues.push(f?.conflictingFields?.includes('openingHours')?'DIRECT_FIELD_CONFLICT':'DIRECT_SCHEDULE_CONTRADICTION');
    else {
-    const windows=cal.dateWindows?Object.fromEntries(dates.map(d=>[d,cal.dateWindows[d]])):undefined;
-    plan={...plan,calendar:{...cal,eligibleDates:dates,...(windows?{dateWindows:windows,openingStart:windows[dates[0]].start,openingEnd:windows[dates[0]].end}:{})}};
+    plan={...plan,calendar:{...cal,eligibleDates:dates,dateWindows:windows,openingStart:windows[dates[0]].start,openingEnd:windows[dates[0]].end}};
     schedulable.push({...plan,identity,fields:evidence});
    }
   }else if(!issues.length)issues.push('DATE_SPECIFIC_WINDOW_REQUIRED');
