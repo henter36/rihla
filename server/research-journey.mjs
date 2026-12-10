@@ -61,12 +61,13 @@ function validateRecoveredInspections(results,hosts,sourceBudget){
  if(requests>sourceBudget){throw fail('STAGE_REQUIRES_REVIEW')}
 }
 export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progress,results,sourceBudget=DEFAULT_SOURCE_REQUESTS,policyOptions='legacy'){
- const {modelBudgetProfile='legacy',researchStrategy='legacy'}=typeof policyOptions==='string'?{modelBudgetProfile:policyOptions}:policyOptions;
+ const {modelBudgetProfile='legacy',researchStrategy='legacy',modelFirstModel}=typeof policyOptions==='string'?{modelBudgetProfile:policyOptions}:policyOptions;
  validateSourceBudget(sourceBudget);
- assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget,modelBudgetProfile,researchStrategy});
+ assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget,modelBudgetProfile,researchStrategy,modelFirstModel});
  validateRecoveredInspections(results,hosts,sourceBudget);
  const state=restoreProjectedJourneyState(input,hosts,progress,results,sourceBudget,modelBudgetProfile,researchStrategy);
  if(providerStageCount(state)>modelJourneyBudget(modelBudgetProfile).providerRequests){throw fail('STAGE_REQUIRES_REVIEW')}
+ if(modelFirstModel!==undefined)state.modelFirstModel=modelFirstModel;
  if(sourceRegistry!=null)state.sourceRegistry=validateSourceRegistry(sourceRegistry,input.destination);
  policyBoundJourneys.add(state);
  return state;
