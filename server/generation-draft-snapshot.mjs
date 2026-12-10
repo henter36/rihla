@@ -1,3 +1,4 @@
+import {retainModelTimingAudit} from './generation-model-timing-audit.mjs';
 import {retainedInitialCandidateAudit} from './generation-candidate-audit.mjs';
 import {validateModelVisitEstimateRecord} from './research-model-visit-estimate.mjs';
 import {validateModelBudgetProfile} from './research-model-budget.mjs';
@@ -43,12 +44,13 @@ export function generationDraftSnapshot(d){
   ...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile}),
   ...(verificationEvidence?{verificationEvidence}:{}),
   ...(d.initialCandidateAudit?{initialCandidateAudit:retainedInitialCandidateAudit(d.initialCandidateAudit)}:{}),
+  ...(d.initialModelTimingAudit===undefined?{}:{initialModelTimingAudit:retainModelTimingAudit(d.initialModelTimingAudit)}),
   ...(d.discoveryInput?{discoveryInput:pick(d.discoveryInput,['destination','preferences','activityPreferences'])}:{}),
   ...(typeof d.auditSampleId==='string'&&Number.isSafeInteger(d.auditCreatedAt)?{auditSampleId:d.auditSampleId,auditCreatedAt:d.auditCreatedAt}:{}),
   ...(typeof d.preview.allocationStrategy==='string'?{allocationStrategy:d.preview.allocationStrategy}:{})});
 }
 export function restoreGenerationDraftSnapshot(raw){
  if(![1,2].includes(raw?.version)||raw.version===2!==Boolean(raw.trip?.lodgingPlan)){throw fail()}
- const snapshot=generationDraftSnapshot({preview:{trip:raw.trip,withheld:raw.withheld,allocationStrategy:raw.allocationStrategy},records:raw.records,sourceBudget:raw.sourceBudget,modelBudgetProfile:raw.modelBudgetProfile,preferences:raw.preferences,fixedCandidateIds:raw.fixedCandidateIds,alternatives:raw.alternatives,verificationEvidence:raw.verificationEvidence,initialCandidateAudit:raw.initialCandidateAudit,discoveryInput:raw.discoveryInput,auditSampleId:raw.auditSampleId,auditCreatedAt:raw.auditCreatedAt});
+ const snapshot=generationDraftSnapshot({preview:{trip:raw.trip,withheld:raw.withheld,allocationStrategy:raw.allocationStrategy},records:raw.records,sourceBudget:raw.sourceBudget,modelBudgetProfile:raw.modelBudgetProfile,preferences:raw.preferences,fixedCandidateIds:raw.fixedCandidateIds,alternatives:raw.alternatives,verificationEvidence:raw.verificationEvidence,initialCandidateAudit:raw.initialCandidateAudit,initialModelTimingAudit:raw.initialModelTimingAudit,discoveryInput:raw.discoveryInput,auditSampleId:raw.auditSampleId,auditCreatedAt:raw.auditCreatedAt});
  return {snapshot,preview:{...summarizeItinerary(snapshot.trip,snapshot.records,snapshot.preferences,snapshot.withheld),...(snapshot.allocationStrategy?{allocationStrategy:snapshot.allocationStrategy}:{})}};
 }
