@@ -8,6 +8,7 @@ import {openOwnedStore} from '../server/owned-store.mjs';
 import {createItineraryGeneration} from '../server/itinerary-generation.mjs';
 import {modelFirstDeviceServices,MODEL_FIRST_DEVICE_ENV} from '../server/model-first-device-fixture.mjs';
 import {createMeteredV3JourneyServices} from '../server/research-model-first-pilot.mjs';
+import {pilotDraftReport} from '../server/research-v3-pilot-report.mjs';
 
 const url='https://agenda.example.org/fixture';
 const env={...MODEL_FIRST_DEVICE_ENV,OPENAI_API_KEY:'synthetic-only',RIHLA_OPENAI_DAILY_LIMIT:'2'};
@@ -64,7 +65,16 @@ test('durable V3 queue uses one ledger for discovery and review, then reopens wi
  assert.equal(generation.jobStatus(requestId).status,'draft_ready');
  assert.deepEqual(calls,['rihla_model_first_schedule_v3','review']);
  store.close();store=openOwnedStore(path,{ownerId:'pilot-test'});
- assert.deepEqual(coordinator().read(requestId).trip,draft.trip);
+ const reopened=coordinator().read(requestId);
+ assert.deepEqual(reopened.trip,draft.trip);
+ const diagnostic=pilotDraftReport(store,requestId,reopened);
+ assert.equal(diagnostic.journeyProgress.status,'completed');
+ assert.equal(diagnostic.initialCandidateAudit.generatedCandidates,3);
+ assert.equal(diagnostic.initialCandidateAudit.unaccounted,0);
+ assert.equal(diagnostic.initialCandidateAudit.scheduledTentative,3);
+ assert.equal(diagnostic.evidenceSummary.candidates.length,3);
+ assert.equal(diagnostic.coverage.scheduledActivities,3);
+ assert.ok(diagnostic.initialModelTimingAudit);
  assert.equal(calls.length,2);
  const report=ledger.status(env).providers.find(p=>p.provider==='openai');
  assert.equal(report.attempts,2);
