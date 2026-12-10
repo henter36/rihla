@@ -74,3 +74,31 @@ test('opt-in device return uses synthetic saved lodging and home; the route is a
   assert.equal((await post({baseRevision:2,ownerId:'other'})).status,400);
  }finally{await new Promise(resolve=>f.server.close(resolve))}
 });
+
+test('device return accepts explicit alternate endpoints and reports unresolved places without a stale estimate',async()=>{
+ const f=createFixtureServer({returnPlanPreview:true});f.server.listen(0,'127.0.0.1');await once(f.server,'listening');
+ try{
+  const base='http://127.0.0.1:'+f.server.address().port,path='/trips/fixture-return-trip/return-plan-preview';
+  const headers={Authorization:'Bearer '+f.token,'Content-Type':'application/json'};
+  const post=async body=>{
+   const response=await fetch(base+path,{method:'POST',headers,body:JSON.stringify(body)});
+   assert.equal(response.status,200);
+   const result=await response.json();assertSchema('ReturnPlanPreview',result);return result;
+  };
+  const model=()=>fetch(base+'/trips/fixture-return-trip/model',{headers}).then(r=>r.json());
+  const before=await model();
+  const input={baseRevision:before.revision,returnKind:'ground',mode:'walk',origin:{kind:'selected_place',placeId:'fixture-alternate-origin'},destination:{kind:'selected_place',placeId:'fixture-alternate-destination'}};
+  const result=await post(input);
+  assert.equal(result.status,'ready_estimate');
+  assert.equal(result.origin.placeId,'fixture-alternate-origin');
+  assert.equal(result.destination.placeId,'fixture-alternate-destination');
+  assert.deepEqual(result.options.map(x=>x.mode),['walk']);
+  for(const [key,status] of [['origin','needs_origin'],['destination','needs_destination']]){
+   const missing=await post({...input,[key]:{kind:'selected_place',placeId:'unknown-place'}});
+   assert.equal(missing.status,status);
+   assert.equal(missing.leaveAt,null);
+   assert.deepEqual(missing.options,[]);
+  }
+  assert.deepEqual(await model(),before);
+ }finally{await new Promise(resolve=>f.server.close(resolve))}
+});
