@@ -1,5 +1,6 @@
 import {structuredDiscoveryIdentity,MODEL_FIRST_VISIT_VERSION,MODEL_FIRST_SCHEDULE_VERSION} from './research-model-first-definition.mjs';
 import {validateResearchStrategy,validateModelFirstIdentity} from './generation-journey-policy.mjs';
+import {modelPlanningAvailability} from './model-planning-availability.mjs';
 import {retainedScheduleHints} from './research-model-schedule-proposals.mjs';
 import {modelFirstVisitServices} from './research-model-first-visit-services.mjs';
 import {primaryTraceContext,initialCandidateAudit} from './generation-candidate-audit.mjs';
@@ -186,12 +187,15 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   const hosts=(env.RIHLA_GENERATION_HOSTS??'').split(',').map(s=>s.trim()).filter(Boolean);
   return {hosts,configuration:generationSourceRegistry(input.destination,env)};
  }
- function configuredJourney(input,progress,results){
+ function configuredJourney(normalized,progress,results){
+  const input=normalized.discoveryInput;
+  const modelAvailability=modelFirstVersion===MODEL_FIRST_SCHEDULE_VERSION?modelPlanningAvailability(normalized):undefined;
   const {hosts,configuration}=journeyConfiguration(input);
   const sourceBudget=sourceBudgetForTrip(input,budgetOptions);
-  const state=progress?restorePolicyBoundJourneyState(input,hosts,configuration.registry,progress,results,sourceBudget,policyOptions):newJourneyState(input,hosts,clock(),sourceBudget,modelBudgetProfile,researchStrategy);
+  const state=progress?restorePolicyBoundJourneyState(input,hosts,configuration.registry,progress,results,sourceBudget,{...policyOptions,modelAvailability}):newJourneyState(input,hosts,clock(),sourceBudget,modelBudgetProfile,researchStrategy);
   if(modelFirstModel!==undefined)state.modelFirstModel=modelFirstModel;
   if(modelFirstDefinition!==undefined)state.modelFirstDefinition=modelFirstDefinition;
+  if(modelAvailability!==undefined)state.modelAvailability=modelAvailability;
   state.sourceRegistry=configuration.registry;
   return {state,configuration};
  }
@@ -233,7 +237,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   busy=true;activeRequestId=input.requestId;
   try{
    let completed;
-   const rawResult=researcher?await researcher(input.discoveryInput):await live(input.discoveryInput,input.requestId,(result,terminal)=>{
+   const rawResult=researcher?await researcher(input.discoveryInput):await live(input,input.requestId,(result,terminal)=>{
     const draft=buildDraft(input,normalized,result);
     if(executionToken!==null){persistDurableDraft(draft,terminal,executionToken);completed=draft;return}
     persistDurableDraft(draft,terminal);completed=draft;
@@ -307,7 +311,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
     requireFencedRecovery();
     const snapshot=store.readGenerationRecoverySnapshot(id);
     if(!snapshot){return false}
-    configuredJourney(snapshot.input.discoveryInput,snapshot.progress,snapshot.results);
+    configuredJourney(snapshot.input,snapshot.progress,snapshot.results);
     return true;
    }catch{return false}
   },
@@ -316,7 +320,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    if(busy||drafts.size>=GENERATION_LIMITS.maxDrafts){throw fail('GENERATION_BUSY',429)}
    const snapshot=store.readGenerationRecoverySnapshot(id);
    if(!snapshot){return null}
-   const recovered=configuredJourney(snapshot.input.discoveryInput,snapshot.progress,snapshot.results);
+   const recovered=configuredJourney(snapshot.input,snapshot.progress,snapshot.results);
    const claimed=store.claimGenerationRecovery(id,snapshot.claim);
    if(!claimed){return null}
    return executeClaimed(claimed.input,JSON.stringify(claimed.input),claimed.executionToken,recovered);

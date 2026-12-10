@@ -4,6 +4,7 @@ import {once} from 'node:events';
 import {createOwnedSessionFixture} from '../server/owned-session-fixture.mjs';
 import {researchActivities} from '../server/research-plan.mjs';
 import {reconcileEvidenceWithEligibleVisitProposals} from '../server/research-unified.mjs';
+import {modelPlanningAvailability} from '../server/model-planning-availability.mjs';
 import {structuredDiscoveryIdentity} from '../server/research-model-first-definition.mjs';
 import {projectModelFirstCheckpoint} from '../server/research-model-first-checkpoint.mjs';
 import {newJourneyState} from '../server/research-journey.mjs';
@@ -84,7 +85,14 @@ for(const version of [2,3]){
  let discoveries=0;
  const noNetwork=async()=>{throw new Error('unexpected provider')};
  const services={
-  discover:noNetwork,discoverStructured:async()=>{discoveries++;return structuredResponse(version)},extract:researchActivities,
+  discover:noNetwork,discoverStructured:async context=>{
+   discoveries++;
+   if(version===3)assert.deepEqual(context.planningAvailability,[{date,intervals:[{start:570,end:795},{start:915,end:1050}]}]);
+   else assert.equal(context.planningAvailability,undefined);
+   assert.ok(!JSON.stringify(context).includes('Private lodging'));
+   assert.ok(!JSON.stringify(context).includes('Venue F'));
+   return structuredResponse(version)
+  },extract:researchActivities,
   enrich:async(b,r)=>({cards:r.cards.map(c=>({...c,sourceReview:{observations:[{activityId:c.id,date,state:'open',start:'09:00',end:'17:00',sources:[{url}],evidence:'fixture'}]}})),supplementalCandidates:[],errors:[{stage:'review',code:'FIXTURE_NO_SUPPLEMENT'}]}),
   inspect:async()=>({...inspection,sourceRequests:1,pages:[{url,status:'retrieved',format:'html',sha256:'a'.repeat(64),retrievedAt:new Date().toISOString(),activities:[{activityId:'activity-1',textEvidence:{matches:[{context:'Museum\nLocation: Venue A\nHours: 09:00–17:00',excerpt:'Museum',matchedName:'Museum',page:null,observedTimeTokens:['09:00','17:00'],observedDateTokens:[]}]}}]}]}),
   reconcile:reconcileEvidenceWithEligibleVisitProposals,supplement:noNetwork,lookupIndex:async()=>({status:'index_examined',hints:[],venues:[],sessions:[]})
@@ -137,7 +145,7 @@ test('V3 persisted discovery resumes before assembly without a second model requ
   store.acceptGenerationQueue(raw);
   const {input,executionToken}=store.takeGenerationExecution(id),state=newJourneyState(input.discoveryInput,['agenda.example.org'],Date.now(),undefined,'legacy','model_first');
   state.sourceRegistry=sourceRegistryTemplate('City');state.status='running';
-  state.modelFirstModel='synthetic-fixture-model';state.modelFirstDefinition=structuredDiscoveryIdentity(3);
+  state.modelFirstModel='synthetic-fixture-model';state.modelFirstDefinition=structuredDiscoveryIdentity(3);state.modelAvailability=modelPlanningAvailability(input);
   state.stages['provider:discovery']={status:'completed',startedAt:state.createdAt,completedAt:state.createdAt,modelFirstDefinition:state.modelFirstDefinition,value:projectModelFirstCheckpoint(structuredResponse(3),input.discoveryInput,{modelFirstDefinition:state.modelFirstDefinition})};
   store.checkpointGenerationProgress(id,state,{captureDiscovery:true,executionToken});
  }},generationSchedule:{intervalMs:100,setTimer:()=>1,clearTimer:()=>{}}});
