@@ -10,6 +10,7 @@ import {geographicPoints,geographySummary} from './research-geography.mjs';
 import {localInstant} from './research-transport.mjs';
 import {projectGenerationTrip} from './trip-model.mjs';
 import {assess} from '../core/dist/engine.js';
+import {initialActivityDurationBasis} from './generation-duration-basis.mjs';
 import {generationScheduleGate} from './generation-schedule-gate.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const only=(x,keys)=>obj(x)&&Object.keys(x).every(k=>keys.includes(k));
@@ -82,7 +83,7 @@ function prepareCandidates(result,days,modelBudgetProfile){
  }
  return {records,cards,fixed,withheld,usedNames};
 }
-export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfile='legacy',modelScheduleHints}={}){
+export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfile='legacy',modelScheduleHints,includeDurationBasis=false}={}){
  const days=structuredClone(input.days),prefs=input.preferences;
  // Legacy queued requests may contain surrounding spaces; normalize both endpoints together.
  for(const day of days){
@@ -102,6 +103,16 @@ export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfi
  }
  const allocation=scheduleFlexibleCards(cards,slots,{gapMinutes:gap,policy,identityKey:identity,usedIdentities:usedNames,geographicHints:geographicPoints(records),modelScheduleHints,measureModelTiming:modelScheduleHints!==undefined,fallbackReason:()=> 'NO_SLOT_WITH_TRANSFER_AND_REST_RESERVE'});
  withheld.push(...allocation.withheld.map(w=>({activityId:w.id,reason:w.reason})));
+ if(includeDurationBasis){
+  const byId=new Map(records.map(c=>[c.id,c]));
+  for(const day of days){
+   const travelerAppointments=input.days.find(d=>d.id===day.id)?.activities??[];
+   for(const stop of day.activities){
+    const basis=initialActivityDurationBasis(stop,day,{record:byId.get(stop.id),travelerAppointments,verificationContext:result.verificationContext});
+    if(basis)stop.durationBasis=basis;
+   }
+  }
+ }
  const trip={id,revision:1,days,routes:[],destination:input.discoveryInput.destination.trim(),...input.metadata};
  // The traveler explicitly supplied the overnight base; do not ask twice.
  // A single-day outing has no implied overnight stay or hotel reservation.
