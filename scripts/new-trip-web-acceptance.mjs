@@ -20,10 +20,9 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtempSync,rmSync,readFileSync,existsSync,statSync} from 'node:fs';
-import {readFile} from 'node:fs/promises';
+import {mkdtempSync,rmSync,readFileSync,existsSync,statSync,readdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join,normalize,extname,resolve} from 'node:path';
+import {join,extname,resolve,sep} from 'node:path';
 import {createRequire} from 'node:module';
 import {createFixtureServer} from '../server/device-fixture.mjs';
 
@@ -50,21 +49,22 @@ async function until(fn,label,timeout=30000){
 // fixture API on that one origin so the app needs no address change.
 const fixture=createFixtureServer({host:'127.0.0.1',...(modelFirst?{generationStrategy:'model_first'}:{})});
 if(modelFirst&&fixture.generationStrategy!=='model_first'){
- fixture.server.close?.();
+ fixture.cleanup?.();
  throw new Error('MODEL_FIRST_FIXTURE_UNAVAILABLE: the device fixture does not report generationStrategy model_first yet.');
 }
 const TYPES={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.ttf':'font/ttf','.ico':'image/x-icon'};
-let apiPort;
-const front=http.createServer(async(req,res)=>{
- const path=decodeURIComponent(req.url.split('?')[0]);
- if(req.method==='GET'){
-  const file=normalize(join(webDir,path==='/'?'index.html':path));
-  if(file.startsWith(webDir)&&existsSync(file)&&statSync(file).isFile()){
-   res.writeHead(200,{'Content-Type':TYPES[extname(file)]??'application/octet-stream'});return res.end(await readFile(file));
-  }
- }
- const up=http.request({host:'127.0.0.1',port:apiPort,path:req.url,method:req.method,headers:req.headers},r=>{res.writeHead(r.statusCode,r.headers);r.pipe(res)});
- up.on('error',()=>{res.writeHead(502);res.end()});req.pipe(up);
+// Static files: a fixed list made once from the export, looked up by exact path. No file path is
+// built from a request, and anything not in the list goes to the fixture's own handler in this
+// process (no forwarded request).
+const files=new Map(readdirSync(webDir,{recursive:true}).map(String).filter(rel=>statSync(join(webDir,rel)).isFile())
+ .map(rel=>['/'+rel.split(sep).join('/'),join(webDir,rel)]));
+files.set('/',join(webDir,'index.html'));
+const api=fixture.server.listeners('request')[0];
+const front=http.createServer((req,res)=>{
+ const file=req.method==='GET'?files.get(req.url.split('?')[0]):undefined;
+ if(file===undefined)return api(req,res);
+ res.writeHead(200,{'Content-Type':TYPES[extname(file)]??'application/octet-stream'});
+ res.end(readFileSync(file));
 });
 const profile=mkdtempSync(join(tmpdir(),'rihla-newtrip-'));
 let child,ws;
@@ -75,7 +75,6 @@ function signalBrowser(signal){
 }
 
 try{
- fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');apiPort=fixture.server.address().port;
  front.listen(8788,'127.0.0.1');await once(front,'listening');
  const base='http://127.0.0.1:8788';
  child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-extensions','--no-first-run','--no-default-browser-check','--no-proxy-server','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--window-size=390,844','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','pipe'],detached:grouped});
@@ -219,7 +218,6 @@ try{
  try{ws?.close()}catch{/* closing */}
  signalBrowser('SIGTERM');await sleep(400);signalBrowser('SIGKILL');
  front.close();front.closeAllConnections?.();
- if(fixture.server.listening)await new Promise(r=>fixture.server.close(r));
  fixture.cleanup?.();
  rmSync(profile,{recursive:true,force:true,maxRetries:10,retryDelay:150});
 }
