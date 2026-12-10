@@ -1,4 +1,4 @@
-import {projectInitialCandidateAudit} from './generation-candidate-audit.mjs';
+import {retainedInitialCandidateAudit} from './generation-candidate-audit.mjs';
 import {validateModelVisitEstimateRecord} from './research-model-visit-estimate.mjs';
 import {validateModelBudgetProfile} from './research-model-budget.mjs';
 import {DEFAULT_SOURCE_REQUESTS,validateSourceBudget} from './research-source-budget.mjs';
@@ -42,7 +42,7 @@ export function generationDraftSnapshot(d){
   ...(sourceBudget===DEFAULT_SOURCE_REQUESTS?{}:{sourceBudget}),
   ...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile}),
   ...(verificationEvidence?{verificationEvidence}:{}),
-  ...(d.initialCandidateAudit?{initialCandidateAudit:projectInitialCandidateAudit(d.initialCandidateAudit)}:{}),
+  ...(d.initialCandidateAudit?{initialCandidateAudit:retainedInitialCandidateAudit(d.initialCandidateAudit)}:{}),
   ...(d.discoveryInput?{discoveryInput:pick(d.discoveryInput,['destination','preferences','activityPreferences'])}:{}),
   ...(typeof d.auditSampleId==='string'&&Number.isSafeInteger(d.auditCreatedAt)?{auditSampleId:d.auditSampleId,auditCreatedAt:d.auditCreatedAt}:{}),
   ...(typeof d.preview.allocationStrategy==='string'?{allocationStrategy:d.preview.allocationStrategy}:{})});
