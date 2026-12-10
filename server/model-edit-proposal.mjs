@@ -14,7 +14,7 @@ export function modelEditContext(trip,records,preferences,raw){
  return {request:raw.request,baseRevision:trip.revision,days,candidates,availability:modelPlanningAvailability({days:trip.days,preferences}),preferences:structuredClone(preferences)};
 }
 function reviewedWindows(c){
- if(!c||c.status!=='tentative_review_window'||c.issues?.length||c.sourceReview?.identityReviewRequired||c.sourceReview?.conflicts?.length)return {};
+ if(c?.status!=='tentative_review_window'||c.issues?.length||c.sourceReview?.identityReviewRequired||c.sourceReview?.conflicts?.length)return {};
  return Object.fromEntries(Object.entries(c.planningWindows??{}).filter(([date])=>c.sourceReview?.eligibleDates?.includes(date)&&!c.sourceReview?.excludedDates?.includes(date)).map(([date,w])=>[date,{start:w.start,end:w.end}]));
 }
 function reviewedCandidates(trip,records){
