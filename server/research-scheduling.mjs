@@ -7,43 +7,63 @@ import {knownChain,straightLineMeters,geographySummary} from './research-geograp
 const sum=d=>d.activities.reduce((n,a)=>n+a.duration,0);
 const descriptor=(c,policy)=>({place:c.place,tags:policy?.decisions.get(c.id)?.tags??activityTags(c.name)});
 const relevance=(c,o,policy,points,crowd,now)=>evaluateCandidate(c,o,{decision:policy?.decisions.get(c.id),points,crowd,now}).score;
-function options(c,days,gap,policy,points){
- const cal=c.calendar,choices=[],reasons=new Set();
+function candidateStarts(cursor,latestStart,date,hint){
+ if(hint!=null&&hint.date===date&&Number.isInteger(hint.start)&&hint.start>cursor&&hint.start<=latestStart)return [cursor,hint.start];
+ return [cursor];
+}
+function offerInterval({c,d,earliest,latest,cursor,end,policy,points,modelHint,choices,reasons}){
+ const latestStart=end-c.calendar.visitMinutes;
+ if(cursor>latestStart)return;
+ for(const start of candidateStarts(cursor,latestStart,d.date,modelHint)){
+  const a={id:c.id,title:c.name,place:c.place,start,duration:c.calendar.visitMinutes,earliest,latest,fixed:false};
+  const why=policy?.dayReason(d,c,a);
+  if(why){reasons.add(why);continue}
+  const before=points?knownChain(d.activities,points):null;
+  const delta=before?.count&&points.has(c.id)?knownChain([...d.activities,a],points).meters-before.meters:null;
+  choices.push({day:d,activity:a,slack:latestStart-start,delta});
+ }
+}
+function eligibleCalendar(cal){
+ return cal&&['range','weekly','daily'].includes(cal.type)&&Array.isArray(cal.eligibleDates)&&Number.isInteger(cal.visitMinutes)&&cal.visitMinutes>0&&!cal.exceptionCheckPending&&!cal.warnings?.includes('SCHEDULE_TEXT_UNCERTAIN');
+}
+function excludedDate(c,date){
+ const cal=c.calendar;
+ return !cal.eligibleDates.includes(date)||cal.excludedDates?.includes(date)||c.sourceReview?.excludedDates?.includes(date)||c.sourceReview?.conflicts?.includes(date);
+}
+function offerDay({c,d,gap,policy,points,modelHint,choices,reasons}){
+ const cal=c.calendar,w=cal.dateWindows?.[d.date];
+ if(cal.dateWindows&&!w)return;
+ const lo=minute(w?.start??cal.openingStart),hi=minute(w?.end??cal.openingEnd);
+ if(lo===null||hi===null)return;
+ const earliest=Math.max(d.start,lo),latest=Math.min(d.end,hi);
+ if(latest-earliest<cal.visitMinutes)return;
+ let cursor=earliest;
+ const offer=end=>offerInterval({c,d,earliest,latest,cursor,end,policy,points,modelHint,choices,reasons});
+ for(const a of [...d.activities].sort((a,b)=>a.start-b.start)){
+  offer(Math.min(latest,a.start-gap));
+  cursor=Math.max(cursor,a.start+a.duration+gap);
+  if(cursor+cal.visitMinutes>latest)break;
+ }
+ offer(latest);
+}
+function options(c,days,gap,policy,points,modelHint){
+ const choices=[],reasons=new Set();
  if(c.sourceReview?.identityReviewRequired){return {choices,reasons:new Set(['ACTIVITY_IDENTITY_REVIEW_REQUIRED'])}}
- if(!cal||!['range','weekly','daily'].includes(cal.type)||!Array.isArray(cal.eligibleDates)||!Number.isInteger(cal.visitMinutes)||cal.visitMinutes<=0||cal.exceptionCheckPending||cal.warnings?.includes('SCHEDULE_TEXT_UNCERTAIN'))return {choices,reasons};
+ if(!eligibleCalendar(c.calendar))return {choices,reasons};
  for(const d of days){
-  if(!cal.eligibleDates.includes(d.date)||cal.excludedDates?.includes(d.date)||c.sourceReview?.excludedDates?.includes(d.date)||c.sourceReview?.conflicts?.includes(d.date)){
+  if(excludedDate(c,d.date)){
    reasons.add('DATE_EXCLUDED_OR_CONFLICTING');
    continue;
   }
-  const w=cal.dateWindows?.[d.date];
-  if(cal.dateWindows&&!w)continue;
-  const lo=minute(w?.start??cal.openingStart),hi=minute(w?.end??cal.openingEnd);
-  if(lo===null||hi===null)continue;
-  const earliest=Math.max(d.start,lo),latest=Math.min(d.end,hi);
-  if(latest-earliest<cal.visitMinutes)continue;
-  let cursor=earliest;
-  const offer=end=>{
-   const latestStart=end-cal.visitMinutes;
-   if(cursor>latestStart)return;
-   const a={id:c.id,title:c.name,place:c.place,start:cursor,duration:cal.visitMinutes,earliest,latest,fixed:false};
-   const why=policy?.dayReason(d,c,a);
-   if(why){reasons.add(why);return}
-   const before=points?knownChain(d.activities,points):null;
-   const delta=before?.count&&points.has(c.id)?knownChain([...d.activities,a],points).meters-before.meters:null;
-   choices.push({day:d,activity:a,slack:latestStart-cursor,delta});
-  };
-  for(const a of [...d.activities].sort((a,b)=>a.start-b.start)){
-   offer(Math.min(latest,a.start-gap));
-   cursor=Math.max(cursor,a.start+a.duration+gap);
-   if(cursor+cal.visitMinutes>latest)break;
-  }
-  offer(latest);
+  offerDay({c,d,gap,policy,points,modelHint,choices,reasons});
  }
- choices.sort((a,b)=>Number(a.day.activities.length>0)-Number(b.day.activities.length>0)||(points?(Number(a.delta===null)-Number(b.delta===null)||(a.delta??0)-(b.delta??0)):0)||sum(a.day)-sum(b.day)||a.day.date.localeCompare(b.day.date)||a.activity.start-b.activity.start);
+ choices.sort((a,b)=>Number(matchesHint(b,modelHint))-Number(matchesHint(a,modelHint))||Number(a.day.activities.length>0)-Number(b.day.activities.length>0)||(points?(Number(a.delta===null)-Number(b.delta===null)||(a.delta??0)-(b.delta??0)):0)||sum(a.day)-sum(b.day)||a.day.date.localeCompare(b.day.date)||a.activity.start-b.activity.start);
  return {choices,reasons};
 }
-function run(cards,original,{gapMinutes,policy,identityKey,usedIdentities,constrained,fallbackReason,points,crowd,now}){
+function matchesHint(choice,hint){
+ return !!hint&&choice.day.date===hint.date&&choice.activity.start===hint.start;
+}
+function run(cards,original,{gapMinutes,policy,identityKey,usedIdentities,constrained,fallbackReason,points,crowd,now,modelScheduleHints}){
  const days=original.map(d=>({...d,activities:d.activities.map(a=>({...a}))}));
  const used=new Set(usedIdentities),pending=cards.map((c,i)=>({c,i})),withheld=[],scheduled=[],chosen=[],scores=[];
  const anchors=original.flatMap(d=>d.activities.map(a=>descriptor({id:a.id,name:a.title,place:a.place},policy))).filter(a=>a.tags.length);
@@ -51,7 +71,7 @@ function run(cards,original,{gapMinutes,policy,identityKey,usedIdentities,constr
   let candidates=pending.map(({c,i})=>{
    const decision=policy?.decisions.get(c.id),key=identityKey?.(c.name,c.place);
    const reason=key!==undefined&&used.has(key)?'DUPLICATE_IDENTITY_REVIEW':decision&&!decision.eligible?decision.reasons[0]:null;
-   const o=reason?{choices:[],reasons:new Set([reason])}:options(c,days,gapMinutes,policy,points);
+   const o=reason?{choices:[],reasons:new Set([reason])}:options(c,days,gapMinutes,policy,points,modelScheduleHints?.get(c.id));
    const point=points?.get(c.id),anchorPoints=points?days.flatMap(d=>d.activities.map(a=>points.get(a.id)).filter(Boolean)):[];
    const separation=point&&anchorPoints.length?Math.min(...anchorPoints.map(p=>straightLineMeters(point,p))):0;
    const rank=o.choices.length?relevance(c,o.choices[0],policy,points,crowd,now):-10;
@@ -79,7 +99,17 @@ function compare(a,b){
  }
  return 0;
 }
-export function scheduleFlexibleCards(cards,days,{gapMinutes=0,policy=null,identityKey,usedIdentities=[],geographicHints=new Map(),crowdObservations,now,fallbackReason=c=>c.calendar?.exceptionCheckPending?'EXCEPTIONS_REQUIRE_REVIEW':c.calendar?.warnings?.[0]??'NO_FLEXIBLE_SLOT'}={}){
+function matchedHints(result,hints){
+ const scheduledIds=new Set(result.scheduled.map(c=>c.id));
+ return result.days.reduce((total,d)=>total+d.activities.filter(a=>scheduledIds.has(a.id)&&matchesHint({day:d,activity:a},hints.get(a.id))).length,0);
+}
+function preferModelSchedule(proposed,baseline,hints,points){
+ if(proposed.scheduled.length!==baseline.scheduled.length||!proposed.scheduled.every(c=>baseline.scheduled.some(b=>b.id===c.id)))return false;
+ if(compare(proposed.quality,baseline.quality)<0||matchedHints(proposed,hints)<=matchedHints(baseline,hints))return false;
+ const before=geographySummary(baseline.days,points),after=geographySummary(proposed.days,points);
+ return before.knownPairCount===after.knownPairCount&&(before.knownPairCount===0||after.knownActivityChainMeters<=before.knownActivityChainMeters);
+}
+export function scheduleFlexibleCards(cards,days,{gapMinutes=0,policy=null,identityKey,usedIdentities=[],geographicHints=new Map(),crowdObservations,now,modelScheduleHints,fallbackReason=c=>c.calendar?.exceptionCheckPending?'EXCEPTIONS_REQUIRE_REVIEW':c.calendar?.warnings?.[0]??'NO_FLEXIBLE_SLOT'}={}){
  const args={gapMinutes,policy,identityKey,usedIdentities,fallbackReason,crowd:crowdObservations,now};
  const preferred=run(cards,days,{...args,constrained:false});
  const constrained=run(cards,days,{...args,constrained:true});
@@ -92,6 +122,14 @@ export function scheduleFlexibleCards(cards,days,{gapMinutes=0,policy=null,ident
   // Compare only the same activities and same number of known pairs; do
   // not reward deleting visits or turning missing location into zero cost.
   if(sameSet&&compare(geo.quality,best.quality)>=0&&before.knownPairCount===after.knownPairCount&&before.knownPairCount>0&&after.knownActivityChainMeters<before.knownActivityChainMeters){best=geo;strategy='geography_hint'}
+ }
+ // Internal comparison only: model timing is an advisory alternative, never
+ // a new opening window or permission to move an existing appointment.
+ if(modelScheduleHints?.size){
+  const proposed=run(cards,days,{...args,constrained:true,modelScheduleHints,...(geographicHints.size>=2?{points:geographicHints}:{})});
+  if(preferModelSchedule(proposed,best,modelScheduleHints,geographicHints)){
+   best=proposed;strategy='model_schedule_hint';
+  }
  }
  // Keep original arrays so generation's trimmed slot views share activities
  // with the original day boundaries. No fixed time or day is modified.

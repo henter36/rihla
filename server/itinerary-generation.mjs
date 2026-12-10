@@ -1,5 +1,6 @@
-import {structuredDiscoveryIdentity,MODEL_FIRST_VISIT_VERSION} from './research-model-first-definition.mjs';
+import {structuredDiscoveryIdentity,MODEL_FIRST_VISIT_VERSION,MODEL_FIRST_SCHEDULE_VERSION} from './research-model-first-definition.mjs';
 import {validateResearchStrategy,validateModelFirstIdentity} from './generation-journey-policy.mjs';
+import {retainedScheduleHints} from './research-model-schedule-proposals.mjs';
 import {modelFirstVisitServices} from './research-model-first-visit-services.mjs';
 import {primaryTraceContext,initialCandidateAudit} from './generation-candidate-audit.mjs';
 import {validateModelBudgetProfile,candidateBudget} from './research-model-budget.mjs';
@@ -48,7 +49,7 @@ function chooseOfferedReplacement(candidates,start,records,preferences,target){
  return null;
 }
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=true,sourceBudgetOptions,modelBudgetProfile='legacy',researchStrategy='legacy',longTripRouteBudget=modelBudgetProfile==='expanded_v1'?LONG_TRIP_ROUTE_BUDGET:undefined,placePreparationTimeoutMs=180000}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=true,sourceBudgetOptions,modelBudgetProfile='legacy',researchStrategy='legacy',modelFirstVersion=MODEL_FIRST_VISIT_VERSION,longTripRouteBudget=modelBudgetProfile==='expanded_v1'?LONG_TRIP_ROUTE_BUDGET:undefined,placePreparationTimeoutMs=180000}={}){
  if(fencedRecovery&&(!durableDrafts||researcher||journeyRunner!==runJourney)){throw fail('GENERATION_RECOVERY_DISABLED',503)}
  if(!Number.isSafeInteger(placePreparationTimeoutMs)||placePreparationTimeoutMs<=0||placePreparationTimeoutMs>2147483647){throw fail('GENERATION_PLACE_TIMEOUT_INVALID',503)}
  const budgetOptions=Object.freeze({...sourceBudgetOptions});
@@ -56,7 +57,8 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  validateResearchStrategy(researchStrategy);
  if(researchStrategy==='model_first'&&(!fencedRecovery||!durableDrafts||researcher||journeyRunner!==runJourney))throw fail('MODEL_FIRST_REQUIRES_DURABLE_RECOVERY',503);
  const modelFirstModel=researchStrategy==='model_first'?validateModelFirstIdentity(researchStrategy,env.OPENAI_MODEL??''):undefined;
- const modelFirstDefinition=researchStrategy==='model_first'?structuredDiscoveryIdentity(MODEL_FIRST_VISIT_VERSION):undefined;
+ if(modelFirstVersion!==MODEL_FIRST_VISIT_VERSION&&(modelFirstVersion!==MODEL_FIRST_SCHEDULE_VERSION||researchStrategy!=='model_first'||typeof journeyServices?.discoverStructured!=='function'))throw fail('MODEL_FIRST_SCHEDULE_FIXTURE_REQUIRED',503);
+ const modelFirstDefinition=researchStrategy==='model_first'?structuredDiscoveryIdentity(modelFirstVersion):undefined;
  const policyOptions={modelBudgetProfile,researchStrategy,modelFirstModel,modelFirstDefinition};
  const drafts=new Map();let busy=false,reviews,activeRequestId=null;
  // Construct the review service only when reviewing a generated itinerary.
@@ -198,7 +200,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   const baseServices={validate:x=>x,discover,extract:researchActivities,enrich:enrichResearch,inspect:inspectSources,reconcile:reconcileEvidence,supplement:unifiedResearch,lookupIndex:configuredIndexLookup(env)};
   const services={...(researchStrategy==='model_first'?modelFirstVisitServices(baseServices):baseServices),...journeyServices};
   // Persist terminal progress together with the organized draft, not before it.
-  const resultWithContext=result=>({...result,sourceBudget:state.sourceBudget,modelBudgetProfile:state.modelBudgetProfile,sourceRegistryStatus:configuration.status,verificationContext:generationVerificationContext(state),...primaryTraceContext(state)});
+  const resultWithContext=result=>({...result,sourceBudget:state.sourceBudget,modelBudgetProfile:state.modelBudgetProfile,sourceRegistryStatus:configuration.status,verificationContext:generationVerificationContext(state),...primaryTraceContext(state),...(modelFirstVersion===MODEL_FIRST_SCHEDULE_VERSION?{modelScheduleHints:retainedScheduleHints(state,result.activities)}:{})});
   const save=durableDrafts?checkpoint=>{
    if(checkpoint.status==='completed')return onComplete(resultWithContext(checkpoint.result),checkpoint);
    if(executionToken!==null){return store.checkpointGenerationProgress(requestId,checkpoint,{captureDiscovery:true,executionToken})}
@@ -209,7 +211,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  }
  function buildDraft(input,normalized,rawResult){
   const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
-  const preview=assembleItinerary(input,result,{modelBudgetProfile});
+  const preview=assembleItinerary(input,result,{modelBudgetProfile,modelScheduleHints:modelFirstVersion===MODEL_FIRST_SCHEDULE_VERSION?rawResult.modelScheduleHints:undefined});
   const initialAudit=initialCandidateAudit(rawResult,result,preview);
   return {...(initialAudit?{initialCandidateAudit:initialAudit}:{}),requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,discoveryInput:input.discoveryInput,records:result.activities,sourceBudget:validateSourceBudget(result.sourceBudget),modelBudgetProfile,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,candidateBudget(modelBudgetProfile).total)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
  }
