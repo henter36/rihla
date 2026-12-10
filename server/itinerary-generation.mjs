@@ -1,3 +1,4 @@
+import {primaryTraceContext,initialCandidateAudit} from './generation-candidate-audit.mjs';
 import {validateModelBudgetProfile,candidateBudget} from './research-model-budget.mjs';
 import {randomUUID} from 'node:crypto';
 import {readGenerationStatus} from './generation-job-status.mjs';
@@ -188,7 +189,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   const {state,configuration}=recovered??configuredJourney(input,null,{});
   const services={validate:x=>x,discover,extract:researchActivities,enrich:enrichResearch,inspect:inspectSources,reconcile:reconcileEvidence,supplement:unifiedResearch,lookupIndex:configuredIndexLookup(env),...journeyServices};
   // Persist terminal progress together with the organized draft, not before it.
-  const resultWithContext=result=>({...result,sourceBudget:state.sourceBudget,modelBudgetProfile:state.modelBudgetProfile,sourceRegistryStatus:configuration.status,verificationContext:generationVerificationContext(state)});
+  const resultWithContext=result=>({...result,sourceBudget:state.sourceBudget,modelBudgetProfile:state.modelBudgetProfile,sourceRegistryStatus:configuration.status,verificationContext:generationVerificationContext(state),...primaryTraceContext(state)});
   const save=durableDrafts?checkpoint=>{
    if(checkpoint.status==='completed')return onComplete(resultWithContext(checkpoint.result),checkpoint);
    if(executionToken!==null){return store.checkpointGenerationProgress(requestId,checkpoint,{captureDiscovery:true,executionToken})}
@@ -200,7 +201,8 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  function buildDraft(input,normalized,rawResult){
   const result=recommendationGate&&Array.isArray(rawResult?.activities)?{...rawResult,activities:rawResult.activities.filter(c=>recommendationGate.research(c)!=='excluded')}:rawResult;
   const preview=assembleItinerary(input,result,{modelBudgetProfile});
-  return {requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,discoveryInput:input.discoveryInput,records:result.activities,sourceBudget:validateSourceBudget(result.sourceBudget),modelBudgetProfile,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,candidateBudget(modelBudgetProfile).total)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
+  const initialAudit=initialCandidateAudit(rawResult,result,preview);
+  return {...(initialAudit?{initialCandidateAudit:initialAudit}:{}),requestId:input.requestId,auditSampleId:randomUUID(),auditCreatedAt:clock(),normalized,preview,discoveryInput:input.discoveryInput,records:result.activities,sourceBudget:validateSourceBudget(result.sourceBudget),modelBudgetProfile,sourceRegistryStatus:result.sourceRegistryStatus,sourceCoverage:result.sourceCoverage,verificationContext:result.verificationContext,alternatives:Array.isArray(result.alternatives)?structuredClone(result.alternatives.slice(0,candidateBudget(modelBudgetProfile).total)):[],fixedCandidateIds:(result.preview?.trip?.days??[]).flatMap(day=>(day.activities??[]).filter(a=>a.fixed).map(a=>a.id)),preferences:input.preferences,pendingEdit:null,pendingRepair:null,expiresAt:clock()+GENERATION_LIMITS.ttlMinutes*60000,approved:false};
  }
  function persistDurableDraft(d,terminalProgress,executionToken=null){
   const saved=store.completeGenerationJob(d.requestId,{tripId:d.preview.trip.id,revision:d.preview.trip.revision,expiresAt:d.expiresAt,draft:d,...(terminalProgress?{terminalProgress}:{}),...(executionToken===null?{}:{executionToken})});

@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {initialCandidateAudit,primaryTraceContext,projectInitialCandidateAudit} from '../server/generation-candidate-audit.mjs';
+import {generationDraftSnapshot,restoreGenerationDraftSnapshot} from '../server/generation-draft-snapshot.mjs';
+import {restoreDurableDraft} from '../server/generation-durable-coordinator.mjs';
+import {openOwnedStore} from '../server/owned-store.mjs';
 import {auditPrimaryCandidateDisposition} from '../server/research-candidate-disposition.mjs';
 import {assembleItinerary,normalizeGeneration} from '../server/itinerary-planner.mjs';
 const date='2026-12-22';
@@ -24,4 +28,36 @@ test('missing downstream record is explicitly unaccounted instead of invalid',()
  assert.equal(audit.unaccounted,1);
  assert.equal(audit.rows[1].finalReason,'REVIEW_RECORD_MISSING');
  assert.equal(auditPrimaryCandidateDisposition({},null,null).generatedCandidates,null);
+});
+
+test('initial audit is owner-scoped and durable, accounts for an explicit recommendation exclusion and strips extra data',()=>{
+ const trace=primaryTraceContext({researchStrategy:'model_first',stages:{'provider:discovery':{value:checkpoint}}});
+ assert.deepEqual(trace.primaryDiscoveryTrace.cards,[{id:'activity-1'},{id:'activity-2'}]);
+ assert.deepEqual(primaryTraceContext({researchStrategy:'legacy'}),{});
+ const raw={activities:records,...trace},result={activities:[records[0]]},preview=assembleItinerary(input,result);
+ const audit=initialCandidateAudit(raw,result,preview);
+ assert.equal(audit.rows[1].finalReason,'RECOMMENDATION_GATE_EXCLUDED');
+ assert.equal(audit.unaccounted,0);
+ const draft={preview,records:result.activities,preferences:input.preferences,fixedCandidateIds:[],alternatives:[],approved:false,initialCandidateAudit:{...audit,raw:'RAW-MARKER'}};
+ const snapshot=generationDraftSnapshot(draft);
+ assert.deepEqual(snapshot.initialCandidateAudit,audit);
+ assert.equal(JSON.stringify(snapshot).includes('RAW-MARKER'),false);
+ assert.equal(restoreGenerationDraftSnapshot(snapshot).preview.initialCandidateAudit,undefined);
+ const store=openOwnedStore(':memory:',{ownerId:'owner_A'});
+ try{
+  store.claimGenerationJob(input.requestId,'fixture');
+  store.completeGenerationJob(input.requestId,{tripId:preview.trip.id,revision:1,expiresAt:Date.now()+60000,draft});
+  const stored=store.readGenerationDraft(input.requestId);
+  const restored=restoreDurableDraft(stored,{env:{}});
+  assert.deepEqual(restored.initialCandidateAudit,audit);
+  const edited={...draft,preview:{...preview,trip:{...preview.trip,revision:2}}};
+  assert.deepEqual(generationDraftSnapshot(edited).initialCandidateAudit,audit);
+ }finally{store.close()}
+});
+test('initial audit rejects fabricated counts and does not fabricate old trace',()=>{
+ const result={activities:records},preview=assembleItinerary(input,result);
+ assert.equal(initialCandidateAudit(result,result,preview),null);
+ const audit=initialCandidateAudit({...result,primaryDiscoveryTrace:checkpoint},result,preview);
+ assert.throws(()=>projectInitialCandidateAudit({...audit,unaccounted:42}),{code:'INVALID_INITIAL_CANDIDATE_AUDIT'});
+ assert.throws(()=>projectInitialCandidateAudit({...audit,revision:2}),{code:'INVALID_INITIAL_CANDIDATE_AUDIT'});
 });
