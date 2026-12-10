@@ -1,3 +1,5 @@
+import {assertStructuredDiscoveryIdentity} from './research-model-first-definition.mjs';
+import {isDeepStrictEqual} from 'node:util';
 // M1 offline slice: use the same durable discovery checkpoint and candidate
 // normalizer as legacy. No live provider client or additional data store.
 import {parseResearch,ProviderError} from './providers.mjs';
@@ -18,18 +20,20 @@ function traceFields(normalized){
   return traceUnavailableFields();
  }
 }
-export function projectModelFirstCheckpoint(raw,body,{modelBudgetProfile='legacy'}={}){
+export function projectModelFirstCheckpoint(raw,body,{modelBudgetProfile='legacy',modelFirstDefinition}={}){
  const input=research(body);
  const report=parseResearch(raw);
- const normalized=replayStructuredCalibration(raw,input,{modelBudgetProfile,acceptVisitProposals:true});
+ const definition=modelFirstDefinition===undefined?undefined:assertStructuredDiscoveryIdentity(modelFirstDefinition);
+ const normalized=replayStructuredCalibration(raw,input,{modelBudgetProfile,acceptVisitProposals:true,requiredVersion:definition?.version});
  const sources=items=>items.map(s=>({url:s.url,title:typeof s.title==='string'?s.title.slice(0,300):''}));
  return {version:1,status:'research_candidate',researchStrategy:'model_first',destination:input.destination,startDate:input.startDate,endDate:input.endDate,
-  ...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile,allowEmpty:false}),cards:normalized.cards,...traceFields(normalized),rejected:normalized.rejected,rejections:normalized.rejections,unparsedEvidenceBlocks:[],evidenceBlockCount:normalized.attributedCandidates,
+  ...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile,allowEmpty:false}),...(definition?{modelFirstDefinition:definition}:{}),cards:normalized.cards,...traceFields(normalized),rejected:normalized.rejected,rejections:normalized.rejections,unparsedEvidenceBlocks:[],evidenceBlockCount:normalized.attributedCandidates,
   sources:sources(report.sources),consultedSources:sources(report.consultedSources),checkedAt:report.checkedAt,searchCalls:report.searchCalls};
 }
 export function validateModelFirstCheckpoint(checkpoint,input,options){
  if(checkpoint?.researchStrategy!=='model_first')throw new ProviderError('INVALID_DISCOVERY_CHECKPOINT','استراتيجية نتيجة الاكتشاف المحفوظة لا تطابق الطلب');
  const validated=validateDiscoveryCheckpoint(checkpoint,input,options);
+ if(options?.modelFirstDefinition!==undefined&&!isDeepStrictEqual(validated.modelFirstDefinition,assertStructuredDiscoveryIdentity(options.modelFirstDefinition)))throw new ProviderError('INVALID_DISCOVERY_CHECKPOINT','نسخة تعريف الاكتشاف المحفوظ لا تطابق الطلب');
  // Checkpoints written before this diagnostic was added can still be replayed;
  // their missing trace is unknown, not zero lost candidates.
  const {candidateTrace,generatedCandidates,candidateTraceDiagnostic,...rest}=validated;

@@ -6,6 +6,8 @@ import {projectJourneyProgress} from '../server/generation-journey-progress.mjs'
 import {discoverStructured} from '../server/research-model-first-provider.mjs';
 import {researchActivities} from '../server/research-plan.mjs';
 import {openOwnedStore} from '../server/owned-store.mjs';
+import {structuredDiscoveryIdentity} from '../server/research-model-first-definition.mjs';
+import {openUsageLedger} from '../server/provider-usage.mjs';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -101,4 +103,65 @@ test('internal journey sends structured discovery through the metered transport 
  assert.equal(state.stages['provider:discovery'].value.cards.length,1);
  assert.ok(!JSON.stringify(state.stages['provider:discovery'].value).includes('RAW-ONLY-MARKER'));
  assert.equal(result.activities[0].verification,'independent_source_check_pending');
+});
+
+test('invalid structured response is metered once, durably failed and never replayed',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-invalid-structured-'));
+ const ledger=openUsageLedger(join(dir,'usage.sqlite')),store=openOwnedStore(join(dir,'jobs.sqlite'),{ownerId:'owner_A'});
+ const id='11111111-1111-4111-8111-111111111111';
+ const f=fixture(),state=newJourneyState(input,hosts,Date.now(),undefined,'legacy','model_first');
+ const env={OPENAI_API_KEY:'fixture',OPENAI_MODEL:'fixture-model',RIHLA_OPENAI_DAILY_LIMIT:'5',RIHLA_OPENAI_RATES_JSON:JSON.stringify({'fixture-model':{inputUsdPerMillion:2,cachedUsdPerMillion:0.5,outputUsdPerMillion:8,searchUsdPerCall:0.01}})};
+ let calls=0;
+ try{
+  store.claimGenerationJob(id,'normalized');
+  f.services.discoverStructured=(body,options)=>discoverStructured(body,{...options,ledger});
+  const raw=response();
+  raw.output[1].content[0].text=raw.output[1].content[0].text.slice(0,-1)+',"unexpected":true}';
+  raw.usage={input_tokens:1000,input_tokens_details:{cached_tokens:200},output_tokens:500,output_tokens_details:{reasoning_tokens:100}};
+  const options={...f,env,fetcher:async(address)=>{
+   assert.equal(address,'https://api.openai.com/v1/responses');calls++;return new Response(JSON.stringify(raw));
+  },save:s=>store.checkpointGenerationProgress(id,s,{captureDiscovery:true})};
+  await assert.rejects(runJourney(state,options),{code:'INVALID_EXTRACTION'});
+  const progress=store.readGenerationProgress(id);
+  assert.equal(progress.stages.find(s=>s.name==='provider:discovery').status,'failed');
+  assert.equal(store.readGenerationDiscovery(id),null);
+  assert.throws(()=>restorePolicyBoundJourneyState(input,hosts,null,progress,{},undefined,{researchStrategy:'model_first'}),{code:'STAGE_REQUIRES_REVIEW'});
+  await assert.rejects(runJourney(state,{...options,save:()=>{}}),{code:'STAGE_REQUIRES_REVIEW'});
+  assert.equal(calls,1);
+  const usage=ledger.status(env).providers.find(p=>p.provider==='openai');
+  assert.equal(usage.attempts,1);
+  const event=usage.reportedUsage[0];
+  assert.equal(event.responses,1);assert.equal(event.inputTokens,1000);assert.equal(event.outputTokens,500);
+  assert.equal(event.reportedSearchCalls,1);assert.equal(event.pricedAttempts,1);
+  assert.ok(Math.abs(event.estimatedReportedUsageUsd-0.0157)<1e-10);
+ }finally{store.close();ledger.close();rmSync(dir,{recursive:true,force:true})}
+});
+
+test('bound definition is in progress and checkpoint; changed or missing version cannot resume',async()=>{
+ const f=fixture(),state=newJourneyState(input,hosts,Date.now(),undefined,'legacy','model_first');
+ state.modelFirstDefinition=structuredDiscoveryIdentity(1);
+ let progress,checkpoint;
+ await assert.rejects(runJourney(state,{...f,save:s=>{
+  if(s.stages['provider:discovery']?.status==='completed'&&!s.stages.extract_local){
+   progress=projectJourneyProgress(s);checkpoint=structuredClone(s.stages['provider:discovery'].value);throw new Error('stop');
+  }
+ }}),/stop/);
+ assert.deepEqual(checkpoint.modelFirstDefinition,state.modelFirstDefinition);
+ assert.deepEqual(progress.stages[0].modelFirstDefinition,state.modelFirstDefinition);
+ const options={researchStrategy:'model_first',modelFirstDefinition:state.modelFirstDefinition};
+ for(const wrong of [undefined,structuredDiscoveryIdentity(2),{version:1,fingerprint:'a'.repeat(64)}]){
+  assert.throws(()=>restorePolicyBoundJourneyState(input,hosts,null,progress,{'provider:discovery':checkpoint},undefined,{...options,modelFirstDefinition:wrong}),{code:'STAGE_REQUIRES_REVIEW'});
+ }
+ const bad={...checkpoint,modelFirstDefinition:structuredDiscoveryIdentity(2)};
+ assert.throws(()=>restorePolicyBoundJourneyState(input,hosts,null,progress,{'provider:discovery':bad},undefined,options),{code:'STAGE_REQUIRES_REVIEW'});
+ const resumed=restorePolicyBoundJourneyState(input,hosts,null,progress,{'provider:discovery':checkpoint},undefined,options);
+ await runJourney(resumed,{...f,save:()=>{}});
+ assert.deepEqual(f.calls,['structured']);
+});
+test('V1 response cannot satisfy a request bound to V2',async()=>{
+ const f=fixture(),state=newJourneyState(input,hosts,Date.now(),undefined,'legacy','model_first');
+ state.modelFirstDefinition=structuredDiscoveryIdentity(2);
+ await assert.rejects(runJourney(state,{...f,save:()=>{}}),{code:'INVALID_EXTRACTION'});
+ assert.equal(state.stages['provider:discovery'].status,'failed');
+ assert.deepEqual(f.calls,['structured']);
 });

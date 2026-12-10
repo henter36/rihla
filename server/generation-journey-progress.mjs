@@ -1,5 +1,6 @@
 // Durable progress must not serialize provider results or source page bodies.
 // Progress alone is not a replayable journey state; external results must be supplied separately.
+import {isDeepStrictEqual} from 'node:util';
 import {journeyPolicyFingerprint} from './generation-journey-policy.mjs';
 const PROVIDERS=new Set(['provider:discovery','provider:primary_review','provider:supplement_discovery','provider:supplement_review','provider:critical_review']);
 const STAGES=new Set([...PROVIDERS,'extract_local','review_primary','inspect_primary','reconcile_primary','discover_supplement','review_supplement','inspect_supplement','reconcile_final','reconcile_targeted_review','inspect_critical','reconcile_critical']);
@@ -11,7 +12,9 @@ const fail=()=>Object.assign(Error('GENERATION_PROGRESS_INVALID'),{code:'GENERAT
 function stageEntry(name,step){
  if(!STAGES.has(name)||!STEP_STATES.has(step?.status)||!stamp(step.startedAt)){throw fail()}
  if(step.status==='completed'&&(!stamp(step.completedAt)||step.completedAt<step.startedAt)){throw fail()}
- return {name,status:step.status,startedAt:step.startedAt,...(step.status==='completed'?{completedAt:step.completedAt}:{})};
+ const definition=step.modelFirstDefinition;
+ if(definition!==undefined&&(name!=='provider:discovery'||![1,2].includes(definition?.version)||!/^([a-f0-9]{64})$/.test(definition?.fingerprint??'')))throw fail();
+ return {name,status:step.status,startedAt:step.startedAt,...(definition===undefined?{}:{modelFirstDefinition:{version:definition.version,fingerprint:definition.fingerprint}}),...(step.status==='completed'?{completedAt:step.completedAt}:{})};
 }
 export function projectJourneyProgress(state){
  if(state?.version!==1||!STATES.has(state.status)||!stamp(state.createdAt)||!state.stages||Array.isArray(state.stages)||typeof state.stages!=='object'){throw fail()}
@@ -71,7 +74,7 @@ export function validateJourneyProgressAdvance(previous,next){
  const byName=new Map(next.stages.map(s=>[s.name,s]));
  for(const prior of previous.stages){
   const step=byName.get(prior.name);
-  if(!step||step.startedAt!==prior.startedAt){throw fail()}
+  if(!step||step.startedAt!==prior.startedAt||!isDeepStrictEqual(step.modelFirstDefinition,prior.modelFirstDefinition)){throw fail()}
   if(prior.status!=='started'&&(step.status!==prior.status||step.completedAt!==prior.completedAt)){throw fail()}
  }
 }

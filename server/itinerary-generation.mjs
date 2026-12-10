@@ -1,3 +1,4 @@
+import {structuredDiscoveryIdentity,MODEL_FIRST_VISIT_VERSION} from './research-model-first-definition.mjs';
 import {validateResearchStrategy,validateModelFirstIdentity} from './generation-journey-policy.mjs';
 import {modelFirstVisitServices} from './research-model-first-visit-services.mjs';
 import {primaryTraceContext,initialCandidateAudit} from './generation-candidate-audit.mjs';
@@ -57,7 +58,8 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  validateResearchStrategy(researchStrategy);
  if(researchStrategy==='model_first'&&(!fencedRecovery||!durableDrafts||researcher||journeyRunner!==runJourney))throw fail('MODEL_FIRST_REQUIRES_DURABLE_RECOVERY',503);
  const modelFirstModel=researchStrategy==='model_first'?validateModelFirstIdentity(researchStrategy,env.OPENAI_MODEL??''):undefined;
- const policyOptions={modelBudgetProfile,researchStrategy,modelFirstModel};
+ const modelFirstDefinition=researchStrategy==='model_first'?structuredDiscoveryIdentity(MODEL_FIRST_VISIT_VERSION):undefined;
+ const policyOptions={modelBudgetProfile,researchStrategy,modelFirstModel,modelFirstDefinition};
  const drafts=new Map();let busy=false,reviews,activeRequestId=null;
  // Construct the review service only when reviewing a generated itinerary.
  // Independent discovery endpoints must never access the trip store.
@@ -189,6 +191,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   const sourceBudget=sourceBudgetForTrip(input,budgetOptions);
   const state=progress?restorePolicyBoundJourneyState(input,hosts,configuration.registry,progress,results,sourceBudget,policyOptions):newJourneyState(input,hosts,clock(),sourceBudget,modelBudgetProfile,researchStrategy);
   if(modelFirstModel!==undefined)state.modelFirstModel=modelFirstModel;
+  if(modelFirstDefinition!==undefined)state.modelFirstDefinition=modelFirstDefinition;
   state.sourceRegistry=configuration.registry;
   return {state,configuration};
  }
