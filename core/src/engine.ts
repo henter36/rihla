@@ -1,5 +1,5 @@
 export type Mode = 'car'|'transit'|'walk'|'taxi';
-export type Activity = {id:string; title:string; place:string; start:number; duration:number; earliest?:number; latest?:number; fixed?:boolean; completed?:boolean; bookingKey?:string; bookingEvidence?:'provider'|'user'};
+export type Activity = {id:string; title:string; place:string; start:number; duration:number; durationBasis?:'published'|'model_estimate'|'traveler'; earliest?:number; latest?:number; fixed?:boolean; completed?:boolean; bookingKey?:string; bookingEvidence?:'provider'|'user'};
 export type Day = {id:string; date:string; zone:string; startPlace:string; endPlace:string; start:number; end:number; mode:Mode; activities:Activity[]};
 export type Route = {from:string; to:string; mode:Mode; minutes:number; evidence:'verified'|'estimate'; departure?:number; arrival?:number; dayId?:string};
 export type Trip = {id:string; revision:number; days:Day[]; routes:Route[]; destination?:string; destinationCity?:string; destinationCountry?:string; travelers?:{adults:number;children:number}};
