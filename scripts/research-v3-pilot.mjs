@@ -9,7 +9,7 @@ import {modelJourneyBudget} from '../server/research-model-budget.mjs';
 import {dailyLimit,openUsageLedger,usagePath} from '../server/provider-usage.mjs';
 import {openAIRate} from '../server/provider-meter.mjs';
 import {pilotBudgetConfig,pilotRequestEnvelope,openPilotBudget} from '../server/research-v3-pilot-budget.mjs';
-import {pilotDraftReport} from '../server/research-v3-pilot-report.mjs';
+import {pilotDraftReport,pilotFailureDiagnostics} from '../server/research-v3-pilot-report.mjs';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {createItineraryGeneration} from '../server/itinerary-generation.mjs';
 import {createMeteredV3JourneyServices} from '../server/research-model-first-pilot.mjs';
@@ -81,7 +81,7 @@ async function execute(input,plan){
   print({status:'draft_ready',plan,requestId:input.requestId,elapsedMs:Date.now()-started,usage:tracker.report(),financialBudget:budget.report(),restoration,...pilotDraftReport(store,input.requestId,reopened),canApprove:false,bookingExecuted:false,note:'Live research draft only. Routes, final approval and availability are not verified. Usage costs are estimates, not invoices.'});
   if(!restoration.sameTrip||!restoration.sameUsage)process.exitCode=1;
  }catch(e){
-  print({status:'failed',requestId:input.requestId,elapsedMs:Date.now()-started,usage:tracker?.report()??[],financialBudget:budget?.report()??null,code:typeof e?.code==='string'&&/^[A-Z_]+$/.test(e.code)?e.code:'PILOT_FAILED',retryAutomatically:false});
+  print({status:'failed',requestId:input.requestId,elapsedMs:Date.now()-started,usage:tracker?.report()??[],financialBudget:budget?.report()??null,researchDiagnostics:pilotFailureDiagnostics(e),code:typeof e?.code==='string'&&/^[A-Z_]+$/.test(e.code)?e.code:'PILOT_FAILED',retryAutomatically:false});
   process.exitCode=1;
  }finally{try{store?.close()}finally{try{budget?.close()}finally{ledger.close()}}}
 }
