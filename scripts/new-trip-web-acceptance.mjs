@@ -1,0 +1,223 @@
+// «رحلة جديدة» web acceptance (#485): the existing screen, a synthetic three-day trip, a real
+// Chromium driven over CDP, and the device fixture. No real provider, no added npm dependency.
+// It checks, against the draft the app itself received:
+//   1. the schedule is shown exactly in the order and at the times the server returned,
+//   2. each activity names its source (or says it has none),
+//   3. transfer durations are shown for every leg the route review estimated,
+//   4. leaving the screen (another tab) and coming back reopens the same draft without a new
+//      search; after a full reload the draft is still stored on the server unchanged. The web
+//      build keeps nothing on the device by design, so reopening after closing the page is a
+//      phone check (file storage), not a web one.
+// Usage: the project does not depend on react-dom/react-native-web, so build the web export from a
+// throw-away copy of mobile/ (with contracts/ beside it) that has them installed:
+//   cp -r mobile contracts /tmp/rihla-web/ && cd /tmp/rihla-web/mobile && npm ci
+//   npx expo install react-dom react-native-web && npx expo export --platform web --output-dir /tmp/rihla-web/out
+//   node scripts/new-trip-web-acceptance.mjs --web /tmp/rihla-web/out [--model-first]
+// Port 8788 on 127.0.0.1 must be free (the app's default server address).
+// --model-first needs a device fixture that reports generationStrategy==='model_first';
+// until the server exposes that mode the run stops instead of testing the legacy path.
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdtempSync,rmSync,readFileSync,existsSync,statSync,readdirSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,extname,resolve,sep} from 'node:path';
+import {createRequire} from 'node:module';
+import {createFixtureServer} from '../server/device-fixture.mjs';
+
+const require=createRequire(import.meta.url);
+const nt=require('../mobile/ui/new-trip-model.cjs');
+const args=process.argv.slice(2);
+const webDir=args.includes('--web')?resolve(args[args.indexOf('--web')+1]??''):null;
+const modelFirst=args.includes('--model-first');
+if(!webDir||!existsSync(join(webDir,'index.html')))throw new Error('Pass --web DIR with an Expo web export (see the header).');
+const chrome=process.env.RIHLA_BROWSER||['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'].find(p=>existsSync(p));
+if(!chrome)throw new Error('Chrome/Chromium is required');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let diagnose=async()=>'';
+async function until(fn,label,timeout=30000){
+ const end=Date.now()+timeout;
+ while(Date.now()<end){
+  if(await fn())return;
+  await sleep(150);
+ }
+ throw new Error('Acceptance timed out: '+label+'\nScreen: '+(await diagnose().catch(()=>'')));
+}
+
+// The app's default server is http://127.0.0.1:8788 (App.js); serve the build and proxy the
+// fixture API on that one origin so the app needs no address change.
+const fixture=createFixtureServer({host:'127.0.0.1',...(modelFirst?{generationStrategy:'model_first'}:{})});
+if(modelFirst&&fixture.generationStrategy!=='model_first'){
+ fixture.cleanup?.();
+ throw new Error('MODEL_FIRST_FIXTURE_UNAVAILABLE: the device fixture does not report generationStrategy model_first yet.');
+}
+const TYPES={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.ttf':'font/ttf','.ico':'image/x-icon'};
+// Static files: a fixed list made once from the export, looked up by exact path. No file path is
+// built from a request, and anything not in the list goes to the fixture's own handler in this
+// process (no forwarded request).
+const files=new Map(readdirSync(webDir,{recursive:true}).map(String).filter(rel=>statSync(join(webDir,rel)).isFile())
+ .map(rel=>['/'+rel.split(sep).join('/'),join(webDir,rel)]));
+files.set('/',join(webDir,'index.html'));
+const api=fixture.server.listeners('request')[0];
+const front=http.createServer((req,res)=>{
+ const file=req.method==='GET'?files.get(req.url.split('?')[0]):undefined;
+ if(file===undefined)return api(req,res);
+ res.writeHead(200,{'Content-Type':TYPES[extname(file)]??'application/octet-stream'});
+ res.end(readFileSync(file));
+});
+const profile=mkdtempSync(join(tmpdir(),'rihla-newtrip-'));
+let child,ws;
+const grouped=process.platform!=='win32';
+function signalBrowser(signal){
+ if(!child?.pid)return;
+ try{if(grouped)process.kill(-child.pid,signal);else if(child.exitCode===null)child.kill(signal)}catch(e){if(e.code!=='ESRCH')throw e}
+}
+
+try{
+ front.listen(8788,'127.0.0.1');await once(front,'listening');
+ const base='http://127.0.0.1:8788';
+ child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-extensions','--no-first-run','--no-default-browser-check','--no-proxy-server','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--window-size=390,844','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','pipe'],detached:grouped});
+ let exited=false;child.on('exit',()=>{exited=true});
+ const portFile=join(profile,'DevToolsActivePort');
+ await until(()=>{
+  if(exited)throw new Error('Browser failed to start');
+  return existsSync(portFile);
+ },'Chrome startup',45000);
+ const port=readFileSync(portFile,'utf8').split('\n')[0];
+ const target=(await (await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(x=>x.type==='page');
+ ws=new WebSocket(target.webSocketDebuggerUrl);await new Promise((ok,ko)=>{ws.addEventListener('open',ok,{once:true});ws.addEventListener('error',ko,{once:true})});
+ let seq=0;const pending=new Map(),errors=[],requests=new Map(),bodies=[];
+ const cdp=(method,params={})=>new Promise((ok,ko)=>{
+  const id=++seq,timer=setTimeout(()=>{pending.delete(id);ko(new Error('CDP timeout: '+method))},20000);
+  pending.set(id,{ok,ko,timer});ws.send(JSON.stringify({id,method,params}));
+ });
+ ws.addEventListener('message',event=>{
+  const m=JSON.parse(event.data);
+  if(m.id){const p=pending.get(m.id);if(p){pending.delete(m.id);clearTimeout(p.timer);m.error?p.ko(new Error(m.error.message)):p.ok(m.result)}}
+  if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description??m.params.exceptionDetails.text);
+  if(m.method==='Network.requestWillBeSent'&&m.params.request.url.startsWith(base+'/itineraries'))requests.set(m.params.requestId,{method:m.params.request.method,path:m.params.request.url.slice(base.length)});
+  if(m.method==='Network.loadingFinished'&&requests.has(m.params.requestId)){
+   const r=requests.get(m.params.requestId);
+   cdp('Network.getResponseBody',{requestId:m.params.requestId}).then(b=>{try{bodies.push({...r,json:JSON.parse(b.body)})}catch{/* not JSON */}}).catch(()=>{});
+  }
+ });
+ await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Network.enable');
+ const evaluate=async expression=>{
+  const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+  if(r.exceptionDetails)throw new Error('DOM evaluation failed: '+r.exceptionDetails.text);
+  return r.result.value;
+ };
+ const q=JSON.stringify;
+ // Accessible name = aria-label, else visible text. Only rendered elements count.
+ const FIND=`(role,name,exact)=>[...document.querySelectorAll('[role="'+role+'"]')].filter(e=>e.getClientRects().length).find(e=>{const t=(e.getAttribute('aria-label')||e.textContent||'').trim();return exact?t===name:t.includes(name)})`;
+ const exists=(role,name,exact=true)=>evaluate(`!!(${FIND})(${q(role)},${q(name)},${exact})`);
+ async function pressAt(expr,label){
+  const box=await evaluate(`(()=>{const e=${expr};if(!e)return null;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+  if(!box)throw new Error('Not found: '+label);
+  for(const type of ['mouseMoved','mousePressed','mouseReleased'])await cdp('Input.dispatchMouseEvent',{type,x:box.x,y:box.y,button:'left',clickCount:1});
+  await sleep(250);
+ }
+ const press=(role,name,exact=true)=>pressAt(`(${FIND})(${q(role)},${q(name)},${exact})`,role+' '+name);
+ async function type(label,text){
+  await pressAt(`document.querySelector('input[aria-label=${q(label)}],textarea[aria-label=${q(label)}],input[placeholder=${q(label)}]')`,'field '+label);
+  await cdp('Input.insertText',{text});await sleep(150);
+ }
+ const lines=async()=>(await evaluate('document.body.innerText')).split('\n').map(s=>s.trim()).filter(Boolean);
+ diagnose=async()=>(await lines()).slice(0,40).join(' | ');
+ const draftsReceived=()=>bodies.filter(b=>b.method!=='POST'||b.path==='/itineraries/generate').map(b=>b.json).filter(j=>j?.status==='itinerary_draft'&&j.model);
+ const generateCalls=()=>[...requests.values()].filter(r=>r.method==='POST'&&/^\/itineraries\/(generate|jobs)$/.test(r.path)).length;
+
+ async function connect(){
+  await cdp('Page.navigate',{url:base+'/'});
+  await until(()=>exists('button','متابعة'),'consent screen');
+  await press('button','متابعة');
+  await type('رمز الاختبار المؤقت',fixture.token);
+  await press('button','اتصل بالخادم');
+  await until(()=>exists('button','افتح الواجهة الجديدة على هذا الخادم'),'connected');
+  await press('button','افتح الواجهة الجديدة على هذا الخادم');
+ }
+ // The draft as the screen shows it: per day, time · title · place? · source, in order.
+ async function assertDraftShown(draft,label){
+  const view=nt.draftView(draft,Date.now()),shown=await lines();
+  for(const [i,day] of view.days.entries()){
+   const from=shown.indexOf(day.title),next=view.days[i+1]?shown.indexOf(view.days[i+1].title):shown.length;
+   assert.ok(from>=0&&next>from,label+': day header shown in order: '+day.title);
+   const block=shown.slice(from+1,next);
+   assert.equal(block.filter(l=>/^\d\d:\d\d$/.test(l)).length,day.items.length,label+': no extra or missing visits on '+day.title);
+   let at=0;
+   for(const item of day.items){
+    for(const want of [item.time,item.title+(item.fixed?' · ثابت':''),...(item.place?[item.place]:[]),item.source]){
+     const k=block.indexOf(want,at);
+     assert.ok(k>=at,`${label}: «${want}» shown in its place on ${day.title}`);
+     at=k+1;
+    }
+   }
+  }
+  return view;
+ }
+
+ // 1. A synthetic three-day request through the existing screen.
+ await connect();
+ await until(()=>exists('button','+ رحلة جديدة'),'trips list');
+ await press('button','+ رحلة جديدة');
+ await type('إلى أين؟','مدريد');
+ await type('أين ستقيم؟','فندق اصطناعي');
+ await press('radio','3');
+ await press('checkbox','فن');
+ await press('checkbox','أوافق',false);
+ await press('button','اقترح البرنامج');
+ await until(()=>exists('button','جهّز الأماكن والانتقالات'),'draft shown',90000);
+ await until(()=>draftsReceived().length>0,'draft body captured');
+ const draft=draftsReceived().at(-1),requestId=draft.requestId;
+ const view=await assertDraftShown(draft,'first draft');
+ assert.equal(view.days.length,3);
+ // The app may try the job queue first and fall back to direct generation: one search, one or
+ // two requests. What must not happen is any further request after the draft exists.
+ const searches=generateCalls();
+ assert.ok(searches>=1&&searches<=2);
+
+ // 2. Leave the screen through the tab bar and come back: the same draft is reopened from the
+ //    server (read back, no new search).
+ await press('tab','الآن',false);
+ await until(async()=>!(await exists('button','جهّز الأماكن والانتقالات')),'left the draft');
+ await press('tab','رحلاتي',false);
+ await until(()=>exists('button','جهّز الأماكن والانتقالات'),'draft reopened on return');
+ await assertDraftShown(draft,'resumed draft');
+ assert.equal(generateCalls(),searches,'resuming does not search again');
+
+ // 3. Places and transfers: every estimated leg shows its duration and arrival.
+ await press('button','جهّز الأماكن والانتقالات');
+ for(let round=0;round<20;round++){
+  if(await exists('button','احفظ الرحلة'))break;
+  if(await exists('button','لكل محطات',false)){await press('button','لكل محطات',false);continue}
+  if(await exists('button','(اصطناعي)',false)){await press('button','(اصطناعي)',false);continue}
+  for(const name of ['راجع الانتقالات والأماكن','راجع الانتقالات','تابع'])if(await exists('button',name)){await press('button',name);break}
+  await sleep(500);
+ }
+ await until(()=>exists('button','احفظ الرحلة'),'route review shown',60000);
+ const review=bodies.filter(b=>b.method==='POST'&&b.path===`/itineraries/${requestId}/route-review`).at(-1)?.json;
+ assert.ok(review,'route review body captured');
+ const legs=JSON.stringify(review).match(/"durationMinutes":\d+/g)?.length??0;
+ // One line per leg: «<mode> <N> د · تصل HH:MM …» (edit-model). Plain string checks, no regex.
+ const shownLegs=(await lines()).filter(l=>l.includes(' د · تصل ')&&l.includes(' بهامش ')).length;
+ assert.ok(legs>0,'the route review estimated legs');
+ assert.equal(shownLegs,legs,'one line with duration and arrival per estimated leg');
+
+ // 4. Full reload: the web build keeps nothing on the device by design; the draft is still
+ //    stored on the server, unchanged.
+ await cdp('Page.navigate',{url:'about:blank'});await sleep(300);
+ await connect();
+ const stored=await (await fetch(`${base}/itineraries/${requestId}`,{headers:{Authorization:'Bearer '+fixture.token}})).json();
+ assert.deepEqual(stored.model.days.map(d=>d.items.filter(i=>i.kind!=='transition').map(i=>[i.id,i.start])),
+  draft.model.days.map(d=>d.items.filter(i=>i.kind!=='transition').map(i=>[i.id,i.start])),'server copy keeps the same order and times');
+ assert.equal(generateCalls(),searches,'reload does not search again');
+ assert.deepEqual(errors,[]);
+ console.log(`PASS: «رحلة جديدة» web, ${modelFirst?'model_first':'legacy'} fixture — 3 days, ${view.days.reduce((n,d)=>n+d.items.length,0)} visits in server order with sources, ${shownLegs} transfer lines, resume without a new search, server copy intact after reload`);
+}finally{
+ try{ws?.close()}catch{/* closing */}
+ signalBrowser('SIGTERM');await sleep(400);signalBrowser('SIGKILL');
+ front.close();front.closeAllConnections?.();
+ fixture.cleanup?.();
+ rmSync(profile,{recursive:true,force:true,maxRetries:10,retryDelay:150});
+}

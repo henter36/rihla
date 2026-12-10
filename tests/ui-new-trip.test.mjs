@@ -229,3 +229,42 @@ test('#113: the route step counts stations with the right form', () => {
   assert.match(hint(5, 2), /حدد مكان محطتين فقط/);
   assert.match(hint(5, 3), /حدد مكان 3 محطات فقط/);
 });
+
+// #485: the draft names where each activity comes from before the traveler saves anything,
+// from the contract's own model.sources — the same text the activity card uses.
+test('draft view: each activity names its source sites and check state, or says it has none', () => {
+  const sample = JSON.parse(read('contracts/examples/current/trip-model.json'));
+  const draft = pe.generatedDraft(nt.buildRequest(filled(), ID, NOW), sample, new Date(NOW));
+  const items = draft.model.days.flatMap(d => d.items).filter(it => it.kind === 'activity');
+  const [a, b, c] = items;
+  const patch = new Map([[a.id, {sourceIds: ['s1', 's2']}], [b.id, {sourceIds: ['s3', 's4']}], [c.id, {sourceIds: [], provenance: 'user_added'}]]);
+  const src = (id, activityId, url, status) => ({id, activityId, url, field: 'openingHours', status, authority: 'organizer', retrievedAt: '2026-12-01T10:00:00Z'});
+  const model = {...draft.model,
+    days: draft.model.days.map(d => ({...d, items: d.items.map(it => ({...it, ...patch.get(it.id)}))})),
+    sources: [src('s1', 'x', 'https://www.agenda.example.org/a', 'verified'), src('s2', 'x', 'https://agenda.example.org/b', 'verified'),
+      src('s3', 'y', 'https://museum.example.org/', 'verified'), src('s4', 'y', 'https://blog.example.net/', 'candidate')]};
+  const v = nt.draftView({...draft, model}, NOW);
+  const byId = new Map(v.days.flatMap(d => d.items).map(i => [i.id, i.source]));
+  assert.equal(byId.get(a.id), 'المصدر: agenda.example.org · متحقق', 'one site listed once, www dropped');
+  assert.equal(byId.get(b.id), 'المصدر: museum.example.org، blog.example.net · حالات تحقق مختلفة', 'mixed states are not shown as the best one');
+  assert.equal(byId.get(c.id), 'أضفته بنفسك؛ لا يوجد مصدر مرتبط.');
+  for (const it of items.slice(3)) assert.equal(byId.get(it.id), 'لا يوجد مصدر مرتبط بهذا العنصر.', 'no source is said, never left blank');
+  assert.match(read('mobile/ui/screens/NewTripFlow.js'), /<Txt style=\{s\.caption\}>\{i\.source\}<\/Txt>/);
+});
+
+// #485: leaving «رحلة جديدة» mid-draft (a tab, a trip, an action) used to come back to an empty
+// form with the draft out of reach. A request made in this flow is now reopened from the server.
+test('leaving the new-trip flow: this attempt is reopened on return; an older attempt or no request is not', () => {
+  const opened = 1_000, record = {v: 1, requestId: ID, destination: 'مدريد', savedAt: 1_500};
+  assert.deepEqual(nt.reopenOnReturn({}, record, opened), {resume: record}, 'request made in this flow');
+  assert.deepEqual(nt.reopenOnReturn({initial: {destination: 'x'}}, record, opened), {resume: record}, 'started from a booking, then requested');
+  const older = {...record, savedAt: 500};
+  assert.deepEqual(nt.reopenOnReturn({}, older, opened), {}, 'a record from an earlier attempt is not reopened over a new form');
+  assert.deepEqual(nt.reopenOnReturn({}, null, opened), {}, 'no request yet: the form stays');
+  const resuming = {resume: older};
+  assert.equal(nt.reopenOnReturn(resuming, record, opened), resuming, 'already reopening: unchanged');
+  assert.equal(nt.reopenOnReturn(false, record, opened), false, 'flow not open: nothing to do');
+  const shell = read('mobile/ui/AppShell.js');
+  assert.match(shell, /useEffect\(\(\)=>\{if\(newTrip&&!newTrip\.resume\)newTripOpenedAt\.current=Date\.now\(\)\},\[newTrip\]\);/);
+  assert.match(shell, /if\(dest==='trips'&&!program\)return;\n {2}setNewTrip\(t=>nt\.reopenOnReturn\(t,pendingRecord,newTripOpenedAt\.current\)\);\n \},\[dest,program\]\);/);
+});

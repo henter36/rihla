@@ -49,8 +49,7 @@ function activityView({model,dayId,itemId,offers}){
  if(!item)return null;
  const booking=item.bookingId?(model.bookings??[]).find(b=>b.id===item.bookingId):null;
  const confirmed=item.kind==='booking'&&item.status==='imported_confirmation';
- const sources=(model.sources??[]).filter(s=>s.activityId===item.activityId||(item.sourceIds??[]).includes(s.id))
-  .map(s=>({id:s.id,label:host(s.url)??'مصدر',url:s.url,status:SOURCE_STATUS[s.status]??'غير مصنّف',at:when(s.retrievedAt)}));
+ const sources=itemSources(item,model.sources);
  const offerList=(offers?.offers??[]).map(offerView);
  return {
   title:item.title,place:item.place!==item.title?item.place:null,
@@ -88,9 +87,24 @@ function excerptSource(summary,all){
  return site?`مقتطف من ${site}${src.retrievedAt?` · ${when(src.retrievedAt)}`:''}، بلغة المصدر.`:'مقتطف من مصدر الفعالية، بلغة المصدر.';
 }
 
+// Sources linked to one item: by activity or by the item's own source IDs.
+function itemSources(item,all){
+ return (all??[]).filter(s=>s.activityId===item.activityId||(item.sourceIds??[]).includes(s.id))
+  .map(s=>({id:s.id,label:host(s.url)??'مصدر',url:s.url,status:SOURCE_STATUS[s.status]??'غير مصنّف',at:when(s.retrievedAt)}));
+}
+// #485: one line for lists (the draft before saving) — which sites, and how far they are checked.
+// Several sources with different states are not summarised as the best of them.
+function sourceLine(item,all){
+ const sources=itemSources(item,all);
+ if(!sources.length)return sourcesNote(item,sources);
+ const sites=[...new Set(sources.map(x=>x.label))];
+ const states=[...new Set(sources.map(x=>x.status))];
+ return `المصدر: ${sites.join('، ')} · ${states.length===1?states[0]:'حالات تحقق مختلفة'}`;
+}
+
 function sourcesNote(item,sources){
  if(sources.length)return null;
  return item.provenance==='user_added'?'أضفته بنفسك؛ لا يوجد مصدر مرتبط.':'لا يوجد مصدر مرتبط بهذا العنصر.';
 }
 
-module.exports={activityView,offerView,mapsLink};
+module.exports={activityView,offerView,mapsLink,itemSources,sourceLine};
