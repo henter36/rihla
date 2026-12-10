@@ -17,6 +17,7 @@ import {draftOriginalPlaces,attachDraftOriginalPlaces} from './generation-origin
 import {prepareGeneratedPlaces,currentPreparedPlaces,retainedPreparedPlaces,preparedRouteSelection} from './generation-prepared-places.mjs';
 import {publishedAccessPoints} from './generation-published-access.mjs';
 import {adminAuditProjection} from './generation-admin-audit.mjs';
+import {modelEditContext,modelEditOperation} from './model-edit-proposal.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {replacementOptions,completionOptions,retimeReplacement} from './activity-replacement.mjs';
 import {previewWalkingRepair,previewWalkingReorder} from './route-repair.mjs';
@@ -50,7 +51,7 @@ function chooseOfferedReplacement(candidates,start,records,preferences,target){
  return null;
 }
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=true,sourceBudgetOptions,modelBudgetProfile='legacy',researchStrategy='legacy',modelFirstVersion=MODEL_FIRST_VISIT_VERSION,longTripRouteBudget=modelBudgetProfile==='expanded_v1'?LONG_TRIP_ROUTE_BUDGET:undefined,placePreparationTimeoutMs=180000}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=true,sourceBudgetOptions,modelBudgetProfile='legacy',researchStrategy='legacy',modelFirstVersion=MODEL_FIRST_VISIT_VERSION,modelEditProposer,longTripRouteBudget=modelBudgetProfile==='expanded_v1'?LONG_TRIP_ROUTE_BUDGET:undefined,placePreparationTimeoutMs=180000}={}){
  if(fencedRecovery&&(!durableDrafts||researcher||journeyRunner!==runJourney)){throw fail('GENERATION_RECOVERY_DISABLED',503)}
  if(!Number.isSafeInteger(placePreparationTimeoutMs)||placePreparationTimeoutMs<=0||placePreparationTimeoutMs>2147483647){throw fail('GENERATION_PLACE_TIMEOUT_INVALID',503)}
  const budgetOptions=Object.freeze({...sourceBudgetOptions});
@@ -359,6 +360,25 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    return audit;
   },
   alternatives(id){const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);return alternatives(d)},
+  // Internal only: an injected synthetic proposer cannot write or approve.
+  async modelEditPreview(id,raw){
+   if(typeof modelEditProposer!=='function')throw fail('MODEL_EDIT_DISABLED',503);
+   const d=get(id);
+   if(d.approved){throw fail('GENERATION_ALREADY_SAVED')}
+   recheck(d);
+   if(d.modelEditInFlight)throw fail('GENERATION_BUSY',429);
+   const previous=d.preview,pending=d.pendingEdit,repair=d.pendingRepair;
+   const context=modelEditContext(previous.trip,visibleRecords(d),d.preferences,raw);
+   d.modelEditInFlight=true;
+   try{
+    const answer=await modelEditProposer(context);
+    if(get(id)!==d||d.approved||d.preview!==previous||d.pendingEdit!==pending||d.pendingRepair!==repair)throw fail('GENERATION_EDIT_STALE');
+    recheck(d);
+    const operation=modelEditOperation(previous.trip,answer,visibleRecords(d));
+    if(operation===null)return {status:'model_edit_needs_input',baseRevision:previous.trip.revision,saved:false,canApprove:false};
+    return api.editPreview(id,operation);
+   }finally{d.modelEditInFlight=false}
+  },
   editPreview(id,raw){
    const d=get(id);if(d.approved)throw fail('GENERATION_ALREADY_SAVED');recheck(d);
    const records=visibleRecords(d);
