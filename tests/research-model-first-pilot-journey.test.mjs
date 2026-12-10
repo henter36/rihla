@@ -156,7 +156,7 @@ test('opt-in uncited V3 durable journey verifies original source before scheduli
  assert.throws(()=>validateModelFirstCheckpoint(corrupted,{destination:'Madrid',startDate:date,endDate:date,preferences:'Local events'},options),{code:'INVALID_DISCOVERY_CHECKPOINT'});
  const model=createMeteredV3JourneyServices({ledger,fetcher:async(_address,request)=>{
   const body=JSON.parse(request.body),input=JSON.parse(body.input);
-  if(body.text?.format){calls.push('discovery');return new Response(JSON.stringify(raw))}
+  if(body.text?.format){assert.deepEqual(input.independentReaderCoverage.exactHostnames,['agenda.example.org']);calls.push('discovery');return new Response(JSON.stringify(raw))}
   calls.push('review');
   const text=input.candidates.map((c,i)=>(i+1)+') '+c.id+' — '+c.name+' — '+c.place+' — '+date+' — OPEN 17:00–18:30').join('\n');
   const annotations=text.split('\n').map(line=>{const start=Array.from(text.slice(0,text.indexOf(line))).length;return {type:'url_citation',url,start_index:start,end_index:start+Array.from(line).length}});
@@ -183,8 +183,10 @@ test('opt-in uncited V3 durable journey verifies original source before scheduli
  store.close();store=openOwnedStore(path,{ownerId:'pilot-test'});
  const reopened=coordinator().read(requestId),report=pilotDraftReport(store,requestId,reopened);
  assert.deepEqual(reopened.trip,draft.trip);
- assert.deepEqual(report.consultedSourceAudit.rows.map(r=>r.status),['SOURCE_MATCHED_PENDING_READ','SOURCE_MATCHED_PENDING_READ','SOURCE_NOT_IN_COMPLETED_SEARCH','SOURCE_NOT_APPROVED']);
+ assert.deepEqual(report.consultedSourceAudit.rows.map(r=>r.status),['SOURCE_MATCHED_PENDING_READ','SOURCE_MATCHED_PENDING_READ','SOURCE_NOT_IN_COMPLETED_SEARCH','SOURCE_HOST_NOT_APPROVED']);
  assert.equal(report.consultedSourceAudit.withSourceUrl,4);
+ assert.equal(report.consultedSourceAudit.rows[3].hostname,'outside.example.org');
+ assert.equal(report.consultedSourceAudit.rows[3].inCompletedSearch,false);
  assert.deepEqual(report.evidenceSummary.candidates.map(c=>[c.sourceBasis,c.consultedSourceDecision]),[['consulted_url','SOURCE_WINDOW_SUPPORTED'],['consulted_url','DIRECT_EVIDENCE_INSUFFICIENT']]);
  assert.equal(report.initialCandidateAudit.unaccounted,0);
  assert.equal(ledger.status(env).providers.find(p=>p.provider==='openai').attempts,2);
