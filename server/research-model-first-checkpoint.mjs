@@ -8,7 +8,7 @@ import {research} from './validate.mjs';
 export function projectModelFirstCheckpoint(raw,body,{modelBudgetProfile='legacy'}={}){
  const input=research(body);
  const report=parseResearch(raw);
- const normalized=replayStructuredCalibration(raw,input,{modelBudgetProfile});
+ const normalized=replayStructuredCalibration(raw,input,{modelBudgetProfile,acceptVisitProposals:true});
  const sources=items=>items.map(s=>({url:s.url,title:typeof s.title==='string'?s.title.slice(0,300):''}));
  return {version:1,status:'research_candidate',researchStrategy:'model_first',destination:input.destination,startDate:input.startDate,endDate:input.endDate,
   ...(modelBudgetProfile==='legacy'?{}:{modelBudgetProfile,allowEmpty:false}),cards:normalized.cards,rejected:normalized.rejected,rejections:normalized.rejections,unparsedEvidenceBlocks:[],evidenceBlockCount:normalized.attributedCandidates,

@@ -31,3 +31,12 @@ export function modelVisitEstimateFields(card,enabled){
  const estimate=enabled?modelVisitEstimateRecord(card):null;
  return estimate?{planningVisitEstimate:estimate}:{};
 }
+
+// Capture the proposed estimate separately; source and calendar are untouched.
+// Self-guided is a model classification, not permission to schedule a visit.
+export function pendingModelVisitProposal(card,proposal){
+ const projected=applyModelVisitEstimate(card,proposal);
+ if(projected===card)return null;
+ const c=projected.calendar;
+ return {visitMode:'self_guided',minutes:c.visitMinutes,reason:c.visitEstimateReason,status:'pending_eligibility_review'};
+}
