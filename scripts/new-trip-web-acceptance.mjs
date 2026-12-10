@@ -39,11 +39,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let diagnose=async()=>'';
 async function until(fn,label,timeout=30000){
  const end=Date.now()+timeout;
- while(Date.now()<end){
+ const tick=async()=>{
   if(await fn())return;
+  if(Date.now()>=end)throw new Error('Acceptance timed out: '+label+'\nScreen: '+(await diagnose().catch(()=>'')));
   await sleep(150);
- }
- throw new Error('Acceptance timed out: '+label+'\nScreen: '+(await diagnose().catch(()=>'')));
+  return tick();
+ };
+ return tick();
 }
 
 // The app's default server is http://127.0.0.1:8788 (App.js); serve the build and proxy the
@@ -116,7 +118,10 @@ try{
  async function pressAt(expr,label){
   const box=await evaluate(`(()=>{const e=${expr};if(!e)return null;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
   if(!box)throw new Error('Not found: '+label);
-  for(const type of ['mouseMoved','mousePressed','mouseReleased'])await cdp('Input.dispatchMouseEvent',{type,x:box.x,y:box.y,button:'left',clickCount:1});
+  const mouse=type=>cdp('Input.dispatchMouseEvent',{type,x:box.x,y:box.y,button:'left',clickCount:1});
+  await mouse('mouseMoved');
+  await mouse('mousePressed');
+  await mouse('mouseReleased');
   await sleep(250);
  }
  const press=(role,name,exact=true)=>pressAt(`(${FIND})(${q(role)},${q(name)},${exact})`,role+' '+name);
@@ -189,15 +194,23 @@ try{
 
  // 3. Places and transfers: every estimated leg shows its duration and arrival.
  await press('button','جهّز الأماكن والانتقالات');
- for(let round=0;round<20;round++){
-  if(await exists('button','احفظ الرحلة'))break;
-  if(await exists('button','لكل محطات',false)){await press('button','لكل محطات',false);continue}
-  if(await exists('button','(اصطناعي)',false)){await press('button','(اصطناعي)',false);continue}
-  for(const name of ['راجع الانتقالات والأماكن','راجع الانتقالات','تابع'])if(await exists('button',name)){await press('button',name);break}
-  await sleep(500);
- }
+ // Confirm each proposed place until the review is reached (synthetic places carry «(اصطناعي)»).
+ const confirmPlaces=async round=>{
+  if(round>=20||await exists('button','احفظ الرحلة'))return;
+  if(await exists('button','لكل محطات',false))await press('button','لكل محطات',false);
+  else if(await exists('button','(اصطناعي)',false))await press('button','(اصطناعي)',false);
+  else{
+   const next=['راجع الانتقالات والأماكن','راجع الانتقالات','تابع'];
+   const found=(await Promise.all(next.map(name=>exists('button',name)))).indexOf(true);
+   if(found>=0)await press('button',next[found]);
+   await sleep(500);
+  }
+  return confirmPlaces(round+1);
+ };
+ await confirmPlaces(0);
+
  await until(()=>exists('button','احفظ الرحلة'),'route review shown',60000);
- const review=bodies.filter(b=>b.method==='POST'&&b.path===`/itineraries/${requestId}/route-review`).at(-1)?.json;
+ const review=bodies.findLast(b=>b.method==='POST'&&b.path===`/itineraries/${requestId}/route-review`)?.json;
  assert.ok(review,'route review body captured');
  const legs=JSON.stringify(review).match(/"durationMinutes":\d+/g)?.length??0;
  // One line per leg: «<mode> <N> د · تصل HH:MM …» (edit-model). Plain string checks, no regex.
@@ -212,7 +225,7 @@ try{
  await press('checkbox','أفهم أن الأنشطة مرشحات غير مؤكدة التوفر',false);
  await press('button','احفظ الرحلة');
  await until(()=>bodies.some(b=>b.method==='POST'&&b.path===`/itineraries/${requestId}/approve`),'approval answered',60000);
- const approved=bodies.filter(b=>b.method==='POST'&&b.path===`/itineraries/${requestId}/approve`).at(-1).json;
+ const approved=bodies.findLast(b=>b.method==='POST'&&b.path===`/itineraries/${requestId}/approve`).json;
  assert.ok(approved?.trip?.id,'the approval returned the saved trip');
  const visits=t=>t.days.map(d=>(d.activities??[]).map(a=>[a.title,a.start]));
  assert.deepEqual(visits(approved.trip),draft.trip.days.map(d=>(d.activities??[]).map(a=>[a.title,a.start])),'saved in the reviewed order and times');
