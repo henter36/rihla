@@ -14,7 +14,7 @@ const array=x=>Array.isArray(x)?x:[];
 function tripForStorage(t){
  validateCoreTrip(t);
  if(t.routes.length||t.bookingHistory||t.days.some(d=>d.activeResume||d.skippedActivities)){throw fail()}
- return {...pick(t,['id','revision','destination','destinationCity','destinationCountry','travelers','lodgingPlan']),routes:[],days:t.days.map(d=>({...pick(d,['id','date','zone','startPlace','endPlace','start','end','mode']),activities:d.activities.map(a=>pick(a,['id','title','place','start','duration','earliest','latest','fixed','completed','bookingKey','bookingEvidence','provenance']))}))};
+ return {...pick(t,['id','revision','destination','destinationCity','destinationCountry','travelers','lodgingPlan']),routes:[],days:t.days.map(d=>({...pick(d,['id','date','zone','startPlace','endPlace','start','end','mode']),activities:d.activities.map(a=>pick(a,['id','title','place','start','duration','earliest','latest','fixed','completed','bookingKey','bookingEvidence','provenance','durationBasis']))}))};
 }
 function identityForStorage(i){
  return {...pick(i,['activityId','venueName','locationStatus','issues']),venueObservations:array(i.venueObservations).map(v=>({...pick(v,['name','pointKind','point']),sources:array(v.sources).map(s=>pick(s,['url']))}))};
