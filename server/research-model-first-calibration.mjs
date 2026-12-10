@@ -53,7 +53,7 @@ export function replayStructuredCalibration(raw,input,{modelBudgetProfile='legac
   const {sourceUrl,...activity}=card;
   return {...activity,evidenceId};
  });
- const normalized=normalizeActivities({activities},segments,input,{modelBudgetProfile});
+ const normalized=normalizeActivities({activities},segments,input,{modelBudgetProfile,traceCandidates:true});
  return {...normalized,generatedCandidates:activities.length,attributedCandidates:segments.length,searchCalls:report.searchCalls,usage:report.usage};
 }
 
@@ -69,8 +69,8 @@ function summarizeReplay(replay,input,planning){
  const preview=buildPreview(replay.cards,input,planning);
  const reasons={};
  for(const {reason} of replay.rejections)reasons[reason]=(reasons[reason]??0)+1;
- const unaccounted=replay.generatedCandidates===null?null:replay.generatedCandidates-replay.cards.length-replay.rejections.length;
- return {generatedCandidates:replay.generatedCandidates,citedUnits:replay.attributedCandidates,unparsedEvidenceBlocks:replay.unparsedEvidenceBlocks??null,normalizedCandidates:replay.cards.length,normalizationRejections:reasons,unaccountedCandidates:unaccounted,scheduledCandidates:preview?.coverage.scheduledActivities??null,daysCovered:preview?.coverage.daysWithActivities??null,unscheduled:preview?.unscheduled??null,searchCalls:replay.searchCalls,usage:replay.usage,independentVerification:false};
+ const unaccounted=replay.generatedCandidates===null?null:replay.generatedCandidates-(replay.candidateTrace?.length??0);
+ return {generatedCandidates:replay.generatedCandidates,citedUnits:replay.attributedCandidates,unparsedEvidenceBlocks:replay.unparsedEvidenceBlocks??null,normalizedCandidates:replay.cards.length,normalizationRejections:reasons,unaccountedCandidates:unaccounted,scheduledCandidates:preview?.coverage.scheduledActivities??null,daysCovered:preview?.coverage.daysWithActivities??null,unscheduled:preview?.unscheduled??null,searchCalls:replay.searchCalls,usage:replay.usage,independentVerification:false,...(replay.candidateTrace?{candidateTrace:replay.candidateTrace}:{})};
 }
 export function compareCalibrationReplay({A,B,C},input,{modelBudgetProfile='legacy',planning}={}){
  const p=planningInput(planning);
