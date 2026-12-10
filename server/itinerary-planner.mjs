@@ -83,6 +83,16 @@ function prepareCandidates(result,days,modelBudgetProfile){
  }
  return {records,cards,fixed,withheld,usedNames};
 }
+function attachDurationBasis(days,records,input,verificationContext){
+ const byId=new Map(records.map(c=>[c.id,c]));
+ for(const day of days){
+  const travelerAppointments=input.days.find(d=>d.id===day.id)?.activities??[];
+  for(const stop of day.activities){
+   const basis=initialActivityDurationBasis(stop,day,{record:byId.get(stop.id),travelerAppointments,verificationContext});
+   if(basis)stop.durationBasis=basis;
+  }
+ }
+}
 export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfile='legacy',modelScheduleHints,includeDurationBasis=false}={}){
  const days=structuredClone(input.days),prefs=input.preferences;
  // Legacy queued requests may contain surrounding spaces; normalize both endpoints together.
@@ -103,16 +113,7 @@ export function assembleItinerary(input,result,{id=randomUUID(),modelBudgetProfi
  }
  const allocation=scheduleFlexibleCards(cards,slots,{gapMinutes:gap,policy,identityKey:identity,usedIdentities:usedNames,geographicHints:geographicPoints(records),modelScheduleHints,measureModelTiming:modelScheduleHints!==undefined,fallbackReason:()=> 'NO_SLOT_WITH_TRANSFER_AND_REST_RESERVE'});
  withheld.push(...allocation.withheld.map(w=>({activityId:w.id,reason:w.reason})));
- if(includeDurationBasis){
-  const byId=new Map(records.map(c=>[c.id,c]));
-  for(const day of days){
-   const travelerAppointments=input.days.find(d=>d.id===day.id)?.activities??[];
-   for(const stop of day.activities){
-    const basis=initialActivityDurationBasis(stop,day,{record:byId.get(stop.id),travelerAppointments,verificationContext:result.verificationContext});
-    if(basis)stop.durationBasis=basis;
-   }
-  }
- }
+ if(includeDurationBasis)attachDurationBasis(days,records,input,result.verificationContext);
  const trip={id,revision:1,days,routes:[],destination:input.discoveryInput.destination.trim(),...input.metadata};
  // The traveler explicitly supplied the overnight base; do not ask twice.
  // A single-day outing has no implied overnight stay or hotel reservation.
