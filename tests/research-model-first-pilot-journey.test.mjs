@@ -8,7 +8,7 @@ import {openOwnedStore} from '../server/owned-store.mjs';
 import {createItineraryGeneration} from '../server/itinerary-generation.mjs';
 import {modelFirstDeviceServices,MODEL_FIRST_DEVICE_ENV} from '../server/model-first-device-fixture.mjs';
 import {createMeteredV3JourneyServices} from '../server/research-model-first-pilot.mjs';
-import {pilotDraftReport} from '../server/research-v3-pilot-report.mjs';
+import {pilotDraftReport,pilotFailureDiagnostics} from '../server/research-v3-pilot-report.mjs';
 
 const url='https://agenda.example.org/fixture';
 const env={...MODEL_FIRST_DEVICE_ENV,OPENAI_API_KEY:'synthetic-only',RIHLA_OPENAI_DAILY_LIMIT:'2'};
@@ -81,4 +81,53 @@ test('durable V3 queue uses one ledger for discovery and review, then reopens wi
  assert.deepEqual(report.operations.map(o=>[o.operation,o.attempts]),[['discovery',1],['review',1]]);
  await assert.rejects(model.discover({destination:'Madrid'},{env,profile:'supplement'}),{code:'PROVIDER_DAILY_LIMIT_REACHED'});
  assert.equal(calls.length,2);
+});
+
+for(const scenario of [
+ {name:'incomplete search with citation',status:'incomplete',searchStatus:'in_progress',reason:'max_output_tokens',expected:['RESPONSE_NOT_COMPLETED','NO_COMPLETED_SEARCH']},
+ {name:'completed search with JSON links but no annotations',status:'completed',searchStatus:'completed',reason:null,expected:['NO_HTTPS_CITATION']}
+]){
+ test('V3 pilot reports '+scenario.name+' without retry or draft',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'rihla-v3-rejected-'));
+  const ledger=openUsageLedger(join(dir,'usage.sqlite')),store=openOwnedStore(join(dir,'trip.sqlite'),{ownerId:'pilot-test'});
+  t.after(()=>{store.close();ledger.close();rmSync(dir,{recursive:true,force:true})});
+  let calls=0,inspectionCalls=0;
+  const model=createMeteredV3JourneyServices({ledger,fetcher:async(_address,request)=>{
+   calls++;
+   const body=JSON.parse(request.body),input=JSON.parse(body.input);
+   const raw=await discovery(input).json();
+   raw.status=scenario.status;
+   raw.output[0].status=scenario.searchStatus;
+   if(scenario.reason)raw.incomplete_details={reason:scenario.reason};
+   else raw.output[1].content[0].annotations=[];
+   return new Response(JSON.stringify(raw));
+  }});
+  const generation=createItineraryGeneration({store,env,fetcher:blocked,durableDrafts:true,fencedRecovery:true,researchStrategy:'model_first',modelFirstVersion:3,journeyServices:{...model,inspect:async()=>{inspectionCalls++;throw Error('UNEXPECTED_INSPECTION')}}});
+  const date=new Date(Date.now()+2*86400000).toISOString().slice(0,10),requestId='11111111-1111-4111-8111-111111111111';
+  generation.acceptQueued({requestId,destination:'Madrid',startDate:date,endDate:date,planning:{basePlace:'Synthetic base',zone:'Europe/Madrid',mode:'walk',start:540,end:1080},consent:true});
+  await assert.rejects(generation.runQueued(requestId),error=>{
+   assert.equal(error.code,'UNSOURCED_RESULT');
+   const d=pilotFailureDiagnostics(error);
+   assert.deepEqual(d.failedChecks,scenario.expected);
+   assert.equal(d.status,scenario.status);
+   assert.equal(d.reason,scenario.reason);
+   assert.equal(d.searchCalls,1);
+   assert.equal(d.completedSearchCalls,scenario.searchStatus==='completed'?1:0);
+   assert.equal(d.citations,scenario.reason?1:0);
+   assert.equal(d.textParts,1);
+   assert.equal(d.outputTokens,25);
+   assert.ok(!JSON.stringify(d).includes(url));
+   return true;
+  });
+  assert.equal(calls,1);
+  assert.equal(inspectionCalls,0);
+  assert.equal(store.readGenerationDraft(requestId),null);
+  assert.equal(generation.jobStatus(requestId).status,'blocked');
+  assert.equal(ledger.status(env).providers.find(p=>p.provider==='openai').attempts,1);
+ });
+}
+test('pilot failure diagnostic projection cannot leak arbitrary provider error fields',()=>{
+ const d=pilotFailureDiagnostics({code:'UNSOURCED_RESULT',diagnostics:{status:'untrusted secret',reason:'private response',searchCalls:-1,completedSearchCalls:0,textParts:1,citations:0,refused:false,outputTokens:42,reasoningTokens:4,raw:'do not disclose'}});
+ assert.deepEqual(d,{status:'unknown',reason:null,searchCalls:null,completedSearchCalls:0,textParts:1,citations:0,refused:false,outputTokens:42,reasoningTokens:4,failedChecks:['RESPONSE_NOT_COMPLETED','NO_COMPLETED_SEARCH','NO_HTTPS_CITATION']});
+ assert.equal(pilotFailureDiagnostics({code:'OTHER',diagnostics:{raw:'secret'}}),null);
 });
