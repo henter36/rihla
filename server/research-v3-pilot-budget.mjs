@@ -15,7 +15,11 @@ export function pilotBudgetConfig(env,rates){
 }
 export function pilotRequestEnvelope(descriptor,model,config){
  let request;
- try{const [url,,body]=JSON.parse(descriptor);if(url!=='https://api.openai.com/v1/responses')throw fail('PILOT_REQUEST_INVALID');request=JSON.parse(body)}catch{throw fail('PILOT_REQUEST_INVALID')}
+ try{
+  const [url,,body]=JSON.parse(descriptor);
+  if(url!=='https://api.openai.com/v1/responses'){throw fail('PILOT_REQUEST_INVALID')}
+  request=JSON.parse(body);
+ }catch{throw fail('PILOT_REQUEST_INVALID')}
  if(request.model!==model||request.store!==false||!positive(request.max_output_tokens)||!positive(request.max_tool_calls)||request.tools?.length!==1||request.tools[0].type!=='web_search')throw fail('PILOT_REQUEST_INVALID');
  const {rates,inputTokenBound}=config;
  const inputRate=Math.max(rates.inputUsdPerMillion,rates.cachedUsdPerMillion);
