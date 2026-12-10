@@ -8,10 +8,10 @@ const raw={requestId,destination:'City',startDate:date,endDate:tomorrow,planning
 const card={id:'a',name:'Museum',place:'Public venue',status:'tentative_review_window',planningVisitMinutes:60,planningWindows:{[date]:{start:'10:00',end:'16:00'},[tomorrow]:{start:'10:00',end:'16:00'}},sourceReview:{eligibleDates:[date,tomorrow],excludedDates:[],conflicts:[]},issues:[],fields:[]};
 const request={baseRevision:1,request:'انقل المتحف إلى الغد'};
 const move={kind:'move',baseRevision:1,activityId:'a',dayId:'d2',start:660};
-async function fixture(t,proposer){
+async function fixture(t,proposer,records=[card]){
  const store=openOwnedStore(':memory:',{ownerId:'owner_A',clock});
  t.after(()=>store.close());
- const generation=createItineraryGeneration({store,clock,durableDrafts:true,researcher:async()=>({activities:[card]}),modelEditProposer:proposer});
+ const generation=createItineraryGeneration({store,clock,durableDrafts:true,researcher:async()=>({activities:records}),modelEditProposer:proposer});
  await generation.generate(raw);
  return {store,generation};
 }
@@ -54,4 +54,33 @@ test('in-flight model answer cannot overwrite a newer manual preview or accepted
  release();await assert.rejects(pending,{code:'GENERATION_EDIT_STALE'});
  assert.equal(g.editAccept(requestId,{baseRevision:1,editId:newer.editId}).trip.revision,2);
  await assert.rejects(g.modelEditPreview(requestId,request),{code:'GENERATION_EDIT_STALE'});
+});
+
+test('model can restore a previously removed reviewed visit using its stable candidate ID',async t=>{
+ const answer={kind:'complete-day',baseRevision:2,dayId:'d2',candidateId:'a'};
+ const {store,generation:g}=await fixture(t,async context=>{
+  assert.deepEqual(context.candidates,[{candidateId:'a',title:'Museum',duration:60,windows:card.planningWindows}]);
+  return answer;
+ });
+ const removed=g.editPreview(requestId,{kind:'remove',baseRevision:1,activityId:'a'});
+ g.editAccept(requestId,{baseRevision:1,editId:removed.editId});
+ const request={baseRevision:2,request:'أعد إضافة المتحف غدًا'};
+ const p=await g.modelEditPreview(requestId,request);
+ assert.equal(p.status,'completion_preview');assert.equal(p.saved,false);
+ assert.equal(g.read(requestId).trip.revision,2);
+ const result=g.editAccept(requestId,{baseRevision:2,editId:p.editId});
+ const added=result.trip.days[1].activities.find(a=>a.id==='a');
+ assert.equal(added.title,'Museum');assert.equal(added.place,'Public venue');assert.equal(added.duration,60);
+ assert.equal(added.provenance,undefined);assert.equal(result.canApprove,false);
+ assert.equal(store.readGenerationDraft(requestId).snapshot.trip.revision,3);
+});
+test('model completion cannot invent a candidate or move an already scheduled candidate implicitly',async t=>{
+ let candidateId='unknown';
+ const {generation:g}=await fixture(t,async context=>{
+  assert.deepEqual(context.candidates,[]);
+  return {kind:'complete-day',baseRevision:1,dayId:'d2',candidateId};
+ });
+ await assert.rejects(g.modelEditPreview(requestId,request),{code:'EDIT_COMPLETION_UNAVAILABLE'});
+ candidateId='a';await assert.rejects(g.modelEditPreview(requestId,request),{code:'EDIT_COMPLETION_UNAVAILABLE'});
+ assert.equal(g.read(requestId).trip.revision,1);
 });
