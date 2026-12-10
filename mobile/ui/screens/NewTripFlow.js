@@ -99,6 +99,7 @@ function Draft({view,onEdit}){
   <Txt style={s.muted}>{view.summary}</Txt>
   <Banner tone="info" text={view.note}/>
   {view.expired&&<Banner tone="danger" text="انتهت صلاحية المسودة؛ ابدأ طلبًا جديدًا."/>}
+  {view.nothing&&<Banner tone="warn" text={view.nothing}/>}
   {view.issues.map(t=><Banner key={t} tone="danger" text={t}/>)}
   {view.days.map(d=><Card key={d.dayId} style={s.gap}>
    <Txt weight="bold" accessibilityRole="header" aria-level={2}>{d.title}</Txt>
