@@ -39,14 +39,20 @@ function researchInstructions(profile,config,expanded){
  if(profile==='supplement')return base.replace('حتى 6 اقتراحات','حتى 12 اقتراحًا');
  return base.replace('حتى 18 كتلة','حتى 30 كتلة');
 }
-export async function discover(input,{env=process.env,fetcher=fetch,profile='discovery',modelBudgetProfile='legacy'}={}){
- if(!env.OPENAI_API_KEY||!env.OPENAI_MODEL)throw missing('OpenAI');
- const model=env.OPENAI_MODEL;
+// Shared request construction: offline calibration can compare the exact live
+// settings without credentials or a transport. Production defaults stay intact.
+export function discoveryRequestBody(input,{model,profile='discovery',modelBudgetProfile='legacy'}={}){
  if(profile!=='discovery'&&!Object.hasOwn(researchProfiles,profile))throw new ProviderError('BAD_INPUT','ملف بحث غير مدعوم');
  const config=profile==='discovery'?null:researchProfiles[profile];
  const expanded=expandedResearchLimits(modelBudgetProfile,profile);
  const instructions=researchInstructions(profile,config,expanded);
- const raw=await request(fetcher,'https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model,store:false,...(/^gpt-5-(mini|nano)(-\d{4}-\d{2}-\d{2})?$/.test(model)?{reasoning:{effort:'low'}}:{}),instructions,input:JSON.stringify(input),tools:[{type:'web_search',search_context_size:'high'}],include:['web_search_call.action.sources'],tool_choice:'required',max_tool_calls:expanded?.tools??config?.tools??12,max_output_tokens:expanded?.tokens??config?.tokens??25000})},'openai',profile,env,{model});
+ return {model,store:false,...(/^gpt-5-(mini|nano)(-\d{4}-\d{2}-\d{2})?$/.test(model)?{reasoning:{effort:'low'}}:{}),instructions,input:JSON.stringify(input),tools:[{type:'web_search',search_context_size:'high'}],include:['web_search_call.action.sources'],tool_choice:'required',max_tool_calls:expanded?.tools??config?.tools??12,max_output_tokens:expanded?.tokens??config?.tokens??25000};
+}
+export async function discover(input,{env=process.env,fetcher=fetch,profile='discovery',modelBudgetProfile='legacy'}={}){
+ if(!env.OPENAI_API_KEY||!env.OPENAI_MODEL)throw missing('OpenAI');
+ const model=env.OPENAI_MODEL;
+ const body=discoveryRequestBody(input,{model,profile,modelBudgetProfile});
+ const raw=await request(fetcher,'https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)},'openai',profile,env,{model});
  // No automatic paid repeat of a failed web search. Distinguish failure causes.
  return parseResearch(raw);
 }
