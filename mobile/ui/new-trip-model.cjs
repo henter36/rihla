@@ -2,6 +2,7 @@
 // Contract: GenerationInput, ItineraryDraft, RouteReviewTemplate, ItinerarySaved (/itineraries/*).
 // The request is built by the shared generation-form rules so both UIs send the same thing.
 const am = require('./activity-model.cjs');
+const dm = require('./day-model.cjs');
 const gf = require('../generation-form.cjs');
 const f = require('./format.cjs');
 const em = require('./edit-model.cjs');
@@ -87,7 +88,7 @@ function draftView(draft, now = Date.now()) {
     const visits = d.items.filter(it => it.kind === 'activity' || it.kind === 'booking');
     return {
       dayId: d.id, title: dayTitle(d, i), empty: visits.length === 0,
-      items: visits.map(it => ({id: it.id, activityId: it.activityId, time: f.clock(it.start), title: it.title, place: it.place !== it.title ? it.place : null, fixed: !!(it.fixed || it.protected), source: am.sourceLine(it, model.sources), editable: it.kind === 'activity' && !(it.fixed || it.protected)})),
+      items: visits.map(it => ({id: it.id, activityId: it.activityId, time: f.clock(it.start), title: it.title, place: it.place !== it.title ? it.place : null, fixed: !!(it.fixed || it.protected), length: dm.visitLength(it), source: am.sourceLine(it, model.sources), editable: it.kind === 'activity' && !(it.fixed || it.protected)})),
     };
   });
   // #483: a draft with no visit on any day is said once, and is not offered for review or saving.

@@ -16,6 +16,13 @@ const duration=m=>{
  if(!r)return hours;
  return hours?`${hours} و${f.minutes(r)}`:f.minutes(r);
 };
+// #485 (contract proposal #520): a duration the model estimated is said to be an estimate wherever
+// a visit's length is shown. Published, traveler-set or unclassified durations read as before.
+const ESTIMATED=' · مدة تقديرية';
+const visitLength=item=>{
+ const text=duration(item?.duration);
+ return text&&item.kind==='activity'&&item.durationBasis==='model_estimate'?text+ESTIMATED:text;
+};
 const range=(start,dur)=>{
  const a=f.clock(start),b=f.clock(Math.min(1440,start+dur));
  return a&&b?`${a} – ${b}`:null;
@@ -38,7 +45,7 @@ function visitItem(item,bookingsById){
  const booking=item.bookingId?bookingsById.get(item.bookingId):null;
  return {
   type:'visit',id:item.id,activityId:item.activityId,title:item.title,place:item.place,
-  time:range(item.start,item.duration),length:duration(item.duration),
+  time:range(item.start,item.duration),length:visitLength(item),
   booking:bookingBadge(state,booking),
   flags,
   sources:item.sourceIds?.length??0,
@@ -95,4 +102,4 @@ function dayProgramView({model,dayId,today}){
   items,
  };
 }
-module.exports={dayProgramView,chooseDay,duration};
+module.exports={dayProgramView,chooseDay,duration,visitLength};

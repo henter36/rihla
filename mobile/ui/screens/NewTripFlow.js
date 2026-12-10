@@ -107,7 +107,7 @@ function Draft({view,onEdit}){
    {d.items.map(i=><View key={i.id} style={s.gap}>
     <View style={s.item}>
      <Txt style={s.time}>{i.time}</Txt>
-     <View style={{flex:1}}><Txt weight="semibold">{i.title}{i.fixed?' · ثابت':''}</Txt>{i.place&&<Txt style={s.caption}>{i.place}</Txt>}<Txt style={s.caption}>{i.source}</Txt></View>
+     <View style={{flex:1}}><Txt weight="semibold">{i.title}{i.fixed?' · ثابت':''}</Txt>{i.place&&<Txt style={s.caption}>{i.place}</Txt>}{i.length&&<Txt style={s.caption}>{i.length}</Txt>}<Txt style={s.caption}>{i.source}</Txt></View>
     </View>
     {onEdit&&i.editable&&<View style={s.row}>
      <Button variant="quiet" title="بدّله" accessibilityHint={`بدائل لـ${i.title}`} onPress={()=>onEdit({kind:'replace',activityId:i.activityId,title:i.title})}/>
