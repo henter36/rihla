@@ -25,3 +25,9 @@ export function validateModelVisitEstimateRecord(value){
  }
  return {basis:value.basis,minutes:value.minutes,reason:value.reason.trim()};
 }
+
+// Keep optional provenance projection separate from reconciliation decisions.
+export function modelVisitEstimateFields(card,enabled){
+ const estimate=enabled?modelVisitEstimateRecord(card):null;
+ return estimate?{planningVisitEstimate:estimate}:{};
+}
