@@ -6,7 +6,7 @@ import {MODEL_FIRST_SCHEDULE_VERSION,structuredDiscoveryIdentity} from './resear
 
 export function createMeteredV3Discovery({ledger,fetcher}={}){
  if(typeof ledger?.reserve!=='function'||typeof ledger?.finish!=='function'||typeof fetcher!=='function'){
-  throw new Error('V3_PILOT_METERED_TRANSPORT_REQUIRED');
+  throw new TypeError('V3_PILOT_METERED_TRANSPORT_REQUIRED');
  }
  const definition=structuredDiscoveryIdentity(MODEL_FIRST_SCHEDULE_VERSION);
  // The explicit ledger is mandatory: an injected fetcher alone bypasses
@@ -22,7 +22,7 @@ export function createMeteredV3JourneyServices({ledger,fetcher}={}){
  return Object.freeze({
   discoverStructured,
   discover(input,options){
-   if(!['review','supplement'].includes(options?.profile))throw new Error('V3_PILOT_PROFILE_INVALID');
+   if(!['review','supplement'].includes(options?.profile))throw new TypeError('V3_PILOT_PROFILE_INVALID');
    return discover(input,{...options,ledger,fetcher});
   }
  });
