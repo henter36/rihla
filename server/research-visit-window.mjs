@@ -22,7 +22,7 @@ export function reviewedVisitWindow(plan,fields,date){
  const entries=fields.filter(x=>x.field==='lastEntry');
  const exact=hours.every(x=>x.value.start===w.start&&x.value.end===w.end);
  if(exact&&!entries.length)return w;
- if(!['range','weekly','daily'].includes(cal.type)||plan.planningWindowBasis==='daylight_estimate'||!Number.isSafeInteger(cal.visitMinutes)||cal.visitMinutes<=0)return null;
+ if(!['range','weekly','daily'].includes(cal.type)||plan.planningWindowBasis==='daylight_estimate'||plan.identity?.sessions?.length||!Number.isSafeInteger(cal.visitMinutes)||cal.visitMinutes<=0)return null;
  if(![...hours,...entries].every(x=>scoped(x,fields,plan.place,date)))return null;
  const starts=[w.start,...hours.map(x=>x.value.start)].map(minute);
  const ends=[w.end,...hours.map(x=>x.value.end)].map(minute);
