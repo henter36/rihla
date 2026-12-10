@@ -15,7 +15,7 @@ const dayPattern=new RegExp('^(?:'+DAY_WORD+')$','i');
 const weak=/aprox|approx|previst|prevista|estimad|expected|may vary|pot variar|subject|excepte|except|festiu|festivo|holiday|tancat|cerrado|closed/i;
 const timeRange=/^([01]?\d|2[0-3])[:.]([0-5]\d)\s*(?:h)?\s*[-–—]\s*([01]?\d|2[0-3])[:.]([0-5]\d)\s*(?:h)?$/i;
 const min=s=>Number(s.slice(0,2))*60+Number(s.slice(3));
-const label=/^(Lloc|Lugar|Location|Dates?|Fechas?|Horari|Horaris|Horario|Hours|Preu|Precio|Price|Reserva|Reserves|Booking|Inscripció|Inscripcions|Inscripción)\s*:\s*(.+)$/i;
+const label=/^(Lloc|Lugar|Location|Dates?|Fechas?|Horari|Horaris|Horario|Hours|Last entry|Last admission|Último acceso|Última entrada|Darrera entrada|Darrer accés|Preu|Precio|Price|Reserva|Reserves|Booking|Inscripció|Inscripcions|Inscripción)\s*:\s*(.+)$/i;
 function names(card){
  const n=tidy(card.name),a=n.match(/^(.+?)\s+\(([\p{Script=Arabic}][\s\S]*)\)$/u);
  return [n,...(a&&a[1].length>=8&&!/[\/|]/.test(a[1])?[a[1]]:[])].filter(Boolean);
@@ -94,6 +94,9 @@ function observationsFor(match,page,card,input){
      const start=t[1].padStart(2,'0')+':'+t[2],end=t[3].padStart(2,'0')+':'+t[4];
      if(min(end)>min(start))add('openingHours',{start,end},evidence,'labeled_section_candidate');
     }else if(/^(?:tot el dia|todo el día|all day)$/i.test(value))add('allDayDisplay',true,evidence,'labeled_section_candidate');
+   }else if(['last entry','last admission','último acceso','última entrada','darrera entrada','darrer accés'].includes(k)){
+    const t=/^([01]?\d|2[0-3])[:.]([0-5]\d)$/.exec(value);
+    add('lastEntry',t?t[1].padStart(2,'0')+':'+t[2]:null,evidence,'labeled_section_candidate');
    }else if(['preu','precio','price'].includes(k)){
     const p=/^(\d+(?:[.,]\d{1,2})?)\s*(€|EUR)$/i.exec(value);
     if(/^(?:gratuït|gratuïta|gratis|free|entrada lliure|entrada gratuita)$/i.test(value))add('reportedPrice',{amount:'0',currency:null,freeEntry:true},evidence,'published_price_observation');
