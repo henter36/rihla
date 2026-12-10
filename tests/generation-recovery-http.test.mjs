@@ -118,12 +118,15 @@ for(const version of [2,3]){
  assert.equal(draft.trip.days[0].activities.find(x=>x.id==='activity-1').duration,75);
  if(version===3)assert.equal(draft.trip.days[0].activities.find(x=>x.id==='activity-1').start,660);
  assert.equal(draft.canApprove,false);
- assert.equal(draft.initialCandidateAudit,undefined);
+ assert.equal(draft.initialCandidateAudit,undefined);assert.equal(draft.initialModelTimingAudit,undefined);
  fixture.inspectOwner(a.id,store=>{
   const saved=store.readGenerationDraft(id);
   assert.equal(saved.snapshot.initialCandidateAudit.unaccounted,0);
   assert.equal(saved.snapshot.initialCandidateAudit.scheduledTentative,1);
-  if(version===3)assert.equal(saved.snapshot.allocationStrategy,'model_schedule_hint');
+  if(version===3){
+   assert.equal(saved.snapshot.allocationStrategy,'model_schedule_hint');
+   assert.deepEqual(saved.snapshot.initialModelTimingAudit,{revision:1,retained:1,considered:1,baselineMatched:0,finalMatched:1,adopted:true});
+  }else assert.equal(saved.snapshot.initialModelTimingAudit,undefined);
  });
  await request(b,'/itineraries/'+id,undefined,404);
  assert.deepEqual(await request(a,'/itineraries/jobs',raw,200),ready);

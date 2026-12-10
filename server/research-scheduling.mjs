@@ -109,7 +109,7 @@ function preferModelSchedule(proposed,baseline,hints,points){
  const before=geographySummary(baseline.days,points),after=geographySummary(proposed.days,points);
  return before.knownPairCount===after.knownPairCount&&(before.knownPairCount===0||after.knownActivityChainMeters<=before.knownActivityChainMeters);
 }
-export function scheduleFlexibleCards(cards,days,{gapMinutes=0,policy=null,identityKey,usedIdentities=[],geographicHints=new Map(),crowdObservations,now,modelScheduleHints,fallbackReason=c=>c.calendar?.exceptionCheckPending?'EXCEPTIONS_REQUIRE_REVIEW':c.calendar?.warnings?.[0]??'NO_FLEXIBLE_SLOT'}={}){
+export function scheduleFlexibleCards(cards,days,{gapMinutes=0,policy=null,identityKey,usedIdentities=[],geographicHints=new Map(),crowdObservations,now,modelScheduleHints,measureModelTiming=false,fallbackReason=c=>c.calendar?.exceptionCheckPending?'EXCEPTIONS_REQUIRE_REVIEW':c.calendar?.warnings?.[0]??'NO_FLEXIBLE_SLOT'}={}){
  const args={gapMinutes,policy,identityKey,usedIdentities,fallbackReason,crowd:crowdObservations,now};
  const preferred=run(cards,days,{...args,constrained:false});
  const constrained=run(cards,days,{...args,constrained:true});
@@ -123,6 +123,7 @@ export function scheduleFlexibleCards(cards,days,{gapMinutes=0,policy=null,ident
   // not reward deleting visits or turning missing location into zero cost.
   if(sameSet&&compare(geo.quality,best.quality)>=0&&before.knownPairCount===after.knownPairCount&&before.knownPairCount>0&&after.knownActivityChainMeters<before.knownActivityChainMeters){best=geo;strategy='geography_hint'}
  }
+ const baseline=best;
  // Internal comparison only: model timing is an advisory alternative, never
  // a new opening window or permission to move an existing appointment.
  if(modelScheduleHints?.size){
@@ -134,5 +135,12 @@ export function scheduleFlexibleCards(cards,days,{gapMinutes=0,policy=null,ident
  // Keep original arrays so generation's trimmed slot views share activities
  // with the original day boundaries. No fixed time or day is modified.
  for(let i=0;i<days.length;i++)days[i].activities.splice(0,days[i].activities.length,...best.days[i].activities);
- return {withheld:best.withheld,scheduledIds:best.scheduled.map(c=>c.id),strategy,daysCovered:best.quality[0],geography:geographySummary(best.days,geographicHints)};
+ const timing=measureModelTiming?timingComparison(cards,baseline,best,modelScheduleHints??new Map(),strategy):null;
+ return {withheld:best.withheld,scheduledIds:best.scheduled.map(c=>c.id),strategy,daysCovered:best.quality[0],geography:geographySummary(best.days,geographicHints),...(timing?{timingComparison:timing}:{})};
+}
+
+// Counts only: no candidate identifiers, times, destinations or source text.
+// Considered means a proposal has a flexible candidate, not that it is feasible.
+function timingComparison(cards,baseline,selected,hints,strategy){
+ return {revision:1,retained:hints.size,considered:cards.filter(c=>hints.has(c.id)).length,baselineMatched:matchedHints(baseline,hints),finalMatched:matchedHints(selected,hints),adopted:strategy==='model_schedule_hint'};
 }
