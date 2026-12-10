@@ -51,11 +51,11 @@ export function discoveryRequestBody(input,{model,profile='discovery',modelBudge
 function requestResearchResponse(body,{env,fetcher,profile,ledger}){
  return request(fetcher,'https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)},'openai',profile,env,{model:body.model,ledger});
 }
-export async function discover(input,{env=process.env,fetcher=fetch,profile='discovery',modelBudgetProfile='legacy'}={}){
+export async function discover(input,{env=process.env,fetcher=fetch,profile='discovery',modelBudgetProfile='legacy',ledger}={}){
  if(!env.OPENAI_API_KEY||!env.OPENAI_MODEL)throw missing('OpenAI');
  const model=env.OPENAI_MODEL;
  const body=discoveryRequestBody(input,{model,profile,modelBudgetProfile});
- const raw=await requestResearchResponse(body,{env,fetcher,profile});
+ const raw=await requestResearchResponse(body,{env,fetcher,profile,ledger});
  // No automatic paid repeat of a failed web search. Distinguish failure causes.
  return parseResearch(raw);
 }
