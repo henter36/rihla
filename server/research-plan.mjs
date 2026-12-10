@@ -50,10 +50,10 @@ const string={type:'string'},nullable={type:['string','null']};
 const fields={evidenceId:string,quote:string,name:string,place:string,kind:{type:'string',enum:['event','place']},description:string,date:nullable,start:nullable,end:nullable,priceText:nullable,bookingUrl:nullable,scheduleType:{type:'string',enum:['fixed','range','weekly','daily','unknown']},dateFrom:nullable,dateTo:nullable,weekdays:{type:'array',items:{type:'integer'}},excludedDates:{type:'array',items:string},visitMinutes:{type:['integer','null']},dateEvidence:nullable,hoursEvidence:nullable,recurrenceEvidence:nullable,durationEvidence:nullable,exclusionsEvidence:nullable};
 export const extractionSchema={type:'object',additionalProperties:false,properties:{activities:{type:'array',items:{type:'object',additionalProperties:false,properties:fields,required:Object.keys(fields)}}},required:['activities']};
 
-function candidateFieldError(x,e){
+function candidateFieldError(x,e,provisionalConsultedSource){
  if(!obj(x)||!e)return 'EVIDENCE_BLOCK_MISSING';
- if(!str(x.quote,1600)||!contains(e.excerpt,x.quote))return 'QUOTE_NOT_IN_BLOCK';
- if(!str(x.name,240)||!str(x.place,300)||!contains(e.excerpt,x.name)||!contains(e.excerpt,x.place))return 'IDENTITY_NOT_IN_BLOCK';
+ if(!provisionalConsultedSource&&(!str(x.quote,1600)||!contains(e.excerpt,x.quote)))return 'QUOTE_NOT_IN_BLOCK';
+ if(!str(x.name,240)||!str(x.place,300)||(!provisionalConsultedSource&&(!contains(e.excerpt,x.name)||!contains(e.excerpt,x.place))))return 'IDENTITY_NOT_IN_BLOCK';
  if(!str(x.description,1000)||!['event','place'].includes(x.kind))return 'INVALID_ACTIVITY_FIELDS';
  return null;
 }
@@ -76,7 +76,7 @@ function candidateTracer(enabled){
   }
  };
 }
-export function normalizeActivities(raw,segments,input,{modelBudgetProfile='legacy',allowEmpty=false,traceCandidates=false}={}){
+export function normalizeActivities(raw,segments,input,{modelBudgetProfile='legacy',allowEmpty=false,traceCandidates=false,provisionalConsultedSource=false}={}){
  if(!obj(raw)||!Array.isArray(raw.activities))throw new ProviderError('INVALID_EXTRACTION','استجابة استخراج غير صالحة');
  const cards=[],seen=new Map(),rejections=[],indices=new Map(),trace=candidateTracer(traceCandidates);
  const reject=(i,reason,relatedCandidateId)=>{
@@ -84,7 +84,7 @@ export function normalizeActivities(raw,segments,input,{modelBudgetProfile='lega
   trace?.reject(i,reason,relatedCandidateId);
  };
  for(const [i,x] of raw.activities.slice(0,30).entries()){
-  const e=segments.find(s=>s.id===x?.evidenceId),error=candidateFieldError(x,e);
+  const e=segments.find(s=>s.id===x?.evidenceId),error=candidateFieldError(x,e,provisionalConsultedSource);
   if(error){reject(i,error);continue;}
   const {calendar,outside}=normalizeCalendar(x,e.excerpt,input);
   if(outside){reject(i,'OUTSIDE_TRIP_DATES');continue;}
