@@ -9,7 +9,7 @@ try{
  if(flag==='--addresses'&&!args.length){
   for(const [name,rows] of Object.entries(networkInterfaces()))for(const row of rows??[])if(row.family==='IPv4'&&!row.internal&&privateIPv4(row.address))console.log(name+': '+row.address);
  }else{
-  if(flag!==undefined&&(flag!=='--lan-tls'||args.length!==3))throw Error('Usage: npm run device:fixture -- [--booking-changes] [--return-plan] [--addresses | --lan-tls PRIVATE_IP CERT.pem KEY.pem]');
+  if(flag!==undefined&&(flag!=='--lan-tls'||args.length!==3))throw new Error('Usage: npm run device:fixture -- [--booking-changes] [--return-plan] [--addresses | --lan-tls PRIVATE_IP CERT.pem KEY.pem]');
   const host=flag?args[0]:'127.0.0.1';
   if(flag&&!Object.values(networkInterfaces()).flat().some(x=>x?.address===host&&!x.internal))throw Error('Address must belong to this computer');
   const tls=flag?{cert:readFileSync(args[1]),key:readFileSync(args[2])}:undefined;
