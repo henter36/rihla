@@ -11,7 +11,7 @@ try{
  }else{
   if(flag!==undefined&&(flag!=='--lan-tls'||args.length!==3))throw new Error('Usage: npm run device:fixture -- [--model-first] [--booking-changes] [--addresses | --lan-tls PRIVATE_IP CERT.pem KEY.pem]');
   const host=flag?args[0]:'127.0.0.1';
-  if(flag&&!Object.values(networkInterfaces()).flat().some(x=>x?.address===host&&!x.internal))throw new Error('Address must belong to this computer');
+  if(flag&&!Object.values(networkInterfaces()).flat().some(x=>x!=null&&x.address===host&&!x.internal))throw new Error('Address must belong to this computer');
   const tls=flag?{cert:readFileSync(args[1]),key:readFileSync(args[2])}:undefined;
   const f=createFixtureServer({host,tls,bookingChanges,generationStrategy});
   f.server.on('error',e=>{console.error('Fixture failed: '+(e.code??'LISTEN_ERROR'));process.exitCode=1;Promise.resolve(f.cleanup()).catch(()=>console.error('Fixture cleanup failed'))});
