@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import {applyModelVisitEstimate} from '../server/research-model-visit-estimate.mjs';
 import {normalizeActivities,buildPreview} from '../server/research-plan.mjs';
 import {applyReview} from '../server/research-enrich.mjs';
-import {reconcileEvidence,reconcileEvidenceWithVisitEstimates} from '../server/research-unified.mjs';
+import {reconcileEvidence,reconcileEvidenceWithVisitEstimates,reconcileEvidenceWithEligibleVisitProposals} from '../server/research-unified.mjs';
 import {assembleItinerary,normalizeGeneration} from '../server/itinerary-planner.mjs';
 import {generationDraftSnapshot,restoreGenerationDraftSnapshot} from '../server/generation-draft-snapshot.mjs';
+import {sourceRegistryTemplate} from '../server/research-source-coverage.mjs';
 
 const date='2027-01-02',url='https://example.org/visit';
 const input={destination:'Girona',startDate:date,endDate:date,preferences:'family',planning:{basePlace:'Hotel',zone:'Europe/Madrid',mode:'walk',start:540,end:1200}};
@@ -90,4 +91,45 @@ test('opt-in reconciliation and durable snapshot preserve estimate provenance wi
  assert.deepEqual(generationDraftSnapshot({...d,records:[extra]}).records[0].planningVisitEstimate,estimate);
  const corrupt={...record,planningVisitEstimate:{...estimate,minutes:60}};
  assert.throws(()=>generationDraftSnapshot({...d,records:[corrupt]}),{code:'GENERATION_DRAFT_SNAPSHOT_INVALID'});
+});
+
+function eligibilityFixture(lines,{registered=true,observations=[open],retrieved=true}={}){
+ const c={...candidate(),modelVisitProposal:{...proposal,status:'pending_eligibility_review'},sourceReview:{observations}};
+ const registry=sourceRegistryTemplate(input.destination);registry.languages=['en'];
+ if(registered)Object.assign(registry.categories.find(x=>x.category==='organizers'),{access:'public_review_allowed',basis:'synthetic fixture',sources:[{id:'museum',name:'Museum',host:'example.org',pathPrefix:'/visit',language:'en',activityTypes:[],basis:'synthetic'}]});
+ const saved={input,sourceRegistry:registry,result:{cards:[c],supplementalCandidates:[]}};
+ const inspection={status:'direct_source_inspection',pages:[{url,format:'html',status:retrieved?'retrieved':'unavailable',sha256:'a'.repeat(64),retrievedAt:'2026-12-10T00:00:00Z',activities:[{activityId:c.id,textEvidence:{matches:[{context:['Museum','Location: Venue A','Hours: 09:00–17:00',...lines].join('\n'),excerpt:'Museum',matchedName:'Museum',page:null}]}}]}]};
+ return {saved,inspection};
+}
+test('direct attributed self-guided mode permits tentative scheduling with the model estimate',()=>{
+ const {saved,inspection}=eligibilityFixture(['Visit type: self-guided visit']);
+ const before=JSON.stringify(saved);
+ const result=reconcileEvidenceWithEligibleVisitProposals(saved,inspection);
+ assert.equal(result.summary.scheduled,1);
+ assert.equal(result.activities[0].planningVisitEstimate.minutes,75);
+ assert.equal(result.visitProposalOutcomes[0].status,'tentative_estimate_eligible');
+ assert.equal(result.canApprove,false);assert.equal(JSON.stringify(saved),before);
+});
+test('missing, contradictory, sensitive and unregistered mode evidence remains pending rather than invalid',()=>{
+ for(const [lines,options,status] of [
+  [[],{},'eligibility_evidence_pending'],
+  [['Visit type: self-guided visit'],{registered:false},'eligibility_evidence_pending'],
+  [['Visit type: self-guided visit'],{retrieved:false},'eligibility_evidence_pending'],
+  [['Visit type: self-guided visit','Visit type: guided tour only'],{},'eligibility_conflict'],
+  [['Visit type: mountain route'],{},'eligibility_conflict'],
+  [['Visit type: self-guided visit','Access: permit required'],{},'eligibility_conflict']
+ ]){
+  const {saved,inspection}=eligibilityFixture(lines,options);
+  const result=reconcileEvidenceWithEligibleVisitProposals(saved,inspection);
+  assert.equal(result.summary.candidates,1);assert.equal(result.summary.scheduled,0);
+  assert.equal(result.visitProposalOutcomes[0].status,status);
+  assert.equal(result.activities[0].planningVisitEstimate,undefined);
+ }
+});
+test('eligible estimate does not override date closure or absent reviewed opening',()=>{
+ for(const observations of [[],[{...open,state:'closed'}]]){
+  const {saved,inspection}=eligibilityFixture(['Visit type: self-guided visit'],{observations});
+  const result=reconcileEvidenceWithEligibleVisitProposals(saved,inspection);
+  assert.equal(result.summary.scheduled,0);assert.equal(result.canApprove,false);
+ }
 });
