@@ -41,6 +41,9 @@ const inputWithZone=(input,p)=>({...input,planning:p});
 
 // A consolidated historical draft: source observations strengthen or restrict
 // candidates, never certify publisher authority or actual availability.
+function eligibleDaylightDates(plan,issues){
+ return plan?.planningWindowBasis==='daylight_estimate'&&!issues.length?{eligibleDates:plan.calendar.eligibleDates}:{};
+}
 export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.input?.activityPreferences,activityFacts=[]}={}){
  const input=research(saved?.input),p=planningInput(saved?.input?.planning);
  if(!p||!Array.isArray(saved?.result?.cards))throw fail('INVALID_SAVED_ENRICHMENT');
@@ -101,7 +104,8 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   const basis={};
   if(!issues.length&&plan?.planningWindowBasis)Object.assign(basis,{planningWindowBasis:plan.planningWindowBasis,planningEntrance:plan.planningEntrance});
   else if(!issues.length&&plan?.calendar.type==='fixed')Object.assign(basis,{planningWindowBasis:'fixed_session'});
-  activities.push({id:c.id,name:c.name,place:c.place,...(consulted?{sourceBasis:'consulted_url',consultedSourceDecision:consulted.status}:{}),identity,planningWindows,...basis,planningVisitMinutes:!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?plan.calendar.visitMinutes:null,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,cardEvidence:extractActivityCardEvidence(c,inspection),sourceReview:{...c.sourceReview,...(consulted?{eligibleDates:!issues.length?Object.keys(planningWindows):[]}:plan?.planningWindowBasis==='daylight_estimate'&&!issues.length?{eligibleDates:plan.calendar.eligibleDates}:{}),excludedDates:[...omitted].sort((a,b)=>a.localeCompare(b))},canApprove:false});
+  const reviewedDates=consulted?{eligibleDates:Object.keys(planningWindows)}:eligibleDaylightDates(plan,issues);
+  activities.push({id:c.id,name:c.name,place:c.place,...(consulted?{sourceBasis:'consulted_url',consultedSourceDecision:consulted.status}:{}),identity,planningWindows,...basis,planningVisitMinutes:!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?plan.calendar.visitMinutes:null,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,cardEvidence:extractActivityCardEvidence(c,inspection),sourceReview:{...c.sourceReview,...reviewedDates,excludedDates:[...omitted].sort((a,b)=>a.localeCompare(b))},canApprove:false});
  }
  const preview=buildPreview(schedulable,input,p,{activityPreferences,activityFacts});
  if(daylightPlanCount(activities,preview.trip))preview.notes.push('تقدير ضوء النهار لا يمثل ساعات تشغيل مؤكدة.');
