@@ -17,7 +17,7 @@ test('offline replay reads only exact approved URLs observed in completed search
  const reads=[];
  const result=await replay(raw,async u=>{reads.push(u);return page(u,structured())});
  assert.deepEqual(reads,[url]);
- assert.deepEqual(result.results.map(x=>x.status),['SOURCE_WINDOW_SUPPORTED','DIRECT_EVIDENCE_INSUFFICIENT','SOURCE_NOT_IN_COMPLETED_SEARCH','SOURCE_NOT_APPROVED']);
+ assert.deepEqual(result.results.map(x=>x.status),['SOURCE_WINDOW_SUPPORTED','DIRECT_EVIDENCE_INSUFFICIENT','SOURCE_NOT_IN_COMPLETED_SEARCH','SOURCE_HOST_NOT_APPROVED']);
  assert.equal(result.sourceRequests,1);
  assert.equal(result.providerRequests,0);
  assert.equal(result.canApprove,false);
@@ -51,4 +51,24 @@ test('offline replay cannot substitute failed or missing search, malformed struc
  raw.output[1].content[0].text='not JSON';
  await assert.rejects(replay(raw,reader),{code:'INVALID_EXTRACTION'});
  assert.equal(reads,0);
+});
+
+test('consulted-source diagnostics distinguish missing, invalid, unsafe, uncovered and unconsulted URLs without reading them',async()=>{
+ const uncovered='https://www.agenda.example.org/event?private=redact';
+ const candidates=['','not-a-url','http://agenda.example.org/show','https://user:secret@agenda.example.org/show','https://127.0.0.1/show',uncovered,root+'invented',url].map(sourceUrl=>({...event,sourceUrl}));
+ const reads=[];
+ const result=await replay(response(candidates,[url,uncovered]),async u=>{reads.push(u);return page(u,structured())});
+ assert.deepEqual(reads,[url]);
+ assert.deepEqual(result.results.map(r=>r.status),['SOURCE_URL_MISSING','SOURCE_URL_INVALID','SOURCE_PROTOCOL_UNSAFE','SOURCE_URL_UNSAFE','SOURCE_HOST_UNSAFE','SOURCE_HOST_NOT_APPROVED','SOURCE_NOT_IN_COMPLETED_SEARCH','SOURCE_WINDOW_SUPPORTED']);
+ assert.deepEqual(result.results[5],{index:5,status:'SOURCE_HOST_NOT_APPROVED',hostname:'www.agenda.example.org',inCompletedSearch:true});
+ assert.equal(result.results[6].inCompletedSearch,false);
+ assert.ok(!JSON.stringify(result).includes('private=redact'));
+ assert.ok(!JSON.stringify(result).includes('user:secret'));
+});
+test('explicitly configured www host can be read; no inferred host alias or URL rewrite',async()=>{
+ const alias='https://www.agenda.example.org/show';
+ const reads=[];
+ const result=await replayConsultedSourceCandidates(response([{...event,sourceUrl:alias}],[alias]),input,{hosts:new Set(['agenda.example.org','www.agenda.example.org']),fetchPage:async u=>{reads.push(u);return page(u,structured())}});
+ assert.deepEqual(reads,[alias]);
+ assert.equal(result.results[0].status,'SOURCE_WINDOW_SUPPORTED');
 });
