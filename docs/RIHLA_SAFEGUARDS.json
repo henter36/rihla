@@ -3094,7 +3094,7 @@
         },
         {
           "file": "server/research-journey.mjs",
-          "contains": "assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget,modelBudgetProfile,researchStrategy,modelFirstModel,modelFirstDefinition})"
+          "contains": "assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget,modelBudgetProfile,researchStrategy,modelFirstModel,modelFirstDefinition,modelAvailability})"
         },
         {
           "file": "server/research-journey.mjs",
