@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createOwnedSessionFixture} from '../server/owned-session-fixture.mjs';
+import {researchActivities} from '../server/research-plan.mjs';
+import {reconcileEvidenceWithEligibleVisitProposals} from '../server/research-unified.mjs';
 import {newJourneyState} from '../server/research-journey.mjs';
 import {sourceRegistryTemplate} from '../server/research-source-coverage.mjs';
 import {assertCurrentResponse} from './contract-response-check.mjs';
@@ -67,4 +69,50 @@ test('synthetic startup resumes a saved result through authenticated job HTTP an
 test('fixture recovery requires complete synthetic service set and explicit scheduled host',()=>{
  assert.throws(()=>createOwnedSessionFixture({generationRecovery:{services:{},prepare(){}}}),/FIXTURE_GENERATION_RECOVERY_INVALID/);
  assert.throws(()=>createOwnedSessionFixture({generationRecovery:{services:{},prepare(){}},generationSchedule:{intervalMs:100}}),/FIXTURE_GENERATION_RECOVERY_INVALID/);
+});
+
+function structuredResponse(){
+ const quote='Museum — Venue A — daily 09:00–17:00 — 75 minutes';
+ const activity={name:'Museum',place:'Venue A',kind:'place',description:'Collection',quote,date:null,start:'09:00',end:'17:00',priceText:null,bookingUrl:null,scheduleType:'daily',dateFrom:null,dateTo:null,weekdays:[],excludedDates:[],visitMinutes:75,dateEvidence:null,hoursEvidence:'09:00–17:00',recurrenceEvidence:'daily',durationEvidence:'75 minutes',exclusionsEvidence:null,sourceUrl:url,visitProposal:null};
+ const text=JSON.stringify({schemaVersion:2,activities:[activity]}),offset=Array.from(text.slice(0,text.indexOf(JSON.stringify(quote)))).length;
+ return {status:'completed',output:[{type:'web_search_call',status:'completed',action:{sources:[{url}]}},{type:'message',content:[{type:'output_text',text,annotations:[{type:'url_citation',url,start_index:offset+1,end_index:offset+2}]}]}]};
+}
+test('authenticated synthetic HTTP runs model_first queue, reads the same organized draft and protects fixed visits',async t=>{
+ let discoveries=0;
+ const noNetwork=async()=>{throw new Error('unexpected provider')};
+ const services={
+  discover:noNetwork,discoverStructured:async()=>{discoveries++;return structuredResponse()},extract:researchActivities,
+  enrich:async(b,r)=>({cards:r.cards.map(c=>({...c,sourceReview:{observations:[{activityId:c.id,date,state:'open',start:'09:00',end:'17:00',sources:[{url}],evidence:'fixture'}]}})),supplementalCandidates:[],errors:[{stage:'review',code:'FIXTURE_NO_SUPPLEMENT'}]}),
+  inspect:async()=>({...inspection,sourceRequests:1,pages:[{url,status:'retrieved',format:'html',sha256:'a'.repeat(64),retrievedAt:new Date().toISOString(),activities:[{activityId:'activity-1',textEvidence:{matches:[{context:'Museum\nLocation: Venue A\nHours: 09:00–17:00',excerpt:'Museum',matchedName:'Museum',page:null,observedTimeTokens:['09:00','17:00'],observedDateTokens:[]}]}}]}]}),
+  reconcile:reconcileEvidenceWithEligibleVisitProposals,supplement:noNetwork,lookupIndex:async()=>({status:'index_examined',hints:[],venues:[],sessions:[]})
+ };
+ assert.throws(()=>createOwnedSessionFixture({generationRecovery:{researchStrategy:'model_first',services:{...services,discoverStructured:undefined},prepare(){}},generationSchedule:{intervalMs:100}}),/FIXTURE_GENERATION_RECOVERY_INVALID/);
+ const fixture=createOwnedSessionFixture({generationRecovery:{researchStrategy:'model_first',services,prepare(){}},generationSchedule:{intervalMs:100,setTimer:()=>1,clearTimer:()=>{}}});
+ t.after(async()=>{if(fixture.server.listening){await new Promise(r=>fixture.server.close(r))}await fixture.cleanup()});
+ fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');await fixture.runGenerationSchedule();
+ const [a,b]=fixture.accounts,base='http://127.0.0.1:'+fixture.server.address().port;
+ async function request(account,path,body,status){
+  const response=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+account.token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const result=await response.json();assert.equal(response.status,status,JSON.stringify(result));assert.equal(response.headers.get('cache-control'),'no-store');return result;
+ }
+ const accepted=await request(a,'/itineraries/jobs',raw,202);
+ assertCurrentResponse('acceptItineraryJob',202,accepted);assert.equal(discoveries,0);
+ await request(b,'/itineraries/jobs/'+id,undefined,404);
+ await fixture.runGenerationSchedule();
+ const ready=await request(a,'/itineraries/jobs/'+id,undefined,200);
+ assertCurrentResponse('readItineraryJob',200,ready);assert.equal(ready.status,'draft_ready');
+ const draft=await request(a,'/itineraries/'+id,undefined,200);
+ assertCurrentResponse('readItinerary',200,draft);assert.equal(draft.trip.id,ready.draftTripId);
+ assert.equal(draft.trip.days[0].activities.find(x=>x.id==='user-fixed-1').start,840);
+ assert.equal(draft.trip.days[0].activities.find(x=>x.id==='activity-1').duration,75);
+ assert.equal(draft.canApprove,false);
+ assert.equal(draft.initialCandidateAudit,undefined);
+ fixture.inspectOwner(a.id,store=>{
+  const saved=store.readGenerationDraft(id);
+  assert.equal(saved.snapshot.initialCandidateAudit.unaccounted,0);
+  assert.equal(saved.snapshot.initialCandidateAudit.scheduledTentative,1);
+ });
+ await request(b,'/itineraries/'+id,undefined,404);
+ assert.deepEqual(await request(a,'/itineraries/jobs',raw,200),ready);
+ await fixture.runGenerationSchedule();assert.equal(discoveries,1);
 });
