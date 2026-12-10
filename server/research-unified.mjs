@@ -37,25 +37,9 @@ const active=f=>f.sourcePeriodYear===null;
 const weekday=d=>new Date(d+'T12:00:00Z').getUTCDay();
 const inputWithZone=(input,p)=>({...input,planning:p});
 
-// Project the existing review outcome separately from scheduling decisions.
-function activityRecord(c,{identity,issues,fields,evidence,historical,plan,omitted,candidateDates,inspection,retainModelVisitEstimates}){
-  const missing=new Set(['CURRENT_ORGANIZER_AUTHORITY','DATE_SPECIFIC_AVAILABILITY']);
-  if(issues.includes('ACTIVITY_IDENTITY_REVIEW_REQUIRED'))missing.add('SPLIT_OR_IDENTIFY_ACTIVITY');
-  if(!fields.some(x=>x.field==='openingHours'||x.field==='placeAccess'&&x.value==='public_access_reported'))missing.add('OPENING_HOURS_OR_ACCESS');
-  if(fields.some(x=>x.field==='placeAccess'&&x.value==='public_access_reported')&&!fields.some(x=>x.field==='reportedAccessCoordinates'))missing.add('ACCESS_POINT');
-  if(!fields.some(x=>x.field==='reportedPrice'))missing.add('PRICE_OR_FREE_ENTRY');
-  if(!fields.some(x=>x.field==='bookingNote'))missing.add('BOOKING_REQUIREMENTS');
-  if(venueNeedsResolution(c.place)||!fields.some(x=>x.field==='venue'))missing.add('VENUE');
-  const planningWindows=!issues.length&&plan&&['range','weekly','daily','fixed'].includes(plan.calendar.type)?Object.fromEntries(plan.calendar.eligibleDates.map(d=>[d,plan.calendar.dateWindows?.[d]??{start:plan.calendar.openingStart,end:plan.calendar.openingEnd}])):{};
-  const basis=modelVisitEstimateFields(c,retainModelVisitEstimates);
-  if(!issues.length&&plan?.planningWindowBasis)Object.assign(basis,{planningWindowBasis:plan.planningWindowBasis,planningEntrance:plan.planningEntrance});
-  else if(!issues.length&&plan?.calendar.type==='fixed')Object.assign(basis,{planningWindowBasis:'fixed_session'});
-  return {id:c.id,name:c.name,place:c.place,identity,planningWindows,...basis,planningVisitMinutes:!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?plan.calendar.visitMinutes:null,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,cardEvidence:extractActivityCardEvidence(c,inspection),sourceReview:{...c.sourceReview,...(plan?.planningWindowBasis==='daylight_estimate'&&!issues.length?{eligibleDates:plan.calendar.eligibleDates}:{}),excludedDates:[...omitted].sort((a,b)=>a.localeCompare(b))},canApprove:false};
-}
-
 // A consolidated historical draft: source observations strengthen or restrict
 // candidates, never certify publisher authority or actual availability.
-export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.input?.activityPreferences,activityFacts=[],retainModelVisitEstimates=false}={}){
+export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.input?.activityPreferences,activityFacts=[]}={}){
  const input=research(saved?.input),p=planningInput(saved?.input?.planning);
  if(!p||!Array.isArray(saved?.result?.cards))throw fail('INVALID_SAVED_ENRICHMENT');
  const direct=attributeSourceFields(saved,inspection);
@@ -102,7 +86,18 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
   if(issues.length)blocked.set(c.id,issues[0]);
   const candidateDates=(f?.candidateDates??[]).filter(allowed);
   if(issues.length&&candidateDates.length&&!issues.includes('ACCESS_PERMISSION_REVIEW_REQUIRED')&&!c.sourceReview.identityReviewRequired&&!venueNeedsResolution(c.place)&&!f?.conflictingFields?.length)alternatives.push({activityId:c.id,name:c.name,place:c.place,dates:candidateDates,reason:issues[0],status:'conditional_alternative',scheduleConfirmed:false});
-  activities.push(activityRecord(c,{identity,issues,fields,evidence,historical,plan,omitted,candidateDates,inspection,retainModelVisitEstimates}));
+  const missing=new Set(['CURRENT_ORGANIZER_AUTHORITY','DATE_SPECIFIC_AVAILABILITY']);
+  if(issues.includes('ACTIVITY_IDENTITY_REVIEW_REQUIRED'))missing.add('SPLIT_OR_IDENTIFY_ACTIVITY');
+  if(!fields.some(x=>x.field==='openingHours'||x.field==='placeAccess'&&x.value==='public_access_reported'))missing.add('OPENING_HOURS_OR_ACCESS');
+  if(fields.some(x=>x.field==='placeAccess'&&x.value==='public_access_reported')&&!fields.some(x=>x.field==='reportedAccessCoordinates'))missing.add('ACCESS_POINT');
+  if(!fields.some(x=>x.field==='reportedPrice'))missing.add('PRICE_OR_FREE_ENTRY');
+  if(!fields.some(x=>x.field==='bookingNote'))missing.add('BOOKING_REQUIREMENTS');
+  if(venueNeedsResolution(c.place)||!fields.some(x=>x.field==='venue'))missing.add('VENUE');
+  const planningWindows=!issues.length&&plan&&['range','weekly','daily','fixed'].includes(plan.calendar.type)?Object.fromEntries(plan.calendar.eligibleDates.map(d=>[d,plan.calendar.dateWindows?.[d]??{start:plan.calendar.openingStart,end:plan.calendar.openingEnd}])):{};
+  const basis={};
+  if(!issues.length&&plan?.planningWindowBasis)Object.assign(basis,{planningWindowBasis:plan.planningWindowBasis,planningEntrance:plan.planningEntrance});
+  else if(!issues.length&&plan?.calendar.type==='fixed')Object.assign(basis,{planningWindowBasis:'fixed_session'});
+  activities.push({id:c.id,name:c.name,place:c.place,identity,planningWindows,...basis,planningVisitMinutes:!issues.length&&plan&&['range','weekly','daily'].includes(plan.calendar.type)?plan.calendar.visitMinutes:null,status:issues.length?'pending':'tentative_review_window',directEvidenceCount:evidence.length,historicalEvidenceCount:historical.length,directCandidateDates:candidateDates,issues,missing:[...missing],fields:evidence,cardEvidence:extractActivityCardEvidence(c,inspection),sourceReview:{...c.sourceReview,...(plan?.planningWindowBasis==='daylight_estimate'&&!issues.length?{eligibleDates:plan.calendar.eligibleDates}:{}),excludedDates:[...omitted].sort((a,b)=>a.localeCompare(b))},canApprove:false});
  }
  const preview=buildPreview(schedulable,input,p,{activityPreferences,activityFacts});
  if(daylightPlanCount(activities,preview.trip))preview.notes.push('تقدير ضوء النهار لا يمثل ساعات تشغيل مؤكدة.');
@@ -112,6 +107,15 @@ export function reconcileEvidence(saved,inspection,{activityPreferences=saved?.i
  // Supplemental candidates are now included in the same reconciliation loop.
  const gaps=preview.coverageQuality.days.filter(d=>d.needsDiscovery).map(d=>({date:d.date,additionalActivityCount:Math.max(0,d.minActivities-d.activityCount),additionalActivityMinutes:Math.max(0,d.minActivityMinutes-d.activityMinutes)}));
  return {status:'unified_historical_draft',canApprove:false,providerRequests:0,sourceRequests:0,activities,preview,alternatives,supplementalCandidates,discovery:{required:gaps.length>0,gaps,excludedNames:[...reviewed,...supplementalCandidates].map(c=>c.name)},directFieldSummary:direct.summary,withheldMixedObservations:cards.flatMap(c=>c.sourceReview?.observations??[]).length-observations.length,previousSupplementAttempt:saved.previousSupplement?.attempt??null,supplementReport:saved.previousSupplement?.report??null,summary:{candidates:reviewed.length,baselineCandidates:originals.length,supplementalCandidates:supplementalCandidates.length,scheduled:preview.coverage.scheduledActivities,conditionalAlternatives:alternatives.length,confirmed:0,undercoveredDates:gaps.map(x=>x.date)},note:'إعادة معالجة تاريخية لا تثبت صلاحية المصادر الآن. لا يرسل هذا المسار حجوزات أو يعتمد برنامجًا.'};
+}
+
+
+// Explicit internal entry point; legacy reconciliation remains byte-for-byte
+// unchanged. A model estimate is diagnostic metadata, not a new source field.
+export function reconcileEvidenceWithVisitEstimates(saved,inspection,options){
+ const result=reconcileEvidence(saved,inspection,options);
+ const candidates=new Map([...saved.result.cards,...(saved.result.supplementalCandidates??[])].map(c=>[c.id,c]));
+ return {...result,activities:result.activities.map(c=>({...c,...modelVisitEstimateFields(candidates.get(c.id),true)}))};
 }
 
 function supplementalExtraction(report,input,modelBudgetProfile){

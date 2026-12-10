@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {applyModelVisitEstimate} from '../server/research-model-visit-estimate.mjs';
 import {normalizeActivities,buildPreview} from '../server/research-plan.mjs';
 import {applyReview} from '../server/research-enrich.mjs';
-import {reconcileEvidence} from '../server/research-unified.mjs';
+import {reconcileEvidence,reconcileEvidenceWithVisitEstimates} from '../server/research-unified.mjs';
 import {assembleItinerary,normalizeGeneration} from '../server/itinerary-planner.mjs';
 import {generationDraftSnapshot,restoreGenerationDraftSnapshot} from '../server/generation-draft-snapshot.mjs';
 
@@ -72,7 +72,7 @@ test('opt-in reconciliation and durable snapshot preserve estimate provenance wi
  const saved={input,result:{cards:[{...c,sourceReview:{observations:[open]}}],supplementalCandidates:[]}};
  const inspection={status:'direct_source_inspection',pages:[{url,format:'html',status:'retrieved',activities:[{activityId:c.id,textEvidence:{matches:[{context:'Museum\nLocation: Venue A\nHours: 09:00–17:00',excerpt:'Museum',matchedName:'Museum',page:null}]}}]}]};
  assert.equal(reconcileEvidence(saved,inspection).activities[0].planningVisitEstimate,undefined);
- const result=reconcileEvidence(saved,inspection,{retainModelVisitEstimates:true});
+ const result=reconcileEvidenceWithVisitEstimates(saved,inspection);
  const record=result.activities[0];
  const estimate={basis:'model_visit_estimate',minutes:75,reason:proposal.reason};
  assert.deepEqual(record.planningVisitEstimate,estimate);
