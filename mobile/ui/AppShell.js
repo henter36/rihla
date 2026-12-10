@@ -204,6 +204,15 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(null),[note,setNote]=useState('');
  const [program,setProgram]=useState(null);// {tripId,title,model,dayId,visit}
  const [newTrip,setNewTrip]=useState(false);
+ // #485: leaving «رحلة جديدة» (another tab, a trip, an action) once this attempt has a request
+ // must not drop the draft: coming back reopens the same request, read back without a new search.
+ // A record older than the flow being left belongs to an earlier attempt and is not reopened.
+ const newTripOpenedAt=React.useRef(0);
+ useEffect(()=>{if(newTrip&&!newTrip.resume)newTripOpenedAt.current=Date.now()},[newTrip]);
+ useEffect(()=>{
+  if(dest==='trips'&&!program)return;
+  setNewTrip(t=>nt.reopenOnReturn(t,pendingRecord,newTripOpenedAt.current));
+ },[dest,program]);
  const openVisit=async(item,dayId,tripId=program.tripId)=>{
   let offers=null;
   if(offline){setProgram(p=>({...p,visit:{itemId:item.id,dayId,offers:null}}));return}

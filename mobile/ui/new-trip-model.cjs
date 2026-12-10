@@ -1,6 +1,7 @@
 // «رحلة جديدة»: basics → generation draft → route review → approval (#34, #113).
 // Contract: GenerationInput, ItineraryDraft, RouteReviewTemplate, ItinerarySaved (/itineraries/*).
 // The request is built by the shared generation-form rules so both UIs send the same thing.
+const am = require('./activity-model.cjs');
 const gf = require('../generation-form.cjs');
 const f = require('./format.cjs');
 const em = require('./edit-model.cjs');
@@ -84,7 +85,7 @@ function draftView(draft, now = Date.now()) {
     const visits = d.items.filter(it => it.kind === 'activity' || it.kind === 'booking');
     return {
       dayId: d.id, title: dayTitle(d, i), empty: visits.length === 0,
-      items: visits.map(it => ({id: it.id, activityId: it.activityId, time: f.clock(it.start), title: it.title, place: it.place !== it.title ? it.place : null, fixed: !!(it.fixed || it.protected), editable: it.kind === 'activity' && !(it.fixed || it.protected)})),
+      items: visits.map(it => ({id: it.id, activityId: it.activityId, time: f.clock(it.start), title: it.title, place: it.place !== it.title ? it.place : null, fixed: !!(it.fixed || it.protected), source: am.sourceLine(it, model.sources), editable: it.kind === 'activity' && !(it.fixed || it.protected)})),
     };
   });
   const c = draft.coverage;
@@ -212,6 +213,13 @@ function pendingView(p) {
   const where = p.destination ? `«${p.destination}»` : 'رحلتك';
   return {title: `برنامج ${where} كان قيد الإعداد`, text: 'لم تحفظه بعد. نسترجعه كما هو دون بحث جديد.', cta: 'استرجعه', dismiss: 'تجاهله'};
 }
+// #485: what «رحلة جديدة» becomes when the traveler leaves it. A request made in this flow (the
+// pending record is not older than the flow) is reopened from the server on return; a flow with no
+// request yet, or one already reopening, is left as it is.
+function reopenOnReturn(flow, record, openedAt) {
+  if (!flow || flow.resume || !record) return flow;
+  return record.savedAt >= openedAt ? {resume: record} : flow;
+}
 // Not found: still being built, or the 30-minute draft has ended. Never retried automatically.
 function resumeError(e) {
   if (e?.code === 'GENERATION_DRAFT_UNAVAILABLE' || e?.status === 404) return 'لم نجد المسودة: ربما ما زال البحث جاريًا أو انتهت مدتها (30 دقيقة). حاول بعد قليل، أو ابدأ رحلة جديدة.';
@@ -219,4 +227,4 @@ function resumeError(e) {
 }
 
 module.exports = {initialForm, buildRequest, check, endDate, zoneFor, zoneOf, draftView, draftSummary, generationError, editError, editRequest, optionsView, editPreviewView, ZONES, INTERESTS, PACES, MAX_DAYS,
-  PENDING_TTL_MS, pendingRecord, readPending, pendingView, resumeError};
+  PENDING_TTL_MS, pendingRecord, readPending, pendingView, resumeError, reopenOnReturn};
