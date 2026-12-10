@@ -83,7 +83,7 @@ test('authenticated synthetic HTTP runs model_first queue, reads the same organi
  const services={
   discover:noNetwork,discoverStructured:async()=>{discoveries++;return structuredResponse()},extract:researchActivities,
   enrich:async(b,r)=>({cards:r.cards.map(c=>({...c,sourceReview:{observations:[{activityId:c.id,date,state:'open',start:'09:00',end:'17:00',sources:[{url}],evidence:'fixture'}]}})),supplementalCandidates:[],errors:[{stage:'review',code:'FIXTURE_NO_SUPPLEMENT'}]}),
-  inspect:async()=>({...inspection,sourceRequests:1,pages:[{url,status:'retrieved',format:'html',sha256:'a'.repeat(64),retrievedAt:new Date().toISOString(),activities:[{activityId:'activity-1',textEvidence:{matches:[{context:'Museum\nLocation: Venue A\nHours: 09:00–17:00',excerpt:'Museum',matchedName:'Museum',page:null}]}}]}]}),
+  inspect:async()=>({...inspection,sourceRequests:1,pages:[{url,status:'retrieved',format:'html',sha256:'a'.repeat(64),retrievedAt:new Date().toISOString(),activities:[{activityId:'activity-1',textEvidence:{matches:[{context:'Museum\nLocation: Venue A\nHours: 09:00–17:00',excerpt:'Museum',matchedName:'Museum',page:null,observedTimeTokens:['09:00','17:00'],observedDateTokens:[]}]}}]}]}),
   reconcile:reconcileEvidenceWithEligibleVisitProposals,supplement:noNetwork,lookupIndex:async()=>({status:'index_examined',hints:[],venues:[],sessions:[]})
  };
  assert.throws(()=>createOwnedSessionFixture({generationRecovery:{researchStrategy:'model_first',services:{...services,discoverStructured:undefined},prepare(){}},generationSchedule:{intervalMs:100}}),/FIXTURE_GENERATION_RECOVERY_INVALID/);
