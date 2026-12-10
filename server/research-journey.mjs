@@ -1,3 +1,4 @@
+import {assertStructuredDiscoveryIdentity} from './research-model-first-definition.mjs';
 import {validateModelBudgetProfile,modelJourneyBudget} from './research-model-budget.mjs';
 import {DEFAULT_SOURCE_REQUESTS,validateSourceBudget,inspectionDeadlineMs} from './research-source-budget.mjs';
 import {restoreJourneyProgress} from './generation-journey-progress.mjs';
@@ -61,13 +62,21 @@ function validateRecoveredInspections(results,hosts,sourceBudget){
  if(requests>sourceBudget){throw fail('STAGE_REQUIRES_REVIEW')}
 }
 export function restorePolicyBoundJourneyState(input,hosts,sourceRegistry,progress,results,sourceBudget=DEFAULT_SOURCE_REQUESTS,policyOptions='legacy'){
- const {modelBudgetProfile='legacy',researchStrategy='legacy',modelFirstModel}=typeof policyOptions==='string'?{modelBudgetProfile:policyOptions}:policyOptions;
+ const {modelBudgetProfile='legacy',researchStrategy='legacy',modelFirstModel,modelFirstDefinition}=typeof policyOptions==='string'?{modelBudgetProfile:policyOptions}:policyOptions;
  validateSourceBudget(sourceBudget);
- assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget,modelBudgetProfile,researchStrategy,modelFirstModel});
+ assertJourneyPolicy(progress,{input,hosts,sourceRegistry,sourceBudget,modelBudgetProfile,researchStrategy,modelFirstModel,modelFirstDefinition});
  validateRecoveredInspections(results,hosts,sourceBudget);
  const state=restoreProjectedJourneyState(input,hosts,progress,results,sourceBudget,modelBudgetProfile,researchStrategy);
  if(providerStageCount(state)>modelJourneyBudget(modelBudgetProfile).providerRequests){throw fail('STAGE_REQUIRES_REVIEW')}
  if(modelFirstModel!==undefined)state.modelFirstModel=modelFirstModel;
+ if(modelFirstDefinition!==undefined){
+  state.modelFirstDefinition=assertStructuredDiscoveryIdentity(modelFirstDefinition);
+  const discovery=state.stages['provider:discovery'];
+  if(discovery){
+   if(!isDeepStrictEqual(discovery.modelFirstDefinition,state.modelFirstDefinition))throw fail('STAGE_REQUIRES_REVIEW');
+   try{validateModelFirstCheckpoint(discovery.value,input,{modelBudgetProfile,modelFirstDefinition:state.modelFirstDefinition})}catch{throw fail('STAGE_REQUIRES_REVIEW')}
+  }
+ }
  if(sourceRegistry!=null)state.sourceRegistry=validateSourceRegistry(sourceRegistry,input.destination);
  policyBoundJourneys.add(state);
  return state;
@@ -140,7 +149,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   }
   if(rebuildDepth)refuseReplay();
   if(old&&(old.status!=='started'||!replayableStage(name,state.stages)))throw fail('STAGE_REQUIRES_REVIEW');
-  state.stages[name]=old??{status:'started',startedAt:Date.now()};
+  state.stages[name]=old??{status:'started',startedAt:Date.now(),...(name==='provider:discovery'&&state.modelFirstDefinition?{modelFirstDefinition:state.modelFirstDefinition}:{})};
   await persist();
   let value;
   try{value=await fn();}
@@ -169,11 +178,11 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
   const context={...body,discoveryBrief:brief,...(state.sourceRegistry?{sourceDiscoveryPlan:discoverySourceHints(state.sourceRegistry,input.destination,journeySourceCoverage(state))}:{})};
   if(id==='discovery'&&strategy==='model_first'){
    const raw=await services.discoverStructured(context,providerOptions);
-   return projectModelFirstCheckpoint(raw,input,{modelBudgetProfile:state.modelBudgetProfile});
+   return projectModelFirstCheckpoint(raw,input,{modelBudgetProfile:state.modelBudgetProfile,modelFirstDefinition:state.modelFirstDefinition});
   }
   return discover(context,providerOptions);
  });
- if(id==='discovery'&&strategy==='model_first')validateModelFirstCheckpoint(value,input,{modelBudgetProfile:state.modelBudgetProfile});
+ if(id==='discovery'&&strategy==='model_first')validateModelFirstCheckpoint(value,input,{modelBudgetProfile:state.modelBudgetProfile,modelFirstDefinition:state.modelFirstDefinition});
  if(profile==='review'&&recovered(name)){verifyRecovered(()=>assertRecoveredReview(value,reviewCards,input))}
  return value;
  };

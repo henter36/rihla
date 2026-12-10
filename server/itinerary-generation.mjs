@@ -1,3 +1,4 @@
+import {structuredDiscoveryIdentity,MODEL_FIRST_VISIT_VERSION} from './research-model-first-definition.mjs';
 import {validateResearchStrategy,validateModelFirstIdentity} from './generation-journey-policy.mjs';
 import {modelFirstVisitServices} from './research-model-first-visit-services.mjs';
 import {primaryTraceContext,initialCandidateAudit} from './generation-candidate-audit.mjs';
@@ -9,7 +10,6 @@ import {createReplacementRouteSession} from './alternative-route-evaluation.mjs'
 import {runFocusedReplacementResearch} from './replacement-discovery.mjs';
 import {discoverFocusedGap,needsFocusedReplacement} from './generation-focused-replacement.mjs';
 import {captureReplacementPlaces,replacementRouteList,reviewedConflict} from './generation-replacement-routes.mjs';
-import {ROUTE_REVIEW_LIMITS} from './route-review.mjs';
 import {captureDraftRouteHints,retainDraftRouteHints,replacementContextFromHints} from './generation-route-hints.mjs';
 import {draftOriginalPlaces,attachDraftOriginalPlaces} from './generation-original-places.mjs';
 import {prepareGeneratedPlaces,currentPreparedPlaces,retainedPreparedPlaces,preparedRouteSelection} from './generation-prepared-places.mjs';
@@ -17,11 +17,10 @@ import {publishedAccessPoints} from './generation-published-access.mjs';
 import {adminAuditProjection} from './generation-admin-audit.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {replacementOptions,completionOptions,retimeReplacement} from './activity-replacement.mjs';
-import {summarizeItinerary} from './itinerary-planner.mjs';
 import {previewWalkingRepair,previewWalkingReorder} from './route-repair.mjs';
 // Local-development generation coordinator. Durable attempt IDs prevent
 // replay after a crash; route references remain ephemeral even with opt-in draft storage.
-import {normalizeGeneration,assembleItinerary,GENERATION_LIMITS} from './itinerary-planner.mjs';
+import {normalizeGeneration,assembleItinerary,GENERATION_LIMITS,summarizeItinerary} from './itinerary-planner.mjs';
 import {newJourneyState,restorePolicyBoundJourneyState,runJourney,journeyBudget} from './research-journey.mjs';
 import {sourceBudgetForTrip,validateSourceBudget} from './research-source-budget.mjs';
 import {researchActivities} from './research-plan.mjs';
@@ -30,7 +29,7 @@ import {inspectSources} from './research-source-inspection.mjs';
 import {reconcileEvidence,unifiedResearch} from './research-unified.mjs';
 import {configuredIndexLookup} from './public-index.mjs';
 import {discover} from './providers.mjs';
-import {createRouteReviews,LONG_TRIP_ROUTE_BUDGET} from './route-review.mjs';
+import {createRouteReviews,LONG_TRIP_ROUTE_BUDGET,ROUTE_REVIEW_LIMITS} from './route-review.mjs';
 import {generationRouteReadiness,routeReadinessSummary} from './generation-route-readiness.mjs';
 import {generationSourceRegistry,generationSourceSummary} from './generation-source-registry.mjs';
 import {daylightPlanCount} from './research-daylight-access.mjs';
@@ -57,7 +56,8 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
  validateResearchStrategy(researchStrategy);
  if(researchStrategy==='model_first'&&(!fencedRecovery||!durableDrafts||researcher||journeyRunner!==runJourney))throw fail('MODEL_FIRST_REQUIRES_DURABLE_RECOVERY',503);
  const modelFirstModel=researchStrategy==='model_first'?validateModelFirstIdentity(researchStrategy,env.OPENAI_MODEL??''):undefined;
- const policyOptions={modelBudgetProfile,researchStrategy,modelFirstModel};
+ const modelFirstDefinition=researchStrategy==='model_first'?structuredDiscoveryIdentity(MODEL_FIRST_VISIT_VERSION):undefined;
+ const policyOptions={modelBudgetProfile,researchStrategy,modelFirstModel,modelFirstDefinition};
  const drafts=new Map();let busy=false,reviews,activeRequestId=null;
  // Construct the review service only when reviewing a generated itinerary.
  // Independent discovery endpoints must never access the trip store.
@@ -114,7 +114,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
    generationAudit.publish({sampleId:d.auditSampleId,createdAt:d.auditCreatedAt,audit:adminAuditProjection(d.preview.trip.id,d.preview.trip.revision,d.expiresAt,a),approved:d.approved,reviewed:d.auditRouteReviewed===true,routeExpiresAt:r?.expiresAt??null});
   }catch{generationAudit.measurementFailed();}
  }
- const originalPlaces=(d,preview)=>draftOriginalPlaces(preview,d.records.filter(c=>!recommendationGate||recommendationGate.research(c)!=='excluded'),d.verificationContext?.registry);
+ const originalPlaces=(d,preview)=>draftOriginalPlaces(preview,d.records.filter(c=>recommendationGate?.research(c)!=='excluded'),d.verificationContext?.registry);
  const accessFor=(d,preview)=>publishedAccessPoints(preview,d.records,d.verificationContext);
  const preparedFor=(d,preview)=>currentPreparedPlaces(preview,originalPlaces(d,preview),d.preparedPlaces);
  const output=d=>{
@@ -189,6 +189,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   const sourceBudget=sourceBudgetForTrip(input,budgetOptions);
   const state=progress?restorePolicyBoundJourneyState(input,hosts,configuration.registry,progress,results,sourceBudget,policyOptions):newJourneyState(input,hosts,clock(),sourceBudget,modelBudgetProfile,researchStrategy);
   if(modelFirstModel!==undefined)state.modelFirstModel=modelFirstModel;
+  if(modelFirstDefinition!==undefined)state.modelFirstDefinition=modelFirstDefinition;
   state.sourceRegistry=configuration.registry;
   return {state,configuration};
  }

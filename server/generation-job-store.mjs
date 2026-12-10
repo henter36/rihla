@@ -220,7 +220,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   const now=checkedClock(),job=rowFor.get(ownerId,id),ttl=GENERATION_LIMITS.ttlMinutes*60000,expiresAt=job.created_at+ttl;
   if(expiresAt<=now||discoveryFor.get(ownerId,id,now))return;
   const checkpoint=state.researchStrategy==='model_first'
-   ?validateModelFirstCheckpoint(stage.value,state.input,{modelBudgetProfile:state.modelBudgetProfile})
+   ?validateModelFirstCheckpoint(stage.value,state.input,{modelBudgetProfile:state.modelBudgetProfile,modelFirstDefinition:state.modelFirstDefinition})
    :projectDiscoveryCheckpoint(stage.value,state.input,{modelBudgetProfile:state.modelBudgetProfile});
   putDiscovery.run(JSON.stringify(checkpoint),expiresAt,ownerId,id,ttl,now);
  }
