@@ -147,13 +147,13 @@ test('opt-in uncited V3 durable journey verifies original source before scheduli
  const first=rawCard('Synthetic evening concert','Concert hall'),other=rawCard('Unverified concert','Other hall'),unknown=rawCard('Unknown URL','Third hall',url+'/invented'),outside=rawCard('Unapproved URL','Fourth hall','https://outside.example.org/event');
  const raw=await envelope(JSON.stringify({schemaVersion:3,activities:[first,other,unknown,outside]}),[]).json();
  const options={modelFirstDefinition:structuredDiscoveryIdentity(3),modelBudgetProfile:'legacy',hosts,consultedSourceFallback:true};
- const checkpoint=projectModelFirstCheckpoint(raw,{destination:'Madrid',startDate:date,endDate:date},options);
+ const checkpoint=projectModelFirstCheckpoint(raw,{destination:'Madrid',startDate:date,endDate:date,preferences:'Local events'},options);
  assert.equal(checkpoint.sources.length,0);
  assert.equal(checkpoint.evidenceBlockCount,0);
  assert.equal(checkpoint.cards.length,2);
- assert.throws(()=>validateModelFirstCheckpoint(checkpoint,{destination:'Madrid',startDate:date,endDate:date},{...options,consultedSourceFallback:false}),{code:'INVALID_DISCOVERY_CHECKPOINT'});
+ assert.throws(()=>validateModelFirstCheckpoint(checkpoint,{destination:'Madrid',startDate:date,endDate:date,preferences:'Local events'},{...options,consultedSourceFallback:false}),{code:'INVALID_DISCOVERY_CHECKPOINT'});
  const corrupted=structuredClone(checkpoint);corrupted.cards[0].sourceAssociation.observedUrl=url+'/invented';
- assert.throws(()=>validateModelFirstCheckpoint(corrupted,{destination:'Madrid',startDate:date,endDate:date},options),{code:'INVALID_DISCOVERY_CHECKPOINT'});
+ assert.throws(()=>validateModelFirstCheckpoint(corrupted,{destination:'Madrid',startDate:date,endDate:date,preferences:'Local events'},options),{code:'INVALID_DISCOVERY_CHECKPOINT'});
  const model=createMeteredV3JourneyServices({ledger,fetcher:async(_address,request)=>{
   const body=JSON.parse(request.body),input=JSON.parse(body.input);
   if(body.text?.format){calls.push('discovery');return new Response(JSON.stringify(raw))}
