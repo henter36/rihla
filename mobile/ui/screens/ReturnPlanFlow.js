@@ -105,17 +105,22 @@ export default function ReturnPlanFlow({model,dayId,locality='',api,onCancel}){
  const [choice,setChoice]=useState({}),[busy,setBusy]=useState(false),[typing,setTyping]=useState(false);
  const [state,dispatch]=useReducer(rp.previewState,{seq:0,preview:null,stale:false,error:''});
  const seq=useRef(0),last=useRef(null);
- // #481: an unchanged request is not sent again (except «حاول مرة أخرى»); a late reply is ignored.
- const run=(next,force=false)=>{
+ // #481: an unchanged request (the body itself, revision included) is not sent again, except
+ // «حاول مرة أخرى»; a late reply is ignored; a changed program drops the old estimate and asks again.
+ const run=(next,force=false,drop=false)=>{
   if(!next)return;
-  if(!force&&last.current&&rp.sameRequest(next,last.current)&&state.preview&&!state.error)return;
+  const body=rp.request(model,next);
+  if(!force&&last.current&&rp.sameRequest(body,last.current)&&state.preview&&!state.error)return;
   const id=++seq.current;
-  last.current=next;setChoice(next);setBusy(true);setTyping(false);dispatch({type:'start',seq:id});
-  api.preview(rp.request(model,next))
+  last.current=body;setChoice(next);setBusy(true);setTyping(false);dispatch({type:'start',seq:id,drop});
+  api.preview(body)
    .then(preview=>dispatch({type:'done',seq:id,preview}))
    .catch(e=>dispatch({type:'fail',seq:id,error:rp.errorText(e)}))
    .finally(()=>{if(id===seq.current)setBusy(false)});
  };
+ const revision=useRef(model.revision),again=useRef(null);
+ again.current=()=>run(choice,true,true);
+ useEffect(()=>{if(revision.current===model.revision)return;revision.current=model.revision;again.current()},[model.revision]);
  const {preview,error,stale}=state;
  const begin=useRef(null);
  begin.current=()=>run({});
@@ -124,6 +129,7 @@ export default function ReturnPlanFlow({model,dayId,locality='',api,onCancel}){
  const review=preview?rp.departureReview(preview):null,code=preview?rp.airportCode(preview):null;
  // A departure after midnight falls on the day after the trip's last day.
  const days=[...model.days.slice(-2).map(d=>d.date),nextDate(model.days.at(-1)?.date)].filter(Boolean).map(d=>({value:d,label:rp.dayLabel(d)}));
+ const can=rp.controls({choice,preview,review,code,typing});
  const adjust=(kind,delta)=>{const next=rp.adjust(choice,preview,kind,delta);if(next)run(next)};
  return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
   <FlowHeader subtitle="اقتراح لوقت الخروج من آخر إقامة. لا نحفظ شيئًا ولا نغيّر برنامجك ولا نحجز." onCancel={onCancel}>
@@ -145,12 +151,13 @@ export default function ReturnPlanFlow({model,dayId,locality='',api,onCancel}){
    <LocationCapture purpose="active" fixture={fixture} Button={Button} disabled={busy} onInvalidate={()=>{}} onCapture={fix=>run({...choice,origin:{kind:'current_location',locationConsent:true,latitude:fix.point.latitude,longitude:fix.point.longitude}})}/>
    <PlacePick title="اختر مكان الانطلاق" locality={locality} search={api.search} busy={busy} onPick={placeId=>run(rp.originChoice(choice,placeId))}/>
   </Card>}
-  {view?.ask==='destination'&&!code&&choice.returnKind==='ground'&&<PlacePick title="اختر وجهتك" locality={locality} search={api.search} busy={busy} onPick={placeId=>run(rp.groundDestination(choice,placeId))}/>}
-  {(view?.ask==='destination'||view?.ask==='departure')&&choice.returnKind!=='ground'&&<Button variant="quiet" title="لا رحلة طيران: أعود إلى مدينتي" disabled={busy} onPress={()=>run(rp.groundChoice(choice))}/>}
   {view?.state==='ready_estimate'&&<Ready view={view} busy={busy} stale={stale} onAdjust={adjust}/>}
-  {view?.state==='route_unavailable'&&<Button variant="outline" title="حاول مرة أخرى" disabled={busy} onPress={()=>run(choice,true)}/>}
-  {(view?.state==='ready_estimate'||view?.state==='route_unavailable')&&<ModePick options={rp.modeOptions(choice,preview)} busy={busy} onPick={mode=>run(rp.modeChoice(choice,mode))}/>}
-  {!review&&!typing&&view?.ask!=='departure'&&(choice.returnKind==='ground'||(view?.ask==='destination'&&!code))&&<Button variant="quiet" title="عندي رحلة طيران: أدخل موعدها" disabled={busy} onPress={()=>setTyping(true)}/>}
+  {can.retry&&<Button variant="outline" title="حاول مرة أخرى" disabled={busy} onPress={()=>run(choice,true)}/>}
+  {can.modes&&<ModePick options={rp.modeOptions(choice,preview)} busy={busy} onPick={mode=>run(rp.modeChoice(choice,mode))}/>}
+  {can.changeOrigin&&<PlacePick title="غيّر مكان الانطلاق" locality={locality} search={api.search} busy={busy} onPick={placeId=>run(rp.originChoice(choice,placeId))}/>}
+  {can.groundDestination&&<PlacePick title={view?.ask==='destination'?'اختر وجهتك':'غيّر وجهتك'} locality={locality} search={api.search} busy={busy} onPick={placeId=>run(rp.groundDestination(choice,placeId))}/>}
+  {can.toGround&&<Button variant="quiet" title="لا رحلة طيران: أعود إلى مدينتي" disabled={busy} onPress={()=>run(rp.groundChoice(choice))}/>}
+  {can.typeFlight&&<Button variant="quiet" title="عندي رحلة طيران: أدخل موعدها" disabled={busy} onPress={()=>setTyping(true)}/>}
   {view&&<Txt style={s.caption}>{view.disclaimer}</Txt>}
   <Button variant="quiet" title="إغلاق" onPress={onCancel}/>
  </ScrollView>;

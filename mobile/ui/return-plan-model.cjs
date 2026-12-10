@@ -128,6 +128,8 @@ const sameRequest = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // #481: one estimate on screen at a time. A new request marks the shown one as stale; a failure
 // hides it; a reply to an older request is ignored.
 function previewState(state, event) {
+  // A changed program (#481): the old estimate belongs to an older revision, so it is dropped, not shown as stale.
+  if (event.type === 'start' && event.drop) return {...state, seq: event.seq, preview: null, stale: false, error: ''};
   if (event.type === 'start') return {...state, seq: event.seq, stale: state.preview != null, error: ''};
   if (event.seq !== state.seq) return state;
   if (event.type === 'done') return {...state, preview: event.preview, stale: false, error: ''};
@@ -205,4 +207,20 @@ function errorText(e) {
   return 'تعذر اقتراح خطة العودة. حاول مرة أخرى.';
 }
 
-module.exports = {SOURCE, MODE, dayLabel, isDepartureDay, when, zonedIso, manualDeparture, request, groundChoice, departureReview, useTicket, airportCandidates, airportCode, airportCity, airportChoice, originChoice, groundDestination, flightChoice, MODES, modeChoice, modeOptions, sameRequest, previewState, view, adjust, errorText};
+// #481: which ways forward a preview offers. A computed preview (an estimate, a conflict, or no
+// route) can always change its start and mode; one without a flight can also take a typed flight or
+// a named ground destination; a conflict on a flight can be tried as a ground return. Nothing is booked.
+const COMPUTED = new Set(['ready_estimate', 'schedule_conflict', 'route_unavailable']);
+function controls({choice = {}, preview = null, review = null, code = null, typing = false} = {}) {
+  const state = preview?.status ?? null, ask = ASK[state] ?? null, computed = COMPUTED.has(state);
+  const ground = choice.returnKind === 'ground' || (computed && !preview.flight);
+  return {
+    modes: computed,
+    retry: state === 'route_unavailable',
+    changeOrigin: computed,
+    groundDestination: computed ? ground : ask === 'destination' && !code && choice.returnKind === 'ground',
+    toGround: choice.returnKind !== 'ground' && (ask === 'destination' || ask === 'departure' || (state === 'schedule_conflict' && preview.flight != null)),
+    typeFlight: !review && !typing && ask !== 'departure' && (ground || (ask === 'destination' && !code)),
+  };
+}
+module.exports = {controls, SOURCE, MODE, dayLabel, isDepartureDay, when, zonedIso, manualDeparture, request, groundChoice, departureReview, useTicket, airportCandidates, airportCode, airportCity, airportChoice, originChoice, groundDestination, flightChoice, MODES, modeChoice, modeOptions, sameRequest, previewState, view, adjust, errorText};
