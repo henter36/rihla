@@ -47,9 +47,15 @@ function configuredBookingService(booking,scope,store,id,clock){
 }
 const recoveryServices=['discover','extract','enrich','inspect','reconcile','supplement','lookupIndex'];
 const recoveryEnv=Object.freeze({RIHLA_GENERATION_ENABLED:'1',RIHLA_GENERATION_HOSTS:'agenda.example.org'});
+const structuredRecoveryEnv=Object.freeze({...recoveryEnv,OPENAI_MODEL:'synthetic-fixture-model'});
+function recoveryServiceNames(recovery){
+ const strategy=recovery?.researchStrategy??'legacy';
+ if(!['legacy','model_first'].includes(strategy))throw new Error('FIXTURE_GENERATION_RECOVERY_INVALID');
+ return strategy==='model_first'?[...recoveryServices,'discoverStructured']:recoveryServices;
+}
 function validateFixtureRecovery(recovery,schedule,researcher){
  if(recovery===null){return}
- if(!schedule||researcher!==undefined||typeof recovery.prepare!=='function'||recoveryServices.some(k=>typeof recovery.services?.[k]!=='function')){throw new Error('FIXTURE_GENERATION_RECOVERY_INVALID')}
+ if(!schedule||researcher!==undefined||typeof recovery.prepare!=='function'||recoveryServiceNames(recovery).some(k=>typeof recovery.services?.[k]!=='function')){throw new Error('FIXTURE_GENERATION_RECOVERY_INVALID')}
 }
 function prepareRecovery(accounts,recovery){
  if(recovery===null){return}
@@ -60,8 +66,9 @@ function configuredGenerationSchedule(config,accounts,sessions,clock,researcher,
  if(config===null)return null;
  const dispatches=[...accounts.entries()].map(([ownerId,account])=>{
   const recovering=recovery!==null;
+  const strategy=recovery?.researchStrategy??'legacy';
   const store=generationWorkerStore({store:account.store,ownerId,isAccountLive:sessions.isAccountLive,allowRecovery:recovering});
-  const generation=createItineraryGeneration({store,clock,durableDrafts:true,...(recovering?{fencedRecovery:true,journeyServices:Object.fromEntries(recoveryServices.map(k=>[k,recovery.services[k]])),env:recoveryEnv}:{researcher,env:Object.freeze({})}),fetcher:async()=>{throw new Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
+  const generation=createItineraryGeneration({store,clock,durableDrafts:true,...(recovering?{fencedRecovery:true,researchStrategy:strategy,journeyServices:Object.fromEntries(recoveryServiceNames(recovery).map(k=>[k,recovery.services[k]])),env:strategy==='model_first'?structuredRecoveryEnv:recoveryEnv}:{researcher,env:Object.freeze({})}),fetcher:async()=>{throw new Error('OWNED_SESSION_FIXTURE_NETWORK_DISABLED')}});
   const dispatch=createGenerationQueueDispatch({store,generation,recoverInterruptedOnStartup:recovering});
   account.generationDispatch=dispatch;
   return dispatch;
