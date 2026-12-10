@@ -132,3 +132,31 @@ test('unified supplement reports selected profile ceilings even when provider fa
   assert.equal(calls[0].modelBudgetProfile??'legacy',profile);
  }
 });
+
+const scopedHours='Mercat de les flors\nLloc: Rambla de la Llibertat\nDates: Dissabtes\nHorari: ';
+test('overlapping flexible hours retain a visit inside the common window in the actual schedule',()=>{
+ const result=reconcileEvidence(...fixture({findings:[open],context:scopedHours+'10:00–13:00'}));
+ assert.equal(result.summary.scheduled,1);
+ assert.deepEqual(result.activities[0].planningWindows,{'2027-01-02':{start:'10:00',end:'13:00'}});
+ const visit=result.preview.trip.days.flatMap(d=>d.activities).find(a=>a.id===card.id);
+ assert.ok(visit.start>=600&&visit.start+visit.duration<=780);
+ assert.equal(result.canApprove,false);
+});
+test('narrowed flexible window honors last admission with the full visit duration',()=>{
+ const result=reconcileEvidence(...fixture({findings:[open],context:scopedHours+'10:00–13:00\nLast admission: 11:00'}));
+ assert.equal(result.summary.scheduled,1);
+ assert.deepEqual(result.activities[0].planningWindows,{'2027-01-02':{start:'10:00',end:'11:30'}});
+ const visit=result.preview.trip.days.flatMap(d=>d.activities).find(a=>a.id===card.id);
+ assert.ok(visit.start<=660&&visit.start+visit.duration<=690);
+});
+test('disjoint hours, insufficient duration, ambiguous admission, and mismatched venue remain withheld',()=>{
+ for(const context of [scopedHours+'15:00–17:00',scopedHours+'13:45–14:00',scopedHours+'10:00–13:00\nLast admission: check locally',scopedHours.replace('Rambla de la Llibertat','Other branch')+'10:00–13:00',scopedHours+'10:00–13:00\nClosure dates: 2027-01-02']){
+  const result=reconcileEvidence(...fixture({findings:[open],context}));
+  assert.equal(result.summary.scheduled,0,context);
+ }
+});
+test('fixed session is not shifted into an overlapping opening window',()=>{
+ const c={...card,date:'2027-01-02',start:'09:00',end:'09:30',calendar:{...card.calendar,type:'fixed',date:'2027-01-02',openingStart:'09:00',openingEnd:'09:30'}};
+ const result=reconcileEvidence(...fixture({c,findings:[{...open,end:'09:30'}],context:scopedHours+'09:15–10:00'}));
+ assert.equal(result.summary.scheduled,0);
+});
