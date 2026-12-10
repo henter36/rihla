@@ -8,10 +8,10 @@ const raw={requestId,destination:'City',startDate:date,endDate:tomorrow,planning
 const card={id:'a',name:'Museum',place:'Public venue',status:'tentative_review_window',planningVisitMinutes:60,planningWindows:{[date]:{start:'10:00',end:'16:00'},[tomorrow]:{start:'10:00',end:'16:00'}},sourceReview:{eligibleDates:[date,tomorrow],excludedDates:[],conflicts:[]},issues:[],fields:[]};
 const request={baseRevision:1,request:'انقل المتحف إلى الغد'};
 const move={kind:'move',baseRevision:1,activityId:'a',dayId:'d2',start:660};
-async function fixture(t,proposer,records=[card]){
+async function fixture(t,proposer,records=[card],research){
  const store=openOwnedStore(':memory:',{ownerId:'owner_A',clock});
  t.after(()=>store.close());
- const generation=createItineraryGeneration({store,clock,durableDrafts:true,researcher:async()=>({activities:records}),modelEditProposer:proposer});
+ const generation=createItineraryGeneration({store,clock,durableDrafts:true,researcher:async()=>({activities:records,verificationContext:{destination:'City',hosts:new Set(['example.org']),inspection:{pages:[]}}}),modelEditProposer:proposer,modelEditResearch:research});
  await generation.generate(raw);
  return {store,generation};
 }
@@ -83,4 +83,38 @@ test('model completion cannot invent a candidate or move an already scheduled ca
  await assert.rejects(g.modelEditPreview(requestId,request),{code:'EDIT_COMPLETION_UNAVAILABLE'});
  candidateId='a';await assert.rejects(g.modelEditPreview(requestId,request),{code:'EDIT_COMPLETION_UNAVAILABLE'});
  assert.equal(g.read(requestId).trip.revision,1);
+});
+
+test('targeted addition search checkpoints evidence once without rewriting or approving the itinerary',async t=>{
+ let calls=0;
+ const search={kind:'discover-addition',baseRevision:1,dayId:'d1',gapStart:570,searchGoal:'Public garden'};
+ const fresh={...card,id:'garden',name:'Garden',place:'Public garden'};
+ const {store,generation:g}=await fixture(t,async context=>{
+  assert.ok(context.availability[0].intervals.some(x=>x.start===570));
+  return search;
+ },[],async({target,hosts,fetcher,env})=>{
+  calls++;
+  assert.equal(target.input.startDate,date);assert.equal(target.input.endDate,date);
+  assert.equal(target.gap.earliest,'09:30');assert.equal(target.gap.latest,'13:15');
+  assert.equal(target.gap.searchGoal,'Public garden');
+  assert.doesNotMatch(JSON.stringify(target),/Private lodging|Private booking|Private venue/);
+  assert.deepEqual(env,{});await assert.rejects(fetcher('https://example.org'),/MODEL_EDIT_FIXTURE_NETWORK_DISABLED/);
+  return {status:'focused_replacement_reviewed',records:[fresh],verificationContext:{destination:'City',hosts,inspection:{pages:[]}}};
+ });
+ const before=g.read(requestId);
+ const p=await g.modelEditPreview(requestId,{baseRevision:1,request:'أضف حديقة'});
+ assert.equal(p.status,'model_edit_search_review');assert.equal(p.saved,false);assert.equal(p.canApprove,false);
+ assert.deepEqual(p.options.map(x=>x.candidateId),['garden']);
+ assert.deepEqual(g.read(requestId).trip,before.trip);
+ assert.equal(store.readGenerationDraft(requestId).snapshot.records[0].id,'garden');
+ await g.modelEditPreview(requestId,{baseRevision:1,request:'أضف حديقة'});
+ assert.equal(calls,1);
+});
+test('focused addition cannot run without explicit fixture service or a real free interval',async t=>{
+ let calls=0,answer={kind:'discover-addition',baseRevision:1,dayId:'d1',gapStart:840,searchGoal:'Garden'};
+ const {generation:g}=await fixture(t,async()=>answer,[],async()=>{calls++});
+ await assert.rejects(g.modelEditPreview(requestId,request),{code:'MODEL_EDIT_SEARCH_UNAVAILABLE'});
+ answer={...answer,gapStart:570,extra:true};
+ await assert.rejects(g.modelEditPreview(requestId,request),{code:'MODEL_EDIT_OPERATION_INVALID'});
+ assert.equal(calls,0);
 });

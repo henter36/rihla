@@ -45,6 +45,12 @@ export async function discoverFocusedGap(d,prepared,{research,current,env,fetche
  if(!research||!context?.hosts?.size)return;
  const target=replacementSearchTarget({trip:d.preview.trip,dayId:prepared.dayId,activityId:prepared.replaced.activityId,records:d.records,discoveryInput:d.discoveryInput,now:clock(),rest:Math.max(rest,d.preferences?.minGapMinutes??0),reserve});
  if(!target)return;
+ return discoverFocusedTarget(d,target,{research,current,env,fetcher,clock,claimAttempt,checkpointResult});
+}
+// Shared owner-scoped claim and durable result path, no new provider.
+export async function discoverFocusedTarget(d,target,{research,current,env,fetcher,clock,claimAttempt,checkpointResult}){
+ const context=d.verificationContext;
+ if(!research||!context?.hosts?.size||!target)return;
  await gapSession(d,target,async()=>{
   if(!current())return;
   if(claimAttempt&&!claimAttempt(d.requestId,d.preview.trip.revision,focusedGapFingerprint(target)))return;

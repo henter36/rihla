@@ -10,14 +10,14 @@ import {readGenerationStatus} from './generation-job-status.mjs';
 import {restoreDurableDraft} from './generation-durable-coordinator.mjs';
 import {createReplacementRouteSession} from './alternative-route-evaluation.mjs';
 import {runFocusedReplacementResearch} from './replacement-discovery.mjs';
-import {discoverFocusedGap,needsFocusedReplacement} from './generation-focused-replacement.mjs';
+import {discoverFocusedTarget,discoverFocusedGap,needsFocusedReplacement} from './generation-focused-replacement.mjs';
 import {captureReplacementPlaces,replacementRouteList,reviewedConflict} from './generation-replacement-routes.mjs';
 import {captureDraftRouteHints,retainDraftRouteHints,replacementContextFromHints} from './generation-route-hints.mjs';
 import {draftOriginalPlaces,attachDraftOriginalPlaces} from './generation-original-places.mjs';
 import {prepareGeneratedPlaces,currentPreparedPlaces,retainedPreparedPlaces,preparedRouteSelection} from './generation-prepared-places.mjs';
 import {publishedAccessPoints} from './generation-published-access.mjs';
 import {adminAuditProjection} from './generation-admin-audit.mjs';
-import {modelEditContext,modelEditOperation} from './model-edit-proposal.mjs';
+import {modelEditContext,modelEditOperation,modelEditSearchTarget} from './model-edit-proposal.mjs';
 import {previewPrivateEdit} from './private-edits.mjs';
 import {replacementOptions,completionOptions,retimeReplacement} from './activity-replacement.mjs';
 import {previewWalkingRepair,previewWalkingReorder} from './route-repair.mjs';
@@ -51,7 +51,7 @@ function chooseOfferedReplacement(candidates,start,records,preferences,target){
  return null;
 }
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=true,sourceBudgetOptions,modelBudgetProfile='legacy',researchStrategy='legacy',modelFirstVersion=MODEL_FIRST_VISIT_VERSION,modelEditProposer,longTripRouteBudget=modelBudgetProfile==='expanded_v1'?LONG_TRIP_ROUTE_BUDGET:undefined,placePreparationTimeoutMs=180000}={}){
+export function createItineraryGeneration({store,env=process.env,fetcher=fetch,clock=Date.now,researcher,route,recommendationGate,generationAudit,durableDrafts=false,journeyRunner=runJourney,fencedRecovery=false,journeyServices,focusedResearch=researcher?null:runFocusedReplacementResearch,preparePlaceSearch,exposePreparedPlaces=true,sourceBudgetOptions,modelBudgetProfile='legacy',researchStrategy='legacy',modelFirstVersion=MODEL_FIRST_VISIT_VERSION,modelEditProposer,modelEditResearch,longTripRouteBudget=modelBudgetProfile==='expanded_v1'?LONG_TRIP_ROUTE_BUDGET:undefined,placePreparationTimeoutMs=180000}={}){
  if(fencedRecovery&&(!durableDrafts||researcher||journeyRunner!==runJourney)){throw fail('GENERATION_RECOVERY_DISABLED',503)}
  if(!Number.isSafeInteger(placePreparationTimeoutMs)||placePreparationTimeoutMs<=0||placePreparationTimeoutMs>2147483647){throw fail('GENERATION_PLACE_TIMEOUT_INVALID',503)}
  const budgetOptions=Object.freeze({...sourceBudgetOptions});
@@ -287,6 +287,18 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   if(status?.status==='unknown_outcome'&&activeRequestId===id&&store.readGenerationJob(id)?.status==='started')return {requestId:id,status:'running'};
   return status;
  }
+ async function modelAdditionSearch(d,operation,previous,pending,repair){
+  if(!durableDrafts||typeof modelEditResearch!=='function')throw fail('MODEL_EDIT_RESEARCH_DISABLED',503);
+  const target=modelEditSearchTarget(previous.trip,d.preferences,d.discoveryInput,operation,clock());
+  if(!target||!d.verificationContext?.hosts?.size)throw fail('MODEL_EDIT_SEARCH_UNAVAILABLE');
+  const current=()=>d.expiresAt>clock()&&get(d.requestId)===d&&!d.approved&&d.preview===previous&&d.pendingEdit===pending&&d.pendingRepair===repair;
+  const prior=new Set(d.records.map(c=>c.id));
+  await discoverFocusedTarget(d,target,{research:modelEditResearch,current,clock,env:Object.freeze({}),fetcher:async()=>{throw new Error('MODEL_EDIT_FIXTURE_NETWORK_DISABLED')},claimAttempt:store.claimGenerationFocusedGap,checkpointResult:store.checkpointGenerationFocusedResult});
+  if(!current())throw fail('GENERATION_EDIT_STALE');
+  recheck(d);
+  const listing=api.editPreview(d.requestId,{kind:'completion-options',baseRevision:previous.trip.revision,dayId:operation.dayId});
+  return {status:'model_edit_search_review',baseRevision:previous.trip.revision,dayId:operation.dayId,options:listing.options.filter(o=>o.kind==='insert'&&!prior.has(o.candidateId)),saved:false,canApprove:false,availabilityConfirmed:false};
+ }
  const api={
   acceptQueued(raw){
    requireQueue();
@@ -376,6 +388,7 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
     recheck(d);
     const operation=modelEditOperation(previous.trip,answer,visibleRecords(d));
     if(operation===null)return {status:'model_edit_needs_input',baseRevision:previous.trip.revision,saved:false,canApprove:false};
+    if(operation.kind==='discover-addition')return await modelAdditionSearch(d,operation,previous,pending,repair);
     return api.editPreview(id,operation);
    }finally{d.modelEditInFlight=false}
   },
