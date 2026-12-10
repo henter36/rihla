@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {createFixtureServer,fixtureBinding,fixtureFetch,fixtureToken} from '../server/device-fixture.mjs';
 import connection from '../mobile/dev-connection.cjs';
 const {normalizeEndpoint}=connection;
@@ -71,4 +73,14 @@ test('model_first device fixture runs V3 queued generation and serves the same c
   assert.deepEqual((await read()).trip,draft.trip);
   assert.deepEqual((await read()).model,draft.model);
  }finally{await new Promise(resolve=>f.server.close(resolve));await f.cleanup()}
+});
+
+test('device CLI recognizes explicit model-first mode without changing existing LAN binding policy',()=>{
+ const script=new URL('../scripts/device-fixture.mjs',import.meta.url);
+ for(const flags of [['--addresses'],['--model-first','--addresses'],['--model-first','--booking-changes','--addresses']]){
+  const result=spawnSync(process.execPath,[fileURLToPath(script),...flags],{encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);
+ }
+ const invalid=spawnSync(process.execPath,[fileURLToPath(script),'--model-first','--lan-tls'],{encoding:'utf8'});
+ assert.equal(invalid.status,1);assert.match(invalid.stderr,/Usage:/);
 });
