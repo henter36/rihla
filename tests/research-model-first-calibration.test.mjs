@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {discover} from '../server/providers.mjs';
-import {calibrationRequests,replayStructuredCalibration} from '../server/research-model-first-calibration.mjs';
+import {calibrationRequests,replayStructuredCalibration,compareCalibrationReplay} from '../server/research-model-first-calibration.mjs';
 
 const input={destination:'Madrid',startDate:'2026-12-22',endDate:'2026-12-22'};
 const quote='جلسة ثقافية — Venue A — 2026-12-22 10:00–11:00';
@@ -54,4 +54,48 @@ test('original request is never fabricated; all arms carry the same context',()=
  assert.equal(A.input,B.input);assert.equal(B.input,C.input);
  assert.equal(JSON.parse(A.input).naturalRequest,request);
  assert.deepEqual(JSON.parse(calibrationRequests(input,{model:'fixture-model'}).A.input),input);
+});
+
+function numberedResponse(lines){
+ const annotations=[];
+ let text='';
+ for(const [i,line] of lines.entries()){
+  const prefix=(i+1)+') '+line+'\n';
+  const start=Array.from(text+prefix).length;
+  annotations.push({type:'url_citation',url,start_index:start,end_index:start+3});
+  text+=prefix+'SRC\n\n';
+ }
+ return {status:'completed',output:[{type:'web_search_call',status:'completed',action:{sources:[{url}]}},{type:'message',content:[{type:'output_text',text,annotations}]}]};
+}
+const planning={basePlace:'Synthetic base',zone:'Europe/Madrid',mode:'walk',start:540,end:1200};
+test('Madrid replay separates unparsed evidence from normalized and scheduled candidates',t=>{
+ const A=numberedResponse(['جلسة ثقافية — Venue A — FIXED 2026-12-22 10:00–11:00']);
+ const B=numberedResponse(['جلسة ثقافية في Venue A يوم 2026-12-22 10:00–11:00']);
+ const result=compareCalibrationReplay({A,B,C:response()},{...input,preferences:'culture'},{planning});
+ assert.equal(result.A.generatedCandidates,null);
+ assert.equal(result.A.citedUnits,1);
+ assert.equal(result.A.normalizedCandidates,1);
+ assert.equal(result.A.scheduledCandidates,1);
+ assert.equal(result.B.citedUnits,1);
+ assert.equal(result.B.unparsedEvidenceBlocks,1);
+ assert.equal(result.B.normalizedCandidates,0);
+ assert.equal(result.C.generatedCandidates,1);
+ assert.equal(result.C.scheduledCandidates,1);
+ assert.equal(result.C.independentVerification,false);
+ assert.equal(result.providerCost,null);
+ t.diagnostic('RIHLA_MODEL_FIRST_REPLAY '+JSON.stringify(result));
+});
+test('multiday Girona replay distinguishes missing days and unaffiliated citations',t=>{
+ const trip={...input,destination:'Girona',endDate:'2026-12-23',preferences:'culture'};
+ const A=numberedResponse(['جلسة ثقافية — Venue A — FIXED 2026-12-22 10:00–11:00','Workshop — Venue B — FIXED 2026-12-23 12:00–13:00']);
+ const B=numberedResponse(['جلسة ثقافية — Venue A — FIXED 2026-12-22 10:00–11:00']);
+ const result=compareCalibrationReplay({A,B,C:response([activity],'https://example.org/unrelated')},trip,{planning});
+ assert.equal(result.A.daysCovered,2);
+ assert.equal(result.B.daysCovered,1);
+ assert.equal(result.C.generatedCandidates,1);
+ assert.equal(result.C.citedUnits,0);
+ assert.equal(result.C.normalizationRejections.EVIDENCE_BLOCK_MISSING,1);
+ assert.equal(result.C.unaccountedCandidates,0);
+ assert.equal(result.C.daysCovered,0);
+ t.diagnostic('RIHLA_MODEL_FIRST_REPLAY '+JSON.stringify(result));
 });
