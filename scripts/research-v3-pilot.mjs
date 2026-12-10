@@ -2,11 +2,13 @@
 import {mkdirSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
 import {normalizeGeneration} from '../server/itinerary-planner.mjs';
 import {journeyPolicyFingerprint} from '../server/generation-journey-policy.mjs';
 import {modelJourneyBudget} from '../server/research-model-budget.mjs';
 import {dailyLimit,openUsageLedger,usagePath} from '../server/provider-usage.mjs';
 import {openAIRate} from '../server/provider-meter.mjs';
+import {pilotDraftReport} from '../server/research-v3-pilot-report.mjs';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {createItineraryGeneration} from '../server/itinerary-generation.mjs';
 import {createMeteredV3JourneyServices} from '../server/research-model-first-pilot.mjs';
@@ -24,7 +26,7 @@ function publicCase(){
  if(!env.OPENAI_MODEL?.trim())throw refuse('PILOT_MODEL_REQUIRED');
  journeyPolicyFingerprint({input:normalized.discoveryInput,hosts});
  const limit=dailyLimit('openai',env),rates=openAIRate(env,env.OPENAI_MODEL);
- return {input,plan:{destination:input.destination,date,model:env.OPENAI_MODEL,hosts,modelBudget:modelJourneyBudget('legacy'),dailyAttemptLimit:limit,ratesConfigured:rates!==null,notFinancialCap:true,routeReviewIncluded:false,approvalIncluded:false}};
+ return {input,plan:{destination:input.destination,date,model:env.OPENAI_MODEL,hosts,modelBudget:modelJourneyBudget('legacy'),dailyAttemptLimit:limit,ratesConfigured:rates!==null,rates:rates??null,notFinancialCap:true,routeReviewIncluded:false,approvalIncluded:false}};
 }
 function trackedLedger(ledger){
  const attempts=new Map();
@@ -54,20 +56,26 @@ async function execute(input,plan){
   const root=resolve('.rihla-research/v3-pilots'),folder=join(root,id);
   mkdirSync(root,{recursive:true,mode:0o700});
   mkdirSync(folder,{mode:0o700}); // Exclusive: no automatic resume/retry.
-  store=openOwnedStore(join(folder,'journey.sqlite'),{ownerId:'public-v3-pilot'});
+  const openStore=()=>openOwnedStore(join(folder,'journey.sqlite'),{ownerId:'public-v3-pilot'});
+  store=openStore();
   tracker=trackedLedger(ledger);
   const transport=(url,options)=>{
    if(url!=='https://api.openai.com/v1/responses'||options?.method!=='POST'||options.redirect!=='error')throw refuse('PILOT_TRANSPORT_REJECTED');
    return fetch(url,options);
   };
-  const generation=createItineraryGeneration({store,env,durableDrafts:true,fencedRecovery:true,researchStrategy:'model_first',modelFirstVersion:3,modelBudgetProfile:'legacy',journeyServices:createMeteredV3JourneyServices({ledger:tracker.adapter,fetcher:transport}),focusedResearch:null});
+  const coordinator=()=>createItineraryGeneration({store,env,durableDrafts:true,fencedRecovery:true,researchStrategy:'model_first',modelFirstVersion:3,modelBudgetProfile:'legacy',journeyServices:createMeteredV3JourneyServices({ledger:tracker.adapter,fetcher:transport}),focusedResearch:null});
+  const generation=coordinator();
   generation.acceptQueued(input);
   const draft=await generation.runQueued(input.requestId);
   if(!draft)throw refuse('PILOT_DRAFT_UNAVAILABLE');
-  const reopened=generation.read(input.requestId);
-  print({status:'draft_ready',plan,requestId:input.requestId,elapsedMs:Date.now()-started,usage:tracker.report(),allocationStrategy:reopened.allocationStrategy,coverage:reopened.coverage,days:reopened.trip.days,sources:reopened.model.sources,withheld:reopened.withheld,issues:reopened.issues,canApprove:false,bookingExecuted:false,note:'Live research draft only. Routes, final approval and availability are not verified. Usage costs are estimates, not invoices.'});
+  const usageBefore=structuredClone(tracker.report());
+  store.close();store=undefined;store=openStore();
+  const reopened=coordinator().read(input.requestId);
+  const restoration={sameTrip:isDeepStrictEqual(draft.trip,reopened.trip),sameUsage:isDeepStrictEqual(usageBefore,tracker.report())};
+  print({status:'draft_ready',plan,requestId:input.requestId,elapsedMs:Date.now()-started,usage:tracker.report(),restoration,...pilotDraftReport(store,input.requestId,reopened),canApprove:false,bookingExecuted:false,note:'Live research draft only. Routes, final approval and availability are not verified. Usage costs are estimates, not invoices.'});
+  if(!restoration.sameTrip||!restoration.sameUsage)process.exitCode=1;
  }catch(e){
-  print({status:'failed',elapsedMs:Date.now()-started,usage:tracker?.report()??[],code:typeof e?.code==='string'&&/^[A-Z_]+$/.test(e.code)?e.code:'PILOT_FAILED',retryAutomatically:false});
+  print({status:'failed',requestId:input.requestId,elapsedMs:Date.now()-started,usage:tracker?.report()??[],code:typeof e?.code==='string'&&/^[A-Z_]+$/.test(e.code)?e.code:'PILOT_FAILED',retryAutomatically:false});
   process.exitCode=1;
  }finally{try{store?.close()}finally{ledger.close()}}
 }
