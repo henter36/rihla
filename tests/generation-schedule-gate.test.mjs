@@ -20,3 +20,10 @@ test('researched fixed sessions must retain the exact slot, private appointments
  assert.equal(run({...stop,id:'user-fixed-1',fixed:true},null).travelerSupplied,1);
  assert.equal(run({...stop,id:'manual-a',provenance:'user_added'},null).travelerSupplied,1);
 });
+
+test('shortening an allocated visit cannot bypass the reviewed last admission',()=>{
+ const r={...record,fields:[{field:'lastEntry',value:'10:00',sourcePeriodYear:null}],planningWindows:{[date]:{start:'09:00',end:'10:30'}}};
+ assert.equal(run(stop,r).reviewed,1);
+ assert.equal(run({...stop,start:610,duration:10},r).issues[0].code,'GENERATION_VISIT_OUTSIDE_WINDOW');
+ assert.equal(run(stop,{...r,fields:[{field:'lastEntry',value:null,sourcePeriodYear:null}]}).canReviewRoute,false);
+});
