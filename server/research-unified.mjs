@@ -1,3 +1,4 @@
+import {projectEligibleVisitEstimates} from './research-visit-eligibility.mjs';
 import {modelVisitEstimateFields} from './research-model-visit-estimate.mjs';
 import {prioritizeResearchCandidates} from './research-candidate-priority.mjs';
 import {candidateBudget,reviewOperationBudget} from './research-model-budget.mjs';
@@ -116,6 +117,14 @@ export function reconcileEvidenceWithVisitEstimates(saved,inspection,options){
  const result=reconcileEvidence(saved,inspection,options);
  const candidates=new Map([...saved.result.cards,...(saved.result.supplementalCandidates??[])].map(c=>[c.id,c]));
  return {...result,activities:result.activities.map(c=>({...c,...modelVisitEstimateFields(candidates.get(c.id),true)}))};
+}
+
+ // Offline integration only. The existing reconciliation and all its checks
+ // remain responsible for the tentative window and eventual approval gate.
+export function reconcileEvidenceWithEligibleVisitProposals(saved,inspection,options){
+ const projected=projectEligibleVisitEstimates(saved,inspection);
+ const result=reconcileEvidenceWithVisitEstimates(projected.saved,inspection,options);
+ return {...result,visitProposalOutcomes:projected.outcomes};
 }
 
 function supplementalExtraction(report,input,modelBudgetProfile){

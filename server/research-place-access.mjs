@@ -6,6 +6,7 @@ const iso=s=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new 
 const keys=new Map([
  ['hours','other'],['horari','other'],['horaris','other'],['horario','other'],['ساعات العمل','other'],['date','other'],['dates','other'],['fechas','other'],['price','other'],['preu','other'],['precio','other'],['booking','other'],['reserva','other'],
  ['location','venue'],['lloc','venue'],['lugar','venue'],['الموقع','venue'],
+ ['visit type','visit_mode'],['tipo de visita','visit_mode'],['tipus de visita','visit_mode'],['نوع الزيارة','visit_mode'],
  ['access','access'],['accés','access'],['acceso','access'],['الدخول','access'],
  ['access point','entrance'],['entrance','entrance'],['punt d’accés','entrance'],["punt d'accés",'entrance'],['entrada','entrance'],['نقطة الدخول','entrance'],
  ['entrance coordinates','point'],['access point coordinates','point'],['coordenades de l’entrada','point'],["coordenades de l'entrada",'point'],['coordenadas de entrada','point'],['إحداثيات المدخل','point'],
@@ -17,6 +18,17 @@ const accessStates=new Map([
  ['private access','restricted_access_reported'],['accés privat','restricted_access_reported'],['acceso privado','restricted_access_reported'],['دخول خاص','restricted_access_reported'],
  ['permit required','restricted_access_reported'],['permís obligatori','restricted_access_reported'],['permiso obligatorio','restricted_access_reported'],['يتطلب تصريحًا','restricted_access_reported']
 ]);
+const visitModes=new Map([
+ ['self-guided visit','self_guided_reported'],['visita libre','self_guided_reported'],['visita lliure','self_guided_reported'],['زيارة ذاتية','self_guided_reported'],
+ ['guided tour only','mandatory_session_reported'],['solo visita guiada','mandatory_session_reported'],['només visita guiada','mandatory_session_reported'],['جولة بإرشاد إلزامي','mandatory_session_reported'],
+ ['mountain route','sensitive_duration_reported'],['ruta de montaña','sensitive_duration_reported'],['ruta de muntanya','sensitive_duration_reported'],['مسار جبلي','sensitive_duration_reported']
+]);
+function visitModeObservations(values){
+ return [...(values.get('visit_mode')??[])].flatMap(value=>{
+  const mode=visitModes.get(clean(value));
+  return mode?[{field:'reportedVisitMode',value:mode}]:[];
+ });
+}
 function range(value){
  // Tokenize once; no search for a separator using repeated whitespace backtracking.
  const parts=value.trim().split(/\s+/);
@@ -61,7 +73,7 @@ export function placeAccessObservations(card,lines,h){
  if(!['place','event'].includes(card.kind)||h<0)return [];
  const v=section(lines,h);
  if(!clean(card.place)||clean(uniqueValue(v,'venue'))!==clean(card.place))return [];
- const out=[];
+ const out=visitModeObservations(v);
  // Do not discard negative observations on repeated labels. Keep each
  // independently and let reconciliation identify conflicting values.
  for(const value of v.get('access')??[]){
