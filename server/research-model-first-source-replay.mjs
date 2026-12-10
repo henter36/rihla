@@ -88,6 +88,19 @@ export function projectConsultedSourceCheckpoint(raw,input,{hosts,modelBudgetPro
 
 const invalidCheckpoint=()=>new ProviderError('INVALID_DISCOVERY_CHECKPOINT','Consulted-source checkpoint is invalid');
 const matchStates=['SOURCE_URL_MISSING','SOURCE_NOT_APPROVED','SOURCE_NOT_IN_COMPLETED_SEARCH','IDENTITY_MISSING','SOURCE_MATCHED_PENDING_READ'];
+export function projectConsultedSourceAudit(audit){
+ if(!Number.isSafeInteger(audit?.generatedCandidates)||audit.generatedCandidates<0||!Number.isSafeInteger(audit.withSourceUrl)||audit.withSourceUrl<0||audit.withSourceUrl>audit.generatedCandidates||!Array.isArray(audit.rows)||audit.rows.length!==Math.min(30,audit.generatedCandidates))throw invalidCheckpoint();
+ const seen=new Set();
+ const rows=audit.rows.map((row,index)=>{
+  if(row.index!==index||!matchStates.includes(row.status))throw invalidCheckpoint();
+  if(row.candidateId!==undefined){
+   if(row.status!=='SOURCE_MATCHED_PENDING_READ'||typeof row.candidateId!=='string'||!/^activity-[1-9][0-9]*$/.test(row.candidateId)||seen.has(row.candidateId))throw invalidCheckpoint();
+   seen.add(row.candidateId);
+  }
+  return {index,status:row.status,...(row.candidateId===undefined?{}:{candidateId:row.candidateId})};
+ });
+ return {generatedCandidates:audit.generatedCandidates,withSourceUrl:audit.withSourceUrl,rows};
+}
 export function validateConsultedSourceCheckpoint(checkpoint,options){
  const audit=checkpoint.consultedSourceAudit;
  if(audit===undefined){
@@ -96,7 +109,8 @@ export function validateConsultedSourceCheckpoint(checkpoint,options){
  }
  const {hosts,consultedSourceFallback}=options??{};
  if(consultedSourceFallback!==true||checkpoint.modelFirstDefinition?.version!==3||!(hosts instanceof Set)||checkpoint.sources?.length!==0||checkpoint.evidenceBlockCount!==0||!Array.isArray(checkpoint.consultedSources))throw invalidCheckpoint();
- if(!Number.isSafeInteger(audit.generatedCandidates)||audit.generatedCandidates!==checkpoint.generatedCandidates||!Number.isSafeInteger(audit.withSourceUrl)||audit.withSourceUrl<0||audit.withSourceUrl>audit.generatedCandidates||!Array.isArray(audit.rows)||audit.rows.length!==Math.min(30,audit.generatedCandidates))throw invalidCheckpoint();
+ projectConsultedSourceAudit(audit);
+ if(audit.generatedCandidates!==checkpoint.generatedCandidates)throw invalidCheckpoint();
  const seen=new Set();
  for(const [i,row] of audit.rows.entries()){
   if(row.index!==i||!matchStates.includes(row.status))throw invalidCheckpoint();
