@@ -38,3 +38,37 @@ test('fixture HTTP session authenticates, provides isolated synthetic data, bloc
 test('fresh fixture has a new token and clean data, no production database path',async()=>{
  const a=createFixtureServer(),b=createFixtureServer();assert.notEqual(a.token,b.token);assert.notEqual(fixtureToken(),fixtureToken());for(const f of [a,b]){f.server.listen(0,'127.0.0.1');await once(f.server,'listening');await new Promise(resolve=>f.server.close(resolve))}
 });
+
+test('model_first device fixture runs V3 queued generation and serves the same cited draft on reopen',async()=>{
+ const f=createFixtureServer({generationStrategy:'model_first'});
+ f.server.listen(0,'127.0.0.1');await once(f.server,'listening');
+ try{
+  const base='http://127.0.0.1:'+f.server.address().port,headers={Authorization:'Bearer '+f.token,'Content-Type':'application/json'};
+  assert.equal(f.generationStrategy,'model_first');
+  assert.equal((await (await fetch(base+'/health')).json()).generationStrategy,'model_first');
+  const startDate=new Date(Date.now()+2*86400000).toISOString().slice(0,10),endDate=new Date(Date.now()+4*86400000).toISOString().slice(0,10);
+  const requestId='11111111-1111-4111-8111-111111111111';
+  const raw={requestId,destination:'Madrid',startDate,endDate,planning:{basePlace:'Private lodging',zone:'Europe/Madrid',mode:'walk',start:540,end:1080},consent:true};
+  const post=()=>fetch(base+'/itineraries/jobs',{method:'POST',headers,body:JSON.stringify(raw)});
+  assert.equal((await fetch(base+'/itineraries/jobs/'+requestId)).status,401);
+  assert.equal((await post()).status,202);
+  let job;
+  for(let i=0;i<100;i++){
+   job=await (await fetch(base+'/itineraries/jobs/'+requestId,{headers})).json();
+   if(!['queued','running'].includes(job.status))break;
+   await new Promise(resolve=>setTimeout(resolve,20));
+  }
+  assert.equal(job.status,'draft_ready',JSON.stringify(job));
+  const read=async()=>{const response=await fetch(base+'/itineraries/'+requestId,{headers});const draft=await response.json();assert.equal(response.status,200,JSON.stringify(draft));return draft};
+  const draft=await read();
+  assert.equal(draft.trip.days.length,3);
+  assert.equal(draft.allocationStrategy,'model_schedule_hint');
+  assert.equal(draft.trip.days.flatMap(d=>d.activities).length,3);
+  assert.ok(draft.trip.days.every(d=>d.activities[0]?.start===660));
+  assert.ok(draft.model.sources.some(s=>JSON.stringify(s).includes('agenda.example.org')));
+  assert.equal(draft.canApprove,false);
+  assert.equal((await post()).status,200);
+  assert.deepEqual((await read()).trip,draft.trip);
+  assert.deepEqual((await read()).model,draft.model);
+ }finally{await new Promise(resolve=>f.server.close(resolve));await f.cleanup()}
+});

@@ -2,7 +2,12 @@ import {searchPlaces} from './providers.mjs';
 // Device acceptance sandbox: no .env, production DB, credentials or real fetch.
 import {createServer as createHttpServer} from 'node:http';
 import {createServer as createHttpsServer} from 'node:https';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,timingSafeEqual} from 'node:crypto';
+import {createItineraryGeneration} from './itinerary-generation.mjs';
+import {createGenerationQueueDispatch} from './generation-queue-dispatch.mjs';
+import {startGenerationQueueSchedule} from './generation-queue-schedule.mjs';
+import {generationJobPath,handleGenerationJobHttp} from './generation-job-http.mjs';
+import {modelFirstDeviceServices,MODEL_FIRST_DEVICE_ENV} from './model-first-device-fixture.mjs';
 import {createServer} from './index.mjs';
 import {openOwnedStore} from './owned-store.mjs';
 const DAY=86400000;
@@ -76,24 +81,45 @@ export function seedFixture(store,now=Date.now()){
  const trip={id:'fixture-trip',revision:1,days:[{id:'d1',date,zone:'Europe/Madrid',start:540,end:1080,startPlace:'fixture-base',endPlace:'fixture-base',mode:'walk',activities:[{id:'fixture-a',title:names[0],place:places[0],start:600,duration:30},{id:'fixture-b',title:names[1],place:places[1],start:720,duration:45,fixed:true,bookingKey:'["fixture","synthetic-booking"]',bookingEvidence:'user'}]},{id:'d2',date:new Date(now+3*DAY).toISOString().slice(0,10),zone:'Europe/Madrid',start:540,end:1080,startPlace:'fixture-base',endPlace:'fixture-base',mode:'walk',activities:[{id:'fixture-c',title:names[2],place:places[2],start:660,duration:30}]}],routes:[]};
  store.create(trip);return trip;
 }
-export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),now=Date.now(),bookingChanges=false}={}){
+export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),now=Date.now(),bookingChanges=false,generationStrategy='legacy'}={}){
  const binding=fixtureBinding(host,tls);
+ if(!['legacy','model_first'].includes(generationStrategy))throw fail('FIXTURE_GENERATION_STRATEGY_INVALID');
+ const modelFirst=generationStrategy==='model_first';
  if(typeof bookingChanges!=='boolean')throw fail('FIXTURE_BOOKING_MODE_INVALID');
  if(!/^rihla-fixture-[a-f0-9]{48}$/.test(token))throw fail('FIXTURE_TOKEN_INVALID');
  // Separate in-memory database; no path accepted.
  // One synthetic owner, bound to the random fixture token, never a real account.
  const store=openOwnedStore(':memory:',{ownerId:'device-fixture'});
- let live=true;
+ let live=true,schedule,cleanupPending;
+ const cleanup=()=>{
+  if(!live)return cleanupPending;
+  live=false;
+  if(schedule){cleanupPending=schedule.stop().then(()=>store.close());return cleanupPending}
+  store.close();
+ };
  try{
   seedFixture(store,now);
   // This string only satisfies the adapter's configuration check. It is
   // never a valid key and every outbound call is intercepted.
-  const inner=createServer({store,requestAuthorized:()=>live,env:{GOOGLE_MAPS_API_KEY:'synthetic-not-a-provider-key'},fetcher:fixtureFetch,token,generationResearcher:preparedFixtureResearch,generationPlaceSearch:searchPlaces,generationModelBudgetProfile:'expanded_v1'});
+  const env={GOOGLE_MAPS_API_KEY:'synthetic-not-a-provider-key',...(modelFirst?{RIHLA_GENERATION_HOSTS:MODEL_FIRST_DEVICE_ENV.RIHLA_GENERATION_HOSTS}:{})};
+  const inner=createServer({store,requestAuthorized:()=>live,env,fetcher:fixtureFetch,token,...(modelFirst?{durableGenerationDrafts:true}:{generationResearcher:preparedFixtureResearch}),generationPlaceSearch:searchPlaces,generationModelBudgetProfile:'expanded_v1'});
+  const generation=modelFirst?createItineraryGeneration({store,env:MODEL_FIRST_DEVICE_ENV,fetcher:async()=>{throw new Error('MODEL_FIRST_FIXTURE_EXTERNAL_CALL_REJECTED')},durableDrafts:true,fencedRecovery:true,researchStrategy:'model_first',modelFirstVersion:3,journeyServices:modelFirstDeviceServices()}):null;
+  const dispatch=generation?createGenerationQueueDispatch({store,generation}):null;
+  if(dispatch)schedule=startGenerationQueueSchedule({dispatches:[dispatch],intervalMs:100});
+  const secret=Buffer.from('Bearer '+token);
   const handler=inner.listeners('request')[0];
   const handle=(req,res)=>{
    const path=req.url?.split('?')[0];
    if(req.method==='GET'&&path==='/health'){
-    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({status:'ok',mode:'synthetic-device-fixture',fixture:true,openaiConfigured:false,mapsConfigured:false,providerResponses:'synthetic',database:'memory',bookingChanges}));return;
+    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({status:'ok',mode:'synthetic-device-fixture',fixture:true,openaiConfigured:false,mapsConfigured:false,providerResponses:'synthetic',database:'memory',bookingChanges,generationStrategy}));return;
+   }
+   if(modelFirst&&generationJobPath(path??'')){
+    const authorized=()=>{
+     const value=req.headers.authorization,received=typeof value==='string'?Buffer.from(value):Buffer.alloc(0);
+     return live&&req.headersDistinct.authorization?.length===1&&received.length===secret.length&&timingSafeEqual(received,secret);
+    };
+    const scope={authorized,assertLive(){if(!authorized())throw fail('SESSION_NOT_LIVE')}};
+    return handleGenerationJobHttp(req,res,{path,scope,store,isRunning:dispatch.isRunning});
    }
    // The mock never executes raw research, external source inspection,
    // mail, payment, usage-status or booking import.
@@ -104,7 +130,7 @@ export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),n
   };
   const server=binding.secure?createHttpsServer({key:tls.key,cert:tls.cert,minVersion:'TLSv1.2'},handle):createHttpServer(handle);
   server.requestTimeout=120000;server.headersTimeout=15000;
-  server.on('close',()=>{live=false;store.close()});
-  return {server,token,host:binding.host,secure:binding.secure};
- }catch(e){store.close();throw e}
+  server.on('close',cleanup);
+  return {server,token,host:binding.host,secure:binding.secure,generationStrategy,cleanup};
+ }catch(e){cleanup();throw e}
 }
