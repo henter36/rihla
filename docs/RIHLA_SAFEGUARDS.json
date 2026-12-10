@@ -3891,7 +3891,7 @@
         },
         {
           "file": "server/device-fixture.mjs",
-          "contains": "generationResearcher:preparedFixtureResearch,generationPlaceSearch:searchPlaces"
+          "contains": "...(modelFirst?{durableGenerationDrafts:true}:{generationResearcher:preparedFixtureResearch}),generationPlaceSearch:searchPlaces"
         },
         {
           "file": "tests/prepared-trip-acceptance.test.mjs",
