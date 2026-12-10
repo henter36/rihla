@@ -1,6 +1,8 @@
 // Internal composition only; no public endpoint or implicit paid route adapter.
 import {configuredGoogleAirportLookup,createGoogleSelectedAirportLookup} from './airport-provider.mjs';
 import {configuredAirportCandidates} from './airport-candidates.mjs';
+import {configuredReturnDefaults} from './return-plan-config.mjs';
+import {checkPlaceId} from './place-id-check.mjs';
 import {previewOwnedReturnPlanWithRoutes} from './return-plan-owner-routing.mjs';
 async function lookupOne(lookup,hint){
  if(!hint||typeof lookup!=='function')return null;
@@ -14,7 +16,7 @@ function candidateSummary(row){
  const {airport,ident,name,country,city,type,scheduledService,sourceUrl}=row;
  return {airport,ident,name,country,city,type,scheduledService,sourceUrl,reviewRequired:true};
 }
-export function createReturnPlanService({lookupAirport,airportCatalog,route,lookupSelectedAirport,env,fetcher}={}){
+export function createReturnPlanService({lookupAirport,airportCatalog,route,lookupSelectedAirport,lookupPlace,lookupHomeBase,defaults,env,fetcher}={}){
  const service={
   async prepare(store,tripId,request){
    const input=structuredClone(request),first=store.readReturnPlanRouting(tripId,input,{});
@@ -25,7 +27,7 @@ export function createReturnPlanService({lookupAirport,airportCatalog,route,look
    return {preview:latest.preview,departureReview,airportCandidates:departureReview||!code?[]:(airportCatalog?.lookup(code)??[]).map(row=>candidateSummary(row))};
   },
   preview(store,tripId,request,evidence={}){
-   return previewOwnedReturnPlanWithRoutes(store,tripId,request,evidence,{lookupAirport,lookupSelectedAirport,route,env,fetcher});
+   return previewOwnedReturnPlanWithRoutes(store,tripId,request,{...evidence,defaults:evidence.defaults??defaults},{lookupAirport,lookupSelectedAirport,lookupPlace,lookupHomeBase,route,env,fetcher});
   },
   async evaluate(store,tripId,request,evidence={}){
    const input=structuredClone(request);
@@ -42,8 +44,13 @@ export function createReturnPlanService({lookupAirport,airportCatalog,route,look
  };
  return Object.freeze(service);
 }
-export function configuredReturnPlanService({env=process.env,fetcher=fetch,route,ledger,clock,signal,allowSelectedAirportLookup=false}={}){
+export function configuredReturnPlanService({env=process.env,fetcher=fetch,route,ledger,clock,signal,allowSelectedAirportLookup=false,allowSelectedPlaceLookup=false,lookupHomeBase}={}){
  const options={env,fetcher,ledger,clock,signal};
  const lookupSelectedAirport=allowSelectedAirportLookup===true?createGoogleSelectedAirportLookup(options):undefined;
- return createReturnPlanService({lookupAirport:configuredGoogleAirportLookup(options),airportCatalog:configuredAirportCandidates({env}),lookupSelectedAirport,route,env,fetcher});
+ const lookupPlace=allowSelectedPlaceLookup===true?async ({placeId})=>{
+  const result=await checkPlaceId(placeId,options);
+  return result.status==='valid'?{placeId,label:'المكان الذي اخترته'}:null;
+ }:undefined;
+ const routeWithContext=typeof route==='function'?(input,context)=>route(input,{...context,ledger,signal}):undefined;
+ return createReturnPlanService({lookupAirport:configuredGoogleAirportLookup(options),airportCatalog:configuredAirportCandidates({env}),lookupSelectedAirport,lookupPlace,lookupHomeBase,defaults:configuredReturnDefaults(env),route:routeWithContext,env,fetcher});
 }

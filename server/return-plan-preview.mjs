@@ -12,7 +12,7 @@ const notes={ready_estimate:'تقدير للمساعدة؛ لا ضمان للو�
 function reply(base,status,extra={}){
  return {...base,...extra,status,note:notes[status]};
 }
-function groundDeparture(day,requested){
+export function groundDeparture(day,requested){
  if(requested!==undefined)return requested;
  if(day.end===1440){
   const date=new Date(Date.parse(day.date+'T00:00:00Z')+86400000).toISOString().slice(0,10);
