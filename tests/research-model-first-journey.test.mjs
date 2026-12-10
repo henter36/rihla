@@ -20,12 +20,12 @@ function response(){
 }
 function fixture(){
  const calls=[];
- const services={validate:x=>x,discover:async()=>{throw Error('unexpected legacy provider')},discoverStructured:async()=>{calls.push('structured');return response()},extract:researchActivities,
+ const services={validate:x=>x,discover:async()=>{throw new Error('unexpected legacy provider')},discoverStructured:async()=>{calls.push('structured');return response()},extract:researchActivities,
   enrich:async(b,r)=>({cards:r.cards,supplementalCandidates:[],errors:[]}),
   inspect:async()=>({status:'direct_source_inspection',pages:[],skipped:[],sourceRequests:0}),
   reconcile:(s)=>({activities:s.result.cards,discovery:{required:false}}),
-  supplement:async()=>{throw Error('unexpected supplement')}};
- return {services,calls,env:{},fetcher:async()=>{throw Error('unexpected network')}};
+  supplement:async()=>{throw new Error('unexpected supplement')}};
+ return {services,calls,env:{},fetcher:async()=>{throw new Error('unexpected network')}};
 }
 test('model_first policy binds strategy without changing the legacy fingerprint',()=>{
  const legacy=newJourneyState(input,hosts),structured=newJourneyState(input,hosts,Date.now(),undefined,'legacy','model_first');
@@ -40,7 +40,7 @@ test('structured discovery uses runJourney and resumes its durable checkpoint wi
  await assert.rejects(runJourney(state,{...f,save:s=>{
   if(s.stages['provider:discovery']?.status==='completed'&&!s.stages.extract_local){
    progress=projectJourneyProgress(s);checkpoint=structuredClone(s.stages['provider:discovery'].value);
-   throw Error('simulated stop after checkpoint');
+   throw new Error('simulated stop after checkpoint');
   }
  }}),/simulated stop/);
  assert.equal(checkpoint.researchStrategy,'model_first');

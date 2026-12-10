@@ -160,7 +160,7 @@ export async function runJourney(state,{services,save,env,fetcher}={}){
  const name='provider:'+id;
  if(!Object.hasOwn(state.stages,name)&&providerStageCount(state)>=modelBudget.providerRequests){throw fail('MODEL_REQUEST_BUDGET_EXHAUSTED')}
  const providerOptions={env,fetcher,profile,...(state.modelBudgetProfile==='expanded_v1'?{modelBudgetProfile:state.modelBudgetProfile}:{})};
- const value=await stage(name,()=>{
+ const value=await stage(name,async()=>{
   if(profile==='review')return discover(body,providerOptions);
   if(id==='discovery'&&strategy==='model_first'){
    const raw=await services.discoverStructured(body,providerOptions);
