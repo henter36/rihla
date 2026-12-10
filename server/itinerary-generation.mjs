@@ -292,12 +292,15 @@ export function createItineraryGeneration({store,env=process.env,fetcher=fetch,c
   const target=modelEditSearchTarget(previous.trip,d.preferences,d.discoveryInput,operation,clock());
   if(!target||!d.verificationContext?.hosts?.size)throw fail('MODEL_EDIT_SEARCH_UNAVAILABLE');
   const current=()=>d.expiresAt>clock()&&get(d.requestId)===d&&!d.approved&&d.preview===previous&&d.pendingEdit===pending&&d.pendingRepair===repair;
-  const prior=new Set(d.records.map(c=>c.id));
   await discoverFocusedTarget(d,target,{research:modelEditResearch,current,clock,env:Object.freeze({}),fetcher:async()=>{throw new Error('MODEL_EDIT_FIXTURE_NETWORK_DISABLED')},claimAttempt:store.claimGenerationFocusedGap,checkpointResult:store.checkpointGenerationFocusedResult});
   if(!current())throw fail('GENERATION_EDIT_STALE');
   recheck(d);
   const listing=api.editPreview(d.requestId,{kind:'completion-options',baseRevision:previous.trip.revision,dayId:operation.dayId});
-  return {status:'model_edit_search_review',baseRevision:previous.trip.revision,dayId:operation.dayId,options:listing.options.filter(o=>o.kind==='insert'&&!prior.has(o.candidateId)),saved:false,canApprove:false,availabilityConfirmed:false};
+  // The durable claim may already have run before a restart. Reuse reviewed
+  // evidence without claiming that every candidate came from this search.
+  const end=operation.gapStart+target.gap.availableMinutes;
+  const options=listing.options.filter(o=>o.kind==='insert'&&o.start>=operation.gapStart&&o.start+o.duration<=end);
+  return {status:'model_edit_search_review',baseRevision:previous.trip.revision,dayId:operation.dayId,options,saved:false,canApprove:false,availabilityConfirmed:false,searchGoalMatchConfirmed:false};
  }
  const api={
   acceptQueued(raw){

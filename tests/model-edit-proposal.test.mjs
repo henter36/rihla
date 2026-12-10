@@ -107,7 +107,8 @@ test('targeted addition search checkpoints evidence once without rewriting or ap
  assert.deepEqual(p.options.map(x=>x.candidateId),['garden']);
  assert.deepEqual(g.read(requestId).trip,before.trip);
  assert.equal(store.readGenerationDraft(requestId).snapshot.records[0].id,'garden');
- await g.modelEditPreview(requestId,{baseRevision:1,request:'أضف حديقة'});
+ const repeated=await g.modelEditPreview(requestId,{baseRevision:1,request:'أضف حديقة'});
+ assert.deepEqual(repeated,p);assert.equal(repeated.searchGoalMatchConfirmed,false);
  assert.equal(calls,1);
 });
 test('focused addition cannot run without explicit fixture service or a real free interval',async t=>{
