@@ -61,6 +61,15 @@ test('opt-in device return uses synthetic saved lodging and home; the route is a
   assert.equal(result.origin.placeId,'fixture-last-hotel');
   assert.equal(result.destination.placeId,'fixture-home-city');
   assert.equal(result.options[0].source,'Synthetic fixture');
+  const transit=await post({baseRevision:2,returnKind:'ground',mode:'transit'});
+  assert.equal(transit.status,200);
+  const scheduled=await transit.json();assertSchema('ReturnPlanPreview',scheduled);
+  assert.equal(scheduled.status,'ready_estimate');
+  assert.equal(scheduled.options[0].mode,'transit');
+  assert.equal(scheduled.options[0].durationMinutes,40);
+  assert.equal(scheduled.options[0].transit.boardings[0].departureStop,'محطة اختبار أ');
+  const car=await post({baseRevision:2,mode:'car'});
+  assert.equal(car.status,200);assert.equal((await car.json()).status,'route_unavailable');
   const day=result.zone==='Europe/Madrid'?before.days.at(-1).date:null;
   assert.ok(day);
   const air=await post({baseRevision:2,mode:'taxi',manualDeparture:{airport:'MAD',departureAt:day+'T22:00:00Z',zone:'Europe/Madrid'}});
@@ -70,6 +79,12 @@ test('opt-in device return uses synthetic saved lodging and home; the route is a
   assert.equal(flight.status,'ready_estimate');
   assert.equal(flight.destination.placeId,'fixture-airport-mad');
   assert.equal(flight.flight.evidence,'traveler_reported');
+  const scheduledFlight=await post({baseRevision:2,mode:'transit',manualDeparture:{airport:'MAD',departureAt:day+'T22:00:00Z',zone:'Europe/Madrid'}});
+  assert.equal(scheduledFlight.status,200);
+  const flightTransit=await scheduledFlight.json();assertSchema('ReturnPlanPreview',flightTransit);
+  assert.equal(flightTransit.status,'ready_estimate');
+  assert.equal(flightTransit.options[0].durationMinutes,30);
+  assert.ok(Date.parse(flightTransit.options[0].estimatedArrivalAt)<Date.parse(flightTransit.recommendedAirportArrivalAt));
   assert.deepEqual(await model(),before);
   assert.equal((await post({baseRevision:2,ownerId:'other'})).status,400);
  }finally{await new Promise(resolve=>f.server.close(resolve))}
