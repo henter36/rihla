@@ -303,4 +303,15 @@ function dropObsolete(route, obsolete) {
   return {...route, template, selection, chosen};
 }
 
-module.exports = {reuseGroups, applyReuse, dropObsolete, addRequest, DURATIONS, impactView, routeView, routeSelection, changedStop, changedMode, reviewView, editError, issueText, MODE, repairView, carryChosen};
+// #411: deleting an activity is not cancelling its booking. A booked activity says so before
+// the deletion and after it; the booking stays with the venue and is not touched by Rihla.
+// Booked = the contract's bookingState «confirmed», a linked booking, or an imported confirmation.
+const isBooked = item => !!item && (item.bookingState === 'confirmed' || !!item.bookingId || (item.kind === 'booking' && item.status === 'imported_confirmation'));
+const REMOVAL = {
+  notice: 'حذفه من برنامجك لا يلغي حجزه: يبقى الحجز قائمًا لدى الجهة كما هو. لإلغائه تواصل مع الجهة نفسها.',
+  done: 'حُذف النشاط من برنامجك. الحجز ما زال قائمًا لدى الجهة.',
+};
+const removalNotice = booked => (booked ? REMOVAL.notice : null);
+const removalDone = (booked, plain) => (booked ? REMOVAL.done : plain);
+
+module.exports = {isBooked, removalNotice, removalDone, REMOVAL, reuseGroups, applyReuse, dropObsolete, addRequest, DURATIONS, impactView, routeView, routeSelection, changedStop, changedMode, reviewView, editError, issueText, MODE, repairView, carryChosen};

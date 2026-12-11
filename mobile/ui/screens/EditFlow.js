@@ -225,7 +225,8 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
  };
  const mode=(l,m)=>setRoute(r=>({...r,selection:em.changedMode(r.selection,l.day,l.index,m)}));
  const runReview=()=>{setModeNotes([]);call(reviewed(route.proposalId,route.selection,route.template))};
- const approve=()=>call(api.approve(route.proposalId,review.reviewId),()=>onDone(DONE[kind]));
+ const done=kind==='remove'?em.removalDone(!!activity.booked,DONE.remove):DONE[kind];
+ const approve=()=>call(api.approve(route.proposalId,review.reviewId),()=>onDone(done));
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen,model);
  const title={remove:`حذف «${activity.title}»`,move:`نقل «${activity.title}»`,add:'أضف نشاطًا من عندك',place:`أضف «${activity.title}»`,recheck:rm.TEXT.title}[kind];
  const fromDay=FROM_DAY.has(kind),isRecheck=kind==='recheck',approveLabel=isRecheck?rm.TEXT.approve:'اعتمد التعديل';
@@ -241,6 +242,7 @@ export default function EditFlow({kind,activity,model,locality,api,proposalId,on
   {step==='loading'&&error===''&&<Txt style={s.muted}>{busy?'جارٍ تجهيز مراجعة الانتقالات…':'تعذر فتح المراجعة.'}</Txt>}
   {step==='compose'&&<><Compose draft={draft} onChange={setDraft} search={api.search} locality={locality}/>
    <Button title={busy?'جارٍ الحساب…':'اعرض الأثر'} disabled={busy||!draft.title.trim()} onPress={()=>preview()}/></>}
+  {kind==='remove'&&activity.booked&&<Banner text={em.removalNotice(true)}/>}
   {step==='confirm'&&<Button title={busy?'جارٍ الحساب…':'اعرض أثر الحذف'} disabled={busy} onPress={()=>preview()}/>}
   {step==='impact'&&impact&&<><Impact view={impact} onAlternative={start=>preview(start)}/>
    {impact.state==='preview'&&<Button title={busy?'جارٍ التحميل…':'تابع لمراجعة الانتقالات'} disabled={busy||!impact.canContinue} onPress={startRoute}/>}
