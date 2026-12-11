@@ -24,7 +24,7 @@ function restoreCost(v){
 function restorePreference(v){
  if(v===undefined)return null;
  if(!exact(v,['kind','modes'])||!['prefer','require'].includes(v.kind)||
-  !Array.isArray(v.modes)||!v.modes.length||!v.modes.every(mode)||
+  !Array.isArray(v.modes)||!v.modes.length||!v.modes.every(value=>mode(value))||
   new Set(v.modes).size!==v.modes.length){throw fail()}
  return {kind:v.kind,modes:[...v.modes]};
 }
@@ -38,7 +38,7 @@ function alternative(v){
 function proposal(v){
  if(!exact(v,['legId','mode','cost','alternatives'])||typeof v.legId!=='string'||!v.legId||
   !mode(v.mode)||!Array.isArray(v.alternatives)){throw fail()}
- const cost=restoreCost(v.cost),alternatives=v.alternatives.map(alternative);
+ const cost=restoreCost(v.cost),alternatives=v.alternatives.map(value=>alternative(value));
  const allModes=[v.mode,...alternatives.map(a=>a.mode)];
  if(new Set(allModes).size!==allModes.length){throw fail()}
  return {legId:v.legId,mode:v.mode,cost,costEvidence:fact(cost===null?'unknown':'model_estimate'),alternatives};
