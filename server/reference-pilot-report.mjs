@@ -1,6 +1,6 @@
 // Public reference benchmark; neither a traveler request nor self-evaluation.
 import {referencePlanTaskDefinition} from './reference-plan-task-definition.mjs';
-import {referencePlanBudget} from './reference-plan-budget.mjs';
+import {referencePlanBudget,REFERENCE_PILOT_TIMEOUT_MS} from './reference-plan-budget.mjs';
 import {readReferencePlanFixtureResult} from './reference-plan-task-result.mjs';
 import {inspectReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
 import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
@@ -14,7 +14,7 @@ export function madridReferenceCase(){
 export function referencePilotPlan(env=process.env){
  const {task,strategy,version,fingerprint}=referencePlanTaskDefinition(),sample=madridReferenceCase();
  return {caseId:sample.caseId,task,strategy,version,fingerprint,model:env.RIHLA_PLAN_MODEL??null,
-  settings:referencePlanBudget(sample.days),expectedDates:sample.expectedDates,networkExecuted:false};
+  settings:{...referencePlanBudget(sample.days),timeoutMs:REFERENCE_PILOT_TIMEOUT_MS},expectedDates:sample.expectedDates,networkExecuted:false};
 }
 function planMetrics(result,sample){
  if(result.result==='needs_input'){return {result:'needs_input',questionCount:1,plannedDates:[],scheduledVisits:0,preliminaryOptions:0,issues:[],expectedDatesMatched:false}}
@@ -29,7 +29,7 @@ export function referencePilotReport(response,{env=process.env,elapsedMs,sample=
  const diagnostics=researchDiagnostics(raw),usage=reportedOpenAIUsage(raw,model?openAIRate(env,model):null,'discovery');
  const base={caseId:sample.caseId,identity:response.identity,requestedModel:model,
   reportedModel:typeof raw?.model==='string'?raw.model:null,
-  elapsedMs,diagnostics,usage,costBasis:'estimated_from_reported_usage_not_invoice',
+  elapsedMs,settings:{...referencePlanBudget(sample.days),timeoutMs:REFERENCE_PILOT_TIMEOUT_MS},diagnostics,usage,costBasis:'estimated_from_reported_usage_not_invoice',
   independentReview:'pending'};
  let result;
  try{result=readReferencePlanFixtureResult(response)}catch(error){
