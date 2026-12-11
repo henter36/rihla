@@ -67,8 +67,8 @@ test('source catalog is validated before evidence projection',()=>{
 
 function observedSnapshot(){
  const input=structuredClone(result);
- Object.assign(input.days[0].legs[0],{departAt:'2026-12-22T12:50:00+01:00',arriveAt:'2026-12-22T13:10:00+01:00'});
- Object.assign(input.days[0].legs[1],{departAt:'2026-12-22T15:45:00+01:00',arriveAt:'2026-12-22T16:05:00+01:00'});
+ Object.assign(input.days[0].legs[0],{departAt:'2026-12-22T12:50:00+01:00',arriveAt:'2026-12-22T13:10:00+01:00',note:null});
+ Object.assign(input.days[0].legs[1],{departAt:'2026-12-22T15:45:00+01:00',arriveAt:'2026-12-22T16:05:00+01:00',note:null});
  return prepareObservedReferenceSnapshot(input,{sources:[source],observations:rows,now});
 }
 test('observed snapshot round trip preserves evidence without changing the existing unchecked snapshot',()=>{
