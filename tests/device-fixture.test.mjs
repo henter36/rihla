@@ -121,9 +121,14 @@ test('reference_model device fixture accepts the current phone form, retains thr
   assert.ok(plan.referencePlan.days[0].legs.every(l=>l.departAt.endsWith(':00Z')&&l.arriveAt.endsWith(':00Z')));
   assert.equal(plan.referencePlan.days[0].visits[2].protectedActivityId,'user-fixed-1');
   const otherId=(await (await get('/itineraries/request-id')).json()).requestId;
-  const other=await post(jobs,{...input,requestId:otherId,fixedAppointments:[]});
+  const other=await post(jobs,{...input,requestId:otherId,planning:{...input.planning,end:1140},fixedAppointments:[]});
   assert.equal((await other.json()).status,'draft_ready');
-  assert.equal((await (await get('/itineraries/'+otherId)).json()).referencePlan.days[0].visits[2].protectedActivityId,null);
+  const shorter=(await (await get('/itineraries/'+otherId)).json()).referencePlan.days[0];
+  assert.equal(shorter.visits[2].protectedActivityId,null);
+  assert.equal(shorter.end,1140);
+  assert.equal(shorter.visits.length,3);
+  assert.equal(shorter.legs.length,4);
+  assert.equal(plan.referencePlan.days[0].end,1200);
   assert.equal((await (await get(draft)).json()).referencePlan.days[0].visits[2].protectedActivityId,'user-fixed-1');
   const saved=await post(draft+'/approve',{saveMode:'planning',baseRevision:1,acceptTentativeActivities:true});
   assert.equal(saved.status,201);

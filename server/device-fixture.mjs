@@ -83,15 +83,16 @@ export function seedFixture(store,now=Date.now()){
  const trip={id:'fixture-trip',revision:1,days:[{id:'d1',date,zone:'Europe/Madrid',start:540,end:1080,startPlace:'fixture-base',endPlace:'fixture-base',mode:'walk',activities:[{id:'fixture-a',title:names[0],place:places[0],start:600,duration:30},{id:'fixture-b',title:names[1],place:places[1],start:720,duration:45,fixed:true,bookingKey:'["fixture","synthetic-booking"]',bookingEvidence:'user'}]},{id:'d2',date:new Date(now+3*DAY).toISOString().slice(0,10),zone:'Europe/Madrid',start:540,end:1080,startPlace:'fixture-base',endPlace:'fixture-base',mode:'walk',activities:[{id:'fixture-c',title:names[2],place:places[2],start:660,duration:30}]}],routes:[]};
  store.create(trip);return trip;
 }
-export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),now=Date.now(),bookingChanges=false,generationStrategy='legacy'}={}){
+export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),now=Date.now(),bookingChanges=false,generationStrategy='legacy',referenceReplay}={}){
  const binding=fixtureBinding(host,tls);
  if(!['legacy','model_first','reference_model'].includes(generationStrategy))throw fail('FIXTURE_GENERATION_STRATEGY_INVALID');
+ if(referenceReplay!==undefined&&generationStrategy!=='reference_model')throw fail('FIXTURE_GENERATION_STRATEGY_INVALID');
  const modelFirst=generationStrategy==='model_first';
  if(typeof bookingChanges!=='boolean')throw fail('FIXTURE_BOOKING_MODE_INVALID');
  if(!/^rihla-fixture-[a-f0-9]{48}$/.test(token))throw fail('FIXTURE_TOKEN_INVALID');
  if(generationStrategy==='reference_model'){
   if(bookingChanges)throw fail('FIXTURE_BOOKING_MODE_INVALID');
-  return referenceDeviceServer(binding,tls,token);
+  return referenceDeviceServer(binding,tls,token,referenceReplay);
  }
  // Separate in-memory database; no path accepted.
  // One synthetic owner, bound to the random fixture token, never a real account.
@@ -141,7 +142,7 @@ export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),n
  }catch(e){cleanup();throw e}
 }
 
-function referenceDeviceServer(binding,tls,token){
+function referenceDeviceServer(binding,tls,token,replay){
  let live=true;
  const secret=Buffer.from('Bearer '+token);
  // The authorization closure is per request; never share an HTTP request
@@ -157,13 +158,13 @@ function referenceDeviceServer(binding,tls,token){
  const requests=new AsyncLocalStorage();
  const authorized=()=>requests.getStore()?.authorized()===true;
  const scope={authorized,assertLive(){if(!authorized())throw fail('SESSION_NOT_LIVE')}};
- const session=createReferenceDeviceSession({scope});
+ const session=createReferenceDeviceSession({scope,replay});
  const cleanup=()=>{if(live){live=false;session.close()}};
  const handle=(req,res)=>{
   if(req.method==='GET'&&req.url==='/health'){
    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
    res.end(JSON.stringify({status:'ok',mode:'synthetic-device-fixture',fixture:true,openaiConfigured:false,
-    mapsConfigured:false,providerResponses:'synthetic',database:'memory',bookingChanges:false,generationStrategy:'reference_model'}));
+    mapsConfigured:false,providerResponses:replay===undefined?'synthetic':'saved_public_report',database:'memory',bookingChanges:false,generationStrategy:'reference_model'}));
    return;
   }
   return requests.run(scopeFor(req),()=>session.handler(req,res));

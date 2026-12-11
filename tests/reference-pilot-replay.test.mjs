@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
+import {createReferenceDeviceSession} from '../server/reference-device-fixture.mjs';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
 import {initializeGenerationJobMetadata,generationJobAccess,generationDraftsForExport} from '../server/generation-job-store.mjs';
 import {referenceFixtureApprovalAccess} from '../server/reference-fixture-approval.mjs';
 import {referenceDraftEnvelope,referenceModelEnvelope,referenceFixtureSummaries} from '../server/reference-journey-envelopes.mjs';
@@ -102,4 +105,54 @@ test('report-bound observed fixture preserves evidence from draft through atomic
   assert.equal(referenceFixtureSummaries(db,{ownerId,now:at,referenceFixtures:true})[0].id,tripId);
   assert.deepEqual(generationDraftsForExport(db,ownerId,at),[]);
  }finally{db.close()}
+});
+
+function publicReplayFixture(){
+ const raw=structuredClone(report);
+ raw.runId='MAD22-REFERENCE-01-SOL';
+ const d=raw.plan.days[0];
+ d.city='مدريد';
+ d.visits=[{...structuredClone(visit),id:'park',kind:'place',start:570,durationMinutes:60},
+  structuredClone(visit),{...structuredClone(visit),id:'museum',kind:'place',start:970,durationMinutes:145}];
+ const leg=(id,fromId,toId,departAt,arriveAt,durationMinutes)=>({id,fromId,toId,mode:'walk',
+  departAt:'2026-12-22T'+departAt+':00+01:00',arriveAt:'2026-12-22T'+arriveAt+':00+01:00',durationMinutes,duration:estimate,note:null});
+ d.legs=[leg('a','start','park','09:00','09:30',30),leg('b','park','v1','10:30','11:00',30),
+  leg('c','v1','museum','15:45','16:10',25),leg('d','museum','end','18:35','19:00',25)];
+ const text=JSON.stringify(raw);
+ return {reportText:text,evidenceText:JSON.stringify({...evidence,runId:raw.runId,reportSha256:createHash('sha256').update(text).digest('hex')})};
+}
+test('operator report replay host saves the unchanged observed plan and rejects mismatched inputs',async()=>{
+ const replay=publicReplayFixture(),clock=()=>Date.parse(now);
+ const scope={authorized:()=>true,assertLive(){}};
+ assert.throws(()=>createReferenceDeviceSession({scope,clock,replay:{...replay,evidenceText:undefined}}),{code:'REFERENCE_FIXTURE_INPUT_INVALID'});
+ assert.throws(()=>createReferenceDeviceSession({scope,clock,replay:{...replay,reportText:replay.reportText+' '}}),{code:'REFERENCE_REPLAY_INVALID'});
+ const session=createReferenceDeviceSession({scope,clock,replay});
+ const server=createServer(session.handler);
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ try{
+  const base='http://127.0.0.1:'+server.address().port,headers={'Content-Type':'application/json'};
+  const get=path=>fetch(base+path),post=(path,body)=>fetch(base+path,{method:'POST',headers,body:JSON.stringify(body)});
+  const {requestId}=await (await get('/itineraries/request-id')).json();
+  const input={requestId,destination:'مدريد',startDate:day.date,endDate:day.date,travelers:{adults:2,children:0},
+   planning:{basePlace:place.name,zone:day.zone,mode:'walk',start:540,end:1140},consent:true};
+  const jobs='/itineraries/jobs',draftPath='/itineraries/'+requestId;
+  assert.equal((await post(jobs,{...input,travelers:{adults:1,children:1}})).status,400);
+  assert.equal((await post(jobs,{...input,planning:{...input.planning,end:1200}})).status,400);
+  const job=await (await post(jobs,input)).json();
+  assert.equal(job.status,'draft_ready',JSON.stringify(job));
+  assert.deepEqual(await (await post(jobs,input)).json(),job);
+  const draft=await (await get(draftPath)).json();
+  const expected=replayReferencePilot(replay.reportText,{evidenceText:replay.evidenceText,now}).plan;
+  assert.deepEqual(draft.referencePlan,expected);
+  assert.equal(draft.canApprove,true);
+  assert.equal(draft.referencePlan.days[0].visits.length,3);
+  assert.equal(draft.referencePlan.days[0].legs.length,4);
+  const saved=await post(draftPath+'/approve',{saveMode:'planning',baseRevision:1,acceptTentativeActivities:true});
+  assert.equal(saved.status,201);
+  const {trip,bookingExecuted}=await saved.json();
+  assert.equal(bookingExecuted,false);
+  assert.deepEqual((await (await get('/trips/'+trip.id+'/model')).json()).referencePlan,expected);
+  assert.equal((await (await get('/me/trips')).json()).trips[0].id,trip.id);
+  assert.equal((await post(draftPath+'/approve',{saveMode:'planning',baseRevision:1,acceptTentativeActivities:true})).status,409);
+ }finally{await new Promise(resolve=>{server.close(resolve);server.closeAllConnections()});session.close()}
 });

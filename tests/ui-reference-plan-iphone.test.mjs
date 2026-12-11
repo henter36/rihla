@@ -62,7 +62,7 @@ test('the new-trip flow sends a model draft to its own step and saves with the p
 test('«رحلاتي» opens a saved model trip read-only, from the server or the device copy', () => {
   const shell = src('../mobile/ui/AppShell.js');
   assert.match(shell, /const refTrip=program&&rv\.fromTripModel\(program\.model\);/);
-  assert.match(shell, /program&&refTrip&&<ReferenceTrip/);
+  assert.match(shell, /program&&refTrip&&<ScreenBoundary key=\{program\.tripId\} onBack=\{\(\)=>setProgram\(null\)\}><ReferenceTrip/);
   assert.match(shell, /program&&!refTrip&&!program\.visit&&!flowOpen&&<DayScreen/);
   // The automatic transition check reads legacy days only.
   assert.match(shell, /program\.visit\|\|rv\.fromTripModel\(program\.model\)\)return null;/);
