@@ -230,7 +230,7 @@ try{
   const expectInOrder=async(label)=>{
    const shown=await lines();let at=0;
    for(const d of view.days){
-    for(const want of [`${d.date} · ${d.city}`,...d.items.flatMap(i=>i.type==='visit'?[i.time,...(i.fixed?['موعدك الثابت']:[]),i.title,...(i.source?[`المصدر: ${i.source.label}`]:[])]:[i.text])]){
+    for(const want of [`${d.label} · ${d.city}`,...d.items.flatMap(i=>i.type==='visit'?[i.time,...(i.fixed?['موعدك الثابت']:[]),i.title,...(i.source?[`المصدر: ${i.source.label}`]:[])]:[i.text])]){
      const k=shown.indexOf(want,at);
      assert.ok(k>=at,`${label}: «${want}» shown in the model's order`);
      at=k+1;
@@ -258,13 +258,53 @@ try{
   await sleep(500);
   assert.equal(stub.approvals.length,1,'one approval request');
   assert.deepEqual(stub.approvals[0],{requestId:draft[0],body:rv.saveBody(draft[1])},'the proposed planning body, at the draft revision');
-  await until(()=>exists('button','رجوع'),'saved trip opened');
-  await expectInOrder('saved trip');
+  await savedDayChecks(view,'saved trip');
   assert.equal(generateCalls()>=1&&generateCalls()<=2,true,'one search');
   assert.deepEqual(errors,[]);
-  console.log(`PASS reference_stub — ${view.days.length} days, ${view.days.reduce((n,d)=>n+d.items.filter(i=>i.type==='visit').length,0)} visits and ${view.days.reduce((n,d)=>n+d.items.filter(i=>i.type==='leg').length,0)} legs in the model's order, saved once with the planning body, reopened as the saved trip`);
+  console.log(`PASS reference_stub — ${view.days.length} days, ${view.days.reduce((n,d)=>n+d.items.filter(i=>i.type==='visit').length,0)} visits and ${view.days.reduce((n,d)=>n+d.items.filter(i=>i.type==='leg').length,0)} legs in the model's order, saved once with the planning body, opened as day cards (tabs per day) with the activity page`);
  }
 
+
+ // The saved model trip (owner, 11 Dec): the app's day screen, one tab per day, the model's
+ // visits as cards in its order; a card opens the activity page and comes back.
+ // RIHLA_SHOT_SAVED=<prefix>: pictures of the day screen and the activity page, for a visual check.
+ async function shot(name){
+  if(!process.env.RIHLA_SHOT_SAVED)return;
+  await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:1700,deviceScaleFactor:1,mobile:true});await sleep(600);
+  const img=await cdp('Page.captureScreenshot',{format:'png'});
+  writeFileSync(`${process.env.RIHLA_SHOT_SAVED}-${name}.png`,Buffer.from(img.data,'base64'));
+  await cdp('Emulation.clearDeviceMetricsOverride');await sleep(300);
+ }
+ async function savedDayChecks(view,label){
+  await until(()=>exists('button','رجوع إلى رحلاتي'),label+': day screen');
+  for(const [i,d] of view.days.entries()){
+   if(view.days.length>1)await press('tab',`اليوم ${i+1}`,false);
+   await sleep(300);
+   const shown=await lines();let at=0;
+   for(const v of d.items.filter(x=>x.type==='visit')){
+    const k=shown.indexOf(v.title,at);
+    assert.ok(k>=at,`${label}: «${v.title}» on day ${i+1} in the model's order`);
+    at=k+1;
+   }
+  }
+  if(view.days.length>1)await press('tab','اليوم 1',false);
+  await shot('day');
+  {
+   // #572: every «HH:MM – HH:MM» reads left to right: the start sits left of the end.
+   const pos=await evaluate(`(()=>{const out=[];const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())){const t=n.textContent;const m=t.match(/(\\d{2}:\\d{2}) – (\\d{2}:\\d{2})/);if(!m)continue;const r=document.createRange();const i=t.indexOf(m[1]);r.setStart(n,i);r.setEnd(n,i+5);const a=r.getBoundingClientRect().x;const j=t.indexOf(m[2],i+5);r.setStart(n,j);r.setEnd(n,j+5);const b=r.getBoundingClientRect().x;out.push({text:m[0],start:a,end:b})}return out})()`);
+   assert.ok(pos.length>0,label+': time ranges on the day screen');
+   for(const p of pos)assert.ok(p.start<p.end,`${label}: «${p.text}» reads left to right`);
+  }
+  const first=view.days[0].items.find(x=>x.type==='visit');
+  await press('button',first.title,false);
+  await until(async()=>(await lines()).includes('عن النشاط'),label+': activity page');
+  const page=await lines();
+  assert.ok(page.includes(first.title),label+': the activity page names the visit');
+  assert.ok(page.includes('المصادر'),label+': the activity page lists its sources');
+  await shot('activity');
+  await press('button','رجوع إلى البرنامج');
+  await until(()=>exists('button','رجوع إلى رحلاتي'),label+': back on the day screen');
+ }
  // The real model-planned journey (#565): the phone's own form, the server's envelopes.
  async function referenceModelRun(){
   const sent=()=>bodies.filter(b=>b.method==='POST'&&/\/approve$/.test(b.path));
@@ -301,18 +341,16 @@ try{
   const saved=sent()[0].json;
   assert.equal(saved?.status,'itinerary_saved');
   assert.equal(saved.bookingExecuted,false);
-  await until(()=>exists('button','رجوع'),'saved trip opened');
+  await savedDayChecks(view,'saved trip');
   // Full reload: the trip is listed from the server and opens with the same plan.
   await cdp('Page.navigate',{url:'about:blank'});await sleep(300);
   await connect();
   await until(async()=>(await lines()).includes('مدريد التجريبية'),'saved trip listed after reload');
   await press('button','افتح البرنامج',false);
-  await until(()=>exists('button','رجوع'),'saved trip reopened');
-  const again=await lines();let at2=0;
-  for(const v of visits){const k=again.indexOf(v.title,at2);assert.ok(k>=at2,`«${v.title}» after reopening`);at2=k+1}
+  await savedDayChecks(view,'after reload');
   assert.equal(sent().length,1,'one approval request');
   assert.deepEqual(errors,[]);
-  console.log(`PASS reference_model — ${visits.length} visits and ${legs.length} legs in the model's order from the server, saved once (no booking), listed in «رحلاتي» and reopened after reload`);
+  console.log(`PASS reference_model — ${visits.length} visits and ${legs.length} legs in the model's order from the server, saved once (no booking), listed in «رحلاتي», reopened after reload as day cards with the activity page`);
  }
 
  // 1. A synthetic three-day request through the existing screen.

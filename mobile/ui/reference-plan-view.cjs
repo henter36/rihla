@@ -106,6 +106,29 @@ function mapQuery(visit) {
 }
 const mapUrl = q => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
 
+// #572: a model title sometimes carries its own time range («09:30–12:00 | جولة…»). The card
+// already shows the scheduled time, and inside Arabic text the range reads reversed, so a
+// range at either end of the title is dropped. The schedule's own start and length stay the truth.
+const LEADING = /^\d{1,2}:\d{2} ?[–—-] ?\d{1,2}:\d{2}/;
+const TRAILING = /\d{1,2}:\d{2} ?[–—-] ?\d{1,2}:\d{2}$/;
+const SEPARATORS = new Set([' ', '|', '·', ':', '،', ',', '–', '—', '-']);
+function trimSeparators(t) {
+  let a = 0, b = t.length;
+  while (a < b && SEPARATORS.has(t[a])) a++;
+  while (b > a && SEPARATORS.has(t[b - 1])) b--;
+  return t.slice(a, b);
+}
+function cleanTitle(title) {
+  if (typeof title !== 'string') return '';
+  const flat = title.replace(/\s+/g, ' ').trim();
+  let t = flat;
+  const lead = LEADING.exec(t);
+  if (lead) t = trimSeparators(t.slice(lead[0].length));
+  const tail = TRAILING.exec(t);
+  if (tail) t = trimSeparators(t.slice(0, tail.index));
+  return t === '' ? flat : t;
+}
+
 function visitView(visit, sources, quiet = false) {
   const query = mapQuery(visit);
   return {
@@ -115,7 +138,7 @@ function visitView(visit, sources, quiet = false) {
     about: aboutText(visit),
     map: query ? mapUrl(query) : null,
     id: visit.id,
-    title: visit.title,
+    title: cleanTitle(visit.title),
     place: visit.place?.name ?? '',
     address: visit.place?.address ?? null,
     time: `${f.clock(visit.start)}–${f.clock(visit.start + visit.durationMinutes)}`,
@@ -130,7 +153,7 @@ function visitView(visit, sources, quiet = false) {
 // Events whose date is not established: outside the schedule, under «خيارات مبدئية».
 // «أضفها» asks the model to verify and returns a change to review; it never adds directly.
 function optionView(option) {
-  return {id: option.id, title: option.title, place: option.place?.name ?? '', reason: option.reason, line: 'يحتاج تأكيد موعد الفعالية', at: option.proposedStart == null ? null : f.clock(option.proposedStart)};
+  return {id: option.id, title: cleanTitle(option.title), place: option.place?.name ?? '', reason: option.reason, line: 'يحتاج تأكيد موعد الفعالية', at: option.proposedStart == null ? null : f.clock(option.proposedStart)};
 }
 
 // Issues that need the traveler go to «يحتاج إجراء منك»; the rest are shown where they apply.
@@ -154,7 +177,8 @@ function planView(plan) {
       if (leg) items.push({type: 'leg', ...leg});
     }
     return {
-      id: d.id, date: d.date, city: d.city,
+      // #573: the day reads as «الثلاثاء 22 ديسمبر»; the ISO date stays for keys and records.
+      id: d.id, date: d.date, label: f.dayDate(d.date) ?? d.date, city: d.city,
       hours: `${f.clock(d.start)}–${f.clock(d.end)}`,
       start: d.startPlace?.name ?? '', end: d.endPlace?.name ?? '',
       items,
@@ -227,4 +251,4 @@ function blockedOutcome(status) {
 }
 const isReferenceSummary = t => t?.kind === 'private_reference_trip';
 
-module.exports = {planView, openingText, availabilityText, aboutText, mapQuery, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE, blockedOutcome, OUTCOME, isReferenceSummary};
+module.exports = {planView, cleanTitle, openingText, availabilityText, aboutText, mapQuery, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE, blockedOutcome, OUTCOME, isReferenceSummary};
