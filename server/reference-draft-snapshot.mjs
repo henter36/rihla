@@ -36,6 +36,10 @@ const identity=record({id:value=>text(value)&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]
  revision:value=>integer(value)&&value>=1});
 const snapshotShape=record({version:literal(3),kind:literal('reference_fixture'),trip:identity,referencePlan:plan});
 
+export function restoreConditionalReferencePlan(raw){
+ if(!plan(raw)||raw.days.length===0){throw fail()}
+ return structuredClone(raw);
+}
 export function isReferenceDraftSnapshot(raw){
  return raw?.version===3;
 }
