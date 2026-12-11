@@ -76,9 +76,9 @@ test('report-bound observed fixture preserves evidence from draft through atomic
   const access=id=>generationJobAccess(db,id,{clock:()=>at,referenceFixtures:true});
   const store=access(ownerId),other=access('owner_B');
   assert.equal(generationJobAccess(db,ownerId,{clock:()=>at}).completeObservedReferenceFixture,undefined);
-  store.claimGenerationJob(requestId,'offline report fixture');
   const options={tripId,revision:1,reportText,evidenceText:JSON.stringify(evidence)};
-  assert.throws(()=>store.completeObservedReferenceFixture(requestId,{...options,reportText:reportText+' '}),{code:'REFERENCE_REPLAY_INVALID'});
+  store.claimObservedReferenceFixture(requestId,options);
+  assert.throws(()=>store.completeObservedReferenceFixture(requestId,{...options,reportText:reportText+' '}),{code:'GENERATION_LEDGER_CONFLICT'});
   assert.equal(store.readGenerationJob(requestId).status,'started');
   const complete=store.completeObservedReferenceFixture(requestId,options);
   const stored=store.readReferenceGenerationFixture(requestId);
