@@ -184,11 +184,14 @@ test('out-of-request dates do not create a partial or approvable plan',async t=>
 
 test('reference envelopes preserve the saved native plan and never dispatch during reopen',async t=>{
  const f=journeyFixture(t),a=f.access(f.db);
- const draft=await a.start(request),view=referenceDraftEnvelope(draft);
+ const draft=await a.start(request),view=referenceDraftEnvelope(draft,{ownedAppointments,now});
  assert.deepEqual(view,{status:'itinerary_draft',requestId:id,expiresAt:draft.expiresAt,
   trip:{id:draft.draftTripId,revision:1},referencePlan:draft.referencePlan,canApprove:true,bookingExecuted:false});
  view.referencePlan.days[0].visits[0].start=601;
- assert.equal(referenceDraftEnvelope(a.recover(id)).referencePlan.days[0].visits[0].start,600);
+ assert.equal(referenceDraftEnvelope(a.recover(id),{ownedAppointments,now}).referencePlan.days[0].visits[0].start,600);
+ assert.equal(referenceDraftEnvelope(draft).canApprove,false);
+ assert.equal(referenceDraftEnvelope(draft,{ownedAppointments,now:Date.parse(draft.expiresAt)}).canApprove,false);
+ assert.equal(referenceDraftEnvelope(draft,{ownedAppointments:[{...ownedAppointments[0],start:601}],now}).canApprove,false);
  const saved=referenceSavedEnvelope(a.approve(id,draft.draftTripId,approval));
  assert.deepEqual(saved,{status:'itinerary_saved',trip:{id:draft.draftTripId,revision:2},bookingExecuted:false});
  const reopened=new DatabaseSync(f.path);
@@ -213,6 +216,9 @@ test('reference blocked envelopes expose only the known question or whole partia
  assert.deepEqual(referenceBlockedEnvelope(id,{...question,internal:'not public'}),{requestId:id,status:'blocked',outcome:question});
  assert.throws(()=>referenceBlockedEnvelope(id,{status:'unknown_outcome'}),{code:'REFERENCE_ENVELOPE_INVALID'});
  assert.throws(()=>referenceBlockedEnvelope(id,{...partial,missingDates:[]}),{code:'REFERENCE_ENVELOPE_INVALID'});
+ assert.throws(()=>referenceBlockedEnvelope(id,{...partial,missingDates:['2027-02-30']}),{code:'REFERENCE_ENVELOPE_INVALID'});
+ assert.throws(()=>referenceBlockedEnvelope(id,{...partial,missingDates:[day.date]}),{code:'REFERENCE_ENVELOPE_INVALID'});
+ assert.throws(()=>referenceBlockedEnvelope(id,{...partial,missingDates:['2027-01-03','2027-01-03']}),{code:'REFERENCE_ENVELOPE_INVALID'});
  assert.throws(()=>referenceDraftEnvelope(partial),{code:'REFERENCE_ENVELOPE_INVALID'});
  assert.equal(f.calls(),1);
 });
