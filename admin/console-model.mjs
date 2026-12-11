@@ -160,6 +160,15 @@ export const TOOL_LABEL = {web_search: 'بحث الويب', file_search: 'بحث
 export const DEPTH_LABEL = {low: 'منخفض', medium: 'متوسط', high: 'عالٍ'};
 const TRIGGER_LABEL = {on_request: 'عند الطلب', scheduled: 'مجدولة', event: 'عند حدث'};
 const usd = n => `${Math.round(n * 100) / 100} $`;
+function fallbackText(id, fallback) {
+  if (!id) return 'بلا احتياطي';
+  return fallback ? fallback.label : `${id} (غير موجود في الكتالوج)`;
+}
+// A warning, not a block (owner, #542): the ceiling of the reply alone already passes the reference.
+function costWarning(ref, cost, span) {
+  if (ref == null || cost == null || cost <= ref) return null;
+  return `أعلى تكلفة للرد ${span}(${usd(cost)}) تتجاوز مرجع التكلفة (${usd(ref)}). تنبيه فقط؛ لا يُمنع التشغيل.`;
+}
 const toolsText = s => s.tools.length
   ? s.tools.map(t => t === 'web_search' && s.searchContextSize ? `${TOOL_LABEL[t]} (عمق ${DEPTH_LABEL[s.searchContextSize]})` : TOOL_LABEL[t] ?? t).join('، ')
   : 'بلا أدوات';
@@ -200,7 +209,7 @@ export function aiTaskCards(data, {days = 7, now = Date.now()} = {}) {
         ...(s.perDay ? [[`لرحلة ${days} أيام`, `حتى ${lim.toolCalls} عملية بحث و${num(lim.outputTokens)} رمز`]] : []),
         ...(cost == null ? [] : [['أعلى تكلفة للرد', `${cost} $ (دون البحث والمدخلات)`]]),
         ['الأدوات', toolsText(s)],
-        ['النموذج الاحتياطي', !s.fallbackModel ? 'بلا احتياطي' : fallback ? fallback.label : `${s.fallbackModel} (غير موجود في الكتالوج)`],
+        ['النموذج الاحتياطي', fallbackText(s.fallbackModel, fallback)],
         ['المهلة', `${s.timeoutSeconds} ث (السقف ${t.hardLimits.maxTimeoutSeconds} ث)`],
         ['مرجع التكلفة', ref == null ? 'لا مرجع' : `${usd(ref)} للتشغيل · للقياس فقط`],
         ['متى تعمل', t.triggers.map(g => `${TRIGGER_LABEL[g.kind] ?? g.kind}: ${g.label}`).join('، ')],
@@ -208,10 +217,7 @@ export function aiTaskCards(data, {days = 7, now = Date.now()} = {}) {
       ],
       missingModel: !m,
       missingFallback: !!s.fallbackModel && !fallback,
-      // A warning, not a block (owner, #542): the ceiling of the reply alone already passes the reference.
-      costWarning: ref != null && cost != null && cost > ref
-        ? `أعلى تكلفة للرد ${s.perDay ? `لرحلة ${days} أيام ` : ''}(${usd(cost)}) تتجاوز مرجع التكلفة (${usd(ref)}). تنبيه فقط؛ لا يُمنع التشغيل.`
-        : null,
+      costWarning: costWarning(ref, cost, s.perDay ? 'لرحلة ' + days + ' أيام ' : ''),
       fixed: {text: t.fixedInstructions, fingerprint: t.fixedInstructionsFingerprint},
     };
   });
