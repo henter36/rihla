@@ -1,5 +1,6 @@
 // Compose existing T1 components for an already claimed offline fixture.
 // No dispatch, retry, production registration or itinerary approval here.
+import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
 import {readReferencePlanFixtureResult} from './reference-plan-task-result.mjs';
 import {inspectReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
 import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
@@ -9,7 +10,8 @@ import {projectUnverifiedReferenceDraft} from './reference-draft-projection.mjs'
 export function completeReferenceFixtureFromResponse({
  store,requestId,tripId,revision,expiresAt,response,ownedAppointments,expectedDates={},executionToken=null
 }){
- const result=readReferencePlanFixtureResult(response);
+ const rawResult=readReferencePlanFixtureResult(response);
+ const {plan:result}=normalizeReferenceEndpoints(rawResult);
  if(result.result==='needs_input'){return projectUnverifiedReferenceDraft(result)}
  const coverage=referenceDateCoverage(result.days,expectedDates);
  const projected=projectUnverifiedReferenceDraft(result);
