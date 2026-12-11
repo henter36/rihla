@@ -1,3 +1,4 @@
+import {isNativeReferenceTrip} from './owned-trip-record-reader.mjs';
 // Internal owner-scoped durable state transitions. No provider calls here.
 import {createHash} from 'node:crypto';
 import {newBookingRequest,approveBookingRequest,beginBookingDispatch,recordBookingDispatch,recordBookingReply,cancelBookingRequest} from './booking-request.mjs';
@@ -47,7 +48,9 @@ function tripMatches(db,ownerId,request,revision,now){
  const row=db.prepare('SELECT revision,body FROM owned_trips WHERE owner_id=? AND id=?').get(ownerId,request.tripId);
  if(!row){throw fail('BOOKING_REQUEST_TRIP_NOT_FOUND',404)}
  if(row.revision!==revision){throw fail('BOOKING_REQUEST_TRIP_STALE')}
- const t=request.terms,trip=JSON.parse(row.body).trip;
+ const record=JSON.parse(row.body);
+ if(isNativeReferenceTrip(record)){throw fail('REFERENCE_TRIP_REQUIRES_NATIVE_READER')}
+ const t=request.terms,trip=record.trip;
  const day=trip.days.find(d=>d.date===t.date&&d.zone===t.zone);
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:t.zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);
  const get=type=>parts.find(p=>p.type===type)?.value;
