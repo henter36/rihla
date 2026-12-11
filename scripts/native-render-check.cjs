@@ -71,7 +71,11 @@ function bareText(node, trail = []) {
   }
   return out;
 }
-const texts = node => (node == null ? [] : typeof node === 'string' ? [node] : (node.children ?? []).flatMap(texts));
+function texts(node) {
+  if (node == null) return [];
+  if (typeof node === 'string') return [node];
+  return (node.children ?? []).flatMap(child => texts(child));
+}
 const shown = r => texts(r.toJSON()).join(' | ').replace(/[⁦-⁩]/g, '');
 const press = (r, label) => {
   const b = r.root.findAll(n => typeof n.props?.onPress === 'function' && texts(n).join('').includes(label))[0];
