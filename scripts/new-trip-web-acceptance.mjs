@@ -17,11 +17,15 @@
 // Port 8788 on 127.0.0.1 must be free (the app's default server address).
 // --model-first needs a device fixture that reports generationStrategy==='model_first';
 // until the server exposes that mode the run stops instead of testing the legacy path.
+// --reference-stub (#21, until the server binds the model's plan, #485): the fixture still takes
+// the request, and this script answers with the proposed contract envelopes
+// (contracts/examples/proposed/reference-journey-envelopes.json): the draft, the planning save
+// and the saved trip's model. It checks the screens, not the server.
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtempSync,rmSync,readFileSync,existsSync,statSync,readdirSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync,writeFileSync,existsSync,statSync,readdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,extname,resolve,sep} from 'node:path';
 import {createRequire} from 'node:module';
@@ -32,6 +36,53 @@ const nt=require('../mobile/ui/new-trip-model.cjs');
 const args=process.argv.slice(2);
 const webDir=args.includes('--web')?resolve(args[args.indexOf('--web')+1]??''):null;
 const modelFirst=args.includes('--model-first');
+const referenceStub=args.includes('--reference-stub');
+const rv=require('../mobile/ui/reference-plan-view.cjs');
+const envelopes=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-journey-envelopes.json',import.meta.url),'utf8'));
+const referenceExample={plan:envelopes.draft.referencePlan};
+const STUB_TRIP=envelopes.saved.trip.id;
+const stub={drafts:new Map(),approvals:[]};
+const DRAFT_PATH=/^\/itineraries\/([0-9a-f-]{36})$/;
+const APPROVE_PATH=/^\/itineraries\/([0-9a-f-]{36})\/approve$/;
+const json=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body))};
+// Lets the fixture answer, then adds the example plan to a draft it returned.
+function withReferencePlan(req,res,handler){
+ const chunks=[];let head=[200,{}];
+ res.writeHead=(status,headers)=>{head=[status,headers??{}];return res};
+ res.write=chunk=>{chunks.push(Buffer.from(chunk));return true};
+ const end=res.end.bind(res);
+ res.end=chunk=>{
+  if(chunk)chunks.push(Buffer.from(chunk));
+  let body=Buffer.concat(chunks).toString('utf8');
+  try{
+   const draft=JSON.parse(body);
+   // The fixture's legacy draft is replaced by the contract's envelope for the same request.
+   if(draft?.status==='itinerary_draft'){const env={...structuredClone(envelopes.draft),requestId:draft.requestId};stub.drafts.set(draft.requestId,env.trip.revision);body=JSON.stringify(env)}
+  }catch{/* not JSON: unchanged */}
+  const headers=Object.fromEntries(Object.entries(head[1]).filter(([k])=>k.toLowerCase()!=='content-length'));
+  for(const [k,v] of Object.entries(res.getHeaders?.()??{}))if(k.toLowerCase()==='content-length')res.removeHeader(k);else headers[k]??=v;
+  res.writeHead=http.ServerResponse.prototype.writeHead;
+  res.writeHead(head[0],headers);end(body);
+ };
+ handler(req,res);
+}
+async function readJson(req){
+ const parts=[];
+ for await(const p of req){parts.push(p)}
+ try{return JSON.parse(Buffer.concat(parts).toString('utf8'))}catch{return null}
+}
+async function referenceRoute(req,res,handler){
+ const path=req.url.split('?')[0];
+ if(req.method==='GET'&&DRAFT_PATH.test(path)||req.method==='POST'&&path==='/itineraries/generate')return withReferencePlan(req,res,handler);
+ if(req.method==='POST'&&APPROVE_PATH.test(path)){
+  const body=await readJson(req);
+  stub.approvals.push({requestId:APPROVE_PATH.exec(path)[1],body});
+  return json(res,200,envelopes.saved);
+ }
+ if(req.method==='GET'&&path===`/trips/${STUB_TRIP}/model`)return json(res,200,envelopes.model);
+ if(path.startsWith(`/trips/${STUB_TRIP}/`))return json(res,404,{code:'NOT_FOUND'});
+ return handler(req,res);
+}
 if(!webDir||!existsSync(join(webDir,'index.html')))throw new Error('Pass --web DIR with an Expo web export (see the header).');
 const chrome=process.env.RIHLA_BROWSER||['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'].find(p=>existsSync(p));
 if(!chrome)throw new Error('Chrome/Chromium is required');
@@ -65,7 +116,7 @@ files.set('/',join(webDir,'index.html'));
 const api=fixture.server.listeners('request')[0];
 const front=http.createServer((req,res)=>{
  const file=req.method==='GET'?files.get(req.url.split('?')[0]):undefined;
- if(file===undefined)return api(req,res);
+ if(file===undefined)return referenceStub?void referenceRoute(req,res,api):api(req,res);
  res.writeHead(200,{'Content-Type':TYPES[extname(file)]??'application/octet-stream'});
  res.end(readFileSync(file));
 });
@@ -129,7 +180,8 @@ try{
   await pressAt(`document.querySelector('input[aria-label=${q(label)}],textarea[aria-label=${q(label)}],input[placeholder=${q(label)}]')`,'field '+label);
   await cdp('Input.insertText',{text});await sleep(150);
  }
- const lines=async()=>(await evaluate('document.body.innerText')).split('\n').map(s=>s.trim()).filter(Boolean);
+ // Direction marks (bidi isolates around time ranges) are layout, not text.
+ const lines=async()=>(await evaluate('document.body.innerText')).replace(/[\u200e\u200f\u2066-\u2069]/g,'').split('\n').map(s=>s.trim()).filter(Boolean);
  diagnose=async()=>(await lines()).slice(0,40).join(' | ');
  const draftsReceived=()=>bodies.filter(b=>b.method!=='POST'||b.path==='/itineraries/generate').map(b=>b.json).filter(j=>j?.status==='itinerary_draft'&&j.model);
  const generateCalls=()=>[...requests.values()].filter(r=>r.method==='POST'&&/^\/itineraries\/(generate|jobs)$/.test(r.path)).length;
@@ -163,6 +215,50 @@ try{
   return view;
  }
 
+ // The model's plan (#21): shown in its order with legs and sources, saved once with the
+ // proposed planning body after the acknowledgement, then opened as the saved trip.
+ async function referenceChecks(){
+  const view=rv.planView(referenceExample.plan);
+  await until(()=>exists('button',rv.SAVE.cta),'model plan shown',90000);
+  assert.equal(await exists('button','جهّز الأماكن والانتقالات'),false,'no place picking or route review on this path');
+  const expectInOrder=async(label)=>{
+   const shown=await lines();let at=0;
+   for(const d of view.days){
+    for(const want of [`${d.date} · ${d.city}`,...d.items.flatMap(i=>i.type==='visit'?[i.time,i.title+(i.fixed?' · موعدك الثابت':''),...(i.source?[`المصدر: ${i.source.label}`]:[])]:[`↓ ${i.text}`])]){
+     const k=shown.indexOf(want,at);
+     assert.ok(k>=at,`${label}: «${want}» shown in the model's order`);
+     at=k+1;
+    }
+   }
+   return shown;
+  };
+  const shown=await expectInOrder('draft');
+  // RIHLA_SHOT=<file.png>: a full-page picture of the plan step, for a visual check.
+  if(process.env.RIHLA_SHOT){
+   // The app scrolls inside its own view: a tall viewport shows the whole step at once.
+   await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:2600,deviceScaleFactor:1,mobile:true});await sleep(600);
+   const shot=await cdp('Page.captureScreenshot',{format:'png'});
+   writeFileSync(process.env.RIHLA_SHOT,Buffer.from(shot.data,'base64'));
+   await cdp('Emulation.clearDeviceMetricsOverride');await sleep(300);
+  }
+  assert.ok(shown.includes('خيارات مبدئية'),'unconfirmed events stay outside the schedule');
+  const draft=[...stub.drafts.entries()].at(-1);
+  assert.ok(draft,'the draft the app received');
+  await press('button',rv.SAVE.cta);await sleep(500);
+  assert.equal(stub.approvals.length,0,'no approval before the acknowledgement');
+  await press('checkbox',rv.SAVE.consent.slice(0,20),false);
+  await press('button',rv.SAVE.cta);
+  await until(()=>stub.approvals.length>0,'approval sent');
+  await sleep(500);
+  assert.equal(stub.approvals.length,1,'one approval request');
+  assert.deepEqual(stub.approvals[0],{requestId:draft[0],body:rv.saveBody(draft[1])},'the proposed planning body, at the draft revision');
+  await until(()=>exists('button','رجوع'),'saved trip opened');
+  await expectInOrder('saved trip');
+  assert.equal(generateCalls()>=1&&generateCalls()<=2,true,'one search');
+  assert.deepEqual(errors,[]);
+  console.log(`PASS reference_stub — ${view.days.length} days, ${view.days.reduce((n,d)=>n+d.items.filter(i=>i.type==='visit').length,0)} visits and ${view.days.reduce((n,d)=>n+d.items.filter(i=>i.type==='leg').length,0)} legs in the model's order, saved once with the planning body, reopened as the saved trip`);
+ }
+
  // 1. A synthetic three-day request through the existing screen.
  await connect();
  await until(()=>exists('button','+ رحلة جديدة'),'trips list');
@@ -173,6 +269,8 @@ try{
  await press('checkbox','فن');
  await press('checkbox','أوافق',false);
  await press('button','اقترح البرنامج');
+ if(referenceStub)await referenceChecks();
+ else{
  await until(()=>exists('button','جهّز الأماكن والانتقالات'),'draft shown',90000);
  await until(()=>draftsReceived().length>0,'draft body captured');
  const draft=draftsReceived().at(-1),requestId=draft.requestId;
@@ -241,6 +339,7 @@ try{
  assert.equal(generateCalls(),searches,'reload does not search again');
  assert.deepEqual(errors,[]);
  console.log(`PASS: «رحلة جديدة» web, ${modelFirst?'model_first':'legacy'} fixture — 3 days, ${view.days.reduce((n,d)=>n+d.items.length,0)} visits in server order with sources, ${shownLegs} transfer lines, resume without a new search, saved once, listed and intact after reload`);
+ }
 }finally{
  try{ws?.close()}catch{/* closing */}
  signalBrowser('SIGTERM');await sleep(400);signalBrowser('SIGKILL');

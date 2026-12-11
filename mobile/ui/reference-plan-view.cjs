@@ -140,4 +140,61 @@ function planView(plan) {
   return {days, issues, summary};
 }
 
-module.exports = {planView, statusLine, sourceLink, legView, priceText, isSettled};
+// Where the phone finds the model's program (#21). The shapes are the ones asked of the server
+// in #485 and still proposed: a draft from GET /itineraries/{id} carries `referencePlan`
+// beside its usual `trip.revision`; a saved trip's GET /trips/{id}/model carries the same plan.
+const isReference = plan => plan?.strategy === 'reference_model' && Array.isArray(plan.days);
+function fromDraft(draft) {
+  if (!isReference(draft?.referencePlan) || !Number.isInteger(draft.trip?.revision)) return null;
+  // canApprove (server, advisory): false when the draft expired or now clashes with a fixed
+  // appointment of the traveler. The approval itself is checked again on the server.
+  return {plan: draft.referencePlan, revision: draft.trip.revision, canSave: draft.canApprove !== false};
+}
+const fromTripModel = model => (isReference(model?.referencePlan) ? {plan: model.referencePlan} : null);
+
+// ReferencePlanSaveProposed, exactly: saving is planning only, nothing is booked or confirmed.
+const saveBody = revision => ({saveMode: 'planning', baseRevision: revision, acceptTentativeActivities: true});
+
+// The saved trip's id from the approve reply; nothing else in it is trusted for display.
+const savedTripId = reply => reply?.trip?.id ?? reply?.tripId ?? null;
+
+const SAVE = {
+  consent: 'أفهم أن هذا برنامج تخطيط: لا حجز ولا تأكيد توفر، وما يحتاج تحققًا مذكور تحت كل زيارة.',
+  cta: 'احفظ الرحلة',
+  saving: 'جارٍ الحفظ…',
+  // A changed draft is read again before saving; never overwritten silently.
+  stale: 'تغيّرت المسودة منذ فتحها. أعدنا قراءتها؛ راجعها ثم احفظ.',
+  expired: 'انتهت صلاحية المسودة. ابدأ من جديد؛ لم يُحفظ شيء.',
+  blocked: 'لا يمكن حفظ هذا البرنامج الآن: انتهت صلاحيته أو صار يتعارض مع موعد ثابت لديك. ابدأ من جديد.',
+};
+function saveError(e) {
+  const code = e?.body?.code ?? e?.code;
+  if (e?.status === 409 || code === 'REFERENCE_APPROVAL_STALE') return {text: SAVE.stale, reread: true};
+  if (e?.status === 410 || e?.status === 404) return {text: SAVE.expired, reread: false};
+  return {text: 'تعذر الحفظ الآن. لم يُحفظ شيء؛ حاول مرة أخرى.', reread: false};
+}
+
+// A request that ended without a draft (#557, ReferenceJob*Proposed): what the traveler reads,
+// and what they can do. None of these is saved, and none re-sends the request by itself.
+const OUTCOME = {
+  question: 'نحتاج معلومة واحدة قبل إعداد البرنامج.',
+  questionHint: 'عدّل الطلب بإضافة الإجابة، ثم اطلب البرنامج من جديد.',
+  partial: 'أعددنا بعض الأيام فقط، فلا تُحفظ كرحلة.',
+  partialHint: 'ابدأ من جديد بالتواريخ نفسها أو بالأيام الناقصة.',
+  // The diagnostics are for the admin panel (owner, 7 Dec); the traveler learns only that the
+  // program needs correcting before it can be saved.
+  review: 'وجدنا في البرنامج ما يحتاج تصحيحًا قبل حفظه، ولم يُحفظ شيء.',
+  reviewHint: 'ابدأ من جديد، أو عدّل الطلب.',
+};
+const DAY_NAME = d => { try { return new Intl.DateTimeFormat('ar', {weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC'}).format(new Date(d + 'T00:00:00Z')); } catch { return d; } };
+function blockedOutcome(status) {
+  const o = status?.status === 'blocked' ? status.outcome : null;
+  if (o?.status === 'needs_input' && typeof o.question === 'string') return {kind: 'question', title: OUTCOME.question, question: o.question, hint: OUTCOME.questionHint};
+  if (o?.status === 'partial_plan' && isReference(o.plan) && Array.isArray(o.missingDates))
+    return {kind: 'partial', title: OUTCOME.partial, view: planView(o.plan), missing: o.missingDates.map(d => DAY_NAME(d)), hint: OUTCOME.partialHint};
+  if (o?.status === 'review_needed' && isReference(o.plan)) return {kind: 'review', title: OUTCOME.review, view: planView(o.plan), hint: OUTCOME.reviewHint};
+  return null;
+}
+const isReferenceSummary = t => t?.kind === 'private_reference_trip';
+
+module.exports = {planView, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE, blockedOutcome, OUTCOME, isReferenceSummary};

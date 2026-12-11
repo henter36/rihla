@@ -1,0 +1,68 @@
+// The model-authored program (#21 / #485): the model's order and times, shown as they are.
+// Used for the new-trip draft (with saving below it) and for a saved trip opened from «رحلاتي».
+// Facts are worded by reference-plan-view.cjs only; this file lays them out.
+import React from 'react';
+import {Linking,Pressable,StyleSheet,View} from 'react-native';
+import {Banner,Card,Txt} from './components';
+const {color:c,space,size}=require('./tokens.cjs');
+
+const TONE={warn:c.warnFg,info:c.text,muted:c.muted};
+// «10:00–11:30» inside Arabic text is otherwise shown reversed (11:30–10:00): isolate it left to right.
+const ltr=text=>`\u2066${text}\u2069`;
+
+function Visit({v}){
+ return <View style={s.visit} accessibilityLabel={`${v.time} ${v.title}`}>
+  <Txt style={s.time}>{ltr(v.time)}</Txt>
+  <View style={s.grow}>
+   <Txt weight="semibold">{v.title}{v.fixed?' · موعدك الثابت':''}</Txt>
+   {v.place!==''&&<Txt style={s.muted}>{v.place}</Txt>}
+   {v.address&&<Txt style={s.caption}>{v.address}</Txt>}
+   {v.price&&<Txt style={s.caption}>{v.price}</Txt>}
+   {v.status&&<Txt style={[s.caption,{color:TONE[v.status.tone]??c.muted}]}>{v.status.text}</Txt>}
+   {v.source&&<Pressable accessibilityRole="link" accessibilityHint="يفتح المصدر الرسمي" onPress={()=>Linking.openURL(v.source.url).catch(()=>{})} style={s.link}>
+    <Txt style={{color:c.primary,fontSize:size.sm}}>المصدر: {v.source.label}</Txt>
+   </Pressable>}
+  </View>
+ </View>;
+}
+function Leg({l}){
+ return <View style={s.leg}>
+  <Txt style={s.muted}>↓ {l.text}</Txt>
+  {l.note&&<Txt style={s.caption}>{l.note}</Txt>}
+ </View>;
+}
+
+export default function ReferencePlan({view}){
+ return <View style={s.gap}>
+  {view.summary&&<Banner tone="info" text={view.summary}/>}
+  {view.issues.forTraveler.length>0&&<Card style={s.gap}>
+   <Txt weight="bold" accessibilityRole="header" aria-level={2}>يحتاج إجراء منك</Txt>
+   {view.issues.forTraveler.map(i=><Txt key={i.code+(i.activityId??i.dayId??'')}>{i.text}</Txt>)}
+  </Card>}
+  {view.days.map(d=><Card key={d.id} style={s.gap}>
+   <Txt weight="bold" accessibilityRole="header" aria-level={2}>{d.date} · {d.city}</Txt>
+   <Txt style={s.caption}>{ltr(d.hours)} · من {d.start} إلى {d.end}</Txt>
+   {d.items.map(it=>it.type==='visit'?<Visit key={it.id} v={it}/>:<Leg key={it.id} l={it}/>)}
+   {view.issues.inline.filter(i=>i.dayId===d.id).map(i=><Txt key={i.code+(i.activityId??'')} style={s.caption}>{i.text}</Txt>)}
+   {d.freeTime&&<Txt style={s.muted}>{d.freeTime}</Txt>}
+   {d.options.length>0&&<View style={s.options}>
+    <Txt weight="semibold">خيارات مبدئية</Txt>
+    {d.options.map(o=><View key={o.id}>
+     <Txt>{o.title}{o.at?` · ${ltr(o.at)}`:''}</Txt>
+     {o.place!==''&&<Txt style={s.caption}>{o.place}</Txt>}
+     <Txt style={s.caption}>{o.line}</Txt>
+    </View>)}
+   </View>}
+  </Card>)}
+ </View>;
+}
+
+const s=StyleSheet.create({
+ gap:{gap:8},grow:{flex:1,gap:2},
+ visit:{flexDirection:'row-reverse',gap:10,alignItems:'flex-start',paddingVertical:6},
+ time:{color:c.muted,minWidth:88,textAlign:'left',fontSize:size.sm},
+ leg:{paddingRight:space.md,gap:2},
+ link:{minHeight:44,justifyContent:'center'},
+ options:{gap:6,paddingTop:10,borderTopWidth:1,borderTopColor:c.border},
+ muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs+1},
+});
