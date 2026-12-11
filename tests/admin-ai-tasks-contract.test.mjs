@@ -15,13 +15,13 @@ test('three proposed admin operations, staff session only', () => {
 });
 
 test('an update needs a reason and the revision it was based on', () => {
-  assert.deepEqual(schema('AdminAiTaskUpdateProposed').required.sort(), ['expectedRevision', 'reason', 'settings']);
+  assert.deepEqual(new Set(schema('AdminAiTaskUpdateProposed').required), new Set(['expectedRevision', 'reason', 'settings']));
   assert.equal(ex.update.response.revision, ex.update.request.expectedRevision + 1);
 });
 
 test('settings cover model, thinking, searches, tokens, per-day scaling and guidance', () => {
   const s = schema('AdminAiTaskSettingsProposed');
-  assert.deepEqual(Object.keys(s.properties).sort(), ['enabled', 'guidance', 'maxOutputTokens', 'maxToolCalls', 'model', 'perDay', 'reasoningEffort']);
+  assert.deepEqual(new Set(Object.keys(s.properties)), new Set(['enabled', 'guidance', 'maxOutputTokens', 'maxToolCalls', 'model', 'perDay', 'reasoningEffort']));
   assert.equal(s.additionalProperties, false);
 });
 
