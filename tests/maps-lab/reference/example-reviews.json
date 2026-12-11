@@ -1,0 +1,26 @@
+[
+  {
+    "caseId": "madrid-retiro-published-walk",
+    "captureSha256": "167a1fb1dd483872541b9ef7230f6f012dd21f5af0ea9cfdbaf02f8a33f6f443",
+    "referenceSha256": "ec164f99fb5e284c423af3625cc0091fee3df2dbb9809c202c6641069f15467a",
+    "geometry": "matched",
+    "reviewer": "synthetic-test",
+    "note": "Artificial positive or negative review for scorer validation."
+  },
+  {
+    "caseId": "andalusia-sevilla-granada-a92",
+    "captureSha256": "5a3a449d85faa484743c38fc3cb8793baabb345fd3c63d3c100d2fb45c1a5e7a",
+    "referenceSha256": "ec164f99fb5e284c423af3625cc0091fee3df2dbb9809c202c6641069f15467a",
+    "geometry": "different",
+    "reviewer": "synthetic-test",
+    "note": "Artificial positive or negative review for scorer validation."
+  },
+  {
+    "caseId": "diriyah-bujairi-at-turaif-crossing",
+    "captureSha256": "e8df99f8f9128ff58bd624b3712b5ca4f18731f1152799feedcc2127c3d41903",
+    "referenceSha256": "ec164f99fb5e284c423af3625cc0091fee3df2dbb9809c202c6641069f15467a",
+    "geometry": "matched",
+    "reviewer": "synthetic-test",
+    "note": "Artificial positive or negative review for scorer validation."
+  }
+]

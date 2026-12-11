@@ -61,7 +61,7 @@ function endDate(form) {
 }
 
 function buildRequest(form, requestId, now = Date.now()) {
-  if (!form.consent) throw new Error('وافق على إرسال الوجهة والتواريخ والاهتمامات للبحث أولًا.');
+  if (!form.consent) throw new Error('وافق على إرسال الوجهة والتواريخ والاهتمامات ومكان إقامتك أولًا.');
   const zone = zoneOf(form);
   if (!zone) throw new Error('اختر البلد ليُحسب توقيت الوجهة.');
   if (!Number.isInteger(form.days) || form.days < 1 || form.days > MAX_DAYS) throw new Error(`عدد الأيام من 1 إلى ${MAX_DAYS}.`);

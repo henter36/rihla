@@ -54,7 +54,7 @@ export default function ReferencePlan({view}){
    {view.issues.forTraveler.map(i=><Txt key={i.code+(i.activityId??i.dayId??'')}>{i.text}</Txt>)}
   </Card>}
   {view.days.map(d=><Card key={d.id} style={s.gap}>
-   <Txt weight="bold" accessibilityRole="header" aria-level={2}>{d.date} · {d.city}</Txt>
+   <Txt weight="bold" accessibilityRole="header" aria-level={2}>{d.label} · {d.city}</Txt>
    <Txt style={s.caption}>{ltr(d.hours)} · من {d.start} إلى {d.end}</Txt>
    {d.items.map(it=>it.type==='visit'?<Visit key={it.id} v={it}/>:<Leg key={it.id} l={it}/>)}
    {view.issues.inline.filter(i=>i.dayId===d.id).map(i=><Txt key={i.code+(i.activityId??'')} style={s.caption}>{i.text}</Txt>)}
