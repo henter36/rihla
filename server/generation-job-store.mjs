@@ -10,7 +10,8 @@ import {GENERATION_LIMITS} from './itinerary-planner.mjs';
 import {projectJourneyProgress,validateJourneyProgressAdvance} from './generation-journey-progress.mjs';
 import {initializeGenerationQueue,purgeGenerationQueue,discardGenerationQueue} from './generation-queue-store.mjs';
 import {generationDraftSnapshot,restoreGenerationDraftSnapshot} from './generation-draft-snapshot.mjs';
-import {isReferenceDraftSnapshot,referenceDraftSnapshot,restoreReferenceDraftSnapshot} from './reference-draft-snapshot.mjs';
+import {referenceDraftSnapshot} from './reference-draft-snapshot.mjs';
+import {isNativeReferenceDraft,restoreNativeReferenceDraft,prepareObservedNativeDraft} from './reference-native-snapshot.mjs';
 import {referenceQuestionBody,readReferenceQuestionBody} from './reference-question-body.mjs';
 import {referencePartialBody,readReferencePartialBody} from './reference-partial-body.mjs';
 import {referenceReviewBody,readReferenceReviewBody} from './reference-review-body.mjs';
@@ -48,9 +49,9 @@ export function generationDraftsForExport(db,ownerId,at){
  const rows=db.prepare("SELECT a.id,a.result_trip_id,a.result_revision,a.result_expires_at,d.body FROM owned_attempts a JOIN owned_generation_drafts d ON d.owner_id=a.owner_id AND d.id=a.id WHERE a.owner_id=? AND a.status='draft_ready' AND a.input_fingerprint IS NOT NULL AND a.result_expires_at>? AND d.expires_at=a.result_expires_at ORDER BY a.id").all(ownerId,at);
  return rows.map(row=>{
   const raw=JSON.parse(row.body);
-  const snapshot=isReferenceDraftSnapshot(raw)?restoreReferenceDraftSnapshot(raw):restoreGenerationDraftSnapshot(raw).snapshot;
+  const snapshot=isNativeReferenceDraft(raw)?restoreNativeReferenceDraft(raw):restoreGenerationDraftSnapshot(raw).snapshot;
   if(snapshot.trip.id!==row.result_trip_id||snapshot.trip.revision!==row.result_revision){throw fail('GENERATION_LEDGER_CONFLICT')}
-  return {requestId:row.id,expiresAt:new Date(row.result_expires_at).toISOString(),trip:snapshot.trip,...(isReferenceDraftSnapshot(snapshot)?{referencePlan:snapshot.referencePlan}:{preferences:snapshot.preferences,...(snapshot.discoveryInput?{discoveryInput:snapshot.discoveryInput}:{})})};
+  return {requestId:row.id,expiresAt:new Date(row.result_expires_at).toISOString(),trip:snapshot.trip,...(isNativeReferenceDraft(snapshot)?{referencePlan:snapshot.referencePlan}:{preferences:snapshot.preferences,...(snapshot.discoveryInput?{discoveryInput:snapshot.discoveryInput}:{})})};
  });
 }
 export function generationInputFingerprint(normalized){
@@ -110,10 +111,12 @@ export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures
    db.exec('COMMIT');return {created:true,job};
   }catch(e){db.exec('ROLLBACK');throw e}
  }
- function complete(id,{tripId,revision,expiresAt,draft,terminalProgress,executionToken=null}={},referenceFixture=false){
+ function complete(id,{tripId,revision,expiresAt,draft,terminalProgress,executionToken=null}={},referenceFixture=false,observedInput=null){
   requireId(id);const now=checkedClock();
   if(!uuid(tripId)||!Number.isSafeInteger(revision)||revision<1||!time(expiresAt)||expiresAt<=now){throw fail('GENERATION_RESULT_INVALID')}
-  const snapshot=referenceFixture?referenceDraftSnapshot({tripId,revision,referencePlan:draft?.referencePlan}):generationDraftSnapshot(draft);
+  let snapshot;
+  if(observedInput!==null){snapshot=prepareObservedNativeDraft({tripId,revision,...observedInput,now:new Date(now).toISOString()})}
+  else{snapshot=referenceFixture?referenceDraftSnapshot({tripId,revision,referencePlan:draft?.referencePlan}):generationDraftSnapshot(draft)}
   if(snapshot.trip.id!==tripId||snapshot.trip.revision!==revision){throw fail('GENERATION_RESULT_INVALID')}
   const body=JSON.stringify(snapshot);
   const terminal=terminalProgress===undefined?null:projectJourneyProgress(terminalProgress);
@@ -139,7 +142,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures
    const job=view(rowFor.get(ownerId,id),now);
    if(!job?.draftTripId||job.draftTripId!==snapshot.trip.id||job.draftRevision!==baseRevision){throw fail('GENERATION_EDIT_STALE')}
    const previous=checkedBody(id,job,expectedFingerprint);
-   if(isReferenceDraftSnapshot(JSON.parse(previous.body))){throw fail('REFERENCE_DRAFT_REQUIRES_REFERENCE_READER')}
+   if(isNativeReferenceDraft(JSON.parse(previous.body))){throw fail('REFERENCE_DRAFT_REQUIRES_REFERENCE_READER')}
    if(advance.run(snapshot.trip.revision,ownerId,id,job.draftTripId,baseRevision,now).changes!==1){throw fail('GENERATION_EDIT_STALE')}
    if(replaceBody.run(body,ownerId,id,job.expiresAt).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
    const next=view(rowFor.get(ownerId,id),now);
@@ -156,7 +159,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures
    const job=view(rowFor.get(ownerId,id),now);
    if(!job?.draftTripId||job.draftRevision!==baseRevision){throw fail('GENERATION_EDIT_STALE')}
    const stored=bodyFor.get(ownerId,id);
-   if(!stored||isReferenceDraftSnapshot(JSON.parse(stored.body))){throw fail('REFERENCE_DRAFT_REQUIRES_REFERENCE_READER')}
+   if(!stored||isNativeReferenceDraft(JSON.parse(stored.body))){throw fail('REFERENCE_DRAFT_REQUIRES_REFERENCE_READER')}
    const row=gapKeys.get(ownerId,id,job.expiresAt);
    if(!row){throw fail('GENERATION_LEDGER_CONFLICT')}
    const keys=JSON.parse(row.focused_gap_keys);
@@ -181,7 +184,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures
    const job=view(rowFor.get(ownerId,id),now);
    if(!job?.draftTripId||job.draftTripId!==snapshot.trip.id||job.draftRevision!==baseRevision||snapshot.trip.revision!==baseRevision){throw fail('GENERATION_EDIT_STALE')}
    const stored=checkedBody(id,job,expectedFingerprint);
-   if(isReferenceDraftSnapshot(JSON.parse(stored.body))){throw fail('REFERENCE_DRAFT_REQUIRES_REFERENCE_READER')}
+   if(isNativeReferenceDraft(JSON.parse(stored.body))){throw fail('REFERENCE_DRAFT_REQUIRES_REFERENCE_READER')}
    const keys=JSON.parse(gapKeys.get(ownerId,id,job.expiresAt).focused_gap_keys);
    if(!keys.includes(key)||!onlyResearchAdded(JSON.parse(stored.body),snapshot)){throw fail('GENERATION_FOCUSED_RESULT_INVALID')}
    if(replaceBody.run(body,ownerId,id,job.expiresAt).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
@@ -204,7 +207,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures
   const row=readDraftRow(id,checkedClock());
   if(!row)return null;
   const {job,stored}=row,raw=JSON.parse(stored.body);
-  if(isReferenceDraftSnapshot(raw)){throw fail('REFERENCE_DRAFT_REQUIRES_REFERENCE_READER')}
+  if(isNativeReferenceDraft(raw)){throw fail('REFERENCE_DRAFT_REQUIRES_REFERENCE_READER')}
   const restored=restoreGenerationDraftSnapshot(raw);
   if(restored.snapshot.trip.id!==job.draftTripId||restored.snapshot.trip.revision!==job.draftRevision){throw fail('GENERATION_LEDGER_CONFLICT')}
   return {job,...restored,snapshotFingerprint:fingerprint(stored.body)};
@@ -213,7 +216,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures
   requireId(id);
   const row=readDraftRow(id,checkedClock());
   if(!row)return null;
-  const {job,stored}=row,snapshot=restoreReferenceDraftSnapshot(JSON.parse(stored.body));
+  const {job,stored}=row,snapshot=restoreNativeReferenceDraft(JSON.parse(stored.body));
   if(snapshot.trip.id!==job.draftTripId||snapshot.trip.revision!==job.draftRevision){throw fail('GENERATION_LEDGER_CONFLICT')}
   return {job,snapshot,snapshotFingerprint:fingerprint(stored.body)};
  }
@@ -321,6 +324,10 @@ export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures
   claimGenerationFocusedGap:claimFocusedGap,
   checkpointGenerationFocusedResult:checkpointFocused,
   completeGenerationJob:(id,options)=>complete(id,options),
-  ...(referenceFixtures===true?{completeReferenceGenerationFixture:(id,options)=>complete(id,options,true),readReferenceGenerationFixture:readReferenceFixture,completeReferenceQuestionFixture:(id,{question,expiresAt})=>completeReferenceNonfinal(id,JSON.stringify(referenceQuestionBody(question)),expiresAt),completeReferencePartialFixture:(id,{partial,expiresAt})=>completeReferenceNonfinal(id,JSON.stringify(referencePartialBody(partial)),expiresAt),completeReferenceReviewFixture:(id,{review,expiresAt})=>completeReferenceNonfinal(id,JSON.stringify(referenceReviewBody(review)),expiresAt),readReferenceQuestionFixture:readReferenceNonfinal}:{})
+  ...(referenceFixtures===true?{completeObservedReferenceFixture:(id,{tripId,revision,reportText,evidenceText}={})=>{
+   requireId(id);const job=rowFor.get(ownerId,id);
+   if(!job||job.status!=='started'){throw fail('GENERATION_LEDGER_CONFLICT')}
+   return complete(id,{tripId,revision,expiresAt:job.created_at+GENERATION_LIMITS.ttlMinutes*60000},true,{reportText,evidenceText});
+  },completeReferenceGenerationFixture:(id,options)=>complete(id,options,true),readReferenceGenerationFixture:readReferenceFixture,completeReferenceQuestionFixture:(id,{question,expiresAt})=>completeReferenceNonfinal(id,JSON.stringify(referenceQuestionBody(question)),expiresAt),completeReferencePartialFixture:(id,{partial,expiresAt})=>completeReferenceNonfinal(id,JSON.stringify(referencePartialBody(partial)),expiresAt),completeReferenceReviewFixture:(id,{review,expiresAt})=>completeReferenceNonfinal(id,JSON.stringify(referenceReviewBody(review)),expiresAt),readReferenceQuestionFixture:readReferenceNonfinal}:{})
  });
 }
