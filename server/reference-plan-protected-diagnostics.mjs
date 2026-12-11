@@ -6,24 +6,30 @@ function sameProtected(day,visit,expected){
  return day.date===expected.date&&day.zone===expected.zone&&visit.title===expected.title&&
   visit.place.name===expected.place&&visit.start===expected.start&&visit.durationMinutes===expected.durationMinutes;
 }
-export function inspectReferenceProtected(plan,ownedAppointments){
+function indexAppointments(ownedAppointments){
  if(!Array.isArray(ownedAppointments)){throw fail()}
  const expected=new Map();
  for(const appointment of ownedAppointments){
-  if(typeof appointment?.id!=='string'||!appointment.id||expected.has(appointment.id)){throw fail()}
+  if(appointment==null||typeof appointment.id!=='string'||!appointment.id||expected.has(appointment.id)){throw fail()}
   expected.set(appointment.id,appointment);
  }
- const seen=new Set(),issues=[];
- for(const day of plan.days){
-  for(const visit of day.visits){
-   if(visit.kind!=='protected'&&visit.protectedActivityId===null){continue}
-   const id=visit.protectedActivityId,original=expected.get(id);
-   if(visit.kind!=='protected'||!original||seen.has(id)||!sameProtected(day,visit,original)){
-    issues.push({code:'PROTECTED_CONFLICT',dayId:day.id,subjectId:visit.id});
-   }
-   if(original){seen.add(id)}
+ return expected;
+}
+function inspectProtectedDay(day,expected,seen){
+ const issues=[];
+ for(const visit of day.visits){
+  if(visit.kind!=='protected'&&visit.protectedActivityId===null){continue}
+  const id=visit.protectedActivityId,original=expected.get(id);
+  if(visit.kind!=='protected'||!original||seen.has(id)||!sameProtected(day,visit,original)){
+   issues.push({code:'PROTECTED_CONFLICT',dayId:day.id,subjectId:visit.id});
   }
+  if(original){seen.add(id)}
  }
+ return issues;
+}
+export function inspectReferenceProtected(plan,ownedAppointments){
+ const expected=indexAppointments(ownedAppointments),seen=new Set();
+ const issues=plan.days.flatMap(day=>inspectProtectedDay(day,expected,seen));
  for(const id of expected.keys()){
   if(!seen.has(id)){issues.push({code:'PROTECTED_MISSING',dayId:null,subjectId:id})}
  }
