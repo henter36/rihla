@@ -1,4 +1,5 @@
 import {initializeGenerationJobMetadata,generationJobAccess} from './generation-job-store.mjs';
+import {isReferenceDraftSnapshot} from './reference-draft-snapshot.mjs';
 import {generationQueueAccess} from './generation-queue-store.mjs';
 import {initializeBookingMessages,bookingMessagesAccess} from './booking-message-store.mjs';
 import {initializeBookingReplyReviews,bookingReplyReviewsAccess} from './booking-reply-review-store.mjs';
@@ -158,6 +159,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
    try{
     const body=db.prepare('SELECT body FROM owned_generation_drafts WHERE owner_id=? AND id=?').get(ownerId,requestId);
     if(body&&createHash('sha256').update(body.body).digest('hex')!==expectedFingerprint){db.exec('ROLLBACK');return false}
+    if(body&&isReferenceDraftSnapshot(JSON.parse(body.body))){db.exec('ROLLBACK');return false}
     if(db.prepare("UPDATE owned_attempts SET status='saved',result_trip_id=?,result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready' AND (input_fingerprint IS NULL OR (result_trip_id=? AND result_revision=? AND result_expires_at>? AND EXISTS(SELECT 1 FROM owned_generation_drafts d WHERE d.owner_id=owned_attempts.owner_id AND d.id=owned_attempts.id)))").run(t.id,ownerId,requestId,t.id,rev,clock()).changes!==1){db.exec('ROLLBACK');return false}
     insert(record);
     refreshBookingAssociations(db,ownerId);
