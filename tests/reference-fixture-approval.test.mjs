@@ -35,7 +35,7 @@ function setup(t){
  const access=ownerId=>referenceFixtureApprovalAccess(db,{ownerId,clock,referenceFixtures:true});
  const options={approval:{saveMode:'planning',baseRevision:1,acceptTentativeActivities:true},
   expectedFingerprint:ready.snapshotFingerprint,ownedAppointments};
- return {db,path,access,generation,options,expire:()=>{at=expiresAt}};
+ return {db,path,base,access,generation,options,expire:()=>{at=expiresAt}};
 }
 test('atomic fixture approval persists exact native trip, consumes draft and survives reopen',t=>{
  const {access,generation,options,path,db}=setup(t),a=access('owner_A'),b=access('owner_B');
@@ -97,4 +97,29 @@ test('shared reader detects mismatched stored revisions rather than returning st
  a.approve(id,options);
  db.prepare('UPDATE owned_trips SET revision=3 WHERE id=?').run(tripId);
  assert.throws(()=>ownedTripRecordReader(db,'owner_A').read(tripId),{code:'TRIP_RECORD_MISMATCH'});
+});
+
+test('legacy trip list and edits survive native record; complete internal snapshot retains both',t=>{
+ const {base,db,access,options,path}=setup(t),a=access('owner_A');
+ const legacy={id:'legacy-trip',revision:1,days:[{id:'legacy-day',date:'2027-01-03',zone:'Europe/Madrid',startPlace:'Base',endPlace:'Base',start:540,end:1080,mode:'walk',activities:[]}],routes:[]};
+ base.create(legacy);
+ a.approve(id,options);
+ assert.deepEqual(base.list().map(t=>t.id),[legacy.id]);
+ assert.equal(base.listStoredTripRecords().length,2);
+ assert.deepEqual(base.readStoredTripRecord(tripId).trip.referencePlan,referencePlan);
+ assert.throws(()=>base.get(tripId),{code:'REFERENCE_TRIP_REQUIRES_NATIVE_READER'});
+ assert.equal(base.save({...legacy,revision:2},1),true);
+ const exported=base.exportTravelSnapshot();
+ assert.deepEqual(exported.trips.find(r=>r.trip.id===tripId).trip.referencePlan,referencePlan);
+ assert.equal(exported.trips.find(r=>r.trip.id===legacy.id).trip.revision,2);
+ // Never deliver a partial account export under its old closed schema.
+ assert.throws(()=>base.generatePrivacyExport({kind:'export',confirm:true}),{code:'REFERENCE_PRIVACY_EXPORT_CONTRACT_REQUIRED'});
+ assert.deepEqual(base.listPrivacyRequests(),[]);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_privacy_exports').get().n,0);
+ const other=openOwnedStore(path,{ownerId:'owner_B',clock:()=>now});
+ try{
+  assert.deepEqual(other.listStoredTripRecords(),[]);
+  assert.equal(other.readStoredTripRecord(tripId),null);
+  assert.deepEqual(other.exportTravelSnapshot().trips,[]);
+ }finally{other.close()}
 });
