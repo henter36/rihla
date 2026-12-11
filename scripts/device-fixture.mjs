@@ -6,7 +6,10 @@ try{
  const referenceModel=argv[0]==='--reference-model'||referenceReport;
  if(referenceReport&&argv.length<3)throw new Error('Usage: --reference-report REPORT.json EVIDENCE.json [--lan-tls PRIVATE_IP CERT.pem KEY.pem]');
  const referenceReplay=referenceReport?{reportText:readFileSync(argv[1],'utf8'),evidenceText:readFileSync(argv[2],'utf8')}:undefined;
- const rest=referenceReport?argv.slice(3):argv.slice(modelFirst||referenceModel?1:0),bookingChanges=rest[0]==='--booking-changes';
+ let offset=0;
+ if(modelFirst||referenceModel)offset=1;
+ if(referenceReport)offset=3;
+ const rest=argv.slice(offset),bookingChanges=rest[0]==='--booking-changes';
  const [flag,...args]=bookingChanges?rest.slice(1):rest;
  let generationStrategy='legacy';
  if(modelFirst)generationStrategy='model_first';
