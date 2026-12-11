@@ -1,3 +1,4 @@
+import {isNativeReferenceTrip} from './owned-trip-record-reader.mjs';
 // Owner-scoped encrypted correspondence. No HTML rendering, network calls
 // or raw message logging. Metadata and opaque dedup keys are not secrets.
 // Retention is provisionally calculated at end of final UTC calendar date.
@@ -73,7 +74,9 @@ export function bookingMessagesAccess(db,ownerId,{clock=Date.now,crypto}={}){
     const status=JSON.parse(current.body).status;
     if(input.direction==='sent'?status!=='dispatching':!['awaiting_reply','delivery_unknown','confirmed','declined','needs_action'].includes(status)){throw fail('BOOKING_MESSAGE_REQUEST_NOT_READY')}
     const trip=db.prepare('SELECT body FROM owned_trips WHERE owner_id=? AND id=?').get(ownerId,current.trip_id);
-    const expiresAt=retention(JSON.parse(trip.body).trip,at),id=randomUUID();
+    const record=JSON.parse(trip.body);
+    if(isNativeReferenceTrip(record)){throw fail('REFERENCE_TRIP_REQUIRES_NATIVE_READER')}
+    const expiresAt=retention(record.trip,at),id=randomUUID();
     const row={owner_id:ownerId,id,request_id:input.requestId,direction:input.direction,created_at:at,expires_at:expiresAt};
     const n=db.prepare('SELECT COUNT(*) AS n FROM owned_booking_messages WHERE owner_id=? AND expires_at>?').get(ownerId,at).n;
     if(n>=1000){throw fail('BOOKING_MESSAGE_CAPACITY')}
