@@ -10,13 +10,15 @@ const SETTLED = new Set(['supported']);
 const isSettled = fact => !!fact && (fact.basis === 'traveler' || SETTLED.has(fact.verification));
 const conflicting = fact => fact?.verification === 'conflicting';
 
+// «conflicting» covers sources that disagree and sources that disagree with the model (#534),
+// so the warning says what to do, not who disagrees.
 // Most important first: whether it happens, where it is, when it opens. Duration last: an
 // estimated duration does not stop a visit, it only says so («مدة تقديرية», #527).
 const CHECKS = [
-  {fact: v => v.dateEvidence, when: v => v.kind === 'event', open: 'يحتاج تأكيد موعد الفعالية', clash: 'موعد الفعالية متعارض في المصادر'},
+  {fact: v => v.dateEvidence, when: v => v.kind === 'event', open: 'يحتاج تأكيد موعد الفعالية', clash: 'موعد الفعالية غير مؤكد، تحقّق قبل الذهاب'},
   // Which place and where it is read as one thing to the traveler.
-  {facts: v => [v.place?.identity, v.place?.location], open: 'الموقع يحتاج تأكيدًا', clash: 'الموقع متعارض في المصادر'},
-  {fact: v => v.hours, open: 'ساعات العمل تحتاج تحققًا', clash: 'ساعات العمل متعارضة في المصادر'},
+  {facts: v => [v.place?.identity, v.place?.location], open: 'الموقع يحتاج تأكيدًا', clash: 'الموقع غير مؤكد، تحقّق قبل الذهاب'},
+  {fact: v => v.hours, open: 'ساعات العمل تحتاج تحققًا', clash: 'ساعات العمل غير مؤكدة، تحقّق قبل الذهاب'},
 ];
 
 function statusLine(visit) {
