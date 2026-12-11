@@ -13,10 +13,10 @@ function encode(points, precision) {
       const delta = value - previous[index];
       let number = delta < 0 ? -2 * delta - 1 : 2 * delta;
       while (number >= 32) {
-        encoded += String.fromCharCode(95 + number % 32);
+        encoded += String.fromCodePoint(95 + number % 32);
         number = Math.floor(number / 32);
       }
-      encoded += String.fromCharCode(63 + number);
+      encoded += String.fromCodePoint(63 + number);
     }
     previous = current;
   }

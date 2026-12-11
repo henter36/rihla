@@ -8,7 +8,7 @@ function readDelta(encoded, cursor) {
   let value = 0;
   let multiplier = 1;
   for (let count = 0; count < 6 && cursor.offset < encoded.length; count++) {
-    const chunk = encoded.charCodeAt(cursor.offset++) - 63;
+    const chunk = encoded.codePointAt(cursor.offset++) - 63;
     if (chunk < 0 || chunk > 63) break;
     value += (chunk % 32) * multiplier;
     if (chunk < 32) return value % 2 ? -(value + 1) / 2 : value / 2;
