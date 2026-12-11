@@ -129,10 +129,23 @@ test('changed protected context or expiry cannot approve a reference draft',asyn
  assert.throws(()=>a.approve(id,draft.draftTripId,approval),{code:'REFERENCE_APPROVAL_STALE'});
  assert.equal(f.calls(),1);
 });
-test('question result does not trigger another request when its original attempt is replayed',async t=>{
+test('completed question survives reopen and expires without another model call',async t=>{
  const question={schemaVersion:1,result:'needs_input',days:[],question:{question:'متى السفر؟',reason:'essential_date_missing'}};
  const f=journeyFixture(t,question),a=f.access(f.db);
- assert.equal((await a.start(request)).status,'needs_input');
- assert.deepEqual(await a.start(request),{status:'unknown_outcome',requestId:id});
- assert.equal(f.calls(),1);
+ const expected={status:'needs_input',...question.question};
+ assert.deepEqual(await a.start(request),expected);
+ const reopened=new DatabaseSync(f.path);
+ try{
+  const b=f.access(reopened),other=f.access(reopened,'owner_B');
+  assert.deepEqual(b.recover(id),expected);
+  assert.deepEqual(await b.start(request),expected);
+  assert.equal(other.recover(id),null);
+  assert.equal(f.calls(),1);
+  f.advance(1800000);
+  assert.deepEqual(b.recover(id),{status:'unknown_outcome',requestId:id});
+  assert.deepEqual(await b.start(request),{status:'unknown_outcome',requestId:id});
+  assert.equal(f.calls(),1);
+  assert.equal(reopened.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
+ }finally{reopened.close()}
+
 });
