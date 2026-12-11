@@ -318,3 +318,87 @@ test('reference fixture HTTP review result remains blocked and cannot be approve
  assert.equal((await api(jobs+'/'+id)).body.status,'unknown_outcome');
  assert.equal(f.calls(),1);
 });
+
+test('structured form reaches the reference model intact and reuses the same protected context on save',async t=>{
+ const f=journeyFixture(t);
+ const form={requestId:id,destination:'Fixture',startDate:day.date,endDate:day.date,consent:true,
+  travelers:{adults:2,children:0},destinationCity:'Fixture',destinationCountry:'Fixture country',
+  planning:{basePlace:place.name,zone:day.zone,start:540,end:720,mode:'transit'},
+  activityPreferences:{interests:['culture'],maxDailyActivities:3},
+  fixedAppointments:[{date:day.date,title:visit.title,place:place.name,start:600,duration:60}]};
+ const expectedAppointments=[{...ownedAppointments[0],id:'user-fixed-1'}];
+ const response=structuredClone(rawPlan);
+ response.days[0].visits[0].protectedActivityId='user-fixed-1';
+ response.days[0].endPlace=structuredClone(place);
+ let calls=0,context=expectedAppointments;
+ const access=database=>referenceFixtureJourneyAccess(database,{...f.config,ownerId:'owner_A',
+  readOwnedAppointments:()=>context,fetcher:async(_url,options)=>{
+   calls++;
+   const input=JSON.parse(JSON.parse(options.body).input);
+   assert.equal(input.destination,form.destination);
+   assert.deepEqual(input.travelers,form.travelers);
+   assert.deepEqual(input.days,[{date:day.date,zone:day.zone,start:540,end:720,
+    startPlace:place.name,endPlace:place.name,mode:'transit'}]);
+   assert.deepEqual(input.activityPreferences.interests,['culture']);
+   assert.deepEqual(input.ownedAppointments,expectedAppointments);
+   assert.equal(Object.hasOwn(input,'requestId'),false);
+   return {ok:true,json:async()=>({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(response)}]}]})};
+  }});
+ const journey=access(f.db);
+ await assert.rejects(journey.startForm({...form,fixedAppointments:[]}),{code:'REFERENCE_PROTECTED_CONTEXT_REQUIRED'});
+ assert.equal(calls,0);
+ const draft=await journey.startForm(form);
+ assert.equal(draft.status,'draft_ready');
+ assert.equal(draft.referencePlan.days[0].end,720);
+ assert.equal(draft.referencePlan.days[0].endPlace.name,place.name);
+ assert.equal(draft.referencePlan.days[0].visits[0].protectedActivityId,'user-fixed-1');
+ const reopened=new DatabaseSync(f.path);
+ try{
+  const recovered=access(reopened);
+  assert.deepEqual(await recovered.startForm(form),draft);
+  await assert.rejects(recovered.startForm({...form,travelers:{adults:3,children:0}}),{code:'GENERATION_REQUEST_ID_REUSED'});
+  context=[{...expectedAppointments[0],start:601}];
+  assert.throws(()=>recovered.approve(id,draft.draftTripId,approval),{code:'REFERENCE_PROTECTED_CONFLICT'});
+  context=expectedAppointments;
+  const saved=recovered.approve(id,draft.draftTripId,approval);
+  assert.equal(saved.bookingExecuted,false);
+  assert.deepEqual(recovered.get(saved.tripId).referencePlan,draft.referencePlan);
+  assert.equal(calls,1);
+ }finally{reopened.close()}
+});
+
+test('reference form review preserves a plan exceeding explicit time bounds without auto-correction',async t=>{
+ const f=fixture(t),response=await responseFor(rawPlan);
+ const result=completeReferenceFixtureFromResponse({...f,response,expectedDates:{
+  startDate:day.date,endDate:day.date,days:[{date:day.date,zone:day.zone,start:540,end:690}]
+ }});
+ assert.equal(result.status,'fixture_review_needed');
+ assert.deepEqual(result.diagnostics,[{code:'REFERENCE_REQUEST_WINDOW_CONFLICT',dayId:'d1'}]);
+ assert.equal(result.plan.days[0].end,720);
+ assert.equal(result.plan.days[0].visits[0].start,600);
+ f.store.completeReferenceReviewFixture(id,{review:{plan:result.plan,diagnostics:result.diagnostics},expiresAt:f.expiresAt});
+ const recovered=f.store.readReferenceQuestionFixture(id);
+ assert.equal(recovered.status,'review_needed');
+ assert.equal(referenceBlockedEnvelope(id,recovered).outcome.diagnostics[0].code,'REFERENCE_REQUEST_WINDOW_CONFLICT');
+ assert.equal(f.store.readReferenceGenerationFixture(id),null);
+});
+test('reference form review checks the requested timezone before comparing local minutes',async t=>{
+ const f=fixture(t),response=await responseFor(rawPlan);
+ const result=completeReferenceFixtureFromResponse({...f,response,expectedDates:{
+  startDate:day.date,endDate:day.date,days:[{date:day.date,zone:'Asia/Riyadh',start:540,end:720}]
+ }});
+ assert.equal(result.status,'fixture_review_needed');
+ assert.deepEqual(result.diagnostics,[{code:'REFERENCE_REQUEST_ZONE_REVIEW',dayId:'d1'}]);
+ assert.equal(result.plan.days[0].zone,day.zone);
+});
+test('model may propose a shorter day within the requested hours and keep its own mixed transit choices',async t=>{
+ const f=fixture(t),response=await responseFor(rawPlan);
+ const result=completeReferenceFixtureFromResponse({...f,response,expectedDates:{
+  startDate:day.date,endDate:day.date,days:[{date:day.date,zone:day.zone,start:480,end:780,
+   startPlace:'Different spelling',endPlace:'Different spelling',mode:'transit'}]
+ }});
+ assert.equal(result.status,'fixture_draft_stored');
+ assert.equal(result.plan.days[0].start,540);
+ assert.equal(result.plan.days[0].end,720);
+ assert.deepEqual(result.plan.days[0].legs.map(leg=>leg.mode),['rail','walk']);
+});
