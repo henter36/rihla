@@ -1,0 +1,121 @@
+// The model-authored program (#529 / #485 T1, contract ReferencePlanProposed) as the traveler
+// reads it. The model's order and times are shown as they are; nothing is rescheduled here.
+//
+// One rule carries the whole display: what the traveler is told about a fact comes from its
+// basis and verification only (never from the model's free note), and at most one line under
+// a visit says what still needs checking. Evidence details stay in the admin panel.
+const f = require('./format.cjs');
+
+const SETTLED = new Set(['supported']);
+const isSettled = fact => !!fact && (fact.basis === 'traveler' || SETTLED.has(fact.verification));
+const conflicting = fact => fact?.verification === 'conflicting';
+
+// Most important first: whether it happens, where it is, when it opens. Duration last: an
+// estimated duration does not stop a visit, it only says so («مدة تقديرية», #527).
+const CHECKS = [
+  {fact: v => v.dateEvidence, when: v => v.kind === 'event', open: 'يحتاج تأكيد موعد الفعالية', clash: 'موعد الفعالية متعارض في المصادر'},
+  // Which place and where it is read as one thing to the traveler.
+  {facts: v => [v.place?.identity, v.place?.location], open: 'الموقع يحتاج تأكيدًا', clash: 'الموقع متعارض في المصادر'},
+  {fact: v => v.hours, open: 'ساعات العمل تحتاج تحققًا', clash: 'ساعات العمل متعارضة في المصادر'},
+];
+
+function statusLine(visit) {
+  // The traveler's own fixed appointment is theirs; Rihla does not question it.
+  if (visit.kind === 'protected') return null;
+  for (const check of CHECKS) {
+    if (check.when && !check.when(visit)) continue;
+    const facts = check.facts ? check.facts(visit) : [check.fact(visit)];
+    if (facts.some(conflicting)) return {tone: 'warn', text: check.clash};
+    if (!facts.every(isSettled)) return {tone: 'info', text: check.open};
+  }
+  if (visit.duration?.basis === 'model_estimate') return {tone: 'muted', text: 'مدة تقديرية'};
+  return null;
+}
+
+const hostOf = url => { try { return new URL(url).host; } catch { return null; } };
+
+// The official source, when one supports a fact of this visit and was actually read.
+function sourceLink(visit, sources) {
+  const byId = new Map((sources ?? []).map(s => [s.id, s]));
+  const facts = [visit.hours, visit.dateEvidence, visit.place?.identity, visit.place?.location];
+  for (const fact of facts) {
+    if (!fact || fact.verification !== 'supported') continue;
+    for (const id of fact.sourceIds ?? []) {
+      const s = byId.get(id);
+      if (s?.retrievedAt && /^https:\/\//.test(s.url)) return {url: s.url, label: s.title || hostOf(s.url) || 'المصدر'};
+    }
+  }
+  return null;
+}
+
+// A price is shown only when a read source supports it, with the time it was read.
+function priceText(visit) {
+  const p = visit.price;
+  if (!p || visit.priceEvidence?.verification !== 'supported') return null;
+  return `${p.amount} ${p.currency}`;
+}
+
+const MODE = {walk: 'مشيًا', car: 'بالسيارة', transit: 'نقل عام', taxi: 'سيارة أجرة', rail: 'قطار', flight: 'طيران', ferry: 'عبّارة', other: 'تنقل'};
+
+function legView(leg) {
+  const estimated = leg.duration?.basis !== 'traveler' && leg.duration?.verification !== 'supported';
+  const length = leg.durationMinutes === 0 ? 'في المكان نفسه' : f.minutes(leg.durationMinutes);
+  return {id: leg.id, from: leg.fromId, to: leg.toId, text: `${MODE[leg.mode] ?? MODE.other} · ${length}`, estimated, note: estimated && leg.durationMinutes > 0 ? 'مدة تنقل تقديرية' : null};
+}
+
+function visitView(visit, sources) {
+  return {
+    id: visit.id,
+    title: visit.title,
+    place: visit.place?.name ?? '',
+    address: visit.place?.address ?? null,
+    time: `${f.clock(visit.start)}–${f.clock(visit.start + visit.durationMinutes)}`,
+    fixed: visit.kind === 'protected',
+    conditional: visit.readiness === 'conditional' && visit.kind !== 'protected',
+    status: statusLine(visit),
+    source: sourceLink(visit, sources),
+    price: priceText(visit),
+  };
+}
+
+// Events whose date is not established: outside the schedule, under «خيارات مبدئية».
+// «أضفها» asks the model to verify and returns a change to review; it never adds directly.
+function optionView(option) {
+  return {id: option.id, title: option.title, place: option.place?.name ?? '', reason: option.reason, line: 'يحتاج تأكيد موعد الفعالية', at: option.proposedStart == null ? null : f.clock(option.proposedStart)};
+}
+
+// Issues that need the traveler go to «يحتاج إجراء منك»; the rest are shown where they apply.
+function issueViews(issues) {
+  const all = (issues ?? []).map(i => ({dayId: i.dayId, activityId: i.activityId, code: i.code, text: i.note, needsTraveler: !!i.requiresTravelerInput}));
+  return {forTraveler: all.filter(i => i.needsTraveler), inline: all.filter(i => !i.needsTraveler)};
+}
+
+function planView(plan) {
+  if (!plan || plan.strategy !== 'reference_model') return null;
+  const days = plan.days.map(d => {
+    // Interleave the model's legs between its visits, in the model's order, by id.
+    const legsFrom = new Map(d.legs.map(l => [l.fromId, legView(l)]));
+    const items = [];
+    const startLeg = legsFrom.get(`${d.id}:start`);
+    if (startLeg) items.push({type: 'leg', ...startLeg});
+    for (const v of d.visits) {
+      items.push({type: 'visit', ...visitView(v, plan.sources)});
+      const leg = legsFrom.get(v.id);
+      if (leg) items.push({type: 'leg', ...leg});
+    }
+    return {
+      id: d.id, date: d.date, city: d.city,
+      hours: `${f.clock(d.start)}–${f.clock(d.end)}`,
+      start: d.startPlace?.name ?? '', end: d.endPlace?.name ?? '',
+      items,
+      options: d.preliminaryOptions.map(optionView),
+      freeTime: d.freeTimeNote,
+    };
+  });
+  const issues = issueViews(plan.issues);
+  // Saving is always offered; «conditional» only says that some facts still need checking.
+  const summary = plan.readiness === 'conditional' ? 'بعض التفاصيل تحتاج تحققًا، وتبقى الرحلة قابلة للحفظ والتعديل.' : null;
+  return {days, issues, summary};
+}
+
+module.exports = {planView, statusLine, sourceLink, legView, priceText, isSettled};
