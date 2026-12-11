@@ -315,7 +315,7 @@ try{
   await type('إلى أين؟','مدريد التجريبية');
   await type('أين ستقيم؟','fixture-base');
   await press('radio','1');
-  await press('checkbox','فن');
+  await press('button','تفاصيل إضافية (اختياري)',false);await sleep(200);await press('checkbox','فن');
   await press('checkbox','أوافق',false);
   await press('button','اقترح البرنامج');
   await until(()=>exists('button',rv.SAVE.cta),'model plan shown',90000);
@@ -362,7 +362,7 @@ try{
  await type('إلى أين؟','مدريد');
  await type('أين ستقيم؟','فندق اصطناعي');
  await press('radio','3');
- await press('checkbox','فن');
+ await press('button','تفاصيل إضافية (اختياري)',false);await sleep(200);await press('checkbox','فن');
  await press('checkbox','أوافق',false);
  await press('button','اقترح البرنامج');
  if(referenceStub)await referenceChecks();
