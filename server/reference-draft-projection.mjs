@@ -36,9 +36,9 @@ function dayDraft(day,issues){
    note:'تحتاج الانتقالات المرتبطة بالفعالية إلى مراجعة النموذج',requiresTravelerInput:false});
  }
  return {...day,startPlace:place(day.startPlace),endPlace:place(day.endPlace),
-  visits:day.visits.filter(v=>!excluded.has(v.id)).map(visit),
+  visits:day.visits.filter(v=>!excluded.has(v.id)).map(v=>visit(v)),
   legs:retainedLegs.map(l=>({...l,duration:fact(l.duration)})),
-  preliminaryOptions:[...day.preliminaryOptions.map(option),...uncertain.map(v=>preliminaryEvent(day,v))]};
+  preliminaryOptions:[...day.preliminaryOptions.map(o=>option(o)),...uncertain.map(v=>preliminaryEvent(day,v))]};
 }
 export function projectUnverifiedReferenceDraft(result){
  if(result.result==='needs_input'){
