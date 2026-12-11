@@ -4754,6 +4754,66 @@
         }
       ],
       "gap": "يلزم ضبطها من تجربة فعلية ومصادر الناقل عند توفرها؛ لم تُعتمد قيم نهائية."
+    },
+    {
+      "id": "research.reference-plan-reasoning",
+      "area": "البحث والذكاء الاصطناعي",
+      "category": "resource-limit",
+      "rule": "مهمة إعداد الرحلة المرجعية تستخدم مستوى التفكير العالي صراحة، ونموذجًا مضبوطًا للمهمة بمعزل عن الاكتشاف. في الاختبار فقط يُقبل النموذج الافتراضي عند غياب الإعداد الخاص. لا يغير ذلك الاكتشاف القديم ولا يفعّل الاتصال الحي.",
+      "value": "high",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-11",
+        "ref": "#485 (7613781209 / 7613829936)"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-plan-budget.mjs",
+          "contains": "reasoning:{effort:'high'}"
+        },
+        {
+          "file": "server/providers.mjs",
+          "contains": "env.RIHLA_PLAN_MODEL??env.OPENAI_MODEL"
+        }
+      ]
+    },
+    {
+      "id": "research.reference-plan-budget",
+      "area": "البحث والذكاء الاصطناعي",
+      "category": "resource-limit",
+      "rule": "سقوف تشغيل مهمة إعداد الرحلة المرجعية تتدرج مع الأيام دون إلزام المسافر بتحديد المدة قبل فهم طلبه. القيم للاختبار المحقون فقط، ليست موافقة على الإنفاق ولا إثباتًا لدعم المزود. تُسجل التكلفة عند التشغيل المصرح به ولا تعاد المحاولة تلقائيًا.",
+      "value": "8 أدوات لكل يوم (16–112)، 32,000 + 8,000 رمز لكل يوم حتى 120,000؛ مدة مجهولة: 7 أيام للميزانية فقط",
+      "decision": {
+        "by": "provisional",
+        "ref": "#485 / #529",
+        "why": "قيم هندسية أولية تترجم توجيه رفع الجودة؛ تُقاس على الحالات المرجعية ويُتحقق من توافق النموذج والمزود قبل التشغيل الحي."
+      },
+      "evidence": [
+        {
+          "file": "server/reference-plan-budget.mjs",
+          "contains": "const DEFAULT_DAYS=7;"
+        },
+        {
+          "file": "server/reference-plan-budget.mjs",
+          "contains": "const MAX_TOOLS=112;"
+        },
+        {
+          "file": "server/reference-plan-budget.mjs",
+          "contains": "const MAX_OUTPUT=120000;"
+        },
+        {
+          "file": "server/reference-plan-budget.mjs",
+          "contains": "Math.min(MAX_TOOLS,Math.max(16,8*days))"
+        },
+        {
+          "file": "server/reference-plan-budget.mjs",
+          "contains": "Math.min(MAX_OUTPUT,32000+8000*days)"
+        },
+        {
+          "file": "server/providers.mjs",
+          "contains": "...referencePlanBudget(tripDays)"
+        }
+      ]
     }
   ]
 }

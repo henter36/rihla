@@ -3953,6 +3953,119 @@ paths:
           description: "قراءة فقط"
         "503":
           description: "المعالج غير متاح"
+  "/admin/ai-tasks":
+    get:
+      tags:
+        - "admin"
+      summary: "إعدادات نماذج الذكاء الاصطناعي لكل مهمة"
+      operationId: "listAdminAiTasks"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/admin-ai-tasks.json"
+      x-notes: "#529 استكمال المالك البند 3، وقرار المالك 11 ديسمبر: رؤية الإعدادات وتعديلها من لوحة الإدارة (النموذج، مستوى التفكير، عمليات البحث، الرموز، التوجيه). الإعداد يسري على التشغيلات الجديدة فقط؛ كل تشغيل يسجل رقم المراجعة وبصمتها. لا تُعرض مفاتيح المزودين أبدًا. القراءة لدور ai_settings_read أو ai_settings_admin."
+      security:
+        - staffSession: []
+      responses:
+        "200":
+          description: "المهام وإعداداتها الحالية وكتالوج النماذج المتاحة"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/AdminAiTasksProposed"
+        "401":
+          description: "جلسة مطلوبة"
+        "403":
+          description: "دور ai_settings_read أو ai_settings_admin مطلوب"
+  "/admin/ai-tasks/{task}":
+    put:
+      tags:
+        - "admin"
+      summary: "تعديل إعداد مهمة ذكاء اصطناعي بمراجعة جديدة"
+      operationId: "updateAdminAiTask"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/admin-ai-tasks.json"
+      x-notes: "ينشئ مراجعة جديدة بسبب إلزامي، ولا يعدل المراجعات السابقة. expectedRevision يمنع الكتابة فوق تعديل متزامن (409). يتحقق الخادم من أن النموذج في الكتالوج المهيأ، وأن مستوى التفكير مدعوم له، وأن الأرقام ضمن سقوف الكود الصلبة (422). التوجيه القابل للتعديل جزء إرشادي فقط؛ الضوابط الأمنية والمالية والتنفيذية تُفرض برمجيًا ولا تمر عبر النص. سجل تدقيق إلحاقي. دور ai_settings_admin فقط."
+      security:
+        - staffSession: []
+      parameters:
+        - name: "task"
+          in: "path"
+          required: true
+          schema:
+            enum:
+              - "plan_trip"
+              - "revise_trip"
+              - "booking_mail"
+              - "booking_reply"
+              - "discovery_legacy"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/AdminAiTaskUpdateProposed"
+      responses:
+        "200":
+          description: "المراجعة الجديدة سارية للتشغيلات الجديدة"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/AdminAiTaskProposed"
+        "400":
+          description: "جسم غير صالح"
+        "401":
+          description: "جلسة مطلوبة"
+        "403":
+          description: "دور ai_settings_admin مطلوب"
+        "404":
+          description: "مهمة غير معروفة"
+        "409":
+          description: "تغيرت المراجعة منذ القراءة"
+        "422":
+          description: "نموذج غير مهيأ أو مستوى تفكير غير مدعوم أو رقم خارج السقف الصلب"
+  "/admin/ai-tasks/{task}/history":
+    get:
+      tags:
+        - "admin"
+      summary: "سجل مراجعات إعداد المهمة ونتائج تشغيلاتها"
+      operationId: "readAdminAiTaskHistory"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/admin-ai-tasks.json"
+      x-notes: "لكل مراجعة: من عدّلها ومتى ولماذا وما الذي تغير، ونتائج التشغيلات التي جرت بها (العدد، النجاح، متوسط الزمن والتكلفة الفعلية من الدفتر، ومتوسط درجة التقييم المستقل إن وُجدت). هذا ما يجعل مقارنة الإعدادات قياسًا لا انطباعًا (#529 البند 9). العودة إلى مراجعة سابقة تتم بتعديل جديد بقيمها، لا بحذف."
+      security:
+        - staffSession: []
+      parameters:
+        - name: "task"
+          in: "path"
+          required: true
+          schema:
+            enum:
+              - "plan_trip"
+              - "revise_trip"
+              - "booking_mail"
+              - "booking_reply"
+              - "discovery_legacy"
+        - name: "limit"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: "المراجعات من الأحدث"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/AdminAiTaskHistoryProposed"
+        "401":
+          description: "جلسة مطلوبة"
+        "403":
+          description: "دور ai_settings_read أو ai_settings_admin مطلوب"
+        "404":
+          description: "مهمة غير معروفة"
 components:
   securitySchemes:
     devToken:
@@ -4422,5 +4535,11 @@ components:
     ReferenceDayProposed: {"type":"object","additionalProperties":false,"required":["id","date","zone","city","start","end","startPlace","endPlace","visits","legs","preliminaryOptions","freeTimeNote"],"properties":{"id":{"type":"string","minLength":1},"date":{"type":"string","format":"date"},"zone":{"type":"string","minLength":1},"city":{"type":"string","minLength":1},"start":{"type":"integer","minimum":0,"maximum":1440},"end":{"type":"integer","minimum":0,"maximum":1440},"startPlace":{"$ref":"#/components/schemas/ReferencePlaceProposed"},"endPlace":{"$ref":"#/components/schemas/ReferencePlaceProposed"},"visits":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceVisitProposed"}},"legs":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceLegProposed"}},"preliminaryOptions":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceOptionProposed"}},"freeTimeNote":{"type":["string","null"]}},"description":"الترتيب والتوقيت من النموذج؛ لا يعاد تخصيصه آليًا. dayId و start/end anchors ثابتة؛ الرحلة قد تتغير مدينتها ومبيتها.","x-status":"proposed"}
     ReferencePlanProposed: {"type":"object","additionalProperties":false,"required":["version","strategy","days","sources","readiness","issues"],"properties":{"version":{"const":1},"strategy":{"const":"reference_model"},"days":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceDayProposed"}},"sources":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceSourceProposed"}},"readiness":{"type":"string","enum":["planning","conditional"]},"issues":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["dayId","activityId","code","note","requiresTravelerInput"],"properties":{"dayId":{"type":["string","null"]},"activityId":{"type":["string","null"]},"code":{"type":"string","minLength":1},"note":{"type":"string","minLength":1},"requiresTravelerInput":{"type":"boolean"}}}}},"description":"نتيجة العرض المقترحة للمسار المرجعي، لا عقد HTTP مفعّل. تُستوعب في نموذج الرحلة ومخزنه القائمين؛ لا مخزن موازٍ. الحقول الأساسية للمواعيد المحمية من سياق المالك. غير حاسمة لا تمنع خطة مشروطة؛ لا ادعاء حجز/توفر.","x-status":"proposed"}
     ReferencePlanSaveProposed: {"type":"object","additionalProperties":false,"required":["saveMode","baseRevision","acceptTentativeActivities"],"properties":{"saveMode":{"const":"planning"},"baseRevision":{"type":"integer","minimum":1},"acceptTentativeActivities":{"const":true}},"description":"صيغة مقترحة للعملية الحالية /itineraries/{itineraryId}/approve؛ معرّف المسودة في المسار، والملكية وبصمة snapshot يتحقق منهما الخادم. لا reviewId وهمي أو تأكيد مزود. لا تغيير current في هذا الفرع.","x-status":"proposed"}
+    AdminAiModelProposed: {"type":"object","additionalProperties":false,"required":["provider","id","label","reasoningEfforts","maxOutputTokens","tools","pricePerMTok"],"description":"نموذج مهيأ في الخادم ومتاح للحساب. الكتالوج يحدده الخادم، لا اللوحة.","properties":{"provider":{"enum":["openai","anthropic","google","other"]},"id":{"type":"string"},"label":{"type":"string"},"reasoningEfforts":{"type":"array","items":{"enum":["none","low","medium","high","xhigh","max"]}},"maxOutputTokens":{"type":"integer","minimum":1},"tools":{"type":"array","items":{"enum":["web_search","file_search","functions"]}},"pricePerMTok":{"anyOf":[{"type":"object","additionalProperties":false,"required":["input","output","currency","asOf"],"properties":{"input":{"type":"number","minimum":0},"output":{"type":"number","minimum":0},"currency":{"const":"USD"},"asOf":{"type":"string","format":"date"}}},{"type":"null"}]}}}
+    AdminAiTaskProposed: {"type":"object","additionalProperties":false,"required":["task","label","purpose","revision","settings","effectiveFingerprint","fixedInstructionsFingerprint","updatedAt","updatedBy","hardLimits"],"properties":{"task":{"enum":["plan_trip","revise_trip","booking_mail","booking_reply","discovery_legacy"]},"label":{"type":"string"},"purpose":{"type":"string"},"revision":{"type":"integer","minimum":1},"settings":{"$ref":"#/components/schemas/AdminAiTaskSettingsProposed"},"effectiveFingerprint":{"type":"string","pattern":"^[a-f0-9]{64}$","description":"بصمة الإعداد الكامل (المهمة، الإعدادات، التوجيه، النص الثابت)؛ تُسجل مع كل تشغيل."},"fixedInstructionsFingerprint":{"type":"string","pattern":"^[a-f0-9]{64}$"},"updatedAt":{"type":"string","format":"date-time"},"updatedBy":{"anyOf":[{"type":"string","maxLength":100},{"type":"null"}],"description":"معرف عرض الموظف؛ null للإعداد الافتراضي من الكود."},"hardLimits":{"type":"object","additionalProperties":false,"required":["maxToolCalls","maxOutputTokens"],"description":"سقوف الكود الصلبة التي لا يتجاوزها أي تعديل.","properties":{"maxToolCalls":{"type":"integer"},"maxOutputTokens":{"type":"integer"}}}}}
+    AdminAiTaskSettingsProposed: {"type":"object","additionalProperties":false,"required":["model","reasoningEffort","maxToolCalls","maxOutputTokens","perDay","enabled","guidance"],"properties":{"model":{"type":"string","minLength":1,"maxLength":100},"reasoningEffort":{"anyOf":[{"enum":["none","low","medium","high","xhigh","max"]},{"type":"null"}],"description":"null للنماذج التي لا تدعم ضبط التفكير."},"maxToolCalls":{"type":"integer","minimum":0,"maximum":500,"description":"الحد الأساسي لعمليات البحث والأدوات في التشغيل."},"maxOutputTokens":{"type":"integer","minimum":1000,"maximum":1000000,"description":"الحد الأساسي لرموز الرد شاملًا التفكير؛ لا يتجاوز حد النموذج في الكتالوج."},"perDay":{"anyOf":[{"type":"object","additionalProperties":false,"required":["toolCalls","outputTokens"],"properties":{"toolCalls":{"type":"integer","minimum":0,"maximum":100},"outputTokens":{"type":"integer","minimum":0,"maximum":200000}}},{"type":"null"}],"description":"زيادة لكل يوم من أيام الرحلة لمهام الرحلة فقط؛ null لغيرها. الحد الفعلي = الأساس + اليوم × الأيام، دون تجاوز حد النموذج."},"enabled":{"type":"boolean"},"guidance":{"type":"string","maxLength":20000,"description":"التوجيه الإرشادي القابل للتعديل للمهمة. يضيف الخادم بعده نصًا ثابتًا غير قابل للتعديل، ولا تعتمد عليه أي ضمانة أمنية أو مالية."}}}
+    AdminAiTasksProposed: {"type":"object","additionalProperties":false,"required":["tasks","models","canEdit"],"properties":{"tasks":{"type":"array","items":{"$ref":"#/components/schemas/AdminAiTaskProposed"}},"models":{"type":"array","items":{"$ref":"#/components/schemas/AdminAiModelProposed"}},"canEdit":{"type":"boolean","description":"true لدور ai_settings_admin."}}}
+    AdminAiTaskUpdateProposed: {"type":"object","additionalProperties":false,"required":["expectedRevision","settings","reason"],"properties":{"expectedRevision":{"type":"integer","minimum":1},"settings":{"$ref":"#/components/schemas/AdminAiTaskSettingsProposed"},"reason":{"type":"string","minLength":3,"maxLength":500}}}
+    AdminAiTaskHistoryProposed: {"type":"object","additionalProperties":false,"required":["task","revisions"],"properties":{"task":{"enum":["plan_trip","revise_trip","booking_mail","booking_reply","discovery_legacy"]},"revisions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["revision","at","by","reason","changes","effectiveFingerprint","runs"],"properties":{"revision":{"type":"integer","minimum":1},"at":{"type":"string","format":"date-time"},"by":{"anyOf":[{"type":"string"},{"type":"null"}]},"reason":{"type":"string"},"changes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["field","from","to"],"properties":{"field":{"enum":["model","reasoningEffort","maxToolCalls","maxOutputTokens","perDay","enabled","guidance"]},"from":{},"to":{}}},"description":"للتوجيه تُعرض البصمة لا النص الكامل."},"effectiveFingerprint":{"type":"string","pattern":"^[a-f0-9]{64}$"},"runs":{"type":"object","additionalProperties":false,"required":["count","succeeded","medianSeconds","meanCostUsd","meanScore"],"properties":{"count":{"type":"integer","minimum":0},"succeeded":{"type":"integer","minimum":0},"medianSeconds":{"anyOf":[{"type":"number","minimum":0},{"type":"null"}]},"meanCostUsd":{"anyOf":[{"type":"number","minimum":0},{"type":"null"}]},"meanScore":{"anyOf":[{"type":"number","minimum":0,"maximum":100},{"type":"null"}],"description":"متوسط درجة التقييم المستقل على الرحلات المرجعية إن قيست."}}}}}}}}
     ReferencePlanInputProposed: {"type":"object","additionalProperties":false,"required":["requestId","request","consent"],"properties":{"requestId":{"type":"string","format":"uuid"},"request":{"type":"string","minLength":1},"consent":{"const":true},"destination":{"type":"string"},"startDate":{"type":"string","format":"date"},"endDate":{"type":"string","format":"date"},"mode":{"enum":["walk","car","transit","taxi","rail","mixed"]}},"description":"طلب طبيعي لرحلة جديدة، مع حقول اختيارية إذا صرح بها المسافر. لا يطلب إعادة إدخال ما يعرفه الخادم من السياق المملوك، ولا يسمح للنموذج باختلاق تاريخ أو تعديل موعد محمي. التحقق من صلاحية الطلب والحد المعتمد 14 يومًا يبقى في الخادم. صيغة proposed للعملية القائمة؛ لا تغيير HTTP في هذه الشريحة.","x-status":"proposed"}
     ReferencePlanNeedsInputProposed: {"type":"object","additionalProperties":false,"required":["status","question","reason"],"properties":{"status":{"const":"needs_input"},"question":{"type":"string","minLength":1},"reason":{"enum":["essential_date_missing","essential_destination_missing","protected_constraint_conflict","essential_input_missing"]}},"description":"سؤال موجز عند غياب معلومة أساسية لا يمكن استعادتها من السياق أو حلها؛ ليس خطوة إلزامية ولا مسودة جاهزة.","x-status":"proposed"}

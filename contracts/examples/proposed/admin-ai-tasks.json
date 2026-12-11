@@ -1,0 +1,224 @@
+{
+  "description": "أمثلة اصطناعية لإعدادات مهام الذكاء الاصطناعي في لوحة الإدارة (#529). الأسعار للعرض فقط ويحددها الخادم من إعداده؛ لا مفاتيح مزودين.",
+  "list": {
+    "tasks": [
+      {
+        "task": "plan_trip",
+        "label": "إعداد الرحلة",
+        "purpose": "النموذج يعدّ الرحلة كاملة ويراجعها (#529)",
+        "revision": 2,
+        "settings": {
+          "model": "gpt-6.2-astra",
+          "reasoningEffort": "high",
+          "maxToolCalls": 16,
+          "maxOutputTokens": 32000,
+          "perDay": {
+            "toolCalls": 8,
+            "outputTokens": 8000
+          },
+          "enabled": true,
+          "guidance": "أعد برنامجًا متكاملًا يناسب رغبات المسافر وسياق رحلته، وميّز التقدير عن المعلومة المدعومة بمصدر."
+        },
+        "effectiveFingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "fixedInstructionsFingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "updatedAt": "2026-12-11T08:00:00Z",
+        "updatedBy": "staff-synthetic",
+        "hardLimits": {
+          "maxToolCalls": 200,
+          "maxOutputTokens": 128000
+        }
+      },
+      {
+        "task": "booking_mail",
+        "label": "قراءة رسائل الحجز",
+        "purpose": "استخراج تفاصيل الحجز من رسالة واردة",
+        "revision": 1,
+        "settings": {
+          "model": "gpt-6.1-terra",
+          "reasoningEffort": "low",
+          "maxToolCalls": 0,
+          "maxOutputTokens": 4000,
+          "perDay": null,
+          "enabled": true,
+          "guidance": "استخرج ما في الرسالة فقط، ولا تستنتج ما لم يُذكر."
+        },
+        "effectiveFingerprint": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "fixedInstructionsFingerprint": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "updatedAt": "2026-12-01T00:00:00Z",
+        "updatedBy": null,
+        "hardLimits": {
+          "maxToolCalls": 0,
+          "maxOutputTokens": 16000
+        }
+      }
+    ],
+    "models": [
+      {
+        "provider": "openai",
+        "id": "gpt-6.2-astra",
+        "label": "GPT-6.2 Astra",
+        "reasoningEfforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "maxOutputTokens": 128000,
+        "tools": [
+          "web_search",
+          "file_search",
+          "functions"
+        ],
+        "pricePerMTok": {
+          "input": 8,
+          "output": 40,
+          "currency": "USD",
+          "asOf": "2026-12-11"
+        }
+      },
+      {
+        "provider": "openai",
+        "id": "gpt-6.1-terra",
+        "label": "GPT-6.1 Terra",
+        "reasoningEfforts": [
+          "none",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "maxOutputTokens": 128000,
+        "tools": [
+          "web_search",
+          "file_search",
+          "functions"
+        ],
+        "pricePerMTok": {
+          "input": 1,
+          "output": 5,
+          "currency": "USD",
+          "asOf": "2026-12-11"
+        }
+      }
+    ],
+    "canEdit": true
+  },
+  "update": {
+    "request": {
+      "expectedRevision": 2,
+      "settings": {
+        "model": "gpt-6.2-astra",
+        "reasoningEffort": "xhigh",
+        "maxToolCalls": 16,
+        "maxOutputTokens": 32000,
+        "perDay": {
+          "toolCalls": 8,
+          "outputTokens": 8000
+        },
+        "enabled": true,
+        "guidance": "أعد برنامجًا متكاملًا يناسب رغبات المسافر وسياق رحلته، وميّز التقدير عن المعلومة المدعومة بمصدر."
+      },
+      "reason": "مقارنة xhigh على رحلة الأندلس المرجعية"
+    },
+    "response": {
+      "task": "plan_trip",
+      "label": "إعداد الرحلة",
+      "purpose": "النموذج يعدّ الرحلة كاملة ويراجعها (#529)",
+      "revision": 3,
+      "settings": {
+        "model": "gpt-6.2-astra",
+        "reasoningEffort": "xhigh",
+        "maxToolCalls": 16,
+        "maxOutputTokens": 32000,
+        "perDay": {
+          "toolCalls": 8,
+          "outputTokens": 8000
+        },
+        "enabled": true,
+        "guidance": "أعد برنامجًا متكاملًا يناسب رغبات المسافر وسياق رحلته، وميّز التقدير عن المعلومة المدعومة بمصدر."
+      },
+      "effectiveFingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "fixedInstructionsFingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "updatedAt": "2026-12-11T09:00:00Z",
+      "updatedBy": "staff-synthetic",
+      "hardLimits": {
+        "maxToolCalls": 200,
+        "maxOutputTokens": 128000
+      }
+    }
+  },
+  "history": {
+    "task": "plan_trip",
+    "revisions": [
+      {
+        "revision": 3,
+        "at": "2026-12-11T09:00:00Z",
+        "by": "staff-synthetic",
+        "reason": "مقارنة xhigh على رحلة الأندلس المرجعية",
+        "changes": [
+          {
+            "field": "reasoningEffort",
+            "from": "high",
+            "to": "xhigh"
+          }
+        ],
+        "effectiveFingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "runs": {
+          "count": 0,
+          "succeeded": 0,
+          "medianSeconds": null,
+          "meanCostUsd": null,
+          "meanScore": null
+        }
+      },
+      {
+        "revision": 2,
+        "at": "2026-12-11T08:00:00Z",
+        "by": "staff-synthetic",
+        "reason": "قرار المالك: أقوى نموذج وتفكير عالٍ",
+        "changes": [
+          {
+            "field": "model",
+            "from": "gpt-5-mini",
+            "to": "gpt-6.2-astra"
+          },
+          {
+            "field": "reasoningEffort",
+            "from": "low",
+            "to": "high"
+          },
+          {
+            "field": "maxOutputTokens",
+            "from": 25000,
+            "to": 32000
+          }
+        ],
+        "effectiveFingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "runs": {
+          "count": 3,
+          "succeeded": 3,
+          "medianSeconds": 210,
+          "meanCostUsd": 1.4,
+          "meanScore": 88
+        }
+      },
+      {
+        "revision": 1,
+        "at": "2026-12-10T00:00:00Z",
+        "by": null,
+        "reason": "الإعداد الافتراضي من الكود",
+        "changes": [],
+        "effectiveFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "runs": {
+          "count": 0,
+          "succeeded": 0,
+          "medianSeconds": null,
+          "meanCostUsd": null,
+          "meanScore": null
+        }
+      }
+    ]
+  }
+}
