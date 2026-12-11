@@ -79,8 +79,10 @@ export async function requestReferencePlanFixture(input,options){
  if(typeof options?.fetcher!=='function'||options.fetcher===globalThis.fetch){
   throw new ProviderError('BAD_INPUT','اختبار التخطيط المرجعي يتطلب ناقلًا محقونًا');
  }
- const {env=process.env,fetcher,ledger,instructions,format,tripDays}=options;
- const model=env.RIHLA_PLAN_MODEL??env.OPENAI_MODEL;
+ const env=options.env??process.env;
+ return requestReferencePlan(input,{...options,env},env.RIHLA_PLAN_MODEL??env.OPENAI_MODEL);
+}
+function requestReferencePlan(input,{env=process.env,fetcher,ledger,instructions,format,tripDays},model){
  if(!env.OPENAI_API_KEY||typeof model!=='string'||!model.trim()){throw missing('OpenAI')}
  if(typeof instructions!=='string'||!instructions.trim()||format?.type!=='json_schema'||format.strict!==true||format.schema?.type!=='object'){
   throw new ProviderError('BAD_INPUT','مخطط التخطيط المرجعي غير صالح');
@@ -88,6 +90,14 @@ export async function requestReferencePlanFixture(input,options){
  const body=discoveryRequestBody(input,{model});
  return requestResearchResponse({...body,...referencePlanBudget(tripDays),instructions,text:{format},tool_choice:'auto'},
   {env,fetcher,profile:'discovery',ledger});
+}
+// Explicit public-case calibration only. No registration in traveler HTTP.
+// Live uses the existing durable usage ledger and never falls back to discovery.
+export async function requestReferencePlanPilot(input,{env=process.env,fetcher=globalThis.fetch,ledger,...options}={}){
+ if(env.RIHLA_REFERENCE_PILOT!=='1'||(fetcher!==globalThis.fetch&&!ledger)){
+  throw new ProviderError('BAD_INPUT','تشغيل المعايرة يحتاج تفعيلًا صريحًا ودفتر استخدام');
+ }
+ return requestReferencePlan(input,{...options,env,fetcher,ledger},env.RIHLA_PLAN_MODEL);
 }
 export async function computeRoute(input,{env=process.env,fetcher=fetch,signal,ledger}={}){if(!env.GOOGLE_MAPS_API_KEY){throw missing('Google Maps');}const modes={car:'DRIVE',walk:'WALK',transit:'TRANSIT'};if(!modes[input.mode]){throw new ProviderError('BAD_INPUT','وسيلة نقل غير مدعومة');}if(input.mode==='transit'&&Boolean(input.departureTime)===Boolean(input.arrivalTime)){throw new ProviderError('BAD_INPUT','حدد وقت المغادرة أو الوصول للنقل العام');}if(input.arrivalTime&&input.mode!=='transit'){throw new ProviderError('BAD_INPUT','وقت الوصول مخصص للنقل العام');}const origin=waypoint(input.originPlaceId,input.originPoint),destination=waypoint(input.destinationPlaceId,input.destinationPoint);if(!origin||!destination){throw new ProviderError('BAD_INPUT','نقطة انتقال غير صالحة');}const body={origin,destination,travelMode:modes[input.mode],languageCode:'ar',units:'METRIC',...(input.departureTime?{departureTime:input.departureTime}:{}),...(input.arrivalTime?{arrivalTime:input.arrivalTime}:{})};const raw=await request(fetcher,'https://routes.googleapis.com/directions/v2:computeRoutes',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':env.GOOGLE_MAPS_API_KEY,'X-Goog-FieldMask':'routes.duration,routes.distanceMeters,routes.legs.steps.travelMode,routes.legs.steps.transitDetails'+(input.mode==='transit'?',routes.legs.steps.staticDuration,routes.legs.steps.distanceMeters,routes.travelAdvisory.transitFare':'')},body:JSON.stringify(body)},'routes','compute_route',env,{signal,ledger});const route=raw.routes?.[0];if(!route||!/^\d+(\.\d+)?s$/.test(route.duration??'')){throw new ProviderError('NO_ROUTE','لم يرجع المزود مسارًا');}return {status:'provider_response',source:'Google Maps',retrievedAt:new Date().toISOString(),durationMinutes:Math.ceil(Number(route.duration.slice(0,-1))/60),distanceMeters:route.distanceMeters??null,legs:route.legs??[],...(input.mode==='transit'?{transitFare:route.travelAdvisory?.transitFare??null}:{}),note:'نتيجة مزود لحظية/مجدولة حسب الطلب؛ لا تحفظ تلقائيًا ولا تعني ضمان الوصول.'};}
 
