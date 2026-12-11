@@ -107,7 +107,11 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
   const data=snapshot();
   if(data.trips.some(record=>isNativeReferenceTrip(record))){throw fail('REFERENCE_PRIVACY_EXPORT_CONTRACT_REQUIRED')}
   return data;
- },readBookingMessages:bookingMessages.readExportBookingMessages,readBookingPlaceEvidence:()=>bookingInbox.listBookingPlaceEvidence(),generationReferences:at=>generationExportReferences(db,ownerId,at),readGenerationData:(refs,at)=>readGenerationExport(db,ownerId,refs,at)});
+ },readBookingMessages:bookingMessages.readExportBookingMessages,readBookingPlaceEvidence:()=>bookingInbox.listBookingPlaceEvidence(),generationReferences:at=>generationExportReferences(db,ownerId,at),readGenerationData:(refs,at)=>{
+  const data=readGenerationExport(db,ownerId,refs,at);
+  if(data.generationDrafts.some(draft=>Object.hasOwn(draft,'referencePlan'))){throw fail('REFERENCE_PRIVACY_EXPORT_CONTRACT_REQUIRED')}
+  return data;
+ }});
  return Object.freeze({
   ...preferences,
   ...wishlists,
