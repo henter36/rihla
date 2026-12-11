@@ -60,6 +60,10 @@ export function generationInputFingerprint(normalized){
 }
 const fingerprint=body=>createHash('sha256').update(body).digest('hex');
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function observedFixtureClaim(reportText,evidenceText){
+ if(typeof reportText!=='string'||typeof evidenceText!=='string'){throw fail('GENERATION_INPUT_INVALID')}
+ return JSON.stringify({kind:'observed_reference_fixture',reportSha256:fingerprint(reportText),evidenceSha256:fingerprint(evidenceText)});
+}
 function onlyResearchAdded(old,next){
  const {records:previous}=old,{records}=next;
  const unchanged=x=>Object.fromEntries(Object.entries(x).filter(([key])=>!['records','verificationEvidence'].includes(key)));
@@ -324,9 +328,9 @@ export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures
   claimGenerationFocusedGap:claimFocusedGap,
   checkpointGenerationFocusedResult:checkpointFocused,
   completeGenerationJob:(id,options)=>complete(id,options),
-  ...(referenceFixtures===true?{completeObservedReferenceFixture:(id,{tripId,revision,reportText,evidenceText}={})=>{
+  ...(referenceFixtures===true?{claimObservedReferenceFixture:(id,{reportText,evidenceText}={})=>claim(id,observedFixtureClaim(reportText,evidenceText)),completeObservedReferenceFixture:(id,{tripId,revision,reportText,evidenceText}={})=>{
    requireId(id);const job=rowFor.get(ownerId,id);
-   if(!job||job.status!=='started'){throw fail('GENERATION_LEDGER_CONFLICT')}
+   if(!job||job.status!=='started'||job.input_fingerprint!==generationInputFingerprint(observedFixtureClaim(reportText,evidenceText))){throw fail('GENERATION_LEDGER_CONFLICT')}
    return complete(id,{tripId,revision,expiresAt:job.created_at+GENERATION_LIMITS.ttlMinutes*60000},true,{reportText,evidenceText});
   },completeReferenceGenerationFixture:(id,options)=>complete(id,options,true),readReferenceGenerationFixture:readReferenceFixture,completeReferenceQuestionFixture:(id,{question,expiresAt})=>completeReferenceNonfinal(id,JSON.stringify(referenceQuestionBody(question)),expiresAt),completeReferencePartialFixture:(id,{partial,expiresAt})=>completeReferenceNonfinal(id,JSON.stringify(referencePartialBody(partial)),expiresAt),completeReferenceReviewFixture:(id,{review,expiresAt})=>completeReferenceNonfinal(id,JSON.stringify(referenceReviewBody(review)),expiresAt),readReferenceQuestionFixture:readReferenceNonfinal}:{})
  });
