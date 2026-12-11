@@ -66,7 +66,7 @@ function projectDay(ctx,day){
  const projected=plan.days[0],byId=new Map(observed.map(v=>[v.id,v]));
  const options=projected.preliminaryOptions.map(option=>{
   const visit=byId.get(option.id);
-  if(!visit||visit.kind!=='event'){return option}
+  if(visit?.kind!=='event'){return option}
   return {...option,place:visit.place,dateEvidence:visit.dateEvidence,
    reason:'تحتاج الفعالية إلى مراجعة الهوية أو التاريخ أو وقت الزيارة'};
  });
