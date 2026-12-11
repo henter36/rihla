@@ -191,7 +191,7 @@ function blockedOutcome(status) {
   const o = status?.status === 'blocked' ? status.outcome : null;
   if (o?.status === 'needs_input' && typeof o.question === 'string') return {kind: 'question', title: OUTCOME.question, question: o.question, hint: OUTCOME.questionHint};
   if (o?.status === 'partial_plan' && isReference(o.plan) && Array.isArray(o.missingDates))
-    return {kind: 'partial', title: OUTCOME.partial, view: planView(o.plan), missing: o.missingDates.map(DAY_NAME), hint: OUTCOME.partialHint};
+    return {kind: 'partial', title: OUTCOME.partial, view: planView(o.plan), missing: o.missingDates.map(d => DAY_NAME(d)), hint: OUTCOME.partialHint};
   if (o?.status === 'review_needed' && isReference(o.plan)) return {kind: 'review', title: OUTCOME.review, view: planView(o.plan), hint: OUTCOME.reviewHint};
   return null;
 }

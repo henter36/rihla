@@ -102,7 +102,7 @@ test('a question or a partial plan is shown, never saved, and re-sends nothing',
   assert.equal(rv.blockedOutcome({status: 'blocked'}), null, 'a legacy blocked status keeps its message');
   assert.equal(rv.blockedOutcome({status: 'draft_ready'}), null);
   const flow = src('../mobile/ui/screens/NewTripFlow.js');
-  assert.match(flow, /const ro=rv\.blockedOutcome\(status\);\n  if\(ro\)\{setWait\(null\);setOutcome\(ro\);setStep\('outcome'\);return\}/);
+  assert.ok(flow.includes("const ro=rv.blockedOutcome(status);\n  if(ro){setWait(null);setOutcome(ro);setStep('outcome');return}"));
   const out = flow.slice(flow.indexOf("{step==='outcome'&&outcome&&"), flow.indexOf("{step==='route'&&note&&"));
   assert.doesNotMatch(out, /approve|saveReference|generate\(/);
 });
