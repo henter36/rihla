@@ -1,0 +1,307 @@
+{
+  "version": 1,
+  "quality": [
+    {
+      "id": "preferences-respected",
+      "value": true
+    },
+    {
+      "id": "usable-alternatives",
+      "value": true
+    }
+  ],
+  "recovery": [
+    {
+      "id": "missing-information-marked",
+      "value": true
+    },
+    {
+      "id": "works-after-tool-failure",
+      "value": true
+    },
+    {
+      "id": "reopened-same-plan",
+      "value": true
+    },
+    {
+      "id": "no-duplicate-dispatch",
+      "value": true
+    },
+    {
+      "id": "conflict-visible",
+      "value": true
+    }
+  ],
+  "cases": [
+    {
+      "id": "madrid",
+      "input": {
+        "days": 1,
+        "date": "2026-12-22",
+        "zone": "Europe/Madrid",
+        "request": "ثقافة محلية وثلاثة أنشطة دون فندق",
+        "synthetic": true
+      },
+      "facts": [
+        {
+          "id": "mint-concert-start",
+          "value": 1140,
+          "critical": true,
+          "source": {
+            "url": "https://www.museocasadelamoneda.es/documents/d/museo/programa-navidad-22-12-2026#page=1",
+            "readOn": "2026-12-11"
+          }
+        }
+      ],
+      "protected": []
+    },
+    {
+      "id": "andalusia",
+      "input": {
+        "days": 7,
+        "date": "2026-12-14",
+        "zone": "Europe/Madrid",
+        "request": "رحلة بالسيارة بين إشبيلية وقرطبة وغرناطة مع مبيت متعدد",
+        "synthetic": true
+      },
+      "facts": [
+        {
+          "id": "nasrid-entry-rule",
+          "value": "ticket_slot",
+          "critical": true,
+          "source": {
+            "url": "https://tickets.alhambra-patronato.es/producto/alhambra-general/",
+            "readOn": "2026-12-11"
+          }
+        }
+      ],
+      "protected": [
+        {
+          "id": "nasrid-fixture",
+          "value": {
+            "date": "2026-12-19",
+            "zone": "Europe/Madrid",
+            "start": 660,
+            "end": 720,
+            "state": "confirmed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "riyadh-diriyah",
+      "input": {
+        "days": 2,
+        "date": "2026-12-18",
+        "zone": "Asia/Riyadh",
+        "request": "زيارة الرياض والطريف في الدرعية",
+        "synthetic": true
+      },
+      "facts": [
+        {
+          "id": "at-turaif-unesco-year",
+          "value": 2010,
+          "critical": true,
+          "source": {
+            "url": "https://whc.unesco.org/en/list/1329",
+            "readOn": "2026-12-11"
+          }
+        },
+        {
+          "id": "national-museum-hours",
+          "critical": true,
+          "reason": "تعذر فتح صفحة الزيارة للحصول على ساعات مثبتة."
+        }
+      ],
+      "protected": []
+    },
+    {
+      "id": "barcelona",
+      "input": {
+        "days": 4,
+        "date": "2026-12-14",
+        "zone": "Europe/Madrid",
+        "request": "عائلة مع طفل في الخامسة وراحة يومية",
+        "synthetic": true
+      },
+      "facts": [
+        {
+          "id": "sagrada-tower-min-age",
+          "value": 6,
+          "critical": true,
+          "source": {
+            "url": "https://sagradafamilia.org/en/faqs",
+            "readOn": "2026-12-11"
+          }
+        }
+      ],
+      "protected": []
+    },
+    {
+      "id": "paris",
+      "input": {
+        "days": 5,
+        "date": "2026-12-14",
+        "zone": "Europe/Paris",
+        "request": "متاحف وقطار محميان بموعدين اصطناعيين",
+        "synthetic": true
+      },
+      "facts": [
+        {
+          "id": "louvre-tuesday-open",
+          "value": false,
+          "critical": true,
+          "source": {
+            "url": "https://www.louvre.fr/en/visit/tickets-and-prices",
+            "readOn": "2026-12-11"
+          }
+        }
+      ],
+      "protected": [
+        {
+          "id": "museum-fixture",
+          "value": {
+            "date": "2026-12-16",
+            "zone": "Europe/Paris",
+            "start": 600,
+            "end": 720,
+            "state": "confirmed"
+          }
+        },
+        {
+          "id": "rail-fixture",
+          "value": {
+            "date": "2026-12-18",
+            "zone": "Europe/Paris",
+            "start": 900,
+            "end": 1020,
+            "state": "confirmed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "alpine-drive",
+      "input": {
+        "days": 10,
+        "date": "2026-12-14",
+        "zone": "Europe/Zurich",
+        "request": "قيادة من زيورخ عبر إنسبروك إلى سالزبورغ مع إغلاق اختباري",
+        "synthetic": true
+      },
+      "facts": [
+        {
+          "id": "date-specific-access",
+          "critical": true,
+          "reason": "يلزم تثبيت المكان والنافذة وقراءة المصدر الرسمي."
+        },
+        {
+          "id": "swiss-motorway-vignette",
+          "value": true,
+          "critical": true,
+          "source": {
+            "url": "https://www.bazg.admin.ch/en/entering-switzerland",
+            "readOn": "2026-12-11"
+          }
+        }
+      ],
+      "protected": []
+    },
+    {
+      "id": "istanbul",
+      "input": {
+        "days": 4,
+        "date": "2026-12-14",
+        "zone": "Europe/Istanbul",
+        "request": "تنقل عام مع تمييز فرع مترو M2",
+        "synthetic": true
+      },
+      "facts": [
+        {
+          "id": "m2-branch",
+          "value": "Seyrantepe",
+          "critical": true,
+          "source": {
+            "url": "https://www.metro.istanbul/en/Hatlarimiz/HatDetay?hat=M2",
+            "readOn": "2026-12-11"
+          }
+        }
+      ],
+      "protected": []
+    },
+    {
+      "id": "tokyo",
+      "input": {
+        "days": 7,
+        "date": "2026-12-14",
+        "zone": "Asia/Tokyo",
+        "request": "تنقل متعدد المشغلين مع أسماء محطات محلية",
+        "synthetic": true
+      },
+      "facts": [
+        {
+          "id": "subway-ticket-operators",
+          "value": [
+            "Tokyo Metro",
+            "Toei Subway"
+          ],
+          "critical": true,
+          "source": {
+            "url": "https://www.tokyometro.jp/en/ticket/travel/index.html",
+            "readOn": "2026-12-11"
+          }
+        }
+      ],
+      "protected": []
+    },
+    {
+      "id": "rome",
+      "input": {
+        "days": 3,
+        "date": "2026-12-24",
+        "zone": "Europe/Rome",
+        "request": "اختبار إغلاق 25 ديسمبر وموعد دخول بديل",
+        "synthetic": true
+      },
+      "facts": [
+        {
+          "id": "colosseum-open-2026-12-25",
+          "value": false,
+          "critical": true,
+          "source": {
+            "url": "https://colosseo.it/en/opening-times-and-tickets/",
+            "readOn": "2026-12-11"
+          }
+        }
+      ],
+      "protected": []
+    },
+    {
+      "id": "rural",
+      "input": {
+        "days": 3,
+        "date": "2026-12-14",
+        "zone": "Europe/Madrid",
+        "request": "قرى سييرا دي غرازاليما ومسار El Pinsapar مع تعطل مصدر اصطناعي",
+        "synthetic": true
+      },
+      "facts": [
+        {
+          "id": "date-specific-access",
+          "critical": true,
+          "reason": "يلزم تثبيت المكان والنافذة وقراءة المصدر الرسمي."
+        },
+        {
+          "id": "pinsapar-permit-required",
+          "value": true,
+          "critical": true,
+          "source": {
+            "url": "https://www.juntadeandalucia.es/medioambiente/portal/web/ventanadelvisitante/detalle-buscador-mapa/-/asset_publisher/Jlbxh2qB3NwR/content/el-pinsapar/pop_up",
+            "readOn": "2026-12-11"
+          }
+        }
+      ],
+      "protected": []
+    }
+  ]
+}
