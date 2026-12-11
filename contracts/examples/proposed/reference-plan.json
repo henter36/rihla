@@ -119,7 +119,8 @@
               "verification": "unchecked",
               "sourceIds": [],
               "checkedAt": null
-            }
+            },
+            "summary": null
           },
           {
             "id": "v2",
@@ -183,7 +184,8 @@
               "verification": "unchecked",
               "sourceIds": [],
               "checkedAt": null
-            }
+            },
+            "summary": null
           }
         ],
         "legs": [
@@ -371,7 +373,8 @@
               "verification": "unchecked",
               "sourceIds": [],
               "checkedAt": null
-            }
+            },
+            "summary": null
           }
         ],
         "legs": [
