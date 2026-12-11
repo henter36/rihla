@@ -122,12 +122,6 @@ files.set('/',join(webDir,'index.html'));
 const api=fixture.server.listeners('request')[0];
 const front=http.createServer((req,res)=>{
  const file=req.method==='GET'?files.get(req.url.split('?')[0]):undefined;
- // The reference fixture does not answer the app's connection probe (GET /trips) yet (#565):
- // answer that one request with no legacy trips, only for an authorised session; nothing else.
- if(referenceModel&&req.method==='GET'&&req.url==='/trips'){
-  if(req.headers.authorization!=='Bearer '+fixture.token)return json(res,401,{error:'SESSION_NOT_LIVE'});
-  return json(res,200,[]);
- }
  if(file===undefined)return referenceStub?void referenceRoute(req,res,api):api(req,res);
  res.writeHead(200,{'Content-Type':TYPES[extname(file)]??'application/octet-stream'});
  res.end(readFileSync(file));
