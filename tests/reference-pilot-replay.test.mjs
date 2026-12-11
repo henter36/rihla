@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {initializeGenerationJobMetadata,generationJobAccess,generationDraftsForExport} from '../server/generation-job-store.mjs';
+import {referenceFixtureApprovalAccess} from '../server/reference-fixture-approval.mjs';
+import {referenceDraftEnvelope,referenceModelEnvelope,referenceFixtureSummaries} from '../server/reference-journey-envelopes.mjs';
 import {referencePlanTaskDefinition} from '../server/reference-plan-task-definition.mjs';
 import {referenceVisitIdentity} from '../server/reference-observed-view.mjs';
 import {replayReferencePilot} from '../server/reference-pilot-replay.mjs';
@@ -59,4 +63,43 @@ test('replay rejects mismatched report bytes or run and malformed structured res
  assert.throws(()=>replayReferencePilot(JSON.stringify(changed)),{code:'REFERENCE_DEFINITION_MISMATCH'});
  const invalid={...report,plan:{...report.plan,days:[{...day,visits:[{...visit,verification:'supported'}]}]}};
  assert.throws(()=>replayReferencePilot(JSON.stringify(invalid)),{code:'REFERENCE_RESPONSE_INVALID'});
+});
+
+test('report-bound observed fixture preserves evidence from draft through atomic save and native read',()=>{
+ const db=new DatabaseSync(':memory:'),at=Date.parse(now),ownerId='owner_A';
+ const requestId='11111111-1111-4111-8111-111111111111',tripId='22222222-2222-4222-8222-222222222222';
+ try{
+  db.exec(`PRAGMA foreign_keys=ON;
+   CREATE TABLE owned_trips(id TEXT PRIMARY KEY NOT NULL,owner_id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,UNIQUE(owner_id,id));
+   CREATE TABLE owned_attempts(owner_id TEXT NOT NULL,id TEXT NOT NULL,created_at INTEGER NOT NULL,status TEXT NOT NULL,PRIMARY KEY(owner_id,id));`);
+  initializeGenerationJobMetadata(db);
+  const access=id=>generationJobAccess(db,id,{clock:()=>at,referenceFixtures:true});
+  const store=access(ownerId),other=access('owner_B');
+  assert.equal(generationJobAccess(db,ownerId,{clock:()=>at}).completeObservedReferenceFixture,undefined);
+  store.claimGenerationJob(requestId,'offline report fixture');
+  const options={tripId,revision:1,reportText,evidenceText:JSON.stringify(evidence)};
+  assert.throws(()=>store.completeObservedReferenceFixture(requestId,{...options,reportText:reportText+' '}),{code:'REFERENCE_REPLAY_INVALID'});
+  assert.equal(store.readGenerationJob(requestId).status,'started');
+  const complete=store.completeObservedReferenceFixture(requestId,options);
+  const stored=store.readReferenceGenerationFixture(requestId);
+  assert.equal(stored.snapshot.version,4);
+  assert.equal(stored.snapshot.referencePlan.days[0].visits[0].kind,'event');
+  assert.deepEqual(stored.snapshot.referencePlan.sources,[source]);
+  assert.equal(other.readReferenceGenerationFixture(requestId),null);
+  assert.throws(()=>store.readGenerationDraft(requestId),{code:'REFERENCE_DRAFT_REQUIRES_REFERENCE_READER'});
+  const draft=referenceDraftEnvelope({status:'draft_ready',requestId,draftTripId:tripId,draftRevision:1,expiresAt:new Date(complete.expiresAt).toISOString(),referencePlan:stored.snapshot.referencePlan},{ownedAppointments:[],now:at});
+  assert.equal(draft.canApprove,true);
+  assert.deepEqual(generationDraftsForExport(db,ownerId,at)[0].referencePlan,draft.referencePlan);
+  assert.deepEqual(generationDraftsForExport(db,'owner_B',at),[]);
+  const approve=referenceFixtureApprovalAccess(db,{ownerId,clock:()=>at,referenceFixtures:true});
+  const approval={saveMode:'planning',baseRevision:1,acceptTentativeActivities:true};
+  assert.throws(()=>approve.approve(requestId,{approval,expectedFingerprint:'wrong',ownedAppointments:[]}),{code:'REFERENCE_APPROVAL_STALE'});
+  const saved=approve.approve(requestId,{approval,expectedFingerprint:stored.snapshotFingerprint,ownedAppointments:[]});
+  assert.equal(saved.revision,2);
+  assert.equal(saved.bookingExecuted,false);
+  assert.deepEqual(referenceModelEnvelope(approve.get(tripId).trip).referencePlan,draft.referencePlan);
+  assert.deepEqual(referenceFixtureSummaries(db,{ownerId:'owner_B',now:at,referenceFixtures:true}),[]);
+  assert.equal(referenceFixtureSummaries(db,{ownerId,now:at,referenceFixtures:true})[0].id,tripId);
+  assert.deepEqual(generationDraftsForExport(db,ownerId,at),[]);
+ }finally{db.close()}
 });
