@@ -123,3 +123,12 @@ test('legacy trip list and edits survive native record; complete internal snapsh
   assert.deepEqual(other.exportTravelSnapshot().trips,[]);
  }finally{other.close()}
 });
+
+test('legacy account export cannot expose a native draft under the old closed schema',t=>{
+ const {base,db}=setup(t);
+ const receipt=base.generatePrivacyExport({kind:'export',confirm:true});
+ const stored=db.prepare('SELECT body FROM owned_privacy_exports WHERE request_id=?').get(receipt.id).body;
+ assert.ok(stored.includes('generationRefs'));
+ assert.ok(!stored.includes('Fixture station'));
+ assert.throws(()=>base.readPrivacyExport(receipt.id),{code:'REFERENCE_PRIVACY_EXPORT_CONTRACT_REQUIRED'});
+});
