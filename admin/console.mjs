@@ -24,7 +24,14 @@ function note(id, text, error = false) {
   $(id).classList.toggle('error', error);
 }
 
-const ALLOWED = /^\/(?:library\/(?:me|drafts)|support\/(?:me|cases)|admin\/metrics|admin\/generation-quality\?range=7d|admin\/itineraries\/[0-9a-f-]{36}\/audit|admin\/ai-tasks(?:\/[a-z_]{1,40}(?:\/history)?)?)$/;
+const ALLOWED_PATHS = [
+  /^\/library\/(?:me|drafts)$/,
+  /^\/support\/(?:me|cases)$/,
+  /^\/admin\/(?:metrics|generation-quality\?range=7d)$/,
+  /^\/admin\/itineraries\/[0-9a-f-]{36}\/audit$/,
+  /^\/admin\/ai-tasks(?:\/[a-z_]{1,40}(?:\/history)?)?$/,
+];
+const ALLOWED = {test: path => ALLOWED_PATHS.some(re => re.test(path))};
 // Only the AI-task update writes; every other call reads.
 const WRITE = /^\/admin\/ai-tasks\/[a-z_]{1,40}$/;
 async function api(path, {method = 'GET', body} = {}) {
