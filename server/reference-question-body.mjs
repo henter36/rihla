@@ -1,5 +1,5 @@
 // Strict short-lived question body. Never a trip, provider receipt or retry token.
-const reasons=['essential_date_missing','essential_destination_missing','protected_constraint_conflict','essential_input_missing'];
+const reasons=new Set(['essential_date_missing','essential_destination_missing','protected_constraint_conflict','essential_input_missing']);
 const fail=()=>Object.assign(new Error('REFERENCE_QUESTION_INVALID'),{code:'REFERENCE_QUESTION_INVALID'});
 function exact(value,keys){
  return value!=null&&typeof value==='object'&&!Array.isArray(value)&&
@@ -7,7 +7,7 @@ function exact(value,keys){
 }
 function valid(value){
  return exact(value,['question','reason'])&&typeof value.question==='string'&&
-  value.question.trim().length>0&&reasons.includes(value.reason);
+  value.question.trim().length>0&&reasons.has(value.reason);
 }
 export function referenceQuestionBody(value){
  if(!valid(value)){throw fail()}
