@@ -68,9 +68,13 @@ export function referenceFixtureJourneyAccess(db,{ownerId,clock=Date.now,env,fet
   const response=await runReferencePlanFixture({...modelInput,ownedAppointments},{env,fetcher,tripDays});
   const expiresAt=claimed.job.createdAt+GENERATION_LIMITS.ttlMinutes*60000;
   const completed=completeReferenceFixtureFromResponse({store,requestId,tripId:randomUUID(),revision:1,
-   expiresAt,response,ownedAppointments:appointments()});
+   expiresAt,response,expectedDates:modelInput,ownedAppointments:appointments()});
   if(completed.status==='needs_input'){
    store.completeReferenceQuestionFixture(requestId,{question:{question:completed.question,reason:completed.reason},expiresAt});
+   return recover(requestId);
+  }
+  if(completed.status==='partial_plan'){
+   store.completeReferencePartialFixture(requestId,{partial:{plan:completed.plan,startDate:modelInput.startDate,endDate:modelInput.endDate},expiresAt});
    return recover(requestId);
   }
   return completed.status==='fixture_draft_stored'?recover(requestId):completed;
