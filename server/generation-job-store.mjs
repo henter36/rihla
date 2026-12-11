@@ -10,6 +10,7 @@ import {GENERATION_LIMITS} from './itinerary-planner.mjs';
 import {projectJourneyProgress,validateJourneyProgressAdvance} from './generation-journey-progress.mjs';
 import {initializeGenerationQueue,purgeGenerationQueue,discardGenerationQueue} from './generation-queue-store.mjs';
 import {generationDraftSnapshot,restoreGenerationDraftSnapshot} from './generation-draft-snapshot.mjs';
+import {isReferenceDraftSnapshot,referenceDraftSnapshot,restoreReferenceDraftSnapshot} from './reference-draft-snapshot.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 const time=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
@@ -43,9 +44,10 @@ export function generationDraftsForExport(db,ownerId,at){
  if(typeof ownerId!=='string'||!ownerId||!time(at)){throw fail('GENERATION_EXPORT_INVALID')}
  const rows=db.prepare("SELECT a.id,a.result_trip_id,a.result_revision,a.result_expires_at,d.body FROM owned_attempts a JOIN owned_generation_drafts d ON d.owner_id=a.owner_id AND d.id=a.id WHERE a.owner_id=? AND a.status='draft_ready' AND a.input_fingerprint IS NOT NULL AND a.result_expires_at>? AND d.expires_at=a.result_expires_at ORDER BY a.id").all(ownerId,at);
  return rows.map(row=>{
-  const {snapshot}=restoreGenerationDraftSnapshot(JSON.parse(row.body));
+  const raw=JSON.parse(row.body);
+  const snapshot=isReferenceDraftSnapshot(raw)?restoreReferenceDraftSnapshot(raw):restoreGenerationDraftSnapshot(raw).snapshot;
   if(snapshot.trip.id!==row.result_trip_id||snapshot.trip.revision!==row.result_revision){throw fail('GENERATION_LEDGER_CONFLICT')}
-  return {requestId:row.id,expiresAt:new Date(row.result_expires_at).toISOString(),trip:snapshot.trip,preferences:snapshot.preferences,...(snapshot.discoveryInput?{discoveryInput:snapshot.discoveryInput}:{})};
+  return {requestId:row.id,expiresAt:new Date(row.result_expires_at).toISOString(),trip:snapshot.trip,...(isReferenceDraftSnapshot(snapshot)?{referencePlan:snapshot.referencePlan}:{preferences:snapshot.preferences,...(snapshot.discoveryInput?{discoveryInput:snapshot.discoveryInput}:{})})};
  });
 }
 export function generationInputFingerprint(normalized){
@@ -64,7 +66,7 @@ function view(row,now){
  const resultAvailable=row.status==='draft_ready'&&row.has_body===1&&row.result_expires_at>now&&uuid(row.result_trip_id);
  return {requestId:row.id,status:row.status,createdAt:row.created_at,managed:row.input_fingerprint!==null,...(resultAvailable?{draftTripId:row.result_trip_id,draftRevision:row.result_revision,expiresAt:row.result_expires_at}:{}),...(row.status==='saved'&&uuid(row.result_trip_id)?{savedTripId:row.result_trip_id}:{})};
 }
-export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
+export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures=false}={}){
  const rowFor=db.prepare('SELECT id,created_at,status,input_fingerprint,result_trip_id,result_revision,result_expires_at,EXISTS(SELECT 1 FROM owned_generation_drafts d WHERE d.owner_id=owned_attempts.owner_id AND d.id=owned_attempts.id) AS has_body FROM owned_attempts WHERE owner_id=? AND id=?');
  const progressFor=db.prepare("SELECT journey_progress FROM owned_attempts WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL AND execution_token IS ? AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
  const putProgress=db.prepare("UPDATE owned_attempts SET journey_progress=? WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL");
@@ -104,10 +106,10 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
    db.exec('COMMIT');return {created:true,job};
   }catch(e){db.exec('ROLLBACK');throw e}
  }
- function complete(id,{tripId,revision,expiresAt,draft,terminalProgress,executionToken=null}={}){
+ function complete(id,{tripId,revision,expiresAt,draft,terminalProgress,executionToken=null}={},referenceFixture=false){
   requireId(id);const now=checkedClock();
   if(!uuid(tripId)||!Number.isSafeInteger(revision)||revision<1||!time(expiresAt)||expiresAt<=now){throw fail('GENERATION_RESULT_INVALID')}
-  const snapshot=generationDraftSnapshot(draft);
+  const snapshot=referenceFixture?referenceDraftSnapshot({tripId,revision,referencePlan:draft?.referencePlan}):generationDraftSnapshot(draft);
   if(snapshot.trip.id!==tripId||snapshot.trip.revision!==revision){throw fail('GENERATION_RESULT_INVALID')}
   const body=JSON.stringify(snapshot);
   const terminal=terminalProgress===undefined?null:projectJourneyProgress(terminalProgress);
@@ -132,7 +134,8 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   try{
    const job=view(rowFor.get(ownerId,id),now);
    if(!job?.draftTripId||job.draftTripId!==snapshot.trip.id||job.draftRevision!==baseRevision){throw fail('GENERATION_EDIT_STALE')}
-   checkedBody(id,job,expectedFingerprint);
+   const previous=checkedBody(id,job,expectedFingerprint);
+   if(isReferenceDraftSnapshot(JSON.parse(previous.body))){throw fail('REFERENCE_DRAFT_REQUIRES_REFERENCE_READER')}
    if(advance.run(snapshot.trip.revision,ownerId,id,job.draftTripId,baseRevision,now).changes!==1){throw fail('GENERATION_EDIT_STALE')}
    if(replaceBody.run(body,ownerId,id,job.expiresAt).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
    const next=view(rowFor.get(ownerId,id),now);
@@ -148,6 +151,8 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   try{
    const job=view(rowFor.get(ownerId,id),now);
    if(!job?.draftTripId||job.draftRevision!==baseRevision){throw fail('GENERATION_EDIT_STALE')}
+   const stored=bodyFor.get(ownerId,id);
+   if(!stored||isReferenceDraftSnapshot(JSON.parse(stored.body))){throw fail('REFERENCE_DRAFT_REQUIRES_REFERENCE_READER')}
    const row=gapKeys.get(ownerId,id,job.expiresAt);
    if(!row){throw fail('GENERATION_LEDGER_CONFLICT')}
    const keys=JSON.parse(row.focused_gap_keys);
@@ -172,6 +177,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
    const job=view(rowFor.get(ownerId,id),now);
    if(!job?.draftTripId||job.draftTripId!==snapshot.trip.id||job.draftRevision!==baseRevision||snapshot.trip.revision!==baseRevision){throw fail('GENERATION_EDIT_STALE')}
    const stored=checkedBody(id,job,expectedFingerprint);
+   if(isReferenceDraftSnapshot(JSON.parse(stored.body))){throw fail('REFERENCE_DRAFT_REQUIRES_REFERENCE_READER')}
    const keys=JSON.parse(gapKeys.get(ownerId,id,job.expiresAt).focused_gap_keys);
    if(!keys.includes(key)||!onlyResearchAdded(JSON.parse(stored.body),snapshot)){throw fail('GENERATION_FOCUSED_RESULT_INVALID')}
    if(replaceBody.run(body,ownerId,id,job.expiresAt).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
@@ -193,9 +199,19 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   requireId(id);
   const row=readDraftRow(id,checkedClock());
   if(!row)return null;
-  const {job,stored}=row,restored=restoreGenerationDraftSnapshot(JSON.parse(stored.body));
+  const {job,stored}=row,raw=JSON.parse(stored.body);
+  if(isReferenceDraftSnapshot(raw)){throw fail('REFERENCE_DRAFT_REQUIRES_REFERENCE_READER')}
+  const restored=restoreGenerationDraftSnapshot(raw);
   if(restored.snapshot.trip.id!==job.draftTripId||restored.snapshot.trip.revision!==job.draftRevision){throw fail('GENERATION_LEDGER_CONFLICT')}
   return {job,...restored,snapshotFingerprint:fingerprint(stored.body)};
+ }
+ function readReferenceFixture(id){
+  requireId(id);
+  const row=readDraftRow(id,checkedClock());
+  if(!row)return null;
+  const {job,stored}=row,snapshot=restoreReferenceDraftSnapshot(JSON.parse(stored.body));
+  if(snapshot.trip.id!==job.draftTripId||snapshot.trip.revision!==job.draftRevision){throw fail('GENERATION_LEDGER_CONFLICT')}
+  return {job,snapshot,snapshotFingerprint:fingerprint(stored.body)};
  }
  function writeProgress(id,next,executionToken=null){
   const row=progressFor.get(ownerId,id,executionToken);
@@ -276,6 +292,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now}={}){
   updateGenerationDraft:updateDraft,
   claimGenerationFocusedGap:claimFocusedGap,
   checkpointGenerationFocusedResult:checkpointFocused,
-  completeGenerationJob:complete
+  completeGenerationJob:(id,options)=>complete(id,options),
+  ...(referenceFixtures===true?{completeReferenceGenerationFixture:(id,options)=>complete(id,options,true),readReferenceGenerationFixture:readReferenceFixture}:{})
  });
 }
