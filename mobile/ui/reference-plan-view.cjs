@@ -82,8 +82,38 @@ function nothingChecked(plan) {
   return visits.length > 0 && !facts.some(f => f?.verification === 'supported' || f?.basis === 'traveler');
 }
 
+// Facts a card shows beside the time (#21 UX review): how long, when it opens, whether a
+// booking is needed. Opening hours are left out when sources disagree; the status line says so.
+function openingText(visit) {
+  if (visit.openingStart == null || visit.openingEnd == null || conflicting(visit.hours)) return null;
+  return `يفتح ${f.clock(visit.openingStart)}–${f.clock(visit.openingEnd)}`;
+}
+const AVAILABILITY = {reported_available: 'متاح حسب المصدر', reported_unavailable: 'غير متاح حسب المصدر', not_required: 'لا يحتاج حجزًا'};
+function availabilityText(visit) {
+  if (visit.availabilityEvidence?.verification !== 'supported') return null;
+  return AVAILABILITY[visit.availability] ?? null;
+}
+// The model's short description of the place, unless a source contradicts it.
+function aboutText(visit) {
+  const s = visit.summary;
+  return s && typeof s.text === 'string' && s.text.trim() !== '' && !conflicting(s.fact) ? s.text.trim() : null;
+}
+// What a maps app is asked for when the traveler taps «افتح في الخرائط»: the place, never the lodging.
+function mapQuery(visit) {
+  if (visit.kind === 'protected') return null;
+  const q = [visit.place?.name, visit.place?.address].filter(x => typeof x === 'string' && x.trim() !== '').join('، ');
+  return q === '' ? null : q;
+}
+const mapUrl = q => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+
 function visitView(visit, sources, quiet = false) {
+  const query = mapQuery(visit);
   return {
+    length: f.minutes(visit.durationMinutes),
+    opening: openingText(visit),
+    availability: availabilityText(visit),
+    about: aboutText(visit),
+    map: query ? mapUrl(query) : null,
     id: visit.id,
     title: visit.title,
     place: visit.place?.name ?? '',
@@ -197,4 +227,4 @@ function blockedOutcome(status) {
 }
 const isReferenceSummary = t => t?.kind === 'private_reference_trip';
 
-module.exports = {planView, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE, blockedOutcome, OUTCOME, isReferenceSummary};
+module.exports = {planView, openingText, availabilityText, aboutText, mapQuery, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE, blockedOutcome, OUTCOME, isReferenceSummary};
