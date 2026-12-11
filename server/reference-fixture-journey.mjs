@@ -13,10 +13,10 @@ const fail=code=>Object.assign(new Error(code),{code});
 const date=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
  Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
 const label=value=>typeof value==='string'&&value.trim().length>0;
-const allowed=['requestId','request','consent','destination','startDate','endDate','mode'];
+const allowed=new Set(['requestId','request','consent','destination','startDate','endDate','mode']);
 
 function fixtureInput(input){
- if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!allowed.includes(key))||
+ if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!allowed.has(key))||
   !label(input.request)||input.consent!==true){throw fail('REFERENCE_FIXTURE_INPUT_INVALID')}
  const {requestId,request,destination,startDate,endDate,mode}=input;
  if(destination!==undefined&&!label(destination)||startDate!==undefined&&!date(startDate)||
