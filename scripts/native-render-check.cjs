@@ -156,6 +156,9 @@ async function unknownStep(ctx) {
 // The traveler sets 19:00 on the form itself: two taps on «إنقاص ينتهي» from the 20:00 default.
 async function windowStep(ctx) {
   const r = await ctx.mount({initial: ctx.form()});
+  // «ساعات اليوم» sits under «تفاصيل إضافية» (owner, 11 Dec): open it as a traveler would.
+  if (!shown(r).includes('إخفاء التفاصيل الإضافية')) await act(async () => press(r, 'تفاصيل إضافية'));
+  assert.ok(shown(r).includes('ساعات اليوم'), 'the day hours are reachable');
   for (let i = 0; i < 2; i++) await act(async () => pressLabel(r, 'إنقاص ينتهي'));
   assert.ok(shown(r).includes('19:00'), 'the form shows 19:00');
   await act(async () => press(r, 'اقترح البرنامج'));
