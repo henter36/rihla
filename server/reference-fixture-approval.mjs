@@ -1,7 +1,8 @@
 // Offline fixture only. Never register this capability on the HTTP store
 // or use it with traveler databases until all native-record readers agree.
 // The caller supplies a temporary database and trusted owner context.
-import {prepareReferenceTripRecord,readReferenceTripRecord} from './reference-trip-record.mjs';
+import {prepareReferenceTripRecord} from './reference-trip-record.mjs';
+import {ownedTripRecordReader,isNativeReferenceTrip} from './owned-trip-record-reader.mjs';
 import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 const owner=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -15,7 +16,7 @@ export function referenceFixtureApprovalAccess(db,{ownerId,clock=Date.now,refere
  const mark=db.prepare("UPDATE owned_attempts SET status='saved',result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready' AND result_trip_id=? AND result_revision=? AND result_expires_at=?");
  const insert=db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)');
  const remove=db.prepare('DELETE FROM owned_generation_drafts WHERE owner_id=? AND id=?');
- const read=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?');
+ const records=ownedTripRecordReader(db,ownerId);
  function approve(requestId,{approval,expectedFingerprint,ownedAppointments}={}){
   if(!uuid(requestId)){throw fail('REFERENCE_APPROVAL_STALE')}
   db.exec('BEGIN IMMEDIATE');
@@ -43,10 +44,8 @@ export function referenceFixtureApprovalAccess(db,{ownerId,clock=Date.now,refere
  }
  function get(tripId){
   if(!uuid(tripId)){throw fail('REFERENCE_TRIP_RECORD_INVALID')}
-  const row=read.get(ownerId,tripId);
-  if(!row){return null}
-  const record=readReferenceTripRecord(JSON.parse(row.body));
-  if(record.trip.id!==row.id||record.trip.revision!==row.revision){throw fail('TRIP_RECORD_MISMATCH')}
+  const record=records.read(tripId);
+  if(record&&!isNativeReferenceTrip(record)){throw fail('REFERENCE_TRIP_RECORD_INVALID')}
   return record;
  }
  return Object.freeze({approve,get});
