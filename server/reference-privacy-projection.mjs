@@ -6,6 +6,7 @@ import {generationDraftsForExport} from './generation-job-store.mjs';
 import {ownedTripRecordReader,isNativeReferenceTrip} from './owned-trip-record-reader.mjs';
 import {readReferenceQuestionBody} from './reference-question-body.mjs';
 import {readReferencePartialBody} from './reference-partial-body.mjs';
+import {readReferenceReviewBody} from './reference-review-body.mjs';
 
 const fail=()=>Object.assign(new Error('REFERENCE_PRIVACY_PROJECTION_INVALID'),{code:'REFERENCE_PRIVACY_PROJECTION_INVALID'});
 const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
@@ -22,6 +23,7 @@ function decodeOutcome(row){
  const body=JSON.parse(row.body);
  if(body.kind==='reference_question_fixture'){return readReferenceQuestionBody(body)}
  if(body.kind==='reference_partial_fixture'){return readReferencePartialBody(body)}
+ if(body.kind==='reference_review_fixture'){return readReferenceReviewBody(body)}
  throw fail();
 }
 export function referencePrivacyProjectionAccess(db,{ownerId,referenceFixtures=false}={}){

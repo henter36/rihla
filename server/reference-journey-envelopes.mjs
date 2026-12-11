@@ -7,6 +7,7 @@ import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.
 import {ownedTripRecordReader,isNativeReferenceTrip} from './owned-trip-record-reader.mjs';
 import {readReferenceTripRecord} from './reference-trip-record.mjs';
 import {referenceQuestionBody,readReferenceQuestionBody} from './reference-question-body.mjs';
+import {referenceReviewBody,readReferenceReviewBody} from './reference-review-body.mjs';
 
 const invalid=()=>Object.assign(new Error('REFERENCE_ENVELOPE_INVALID'),{code:'REFERENCE_ENVELOPE_INVALID'});
 const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
@@ -54,6 +55,8 @@ export function referenceBlockedEnvelope(requestId,result){
   outcome=readReferenceQuestionBody(referenceQuestionBody({question:result.question,reason:result.reason}));
  }else if(result?.status==='partial_plan'){
   outcome=partialOutcome(result);
+ }else if(result?.status==='review_needed'){
+  outcome=readReferenceReviewBody(referenceReviewBody(result));
  }else{throw invalid()}
  return {requestId,status:'blocked',outcome};
 }

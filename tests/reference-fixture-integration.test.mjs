@@ -173,13 +173,29 @@ test('whole days from incomplete requested coverage survive reopen, but cannot b
   assert.equal(reopened.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
  }finally{reopened.close()}
 });
-test('out-of-request dates do not create a partial or approvable plan',async t=>{
+test('out-of-request dates preserve a diagnostic outcome but never an approvable draft',async t=>{
  const f=journeyFixture(t),a=f.access(f.db);
- const result=await a.start({...request,startDate:'2027-01-03',endDate:'2027-01-04'});
- assert.equal(result.status,'fixture_review_needed');
- assert.ok(result.diagnostics.some(i=>i.code==='REFERENCE_DATE_COVERAGE_INVALID'));
- assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
- assert.equal(f.calls(),1);
+ const input={...request,startDate:'2027-01-03',endDate:'2027-01-04'};
+ const result=await a.start(input);
+ assert.equal(result.status,'review_needed');
+ assert.deepEqual(result.diagnostics,[{code:'REFERENCE_DATE_COVERAGE_INVALID',dayId:null,subjectId:null}]);
+ assert.deepEqual(referenceBlockedEnvelope(id,result),{requestId:id,status:'blocked',outcome:result});
+ assert.throws(()=>referenceDraftEnvelope(result),{code:'REFERENCE_ENVELOPE_INVALID'});
+ assert.throws(()=>referenceBlockedEnvelope(id,{...result,diagnostics:[{code:'fake'}]}),{code:'REFERENCE_REVIEW_INVALID'});
+ assert.throws(()=>a.approve(id,tripId,approval),{code:'REFERENCE_APPROVAL_STALE'});
+ const reopened=new DatabaseSync(f.path);
+ try{
+  const b=f.access(reopened),other=f.access(reopened,'owner_B');
+  assert.deepEqual(b.recover(id),result);
+  assert.deepEqual(await b.start(input),result);
+  assert.equal(other.recover(id),null);
+  assert.equal(f.calls(),1);
+  f.advance(1800000);
+  assert.deepEqual(b.recover(id),{status:'unknown_outcome',requestId:id});
+  assert.deepEqual(await b.start(input),{status:'unknown_outcome',requestId:id});
+  assert.equal(reopened.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
+  assert.equal(f.calls(),1);
+ }finally{reopened.close()}
 });
 
 test('reference envelopes preserve the saved native plan and never dispatch during reopen',async t=>{
