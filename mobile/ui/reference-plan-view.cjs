@@ -25,8 +25,8 @@ function statusLine(visit) {
   for (const check of CHECKS) {
     if (check.when && !check.when(visit)) continue;
     const facts = check.facts ? check.facts(visit) : [check.fact(visit)];
-    if (facts.some(conflicting)) return {tone: 'warn', text: check.clash};
-    if (!facts.every(isSettled)) return {tone: 'info', text: check.open};
+    if (facts.some(x => conflicting(x))) return {tone: 'warn', text: check.clash};
+    if (!facts.every(x => isSettled(x))) return {tone: 'info', text: check.open};
   }
   if (visit.duration?.basis === 'model_estimate') return {tone: 'muted', text: 'مدة تقديرية'};
   return null;
@@ -108,7 +108,7 @@ function planView(plan) {
       hours: `${f.clock(d.start)}–${f.clock(d.end)}`,
       start: d.startPlace?.name ?? '', end: d.endPlace?.name ?? '',
       items,
-      options: d.preliminaryOptions.map(optionView),
+      options: d.preliminaryOptions.map(o => optionView(o)),
       freeTime: d.freeTimeNote,
     };
   });
