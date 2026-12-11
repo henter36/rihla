@@ -41,10 +41,10 @@ function sourceLink(visit, sources) {
   const byId = new Map((sources ?? []).map(s => [s.id, s]));
   const facts = [visit.hours, visit.dateEvidence, visit.place?.identity, visit.place?.location];
   for (const fact of facts) {
-    if (!fact || fact.verification !== 'supported') continue;
+    if (fact?.verification !== 'supported') continue;
     for (const id of fact.sourceIds ?? []) {
       const s = byId.get(id);
-      if (s?.retrievedAt && /^https:\/\//.test(s.url)) return {url: s.url, label: s.title || hostOf(s.url) || 'المصدر'};
+      if (s?.retrievedAt && String(s.url).startsWith('https://')) return {url: s.url, label: s.title || hostOf(s.url) || 'المصدر'};
     }
   }
   return null;
@@ -93,7 +93,7 @@ function issueViews(issues) {
 }
 
 function planView(plan) {
-  if (!plan || plan.strategy !== 'reference_model') return null;
+  if (plan?.strategy !== 'reference_model') return null;
   const days = plan.days.map(d => {
     // Interleave the model's legs between its visits, in the model's order, by id.
     const legsFrom = new Map(d.legs.map(l => [l.fromId, legView(l)]));
