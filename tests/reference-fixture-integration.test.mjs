@@ -1,4 +1,4 @@
-import {referenceDraftEnvelope,referenceSavedEnvelope,referenceModelEnvelope,referenceBlockedEnvelope} from '../server/reference-journey-envelopes.mjs';
+import {referenceDraftEnvelope,referenceSavedEnvelope,referenceModelEnvelope,referenceBlockedEnvelope,referenceFixtureSummaries} from '../server/reference-journey-envelopes.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -199,6 +199,16 @@ test('reference envelopes preserve the saved native plan and never dispatch duri
   const b=f.access(reopened),other=f.access(reopened,'owner_B');
   assert.deepEqual(referenceModelEnvelope(b.get(saved.trip.id)),{kind:'private_reference_trip',
    id:saved.trip.id,revision:2,referencePlan:draft.referencePlan});
+  const options={ownerId:'owner_A',now,referenceFixtures:true};
+  const summaries=referenceFixtureSummaries(reopened,options);
+  assert.deepEqual(summaries,[{kind:'private_reference_trip',id:saved.trip.id,revision:2,
+   destination:day.city,destinationCity:day.city,destinationCountry:null,phase:'before',
+   startDate:day.date,endDate:day.date,zone:day.zone,travelers:null,travelerParty:null,
+   stages:{plan:{done:1,total:1},book:{done:null,total:null},link:{done:null,total:null},manage:{done:null,total:null}},actionCount:0,image:null}]);
+  assert.deepEqual(referenceFixtureSummaries(reopened,{...options,ownerId:'owner_B'}),[]);
+  assert.equal(referenceFixtureSummaries(reopened,{...options,now:Date.parse(day.date+'T12:00:00Z')})[0].phase,'during');
+  assert.equal(referenceFixtureSummaries(reopened,{...options,now:Date.parse('2027-01-03T12:00:00Z')})[0].phase,'after');
+  assert.throws(()=>referenceFixtureSummaries(reopened,{...options,referenceFixtures:false}),{code:'REFERENCE_ENVELOPE_INVALID'});
   assert.equal(other.get(saved.trip.id),null);
   assert.equal(other.recover(id),null);
   assert.equal(f.calls(),1);
