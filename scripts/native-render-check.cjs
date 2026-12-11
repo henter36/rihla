@@ -82,6 +82,11 @@ const press = (r, label) => {
   assert.ok(b, 'button ' + label);
   b.props.onPress();
 };
+const pressLabel = (r, label) => {
+  const b = r.root.findAll(n => typeof n.props?.onPress === 'function' && n.props.accessibilityLabel === label)[0];
+  assert.ok(b, 'control ' + label);
+  b.props.onPress();
+};
 const settle = async () => { for (let i = 0; i < 40; i++) await act(async () => { await new Promise(r => setTimeout(r, 15)); }); };
 
 const PLAN = /هذا برنامج مقترح بالترتيب/;
@@ -148,8 +153,13 @@ async function unknownStep(ctx) {
   assert.ok(r.root.findAll(n => n.type === 'TextInput' && n.props.value === DESTINATION).length > 0, 'destination kept');
   assert.equal(ctx.sent.length, before);
 }
+// The traveler sets 19:00 on the form itself: two taps on «إنقاص ينتهي» from the 20:00 default.
 async function windowStep(ctx) {
-  const r = await propose(ctx, {end: '19:00'});
+  const r = await ctx.mount({initial: ctx.form()});
+  for (let i = 0; i < 2; i++) await act(async () => pressLabel(r, 'إنقاص ينتهي'));
+  assert.ok(shown(r).includes('19:00'), 'the form shows 19:00');
+  await act(async () => press(r, 'اقترح البرنامج'));
+  await settle();
   assert.match(shown(r), PLAN);
   assert.match(shown(r), /09:00–19:00/);
   assert.deepEqual(bareText(r.toJSON()), []);
@@ -170,7 +180,7 @@ const STEPS = [
   ['create: the model plan, 3 visits, no bare text', createStep],
   ['resume the same request: the same plan, no new request', resumeStep],
   ['resume an unknown request: a message, the destination kept, no new request', unknownStep],
-  ['the owner window 09:00–19:00: the model plan', windowStep],
+  ['the owner window 09:00–19:00 set on the form: the model plan', windowStep],
   ['refused input (a 09:00–18:00 window this fixture does not serve): words, not a code', refusedStep],
   ['a render error inside ScreenBoundary is a message, not a crash', boundaryStep],
 ];

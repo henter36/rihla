@@ -82,10 +82,63 @@ function nothingChecked(plan) {
   return visits.length > 0 && !facts.some(f => f?.verification === 'supported' || f?.basis === 'traveler');
 }
 
+// Facts a card shows beside the time (#21 UX review): how long, when it opens, whether a
+// booking is needed. Opening hours are left out when sources disagree; the status line says so.
+function openingText(visit) {
+  if (visit.openingStart == null || visit.openingEnd == null || conflicting(visit.hours)) return null;
+  return `يفتح ${f.clock(visit.openingStart)}–${f.clock(visit.openingEnd)}`;
+}
+const AVAILABILITY = {reported_available: 'متاح حسب المصدر', reported_unavailable: 'غير متاح حسب المصدر', not_required: 'لا يحتاج حجزًا'};
+function availabilityText(visit) {
+  if (visit.availabilityEvidence?.verification !== 'supported') return null;
+  return AVAILABILITY[visit.availability] ?? null;
+}
+// The model's short description of the place, unless a source contradicts it.
+function aboutText(visit) {
+  const s = visit.summary;
+  return s && typeof s.text === 'string' && s.text.trim() !== '' && !conflicting(s.fact) ? s.text.trim() : null;
+}
+// What a maps app is asked for when the traveler taps «افتح في الخرائط»: the place, never the lodging.
+function mapQuery(visit) {
+  if (visit.kind === 'protected') return null;
+  const q = [visit.place?.name, visit.place?.address].filter(x => typeof x === 'string' && x.trim() !== '').join('، ');
+  return q === '' ? null : q;
+}
+const mapUrl = q => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+
+// #572: a model title sometimes carries its own time range («09:30–12:00 | جولة…»). The card
+// already shows the scheduled time, and inside Arabic text the range reads reversed, so a
+// range at either end of the title is dropped. The schedule's own start and length stay the truth.
+const LEADING = /^\d{1,2}:\d{2} ?[–—-] ?\d{1,2}:\d{2}/;
+const TRAILING = /\d{1,2}:\d{2} ?[–—-] ?\d{1,2}:\d{2}$/;
+const SEPARATORS = new Set([' ', '|', '·', ':', '،', ',', '–', '—', '-']);
+function trimSeparators(t) {
+  let a = 0, b = t.length;
+  while (a < b && SEPARATORS.has(t[a])) a++;
+  while (b > a && SEPARATORS.has(t[b - 1])) b--;
+  return t.slice(a, b);
+}
+function cleanTitle(title) {
+  if (typeof title !== 'string') return '';
+  const flat = title.replace(/\s+/g, ' ').trim();
+  let t = flat;
+  const lead = LEADING.exec(t);
+  if (lead) t = trimSeparators(t.slice(lead[0].length));
+  const tail = TRAILING.exec(t);
+  if (tail) t = trimSeparators(t.slice(0, tail.index));
+  return t === '' ? flat : t;
+}
+
 function visitView(visit, sources, quiet = false) {
+  const query = mapQuery(visit);
   return {
+    length: f.minutes(visit.durationMinutes),
+    opening: openingText(visit),
+    availability: availabilityText(visit),
+    about: aboutText(visit),
+    map: query ? mapUrl(query) : null,
     id: visit.id,
-    title: visit.title,
+    title: cleanTitle(visit.title),
     place: visit.place?.name ?? '',
     address: visit.place?.address ?? null,
     time: `${f.clock(visit.start)}–${f.clock(visit.start + visit.durationMinutes)}`,
@@ -100,7 +153,7 @@ function visitView(visit, sources, quiet = false) {
 // Events whose date is not established: outside the schedule, under «خيارات مبدئية».
 // «أضفها» asks the model to verify and returns a change to review; it never adds directly.
 function optionView(option) {
-  return {id: option.id, title: option.title, place: option.place?.name ?? '', reason: option.reason, line: 'يحتاج تأكيد موعد الفعالية', at: option.proposedStart == null ? null : f.clock(option.proposedStart)};
+  return {id: option.id, title: cleanTitle(option.title), place: option.place?.name ?? '', reason: option.reason, line: 'يحتاج تأكيد موعد الفعالية', at: option.proposedStart == null ? null : f.clock(option.proposedStart)};
 }
 
 // Issues that need the traveler go to «يحتاج إجراء منك»; the rest are shown where they apply.
@@ -124,7 +177,8 @@ function planView(plan) {
       if (leg) items.push({type: 'leg', ...leg});
     }
     return {
-      id: d.id, date: d.date, city: d.city,
+      // #573: the day reads as «الثلاثاء 22 ديسمبر»; the ISO date stays for keys and records.
+      id: d.id, date: d.date, label: f.dayDate(d.date) ?? d.date, city: d.city,
       hours: `${f.clock(d.start)}–${f.clock(d.end)}`,
       start: d.startPlace?.name ?? '', end: d.endPlace?.name ?? '',
       items,
@@ -197,4 +251,4 @@ function blockedOutcome(status) {
 }
 const isReferenceSummary = t => t?.kind === 'private_reference_trip';
 
-module.exports = {planView, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE, blockedOutcome, OUTCOME, isReferenceSummary};
+module.exports = {planView, cleanTitle, openingText, availabilityText, aboutText, mapQuery, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE, blockedOutcome, OUTCOME, isReferenceSummary};

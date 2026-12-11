@@ -4,6 +4,8 @@ import React,{useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
 import {Banner,Button,Card,SectionHeader,Txt} from '../components';
 import {DatePicker,TimePicker} from '../Pickers';
+import {Stepper} from './PreferenceEditor';
+const f=require('../format.cjs');
 const pm=require('../picker-model.cjs');
 import {Radio} from '../PlaceSearch';
 import {RouteStep} from './EditFlow';
@@ -89,10 +91,23 @@ function Basics({form,onChange}){
   <Radio label="إيقاع اليوم" options={nt.PACES} value={form.pace} onChange={v=>set('pace',v)}/>
   <Txt weight="semibold">التنقل</Txt>
   <Radio label="التنقل" options={[{value:'walk',label:em.MODE.walk},{value:'transit',label:em.MODE.transit}]} value={form.mode} onChange={v=>set('mode',v)}/>
+  <DayHours form={form} onChange={onChange}/>
   <FixedAppointments form={form} onChange={onChange}/>
   <Pressable accessibilityRole="checkbox" accessibilityState={{checked:form.consent}} aria-checked={form.consent} onPress={()=>set('consent',!form.consent)} style={[s.consent,form.consent&&s.chipOn]}>
    <Txt>{form.consent?'☑':'☐'} أوافق على إرسال الوجهة والتواريخ والاهتمامات للبحث. لا يُرسل مكان إقامتك.</Txt>
   </Pressable>
+ </View>;
+}
+
+// «ساعات اليوم» (#21): the window each day is planned in; fixed appointments must fall inside it.
+function DayHours({form,onChange}){
+ const h=nt.dayHours(form);
+ const set=(k,v)=>onChange(nt.setDayHour(form,k,v));
+ return <View style={s.gap}>
+  <Txt weight="semibold">ساعات اليوم</Txt>
+  <Txt style={s.caption}>نرتّب برنامج كل يوم بين هاتين الساعتين.</Txt>
+  <Stepper label="يبدأ" value={h.start} min={h.startMin} max={h.startMax} step={h.step} format={f.clock} onChange={v=>set('start',v)}/>
+  <Stepper label="ينتهي" value={h.end} min={h.endMin} max={h.endMax} step={h.step} format={f.clock} onChange={v=>set('end',v)}/>
  </View>;
 }
 

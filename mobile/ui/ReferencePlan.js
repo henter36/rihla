@@ -10,25 +10,39 @@ const TONE={warn:c.warnFg,info:c.text,muted:c.muted};
 // «10:00–11:30» inside Arabic text is otherwise shown reversed (11:30–10:00): isolate it left to right.
 const ltr=text=>`\u2066${text}\u2069`;
 
+// One card per activity (#21 UX review): when, how long, where, and what is still unchecked.
 function Visit({v}){
- return <View style={s.visit} accessibilityLabel={`${v.time} ${v.title}`}>
-  <Txt style={s.time}>{ltr(v.time)}</Txt>
-  <View style={s.grow}>
-   <Txt weight="semibold">{v.title}{v.fixed?' · موعدك الثابت':''}</Txt>
-   {v.place!==''&&<Txt style={s.muted}>{v.place}</Txt>}
-   {v.address&&<Txt style={s.caption}>{v.address}</Txt>}
-   {v.price&&<Txt style={s.caption}>{v.price}</Txt>}
-   {v.status&&<Txt style={[s.caption,{color:TONE[v.status.tone]??c.muted}]}>{v.status.text}</Txt>}
-   {v.source&&<Pressable accessibilityRole="link" accessibilityHint="يفتح المصدر الرسمي" onPress={()=>Linking.openURL(v.source.url).catch(()=>{})} style={s.link}>
-    <Txt style={{color:c.primary,fontSize:size.sm}}>المصدر: {v.source.label}</Txt>
-   </Pressable>}
+ const facts=[v.length,v.opening,v.price,v.availability].filter(Boolean);
+ return <View style={s.card} accessibilityLabel={`${v.time} ${v.title}`}>
+  <View style={s.top}>
+   <Txt style={s.time}>{ltr(v.time)}</Txt>
+   {v.fixed&&<Txt style={s.pill}>موعدك الثابت</Txt>}
   </View>
+  <Txt weight="bold" style={s.title}>{v.title}</Txt>
+  {v.place!==''&&v.place!==v.title&&<Txt style={s.muted}>{v.place}</Txt>}
+  {v.address&&<Txt style={s.caption}>{v.address}</Txt>}
+  {facts.length>0&&<Txt style={s.facts}>{facts.map(t=>ltrIfClock(t)).join(' · ')}</Txt>}
+  {v.about&&<Txt style={s.about}>{v.about}</Txt>}
+  {v.status&&<Txt style={[s.caption,{color:TONE[v.status.tone]??c.muted}]}>{v.status.text}</Txt>}
+  {(v.map||v.source)&&<View style={s.actions}>
+   {v.map&&<Pressable accessibilityRole="link" accessibilityLabel={`افتح ${v.title} في الخرائط`} onPress={()=>Linking.openURL(v.map).catch(()=>{})} style={s.link}>
+    <Txt style={s.linkText}>افتح في الخرائط</Txt>
+   </Pressable>}
+   {v.source&&<Pressable accessibilityRole="link" accessibilityHint="يفتح المصدر الرسمي" onPress={()=>Linking.openURL(v.source.url).catch(()=>{})} style={s.link}>
+    <Txt style={s.linkText}>المصدر: {v.source.label}</Txt>
+   </Pressable>}
+  </View>}
  </View>;
 }
+// «يفتح 09:00–17:00» keeps its times in order inside Arabic text.
+const ltrIfClock=t=>t.replace(/\d{2}:\d{2}–\d{2}:\d{2}/,m=>ltr(m));
 function Leg({l}){
- return <View style={s.leg}>
-  <Txt style={s.muted}>↓ {l.text}</Txt>
-  {l.note&&<Txt style={s.caption}>{l.note}</Txt>}
+ return <View style={s.leg} accessibilityLabel={`انتقال ${l.text}`}>
+  <View style={s.legLine}/>
+  <View style={s.grow}>
+   <Txt style={s.muted}>{l.text}</Txt>
+   {l.note&&<Txt style={s.caption}>{l.note}</Txt>}
+  </View>
  </View>;
 }
 
@@ -40,7 +54,7 @@ export default function ReferencePlan({view}){
    {view.issues.forTraveler.map(i=><Txt key={i.code+(i.activityId??i.dayId??'')}>{i.text}</Txt>)}
   </Card>}
   {view.days.map(d=><Card key={d.id} style={s.gap}>
-   <Txt weight="bold" accessibilityRole="header" aria-level={2}>{d.date} · {d.city}</Txt>
+   <Txt weight="bold" accessibilityRole="header" aria-level={2}>{d.label} · {d.city}</Txt>
    <Txt style={s.caption}>{ltr(d.hours)} · من {d.start} إلى {d.end}</Txt>
    {d.items.map(it=>it.type==='visit'?<Visit key={it.id} v={it}/>:<Leg key={it.id} l={it}/>)}
    {view.issues.inline.filter(i=>i.dayId===d.id).map(i=><Txt key={i.code+(i.activityId??'')} style={s.caption}>{i.text}</Txt>)}
@@ -59,10 +73,18 @@ export default function ReferencePlan({view}){
 
 const s=StyleSheet.create({
  gap:{gap:8},grow:{flex:1,gap:2},
- visit:{flexDirection:'row-reverse',gap:10,alignItems:'flex-start',paddingVertical:6},
- time:{color:c.muted,minWidth:88,textAlign:'left',fontSize:size.sm},
- leg:{paddingRight:space.md,gap:2},
+ card:{gap:4,padding:space.md,borderRadius:12,borderWidth:1,borderColor:c.border,backgroundColor:c.surface},
+ top:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8},
+ time:{color:c.muted,fontSize:size.sm},
+ title:{fontSize:size.md+1},
+ pill:{color:c.primary,fontSize:size.xs+1},
+ facts:{color:c.text,fontSize:size.sm},
+ about:{color:c.text,fontSize:size.sm,lineHeight:20},
+ actions:{flexDirection:'row',flexWrap:'wrap',gap:12},
+ leg:{flexDirection:'row',alignItems:'stretch',gap:10,paddingVertical:2,paddingHorizontal:space.md},
+ legLine:{width:2,borderRadius:1,backgroundColor:c.border},
  link:{minHeight:44,justifyContent:'center'},
+ linkText:{color:c.primary,fontSize:size.sm},
  options:{gap:6,paddingTop:10,borderTopWidth:1,borderTopColor:c.border},
  muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs+1},
 });
