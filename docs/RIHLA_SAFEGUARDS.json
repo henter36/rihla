@@ -4973,6 +4973,35 @@
           "contains": "now+300000"
         }
       ]
+    },
+    {
+      "id": "research.reference-observed-view",
+      "area": "البحث والذكاء الاصطناعي",
+      "rule": "عرض اختباري منفصل للملاحظات المستقلة الموثوقة المقدمة من المستدعي: مطابقة هوية الزيارة المركبة ومعرّفها وتاريخها والحقل وقيمته، ومصدر مسجل ووقت قراءة وفحص صالحان لا يتجاوزان وقت الإسقاط. لا ترقية باستشهاد النموذج وحده. الفعالية ذات هوية وتاريخ مدعومين تبقى في الجدول المشروط إن غاب عنوان أو ساعات غير حاسمة؛ تعارض المكان أو النافذة أو وقوع الزيارة خارج نافذة مدعومة يعيدها لخيار للمراجعة. لا إعادة ترتيب أو تأكيد إتاحة/سعر/حجز، ولا تغيير في قارئ المسودة المحفوظة v3.",
+      "value": "عرض مشروط داخلي فقط؛ لا HTTP أو تخزين نتائج متحققة",
+      "decision": {
+        "by": "design",
+        "ref": "#485 / #529 / #483"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-observed-view.mjs",
+          "contains": "referenceVisitIdentity(visit)"
+        },
+        {
+          "file": "server/reference-observed-view.mjs",
+          "contains": "row.checkedAt<=now"
+        },
+        {
+          "file": "server/reference-observed-view.mjs",
+          "contains": "visit.dateEvidence.verification!=='supported'"
+        },
+        {
+          "file": "server/reference-observed-view.mjs",
+          "contains": "readiness:'conditional'"
+        }
+      ],
+      "gap": "يلزم محول مصدر مستقل موثوق وسجل نسخة تخزينية تستوعب الأدلة وربط منسق وواجهة وتصدير قبل الاستعمال الفعلي؛ حقن ملاحظات اصطناعية لا يثبت تحقق أي معلومة حقيقية."
     }
   ]
 }
