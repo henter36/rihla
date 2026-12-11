@@ -126,7 +126,7 @@ test('a blocked review is reported, other errors surface as a failed check', asy
 test('wiring: the program day uses the check; a visit, a flow or offline stops it; the banner tone follows', () => {
   const shell = read('mobile/ui/AppShell.js');
   assert.match(shell, /const routeCheck=useRouteCheck\(routeCheckTarget\(program,source,today,!offline&&!\(sheet\|\|placing\|\|editFlow\)\),today\);/);
-  assert.match(shell, /if\(!idle\|\|!program\|\|program\.visit\)return null;/);
+  assert.match(shell, /if\(!idle\|\|!program\|\|program\.visit\|\|rv\.fromTripModel\(program\.model\)\)return null;/);
   assert.match(shell, /<DayScreen view=\{rck\.withCheck\(dm\.dayProgramView\(\{model:program\.model,dayId:program\.dayId,today\}\),routeCheck\)\}/);
   assert.match(read('mobile/ui/screens/DayScreen.js'), /<Banner text=\{view\.warning\} tone=\{view\.warningTone\}\/>/);
   const hook = read('mobile/ui/use-route-check.js');

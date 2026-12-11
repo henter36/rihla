@@ -7,6 +7,7 @@ import {DatePicker,TimePicker} from '../Pickers';
 const pm=require('../picker-model.cjs');
 import {Radio} from '../PlaceSearch';
 import {RouteStep} from './EditFlow';
+import ReferencePlan from '../ReferencePlan';
 const nt=require('../new-trip-model.cjs');
 const gj=require('../generation-job.cjs');
 const gf=require('../../generation-form.cjs');
@@ -14,6 +15,7 @@ const em=require('../edit-model.cjs');
 const ap=require('../auto-places.cjs');
 const am=require('../auto-mode.cjs');
 const fm=require('../fixed-model.cjs');
+const rv=require('../reference-plan-view.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
 function Chips({options,values,onToggle,label}){
@@ -170,7 +172,10 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   }).finally(()=>setBusy(false));
  };
  const formError=nt.check(form);
- const showDraft=d=>{setWait(null);setDraft(d);setStep('draft')};
+ // A draft the model planned end to end (#485) is reviewed and saved as it is: no place
+ // picking or route review here, those are the model's (owner, 11 Dec).
+ const stepFor=d=>rv.fromDraft(d)?'plan':'draft';
+ const showDraft=d=>{setWait(null);setDraft(d);setStep(stepFor(d))};
  // #320: the server keeps the accepted request; this screen only reads its state while open.
  const timer=useRef(null),alive=useRef(true);
  useEffect(()=>()=>{alive.current=false;clearTimeout(timer.current)},[]);
@@ -200,7 +205,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    r=>r.draft?showDraft(r.draft):follow(r.status,id,0),()=>setStep('basics'));
  };
  // The generation may finish after a dropped connection: read it back without searching again.
- const recover=()=>call(api.read(attempt),d=>{setDraft(d);setStep('draft')});
+ const recover=()=>call(api.read(attempt),showDraft);
  // Reopened after the app closed (#320): read the same request back once; a miss is explained, not retried.
  const begin=useRef(null);
  const legacyResume=id=>api.read(id).then(showDraft).catch(e=>{setError(nt.resumeError(e));setStep('basics')});
@@ -265,16 +270,30 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   setRoute({template:t,selection,chosen:em.carryChosen(selection,route.chosen)});setReview(null);setStep('route');
  });
  const approve=()=>call(api.approve(attempt,review.reviewId),r=>{onAttempt?.(null);onSaved(r.trip.id,r.trip.destination??form.destination.trim())});
+ const reference=draft&&rv.fromDraft(draft);
+ const planned=reference&&rv.planView(reference.plan);
+ const saveReference=()=>{
+  setBusy(true);setError('');
+  api.approveReference(attempt,rv.saveBody(reference.revision)).then(r=>{
+   const id=rv.savedTripId(r);
+   onAttempt?.(null);
+   if(id)onSaved(id,r?.trip?.destination??form.destination.trim());
+  }).catch(e=>{
+   const out=rv.saveError(e);
+   setError(out.text);setAccepted(false);
+   if(out.reread)return api.read(attempt).then(showDraft).catch(()=>null);
+  }).finally(()=>setBusy(false));
+ };
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen,draft?.model);
  const dv=draft&&nt.draftView(draft);
  const placeList=ap.placesView(route);
- const back={basics:onCancel,draft:null,route:()=>setStep('draft'),review:()=>setStep('route')}[step]??null;
+ const back={basics:onCancel,draft:null,plan:null,route:()=>setStep('draft'),review:()=>setStep('route')}[step]??null;
 
  return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
   <View style={s.head}>
    {back&&<Pressable accessibilityRole="button" accessibilityLabel="رجوع" onPress={back} style={s.back}><Txt style={{color:c.primary}}>→ رجوع</Txt></Pressable>}
    <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{dv?dv.title:'رحلة جديدة'}</Txt>
-   <Txt style={s.muted}>{{basics:'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم نجهّز الأماكن والانتقالات لتعتمدها.',route:'غيّر مكان أي محطة أو وسيلة الانتقال.',review:'راجع الأماكن والانتقالات ثم احفظ.'}[step]}</Txt>
+   <Txt style={s.muted}>{{basics:'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم نجهّز الأماكن والانتقالات لتعتمدها.',plan:'هذا برنامج مقترح بالترتيب والأوقات التي أعدها. راجعه ثم احفظه.',route:'غيّر مكان أي محطة أو وسيلة الانتقال.',review:'راجع الأماكن والانتقالات ثم احفظ.'}[step]}</Txt>
   </View>
   {error!==''&&<Banner tone="danger" text={error}/>}
 
@@ -301,6 +320,14 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   {step==='draft'&&dv&&!edit&&<><Draft view={dv} onEdit={dv.expired?null:startEdit}/>
    {dv.canReview&&<Button title={busy?ap.TEXT.preparing:'جهّز الأماكن والانتقالات'} disabled={busy} onPress={startRoute}/>}
    <Button variant="quiet" title="ابدأ من جديد" disabled={busy} onPress={()=>{known.current=ap.emptyKnown();setDraft(null);setAttempt(null);setRoute(null);setReview(null);setStep('basics')}}/></>}
+
+  {step==='plan'&&planned&&<>
+   <ReferencePlan view={planned}/>
+   <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} aria-checked={accepted} onPress={()=>setAccepted(v=>!v)} style={[s.consent,accepted&&s.chipOn]}>
+    <Txt>{accepted?'☑':'☐'} {rv.SAVE.consent}</Txt>
+   </Pressable>
+   <Button title={busy?rv.SAVE.saving:rv.SAVE.cta} disabled={busy||!accepted} onPress={saveReference}/>
+   <Button variant="quiet" title="ابدأ من جديد" disabled={busy} onPress={()=>{setDraft(null);setAttempt(null);setAccepted(false);onAttempt?.(null);setStep('basics')}}/></>}
 
   {step==='route'&&note&&<Banner tone="info" text={note}/>}
   {step==='route'&&routeView&&<><RouteStep view={routeView} locality={locality} search={api.search} open={open} onOpen={setOpen} onPick={pick} onMode={mode}

@@ -1,0 +1,77 @@
+// #21 / #485: the phone shows the model's draft, saves it with the proposed body, and reopens
+// the saved trip from «رحلاتي» (online or from the device copy).
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
+const require = createRequire(import.meta.url);
+const rv = require('../mobile/ui/reference-plan-view.cjs');
+const ex = JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-plan.json', import.meta.url), 'utf8'));
+const yaml = readFileSync(new URL('../contracts/openapi.yaml', import.meta.url), 'utf8');
+const src = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+
+test('a draft carrying the model plan is recognised with its revision; a legacy draft is not', () => {
+  const d = {trip: {id: 't', revision: 3}, referencePlan: ex.plan};
+  assert.deepEqual(rv.fromDraft(d), {plan: ex.plan, revision: 3});
+  assert.equal(rv.fromDraft({trip: {revision: 3}, model: {}}), null);
+  assert.equal(rv.fromDraft({trip: {}, referencePlan: ex.plan}), null, 'no revision, no save');
+  assert.equal(rv.fromDraft({trip: {revision: 1}, referencePlan: {...ex.plan, strategy: 'other'}}), null);
+});
+
+test('the save body is ReferencePlanSaveProposed exactly, as in the proposed example', () => {
+  const body = rv.saveBody(1);
+  assert.deepEqual(body, ex.save);
+  const schema = JSON.parse(/^ {4}ReferencePlanSaveProposed: (.*)$/m.exec(yaml)[1]);
+  assert.deepEqual(Object.keys(body).sort(), [...schema.required].sort());
+  assert.equal(Object.hasOwn(body, 'reviewId'), false);
+});
+
+test('the saved trip id is read from the reply; nothing else is needed', () => {
+  assert.equal(rv.savedTripId({trip: {id: 'a'}}), 'a');
+  assert.equal(rv.savedTripId({status: 'saved', tripId: 'b'}), 'b');
+  assert.equal(rv.savedTripId({}), null);
+});
+
+test('a changed draft is read again; nothing is overwritten silently', () => {
+  assert.deepEqual(rv.saveError({status: 409}), {text: rv.SAVE.stale, reread: true});
+  assert.equal(rv.saveError({body: {code: 'REFERENCE_APPROVAL_STALE'}}).reread, true);
+  assert.equal(rv.saveError({status: 404}).text, rv.SAVE.expired);
+  assert.match(rv.saveError({status: 500}).text, /لم يُحفظ شيء/);
+});
+
+test('a saved trip model with the plan opens as the model program; a legacy model does not', () => {
+  assert.deepEqual(rv.fromTripModel({revision: 2, referencePlan: ex.plan}), {plan: ex.plan});
+  assert.equal(rv.fromTripModel({days: []}), null);
+  assert.equal(rv.fromTripModel(null), null);
+});
+
+test('the new-trip flow sends a model draft to its own step and saves with the proposed body', () => {
+  const flow = src('../mobile/ui/screens/NewTripFlow.js');
+  assert.match(flow, /const stepFor=d=>rv\.fromDraft\(d\)\?'plan':'draft';/);
+  assert.match(flow, /api\.approveReference\(attempt,rv\.saveBody\(reference\.revision\)\)/);
+  // Saving needs the traveler's acknowledgement; no route review or place picking on this path.
+  assert.match(flow, /disabled=\{busy\|\|!accepted\} onPress=\{saveReference\}/);
+  const plan = flow.slice(flow.indexOf("{step==='plan'&&planned&&"), flow.indexOf("{step==='route'&&note&&"));
+  assert.doesNotMatch(plan, /startRoute|RouteStep|reviewId/);
+  const shell = src('../mobile/ui/AppShell.js');
+  assert.match(shell, /approveReference:\(id,body\)=>source\.post\(`\/itineraries\/\$\{enc\(id\)\}\/approve`,body\)/);
+});
+
+test('«رحلاتي» opens a saved model trip read-only, from the server or the device copy', () => {
+  const shell = src('../mobile/ui/AppShell.js');
+  assert.match(shell, /const refTrip=program&&rv\.fromTripModel\(program\.model\);/);
+  assert.match(shell, /program&&refTrip&&<ReferenceTrip/);
+  assert.match(shell, /program&&!refTrip&&!program\.visit&&!flowOpen&&<DayScreen/);
+  // The automatic transition check reads legacy days only.
+  assert.match(shell, /program\.visit\|\|rv\.fromTripModel\(program\.model\)\)return null;/);
+  // The device copy is the model the server returned, kept as for every program.
+  assert.match(shell, /persist\(\{models:\{\[tripId\]:model\}\}\)/);
+});
+
+test('the shared plan screen lays out the view without rewording it', () => {
+  const screen = src('../mobile/ui/ReferencePlan.js');
+  assert.doesNotMatch(screen, /verification|basis|sourceIds/);
+  const view = rv.planView(ex.plan);
+  assert.equal(view.days.length, 2);
+  assert.deepEqual(view.days[0].items.map(i => i.type), ['leg', 'visit', 'leg', 'visit', 'leg']);
+});

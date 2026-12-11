@@ -140,4 +140,35 @@ function planView(plan) {
   return {days, issues, summary};
 }
 
-module.exports = {planView, statusLine, sourceLink, legView, priceText, isSettled};
+// Where the phone finds the model's program (#21). The shapes are the ones asked of the server
+// in #485 and still proposed: a draft from GET /itineraries/{id} carries `referencePlan`
+// beside its usual `trip.revision`; a saved trip's GET /trips/{id}/model carries the same plan.
+const isReference = plan => plan?.strategy === 'reference_model' && Array.isArray(plan.days);
+function fromDraft(draft) {
+  if (!isReference(draft?.referencePlan) || !Number.isInteger(draft.trip?.revision)) return null;
+  return {plan: draft.referencePlan, revision: draft.trip.revision};
+}
+const fromTripModel = model => (isReference(model?.referencePlan) ? {plan: model.referencePlan} : null);
+
+// ReferencePlanSaveProposed, exactly: saving is planning only, nothing is booked or confirmed.
+const saveBody = revision => ({saveMode: 'planning', baseRevision: revision, acceptTentativeActivities: true});
+
+// The saved trip's id from the approve reply; nothing else in it is trusted for display.
+const savedTripId = reply => reply?.trip?.id ?? reply?.tripId ?? null;
+
+const SAVE = {
+  consent: 'أفهم أن هذا برنامج تخطيط: لا حجز ولا تأكيد توفر، وما يحتاج تحققًا مذكور تحت كل زيارة.',
+  cta: 'احفظ الرحلة',
+  saving: 'جارٍ الحفظ…',
+  // A changed draft is read again before saving; never overwritten silently.
+  stale: 'تغيّرت المسودة منذ فتحها. أعدنا قراءتها؛ راجعها ثم احفظ.',
+  expired: 'انتهت صلاحية المسودة. ابدأ من جديد؛ لم يُحفظ شيء.',
+};
+function saveError(e) {
+  const code = e?.body?.code ?? e?.code;
+  if (e?.status === 409 || code === 'REFERENCE_APPROVAL_STALE') return {text: SAVE.stale, reread: true};
+  if (e?.status === 410 || e?.status === 404) return {text: SAVE.expired, reread: false};
+  return {text: 'تعذر الحفظ الآن. لم يُحفظ شيء؛ حاول مرة أخرى.', reread: false};
+}
+
+module.exports = {planView, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE};
