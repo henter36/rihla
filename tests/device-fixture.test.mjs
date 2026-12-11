@@ -95,6 +95,11 @@ test('reference_model device fixture accepts the current phone form, retains thr
   const post=async(path,body)=>fetch(base+path,{method:'POST',headers,body:JSON.stringify(body)});
   assert.equal((await (await get('/health')).json()).generationStrategy,'reference_model');
   assert.equal((await fetch(base+'/me/trips')).status,401);
+  assert.equal((await fetch(base+'/trips')).status,401);
+  assert.equal((await fetch(base+'/trips',{headers:{Authorization:'Bearer invalid'}})).status,401);
+  const probe=await get('/trips');
+  assert.equal(probe.status,200);
+  assert.deepEqual(await probe.json(),[]);
   const {requestId}=await (await get('/itineraries/request-id')).json();
   const date=new Date(Date.now()+14*86400000).toISOString().slice(0,10);
   const input={requestId,destination:'مدريد التجريبية',startDate:date,endDate:date,
@@ -125,6 +130,8 @@ test('reference_model device fixture accepts the current phone form, retains thr
   const {trip}=await saved.json();
   assert.deepEqual((await (await get('/trips/'+trip.id+'/model')).json()).referencePlan,plan.referencePlan);
   assert.equal((await (await get('/me/trips')).json()).trips[0].id,trip.id);
+  assert.deepEqual(await (await get('/trips')).json(),[]);
+  assert.equal((await post('/trips',{})).status,404);
   assert.equal((await post('/trips/'+trip.id+'/bookings',{})).status,404);
  }finally{await new Promise(resolve=>{f.server.close(resolve);f.server.closeAllConnections()})}
 });

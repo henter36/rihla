@@ -60,6 +60,8 @@ async function approveDraft(req,id,ctx){
  return reply(referenceSavedEnvelope(ctx.journey.approve(id,result.draftTripId,body)),201);
 }
 const routes=[
+ // Legacy connection probe only; native records remain in /me/trips.
+ ['GET',/^\/trips$/,()=>reply([])],
  ['GET',/^\/itineraries\/request-id$/,()=>reply({requestId:randomUUID()})],
  ['POST',/^\/itineraries\/jobs$/,(req,_id,ctx)=>startJob(req,ctx)],
  ['GET',jobPath,(_req,id,{journey})=>{const status=statusFor(id,journey.recover(id));return status?reply(status):missing()}],
