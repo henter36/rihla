@@ -21,8 +21,35 @@ test('an update needs a reason and the revision it was based on', () => {
 
 test('settings cover model, thinking, searches, tokens, per-day scaling and guidance', () => {
   const s = schema('AdminAiTaskSettingsProposed');
-  assert.deepEqual(new Set(Object.keys(s.properties)), new Set(['enabled', 'guidance', 'maxOutputTokens', 'maxToolCalls', 'model', 'perDay', 'reasoningEffort']));
+  assert.deepEqual(new Set(Object.keys(s.properties)), new Set(['enabled', 'guidance', 'maxOutputTokens', 'maxToolCalls', 'model', 'perDay', 'reasoningEffort',
+    'tools', 'searchContextSize', 'fallbackModel', 'timeoutSeconds', 'costReferenceUsd']));
+  assert.deepEqual(new Set(s.required), new Set(Object.keys(s.properties)));
   assert.equal(s.additionalProperties, false);
+});
+
+test('#542 phase 1: open task list, fixed text, triggers, timeout ceiling, cost reference is not a cap', () => {
+  const t = schema('AdminAiTaskProposed');
+  assert.equal(t.properties.task.enum, undefined);
+  assert.equal(t.properties.task.pattern, '^[a-z][a-z_]{0,39}$');
+  assert.equal(schema('AdminAiTaskHistoryProposed').properties.task.pattern, t.properties.task.pattern);
+  assert.doesNotMatch(yaml.slice(yaml.indexOf('  "/admin/ai-tasks/{task}":'), yaml.indexOf('  "/admin/ai-tasks/{task}/history":') + 900), /- "plan_trip"/);
+  for (const k of ['fixedInstructions', 'triggers']) assert.ok(t.required.includes(k), k);
+  assert.ok(t.properties.hardLimits.required.includes('maxTimeoutSeconds'));
+  assert.match(schema('AdminAiTaskSettingsProposed').properties.costReferenceUsd.description, /لا يمنع/);
+  const runs = schema('AdminAiTaskHistoryProposed').properties.revisions.items.properties.runs;
+  for (const k of ['fallbackRuns', 'overCostReference']) assert.ok(runs.required.includes(k), k);
+});
+
+test('the example keeps tools, fallback and timeout inside the catalog and the ceilings', () => {
+  const models = new Map(ex.list.models.map(m => [m.id, m]));
+  for (const t of [...ex.list.tasks, ex.update.response]) {
+    const s = t.settings, m = models.get(s.model);
+    assert.ok(s.tools.every(x => m.tools.includes(x)));
+    assert.equal(s.searchContextSize === null, !s.tools.includes('web_search'));
+    if (s.fallbackModel) { assert.notEqual(s.fallbackModel, s.model); assert.ok(s.tools.every(x => models.get(s.fallbackModel).tools.includes(x))); }
+    assert.ok(s.timeoutSeconds <= t.hardLimits.maxTimeoutSeconds);
+    assert.ok(t.fixedInstructions.length > 0 && t.triggers.length > 0);
+  }
 });
 
 test('the example uses only catalog models and supported efforts within the model limit', () => {

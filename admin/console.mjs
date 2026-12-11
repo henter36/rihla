@@ -1,5 +1,5 @@
 // Unified admin console (issue #75). Same-origin only; token kept in memory.
-import {sectionsFor, rolesText, reviewQueue, metricCards, alertRows, qualityCards, auditRows, validItineraryId, aiTaskCards, aiUpdate, aiUpdateError, aiHistoryRows, effortsFor, EFFORT_LABEL} from './console-model.mjs';
+import {sectionsFor, rolesText, reviewQueue, metricCards, alertRows, qualityCards, auditRows, validItineraryId, aiTaskCards, aiUpdate, aiUpdateError, aiHistoryRows, effortsFor, EFFORT_LABEL, TOOL_LABEL, DEPTH_LABEL} from './console-model.mjs';
 
 const $ = id => document.getElementById(id);
 const state = {token: '', library: null, support: null, ai: null, epoch: 0};
@@ -119,6 +119,7 @@ function numberInput(name, value, max) {
 }
 function editForm(task) {
   const s = task.settings, models = state.ai.models;
+  const modelOf = id => models.find(m => m.id === id);
   const effort = select('reasoningEffort', effortsFor(models, s.model).map(e => [e, EFFORT_LABEL[e]]), s.reasoningEffort ?? '');
   const model = select('model', models.map(m => [m.id, m.label]), s.model);
   model.addEventListener('change', () => {
@@ -126,6 +127,21 @@ function editForm(task) {
     effort.replaceChildren(...effortsFor(models, model.value).map(e => el('option', {value: e}, EFFORT_LABEL[e])));
     effort.value = [...effort.options].some(o => o.value === keep) ? keep : (effort.options[0]?.value ?? '');
   });
+  const tools = el('fieldset', {class: 'tools'}, el('legend', {}, 'الأدوات'));
+  const renderTools = id => {
+    const keep = new Set([...tools.querySelectorAll('input:checked')].map(i => i.value));
+    const first = !tools.querySelector('input');
+    tools.replaceChildren(tools.firstChild, ...(modelOf(id)?.tools ?? []).map(t => {
+      const box = el('input', {type: 'checkbox', name: 'tools', value: t});
+      box.checked = first ? s.tools.includes(t) : keep.has(t);
+      return el('label', {class: 'row'}, box, TOOL_LABEL[t] ?? t);
+    }));
+  };
+  renderTools(s.model);
+  const depth = select('searchContextSize', [['', '— (بلا بحث ويب)'], ...Object.entries(DEPTH_LABEL)], s.searchContextSize ?? '');
+  const fallback = select('fallbackModel', [['', 'بلا احتياطي'], ...models.map(m => [m.id, m.label])], s.fallbackModel ?? '');
+  model.addEventListener('change', () => renderTools(model.value));
+  const reference = el('input', {name: 'costReferenceUsd', type: 'text', inputmode: 'decimal', dir: 'ltr', value: s.costReferenceUsd == null ? '' : String(s.costReferenceUsd), placeholder: 'فارغ = لا مرجع'});
   const enabled = el('input', {name: 'enabled', type: 'checkbox'});
   enabled.checked = s.enabled;
   const guidance = el('textarea', {name: 'guidance', maxlength: '20000'});
@@ -136,6 +152,9 @@ function editForm(task) {
     field('حد الرد (رموز)', numberInput('maxOutputTokens', s.maxOutputTokens, task.hardLimits.maxOutputTokens)),
     s.perDay ? field('بحث إضافي لكل يوم', numberInput('perDayToolCalls', s.perDay.toolCalls, 100)) : null,
     s.perDay ? field('رموز إضافية لكل يوم', numberInput('perDayOutputTokens', s.perDay.outputTokens, 200000)) : null,
+    tools, field('عمق البحث', depth), field('النموذج الاحتياطي', fallback),
+    field('المهلة (ثوانٍ)', numberInput('timeoutSeconds', s.timeoutSeconds, task.hardLimits.maxTimeoutSeconds)),
+    field('مرجع التكلفة للتشغيل ($) — للتنبيه فقط', reference),
     el('label', {class: 'row'}, enabled, 'مفعّلة'),
     field('التوجيه', guidance),
     field('سبب التعديل (مطلوب)', el('input', {name: 'reason', type: 'text', maxlength: '500', required: ''})),
@@ -148,7 +167,9 @@ function editForm(task) {
   return el('details', {}, el('summary', {}, 'تعديل'), form);
 }
 async function saveTask(task, form) {
-  const values = Object.fromEntries(new FormData(form));
+  const data = new FormData(form);
+  const values = Object.fromEntries(data);
+  values.tools = data.getAll('tools');
   values.enabled = form.elements.enabled.checked;
   const {errors, body} = aiUpdate(task, state.ai.models, values);
   const status = form.lastElementChild;
@@ -188,7 +209,11 @@ function renderAi(ai) {
       el('h3', {}, c.label, ' ', el('span', {class: c.enabled ? 'muted' : 'off'}, c.enabled ? `· المراجعة ${c.revision}` : '· موقوفة')),
       el('p', {class: 'muted'}, c.purpose),
       c.missingModel ? el('p', {class: 'error'}, 'النموذج المحفوظ غير موجود في كتالوج الخادم.') : null,
+      c.missingFallback ? el('p', {class: 'error'}, 'النموذج الاحتياطي المحفوظ غير موجود في كتالوج الخادم.') : null,
+      c.costWarning ? el('p', {class: 'warn'}, c.costWarning) : null,
       el('dl', {}, ...c.rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
+      el('details', {class: 'fixed'}, el('summary', {}, 'الجزء الثابت من المطالبة'),
+        el('pre', {dir: 'auto'}, c.fixed.text), el('p', {class: 'muted', dir: 'ltr'}, `sha256 ${c.fixed.fingerprint}`)),
       state.ai.canEdit ? editForm(byTask.get(c.task)) : null,
       el('div', {class: 'row'}, historyButton), history);
   }));
