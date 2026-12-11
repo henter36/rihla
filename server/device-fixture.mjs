@@ -3,6 +3,7 @@ import {searchPlaces} from './providers.mjs';
 import {createServer as createHttpServer} from 'node:http';
 import {createServer as createHttpsServer} from 'node:https';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {createItineraryGeneration} from './itinerary-generation.mjs';
 import {createGenerationQueueDispatch} from './generation-queue-dispatch.mjs';
 import {startGenerationQueueSchedule} from './generation-queue-schedule.mjs';
@@ -10,6 +11,7 @@ import {generationJobPath,handleGenerationJobHttp} from './generation-job-http.m
 import {modelFirstDeviceServices,MODEL_FIRST_DEVICE_ENV} from './model-first-device-fixture.mjs';
 import {createServer} from './index.mjs';
 import {openOwnedStore} from './owned-store.mjs';
+import {createReferenceDeviceSession} from './reference-device-fixture.mjs';
 const DAY=86400000;
 const fail=code=>Object.assign(Error(code),{code});
 export const FIXTURE_TOKEN_PREFIX='rihla-fixture-';
@@ -83,10 +85,14 @@ export function seedFixture(store,now=Date.now()){
 }
 export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),now=Date.now(),bookingChanges=false,generationStrategy='legacy'}={}){
  const binding=fixtureBinding(host,tls);
- if(!['legacy','model_first'].includes(generationStrategy))throw fail('FIXTURE_GENERATION_STRATEGY_INVALID');
+ if(!['legacy','model_first','reference_model'].includes(generationStrategy))throw fail('FIXTURE_GENERATION_STRATEGY_INVALID');
  const modelFirst=generationStrategy==='model_first';
  if(typeof bookingChanges!=='boolean')throw fail('FIXTURE_BOOKING_MODE_INVALID');
  if(!/^rihla-fixture-[a-f0-9]{48}$/.test(token))throw fail('FIXTURE_TOKEN_INVALID');
+ if(generationStrategy==='reference_model'){
+  if(bookingChanges)throw fail('FIXTURE_BOOKING_MODE_INVALID');
+  return referenceDeviceServer(binding,tls,token);
+ }
  // Separate in-memory database; no path accepted.
  // One synthetic owner, bound to the random fixture token, never a real account.
  const store=openOwnedStore(':memory:',{ownerId:'device-fixture'});
@@ -132,5 +138,40 @@ export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),n
   server.requestTimeout=120000;server.headersTimeout=15000;
   server.on('close',cleanup);
   return {server,token,host:binding.host,secure:binding.secure,generationStrategy,cleanup};
+ }catch(e){cleanup();throw e}
+}
+
+function referenceDeviceServer(binding,tls,token){
+ let live=true;
+ const secret=Buffer.from('Bearer '+token);
+ // The authorization closure is per request; never share an HTTP request
+ // across concurrent sessions. The database and synthetic owner stay local.
+ const scopeFor=req=>({
+  authorized(){
+   const value=req.headers.authorization,received=typeof value==='string'?Buffer.from(value):Buffer.alloc(0);
+   return live&&req.headersDistinct.authorization?.length===1&&received.length===secret.length&&timingSafeEqual(received,secret);
+  }
+ });
+ // The reference adapter's scope is bound to the individual request through
+ // AsyncLocalStorage, not a mutable global active request.
+ const requests=new AsyncLocalStorage();
+ const authorized=()=>requests.getStore()?.authorized()===true;
+ const scope={authorized,assertLive(){if(!authorized())throw fail('SESSION_NOT_LIVE')}};
+ const session=createReferenceDeviceSession({scope});
+ const cleanup=()=>{if(live){live=false;session.close()}};
+ const handle=(req,res)=>{
+  if(req.method==='GET'&&req.url==='/health'){
+   res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
+   res.end(JSON.stringify({status:'ok',mode:'synthetic-device-fixture',fixture:true,openaiConfigured:false,
+    mapsConfigured:false,providerResponses:'synthetic',database:'memory',bookingChanges:false,generationStrategy:'reference_model'}));
+   return;
+  }
+  return requests.run(scopeFor(req),()=>session.handler(req,res));
+ };
+ try{
+  const server=binding.secure?createHttpsServer({key:tls.key,cert:tls.cert,minVersion:'TLSv1.2'},handle):createHttpServer(handle);
+  server.requestTimeout=120000;server.headersTimeout=15000;
+  server.on('close',cleanup);
+  return {server,token,host:binding.host,secure:binding.secure,generationStrategy:'reference_model',cleanup};
  }catch(e){cleanup();throw e}
 }

@@ -43,7 +43,7 @@ const missing=()=>reply({error:'NOT_FOUND'},404);
 function readDraft(id,{journey,clock,readOwnedAppointments}){
  const result=journey.recover(id);
  if(result?.status!=='draft_ready')return missing();
- return reply(referenceDraftEnvelope(result,{now:clock(),ownedAppointments:readOwnedAppointments()}));
+ return reply(referenceDraftEnvelope(result,{now:clock(),ownedAppointments:readOwnedAppointments(id)}));
 }
 async function startJob(req,ctx){
  const raw=await readInput(req);
