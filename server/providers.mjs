@@ -61,13 +61,24 @@ export async function discover(input,{env=process.env,fetcher=fetch,profile='dis
 }
 // Internal structured discovery uses the same request transport and discovery
 // ledger operation. The caller cannot replace the configured model or ceilings.
-export async function requestStructuredDiscovery(input,{env=process.env,fetcher=fetch,modelBudgetProfile='legacy',instructions,format,ledger}={}){
+async function requestStructuredResearch(input,{env=process.env,fetcher=fetch,modelBudgetProfile='legacy',instructions,format,ledger}={},toolChoice='required'){
  if(!env.OPENAI_API_KEY||!env.OPENAI_MODEL)throw missing('OpenAI');
  if(typeof instructions!=='string'||!instructions.trim()||format?.type!=='json_schema'||format.strict!==true||format.schema?.type!=='object'){
   throw new ProviderError('BAD_INPUT','مخطط الاكتشاف المنظم غير صالح');
  }
  const body=discoveryRequestBody(input,{model:env.OPENAI_MODEL,modelBudgetProfile});
- return requestResearchResponse({...body,instructions,text:{format}},{env,fetcher,profile:'discovery',ledger});
+ return requestResearchResponse({...body,instructions,text:{format},tool_choice:toolChoice},{env,fetcher,profile:'discovery',ledger});
+}
+export async function requestStructuredDiscovery(input,options){
+ return requestStructuredResearch(input,options);
+}
+// Offline reference task only: keep the existing request ceilings and metering.
+// The configured transport cannot be used here until live dispatch is approved.
+export async function requestReferencePlanFixture(input,options){
+ if(typeof options?.fetcher!=='function'||options.fetcher===globalThis.fetch){
+  throw new ProviderError('BAD_INPUT','اختبار التخطيط المرجعي يتطلب ناقلًا محقونًا');
+ }
+ return requestStructuredResearch(input,options,'auto');
 }
 export async function computeRoute(input,{env=process.env,fetcher=fetch,signal,ledger}={}){if(!env.GOOGLE_MAPS_API_KEY){throw missing('Google Maps');}const modes={car:'DRIVE',walk:'WALK',transit:'TRANSIT'};if(!modes[input.mode]){throw new ProviderError('BAD_INPUT','وسيلة نقل غير مدعومة');}if(input.mode==='transit'&&Boolean(input.departureTime)===Boolean(input.arrivalTime)){throw new ProviderError('BAD_INPUT','حدد وقت المغادرة أو الوصول للنقل العام');}if(input.arrivalTime&&input.mode!=='transit'){throw new ProviderError('BAD_INPUT','وقت الوصول مخصص للنقل العام');}const origin=waypoint(input.originPlaceId,input.originPoint),destination=waypoint(input.destinationPlaceId,input.destinationPoint);if(!origin||!destination){throw new ProviderError('BAD_INPUT','نقطة انتقال غير صالحة');}const body={origin,destination,travelMode:modes[input.mode],languageCode:'ar',units:'METRIC',...(input.departureTime?{departureTime:input.departureTime}:{}),...(input.arrivalTime?{arrivalTime:input.arrivalTime}:{})};const raw=await request(fetcher,'https://routes.googleapis.com/directions/v2:computeRoutes',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':env.GOOGLE_MAPS_API_KEY,'X-Goog-FieldMask':'routes.duration,routes.distanceMeters,routes.legs.steps.travelMode,routes.legs.steps.transitDetails'+(input.mode==='transit'?',routes.legs.steps.staticDuration,routes.legs.steps.distanceMeters,routes.travelAdvisory.transitFare':'')},body:JSON.stringify(body)},'routes','compute_route',env,{signal,ledger});const route=raw.routes?.[0];if(!route||!/^\d+(\.\d+)?s$/.test(route.duration??'')){throw new ProviderError('NO_ROUTE','لم يرجع المزود مسارًا');}return {status:'provider_response',source:'Google Maps',retrievedAt:new Date().toISOString(),durationMinutes:Math.ceil(Number(route.duration.slice(0,-1))/60),distanceMeters:route.distanceMeters??null,legs:route.legs??[],...(input.mode==='transit'?{transitFare:route.travelAdvisory?.transitFare??null}:{}),note:'نتيجة مزود لحظية/مجدولة حسب الطلب؛ لا تحفظ تلقائيًا ولا تعني ضمان الوصول.'};}
 
