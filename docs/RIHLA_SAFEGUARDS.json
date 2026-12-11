@@ -4975,6 +4975,34 @@
       ]
     },
     {
+      "id": "research.reference-endpoint-aliases",
+      "area": "البحث والذكاء الاصطناعي",
+      "rule": "تُطبع تسمية start/end الخاصة بحدود اليوم المرجعي فقط عند تطابق طرف الوصلة مع الزيارة الأولى أو الأخيرة (أو يوم بلا زيارات) وعدم وجود معرّف متعارض أو وصلة طرفية منافسة. لا تغيير في الأوقات والمدد والأماكن والترتيب، ولا إصلاح لروابط مجهولة أو تشخيصات فعلية، ولا طلب جديد للمزود. يحتفظ تقرير المعايرة بالنتيجة الأصلية ويعرض التعديلات والتشخيص قبلها منفصلين.",
+      "value": "تطبيع تمثيل طرفي اليوم فقط؛ لا تغيير تعريف المهمة v1 أو بصمتها",
+      "decision": {
+        "by": "design",
+        "ref": "#483 / MAD22-REFERENCE-01-SOL"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-endpoint-aliases.mjs",
+          "contains": "!ids.has('start')&&!ids.has(start)"
+        },
+        {
+          "file": "server/reference-endpoint-aliases.mjs",
+          "contains": "day.legs.filter(leg=>leg.fromId==='start').length===1"
+        },
+        {
+          "file": "server/reference-fixture-integration.mjs",
+          "contains": "normalizeReferenceEndpoints(rawResult)"
+        },
+        {
+          "file": "server/reference-pilot-report.mjs",
+          "contains": "issuesBefore:inspectReferenceSchedule(result)"
+        }
+      ]
+    },
+    {
       "id": "research.reference-observed-view",
       "area": "البحث والذكاء الاصطناعي",
       "rule": "عرض اختباري منفصل للملاحظات المستقلة الموثوقة المقدمة من المستدعي: مطابقة هوية الزيارة المركبة ومعرّفها وتاريخها والحقل وقيمته، ومصدر مسجل ووقت قراءة وفحص صالحان لا يتجاوزان وقت الإسقاط. لا ترقية باستشهاد النموذج وحده. الفعالية ذات هوية وتاريخ مدعومين تبقى في الجدول المشروط إن غاب عنوان أو ساعات غير حاسمة؛ تعارض المكان أو النافذة أو وقوع الزيارة خارج نافذة مدعومة يعيدها لخيار للمراجعة. لا إعادة ترتيب أو تأكيد إتاحة/سعر/حجز، ولا تغيير في قارئ المسودة المحفوظة v3.",
