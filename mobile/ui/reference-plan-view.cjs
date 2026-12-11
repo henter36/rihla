@@ -128,9 +128,9 @@ function planView(plan) {
   });
   const issues = issueViews(plan.issues);
   // Saving is always offered; «conditional» only says that some facts still need checking.
-  const summary = quiet
-    ? 'لم يُتحقق من تفاصيل هذا البرنامج بعد، كالمواقع والساعات. تبقى الرحلة قابلة للحفظ والتعديل.'
-    : plan.readiness === 'conditional' ? 'بعض التفاصيل تحتاج تحققًا، وتبقى الرحلة قابلة للحفظ والتعديل.' : null;
+  let summary = null;
+  if (quiet) summary = 'لم يُتحقق من تفاصيل هذا البرنامج بعد، كالمواقع والساعات. تبقى الرحلة قابلة للحفظ والتعديل.';
+  else if (plan.readiness === 'conditional') summary = 'بعض التفاصيل تحتاج تحققًا، وتبقى الرحلة قابلة للحفظ والتعديل.';
   return {days, issues, summary};
 }
 
