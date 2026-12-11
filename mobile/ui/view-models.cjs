@@ -171,4 +171,13 @@ function accountView({preferences,inbox}){
  };
 }
 
-module.exports={stagesView,actionsView,tripsView,nowView,accountView,pendingConfirmations};
+// «رحلاتي» with no trip (#411 P0): the ways in that work now. «استكشف» waits (#529 freeze).
+// Planning needs the server; a booking is forwarded from «حسابي», which says how.
+function emptyEntries({canPlan=false,canForward=false}={}){
+ const out=[];
+ if(canPlan)out.push({id:'plan',title:'خطّط رحلة',hint:'صفها بكلماتك، ونعدّ برنامج كل يوم'});
+ if(canForward)out.push({id:'booking',title:'عندي حجز',hint:'حوّل تأكيد الحجز إلى عنوانك، ونبني البرنامج حوله'});
+ return out;
+}
+
+module.exports={stagesView,actionsView,tripsView,nowView,accountView,pendingConfirmations,emptyEntries};
