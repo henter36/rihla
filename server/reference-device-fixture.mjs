@@ -9,6 +9,7 @@ import {localInstant} from './research-transport.mjs';
 import {referenceFixtureJourneyAccess} from './reference-fixture-journey.mjs';
 import {referenceFixtureSummaries} from './reference-journey-envelopes.mjs';
 import {createReferenceFixtureHttp} from './reference-fixture-http.mjs';
+import {referenceReplayJourney} from './reference-device-replay.mjs';
 
 const ownerId='reference-device-fixture';
 const fail=code=>Object.assign(new Error(code),{code});
@@ -74,9 +75,15 @@ function fixtureDatabase(){
   return db;
  }catch(e){db.close();throw e}
 }
-export function createReferenceDeviceSession({scope,clock=Date.now}){
+export function createReferenceDeviceSession({scope,clock=Date.now,replay}){
  const db=fixtureDatabase(),contexts=new Map();
  try{
+  if(replay!==undefined){
+   const journey=referenceReplayJourney(db,{ownerId,clock,reportText:replay.reportText,evidenceText:replay.evidenceText});
+   const handler=createReferenceFixtureHttp({scope,journey,clock,readOwnedAppointments:()=>[],
+    summaries:()=>referenceFixtureSummaries(db,{ownerId,now:clock(),referenceFixtures:true}),referenceFixtures:true});
+   return {handler,close:()=>db.close()};
+  }
   const readOwnedAppointments=id=>contexts.get(id)?.appointments??[];
   const journey=referenceFixtureJourneyAccess(db,{ownerId,clock,referenceFixtures:true,readOwnedAppointments,
    env:{OPENAI_API_KEY:'synthetic-not-a-provider-key',RIHLA_PLAN_MODEL:'synthetic-reference-fixture'},fetcher:fixtureResponse});
