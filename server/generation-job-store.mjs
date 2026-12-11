@@ -12,6 +12,7 @@ import {initializeGenerationQueue,purgeGenerationQueue,discardGenerationQueue} f
 import {generationDraftSnapshot,restoreGenerationDraftSnapshot} from './generation-draft-snapshot.mjs';
 import {isReferenceDraftSnapshot,referenceDraftSnapshot,restoreReferenceDraftSnapshot} from './reference-draft-snapshot.mjs';
 import {referenceQuestionBody,readReferenceQuestionBody} from './reference-question-body.mjs';
+import {referencePartialBody,readReferencePartialBody} from './reference-partial-body.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 const time=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
@@ -216,9 +217,9 @@ export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures
   return {job,snapshot,snapshotFingerprint:fingerprint(stored.body)};
  }
  // A question is a short-lived result, not a trip or a resumable provider call.
- function completeReferenceQuestion(id,{question,expiresAt}={}){
+ function completeReferenceNonfinal(id,body,expiresAt){
   requireId(id);
-  const now=checkedClock(),body=JSON.stringify(referenceQuestionBody(question));
+  const now=checkedClock();
   if(!time(expiresAt)||expiresAt<=now){throw fail('GENERATION_RESULT_INVALID')}
   db.exec('BEGIN IMMEDIATE');
   try{
@@ -230,11 +231,13 @@ export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e}
  }
- function readReferenceQuestion(id){
+ function readReferenceNonfinal(id){
   requireId(id);
   const at=checkedClock();
   const row=db.prepare("SELECT d.body FROM owned_generation_drafts d JOIN owned_attempts a ON a.owner_id=d.owner_id AND a.id=d.id WHERE d.owner_id=? AND d.id=? AND a.status='blocked' AND a.input_fingerprint IS NOT NULL AND d.expires_at>?").get(ownerId,id,at);
-  return row?readReferenceQuestionBody(JSON.parse(row.body)):null;
+  if(!row){return null}
+  const body=JSON.parse(row.body);
+  return body.kind==='reference_partial_fixture'?readReferencePartialBody(body):readReferenceQuestionBody(body);
  }
  function writeProgress(id,next,executionToken=null){
   const row=progressFor.get(ownerId,id,executionToken);
@@ -316,6 +319,6 @@ export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures
   claimGenerationFocusedGap:claimFocusedGap,
   checkpointGenerationFocusedResult:checkpointFocused,
   completeGenerationJob:(id,options)=>complete(id,options),
-  ...(referenceFixtures===true?{completeReferenceGenerationFixture:(id,options)=>complete(id,options,true),readReferenceGenerationFixture:readReferenceFixture,completeReferenceQuestionFixture:completeReferenceQuestion,readReferenceQuestionFixture:readReferenceQuestion}:{})
+  ...(referenceFixtures===true?{completeReferenceGenerationFixture:(id,options)=>complete(id,options,true),readReferenceGenerationFixture:readReferenceFixture,completeReferenceQuestionFixture:(id,{question,expiresAt})=>completeReferenceNonfinal(id,JSON.stringify(referenceQuestionBody(question)),expiresAt),completeReferencePartialFixture:(id,{partial,expiresAt})=>completeReferenceNonfinal(id,JSON.stringify(referencePartialBody(partial)),expiresAt),readReferenceQuestionFixture:readReferenceNonfinal}:{})
  });
 }
