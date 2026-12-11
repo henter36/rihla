@@ -63,7 +63,11 @@ function withReferencePlan(req,res,handler){
  };
  handler(req,res);
 }
-async function readJson(req){const parts=[];for await(const p of req)parts.push(p);try{return JSON.parse(Buffer.concat(parts).toString('utf8'))}catch{return null}}
+async function readJson(req){
+ const parts=[];
+ for await(const p of req){parts.push(p)}
+ try{return JSON.parse(Buffer.concat(parts).toString('utf8'))}catch{return null}
+}
 async function referenceRoute(req,res,handler){
  const path=req.url.split('?')[0];
  if(req.method==='GET'&&DRAFT_PATH.test(path)||req.method==='POST'&&path==='/itineraries/generate')return withReferencePlan(req,res,handler);

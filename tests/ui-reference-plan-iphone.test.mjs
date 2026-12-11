@@ -22,7 +22,7 @@ test('the save body is ReferencePlanSaveProposed exactly, as in the proposed exa
   const body = rv.saveBody(1);
   assert.deepEqual(body, ex.save);
   const schema = JSON.parse(/^ {4}ReferencePlanSaveProposed: (.*)$/m.exec(yaml)[1]);
-  assert.deepEqual(Object.keys(body).sort(), [...schema.required].sort());
+  assert.deepEqual(new Set(Object.keys(body)), new Set(schema.required));
   assert.equal(Object.hasOwn(body, 'reviewId'), false);
 });
 
