@@ -230,7 +230,7 @@ try{
   const expectInOrder=async(label)=>{
    const shown=await lines();let at=0;
    for(const d of view.days){
-    for(const want of [`${d.date} · ${d.city}`,...d.items.flatMap(i=>i.type==='visit'?[i.time,...(i.fixed?['موعدك الثابت']:[]),i.title,...(i.source?[`المصدر: ${i.source.label}`]:[])]:[i.text])]){
+    for(const want of [`${d.label} · ${d.city}`,...d.items.flatMap(i=>i.type==='visit'?[i.time,...(i.fixed?['موعدك الثابت']:[]),i.title,...(i.source?[`المصدر: ${i.source.label}`]:[])]:[i.text])]){
      const k=shown.indexOf(want,at);
      assert.ok(k>=at,`${label}: «${want}» shown in the model's order`);
      at=k+1;
