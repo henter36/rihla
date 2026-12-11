@@ -4,16 +4,16 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const {plan,save}=JSON.parse(read('contracts/examples/proposed/reference-plan.json'));
-const schemas=Object.fromEntries(read('contracts/openapi.yaml').split('\n').filter(l=>/^    Reference\w+Proposed: /.test(l)).map(l=>{const at=l.indexOf(': ');return [l.slice(4,at),JSON.parse(l.slice(at+2))]}));
+const schemas=Object.fromEntries(read('contracts/openapi.yaml').split('\n').filter(l=>/^ {4}Reference\w+Proposed: /.test(l)).map(l=>{const at=l.indexOf(': ');return [l.slice(4,at),JSON.parse(l.slice(at+2))]}));
 test('reference planning fixtures use proposed schemas, without a new HTTP route or route review receipt',()=>{
  assert.ok(Object.keys(schemas).length>0);
  for(const s of Object.values(schemas))assert.equal(s['x-status'],'proposed');
- assert.deepEqual(Object.keys(save).sort(),[...schemas.ReferencePlanSaveProposed.required].sort());
+ assert.deepEqual(new Set(Object.keys(save)),new Set(schemas.ReferencePlanSaveProposed.required));
  assert.equal(save.saveMode,'planning');
  assert.equal(save.acceptTentativeActivities,true);
  assert.ok(!Object.hasOwn(save,'reviewId'));
  assert.equal(plan.strategy,'reference_model');
- assert.deepEqual(Object.keys(plan).sort(),[...schemas.ReferencePlanProposed.required].sort());
+ assert.deepEqual(new Set(Object.keys(plan)),new Set(schemas.ReferencePlanProposed.required));
 });
 test('reference plan example preserves the model order and distinguishes a preliminary event and a protected appointment',()=>{
  const [first,second]=plan.days;
