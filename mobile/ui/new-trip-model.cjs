@@ -4,6 +4,7 @@
 const am = require('./activity-model.cjs');
 const dm = require('./day-model.cjs');
 const gf = require('../generation-form.cjs');
+const {parseTime} = require('../trip-presentation.cjs');
 const f = require('./format.cjs');
 const em = require('./edit-model.cjs');
 const DAY = 86400000;
@@ -67,6 +68,21 @@ function buildRequest(form, requestId, now = Date.now()) {
   const max = PACES.find(p => p.value === form.pace)?.max;
   const legacy = {destination: form.destination, startDate: form.startDate, endDate: endDate(form), basePlace: form.basePlace, zone, mode: form.mode, start: form.start, end: form.end, interests: form.interests, maxDailyActivities: max ? String(max) : '', minGap: '', fixed: form.fixed ?? []};
   return gf.buildGeneration(legacy, requestId, true, now);
+}
+
+// «ساعات اليوم» (#21): the daily window the planner fills, edited in 30-minute steps.
+// The request builder already rejects a day shorter than two hours; the bounds keep the steppers inside that.
+const DAY_STEP = 30, MIN_DAY = 120, LAST_END = 1410;
+function dayHours(form) {
+  const start = parseTime(form.start), end = parseTime(form.end);
+  const s = start ?? 540, e = end ?? 1200;
+  return {start: s, end: e, startMin: 0, startMax: e - MIN_DAY, endMin: s + MIN_DAY, endMax: LAST_END, step: DAY_STEP, text: `${f.clock(s)}–${f.clock(e)}`};
+}
+function setDayHour(form, key, minute) {
+  const h = dayHours(form);
+  const lo = key === 'start' ? h.startMin : h.endMin, hi = key === 'start' ? h.startMax : h.endMax;
+  if (!Number.isInteger(minute) || minute < lo || minute > hi) return form;
+  return {...form, [key]: f.clock(minute)};
 }
 
 // Validate before asking for a request id, so a form error costs no server call.
@@ -240,4 +256,4 @@ function resumeError(e) {
 }
 
 module.exports = {initialForm, buildRequest, check, endDate, zoneFor, zoneOf, draftView, draftSummary, generationError, editError, editRequest, optionsView, editPreviewView, ZONES, INTERESTS, PACES, MAX_DAYS,
-  PENDING_TTL_MS, pendingRecord, readPending, pendingView, resumeError, reopenOnReturn};
+  PENDING_TTL_MS, pendingRecord, dayHours, setDayHour, readPending, pendingView, resumeError, reopenOnReturn};
