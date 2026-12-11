@@ -2,7 +2,7 @@
 // The web build tolerates what the native renderer rejects, and a release iPhone build closes on any
 // uncaught render error (SIGABRT in ObjCTurboModule). This renders the real screen with React Native
 // host rules, against the real fixture over HTTP, through the app's own API source, and checks:
-//   create → the model's plan, 3 visits; resume of the same request → the same plan, no new request;
+//   create → the model's plan, 3 visits (09:00–20:00 and 09:00–19:00); resume of the same request → the same plan, no new request;
 //   resume of an unknown request → a message, no new request; refused input → words, not a code;
 //   a render error inside ScreenBoundary → a message, not a crash; no bare text outside <Text>.
 // Synthetic data only; no provider, no paid call. Not a substitute for the iPhone (#21).
@@ -147,8 +147,16 @@ const settle = async () => { for (let i = 0; i < 40; i++) await act(async () => 
     assert.ok(field.length > 0, 'destination kept');
     assert.equal(sent.length, before);
   });
-  await step('refused input (09:00–19:00 on this fixture): words, not a code', async () => {
+  await step('the owner\'s window 09:00–19:00: the model plan, 3 visits', async () => {
     const r = await mount({initial: form({end: '19:00'})});
+    await act(async () => press(r, 'اقترح البرنامج'));
+    await settle();
+    assert.match(shown(r), /هذا برنامج مقترح بالترتيب/);
+    assert.match(shown(r), /09:00–19:00/);
+    assert.deepEqual(bareText(r.toJSON()), []);
+  });
+  await step('refused input (a 09:00–18:00 window this fixture does not serve): words, not a code', async () => {
+    const r = await mount({initial: form({end: '18:00'})});
     await act(async () => press(r, 'اقترح البرنامج'));
     await settle();
     assert.doesNotMatch(shown(r), /REFERENCE_FIXTURE_INPUT_INVALID|\(400\)/);
