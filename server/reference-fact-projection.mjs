@@ -8,7 +8,7 @@ const nonblank=value=>typeof value==='string'&&value.trim().length>0;
 const bases=new Set(['source_reported','model_estimate','traveler','unknown']);
 
 function hasScope(row){
- return nonblank(row?.subjectId)&&nonblank(row.identity)&&nonblank(row.field)&&
+ return row!=null&&nonblank(row.subjectId)&&nonblank(row.identity)&&nonblank(row.field)&&
   (row.date===null||nonblank(row.date));
 }
 function sameScope(claim,row){
@@ -19,7 +19,7 @@ function validStamp(value){
  return nonblank(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
 }
 function trustedRow(row,basis){
- if(row?.basis!==basis||!validStamp(row.checkedAt)||row.value==null){return false}
+ if(row==null||row.basis!==basis||!validStamp(row.checkedAt)||row.value==null){return false}
  return basis==='traveler'||nonblank(row.sourceId);
 }
 function unchecked(basis){
