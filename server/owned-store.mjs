@@ -1,3 +1,4 @@
+import {ownedTripRecordReader} from './owned-trip-record-reader.mjs';
 import {initializeGenerationJobMetadata,generationJobAccess} from './generation-job-store.mjs';
 import {isReferenceDraftSnapshot} from './reference-draft-snapshot.mjs';
 import {generationQueueAccess} from './generation-queue-store.mjs';
@@ -20,7 +21,7 @@ import {generationExportReferences,readGenerationExport} from './generation-priv
 // server authentication, not supplied by a traveler. No legacy migration here.
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
-import {makeTripRecord,readTripRecord,projectTrip,appendTripNote} from './trip-model.mjs';
+import {makeTripRecord,projectTrip,appendTripNote} from './trip-model.mjs';
 import {recordSupportApproval} from './support-approval.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const validOwner=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
@@ -64,13 +65,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
    db.exec('COMMIT');
   }catch(e){db.exec('ROLLBACK');throw e}
  }catch(e){db.close();throw e}
- const getRecord=id=>{
-  const row=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?').get(ownerId,id);
-  if(!row)return null;
-  const record=readTripRecord(JSON.parse(row.body));
-  if(record.trip.id!==row.id||record.trip.revision!==row.revision)throw fail('TRIP_RECORD_MISMATCH');
-  return record;
- };
+ const getRecord=ownedTripRecordReader(db,ownerId).legacy;
  const recordFor=(trip,notes=[],choices=[])=>{
   if(!trip||Object.hasOwn(trip,'ownerId')||Object.hasOwn(trip,'owner_id'))throw fail('OWNED_STORE_CLIENT_OWNER_FORBIDDEN');
   return makeTripRecord(trip,notes,choices);
