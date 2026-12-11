@@ -17,7 +17,10 @@
 // Port 8788 on 127.0.0.1 must be free (the app's default server address).
 // --model-first needs a device fixture that reports generationStrategy==='model_first';
 // until the server exposes that mode the run stops instead of testing the legacy path.
-// --reference-stub (#21, until the server binds the model's plan, #485): the fixture still takes
+// --reference-model (#21, #565): the device fixture's synthetic model-planned journey through the
+// real server path (jobs, draft envelope, planning save, «رحلاتي», saved model), with the
+// documented scenario «مدريد التجريبية», one day, fixture-base. Three visits and four legs.
+// --reference-stub (#21, before the server bound the model's plan, #485): the fixture still takes
 // the request, and this script answers with the proposed contract envelopes
 // (contracts/examples/proposed/reference-journey-envelopes.json): the draft, the planning save
 // and the saved trip's model. It checks the screens, not the server.
@@ -37,6 +40,7 @@ const args=process.argv.slice(2);
 const webDir=args.includes('--web')?resolve(args[args.indexOf('--web')+1]??''):null;
 const modelFirst=args.includes('--model-first');
 const referenceStub=args.includes('--reference-stub');
+const referenceModel=args.includes('--reference-model');
 const rv=require('../mobile/ui/reference-plan-view.cjs');
 const envelopes=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-journey-envelopes.json',import.meta.url),'utf8'));
 const referenceExample={plan:envelopes.draft.referencePlan};
@@ -101,7 +105,9 @@ async function until(fn,label,timeout=30000){
 
 // The app's default server is http://127.0.0.1:8788 (App.js); serve the build and proxy the
 // fixture API on that one origin so the app needs no address change.
-const fixture=createFixtureServer({host:'127.0.0.1',...(modelFirst?{generationStrategy:'model_first'}:{})});
+const strategy=(modelFirst&&'model_first')||(referenceModel&&'reference_model')||null;
+const fixture=createFixtureServer({host:'127.0.0.1',...(strategy?{generationStrategy:strategy}:{})});
+if(referenceModel&&fixture.generationStrategy!=='reference_model')throw new Error('REFERENCE_MODEL_FIXTURE_UNAVAILABLE');
 if(modelFirst&&fixture.generationStrategy!=='model_first'){
  fixture.cleanup?.();
  throw new Error('MODEL_FIRST_FIXTURE_UNAVAILABLE: the device fixture does not report generationStrategy model_first yet.');
@@ -116,6 +122,12 @@ files.set('/',join(webDir,'index.html'));
 const api=fixture.server.listeners('request')[0];
 const front=http.createServer((req,res)=>{
  const file=req.method==='GET'?files.get(req.url.split('?')[0]):undefined;
+ // The reference fixture does not answer the app's connection probe (GET /trips) yet (#565):
+ // answer that one request with no legacy trips, only for an authorised session; nothing else.
+ if(referenceModel&&req.method==='GET'&&req.url==='/trips'){
+  if(req.headers.authorization!=='Bearer '+fixture.token)return json(res,401,{error:'SESSION_NOT_LIVE'});
+  return json(res,200,[]);
+ }
  if(file===undefined)return referenceStub?void referenceRoute(req,res,api):api(req,res);
  res.writeHead(200,{'Content-Type':TYPES[extname(file)]??'application/octet-stream'});
  res.end(readFileSync(file));
@@ -259,7 +271,59 @@ try{
   console.log(`PASS reference_stub — ${view.days.length} days, ${view.days.reduce((n,d)=>n+d.items.filter(i=>i.type==='visit').length,0)} visits and ${view.days.reduce((n,d)=>n+d.items.filter(i=>i.type==='leg').length,0)} legs in the model's order, saved once with the planning body, reopened as the saved trip`);
  }
 
+ // The real model-planned journey (#565): the phone's own form, the server's envelopes.
+ async function referenceModelRun(){
+  const sent=()=>bodies.filter(b=>b.method==='POST'&&/\/approve$/.test(b.path));
+  await connect();
+  // An empty «رحلاتي» offers «خطّط رحلة»; a list offers «+ رحلة جديدة».
+  await until(async()=>await exists('button','+ رحلة جديدة')||await exists('button','خطّط رحلة',false),'trips list');
+  if(await exists('button','+ رحلة جديدة'))await press('button','+ رحلة جديدة');else await press('button','خطّط رحلة',false);
+  await type('إلى أين؟','مدريد التجريبية');
+  await type('أين ستقيم؟','fixture-base');
+  await press('radio','1');
+  await press('checkbox','فن');
+  await press('checkbox','أوافق',false);
+  await press('button','اقترح البرنامج');
+  await until(()=>exists('button',rv.SAVE.cta),'model plan shown',90000);
+  const draft=bodies.findLast(b=>b.method==='GET'&&/^\/itineraries\/[0-9a-f-]{36}$/.test(b.path))?.json;
+  assert.ok(draft?.referencePlan,'the server returned the draft envelope');
+  assert.equal(Object.hasOwn(draft,'model'),false,'no legacy model in the envelope');
+  const view=rv.planView(draft.referencePlan);
+  const visits=view.days.flatMap(d=>d.items.filter(i=>i.type==='visit')),legs=view.days.flatMap(d=>d.items.filter(i=>i.type==='leg'));
+  assert.deepEqual([visits.length,legs.length],[3,4],'three visits and four legs');
+  const shown=await lines();let at=0;
+  for(const i of view.days[0].items){
+   const want=i.type==='visit'?i.title:`↓ ${i.text}`;
+   const k=shown.indexOf(want,at);
+   assert.ok(k>=at,`«${want}» shown in the model's order`);
+   at=k+1;
+  }
+  assert.equal(await exists('button','جهّز الأماكن والانتقالات'),false);
+  await press('button',rv.SAVE.cta);await sleep(500);
+  assert.equal(sent().length,0,'no approval before the acknowledgement');
+  await press('checkbox',rv.SAVE.consent.slice(0,20),false);
+  await press('button',rv.SAVE.cta);
+  await until(()=>sent().length>0,'approval answered',60000);
+  const saved=sent()[0].json;
+  assert.equal(saved?.status,'itinerary_saved');
+  assert.equal(saved.bookingExecuted,false);
+  await until(()=>exists('button','رجوع'),'saved trip opened');
+  // Full reload: the trip is listed from the server and opens with the same plan.
+  await cdp('Page.navigate',{url:'about:blank'});await sleep(300);
+  await connect();
+  await until(async()=>(await lines()).includes('مدريد التجريبية'),'saved trip listed after reload');
+  await press('button','افتح البرنامج',false);
+  await until(()=>exists('button','رجوع'),'saved trip reopened');
+  const again=await lines();let at2=0;
+  for(const v of visits){const k=again.indexOf(v.title,at2);assert.ok(k>=at2,`«${v.title}» after reopening`);at2=k+1}
+  assert.equal(sent().length,1,'one approval request');
+  assert.deepEqual(errors,[]);
+  console.log(`PASS reference_model — ${visits.length} visits and ${legs.length} legs in the model's order from the server, saved once (no booking), listed in «رحلاتي» and reopened after reload`);
+ }
+
  // 1. A synthetic three-day request through the existing screen.
+ if(referenceModel){await referenceModelRun()}
+ else{
  await connect();
  await until(()=>exists('button','+ رحلة جديدة'),'trips list');
  await press('button','+ رحلة جديدة');
@@ -339,6 +403,7 @@ try{
  assert.equal(generateCalls(),searches,'reload does not search again');
  assert.deepEqual(errors,[]);
  console.log(`PASS: «رحلة جديدة» web, ${modelFirst?'model_first':'legacy'} fixture — 3 days, ${view.days.reduce((n,d)=>n+d.items.length,0)} visits in server order with sources, ${shownLegs} transfer lines, resume without a new search, saved once, listed and intact after reload`);
+ }
  }
 }finally{
  try{ws?.close()}catch{/* closing */}
