@@ -156,6 +156,13 @@ export const EFFORT_LABEL = {none: 'بلا تفكير', low: 'منخفض', mediu
 const num = n => Number(n).toLocaleString('en-US');
 const modelOf = (models, id) => (models ?? []).find(m => m.id === id) ?? null;
 export const effortsFor = (models, id) => modelOf(models, id)?.reasoningEfforts ?? [];
+export const TOOL_LABEL = {web_search: 'بحث الويب', file_search: 'بحث الملفات', functions: 'أدوات المنصة'};
+export const DEPTH_LABEL = {low: 'منخفض', medium: 'متوسط', high: 'عالٍ'};
+const TRIGGER_LABEL = {on_request: 'عند الطلب', scheduled: 'مجدولة', event: 'عند حدث'};
+const usd = n => `${Math.round(n * 100) / 100} $`;
+const toolsText = s => s.tools.length
+  ? s.tools.map(t => t === 'web_search' && s.searchContextSize ? `${TOOL_LABEL[t]} (عمق ${DEPTH_LABEL[s.searchContextSize]})` : TOOL_LABEL[t] ?? t).join('، ')
+  : 'بلا أدوات';
 
 // What one run may use for a trip of `days` days: base plus per day, never past the model or the code ceiling.
 export function effectiveLimits(task, models, days = 1) {
@@ -181,6 +188,8 @@ export function aiTaskCards(data, {days = 7, now = Date.now()} = {}) {
     const s = t.settings, m = modelOf(data.models, s.model);
     const lim = effectiveLimits(t, data.models, days);
     const cost = outputCostCeiling(t, data.models, days);
+    const fallback = s.fallbackModel ? modelOf(data.models, s.fallbackModel) : null;
+    const ref = s.costReferenceUsd;
     return {
       task: t.task, label: t.label, purpose: t.purpose, revision: t.revision, enabled: s.enabled,
       rows: [
@@ -190,9 +199,20 @@ export function aiTaskCards(data, {days = 7, now = Date.now()} = {}) {
         ['حد الرد (رموز)', s.perDay ? `${num(s.maxOutputTokens)} + ${num(s.perDay.outputTokens)} لكل يوم` : num(s.maxOutputTokens)],
         ...(s.perDay ? [[`لرحلة ${days} أيام`, `حتى ${lim.toolCalls} عملية بحث و${num(lim.outputTokens)} رمز`]] : []),
         ...(cost == null ? [] : [['أعلى تكلفة للرد', `${cost} $ (دون البحث والمدخلات)`]]),
+        ['الأدوات', toolsText(s)],
+        ['النموذج الاحتياطي', !s.fallbackModel ? 'بلا احتياطي' : fallback ? fallback.label : `${s.fallbackModel} (غير موجود في الكتالوج)`],
+        ['المهلة', `${s.timeoutSeconds} ث (السقف ${t.hardLimits.maxTimeoutSeconds} ث)`],
+        ['مرجع التكلفة', ref == null ? 'لا مرجع' : `${usd(ref)} للتشغيل · للقياس فقط`],
+        ['متى تعمل', t.triggers.map(g => `${TRIGGER_LABEL[g.kind] ?? g.kind}: ${g.label}`).join('، ')],
         ['آخر تعديل', `${relativeTime(t.updatedAt, now)} · ${t.updatedBy ?? 'الإعداد الافتراضي'}`],
       ],
       missingModel: !m,
+      missingFallback: !!s.fallbackModel && !fallback,
+      // A warning, not a block (owner, #542): the ceiling of the reply alone already passes the reference.
+      costWarning: ref != null && cost != null && cost > ref
+        ? `أعلى تكلفة للرد ${s.perDay ? `لرحلة ${days} أيام ` : ''}(${usd(cost)}) تتجاوز مرجع التكلفة (${usd(ref)}). تنبيه فقط؛ لا يُمنع التشغيل.`
+        : null,
+      fixed: {text: t.fixedInstructions, fingerprint: t.fixedInstructionsFingerprint},
     };
   });
 }
@@ -217,27 +237,51 @@ export function aiUpdate(task, models, form) {
   if (task.settings.perDay) {
     perDay = {toolCalls: int(form.perDayToolCalls, 'البحث لكل يوم', 0, 100), outputTokens: int(form.perDayOutputTokens, 'الرموز لكل يوم', 0, 200000)};
   }
+  const tools = [...new Set([form.tools ?? []].flat().map(String))];
+  if (m && tools.some(t => !m.tools.includes(t))) errors.push('أداة غير مدعومة لهذا النموذج.');
+  let searchContextSize = null;
+  if (tools.includes('web_search')) {
+    searchContextSize = form.searchContextSize || null;
+    if (!DEPTH_LABEL[searchContextSize]) errors.push('اختر عمق البحث.');
+  }
+  const fallbackModel = form.fallbackModel || null;
+  const fb = fallbackModel ? modelOf(models, fallbackModel) : null;
+  if (fallbackModel && !fb) errors.push('النموذج الاحتياطي من الكتالوج فقط.');
+  else if (fallbackModel && fallbackModel === form.model) errors.push('النموذج الاحتياطي يختلف عن الرئيسي.');
+  else if (fb && tools.some(t => !fb.tools.includes(t))) errors.push('النموذج الاحتياطي لا يدعم الأدوات المختارة.');
+  const timeoutSeconds = int(form.timeoutSeconds, 'المهلة (ثوانٍ)', 10, Math.min(3600, task.hardLimits.maxTimeoutSeconds));
+  let costReferenceUsd = null;
+  const refText = String(form.costReferenceUsd ?? '').trim();
+  if (refText) {
+    costReferenceUsd = Number(refText);
+    if (!/^\d+(\.\d{1,2})?$/.test(refText) || costReferenceUsd > 10000) { errors.push('مرجع التكلفة: مبلغ بالدولار حتى منزلتين، من 0 إلى 10000، أو اتركه فارغًا.'); }
+  }
   const guidance = String(form.guidance ?? '');
   if (guidance.length > 20000) errors.push('التوجيه أطول من 20000 حرف.');
   const reason = String(form.reason ?? '').trim();
   if (reason.length < 3) errors.push('اكتب سبب التعديل.');
   if (errors.length) return {errors, body: null};
-  return {errors, body: {expectedRevision: task.revision, reason, settings: {model: m.id, reasoningEffort: effort, maxToolCalls, maxOutputTokens, perDay, enabled: !!form.enabled, guidance}}};
+  return {errors, body: {expectedRevision: task.revision, reason, settings: {model: m.id, reasoningEffort: effort, maxToolCalls, maxOutputTokens, perDay, enabled: !!form.enabled, guidance, tools, searchContextSize, fallbackModel, timeoutSeconds, costReferenceUsd}}};
 }
 
 export function aiUpdateError(status) {
   if (status === 409) return 'عدّل شخص آخر هذا الإعداد منذ فتحه. حدّث الصفحة وأعد التعديل.';
-  if (status === 422) return 'رفض الخادم القيم: نموذج غير مهيأ أو مستوى غير مدعوم أو رقم فوق السقف.';
+  if (status === 422) return 'رفض الخادم القيم: نموذج غير مهيأ، أو مستوى أو أداة غير مدعومة، أو رقم فوق السقف.';
   if (status === 403) return 'التعديل يحتاج دور ai_settings_admin.';
   return 'تعذر حفظ التعديل. لم يتغير شيء.';
 }
 
-const FIELD = {model: 'النموذج', reasoningEffort: 'مستوى التفكير', maxToolCalls: 'عمليات البحث', maxOutputTokens: 'حد الرد', perDay: 'الزيادة لكل يوم', enabled: 'التفعيل', guidance: 'التوجيه'};
+const FIELD = {model: 'النموذج', reasoningEffort: 'مستوى التفكير', maxToolCalls: 'عمليات البحث', maxOutputTokens: 'حد الرد', perDay: 'الزيادة لكل يوم', enabled: 'التفعيل', guidance: 'التوجيه',
+  tools: 'الأدوات', searchContextSize: 'عمق البحث', fallbackModel: 'النموذج الاحتياطي', timeoutSeconds: 'المهلة', costReferenceUsd: 'مرجع التكلفة'};
 const show = (field, v) => {
-  if (v == null) return '—';
+  if (v == null) return {fallbackModel: 'بلا احتياطي', costReferenceUsd: 'لا مرجع'}[field] ?? '—';
   if (field === 'reasoningEffort') return EFFORT_LABEL[v] ?? v;
   if (field === 'enabled') return v ? 'مفعّل' : 'موقوف';
   if (field === 'perDay') return `${v.toolCalls} بحث · ${num(v.outputTokens)} رمز`;
+  if (field === 'tools') return v.length ? v.map(t => TOOL_LABEL[t] ?? t).join(' و') : 'بلا أدوات';
+  if (field === 'searchContextSize') return DEPTH_LABEL[v] ?? v;
+  if (field === 'timeoutSeconds') return `${v} ث`;
+  if (field === 'costReferenceUsd') return usd(v);
   if (typeof v === 'number') return num(v);
   return String(v);
 };
@@ -248,6 +292,6 @@ export function aiHistoryRows(history, now = Date.now()) {
     by: r.by ?? 'الإعداد الافتراضي',
     reason: r.reason,
     changes: r.changes.length ? r.changes.map(c => `${FIELD[c.field] ?? c.field}: ${show(c.field, c.from)} ← ${show(c.field, c.to)}`).join('، ') : '—',
-    runs: r.runs.count ? [`${r.runs.succeeded} من ${r.runs.count} ناجحة`, r.runs.medianSeconds == null ? null : `${Math.round(r.runs.medianSeconds)} ث`, r.runs.meanCostUsd == null ? null : `${r.runs.meanCostUsd} $`, r.runs.meanScore == null ? null : `تقييم ${r.runs.meanScore}`].filter(Boolean).join(' · ') : 'لا تشغيلات',
+    runs: r.runs.count ? [`${r.runs.succeeded} من ${r.runs.count} ناجحة`, r.runs.medianSeconds == null ? null : `${Math.round(r.runs.medianSeconds)} ث`, r.runs.meanCostUsd == null ? null : `${r.runs.meanCostUsd} $`, r.runs.meanScore == null ? null : `تقييم ${r.runs.meanScore}`, r.runs.fallbackRuns ? `${r.runs.fallbackRuns} بالاحتياطي` : null, r.runs.overCostReference ? `${r.runs.overCostReference} فوق مرجع التكلفة` : null].filter(Boolean).join(' · ') : 'لا تشغيلات',
   }));
 }
