@@ -60,3 +60,21 @@ test('native saved trip export does not reconstruct legacy days and disappears f
  assert.deepEqual(access('owner_B').savedTrips(),[]);
  assert.throws(()=>referencePrivacyProjectionAccess(db,{ownerId:'owner_A'}),{code:'REFERENCE_PRIVACY_PROJECTION_INVALID'});
 });
+
+test('native review outcome is exported only within its owner scope and original expiry',t=>{
+ const {store,access}=fixture(t),a=access('owner_A'),other=access('owner_B');
+ const diagnostics=[{code:'PROTECTED_MISSING',dayId:'d1',subjectId:'protected-1'}];
+ const review={plan,diagnostics};
+ store.claimGenerationJob(ids[0],'review');
+ store.completeReferenceReviewFixture(ids[0],{review,expiresAt});
+ const refs=a.capture(now);
+ assert.deepEqual(refs,{drafts:[],outcomes:[{requestId:ids[0],expiresAt}]});
+ const expected={generationDrafts:[],generationOutcomes:[{requestId:ids[0],
+  expiresAt:new Date(expiresAt).toISOString(),outcome:{status:'review_needed',plan,diagnostics}}]};
+ assert.deepEqual(a.read(refs,now),expected);
+ assert.deepEqual(other.read(refs,now),{generationDrafts:[],generationOutcomes:[]});
+ assert.deepEqual(a.read(refs,expiresAt),{generationDrafts:[],generationOutcomes:[]});
+ assert.deepEqual(a.read({...refs,outcomes:[{requestId:ids[0],expiresAt:expiresAt+1}]},now),
+  {generationDrafts:[],generationOutcomes:[]});
+ assert.deepEqual(a.savedTrips(),[]);
+});

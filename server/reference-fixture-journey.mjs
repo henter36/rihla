@@ -77,6 +77,10 @@ export function referenceFixtureJourneyAccess(db,{ownerId,clock=Date.now,env,fet
    store.completeReferencePartialFixture(requestId,{partial:{plan:completed.plan,startDate:modelInput.startDate,endDate:modelInput.endDate},expiresAt});
    return recover(requestId);
   }
+  if(completed.status==='fixture_review_needed'){
+   store.completeReferenceReviewFixture(requestId,{review:{plan:completed.plan,diagnostics:completed.diagnostics},expiresAt});
+   return recover(requestId);
+  }
   return completed.status==='fixture_draft_stored'?recover(requestId):completed;
  }
  function approve(requestId,tripId,approval){

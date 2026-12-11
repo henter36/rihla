@@ -13,6 +13,7 @@ import {generationDraftSnapshot,restoreGenerationDraftSnapshot} from './generati
 import {isReferenceDraftSnapshot,referenceDraftSnapshot,restoreReferenceDraftSnapshot} from './reference-draft-snapshot.mjs';
 import {referenceQuestionBody,readReferenceQuestionBody} from './reference-question-body.mjs';
 import {referencePartialBody,readReferencePartialBody} from './reference-partial-body.mjs';
+import {referenceReviewBody,readReferenceReviewBody} from './reference-review-body.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 const time=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
@@ -237,6 +238,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures
   const row=db.prepare("SELECT d.body FROM owned_generation_drafts d JOIN owned_attempts a ON a.owner_id=d.owner_id AND a.id=d.id WHERE d.owner_id=? AND d.id=? AND a.status='blocked' AND a.input_fingerprint IS NOT NULL AND d.expires_at>?").get(ownerId,id,at);
   if(!row){return null}
   const body=JSON.parse(row.body);
+  if(body.kind==='reference_review_fixture'){return readReferenceReviewBody(body)}
   return body.kind==='reference_partial_fixture'?readReferencePartialBody(body):readReferenceQuestionBody(body);
  }
  function writeProgress(id,next,executionToken=null){
@@ -319,6 +321,6 @@ export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures
   claimGenerationFocusedGap:claimFocusedGap,
   checkpointGenerationFocusedResult:checkpointFocused,
   completeGenerationJob:(id,options)=>complete(id,options),
-  ...(referenceFixtures===true?{completeReferenceGenerationFixture:(id,options)=>complete(id,options,true),readReferenceGenerationFixture:readReferenceFixture,completeReferenceQuestionFixture:(id,{question,expiresAt})=>completeReferenceNonfinal(id,JSON.stringify(referenceQuestionBody(question)),expiresAt),completeReferencePartialFixture:(id,{partial,expiresAt})=>completeReferenceNonfinal(id,JSON.stringify(referencePartialBody(partial)),expiresAt),readReferenceQuestionFixture:readReferenceNonfinal}:{})
+  ...(referenceFixtures===true?{completeReferenceGenerationFixture:(id,options)=>complete(id,options,true),readReferenceGenerationFixture:readReferenceFixture,completeReferenceQuestionFixture:(id,{question,expiresAt})=>completeReferenceNonfinal(id,JSON.stringify(referenceQuestionBody(question)),expiresAt),completeReferencePartialFixture:(id,{partial,expiresAt})=>completeReferenceNonfinal(id,JSON.stringify(referencePartialBody(partial)),expiresAt),completeReferenceReviewFixture:(id,{review,expiresAt})=>completeReferenceNonfinal(id,JSON.stringify(referenceReviewBody(review)),expiresAt),readReferenceQuestionFixture:readReferenceNonfinal}:{})
  });
 }
