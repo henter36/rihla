@@ -5,8 +5,10 @@ function normalizeDay(day){
  const ids=new Set([...day.visits,...day.legs,...day.preliminaryOptions].map(item=>item.id));
  const start=day.id+':start',end=day.id+':end';
  const first=day.visits[0]?.id??end,last=day.visits.at(-1)?.id??start;
- const canStart=!ids.has('start')&&!ids.has(start)&&!day.legs.some(leg=>leg.fromId===start);
- const canEnd=!ids.has('end')&&!ids.has(end)&&!day.legs.some(leg=>leg.toId===end);
+ const canStart=!ids.has('start')&&!ids.has(start)&&!day.legs.some(leg=>leg.fromId===start)&&
+  day.legs.filter(leg=>leg.fromId==='start').length===1;
+ const canEnd=!ids.has('end')&&!ids.has(end)&&!day.legs.some(leg=>leg.toId===end)&&
+  day.legs.filter(leg=>leg.toId==='end').length===1;
  const changes=[];
  const legs=day.legs.map(leg=>{
   let {fromId,toId}=leg;
