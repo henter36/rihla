@@ -15,8 +15,8 @@ const draftRef=draft=>({requestId:draft.requestId,tripId:draft.trip.id,revision:
 const outcomeRef=row=>({requestId:row.id,expiresAt:row.expires_at});
 function checkReferences(refs){
  if(!Array.isArray(refs?.drafts)||!Array.isArray(refs.outcomes)||
-  !refs.drafts.every(d=>uuid(d?.requestId)&&uuid(d.tripId)&&revision(d.revision)&&time(d.expiresAt))||
-  !refs.outcomes.every(o=>uuid(o?.requestId)&&time(o.expiresAt))){throw fail()}
+  !refs.drafts.every(d=>d!=null&&uuid(d.requestId)&&uuid(d.tripId)&&revision(d.revision)&&time(d.expiresAt))||
+  !refs.outcomes.every(o=>o!=null&&uuid(o.requestId)&&time(o.expiresAt))){throw fail()}
 }
 function decodeOutcome(row){
  const body=JSON.parse(row.body);
@@ -44,7 +44,7 @@ export function referencePrivacyProjectionAccess(db,{ownerId,referenceFixtures=f
   const outcomes=new Map(refs.outcomes.map(o=>[o.requestId,o]));
   const generationDrafts=draftsAt(at).filter(d=>{
    const ref=drafts.get(d.requestId);
-   return ref?.tripId===d.trip.id&&ref.revision===d.trip.revision&&ref.expiresAt===Date.parse(d.expiresAt);
+   return ref!=null&&ref.tripId===d.trip.id&&ref.revision===d.trip.revision&&ref.expiresAt===Date.parse(d.expiresAt);
   });
   const generationOutcomes=outcomesAt(at).filter(row=>outcomes.get(row.id)?.expiresAt===row.expires_at)
    .map(row=>({requestId:row.id,expiresAt:new Date(row.expires_at).toISOString(),outcome:decodeOutcome(row)}));
