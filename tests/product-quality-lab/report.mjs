@@ -18,7 +18,7 @@ function group(runs) {
 export function compare(baseline, candidate) {
   const left = group(baseline);
   const right = group(candidate);
-  return [...new Set([...left.keys(), ...right.keys()])].sort().map(key => {
+  return [...new Set([...left.keys(), ...right.keys()])].sort((a, b) => a.localeCompare(b, 'en')).map(key => {
     const before = left.get(key);
     const after = right.get(key);
     const differences = Object.fromEntries(Object.keys((before ?? after).metrics).map(metric => {
@@ -39,7 +39,7 @@ async function read(path) {
 }
 
 export async function report(catalogPath, baselinePath, candidatePath) {
-  const [catalog, baseline, candidate] = await Promise.all([catalogPath, baselinePath, candidatePath].map(read));
+  const [catalog, baseline, candidate] = await Promise.all([catalogPath, baselinePath, candidatePath].map(path => read(path)));
   const evaluateRun = run => {
     const reference = catalog.value.cases.find(item => item.id === run.caseId);
     if (!reference) throw new Error(`Unknown case: ${run.caseId}`);
@@ -50,6 +50,6 @@ export async function report(catalogPath, baselinePath, candidatePath) {
     missingCases: catalog.value.cases.filter(item => !measured.has(item.id)).map(item => item.id),
     version: 1, referenceSha256: catalog.sha256,
     baselineSha256: baseline.sha256, candidateSha256: candidate.sha256,
-    cases: compare(baseline.value.map(evaluateRun), candidate.value.map(evaluateRun)),
+    cases: compare(baseline.value.map(run => evaluateRun(run)), candidate.value.map(run => evaluateRun(run))),
   };
 }

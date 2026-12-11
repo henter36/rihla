@@ -49,6 +49,11 @@ function factCoverage(facts) {
   };
 }
 
+function statusOf(pass) {
+  if (pass === null) return 'unknown';
+  return pass ? 'pass' : 'fail';
+}
+
 function schedule(snapshot) {
   const seen = new Set();
   const results = [];
@@ -67,7 +72,7 @@ function schedule(snapshot) {
       };
       seen.add(id);
       results.push(...Object.entries(checks).map(([check, pass]) => ({
-        id, date: day.date, check, status: pass === null ? 'unknown' : pass ? 'pass' : 'fail',
+        id, date: day.date, check, status: statusOf(pass),
       })));
       if (!previous || end > previous.end) previous = activity;
     }
@@ -85,8 +90,7 @@ function transferFits(previous, activity) {
 function compareRows(expected, observed) {
   return [...index(expected, 'expectation')].map(([id, row]) => {
     const value = observed.get(id);
-    return {id, status: !value ? 'unknown' :
-      isDeepStrictEqual(row.value, value.value) ? 'pass' : 'fail'};
+    return {id, status: statusOf(value ? isDeepStrictEqual(row.value, value.value) : null)};
   });
 }
 
