@@ -248,3 +248,73 @@ test('reference blocked envelopes expose only the known question or whole partia
  assert.throws(()=>referenceDraftEnvelope(partial),{code:'REFERENCE_ENVELOPE_INVALID'});
  assert.equal(f.calls(),1);
 });
+
+async function fixtureHttp(t,f,ownerId='owner_A'){
+ const {createServer}=await import('node:http');
+ const {createReferenceFixtureHttp}=await import('../server/reference-fixture-http.mjs');
+ const scope={authorized:()=>true,assertLive(){}};
+ const handler=createReferenceFixtureHttp({scope,journey:f.access(f.db,ownerId),clock:f.config.clock,
+  readOwnedAppointments:f.config.readOwnedAppointments,referenceFixtures:true,
+  summaries:()=>referenceFixtureSummaries(f.db,{ownerId,now:f.config.clock(),referenceFixtures:true})});
+ const server=createServer((req,res)=>{
+  if(req.headers.authorization!=='Bearer synthetic-token'){
+   res.writeHead(401);res.end();return;
+  }
+  return handler(req,res);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>{server.close(resolve);server.closeAllConnections()}));
+ const url='http://127.0.0.1:'+server.address().port;
+ return async (path,body,authorized=true)=>{
+  const response=await fetch(url+path,{method:body===undefined?'GET':'POST',
+   headers:{...(authorized?{Authorization:'Bearer synthetic-token'}:{}),'Content-Type':'application/json'},
+   ...(body===undefined?{}:{body:JSON.stringify(body)})});
+  return {status:response.status,cache:response.headers.get('Cache-Control'),
+   body:response.status===401?null:await response.json()};
+ };
+}
+test('reference fixture HTTP lifecycle: read, approve and recover native model without redispatch',async t=>{
+ const f=journeyFixture(t),api=await fixtureHttp(t,f),other=await fixtureHttp(t,f,'owner_B');
+ const jobs='/itineraries/jobs',draftPath='/itineraries/'+id;
+ assert.equal((await api(jobs,request,false)).status,401);
+ assert.equal(f.calls(),0);
+ const first=await api(jobs,request);
+ assert.equal(first.status,200);
+ assert.equal(first.cache,'no-store');
+ assert.equal(first.body.status,'draft_ready');
+ assert.deepEqual(await api(jobs+'/'+id),first);
+ assert.deepEqual(await api(jobs,request),first);
+ assert.equal((await api(jobs,{...request,request:'different'})).status,409);
+ assert.equal((await other(jobs+'/'+id)).status,404);
+ assert.equal((await other(draftPath)).status,404);
+ const draft=(await api(draftPath)).body;
+ assert.equal(draft.canApprove,true);
+ assert.equal(draft.referencePlan.days[0].visits[0].start,600);
+ assert.equal((await api(draftPath+'/approve',{...approval,baseRevision:2})).status,409);
+ const saved=await api(draftPath+'/approve',approval);
+ assert.equal(saved.status,201);
+ assert.equal(saved.body.bookingExecuted,false);
+ const trip=saved.body.trip;
+ assert.equal((await api(jobs+'/'+id)).body.savedTripId,trip.id);
+ assert.equal((await api(draftPath+'/approve',approval)).status,409);
+ assert.equal((await api('/me/trips')).body.trips[0].id,trip.id);
+ assert.deepEqual((await api('/trips/'+trip.id+'/model')).body.referencePlan,draft.referencePlan);
+ assert.equal((await other('/trips/'+trip.id+'/model')).status,404);
+ assert.deepEqual((await other('/me/trips')).body,{trips:[]});
+ assert.equal((await api('/trips/'+trip.id+'/bookings',{})).status,404);
+ assert.equal(f.calls(),1);
+});
+test('reference fixture HTTP review result remains blocked and cannot be approved',async t=>{
+ const f=journeyFixture(t),api=await fixtureHttp(t,f);
+ const input={...request,startDate:'2027-01-03',endDate:'2027-01-04'};
+ const jobs='/itineraries/jobs',draftPath='/itineraries/'+id;
+ const result=await api(jobs,input);
+ assert.equal(result.body.status,'blocked');
+ assert.equal(result.body.outcome.status,'review_needed');
+ assert.deepEqual(await api(jobs+'/'+id),result);
+ assert.equal((await api(draftPath)).status,404);
+ assert.equal((await api(draftPath+'/approve',approval)).status,409);
+ f.advance(1800000);
+ assert.equal((await api(jobs+'/'+id)).body.status,'unknown_outcome');
+ assert.equal(f.calls(),1);
+});
