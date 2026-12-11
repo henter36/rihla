@@ -23,7 +23,7 @@ function normalizeDeviceRequest(raw,now){
  const [day]=input.days;
  // Deliberately limited acceptance scenario, not a product restriction.
  if(input.days.length!==1||raw.destination!==city||day.zone!=='Europe/Madrid'||
-  day.startPlace!==base||day.start!==540||day.end!==1200||
+  day.startPlace!==base||day.start!==540||![1140,1200].includes(day.end)||
   (input.preferences?.maxDailyActivities??3)<3||day.activities.length>1){throw invalid()}
  const appointments=day.activities.map(a=>({id:a.id,date:day.date,zone:day.zone,title:a.title,
   place:a.place,start:a.start,durationMinutes:a.duration}));
@@ -46,6 +46,7 @@ function visit(id,title,name,start,appointment=null){
 const fixtureInstant=(date,minute,zone)=>localInstant(date,minute,zone).replace('.000Z','Z');
 function syntheticDay(input){
  const date=input.startDate,zone='Europe/Madrid',appointment=input.ownedAppointments[0];
+ const end=JSON.parse(input.request).discovery.planning.end;
  const visits=[visit('v1','حديقة اختبار اصطناعية','fixture-park',600),
   visit('v2','متحف اختبار اصطناعي','fixture-museum',720),
   visit('v3',appointment?.title??'سوق اختبار اصطناعي',appointment?.place??'fixture-market',840,appointment)];
@@ -54,7 +55,7 @@ function syntheticDay(input){
  const legs=anchors.slice(0,-1).map((from,i)=>({id:'l'+(i+1),fromId:from.id,toId:anchors[i+1].id,
   mode:input.mode,departAt:fixtureInstant(date,from.finish,zone),arriveAt:fixtureInstant(date,from.finish+15,zone),
   durationMinutes:15,duration:fact,note:null}));
- return {id:'d1',date,zone,city,start:540,end:1200,startPlace:place(base),endPlace:place(base),
+ return {id:'d1',date,zone,city,start:540,end,startPlace:place(base),endPlace:place(base),
   visits,legs,preliminaryOptions:[],freeTimeNote:'بيانات اختبار اصطناعية وليست برنامج سفر حقيقيًا'};
 }
 async function fixtureResponse(_url,options){
