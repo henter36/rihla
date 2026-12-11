@@ -37,17 +37,20 @@ function observeVisit(ctx,day,visit,base){
  const identity=fact(ctx,day,visit,'identity',visit.place.name,visit.place.identity);
  const location=fact(ctx,day,visit,'location',visit.place.address,visit.place.location);
  const dateEvidence=fact(ctx,day,visit,'date',day.date,visit.dateEvidence);
- const hours=fact(ctx,day,visit,'hours',{start:visit.openingStart,end:visit.openingEnd},visit.hours);
- const supportedWindow=hours.verification==='supported'&&Number.isSafeInteger(visit.openingStart)&&
-  Number.isSafeInteger(visit.openingEnd)&&visit.openingStart>=0&&visit.openingEnd<=1440&&visit.openingStart<visit.openingEnd;
+ const validWindow=Number.isSafeInteger(visit.openingStart)&&Number.isSafeInteger(visit.openingEnd)&&
+  visit.openingStart>=0&&visit.openingEnd<=1440&&visit.openingStart<visit.openingEnd;
+ const hours=fact(ctx,day,visit,'hours',validWindow?{start:visit.openingStart,end:visit.openingEnd}:null,visit.hours);
+ const supportedWindow=hours.verification==='supported'&&validWindow;
  return {...base,place:{...base.place,identity,location},dateEvidence,hours,
   openingStart:supportedWindow?visit.openingStart:null,openingEnd:supportedWindow?visit.openingEnd:null};
 }
 function retainEvent(visit){
- return visit.place.identity.verification==='supported'&&visit.place.location.verification==='supported'&&
-  visit.dateEvidence.verification==='supported'&&visit.hours.verification==='supported'&&
-  visit.openingStart!==null&&visit.openingEnd!==null&&visit.start>=visit.openingStart&&
-  visit.start+visit.durationMinutes<=visit.openingEnd;
+ if(visit.place.identity.verification!=='supported'||visit.dateEvidence.verification!=='supported'||
+  visit.place.location.verification==='conflicting'||visit.hours.verification==='conflicting'){return false}
+ // Missing opening hours or street address alone must not remove a dated
+ // event with supported identity and date. The whole view stays conditional.
+ return visit.openingStart===null||(visit.start>=visit.openingStart&&
+  visit.start+visit.durationMinutes<=visit.openingEnd);
 }
 function projectDay(ctx,day){
  // Use existing no-evidence projection on one visit at a time for its
@@ -61,7 +64,15 @@ function projectDay(ctx,day){
  const normalized={...day,visits:day.visits.map(v=>retained.has(v.id)?{...v,kind:'place'}:v)};
  const {plan}=projectUnverifiedReferenceDraft({result:'plan',days:[normalized]});
  const projected=plan.days[0],byId=new Map(observed.map(v=>[v.id,v]));
- return {day:{...projected,visits:projected.visits.map(v=>byId.get(v.id))},issues:plan.issues};
+ const options=projected.preliminaryOptions.map(option=>{
+  const visit=byId.get(option.id);
+  if(!visit||visit.kind!=='event'){return option}
+  return {...option,place:visit.place,dateEvidence:visit.dateEvidence,
+   reason:'تحتاج الفعالية إلى مراجعة الهوية أو التاريخ أو وقت الزيارة'};
+ });
+ const issues=plan.issues.map(issue=>issue.code==='EVENT_DATE_UNVERIFIED'&&byId.get(issue.activityId)?.dateEvidence.verification==='supported'?
+  {...issue,code:'EVENT_REVIEW_REQUIRED',note:'التاريخ مدعوم، لكن هوية الفعالية أو وقت الزيارة يحتاج مراجعة'}:issue);
+ return {day:{...projected,visits:projected.visits.map(v=>byId.get(v.id)),preliminaryOptions:options},issues};
 }
 export function projectObservedReferenceView(result,{sources,observations,now}={}){
  if(result.result==='needs_input'){return projectUnverifiedReferenceDraft(result)}
