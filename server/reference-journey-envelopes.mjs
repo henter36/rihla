@@ -73,7 +73,7 @@ function savedPhase(first,last,now){
 // booking/link/manage state. actionCount counts surfaced actions (none here).
 export function referenceFixtureSummaries(db,{ownerId,now,referenceFixtures=false}={}){
  if(referenceFixtures!==true||!Number.isSafeInteger(now)||now<0){throw invalid()}
- return ownedTripRecordReader(db,ownerId).list().filter(isNativeReferenceTrip).map(({trip})=>{
+ return ownedTripRecordReader(db,ownerId).list().filter(record=>isNativeReferenceTrip(record)).map(({trip})=>{
   const days=trip.referencePlan.days,first=days[0],last=days.at(-1);
   const cities=[...new Set(days.map(day=>day.city))];
   return {kind:'private_reference_trip',id:trip.id,revision:trip.revision,
