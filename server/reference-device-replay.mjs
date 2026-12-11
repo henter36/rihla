@@ -44,6 +44,7 @@ export function referenceReplayJourney(db,{ownerId,clock,reportText,evidenceText
   if(input.days.length!==1||raw.destination!==day.city||requested.date!==day.date||
    requested.zone!==day.zone||requested.start!==day.start||requested.end!==day.end||
    requested.startPlace!==day.startPlace.name||requested.mode!=='walk'||requested.activities.length||
+   (raw.travelers!==undefined&&(raw.travelers.adults!==2||raw.travelers.children!==0))||
    (input.preferences?.maxDailyActivities??3)<3){throw invalid()}
   const {requestId}=input,artifacts={reportText,evidenceText};
   const claim=store.claimObservedReferenceFixture(requestId,artifacts);
