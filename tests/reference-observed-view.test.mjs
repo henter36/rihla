@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {prepareObservedReferenceSnapshot,restoreObservedReferenceSnapshot} from '../server/reference-observed-snapshot.mjs';
+import {restoreConditionalReferencePlan} from '../server/reference-draft-snapshot.mjs';
 import {projectObservedReferenceView,referenceVisitIdentity} from '../server/reference-observed-view.mjs';
 const claim={basis:'source_reported',citations:[{url:'https://unverified.example',quote:'Unverified claim'}]};
 const estimate={basis:'model_estimate',citations:[]};
@@ -61,4 +63,36 @@ test('conflicting window does not become a scheduled event even if date is suppo
 test('source catalog is validated before evidence projection',()=>{
  assert.throws(()=>projectObservedReferenceView(result,{sources:[{...source,url:'http://fixture.example'}],observations:rows,now}),{code:'REFERENCE_OBSERVATIONS_INVALID'});
  assert.throws(()=>projectObservedReferenceView(result,{sources:[source,source],observations:rows,now}),{code:'REFERENCE_OBSERVATIONS_INVALID'});
+});
+
+function observedSnapshot(){
+ const input=structuredClone(result);
+ Object.assign(input.days[0].legs[0],{departAt:'2026-12-22T12:50:00+01:00',arriveAt:'2026-12-22T13:10:00+01:00',note:null});
+ Object.assign(input.days[0].legs[1],{departAt:'2026-12-22T15:45:00+01:00',arriveAt:'2026-12-22T16:05:00+01:00',note:null});
+ return prepareObservedReferenceSnapshot(input,{sources:[source],observations:rows,now});
+}
+test('observed snapshot round trip preserves evidence without changing the existing unchecked snapshot',()=>{
+ const snapshot=observedSnapshot(),reopened=restoreObservedReferenceSnapshot(JSON.parse(JSON.stringify(snapshot)));
+ assert.deepEqual(reopened,snapshot);
+ assert.notEqual(reopened.referencePlan,snapshot.referencePlan);
+ assert.equal(reopened.referencePlan.days[0].visits[0].kind,'event');
+ assert.deepEqual(reopened.referencePlan.sources,[source]);
+ assert.equal(reopened.referencePlan.days[0].visits[0].availability,'unknown');
+ assert.throws(()=>restoreConditionalReferencePlan(snapshot.referencePlan),{code:'REFERENCE_DRAFT_SNAPSHOT_INVALID'});
+});
+test('observed snapshot rejects dangling sources, unsupported events and provider claims outside its scope',()=>{
+ const invalid=[
+  s=>{s.referencePlan.sources=[]},
+  s=>{s.referencePlan.sources[0].retrievedAt='2026-12-12T00:00:00.000Z'},
+  s=>{s.referencePlan.days[0].visits[0].dateEvidence={basis:'source_reported',verification:'unchecked',sourceIds:[],checkedAt:null}},
+  s=>{s.referencePlan.days[0].visits[0].openingStart=900},
+  s=>{s.referencePlan.days[0].visits[0].price={amount:20,currency:'EUR'}},
+  s=>{s.referencePlan.days[0].visits[0].availability='reported_available'},
+  s=>{s.referencePlan.days[0].visits[0].duration={basis:'source_reported',verification:'supported',sourceIds:['s1'],checkedAt:stamp}},
+  s=>{s.referencePlan.days[0].visits[0].place.identity.quote='untrusted quote'}
+ ];
+ for(const mutate of invalid){
+  const snapshot=observedSnapshot();mutate(snapshot);
+  assert.throws(()=>restoreObservedReferenceSnapshot(snapshot));
+ }
 });
