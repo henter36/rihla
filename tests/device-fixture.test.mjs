@@ -84,3 +84,41 @@ test('device CLI recognizes explicit model-first mode without changing existing 
  const invalid=spawnSync(process.execPath,[fileURLToPath(script),'--model-first','--lan-tls'],{encoding:'utf8'});
  assert.equal(invalid.status,1);assert.match(invalid.stderr,/Usage:/);
 });
+
+test('reference_model device fixture accepts the current phone form, retains three visits and saves once',async()=>{
+ const f=createFixtureServer({generationStrategy:'reference_model'});
+ f.server.listen(0,'127.0.0.1');await once(f.server,'listening');
+ try{
+  const base='http://127.0.0.1:'+f.server.address().port;
+  const headers={Authorization:'Bearer '+f.token,'Content-Type':'application/json'};
+  const get=async path=>fetch(base+path,{headers});
+  const post=async(path,body)=>fetch(base+path,{method:'POST',headers,body:JSON.stringify(body)});
+  assert.equal((await (await get('/health')).json()).generationStrategy,'reference_model');
+  assert.equal((await fetch(base+'/me/trips')).status,401);
+  const {requestId}=await (await get('/itineraries/request-id')).json();
+  const date=new Date(Date.now()+14*86400000).toISOString().slice(0,10);
+  const input={requestId,destination:'مدريد التجريبية',startDate:date,endDate:date,
+   planning:{basePlace:'fixture-base',zone:'Europe/Madrid',mode:'walk',start:540,end:1200},
+   activityPreferences:{interests:['culture'],maxDailyActivities:3},
+   fixedAppointments:[{date,title:'موعد اختبار ثابت',place:'fixture-fixed',start:840,duration:30}],consent:true};
+  const jobs='/itineraries/jobs',draft='/itineraries/'+requestId;
+  assert.equal((await post(jobs,{...input,planning:{...input.planning,basePlace:'private lodging'}})).status,400);
+  const first=await post(jobs,input);
+  assert.equal(first.status,200);
+  const status=await first.json();
+  assert.equal(status.status,'draft_ready');
+  assert.deepEqual(await (await post(jobs,input)).json(),status);
+  assert.equal((await post(jobs,{...input,planning:{...input.planning,mode:'transit'}})).status,409);
+  const plan=await (await get(draft)).json();
+  assert.equal(plan.canApprove,true);
+  assert.equal(plan.referencePlan.days[0].visits.length,3);
+  assert.equal(plan.referencePlan.days[0].legs.length,4);
+  assert.equal(plan.referencePlan.days[0].visits[2].protectedActivityId,'user-fixed-1');
+  const saved=await post(draft+'/approve',{saveMode:'planning',baseRevision:1,acceptTentativeActivities:true});
+  assert.equal(saved.status,201);
+  const {trip}=await saved.json();
+  assert.deepEqual((await (await get('/trips/'+trip.id+'/model')).json()).referencePlan,plan.referencePlan);
+  assert.equal((await (await get('/me/trips')).json()).trips[0].id,trip.id);
+  assert.equal((await post('/trips/'+trip.id+'/bookings',{})).status,404);
+ }finally{await new Promise(resolve=>{f.server.close(resolve);f.server.closeAllConnections()})}
+});

@@ -37,8 +37,8 @@ export function referenceFixtureJourneyAccess(db,{ownerId,clock=Date.now,env,fet
   typeof readOwnedAppointments!=='function'){throw fail('REFERENCE_FIXTURE_ACCESS_REQUIRED')}
  const store=generationJobAccess(db,ownerId,{clock,referenceFixtures:true});
  const approvalStore=referenceFixtureApprovalAccess(db,{ownerId,clock,referenceFixtures:true});
- function appointments(){
-  const rows=readOwnedAppointments();
+ function appointments(requestId){
+  const rows=readOwnedAppointments(requestId);
   if(!Array.isArray(rows)){throw fail('REFERENCE_PROTECTED_CONTEXT_REQUIRED')}
   return structuredClone(rows);
  }
@@ -61,14 +61,14 @@ export function referenceFixtureJourneyAccess(db,{ownerId,clock=Date.now,env,fet
   return {status:'unknown_outcome',requestId};
  }
  async function start(input){
-  const {requestId,tripDays,modelInput}=fixtureInput(input),ownedAppointments=appointments();
+  const {requestId,tripDays,modelInput}=fixtureInput(input),ownedAppointments=appointments(requestId);
   const {fingerprint}=referencePlanTaskDefinition();
   const claimed=store.claimGenerationJob(requestId,JSON.stringify({modelInput,ownedAppointments,fingerprint}));
   if(!claimed.created){return recover(requestId)}
   const response=await runReferencePlanFixture({...modelInput,ownedAppointments},{env,fetcher,tripDays});
   const expiresAt=claimed.job.createdAt+GENERATION_LIMITS.ttlMinutes*60000;
   const completed=completeReferenceFixtureFromResponse({store,requestId,tripId:randomUUID(),revision:1,
-   expiresAt,response,expectedDates:modelInput,ownedAppointments:appointments()});
+   expiresAt,response,expectedDates:modelInput,ownedAppointments:appointments(requestId)});
   if(completed.status==='needs_input'){
    store.completeReferenceQuestionFixture(requestId,{question:{question:completed.question,reason:completed.reason},expiresAt});
    return recover(requestId);
@@ -90,7 +90,7 @@ export function referenceFixtureJourneyAccess(db,{ownerId,clock=Date.now,env,fet
   }
   // The UI submits a revision, never a raw body, digest, provider assertion or
   // protected context. The existing atomic transaction checks this digest.
-  return approvalStore.approve(requestId,{approval,expectedFingerprint:stored.snapshotFingerprint,ownedAppointments:appointments()});
+  return approvalStore.approve(requestId,{approval,expectedFingerprint:stored.snapshotFingerprint,ownedAppointments:appointments(requestId)});
  }
  return Object.freeze({start,recover,approve,get:tripId=>approvalStore.get(tripId)?.trip??null});
 }
