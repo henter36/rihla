@@ -19,9 +19,28 @@ function monitoringConfig({dsn, environment, release} = {}) {
   return {dsn: dsn.trim(), environment, release};
 }
 
-const CODE = /^[A-Z][A-Z0-9_]{1,59}$/;
-const TYPE = /^[A-Za-z][\w$.]{0,59}$/;
-const IDENT = /^[A-Za-z_$<][\w$.<>]{0,79}$/;
+// Exact allow-lists (GPT review of #445): a shape is not enough, since a booking reference
+// (ABC123) or a name written as ALI_ALQAHTANI looks like a code. A message is kept only when it
+// is one of the error codes the app itself handles; the type only when it is a built-in error.
+const KNOWN_CODES = new Set([
+  'BOOKING_DAY_NOT_FOUND', 'BOOKING_LINK_MISMATCH', 'BOOKING_PREVIEW_STALE',
+  'BOOKING_REVISION_CONFLICT', 'BOOKING_SERVICE_NOT_FOUND', 'DAY_ROUTE_ARRIVAL_CONFLICT',
+  'DURATION_REQUIRED', 'EDIT_ACTIVITY_NOT_FOUND', 'EDIT_COMPLETION_UNAVAILABLE',
+  'EDIT_DAY_NOT_FOUND', 'EDIT_DUPLICATE_ACTIVITY', 'EDIT_INPUT_INVALID', 'EDIT_PROTECTED_ACTIVITY',
+  'EDIT_REPLACEMENT_UNAVAILABLE', 'EDIT_REVISION_CONFLICT', 'EDIT_SLOT_CONFLICT',
+  'GENERATION_DRAFT_UNAVAILABLE', 'GENERATION_EDIT_STALE', 'GENERATION_REQUEST_ID_REUSED',
+  'LOCATION_APPROXIMATE', 'LOCATION_BUSY', 'LOCATION_DENIED', 'LOCATION_DISABLED',
+  'LOCATION_FOREGROUND_REQUIRED', 'LOCATION_INVALID', 'LOCATION_STALE', 'LOCATION_TIMEOUT',
+  'LODGING_CHECKOUT_AFTER_CHECKIN', 'LODGING_NIGHTS_INVALID', 'LODGING_PREVIEW_STALE',
+  'LODGING_REVISION_CONFLICT', 'LODGING_STAY_INVALID', 'NOT_FOUND', 'NO_FREE_GAP',
+  'PLACE_REQUIRED', 'REFERENCE_APPROVAL_STALE', 'ROUTE_ARRIVAL_CONFLICT',
+  'ROUTE_ESTIMATE_UNAVAILABLE', 'ROUTE_PLACE_CONFIRMATION_REQUIRED', 'ROUTE_REVIEW_EXPIRED',
+  'ROUTE_SAVED_PLACE_OBSOLETE', 'ROUTE_SELECTION_MISMATCH',
+]);
+const ERROR_TYPES = new Set(['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'EvalError', 'URIError', 'AggregateError']);
+const MECHANISMS = new Set(['onerror', 'onunhandledrejection', 'generic']);
+// The app's own bundle names only (Hermes on iOS/Android, the web export).
+const BUNDLE = /^(?:index(?:\.(?:ios|android))?\.bundle|main\.jsbundle|entry-[0-9a-f]{8,64}\.js)$/;
 const COMPONENT = /^[a-z][a-z0-9-]{0,39}$/;
 const int = n => (Number.isSafeInteger(n) && n >= 0 ? n : undefined);
 const short = s => (typeof s === 'string' && /^[\w .()-]{1,40}$/.test(s) ? s : undefined);
@@ -29,12 +48,14 @@ const short = s => (typeof s === 'string' && /^[\w .()-]{1,40}$/.test(s) ? s : u
 function fileName(f) {
   if (typeof f !== 'string') return undefined;
   const last = f.split(/[\\/]/).pop().split(/[?#]/)[0];
-  return /^[\w.-]{1,80}$/.test(last) ? last : undefined;
+  return BUNDLE.test(last) ? last : undefined;
 }
 function frame(f) {
   return {
     filename: fileName(f?.filename),
-    function: typeof f?.function === 'string' && IDENT.test(f.function) ? f.function : '?',
+    // Never the function name: a message with line breaks can be read as a stack line, so the
+    // name may be traveler text. Positions with the release are enough to find the code.
+    function: '?',
     lineno: int(f?.lineno),
     colno: int(f?.colno),
     in_app: f?.in_app === true,
@@ -43,10 +64,10 @@ function frame(f) {
 function exceptionValue(v) {
   const frames = Array.isArray(v?.stacktrace?.frames) ? v.stacktrace.frames.slice(-50).map(f => frame(f)) : null;
   return {
-    type: typeof v?.type === 'string' && TYPE.test(v.type) ? v.type : 'Error',
-    // Free text can hold anything the traveler typed or a server returned; only codes pass.
-    value: typeof v?.value === 'string' && CODE.test(v.value) ? v.value : '[redacted]',
-    mechanism: {type: typeof v?.mechanism?.type === 'string' && IDENT.test(v.mechanism.type) ? v.mechanism.type : 'generic', handled: v?.mechanism?.handled === true},
+    type: ERROR_TYPES.has(v?.type) ? v.type : 'Error',
+    // Free text can hold anything the traveler typed or a server returned; only known codes pass.
+    value: KNOWN_CODES.has(v?.value) ? v.value : '[redacted]',
+    mechanism: {type: MECHANISMS.has(v?.mechanism?.type) ? v.mechanism.type : 'generic', handled: v?.mechanism?.handled === true},
     ...(frames ? {stacktrace: {frames}} : {}),
   };
 }
@@ -148,4 +169,4 @@ function createMonitor({core, config, current, send}) {
   };
 }
 
-module.exports = {monitoringConfig, sanitizeEvent, sentryOptions, createMonitor, stackLine, PROJECT_ID};
+module.exports = {monitoringConfig, sanitizeEvent, sentryOptions, createMonitor, stackLine, PROJECT_ID, KNOWN_CODES};

@@ -1,7 +1,7 @@
 // #379: error monitoring policy for the traveler app. Synthetic events only; nothing is sent.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync, readdirSync} from 'node:fs';
 import {createRequire} from 'node:module';
 const require = createRequire(import.meta.url);
 const mp = require('../mobile/ui/monitoring-policy.cjs');
@@ -70,12 +70,12 @@ test('an error event keeps only type, code, stack positions, release, environmen
   const [v] = out.exception.values;
   assert.deepEqual([v.type, v.value, v.mechanism], ['TypeError', '[redacted]', {type: 'onerror', handled: false}]);
   assert.deepEqual(v.stacktrace.frames, [
-    {filename: 'index.bundle', function: 'render', lineno: 10, colno: 4, in_app: true},
+    {filename: 'index.bundle', function: '?', lineno: 10, colno: 4, in_app: true},
     {filename: 'main.jsbundle', function: '?', lineno: 2, colno: undefined, in_app: false},
   ]);
   const coded = raw();
-  coded.exception.values[0].value = 'SESSION_NOT_LIVE';
-  assert.equal(opts.beforeSend(coded).exception.values[0].value, 'SESSION_NOT_LIVE', 'a code-like message stays useful');
+  coded.exception.values[0].value = 'GENERATION_EDIT_STALE';
+  assert.equal(opts.beforeSend(coded).exception.values[0].value, 'GENERATION_EDIT_STALE', 'a code the app handles stays useful');
 });
 
 test('nothing is sent outside an active shell, or for non-error events', () => {
@@ -139,7 +139,7 @@ test('the app\'s own client (@sentry/core) sends one envelope to the US project,
   assert.deepEqual([item.release, item.environment], ['rihla-mobile@1.0.0', 'test']);
   const [v] = item.exception.values;
   assert.deepEqual([v.type, v.value, v.mechanism], ['TypeError', '[redacted]', {type: 'onerror', handled: false}]);
-  assert.deepEqual(v.stacktrace.frames.map(f => [f.filename, f.function, f.lineno, f.colno]), [['main.jsbundle', 'commit', 2, 9], ['index.bundle', 'render', 10, 4]]);
+  assert.deepEqual(v.stacktrace.frames.map(f => [f.filename, f.function, f.lineno, f.colno]), [['main.jsbundle', '?', 2, 9], ['index.bundle', '?', 10, 4]]);
   assert.equal(item.user, undefined);
   assert.equal(item.breadcrumbs, undefined);
 });
@@ -153,4 +153,37 @@ test('the client sends nothing when inactive, and a failing network never throws
   assert.doesNotThrow(() => broken.capture(new Error('E'), false));
   await broken.client.flush(500);
   assert.equal(mp.stackLine('garbage'), undefined);
+});
+
+// GPT review of #445: short alphanumeric values look like codes or identifiers; none may pass.
+const SHORT = ['ABC123', 'ALI_ALQAHTANI', 'TOKEN_9F3K2LQ8ZX', 'XK7P2Q'];
+test('short code-like values (a booking reference, a name, a token) never pass as type, message, mechanism or file', () => {
+  const opts = mp.sentryOptions(ok, () => ({active: true, component: 'app-shell'}));
+  for (const p of SHORT) {
+    const e = raw();
+    e.exception.values[0] = {...e.exception.values[0], type: p, value: p, mechanism: {type: p, handled: false},
+      stacktrace: {frames: [{filename: `app:///${p}.bundle`, function: p, lineno: 1, colno: 2}, {filename: p, function: p, lineno: 3, colno: 4}]}};
+    const text = JSON.stringify(opts.beforeSend(e));
+    assert.ok(!text.includes(p), `leaked ${p}`);
+  }
+  assert.ok(!mp.KNOWN_CODES.has('ABC123') && mp.KNOWN_CODES.size > 0);
+});
+
+test('every allowed message is a code the app itself handles', () => {
+  const sources = ['mobile/ui', 'mobile'].flatMap(dir => readdirSync(new URL(`../${dir}`, import.meta.url))
+    .filter(f => /\.(js|cjs)$/.test(f) && f !== 'monitoring-policy.cjs').map(f => read(`${dir}/${f}`))).join('\n');
+  for (const c of mp.KNOWN_CODES) assert.ok(sources.includes(`'${c}'`), `${c} is not used by the app`);
+});
+
+test('a message that fakes a stack line cannot put traveler text into the frames', async () => {
+  const {m, sent} = monitorWith();
+  const e = new Error('x\n    at ALI_ALQAHTANI (index.bundle:1:1)\nABC123@index.bundle:2:2');
+  e.stack = `Error: ${e.message}\n    at render (index.bundle:10:4)`;
+  m.capture(e, false);
+  await m.client.flush(2000);
+  assert.equal(sent.length, 1);
+  const body = String(sent[0].body);
+  for (const p of ['ALI_ALQAHTANI', 'ABC123']) assert.ok(!body.includes(p), `envelope leaked ${p}`);
+  const [v] = JSON.parse(body.split('\n')[2]).exception.values;
+  assert.ok(v.stacktrace.frames.every(f => f.function === '?'));
 });
