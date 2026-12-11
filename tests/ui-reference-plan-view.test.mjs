@@ -36,7 +36,7 @@ test('one line at most, from basis/verification only — never the model note', 
 test('order of what to say: event date, place, location, hours, then duration', () => {
   assert.equal(rv.statusLine(visit({kind: 'event', dateEvidence: fact('unknown', 'unchecked')})).text, 'يحتاج تأكيد موعد الفعالية');
   assert.equal(rv.statusLine(visit({dateEvidence: fact('unknown', 'unchecked')})).text, 'مدة تقديرية');
-  assert.equal(rv.statusLine(visit({hours: fact('source_reported', 'conflicting', ['s1'])})).text, 'ساعات العمل متعارضة في المصادر');
+  assert.equal(rv.statusLine(visit({hours: fact('source_reported', 'conflicting', ['s1'])})).text, 'ساعات العمل غير مؤكدة، تحقّق قبل الذهاب');
   assert.equal(rv.statusLine(visit({hours: fact('model_estimate', 'unchecked')})).text, 'ساعات العمل تحتاج تحققًا');
   assert.equal(rv.statusLine(visit({hours: fact('traveler', 'unchecked')})).text, 'مدة تقديرية');
   assert.equal(rv.statusLine(visit({duration: ok})), null);

@@ -13,7 +13,7 @@ test('current responses no longer reference Unverified; proposed operations rema
   if(line==='      x-status: "proposed"')proposed++;
   if(response)assert.ok(!line.includes('/Unverified'),'unverified response');
  }
- assert.equal(proposed,20);// #401 adds proposed association unlink; current operations unchanged
+ assert.equal(proposed,23);// #401 association unlink; #529 three admin AI-task settings operations; current operations unchanged
  assert.throws(()=>assertSchema('TripModel',{schemaVersion:1,days:[]}));
  assert.throws(()=>assertSchema('RouteReviewReady',{status:'route_review_blocked',canApprove:false}));
 });

@@ -37,13 +37,14 @@ export function relativeTime(value, now) {
 }
 
 // Sections shown in the sidebar depend only on the roles the server returned.
-export function sectionsFor({library, support}) {
+export function sectionsFor({library, support, ai}) {
   const lib = library?.roles ?? [];
   const sup = support?.roles ?? [];
   const sections = [{id: 'overview', label: 'نظرة عامة'}];
   const reviewer = lib.some(r => /_(approver|editor)$/.test(r)) || sup.includes('support_dispatch');
   if (reviewer) sections.push({id: 'queue', label: 'قائمة المراجعة'});
   if (lib.length) sections.push({id: 'library', label: 'المكتبة', href: '/library-admin/'});
+  if (ai?.tasks) sections.push({id: 'ai', label: 'إعدادات النماذج'});
   if (sup.some(r => r.startsWith('support'))) sections.push({id: 'support', label: 'الدعم', href: '/admin/'});
   if (lib.includes('library_audit')) sections.push({id: 'audit', label: 'سجل عمليات المكتبة', href: '/library-admin/'});
   else if (sup.includes('support_audit')) sections.push({id: 'audit', label: 'سجل عمليات الدعم', href: '/admin/'});
@@ -146,4 +147,107 @@ export function auditRows(a) {
     {label: 'مداخل زيارات النهار', value: entranceText(a)},
     {label: 'الإتاحة الفعلية', value: 'غير مؤكدة (لا يثبتها أي تدقيق هنا)'},
   ];
+}
+
+// ---- إعدادات نماذج الذكاء الاصطناعي (#529، عقد proposed admin-ai-tasks)
+// The server owns the model catalog and the hard limits; this page only shows them and
+// refuses to send what the server would reject. Settings apply to new runs only.
+export const EFFORT_LABEL = {none: 'بلا تفكير', low: 'منخفض', medium: 'متوسط', high: 'عالٍ', xhigh: 'عالٍ جدًا', max: 'أقصى'};
+const num = n => Number(n).toLocaleString('en-US');
+const modelOf = (models, id) => (models ?? []).find(m => m.id === id) ?? null;
+export const effortsFor = (models, id) => modelOf(models, id)?.reasoningEfforts ?? [];
+
+// What one run may use for a trip of `days` days: base plus per day, never past the model or the code ceiling.
+export function effectiveLimits(task, models, days = 1) {
+  const s = task.settings, m = modelOf(models, s.model);
+  const d = s.perDay ? Math.max(1, days) : 0;
+  const tokenCeiling = Math.min(task.hardLimits.maxOutputTokens, m?.maxOutputTokens ?? Infinity);
+  return {
+    toolCalls: Math.min(task.hardLimits.maxToolCalls, s.maxToolCalls + d * (s.perDay?.toolCalls ?? 0)),
+    outputTokens: Math.min(tokenCeiling, s.maxOutputTokens + d * (s.perDay?.outputTokens ?? 0)),
+  };
+}
+
+// Upper bound of the reply's output cost at the catalog's reference price; searches and input are extra.
+export function outputCostCeiling(task, models, days = 1) {
+  const price = modelOf(models, task.settings.model)?.pricePerMTok;
+  if (!price) return null;
+  return Math.round(effectiveLimits(task, models, days).outputTokens * price.output / 1e4) / 100;
+}
+
+export function aiTaskCards(data, {days = 7, now = Date.now()} = {}) {
+  if (!data?.tasks) return [];
+  return data.tasks.map(t => {
+    const s = t.settings, m = modelOf(data.models, s.model);
+    const lim = effectiveLimits(t, data.models, days);
+    const cost = outputCostCeiling(t, data.models, days);
+    return {
+      task: t.task, label: t.label, purpose: t.purpose, revision: t.revision, enabled: s.enabled,
+      rows: [
+        ['النموذج', m ? m.label : `${s.model} (غير موجود في الكتالوج)`],
+        ['مستوى التفكير', s.reasoningEffort ? EFFORT_LABEL[s.reasoningEffort] : 'لا يُضبط'],
+        ['عمليات البحث', s.perDay ? `${s.maxToolCalls} + ${s.perDay.toolCalls} لكل يوم` : String(s.maxToolCalls)],
+        ['حد الرد (رموز)', s.perDay ? `${num(s.maxOutputTokens)} + ${num(s.perDay.outputTokens)} لكل يوم` : num(s.maxOutputTokens)],
+        ...(s.perDay ? [[`لرحلة ${days} أيام`, `حتى ${lim.toolCalls} عملية بحث و${num(lim.outputTokens)} رمز`]] : []),
+        ...(cost == null ? [] : [['أعلى تكلفة للرد', `${cost} $ (دون البحث والمدخلات)`]]),
+        ['آخر تعديل', `${relativeTime(t.updatedAt, now)} · ${t.updatedBy ?? 'الإعداد الافتراضي'}`],
+      ],
+      missingModel: !m,
+    };
+  });
+}
+
+// Checks the form the way the server will, and builds the PUT body. Nothing is sent on an error.
+export function aiUpdate(task, models, form) {
+  const errors = [];
+  const m = modelOf(models, form.model);
+  if (!m) errors.push('اختر نموذجًا من الكتالوج.');
+  const effort = form.reasoningEffort || null;
+  if (m && effort && !m.reasoningEfforts.includes(effort)) errors.push('مستوى التفكير غير مدعوم لهذا النموذج.');
+  if (m && !effort && m.reasoningEfforts.length) errors.push('اختر مستوى التفكير.');
+  const int = (v, name, min, max) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < min || n > max) { errors.push(`${name}: رقم صحيح من ${min} إلى ${max}.`); return null; }
+    return n;
+  };
+  const tokenMax = Math.min(task.hardLimits.maxOutputTokens, m?.maxOutputTokens ?? task.hardLimits.maxOutputTokens);
+  const maxToolCalls = int(form.maxToolCalls, 'عمليات البحث', 0, task.hardLimits.maxToolCalls);
+  const maxOutputTokens = int(form.maxOutputTokens, 'حد الرد', 1000, tokenMax);
+  let perDay = null;
+  if (task.settings.perDay) {
+    perDay = {toolCalls: int(form.perDayToolCalls, 'البحث لكل يوم', 0, 100), outputTokens: int(form.perDayOutputTokens, 'الرموز لكل يوم', 0, 200000)};
+  }
+  const guidance = String(form.guidance ?? '');
+  if (guidance.length > 20000) errors.push('التوجيه أطول من 20000 حرف.');
+  const reason = String(form.reason ?? '').trim();
+  if (reason.length < 3) errors.push('اكتب سبب التعديل.');
+  if (errors.length) return {errors, body: null};
+  return {errors, body: {expectedRevision: task.revision, reason, settings: {model: m.id, reasoningEffort: effort, maxToolCalls, maxOutputTokens, perDay, enabled: !!form.enabled, guidance}}};
+}
+
+export function aiUpdateError(status) {
+  if (status === 409) return 'عدّل شخص آخر هذا الإعداد منذ فتحه. حدّث الصفحة وأعد التعديل.';
+  if (status === 422) return 'رفض الخادم القيم: نموذج غير مهيأ أو مستوى غير مدعوم أو رقم فوق السقف.';
+  if (status === 403) return 'التعديل يحتاج دور ai_settings_admin.';
+  return 'تعذر حفظ التعديل. لم يتغير شيء.';
+}
+
+const FIELD = {model: 'النموذج', reasoningEffort: 'مستوى التفكير', maxToolCalls: 'عمليات البحث', maxOutputTokens: 'حد الرد', perDay: 'الزيادة لكل يوم', enabled: 'التفعيل', guidance: 'التوجيه'};
+const show = (field, v) => {
+  if (v == null) return '—';
+  if (field === 'reasoningEffort') return EFFORT_LABEL[v] ?? v;
+  if (field === 'enabled') return v ? 'مفعّل' : 'موقوف';
+  if (field === 'perDay') return `${v.toolCalls} بحث · ${num(v.outputTokens)} رمز`;
+  if (typeof v === 'number') return num(v);
+  return String(v);
+};
+export function aiHistoryRows(history, now = Date.now()) {
+  return (history?.revisions ?? []).map(r => ({
+    revision: r.revision,
+    when: relativeTime(r.at, now),
+    by: r.by ?? 'الإعداد الافتراضي',
+    reason: r.reason,
+    changes: r.changes.length ? r.changes.map(c => `${FIELD[c.field] ?? c.field}: ${show(c.field, c.from)} ← ${show(c.field, c.to)}`).join('، ') : '—',
+    runs: r.runs.count ? [`${r.runs.succeeded} من ${r.runs.count} ناجحة`, r.runs.medianSeconds == null ? null : `${Math.round(r.runs.medianSeconds)} ث`, r.runs.meanCostUsd == null ? null : `${r.runs.meanCostUsd} $`, r.runs.meanScore == null ? null : `تقييم ${r.runs.meanScore}`].filter(Boolean).join(' · ') : 'لا تشغيلات',
+  }));
 }
