@@ -1,0 +1,1629 @@
+{
+  "description": "نماذج اصطناعية للأشكال proposed فقط؛ لا تعديل HTTP الحالي ولا تفعيل مسافر.",
+  "draft": {
+    "status": "itinerary_draft",
+    "requestId": "11111111-1111-4111-8111-111111111111",
+    "expiresAt": "2026-12-11T11:30:00.000Z",
+    "trip": {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "revision": 1
+    },
+    "referencePlan": {
+      "version": 1,
+      "strategy": "reference_model",
+      "readiness": "conditional",
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://fixture.example.org/museum",
+          "title": "مصدر اصطناعي لمتحف",
+          "retrievedAt": "2026-12-11T01:00:00Z"
+        }
+      ],
+      "days": [
+        {
+          "id": "d1",
+          "date": "2026-12-22",
+          "zone": "Europe/Madrid",
+          "city": "المدينة الأولى",
+          "start": 540,
+          "end": 1080,
+          "startPlace": {
+            "name": "مقر البداية الاصطناعي",
+            "address": "عنوان المقر الاصطناعي",
+            "identity": {
+              "basis": "traveler",
+              "verification": "supported",
+              "sourceIds": [],
+              "checkedAt": "2026-12-11T01:00:00Z"
+            },
+            "location": {
+              "basis": "traveler",
+              "verification": "supported",
+              "sourceIds": [],
+              "checkedAt": "2026-12-11T01:00:00Z"
+            }
+          },
+          "endPlace": {
+            "name": "مبيت المدينة الثانية — اصطناعي",
+            "address": null,
+            "identity": {
+              "basis": "model_estimate",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "visits": [
+            {
+              "id": "v1",
+              "title": "زيارة ذاتية",
+              "place": {
+                "name": "متحف اختباري",
+                "address": "عنوان المتحف الاختباري",
+                "identity": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                },
+                "location": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                }
+              },
+              "kind": "place",
+              "protectedActivityId": null,
+              "start": 600,
+              "durationMinutes": 90,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "dateEvidence": {
+                "basis": "source_reported",
+                "verification": "supported",
+                "sourceIds": [
+                  "s1"
+                ],
+                "checkedAt": "2026-12-11T01:00:00Z"
+              },
+              "hours": {
+                "basis": "source_reported",
+                "verification": "supported",
+                "sourceIds": [
+                  "s1"
+                ],
+                "checkedAt": "2026-12-11T01:00:00Z"
+              },
+              "openingStart": 540,
+              "openingEnd": 1020,
+              "readiness": "planned_supported",
+              "note": "مدة الزيارة تقديرية",
+              "price": null,
+              "priceEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "availability": "unknown",
+              "availabilityEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "summary": null
+            },
+            {
+              "id": "v2",
+              "title": "موعد ثابت من المسافر",
+              "place": {
+                "name": "متحف اختباري",
+                "address": "عنوان المتحف الاختباري",
+                "identity": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                },
+                "location": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                }
+              },
+              "kind": "protected",
+              "protectedActivityId": "user-fixed-1",
+              "start": 720,
+              "durationMinutes": 30,
+              "duration": {
+                "basis": "traveler",
+                "verification": "supported",
+                "sourceIds": [],
+                "checkedAt": "2026-12-11T01:00:00Z"
+              },
+              "dateEvidence": {
+                "basis": "traveler",
+                "verification": "supported",
+                "sourceIds": [],
+                "checkedAt": "2026-12-11T01:00:00Z"
+              },
+              "hours": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "openingStart": null,
+              "openingEnd": null,
+              "readiness": "conditional",
+              "note": "موعد المسافر محمي؛ لا ادعاء تأكيد حجز",
+              "price": null,
+              "priceEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "availability": "unknown",
+              "availabilityEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "summary": null
+            }
+          ],
+          "legs": [
+            {
+              "id": "l1",
+              "fromId": "d1:start",
+              "toId": "v1",
+              "mode": "car",
+              "departAt": "2026-12-22T09:00:00+01:00",
+              "arriveAt": "2026-12-22T09:30:00+01:00",
+              "durationMinutes": 30,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "مدة تنقل تقديرية"
+            },
+            {
+              "id": "l2",
+              "fromId": "v1",
+              "toId": "v2",
+              "mode": "walk",
+              "departAt": "2026-12-22T11:30:00+01:00",
+              "arriveAt": "2026-12-22T11:30:00+01:00",
+              "durationMinutes": 0,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "مدة تنقل تقديرية"
+            },
+            {
+              "id": "l3",
+              "fromId": "v2",
+              "toId": "d1:end",
+              "mode": "car",
+              "departAt": "2026-12-22T12:30:00+01:00",
+              "arriveAt": "2026-12-22T15:00:00+01:00",
+              "durationMinutes": 150,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "مدة تنقل تقديرية"
+            }
+          ],
+          "preliminaryOptions": [
+            {
+              "id": "o1",
+              "title": "فعالية بتاريخ غير مثبت — اصطناعية",
+              "place": {
+                "name": "متحف اختباري",
+                "address": "عنوان المتحف الاختباري",
+                "identity": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                },
+                "location": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                }
+              },
+              "intendedDate": "2026-12-22",
+              "proposedStart": null,
+              "dateEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "reason": "يحتاج تأكيد موعد الفعالية"
+            }
+          ],
+          "freeTimeNote": "وقت حر في المدينة الثانية بعد الوصول"
+        },
+        {
+          "id": "d2",
+          "date": "2026-12-23",
+          "zone": "Europe/Madrid",
+          "city": "المدينة الثانية",
+          "start": 540,
+          "end": 1020,
+          "startPlace": {
+            "name": "مبيت المدينة الثانية — اصطناعي",
+            "address": null,
+            "identity": {
+              "basis": "model_estimate",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "endPlace": {
+            "name": "مبيت المدينة الثانية — اصطناعي",
+            "address": null,
+            "identity": {
+              "basis": "model_estimate",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "visits": [
+            {
+              "id": "v3",
+              "title": "جولة ذاتية في مركز المدينة",
+              "place": {
+                "name": "مركز المدينة — اصطناعي",
+                "address": null,
+                "identity": {
+                  "basis": "model_estimate",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "location": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                }
+              },
+              "kind": "place",
+              "protectedActivityId": null,
+              "start": 600,
+              "durationMinutes": 60,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "dateEvidence": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "hours": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "openingStart": null,
+              "openingEnd": null,
+              "readiness": "conditional",
+              "note": "ساعات الزيارة تحتاج تحققًا",
+              "price": null,
+              "priceEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "availability": "unknown",
+              "availabilityEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "summary": null
+            }
+          ],
+          "legs": [
+            {
+              "id": "l4",
+              "fromId": "d2:start",
+              "toId": "v3",
+              "mode": "walk",
+              "departAt": "2026-12-23T09:00:00+01:00",
+              "arriveAt": "2026-12-23T09:30:00+01:00",
+              "durationMinutes": 30,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "مدة تنقل تقديرية"
+            },
+            {
+              "id": "l5",
+              "fromId": "v3",
+              "toId": "d2:end",
+              "mode": "walk",
+              "departAt": "2026-12-23T11:00:00+01:00",
+              "arriveAt": "2026-12-23T11:30:00+01:00",
+              "durationMinutes": 30,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "مدة تنقل تقديرية"
+            }
+          ],
+          "preliminaryOptions": [],
+          "freeTimeNote": "وقت حر بعد الجولة"
+        }
+      ],
+      "issues": [
+        {
+          "dayId": "d2",
+          "activityId": "v3",
+          "code": "LOCATION_NEEDS_CONFIRMATION",
+          "note": "الموقع يحتاج تأكيدًا",
+          "requiresTravelerInput": false
+        }
+      ]
+    },
+    "canApprove": true,
+    "bookingExecuted": false
+  },
+  "approve": {
+    "saveMode": "planning",
+    "baseRevision": 1,
+    "acceptTentativeActivities": true
+  },
+  "saved": {
+    "status": "itinerary_saved",
+    "trip": {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "revision": 2
+    },
+    "bookingExecuted": false
+  },
+  "model": {
+    "kind": "private_reference_trip",
+    "id": "22222222-2222-4222-8222-222222222222",
+    "revision": 2,
+    "referencePlan": {
+      "version": 1,
+      "strategy": "reference_model",
+      "readiness": "conditional",
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://fixture.example.org/museum",
+          "title": "مصدر اصطناعي لمتحف",
+          "retrievedAt": "2026-12-11T01:00:00Z"
+        }
+      ],
+      "days": [
+        {
+          "id": "d1",
+          "date": "2026-12-22",
+          "zone": "Europe/Madrid",
+          "city": "المدينة الأولى",
+          "start": 540,
+          "end": 1080,
+          "startPlace": {
+            "name": "مقر البداية الاصطناعي",
+            "address": "عنوان المقر الاصطناعي",
+            "identity": {
+              "basis": "traveler",
+              "verification": "supported",
+              "sourceIds": [],
+              "checkedAt": "2026-12-11T01:00:00Z"
+            },
+            "location": {
+              "basis": "traveler",
+              "verification": "supported",
+              "sourceIds": [],
+              "checkedAt": "2026-12-11T01:00:00Z"
+            }
+          },
+          "endPlace": {
+            "name": "مبيت المدينة الثانية — اصطناعي",
+            "address": null,
+            "identity": {
+              "basis": "model_estimate",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "visits": [
+            {
+              "id": "v1",
+              "title": "زيارة ذاتية",
+              "place": {
+                "name": "متحف اختباري",
+                "address": "عنوان المتحف الاختباري",
+                "identity": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                },
+                "location": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                }
+              },
+              "kind": "place",
+              "protectedActivityId": null,
+              "start": 600,
+              "durationMinutes": 90,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "dateEvidence": {
+                "basis": "source_reported",
+                "verification": "supported",
+                "sourceIds": [
+                  "s1"
+                ],
+                "checkedAt": "2026-12-11T01:00:00Z"
+              },
+              "hours": {
+                "basis": "source_reported",
+                "verification": "supported",
+                "sourceIds": [
+                  "s1"
+                ],
+                "checkedAt": "2026-12-11T01:00:00Z"
+              },
+              "openingStart": 540,
+              "openingEnd": 1020,
+              "readiness": "planned_supported",
+              "note": "مدة الزيارة تقديرية",
+              "price": null,
+              "priceEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "availability": "unknown",
+              "availabilityEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "summary": null
+            },
+            {
+              "id": "v2",
+              "title": "موعد ثابت من المسافر",
+              "place": {
+                "name": "متحف اختباري",
+                "address": "عنوان المتحف الاختباري",
+                "identity": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                },
+                "location": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                }
+              },
+              "kind": "protected",
+              "protectedActivityId": "user-fixed-1",
+              "start": 720,
+              "durationMinutes": 30,
+              "duration": {
+                "basis": "traveler",
+                "verification": "supported",
+                "sourceIds": [],
+                "checkedAt": "2026-12-11T01:00:00Z"
+              },
+              "dateEvidence": {
+                "basis": "traveler",
+                "verification": "supported",
+                "sourceIds": [],
+                "checkedAt": "2026-12-11T01:00:00Z"
+              },
+              "hours": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "openingStart": null,
+              "openingEnd": null,
+              "readiness": "conditional",
+              "note": "موعد المسافر محمي؛ لا ادعاء تأكيد حجز",
+              "price": null,
+              "priceEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "availability": "unknown",
+              "availabilityEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "summary": null
+            }
+          ],
+          "legs": [
+            {
+              "id": "l1",
+              "fromId": "d1:start",
+              "toId": "v1",
+              "mode": "car",
+              "departAt": "2026-12-22T09:00:00+01:00",
+              "arriveAt": "2026-12-22T09:30:00+01:00",
+              "durationMinutes": 30,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "مدة تنقل تقديرية"
+            },
+            {
+              "id": "l2",
+              "fromId": "v1",
+              "toId": "v2",
+              "mode": "walk",
+              "departAt": "2026-12-22T11:30:00+01:00",
+              "arriveAt": "2026-12-22T11:30:00+01:00",
+              "durationMinutes": 0,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "مدة تنقل تقديرية"
+            },
+            {
+              "id": "l3",
+              "fromId": "v2",
+              "toId": "d1:end",
+              "mode": "car",
+              "departAt": "2026-12-22T12:30:00+01:00",
+              "arriveAt": "2026-12-22T15:00:00+01:00",
+              "durationMinutes": 150,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "مدة تنقل تقديرية"
+            }
+          ],
+          "preliminaryOptions": [
+            {
+              "id": "o1",
+              "title": "فعالية بتاريخ غير مثبت — اصطناعية",
+              "place": {
+                "name": "متحف اختباري",
+                "address": "عنوان المتحف الاختباري",
+                "identity": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                },
+                "location": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                }
+              },
+              "intendedDate": "2026-12-22",
+              "proposedStart": null,
+              "dateEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "reason": "يحتاج تأكيد موعد الفعالية"
+            }
+          ],
+          "freeTimeNote": "وقت حر في المدينة الثانية بعد الوصول"
+        },
+        {
+          "id": "d2",
+          "date": "2026-12-23",
+          "zone": "Europe/Madrid",
+          "city": "المدينة الثانية",
+          "start": 540,
+          "end": 1020,
+          "startPlace": {
+            "name": "مبيت المدينة الثانية — اصطناعي",
+            "address": null,
+            "identity": {
+              "basis": "model_estimate",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "endPlace": {
+            "name": "مبيت المدينة الثانية — اصطناعي",
+            "address": null,
+            "identity": {
+              "basis": "model_estimate",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "visits": [
+            {
+              "id": "v3",
+              "title": "جولة ذاتية في مركز المدينة",
+              "place": {
+                "name": "مركز المدينة — اصطناعي",
+                "address": null,
+                "identity": {
+                  "basis": "model_estimate",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "location": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                }
+              },
+              "kind": "place",
+              "protectedActivityId": null,
+              "start": 600,
+              "durationMinutes": 60,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "dateEvidence": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "hours": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "openingStart": null,
+              "openingEnd": null,
+              "readiness": "conditional",
+              "note": "ساعات الزيارة تحتاج تحققًا",
+              "price": null,
+              "priceEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "availability": "unknown",
+              "availabilityEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "summary": null
+            }
+          ],
+          "legs": [
+            {
+              "id": "l4",
+              "fromId": "d2:start",
+              "toId": "v3",
+              "mode": "walk",
+              "departAt": "2026-12-23T09:00:00+01:00",
+              "arriveAt": "2026-12-23T09:30:00+01:00",
+              "durationMinutes": 30,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "مدة تنقل تقديرية"
+            },
+            {
+              "id": "l5",
+              "fromId": "v3",
+              "toId": "d2:end",
+              "mode": "walk",
+              "departAt": "2026-12-23T11:00:00+01:00",
+              "arriveAt": "2026-12-23T11:30:00+01:00",
+              "durationMinutes": 30,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "مدة تنقل تقديرية"
+            }
+          ],
+          "preliminaryOptions": [],
+          "freeTimeNote": "وقت حر بعد الجولة"
+        }
+      ],
+      "issues": [
+        {
+          "dayId": "d2",
+          "activityId": "v3",
+          "code": "LOCATION_NEEDS_CONFIRMATION",
+          "note": "الموقع يحتاج تأكيدًا",
+          "requiresTravelerInput": false
+        }
+      ]
+    }
+  },
+  "needsInput": {
+    "requestId": "11111111-1111-4111-8111-111111111111",
+    "status": "blocked",
+    "outcome": {
+      "status": "needs_input",
+      "question": "متى تبدأ الرحلة؟",
+      "reason": "essential_date_missing"
+    }
+  },
+  "partial": {
+    "requestId": "11111111-1111-4111-8111-111111111111",
+    "status": "blocked",
+    "outcome": {
+      "status": "partial_plan",
+      "plan": {
+        "version": 1,
+        "strategy": "reference_model",
+        "readiness": "conditional",
+        "sources": [
+          {
+            "id": "s1",
+            "url": "https://fixture.example.org/museum",
+            "title": "مصدر اصطناعي لمتحف",
+            "retrievedAt": "2026-12-11T01:00:00Z"
+          }
+        ],
+        "days": [
+          {
+            "id": "d1",
+            "date": "2026-12-22",
+            "zone": "Europe/Madrid",
+            "city": "المدينة الأولى",
+            "start": 540,
+            "end": 1080,
+            "startPlace": {
+              "name": "مقر البداية الاصطناعي",
+              "address": "عنوان المقر الاصطناعي",
+              "identity": {
+                "basis": "traveler",
+                "verification": "supported",
+                "sourceIds": [],
+                "checkedAt": "2026-12-11T01:00:00Z"
+              },
+              "location": {
+                "basis": "traveler",
+                "verification": "supported",
+                "sourceIds": [],
+                "checkedAt": "2026-12-11T01:00:00Z"
+              }
+            },
+            "endPlace": {
+              "name": "مبيت المدينة الثانية — اصطناعي",
+              "address": null,
+              "identity": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "location": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              }
+            },
+            "visits": [
+              {
+                "id": "v1",
+                "title": "زيارة ذاتية",
+                "place": {
+                  "name": "متحف اختباري",
+                  "address": "عنوان المتحف الاختباري",
+                  "identity": {
+                    "basis": "source_reported",
+                    "verification": "supported",
+                    "sourceIds": [
+                      "s1"
+                    ],
+                    "checkedAt": "2026-12-11T01:00:00Z"
+                  },
+                  "location": {
+                    "basis": "source_reported",
+                    "verification": "supported",
+                    "sourceIds": [
+                      "s1"
+                    ],
+                    "checkedAt": "2026-12-11T01:00:00Z"
+                  }
+                },
+                "kind": "place",
+                "protectedActivityId": null,
+                "start": 600,
+                "durationMinutes": 90,
+                "duration": {
+                  "basis": "model_estimate",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "dateEvidence": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                },
+                "hours": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                },
+                "openingStart": 540,
+                "openingEnd": 1020,
+                "readiness": "planned_supported",
+                "note": "مدة الزيارة تقديرية",
+                "price": null,
+                "priceEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "availability": "unknown",
+                "availabilityEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "summary": null
+              },
+              {
+                "id": "v2",
+                "title": "موعد ثابت من المسافر",
+                "place": {
+                  "name": "متحف اختباري",
+                  "address": "عنوان المتحف الاختباري",
+                  "identity": {
+                    "basis": "source_reported",
+                    "verification": "supported",
+                    "sourceIds": [
+                      "s1"
+                    ],
+                    "checkedAt": "2026-12-11T01:00:00Z"
+                  },
+                  "location": {
+                    "basis": "source_reported",
+                    "verification": "supported",
+                    "sourceIds": [
+                      "s1"
+                    ],
+                    "checkedAt": "2026-12-11T01:00:00Z"
+                  }
+                },
+                "kind": "protected",
+                "protectedActivityId": "user-fixed-1",
+                "start": 720,
+                "durationMinutes": 30,
+                "duration": {
+                  "basis": "traveler",
+                  "verification": "supported",
+                  "sourceIds": [],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                },
+                "dateEvidence": {
+                  "basis": "traveler",
+                  "verification": "supported",
+                  "sourceIds": [],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                },
+                "hours": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "openingStart": null,
+                "openingEnd": null,
+                "readiness": "conditional",
+                "note": "موعد المسافر محمي؛ لا ادعاء تأكيد حجز",
+                "price": null,
+                "priceEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "availability": "unknown",
+                "availabilityEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "summary": null
+              }
+            ],
+            "legs": [
+              {
+                "id": "l1",
+                "fromId": "d1:start",
+                "toId": "v1",
+                "mode": "car",
+                "departAt": "2026-12-22T09:00:00+01:00",
+                "arriveAt": "2026-12-22T09:30:00+01:00",
+                "durationMinutes": 30,
+                "duration": {
+                  "basis": "model_estimate",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "note": "مدة تنقل تقديرية"
+              },
+              {
+                "id": "l2",
+                "fromId": "v1",
+                "toId": "v2",
+                "mode": "walk",
+                "departAt": "2026-12-22T11:30:00+01:00",
+                "arriveAt": "2026-12-22T11:30:00+01:00",
+                "durationMinutes": 0,
+                "duration": {
+                  "basis": "model_estimate",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "note": "مدة تنقل تقديرية"
+              },
+              {
+                "id": "l3",
+                "fromId": "v2",
+                "toId": "d1:end",
+                "mode": "car",
+                "departAt": "2026-12-22T12:30:00+01:00",
+                "arriveAt": "2026-12-22T15:00:00+01:00",
+                "durationMinutes": 150,
+                "duration": {
+                  "basis": "model_estimate",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "note": "مدة تنقل تقديرية"
+              }
+            ],
+            "preliminaryOptions": [
+              {
+                "id": "o1",
+                "title": "فعالية بتاريخ غير مثبت — اصطناعية",
+                "place": {
+                  "name": "متحف اختباري",
+                  "address": "عنوان المتحف الاختباري",
+                  "identity": {
+                    "basis": "source_reported",
+                    "verification": "supported",
+                    "sourceIds": [
+                      "s1"
+                    ],
+                    "checkedAt": "2026-12-11T01:00:00Z"
+                  },
+                  "location": {
+                    "basis": "source_reported",
+                    "verification": "supported",
+                    "sourceIds": [
+                      "s1"
+                    ],
+                    "checkedAt": "2026-12-11T01:00:00Z"
+                  }
+                },
+                "intendedDate": "2026-12-22",
+                "proposedStart": null,
+                "dateEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "reason": "يحتاج تأكيد موعد الفعالية"
+              }
+            ],
+            "freeTimeNote": "وقت حر في المدينة الثانية بعد الوصول"
+          }
+        ],
+        "issues": [
+          {
+            "dayId": "d2",
+            "activityId": "v3",
+            "code": "LOCATION_NEEDS_CONFIRMATION",
+            "note": "الموقع يحتاج تأكيدًا",
+            "requiresTravelerInput": false
+          }
+        ]
+      },
+      "missingDates": [
+        "2026-12-23"
+      ]
+    }
+  },
+  "privacyDraft": {
+    "requestId": "11111111-1111-4111-8111-111111111111",
+    "expiresAt": "2026-12-11T11:30:00.000Z",
+    "trip": {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "revision": 1
+    },
+    "referencePlan": {
+      "version": 1,
+      "strategy": "reference_model",
+      "readiness": "conditional",
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://fixture.example.org/museum",
+          "title": "مصدر اصطناعي لمتحف",
+          "retrievedAt": "2026-12-11T01:00:00Z"
+        }
+      ],
+      "days": [
+        {
+          "id": "d1",
+          "date": "2026-12-22",
+          "zone": "Europe/Madrid",
+          "city": "المدينة الأولى",
+          "start": 540,
+          "end": 1080,
+          "startPlace": {
+            "name": "مقر البداية الاصطناعي",
+            "address": "عنوان المقر الاصطناعي",
+            "identity": {
+              "basis": "traveler",
+              "verification": "supported",
+              "sourceIds": [],
+              "checkedAt": "2026-12-11T01:00:00Z"
+            },
+            "location": {
+              "basis": "traveler",
+              "verification": "supported",
+              "sourceIds": [],
+              "checkedAt": "2026-12-11T01:00:00Z"
+            }
+          },
+          "endPlace": {
+            "name": "مبيت المدينة الثانية — اصطناعي",
+            "address": null,
+            "identity": {
+              "basis": "model_estimate",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "visits": [
+            {
+              "id": "v1",
+              "title": "زيارة ذاتية",
+              "place": {
+                "name": "متحف اختباري",
+                "address": "عنوان المتحف الاختباري",
+                "identity": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                },
+                "location": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                }
+              },
+              "kind": "place",
+              "protectedActivityId": null,
+              "start": 600,
+              "durationMinutes": 90,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "dateEvidence": {
+                "basis": "source_reported",
+                "verification": "supported",
+                "sourceIds": [
+                  "s1"
+                ],
+                "checkedAt": "2026-12-11T01:00:00Z"
+              },
+              "hours": {
+                "basis": "source_reported",
+                "verification": "supported",
+                "sourceIds": [
+                  "s1"
+                ],
+                "checkedAt": "2026-12-11T01:00:00Z"
+              },
+              "openingStart": 540,
+              "openingEnd": 1020,
+              "readiness": "planned_supported",
+              "note": "مدة الزيارة تقديرية",
+              "price": null,
+              "priceEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "availability": "unknown",
+              "availabilityEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "summary": null
+            },
+            {
+              "id": "v2",
+              "title": "موعد ثابت من المسافر",
+              "place": {
+                "name": "متحف اختباري",
+                "address": "عنوان المتحف الاختباري",
+                "identity": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                },
+                "location": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                }
+              },
+              "kind": "protected",
+              "protectedActivityId": "user-fixed-1",
+              "start": 720,
+              "durationMinutes": 30,
+              "duration": {
+                "basis": "traveler",
+                "verification": "supported",
+                "sourceIds": [],
+                "checkedAt": "2026-12-11T01:00:00Z"
+              },
+              "dateEvidence": {
+                "basis": "traveler",
+                "verification": "supported",
+                "sourceIds": [],
+                "checkedAt": "2026-12-11T01:00:00Z"
+              },
+              "hours": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "openingStart": null,
+              "openingEnd": null,
+              "readiness": "conditional",
+              "note": "موعد المسافر محمي؛ لا ادعاء تأكيد حجز",
+              "price": null,
+              "priceEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "availability": "unknown",
+              "availabilityEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "summary": null
+            }
+          ],
+          "legs": [
+            {
+              "id": "l1",
+              "fromId": "d1:start",
+              "toId": "v1",
+              "mode": "car",
+              "departAt": "2026-12-22T09:00:00+01:00",
+              "arriveAt": "2026-12-22T09:30:00+01:00",
+              "durationMinutes": 30,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "مدة تنقل تقديرية"
+            },
+            {
+              "id": "l2",
+              "fromId": "v1",
+              "toId": "v2",
+              "mode": "walk",
+              "departAt": "2026-12-22T11:30:00+01:00",
+              "arriveAt": "2026-12-22T11:30:00+01:00",
+              "durationMinutes": 0,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "مدة تنقل تقديرية"
+            },
+            {
+              "id": "l3",
+              "fromId": "v2",
+              "toId": "d1:end",
+              "mode": "car",
+              "departAt": "2026-12-22T12:30:00+01:00",
+              "arriveAt": "2026-12-22T15:00:00+01:00",
+              "durationMinutes": 150,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "مدة تنقل تقديرية"
+            }
+          ],
+          "preliminaryOptions": [
+            {
+              "id": "o1",
+              "title": "فعالية بتاريخ غير مثبت — اصطناعية",
+              "place": {
+                "name": "متحف اختباري",
+                "address": "عنوان المتحف الاختباري",
+                "identity": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                },
+                "location": {
+                  "basis": "source_reported",
+                  "verification": "supported",
+                  "sourceIds": [
+                    "s1"
+                  ],
+                  "checkedAt": "2026-12-11T01:00:00Z"
+                }
+              },
+              "intendedDate": "2026-12-22",
+              "proposedStart": null,
+              "dateEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "reason": "يحتاج تأكيد موعد الفعالية"
+            }
+          ],
+          "freeTimeNote": "وقت حر في المدينة الثانية بعد الوصول"
+        },
+        {
+          "id": "d2",
+          "date": "2026-12-23",
+          "zone": "Europe/Madrid",
+          "city": "المدينة الثانية",
+          "start": 540,
+          "end": 1020,
+          "startPlace": {
+            "name": "مبيت المدينة الثانية — اصطناعي",
+            "address": null,
+            "identity": {
+              "basis": "model_estimate",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "endPlace": {
+            "name": "مبيت المدينة الثانية — اصطناعي",
+            "address": null,
+            "identity": {
+              "basis": "model_estimate",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "visits": [
+            {
+              "id": "v3",
+              "title": "جولة ذاتية في مركز المدينة",
+              "place": {
+                "name": "مركز المدينة — اصطناعي",
+                "address": null,
+                "identity": {
+                  "basis": "model_estimate",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "location": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                }
+              },
+              "kind": "place",
+              "protectedActivityId": null,
+              "start": 600,
+              "durationMinutes": 60,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "dateEvidence": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "hours": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "openingStart": null,
+              "openingEnd": null,
+              "readiness": "conditional",
+              "note": "ساعات الزيارة تحتاج تحققًا",
+              "price": null,
+              "priceEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "availability": "unknown",
+              "availabilityEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "summary": null
+            }
+          ],
+          "legs": [
+            {
+              "id": "l4",
+              "fromId": "d2:start",
+              "toId": "v3",
+              "mode": "walk",
+              "departAt": "2026-12-23T09:00:00+01:00",
+              "arriveAt": "2026-12-23T09:30:00+01:00",
+              "durationMinutes": 30,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "مدة تنقل تقديرية"
+            },
+            {
+              "id": "l5",
+              "fromId": "v3",
+              "toId": "d2:end",
+              "mode": "walk",
+              "departAt": "2026-12-23T11:00:00+01:00",
+              "arriveAt": "2026-12-23T11:30:00+01:00",
+              "durationMinutes": 30,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "مدة تنقل تقديرية"
+            }
+          ],
+          "preliminaryOptions": [],
+          "freeTimeNote": "وقت حر بعد الجولة"
+        }
+      ],
+      "issues": [
+        {
+          "dayId": "d2",
+          "activityId": "v3",
+          "code": "LOCATION_NEEDS_CONFIRMATION",
+          "note": "الموقع يحتاج تأكيدًا",
+          "requiresTravelerInput": false
+        }
+      ]
+    }
+  },
+  "privacyOutcome": {
+    "requestId": "11111111-1111-4111-8111-111111111111",
+    "expiresAt": "2026-12-11T11:30:00.000Z",
+    "outcome": {
+      "status": "needs_input",
+      "question": "متى تبدأ الرحلة؟",
+      "reason": "essential_date_missing"
+    }
+  }
+}
