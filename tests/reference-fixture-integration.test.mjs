@@ -366,3 +366,39 @@ test('structured form reaches the reference model intact and reuses the same pro
   assert.equal(calls,1);
  }finally{reopened.close()}
 });
+
+test('reference form review preserves a plan exceeding explicit time bounds without auto-correction',async t=>{
+ const f=fixture(t),response=await responseFor(rawPlan);
+ const result=completeReferenceFixtureFromResponse({...f,response,expectedDates:{
+  startDate:day.date,endDate:day.date,days:[{date:day.date,zone:day.zone,start:540,end:690}]
+ }});
+ assert.equal(result.status,'fixture_review_needed');
+ assert.deepEqual(result.diagnostics,[{code:'REFERENCE_REQUEST_WINDOW_CONFLICT',dayId:'d1'}]);
+ assert.equal(result.plan.days[0].end,720);
+ assert.equal(result.plan.days[0].visits[0].start,600);
+ f.store.completeReferenceReviewFixture(id,{review:{plan:result.plan,diagnostics:result.diagnostics},expiresAt:f.expiresAt});
+ const recovered=f.store.readReferenceQuestionFixture(id);
+ assert.equal(recovered.status,'review_needed');
+ assert.equal(referenceBlockedEnvelope(id,recovered).outcome.diagnostics[0].code,'REFERENCE_REQUEST_WINDOW_CONFLICT');
+ assert.equal(f.store.readReferenceGenerationFixture(id),null);
+});
+test('reference form review checks the requested timezone before comparing local minutes',async t=>{
+ const f=fixture(t),response=await responseFor(rawPlan);
+ const result=completeReferenceFixtureFromResponse({...f,response,expectedDates:{
+  startDate:day.date,endDate:day.date,days:[{date:day.date,zone:'Asia/Riyadh',start:540,end:720}]
+ }});
+ assert.equal(result.status,'fixture_review_needed');
+ assert.deepEqual(result.diagnostics,[{code:'REFERENCE_REQUEST_ZONE_REVIEW',dayId:'d1'}]);
+ assert.equal(result.plan.days[0].zone,day.zone);
+});
+test('model may propose a shorter day within the requested hours and keep its own mixed transit choices',async t=>{
+ const f=fixture(t),response=await responseFor(rawPlan);
+ const result=completeReferenceFixtureFromResponse({...f,response,expectedDates:{
+  startDate:day.date,endDate:day.date,days:[{date:day.date,zone:day.zone,start:480,end:780,
+   startPlace:'Different spelling',endPlace:'Different spelling',mode:'transit'}]
+ }});
+ assert.equal(result.status,'fixture_draft_stored');
+ assert.equal(result.plan.days[0].start,540);
+ assert.equal(result.plan.days[0].end,720);
+ assert.deepEqual(result.plan.days[0].legs.map(leg=>leg.mode),['rail','walk']);
+});
