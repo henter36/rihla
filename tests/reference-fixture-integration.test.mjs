@@ -1,3 +1,4 @@
+import {referenceDraftEnvelope,referenceSavedEnvelope,referenceModelEnvelope,referenceBlockedEnvelope,referenceFixtureSummaries} from '../server/reference-journey-envelopes.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -178,5 +179,56 @@ test('out-of-request dates do not create a partial or approvable plan',async t=>
  assert.equal(result.status,'fixture_review_needed');
  assert.ok(result.diagnostics.some(i=>i.code==='REFERENCE_DATE_COVERAGE_INVALID'));
  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
+ assert.equal(f.calls(),1);
+});
+
+test('reference envelopes preserve the saved native plan and never dispatch during reopen',async t=>{
+ const f=journeyFixture(t),a=f.access(f.db);
+ const draft=await a.start(request),view=referenceDraftEnvelope(draft,{ownedAppointments,now});
+ assert.deepEqual(view,{status:'itinerary_draft',requestId:id,expiresAt:draft.expiresAt,
+  trip:{id:draft.draftTripId,revision:1},referencePlan:draft.referencePlan,canApprove:true,bookingExecuted:false});
+ view.referencePlan.days[0].visits[0].start=601;
+ assert.equal(referenceDraftEnvelope(a.recover(id),{ownedAppointments,now}).referencePlan.days[0].visits[0].start,600);
+ assert.equal(referenceDraftEnvelope(draft).canApprove,false);
+ assert.equal(referenceDraftEnvelope(draft,{ownedAppointments,now:Date.parse(draft.expiresAt)}).canApprove,false);
+ assert.equal(referenceDraftEnvelope(draft,{ownedAppointments:[{...ownedAppointments[0],start:601}],now}).canApprove,false);
+ const saved=referenceSavedEnvelope(a.approve(id,draft.draftTripId,approval));
+ assert.deepEqual(saved,{status:'itinerary_saved',trip:{id:draft.draftTripId,revision:2},bookingExecuted:false});
+ const reopened=new DatabaseSync(f.path);
+ try{
+  const b=f.access(reopened),other=f.access(reopened,'owner_B');
+  assert.deepEqual(referenceModelEnvelope(b.get(saved.trip.id)),{kind:'private_reference_trip',
+   id:saved.trip.id,revision:2,referencePlan:draft.referencePlan});
+  const options={ownerId:'owner_A',now,referenceFixtures:true};
+  const summaries=referenceFixtureSummaries(reopened,options);
+  assert.deepEqual(summaries,[{kind:'private_reference_trip',id:saved.trip.id,revision:2,
+   destination:day.city,destinationCity:day.city,destinationCountry:null,phase:'before',
+   startDate:day.date,endDate:day.date,zone:day.zone,travelers:null,travelerParty:null,
+   stages:{plan:{done:1,total:1},book:{done:null,total:null},link:{done:null,total:null},manage:{done:null,total:null}},actionCount:0,image:null}]);
+  assert.deepEqual(referenceFixtureSummaries(reopened,{...options,ownerId:'owner_B'}),[]);
+  assert.equal(referenceFixtureSummaries(reopened,{...options,now:Date.parse(day.date+'T12:00:00Z')})[0].phase,'during');
+  assert.equal(referenceFixtureSummaries(reopened,{...options,now:Date.parse('2027-01-03T12:00:00Z')})[0].phase,'after');
+  assert.throws(()=>referenceFixtureSummaries(reopened,{...options,referenceFixtures:false}),{code:'REFERENCE_ENVELOPE_INVALID'});
+  assert.equal(other.get(saved.trip.id),null);
+  assert.equal(other.recover(id),null);
+  assert.equal(f.calls(),1);
+ }finally{reopened.close()}
+ assert.throws(()=>referenceDraftEnvelope({status:'unknown_outcome',requestId:id}),{code:'REFERENCE_ENVELOPE_INVALID'});
+ assert.throws(()=>referenceSavedEnvelope({...saved,status:'fixture_itinerary_saved',tripId:saved.trip.id,
+  revision:2,bookingExecuted:true,availabilityConfirmed:false}),{code:'REFERENCE_ENVELOPE_INVALID'});
+});
+
+test('reference blocked envelopes expose only the known question or whole partial days',async t=>{
+ const f=journeyFixture(t),a=f.access(f.db);
+ const partial=await a.start({...request,endDate:'2027-01-04'});
+ assert.deepEqual(referenceBlockedEnvelope(id,partial),{requestId:id,status:'blocked',outcome:partial});
+ const question={status:'needs_input',question:'متى السفر؟',reason:'essential_date_missing'};
+ assert.deepEqual(referenceBlockedEnvelope(id,{...question,internal:'not public'}),{requestId:id,status:'blocked',outcome:question});
+ assert.throws(()=>referenceBlockedEnvelope(id,{status:'unknown_outcome'}),{code:'REFERENCE_ENVELOPE_INVALID'});
+ assert.throws(()=>referenceBlockedEnvelope(id,{...partial,missingDates:[]}),{code:'REFERENCE_ENVELOPE_INVALID'});
+ assert.throws(()=>referenceBlockedEnvelope(id,{...partial,missingDates:['2027-02-30']}),{code:'REFERENCE_ENVELOPE_INVALID'});
+ assert.throws(()=>referenceBlockedEnvelope(id,{...partial,missingDates:[day.date]}),{code:'REFERENCE_ENVELOPE_INVALID'});
+ assert.throws(()=>referenceBlockedEnvelope(id,{...partial,missingDates:['2027-01-03','2027-01-03']}),{code:'REFERENCE_ENVELOPE_INVALID'});
+ assert.throws(()=>referenceDraftEnvelope(partial),{code:'REFERENCE_ENVELOPE_INVALID'});
  assert.equal(f.calls(),1);
 });
