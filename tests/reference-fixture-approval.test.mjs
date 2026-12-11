@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {generationJobAccess} from '../server/generation-job-store.mjs';
+import {ownedTripRecordReader} from '../server/owned-trip-record-reader.mjs';
 import {referenceFixtureApprovalAccess} from '../server/reference-fixture-approval.mjs';
 
 const id='11111111-1111-4111-8111-111111111111',tripId='22222222-2222-4222-8222-222222222222';
@@ -76,4 +77,24 @@ test('write failure rolls back saved status and retains exact draft',t=>{
  assert.equal(generation.readGenerationJob(id).status,'draft_ready');
  assert.equal(generation.readReferenceGenerationFixture(id).snapshotFingerprint,options.expectedFingerprint);
  assert.equal(a.get(tripId),null);
+});
+
+test('common record reader preserves legacy and native plans in the same owner database',t=>{
+ const {db,access,options}=setup(t),a=access('owner_A');
+ const legacy={id:'legacy-trip',revision:1,days:[{id:'legacy-day',date:'2027-01-03',zone:'Europe/Madrid',startPlace:'Base',endPlace:'Base',start:540,end:1080,mode:'walk',activities:[]}],routes:[]};
+ const legacyRecord={schemaVersion:1,kind:'private_trip',trip:legacy,notes:[]};
+ db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)').run(legacy.id,'owner_A',1,JSON.stringify(legacyRecord));
+ a.approve(id,options);
+ const reader=ownedTripRecordReader(db,'owner_A');
+ assert.deepEqual(reader.legacy(legacy.id),legacyRecord);
+ assert.deepEqual(reader.read(tripId).trip.referencePlan,referencePlan);
+ assert.deepEqual(reader.list().map(r=>r.kind),['private_reference_trip','private_trip']);
+ assert.throws(()=>reader.legacy(tripId),{code:'REFERENCE_TRIP_REQUIRES_NATIVE_READER'});
+ assert.deepEqual(ownedTripRecordReader(db,'owner_B').list(),[]);
+});
+test('shared reader detects mismatched stored revisions rather than returning stale data',t=>{
+ const {db,access,options}=setup(t),a=access('owner_A');
+ a.approve(id,options);
+ db.prepare('UPDATE owned_trips SET revision=3 WHERE id=?').run(tripId);
+ assert.throws(()=>ownedTripRecordReader(db,'owner_A').read(tripId),{code:'TRIP_RECORD_MISMATCH'});
 });
