@@ -11,6 +11,7 @@ import {projectJourneyProgress,validateJourneyProgressAdvance} from './generatio
 import {initializeGenerationQueue,purgeGenerationQueue,discardGenerationQueue} from './generation-queue-store.mjs';
 import {generationDraftSnapshot,restoreGenerationDraftSnapshot} from './generation-draft-snapshot.mjs';
 import {isReferenceDraftSnapshot,referenceDraftSnapshot,restoreReferenceDraftSnapshot} from './reference-draft-snapshot.mjs';
+import {referenceQuestionBody,readReferenceQuestionBody} from './reference-question-body.mjs';
 const fail=code=>Object.assign(Error(code),{code});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
 const time=x=>Number.isSafeInteger(x)&&x>=0&&x<=8640000000000000;
@@ -87,6 +88,7 @@ export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures
  const saveGapKeys=db.prepare('UPDATE owned_generation_drafts SET focused_gap_keys=? WHERE owner_id=? AND id=? AND expires_at=?');
  const count=db.prepare('SELECT COUNT(*) AS n FROM owned_attempts WHERE owner_id=?');
  const finish=db.prepare("UPDATE owned_attempts SET status='draft_ready',result_trip_id=?,result_revision=?,result_expires_at=?,resume_input=NULL,resume_expires_at=NULL,execution_token=NULL WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL AND execution_token IS ? AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
+ const finishQuestion=referenceFixtures===true?db.prepare("UPDATE owned_attempts SET status='blocked',resume_input=NULL,resume_expires_at=NULL,execution_token=NULL WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint IS NOT NULL AND execution_token IS NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)"):null;
  function checkedClock(){const at=clock();if(!time(at)){throw fail('GENERATION_CLOCK_INVALID')}return at}
  function claim(id,normalized){
   requireId(id);
@@ -213,6 +215,27 @@ export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures
   if(snapshot.trip.id!==job.draftTripId||snapshot.trip.revision!==job.draftRevision){throw fail('GENERATION_LEDGER_CONFLICT')}
   return {job,snapshot,snapshotFingerprint:fingerprint(stored.body)};
  }
+ // A question is a short-lived result, not a trip or a resumable provider call.
+ function completeReferenceQuestion(id,{question,expiresAt}={}){
+  requireId(id);
+  const now=checkedClock(),body=JSON.stringify(referenceQuestionBody(question));
+  if(!time(expiresAt)||expiresAt<=now){throw fail('GENERATION_RESULT_INVALID')}
+  db.exec('BEGIN IMMEDIATE');
+  try{
+   const job=rowFor.get(ownerId,id);
+   if(!job||expiresAt>job.created_at+GENERATION_LIMITS.ttlMinutes*60000||
+    finishQuestion.run(ownerId,id).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
+   putBody.run(ownerId,id,expiresAt,body);
+   clearDiscovery.run(ownerId,id);
+   db.exec('COMMIT');
+  }catch(e){db.exec('ROLLBACK');throw e}
+ }
+ function readReferenceQuestion(id){
+  requireId(id);
+  const at=checkedClock();
+  const row=db.prepare("SELECT d.body FROM owned_generation_drafts d JOIN owned_attempts a ON a.owner_id=d.owner_id AND a.id=d.id WHERE d.owner_id=? AND d.id=? AND a.status='blocked' AND a.input_fingerprint IS NOT NULL AND d.expires_at>?").get(ownerId,id,at);
+  return row?readReferenceQuestionBody(JSON.parse(row.body)):null;
+ }
  function writeProgress(id,next,executionToken=null){
   const row=progressFor.get(ownerId,id,executionToken);
   if(!row){throw fail('GENERATION_LEDGER_CONFLICT')}
@@ -293,6 +316,6 @@ export function generationJobAccess(db,ownerId,{clock=Date.now,referenceFixtures
   claimGenerationFocusedGap:claimFocusedGap,
   checkpointGenerationFocusedResult:checkpointFocused,
   completeGenerationJob:(id,options)=>complete(id,options),
-  ...(referenceFixtures===true?{completeReferenceGenerationFixture:(id,options)=>complete(id,options,true),readReferenceGenerationFixture:readReferenceFixture}:{})
+  ...(referenceFixtures===true?{completeReferenceGenerationFixture:(id,options)=>complete(id,options,true),readReferenceGenerationFixture:readReferenceFixture,completeReferenceQuestionFixture:completeReferenceQuestion,readReferenceQuestionFixture:readReferenceQuestion}:{})
  });
 }
