@@ -2,7 +2,8 @@
 // Shapes follow the proposed reference-journey-envelopes example in #485.
 // No HTTP registration, authorization, dispatch, approval or persistence here.
 // Only pass results obtained from the existing owner-scoped fixture access.
-import {referenceDraftSnapshot,restoreConditionalReferencePlan} from './reference-draft-snapshot.mjs';
+import {restoreConditionalReferencePlan} from './reference-draft-snapshot.mjs';
+import {readNativeReferenceTripView} from './reference-native-snapshot.mjs';
 import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
 import {ownedTripRecordReader,isNativeReferenceTrip} from './owned-trip-record-reader.mjs';
 import {readReferenceTripRecord} from './reference-trip-record.mjs';
@@ -18,7 +19,7 @@ const timestamp=value=>typeof value==='string'&&Number.isFinite(Date.parse(value
 // This is advisory; the approval transaction rechecks the current context.
 export function referenceDraftEnvelope(result,{ownedAppointments,now}={}){
  if(result?.status!=='draft_ready'||!uuid(result.requestId)||!timestamp(result.expiresAt)){throw invalid()}
- const snapshot=referenceDraftSnapshot({tripId:result.draftTripId,revision:result.draftRevision,referencePlan:result.referencePlan});
+ const snapshot=readNativeReferenceTripView({tripId:result.draftTripId,revision:result.draftRevision,referencePlan:result.referencePlan});
  const canApprove=Number.isSafeInteger(now)&&now>=0&&now<Date.parse(result.expiresAt)&&
   Array.isArray(ownedAppointments)&&inspectReferenceProtected(snapshot.referencePlan,ownedAppointments).length===0;
  return {status:'itinerary_draft',requestId:result.requestId,expiresAt:result.expiresAt,
