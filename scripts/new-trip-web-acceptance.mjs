@@ -54,7 +54,7 @@ function withReferencePlan(req,res,handler){
   let body=Buffer.concat(chunks).toString('utf8');
   try{
    const draft=JSON.parse(body);
-   if(draft?.status==='itinerary_draft'){draft.referencePlan=structuredClone(referenceExample.plan);stub.drafts.set(draft.requestId,draft.trip.revision);body=JSON.stringify(draft)}
+   if(draft?.status==='itinerary_draft'){draft.referencePlan=structuredClone(referenceExample.plan);draft.canApprove=true;stub.drafts.set(draft.requestId,draft.trip.revision);body=JSON.stringify(draft)}
   }catch{/* not JSON: unchanged */}
   const headers=Object.fromEntries(Object.entries(head[1]).filter(([k])=>k.toLowerCase()!=='content-length'));
   for(const [k,v] of Object.entries(res.getHeaders?.()??{}))if(k.toLowerCase()==='content-length')res.removeHeader(k);else headers[k]??=v;

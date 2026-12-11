@@ -12,7 +12,8 @@ const src = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 test('a draft carrying the model plan is recognised with its revision; a legacy draft is not', () => {
   const d = {trip: {id: 't', revision: 3}, referencePlan: ex.plan};
-  assert.deepEqual(rv.fromDraft(d), {plan: ex.plan, revision: 3});
+  assert.deepEqual(rv.fromDraft(d), {plan: ex.plan, revision: 3, canSave: true});
+  assert.equal(rv.fromDraft({...d, canApprove: false}).canSave, false, 'the server says it cannot be saved now');
   assert.equal(rv.fromDraft({trip: {revision: 3}, model: {}}), null);
   assert.equal(rv.fromDraft({trip: {}, referencePlan: ex.plan}), null, 'no revision, no save');
   assert.equal(rv.fromDraft({trip: {revision: 1}, referencePlan: {...ex.plan, strategy: 'other'}}), null);
@@ -50,7 +51,8 @@ test('the new-trip flow sends a model draft to its own step and saves with the p
   assert.match(flow, /const stepFor=d=>rv\.fromDraft\(d\)\?'plan':'draft';/);
   assert.match(flow, /api\.approveReference\(attempt,rv\.saveBody\(reference\.revision\)\)/);
   // Saving needs the traveler's acknowledgement; no route review or place picking on this path.
-  assert.match(flow, /disabled=\{busy\|\|!accepted\} onPress=\{saveReference\}/);
+  assert.match(flow, /disabled=\{busy\|\|!accepted\|\|!reference\.canSave\} onPress=\{saveReference\}/);
+  assert.match(flow, /\{!reference\.canSave&&<Banner tone="warn" text=\{rv\.SAVE\.blocked\}\/>\}/);
   const plan = flow.slice(flow.indexOf("{step==='plan'&&planned&&"), flow.indexOf("{step==='route'&&note&&"));
   assert.doesNotMatch(plan, /startRoute|RouteStep|reviewId/);
   const shell = src('../mobile/ui/AppShell.js');

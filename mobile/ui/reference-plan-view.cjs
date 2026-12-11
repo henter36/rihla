@@ -146,7 +146,9 @@ function planView(plan) {
 const isReference = plan => plan?.strategy === 'reference_model' && Array.isArray(plan.days);
 function fromDraft(draft) {
   if (!isReference(draft?.referencePlan) || !Number.isInteger(draft.trip?.revision)) return null;
-  return {plan: draft.referencePlan, revision: draft.trip.revision};
+  // canApprove (server, advisory): false when the draft expired or now clashes with a fixed
+  // appointment of the traveler. The approval itself is checked again on the server.
+  return {plan: draft.referencePlan, revision: draft.trip.revision, canSave: draft.canApprove !== false};
 }
 const fromTripModel = model => (isReference(model?.referencePlan) ? {plan: model.referencePlan} : null);
 
@@ -163,6 +165,7 @@ const SAVE = {
   // A changed draft is read again before saving; never overwritten silently.
   stale: 'تغيّرت المسودة منذ فتحها. أعدنا قراءتها؛ راجعها ثم احفظ.',
   expired: 'انتهت صلاحية المسودة. ابدأ من جديد؛ لم يُحفظ شيء.',
+  blocked: 'لا يمكن حفظ هذا البرنامج الآن: انتهت صلاحيته أو صار يتعارض مع موعد ثابت لديك. ابدأ من جديد.',
 };
 function saveError(e) {
   const code = e?.body?.code ?? e?.code;

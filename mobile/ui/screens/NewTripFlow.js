@@ -323,10 +323,11 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
 
   {step==='plan'&&planned&&<>
    <ReferencePlan view={planned}/>
+   {!reference.canSave&&<Banner tone="warn" text={rv.SAVE.blocked}/>}
    <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} aria-checked={accepted} onPress={()=>setAccepted(v=>!v)} style={[s.consent,accepted&&s.chipOn]}>
     <Txt>{accepted?'☑':'☐'} {rv.SAVE.consent}</Txt>
    </Pressable>
-   <Button title={busy?rv.SAVE.saving:rv.SAVE.cta} disabled={busy||!accepted} onPress={saveReference}/>
+   <Button title={busy?rv.SAVE.saving:rv.SAVE.cta} disabled={busy||!accepted||!reference.canSave} onPress={saveReference}/>
    <Button variant="quiet" title="ابدأ من جديد" disabled={busy} onPress={()=>{setDraft(null);setAttempt(null);setAccepted(false);onAttempt?.(null);setStep('basics')}}/></>}
 
   {step==='route'&&note&&<Banner tone="info" text={note}/>}
