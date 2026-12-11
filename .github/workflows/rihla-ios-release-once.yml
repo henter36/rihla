@@ -1,0 +1,45 @@
+name: RIHLA iPhone local-signing test
+on:
+  push:
+    branches: [device-build/ios-580-once]
+permissions:
+  contents: read
+jobs:
+  build-unsigned:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build exact approved source
+        shell: bash
+        run: |
+          set -euxo pipefail
+          git show HEAD:.github/rihla-build-envelope-public.txt > "$RUNNER_TEMP/rihla-envelope.pem"
+          git fetch --no-tags --depth=1 origin d63d1666fc18e0e92f37850e84a949466a33f212
+          git switch --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = d63d1666fc18e0e92f37850e84a949466a33f212
+          xcodebuild -version
+          test "$(node -p 'Number(process.versions.node.split(".")[0]) >= 22')" = true
+          cd mobile
+          npm ci
+          CI=1 ./node_modules/.bin/expo prebuild --platform ios --no-install
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 4' ios/RIHLADev/Info.plist
+          cd ios
+          pod install
+          xcodebuild -quiet -workspace RIHLADev.xcworkspace -scheme RIHLADev -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/rihla-release" CURRENT_PROJECT_VERSION=4 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build
+          app="$RUNNER_TEMP/rihla-release/Build/Products/Release-iphoneos/RIHLADev.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = 4
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = dev.rihla.mobile
+          test -s "$app/main.jsbundle"
+          test ! -e "$app/embedded.mobileprovision"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/rihla-release.zip"
+          openssl cms -encrypt -binary -aes256 -in "$RUNNER_TEMP/rihla-release.zip" -outform DER -out "$RUNNER_TEMP/rihla-release.cms" "$RUNNER_TEMP/rihla-envelope.pem"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rihla-release-580-build4-encrypted
+          path: ${{ runner.temp }}/rihla-release.cms
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
