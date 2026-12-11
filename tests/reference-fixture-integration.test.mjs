@@ -7,6 +7,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {generationJobAccess} from '../server/generation-job-store.mjs';
 import {runReferencePlanFixture} from '../server/reference-plan-task-transport.mjs';
+import {referenceFixtureJourneyAccess} from '../server/reference-fixture-journey.mjs';
 import {completeReferenceFixtureFromResponse} from '../server/reference-fixture-integration.mjs';
 
 const now=Date.parse('2027-01-01T00:00:00Z'),id='11111111-1111-4111-8111-111111111111',tripId='22222222-2222-4222-8222-222222222222';
@@ -67,4 +68,115 @@ test('essential question never becomes a durable itinerary',async t=>{
  const result=completeReferenceFixtureFromResponse({...f,response:await responseFor(question)});
  assert.deepEqual(result,{status:'needs_input',...question.question});
  assert.equal(f.store.readReferenceGenerationFixture(id),null);
+});
+
+function journeyFixture(t,value=rawPlan){
+ const dir=mkdtempSync(join(tmpdir(),'rihla-reference-journey-')),path=join(dir,'db.sqlite');
+ const base=openOwnedStore(path,{ownerId:'owner_A',clock:()=>now}),db=new DatabaseSync(path);
+ t.after(()=>{db.close();base.close();rmSync(dir,{recursive:true,force:true})});
+ let calls=0,at=now,context=ownedAppointments;
+ const fetcher=async(_url,options)=>{
+  calls++;
+  const body=JSON.parse(options.body),input=JSON.parse(body.input);
+  assert.equal(input.request,'synthetic reference request');
+  assert.deepEqual(input.ownedAppointments,context);
+  assert.equal(body.model,'fixture-planning');
+  return {ok:true,json:async()=>({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(value)}]}]})};
+ };
+ const config={clock:()=>at,env:{RIHLA_PLAN_MODEL:'fixture-planning',OPENAI_API_KEY:'fixture'},
+  fetcher,readOwnedAppointments:()=>context,referenceFixtures:true};
+ const access=(db,ownerId='owner_A')=>referenceFixtureJourneyAccess(db,{...config,ownerId});
+ return {db,path,config,access,calls:()=>calls,changeContext:rows=>{context=rows},advance:ms=>{at+=ms}};
+}
+const request={requestId:id,request:'synthetic reference request',consent:true,startDate:day.date,endDate:day.date,mode:'mixed'};
+const approval={saveMode:'planning',baseRevision:1,acceptTentativeActivities:true};
+
+test('complete reference fixture journey: one dispatch, recover after reopening, approve and recover saved record',async t=>{
+ const f=journeyFixture(t),a=f.access(f.db);
+ assert.throws(()=>referenceFixtureJourneyAccess(f.db,{...f.config,ownerId:'owner_A',referenceFixtures:false}),{code:'REFERENCE_FIXTURE_ACCESS_REQUIRED'});
+ assert.equal(a.recover(id),null);
+ const draft=await a.start(request);
+ assert.equal(draft.status,'draft_ready');
+ assert.equal(draft.draftRevision,1);
+ assert.equal(draft.referencePlan.readiness,'conditional');
+ assert.equal(Object.hasOwn(draft,'snapshotFingerprint'),false);
+ assert.equal(f.calls(),1);
+ const reopened=new DatabaseSync(f.path);
+ try{
+  const b=f.access(reopened),other=f.access(reopened,'owner_B');
+  assert.deepEqual(b.recover(id),draft);
+  assert.deepEqual(await b.start(request),draft);
+  assert.equal(f.calls(),1);
+  await assert.rejects(b.start({...request,request:'different request'}),{code:'GENERATION_REQUEST_ID_REUSED'});
+  assert.equal(other.recover(id),null);
+  assert.throws(()=>other.approve(id,draft.draftTripId,approval),{code:'REFERENCE_APPROVAL_STALE'});
+  assert.throws(()=>b.approve(id,draft.draftTripId,{...approval,baseRevision:2}),{code:'REFERENCE_APPROVAL_STALE'});
+  const saved=b.approve(id,draft.draftTripId,approval);
+  assert.equal(saved.status,'fixture_itinerary_saved');
+  assert.deepEqual(b.get(draft.draftTripId).referencePlan,draft.referencePlan);
+  assert.deepEqual(await b.start(request),{status:'saved',requestId:id,savedTripId:draft.draftTripId,revision:2});
+  assert.equal(f.calls(),1);
+  assert.equal(other.get(draft.draftTripId),null);
+ }finally{reopened.close()}
+});
+test('changed protected context or expiry cannot approve a reference draft',async t=>{
+ const f=journeyFixture(t),a=f.access(f.db),draft=await a.start(request);
+ f.changeContext([{...ownedAppointments[0],start:601}]);
+ assert.throws(()=>a.approve(id,draft.draftTripId,approval),{code:'REFERENCE_PROTECTED_CONFLICT'});
+ assert.equal(a.recover(id).status,'draft_ready');
+ f.advance(1800000);
+ assert.equal(a.recover(id).status,'unavailable');
+ assert.throws(()=>a.approve(id,draft.draftTripId,approval),{code:'REFERENCE_APPROVAL_STALE'});
+ assert.equal(f.calls(),1);
+});
+test('completed question survives reopen and expires without another model call',async t=>{
+ const question={schemaVersion:1,result:'needs_input',days:[],question:{question:'متى السفر؟',reason:'essential_date_missing'}};
+ const f=journeyFixture(t,question),a=f.access(f.db);
+ const expected={status:'needs_input',...question.question};
+ assert.deepEqual(await a.start(request),expected);
+ const reopened=new DatabaseSync(f.path);
+ try{
+  const b=f.access(reopened),other=f.access(reopened,'owner_B');
+  assert.deepEqual(b.recover(id),expected);
+  assert.deepEqual(await b.start(request),expected);
+  assert.equal(other.recover(id),null);
+  assert.equal(f.calls(),1);
+  f.advance(1800000);
+  assert.deepEqual(b.recover(id),{status:'unknown_outcome',requestId:id});
+  assert.deepEqual(await b.start(request),{status:'unknown_outcome',requestId:id});
+  assert.equal(f.calls(),1);
+  assert.equal(reopened.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
+ }finally{reopened.close()}
+
+});
+
+test('whole days from incomplete requested coverage survive reopen, but cannot be approved',async t=>{
+ const f=journeyFixture(t),a=f.access(f.db);
+ const extended={...request,endDate:'2027-01-04'};
+ const partial=await a.start(extended);
+ assert.equal(partial.status,'partial_plan');
+ assert.deepEqual(partial.missingDates,['2027-01-03','2027-01-04']);
+ assert.equal(partial.plan.days.length,1);
+ assert.equal(partial.plan.days[0].visits[0].protectedActivityId,'owned-1');
+ assert.equal(partial.plan.days[0].legs[0].mode,'rail');
+ assert.throws(()=>a.approve(id,tripId,approval),{code:'REFERENCE_APPROVAL_STALE'});
+ const reopened=new DatabaseSync(f.path);
+ try{
+  const b=f.access(reopened),other=f.access(reopened,'owner_B');
+  assert.deepEqual(b.recover(id),partial);
+  assert.deepEqual(await b.start(extended),partial);
+  assert.equal(other.recover(id),null);
+  assert.equal(f.calls(),1);
+  f.advance(1800000);
+  assert.deepEqual(b.recover(id),{status:'unknown_outcome',requestId:id});
+  assert.equal(reopened.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
+ }finally{reopened.close()}
+});
+test('out-of-request dates do not create a partial or approvable plan',async t=>{
+ const f=journeyFixture(t),a=f.access(f.db);
+ const result=await a.start({...request,startDate:'2027-01-03',endDate:'2027-01-04'});
+ assert.equal(result.status,'fixture_review_needed');
+ assert.ok(result.diagnostics.some(i=>i.code==='REFERENCE_DATE_COVERAGE_INVALID'));
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
+ assert.equal(f.calls(),1);
 });
