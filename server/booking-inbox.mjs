@@ -40,7 +40,7 @@ export function bookingInboxAccess(db,ownerId,{clock=Date.now}={}){
    const rows=db.prepare('SELECT trip_id,body FROM owned_booking_inbox WHERE owner_id=? ORDER BY received_at DESC,id LIMIT 500').all(ownerId);
    if(!rows.length){return []}
    const items=rows.map(row=>({tripId:row.trip_id,item:JSON.parse(row.body)}));
-   const windows=db.prepare("SELECT json_extract(body,'$.trip.days[0].date') AS startDate,json_extract(body,'$.trip.days[#-1].date') AS endDate FROM owned_trips WHERE owner_id=?").all(ownerId);
+   const windows=db.prepare("SELECT json_extract(body,'$.trip.days[0].date') AS startDate,json_extract(body,'$.trip.days[#-1].date') AS endDate FROM owned_trips WHERE owner_id=? AND json_extract(body,'$.kind') IS NOT 'private_reference_trip'").all(ownerId);
    return items.map(({tripId,item})=>({...item,tripSuggestion:item.association&&item.association.state!=='unmatched'?null:bookingTripSuggestion(item,{tripId,windows,items,now:clock()})}));
   }
  });
@@ -106,7 +106,7 @@ function retainedOriginalPlaces(ownerId,item,candidate,issuerKey,canRetainPlaceE
 // owner trips in the same transaction as the inbox insert.
 function ownerTrips(db,ownerId,enabled){
  if(enabled!==true)return null;
- return db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? ORDER BY id').all(ownerId).map(row=>({...JSON.parse(row.body).trip,id:row.id,revision:row.revision}));
+ return db.prepare("SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND json_extract(body,'$.kind') IS NOT 'private_reference_trip' ORDER BY id").all(ownerId).map(row=>({...JSON.parse(row.body).trip,id:row.id,revision:row.revision}));
 }
 // Called only in the existing trip-write transaction. Recalculate only
 // records already opted in; never revive a traveler-unlinked association.
