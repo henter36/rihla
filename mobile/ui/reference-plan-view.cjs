@@ -21,16 +21,24 @@ const CHECKS = [
   {fact: v => v.hours, open: 'ساعات العمل تحتاج تحققًا', clash: 'ساعات العمل غير مؤكدة، تحقّق قبل الذهاب'},
 ];
 
-function statusLine(visit) {
+// The line one check gives for a visit, or null. Quiet (nothing checked anywhere): only a
+// conflict or an event's date is worth a line.
+function checkLine(check, visit, quiet) {
+  if (check.when && !check.when(visit)) return null;
+  const facts = check.facts ? check.facts(visit) : [check.fact(visit)];
+  if (facts.some(x => conflicting(x))) return {tone: 'warn', text: check.clash};
+  if (quiet && !check.when) return null;
+  return facts.every(x => isSettled(x)) ? null : {tone: 'info', text: check.open};
+}
+
+function statusLine(visit, {quiet = false} = {}) {
   // The traveler's own fixed appointment is theirs; Rihla does not question it.
   if (visit.kind === 'protected') return null;
   for (const check of CHECKS) {
-    if (check.when && !check.when(visit)) continue;
-    const facts = check.facts ? check.facts(visit) : [check.fact(visit)];
-    if (facts.some(x => conflicting(x))) return {tone: 'warn', text: check.clash};
-    if (!facts.every(x => isSettled(x))) return {tone: 'info', text: check.open};
+    const line = checkLine(check, visit, quiet);
+    if (line) return line;
   }
-  if (visit.duration?.basis === 'model_estimate') return {tone: 'muted', text: 'مدة تقديرية'};
+  if (!quiet && visit.duration?.basis === 'model_estimate') return {tone: 'muted', text: 'مدة تقديرية'};
   return null;
 }
 
@@ -65,7 +73,16 @@ function legView(leg) {
   return {id: leg.id, from: leg.fromId, to: leg.toId, text: `${MODE[leg.mode] ?? MODE.other} · ${length}`, estimated, note: estimated && leg.durationMinutes > 0 ? 'مدة تنقل تقديرية' : null};
 }
 
-function visitView(visit, sources) {
+// When nothing in the plan has been checked yet (no trusted evidence wired, #543), the same
+// «needs checking» line under every visit says nothing. Then the plan says it once, and a
+// visit keeps only what is particular to it: a conflict or an unconfirmed event date.
+function nothingChecked(plan) {
+  const visits = plan.days.flatMap(d => d.visits).filter(v => v.kind !== 'protected');
+  const facts = visits.flatMap(v => [v.hours, v.dateEvidence, v.place?.identity, v.place?.location]);
+  return visits.length > 0 && !facts.some(f => f?.verification === 'supported' || f?.basis === 'traveler');
+}
+
+function visitView(visit, sources, quiet = false) {
   return {
     id: visit.id,
     title: visit.title,
@@ -74,7 +91,7 @@ function visitView(visit, sources) {
     time: `${f.clock(visit.start)}–${f.clock(visit.start + visit.durationMinutes)}`,
     fixed: visit.kind === 'protected',
     conditional: visit.readiness === 'conditional' && visit.kind !== 'protected',
-    status: statusLine(visit),
+    status: statusLine(visit, {quiet}),
     source: sourceLink(visit, sources),
     price: priceText(visit),
   };
@@ -94,6 +111,7 @@ function issueViews(issues) {
 
 function planView(plan) {
   if (plan?.strategy !== 'reference_model') return null;
+  const quiet = nothingChecked(plan);
   const days = plan.days.map(d => {
     // Interleave the model's legs between its visits, in the model's order, by id.
     const legsFrom = new Map(d.legs.map(l => [l.fromId, legView(l)]));
@@ -101,7 +119,7 @@ function planView(plan) {
     const startLeg = legsFrom.get(`${d.id}:start`);
     if (startLeg) items.push({type: 'leg', ...startLeg});
     for (const v of d.visits) {
-      items.push({type: 'visit', ...visitView(v, plan.sources)});
+      items.push({type: 'visit', ...visitView(v, plan.sources, quiet)});
       const leg = legsFrom.get(v.id);
       if (leg) items.push({type: 'leg', ...leg});
     }
@@ -116,7 +134,9 @@ function planView(plan) {
   });
   const issues = issueViews(plan.issues);
   // Saving is always offered; «conditional» only says that some facts still need checking.
-  const summary = plan.readiness === 'conditional' ? 'بعض التفاصيل تحتاج تحققًا، وتبقى الرحلة قابلة للحفظ والتعديل.' : null;
+  let summary = null;
+  if (quiet) summary = 'لم يُتحقق من تفاصيل هذا البرنامج بعد، كالمواقع والساعات. تبقى الرحلة قابلة للحفظ والتعديل.';
+  else if (plan.readiness === 'conditional') summary = 'بعض التفاصيل تحتاج تحققًا، وتبقى الرحلة قابلة للحفظ والتعديل.';
   return {days, issues, summary};
 }
 
