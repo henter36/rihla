@@ -15,7 +15,17 @@ test('mobility v2 leaves the current input and v1 plan intact',()=>{
  assert.equal(input['x-status'],'proposed');
  assert.equal(input.properties.planning.required.includes('mode'),false);
  assert.equal(input.properties.planning.required.includes('mobility'),false);
- assert.equal(Object.hasOwn(ex.autoInput.planning,'mobility'),false);
+ assert.equal(Object.hasOwn(ex.autoInput,'planning'),false);
+ assert.deepEqual(input.properties.planning.required,[]);
+ assert.deepEqual(new Set(input.required),new Set(['requestId','origin','destination','startDate','endDate','travelers','consent']));
+ assert.equal(input.properties.planning.properties.start.default,540);
+ assert.equal(input.properties.planning.properties.end.default,1200);
+ for(const minimal of [ex.autoInput,ex.singleCityInput]){
+  assert.equal(minimal.origin,'الرياض');
+  assert.deepEqual(minimal.travelers,{adults:2,children:1});
+  assert.equal(Object.hasOwn(minimal,'fixedAppointments'),false);
+  assert.equal(Object.hasOwn(minimal,'planning'),false);
+ }
  assert.equal(ex.preferredInput.planning.mobility.kind,'prefer');
  assert.equal(ex.requiredInput.planning.mobility.kind,'require');
  assert.deepEqual(ex.requiredInput.planning.mobility.modes,['car']);
