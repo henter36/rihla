@@ -1,0 +1,80 @@
+// Diagnostics for a shape-checked reference plan. No scheduling, provider
+// calls, approval or persistence. Issues describe the model result; the
+// coordinator can ask the model to correct it within its authorized budget.
+const minute=(value,max=1440)=>Number.isSafeInteger(value)&&value>=0&&value<=max;
+const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
+ Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+function formatter(zone){
+ try{return new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',
+  hour:'2-digit',minute:'2-digit',hourCycle:'h23'})}catch{return null}
+}
+function instant(value){
+ if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::00)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)){return null}
+ if(!validDate(value.slice(0,10))||Number(value.slice(11,13))>23){return null}
+ const ms=Date.parse(value);
+ return Number.isFinite(ms)?ms:null;
+}
+function localMinute(ms,day,format){
+ const p=Object.fromEntries(format.formatToParts(ms).map(part=>[part.type,part.value]));
+ const date=p.year+'-'+p.month+'-'+p.day;
+ const offset=(Date.parse(date)-Date.parse(day.date))/86400000;
+ return offset*1440+Number(p.hour)*60+Number(p.minute);
+}
+const issue=(code,dayId,subjectId=null)=>({code,dayId,subjectId});
+function visitIssues(day){
+ const issues=[];let cursor=day.start;
+ for(const visit of day.visits){
+  const end=visit.start+visit.durationMinutes;
+  if(!minute(visit.start,1439)||!minute(visit.durationMinutes)||visit.durationMinutes===0||
+    visit.start<day.start||end>day.end){
+   issues.push(issue('VISIT_OUTSIDE_DAY',day.id,visit.id));
+  }
+  if(visit.start<cursor){issues.push(issue('VISIT_ORDER_OR_OVERLAP',day.id,visit.id))}
+  cursor=Math.max(cursor,end);
+ }
+ return issues;
+}
+function legTimeIssue(leg,day,format,from,to){
+ const depart=instant(leg.departAt),arrive=instant(leg.arriveAt);
+ if(depart===null||arrive===null||!Number.isSafeInteger(leg.durationMinutes)||leg.durationMinutes<0||
+  (arrive-depart)/60000!==leg.durationMinutes){return 'LEG_TIME_ARITHMETIC'}
+ const start=localMinute(depart,day,format),end=localMinute(arrive,day,format);
+ // The current day representation has only one zone. Do not imply that a
+ // night crossing or a different destination zone is impossible in reality.
+ if(start<day.start||end>day.end||end<start){return 'LEG_DAY_REPRESENTATION_REVIEW'}
+ if(start<from.finish||end>to.start){return 'LEG_WINDOW_CONFLICT'}
+ return null;
+}
+function legIssues(day,format){
+ const anchors=[{id:day.id+':start',finish:day.start},
+  ...day.visits.map(v=>({id:v.id,start:v.start,finish:v.start+v.durationMinutes})),
+  {id:day.id+':end',start:day.end}];
+ const expected=new Map(anchors.slice(1).map((to,i)=>[JSON.stringify([anchors[i].id,to.id]),{from:anchors[i],to}]));
+ const issues=[];
+ for(const leg of day.legs){
+  const key=JSON.stringify([leg.fromId,leg.toId]),edge=expected.get(key);
+  if(!edge){issues.push(issue('LEG_ADJACENCY_REVIEW',day.id,leg.id));continue}
+  expected.delete(key);
+  const code=legTimeIssue(leg,day,format,edge.from,edge.to);
+  if(code){issues.push(issue(code,day.id,leg.id))}
+ }
+ for(const {to} of expected.values()){issues.push(issue('LEG_MISSING',day.id,to.id))}
+ return issues;
+}
+export function inspectReferenceSchedule(plan){
+ const issues=[],seenDays=new Set(),seenSubjects=new Set();let previous='';
+ for(const day of plan.days){
+  const format=formatter(day.zone);
+  if(!validDate(day.date)||!format||!minute(day.start,1439)||!minute(day.end)||day.end<=day.start){
+   issues.push(issue('DAY_TIME_REPRESENTATION_REVIEW',day.id));continue;
+  }
+  if(day.date<=previous||seenDays.has(day.id)){issues.push(issue('DAY_ORDER_OR_ID_REVIEW',day.id))}
+  previous=day.date;seenDays.add(day.id);
+  for(const subject of [...day.visits,...day.legs,...day.preliminaryOptions]){
+   if(seenSubjects.has(subject.id)){issues.push(issue('SUBJECT_ID_DUPLICATE',day.id,subject.id))}
+   seenSubjects.add(subject.id);
+  }
+  issues.push(...visitIssues(day),...legIssues(day,format));
+ }
+ return issues;
+}
