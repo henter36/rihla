@@ -55,12 +55,22 @@ function validResult(result){
  if(result.result==='plan'){return result.question===null&&result.days.length>0}
  return result.days.length===0&&result.question!==null&&result.question.question.trim().length>0;
 }
-export function readReferencePlanFixtureResult(response){
+function checkedDefinition(identity){
  const definition=referencePlanTaskDefinition();
- if(!matchesIdentity(response?.identity,definition)){throw fail('REFERENCE_DEFINITION_MISMATCH')}
- const result=parse(responseText(response.raw));
+ if(!matchesIdentity(identity,definition)){throw fail('REFERENCE_DEFINITION_MISMATCH')}
+ return definition;
+}
+function checkedValue(result,definition){
  if(!matches(result,definition.format.schema)||!validResult(result)){throw fail('REFERENCE_RESPONSE_INVALID')}
  // No evidence is accepted on the strength of raw citations. Dates, local
  // time zones, protected context and feasibility are checked separately.
  return result;
+}
+export function readReferencePlanFixtureResult(response){
+ const definition=checkedDefinition(response?.identity);
+ return checkedValue(parse(responseText(response.raw)),definition);
+}
+// Stored public pilot report is a structured claim, not a fresh provider response.
+export function readReferencePlanReportValue(identity,plan){
+ return structuredClone(checkedValue(plan,checkedDefinition(identity)));
 }
