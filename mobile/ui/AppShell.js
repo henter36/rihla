@@ -41,6 +41,7 @@ const albm=require('./album-model.cjs');
 const lm=require('./lodging-model.cjs');
 const rck=require('./route-check-model.cjs');
 const ta=require('./trips-actions.cjs');
+const em=require('./edit-model.cjs');
 const sl=require('./shell-load.cjs');
 const cm=require('./checklist-model.cjs');
 
@@ -167,7 +168,7 @@ function ProgramSheet({sheet,program,source,inbox,onDone,onCancel}){
 function editTarget(model,visit){
  const day=model.days.find(d=>d.id===visit.dayId);
  const item=day?.items.find(i=>i.id===visit.itemId);
- return item?{activityId:item.activityId,title:item.title,dayId:day.id}:null;
+ return item?{activityId:item.activityId,title:item.title,dayId:day.id,booked:em.isBooked(item)}:null;
 }
 
 export default function AppShell({source,today,name,onExit,offlineStore}){
