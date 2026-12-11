@@ -84,17 +84,19 @@ const press = (r, label) => {
 };
 const settle = async () => { for (let i = 0; i < 40; i++) await act(async () => { await new Promise(r => setTimeout(r, 15)); }); };
 
-(async () => {
+const PLAN = /هذا برنامج مقترح بالترتيب/;
+const DESTINATION = 'مدريد التجريبية';
+
+// The real fixture over HTTP, the app's own API source, the same calls as newTripApi in AppShell.js.
+async function setup() {
   const {createFixtureServer} = await import(path.join(REPO, 'server/device-fixture.mjs'));
   const fx = createFixtureServer({host: '127.0.0.1', generationStrategy: 'reference_model'});
   await new Promise(r => fx.server.listen(0, '127.0.0.1', r));
-  const base = `http://127.0.0.1:${fx.server.address().port}`;
   const {createApiSource} = require(path.join(APP, 'mobile/ui/api-source.cjs'));
-  const source = createApiSource({base, token: fx.token});
+  const source = createApiSource({base: `http://127.0.0.1:${fx.server.address().port}`, token: fx.token});
   const sent = [];
   const enc = encodeURIComponent;
   const track = (label, fn) => (...a) => { sent.push(label); return fn(...a); };
-  // The same calls as newTripApi in AppShell.js.
   const api = {
     requestId: () => source.get('/itineraries/request-id'),
     generate: track('POST generate', b => source.post('/itineraries/generate', b)),
@@ -106,73 +108,85 @@ const settle = async () => { for (let i = 0; i < 40; i++) await act(async () => 
   };
   const NewTripFlow = require(path.join(APP, 'mobile/ui/screens/NewTripFlow.js')).default;
   const nt = require(path.join(APP, 'mobile/ui/new-trip-model.cjs'));
-  const form = over => ({...nt.initialForm(), destination: 'مدريد التجريبية', basePlace: 'fixture-base', days: 1, interests: ['art'], consent: true, ...over});
-  const results = [];
-  const step = async (name, fn) => {
-    try { await fn(); results.push(`PASS ${name}`); } catch (e) { results.push(`FAIL ${name}: ${String(e.message).split('\n')[0]}`); }
-  };
-  const quiet = console.error;
-  console.error = () => {};
-  let attempt = null;
-  const mount = async props => {
+  const ctx = {fx, sent, attempt: null};
+  ctx.form = over => ({...nt.initialForm(), destination: DESTINATION, basePlace: 'fixture-base', days: 1, interests: ['art'], consent: true, ...over});
+  ctx.mount = async props => {
     let r;
-    await act(async () => { r = TR.create(React.createElement(NewTripFlow, {api, onAttempt: id => { attempt = id ?? attempt; }, onCancel() {}, onSaved() {}, ...props})); });
+    const onAttempt = id => { ctx.attempt = id ?? ctx.attempt; };
+    await act(async () => { r = TR.create(React.createElement(NewTripFlow, {api, onAttempt, onCancel() {}, onSaved() {}, ...props})); });
     return r;
   };
+  return ctx;
+}
+async function propose(ctx, over) {
+  const r = await ctx.mount({initial: ctx.form(over)});
+  await act(async () => press(r, 'اقترح البرنامج'));
+  await settle();
+  return r;
+}
+async function createStep(ctx) {
+  const r = await propose(ctx);
+  const s = shown(r);
+  assert.match(s, PLAN);
+  for (const t of ['حديقة اختبار اصطناعية', 'متحف اختبار اصطناعي', 'سوق اختبار اصطناعي']) assert.ok(s.includes(t), t);
+  assert.deepEqual(bareText(r.toJSON()), []);
+  assert.deepEqual(ctx.sent, ['POST jobs']);
+}
+async function resumeStep(ctx) {
+  const before = ctx.sent.length;
+  const r = await ctx.mount({resume: {requestId: ctx.attempt, destination: DESTINATION}});
+  await settle();
+  assert.match(shown(r), PLAN);
+  assert.deepEqual(bareText(r.toJSON()), []);
+  assert.equal(ctx.sent.length, before, 'nothing sent on resume');
+}
+async function unknownStep(ctx) {
+  const before = ctx.sent.length;
+  const r = await ctx.mount({resume: {requestId: '99999999-9999-4999-8999-999999999999', destination: DESTINATION}});
+  await settle();
+  assert.match(shown(r), /لم نجد هذا الطلب/);
+  assert.ok(r.root.findAll(n => n.type === 'TextInput' && n.props.value === DESTINATION).length > 0, 'destination kept');
+  assert.equal(ctx.sent.length, before);
+}
+async function windowStep(ctx) {
+  const r = await propose(ctx, {end: '19:00'});
+  assert.match(shown(r), PLAN);
+  assert.match(shown(r), /09:00–19:00/);
+  assert.deepEqual(bareText(r.toJSON()), []);
+}
+async function refusedStep(ctx) {
+  const r = await propose(ctx, {end: '18:00'});
+  assert.doesNotMatch(shown(r), /REFERENCE_FIXTURE_INPUT_INVALID|\(400\)/);
+}
+async function boundaryStep() {
+  const {default: ScreenBoundary, BOUNDARY_TEXT} = require(path.join(APP, 'mobile/ui/ScreenBoundary.js'));
+  const Broken = () => { throw new TypeError("Cannot read properties of undefined (reading 'candidates')"); };
+  let r;
+  await act(async () => { r = TR.create(React.createElement(ScreenBoundary, {onBack() {}}, React.createElement(Broken))); });
+  assert.ok(shown(r).includes(BOUNDARY_TEXT.title));
+  assert.deepEqual(bareText(r.toJSON()), []);
+}
+const STEPS = [
+  ['create: the model plan, 3 visits, no bare text', createStep],
+  ['resume the same request: the same plan, no new request', resumeStep],
+  ['resume an unknown request: a message, the destination kept, no new request', unknownStep],
+  ['the owner window 09:00–19:00: the model plan', windowStep],
+  ['refused input (a 09:00–18:00 window this fixture does not serve): words, not a code', refusedStep],
+  ['a render error inside ScreenBoundary is a message, not a crash', boundaryStep],
+];
 
-  await step('create: the model plan, 3 visits, no bare text', async () => {
-    const r = await mount({initial: form()});
-    await act(async () => press(r, 'اقترح البرنامج'));
-    await settle();
-    const s = shown(r);
-    assert.match(s, /هذا برنامج مقترح بالترتيب/);
-    for (const t of ['حديقة اختبار اصطناعية', 'متحف اختبار اصطناعي', 'سوق اختبار اصطناعي']) assert.ok(s.includes(t), t);
-    assert.deepEqual(bareText(r.toJSON()), []);
-    assert.deepEqual(sent, ['POST jobs']);
-  });
-  await step('resume the same request: the same plan, no new request', async () => {
-    const before = sent.length;
-    const r = await mount({resume: {requestId: attempt, destination: 'مدريد التجريبية'}});
-    await settle();
-    assert.match(shown(r), /هذا برنامج مقترح بالترتيب/);
-    assert.deepEqual(bareText(r.toJSON()), []);
-    assert.equal(sent.length, before, 'nothing sent on resume');
-  });
-  await step('resume an unknown request: a message, the destination kept, no new request', async () => {
-    const before = sent.length;
-    const r = await mount({resume: {requestId: '99999999-9999-4999-8999-999999999999', destination: 'مدريد التجريبية'}});
-    await settle();
-    assert.match(shown(r), /لم نجد هذا الطلب/);
-    const field = r.root.findAll(n => n.type === 'TextInput' && n.props.value === 'مدريد التجريبية');
-    assert.ok(field.length > 0, 'destination kept');
-    assert.equal(sent.length, before);
-  });
-  await step('the owner\'s window 09:00–19:00: the model plan, 3 visits', async () => {
-    const r = await mount({initial: form({end: '19:00'})});
-    await act(async () => press(r, 'اقترح البرنامج'));
-    await settle();
-    assert.match(shown(r), /هذا برنامج مقترح بالترتيب/);
-    assert.match(shown(r), /09:00–19:00/);
-    assert.deepEqual(bareText(r.toJSON()), []);
-  });
-  await step('refused input (a 09:00–18:00 window this fixture does not serve): words, not a code', async () => {
-    const r = await mount({initial: form({end: '18:00'})});
-    await act(async () => press(r, 'اقترح البرنامج'));
-    await settle();
-    assert.doesNotMatch(shown(r), /REFERENCE_FIXTURE_INPUT_INVALID|\(400\)/);
-  });
-  await step('a render error inside ScreenBoundary is a message, not a crash', async () => {
-    const boundaryPath = path.join(APP, 'mobile/ui/ScreenBoundary.js');
-    const {default: ScreenBoundary, BOUNDARY_TEXT} = require(boundaryPath);
-    const Broken = () => { throw new TypeError("Cannot read properties of undefined (reading 'candidates')"); };
-    let r;
-    await act(async () => { r = TR.create(React.createElement(ScreenBoundary, {onBack() {}}, React.createElement(Broken))); });
-    assert.ok(shown(r).includes(BOUNDARY_TEXT.title));
-    assert.deepEqual(bareText(r.toJSON()), []);
-  });
+async function main() {
+  const ctx = await setup();
+  const quiet = console.error;
+  console.error = () => {};
+  const results = [];
+  for (const [name, run] of STEPS) {
+    try { await run(ctx); results.push(`PASS ${name}`); } catch (e) { results.push(`FAIL ${name}: ${String(e.message).split('\n')[0]}`); }
+  }
   console.error = quiet;
-  fx.server.close(); fx.cleanup?.();
+  ctx.fx.server.close(); ctx.fx.cleanup?.();
   console.log(results.join('\n'));
   console.log(`app code: ${APP}`);
   process.exit(results.some(x => x.startsWith('FAIL')) ? 1 : 0);
-})().catch(e => { console.error(e); process.exit(1); });
+}
+main().catch(e => { console.error(e); process.exit(1); });
