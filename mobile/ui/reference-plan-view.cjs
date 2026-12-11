@@ -10,13 +10,15 @@ const SETTLED = new Set(['supported']);
 const isSettled = fact => !!fact && (fact.basis === 'traveler' || SETTLED.has(fact.verification));
 const conflicting = fact => fact?.verification === 'conflicting';
 
+// «conflicting» covers sources that disagree and sources that disagree with the model (#534),
+// so the warning says what to do, not who disagrees.
 // Most important first: whether it happens, where it is, when it opens. Duration last: an
 // estimated duration does not stop a visit, it only says so («مدة تقديرية», #527).
 const CHECKS = [
-  {fact: v => v.dateEvidence, when: v => v.kind === 'event', open: 'يحتاج تأكيد موعد الفعالية', clash: 'موعد الفعالية متعارض في المصادر'},
+  {fact: v => v.dateEvidence, when: v => v.kind === 'event', open: 'يحتاج تأكيد موعد الفعالية', clash: 'موعد الفعالية غير مؤكد، تحقّق قبل الذهاب'},
   // Which place and where it is read as one thing to the traveler.
-  {facts: v => [v.place?.identity, v.place?.location], open: 'الموقع يحتاج تأكيدًا', clash: 'الموقع متعارض في المصادر'},
-  {fact: v => v.hours, open: 'ساعات العمل تحتاج تحققًا', clash: 'ساعات العمل متعارضة في المصادر'},
+  {facts: v => [v.place?.identity, v.place?.location], open: 'الموقع يحتاج تأكيدًا', clash: 'الموقع غير مؤكد، تحقّق قبل الذهاب'},
+  {fact: v => v.hours, open: 'ساعات العمل تحتاج تحققًا', clash: 'ساعات العمل غير مؤكدة، تحقّق قبل الذهاب'},
 ];
 
 function statusLine(visit) {
@@ -39,10 +41,10 @@ function sourceLink(visit, sources) {
   const byId = new Map((sources ?? []).map(s => [s.id, s]));
   const facts = [visit.hours, visit.dateEvidence, visit.place?.identity, visit.place?.location];
   for (const fact of facts) {
-    if (!fact || fact.verification !== 'supported') continue;
+    if (fact?.verification !== 'supported') continue;
     for (const id of fact.sourceIds ?? []) {
       const s = byId.get(id);
-      if (s?.retrievedAt && /^https:\/\//.test(s.url)) return {url: s.url, label: s.title || hostOf(s.url) || 'المصدر'};
+      if (s?.retrievedAt && String(s.url).startsWith('https://')) return {url: s.url, label: s.title || hostOf(s.url) || 'المصدر'};
     }
   }
   return null;
@@ -91,7 +93,7 @@ function issueViews(issues) {
 }
 
 function planView(plan) {
-  if (!plan || plan.strategy !== 'reference_model') return null;
+  if (plan?.strategy !== 'reference_model') return null;
   const days = plan.days.map(d => {
     // Interleave the model's legs between its visits, in the model's order, by id.
     const legsFrom = new Map(d.legs.map(l => [l.fromId, legView(l)]));
