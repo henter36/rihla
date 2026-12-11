@@ -80,8 +80,12 @@ function dayTitle(day, i) {
 
 const NOTHING_FOUND = 'لم نجد أنشطة نستطيع التحقق منها لهذه الرحلة، فلا يُحفظ برنامج فارغ. جرّب «أضف نشاطًا مقترحًا» ليوم، أو ابدأ من جديد بوجهة أو اهتمامات أخرى.';
 
+// #21 (iPhone): a draft without the legacy model (the model's plan, #557) is not this view's.
+// Before #555 the screen built this view from that envelope and the uncaught TypeError closed the
+// app in a release build (SIGABRT via the native exception reporter). Null, never a throw.
 function draftView(draft, now = Date.now()) {
-  const model = draft.model;
+  const model = draft?.model;
+  if (!Array.isArray(model?.days)) return null;
   const names = new Map((model.candidates ?? []).map(c => [c.activityId, c.name]));
   const expired = draft.status !== 'itinerary_saved' && Date.parse(draft.expiresAt) <= now;
   const days = model.days.map((d, i) => {
@@ -182,6 +186,8 @@ function draftSummary(c) {
 function generationError(e) {
   if (e?.offline) return 'لا اتصال؛ لم يُرسل الطلب.';
   if (e?.status === 404 || e?.status === 405) return 'توليد البرامج غير متاح على هذا الخادم بعد.';
+  // The server refused these inputs; its code is for the log, not the traveler.
+  if (e?.status === 400) return 'لم يقبل الخادم هذه المدخلات، فلم يُعدّ برنامج ولم يُحفظ شيء. راجع الأساسيات ثم أعد المحاولة.';
   return e?.message || 'تعذر توليد المسودة.';
 }
 // Edits to a draft (#312, iPhone): an edit failure is not «generation unavailable». The server's

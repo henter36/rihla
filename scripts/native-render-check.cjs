@@ -1,0 +1,166 @@
+// Native-render check for «رحلة جديدة» on the --reference-model device fixture (#21).
+// The web build tolerates what the native renderer rejects, and a release iPhone build closes on any
+// uncaught render error (SIGABRT in ObjCTurboModule). This renders the real screen with React Native
+// host rules, against the real fixture over HTTP, through the app's own API source, and checks:
+//   create → the model's plan, 3 visits; resume of the same request → the same plan, no new request;
+//   resume of an unknown request → a message, no new request; refused input → words, not a code;
+//   a render error inside ScreenBoundary → a message, not a crash; no bare text outside <Text>.
+// Synthetic data only; no provider, no paid call. Not a substitute for the iPhone (#21).
+// Setup (once, outside the repo; no project dependency is added):
+//   npm i --prefix /tmp/rtr react@19.3.0 react-test-renderer@19.3.0 @babel/core@7 @babel/register@7 \
+//     @babel/preset-react@7 @babel/plugin-transform-modules-commonjs@7
+// Run:   NODE_PATH=/tmp/rtr/node_modules node scripts/native-render-check.cjs
+// Older app code (e.g. the source of an installed build): APP_REPO=/path/to/checkout (the fixture
+// always comes from this repo).
+const Module = require('module');
+const path = require('path');
+const assert = require('node:assert/strict');
+const REPO = path.resolve(__dirname, '..');
+const APP = path.resolve(process.env.APP_REPO ?? REPO);
+
+require('@babel/register')({
+  presets: [require.resolve('@babel/preset-react')],
+  plugins: [require.resolve('@babel/plugin-transform-modules-commonjs')],
+  only: [p => p.startsWith(path.join(APP, 'mobile')) && !p.includes('node_modules')],
+  extensions: ['.js', '.cjs'],
+  cache: false,
+});
+const React = require('react');
+const TR = require('react-test-renderer');
+const {act} = TR;
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+// React Native host components as plain host types.
+const host = name => {
+  const C = React.forwardRef((props, ref) => React.createElement(name, {...props, ref}, props.children));
+  C.displayName = name;
+  return C;
+};
+const RN = {
+  View: host('View'), Text: host('Text'), Pressable: host('Pressable'), ScrollView: host('ScrollView'),
+  TextInput: host('TextInput'), ActivityIndicator: host('ActivityIndicator'), Switch: host('Switch'),
+  SafeAreaView: host('SafeAreaView'), Image: host('Image'), Modal: host('Modal'),
+  StyleSheet: {create: s => s, flatten: s => s, hairlineWidth: 1},
+  Platform: {OS: 'ios', select: o => o.ios ?? o.default},
+  Linking: {openURL: () => Promise.resolve()},
+  I18nManager: {isRTL: true}, Dimensions: {get: () => ({width: 390, height: 844})},
+  Keyboard: {dismiss() {}}, AccessibilityInfo: {announceForAccessibility() {}},
+};
+const svg = host('Svg');
+const mocks = {'react-native': RN, 'react-native-svg': Object.assign(svg, {default: svg, Circle: host('Circle'), Path: host('Path'), Rect: host('Rect')})};
+const REACT = require.resolve('react');
+const resolve = Module._resolveFilename;
+Module._resolveFilename = function (request, parent, ...rest) {
+  if (request === 'react') return REACT;
+  if (mocks[request]) return `mock:${request}`;
+  return resolve.call(this, request, parent, ...rest);
+};
+for (const [k, v] of Object.entries(mocks)) {
+  const m = new Module(`mock:${k}`);
+  m.exports = v; m.loaded = true;
+  Module._cache[`mock:${k}`] = m;
+}
+
+// What the native renderer refuses: a string or number directly inside a host other than Text.
+function bareText(node, trail = []) {
+  if (node == null || typeof node !== 'object') return [];
+  const here = [...trail, node.type], out = [];
+  for (const child of node.children ?? []) {
+    if ((typeof child === 'string' || typeof child === 'number') && node.type !== 'Text') out.push(`${here.slice(-3).join('>')}: ${JSON.stringify(child)}`);
+    else out.push(...bareText(child, here));
+  }
+  return out;
+}
+const texts = node => (node == null ? [] : typeof node === 'string' ? [node] : (node.children ?? []).flatMap(texts));
+const shown = r => texts(r.toJSON()).join(' | ').replace(/[⁦-⁩]/g, '');
+const press = (r, label) => {
+  const b = r.root.findAll(n => typeof n.props?.onPress === 'function' && texts(n).join('').includes(label))[0];
+  assert.ok(b, 'button ' + label);
+  b.props.onPress();
+};
+const settle = async () => { for (let i = 0; i < 40; i++) await act(async () => { await new Promise(r => setTimeout(r, 15)); }); };
+
+(async () => {
+  const {createFixtureServer} = await import(path.join(REPO, 'server/device-fixture.mjs'));
+  const fx = createFixtureServer({host: '127.0.0.1', generationStrategy: 'reference_model'});
+  await new Promise(r => fx.server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${fx.server.address().port}`;
+  const {createApiSource} = require(path.join(APP, 'mobile/ui/api-source.cjs'));
+  const source = createApiSource({base, token: fx.token});
+  const sent = [];
+  const enc = encodeURIComponent;
+  const track = (label, fn) => (...a) => { sent.push(label); return fn(...a); };
+  // The same calls as newTripApi in AppShell.js.
+  const api = {
+    requestId: () => source.get('/itineraries/request-id'),
+    generate: track('POST generate', b => source.post('/itineraries/generate', b)),
+    acceptJob: track('POST jobs', b => source.post('/itineraries/jobs', b)),
+    jobStatus: id => source.get(`/itineraries/jobs/${enc(id)}`),
+    read: id => source.get(`/itineraries/${enc(id)}`),
+    approve: track('POST approve (legacy)', () => Promise.reject(new Error('legacy approve'))),
+    approveReference: track('POST approve', (id, b) => source.post(`/itineraries/${enc(id)}/approve`, b)),
+  };
+  const NewTripFlow = require(path.join(APP, 'mobile/ui/screens/NewTripFlow.js')).default;
+  const nt = require(path.join(APP, 'mobile/ui/new-trip-model.cjs'));
+  const form = over => ({...nt.initialForm(), destination: 'مدريد التجريبية', basePlace: 'fixture-base', days: 1, interests: ['art'], consent: true, ...over});
+  const results = [];
+  const step = async (name, fn) => {
+    try { await fn(); results.push(`PASS ${name}`); } catch (e) { results.push(`FAIL ${name}: ${String(e.message).split('\n')[0]}`); }
+  };
+  const quiet = console.error;
+  console.error = () => {};
+  let attempt = null;
+  const mount = async props => {
+    let r;
+    await act(async () => { r = TR.create(React.createElement(NewTripFlow, {api, onAttempt: id => { attempt = id ?? attempt; }, onCancel() {}, onSaved() {}, ...props})); });
+    return r;
+  };
+
+  await step('create: the model plan, 3 visits, no bare text', async () => {
+    const r = await mount({initial: form()});
+    await act(async () => press(r, 'اقترح البرنامج'));
+    await settle();
+    const s = shown(r);
+    assert.match(s, /هذا برنامج مقترح بالترتيب/);
+    for (const t of ['حديقة اختبار اصطناعية', 'متحف اختبار اصطناعي', 'سوق اختبار اصطناعي']) assert.ok(s.includes(t), t);
+    assert.deepEqual(bareText(r.toJSON()), []);
+    assert.deepEqual(sent, ['POST jobs']);
+  });
+  await step('resume the same request: the same plan, no new request', async () => {
+    const before = sent.length;
+    const r = await mount({resume: {requestId: attempt, destination: 'مدريد التجريبية'}});
+    await settle();
+    assert.match(shown(r), /هذا برنامج مقترح بالترتيب/);
+    assert.deepEqual(bareText(r.toJSON()), []);
+    assert.equal(sent.length, before, 'nothing sent on resume');
+  });
+  await step('resume an unknown request: a message, the destination kept, no new request', async () => {
+    const before = sent.length;
+    const r = await mount({resume: {requestId: '99999999-9999-4999-8999-999999999999', destination: 'مدريد التجريبية'}});
+    await settle();
+    assert.match(shown(r), /لم نجد هذا الطلب/);
+    const field = r.root.findAll(n => n.type === 'TextInput' && n.props.value === 'مدريد التجريبية');
+    assert.ok(field.length > 0, 'destination kept');
+    assert.equal(sent.length, before);
+  });
+  await step('refused input (09:00–19:00 on this fixture): words, not a code', async () => {
+    const r = await mount({initial: form({end: '19:00'})});
+    await act(async () => press(r, 'اقترح البرنامج'));
+    await settle();
+    assert.doesNotMatch(shown(r), /REFERENCE_FIXTURE_INPUT_INVALID|\(400\)/);
+  });
+  await step('a render error inside ScreenBoundary is a message, not a crash', async () => {
+    const boundaryPath = path.join(APP, 'mobile/ui/ScreenBoundary.js');
+    const {default: ScreenBoundary, BOUNDARY_TEXT} = require(boundaryPath);
+    const Broken = () => { throw new TypeError("Cannot read properties of undefined (reading 'candidates')"); };
+    let r;
+    await act(async () => { r = TR.create(React.createElement(ScreenBoundary, {onBack() {}}, React.createElement(Broken))); });
+    assert.ok(shown(r).includes(BOUNDARY_TEXT.title));
+    assert.deepEqual(bareText(r.toJSON()), []);
+  });
+  console.error = quiet;
+  fx.server.close(); fx.cleanup?.();
+  console.log(results.join('\n'));
+  console.log(`app code: ${APP}`);
+  process.exit(results.some(x => x.startsWith('FAIL')) ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
