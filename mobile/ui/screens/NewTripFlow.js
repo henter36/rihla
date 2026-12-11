@@ -84,7 +84,7 @@ function Basics({form,onChange}){
   <Txt style={s.caption}>{`تنتهي في ${nt.endDate(form)||'—'}`}</Txt>
   <Txt weight="semibold">كم يومًا؟</Txt>
   <Radio label="عدد الأيام" options={Array.from({length:nt.MAX_DAYS},(_,i)=>({value:i+1,label:String(i+1)}))} value={form.days} onChange={v=>set('days',v)}/>
-  <Field label="أين ستقيم؟" value={form.basePlace} onChange={v=>set('basePlace',v)} placeholder="اسم الفندق أو الحي" hint="يبدأ منه كل يوم وينتهي إليه. لا يُرسل لمحرك البحث."/>
+  <Field label="أين ستقيم؟" value={form.basePlace} onChange={v=>set('basePlace',v)} placeholder="اسم الفندق أو الحي" hint="يبدأ منه كل يوم وينتهي إليه، ويُرسل لإعداد البرنامج وحساب الانتقالات."/>
   <Txt weight="semibold">ما يهمك؟</Txt>
   <Chips label="الاهتمامات" options={nt.INTERESTS} values={form.interests} onToggle={v=>set('interests',form.interests.includes(v)?form.interests.filter(x=>x!==v):[...form.interests,v])}/>
   <Txt weight="semibold">إيقاع اليوم</Txt>
@@ -94,7 +94,7 @@ function Basics({form,onChange}){
   <DayHours form={form} onChange={onChange}/>
   <FixedAppointments form={form} onChange={onChange}/>
   <Pressable accessibilityRole="checkbox" accessibilityState={{checked:form.consent}} aria-checked={form.consent} onPress={()=>set('consent',!form.consent)} style={[s.consent,form.consent&&s.chipOn]}>
-   <Txt>{form.consent?'☑':'☐'} أوافق على إرسال الوجهة والتواريخ والاهتمامات للبحث. لا يُرسل مكان إقامتك.</Txt>
+   <Txt>{form.consent?'☑':'☐'} أوافق على إرسال الوجهة والتواريخ والاهتمامات ومكان إقامتك لإعداد البرنامج.</Txt>
   </Pressable>
  </View>;
 }
