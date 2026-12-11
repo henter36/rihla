@@ -66,3 +66,18 @@ test('a conditional plan is still saveable; issues split by who acts', () => {
   assert.equal(v.issues.inline[0].code, 'LOCATION_NEEDS_CONFIRMATION');
   assert.equal(rv.planView({strategy: 'other'}), null);
 });
+
+test('nothing checked yet: one plan-level sentence, not the same line under every visit (#543)', () => {
+  const unchecked = fact('source_reported', 'unchecked');
+  const v = over => visit({hours: unchecked, dateEvidence: unchecked, place: {name: 'p', identity: unchecked, location: unchecked}, ...over});
+  const raw = {strategy: 'reference_model', readiness: 'conditional', sources: [], issues: [], days: [{id: 'd1', date: '2026-12-22', city: 'c', start: 540, end: 1260, startPlace: {name: 'h'}, endPlace: {name: 'h'}, legs: [], preliminaryOptions: [], freeTimeNote: null,
+    visits: [v({id: 'a'}), v({id: 'b', kind: 'event'}), v({id: 'c', hours: fact('source_reported', 'conflicting', ['s1'])})]}]};
+  const view = rv.planView(raw);
+  const [a, b, c] = view.days[0].items.filter(i => i.type === 'visit');
+  assert.match(view.summary, /لم يُتحقق من تفاصيل هذا البرنامج بعد/);
+  assert.equal(a.status, null);
+  assert.equal(b.status.text, 'يحتاج تأكيد موعد الفعالية');
+  assert.deepEqual(c.status, {tone: 'warn', text: 'ساعات العمل غير مؤكدة، تحقّق قبل الذهاب'});
+  raw.days[0].visits[0] = v({id: 'a', hours: ok});
+  assert.equal(rv.planView(raw).days[0].items.find(i => i.id === 'a').status.text, 'الموقع يحتاج تأكيدًا');
+});
