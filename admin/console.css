@@ -52,3 +52,7 @@ a.action{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;b
 .ai-task form label{display:grid;gap:4px}
 .ai-task textarea{min-height:120px}
 .ai-task .off{color:var(--warn,#a15c00)}
+.ai-task .warn{margin:0;padding:8px 10px;border-radius:8px;background:var(--warn-bg);color:#5A3D0C}
+.ai-task .tools{border:0;padding:0;margin:0;display:grid;gap:4px}
+.ai-task .tools legend{padding:0;margin-bottom:4px}
+.ai-task .fixed pre{white-space:pre-wrap;margin:8px 0 0;padding:10px;border-radius:8px;background:var(--info-bg);font:inherit;max-height:320px;overflow:auto}
