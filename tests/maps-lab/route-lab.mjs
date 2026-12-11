@@ -87,7 +87,7 @@ function isTimestamp(value) {
 }
 
 function isPoint(point) {
-  return Array.isArray(point) && point.length === 2 && point.every(Number.isFinite) &&
+  return Array.isArray(point) && point.length === 2 && point.every(value => Number.isFinite(value)) &&
     Math.abs(point[0]) <= 180 && Math.abs(point[1]) <= 90;
 }
 
