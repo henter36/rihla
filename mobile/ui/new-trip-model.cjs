@@ -48,8 +48,9 @@ const PACES = [{value: 'calm', label: 'هادئ', max: 2}, {value: 'balanced', l
 const MAX_DAYS = 14;// owner decision (#113, 2026-12-06); server accepts and reviews 14 days (#451, #453, #456).
 
 const iso = ms => new Date(ms).toISOString().slice(0, 10);
+const MAX_PARTY = 20;
 function initialForm(now = Date.now()) {
-  return {destination: '', startDate: iso(now + 14 * DAY), days: 3, basePlace: '', zone: null, mode: 'walk', start: '09:00', end: '20:00', interests: [], pace: 'balanced', consent: false};
+  return {destination: '', startDate: iso(now + 14 * DAY), days: 3, adults: 1, children: 0, basePlace: '', zone: null, mode: 'walk', start: '09:00', end: '20:00', interests: [], pace: 'balanced', consent: false};
 }
 
 // Zone: explicit choice wins; otherwise derived from the destination.
@@ -67,7 +68,10 @@ function buildRequest(form, requestId, now = Date.now()) {
   if (!Number.isInteger(form.days) || form.days < 1 || form.days > MAX_DAYS) throw new Error(`عدد الأيام من 1 إلى ${MAX_DAYS}.`);
   const max = PACES.find(p => p.value === form.pace)?.max;
   const legacy = {destination: form.destination, startDate: form.startDate, endDate: endDate(form), basePlace: form.basePlace, zone, mode: form.mode, start: form.start, end: form.end, interests: form.interests, maxDailyActivities: max ? String(max) : '', minGap: '', fixed: form.fixed ?? []};
-  return gf.buildGeneration(legacy, requestId, true, now);
+  // «من المسافرون؟» (owner, 11 Dec): asked in the first step; GenerationInput.travelers.
+  if (!Number.isInteger(form.adults) || form.adults < 1 || form.adults > MAX_PARTY) throw new Error(`عدد البالغين من 1 إلى ${MAX_PARTY}.`);
+  if (!Number.isInteger(form.children) || form.children < 0 || form.children > MAX_PARTY) throw new Error(`عدد الأطفال من 0 إلى ${MAX_PARTY}.`);
+  return {...gf.buildGeneration(legacy, requestId, true, now), travelers: {adults: form.adults, children: form.children}};
 }
 
 // «ساعات اليوم» (#21): the daily window the planner fills, edited in 30-minute steps.
@@ -255,5 +259,5 @@ function resumeError(e) {
   return generationError(e);
 }
 
-module.exports = {initialForm, buildRequest, check, endDate, zoneFor, zoneOf, draftView, draftSummary, generationError, editError, editRequest, optionsView, editPreviewView, ZONES, INTERESTS, PACES, MAX_DAYS,
+module.exports = {MAX_PARTY, initialForm, buildRequest, check, endDate, zoneFor, zoneOf, draftView, draftSummary, generationError, editError, editRequest, optionsView, editPreviewView, ZONES, INTERESTS, PACES, MAX_DAYS,
   PENDING_TTL_MS, pendingRecord, dayHours, setDayHour, readPending, pendingView, resumeError, reopenOnReturn};

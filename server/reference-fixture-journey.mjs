@@ -8,6 +8,7 @@ import {referencePlanTaskDefinition} from './reference-plan-task-definition.mjs'
 import {runReferencePlanFixture} from './reference-plan-task-transport.mjs';
 import {completeReferenceFixtureFromResponse} from './reference-fixture-integration.mjs';
 import {GENERATION_LIMITS} from './itinerary-planner.mjs';
+import {referenceFormContext} from './reference-form-context.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
 const date=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
@@ -26,6 +27,14 @@ function fixtureInput(input){
  const tripDays=startDate&&endDate?(Date.parse(endDate)-Date.parse(startDate))/86400000+1:undefined;
  if(tripDays!==undefined&&(tripDays<1||tripDays>GENERATION_LIMITS.days)){throw fail('REFERENCE_FIXTURE_INPUT_INVALID')}
  return {requestId,tripDays,modelInput:{request,destination,startDate,endDate,mode}};
+}
+function matchesFormAppointments(expected,actual){
+ if(expected.length!==actual.length){return false}
+ const byId=new Map(actual.map(row=>[row?.id,row]));
+ return expected.every(row=>{
+  const trusted=byId.get(row.id);
+  return trusted!=null&&Object.keys(row).every(key=>row[key]===trusted[key]);
+ });
 }
 function draftView(stored){
  const {job,snapshot}=stored;
@@ -60,8 +69,7 @@ export function referenceFixtureJourneyAccess(db,{ownerId,clock=Date.now,env,fet
   // A lost answer or provider failure never authorizes automatic dispatch.
   return {status:'unknown_outcome',requestId};
  }
- async function start(input){
-  const {requestId,tripDays,modelInput}=fixtureInput(input),ownedAppointments=appointments(requestId);
+ async function startNormalized({requestId,tripDays,modelInput},ownedAppointments){
   const {fingerprint}=referencePlanTaskDefinition();
   const claimed=store.claimGenerationJob(requestId,JSON.stringify({modelInput,ownedAppointments,fingerprint}));
   if(!claimed.created){return recover(requestId)}
@@ -83,6 +91,21 @@ export function referenceFixtureJourneyAccess(db,{ownerId,clock=Date.now,env,fet
   }
   return completed.status==='fixture_draft_stored'?recover(requestId):completed;
  }
+ async function start(input){
+  const context=fixtureInput(input);
+  return startNormalized(context,appointments(context.requestId));
+ }
+ // Explicit operator fixture only. The trusted reader must independently
+ // retain the fixed appointments for approval and recovery; the form cannot
+ // replace an existing owner-scoped protected context.
+ async function startForm(input){
+  const context=referenceFormContext(input,{now:clock()});
+  const ownedAppointments=appointments(context.requestId);
+  if(!matchesFormAppointments(context.ownedAppointments,ownedAppointments)){
+   throw fail('REFERENCE_PROTECTED_CONTEXT_REQUIRED');
+  }
+  return startNormalized(context,context.ownedAppointments);
+ }
  function approve(requestId,tripId,approval){
   const stored=store.readReferenceGenerationFixture(requestId);
   if(!stored||stored.snapshot.trip.id!==tripId||stored.snapshot.trip.revision!==approval?.baseRevision){
@@ -92,5 +115,5 @@ export function referenceFixtureJourneyAccess(db,{ownerId,clock=Date.now,env,fet
   // protected context. The existing atomic transaction checks this digest.
   return approvalStore.approve(requestId,{approval,expectedFingerprint:stored.snapshotFingerprint,ownedAppointments:appointments(requestId)});
  }
- return Object.freeze({start,recover,approve,get:tripId=>approvalStore.get(tripId)?.trip??null});
+ return Object.freeze({start,startForm,recover,approve,get:tripId=>approvalStore.get(tripId)?.trip??null});
 }
