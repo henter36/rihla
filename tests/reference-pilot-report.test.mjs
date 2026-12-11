@@ -62,7 +62,7 @@ test('only the explicit pilot has the extended deadline; injected fixture stays 
 });
 test('transport failure records one attempt without a second dispatch',async()=>{
  const f=fixture();let calls=0;
- await assert.rejects(runReferencePlanPilot(madridReferenceCase().input,{env,ledger:f.ledger,fetcher:async()=>{calls++;throw Error('fixture timeout')}}),{code:'PROVIDER_UNAVAILABLE'});
+ await assert.rejects(runReferencePlanPilot(madridReferenceCase().input,{env,ledger:f.ledger,fetcher:async()=>{calls++;throw new Error('fixture timeout')}}),{code:'PROVIDER_UNAVAILABLE'});
  assert.equal(calls,1);
  assert.deepEqual(f.events.map(e=>e[0]),['reserve','finish']);
  assert.equal(f.events[1][2],'failed');
