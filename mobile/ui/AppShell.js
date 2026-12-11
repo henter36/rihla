@@ -55,6 +55,7 @@ function openDirections(name){
 // Today is the destination's date (day.zone), not the device's.
 async function loadLate(source,trip,now){
  const model=await source.get(`/trips/${trip.id}/model`);
+ if(rv.fromTripModel(model))throw new Error('«تأخرت» غير متاح بعد لرحلة أعدّ النموذج برنامجها.');
  const day=model.days.find(d=>localClock(d.zone,now)?.date===d.date);
  if(!day)throw new Error('لا يوجد في البرنامج يوم لتاريخ اليوم.');
  const template=await source.get(`/trips/${trip.id}/active-replan?dayId=${encodeURIComponent(day.id)}`);

@@ -180,8 +180,12 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const timer=useRef(null),alive=useRef(true);
  useEffect(()=>()=>{alive.current=false;clearTimeout(timer.current)},[]);
  const stopJob=text=>{setWait(null);onAttempt?.(null);setAttempt(null);setError(text);setStep('basics')};
+ const [outcome,setOutcome]=useState(null);
  const follow=(status,id,n)=>{
   if(!alive.current)return;
+  // A question, a partial plan or a plan that needs correcting (#557): shown, not saved.
+  const ro=rv.blockedOutcome(status);
+  if(ro){setWait(null);setOutcome(ro);setStep('outcome');return}
   const o=gj.jobOutcome(status);
   if(o.kind==='wait'){setWait(o);setStep('generating');timer.current=setTimeout(()=>poll(id,n+1),gj.pollDelay(n));return}
   if(o.kind==='draft'){call(api.read(id),showDraft,()=>setStep('basics'));return}
@@ -285,15 +289,16 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   }).finally(()=>setBusy(false));
  };
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen,draft?.model);
- const dv=draft&&nt.draftView(draft);
+ // The legacy draft view needs the legacy model; the model's plan has its own view (#557).
+ const dv=draft&&!reference&&nt.draftView(draft);
  const placeList=ap.placesView(route);
- const back={basics:onCancel,draft:null,plan:null,route:()=>setStep('draft'),review:()=>setStep('route')}[step]??null;
+ const back={basics:onCancel,draft:null,plan:null,outcome:null,route:()=>setStep('draft'),review:()=>setStep('route')}[step]??null;
 
  return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
   <View style={s.head}>
    {back&&<Pressable accessibilityRole="button" accessibilityLabel="رجوع" onPress={back} style={s.back}><Txt style={{color:c.primary}}>→ رجوع</Txt></Pressable>}
-   <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{dv?dv.title:'رحلة جديدة'}</Txt>
-   <Txt style={s.muted}>{{basics:'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم نجهّز الأماكن والانتقالات لتعتمدها.',plan:'هذا برنامج مقترح بالترتيب والأوقات التي أعدها. راجعه ثم احفظه.',route:'غيّر مكان أي محطة أو وسيلة الانتقال.',review:'راجع الأماكن والانتقالات ثم احفظ.'}[step]}</Txt>
+   <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{dv?dv.title:(reference&&form.destination.trim())||'رحلة جديدة'}</Txt>
+   <Txt style={s.muted}>{{basics:'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم نجهّز الأماكن والانتقالات لتعتمدها.',plan:'هذا برنامج مقترح بالترتيب والأوقات التي أعدها. راجعه ثم احفظه.',outcome:'لم يكتمل برنامج قابل للحفظ.',route:'غيّر مكان أي محطة أو وسيلة الانتقال.',review:'راجع الأماكن والانتقالات ثم احفظ.'}[step]}</Txt>
   </View>
   {error!==''&&<Banner tone="danger" text={error}/>}
 
@@ -329,6 +334,16 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    </Pressable>
    <Button title={busy?rv.SAVE.saving:rv.SAVE.cta} disabled={busy||!accepted||!reference.canSave} onPress={saveReference}/>
    <Button variant="quiet" title="ابدأ من جديد" disabled={busy} onPress={()=>{setDraft(null);setAttempt(null);setAccepted(false);onAttempt?.(null);setStep('basics')}}/></>}
+
+  {step==='outcome'&&outcome&&<>
+   <Card style={s.gap}>
+    <Txt weight="bold" accessibilityRole="header" aria-level={2}>{outcome.title}</Txt>
+    {outcome.question&&<Txt>{outcome.question}</Txt>}
+    {outcome.missing&&<Txt style={s.muted}>أيام لم تُعدّ: {outcome.missing.join('، ')}</Txt>}
+    <Txt style={s.caption}>{outcome.hint}</Txt>
+   </Card>
+   {outcome.view&&<ReferencePlan view={outcome.view}/>}
+   <Button title="عدّل الطلب" onPress={()=>{setOutcome(null);setDraft(null);setAttempt(null);onAttempt?.(null);setStep('basics')}}/></>}
 
   {step==='route'&&note&&<Banner tone="info" text={note}/>}
   {step==='route'&&routeView&&<><RouteStep view={routeView} locality={locality} search={api.search} open={open} onOpen={setOpen} onPick={pick} onMode={mode}

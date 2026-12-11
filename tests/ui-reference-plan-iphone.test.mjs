@@ -77,3 +77,48 @@ test('the shared plan screen lays out the view without rewording it', () => {
   assert.equal(view.days.length, 2);
   assert.deepEqual(view.days[0].items.map(i => i.type), ['leg', 'visit', 'leg', 'visit', 'leg']);
 });
+
+// #557: the merged contract envelopes, read as they are.
+const env = JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-journey-envelopes.json', import.meta.url), 'utf8'));
+const vm = require('../mobile/ui/view-models.cjs');
+
+test('the phone reads the contract envelopes as they are', () => {
+  assert.deepEqual(rv.fromDraft(env.draft), {plan: env.draft.referencePlan, revision: env.draft.trip.revision, canSave: env.draft.canApprove});
+  assert.deepEqual(rv.saveBody(env.draft.trip.revision), env.approve);
+  assert.equal(rv.savedTripId(env.saved), env.model.id);
+  assert.deepEqual(rv.fromTripModel(env.model), {plan: env.model.referencePlan});
+});
+
+test('a question or a partial plan is shown, never saved, and re-sends nothing', () => {
+  const q = rv.blockedOutcome(env.needsInput);
+  assert.deepEqual([q.kind, q.question], ['question', env.needsInput.outcome.question]);
+  const p = rv.blockedOutcome(env.partial);
+  assert.equal(p.kind, 'partial');
+  assert.equal(p.missing.length, env.partial.outcome.missingDates.length);
+  assert.equal(p.view.days.length, env.partial.outcome.plan.days.length);
+  const r = rv.blockedOutcome({requestId: env.partial.requestId, status: 'blocked', outcome: {status: 'review_needed', plan: env.partial.outcome.plan, diagnostics: [{code: 'LEG_GAP', dayId: 'd1', subjectId: 'l1'}]}});
+  assert.equal(r.kind, 'review');
+  assert.doesNotMatch(JSON.stringify(r), /LEG_GAP/, 'diagnostic codes stay in the admin panel');
+  assert.equal(rv.blockedOutcome({status: 'blocked'}), null, 'a legacy blocked status keeps its message');
+  assert.equal(rv.blockedOutcome({status: 'draft_ready'}), null);
+  const flow = src('../mobile/ui/screens/NewTripFlow.js');
+  assert.match(flow, /const ro=rv\.blockedOutcome\(status\);\n  if\(ro\)\{setWait\(null\);setOutcome\(ro\);setStep\('outcome'\);return\}/);
+  const out = flow.slice(flow.indexOf("{step==='outcome'&&outcome&&"), flow.indexOf("{step==='route'&&note&&"));
+  assert.doesNotMatch(out, /approve|saveReference|generate\(/);
+});
+
+test('«رحلاتي» shows a model trip with its plan stage only; empty stages are not counted', () => {
+  const view = vm.tripsView({trips: {trips: [env.summary]}, actions: {items: []}, today: env.summary.startDate});
+  assert.deepEqual(view.focus.stages.map(st => st.id), ['plan']);
+  assert.equal(view.focus.secondaryCta, null);
+  assert.deepEqual(view.warnings, []);
+});
+
+test('«تأخرت» says it is not available for a model trip instead of failing on its days', () => {
+  assert.match(src('../mobile/ui/AppShell.js'), /if\(rv\.fromTripModel\(model\)\)throw new Error\('«تأخرت» غير متاح بعد لرحلة أعدّ النموذج برنامجها\.'\);/);
+});
+
+test('the legacy draft view is not built from a model-plan envelope (it has no legacy model)', () => {
+  assert.match(src('../mobile/ui/screens/NewTripFlow.js'), /const dv=draft&&!reference&&nt\.draftView\(draft\);/);
+  assert.equal(Object.hasOwn(env.draft, 'model'), false);
+});

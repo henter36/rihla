@@ -17,9 +17,10 @@
 // Port 8788 on 127.0.0.1 must be free (the app's default server address).
 // --model-first needs a device fixture that reports generationStrategy==='model_first';
 // until the server exposes that mode the run stops instead of testing the legacy path.
-// --reference-stub (#21, until the server binds the model's plan, #485): the fixture still makes
-// the draft, and this script attaches the proposed example ReferencePlan to it, answers the
-// planning approval and serves the saved trip's model. It checks the screens, not the server.
+// --reference-stub (#21, until the server binds the model's plan, #485): the fixture still takes
+// the request, and this script answers with the proposed contract envelopes
+// (contracts/examples/proposed/reference-journey-envelopes.json): the draft, the planning save
+// and the saved trip's model. It checks the screens, not the server.
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {spawn} from 'node:child_process';
@@ -37,8 +38,9 @@ const webDir=args.includes('--web')?resolve(args[args.indexOf('--web')+1]??''):n
 const modelFirst=args.includes('--model-first');
 const referenceStub=args.includes('--reference-stub');
 const rv=require('../mobile/ui/reference-plan-view.cjs');
-const referenceExample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-plan.json',import.meta.url),'utf8'));
-const STUB_TRIP='99999999-9999-4999-8999-999999999999';
+const envelopes=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-journey-envelopes.json',import.meta.url),'utf8'));
+const referenceExample={plan:envelopes.draft.referencePlan};
+const STUB_TRIP=envelopes.saved.trip.id;
 const stub={drafts:new Map(),approvals:[]};
 const DRAFT_PATH=/^\/itineraries\/([0-9a-f-]{36})$/;
 const APPROVE_PATH=/^\/itineraries\/([0-9a-f-]{36})\/approve$/;
@@ -54,7 +56,8 @@ function withReferencePlan(req,res,handler){
   let body=Buffer.concat(chunks).toString('utf8');
   try{
    const draft=JSON.parse(body);
-   if(draft?.status==='itinerary_draft'){draft.referencePlan=structuredClone(referenceExample.plan);draft.canApprove=true;stub.drafts.set(draft.requestId,draft.trip.revision);body=JSON.stringify(draft)}
+   // The fixture's legacy draft is replaced by the contract's envelope for the same request.
+   if(draft?.status==='itinerary_draft'){const env={...structuredClone(envelopes.draft),requestId:draft.requestId};stub.drafts.set(draft.requestId,env.trip.revision);body=JSON.stringify(env)}
   }catch{/* not JSON: unchanged */}
   const headers=Object.fromEntries(Object.entries(head[1]).filter(([k])=>k.toLowerCase()!=='content-length'));
   for(const [k,v] of Object.entries(res.getHeaders?.()??{}))if(k.toLowerCase()==='content-length')res.removeHeader(k);else headers[k]??=v;
@@ -74,9 +77,9 @@ async function referenceRoute(req,res,handler){
  if(req.method==='POST'&&APPROVE_PATH.test(path)){
   const body=await readJson(req);
   stub.approvals.push({requestId:APPROVE_PATH.exec(path)[1],body});
-  return json(res,200,{trip:{id:STUB_TRIP,destination:'مدريد'}});
+  return json(res,200,envelopes.saved);
  }
- if(req.method==='GET'&&path===`/trips/${STUB_TRIP}/model`)return json(res,200,{revision:2,referencePlan:referenceExample.plan});
+ if(req.method==='GET'&&path===`/trips/${STUB_TRIP}/model`)return json(res,200,envelopes.model);
  if(path.startsWith(`/trips/${STUB_TRIP}/`))return json(res,404,{code:'NOT_FOUND'});
  return handler(req,res);
 }

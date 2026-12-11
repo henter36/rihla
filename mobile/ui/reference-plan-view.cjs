@@ -174,4 +174,27 @@ function saveError(e) {
   return {text: 'تعذر الحفظ الآن. لم يُحفظ شيء؛ حاول مرة أخرى.', reread: false};
 }
 
-module.exports = {planView, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE};
+// A request that ended without a draft (#557, ReferenceJob*Proposed): what the traveler reads,
+// and what they can do. None of these is saved, and none re-sends the request by itself.
+const OUTCOME = {
+  question: 'نحتاج معلومة واحدة قبل إعداد البرنامج.',
+  questionHint: 'عدّل الطلب بإضافة الإجابة، ثم اطلب البرنامج من جديد.',
+  partial: 'أعددنا بعض الأيام فقط، فلا تُحفظ كرحلة.',
+  partialHint: 'ابدأ من جديد بالتواريخ نفسها أو بالأيام الناقصة.',
+  // The diagnostics are for the admin panel (owner, 7 Dec); the traveler learns only that the
+  // program needs correcting before it can be saved.
+  review: 'وجدنا في البرنامج ما يحتاج تصحيحًا قبل حفظه، ولم يُحفظ شيء.',
+  reviewHint: 'ابدأ من جديد، أو عدّل الطلب.',
+};
+const DAY_NAME = d => { try { return new Intl.DateTimeFormat('ar', {weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC'}).format(new Date(d + 'T00:00:00Z')); } catch { return d; } };
+function blockedOutcome(status) {
+  const o = status?.status === 'blocked' ? status.outcome : null;
+  if (o?.status === 'needs_input' && typeof o.question === 'string') return {kind: 'question', title: OUTCOME.question, question: o.question, hint: OUTCOME.questionHint};
+  if (o?.status === 'partial_plan' && isReference(o.plan) && Array.isArray(o.missingDates))
+    return {kind: 'partial', title: OUTCOME.partial, view: planView(o.plan), missing: o.missingDates.map(DAY_NAME), hint: OUTCOME.partialHint};
+  if (o?.status === 'review_needed' && isReference(o.plan)) return {kind: 'review', title: OUTCOME.review, view: planView(o.plan), hint: OUTCOME.reviewHint};
+  return null;
+}
+const isReferenceSummary = t => t?.kind === 'private_reference_trip';
+
+module.exports = {planView, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE, blockedOutcome, OUTCOME, isReferenceSummary};

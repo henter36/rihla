@@ -96,7 +96,8 @@ function tripsView({trips,actions,today,actionsUnavailable=false}){
    countdown:focus.phase==='before'?f.inDays(f.daysBetween(today,focus.startDate)):focus.phase==='during'?'الرحلة جارية':null,
    meta:[f.dateRange(focus.startDate,focus.endDate),f.tripLength(focus.startDate,focus.endDate),f.travelers(focus.travelers)].filter(Boolean).join(' · '),
    image:focus.image??null,
-   stages:stagesView(focus,today),
+   // A trip the model planned holds no booking, link or manage state (#557): its plan only.
+   stages:focus.kind==='private_reference_trip'?stagesView(focus,today).filter(s=>s.id==='plan'):stagesView(focus,today),
    primaryCta:'افتح البرنامج',
    secondaryCta:remainingBookings>0&&focus.phase!=='after'?`أكمل الحجز (${remainingBookings})`:null,
   },
