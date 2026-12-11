@@ -73,6 +73,30 @@ function FixedAppointments({form,onChange}){
  </View>;
 }
 
+// «تفاصيل إضافية» (owner, 11 Dec): everything the model can decide or that only some trips
+// have stays optional and folded. It opens by itself when something in it was already set.
+function MoreDetails({form,onChange}){
+ const set=(k,v)=>onChange({...form,[k]:v});
+ const touched=(form.fixed??[]).length>0||form.interests.length>0||form.pace!=='balanced'||form.mode!=='walk'||form.start!=='09:00'||form.end!=='20:00';
+ const [open,setOpen]=useState(touched);
+ return <View style={s.gap}>
+  <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} aria-expanded={open} onPress={()=>setOpen(x=>!x)} style={s.more}>
+   <Txt weight="semibold" style={{color:c.primary}}>{open?'إخفاء التفاصيل الإضافية':'تفاصيل إضافية (اختياري)'}</Txt>
+   {!open&&<Txt style={s.caption}>الاهتمامات، وإيقاع اليوم، والتنقل، وساعات اليوم، والمواعيد الثابتة. يقترحها البرنامج إن تركتها.</Txt>}
+  </Pressable>
+  {open&&<>
+   <Txt weight="semibold">ما يهمك؟</Txt>
+   <Chips label="الاهتمامات" options={nt.INTERESTS} values={form.interests} onToggle={v=>set('interests',form.interests.includes(v)?form.interests.filter(x=>x!==v):[...form.interests,v])}/>
+   <Txt weight="semibold">إيقاع اليوم</Txt>
+   <Radio label="إيقاع اليوم" options={nt.PACES} value={form.pace} onChange={v=>set('pace',v)}/>
+   <Txt weight="semibold">التنقل</Txt>
+   <Radio label="التنقل" options={[{value:'walk',label:em.MODE.walk},{value:'transit',label:em.MODE.transit}]} value={form.mode} onChange={v=>set('mode',v)}/>
+   <DayHours form={form} onChange={onChange}/>
+   <FixedAppointments form={form} onChange={onChange}/>
+  </>}
+ </View>;
+}
+
 function Basics({form,onChange}){
  const set=(k,v)=>onChange({...form,[k]:v});
  const auto=nt.zoneFor(form.destination);
@@ -84,15 +108,11 @@ function Basics({form,onChange}){
   <Txt style={s.caption}>{`تنتهي في ${nt.endDate(form)||'—'}`}</Txt>
   <Txt weight="semibold">كم يومًا؟</Txt>
   <Radio label="عدد الأيام" options={Array.from({length:nt.MAX_DAYS},(_,i)=>({value:i+1,label:String(i+1)}))} value={form.days} onChange={v=>set('days',v)}/>
+  <Txt weight="semibold">من المسافرون؟</Txt>
+  <Stepper label="البالغون" value={form.adults??1} min={1} max={nt.MAX_PARTY} onChange={v=>set('adults',v)}/>
+  <Stepper label="الأطفال" value={form.children??0} min={0} max={nt.MAX_PARTY} onChange={v=>set('children',v)}/>
   <Field label="أين ستقيم؟" value={form.basePlace} onChange={v=>set('basePlace',v)} placeholder="اسم الفندق أو الحي" hint="يبدأ منه كل يوم وينتهي إليه، ويُرسل لإعداد البرنامج وحساب الانتقالات."/>
-  <Txt weight="semibold">ما يهمك؟</Txt>
-  <Chips label="الاهتمامات" options={nt.INTERESTS} values={form.interests} onToggle={v=>set('interests',form.interests.includes(v)?form.interests.filter(x=>x!==v):[...form.interests,v])}/>
-  <Txt weight="semibold">إيقاع اليوم</Txt>
-  <Radio label="إيقاع اليوم" options={nt.PACES} value={form.pace} onChange={v=>set('pace',v)}/>
-  <Txt weight="semibold">التنقل</Txt>
-  <Radio label="التنقل" options={[{value:'walk',label:em.MODE.walk},{value:'transit',label:em.MODE.transit}]} value={form.mode} onChange={v=>set('mode',v)}/>
-  <DayHours form={form} onChange={onChange}/>
-  <FixedAppointments form={form} onChange={onChange}/>
+  <MoreDetails form={form} onChange={onChange}/>
   <Pressable accessibilityRole="checkbox" accessibilityState={{checked:form.consent}} aria-checked={form.consent} onPress={()=>set('consent',!form.consent)} style={[s.consent,form.consent&&s.chipOn]}>
    <Txt>{form.consent?'☑':'☐'} أوافق على إرسال الوجهة والتواريخ والاهتمامات ومكان إقامتك لإعداد البرنامج.</Txt>
   </Pressable>
@@ -415,6 +435,7 @@ const s=StyleSheet.create({
  chipOn:{borderColor:c.primary,backgroundColor:c.primarySoft},
  fixedRow:{flexDirection:'row-reverse',alignItems:'center',gap:8},
  consent:{minHeight:44,padding:12,borderRadius:12,borderWidth:1,borderColor:c.border,backgroundColor:c.surface,justifyContent:'center'},
+ more:{minHeight:44,padding:12,borderRadius:12,borderWidth:1,borderStyle:'dashed',borderColor:c.primary,gap:4,justifyContent:'center'},
  input:{minHeight:44,borderWidth:1,borderColor:c.border,borderRadius:10,paddingHorizontal:12,textAlign:'right',backgroundColor:c.surface,fontSize:size.md},
  item:{flexDirection:'row-reverse',gap:10,alignItems:'flex-start'},row:{flexDirection:'row-reverse',gap:8},
  option:{gap:4,paddingTop:10,borderTopWidth:1,borderTopColor:c.border},time:{color:c.muted,minWidth:48,textAlign:'left',fontSize:size.sm},
