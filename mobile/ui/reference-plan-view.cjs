@@ -21,16 +21,22 @@ const CHECKS = [
   {fact: v => v.hours, open: 'ساعات العمل تحتاج تحققًا', clash: 'ساعات العمل غير مؤكدة، تحقّق قبل الذهاب'},
 ];
 
+// The line one check gives for a visit, or null. Quiet (nothing checked anywhere): only a
+// conflict or an event's date is worth a line.
+function checkLine(check, visit, quiet) {
+  if (check.when && !check.when(visit)) return null;
+  const facts = check.facts ? check.facts(visit) : [check.fact(visit)];
+  if (facts.some(x => conflicting(x))) return {tone: 'warn', text: check.clash};
+  if (quiet && !check.when) return null;
+  return facts.every(x => isSettled(x)) ? null : {tone: 'info', text: check.open};
+}
+
 function statusLine(visit, {quiet = false} = {}) {
   // The traveler's own fixed appointment is theirs; Rihla does not question it.
   if (visit.kind === 'protected') return null;
   for (const check of CHECKS) {
-    if (check.when && !check.when(visit)) continue;
-    const facts = check.facts ? check.facts(visit) : [check.fact(visit)];
-    if (facts.some(x => conflicting(x))) return {tone: 'warn', text: check.clash};
-    // Quiet (nothing checked anywhere): only a conflict or an event's date is worth a line.
-    if (quiet && !check.when) continue;
-    if (!facts.every(x => isSettled(x))) return {tone: 'info', text: check.open};
+    const line = checkLine(check, visit, quiet);
+    if (line) return line;
   }
   if (!quiet && visit.duration?.basis === 'model_estimate') return {tone: 'muted', text: 'مدة تقديرية'};
   return null;
