@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {runReferencePlanPilot} from '../server/reference-plan-task-transport.mjs';
+import {runReferencePlanPilot,runReferencePlanFixture} from '../server/reference-plan-task-transport.mjs';
 import {referencePilotPlan,referencePilotReport,madridReferenceCase} from '../server/reference-pilot-report.mjs';
 const env={RIHLA_REFERENCE_PILOT:'1',RIHLA_PLAN_MODEL:'fixture-strong',OPENAI_MODEL:'fixture-legacy',
  OPENAI_API_KEY:'fixture',RIHLA_OPENAI_DAILY_LIMIT:'1'};
@@ -47,4 +47,23 @@ test('unreadable response remains reported and plan mode does not claim network 
  assert.equal(report.diagnostics.reason,'max_output_tokens');
  assert.equal(referencePilotPlan({OPENAI_MODEL:'legacy'}).model,null);
  assert.equal(referencePilotPlan(env).networkExecuted,false);
+});
+
+test('only the explicit pilot has the extended deadline; injected fixture stays at 120 seconds',async t=>{
+ const f=fixture(),sample=madridReferenceCase(),timeouts=[];
+ const original=AbortSignal.timeout;
+ t.mock.method(AbortSignal,'timeout',ms=>{timeouts.push(ms);return original(ms)});
+ try{
+  await runReferencePlanPilot(sample.input,{...f,env,tripDays:1});
+  await runReferencePlanFixture(sample.input,{...f,env,tripDays:1});
+  assert.deepEqual(timeouts,[240000,120000]);
+  assert.equal(referencePilotPlan(env).settings.timeoutMs,240000);
+ }finally{t.mock.restoreAll()}
+});
+test('transport failure records one attempt without a second dispatch',async()=>{
+ const f=fixture();let calls=0;
+ await assert.rejects(runReferencePlanPilot(madridReferenceCase().input,{env,ledger:f.ledger,fetcher:async()=>{calls++;throw Error('fixture timeout')}}),{code:'PROVIDER_UNAVAILABLE'});
+ assert.equal(calls,1);
+ assert.deepEqual(f.events.map(e=>e[0]),['reserve','finish']);
+ assert.equal(f.events[1][2],'failed');
 });
