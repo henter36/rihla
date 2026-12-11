@@ -28,6 +28,14 @@ function fixtureInput(input){
  if(tripDays!==undefined&&(tripDays<1||tripDays>GENERATION_LIMITS.days)){throw fail('REFERENCE_FIXTURE_INPUT_INVALID')}
  return {requestId,tripDays,modelInput:{request,destination,startDate,endDate,mode}};
 }
+function matchesFormAppointments(expected,actual){
+ if(expected.length!==actual.length){return false}
+ const byId=new Map(actual.map(row=>[row?.id,row]));
+ return expected.every(row=>{
+  const trusted=byId.get(row.id);
+  return trusted!=null&&Object.keys(row).every(key=>row[key]===trusted[key]);
+ });
+}
 function draftView(stored){
  const {job,snapshot}=stored;
  return {status:'draft_ready',requestId:job.requestId,draftTripId:job.draftTripId,draftRevision:job.draftRevision,
@@ -93,10 +101,10 @@ export function referenceFixtureJourneyAccess(db,{ownerId,clock=Date.now,env,fet
  async function startForm(input){
   const context=referenceFormContext(input,{now:clock()});
   const ownedAppointments=appointments(context.requestId);
-  if(JSON.stringify(ownedAppointments)!==JSON.stringify(context.ownedAppointments)){
+  if(!matchesFormAppointments(context.ownedAppointments,ownedAppointments)){
    throw fail('REFERENCE_PROTECTED_CONTEXT_REQUIRED');
   }
-  return startNormalized(context,ownedAppointments);
+  return startNormalized(context,context.ownedAppointments);
  }
  function approve(requestId,tripId,approval){
   const stored=store.readReferenceGenerationFixture(requestId);
