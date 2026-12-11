@@ -69,8 +69,8 @@ export default function ActivityScreen({view,album,request,onBack,onAction,onErr
     <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{view.title}</Txt>
     {view.place&&<Txt style={s.muted}>{view.place}</Txt>}
     {view.address&&<Txt style={s.muted}>{view.address}</Txt>}
-    <Button variant="outline" title={view.maps.label} accessibilityHint={view.maps.note??'يفتح تطبيق الخرائط على هذا المكان'} onPress={()=>Linking.openURL(view.maps.url).catch(()=>onError?.('تعذر فتح الخرائط'))}/>
-    {view.maps.note&&<Txt style={s.caption}>{view.maps.note}</Txt>}
+    {view.maps&&<Button variant="outline" title={view.maps.label} accessibilityHint={view.maps.note??'يفتح تطبيق الخرائط على هذا المكان'} onPress={()=>Linking.openURL(view.maps.url).catch(()=>onError?.('تعذر فتح الخرائط'))}/>}
+    {view.maps?.note&&<Txt style={s.caption}>{view.maps.note}</Txt>}
     {view.flags.length>0&&<View style={s.row}>{view.flags.map(fl=><StatusPill key={fl} label={fl}/>)}</View>}
    </View>
 

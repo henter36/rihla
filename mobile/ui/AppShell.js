@@ -1,6 +1,6 @@
 // Traveler shell: three fixed destinations (رحلاتي · الآن · حسابي) — spec §5.
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
-import {ActivityIndicator,Linking,Platform,Pressable,SafeAreaView,ScrollView,StyleSheet,View} from 'react-native';
+import {ActivityIndicator,Linking,Platform,SafeAreaView,StyleSheet,View} from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import {useFonts,IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold} from '@expo-google-fonts/ibm-plex-sans-arabic';
 import {Banner,Button,TabBar,Txt} from './components';
@@ -15,7 +15,6 @@ import {PrivacyArea,usePrivacy} from './use-privacy';
 import {useRouteCheck} from './use-route-check';
 import RunningLate from './screens/RunningLate';
 import DayScreen from './screens/DayScreen';
-import ReferencePlan from './ReferencePlan';
 import ScreenBoundary from './ScreenBoundary';
 import ActivityScreen from './screens/ActivityScreen';
 import PreferenceEditor from './screens/PreferenceEditor';
@@ -47,6 +46,7 @@ const em=require('./edit-model.cjs');
 const sl=require('./shell-load.cjs');
 const cm=require('./checklist-model.cjs');
 const rv=require('./reference-plan-view.cjs');
+const rdv=require('./reference-day-view.cjs');
 
 const EDITS=new Set(['move','remove']);
 // Directions to the next activity by name in the maps app (a search, not a verified route).
@@ -68,14 +68,18 @@ function NowArea({late,nowView,source,onLate,onDone,onCancel,checks,onToggleChec
  return <RunningLate template={late.template} day={late.day} locality={late.title} api={lateApi(source,late.tripId)} now={Date.now} onDone={onDone} onCancel={onCancel}/>;
 }
 const enc=encodeURIComponent;
-// A trip the model planned (#485), opened from «رحلاتي» or the device copy: read-only for now;
-// edits, bookings and the day view follow once the server supports this record (#551).
-function ReferenceTrip({program,plan,onBack}){
- return <ScrollView contentContainerStyle={s.refBody}>
-  <Pressable accessibilityRole="button" accessibilityLabel="رجوع" onPress={onBack} style={s.refBack}><Txt style={{color:c.primary}}>→ رحلاتي</Txt></Pressable>
-  <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{program.title||'رحلتي'}</Txt>
-  <ReferencePlan view={rv.planView(plan)}/>
- </ScrollView>;
+// A trip the model planned (#485), opened from «رحلاتي» or the device copy: the app's own day
+// screen and activity page (owner, 11 Dec), built from the model's plan. Read-only for now:
+// edits, bookings and photos follow once the plan carries them (#551, #485).
+function ReferenceTrip({program,plan,onBack,onOpenUrl}){
+ const [dayId,setDayId]=useState(null),[visit,setVisit]=useState(null);
+ const today=new Date().toISOString().slice(0,10);
+ const view=rdv.referenceDayView({plan,dayId,today});
+ const activity=visit&&rdv.referenceActivityView({plan,dayId:visit.dayId,visitId:visit.id});
+ if(activity)return <ActivityScreen view={activity} album={null} request={null} onBack={()=>setVisit(null)} onError={onOpenUrl}/>;
+ return <DayScreen view={view} tripTitle={program.title||'رحلتي'} onSelectDay={setDayId} onBack={onBack}
+  onOpenVisit={item=>setVisit({dayId:view.dayId,id:item.activityId})}
+  lodgingLine={view.empty?null:`من ${view.startPlace} إلى ${view.endPlace}`}/>;
 }
 function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction,onForward}){
  // A render error here shows a message instead of closing the app (#21); the saved request stays.
@@ -483,7 +487,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {dest==='trips'&&program&&sheet&&<ProgramSheet sheet={sheet} program={program} source={source} inbox={data.inbox} onDone={finishSheet} onCancel={()=>setSheet(null)}/>}
    {dest==='trips'&&program?.visit&&!flowOpen&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)} request={offline?null:requestFor(program,source,reloadRequests)}
      onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={onActivityAction} onError={setNote}/>}
-   {dest==='trips'&&program&&refTrip&&<ScreenBoundary key={program.tripId} onBack={()=>setProgram(null)}><ReferenceTrip program={program} plan={refTrip.plan} onBack={()=>setProgram(null)}/></ScreenBoundary>}
+   {dest==='trips'&&program&&refTrip&&<ScreenBoundary key={program.tripId} onBack={()=>setProgram(null)}><ReferenceTrip program={program} plan={refTrip.plan} onBack={()=>setProgram(null)} onOpenUrl={setNote}/></ScreenBoundary>}
    {dest==='trips'&&program&&!refTrip&&!program.visit&&!flowOpen&&<DayScreen view={rck.withCheck(dm.dayProgramView({model:program.model,dayId:program.dayId,today}),routeCheck)} tripTitle={program.title}
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={addOwn}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}
@@ -506,7 +510,6 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  </SafeAreaView>;
 }
 const s=StyleSheet.create({
- refBody:{padding:space.lg,gap:space.lg,paddingBottom:120},refBack:{alignSelf:'flex-end',paddingVertical:6,minHeight:44,justifyContent:'center'},
  safe:{flex:1,backgroundColor:c.bg,paddingTop:Platform.OS==='android'?24:0},
  center:{flex:1,alignItems:'center',justifyContent:'center',gap:12,padding:24,backgroundColor:c.bg},
  partial:{padding:12,gap:8},
