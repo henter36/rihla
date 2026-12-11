@@ -5,7 +5,9 @@ try{
  const argv=process.argv.slice(2),modelFirst=argv[0]==='--model-first',referenceModel=argv[0]==='--reference-model';
  const rest=modelFirst||referenceModel?argv.slice(1):argv,bookingChanges=rest[0]==='--booking-changes';
  const [flag,...args]=bookingChanges?rest.slice(1):rest;
- const generationStrategy=referenceModel?'reference_model':modelFirst?'model_first':'legacy';
+ let generationStrategy='legacy';
+ if(modelFirst)generationStrategy='model_first';
+ if(referenceModel)generationStrategy='reference_model';
  if(flag==='--addresses'&&!args.length){
   for(const [name,rows] of Object.entries(networkInterfaces()))for(const row of rows??[])if(row.family==='IPv4'&&!row.internal&&privateIPv4(row.address))console.log(name+': '+row.address);
  }else{

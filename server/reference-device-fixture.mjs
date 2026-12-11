@@ -41,6 +41,8 @@ function visit(id,title,name,start,appointment=null){
   hours:unknown,openingStart:null,openingEnd:null,summary:null,price:null,priceEvidence:unknown,
   availability:'unknown',availabilityEvidence:unknown,note:null};
 }
+// The reference representation accepts whole-minute instants without fractions.
+const fixtureInstant=(date,minute,zone)=>localInstant(date,minute,zone).replace('.000Z','Z');
 function syntheticDay(input){
  const date=input.startDate,zone='Europe/Madrid',appointment=input.ownedAppointments[0];
  const visits=[visit('v1','حديقة اختبار اصطناعية','fixture-park',600),
@@ -49,7 +51,7 @@ function syntheticDay(input){
  const anchors=[{id:'d1:start',finish:540},...visits.map(v=>({id:v.id,finish:v.start+v.durationMinutes})),
   {id:'d1:end'}];
  const legs=anchors.slice(0,-1).map((from,i)=>({id:'l'+(i+1),fromId:from.id,toId:anchors[i+1].id,
-  mode:input.mode,departAt:localInstant(date,from.finish,zone),arriveAt:localInstant(date,from.finish+15,zone),
+  mode:input.mode,departAt:fixtureInstant(date,from.finish,zone),arriveAt:fixtureInstant(date,from.finish+15,zone),
   durationMinutes:15,duration:fact,note:null}));
  return {id:'d1',date,zone,city,start:540,end:1200,startPlace:place(base),endPlace:place(base),
   visits,legs,preliminaryOptions:[],freeTimeNote:'بيانات اختبار اصطناعية وليست برنامج سفر حقيقيًا'};
