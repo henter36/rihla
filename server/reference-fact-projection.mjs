@@ -30,7 +30,10 @@ function projectRows(basis,value,rows){
  const matching=rows.filter(row=>isDeepStrictEqual(row.value,value));
  const verification=matching.length===rows.length?'supported':'conflicting';
  const sourceIds=basis==='source_reported'?[...new Set(rows.map(row=>row.sourceId))]:[];
- const checkedAt=rows.reduce((latest,row)=>row.checkedAt>latest?row.checkedAt:latest,'');
+ let checkedAt='';
+ for(const row of rows){
+  if(row.checkedAt>checkedAt){checkedAt=row.checkedAt}
+ }
  return {basis,verification,sourceIds,checkedAt};
 }
 
