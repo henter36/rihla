@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "readOn": "2026-12-11",
+  "cases": [
+    {
+      "id": "madrid-retiro-published-walk",
+      "mode": "walk",
+      "origin": "Puerta de la Independencia",
+      "via": ["Paseo de México", "Fuente de los Galápagos", "west side of Estanque Grande", "Paseo de la República de Cuba", "Glorieta del Ángel Caído", "Paseo de Coches"],
+      "destination": "Puerta de Madrid",
+      "source": "https://www.madrid.es/UnidadesDescentralizadas/Agua/PlanRetiro/ResumenEjecutivo_PDArboladoRetiro.pdf#page=49",
+      "geometry": "published corridor and ordered waypoints",
+      "distanceMeters": 2680,
+      "durationSeconds": null,
+      "limitations": "Compare distance only on the published itinerary. A direct route between the two gates is a distinct route. Access on a given day remains unchecked."
+    },
+    {
+      "id": "andalusia-sevilla-granada-a92",
+      "mode": "car",
+      "origin": "Sevilla",
+      "via": ["A-92"],
+      "destination": "Granada",
+      "source": "https://www.juntadeandalucia.es/fomentoyvivienda/portal-web/web/texto/91058675-8b71-11df-9aa8-00163e67c14a",
+      "geometry": "official road corridor; measure segment identity only",
+      "distanceMeters": null,
+      "durationSeconds": null,
+      "limitations": "Exact ramps and approach streets must be pinned before measurement. No comparable current drive-time evidence. The separate Junta travel-time tool is based on 2008 observations."
+    },
+    {
+      "id": "diriyah-bujairi-at-turaif-crossing",
+      "mode": "walk",
+      "origin": "Bujairi Terrace, water-channel crossing",
+      "via": ["walk across the water channel"],
+      "destination": "At-Turaif side of the water-channel crossing",
+      "source": "https://www.diriyah.sa/en/articles/at-turaif-golden-hour",
+      "geometry": "named pedestrian crossing; do not substitute the car park or district centroid",
+      "distanceMeters": null,
+      "durationSeconds": 180,
+      "durationBasis": "published visitor estimate",
+      "limitations": "Three minutes is approximate and applies to the described crossing only. It does not include ticketing, queueing or the rest of the visit."
+    }
+  ]
+}
