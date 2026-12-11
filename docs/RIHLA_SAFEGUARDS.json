@@ -4830,6 +4830,65 @@
           "contains": "...referencePlanBudget(tripDays)"
         }
       ]
+    },
+    {
+      "id": "research.reference-pilot-execution",
+      "area": "البحث والذكاء الاصطناعي",
+      "rule": "معايرة المسار المرجعي الحية تقتصر في هذه الشريحة على حالة مدريد العامة الاصطناعية من واجهة المشغل الصريحة؛ لا تشغيل من HTTP، لا رجوع إلى نموذج الاكتشاف، ولا إعادة تلقائية. يسجل معرف تشغيل حصري قبل النقل، وتبقى المحاولة الملتبسة دون إعادة، ويطبق دفتر الاستخدام الحالي. تقرير النتيجة يميز الرموز المبلّغ عنها وتقدير التكلفة عن الفاتورة وعن المراجعة المستقلة؛ لا يحفظ رد المزود الخام أو مفاتيح. --plan دون اتصال.",
+      "value": "طلب واحد لكل معرف تشغيل؛ سقف الطلب اليومي القائم",
+      "decision": {
+        "by": "design",
+        "ref": "#483 / #485 / #529"
+      },
+      "evidence": [
+        {
+          "file": "server/providers.mjs",
+          "contains": "env.RIHLA_REFERENCE_PILOT!=='1'"
+        },
+        {
+          "file": "server/providers.mjs",
+          "contains": "return requestReferencePlan(input,{...options,env,fetcher,ledger},env.RIHLA_PLAN_MODEL,REFERENCE_PILOT_TIMEOUT_MS)"
+        },
+        {
+          "file": "scripts/research-reference-pilot.mjs",
+          "contains": "flag:'wx',mode:0o600"
+        },
+        {
+          "file": "scripts/research-reference-pilot.mjs",
+          "contains": "runReferencePlanPilot(sample.input"
+        },
+        {
+          "file": "server/reference-pilot-report.mjs",
+          "contains": "independentReview:'pending'"
+        }
+      ],
+      "gap": "يلزم تشغيل المشغل الفعلي من بيئة مزود مهيأة للتحقق من النموذج والمخطط والمهلة والتكلفة؛ الاختبار المحقون لا يثبت التوافق الحي."
+    },
+    {
+      "id": "research.reference-pilot-timeout",
+      "area": "البحث والذكاء الاصطناعي",
+      "category": "resource-limit",
+      "rule": "مهلة نقل المعايرة المرجعية العامة المصرح بها وحدها أطول من مهلة المزود العامة، دون تعديل الاكتشاف أو مزودي الخرائط أو نافذة القفل. انقضاء المهلة لا يثبت إلغاء التنفيذ أو عدم التكلفة ولا يؤدي لإعادة تلقائية.",
+      "value": "240 ثانية، دون تجاوز نافذة القفل القائمة 300 ثانية",
+      "decision": {
+        "by": "provisional",
+        "ref": "#483 / #529",
+        "why": "قيمة أولية لإتاحة وقت للتفكير العالي والبحث الموسع؛ يعاد قياسها وفق زمن الاستجابة الفعلي دون تجاوز قفل الطلبات."
+      },
+      "evidence": [
+        {
+          "file": "server/reference-plan-budget.mjs",
+          "contains": "REFERENCE_PILOT_TIMEOUT_MS=240000"
+        },
+        {
+          "file": "server/providers.mjs",
+          "contains": "timeoutMs===undefined?AbortSignal.timeout(120000):AbortSignal.timeout(timeoutMs)"
+        },
+        {
+          "file": "server/provider-usage.mjs",
+          "contains": "now+300000"
+        }
+      ]
     }
   ]
 }

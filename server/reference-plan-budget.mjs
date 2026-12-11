@@ -1,6 +1,8 @@
 // Owner direction #485: quality first for plan_trip; the old discovery
 // profile is unchanged. Numeric values are provisional engineering settings,
 // not a monetary authorization or a claim about provider/model capacity.
+// Stay below the existing 300-second in-flight reservation window.
+export const REFERENCE_PILOT_TIMEOUT_MS=240000;
 const DEFAULT_DAYS=7;
 const MAX_TOOLS=112;
 const MAX_OUTPUT=120000;
