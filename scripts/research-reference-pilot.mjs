@@ -19,14 +19,14 @@ async function execute(){
  const path=join(dir,runId+'.json'),sample=madridReferenceCase(),plan=referencePilotPlan(env);
  // Exclusive durable claim before dispatch; failure is not an invitation to
  // retry. Operator must deliberately choose a different run id for a new test.
- writeFileSync(path,JSON.stringify({...plan,runId,status:'started'},null,2),{flag:'wx',mode:0o600});
+ writeFileSync(path,JSON.stringify({...plan,networkExecuted:null,runId,status:'started'},null,2),{flag:'wx',mode:0o600});
  const started=performance.now();
  let report;
  try{
   const response=await runReferencePlanPilot(sample.input,{env,tripDays:sample.days});
   report={runId,...referencePilotReport(response,{env,sample,elapsedMs:Math.round(performance.now()-started)})};
  }catch(error){
-  report={...plan,runId,status:'failed_or_unknown',elapsedMs:Math.round(performance.now()-started),
+  report={...plan,networkExecuted:null,runId,status:'failed_or_unknown',elapsedMs:Math.round(performance.now()-started),
    errorCode:typeof error.code==='string'?error.code:'PILOT_FAILED'};
  }
  writeFileSync(path,JSON.stringify(report,null,2));
