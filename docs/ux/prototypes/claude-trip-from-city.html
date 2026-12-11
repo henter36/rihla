@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تصور Claude — من المدينة إلى الرحلة كاملة (#583، #485)</title>
+<!--
+  تصور Claude المستقل لخاصية «من المدينة إلى الرحلة كاملة» (#583، #485). يفتح في أي متصفح، بلا شبكة.
+  بيانات اصطناعية فقط: أسماء المبيت والأسعار والمدد مختلقة للتصور، والمدن حقيقية. لا خدمة حية ولا حجز.
+  المرجع: docs/ux/RIHLA_TRIP_FROM_CITY_ar.md، والعقد المقترح #590 و#596.
+  ربط الشاشات بعقد #596 (ReferenceWholeJourneyV2Proposed):
+    النظرة العامة ← stops[] (المدن بتواريخها) + travelSegments[] (role: outbound/intercity/return، mode، cost، alternatives)
+    بطاقة المبيت واختياره ← lodging[] (nights، options[]، origin، selection، chosenOptionId)
+    تبويبات الأيام ← dayBindings[] (dayId ← stopId، lodgingGroupId) + referencePlan.days
+-->
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#E9E4DA;font-family:"IBM Plex Sans Arabic",Tahoma,"Segoe UI",sans-serif;color:#1C2B29;display:flex;justify-content:center}
+.phone{width:100%;max-width:390px;min-height:844px;background:#F6F3EE;box-shadow:0 0 0 1px #D9D2C6}
+.banner{background:#FFF3DC;color:#7A5410;font-size:12px;padding:6px 14px}
+.pad{padding:16px;display:flex;flex-direction:column;gap:12px}
+.card{background:#fff;border:1px solid #E6E0D6;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+h1{margin:0;font-size:24px}
+.muted{color:#5C6B68;font-size:13px}
+.small{font-size:12px;color:#5C6B68}
+label.f{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:15px}
+input{width:100%;min-width:0;min-height:44px;border:1px solid #E6E0D6;border-radius:10px;padding:0 12px;font:inherit;font-weight:400;background:#fff}
+button{font-family:inherit;cursor:pointer}
+.row{display:flex;align-items:center;gap:10px}
+.round{width:44px;height:44px;border-radius:22px;border:1px solid #0F5A52;background:#fff;color:#0F5A52;font-size:20px}
+.primary{min-height:52px;border:0;border-radius:12px;background:#0F5A52;color:#fff;font-size:17px;font-weight:700}
+.primary[disabled]{background:#9DB3AE;cursor:default}
+.outline{min-height:44px;border:1px solid #0F5A52;border-radius:10px;background:#fff;color:#0F5A52;font-weight:600;padding:0 14px}
+.ghost{min-height:44px;border:1px solid #E6E0D6;border-radius:10px;background:#fff;text-align:right;padding:0 12px;font-size:14px}
+.dashed{min-height:44px;border:1px dashed #0F5A52;border-radius:12px;background:transparent;color:#0F5A52;font-weight:600;padding:12px;text-align:right}
+.check{min-height:44px;border:1px solid #E6E0D6;border-radius:12px;background:#fff;padding:12px;text-align:right;font-size:14px;color:#1C2B29}
+.check.on{border-color:#0F5A52}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid #E6E0D6;background:#fff;font-size:14px}
+.chip.on{background:#E4EFEC;border-color:#0F5A52}
+.head{background:#0F3D39;color:#fff;padding:14px 16px 16px;display:flex;flex-direction:column;gap:6px}
+.head .back{align-self:flex-start;min-height:44px;background:transparent;border:0;color:#D5E5E1;font-size:15px;padding:0}
+.back2{align-self:flex-start;min-height:44px;background:transparent;border:0;color:#0F5A52;font-size:15px;padding:0}
+.leg{display:flex;gap:10px;padding:0 6px}
+.leg .line{width:2px;background:#C9C1B3;border-radius:1px}
+.leg .txt{display:flex;flex-direction:column;gap:2px;padding:6px 0}
+.info{background:#E4EFEC;color:#0F3D39;border-radius:12px;padding:10px 12px;font-size:13px}
+.warn{background:#FFF6E3;color:#6B4A0E;border-radius:12px;padding:10px 12px;font-size:13px}
+.opt{border:2px solid #E6E0D6;border-radius:14px;background:#fff;padding:14px;text-align:right;display:flex;flex-direction:column;gap:4px}
+.opt.on{border-color:#0F5A52}
+.tabs{display:flex;gap:8px;overflow-x:auto}
+.tab{min-height:44px;min-width:64px;border-radius:12px;border:0;background:#24504B;color:#fff;font-weight:600;font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 10px}
+.tab.on{background:#E9B872;color:#0F3D39}
+.visit{background:#fff;border:1px solid #E6E0D6;border-radius:16px;padding:12px;display:flex;gap:12px}
+.thumb{width:64px;height:64px;border-radius:12px;background:#D9D2C6;flex:none}
+.ltr{direction:ltr;unicode-bidi:isolate}
+.step{display:flex;align-items:center;gap:10px}
+.dot{width:24px;height:24px;border-radius:12px;color:#fff;font-size:13px;display:flex;align-items:center;justify-content:center}
+.sum{display:flex;justify-content:space-between;font-size:14px}
+</style>
+</head>
+<body>
+<main class="phone" id="app" aria-live="polite"></main>
+<script>
+'use strict';
+const S = {screen: 'form', more: false, adults: 2, children: 1, consent: false, ack: false, picked: {}, interests: ['تاريخ'], city: 'madrid', day: 0, step: 0};
+const set = patch => { Object.assign(S, patch); render(); };
+const esc = t => String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const sar = v => `${Math.round(v).toLocaleString('en-US')} ر.س تقريبًا`;
+const count = (v, one, two, many) => v === 1 ? one : v === 2 ? two : many.replace('{n}', v);
+const party = () => [count(S.adults, 'بالغ', 'بالغان', '{n} بالغين'), S.children ? count(S.children, 'طفل', 'طفلان', '{n} أطفال') : null].filter(Boolean).join(' و');
+const people = () => S.adults + S.children;
+
+// lodging[] في #596: مجموعة لكل مدينة وليالٍ، خياراتها، والمختار.
+const LODGING = {
+  madrid: {city: 'مدريد', nights: '3 ليالٍ · 20 – 23 ديسمبر', count: 3, options: [
+    {id: 'a', name: 'نُزل اصطناعي — الوسط', area: 'قرب أنشطة الأيام 1 – 3 · مشيًا إلى معظمها', perNight: 520, tag: 'اقتراح النموذج'},
+    {id: 'b', name: 'فندق اصطناعي — الحدائق', area: 'أهدأ للعائلة · 10 دقائق نقل عام', perNight: 610, tag: 'بديل'},
+    {id: 'c', name: 'شقة اصطناعية — الشمال', area: 'أوسع · 20 دقيقة إلى الوسط', perNight: 450, tag: 'بديل'}]},
+  granada: {city: 'غرناطة', nights: 'ليلتان · 23 – 25 ديسمبر', count: 2, options: [
+    {id: 'a', name: 'دار اصطناعية — الحي القديم', area: 'قرب أنشطة اليومين 4 – 5', perNight: 430, tag: 'اقتراح النموذج'},
+    {id: 'b', name: 'فندق اصطناعي — المحطة', area: 'أقرب لقطار الذهاب · 15 دقيقة إلى الوسط', perNight: 380, tag: 'بديل'}]},
+};
+const chosen = key => LODGING[key].options.find(o => o.id === (S.picked[key] || 'a'));
+// travelSegments[] في #596: outbound / intercity / return، لكلٍّ تكلفته للفرد هنا (تقديرية).
+const SEGMENTS = {outbound: 2900, intercity: 190, ret: 3100};
+
+const DAYS = [
+  {city: 'مدريد', date: 'الأحد 20 ديسمبر', summary: 'يوم الوصول: نشاط خفيف بعد الوصول', items: [
+    ['leg', 'طيران · الرياض ← مدريد · نحو 7 ساعات', 'تقديرية'], ['leg', 'سيارة أجرة · المطار ← المبيت · 30 دقيقة · نحو 35 €', 'تقديرية'],
+    ['visit', '17:00 – 18:30', 'نزهة في الساحة الرئيسية', 'قرب المبيت · ساعة ونصف · تقديرية']]},
+  {city: 'مدريد', date: 'الاثنين 21 ديسمبر', summary: '3 أنشطة · 09:00 – 20:00', items: [
+    ['leg', 'مشيًا · المبيت ← المتحف · 15 دقيقة', 'مدة تقديرية'], ['visit', '10:00 – 12:30', 'متحف فني', 'ساعتان ونصف · مناسب للأطفال'],
+    ['leg', 'مشيًا · 10 دقائق', 'مدة تقديرية'], ['visit', '13:00 – 14:00', 'غداء حلال قريب', '3 خيارات على المسار'],
+    ['leg', 'نقل عام · 12 دقيقة · نحو 2 € للشخص', 'تقديرية'], ['visit', '15:00 – 17:00', 'حديقة عامة كبيرة', 'ساعتان · ملعب أطفال']]},
+  {city: 'مدريد', date: 'الثلاثاء 22 ديسمبر', summary: 'نشاطان · رحلة نصف يوم', items: [
+    ['leg', 'قطار · 35 دقيقة · نحو 12 € للشخص', 'تقديرية'], ['visit', '09:30 – 13:30', 'مدينة تاريخية قريبة', '4 ساعات'],
+    ['leg', 'قطار · 35 دقيقة', 'تقديرية'], ['visit', '17:00 – 19:00', 'سوق مسقوف', 'ساعتان']]},
+  {city: 'غرناطة', date: 'الأربعاء 23 ديسمبر', summary: 'يوم الانتقال', items: [
+    ['leg', 'قطار · مدريد ← غرناطة · نحو 3 س 20 د', 'يحتاج تحقق الموعد'], ['visit', '16:00 – 18:00', 'جولة في الحي القديم', 'قرب المبيت']]},
+  {city: 'غرناطة', date: 'الخميس 24 ديسمبر', summary: 'نشاطان', items: [
+    ['leg', 'حافلة · 15 دقيقة · نحو 1.5 € للشخص', 'تقديرية'], ['visit', '08:30 – 12:00', 'قصر وحدائق تاريخية', 'يحتاج حجز تذكرة مسبقًا'],
+    ['leg', 'مشيًا · 20 دقيقة', 'مدة تقديرية'], ['visit', '17:30 – 19:00', 'مطلّ الغروب', 'ساعة ونصف']]},
+  {city: 'غرناطة', date: 'الجمعة 25 ديسمبر', summary: 'يوم العودة', items: [
+    ['leg', 'سيارة أجرة · المبيت ← المطار · 25 دقيقة', 'تقديرية'], ['leg', 'طيران · غرناطة ← الرياض · نحو 9 ساعات', 'تقديرية']]},
+];
+const STEPS = ['نفهم الطلب ونرتّب المدن', 'نقترح الذهاب والعودة', 'نختار المبيت قرب الأنشطة', 'نعدّ البرنامج اليومي', 'نراجع الأوقات والانتقالات'];
+const INTERESTS = ['تاريخ', 'طبيعة', 'فن', 'طعام', 'تسوق', 'عائلي'];
+
+const A = {}; // actions by name, bound through data-a
+let seq = 0;
+const act = fn => { const k = 'a' + (seq++); A[k] = fn; return `data-a="${k}"`; };
+
+function form() {
+  const counter = (label, key, min) => `<div class="row"><span style="flex:1">${label}</span>
+    <button class="round" aria-label="إنقاص ${label}" ${act(() => set({[key]: Math.max(min, S[key] - 1)}))}>−</button>
+    <span style="min-width:28px;text-align:center;font-weight:700;font-size:17px">${S[key]}</span>
+    <button class="round" aria-label="زيادة ${label}" ${act(() => set({[key]: Math.min(20, S[key] + 1)}))}>+</button></div>`;
+  return `<div class="pad">
+  <div><h1>رحلة جديدة</h1><p class="muted" style="margin:4px 0 0">أخبرنا بأربعة أشياء، ونقترح الرحلة كاملة: الذهاب والعودة، والمدن، والمبيت، والبرنامج.</p></div>
+  <div class="card" style="gap:14px">
+    <label class="f">من أين تنطلق؟<input value="الرياض"><span class="small" style="font-weight:400">من «حسابي». الرحلة تبدأ منها وتنتهي إليها.</span></label>
+    <label class="f">إلى أين؟<input value="إسبانيا"><span class="small" style="font-weight:400">مدينة أو أكثر، أو بلد. نرتّب المدن والليالي.</span></label>
+    <div style="display:flex;flex-direction:column;gap:6px"><span style="font-weight:600">متى؟</span>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <label class="small" style="display:flex;flex-direction:column;gap:4px">الانطلاق<input value="20 ديسمبر"></label>
+        <label class="small" style="display:flex;flex-direction:column;gap:4px">العودة<input value="25 ديسمبر"></label></div></div>
+    <div style="display:flex;flex-direction:column;gap:8px"><span style="font-weight:600">من المسافرون؟</span>${counter('البالغون', 'adults', 1)}${counter('الأطفال', 'children', 0)}</div>
+  </div>
+  <button class="dashed" aria-expanded="${S.more}" ${act(() => set({more: !S.more}))}>${S.more ? 'إخفاء التفاصيل الإضافية' : 'تفاصيل إضافية (اختياري)'}
+    ${S.more ? '' : '<div class="small" style="font-weight:400;margin-top:4px">ما يهمك، وإيقاع اليوم، وساعات اليوم، وحجز لديك، وموعد ثابت، ووسيلة لا تستخدمها. نقترحها إن تركتها.</div>'}</button>
+  ${S.more ? `<div class="card" style="gap:14px">
+    <div style="display:flex;flex-direction:column;gap:8px"><span style="font-weight:600">ما يهمك؟</span><div class="chips">${INTERESTS.map(l => { const on = S.interests.includes(l);
+      return `<button class="chip ${on ? 'on' : ''}" aria-pressed="${on}" ${act(() => set({interests: on ? S.interests.filter(x => x !== l) : S.interests.concat(l)}))}>${l}</button>`; }).join('')}</div></div>
+    <div class="row" style="justify-content:space-between"><span style="font-weight:600">ساعات اليوم</span><span class="ltr muted">09:00 – 20:00</span></div>
+    <button class="ghost">+ لديّ حجز إقامة أو طيران</button><button class="ghost">+ لديّ موعد ثابت</button><button class="ghost">وسيلة لا أستخدمها: لا شيء</button></div>` : ''}
+  <button class="check ${S.consent ? 'on' : ''}" aria-pressed="${S.consent}" ${act(() => set({consent: !S.consent}))}>${S.consent ? '☑' : '☐'} أوافق على إرسال الوجهة والتواريخ والمسافرين ومدينة الانطلاق ومكان إقامتي إن ذكرته لإعداد الرحلة.</button>
+  <button class="primary" ${S.consent ? '' : 'disabled'} ${act(() => { if (S.consent) { set({screen: 'working', step: 0}); tick(); } })}>اقترح رحلتي</button></div>`;
+}
+
+function working() {
+  return `<div class="pad"><h1>نُعدّ رحلتك إلى إسبانيا</h1><p class="muted" style="margin:0">قد يستغرق ذلك دقيقة. يمكنك إغلاق التطبيق؛ تجد الطلب في «رحلاتي».</p>
+  <div class="card">${STEPS.map((l, i) => `<div class="step"><span class="dot" style="background:${i < S.step ? '#0F5A52' : i === S.step ? '#E9B872' : '#C9C1B3'}">${i < S.step ? '✓' : i + 1}</span><span style="color:${i <= S.step ? '#1C2B29' : '#5C6B68'}">${l}</span></div>`).join('')}</div>
+  <button class="outline" ${act(() => set({screen: 'overview'}))}>تخطَّ الانتظار (في التصور فقط)</button></div>`;
+}
+
+function overview() {
+  const leg = (mode, title, detail, alt) => `<div class="leg"><div class="line"></div><div class="txt"><span style="font-weight:600;font-size:14px">${mode} · ${title}</span><span class="muted">${detail}</span>${alt ? `<span class="small">بديل للمقارنة: ${alt}</span>` : ''}</div></div>`;
+  const stay = (key, dayIndex, daysLine) => { const L = LODGING[key], o = chosen(key);
+    return `<div class="card"><div class="row" style="justify-content:space-between;align-items:baseline"><span style="font-weight:700;font-size:18px">${L.city}</span><span class="muted">${L.nights}</span></div>
+    <div class="row" style="border-top:1px solid #EFEAE1;padding-top:10px"><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span class="small">المبيت · ${S.picked[key] ? 'اخترته' : 'اقتراح النموذج'}</span><span style="font-weight:600">${o.name}</span><span class="small">${o.area} · ${sar(o.perNight)} لليلة</span></div>
+    <button class="outline" ${act(() => set({screen: 'lodging', city: key}))}>غيّر</button></div>
+    <button class="ghost" style="color:#0F5A52;font-weight:600;background:#F6F3EE;border:0" ${act(() => set({screen: 'day', day: dayIndex}))}>${daysLine} ←</button></div>`; };
+  const n = people();
+  const stayTotal = chosen('madrid').perNight * 3 + chosen('granada').perNight * 2;
+  const travelTotal = (SEGMENTS.outbound + SEGMENTS.intercity + SEGMENTS.ret) * n;
+  return `<div class="head"><button class="back" ${act(() => set({screen: 'form'}))}>→ عدّل الطلب</button><h1>رحلتك إلى إسبانيا</h1><span style="color:#D5E5E1;font-size:14px">20 – 25 ديسمبر · 5 ليالٍ · ${party()}</span></div>
+  <div class="pad"><div class="info">اقتراح للتخطيط: لا حجز. المدد والأسعار تقديرية ما لم يُذكر مصدرها.</div>
+  ${leg('طيران', 'الرياض ← مدريد', `20 ديسمبر · نحو 7 ساعات · ${sar(SEGMENTS.outbound * n)} للجميع · تقديرية`)}
+  ${stay('madrid', 0, 'الأيام 1 – 3 في مدريد')}
+  ${leg('قطار', 'مدريد ← غرناطة', `23 ديسمبر · نحو 3 س 20 د · ${sar(SEGMENTS.intercity * n)} للجميع · تقديرية`, 'سيارة · نحو 4 س 30 د · وقود ورسوم تقديرية')}
+  ${stay('granada', 3, 'اليومان 4 – 5 في غرناطة')}
+  ${leg('طيران', 'غرناطة ← الرياض', `25 ديسمبر · نحو 9 ساعات بتوقف واحد · ${sar(SEGMENTS.ret * n)} للجميع · تقديرية`)}
+  <div class="card" style="gap:6px"><span style="font-weight:700">تكلفة تقديرية</span><div class="sum"><span>التنقل (ذهاب وعودة وبين المدن)</span><span>${sar(travelTotal)}</span></div>
+  <div class="sum"><span>المبيت (5 ليالٍ)</span><span>${sar(stayTotal)}</span></div><span class="small">لكل الرحلة ولـ${party()}. تقدير من النموذج، لا عرض سعر.</span></div>
+  <div class="warn">يحتاج تحققًا: موعد قطار مدريد – غرناطة يوم 23 ديسمبر.</div>
+  <button class="check ${S.ack ? 'on' : ''}" ${act(() => set({ack: !S.ack}))}>${S.ack ? '☑' : '☐'} أفهم أن هذا برنامج تخطيط: لا حجز ولا تأكيد توفر.</button>
+  <button class="primary" ${S.ack ? '' : 'disabled'} ${act(() => { if (S.ack) set({screen: 'saved'}); })}>احفظ الرحلة</button></div>`;
+}
+
+function lodging() {
+  const L = LODGING[S.city];
+  return `<div class="pad"><button class="back2" ${act(() => set({screen: 'overview'}))}>→ الرحلة</button><h1 style="font-size:22px">المبيت في ${L.city}</h1>
+  <p class="muted" style="margin:0">${L.nights}. اخترنا المواقع قرب أنشطة هذه الأيام. تغيير المبيت يعيد حساب الانتقالات المتأثرة فقط، وتراها قبل القبول.</p>
+  ${L.options.map(o => { const on = (S.picked[S.city] || 'a') === o.id;
+    return `<button class="opt ${on ? 'on' : ''}" aria-pressed="${on}" ${act(() => set({picked: Object.assign({}, S.picked, {[S.city]: o.id}), screen: 'overview'}))}>
+    <span class="row" style="justify-content:space-between;width:100%"><span style="font-weight:700;font-size:16px">${o.name}</span><span class="small" style="color:#0F5A52">${o.tag}</span></span>
+    <span class="muted">${o.area}</span><span style="font-size:14px">${sar(o.perNight)} لليلة · ${sar(o.perNight * L.count)} للإقامة</span><span class="small">سعر تقديري من النموذج، لا عرض حجز</span></button>`; }).join('')}
+  <button class="dashed" style="text-align:center">+ لديّ حجز في ${L.city}</button></div>`;
+}
+
+function day() {
+  const d = DAYS[S.day];
+  return `<div class="head" style="gap:10px"><button class="back" ${act(() => set({screen: 'overview'}))}>→ الرحلة</button><h1 style="font-size:22px">اليوم ${S.day + 1} · ${d.date} · ${d.city}</h1>
+  <div class="tabs">${DAYS.map((x, i) => `<button class="tab ${i === S.day ? 'on' : ''}" aria-pressed="${i === S.day}" ${act(() => set({day: i}))}>اليوم ${i + 1}<span style="font-weight:400;font-size:11px">${x.date.split(' ').slice(1).join(' ')}</span></button>`).join('')}</div></div>
+  <div class="pad" style="gap:6px"><div class="card" style="padding:12px;font-size:14px">${d.summary}</div>
+  ${d.items.map(x => x[0] === 'leg'
+    ? `<div class="leg" style="padding:2px 14px"><div class="line" style="background:#E6E0D6"></div><div class="txt" style="padding:4px 0"><span style="font-size:13px">${x[1]}</span><span class="small" style="color:#8A5A00">${x[2]}</span></div></div>`
+    : `<div class="visit"><div class="thumb" aria-hidden="true"></div><div style="display:flex;flex-direction:column;gap:3px"><span class="ltr muted" style="align-self:flex-start">${x[1]}</span><span style="font-weight:700;font-size:16px">${x[2]}</span><span class="muted">${x[3]}</span></div></div>`).join('')}</div>`;
+}
+
+function saved() {
+  return `<div class="pad"><h1>حُفظت رحلتك</h1><p class="muted">«رحلة إسبانيا» في «رحلاتي». لم يُحجز شيء؛ الحجز خطوة مستقلة لاحقًا.</p>
+  <button class="outline" ${act(() => set({screen: 'form', consent: false, ack: false, picked: {}, day: 0}))}>ابدأ التصور من جديد</button></div>`;
+}
+
+let timer = null;
+function tick() {
+  clearTimeout(timer);
+  timer = setTimeout(() => { if (S.screen !== 'working') return; if (S.step >= 4) { set({screen: 'overview'}); return; } set({step: S.step + 1}); tick(); }, 700);
+}
+
+function render() {
+  for (const k of Object.keys(A)) delete A[k];
+  seq = 0;
+  const screens = {form, working, overview, lodging, day, saved};
+  document.getElementById('app').innerHTML = `<div class="banner">تصور تفاعلي ببيانات اصطناعية — لا خدمة حية ولا حجز</div>${screens[S.screen]()}`;
+  window.scrollTo(0, 0);
+}
+// #overview أو #lodging أو #day أو #working أو #saved: يفتح الشاشة مباشرة للمراجعة.
+const start = location.hash.slice(1);
+if (['form', 'working', 'overview', 'lodging', 'day', 'saved'].includes(start)) S.screen = start;
+document.getElementById('app').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && A[b.dataset.a]) A[b.dataset.a](); });
+render();
+</script>
+</body>
+</html>
