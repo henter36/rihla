@@ -4,12 +4,15 @@ import {Pressable,ScrollView,StyleSheet,View} from 'react-native';
 import {ActionRow,Banner,Button,Card,SectionHeader,StageProgress,Txt} from '../components';
 import {Arrivals} from '../MailParts';
 const {color:c,radius,space,size}=require('../tokens.cjs');
+const vm=require('../view-models.cjs');
 
-export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOther,arrivals,onStartFrom,onOpenBooking,resume}){
+export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOther,arrivals,onStartFrom,onOpenBooking,resume,onForward}){
+ const entries=vm.emptyEntries({canPlan:!!onStart,canForward:!!onForward});
+ const enter=id=>(id==='booking'?onForward():onStart(id));
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.header}>
    <Txt weight="bold" style={s.h1} accessibilityRole="header" aria-level={1}>رحلاتي</Txt>
-   {onStart&&<Button title="+ رحلة جديدة" onPress={()=>onStart('describe')}/>}
+   {onStart&&!view.empty&&<Button title="+ رحلة جديدة" onPress={()=>onStart('describe')}/>}
   </View>
 
   {resume&&<Card style={s.resume}>
@@ -23,7 +26,14 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
 
   <Arrivals items={arrivals} onStart={onStartFrom}/>
 
-  {view.empty?<Card><Txt weight="bold" style={s.h2}>ابدأ رحلتك الأولى</Txt><Txt style={s.muted}>صفها بكلماتك، أو أرسل حجزًا موجودًا وسنبني البرنامج حوله.</Txt></Card>:
+  {view.empty?<Card style={s.empty}>
+   <Txt weight="bold" style={s.h2}>ابدأ رحلتك الأولى</Txt>
+   {entries.length===0&&<Txt style={s.muted}>يحتاج إنشاء رحلة اتصالًا بالإنترنت.</Txt>}
+   {entries.map((e,i)=><View key={e.id} style={s.entry}>
+    <Button title={e.title} {...(i>0?{variant:'outline'}:{})} accessibilityHint={e.hint} onPress={()=>enter(e.id)}/>
+    <Txt style={s.caption}>{e.hint}</Txt>
+   </View>)}
+  </Card>:
   <View style={s.hero} accessibilityLabel={`الرحلة القادمة ${view.focus.title}`}>
    <View style={s.heroImage}>
     {view.focus.countdown&&<View style={s.countdown}><Txt style={s.countdownText}>{view.focus.countdown}</Txt></View>}
@@ -52,7 +62,7 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
    {view.bookingAttention.map(a=><ActionRow key={a.id} item={a} onPress={onOpenBooking?()=>onOpenBooking(a.target.activityId):null}/>)}
   </View>}
 
-  {onStart&&<View style={s.section}>
+  {onStart&&!view.empty&&<View style={s.section}>
    <SectionHeader title="ابدأ رحلة جديدة"/>
    <View style={s.row}>{view.startOptions.map(o=><Pressable key={o.id} accessibilityRole="button" onPress={()=>onStart?.(o.id)} style={s.startCard}>
     <Txt weight="semibold" style={{fontSize:size.sm+1}}>{o.title}</Txt><Txt style={s.caption}>{o.hint}</Txt></Pressable>)}</View>
@@ -70,6 +80,7 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
 const s=StyleSheet.create({
  body:{padding:space.lg,gap:space.xl,paddingBottom:120},
  resume:{gap:8},
+ empty:{gap:space.md},entry:{gap:4},
  header:{flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center'},
  h1:{fontSize:size.xxl},h2:{fontSize:size.xl},muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs},
  hero:{backgroundColor:c.surface,borderWidth:1,borderColor:c.border,borderRadius:radius.hero,overflow:'hidden'},
