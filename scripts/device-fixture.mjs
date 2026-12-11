@@ -27,7 +27,7 @@ try{
    console.log(referenceReport?'RIHLA PUBLIC REPORT REPLAY — no live providers or traveler data':'RIHLA SYNTHETIC FIXTURE — no real providers or data');
    if(modelFirst)console.log('Model-first V3 synthetic mode — no live model requests.');
    if(referenceReport)console.log('Public Madrid replay: 2026-12-22, مدريد, 09:00–19:00, walk, two adults, no fixed appointments; base must match the report.');
-   if(referenceModel&&!referenceReport)console.log('Reference synthetic smoke: مدريد التجريبية, one day, fixture-base, balanced pace; optional موعد اختبار ثابت at 14:00 for 30 minutes (fixture-fixed). No actual Madrid report.');
+   if(referenceModel&&!referenceReport)console.log('Reference synthetic smoke: مدريد التجريبية, one day, fixture-base, 09:00–19:00 or 09:00–20:00, balanced pace; optional موعد اختبار ثابت at 14:00 for 30 minutes (fixture-fixed). No actual Madrid report.');
    if(bookingChanges)console.log('Synthetic booking confirmation changes enabled; never enter actual booking details.');
    console.log((f.secure?'https':'http')+'://'+host+':8788');
    console.log('Temporary fixture token (enter manually): '+f.token);
