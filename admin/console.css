@@ -41,3 +41,14 @@ a.action{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;b
 #quality{margin-top:16px;display:grid;gap:12px}#quality[hidden]{display:none}
 .audit-form label{display:block;font-weight:600;margin-bottom:6px}.audit-form input{flex:1;min-width:0;font-family:ui-monospace,monospace}
 .audit{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px;margin:0}.audit dt{color:var(--muted)}.audit dd{margin:0}.audit dd.warn{color:#5A3D0C;font-weight:600}
+
+.ai-tasks{display:grid;gap:16px}
+.ai-task{border:1px solid var(--line,#ddd);border-radius:10px;padding:12px;display:grid;gap:8px}
+.ai-task h3{margin:0;font-size:1rem}
+.ai-task dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0}
+.ai-task dt{color:var(--muted,#666)}
+.ai-task dd{margin:0}
+.ai-task form{display:grid;gap:8px;max-width:640px}
+.ai-task form label{display:grid;gap:4px}
+.ai-task textarea{min-height:120px}
+.ai-task .off{color:var(--warn,#a15c00)}
