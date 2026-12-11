@@ -53,6 +53,10 @@ export function referenceFixtureJourneyAccess(db,{ownerId,clock=Date.now,env,fet
    const stored=store.readReferenceGenerationFixture(requestId);
    return stored?draftView(stored):{status:'unavailable',requestId};
   }
+  if(job.status==='blocked'){
+   const question=store.readReferenceQuestionFixture(requestId);
+   if(question){return question}
+  }
   // A lost answer or provider failure never authorizes automatic dispatch.
   return {status:'unknown_outcome',requestId};
  }
@@ -62,8 +66,13 @@ export function referenceFixtureJourneyAccess(db,{ownerId,clock=Date.now,env,fet
   const claimed=store.claimGenerationJob(requestId,JSON.stringify({modelInput,ownedAppointments,fingerprint}));
   if(!claimed.created){return recover(requestId)}
   const response=await runReferencePlanFixture({...modelInput,ownedAppointments},{env,fetcher,tripDays});
+  const expiresAt=claimed.job.createdAt+GENERATION_LIMITS.ttlMinutes*60000;
   const completed=completeReferenceFixtureFromResponse({store,requestId,tripId:randomUUID(),revision:1,
-   expiresAt:claimed.job.createdAt+GENERATION_LIMITS.ttlMinutes*60000,response,ownedAppointments:appointments()});
+   expiresAt,response,ownedAppointments:appointments()});
+  if(completed.status==='needs_input'){
+   store.completeReferenceQuestionFixture(requestId,{question:{question:completed.question,reason:completed.reason},expiresAt});
+   return recover(requestId);
+  }
   return completed.status==='fixture_draft_stored'?recover(requestId):completed;
  }
  function approve(requestId,tripId,approval){
