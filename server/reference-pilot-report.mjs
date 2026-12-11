@@ -1,6 +1,7 @@
 // Public reference benchmark; neither a traveler request nor self-evaluation.
 import {referencePlanTaskDefinition} from './reference-plan-task-definition.mjs';
 import {referencePlanBudget,REFERENCE_PILOT_TIMEOUT_MS} from './reference-plan-budget.mjs';
+import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
 import {readReferencePlanFixtureResult} from './reference-plan-task-result.mjs';
 import {inspectReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
 import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
@@ -37,5 +38,7 @@ export function referencePilotReport(response,{env=process.env,elapsedMs,sample=
  }
  // Preserve public-case structured claims for independent review. They are
  // NOT verified facts; no raw provider journal or keys are returned.
- return {...base,...planMetrics(result,sample),plan:result};
+ const normalized=normalizeReferenceEndpoints(result);
+ return {...base,...planMetrics(normalized.plan,sample),plan:result,
+  endpointNormalization:{changes:normalized.changes,issuesBefore:inspectReferenceSchedule(result)}};
 }
