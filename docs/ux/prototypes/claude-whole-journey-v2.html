@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="ar" dir="rtl" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تصور Claude v2 — رحلة المسافر الشاملة (#583، #411)</title>
+<!--
+  تصور Claude — الإصدار 2، جولة التحسين بعد الاطلاع المتبادل (توجيه المالك في #583، 12 ديسمبر 2026).
+  ملف واحد بلا شبكة. دون JavaScript تظهر المحطات كلها متتالية (معاينة ثابتة)، ومعه يصبح هاتفًا قابلًا للنقر.
+  بيانات اصطناعية فقط، والأسعار بالريال وتقديرية. المدن حقيقية، وكل الأسماء والأوقات والأسعار الأخرى مختلقة.
+  لا خدمة حية، ولا حجز، ولا دفع، ولا بيانات شخصية. ما يحاكي قدرة غير منفذة معلّم «محاكاة».
+  الإصدار الأول محفوظ: claude-trip-from-city.html. جدول المطابقة مع محاور #411: claude-whole-journey-v2.md.
+-->
+<style>
+*{box-sizing:border-box}
+:root{--bg:#F6F3EE;--card:#fff;--line:#E6E0D6;--ink:#1C2B29;--muted:#5C6B68;--pri:#0F5A52;--head:#0F3D39;--acc:#E9B872;--warn:#6B4A0E;--warnbg:#FFF6E3;--infobg:#E4EFEC}
+body{margin:0;background:#E9E4DA;font-family:"IBM Plex Sans Arabic",Tahoma,"Segoe UI",sans-serif;color:var(--ink);line-height:1.5}
+bdi.t{direction:ltr;unicode-bidi:isolate}
+h1,h2,h3,p{margin:0}
+h1{font-size:23px}h2{font-size:18px}h3{font-size:15px}
+button,input,select,textarea{font:inherit;color:inherit}
+.wrap{max-width:430px;margin:0 auto;padding:12px}
+.intro{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.intro p{font-size:13px;color:var(--muted)}
+.panel{display:none}
+.phone{background:var(--bg);border-radius:24px;box-shadow:0 0 0 1px #D9D2C6;overflow:hidden}
+.screen{border-bottom:8px solid #E9E4DA;padding-bottom:84px;position:relative}
+.stationtag{display:block;background:var(--pri);color:#fff;font-size:13px;font-weight:700;padding:8px 14px}
+.banner{background:#FFF3DC;color:#7A5410;font-size:12px;padding:6px 14px}
+.pad{padding:16px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.muted{color:var(--muted);font-size:13px}.small{font-size:12px;color:var(--muted)}
+.row{display:flex;align-items:center;gap:10px}.between{justify-content:space-between}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label.f{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:14px}
+input,select,textarea{width:100%;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:#fff;font-weight:400}
+textarea{min-height:84px;resize:vertical}
+.known{font-size:11px;font-weight:600;color:var(--pri);background:var(--infobg);border-radius:8px;padding:1px 8px}
+.btn{min-height:48px;border:0;border-radius:12px;background:var(--pri);color:#fff;font-weight:700;font-size:16px;padding:0 16px;cursor:pointer}
+.btn2{min-height:44px;border:1px solid var(--pri);border-radius:10px;background:#fff;color:var(--pri);font-weight:600;padding:0 14px;cursor:pointer}
+.btn3{min-height:44px;border:1px dashed var(--pri);border-radius:12px;background:transparent;color:var(--pri);font-weight:600;padding:10px 12px;cursor:pointer;text-align:right}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:#fff;cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--infobg);border-color:var(--pri)}
+.pill{font-size:11px;border-radius:10px;padding:2px 8px;white-space:nowrap;font-weight:600}
+.p-ok{background:#E2F0E8;color:#1E5B3A}.p-est{background:var(--warnbg);color:var(--warn)}.p-unk{background:#EEE;color:#555}.p-dec{background:#FBE7DD;color:#8A3B12}.p-sel{background:var(--infobg);color:var(--pri)}
+.head{background:var(--head);color:#fff;padding:14px 16px 16px;display:flex;flex-direction:column;gap:6px}
+.head .muted,.head .small{color:#D5E5E1}
+.back{align-self:flex-start;min-height:40px;background:transparent;border:0;color:inherit;opacity:.85;padding:0;cursor:pointer}
+.route{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}
+.route span.c{background:#24504B;color:#fff;border-radius:10px;padding:2px 10px}
+.info{background:var(--infobg);color:#0F3D39;border-radius:12px;padding:10px 12px;font-size:13px}
+.warn{background:var(--warnbg);color:var(--warn);border-radius:12px;padding:10px 12px;font-size:13px}
+.leg{display:flex;gap:10px;padding:2px 14px}
+.leg .ln{width:2px;background:#C9C1B3;border-radius:1px;flex:none}
+.leg .tx{display:flex;flex-direction:column;padding:4px 0;font-size:13px}
+.visit{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;gap:12px;text-align:right;cursor:pointer;width:100%}
+.thumb{width:60px;height:60px;border-radius:12px;background:#D9D2C6;flex:none}
+.visit.fixed{border-color:var(--pri);border-width:2px}
+.tabs{display:flex;gap:6px;overflow-x:auto}
+.tab{min-height:44px;min-width:56px;border-radius:12px;border:0;background:#24504B;color:#fff;font-weight:600;font-size:12px;padding:4px 8px;cursor:pointer}
+.tab[aria-selected="true"]{background:var(--acc);color:var(--head)}
+.opt{border:2px solid var(--line);border-radius:14px;background:#fff;padding:12px;display:flex;flex-direction:column;gap:4px}
+.opt.on{border-color:var(--pri)}
+.sum{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.cmp{display:grid;grid-template-columns:1fr auto auto;gap:4px 10px;font-size:13px}
+.cmp b{font-weight:600}
+.nav{position:absolute;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);height:64px}
+.nav a{display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--muted);text-decoration:none;font-weight:600}
+.nav a[aria-current="page"]{color:var(--pri)}
+.assist{position:absolute;bottom:76px;left:14px;min-height:44px;border-radius:22px;border:0;background:var(--acc);color:var(--head);font-weight:700;padding:0 16px;cursor:pointer}
+.case{font-size:11px;font-weight:700;color:#7A5410;background:#FFF3DC;border-radius:8px;padding:1px 8px;align-self:flex-start}
+.sim{font-size:11px;color:#7A5410}
+details summary{cursor:pointer;font-weight:600;color:var(--pri);min-height:44px;display:flex;align-items:center}
+/* الحالات: دون JS تظهر كل الصيغ بعلامتها؛ مع JS تظهر صيغة الحالة المختارة فقط */
+html.js [data-case]{display:none!important}
+html.js body[data-scn~="b"] [data-case~="b"],html.js body[data-scn~="c"] [data-case~="c"],html.js body[data-scn~="d"] [data-case~="d"],html.js body[data-scn~="e"] [data-case~="e"],html.js body[data-scn~="f"] [data-case~="f"],html.js body[data-scn~="g"] [data-case~="g"],html.js body[data-scn~="h"] [data-case~="h"],html.js body[data-scn~="i"] [data-case~="i"]{display:var(--d,block)!important}
+html.js body[data-scn~="b"] [data-not~="b"],html.js body[data-scn~="c"] [data-not~="c"],html.js body[data-scn~="d"] [data-not~="d"],html.js body[data-scn~="e"] [data-not~="e"],html.js body[data-scn~="f"] [data-not~="f"],html.js body[data-scn~="g"] [data-not~="g"],html.js body[data-scn~="h"] [data-not~="h"],html.js body[data-scn~="i"] [data-not~="i"]{display:none!important}
+html.js .stationtag{display:none}
+html.js .screen{display:none;border-bottom:0;min-height:780px}
+html.js .screen.on{display:block}
+html.js .panel{display:block}
+html.no-js .nav,html.no-js .assist{position:static}
+html.no-js .assist{margin:0 14px 10px}
+</style>
+</head>
+<body data-scn="a">
+<div class="wrap">
+
+<div class="intro">
+<h2>تصور Claude v2: رحلة المسافر الشاملة</h2>
+<p>جولة التحسين بطلب المالك في #583. من التفكير في السفر حتى ما بعد العودة، في 15 محطة مدمجة في شاشات قليلة. بيانات اصطناعية، والأسعار بالريال وتقديرية. «محاكاة» تعني قدرة غير منفذة. الإصدار الأول محفوظ في <code>claude-trip-from-city.html</code>، وجدول المطابقة مع محاور #411 في <code>claude-whole-journey-v2.md</code>.</p>
+</div>
+
+<div class="intro panel" id="panel">
+<h3>لوحة المعاينة: الحالات (فكرة اللوحة من تصور Codex)</h3>
+<div class="chips" style="margin-top:8px" id="cases">
+<button class="chip" data-scn="a" aria-pressed="true">أ · بلا حجز</button>
+<button class="chip" data-scn="b" aria-pressed="false">ب · حجز مبيت مدريد</button>
+<button class="chip" data-scn="c" aria-pressed="false">ج · موعد ثابت</button>
+<button class="chip" data-scn="d" aria-pressed="false">د · لا سيارة</button>
+<button class="chip" data-scn="e" aria-pressed="false">هـ · قطار غير مؤكد</button>
+<button class="chip" data-scn="f" aria-pressed="false">و · رغبة بلا وجهة</button>
+<button class="chip" data-scn="g" aria-pressed="false">ز · تعذّر مزود وسعر مجهول</button>
+<button class="chip" data-scn="h" aria-pressed="false">ح · عودة من مدينة أخرى</button>
+<button class="chip" data-scn="i" aria-pressed="false">ط · مطر أثناء الرحلة</button>
+</div>
+<p class="small" style="margin-top:6px">يمكن الجمع بين الحالات. اختيار الحالة يغيّر الشاشات المتأثرة فقط. «إعادة الضبط» تمسح ما حُفظ في هذا المتصفح.</p>
+<div class="row" style="margin-top:6px"><button class="btn2" id="reset">إعادة الضبط</button><span class="small" id="where"></span></div>
+</div>
+
+<div class="phone">
+
+<!-- 01 رحلاتي -->
+<section class="screen" id="s-trips" data-tab="trips">
+<span class="stationtag">01 — رحلاتي: إنشاء رحلة واستكمال المحفوظ وقيد الإعداد</span>
+<div class="banner">تصور تفاعلي ببيانات اصطناعية — لا خدمة حية ولا حجز</div>
+<div class="pad">
+<div class="row between"><h1>رحلاتي</h1><button class="btn2" data-go="s-wish">+ رحلة جديدة</button></div>
+<div class="card" id="resumeCard">
+<div class="row between"><h3>إسبانيا · 20 – 25 ديسمبر</h3><span class="pill p-est">قيد الإعداد</span></div>
+<p class="muted">طلبك محفوظ. نكمل من حيث توقفت، دون إعادة إدخال.</p>
+<button class="btn2" data-go="s-working">تابع الإعداد</button>
+</div>
+<div class="card">
+<div class="row between"><h3>تركيا · 3 – 7 نوفمبر</h3><span class="pill p-unk">انتهت</span></div>
+<p class="muted">أخبرنا بما زرته فعلًا لنتذكر تفضيلاتك.</p>
+<button class="btn2" data-go="s-after">راجع الرحلة</button>
+</div>
+<div class="card" style="background:transparent;border-style:dashed">
+<h3>من أين تبدأ؟</h3>
+<p class="muted">برغبة («أريد عطلة شتوية دافئة مع طفلي»)، أو بوجهة، أو بحجز وصلك. لا تحتاج حجزًا ولا مبيتًا لتبدأ.</p>
+<div class="chips"><button class="chip" data-go="s-wish">لديّ وجهة</button><button class="chip" data-go="s-discover">لا أعرف الوجهة بعد</button><button class="chip" data-go="s-wish">وصلني حجز</button></div>
+</div>
+</div>
+<button class="assist" aria-label="اسأل المساعد">اسأل رحلة</button>
+<nav class="nav" aria-label="التنقل الرئيسي"><a href="#s-trips" aria-current="page">رحلاتي</a><a href="#s-now">الآن</a><a href="#s-discover">استكشف</a><a href="#s-account">حسابي</a></nav>
+</section>
+
+<!-- 02 فهم الرغبة -->
+<section class="screen" id="s-wish" data-tab="trips">
+<span class="stationtag">02 — فهم رغبة المسافر: وصف حر أو أربعة أسئلة، ونستعيد المعروف</span>
+<div class="pad">
+<button class="back" data-go="s-trips">→ رحلاتي</button>
+<h1>رحلة جديدة</h1>
+<label class="f">صف رحلتك بكلماتك (اختياري)
+<textarea data-bind="wish" placeholder="مثال: أسبوع في إسبانيا مع زوجتي وابني، مدن قليلة وراحة أكثر"></textarea></label>
+<p class="small">أو أجب عن الأربعة التالية. ما نعرفه مسبقًا مملوء ومعلّم.</p>
+<div class="card" style="gap:12px">
+<label class="f"><span class="row">من أين تنطلق؟ <span class="known">من حسابك</span></span><input data-bind="from" value="الرياض"></label>
+<label class="f">إلى أين؟<input data-bind="to" value="إسبانيا"><span class="small" style="font-weight:400">مدينة أو أكثر، أو بلد. نرتّب المدن والليالي.</span></label>
+<div class="grid2">
+<label class="f">الانطلاق<input data-bind="start" value="20 ديسمبر 2026"></label>
+<label class="f">العودة<input data-bind="end" value="25 ديسمبر 2026"></label>
+</div>
+<div class="row between"><span style="font-weight:600">من المسافرون؟</span><span class="known">من حسابك</span></div>
+<div class="grid2">
+<label class="f">البالغون<input data-bind="adults" type="number" min="1" max="20" value="2"></label>
+<label class="f">الأطفال<input data-bind="children" type="number" min="0" max="20" value="1"></label>
+</div>
+</div>
+<details class="card">
+<summary>تفاصيل إضافية (اختياري): نقترحها إن تركتها</summary>
+<label class="f">أعمار الأطفال <input data-bind="ages" value="7 سنوات"></label>
+<span style="font-weight:600">ما يهمك؟</span>
+<div class="chips"><button class="chip" aria-pressed="true">تاريخ</button><button class="chip" aria-pressed="false">طبيعة</button><button class="chip" aria-pressed="true">عائلي</button><button class="chip" aria-pressed="false">طعام</button><button class="chip" aria-pressed="false">تسوق</button></div>
+<label class="f">إيقاع اليوم<select data-bind="pace"><option>هادئ</option><option selected>متوازن</option><option>مكثف</option></select></label>
+<label class="f">التنقل<select data-bind="mobility"><option selected>اختر الأنسب لكل انتقال</option><option>لا أستخدم السيارة</option><option>سيارة طوال الرحلة</option><option>نقل عام قدر الإمكان</option></select><span class="small" style="font-weight:400">تفضيل لا قيد، إلا إذا قلت «لا أستخدم».</span></label>
+<button class="btn3" data-go="s-bookings">+ لديّ حجز (طيران، مبيت، قطار، فعالية)</button>
+<button class="btn3" data-go="s-bookings">+ لديّ موعد ثابت</button>
+</details>
+<label class="row card" style="flex-direction:row;cursor:pointer"><input type="checkbox" data-bind="consent" style="width:22px;min-height:22px"><span class="muted" style="color:var(--ink)">أوافق على إرسال الوجهة والتواريخ والمسافرين ومدينة الانطلاق، ومكان إقامتي وحجوزاتي إن أدخلتها، لإعداد الرحلة.</span></label>
+<button class="btn" data-go="s-working" data-needs="consent">اقترح رحلتي</button>
+<p class="small">لا حاجة لحجز طيران أو مبيت، ولا لاختيار وسيلة تنقل، لتبدأ.</p>
+</div>
+</section>
+
+<!-- 02ب الحجوزات القائمة والموعد الثابت -->
+<section class="screen" id="s-bookings" data-tab="trips">
+<span class="stationtag">02ب — حجوزات قائمة وموعد ثابت: نستكمل الناقص فقط ونحمي الموجود</span>
+<div class="pad">
+<button class="back" data-go="s-wish">→ رحلة جديدة</button>
+<h1>ما لديك مسبقًا</h1>
+<div class="card">
+<h3>من بريدك (بإذنك)</h3>
+<div class="opt on" data-case="b" style="--d:block"><div class="row between"><b>حجز مبيت · مدريد · 20 – 23 ديسمبر</b><span class="pill p-ok">قرأناه من بريدك</span></div><span class="small">فندق المسافر الاصطناعي — الوسط · 1,700 ر.س للإقامة · معاينة قبل الإضافة: يُبنى حوله الأيام 1 – 3، ولا نقترح مبيتًا آخر لهذه الليالي.</span><div class="row"><button class="btn2">أضفه للرحلة</button><button class="btn2">ليس لهذه الرحلة</button></div></div>
+<p class="small" data-not="b">لا حجوزات جديدة في بريدك لهذه التواريخ. <span class="sim">(محاكاة)</span></p>
+</div>
+<div class="card">
+<h3>أضف بنفسك</h3>
+<div class="grid2"><button class="btn2">رابط أو ملف</button><button class="btn2">إدخال يدوي</button></div>
+<p class="small">نحدد المكان وأثره في الخلفية، ونعرض المعاينة قبل الإضافة. لا تبحث مرة أخرى.</p>
+</div>
+<div class="card">
+<h3>موعد ثابت</h3>
+<div class="grid2"><label class="f">اليوم<input value="22 ديسمبر"></label><label class="f">الوقت<input value="14:00 – 15:00"></label></div>
+<label class="f">ما هو؟ (يبقى لديك)<input value="لقاء عائلي في مدريد"></label>
+<p class="small">نرتّب اليوم حوله ولا نحرّكه. عنوانه لا يُرسل للبحث.</p>
+</div>
+<button class="btn" data-go="s-wish">تم</button>
+</div>
+</section>
+
+<!-- 03 اكتشاف الوجهة -->
+<section class="screen" id="s-discover" data-tab="discover">
+<span class="stationtag">03 — اكتشاف الوجهات: حين لا تعرف الوجهة أو التاريخ (حالة و)</span>
+<div class="pad">
+<button class="back" data-go="s-trips">→ رحلاتي</button>
+<h1>عطلة شتوية دافئة مع طفل</h1>
+<p class="muted">فهمنا: أسبوع تقريبًا في ديسمبر، من الرياض، بالغان وطفل في السابعة، تاريخ وعائلة. هذه مقارنة للاستكشاف، لا برنامج بعد.</p>
+<div class="card"><div class="row between"><h3>إسبانيا: مدريد وغرناطة</h3><span class="pill p-sel">الأنسب لاهتماماتك</span></div>
+<div class="cmp"><span>الوصول من الرياض</span><b>مباشر · نحو 7 س</b><span></span><span>تكلفة تقديرية للعائلة</span><b>20 – 26 ألف ر.س</b><span class="pill p-est">تقديري</span><span>الطقس في ديسمبر</span><b>بارد معتدل</b><span></span></div>
+<p class="small">لماذا: مدينتان بقطار مريح، معالم تاريخية مناسبة للأطفال. متطلبات الدخول: تحقق من المصدر الرسمي قبل الحجز.</p>
+<button class="btn2" data-go="s-wish">اعتمدها وجهة</button></div>
+<div class="card"><div class="row between"><h3>البرتغال: لشبونة</h3><span class="pill p-unk">بديل</span></div>
+<div class="cmp"><span>الوصول</span><b>عبر محطة ربط · نحو 11 س</b><span></span><span>تكلفة تقديرية</span><b>18 – 23 ألف ر.س</b><span class="pill p-est">تقديري</span></div>
+<button class="btn2" data-go="s-wish">اعتمدها وجهة</button></div>
+<button class="btn3">أريد وجهة أخرى: اكتبها</button>
+</div>
+<nav class="nav" aria-label="التنقل الرئيسي"><a href="#s-trips">رحلاتي</a><a href="#s-now">الآن</a><a href="#s-discover" aria-current="page">استكشف</a><a href="#s-account">حسابي</a></nav>
+</section>
+
+<!-- 04 الإعداد -->
+<section class="screen" id="s-working" data-tab="trips">
+<span class="stationtag">04 — إعداد الرحلة: الحالة، المغادرة والعودة، التعذر والنتيجة الجزئية</span>
+<div class="pad">
+<button class="back" data-go="s-trips">→ رحلاتي</button>
+<h1>نُعدّ رحلتك إلى إسبانيا</h1>
+<div class="card">
+<h3>ما نعمل عليه الآن</h3>
+<p class="muted">نرتّب المدن والليالي، ونبحث عن الذهاب والعودة والمبيت، ثم البرنامج اليومي. لا نعرض نسبة أو مدة لا نعرفها.</p>
+<p class="small">يمكنك إغلاق التطبيق. طلبك محفوظ في «رحلاتي»، وتعود إليه دون إرساله مرة أخرى.</p>
+</div>
+<div class="warn" data-case="g" style="--d:flex;flex-direction:column;gap:4px"><b>تعذّر الوصول إلى مصدر أسعار الطيران مؤقتًا</b><span>أكملنا الخطة بأسعار طيران «غير معروفة» بدل تخمينها. يمكنك الحفظ الآن كخطة مشروطة، ونحدّث الأسعار حين تتوفر دون إعادة الطلب.</span></div>
+<button class="btn" data-go="s-overview">اعرض الاقتراح <span class="sim">(محاكاة: تخطّي الانتظار)</span></button>
+</div>
+</section>
+
+<!-- 05 النظرة العامة -->
+<section class="screen" id="s-overview" data-tab="trips">
+<span class="stationtag">05 — النظرة العامة: المسار والليالي والوصول والعودة والتنقل والميزانية والجاهزية</span>
+<div class="head">
+<button class="back" data-go="s-trips">→ رحلاتي</button>
+<h1>إسبانيا، على مهل</h1>
+<span class="muted">20 – 25 ديسمبر · 6 أيام و5 ليالٍ · <span data-out="party">بالغان وطفل</span></span>
+<div class="route"><span class="c">الرياض</span>←<span class="c">مدريد · 3 ليالٍ</span>←<span class="c">غرناطة · ليلتان</span>←<span class="c" data-not="h">الرياض</span><span class="c" data-case="h" style="--d:inline">مالقة</span><span data-case="h" style="--d:inline">←</span><span class="c" data-case="h" style="--d:inline">الرياض</span></div>
+</div>
+<div class="pad">
+<div class="info">اقتراح للتخطيط لا حجز. <b>التنقل:</b> طيران ثم قطار ونقل عام ومشي؛ لا حاجة لسيارة في هذا المسار<span data-case="d" style="--d:inline">، والسيارة مستبعدة كما طلبت</span>.</div>
+
+<div class="card"><div class="row between"><h3>الذهاب · 20 ديسمبر</h3><span class="pill p-sel" id="obState">مقترح</span></div>
+<span class="muted">طيران مباشر الرياض ← مدريد · يغادر <bdi class="t">08:40</bdi> بتوقيت الرياض ويصل <bdi class="t">13:45</bdi> بتوقيت مدريد · نحو 7 س 5 د</span>
+<span class="small">من الباب إلى الباب نحو 10 س · <span data-not="g">نحو 8,700 ر.س للعائلة</span><span data-case="g" style="--d:inline">السعر غير معروف الآن</span> · تقديري</span>
+<button class="btn2" data-go="s-flights">الخيارات والبدائل</button></div>
+
+<div class="card"><div class="row between"><h3>مدريد · 3 ليالٍ</h3><span class="pill p-sel" data-not="b" id="madState">اقتراح النموذج</span><span class="pill p-ok" data-case="b" style="--d:inline">حجزك · محمي</span></div>
+<div data-not="b" style="display:flex;flex-direction:column"><b id="madName">نُزل اصطناعي — الوسط</b><span class="small" id="madLine">قرب أنشطة الأيام 1 – 3 · نحو 1,560 ر.س للإقامة · تقديري</span></div>
+<div data-case="b" style="--d:flex;flex-direction:column"><b>فندق المسافر الاصطناعي — الوسط</b><span class="small">1,700 ر.س للإقامة · من حجزك</span></div>
+<div class="row"><button class="btn2" data-go="s-lodging" data-not="b">غيّر المبيت</button><button class="btn2" data-go="s-day">الأيام 1 – 3</button></div></div>
+
+<div class="card"><div class="row between"><h3>مدريد ← غرناطة · 23 ديسمبر</h3><span class="pill p-est" data-not="e">تقديري</span><span class="pill p-dec" data-case="e" style="--d:inline">يحتاج تحققًا</span></div>
+<span class="muted">قطار · يغادر <bdi class="t">10:00</bdi> ويصل <bdi class="t">13:20</bdi> · نحو 570 ر.س للعائلة</span>
+<span class="small">بديل للمقارنة: حافلة · نحو 5 س · نحو 300 ر.س<span data-not="d"> · سيارة · 4 س 30 د · وقود ورسوم تقديرية</span></span>
+<span class="small" data-case="e" style="--d:inline;color:#8A3B12">لم نجد جدول هذا اليوم في مصدر رسمي بعد. الخطة صالحة للحفظ، ونعيد التحقق قبل السفر.</span>
+</div>
+
+<div class="card"><div class="row between"><h3>غرناطة · ليلتان</h3><span class="pill p-sel">اقتراح النموذج</span></div>
+<b>دار اصطناعية — الحي القديم</b><span class="small">قرب أنشطة اليومين 4 – 5 · نحو 860 ر.س للإقامة · تقديري</span>
+<div class="row"><button class="btn2" data-go="s-lodging">غيّر المبيت</button><button class="btn2" data-go="s-day" data-day="4">اليومان 4 – 5</button></div></div>
+
+<div class="card"><div class="row between"><h3>العودة · <span data-not="h">25 ديسمبر</span><span data-case="h" style="--d:inline">26 ديسمبر</span></h3><span class="pill p-sel">مقترح</span></div>
+<span class="muted" data-not="h">طيران من غرناطة عبر مدريد · يغادر <bdi class="t">10:40</bdi> بتوقيت غرناطة ويصل <bdi class="t">21:50</bdi> بتوقيت الرياض · نحو 9 س 10 د</span>
+<span class="muted" data-case="h" style="--d:inline">حافلة إلى مالقة ثم طيران عبر محطة ربط · يصل <bdi class="t">01:30</bdi> بتوقيت الرياض فجر 27 ديسمبر</span>
+<span class="small"><span data-not="g">نحو 9,300 ر.س للعائلة</span><span data-case="g" style="--d:inline">السعر غير معروف الآن</span> · تقديري</span>
+<button class="btn2" data-go="s-return">تفاصيل العودة</button></div>
+
+<div class="card"><div class="row between"><h3>الميزانية</h3><button class="btn2" data-go="s-budget">التفاصيل</button></div>
+<div class="sum"><span>المقدّر حتى الآن</span><b data-not="g" class="tot">نحو 22,040 ر.س</b><b data-case="g" style="--d:inline">نحو 4,040 ر.س + الطيران</b></div>
+<span class="small">للعائلة. غير مشمول: الوجبات، وتذكرة نشاط واحد سعرها غير معروف<span data-case="g" style="--d:inline">، والطيران</span>.</span></div>
+
+<div class="card"><div class="row between"><h3>يحتاج قرارك</h3><button class="btn2" data-go="s-ready">الجاهزية</button></div>
+<span class="small">• الذهاب والعودة: اقتراح لم تختره بعد · • المبيت: مقترح<span data-case="e" style="--d:inline"> · • موعد القطار: يحتاج تحققًا</span></span></div>
+
+<button class="btn" data-go="s-saved">احفظ الخطة</button>
+<p class="small">الحفظ لا يحجز ولا يدفع. يمكن الحفظ قبل حسم المبيت والطيران؛ الخطة مشروطة بما لم يُحسم.</p>
+</div>
+<button class="assist" data-go="s-edit">غيّر شيئًا</button>
+</section>
+
+<!-- 06 الذهاب والعودة -->
+<section class="screen" id="s-flights" data-tab="trips">
+<span class="stationtag">06 — الذهاب: بدائل من الباب إلى الباب، اختيار خارجي أو تأجيل</span>
+<div class="pad">
+<button class="back" data-go="s-overview">→ الرحلة</button>
+<h1>الذهاب إلى مدريد · 20 ديسمبر</h1>
+<p class="muted">للعائلة (3 مسافرين). الأوقات محلية لكل مدينة. الأسعار تقديرية، لا عرض قابل للحجز. <span class="sim">(محاكاة: لا مصدر أسعار حي)</span></p>
+<div class="opt on"><div class="row between"><b>الموصى به: مباشر صباحي</b><span class="pill p-sel">الأسرع من الباب إلى الباب</span></div>
+<span class="small">من بيتك <bdi class="t">05:30</bdi> · مطار الرياض <bdi class="t">06:15</bdi> · يغادر <bdi class="t">08:40</bdi> · يصل مدريد <bdi class="t">13:45</bdi> (+1 بتوقيت مدريد) · المبيت <bdi class="t">14:40</bdi></span>
+<span class="small">نحو 8,700 ر.س · أمتعة وشروط تعديل: غير معروفة حتى المصدر</span>
+<span class="small">لماذا: تصل ظهرًا فيبقى لليوم الأول نشاط خفيف، وطفلك ينام ليلته الأولى في وقته.</span></div>
+<div class="opt"><div class="row between"><b>الأقل تكلفة: عبر محطة ربط</b><span class="pill p-est">تقديري</span></div>
+<span class="small">يغادر <bdi class="t">02:10</bdi> · يصل <bdi class="t">13:20</bdi> · نحو 15 س من الباب إلى الباب · نحو 6,600 ر.س</span>
+<span class="small">الأثر: توفّر نحو 2,100 ر.س، ويصبح اليوم الأول راحة فقط.</span><button class="btn2">اختر هذا</button></div>
+<button class="btn3">لديّ رحلة أو عرض آخر: رابط أو اسم الناقل</button>
+<button class="btn3">أجّل اختيار الطيران: احفظ الخطة بافتراض الوصول ظهرًا</button>
+</div>
+</section>
+
+<!-- 07 المبيت -->
+<section class="screen" id="s-lodging" data-tab="trips">
+<span class="stationtag">07 — المبيت: خيارات لكامل الإقامة، سكن خارجي أو حجز قائم أو تأجيل، ومعاينة الأثر</span>
+<div class="pad">
+<button class="back" data-go="s-overview">→ الرحلة</button>
+<h1>المبيت في مدريد · 3 ليالٍ</h1>
+<p class="muted">اخترنا المواقع قرب أنشطة الأيام 1 – 3. الأسعار لكامل الإقامة وتقديرية، ولا توفر مؤكد.</p>
+<div class="opt on" id="lodA"><div class="row between"><b>نُزل اصطناعي — الوسط</b><span class="pill p-sel">موصى به</span></div><span class="small">مشيًا إلى معظم الأنشطة · نحو 1,560 ر.س</span></div>
+<div class="opt"><div class="row between"><b>شقة اصطناعية — الشمال</b><span class="pill p-unk">أقل سعرًا</span></div><span class="small">أوسع للعائلة · نحو 1,350 ر.س · 20 دقيقة نقل عام إلى الوسط</span><button class="btn2" data-go="s-preview-lodging">عاين الأثر</button></div>
+<div class="opt"><div class="row between"><b>فندق اصطناعي — الحدائق</b><span class="pill p-unk">عائلي</span></div><span class="small">ملعب أطفال قريب · نحو 1,830 ر.س · 10 دقائق نقل عام</span><button class="btn2" data-go="s-preview-lodging">عاين الأثر</button></div>
+<button class="btn3">لديّ سكن آخر: رابط أو اسم، أو حجز قائم</button>
+<button class="btn3">لم أحسم: احفظ بمنطقة مرجعية «وسط مدريد» دون اختيار فندق</button>
+</div>
+</section>
+
+<!-- 07ب معاينة أثر تغيير المبيت -->
+<section class="screen" id="s-preview-lodging" data-tab="trips">
+<span class="stationtag">07ب — معاينة الأثر قبل الاعتماد (تغيير المبيت)</span>
+<div class="pad">
+<button class="back" data-go="s-lodging">→ المبيت</button>
+<h1>لو اخترت الشقة في الشمال</h1>
+<div class="card"><h3>ما يتغير</h3>
+<div class="cmp"><span></span><b>الحالي</b><b>بعد التغيير</b>
+<span>المبيت</span><span>1,560</span><span>1,350 ر.س</span>
+<span>التنقل المحلي (3 أيام)</span><span>نحو 90</span><span>نحو 270 ر.س</span>
+<span>وقت التنقل يوميًا</span><span>نحو 25 د</span><span>نحو 65 د</span>
+<span>الأثر الكلي</span><span></span><b>توفير نحو 30 ر.س، و40 دقيقة أكثر يوميًا</b></div>
+<p class="small">يتغير: انتقالات البداية والنهاية للأيام 1 – 3 فقط. لا يتغير أي نشاط ولا موعد. لم يُحجز شيء.</p></div>
+<div class="info">رأينا: الفرق في التكلفة صغير مقابل وقت أطول مع طفل. نوصي بالبقاء في الوسط، والقرار لك.</div>
+<div class="row"><button class="btn" data-apply="lodC" data-go="s-overview" style="flex:1">اعتمد التغيير</button><button class="btn2" data-go="s-lodging" style="flex:1">تراجع</button></div>
+</div>
+</section>
+
+<!-- 08 البرنامج اليومي -->
+<section class="screen" id="s-day" data-tab="trips">
+<span class="stationtag">08 — البرنامج اليومي: التصميم المعتمد (#585) ببطاقات وخطوط انتقال</span>
+<div class="head" style="gap:8px">
+<button class="back" data-go="s-overview">→ الرحلة</button>
+<h1 id="dayTitle">اليوم 1 · الأحد 20 ديسمبر · مدريد</h1>
+<div class="tabs" role="tablist">
+<button class="tab" role="tab" data-day="1" aria-selected="true">اليوم 1<br>20</button><button class="tab" role="tab" data-day="2" aria-selected="false">اليوم 2<br>21</button><button class="tab" role="tab" data-day="3" aria-selected="false">اليوم 3<br>22</button><button class="tab" role="tab" data-day="4" aria-selected="false">اليوم 4<br>23</button><button class="tab" role="tab" data-day="5" aria-selected="false">اليوم 5<br>24</button><button class="tab" role="tab" data-day="6" aria-selected="false">اليوم 6<br>25</button>
+</div>
+</div>
+<div class="pad" style="gap:6px">
+<div class="day" data-d="1" style="display:flex;flex-direction:column;gap:6px">
+<div class="card"><b>يوم الوصول</b><span class="small">يبدأ من بيتك <bdi class="t">05:30</bdi> بتوقيت الرياض، وينتهي في المبيت بمدريد. الطيران محسوب في «الذهاب»، لا في مجموع اليوم.</span></div>
+<div class="leg"><div class="ln"></div><div class="tx"><span>طيران · الرياض ← مدريد · نحو 7 س 5 د</span><span class="small">تفاصيله في «الذهاب»</span></div></div>
+<div class="leg"><div class="ln"></div><div class="tx"><span>سيارة أجرة · المطار ← المبيت · 35 د · نحو 150 ر.س</span><span class="small">تقديري</span></div></div>
+<button class="visit" data-go="s-activity"><span class="thumb" aria-hidden="true"></span><span style="display:flex;flex-direction:column"><bdi class="t small" style="align-self:flex-start">17:00 – 18:30</bdi><b>نزهة في الساحة الرئيسية</b><span class="small">قرب المبيت · ساعة ونصف · خفيف بعد السفر</span></span></button>
+<div class="leg"><div class="ln"></div><div class="tx"><span>مشيًا · 8 د</span><span class="small">مدة تقديرية</span></div></div>
+<button class="visit" data-go="s-activity"><span class="thumb" aria-hidden="true"></span><span style="display:flex;flex-direction:column"><bdi class="t small" style="align-self:flex-start">19:00 – 20:00</bdi><b>عشاء حلال قريب</b><span class="small">3 خيارات على المسار · السعر غير معروف</span></span></button>
+</div>
+<div class="day" data-d="3" style="display:none;flex-direction:column;gap:6px">
+<div class="card"><b>يبدأ وينتهي في: <span id="d3lodge">نُزل اصطناعي — الوسط</span></b></div>
+<div class="leg"><div class="ln"></div><div class="tx"><span>قطار · 35 د · نحو 135 ر.س للعائلة</span><span class="small">تقديري</span></div></div>
+<button class="visit" data-go="s-activity"><span class="thumb" aria-hidden="true"></span><span style="display:flex;flex-direction:column"><bdi class="t small" style="align-self:flex-start">09:30 – 12:45</bdi><b>مدينة تاريخية قريبة</b><span class="small">جولة سهلة للأطفال</span></span></button>
+<div class="leg"><div class="ln"></div><div class="tx"><span>قطار · 35 د</span><span class="small">العودة قبل موعدك بهامش 25 د</span></div></div>
+<div class="visit fixed" data-case="c" style="--d:flex"><span class="thumb" aria-hidden="true"></span><span style="display:flex;flex-direction:column"><bdi class="t small" style="align-self:flex-start">14:00 – 15:00</bdi><b>موعدك الثابت</b><span class="small">محمي: لا نحرّكه ولا نحذفه</span></span></div>
+<button class="visit" data-not="c" data-go="s-activity"><span class="thumb" aria-hidden="true"></span><span style="display:flex;flex-direction:column"><bdi class="t small" style="align-self:flex-start">14:00 – 16:00</bdi><b>سوق مسقوف</b><span class="small">ساعتان · وجبة خفيفة</span></span></button>
+<div class="leg"><div class="ln"></div><div class="tx"><span>مشيًا · 12 د</span><span class="small">مدة تقديرية</span></div></div>
+<div class="card"><b>استراحة في المبيت</b><span class="small"><bdi class="t">16:30 – 18:00</bdi></span></div>
+</div>
+<div class="day" data-d="other" style="display:none;flex-direction:column;gap:6px">
+<div class="card"><span class="small">الأيام الأخرى في هذا التصور تتبع النمط نفسه. اليوم 1 (الوصول) واليوم 3 (الموعد الثابت) مفصّلان للاختبار.</span></div>
+</div>
+</div>
+<button class="assist" data-go="s-edit">غيّر هذا اليوم</button>
+</section>
+
+<!-- 09 تفاصيل النشاط -->
+<section class="screen" id="s-activity" data-tab="trips">
+<span class="stationtag">09 — تفاصيل النشاط: المصدر والتحقق والملاءمة والحجز</span>
+<div class="pad">
+<button class="back" data-go="s-day">→ اليوم</button>
+<div class="thumb" style="width:100%;height:150px" aria-hidden="true"></div>
+<h1>متحف فني</h1>
+<p class="muted">وسط مدريد · اليوم 2 · <bdi class="t">10:00 – 12:30</bdi></p>
+<div class="card"><div class="cmp">
+<span>ساعات العمل</span><b><bdi class="t">10:00 – 20:00</bdi></b><span class="pill p-ok">من المصدر</span>
+<span>السعر</span><b>مجاني للأطفال، نحو 60 ر.س للبالغ</b><span class="pill p-est">تقديري</span>
+<span>المدة المقترحة</span><b>ساعتان ونصف</b><span class="pill p-est">تقديرية</span>
+<span>الحجز</span><b>لا يحتاج حجزًا مسبقًا</b><span class="pill p-ok">من المصدر</span>
+<span>الملاءمة</span><b>مناسب لطفل في السابعة</b><span></span></div>
+<span class="small">المصدر: الموقع الرسمي (اصطناعي) · تحقق قبل يومين</span></div>
+<div class="row"><button class="btn2">افتح في الخرائط</button><button class="btn2" data-go="s-edit">استبدل أو احذف من الخطة</button></div>
+</div>
+</section>
+
+<!-- 10 معاينة التعديل -->
+<section class="screen" id="s-edit" data-tab="trips">
+<span class="stationtag">10 — معاينة التعديلات: لغة طبيعية أو إجراء، قبل وبعد، اعتماد أو رفض</span>
+<div class="pad">
+<button class="back" data-go="s-overview">→ الرحلة</button>
+<h1>ماذا تريد أن تغيّر؟</h1>
+<label class="f">اكتب طلبك<textarea>خفّف المشي يوم 21، ابني يتعب</textarea></label>
+<div class="chips"><button class="chip">أضف نشاطًا للأطفال</button><button class="chip">غيّر الفندق</button><button class="chip">أضف ليلة</button></div>
+<div class="card"><h3>المعاينة · اليوم 2 فقط</h3>
+<div class="cmp"><span></span><b>قبل</b><b>بعد</b>
+<span>المشي</span><span>نحو 4.2 كم</span><span>نحو 1.8 كم</span>
+<span>الحديقة العامة</span><span>مشيًا 25 د</span><span>حافلة 10 د · نحو 18 ر.س</span>
+<span>نهاية اليوم</span><span><bdi class="t">18:00</bdi></span><span><bdi class="t">17:30</bdi></span></div>
+<p class="small">لا يتغير: باقي الأيام، والمبيت، وأي حجز. حذف نشاط من الخطة ليس إلغاء حجز لدى المورد.</p></div>
+<div class="row"><button class="btn" data-go="s-day" style="flex:1">اعتمد</button><button class="btn2" data-go="s-day" style="flex:1">ارفض</button></div>
+</div>
+</section>
+
+<!-- 11 الميزانية -->
+<section class="screen" id="s-budget" data-tab="trips">
+<span class="stationtag">11 — الميزانية: المؤكد والتقديري والمجهول، بلا ازدواج ولا اعتبار المجهول صفرًا</span>
+<div class="pad">
+<button class="back" data-go="s-overview">→ الرحلة</button>
+<h1>الميزانية</h1>
+<div class="card"><div class="cmp"><span></span><b>للعائلة</b><b>الحالة</b>
+<span>الذهاب والعودة</span><span data-not="g">نحو 18,000</span><span data-case="g" style="--d:inline">غير معروف</span><span class="pill p-est">تقديري</span>
+<span>بين المدينتين</span><span>نحو 570</span><span class="pill p-est">تقديري</span>
+<span>المبيت (5 ليالٍ)</span><span data-not="b" id="budLodge">نحو 2,420</span><span data-case="b" style="--d:inline">1,700 + نحو 860</span><span class="pill p-est">تقديري</span>
+<span>التنقل المحلي</span><span id="budLocal">نحو 450</span><span class="pill p-est">تقديري</span>
+<span>تذاكر الأنشطة المعروفة</span><span>نحو 600</span><span class="pill p-est">تقديري</span>
+<span>تذكرة القصر والحدائق</span><span>—</span><span class="pill p-unk">غير معروف</span>
+<span>الوجبات</span><span>—</span><span class="pill p-unk">غير مشمول</span></div></div>
+<div class="sum"><span>المجموع الجزئي المقدّر</span><b data-not="g" class="tot">نحو 22,040 ر.س</b><b data-case="g" style="--d:inline">نحو 4,040 ر.س + الطيران</b></div>
+<p class="small">نحو 7,350 ر.س للفرد. المجموع لا يشمل ما سعره غير معروف أو غير مشمول. تكاليف الطيران وبين المدن لا تتكرر في مجاميع الأيام.</p>
+</div>
+</section>
+
+<!-- 12 الاستعداد -->
+<section class="screen" id="s-ready" data-tab="trips">
+<span class="stationtag">12 — الاستعداد للسفر: الحالات والنواقص والمستندات، والحفظ منفصل عن الحجز</span>
+<div class="pad">
+<button class="back" data-go="s-overview">→ الرحلة</button>
+<h1>الجاهزية</h1>
+<div class="card">
+<div class="row between"><span>البرنامج</span><span class="pill p-ok" id="readyPlan">محفوظ</span></div>
+<div class="row between"><span>الذهاب والعودة</span><span class="pill p-dec">يحتاج قرارك</span></div>
+<div class="row between"><span>مبيت مدريد</span><span class="pill p-sel" data-not="b">مقترح</span><span class="pill p-ok" data-case="b" style="--d:inline">مؤكد من حجزك</span></div>
+<div class="row between"><span>مبيت غرناطة</span><span class="pill p-sel">مقترح</span></div>
+<div class="row between"><span>قطار مدريد – غرناطة</span><span class="pill p-est" data-not="e">مختار ولم يُحجز</span><span class="pill p-dec" data-case="e" style="--d:inline">يحتاج تحققًا</span></div>
+<div class="row between"><span>تذكرة القصر والحدائق</span><span class="pill p-dec">تحتاج حجزًا مسبقًا</span></div>
+<div class="row between"><span>الدفع والحجز عبر رحلة</span><span class="pill p-unk">غير مفعّل بعد</span></div>
+</div>
+<div class="card"><h3>قبل السفر</h3><span class="small">• جوازات المسافرين الثلاثة · • متطلبات الدخول: تحقق من المصدر الرسمي · • ملابس للبرد المعتدل (تقدير الطقس) · • إشعار قبل 48 ساعة بأي تغيير في القطار</span></div>
+<div class="card" style="opacity:.75"><h3>مساعد الحجوزات</h3><span class="small">مستقبلًا وبتفويضك: نقارن العروض ونجهّز البيانات، ولا نحجز أو ندفع دون موافقتك على كل عملية. <span class="sim">(غير مفعّل)</span></span></div>
+</div>
+</section>
+
+<!-- بعد الحفظ -->
+<section class="screen" id="s-saved" data-tab="trips">
+<span class="stationtag">05ب — بعد الحفظ: خطة مشروطة، والحجز خطوة مستقلة</span>
+<div class="pad">
+<h1>حُفظت خطتك</h1>
+<p class="muted">«إسبانيا، على مهل» في «رحلاتي». لم يُحجز شيء ولم يُدفع شيء. نذكّرك بما يحتاج قرارك قبل السفر.</p>
+<button class="btn2" data-go="s-ready">ما يحتاج قراري</button>
+<button class="btn2" data-go="s-now">جرّب «الآن» أثناء الرحلة <span class="sim">(محاكاة: 21 ديسمبر <bdi class="t">11:20</bdi>)</span></button>
+<button class="btn2" data-go="s-trips">رحلاتي</button>
+</div>
+</section>
+
+<!-- 13 الآن -->
+<section class="screen" id="s-now" data-tab="now">
+<span class="stationtag">13 — الآن: الحالي والتالي والتنقل والمستجدات، والبديل بمعاينة</span>
+<div class="banner">محاكاة: الاثنين 21 ديسمبر، <bdi class="t">11:20</bdi> بتوقيت مدريد</div>
+<div class="pad">
+<div class="card"><span class="small">الآن</span><h2>متحف فني</h2><span class="muted">حتى <bdi class="t">12:30</bdi></span></div>
+<div class="card"><span class="small">التالي</span><h3>غداء حلال قريب · <bdi class="t">13:00</bdi></h3><span class="muted">انطلق <bdi class="t">12:35</bdi> · مشيًا 10 د · هامش 15 د</span></div>
+<div class="warn" data-case="i" style="--d:flex;flex-direction:column;gap:6px"><b>مطر متوقع من <bdi class="t">15:00</bdi></b><span>الحديقة العامة مكشوفة. نقترح مركز ألعاب داخلي قريب، بالوقت نفسه وتكلفة نحو 120 ر.س للعائلة. لا يتأثر عشاؤك ولا أي حجز.</span><div class="row"><button class="btn2" data-go="s-edit">عاين البديل</button><button class="btn2">أبقِ الحديقة</button></div></div>
+<div class="chips"><button class="chip">انطلق</button><button class="chip">تأخرت</button><button class="chip">استراحة</button><button class="chip">مطعم قريب</button><button class="chip">ساعدني</button></div>
+<p class="small">موقعك يُستخدم بإذنك فقط لحساب الانطلاق. الخرائط اختيارية.</p>
+<button class="btn2" data-go="s-return">رحلة العودة</button>
+</div>
+<nav class="nav" aria-label="التنقل الرئيسي"><a href="#s-trips">رحلاتي</a><a href="#s-now" aria-current="page">الآن</a><a href="#s-discover">استكشف</a><a href="#s-account">حسابي</a></nav>
+</section>
+
+<!-- 14 العودة -->
+<section class="screen" id="s-return" data-tab="trips">
+<span class="stationtag">14 — العودة: من آخر مبيت حتى البيت، وعبور اليوم والمنطقة الزمنية</span>
+<div class="pad">
+<button class="back" data-go="s-overview">→ الرحلة</button>
+<h1>العودة <span data-not="h">· 25 ديسمبر</span><span data-case="h" style="--d:inline">· 26 ديسمبر</span></h1>
+<div data-not="h" style="display:flex;flex-direction:column;gap:6px">
+<div class="leg"><div class="ln"></div><div class="tx"><span>مغادرة المبيت <bdi class="t">07:45</bdi> بتوقيت غرناطة · سيارة أجرة 25 د · نحو 120 ر.س</span></div></div>
+<div class="leg"><div class="ln"></div><div class="tx"><span>طيران <bdi class="t">10:40</bdi> عبر مدريد (توقف نحو ساعتين)</span><span class="small">يصل الرياض <bdi class="t">21:50</bdi> بتوقيت الرياض (فرق ساعتين)</span></div></div>
+<div class="leg"><div class="ln"></div><div class="tx"><span>البيت نحو <bdi class="t">22:45</bdi></span></div></div>
+</div>
+<div data-case="h" style="--d:flex;flex-direction:column;gap:6px">
+<div class="leg"><div class="ln"></div><div class="tx"><span>حافلة غرناطة ← مالقة 1 س 30 د · نحو 90 ر.س</span></div></div>
+<div class="leg"><div class="ln"></div><div class="tx"><span>طيران من مالقة <bdi class="t">15:20</bdi> عبر محطة ربط</span><span class="small">يصل <bdi class="t">01:30</bdi> بتوقيت الرياض فجر 27 ديسمبر: يوم تقويمي إضافي</span></div></div>
+<div class="info">ليلة إضافية في غرناطة (25 ديسمبر) مقترحة ضمن المعاينة، ولم تُعتمد بعد.</div>
+</div>
+<div class="row"><button class="btn2">بدائل العودة</button><button class="btn2">لديّ حجز عودة</button></div>
+</div>
+</section>
+
+<!-- 15 ما بعد الرحلة -->
+<section class="screen" id="s-after" data-tab="trips">
+<span class="stationtag">15 — ما بعد الرحلة: ما نُفذ فعلًا بإذنك، والتفضيلات، وإعادة الاستخدام</span>
+<div class="pad">
+<button class="back" data-go="s-trips">→ رحلاتي</button>
+<h1>تركيا · كيف كانت؟</h1>
+<p class="muted">لا نفترض أنك زرت مكانًا لأن وقته مضى. أخبرنا بما حدث فعلًا.</p>
+<div class="card">
+<div class="row between"><span>آيا صوفيا (اصطناعي)</span><div class="chips"><button class="chip" aria-pressed="true">زرته</button><button class="chip">لم أزره</button></div></div>
+<div class="row between"><span>رحلة البوسفور (اصطناعي)</span><div class="chips"><button class="chip">زرته</button><button class="chip" aria-pressed="true">لم أزره</button></div></div>
+</div>
+<label class="f">ملاحظة لنفسك<input placeholder="مثال: ابني أحب القوارب"></label>
+<div class="card"><h3>ما تعلّمناه (بموافقتك)</h3><span class="small">• تفضّل بداية اليوم بعد <bdi class="t">09:30</bdi> · • قوارب وحدائق لطفلك</span><div class="row"><button class="btn2">احفظ في تفضيلاتي</button><button class="btn2">لا تحفظ</button></div></div>
+<div class="row"><button class="btn2">أعد استخدام يومين في رحلة جديدة</button><button class="btn2">شارك بإذنك</button></div>
+</div>
+</section>
+
+<!-- حسابي -->
+<section class="screen" id="s-account" data-tab="account">
+<span class="stationtag">حسابي: المعروف الذي نستعيده، والأذونات القابلة للسحب</span>
+<div class="pad">
+<h1>حسابي</h1>
+<div class="card"><div class="row between"><span>مدينتك المعتادة</span><b>الرياض</b></div><div class="row between"><span>المسافرون المعتادون</span><b>بالغان وطفل</b></div></div>
+<div class="card"><h3>الأذونات</h3><div class="row between"><span>قراءة الحجوزات من البريد</span><span class="pill p-ok">مفعّل · يمكن سحبه</span></div><div class="row between"><span>الموقع أثناء الرحلة</span><span class="pill p-unk">عند الحاجة فقط</span></div><div class="row between"><span>الحجز والدفع</span><span class="pill p-unk">غير مفعّل</span></div></div>
+</div>
+<nav class="nav" aria-label="التنقل الرئيسي"><a href="#s-trips">رحلاتي</a><a href="#s-now">الآن</a><a href="#s-discover">استكشف</a><a href="#s-account" aria-current="page">حسابي</a></nav>
+</section>
+
+</div>
+
+<div class="intro" style="margin-top:12px">
+<h3>ما أخذته من الآخرين (تصريح الجولة الثانية)</h3>
+<p>من GPT: «لم أحسم السكن» بمنطقة مرجعية، والحجز القائم بمعاينة، و«الجاهزية» بعد الحفظ، وشريط المسار، وأعمار الأطفال، وسعر المبيت لكامل الإقامة، و«بداية اليوم ونهايته»، والاستئناف. ومن مراجعته لتصوري: ربط الحقول بالحالة، ومعاينة الأثر قبل الاعتماد، وإجمالي جزئي صريح بالريال فقط، والأوقات المحلية ومن الباب إلى الباب، ونسخة دون JavaScript. من Codex: لوحة الحالات فوق الهاتف.</p>
+</div>
+</div>
+
+<script>
+'use strict';
+(function () {
+  var root = document.documentElement;
+  root.classList.remove('no-js'); root.classList.add('js');
+  var KEY = 'rihla-claude-v2';
+  var store = {};
+  try { store = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { store = {}; }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { /* معاينة بلا تخزين */ } }
+  var screens = Array.prototype.slice.call(document.querySelectorAll('.screen'));
+  function show(id) {
+    var target = document.getElementById(id) || document.getElementById('s-trips');
+    screens.forEach(function (s) { s.classList.toggle('on', s === target); });
+    store.screen = target.id; save();
+    document.getElementById('where').textContent = 'الشاشة: ' + target.id;
+    window.scrollTo(0, 0);
+  }
+  function setCases(list) {
+    document.body.setAttribute('data-scn', list.join(' '));
+    document.querySelectorAll('#cases .chip').forEach(function (b) { b.setAttribute('aria-pressed', String(list.indexOf(b.dataset.scn) >= 0)); });
+    store.cases = list; save();
+  }
+  // الحالات: «أ» وحدها أو مجموعة من غيرها
+  document.getElementById('cases').addEventListener('click', function (e) {
+    var b = e.target.closest('.chip'); if (!b) return;
+    var cur = (store.cases || ['a']).filter(function (x) { return x !== 'a'; });
+    var k = b.dataset.scn;
+    if (k === 'a') cur = [];
+    else if (cur.indexOf(k) >= 0) cur = cur.filter(function (x) { return x !== k; }); else cur.push(k);
+    setCases(cur.length ? cur : ['a']);
+    if (k === 'f') show('s-discover');
+  });
+  document.getElementById('reset').addEventListener('click', function () { try { localStorage.removeItem(KEY); } catch (e) {} store = {}; location.hash = ''; location.reload(); });
+  // الحقول مربوطة بالحالة ومحفوظة محليًا
+  document.querySelectorAll('[data-bind]').forEach(function (el) {
+    var k = el.dataset.bind;
+    if (store.fields && k in store.fields) { if (el.type === 'checkbox') el.checked = store.fields[k]; else el.value = store.fields[k]; }
+    el.addEventListener('input', function () { store.fields = store.fields || {}; store.fields[k] = el.type === 'checkbox' ? el.checked : el.value; save(); party(); });
+  });
+  function party() {
+    var a = Number((store.fields && store.fields.adults) || 2), c = Number((store.fields && store.fields.children) || 1);
+    var names = {1: 'بالغ', 2: 'بالغان'}, kids = {0: '', 1: 'وطفل', 2: 'وطفلان'};
+    var t = (names[a] || a + ' بالغين') + (c ? ' ' + (kids[c] || 'و' + c + ' أطفال') : '');
+    document.querySelectorAll('[data-out="party"]').forEach(function (n) { n.textContent = t; });
+  }
+  // الأزرار والتنقل
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-go],[data-day],[data-apply],.nav a,.chip:not([data-scn])'); if (!t) return;
+    if (t.matches('.chip:not([data-scn])') && !t.dataset.go) { if (t.hasAttribute('aria-pressed')) t.setAttribute('aria-pressed', String(t.getAttribute('aria-pressed') !== 'true')); return; }
+    if (t.matches('.nav a')) { e.preventDefault(); show(t.getAttribute('href').slice(1)); return; }
+    if (t.dataset.needs === 'consent') { var ok = store.fields && store.fields.consent; if (!ok) { alertConsent(t); return; } store.started = true; save(); }
+    if (t.dataset.apply === 'lodC') { store.lodging = 'c'; save(); applyLodging(); }
+    if (t.classList.contains('tab')) { pickDay(Number(t.dataset.day)); return; }
+    if (t.dataset.day && t.dataset.go) pickDay(Number(t.dataset.day));
+    if (t.dataset.go) show(t.dataset.go);
+  });
+  function alertConsent(btn) { var n = btn.nextElementSibling; n.textContent = 'وافق على الإرسال أولًا. لا يُرسل شيء قبل موافقتك.'; n.style.color = '#8A3B12'; }
+  var TITLES = {1: 'اليوم 1 · الأحد 20 ديسمبر · مدريد', 2: 'اليوم 2 · الاثنين 21 ديسمبر · مدريد', 3: 'اليوم 3 · الثلاثاء 22 ديسمبر · مدريد', 4: 'اليوم 4 · الأربعاء 23 ديسمبر · غرناطة', 5: 'اليوم 5 · الخميس 24 ديسمبر · غرناطة', 6: 'اليوم 6 · الجمعة 25 ديسمبر · العودة'};
+  function pickDay(d) {
+    document.querySelectorAll('.tab').forEach(function (b) { b.setAttribute('aria-selected', String(Number(b.dataset.day) === d)); });
+    document.getElementById('dayTitle').textContent = TITLES[d];
+    document.querySelectorAll('.day').forEach(function (x) { var k = x.dataset.d; x.style.display = (k === String(d) || (k === 'other' && d !== 1 && d !== 3)) ? 'flex' : 'none'; });
+  }
+  function applyLodging() {
+    if (store.lodging !== 'c') return;
+    document.getElementById('madName').textContent = 'شقة اصطناعية — الشمال';
+    document.getElementById('madLine').textContent = 'اخترتها · نحو 1,350 ر.س للإقامة · 20 دقيقة نقل عام إلى الوسط · تقديري';
+    document.getElementById('madState').textContent = 'اخترته';
+    document.getElementById('d3lodge').textContent = 'شقة اصطناعية — الشمال';
+    document.getElementById('budLodge').textContent = 'نحو 2,210';
+    document.getElementById('budLocal').textContent = 'نحو 630';
+    document.querySelectorAll('.tot').forEach(function (n) { n.textContent = 'نحو 22,010 ر.س'; });
+  }
+  // البدء: الحالات، الحقول، المبيت، والشاشة المحفوظة أو المطلوبة في الرابط
+  setCases(store.cases || ['a']); party(); applyLodging(); pickDay(1);
+  if (!store.started) document.getElementById('resumeCard').style.display = 'none';
+  window.addEventListener('hashchange', function () { var h = location.hash.slice(1); if (document.getElementById(h)) show(h); });
+  var start = location.hash.slice(1);
+  show(document.getElementById(start) ? start : (store.screen || 's-trips'));
+})();
+</script>
+</body>
+</html>
