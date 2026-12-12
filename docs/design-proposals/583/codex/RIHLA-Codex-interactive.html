@@ -1,0 +1,90 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>رِحلة | من المدينة إلى الرحلة كاملة</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f2eb;color:#20332e;font:16px/1.65 system-ui,sans-serif}main,header{max-width:650px;margin:auto;padding:18px}header{display:flex;justify-content:space-between;align-items:center}strong,h1,h2,p{margin:0 0 8px}h1{font-size:29px}h2{font-size:19px}small,summary{color:#456258}button,input,select{font:inherit}button{cursor:pointer;border:1px solid #bccbc2;background:white;color:#19483f;border-radius:12px;padding:9px 13px;min-height:44px}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #b27217;outline-offset:2px}.main{background:#17584c;color:white;border-color:#17584c}.card,details,aside{background:#fffdf9;border:1px solid #dedbd0;border-radius:16px;padding:14px;margin:12px 0}aside{background:#e4eee9}.warn{background:#fff0d5}.route,.actions{display:flex;gap:8px;flex-wrap:wrap}.route span{padding:3px 10px;border-radius:20px;background:#e4eee9}.grid{display:grid;grid-template-columns:1fr 1fr;gap:13px}label{display:block;margin:8px 0}input:not([type=checkbox]),select{width:100%;padding:8px;border:1px solid #a9b9b2;border-radius:9px;background:white;color:inherit}.leg{border-inline-start:2px solid #8eaa9e;margin-inline-start:18px;padding:6px 14px;color:#31584d}.time{direction:ltr;unicode-bidi:isolate;display:inline-block}.photo{height:58px;border-radius:10px;background:#e4eee9;color:#456258;padding:10px}progress{width:100%;accent-color:#17584c}
+</style>
+<header><strong>رِحلة</strong><small>معاينة ببيانات اصطناعية</small></header>
+<main><label for="scenario">سيناريو المعاينة</label><select id="scenario"><option value="a">أ · دون أي حجز</option><option value="b">ب · لدي حجز إقامة في مدريد</option><option value="c">ج · موعد ثابت في 22 ديسمبر، الساعة 14:00</option><option value="d">د · لا أستخدم السيارة</option><option value="e">هـ · موعد القطار يحتاج تحققًا</option></select><div id="screen"></div></main>
+<script>
+'use strict';
+const screen=document.querySelector('#screen'), picker=document.querySelector('#scenario');
+const key='rihla-codex-583';
+const initial=(scenario='a')=>({scenario,page:'start',origin:'الرياض',destination:'إسبانيا',start:'2026-12-20',end:'2026-12-25',adults:2,children:1,stay:scenario==='b'?'owned':'unselected',alternative:false,applied:false});
+let state=initial();
+try{const saved=localStorage.getItem(key);if(saved)state={...state,...JSON.parse(saved)}}catch{}
+picker.value=state.scenario;
+const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const money=value=>value.toLocaleString('ar-SA')+' ر.س';
+const date=value=>new Intl.DateTimeFormat('ar-SA',{calendar:'gregory',day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(value+'T00:00:00Z'));
+const btn=(page,label,primary=false)=>'<button type="button" data-page="'+page+'"'+(primary?' class="main"':'')+'>'+label+'</button>';
+const cityStay=()=>({owned:'حجزك القائم في مدريد',center:'نُزل اصطناعي — الوسط',park:'نُزل اصطناعي — قرب الحديقة',later:'مبيت مدريد مؤجّل',unselected:'مبيت مدريد قيد الاختيار'}[state.stay]);
+const travel=()=>state.alternative?4750:4320;
+const stayCost=()=>({center:1080,park:1350}[state.stay]??null);
+function persist(){try{localStorage.setItem(key,JSON.stringify(state))}catch{}}
+function render(){
+ const pages={start,waiting,overview,lodging,day,saved,edit};
+ screen.innerHTML=pages[state.page]();
+}
+function go(page){state.page=page;persist();render();screen.querySelector('h1')?.focus();}
+const title=name=>'<h1 tabindex="-1">'+name+'</h1>';
+function start(){return title('من أين تبدأ رحلتك؟')+`<form id="request" class="card">
+ <div class="grid"><label>مدينة الانطلاق<input name="origin" required value="${esc(state.origin)}"></label><label>الوجهة<input name="destination" required value="${esc(state.destination)}"></label>
+ <label>الذهاب<input name="start" type="date" required value="${esc(state.start)}"></label><label>العودة<input name="end" type="date" required value="${esc(state.end)}"></label>
+ <label>البالغون<input name="adults" type="number" min="1" required value="${esc(state.adults)}"></label><label>الأطفال<input name="children" type="number" min="0" required value="${esc(state.children)}"></label></div>
+ <details${state.scenario==='a'||state.scenario==='e'?'':' open'}><summary>تفاصيل إضافية</summary>
+ <label>مبيت تعرفه<input name="existing" value="${esc(state.existing??(state.scenario==='b'?'حجزك القائم في مدريد':''))}" placeholder="اسم أو مرجع اصطناعي"></label>
+ <label><input type="checkbox" name="fixed" ${(state.fixed??state.scenario==='c')?'checked':''}> موعد ثابت · 22 ديسمبر، 14:00</label>
+ <label><input type="checkbox" name="noCar" ${(state.noCar??state.scenario==='d')?'checked':''}> لا أستخدم السيارة</label></details>
+ <label><input type="checkbox" required name="consent"> أوافق على استخدام مدينة الانطلاق والوجهة والتواريخ وبيانات المسافرين والتفاصيل التي أدخلتها لإعداد المقترح.</label>
+ <button class="main">أعدّ برنامج رحلتي</button><p id="form-note" role="alert"></p></form>`;}
+function waiting(){return title('رحلتك قيد الإعداد')+`<div class="card"><p>${esc(state.origin)} إلى ${esc(state.destination)} · ${date(state.start)}–${date(state.end)}</p><progress aria-label="الإعداد"></progress><p>يمكنك العودة إلى هذه المرحلة دون إعادة إدخال الطلب.</p></div><div class="actions">${btn('overview','اعرض النتيجة التجريبية',true)}${btn('start','راجع الطلب')}</div>`;}
+function transfer(label,detail,price){return '<div class="leg"><strong>'+label+'</strong><p>'+detail+' · '+money(price)+' تقديري</p></div>';}
+function overview(){return title('نظرة على رحلتك')+`<div class="route"><span>${esc(state.origin)}</span><span>مدريد · ٣ ليالٍ</span><span>غرناطة · ليلتان</span><span>${esc(state.origin)}</span></div>
+ <div class="card"><h2>التنقل</h2>${transfer('الذهاب إلى مدريد','طيران · نحو ٧ ساعات',2100)}
+ ${transfer('مدريد إلى غرناطة',state.alternative?'حافلة · نحو ٥ ساعات':'قطار · نحو ٣ ساعات',state.alternative?650:220)}
+ ${state.scenario==='e'&&!state.alternative?'<aside class="warn">موعد القطار يحتاج تحققًا. مدة الرحلة تقديرية.</aside>':''}
+ <button data-action="alternate">${state.alternative?'قارن بالقطار':'جرّب بديل الحافلة'}</button>
+ ${transfer('العودة من غرناطة','طيران عبر محطة تبديل · نحو ٩ ساعات',2000)}
+ ${state.noCar?'<small>راعينا تفضيلك: بلا سيارة.</small>':''}</div>
+ <div class="card"><h2>المبيت</h2><p>مدريد · ${state.stay==='owned'&&state.existing?esc(state.existing):cityStay()}</p><p>غرناطة · نُزل اصطناعي — الحي القديم · ${money(840)} تقديري</p>${btn('lodging','راجع مبيت مدريد')}</div>
+ <aside>التنقل ${money(travel())} تقديري · المبيت المقترح ${money(840+(stayCost()??0))} تقديري${stayCost()===null?' (دون تكلفة مبيت مدريد)':''}.</aside>
+ <div class="actions">${btn('day','افتح يوم ٢٢ ديسمبر',true)}${btn('saved','احفظ الخطة')}</div>`;}
+function lodging(){return title('المبيت في مدريد')+`<p>٢٠–٢٣ ديسمبر · ٣ ليالٍ</p>
+ <div class="card"><h2>نُزل اصطناعي — الوسط</h2><p>قرب وسط مدريد · ${money(1080)} تقديري لكامل الإقامة</p><button data-stay="center">اختر الوسط</button></div>
+ <div class="card"><h2>نُزل اصطناعي — قرب الحديقة</h2><p>حي أهدأ · ${money(1350)} تقديري لكامل الإقامة</p><button data-stay="park">اختر قرب الحديقة</button></div>
+ <form id="owned" class="card"><label>اسم إقامتك المحجوزة<input name="existing" required value="${esc(state.existing??'')}"></label><button>اعتمد حجزي القائم في الخطة</button></form>
+ <div class="actions"><button data-stay="later">أقرر لاحقًا</button>${btn('overview','رجوع')}</div>`;}
+function activity(time,name,note){return '<article class="card"><small class="time">'+time+'</small><h2>'+name+'</h2><div class="photo" aria-label="موضع صورة">مدريد</div><p>'+note+'</p></article>';}
+function day(){return title('الثلاثاء، ٢٢ ديسمبر')+`<p>مدريد · البداية والعودة إلى ${cityStay()}</p>
+ ${activity('10:00–11:30','جولة ثقافية في وسط مدريد','زيارة اصطناعية · لا تكلفة مدرجة')}
+ ${transfer('إلى المحطة التالية','مشي · ١٥ دقيقة تقديرية',0)}
+ ${state.fixed?activity('14:00','موعدك الثابت','محمي في اقتراح التعديل') : activity('14:00–15:00','استراحة في وسط مدريد','وقت مرن')}
+ ${transfer('إلى الحديقة','نقل عام · ٢٠ دقيقة تقديرية',12)}
+ ${state.applied?activity('16:30–17:15','جولة قصيرة قرب المبيت','تعديل اعتمدته في المعاينة'):activity('16:00–17:30','تمشية في الحديقة','توقيت مقترح')}
+ <div class="actions">${btn('edit','اقترح تعديل المساء')}${btn('overview','الرحلة كاملة')}${btn('saved','احفظ الخطة',true)}</div>`;}
+function edit(){return title('راجع التعديل المقترح')+`<div class="card"><p>قبل: تمشية في الحديقة <bdi>16:00–17:30</bdi></p><p>بعد: جولة أقصر قرب المبيت <bdi>16:30–17:15</bdi></p>${state.fixed?'<p>موعدك عند 14:00 باقٍ في مكانه.</p>':''}</div><button class="main" data-action="apply">اعتمد التعديل</button> ${btn('day','احتفظ بالبرنامج')}`;}
+function saved(){return title('حُفظت خطة المعاينة')+`<aside>يمكنك فتح البرنامج مجددًا. لم يُنفَّذ حجز أو دفع.</aside>
+ <div class="card"><h2>قبل السفر</h2><p>البرنامج · محفوظ</p><p>المبيت · ${cityStay()}</p><p>التنقل · مقترحات تحتاج تأكيدًا عند الحجز</p>${state.scenario==='e'&&!state.alternative?'<p>موعد القطار · يحتاج تحققًا</p>':''}</div>
+ <div class="actions">${btn('overview','افتح الرحلة',true)}${btn('start','راجع الطلب')}</div>`;}
+picker.addEventListener('change',()=>{state=initial(picker.value);go('start')});
+screen.addEventListener('submit',event=>{
+ event.preventDefault();
+ const form=new FormData(event.target);
+ if(event.target.id==='owned'){state.existing=form.get('existing');state.stay='owned';go('overview');return}
+ if(form.get('origin').trim()!=='الرياض'||form.get('destination').trim()!=='إسبانيا'||form.get('start')!=='2026-12-20'||form.get('end')!=='2026-12-25'||form.get('adults')!=='2'||form.get('children')!=='1'){
+  screen.querySelector('#form-note').textContent='هذه المعاينة تعرض حالة الرياض وإسبانيا من ٢٠ إلى ٢٥ ديسمبر، لبالغين وطفل.';return;
+ }
+ for(const field of ['origin','destination','start','end','adults','children','existing'])state[field]=form.get(field);
+ state.fixed=form.has('fixed');state.noCar=form.has('noCar');
+ if(state.existing.trim()){state.stay='owned'}else if(state.stay==='owned'){state.stay='unselected'}
+ go('waiting');
+});
+screen.addEventListener('click',event=>{
+ const control=event.target.closest('button');if(!control)return;
+ const {page,stay,action}=control.dataset;
+ if(stay){state.stay=stay;go('overview')}
+ if(action==='alternate'){state.alternative=!state.alternative;go('overview')}
+ if(action==='apply'){state.applied=true;go('day')}
+ if(page)go(page);
+});
+render();
+</script></html>
