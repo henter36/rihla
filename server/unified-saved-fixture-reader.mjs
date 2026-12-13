@@ -6,8 +6,14 @@ import {isDeepStrictEqual} from 'node:util';
 import {inspectUnifiedTiming,inspectUnifiedFlexibleOutcome} from './unified-trip-diagnostics.mjs';
 
 const fail=()=>Object.assign(new Error('UNIFIED_SAVED_RECORD_INVALID'),{code:'UNIFIED_SAVED_RECORD_INVALID'});
-const source=readFileSync(new URL('../contracts/openapi.yaml',import.meta.url),'utf8');
-const schemas=new Map([...source.matchAll(/^ {4}(\w+): (\{.*\})$/gm)].map(m=>[m[1],JSON.parse(m[2])]));
+let schemas;
+function getSchema(name){
+ if(!schemas){
+  const source=readFileSync(new URL('../contracts/openapi.yaml',import.meta.url),'utf8');
+  schemas=new Map([...source.matchAll(/^ {4}(\w+): (\{.*\})$/gm)].map(m=>[m[1],JSON.parse(m[2])]));
+ }
+ return schemas.get(name);
+}
 const keywords=new Set(['description','x-status','$ref','oneOf','anyOf','type','const','enum','format','pattern',
  'minimum','maximum','minLength','minItems','uniqueItems','properties','required','additionalProperties','items']);
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -65,7 +71,7 @@ function matches(value,schema){
  if(!object(schema)||Object.keys(schema).some(key=>!keywords.has(key))){throw fail()}
  if(schema.$ref){
   if(!schema.$ref.startsWith('#/components/schemas/')){throw fail()}
-  return matches(value,schemas.get(schema.$ref.split('/').at(-1)));
+  return matches(value,getSchema(schema.$ref.split('/').at(-1)));
  }
  if(schema.oneOf&&schema.oneOf.filter(part=>matches(value,part)).length!==1){return false}
  if(schema.anyOf&&!schema.anyOf.some(part=>matches(value,part))){return false}
@@ -75,12 +81,18 @@ function matches(value,schema){
  return true;
 }
 function validTrip(trip){
- if(!matches(trip,schemas.get('UnifiedTripSavedProposed'))||inspectUnifiedTiming(trip.timing).length){return false}
+ if(!matches(trip,getSchema('UnifiedTripSavedProposed'))||inspectUnifiedTiming(trip.timing).length){return false}
  if(trip.kind==='flexible'){
   return (trip.timing.startDate===null||trip.timing.endDate===null)&&!inspectUnifiedFlexibleOutcome(trip).length;
  }
  return trip.timing.startDate!==null&&trip.timing.endDate!==null&&trip.journey.startDate===trip.timing.startDate&&
   trip.journey.endDate===trip.timing.endDate;
+}
+// Share the same contract validation for native saved records, without
+// accepting the fixture envelope as a native record.
+export function readUnifiedSavedTripValue(trip){
+ if(!validTrip(trip)){throw fail()}
+ return structuredClone(trip);
 }
 // Row must already have been selected under trusted owner scope. A valid
 // shape is not proof of permission, booking protection or source accuracy.
