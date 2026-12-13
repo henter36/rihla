@@ -82,7 +82,7 @@ export function flexibleFixtureAttemptAccess(db,{ownerId,clock=Date.now,fetcher,
   const claim=jobs.claimGenerationJob(snapshot.requestId,normalized);
   if(!claim.created){return recover(snapshot,normalized)}
   const outcome=await runFlexiblePlanJourneyFixture({request:snapshot,draftId:snapshot.draftId??randomUUID(),
-   revision:1,readAuthorizedContext,fetcher,readObservations});
+   revision:1,readAuthorizedContext,fetcher,readObservations,expectedModelInput:modelInput});
   if(!isDeepStrictEqual(modelInput,approvedFlexibleFixtureContext(snapshot,readAuthorizedContext))){
    throw fail('FLEXIBLE_FIXTURE_CONTEXT_MISMATCH');
   }
