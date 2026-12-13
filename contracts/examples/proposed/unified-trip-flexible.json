@@ -1,0 +1,231 @@
+{
+  "note": "Synthetic, proposed schemas only; not runtime authorization or provider evidence",
+  "request": {
+    "requestId": "00000000-0000-4000-8000-000000000001",
+    "draftId": null,
+    "tripId": null,
+    "baseRevision": null,
+    "intent": "plan",
+    "context": {
+      "destination": {
+        "value": "إسبانيا",
+        "source": "typed"
+      },
+      "origin": {
+        "value": null,
+        "source": "unknown"
+      },
+      "returnCity": {
+        "value": null,
+        "source": "unknown"
+      },
+      "party": {
+        "value": null,
+        "source": "unknown"
+      },
+      "timingSource": "unknown",
+      "preferences": {
+        "pace": null,
+        "noCar": null,
+        "budget": null
+      },
+      "selectedPlaceRefs": [],
+      "protectedBookingRefs": [],
+      "fixedAppointmentRefs": [],
+      "messages": []
+    },
+    "timing": {
+      "startDate": null,
+      "endDate": null,
+      "window": null,
+      "durationDays": null,
+      "season": null
+    },
+    "authorizationRef": "synthetic-authorization-ref"
+  },
+  "oneDate": {
+    "requestId": "00000000-0000-4000-8000-000000000001",
+    "draftId": null,
+    "tripId": null,
+    "baseRevision": null,
+    "intent": "plan",
+    "context": {
+      "destination": {
+        "value": "إسبانيا",
+        "source": "typed"
+      },
+      "origin": {
+        "value": null,
+        "source": "unknown"
+      },
+      "returnCity": {
+        "value": null,
+        "source": "unknown"
+      },
+      "party": {
+        "value": null,
+        "source": "unknown"
+      },
+      "timingSource": "unknown",
+      "preferences": {
+        "pace": null,
+        "noCar": null,
+        "budget": null
+      },
+      "selectedPlaceRefs": [],
+      "protectedBookingRefs": [],
+      "fixedAppointmentRefs": [],
+      "messages": []
+    },
+    "timing": {
+      "startDate": "2026-12-20",
+      "endDate": null,
+      "window": null,
+      "durationDays": null,
+      "season": null
+    },
+    "authorizationRef": "synthetic-authorization-ref"
+  },
+  "holidayWindow": {
+    "requestId": "00000000-0000-4000-8000-000000000001",
+    "draftId": null,
+    "tripId": null,
+    "baseRevision": null,
+    "intent": "plan",
+    "context": {
+      "destination": {
+        "value": "إسبانيا",
+        "source": "typed"
+      },
+      "origin": {
+        "value": null,
+        "source": "unknown"
+      },
+      "returnCity": {
+        "value": null,
+        "source": "unknown"
+      },
+      "party": {
+        "value": null,
+        "source": "unknown"
+      },
+      "timingSource": "unknown",
+      "preferences": {
+        "pace": null,
+        "noCar": null,
+        "budget": null
+      },
+      "selectedPlaceRefs": [],
+      "protectedBookingRefs": [],
+      "fixedAppointmentRefs": [],
+      "messages": []
+    },
+    "timing": {
+      "startDate": null,
+      "endDate": null,
+      "window": {
+        "startDate": "2027-01-10",
+        "endDate": "2027-01-18",
+        "label": "إجازة اصطناعية",
+        "source": "holiday"
+      },
+      "durationDays": null,
+      "season": null
+    },
+    "authorizationRef": "synthetic-authorization-ref"
+  },
+  "flexible": {
+    "kind": "flexible",
+    "requestId": "00000000-0000-4000-8000-000000000001",
+    "draftId": "00000000-0000-4000-8000-000000000002",
+    "tripId": null,
+    "revision": 1,
+    "readiness": "conditional",
+    "sources": [],
+    "uncertainties": [
+      "المدة والليالي اقتراح اصطناعي؛ الانطلاق والرفقة والتاريخ غير معروفة"
+    ],
+    "bookingExecuted": false,
+    "plan": {
+      "suggestedDurationDays": 6,
+      "stops": [
+        {
+          "id": "m",
+          "city": "مدريد",
+          "suggestedNights": 3,
+          "reason": "مثال اصطناعي"
+        },
+        {
+          "id": "g",
+          "city": "غرناطة",
+          "suggestedNights": 2,
+          "reason": "مثال اصطناعي"
+        }
+      ],
+      "experiences": [],
+      "suggestedPeriod": null,
+      "estimatedCost": null,
+      "unknownCosts": [
+        "الوصول",
+        "المبيت",
+        "التنقل",
+        "الأنشطة"
+      ],
+      "constraints": []
+    }
+  },
+  "conversion": {
+    "requestId": "00000000-0000-4000-8000-000000000004",
+    "draftId": "00000000-0000-4000-8000-000000000002",
+    "tripId": "00000000-0000-4000-8000-000000000003",
+    "baseRevision": 1,
+    "startDate": "2026-12-20",
+    "endDate": "2026-12-25",
+    "authorizationRef": "synthetic-renewed-authorization-ref"
+  },
+  "discovery": {
+    "kind": "discovery",
+    "requestId": "00000000-0000-4000-8000-000000000001",
+    "draftId": "00000000-0000-4000-8000-000000000002",
+    "tripId": null,
+    "revision": 1,
+    "readiness": "not_ready",
+    "sources": [],
+    "uncertainties": [
+      "المدة والليالي اقتراح اصطناعي؛ الانطلاق والرفقة والتاريخ غير معروفة"
+    ],
+    "bookingExecuted": false,
+    "options": [
+      {
+        "destination": "إسبانيا",
+        "reason": "مثال مقارنة اصطناعي",
+        "sourceIds": []
+      }
+    ]
+  },
+  "datedHandoff": {
+    "kind": "dated_handoff",
+    "requestId": "00000000-0000-4000-8000-000000000004",
+    "draftId": "00000000-0000-4000-8000-000000000002",
+    "tripId": "00000000-0000-4000-8000-000000000003",
+    "revision": 2,
+    "readiness": "not_ready",
+    "sources": [],
+    "uncertainties": [
+      "البرنامج لم يُعد بعد"
+    ],
+    "bookingExecuted": false,
+    "input": {
+      "requestId": "00000000-0000-4000-8000-000000000004",
+      "origin": "الرياض",
+      "destination": "إسبانيا",
+      "startDate": "2026-12-20",
+      "endDate": "2026-12-25",
+      "travelers": {
+        "adults": 2,
+        "children": 1
+      },
+      "consent": true
+    }
+  }
+}
