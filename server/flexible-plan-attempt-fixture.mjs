@@ -49,8 +49,11 @@ export function flexibleFixtureAttemptAccess(db,{ownerId,clock=Date.now,fetcher,
    return {status:'unavailable',requestId:request.requestId};
   }
   const body=JSON.parse(stored.body),outcome=body.outcome;
-  if(body.kind!=='unified_flexible_fixture'||body.version!==1||outcome?.requestId!==request.requestId||
-   outcome.revision!==row.result_revision||outcome.kind!==(row.status==='blocked'?'clarification':'flexible')){
+  if(body.kind!=='unified_flexible_fixture'||body.version!==1||outcome==null||
+   !isDeepStrictEqual(body.request,{...request,authorizationRef:null})||outcome.requestId!==request.requestId||
+   !uuid(outcome.draftId)||(request.draftId!==null&&outcome.draftId!==request.draftId)||
+   outcome.revision!==row.result_revision||outcome.kind!==(row.status==='blocked'?'clarification':'flexible')||
+   (row.status==='draft_ready'&&!uuid(row.result_trip_id))){
    throw fail('GENERATION_LEDGER_CONFLICT');
   }
   return {status:row.status==='blocked'?'clarification':'draft_ready',tripId:row.result_trip_id,outcome};
