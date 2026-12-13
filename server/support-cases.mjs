@@ -1,3 +1,4 @@
+import {isNativeUnifiedTrip} from './unified-trip-record.mjs';
 import {isNativeReferenceTrip} from './owned-trip-record-reader.mjs';
 // #19: durable support case registry on the owner-scoped SQLite database.
 // Principal and staff directory MUST come from trusted server authentication.
@@ -196,6 +197,7 @@ export function openSupportCases(path,{clock=Date.now,lookupStaff,route}={}){
     const record=db.prepare('SELECT body FROM owned_trips WHERE id=? AND owner_id=?').get(tripId,principal.id);
     if(!record)throw fail('SUPPORT_TRIP_NOT_FOUND');
     if(isNativeReferenceTrip(JSON.parse(record.body)))throw fail('REFERENCE_TRIP_REQUIRES_NATIVE_READER');
+    if(isNativeUnifiedTrip(JSON.parse(record.body)))throw fail('UNIFIED_TRIP_REQUIRES_NATIVE_READER');
     if(db.prepare("SELECT 1 FROM support_cases WHERE owner_id=? AND trip_id=? AND status IN ('pending','active') AND expires_at>?").get(principal.id,tripId,n))throw fail('SUPPORT_CASE_ALREADY_OPEN');
     const caseId=randomUUID();
     db.prepare("INSERT INTO support_cases VALUES(?,?,?,NULL,?,'normal','pending',?,?,?)").run(caseId,tripId,principal.id,category,n,expires,allowProposal?1:0);
