@@ -1,0 +1,181 @@
+// «ابدأ من أي شيء» (#583): the start of «رحلة جديدة», built on the owner-approved design
+// (docs/ux/prototypes/unified-trip-start.html v1.1) and its request model (trip-request-model.cjs).
+// Only the destination is required; time is optional. A dated request continues in the existing
+// form while the contract still needs lodging, zone and mode; a flexible plan is approved (owner,
+// 13 Dec) and waits for its contract, so nothing is sent for it yet.
+import React,{useMemo,useState} from 'react';
+import {Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
+import {Banner,Button,Card,Txt} from '../components';
+import {DatePicker} from '../Pickers';
+import {Radio} from '../PlaceSearch';
+import {Stepper} from './PreferenceEditor';
+const tr=require('../trip-request-model.cjs');
+const nt=require('../new-trip-model.cjs');
+const pm=require('../picker-model.cjs');
+const {color:c,space,size}=require('../tokens.cjs');
+
+const WHEN=[{value:'flex',label:'لم أحدد بعد'},{value:'month',label:'شهر أو موسم'},{value:'dates',label:'تاريخ أو تاريخان'}];
+const MONTHS=['ديسمبر','يناير','فبراير','مارس','الربيع','الصيف'].map(m=>({value:m,label:m}));
+const LENGTHS=['نهاية أسبوع','أسبوع','أسبوعان'].map(m=>({value:m,label:m}));
+// The earliest departure the generation accepts is tomorrow (generation-form: a future start).
+const tomorrow=()=>pm.localToday(new Date(Date.now()+86400000));
+const SOON='احكِ لنا بكلماتك، ومن مقطع أو صورة، ولا أعرف أين، وأماكن حفظتها، وإجازتي القادمة.';
+
+const Part=({part})=><Txt weight="semibold" style={[s.part,part.missing&&s.partMissing]}>{part.text}</Txt>;
+
+function Understanding({req,account}){
+ const u=tr.understanding(req,account);
+ return <Card style={s.understand}>
+  <Txt style={s.caption}>فهمنا طلبك هكذا</Txt>
+  <Txt style={s.line} accessibilityLiveRegion="polite">
+   {'من '}<Part part={u.origin}/>{' إلى '}<Part part={u.destination}/>{'، '}<Part part={u.when}/>{'، '}<Part part={u.party}/>
+   {u.extras.length?`، ${u.extras.join('، ')}`:''}
+  </Txt>
+ </Card>;
+}
+
+const Source=({entry})=>entry?<Txt style={[s.src,entry.source==='assumed'&&s.srcAssumed]}>{tr.SOURCE_LABEL[entry.source]}</Txt>:null;
+
+function When({req,set}){
+ const w=tr.effective(req).when.value;
+ const t=tr.timing(req);
+ const put=patch=>set('when',{...w,...patch});
+ return <View style={s.gap}>
+  <Radio label="متى؟" options={WHEN} value={w.mode} onChange={mode=>set('when',{mode})}/>
+  {w.mode==='month'&&<>
+   <Radio label="الشهر أو الموسم" options={MONTHS} value={w.month} onChange={month=>put({month})}/>
+   <Radio label="المدة" options={LENGTHS} value={w.length} onChange={length=>put({length})}/>
+   <Txt style={s.caption}>بلا سنة يبقى الموعد مرنًا، ونقترح الأقرب.</Txt>
+  </>}
+  {w.mode==='dates'&&<>
+   <DatePicker label="الانطلاق من مدينتك" value={w.start??''} min={tomorrow()} onChange={start=>put({start})}/>
+   <DatePicker label="العودة إلى مدينتك" value={w.end??''} min={w.start||tomorrow()} onChange={end=>put({end})}/>
+   <Txt style={s.caption}>{t.kind==='dated'?'برنامج مؤرخ':'يكفي تاريخ واحد: تصور مرن مشروط به.'}</Txt>
+  </>}
+  {t.kind==='invalid'&&<Banner tone="danger" text={t.error}/>}
+ </View>;
+}
+
+function Party({req,account,set}){
+ const e=tr.effective(req,account);
+ const ages=e.ages?.value??[];
+ const setAge=(i,a)=>{const next=Array.from({length:e.children.value},(_,k)=>ages[k]??null);next[i]=a;set('ages',next)};
+ return <View style={s.gap}>
+  <View style={s.head}><Txt weight="semibold">المسافرون</Txt><Source entry={e.adults}/></View>
+  <Stepper label="البالغون" value={e.adults.value} min={1} max={tr.MAX_PARTY} onChange={v=>set('adults',v)}/>
+  <Stepper label="الأطفال" value={e.children.value} min={0} max={tr.MAX_PARTY} onChange={v=>set('children',v)}/>
+  {e.children.value>0&&<>
+   <Txt style={s.caption}>أعمار الأطفال تغيّر الأنشطة والإيقاع (اختياري).</Txt>
+   {Array.from({length:e.children.value},(_,i)=><Stepper key={i} label={`عمر الطفل ${i+1}`} value={ages[i]??null} min={0} max={17} format={a=>`${a} سنة`} onChange={a=>setAge(i,a)}/>)}
+  </>}
+ </View>;
+}
+
+function Request({req,account,setReq,onSubmit,onBack}){
+ const [error,setError]=useState(null);
+ const set=(k,v)=>{try{setReq(r=>tr.setField(r,k,v,'typed'));setError(null)}catch(x){setError(x.message)}};
+ const e=tr.effective(req,account);
+ const consent=tr.consentView(req,account);
+ const check=tr.check(req,account);
+ const [tried,setTried]=useState(false);
+ const send=()=>{setTried(true);if(check.ok)onSubmit()};
+ return <View style={s.gap16}>
+  <Pressable accessibilityRole="button" onPress={onBack} style={s.back}><Txt style={{color:c.primary}}>→ ابدأ من أي شيء</Txt></Pressable>
+  <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>رحلة جديدة</Txt>
+  <Understanding req={req} account={account}/>
+  <View style={s.gap}>
+   <View style={s.head}><Txt weight="semibold">إلى أين؟</Txt><Source entry={req.fields.destination}/></View>
+   <TextInput accessibilityLabel="إلى أين؟" placeholder="مدينة أو بلد أو أكثر من وجهة" value={req.fields.destination?.value??''} onChangeText={v=>set('destination',v)} style={s.input}/>
+  </View>
+  <Card style={s.gap}><Txt weight="semibold">متى؟ <Txt style={s.caption}>اختياري</Txt></Txt><When req={req} set={set}/></Card>
+  <Card style={s.gap}><Party req={req} account={account} set={set}/></Card>
+  <Card style={s.gap}>
+   <View style={s.head}><Txt weight="semibold">الانطلاق من</Txt><Source entry={e.origin}/></View>
+   <TextInput accessibilityLabel="الانطلاق من" placeholder="مدينتك (اختياري، يحسّن الذهاب والعودة)" value={e.origin?.value??''} onChangeText={v=>set('origin',v)} style={s.input}/>
+   {account&&<Pressable accessibilityRole="checkbox" accessibilityState={{checked:req.useAccount}} aria-checked={req.useAccount} onPress={()=>setReq(r=>tr.useAccount(r,!r.useAccount))} style={s.check}>
+    <Txt>{req.useAccount?'☑':'☐'} استخدم معلوماتي المحفوظة لهذه الرحلة فقط</Txt>
+   </Pressable>}
+  </Card>
+  {error&&<Banner tone="danger" text={error}/>}
+  <Pressable accessibilityRole="checkbox" accessibilityState={{checked:consent.valid}} aria-checked={consent.valid} onPress={()=>setReq(r=>consent.valid?{...r,consent:null}:tr.grantConsent(r,account))} style={[s.check,consent.valid&&s.checkOn]}>
+   <Txt>{consent.valid?'☑':'☐'} أوافق على إرسال {consent.text} لإعداد الرحلة.</Txt>
+  </Pressable>
+  {consent.changed&&<Txt style={s.caption}>تغيّر ما سيُرسل، فأعد الموافقة.</Txt>}
+  {tried&&check.errors.map(x=><Banner key={x.key} tone="danger" text={x.text}/>)}
+  {check.warnings.map(w=><Banner key={w} tone="info" text={w}/>)}
+  <Button title="أعدّ رحلتي" onPress={send}/>
+  <Txt style={s.caption}>{check.kind==='dated'?'نكمل البرنامج المؤرخ في الخطوة التالية. لا حجز ولا دفع.':'دون تاريخين نبدأ بخطة مرنة، ونحوّلها إلى برنامج مؤرخ متى حددت الموعد. لا حجز ولا دفع.'}</Txt>
+ </View>;
+}
+
+function Flexible({req,account,onDates,onBack}){
+ const u=tr.understanding(req,account);
+ return <View style={s.gap16}>
+  <Pressable accessibilityRole="button" onPress={onBack} style={s.back}><Txt style={{color:c.primary}}>→ الطلب</Txt></Pressable>
+  <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>{u.destination.text}</Txt>
+  <Txt style={s.muted}>{`${u.when.text} · ${u.party.text}`}</Txt>
+  <Card style={s.gap}>
+   <Txt weight="semibold">الخطة المرنة</Txt>
+   <Txt style={s.muted}>اعتُمدت: المدن والليالي والترتيب، وأنسب فترة، وأبرز التجارب، ونطاق تكلفة تقديري، دون أسعار مؤكدة أو توفر.</Txt>
+   <Banner tone="info" text="إعدادها يصل مع تحديث الخادم الجاري (#485)؛ لم يُرسل شيء. يمكنك الآن تحديد التاريخين للبدء ببرنامج مؤرخ."/>
+  </Card>
+  <Button title="حدّد التاريخين" onPress={onDates}/>
+ </View>;
+}
+
+function Hub({onRequest,arrivals,onStartFrom,onForward,onCancel}){
+ const first=arrivals?.[0];
+ return <View style={s.gap16}>
+  <Pressable accessibilityRole="button" onPress={onCancel} style={s.back}><Txt style={{color:c.primary}}>→ رحلاتي</Txt></Pressable>
+  <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>رحلتك القادمة تبدأ من أي شيء</Txt>
+  <Pressable accessibilityRole="button" onPress={onRequest} style={s.main}>
+   <Txt weight="bold" style={{color:c.onHeader,fontSize:size.lg}}>أعرف وجهتي</Txt>
+   <Txt style={{color:c.onHeader,fontSize:size.sm}}>الوجهة تكفي، والباقي نعرفه أو نقترحه</Txt>
+  </Pressable>
+  {first&&onStartFrom?<Card style={s.gap}>
+   <Txt weight="semibold">{first.title}</Txt>
+   {first.text?<Txt style={s.caption}>{first.text}</Txt>:null}
+   <Button variant="outline" title="أكمل حوله" onPress={()=>onStartFrom(first.id)}/>
+  </Card>:onForward&&<Button variant="outline" title="عندي حجز" accessibilityHint="يفتح إعداد استقبال الحجوزات من بريدك" onPress={onForward}/>}
+  <Card style={s.gap}><Txt weight="semibold">قريبًا</Txt><Txt style={s.caption}>{SOON}</Txt></Card>
+ </View>;
+}
+
+export default function TripStart({account=null,arrivals=[],onStartFrom,onForward,onDated,onCancel,now=Date.now()}){
+ const [req,setReq]=useState(()=>tr.newRequest({id:`start-${now}`,now}));
+ const [stage,setStage]=useState('hub');
+ const [error,setError]=useState(null);
+ const base=useMemo(()=>nt.initialForm(),[]);
+ const submit=()=>{
+  setError(null);
+  const h=tr.toNewTripForm(req,account,base,nt.MAX_DAYS);
+  if(h.ok){onDated(h.form);return}
+  if(h.reason==='flexible'){setStage('flexible');return}
+  setError(h.text);
+ };
+ const toDates=()=>{setReq(r=>tr.setField(r,'when',{mode:'dates',start:null,end:null},'typed'));setStage('request')};
+ return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+  {stage==='hub'&&<Hub onRequest={()=>setStage('request')} arrivals={arrivals} onStartFrom={onStartFrom} onForward={onForward} onCancel={onCancel}/>}
+  {stage==='request'&&<>
+   <Request req={req} account={account} setReq={setReq} onSubmit={submit} onBack={()=>setStage('hub')}/>
+   {error&&<Banner tone="danger" text={error}/>}
+  </>}
+  {stage==='flexible'&&<Flexible req={req} account={account} onDates={toDates} onBack={()=>setStage('request')}/>}
+ </ScrollView>;
+}
+
+const s=StyleSheet.create({
+ body:{padding:space.lg,gap:space.lg,paddingBottom:120},
+ gap:{gap:8},gap16:{gap:space.lg},head:{flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center',gap:8},
+ back:{alignSelf:'flex-end',paddingVertical:6,minHeight:44,justifyContent:'center'},
+ title:{fontSize:size.xl},muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs+1},
+ understand:{gap:4,backgroundColor:c.primarySoft,borderColor:c.primary},
+ line:{fontSize:size.lg,lineHeight:30},
+ part:{color:c.primary,textDecorationLine:'underline',fontSize:size.lg},partMissing:{color:c.warnFg},
+ src:{fontSize:size.xs,color:c.primary,backgroundColor:c.primarySoft,borderRadius:8,paddingHorizontal:8,paddingVertical:1,overflow:'hidden'},
+ srcAssumed:{color:c.warnFg,backgroundColor:c.warnBg},
+ input:{minHeight:44,borderWidth:1,borderColor:c.border,borderRadius:10,paddingHorizontal:12,textAlign:'right',backgroundColor:c.surface,fontSize:size.md},
+ check:{minHeight:44,padding:12,borderRadius:12,borderWidth:1,borderColor:c.border,backgroundColor:c.surface,justifyContent:'center'},
+ checkOn:{borderColor:c.primary,backgroundColor:c.primarySoft},
+ main:{minHeight:72,padding:space.lg,borderRadius:16,backgroundColor:c.primary,gap:4,justifyContent:'center'},
+});
