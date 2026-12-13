@@ -1,0 +1,806 @@
+<!doctype html>
+<html lang="ar" dir="rtl" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>رِحلة — التصور الموحد لبدء الرحلة v1.1 (معتمد أساسًا)</title>
+<!--
+  التصور الموحد لبدء الرحلة — اعتمده المالك أساسًا لشاشة البداية (13 ديسمبر 2026، #583).
+  سجل الإصدارات:
+  - v1.0 (eed46fb): ابدأ من أي شيء، سبعة مداخل، طلب واحد، تصور مرن أو برنامج مؤرخ.
+  - v1.1: معالجة ملاحظات GPT (P0 1–8، P1) في #583 (7665064653)، وإضافات Claude. التفاصيل في قسم «سجل الإصدار» أسفل الصفحة.
+  بيانات اصطناعية. لا نموذج حي ولا بريد ولا استخراج ولا حجز ولا دفع. ما يحاكي قدرة غير منفذة معلّم «محاكاة» أو «لاحقًا».
+-->
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{--bg:#F6F3EE;--card:#fff;--line:#E6E0D6;--ink:#1C2B29;--muted:#5C6B68;--pri:#0F5A52;--head:#0F3D39;--acc:#E9B872;--soft:#E4EFEC;--warnbg:#FFF6E3;--warn:#7A5410;--err:#9A3412}
+body{margin:0;background:#E9E4DA;font-family:"IBM Plex Sans Arabic",Tahoma,"Segoe UI",sans-serif;color:var(--ink);line-height:1.55}
+h1,h2,h3,p{margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button:disabled{opacity:.55;cursor:not-allowed}
+.top{max-width:1180px;margin:0 auto;padding:16px 14px 4px}
+.top h1{font-size:21px}.top p{color:var(--muted);font-size:14px;margin-top:4px}
+.stage{max-width:1180px;margin:0 auto;padding:10px 14px 24px;display:grid;grid-template-columns:390px 1fr;gap:22px;align-items:start}
+@media (max-width:860px){.stage{grid-template-columns:1fr}}
+.phone{width:100%;max-width:390px;background:var(--bg);border-radius:30px;box-shadow:0 0 0 10px #1c2b29,0 14px 40px #0003;overflow:hidden;position:relative;margin:10px auto;height:820px;display:flex;flex-direction:column}
+.scroll{flex:1;overflow-y:auto}
+.screen{display:none}.screen.on{display:block}
+html.no-js .phone{height:auto}
+html.no-js .screen{display:block;border-bottom:10px solid #1c2b29}
+html.no-js [hidden]{display:flex!important}
+.tagline{display:none;background:var(--pri);color:#fff;font-size:13px;font-weight:700;padding:8px 14px}
+html.no-js .tagline{display:block}
+.pad{padding:16px;display:flex;flex-direction:column;gap:12px}
+.hero{background:var(--head);color:#fff;padding:16px 16px 18px;display:flex;flex-direction:column;gap:6px}
+.hero .sub{color:#CFE1DC;font-size:14px}
+.big{font-size:22px;font-weight:700;line-height:1.35}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.muted{color:var(--muted);font-size:14px}.small{font-size:12px;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:#fff;cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--soft);border-color:var(--pri);color:var(--pri);font-weight:600}
+.btn{min-height:52px;border:0;border-radius:14px;background:var(--pri);color:#fff;font-weight:700;font-size:16px;cursor:pointer;width:100%;text-decoration:none;display:flex;align-items:center;justify-content:center}
+.btn.acc{background:var(--acc);color:var(--head)}
+.btn2{min-height:44px;border:1px solid var(--pri);border-radius:12px;background:#fff;color:var(--pri);font-weight:600;padding:0 14px;cursor:pointer}
+.link{min-height:44px;border:0;background:transparent;color:var(--pri);font-weight:600;cursor:pointer;padding:0;text-align:right}
+.back{min-height:40px;border:0;background:transparent;color:inherit;opacity:.85;cursor:pointer;padding:0;align-self:flex-start}
+label.f{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:14px}
+.i{width:100%;min-width:0;min-height:48px;border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:#fff;font-weight:400}
+.err{color:var(--err);font-size:13px;font-weight:600}
+.src{font-size:11px;font-weight:600;color:var(--pri);background:var(--soft);border-radius:8px;padding:1px 8px;white-space:nowrap}
+.src.lock{background:#E2F0E8;color:#1E5B3A}
+.src.assume{background:#FFF3DC;color:var(--warn)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ask{display:flex;gap:8px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:16px;padding:6px 6px 6px 8px}
+.ask input{flex:1;min-width:0;border:0;min-height:44px;background:transparent;padding:0 6px}
+.ask input:focus{outline:none}
+.mic{width:44px;height:44px;border-radius:22px;border:0;background:var(--acc);cursor:pointer;flex:none;font-size:18px}
+.main{background:var(--pri);color:#fff;border:0;border-radius:16px;padding:14px;text-align:right;cursor:pointer;display:flex;flex-direction:column;gap:2px}
+.main .small{color:#D5E5E1}
+.ways{display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.way{display:flex;gap:10px;align-items:center;min-height:56px;padding:8px 14px;border:0;border-bottom:1px solid var(--line);background:#fff;text-align:right;cursor:pointer}
+.way:last-child{border-bottom:0}
+.way .ic{font-size:18px;width:26px;text-align:center}
+.way b{font-size:14px}.way .small{display:block}
+.found{background:var(--head);color:#fff;border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.found .small{color:#CFE1DC}
+.have{display:flex;justify-content:space-between;font-size:14px;padding:5px 0;border-bottom:1px solid #ffffff22}
+.ok{color:#9BE0BE;font-weight:700}.gap{color:var(--acc);font-weight:700}
+.understand{background:var(--soft);border:1px solid #C5DDD6;border-radius:16px;padding:12px 14px;font-size:17px;font-weight:600;line-height:1.95}
+.understand .s{color:var(--pri);border-bottom:2px dashed var(--pri);cursor:pointer}
+.understand .s.miss{color:var(--warn);border-color:#C99A3B}
+.understand .lbl{display:block;font-size:12px;font-weight:600;color:var(--muted)}
+.when{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.whenopt{min-height:56px;border-radius:12px;border:1px solid var(--line);background:#fff;text-align:right;padding:8px 12px;cursor:pointer;display:flex;flex-direction:column}
+.whenopt[aria-pressed="true"]{border:2px solid var(--pri);background:var(--soft)}
+.stepper{display:flex;align-items:center;justify-content:space-between}
+.stepper .ctl{display:flex;align-items:center;gap:10px}
+.stepper button{width:44px;height:44px;border-radius:22px;border:1px solid var(--line);background:#fff;font-size:20px;cursor:pointer}
+.conflict{background:#FFF1E8;border:1px solid #F1C3A6;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px}
+details summary{cursor:pointer;font-weight:600;color:var(--pri);min-height:44px;display:flex;align-items:center}
+.bubble{max-width:86%;padding:10px 12px;border-radius:16px;font-size:14px}
+.me{align-self:flex-start;background:var(--pri);color:#fff}
+.ai{align-self:flex-end;background:#fff;border:1px solid var(--line)}
+.u{font-size:12px;border-radius:10px;padding:3px 10px;background:var(--soft);color:var(--pri);font-weight:600;border:0;cursor:pointer}
+.u.acct{background:#EEF2F1;color:#3E5A55}.u.miss{background:#FFF3DC;color:var(--warn)}
+.place{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px;cursor:pointer}
+.place .th{width:44px;height:44px;border-radius:10px;background:#D9D2C6;flex:none}
+.season{border-radius:16px;padding:14px;color:#fff;border:0;text-align:right;cursor:pointer;display:flex;flex-direction:column;gap:2px;min-height:92px;justify-content:flex-end}
+.s1{background:linear-gradient(160deg,#2C6E63,#0F3D39)}.s2{background:linear-gradient(160deg,#B0773A,#6B4A0E)}.s3{background:linear-gradient(160deg,#4B5E8A,#23304F)}
+.route{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}
+.route span{background:#24504B;color:#fff;border-radius:10px;padding:2px 10px}
+.pill{font-size:11px;border-radius:10px;padding:2px 8px;font-weight:600}
+.p-est{background:var(--warnbg);color:var(--warn)}.p-ok{background:#E2F0E8;color:#1E5B3A}
+.sim{font-size:11px;color:var(--warn);font-weight:600}
+.nav{height:62px;flex:none;background:#fff;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);font-size:12px;font-weight:600;color:var(--muted)}
+.nav span{display:flex;align-items:center;justify-content:center}.nav span:first-child{color:var(--pri)}
+.side{display:flex;flex-direction:column;gap:12px}
+.side .card h3{font-size:16px}
+.jump{display:flex;flex-wrap:wrap;gap:6px}
+.toggle{display:flex;gap:8px;align-items:center;font-size:14px;min-height:40px}
+.toggle input{width:22px;height:22px}
+table{width:100%;border-collapse:collapse;font-size:13px;background:#fff}
+th,td{padding:7px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
+th{background:#F1ECE3}
+</style>
+</head>
+<body>
+<div class="top">
+<h1>التصور الموحد لبدء الرحلة · v1.1</h1>
+<p>اعتمده المالك أساسًا لشاشة البداية. هذا الإصدار يعالج ملاحظات GPT داخل التصميم نفسه ويضيف تحسينات Claude. بيانات اصطناعية، وما يحاكي قدرة غير منفذة معلّم.</p>
+</div>
+
+<div class="stage">
+<div class="phone" id="phone">
+<div class="scroll" id="scroll">
+
+<section class="screen on" id="hub">
+<span class="tagline">1 — المدخل: ابدأ من أي شيء</span>
+<div class="hero">
+<span class="sub" id="hello">مساء الخير</span>
+<p class="big">رحلتك القادمة تبدأ من أي شيء</p>
+</div>
+<div class="pad">
+<form class="ask" id="askHub" novalidate>
+<input id="askHubIn" placeholder="احكِ لنا: «أسبوع دافئ مع العائلة في يناير»" aria-label="احكِ لنا عن رحلتك">
+<button class="mic" type="button" disabled title="الصوت لاحقًا" aria-label="الإدخال الصوتي، لاحقًا">🎙</button>
+</form>
+<button class="main" data-go="direct"><b style="font-size:16px">⌖ أعرف وجهتي</b><span class="small">الوجهة تكفي، والباقي نعرفه أو نقترحه</span></button>
+<div class="found" id="bookingBanner">
+<b style="font-size:15px">وصلنا حجز: طيران إلى مدريد · 20 ديسمبر</b>
+<span class="small">من بريدك بإذن القراءة · <span class="sim">محاكاة</span></span>
+<div style="display:flex;gap:8px"><button class="btn acc" data-go="booking" style="flex:2;min-height:44px">أكمل حوله</button><button class="btn2" id="dismissBanner" style="flex:1;background:transparent;color:#fff;border-color:#ffffff66">ليس الآن</button></div>
+</div>
+<div id="tripsCard" class="card" hidden><b>رحلاتي</b><div id="tripsList" style="display:flex;flex-direction:column;gap:8px"></div></div>
+<div class="ways" aria-label="طرق أخرى للبدء">
+<button class="way" data-go="booking"><span class="ic">✈️</span><span><b>عندي حجز</b><span class="small">نكمل الناقص حوله ونحميه</span></span></button>
+<button class="way" data-go="inspire"><span class="ic">🎬</span><span><b>أعجبني مقطع أو صورة</b><span class="small">نختار الأماكن ونبني حولها</span></span></button>
+<button class="way" data-go="discover"><span class="ic">🧭</span><span><b>لا أعرف أين</b><span class="small">ثلاث وجهات تناسبك</span></span></button>
+<button class="way" data-go="saved"><span class="ic">📍</span><span><b>أماكن حفظتها أو رحلة سابقة</b></span></button>
+<button class="way" data-go="season"><span class="ic">🗓</span><span><b>إجازتي القادمة</b><span class="small">نبدأ من الموعد لا المكان</span></span></button>
+</div>
+</div>
+</section>
+
+<section class="screen" id="direct">
+<span class="tagline">2 — الطلب الموحد: كل المداخل تصل هنا</span>
+<div class="pad">
+<button class="back" data-go="hub">→ ابدأ من أي شيء</button>
+<div class="understand" aria-live="polite">
+<span class="lbl">فهمنا طلبك هكذا · اضغط أي جزء لتعديله</span>
+من <span class="s" data-focus="origin" id="uOrigin"></span>
+إلى <span class="s" data-focus="dest" id="uDest"></span>،
+<span class="s" data-focus="when" id="uWhen"></span>،
+<span class="s" data-focus="party" id="uParty"></span><span id="uExtra"></span>
+</div>
+
+<div class="card" id="bookingFacts" hidden>
+<div class="row"><b>حجز محمي</b><span class="src lock">🔒 من حجزك</span></div>
+<span class="small" id="bookingFactsText"></span>
+<span class="small">الحجز حقيقة لا رغبة: لا نغيّره، وفصله عن الرحلة لا يلغيه لدى المورد.</span>
+<button class="link" id="detachBooking">افصل الحجز عن هذه الرحلة</button>
+</div>
+
+<label class="f" id="destWrap"><span class="row">إلى أين؟ <span class="src" id="srcDest" hidden></span></span>
+<input class="i" id="dest" placeholder="مدينة أو بلد أو أكثر من وجهة" autocomplete="off">
+<span class="err" id="destErr" role="alert" hidden>اكتب وجهة، أو اختر «لا أعرف أين».</span>
+</label>
+<div class="chips"><button class="chip" data-dest="إسبانيا">إسبانيا</button><button class="chip" data-dest="جورجيا">جورجيا</button><button class="chip" data-dest="جنوب تركيا">جنوب تركيا</button><button class="link" data-go="discover" style="min-height:40px">لا أعرف أين ←</button></div>
+<div class="small" id="placesLine" hidden></div>
+<div class="conflict" id="conflictCard" hidden role="alert">
+<b>طلبك يتعارض مع حجزك</b>
+<span class="small" id="conflictText"></span>
+<button class="btn2" id="conflictKeep"></button>
+<button class="btn2" id="conflictDetach">افصل الحجز؛ هذه رحلة أخرى (يبقى حجزك كما هو)</button>
+</div>
+
+<div class="card" id="whenCard">
+<div class="row"><b>متى؟ <span class="small" style="font-weight:400">اختياري</span></b><span class="src" id="srcWhen" hidden></span></div>
+<div class="row"><span id="whenSummary" class="muted"></span><button class="link" id="whenToggle" aria-expanded="false" style="min-height:40px">غيّر</button></div>
+<div id="whenBody" hidden style="display:flex;flex-direction:column;gap:8px">
+<div class="when" id="whenModes">
+<button class="whenopt" data-when="flex"><b>لم أحدد بعد</b><span class="small">نقترح أنسب وقت</span></button>
+<button class="whenopt" data-when="month"><b>شهر أو موسم</b><span class="small">تصور مرن أدق</span></button>
+<button class="whenopt" data-when="holiday"><b>إجازة قادمة</b><span class="small">من التقويم الرسمي</span></button>
+<button class="whenopt" data-when="exact"><b>تاريخ أو تاريخان</b><span class="small">يكفي أحدهما</span></button>
+</div>
+<div id="whenMonth" hidden><div class="chips"><button class="chip" data-month="ديسمبر">ديسمبر</button><button class="chip" data-month="يناير">يناير</button><button class="chip" data-month="الربيع">الربيع</button><button class="chip" data-month="الصيف">الصيف</button></div>
+<div class="chips" style="margin-top:8px"><button class="chip" data-len="نهاية أسبوع">نهاية أسبوع</button><button class="chip" data-len="أسبوع">أسبوع</button><button class="chip" data-len="أسبوعان">أسبوعان</button></div>
+<span class="small">بلا سنة يبقى الموعد مرنًا، ونقترح الأقرب.</span></div>
+<div id="whenHoliday" hidden class="chips"></div>
+<div id="whenExact" hidden style="display:flex;flex-direction:column;gap:8px">
+<div class="when"><label class="f">الانطلاق من مدينتك<input class="i" type="date" id="start"></label><label class="f">العودة إلى مدينتك<input class="i" type="date" id="end"></label></div>
+<span class="err" id="dateErr" role="alert" hidden>العودة قبل الانطلاق.</span>
+<span class="small" id="dateSum"></span>
+</div>
+</div>
+</div>
+
+<div class="card" id="partyCard">
+<div class="row"><b>المسافرون</b><span class="src" id="srcParty"></span></div>
+<div class="stepper"><span>البالغون</span><span class="ctl"><button data-k="adults" data-d="-1" aria-label="إنقاص البالغين">−</button><b id="cAdults"></b><button data-k="adults" data-d="1" aria-label="زيادة البالغين">+</button></span></div>
+<div class="stepper"><span>الأطفال</span><span class="ctl"><button data-k="children" data-d="-1" aria-label="إنقاص الأطفال">−</button><b id="cChildren"></b><button data-k="children" data-d="1" aria-label="زيادة الأطفال">+</button></span></div>
+<div id="agesWrap" style="display:flex;flex-direction:column;gap:6px"><span class="small">أعمار الأطفال تغيّر الأنشطة والإيقاع (اختياري)</span><div class="chips" id="ages"></div></div>
+</div>
+
+<div class="card">
+<div class="row"><label for="origin" style="font-weight:700">الانطلاق من</label><span class="src" id="srcOrigin"></span></div>
+<input class="i" id="origin" placeholder="مدينتك (اختياري، يحسّن الذهاب والعودة)">
+</div>
+
+<details class="card" id="knowCard">
+<summary>ما الذي يعرفه رِحلة عني؟</summary>
+<div id="knowBody"></div>
+<label class="toggle"><input type="checkbox" id="useProfile"> استخدم معلوماتي المحفوظة لهذه الرحلة فقط</label>
+<span class="small">التعديل هنا لهذه الرحلة فقط، ولا يغيّر ملفك الدائم.</span>
+</details>
+
+<details class="card" id="extrasCard">
+<summary>تفاصيل إضافية (اختياري)</summary>
+<span class="small">إن تركتها نقترحها، ولا نفترض ميزانية.</span>
+<div class="chips"><button class="chip" data-pace="هادئ">على مهل</button><button class="chip" data-pace="متوازن">متوازن</button><button class="chip" data-pace="مكثف">أشوف كل شيء</button></div>
+<label class="toggle"><input type="checkbox" id="noCar"> لا أستخدم السيارة</label>
+<label class="f">ميزانية تقريبية للرحلة<input class="i" id="budget" placeholder="مثال: نحو 20 ألف ريال للعائلة"></label>
+<button class="btn2" id="fixedBtn" disabled>+ موعد ثابت <span class="small">(بعد تحديد التاريخ)</span></button>
+</details>
+
+
+<div class="card" style="gap:6px">
+<label class="toggle" style="align-items:flex-start"><input type="checkbox" id="consent" style="flex:none;margin-top:2px"><span class="small" style="color:var(--ink)">أوافق على إرسال <b id="consentList"></b> لإعداد الرحلة.</span></label>
+<span class="small" id="consentChanged" hidden>تغيّر ما سيُرسل، فأعد الموافقة.</span>
+<span class="small">قراءة البريد والمرفقات والموقع أذونات منفصلة. الحجز والدفع لا يتمان من هنا.</span>
+</div>
+<span class="err" id="consentErr" role="alert" hidden>الموافقة مطلوبة قبل الإرسال. لا يُرسل شيء قبلها.</span>
+<button class="btn" id="submit">أعدّ رحلتي</button>
+<span class="small" id="resultHint"></span>
+</div>
+</section>
+
+<section class="screen" id="assistant">
+<span class="tagline">3 — احكِ لنا: تخطيط، اكتشاف، أو خدمة محددة</span>
+<div class="pad">
+<button class="back" data-go="hub">→ ابدأ من أي شيء</button>
+<p class="big">احكِ لنا بكلماتك</p>
+<div class="chips"><button class="chip" data-example="أبي أسبوع في إسبانيا يناير أنا وزوجتي وولدي عمره 7، ما نحب الركض بين المدن">تخطيط رحلة</button><button class="chip" data-example="أبي مكان دافي في يناير وما أعرف وين">لا أعرف أين</button><button class="chip" data-example="أريد حجز فندق">أريد حجز فندق</button></div>
+<div style="display:flex;flex-direction:column;gap:8px" id="chat"></div>
+<div class="card" id="understoodCard" hidden>
+<b style="font-size:14px" id="uTitle">فهمنا</b>
+<div class="chips" id="uChips"></div>
+<span class="small">الأخضر مما كتبت، والرمادي من حسابك، والأصفر غير معروف. نسألك فقط عما يغيّر النتيجة.</span>
+<button class="btn" id="toRequest">راجع الطلب</button>
+</div>
+<form class="ask" id="askForm" novalidate>
+<input id="askIn" placeholder="اكتب طلبك" aria-label="رسالتك">
+<button class="mic" type="submit" aria-label="أرسل">↑</button>
+</form>
+<span class="small"><span class="sim">محاكاة:</span> الفهم هنا قواعد ثابتة، والمنتج يفهم عبر النموذج. نصك الأصلي يُحفظ مع الطلب.</span>
+</div>
+</section>
+
+<section class="screen" id="booking">
+<span class="tagline">4 — عندي حجز: نكمل الناقص ونحمي الحجز</span>
+<div class="pad">
+<button class="back" data-go="hub">→ ابدأ من أي شيء</button>
+<p class="big">حجزك نقطة البداية</p>
+<div class="found" id="detected">
+<span class="small">من بريدك بإذن القراءة · <span class="sim">محاكاة</span></span>
+<div class="have"><span>الذهاب · الرياض ← مدريد · 20 ديسمبر</span><span class="ok">✓ لديك</span></div>
+<div class="have"><span>العودة · مدريد ← الرياض · 25 ديسمبر</span><span class="ok">✓ لديك</span></div>
+<div class="have"><span>المبيت · 5 ليالٍ</span><span class="gap">نقترحه</span></div>
+<div class="have" style="border:0"><span>البرنامج اليومي</span><span class="gap">نقترحه</span></div>
+<span class="small">في الحجز: بالغان وطفل. يُضاف محميًا، ولا نغيّره.</span>
+<button class="btn acc" id="attachBooking">اجعله أساس الرحلة</button>
+</div>
+<div class="card" id="noDetected" hidden><b>لا حجز في بريدك لهذه الفترة</b><span class="small">لا ننشئ حجزًا من عندنا. أضفه بإحدى الطرق أدناه، أو ابدأ بوجهتك.</span></div>
+<div class="card" id="attachedNote" hidden><b>حجزك صار أساس الرحلة</b><button class="btn2" data-go="direct">راجع الطلب</button></div>
+<div class="card"><b>أضفه بنفسك</b><div class="chips"><button class="chip" disabled>صورة التذكرة · لاحقًا</button><button class="chip" disabled>رابط الحجز · لاحقًا</button><button class="chip" disabled>إدخال يدوي · لاحقًا</button></div><span class="small">قدرات مستقبلية: نستخرج الحجز، ونعرض ما فهمناه قبل إضافته.</span></div>
+</div>
+</section>
+
+<section class="screen" id="inspire">
+<span class="tagline">5 — من الإلهام: مقطع أو صورة أو رابط</span>
+<div class="pad">
+<button class="back" data-go="hub">→ ابدأ من أي شيء</button>
+<p class="big">ألصق ما أعجبك</p>
+<form class="ask" id="pasteForm" novalidate><input id="pasteIn" placeholder="رابط مقطع أو منشور" aria-label="رابط"><button class="mic" type="submit" aria-label="استخرج">↑</button></form>
+<span class="small"><span class="sim">محاكاة:</span> أي رابط يعرض عينة غرناطة الثابتة. الاستخراج الفعلي قدرة لاحقة.</span>
+<div id="placesOut" hidden style="display:flex;flex-direction:column;gap:8px">
+<span class="small">في هذا المقطع 4 أماكن في غرناطة. اختر ما يهمك:</span>
+<label class="place"><span class="th"></span><span style="flex:1">قصر الحمراء</span><input type="checkbox" name="pl" value="قصر الحمراء" checked style="width:22px;height:22px"></label>
+<label class="place"><span class="th"></span><span style="flex:1">حي البيازين</span><input type="checkbox" name="pl" value="حي البيازين" checked style="width:22px;height:22px"></label>
+<label class="place"><span class="th"></span><span style="flex:1">منظر سان نيكولاس</span><input type="checkbox" name="pl" value="منظر سان نيكولاس" checked style="width:22px;height:22px"></label>
+<label class="place"><span class="th"></span><span style="flex:1">حمّام عربي</span><input type="checkbox" name="pl" value="حمّام عربي" style="width:22px;height:22px"></label>
+<span class="err" id="placesErr" role="alert" hidden>اختر مكانًا واحدًا على الأقل.</span>
+<button class="btn" id="usePlaces">ابنِ رحلة حول المختار</button>
+</div>
+</div>
+</section>
+
+<section class="screen" id="discover">
+<span class="tagline">6 — لا أعرف أين: ثلاث وجهات للاختيار</span>
+<div class="pad">
+<button class="back" data-go="hub">→ ابدأ من أي شيء</button>
+<p class="big" id="discTitle">ثلاث وجهات تناسبك</p>
+<p class="small" id="discBasis"></p>
+<div class="card"><div class="row"><b>إسبانيا</b><span class="pill p-est">عينة تجريبية</span></div><span class="small">مباشر نحو 7 س من الرياض · بارد معتدل في الشتاء · مدينتان بقطار</span><button class="btn2" data-pick="إسبانيا">اخترها</button></div>
+<div class="card"><div class="row"><b>جنوب تركيا</b><span class="pill p-est">عينة تجريبية</span></div><span class="small">مباشر نحو 4 س · أدفأ · ساحل وآثار</span><button class="btn2" data-pick="جنوب تركيا">اخترها</button></div>
+<div class="card"><div class="row"><b>جورجيا</b><span class="pill p-est">عينة تجريبية</span></div><span class="small">نحو 3 س · ثلج وجبال · طرق شتوية تحتاج حذرًا</span><button class="btn2" data-pick="جورجيا">اخترها</button></div>
+<span class="small">الاستكشاف لا يحتاج موافقة على بيانات شخصية. التكلفة تُقدَّر بعد اختيار الوجهة والمسافرين.</span>
+</div>
+</section>
+
+<section class="screen" id="saved">
+<span class="tagline">7 — أماكن محفوظة أو رحلة سابقة</span>
+<div class="pad">
+<button class="back" data-go="hub">→ ابدأ من أي شيء</button>
+<p class="big">ابدأ مما جمعته</p>
+<div class="card"><b>قائمة «إسطنبول بالعائلة» · 6 أماكن</b><span class="small">آيا صوفيا، الجامع الأزرق، قصر توبكابي، البوسفور، حديقة غولهانة، برج غلطة</span><button class="btn2" id="useList">ابنِ رحلة منها</button></div>
+<div class="card"><b>رحلة تركيا · نوفمبر</b><span class="small">3 مدن · إيقاع متوازن</span><div class="chips"><button class="chip" id="likePrevCalm">مثلها لكن أهدأ</button><button class="chip" data-go="discover">نفس الأسلوب، بلد آخر</button></div></div>
+</div>
+</section>
+
+<section class="screen" id="season">
+<span class="tagline">8 — إجازتي القادمة: نبدأ من الموعد</span>
+<div class="pad">
+<button class="back" data-go="hub">→ ابدأ من أي شيء</button>
+<p class="big">إجازاتك القادمة</p>
+<span class="small"><span class="sim">تواريخ اصطناعية</span> · في المنتج تُقرأ من التقويم الرسمي، وتقويمك بإذن منفصل.</span>
+<div id="seasonList" style="display:flex;flex-direction:column;gap:10px"></div>
+<span class="small">تأكد أن الإجازة تشمل كل المسافرين.</span>
+</div>
+</section>
+
+<section class="screen" id="result">
+<span class="tagline">9 — النتيجة: تصور مرن أو برنامج مؤرخ، أو لا عينة</span>
+<div class="hero">
+<button class="back" data-go="direct">→ الطلب</button>
+<span class="pill p-est" id="resKind" style="align-self:flex-start"></span>
+<p class="big" id="resTitle"></p>
+<span class="sub" id="resSub"></span>
+<div class="route" id="resRoute"></div>
+</div>
+<div class="pad">
+<div class="card" id="noSample" hidden>
+<b>لا توجد نتيجة تجريبية لهذه المدخلات</b>
+<span class="small">العينة في هذا التصور لإسبانيا فقط. في المنتج يعدّ النموذج الرحلة كاملة لأي وجهة ويراجعها؛ لا نضع عنوانًا جديدًا على برنامج قديم.</span>
+</div>
+<div class="card" id="flexBlock" hidden>
+<b>ما يحويه التصور المرن</b>
+<span class="small" id="flexBody"></span>
+<span class="small">لا أسعار مؤكدة ولا توفر ولا فعاليات بتاريخ قبل تحديد الموعد.</span>
+<button class="btn" id="toDated">حدّد الموعد ليصبح برنامجًا مؤرخًا</button>
+</div>
+<div class="card" id="datedBlock" hidden>
+<b>برنامج مؤرخ</b>
+<span class="small">يُعدّ الذهاب والعودة، والمبيت لكل مدينة، والبرنامج اليومي بالبطاقات، والميزانية بالمعروف والمجهول.</span>
+<a class="btn" href="claude-whole-journey-v2.html#s-overview">تابع إلى النظرة العامة ↗</a>
+<span class="small">ينقلك إلى التصور الشامل (المحطات الـ15). <span class="sim">محاكاة: لا إعداد فعلي في الخلفية.</span></span>
+</div>
+<button class="btn2" id="saveTrip">احفظ في رحلاتي</button>
+<output class="small" id="savedMsg" hidden></output>
+</div>
+</section>
+
+</div>
+<div class="nav" aria-hidden="true"><span>رحلاتي</span><span>الآن</span><span>استكشف</span><span>حسابي</span></div>
+</div>
+
+<div class="side">
+<div class="card">
+<h3>حالة المستخدم في المعاينة</h3>
+<label class="toggle"><input type="checkbox" id="scnProfile" checked> له ملف محفوظ (الرياض، بالغان وطفل في السابعة)</label>
+<label class="toggle"><input type="checkbox" id="scnMail" checked> وصل حجز من بريده</label>
+<button class="link" id="reset">إعادة الضبط</button>
+</div>
+<div class="card">
+<h3>انتقل مباشرة</h3>
+<div class="jump" id="jump">
+<button class="chip" data-go="hub">1 المدخل</button><button class="chip" data-go="direct">2 الطلب</button><button class="chip" data-go="assistant">3 احكِ لنا</button><button class="chip" data-go="booking">4 عندي حجز</button><button class="chip" data-go="inspire">5 مقطع أو صورة</button><button class="chip" data-go="discover">6 لا أعرف أين</button><button class="chip" data-go="saved">7 محفوظ</button><button class="chip" data-go="season">8 الإجازة</button><button class="chip" data-go="result">9 النتيجة</button>
+</div>
+</div>
+<div class="card"><h3 id="noteT">المدخل</h3><p class="muted" id="noteB"></p></div>
+</div>
+</div>
+
+<div class="top" style="padding-bottom:30px;display:flex;flex-direction:column;gap:12px">
+<h2 style="font-size:18px">سجل الإصدار v1.1</h2>
+<table>
+<tr><th>ملاحظة GPT</th><th>المعالجة</th></tr>
+<tr><td>P0-1 حماية الحجز والتعارض</td><td>الحجز كائن منفصل محمي (حقائق لا رغبات). أي وجهة أو تاريخ يخالفه يُظهر بطاقة تعارض بخيارين: إبقاؤه أو فصله دون إلغاء لدى المورد. «عندي حجز» دون حجز مكتشف لا ينشئ حجزًا.</td></tr>
+<tr><td>P0-2 اتساق النتيجة</td><td>المسار يُبنى من مدينة الانطلاق والحجز. العينة لإسبانيا فقط، وغيرها يعرض «لا توجد نتيجة تجريبية». نطاق التكلفة يظهر فقط لأساسه المعلن (عائلة من 3 من الرياض).</td></tr>
+<tr><td>P0-3 التاريخ الواحد</td><td>لا تواريخ افتراضية. يكفي تاريخ واحد (تصور مرن مشروط)، ورحلة اليوم الواحد مقبولة، والحقول تُعاد من الحالة.</td></tr>
+<tr><td>P0-4 الإجازات</td><td>لكل إجازة اسمها ومدتها وفترتها ومصدرها، وتظهر كما اختيرت.</td></tr>
+<tr><td>P0-5 السياق والموافقة</td><td>حالة بلا ملف وبلا حجز. «استخدم معلوماتي» مربوط فعلًا. مصدر لكل قيمة. الموافقة تسرد ما سيُرسل فعلًا وتسقط إن تغيّر. الاستكشاف بلا موافقة.</td></tr>
+<tr><td>P0-6 المساعد</td><td>يحفظ النص الأصلي. يفصل ما كُتب عما من الحساب وما هو مجهول. لا يفترض الرفقة، ولا يبقي قيمًا سابقة متعارضة. «أريد حجز فندق» يُستوضح مباشرة، و«لا أعرف أين» يذهب للاكتشاف.</td></tr>
+<tr><td>P0-7 المداخل</td><td>الأماكن المختارة فعلًا تدخل الطلب. القائمة المحفوظة تمرر أماكنها، و«أهدأ» يضبط الإيقاع. الصوت والصورة والإدخال اليدوي معلّمة «لاحقًا».</td></tr>
+<tr><td>P0-8 الحفظ والاستئناف</td><td>«احفظ» يضيف الرحلة إلى «رحلاتي» في المدخل، ومنها تُستأنف. المرن يتحول إلى مؤرخ مع بقاء السياق والحجز. المؤرخ يربط بالتصور الشامل.</td></tr>
+<tr><td>P1</td><td>المساعد و«أعرف وجهتي» أعلى الشاشة دائمًا، وبطاقة الحجز بعدهما. لا تكرار بين خانة المساعد وبطاقته. المداخل الثانوية قائمة مختصرة. «متى؟» مختصرة وتتوسع عند الطلب. عمر لكل طفل. التفاصيل الإضافية فعالة. شريط التبويب ثابت.</td></tr>
+</table>
+<h2 style="font-size:18px">إضافات Claude</h2>
+<ul class="muted" style="margin:0;padding-inline-start:18px">
+<li>مصدر كل قيمة ظاهر بجانبها: من حسابك، من حجزك 🔒، مما كتبت، افتراض.</li>
+<li>«الانطلاق من مدينتك» و«العودة إلى مدينتك» صريحان، فلا يختلطان بالوصول إلى الوجهة.</li>
+<li>الموافقة تُبنى من البيانات الفعلية، وتسقط تلقائيًا عند إضافة نوع جديد كالحجز أو نص المساعد.</li>
+<li>الأخطاء معلنة لقارئ الشاشة، والتركيز ينتقل إلى الحقل الناقص.</li>
+</ul>
+<p class="small">لا تطوير ولا دمج ولا تغيير عقد قبل الاعتماد النهائي. التصور المرن والتاريخ الواحد يحتاجان مقترح عقد من GPT.</p>
+</div>
+
+<script>
+'use strict';
+// التخزين المحلي اختياري: إن رفضه المتصفح تبقى المعاينة في الذاكرة ونسجل السبب للمطور.
+function storageOff(err) { console.warn('rihla preview: localStorage unavailable', err); }
+(function () {
+  document.documentElement.classList.remove('no-js');
+  var $ = function (id) { return document.getElementById(id); };
+  var all = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+  var KEY = 'rihla-unified-start-v11';
+  var PROFILE = {name: 'محمد', origin: 'الرياض', adults: 2, children: 1, ages: [7], interests: 'تاريخ، عائلي، طبيعة'};
+  var BOOKING = {id: 'B-SYN-1', dest: 'مدريد', start: '2026-12-20', end: '2026-12-25', from: 'الرياض', adults: 2, children: 1};
+  var HOLIDAYS = [
+    {id: 'mid', name: 'إجازة منتصف العام', when: 'بعد 3 أسابيع', days: 9, cls: 's1'},
+    {id: 'term', name: 'عطلة نهاية الفصل', when: 'مارس', days: 5, cls: 's2'},
+    {id: 'summer', name: 'الصيف', when: 'يونيو', days: 30, cls: 's3'}
+  ];
+  function fresh() {
+    return {screen: 'hub', hasProfile: true, mailBooking: true, bannerOff: false, useProfile: true,
+      dest: '', when: 'flex', month: '', len: '', holiday: null, start: null, end: null, whenOpen: false,
+      adults: null, children: null, ages: [], origin: null, src: {}, places: [], pace: '', noCar: false, budget: '',
+      note: '', intent: 'plan', booking: null, consentSig: '', trips: []};
+  }
+  var S = fresh();
+  try { var old = JSON.parse(localStorage.getItem(KEY) || 'null'); if (old) {S = Object.assign(fresh(), old);} } catch (e) { storageOff(e); }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { storageOff(e); } }
+
+  // القيم الفعلية: ما أدخله المسافر، ثم الحجز، ثم الحساب بإذن
+  function prof() { return S.hasProfile && S.useProfile; }
+  function eff() {
+    var b = S.booking, p = prof();
+    var v = {
+      origin: S.origin != null ? S.origin : (b ? b.from : (p ? PROFILE.origin : '')),
+      adults: S.adults != null ? S.adults : (b ? b.adults : (p ? PROFILE.adults : 1)),
+      children: S.children != null ? S.children : (b ? b.children : (p ? PROFILE.children : 0)),
+      start: b ? b.start : S.start, end: b ? b.end : S.end, when: b ? 'exact' : S.when
+    };
+    v.ages = S.ages.length ? S.ages : (p && !b && S.children == null ? PROFILE.ages.slice() : []);
+    v.srcOrigin = S.origin != null ? 'أدخلته' : (b ? '🔒 من حجزك' : (p ? 'من حسابك' : ''));
+    v.srcParty = S.adults != null ? (S.src.party || 'أدخلته') : (b ? '🔒 من حجزك' : (p ? 'من حسابك' : 'افتراض: عدّله'));
+    return v;
+  }
+  function partyText(a, c, ages) {
+    var A = a === 1 ? 'بالغ' : a === 2 ? 'بالغان' : a <= 10 ? a + ' بالغين' : a + ' بالغًا';
+    var C = c === 0 ? '' : c === 1 ? ' وطفل' : c === 2 ? ' وطفلان' : c <= 10 ? ' و' + c + ' أطفال' : ' و' + c + ' طفلًا';
+    var known = ages.slice(0, c).filter(function (x) { return x !== '' && x != null; });
+    return A + C + (c && known.length ? ' (' + known.join('، ') + (known.length === 1 ? ' سنوات' : '') + ')' : '');
+  }
+  var MON = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  function fmt(d) { if (!d) {return '';} var p = d.split('-'); return Number(p[2]) + ' ' + MON[Number(p[1]) - 1]; }
+  function span(s, e) { if (!s || !e) {return null;} return Math.round((new Date(e) - new Date(s)) / 86400000); }
+  function holiday() { for (var i = 0; i < HOLIDAYS.length; i++) {if (HOLIDAYS[i].id === S.holiday) {return HOLIDAYS[i];}} return null; }
+  function nightsWord(n) { return n === 1 ? 'ليلة' : n === 2 ? 'ليلتان' : n + ' ليالٍ'; }
+  function whenText(v) {
+    if (v.when === 'exact') {
+      var n = span(v.start, v.end);
+      if (v.start && v.end) {return n < 0 ? 'تواريخ غير صحيحة' : n === 0 ? fmt(v.start) + ' · يوم واحد' : fmt(v.start) + ' – ' + fmt(v.end) + ' · ' + (n + 1) + ' أيام و' + nightsWord(n);}
+      if (v.start) {return 'من ' + fmt(v.start) + '، والمدة مرنة';}
+      if (v.end) {return 'العودة ' + fmt(v.end) + '، والبداية مرنة';}
+      return 'موعد مرن';
+    }
+    if (v.when === 'month') {return (S.len || 'مدة مرنة') + (S.month ? ' في ' + S.month : '');}
+    if (v.when === 'holiday') { var h = holiday(); return h ? h.name + ' · ' + h.days + ' أيام' : 'إجازة قادمة'; }
+    return 'موعد مرن';
+  }
+  function isDated(v) { return v.when === 'exact' && !!v.start && !!v.end && span(v.start, v.end) >= 0; }
+  function sendList(v) {
+    var l = [];
+    if (S.dest) {l.push('الوجهة');}
+    if (v.when !== 'flex' || v.start || v.end) {l.push('الموعد');}
+    l.push('المسافرين');
+    if (v.origin) {l.push('مدينة الانطلاق');}
+    if (prof()) {l.push('تفضيلاتي المحفوظة');}
+    if (S.booking) {l.push('حجزي');}
+    if (S.places.length) {l.push('الأماكن المختارة');}
+    if (S.note) {l.push('نصي للمساعد');}
+    if (S.budget) {l.push('الميزانية');}
+    return l;
+  }
+  function conflict() {
+    if (!S.booking) {return null;}
+    if (S.dest && !/مدريد|إسبانيا|اسبانيا/.test(S.dest)) {return {text: 'وجهتك «' + S.dest + '» لا تشمل مدريد، وحجزك ذهابًا وعودة منها 20–25 ديسمبر.', keep: 'أضف مدريد إلى الرحلة', fix: function () { S.dest = S.dest + ' ومدريد'; }};}
+    if ((S.start && S.start !== S.booking.start) || (S.end && S.end !== S.booking.end)) {return {text: 'التواريخ التي اخترتها لا تطابق حجزك 20–25 ديسمبر.', keep: 'اعتمد تواريخ الحجز', fix: function () { S.start = null; S.end = null; }};}
+    return null;
+  }
+
+  var NOTES = {
+    hub: ['المدخل', 'المساعد و«أعرف وجهتي» أعلى الشاشة دائمًا، وبطاقة الحجز بعدهما ولا تظهر إلا إن وُجد حجز بإذن. بقية المداخل قائمة مختصرة. الرحلات المحفوظة تظهر هنا للاستئناف.'],
+    direct: ['الطلب الموحد', 'هنا تصل كل المداخل. الوجهة وحدها مطلوبة، ولكل قيمة مصدرها. الحجز حقيقة محمية، وأي تعارض معه يُعرض بقرار واضح. الموافقة تسرد ما سيُرسل فعلًا.'],
+    assistant: ['احكِ لنا', 'التخطيط، والاكتشاف، والخدمة المحددة كحجز فندق. يُحفظ النص الأصلي، ويُفصل ما كُتب عما من الحساب وما هو مجهول.'],
+    booking: ['عندي حجز', 'الحجز المكتشف يصبح أساس الرحلة محميًا. دون حجز مكتشف لا ننشئ حجزًا، والإضافة اليدوية قدرة لاحقة.'],
+    inspire: ['من الإلهام', 'الأماكن التي يختارها المسافر فعلًا تدخل الطلب. الاستخراج محاكاة بعينة ثابتة.'],
+    discover: ['لا أعرف أين', 'استكشاف بلا بيانات شخصية. اختيار وجهة يملأ الطلب.'],
+    saved: ['محفوظ أو سابق', 'القائمة تمرر أماكنها، و«مثلها لكن أهدأ» يحمل الوجهة والإيقاع.'],
+    season: ['الإجازة القادمة', 'كل إجازة باسمها ومدتها وفترتها، وتظهر كما اختيرت.'],
+    result: ['النتيجة', 'بلا تاريخين: تصور مرن. بتاريخين: برنامج مؤرخ. وجهة خارج العينة: «لا توجد نتيجة تجريبية». الحفظ يضيفها إلى رحلاتي.']
+  };
+
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) {n.className = cls;} if (text != null) {n.textContent = text;} return n; }
+
+  function render() {
+    var v = eff();
+    $('hello').textContent = S.hasProfile ? 'مساء الخير يا ' + PROFILE.name : 'مساء الخير';
+    $('bookingBanner').hidden = !(S.mailBooking && !S.bannerOff && !S.booking);
+    $('detected').hidden = !S.mailBooking || !!S.booking;
+    $('noDetected').hidden = S.mailBooking || !!S.booking;
+    $('attachedNote').hidden = !S.booking;
+    $('tripsCard').hidden = !S.trips.length;
+    $('tripsList').replaceChildren();
+    S.trips.forEach(function (t, i) {
+      var r = el('div', 'row'); var s = el('span', 'small', t.title + ' · ' + t.kind); s.style.color = 'var(--ink)';
+      var b = el('button', 'btn2', 'تابع'); b.dataset.resume = String(i); r.append(s, b); $('tripsList').appendChild(r);
+    });
+    // سطر الفهم
+    $('uOrigin').textContent = v.origin || 'مدينتك؟'; $('uOrigin').classList.toggle('miss', !v.origin);
+    $('uDest').textContent = (S.dest || 'أين؟') + (S.places.length ? ' (' + S.places.length + ' أماكن مختارة)' : '');
+    $('uDest').classList.toggle('miss', !S.dest);
+    $('uWhen').textContent = whenText(v);
+    $('uParty').textContent = partyText(v.adults, v.children, v.ages);
+    var extra = [];
+    if (S.pace) {extra.push('إيقاع ' + S.pace);}
+    if (S.noCar) {extra.push('بلا سيارة');}
+    if (S.booking) {extra.push('حول حجزك المحمي');}
+    $('uExtra').textContent = extra.length ? '، ' + extra.join('، ') : '';
+    $('bookingFacts').hidden = !S.booking;
+    if (S.booking) {$('bookingFactsText').textContent = 'طيران ' + S.booking.from + ' ↔ ' + S.booking.dest + ' · ' + fmt(S.booking.start) + ' – ' + fmt(S.booking.end) + ' · ' + partyText(S.booking.adults, S.booking.children, []);}
+    if (document.activeElement !== $('dest')) {$('dest').value = S.dest;}
+    $('srcDest').hidden = !S.src.dest; $('srcDest').textContent = S.src.dest || '';
+    $('placesLine').hidden = !S.places.length; $('placesLine').textContent = 'أماكن في الطلب: ' + S.places.join('، ');
+    // الموعد
+    $('whenSummary').textContent = whenText(v);
+    $('srcWhen').hidden = !S.booking && !S.src.when; $('srcWhen').textContent = S.booking ? '🔒 من حجزك' : (S.src.when || ''); $('srcWhen').className = 'src' + (S.booking ? ' lock' : '');
+    $('whenBody').hidden = !S.whenOpen || !!S.booking; $('whenToggle').hidden = !!S.booking;
+    $('whenToggle').setAttribute('aria-expanded', String(S.whenOpen)); $('whenToggle').textContent = S.whenOpen ? 'تم' : 'غيّر';
+    all('#whenModes [data-when]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.when === S.when)); });
+    $('whenMonth').hidden = S.when !== 'month'; $('whenHoliday').hidden = S.when !== 'holiday'; $('whenExact').hidden = S.when !== 'exact';
+    all('[data-month]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.month === S.month)); });
+    all('[data-len]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.len === S.len)); });
+    $('whenHoliday').replaceChildren();
+    HOLIDAYS.forEach(function (h) { var c = el('button', 'chip', h.name + ' · ' + h.days + ' أيام'); c.dataset.hol = h.id; c.setAttribute('aria-pressed', String(S.holiday === h.id)); $('whenHoliday').appendChild(c); });
+    if (document.activeElement !== $('start')) {$('start').value = S.start || '';}
+    if (document.activeElement !== $('end')) {$('end').value = S.end || '';}
+    var n = span(S.start, S.end);
+    $('dateErr').hidden = !(S.start && S.end && n < 0);
+    $('dateSum').textContent = S.when !== 'exact' ? '' : (S.start && S.end && n >= 0 ? 'برنامج مؤرخ' : (S.start || S.end ? 'تاريخ واحد: تصور مرن مشروط به' : 'أدخل تاريخًا واحدًا على الأقل، أو اترك الموعد مرنًا'));
+    // المسافرون
+    $('cAdults').textContent = v.adults; $('cChildren').textContent = v.children;
+    $('srcParty').textContent = v.srcParty;
+    $('srcParty').className = 'src' + (S.booking && S.adults == null ? ' lock' : (!prof() && S.adults == null && !S.booking ? ' assume' : ''));
+    $('agesWrap').hidden = v.children === 0;
+    $('ages').replaceChildren();
+    for (var k = 0; k < v.children; k++) {
+      var sel = el('select', 'i'); sel.style.width = '96px'; sel.dataset.age = String(k); sel.setAttribute('aria-label', 'عمر الطفل ' + (k + 1));
+      sel.appendChild(new Option('العمر', ''));
+      for (var a = 0; a <= 17; a++) {sel.appendChild(new Option(a + ' سنة', String(a)));}
+      sel.value = v.ages[k] != null && v.ages[k] !== '' ? String(v.ages[k]) : ''; $('ages').appendChild(sel);
+    }
+    if (document.activeElement !== $('origin')) {$('origin').value = v.origin;}
+    $('srcOrigin').textContent = v.srcOrigin || 'غير محدد';
+    $('srcOrigin').className = 'src' + (S.booking && S.origin == null ? ' lock' : (!v.origin ? ' assume' : ''));
+    $('knowCard').hidden = !S.hasProfile;
+    $('knowBody').replaceChildren();
+    if (S.hasProfile) {['مدينة الانطلاق: ' + PROFILE.origin, 'المسافرون المعتادون: ' + partyText(PROFILE.adults, PROFILE.children, PROFILE.ages), 'الاهتمامات: ' + PROFILE.interests].forEach(function (t) { $('knowBody').appendChild(el('p', 'small', t)); });}
+    $('useProfile').checked = S.useProfile;
+    all('[data-pace]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.pace === S.pace)); });
+    $('noCar').checked = S.noCar; if (document.activeElement !== $('budget')) {$('budget').value = S.budget;}
+    $('fixedBtn').disabled = !isDated(v);
+    // الموافقة
+    var list = sendList(v), sig = list.join('|');
+    $('consentList').textContent = list.join('، ');
+    $('consent').checked = S.consentSig === sig;
+    $('consentChanged').hidden = !(S.consentSig && S.consentSig !== sig);
+    $('resultHint').textContent = isDated(v) ? 'نعدّ برنامجًا مؤرخًا. لا حجز ولا دفع.' : 'دون تاريخين نبدأ بتصور مرن، ونحوّله إلى برنامج مؤرخ متى حددت الموعد. لا حجز ولا دفع.';
+    var c = conflict();
+    $('conflictCard').hidden = !c;
+    if (c) { $('conflictText').textContent = c.text; $('conflictKeep').textContent = c.keep; }
+    // الاكتشاف والإجازات
+    $('discTitle').textContent = S.month ? 'ثلاث وجهات تناسبك في ' + S.month : 'ثلاث وجهات تناسبك';
+    $('discBasis').textContent = 'حسب: ' + partyText(v.adults, v.children, v.ages) + (v.origin ? '، من ' + v.origin : '') + (S.note ? '، وما كتبته' : '') + '. مقارنة للاستكشاف، لا أسعار.';
+    $('seasonList').replaceChildren();
+    HOLIDAYS.forEach(function (h) {
+      var b = el('button', 'season ' + h.cls); b.dataset.hol = h.id; b.dataset.fromSeason = '1';
+      var s1 = el('span', 'small', h.when + ' · ' + h.days + ' أيام'); s1.style.color = '#EEF3F1';
+      b.append(s1, el('b', null, h.name)); $('seasonList').appendChild(b);
+    });
+    renderResult(v);
+  }
+
+  function renderResult(v) {
+    var spain = /إسبانيا|اسبانيا|مدريد|غرناطة/.test(S.dest);
+    var dated = isDated(v);
+    $('resKind').textContent = spain ? (dated ? 'برنامج مؤرخ' : 'تصور مرن') : 'لا عينة';
+    $('resKind').className = 'pill ' + (dated && spain ? 'p-ok' : 'p-est');
+    $('resTitle').textContent = (S.dest || 'وجهة غير محددة') + (S.pace === 'هادئ' ? '، على مهل' : '');
+    $('resSub').textContent = whenText(v) + ' · ' + partyText(v.adults, v.children, v.ages);
+    var stops = [];
+    if (spain) {
+      stops.push(v.origin || 'مدينتك؟');
+      if (S.booking) {stops = stops.concat(['مدريد · ليلتان', 'غرناطة · ليلتان', 'مدريد · ليلة']);}
+      else if (/غرناطة/.test(S.dest) && !/مدريد|إسبانيا/.test(S.dest)) {stops.push('غرناطة · 3 ليالٍ');}
+      else {stops = stops.concat(['مدريد · 3 ليالٍ', 'غرناطة · ليلتان']);}
+      stops.push(v.origin || 'مدينتك؟');
+    }
+    $('resRoute').replaceChildren();
+    stops.forEach(function (t, i) { if (i) {$('resRoute').appendChild(document.createTextNode(' ← '));} $('resRoute').appendChild(el('span', null, t)); });
+    $('noSample').hidden = spain; $('flexBlock').hidden = !spain || dated; $('datedBlock').hidden = !spain || !dated;
+    if (spain && !dated) {
+      var basis = v.origin === 'الرياض' && v.adults === 2 && v.children === 1;
+      var h = holiday();
+      var best = S.when === 'holiday' && h ? 'خلال ' + h.name : (S.month ? S.month + '، الأسبوع الأقل ازدحامًا' : (v.start ? 'ابتداءً من ' + fmt(v.start) : 'منتصف يناير، أقل ازدحامًا'));
+      $('flexBody').textContent = '• المدن والليالي والترتيب · • أنسب فترة: ' + best + ' · • أبرز التجارب لكل مدينة' + (S.places.length ? ' (تشمل ما اخترته)' : '') + ' · • ' + (basis ? 'نطاق تكلفة تقديري نحو 20 – 26 ألف ر.س، أساسه عائلة من 3 من الرياض' : 'نطاق التكلفة يُقدَّر بعد الإعداد لهذه المدخلات');
+    }
+    $('saveTrip').hidden = !spain;
+  }
+
+  function go(id) {
+    var t = $(id) && $(id).classList.contains('screen') ? id : 'hub';
+    all('.screen').forEach(function (s) { s.classList.toggle('on', s.id === t); });
+    S.screen = t; save(); render();
+    $('noteT').textContent = NOTES[t][0]; $('noteB').textContent = NOTES[t][1];
+    $('scroll').scrollTop = 0;
+  }
+
+  // المساعد: فهم بقواعد ثابتة (محاكاة)
+  function parse(t) {
+    var r = {fields: {}, said: [], intent: 'plan'};
+    if (/احجز|أريد حجز|اريد حجز|حجز فندق/.test(t)) {r.intent = 'service';}
+    var dm = t.match(/(إسبانيا|اسبانيا|جورجيا|تركيا|اليابان|مدريد|غرناطة)/);
+    if (dm) { r.fields.dest = dm[1].replace('اسبانيا', 'إسبانيا'); r.said.push('الوجهة: ' + r.fields.dest); }
+    var mm = t.match(/(ديسمبر|يناير|فبراير|مارس|الصيف|الربيع)/);
+    var lm = t.match(/(نهاية أسبوع|أسبوعين|أسبوعان|أسبوع|اسبوع)/);
+    if (mm || lm) {
+      r.fields.when = 'month'; r.fields.month = mm ? mm[1] : '';
+      r.fields.len = lm ? lm[1].replace('اسبوع', 'أسبوع').replace('أسبوعين', 'أسبوعان') : '';
+      r.said.push((r.fields.len || 'مدة مرنة') + (r.fields.month ? ' في ' + r.fields.month : ''));
+    }
+    var adults = null, children = null;
+    if (/زوجتي|زوجي/.test(t)) {adults = 2;} else if (/وحدي|لوحدي/.test(t)) {adults = 1;}
+    if (/ولدي|بنتي|ابني|طفلي/.test(t)) {children = 1;} else if (/عيالي|أطفالي|اطفالي/.test(t)) {children = 2;}
+    if (adults != null) { r.fields.adults = adults; r.fields.children = children == null ? 0 : children; r.said.push(partyText(adults, r.fields.children, [])); }
+    var am = t.match(/عمر\S*\s*(\d+)/);
+    if (am) { r.fields.ages = [Number(am[1])]; r.said.push('العمر: ' + am[1]); }
+    if (/الركض|هادئ|مهل|راحة/.test(t)) { r.fields.pace = 'هادئ'; r.said.push('إيقاع هادئ'); }
+    if (/دافي|دافئ/.test(t)) {r.said.push('وجهة دافئة');}
+    if (!dm && r.intent === 'plan' && /لا أعرف|ما أعرف|وين|اقترح/.test(t)) {r.intent = 'discover';}
+    return r;
+  }
+  function clearFromAssistant() {
+    Object.keys(S.src).forEach(function (k) {
+      if (S.src[k] !== 'مما كتبت') {return;}
+      if (k === 'dest') {S.dest = '';}
+      if (k === 'when') { S.when = 'flex'; S.month = ''; S.len = ''; }
+      if (k === 'party') { S.adults = null; S.children = null; S.ages = []; }
+      delete S.src[k];
+    });
+  }
+  function askSend(text) {
+    var t = (text || $('askIn').value).trim(); if (!t) {return;}
+    $('chat').appendChild(el('div', 'bubble me', t));
+    var r = parse(t), f = r.fields;
+    clearFromAssistant();
+    if (f.dest) { S.dest = f.dest; S.src.dest = 'مما كتبت'; S.places = []; }
+    if (f.when) { S.when = f.when; S.month = f.month; S.len = f.len; S.start = null; S.end = null; S.src.when = 'مما كتبت'; }
+    if (f.adults != null) { S.adults = f.adults; S.children = f.children; S.ages = f.ages || []; S.src.party = 'مما كتبت'; }
+    else if (f.ages) {S.ages = f.ages;}
+    if (f.pace) {S.pace = f.pace;}
+    S.note = t; S.intent = r.intent;
+    var v = eff();
+    var chips = r.said.map(function (x) { return [x, '']; });
+    var reply, title, target = 'direct', label = 'راجع الطلب', disabled = false;
+    if (r.intent === 'service') {
+      chips = [['خدمة: حجز فندق', '']];
+      if (v.origin) {chips.push(['مدينتك: ' + v.origin + ' (من حسابك)', 'acct']);}
+      chips.push(['المدينة؟', 'miss'], ['التاريخ؟', 'miss']);
+      reply = 'في أي مدينة وأي تاريخ؟ أعرض الخيارات والشروط، ولا أحجز ولا أدفع دون تفويضك. لا تحتاج خطة رحلة كاملة لهذا. (محاكاة)';
+      title = 'طلب خدمة'; label = 'تابع الخدمة (لاحقًا)'; disabled = true;
+    } else {
+      if (f.adults == null) {chips.push([partyText(v.adults, v.children, v.ages) + (prof() ? ' (من حسابك)' : ' (افتراض)'), prof() ? 'acct' : 'miss']);}
+      if (v.origin) {chips.push(['الانطلاق: ' + v.origin + (S.origin != null ? '' : ' (من حسابك)'), 'acct']);}
+      if (r.intent === 'discover') {
+        chips.push(['الوجهة: نقترحها', 'miss']);
+        reply = 'سأقترح ثلاث وجهات تناسب ما كتبت. (محاكاة)'; title = 'اكتشاف'; target = 'discover'; label = 'اعرض الوجهات المقترحة';
+      } else {
+        if (!f.dest) {chips.push(['الوجهة؟', 'miss']);}
+        reply = f.dest ? 'فهمت. راجع الطلب، وإن كان صحيحًا نعدّ رحلتك. (محاكاة)' : 'إلى أين تفكر؟ أو أقترح عليك ثلاث وجهات. (محاكاة)';
+        title = 'فهمنا';
+      }
+    }
+    $('uTitle').textContent = title; $('toRequest').textContent = label; $('toRequest').disabled = disabled; $('toRequest').dataset.target = target;
+    $('uChips').replaceChildren();
+    chips.forEach(function (c) { var x = el('button', 'u' + (c[1] ? ' ' + c[1] : ''), c[0]); x.dataset.fix = '1'; $('uChips').appendChild(x); });
+    $('understoodCard').hidden = false;
+    $('chat').appendChild(el('div', 'bubble ai', reply));
+    $('askIn').value = ''; save(); render();
+  }
+
+  function submit() {
+    var v = eff(), ok = true, first = null;
+    if (!S.dest.trim()) { $('destErr').hidden = false; first = $('dest'); ok = false; }
+    if (S.start && S.end && span(S.start, S.end) < 0) { S.whenOpen = true; ok = false; first = first || $('whenCard'); }
+    if (conflict()) { ok = false; first = first || $('conflictCard'); }
+    var sig = sendList(v).join('|');
+    $('consentErr').hidden = S.consentSig === sig;
+    if (S.consentSig !== sig) { ok = false; first = first || $('consent'); }
+    if (!ok) { save(); render(); if (first) { first.scrollIntoView({block: 'center'}); if (first.focus) {first.focus();} } return; }
+    go('result');
+  }
+  function saveTrip() {
+    var v = eff();
+    var snap = {dest: S.dest, when: S.when, month: S.month, len: S.len, holiday: S.holiday, start: S.start, end: S.end, adults: S.adults, children: S.children, ages: S.ages, origin: S.origin, places: S.places, pace: S.pace, noCar: S.noCar, budget: S.budget, note: S.note, booking: S.booking, src: S.src, consentSig: S.consentSig};
+    S.trips = S.trips.filter(function (x) { return x.title !== S.dest; });
+    S.trips.unshift({title: S.dest, kind: isDated(v) ? 'برنامج مؤرخ' : 'تصور مرن محفوظ', state: JSON.stringify(snap)});
+    $('savedMsg').hidden = false;
+    $('savedMsg').textContent = 'حُفظت في رحلاتي بكل سياقها' + (S.booking ? ' وحجزها المحمي' : '') + '. تجدها في المدخل.';
+    save(); render();
+  }
+  var ACTIONS = {
+    dismissBanner: function () { S.bannerOff = true; },
+    attachBooking: function () { S.booking = Object.assign({}, BOOKING); if (!S.dest) { S.dest = 'إسبانيا'; S.src.dest = '🔒 من حجزك'; } S.when = 'exact'; S.start = null; S.end = null; return 'direct'; },
+    detachBooking: function () { S.booking = null; },
+    conflictDetach: function () { S.booking = null; },
+    conflictKeep: function () { var c = conflict(); if (c) {c.fix();} },
+    whenToggle: function () { S.whenOpen = !S.whenOpen; },
+    usePlaces: function () {
+      var picked = all('input[name=pl]:checked').map(function (x) { return x.value; });
+      $('placesErr').hidden = picked.length > 0;
+      if (!picked.length) {return null;}
+      S.places = picked; S.dest = 'غرناطة'; S.src.dest = 'من المقطع'; return 'direct';
+    },
+    useList: function () { S.places = ['آيا صوفيا', 'الجامع الأزرق', 'قصر توبكابي', 'البوسفور', 'حديقة غولهانة', 'برج غلطة']; S.dest = 'إسطنبول'; S.src.dest = 'من قائمتك'; return 'direct'; },
+    likePrevCalm: function () { S.dest = 'تركيا'; S.pace = 'هادئ'; S.places = []; S.src.dest = 'من رحلتك السابقة'; return 'direct'; },
+    toDated: function () { S.when = 'exact'; S.whenOpen = true; return 'direct'; },
+    reset: function () { try { localStorage.removeItem(KEY); } catch (x) { storageOff(x); } S = fresh(); $('scnProfile').checked = true; $('scnMail').checked = true; $('chat').replaceChildren(); $('understoodCard').hidden = true; return 'hub'; }
+  };
+  function onField(t) {
+    var d = t.dataset;
+    if (d.dest) { S.dest = d.dest; S.src.dest = ''; $('destErr').hidden = true; return true; }
+    if (d.when) { S.when = d.when; if (d.when !== 'exact') { S.start = null; S.end = null; } S.src.when = ''; return true; }
+    if (d.month) { S.month = d.month; return true; }
+    if (d.len) { S.len = d.len; return true; }
+    if (d.pace) { S.pace = S.pace === d.pace ? '' : d.pace; return true; }
+    if (d.k) {
+      var v = eff(), cur = {adults: v.adults, children: v.children};
+      cur[d.k] = Math.max(d.k === 'adults' ? 1 : 0, Math.min(20, cur[d.k] + Number(d.d)));
+      S.adults = cur.adults; S.children = cur.children; S.ages = v.ages.slice(0, cur.children); S.src.party = 'أدخلته'; return true;
+    }
+    return false;
+  }
+  function onFocus(f) {
+    if (f === 'when') { S.whenOpen = true; save(); render(); $('whenCard').scrollIntoView({block: 'center'}); return; }
+    var target = {origin: $('origin'), dest: $('dest'), party: $('partyCard')}[f];
+    target.scrollIntoView({block: 'center'}); if (f !== 'party') {target.focus();}
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('button,[data-focus]'); if (!t || t.disabled) {return;}
+    var d = t.dataset;
+    if (d.focus) {return onFocus(d.focus);}
+    if (d.resume != null) { Object.assign(S, JSON.parse(S.trips[Number(d.resume)].state)); go('result'); return; }
+    if (onField(t)) { save(); render(); return; }
+    if (d.hol) { S.holiday = d.hol; S.when = 'holiday'; S.start = null; S.end = null; S.src.when = 'من الإجازة القادمة'; save(); if (d.fromSeason) {go('direct');} else {render();} return; }
+    if (d.pick) { S.dest = d.pick; S.src.dest = 'من الاقتراحات'; S.places = []; go('direct'); return; }
+    if (d.example) { askSend(d.example); return; }
+    if (d.fix) { go('direct'); return; }
+    if (t.id === 'submit') { submit(); return; }
+    if (t.id === 'saveTrip') { saveTrip(); return; }
+    if (t.id === 'toRequest') { go(d.target || 'direct'); return; }
+    if (ACTIONS[t.id]) { var next = ACTIONS[t.id](); save(); if (next) {go(next);} else {render();} if (t.id === 'toDated') {$('whenCard').scrollIntoView({block: 'center'});} return; }
+    if (d.go) {go(d.go);}
+  });
+  $('dest').addEventListener('input', function () { S.dest = this.value; S.src.dest = ''; if (S.dest.trim()) {$('destErr').hidden = true;} save(); render(); });
+  $('origin').addEventListener('input', function () { S.origin = this.value; save(); render(); });
+  $('start').addEventListener('change', function () { S.start = this.value || null; save(); render(); });
+  $('end').addEventListener('change', function () { S.end = this.value || null; save(); render(); });
+  $('ages').addEventListener('change', function (e) {
+    var s = e.target; if (!s.dataset.age) {return;}
+    var v = eff(), ages = v.ages.slice(0, v.children);
+    while (ages.length < v.children) {ages.push('');}
+    ages[Number(s.dataset.age)] = s.value === '' ? '' : Number(s.value);
+    S.ages = ages; save(); render();
+  });
+  $('useProfile').addEventListener('change', function () { S.useProfile = this.checked; save(); render(); });
+  $('noCar').addEventListener('change', function () { S.noCar = this.checked; save(); render(); });
+  $('budget').addEventListener('input', function () { S.budget = this.value; save(); render(); });
+  $('consent').addEventListener('change', function () { S.consentSig = this.checked ? sendList(eff()).join('|') : ''; if (this.checked) {$('consentErr').hidden = true;} save(); render(); });
+  $('scnProfile').addEventListener('change', function () { S.hasProfile = this.checked; save(); render(); });
+  $('scnMail').addEventListener('change', function () { S.mailBooking = this.checked; if (!this.checked) {S.booking = null;} save(); render(); });
+  $('askHub').addEventListener('submit', function (e) { e.preventDefault(); var v = $('askHubIn').value.trim(); $('askHubIn').value = ''; go('assistant'); if (v) {askSend(v);} });
+  $('askForm').addEventListener('submit', function (e) { e.preventDefault(); askSend(); });
+  $('pasteForm').addEventListener('submit', function (e) { e.preventDefault(); $('placesOut').hidden = false; });
+
+  $('scnProfile').checked = S.hasProfile; $('scnMail').checked = S.mailBooking;
+  var h = location.hash.slice(1);
+  go($(h) && $(h).classList.contains('screen') ? h : S.screen);
+  window.addEventListener('hashchange', function () { var x = location.hash.slice(1); if ($(x)) {go(x);} });
+})();
+</script>
+</body>
+</html>
