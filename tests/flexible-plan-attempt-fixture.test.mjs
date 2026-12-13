@@ -6,6 +6,8 @@ import {initializeGenerationJobMetadata} from '../server/generation-job-store.mj
 import {GENERATION_LIMITS} from '../server/itinerary-planner.mjs';
 import {flexibleFixtureAttemptAccess} from '../server/flexible-plan-attempt-fixture.mjs';
 import {assertSchema} from './contract-response-check.mjs';
+import {flexibleFixtureAccess} from '../server/unified-flexible-fixture-store.mjs';
+import {readUnifiedSavedFixture} from '../server/unified-saved-fixture-reader.mjs';
 
 const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-trip-flexible.json',import.meta.url),'utf8'));
 const now=Date.parse('2026-12-13T06:00:00Z');
@@ -97,4 +99,79 @@ test('a protected fact changed after claim but before dispatch is not sent',asyn
  await assert.rejects(f.access().start(f.request),{code:'FLEXIBLE_FIXTURE_CONTEXT_MISMATCH'});
  assert.equal(f.calls(),0);
  assert.equal(f.db.prepare('SELECT status FROM owned_attempts').get().status,'started');
+});
+
+const lifecycle=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-trip-lifecycle.json',import.meta.url),'utf8'));
+function connectedFixture(t){
+ const f=fixture(t);
+ f.request.context=structuredClone(lifecycle.savedFlexible.context);
+ f.trusted.request=structuredClone(f.request);
+ f.model.plan=structuredClone(lifecycle.savedFlexible.plan);
+ const source={id:'synthetic-source',url:'https://example.org/fixture',title:'Fixture',retrievedAt:new Date(now).toISOString(),text:'Synthetic visit'};
+ f.model.plan.experiences=[{title:'Fixture experience',stopId:f.model.plan.stops[0].id,reason:'Fixture',citations:[{url:source.url,quote:source.text}]}];
+ f.options.readObservations=()=>[source];
+ const saved=()=>flexibleFixtureAccess(f.db,{ownerId:f.options.ownerId,clock:f.options.clock});
+ const read=tripId=>readUnifiedSavedFixture(f.db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?').get(f.options.ownerId,tripId))?.trip;
+ return {...f,saved,read};
+}
+async function generateAndSave(f){
+ const draft=await f.access().start(f.request);
+ assert.equal(draft.status,'draft_ready');
+ assert.deepEqual(f.access().recover(f.request),draft);
+ const save={requestId:f.request.requestId,draftId:draft.outcome.draftId,resultRevision:draft.outcome.revision,tripId:null,baseRevision:null};
+ assertSchema('UnifiedTripSaveProposed',save);
+ const trip=f.saved().saveFirst(save);
+ assert.deepEqual(f.read(trip.id),trip);
+ assert.deepEqual(f.saved().saveFirst(save),trip);
+ assert.deepEqual(await f.access().start(f.request),{status:'saved',tripId:trip.id});
+ assert.equal(f.calls(),1);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
+ assert.deepEqual(trip.context,f.request.context);
+ assert.deepEqual(trip.timing,f.request.timing);
+ assert.deepEqual(trip.plan,draft.outcome.plan);
+ assert.deepEqual(trip.sources,draft.outcome.sources);
+ assert.ok(!JSON.stringify(trip).includes(f.request.authorizationRef));
+ return trip;
+}
+function seedConversionPreview(f,trip){
+ const conversion={...lifecycle.conversion,tripId:trip.id,draftId:trip.draftId,baseRevision:trip.revision};
+ const preview={...structuredClone(lifecycle.preview),tripId:trip.id,draftId:trip.draftId,
+  baseRevision:trip.revision,protectedBookingRefs:trip.context.protectedBookingRefs};
+ const decision={...lifecycle.approve,tripId:trip.id,baseRevision:trip.revision};
+ const expires=now+GENERATION_LIMITS.ttlMinutes*60000;
+ // A precomputed synthetic dated preview: no dated-model dispatch or booking.
+ f.db.prepare("INSERT INTO owned_attempts(owner_id,id,created_at,status,input_fingerprint,result_trip_id,result_revision,result_expires_at) VALUES(?,?,?,'draft_ready',?,?,?,?)")
+  .run(f.options.ownerId,conversion.requestId,now,'synthetic-conversion',trip.id,trip.revision,expires);
+ f.db.prepare('INSERT INTO owned_generation_drafts(owner_id,id,expires_at,body) VALUES(?,?,?,?)')
+  .run(f.options.ownerId,conversion.requestId,expires,JSON.stringify({kind:'unified_conversion_fixture',version:1,baseSnapshot:trip,conversion,preview}));
+ return {conversion,preview,decision};
+}
+test('connected fixture generates, recovers, saves and reads the same trip then approves a dated preview',async t=>{
+ const f=connectedFixture(t),trip=await generateAndSave(f);
+ assert.deepEqual(trip.plan.experiences[0].sourceIds,['synthetic-source']);
+ assert.equal(trip.timing.startDate,null);
+ assert.equal(trip.timing.endDate,null);
+ const {conversion,preview,decision}=seedConversionPreview(f,trip);
+ assert.deepEqual(f.read(trip.id),trip);
+ const converted=f.saved().decideConversion(conversion.requestId,decision);
+ assert.equal(converted.status,'approved');
+ assert.equal(converted.trip.id,trip.id);
+ assert.equal(converted.trip.draftId,trip.draftId);
+ assert.equal(converted.trip.revision,trip.revision+1);
+ assert.deepEqual(converted.trip.context,trip.context);
+ assert.deepEqual(converted.trip.journey,preview.journey);
+ assert.deepEqual(f.read(trip.id),converted.trip);
+ assert.deepEqual(f.saved().decideConversion(conversion.requestId,decision),converted);
+ assert.equal(f.calls(),1);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
+ assert.equal(flexibleFixtureAccess(f.db,{ownerId:'fixture-B',clock:f.options.clock}).read(trip.id),null);
+});
+test('rejecting a dated preview after generation and save retains the original flexible trip',async t=>{
+ const f=connectedFixture(t),trip=await generateAndSave(f);
+ const {conversion,decision}=seedConversionPreview(f,trip);
+ const result=f.saved().decideConversion(conversion.requestId,{...decision,decision:'reject'});
+ assert.deepEqual(result,{status:'rejected',trip});
+ assert.deepEqual(f.read(trip.id),trip);
+ assert.equal(f.calls(),1);
 });
