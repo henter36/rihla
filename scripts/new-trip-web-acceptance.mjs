@@ -192,6 +192,35 @@ try{
  const draftsReceived=()=>bodies.filter(b=>b.method!=='POST'||b.path==='/itineraries/generate').map(b=>b.json).filter(j=>j?.status==='itinerary_draft'&&j.model);
  const generateCalls=()=>[...requests.values()].filter(r=>r.method==='POST'&&/^\/itineraries\/(generate|jobs)$/.test(r.path)).length;
 
+ // «ابدأ من أي شيء» (#583): «أعرف وجهتي» → destination → two dates → consent → «أعدّ رحلتي». The dated
+ // request continues in the existing form with the destination, dates and travelers already filled.
+ async function startDated(dest){
+  await until(()=>exists('button','أعرف وجهتي',false),'trip start');
+  await shot('start-hub');
+  await press('button','أعرف وجهتي',false);
+  await type('إلى أين؟',dest);
+  // Without consent nothing is sent; without dates the approved flexible plan is shown, and nothing is sent either.
+  const before=requests.size;
+  await press('button','أعدّ رحلتي');
+  await until(async()=>(await lines()).some(l=>l.startsWith('الموافقة مطلوبة')),'consent asked before sending');
+  await press('checkbox','أوافق على إرسال',false);
+  await shot('start-request');
+  await press('button','أعدّ رحلتي');
+  await until(()=>exists('button','حدّد التاريخين'),'the flexible plan');
+  assert.ok((await lines()).some(l=>l.includes('لم يُرسل شيء')),'the flexible plan says nothing was sent');
+  await shot('start-flexible');
+  assert.equal(requests.size,before,'no request for a flexible plan or without consent');
+  await press('button','حدّد التاريخين');await sleep(200);
+  const day=await evaluate(`[...document.querySelectorAll('[role="button"][aria-label]')].filter(e=>e.getClientRects().length&&/^\\d{4}-\\d{2}-\\d{2}$/.test(e.getAttribute('aria-label'))&&e.getAttribute('aria-disabled')!=='true').map(e=>e.getAttribute('aria-label'))[0]`);
+  assert.ok(day,'a selectable day');
+  await pressAt(`[...document.querySelectorAll('[aria-label=${q(day)}]')].filter(e=>e.getClientRects().length)[0]`,'departure '+day);
+  await pressAt(`[...document.querySelectorAll('[aria-label=${q(day)}]')].filter(e=>e.getClientRects().length).pop()`,'return '+day);
+  await press('checkbox','أوافق على إرسال',false);
+  await press('button','أعدّ رحلتي');
+  await until(()=>exists('button','اقترح البرنامج'),'the dated request continues in the form');
+  const kept=await evaluate(`document.querySelector('input[aria-label="إلى أين؟"]')?.value`);
+  assert.equal(kept,dest,'the destination is carried over, not asked again');
+ }
  async function connect(){
   await cdp('Page.navigate',{url:base+'/'});
   await until(()=>exists('button','متابعة'),'consent screen');
@@ -312,7 +341,7 @@ try{
   // An empty «رحلاتي» offers «خطّط رحلة»; a list offers «+ رحلة جديدة».
   await until(async()=>await exists('button','+ رحلة جديدة')||await exists('button','خطّط رحلة',false),'trips list');
   if(await exists('button','+ رحلة جديدة'))await press('button','+ رحلة جديدة');else await press('button','خطّط رحلة',false);
-  await type('إلى أين؟','مدريد التجريبية');
+  await startDated('مدريد التجريبية');
   await type('أين ستقيم؟','fixture-base');
   await press('radio','1');
   await press('button','تفاصيل إضافية (اختياري)',false);await sleep(200);await press('checkbox','فن');
@@ -359,7 +388,7 @@ try{
  await connect();
  await until(()=>exists('button','+ رحلة جديدة'),'trips list');
  await press('button','+ رحلة جديدة');
- await type('إلى أين؟','مدريد');
+ await startDated('مدريد');
  await type('أين ستقيم؟','فندق اصطناعي');
  await press('radio','3');
  await press('button','تفاصيل إضافية (اختياري)',false);await sleep(200);await press('checkbox','فن');

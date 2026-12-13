@@ -6,6 +6,7 @@ import {useFonts,IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPle
 import {Banner,Button,TabBar,Txt} from './components';
 import TripsScreen from './screens/TripsScreen';
 import NewTripFlow from './screens/NewTripFlow';
+import TripStart from './screens/TripStart';
 import {openExternal,useMail} from './use-mail';
 const mm=require('./mail-model.cjs');
 import NowScreen from './screens/NowScreen';
@@ -34,6 +35,7 @@ const rcm=require('./recheck-model.cjs');
 const am=require('./activity-model.cjs');
 const brm=require('./booking-request-model.cjs');
 const pm=require('./prefs-model.cjs');
+const tr=require('./trip-request-model.cjs');
 const plm=require('./placement-model.cjs');
 const om=require('./offline-model.cjs');
 const wm=require('./wishlist-model.cjs');
@@ -81,11 +83,13 @@ function ReferenceTrip({program,plan,onBack,onOpenUrl}){
   onOpenVisit={item=>setVisit({dayId:view.dayId,id:item.activityId})}
   lodgingLine={view.empty?null:`من ${view.startPlace} إلى ${view.endPlace}`}/>;
 }
-function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction,onForward}){
+function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction,onForward,account}){
+ const fromBooking=offline?null:id=>{const initial=mail.formFor(id);if(initial)setNewTrip({initial})};
+ // «ابدأ من أي شيء» (#583): a new trip starts here; a dated request continues in the form below.
+ if(newTrip&&!newTrip.initial&&!newTrip.resume)return <ScreenBoundary onBack={()=>setNewTrip(false)}><TripStart account={account} arrivals={mail.arrivals} onStartFrom={fromBooking} onForward={onForward} onDated={initial=>setNewTrip({initial})} onCancel={()=>setNewTrip(false)}/></ScreenBoundary>;
  // A render error here shows a message instead of closing the app (#21); the saved request stays.
  if(newTrip)return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source)} initial={newTrip.initial} resume={newTrip.resume??null} onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
  const start=offline?null:()=>setNewTrip({});
- const fromBooking=offline?null:id=>{const initial=mail.formFor(id);if(initial)setNewTrip({initial})};
  // A new trip still being built when the app closed (#320); reading it back needs the server.
  const resume=pending.record&&!offline?{...nt.pendingView(pending.record),onResume:()=>setNewTrip({resume:pending.record}),onDismiss:()=>pending.remember(null)}:null;
  return <TripsScreen view={view} onOpenTrip={onOpen} onAction={onAction} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking} onOpenBooking={offline?null:onOpenBooking} resume={resume} onForward={onForward}/>;
@@ -494,7 +498,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
      gaps={mm.gapsView(program.gaps,Date.now(),dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onOpenUrl={u=>openExternal(u,setNote)}
      {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}
      {...recheckProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,today,!offline&&recheckDay)}/>}
-   {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} onAction={data.focus?runAction:null} onForward={()=>setDest('account')}/>}
+   {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} onAction={data.focus?runAction:null} onForward={()=>setDest('account')} account={tr.accountFromPrefs(data.preferences)}/>}
    {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}
      checks={data.focus?cm.readChecks(checksText,data.focus.id):{}} onToggleCheck={data.focus?(itemId,done)=>toggleCheck(data.focus.id,itemId,done):null}/>}
    {dest==='account'&&editing&&!privacy&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
