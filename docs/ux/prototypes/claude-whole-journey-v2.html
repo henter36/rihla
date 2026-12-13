@@ -133,7 +133,7 @@ html.no-js .assist{margin:0 14px 10px}
 <div class="chips"><button class="chip" data-go="s-wish">لديّ وجهة</button><button class="chip" data-go="s-discover">لا أعرف الوجهة بعد</button><button class="chip" data-go="s-wish">وصلني حجز</button></div>
 </div>
 </div>
-<button class="assist" aria-label="اسأل المساعد">اسأل رحلة</button>
+<button class="assist">اسأل رحلة</button>
 <nav class="nav" aria-label="التنقل الرئيسي"><a href="#s-trips" aria-current="page">رحلاتي</a><a href="#s-now">الآن</a><a href="#s-discover">استكشف</a><a href="#s-account">حسابي</a></nav>
 </section>
 
@@ -564,7 +564,7 @@ function storageOff(err) { console.warn('rihla preview: localStorage unavailable
     var cur = (store.cases || ['a']).filter(function (x) { return x !== 'a'; });
     var k = b.dataset.scn;
     if (k === 'a') {cur = [];}
-    else if (cur.indexOf(k) >= 0) {cur = cur.filter(function (x) { return x !== k; });} else {cur.push(k);}
+    else if (cur.includes(k)) {cur = cur.filter(function (x) { return x !== k; });} else {cur.push(k);}
     setCases(cur.length ? cur : ['a']);
     if (k === 'f') {show('s-discover');}
   });
