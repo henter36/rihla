@@ -205,7 +205,7 @@ th{background:#F1ECE3}
 </div>
 
 <div class="card">
-<div class="row"><b>الانطلاق من</b><span class="src" id="srcOrigin"></span></div>
+<div class="row"><label for="origin" style="font-weight:700">الانطلاق من</label><span class="src" id="srcOrigin"></span></div>
 <input class="i" id="origin" placeholder="مدينتك (اختياري، يحسّن الذهاب والعودة)">
 </div>
 
@@ -358,7 +358,7 @@ th{background:#F1ECE3}
 <span class="small">ينقلك إلى التصور الشامل (المحطات الـ15). <span class="sim">محاكاة: لا إعداد فعلي في الخلفية.</span></span>
 </div>
 <button class="btn2" id="saveTrip">احفظ في رحلاتي</button>
-<span class="small" id="savedMsg" role="status" hidden></span>
+<output class="small" id="savedMsg" hidden></output>
 </div>
 </section>
 
@@ -379,7 +379,7 @@ th{background:#F1ECE3}
 <button class="chip" data-go="hub">1 المدخل</button><button class="chip" data-go="direct">2 الطلب</button><button class="chip" data-go="assistant">3 احكِ لنا</button><button class="chip" data-go="booking">4 عندي حجز</button><button class="chip" data-go="inspire">5 مقطع أو صورة</button><button class="chip" data-go="discover">6 لا أعرف أين</button><button class="chip" data-go="saved">7 محفوظ</button><button class="chip" data-go="season">8 الإجازة</button><button class="chip" data-go="result">9 النتيجة</button>
 </div>
 </div>
-<div class="card"><h3 id="noteT"></h3><p class="muted" id="noteB"></p></div>
+<div class="card"><h3 id="noteT">المدخل</h3><p class="muted" id="noteB"></p></div>
 </div>
 </div>
 
@@ -410,8 +410,7 @@ th{background:#F1ECE3}
 <script>
 'use strict';
 // التخزين المحلي اختياري: إن رفضه المتصفح تبقى المعاينة في الذاكرة ونسجل السبب للمطور.
-var storageErrors = [];
-function storageOff(err) { storageErrors.push(String(err && err.message || err)); }
+function storageOff(err) { console.warn('rihla preview: localStorage unavailable', err); }
 (function () {
   document.documentElement.classList.remove('no-js');
   var $ = function (id) { return document.getElementById(id); };

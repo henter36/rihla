@@ -149,7 +149,7 @@ th{background:#F1ECE3;font-weight:700}
 <div class="understood" id="uChips"></div>
 <span class="small">اضغط أي فهم خاطئ لتصحيحه. ما ينقص بالأصفر، وسأسأل عنه بسؤال واحد فقط إن لزم.</span>
 </div>
-<div class="composer"><textarea id="msg" placeholder="اكتب أو تكلّم…">أبي أسبوع في إسبانيا آخر ديسمبر أنا وزوجتي وولدي عمره 7، ما نحب الركض بين المدن</textarea><button class="mic" aria-label="تحدث">🎙</button></div>
+<div class="composer"><textarea id="msg" aria-label="اكتب طلبك" placeholder="اكتب أو تكلّم…">أبي أسبوع في إسبانيا آخر ديسمبر أنا وزوجتي وولدي عمره 7، ما نحب الركض بين المدن</textarea><button class="mic" aria-label="تحدث">🎙</button></div>
 <button class="btn" id="send">أرسل</button>
 </div>
 <div class="nav"><span>رحلاتي</span><span>الآن</span><span>استكشف</span><span>حسابي</span></div>
@@ -184,7 +184,7 @@ th{background:#F1ECE3;font-weight:700}
 <div class="step on" data-s="1">
 <span class="small">1 من 4 · يمكنك التخطي</span>
 <p class="qtitle">إلى أين؟</p>
-<input class="f" placeholder="مدينة، بلد، أو منطقة">
+<label for="dDest" class="small">الوجهة</label><input class="f" id="dDest" placeholder="مدينة، بلد، أو منطقة">
 <div class="chips"><button class="chip">إسبانيا</button><button class="chip">البوسنة</button><button class="chip">جورجيا</button><button class="chip">المالديف</button></div>
 <button class="bigopt"><b>لا أعرف بعد</b><span class="small">نقترح 3 وجهات حسب الموسم ومن معك</span></button>
 </div>
@@ -192,7 +192,7 @@ th{background:#F1ECE3;font-weight:700}
 <span class="small">2 من 4</span>
 <p class="qtitle">متى؟</p>
 <div class="chips" id="dmode"><button class="chip" aria-pressed="true" data-m="exact">تواريخ محددة</button><button class="chip" data-m="flex">مرن</button></div>
-<div id="dexact" style="display:flex;flex-direction:column;gap:8px"><input class="f" value="20 – 25 ديسمبر 2026"><span class="small">6 أيام و5 ليالٍ</span></div>
+<div id="dexact" style="display:flex;flex-direction:column;gap:8px"><label for="dDates" class="small">التواريخ</label><input class="f" id="dDates" value="20 – 25 ديسمبر 2026"><span class="small">6 أيام و5 ليالٍ</span></div>
 <div id="dflex" style="display:none;flex-direction:column;gap:8px">
 <div class="chips"><button class="chip">نهاية أسبوع</button><button class="chip" aria-pressed="true">أسبوع</button><button class="chip">أسبوعان</button></div>
 <div class="chips"><button class="chip">ديسمبر</button><button class="chip" aria-pressed="true">يناير</button><button class="chip">فبراير</button></div>

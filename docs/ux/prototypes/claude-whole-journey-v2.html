@@ -537,8 +537,7 @@ html.no-js .assist{margin:0 14px 10px}
 <script>
 'use strict';
 // التخزين المحلي اختياري: إن رفضه المتصفح تبقى المعاينة في الذاكرة ونسجل السبب للمطور.
-var storageErrors = [];
-function storageOff(err) { storageErrors.push(String(err && err.message || err)); }
+function storageOff(err) { console.warn('rihla preview: localStorage unavailable', err); }
 (function () {
   var root = document.documentElement;
   root.classList.remove('no-js'); root.classList.add('js');
@@ -555,8 +554,8 @@ function storageOff(err) { storageErrors.push(String(err && err.message || err))
     window.scrollTo(0, 0);
   }
   function setCases(list) {
-    document.body.setAttribute('data-scn', list.join(' '));
-    document.querySelectorAll('#cases .chip').forEach(function (b) { b.setAttribute('aria-pressed', String(list.indexOf(b.dataset.scn) >= 0)); });
+    document.body.dataset.scn = list.join(' ');
+    document.querySelectorAll('#cases .chip').forEach(function (b) { b.setAttribute('aria-pressed', String(list.includes(b.dataset.scn))); });
     store.cases = list; save();
   }
   // الحالات: «أ» وحدها أو مجموعة من غيرها
