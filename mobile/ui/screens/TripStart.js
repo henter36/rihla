@@ -4,12 +4,13 @@
 // form while the contract still needs lodging, zone and mode; a flexible plan is approved (owner,
 // 13 Dec) and waits for its contract, so nothing is sent for it yet.
 import React,{useMemo,useState} from 'react';
-import {Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
+import {ActivityIndicator,Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
 import {Banner,Button,Card,Txt} from '../components';
 import {DatePicker} from '../Pickers';
 import {Radio} from '../PlaceSearch';
 import {Stepper} from './PreferenceEditor';
 const tr=require('../trip-request-model.cjs');
+const uc=require('../unified-trip-client.cjs');
 const nt=require('../new-trip-model.cjs');
 const pm=require('../picker-model.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
@@ -108,17 +109,48 @@ function Request({req,account,setReq,onSubmit,onBack}){
  </View>;
 }
 
-function Flexible({req,account,onDates,onBack}){
+// The flexible plan (#600): cities and nights, experiences, period and a cost with its basis.
+// Unknown stays unknown; no dates, availability or booking.
+function FlexiblePlan({view}){
+ return <View style={s.gap16}>
+  <Txt style={s.muted}>{view.length}{view.nights?` · ${view.nights}`:''}</Txt>
+  <Txt weight="semibold">{view.route.join(' ← ')}</Txt>
+  {view.stops.map(st=><Card key={st.id} style={s.gap}>
+   <View style={s.head}><Txt weight="bold">{st.city}</Txt><Txt style={s.caption}>{st.nights}</Txt></View>
+   <Txt style={s.caption}>{st.reason}</Txt>
+   {st.experiences.map(x=><Txt key={x.title}>• {x.title}<Txt style={s.caption}>{` — ${x.reason}${x.sourced?'':' (بلا مصدر بعد)'}`}</Txt></Txt>)}
+  </Card>)}
+  {view.period&&<Txt>{view.period}</Txt>}
+  {view.cost&&<Card style={s.gap}><Txt weight="semibold">{view.cost.text}</Txt><Txt style={s.caption}>{view.cost.basis}</Txt></Card>}
+  {view.unknown&&<Txt style={s.caption}>{view.unknown}</Txt>}
+  {view.constraints.map(t=><Txt key={t} style={s.caption}>• {t}</Txt>)}
+  {view.uncertainties.map(t=><Banner key={t} tone="info" text={t}/>)}
+  <Txt style={s.caption}>{view.note}</Txt>
+ </View>;
+}
+
+function Flexible({req,account,planFlexible,onDates,onBack}){
  const u=tr.understanding(req,account);
+ const [state,setState]=useState(planFlexible?{busy:true}:null);
+ React.useEffect(()=>{
+  if(!planFlexible)return undefined;
+  let live=true;
+  planFlexible(req).then(outcome=>{if(live)setState({view:uc.flexiblePlanView(outcome)})},e=>{if(live)setState({error:e?.message||'تعذّر إعداد الخطة المرنة الآن؛ لم يُحفظ شيء.'})});
+  return ()=>{live=false};
+ },[planFlexible,req]);
  return <View style={s.gap16}>
   <Pressable accessibilityRole="button" onPress={onBack} style={s.back}><Txt style={{color:c.primary}}>→ الطلب</Txt></Pressable>
   <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>{u.destination.text}</Txt>
   <Txt style={s.muted}>{`${u.when.text} · ${u.party.text}`}</Txt>
-  <Card style={s.gap}>
+  {!planFlexible&&<Card style={s.gap}>
    <Txt weight="semibold">الخطة المرنة</Txt>
    <Txt style={s.muted}>اعتُمدت: المدن والليالي والترتيب، وأنسب فترة، وأبرز التجارب، ونطاق تكلفة تقديري، دون أسعار مؤكدة أو توفر.</Txt>
    <Banner tone="info" text="إعدادها يصل مع تحديث الخادم الجاري (#485)؛ لم يُرسل شيء. يمكنك الآن تحديد التاريخين للبدء ببرنامج مؤرخ."/>
-  </Card>
+  </Card>}
+  {state?.busy&&<ActivityIndicator color={c.primary} accessibilityLabel="نعدّ الخطة المرنة"/>}
+  {state?.error&&<Banner tone="danger" text={state.error}/>}
+  {state?.view&&<FlexiblePlan view={state.view}/>}
+  {state&&!state.busy&&!state.view&&!state.error&&<Banner tone="danger" text="لم تصل خطة مرنة صالحة؛ لم يُحفظ شيء."/>}
   <Button title="حدّد التاريخين" onPress={onDates}/>
  </View>;
 }
@@ -141,7 +173,8 @@ function Hub({onRequest,arrivals,onStartFrom,onForward,onCancel}){
  </View>;
 }
 
-export default function TripStart({account=null,arrivals=[],onStartFrom,onForward,onDated,onCancel,now=Date.now()}){
+// planFlexible(req) → UnifiedTripOutcome: passed by the shell once the flexible-plan operation exists (#600).
+export default function TripStart({account=null,arrivals=[],onStartFrom,onForward,onDated,onCancel,planFlexible=null,now=Date.now()}){
  const [req,setReq]=useState(()=>tr.newRequest({id:`start-${now}`,now}));
  const [stage,setStage]=useState('hub');
  const [error,setError]=useState(null);
@@ -160,7 +193,7 @@ export default function TripStart({account=null,arrivals=[],onStartFrom,onForwar
    <Request req={req} account={account} setReq={setReq} onSubmit={submit} onBack={()=>setStage('hub')}/>
    {error&&<Banner tone="danger" text={error}/>}
   </>}
-  {stage==='flexible'&&<Flexible req={req} account={account} onDates={toDates} onBack={()=>setStage('request')}/>}
+  {stage==='flexible'&&<Flexible req={req} account={account} planFlexible={planFlexible} onDates={toDates} onBack={()=>setStage('request')}/>}
  </ScrollView>;
 }
 
