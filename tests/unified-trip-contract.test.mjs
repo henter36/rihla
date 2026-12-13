@@ -1,0 +1,67 @@
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+
+const contract = readFileSync(new URL('../contracts/openapi.yaml', import.meta.url), 'utf8');
+const sample = JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-trip-flexible.json', import.meta.url), 'utf8'));
+function schema(name) {
+  const line = contract.split('\n').find(l => l.startsWith('    ' + name + ': '));
+  assert.ok(line, name);
+  return JSON.parse(line.slice(line.indexOf(': ') + 2));
+}
+
+test('flexible trip contracts are proposed and existing dated input still requires both dates (#598)', () => {
+  for (const name of ['UnifiedTripTimingProposed','UnifiedTripRequestProposed','UnifiedFlexiblePlanProposed','UnifiedTripOutcomeProposed','UnifiedTripConversionProposed']) {
+    assert.equal(schema(name)['x-status'], 'proposed');
+  }
+  for (const name of ['GenerationInput','ReferenceGenerationInputV2Proposed']) {
+    const required = schema(name).required;
+    assert.ok(required.includes('startDate'));
+    assert.ok(required.includes('endDate'));
+  }
+});
+
+test('undated, single anchor and holiday window are different from actual travel dates', () => {
+  assert.equal(sample.request.timing.startDate, null);
+  assert.equal(sample.request.timing.endDate, null);
+  assert.equal(sample.oneDate.timing.startDate, '2026-12-20');
+  assert.equal(sample.oneDate.timing.endDate, null);
+  assert.equal(sample.holidayWindow.timing.startDate, null);
+  assert.equal(sample.holidayWindow.timing.endDate, null);
+  assert.ok(sample.holidayWindow.timing.window.startDate);
+});
+
+test('flexible plan is not a dated itinerary or confirmed booking', () => {
+  assert.equal(sample.flexible.kind, 'flexible');
+  assert.equal(sample.flexible.readiness, 'conditional');
+  assert.equal(sample.flexible.bookingExecuted, false);
+  assert.equal(sample.flexible.plan.estimatedCost, null);
+  assert.ok(sample.flexible.plan.unknownCosts.length);
+  assert.ok(!Object.hasOwn(sample.flexible.plan, 'days'));
+  assert.equal(sample.discovery.kind, 'discovery');
+  assert.ok(!Object.hasOwn(sample.discovery, 'plan'));
+});
+
+test('conversion preserves draft and saved trip identity and uses a new request', () => {
+  assert.equal(sample.conversion.draftId, sample.flexible.draftId);
+  assert.equal(sample.conversion.baseRevision, sample.flexible.revision);
+  assert.notEqual(sample.conversion.requestId, sample.request.requestId);
+  assert.equal(sample.datedHandoff.tripId, sample.conversion.tripId);
+  assert.equal(sample.datedHandoff.draftId, sample.conversion.draftId);
+  assert.equal(sample.datedHandoff.input.requestId, sample.conversion.requestId);
+  assert.equal(sample.datedHandoff.input.startDate, sample.conversion.startDate);
+  assert.equal(sample.datedHandoff.input.endDate, sample.conversion.endDate);
+  assert.equal(sample.datedHandoff.readiness, 'not_ready');
+  assert.equal(sample.datedHandoff.bookingExecuted, false);
+});
+
+test('outcome schema discriminates every variant and refuses a claim of booking execution', () => {
+  const variants = schema('UnifiedTripOutcomeProposed').oneOf;
+  assert.deepEqual(variants.map(s => s.properties.kind.const), ['discovery','flexible','dated_handoff','clarification','service','failed']);
+  for (const s of variants) {
+    assert.equal(s.additionalProperties, false);
+    assert.equal(s.properties.bookingExecuted.const, false);
+  }
+  const handoff = variants.find(s => s.properties.kind.const === 'dated_handoff');
+  assert.equal(handoff.properties.input.$ref, '#/components/schemas/ReferenceGenerationInputV2Proposed');
+});
