@@ -14,6 +14,7 @@
 // always comes from this repo).
 const Module = require('module');
 const path = require('path');
+const fs = require('fs');
 const assert = require('node:assert/strict');
 const REPO = path.resolve(__dirname, '..');
 const APP = path.resolve(process.env.APP_REPO ?? REPO);
@@ -179,6 +180,30 @@ async function boundaryStep() {
   assert.ok(shown(r).includes(BOUNDARY_TEXT.title));
   assert.deepEqual(bareText(r.toJSON()), []);
 }
+// «ابدأ من أي شيء» (#583) with the flexible plan (#600): destination only, consent, then the plan
+// from planFlexible — here the contract's own example — shown without bare text and without dates.
+async function flexibleStep() {
+  const TripStart = require(path.join(APP, 'mobile/ui/screens/TripStart.js')).default;
+  const ex = JSON.parse(fs.readFileSync(path.join(APP, 'contracts/examples/proposed/unified-trip-flexible.json'), 'utf8')).flexible;
+  const outcome = {...ex, plan: {...ex.plan, experiences: [{title: 'قصر الحمراء', stopId: 'g', reason: 'مثال اصطناعي', sourceIds: []}], estimatedCost: {min: 20000, max: 26000, currency: 'SAR', unit: 'party', basis: 'مثال اصطناعي'}}};
+  const asked = [];
+  let r;
+  await act(async () => { r = TR.create(React.createElement(TripStart, {account: {origin: 'الرياض', adults: 2, children: 1, ages: []}, onDated() { throw new Error('a flexible request is not dated'); }, onCancel() {}, planFlexible: async req => { asked.push(req); return outcome; }})); });
+  await act(async () => press(r, 'أعرف وجهتي'));
+  const input = r.root.findAll(n => n.type === 'TextInput' && n.props.accessibilityLabel === 'إلى أين؟')[0];
+  await act(async () => input.props.onChangeText('إسبانيا'));
+  await act(async () => press(r, 'أعدّ رحلتي'));
+  assert.match(shown(r), /الموافقة مطلوبة/);
+  assert.equal(asked.length, 0, 'nothing asked without consent');
+  await act(async () => press(r, 'أوافق على إرسال'));
+  await act(async () => press(r, 'أعدّ رحلتي'));
+  await settle();
+  assert.equal(asked.length, 1);
+  const s = shown(r);
+  for (const t of ['مدريد · 3 ليالٍ', 'غرناطة · ليلتان', 'قصر الحمراء', 'نحو 20,000 – 26,000 ر.س للمجموعة', 'غير مشمول في التقدير', 'حدّد التاريخين']) assert.ok(s.includes(t), t);
+  assert.doesNotMatch(s, /\d{4}-\d{2}-\d{2}/, 'no date in a flexible plan');
+  assert.deepEqual(bareText(r.toJSON()), []);
+}
 const STEPS = [
   ['create: the model plan, 3 visits, no bare text', createStep],
   ['resume the same request: the same plan, no new request', resumeStep],
@@ -186,6 +211,7 @@ const STEPS = [
   ['the owner window 09:00–19:00 set on the form: the model plan', windowStep],
   ['refused input (a 09:00–18:00 window this fixture does not serve): words, not a code', refusedStep],
   ['a render error inside ScreenBoundary is a message, not a crash', boundaryStep],
+  ['start from a destination only: consent first, then the flexible plan, no dates, no bare text', flexibleStep],
 ];
 
 async function main() {
