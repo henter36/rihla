@@ -370,5 +370,23 @@ function resumeTrip(trips, id) {
   return {request: JSON.parse(JSON.stringify(s.request)), used: s.used, result: s.result, generate: false};
 }
 
-module.exports = {MAX_PARTY, SOURCES, SOURCE_LABEL, SERVICES, newRequest, setField, effective, attachBooking, detachBooking, conflicts, resolveConflict,
+// The account, from saved preferences (#184): home city and usual travelers. Nothing is inferred.
+function accountFromPrefs(prefs) {
+  if (!prefs) return null;
+  const t = prefs.travelers, h = prefs.homeBase;
+  const a = {origin: text(h?.city) || null, adults: Number.isInteger(t?.adults) ? t.adults : null, children: Number.isInteger(t?.children) ? t.children : null, ages: []};
+  return a.origin || a.adults != null ? a : null;
+}
+
+// While the current contract needs lodging, zone and mode, a dated request continues in the
+// existing «رحلة جديدة» form with what the traveler already gave; nothing is asked twice.
+function toNewTripForm(req, account, base, maxDays) {
+  const t = timing(req);
+  if (t.kind !== 'dated') return {ok: false, reason: 'flexible'};
+  if (t.days > maxDays) return {ok: false, reason: 'too_long', text: `البرنامج المؤرخ حتى ${f.daysCount(maxDays)} الآن؛ قصّر المدة أو اتركها مرنة.`};
+  const e = effective(req, account);
+  return {ok: true, form: {...base, destination: e.destination?.value || req.places.join('، '), startDate: t.start, days: t.days, adults: e.adults.value, children: e.children.value}};
+}
+
+module.exports = {accountFromPrefs, toNewTripForm, MAX_PARTY, SOURCES, SOURCE_LABEL, SERVICES, newRequest, setField, effective, attachBooking, detachBooking, conflicts, resolveConflict,
   timing, partyText, understanding, payload, consentView, grantConsent, applyAssistant, assistantAsks, setPlaces, useAccount, check, toGenerationInput, saveTrip, resumeTrip};

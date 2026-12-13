@@ -202,3 +202,23 @@ test('current contract: only dated requests with lodging, zone and mode are sent
   assert.deepEqual(ok.body.travelers, {adults: 2, children: 1});
   assert.equal(m.toGenerationInput(withDest(), ACCOUNT, {requestId: RID}).reason, 'invalid', 'no consent, no request');
 });
+
+test('account comes from saved preferences only: home city and usual travelers', () => {
+  assert.equal(m.accountFromPrefs(null), null);
+  assert.equal(m.accountFromPrefs({travelers: null}), null);
+  assert.deepEqual(m.accountFromPrefs({homeBase: {city: 'الرياض'}, travelers: {adults: 2, children: 1}}), {origin: 'الرياض', adults: 2, children: 1, ages: []});
+  assert.deepEqual(m.accountFromPrefs({travelers: {adults: 3, children: 0}}), {origin: null, adults: 3, children: 0, ages: []});
+});
+
+test('a dated request continues in the current form with what was given; nothing asked twice', () => {
+  const base = {destination: '', startDate: '2027-01-01', days: 3, adults: 1, children: 0, basePlace: '', consent: false};
+  const flex = m.toNewTripForm(withDest(), ACCOUNT, base, 14);
+  assert.deepEqual([flex.ok, flex.reason], [false, 'flexible']);
+  const dated = m.setField(withDest('مدريد'), 'when', {mode: 'dates', start: '2026-12-20', end: '2026-12-25'});
+  const h = m.toNewTripForm(dated, ACCOUNT, base, 14);
+  assert.equal(h.ok, true);
+  assert.deepEqual([h.form.destination, h.form.startDate, h.form.days, h.form.adults, h.form.children, h.form.consent], ['مدريد', '2026-12-20', 6, 2, 1, false]);
+  const long = m.toNewTripForm(m.setField(withDest(), 'when', {mode: 'dates', start: '2027-01-01', end: '2027-01-20'}), ACCOUNT, base, 14);
+  assert.deepEqual([long.ok, long.reason], [false, 'too_long']);
+  assert.match(long.text, /14 يومًا/);
+});
