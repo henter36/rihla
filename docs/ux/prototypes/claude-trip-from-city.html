@@ -165,7 +165,7 @@ function overview() {
   <div class="sum"><span>المبيت (5 ليالٍ)</span><span>${sar(stayTotal)}</span></div><span class="small">لكل الرحلة ولـ${party()}. تقدير من النموذج، لا عرض سعر.</span></div>
   <div class="warn">يحتاج تحققًا: موعد قطار مدريد – غرناطة يوم 23 ديسمبر.</div>
   <button class="check ${S.ack ? 'on' : ''}" ${act(() => set({ack: !S.ack}))}>${S.ack ? '☑' : '☐'} أفهم أن هذا برنامج تخطيط: لا حجز ولا تأكيد توفر.</button>
-  <button class="primary" ${S.ack ? '' : 'disabled'} ${act(() => { if (S.ack) set({screen: 'saved'}); })}>احفظ الرحلة</button></div>`;
+  <button class="primary" ${S.ack ? '' : 'disabled'} ${act(() => { if (S.ack) {set({screen: 'saved'});} })}>احفظ الرحلة</button></div>`;
 }
 
 function lodging() {
@@ -197,11 +197,11 @@ function saved() {
 let timer = null;
 function tick() {
   clearTimeout(timer);
-  timer = setTimeout(() => { if (S.screen !== 'working') return; if (S.step >= 4) { set({screen: 'overview'}); return; } set({step: S.step + 1}); tick(); }, 700);
+  timer = setTimeout(() => { if (S.screen !== 'working') {return;} if (S.step >= 4) { set({screen: 'overview'}); return; } set({step: S.step + 1}); tick(); }, 700);
 }
 
 function render() {
-  for (const k of Object.keys(A)) delete A[k];
+  for (const k of Object.keys(A)) {delete A[k];}
   seq = 0;
   const screens = {form, working, overview, lodging, day, saved};
   document.getElementById('app').innerHTML = `<div class="banner">تصور تفاعلي ببيانات اصطناعية — لا خدمة حية ولا حجز</div>${screens[S.screen]()}`;
@@ -209,8 +209,8 @@ function render() {
 }
 // #overview أو #lodging أو #day أو #working أو #saved: يفتح الشاشة مباشرة للمراجعة.
 const start = location.hash.slice(1);
-if (['form', 'working', 'overview', 'lodging', 'day', 'saved'].includes(start)) S.screen = start;
-document.getElementById('app').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && A[b.dataset.a]) A[b.dataset.a](); });
+if (['form', 'working', 'overview', 'lodging', 'day', 'saved'].includes(start)) {S.screen = start;}
+document.getElementById('app').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && A[b.dataset.a]) {A[b.dataset.a]();} });
 render();
 </script>
 </body>

@@ -536,13 +536,16 @@ html.no-js .assist{margin:0 14px 10px}
 
 <script>
 'use strict';
+// التخزين المحلي اختياري: إن رفضه المتصفح تبقى المعاينة في الذاكرة ونسجل السبب للمطور.
+var storageErrors = [];
+function storageOff(err) { storageErrors.push(String(err && err.message || err)); }
 (function () {
   var root = document.documentElement;
   root.classList.remove('no-js'); root.classList.add('js');
   var KEY = 'rihla-claude-v2';
   var store = {};
-  try { store = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { store = {}; }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { /* معاينة بلا تخزين */ } }
+  try { store = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { store = {}; storageOff(e); }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { storageOff(e); } }
   var screens = Array.prototype.slice.call(document.querySelectorAll('.screen'));
   function show(id) {
     var target = document.getElementById(id) || document.getElementById('s-trips');
@@ -558,19 +561,19 @@ html.no-js .assist{margin:0 14px 10px}
   }
   // الحالات: «أ» وحدها أو مجموعة من غيرها
   document.getElementById('cases').addEventListener('click', function (e) {
-    var b = e.target.closest('.chip'); if (!b) return;
+    var b = e.target.closest('.chip'); if (!b) {return;}
     var cur = (store.cases || ['a']).filter(function (x) { return x !== 'a'; });
     var k = b.dataset.scn;
-    if (k === 'a') cur = [];
-    else if (cur.indexOf(k) >= 0) cur = cur.filter(function (x) { return x !== k; }); else cur.push(k);
+    if (k === 'a') {cur = [];}
+    else if (cur.indexOf(k) >= 0) {cur = cur.filter(function (x) { return x !== k; });} else {cur.push(k);}
     setCases(cur.length ? cur : ['a']);
-    if (k === 'f') show('s-discover');
+    if (k === 'f') {show('s-discover');}
   });
-  document.getElementById('reset').addEventListener('click', function () { try { localStorage.removeItem(KEY); } catch (e) {} store = {}; location.hash = ''; location.reload(); });
+  document.getElementById('reset').addEventListener('click', function () { try { localStorage.removeItem(KEY); } catch (e) { storageOff(e); } store = {}; location.hash = ''; location.reload(); });
   // الحقول مربوطة بالحالة ومحفوظة محليًا
   document.querySelectorAll('[data-bind]').forEach(function (el) {
     var k = el.dataset.bind;
-    if (store.fields && k in store.fields) { if (el.type === 'checkbox') el.checked = store.fields[k]; else el.value = store.fields[k]; }
+    if (store.fields && k in store.fields) { if (el.type === 'checkbox') {el.checked = store.fields[k];} else {el.value = store.fields[k];} }
     el.addEventListener('input', function () { store.fields = store.fields || {}; store.fields[k] = el.type === 'checkbox' ? el.checked : el.value; save(); party(); });
   });
   function party() {
@@ -581,14 +584,14 @@ html.no-js .assist{margin:0 14px 10px}
   }
   // الأزرار والتنقل
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-go],[data-day],[data-apply],.nav a,.chip:not([data-scn])'); if (!t) return;
-    if (t.matches('.chip:not([data-scn])') && !t.dataset.go) { if (t.hasAttribute('aria-pressed')) t.setAttribute('aria-pressed', String(t.getAttribute('aria-pressed') !== 'true')); return; }
+    var t = e.target.closest('[data-go],[data-day],[data-apply],.nav a,.chip:not([data-scn])'); if (!t) {return;}
+    if (t.matches('.chip:not([data-scn])') && !t.dataset.go) { if (t.hasAttribute('aria-pressed')) {t.setAttribute('aria-pressed', String(t.getAttribute('aria-pressed') !== 'true'));} return; }
     if (t.matches('.nav a')) { e.preventDefault(); show(t.getAttribute('href').slice(1)); return; }
     if (t.dataset.needs === 'consent') { var ok = store.fields && store.fields.consent; if (!ok) { alertConsent(t); return; } store.started = true; save(); }
     if (t.dataset.apply === 'lodC') { store.lodging = 'c'; save(); applyLodging(); }
     if (t.classList.contains('tab')) { pickDay(Number(t.dataset.day)); return; }
-    if (t.dataset.day && t.dataset.go) pickDay(Number(t.dataset.day));
-    if (t.dataset.go) show(t.dataset.go);
+    if (t.dataset.day && t.dataset.go) {pickDay(Number(t.dataset.day));}
+    if (t.dataset.go) {show(t.dataset.go);}
   });
   function alertConsent(btn) { var n = btn.nextElementSibling; n.textContent = 'وافق على الإرسال أولًا. لا يُرسل شيء قبل موافقتك.'; n.style.color = '#8A3B12'; }
   var TITLES = {1: 'اليوم 1 · الأحد 20 ديسمبر · مدريد', 2: 'اليوم 2 · الاثنين 21 ديسمبر · مدريد', 3: 'اليوم 3 · الثلاثاء 22 ديسمبر · مدريد', 4: 'اليوم 4 · الأربعاء 23 ديسمبر · غرناطة', 5: 'اليوم 5 · الخميس 24 ديسمبر · غرناطة', 6: 'اليوم 6 · الجمعة 25 ديسمبر · العودة'};
@@ -598,7 +601,7 @@ html.no-js .assist{margin:0 14px 10px}
     document.querySelectorAll('.day').forEach(function (x) { var k = x.dataset.d; x.style.display = (k === String(d) || (k === 'other' && d !== 1 && d !== 3)) ? 'flex' : 'none'; });
   }
   function applyLodging() {
-    if (store.lodging !== 'c') return;
+    if (store.lodging !== 'c') {return;}
     document.getElementById('madName').textContent = 'شقة اصطناعية — الشمال';
     document.getElementById('madLine').textContent = 'اخترتها · نحو 1,350 ر.س للإقامة · 20 دقيقة نقل عام إلى الوسط · تقديري';
     document.getElementById('madState').textContent = 'اخترته';
@@ -609,8 +612,8 @@ html.no-js .assist{margin:0 14px 10px}
   }
   // البدء: الحالات، الحقول، المبيت، والشاشة المحفوظة أو المطلوبة في الرابط
   setCases(store.cases || ['a']); party(); applyLodging(); pickDay(1);
-  if (!store.started) document.getElementById('resumeCard').style.display = 'none';
-  window.addEventListener('hashchange', function () { var h = location.hash.slice(1); if (document.getElementById(h)) show(h); });
+  if (!store.started) {document.getElementById('resumeCard').style.display = 'none';}
+  window.addEventListener('hashchange', function () { var h = location.hash.slice(1); if (document.getElementById(h)) {show(h);} });
   var start = location.hash.slice(1);
   show(document.getElementById(start) ? start : (store.screen || 's-trips'));
 })();

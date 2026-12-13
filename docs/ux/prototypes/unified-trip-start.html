@@ -409,6 +409,9 @@ th{background:#F1ECE3}
 
 <script>
 'use strict';
+// التخزين المحلي اختياري: إن رفضه المتصفح تبقى المعاينة في الذاكرة ونسجل السبب للمطور.
+var storageErrors = [];
+function storageOff(err) { storageErrors.push(String(err && err.message || err)); }
 (function () {
   document.documentElement.classList.remove('no-js');
   var $ = function (id) { return document.getElementById(id); };
@@ -428,8 +431,8 @@ th{background:#F1ECE3}
       note: '', intent: 'plan', booking: null, consentSig: '', trips: []};
   }
   var S = fresh();
-  try { var old = JSON.parse(localStorage.getItem(KEY) || 'null'); if (old) S = Object.assign(fresh(), old); } catch (e) { /* معاينة بلا تخزين */ }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* معاينة بلا تخزين */ } }
+  try { var old = JSON.parse(localStorage.getItem(KEY) || 'null'); if (old) {S = Object.assign(fresh(), old);} } catch (e) { storageOff(e); }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { storageOff(e); } }
 
   // القيم الفعلية: ما أدخله المسافر، ثم الحجز، ثم الحساب بإذن
   function prof() { return S.hasProfile && S.useProfile; }
@@ -453,40 +456,40 @@ th{background:#F1ECE3}
     return A + C + (c && known.length ? ' (' + known.join('، ') + (known.length === 1 ? ' سنوات' : '') + ')' : '');
   }
   var MON = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
-  function fmt(d) { if (!d) return ''; var p = d.split('-'); return Number(p[2]) + ' ' + MON[Number(p[1]) - 1]; }
-  function span(s, e) { if (!s || !e) return null; return Math.round((new Date(e) - new Date(s)) / 86400000); }
-  function holiday() { for (var i = 0; i < HOLIDAYS.length; i++) if (HOLIDAYS[i].id === S.holiday) return HOLIDAYS[i]; return null; }
+  function fmt(d) { if (!d) {return '';} var p = d.split('-'); return Number(p[2]) + ' ' + MON[Number(p[1]) - 1]; }
+  function span(s, e) { if (!s || !e) {return null;} return Math.round((new Date(e) - new Date(s)) / 86400000); }
+  function holiday() { for (var i = 0; i < HOLIDAYS.length; i++) {if (HOLIDAYS[i].id === S.holiday) {return HOLIDAYS[i];}} return null; }
   function nightsWord(n) { return n === 1 ? 'ليلة' : n === 2 ? 'ليلتان' : n + ' ليالٍ'; }
   function whenText(v) {
     if (v.when === 'exact') {
       var n = span(v.start, v.end);
-      if (v.start && v.end) return n < 0 ? 'تواريخ غير صحيحة' : n === 0 ? fmt(v.start) + ' · يوم واحد' : fmt(v.start) + ' – ' + fmt(v.end) + ' · ' + (n + 1) + ' أيام و' + nightsWord(n);
-      if (v.start) return 'من ' + fmt(v.start) + '، والمدة مرنة';
-      if (v.end) return 'العودة ' + fmt(v.end) + '، والبداية مرنة';
+      if (v.start && v.end) {return n < 0 ? 'تواريخ غير صحيحة' : n === 0 ? fmt(v.start) + ' · يوم واحد' : fmt(v.start) + ' – ' + fmt(v.end) + ' · ' + (n + 1) + ' أيام و' + nightsWord(n);}
+      if (v.start) {return 'من ' + fmt(v.start) + '، والمدة مرنة';}
+      if (v.end) {return 'العودة ' + fmt(v.end) + '، والبداية مرنة';}
       return 'موعد مرن';
     }
-    if (v.when === 'month') return (S.len || 'مدة مرنة') + (S.month ? ' في ' + S.month : '');
+    if (v.when === 'month') {return (S.len || 'مدة مرنة') + (S.month ? ' في ' + S.month : '');}
     if (v.when === 'holiday') { var h = holiday(); return h ? h.name + ' · ' + h.days + ' أيام' : 'إجازة قادمة'; }
     return 'موعد مرن';
   }
   function isDated(v) { return v.when === 'exact' && !!v.start && !!v.end && span(v.start, v.end) >= 0; }
   function sendList(v) {
     var l = [];
-    if (S.dest) l.push('الوجهة');
-    if (v.when !== 'flex' || v.start || v.end) l.push('الموعد');
+    if (S.dest) {l.push('الوجهة');}
+    if (v.when !== 'flex' || v.start || v.end) {l.push('الموعد');}
     l.push('المسافرين');
-    if (v.origin) l.push('مدينة الانطلاق');
-    if (prof()) l.push('تفضيلاتي المحفوظة');
-    if (S.booking) l.push('حجزي');
-    if (S.places.length) l.push('الأماكن المختارة');
-    if (S.note) l.push('نصي للمساعد');
-    if (S.budget) l.push('الميزانية');
+    if (v.origin) {l.push('مدينة الانطلاق');}
+    if (prof()) {l.push('تفضيلاتي المحفوظة');}
+    if (S.booking) {l.push('حجزي');}
+    if (S.places.length) {l.push('الأماكن المختارة');}
+    if (S.note) {l.push('نصي للمساعد');}
+    if (S.budget) {l.push('الميزانية');}
     return l;
   }
   function conflict() {
-    if (!S.booking) return null;
-    if (S.dest && !/مدريد|إسبانيا|اسبانيا/.test(S.dest)) return {text: 'وجهتك «' + S.dest + '» لا تشمل مدريد، وحجزك ذهابًا وعودة منها 20–25 ديسمبر.', keep: 'أضف مدريد إلى الرحلة', fix: function () { S.dest = S.dest + ' ومدريد'; }};
-    if ((S.start && S.start !== S.booking.start) || (S.end && S.end !== S.booking.end)) return {text: 'التواريخ التي اخترتها لا تطابق حجزك 20–25 ديسمبر.', keep: 'اعتمد تواريخ الحجز', fix: function () { S.start = null; S.end = null; }};
+    if (!S.booking) {return null;}
+    if (S.dest && !/مدريد|إسبانيا|اسبانيا/.test(S.dest)) {return {text: 'وجهتك «' + S.dest + '» لا تشمل مدريد، وحجزك ذهابًا وعودة منها 20–25 ديسمبر.', keep: 'أضف مدريد إلى الرحلة', fix: function () { S.dest = S.dest + ' ومدريد'; }};}
+    if ((S.start && S.start !== S.booking.start) || (S.end && S.end !== S.booking.end)) {return {text: 'التواريخ التي اخترتها لا تطابق حجزك 20–25 ديسمبر.', keep: 'اعتمد تواريخ الحجز', fix: function () { S.start = null; S.end = null; }};}
     return null;
   }
 
@@ -502,7 +505,7 @@ th{background:#F1ECE3}
     result: ['النتيجة', 'بلا تاريخين: تصور مرن. بتاريخين: برنامج مؤرخ. وجهة خارج العينة: «لا توجد نتيجة تجريبية». الحفظ يضيفها إلى رحلاتي.']
   };
 
-  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) {n.className = cls;} if (text != null) {n.textContent = text;} return n; }
 
   function render() {
     var v = eff();
@@ -524,13 +527,13 @@ th{background:#F1ECE3}
     $('uWhen').textContent = whenText(v);
     $('uParty').textContent = partyText(v.adults, v.children, v.ages);
     var extra = [];
-    if (S.pace) extra.push('إيقاع ' + S.pace);
-    if (S.noCar) extra.push('بلا سيارة');
-    if (S.booking) extra.push('حول حجزك المحمي');
+    if (S.pace) {extra.push('إيقاع ' + S.pace);}
+    if (S.noCar) {extra.push('بلا سيارة');}
+    if (S.booking) {extra.push('حول حجزك المحمي');}
     $('uExtra').textContent = extra.length ? '، ' + extra.join('، ') : '';
     $('bookingFacts').hidden = !S.booking;
-    if (S.booking) $('bookingFactsText').textContent = 'طيران ' + S.booking.from + ' ↔ ' + S.booking.dest + ' · ' + fmt(S.booking.start) + ' – ' + fmt(S.booking.end) + ' · ' + partyText(S.booking.adults, S.booking.children, []);
-    if (document.activeElement !== $('dest')) $('dest').value = S.dest;
+    if (S.booking) {$('bookingFactsText').textContent = 'طيران ' + S.booking.from + ' ↔ ' + S.booking.dest + ' · ' + fmt(S.booking.start) + ' – ' + fmt(S.booking.end) + ' · ' + partyText(S.booking.adults, S.booking.children, []);}
+    if (document.activeElement !== $('dest')) {$('dest').value = S.dest;}
     $('srcDest').hidden = !S.src.dest; $('srcDest').textContent = S.src.dest || '';
     $('placesLine').hidden = !S.places.length; $('placesLine').textContent = 'أماكن في الطلب: ' + S.places.join('، ');
     // الموعد
@@ -544,8 +547,8 @@ th{background:#F1ECE3}
     all('[data-len]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.len === S.len)); });
     $('whenHoliday').replaceChildren();
     HOLIDAYS.forEach(function (h) { var c = el('button', 'chip', h.name + ' · ' + h.days + ' أيام'); c.dataset.hol = h.id; c.setAttribute('aria-pressed', String(S.holiday === h.id)); $('whenHoliday').appendChild(c); });
-    if (document.activeElement !== $('start')) $('start').value = S.start || '';
-    if (document.activeElement !== $('end')) $('end').value = S.end || '';
+    if (document.activeElement !== $('start')) {$('start').value = S.start || '';}
+    if (document.activeElement !== $('end')) {$('end').value = S.end || '';}
     var n = span(S.start, S.end);
     $('dateErr').hidden = !(S.start && S.end && n < 0);
     $('dateSum').textContent = S.when !== 'exact' ? '' : (S.start && S.end && n >= 0 ? 'برنامج مؤرخ' : (S.start || S.end ? 'تاريخ واحد: تصور مرن مشروط به' : 'أدخل تاريخًا واحدًا على الأقل، أو اترك الموعد مرنًا'));
@@ -558,18 +561,18 @@ th{background:#F1ECE3}
     for (var k = 0; k < v.children; k++) {
       var sel = el('select', 'i'); sel.style.width = '96px'; sel.dataset.age = String(k); sel.setAttribute('aria-label', 'عمر الطفل ' + (k + 1));
       sel.appendChild(new Option('العمر', ''));
-      for (var a = 0; a <= 17; a++) sel.appendChild(new Option(a + ' سنة', String(a)));
+      for (var a = 0; a <= 17; a++) {sel.appendChild(new Option(a + ' سنة', String(a)));}
       sel.value = v.ages[k] != null && v.ages[k] !== '' ? String(v.ages[k]) : ''; $('ages').appendChild(sel);
     }
-    if (document.activeElement !== $('origin')) $('origin').value = v.origin;
+    if (document.activeElement !== $('origin')) {$('origin').value = v.origin;}
     $('srcOrigin').textContent = v.srcOrigin || 'غير محدد';
     $('srcOrigin').className = 'src' + (S.booking && S.origin == null ? ' lock' : (!v.origin ? ' assume' : ''));
     $('knowCard').hidden = !S.hasProfile;
     $('knowBody').replaceChildren();
-    if (S.hasProfile) ['مدينة الانطلاق: ' + PROFILE.origin, 'المسافرون المعتادون: ' + partyText(PROFILE.adults, PROFILE.children, PROFILE.ages), 'الاهتمامات: ' + PROFILE.interests].forEach(function (t) { $('knowBody').appendChild(el('p', 'small', t)); });
+    if (S.hasProfile) {['مدينة الانطلاق: ' + PROFILE.origin, 'المسافرون المعتادون: ' + partyText(PROFILE.adults, PROFILE.children, PROFILE.ages), 'الاهتمامات: ' + PROFILE.interests].forEach(function (t) { $('knowBody').appendChild(el('p', 'small', t)); });}
     $('useProfile').checked = S.useProfile;
     all('[data-pace]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.pace === S.pace)); });
-    $('noCar').checked = S.noCar; if (document.activeElement !== $('budget')) $('budget').value = S.budget;
+    $('noCar').checked = S.noCar; if (document.activeElement !== $('budget')) {$('budget').value = S.budget;}
     $('fixedBtn').disabled = !isDated(v);
     // الموافقة
     var list = sendList(v), sig = list.join('|');
@@ -602,13 +605,13 @@ th{background:#F1ECE3}
     var stops = [];
     if (spain) {
       stops.push(v.origin || 'مدينتك؟');
-      if (S.booking) stops = stops.concat(['مدريد · ليلتان', 'غرناطة · ليلتان', 'مدريد · ليلة']);
-      else if (/غرناطة/.test(S.dest) && !/مدريد|إسبانيا/.test(S.dest)) stops.push('غرناطة · 3 ليالٍ');
-      else stops = stops.concat(['مدريد · 3 ليالٍ', 'غرناطة · ليلتان']);
+      if (S.booking) {stops = stops.concat(['مدريد · ليلتان', 'غرناطة · ليلتان', 'مدريد · ليلة']);}
+      else if (/غرناطة/.test(S.dest) && !/مدريد|إسبانيا/.test(S.dest)) {stops.push('غرناطة · 3 ليالٍ');}
+      else {stops = stops.concat(['مدريد · 3 ليالٍ', 'غرناطة · ليلتان']);}
       stops.push(v.origin || 'مدينتك؟');
     }
     $('resRoute').replaceChildren();
-    stops.forEach(function (t, i) { if (i) $('resRoute').appendChild(document.createTextNode(' ← ')); $('resRoute').appendChild(el('span', null, t)); });
+    stops.forEach(function (t, i) { if (i) {$('resRoute').appendChild(document.createTextNode(' ← '));} $('resRoute').appendChild(el('span', null, t)); });
     $('noSample').hidden = spain; $('flexBlock').hidden = !spain || dated; $('datedBlock').hidden = !spain || !dated;
     if (spain && !dated) {
       var basis = v.origin === 'الرياض' && v.adults === 2 && v.children === 1;
@@ -630,7 +633,7 @@ th{background:#F1ECE3}
   // المساعد: فهم بقواعد ثابتة (محاكاة)
   function parse(t) {
     var r = {fields: {}, said: [], intent: 'plan'};
-    if (/احجز|أريد حجز|اريد حجز|حجز فندق/.test(t)) r.intent = 'service';
+    if (/احجز|أريد حجز|اريد حجز|حجز فندق/.test(t)) {r.intent = 'service';}
     var dm = t.match(/(إسبانيا|اسبانيا|جورجيا|تركيا|اليابان|مدريد|غرناطة)/);
     if (dm) { r.fields.dest = dm[1].replace('اسبانيا', 'إسبانيا'); r.said.push('الوجهة: ' + r.fields.dest); }
     var mm = t.match(/(ديسمبر|يناير|فبراير|مارس|الصيف|الربيع)/);
@@ -641,53 +644,53 @@ th{background:#F1ECE3}
       r.said.push((r.fields.len || 'مدة مرنة') + (r.fields.month ? ' في ' + r.fields.month : ''));
     }
     var adults = null, children = null;
-    if (/زوجتي|زوجي/.test(t)) adults = 2; else if (/وحدي|لوحدي/.test(t)) adults = 1;
-    if (/ولدي|بنتي|ابني|طفلي/.test(t)) children = 1; else if (/عيالي|أطفالي|اطفالي/.test(t)) children = 2;
+    if (/زوجتي|زوجي/.test(t)) {adults = 2;} else if (/وحدي|لوحدي/.test(t)) {adults = 1;}
+    if (/ولدي|بنتي|ابني|طفلي/.test(t)) {children = 1;} else if (/عيالي|أطفالي|اطفالي/.test(t)) {children = 2;}
     if (adults != null) { r.fields.adults = adults; r.fields.children = children == null ? 0 : children; r.said.push(partyText(adults, r.fields.children, [])); }
     var am = t.match(/عمر\S*\s*(\d+)/);
     if (am) { r.fields.ages = [Number(am[1])]; r.said.push('العمر: ' + am[1]); }
     if (/الركض|هادئ|مهل|راحة/.test(t)) { r.fields.pace = 'هادئ'; r.said.push('إيقاع هادئ'); }
-    if (/دافي|دافئ/.test(t)) r.said.push('وجهة دافئة');
-    if (!dm && r.intent === 'plan' && /لا أعرف|ما أعرف|وين|اقترح/.test(t)) r.intent = 'discover';
+    if (/دافي|دافئ/.test(t)) {r.said.push('وجهة دافئة');}
+    if (!dm && r.intent === 'plan' && /لا أعرف|ما أعرف|وين|اقترح/.test(t)) {r.intent = 'discover';}
     return r;
   }
   function clearFromAssistant() {
     Object.keys(S.src).forEach(function (k) {
-      if (S.src[k] !== 'مما كتبت') return;
-      if (k === 'dest') S.dest = '';
+      if (S.src[k] !== 'مما كتبت') {return;}
+      if (k === 'dest') {S.dest = '';}
       if (k === 'when') { S.when = 'flex'; S.month = ''; S.len = ''; }
       if (k === 'party') { S.adults = null; S.children = null; S.ages = []; }
       delete S.src[k];
     });
   }
   function askSend(text) {
-    var t = (text || $('askIn').value).trim(); if (!t) return;
+    var t = (text || $('askIn').value).trim(); if (!t) {return;}
     $('chat').appendChild(el('div', 'bubble me', t));
     var r = parse(t), f = r.fields;
     clearFromAssistant();
     if (f.dest) { S.dest = f.dest; S.src.dest = 'مما كتبت'; S.places = []; }
     if (f.when) { S.when = f.when; S.month = f.month; S.len = f.len; S.start = null; S.end = null; S.src.when = 'مما كتبت'; }
     if (f.adults != null) { S.adults = f.adults; S.children = f.children; S.ages = f.ages || []; S.src.party = 'مما كتبت'; }
-    else if (f.ages) S.ages = f.ages;
-    if (f.pace) S.pace = f.pace;
+    else if (f.ages) {S.ages = f.ages;}
+    if (f.pace) {S.pace = f.pace;}
     S.note = t; S.intent = r.intent;
     var v = eff();
     var chips = r.said.map(function (x) { return [x, '']; });
     var reply, title, target = 'direct', label = 'راجع الطلب', disabled = false;
     if (r.intent === 'service') {
       chips = [['خدمة: حجز فندق', '']];
-      if (v.origin) chips.push(['مدينتك: ' + v.origin + ' (من حسابك)', 'acct']);
+      if (v.origin) {chips.push(['مدينتك: ' + v.origin + ' (من حسابك)', 'acct']);}
       chips.push(['المدينة؟', 'miss'], ['التاريخ؟', 'miss']);
       reply = 'في أي مدينة وأي تاريخ؟ أعرض الخيارات والشروط، ولا أحجز ولا أدفع دون تفويضك. لا تحتاج خطة رحلة كاملة لهذا. (محاكاة)';
       title = 'طلب خدمة'; label = 'تابع الخدمة (لاحقًا)'; disabled = true;
     } else {
-      if (f.adults == null) chips.push([partyText(v.adults, v.children, v.ages) + (prof() ? ' (من حسابك)' : ' (افتراض)'), prof() ? 'acct' : 'miss']);
-      if (v.origin) chips.push(['الانطلاق: ' + v.origin + (S.origin != null ? '' : ' (من حسابك)'), 'acct']);
+      if (f.adults == null) {chips.push([partyText(v.adults, v.children, v.ages) + (prof() ? ' (من حسابك)' : ' (افتراض)'), prof() ? 'acct' : 'miss']);}
+      if (v.origin) {chips.push(['الانطلاق: ' + v.origin + (S.origin != null ? '' : ' (من حسابك)'), 'acct']);}
       if (r.intent === 'discover') {
         chips.push(['الوجهة: نقترحها', 'miss']);
         reply = 'سأقترح ثلاث وجهات تناسب ما كتبت. (محاكاة)'; title = 'اكتشاف'; target = 'discover'; label = 'اعرض الوجهات المقترحة';
       } else {
-        if (!f.dest) chips.push(['الوجهة؟', 'miss']);
+        if (!f.dest) {chips.push(['الوجهة؟', 'miss']);}
         reply = f.dest ? 'فهمت. راجع الطلب، وإن كان صحيحًا نعدّ رحلتك. (محاكاة)' : 'إلى أين تفكر؟ أو أقترح عليك ثلاث وجهات. (محاكاة)';
         title = 'فهمنا';
       }
@@ -708,7 +711,7 @@ th{background:#F1ECE3}
     var sig = sendList(v).join('|');
     $('consentErr').hidden = S.consentSig === sig;
     if (S.consentSig !== sig) { ok = false; first = first || $('consent'); }
-    if (!ok) { save(); render(); if (first) { first.scrollIntoView({block: 'center'}); if (first.focus) first.focus(); } return; }
+    if (!ok) { save(); render(); if (first) { first.scrollIntoView({block: 'center'}); if (first.focus) {first.focus();} } return; }
     go('result');
   }
   function saveTrip() {
@@ -725,18 +728,18 @@ th{background:#F1ECE3}
     attachBooking: function () { S.booking = Object.assign({}, BOOKING); if (!S.dest) { S.dest = 'إسبانيا'; S.src.dest = '🔒 من حجزك'; } S.when = 'exact'; S.start = null; S.end = null; return 'direct'; },
     detachBooking: function () { S.booking = null; },
     conflictDetach: function () { S.booking = null; },
-    conflictKeep: function () { var c = conflict(); if (c) c.fix(); },
+    conflictKeep: function () { var c = conflict(); if (c) {c.fix();} },
     whenToggle: function () { S.whenOpen = !S.whenOpen; },
     usePlaces: function () {
       var picked = all('input[name=pl]:checked').map(function (x) { return x.value; });
       $('placesErr').hidden = picked.length > 0;
-      if (!picked.length) return null;
+      if (!picked.length) {return null;}
       S.places = picked; S.dest = 'غرناطة'; S.src.dest = 'من المقطع'; return 'direct';
     },
     useList: function () { S.places = ['آيا صوفيا', 'الجامع الأزرق', 'قصر توبكابي', 'البوسفور', 'حديقة غولهانة', 'برج غلطة']; S.dest = 'إسطنبول'; S.src.dest = 'من قائمتك'; return 'direct'; },
     likePrevCalm: function () { S.dest = 'تركيا'; S.pace = 'هادئ'; S.places = []; S.src.dest = 'من رحلتك السابقة'; return 'direct'; },
     toDated: function () { S.when = 'exact'; S.whenOpen = true; return 'direct'; },
-    reset: function () { try { localStorage.removeItem(KEY); } catch (x) { /* معاينة بلا تخزين */ } S = fresh(); $('scnProfile').checked = true; $('scnMail').checked = true; $('chat').replaceChildren(); $('understoodCard').hidden = true; return 'hub'; }
+    reset: function () { try { localStorage.removeItem(KEY); } catch (x) { storageOff(x); } S = fresh(); $('scnProfile').checked = true; $('scnMail').checked = true; $('chat').replaceChildren(); $('understoodCard').hidden = true; return 'hub'; }
   };
   function onField(t) {
     var d = t.dataset;
@@ -755,49 +758,49 @@ th{background:#F1ECE3}
   function onFocus(f) {
     if (f === 'when') { S.whenOpen = true; save(); render(); $('whenCard').scrollIntoView({block: 'center'}); return; }
     var target = {origin: $('origin'), dest: $('dest'), party: $('partyCard')}[f];
-    target.scrollIntoView({block: 'center'}); if (f !== 'party') target.focus();
+    target.scrollIntoView({block: 'center'}); if (f !== 'party') {target.focus();}
   }
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('button,[data-focus]'); if (!t || t.disabled) return;
+    var t = e.target.closest('button,[data-focus]'); if (!t || t.disabled) {return;}
     var d = t.dataset;
-    if (d.focus) return onFocus(d.focus);
+    if (d.focus) {return onFocus(d.focus);}
     if (d.resume != null) { Object.assign(S, JSON.parse(S.trips[Number(d.resume)].state)); go('result'); return; }
     if (onField(t)) { save(); render(); return; }
-    if (d.hol) { S.holiday = d.hol; S.when = 'holiday'; S.start = null; S.end = null; S.src.when = 'من الإجازة القادمة'; save(); if (d.fromSeason) go('direct'); else render(); return; }
+    if (d.hol) { S.holiday = d.hol; S.when = 'holiday'; S.start = null; S.end = null; S.src.when = 'من الإجازة القادمة'; save(); if (d.fromSeason) {go('direct');} else {render();} return; }
     if (d.pick) { S.dest = d.pick; S.src.dest = 'من الاقتراحات'; S.places = []; go('direct'); return; }
     if (d.example) { askSend(d.example); return; }
     if (d.fix) { go('direct'); return; }
     if (t.id === 'submit') { submit(); return; }
     if (t.id === 'saveTrip') { saveTrip(); return; }
     if (t.id === 'toRequest') { go(d.target || 'direct'); return; }
-    if (ACTIONS[t.id]) { var next = ACTIONS[t.id](); save(); if (next) go(next); else render(); if (t.id === 'toDated') $('whenCard').scrollIntoView({block: 'center'}); return; }
-    if (d.go) go(d.go);
+    if (ACTIONS[t.id]) { var next = ACTIONS[t.id](); save(); if (next) {go(next);} else {render();} if (t.id === 'toDated') {$('whenCard').scrollIntoView({block: 'center'});} return; }
+    if (d.go) {go(d.go);}
   });
-  $('dest').addEventListener('input', function () { S.dest = this.value; S.src.dest = ''; if (S.dest.trim()) $('destErr').hidden = true; save(); render(); });
+  $('dest').addEventListener('input', function () { S.dest = this.value; S.src.dest = ''; if (S.dest.trim()) {$('destErr').hidden = true;} save(); render(); });
   $('origin').addEventListener('input', function () { S.origin = this.value; save(); render(); });
   $('start').addEventListener('change', function () { S.start = this.value || null; save(); render(); });
   $('end').addEventListener('change', function () { S.end = this.value || null; save(); render(); });
   $('ages').addEventListener('change', function (e) {
-    var s = e.target; if (!s.dataset.age) return;
+    var s = e.target; if (!s.dataset.age) {return;}
     var v = eff(), ages = v.ages.slice(0, v.children);
-    while (ages.length < v.children) ages.push('');
+    while (ages.length < v.children) {ages.push('');}
     ages[Number(s.dataset.age)] = s.value === '' ? '' : Number(s.value);
     S.ages = ages; save(); render();
   });
   $('useProfile').addEventListener('change', function () { S.useProfile = this.checked; save(); render(); });
   $('noCar').addEventListener('change', function () { S.noCar = this.checked; save(); render(); });
   $('budget').addEventListener('input', function () { S.budget = this.value; save(); render(); });
-  $('consent').addEventListener('change', function () { S.consentSig = this.checked ? sendList(eff()).join('|') : ''; if (this.checked) $('consentErr').hidden = true; save(); render(); });
+  $('consent').addEventListener('change', function () { S.consentSig = this.checked ? sendList(eff()).join('|') : ''; if (this.checked) {$('consentErr').hidden = true;} save(); render(); });
   $('scnProfile').addEventListener('change', function () { S.hasProfile = this.checked; save(); render(); });
-  $('scnMail').addEventListener('change', function () { S.mailBooking = this.checked; if (!this.checked) S.booking = null; save(); render(); });
-  $('askHub').addEventListener('submit', function (e) { e.preventDefault(); var v = $('askHubIn').value.trim(); $('askHubIn').value = ''; go('assistant'); if (v) askSend(v); });
+  $('scnMail').addEventListener('change', function () { S.mailBooking = this.checked; if (!this.checked) {S.booking = null;} save(); render(); });
+  $('askHub').addEventListener('submit', function (e) { e.preventDefault(); var v = $('askHubIn').value.trim(); $('askHubIn').value = ''; go('assistant'); if (v) {askSend(v);} });
   $('askForm').addEventListener('submit', function (e) { e.preventDefault(); askSend(); });
   $('pasteForm').addEventListener('submit', function (e) { e.preventDefault(); $('placesOut').hidden = false; });
 
   $('scnProfile').checked = S.hasProfile; $('scnMail').checked = S.mailBooking;
   var h = location.hash.slice(1);
   go($(h) && $(h).classList.contains('screen') ? h : S.screen);
-  window.addEventListener('hashchange', function () { var x = location.hash.slice(1); if ($(x)) go(x); });
+  window.addEventListener('hashchange', function () { var x = location.hash.slice(1); if ($(x)) {go(x);} });
 })();
 </script>
 </body>
