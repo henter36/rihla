@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="ar" dir="rtl" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>رِحلة — التصور الموحد لبدء الرحلة (Claude + GPT)</title>
+<!--
+  التصور الموحد لبداية الرحلة، بقرار المالك (13 ديسمبر 2026):
+  - «ابدأ من أي شيء» مدخل لكل أساليب الإعداد.
+  - التصور المرن معتمد: الوجهة وحدها مطلوبة، والتاريخ اختياري.
+  - دمج تصورات Claude (الجملة، ابدأ من أي شيء، من حجزك، المناسبة) وGPT (المسار المباشر، المساعد، «ما يعرفه رِحلة عني»، التصور المرن).
+  - Codex لم يُنتظر بقرار المالك.
+  بيانات اصطناعية. لا نموذج حي ولا بريد ولا حجز ولا دفع. ما يُحاكى معلّم «محاكاة».
+-->
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{--bg:#F6F3EE;--card:#fff;--line:#E6E0D6;--ink:#1C2B29;--muted:#5C6B68;--pri:#0F5A52;--head:#0F3D39;--acc:#E9B872;--soft:#E4EFEC;--warnbg:#FFF6E3;--warn:#7A5410;--err:#9A3412}
+body{margin:0;background:#E9E4DA;font-family:"IBM Plex Sans Arabic",Tahoma,"Segoe UI",sans-serif;color:var(--ink);line-height:1.55}
+h1,h2,h3,p{margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+.top{max-width:1180px;margin:0 auto;padding:16px 14px 4px}
+.top h1{font-size:21px}.top p{color:var(--muted);font-size:14px;margin-top:4px}
+.stage{max-width:1180px;margin:0 auto;padding:10px 14px 24px;display:grid;grid-template-columns:390px 1fr;gap:22px;align-items:start}
+@media (max-width:860px){.stage{grid-template-columns:1fr}}
+.phone{width:100%;max-width:390px;background:var(--bg);border-radius:30px;box-shadow:0 0 0 10px #1c2b29,0 14px 40px #0003;overflow:hidden;position:relative;margin:10px auto;min-height:780px}
+.screen{display:none;padding-bottom:76px}.screen.on{display:block}
+html.no-js .screen{display:block;border-bottom:10px solid #1c2b29}
+html.no-js [hidden]{display:flex!important}
+html.no-js .nav{position:static}
+.tagline{display:none;background:var(--pri);color:#fff;font-size:13px;font-weight:700;padding:8px 14px}
+html.no-js .tagline{display:block}
+.pad{padding:16px;display:flex;flex-direction:column;gap:12px}
+.hero{background:var(--head);color:#fff;padding:18px 16px 20px;display:flex;flex-direction:column;gap:6px}
+.hero .sub{color:#CFE1DC;font-size:14px}
+.big{font-size:23px;font-weight:700;line-height:1.35}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.muted{color:var(--muted);font-size:14px}.small{font-size:12px;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:#fff;cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--soft);border-color:var(--pri);color:var(--pri);font-weight:600}
+.btn{min-height:52px;border:0;border-radius:14px;background:var(--pri);color:#fff;font-weight:700;font-size:16px;cursor:pointer;width:100%}
+.btn.acc{background:var(--acc);color:var(--head)}
+.btn2{min-height:44px;border:1px solid var(--pri);border-radius:12px;background:#fff;color:var(--pri);font-weight:600;padding:0 14px;cursor:pointer}
+.link{min-height:44px;border:0;background:transparent;color:var(--pri);font-weight:600;cursor:pointer;padding:0;text-align:right}
+.back{min-height:40px;border:0;background:transparent;color:inherit;opacity:.85;cursor:pointer;padding:0;align-self:flex-start}
+label.f{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:14px}
+input.i,select.i,textarea.i{width:100%;min-width:0;min-height:48px;border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:#fff;font-weight:400}
+textarea.i{min-height:84px;resize:vertical}
+.err{color:var(--err);font-size:13px;font-weight:600}
+.known{font-size:11px;font-weight:600;color:var(--pri);background:var(--soft);border-radius:8px;padding:1px 8px}
+/* المداخل */
+.ways{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.way{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px;min-height:98px;display:flex;flex-direction:column;gap:4px;text-align:right;cursor:pointer}
+.way.main{grid-column:1/-1;background:var(--pri);color:#fff;border-color:var(--pri);min-height:84px}
+.way.main .small{color:#D5E5E1}
+.way b{font-size:15px}.way .ic{font-size:20px}
+.ask{display:flex;gap:8px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:16px;padding:6px 6px 6px 8px}
+.ask input{flex:1;min-width:0;border:0;min-height:44px;background:transparent;padding:0 6px}
+.ask input:focus{outline:none}
+.mic{width:44px;height:44px;border-radius:22px;border:0;background:var(--acc);cursor:pointer;flex:none;font-size:18px}
+.found{background:var(--head);color:#fff;border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:6px}
+.found .small{color:#CFE1DC}
+.have{display:flex;justify-content:space-between;font-size:14px;padding:5px 0;border-bottom:1px solid #ffffff22}
+.ok{color:#9BE0BE;font-weight:700}.gap{color:var(--acc);font-weight:700}
+/* سطر الفهم */
+.understand{background:var(--soft);border:1px solid #C5DDD6;border-radius:16px;padding:12px 14px;font-size:17px;font-weight:600;line-height:1.9}
+.understand .s{color:var(--pri);border-bottom:2px dashed var(--pri);cursor:pointer}
+.understand .s.miss{color:var(--warn);border-color:#C99A3B}
+.understand .lbl{display:block;font-size:12px;font-weight:600;color:var(--muted)}
+.when{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.whenopt{min-height:56px;border-radius:12px;border:1px solid var(--line);background:#fff;text-align:right;padding:8px 12px;cursor:pointer;display:flex;flex-direction:column}
+.whenopt[aria-pressed="true"]{border:2px solid var(--pri);background:var(--soft)}
+.stepper{display:flex;align-items:center;justify-content:space-between}
+.stepper .ctl{display:flex;align-items:center;gap:10px}
+.stepper button{width:44px;height:44px;border-radius:22px;border:1px solid var(--line);background:#fff;font-size:20px;cursor:pointer}
+details summary{cursor:pointer;font-weight:600;color:var(--pri);min-height:44px;display:flex;align-items:center}
+.bubble{max-width:86%;padding:10px 12px;border-radius:16px;font-size:14px}
+.me{align-self:flex-start;background:var(--pri);color:#fff}
+.ai{align-self:flex-end;background:#fff;border:1px solid var(--line)}
+.u{font-size:12px;border-radius:10px;padding:3px 10px;background:var(--soft);color:var(--pri);font-weight:600;border:0;cursor:pointer}
+.u.miss{background:#FFF3DC;color:var(--warn)}
+.place{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px}
+.place .th{width:44px;height:44px;border-radius:10px;background:#D9D2C6;flex:none}
+.season{border-radius:16px;padding:14px;color:#fff;border:0;text-align:right;cursor:pointer;display:flex;flex-direction:column;gap:2px;min-height:96px;justify-content:flex-end}
+.s1{background:linear-gradient(160deg,#2C6E63,#0F3D39)}.s2{background:linear-gradient(160deg,#B0773A,#6B4A0E)}.s3{background:linear-gradient(160deg,#4B5E8A,#23304F)}
+.route{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}
+.route span.c{background:#24504B;color:#fff;border-radius:10px;padding:2px 10px}
+.pill{font-size:11px;border-radius:10px;padding:2px 8px;font-weight:600}
+.p-est{background:var(--warnbg);color:var(--warn)}.p-ok{background:#E2F0E8;color:#1E5B3A}
+.nav{position:absolute;bottom:0;left:0;right:0;height:62px;background:#fff;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);font-size:12px;font-weight:600;color:var(--muted)}
+.nav span{display:flex;align-items:center;justify-content:center}.nav span:first-child{color:var(--pri)}
+.sim{font-size:11px;color:var(--warn)}
+/* الجانب */
+.side{display:flex;flex-direction:column;gap:12px}
+.side .card h3{font-size:16px}
+.side ul{margin:0;padding-inline-start:18px;font-size:14px}
+.jump{display:flex;flex-wrap:wrap;gap:6px}
+table{width:100%;border-collapse:collapse;font-size:13px;background:#fff}
+th,td{padding:7px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
+th{background:#F1ECE3}
+</style>
+</head>
+<body>
+<div class="top">
+<h1>التصور الموحد: بدء الرحلة بأكثر من أسلوب</h1>
+<p>قرار المالك: «ابدأ من أي شيء» مدخل لأساليب الإعداد، والتصور المرن معتمد. كل المداخل تصل إلى ملخص طلب واحد ومحرك واحد. بيانات اصطناعية، وما يحاكي قدرة غير منفذة معلّم.</p>
+</div>
+
+<div class="stage">
+<div class="phone" id="phone">
+
+<!-- 1. المدخل -->
+<section class="screen on" id="hub">
+<span class="tagline">1 — المدخل: ابدأ من أي شيء</span>
+<div class="hero">
+<span class="sub">مساء الخير يا محمد</span>
+<p class="big">رحلتك القادمة تبدأ من أي شيء</p>
+</div>
+<div class="pad">
+<div class="found" id="bookingBanner">
+<span class="small">وصل من بريدك · <span class="sim">محاكاة</span></span>
+<b style="font-size:17px">حجز طيران إلى مدريد · 20 ديسمبر</b>
+<span class="small">لديك الطيران، وينقص المبيت والبرنامج.</span>
+<div style="display:flex;gap:8px"><button class="btn acc" data-go="booking" style="flex:2">أكمل رحلتي</button><button class="btn2" id="dismissBanner" style="flex:1;background:transparent;color:#fff;border-color:#ffffff66">ليست لي</button></div>
+</div>
+<form class="ask" id="askHub" novalidate>
+<input id="askHubIn" placeholder="احكِ لنا: «أسبوع دافئ مع العائلة في يناير»" aria-label="احكِ لنا عن رحلتك">
+<button class="mic" type="button" aria-label="تحدث">🎙</button>
+</form>
+<div class="ways">
+<button class="way main" data-go="direct"><span class="ic">⌖</span><b>أعرف وجهتي</b><span class="small">الوجهة تكفي، والباقي نعرفه أو نقترحه</span></button>
+<button class="way" data-go="assistant"><span class="ic">💬</span><b>احكِ لنا</b><span class="small">بكلماتك أو بصوتك</span></button>
+<button class="way" data-go="booking"><span class="ic">✈️</span><b>عندي حجز</b><span class="small">من بريدك أو صورة أو رابط</span></button>
+<button class="way" data-go="inspire"><span class="ic">🎬</span><b>أعجبني مقطع أو صورة</b><span class="small">نعرف الأماكن ونبني حولها</span></button>
+<button class="way" data-go="discover"><span class="ic">🧭</span><b>لا أعرف أين</b><span class="small">نقترح 3 وجهات تناسبك</span></button>
+<button class="way" data-go="saved"><span class="ic">📍</span><b>أماكن حفظتها</b><span class="small">من «استكشف» أو رحلة سابقة</span></button>
+<button class="way" data-go="season"><span class="ic">🗓</span><b>إجازتي القادمة</b><span class="small">نبدأ من الموعد لا المكان</span></button>
+</div>
+</div>
+<div class="nav"><span>رحلاتي</span><span>الآن</span><span>استكشف</span><span>حسابي</span></div>
+</section>
+
+<!-- 2. أعرف وجهتي (ومنه ملخص الطلب الموحد) -->
+<section class="screen" id="direct">
+<span class="tagline">2 — الطلب الموحد: كل المداخل تصل هنا</span>
+<div class="pad">
+<button class="back" data-go="hub">→ ابدأ من أي شيء</button>
+<div class="understand" aria-live="polite">
+<span class="lbl">فهمنا طلبك هكذا</span>
+من <span class="s" data-focus="origin" id="uOrigin">الرياض</span>
+إلى <span class="s miss" data-focus="dest" id="uDest">أين؟</span>،
+<span class="s" data-focus="when" id="uWhen">موعد مرن</span>،
+<span class="s" data-focus="party" id="uParty">بالغان وطفل (7 سنوات)</span>
+<span class="lbl" id="uSource" style="margin-top:4px"></span>
+</div>
+
+<label class="f" id="destWrap">إلى أين؟
+<input class="i" id="dest" placeholder="مدينة أو بلد أو أكثر من وجهة" autocomplete="off">
+<span class="err" id="destErr" hidden>اكتب وجهة أو اختر «لا أعرف أين».</span>
+</label>
+<div class="chips" id="destChips"><button class="chip" data-dest="إسبانيا">إسبانيا</button><button class="chip" data-dest="جورجيا">جورجيا</button><button class="chip" data-dest="جنوب تركيا">جنوب تركيا</button><button class="link" data-go="discover" style="min-height:40px">لا أعرف أين ←</button></div>
+
+<div class="card" id="whenCard">
+<div style="display:flex;justify-content:space-between"><b>متى؟</b><span class="small">اختياري</span></div>
+<div class="when" id="whenModes">
+<button class="whenopt" data-when="flex" aria-pressed="true"><b>لم أحدد بعد</b><span class="small">نقترح أنسب وقت</span></button>
+<button class="whenopt" data-when="month" aria-pressed="false"><b>شهر أو موسم</b><span class="small">تصور مرن أدق</span></button>
+<button class="whenopt" data-when="holiday" aria-pressed="false"><b>إجازتي القادمة</b><span class="small">منتصف العام · 9 أيام</span></button>
+<button class="whenopt" data-when="exact" aria-pressed="false"><b>تواريخ محددة</b><span class="small">برنامج مؤرخ</span></button>
+</div>
+<div id="whenMonth" hidden><div class="chips"><button class="chip" data-month="ديسمبر">ديسمبر</button><button class="chip" data-month="يناير">يناير</button><button class="chip" data-month="الربيع">الربيع</button><button class="chip" data-month="الصيف">الصيف</button></div>
+<div class="chips" style="margin-top:8px"><button class="chip" data-len="نهاية أسبوع">نهاية أسبوع</button><button class="chip" data-len="أسبوع">أسبوع</button><button class="chip" data-len="أسبوعان">أسبوعان</button></div></div>
+<div id="whenExact" hidden class="when"><label class="f">الانطلاق<input class="i" type="date" id="start" value="2026-12-20"></label><label class="f">العودة<input class="i" type="date" id="end" value="2026-12-25"></label><span class="err" id="dateErr" hidden style="grid-column:1/-1">العودة قبل الانطلاق.</span><span class="small" id="dateSum" style="grid-column:1/-1"></span></div>
+</div>
+
+<div class="card" id="partyCard">
+<div style="display:flex;justify-content:space-between;align-items:center"><b>المسافرون</b><span class="known">من حسابك</span></div>
+<div class="stepper"><span>البالغون</span><span class="ctl"><button data-k="adults" data-d="-1" aria-label="إنقاص البالغين">−</button><b id="cAdults">2</b><button data-k="adults" data-d="1" aria-label="زيادة البالغين">+</button></span></div>
+<div class="stepper"><span>الأطفال</span><span class="ctl"><button data-k="children" data-d="-1" aria-label="إنقاص الأطفال">−</button><b id="cChildren">1</b><button data-k="children" data-d="1" aria-label="زيادة الأطفال">+</button></span></div>
+<label class="f" id="agesWrap">أعمار الأطفال <span class="small" style="font-weight:400">تغيّر الأنشطة والإيقاع</span><input class="i" id="ages" value="7"></label>
+</div>
+
+<details class="card">
+<summary>ما الذي يعرفه رِحلة عني؟</summary>
+<div style="display:flex;justify-content:space-between"><span>مدينة الانطلاق</span><span><input class="i" id="origin" value="الرياض" style="min-height:40px;width:140px"></span></div>
+<span class="small">اهتمامات محفوظة: تاريخ، عائلي، طبيعة.</span>
+<label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="useProfile" checked style="width:22px;height:22px"> استخدمها لهذه الرحلة فقط</label>
+<span class="small">ما تدخله هنا لا يغيّر ملفك الدائم.</span>
+</details>
+<details class="card"><summary>تفاصيل إضافية (اختياري)</summary>
+<span class="small">الإيقاع، الميزانية، ما يهمك، لا أستخدم السيارة، موعد ثابت. نقترحها إن تركتها.</span>
+<div class="chips"><button class="chip">على مهل</button><button class="chip">بدون سيارة</button><button class="chip">+ ميزانية</button><button class="chip">+ موعد ثابت</button></div>
+</details>
+
+<label class="card" style="flex-direction:row;gap:10px;cursor:pointer"><input type="checkbox" id="consent" style="width:22px;height:22px;flex:none"><span class="small" style="color:var(--ink)">أوافق على إرسال الوجهة والموعد والمسافرين ومدينة الانطلاق، وتفضيلاتي إن اخترتها، لإعداد الرحلة.</span></label>
+<span class="err" id="consentErr" hidden>الموافقة مطلوبة قبل الإرسال. لا يُرسل شيء قبلها.</span>
+<button class="btn" id="submit">أعدّ رحلتي</button>
+<span class="small" id="resultHint">دون تاريخ نبدأ بتصور مرن، ونحوّله إلى برنامج مؤرخ متى حددت الموعد. لا حجز ولا دفع.</span>
+</div>
+</section>
+
+<!-- 3. احكِ لنا -->
+<section class="screen" id="assistant">
+<span class="tagline">3 — احكِ لنا: المساعد يملأ الطلب نفسه</span>
+<div class="pad">
+<button class="back" data-go="hub">→ ابدأ من أي شيء</button>
+<p class="big">احكِ لنا عن رحلتك كما تحكيها لصديق</p>
+<div style="display:flex;flex-direction:column;gap:8px" id="chat">
+<div class="bubble ai">اكتب أو تكلّم بلهجتك. نفهم ونعرض لك ما فهمناه قبل أي إرسال.</div>
+</div>
+<div class="card" id="understoodCard" hidden>
+<b style="font-size:14px">فهمنا</b>
+<div class="chips" id="uChips"></div>
+<span class="small">اضغط أي فهم لتصحيحه في الطلب.</span>
+<button class="btn" data-go="direct">راجع الطلب</button>
+</div>
+<form class="ask" id="askForm" novalidate>
+<input id="askIn" value="أبي أسبوع في إسبانيا يناير أنا وزوجتي وولدي عمره 7، ما نحب الركض بين المدن" aria-label="رسالتك">
+<button class="mic" type="button" aria-label="تحدث">🎙</button>
+</form>
+<button class="btn2" id="askSend">أرسل</button>
+<span class="small">محاكاة: الفهم هنا قواعد ثابتة، لا نموذج حي.</span>
+</div>
+</section>
+
+<!-- 4. عندي حجز -->
+<section class="screen" id="booking">
+<span class="tagline">4 — عندي حجز: نكمل الناقص فقط</span>
+<div class="pad">
+<button class="back" data-go="hub">→ ابدأ من أي شيء</button>
+<p class="big">حجزك هو نقطة البداية</p>
+<div class="found">
+<span class="small">من بريدك بإذنك · <span class="sim">محاكاة</span></span>
+<div class="have"><span>الذهاب · الرياض ← مدريد · 20 ديسمبر</span><span class="ok">✓ لديك</span></div>
+<div class="have"><span>العودة · مدريد ← الرياض · 25 ديسمبر</span><span class="ok">✓ لديك</span></div>
+<div class="have"><span>المبيت · 5 ليالٍ</span><span class="gap">نقترحه</span></div>
+<div class="have" style="border:0"><span>البرنامج اليومي</span><span class="gap">نقترحه</span></div>
+<span class="small">المسافرون حسب الحجز: بالغان وطفل. الحجز محمي، لا نغيّره.</span>
+<button class="btn acc" data-fill="booking">استخدمه وأكمل</button>
+</div>
+<div class="card"><b>أو أضفه بنفسك</b><div class="chips"><button class="chip">صورة التذكرة</button><button class="chip">رابط الحجز</button><button class="chip">إدخال يدوي</button></div><span class="small">نستخرج الوجهة والتاريخ والمسافرين، ونعرض ما فهمناه قبل الإضافة.</span></div>
+</div>
+</section>
+
+<!-- 5. مقطع أو صورة -->
+<section class="screen" id="inspire">
+<span class="tagline">5 — من الإلهام: مقطع أو صورة أو رابط</span>
+<div class="pad">
+<button class="back" data-go="hub">→ ابدأ من أي شيء</button>
+<p class="big">ألصق ما أعجبك</p>
+<form class="ask" id="pasteForm" novalidate><input id="pasteIn" value="https://example.com/granada-reel" aria-label="رابط"><button class="mic" type="button" aria-label="صورة">🖼</button></form>
+<button class="btn2" id="pasteGo">استخرج الأماكن</button>
+<div id="placesOut" hidden style="display:flex;flex-direction:column;gap:8px">
+<span class="small">وجدنا 4 أماكن في غرناطة · <span class="sim">محاكاة</span></span>
+<label class="place"><span class="th"></span><span style="flex:1">قصر الحمراء</span><input type="checkbox" checked style="width:22px;height:22px"></label>
+<label class="place"><span class="th"></span><span style="flex:1">حي البيازين</span><input type="checkbox" checked style="width:22px;height:22px"></label>
+<label class="place"><span class="th"></span><span style="flex:1">منظر سان نيكولاس</span><input type="checkbox" checked style="width:22px;height:22px"></label>
+<label class="place"><span class="th"></span><span style="flex:1">حمّام عربي</span><input type="checkbox" style="width:22px;height:22px"></label>
+<button class="btn" data-fill="inspire">ابنِ رحلة حولها</button>
+<span class="small">نضيف ما حولها لتكتمل الرحلة، ونسألك فقط عن الموعد ومن معك إن لم نعرفه.</span>
+</div>
+</div>
+</section>
+
+<!-- 6. لا أعرف أين -->
+<section class="screen" id="discover">
+<span class="tagline">6 — لا أعرف أين: ثلاث وجهات للاختيار</span>
+<div class="pad">
+<button class="back" data-go="hub">→ ابدأ من أي شيء</button>
+<p class="big">ثلاث وجهات تناسبك في يناير</p>
+<p class="small">حسب: بالغان وطفل في السابعة، من الرياض، تاريخ وطبيعة. مقارنة للاستكشاف، لا أسعار مؤكدة. <span class="sim">محاكاة</span></p>
+<div class="card"><div style="display:flex;justify-content:space-between"><b>إسبانيا</b><span class="pill p-est">20–26 ألف ر.س تقديري</span></div><span class="small">مباشر نحو 7 س · طقس بارد معتدل · مدينتان بقطار</span><button class="btn2" data-pick="إسبانيا">اخترها</button></div>
+<div class="card"><div style="display:flex;justify-content:space-between"><b>جنوب تركيا</b><span class="pill p-est">12–17 ألف ر.س تقديري</span></div><span class="small">مباشر نحو 4 س · أدفأ · ساحل وآثار</span><button class="btn2" data-pick="جنوب تركيا">اخترها</button></div>
+<div class="card"><div style="display:flex;justify-content:space-between"><b>جورجيا</b><span class="pill p-est">9–13 ألف ر.س تقديري</span></div><span class="small">نحو 3 س · ثلج وجبال · طرق شتوية تحتاج حذرًا</span><button class="btn2" data-pick="جورجيا">اخترها</button></div>
+</div>
+</section>
+
+<!-- 7. أماكن حفظتها -->
+<section class="screen" id="saved">
+<span class="tagline">7 — أماكن محفوظة أو رحلة سابقة</span>
+<div class="pad">
+<button class="back" data-go="hub">→ ابدأ من أي شيء</button>
+<p class="big">ابدأ مما جمعته</p>
+<div class="card"><b>قائمة «إسطنبول بالعائلة» · 6 أماكن</b><span class="small">من «استكشف»</span><button class="btn2" data-pick="إسطنبول">ابنِ رحلة منها</button></div>
+<div class="card"><b>رحلة تركيا · نوفمبر</b><span class="small">«مثلها لكن أهدأ» أو «نفس الأسلوب في بلد آخر»</span><div class="chips"><button class="chip" data-pick="تركيا">مثلها أهدأ</button><button class="chip" data-go="discover">نفس الأسلوب، بلد آخر</button></div></div>
+</div>
+</section>
+
+<!-- 8. إجازتي القادمة -->
+<section class="screen" id="season">
+<span class="tagline">8 — إجازتي القادمة: نبدأ من الموعد</span>
+<div class="pad">
+<button class="back" data-go="hub">→ ابدأ من أي شيء</button>
+<p class="big">إجازاتك القادمة</p>
+<span class="small">من التقويم الرسمي وتقويمك بإذنك · <span class="sim">التواريخ اصطناعية؛ تُقرأ من المصدر الرسمي</span></span>
+<button class="season s1" data-holiday="1"><span class="small" style="color:#E4EFEC">بعد 3 أسابيع · 9 أيام</span><b>إجازة منتصف العام</b></button>
+<button class="season s2" data-holiday="2"><span class="small" style="color:#F5E6CF">مارس · 5 أيام</span><b>عطلة نهاية الفصل</b></button>
+<button class="season s3" data-holiday="3"><span class="small" style="color:#DDE3F0">يونيو · شهر أو أكثر</span><b>الصيف</b></button>
+</div>
+</section>
+
+<!-- 9. النتيجة: تصور مرن أو برنامج مؤرخ -->
+<section class="screen" id="result">
+<span class="tagline">9 — النتيجة: تصور مرن (بلا تاريخ) أو برنامج مؤرخ</span>
+<div class="hero">
+<button class="back" data-go="direct">→ الطلب</button>
+<span class="pill p-est" id="resKind" style="align-self:flex-start">تصور مرن</span>
+<p class="big" id="resTitle">إسبانيا، على مهل</p>
+<span class="sub" id="resSub">6 أيام و5 ليالٍ مقترحة · بالغان وطفل</span>
+<div class="route"><span class="c">الرياض</span>←<span class="c">مدريد · 3 ليالٍ</span>←<span class="c">غرناطة · ليلتان</span>←<span class="c">الرياض</span></div>
+</div>
+<div class="pad">
+<div class="card" id="flexBlock">
+<b>ما يحويه التصور المرن</b>
+<span class="small">• المدن والليالي والترتيب · • أنسب فترة: <b id="resBest">منتصف يناير، أقل ازدحامًا</b> · • أبرز التجارب لكل مدينة · • نطاق تكلفة تقديري: نحو 20 – 26 ألف ر.س للعائلة</span>
+<span class="small">لا نعرض أسعارًا مؤكدة ولا توفرًا ولا فعاليات بتاريخ، لأن الموعد غير محدد.</span>
+<button class="btn" data-go="direct" id="toDated">حدّد الموعد ليصبح برنامجًا مؤرخًا</button>
+</div>
+<div class="card" id="datedBlock" hidden>
+<b>برنامج مؤرخ قيد الإعداد</b>
+<span class="small">الذهاب والعودة، والمبيت لكل مدينة، والبرنامج اليومي بالبطاقات، والميزانية بالمعروف والمجهول. يكمل في الخلفية ويمكنك المغادرة.</span>
+<button class="btn">تابع إلى النظرة العامة</button>
+</div>
+<button class="btn2">احفظ في رحلاتي</button>
+</div>
+</section>
+
+</div>
+
+<div class="side">
+<div class="card">
+<h3>انتقل مباشرة</h3>
+<div class="jump" id="jump">
+<button class="chip" data-go="hub">1 المدخل</button><button class="chip" data-go="direct">2 الطلب</button><button class="chip" data-go="assistant">3 احكِ لنا</button><button class="chip" data-go="booking">4 عندي حجز</button><button class="chip" data-go="inspire">5 مقطع أو صورة</button><button class="chip" data-go="discover">6 لا أعرف أين</button><button class="chip" data-go="saved">7 محفوظ</button><button class="chip" data-go="season">8 الإجازة</button><button class="chip" data-go="result">9 النتيجة</button>
+</div>
+<button class="link" id="reset">إعادة الضبط</button>
+</div>
+<div class="card" id="noteCard"><h3 id="noteT"></h3><p class="muted" id="noteB"></p><p class="small" id="noteF"></p></div>
+<div class="card">
+<h3>المبدأ</h3>
+<ul>
+<li>سبعة مداخل، طلب واحد، محرك واحد. كل مدخل يملأ الطلب الموحد ولا يبني شاشة إعداد خاصة به.</li>
+<li>الوجهة وحدها مطلوبة. التاريخ اختياري بأربعة مستويات: مرن، شهر أو موسم، الإجازة القادمة، تواريخ محددة.</li>
+<li>سطر «فهمنا طلبك هكذا» يتحدث مع كل إدخال، ويقول من أين جاءت كل قيمة.</li>
+<li>بلا تاريخ: تصور مرن (مدن، ليالٍ، أنسب فترة، نطاق تكلفة)، يصبح برنامجًا مؤرخًا عند تحديد الموعد.</li>
+<li>لا شريحة حجز في البداية. الحجز والدفع خطوة منفصلة بموافقة مستقلة.</li>
+</ul>
+</div>
+</div>
+</div>
+
+<div class="top" style="padding-bottom:30px">
+<h2 style="font-size:18px;margin-bottom:8px">مصدر كل جزء</h2>
+<table>
+<tr><th>الجزء</th><th>من Claude</th><th>من GPT</th></tr>
+<tr><td>المدخل</td><td>«ابدأ من أي شيء» بمداخله السبعة، وبطاقة الحجز من البريد في الأعلى</td><td>المساعد متاح من الرئيسية، وإبراز المسار المباشر</td></tr>
+<tr><td>الطلب الموحد</td><td>سطر الفهم بالجملة الواحدة، و«الإجازة القادمة»، وشهر أو موسم، وأعمار الأطفال</td><td>الوجهة وحدها مطلوبة، والتاريخ اختياري، و«ما الذي يعرفه رِحلة عني؟» لهذه الرحلة فقط</td></tr>
+<tr><td>احكِ لنا</td><td>الفهم وسومًا قابلة للتصحيح</td><td>الاستكمال بسؤال فقط عند التأثير الجوهري</td></tr>
+<tr><td>النتيجة</td><td>المسار في شريط، وزر تحويل المرن إلى مؤرخ</td><td>التصور المرن لا يدّعي توفرًا أو أسعارًا مؤرخة</td></tr>
+<tr><td>إصلاحات من المراجعة</td><td colspan="2">صياغة العدد بالعربية، رسالة خطأ عند غياب الوجهة، الموافقة ظاهرة قبل الإرسال، المساعد فوق الطيّة، لا «أريد الحجز» في البداية</td></tr>
+</table>
+<p class="small" style="margin-top:8px">Codex: لم يُنتظر بقرار المالك (13 ديسمبر). العقد الحالي يشترط تواريخ محددة؛ التصور المرن يحتاج مقترح عقد قبل التنفيذ.</p>
+</div>
+
+<script>
+'use strict';
+(function () {
+  document.documentElement.classList.remove('no-js');
+  var $ = function (id) { return document.getElementById(id); };
+  var all = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+  var KEY = 'rihla-unified-start';
+  var D = {screen: 'hub', dest: '', when: 'flex', month: '', len: '', holiday: '', start: '2026-12-20', end: '2026-12-25', adults: 2, children: 1, ages: '7', origin: 'الرياض', source: '', banner: true, consent: false};
+  var S = Object.assign({}, D);
+  try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* بلا تخزين */ }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+
+  var NOTES = {
+    hub: ['المدخل', 'كل أسلوب إعداد مدخل واحد. بطاقة الحجز تظهر فقط إن وُجد حجز. خانة «احكِ لنا» فوق الطيّة، والكتابة فيها تفتح المساعد.', 'Claude: ابدأ من أي شيء، من حجزك · GPT: المساعد من الرئيسية'],
+    direct: ['الطلب الموحد', 'هنا تصل كل المداخل. الوجهة وحدها مطلوبة. سطر الفهم يقول ما عرفناه ومن أين، والناقص بلون مختلف. اضغط أي جزء منه للانتقال إليه.', 'GPT: المسار المباشر والسياق المحفوظ · Claude: الجملة الواحدة ومستويات الموعد'],
+    assistant: ['احكِ لنا', 'نص حر أو صوت. ما فُهم يظهر وسومًا، ثم يملأ الطلب الموحد نفسه، فلا مسار منفصل ولا محرك آخر.', 'Claude + GPT'],
+    booking: ['عندي حجز', 'الحجز يملأ الوجهة والتاريخ والمسافرين، ويُحمى. نقترح الناقص فقط.', 'Claude: من حجزك · قرار المالك: الحجوزات تقترح بدء الرحلة'],
+    inspire: ['مقطع أو صورة أو رابط', 'نستخرج الأماكن ويختار المسافر منها، ثم تصبح الوجهة معروفة. الاستخراج قدرة مستقبلية مشروطة.', 'Claude، مستوحى من Mindtrip وExpedia'],
+    discover: ['لا أعرف أين', 'ثلاث وجهات بمقارنة تقديرية، واختيار واحدة يملأ الطلب.', 'GPT + Claude'],
+    saved: ['محفوظ أو سابق', 'قائمة من «استكشف» أو رحلة سابقة تصبح نقطة البداية.', 'Claude'],
+    season: ['إجازتي القادمة', 'نبدأ من الموعد: الإجازة تملأ المدة والتاريخ، ويبقى اختيار الوجهة.', 'Claude'],
+    result: ['النتيجة', 'بلا تاريخ: تصور مرن لا يدّعي أسعارًا ولا توفرًا. بتاريخ: برنامج مؤرخ. زر واحد يحوّل المرن إلى مؤرخ.', 'قرار المالك + GPT']
+  };
+
+  function partyText() {
+    var a = S.adults, c = S.children;
+    var A = a === 1 ? 'بالغ' : a === 2 ? 'بالغان' : a <= 10 ? a + ' بالغين' : a + ' بالغًا';
+    var C = c === 0 ? '' : c === 1 ? ' وطفل' : c === 2 ? ' وطفلان' : c <= 10 ? ' و' + c + ' أطفال' : ' و' + c + ' طفلًا';
+    var ages = c && S.ages.trim() ? ' (' + S.ages.trim() + (/^\d+$/.test(S.ages.trim()) ? ' سنوات' : '') + ')' : '';
+    return A + C + ages;
+  }
+  function nights() {
+    var s = new Date(S.start), e = new Date(S.end);
+    var n = Math.round((e - s) / 86400000);
+    return isFinite(n) ? n : null;
+  }
+  function whenText() {
+    if (S.when === 'exact') { var n = nights(); return n > 0 ? 'من ' + S.start.slice(8) + '/' + S.start.slice(5, 7) + ' · ' + (n + 1) + ' أيام و' + n + ' ليالٍ' : 'تواريخ غير مكتملة'; }
+    if (S.when === 'month') return (S.len || 'مدة مرنة') + (S.month ? ' في ' + S.month : '');
+    if (S.when === 'holiday') return 'إجازة منتصف العام · 9 أيام';
+    return 'موعد مرن';
+  }
+  function render() {
+    $('uOrigin').textContent = S.origin || 'من أين؟';
+    $('uDest').textContent = S.dest || 'أين؟';
+    $('uDest').classList.toggle('miss', !S.dest);
+    $('uWhen').textContent = whenText();
+    $('uParty').textContent = partyText();
+    $('uSource').textContent = S.source ? 'المصدر: ' + S.source : 'مدينة الانطلاق والمسافرون من حسابك';
+    if (document.activeElement !== $('dest')) $('dest').value = S.dest;
+    $('cAdults').textContent = S.adults; $('cChildren').textContent = S.children;
+    $('agesWrap').hidden = S.children === 0;
+    $('origin').value = S.origin; $('consent').checked = S.consent;
+    all('#whenModes [data-when]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.when === S.when)); });
+    $('whenMonth').hidden = S.when !== 'month';
+    $('whenExact').hidden = S.when !== 'exact';
+    $('whenExact').style.display = S.when === 'exact' ? 'grid' : 'none';
+    all('[data-month]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.month === S.month)); });
+    all('[data-len]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.len === S.len)); });
+    var n = nights();
+    $('dateErr').hidden = !(S.when === 'exact' && n !== null && n < 1);
+    $('dateSum').textContent = S.when === 'exact' && n > 0 ? (n + 1) + ' أيام و' + n + ' ليالٍ' : '';
+    $('resultHint').textContent = S.when === 'exact' ? 'نعدّ برنامجًا مؤرخًا: الذهاب والعودة والمبيت والأيام. لا حجز ولا دفع.' : 'دون تاريخ محدد نبدأ بتصور مرن، ونحوّله إلى برنامج مؤرخ متى حددت الموعد. لا حجز ولا دفع.';
+    $('bookingBanner').style.display = S.banner ? 'flex' : 'none';
+    // النتيجة
+    var dated = S.when === 'exact' && n > 0;
+    $('resKind').textContent = dated ? 'برنامج مؤرخ' : 'تصور مرن';
+    $('resKind').className = 'pill ' + (dated ? 'p-ok' : 'p-est');
+    $('resTitle').textContent = (S.dest || 'إسبانيا') + '، على مهل';
+    $('resSub').textContent = (dated ? whenText() : (S.when === 'month' || S.when === 'holiday' ? whenText() : '6 أيام و5 ليالٍ مقترحة')) + ' · ' + partyText();
+    $('resBest').textContent = S.when === 'month' && S.month ? S.month + '؛ نقترح الأسبوع الأقل ازدحامًا' : S.when === 'holiday' ? 'تواريخ الإجازة نفسها' : 'منتصف يناير، أقل ازدحامًا';
+    $('flexBlock').hidden = dated; $('datedBlock').hidden = !dated;
+  }
+  function go(id) {
+    var t = $(id) ? id : 'hub';
+    all('.screen').forEach(function (s) { s.classList.toggle('on', s.id === t); });
+    S.screen = t; save(); render();
+    var n = NOTES[t]; $('noteT').textContent = n[0]; $('noteB').textContent = n[1]; $('noteF').textContent = 'المصدر: ' + n[2];
+    $('phone').scrollIntoView({block: 'nearest'});
+  }
+  function fill(o, src) { Object.assign(S, o); S.source = src; save(); go('direct'); }
+
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('button,[data-focus]'); if (!t) return;
+    if (t.dataset.focus) {
+      var map = {origin: 'origin', dest: 'dest', when: 'whenCard', party: 'partyCard'};
+      var el = $(map[t.dataset.focus]); if (el.tagName === 'INPUT') { if (t.dataset.focus === 'origin') el.closest('details').open = true; el.focus(); } else el.scrollIntoView({block: 'center'});
+      return;
+    }
+    if (t.dataset.dest) { S.dest = t.dataset.dest; $('destErr').hidden = true; save(); render(); return; }
+    if (t.dataset.when) { S.when = t.dataset.when; save(); render(); return; }
+    if (t.dataset.month) { S.month = t.dataset.month; save(); render(); return; }
+    if (t.dataset.len) { S.len = t.dataset.len; save(); render(); return; }
+    if (t.dataset.k) { var k = t.dataset.k; S[k] = Math.max(k === 'adults' ? 1 : 0, Math.min(20, S[k] + Number(t.dataset.d))); save(); render(); return; }
+    if (t.dataset.pick) return fill({dest: t.dataset.pick}, 'اخترتها من الاقتراحات');
+    if (t.dataset.holiday) return fill({when: 'holiday'}, 'من الإجازة القادمة');
+    if (t.dataset.fill === 'booking') return fill({dest: 'مدريد', when: 'exact', start: '2026-12-20', end: '2026-12-25', adults: 2, children: 1, banner: false}, 'من حجز الطيران في بريدك (محمي)');
+    if (t.dataset.fill === 'inspire') return fill({dest: 'غرناطة'}, 'من المقطع: 3 أماكن مختارة');
+    if (t.id === 'dismissBanner') { S.banner = false; save(); render(); return; }
+    if (t.id === 'reset') { try { localStorage.removeItem(KEY); } catch (x) {} S = Object.assign({}, D); go('hub'); return; }
+    if (t.id === 'submit') {
+      var ok = true;
+      if (!S.dest.trim()) { $('destErr').hidden = false; $('dest').focus(); ok = false; }
+      var n = nights();
+      if (S.when === 'exact' && !(n > 0)) { $('dateErr').hidden = false; ok = false; }
+      $('consentErr').hidden = S.consent; if (!S.consent) ok = false;
+      if (ok) go('result');
+      return;
+    }
+    if (t.id === 'askSend') return askSend();
+    if (t.id === 'pasteGo') { $('placesOut').hidden = false; $('placesOut').style.display = 'flex'; return; }
+    if (t.classList.contains('u') && t.dataset.goto) return go('direct');
+    if (t.dataset.go) { if (t.closest('#jump') === null && t.classList.contains('chip') && !t.dataset.go) return; go(t.dataset.go); return; }
+    if (t.classList.contains('chip') && t.closest('.screen')) t.setAttribute('aria-pressed', String(t.getAttribute('aria-pressed') !== 'true'));
+  });
+  $('dest').addEventListener('input', function () { S.dest = this.value; if (S.dest.trim()) $('destErr').hidden = true; save(); render(); });
+  $('origin').addEventListener('input', function () { S.origin = this.value; save(); render(); });
+  $('ages').addEventListener('input', function () { S.ages = this.value; save(); render(); });
+  $('start').addEventListener('input', function () { S.start = this.value; save(); render(); });
+  $('end').addEventListener('input', function () { S.end = this.value; save(); render(); });
+  $('consent').addEventListener('change', function () { S.consent = this.checked; if (S.consent) $('consentErr').hidden = true; save(); });
+  $('askHub').addEventListener('submit', function (e) { e.preventDefault(); var v = $('askHubIn').value.trim(); if (v) $('askIn').value = v; go('assistant'); if (v) askSend(); });
+  $('askHubIn').addEventListener('focus', function () { /* الكتابة تبقى هنا حتى الإرسال */ });
+  $('askForm').addEventListener('submit', function (e) { e.preventDefault(); askSend(); });
+
+  function askSend() {
+    var t = $('askIn').value.trim(); if (!t) return;
+    var chat = $('chat'); var b = document.createElement('div'); b.className = 'bubble me'; b.textContent = t; chat.appendChild(b);
+    var got = {}, chips = [];
+    var dm = t.match(/(إسبانيا|اسبانيا|جورجيا|تركيا|اليابان|مدريد|غرناطة)/);
+    if (dm) { got.dest = dm[1].replace('اسبانيا', 'إسبانيا'); chips.push(['الوجهة: ' + got.dest]); }
+    var mm = t.match(/(ديسمبر|يناير|فبراير|مارس|الصيف|الربيع)/);
+    var lm = t.match(/(أسبوعين|أسبوعان|أسبوع|اسبوع|نهاية أسبوع)/);
+    if (mm || lm) { got.when = 'month'; got.month = mm ? mm[1] : ''; got.len = lm ? lm[1].replace('اسبوع', 'أسبوع').replace('أسبوعين', 'أسبوعان') : ''; chips.push([(got.len || 'مدة مرنة') + (got.month ? ' في ' + got.month : '')]); }
+    if (/زوجتي|زوجي/.test(t)) { got.adults = 2; }
+    if (/ولدي|بنتي|طفل|ابني/.test(t)) { got.children = 1; }
+    if (got.adults || got.children) chips.push(['بالغان' + (got.children ? ' وطفل' : '')]);
+    var am = t.match(/عمره\s*(\d+)|عمرها\s*(\d+)/); if (am) { got.ages = am[1] || am[2]; chips.push(['العمر: ' + got.ages]); }
+    if (/الركض|هادئ|مهل|راحة/.test(t)) chips.push(['إيقاع هادئ، مدن قليلة']);
+    chips.push(['الانطلاق: ' + S.origin + ' (من حسابك)']);
+    if (!got.dest) chips.push(['الوجهة؟', 'miss']);
+    $('uChips').innerHTML = '';
+    chips.forEach(function (c) { var x = document.createElement('button'); x.className = 'u' + (c[1] ? ' miss' : ''); x.textContent = c[0]; x.dataset.goto = '1'; $('uChips').appendChild(x); });
+    $('understoodCard').hidden = false; $('understoodCard').style.display = 'flex';
+    var r = document.createElement('div'); r.className = 'bubble ai';
+    r.textContent = got.dest ? 'فهمت. راجع الطلب، وإن كان صحيحًا نعدّ تصورًا مرنًا لـ' + (got.month || 'الموعد الذي تختاره') + '. (محاكاة)' : 'إلى أين تفكر؟ أو أقترح عليك ثلاث وجهات. (محاكاة)';
+    chat.appendChild(r);
+    Object.assign(S, got); S.source = 'مما كتبته للمساعد'; save();
+    $('askIn').value = '';
+  }
+
+  var h = location.hash.slice(1);
+  go($(h) && $(h).classList.contains('screen') ? h : S.screen);
+  window.addEventListener('hashchange', function () { var x = location.hash.slice(1); if ($(x)) go(x); });
+})();
+</script>
+</body>
+</html>
