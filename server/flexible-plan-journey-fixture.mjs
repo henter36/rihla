@@ -20,7 +20,7 @@ function resolvedText(refs,rows){
   return text;
  });
 }
-function approvedContext(request,readAuthorizedContext){
+export function approvedFlexibleFixtureContext(request,readAuthorizedContext){
  const trusted=readAuthorizedContext(request.requestId);
  if(trusted==null||!isDeepStrictEqual(trusted.request,request)||!nonblank(request.authorizationRef)){
   throw fail('FLEXIBLE_FIXTURE_AUTHORIZATION_REQUIRED');
@@ -43,14 +43,14 @@ export async function runFlexiblePlanJourneyFixture({request,draftId,revision,re
  if(request?.intent!=='plan'||(request.timing.startDate!==null&&request.timing.endDate!==null)||
   inspectUnifiedRequest(request).length){throw fail('FLEXIBLE_REQUEST_REVIEW_REQUIRED')}
  const snapshot=structuredClone(request);
- const modelInput=approvedContext(snapshot,readAuthorizedContext);
+ const modelInput=approvedFlexibleFixtureContext(snapshot,readAuthorizedContext);
  const {instructions,format,task,strategy,version,fingerprint}=flexiblePlanTaskDefinition();
  const raw=await requestReferencePlanFixture(modelInput,{fetcher,
   env:{OPENAI_API_KEY:'synthetic-not-a-provider-key',RIHLA_PLAN_MODEL:'synthetic-flexible-fixture'},
   instructions,format,tripDays:snapshot.timing.durationDays});
  // Verify the same approved data and resolved planning facts again after the
  // simulated request; a changed authorization does not yield a usable result.
- if(!isDeepStrictEqual(modelInput,approvedContext(snapshot,readAuthorizedContext))){
+ if(!isDeepStrictEqual(modelInput,approvedFlexibleFixtureContext(snapshot,readAuthorizedContext))){
   throw fail('FLEXIBLE_FIXTURE_CONTEXT_MISMATCH');
  }
  const observations=readObservations(snapshot.requestId,raw);
