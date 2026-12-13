@@ -25,7 +25,7 @@ function checkSave(save){
   save.tripId!==null||save.baseRevision!==null){throw fail('UNIFIED_FIXTURE_SAVE_INVALID')}
 }
 function matches(record,save){
- return record?.trip.requestId===save.requestId&&record.trip.draftId===save.draftId&&record.resultRevision===save.resultRevision;
+ return record!=null&&record.trip.requestId===save.requestId&&record.trip.draftId===save.draftId&&record.resultRevision===save.resultRevision;
 }
 export function flexibleFixtureAccess(db,{ownerId,clock=Date.now}={}){
  assertMemory(db);
