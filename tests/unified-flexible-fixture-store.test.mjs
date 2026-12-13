@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
+import {assertSchema} from './contract-response-check.mjs';
 import {flexibleFixtureAccess} from '../server/unified-flexible-fixture-store.mjs';
 import {initializeGenerationJobMetadata} from '../server/generation-job-store.mjs';
 
@@ -43,6 +44,7 @@ test('atomic first save consumes the draft and exact retry reads the same trip',
  assert.equal(trip.revision,1);
  assert.deepEqual(trip.context,request.context);
  assert.deepEqual(a.read(trip.id),trip);
+ assertSchema('UnifiedTripSavedProposed',trip);
  assert.deepEqual(a.saveFirst(save),trip);
  assert.equal(state().attempt.status,'saved');
  assert.equal(state().drafts,0);
@@ -106,6 +108,7 @@ test('conversion approval updates the same trip and exact retry does not increme
  assert.deepEqual(result.trip.context,current.context);
  assert.deepEqual(result.trip.journey,preview.journey);
  assert.deepEqual(a.read(current.id),result.trip);
+ assertSchema('UnifiedTripSavedProposed',result.trip);
  const after=state();
  assert.equal(after.drafts.length,0);
  assert.deepEqual(a.decideConversion(conversion.requestId,approve),result);
