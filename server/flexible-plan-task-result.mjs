@@ -50,7 +50,7 @@ function checkPlan(plan){
   (plan.suggestedDurationDays!==null&&plan.suggestedDurationDays<1)||
   (plan.suggestedPeriod!==null&&!nonblank(plan.suggestedPeriod))||
   !plan.experiences.every(e=>nonblank(e.title)&&nonblank(e.stopId)&&nonblank(e.reason))||
-  ![...plan.unknownCosts,...plan.constraints].every(nonblank)){
+  ![...plan.unknownCosts,...plan.constraints].every(value=>nonblank(value))){
   throw fail('FLEXIBLE_MODEL_PLAN_INVALID');
  }
  const cost=plan.estimatedCost;
@@ -65,12 +65,12 @@ export function projectFlexibleModelFixture({response,request,draftId,revision,o
   (request.timing.startDate!==null&&request.timing.endDate!==null)||
   inspectUnifiedRequest(request).length){throw fail('FLEXIBLE_REQUEST_REVIEW_REQUIRED')}
  const result=readVersionedPlanTaskValue(response,flexiblePlanTaskDefinition());
- if(!result.uncertainties.every(nonblank)){throw fail('FLEXIBLE_MODEL_PLAN_INVALID')}
+ if(!result.uncertainties.every(value=>nonblank(value))){throw fail('FLEXIBLE_MODEL_PLAN_INVALID')}
  const base={requestId:request.requestId,draftId,tripId:request.tripId,revision,
   uncertainties:[...result.uncertainties],bookingExecuted:false};
  if(result.result==='needs_input'){
   const q=result.question;
-  if(result.plan!==null||q===null||![q.field,q.question,q.reason].every(nonblank)){
+  if(result.plan!==null||q===null||![q.field,q.question,q.reason].every(value=>nonblank(value))){
    throw fail('FLEXIBLE_MODEL_PLAN_INVALID');
   }
   return {kind:'clarification',...base,readiness:'not_ready',sources:[],questions:[q]};
