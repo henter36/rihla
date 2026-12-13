@@ -86,8 +86,9 @@ export function flexibleFixtureAccess(db,{ownerId,clock=Date.now}={}){
  }
  function conversionSnapshot(conversionId,decision,now){
   const row=attempt.get(ownerId,conversionId),body=draft.get(ownerId,conversionId);
-  if(!row||row.status!=='draft_ready'||row.result_trip_id!==decision.tripId||
-   row.result_revision!==decision.baseRevision||!body||body.expires_at!==row.result_expires_at||
+  if(row==null||body==null){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
+  if(row.status!=='draft_ready'||row.result_trip_id!==decision.tripId||
+   row.result_revision!==decision.baseRevision||body.expires_at!==row.result_expires_at||
    body.expires_at<=now){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
   const snapshot=JSON.parse(body.body);
   if(snapshot.kind!=='unified_conversion_fixture'||snapshot.version!==1||
