@@ -87,3 +87,14 @@ test('a failed write rolls back the publication and leaves the attempt non-retri
  assert.equal((await a.start(f.request)).status,'unknown_outcome');
  assert.equal(f.calls(),1);
 });
+
+test('a protected fact changed after claim but before dispatch is not sent',async t=>{
+ const f=fixture(t);
+ f.request.context.protectedBookingRefs=['fixture-b'];
+ f.trusted.request=structuredClone(f.request);
+ let reads=0;
+ f.options.readAuthorizedContext=()=>({...f.trusted,protectedBookings:[{ref:'fixture-b',text:++reads===1?'Original synthetic stay':'Changed synthetic stay'}]});
+ await assert.rejects(f.access().start(f.request),{code:'FLEXIBLE_FIXTURE_CONTEXT_MISMATCH'});
+ assert.equal(f.calls(),0);
+ assert.equal(f.db.prepare('SELECT status FROM owned_attempts').get().status,'started');
+});
