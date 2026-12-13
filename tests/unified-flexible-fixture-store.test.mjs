@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {flexibleFixtureAccess} from '../server/unified-flexible-fixture-store.mjs';
 import {initializeGenerationJobMetadata} from '../server/generation-job-store.mjs';
@@ -75,4 +76,72 @@ test('non-isolated databases are rejected even if attached only in memory',t=>{
  const {db,access}=fixture(t);
  db.exec("ATTACH DATABASE ':memory:' AS other");
  assert.throws(()=>access('A'),{code:'UNIFIED_FIXTURE_MEMORY_REQUIRED'});
+});
+
+function conversionFixture(t){
+ const f=fixture(t),a=f.access('A'),current=a.saveFirst(f.save);
+ const s=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-trip-lifecycle.json',import.meta.url),'utf8'));
+ const conversion={requestId:id(4),draftId:current.draftId,tripId:current.id,
+  baseRevision:current.revision,startDate:s.conversion.startDate,endDate:s.conversion.endDate};
+ const preview={...s.preview,requestId:conversion.requestId,previewId:id(5),draftId:current.draftId,
+  tripId:current.id,baseRevision:current.revision,protectedBookingRefs:current.context.protectedBookingRefs};
+ const approve={requestId:id(6),tripId:current.id,previewId:preview.previewId,
+  baseRevision:current.revision,decision:'approve'};
+ const reject={...approve,requestId:id(7),decision:'reject'};
+ f.db.prepare("INSERT INTO owned_attempts(owner_id,id,created_at,status,input_fingerprint,result_trip_id,result_revision,result_expires_at) VALUES(?,?,?,'draft_ready',?,?,?,?)")
+  .run('A',conversion.requestId,now,'synthetic-conversion',current.id,current.revision,f.expires);
+ f.db.prepare('INSERT INTO owned_generation_drafts(owner_id,id,expires_at,body) VALUES(?,?,?,?)')
+  .run('A',conversion.requestId,f.expires,JSON.stringify({version:1,kind:'unified_conversion_fixture',baseSnapshot:current,conversion,preview}));
+ const ledger=()=>f.db.prepare('SELECT id,status,result_revision FROM owned_attempts ORDER BY id').all();
+ const drafts=()=>f.db.prepare('SELECT id,body FROM owned_generation_drafts ORDER BY id').all();
+ const state=()=>({ledger:ledger(),drafts:drafts(),trip:a.read(current.id)});
+ return {...f,a,current,conversion,preview,approve,reject,state};
+}
+test('conversion approval updates the same trip and exact retry does not increment revision',t=>{
+ const {a,current,conversion,preview,approve,state,save}=conversionFixture(t);
+ const result=a.decideConversion(conversion.requestId,approve);
+ assert.equal(result.status,'approved');
+ assert.equal(result.trip.id,current.id);
+ assert.equal(result.trip.revision,current.revision+1);
+ assert.deepEqual(result.trip.context,current.context);
+ assert.deepEqual(result.trip.journey,preview.journey);
+ assert.deepEqual(a.read(current.id),result.trip);
+ const after=state();
+ assert.equal(after.drafts.length,0);
+ assert.deepEqual(a.decideConversion(conversion.requestId,approve),result);
+ assert.deepEqual(state(),after);
+ assert.throws(()=>a.saveFirst(save),{code:'UNIFIED_FIXTURE_SAVE_STALE'});
+});
+test('rejection consumes the preview but leaves the original unchanged, including on retry',t=>{
+ const {a,current,conversion,reject,approve,state}=conversionFixture(t);
+ const result=a.decideConversion(conversion.requestId,reject);
+ assert.deepEqual(result,{status:'rejected',trip:current});
+ const after=state();
+ assert.equal(after.drafts.length,0);
+ assert.deepEqual(a.decideConversion(conversion.requestId,reject),result);
+ assert.throws(()=>a.decideConversion(conversion.requestId,approve),{code:'UNIFIED_FIXTURE_CONVERSION_STALE'});
+ assert.deepEqual(state(),after);
+});
+test('wrong owner, expired preview, wrong decision ID and stale revision cannot change the record',t=>{
+ const {a,access,conversion,approve,expires,state,save}=conversionFixture(t),before=state();
+ assert.throws(()=>access('B').decideConversion(conversion.requestId,approve),{code:'UNIFIED_FIXTURE_CONVERSION_STALE'});
+ assert.throws(()=>access('A',expires).decideConversion(conversion.requestId,approve),{code:'UNIFIED_FIXTURE_CONVERSION_STALE'});
+ assert.throws(()=>a.decideConversion(conversion.requestId,{...approve,requestId:save.requestId}),{code:'UNIFIED_FIXTURE_CONVERSION_STALE'});
+ assert.throws(()=>a.decideConversion(conversion.requestId,{...approve,baseRevision:2}),{code:'UNIFIED_FIXTURE_CONVERSION_STALE'});
+ assert.deepEqual(state(),before);
+});
+test('failed consumption rolls back conversion update and decision receipt',t=>{
+ const {db,a,conversion,approve,state}=conversionFixture(t),before=state();
+ db.exec("CREATE TRIGGER fail_conversion BEFORE DELETE ON owned_generation_drafts BEGIN SELECT RAISE(ABORT,'conversion fixture failure'); END");
+ assert.throws(()=>a.decideConversion(conversion.requestId,approve),/conversion fixture failure/);
+ assert.deepEqual(state(),before);
+ db.exec('DROP TRIGGER fail_conversion');
+ assert.equal(a.decideConversion(conversion.requestId,approve).status,'approved');
+});
+test('a replay with a changed decision is rejected without a second update',t=>{
+ const {a,conversion,approve,state}=conversionFixture(t);
+ a.decideConversion(conversion.requestId,approve);
+ const before=state();
+ assert.throws(()=>a.decideConversion(conversion.requestId,{...approve,decision:'reject'}),{code:'UNIFIED_FIXTURE_CONVERSION_STALE'});
+ assert.deepEqual(state(),before);
 });
