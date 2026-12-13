@@ -1,6 +1,8 @@
 // #598 offline transaction proof. Accepts ONLY an isolated in-memory SQLite
 // fixture with pre-seeded, shape-validated trusted snapshots. Not a public
 // store or an authorization/retention implementation. Never register in HTTP.
+import {createHash} from 'node:crypto';
+import {prepareFlexibleConversionDecision} from './unified-flexible-conversion-candidate.mjs';
 import {prepareFirstFlexibleTrip} from './unified-flexible-save-candidate.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
@@ -16,7 +18,7 @@ function decodeSaved(row){
  if(!row){return null}
  const record=JSON.parse(row.body);
  if(record.kind!=='private_flexible_fixture'||record.version!==1||
-  record.trip?.kind!=='flexible'||record.trip.id!==row.id||record.trip.revision!==row.revision||
+  record.trip==null||!['flexible','dated'].includes(record.trip.kind)||record.trip.id!==row.id||record.trip.revision!==row.revision||
   !revision(record.resultRevision)){throw fail('UNIFIED_FIXTURE_RECORD_INVALID')}
  return record;
 }
@@ -24,17 +26,28 @@ function checkSave(save){
  if(!uuid(save.requestId)||!uuid(save.draftId)||!revision(save.resultRevision)||
   save.tripId!==null||save.baseRevision!==null){throw fail('UNIFIED_FIXTURE_SAVE_INVALID')}
 }
+function decisionFingerprint(conversionId,decision){
+ if(!uuid(conversionId)||!uuid(decision.requestId)||!uuid(decision.tripId)||!uuid(decision.previewId)||
+  !revision(decision.baseRevision)||!['approve','reject'].includes(decision.decision)||conversionId===decision.requestId){
+  throw fail('UNIFIED_FIXTURE_DECISION_INVALID');
+ }
+ return createHash('sha256').update(JSON.stringify(['fixture-conversion-decision-v1',conversionId,
+  decision.tripId,decision.previewId,decision.baseRevision,decision.decision])).digest('hex');
+}
 function matches(record,save){
  return record!=null&&record.trip.requestId===save.requestId&&record.trip.draftId===save.draftId&&record.resultRevision===save.resultRevision;
 }
 export function flexibleFixtureAccess(db,{ownerId,clock=Date.now}={}){
  assertMemory(db);
  if(!validOwner(ownerId)){throw fail('UNIFIED_FIXTURE_OWNER_REQUIRED')}
- const attempt=db.prepare("SELECT status,result_trip_id,result_revision,result_expires_at FROM owned_attempts WHERE owner_id=? AND id=? AND input_fingerprint IS NOT NULL");
+ const attempt=db.prepare("SELECT status,input_fingerprint,result_trip_id,result_revision,result_expires_at FROM owned_attempts WHERE owner_id=? AND id=? AND input_fingerprint IS NOT NULL");
  const draft=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
  const saved=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?');
  const insert=db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)');
  const mark=db.prepare("UPDATE owned_attempts SET status='saved',result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready' AND result_trip_id=? AND result_revision=? AND result_expires_at=?");
+ const update=db.prepare('UPDATE owned_trips SET revision=?,body=? WHERE owner_id=? AND id=? AND revision=?');
+ const receipt=db.prepare('INSERT INTO owned_attempts(owner_id,id,created_at,status,input_fingerprint,result_trip_id,result_revision) VALUES(?,?,?,?,?,?,?)');
+ const settle=db.prepare("UPDATE owned_attempts SET status=?,result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready' AND result_trip_id=? AND result_revision=? AND result_expires_at=?");
  const remove=db.prepare('DELETE FROM owned_generation_drafts WHERE owner_id=? AND id=?');
  function read(id){assertMemory(db);if(!uuid(id)){throw fail('UNIFIED_FIXTURE_RECORD_INVALID')}return decodeSaved(saved.get(ownerId,id))?.trip??null}
  function replay(row,save){
@@ -64,5 +77,51 @@ export function flexibleFixtureAccess(db,{ownerId,clock=Date.now}={}){
    db.exec('COMMIT');return trip;
   }catch(error){db.exec('ROLLBACK');throw error}
  }
- return Object.freeze({read,saveFirst});
+ function replayDecision(row,decision,fingerprint){
+  if(row.input_fingerprint!==fingerprint||row.result_trip_id!==decision.tripId||
+   row.status!==(decision.decision==='approve'?'saved':'blocked')){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
+  const current=decodeSaved(saved.get(ownerId,decision.tripId));
+  if(!current||current.trip.revision!==row.result_revision){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
+  return {status:decision.decision==='approve'?'approved':'rejected',trip:current.trip};
+ }
+ function conversionSnapshot(conversionId,decision,now){
+  const row=attempt.get(ownerId,conversionId),body=draft.get(ownerId,conversionId);
+  if(!row||row.status!=='draft_ready'||row.result_trip_id!==decision.tripId||
+   row.result_revision!==decision.baseRevision||!body||body.expires_at!==row.result_expires_at||
+   body.expires_at<=now){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
+  const snapshot=JSON.parse(body.body);
+  if(snapshot.kind!=='unified_conversion_fixture'||snapshot.version!==1||
+   snapshot.conversion?.requestId!==conversionId){throw fail('UNIFIED_FIXTURE_RECORD_INVALID')}
+  return {snapshot,expires:body.expires_at};
+ }
+ function commitDecision(conversionId,decision,fingerprint,now){
+  const {snapshot,expires}=conversionSnapshot(conversionId,decision,now);
+  const current=decodeSaved(saved.get(ownerId,decision.tripId));
+  if(!current){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
+  const result=prepareFlexibleConversionDecision({...snapshot,current:current.trip,decision});
+  const approved=result.status==='approved_candidate',trip=result.trip;
+  if(approved&&update.run(trip.revision,JSON.stringify({...current,trip}),ownerId,trip.id,
+   decision.baseRevision).changes!==1){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
+  const status=approved?'saved':'blocked';
+  if(settle.run(status,ownerId,conversionId,trip.id,decision.baseRevision,expires).changes!==1||
+   remove.run(ownerId,conversionId).changes!==1){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
+  receipt.run(ownerId,decision.requestId,now,status,fingerprint,trip.id,trip.revision);
+  return {status:approved?'approved':'rejected',trip};
+ }
+ // conversionId is a trusted fixture lookup, not an extra public API field.
+ // Only the stored preview is used. Replays bind the exact decision and
+ // revision; no real authorization or booking verification is performed.
+ function decideConversion(conversionId,decision){
+  assertMemory(db);
+  const fingerprint=decisionFingerprint(conversionId,decision);
+  db.exec('BEGIN IMMEDIATE');
+  try{
+   const now=clock();
+   if(!Number.isSafeInteger(now)||now<0){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
+   const previous=attempt.get(ownerId,decision.requestId);
+   const result=previous?replayDecision(previous,decision,fingerprint):commitDecision(conversionId,decision,fingerprint,now);
+   db.exec('COMMIT');return result;
+  }catch(error){db.exec('ROLLBACK');throw error}
+ }
+ return Object.freeze({read,saveFirst,decideConversion});
 }
