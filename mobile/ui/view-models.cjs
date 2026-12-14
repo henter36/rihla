@@ -114,28 +114,35 @@ function tripsView({trips,actions,today,actionsUnavailable=false}){
 const dayUnit=n=>(n===null?'':f.arabicCount(n,{zero:'يوم',one:'يوم',two:'يومان',few:()=>'أيام',many:()=>'يومًا'}));
 // before_trip (contract 0.3): items for a trip more than 7 days away.
 const CHECK_GROUPS=[['before_trip','قبل السفر'],['this_week','هذا الأسبوع'],['three_days_before','قبل السفر بـ 3 أيام'],['travel_day','يوم السفر']];
+// «الآن» before the trip: countdown, departure line and the checklist groups.
+function departureLine(b,trip){
+ if(b.departure?.source==='linked_confirmation')return `الإقلاع ${f.dayDate(b.departure.date)} · ${f.clock(b.departure.minute)}`;
+ return trip?.startDate?`السفر ${f.dayDate(trip.startDate)} · الوقت بعد ربط تأكيد الطيران`:null;
+}
+function beforeView(now,trip){
+ const b=now.before??{};
+ const n=Number.isInteger(b.daysUntil)?b.daysUntil:null;
+ return {
+  mode:'before',destination:trip?placeName(trip):'',
+  countdownNumber:n,countdownUnit:dayUnit(n),
+  departure:departureLine(b,trip),
+  liveFrom:trip?.startDate?`تتحول هذه الشاشة إلى مرافق حي صباح ${f.shortDate(trip.startDate)}`:null,
+  groups:CHECK_GROUPS.map(([id,label])=>({id,label,items:(b.checklist??[]).filter(c=>c.group===id).map(c=>({id:c.id,title:c.title,done:!!c.done,target:c.target??null}))})).filter(g=>g.items.length),
+ };
+}
+function duringView(now){
+ const d=now.during??{};
+ const leaveAt=f.clock(d.leaveAtMinute);
+ return {mode:'during',current:d.current?.title??null,next:d.next?.title??null,nextAt:f.clock(d.next?.startMinute),leaveAt,
+  // No estimate → say so; never invent a departure time.
+  leaveHint:leaveAt?null:'وقت المغادرة غير محسوب بعد',suggestion:d.suggestion?.text??null,offline:!!d.offline};
+}
 function nowView({now,trip,unavailable=false}){
  // A failed load is not «no trip» (#411): say it could not be loaded.
  if(unavailable&&trip)return {mode:'unavailable',title:'تعذر تحميل «الآن»',hint:'بقية التطبيق يعمل، وبرنامج الرحلة متاح من «رحلاتي».'};
  if(!now||now.phase==='none'||now.phase==='planning')return {mode:'idle',title:'لا رحلة قريبة',hint:'ابدأ رحلة من «رحلاتي» وستظهر هنا قائمة التجهيز.'};
- if(now.phase==='before'){
-  const b=now.before??{};
-  const n=Number.isInteger(b.daysUntil)?b.daysUntil:null;
-  return {
-   mode:'before',destination:trip?placeName(trip):'',
-   countdownNumber:n,countdownUnit:dayUnit(n),
-   departure:b.departure?.source==='linked_confirmation'?`الإقلاع ${f.dayDate(b.departure.date)} · ${f.clock(b.departure.minute)}`:(trip?.startDate?`السفر ${f.dayDate(trip.startDate)} · الوقت بعد ربط تأكيد الطيران`:null),
-   liveFrom:trip?.startDate?`تتحول هذه الشاشة إلى مرافق حي صباح ${f.shortDate(trip.startDate)}`:null,
-   groups:CHECK_GROUPS.map(([id,label])=>({id,label,items:(b.checklist??[]).filter(c=>c.group===id).map(c=>({id:c.id,title:c.title,done:!!c.done,target:c.target??null}))})).filter(g=>g.items.length),
-  };
- }
- if(now.phase==='during'){
-  const d=now.during??{};
-  const leaveAt=f.clock(d.leaveAtMinute);
-  return {mode:'during',current:d.current?.title??null,next:d.next?.title??null,nextAt:f.clock(d.next?.startMinute),leaveAt,
-   // No estimate → say so; never invent a departure time.
-   leaveHint:leaveAt?null:'وقت المغادرة غير محسوب بعد',suggestion:d.suggestion?.text??null,offline:!!d.offline};
- }
+ if(now.phase==='before')return beforeView(now,trip);
+ if(now.phase==='during')return duringView(now);
  return {mode:'after',title:'انتهت الرحلة',hint:'يمكنك استخدامها قالبًا لرحلة جديدة من «رحلاتي».'};
 }
 
@@ -172,12 +179,13 @@ function accountView({preferences,inbox}){
  };
 }
 
-// «رحلاتي» with no trip (#411 P0): the ways in that work now. «استكشف» waits (#529 freeze).
-// Planning needs the server; a booking is forwarded from «حسابي», which says how.
+// «رحلاتي» with no trip (#411 P0): the ways in that work now, named as the v28 doors on «البداية»
+// (owner, 14 Dec). Planning needs the server; a booking is forwarded from «حسابي», which says how.
+const DOOR=Object.fromEntries(require('./home-model.cjs').DOORS.map(d=>[d.id,d]));
 function emptyEntries({canPlan=false,canForward=false}={}){
  const out=[];
- if(canPlan)out.push({id:'plan',title:'خطّط رحلة',hint:'صفها بكلماتك، ونعدّ برنامج كل يوم'});
- if(canForward)out.push({id:'booking',title:'عندي حجز',hint:'حوّل تأكيد الحجز إلى عنوانك، ونبني البرنامج حوله'});
+ if(canPlan)out.push({id:'plan',title:DOOR.destination.title,hint:DOOR.destination.text});
+ if(canForward)out.push({id:'booking',title:DOOR.booking.title,hint:'حوّل تأكيد الحجز إلى عنوانك، ونبني البرنامج حوله'});
  return out;
 }
 
