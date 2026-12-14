@@ -141,31 +141,38 @@ test('v28 device host preserves suggested dates, daily plan and group estimate t
   model:{schemaVersion:2,result:'flexible',plan,uncertainties:[],question:null}}});
  await new Promise(resolve=>f.server.listen(0,'127.0.0.1',resolve));
  t.after(()=>new Promise(resolve=>f.server.close(resolve)));
- const base='http://127.0.0.1:'+f.server.address().port+prefix;
- const call=async(path,body)=>{
-  const res=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+f.token,
-   'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
-  assert.equal(res.status,200);
-  assert.equal(res.headers.get('cache-control'),'no-store');
-  return res.json();
- };
- const draft=await call('/requests',v28.request);
+ const {default:fx}=await import('../mobile/ui/unified-fixture-client.cjs');
+ const {default:apiSource}=await import('../mobile/ui/api-source.cjs');
+ const source=apiSource.createApiSource({base:'http://127.0.0.1:'+f.server.address().port,token:f.token,
+  fetcher:async(url,options)=>{
+   const res=await fetch(url,options);
+   assert.equal(res.headers.get('cache-control'),'no-store');
+   return res;
+  }});
+ const api=fx.fixtureApi(source);
+ const draft=await api.start(v28.request);
  assertSchema('UnifiedTripFixtureAttemptProposed',draft);
  const result=draft.outcome.plan;
  assert.deepEqual(result.suggestedDates,v28.draftReady.outcome.plan.suggestedDates);
  assert.equal(result.suggestedProgram.days.length,4);
  assert.equal(result.estimatedCost.unit,'party');
- assert.deepEqual(await call('/recover',v28.request),draft);
- const save={...v28.save,draftId:draft.outcome.draftId,resultRevision:draft.outcome.revision};
- const saved=await call('/save',save);
+ const view=fx.attemptView(draft,v28.request.requestId);
+ assert.equal(view.kind,'plan');
+ assert.equal(view.view.suggested.range,'22 – 25 ديسمبر');
+ assert.equal(view.view.program.days.length,4);
+ assert.match(view.view.cost.text,/للمجموعة/);
+ assert.deepEqual(await api.recover(v28.request),draft);
+ const saved=await api.save(view.save);
  assertSchema('UnifiedTripSavedProposed',saved);
  assert.deepEqual(saved.timing,v28.request.timing);
  assert.deepEqual(saved.plan,result);
- assert.deepEqual(await call('/trips/'+draft.tripId),saved);
- const list=await call('/trips');
+ assert.deepEqual(await api.read(draft.tripId),saved);
+ const list=await api.list();
  assertSchema('UnifiedTripFixtureListProposed',list);
  assert.deepEqual(list.trips[0].suggestedDates,result.suggestedDates);
  assert.deepEqual(list.trips[0].timing,v28.request.timing);
- assert.deepEqual(await call('/save',save),saved);
- assert.deepEqual(await call('/recover',v28.request),{requestId:v28.request.requestId,status:'saved',tripId:saved.id,outcome:null});
+ assert.match(fx.savedList(list)[0].text,/تواريخ مقترحة/);
+ assert.deepEqual(fx.savedView(saved).plan,view.view);
+ assert.deepEqual(await api.save(view.save),saved);
+ assert.deepEqual(await api.recover(v28.request),{requestId:v28.request.requestId,status:'saved',tripId:saved.id,outcome:null});
 });
