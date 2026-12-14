@@ -189,7 +189,7 @@ async function flexibleStep() {
   const asked = [];
   let r;
   await act(async () => { r = TR.create(React.createElement(TripStart, {account: {origin: 'الرياض', adults: 2, children: 1, ages: []}, onDated() { throw new Error('a flexible request is not dated'); }, onCancel() {}, planFlexible: async req => { asked.push(req); return outcome; }})); });
-  await act(async () => press(r, 'أعرف وجهتي'));
+  await act(async () => press(r, 'لديّ وجهة'));
   const input = r.root.findAll(n => n.type === 'TextInput' && n.props.accessibilityLabel === 'إلى أين؟')[0];
   await act(async () => input.props.onChangeText('إسبانيا'));
   await act(async () => press(r, 'أعدّ رحلتي'));
