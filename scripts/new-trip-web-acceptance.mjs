@@ -248,7 +248,7 @@ try{
    const block=shown.slice(from+1,next);
    assert.equal(block.filter(l=>/^\d\d:\d\d$/.test(l)).length,day.items.length,label+': no extra or missing visits on '+day.title);
    let at=0;
-   for(const want of day.items.flatMap(shownParts)){
+   for(const want of day.items.flatMap(item=>shownParts(item))){
     const k=block.indexOf(want,at);
     assert.ok(k>=at,`${label}: «${want}» shown in its place on ${day.title}`);
     at=k+1;
