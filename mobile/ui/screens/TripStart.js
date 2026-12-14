@@ -20,7 +20,10 @@ const MONTHS=['ديسمبر','يناير','فبراير','مارس','الربي�
 const LENGTHS=['نهاية أسبوع','أسبوع','أسبوعان'].map(m=>({value:m,label:m}));
 // The earliest departure the generation accepts is tomorrow (generation-form: a future start).
 const tomorrow=()=>pm.localToday(new Date(Date.now()+86400000));
-const SOON='احكِ لنا بكلماتك، ومن مقطع أو صورة، ولا أعرف أين، وأماكن حفظتها، وإجازتي القادمة.';
+// The v28 doors (owner, 14 Dec): the same list as «البداية»; the ones not built yet are named as coming.
+const hm=require('../home-model.cjs');
+const DOOR=Object.fromEntries(hm.DOORS.map(d=>[d.id,d]));
+const SOON=hm.DOORS.filter(d=>!d.ready).map(d=>d.title).join('، ')+'.';
 
 const Part=({part})=><Txt weight="semibold" style={[s.part,part.missing&&s.partMissing]}>{part.text}</Txt>;
 
@@ -159,24 +162,25 @@ function Hub({onRequest,arrivals,onStartFrom,onForward,onCancel}){
  const first=arrivals?.[0];
  return <View style={s.gap16}>
   <Pressable accessibilityRole="button" onPress={onCancel} style={s.back}><Txt style={{color:c.primary}}>→ رحلاتي</Txt></Pressable>
-  <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>رحلتك القادمة تبدأ من أي شيء</Txt>
+  <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>كيف تحب تبدأ؟</Txt>
   <Pressable accessibilityRole="button" onPress={onRequest} style={s.main}>
-   <Txt weight="bold" style={{color:c.onHeader,fontSize:size.lg}}>أعرف وجهتي</Txt>
-   <Txt style={{color:c.onHeader,fontSize:size.sm}}>الوجهة تكفي، والباقي نعرفه أو نقترحه</Txt>
+   <Txt weight="bold" style={{color:c.onHeader,fontSize:size.lg}}>{DOOR.destination.title}</Txt>
+   <Txt style={{color:c.onHeader,fontSize:size.sm}}>{DOOR.destination.text}</Txt>
   </Pressable>
   {first&&onStartFrom?<Card style={s.gap}>
    <Txt weight="semibold">{first.title}</Txt>
    {first.text?<Txt style={s.caption}>{first.text}</Txt>:null}
    <Button variant="outline" title="أكمل حوله" onPress={()=>onStartFrom(first.id)}/>
-  </Card>:onForward&&<Button variant="outline" title="عندي حجز" accessibilityHint="يفتح إعداد استقبال الحجوزات من بريدك" onPress={onForward}/>}
+  </Card>:onForward&&<Button variant="outline" title={DOOR.booking.title} accessibilityHint="يفتح إعداد استقبال الحجوزات من بريدك" onPress={onForward}/>}
   <Card style={s.gap}><Txt weight="semibold">قريبًا</Txt><Txt style={s.caption}>{SOON}</Txt></Card>
  </View>;
 }
 
 // planFlexible(req) → UnifiedTripOutcome: passed by the shell once the flexible-plan operation exists (#600).
-export default function TripStart({account=null,arrivals=[],onStartFrom,onForward,onDated,onCancel,planFlexible=null,now=Date.now()}){
- const [req,setReq]=useState(()=>tr.newRequest({id:`start-${now}`,now}));
- const [stage,setStage]=useState('hub');
+// initialStage/initialDestination: «البداية» (v28) opens «لديّ وجهة» on the request, with what was typed there.
+export default function TripStart({account=null,arrivals=[],onStartFrom,onForward,onDated,onCancel,planFlexible=null,now=Date.now(),initialStage='hub',initialDestination=''}){
+ const [req,setReq]=useState(()=>{const r=tr.newRequest({id:`start-${now}`,now});return initialDestination?tr.setField(r,'destination',initialDestination,'typed'):r});
+ const [stage,setStage]=useState(initialStage==='request'?'request':'hub');
  const [error,setError]=useState(null);
  const base=useMemo(()=>nt.initialForm(),[]);
  const submit=()=>{
