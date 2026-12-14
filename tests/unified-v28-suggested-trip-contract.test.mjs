@@ -99,6 +99,7 @@ test('suggested program must cover the exact ordered days and known group',()=>{
   ['SUGGESTED_PROGRAM_DATE_COVERAGE',p=>{p.suggestedProgram.referencePlan.days.splice(1,1)}],
   ['SUGGESTED_PROGRAM_DATE_COVERAGE',p=>{p.suggestedProgram.referencePlan.days.reverse()}],
   ['SUGGESTED_PROGRAM_PARTY_MISMATCH',p=>{p.suggestedProgram.travelers.adults+=1}],
+  ['SUGGESTED_DURATION_MISMATCH',p=>{p.suggestedDurationDays+=1}],
   ['REVERSED_DATE_RANGE',p=>{p.suggestedDates.endDate='2026-12-21'}],
   ['SUGGESTED_PLAN_FIELDS_INCOMPLETE',p=>{delete p.suggestedProgram}]
  ];
@@ -116,7 +117,22 @@ test('group cost is not silently inferred from a per-person estimate or unknown 
  input.request.context.party={value:null,source:'unknown'};
  rejectAtBoundaries(input,'SUGGESTED_GROUP_ESTIMATE_REVIEW');
  input.outcome.plan.estimatedCost=null;
+ rejectAtBoundaries(input,'SUGGESTED_WHOLE_JOURNEY_CONTEXT_MISSING');
+ input.outcome.plan.suggestedProgram=input.outcome.plan.suggestedProgram.referencePlan;
+ assert.deepEqual(codes(input.outcome.plan,input.request),[]);
  input.outcome.plan.suggestedProgram=null;
  assert.deepEqual(codes(input.outcome.plan,input.request),[]);
  assert.equal(prepareFirstFlexibleTrip(input).plan.estimatedCost,null);
+});
+
+test('missing origin or return city allows a conditional daily program but not invented whole-journey facts',()=>{
+ for(const field of ['origin','returnCity']){
+  const input=candidate();
+  input.request.context[field]={value:null,source:'unknown'};
+  rejectAtBoundaries(input,'SUGGESTED_WHOLE_JOURNEY_CONTEXT_MISSING');
+  input.outcome.plan.suggestedProgram=input.outcome.plan.suggestedProgram.referencePlan;
+  assert.deepEqual(codes(input.outcome.plan,input.request),[]);
+  const saved=prepareFirstFlexibleTrip(input);
+  assert.deepEqual(saved.context[field],{value:null,source:'unknown'});
+ }
 });
