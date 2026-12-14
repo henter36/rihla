@@ -1,4 +1,5 @@
-import {ownedTripRecordReader,isNativeReferenceTrip} from './owned-trip-record-reader.mjs';
+import {isNativeUnifiedTrip} from './unified-trip-record.mjs';
+import {ownedTripRecordReader,isNativeReferenceTrip,isNonLegacyTrip} from './owned-trip-record-reader.mjs';
 import {initializeGenerationJobMetadata,generationJobAccess} from './generation-job-store.mjs';
 import {isNativeReferenceDraft} from './reference-native-snapshot.mjs';
 import {generationQueueAccess} from './generation-queue-store.mjs';
@@ -97,7 +98,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
  const requests=privacyRequestsAccess(db,ownerId,{clock});
  const snapshot=()=>{
   const trips=records.list().sort((a,b)=>a.trip.id<b.trip.id?-1:Number(a.trip.id>b.trip.id));
-  const confirmedPlaces=trips.filter(record=>!isNativeReferenceTrip(record)).flatMap(record=>places.list(record.trip).map(row=>({tripId:record.trip.id,...row})));
+  const confirmedPlaces=trips.filter(record=>!isNonLegacyTrip(record)).flatMap(record=>places.list(record.trip).map(row=>({tripId:record.trip.id,...row})));
   const lists=trips.map(record=>wishlists.readWishlist(record.trip.id)).filter(list=>list.revision>0);
   const mailAliases=bookingMail.bookingMailAliasMetadata(),inboxItems=bookingInbox.listBookingInboxItems(),bookingRequestItems=bookingRequests.listBookingRequests(),bookingReplyReviewItems=bookingReplyReviews.listBookingReplyReviews(),bookingMessageIds=bookingMessages.bookingMessageIdsForExport();
   const bookingPlaceEvidence=bookingInbox.listBookingPlaceEvidence();
@@ -105,6 +106,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
  };
  const exports=privacyExportsAccess(db,ownerId,{clock,requests,snapshot:()=>{
   const data=snapshot();
+  if(data.trips.some(record=>isNativeUnifiedTrip(record))){throw fail('UNIFIED_PRIVACY_EXPORT_CONTRACT_REQUIRED')}
   if(data.trips.some(record=>isNativeReferenceTrip(record))){throw fail('REFERENCE_PRIVACY_EXPORT_CONTRACT_REQUIRED')}
   return data;
  },readBookingMessages:bookingMessages.readExportBookingMessages,readBookingPlaceEvidence:()=>bookingInbox.listBookingPlaceEvidence(),generationReferences:at=>generationExportReferences(db,ownerId,at),readGenerationData:(refs,at)=>{
@@ -183,7 +185,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
   get:id=>getRecord(id)?.trip??null,
   getModel:id=>{const r=getRecord(id);return r?readModel(r):null},
   // Transitional legacy view; the version-aware internal list below retains all records.
-  list:()=>records.list().filter(record=>!isNativeReferenceTrip(record)).map(record=>record.trip),
+  list:()=>records.list().filter(record=>!isNonLegacyTrip(record)).map(record=>record.trip),
   listStoredTripRecords:()=>records.list(),
   readStoredTripRecord:id=>records.read(id),
   create:t=>{
