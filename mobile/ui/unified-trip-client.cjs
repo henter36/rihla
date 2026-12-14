@@ -3,6 +3,7 @@
 // the start screen will send once the operation exists, and the view of the plan it will show.
 const tr = require('./trip-request-model.cjs');
 const f = require('./format.cjs');
+const rv = require('./reference-plan-view.cjs');
 
 const KNOWN = new Set(['typed', 'account', 'booking', 'assistant', 'suggestion', 'holiday', 'inspiration', 'saved', 'assumed']);
 const src = s => (KNOWN.has(s) ? s : 'unknown');
@@ -98,9 +99,24 @@ function flexiblePlanView(outcome) {
     constraints: p.constraints.slice(),
     uncertainties: outcome.uncertainties.slice(),
     sources: outcome.sources.length,
-    note: 'خطة مرنة: لا تواريخ ولا توفر ولا أسعار مؤكدة، ولا حجز.',
+    suggested: suggestedView(p.suggestedDates),
+    program: programView(p.suggestedProgram),
+    note: p.suggestedDates ? 'التواريخ والأسعار مقترحة وتقديرية: لا توفر مؤكد ولا حجز.' : 'خطة مرنة: لا تواريخ ولا توفر ولا أسعار مؤكدة، ولا حجز.',
     revision: outcome.revision,
   };
 }
 
-module.exports = {toUnifiedRequest, flexiblePlanView, LENGTH_DAYS};
+// v28 (owner, 14 Dec; contract #618): a destination without dates gets dates the model suggests.
+// They are labelled as suggested with the model's reason, and never become the traveler's dates.
+function suggestedView(d) {
+  if (d?.source !== 'suggestion') return null;
+  const range = f.dateRange(d.startDate, d.endDate);
+  return range ? {label: 'تواريخ مقترحة', range, reason: d.reason, startDate: d.startDate, endDate: d.endDate} : null;
+}
+// The program on those dates: the whole journey (#596) carries its day plan; a day plan alone is shown as is.
+function programView(program) {
+  if (!program) return null;
+  return rv.planView(program.referencePlan ?? program);
+}
+
+module.exports = {toUnifiedRequest, flexiblePlanView, suggestedView, LENGTH_DAYS};

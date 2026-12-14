@@ -59,7 +59,7 @@ test('errors: fixed Arabic text; 503 and a lost connection are read back, not se
 
 test('saved plans: listed apart from dated trips and read back as the same plan', () => {
   assertSchema('UnifiedTripFixtureListProposed', T.list);
-  assert.deepEqual(fx.savedList(T.list), [{id: T.list.trips[0].id, title: 'إسبانيا', text: 'خطة مرنة · التواريخ لم تُحدد بعد'}]);
+  assert.deepEqual(fx.savedList(T.list), [{id: T.list.trips[0].id, title: 'إسبانيا', text: 'خطة مرنة · التواريخ لم تُحدد بعد', suggested: null}]);
   assert.deepEqual(fx.savedList(null), []);
   const v = fx.savedView({kind: 'flexible', ...T.saved});
   assert.equal(v.title, 'إسبانيا');
@@ -75,4 +75,32 @@ test('the transport paths are the proposed ones, and the shell keeps one transpo
   assert.match(shell, /const fixture=useMemo\(\(\)=>fx\.fixtureApi\(source\),\[source\]\)/);
   const screen = readFileSync(new URL('../mobile/ui/screens/TripStart.js', import.meta.url), 'utf8');
   assert.match(screen, /const \[\{requestId,body\}\]=useState\(/);
+});
+
+// v28 (owner, 14 Dec; contract #618): dates the model suggests, its program on them, a cost for the group.
+const V = JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-v28-suggested-trip.json', import.meta.url), 'utf8'));
+test('v28: suggested dates with their reason, the program on them and the group cost; the trip keeps no dates', () => {
+  const RV = V.request.requestId;
+  assertSchema('UnifiedTripFixtureAttemptProposed', V.draftReady);
+  const a = fx.attemptView(V.draftReady, RV);
+  assert.equal(a.kind, 'plan');
+  assert.deepEqual(a.save, V.save);
+  assert.deepEqual(a.view.suggested, {label: 'تواريخ مقترحة', range: '22 – 25 ديسمبر', reason: V.draftReady.outcome.plan.suggestedDates.reason, startDate: '2026-12-22', endDate: '2026-12-25'});
+  assert.equal(a.view.program.days.length, V.draftReady.outcome.plan.suggestedProgram.referencePlan.days.length);
+  assert.equal(a.view.program.days[0].label, 'الثلاثاء 22 ديسمبر');
+  assert.match(a.view.cost.text, /للمجموعة/);
+  assert.match(a.view.note, /مقترحة وتقديرية/);
+  assert.deepEqual(V.request.timing, {startDate: null, endDate: null, window: null, durationDays: null, season: null}, 'the request carries no dates');
+});
+test('v28: a saved plan is listed with its suggested dates, labelled as suggested', () => {
+  assertSchema('UnifiedTripFixtureListProposed', V.list);
+  assert.deepEqual(fx.savedList(V.list), [{id: V.list.trips[0].id, title: 'مدريد وإشبيلية', text: 'تواريخ مقترحة · 22 – 25 ديسمبر', suggested: '22 – 25 ديسمبر'}]);
+  const v = fx.savedView(V.saved);
+  assert.equal(v.plan.suggested.range, '22 – 25 ديسمبر');
+  assert.ok(v.plan.program.days.length > 0);
+});
+test('v28: anything but a model suggestion is not shown as suggested dates', () => {
+  const uc = require('../mobile/ui/unified-trip-client.cjs');
+  assert.equal(uc.suggestedView({startDate: '2026-12-22', endDate: '2026-12-25', source: 'typed', reason: 'x'}), null);
+  assert.equal(uc.suggestedView(null), null);
 });

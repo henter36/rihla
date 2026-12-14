@@ -67,7 +67,11 @@ function errorView(e, step = 'start') {
 
 // Saved flexible plans for «رحلاتي» and «البداية»: no dates yet, so they are listed apart from dated trips.
 function savedList(list) {
-  return (list?.trips ?? []).filter(t => t.kind === 'flexible').map(t => ({id: t.id, title: t.destination?.value ?? 'خطة بلا وجهة بعد', text: 'خطة مرنة · التواريخ لم تُحدد بعد'}));
+  return (list?.trips ?? []).filter(t => t.kind === 'flexible').map(t => {
+    // v28 (#618): suggested dates are shown as suggested, never as the trip's dates.
+    const sd = uc.suggestedView(t.suggestedDates);
+    return {id: t.id, title: t.destination?.value ?? 'خطة بلا وجهة بعد', text: sd ? `تواريخ مقترحة · ${sd.range}` : 'خطة مرنة · التواريخ لم تُحدد بعد', suggested: sd ? sd.range : null};
+  });
 }
 // A saved flexible trip read back (no new search): the same plan view.
 function savedView(saved) {

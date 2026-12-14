@@ -5,6 +5,7 @@
 // 13 Dec) and waits for its contract, so nothing is sent for it yet.
 import React,{useMemo,useState} from 'react';
 import {ActivityIndicator,Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
+import ReferencePlan from '../ReferencePlan';
 import {Banner,Button,Card,Txt} from '../components';
 import {DatePicker} from '../Pickers';
 import {Radio} from '../PlaceSearch';
@@ -114,8 +115,19 @@ function Request({req,account,setReq,onSubmit,onBack}){
 
 // The flexible plan (#600): cities and nights, experiences, period and a cost with its basis.
 // Unknown stays unknown; no dates, availability or booking.
+// v28: the suggested dates first, with the model's reason; they stay a suggestion until approved.
+function Suggested({v}){
+ return <View style={s.suggested}>
+  <Txt weight="semibold" style={s.suggestedTag}>{v.label}</Txt>
+  <Txt weight="bold" style={{fontSize:size.lg}}>{v.range}</Txt>
+  <Txt style={s.caption}>{v.reason}</Txt>
+  <Txt style={s.caption}>لا تصبح تاريخي رحلتك حتى تحددهما أنت.</Txt>
+ </View>;
+}
+
 export function FlexiblePlan({view}){
  return <View style={s.gap16}>
+  {view.suggested&&<Suggested v={view.suggested}/>}
   <Txt style={s.muted}>{view.length}{view.nights?` · ${view.nights}`:''}</Txt>
   <Txt weight="semibold">{view.route.join(' ← ')}</Txt>
   {view.stops.map(st=><Card key={st.id} style={s.gap}>
@@ -128,6 +140,7 @@ export function FlexiblePlan({view}){
   {view.unknown&&<Txt style={s.caption}>{view.unknown}</Txt>}
   {view.constraints.map(t=><Txt key={t} style={s.caption}>• {t}</Txt>)}
   {view.uncertainties.map(t=><Banner key={t} tone="info" text={t}/>)}
+  {view.program&&<View style={s.gap}><Txt weight="bold" accessibilityRole="header" aria-level={2}>البرنامج على التواريخ المقترحة</Txt><ReferencePlan view={view.program}/></View>}
   <Txt style={s.caption}>{view.note}</Txt>
  </View>;
 }
@@ -231,6 +244,7 @@ const s=StyleSheet.create({
  back:{alignSelf:'flex-end',paddingVertical:6,minHeight:44,justifyContent:'center'},
  title:{fontSize:size.xl},muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs+1},
  understand:{gap:4,backgroundColor:c.primarySoft,borderColor:c.primary},
+ suggested:{gap:4,padding:space.lg,borderRadius:16,backgroundColor:c.primarySoft,borderWidth:1,borderColor:c.primary},suggestedTag:{color:c.primary,fontSize:size.sm},
  line:{fontSize:size.lg,lineHeight:30},
  part:{color:c.primary,textDecorationLine:'underline',fontSize:size.lg},partMissing:{color:c.warnFg},
  src:{fontSize:size.xs,color:c.primary,backgroundColor:c.primarySoft,borderRadius:8,paddingHorizontal:8,paddingVertical:1,overflow:'hidden'},
