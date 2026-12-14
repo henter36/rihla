@@ -1,0 +1,210 @@
+{
+  "request": {
+    "requestId": "00000000-0000-4000-8000-000000000001",
+    "draftId": null,
+    "tripId": null,
+    "baseRevision": null,
+    "intent": "plan",
+    "context": {
+      "destination": {
+        "value": "إسبانيا",
+        "source": "typed"
+      },
+      "origin": {
+        "value": null,
+        "source": "unknown"
+      },
+      "returnCity": {
+        "value": null,
+        "source": "unknown"
+      },
+      "party": {
+        "value": null,
+        "source": "unknown"
+      },
+      "timingSource": "unknown",
+      "preferences": {
+        "pace": null,
+        "noCar": null,
+        "budget": null
+      },
+      "selectedPlaceRefs": [],
+      "protectedBookingRefs": [],
+      "fixedAppointmentRefs": [],
+      "messages": []
+    },
+    "timing": {
+      "startDate": null,
+      "endDate": null,
+      "window": null,
+      "durationDays": null,
+      "season": null
+    },
+    "authorizationRef": "synthetic-authorization-ref"
+  },
+  "draftReady": {
+    "requestId": "00000000-0000-4000-8000-000000000001",
+    "status": "draft_ready",
+    "tripId": "00000000-0000-4000-8000-000000000003",
+    "outcome": {
+      "kind": "flexible",
+      "requestId": "00000000-0000-4000-8000-000000000001",
+      "draftId": "00000000-0000-4000-8000-000000000002",
+      "tripId": null,
+      "revision": 1,
+      "readiness": "conditional",
+      "sources": [],
+      "uncertainties": [
+        "المدة والليالي اقتراح اصطناعي؛ الانطلاق والرفقة والتاريخ غير معروفة"
+      ],
+      "bookingExecuted": false,
+      "plan": {
+        "suggestedDurationDays": 6,
+        "stops": [
+          {
+            "id": "m",
+            "city": "مدريد",
+            "suggestedNights": 3,
+            "reason": "مثال اصطناعي"
+          },
+          {
+            "id": "g",
+            "city": "غرناطة",
+            "suggestedNights": 2,
+            "reason": "مثال اصطناعي"
+          }
+        ],
+        "experiences": [],
+        "suggestedPeriod": null,
+        "estimatedCost": null,
+        "unknownCosts": [
+          "الوصول",
+          "المبيت",
+          "التنقل",
+          "الأنشطة"
+        ],
+        "constraints": []
+      }
+    }
+  },
+  "save": {
+    "requestId": "00000000-0000-4000-8000-000000000001",
+    "draftId": "00000000-0000-4000-8000-000000000002",
+    "resultRevision": 1,
+    "tripId": null,
+    "baseRevision": null
+  },
+  "saved": {
+    "id": "00000000-0000-4000-8000-000000000003",
+    "draftId": "00000000-0000-4000-8000-000000000002",
+    "requestId": "00000000-0000-4000-8000-000000000001",
+    "revision": 1,
+    "context": {
+      "destination": {
+        "value": "إسبانيا",
+        "source": "typed"
+      },
+      "origin": {
+        "value": null,
+        "source": "unknown"
+      },
+      "returnCity": {
+        "value": null,
+        "source": "unknown"
+      },
+      "party": {
+        "value": null,
+        "source": "unknown"
+      },
+      "timingSource": "unknown",
+      "preferences": {
+        "pace": null,
+        "noCar": null,
+        "budget": null
+      },
+      "selectedPlaceRefs": [],
+      "protectedBookingRefs": [],
+      "fixedAppointmentRefs": [],
+      "messages": []
+    },
+    "timing": {
+      "startDate": null,
+      "endDate": null,
+      "window": null,
+      "durationDays": null,
+      "season": null
+    },
+    "sources": [],
+    "uncertainties": [
+      "المدة والليالي اقتراح اصطناعي؛ الانطلاق والرفقة والتاريخ غير معروفة"
+    ],
+    "bookingExecuted": false,
+    "kind": "flexible",
+    "readiness": "conditional",
+    "plan": {
+      "suggestedDurationDays": 6,
+      "stops": [
+        {
+          "id": "m",
+          "city": "مدريد",
+          "suggestedNights": 3,
+          "reason": "مثال اصطناعي"
+        },
+        {
+          "id": "g",
+          "city": "غرناطة",
+          "suggestedNights": 2,
+          "reason": "مثال اصطناعي"
+        }
+      ],
+      "experiences": [],
+      "suggestedPeriod": null,
+      "estimatedCost": null,
+      "unknownCosts": [
+        "الوصول",
+        "المبيت",
+        "التنقل",
+        "الأنشطة"
+      ],
+      "constraints": []
+    }
+  },
+  "alreadySaved": {
+    "requestId": "00000000-0000-4000-8000-000000000001",
+    "status": "saved",
+    "tripId": "00000000-0000-4000-8000-000000000003",
+    "outcome": null
+  },
+  "unknown": {
+    "requestId": "00000000-0000-4000-8000-000000000001",
+    "status": "unknown_outcome",
+    "tripId": null,
+    "outcome": null
+  },
+  "unavailable": {
+    "requestId": "00000000-0000-4000-8000-000000000001",
+    "status": "unavailable",
+    "tripId": null,
+    "outcome": null
+  },
+  "list": {
+    "trips": [
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "revision": 1,
+        "kind": "flexible",
+        "destination": {
+          "value": "إسبانيا",
+          "source": "typed"
+        },
+        "timing": {
+          "startDate": null,
+          "endDate": null,
+          "window": null,
+          "durationDays": null,
+          "season": null
+        }
+      }
+    ]
+  }
+}
