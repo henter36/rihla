@@ -6,14 +6,16 @@ import {createFixtureServer} from '../server/device-fixture.mjs';
 import {assertCurrentResponse,assertSchema} from './contract-response-check.mjs';
 import h from '../mobile/generation-form.cjs';
 test('current responses no longer reference Unverified; proposed operations remain proposed',()=>{
- const y=readFileSync(new URL('../contracts/openapi.yaml',import.meta.url),'utf8');let response=false,proposed=0;
+ const y=readFileSync(new URL('../contracts/openapi.yaml',import.meta.url),'utf8');let response=false,proposed=0,current=0;
  for(const line of y.split('\n')){
   if(/^ {4}(get|post|put|patch|delete):/.test(line)||/^\S/.test(line))response=false;
   if(line==='      responses:')response=true;
   if(line==='      x-status: "proposed"')proposed++;
+  if(line==='      x-status: "current"')current++;
   if(response)assert.ok(!line.includes('/Unverified'),'unverified response');
  }
- assert.equal(proposed,23);// #401 association unlink; #529 three admin AI-task settings operations; current operations unchanged
+ assert.equal(proposed,28);// #598 adds five isolated fixture proposals to the previous 23.
+ assert.equal(current,109);// No existing operation is activated, removed or promoted by #598.
  assert.throws(()=>assertSchema('TripModel',{schemaVersion:1,days:[]}));
  assert.throws(()=>assertSchema('RouteReviewReady',{status:'route_review_blocked',canApprove:false}));
 });
