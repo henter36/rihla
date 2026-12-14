@@ -79,11 +79,14 @@ function suggestedDateIssues(dates,timing){
  }
  return issues;
 }
-function suggestedProgramIssues(program,dates,party){
+function suggestedProgramIssues(program,dates,context){
  if(program===null){return []}
  const field='plan.suggestedProgram',issues=[];
- const daily=program.referencePlan??program;
+ const daily=program.referencePlan??program,party=context.party.value;
  if(program.referencePlan){
+  if(party===null||context.origin.value===null||context.returnCity.value===null){
+   issues.push(issue('SUGGESTED_WHOLE_JOURNEY_CONTEXT_MISSING',field));
+  }
   if(program.startDate!==dates.startDate||program.endDate!==dates.endDate){
    issues.push(issue('SUGGESTED_PROGRAM_DATE_MISMATCH',field));
   }
@@ -110,7 +113,11 @@ export function inspectUnifiedSuggestedPlan(plan,{timing,context}){
   issues.push(issue('SUGGESTED_GROUP_ESTIMATE_REVIEW','plan.estimatedCost'));
  }
  if(!issues.some(x=>x.code==='SUGGESTED_DATE_PAIR_INVALID'||x.code==='REVERSED_DATE_RANGE')){
-  issues.push(...suggestedProgramIssues(plan.suggestedProgram,dates,party));
+  const duration=(Date.parse(dates.endDate)-Date.parse(dates.startDate))/86400000+1;
+  if(plan.suggestedDurationDays!==null&&plan.suggestedDurationDays!==duration){
+   issues.push(issue('SUGGESTED_DURATION_MISMATCH','plan.suggestedDurationDays'));
+  }
+  issues.push(...suggestedProgramIssues(plan.suggestedProgram,dates,context));
  }
  return issues;
 }
