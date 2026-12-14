@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {assertSchema} from './contract-response-check.mjs';
 import {readUnifiedSavedFixture} from '../server/unified-saved-fixture-reader.mjs';
+import {inspectUnifiedSuggestedPlan} from '../server/unified-trip-diagnostics.mjs';
+import {prepareFirstFlexibleTrip} from '../server/unified-flexible-save-candidate.mjs';
 
 const read=name=>JSON.parse(readFileSync(new URL('../contracts/examples/proposed/'+name+'.json',import.meta.url),'utf8'));
 const sample=read('unified-v28-suggested-trip'),old=read('unified-trip-fixture-transport');
@@ -53,4 +55,68 @@ test('proposal shape cannot mislabel a suggested pair as a traveler choice or ad
   assert.throws(()=>assertSchema('UnifiedFlexiblePlanProposed',{...plan,suggestedDates}));
  }
  assert.throws(()=>assertSchema('UnifiedFlexiblePlanProposed',{...plan,suggestedProgram:{...plan.suggestedProgram,bookingExecuted:true}}));
+});
+
+function candidate(){
+ return {request:structuredClone(sample.request),outcome:structuredClone(sample.draftReady.outcome),
+  save:structuredClone(sample.save),tripId:sample.saved.id};
+}
+const codes=(plan,request)=>inspectUnifiedSuggestedPlan(plan,request).map(i=>i.code);
+function rejectAtBoundaries(input,code){
+ assert.ok(codes(input.outcome.plan,input.request).includes(code),code);
+ assert.throws(()=>prepareFirstFlexibleTrip(input),{code:'UNIFIED_FLEXIBLE_SAVE_REVIEW_REQUIRED'});
+ const trip={...sample.saved,context:input.request.context,timing:input.request.timing,plan:input.outcome.plan};
+ const row={id:trip.id,revision:trip.revision,body:JSON.stringify({version:1,kind:'private_flexible_fixture',resultRevision:1,trip})};
+ assert.throws(()=>readUnifiedSavedFixture(row),{code:'UNIFIED_SAVED_RECORD_INVALID'});
+}
+test('one known date is retained on either side; a mismatching proposal is rejected without rewriting it',()=>{
+ for(const field of ['startDate','endDate']){
+  const input=candidate();
+  input.request.timing[field]=dates[field];
+  const trip=prepareFirstFlexibleTrip(input);
+  assert.deepEqual(trip.timing,input.request.timing);
+  assert.deepEqual(trip.plan.suggestedDates,dates);
+  input.request.timing[field]='2026-12-26';
+  rejectAtBoundaries(input,'SUGGESTION_CHANGES_KNOWN_DATE');
+ }
+});
+test('holiday boundaries remain independent, including either missing boundary',()=>{
+ for(const [startDate,endDate] of [['2026-12-20','2026-12-28'],[null,'2026-12-25'],['2026-12-22',null]]){
+  const input=candidate();
+  input.request.timing.window={startDate,endDate,label:'إجازة اصطناعية',source:'holiday'};
+  const trip=prepareFirstFlexibleTrip(input);
+  assert.deepEqual(trip.timing,input.request.timing);
+ }
+ for(const [startDate,endDate] of [['2026-12-23',null],[null,'2026-12-24']]){
+  const input=candidate();
+  input.request.timing.window={startDate,endDate,label:'إجازة اصطناعية',source:'holiday'};
+  rejectAtBoundaries(input,'SUGGESTION_OUTSIDE_WINDOW');
+ }
+});
+test('suggested program must cover the exact ordered days and known group',()=>{
+ const cases=[
+  ['SUGGESTED_PROGRAM_DATE_MISMATCH',p=>{p.suggestedProgram.startDate='2026-12-21'}],
+  ['SUGGESTED_PROGRAM_DATE_COVERAGE',p=>{p.suggestedProgram.referencePlan.days.splice(1,1)}],
+  ['SUGGESTED_PROGRAM_DATE_COVERAGE',p=>{p.suggestedProgram.referencePlan.days.reverse()}],
+  ['SUGGESTED_PROGRAM_PARTY_MISMATCH',p=>{p.suggestedProgram.travelers.adults+=1}],
+  ['REVERSED_DATE_RANGE',p=>{p.suggestedDates.endDate='2026-12-21'}],
+  ['SUGGESTED_PLAN_FIELDS_INCOMPLETE',p=>{delete p.suggestedProgram}]
+ ];
+ for(const [code,mutate] of cases){
+  const input=candidate();mutate(input.outcome.plan);rejectAtBoundaries(input,code);
+ }
+ const input=candidate();input.outcome.plan.suggestedProgram=input.outcome.plan.suggestedProgram.referencePlan;
+ assert.deepEqual(codes(input.outcome.plan,input.request),[]);
+});
+test('group cost is not silently inferred from a per-person estimate or unknown party',()=>{
+ const input=candidate();
+ input.outcome.plan.estimatedCost.unit='person';
+ rejectAtBoundaries(input,'SUGGESTED_GROUP_ESTIMATE_REVIEW');
+ input.outcome.plan.estimatedCost.unit='party';
+ input.request.context.party={value:null,source:'unknown'};
+ rejectAtBoundaries(input,'SUGGESTED_GROUP_ESTIMATE_REVIEW');
+ input.outcome.plan.estimatedCost=null;
+ input.outcome.plan.suggestedProgram=null;
+ assert.deepEqual(codes(input.outcome.plan,input.request),[]);
+ assert.equal(prepareFirstFlexibleTrip(input).plan.estimatedCost,null);
 });
