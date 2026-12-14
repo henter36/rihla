@@ -230,10 +230,10 @@ function proposalFixture(t){
  // Convert synthetic public contract values to raw model claims.
  // No verification state or trusted source ID is supplied by the model.
  const raw=JSON.parse(JSON.stringify(days,(key,value)=>{
+  if(['readiness','cost','costEvidence','alternatives'].includes(key)){return undefined}
   if(value&&typeof value==='object'&&Object.hasOwn(value,'verification')){
    return {basis:value.basis,citations:[]};
   }
-  if(['readiness','cost','costEvidence','alternatives'].includes(key)){return undefined}
   return value;
  }));
  plan.suggestedProgram={days:raw};
