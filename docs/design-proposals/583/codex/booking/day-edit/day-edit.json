@@ -1,0 +1,516 @@
+{
+  "paths": {
+    "/unified-trip-fixture/day-edits/preview": {
+      "post": {
+        "operationId": "dayEditPreviewFixture",
+        "x-status": "proposed",
+        "security": [
+          {
+            "devToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DayEditRequestProposed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DayEditPreviewProposed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unknown resource"
+          },
+          "409": {
+            "description": "Revision or idempotency conflict"
+          },
+          "410": {
+            "description": "Expired preview"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        }
+      }
+    },
+    "/unified-trip-fixture/day-edits/accept": {
+      "post": {
+        "operationId": "dayEditAcceptFixture",
+        "x-status": "proposed",
+        "security": [
+          {
+            "devToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DayEditAcceptProposed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DayEditReceiptProposed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Unknown resource"
+          },
+          "409": {
+            "description": "Revision or idempotency conflict"
+          },
+          "410": {
+            "description": "Expired preview"
+          },
+          "503": {
+            "description": "Unavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "DayEditRequestProposed": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "tripId",
+          "dayId",
+          "baseRevision",
+          "change"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tripId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dayId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "change": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "visitId"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "remove"
+                  },
+                  "visitId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "wishId"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "add_wish"
+                  },
+                  "wishId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "visitId",
+                  "reason"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "replace"
+                  },
+                  "visitId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reason": {
+                    "enum": [
+                      "rain",
+                      "closed",
+                      "preference",
+                      "rest"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "visitId",
+                  "minutes"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "delay"
+                  },
+                  "visitId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1440
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "visitId",
+                  "start"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "move"
+                  },
+                  "visitId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "start": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1439
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "lodgingGroupId",
+                  "optionId"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "change_lodging"
+                  },
+                  "lodgingGroupId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "optionId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "x-status": "proposed"
+      },
+      "DayEditPreviewProposed": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "requestId",
+              "tripId",
+              "dayId",
+              "baseRevision",
+              "previewId",
+              "status",
+              "expiresAt",
+              "days",
+              "sources",
+              "impact",
+              "summary",
+              "bookingExecuted"
+            ],
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "tripId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "dayId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "baseRevision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "previewId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "const": "ready"
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ReferenceDayV2Proposed"
+                },
+                "minItems": 1
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ReferenceSourceProposed"
+                }
+              },
+              "impact": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "travelMinutesDelta",
+                  "costDeltaMinor",
+                  "currency",
+                  "unknownCosts",
+                  "basis"
+                ],
+                "properties": {
+                  "travelMinutesDelta": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "costDeltaMinor": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "currency": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  "unknownCosts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "basis": {
+                    "const": "estimate"
+                  }
+                }
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1
+              },
+              "bookingExecuted": {
+                "const": false
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "requestId",
+              "tripId",
+              "dayId",
+              "baseRevision",
+              "status",
+              "reason",
+              "bookingExecuted"
+            ],
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "tripId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "dayId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "baseRevision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "status": {
+                "enum": [
+                  "blocked",
+                  "needs_input",
+                  "unknown_outcome"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              },
+              "bookingExecuted": {
+                "const": false
+              }
+            }
+          }
+        ],
+        "x-status": "proposed"
+      },
+      "DayEditAcceptProposed": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "tripId",
+          "dayId",
+          "baseRevision",
+          "previewId",
+          "accept"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tripId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dayId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "previewId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "accept": {
+            "const": true
+          }
+        },
+        "x-status": "proposed"
+      },
+      "DayEditReceiptProposed": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "tripId",
+          "dayId",
+          "baseRevision",
+          "previewId",
+          "status",
+          "revision",
+          "bookingExecuted"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tripId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dayId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "previewId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "const": "saved"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "bookingExecuted": {
+            "const": false
+          }
+        },
+        "x-status": "proposed"
+      }
+    }
+  }
+}
