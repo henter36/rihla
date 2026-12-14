@@ -5,7 +5,9 @@
 // availability or current booking status. No provider calls or persistence.
 import {flexiblePlanTaskDefinition} from './flexible-plan-task-definition.mjs';
 import {readVersionedPlanTaskValue} from './reference-plan-task-result.mjs';
-import {inspectUnifiedRequest,inspectUnifiedFlexibleOutcome} from './unified-trip-diagnostics.mjs';
+import {inspectUnifiedRequest,inspectUnifiedFlexibleOutcome,inspectUnifiedSuggestedPlan} from './unified-trip-diagnostics.mjs';
+import {projectUnverifiedReferenceDraft} from './reference-draft-projection.mjs';
+import {inspectReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
 const nonblank=x=>typeof x==='string'&&x.trim().length>0;
@@ -58,13 +60,41 @@ function checkPlan(plan){
   throw fail('FLEXIBLE_MODEL_PLAN_INVALID');
  }
 }
-export function projectFlexibleModelFixture({response,request,draftId,revision,observations=[]}){
+function projectDailyProgram(raw,request,uncertainties){
+ if(raw===null){return null}
+ // This offline slice has no independent observation of protected schedules.
+ // Preserve the date proposal, not an unverified claim of a usable day.
+ if(request.context.protectedBookingRefs.length||request.context.fixedAppointmentRefs.length){
+  uncertainties.push('البرنامج اليومي غير متاح قبل مراجعة المواعيد والحجوزات المحمية.');
+  return null;
+ }
+ if(raw.days.some(day=>day.visits.some(v=>v.kind==='protected'||v.protectedActivityId!==null))){
+  throw fail('FLEXIBLE_MODEL_PLAN_INVALID');
+ }
+ const {plan}=projectUnverifiedReferenceDraft({result:'plan',days:raw.days});
+ const unknown={basis:'unknown',verification:'unchecked',sourceIds:[],checkedAt:null};
+ const days=plan.days.map(day=>({...day,legs:day.legs.map(leg=>({...leg,cost:null,costEvidence:unknown,alternatives:[]}))}));
+ const diagnostics=inspectReferenceSchedule({days});
+ const issues=[...plan.issues,...diagnostics.map(x=>({dayId:x.dayId,activityId:x.subjectId,code:x.code,
+  note:'يتطلب هذا الجزء مراجعة النموذج قبل التنفيذ.',requiresTravelerInput:false}))];
+ return {...plan,version:2,days,issues};
+}
+function projectSuggestedPlan(outcome,request){
+ const plan=outcome.plan;
+ if(!nonblank(plan.suggestedDates.reason)){throw fail('FLEXIBLE_MODEL_PLAN_INVALID')}
+ plan.suggestedDates={...plan.suggestedDates,source:'suggestion'};
+ plan.suggestedProgram=projectDailyProgram(plan.suggestedProgram,request,outcome.uncertainties);
+ if(plan.suggestedProgram===null){outcome.uncertainties.push('لم يكتمل البرنامج اليومي للتواريخ المقترحة.')}
+ else{outcome.uncertainties.push('برنامج يومي مشروط؛ لا يتضمن إثباتًا للوصول والعودة أو المبيت أو أسعار النقل.')}
+ if(inspectUnifiedSuggestedPlan(plan,request).length){throw fail('FLEXIBLE_MODEL_PLAN_INVALID')}
+}
+export function projectFlexibleModelFixture({response,request,draftId,revision,observations=[],taskVersion=1}){
  if(request?.intent!=='plan'||!uuid(request.requestId)||!uuid(draftId)||
   !Number.isSafeInteger(revision)||revision<1||
   (request.draftId!==null&&request.draftId!==draftId)||
   (request.timing.startDate!==null&&request.timing.endDate!==null)||
   inspectUnifiedRequest(request).length){throw fail('FLEXIBLE_REQUEST_REVIEW_REQUIRED')}
- const result=readVersionedPlanTaskValue(response,flexiblePlanTaskDefinition());
+ const result=readVersionedPlanTaskValue(response,flexiblePlanTaskDefinition(taskVersion));
  if(!result.uncertainties.every(value=>nonblank(value))){throw fail('FLEXIBLE_MODEL_PLAN_INVALID')}
  const base={requestId:request.requestId,draftId,tripId:request.tripId,revision,
   uncertainties:[...result.uncertainties],bookingExecuted:false};
@@ -85,5 +115,6 @@ export function projectFlexibleModelFixture({response,request,draftId,revision,o
  if(evidence.unmatched.length){outcome.uncertainties.push('بعض التجارب المقترحة لم يُطابق استشهادها مصدرًا مسترجعًا؛ تحتاج مراجعة.')}
  outcome.uncertainties.push('الخطة تقديرية؛ لا تثبت الاستشهادات صحة الادعاءات أو الإتاحة.');
  if(inspectUnifiedFlexibleOutcome(outcome).length){throw fail('FLEXIBLE_MODEL_PLAN_INVALID')}
+ if(taskVersion===2){projectSuggestedPlan(outcome,request)}
  return outcome;
 }
