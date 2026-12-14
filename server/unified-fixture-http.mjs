@@ -54,9 +54,9 @@ function memoryOnly(db){
  const list=db.prepare('PRAGMA database_list').all();
  if(list.length!==1||list[0].name!=='main'||list[0].file!==''){throw fail('FIXTURE_UNAVAILABLE')}
 }
-export function createUnifiedFixtureHttp({db,ownerId,scope,clock,fetcher,readAuthorizedContext,readObservations,bindApprovedRequest,referenceFixtures=false}={}){
+export function createUnifiedFixtureHttp({db,ownerId,scope,clock,fetcher,readAuthorizedContext,readObservations,referenceFixtures=false}={}){
  if(referenceFixtures!==true||typeof scope?.authorized!=='function'||typeof scope.assertLive!=='function'||
-  typeof readAuthorizedContext!=='function'||(bindApprovedRequest!==undefined&&typeof bindApprovedRequest!=='function')){throw fail('FIXTURE_ACCESS_REQUIRED')}
+  typeof readAuthorizedContext!=='function'){throw fail('FIXTURE_ACCESS_REQUIRED')}
  memoryOnly(db);
  const access=flexibleFixtureAttemptAccess(db,{ownerId,clock,fetcher,readObservations,readAuthorizedContext:id=>{
   scope.assertLive();
@@ -71,7 +71,6 @@ export function createUnifiedFixtureHttp({db,ownerId,scope,clock,fetcher,readAut
   if(req.method==='POST'&&['/unified-trip-fixture/requests','/unified-trip-fixture/recover'].includes(path)){
    const input=await readInput(req,'UnifiedTripRequestProposed');
    scope.assertLive();
-   if(bindApprovedRequest&&bindApprovedRequest(input)!==true){throw fail('FLEXIBLE_FIXTURE_AUTHORIZATION_REQUIRED')}
    const result=path.endsWith('/recover')?access.recover(input):await access.start(input);
    return outcome(input.requestId,result);
   }
