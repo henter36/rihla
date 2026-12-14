@@ -9,8 +9,11 @@ const {DESTINATIONS}=require('./nav-policy.cjs');
 
 const ICONS={
  trips:<><Path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><Rect x="3" y="7" width="18" height="13" rx="2"/><Path d="M3 13h18"/></>,
- now:<><Circle cx="12" cy="12" r="9"/><Path d="M15.5 8.5l-2 5-5 2 2-5z"/></>,
+ now:<Path d="M3 11l18-8-8 18-2-8z"/>,
  account:<><Circle cx="12" cy="8" r="4"/><Path d="M4 21a8 8 0 0 1 16 0"/></>,
+ home:<><Path d="M3 11l9-7 9 7"/><Path d="M5 10v10h14V10"/><Path d="M10 20v-6h4v6"/></>,
+ explore:<><Circle cx="12" cy="12" r="9"/><Path d="M15.5 8.5l-2 5-5 2 2-5z"/></>,
+ more:<><Rect x="4" y="4" width="6" height="6" rx="1"/><Rect x="14" y="4" width="6" height="6" rx="1"/><Rect x="4" y="14" width="6" height="6" rx="1"/><Rect x="14" y="14" width="6" height="6" rx="1"/></>,
  assistant:<Path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>,
  mail:<><Rect x="3" y="5" width="18" height="14" rx="2"/><Path d="M3 7l9 6 9-6"/></>,
  ticket:<Path d="M4 9V6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v3a3 3 0 0 0 0 6v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-3a3 3 0 0 0 0-6z"/>,
@@ -166,8 +169,8 @@ const s=StyleSheet.create({
  fab:{position:'absolute',left:16,bottom:96,width:56,height:56,borderRadius:28,backgroundColor:c.accent,alignItems:'center',justifyContent:'center',elevation:4,shadowColor:c.header,shadowOpacity:.2,shadowRadius:8,shadowOffset:{width:0,height:4}},
  tabBar:{backgroundColor:c.surface,borderTopWidth:1,borderTopColor:c.border,paddingTop:6,paddingBottom:10},
  tabList:{flexDirection:'row-reverse',justifyContent:'space-around',alignItems:'center'},
- tab:{minWidth:92,minHeight:touch.tab,alignItems:'center',justifyContent:'center',gap:2},
- tabPill:{width:56,height:30,borderRadius:15,alignItems:'center',justifyContent:'center'},
+ tab:{flex:1,minWidth:0,minHeight:touch.tab,alignItems:'center',justifyContent:'center',gap:2},
+ tabPill:{width:48,height:30,borderRadius:15,alignItems:'center',justifyContent:'center'},
  tabLabel:{fontSize:12,textAlign:'center'},
  badge:{position:'absolute',top:0,left:22,minWidth:18,height:18,borderRadius:9,backgroundColor:c.badge,paddingHorizontal:4,alignItems:'center',justifyContent:'center'},
  badgeText:{color:c.onBadge,fontSize:11,textAlign:'center'},

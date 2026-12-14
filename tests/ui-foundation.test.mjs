@@ -19,14 +19,16 @@ test('every declared text/background token pair meets WCAG AA 4.5:1', () => {
   }
 });
 
-test('three fixed destinations in RTL order', () => {
-  assert.deepEqual(nav.DESTINATIONS.map(d => d.id), ['trips', 'now', 'account']);
+test('the v22 bar in RTL order, «حسابي» under «المزيد» (owner, 14 Dec)', () => {
+  assert.deepEqual(nav.DESTINATIONS.map(d => d.label), ['البداية', 'رحلاتي', 'المساعد', 'استكشف', 'الآن']);
+  assert.deepEqual(nav.MORE.map(d => d.id), ['account']);
+  assert.ok(!nav.DESTINATIONS.some(d => d.id === 'account'));
 });
-test('app opens on Now only during a trip, and respects an override', () => {
-  for (const p of ['none', 'planning', 'before', 'after']) assert.equal(nav.initialDestination(p), 'trips');
+test('app opens on Now only during a trip, otherwise on البداية, and respects an override', () => {
+  for (const p of ['none', 'planning', 'before', 'after']) assert.equal(nav.initialDestination(p), 'home');
   assert.equal(nav.initialDestination('during'), 'now');
   assert.equal(nav.initialDestination('during', 'account'), 'account');
-  assert.equal(nav.initialDestination('before', 'bogus'), 'trips');
+  assert.equal(nav.initialDestination('before', 'bogus'), 'home');
 });
 test('badge label: hidden at 0, caps at +9', () => {
   assert.equal(nav.badgeLabel(0), null);

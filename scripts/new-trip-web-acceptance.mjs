@@ -192,13 +192,18 @@ try{
  const draftsReceived=()=>bodies.filter(b=>b.method!=='POST'||b.path==='/itineraries/generate').map(b=>b.json).filter(j=>j?.status==='itinerary_draft'&&j.model);
  const generateCalls=()=>[...requests.values()].filter(r=>r.method==='POST'&&/^\/itineraries\/(generate|jobs)$/.test(r.path)).length;
 
- // «ابدأ من أي شيء» (#583): «أعرف وجهتي» → destination → two dates → consent → «أعدّ رحلتي». The dated
+ // «ابدأ من أي شيء» (#583): «لديّ وجهة» → destination → two dates → consent → «أعدّ رحلتي». The dated
  // request continues in the existing form with the destination, dates and travelers already filled.
- async function startDated(dest){
-  await until(()=>exists('button','أعرف وجهتي',false),'trip start');
-  await shot('start-hub');
-  await press('button','أعرف وجهتي',false);
-  await type('إلى أين؟',dest);
+ // fromHome: the destination was typed on «البداية» (v28) and arrives already filled in.
+ async function startDated(dest,{fromHome=false}={}){
+  if(fromHome){
+   await until(async()=>(await evaluate(`document.querySelector('input[aria-label="إلى أين؟"]')?.value`))===dest,'the destination typed on «البداية» is carried into the request');
+  }else{
+   await until(()=>exists('button','لديّ وجهة',false),'trip start');
+   await shot('start-hub');
+   await press('button','لديّ وجهة',false);
+   await type('إلى أين؟',dest);
+  }
   // Without consent nothing is sent; without dates the approved flexible plan is shown, and nothing is sent either.
   const before=requests.size;
   await press('button','أعدّ رحلتي');
@@ -221,7 +226,8 @@ try{
   const kept=await evaluate(`document.querySelector('input[aria-label="إلى أين؟"]')?.value`);
   assert.equal(kept,dest,'the destination is carried over, not asked again');
  }
- async function connect(){
+ // The app opens on «البداية» (owner, 14 Dec: v28) unless a trip is under way; home=false goes on to «رحلاتي».
+ async function connect({home=false}={}){
   await cdp('Page.navigate',{url:base+'/'});
   await until(()=>exists('button','متابعة'),'consent screen');
   await press('button','متابعة');
@@ -229,6 +235,8 @@ try{
   await press('button','اتصل بالخادم');
   await until(()=>exists('button','افتح الواجهة الجديدة على هذا الخادم'),'connected');
   await press('button','افتح الواجهة الجديدة على هذا الخادم');
+  await until(async()=>(await lines()).includes('وين ودّك تروح؟'),'«البداية» is the landing destination');
+  if(!home)await press('tab','رحلاتي',false);
  }
  // The draft as the screen shows it: per day, time · title · place? · length · source, in order.
  async function assertDraftShown(draft,label){
@@ -385,10 +393,11 @@ try{
  // 1. A synthetic three-day request through the existing screen.
  if(referenceModel){await referenceModelRun()}
  else{
- await connect();
- await until(()=>exists('button','+ رحلة جديدة'),'trips list');
- await press('button','+ رحلة جديدة');
- await startDated('مدريد');
+ await connect({home:true});
+ await shot('home');
+ await type('إلى أين؟','مدريد');
+ await press('button','ابدأ');
+ await startDated('مدريد',{fromHome:true});
  await type('أين ستقيم؟','فندق اصطناعي');
  await press('radio','3');
  await press('button','تفاصيل إضافية (اختياري)',false);await sleep(200);await press('checkbox','فن');
