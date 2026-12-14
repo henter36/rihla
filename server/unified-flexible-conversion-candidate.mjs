@@ -16,6 +16,19 @@ function checkBinding(current,conversion,preview,decision){
   throw fail('UNIFIED_CONVERSION_STALE');
  }
 }
+// Filling a missing date must not silently replace a known date. An
+// explicitly changed known date is allowed, but must appear in the stored
+// review with its exact old and new values before approval.
+function checkKnownDates(current,preview){
+ for(const field of ['startDate','endDate']){
+  const before=current.timing[field],after=preview.timing[field];
+  if(before===null||before===after){continue}
+  if(!preview.changes.some(change=>change.field==='timing.'+field&&
+   change.before===before&&change.after===after&&typeof change.reason==='string'&&change.reason.trim())){
+   throw fail('UNIFIED_CONVERSION_REVIEW_REQUIRED');
+  }
+ }
+}
 function checkPreview(current,conversion,preview){
  if(preview.canApprove!==true||preview.bookingExecuted!==false||preview.journey.bookingExecuted!==false||
   !Number.isSafeInteger(current.revision+1)){
@@ -35,6 +48,7 @@ export function prepareFlexibleConversionDecision({current,baseSnapshot,conversi
  if(decision.decision==='reject'){return {status:'rejected',trip:structuredClone(current)}}
  if(decision.decision!=='approve'){throw fail('UNIFIED_CONVERSION_DECISION_INVALID')}
  checkPreview(current,conversion,preview);
+ checkKnownDates(current,preview);
  // Preserve the approved context. The journey retains its own evidence.
  // The caller must check current permission and protected facts inside
  // the eventual transaction; equality of reference IDs is not proof.
