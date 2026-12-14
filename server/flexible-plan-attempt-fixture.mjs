@@ -96,8 +96,9 @@ export function flexibleFixtureAttemptAccess(db,{ownerId,clock=Date.now,fetcher,
   if(trusted?.request?.requestId!==save.requestId){throw fail('FLEXIBLE_FIXTURE_AUTHORIZATION_REQUIRED')}
   const {snapshot,normalized}=context(trusted.request);
   const result=recover(snapshot,normalized);
-  if(result?.status==='saved'){return}
-  if(result?.status!=='draft_ready'||result.outcome.draftId!==save.draftId||
+  if(result==null){throw fail('UNIFIED_FIXTURE_SAVE_STALE')}
+  if(result.status==='saved'){return}
+  if(result.status!=='draft_ready'||result.outcome.draftId!==save.draftId||
    result.outcome.revision!==save.resultRevision){throw fail('UNIFIED_FIXTURE_SAVE_STALE')}
  }
  const store=flexibleFixtureAccess(db,{ownerId,clock,assertFirstSaveContext});
