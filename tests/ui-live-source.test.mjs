@@ -35,7 +35,7 @@ test('live: Trips, Now and the day program render from the real endpoints', asyn
   assert.equal(tv.focus.countdown, 'بعد 15 يومًا');
   assert.equal(tv.badge, tv.actions.length ? String(tv.actions.length) : null);
   assert.deepEqual(tv.warnings, [], 'summary actionCount matches the actions list');
-  assert.equal(nav.initialDestination(focus.phase), 'trips');
+  assert.equal(nav.initialDestination(focus.phase), 'home');
 
   const nv = vm.nowView({now, trip: focus});
   assert.equal(nv.mode, 'before');
