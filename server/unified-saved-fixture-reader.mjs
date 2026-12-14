@@ -3,7 +3,7 @@
 // No HTTP registration or change to the existing legacy/native readers.
 import {readFileSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
-import {inspectUnifiedTiming,inspectUnifiedFlexibleOutcome} from './unified-trip-diagnostics.mjs';
+import {inspectUnifiedTiming,inspectUnifiedFlexibleOutcome,inspectUnifiedSuggestedPlan} from './unified-trip-diagnostics.mjs';
 
 const fail=()=>Object.assign(new Error('UNIFIED_SAVED_RECORD_INVALID'),{code:'UNIFIED_SAVED_RECORD_INVALID'});
 let schemas;
@@ -83,7 +83,8 @@ function matches(value,schema){
 function validTrip(trip){
  if(!matches(trip,getSchema('UnifiedTripSavedProposed'))||inspectUnifiedTiming(trip.timing).length){return false}
  if(trip.kind==='flexible'){
-  return (trip.timing.startDate===null||trip.timing.endDate===null)&&!inspectUnifiedFlexibleOutcome(trip).length;
+  return (trip.timing.startDate===null||trip.timing.endDate===null)&&!inspectUnifiedFlexibleOutcome(trip).length&&
+   !inspectUnifiedSuggestedPlan(trip.plan,trip).length;
  }
  return trip.timing.startDate!==null&&trip.timing.endDate!==null&&trip.journey.startDate===trip.timing.startDate&&
   trip.journey.endDate===trip.timing.endDate;

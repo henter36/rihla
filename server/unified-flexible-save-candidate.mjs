@@ -2,7 +2,7 @@
 // MUST supply shape-validated values from its own trusted, authorized
 // snapshot of the request and result. No authorization, SQL, HTTP or provider
 // dispatch here; this candidate is not wired to the owned store.
-import {inspectUnifiedRequest,inspectUnifiedFlexibleOutcome} from './unified-trip-diagnostics.mjs';
+import {inspectUnifiedRequest,inspectUnifiedFlexibleOutcome,inspectUnifiedSuggestedPlan} from './unified-trip-diagnostics.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
 const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
@@ -27,7 +27,8 @@ export function prepareFirstFlexibleTrip({request,outcome,save,tripId}){
   throw fail('UNIFIED_FLEXIBLE_SAVE_KIND_MISMATCH');
  }
  checkFirstSave(request,outcome,save,tripId);
- if(inspectUnifiedRequest(request).length||inspectUnifiedFlexibleOutcome(outcome).length){
+ if(inspectUnifiedRequest(request).length||inspectUnifiedFlexibleOutcome(outcome).length||
+  inspectUnifiedSuggestedPlan(outcome.plan,request).length){
   throw fail('UNIFIED_FLEXIBLE_SAVE_REVIEW_REQUIRED');
  }
  // A saved trip has its own revision, distinct from the generation revision.
