@@ -8,8 +8,9 @@ const LABEL = {
   now: 'شاشة «الآن»',
   preferences: 'تفضيلات السفر',
   inbox: 'الحجوزات الواردة',
+  flexible: 'الخطط المرنة',
 };
-const TAB = {actions: 'trips', requests: 'trips', now: 'now', preferences: 'account', inbox: 'account'};
+const TAB = {actions: 'trips', requests: 'trips', now: 'now', preferences: 'account', inbox: 'account', flexible: 'trips'};
 
 // Not shipped on this server (proposed routes) or refused by the device-test server: absent, not an error.
 function isAbsent(e) {

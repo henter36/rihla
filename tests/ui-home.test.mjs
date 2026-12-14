@@ -33,7 +33,7 @@ test('a trip card per phase, each opening where it is used', () => {
 test('the shell: «المزيد» holds «حسابي»; new trips open in «رحلاتي»; nothing starts offline', () => {
   assert.match(shell, /<ShellHeader /);
   assert.match(shell, /dest==='more'&&<MoreScreen onAccount=\{\(\)=>setDest\('account'\)\}/);
-  assert.match(shell, /const startTrip=offline\?null:\(\{stage='hub',destination=''\}=\{\}\)=>\{setNote\(''\);setProgram\(null\);setDest\('trips'\);setNewTrip\(\{stage,destination\}\)\}/);
+  assert.match(shell, /const startTrip=offline\?null:\(\{stage='hub',destination=''\}=\{\}\)=>\{setNote\(''\);setProgram\(null\);setFlexTrip\(null\);setDest\('trips'\);setNewTrip\(\{stage,destination\}\)\}/);
   assert.match(shell, /<TripStart initialStage=\{newTrip\.stage\} initialDestination=\{newTrip\.destination\?\?''\}/);
 });
 
@@ -41,4 +41,11 @@ test('«المساعد» and «استكشف» say what works today and offer a r
   assert.match(extras, /لم تُفعّل بعد/);
   assert.match(extras, /لم يُفعّل بعد/);
   assert.match(extras, /title="ابدأ رحلة جديدة"/);
+});
+
+test('a saved flexible plan leads «البداية» only when no dated trip does', () => {
+  const flexible = [{id: 'f1', title: 'إسبانيا', text: 'خطة مرنة · التواريخ لم تُحدد بعد'}];
+  const v = hm.homeView({focus: null, today: '2026-12-14', flexible});
+  assert.deepEqual([v.trip.tag, v.trip.title, v.trip.action, v.trip.tripId], ['خطة مرنة', 'إسبانيا', 'flexible', 'f1']);
+  assert.equal(hm.homeView({focus: trip('before'), today: '2026-12-14', flexible}).trip.action, 'program');
 });

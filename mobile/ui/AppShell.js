@@ -1,13 +1,13 @@
 // Traveler shell (owner, 14 Dec: Codex v28, the latest approved version): البداية · رحلاتي · المساعد · استكشف · الآن, and «حسابي»
 // under «المزيد» beside the bar.
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
-import {ActivityIndicator,Linking,Platform,SafeAreaView,StyleSheet,View} from 'react-native';
+import {ActivityIndicator,Linking,Platform,SafeAreaView,ScrollView,StyleSheet,View} from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import {useFonts,IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold} from '@expo-google-fonts/ibm-plex-sans-arabic';
 import {Banner,Button,TabBar,Txt} from './components';
 import TripsScreen from './screens/TripsScreen';
 import NewTripFlow from './screens/NewTripFlow';
-import TripStart from './screens/TripStart';
+import TripStart,{FlexiblePlan} from './screens/TripStart';
 import HomeScreen from './screens/HomeScreen';
 import {MoreScreen,ShellHeader,SoonTab} from './screens/ShellExtras';
 import {openExternal,useMail} from './use-mail';
@@ -53,6 +53,7 @@ const cm=require('./checklist-model.cjs');
 const rv=require('./reference-plan-view.cjs');
 const rdv=require('./reference-day-view.cjs');
 const hm=require('./home-model.cjs');
+const fx=require('./unified-fixture-client.cjs');
 
 const EDITS=new Set(['move','remove']);
 // Directions to the next activity by name in the maps app (a search, not a verified route).
@@ -87,16 +88,27 @@ function ReferenceTrip({program,plan,onBack,onOpenUrl}){
   onOpenVisit={item=>setVisit({dayId:view.dayId,id:item.activityId})}
   lodgingLine={view.empty?null:`من ${view.startPlace} إلى ${view.endPlace}`}/>;
 }
-function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction,onForward,account}){
+function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction,onForward,account,flexible,onFlexibleSaved,onOpenFlexible,fixture}){
  const fromBooking=offline?null:id=>{const initial=mail.formFor(id);if(initial)setNewTrip({initial})};
  // «ابدأ من أي شيء» (#583): a new trip starts here; a dated request continues in the form below.
- if(newTrip&&!newTrip.initial&&!newTrip.resume)return <ScreenBoundary onBack={()=>setNewTrip(false)}><TripStart initialStage={newTrip.stage} initialDestination={newTrip.destination??''} account={account} arrivals={mail.arrivals} onStartFrom={fromBooking} onForward={onForward} onDated={initial=>setNewTrip({initial})} onCancel={()=>setNewTrip(false)}/></ScreenBoundary>;
+ if(newTrip&&!newTrip.initial&&!newTrip.resume)return <ScreenBoundary onBack={()=>setNewTrip(false)}><TripStart initialStage={newTrip.stage} initialDestination={newTrip.destination??''} account={account} arrivals={mail.arrivals} onStartFrom={fromBooking} onForward={onForward} onDated={initial=>setNewTrip({initial})} onCancel={()=>setNewTrip(false)}
+  fixture={fixture} onSaved={onFlexibleSaved}/></ScreenBoundary>;
  // A render error here shows a message instead of closing the app (#21); the saved request stays.
  if(newTrip)return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source)} initial={newTrip.initial} resume={newTrip.resume??null} onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
  const start=offline?null:()=>setNewTrip({});
  // A new trip still being built when the app closed (#320); reading it back needs the server.
  const resume=pending.record&&!offline?{...nt.pendingView(pending.record),onResume:()=>setNewTrip({resume:pending.record}),onDismiss:()=>pending.remember(null)}:null;
- return <TripsScreen view={view} onOpenTrip={onOpen} onAction={onAction} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking} onOpenBooking={offline?null:onOpenBooking} resume={resume} onForward={onForward}/>;
+ return <TripsScreen view={view} onOpenTrip={onOpen} onAction={onAction} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking} onOpenBooking={offline?null:onOpenBooking} resume={resume} onForward={onForward} flexible={flexible} onOpenFlexible={onOpenFlexible}/>;
+}
+// A saved flexible plan (#615), read back without a new search. Read-only until dates are set.
+function FlexibleTrip({trip,onBack}){
+ return <ScrollView contentContainerStyle={{padding:16,gap:16,paddingBottom:120}}>
+  <Txt accessibilityRole="button" onPress={onBack} style={{color:c.primary,alignSelf:'flex-end',paddingVertical:10}}>→ رحلاتي</Txt>
+  <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{trip.view?.title??'خطة مرنة'}</Txt>
+  {trip.loading&&<ActivityIndicator color={c.primary}/>}
+  {trip.error&&<Banner tone="danger" text={trip.error}/>}
+  {trip.view?.plan&&<FlexiblePlan view={trip.view.plan}/>}
+ </ScrollView>;
 }
 function bookingApi(source,tripId){
  const base=`/trips/${tripId}/booking-requests`;
@@ -233,6 +245,9 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(null),[note,setNote]=useState('');
  const [program,setProgram]=useState(null);// {tripId,title,model,dayId,visit}
  const [newTrip,setNewTrip]=useState(false);
+ const [flexTrip,setFlexTrip]=useState(null);// a saved flexible plan open in «رحلاتي»: {id,loading,view,error}
+ // One transport object for the session, so a re-render never sends the flexible request again.
+ const fixture=useMemo(()=>fx.fixtureApi(source),[source]);
  // #485: leaving «رحلة جديدة» (another tab, a trip, an action) once this attempt has a request
  // must not drop the draft: coming back reopens the same request, read back without a new search.
  // A record older than the flow being left belongs to an earlier attempt and is not reopened.
@@ -315,10 +330,11 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
     preferences:get('/me/preferences'),
     inbox:get('/me/booking-inbox'),
     requests:focus&&get(`/trips/${focus.id}/booking-requests`),
+    flexible:get(`${fx.BASE}/trips`),
    });
-   const {actions,preferences,inbox,requests}=values;
+   const {actions,preferences,inbox,requests,flexible}=values;
    const now=focus?values.now:{phase:'none'};
-   setData({trips,actions,now,preferences,inbox,focus,requests,unavailable});
+   setData({trips,actions,now,preferences,inbox,focus,requests,flexible:fx.savedList(flexible),unavailable});
    setOffline(null);
    persist({trips,actions,now,preferences});
    setDest(d=>d??nav.initialDestination(nav.phaseOf(focus)));
@@ -474,8 +490,13 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  };
  const soon=label=>setNote(`«${label}» يأتي في المرحلة التالية من التنفيذ.`);
  // «البداية» and «المزيد» open a new trip in «رحلاتي», where the flow and its draft live.
- const startTrip=offline?null:({stage='hub',destination=''}={})=>{setNote('');setProgram(null);setDest('trips');setNewTrip({stage,destination})};
- const homeAction=v=>{setNote('');if(v.action==='now'){setDest('now');return}setDest('trips');void openProgram(v.tripId)};
+ const startTrip=offline?null:({stage='hub',destination=''}={})=>{setNote('');setProgram(null);setFlexTrip(null);setDest('trips');setNewTrip({stage,destination})};
+ const openFlexible=id=>{
+  setNote('');setProgram(null);setNewTrip(false);setDest('trips');setFlexTrip({id,loading:true});
+  fixture.read(id).then(t=>setFlexTrip({id,view:fx.savedView(t)}),e=>setFlexTrip({id,error:fx.errorView(e,'read').text}));
+ };
+ const flexibleSaved=()=>{setNewTrip(false);setNote('حُفظت الخطة المرنة في «رحلاتي». لا تواريخ ولا حجز بعد.');load()};
+ const homeAction=v=>{setNote('');if(v.action==='now'){setDest('now');return}if(v.action==='flexible'){openFlexible(v.tripId);return}setDest('trips');void openProgram(v.tripId)};
 
  const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!(sheet||placing||editFlow)),today);
  if(!fontsLoaded||(!data&&!error))return <SafeAreaView style={s.center}><ActivityIndicator color={c.primary}/></SafeAreaView>;
@@ -506,8 +527,10 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
      gaps={mm.gapsView(program.gaps,Date.now(),dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onOpenUrl={u=>openExternal(u,setNote)}
      {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}
      {...recheckProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,today,!offline&&recheckDay)}/>}
-   {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} onAction={data.focus?runAction:null} onForward={()=>setDest('account')} account={tr.accountFromPrefs(data.preferences)}/>}
-   {dest==='home'&&<HomeScreen view={hm.homeView({focus:data.focus,today})} onAction={homeAction} onStart={startTrip} onTrips={()=>setDest('trips')} arrival={offline?null:mail.arrivals?.[0]}
+   {dest==='trips'&&!program&&flexTrip&&<FlexibleTrip trip={flexTrip} onBack={()=>setFlexTrip(null)}/>}
+   {dest==='trips'&&!program&&!flexTrip&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} onAction={data.focus?runAction:null} onForward={()=>setDest('account')} account={tr.accountFromPrefs(data.preferences)}
+     flexible={data.flexible??[]} onFlexibleSaved={flexibleSaved} onOpenFlexible={offline?null:openFlexible} fixture={offline?null:fixture}/>}
+   {dest==='home'&&<HomeScreen view={hm.homeView({focus:data.focus,today,flexible:data.flexible??[]})} onAction={homeAction} onStart={startTrip} onTrips={()=>setDest('trips')} arrival={offline?null:mail.arrivals?.[0]}
      onStartFrom={offline?null:id=>{const initial=mail.formFor(id);if(initial){setDest('trips');setNewTrip({initial})}}} onForward={()=>setDest('account')}/>}
    {(dest==='assistant'||dest==='explore')&&<SoonTab key={dest} id={dest} onStart={startTrip}/>}
    {dest==='more'&&<MoreScreen onAccount={()=>setDest('account')} onStart={startTrip} onClose={()=>setDest('home')}/>}
