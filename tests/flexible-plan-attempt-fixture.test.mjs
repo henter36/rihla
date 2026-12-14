@@ -217,3 +217,72 @@ test('connected save rejects a clarification and cannot change the approved draf
  assert.throws(()=>g.access().saveFirst(saveFor(clarification)),{code:'UNIFIED_FIXTURE_SAVE_STALE'});
  assert.equal(g.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,0);
 });
+
+const v28=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-v28-suggested-trip.json',import.meta.url),'utf8'));
+function proposalFixture(t){
+ const f=fixture(t);
+ Object.assign(f.request,structuredClone(v28.request));
+ f.trusted.request=structuredClone(f.request);
+ f.options.taskVersion=2;
+ const plan=structuredClone(v28.draftReady.outcome.plan);
+ delete plan.suggestedDates.source;
+ const days=plan.suggestedProgram.referencePlan.days;
+ // Convert synthetic public contract values to raw model claims.
+ // No verification state or trusted source ID is supplied by the model.
+ const raw=JSON.parse(JSON.stringify(days,(key,value)=>{
+  if(['readiness','cost','costEvidence','alternatives'].includes(key)){return undefined}
+  if(value&&typeof value==='object'&&Object.hasOwn(value,'verification')){
+   return {basis:value.basis,citations:[]};
+  }
+  return value;
+ }));
+ plan.suggestedProgram={days:raw};
+ Object.assign(f.model,{schemaVersion:2,plan});
+ return f;
+}
+test('v28 model proposal survives attempt, approval and read without confirming suggested dates',async t=>{
+ const f=proposalFixture(t);
+ const a=f.access(),draft=await a.start(f.request);
+ assert.equal(draft.status,'draft_ready');
+ assertSchema('UnifiedTripOutcomeProposed',draft.outcome);
+ assert.equal(draft.outcome.plan.suggestedDates.source,'suggestion');
+ assert.equal(draft.outcome.plan.suggestedProgram.days.length,4);
+ assert.equal(draft.outcome.plan.suggestedProgram.readiness,'conditional');
+ assert.equal(draft.outcome.plan.suggestedProgram.days[0].legs[0].cost,null);
+ assert.equal(draft.outcome.plan.estimatedCost.unit,'party');
+ const trip=a.saveFirst(saveFor(draft));
+ assertSchema('UnifiedTripSavedProposed',trip);
+ assert.deepEqual(trip.timing,f.request.timing);
+ assert.deepEqual(trip.plan,draft.outcome.plan);
+ assert.deepEqual(flexibleFixtureAccess(f.db,{ownerId:f.options.ownerId}).read(trip.id),trip);
+ assert.deepEqual(await f.access().start(f.request),{status:'saved',tripId:trip.id});
+ assert.equal(f.calls(),1);
+ f.options.taskVersion=1;
+ await assert.rejects(f.access().start(f.request),{code:'GENERATION_REQUEST_ID_REUSED'});
+ assert.equal(f.calls(),1);
+});
+test('v28 rejects model dates outside the request or without matching day coverage',async t=>{
+ for(const modify of [
+  f=>{f.request.timing.startDate='2026-12-23';f.trusted.request=structuredClone(f.request)},
+  f=>{f.request.timing.window={startDate:'2026-12-23',endDate:'2026-12-31'};f.trusted.request=structuredClone(f.request)},
+  f=>{f.model.plan.suggestedProgram.days.pop()},
+  f=>{f.model.plan.estimatedCost.unit='person'}
+ ]){
+  const f=proposalFixture(t);modify(f);
+  await assert.rejects(f.access().start(f.request),{code:'FLEXIBLE_MODEL_PLAN_INVALID'});
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,0);
+ }
+});
+test('v28 does not claim a protected schedule is ready or create protected facts from the model',async t=>{
+ const f=proposalFixture(t);
+ f.request.context.protectedBookingRefs=['fixture-b'];
+ f.trusted.request=structuredClone(f.request);
+ f.trusted.protectedBookings=[{ref:'fixture-b',text:'Synthetic protected stay'}];
+ const draft=await f.access().start(f.request);
+ assert.equal(draft.outcome.plan.suggestedProgram,null);
+ assert.ok(draft.outcome.uncertainties.some(x=>x.includes('المحمية')));
+ assert.deepEqual(f.access().saveFirst(saveFor(draft)).context.protectedBookingRefs,['fixture-b']);
+ const g=proposalFixture(t);
+ g.model.plan.suggestedProgram.days[0].visits[0].protectedActivityId='invented';
+ await assert.rejects(g.access().start(g.request),{code:'FLEXIBLE_MODEL_PLAN_INVALID'});
+});

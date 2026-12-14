@@ -33,7 +33,7 @@ export function approvedFlexibleFixtureContext(request,readAuthorizedContext){
   fixedAppointments:resolvedText(context.fixedAppointmentRefs,trusted.fixedAppointments)};
  return structuredClone(modelInput);
 }
-export async function runFlexiblePlanJourneyFixture({request,draftId,revision,readAuthorizedContext,fetcher,readObservations,expectedModelInput}){
+export async function runFlexiblePlanJourneyFixture({request,draftId,revision,readAuthorizedContext,fetcher,readObservations,expectedModelInput,taskVersion=1}){
  if(typeof fetcher!=='function'||fetcher===globalThis.fetch||
   typeof readAuthorizedContext!=='function'||typeof readObservations!=='function'){
   throw fail('FLEXIBLE_FIXTURE_ACCESS_REQUIRED');
@@ -47,7 +47,7 @@ export async function runFlexiblePlanJourneyFixture({request,draftId,revision,re
  if(expectedModelInput!==undefined&&!isDeepStrictEqual(expectedModelInput,modelInput)){
   throw fail('FLEXIBLE_FIXTURE_CONTEXT_MISMATCH');
  }
- const {instructions,format,task,strategy,version,fingerprint}=flexiblePlanTaskDefinition();
+ const {instructions,format,task,strategy,version,fingerprint}=flexiblePlanTaskDefinition(taskVersion);
  const raw=await requestReferencePlanFixture(modelInput,{fetcher,
   env:{OPENAI_API_KEY:'synthetic-not-a-provider-key',RIHLA_PLAN_MODEL:'synthetic-flexible-fixture'},
   instructions,format,tripDays:snapshot.timing.durationDays});
@@ -58,5 +58,5 @@ export async function runFlexiblePlanJourneyFixture({request,draftId,revision,re
  }
  const observations=readObservations(snapshot.requestId,raw);
  return projectFlexibleModelFixture({response:{identity:{task,strategy,version,fingerprint},raw},
-  request:snapshot,draftId,revision,observations});
+  request:snapshot,draftId,revision,observations,taskVersion});
 }

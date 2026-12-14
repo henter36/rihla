@@ -25,11 +25,11 @@ function checkRequest(request){
   throw fail('FLEXIBLE_REQUEST_REVIEW_REQUIRED');
  }
 }
-function claimInput(request,modelInput){
+function claimInput(request,modelInput,taskVersion){
  return JSON.stringify({kind:'unified_flexible_fixture',request,modelInput,
-  definition:flexiblePlanTaskDefinition().fingerprint});
+  definition:flexiblePlanTaskDefinition(taskVersion).fingerprint});
 }
-export function flexibleFixtureAttemptAccess(db,{ownerId,clock=Date.now,fetcher,readAuthorizedContext,readObservations}={}){
+export function flexibleFixtureAttemptAccess(db,{ownerId,clock=Date.now,fetcher,readAuthorizedContext,readObservations,taskVersion=1}={}){
  assertMemory(db);
  if(typeof ownerId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(ownerId)||
   typeof readAuthorizedContext!=='function'||typeof readObservations!=='function'||
@@ -76,14 +76,14 @@ export function flexibleFixtureAttemptAccess(db,{ownerId,clock=Date.now,fetcher,
  function context(request){
   assertMemory(db);checkRequest(request);
   const snapshot=structuredClone(request),modelInput=approvedFlexibleFixtureContext(snapshot,readAuthorizedContext);
-  return {snapshot,modelInput,normalized:claimInput(snapshot,modelInput)};
+  return {snapshot,modelInput,normalized:claimInput(snapshot,modelInput,taskVersion)};
  }
  async function start(request){
   const {snapshot,modelInput,normalized}=context(request);
   const claim=jobs.claimGenerationJob(snapshot.requestId,normalized);
   if(!claim.created){return recover(snapshot,normalized)}
   const outcome=await runFlexiblePlanJourneyFixture({request:snapshot,draftId:snapshot.draftId??randomUUID(),
-   revision:1,readAuthorizedContext,fetcher,readObservations,expectedModelInput:modelInput});
+   revision:1,readAuthorizedContext,fetcher,readObservations,expectedModelInput:modelInput,taskVersion});
   if(!isDeepStrictEqual(modelInput,approvedFlexibleFixtureContext(snapshot,readAuthorizedContext))){
    throw fail('FLEXIBLE_FIXTURE_CONTEXT_MISMATCH');
   }
