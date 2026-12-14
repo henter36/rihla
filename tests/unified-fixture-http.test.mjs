@@ -87,3 +87,41 @@ test('invalid, unauthorized, stale and unsupported operations return closed erro
  assert.equal(f.calls(),1);
  assert.throws(()=>createUnifiedFixtureHttp({...f.config,ownerId:'fixture-A',referenceFixtures:false}),{code:'FIXTURE_ACCESS_REQUIRED'});
 });
+
+test('device fixture requires independent operator scenario and the authenticated test session',async t=>{
+ const {createFixtureServer}=await import('../server/device-fixture.mjs');
+ const scenario={request:structuredClone(sample.request),model:{schemaVersion:1,result:'flexible',
+  plan:structuredClone(sample.draftReady.outcome.plan),uncertainties:[],question:null}};
+ assert.throws(()=>createFixtureServer({generationStrategy:'unified_fixture'}),{code:'FIXTURE_GENERATION_STRATEGY_INVALID'});
+ assert.throws(()=>createFixtureServer({unifiedScenario:scenario}),{code:'FIXTURE_GENERATION_STRATEGY_INVALID'});
+ assert.throws(()=>createFixtureServer({generationStrategy:'unified_fixture',unifiedScenario:scenario,bookingChanges:true}),{code:'FIXTURE_BOOKING_MODE_INVALID'});
+ const f=createFixtureServer({generationStrategy:'unified_fixture',unifiedScenario:scenario});
+ await new Promise(resolve=>f.server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>f.server.close(resolve)));
+ const base='http://127.0.0.1:'+f.server.address().port;
+ const call=async (path,body,token=f.token)=>{
+  const r=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,
+   'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  assert.equal(r.headers.get('cache-control'),'no-store');
+  return {status:r.status,body:await r.json()};
+ };
+ assert.equal((await call('/health')).body.generationStrategy,'unified_fixture');
+ assert.deepEqual(await call('/trips'),{status:200,body:[]});
+ assert.deepEqual(await call('/me/trips'),{status:200,body:{trips:[]}});
+ assert.deepEqual(await call('/me/trips',undefined,'bad'),{status:401,body:{error:'SESSION_NOT_LIVE'}});
+ const req={...sample.request,requestId:'f1234567-1234-4123-8123-123456789abc'};
+ assert.deepEqual(await call(prefix+'/requests',req,'bad'),{status:401,body:{error:'SESSION_NOT_LIVE'}});
+ assert.deepEqual(await call(prefix+'/requests',{...req,authorizationRef:'consent:invented'}),{status:403,body:{error:'CONTEXT_NOT_AUTHORIZED'}});
+ // Mutating the operator's object after startup cannot grant new permission.
+ scenario.request.context.destination.value='changed';
+ assert.deepEqual(await call(prefix+'/requests',{...req,context:scenario.request.context}),{status:403,body:{error:'CONTEXT_NOT_AUTHORIZED'}});
+ const ready=await call(prefix+'/requests',req);
+ assert.equal(ready.status,200);
+ assertSchema('UnifiedTripFixtureAttemptProposed',ready.body);
+ const draft=ready.body;
+ const saved=await call(prefix+'/save',{...sample.save,requestId:req.requestId,draftId:draft.outcome.draftId,resultRevision:draft.outcome.revision});
+ assert.equal(saved.status,200);
+ assert.deepEqual(await call(prefix+'/trips/'+draft.tripId),saved);
+ assert.equal((await call(prefix+'/trips')).body.trips.length,1);
+ assert.deepEqual(await call('/payments',{}),{status:404,body:{error:'NOT_FOUND'}});
+});
