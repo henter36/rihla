@@ -59,3 +59,58 @@ export function inspectUnifiedFlexibleOutcome(outcome){
  }
  return issues;
 }
+
+// v28 suggestions live in the plan, never in the original timing. All
+// callers supply shape-checked values; this diagnoses inconsistencies only.
+function suggestedDateIssues(dates,timing){
+ const field='plan.suggestedDates',issues=dateRangeIssues(dates,field);
+ if(dates.source!=='suggestion'||!validDate(dates.startDate)||!validDate(dates.endDate)){
+  issues.push(issue('SUGGESTED_DATE_PAIR_INVALID',field));
+  return issues;
+ }
+ if(timing.startDate!==null&&dates.startDate!==timing.startDate||
+  timing.endDate!==null&&dates.endDate!==timing.endDate){
+  issues.push(issue('SUGGESTION_CHANGES_KNOWN_DATE',field));
+ }
+ const w=timing.window;
+ if(w!==null&&(w.startDate!==null&&dates.startDate<w.startDate||
+  w.endDate!==null&&dates.endDate>w.endDate)){
+  issues.push(issue('SUGGESTION_OUTSIDE_WINDOW',field));
+ }
+ return issues;
+}
+function suggestedProgramIssues(program,dates,party){
+ if(program===null){return []}
+ const field='plan.suggestedProgram',issues=[];
+ const daily=program.referencePlan??program;
+ if(program.referencePlan){
+  if(program.startDate!==dates.startDate||program.endDate!==dates.endDate){
+   issues.push(issue('SUGGESTED_PROGRAM_DATE_MISMATCH',field));
+  }
+  if(party!==null&&(program.travelers.adults!==party.adults||program.travelers.children!==party.children)){
+   issues.push(issue('SUGGESTED_PROGRAM_PARTY_MISMATCH',field));
+  }
+ }
+ const days=daily.days,first=Date.parse(dates.startDate),last=Date.parse(dates.endDate);
+ // Check the returned days; do not allocate a potentially enormous date range.
+ if(days.length!==(last-first)/86400000+1||
+  days.some((day,i)=>!validDate(day.date)||Date.parse(day.date)!==first+i*86400000)){
+  issues.push(issue('SUGGESTED_PROGRAM_DATE_COVERAGE',field));
+ }
+ return issues;
+}
+export function inspectUnifiedSuggestedPlan(plan,{timing,context}){
+ const hasDates=Object.hasOwn(plan,'suggestedDates'),hasProgram=Object.hasOwn(plan,'suggestedProgram');
+ // Old saved records do not gain dates or change meaning during a read.
+ if(!hasDates&&!hasProgram){return []}
+ if(!hasDates||!hasProgram){return [issue('SUGGESTED_PLAN_FIELDS_INCOMPLETE','plan')]}
+ const dates=plan.suggestedDates,issues=suggestedDateIssues(dates,timing);
+ const party=context.party.value;
+ if(plan.estimatedCost!==null&&(plan.estimatedCost.unit!=='party'||party===null)){
+  issues.push(issue('SUGGESTED_GROUP_ESTIMATE_REVIEW','plan.estimatedCost'));
+ }
+ if(!issues.some(x=>x.code==='SUGGESTED_DATE_PAIR_INVALID'||x.code==='REVERSED_DATE_RANGE')){
+  issues.push(...suggestedProgramIssues(plan.suggestedProgram,dates,party));
+ }
+ return issues;
+}
