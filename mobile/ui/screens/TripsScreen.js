@@ -6,7 +6,8 @@ import {Arrivals} from '../MailParts';
 const {color:c,radius,space,size}=require('../tokens.cjs');
 const vm=require('../view-models.cjs');
 
-export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOther,arrivals,onStartFrom,onOpenBooking,resume,onForward}){
+// flexible: saved flexible plans (#615, unified-fixture-client savedList), apart from dated trips.
+export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOther,arrivals,onStartFrom,onOpenBooking,resume,onForward,flexible=[],onOpenFlexible}){
  const entries=vm.emptyEntries({canPlan:!!onStart,canForward:!!onForward});
  const enter=id=>(id==='booking'?onForward():onStart(id));
  return <ScrollView contentContainerStyle={s.body}>
@@ -25,6 +26,14 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
   </Card>}
 
   <Arrivals items={arrivals} onStart={onStartFrom}/>
+
+  {flexible.length>0&&<View style={s.section}>
+   <SectionHeader title="خطط مرنة" count={flexible.length}/>
+   {flexible.map(t=><Card key={t.id} style={{gap:6}}>
+    <Txt weight="semibold">{t.title}</Txt><Txt style={s.muted}>{t.text}</Txt>
+    {onOpenFlexible&&<Button variant="outline" title="افتح الخطة" onPress={()=>onOpenFlexible(t.id)}/>}
+   </Card>)}
+  </View>}
 
   {view.empty?<Card style={s.empty}>
    <Txt weight="bold" style={s.h2}>ابدأ رحلتك الأولى</Txt>

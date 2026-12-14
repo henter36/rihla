@@ -156,7 +156,7 @@ try{
   const m=JSON.parse(event.data);
   if(m.id){const p=pending.get(m.id);if(p){pending.delete(m.id);clearTimeout(p.timer);m.error?p.ko(new Error(m.error.message)):p.ok(m.result)}}
   if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description??m.params.exceptionDetails.text);
-  if(m.method==='Network.requestWillBeSent'&&m.params.request.url.startsWith(base+'/itineraries'))requests.set(m.params.requestId,{method:m.params.request.method,path:m.params.request.url.slice(base.length)});
+  if(m.method==='Network.requestWillBeSent'&&(m.params.request.url.startsWith(base+'/itineraries')||m.params.request.url.startsWith(base+'/unified-trip-fixture/'))&&m.params.request.method!=='OPTIONS')requests.set(m.params.requestId,{method:m.params.request.method,path:m.params.request.url.slice(base.length)});
   if(m.method==='Network.loadingFinished'&&requests.has(m.params.requestId)){
    const r=requests.get(m.params.requestId);
    cdp('Network.getResponseBody',{requestId:m.params.requestId}).then(b=>{try{bodies.push({...r,json:JSON.parse(b.body)})}catch{/* not JSON */}}).catch(()=>{});
@@ -212,9 +212,13 @@ try{
   await shot('start-request');
   await press('button','أعدّ رحلتي');
   await until(()=>exists('button','حدّد التاريخين'),'the flexible plan');
-  assert.ok((await lines()).some(l=>l.includes('لم يُرسل شيء')),'the flexible plan says nothing was sent');
+  // The flexible plan goes through its test transport (#615) once, after consent. This fixture
+  // server has not registered it: the screen says so, and nothing is saved or retried.
+  await until(async()=>(await lines()).some(l=>l.includes('غير متاح على هذا الخادم بعد')),'the flexible transport is absent here, said in words');
   await shot('start-flexible');
-  assert.equal(requests.size,before,'no request for a flexible plan or without consent');
+  const flexibleCalls=[...requests.values()].filter(r=>r.method==='POST'&&r.path.startsWith('/unified-trip-fixture/'));
+  assert.deepEqual(flexibleCalls.map(r=>`${r.method} ${r.path}`),['POST /unified-trip-fixture/requests'],'one flexible request, after consent');
+  assert.equal(requests.size,before+1,'nothing without consent, nothing else for a flexible plan');
   await press('button','حدّد التاريخين');await sleep(200);
   const day=await evaluate(`[...document.querySelectorAll('[role="button"][aria-label]')].filter(e=>e.getClientRects().length&&/^\\d{4}-\\d{2}-\\d{2}$/.test(e.getAttribute('aria-label'))&&e.getAttribute('aria-disabled')!=='true').map(e=>e.getAttribute('aria-label'))[0]`);
   assert.ok(day,'a selectable day');
