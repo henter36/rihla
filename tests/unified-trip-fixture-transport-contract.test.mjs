@@ -7,7 +7,7 @@ const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/uni
 const contract=readFileSync(new URL('../contracts/openapi.yaml',import.meta.url),'utf8');
 test('unified fixture transport examples match the existing proposed request, outcome and saved schemas',()=>{
  assertSchema('UnifiedTripRequestProposed',sample.request);
- for(const response of [sample.draftReady,sample.alreadySaved,sample.unknown,sample.unavailable]){
+ for(const response of [sample.draftReady,sample.clarification,sample.alreadySaved,sample.unknown,sample.unavailable]){
   assertSchema('UnifiedTripFixtureAttemptProposed',response);
   assert.equal(response.requestId,sample.request.requestId);
  }
@@ -34,5 +34,29 @@ test('transport operations are proposals only, not additions to current routes',
   assert.match(block,/x-source: "-"/);
   assert.match(block,/اختبار معزول اصطناعي فقط/);
   assert.doesNotMatch(block,/x-status: "current"/);
+ }
+});
+
+function schema(name){
+ const line=contract.split('\n').find(value=>value.startsWith('    '+name+': '));
+ assert.ok(line,name);
+ return JSON.parse(line.slice(line.indexOf(': ')+2));
+}
+test('fixture response states permit only their corresponding first-create outcome',()=>{
+ const base=schema('UnifiedTripOutcomeProposed'),transport=schema('UnifiedTripFixtureAttemptProposed');
+ for(const [status,kind] of [['draft_ready','flexible'],['clarification','clarification']]){
+  const expected=structuredClone(base.oneOf.find(s=>s.properties.kind.const===kind));
+  expected.properties.tripId={type:'null'};
+  assert.deepEqual(transport.oneOf.find(s=>s.properties.status.const===status).properties.outcome,expected);
+ }
+ for(const invalid of [
+  {...sample.draftReady,outcome:sample.clarification.outcome},
+  {...sample.clarification,outcome:sample.draftReady.outcome},
+  {...sample.draftReady,outcome:{...sample.draftReady.outcome,tripId:sample.saved.id}},
+  {...sample.alreadySaved,outcome:sample.draftReady.outcome},
+  {...sample.unknown,tripId:sample.saved.id},
+  {...sample.clarification,tripId:sample.saved.id}
+ ]){
+  assert.throws(()=>assertSchema('UnifiedTripFixtureAttemptProposed',invalid));
  }
 });
