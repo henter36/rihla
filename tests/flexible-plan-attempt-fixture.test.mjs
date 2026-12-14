@@ -120,9 +120,9 @@ async function generateAndSave(f){
  assert.deepEqual(f.access().recover(f.request),draft);
  const save={requestId:f.request.requestId,draftId:draft.outcome.draftId,resultRevision:draft.outcome.revision,tripId:null,baseRevision:null};
  assertSchema('UnifiedTripSaveProposed',save);
- const trip=f.saved().saveFirst(save);
+ const trip=f.access().saveFirst(save);
  assert.deepEqual(f.read(trip.id),trip);
- assert.deepEqual(f.saved().saveFirst(save),trip);
+ assert.deepEqual(f.access().saveFirst(save),trip);
  assert.deepEqual(await f.access().start(f.request),{status:'saved',tripId:trip.id});
  assert.equal(f.calls(),1);
  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
@@ -174,4 +174,46 @@ test('rejecting a dated preview after generation and save retains the original f
  assert.deepEqual(result,{status:'rejected',trip});
  assert.deepEqual(f.read(trip.id),trip);
  assert.equal(f.calls(),1);
+});
+
+const saveFor=draft=>({requestId:draft.outcome.requestId,draftId:draft.outcome.draftId,
+ resultRevision:draft.outcome.revision,tripId:null,baseRevision:null});
+test('connected first save rechecks consent and resolved protected facts inside the transaction',async t=>{
+ const f=fixture(t);
+ f.request.context.protectedBookingRefs=['fixture-stay'];
+ f.trusted.request=structuredClone(f.request);
+ f.trusted.protectedBookings=[{ref:'fixture-stay',text:'Original synthetic stay'}];
+ const draft=await f.access().start(f.request),save=saveFor(draft);
+ f.trusted.protectedBookings[0].text='Changed synthetic stay';
+ assert.throws(()=>f.access().saveFirst(save),{code:'GENERATION_REQUEST_ID_REUSED'});
+ f.trusted.protectedBookings[0].text='Original synthetic stay';
+ f.trusted.request.authorizationRef=null;
+ assert.throws(()=>f.access().saveFirst(save),{code:'FLEXIBLE_FIXTURE_AUTHORIZATION_REQUIRED'});
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,0);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,1);
+ assert.equal(f.db.prepare('SELECT status FROM owned_attempts').get().status,'draft_ready');
+ f.trusted.request.authorizationRef=f.request.authorizationRef;
+ const saved=f.access().saveFirst(save);
+ assert.deepEqual(f.access().saveFirst(save),saved);
+ assert.equal(f.calls(),1);
+});
+test('replay after save still checks consent, and another owner cannot approve the draft',async t=>{
+ const f=fixture(t),draft=await f.access().start(f.request),save=saveFor(draft);
+ const other=flexibleFixtureAttemptAccess(f.db,{...f.options,ownerId:'fixture-B'});
+ assert.throws(()=>other.saveFirst(save),{code:'UNIFIED_FIXTURE_SAVE_STALE'});
+ const trip=f.access().saveFirst(save);
+ f.trusted.request.authorizationRef=null;
+ assert.throws(()=>f.access().saveFirst(save),{code:'FLEXIBLE_FIXTURE_AUTHORIZATION_REQUIRED'});
+ assert.equal(f.db.prepare('SELECT revision FROM owned_trips WHERE id=?').get(trip.id).revision,1);
+ assert.equal(f.calls(),1);
+});
+test('connected save rejects a clarification and cannot change the approved draft identity',async t=>{
+ const f=fixture(t),draft=await f.access().start(f.request),save=saveFor(draft);
+ assert.throws(()=>f.access().saveFirst({...save,draftId:sample.conversion.tripId}),{code:'UNIFIED_FIXTURE_SAVE_STALE'});
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,0);
+ const g=fixture(t);
+ Object.assign(g.model,{result:'needs_input',plan:null,question:{field:'destination',question:'وجهة الاختبار؟',reason:'سبب اصطناعي'}});
+ const clarification=await g.access().start(g.request);
+ assert.throws(()=>g.access().saveFirst(saveFor(clarification)),{code:'UNIFIED_FIXTURE_SAVE_STALE'});
+ assert.equal(g.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,0);
 });
