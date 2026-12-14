@@ -172,12 +172,13 @@ function accountView({preferences,inbox}){
  };
 }
 
-// «رحلاتي» with no trip (#411 P0): the ways in that work now. «استكشف» waits (#529 freeze).
-// Planning needs the server; a booking is forwarded from «حسابي», which says how.
+// «رحلاتي» with no trip (#411 P0): the ways in that work now, named as the v28 doors on «البداية»
+// (owner, 14 Dec). Planning needs the server; a booking is forwarded from «حسابي», which says how.
+const DOOR=Object.fromEntries(require('./home-model.cjs').DOORS.map(d=>[d.id,d]));
 function emptyEntries({canPlan=false,canForward=false}={}){
  const out=[];
- if(canPlan)out.push({id:'plan',title:'خطّط رحلة',hint:'صفها بكلماتك، ونعدّ برنامج كل يوم'});
- if(canForward)out.push({id:'booking',title:'عندي حجز',hint:'حوّل تأكيد الحجز إلى عنوانك، ونبني البرنامج حوله'});
+ if(canPlan)out.push({id:'plan',title:DOOR.destination.title,hint:DOOR.destination.text});
+ if(canForward)out.push({id:'booking',title:DOOR.booking.title,hint:'حوّل تأكيد الحجز إلى عنوانك، ونبني البرنامج حوله'});
  return out;
 }
 

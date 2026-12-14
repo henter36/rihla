@@ -346,9 +346,9 @@ try{
  async function referenceModelRun(){
   const sent=()=>bodies.filter(b=>b.method==='POST'&&/\/approve$/.test(b.path));
   await connect();
-  // An empty «رحلاتي» offers «خطّط رحلة»; a list offers «+ رحلة جديدة».
-  await until(async()=>await exists('button','+ رحلة جديدة')||await exists('button','خطّط رحلة',false),'trips list');
-  if(await exists('button','+ رحلة جديدة'))await press('button','+ رحلة جديدة');else await press('button','خطّط رحلة',false);
+  // An empty «رحلاتي» offers «لديّ وجهة»; a list offers «+ رحلة جديدة».
+  await until(async()=>await exists('button','+ رحلة جديدة')||await exists('button','لديّ وجهة',false),'trips list');
+  if(await exists('button','+ رحلة جديدة'))await press('button','+ رحلة جديدة');else await press('button','لديّ وجهة',false);
   await startDated('مدريد التجريبية');
   await type('أين ستقيم؟','fixture-base');
   await press('radio','1');
