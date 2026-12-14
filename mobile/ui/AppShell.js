@@ -1,4 +1,5 @@
-// Traveler shell: three fixed destinations (رحلاتي · الآن · حسابي) — spec §5.
+// Traveler shell (owner, 14 Dec: Codex v28, the latest approved version): البداية · رحلاتي · المساعد · استكشف · الآن, and «حسابي»
+// under «المزيد» beside the bar.
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import {ActivityIndicator,Linking,Platform,SafeAreaView,StyleSheet,View} from 'react-native';
 import * as Clipboard from 'expo-clipboard';
@@ -7,6 +8,8 @@ import {Banner,Button,TabBar,Txt} from './components';
 import TripsScreen from './screens/TripsScreen';
 import NewTripFlow from './screens/NewTripFlow';
 import TripStart from './screens/TripStart';
+import HomeScreen from './screens/HomeScreen';
+import {MoreScreen,ShellHeader,SoonTab} from './screens/ShellExtras';
 import {openExternal,useMail} from './use-mail';
 const mm=require('./mail-model.cjs');
 import NowScreen from './screens/NowScreen';
@@ -49,6 +52,7 @@ const sl=require('./shell-load.cjs');
 const cm=require('./checklist-model.cjs');
 const rv=require('./reference-plan-view.cjs');
 const rdv=require('./reference-day-view.cjs');
+const hm=require('./home-model.cjs');
 
 const EDITS=new Set(['move','remove']);
 // Directions to the next activity by name in the maps app (a search, not a verified route).
@@ -86,7 +90,7 @@ function ReferenceTrip({program,plan,onBack,onOpenUrl}){
 function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction,onForward,account}){
  const fromBooking=offline?null:id=>{const initial=mail.formFor(id);if(initial)setNewTrip({initial})};
  // «ابدأ من أي شيء» (#583): a new trip starts here; a dated request continues in the form below.
- if(newTrip&&!newTrip.initial&&!newTrip.resume)return <ScreenBoundary onBack={()=>setNewTrip(false)}><TripStart account={account} arrivals={mail.arrivals} onStartFrom={fromBooking} onForward={onForward} onDated={initial=>setNewTrip({initial})} onCancel={()=>setNewTrip(false)}/></ScreenBoundary>;
+ if(newTrip&&!newTrip.initial&&!newTrip.resume)return <ScreenBoundary onBack={()=>setNewTrip(false)}><TripStart initialStage={newTrip.stage} initialDestination={newTrip.destination??''} account={account} arrivals={mail.arrivals} onStartFrom={fromBooking} onForward={onForward} onDated={initial=>setNewTrip({initial})} onCancel={()=>setNewTrip(false)}/></ScreenBoundary>;
  // A render error here shows a message instead of closing the app (#21); the saved request stays.
  if(newTrip)return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source)} initial={newTrip.initial} resume={newTrip.resume??null} onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
  const start=offline?null:()=>setNewTrip({});
@@ -469,6 +473,9 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   if(value){persist({});setNote('ستُحفظ نسخة للقراءة دون اتصال على هذا الجهاز.')}else setNote('حُذفت النسخة المحلية.');
  };
  const soon=label=>setNote(`«${label}» يأتي في المرحلة التالية من التنفيذ.`);
+ // «البداية» and «المزيد» open a new trip in «رحلاتي», where the flow and its draft live.
+ const startTrip=offline?null:({stage='hub',destination=''}={})=>{setNote('');setProgram(null);setDest('trips');setNewTrip({stage,destination})};
+ const homeAction=v=>{setNote('');if(v.action==='now'){setDest('now');return}setDest('trips');void openProgram(v.tripId)};
 
  const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!(sheet||placing||editFlow)),today);
  if(!fontsLoaded||(!data&&!error))return <SafeAreaView style={s.center}><ActivityIndicator color={c.primary}/></SafeAreaView>;
@@ -479,6 +486,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const refTrip=program&&rv.fromTripModel(program.model);
  return <SafeAreaView style={s.safe}>
   {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{source.preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي'}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
+  <ShellHeader active={dest==='more'||dest==='account'} onMore={()=>{setNote('');setDest('more')}}/>
   <View style={{flex:1}} role="main">
    {offline&&<View style={{padding:12}} role="status"><Banner text={`${om.freshness(offline.savedAt,Date.now())} · ${om.OFFLINE_NOTE}`}/></View>}
    {note!==''&&<View style={{padding:12}} role="status"><Banner tone="info" text={note}/></View>}
@@ -499,6 +507,10 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
      {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}
      {...recheckProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,today,!offline&&recheckDay)}/>}
    {dest==='trips'&&!program&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} onAction={data.focus?runAction:null} onForward={()=>setDest('account')} account={tr.accountFromPrefs(data.preferences)}/>}
+   {dest==='home'&&<HomeScreen view={hm.homeView({focus:data.focus,today})} onAction={homeAction} onStart={startTrip} onTrips={()=>setDest('trips')} arrival={offline?null:mail.arrivals?.[0]}
+     onStartFrom={offline?null:id=>{const initial=mail.formFor(id);if(initial){setDest('trips');setNewTrip({initial})}}} onForward={()=>setDest('account')}/>}
+   {(dest==='assistant'||dest==='explore')&&<SoonTab key={dest} id={dest} onStart={startTrip}/>}
+   {dest==='more'&&<MoreScreen onAccount={()=>setDest('account')} onStart={startTrip} onClose={()=>setDest('home')}/>}
    {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}
      checks={data.focus?cm.readChecks(checksText,data.focus.id):{}} onToggleCheck={data.focus?(itemId,done)=>toggleCheck(data.focus.id,itemId,done):null}/>}
    {dest==='account'&&editing&&!privacy&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
