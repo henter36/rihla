@@ -1,15 +1,29 @@
-// Shared reader of the two stored record versions. The legacy engines must
+// Shared reader of the supported stored record versions. The legacy engines must
 // not interpret a reference plan as an empty legacy itinerary. No rewriting.
 import {readTripRecord} from './trip-model.mjs';
 import {readReferenceTripRecord} from './reference-trip-record.mjs';
+import {isNativeUnifiedTrip,readUnifiedTripRecord} from './unified-trip-record.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 export function isNativeReferenceTrip(record){
  return record?.kind==='private_reference_trip';
 }
+export function isNonLegacyTrip(record){
+ return isNativeReferenceTrip(record)||isNativeUnifiedTrip(record);
+}
+export function requireLegacyTripRecord(record){
+ if(isNativeReferenceTrip(record)){throw fail('REFERENCE_TRIP_REQUIRES_NATIVE_READER')}
+ if(isNativeUnifiedTrip(record)){throw fail('UNIFIED_TRIP_REQUIRES_NATIVE_READER')}
+ return record;
+}
+function decodeRecord(raw){
+ if(isNativeReferenceTrip(raw)){return readReferenceTripRecord(raw)}
+ if(isNativeUnifiedTrip(raw)){return readUnifiedTripRecord(raw)}
+ return readTripRecord(raw);
+}
 function decode(row){
  if(!row){return null}
  const raw=JSON.parse(row.body);
- const record=isNativeReferenceTrip(raw)?readReferenceTripRecord(raw):readTripRecord(raw);
+ const record=decodeRecord(raw);
  if(record.trip.id!==row.id||record.trip.revision!==row.revision){throw fail('TRIP_RECORD_MISMATCH')}
  return record;
 }
@@ -22,9 +36,7 @@ export function ownedTripRecordReader(db,ownerId){
   read,
   list:()=>list.all(ownerId).map(row=>decode(row)),
   legacy:id=>{
-   const record=read(id);
-   if(isNativeReferenceTrip(record)){throw fail('REFERENCE_TRIP_REQUIRES_NATIVE_READER')}
-   return record;
+   return requireLegacyTripRecord(read(id));
   }
  });
 }
