@@ -206,5 +206,28 @@
         }
       }
     ]
+  },
+  "clarification": {
+    "requestId": "00000000-0000-4000-8000-000000000001",
+    "status": "clarification",
+    "tripId": null,
+    "outcome": {
+      "kind": "clarification",
+      "requestId": "00000000-0000-4000-8000-000000000001",
+      "draftId": "00000000-0000-4000-8000-000000000002",
+      "tripId": null,
+      "revision": 1,
+      "readiness": "not_ready",
+      "sources": [],
+      "uncertainties": [],
+      "bookingExecuted": false,
+      "questions": [
+        {
+          "field": "destination",
+          "question": "ما الوجهة المقصودة في هذا الاختبار؟",
+          "reason": "مثال اصطناعي لحالة تعذر فهم الوجهة"
+        }
+      ]
+    }
   }
 }
