@@ -8,6 +8,7 @@ import {GENERATION_LIMITS} from './itinerary-planner.mjs';
 import {flexiblePlanTaskDefinition} from './flexible-plan-task-definition.mjs';
 import {approvedFlexibleFixtureContext,runFlexiblePlanJourneyFixture} from './flexible-plan-journey-fixture.mjs';
 import {inspectUnifiedRequest} from './unified-trip-diagnostics.mjs';
+import {flexibleFixtureAccess} from './unified-flexible-fixture-store.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
@@ -88,7 +89,19 @@ export function flexibleFixtureAttemptAccess(db,{ownerId,clock=Date.now,fetcher,
   }
   return publish(snapshot,normalized,outcome,claim.job.createdAt+GENERATION_LIMITS.ttlMinutes*60000);
  }
- return Object.freeze({start,recover:request=>{
+ // Resolve the original approved request on the trusted owner side. This
+ // guard runs inside the save transaction, not in an earlier network call.
+ function assertFirstSaveContext(save){
+  const trusted=readAuthorizedContext(save.requestId);
+  if(trusted?.request?.requestId!==save.requestId){throw fail('FLEXIBLE_FIXTURE_AUTHORIZATION_REQUIRED')}
+  const {snapshot,normalized}=context(trusted.request);
+  const result=recover(snapshot,normalized);
+  if(result?.status==='saved'){return}
+  if(result?.status!=='draft_ready'||result.outcome.draftId!==save.draftId||
+   result.outcome.revision!==save.resultRevision){throw fail('UNIFIED_FIXTURE_SAVE_STALE')}
+ }
+ const store=flexibleFixtureAccess(db,{ownerId,clock,assertFirstSaveContext});
+ return Object.freeze({start,saveFirst:store.saveFirst,recover:request=>{
   const {snapshot,normalized}=context(request);
   return recover(snapshot,normalized);
  }});
