@@ -50,7 +50,8 @@ export function createUnifiedDeviceSession({scope,clock=Date.now,scenario}){
    if(req.method==='GET'&&['/trips','/me/trips'].includes(req.url)){
     const live=scope.authorized()===true;
     res.writeHead(live?200:401,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
-    res.end(JSON.stringify(live?(req.url==='/trips'?[]:{trips:[]}):{error:'SESSION_NOT_LIVE'}));
+    const empty=req.url==='/trips'?[]:{trips:[]};
+   res.end(JSON.stringify(live?empty:{error:'SESSION_NOT_LIVE'}));
     return;
    }
    return handler(req,res);
