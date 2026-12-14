@@ -239,6 +239,7 @@ try{
   if(!home)await press('tab','رحلاتي',false);
  }
  // The draft as the screen shows it: per day, time · title · place? · length · source, in order.
+ const shownParts=item=>[item.time,item.title+(item.fixed?' · ثابت':''),item.place,item.length,item.source].filter(Boolean);
  async function assertDraftShown(draft,label){
   const view=nt.draftView(draft,Date.now()),shown=await lines();
   for(const [i,day] of view.days.entries()){
@@ -247,12 +248,10 @@ try{
    const block=shown.slice(from+1,next);
    assert.equal(block.filter(l=>/^\d\d:\d\d$/.test(l)).length,day.items.length,label+': no extra or missing visits on '+day.title);
    let at=0;
-   for(const item of day.items){
-    for(const want of [item.time,item.title+(item.fixed?' · ثابت':''),...(item.place?[item.place]:[]),...(item.length?[item.length]:[]),item.source]){
-     const k=block.indexOf(want,at);
-     assert.ok(k>=at,`${label}: «${want}» shown in its place on ${day.title}`);
-     at=k+1;
-    }
+   for(const want of day.items.flatMap(shownParts)){
+    const k=block.indexOf(want,at);
+    assert.ok(k>=at,`${label}: «${want}» shown in its place on ${day.title}`);
+    at=k+1;
    }
   }
   return view;
