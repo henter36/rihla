@@ -60,3 +60,17 @@ test('fixture response states permit only their corresponding first-create outco
   assert.throws(()=>assertSchema('UnifiedTripFixtureAttemptProposed',invalid));
  }
 });
+
+test('all fixture operations have closed, stable errors without echoed request data',()=>{
+ const blocks=contract.split(/\n(?= {2}"\/)/).filter(block=>block.startsWith('  "/unified-trip-fixture/'));
+ const expected={'400':'INVALID_REQUEST','401':'SESSION_NOT_LIVE','403':'CONTEXT_NOT_AUTHORIZED',
+  '404':'NOT_FOUND','409':'REQUEST_CONFLICT','503':'FIXTURE_UNAVAILABLE'};
+ for(const block of blocks){
+  const responses=block.split('      responses:\n')[1];
+  const errors=[...responses.matchAll(/^ {8}"([45]\d\d)":\n {10}description: "[^"\n]+"\n {10}content:\n {12}"application\/json":\n {14}schema:\n {16}(\{.*\})$/gm)];
+  assert.deepEqual(errors.map(match=>match[1]),Object.keys(expected));
+  for(const [,status,raw] of errors){
+   assert.deepEqual(JSON.parse(raw),{type:'object',additionalProperties:false,required:['error'],properties:{error:{const:expected[status]}}});
+  }
+ }
+});
