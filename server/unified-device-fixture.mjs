@@ -17,7 +17,7 @@ function approvedScenario(value){
   (request.timing.startDate!==null&&request.timing.endDate!==null)||
   !request.authorizationRef||request.context.protectedBookingRefs.length||
   request.context.fixedAppointmentRefs.length||request.context.selectedPlaceRefs.length||
-  model?.schemaVersion!==1){throw fail()}
+  ![1,2].includes(model?.schemaVersion)){throw fail()}
  return {request,model};
 }
 function database(){
@@ -43,7 +43,7 @@ export function createUnifiedDeviceSession({scope,clock=Date.now,scenario}){
   {type:'message',content:[{type:'output_text',text:JSON.stringify(model)}]}]})});
  try{
   const handler=createUnifiedFixtureHttp({db,ownerId,scope,clock,fetcher,readAuthorizedContext,
-   readObservations:()=>[],referenceFixtures:true});
+   readObservations:()=>[],taskVersion:model.schemaVersion,referenceFixtures:true});
   // Existing connection probe and required dated-trip list. This separate
   // fixture has no dated/native trips; unified trips use their own route.
   const handle=(req,res)=>{

@@ -125,3 +125,47 @@ test('device fixture requires independent operator scenario and the authenticate
  assert.equal((await call(prefix+'/trips')).body.trips.length,1);
  assert.deepEqual(await call('/payments',{}),{status:404,body:{error:'NOT_FOUND'}});
 });
+
+test('v28 device host preserves suggested dates, daily plan and group estimate through all five HTTP operations',async t=>{
+ const {createFixtureServer}=await import('../server/device-fixture.mjs');
+ const v28=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-v28-suggested-trip.json',import.meta.url),'utf8'));
+ const plan=structuredClone(v28.draftReady.outcome.plan);
+ delete plan.suggestedDates.source;
+ const days=JSON.parse(JSON.stringify(plan.suggestedProgram.referencePlan.days,(key,value)=>{
+  if(['readiness','cost','costEvidence','alternatives'].includes(key)){return undefined}
+  if(value&&typeof value==='object'&&Object.hasOwn(value,'verification')){return {basis:value.basis,citations:[]}}
+  return value;
+ }));
+ plan.suggestedProgram={days};
+ const f=createFixtureServer({generationStrategy:'unified_fixture',unifiedScenario:{request:v28.request,
+  model:{schemaVersion:2,result:'flexible',plan,uncertainties:[],question:null}}});
+ await new Promise(resolve=>f.server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>f.server.close(resolve)));
+ const base='http://127.0.0.1:'+f.server.address().port+prefix;
+ const call=async(path,body)=>{
+  const res=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+f.token,
+   'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  assert.equal(res.status,200);
+  assert.equal(res.headers.get('cache-control'),'no-store');
+  return res.json();
+ };
+ const draft=await call('/requests',v28.request);
+ assertSchema('UnifiedTripFixtureAttemptProposed',draft);
+ const result=draft.outcome.plan;
+ assert.deepEqual(result.suggestedDates,v28.draftReady.outcome.plan.suggestedDates);
+ assert.equal(result.suggestedProgram.days.length,4);
+ assert.equal(result.estimatedCost.unit,'party');
+ assert.deepEqual(await call('/recover',v28.request),draft);
+ const save={...v28.save,draftId:draft.outcome.draftId,resultRevision:draft.outcome.revision};
+ const saved=await call('/save',save);
+ assertSchema('UnifiedTripSavedProposed',saved);
+ assert.deepEqual(saved.timing,v28.request.timing);
+ assert.deepEqual(saved.plan,result);
+ assert.deepEqual(await call('/trips/'+draft.tripId),saved);
+ const list=await call('/trips');
+ assertSchema('UnifiedTripFixtureListProposed',list);
+ assert.deepEqual(list.trips[0].suggestedDates,result.suggestedDates);
+ assert.deepEqual(list.trips[0].timing,v28.request.timing);
+ assert.deepEqual(await call('/save',save),saved);
+ assert.deepEqual(await call('/recover',v28.request),{requestId:v28.request.requestId,status:'saved',tripId:saved.id,outcome:null});
+});

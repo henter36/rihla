@@ -1,4 +1,4 @@
-// #615 proposed transport proof. No production/device-server registration.
+// #615 proposed transport proof. Only the explicit synthetic device host; no production registration.
 // Trusted synthetic session, context and fake transport are injected by the host.
 import {flexibleFixtureAttemptAccess} from './flexible-plan-attempt-fixture.mjs';
 import {matchesUnifiedFixtureShape,readUnifiedSavedFixture} from './unified-saved-fixture-reader.mjs';
@@ -54,11 +54,11 @@ function memoryOnly(db){
  const list=db.prepare('PRAGMA database_list').all();
  if(list.length!==1||list[0].name!=='main'||list[0].file!==''){throw fail('FIXTURE_UNAVAILABLE')}
 }
-export function createUnifiedFixtureHttp({db,ownerId,scope,clock,fetcher,readAuthorizedContext,readObservations,referenceFixtures=false}={}){
+export function createUnifiedFixtureHttp({db,ownerId,scope,clock,fetcher,readAuthorizedContext,readObservations,taskVersion=1,referenceFixtures=false}={}){
  if(referenceFixtures!==true||typeof scope?.authorized!=='function'||typeof scope.assertLive!=='function'||
   typeof readAuthorizedContext!=='function'){throw fail('FIXTURE_ACCESS_REQUIRED')}
  memoryOnly(db);
- const access=flexibleFixtureAttemptAccess(db,{ownerId,clock,fetcher,readObservations,readAuthorizedContext:id=>{
+ const access=flexibleFixtureAttemptAccess(db,{ownerId,clock,fetcher,readObservations,taskVersion,readAuthorizedContext:id=>{
   scope.assertLive();
   return readAuthorizedContext(id);
  }});
