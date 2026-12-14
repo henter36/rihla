@@ -45,3 +45,30 @@ test('unapprovable, inconsistent dates or missing booking references cannot yiel
   assert.deepEqual(input,before);
  }
 });
+
+function withKnownDate(field,value){
+ const input=fixture();
+ input.current.timing[field]=value;
+ input.baseSnapshot=structuredClone(input.current);
+ return input;
+}
+test('filling either missing travel date retains the previously chosen date',()=>{
+ for(const field of ['startDate','endDate']){
+  const input=withKnownDate(field,fixture().conversion[field]);
+  const result=prepareFlexibleConversionDecision(input);
+  assert.equal(result.trip.timing[field],input.current.timing[field]);
+  assert.deepEqual(result.trip.context,input.current.context);
+ }
+});
+test('changing a known date requires an exact disclosed change but is not permanently forbidden',()=>{
+ for(const [field,before] of [['startDate','2026-12-21'],['endDate','2026-12-26']]){
+  const input=withKnownDate(field,before),after=input.preview.timing[field];
+  assert.throws(()=>prepareFlexibleConversionDecision(input),{code:'UNIFIED_CONVERSION_REVIEW_REQUIRED'});
+  input.preview.changes.push({field:'timing.'+field,before,after:'2026-12-27',reason:'تعديل صريح في الاختبار'});
+  assert.throws(()=>prepareFlexibleConversionDecision(input),{code:'UNIFIED_CONVERSION_REVIEW_REQUIRED'});
+  input.preview.changes.at(-1).after=after;
+  assert.equal(prepareFlexibleConversionDecision(input).trip.timing[field],after);
+  input.decision=input.reject;
+  assert.deepEqual(prepareFlexibleConversionDecision(input),{status:'rejected',trip:input.current});
+ }
+});
