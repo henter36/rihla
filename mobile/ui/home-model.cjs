@@ -30,7 +30,12 @@ function tripCard(focus,today){
  return {...base,tag:Number.isInteger(n)&&n>=0?until(n):'رحلة قادمة',cta:'عرض البرنامج',action:'program'};
 }
 
-function homeView({focus,today}){
- return {hero:HERO,trip:tripCard(focus,today),doors:DOORS.filter(d=>d.ready),soon:DOORS.filter(d=>!d.ready)};
+// flexible: saved flexible plans (unified-fixture-client savedList); shown only when no dated trip leads.
+function flexibleCard(flexible){
+ const t=flexible?.[0];
+ return t?{tripId:t.id,title:t.title,text:'التواريخ لم تُحدد بعد',tag:'خطة مرنة',cta:'افتح الخطة',action:'flexible'}:null;
+}
+function homeView({focus,today,flexible=[]}){
+ return {hero:HERO,trip:tripCard(focus,today)??flexibleCard(flexible),doors:DOORS.filter(d=>d.ready),soon:DOORS.filter(d=>!d.ready)};
 }
 module.exports={homeView,tripCard,DOORS,HERO};

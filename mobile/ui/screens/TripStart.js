@@ -10,7 +10,7 @@ import {DatePicker} from '../Pickers';
 import {Radio} from '../PlaceSearch';
 import {Stepper} from './PreferenceEditor';
 const tr=require('../trip-request-model.cjs');
-const uc=require('../unified-trip-client.cjs');
+const fx=require('../unified-fixture-client.cjs');
 const nt=require('../new-trip-model.cjs');
 const pm=require('../picker-model.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
@@ -114,7 +114,7 @@ function Request({req,account,setReq,onSubmit,onBack}){
 
 // The flexible plan (#600): cities and nights, experiences, period and a cost with its basis.
 // Unknown stays unknown; no dates, availability or booking.
-function FlexiblePlan({view}){
+export function FlexiblePlan({view}){
  return <View style={s.gap16}>
   <Txt style={s.muted}>{view.length}{view.nights?` · ${view.nights}`:''}</Txt>
   <Txt weight="semibold">{view.route.join(' ← ')}</Txt>
@@ -132,29 +132,53 @@ function FlexiblePlan({view}){
  </View>;
 }
 
-function Flexible({req,account,planFlexible,onDates,onBack}){
- const u=tr.understanding(req,account);
- const [state,setState]=useState(planFlexible?{busy:true}:null);
- React.useEffect(()=>{
-  if(!planFlexible)return undefined;
+// The flexible plan through the test transport (#615): one request id for this request, kept for
+// recovery; an unknown result is read back with the same request, never searched again.
+function useFlexible(fixture,req,account){
+ // Fixed when the stage opens: the request does not change here, and a re-render must not resend it.
+ const [{requestId,body}]=useState(()=>{const id=fx.newRequestId();return {requestId:id,body:fx.requestBody(req,account,id)}});
+ const [state,setState]=useState(fixture?{busy:true}:null);
+ const send=React.useCallback(step=>{
+  if(!body.ok){setState({kind:'error',text:body.errors[0].text});return ()=>{}}
   let live=true;
-  planFlexible(req).then(outcome=>{if(live)setState({view:uc.flexiblePlanView(outcome)})},e=>{if(live)setState({error:e?.message||'تعذّر إعداد الخطة المرنة الآن؛ لم يُحفظ شيء.'})});
+  setState({busy:true});
+  fixture[step](body.body).then(env=>{if(live)setState(fx.attemptView(env,requestId))},e=>{if(live)setState(fx.errorView(e,step))});
   return ()=>{live=false};
- },[planFlexible,req]);
+ },[fixture,body,requestId]);
+ React.useEffect(()=>fixture?send('start'):undefined,[fixture,send]);
+ return [state,send];
+}
+
+function Flexible({req,account,fixture,onSaved,onDates,onBack}){
+ const u=tr.understanding(req,account);
+ const [state,send]=useFlexible(fixture,req,account);
+ const [saving,setSaving]=useState(null);
+ const save=()=>{
+  setSaving({busy:true});
+  fixture.save(state.save).then(t=>onSaved({id:t.id,title:u.destination.text}),e=>setSaving(fx.errorView(e,'save')));
+ };
  return <View style={s.gap16}>
   <Pressable accessibilityRole="button" onPress={onBack} style={s.back}><Txt style={{color:c.primary}}>→ الطلب</Txt></Pressable>
   <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>{u.destination.text}</Txt>
   <Txt style={s.muted}>{`${u.when.text} · ${u.party.text}`}</Txt>
-  {!planFlexible&&<Card style={s.gap}>
+  {!fixture&&<Card style={s.gap}>
    <Txt weight="semibold">الخطة المرنة</Txt>
    <Txt style={s.muted}>اعتُمدت: المدن والليالي والترتيب، وأنسب فترة، وأبرز التجارب، ونطاق تكلفة تقديري، دون أسعار مؤكدة أو توفر.</Txt>
-   <Banner tone="info" text="إعدادها يصل مع تحديث الخادم الجاري (#485)؛ لم يُرسل شيء. يمكنك الآن تحديد التاريخين للبدء ببرنامج مؤرخ."/>
+   <Banner tone="info" text="إعدادها يحتاج اتصالًا بالخادم؛ لم يُرسل شيء. يمكنك الآن تحديد التاريخين للبدء ببرنامج مؤرخ."/>
   </Card>}
   {state?.busy&&<ActivityIndicator color={c.primary} accessibilityLabel="نعدّ الخطة المرنة"/>}
-  {state?.error&&<Banner tone="danger" text={state.error}/>}
-  {state?.view&&<FlexiblePlan view={state.view}/>}
-  {state&&!state.busy&&!state.view&&!state.error&&<Banner tone="danger" text="لم تصل خطة مرنة صالحة؛ لم يُحفظ شيء."/>}
-  <Button title="حدّد التاريخين" onPress={onDates}/>
+  {state?.kind==='plan'&&<FlexiblePlan view={state.view}/>}
+  {state?.kind==='plan'&&<Button title={saving?.busy?'نحفظ…':'احفظ في رحلاتي'} disabled={!!saving?.busy} onPress={save}/>}
+  {saving?.text&&<Banner tone="danger" text={saving.text}/>}
+  {state?.kind==='clarification'&&<Card style={s.gap}>
+   <Txt weight="semibold">نحتاج توضيحًا قبل الإعداد</Txt>
+   {state.questions.map(q=><Txt key={q.field}>• {q.text}<Txt style={s.caption}>{` — ${q.reason}`}</Txt></Txt>)}
+   <Button variant="outline" title="عدّل الطلب" onPress={onBack}/>
+  </Card>}
+  {state?.kind==='saved'&&<Banner tone="info" text="حُفظت هذه الخطة من قبل؛ تجدها في «رحلاتي»."/>}
+  {state?.text&&state.kind!=='plan'&&<Banner tone={state.kind==='unknown'||state.kind==='missing'?'info':'danger'} text={state.text}/>}
+  {(state?.kind==='unknown'||state?.recoverable)&&<Button variant="outline" title="استرجع الخطة" onPress={()=>send('recover')}/>}
+  <Button variant={state?.kind==='plan'?'outline':'primary'} title="حدّد التاريخين" onPress={onDates}/>
  </View>;
 }
 
@@ -176,9 +200,9 @@ function Hub({onRequest,arrivals,onStartFrom,onForward,onCancel}){
  </View>;
 }
 
-// planFlexible(req) → UnifiedTripOutcome: passed by the shell once the flexible-plan operation exists (#600).
+// fixture: unified-fixture-client fixtureApi (#615), null offline; onSaved({id,title}) after the first save.
 // initialStage/initialDestination: «البداية» (v28) opens «لديّ وجهة» on the request, with what was typed there.
-export default function TripStart({account=null,arrivals=[],onStartFrom,onForward,onDated,onCancel,planFlexible=null,now=Date.now(),initialStage='hub',initialDestination=''}){
+export default function TripStart({account=null,arrivals=[],onStartFrom,onForward,onDated,onCancel,fixture=null,onSaved=()=>{},now=Date.now(),initialStage='hub',initialDestination=''}){
  const [req,setReq]=useState(()=>{const r=tr.newRequest({id:`start-${now}`,now});return initialDestination?tr.setField(r,'destination',initialDestination,'typed'):r});
  const [stage,setStage]=useState(initialStage==='request'?'request':'hub');
  const [error,setError]=useState(null);
@@ -197,7 +221,7 @@ export default function TripStart({account=null,arrivals=[],onStartFrom,onForwar
    <Request req={req} account={account} setReq={setReq} onSubmit={submit} onBack={()=>setStage('hub')}/>
    {error&&<Banner tone="danger" text={error}/>}
   </>}
-  {stage==='flexible'&&<Flexible req={req} account={account} planFlexible={planFlexible} onDates={toDates} onBack={()=>setStage('request')}/>}
+  {stage==='flexible'&&<Flexible req={req} account={account} fixture={fixture} onSaved={onSaved} onDates={toDates} onBack={()=>setStage('request')}/>}
  </ScrollView>;
 }
 
