@@ -37,9 +37,12 @@ function decisionFingerprint(conversionId,decision){
 function matches(record,save){
  return record!=null&&record.trip.requestId===save.requestId&&record.trip.draftId===save.draftId&&record.resultRevision===save.resultRevision;
 }
-export function flexibleFixtureAccess(db,{ownerId,clock=Date.now}={}){
+export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSaveContext}={}){
  assertMemory(db);
  if(!validOwner(ownerId)){throw fail('UNIFIED_FIXTURE_OWNER_REQUIRED')}
+ if(assertFirstSaveContext!==undefined&&typeof assertFirstSaveContext!=='function'){
+  throw fail('UNIFIED_FIXTURE_CONTEXT_GUARD_INVALID');
+ }
  const attempt=db.prepare("SELECT status,input_fingerprint,result_trip_id,result_revision,result_expires_at FROM owned_attempts WHERE owner_id=? AND id=? AND input_fingerprint IS NOT NULL");
  const draft=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
  const saved=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?');
@@ -73,6 +76,10 @@ export function flexibleFixtureAccess(db,{ownerId,clock=Date.now}={}){
   try{
    const now=clock(),row=attempt.get(ownerId,save.requestId);
    if(!Number.isSafeInteger(now)||now<0||!row){throw fail('UNIFIED_FIXTURE_SAVE_STALE')}
+   // The connected fixture supplies a trusted synchronous context check
+   // under this same write transaction, including on an idempotent replay.
+   // Offline pre-seeded transaction tests need no authorization service.
+   if(assertFirstSaveContext){assertFirstSaveContext(save)}
    const trip=row.status==='saved'?replay(row,save):first(row,save,now);
    db.exec('COMMIT');return trip;
   }catch(error){db.exec('ROLLBACK');throw error}
