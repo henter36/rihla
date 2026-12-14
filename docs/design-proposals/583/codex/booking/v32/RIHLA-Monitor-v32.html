@@ -475,7 +475,7 @@ button .lucide-arrow-left,button .lucide-chevron-left{display:none}
 @media(max-width:580px){.timeline:has(.list29){padding-right:9px;margin:0}.timeline:has(.list29)>.linecard:before{display:none}.body29,.summary29{padding:12px}.leg29{font-size:14px;gap:4px}.leg29 button{padding-inline:2px}.body29 .wrap button{padding:7px;font-size:14px}.list29 .body29 .toolbar{flex-wrap:wrap}.body29 strong{font-size:17px}.timeline .list29 .linecard .spread{flex-wrap:wrap}.body29 .row{flex-wrap:wrap}}
 
 .chart30{display:grid;gap:12px;min-width:0}.geo30{position:relative;direction:ltr;aspect-ratio:360/260;max-width:460px;width:100%;margin:auto;border-radius:20px;overflow:hidden;background:repeating-linear-gradient(25deg,transparent 0 23px,#ffffffa1 23px 26px),repeating-linear-gradient(115deg,#deecdf 0 33px,#faf8ed 33px 37px)}.geo30 svg{position:absolute;inset:0}.geo30 .pin30{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;color:white;background:#035953;border:3px solid white;box-shadow:0 2px 7px #103e3e40;border-radius:50%;width:38px;height:38px;padding:0;font-weight:bold}.geo30 .base30{background:#954111;border-radius:10px;font-size:11px}.link30,.change30{border:0;background:#ebf5f1;color:#124a47;border-radius:14px;padding:12px;text-align:right}.link30 small{display:block;margin-top:5px}.stop29:focus,.geo30 button:focus-visible{outline:3px solid #d28832;outline-offset:2px}
-.coach31,.proposal31{display:grid;gap:10px}.coach31 select{width:100%;margin-top:6px;padding:12px;font:inherit;color:#103c37;border:1px solid #97b4ac;border-radius:14px;background:white}.proposal31{background:#e3f2eb;border-inline-start:4px solid #08746b;border-radius:16px;padding:15px;color:#11443e}.sample28{flex-wrap:wrap}.signal32{display:grid;gap:10px;background:linear-gradient(125deg,#f2f8f4,#fbf6e9);border:1px solid #c9dfd7;border-inline-start:4px solid #117064;padding:16px;border-radius:17px;color:#103f39}.signal32 small{color:#43605c}.signal32 .proposal31{background:white}</style></head><body>
+.coach31,.proposal31{display:grid;gap:10px}.coach31 select{width:100%;margin-top:6px;padding:12px;font:inherit;color:#103c37;border:1px solid #97b4ac;border-radius:14px;background:white}.proposal31{background:#e3f2eb;border-inline-start:4px solid #08746b;border-radius:16px;padding:15px;color:#11443e}.sample28{flex-wrap:wrap}.signal32{display:grid;gap:10px;background:linear-gradient(125deg,#f2f8f4,#fbf6e9);border:1px solid #c9dfd7;border-inline-start:4px solid #117064;padding:16px;border-radius:17px;color:#103f39}.signal32 small{color:#43605c}.signal32 .proposal31{background:white}footer details a,.stop29 details a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;max-width:100%;overflow-wrap:anywhere}</style></head><body>
 <div id="app"><main class="panel col"><h1>رِحلة · بداية من اختيارك</h1><p>طلعة اليوم، طلعة برية، مطعم قريب، أو برنامج سفر. تحتاج المعاينة التفاعلية إلى تشغيل JavaScript في المتصفح.</p><a href="../v25/RIHLA-Journey-v25.html">العودة إلى الإصدار 25</a></main></div><div id="overlay"></div><div id="msg" role="status"></div>
 <script>
 'use strict'
@@ -1000,6 +1000,8 @@ function altResult(p,os,i,source=trip.bag){
  }
  return {bag,changes,c:costs(p,os,bag)}
 }
+const spokenSar=v=>v==null?"لم يُسعّر":num(v)+" ريال سعودي"
+const spokenDiff=x=>x===0?"نفس التكلفة":(x<0?"أقل بـ ":"أعلى بـ ")+spokenSar(Math.abs(x))
 function diffLabel(x){return x===0?'نفس التكلفة':x<0?'أقل بـ '+sar(-x):'أعلى بـ '+sar(x)}
 const countWords=n=>n===1?'خدمة واحدة':n===2?'خدمتان':n<=10?n+' خدمات':n+' خدمة'
 const shortMoney=x=>x==null?'غير متاح':`<bdi>${num(x)}</bdi>`
@@ -1055,7 +1057,7 @@ function dateChoices(){
  sheet('قارن التواريخ',`<p>نفس المسار والخدمات وعدد الليالي والمسافرين، خلال ثلاثة أيام قبل أو بعد البداية.</p>
  ${sub('يشمل كل خيار تقدير التنقلات. مبالغ تجريبية تتغيّر مع التاريخ.')}
  ${c.partial?pill('المقارنة جزئية','amber'):''}
- ${rows.map(x=>btn(`<span><b>${range(x.p)}</b><small>${x.shift?diffLabel(x.c.full-c.full):'التواريخ الحالية'}</small></span><span>${sar(x.c.full)}${x.c.full===low?'<small>الأقل في المقارنة</small>':''}</span>`,`dateDetail(${x.shift})`,'dateQuote '+(x.shift===0?'chosen':''))).join('')}`)
+ ${rows.map(x=>btn(`<span><b>${range(x.p)}</b><small>${x.shift?diffLabel(x.c.full-c.full):'التواريخ الحالية'}</small></span><span>${sar(x.c.full)}${x.c.full===low?'<small>الأقل في المقارنة</small>':''}</span>`,`dateDetail(${x.shift})`,'dateQuote '+(x.shift===0?'chosen':''),`aria-label="${range(x.p)}، ${x.shift?spokenDiff(x.c.full-c.full):'التواريخ الحالية'}، ${spokenSar(x.c.full)}${x.c.full===low?'، الأقل في المقارنة':''}"`)).join('')}`)
 }
 function dateDetail(shift){
  const {p,os}=current(),x=dates25(p).find(x=>x.shift===shift)
@@ -1067,7 +1069,7 @@ function dateDetail(shift){
  ${c.pts>x.c.pts?sub('ستتحرر '+num(c.pts-x.c.pts)+' نقطة لتغيّر حد الاستبدال.'):''}
  ${sub('تبقى المدن والليالي والأنشطة كما هي. يتوقف تنبيه السعر المرتبط بالتواريخ السابقة.')}
  ${shift||p.flex?btn('اعتمد هذه التواريخ',`moveDates(${shift})`,'pri full'):''}
- ${btn('العودة للمقارنة','dateChoices()','outline')}`)
+ ${btn('العودة للمقارنة','dateChoices()','outline','aria-label="تواريخ قريبة، قارن تكلفة الرحلة"')}`)
 }
 function moveDates(shift){
  const {p}=current(),x=dates25(p).find(x=>x.shift===shift)
@@ -1087,12 +1089,12 @@ function planIntro(p,os){
  <div class="spread"><div class="wrap">${pill(labelDate(p))}${pill('تجريبي · بلا دفع','amber')}</div>${btn('تعديل الرحلة','edit()','glass')}</div>
  <div class="heroBottom"><div><h1>${where(p)}</h1><p>${range(p)} · ${nights(p.days)} · ${people(p.f)}</p></div>
  ${btn(`<span>${c.partial?'تقدير جزئي':'تقدير البرنامج'}${ico('chevron-left')}</span><b>${sar(c.full)}</b>`,'openBill()','heroBill')}</div></div>`
- return heading+`<div class="topActions">${btn(ico('list')+' مركز الحجوزات','hub()','pri') }${btn(ico('calendar-days')+' تواريخ قريبة','dateChoices()','outline')}
+ return heading+`<div class="topActions">${btn(ico('list')+' مركز الحجوزات','hub()','pri') }${btn(ico('calendar-days')+' تواريخ قريبة','dateChoices()','outline','aria-label="تواريخ قريبة، قارن تكلفة الرحلة"')}
  ${btn(ico('refresh-cw')+(alert?.offer?' سعر أقل':alert?' متابعة السعر':' راقب السعر'),'watchPanel()',alert?.offer?'amber':'outline')}</div>
  ${!priced?'<div class="notice">لا توجد خدمات مسعّرة في المجموع. يمكنك استعراض الأيام وتعديل الوجهات.</div>':pendingPrice()?`<div class="notice spread">أوقفنا مقارنة البرنامج حتى تراجع السعر المتغيّر.${btn('مراجعة','hub()','outline')}</div>`:tiers.every(x=>!x.changes.length)?'<div class="soft">الخيارات نفسها في المستويات الثلاثة، مع الحفاظ على الخدمات المرتبطة بالبرنامج.</div>':`<details class="prices28"><summary>قارن البرامج والأسعار · ${tiers[0].c.full<c.full?"خيار أوفر بـ "+sar(c.full-tiers[0].c.full):"٣ مستويات"}</summary><section class="tiers">
  <div class="spread"><b>${c.partial?'قارن الخدمات المسعّرة':'قارن تكلفة البرنامج'}</b><small>بالريال للمجموعة</small></div>
  <div class="tierGrid">${tiers.map((x,i)=>btn(`<span>${x.title}</span><strong>${shortMoney(x.c.full)}</strong><small>${i===best?'اختيارك الآن':!x.changes.length?'نفس الخيارات':x.c.full===c.full?'نفس التكلفة':(x.c.full<c.full?'أقل ':'أعلى ')+num(Math.abs(x.c.full-c.full))}</small>`,`previewTier(${i})`,'tier '+(i===best?'chosen':''))).join('')}</div>
- ${recommendation?.c.full<c.full?btn(ico('calendar-days')+`وفّر ${sar(c.full-recommendation.c.full)} بتغيير التواريخ إلى ${pretty(recommendation.p.start)}`,`dateDetail(${recommendation.shift})`,'tip'):''}
+ ${recommendation?.c.full<c.full?btn(ico('calendar-days')+`وفّر ${sar(c.full-recommendation.c.full)} بتغيير التواريخ إلى ${pretty(recommendation.p.start)}`,`dateDetail(${recommendation.shift})`,'tip',`aria-label="وفّر ${spokenSar(c.full-recommendation.c.full)} بتغيير التواريخ إلى ${pretty(recommendation.p.start)}، راجع التفاصيل"`):''}
  </section></details>`}
  <p class="sub caption">المواعيد والأسعار تقديرية وتشمل التنقّل. لا حجز فعلي.</p>`
 }
