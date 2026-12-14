@@ -33,7 +33,7 @@ function tripCard(focus,today){
 // flexible: saved flexible plans (unified-fixture-client savedList); shown only when no dated trip leads.
 function flexibleCard(flexible){
  const t=flexible?.[0];
- return t?{tripId:t.id,title:t.title,text:'التواريخ لم تُحدد بعد',tag:'خطة مرنة',cta:'افتح الخطة',action:'flexible'}:null;
+ return t?{tripId:t.id,title:t.title,text:t.suggested??'التواريخ لم تُحدد بعد',tag:t.suggested?'تواريخ مقترحة':'خطة مرنة',cta:'افتح الخطة',action:'flexible'}:null;
 }
 function homeView({focus,today,flexible=[]}){
  return {hero:HERO,trip:tripCard(focus,today)??flexibleCard(flexible),doors:DOORS.filter(d=>d.ready),soon:DOORS.filter(d=>!d.ready)};

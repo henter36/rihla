@@ -220,6 +220,24 @@ async function flexibleStep() {
   assert.deepEqual(saved[0], {...T.save, requestId: calls[0][1].requestId}, 'the contract save body for the plan shown');
   assert.equal(saved[1].id, T.saved.id, 'the shell is told which trip was saved');
 }
+// v28 (#618): a destination without dates comes back with dates the model suggests, labelled as
+// suggested with the reason, the program on them as day cards, and the group cost; nothing bare.
+async function suggestedStep() {
+  const TripStart = require(path.join(APP, 'mobile/ui/screens/TripStart.js')).default;
+  const V = JSON.parse(fs.readFileSync(path.join(APP, 'contracts/examples/proposed/unified-v28-suggested-trip.json'), 'utf8'));
+  const fixture = {
+    start: async body => ({...V.draftReady, requestId: body.requestId, outcome: {...V.draftReady.outcome, requestId: body.requestId}}),
+    recover: async () => { throw new Error('not needed'); }, save: async () => V.saved,
+  };
+  let r;
+  await act(async () => { r = TR.create(React.createElement(TripStart, {account: {origin: 'الرياض', adults: 2, children: 1, ages: []}, onDated() {}, onCancel() {}, fixture, initialStage: 'request', initialDestination: 'مدريد وإشبيلية'})); });
+  await act(async () => press(r, 'أوافق على إرسال'));
+  await act(async () => press(r, 'أعدّ رحلتي'));
+  await settle();
+  const s = shown(r);
+  for (const t of ['تواريخ مقترحة', '22 – 25 ديسمبر', 'لا تصبح تاريخي رحلتك حتى تحددهما أنت.', 'البرنامج على التواريخ المقترحة', 'الثلاثاء 22 ديسمبر', 'للمجموعة', 'احفظ في رحلاتي']) assert.ok(s.includes(t), t);
+  assert.deepEqual(bareText(r.toJSON()), []);
+}
 const STEPS = [
   ['create: the model plan, 3 visits, no bare text', createStep],
   ['resume the same request: the same plan, no new request', resumeStep],
@@ -228,6 +246,7 @@ const STEPS = [
   ['refused input (a 09:00–18:00 window this fixture does not serve): words, not a code', refusedStep],
   ['a render error inside ScreenBoundary is a message, not a crash', boundaryStep],
   ['start from a destination only: consent, an unknown result read back, the flexible plan, saved once', flexibleStep],
+  ['v28: suggested dates with their reason, the program on them and the group cost', suggestedStep],
 ];
 
 async function main() {
