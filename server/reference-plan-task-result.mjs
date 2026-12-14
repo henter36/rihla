@@ -74,3 +74,12 @@ export function readReferencePlanFixtureResult(response){
 export function readReferencePlanReportValue(identity,plan){
  return structuredClone(checkedValue(plan,checkedDefinition(identity)));
 }
+
+// Internal reuse by versioned plan tasks. Only a locally constructed task
+// definition may be supplied. This does not establish evidence or readiness.
+export function readVersionedPlanTaskValue(response,definition){
+ if(!matchesIdentity(response?.identity,definition)){throw fail('REFERENCE_DEFINITION_MISMATCH')}
+ const value=parse(responseText(response.raw));
+ if(!matches(value,definition.format.schema)){throw fail('REFERENCE_RESPONSE_INVALID')}
+ return value;
+}
