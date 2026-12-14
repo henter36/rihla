@@ -79,7 +79,7 @@ export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSave
    // The connected fixture supplies a trusted synchronous context check
    // under this same write transaction, including on an idempotent replay.
    // Offline pre-seeded transaction tests need no authorization service.
-   if(assertFirstSaveContext){assertFirstSaveContext(save)}
+   if(assertFirstSaveContext&&assertFirstSaveContext(save)!==true){throw fail('UNIFIED_FIXTURE_CONTEXT_GUARD_INVALID')}
    const trip=row.status==='saved'?replay(row,save):first(row,save,now);
    db.exec('COMMIT');return trip;
   }catch(error){db.exec('ROLLBACK');throw error}
