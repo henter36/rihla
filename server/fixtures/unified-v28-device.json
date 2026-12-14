@@ -1,0 +1,546 @@
+{
+  "request": {
+    "requestId": "00000000-0000-4000-8000-000000000013",
+    "draftId": null,
+    "tripId": null,
+    "baseRevision": null,
+    "intent": "plan",
+    "context": {
+      "destination": {
+        "value": "مدريد وإشبيلية",
+        "source": "typed"
+      },
+      "origin": {
+        "value": "الرياض",
+        "source": "typed"
+      },
+      "returnCity": {
+        "value": "الرياض",
+        "source": "typed"
+      },
+      "party": {
+        "value": {
+          "adults": 2,
+          "children": 1,
+          "ages": [
+            null
+          ]
+        },
+        "source": "typed"
+      },
+      "timingSource": "unknown",
+      "preferences": {
+        "pace": null,
+        "noCar": null,
+        "budget": null
+      },
+      "selectedPlaceRefs": [],
+      "protectedBookingRefs": [],
+      "fixedAppointmentRefs": [],
+      "messages": []
+    },
+    "timing": {
+      "startDate": null,
+      "endDate": null,
+      "window": null,
+      "durationDays": null,
+      "season": null
+    },
+    "authorizationRef": "consent:cfca552c"
+  },
+  "model": {
+    "schemaVersion": 2,
+    "result": "flexible",
+    "plan": {
+      "suggestedDurationDays": 4,
+      "stops": [
+        {
+          "id": "madrid",
+          "city": "Madrid",
+          "suggestedNights": 2,
+          "reason": "عينة عقد #596"
+        },
+        {
+          "id": "sevilla",
+          "city": "Sevilla",
+          "suggestedNights": 1,
+          "reason": "عينة عقد #596"
+        }
+      ],
+      "experiences": [],
+      "suggestedPeriod": null,
+      "estimatedCost": {
+        "min": 3200,
+        "max": 4800,
+        "currency": "SAR",
+        "unit": "party",
+        "basis": "أرقام اصطناعية لاختبار عرض نطاق تكلفة مجموعة من بالغين وطفل؛ لا عروض أسعار فعلية"
+      },
+      "unknownCosts": [
+        "تكلفة بعض الأنشطة غير مقدرة"
+      ],
+      "constraints": [],
+      "suggestedDates": {
+        "startDate": "2026-12-22",
+        "endDate": "2026-12-25",
+        "reason": "عينة اصطناعية لمقارنة نطاق التواريخ؛ لا إتاحة مؤكدة"
+      },
+      "suggestedProgram": {
+        "days": [
+          {
+            "id": "d1",
+            "date": "2026-12-22",
+            "zone": "Europe/Madrid",
+            "city": "Madrid",
+            "start": 780,
+            "end": 990,
+            "startPlace": {
+              "name": "مطار الوصول الاصطناعي",
+              "address": null,
+              "identity": {
+                "basis": "unknown",
+                "citations": []
+              },
+              "location": {
+                "basis": "unknown",
+                "citations": []
+              }
+            },
+            "endPlace": {
+              "name": "مبيت مدريد أ — اصطناعي",
+              "address": null,
+              "identity": {
+                "basis": "unknown",
+                "citations": []
+              },
+              "location": {
+                "basis": "unknown",
+                "citations": []
+              }
+            },
+            "visits": [
+              {
+                "id": "d1-v1",
+                "title": "زيارة مدريد الأولى — اصطناعية",
+                "place": {
+                  "name": "زيارة مدريد الأولى — اصطناعية",
+                  "address": null,
+                  "identity": {
+                    "basis": "unknown",
+                    "citations": []
+                  },
+                  "location": {
+                    "basis": "unknown",
+                    "citations": []
+                  }
+                },
+                "kind": "place",
+                "protectedActivityId": null,
+                "start": 840,
+                "durationMinutes": 120,
+                "duration": {
+                  "basis": "model_estimate",
+                  "citations": []
+                },
+                "dateEvidence": {
+                  "basis": "unknown",
+                  "citations": []
+                },
+                "hours": {
+                  "basis": "unknown",
+                  "citations": []
+                },
+                "openingStart": null,
+                "openingEnd": null,
+                "summary": null,
+                "price": null,
+                "priceEvidence": {
+                  "basis": "unknown",
+                  "citations": []
+                },
+                "availability": "unknown",
+                "availabilityEvidence": {
+                  "basis": "unknown",
+                  "citations": []
+                },
+                "note": null
+              }
+            ],
+            "legs": [
+              {
+                "id": "d1-l1",
+                "fromId": "d1:start",
+                "toId": "d1-v1",
+                "mode": "transit",
+                "departAt": "2026-12-22T13:00:00+01:00",
+                "arriveAt": "2026-12-22T14:00:00+01:00",
+                "durationMinutes": 60,
+                "duration": {
+                  "basis": "model_estimate",
+                  "citations": []
+                },
+                "note": null
+              },
+              {
+                "id": "d1-l2",
+                "fromId": "d1-v1",
+                "toId": "d1:end",
+                "mode": "walk",
+                "departAt": "2026-12-22T16:00:00+01:00",
+                "arriveAt": "2026-12-22T16:30:00+01:00",
+                "durationMinutes": 30,
+                "duration": {
+                  "basis": "model_estimate",
+                  "citations": []
+                },
+                "note": null
+              }
+            ],
+            "preliminaryOptions": [],
+            "freeTimeNote": null
+          },
+          {
+            "id": "d2",
+            "date": "2026-12-23",
+            "zone": "Europe/Madrid",
+            "city": "Madrid",
+            "start": 540,
+            "end": 1020,
+            "startPlace": {
+              "name": "مبيت مدريد أ — اصطناعي",
+              "address": null,
+              "identity": {
+                "basis": "unknown",
+                "citations": []
+              },
+              "location": {
+                "basis": "unknown",
+                "citations": []
+              }
+            },
+            "endPlace": {
+              "name": "مبيت مدريد أ — اصطناعي",
+              "address": null,
+              "identity": {
+                "basis": "unknown",
+                "citations": []
+              },
+              "location": {
+                "basis": "unknown",
+                "citations": []
+              }
+            },
+            "visits": [
+              {
+                "id": "d2-v1",
+                "title": "زيارة مدريد الثانية — اصطناعية",
+                "place": {
+                  "name": "زيارة مدريد الثانية — اصطناعية",
+                  "address": null,
+                  "identity": {
+                    "basis": "unknown",
+                    "citations": []
+                  },
+                  "location": {
+                    "basis": "unknown",
+                    "citations": []
+                  }
+                },
+                "kind": "place",
+                "protectedActivityId": null,
+                "start": 600,
+                "durationMinutes": 360,
+                "duration": {
+                  "basis": "model_estimate",
+                  "citations": []
+                },
+                "dateEvidence": {
+                  "basis": "unknown",
+                  "citations": []
+                },
+                "hours": {
+                  "basis": "unknown",
+                  "citations": []
+                },
+                "openingStart": null,
+                "openingEnd": null,
+                "summary": null,
+                "price": null,
+                "priceEvidence": {
+                  "basis": "unknown",
+                  "citations": []
+                },
+                "availability": "unknown",
+                "availabilityEvidence": {
+                  "basis": "unknown",
+                  "citations": []
+                },
+                "note": null
+              }
+            ],
+            "legs": [
+              {
+                "id": "d2-l1",
+                "fromId": "d2:start",
+                "toId": "d2-v1",
+                "mode": "transit",
+                "departAt": "2026-12-23T09:00:00+01:00",
+                "arriveAt": "2026-12-23T10:00:00+01:00",
+                "durationMinutes": 60,
+                "duration": {
+                  "basis": "model_estimate",
+                  "citations": []
+                },
+                "note": null
+              },
+              {
+                "id": "d2-l2",
+                "fromId": "d2-v1",
+                "toId": "d2:end",
+                "mode": "walk",
+                "departAt": "2026-12-23T16:00:00+01:00",
+                "arriveAt": "2026-12-23T17:00:00+01:00",
+                "durationMinutes": 60,
+                "duration": {
+                  "basis": "model_estimate",
+                  "citations": []
+                },
+                "note": null
+              }
+            ],
+            "preliminaryOptions": [],
+            "freeTimeNote": null
+          },
+          {
+            "id": "d3",
+            "date": "2026-12-24",
+            "zone": "Europe/Madrid",
+            "city": "Sevilla",
+            "start": 720,
+            "end": 1020,
+            "startPlace": {
+              "name": "محطة إشبيلية الاصطناعية",
+              "address": null,
+              "identity": {
+                "basis": "unknown",
+                "citations": []
+              },
+              "location": {
+                "basis": "unknown",
+                "citations": []
+              }
+            },
+            "endPlace": {
+              "name": "مبيت إشبيلية أ — اصطناعي",
+              "address": null,
+              "identity": {
+                "basis": "unknown",
+                "citations": []
+              },
+              "location": {
+                "basis": "unknown",
+                "citations": []
+              }
+            },
+            "visits": [
+              {
+                "id": "d3-v1",
+                "title": "زيارة إشبيلية — اصطناعية",
+                "place": {
+                  "name": "زيارة إشبيلية — اصطناعية",
+                  "address": null,
+                  "identity": {
+                    "basis": "unknown",
+                    "citations": []
+                  },
+                  "location": {
+                    "basis": "unknown",
+                    "citations": []
+                  }
+                },
+                "kind": "place",
+                "protectedActivityId": null,
+                "start": 780,
+                "durationMinutes": 180,
+                "duration": {
+                  "basis": "model_estimate",
+                  "citations": []
+                },
+                "dateEvidence": {
+                  "basis": "unknown",
+                  "citations": []
+                },
+                "hours": {
+                  "basis": "unknown",
+                  "citations": []
+                },
+                "openingStart": null,
+                "openingEnd": null,
+                "summary": null,
+                "price": null,
+                "priceEvidence": {
+                  "basis": "unknown",
+                  "citations": []
+                },
+                "availability": "unknown",
+                "availabilityEvidence": {
+                  "basis": "unknown",
+                  "citations": []
+                },
+                "note": null
+              }
+            ],
+            "legs": [
+              {
+                "id": "d3-l1",
+                "fromId": "d3:start",
+                "toId": "d3-v1",
+                "mode": "transit",
+                "departAt": "2026-12-24T12:00:00+01:00",
+                "arriveAt": "2026-12-24T13:00:00+01:00",
+                "durationMinutes": 60,
+                "duration": {
+                  "basis": "model_estimate",
+                  "citations": []
+                },
+                "note": null
+              },
+              {
+                "id": "d3-l2",
+                "fromId": "d3-v1",
+                "toId": "d3:end",
+                "mode": "walk",
+                "departAt": "2026-12-24T16:00:00+01:00",
+                "arriveAt": "2026-12-24T17:00:00+01:00",
+                "durationMinutes": 60,
+                "duration": {
+                  "basis": "model_estimate",
+                  "citations": []
+                },
+                "note": null
+              }
+            ],
+            "preliminaryOptions": [],
+            "freeTimeNote": null
+          },
+          {
+            "id": "d4",
+            "date": "2026-12-25",
+            "zone": "Europe/Madrid",
+            "city": "Sevilla",
+            "start": 540,
+            "end": 720,
+            "startPlace": {
+              "name": "مبيت إشبيلية أ — اصطناعي",
+              "address": null,
+              "identity": {
+                "basis": "unknown",
+                "citations": []
+              },
+              "location": {
+                "basis": "unknown",
+                "citations": []
+              }
+            },
+            "endPlace": {
+              "name": "مطار العودة الاصطناعي",
+              "address": null,
+              "identity": {
+                "basis": "unknown",
+                "citations": []
+              },
+              "location": {
+                "basis": "unknown",
+                "citations": []
+              }
+            },
+            "visits": [
+              {
+                "id": "d4-v1",
+                "title": "زيارة قبل المغادرة — اصطناعية",
+                "place": {
+                  "name": "زيارة قبل المغادرة — اصطناعية",
+                  "address": null,
+                  "identity": {
+                    "basis": "unknown",
+                    "citations": []
+                  },
+                  "location": {
+                    "basis": "unknown",
+                    "citations": []
+                  }
+                },
+                "kind": "place",
+                "protectedActivityId": null,
+                "start": 570,
+                "durationMinutes": 60,
+                "duration": {
+                  "basis": "model_estimate",
+                  "citations": []
+                },
+                "dateEvidence": {
+                  "basis": "unknown",
+                  "citations": []
+                },
+                "hours": {
+                  "basis": "unknown",
+                  "citations": []
+                },
+                "openingStart": null,
+                "openingEnd": null,
+                "summary": null,
+                "price": null,
+                "priceEvidence": {
+                  "basis": "unknown",
+                  "citations": []
+                },
+                "availability": "unknown",
+                "availabilityEvidence": {
+                  "basis": "unknown",
+                  "citations": []
+                },
+                "note": null
+              }
+            ],
+            "legs": [
+              {
+                "id": "d4-l1",
+                "fromId": "d4:start",
+                "toId": "d4-v1",
+                "mode": "transit",
+                "departAt": "2026-12-25T09:00:00+01:00",
+                "arriveAt": "2026-12-25T09:30:00+01:00",
+                "durationMinutes": 30,
+                "duration": {
+                  "basis": "model_estimate",
+                  "citations": []
+                },
+                "note": null
+              },
+              {
+                "id": "d4-l2",
+                "fromId": "d4-v1",
+                "toId": "d4:end",
+                "mode": "walk",
+                "departAt": "2026-12-25T10:30:00+01:00",
+                "arriveAt": "2026-12-25T12:00:00+01:00",
+                "durationMinutes": 90,
+                "duration": {
+                  "basis": "model_estimate",
+                  "citations": []
+                },
+                "note": null
+              }
+            ],
+            "preliminaryOptions": [],
+            "freeTimeNote": null
+          }
+        ]
+      }
+    },
+    "uncertainties": [
+      "سيناريو قبول اصطناعي؛ لا بحث حي ولا حجز ولا أسعار مؤكدة."
+    ],
+    "question": null
+  }
+}

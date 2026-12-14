@@ -176,3 +176,41 @@ test('v28 device host preserves suggested dates, daily plan and group estimate t
  assert.deepEqual(await api.save(view.save),saved);
  assert.deepEqual(await api.recover(v28.request),{requestId:v28.request.requestId,status:'saved',tripId:saved.id,outcome:null});
 });
+
+test('operator v28 scenario matches the actual traveler request and consent builder before network use',async t=>{
+ const {default:tr}=await import('../mobile/ui/trip-request-model.cjs');
+ const {default:fx}=await import('../mobile/ui/unified-fixture-client.cjs');
+ const {default:apiSource}=await import('../mobile/ui/api-source.cjs');
+ const {createFixtureServer}=await import('../server/device-fixture.mjs');
+ const scenario=JSON.parse(readFileSync(new URL('../server/fixtures/unified-v28-device.json',import.meta.url),'utf8'));
+ const now=Date.parse('2026-12-14T08:00:00Z');
+ let req=tr.newRequest({id:'synthetic-ui-acceptance',now});
+ for(const [key,value] of Object.entries({destination:'مدريد وإشبيلية',origin:'الرياض',adults:2,children:1})){
+  req=tr.setField(req,key,value);
+ }
+ const rid=fx.newRequestId();
+ assert.equal(fx.requestBody(req,null,rid).ok,false);
+ req=tr.grantConsent(req,null,now);
+ const approved=fx.requestBody(req,null,rid);
+ assert.equal(approved.ok,true);
+ // The scenario is a checked-in operator input, not constructed from an incoming HTTP body.
+ assert.deepEqual(approved.body,{...scenario.request,requestId:rid});
+ const f=createFixtureServer({generationStrategy:'unified_fixture',unifiedScenario:scenario});
+ await new Promise(resolve=>f.server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>f.server.close(resolve)));
+ const api=fx.fixtureApi(apiSource.createApiSource({base:'http://127.0.0.1:'+f.server.address().port,token:f.token}));
+ const changed=tr.setField(req,'destination','غرناطة');
+ assert.equal(fx.requestBody(changed,null,rid).ok,false);
+ const newConsent=fx.requestBody(tr.grantConsent(changed,null,now),null,rid);
+ assert.equal(newConsent.ok,true);
+ await assert.rejects(api.start(newConsent.body),{status:403,code:'CONTEXT_NOT_AUTHORIZED'});
+ const ready=await api.start(approved.body);
+ const view=fx.attemptView(ready,rid);
+ assert.equal(view.kind,'plan');
+ assert.equal(view.view.program.days.length,4);
+ const saved=await api.save(view.save);
+ assert.deepEqual(await api.read(saved.id),saved);
+ assert.deepEqual(saved.timing,approved.body.timing);
+ assert.ok(!JSON.stringify(saved).includes(approved.body.authorizationRef));
+ assert.equal(fx.savedList(await api.list())[0].id,saved.id);
+});
