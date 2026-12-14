@@ -711,13 +711,17 @@ function tests(){
  eq(mode32(),1)
  eq(track32(0,true),false)
 
+ madrid29()
+ dateChoices()
+ const datesA11y=(html28()+modal28()).match(/<button [^>]*onclick="date(?:Detail|Choices)\([^"]*\)"[^>]*>/g)||[]
+ eq(datesA11y.every(tag=>!tag.includes("<span")&&!tag.includes("<bdi")),true)
+ eq(datesA11y.some(tag=>tag.includes("ريال سعودي")),true)
+ eq(datesA11y.length>2,true)
+ eq(datesA11y.every(tag=>/aria-label="[^"]+"/.test(tag)),true)
+ eq(datesA11y.some(tag=>tag.includes('dateDetail(')),true)
+ eq(datesA11y.some(tag=>tag.includes('dateChoices(')),true)
+
 }
 vm.runInContext('('+tests.toString()+')()',context,{timeout:8000})
 eq(/navigator\.geolocation|fetch\(|XMLHttpRequest|sendBeacon\(/.test(source),false)
 console.log('RIHLA v32 — '+checks+' assertions passed (offline fixtures)')
-
-
-
-
-
-
