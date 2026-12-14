@@ -4085,16 +4085,40 @@ paths:
                 $ref: "#/components/schemas/UnifiedTripFixtureAttemptProposed"
         "400":
           description: "طلب غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"INVALID_REQUEST"}}}
         "401":
           description: "جلسة اختبار غير صالحة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"SESSION_NOT_LIVE"}}}
         "403":
           description: "سياق أو تفويض غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"CONTEXT_NOT_AUTHORIZED"}}}
         "404":
           description: "غير موجود ضمن جلسة المالك"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"NOT_FOUND"}}}
         "409":
           description: "هوية أو نسخة متعارضة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"REQUEST_CONFLICT"}}}
         "503":
           description: "تعذر تنفيذ العملية؛ لا إعادة تلقائية"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"FIXTURE_UNAVAILABLE"}}}
   "/unified-trip-fixture/recover":
     post:
       tags:
@@ -4122,16 +4146,40 @@ paths:
                 $ref: "#/components/schemas/UnifiedTripFixtureAttemptProposed"
         "400":
           description: "طلب غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"INVALID_REQUEST"}}}
         "401":
           description: "جلسة اختبار غير صالحة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"SESSION_NOT_LIVE"}}}
         "403":
           description: "سياق أو تفويض غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"CONTEXT_NOT_AUTHORIZED"}}}
         "404":
           description: "غير موجود ضمن جلسة المالك"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"NOT_FOUND"}}}
         "409":
           description: "هوية أو نسخة متعارضة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"REQUEST_CONFLICT"}}}
         "503":
           description: "تعذر تنفيذ العملية؛ لا إعادة تلقائية"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"FIXTURE_UNAVAILABLE"}}}
   "/unified-trip-fixture/save":
     post:
       tags:
@@ -4141,7 +4189,7 @@ paths:
       x-status: "proposed"
       x-source: "-"
       x-examples: "examples/proposed/unified-trip-fixture-transport.json"
-      x-notes: "اختبار معزول اصطناعي فقط، لا تشغيل إنتاجي أو مزود حي. حفظ أول فقط على الهوية المحجوزة؛ التحقق من الإذن الحالي واللقطة والنسخة قبل معاملة الحفظ. لا حجز."
+      x-notes: "اختبار معزول اصطناعي فقط، لا تشغيل إنتاجي أو مزود حي. حفظ أول فقط على الهوية المحجوزة؛ التحقق من الإذن الحالي واللقطة والنسخة داخل معاملة الحفظ، حتى عند تكرار الحفظ. لا حجز."
       security:
         - devToken: []
       requestBody:
@@ -4159,16 +4207,40 @@ paths:
                 $ref: "#/components/schemas/UnifiedTripSavedProposed"
         "400":
           description: "طلب غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"INVALID_REQUEST"}}}
         "401":
           description: "جلسة اختبار غير صالحة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"SESSION_NOT_LIVE"}}}
         "403":
           description: "سياق أو تفويض غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"CONTEXT_NOT_AUTHORIZED"}}}
         "404":
           description: "غير موجود ضمن جلسة المالك"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"NOT_FOUND"}}}
         "409":
           description: "هوية أو نسخة متعارضة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"REQUEST_CONFLICT"}}}
         "503":
           description: "تعذر تنفيذ العملية؛ لا إعادة تلقائية"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"FIXTURE_UNAVAILABLE"}}}
   "/unified-trip-fixture/trips":
     get:
       tags:
@@ -4190,16 +4262,40 @@ paths:
                 $ref: "#/components/schemas/UnifiedTripFixtureListProposed"
         "400":
           description: "طلب غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"INVALID_REQUEST"}}}
         "401":
           description: "جلسة اختبار غير صالحة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"SESSION_NOT_LIVE"}}}
         "403":
           description: "سياق أو تفويض غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"CONTEXT_NOT_AUTHORIZED"}}}
         "404":
           description: "غير موجود ضمن جلسة المالك"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"NOT_FOUND"}}}
         "409":
           description: "هوية أو نسخة متعارضة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"REQUEST_CONFLICT"}}}
         "503":
           description: "تعذر تنفيذ العملية؛ لا إعادة تلقائية"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"FIXTURE_UNAVAILABLE"}}}
   "/unified-trip-fixture/trips/{tripId}":
     get:
       tags:
@@ -4228,16 +4324,40 @@ paths:
                 $ref: "#/components/schemas/UnifiedTripSavedProposed"
         "400":
           description: "طلب غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"INVALID_REQUEST"}}}
         "401":
           description: "جلسة اختبار غير صالحة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"SESSION_NOT_LIVE"}}}
         "403":
           description: "سياق أو تفويض غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"CONTEXT_NOT_AUTHORIZED"}}}
         "404":
           description: "غير موجود ضمن جلسة المالك"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"NOT_FOUND"}}}
         "409":
           description: "هوية أو نسخة متعارضة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"REQUEST_CONFLICT"}}}
         "503":
           description: "تعذر تنفيذ العملية؛ لا إعادة تلقائية"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"FIXTURE_UNAVAILABLE"}}}
 components:
   securitySchemes:
     devToken:
