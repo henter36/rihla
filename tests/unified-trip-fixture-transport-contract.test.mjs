@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {assertSchema} from './contract-response-check.mjs';
+
+const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-trip-fixture-transport.json',import.meta.url),'utf8'));
+const contract=readFileSync(new URL('../contracts/openapi.yaml',import.meta.url),'utf8');
+test('unified fixture transport examples match the existing proposed request, outcome and saved schemas',()=>{
+ assertSchema('UnifiedTripRequestProposed',sample.request);
+ for(const response of [sample.draftReady,sample.alreadySaved,sample.unknown,sample.unavailable]){
+  assertSchema('UnifiedTripFixtureAttemptProposed',response);
+  assert.equal(response.requestId,sample.request.requestId);
+ }
+ assertSchema('UnifiedTripSaveProposed',sample.save);
+ assertSchema('UnifiedTripSavedProposed',sample.saved);
+ assertSchema('UnifiedTripFixtureListProposed',sample.list);
+ assert.equal(sample.draftReady.outcome.kind,'flexible');
+ assert.equal(sample.draftReady.outcome.tripId,null);
+ assert.equal(sample.saved.id,sample.draftReady.tripId);
+ assert.equal(sample.saved.draftId,sample.save.draftId);
+ assert.equal(sample.saved.requestId,sample.request.requestId);
+ assert.deepEqual(sample.saved.context,sample.request.context);
+ assert.deepEqual(sample.saved.timing,sample.request.timing);
+ assert.deepEqual(sample.saved.plan,sample.draftReady.outcome.plan);
+ assert.equal(sample.alreadySaved.tripId,sample.saved.id);
+ assert.deepEqual(sample.list.trips,[{id:sample.saved.id,revision:sample.saved.revision,kind:sample.saved.kind,destination:sample.saved.context.destination,timing:sample.saved.timing}]);
+ assert.ok(!JSON.stringify(sample.saved).includes(sample.request.authorizationRef));
+});
+test('transport operations are proposals only, not additions to current routes',()=>{
+ const blocks=contract.split(/\n(?= {2}"\/)/).filter(block=>block.startsWith('  "/unified-trip-fixture/'));
+ assert.equal(blocks.length,5);
+ for(const block of blocks){
+  assert.match(block,/x-status: "proposed"/);
+  assert.match(block,/x-source: "-"/);
+  assert.match(block,/اختبار معزول اصطناعي فقط/);
+  assert.doesNotMatch(block,/x-status: "current"/);
+ }
+});
