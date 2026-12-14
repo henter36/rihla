@@ -1,3 +1,4 @@
+import {isNativeUnifiedTrip} from './unified-trip-record.mjs';
 import {isNativeReferenceTrip} from './owned-trip-record-reader.mjs';
 // The owner confirms the displayed facts; this is not provider verification.
 // No mutation of itinerary or supplier, and no automatic acceptance.
@@ -56,6 +57,7 @@ function tripRow(db,ownerId,id){
  const row=db.prepare('SELECT revision,body FROM owned_trips WHERE owner_id=? AND id=?').get(ownerId,id);
  if(!row){throw fail('BOOKING_REVIEW_TRIP_NOT_FOUND',404)}
  if(isNativeReferenceTrip(JSON.parse(row.body))){throw fail('REFERENCE_TRIP_REQUIRES_NATIVE_READER',409)}
+ if(isNativeUnifiedTrip(JSON.parse(row.body))){throw fail('UNIFIED_TRIP_REQUIRES_NATIVE_READER',409)}
  return row;
 }
 function validated(input){
