@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {inspectReferenceSchedule} from '../server/reference-plan-schedule-diagnostics.mjs';
 import {inspectReferenceProtected} from '../server/reference-plan-protected-diagnostics.mjs';
 
 const contract=readFileSync(new URL('../contracts/openapi.yaml',import.meta.url),'utf8');
@@ -54,4 +55,58 @@ test('the exact synthetic protected appointment and all days remain with an expl
  const changed=structuredClone(plan);
  changed.days[0].visits.find(v=>v.kind==='protected').start=885;
  assert.equal(inspectReferenceProtected(changed,ownedAppointments)[0].code,'PROTECTED_CONFLICT');
+});
+
+// Proposal-only semantic oracle. These are NOT runtime admission tests.
+// Implement the same invariants at server projection, save and read after approval.
+function assertDayChain(day){
+ const anchors=[day.id+':start',...day.visits.map(v=>v.id),day.id+':end'];
+ assert.deepEqual(day.legs.map(l=>[l.fromId,l.toId]),anchors.slice(1).map((id,i)=>[anchors[i],id]));
+ const gaps=day.legs.filter(l=>l.status==='unverified');
+ assert.equal(day.transitionStatus,gaps.length?'unverified':'unaffected');
+ return gaps.map(l=>({code:'LEG_MISSING',dayId:day.id,subjectId:l.toId}));
+}
+function assertPartialSemantics(candidate,count){
+ assert.equal(candidate.readiness,'draft');
+ assert.deepEqual(candidate.days.map(d=>d.date),['2026-12-22','2026-12-23']);
+ assert.deepEqual(inspectReferenceProtected(candidate,ownedAppointments),[]);
+ const expected=candidate.days.flatMap(assertDayChain);
+ assert.ok(expected.length>0);
+ assert.equal(count,expected.length);
+ const complete={days:candidate.days.map(day=>({...day,legs:day.legs.filter(l=>l.status!=='unverified')}))};
+ assert.deepEqual(inspectReferenceSchedule(complete),expected);
+}
+test('proposal semantic oracle rejects inconsistent chains, status and count',()=>{
+ assertPartialSemantics(plan,summary.unverifiedLegCount);
+ const mutations=[
+  d=>{d.transitionStatus='unaffected'},
+  d=>{d.legs.find(l=>l.status==='unverified').toId='not-in-the-day'},
+  d=>{d.legs.splice(0,1)},
+  d=>{d.legs.splice(1,0,structuredClone(d.legs[0]))},
+  d=>{d.legs.reverse()}
+ ];
+ for(const mutate of mutations){
+  const candidate=structuredClone(plan);
+  mutate(candidate.days[0]);
+  assert.throws(()=>assertPartialSemantics(candidate,1));
+ }
+ assert.throws(()=>assertPartialSemantics(plan,0));
+ assert.throws(()=>assertPartialSemantics(plan,2));
+});
+test('proposal semantic oracle rejects real timing conflicts and changed protected context',()=>{
+ const late=structuredClone(plan);
+ const day=late.days[0],gapIndex=day.legs.findIndex(l=>l.status==='unverified'),gap=day.legs[gapIndex];
+ // Complete an edge with a known arrival after the protected 14:30.
+ day.legs[gapIndex]={...day.legs[0],id:gap.id,fromId:gap.fromId,toId:gap.toId,
+  departAt:day.date+'T14:00:00+01:00',arriveAt:day.date+'T14:45:00+01:00',durationMinutes:45};
+ assert.ok(inspectReferenceSchedule(late).some(x=>x.code==='LEG_WINDOW_CONFLICT'));
+ assert.throws(()=>assertPartialSemantics(late,1));
+ const moved=structuredClone(plan);
+ moved.days[0].visits.find(v=>v.kind==='protected').start=885;
+ assert.throws(()=>assertPartialSemantics(moved,1));
+ const missing=structuredClone(plan);
+ missing.days.pop();
+ assert.throws(()=>assertPartialSemantics(missing,1));
+ assert.equal(plan.days[0].visits.find(v=>v.kind==='protected').start,870);
+ assert.equal(plan.days[1].visits[0].start,600);
 });
