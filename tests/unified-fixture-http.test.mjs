@@ -452,3 +452,41 @@ test('the original plan request recovers its dated trip without replaying a stal
  assert.equal((await reopen('/recover',sample.request)).status,409);
  assert.equal(f.calls(),1);
 });
+
+test('published flexible draft rejects valid text substitution on recover and save',async t=>{
+ const {f,api,save,draft}=await pendingSave(t);
+ const original=f.db.prepare('SELECT body FROM owned_generation_drafts').get().body;
+ const changed=JSON.parse(original);
+ changed.outcome.uncertainties=['توقيت الزيارة يحتاج إلى مراجعة'];
+ const replace=f.db.prepare('UPDATE owned_generation_drafts SET body=?');
+ replace.run(JSON.stringify(changed));
+ const recovered=await api('/recover',sample.request);
+ const saved=await api('/save',save);
+ const unavailable={status:503,body:{error:'FIXTURE_UNAVAILABLE'}};
+ assert.deepEqual(recovered,unavailable);
+ assert.deepEqual(saved,unavailable);
+ assert.deepEqual((await api('/trips')).body.trips,[]);
+ replace.run(original);
+ assert.deepEqual((await api('/recover',sample.request)).body,draft);
+ assert.equal((await api('/save',save)).status,200);
+ assert.equal(f.db.prepare('SELECT count(*) AS n FROM flexible_fixture_publications').get().n,0);
+ assert.equal(f.calls(),1);
+});
+
+test('missing flexible publication digest cannot be recreated from a draft',async t=>{
+ const {f,api,save}=await pendingSave(t);
+ f.db.exec('DELETE FROM flexible_fixture_publications');
+ assert.equal((await api('/requests',sample.request)).status,503);
+ assert.equal((await api('/save',save)).status,503);
+ assert.equal(f.calls(),1);
+});
+
+test('publication failure rolls back draft and does not repeat generation',async t=>{
+ const f=await setup(t),api=await f.open('fixture-A');
+ f.db.exec("CREATE TRIGGER fail_publication BEFORE INSERT ON flexible_fixture_publications BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
+ assert.equal((await api('/requests',sample.request)).status,503);
+ assert.equal(f.db.prepare('SELECT count(*) AS n FROM owned_generation_drafts').get().n,0);
+ assert.equal(f.db.prepare('SELECT status FROM owned_attempts').get().status,'started');
+ assert.equal((await api('/requests',sample.request)).body.status,'unknown_outcome');
+ assert.equal(f.calls(),1);
+});

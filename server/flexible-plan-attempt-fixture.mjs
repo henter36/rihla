@@ -2,7 +2,7 @@
 // owned_attempts / owned_generation_drafts as the approved save proof (#608).
 // Only synthetic context and in-memory SQLite are supported; no public route.
 import {isDeepStrictEqual} from 'node:util';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {generationJobAccess,generationInputFingerprint} from './generation-job-store.mjs';
 import {GENERATION_LIMITS} from './itinerary-planner.mjs';
 import {flexiblePlanTaskDefinition} from './flexible-plan-task-definition.mjs';
@@ -62,6 +62,16 @@ function attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion,resol
   typeof readAuthorizedContext!=='function'){throw fail('FLEXIBLE_FIXTURE_ACCESS_REQUIRED')}
  const jobs=generationJobAccess(db,ownerId,{clock,referenceFixtures:true});
  const get=db.prepare('SELECT status,input_fingerprint,result_trip_id,result_revision,result_expires_at,created_at FROM owned_attempts WHERE owner_id=? AND id=?');
+ // Private to this in-memory adapter. A digest detects a changed draft,
+ // not a writer capable of replacing both records.
+ db.exec(`CREATE TABLE IF NOT EXISTS flexible_fixture_publications(
+  owner_id TEXT NOT NULL,id TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(owner_id,id),
+  FOREIGN KEY(owner_id,id) REFERENCES owned_generation_drafts(owner_id,id) ON DELETE CASCADE)`);
+ const record=db.prepare('INSERT INTO flexible_fixture_publications(owner_id,id,digest) VALUES(?,?,?)');
+ const publication=db.prepare('SELECT digest FROM flexible_fixture_publications WHERE owner_id=? AND id=?');
+ function digest(id,status,tripId,revision,expiresAt,body){
+  return createHash('sha256').update(JSON.stringify([ownerId,id,status,tripId,revision,expiresAt,body])).digest('hex');
+ }
  const getBody=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
  const finish=db.prepare("UPDATE owned_attempts SET status=?,result_trip_id=?,result_revision=?,result_expires_at=? WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint=? AND execution_token IS NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
  const put=db.prepare('INSERT INTO owned_generation_drafts(owner_id,id,expires_at,body) VALUES(?,?,?,?)');
@@ -84,6 +94,10 @@ function attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion,resol
   const stored=getBody.get(ownerId,request.requestId);
   if(!stored||stored.expires_at!==row.result_expires_at||stored.expires_at<=clock()){
    return {status:'unavailable',requestId:request.requestId};
+  }
+  const expected=publication.get(ownerId,request.requestId);
+  if(expected?.digest!==digest(request.requestId,row.status,row.result_trip_id,row.result_revision,stored.expires_at,stored.body)){
+   throw fail('FLEXIBLE_FIXTURE_PUBLICATION_INVALID');
   }
   const body=JSON.parse(stored.body),outcome=body.outcome;
   if(body.kind!=='unified_flexible_fixture'||body.version!==1||outcome==null||
@@ -134,7 +148,9 @@ function attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion,resol
   try{
    if(expiresAt<=clock()||finish.run(status,tripId,outcome.revision,expiresAt,ownerId,request.requestId,
     generationInputFingerprint(normalized)).changes!==1){throw fail('GENERATION_LEDGER_CONFLICT')}
-   put.run(ownerId,request.requestId,expiresAt,JSON.stringify({kind:'unified_flexible_fixture',version:1,request:privateRequest,outcome}));
+   const body=JSON.stringify({kind:'unified_flexible_fixture',version:1,request:privateRequest,outcome});
+   put.run(ownerId,request.requestId,expiresAt,body);
+   record.run(ownerId,request.requestId,digest(request.requestId,status,tripId,outcome.revision,expiresAt,body));
    db.exec('COMMIT');
   }catch(error){db.exec('ROLLBACK');throw error}
   return recover(request,normalized);
