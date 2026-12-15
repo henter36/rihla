@@ -223,8 +223,12 @@ test('dated records retain their chosen timing and keep the original receipt aft
 
 function wishScenario(t,replace=false){
  const f=setup(t,true);
- const proposed=structuredClone(days(f.before)[1]);
- const visit={...f.wish.visit,start:replace?600:795};
+ const proposed=insertWish(structuredClone(days(f.before)[1]),f.wish,replace);
+ const change=replace?{kind:'replace',wishId:'wish1',visitId:'d2-v1'}:{kind:'add_wish',wishId:'wish1'};
+ return {...f,proposed,request:{...f.input,change}};
+}
+function insertWish(proposed,wish,replace){
+ const visit={...wish.visit,start:replace?600:795};
  const leg=proposed.legs[1];
  leg.fromId=visit.id;
  leg.departAt='2026-12-23T13:45:00+01:00';
@@ -237,8 +241,7 @@ function wishScenario(t,replace=false){
   proposed.legs.splice(1,0,{...structuredClone(leg),id:'to-wish',fromId:'d2-v1',toId:visit.id,
    departAt:'2026-12-23T13:00:00+01:00',arriveAt:'2026-12-23T13:15:00+01:00'});
  }
- const change=replace?{kind:'replace',wishId:'wish1',visitId:'d2-v1'}:{kind:'add_wish',wishId:'wish1'};
- return {...f,proposed,request:{...f.input,change}};
+ return proposed;
 }
 for(const replace of [false,true]){
  test('Madrid: '+(replace?'replace with':'insert')+' a saved wish and preserve the ticket',t=>{
@@ -569,4 +572,97 @@ test('draft v2: no ambiguous replacement or implied approval',async t=>{
  checkExchange('preview',request,stopped);
  assert.throws(()=>checkExchange('preview',{...request,change:{...request.change,wishId:'x'}},stopped));
  assert.throws(()=>checkExchange('preview',request,{...stopped,previewId:randomUUID()}));
+});
+
+for(const replace of [false,true]){
+ test('model task restores the wish window without forwarding owner references: '+(replace?'replace':'add'),async t=>{
+  const f=wishScenario(t,replace);
+  const calls=[];
+  function model(task){
+   calls.push(structuredClone(task));
+   return insertWish(task.day,task.wish,task.change.kind==='replace');
+  }
+  const preview=await f.open('A',model).propose(f.request);
+  assert.deepEqual(preview.days,[f.proposed]);
+  assert.deepEqual(await f.open('A',model).propose(f.request),preview);
+  assert.equal(calls.length,1);
+  const [task]=calls;
+  assert.equal(task.wish.earliest,600);
+  assert.equal(task.wish.latest,960);
+  assert.doesNotMatch(JSON.stringify(task),/ticket-2|wish1|Sevilla/);
+  assert.deepEqual(f.read(),f.before);
+  f.open().decide(acceptOf(preview));
+  assert.deepEqual(days(f.read())[1],f.proposed);
+ });
+}
+test('wish window, booking protection and delay are checked before dispatch',async t=>{
+ let calls=0;
+ const model=()=>{calls++;return null};
+ const f=wishScenario(t);
+ f.wish.latest=f.wish.earliest+1;
+ const service=f.open('A',model);
+ await assert.rejects(service.propose(f.request),{code:'DAY_EDIT_TIME'});
+ await assert.rejects(service.propose({...f.input,change:{...f.input.change,minutes:180}}),{code:'DAY_EDIT_TIME'});
+ const stay=stayScenario(t);
+ stay.db.exec("UPDATE owned_trips SET body=json_set(body,'$.trip.plan.suggestedProgram.lodging[1].options[0].protectedBookingId','ticket-1')");
+ await assert.rejects(stay.open('A',model).propose(stay.request),{code:'DAY_EDIT_PROTECTED'});
+ assert.equal(calls,0);
+});
+test('changed wish during dispatch invalidates response before preview',async t=>{
+ const f=wishScenario(t);
+ const model=task=>{
+  f.wish.latest=720;
+  return insertWish(task.day,task.wish,false);
+ };
+ await assert.rejects(f.open('A',model).propose(f.request),{code:'DAY_EDIT_STALE'});
+ assert.deepEqual(f.read(),f.before);
+});
+function stayModel({days:affected,boundaries}){
+ return affected.map(day=>{
+  const {dayId,...places}=boundaries.find(b=>b.dayId===day.id);
+  return {...day,...places};
+ });
+}
+for(const index of [0,1]){
+ test('model receives only affected overnight boundaries for '+(index?'Sevilla':'Madrid'),async t=>{
+  const f=stayScenario(t,index);
+  const sent=[];
+  const model=task=>{
+   sent.push(structuredClone(task));
+   return stayModel(task);
+  };
+  const preview=await f.open('A',model).propose(f.request);
+  assert.equal(sent.length,1);
+  assert.deepEqual(sent[0].days.map(d=>d.id),index?['d3','d4']:['d1','d2']);
+  assert.doesNotMatch(JSON.stringify(sent[0]),/ticket-2|protectedBookingId|pricePerNight/);
+  assert.deepEqual(f.read(),f.before);
+  checkExchange('preview',f.request,preview);
+  const decision=acceptOf(preview);
+  const receipt=f.open().decide(decision);
+  assert.deepEqual(f.open().decide(decision),receipt);
+  const saved=f.read();
+  assert.equal(saved.plan.suggestedProgram.lodging[index].chosenOptionId,f.request.change.optionId);
+  assert.deepEqual(days(saved)[1].visits,days(f.before)[1].visits);
+  assert.deepEqual(days(saved)[2*index].endPlace,days(saved)[2*index+1].startPlace);
+  assert.deepEqual(days(saved)[index?0:3],days(f.before)[index?0:3]);
+ });
+}
+test('incomplete and out-of-order lodging responses cannot be stored',async t=>{
+ const f=stayScenario(t);
+ for(const model of [task=>stayModel(task).reverse(),task=>stayModel(task).slice(0,1)]){
+  const request={...f.request,requestId:randomUUID()};
+  await assert.rejects(f.open('A',model).propose(request),{code:'DAY_EDIT_SCOPE'});
+ }
+ assert.deepEqual(f.read(),f.before);
+});
+test('delay from a model preserves the ticket and rejection preserves the trip',async t=>{
+ const f=setup(t,true);
+ const preview=await f.open('A',({day,change})=>{
+  day.visits[0].start+=change.minutes;
+  day.visits[0].durationMinutes-=change.minutes;
+  return day;
+ }).propose(f.input);
+ assert.deepEqual(preview.days,[f.model]);
+ f.open().decide({...acceptOf(preview),decision:'reject'});
+ assert.deepEqual(f.read(),f.before);
 });

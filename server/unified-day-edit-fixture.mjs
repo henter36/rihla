@@ -188,8 +188,20 @@ export function dayEditFixture(db,{ownerId,clock,authorize,protectedContext,reso
   if(saved)return {preview:replay(saved,now)};
   const {record,row,digest}=context;
   requireEdit(record.trip.revision===input.baseRevision,'DAY_EDIT_STALE');
+  const trip=record.trip;
+  const plan=trip.journey??trip.plan?.suggestedProgram;
+  requireEdit(plan,'DAY_EDIT_UNAVAILABLE');
+  if(input.change.kind==='change_lodging'&&!plan.referencePlan){
+   const preview=stopped(input,'blocked','لا تتضمن هذه الخطة خيارات مبيت مرتبطة بالليالي. بقي البرنامج كما هو.');
+   insert(input,{input,digest,base:row.body,preview,until:now+60000});
+   return {preview};
+  }
   requireEdit(typeof syntheticModel==='function','DAY_EDIT_UNAVAILABLE');
-  const task=editTask(record.trip,input);
+  if(input.change.kind==='delay'){
+   const {visit}=target(record,input);
+   requireEdit(input.change.minutes<visit.durationMinutes,'DAY_EDIT_TIME');
+  }
+  const task=editTask(trip,input,context.wish);
   insert(input,{input,digest,base:row.body});
   return {task};
  }
@@ -208,7 +220,6 @@ export function dayEditFixture(db,{ownerId,clock,authorize,protectedContext,reso
  async function propose(request){
   const input=structuredClone(request);
   validate(input);
-  requireEdit(input.change.kind==='remove'||input.change.reason);
   const pending=tx(now=>reserve(input,now));
   if(pending.preview)return pending.preview;
   // Commit the attempt before dispatch. An interrupted call is never replayed automatically.

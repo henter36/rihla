@@ -359,6 +359,13 @@ test('v28 edit: recover, save and reopen a flat program using the actual HTTP re
  }
  const edit=()=>dayEditFixture(f.db,{ownerId,clock:f.config.clock,authorize:f.config.scope.authorized,
   protectedContext:()=>JSON.stringify(f.trusted),syntheticModel:model});
+ const stay={...request,requestId:randomUUID(),change:{kind:'change_lodging',lodgingGroupId:'missing',optionId:'unknown'}};
+ const blocked=await edit().propose(stay);
+ assert.equal(blocked.status,'blocked');
+ assert.match(blocked.reason,/مبيت/);
+ assert.deepEqual(await edit().propose(stay),blocked);
+ assert.equal(tasks.length,0);
+ assert.deepEqual(await a('/trips/'+trip.id),first);
  const preview=await edit().propose(request);
  assert.equal(preview.status,'ready');
  assert.deepEqual(tasks[0].travelers,{adults:2,children:1});

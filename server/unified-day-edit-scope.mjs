@@ -45,22 +45,31 @@ function route(day,original,affected){
   }else check(equal(leg,one(original.legs,leg.id)));
  }
 }
-function validateWish(visit,wish,day){
- check(wish&&wish.date===day.date&&wish.city===day.city&&wish.zone===day.zone,'DAY_EDIT_WISH');
- check(Number.isInteger(wish.earliest)&&Number.isInteger(wish.latest)&&
-  visit.start>=wish.earliest&&visit.start+visit.durationMinutes<=wish.latest,'DAY_EDIT_TIME');
+export function wishScope(days,input,wish){
+ const day=one(days,input.dayId);
+ check(wish&&wish.visit,'DAY_EDIT_WISH');
+ check(wish.visit.kind==='place'&&wish.visit.protectedActivityId===null,'DAY_EDIT_WISH');
+ check(!days.some(d=>d.visits.some(v=>v.id===wish.visit.id)),'DAY_EDIT_WISH');
+ check(wish.date===day.date&&wish.city===day.city&&wish.zone===day.zone,'DAY_EDIT_WISH');
+ const {earliest,latest,visit}=wish;
+ check(Number.isInteger(earliest)&&Number.isInteger(latest)&&Number.isInteger(visit.durationMinutes)&&
+  visit.durationMinutes>0&&Math.max(earliest,day.start,visit.openingStart??day.start)+visit.durationMinutes<=
+  Math.min(latest,day.end,visit.openingEnd??day.end),'DAY_EDIT_TIME');
+ return day;
+}
+function validateWish(visit,wish){
+ check(visit.start>=wish.earliest&&visit.start+visit.durationMinutes<=wish.latest,'DAY_EDIT_TIME');
  check(visit.kind==='place'&&visit.protectedActivityId===null&&
   equal(visit,{...wish.visit,start:visit.start}),'DAY_EDIT_WISH');
  check((visit.openingStart===null||visit.start>=visit.openingStart)&&
   (visit.openingEnd===null||visit.start+visit.durationMinutes<=visit.openingEnd),'DAY_EDIT_TIME');
 }
 function wishDay(days,input,proposed,wish){
- const original=one(days,input.dayId);
- check(wish&&wish.visit&&proposed.length===1,'DAY_EDIT_WISH');
+ const original=wishScope(days,input,wish);
+ check(proposed.length===1,'DAY_EDIT_WISH');
  const day=one(proposed,input.dayId);
  const addition=one(day.visits,wish.visit.id);
- validateWish(addition,wish,original);
- check(!days.some(d=>d.visits.some(v=>v.id===addition.id)),'DAY_EDIT_WISH');
+ validateWish(addition,wish);
  const expected=structuredClone(original);
  if(input.change.kind==='replace'){
   const removed=one(expected.visits,input.change.visitId);
@@ -142,7 +151,8 @@ function boundaries(group,days,from,to){
  }
  return changes;
 }
-function lodging(plan,input,proposed){
+export function lodgingScope(plan,input){
+ check(plan.referencePlan&&Array.isArray(plan.lodging));
  const group=one(plan.lodging,input.change.lodgingGroupId);
  const before=one(group.options,group.chosenOptionId);
  const after=one(group.options,input.change.optionId);
@@ -151,7 +161,13 @@ function lodging(plan,input,proposed){
  check(before.id!==after.id&&!equal(asPlace(before),asPlace(after)));
  const days=plan.referencePlan.days;
  const map=boundaries(group,days,asPlace(before),asPlace(after));
- check(map.has(input.dayId)&&map.size===proposed.length);
+ check(map.has(input.dayId));
+ return {map,group,before,after,days};
+}
+function lodging(plan,input,proposed){
+ const {map,group,before,after,days}=lodgingScope(plan,input);
+ check(map.size===proposed.length);
+ check(equal(proposed.map(d=>d?.id),days.filter(d=>map.has(d.id)).map(d=>d.id)));
  for(const [id,places] of map){
   const original=one(days,id),day=one(proposed,id);
   check(equal(day,{...original,...places,legs:day.legs}));
