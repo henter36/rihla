@@ -52,7 +52,8 @@ const modelFirst=args.includes('--model-first');
 const referenceStub=args.includes('--reference-stub');
 const referenceModel=args.includes('--reference-model');
 const pilotReview=args.includes('--pilot-review');
-const unifiedV28=args.includes('--unified-v28')||pilotReview;
+const pilotWeb=args.includes('--pilot-web');
+const unifiedV28=args.includes('--unified-v28')||pilotReview||pilotWeb;
 const unifiedScenario=unifiedV28?JSON.parse(readFileSync(new URL('../server/fixtures/unified-v28-device.json',import.meta.url),'utf8')):undefined;
 const rv=require('../mobile/ui/reference-plan-view.cjs');
 const envelopes=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-journey-envelopes.json',import.meta.url),'utf8'));
@@ -125,11 +126,29 @@ async function pilotReviewHost(){
  return {fixture,calls:host.calls};
 }
 
+// --pilot-web (#633): the operator's own entry, `research-flexible-pilot-web.mjs --review --web
+// EXPORT`, serves this export and the review host on 127.0.0.1:8788 by itself. This script only
+// drives the browser; the token is read from the operator's console line, as the owner would.
+async function operatorPilotWeb(){
+ const proc=spawn(process.execPath,[new URL('./research-flexible-pilot-web.mjs',import.meta.url).pathname,'--review','--web',webDir],{stdio:['ignore','pipe','pipe']});
+ let out='';
+ const line=await new Promise((ok,ko)=>{
+  const t=setTimeout(()=>ko(new Error('PILOT_WEB_START_TIMEOUT')),30000);
+  proc.stdout.on('data',d=>{out+=d;const i=out.indexOf('\n');if(i>=0){clearTimeout(t);ok(out.slice(0,i))}});
+  proc.on('exit',code=>{clearTimeout(t);ko(new Error('PILOT_WEB_EXITED '+code))});
+ });
+ const started=JSON.parse(line);
+ assert.equal(started.base,'http://127.0.0.1:8788','the app\'s default address');
+ assert.equal(started.mode,'injected_test');
+ assert.equal(started.networkExecuted,false);
+ return {token:started.token,generationStrategy:'unified_fixture',cleanup:()=>proc.kill('SIGTERM')};
+}
+
 // The app's default server is http://127.0.0.1:8788 (App.js); serve the build and proxy the
 // fixture API on that one origin so the app needs no address change.
 const strategy=(modelFirst&&'model_first')||(referenceModel&&'reference_model')||(unifiedV28&&'unified_fixture')||null;
 const pilot=pilotReview?await pilotReviewHost():null;
-const fixture=pilot?.fixture??createFixtureServer({host:'127.0.0.1',...(strategy?{generationStrategy:strategy}:{}),...(unifiedV28?{unifiedScenario}:{})});
+const fixture=pilotWeb?await operatorPilotWeb():pilot?.fixture??createFixtureServer({host:'127.0.0.1',...(strategy?{generationStrategy:strategy}:{}),...(unifiedV28?{unifiedScenario}:{})});
 if(referenceModel&&fixture.generationStrategy!=='reference_model')throw new Error('REFERENCE_MODEL_FIXTURE_UNAVAILABLE');
 if(modelFirst&&fixture.generationStrategy!=='model_first'){
  fixture.cleanup?.();
@@ -142,8 +161,8 @@ const TYPES={'.html':'text/html','.js':'text/javascript','.css':'text/css','.jso
 const files=new Map(readdirSync(webDir,{recursive:true}).map(String).filter(rel=>statSync(join(webDir,rel)).isFile())
  .map(rel=>['/'+rel.split(sep).join('/'),join(webDir,rel)]));
 files.set('/',join(webDir,'index.html'));
-const api=fixture.server.listeners('request')[0];
-const front=http.createServer((req,res)=>{
+const api=pilotWeb?null:fixture.server.listeners('request')[0];
+const front=pilotWeb?null:http.createServer((req,res)=>{
  const file=req.method==='GET'?files.get(req.url.split('?')[0]):undefined;
  if(file===undefined)return referenceStub?void referenceRoute(req,res,api):api(req,res);
  res.writeHead(200,{'Content-Type':TYPES[extname(file)]??'application/octet-stream'});
@@ -158,7 +177,7 @@ function signalBrowser(signal){
 }
 
 try{
- front.listen(8788,'127.0.0.1');await once(front,'listening');
+ if(front){front.listen(8788,'127.0.0.1');await once(front,'listening')}
  const base='http://127.0.0.1:8788';
  child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-extensions','--no-first-run','--no-default-browser-check','--no-proxy-server','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--window-size=390,844','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','pipe'],detached:grouped});
  let exited=false;child.on('exit',()=>{exited=true});
@@ -437,6 +456,8 @@ try{
   await until28();
   const shown=await lines();
   for(const t of ['تواريخ مقترحة','لا تصبح تاريخي رحلتك حتى تحددهما أنت.','البرنامج على التواريخ المقترحة','احفظ في رحلاتي'])assert.ok(shown.includes(t),t);
+  // #633: the result says what produced it; test data is never presented as a search.
+  assert.ok(shown.includes('نتيجة اختبار اصطناعية، وليست بحثًا حقيقيًا. لا تستخدمها للسفر.'),'the synthetic result is labelled');
   assert.ok(shown.some(l=>l.includes('للمجموعة')),'the group cost');
   assert.equal(posts('/unified-trip-fixture/requests'),1,'one request after consent');
   await shot('v28-plan');
@@ -493,6 +514,10 @@ try{
   const refused=await fetch(`${base}/unified-trip-fixture/requests`,{method:'POST',headers:{Authorization:'Bearer '+fixture.token,'Content-Type':'application/json'},body:JSON.stringify(other)});
   assert.equal(refused.status,403);
   assert.deepEqual(errors,[]);
+  if(pilotWeb){
+   console.log('PASS pilot_web — the operator entry (--review --web) served this export and the review host on 127.0.0.1:8788: labelled synthetic result, «تواريخ مقترحة» with its program and group cost, read back after leaving unsaved, saved once, listed, reopened after reload; one request from the browser; another request refused (403)');
+   return;
+  }
   if(pilot){
    assert.equal(pilot.calls(),1,'one pilot dispatch for the whole run, reload included');
    console.log('PASS pilot_review — createFlexiblePilotReviewFixture (#630): no dispatch before consent, one after through the pilot runner (injected transport, no network); read back after leaving unsaved; «تواريخ مقترحة» with its program and group cost; the save answer lost once, saved again as the same trip without another dispatch; listed, reopened after reload; another request refused (403)');
@@ -590,7 +615,7 @@ try{
 }finally{
  try{ws?.close()}catch{/* closing */}
  signalBrowser('SIGTERM');await sleep(400);signalBrowser('SIGKILL');
- front.close();front.closeAllConnections?.();
+ front?.close();front?.closeAllConnections?.();
  fixture.cleanup?.();
  rmSync(profile,{recursive:true,force:true,maxRetries:10,retryDelay:150});
 }

@@ -89,4 +89,14 @@ function flexibleResume(record) {
   return {requestId: record.requestId, body, destination: body.context.destination?.value ?? record.destination ?? ''};
 }
 
-module.exports = {flexibleResume, fixtureApi, newRequestId, requestBody, attemptView, errorView, savedList, savedView, BASE};
+// The label beside a result, from health.providerResponses (#633). A live model's answer is an
+// estimate whose places and prices nobody has checked yet; test data is not a search at all.
+const SOURCE_NOTES = {
+  live_public_pilot: {tone: 'info', text: 'نتيجة من نموذج حي في تجربة محدودة. أماكنها وأسعارها تقديرية، ولم يتحقق منها أحد بعد.'},
+  injected_test: {tone: 'info', text: 'نتيجة اختبار اصطناعية، وليست بحثًا حقيقيًا. لا تستخدمها للسفر.'},
+  synthetic: {tone: 'info', text: 'نتيجة اختبار اصطناعية، وليست بحثًا حقيقيًا. لا تستخدمها للسفر.'},
+  saved_public_report: {tone: 'info', text: 'نتيجة محفوظة من تقرير تجربة سابقة، وليست بحثًا جديدًا.'},
+};
+const sourceNote = source => SOURCE_NOTES[source] ?? null;
+
+module.exports = {sourceNote, flexibleResume, fixtureApi, newRequestId, requestBody, attemptView, errorView, savedList, savedView, BASE};

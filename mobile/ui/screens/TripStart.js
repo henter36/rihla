@@ -6,6 +6,7 @@
 import React,{useMemo,useState} from 'react';
 import {ActivityIndicator,Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
 import ReferencePlan from '../ReferencePlan';
+import {useResultSource} from '../fixture-context';
 import {Banner,Button,Card,Txt} from '../components';
 import {DatePicker} from '../Pickers';
 import {Radio} from '../PlaceSearch';
@@ -183,6 +184,7 @@ function useFlexible(fixture,req,account,resume,onAttempt){
 }
 
 function Flexible({req,account,fixture,onSaved,onDates,onBack,resume,onAttempt}){
+ const sourceNote=fx.sourceNote(useResultSource());
  const u=resume?{destination:{text:resume.destination||'رحلتك'},when:{text:'نسترجع خطتك'},party:{text:'دون بحث جديد'}}:tr.understanding(req,account);
  const [state,send]=useFlexible(fixture,req,account,resume,onAttempt);
  const [saving,setSaving]=useState(null);
@@ -200,6 +202,7 @@ function Flexible({req,account,fixture,onSaved,onDates,onBack,resume,onAttempt})
    <Banner tone="info" text="إعدادها يحتاج اتصالًا بالخادم؛ لم يُرسل شيء. يمكنك الآن تحديد التاريخين للبدء ببرنامج مؤرخ."/>
   </Card>}
   {state?.busy&&<ActivityIndicator color={c.primary} accessibilityLabel="نعدّ الخطة المرنة"/>}
+  {state?.kind==='plan'&&sourceNote&&<Banner tone={sourceNote.tone} text={sourceNote.text}/>}
   {state?.kind==='plan'&&<FlexiblePlan view={state.view}/>}
   {state?.kind==='plan'&&<Button title={saving?.busy?'نحفظ…':'احفظ في رحلاتي'} disabled={!!saving?.busy} onPress={save}/>}
   {saving?.text&&<Banner tone="danger" text={saving.text}/>}
