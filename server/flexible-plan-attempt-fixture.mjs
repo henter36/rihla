@@ -46,6 +46,15 @@ export function flexiblePilotReviewAttemptAccess(db,{ownerId,clock=Date.now,read
   attemptBinding:{requestId:snapshot.requestId,draftId}});
  return attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion:2,resolve,lookup});
 }
+// Provider-only isolated pilot. The operator-owned host validates approval
+// before constructing this access. The runner rechecks it before dispatch.
+export function flexiblePilotProviderAttemptAccess(db,{ownerId,clock=Date.now,readAuthorizedContext,env,rateCard,approval}={}){
+ const settings={env:{...env},rateCard:structuredClone(rateCard),approval:structuredClone(approval)};
+ const lookup=request=>readFlexiblePublicPilotOutcome({...settings,request,readAuthorizedContext,testOnly:false});
+ const resolve=({snapshot,modelInput,draftId})=>runFlexiblePublicPilot({...settings,modelInput,
+  attemptBinding:{requestId:snapshot.requestId,draftId}});
+ return attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion:2,resolve,lookup});
+}
 function attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion,resolve,lookup}){
  assertMemory(db);
  if(typeof ownerId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(ownerId)||

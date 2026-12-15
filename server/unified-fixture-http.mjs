@@ -1,6 +1,6 @@
 // #615 proposed transport proof. Only the explicit synthetic device host; no production registration.
 // Trusted synthetic session, context and fake transport are injected by the host.
-import {flexibleFixtureAttemptAccess,flexiblePilotReviewAttemptAccess} from './flexible-plan-attempt-fixture.mjs';
+import {flexibleFixtureAttemptAccess,flexiblePilotReviewAttemptAccess,flexiblePilotProviderAttemptAccess} from './flexible-plan-attempt-fixture.mjs';
 import {matchesUnifiedFixtureShape,readUnifiedSavedFixture} from './unified-saved-fixture-reader.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
@@ -72,6 +72,15 @@ export function createUnifiedPilotReviewHttp({db,ownerId,scope,clock,readAuthori
  }
  memoryOnly(db);
  const access=flexiblePilotReviewAttemptAccess(db,{ownerId,clock,env,rateCard,approval,fetcher,ledger,
+  readAuthorizedContext:id=>{scope.assertLive();return readAuthorizedContext(id)}});
+ return attemptHttp({db,ownerId,scope,access});
+}
+export function createUnifiedPilotProviderHttp({db,ownerId,scope,clock,readAuthorizedContext,env,rateCard,approval}={}){
+ if(typeof scope?.authorized!=='function'||typeof scope.assertLive!=='function'||typeof readAuthorizedContext!=='function'){
+  throw fail('FIXTURE_ACCESS_REQUIRED');
+ }
+ memoryOnly(db);
+ const access=flexiblePilotProviderAttemptAccess(db,{ownerId,clock,env,rateCard,approval,
   readAuthorizedContext:id=>{scope.assertLive();return readAuthorizedContext(id)}});
  return attemptHttp({db,ownerId,scope,access});
 }
