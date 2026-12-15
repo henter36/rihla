@@ -57,6 +57,8 @@ const ERRORS = {
 // recoverable: a retry may only read back the same request, never start a new search.
 function errorView(e, step = 'start') {
   const code = e?.body?.error ?? e?.code;
+  // A lost save answer: the plan may be saved already. Saving again returns the same trip (#626).
+  if (step === 'save' && (e?.status === 503 || e?.offline)) return {kind: 'unknown', text: 'لا نعرف إن حُفظت الخطة. احفظها مرة أخرى؛ لن تتكرر في «رحلاتي».'};
   if (e?.status === 503 || code === 'FIXTURE_UNAVAILABLE' || e?.offline) return {kind: 'unknown', text: UNKNOWN, recoverable: true};
   // Not registered on this server, or refused by the device-test server (as shell-load treats it).
   if (e?.status === 404 || e?.status === 405 || code === 'FIXTURE_OPERATION_BLOCKED') {
