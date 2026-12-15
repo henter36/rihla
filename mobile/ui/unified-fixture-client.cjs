@@ -80,4 +80,13 @@ function savedView(saved) {
   return saved?.kind === 'flexible' ? {title: saved.context.destination.value ?? 'خطة مرنة', plan: uc.flexiblePlanView(saved)} : null;
 }
 
-module.exports = {fixtureApi, newRequestId, requestBody, attemptView, errorView, savedList, savedView, BASE};
+// #320 for the flexible plan: the request in flight is kept on the device with the pending record
+// (60 minutes, nt.readPending), so reopening the app reads the same request back, never a new search.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+function flexibleResume(record) {
+  const body = record?.flexible?.body;
+  if (!UUID.test(record?.requestId ?? '') || body?.requestId !== record.requestId || body.intent !== 'plan' || !body.context) return null;
+  return {requestId: record.requestId, body, destination: body.context.destination?.value ?? record.destination ?? ''};
+}
+
+module.exports = {flexibleResume, fixtureApi, newRequestId, requestBody, attemptView, errorView, savedList, savedView, BASE};
