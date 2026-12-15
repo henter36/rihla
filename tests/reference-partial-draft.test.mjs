@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {referencePlanTaskDefinition} from '../server/reference-plan-task-definition.mjs';
 import {partialReferenceTaskDefinition} from '../server/reference-partial-task-definition.mjs';
+import {runPartialReferencePlanFixture} from '../server/reference-plan-task-transport.mjs';
 import {readReferencePlanFixtureResult} from '../server/reference-plan-task-result.mjs';
 import {projectPartialReferenceDraft,validatePartialReferenceDraft,projectPartialReferenceTaskDraft} from '../server/reference-partial-draft.mjs';
 
@@ -130,4 +131,25 @@ test('known contradiction cannot be hidden by a null in another leg field',()=>{
  const moved=partialRaw({durationMinutes:null});
  moved.days[0].visits.find(v=>v.kind==='protected').start=885;
  assert.throws(()=>projectV2(moved),{code:'REFERENCE_PARTIAL_DRAFT_INVALID'});
+});
+
+test('partial v2 task uses its own schema and fingerprint through an injected transport',async()=>{
+ const value=partialRaw({durationMinutes:null}),definition=partialReferenceTaskDefinition();
+ let calls=0;
+ const fetcher=async(_url,options)=>{
+  calls++;
+  const body=JSON.parse(options.body);
+  assert.equal(body.model,'synthetic-reference-partial');
+  assert.equal(body.instructions,definition.instructions);
+  assert.deepEqual(body.text.format,definition.format);
+  return {ok:true,json:async()=>v2Response(value).raw};
+ };
+ const input={destination:'مدريد',request:'synthetic partial reference',...expectedDates,ownedAppointments};
+ const result=await runPartialReferencePlanFixture(input,{fetcher,tripDays:2});
+ assert.equal(calls,1);
+ assert.equal(result.identity.fingerprint,definition.fingerprint);
+ assert.equal(projectPartialReferenceTaskDraft({response:result,...context}).days[0].legs[2].reason,'missing_timing');
+ await assert.rejects(runPartialReferencePlanFixture(input,{tripDays:2}));
+ await assert.rejects(runPartialReferencePlanFixture(input,{fetcher:globalThis.fetch,tripDays:2}));
+ assert.equal(calls,1);
 });
