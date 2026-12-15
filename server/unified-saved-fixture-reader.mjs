@@ -95,14 +95,22 @@ export function readUnifiedSavedTripValue(trip){
  if(!validTrip(trip)){throw fail()}
  return structuredClone(trip);
 }
+// Only converted records carry the original request. Older records do
+// not gain an inferred link from destination, timing or other user data.
+function validEnvelope(record){
+ if(!object(record)||record.kind!=='private_flexible_fixture'){return false}
+ if(record.version===1){return Object.keys(record).length===4}
+ return record.version===2&&Object.keys(record).length===5&&record.trip?.kind==='dated'&&
+  record.trip.revision>=2&&typeof record.creationRequestId==='string'&&
+  matchesFormat(record.creationRequestId,'uuid')&&record.creationRequestId!==record.trip.requestId;
+}
 // Row must already have been selected under trusted owner scope. A valid
 // shape is not proof of permission, booking protection or source accuracy.
 export function readUnifiedSavedFixture(row){
  if(!row){return null}
  let record;
  try{record=JSON.parse(row.body)}catch{throw fail()}
- if(!object(record)||Object.keys(record).length!==4||record.version!==1||
-  record.kind!=='private_flexible_fixture'||!Number.isSafeInteger(record.resultRevision)||record.resultRevision<1||
+ if(!validEnvelope(record)||!Number.isSafeInteger(record.resultRevision)||record.resultRevision<1||
   !validTrip(record.trip)||record.trip.id!==row.id||record.trip.revision!==row.revision){throw fail()}
  return structuredClone(record);
 }

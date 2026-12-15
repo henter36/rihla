@@ -1,45 +1,14 @@
+import {flexibleFixtureAccess} from '../server/unified-flexible-fixture-store.mjs';
+import {createServer} from 'node:http';
+import {dayEditFixture} from '../server/unified-day-edit-fixture.mjs';
+import {randomUUID} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DatabaseSync} from 'node:sqlite';
-import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
-import {initializeGenerationJobMetadata} from '../server/generation-job-store.mjs';
 import {createUnifiedFixtureHttp} from '../server/unified-fixture-http.mjs';
 import {assertSchema} from './contract-response-check.mjs';
 
-const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-trip-fixture-transport.json',import.meta.url),'utf8'));
-const now=Date.parse('2026-12-14T12:00:00Z');
-const prefix='/unified-trip-fixture';
-async function setup(t){
- const db=new DatabaseSync(':memory:');
- t.after(()=>db.close());
- db.exec(`PRAGMA foreign_keys=ON;
- CREATE TABLE owned_trips(id TEXT PRIMARY KEY NOT NULL,owner_id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,UNIQUE(owner_id,id));
- CREATE TABLE owned_attempts(owner_id TEXT NOT NULL,id TEXT NOT NULL,created_at INTEGER NOT NULL,
- status TEXT NOT NULL CHECK(status IN ('started','draft_ready','blocked','saved')),PRIMARY KEY(owner_id,id));`);
- initializeGenerationJobMetadata(db);
- const trusted={request:structuredClone(sample.request),selectedPlaces:[],protectedBookings:[],fixedAppointments:[]};
- let calls=0,live=true,allowed=true;
- const scope={authorized:()=>live,assertLive(){if(!live)throw Object.assign(new Error('SESSION_NOT_LIVE'),{code:'SESSION_NOT_LIVE'})}};
- const model={schemaVersion:1,result:'flexible',plan:structuredClone(sample.draftReady.outcome.plan),uncertainties:[],question:null};
- const config={db,scope,clock:()=>now,referenceFixtures:true,readAuthorizedContext:id=>allowed&&id===trusted.request.requestId?trusted:null,
-  readObservations:()=>[],fetcher:async()=>{calls++;return {ok:true,json:async()=>({status:'completed',output:[
-   {type:'message',content:[{type:'output_text',text:JSON.stringify(model)}]}]})}}};
- async function open(ownerId){
-  const handler=createUnifiedFixtureHttp({...config,ownerId});
-  const server=createServer(handler);
-  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  t.after(()=>new Promise(resolve=>server.close(resolve)));
-  const base='http://127.0.0.1:'+server.address().port;
-  return async (path,body,signal)=>{
-   const options=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
-   const result=await fetch(base+prefix+path,{...options,signal});
-   assert.equal(result.headers.get('cache-control'),'no-store');
-   return {status:result.status,body:await result.json()};
-  };
- }
- return {open,trusted,db,calls:()=>calls,deny:()=>{allowed=false},logout:()=>{live=false},config};
-}
+import {setup,sample,prefix,madridSevillaScenario} from './unified-http-setup.mjs';
 test('five proposed HTTP operations execute through the attempt ledger and saved owner record',async t=>{
  const f=await setup(t),a=await f.open('fixture-A');
  assert.deepEqual(await a('/trips'),{status:200,body:{trips:[]}});
@@ -129,17 +98,8 @@ test('device fixture requires independent operator scenario and the authenticate
 
 test('v28 device host preserves suggested dates, daily plan and group estimate through all five HTTP operations',async t=>{
  const {createFixtureServer}=await import('../server/device-fixture.mjs');
- const v28=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-v28-suggested-trip.json',import.meta.url),'utf8'));
- const plan=structuredClone(v28.draftReady.outcome.plan);
- delete plan.suggestedDates.source;
- const days=JSON.parse(JSON.stringify(plan.suggestedProgram.referencePlan.days,(key,value)=>{
-  if(['readiness','cost','costEvidence','alternatives'].includes(key)){return undefined}
-  if(value&&typeof value==='object'&&Object.hasOwn(value,'verification')){return {basis:value.basis,citations:[]}}
-  return value;
- }));
- plan.suggestedProgram={days};
- const f=createFixtureServer({generationStrategy:'unified_fixture',unifiedScenario:{request:v28.request,
-  model:{schemaVersion:2,result:'flexible',plan,uncertainties:[],question:null}}});
+ const {request,model,v28}=madridSevillaScenario();
+ const f=createFixtureServer({generationStrategy:'unified_fixture',unifiedScenario:{request,model}});
  await new Promise(resolve=>f.server.listen(0,'127.0.0.1',resolve));
  t.after(()=>new Promise(resolve=>f.server.close(resolve)));
  const {default:fx}=await import('../mobile/ui/unified-fixture-client.cjs');
@@ -323,4 +283,210 @@ test('application transport recovers a committed save whose successful reply was
  assert.equal((await api.list()).trips.length,1);
  assert.equal(starts,1);
  assert.equal(saves,1);
+});
+
+test('v28 edit: recover, save and reopen a flat program using the actual HTTP reader',async t=>{
+ const scenario=madridSevillaScenario();
+ const f=await setup(t,scenario);
+ const ownerId='fixture-A';
+ const a=await f.open(ownerId);
+ const {default:fx}=await import('../mobile/ui/unified-fixture-client.cjs');
+ const draft=await a('/requests',scenario.request);
+ assert.equal(draft.status,200);
+ assert.deepEqual(await a('/recover',scenario.request),draft);
+ const {save}=fx.attemptView(draft.body,scenario.request.requestId);
+ const first=await a('/save',save);
+ assert.equal(first.status,200);
+ const trip=first.body;
+ const day=trip.plan.suggestedProgram.days[1];
+ const request={requestId:randomUUID(),tripId:trip.id,baseRevision:trip.revision,dayId:day.id,
+  change:{kind:'replace',visitId:day.visits[0].id,reason:'rain'}};
+ const tasks=[];
+ function model(task){
+  tasks.push(structuredClone(task));
+  const visit=task.day.visits[0];
+  visit.id='indoor-v28';
+  visit.title='معرض تجريبي في مدريد';
+  visit.place.name=visit.title;
+  task.day.legs[0].toId=visit.id;
+  task.day.legs[1].fromId=visit.id;
+  return task.day;
+ }
+ const edit=()=>dayEditFixture(f.db,{ownerId,clock:f.config.clock,authorize:f.config.scope.authorized,
+  protectedContext:()=>JSON.stringify(f.trusted),syntheticModel:model});
+ const stay={...request,requestId:randomUUID(),change:{kind:'change_lodging',lodgingGroupId:'missing',optionId:'unknown'}};
+ const blocked=await edit().propose(stay);
+ assert.equal(blocked.status,'blocked');
+ assert.match(blocked.reason,/مبيت/);
+ assert.deepEqual(await edit().propose(stay),blocked);
+ assert.equal(tasks.length,0);
+ assert.deepEqual(await a('/trips/'+trip.id),first);
+ const preview=await edit().propose(request);
+ assert.equal(preview.status,'ready');
+ assert.deepEqual(tasks[0].travelers,{adults:2,children:1});
+ assert.equal(tasks[0].dates,'suggestion');
+ assert.deepEqual(await edit().propose(request),preview);
+ const path='/trips/'+trip.id;
+ assert.deepEqual(await a(path),first);
+ const {tripId,dayId,requestId,baseRevision}=request;
+ const decision={tripId,dayId,requestId,baseRevision,previewId:preview.previewId,decisionId:randomUUID(),decision:'approve'};
+ const receipt=edit().decide(decision);
+ assert.deepEqual(edit().decide(decision),receipt);
+ const reopen=await f.open(ownerId);
+ const saved=await reopen(path);
+ assert.equal(saved.status,200);
+ const expected=structuredClone(trip.plan.suggestedProgram.days);
+ expected[1]=preview.days[0];
+ assert.deepEqual(saved.body.plan.suggestedProgram.days,expected);
+ assert.deepEqual(saved.body.timing,trip.timing);
+ const view=fx.savedView(saved.body);
+ assert.equal(view.plan.cost,null);
+ assert.match(JSON.stringify(view.plan.program.days[1]),/معرض تجريبي/);
+ const list=(await reopen('/trips')).body;
+ assert.equal(list.trips.length,1);
+ assert.equal(list.trips[0].revision,trip.revision+1);
+ assert.match(fx.savedList(list)[0].text,/تواريخ مقترحة/);
+ assert.deepEqual(await reopen('/save',save),saved);
+ assert.equal((await (await f.open('fixture-B'))(path)).status,404);
+ assert.equal(f.calls(),1);
+ assert.equal(tasks.length,1);
+});
+
+async function pendingSave(t){
+ const f=await setup(t),api=await f.open('fixture-A');
+ const {body:draft}=await api('/requests',sample.request);
+ const save={...sample.save,draftId:draft.outcome.draftId,resultRevision:draft.outcome.revision};
+ return {f,api,save,draft};
+}
+
+for(const [label,change] of [
+ ['missing trip','DELETE FROM owned_trips'],
+ ['foreign trip',"UPDATE owned_trips SET owner_id='fixture-B'"],
+ ['wrong request',"UPDATE owned_trips SET body=json_set(body,'$.trip.requestId','00000000-0000-4000-8000-000000000099')"],
+ ['changed context',"UPDATE owned_trips SET body=json_set(body,'$.trip.context.destination.value','different')"],
+ ['damaged content',"UPDATE owned_trips SET body=json_remove(body,'$.trip.context')"],
+ ['stale revision','UPDATE owned_trips SET revision=revision+1']
+]){
+ test('lost save response cannot produce false success on '+label,async t=>{
+  const {f,api,save}=await pendingSave(t);
+  assert.equal((await api('/save',save)).status,200);
+  f.db.exec(change);
+  const reopen=await f.open('fixture-A');
+  for(const path of ['/recover','/requests','/save']){
+   const result=await reopen(path,path==='/save'?save:sample.request);
+   assert.deepEqual(result,{status:409,body:{error:'REQUEST_CONFLICT'}});
+  }
+  assert.equal(f.calls(),1);
+ });
+}
+
+test('invalid saved shape never consumes the only draft or commits a broken trip',async t=>{
+ const {f,api,save,draft}=await pendingSave(t);
+ const original=f.db.prepare('SELECT body FROM owned_generation_drafts').get().body;
+ f.db.exec("UPDATE owned_generation_drafts SET body=json_set(body,'$.outcome.uncertainties',json('[123]'))");
+ assert.equal((await api('/save',save)).status,503);
+ assert.equal(f.db.prepare('SELECT count(*) AS n FROM owned_trips').get().n,0);
+ assert.equal(f.db.prepare('SELECT status FROM owned_attempts').get().status,'draft_ready');
+ assert.equal(f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(original).changes,1);
+ assert.deepEqual((await api('/recover',sample.request)).body,draft);
+ assert.equal((await api('/save',save)).status,200);
+ assert.equal(f.calls(),1);
+});
+
+test('disconnect after commit reopens the same trip across concurrent save retries',async t=>{
+ const {f,save,draft}=await pendingSave(t);
+ const handler=createUnifiedFixtureHttp({...f.config,ownerId:'fixture-A'});
+ let committed=false;
+ const server=createServer((req,res)=>{
+  // Drop the actual loopback connection at the HTTP response boundary.
+  res.end=()=>{
+   committed=f.db.prepare('SELECT status FROM owned_attempts').get().status==='saved';
+   res.destroy();
+   return res;
+  };
+  return handler(req,res);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const url='http://127.0.0.1:'+server.address().port+prefix+'/save';
+ await assert.rejects(fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(save)}),TypeError);
+ assert.equal(committed,true);
+ const reopen=await f.open('fixture-A');
+ const recovered=await reopen('/recover',sample.request);
+ assert.equal(recovered.body.status,'saved');
+ assert.equal(recovered.body.tripId,draft.tripId);
+ const current=await reopen('/trips/'+draft.tripId);
+ assert.equal(current.status,200);
+ const retries=await Promise.all([reopen('/save',save),reopen('/save',save)]);
+ assert.deepEqual(retries,[current,current]);
+ assert.equal((await reopen('/trips')).body.trips.length,1);
+ assert.equal(f.calls(),1);
+});
+
+test('the original plan request recovers its dated trip without replaying a stale write',async t=>{
+ const {f,api,save}=await pendingSave(t);
+ const {body:current}=await api('/save',save);
+ const {preview,conversion,approve}=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-trip-lifecycle.json',import.meta.url),'utf8'));
+ const ownerId='fixture-A',clock=f.config.clock,expires=clock()+60000;
+ const binding={tripId:current.id,draftId:current.draftId,baseRevision:current.revision};
+ Object.assign(conversion,binding);
+ Object.assign(preview,binding);
+ Object.assign(approve,{tripId:current.id,baseRevision:current.revision});
+ f.db.prepare("INSERT INTO owned_attempts(owner_id,id,created_at,status,input_fingerprint,result_trip_id,result_revision,result_expires_at) VALUES(?,?,?,'draft_ready',?,?,?,?)")
+  .run(ownerId,conversion.requestId,clock(),'conversion',current.id,current.revision,expires);
+ f.db.prepare('INSERT INTO owned_generation_drafts(owner_id,id,expires_at,body) VALUES(?,?,?,?)')
+  .run(ownerId,conversion.requestId,expires,JSON.stringify({version:1,kind:'unified_conversion_fixture',baseSnapshot:current,conversion,preview}));
+ const access=flexibleFixtureAccess(f.db,{ownerId,clock});
+ const result=access.decideConversion(conversion.requestId,approve);
+ assert.equal(result.trip.kind,'dated');
+ assert.equal(result.trip.requestId,conversion.requestId);
+ const reopen=await f.open(ownerId);
+ const recovered={status:200,body:{status:'saved',requestId:save.requestId,tripId:current.id,outcome:null}};
+ assert.deepEqual(await reopen('/recover',sample.request),recovered);
+ assert.deepEqual(await reopen('/requests',sample.request),recovered);
+ assert.equal((await reopen('/save',save)).status,409);
+ assert.deepEqual(await reopen('/trips/'+current.id),{status:200,body:result.trip});
+ assert.deepEqual(await reopen('/trips').then(r=>r.body.trips.map(s=>[s.id,s.kind,s.revision])),[[current.id,'dated',2]]);
+ assert.deepEqual(access.decideConversion(conversion.requestId,approve),result);
+ f.db.prepare('DELETE FROM owned_attempts WHERE id=?').run(conversion.requestId);
+ assert.equal((await reopen('/recover',sample.request)).status,409);
+ assert.equal(f.calls(),1);
+});
+
+test('published flexible draft rejects valid text substitution on recover and save',async t=>{
+ const {f,api,save,draft}=await pendingSave(t);
+ const original=f.db.prepare('SELECT body FROM owned_generation_drafts').get().body;
+ const changed=JSON.parse(original);
+ changed.outcome.uncertainties=['توقيت الزيارة يحتاج إلى مراجعة'];
+ const replace=f.db.prepare('UPDATE owned_generation_drafts SET body=?');
+ replace.run(JSON.stringify(changed));
+ const recovered=await api('/recover',sample.request);
+ const saved=await api('/save',save);
+ const unavailable={status:503,body:{error:'FIXTURE_UNAVAILABLE'}};
+ assert.deepEqual(recovered,unavailable);
+ assert.deepEqual(saved,unavailable);
+ assert.deepEqual((await api('/trips')).body.trips,[]);
+ replace.run(original);
+ assert.deepEqual((await api('/recover',sample.request)).body,draft);
+ assert.equal((await api('/save',save)).status,200);
+ assert.equal(f.db.prepare('SELECT count(*) AS n FROM flexible_fixture_publications').get().n,0);
+ assert.equal(f.calls(),1);
+});
+
+test('missing flexible publication digest cannot be recreated from a draft',async t=>{
+ const {f,api,save}=await pendingSave(t);
+ f.db.exec('DELETE FROM flexible_fixture_publications');
+ assert.equal((await api('/requests',sample.request)).status,503);
+ assert.equal((await api('/save',save)).status,503);
+ assert.equal(f.calls(),1);
+});
+
+test('publication failure rolls back draft and does not repeat generation',async t=>{
+ const f=await setup(t),api=await f.open('fixture-A');
+ f.db.exec("CREATE TRIGGER fail_publication BEFORE INSERT ON flexible_fixture_publications BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
+ assert.equal((await api('/requests',sample.request)).status,503);
+ assert.equal(f.db.prepare('SELECT count(*) AS n FROM owned_generation_drafts').get().n,0);
+ assert.equal(f.db.prepare('SELECT status FROM owned_attempts').get().status,'started');
+ assert.equal((await api('/requests',sample.request)).body.status,'unknown_outcome');
+ assert.equal(f.calls(),1);
 });

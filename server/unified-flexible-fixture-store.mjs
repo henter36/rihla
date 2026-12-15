@@ -1,8 +1,10 @@
 // #598 offline transaction proof. Accepts ONLY an isolated in-memory SQLite
 // fixture with pre-seeded, shape-validated trusted snapshots. Not a public
 // store or an authorization/retention implementation. Never register in HTTP.
+import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
 import {createHash} from 'node:crypto';
 import {prepareFlexibleConversionDecision} from './unified-flexible-conversion-candidate.mjs';
+import {readUnifiedSavedFixture,readUnifiedSavedTripValue} from './unified-saved-fixture-reader.mjs';
 import {prepareFirstFlexibleTrip} from './unified-flexible-save-candidate.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
@@ -15,12 +17,11 @@ function assertMemory(db){
  }
 }
 function decodeSaved(row){
- if(!row){return null}
- const record=JSON.parse(row.body);
- if(record.kind!=='private_flexible_fixture'||record.version!==1||
-  record.trip==null||!['flexible','dated'].includes(record.trip.kind)||record.trip.id!==row.id||record.trip.revision!==row.revision||
-  !revision(record.resultRevision)){throw fail('UNIFIED_FIXTURE_RECORD_INVALID')}
- return record;
+ try{return readUnifiedSavedFixture(row)}
+ catch(error){
+  if(error.code==='UNIFIED_SAVED_RECORD_INVALID'){throw fail('UNIFIED_FIXTURE_RECORD_INVALID')}
+  throw error;
+ }
 }
 function checkSave(save){
  if(!uuid(save.requestId)||!uuid(save.draftId)||!revision(save.resultRevision)||
@@ -37,7 +38,44 @@ function decisionFingerprint(conversionId,decision){
 function matches(record,save){
  return record!=null&&record.trip.requestId===save.requestId&&record.trip.draftId===save.draftId&&record.resultRevision===save.resultRevision;
 }
-export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSaveContext}={}){
+// Structural coverage for services. An unselected lodging alternative or a proposed
+// service is not a protected booking. No claim of live verification here.
+const reviewRequired=()=>fail('UNIFIED_CONVERSION_REVIEW_REQUIRED');
+function protectedServices(journey){
+ const services=[...journey.travelSegments];
+ for(const group of journey.lodging){
+  const chosen=group.options.find(option=>option.id===group.chosenOptionId);
+  if(chosen){services.push(chosen)}
+ }
+ return services.filter(service=>service.protectedBookingId!==null);
+}
+function uncoveredBookings(journey,bookings){
+ const remaining=new Set(bookings);
+ for(const service of protectedServices(journey)){
+  if(!bookings.has(service.protectedBookingId)||service.bookingStatus==='proposal_only'||
+   service.origin==='model_suggestion'){throw reviewRequired()}
+  // The same lodging reservation may cover several nights.
+  remaining.delete(service.protectedBookingId);
+ }
+ return remaining;
+}
+function checkProtectedSchedule(trip,ownerId,readProtectedVisit){
+ const {context,journey}=trip;
+ const bookings=new Set(context.protectedBookingRefs);
+ const fixed=new Set(context.fixedAppointmentRefs);
+ if([...fixed].some(id=>bookings.has(id))){throw reviewRequired()}
+ const appointments=[];
+ function resolve(category,id){
+  const fact=readProtectedVisit?.(ownerId,trip.id,category,id);
+  if(fact?.id!==id){throw reviewRequired()}
+  appointments.push(fact);
+ }
+ for(const id of fixed){resolve('appointment',id)}
+ // A ticket can be a booked visit. Only the trusted reader can identify it.
+ for(const id of uncoveredBookings(journey,bookings)){resolve('booking',id)}
+ if(inspectReferenceProtected(journey.referencePlan,appointments).length){throw reviewRequired()}
+}
+export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSaveContext,readProtectedVisit}={}){
  assertMemory(db);
  if(!validOwner(ownerId)){throw fail('UNIFIED_FIXTURE_OWNER_REQUIRED')}
  if(assertFirstSaveContext!==undefined&&typeof assertFirstSaveContext!=='function'){
@@ -65,6 +103,8 @@ export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSave
   const snapshot=JSON.parse(body.body);
   if(snapshot.kind!=='unified_flexible_fixture'||snapshot.version!==1){throw fail('UNIFIED_FIXTURE_RECORD_INVALID')}
   const trip=prepareFirstFlexibleTrip({request:snapshot.request,outcome:snapshot.outcome,save,tripId:row.result_trip_id});
+  // Validate before consuming the draft, including fields outside the planner checks.
+  readUnifiedSavedTripValue(trip);
   insert.run(trip.id,ownerId,trip.revision,JSON.stringify({version:1,kind:'private_flexible_fixture',resultRevision:save.resultRevision,trip}));
   if(mark.run(ownerId,save.requestId,trip.id,save.resultRevision,body.expires_at).changes!==1||
    remove.run(ownerId,save.requestId).changes!==1){throw fail('UNIFIED_FIXTURE_SAVE_STALE')}
@@ -102,14 +142,24 @@ export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSave
    snapshot.conversion?.requestId!==conversionId){throw fail('UNIFIED_FIXTURE_RECORD_INVALID')}
   return {snapshot,expires:body.expires_at};
  }
+ function applyConversion(current,trip,decision){
+  const creationRequestId=current.trip.requestId;
+  const creation=attempt.get(ownerId,creationRequestId);
+  if(creation?.status!=='saved'||creation.result_trip_id!==trip.id){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
+  const body=JSON.stringify({...current,version:2,creationRequestId,trip});
+  decodeSaved({id:trip.id,revision:trip.revision,body});
+  checkProtectedSchedule(trip,ownerId,readProtectedVisit);
+  if(update.run(trip.revision,body,ownerId,trip.id,decision.baseRevision).changes!==1){
+   throw fail('UNIFIED_FIXTURE_CONVERSION_STALE');
+  }
+ }
  function commitDecision(conversionId,decision,fingerprint,now){
   const {snapshot,expires}=conversionSnapshot(conversionId,decision,now);
   const current=decodeSaved(saved.get(ownerId,decision.tripId));
   if(!current){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
   const result=prepareFlexibleConversionDecision({...snapshot,current:current.trip,decision});
   const approved=result.status==='approved_candidate',trip=result.trip;
-  if(approved&&update.run(trip.revision,JSON.stringify({...current,trip}),ownerId,trip.id,
-   decision.baseRevision).changes!==1){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
+  if(approved){applyConversion(current,trip,decision)}
   const status=approved?'saved':'blocked';
   if(settle.run(status,ownerId,conversionId,trip.id,decision.baseRevision,expires).changes!==1||
    remove.run(ownerId,conversionId).changes!==1){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
