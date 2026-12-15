@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>رِحلة — متابعة إعداد البرنامج</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f5;color:#172a26;font-family:system-ui,sans-serif;line-height:1.7}main{max-width:700px;margin:auto;padding:18px}header{display:flex;justify-content:space-between;align-items:center}h1{font-size:1.35rem;margin:8px 0}h2{font-size:1.1rem;margin:0 0 8px}section{background:#fff;border:1px solid #d8e2de;border-radius:16px;padding:18px;margin:12px 0}small,.muted{color:#50635c}button{font:inherit;min-height:46px;border:1px solid #aabbb4;background:white;color:#213b32;padding:9px 15px;border-radius:10px;cursor:pointer}button.primary{background:#12664f;color:white;border-color:#12664f}button:disabled{opacity:.5;cursor:default}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.actions button{flex:1 1 150px}button:focus-visible{outline:3px solid #be8b35;outline-offset:2px}.status{font-weight:bold;color:#12664f}.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.metrics div{background:#eff4f1;padding:10px;border-radius:10px}.number{display:block;font-size:1.5rem;font-weight:bold}.notice{border-right:3px solid #a57a36;padding-right:12px}.hidden{display:none}#log{font-size:.82rem;padding-right:20px;overflow-wrap:anywhere}hr{border:0;border-top:1px solid #d8e2de}label{display:flex;gap:8px;align-items:center;min-height:44px}input{width:20px;height:20px}
+</style></head>
+<body><main><header><strong>رِحلة</strong><small>تصور GPT مستقل · بيانات اصطناعية</small></header><h1>مدريد وإشبيلية</h1><p class="muted">بالغان وطفل · التواريخ مرنة</p>
+<section><h2>إعداد رحلتك</h2><p id="status" class="status" role="status" aria-live="polite"></p><p id="detail"></p>
+<div id="consent"><label><input type="checkbox" id="approve">أوافق على استخدام هذه البيانات لإعداد الخطة.</label></div>
+<div id="plan" class="hidden"><hr><strong>تواريخ مقترحة — 22 إلى 25 ديسمبر</strong><p>أربعة أيام · مثال محاكاة لا يثبت التوفر أو التكلفة.</p></div>
+<div class="actions"><button id="start" class="primary">أعدّ رحلتي</button><button id="resume">استرجع الحالة</button><button id="save" class="primary">احفظ في رحلاتي</button><button id="open">عرض رحلاتي</button></div>
+<p class="notice muted">يمكنك مغادرة الشاشة والعودة إلى المحاولة نفسها. لن نبدأ بحثًا آخر لمجرد انقطاع الاتصال. ليس في هذا التصور بحث أو حجز أو إنفاق فعلي.</p></section>
+<section><h2>محاكاة الاختبار — للمراجعين فقط</h2><div class="actions"><button id="dispatch">بدء النقل</button><button id="offline">قطع الاتصال</button><button id="online">عودة الاتصال</button><button id="leave">مغادرة الشاشة</button><button id="complete">اكتمال النموذج</button><button id="restart">إعادة تشغيل الخادم</button><button id="revoke">سحب الإذن</button><button id="reset">إعادة ضبط المحاكاة</button></div>
+<div class="metrics" aria-label="عدادات المحاكاة"><div><small>نقل النموذج</small><span id="calls" class="number">0</span></div><div><small>الرحلات المحفوظة</small><span id="saved" class="number">0</span></div></div><ol id="log"></ol></section>
+</main><script>
+'use strict';
+// Offline state model, not a production coordinator or a durable store.
+// A single synthetic attempt. Explicit reset starts a new demonstration.
+let state={phase:'idle',online:true,allowed:false,calls:0,saved:0,known:null,events:[]};
+const $=id=>document.getElementById(id);
+const record=msg=>{state.events.unshift(msg);render()};
+const canRead=()=>state.online&&state.allowed;
+function read(){if(!state.online){record('لا اتصال؛ لا طلب جديد');return}if(!state.allowed){state.known=null;record('لا صلاحية لقراءة هذه المحاولة');return}state.known=state.phase;record('قراءة المحاولة نفسها دون إرسال للنموذج')}
+const copy={
+ idle:['جاهز للإعداد','وافق على البيانات ثم ابدأ مرة واحدة.'],
+ queued:['تم استلام طلبك','لم يبدأ الاتصال بالنموذج بعد. يمكنك العودة لاحقًا.'],
+ running:['نعمل على إعداد رحلتك','الخادم يثبت أن هذه المحاولة قيد التنفيذ. لا نسبة إنجاز أو وقت وهمي.'],
+ unknown_outcome:['نتيجة الطلب غير محسومة','لا نعلم إن اكتمل الاتصال السابق. استرجع الحالة؛ لن نعيد البحث تلقائيًا.'],
+ draft_ready:['برنامج مقترح جاهز للمراجعة','راجع التواريخ والتقديرات قبل الحفظ. لا تأكيد حجز.'],
+ saved:['حُفظت رحلتك','افتحها من رحلاتي دون بحث جديد.'],
+ unavailable:['تعذر استرجاع النتيجة','لا نعدك بإعادة التنفيذ تلقائيًا.']
+};
+function render(){
+ const visible=state.allowed?state.known:null;
+ let [title,detail]=copy[visible??'idle'];
+ if(!state.online){title='الاتصال منقطع';detail='الحالة السابقة ليست دليلًا على النتيجة الحالية. استرجع المحاولة عند العودة.'}
+ else if(!state.allowed&&state.phase!=='idle'){title='لا صلاحية لعرض المحاولة';detail='تتطلب إعادة الإذن مراجعة مستقلة؛ لا إعادة إرسال.'}
+ else if(state.allowed&&state.known===null&&state.phase!=='idle'){title='استرجع محاولتك';detail='معرّف المحاولة باقٍ؛ استعلم عن حالتها الحالية.'}
+ $('status').textContent=title;$('detail').textContent=detail;
+ $('plan').classList.toggle('hidden',!(canRead()&&['draft_ready','saved'].includes(visible)));
+ $('start').disabled=!state.online||state.phase!=='idle'||!$('approve').checked;
+ $('approve').disabled=state.phase!=='idle';$('resume').disabled=state.phase==='idle'||!canRead();
+ $('save').disabled=!(canRead()&&visible==='draft_ready');
+ $('open').disabled=!(canRead()&&visible==='saved');
+ $('dispatch').disabled=state.phase!=='queued'||!state.allowed;
+ $('complete').disabled=state.phase!=='running';
+ $('offline').disabled=!state.online;$('online').disabled=state.online;
+ $('revoke').disabled=!state.allowed;$('restart').disabled=state.phase==='idle';
+ $('calls').textContent=state.calls;$('saved').textContent=state.saved;
+ $('log').replaceChildren(...state.events.map(msg=>{const li=document.createElement('li');li.textContent=msg;return li}));
+}
+$('approve').onchange=render;
+$('start').onclick=()=>{if($('start').disabled)return;state.allowed=true;state.phase='queued';state.known='queued';record('قبول محفوظ لمعرّف واحد قبل أي اتصال')};
+$('dispatch').onclick=()=>{if($('dispatch').disabled)return;state.phase='running';state.calls++;if(canRead())state.known='running';record('اتصال اصطناعي واحد بعد إثبات بدء العمل')};
+$('offline').onclick=()=>{state.online=false;state.known=null;record('انقطع المتصفح، لا تغيير في حالة الخادم')};
+$('online').onclick=()=>{state.online=true;read()};
+$('leave').onclick=()=>{state.known=null;record('غادرت الشاشة؛ بقي مرجع المحاولة، لم تُنشأ أخرى')};
+$('resume').onclick=read;
+$('complete').onclick=()=>{if(state.phase!=='running')return;state.phase=state.allowed?'draft_ready':'unavailable';if(canRead())state.known=state.phase;record('انتهى النقل؛ النتيجة لا تنشر عند فقد الإذن')};
+$('restart').onclick=()=>{if(state.phase==='running')state.phase='unknown_outcome';state.known=null;record('استعادة السجل: نقل بدأ بلا نتيجة ثابتة لا يعاد؛ المحفوظ والمنتظر يبقيان')};
+$('revoke').onclick=()=>{state.allowed=false;state.known=null;record('سحب الإذن؛ إخفاء النتيجة ومنع الحفظ')};
+$('save').onclick=()=>{if($('save').disabled)return;state.phase='saved';state.known='saved';state.saved=1;record('حفظ واحد بالهوية نفسها')};
+$('open').onclick=read;
+$('reset').onclick=()=>{state={phase:'idle',online:true,allowed:false,calls:0,saved:0,known:null,events:[]};$('approve').checked=false;render()};
+render();
+</script></body></html>
