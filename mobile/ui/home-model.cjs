@@ -23,6 +23,7 @@ const dates=t=>t.startDate?f.dateRange(t.startDate,t.endDate):'التواريخ 
 function tripCard(focus,today){
  if(!focus)return null;
  const base={tripId:focus.id,title:focus.destination??'رحلة بلا وجهة بعد',text:dates(focus)};
+ if(focus.readiness==='draft'){return {...base,tag:'مسودة · فيها انتقال غير متحقق',cta:'افتح المسودة',action:'program'}}
  if(focus.phase==='planning')return {...base,tag:'مسودة',cta:'استكمل البرنامج',action:'program'};
  if(focus.phase==='during')return {...base,tag:'الرحلة جارية',cta:'تابع في «الآن»',action:'now'};
  if(focus.phase==='after')return {...base,tag:'رحلة سابقة',cta:'عرض الرحلة',action:'program'};

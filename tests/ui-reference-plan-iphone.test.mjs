@@ -49,7 +49,7 @@ test('a saved trip model with the plan opens as the model program; a legacy mode
 test('the new-trip flow sends a model draft to its own step and saves with the proposed body', () => {
   const flow = src('../mobile/ui/screens/NewTripFlow.js');
   assert.match(flow, /const stepFor=d=>rv\.fromDraft\(d\)\?'plan':'draft';/);
-  assert.match(flow, /api\.approveReference\(attempt,rv\.saveBody\(reference\.revision\)\)/);
+  assert.match(flow, /api\.approveReference\(attempt,rv\.saveBody\(reference\.revision,reference\.draftOnly\)\)/);
   // Saving needs the traveler's acknowledgement; no route review or place picking on this path.
   assert.match(flow, /disabled=\{busy\|\|!accepted\|\|!reference\.canSave\} onPress=\{saveReference\}/);
   assert.match(flow, /\{!reference\.canSave&&<Banner tone="warn" text=\{rv\.SAVE\.blocked\}\/>\}/);
@@ -121,4 +121,18 @@ test('«تأخرت» says it is not available for a model trip instead of failin
 test('the legacy draft view is not built from a model-plan envelope (it has no legacy model)', () => {
   assert.match(src('../mobile/ui/screens/NewTripFlow.js'), /const dv=draft&&!reference&&nt\.draftView\(draft\);/);
   assert.equal(Object.hasOwn(env.draft, 'model'), false);
+});
+
+test('Madrid v3 needs explicit draft permission and never saves as planning', () => {
+  const sample = JSON.parse(src('../contracts/examples/proposed/reference-partial-schedule-v3.json'));
+  const draft = rv.fromDraft(sample.draft);
+  assert.equal(draft.canSave, true);
+  assert.deepEqual(rv.saveBody(draft.revision, draft.draftOnly), sample.save);
+  for (const patch of [{canSaveDraft:false},{canSaveDraft:undefined},{canApprove:true}]) {
+    assert.equal(rv.fromDraft({...sample.draft,...patch}).canSave,false);
+  }
+  const view = rv.planView(draft.plan);
+  assert.equal(view.days.length,2);
+  assert.equal(view.days[0].items.find(item=>item.unverified)?.text,'انتقال غير متحقق');
+  assert.doesNotMatch(view.days[1].label,/غير متحقق/);
 });
