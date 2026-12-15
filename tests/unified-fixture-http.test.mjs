@@ -31,8 +31,9 @@ async function setup(t){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const base='http://127.0.0.1:'+server.address().port;
-  return async (path,body)=>{
-   const result=await fetch(base+prefix+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  return async (path,body,signal)=>{
+   const options=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+   const result=await fetch(base+prefix+path,{...options,signal});
    assert.equal(result.headers.get('cache-control'),'no-store');
    return {status:result.status,body:await result.json()};
   };
@@ -213,4 +214,51 @@ test('operator v28 scenario matches the actual traveler request and consent buil
  assert.deepEqual(saved.timing,approved.body.timing);
  assert.ok(!JSON.stringify(saved).includes(approved.body.authorizationRef));
  assert.equal(fx.savedList(await api.list())[0].id,saved.id);
+});
+
+test('lost HTTP connection while generation is in progress is recoverable without another dispatch',{timeout:15000},async t=>{
+ const f=await setup(t),original=f.config.fetcher;
+ let dispatches=0,notifyStarted,release;
+ const started=new Promise(resolve=>{notifyStarted=resolve});
+ const gate=new Promise(resolve=>{release=resolve});
+ f.config.fetcher=async(...args)=>{
+  dispatches++;notifyStarted();
+  await gate;
+  return original(...args);
+ };
+ const a=await f.open('fixture-A'),controller=new AbortController();
+ const first=a('/requests',sample.request,controller.signal);
+ const lost=assert.rejects(first,{name:'AbortError'});
+ try{
+  await started;
+  controller.abort();
+  await lost;
+  const pending={status:200,body:{requestId:sample.request.requestId,status:'unknown_outcome',tripId:null,outcome:null}};
+  assert.deepEqual(await a('/recover',sample.request),pending);
+  assert.deepEqual(await a('/requests',sample.request),pending);
+  assert.equal(dispatches,1);
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,0);
+ }finally{
+  controller.abort();release();
+ }
+ // Poll only the existing recover operation. Never dispatch a new request
+ // because the browser stopped waiting for the original HTTP response.
+ let ready;
+ for(let i=0;i<100;i++){
+  ready=await a('/recover',sample.request);
+  if(ready.body.status==='draft_ready'){break}
+  assert.equal(ready.body.status,'unknown_outcome');
+  await new Promise(resolve=>setTimeout(resolve,10));
+ }
+ assert.equal(ready.body.status,'draft_ready');
+ assertSchema('UnifiedTripFixtureAttemptProposed',ready.body);
+ const save={...sample.save,draftId:ready.body.outcome.draftId,resultRevision:ready.body.outcome.revision};
+ const saved=await a('/save',save);
+ assert.equal(saved.status,200);
+ assert.deepEqual(await a('/save',save),saved);
+ assert.deepEqual(await a('/trips/'+saved.body.id),saved);
+ assert.deepEqual(await a('/recover',sample.request),{status:200,body:{requestId:sample.request.requestId,status:'saved',tripId:saved.body.id,outcome:null}});
+ assert.equal(dispatches,1);
+ assert.equal(f.calls(),1);
+ assert.equal((await a('/trips')).body.trips.length,1);
 });
