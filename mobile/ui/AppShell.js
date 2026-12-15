@@ -216,6 +216,27 @@ function editTarget(model,visit){
  return item?{activityId:item.activityId,title:item.title,dayId:day.id,booked:em.isBooked(item)}:null;
 }
 
+function homeBookingProps(offline,mail,setDest,setNewTrip){
+ if(offline){return {arrival:null,onStartFrom:null}}
+ const onStartFrom=id=>{
+  const initial=mail.formFor(id);
+  if(initial){setDest('trips');setNewTrip({initial})}
+ };
+ return {arrival:mail.arrivals?.[0],onStartFrom};
+}
+
+function tripActions(offline,focus,runAction,openFlexible,fixture){
+ return {onAction:focus?runAction:null,onOpenFlexible:offline?null:openFlexible,fixture:offline?null:fixture};
+}
+
+function checklistProps(focus,checksText,toggleCheck){
+ if(!focus){return {checks:{},onToggleCheck:null}}
+ return {checks:cm.readChecks(checksText,focus.id),onToggleCheck:(itemId,done)=>toggleCheck(focus.id,itemId,done)};
+}
+
+const tabBadge=(phase,badge)=>phase==='during'?null:badge;
+const previewLabel=preview=>preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي';
+
 export default function AppShell({source,today,name,onExit,offlineStore}){
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
  const [offline,setOffline]=useState(null);// {savedAt} while showing the stored copy
@@ -520,7 +541,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const flowOpen=!!(sheet||placing||editFlow);// one full-screen flow at a time over the program
  const refTrip=program&&rv.fromTripModel(program.model);
  return <ResultSourceContext.Provider value={data.resultSource??null}><SafeAreaView style={s.safe}>
-  {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{source.preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي'}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
+  {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{previewLabel(source.preview)}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
   <ShellHeader active={dest==='more'||dest==='account'} onMore={()=>{setNote('');setDest('more')}}/>
   <View style={{flex:1}} role="main">
    {offline&&<View style={{padding:12}} role="status"><Banner text={`${om.freshness(offline.savedAt,Date.now())} · ${om.OFFLINE_NOTE}`}/></View>}
@@ -542,14 +563,13 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
      {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}
      {...recheckProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,today,!offline&&recheckDay)}/>}
    {dest==='trips'&&!program&&flexTrip&&<FlexibleTrip trip={flexTrip} onBack={()=>setFlexTrip(null)}/>}
-   {dest==='trips'&&!program&&!flexTrip&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} onAction={data.focus?runAction:null} onForward={()=>setDest('account')} account={tr.accountFromPrefs(data.preferences)}
-     flexible={data.flexible??[]} onFlexibleSaved={flexibleSaved} onOpenFlexible={offline?null:openFlexible} fixture={offline?null:fixture}/>}
-   {dest==='home'&&<HomeScreen view={hm.homeView({focus:data.focus,today,flexible:data.flexible??[]})} onAction={homeAction} onStart={startTrip} onTrips={openTripList} arrival={offline?null:mail.arrivals?.[0]}
-     onStartFrom={offline?null:id=>{const initial=mail.formFor(id);if(initial){setDest('trips');setNewTrip({initial})}}} onForward={()=>setDest('account')}/>}
+   {dest==='trips'&&!program&&!flexTrip&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} {...tripActions(offline,data.focus,runAction,openFlexible,fixture)} onForward={()=>setDest('account')} account={tr.accountFromPrefs(data.preferences)}
+     flexible={data.flexible??[]} onFlexibleSaved={flexibleSaved}/>}
+   {dest==='home'&&<HomeScreen view={hm.homeView({focus:data.focus,today,flexible:data.flexible??[]})} onAction={homeAction} onStart={startTrip} onTrips={openTripList} {...homeBookingProps(offline,mail,setDest,setNewTrip)} onForward={()=>setDest('account')}/>}
    {(dest==='assistant'||dest==='explore')&&<SoonTab key={dest} id={dest} onStart={startTrip}/>}
    {dest==='more'&&<MoreScreen onAccount={()=>setDest('account')} onStart={startTrip} onClose={()=>setDest('home')}/>}
    {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}
-     checks={data.focus?cm.readChecks(checksText,data.focus.id):{}} onToggleCheck={data.focus?(itemId,done)=>toggleCheck(data.focus.id,itemId,done):null}/>}
+     {...checklistProps(data.focus,checksText,toggleCheck)}/>}
    {dest==='account'&&editing&&!privacy&&<PreferenceEditor key={editing.editor.id+(data.preferences?.revision??0)} editor={editing.editor} value={data.preferences?.[editing.editor.field]??null}
      saving={editing.saving} error={editing.error} onSave={saveEditor} onCancel={()=>setEditing(null)}/>}
    {dest==='account'&&privacy&&<PrivacyArea privacy={privacy} preview={!!source.preview} closePrivacy={closePrivacy} sendPrivacy={sendPrivacy} downloadExport={downloadExport}/>}
@@ -559,7 +579,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
      onCopyAddress={a=>Clipboard.setStringAsync(a).then(()=>setNote('نُسخ العنوان')).catch(()=>setError('تعذر النسخ'))}/>}
    {/* Assistant button returns when the assistant exists; no button that only says «المرحلة التالية». */}
   </View>
-  <TabBar active={dest} onSelect={d=>{setNote('');setDest(d)}} badge={phase==='during'?null:views.trips.badge} live={nav.isLive(phase)}/>
+  <TabBar active={dest} onSelect={d=>{setNote('');setDest(d)}} badge={tabBadge(phase,views.trips.badge)} live={nav.isLive(phase)}/>
  </SafeAreaView></ResultSourceContext.Provider>;
 }
 const s=StyleSheet.create({
