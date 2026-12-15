@@ -39,6 +39,7 @@ function visitItem(v, sources, quiet) {
 }
 
 function legItem(l, names) {
+  if (l.status === 'unverified') { return {type:'note', id:l.id, text:'انتقال غير متحقق', time:null}; }
   if (l.durationMinutes === 0) return {type: 'note', id: l.id, text: 'في المكان نفسه', time: null};
   return {
     type: 'leg', id: l.id, mode: MODE[l.mode] ?? MODE.other,
@@ -80,10 +81,11 @@ function referenceDayView({plan, dayId, today}) {
   let warning = null;
   if (quiet) warning = 'لم يُتحقق من تفاصيل هذا البرنامج بعد، كالمواقع والساعات.';
   else if (estimatedLegs) warning = `${count(estimatedLegs, LEGS)} بمدة تقديرية من النموذج`;
+  if (plan.readiness === 'draft') { warning = 'مسودة، غير جاهزة للتنفيذ'; }
   return {
     empty: false, dayId: selected,
     title: `اليوم ${index + 1}`, subtitle: f.dayDate(day.date),
-    chips: days.map((d, i) => ({id: d.id, label: `اليوم ${i + 1}`, sub: f.shortDate(d.date), selected: d.id === selected, isToday: d.date === today})),
+    chips: days.map((d, i) => ({id: d.id, label: `اليوم ${i + 1}` + (d.transitionStatus === "unverified" ? " · فيه انتقال غير متحقق" : ""), sub: f.shortDate(d.date), selected: d.id === selected, isToday: d.date === today})),
     // The city joins the summary only when the trip moves between cities.
     summary: [count(day.visits.length, VISITS), ltr(`${f.clock(day.start)} – ${f.clock(day.end)}`), manyCities ? day.city : null].filter(Boolean).join(' · '),
     feasibility: null,

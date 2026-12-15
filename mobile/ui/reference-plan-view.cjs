@@ -68,6 +68,9 @@ function priceText(visit) {
 const MODE = {walk: 'مشيًا', car: 'بالسيارة', transit: 'نقل عام', taxi: 'سيارة أجرة', rail: 'قطار', flight: 'طيران', ferry: 'عبّارة', other: 'تنقل'};
 
 function legView(leg) {
+  if (leg.status === 'unverified') {
+    return {id:leg.id, from:leg.fromId, to:leg.toId, text:'انتقال غير متحقق', estimated:false, note:'تحقق من الوصول قبل الموعد التالي.', unverified:true};
+  }
   const estimated = leg.duration?.basis !== 'traveler' && leg.duration?.verification !== 'supported';
   const length = leg.durationMinutes === 0 ? 'في المكان نفسه' : f.minutes(leg.durationMinutes);
   return {id: leg.id, from: leg.fromId, to: leg.toId, text: `${MODE[leg.mode] ?? MODE.other} · ${length}`, estimated, note: estimated && leg.durationMinutes > 0 ? 'مدة تنقل تقديرية' : null};
@@ -178,7 +181,7 @@ function planView(plan) {
     }
     return {
       // #573: the day reads as «الثلاثاء 22 ديسمبر»; the ISO date stays for keys and records.
-      id: d.id, date: d.date, label: f.dayDate(d.date) ?? d.date, city: d.city,
+      id: d.id, date: d.date, label: (f.dayDate(d.date) ?? d.date) + (d.transitionStatus === 'unverified' ? ' · فيه انتقال غير متحقق' : ''), city: d.city,
       hours: `${f.clock(d.start)}–${f.clock(d.end)}`,
       start: d.startPlace?.name ?? '', end: d.endPlace?.name ?? '',
       items,
@@ -191,6 +194,7 @@ function planView(plan) {
   let summary = null;
   if (quiet) summary = 'لم يُتحقق من تفاصيل هذا البرنامج بعد، كالمواقع والساعات. تبقى الرحلة قابلة للحفظ والتعديل.';
   else if (plan.readiness === 'conditional') summary = 'بعض التفاصيل تحتاج تحققًا، وتبقى الرحلة قابلة للحفظ والتعديل.';
+  if (plan.readiness === 'draft') { summary = 'مسودة، غير جاهزة للتنفيذ'; }
   return {days, issues, summary};
 }
 
@@ -200,6 +204,10 @@ function planView(plan) {
 const isReference = plan => plan?.strategy === 'reference_model' && Array.isArray(plan.days);
 function fromDraft(draft) {
   if (!isReference(draft?.referencePlan) || !Number.isInteger(draft.trip?.revision)) return null;
+  if (draft.referencePlan.version === 3) {
+    const canSave = draft.referencePlan.readiness === 'draft' && draft.canSaveDraft === true && draft.canApprove === false;
+    return {plan:draft.referencePlan, revision:draft.trip.revision, draftOnly:true, canSave};
+  }
   // canApprove (server, advisory): false when the draft expired or now clashes with a fixed
   // appointment of the traveler. The approval itself is checked again on the server.
   return {plan: draft.referencePlan, revision: draft.trip.revision, canSave: draft.canApprove !== false};
@@ -207,7 +215,7 @@ function fromDraft(draft) {
 const fromTripModel = model => (isReference(model?.referencePlan) ? {plan: model.referencePlan} : null);
 
 // ReferencePlanSaveProposed, exactly: saving is planning only, nothing is booked or confirmed.
-const saveBody = revision => ({saveMode: 'planning', baseRevision: revision, acceptTentativeActivities: true});
+const saveBody = (revision, draftOnly = false) => ({saveMode: draftOnly ? 'draft' : 'planning', baseRevision: revision, acceptTentativeActivities: true});
 
 // The saved trip's id from the approve reply; nothing else in it is trusted for display.
 const savedTripId = reply => reply?.trip?.id ?? reply?.tripId ?? null;

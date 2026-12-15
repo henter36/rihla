@@ -70,9 +70,29 @@ def exercise(browser,width):
             page.goto(BASE)
             connect(page,token)
             fill(page)
-            page.wait_for_timeout(1200)
-            print(page.locator('body').inner_text()[-900:].replace(token,'[redacted]'))
-            page.screenshot(path=OUT/f'{width}-form.png')
+            def check(stage,*labels):
+                for label in labels:
+                    page.get_by_text(label,exact=False).first.wait_for()
+                body=page.locator('body').inner_text()
+                assert 'null' not in body and 'undefined' not in body
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                page.screenshot(path=OUT/f'{width}-{stage}.png')
+                print(width,stage,'OK')
+            check('plan',PALACE,'14:30','انتقال غير متحقق','حديقة الريتيرو','غير جاهزة للتنفيذ')
+            page.get_by_text('انتقال غير متحقق',exact=True).first.scroll_into_view_if_needed()
+            page.screenshot(path=OUT/f'{width}-gap.png')
+            page.get_by_role('checkbox',name='أفهم').click()
+            with page.expect_response(lambda r:r.request.method=='POST' and 'approve' in r.url) as response:
+                page.get_by_role('button',name='احفظ كمسودة').click()
+            assert response.value.request.post_data_json['saveMode']=='draft'
+            assert response.value.json()['readiness']=='draft'
+            check('saved',PALACE,'14:30','انتقال غير متحقق')
+            page.get_by_role('button',name='رجوع إلى رحلاتي').click()
+            check('list','افتح البرنامج')
+            page.get_by_text('افتح البرنامج',exact=True).first.click()
+            check('reopened',PALACE,'14:30','انتقال غير متحقق')
+            page.get_by_text('اليوم 2',exact=False).first.click()
+            check('second','حديقة الريتيرو')
         except Exception:
             if 'page' in locals():
                 print(page.locator('body').inner_text()[-950:].replace(token,'[redacted]'))

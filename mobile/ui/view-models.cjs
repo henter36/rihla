@@ -86,6 +86,10 @@ function tripsView({trips,actions,today,actionsUnavailable=false}){
  if(focus&&!actionsUnavailable&&Number.isInteger(focus.actionCount)&&focus.actionCount!==actionItems.length)
   warnings.push(`عدد الإجراءات في الملخص (${focus.actionCount}) لا يطابق القائمة (${actionItems.length})`);
  const book=focus?.stages?.book;
+ let countdown=null;
+ if(focus?.phase==='before'){countdown=f.inDays(f.daysBetween(today,focus.startDate))}
+ if(focus?.phase==='during'){countdown='الرحلة جارية'}
+ if(focus?.readiness==='draft'){countdown='مسودة · فيها انتقال غير متحقق'}
  const remainingBookings=known(book)?Math.max(0,book.total-book.done):0;
  return {
   empty:!focus,
@@ -93,7 +97,7 @@ function tripsView({trips,actions,today,actionsUnavailable=false}){
   badge:nav.badgeLabel(focus&&focus.phase!=='after'?actionItems.length:0),
   focus:focus&&{
    id:focus.id,title:placeName(focus),
-   countdown:focus.phase==='before'?f.inDays(f.daysBetween(today,focus.startDate)):focus.phase==='during'?'الرحلة جارية':null,
+   countdown,
    meta:[f.dateRange(focus.startDate,focus.endDate),f.tripLength(focus.startDate,focus.endDate),f.travelers(focus.travelers)].filter(Boolean).join(' · '),
    image:focus.image??null,
    // A trip the model planned holds no booking, link or manage state (#557): its plan only.

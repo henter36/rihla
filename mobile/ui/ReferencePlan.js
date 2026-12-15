@@ -37,6 +37,7 @@ function Visit({v}){
 // «يفتح 09:00–17:00» keeps its times in order inside Arabic text.
 const ltrIfClock=t=>t.replace(/\d{2}:\d{2}–\d{2}:\d{2}/,m=>ltr(m));
 function Leg({l}){
+ if(l.unverified){return <View style={s.unknown}><Txt weight="bold">{l.text}</Txt><Txt>{l.note}</Txt></View>}
  return <View style={s.leg} accessibilityLabel={`انتقال ${l.text}`}>
   <View style={s.legLine}/>
   <View style={s.grow}>
@@ -81,6 +82,7 @@ const s=StyleSheet.create({
  facts:{color:c.text,fontSize:size.sm},
  about:{color:c.text,fontSize:size.sm,lineHeight:20},
  actions:{flexDirection:'row',flexWrap:'wrap',gap:12},
+ unknown:{borderStyle:"dashed",borderWidth:1,borderColor:c.border,padding:12,borderRadius:12},
  leg:{flexDirection:'row',alignItems:'stretch',gap:10,paddingVertical:2,paddingHorizontal:space.md},
  legLine:{width:2,borderRadius:1,backgroundColor:c.border},
  link:{minHeight:44,justifyContent:'center'},

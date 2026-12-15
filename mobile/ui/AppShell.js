@@ -471,7 +471,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  };
  const finishLate=message=>{setLate(null);setNote(message);load()};
  // A just-approved trip (#34): refresh the list, then open its program.
- const savedTrip=(tripId,title)=>{setNewTrip(false);setNote('حُفظت الرحلة. يمكنك تعديلها من هنا.');load().then(()=>openProgram(tripId,title))};
+ const savedTrip=(tripId,title,draftOnly)=>{setNewTrip(false);setNote(draftOnly?'حُفظت المسودة في «رحلاتي».':'حُفظت الرحلة.');load().then(()=>openProgram(tripId,title))};
  const {privacy,openPrivacy,closePrivacy,sendPrivacy,downloadExport}=usePrivacy({source,offline,setNote});
  const mail=useMail({source,data,offline,setNote,reload:load});
  const openEditor=id=>{
