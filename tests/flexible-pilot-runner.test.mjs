@@ -135,3 +135,57 @@ test('in-flight and over-bound responses are not published by read-only recovery
  assert.deepEqual(readFlexiblePublicPilotOutcome(args),{status:'unavailable',requestId:request.requestId,outcome:null});
  assert.equal(f.calls(),1);
 });
+
+test('loopback review host uses the app transport, one metered pilot dispatch and one save',async t=>{
+ const f=fixture(t);
+ const {createFlexiblePilotWebReviewServer}=await import('../server/flexible-pilot-web-review.mjs');
+ const {default:fx}=await import('../mobile/ui/unified-fixture-client.cjs');
+ const {default:apiSource}=await import('../mobile/ui/api-source.cjs');
+ const {default:tr}=await import('../mobile/ui/trip-request-model.cjs');
+ const scenario=JSON.parse(readFileSync(new URL('../server/fixtures/unified-v28-device.json',import.meta.url),'utf8'));
+ f.raw.output[0].content[0].text=JSON.stringify(scenario.model);
+ assert.throws(()=>createFlexiblePilotWebReviewServer({...f.args,fetcher:globalThis.fetch}),{code:'PILOT_REVIEW_TRANSPORT_REQUIRED'});
+ const server=createFlexiblePilotWebReviewServer(f.args);
+ const base=await server.listen();
+ t.after(()=>new Promise(resolve=>server.server.close(resolve)));
+ const health=await (await fetch(base+'/health')).json();
+ assert.equal(health.providerResponses,'injected_test');
+ assert.equal(health.openaiConfigured,false);
+ const api=fx.fixtureApi(apiSource.createApiSource({base,token:server.token}));
+ const now=Date.parse('2026-12-14T08:00:00Z');
+ let req=tr.newRequest({id:'review',now});
+ for(const [key,value] of Object.entries({destination:'مدريد وإشبيلية',origin:'الرياض',adults:2,children:1})){req=tr.setField(req,key,value)}
+ const id=fx.newRequestId();
+ assert.equal(fx.requestBody(req,null,id).ok,false);
+ assert.equal(f.calls(),0);
+ const approved=fx.requestBody(tr.grantConsent(req,null,now),null,id);
+ assert.equal(approved.ok,true);
+ const other={...approved.body,context:{...approved.body.context,destination:{value:'غرناطة',source:'typed'}}};
+ await assert.rejects(api.start(other),{status:403});
+ assert.equal(f.calls(),0);
+ const ready=await api.start(approved.body);
+ assert.equal(ready.status,'draft_ready');
+ const view=fx.attemptView(ready,id);
+ assert.equal(view.kind,'plan');
+ assert.equal(view.view.program.days.length,4);
+ assert.equal(f.calls(),1);
+ assert.deepEqual(await api.recover(approved.body),ready);
+ assert.deepEqual(await api.start(approved.body),ready);
+ const saved=await api.save(view.save);
+ assert.deepEqual(await api.save(view.save),saved);
+ assert.deepEqual(await api.read(saved.id),saved);
+ assert.equal((await api.list()).trips.length,1);
+ assert.equal((await api.recover(approved.body)).status,'saved');
+ await assert.rejects(api.start({...approved.body,requestId:fx.newRequestId()}),{status:409});
+ assert.equal(f.calls(),1);
+ assert.deepEqual(f.events.map(e=>e[0]),['reserve','finish']);
+ // A new in-memory review session does not claim durable trip storage.
+ // Its shared on-disk pilot receipt still forbids another dispatch.
+ const restarted=createFlexiblePilotWebReviewServer(f.args);
+ const reopened=await restarted.listen();
+ t.after(()=>new Promise(resolve=>restarted.server.close(resolve)));
+ const recovery=fx.fixtureApi(apiSource.createApiSource({base:reopened,token:restarted.token}));
+ assert.equal((await recovery.recover(approved.body)).status,'unavailable');
+ assert.equal((await recovery.start(approved.body)).status,'unavailable');
+ assert.equal(f.calls(),1);
+});
