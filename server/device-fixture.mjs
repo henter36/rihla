@@ -136,7 +136,7 @@ function legacyDeviceServer({binding,tls,token,now,bookingChanges,generationStra
 }
 
 function fixtureOperationBlocked(path,method,bookingChanges){
- return !(/^\/trips(?:\/|$)/.test(path??'')||/^\/itineraries(?:\/|$)/.test(path??'')||method==='GET'&&path==='/me/trips'||['/discover/nearby','/places/preview','/routes/preview'].includes(path))||/\/bookings$/.test(path??'')||(!bookingChanges&&/\/(?:booking-preview|booking-accept)$/.test(path??''));
+ return !(/^\/trips(?:\/|$)/.test(path??'')||/^\/itineraries(?:\/|$)/.test(path??'')||method==='GET'&&path==='/me/trips'||['/discover/nearby','/places/preview','/routes/preview'].includes(path))||(path??'').endsWith('/bookings')||(!bookingChanges&&/\/(?:booking-preview|booking-accept)$/.test(path??''));
 }
 function legacyDeviceHandler({bookingChanges,generationStrategy,modelFirst,handler,secret,store,dispatch,isLive}){
  return (req,res)=>{
