@@ -147,7 +147,7 @@ h3{font-size:20px;margin:0}
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 function show(state){
  $$('.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.s===state)));
- $('#draft').hidden=!(state==='result'||state==='reopen');
+ $('#draft').hidden=(state!=='result'&&state!=='reopen');
  $('#saved').hidden=state!=='saved';
  $('#now').hidden=state!=='now';
  $('#reopenNote').hidden=state!=='reopen';
