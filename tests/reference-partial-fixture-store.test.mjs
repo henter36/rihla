@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {initializeGenerationJobMetadata,generationJobAccess} from '../server/generation-job-store.mjs';
+import {referencePlanTaskDefinition} from '../server/reference-plan-task-definition.mjs';
+import {partialReferenceFixtureAccess} from '../server/reference-partial-fixture-store.mjs';
+import {ownedTripRecordReader} from '../server/owned-trip-record-reader.mjs';
+
+const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-partial-schedule-v3.json',import.meta.url),'utf8'));
+const id=sample.draft.requestId,tripId=sample.draft.trip.id,request='synthetic two-day partial reference';
+const approval=sample.save;
+function rawClaim(value){
+ if(Array.isArray(value)){return value.map(item=>rawClaim(item))}
+ if(value===null||typeof value!=='object'){return value}
+ if(Object.hasOwn(value,'verification')){return {basis:value.basis,citations:[]}}
+ return Object.fromEntries(Object.entries(value).filter(([key])=>!['readiness','transitionStatus'].includes(key))
+  .map(([key,item])=>[key,rawClaim(item)]));
+}
+function response(){
+ const days=sample.draft.referencePlan.days.map(day=>rawClaim({...day,legs:day.legs.filter(l=>l.status!=='unverified')}));
+ const {task,strategy,version,fingerprint}=referencePlanTaskDefinition();
+ return {identity:{task,strategy,version,fingerprint},raw:{status:'completed',output:[{type:'message',
+  content:[{type:'output_text',text:JSON.stringify({schemaVersion:1,result:'plan',days,question:null})}]}]}};
+}
+function fixture(t){
+ const db=new DatabaseSync(':memory:');
+ t.after(()=>db.close());
+ db.exec("PRAGMA foreign_keys=ON; CREATE TABLE owned_trips(id TEXT PRIMARY KEY NOT NULL,owner_id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,UNIQUE(owner_id,id)); CREATE TABLE owned_attempts(owner_id TEXT NOT NULL,id TEXT NOT NULL,created_at INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN ('started','draft_ready','blocked','saved')),PRIMARY KEY(owner_id,id));");
+ initializeGenerationJobMetadata(db);
+ let at=Date.parse('2026-12-15T10:00:00Z'),context={ownedAppointments:structuredClone(sample.ownedAppointments),expectedDates:{startDate:'2026-12-22',endDate:'2026-12-23'}};
+ const access=(ownerId='owner_A')=>partialReferenceFixtureAccess(db,{ownerId,clock:()=>at,readContext:()=>context});
+ return {db,access,advance:ms=>{at+=ms},change:fn=>{context=fn(context)},clock:()=>at};
+}
+test('partial draft uses the existing ledger, atomic save, replay and owner-scoped read',t=>{
+ const f=fixture(t),a=f.access();
+ assert.equal(a.claim(id,request).created,true);
+ const pending=a.complete(id,{tripId,request,response:response()});
+ assert.equal(pending.trip.referencePlan.days[0].visits.find(v=>v.kind==='protected').start,870);
+ assert.equal(pending.trip.referencePlan.days[1].visits[0].start,600);
+ assert.equal(a.claim(id,request).created,false);
+ const reopened=f.access();
+ assert.deepEqual(reopened.recover(id).trip,pending.trip);
+ assert.equal(f.access('owner_B').recover(id),null);
+ assert.throws(()=>f.access('owner_B').saveDraft(id,approval),{code:'REFERENCE_PARTIAL_SAVE_STALE'});
+ assert.throws(()=>a.saveDraft(id,{...approval,saveMode:'planning'}),{code:'REFERENCE_PARTIAL_SAVE_STALE'});
+ const saved=a.saveDraft(id,approval);
+ assert.deepEqual(saved,{status:'itinerary_saved',trip:{id:tripId,revision:2},bookingExecuted:false,readiness:'draft'});
+ assert.deepEqual(reopened.saveDraft(id,approval),saved);
+ assert.deepEqual(reopened.recover(id).trip.referencePlan,pending.trip.referencePlan);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
+ assert.equal(a.claim(id,request).created,false);
+ assert.throws(()=>a.claim(id,'different'),{code:'GENERATION_REQUEST_ID_REUSED'});
+ assert.throws(()=>ownedTripRecordReader(f.db,'owner_A').legacy(tripId));
+});
+test('changed or lost protected context blocks publication, save and read; no second claim',t=>{
+ const f=fixture(t),a=f.access();
+ a.claim(id,request);
+ f.change(c=>({...c,ownedAppointments:[{...c.ownedAppointments[0],start:885}]}));
+ assert.throws(()=>a.complete(id,{tripId,request,response:response()}),{code:'REFERENCE_PARTIAL_SAVE_STALE'});
+ f.change(c=>({...c,ownedAppointments:structuredClone(sample.ownedAppointments)}));
+ a.complete(id,{tripId,request,response:response()});
+ f.change(c=>({...c,ownedAppointments:[]}));
+ assert.throws(()=>a.recover(id),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,0);
+ f.change(c=>({...c,ownedAppointments:structuredClone(sample.ownedAppointments)}));
+ a.saveDraft(id,approval);
+ f.change(c=>({...c,ownedAppointments:[]}));
+ assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.recover(id),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+});
+test('expiry, corrupt snapshot and legacy reader cannot authorize a partial draft',t=>{
+ const f=fixture(t),a=f.access();
+ a.claim(id,request);a.complete(id,{tripId,request,response:response()});
+ const legacy=generationJobAccess(f.db,'owner_A',{clock:f.clock});
+ assert.throws(()=>legacy.readGenerationDraft(id),{code:'REFERENCE_DRAFT_REQUIRES_REFERENCE_READER'});
+ const {body}=f.db.prepare('SELECT body FROM owned_generation_drafts').get();
+ const damaged=JSON.parse(body);
+ damaged.trip.referencePlan.days[0].transitionStatus='unaffected';
+ f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(JSON.stringify(damaged));
+ assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_DRAFT_INVALID'});
+ f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(body);
+ f.advance(86400000);
+ assert.equal(a.recover(id),null);
+ assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_SAVE_STALE'});
+ assert.equal(a.claim(id,request).created,false);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
+});

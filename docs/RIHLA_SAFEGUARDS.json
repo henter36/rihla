@@ -5442,12 +5442,45 @@
           "file": "scripts/research-flexible-pilot-web.mjs",
           "contains": "isAbsolute(cardPath)&&isAbsolute(approvalPath)"
         },
-{
+        {
           "file": "server/flexible-pilot-web-static.mjs",
           "contains": "server.listen(port,'127.0.0.1'"
         }
       ],
       "gap": "بطاقة الفوترة والتعرفة الفعلية واعتماد المبلغ ومراجعة Claude على الويب لا تزال مطلوبة. مضيف المزود معزول ولم يُشغّل مع إعداد فعلي. دوام الرحلة بعد إعادة تشغيل المضيف ليس مثبتًا؛ لا يجوز تجاوز ذلك بإعادة الإرسال."
+    },
+    {
+      "id": "research.reference-partial-fixture-save",
+      "area": "البحث والذكاء الاصطناعي",
+      "rule": "حفظ المسودة المرجعية الجزئية في اختبار معزول بقاعدة SQLite في الذاكرة فقط؛ نفس سجل المحاولة والمسودات والرحلات، بصمة سياق المواعيد والتواريخ المملوك قبل المطالبة والنشر والحفظ والقراءة، المهلة الحالية من إنشاء المحاولة، اعتماد وضع draft وحده، حفظ ذري واسترجاع إيصال واحد. لا قراءة للمسودة بالقارئ القديم ولا تشغيل HTTP أو بيانات مسافرين؛ قارئ التصدير القديم يرفض النوع الجديد حتى استكمال الدعم. لا حفظ للرد الخام أو سياق الموعد الإضافي أو إجراء مدفوع.",
+      "value": "اختبار v5 للمسودة وschemaVersion 3 للسجل المحفوظ؛ لا تفعيل",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-15",
+        "ref": "#645 / #643 / #603"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-partial-fixture-store.mjs",
+          "contains": "rows[0].file!==''"
+        },
+        {
+          "file": "server/reference-partial-fixture-store.mjs",
+          "contains": "approval.saveMode!=='draft'"
+        },
+        {
+          "file": "server/reference-partial-fixture-store.mjs",
+          "contains": "record.contextFingerprint!==contextDigest(context)"
+        },
+        {
+          "file": "server/reference-partial-fixture-store.mjs",
+          "contains": "row.created_at+GENERATION_LIMITS.ttlMinutes*60000"
+        },
+        {
+          "file": "server/reference-native-snapshot.mjs",
+          "contains": "raw?.version===5"
+        }
+      ]
     }
   ]
 }
