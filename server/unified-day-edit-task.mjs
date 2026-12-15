@@ -24,7 +24,7 @@ function mask(original){
 function lodgingTask(plan,input){
  const {days,map}=lodgingScope(plan,input);
  const affected=days.filter(day=>map.has(day.id));
- return {change:{kind:'change_lodging'},days:affected.map(mask),
+ return {change:{kind:'change_lodging'},days:affected.map(day=>mask(day)),
   boundaries:affected.map(day=>({dayId:day.id,...map.get(day.id)})),
   instructions:[...common,actions.change_lodging].join('\n')};
 }

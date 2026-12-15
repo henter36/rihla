@@ -5497,7 +5497,7 @@
         },
         {
           "file": "server/unified-day-edit-task.mjs",
-          "contains": "export function editTask(trip,input)"
+          "contains": "export function editTask(trip,input,wish)"
         }
       ],
       "gap": "البديل في النموذج المحاكى بلا تحقق خارجي. لا يوجد اتصال بنموذج حي أو HTTP. مسودة القرار في #606 للمراجعة. قبل التفعيل يلزم سياق حماية موثوق وسجل دائم للمحاولات وسياسة مستقلة للصلاحية والتنظيف واستعادة النتيجة المجهولة."
