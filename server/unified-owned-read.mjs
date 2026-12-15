@@ -1,6 +1,7 @@
 // Internal only. The authenticated store supplies the owner, never the request.
 // Read the trip and its saved attempt in one SQLite snapshot. A later edit
 // changes the trip revision independently of the generation result revision.
+import {projectUnifiedPrivacyTrip} from './unified-privacy-projection.mjs';
 import {readUnifiedTripRecord} from './unified-trip-record.mjs';
 import {unifiedTripSummary} from './unified-trip-summary.mjs';
 
@@ -24,6 +25,10 @@ export function unifiedOwnedRead(db,ownerId){
   readUnifiedTrip(id){
    const row=one.get(ownerId,id);
    return row?checkedTrip(row):null;
+  },
+  // Fail the entire preview on a broken binding, never report partial success.
+  previewUnifiedPrivacyTrips(){
+   return all.all(ownerId).map(row=>projectUnifiedPrivacyTrip(checkedTrip(row)));
   },
   listUnifiedTrips(){
    return {trips:all.all(ownerId).map(row=>unifiedTripSummary(checkedTrip(row)))};
