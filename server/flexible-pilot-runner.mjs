@@ -51,7 +51,7 @@ export function inspectFlexiblePublicPilotAdmission({env,rateCard,approval}){
 function budgetObservation(report,card){
  const {inputTokens,outputTokens,searchCalls}=report.usage;
  if(report.reportedModel!==card.model)return 'reported_model_mismatch';
- if([inputTokens,outputTokens,searchCalls].some(n=>n===null))return 'reported_usage_incomplete';
+ if([inputTokens,outputTokens,searchCalls].includes(null))return 'reported_usage_incomplete';
  if(inputTokens>card.maxBillableInputTokens||outputTokens>card.maxBillableOutputTokens||
   searchCalls>card.maxBillableSearchCalls)return 'reported_usage_exceeds_reviewed_bound';
  return 'reported_usage_within_reviewed_bound';
