@@ -106,3 +106,12 @@ export function readUnifiedSavedFixture(row){
   !validTrip(record.trip)||record.trip.id!==row.id||record.trip.revision!==row.revision){throw fail()}
  return structuredClone(record);
 }
+
+// Closed set of proposed fixture transport schemas, shared with the
+// synthetic HTTP boundary. No trust or authorization is inferred by shape.
+const transportSchemas=new Set(['UnifiedTripRequestProposed','UnifiedTripSaveProposed',
+ 'UnifiedTripFixtureAttemptProposed','UnifiedTripFixtureListProposed','UnifiedTripSavedProposed']);
+export function matchesUnifiedFixtureShape(name,value){
+ if(!transportSchemas.has(name)){throw fail()}
+ return matches(value,getSchema(name));
+}
