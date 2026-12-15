@@ -440,6 +440,15 @@ try{
   assert.ok(shown.some(l=>l.includes('للمجموعة')),'the group cost');
   assert.equal(posts('/unified-trip-fixture/requests'),1,'one request after consent');
   await shot('v28-plan');
+  // #320/#485: the traveler leaves before saving and comes back; the same request is read back
+  // from the server, not searched again. (Kept across an app restart on the device; the web
+  // preview keeps it in memory only, so a page reload is not this test: native-render-check covers it.)
+  await press('tab','البداية',false);
+  await until(async()=>(await lines()).includes('وين ودّك تروح؟'),'left for «البداية»');
+  await press('tab','رحلاتي',false);
+  await until28();
+  assert.equal(posts('/unified-trip-fixture/requests'),1,'reopening does not search again');
+  assert.equal(posts('/unified-trip-fixture/recover'),1,'the same request read back once');
   if(pilot){
    assert.equal(pilot.calls(),1,'one dispatch after consent');
    // The server saves, then the answer is lost on the way back (#626): the screen says it does
@@ -478,7 +487,7 @@ try{
   await press('button','افتح الخطة');
   await until28();
   assert.equal(posts('/unified-trip-fixture/requests'),1,'no new search on reopening');
-  assert.equal(posts('/unified-trip-fixture/recover'),0,'nothing recovered: the result was known');
+  assert.equal(posts('/unified-trip-fixture/recover'),1,'only coming back before saving read the request back');
   // The server holds the operator's request: any other request is refused, nothing is saved.
   const other={...unifiedScenario.request,requestId:'00000000-0000-4000-8000-0000000000aa',context:{...unifiedScenario.request.context,destination:{value:'غرناطة',source:'typed'}}};
   const refused=await fetch(`${base}/unified-trip-fixture/requests`,{method:'POST',headers:{Authorization:'Bearer '+fixture.token,'Content-Type':'application/json'},body:JSON.stringify(other)});
@@ -486,10 +495,10 @@ try{
   assert.deepEqual(errors,[]);
   if(pilot){
    assert.equal(pilot.calls(),1,'one pilot dispatch for the whole run, reload included');
-   console.log('PASS pilot_review — createFlexiblePilotReviewFixture (#630): no dispatch before consent, one after through the pilot runner (injected transport, no network); «تواريخ مقترحة» with its program and group cost; the save answer lost once, saved again as the same trip without another dispatch; listed, reopened after reload; another request refused (403)');
+   console.log('PASS pilot_review — createFlexiblePilotReviewFixture (#630): no dispatch before consent, one after through the pilot runner (injected transport, no network); read back after leaving unsaved; «تواريخ مقترحة» with its program and group cost; the save answer lost once, saved again as the same trip without another dispatch; listed, reopened after reload; another request refused (403)');
    return;
   }
-  console.log('PASS unified_v28 — «تواريخ مقترحة» 22 – 25 ديسمبر with the reason, a four-day program and the group cost from the isolated host; saved once, listed in «رحلاتي» and on «البداية», reopened and after reload without a new search; another request refused (403)');
+  console.log('PASS unified_v28 — «تواريخ مقترحة» 22 – 25 ديسمبر with the reason, a four-day program and the group cost from the isolated host; read back after leaving unsaved (#320), saved once, listed in «رحلاتي» and on «البداية», reopened and after reload without a new search; another request refused (403)');
  }
 
  // 1. A synthetic three-day request through the existing screen.
