@@ -49,3 +49,8 @@ test('a saved flexible plan leads «البداية» only when no dated trip doe
   assert.deepEqual([v.trip.tag, v.trip.title, v.trip.action, v.trip.tripId], ['خطة مرنة', 'إسبانيا', 'flexible', 'f1']);
   assert.equal(hm.homeView({focus: trip('before'), today: '2026-12-14', flexible}).trip.action, 'program');
 });
+
+test('v28: a saved plan with suggested dates says so on «البداية»', () => {
+  const v = hm.homeView({focus: null, today: '2026-12-14', flexible: [{id: 'f2', title: 'مدريد وإشبيلية', text: 'تواريخ مقترحة · 22 – 25 ديسمبر', suggested: '22 – 25 ديسمبر'}]});
+  assert.deepEqual([v.trip.tag, v.trip.text], ['تواريخ مقترحة', '22 – 25 ديسمبر']);
+});

@@ -1,0 +1,326 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {createServer} from 'node:http';
+import {readFileSync} from 'node:fs';
+import {initializeGenerationJobMetadata} from '../server/generation-job-store.mjs';
+import {createUnifiedFixtureHttp} from '../server/unified-fixture-http.mjs';
+import {assertSchema} from './contract-response-check.mjs';
+
+const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-trip-fixture-transport.json',import.meta.url),'utf8'));
+const now=Date.parse('2026-12-14T12:00:00Z');
+const prefix='/unified-trip-fixture';
+async function setup(t){
+ const db=new DatabaseSync(':memory:');
+ t.after(()=>db.close());
+ db.exec(`PRAGMA foreign_keys=ON;
+ CREATE TABLE owned_trips(id TEXT PRIMARY KEY NOT NULL,owner_id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,UNIQUE(owner_id,id));
+ CREATE TABLE owned_attempts(owner_id TEXT NOT NULL,id TEXT NOT NULL,created_at INTEGER NOT NULL,
+ status TEXT NOT NULL CHECK(status IN ('started','draft_ready','blocked','saved')),PRIMARY KEY(owner_id,id));`);
+ initializeGenerationJobMetadata(db);
+ const trusted={request:structuredClone(sample.request),selectedPlaces:[],protectedBookings:[],fixedAppointments:[]};
+ let calls=0,live=true,allowed=true;
+ const scope={authorized:()=>live,assertLive(){if(!live)throw Object.assign(new Error('SESSION_NOT_LIVE'),{code:'SESSION_NOT_LIVE'})}};
+ const model={schemaVersion:1,result:'flexible',plan:structuredClone(sample.draftReady.outcome.plan),uncertainties:[],question:null};
+ const config={db,scope,clock:()=>now,referenceFixtures:true,readAuthorizedContext:id=>allowed&&id===trusted.request.requestId?trusted:null,
+  readObservations:()=>[],fetcher:async()=>{calls++;return {ok:true,json:async()=>({status:'completed',output:[
+   {type:'message',content:[{type:'output_text',text:JSON.stringify(model)}]}]})}}};
+ async function open(ownerId){
+  const handler=createUnifiedFixtureHttp({...config,ownerId});
+  const server=createServer(handler);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port;
+  return async (path,body,signal)=>{
+   const options=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+   const result=await fetch(base+prefix+path,{...options,signal});
+   assert.equal(result.headers.get('cache-control'),'no-store');
+   return {status:result.status,body:await result.json()};
+  };
+ }
+ return {open,trusted,db,calls:()=>calls,deny:()=>{allowed=false},logout:()=>{live=false},config};
+}
+test('five proposed HTTP operations execute through the attempt ledger and saved owner record',async t=>{
+ const f=await setup(t),a=await f.open('fixture-A');
+ assert.deepEqual(await a('/trips'),{status:200,body:{trips:[]}});
+ assert.deepEqual(await a('/recover',sample.request),{status:404,body:{error:'NOT_FOUND'}});
+ const started=await a('/requests',sample.request);
+ assert.equal(started.status,200);
+ const draft=started.body;
+ assertSchema('UnifiedTripFixtureAttemptProposed',draft);
+ assert.equal(draft.status,'draft_ready');
+ assert.deepEqual(await a('/recover',sample.request),started);
+ const save={...sample.save,draftId:draft.outcome.draftId,resultRevision:draft.outcome.revision};
+ const saved=await a('/save',save);
+ assert.equal(saved.status,200);
+ assertSchema('UnifiedTripSavedProposed',saved.body);
+ assert.equal(saved.body.id,draft.tripId);
+ assert.deepEqual(await a('/save',save),saved);
+ assert.deepEqual(await a('/trips/'+draft.tripId),saved);
+ const list=await a('/trips');
+ assertSchema('UnifiedTripFixtureListProposed',list.body);
+ assert.deepEqual(list.body.trips,[{id:draft.tripId,revision:1,kind:'flexible',
+  destination:saved.body.context.destination,timing:saved.body.timing}]);
+ assert.deepEqual((await a('/recover',sample.request)).body,{requestId:sample.request.requestId,status:'saved',tripId:draft.tripId,outcome:null});
+ assert.equal(f.calls(),1);
+ assert.ok(!JSON.stringify(saved.body).includes(sample.request.authorizationRef));
+ const b=await f.open('fixture-B');
+ assert.deepEqual(await b('/trips/'+draft.tripId),{status:404,body:{error:'NOT_FOUND'}});
+ assert.deepEqual(await b('/trips'),{status:200,body:{trips:[]}});
+ assert.deepEqual(await b('/save',save),{status:409,body:{error:'REQUEST_CONFLICT'}});
+});
+test('invalid, unauthorized, stale and unsupported operations return closed errors without dispatch',async t=>{
+ const f=await setup(t),a=await f.open('fixture-A');
+ assert.deepEqual(await a('/requests',{...sample.request,secret:'private'}),{status:400,body:{error:'INVALID_REQUEST'}});
+ assert.deepEqual(await a('/requests',{...sample.request,authorizationRef:'invented'}),{status:403,body:{error:'CONTEXT_NOT_AUTHORIZED'}});
+ assert.deepEqual(await a('/bookings',{}),{status:404,body:{error:'NOT_FOUND'}});
+ assert.equal(f.calls(),0);
+ const {body:draft}=await a('/requests',sample.request);
+ const save={...sample.save,draftId:draft.outcome.draftId,resultRevision:draft.outcome.revision};
+ f.trusted.request.context.messages=[{text:'Changed synthetic context'}];
+ assert.deepEqual(await a('/requests',f.trusted.request),{status:409,body:{error:'REQUEST_CONFLICT'}});
+ f.trusted.request=structuredClone(sample.request);
+ f.deny();
+ assert.deepEqual(await a('/save',save),{status:403,body:{error:'CONTEXT_NOT_AUTHORIZED'}});
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,0);
+ f.logout();
+ assert.deepEqual(await a('/trips'),{status:401,body:{error:'SESSION_NOT_LIVE'}});
+ assert.equal(f.calls(),1);
+ assert.throws(()=>createUnifiedFixtureHttp({...f.config,ownerId:'fixture-A',referenceFixtures:false}),{code:'FIXTURE_ACCESS_REQUIRED'});
+});
+
+test('device fixture requires independent operator scenario and the authenticated test session',async t=>{
+ const {createFixtureServer}=await import('../server/device-fixture.mjs');
+ const scenario={request:structuredClone(sample.request),model:{schemaVersion:1,result:'flexible',
+  plan:structuredClone(sample.draftReady.outcome.plan),uncertainties:[],question:null}};
+ assert.throws(()=>createFixtureServer({generationStrategy:'unified_fixture'}),{code:'FIXTURE_GENERATION_STRATEGY_INVALID'});
+ assert.throws(()=>createFixtureServer({unifiedScenario:scenario}),{code:'FIXTURE_GENERATION_STRATEGY_INVALID'});
+ assert.throws(()=>createFixtureServer({generationStrategy:'unified_fixture',unifiedScenario:scenario,bookingChanges:true}),{code:'FIXTURE_BOOKING_MODE_INVALID'});
+ const f=createFixtureServer({generationStrategy:'unified_fixture',unifiedScenario:scenario});
+ await new Promise(resolve=>f.server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>f.server.close(resolve)));
+ const base='http://127.0.0.1:'+f.server.address().port;
+ const call=async (path,body,token=f.token)=>{
+  const r=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,
+   'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  assert.equal(r.headers.get('cache-control'),'no-store');
+  return {status:r.status,body:await r.json()};
+ };
+ assert.equal((await call('/health')).body.generationStrategy,'unified_fixture');
+ assert.deepEqual(await call('/trips'),{status:200,body:[]});
+ assert.deepEqual(await call('/me/trips'),{status:200,body:{trips:[]}});
+ assert.deepEqual(await call('/me/trips',undefined,'bad'),{status:401,body:{error:'SESSION_NOT_LIVE'}});
+ const req={...sample.request,requestId:'f1234567-1234-4123-8123-123456789abc'};
+ assert.deepEqual(await call(prefix+'/requests',req,'bad'),{status:401,body:{error:'SESSION_NOT_LIVE'}});
+ assert.deepEqual(await call(prefix+'/requests',{...req,authorizationRef:'consent:invented'}),{status:403,body:{error:'CONTEXT_NOT_AUTHORIZED'}});
+ // Mutating the operator's object after startup cannot grant new permission.
+ scenario.request.context.destination.value='changed';
+ assert.deepEqual(await call(prefix+'/requests',{...req,context:scenario.request.context}),{status:403,body:{error:'CONTEXT_NOT_AUTHORIZED'}});
+ const ready=await call(prefix+'/requests',req);
+ assert.equal(ready.status,200);
+ assertSchema('UnifiedTripFixtureAttemptProposed',ready.body);
+ const draft=ready.body;
+ const saved=await call(prefix+'/save',{...sample.save,requestId:req.requestId,draftId:draft.outcome.draftId,resultRevision:draft.outcome.revision});
+ assert.equal(saved.status,200);
+ assert.deepEqual(await call(prefix+'/trips/'+draft.tripId),saved);
+ assert.equal((await call(prefix+'/trips')).body.trips.length,1);
+ assert.deepEqual(await call('/payments',{}),{status:404,body:{error:'NOT_FOUND'}});
+});
+
+test('v28 device host preserves suggested dates, daily plan and group estimate through all five HTTP operations',async t=>{
+ const {createFixtureServer}=await import('../server/device-fixture.mjs');
+ const v28=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-v28-suggested-trip.json',import.meta.url),'utf8'));
+ const plan=structuredClone(v28.draftReady.outcome.plan);
+ delete plan.suggestedDates.source;
+ const days=JSON.parse(JSON.stringify(plan.suggestedProgram.referencePlan.days,(key,value)=>{
+  if(['readiness','cost','costEvidence','alternatives'].includes(key)){return undefined}
+  if(value&&typeof value==='object'&&Object.hasOwn(value,'verification')){return {basis:value.basis,citations:[]}}
+  return value;
+ }));
+ plan.suggestedProgram={days};
+ const f=createFixtureServer({generationStrategy:'unified_fixture',unifiedScenario:{request:v28.request,
+  model:{schemaVersion:2,result:'flexible',plan,uncertainties:[],question:null}}});
+ await new Promise(resolve=>f.server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>f.server.close(resolve)));
+ const {default:fx}=await import('../mobile/ui/unified-fixture-client.cjs');
+ const {default:apiSource}=await import('../mobile/ui/api-source.cjs');
+ const source=apiSource.createApiSource({base:'http://127.0.0.1:'+f.server.address().port,token:f.token,
+  fetcher:async(url,options)=>{
+   const res=await fetch(url,options);
+   assert.equal(res.headers.get('cache-control'),'no-store');
+   return res;
+  }});
+ const api=fx.fixtureApi(source);
+ const draft=await api.start(v28.request);
+ assertSchema('UnifiedTripFixtureAttemptProposed',draft);
+ const result=draft.outcome.plan;
+ assert.deepEqual(result.suggestedDates,v28.draftReady.outcome.plan.suggestedDates);
+ assert.equal(result.suggestedProgram.days.length,4);
+ assert.equal(result.estimatedCost.unit,'party');
+ const view=fx.attemptView(draft,v28.request.requestId);
+ assert.equal(view.kind,'plan');
+ assert.equal(view.view.suggested.range,'22 – 25 ديسمبر');
+ assert.equal(view.view.program.days.length,4);
+ assert.match(view.view.cost.text,/للمجموعة/);
+ assert.deepEqual(await api.recover(v28.request),draft);
+ const saved=await api.save(view.save);
+ assertSchema('UnifiedTripSavedProposed',saved);
+ assert.deepEqual(saved.timing,v28.request.timing);
+ assert.deepEqual(saved.plan,result);
+ assert.deepEqual(await api.read(draft.tripId),saved);
+ const list=await api.list();
+ assertSchema('UnifiedTripFixtureListProposed',list);
+ assert.deepEqual(list.trips[0].suggestedDates,result.suggestedDates);
+ assert.deepEqual(list.trips[0].timing,v28.request.timing);
+ assert.match(fx.savedList(list)[0].text,/تواريخ مقترحة/);
+ assert.deepEqual(fx.savedView(saved).plan,view.view);
+ assert.deepEqual(await api.save(view.save),saved);
+ assert.deepEqual(await api.recover(v28.request),{requestId:v28.request.requestId,status:'saved',tripId:saved.id,outcome:null});
+});
+
+test('operator v28 scenario matches the actual traveler request and consent builder before network use',async t=>{
+ const {default:tr}=await import('../mobile/ui/trip-request-model.cjs');
+ const {default:fx}=await import('../mobile/ui/unified-fixture-client.cjs');
+ const {default:apiSource}=await import('../mobile/ui/api-source.cjs');
+ const {createFixtureServer}=await import('../server/device-fixture.mjs');
+ const scenario=JSON.parse(readFileSync(new URL('../server/fixtures/unified-v28-device.json',import.meta.url),'utf8'));
+ const now=Date.parse('2026-12-14T08:00:00Z');
+ let req=tr.newRequest({id:'synthetic-ui-acceptance',now});
+ for(const [key,value] of Object.entries({destination:'مدريد وإشبيلية',origin:'الرياض',adults:2,children:1})){
+  req=tr.setField(req,key,value);
+ }
+ const rid=fx.newRequestId();
+ assert.equal(fx.requestBody(req,null,rid).ok,false);
+ req=tr.grantConsent(req,null,now);
+ const approved=fx.requestBody(req,null,rid);
+ assert.equal(approved.ok,true);
+ // The scenario is a checked-in operator input, not constructed from an incoming HTTP body.
+ assert.deepEqual(approved.body,{...scenario.request,requestId:rid});
+ const f=createFixtureServer({generationStrategy:'unified_fixture',unifiedScenario:scenario});
+ await new Promise(resolve=>f.server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>f.server.close(resolve)));
+ const api=fx.fixtureApi(apiSource.createApiSource({base:'http://127.0.0.1:'+f.server.address().port,token:f.token}));
+ const changed=tr.setField(req,'destination','غرناطة');
+ assert.equal(fx.requestBody(changed,null,rid).ok,false);
+ const newConsent=fx.requestBody(tr.grantConsent(changed,null,now),null,rid);
+ assert.equal(newConsent.ok,true);
+ await assert.rejects(api.start(newConsent.body),{status:403,code:'CONTEXT_NOT_AUTHORIZED'});
+ const ready=await api.start(approved.body);
+ const view=fx.attemptView(ready,rid);
+ assert.equal(view.kind,'plan');
+ assert.equal(view.view.program.days.length,4);
+ const saved=await api.save(view.save);
+ assert.deepEqual(await api.read(saved.id),saved);
+ assert.deepEqual(saved.timing,approved.body.timing);
+ assert.ok(!JSON.stringify(saved).includes(approved.body.authorizationRef));
+ assert.equal(fx.savedList(await api.list())[0].id,saved.id);
+});
+
+test('lost HTTP connection while generation is in progress is recoverable without another dispatch',{timeout:15000},async t=>{
+ const f=await setup(t),original=f.config.fetcher;
+ let dispatches=0,notifyStarted,release;
+ const started=new Promise(resolve=>{notifyStarted=resolve});
+ const gate=new Promise(resolve=>{release=resolve});
+ f.config.fetcher=async(...args)=>{
+  dispatches++;notifyStarted();
+  await gate;
+  return original(...args);
+ };
+ const a=await f.open('fixture-A'),controller=new AbortController();
+ const first=a('/requests',sample.request,controller.signal);
+ const lost=assert.rejects(first,{name:'AbortError'});
+ try{
+  await started;
+  controller.abort();
+  await lost;
+  const pending={status:200,body:{requestId:sample.request.requestId,status:'unknown_outcome',tripId:null,outcome:null}};
+  assert.deepEqual(await a('/recover',sample.request),pending);
+  assert.deepEqual(await a('/requests',sample.request),pending);
+  assert.equal(dispatches,1);
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,0);
+ }finally{
+  controller.abort();release();
+ }
+ // Poll only the existing recover operation. Never dispatch a new request
+ // because the browser stopped waiting for the original HTTP response.
+ let ready;
+ for(let i=0;i<100;i++){
+  ready=await a('/recover',sample.request);
+  if(ready.body.status==='draft_ready'){break}
+  assert.equal(ready.body.status,'unknown_outcome');
+  await new Promise(resolve=>setTimeout(resolve,10));
+ }
+ assert.equal(ready.body.status,'draft_ready');
+ assertSchema('UnifiedTripFixtureAttemptProposed',ready.body);
+ const save={...sample.save,draftId:ready.body.outcome.draftId,resultRevision:ready.body.outcome.revision};
+ const saved=await a('/save',save);
+ assert.equal(saved.status,200);
+ assert.deepEqual(await a('/save',save),saved);
+ assert.deepEqual(await a('/trips/'+saved.body.id),saved);
+ assert.deepEqual(await a('/recover',sample.request),{status:200,body:{requestId:sample.request.requestId,status:'saved',tripId:saved.body.id,outcome:null}});
+ assert.equal(dispatches,1);
+ assert.equal(f.calls(),1);
+ assert.equal((await a('/trips')).body.trips.length,1);
+});
+
+test('withdrawn context during a synthetic model call prevents publication and another dispatch',{timeout:15000},async t=>{
+ const f=await setup(t),original=f.config.fetcher;
+ let notify,release;
+ const started=new Promise(resolve=>{notify=resolve});
+ const gate=new Promise(resolve=>{release=resolve});
+ f.config.fetcher=async(...args)=>{
+  notify();await gate;return original(...args);
+ };
+ const a=await f.open('fixture-A');
+ const pending=a('/requests',sample.request);
+ try{
+  await started;
+  f.deny();
+ }finally{release()}
+ assert.deepEqual(await pending,{status:403,body:{error:'CONTEXT_NOT_AUTHORIZED'}});
+ assert.equal(f.calls(),1);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,0);
+ assert.deepEqual(await a('/recover',sample.request),{status:403,body:{error:'CONTEXT_NOT_AUTHORIZED'}});
+ assert.deepEqual(await a('/requests',sample.request),{status:403,body:{error:'CONTEXT_NOT_AUTHORIZED'}});
+ assert.equal(f.calls(),1);
+});
+
+test('application transport recovers a committed save whose successful reply was lost',async t=>{
+ const {default:fx}=await import('../mobile/ui/unified-fixture-client.cjs');
+ const {default:apiSource}=await import('../mobile/ui/api-source.cjs');
+ const {createFixtureServer}=await import('../server/device-fixture.mjs');
+ const scenario=JSON.parse(readFileSync(new URL('../server/fixtures/unified-v28-device.json',import.meta.url),'utf8'));
+ const f=createFixtureServer({generationStrategy:'unified_fixture',unifiedScenario:scenario});
+ await new Promise(resolve=>f.server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>f.server.close(resolve)));
+ let starts=0,saves=0,lost=false;
+ const api=fx.fixtureApi(apiSource.createApiSource({base:'http://127.0.0.1:'+f.server.address().port,token:f.token,
+  fetcher:async(url,options)=>{
+   if(url.endsWith('/requests'))starts++;
+   const res=await fetch(url,options);
+   if(url.endsWith('/save')){
+    saves++;
+    if(!lost){
+     // Commit is confirmed by the real HTTP response before it is discarded.
+     assert.equal(res.status,200);
+     await res.arrayBuffer();lost=true;
+     throw new Error('synthetic lost response after committed save');
+    }
+   }
+   return res;
+  }}));
+ const draft=await api.start(scenario.request);
+ const view=fx.attemptView(draft,scenario.request.requestId);
+ assert.equal(view.kind,'plan');
+ await assert.rejects(api.save(view.save),{status:0,offline:true});
+ assert.equal(lost,true);
+ const recovered=await api.recover(scenario.request);
+ assert.equal(recovered.status,'saved');
+ assert.equal(recovered.tripId,draft.tripId);
+ const stored=await api.read(recovered.tripId);
+ assert.deepEqual(stored.plan,draft.outcome.plan);
+ assert.equal((await api.list()).trips.length,1);
+ assert.equal(starts,1);
+ assert.equal(saves,1);
+});

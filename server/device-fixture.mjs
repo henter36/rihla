@@ -12,6 +12,7 @@ import {modelFirstDeviceServices,MODEL_FIRST_DEVICE_ENV} from './model-first-dev
 import {createServer} from './index.mjs';
 import {openOwnedStore} from './owned-store.mjs';
 import {createReferenceDeviceSession} from './reference-device-fixture.mjs';
+import {createUnifiedDeviceSession} from './unified-device-fixture.mjs';
 const DAY=86400000;
 const fail=code=>Object.assign(Error(code),{code});
 export const FIXTURE_TOKEN_PREFIX='rihla-fixture-';
@@ -83,17 +84,28 @@ export function seedFixture(store,now=Date.now()){
  const trip={id:'fixture-trip',revision:1,days:[{id:'d1',date,zone:'Europe/Madrid',start:540,end:1080,startPlace:'fixture-base',endPlace:'fixture-base',mode:'walk',activities:[{id:'fixture-a',title:names[0],place:places[0],start:600,duration:30},{id:'fixture-b',title:names[1],place:places[1],start:720,duration:45,fixed:true,bookingKey:'["fixture","synthetic-booking"]',bookingEvidence:'user'}]},{id:'d2',date:new Date(now+3*DAY).toISOString().slice(0,10),zone:'Europe/Madrid',start:540,end:1080,startPlace:'fixture-base',endPlace:'fixture-base',mode:'walk',activities:[{id:'fixture-c',title:names[2],place:places[2],start:660,duration:30}]}],routes:[]};
  store.create(trip);return trip;
 }
-export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),now=Date.now(),bookingChanges=false,generationStrategy='legacy',referenceReplay}={}){
- const binding=fixtureBinding(host,tls);
- if(!['legacy','model_first','reference_model'].includes(generationStrategy))throw fail('FIXTURE_GENERATION_STRATEGY_INVALID');
+function validateFixtureOptions({generationStrategy,referenceReplay,unifiedScenario,bookingChanges,token}){
+
+ if(!['legacy','model_first','reference_model','unified_fixture'].includes(generationStrategy))throw fail('FIXTURE_GENERATION_STRATEGY_INVALID');
  if(referenceReplay!==undefined&&generationStrategy!=='reference_model')throw fail('FIXTURE_GENERATION_STRATEGY_INVALID');
- const modelFirst=generationStrategy==='model_first';
+ if((unifiedScenario!==undefined)!==(generationStrategy==='unified_fixture'))throw fail('FIXTURE_GENERATION_STRATEGY_INVALID');
  if(typeof bookingChanges!=='boolean')throw fail('FIXTURE_BOOKING_MODE_INVALID');
  if(!/^rihla-fixture-[a-f0-9]{48}$/.test(token))throw fail('FIXTURE_TOKEN_INVALID');
+ if(bookingChanges&&['reference_model','unified_fixture'].includes(generationStrategy))throw fail('FIXTURE_BOOKING_MODE_INVALID');
+}
+export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),now=Date.now(),bookingChanges=false,generationStrategy='legacy',referenceReplay,unifiedScenario}={}){
+ const binding=fixtureBinding(host,tls);
+ validateFixtureOptions({generationStrategy,referenceReplay,unifiedScenario,bookingChanges,token});
  if(generationStrategy==='reference_model'){
-  if(bookingChanges)throw fail('FIXTURE_BOOKING_MODE_INVALID');
   return referenceDeviceServer(binding,tls,token,referenceReplay);
  }
+ if(generationStrategy==='unified_fixture'){
+  return referenceDeviceServer(binding,tls,token,undefined,unifiedScenario);
+ }
+ return legacyDeviceServer({binding,tls,token,now,bookingChanges,generationStrategy});
+}
+function legacyDeviceServer({binding,tls,token,now,bookingChanges,generationStrategy}){
+ const modelFirst=generationStrategy==='model_first';
  // Separate in-memory database; no path accepted.
  // One synthetic owner, bound to the random fixture token, never a real account.
  const store=openOwnedStore(':memory:',{ownerId:'device-fixture'});
@@ -115,26 +127,7 @@ export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),n
   if(dispatch)schedule=startGenerationQueueSchedule({dispatches:[dispatch],intervalMs:100});
   const secret=Buffer.from('Bearer '+token);
   const handler=inner.listeners('request')[0];
-  const handle=(req,res)=>{
-   const path=req.url?.split('?')[0];
-   if(req.method==='GET'&&path==='/health'){
-    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({status:'ok',mode:'synthetic-device-fixture',fixture:true,openaiConfigured:false,mapsConfigured:false,providerResponses:'synthetic',database:'memory',bookingChanges,generationStrategy}));return;
-   }
-   if(modelFirst&&generationJobPath(path??'')){
-    const authorized=()=>{
-     const value=req.headers.authorization,received=typeof value==='string'?Buffer.from(value):Buffer.alloc(0);
-     return live&&req.headersDistinct.authorization?.length===1&&received.length===secret.length&&timingSafeEqual(received,secret);
-    };
-    const scope={authorized,assertLive(){if(!authorized())throw fail('SESSION_NOT_LIVE')}};
-    return handleGenerationJobHttp(req,res,{path,scope,store,isRunning:dispatch.isRunning});
-   }
-   // The mock never executes raw research, external source inspection,
-   // mail, payment, usage-status or booking import.
-   if(!(/^\/trips(?:\/|$)/.test(path??'')||/^\/itineraries(?:\/|$)/.test(path??'')||req.method==='GET'&&path==='/me/trips'||['/discover/nearby','/places/preview','/routes/preview'].includes(path))||/\/bookings$/.test(path??'')||(!bookingChanges&&/\/(?:booking-preview|booking-accept)$/.test(path??''))){
-    res.writeHead(403,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({error:'FIXTURE_OPERATION_BLOCKED',message:'هذه العملية غير متاحة في بيئة الاختبار الاصطناعية'}));return;
-   }
-   handler(req,res);
-  };
+  const handle=legacyDeviceHandler({bookingChanges,generationStrategy,modelFirst,handler,secret,store,dispatch,isLive:()=>live});
   const server=binding.secure?createHttpsServer({key:tls.key,cert:tls.cert,minVersion:'TLSv1.2'},handle):createHttpServer(handle);
   server.requestTimeout=120000;server.headersTimeout=15000;
   server.on('close',cleanup);
@@ -142,7 +135,33 @@ export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),n
  }catch(e){cleanup();throw e}
 }
 
-function referenceDeviceServer(binding,tls,token,replay){
+function fixtureOperationBlocked(path,method,bookingChanges){
+ return !(/^\/trips(?:\/|$)/.test(path??'')||/^\/itineraries(?:\/|$)/.test(path??'')||method==='GET'&&path==='/me/trips'||['/discover/nearby','/places/preview','/routes/preview'].includes(path))||(path??'').endsWith('/bookings')||(!bookingChanges&&/\/(?:booking-preview|booking-accept)$/.test(path??''));
+}
+function legacyDeviceHandler({bookingChanges,generationStrategy,modelFirst,handler,secret,store,dispatch,isLive}){
+ return (req,res)=>{
+   const path=req.url?.split('?')[0];
+   if(req.method==='GET'&&path==='/health'){
+    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({status:'ok',mode:'synthetic-device-fixture',fixture:true,openaiConfigured:false,mapsConfigured:false,providerResponses:'synthetic',database:'memory',bookingChanges,generationStrategy}));return;
+   }
+   if(modelFirst&&generationJobPath(path??'')){
+    const authorized=()=>{
+     const value=req.headers.authorization,received=typeof value==='string'?Buffer.from(value):Buffer.alloc(0);
+     return isLive()&&req.headersDistinct.authorization?.length===1&&received.length===secret.length&&timingSafeEqual(received,secret);
+    };
+    const scope={authorized,assertLive(){if(!authorized())throw fail('SESSION_NOT_LIVE')}};
+    return handleGenerationJobHttp(req,res,{path,scope,store,isRunning:dispatch.isRunning});
+   }
+   // The mock never executes raw research, external source inspection,
+   // mail, payment, usage-status or booking import.
+   if(fixtureOperationBlocked(path,req.method,bookingChanges)){
+    res.writeHead(403,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({error:'FIXTURE_OPERATION_BLOCKED',message:'هذه العملية غير متاحة في بيئة الاختبار الاصطناعية'}));return;
+   }
+   handler(req,res);
+  };
+}
+
+function referenceDeviceServer(binding,tls,token,replay,unifiedScenario){
  let live=true;
  const secret=Buffer.from('Bearer '+token);
  // The authorization closure is per request; never share an HTTP request
@@ -158,13 +177,15 @@ function referenceDeviceServer(binding,tls,token,replay){
  const requests=new AsyncLocalStorage();
  const authorized=()=>requests.getStore()?.authorized()===true;
  const scope={authorized,assertLive(){if(!authorized())throw fail('SESSION_NOT_LIVE')}};
- const session=createReferenceDeviceSession({scope,replay});
+ const unified=unifiedScenario!==undefined;
+ const generationStrategy=unified?'unified_fixture':'reference_model';
+ const session=unified?createUnifiedDeviceSession({scope,scenario:unifiedScenario}):createReferenceDeviceSession({scope,replay});
  const cleanup=()=>{if(live){live=false;session.close()}};
  const handle=(req,res)=>{
   if(req.method==='GET'&&req.url==='/health'){
    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
    res.end(JSON.stringify({status:'ok',mode:'synthetic-device-fixture',fixture:true,openaiConfigured:false,
-    mapsConfigured:false,providerResponses:replay===undefined?'synthetic':'saved_public_report',database:'memory',bookingChanges:false,generationStrategy:'reference_model'}));
+    mapsConfigured:false,providerResponses:replay===undefined?'synthetic':'saved_public_report',database:'memory',bookingChanges:false,generationStrategy}));
    return;
   }
   return requests.run(scopeFor(req),()=>session.handler(req,res));
@@ -173,6 +194,6 @@ function referenceDeviceServer(binding,tls,token,replay){
   const server=binding.secure?createHttpsServer({key:tls.key,cert:tls.cert,minVersion:'TLSv1.2'},handle):createHttpServer(handle);
   server.requestTimeout=120000;server.headersTimeout=15000;
   server.on('close',cleanup);
-  return {server,token,host:binding.host,secure:binding.secure,generationStrategy:'reference_model',cleanup};
+  return {server,token,host:binding.host,secure:binding.secure,generationStrategy,cleanup};
  }catch(e){cleanup();throw e}
 }
