@@ -8,6 +8,7 @@ import {Banner,Button,TabBar,Txt} from './components';
 import TripsScreen from './screens/TripsScreen';
 import NewTripFlow from './screens/NewTripFlow';
 import TripStart,{FlexiblePlan} from './screens/TripStart';
+import {useResultSource,ResultSourceContext} from './fixture-context';
 import HomeScreen from './screens/HomeScreen';
 import {MoreScreen,ShellHeader,SoonTab} from './screens/ShellExtras';
 import {openExternal,useMail} from './use-mail';
@@ -91,8 +92,10 @@ function ReferenceTrip({program,plan,onBack,onOpenUrl}){
 function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction,onForward,account,flexible,onFlexibleSaved,onOpenFlexible,fixture}){
  const fromBooking=offline?null:id=>{const initial=mail.formFor(id);if(initial)setNewTrip({initial})};
  // «ابدأ من أي شيء» (#583): a new trip starts here; a dated request continues in the form below.
- if(newTrip&&!newTrip.initial&&!newTrip.resume)return <ScreenBoundary onBack={()=>setNewTrip(false)}><TripStart initialStage={newTrip.stage} initialDestination={newTrip.destination??''} account={account} arrivals={mail.arrivals} onStartFrom={fromBooking} onForward={onForward} onDated={initial=>setNewTrip({initial})} onCancel={()=>setNewTrip(false)}
-  fixture={fixture} onSaved={onFlexibleSaved}/></ScreenBoundary>;
+ // A flexible plan in flight when the app closed (#320) resumes here too, read back, not started again.
+ const flexResume=fx.flexibleResume(newTrip?.resume);
+ if(newTrip&&!newTrip.initial&&(!newTrip.resume||flexResume))return <ScreenBoundary onBack={()=>setNewTrip(false)}><TripStart initialStage={newTrip.stage} initialDestination={newTrip.destination??''} account={account} arrivals={mail.arrivals} onStartFrom={fromBooking} onForward={onForward} onDated={initial=>setNewTrip({initial})} onCancel={()=>setNewTrip(false)}
+  fixture={fixture} onSaved={onFlexibleSaved} resume={flexResume} onAttempt={pending.remember}/></ScreenBoundary>;
  // A render error here shows a message instead of closing the app (#21); the saved request stays.
  if(newTrip)return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source)} initial={newTrip.initial} resume={newTrip.resume??null} onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
  const start=offline?null:()=>setNewTrip({});
@@ -102,11 +105,13 @@ function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,o
 }
 // A saved flexible plan (#615), read back without a new search. Read-only until dates are set.
 function FlexibleTrip({trip,onBack}){
+ const sourceNote=fx.sourceNote(useResultSource());
  return <ScrollView contentContainerStyle={{padding:16,gap:16,paddingBottom:120}}>
   <Txt accessibilityRole="button" onPress={onBack} style={{color:c.primary,alignSelf:'flex-end',paddingVertical:10}}>→ رحلاتي</Txt>
   <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{trip.view?.title??'خطة مرنة'}</Txt>
   {trip.loading&&<ActivityIndicator color={c.primary}/>}
   {trip.error&&<Banner tone="danger" text={trip.error}/>}
+  {trip.view?.plan&&sourceNote&&<Banner tone={sourceNote.tone} text={sourceNote.text}/>}
   {trip.view?.plan&&<FlexiblePlan view={trip.view.plan}/>}
  </ScrollView>;
 }
@@ -232,8 +237,9 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   setChecksText(next);
   try{store?.saveChecks?.(next)}catch{/* device storage unavailable: the tick lasts until the app closes */}
  };
- const pending={record:pendingRecord,remember:(requestId,destination)=>{
-  const record=requestId?nt.pendingRecord(requestId,destination):null;
+ // flexible: the exact flexible request body, so it is read back as sent (unified-fixture-client).
+ const pending={record:pendingRecord,remember:(requestId,destination,flexible=null)=>{
+  const record=requestId?{...nt.pendingRecord(requestId,destination),...(flexible?{flexible:{body:flexible}}:{})}:null;
   setPendingRecord(record);
   try{if(record)store?.savePending(JSON.stringify(record));else store?.clearPending()}catch{/* device storage unavailable: the flow still works */}
  }};
@@ -331,10 +337,12 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
     inbox:get('/me/booking-inbox'),
     requests:focus&&get(`/trips/${focus.id}/booking-requests`),
     flexible:get(`${fx.BASE}/trips`),
+    // What produces results on this server (#633), for the label beside a flexible plan.
+    health:get('/health'),
    });
-   const {actions,preferences,inbox,requests,flexible}=values;
+   const {actions,preferences,inbox,requests,flexible,health}=values;
    const now=focus?values.now:{phase:'none'};
-   setData({trips,actions,now,preferences,inbox,focus,requests,flexible:fx.savedList(flexible),unavailable});
+   setData({trips,actions,now,preferences,inbox,focus,requests,flexible:fx.savedList(flexible),resultSource:health?.providerResponses??null,unavailable});
    setOffline(null);
    persist({trips,actions,now,preferences});
    setDest(d=>d??nav.initialDestination(nav.phaseOf(focus)));
@@ -495,7 +503,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   setNote('');setProgram(null);setNewTrip(false);setDest('trips');setFlexTrip({id,loading:true});
   fixture.read(id).then(t=>setFlexTrip({id,view:fx.savedView(t)}),e=>setFlexTrip({id,error:fx.errorView(e,'read').text}));
  };
- const flexibleSaved=()=>{setNewTrip(false);setNote('حُفظت الخطة المرنة في «رحلاتي». لا تواريخ ولا حجز بعد.');load()};
+ const flexibleSaved=()=>{pending.remember(null);setNewTrip(false);setNote('حُفظت الخطة المرنة في «رحلاتي». لا تواريخ ولا حجز بعد.');load()};
  const homeAction=v=>{setNote('');if(v.action==='now'){setDest('now');return}if(v.action==='flexible'){openFlexible(v.tripId);return}setDest('trips');void openProgram(v.tripId)};
 
  const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!(sheet||placing||editFlow)),today);
@@ -505,7 +513,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const phase=nav.phaseOf(data.focus);
  const flowOpen=!!(sheet||placing||editFlow);// one full-screen flow at a time over the program
  const refTrip=program&&rv.fromTripModel(program.model);
- return <SafeAreaView style={s.safe}>
+ return <ResultSourceContext.Provider value={data.resultSource??null}><SafeAreaView style={s.safe}>
   {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{source.preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي'}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
   <ShellHeader active={dest==='more'||dest==='account'} onMore={()=>{setNote('');setDest('more')}}/>
   <View style={{flex:1}} role="main">
@@ -546,7 +554,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {/* Assistant button returns when the assistant exists; no button that only says «المرحلة التالية». */}
   </View>
   <TabBar active={dest} onSelect={d=>{setNote('');setDest(d)}} badge={phase==='during'?null:views.trips.badge} live={nav.isLive(phase)}/>
- </SafeAreaView>;
+ </SafeAreaView></ResultSourceContext.Provider>;
 }
 const s=StyleSheet.create({
  safe:{flex:1,backgroundColor:c.bg,paddingTop:Platform.OS==='android'?24:0},

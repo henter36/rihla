@@ -50,6 +50,9 @@ test('errors: fixed Arabic text; 503 and a lost connection are read back, not se
   const err = (status, error) => Object.assign(new Error('x'), {status, code: error, body: {error}});
   assert.deepEqual(fx.errorView(err(503, 'FIXTURE_UNAVAILABLE')).recoverable, true);
   assert.equal(fx.errorView({status: 0, offline: true}).kind, 'unknown');
+  const lostSave = fx.errorView({status: 0, offline: true}, 'save');
+  assert.match(lostSave.text, /احفظها مرة أخرى؛ لن تتكرر/);
+  assert.equal(lostSave.recoverable, undefined, 'a lost save is saved again, not recovered as a new plan');
   assert.match(fx.errorView(err(404)).text, /غير متاح على هذا الخادم بعد/);
   assert.match(fx.errorView(err(403, 'FIXTURE_OPERATION_BLOCKED')).text, /غير متاح على هذا الخادم بعد/);
   assert.match(fx.errorView(err(403, 'CONTEXT_NOT_AUTHORIZED')).text, /الموافقة/);
@@ -74,7 +77,7 @@ test('the transport paths are the proposed ones, and the shell keeps one transpo
   const shell = readFileSync(new URL('../mobile/ui/AppShell.js', import.meta.url), 'utf8');
   assert.match(shell, /const fixture=useMemo\(\(\)=>fx\.fixtureApi\(source\),\[source\]\)/);
   const screen = readFileSync(new URL('../mobile/ui/screens/TripStart.js', import.meta.url), 'utf8');
-  assert.match(screen, /const \[\{requestId,body\}\]=useState\(/);
+  assert.match(screen, /const \[\{requestId,body,resumed\}\]=useState\(/);
 });
 
 // v28 (owner, 14 Dec; contract #618): dates the model suggests, its program on them, a cost for the group.
@@ -103,4 +106,31 @@ test('v28: anything but a model suggestion is not shown as suggested dates', () 
   const uc = require('../mobile/ui/unified-trip-client.cjs');
   assert.equal(uc.suggestedView({startDate: '2026-12-22', endDate: '2026-12-25', source: 'typed', reason: 'x'}), null);
   assert.equal(uc.suggestedView(null), null);
+});
+
+test('#320: a flexible request in flight is resumed only with its own id and exact body', () => {
+  const body = {...T.request};
+  const record = {v: 1, requestId: body.requestId, destination: 'إسبانيا', savedAt: 1, flexible: {body}};
+  assert.deepEqual(fx.flexibleResume(record), {requestId: body.requestId, body, destination: 'إسبانيا'});
+  assert.equal(fx.flexibleResume({...record, requestId: '00000000-0000-4000-8000-0000000000ff'}), null, 'another request id');
+  assert.equal(fx.flexibleResume({v: 1, requestId: body.requestId, destination: 'x', savedAt: 1}), null, 'a dated attempt is not flexible');
+  assert.equal(fx.flexibleResume(null), null);
+});
+
+test('#320: the screen keeps the request before sending, reads a resumed one back, and never resends on re-render', () => {
+  const screen = readFileSync(new URL('../mobile/ui/screens/TripStart.js', import.meta.url), 'utf8');
+  assert.match(screen, /if\(step==='start'\)attempt\.current\(requestId,/);
+  assert.match(screen, /const first=resumed\?'recover':'start';/);
+  assert.match(screen, /\},\[fixture,body,requestId\]\);/, 'the handler is not a dependency of sending');
+  const shell = readFileSync(new URL('../mobile/ui/AppShell.js', import.meta.url), 'utf8');
+  assert.match(shell, /flexible\?\{flexible:\{body:flexible\}\}:\{\}/);
+  assert.match(shell, /const flexibleSaved=\(\)=>\{pending\.remember\(null\);/);
+});
+
+test('#633: the label beside a result says what produced it; never «verified»', () => {
+  assert.match(fx.sourceNote('live_public_pilot').text, /نموذج حي.*لم يتحقق منها أحد بعد/);
+  assert.match(fx.sourceNote('injected_test').text, /اصطناعية، وليست بحثًا حقيقيًا/);
+  assert.equal(fx.sourceNote('synthetic').text, fx.sourceNote('injected_test').text);
+  assert.equal(fx.sourceNote(undefined), null);
+  for (const k of ['live_public_pilot', 'injected_test', 'synthetic', 'saved_public_report']) assert.doesNotMatch(fx.sourceNote(k).text, /مؤكد|موثوق|متحقق/);
 });

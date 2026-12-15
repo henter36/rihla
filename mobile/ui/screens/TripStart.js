@@ -6,6 +6,7 @@
 import React,{useMemo,useState} from 'react';
 import {ActivityIndicator,Pressable,ScrollView,StyleSheet,TextInput,View} from 'react-native';
 import ReferencePlan from '../ReferencePlan';
+import {useResultSource} from '../fixture-context';
 import {Banner,Button,Card,Txt} from '../components';
 import {DatePicker} from '../Pickers';
 import {Radio} from '../PlaceSearch';
@@ -147,24 +148,45 @@ export function FlexiblePlan({view}){
 
 // The flexible plan through the test transport (#615): one request id for this request, kept for
 // recovery; an unknown result is read back with the same request, never searched again.
-function useFlexible(fixture,req,account){
+// A request whose outcome is final no longer needs to be resumed.
+const FINAL=new Set(['clarification','unavailable','invalid','saved','missing']);
+function useFlexible(fixture,req,account,resume,onAttempt){
  // Fixed when the stage opens: the request does not change here, and a re-render must not resend it.
- const [{requestId,body}]=useState(()=>{const id=fx.newRequestId();return {requestId:id,body:fx.requestBody(req,account,id)}});
+ // A resumed request (#320) keeps its id and body and is read back, never started again.
+ const [{requestId,body,resumed}]=useState(()=>{
+  if(resume)return {requestId:resume.requestId,body:{ok:true,body:resume.body},resumed:true};
+  const id=fx.newRequestId();return {requestId:id,body:fx.requestBody(req,account,id),resumed:false};
+ });
+ // The shell's handler changes with each render; a changed handler must not resend the request.
+ const attempt=React.useRef(onAttempt);
+ attempt.current=onAttempt;
  const [state,setState]=useState(fixture?{busy:true}:null);
  const send=React.useCallback(step=>{
   if(!body.ok){setState({kind:'error',text:body.errors[0].text});return ()=>{}}
   let live=true;
   setState({busy:true});
-  fixture[step](body.body).then(env=>{if(live)setState(fx.attemptView(env,requestId))},e=>{if(live)setState(fx.errorView(e,step))});
+  // Kept on the device before it is sent, so closing the app cannot lose it.
+  if(step==='start')attempt.current(requestId,body.body.context.destination.value??'',body.body);
+  fixture[step](body.body).then(env=>{
+   const next=fx.attemptView(env,requestId);
+   if(FINAL.has(next.kind))attempt.current(null);
+   if(live)setState(next);
+  },e=>{
+   const next=fx.errorView(e,step);
+   if(FINAL.has(next.kind))attempt.current(null);
+   if(live)setState(next);
+  });
   return ()=>{live=false};
  },[fixture,body,requestId]);
- React.useEffect(()=>fixture?send('start'):undefined,[fixture,send]);
+ const first=resumed?'recover':'start';
+ React.useEffect(()=>{if(fixture)return send(first)},[fixture,send,first]);
  return [state,send];
 }
 
-function Flexible({req,account,fixture,onSaved,onDates,onBack}){
- const u=tr.understanding(req,account);
- const [state,send]=useFlexible(fixture,req,account);
+function Flexible({req,account,fixture,onSaved,onDates,onBack,resume,onAttempt}){
+ const sourceNote=fx.sourceNote(useResultSource());
+ const u=resume?{destination:{text:resume.destination||'رحلتك'},when:{text:'نسترجع خطتك'},party:{text:'دون بحث جديد'}}:tr.understanding(req,account);
+ const [state,send]=useFlexible(fixture,req,account,resume,onAttempt);
  const [saving,setSaving]=useState(null);
  const save=()=>{
   setSaving({busy:true});
@@ -180,6 +202,7 @@ function Flexible({req,account,fixture,onSaved,onDates,onBack}){
    <Banner tone="info" text="إعدادها يحتاج اتصالًا بالخادم؛ لم يُرسل شيء. يمكنك الآن تحديد التاريخين للبدء ببرنامج مؤرخ."/>
   </Card>}
   {state?.busy&&<ActivityIndicator color={c.primary} accessibilityLabel="نعدّ الخطة المرنة"/>}
+  {state?.kind==='plan'&&sourceNote&&<Banner tone={sourceNote.tone} text={sourceNote.text}/>}
   {state?.kind==='plan'&&<FlexiblePlan view={state.view}/>}
   {state?.kind==='plan'&&<Button title={saving?.busy?'نحفظ…':'احفظ في رحلاتي'} disabled={!!saving?.busy} onPress={save}/>}
   {saving?.text&&<Banner tone="danger" text={saving.text}/>}
@@ -214,10 +237,15 @@ function Hub({onRequest,arrivals,onStartFrom,onForward,onCancel}){
 }
 
 // fixture: unified-fixture-client fixtureApi (#615), null offline; onSaved({id,title}) after the first save.
+const firstStage=(resume,initialStage)=>{
+ if(resume){return 'flexible'}
+ return initialStage==='request'?'request':'hub';
+};
 // initialStage/initialDestination: «البداية» (v28) opens «لديّ وجهة» on the request, with what was typed there.
-export default function TripStart({account=null,arrivals=[],onStartFrom,onForward,onDated,onCancel,fixture=null,onSaved=()=>{},now=Date.now(),initialStage='hub',initialDestination=''}){
+export default function TripStart({account=null,arrivals=[],onStartFrom,onForward,onDated,onCancel,fixture=null,onSaved=()=>{},now=Date.now(),initialStage='hub',initialDestination='',resume=null,onAttempt=()=>{}}){
+ // resume: unified-fixture-client flexibleResume of the pending record (#320); onAttempt: the shell's pending.remember.
  const [req,setReq]=useState(()=>{const r=tr.newRequest({id:`start-${now}`,now});return initialDestination?tr.setField(r,'destination',initialDestination,'typed'):r});
- const [stage,setStage]=useState(initialStage==='request'?'request':'hub');
+ const [stage,setStage]=useState(()=>firstStage(resume,initialStage));
  const [error,setError]=useState(null);
  const base=useMemo(()=>nt.initialForm(),[]);
  const submit=()=>{
@@ -234,7 +262,7 @@ export default function TripStart({account=null,arrivals=[],onStartFrom,onForwar
    <Request req={req} account={account} setReq={setReq} onSubmit={submit} onBack={()=>setStage('hub')}/>
    {error&&<Banner tone="danger" text={error}/>}
   </>}
-  {stage==='flexible'&&<Flexible req={req} account={account} fixture={fixture} onSaved={onSaved} onDates={toDates} onBack={()=>setStage('request')}/>}
+  {stage==='flexible'&&<Flexible req={req} account={account} fixture={fixture} onSaved={onSaved} onDates={toDates} onBack={()=>setStage('request')} resume={resume} onAttempt={onAttempt}/>}
  </ScrollView>;
 }
 

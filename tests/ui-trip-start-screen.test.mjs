@@ -7,8 +7,8 @@ import {readFileSync} from 'node:fs';
 const screen = readFileSync(new URL('../mobile/ui/screens/TripStart.js', import.meta.url), 'utf8');
 const shell = readFileSync(new URL('../mobile/ui/AppShell.js', import.meta.url), 'utf8');
 
-test('«رحلة جديدة» opens the start screen; a booking or a resume keeps the existing form', () => {
-  assert.match(shell, /if\(newTrip&&!newTrip\.initial&&!newTrip\.resume\)return <ScreenBoundary.*?><TripStart /);
+test('«رحلة جديدة» opens the start screen; a booking or a dated resume keeps the existing form', () => {
+  assert.match(shell, /if\(newTrip&&!newTrip\.initial&&\(!newTrip\.resume\|\|flexResume\)\)return <ScreenBoundary.*?><TripStart /);
   assert.match(shell, /onDated=\{initial=>setNewTrip\(\{initial\}\)\}/);
   assert.match(shell, /account=\{tr\.accountFromPrefs\(data\.preferences\)\}/);
 });

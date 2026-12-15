@@ -186,7 +186,7 @@ async function boundaryStep() {
 async function flexibleStep() {
   const TripStart = require(path.join(APP, 'mobile/ui/screens/TripStart.js')).default;
   const T = JSON.parse(fs.readFileSync(path.join(APP, 'contracts/examples/proposed/unified-trip-fixture-transport.json'), 'utf8'));
-  const calls = [], saved = [];
+  const calls = [], saved = [], kept = [];
   // The envelope answers with the request id the app sent.
   const envelope = body => ({...T.draftReady, requestId: body.requestId, outcome: {...T.draftReady.outcome, requestId: body.requestId, plan: {...T.draftReady.outcome.plan, experiences: [{title: 'قصر الحمراء', stopId: 'g', reason: 'مثال اصطناعي', sourceIds: []}], estimatedCost: {min: 20000, max: 26000, currency: 'SAR', unit: 'party', basis: 'مثال اصطناعي'}}}});
   const fixture = {
@@ -195,7 +195,7 @@ async function flexibleStep() {
     save: async body => { saved.push(body); return T.saved; },
   };
   let r;
-  await act(async () => { r = TR.create(React.createElement(TripStart, {account: {origin: 'الرياض', adults: 2, children: 1, ages: []}, onDated() { throw new Error('a flexible request is not dated'); }, onCancel() {}, fixture, onSaved: t => saved.push(t)})); });
+  await act(async () => { r = TR.create(React.createElement(TripStart, {account: {origin: 'الرياض', adults: 2, children: 1, ages: []}, onDated() { throw new Error('a flexible request is not dated'); }, onCancel() {}, fixture, onSaved: t => saved.push(t), onAttempt: (...a) => kept.push(a)})); });
   await act(async () => press(r, 'لديّ وجهة'));
   const input = r.root.findAll(n => n.type === 'TextInput' && n.props.accessibilityLabel === 'إلى أين؟')[0];
   await act(async () => input.props.onChangeText('إسبانيا'));
@@ -206,6 +206,7 @@ async function flexibleStep() {
   await act(async () => press(r, 'أعدّ رحلتي'));
   await settle();
   assert.deepEqual(calls.map(c => c[0]), ['start']);
+  assert.deepEqual(kept, [[calls[0][1].requestId, 'إسبانيا', calls[0][1]]], 'the request kept on the device before it is sent (#320)');
   assert.match(shown(r), /لن نبدأ بحثًا جديدًا/);
   await act(async () => press(r, 'استرجع الخطة'));
   await settle();
@@ -238,6 +239,30 @@ async function suggestedStep() {
   for (const t of ['تواريخ مقترحة', '22 – 25 ديسمبر', 'لا تصبح تاريخي رحلتك حتى تحددهما أنت.', 'البرنامج على التواريخ المقترحة', 'الثلاثاء 22 ديسمبر', 'للمجموعة', 'احفظ في رحلاتي']) assert.ok(s.includes(t), t);
   assert.deepEqual(bareText(r.toJSON()), []);
 }
+// #320: a flexible request kept when the app closed is read back as it was sent; never started again.
+async function flexibleResumeStep() {
+  const TripStart = require(path.join(APP, 'mobile/ui/screens/TripStart.js')).default;
+  const fx = require(path.join(APP, 'mobile/ui/unified-fixture-client.cjs'));
+  const V = JSON.parse(fs.readFileSync(path.join(APP, 'contracts/examples/proposed/unified-v28-suggested-trip.json'), 'utf8'));
+  const body = V.request, steps = [], kept = [];
+  const fixture = {
+    start: async () => { steps.push('start'); throw new Error('a resumed request is never started again'); },
+    recover: async b => { steps.push(['recover', b]); return V.draftReady; }, save: async () => V.saved,
+  };
+  const resume = fx.flexibleResume({v: 1, requestId: body.requestId, destination: 'مدريد وإشبيلية', savedAt: 1, flexible: {body}});
+  let r;
+  await act(async () => { r = TR.create(React.createElement(TripStart, {onDated() {}, onCancel() {}, fixture, resume, onAttempt: (...a) => kept.push(a)})); });
+  await settle();
+  assert.deepEqual(steps, [['recover', body]]);
+  // A re-render with a new handler (the shell's) does not send again.
+  await act(async () => r.update(React.createElement(TripStart, {onDated() {}, onCancel() {}, fixture, resume, onAttempt: (...a) => kept.push(a)})));
+  await settle();
+  assert.equal(steps.length, 1);
+  const s = shown(r);
+  for (const t of ['مدريد وإشبيلية', 'تواريخ مقترحة', '22 – 25 ديسمبر', 'احفظ في رحلاتي']) assert.ok(s.includes(t), t);
+  assert.deepEqual(kept, [], 'a plan not yet saved stays resumable');
+  assert.deepEqual(bareText(r.toJSON()), []);
+}
 const STEPS = [
   ['create: the model plan, 3 visits, no bare text', createStep],
   ['resume the same request: the same plan, no new request', resumeStep],
@@ -247,6 +272,7 @@ const STEPS = [
   ['a render error inside ScreenBoundary is a message, not a crash', boundaryStep],
   ['start from a destination only: consent, an unknown result read back, the flexible plan, saved once', flexibleStep],
   ['v28: suggested dates with their reason, the program on them and the group cost', suggestedStep],
+  ['#320: a flexible request kept when the app closed is read back, not started again', flexibleResumeStep],
 ];
 
 async function main() {

@@ -57,6 +57,8 @@ const ERRORS = {
 // recoverable: a retry may only read back the same request, never start a new search.
 function errorView(e, step = 'start') {
   const code = e?.body?.error ?? e?.code;
+  // A lost save answer: the plan may be saved already. Saving again returns the same trip (#626).
+  if (step === 'save' && (e?.status === 503 || e?.offline)) return {kind: 'unknown', text: 'لا نعرف إن حُفظت الخطة. احفظها مرة أخرى؛ لن تتكرر في «رحلاتي».'};
   if (e?.status === 503 || code === 'FIXTURE_UNAVAILABLE' || e?.offline) return {kind: 'unknown', text: UNKNOWN, recoverable: true};
   // Not registered on this server, or refused by the device-test server (as shell-load treats it).
   if (e?.status === 404 || e?.status === 405 || code === 'FIXTURE_OPERATION_BLOCKED') {
@@ -78,4 +80,23 @@ function savedView(saved) {
   return saved?.kind === 'flexible' ? {title: saved.context.destination.value ?? 'خطة مرنة', plan: uc.flexiblePlanView(saved)} : null;
 }
 
-module.exports = {fixtureApi, newRequestId, requestBody, attemptView, errorView, savedList, savedView, BASE};
+// #320 for the flexible plan: the request in flight is kept on the device with the pending record
+// (60 minutes, nt.readPending), so reopening the app reads the same request back, never a new search.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+function flexibleResume(record) {
+  const body = record?.flexible?.body;
+  if (!UUID.test(record?.requestId ?? '') || body?.requestId !== record.requestId || body.intent !== 'plan' || !body.context) return null;
+  return {requestId: record.requestId, body, destination: body.context.destination?.value ?? record.destination ?? ''};
+}
+
+// The label beside a result, from health.providerResponses (#633). A live model's answer is an
+// estimate whose places and prices nobody has checked yet; test data is not a search at all.
+const SOURCE_NOTES = {
+  live_public_pilot: {tone: 'info', text: 'نتيجة من نموذج حي في تجربة محدودة. أماكنها وأسعارها تقديرية، ولم يتحقق منها أحد بعد.'},
+  injected_test: {tone: 'info', text: 'نتيجة اختبار اصطناعية، وليست بحثًا حقيقيًا. لا تستخدمها للسفر.'},
+  synthetic: {tone: 'info', text: 'نتيجة اختبار اصطناعية، وليست بحثًا حقيقيًا. لا تستخدمها للسفر.'},
+  saved_public_report: {tone: 'info', text: 'نتيجة محفوظة من تقرير تجربة سابقة، وليست بحثًا جديدًا.'},
+};
+const sourceNote = source => SOURCE_NOTES[source] ?? null;
+
+module.exports = {sourceNote, flexibleResume, fixtureApi, newRequestId, requestBody, attemptView, errorView, savedList, savedView, BASE};

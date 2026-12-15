@@ -1,3 +1,5 @@
+import {dayEditFixture} from '../server/unified-day-edit-fixture.mjs';
+import {randomUUID} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
@@ -10,7 +12,7 @@ import {assertSchema} from './contract-response-check.mjs';
 const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-trip-fixture-transport.json',import.meta.url),'utf8'));
 const now=Date.parse('2026-12-14T12:00:00Z');
 const prefix='/unified-trip-fixture';
-async function setup(t){
+async function setup(t,scenario){
  const db=new DatabaseSync(':memory:');
  t.after(()=>db.close());
  db.exec(`PRAGMA foreign_keys=ON;
@@ -18,11 +20,11 @@ async function setup(t){
  CREATE TABLE owned_attempts(owner_id TEXT NOT NULL,id TEXT NOT NULL,created_at INTEGER NOT NULL,
  status TEXT NOT NULL CHECK(status IN ('started','draft_ready','blocked','saved')),PRIMARY KEY(owner_id,id));`);
  initializeGenerationJobMetadata(db);
- const trusted={request:structuredClone(sample.request),selectedPlaces:[],protectedBookings:[],fixedAppointments:[]};
+ const trusted={request:structuredClone(scenario?.request??sample.request),selectedPlaces:[],protectedBookings:[],fixedAppointments:[]};
  let calls=0,live=true,allowed=true;
  const scope={authorized:()=>live,assertLive(){if(!live)throw Object.assign(new Error('SESSION_NOT_LIVE'),{code:'SESSION_NOT_LIVE'})}};
- const model={schemaVersion:1,result:'flexible',plan:structuredClone(sample.draftReady.outcome.plan),uncertainties:[],question:null};
- const config={db,scope,clock:()=>now,referenceFixtures:true,readAuthorizedContext:id=>allowed&&id===trusted.request.requestId?trusted:null,
+ const model=scenario?.model??{schemaVersion:1,result:'flexible',plan:structuredClone(sample.draftReady.outcome.plan),uncertainties:[],question:null};
+ const config={db,scope,clock:()=>now,referenceFixtures:true,taskVersion:model.schemaVersion,readAuthorizedContext:id=>allowed&&id===trusted.request.requestId?trusted:null,
   readObservations:()=>[],fetcher:async()=>{calls++;return {ok:true,json:async()=>({status:'completed',output:[
    {type:'message',content:[{type:'output_text',text:JSON.stringify(model)}]}]})}}};
  async function open(ownerId){
@@ -127,8 +129,7 @@ test('device fixture requires independent operator scenario and the authenticate
  assert.deepEqual(await call('/payments',{}),{status:404,body:{error:'NOT_FOUND'}});
 });
 
-test('v28 device host preserves suggested dates, daily plan and group estimate through all five HTTP operations',async t=>{
- const {createFixtureServer}=await import('../server/device-fixture.mjs');
+function madridSevillaScenario(){
  const v28=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-v28-suggested-trip.json',import.meta.url),'utf8'));
  const plan=structuredClone(v28.draftReady.outcome.plan);
  delete plan.suggestedDates.source;
@@ -138,8 +139,12 @@ test('v28 device host preserves suggested dates, daily plan and group estimate t
   return value;
  }));
  plan.suggestedProgram={days};
- const f=createFixtureServer({generationStrategy:'unified_fixture',unifiedScenario:{request:v28.request,
-  model:{schemaVersion:2,result:'flexible',plan,uncertainties:[],question:null}}});
+ return {request:v28.request,model:{schemaVersion:2,result:'flexible',plan,uncertainties:[],question:null},v28};
+}
+test('v28 device host preserves suggested dates, daily plan and group estimate through all five HTTP operations',async t=>{
+ const {createFixtureServer}=await import('../server/device-fixture.mjs');
+ const {request,model,v28}=madridSevillaScenario();
+ const f=createFixtureServer({generationStrategy:'unified_fixture',unifiedScenario:{request,model}});
  await new Promise(resolve=>f.server.listen(0,'127.0.0.1',resolve));
  t.after(()=>new Promise(resolve=>f.server.close(resolve)));
  const {default:fx}=await import('../mobile/ui/unified-fixture-client.cjs');
@@ -323,4 +328,64 @@ test('application transport recovers a committed save whose successful reply was
  assert.equal((await api.list()).trips.length,1);
  assert.equal(starts,1);
  assert.equal(saves,1);
+});
+
+test('v28 edit: recover, save and reopen a flat program using the actual HTTP reader',async t=>{
+ const scenario=madridSevillaScenario();
+ const f=await setup(t,scenario);
+ const ownerId='fixture-A';
+ const a=await f.open(ownerId);
+ const {default:fx}=await import('../mobile/ui/unified-fixture-client.cjs');
+ const draft=await a('/requests',scenario.request);
+ assert.equal(draft.status,200);
+ assert.deepEqual(await a('/recover',scenario.request),draft);
+ const {save}=fx.attemptView(draft.body,scenario.request.requestId);
+ const first=await a('/save',save);
+ assert.equal(first.status,200);
+ const trip=first.body;
+ const day=trip.plan.suggestedProgram.days[1];
+ const request={requestId:randomUUID(),tripId:trip.id,baseRevision:trip.revision,dayId:day.id,
+  change:{kind:'replace',visitId:day.visits[0].id,reason:'rain'}};
+ const tasks=[];
+ function model(task){
+  tasks.push(structuredClone(task));
+  const visit=task.day.visits[0];
+  visit.id='indoor-v28';
+  visit.title='معرض تجريبي في مدريد';
+  visit.place.name=visit.title;
+  task.day.legs[0].toId=visit.id;
+  task.day.legs[1].fromId=visit.id;
+  return task.day;
+ }
+ const edit=()=>dayEditFixture(f.db,{ownerId,clock:f.config.clock,authorize:f.config.scope.authorized,
+  protectedContext:()=>JSON.stringify(f.trusted),syntheticModel:model});
+ const preview=await edit().propose(request);
+ assert.equal(preview.status,'ready');
+ assert.deepEqual(tasks[0].travelers,{adults:2,children:1});
+ assert.equal(tasks[0].dates,'suggestion');
+ assert.deepEqual(await edit().propose(request),preview);
+ const path='/trips/'+trip.id;
+ assert.deepEqual(await a(path),first);
+ const {tripId,dayId,requestId,baseRevision}=request;
+ const decision={tripId,dayId,requestId,baseRevision,previewId:preview.previewId,decisionId:randomUUID(),decision:'approve'};
+ const receipt=edit().decide(decision);
+ assert.deepEqual(edit().decide(decision),receipt);
+ const reopen=await f.open(ownerId);
+ const saved=await reopen(path);
+ assert.equal(saved.status,200);
+ const expected=structuredClone(trip.plan.suggestedProgram.days);
+ expected[1]=preview.days[0];
+ assert.deepEqual(saved.body.plan.suggestedProgram.days,expected);
+ assert.deepEqual(saved.body.timing,trip.timing);
+ const view=fx.savedView(saved.body);
+ assert.equal(view.plan.cost,null);
+ assert.match(JSON.stringify(view.plan.program.days[1]),/معرض تجريبي/);
+ const list=(await reopen('/trips')).body;
+ assert.equal(list.trips.length,1);
+ assert.equal(list.trips[0].revision,trip.revision+1);
+ assert.match(fx.savedList(list)[0].text,/تواريخ مقترحة/);
+ assert.deepEqual(await reopen('/save',save),saved);
+ assert.equal((await (await f.open('fixture-B'))(path)).status,404);
+ assert.equal(f.calls(),1);
+ assert.equal(tasks.length,1);
 });

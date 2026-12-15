@@ -17,7 +17,9 @@ export function editTask(trip,input){
  for(const visit of day.visits){
   if(visit.protectedActivityId!==null)visit.protectedActivityId='fixed:'+visit.id;
  }
- return structuredClone({instructions,change:input.change,day,travelers:plan.travelers,
+ const party=plan.travelers??trip.context.party?.value;
+ const travelers=party?{adults:party.adults,children:party.children}:null;
+ return structuredClone({instructions,change:input.change,day,travelers,
   dates:trip.kind==='dated'?'chosen':'suggestion'});
 }
 

@@ -29,10 +29,11 @@
 // two adults and a child, no dates, consent → «تواريخ مقترحة» with the reason, a four-day program
 // and the group cost → saved once → listed in «رحلاتي» and on «البداية», reopened without a new
 // search, and again after a reload. A changed request is refused by the server (403).
-// --pilot-review (#598, #628): the same journey on the loopback pilot review host. The model call
-// goes through the real pilot runner (rate card, approval, exclusive reservation, usage ledger)
-// with an injected transport that returns the operator scenario: never the network. Exactly one
-// dispatch for the whole run, reload included.
+// --pilot-review (#598, #628, #630): the same journey on the loopback pilot review host. The model
+// call goes through the real pilot runner (rate card, approval, exclusive reservation, usage ledger)
+// with an injected transport that returns the operator scenario: never the network. No dispatch
+// before consent, one after; the save answer is lost once and saving again neither dispatches
+// nor duplicates the trip; reload included.
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {spawn} from 'node:child_process';
@@ -51,7 +52,8 @@ const modelFirst=args.includes('--model-first');
 const referenceStub=args.includes('--reference-stub');
 const referenceModel=args.includes('--reference-model');
 const pilotReview=args.includes('--pilot-review');
-const unifiedV28=args.includes('--unified-v28')||pilotReview;
+const pilotWeb=args.includes('--pilot-web');
+const unifiedV28=args.includes('--unified-v28')||pilotReview||pilotWeb;
 const unifiedScenario=unifiedV28?JSON.parse(readFileSync(new URL('../server/fixtures/unified-v28-device.json',import.meta.url),'utf8')):undefined;
 const rv=require('../mobile/ui/reference-plan-view.cjs');
 const envelopes=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-journey-envelopes.json',import.meta.url),'utf8'));
@@ -115,44 +117,38 @@ async function until(fn,label,timeout=30000){
  return tick();
 }
 
-// The pilot review host with synthetic settings only: a fake key and model, a reviewed-looking
-// rate card for the exact request, an approval for the quoted amount, a private temporary
-// directory for the reservation, and a transport that never leaves this process.
+// The pilot review host as the operator runs it with --review (#630): createFlexiblePilotReviewFixture,
+// synthetic settings only, a disposable directory and ledger, and a counted injected transport.
 async function pilotReviewHost(){
- const {flexiblePilotBudgetQuote,flexiblePilotRequestPlan}=await import('../server/flexible-pilot-admission.mjs');
- const {createFlexiblePilotWebReviewServer}=await import('../server/flexible-pilot-web-review.mjs');
- const directory=mkdtempSync(join(tmpdir(),'rihla-pilot-review-'));
- const env={RIHLA_FLEXIBLE_PILOT_ENABLED:'1',RIHLA_FLEXIBLE_PILOT_DIR:directory,RIHLA_PLAN_MODEL:'acceptance-synthetic-model',
-  OPENAI_API_KEY:'acceptance-synthetic-key',RIHLA_OPENAI_DAILY_LIMIT:'1',
-  RIHLA_OPENAI_RATES_JSON:JSON.stringify({'acceptance-synthetic-model':{inputUsdPerMillion:5,cachedUsdPerMillion:1,outputUsdPerMillion:15,searchUsdPerCall:.01}})};
- const plan=flexiblePilotRequestPlan(env);
- const rateCard={model:env.RIHLA_PLAN_MODEL,serviceTier:'default',requestFingerprint:plan.requestFingerprint,
-  inputBoundKind:'aggregate_billable_input_including_search',billingBoundRef:'acceptance-bound',pricingRef:'acceptance-rates',
-  reviewRef:'acceptance-review',maxBillableInputTokens:200000,maxBillableOutputTokens:88000,maxBillableSearchCalls:56,
-  worstInputMicrosPerMillion:5000000,outputMicrosPerMillion:15000000,searchMicrosPerCall:10000,additionalMicros:100000};
- const quote=flexiblePilotBudgetQuote(env,rateCard);
- const approval={approvedMicros:quote.reservedMicros,quoteFingerprint:quote.quoteFingerprint,ownerRef:'acceptance-owner',webReviewRef:'acceptance-web'};
- const ledger={reserve:()=>({attemptId:'acceptance-attempt'}),finish:()=>{}};
- const state={calls:0};
- const fetcher=async(url,options)=>{
-  state.calls++;
-  assert.equal(url,'https://api.openai.com/v1/responses');
-  assert.deepEqual(JSON.parse(options.body),plan.body,'the runner sends exactly the quoted request');
-  const raw={model:env.RIHLA_PLAN_MODEL,status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(unifiedScenario.model)}]}],
-   usage:{input_tokens:1000,output_tokens:500,input_tokens_details:{cached_tokens:0},output_tokens_details:{reasoning_tokens:50}}};
-  return {ok:true,status:200,json:async()=>raw};
- };
- const host=createFlexiblePilotWebReviewServer({env,rateCard,approval,fetcher,ledger});
- const fixture={server:host.server,token:host.token,generationStrategy:'unified_fixture',
-  cleanup:()=>{host.server.close();rmSync(directory,{recursive:true,force:true})}};
- return {fixture,state};
+ const {createFlexiblePilotReviewFixture}=await import('../server/flexible-pilot-review-fixture.mjs');
+ const host=createFlexiblePilotReviewFixture();
+ const fixture={server:host.server,token:host.token,generationStrategy:host.generationStrategy,cleanup:()=>{host.server.close();host.cleanup()}};
+ return {fixture,calls:host.calls};
+}
+
+// --pilot-web (#633): the operator's own entry, `research-flexible-pilot-web.mjs --review --web
+// EXPORT`, serves this export and the review host on 127.0.0.1:8788 by itself. This script only
+// drives the browser; the token is read from the operator's console line, as the owner would.
+async function operatorPilotWeb(){
+ const proc=spawn(process.execPath,[new URL('./research-flexible-pilot-web.mjs',import.meta.url).pathname,'--review','--web',webDir],{stdio:['ignore','pipe','pipe']});
+ let out='';
+ const line=await new Promise((ok,ko)=>{
+  const t=setTimeout(()=>ko(new Error('PILOT_WEB_START_TIMEOUT')),30000);
+  proc.stdout.on('data',d=>{out+=d;const i=out.indexOf('\n');if(i>=0){clearTimeout(t);ok(out.slice(0,i))}});
+  proc.on('exit',code=>{clearTimeout(t);ko(new Error('PILOT_WEB_EXITED '+code))});
+ });
+ const started=JSON.parse(line);
+ assert.equal(started.base,'http://127.0.0.1:8788','the app\'s default address');
+ assert.equal(started.mode,'injected_test');
+ assert.equal(started.networkExecuted,false);
+ return {token:started.token,generationStrategy:'unified_fixture',cleanup:()=>proc.kill('SIGTERM')};
 }
 
 // The app's default server is http://127.0.0.1:8788 (App.js); serve the build and proxy the
 // fixture API on that one origin so the app needs no address change.
 const strategy=(modelFirst&&'model_first')||(referenceModel&&'reference_model')||(unifiedV28&&'unified_fixture')||null;
 const pilot=pilotReview?await pilotReviewHost():null;
-const fixture=pilot?.fixture??createFixtureServer({host:'127.0.0.1',...(strategy?{generationStrategy:strategy}:{}),...(unifiedV28?{unifiedScenario}:{})});
+const fixture=pilotWeb?await operatorPilotWeb():pilot?.fixture??createFixtureServer({host:'127.0.0.1',...(strategy?{generationStrategy:strategy}:{}),...(unifiedV28?{unifiedScenario}:{})});
 if(referenceModel&&fixture.generationStrategy!=='reference_model')throw new Error('REFERENCE_MODEL_FIXTURE_UNAVAILABLE');
 if(modelFirst&&fixture.generationStrategy!=='model_first'){
  fixture.cleanup?.();
@@ -165,8 +161,8 @@ const TYPES={'.html':'text/html','.js':'text/javascript','.css':'text/css','.jso
 const files=new Map(readdirSync(webDir,{recursive:true}).map(String).filter(rel=>statSync(join(webDir,rel)).isFile())
  .map(rel=>['/'+rel.split(sep).join('/'),join(webDir,rel)]));
 files.set('/',join(webDir,'index.html'));
-const api=fixture.server.listeners('request')[0];
-const front=http.createServer((req,res)=>{
+const api=pilotWeb?null:fixture.server.listeners('request')[0];
+const front=pilotWeb?null:http.createServer((req,res)=>{
  const file=req.method==='GET'?files.get(req.url.split('?')[0]):undefined;
  if(file===undefined)return referenceStub?void referenceRoute(req,res,api):api(req,res);
  res.writeHead(200,{'Content-Type':TYPES[extname(file)]??'application/octet-stream'});
@@ -181,7 +177,7 @@ function signalBrowser(signal){
 }
 
 try{
- front.listen(8788,'127.0.0.1');await once(front,'listening');
+ if(front){front.listen(8788,'127.0.0.1');await once(front,'listening')}
  const base='http://127.0.0.1:8788';
  child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-extensions','--no-first-run','--no-default-browser-check','--no-proxy-server','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--window-size=390,844','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','pipe'],detached:grouped});
  let exited=false;child.on('exit',()=>{exited=true});
@@ -450,17 +446,55 @@ try{
   await type('الانطلاق من','الرياض');
   await press('button','زيادة البالغون');
   await press('button','زيادة الأطفال');
+  if(pilot){
+   await press('button','أعدّ رحلتي');
+   await until(async()=>(await lines()).some(l=>l.includes('الموافقة')),'consent asked first');
+   assert.equal(pilot.calls(),0,'no dispatch before consent');
+  }
   await press('checkbox','أوافق على إرسال',false);
   await press('button','أعدّ رحلتي');
   await until28();
   const shown=await lines();
   for(const t of ['تواريخ مقترحة','لا تصبح تاريخي رحلتك حتى تحددهما أنت.','البرنامج على التواريخ المقترحة','احفظ في رحلاتي'])assert.ok(shown.includes(t),t);
+  // #633: the result says what produced it; test data is never presented as a search.
+  assert.ok(shown.includes('نتيجة اختبار اصطناعية، وليست بحثًا حقيقيًا. لا تستخدمها للسفر.'),'the synthetic result is labelled');
   assert.ok(shown.some(l=>l.includes('للمجموعة')),'the group cost');
   assert.equal(posts('/unified-trip-fixture/requests'),1,'one request after consent');
   await shot('v28-plan');
+  // #320/#485: the traveler leaves before saving and comes back; the same request is read back
+  // from the server, not searched again. (Kept across an app restart on the device; the web
+  // preview keeps it in memory only, so a page reload is not this test: native-render-check covers it.)
+  await press('tab','البداية',false);
+  await until(async()=>(await lines()).includes('وين ودّك تروح؟'),'left for «البداية»');
+  await press('tab','رحلاتي',false);
+  await until28();
+  assert.equal(posts('/unified-trip-fixture/requests'),1,'reopening does not search again');
+  assert.equal(posts('/unified-trip-fixture/recover'),1,'the same request read back once');
+  if(pilot){
+   assert.equal(pilot.calls(),1,'one dispatch after consent');
+   // The server saves, then the answer is lost on the way back (#626): the screen says it does
+   // not know, and saving again returns the same trip without another dispatch.
+   let dropped=false;
+   const drop=event=>{const m=JSON.parse(event.data);if(m.method==='Fetch.requestPaused'){
+    if(dropped)void cdp('Fetch.continueResponse',{requestId:m.params.requestId});
+    else{dropped=true;void cdp('Fetch.failRequest',{requestId:m.params.requestId,errorReason:'ConnectionReset'})}}};
+   ws.addEventListener('message',drop);
+   await cdp('Fetch.enable',{patterns:[{urlPattern:'*/unified-trip-fixture/save',requestStage:'Response'}]});
+   await press('button','احفظ في رحلاتي');
+   await until(async()=>(await lines()).some(l=>l.includes('لا نعرف إن حُفظت الخطة')),'a lost save answer, said in words',30000);
+   assert.ok(dropped);
+   await cdp('Fetch.disable');ws.removeEventListener('message',drop);
+   const held=await (await fetch(`${base}/unified-trip-fixture/trips`,{headers:{Authorization:'Bearer '+fixture.token}})).json();
+   assert.equal(held.trips.length,1,'the server saved before the answer was lost');
+  }
   await press('button','احفظ في رحلاتي');
   await until(async()=>(await lines()).some(l=>l.includes('حُفظت الخطة المرنة')),'saved, said in words',30000);
-  assert.equal(posts('/unified-trip-fixture/save'),1,'saved once');
+  assert.equal(posts('/unified-trip-fixture/save'),pilot?2:1,'saved once (again once after a lost answer)');
+  if(pilot){
+   const held=await (await fetch(`${base}/unified-trip-fixture/trips`,{headers:{Authorization:'Bearer '+fixture.token}})).json();
+   assert.equal(held.trips.length,1,'saving again does not duplicate the trip');
+   assert.equal(pilot.calls(),1,'saving again does not dispatch');
+  }
   await until(async()=>(await lines()).includes('خطط مرنة'),'listed apart from dated trips in «رحلاتي»');
   assert.ok((await lines()).includes('تواريخ مقترحة · 22 – 25 ديسمبر'),'listed with its suggested dates');
   await press('button','افتح الخطة');
@@ -474,18 +508,22 @@ try{
   await press('button','افتح الخطة');
   await until28();
   assert.equal(posts('/unified-trip-fixture/requests'),1,'no new search on reopening');
-  assert.equal(posts('/unified-trip-fixture/recover'),0,'nothing recovered: the result was known');
+  assert.equal(posts('/unified-trip-fixture/recover'),1,'only coming back before saving read the request back');
   // The server holds the operator's request: any other request is refused, nothing is saved.
   const other={...unifiedScenario.request,requestId:'00000000-0000-4000-8000-0000000000aa',context:{...unifiedScenario.request.context,destination:{value:'غرناطة',source:'typed'}}};
   const refused=await fetch(`${base}/unified-trip-fixture/requests`,{method:'POST',headers:{Authorization:'Bearer '+fixture.token,'Content-Type':'application/json'},body:JSON.stringify(other)});
   assert.equal(refused.status,403);
   assert.deepEqual(errors,[]);
-  if(pilot){
-   assert.equal(pilot.state.calls,1,'one pilot dispatch for the whole run, reload included');
-   console.log('PASS pilot_review — the v28 journey on the loopback pilot review host: one dispatch through the pilot runner (quoted request, approval, reservation; injected transport, no network), «تواريخ مقترحة» with its program and group cost, saved once, listed, reopened after reload without another dispatch; another request refused (403)');
+  if(pilotWeb){
+   console.log('PASS pilot_web — the operator entry (--review --web) served this export and the review host on 127.0.0.1:8788: labelled synthetic result, «تواريخ مقترحة» with its program and group cost, read back after leaving unsaved, saved once, listed, reopened after reload; one request from the browser; another request refused (403)');
    return;
   }
-  console.log('PASS unified_v28 — «تواريخ مقترحة» 22 – 25 ديسمبر with the reason, a four-day program and the group cost from the isolated host; saved once, listed in «رحلاتي» and on «البداية», reopened and after reload without a new search; another request refused (403)');
+  if(pilot){
+   assert.equal(pilot.calls(),1,'one pilot dispatch for the whole run, reload included');
+   console.log('PASS pilot_review — createFlexiblePilotReviewFixture (#630): no dispatch before consent, one after through the pilot runner (injected transport, no network); read back after leaving unsaved; «تواريخ مقترحة» with its program and group cost; the save answer lost once, saved again as the same trip without another dispatch; listed, reopened after reload; another request refused (403)');
+   return;
+  }
+  console.log('PASS unified_v28 — «تواريخ مقترحة» 22 – 25 ديسمبر with the reason, a four-day program and the group cost from the isolated host; read back after leaving unsaved (#320), saved once, listed in «رحلاتي» and on «البداية», reopened and after reload without a new search; another request refused (403)');
  }
 
  // 1. A synthetic three-day request through the existing screen.
@@ -577,7 +615,7 @@ try{
 }finally{
  try{ws?.close()}catch{/* closing */}
  signalBrowser('SIGTERM');await sleep(400);signalBrowser('SIGKILL');
- front.close();front.closeAllConnections?.();
+ front?.close();front?.closeAllConnections?.();
  fixture.cleanup?.();
  rmSync(profile,{recursive:true,force:true,maxRetries:10,retryDelay:150});
 }
