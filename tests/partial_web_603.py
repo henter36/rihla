@@ -50,23 +50,34 @@ def fill(page):
     click('اقترح البرنامج')
 
 
-def exercise(browser,width):
+def exercise(browser,width,drop=False):
+    prefix=f"{width}-{'retry' if drop else 'normal'}"
     with subprocess.Popen(['node','scripts/device-fixture.mjs','--reference-partial'],stdout=subprocess.PIPE,text=True) as proc:
         try:
             token=next(line.split(': ',1)[1].strip() for line in proc.stdout if line.startswith('Temporary fixture token'))
             page=browser.new_page(viewport={'width':width,'height':844},locale='ar-SA')
             page.set_default_timeout(9000)
             page.clock.set_fixed_time('2026-12-15T12:00:00Z')
+            errors=[]
+            approvals=[]
+            committed=[]
             def route(r):
                 if not r.request.url.startswith(BASE+'/'):
                     return r.abort()
                 path=unquote(urlsplit(r.request.url).path)
+                if r.request.method=='POST' and path.endswith('/approve'):
+                    approvals.append((path,r.request.post_data_json))
+                    if drop and len(approvals)==1:
+                        reply=r.fetch(max_redirects=0)
+                        assert reply.status==201
+                        committed.append(reply.json()['trip']['id'])
+                        return r.abort('connectionreset')
                 f=(ROOT/('index.html' if path=='/' else path[1:])).resolve()
                 if f.is_relative_to(ROOT) and f.is_file():
                     return r.fulfill(path=f)
                 return r.continue_()
             page.route('**/*',route)
-            page.on('pageerror',lambda error: print(str(error).replace(token,'[redacted]')[:180]))
+            page.on('pageerror',lambda error: errors.append(str(error).replace(token,'[redacted]')[:180]))
             page.goto(BASE)
             connect(page,token)
             posts=[]
@@ -78,16 +89,45 @@ def exercise(browser,width):
                 body=page.locator('body').inner_text()
                 assert 'null' not in body and 'undefined' not in body
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-                page.screenshot(path=OUT/f'{width}-{stage}.png')
-                print(width,stage,'OK')
+                page.screenshot(path=OUT/f'{prefix}-{stage}.png')
+                assert not errors, errors
+                print(prefix,stage,'OK')
             check('plan',PALACE,'14:30','انتقال غير متحقق','حديقة الريتيرو','غير جاهزة للتنفيذ')
-            page.get_by_text('انتقال غير متحقق',exact=True).first.scroll_into_view_if_needed()
-            page.screenshot(path=OUT/f'{width}-gap.png')
+            hours=page.get_by_text('09:00–19:00',exact=False).first
+            assert hours.evaluate("""el => {
+                const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+                const x = text => {
+                    const start = node.data.indexOf(text);
+                    if (start < 0) throw Error('missing clock');
+                    const range = document.createRange();
+                    range.setStart(node,start);
+                    range.setEnd(node,start+5);
+                    return range.getBoundingClientRect().left;
+                };
+                return x('09:00') < x('19:00');
+            }"""), 'reversed day hours'
+            page.get_by_text('انتقال غير متحقق',exact=True).first.evaluate("el=>el.scrollIntoView({block:'center'})")
+            page.screenshot(path=OUT/f'{prefix}-gap.png')
             page.get_by_role('checkbox',name='أفهم').click()
+            if drop:
+                page.get_by_role('button',name='احفظ كمسودة').click()
+                check('lost','تعذر تأكيد الحفظ')
+                message=page.get_by_text('تعذر تأكيد الحفظ',exact=False).first
+                assert message.evaluate("""el => {
+                    const box=el.getBoundingClientRect();
+                    return box.top>=0 && box.bottom<=innerHeight &&
+                        el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+                }"""), 'save warning hidden'
+                assert len(committed)==1
+                page.get_by_role('checkbox',name='أفهم').click()
             with page.expect_response(lambda r:r.request.method=='POST' and 'approve' in r.url) as response:
                 page.get_by_role('button',name='احفظ كمسودة').click()
             assert response.value.request.post_data_json['saveMode']=='draft'
             assert response.value.json()['readiness']=='draft'
+            saved_id=response.value.json()['trip']['id']
+            if drop:
+                assert approvals[0]==approvals[1]
+                assert committed==[saved_id]
             check('saved',PALACE,'14:30','انتقال غير متحقق')
             page.get_by_role('button',name='رجوع إلى رحلاتي').click()
             check('list','افتح البرنامج','مسودة · فيها انتقال غير متحقق')
@@ -100,8 +140,20 @@ def exercise(browser,width):
             page.get_by_role('tab',name='الآن').click()
             check('now',PALACE,'14:30','غير جاهزة للتنفيذ')
             assert 'انطلق' not in page.locator('body').inner_text()
-            assert sum(path.endswith('/approve') for path in posts)==1
-            assert len(posts)==2, posts
+            if drop:
+                with page.expect_response(lambda r:r.url==BASE+'/me/trips') as listing:
+                    page.reload()
+                    connect(page,token)
+                assert [t['id'] for t in listing.value.json()['trips']]==[saved_id]
+                page.get_by_role('tab',name='رحلاتي').click()
+                page.get_by_text('افتح البرنامج',exact=True).first.click()
+                check('reload',PALACE,'14:30','انتقال غير متحقق')
+                page.get_by_text('اليوم 2',exact=False).first.click()
+                check('reload-second','حديقة الريتيرو')
+            assert posts.count('/itineraries/jobs')==1
+            assert sum(path.endswith('/approve') for path in posts)==1+int(drop)
+            assert len(posts)==2+int(drop)
+            assert not errors, errors
         except Exception:
             if 'page' in locals():
                 print(page.locator('body').inner_text()[-950:].replace(token,'[redacted]'))
@@ -116,5 +168,6 @@ with sync_playwright() as pw:
     app=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or shutil.which('google-chrome'))
     print(app.version)
     for width in (390,320):
+        exercise(app,width,True)
         exercise(app,width)
     app.close()

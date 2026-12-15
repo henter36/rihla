@@ -233,7 +233,7 @@ function saveError(e) {
   const code = e?.body?.code ?? e?.code;
   if (e?.status === 409 || code === 'REFERENCE_APPROVAL_STALE') return {text: SAVE.stale, reread: true};
   if (e?.status === 410 || e?.status === 404) return {text: SAVE.expired, reread: false};
-  return {text: 'تعذر الحفظ الآن. لم يُحفظ شيء؛ حاول مرة أخرى.', reread: false};
+  return {text: 'تعذر تأكيد الحفظ. راجع «رحلاتي» أو أعد المحاولة من هنا بنفس الطلب.', reread: false};
 }
 
 // A request that ended without a draft (#557, ReferenceJob*Proposed): what the traveler reads,
