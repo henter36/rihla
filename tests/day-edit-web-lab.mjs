@@ -44,20 +44,23 @@ function simulate({day,change}){
  visit.place.name=visit.title;
  return day;
 }
-async function dispatch(req,res,edit,scope){
+async function dispatch(req,res,edit,scope,onDecision){
  if(req.method!=='POST')return send(res,404,{error:'NOT_FOUND'});
  let body;
  try{body=await read(req)}catch{return send(res,400,{error:'INVALID_REQUEST'})}
  if(!scope.authorized())return send(res,401,{error:'SESSION_NOT_LIVE'});
  try{
   const result=req.url===preview?await edit.propose(body):edit.decide(body);
+  if(req.url===decision)await onDecision?.();
   if(!scope.authorized())return send(res,401,{error:'SESSION_NOT_LIVE'});
   return send(res,200,result);
  }catch(error){return failure(res,error?.code)}
 }
-export async function webLab(t){
+export async function webLab(t,{onReady,beforeModel,onDecision,elapsed=0}={}){
  const scenario=madridSevillaScenario();
  const f=await setup(t,scenario);
+ const initial=f.config.clock();
+ f.config.clock=()=>initial+elapsed;
  const {db,scope,clock}=f.config;
  const ownerId='fixture-A',token=randomUUID();
  const original=createUnifiedFixtureHttp({...f.config,ownerId});
@@ -65,7 +68,7 @@ export async function webLab(t){
  const edit=dayEditFixture(db,{ownerId,clock,
   authorize:({trip})=>scope.authorized()&&f.config.readAuthorizedContext(trip.requestId)!==null,
   protectedContext:()=>JSON.stringify(f.trusted),
-  syntheticModel:task=>{edits++;return simulate(task)}});
+  syntheticModel:async task=>{edits++;await beforeModel?.();return simulate(task)}});
  const attempts=flexibleFixtureAttemptAccess(db,{...f.config,ownerId});
  const openRequests=db.prepare("SELECT id FROM owned_attempts WHERE owner_id=? AND status IN ('started','draft_ready','blocked')");
  function resume(res){
@@ -82,12 +85,13 @@ export async function webLab(t){
    return send(res,200,{drafts,edits:edit.resume()});
   }catch(error){return failure(res,error?.code)}
  }
+ onReady?.(db);
  const server=createServer((req,res)=>{
   if(!scope.authorized()||req.headers.authorization!=='Bearer '+token){
    return send(res,401,{error:'SESSION_NOT_LIVE'});
   }
   if(req.method==='GET'&&req.url==='/lab/resume')return resume(res);
-  if(req.url===preview||req.url===decision)return dispatch(req,res,edit,scope);
+  if(req.url===preview||req.url===decision)return dispatch(req,res,edit,scope,onDecision);
   return original(req,res);
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
