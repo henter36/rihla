@@ -8,6 +8,7 @@ import {GENERATION_LIMITS} from './itinerary-planner.mjs';
 import {flexiblePlanTaskDefinition} from './flexible-plan-task-definition.mjs';
 import {approvedFlexibleFixtureContext,runFlexiblePlanJourneyFixture} from './flexible-plan-journey-fixture.mjs';
 import {inspectUnifiedRequest} from './unified-trip-diagnostics.mjs';
+import {readUnifiedSavedFixture} from './unified-saved-fixture-reader.mjs';
 import {flexibleFixtureAccess} from './unified-flexible-fixture-store.mjs';
 import {runFlexiblePublicPilot} from './flexible-pilot-runner.mjs';
 import {readFlexiblePublicPilotOutcome} from './flexible-pilot-recovery.mjs';
@@ -94,11 +95,26 @@ function attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion,resol
   }
   return {status:row.status==='blocked'?'clarification':'draft_ready',tripId:row.result_trip_id,outcome};
  }
+ function recoverSaved(request,id){
+  const row=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?').get(ownerId,id);
+  let record;
+  try{record=readUnifiedSavedFixture(row)}
+  catch(error){
+   if(error.code==='UNIFIED_SAVED_RECORD_INVALID'){throw fail('GENERATION_LEDGER_CONFLICT')}
+   throw error;
+  }
+  const trip=record?.trip;
+  if(!trip||trip.requestId!==request.requestId||(request.draftId!==null&&trip.draftId!==request.draftId)||
+   !isDeepStrictEqual(trip.context,request.context)){
+   throw fail('GENERATION_LEDGER_CONFLICT');
+  }
+  return {status:'saved',tripId:trip.id};
+ }
  function recover(request,normalized){
   const row=get.get(ownerId,request.requestId);
   if(!row){return recoverMissing(request)}
   if(row.input_fingerprint!==generationInputFingerprint(normalized)){throw fail('GENERATION_REQUEST_ID_REUSED')}
-  if(row.status==='saved'){return {status:'saved',tripId:row.result_trip_id}}
+  if(row.status==='saved'){return recoverSaved(request,row.result_trip_id)}
   if(!['draft_ready','blocked'].includes(row.status)){return recoverStarted(request,normalized,row)}
   return recoverPublished(request,row);
  }

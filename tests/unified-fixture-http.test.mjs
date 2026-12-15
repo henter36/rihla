@@ -1,3 +1,4 @@
+import {createServer} from 'node:http';
 import {dayEditFixture} from '../server/unified-day-edit-fixture.mjs';
 import {randomUUID} from 'node:crypto';
 import test from 'node:test';
@@ -348,4 +349,75 @@ test('v28 edit: recover, save and reopen a flat program using the actual HTTP re
  assert.equal((await (await f.open('fixture-B'))(path)).status,404);
  assert.equal(f.calls(),1);
  assert.equal(tasks.length,1);
+});
+
+async function pendingSave(t){
+ const f=await setup(t),api=await f.open('fixture-A');
+ const {body:draft}=await api('/requests',sample.request);
+ const save={...sample.save,draftId:draft.outcome.draftId,resultRevision:draft.outcome.revision};
+ return {f,api,save,draft};
+}
+
+for(const [label,change] of [
+ ['missing trip','DELETE FROM owned_trips'],
+ ['foreign trip',"UPDATE owned_trips SET owner_id='fixture-B'"],
+ ['wrong request',"UPDATE owned_trips SET body=json_set(body,'$.trip.requestId','00000000-0000-4000-8000-000000000099')"],
+ ['changed context',"UPDATE owned_trips SET body=json_set(body,'$.trip.context.destination.value','different')"],
+ ['damaged content',"UPDATE owned_trips SET body=json_remove(body,'$.trip.context')"],
+ ['stale revision','UPDATE owned_trips SET revision=revision+1']
+]){
+ test('lost save response cannot produce false success on '+label,async t=>{
+  const {f,api,save}=await pendingSave(t);
+  assert.equal((await api('/save',save)).status,200);
+  f.db.exec(change);
+  const reopen=await f.open('fixture-A');
+  for(const path of ['/recover','/requests','/save']){
+   const result=await reopen(path,path==='/save'?save:sample.request);
+   assert.deepEqual(result,{status:409,body:{error:'REQUEST_CONFLICT'}});
+  }
+  assert.equal(f.calls(),1);
+ });
+}
+
+test('invalid saved shape never consumes the only draft or commits a broken trip',async t=>{
+ const {f,api,save,draft}=await pendingSave(t);
+ const original=f.db.prepare('SELECT body FROM owned_generation_drafts').get().body;
+ f.db.exec("UPDATE owned_generation_drafts SET body=json_set(body,'$.outcome.uncertainties',json('[123]'))");
+ assert.equal((await api('/save',save)).status,503);
+ assert.equal(f.db.prepare('SELECT count(*) AS n FROM owned_trips').get().n,0);
+ assert.equal(f.db.prepare('SELECT status FROM owned_attempts').get().status,'draft_ready');
+ assert.equal(f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(original).changes,1);
+ assert.deepEqual((await api('/recover',sample.request)).body,draft);
+ assert.equal((await api('/save',save)).status,200);
+ assert.equal(f.calls(),1);
+});
+
+test('disconnect after commit reopens the same trip across concurrent save retries',async t=>{
+ const {f,save,draft}=await pendingSave(t);
+ const handler=createUnifiedFixtureHttp({...f.config,ownerId:'fixture-A'});
+ let committed=false;
+ const server=createServer((req,res)=>{
+  // Drop the actual loopback connection at the HTTP response boundary.
+  res.end=()=>{
+   committed=f.db.prepare('SELECT status FROM owned_attempts').get().status==='saved';
+   res.destroy();
+   return res;
+  };
+  return handler(req,res);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const url='http://127.0.0.1:'+server.address().port+prefix+'/save';
+ await assert.rejects(fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(save)}),TypeError);
+ assert.equal(committed,true);
+ const reopen=await f.open('fixture-A');
+ const recovered=await reopen('/recover',sample.request);
+ assert.equal(recovered.body.status,'saved');
+ assert.equal(recovered.body.tripId,draft.tripId);
+ const current=await reopen('/trips/'+draft.tripId);
+ assert.equal(current.status,200);
+ const retries=await Promise.all([reopen('/save',save),reopen('/save',save)]);
+ assert.deepEqual(retries,[current,current]);
+ assert.equal((await reopen('/trips')).body.trips.length,1);
+ assert.equal(f.calls(),1);
 });

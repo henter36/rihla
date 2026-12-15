@@ -3,6 +3,7 @@
 // store or an authorization/retention implementation. Never register in HTTP.
 import {createHash} from 'node:crypto';
 import {prepareFlexibleConversionDecision} from './unified-flexible-conversion-candidate.mjs';
+import {readUnifiedSavedTripValue} from './unified-saved-fixture-reader.mjs';
 import {prepareFirstFlexibleTrip} from './unified-flexible-save-candidate.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
@@ -65,6 +66,8 @@ export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSave
   const snapshot=JSON.parse(body.body);
   if(snapshot.kind!=='unified_flexible_fixture'||snapshot.version!==1){throw fail('UNIFIED_FIXTURE_RECORD_INVALID')}
   const trip=prepareFirstFlexibleTrip({request:snapshot.request,outcome:snapshot.outcome,save,tripId:row.result_trip_id});
+  // Validate before consuming the draft, including fields outside the planner checks.
+  readUnifiedSavedTripValue(trip);
   insert.run(trip.id,ownerId,trip.revision,JSON.stringify({version:1,kind:'private_flexible_fixture',resultRevision:save.resultRevision,trip}));
   if(mark.run(ownerId,save.requestId,trip.id,save.resultRevision,body.expires_at).changes!==1||
    remove.run(ownerId,save.requestId).changes!==1){throw fail('UNIFIED_FIXTURE_SAVE_STALE')}
