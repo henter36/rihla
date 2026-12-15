@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {dayEditFixture} from '../server/unified-day-edit-fixture.mjs';
 import {flexibleFixtureAccess} from '../server/unified-flexible-fixture-store.mjs';
 import {readUnifiedSavedFixture} from '../server/unified-saved-fixture-reader.mjs';
-import {assertSchema} from './contract-response-check.mjs';
+import {assertSchema,assertSchemaFragment} from './contract-response-check.mjs';
 
 const file=new URL('../contracts/examples/proposed/unified-v28-suggested-trip.json',import.meta.url);
 const days=trip=>trip.plan.suggestedProgram.referencePlan.days;
@@ -47,7 +47,7 @@ function setup(t,withTicket=false){
   visit:{...structuredClone(days(before)[1].visits[0]),id:'wish-visit',durationMinutes:30,title:'رغبة مدريد'}};
  wish.visit.place.name=wish.visit.title;
  const resolveWish=(owner,id)=>owner==='A'&&id===wish.id?wish:null;
- const open=(ownerId='A')=>dayEditFixture(db,{ownerId,clock,resolveWish,authorize:()=>allowed,protectedContext:()=>facts});
+ const open=(ownerId='A',syntheticModel)=>dayEditFixture(db,{ownerId,clock,resolveWish,syntheticModel,authorize:()=>allowed,protectedContext:()=>facts});
  const input={requestId:randomUUID(),tripId,baseRevision:before.revision,dayId:'d2',
   change:{kind:'delay',visitId:'d2-v1',minutes:30}};
  const model=structuredClone(days(before)[1]);
@@ -336,4 +336,237 @@ test('reject a timestamp that disguises the Madrid local time',t=>{
  const {open,request,proposed}=wishScenario(t);
  proposed.legs[1].departAt='2026-12-23T12:00:00+00:00';
  assert.throws(()=>open().preview(request,proposed),{code:'DAY_EDIT_TIME'});
+});
+
+function changeRequest(input,kind='replace',visitId='d2-v1'){
+ const change=kind==='remove'?{kind,visitId}:{kind,visitId,reason:'rain'};
+ return {...input,requestId:randomUUID(),change};
+}
+function indoor({day}){
+ const visit=day.visits[0];
+ visit.id='indoor';
+ visit.title='معرض داخلي تجريبي';
+ visit.place.name=visit.title;
+ day.legs[0].toId=visit.id;
+ day.legs[1].fromId=visit.id;
+ return day;
+}
+test('remove a middle wish after saving it, reconnect only its two neighbours',async t=>{
+ const {open,input,before,proposed,request,read}=wishScenario(t);
+ open().decide(acceptOf(open().preview(request,proposed)));
+ const afterAdd=read();
+ const remove=changeRequest({...input,baseRevision:afterAdd.revision},'remove','wish-visit');
+ const model=({day})=>{
+  day.visits.splice(1,1);
+  day.legs.splice(1,2,{...days(before)[1].legs[1],id:'bridge'});
+  return day;
+ };
+ const preview=await open('A',model).propose(remove);
+ assert.equal(preview.impact.travelMinutesDelta,30);
+ assert.deepEqual(read(),afterAdd);
+ const receipt=open().decide(acceptOf(preview));
+ const saved=read();
+ assert.equal(receipt.revision,3);
+ const expected=structuredClone(days(before));
+ expected[1].legs[1].id='bridge';
+ assert.deepEqual(days(saved),expected);
+ assert.deepEqual(saved.plan.suggestedDates,before.plan.suggestedDates);
+ assert.equal(saved.id,before.id);
+ assert.equal(saved.plan.unknownCosts.filter(c=>c.includes('تحديث بعد تعديل')).length,1);
+});
+test('remove the first visit but keep the fixed ticket and its outgoing leg',async t=>{
+ const {input,open,before,read}=setup(t,true);
+ const remove=changeRequest(input,'remove');
+ const model=({day})=>{
+  day.visits.shift();
+  day.legs.shift();
+  day.legs[0].fromId='d2:start';
+  return day;
+ };
+ const preview=await open('A',model).propose(remove);
+ assert.equal(preview.impact.travelMinutesDelta,-60);
+ open().decide(acceptOf(preview));
+ const day=days(read())[1];
+ assert.deepEqual(day.visits,[days(before)[1].visits[1]]);
+ assert.deepEqual(day.legs[1],days(before)[1].legs[2]);
+});
+test('remove a final stop without changing the preceding transfer',t=>{
+ const {input,open,read,db}=setup(t,true);
+ db.exec(`UPDATE owned_trips SET body=json_set(body,
+  '$.trip.plan.suggestedProgram.referencePlan.days[1].visits[1].kind','place',
+  '$.trip.plan.suggestedProgram.referencePlan.days[1].visits[1].protectedActivityId',null,
+  '$.trip.plan.suggestedProgram.referencePlan.days[1].visits[0].kind','protected',
+  '$.trip.plan.suggestedProgram.referencePlan.days[1].visits[0].protectedActivityId','ticket-2')`);
+ const before=read();
+ const proposed=structuredClone(days(before)[1]);
+ proposed.visits.pop();
+ proposed.legs.pop();
+ proposed.legs[1].toId='d2:end';
+ const preview=open().preview(changeRequest(input,'remove','d2-ticket'),proposed);
+ open().decide(acceptOf(preview));
+ assert.deepEqual(days(read())[1].legs[0],days(before)[1].legs[0]);
+ assert.deepEqual(days(read())[1].visits,[days(before)[1].visits[0]]);
+});
+test('Sevilla: direct transfer to the airport remains after deleting the sole visit',t=>{
+ const {input,open,read,before}=setup(t);
+ const remove=changeRequest({...input,dayId:'d4'},'remove','d4-v1');
+ const day=structuredClone(days(before)[3]);
+ day.visits=[];
+ day.freeTimeNote='وقت حر قبل المغادرة';
+ day.legs.shift();
+ day.legs[0].fromId='d4:start';
+ const bad=structuredClone(day);
+ bad.legs[0].arriveAt='2026-12-25T12:01:00+01:00';
+ bad.legs[0].durationMinutes++;
+ assert.throws(()=>open().preview(remove,bad),{code:'DAY_EDIT_TIME'});
+ const preview=open().preview(remove,day);
+ open().decide(acceptOf(preview));
+ assert.deepEqual(days(read())[3],day);
+ assert.deepEqual(read().plan.suggestedProgram.travelSegments,before.plan.suggestedProgram.travelSegments);
+});
+test('synthetic model gets the scoped Madrid task once, even after a lost reply',async t=>{
+ const {open,input,read,before,db}=setup(t,true);
+ const request=changeRequest(input);
+ const calls=[];
+ const model=task=>{
+  assert.equal(db.isTransaction,false);
+  calls.push(structuredClone(task));
+  return indoor(task);
+ };
+ const preview=await open('A',model).propose(request);
+ assert.equal(preview.status,'ready');
+ assert.deepEqual(await open('A',model).propose(request),preview);
+ assert.deepEqual(open().preview(request),preview);
+ assert.equal(calls.length,1);
+ const task=calls[0];
+ assert.deepEqual(task.change,request.change);
+ assert.deepEqual(task.travelers,{adults:2,children:1});
+ assert.equal(task.dates,'suggestion');
+ assert.equal(task.day.city,'Madrid');
+ assert.equal(task.day.zone,'Europe/Madrid');
+ assert.equal(task.day.date,'2026-12-23');
+ assert.equal(task.day.visits[1].start,840);
+ assert.match(task.instructions,/لا حجز/);
+ for(const secret of ['ticket-2',request.tripId,request.requestId,'Sevilla']){
+  assert.ok(!JSON.stringify(task).includes(secret));
+ }
+ assert.deepEqual(read(),before);
+ const decision=acceptOf(preview);
+ const receipt=open().decide(decision);
+ assert.deepEqual(open().decide(decision),receipt);
+ assert.equal(receipt.bookingExecuted,false);
+ const saved=read();
+ const day=days(saved)[1];
+ assert.equal(day.visits[0].availability,'unknown');
+ assert.equal(day.visits[0].readiness,'conditional');
+ assert.equal(day.visits[0].price,null);
+ assert.deepEqual(day.visits[1],days(before)[1].visits[1]);
+ assert.deepEqual(day,preview.days[0]);
+ assert.equal(saved.plan.estimatedCost,null);
+});
+test('model cannot rewrite ticket, manufacture proof or change a distant leg',async t=>{
+ const {open,input,read,before}=setup(t,true);
+ async function reject(change,code){
+  const model=task=>{
+   const day=indoor(task);
+   change(day);
+   return day;
+  };
+  await assert.rejects(open('A',model).propose(changeRequest(input)),{code});
+ }
+ await reject(d=>{d.visits[1].start++},'DAY_EDIT_SCOPE');
+ await reject(d=>{d.visits[0].availability='confirmed'},'DAY_EDIT_EVIDENCE');
+ await reject(d=>{d.visits[0].hours.sourceIds=['made-up']},'DAY_EDIT_EVIDENCE');
+ await reject(d=>{d.legs[2].mode='car'},'DAY_EDIT_SCOPE');
+ await reject(d=>{d.visits[0].durationMinutes++},'DAY_EDIT_TIME');
+ await reject(d=>{d.visits[0].id='d2-v1'},'DAY_EDIT_SCOPE');
+ assert.deepEqual(read(),before);
+});
+test('authorization, reason, target and revision checked before model dispatch',async t=>{
+ const {open,input,deny}=setup(t,true);
+ let calls=0;
+ const service=open('A',()=>{calls++});
+ const request=changeRequest(input);
+ await assert.rejects(service.propose(changeRequest(input,'replace','d2-ticket')),{code:'DAY_EDIT_PROTECTED'});
+ await assert.rejects(service.propose({...request,baseRevision:2}),{code:'DAY_EDIT_STALE'});
+ await assert.rejects(service.propose({...request,change:{...request.change,wishId:'wish1'}}),{code:'DAY_EDIT_INVALID'});
+ deny();
+ await assert.rejects(service.propose(request),{code:'DAY_EDIT_DENIED'});
+ assert.equal(calls,0);
+});
+test('in-flight replay, loss of permission and changed booking facts',async t=>{
+ const {open,input,read,before,reschedule,deny}=setup(t,true);
+ const request=changeRequest(input);
+ const pending=Promise.withResolvers();
+ let calls=0;
+ const service=open('A',task=>{calls++;return pending.promise.then(()=>indoor(task))});
+ const result=service.propose(request);
+ assert.equal((await service.propose(request)).status,'unknown_outcome');
+ assert.equal(calls,1);
+ reschedule();
+ pending.resolve();
+ await assert.rejects(result,{code:'DAY_EDIT_STALE'});
+ const revoked=open('A',task=>{deny();return indoor(task)});
+ await assert.rejects(revoked.propose(changeRequest(input)),{code:'DAY_EDIT_DENIED'});
+ assert.deepEqual(read(),before);
+});
+test('unknown and blocked attempts cannot be approved or silently rerun',async t=>{
+ const {open,input,read,before}=setup(t,true);
+ for(const status of ['unknown_outcome','blocked']){
+  const request=changeRequest(input);
+  let calls=0;
+  const model=()=>{
+   calls++;
+   if(status==='unknown_outcome')throw new Error('private exception');
+   return null;
+  };
+  const stopped=await open('A',model).propose(request);
+  assert.equal(stopped.status,status);
+  assert.doesNotMatch(stopped.reason,/private/);
+  assert.deepEqual(await open('A',model).propose(request),stopped);
+  assert.equal(calls,1);
+  assert.throws(()=>open().decide(acceptOf({...stopped,previewId:randomUUID()})),{code:'DAY_EDIT_NOT_READY'});
+ }
+ assert.deepEqual(read(),before);
+});
+
+const draftURL=new URL('../docs/design-proposals/583/codex/booking/day-edit/v2/day-edit.json',import.meta.url);
+const {paths,components}=JSON.parse(readFileSync(draftURL,'utf8'));
+function checkExchange(operation,input,output){
+ const {post}=paths['/unified-trip-fixture/day-edits/'+operation];
+ assert.equal(post['x-status'],'proposed');
+ const check=(message,value)=>{
+  const schema=message.content['application/json'].schema;
+  const name=schema.$ref.split('/').at(-1);
+  assertSchemaFragment(components.schemas[name],value);
+ };
+ check(post.requestBody,input);
+ check(post.responses['200'],output);
+}
+test('draft v2: actual previews and both decision receipts, including lodging',async t=>{
+ const f=setup(t,true);
+ const stay=stayScenario(t);
+ const wish=wishScenario(t,true);
+ for(const [service,request,response] of [
+  [f.open('A',indoor),changeRequest(f.input),null],
+  [stay.open(),stay.request,stay.changed],
+  [wish.open(),wish.request,wish.proposed]
+ ]){
+  const preview=response?service.preview(request,response):await service.propose(request);
+  checkExchange('preview',request,preview);
+  const decision=acceptOf(preview);
+  if(response===null)decision.decision='reject';
+  const receipt=service.decide(decision);
+  checkExchange('decision',decision,receipt);
+  assert.throws(()=>checkExchange('decision',decision,{...receipt,status:'other'}));
+  assert.throws(()=>checkExchange('decision',{...decision,accept:true},receipt));
+ }
+});
+test('draft v2: no ambiguous replacement or implied approval',async t=>{
+ const {input,open}=setup(t,true);
+ const request=changeRequest(input);
+ const stopped=await open('A',()=>null).propose(request);
+ checkExchange('preview',request,stopped);
+ assert.throws(()=>checkExchange('preview',{...request,change:{...request.change,wishId:'x'}},stopped));
+ assert.throws(()=>checkExchange('preview',request,{...stopped,previewId:randomUUID()}));
 });
