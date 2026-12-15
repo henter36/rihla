@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {flexiblePlanTaskDefinition} from './flexible-plan-task-definition.mjs';
 import {approvedFlexibleFixtureContext} from './flexible-plan-journey-fixture.mjs';
 import {projectFlexibleModelFixture} from './flexible-plan-task-result.mjs';
+import {readVersionedPlanTaskValue} from './reference-plan-task-result.mjs';
 import {referencePlanBudget,REFERENCE_PILOT_TIMEOUT_MS} from './reference-plan-budget.mjs';
 import {dailyLimit} from './provider-usage.mjs';
 import {openAIRate,reportedOpenAIUsage} from './provider-meter.mjs';
@@ -46,12 +47,15 @@ export function flexiblePilotReport(response,{env=process.env,elapsedMs=null}={}
   reportedModel:typeof raw?.model==='string'?raw.model:null,elapsedMs,diagnostics,usage,
   costBasis:'estimated_from_reported_usage_not_invoice',independentReview:'pending',
   evidenceStatus:'unverified',bookingExecuted:false};
- let outcome;
+ let outcome,modelClaims;
  try{
   outcome=projectFlexibleModelFixture({response,request:sample.request,draftId:sample.draftId,
    revision:1,observations:[],taskVersion:2});
+  // Retain only the validated structured public-case claims for independent
+  // source review. Never copy the provider envelope, journal or credentials.
+  modelClaims=readVersionedPlanTaskValue(response,flexiblePlanTaskDefinition(2));
  }catch(error){
-  return {...base,result:'unreadable',errorCode:error.code??'REFERENCE_RESPONSE_INVALID',outcome:null};
+  return {...base,result:'unreadable',errorCode:error.code??'REFERENCE_RESPONSE_INVALID',outcome:null,modelClaims:null};
  }
- return {...base,...proposalMetrics(outcome),outcome};
+ return {...base,...proposalMetrics(outcome),outcome,modelClaims};
 }

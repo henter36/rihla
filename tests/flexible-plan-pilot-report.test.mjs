@@ -81,3 +81,29 @@ test('CLI has a plan-only mode and refuses execution even with credentials',()=>
  assert.equal(p.networkExecuted,false);
  assert.throws(()=>execFileSync(process.execPath,[script,'--execute'],opts),e=>e.status===1&&e.stderr.includes('PILOT_PLAN_ONLY'));
 });
+
+test('public pilot retains structured citations for independent review, not as verified traveler facts',()=>{
+ const value=result(),day=value.plan.suggestedProgram.days[0],visit=day.visits[0];
+ const claim={url:'https://example.invalid/public-pilot',quote:'Synthetic source excerpt for review'};
+ visit.place.identity={basis:'source_reported',citations:[claim]};
+ visit.hours={basis:'source_reported',citations:[claim]};
+ value.plan.experiences.push({title:'تجربة للمراجعة',stopId:value.plan.stops[0].id,reason:'مراجعة المصدر مستقلة',citations:[claim]});
+ const provider=response(value);
+ provider.raw.privateJournal='not part of the structured report';
+ provider.raw.output[0].action={sources:[{url:claim.url,privateField:'provider journal detail'}]};
+ const p=flexiblePilotReport(provider,{env});
+ assert.equal(p.result,'plan');
+ assert.deepEqual(p.modelClaims,value);
+ assert.equal(p.modelClaims.plan.suggestedProgram.days[0].visits[0].place.identity.citations[0].quote,claim.quote);
+ assert.equal(p.outcome.sources.length,0);
+ assert.equal(p.evidenceStatus,'unverified');
+ assert.equal(p.independentReview,'pending');
+ assertSchema('UnifiedTripOutcomeProposed',p.outcome);
+ assert.ok(!JSON.stringify(p.outcome).includes(claim.quote));
+ assert.ok(!JSON.stringify(p).includes('provider journal detail'));
+ assert.ok(!JSON.stringify(p).includes('not part of the structured report'));
+ assert.ok(!JSON.stringify(p).includes(env.OPENAI_API_KEY));
+ // Invalid structured claims must not leak through a rejected result.
+ const rejected=response(value);rejected.identity.version=1;
+ assert.equal(flexiblePilotReport(rejected,{env}).modelClaims,null);
+});
