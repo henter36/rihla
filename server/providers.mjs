@@ -82,14 +82,18 @@ export async function requestReferencePlanFixture(input,options){
  const env=options.env??process.env;
  return requestReferencePlan(input,{...options,env},env.RIHLA_PLAN_MODEL??env.OPENAI_MODEL);
 }
-function requestReferencePlan(input,{env=process.env,fetcher,ledger,instructions,format,tripDays},model,timeoutMs){
- if(!env.OPENAI_API_KEY||typeof model!=='string'||!model.trim()){throw missing('OpenAI')}
+export function referencePlanRequestBody(input,{instructions,format,tripDays},model){
+ if(typeof model!=='string'||!model.trim()){throw missing('OpenAI')}
  if(typeof instructions!=='string'||!instructions.trim()||format?.type!=='json_schema'||format.strict!==true||format.schema?.type!=='object'){
   throw new ProviderError('BAD_INPUT','مخطط التخطيط المرجعي غير صالح');
  }
  const body=discoveryRequestBody(input,{model});
- return requestResearchResponse({...body,...referencePlanBudget(tripDays),instructions,text:{format},tool_choice:'auto'},
-  {env,fetcher,profile:'discovery',ledger,timeoutMs});
+ return {...body,...referencePlanBudget(tripDays),instructions,text:{format},tool_choice:'auto'};
+}
+function requestReferencePlan(input,{env=process.env,fetcher,ledger,instructions,format,tripDays},model,timeoutMs){
+ if(!env.OPENAI_API_KEY){throw missing('OpenAI')}
+ const body=referencePlanRequestBody(input,{instructions,format,tripDays},model);
+ return requestResearchResponse(body,{env,fetcher,profile:'discovery',ledger,timeoutMs});
 }
 // Explicit public-case calibration only. No registration in traveler HTTP.
 // Live uses the existing durable usage ledger and never falls back to discovery.

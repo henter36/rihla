@@ -5347,6 +5347,39 @@
         }
       ],
       "gap": "لا يتوفر ملف تقرير المعايرة الأصلي في بيئة موصل المستودع؛ يلزم تشغيل الأداة في بيئة المشغل بعد دمج الاعتمادين. لا يُستبدل الملف الأصلي بعينة اصطناعية."
+    },
+    {
+      "id": "research.flexible-pilot-budget-admission",
+      "area": "البحث والذكاء الاصطناعي",
+      "rule": "تحضير معايرة v28 العامة: يحسب العرض من الجسم الفعلي وبصمته والنموذج والتعرفة وحدود التكلفة الكلية المراجعة، بما فيها مجموع الإدخال المدفوع وسياق البحث والمخرجات وأدوات البحث والمصاريف الإضافية. نافذة السياق وحدها ليست حدًا إجماليًا. عند غياب دليل حدود الفوترة أو عدم التطابق لا يصدر عرض صالح. لا حجز قبل موافقة المالك على بصمة العرض والمبلغ ومرجع قبول الويب؛ حجز حصري دائم لحالة واحدة في مجلد المشغل، لا تحرير أو إعادة تلقائية. التقدير مشروط بحدود وتعرفة موثقة يراجعها المشغل، ليس ضمان فاتورة المزود؛ لا اتصال أو تفعيل حي في هذه الشريحة.",
+      "value": "طلب عام واحد؛ لا سقف رقمي معتمد بعد؛ لا تنفيذ",
+      "decision": {
+        "by": "design",
+        "ref": "#598 / #320 / #623"
+      },
+      "evidence": [
+        {
+          "file": "server/flexible-pilot-admission.mjs",
+          "contains": "aggregate_billable_input_including_search"
+        },
+        {
+          "file": "server/flexible-pilot-admission.mjs",
+          "contains": "approval.approvedMicros<quote.reservedMicros"
+        },
+        {
+          "file": "server/flexible-pilot-admission.mjs",
+          "contains": "flag:'wx',mode:0o600,flush:true"
+        },
+        {
+          "file": "server/flexible-pilot-admission.mjs",
+          "contains": "providerInvoiceGuaranteed:false,dispatchEnabled:false"
+        },
+        {
+          "file": "scripts/research-flexible-pilot-budget.mjs",
+          "contains": "PILOT_QUOTE_ONLY"
+        }
+      ],
+      "gap": "لا توجد بطاقة حد إجمالي موثقة للنموذج الفعلي أو تعرفة بيئة المشغل أو اعتماد مبلغ. يلزم ربط الحجز بمحول تشغيل معزول ومراجعة Claude للويب قبل إرسال مدفوع؛ الوثائق المنشورة لا تثبت وحدها سقف تكلفة فاتورة الطلب ذي البحث المستضاف."
     }
   ]
 }
