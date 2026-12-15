@@ -28,7 +28,7 @@ function legTime(day,leg,previous,next){
  check(departure>=previous&&arrival<=next&&duration>=0&&duration===leg.durationMinutes&&
   arrival-departure===duration,'DAY_EDIT_TIME');
 }
-function route(day,original,changed){
+function route(day,original,affected){
  check(Array.isArray(day.legs)&&day.legs.every(l=>l&&Array.isArray(l.alternatives)));
  const ids=[day.id+':start',...day.visits.map(v=>v.id),day.id+':end'];
  check(new Set(ids).size===ids.length&&day.legs.length===ids.length-1);
@@ -37,7 +37,7 @@ function route(day,original,changed){
   check(leg.fromId===ids[i]&&leg.toId===ids[i+1]);
   const prev=day.visits[i-1],next=day.visits[i];
   legTime(day,leg,prev?prev.start+prev.durationMinutes:day.start,next?next.start:day.end);
-  if(changed.has(leg.fromId)||changed.has(leg.toId)){
+  if(affected(leg,i)){
    // Only unverified estimates with no new pricing or source claims in this fixture.
    check(equal(leg.duration,{basis:'model_estimate',verification:'unchecked',checkedAt:null,sourceIds:[]})&&
     leg.cost===null&&leg.note===null&&leg.alternatives.length===0&&
@@ -71,7 +71,59 @@ function wishDay(days,input,proposed,wish){
   if(!original.visits.length)expected.freeTimeNote=null;
  }
  check(equal(day,{...expected,legs:day.legs}));
- route(day,original,new Set([addition.id]));
+ route(day,original,l=>l.fromId===addition.id||l.toId===addition.id);
+}
+function removal(original,day,index){
+ const visits=original.visits.toSpliced(index,1);
+ if(visits.length){
+  check(equal(day,{...original,visits,legs:day.legs}));
+ }else{
+  check(typeof day.freeTimeNote==='string'&&day.freeTimeNote.trim().length>0);
+  check(equal(day,{...original,visits,legs:day.legs,freeTimeNote:day.freeTimeNote}));
+  if(equal(day.startPlace,day.endPlace)){
+   check(equal(day.legs,[]));
+   return;
+  }
+ }
+ // Only the arc crossing the removed stop can change, even when it links the two boundaries.
+ route(day,original,(_,i)=>i===index);
+ check(day.legs[index].durationMinutes>0,'DAY_EDIT_TIME');
+}
+function conditionalVisit(visit,original){
+ const unknown={basis:'unknown',verification:'unchecked',checkedAt:null,sourceIds:[]};
+ check(typeof visit.title==='string'&&visit.title.trim()&&visit.title.trim()!==original.title.trim());
+ check(typeof visit.place?.name==='string'&&visit.place.name.trim()&&
+  visit.place.name.trim()!==original.place.name.trim());
+ check(equal(visit,{
+  id:visit.id,title:visit.title,kind:'place',protectedActivityId:null,
+  place:{name:visit.place.name,address:null,identity:unknown,location:unknown},
+  start:visit.start,durationMinutes:visit.durationMinutes,duration:{...unknown,basis:'model_estimate'},
+  dateEvidence:unknown,hours:unknown,openingStart:null,openingEnd:null,readiness:'conditional',
+  note:null,price:null,priceEvidence:unknown,availability:'unknown',availabilityEvidence:unknown,summary:null
+ }),'DAY_EDIT_EVIDENCE');
+ check(Number.isInteger(visit.start)&&Number.isInteger(visit.durationMinutes)&&visit.durationMinutes>0,'DAY_EDIT_TIME');
+}
+function alternative(days,original,day,index){
+ check(Array.isArray(day.visits)&&day.visits[index]);
+ const visit=day.visits[index];
+ check(!days.some(d=>d.visits.some(v=>v.id===visit.id)));
+ conditionalVisit(visit,original.visits[index]);
+ check(equal(day,{...original,visits:original.visits.with(index,visit),legs:day.legs}));
+ route(day,original,(_,i)=>i===index||i===index+1);
+ check(day.legs[index].durationMinutes>0&&day.legs[index+1].durationMinutes>0,'DAY_EDIT_TIME');
+}
+export function editableStop(plan,input){
+ const original=one((plan.referencePlan??plan).days,input.dayId);
+ const visit=one(original.visits,input.change.visitId);
+ check(visit.kind==='place'&&visit.protectedActivityId===null,'DAY_EDIT_PROTECTED');
+ return {original,index:original.visits.indexOf(visit)};
+}
+function stopEdit(plan,days,input,proposed){
+ check(proposed.length===1);
+ const {original,index}=editableStop(plan,input);
+ const day=one(proposed,input.dayId);
+ if(input.change.kind==='remove')removal(original,day,index);
+ else alternative(days,original,day,index);
 }
 function asPlace({name,address,identity,location}){
  return {name,address,identity,location};
@@ -106,7 +158,7 @@ function lodging(plan,input,proposed){
   const changed=new Set();
   if(places.startPlace)changed.add(id+':start');
   if(places.endPlace)changed.add(id+':end');
-  if(day.visits.length||day.legs.length)route(day,original,changed);
+  if(day.visits.length||day.legs.length)route(day,original,l=>changed.has(l.fromId)||changed.has(l.toId));
   else check(equal(day.startPlace,day.endPlace));
  }
  group.chosenOptionId=after.id;
@@ -122,6 +174,8 @@ export function applyScopedFixture(plan,input,proposed,wish){
  if(input.change.kind==='change_lodging'){
   check(plan.referencePlan&&Array.isArray(plan.lodging));
   stay=lodging(plan,input,proposed);
+ }else if(input.change.kind==='remove'||input.change.reason){
+  stopEdit(plan,days,input,proposed);
  }else wishDay(days,input,proposed,wish);
  let travelMinutesDelta=0;
  for(const day of proposed){
