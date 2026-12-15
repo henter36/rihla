@@ -70,7 +70,7 @@ h3{font-size:20px;margin:0}
     <div style="display:flex;flex-direction:column;gap:12px">
      <h3>مدريد</h3>
      <div class="muted">الثلاثاء 22 – الأربعاء 23 ديسمبر · بالغان</div>
-     <div class="banner warn" role="status"><strong>مسودة، غير جاهزة للتنفيذ.</strong> انتقال واحد لم نتحقق منه بعد. بقية البرنامج وموعدك الثابت كما هما.</div>
+     <output class="banner warn" style="display:block"><strong>مسودة، غير جاهزة للتنفيذ.</strong> انتقال واحد لم نتحقق منه بعد. بقية البرنامج وموعدك الثابت كما هما.</output>
      <div id="reopenNote" class="banner info" hidden>فتحنا المسودة المحفوظة كما هي، دون بحث جديد.</div>
      <div class="daytabs" role="tablist" aria-label="الأيام">
       <button role="tab" aria-selected="true" data-d="1">الثلاثاء 22<br><span class="muted">فيه انتقال غير متحقق</span></button>
@@ -98,7 +98,7 @@ h3{font-size:20px;margin:0}
    <!-- 2: listed in رحلاتي -->
    <section id="saved" hidden>
     <div style="display:flex;flex-direction:column;gap:12px">
-     <div class="banner info" role="status">حُفظت المسودة في «رحلاتي». لا حجز، ولا تنفيذ قبل التحقق من الانتقال الناقص.</div>
+     <output class="banner info" style="display:block">حُفظت المسودة في «رحلاتي». لا حجز، ولا تنفيذ قبل التحقق من الانتقال الناقص.</output>
      <h3>رحلاتي</h3>
      <div class="trip">
       <span class="tag">مسودة · فيها انتقال غير متحقق</span>
@@ -157,7 +157,9 @@ function show(state){
 $$('.tabs button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.s)));
 $$('.daytabs button').forEach(b=>b.addEventListener('click',()=>{
  $$('.daytabs button').forEach(x=>x.setAttribute('aria-selected',String(x===b)));
- $('#d1').hidden=b.dataset.d!=='1';$('#d2').hidden=b.dataset.d!=='2';
+ const day=b.dataset.d;
+ $('#d1').hidden=day!=='1';
+ $('#d2').hidden=day!=='2';
 }));
 $('#save').addEventListener('click',()=>show('saved'));
 $('#open').addEventListener('click',()=>show('reopen'));
