@@ -1,3 +1,7 @@
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {readUnifiedTripRecord} from '../server/unified-trip-record.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fork} from 'node:child_process';
@@ -37,6 +41,12 @@ async function launch(t,options={}){
   committed:()=>receive(child,'committed'),
   acknowledge:success=>child.send({type:success?'retained':'failed'}),
   kill:()=>terminate(child),
+  async checkCalls(counts){
+   const pending=receive(child,'counts');
+   child.send({type:'counts'});
+   const result=await pending;
+   assert.deepEqual(result.counts,counts);
+  },
   async checkpoint(counts){
    const pending=receive(child,'snapshot');
    child.send({type:'checkpoint'});
@@ -168,4 +178,78 @@ test('no false success when the independent copy is unavailable, retry the same 
  const restored=await launch(t,{snapshot:copy.snapshot});
  assert.equal((await restored.api.read(trip.id)).revision,2);
  await restored.checkpoint([0,0]);
+});
+
+function scratchDatabase(t){
+ const dir=mkdtempSync(join(tmpdir(),'rihla-606-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ return join(dir,'synthetic.sqlite');
+}
+test('disk: restart from file only after draft, preview and acknowledged decision',async t=>{
+ const diskPath=scratchDatabase(t);
+ const first=await launch(t,{diskPath});
+ const draft=await first.api.start(first.request);
+ await first.checkCalls([1,0]);
+ await first.kill();
+ const second=await launch(t,{diskPath});
+ const state=await second.resume();
+ assert.deepEqual(state.drafts,[draft]);
+ const trip=await save(second,state.drafts[0]);
+ const proposal=await second.preview(editRequest(trip));
+ await second.checkCalls([0,1]);
+ await second.kill();
+ const third=await launch(t,{diskPath});
+ const {edits}=await third.resume();
+ assert.deepEqual(edits,[proposal]);
+ const decision=approve(edits[0]);
+ const receipt=await third.decide(decision);
+ // No export, checkpoint request or shutdown callback after HTTP success.
+ await third.kill();
+ const last=await launch(t,{diskPath});
+ assert.deepEqual(await last.resume(),{drafts:[],edits:[]});
+ const {trips}=await last.api.list();
+ assert.equal(trips.length,1);
+ assert.equal(trips[0].revision,2);
+ const saved=await last.api.read(trips[0].id);
+ assert.equal(saved.id,trip.id);
+ assert.deepEqual(saved.plan.suggestedProgram.days[1],proposal.days[0]);
+ assert.deepEqual(saved.plan.suggestedDates,trip.plan.suggestedDates);
+ const model=readUnifiedTripRecord({kind:'private_unified_trip',schemaVersion:1,trip:saved});
+ assert.deepEqual(model.trip,saved);
+ assert.deepEqual(await last.decide(decision),receipt);
+ assert.deepEqual(await last.api.read(trip.id),saved);
+ await last.checkCalls([0,0]);
+});
+test('disk: kill during model dispatch without asking for a checkpoint',async t=>{
+ const diskPath=scratchDatabase(t);
+ const first=await launch(t,{diskPath,pause:true});
+ const trip=await save(first,await first.api.start(first.request));
+ const input=editRequest(trip);
+ const waiting=first.reserved();
+ const lost=assert.rejects(first.preview(input),{offline:true});
+ await waiting;
+ await first.kill();
+ await lost;
+ const next=await launch(t,{diskPath});
+ assert.equal((await next.resume()).edits[0].status,'unknown_outcome');
+ assert.equal((await next.preview(input)).status,'unknown_outcome');
+ assert.deepEqual(await next.api.read(trip.id),trip);
+ await next.checkCalls([0,0]);
+});
+test('disk: stale worker cannot replace an acknowledged decision with a rejection',async t=>{
+ const diskPath=scratchDatabase(t);
+ const first=await launch(t,{diskPath});
+ const trip=await save(first,await first.api.start(first.request));
+ const proposal=await first.preview(editRequest(trip));
+ await first.checkCalls([1,1]);
+ const stale=await launch(t,{diskPath});
+ const receipt=await first.decide(approve(proposal));
+ assert.equal(receipt.revision,2);
+ await assert.rejects(stale.decide({...approve(proposal),decision:'reject'}),{status:503});
+ await first.kill();
+ await assert.rejects(stale.api.read(trip.id),{status:503});
+ await stale.kill();
+ const last=await launch(t,{diskPath});
+ assert.equal((await last.api.read(trip.id)).revision,2);
+ assert.deepEqual((await last.resume()).edits,[]);
 });

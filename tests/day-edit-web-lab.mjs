@@ -56,7 +56,21 @@ async function dispatch(req,res,edit,scope,onDecision){
   return send(res,200,result);
  }catch(error){return failure(res,error?.code)}
 }
-export async function webLab(t,{onReady,beforeModel,onDecision,elapsed=0}={}){
+// Only the disk experiment buffers a local JSON response until the copy commits.
+function afterCommit(response,retain){
+ let status,headers;
+ return {
+  writeHead(code,values){status=code;headers=values},
+  end(body){
+   if(status===200){
+    try{retain()}catch{return failure(response)}
+   }
+   response.writeHead(status,headers);
+   response.end(body);
+  }
+ };
+}
+export async function webLab(t,{onReady,beforeModel,onDecision,disk,elapsed=0}={}){
  const scenario=madridSevillaScenario();
  const f=await setup(t,scenario);
  const initial=f.config.clock();
@@ -90,9 +104,11 @@ export async function webLab(t,{onReady,beforeModel,onDecision,elapsed=0}={}){
   if(!scope.authorized()||req.headers.authorization!=='Bearer '+token){
    return send(res,401,{error:'SESSION_NOT_LIVE'});
   }
+  if(disk?.failed())return failure(res);
   if(req.method==='GET'&&req.url==='/lab/resume')return resume(res);
-  if(req.url===preview||req.url===decision)return dispatch(req,res,edit,scope,onDecision);
-  return original(req,res);
+  const output=disk&&req.method==='POST'?afterCommit(res,disk.retain):res;
+  if(req.url===preview||req.url===decision)return dispatch(req,output,edit,scope,onDecision);
+  return original(req,output);
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  t.after(()=>new Promise(resolve=>server.close(resolve)));
