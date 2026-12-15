@@ -1,6 +1,6 @@
 // #615 proposed transport proof. Only the explicit synthetic device host; no production registration.
 // Trusted synthetic session, context and fake transport are injected by the host.
-import {flexibleFixtureAttemptAccess} from './flexible-plan-attempt-fixture.mjs';
+import {flexibleFixtureAttemptAccess,flexiblePilotReviewAttemptAccess} from './flexible-plan-attempt-fixture.mjs';
 import {matchesUnifiedFixtureShape,readUnifiedSavedFixture} from './unified-saved-fixture-reader.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
@@ -8,7 +8,7 @@ const uuid='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const tripPath=new RegExp('^/unified-trip-fixture/trips/('+uuid+')$');
 const inputCodes=new Set(['INVALID_REQUEST','FLEXIBLE_REQUEST_REVIEW_REQUIRED','UNIFIED_FIXTURE_SAVE_INVALID']);
 const deniedCodes=new Set(['FLEXIBLE_FIXTURE_AUTHORIZATION_REQUIRED','FLEXIBLE_FIXTURE_CONTEXT_MISMATCH']);
-const conflictCodes=new Set(['GENERATION_REQUEST_ID_REUSED','UNIFIED_FIXTURE_SAVE_STALE','GENERATION_LEDGER_CONFLICT']);
+const conflictCodes=new Set(['PILOT_RECOVERY_BINDING_MISMATCH','PILOT_ATTEMPT_ALREADY_RESERVED','GENERATION_REQUEST_ID_REUSED','UNIFIED_FIXTURE_SAVE_STALE','GENERATION_LEDGER_CONFLICT']);
 const reply=(data,status=200)=>({data,status});
 const missing=()=>reply({error:'NOT_FOUND'},404);
 function errorReply(error){
@@ -62,6 +62,20 @@ export function createUnifiedFixtureHttp({db,ownerId,scope,clock,fetcher,readAut
   scope.assertLive();
   return readAuthorizedContext(id);
  }});
+ return attemptHttp({db,ownerId,scope,access});
+}
+// Private review transport, with the same five envelopes and scope checks.
+// Never registered by createServer or by the synthetic device entry point.
+export function createUnifiedPilotReviewHttp({db,ownerId,scope,clock,readAuthorizedContext,env,rateCard,approval,fetcher,ledger}={}){
+ if(typeof scope?.authorized!=='function'||typeof scope.assertLive!=='function'||typeof readAuthorizedContext!=='function'){
+  throw fail('FIXTURE_ACCESS_REQUIRED');
+ }
+ memoryOnly(db);
+ const access=flexiblePilotReviewAttemptAccess(db,{ownerId,clock,env,rateCard,approval,fetcher,ledger,
+  readAuthorizedContext:id=>{scope.assertLive();return readAuthorizedContext(id)}});
+ return attemptHttp({db,ownerId,scope,access});
+}
+function attemptHttp({db,ownerId,scope,access}){
  const list=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? ORDER BY id');
  const read=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?');
  async function dispatch(req){
