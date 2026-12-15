@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {get} from 'node:http';
 import {mkdtempSync,mkdirSync,writeFileSync,symlinkSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -39,8 +40,16 @@ test('operator web export and authorized API share a loopback origin without dis
  const list=await fetch(base+'/unified-trip-fixture/trips',{headers:{Authorization:'Bearer '+host.token}});
  assert.equal(list.status,200);
  assert.deepEqual(await list.json(),{trips:[]});
- const wrong=await fetch(base,{headers:{Host:'untrusted.example'}});
- assert.equal(wrong.status,403);
+ // fetch may normalize Host before transport. Send the actual header via node:http.
+ const wrong=await new Promise((resolve,reject)=>{
+  const req=get(base,{headers:{Host:'untrusted.example'}},res=>{
+   res.resume();
+   res.on('end',()=>resolve(res.statusCode));
+   res.on('error',reject);
+  });
+  req.on('error',reject);
+ });
+ assert.equal(wrong,403);
  assert.equal(host.calls(),0);
 });
 test('missing export does not start the review host or dispatch',async t=>{
