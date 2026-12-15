@@ -88,3 +88,34 @@ test('expiry, corrupt snapshot and legacy reader cannot authorize a partial draf
  assert.equal(a.claim(id,request).created,false);
  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
 });
+
+test('partial model, list and internal export preserve draft readiness and omit operational context',t=>{
+ const f=fixture(t),a=f.access(),other=f.access('owner_B');
+ a.claim(id,request);
+ const pending=a.complete(id,{tripId,request,response:response()});
+ assert.deepEqual(a.list(),[]);
+ assert.equal(a.readModel(tripId),null);
+ const projection=a.exportSnapshot();
+ assert.deepEqual(projection.generationDrafts,[{requestId:id,expiresAt:new Date(pending.expiresAt).toISOString(),
+  trip:{id:tripId,revision:1},referencePlan:pending.trip.referencePlan}]);
+ assert.deepEqual(projection.trips,[]);
+ assert.deepEqual(other.exportSnapshot(),{trips:[],generationDrafts:[]});
+ a.saveDraft(id,approval);
+ const model=a.readModel(tripId);
+ assert.deepEqual(model,{kind:'private_reference_trip',id:tripId,revision:2,referencePlan:pending.trip.referencePlan});
+ const [item]=a.list();
+ assert.equal(item.readiness,'draft');
+ assert.equal(item.referencePlanVersion,3);
+ assert.equal(item.unverifiedLegCount,1);
+ assert.equal(item.phase,'before');
+ assert.equal(item.travelers,null);
+ assert.equal(item.stages.plan.done,0);
+ assert.deepEqual(a.exportSnapshot(),{trips:[model],generationDrafts:[]});
+ assert.equal(other.readModel(tripId),null);
+ assert.deepEqual(other.list(),[]);
+ assert.doesNotMatch(JSON.stringify(a.exportSnapshot()),/contextFingerprint|input_fingerprint/);
+ f.change(c=>({...c,ownedAppointments:[]}));
+ assert.throws(()=>a.readModel(tripId),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.list(),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.exportSnapshot(),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+});

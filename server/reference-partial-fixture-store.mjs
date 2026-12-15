@@ -48,6 +48,22 @@ function checkedRecord(record,context,requestId,kind){
   record.contextFingerprint!==contextDigest(context)){throw invalid()}
  return {...record,trip:checkedTrip(record.trip,context)};
 }
+function localDate(zone,at){
+ const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(at).map(p=>[p.type,p.value]));
+ return parts.year+'-'+parts.month+'-'+parts.day;
+}
+function summary(trip,at){
+ const {days}=trip.referencePlan,first=days[0],last=days.at(-1);
+ const cities=[...new Set(days.map(d=>d.city))];
+ const unverifiedLegCount=days.reduce((n,d)=>n+d.legs.filter(l=>l.status==='unverified').length,0);
+ const phase=localDate(first.zone,at)<first.date?'before':localDate(last.zone,at)>last.date?'after':'during';
+ const unknown=()=>({done:null,total:null});
+ return {id:trip.id,revision:trip.revision,kind:'private_reference_trip',referencePlanVersion:3,
+  readiness:'draft',unverifiedLegCount,destination:cities.join(' — '),destinationCity:cities.length===1?cities[0]:null,
+  destinationCountry:null,phase,startDate:first.date,endDate:last.date,
+  zone:days.every(d=>d.zone===first.zone)?first.zone:null,travelers:null,travelerParty:null,
+  stages:{plan:{done:0,total:days.length},book:unknown(),link:unknown(),manage:unknown()},actionCount:0,image:null};
+}
 function receipt(trip){return {status:'itinerary_saved',trip:{id:trip.id,revision:trip.revision},bookingExecuted:false,readiness:'draft'}}
 function transaction(db,operation){
  db.exec('BEGIN IMMEDIATE');
@@ -64,6 +80,8 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
  const attempt=db.prepare("SELECT * FROM owned_attempts WHERE owner_id=? AND id=? AND input_fingerprint IS NOT NULL");
  const draft=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
  const saved=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?');
+ const savedIds=db.prepare('SELECT id FROM owned_trips WHERE owner_id=? ORDER BY rowid DESC');
+ const pendingIds=db.prepare("SELECT id FROM owned_attempts WHERE owner_id=? AND status='draft_ready' AND input_fingerprint IS NOT NULL AND result_expires_at>? ORDER BY id");
  const finish=db.prepare("UPDATE owned_attempts SET status='draft_ready',result_trip_id=?,result_revision=1,result_expires_at=?,resume_input=NULL,resume_expires_at=NULL,discovery_checkpoint=NULL,discovery_expires_at=NULL,review_checkpoints=NULL,inspection_checkpoints=NULL WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint=? AND execution_token IS NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
  const put=db.prepare('INSERT INTO owned_generation_drafts(owner_id,id,expires_at,body) VALUES(?,?,?,?)');
  const mark=db.prepare("UPDATE owned_attempts SET status='saved',result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready' AND result_trip_id=? AND result_revision=? AND result_expires_at=?");
@@ -84,7 +102,7 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
    if(row?.status!=='started'||row.input_fingerprint!==fingerprint){throw stale()}
    const expiresAt=row.created_at+GENERATION_LIMITS.ttlMinutes*60000;
    if(expiresAt<=now()){throw stale()}
-   const referencePlan=projectPartialReferenceDraft({response,...current});
+   const referencePlan=projectPartialReferenceDraft({response,ownedAppointments:current.ownedAppointments,expectedDates:current.expectedDates});
    const trip={id:tripId,revision:1,referencePlan};
    const body=JSON.stringify({version:5,kind:'reference_partial_draft_fixture',requestId:id,contextFingerprint:digest,trip});
    if(finish.run(tripId,expiresAt,ownerId,id,fingerprint).changes!==1){throw stale()}
@@ -146,5 +164,42 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
    return commitSave(id,base,row,current);
   });
  }
- return Object.freeze({claim,complete,recover,saveDraft});
+ // Only the dedicated partial fixture calls these readers. A legacy or
+ // inconsistent row fails closed rather than being dropped from the list.
+ function checkedModel(tripId){
+  const stored=saved.get(ownerId,tripId);
+  if(!stored){return null}
+  const raw=JSON.parse(stored.body),id=raw.requestId;
+  if(!uuid(id)){throw invalid()}
+  const row=attempt.get(ownerId,id);
+  if(row?.status!=='saved'||row.result_trip_id!==tripId){throw invalid()}
+  const record=checkedRecord(raw,context(id),id,'private_reference_trip');
+  if(record.trip.id!==stored.id||record.trip.revision!==stored.revision){throw invalid()}
+  return {kind:'private_reference_trip',...record.trip};
+ }
+ function readModel(tripId){
+  requireRequest(tripId);
+  return transaction(db,()=>checkedModel(tripId));
+ }
+ function models(){return savedIds.all(ownerId).map(row=>checkedModel(row.id))}
+ function list(){
+  assertMemory(db);
+  return transaction(db,()=>{const at=now();return models().map(trip=>summary(trip,at))});
+ }
+ // An internal projection of the synthetic owner snapshot, not the public
+ // account export contract. Recheck each context; never export fingerprints.
+ function exportSnapshot(){
+  assertMemory(db);
+  return transaction(db,()=>{
+   const at=now(),trips=models(),generationDrafts=[];
+   for(const {id} of pendingIds.all(ownerId,at)){
+    const row=attempt.get(ownerId,id),record=readPending(id,row,context(id));
+    if(!record){throw invalid()}
+    const {referencePlan,...trip}=record.trip;
+    generationDrafts.push({requestId:id,expiresAt:new Date(row.result_expires_at).toISOString(),trip,referencePlan});
+   }
+   return {trips,generationDrafts};
+  });
+ }
+ return Object.freeze({claim,complete,recover,saveDraft,readModel,list,exportSnapshot});
 }
