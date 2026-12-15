@@ -332,7 +332,8 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    const get=path=>()=>source.get(path);
    const {values,unavailable}=await sl.loadOptional({
     actions:focus&&get(`/trips/${focus.id}/actions`),
-    now:focus&&get(`/trips/${focus.id}/now`),
+    now:focus&&focus.readiness!=='draft'&&get(`/trips/${focus.id}/now`),
+    draftModel:focus?.readiness==='draft'&&get(`/trips/${focus.id}/model`),
     preferences:get('/me/preferences'),
     inbox:get('/me/booking-inbox'),
     requests:focus&&get(`/trips/${focus.id}/booking-requests`),
@@ -342,7 +343,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    });
    const {actions,preferences,inbox,requests,flexible,health}=values;
    const now=focus?values.now:{phase:'none'};
-   setData({trips,actions,now,preferences,inbox,focus,requests,flexible:fx.savedList(flexible),resultSource:health?.providerResponses??null,unavailable});
+   setData({draftPlan:values.draftModel?.referencePlan,trips,actions,now,preferences,inbox,focus,requests,flexible:fx.savedList(flexible),resultSource:health?.providerResponses??null,unavailable});
    setOffline(null);
    persist({trips,actions,now,preferences});
    setDest(d=>d??nav.initialDestination(nav.phaseOf(focus)));
@@ -363,7 +364,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
 
  const views=useMemo(()=>data&&{
   trips:{...vm.tripsView({trips:data.trips,actions:data.actions,today,actionsUnavailable:data.unavailable?.includes('actions')}),bookingAttention:brm.attentionItems(data.requests)},
-  now:vm.nowView({now:data.now,trip:data.focus,unavailable:data.unavailable?.includes('now')}),
+  now:vm.nowView({draftPlan:data.draftPlan,now:data.now,trip:data.focus,unavailable:data.unavailable?.includes('now')}),
   account:vm.accountView({preferences:data.preferences,inbox:data.inbox}),
  },[data,today]);
 

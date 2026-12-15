@@ -69,6 +69,8 @@ def exercise(browser,width):
             page.on('pageerror',lambda error: print(str(error).replace(token,'[redacted]')[:180]))
             page.goto(BASE)
             connect(page,token)
+            posts=[]
+            page.on('request',lambda req: posts.append(urlsplit(req.url).path) if req.method=='POST' else None)
             fill(page)
             def check(stage,*labels):
                 for label in labels:
@@ -88,11 +90,18 @@ def exercise(browser,width):
             assert response.value.json()['readiness']=='draft'
             check('saved',PALACE,'14:30','انتقال غير متحقق')
             page.get_by_role('button',name='رجوع إلى رحلاتي').click()
-            check('list','افتح البرنامج')
+            check('list','افتح البرنامج','مسودة · فيها انتقال غير متحقق')
             page.get_by_text('افتح البرنامج',exact=True).first.click()
             check('reopened',PALACE,'14:30','انتقال غير متحقق')
             page.get_by_text('اليوم 2',exact=False).first.click()
             check('second','حديقة الريتيرو')
+            page.get_by_role('tab',name='البداية').click()
+            check('home','مسودة · فيها انتقال غير متحقق')
+            page.get_by_role('tab',name='الآن').click()
+            check('now',PALACE,'14:30','غير جاهزة للتنفيذ')
+            assert 'انطلق' not in page.locator('body').inner_text()
+            assert sum(path.endswith('/approve') for path in posts)==1
+            assert len(posts)==2, posts
         except Exception:
             if 'page' in locals():
                 print(page.locator('body').inner_text()[-950:].replace(token,'[redacted]'))
