@@ -95,6 +95,13 @@ function attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion,resol
   }
   return {status:row.status==='blocked'?'clarification':'draft_ready',tripId:row.result_trip_id,outcome};
  }
+ function matchesCreation(record,request){
+  if(!record){return false}
+  if(record.version===1){return record.trip.requestId===request.requestId}
+  const conversion=get.get(ownerId,record.trip.requestId);
+  return record.creationRequestId===request.requestId&&conversion?.status==='saved'&&
+   conversion.result_trip_id===record.trip.id&&conversion.result_revision===null;
+ }
  function recoverSaved(request,id){
   const row=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?').get(ownerId,id);
   let record;
@@ -104,7 +111,7 @@ function attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion,resol
    throw error;
   }
   const trip=record?.trip;
-  if(!trip||trip.requestId!==request.requestId||(request.draftId!==null&&trip.draftId!==request.draftId)||
+  if(!trip||!matchesCreation(record,request)||(request.draftId!==null&&trip.draftId!==request.draftId)||
    !isDeepStrictEqual(trip.context,request.context)){
    throw fail('GENERATION_LEDGER_CONFLICT');
   }

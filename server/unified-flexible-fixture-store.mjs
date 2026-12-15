@@ -3,7 +3,7 @@
 // store or an authorization/retention implementation. Never register in HTTP.
 import {createHash} from 'node:crypto';
 import {prepareFlexibleConversionDecision} from './unified-flexible-conversion-candidate.mjs';
-import {readUnifiedSavedTripValue} from './unified-saved-fixture-reader.mjs';
+import {readUnifiedSavedFixture,readUnifiedSavedTripValue} from './unified-saved-fixture-reader.mjs';
 import {prepareFirstFlexibleTrip} from './unified-flexible-save-candidate.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
@@ -16,12 +16,11 @@ function assertMemory(db){
  }
 }
 function decodeSaved(row){
- if(!row){return null}
- const record=JSON.parse(row.body);
- if(record.kind!=='private_flexible_fixture'||record.version!==1||
-  record.trip==null||!['flexible','dated'].includes(record.trip.kind)||record.trip.id!==row.id||record.trip.revision!==row.revision||
-  !revision(record.resultRevision)){throw fail('UNIFIED_FIXTURE_RECORD_INVALID')}
- return record;
+ try{return readUnifiedSavedFixture(row)}
+ catch(error){
+  if(error.code==='UNIFIED_SAVED_RECORD_INVALID'){throw fail('UNIFIED_FIXTURE_RECORD_INVALID')}
+  throw error;
+ }
 }
 function checkSave(save){
  if(!uuid(save.requestId)||!uuid(save.draftId)||!revision(save.resultRevision)||
@@ -37,6 +36,31 @@ function decisionFingerprint(conversionId,decision){
 }
 function matches(record,save){
  return record!=null&&record.trip.requestId===save.requestId&&record.trip.draftId===save.draftId&&record.resultRevision===save.resultRevision;
+}
+// Structural coverage only. An unselected lodging alternative or a proposed
+// service is not a protected booking. No claim of live verification here.
+const reviewRequired=()=>fail('UNIFIED_CONVERSION_REVIEW_REQUIRED');
+function protectedServices(journey){
+ const services=[...journey.travelSegments];
+ for(const group of journey.lodging){
+  const chosen=group.options.find(option=>option.id===group.chosenOptionId);
+  if(chosen){services.push(chosen)}
+ }
+ return services.filter(service=>service.protectedBookingId!==null);
+}
+function checkProtectedSchedule(trip){
+ const {context,journey}=trip;
+ const expected=new Set([...context.protectedBookingRefs,...context.fixedAppointmentRefs]);
+ const covered=new Set();
+ for(const service of protectedServices(journey)){
+  if(service.bookingStatus==='proposal_only'||service.origin==='model_suggestion'){throw reviewRequired()}
+  covered.add(service.protectedBookingId);
+ }
+ const visits=journey.referencePlan.days.flatMap(day=>day.visits);
+ for(const visit of visits){
+  if(visit.kind==='protected'){covered.add(visit.protectedActivityId)}
+ }
+ if(covered.size!==expected.size||[...expected].some(id=>!covered.has(id))){throw reviewRequired()}
 }
 export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSaveContext}={}){
  assertMemory(db);
@@ -105,14 +129,24 @@ export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSave
    snapshot.conversion?.requestId!==conversionId){throw fail('UNIFIED_FIXTURE_RECORD_INVALID')}
   return {snapshot,expires:body.expires_at};
  }
+ function applyConversion(current,trip){
+  const creationRequestId=current.trip.requestId;
+  const creation=attempt.get(ownerId,creationRequestId);
+  if(creation?.status!=='saved'||creation.result_trip_id!==trip.id){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
+  const body=JSON.stringify({...current,version:2,creationRequestId,trip});
+  decodeSaved({id:trip.id,revision:trip.revision,body});
+  checkProtectedSchedule(trip);
+  if(update.run(trip.revision,body,ownerId,trip.id,current.trip.revision).changes!==1){
+   throw fail('UNIFIED_FIXTURE_CONVERSION_STALE');
+  }
+ }
  function commitDecision(conversionId,decision,fingerprint,now){
   const {snapshot,expires}=conversionSnapshot(conversionId,decision,now);
   const current=decodeSaved(saved.get(ownerId,decision.tripId));
   if(!current){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
   const result=prepareFlexibleConversionDecision({...snapshot,current:current.trip,decision});
   const approved=result.status==='approved_candidate',trip=result.trip;
-  if(approved&&update.run(trip.revision,JSON.stringify({...current,trip}),ownerId,trip.id,
-   decision.baseRevision).changes!==1){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
+  if(approved){applyConversion(current,trip)}
   const status=approved?'saved':'blocked';
   if(settle.run(status,ownerId,conversionId,trip.id,decision.baseRevision,expires).changes!==1||
    remove.run(ownerId,conversionId).changes!==1){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}

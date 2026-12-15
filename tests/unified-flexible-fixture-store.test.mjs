@@ -80,13 +80,14 @@ test('non-isolated databases are rejected even if attached only in memory',t=>{
  assert.throws(()=>access('A'),{code:'UNIFIED_FIXTURE_MEMORY_REQUIRED'});
 });
 
-function conversionFixture(t){
+function conversionFixture(t,includeBooking=true){
  const f=fixture(t),a=f.access('A'),current=a.saveFirst(f.save);
  const s=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-trip-lifecycle.json',import.meta.url),'utf8'));
  const conversion={requestId:id(4),draftId:current.draftId,tripId:current.id,
   baseRevision:current.revision,startDate:s.conversion.startDate,endDate:s.conversion.endDate};
  const preview={...s.preview,requestId:conversion.requestId,previewId:id(5),draftId:current.draftId,
   tripId:current.id,baseRevision:current.revision,protectedBookingRefs:current.context.protectedBookingRefs};
+ if(includeBooking){Object.assign(preview.journey.travelSegments[0],{origin:'traveler',bookingStatus:'traveler_reported',protectedBookingId:'b1'})}
  const approve={requestId:id(6),tripId:current.id,previewId:preview.previewId,
   baseRevision:current.revision,decision:'approve'};
  const reject={...approve,requestId:id(7),decision:'reject'};
@@ -146,5 +147,20 @@ test('a replay with a changed decision is rejected without a second update',t=>{
  a.decideConversion(conversion.requestId,approve);
  const before=state();
  assert.throws(()=>a.decideConversion(conversion.requestId,{...approve,decision:'reject'}),{code:'UNIFIED_FIXTURE_CONVERSION_STALE'});
+ assert.deepEqual(state(),before);
+});
+
+test('keeping the booking reference alone cannot justify dropping it from the journey',t=>{
+ const {a,conversion,approve,state}=conversionFixture(t,false);
+ const before=state();
+ assert.throws(()=>a.decideConversion(conversion.requestId,approve),{code:'UNIFIED_CONVERSION_REVIEW_REQUIRED'});
+ assert.deepEqual(state(),before);
+});
+
+test('a missing creation receipt prevents conversion without consuming the preview',t=>{
+ const {db,a,conversion,approve,state,save}=conversionFixture(t);
+ db.prepare('DELETE FROM owned_attempts WHERE id=?').run(save.requestId);
+ const before=state();
+ assert.throws(()=>a.decideConversion(conversion.requestId,approve),{code:'UNIFIED_FIXTURE_CONVERSION_STALE'});
  assert.deepEqual(state(),before);
 });

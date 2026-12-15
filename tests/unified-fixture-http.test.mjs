@@ -1,3 +1,4 @@
+import {flexibleFixtureAccess} from '../server/unified-flexible-fixture-store.mjs';
 import {createServer} from 'node:http';
 import {dayEditFixture} from '../server/unified-day-edit-fixture.mjs';
 import {randomUUID} from 'node:crypto';
@@ -419,5 +420,35 @@ test('disconnect after commit reopens the same trip across concurrent save retri
  const retries=await Promise.all([reopen('/save',save),reopen('/save',save)]);
  assert.deepEqual(retries,[current,current]);
  assert.equal((await reopen('/trips')).body.trips.length,1);
+ assert.equal(f.calls(),1);
+});
+
+test('the original plan request recovers its dated trip without replaying a stale write',async t=>{
+ const {f,api,save}=await pendingSave(t);
+ const {body:current}=await api('/save',save);
+ const {preview,conversion,approve}=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-trip-lifecycle.json',import.meta.url),'utf8'));
+ const ownerId='fixture-A',clock=f.config.clock,expires=clock()+60000;
+ const binding={tripId:current.id,draftId:current.draftId,baseRevision:current.revision};
+ Object.assign(conversion,binding);
+ Object.assign(preview,binding);
+ Object.assign(approve,{tripId:current.id,baseRevision:current.revision});
+ f.db.prepare("INSERT INTO owned_attempts(owner_id,id,created_at,status,input_fingerprint,result_trip_id,result_revision,result_expires_at) VALUES(?,?,?,'draft_ready',?,?,?,?)")
+  .run(ownerId,conversion.requestId,clock(),'conversion',current.id,current.revision,expires);
+ f.db.prepare('INSERT INTO owned_generation_drafts(owner_id,id,expires_at,body) VALUES(?,?,?,?)')
+  .run(ownerId,conversion.requestId,expires,JSON.stringify({version:1,kind:'unified_conversion_fixture',baseSnapshot:current,conversion,preview}));
+ const access=flexibleFixtureAccess(f.db,{ownerId,clock});
+ const result=access.decideConversion(conversion.requestId,approve);
+ assert.equal(result.trip.kind,'dated');
+ assert.equal(result.trip.requestId,conversion.requestId);
+ const reopen=await f.open(ownerId);
+ const recovered={status:200,body:{status:'saved',requestId:save.requestId,tripId:current.id,outcome:null}};
+ assert.deepEqual(await reopen('/recover',sample.request),recovered);
+ assert.deepEqual(await reopen('/requests',sample.request),recovered);
+ assert.equal((await reopen('/save',save)).status,409);
+ assert.deepEqual(await reopen('/trips/'+current.id),{status:200,body:result.trip});
+ assert.deepEqual(await reopen('/trips').then(r=>r.body.trips.map(s=>[s.id,s.kind,s.revision])),[[current.id,'dated',2]]);
+ assert.deepEqual(access.decideConversion(conversion.requestId,approve),result);
+ f.db.prepare('DELETE FROM owned_attempts WHERE id=?').run(conversion.requestId);
+ assert.equal((await reopen('/recover',sample.request)).status,409);
  assert.equal(f.calls(),1);
 });
