@@ -20,7 +20,7 @@ function approvedScenario(value){
   ![1,2].includes(model?.schemaVersion)){throw fail()}
  return {request,model};
 }
-function database(){
+export function createUnifiedFixtureDatabase(){
  const db=new DatabaseSync(':memory:');
  try{
   db.exec(`PRAGMA foreign_keys=ON;
@@ -34,7 +34,7 @@ function database(){
 }
 export function createUnifiedDeviceSession({scope,clock=Date.now,scenario}){
  const {request,model}=approvedScenario(scenario);
- const db=database();
+ const db=createUnifiedFixtureDatabase();
  // Resolve the complete approved snapshot independently. Only the
  // correlation ID varies; the attempt ledger handles idempotency/capacity.
  const readAuthorizedContext=id=>uuid.test(id)?

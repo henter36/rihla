@@ -66,7 +66,7 @@ export function flexiblePilotBudgetQuote(env,rateCard){
 }
 // Exclusive reservation for the public case, not a traveler job or a retry
 // token. No live provider invocation exists in this module.
-export function reserveFlexiblePilotBudget({env,rateCard,approval,directory}){
+export function reserveFlexiblePilotBudget({env,rateCard,approval,directory,attemptBinding=null}){
  const quote=flexiblePilotBudgetQuote(env,rateCard);
  if(!integer(approval?.approvedMicros)||approval.approvedMicros<quote.reservedMicros||
   approval.quoteFingerprint!==quote.quoteFingerprint||!nonblank(approval.ownerRef)||
@@ -76,10 +76,13 @@ export function reserveFlexiblePilotBudget({env,rateCard,approval,directory}){
  if(typeof directory!=='string'||!isAbsolute(directory)){throw fail('PILOT_RESERVATION_DIRECTORY_REQUIRED')}
  const dir=realpathSync(directory);
  if(!statSync(dir).isDirectory()){throw fail('PILOT_RESERVATION_DIRECTORY_REQUIRED')}
+ const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+ if(attemptBinding!==null&&(!uuid(attemptBinding.requestId)||!uuid(attemptBinding.draftId))){throw fail('PILOT_ATTEMPT_BINDING_INVALID')}
  const receipt={caseId:quote.caseId,quoteFingerprint:quote.quoteFingerprint,
   requestFingerprint:quote.requestFingerprint,reservedMicros:quote.reservedMicros,
   approvedMicros:approval.approvedMicros,ownerRef:approval.ownerRef,
-  webReviewRef:approval.webReviewRef,status:'reserved_no_dispatch',networkExecuted:false};
+  webReviewRef:approval.webReviewRef,status:'reserved_no_dispatch',networkExecuted:false,
+  ...(attemptBinding===null?{}:{attemptBinding:{requestId:attemptBinding.requestId,draftId:attemptBinding.draftId}})};
  // Fixed case filename across processes/restarts. A failure or an uncertain
  // outcome never releases this reservation automatically.
  const path=join(dir,quote.caseId+'.reservation.json');
