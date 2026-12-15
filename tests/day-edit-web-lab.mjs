@@ -1,6 +1,7 @@
 // Test-only loopback bridge for the #606 draft. No app registration, real identity or provider.
 import {createServer} from 'node:http';
 import {randomUUID} from 'node:crypto';
+import {flexibleFixtureAttemptAccess} from '../server/flexible-plan-attempt-fixture.mjs';
 import {dayEditFixture} from '../server/unified-day-edit-fixture.mjs';
 import {createUnifiedFixtureHttp} from '../server/unified-fixture-http.mjs';
 import {setup,prefix,madridSevillaScenario} from './unified-http-setup.mjs';
@@ -65,10 +66,27 @@ export async function webLab(t){
   authorize:({trip})=>scope.authorized()&&f.config.readAuthorizedContext(trip.requestId)!==null,
   protectedContext:()=>JSON.stringify(f.trusted),
   syntheticModel:task=>{edits++;return simulate(task)}});
+ const attempts=flexibleFixtureAttemptAccess(db,{...f.config,ownerId});
+ const openRequests=db.prepare("SELECT id FROM owned_attempts WHERE owner_id=? AND status IN ('started','draft_ready','blocked')");
+ function resume(res){
+  try{
+   const drafts=[];
+   for(const {id} of openRequests.all(ownerId)){
+    const trusted=f.config.readAuthorizedContext(id);
+    if(trusted?.request?.requestId!==id)return send(res,403,{error:'CONTEXT_NOT_AUTHORIZED'});
+    const result=attempts.recover(trusted.request);
+    if(result&&result.status!=='unavailable'){
+     drafts.push({requestId:id,status:result.status,tripId:result.tripId??null,outcome:result.outcome??null});
+    }
+   }
+   return send(res,200,{drafts,edits:edit.resume()});
+  }catch(error){return failure(res,error?.code)}
+ }
  const server=createServer((req,res)=>{
   if(!scope.authorized()||req.headers.authorization!=='Bearer '+token){
    return send(res,401,{error:'SESSION_NOT_LIVE'});
   }
+  if(req.method==='GET'&&req.url==='/lab/resume')return resume(res);
   if(req.url===preview||req.url===decision)return dispatch(req,res,edit,scope);
   return original(req,res);
  });

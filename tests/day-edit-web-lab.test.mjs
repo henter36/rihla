@@ -66,3 +66,41 @@ test('loopback: session expiry and withdrawn authorization between preview and d
  lab.logout();
  await assert.rejects(decide(decision),{status:401,code:'SESSION_NOT_LIVE'});
 });
+
+test('cold start: discover the draft from the owner session only and retire it after save',async t=>{
+ const lab=await webLab(t);
+ const client=createApiSource(lab);
+ const api=fx.fixtureApi(client);
+ assert.deepEqual(await client.get('/lab/resume'),{drafts:[],edits:[]});
+ const draft=await api.start(lab.request);
+ const fresh=createApiSource({base:lab.base,token:lab.token});
+ const recovered=await fresh.get('/lab/resume');
+ assert.deepEqual(recovered,{drafts:[draft],edits:[]});
+ assert.ok(!JSON.stringify(recovered).includes(lab.request.authorizationRef));
+ await fx.fixtureApi(fresh).save(fx.attemptView(draft,draft.requestId).save);
+ assert.deepEqual(await fresh.get('/lab/resume'),{drafts:[],edits:[]});
+ assert.deepEqual(lab.counts(),[1,0]);
+});
+test('cold start: missing token and revoked permission cannot disclose pending work',async t=>{
+ const lab=await webLab(t);
+ await fx.fixtureApi(createApiSource(lab)).start(lab.request);
+ await assert.rejects(createApiSource({...lab,token:'wrong'}).get('/lab/resume'),{status:401});
+ lab.deny();
+ await assert.rejects(createApiSource(lab).get('/lab/resume'),{status:403});
+ lab.logout();
+ await assert.rejects(createApiSource(lab).get('/lab/resume'),{status:401});
+ assert.deepEqual(lab.counts(),[1,0]);
+});
+test('cold start: discover all previews without preselecting or replaying a decision',async t=>{
+ const {lab,preview,request,decide,ids,api,trip}=await start(t);
+ const first=await preview(request);
+ const other=await preview({...request,requestId:randomUUID()});
+ const fresh=createApiSource({base:lab.base,token:lab.token});
+ const state=await fresh.get('/lab/resume');
+ assert.deepEqual(new Set(state.edits),new Set([first,other]));
+ assert.deepEqual(await api.read(trip.id),trip);
+ await decide({...ids,decisionId:randomUUID(),previewId:first.previewId,decision:'approve'});
+ assert.deepEqual(await fresh.get('/lab/resume'),{drafts:[],edits:[]});
+ assert.equal((await api.read(trip.id)).revision,2);
+ assert.deepEqual(lab.counts(),[1,2]);
+});

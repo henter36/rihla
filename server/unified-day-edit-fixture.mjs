@@ -263,5 +263,23 @@ export function dayEditFixture(db,{ownerId,clock,authorize,protectedContext,reso
    return saved.receipt;
   });
  }
- return Object.freeze({preview,propose,decide});
+ // Read only. Never synthesize an approval or rerun an interrupted task.
+ function resume(){
+  return tx(now=>{
+   const rows=db.prepare('SELECT request,snapshot FROM fixture_day_edits WHERE owner=? AND decision_id IS NULL').all(ownerId);
+   const pending=[];
+   for(const row of rows){
+    const saved=JSON.parse(row.snapshot);
+    const {input}=saved;
+    validate(input);
+    requireEdit(input.requestId===row.request,'DAY_EDIT_STALE');
+    if(saved.preview&&now>=saved.until)continue;
+    const context=current(input);
+    if(saved.base!==context.row.body||saved.digest!==context.digest)continue;
+    pending.push(replay(saved,now));
+   }
+   return pending;
+  });
+ }
+ return Object.freeze({preview,propose,decide,resume});
 }

@@ -666,3 +666,43 @@ test('delay from a model preserves the ticket and rejection preserves the trip',
  f.open().decide({...acceptOf(preview),decision:'reject'});
  assert.deepEqual(f.read(),f.before);
 });
+
+test('resume is owner scoped, excludes expired or rejected proposals and never starts a model',t=>{
+ const f=setup(t,true);
+ const preview=f.open().preview(f.input,f.model);
+ assert.deepEqual(f.open('B').resume(),[]);
+ assert.deepEqual(f.open().resume(),[preview]);
+ f.open().decide({...acceptOf(preview),decision:'reject'});
+ assert.deepEqual(f.open().resume(),[]);
+ f.open().preview({...f.input,requestId:randomUUID()},f.model);
+ f.expire();
+ assert.deepEqual(f.open().resume(),[]);
+ assert.deepEqual(f.read(),f.before);
+});
+test('resume checks consent and booking changes without returning stale proposals',t=>{
+ const f=setup(t,true);
+ f.open().preview(f.input,f.model);
+ f.reschedule();
+ assert.deepEqual(f.open().resume(),[]);
+ const next=f.open().preview({...f.input,requestId:randomUUID()},f.model);
+ assert.deepEqual(f.open().resume(),[next]);
+ f.deny();
+ assert.throws(()=>f.open().resume(),{code:'DAY_EDIT_DENIED'});
+ assert.deepEqual(f.read(),f.before);
+});
+test('resume during a lost response exposes only unknown status and cannot approve',async t=>{
+ const f=setup(t,true);
+ const request=changeRequest(f.input);
+ const result=Promise.withResolvers();
+ let calls=0;
+ const pending=f.open('A',task=>{calls++;return result.promise.then(()=>indoor(task))}).propose(request);
+ const [unknown]=f.open().resume();
+ assert.equal(unknown.status,'unknown_outcome');
+ assert.ok(!Object.hasOwn(unknown,'previewId'));
+ assert.throws(()=>f.open().decide(acceptOf({...unknown,previewId:randomUUID()})),{code:'DAY_EDIT_NOT_READY'});
+ result.resolve();
+ const ready=await pending;
+ assert.deepEqual(f.open().resume(),[ready]);
+ assert.equal(calls,1);
+ assert.deepEqual(f.read(),f.before);
+});
