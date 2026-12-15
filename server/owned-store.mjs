@@ -20,6 +20,7 @@ import {initializePrivacyExports,privacyExportsAccess} from './privacy-exports.m
 import {generationExportReferences,readGenerationExport} from './generation-privacy-export.mjs';
 // #19: opt-in persistent ownership store. ownerId MUST be resolved by trusted
 // server authentication, not supplied by a traveler. No legacy migration here.
+import {unifiedOwnedRead} from './unified-owned-read.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {makeTripRecord,projectTrip,appendTripNote} from './trip-model.mjs';
@@ -186,6 +187,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
   getModel:id=>{const r=getRecord(id);return r?readModel(r):null},
   // Transitional legacy view; the version-aware internal list below retains all records.
   list:()=>records.list().filter(record=>!isNonLegacyTrip(record)).map(record=>record.trip),
+  ...unifiedOwnedRead(db,ownerId),
   listStoredTripRecords:()=>records.list(),
   readStoredTripRecord:id=>records.read(id),
   create:t=>{

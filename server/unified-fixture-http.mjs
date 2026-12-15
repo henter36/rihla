@@ -1,6 +1,7 @@
 // #615 proposed transport proof. Only the explicit synthetic device host; no production registration.
 // Trusted synthetic session, context and fake transport are injected by the host.
 import {flexibleFixtureAttemptAccess,flexiblePilotReviewAttemptAccess,flexiblePilotProviderAttemptAccess} from './flexible-plan-attempt-fixture.mjs';
+import {unifiedTripSummary} from './unified-trip-summary.mjs';
 import {matchesUnifiedFixtureShape,readUnifiedSavedFixture} from './unified-saved-fixture-reader.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
@@ -44,11 +45,6 @@ function outcome(requestId,result){
  const value={requestId,status:result.status,tripId:result.tripId??null,outcome:result.outcome??null};
  if(value.outcome!==null&&value.outcome.requestId!==requestId){throw fail('FIXTURE_UNAVAILABLE')}
  return checked('UnifiedTripFixtureAttemptProposed',value);
-}
-function summary(trip){
- const item={id:trip.id,revision:trip.revision,kind:trip.kind,destination:trip.context.destination,timing:trip.timing};
- if(trip.kind==='flexible'&&trip.plan.suggestedDates){item.suggestedDates=trip.plan.suggestedDates}
- return item;
 }
 function memoryOnly(db){
  const list=db.prepare('PRAGMA database_list').all();
@@ -103,7 +99,7 @@ function attemptHttp({db,ownerId,scope,access}){
    return checked('UnifiedTripSavedProposed',access.saveFirst(input));
   }
   if(req.method==='GET'&&path==='/unified-trip-fixture/trips'){
-   return checked('UnifiedTripFixtureListProposed',{trips:list.all(ownerId).map(row=>summary(readUnifiedSavedFixture(row).trip))});
+   return checked('UnifiedTripFixtureListProposed',{trips:list.all(ownerId).map(row=>unifiedTripSummary(readUnifiedSavedFixture(row).trip))});
   }
   const match=tripPath.exec(path);
   if(req.method==='GET'&&match){
