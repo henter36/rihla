@@ -37,7 +37,12 @@ test('a changed draft is read again; nothing is overwritten silently', () => {
   assert.deepEqual(rv.saveError({status: 409}), {text: rv.SAVE.stale, reread: true});
   assert.equal(rv.saveError({body: {code: 'REFERENCE_APPROVAL_STALE'}}).reread, true);
   assert.equal(rv.saveError({status: 404}).text, rv.SAVE.expired);
-  assert.match(rv.saveError({status: 500}).text, /لم يُحفظ شيء/);
+  for (const error of [{status:500},new TypeError('network')]) {
+    const result = rv.saveError(error);
+    assert.match(result.text, /تعذر تأكيد الحفظ/);
+    assert.doesNotMatch(result.text, /لم يُحفظ شيء/);
+    assert.equal(result.reread,false);
+  }
 });
 
 test('a saved trip model with the plan opens as the model program; a legacy model does not', () => {
