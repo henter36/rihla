@@ -1,0 +1,216 @@
+// #643 isolated SQLite transaction proof; reuse the existing owner ledger.
+// No public HTTP registration, live provider, or real traveler database.
+import {generationJobAccess,generationInputFingerprint} from './generation-job-store.mjs';
+import {GENERATION_LIMITS} from './itinerary-planner.mjs';
+import {partialReferenceTaskDefinition} from './reference-partial-task-definition.mjs';
+import {projectPartialReferenceDraft,projectPartialReferenceTaskDraft,validatePartialReferenceDraft} from './reference-partial-draft.mjs';
+
+const fail=code=>Object.assign(new Error(code),{code});
+const invalid=()=>fail('REFERENCE_PARTIAL_RECORD_INVALID');
+const stale=()=>fail('REFERENCE_PARTIAL_SAVE_STALE');
+const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
+const revision=x=>Number.isSafeInteger(x)&&x>=1;
+const exact=(x,keys)=>x!=null&&typeof x==='object'&&!Array.isArray(x)&&
+ Object.keys(x).length===keys.length&&keys.every(key=>Object.hasOwn(x,key));
+const hash=x=>generationInputFingerprint(JSON.stringify(x));
+function assertMemory(db){
+ const rows=db.prepare('PRAGMA database_list').all();
+ if(rows.length!==1||rows[0].name!=='main'||rows[0].file!==''){throw fail('REFERENCE_PARTIAL_MEMORY_REQUIRED')}
+}
+function contextDigest(context){
+ if(!Array.isArray(context?.ownedAppointments)||!context.expectedDates){throw fail('REFERENCE_PARTIAL_CONTEXT_REQUIRED')}
+ const {startDate,endDate,days}=context.expectedDates;
+ if(typeof startDate!=='string'||typeof endDate!=='string'){throw fail('REFERENCE_PARTIAL_CONTEXT_REQUIRED')}
+ // Include only the existing trusted protection fields, not arbitrary
+ // account metadata or raw booking documents.
+ const appointments=context.ownedAppointments.map(a=>[a.id,a.date,a.zone,a.title,a.place,a.start,a.durationMinutes]);
+ const windows=Array.isArray(days)?days.map(d=>[d.date,d.zone,d.start,d.end]):null;
+ return hash(['partial-reference-context-v1',startDate,endDate,windows,appointments]);
+}
+function boundContextDigest(context,taskFingerprint){
+ const digest=contextDigest(context);
+ return taskFingerprint===null?digest:hash(['partial-reference-task-v2',digest,taskFingerprint]);
+}
+function claimInput(request,digest){
+ if(typeof request!=='string'||!request.trim()){throw invalid()}
+ return JSON.stringify(['partial-reference-fixture-v1',request,digest]);
+}
+function approvalRevision(approval){
+ if(!exact(approval,['saveMode','baseRevision','acceptTentativeActivities'])||
+  approval.saveMode!=='draft'||approval.acceptTentativeActivities!==true||
+  !revision(approval.baseRevision)||!revision(approval.baseRevision+1)){throw stale()}
+ return approval.baseRevision;
+}
+function checkedTrip(trip,context){
+ if(!exact(trip,['id','revision','referencePlan'])||!uuid(trip.id)||!revision(trip.revision)){throw invalid()}
+ return {...trip,referencePlan:validatePartialReferenceDraft(trip.referencePlan,context)};
+}
+function checkedRecord(record,context,requestId,kind,taskFingerprint){
+ const saved=kind==='private_reference_trip';
+ const versionKey=saved?'schemaVersion':'version';
+ if(!exact(record,[versionKey,'kind','requestId','contextFingerprint','trip'])||
+  record[versionKey]!== (saved?3:5)||record.kind!==kind||record.requestId!==requestId||
+  record.contextFingerprint!==boundContextDigest(context,taskFingerprint)){throw invalid()}
+ return {...record,trip:checkedTrip(record.trip,context)};
+}
+function localDate(zone,at){
+ const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(at).map(p=>[p.type,p.value]));
+ return parts.year+'-'+parts.month+'-'+parts.day;
+}
+function summary(trip,at){
+ const {days}=trip.referencePlan,first=days[0],last=days.at(-1);
+ const cities=[...new Set(days.map(d=>d.city))];
+ const unverifiedLegCount=days.reduce((n,d)=>n+d.legs.filter(l=>l.status==='unverified').length,0);
+ let phase='during';
+ if(localDate(first.zone,at)<first.date){phase='before'}
+ else if(localDate(last.zone,at)>last.date){phase='after'}
+ const unknown=()=>({done:null,total:null});
+ return {id:trip.id,revision:trip.revision,kind:'private_reference_trip',referencePlanVersion:3,
+  readiness:'draft',unverifiedLegCount,destination:cities.join(' — '),destinationCity:cities.length===1?cities[0]:null,
+  destinationCountry:null,phase,startDate:first.date,endDate:last.date,
+  zone:days.every(d=>d.zone===first.zone)?first.zone:null,travelers:null,travelerParty:null,
+  stages:{plan:{done:0,total:days.length},book:unknown(),link:unknown(),manage:unknown()},actionCount:0,image:null};
+}
+function receipt(trip){return {status:'itinerary_saved',trip:{id:trip.id,revision:trip.revision},bookingExecuted:false,readiness:'draft'}}
+function transaction(db,operation){
+ db.exec('BEGIN IMMEDIATE');
+ try{const result=operation();db.exec('COMMIT');return result}
+ catch(error){db.exec('ROLLBACK');throw error}
+}
+
+export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readContext,taskVersion=1}={}){
+ assertMemory(db);
+ if(typeof ownerId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(ownerId)||typeof readContext!=='function'){
+  throw fail('REFERENCE_PARTIAL_CONTEXT_REQUIRED');
+ }
+ if(![1,2].includes(taskVersion)){throw invalid()}
+ // The host fixes the task version, never the incoming HTTP request.
+ const taskFingerprint=taskVersion===2?partialReferenceTaskDefinition().fingerprint:null;
+ const project=taskVersion===2?projectPartialReferenceTaskDraft:projectPartialReferenceDraft;
+ const jobs=generationJobAccess(db,ownerId,{clock,referenceFixtures:true});
+ const attempt=db.prepare("SELECT * FROM owned_attempts WHERE owner_id=? AND id=? AND input_fingerprint IS NOT NULL");
+ const draft=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
+ const saved=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?');
+ const savedIds=db.prepare('SELECT id FROM owned_trips WHERE owner_id=? ORDER BY rowid DESC');
+ const pendingIds=db.prepare("SELECT id FROM owned_attempts WHERE owner_id=? AND status='draft_ready' AND input_fingerprint IS NOT NULL AND result_expires_at>? ORDER BY id");
+ const finish=db.prepare("UPDATE owned_attempts SET status='draft_ready',result_trip_id=?,result_revision=1,result_expires_at=?,resume_input=NULL,resume_expires_at=NULL,discovery_checkpoint=NULL,discovery_expires_at=NULL,review_checkpoints=NULL,inspection_checkpoints=NULL WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint=? AND execution_token IS NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
+ const put=db.prepare('INSERT INTO owned_generation_drafts(owner_id,id,expires_at,body) VALUES(?,?,?,?)');
+ const mark=db.prepare("UPDATE owned_attempts SET status='saved',result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready' AND result_trip_id=? AND result_revision=? AND result_expires_at=?");
+ const insert=db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)');
+ const remove=db.prepare('DELETE FROM owned_generation_drafts WHERE owner_id=? AND id=?');
+ function now(){const value=clock();if(!Number.isSafeInteger(value)||value<0){throw stale()}return value}
+ function context(id){const value=readContext(id);contextDigest(value);return value}
+ function requireRequest(id){assertMemory(db);if(!uuid(id)){throw invalid()}}
+ function claim(id,request){
+  requireRequest(id);
+  return jobs.claimGenerationJob(id,claimInput(request,boundContextDigest(context(id),taskFingerprint)));
+ }
+ function complete(id,{tripId,request,response}){
+  requireRequest(id);if(!uuid(tripId)||id===tripId){throw invalid()}
+  return transaction(db,()=>{
+   const current=context(id),digest=boundContextDigest(current,taskFingerprint),row=attempt.get(ownerId,id);
+   const fingerprint=generationInputFingerprint(claimInput(request,digest));
+   if(row?.status!=='started'||row.input_fingerprint!==fingerprint){throw stale()}
+   const expiresAt=row.created_at+GENERATION_LIMITS.ttlMinutes*60000;
+   if(expiresAt<=now()){throw stale()}
+   const referencePlan=project({response,ownedAppointments:current.ownedAppointments,expectedDates:current.expectedDates});
+   const trip={id:tripId,revision:1,referencePlan};
+   const body=JSON.stringify({version:5,kind:'reference_partial_draft_fixture',requestId:id,contextFingerprint:digest,trip});
+   if(finish.run(tripId,expiresAt,ownerId,id,fingerprint).changes!==1){throw stale()}
+   put.run(ownerId,id,expiresAt,body);
+   return {trip:structuredClone(trip),expiresAt};
+  });
+ }
+ function readPending(id,row,current){
+  const body=draft.get(ownerId,id);
+  if(!body||row.result_expires_at!==body.expires_at||body.expires_at<=now()){return null}
+  const record=checkedRecord(JSON.parse(body.body),current,id,'reference_partial_draft_fixture',taskFingerprint);
+  if(record.trip.id!==row.result_trip_id||record.trip.revision!==row.result_revision){throw invalid()}
+  return record;
+ }
+ function readSaved(id,row,current){
+  const stored=saved.get(ownerId,row.result_trip_id);
+  if(!stored){return null}
+  const record=checkedRecord(JSON.parse(stored.body),current,id,'private_reference_trip',taskFingerprint);
+  if(record.trip.id!==stored.id||record.trip.revision!==stored.revision){throw invalid()}
+  return record;
+ }
+ function recover(id){
+  requireRequest(id);
+  return transaction(db,()=>{
+   const row=attempt.get(ownerId,id);
+   if(!row){return null}
+   const current=context(id);
+   if(row.status==='saved'){const record=readSaved(id,row,current);return record?{status:'saved',trip:record.trip}:null}
+   if(row.status!=='draft_ready'){return {status:'unknown_outcome'}}
+   const record=readPending(id,row,current);
+   if(!record){
+    if(row.result_expires_at<=now()){remove.run(ownerId,id)}
+    return null;
+   }
+   return {status:'draft_ready',trip:record.trip,expiresAt:row.result_expires_at};
+  });
+ }
+ function commitSave(id,base,row,current){
+  const record=readPending(id,row,current);
+  if(!record||record.trip.revision!==base){throw stale()}
+  const trip={...record.trip,revision:base+1};
+  const stored={schemaVersion:3,kind:'private_reference_trip',requestId:id,contextFingerprint:record.contextFingerprint,trip};
+  insert.run(trip.id,ownerId,trip.revision,JSON.stringify(stored));
+  if(mark.run(ownerId,id,trip.id,base,row.result_expires_at).changes!==1||remove.run(ownerId,id).changes!==1){throw stale()}
+  return receipt(trip);
+ }
+ function saveDraft(id,approval){
+  requireRequest(id);const base=approvalRevision(approval);
+  return transaction(db,()=>{
+   const row=attempt.get(ownerId,id);
+   if(!row){throw stale()}
+   const current=context(id);
+   if(row.status==='saved'){
+    const record=readSaved(id,row,current);
+    if(!record||record.trip.revision!==base+1){throw stale()}
+    return receipt(record.trip);
+   }
+   if(row.status!=='draft_ready'){throw stale()}
+   return commitSave(id,base,row,current);
+  });
+ }
+ // Only the dedicated partial fixture calls these readers. A legacy or
+ // inconsistent row fails closed rather than being dropped from the list.
+ function checkedModel(tripId){
+  const stored=saved.get(ownerId,tripId);
+  if(!stored){return null}
+  const raw=JSON.parse(stored.body),id=raw.requestId;
+  if(!uuid(id)){throw invalid()}
+  const row=attempt.get(ownerId,id);
+  if(row?.status!=='saved'||row.result_trip_id!==tripId){throw invalid()}
+  const record=checkedRecord(raw,context(id),id,'private_reference_trip',taskFingerprint);
+  if(record.trip.id!==stored.id||record.trip.revision!==stored.revision){throw invalid()}
+  return {kind:'private_reference_trip',...record.trip};
+ }
+ function readModel(tripId){
+  requireRequest(tripId);
+  return transaction(db,()=>checkedModel(tripId));
+ }
+ function models(){return savedIds.all(ownerId).map(row=>checkedModel(row.id))}
+ function list(){
+  assertMemory(db);
+  return transaction(db,()=>{const at=now();return models().map(trip=>summary(trip,at))});
+ }
+ // An internal projection of the synthetic owner snapshot, not the public
+ // account export contract. Recheck each context; never export fingerprints.
+ function exportSnapshot(){
+  assertMemory(db);
+  return transaction(db,()=>{
+   const at=now(),trips=models(),generationDrafts=[];
+   for(const {id} of pendingIds.all(ownerId,at)){
+    const row=attempt.get(ownerId,id),record=readPending(id,row,context(id));
+    if(!record){throw invalid()}
+    const {referencePlan,...trip}=record.trip;
+    generationDrafts.push({requestId:id,expiresAt:new Date(row.result_expires_at).toISOString(),trip,referencePlan});
+   }
+   return {trips,generationDrafts};
+  });
+ }
+ return Object.freeze({claim,complete,recover,saveDraft,readModel,list,exportSnapshot});
+}

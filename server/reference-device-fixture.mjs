@@ -10,6 +10,7 @@ import {referenceFixtureJourneyAccess} from './reference-fixture-journey.mjs';
 import {referenceFixtureSummaries} from './reference-journey-envelopes.mjs';
 import {createReferenceFixtureHttp} from './reference-fixture-http.mjs';
 import {referenceReplayJourney} from './reference-device-replay.mjs';
+import {createPartialReferenceDeviceSession} from './reference-partial-device-fixture.mjs';
 
 const ownerId='reference-device-fixture';
 const fail=code=>Object.assign(new Error(code),{code});
@@ -76,9 +77,13 @@ function fixtureDatabase(){
   return db;
  }catch(e){db.close();throw e}
 }
-export function createReferenceDeviceSession({scope,clock=Date.now,replay}){
+export function createReferenceDeviceSession({scope,clock=Date.now,replay,partial=false}){
  const db=fixtureDatabase(),contexts=new Map();
  try{
+  if(partial===true){
+   if(replay!==undefined){throw invalid()}
+   return createPartialReferenceDeviceSession({db,scope,clock});
+  }
   if(replay!==undefined){
    const journey=referenceReplayJourney(db,{ownerId,clock,reportText:replay.reportText,evidenceText:replay.evidenceText});
    const handler=createReferenceFixtureHttp({scope,journey,clock,readOwnedAppointments:()=>[],

@@ -140,3 +140,51 @@ test('reference_model device fixture accepts the current phone form, retains thr
   assert.equal((await post('/trips/'+trip.id+'/bookings',{})).status,404);
  }finally{await new Promise(resolve=>{f.server.close(resolve);f.server.closeAllConnections()})}
 });
+
+test('partial reference device host accepts only approved synthetic form and saves without redispatch',async()=>{
+ const f=createFixtureServer({generationStrategy:'reference_model',referencePartial:true});
+ f.server.listen(0,'127.0.0.1');await once(f.server,'listening');
+ try{
+  const base='http://127.0.0.1:'+f.server.address().port;
+  const headers={Authorization:'Bearer '+f.token,'Content-Type':'application/json','X-Rihla-Reference-Plan-Version':'3'};
+  const get=path=>fetch(base+path,{headers});
+  const post=(path,body)=>fetch(base+path,{headers,method:'POST',body:JSON.stringify(body)});
+  const health=await (await get('/health')).json();
+  assert.equal(health.referencePlanVersion,3);
+  assert.equal(health.providerResponses,'synthetic');
+  assert.equal(health.openaiConfigured,false);
+  assert.equal((await fetch(base+'/me/trips')).status,401);
+  assert.equal((await fetch(base+'/me/trips',{headers:{Authorization:'Bearer '+f.token}})).status,409);
+  const {requestId}=await (await get('/itineraries/request-id')).json();
+  const input={requestId,destination:'مدريد',startDate:'2026-12-22',endDate:'2026-12-23',
+   planning:{basePlace:'مبيت اصطناعي',zone:'Europe/Madrid',mode:'walk',start:540,end:1140},
+   activityPreferences:{interests:['culture'],maxDailyActivities:4},
+   fixedAppointments:[{date:'2026-12-22',title:'جولة القصر الملكي',place:'جولة القصر الملكي',start:870,duration:90}],consent:true};
+  const jobs='/itineraries/jobs',draft='/itineraries/'+requestId;
+  assert.equal((await post(jobs,{...input,destination:'different'})).status,400);
+  assert.equal(f.generationCalls(),0);
+  assert.equal((await post(jobs,input)).status,200);
+  const view=await (await get(draft)).json();
+  assert.equal(view.referencePlan.days[0].visits.find(v=>v.kind==='protected').start,870);
+  assert.equal(view.referencePlan.days[1].visits[0].start,600);
+  assert.equal(view.canApprove,false);assert.equal(view.canSaveDraft,true);
+  assert.equal(view.referencePlan.days[0].legs.find(l=>l.status==='unverified').reason,'missing_timing');
+  const body={saveMode:'draft',baseRevision:1,acceptTentativeActivities:true};
+  const res=await post(draft+'/approve',body);assert.equal(res.status,201);
+  const receipt=await res.json();
+  assert.deepEqual(await (await post(draft+'/approve',body)).json(),receipt);
+  const trips=(await (await get('/me/trips')).json()).trips;
+  assert.equal(trips.length,1);assert.equal(trips[0].readiness,'draft');
+  assert.deepEqual((await (await get('/trips/'+receipt.trip.id+'/model')).json()).referencePlan,view.referencePlan);
+  assert.equal((await (await post(jobs,input)).json()).status,'saved');
+  assert.equal(f.generationCalls(),1);
+ }finally{await new Promise(resolve=>{f.server.close(resolve);f.server.closeAllConnections()})}
+});
+test('partial reference CLI is opt-in and incompatible fixture modes are rejected',()=>{
+ const script=new URL('../scripts/device-fixture.mjs',import.meta.url);
+ const result=spawnSync(process.execPath,[fileURLToPath(script),'--reference-partial','--addresses'],{encoding:'utf8'});
+ assert.equal(result.status,0,result.stderr);
+ assert.throws(()=>createFixtureServer({referencePartial:true}),{code:'FIXTURE_GENERATION_STRATEGY_INVALID'});
+ assert.throws(()=>createFixtureServer({generationStrategy:'reference_model',referencePartial:true,referenceReplay:{}}),{code:'FIXTURE_GENERATION_STRATEGY_INVALID'});
+ assert.throws(()=>createFixtureServer({generationStrategy:'reference_model',referencePartial:true,bookingChanges:true}),{code:'FIXTURE_BOOKING_MODE_INVALID'});
+});
