@@ -8,7 +8,7 @@ import {initializeGenerationJobMetadata} from '../server/generation-job-store.mj
 
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const now=Date.parse('2026-12-13T05:00:00Z');
-function fixture(t){
+function fixture(t,fixedAppointmentRefs=[]){
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
  db.exec(`PRAGMA foreign_keys=ON;
  CREATE TABLE owned_trips(id TEXT PRIMARY KEY NOT NULL,owner_id TEXT NOT NULL,revision INTEGER NOT NULL,
@@ -20,7 +20,7 @@ function fixture(t){
  const request={requestId:id(1),draftId:null,tripId:null,baseRevision:null,intent:'plan',
   context:{destination:{value:'Fixture',source:'typed'},origin:unknown,returnCity:unknown,party:unknown,
    timingSource:'unknown',preferences:{pace:null,noCar:null,budget:null},selectedPlaceRefs:['p1'],
-   protectedBookingRefs:['b1'],fixedAppointmentRefs:[],messages:[]},
+   protectedBookingRefs:['b1'],fixedAppointmentRefs,messages:[]},
   timing:{startDate:null,endDate:null,window:null,durationDays:null,season:null}};
  const outcome={kind:'flexible',requestId:id(1),draftId:id(2),tripId:null,revision:3,readiness:'conditional',
   sources:[],uncertainties:[],bookingExecuted:false,plan:{suggestedDurationDays:null,stops:[],experiences:[],
@@ -80,14 +80,16 @@ test('non-isolated databases are rejected even if attached only in memory',t=>{
  assert.throws(()=>access('A'),{code:'UNIFIED_FIXTURE_MEMORY_REQUIRED'});
 });
 
-function conversionFixture(t,includeBooking=true){
- const f=fixture(t),a=f.access('A'),current=a.saveFirst(f.save);
+function conversionFixture(t,includeBooking=true,options={}){
+ const f=fixture(t,options.fixed),a=flexibleFixtureAccess(f.db,{ownerId:'A',clock:()=>now,readProtectedVisit:options.read});
+ const current=a.saveFirst(f.save);
  const s=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-trip-lifecycle.json',import.meta.url),'utf8'));
  const conversion={requestId:id(4),draftId:current.draftId,tripId:current.id,
   baseRevision:current.revision,startDate:s.conversion.startDate,endDate:s.conversion.endDate};
  const preview={...s.preview,requestId:conversion.requestId,previewId:id(5),draftId:current.draftId,
   tripId:current.id,baseRevision:current.revision,protectedBookingRefs:current.context.protectedBookingRefs};
  if(includeBooking){Object.assign(preview.journey.travelSegments[0],{origin:'traveler',bookingStatus:'traveler_reported',protectedBookingId:'b1'})}
+ options.prepare?.(preview.journey);
  const approve={requestId:id(6),tripId:current.id,previewId:preview.previewId,
   baseRevision:current.revision,decision:'approve'};
  const reject={...approve,requestId:id(7),decision:'reject'};
@@ -163,4 +165,53 @@ test('a missing creation receipt prevents conversion without consuming the previ
  const before=state();
  assert.throws(()=>a.decideConversion(conversion.requestId,approve),{code:'UNIFIED_FIXTURE_CONVERSION_STALE'});
  assert.deepEqual(state(),before);
+});
+
+function protectedConversion(t,change,asTicket=false){
+ const ref=asTicket?'b1':'fixed1';
+ const fact={id:ref,date:'2026-12-22',zone:'Europe/Madrid',start:840,durationMinutes:120,
+  title:'زيارة مدريد الأولى — اصطناعية',place:'زيارة مدريد الأولى — اصطناعية'};
+ const read=(owner,tripId,category,key)=>{
+  assert.deepEqual([owner,tripId,category,key],['A',id(3),asTicket?'booking':'appointment',ref]);
+  return fact;
+ };
+ return conversionFixture(t,!asTicket,{fixed:asTicket?[]:[ref],read,prepare:journey=>{
+  const [first,next]=journey.referencePlan.days;
+  const visit=first.visits[0];
+  Object.assign(visit,{kind:'protected',protectedActivityId:ref});
+  change?.({visit,first,next,segment:journey.travelSegments[0],fact});
+ }});
+}
+
+for(const [label,change] of [
+ ['swapped service and appointment',({visit,segment})=>{segment.protectedBookingId='fixed1';visit.protectedActivityId='b1'}],
+ ['moved time',({visit})=>{visit.start+=15}],
+ ['different place',({visit})=>{visit.place.name='Elsewhere'}],
+ ['changed zone',({first})=>{first.zone='Europe/London'}],
+ ['repeated appointment',({next})=>Object.assign(next.visits[0],{kind:'protected',protectedActivityId:'fixed1'})],
+ ['withdrawn reference',({fact})=>{fact.id='withdrawn'}],
+]){
+ test('conversion retains preview and original on '+label,t=>{
+  const {a,conversion,approve,state}=protectedConversion(t,change);
+  const before=state();
+  assert.throws(()=>a.decideConversion(conversion.requestId,approve),{code:'UNIFIED_CONVERSION_REVIEW_REQUIRED'});
+  assert.deepEqual(state(),before);
+ });
+}
+for(const ticket of [false,true]){
+ test('conversion matches an owned '+(ticket?'ticket':'appointment')+' without reclassification',t=>{
+  const {a,conversion,approve}=protectedConversion(t,null,ticket);
+  assert.equal(a.decideConversion(conversion.requestId,approve).status,'approved');
+ });
+}
+
+test('conversion consults current owner facts inside approval and still permits rejection',t=>{
+ let original;
+ const {a,access,conversion,approve,reject,state}=protectedConversion(t,({fact})=>{original=fact});
+ const before=state();
+ assert.throws(()=>access('A').decideConversion(conversion.requestId,approve),{code:'UNIFIED_CONVERSION_REVIEW_REQUIRED'});
+ original.durationMinutes=90;
+ assert.throws(()=>a.decideConversion(conversion.requestId,approve),{code:'UNIFIED_CONVERSION_REVIEW_REQUIRED'});
+ assert.deepEqual(state(),before);
+ assert.deepEqual(a.decideConversion(conversion.requestId,reject),{status:'rejected',trip:before.trip});
 });

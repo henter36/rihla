@@ -1,6 +1,7 @@
 // #598 offline transaction proof. Accepts ONLY an isolated in-memory SQLite
 // fixture with pre-seeded, shape-validated trusted snapshots. Not a public
 // store or an authorization/retention implementation. Never register in HTTP.
+import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
 import {createHash} from 'node:crypto';
 import {prepareFlexibleConversionDecision} from './unified-flexible-conversion-candidate.mjs';
 import {readUnifiedSavedFixture,readUnifiedSavedTripValue} from './unified-saved-fixture-reader.mjs';
@@ -37,7 +38,7 @@ function decisionFingerprint(conversionId,decision){
 function matches(record,save){
  return record!=null&&record.trip.requestId===save.requestId&&record.trip.draftId===save.draftId&&record.resultRevision===save.resultRevision;
 }
-// Structural coverage only. An unselected lodging alternative or a proposed
+// Structural coverage for services. An unselected lodging alternative or a proposed
 // service is not a protected booking. No claim of live verification here.
 const reviewRequired=()=>fail('UNIFIED_CONVERSION_REVIEW_REQUIRED');
 function protectedServices(journey){
@@ -48,21 +49,33 @@ function protectedServices(journey){
  }
  return services.filter(service=>service.protectedBookingId!==null);
 }
-function checkProtectedSchedule(trip){
- const {context,journey}=trip;
- const expected=new Set([...context.protectedBookingRefs,...context.fixedAppointmentRefs]);
- const covered=new Set();
+function uncoveredBookings(journey,bookings){
+ const remaining=new Set(bookings);
  for(const service of protectedServices(journey)){
-  if(service.bookingStatus==='proposal_only'||service.origin==='model_suggestion'){throw reviewRequired()}
-  covered.add(service.protectedBookingId);
+  if(!bookings.has(service.protectedBookingId)||service.bookingStatus==='proposal_only'||
+   service.origin==='model_suggestion'){throw reviewRequired()}
+  // The same lodging reservation may cover several nights.
+  remaining.delete(service.protectedBookingId);
  }
- const visits=journey.referencePlan.days.flatMap(day=>day.visits);
- for(const visit of visits){
-  if(visit.kind==='protected'){covered.add(visit.protectedActivityId)}
- }
- if(covered.size!==expected.size||[...expected].some(id=>!covered.has(id))){throw reviewRequired()}
+ return remaining;
 }
-export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSaveContext}={}){
+function checkProtectedSchedule(trip,ownerId,readProtectedVisit){
+ const {context,journey}=trip;
+ const bookings=new Set(context.protectedBookingRefs);
+ const fixed=new Set(context.fixedAppointmentRefs);
+ if([...fixed].some(id=>bookings.has(id))){throw reviewRequired()}
+ const appointments=[];
+ function resolve(category,id){
+  const fact=readProtectedVisit?.(ownerId,trip.id,category,id);
+  if(fact?.id!==id){throw reviewRequired()}
+  appointments.push(fact);
+ }
+ for(const id of fixed){resolve('appointment',id)}
+ // A ticket can be a booked visit. Only the trusted reader can identify it.
+ for(const id of uncoveredBookings(journey,bookings)){resolve('booking',id)}
+ if(inspectReferenceProtected(journey.referencePlan,appointments).length){throw reviewRequired()}
+}
+export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSaveContext,readProtectedVisit}={}){
  assertMemory(db);
  if(!validOwner(ownerId)){throw fail('UNIFIED_FIXTURE_OWNER_REQUIRED')}
  if(assertFirstSaveContext!==undefined&&typeof assertFirstSaveContext!=='function'){
@@ -135,7 +148,7 @@ export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSave
   if(creation?.status!=='saved'||creation.result_trip_id!==trip.id){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
   const body=JSON.stringify({...current,version:2,creationRequestId,trip});
   decodeSaved({id:trip.id,revision:trip.revision,body});
-  checkProtectedSchedule(trip);
+  checkProtectedSchedule(trip,ownerId,readProtectedVisit);
   if(update.run(trip.revision,body,ownerId,trip.id,decision.baseRevision).changes!==1){
    throw fail('UNIFIED_FIXTURE_CONVERSION_STALE');
   }
