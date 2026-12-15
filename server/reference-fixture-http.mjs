@@ -74,7 +74,7 @@ const routes=[
  ['GET',draftPath,(_req,id,ctx)=>readDraft(id,ctx)],
  ['POST',approvePath,(req,id,ctx)=>approveDraft(req,id,ctx)],
  ['GET',/^\/me\/trips$/,(_req,_id,{summaries})=>reply({trips:summaries()})],
- ['GET',modelPath,(_req,id,{journey,partialDrafts})=>{const trip=journey.get(id);if(!trip)return missing();return reply(partialDrafts?trip:referenceModelEnvelope(trip))}]
+ ['GET',modelPath,(_req,id,{journey,partialDrafts})=>{const trip=journey.get(id);if(!trip){return missing()}return reply(partialDrafts?trip:referenceModelEnvelope(trip))}]
 ];
 function errorReply(e){
  if(conflict.has(e?.code))return reply({error:e.code},409);
