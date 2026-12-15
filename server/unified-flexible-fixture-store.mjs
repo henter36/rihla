@@ -129,14 +129,14 @@ export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSave
    snapshot.conversion?.requestId!==conversionId){throw fail('UNIFIED_FIXTURE_RECORD_INVALID')}
   return {snapshot,expires:body.expires_at};
  }
- function applyConversion(current,trip){
+ function applyConversion(current,trip,decision){
   const creationRequestId=current.trip.requestId;
   const creation=attempt.get(ownerId,creationRequestId);
   if(creation?.status!=='saved'||creation.result_trip_id!==trip.id){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
   const body=JSON.stringify({...current,version:2,creationRequestId,trip});
   decodeSaved({id:trip.id,revision:trip.revision,body});
   checkProtectedSchedule(trip);
-  if(update.run(trip.revision,body,ownerId,trip.id,current.trip.revision).changes!==1){
+  if(update.run(trip.revision,body,ownerId,trip.id,decision.baseRevision).changes!==1){
    throw fail('UNIFIED_FIXTURE_CONVERSION_STALE');
   }
  }
@@ -146,7 +146,7 @@ export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSave
   if(!current){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
   const result=prepareFlexibleConversionDecision({...snapshot,current:current.trip,decision});
   const approved=result.status==='approved_candidate',trip=result.trip;
-  if(approved){applyConversion(current,trip)}
+  if(approved){applyConversion(current,trip,decision)}
   const status=approved?'saved':'blocked';
   if(settle.run(status,ownerId,conversionId,trip.id,decision.baseRevision,expires).changes!==1||
    remove.run(ownerId,conversionId).changes!==1){throw fail('UNIFIED_FIXTURE_CONVERSION_STALE')}
