@@ -505,6 +505,11 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   fixture.read(id).then(t=>setFlexTrip({id,view:fx.savedView(t)}),e=>setFlexTrip({id,error:fx.errorView(e,'read').text}));
  };
  const flexibleSaved=()=>{pending.remember(null);setNewTrip(false);setNote('حُفظت الخطة المرنة في «رحلاتي». لا تواريخ ولا حجز بعد.');load()};
+ // The home shortcut explicitly targets the list, even after a nested trips screen.
+ const openTripList=()=>{
+  setNote('');setProgram(null);setFlexTrip(null);setNewTrip(false);
+  setSheet(null);setPlacing(null);setEditFlow(null);setDest('trips');
+ };
  const homeAction=v=>{setNote('');if(v.action==='now'){setDest('now');return}if(v.action==='flexible'){openFlexible(v.tripId);return}setDest('trips');void openProgram(v.tripId)};
 
  const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!(sheet||placing||editFlow)),today);
@@ -539,7 +544,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {dest==='trips'&&!program&&flexTrip&&<FlexibleTrip trip={flexTrip} onBack={()=>setFlexTrip(null)}/>}
    {dest==='trips'&&!program&&!flexTrip&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} onAction={data.focus?runAction:null} onForward={()=>setDest('account')} account={tr.accountFromPrefs(data.preferences)}
      flexible={data.flexible??[]} onFlexibleSaved={flexibleSaved} onOpenFlexible={offline?null:openFlexible} fixture={offline?null:fixture}/>}
-   {dest==='home'&&<HomeScreen view={hm.homeView({focus:data.focus,today,flexible:data.flexible??[]})} onAction={homeAction} onStart={startTrip} onTrips={()=>setDest('trips')} arrival={offline?null:mail.arrivals?.[0]}
+   {dest==='home'&&<HomeScreen view={hm.homeView({focus:data.focus,today,flexible:data.flexible??[]})} onAction={homeAction} onStart={startTrip} onTrips={openTripList} arrival={offline?null:mail.arrivals?.[0]}
      onStartFrom={offline?null:id=>{const initial=mail.formFor(id);if(initial){setDest('trips');setNewTrip({initial})}}} onForward={()=>setDest('account')}/>}
    {(dest==='assistant'||dest==='explore')&&<SoonTab key={dest} id={dest} onStart={startTrip}/>}
    {dest==='more'&&<MoreScreen onAccount={()=>setDest('account')} onStart={startTrip} onClose={()=>setDest('home')}/>}

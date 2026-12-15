@@ -74,7 +74,8 @@ def home_checks(page,width):
     page.get_by_text('الخطة المجانية',exact=True).first.wait_for()
     page.get_by_role('tab',name='البداية').click()
     page.get_by_role('button',name='كل رحلاتي').click()
-    page.get_by_text('ابدأ رحلة جديدة',exact=True).first.wait_for()
+    page.get_by_text('ابدأ رحلتك الأولى',exact=True).first.wait_for()
+    assert page.get_by_role('button',name='أعدّ رحلتي').count()==0
     page.get_by_role('tab',name='البداية').click()
     print(width,'home entry paths OK')
 
@@ -113,6 +114,7 @@ def exercise(browser,width,drop=False):
             page.on('request',lambda req: posts.append(urlsplit(req.url).path) if req.method=='POST' else None)
             if not drop:
                 home_checks(page,width)
+                assert not posts, 'entry must not start generation'
             fill(page)
             def check(stage,*labels):
                 for label in labels:
