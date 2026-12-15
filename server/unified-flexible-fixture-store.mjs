@@ -38,41 +38,50 @@ function decisionFingerprint(conversionId,decision){
 function matches(record,save){
  return record!=null&&record.trip.requestId===save.requestId&&record.trip.draftId===save.draftId&&record.resultRevision===save.resultRevision;
 }
-// Structural coverage for services. An unselected lodging alternative or a proposed
-// service is not a protected booking. No claim of live verification here.
+// Structural coverage for services, not verification of provider state.
+// The trusted reader, never the proposed service, supplies the booking type.
 const reviewRequired=()=>fail('UNIFIED_CONVERSION_REVIEW_REQUIRED');
 function protectedServices(journey){
- const services=[...journey.travelSegments];
+ const services=journey.travelSegments.map(service=>({service,kind:'travel'}));
  for(const group of journey.lodging){
   const chosen=group.options.find(option=>option.id===group.chosenOptionId);
-  if(chosen){services.push(chosen)}
+  if(chosen){services.push({service:chosen,kind:'lodging'})}
  }
- return services.filter(service=>service.protectedBookingId!==null);
+ return services.filter(({service})=>service.protectedBookingId!==null);
 }
-function uncoveredBookings(journey,bookings){
- const remaining=new Set(bookings);
- for(const service of protectedServices(journey)){
-  if(!bookings.has(service.protectedBookingId)||service.bookingStatus==='proposal_only'||
+function coveredServices(journey,bookings){
+ const covered=new Set();
+ for(const {service,kind} of protectedServices(journey)){
+  const id=service.protectedBookingId;
+  if(bookings.get(id)?.kind!==kind||service.bookingStatus==='proposal_only'||
    service.origin==='model_suggestion'){throw reviewRequired()}
-  // The same lodging reservation may cover several nights.
-  remaining.delete(service.protectedBookingId);
+  // A lodging reservation may cover several nights; classification is not
+  // proof of its actual dates, provider status or price.
+  covered.add(id);
  }
- return remaining;
+ return covered;
 }
 function checkProtectedSchedule(trip,ownerId,readProtectedVisit){
  const {context,journey}=trip;
- const bookings=new Set(context.protectedBookingRefs);
+ const bookings=new Map();
  const fixed=new Set(context.fixedAppointmentRefs);
- if([...fixed].some(id=>bookings.has(id))){throw reviewRequired()}
- const appointments=[];
  function resolve(category,id){
   const fact=readProtectedVisit?.(ownerId,trip.id,category,id);
   if(fact?.id!==id){throw reviewRequired()}
-  appointments.push(fact);
+  return fact;
  }
- for(const id of fixed){resolve('appointment',id)}
- // A ticket can be a booked visit. Only the trusted reader can identify it.
- for(const id of uncoveredBookings(journey,bookings)){resolve('booking',id)}
+ for(const id of context.protectedBookingRefs){
+  if(fixed.has(id)){throw reviewRequired()}
+  const fact=resolve('booking',id);
+  if(!['visit','travel','lodging'].includes(fact.kind)){throw reviewRequired()}
+  bookings.set(id,fact);
+ }
+ const covered=coveredServices(journey,bookings);
+ const appointments=[...fixed].map(id=>resolve('appointment',id));
+ for(const [id,fact] of bookings){
+  if(fact.kind==='visit'){appointments.push(fact)}
+  else if(!covered.has(id)){throw reviewRequired()}
+ }
  if(inspectReferenceProtected(journey.referencePlan,appointments).length){throw reviewRequired()}
 }
 export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSaveContext,readProtectedVisit}={}){
