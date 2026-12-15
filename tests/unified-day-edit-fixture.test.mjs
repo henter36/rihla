@@ -43,13 +43,17 @@ function setup(t,withTicket=false){
  const store=flexibleFixtureAccess(db,{ownerId:'A',clock});
  const before=store.saveFirst(save);
  const read=()=>readUnifiedSavedFixture(db.prepare("SELECT * FROM owned_trips WHERE owner_id='A' AND id=?").get(tripId)).trip;
- const open=(ownerId='A')=>dayEditFixture(db,{ownerId,clock,authorize:()=>allowed,protectedContext:()=>facts});
+ const wish={id:'wish1',city:'Madrid',date:'2026-12-23',zone:'Europe/Madrid',earliest:600,latest:960,
+  visit:{...structuredClone(days(before)[1].visits[0]),id:'wish-visit',durationMinutes:30,title:'رغبة مدريد'}};
+ wish.visit.place.name=wish.visit.title;
+ const resolveWish=(owner,id)=>owner==='A'&&id===wish.id?wish:null;
+ const open=(ownerId='A')=>dayEditFixture(db,{ownerId,clock,resolveWish,authorize:()=>allowed,protectedContext:()=>facts});
  const input={requestId:randomUUID(),tripId,baseRevision:before.revision,dayId:'d2',
   change:{kind:'delay',visitId:'d2-v1',minutes:30}};
  const model=structuredClone(days(before)[1]);
  model.visits[0].start=630;
  model.visits[0].durationMinutes-=30;
- return {reschedule:()=>{facts="ticket:15:00"},input,model,read,db,open,before,store,save,expire:()=>{now+=60000},deny:()=>{allowed=false}};
+ return {wish,reschedule:()=>{facts="ticket:15:00"},input,model,read,db,open,before,store,save,expire:()=>{now+=60000},deny:()=>{allowed=false}};
 }
 function acceptOf({requestId,tripId,dayId,baseRevision,previewId}){
  return {requestId,tripId,dayId,baseRevision,previewId,decisionId:randomUUID(),decision:"approve"};
@@ -178,6 +182,8 @@ test('model can return a free day at the same lodging but cannot erase a require
  const expected=structuredClone(before);
  expected.revision=2;
  days(expected)[1]=proposed;
+ expected.plan.estimatedCost=null;
+ expected.plan.unknownCosts.push('تحتاج تكلفة المجموعة إلى تحديث بعد تعديل البرنامج.');
  assert.deepEqual(read(),expected);
  assert.deepEqual(open().decide(decision),receipt);
  assertSchema('UnifiedTripSavedProposed',read());
@@ -213,4 +219,121 @@ test('dated records retain their chosen timing and keep the original receipt aft
  expected.revision=4;
  expected.journey.referencePlan.days[1]=proposed;
  assert.deepEqual(read(),expected);
+});
+
+function wishScenario(t,replace=false){
+ const f=setup(t,true);
+ const proposed=structuredClone(days(f.before)[1]);
+ const visit={...f.wish.visit,start:replace?600:795};
+ const leg=proposed.legs[1];
+ leg.fromId=visit.id;
+ leg.departAt='2026-12-23T13:45:00+01:00';
+ leg.durationMinutes=15;
+ if(replace){
+  proposed.visits[0]=visit;
+  proposed.legs[0].toId=visit.id;
+ }else{
+  proposed.visits.splice(1,0,visit);
+  proposed.legs.splice(1,0,{...structuredClone(leg),id:'to-wish',fromId:'d2-v1',toId:visit.id,
+   departAt:'2026-12-23T13:00:00+01:00',arriveAt:'2026-12-23T13:15:00+01:00'});
+ }
+ const change=replace?{kind:'replace',wishId:'wish1',visitId:'d2-v1'}:{kind:'add_wish',wishId:'wish1'};
+ return {...f,proposed,request:{...f.input,change}};
+}
+for(const replace of [false,true]){
+ test('Madrid: '+(replace?'replace with':'insert')+' a saved wish and preserve the ticket',t=>{
+  const {open,request,proposed,read,before}=wishScenario(t,replace);
+  const preview=open().preview(request,proposed);
+  assert.deepEqual(read(),before);
+  assert.equal(preview.impact.travelMinutesDelta,replace?-45:-30);
+  assert.equal(preview.impact.costDeltaMinor,null);
+  open().decide(acceptOf(preview));
+  const saved=read();
+  const expected=structuredClone(days(before));
+  expected[1]=proposed;
+  assert.deepEqual(days(saved),expected);
+  assert.deepEqual(proposed.visits.at(-1),days(before)[1].visits.at(-1));
+  assert.equal(saved.plan.estimatedCost,null);
+ });
+}
+test('wish changes before approval invalidate the preview',t=>{
+ const {open,request,proposed,read,before,wish}=wishScenario(t);
+ const preview=open().preview(request,proposed);
+ wish.earliest=800;
+ assert.throws(()=>open().decide(acceptOf(preview)),{code:'DAY_EDIT_STALE'});
+ assert.deepEqual(read(),before);
+});
+test('reject a forged wish, route overlap, unrelated leg change and stale opening window',t=>{
+ const {open,request,proposed,read,before,wish}=wishScenario(t);
+ function reject(mutator,code){
+  const copy=structuredClone(proposed);
+  mutator(copy);
+  assert.throws(()=>open().preview(request,copy),{code});
+ }
+ reject(d=>{d.visits[1].title='مزور'},'DAY_EDIT_WISH');
+ reject(d=>{d.visits[1].start++},'DAY_EDIT_TIME');
+ reject(d=>{d.legs.at(-1).note='changed'},'DAY_EDIT_SCOPE');
+ reject(d=>{d.legs[1].duration.verification='verified'},'DAY_EDIT_SCOPE');
+ wish.earliest=800;
+ assert.throws(()=>open().preview(request,proposed),{code:'DAY_EDIT_TIME'});
+ assert.deepEqual(read(),before);
+});
+test('cannot replace a fixed ticket with a saved wish',t=>{
+ const {open,request,proposed}=wishScenario(t,true);
+ request.change.visitId='d2-ticket';
+ assert.throws(()=>open().preview(request,proposed),{code:'DAY_EDIT_PROTECTED'});
+});
+function stayScenario(t,index=1){
+ const f=setup(t,true);
+ const group=f.before.plan.suggestedProgram.lodging[index];
+ const {id,name,address,identity,location}=group.options[1];
+ const place={name,address,identity,location};
+ const changed=structuredClone(days(f.before).slice(index*2,index*2+2));
+ changed[0].endPlace=place;
+ changed[1].startPlace=place;
+ if(!index)changed[1].endPlace=place;
+ else{
+  const last=changed[0].legs.at(-1);
+  last.arriveAt='2026-12-24T16:45:00+01:00';
+  last.durationMinutes=45;
+ }
+ const request={...f.input,dayId:changed[0].id,change:{kind:'change_lodging',lodgingGroupId:group.id,optionId:id}};
+ return {...f,request,changed,group};
+}
+for(const index of [0,1]){
+ test('lodging across nights and next morning in '+(index?'Sevilla':'Madrid'),t=>{
+  const {request,changed,group,open,read,before}=stayScenario(t,index);
+  const preview=open().preview(request,changed);
+  assert.deepEqual(read(),before);
+  assert.equal(preview.lodging.before.id,group.chosenOptionId);
+  assert.equal(preview.lodging.after.id,request.change.optionId);
+  assert.equal(preview.impact.travelMinutesDelta,index?-15:0);
+  assert.equal(preview.bookingExecuted,false);
+  open().decide(acceptOf(preview));
+  const saved=read();
+  const expected=structuredClone(days(before));
+  expected.splice(index*2,2,...changed);
+  assert.deepEqual(days(saved),expected);
+  assert.equal(saved.plan.suggestedProgram.lodging[index].chosenOptionId,request.change.optionId);
+  assert.equal(saved.plan.estimatedCost,null);
+ });
+}
+test('Sevilla: reject missing departure morning and unrelated transfer edits',t=>{
+ const {request,changed,open,before,read}=stayScenario(t);
+ assert.throws(()=>open().preview(request,[changed[0]]),{code:'DAY_EDIT_SCOPE'});
+ changed[0].legs[0].note='changed';
+ assert.throws(()=>open().preview(request,changed),{code:'DAY_EDIT_SCOPE'});
+ assert.deepEqual(read(),before);
+});
+test('protected lodging cannot be exchanged for an alternative',t=>{
+ const {db,open,request,changed,read}=stayScenario(t);
+ db.exec("UPDATE owned_trips SET body=json_set(body,'$.trip.plan.suggestedProgram.lodging[1].options[0].protectedBookingId','ticket-1')");
+ const before=read();
+ assert.throws(()=>open().preview(request,changed),{code:'DAY_EDIT_PROTECTED'});
+ assert.deepEqual(read(),before);
+});
+test('reject a timestamp that disguises the Madrid local time',t=>{
+ const {open,request,proposed}=wishScenario(t);
+ proposed.legs[1].departAt='2026-12-23T12:00:00+00:00';
+ assert.throws(()=>open().preview(request,proposed),{code:'DAY_EDIT_TIME'});
 });
