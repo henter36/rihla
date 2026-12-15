@@ -81,7 +81,11 @@ test('non-isolated databases are rejected even if attached only in memory',t=>{
 });
 
 function conversionFixture(t,includeBooking=true,options={}){
- const f=fixture(t,options.fixed),a=flexibleFixtureAccess(f.db,{ownerId:'A',clock:()=>now,readProtectedVisit:options.read});
+ const read=Object.hasOwn(options,'read')?options.read:(owner,tripId,category,key)=>{
+  assert.deepEqual([owner,tripId,category,key],['A',id(3),'booking','b1']);
+  return {id:key,kind:'travel'};
+ };
+ const f=fixture(t,options.fixed),a=flexibleFixtureAccess(f.db,{ownerId:'A',clock:()=>now,readProtectedVisit:read});
  const current=a.saveFirst(f.save);
  const s=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-trip-lifecycle.json',import.meta.url),'utf8'));
  const conversion={requestId:id(4),draftId:current.draftId,tripId:current.id,
@@ -169,9 +173,13 @@ test('a missing creation receipt prevents conversion without consuming the previ
 
 function protectedConversion(t,change,asTicket=false){
  const ref=asTicket?'b1':'fixed1';
- const fact={id:ref,date:'2026-12-22',zone:'Europe/Madrid',start:840,durationMinutes:120,
+ const fact={id:ref,kind:'visit',date:'2026-12-22',zone:'Europe/Madrid',start:840,durationMinutes:120,
   title:'زيارة مدريد الأولى — اصطناعية',place:'زيارة مدريد الأولى — اصطناعية'};
  const read=(owner,tripId,category,key)=>{
+  if(!asTicket&&category==='booking'){
+   assert.deepEqual([owner,tripId,key],['A',id(3),'b1']);
+   return {id:key,kind:'travel'};
+  }
   assert.deepEqual([owner,tripId,category,key],['A',id(3),asTicket?'booking':'appointment',ref]);
   return fact;
  };
@@ -214,4 +222,40 @@ test('conversion consults current owner facts inside approval and still permits 
  assert.throws(()=>a.decideConversion(conversion.requestId,approve),{code:'UNIFIED_CONVERSION_REVIEW_REQUIRED'});
  assert.deepEqual(state(),before);
  assert.deepEqual(a.decideConversion(conversion.requestId,reject),{status:'rejected',trip:before.trip});
+});
+
+test('ticket cannot be reclassified as a travel service to evade its protected visit',t=>{
+ const {a,conversion,approve,state}=protectedConversion(t,({visit,segment})=>{
+  Object.assign(visit,{kind:'place',protectedActivityId:null});
+  Object.assign(segment,{origin:'traveler',bookingStatus:'traveler_reported',protectedBookingId:'b1'});
+ },true);
+ const before=state();
+ assert.throws(()=>a.decideConversion(conversion.requestId,approve),{code:'UNIFIED_CONVERSION_REVIEW_REQUIRED'});
+ assert.deepEqual(state(),before);
+});
+test('a travel booking cannot be represented as a protected visit',t=>{
+ const {a,conversion,approve,state}=protectedConversion(t,({fact})=>{fact.kind='travel'},true);
+ const before=state();
+ assert.throws(()=>a.decideConversion(conversion.requestId,approve),{code:'UNIFIED_CONVERSION_REVIEW_REQUIRED'});
+ assert.deepEqual(state(),before);
+});
+test('service claims alone cannot classify an unresolved booking',t=>{
+ for(const read of [undefined,()=>({id:'b1'}),()=>({id:'b1',kind:'lodging'})]){
+  const {a,conversion,approve,state}=conversionFixture(t,true,{read});
+  const before=state();
+  assert.throws(()=>a.decideConversion(conversion.requestId,approve),{code:'UNIFIED_CONVERSION_REVIEW_REQUIRED'});
+  assert.deepEqual(state(),before);
+ }
+});
+test('an independently classified lodging booking can cover several nights',t=>{
+ const {a,conversion,approve}=conversionFixture(t,false,{
+  read:()=>({id:'b1',kind:'lodging'}),
+  prepare:journey=>{
+   const group=journey.lodging[0];
+   assert.ok(group.nights.length>1);
+   const chosen=group.options.find(option=>option.id===group.chosenOptionId);
+   Object.assign(chosen,{origin:'traveler',bookingStatus:'traveler_reported',protectedBookingId:'b1'});
+  }
+ });
+ assert.equal(a.decideConversion(conversion.requestId,approve).status,'approved');
 });
