@@ -11,7 +11,11 @@ import {projectFlexibleModelFixture} from './flexible-plan-task-result.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
 function read(path){
- try{return JSON.parse(readFileSync(path,'utf8'))}
+ try{
+  const value=JSON.parse(readFileSync(path,'utf8'));
+  if(value===null||typeof value!=='object'||Array.isArray(value)){return {invalid:true}}
+  return {value};
+ }
  catch(error){
   if(error.code==='ENOENT')return {missing:true};
   return {invalid:true};
@@ -34,12 +38,14 @@ export function readFlexiblePublicPilotOutcome({env=process.env,rateCard,request
   throw fail('PILOT_PUBLIC_CONTEXT_MISMATCH');
  }
  const state=status=>({status,requestId:request.requestId,outcome:null});
- const receipt=read(join(directory,plan.caseId+'.reservation.json'));
- if(receipt.missing)return null;
- if(receipt.invalid)return state('unknown_outcome');
+ const reserved=read(join(directory,plan.caseId+'.reservation.json'));
+ if(reserved.missing)return null;
+ if(reserved.invalid)return state('unknown_outcome');
+ const receipt=reserved.value;
  validatedReservation(receipt,quote,request.requestId);
- const report=read(join(directory,plan.caseId+'.report.json'));
- if(report.missing||report.invalid)return state('unknown_outcome');
+ const recorded=read(join(directory,plan.caseId+'.report.json'));
+ if(recorded.missing||recorded.invalid)return state('unknown_outcome');
+ const report=recorded.value;
  if(report.caseId!==plan.caseId||!isDeepStrictEqual(report.identity,plan.identity)||
   !isDeepStrictEqual(report.reservation,receipt)||report.bookingExecuted!==false||
   report.automaticRetry!==false||report.transport!==(testOnly?'injected_test':'provider')){

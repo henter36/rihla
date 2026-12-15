@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,readFileSync,readdirSync,rmSync} from 'node:fs';
+import {mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {flexiblePilotBudgetQuote,flexiblePilotRequestPlan} from '../server/flexible-pilot-admission.mjs';
@@ -133,6 +133,31 @@ test('in-flight and over-bound responses are not published by read-only recovery
  }finally{release()}
  await work;
  assert.deepEqual(readFlexiblePublicPilotOutcome(args),{status:'unavailable',requestId:request.requestId,outcome:null});
+ assert.equal(f.calls(),1);
+});
+
+test('corrupt pilot receipts and reports never look like a missing attempt or trigger another dispatch',async t=>{
+ const f=fixture(t);
+ const request=JSON.parse(readFileSync(new URL('../server/fixtures/unified-v28-device.json',import.meta.url),'utf8')).request;
+ const {readFlexiblePublicPilotOutcome}=await import('../server/flexible-pilot-recovery.mjs');
+ const readAuthorizedContext=()=>({request,selectedPlaces:[],protectedBookings:[],fixedAppointments:[]});
+ const args={env:f.args.env,rateCard:f.args.rateCard,request,readAuthorizedContext,testOnly:true};
+ await runFlexiblePublicPilot({...f.args,attemptBinding:{requestId:request.requestId,draftId:'00000000-0000-4000-8000-000000000099'}});
+ const expected={status:'unknown_outcome',requestId:request.requestId,outcome:null};
+ for(const name of ['reservation','report']){
+  const path=join(f.directory,f.plan.caseId+'.'+name+'.json'),original=readFileSync(path,'utf8');
+  for(const broken of ['null','false','42','[]','"invalid"','{']){
+   writeFileSync(path,broken);
+   assert.deepEqual(readFlexiblePublicPilotOutcome(args),expected);
+  }
+  for(const broken of [{missing:true},{invalid:true}]){
+   writeFileSync(path,JSON.stringify(broken));
+   assert.throws(()=>readFlexiblePublicPilotOutcome(args),{code:'PILOT_RECOVERY_BINDING_MISMATCH'});
+  }
+  writeFileSync(path,original);
+ }
+ assert.equal(readFlexiblePublicPilotOutcome(args).status,'clarification');
+ await assert.rejects(runFlexiblePublicPilot(f.args),{code:'PILOT_ATTEMPT_ALREADY_RESERVED'});
  assert.equal(f.calls(),1);
 });
 
