@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,readFileSync,readdirSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {flexiblePilotBudgetQuote,flexiblePilotRequestPlan} from '../server/flexible-pilot-admission.mjs';
+import {runFlexiblePublicPilot} from '../server/flexible-pilot-runner.mjs';
+
+function fixture(t){
+ const directory=mkdtempSync(join(tmpdir(),'rihla-v28-pilot-'));
+ t.after(()=>rmSync(directory,{recursive:true,force:true}));
+ const env={RIHLA_FLEXIBLE_PILOT_ENABLED:'1',RIHLA_FLEXIBLE_PILOT_DIR:directory,RIHLA_PLAN_MODEL:'fixture-pinned-model',
+  OPENAI_API_KEY:'fixture-secret-only',RIHLA_OPENAI_DAILY_LIMIT:'1',
+  RIHLA_OPENAI_RATES_JSON:JSON.stringify({'fixture-pinned-model':{inputUsdPerMillion:5,cachedUsdPerMillion:1,
+   outputUsdPerMillion:15,searchUsdPerCall:.01}})};
+ const plan=flexiblePilotRequestPlan(env);
+ const rateCard={model:env.RIHLA_PLAN_MODEL,serviceTier:'default',requestFingerprint:plan.requestFingerprint,
+  inputBoundKind:'aggregate_billable_input_including_search',billingBoundRef:'fixture-bound',pricingRef:'fixture-rates',
+  reviewRef:'fixture-review',maxBillableInputTokens:200000,maxBillableOutputTokens:88000,maxBillableSearchCalls:56,
+  worstInputMicrosPerMillion:5000000,outputMicrosPerMillion:15000000,searchMicrosPerCall:10000,additionalMicros:100000};
+ const quote=flexiblePilotBudgetQuote(env,rateCard);
+ const approval={approvedMicros:quote.reservedMicros,quoteFingerprint:quote.quoteFingerprint,
+  ownerRef:'fixture-owner',webReviewRef:'fixture-web'};
+ const events=[];
+ const ledger={reserve:(...args)=>{events.push(['reserve',...args]);return {attemptId:'fixture-attempt'}},
+  finish:(...args)=>events.push(['finish',...args])};
+ const raw={model:env.RIHLA_PLAN_MODEL,status:'completed',output:[{type:'message',content:[{type:'output_text',
+  text:JSON.stringify({schemaVersion:2,result:'needs_input',plan:null,uncertainties:[],
+   question:{field:'destination',question:'سؤال اختبار',reason:'سبب اختبار'}})}]}],
+  usage:{input_tokens:1000,output_tokens:500,input_tokens_details:{cached_tokens:0},output_tokens_details:{reasoning_tokens:50}},
+  privateJournal:'do-not-persist-envelope'};
+ let calls=0;
+ const fetcher=async(url,options)=>{
+  calls++;
+  assert.equal(url,'https://api.openai.com/v1/responses');
+  assert.equal(options.redirect,'error');
+  assert.deepEqual(JSON.parse(options.body),plan.body);
+  assert.equal(options.headers.Authorization,'Bearer '+env.OPENAI_API_KEY);
+  assert.ok(readdirSync(directory).includes(plan.caseId+'.reservation.json'));
+  assert.equal(events[0][0],'reserve');
+  return {ok:true,json:async()=>raw};
+ };
+ return {directory,plan,quote,events,raw,calls:()=>calls,args:{env,rateCard,approval,modelInput:JSON.parse(plan.body.input),fetcher,ledger}};
+}
+test('operator activation, approved exact public context, verified rates and approval are mandatory before reservation',async t=>{
+ const f=fixture(t),a=f.args;
+ for(const [changes,code] of [
+  [{env:{...a.env,RIHLA_FLEXIBLE_PILOT_ENABLED:'0'}},'PILOT_EXECUTION_CONFIGURATION_REQUIRED'],
+  [{ledger:undefined},'PILOT_EXECUTION_CONFIGURATION_REQUIRED'],
+  [{modelInput:{...a.modelInput,destination:{value:'different'}}},'PILOT_PUBLIC_CONTEXT_MISMATCH'],
+  [{env:{...a.env,RIHLA_OPENAI_RATES_JSON:undefined}},'PILOT_RATE_BOUND_MISMATCH'],
+  [{approval:{...a.approval,approvedMicros:0}},'PILOT_BUDGET_APPROVAL_REQUIRED']
+ ]){
+  await assert.rejects(runFlexiblePublicPilot({...a,...changes}),{code});
+ }
+ assert.equal(f.calls(),0);
+ assert.deepEqual(readdirSync(f.directory),[]);
+});
+test('single metered dispatch uses the exact approved body and persists only the structured public report',async t=>{
+ const f=fixture(t),r=await runFlexiblePublicPilot(f.args);
+ assert.equal(f.calls(),1);
+ assert.equal(r.status,'response_review_pending');
+ assert.equal(r.transport,'injected_test');
+ assert.equal(r.result,'needs_input');
+ assert.equal(r.budgetObservation,'reported_usage_within_reviewed_bound');
+ assert.equal(r.networkExecuted,false);
+ assert.equal(r.reservation.reservedMicros,f.quote.reservedMicros);
+ assert.deepEqual(f.events.map(e=>e[0]),['reserve','finish']);
+ const saved=readFileSync(join(f.directory,f.plan.caseId+'.report.json'),'utf8');
+ assert.deepEqual(JSON.parse(saved),r);
+ assert.ok(!saved.includes(f.args.env.OPENAI_API_KEY));
+ assert.ok(!saved.includes(f.raw.privateJournal));
+ await assert.rejects(runFlexiblePublicPilot(f.args),{code:'PILOT_ATTEMPT_ALREADY_RESERVED'});
+ assert.equal(f.calls(),1);
+});
+test('ambiguous failure consumes the reservation and cannot dispatch again',async t=>{
+ const f=fixture(t);let calls=0;
+ const args={...f.args,fetcher:async()=>{calls++;throw new Error('private transport error')}};
+ const result=await runFlexiblePublicPilot(args);
+ assert.equal(result.status,'failed_or_unknown');
+ assert.equal(result.transportAttempted,true);
+ assert.equal(result.usage,null);
+ assert.ok(!JSON.stringify(result).includes('private transport error'));
+ assert.deepEqual(f.events.map(e=>e[0]),['reserve','finish']);
+ await assert.rejects(runFlexiblePublicPilot(args),{code:'PILOT_ATTEMPT_ALREADY_RESERVED'});
+ assert.equal(calls,1);
+});
+test('reported consumption outside the reviewed bounds requires billing review, never another dispatch',async t=>{
+ const f=fixture(t);f.raw.usage.input_tokens=200001;
+ const result=await runFlexiblePublicPilot(f.args);
+ assert.equal(result.status,'billing_review_required');
+ assert.equal(result.budgetObservation,'reported_usage_exceeds_reviewed_bound');
+ assert.equal(result.providerInvoiceGuaranteed,false);
+ await assert.rejects(runFlexiblePublicPilot(f.args),{code:'PILOT_ATTEMPT_ALREADY_RESERVED'});
+ assert.equal(f.calls(),1);
+});
