@@ -336,7 +336,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{dv?dv.title:(reference&&form.destination.trim())||'رحلة جديدة'}</Txt>
    <Txt style={s.muted}>{{basics:'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم نجهّز الأماكن والانتقالات لتعتمدها.',plan:'هذا برنامج مقترح بالترتيب والأوقات التي أعدها. راجعه ثم احفظه.',outcome:'لم يكتمل برنامج قابل للحفظ.',route:'غيّر مكان أي محطة أو وسيلة الانتقال.',review:'راجع الأماكن والانتقالات ثم احفظ.'}[step]}</Txt>
   </View>
-  {error!==''&&<Banner tone="danger" text={error}/>}
+  {step!=='plan'&&error!==''&&<Banner tone="danger" text={error}/>}
 
   {step==='basics'&&form.fromBooking&&<Card style={s.gap}>
    <Txt weight="semibold">من حجزك</Txt>
@@ -368,6 +368,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} aria-checked={accepted} onPress={()=>setAccepted(v=>!v)} style={[s.consent,accepted&&s.chipOn]}>
     <Txt>{accepted?'☑':'☐'} {rv.SAVE.consent}</Txt>
    </Pressable>
+   {error!==''&&<Banner tone="danger" text={error}/>}
    <Button title={busy?rv.SAVE.saving:saveTitle} disabled={busy||!accepted||!reference.canSave} onPress={saveReference}/>
    <Button variant="quiet" title="ابدأ من جديد" disabled={busy} onPress={()=>{setDraft(null);setAttempt(null);setAccepted(false);onAttempt?.(null);setStep('basics')}}/></>}
 

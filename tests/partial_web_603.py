@@ -112,6 +112,12 @@ def exercise(browser,width,drop=False):
             if drop:
                 page.get_by_role('button',name='احفظ كمسودة').click()
                 check('lost','تعذر تأكيد الحفظ')
+                message=page.get_by_text('تعذر تأكيد الحفظ',exact=False).first
+                assert message.evaluate("""el => {
+                    const box=el.getBoundingClientRect();
+                    return box.top>=0 && box.bottom<=innerHeight &&
+                        el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+                }"""), 'save warning hidden'
                 assert len(committed)==1
                 page.get_by_role('checkbox',name='أفهم').click()
             with page.expect_response(lambda r:r.request.method=='POST' and 'approve' in r.url) as response:
