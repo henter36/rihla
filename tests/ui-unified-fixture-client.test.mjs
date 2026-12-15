@@ -126,3 +126,11 @@ test('#320: the screen keeps the request before sending, reads a resumed one bac
   assert.match(shell, /flexible\?\{flexible:\{body:flexible\}\}:\{\}/);
   assert.match(shell, /const flexibleSaved=\(\)=>\{pending\.remember\(null\);/);
 });
+
+test('#633: the label beside a result says what produced it; never «verified»', () => {
+  assert.match(fx.sourceNote('live_public_pilot').text, /نموذج حي.*لم يتحقق منها أحد بعد/);
+  assert.match(fx.sourceNote('injected_test').text, /اصطناعية، وليست بحثًا حقيقيًا/);
+  assert.equal(fx.sourceNote('synthetic').text, fx.sourceNote('injected_test').text);
+  assert.equal(fx.sourceNote(undefined), null);
+  for (const k of ['live_public_pilot', 'injected_test', 'synthetic', 'saved_public_report']) assert.doesNotMatch(fx.sourceNote(k).text, /مؤكد|موثوق|متحقق/);
+});
