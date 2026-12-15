@@ -10,9 +10,9 @@ function scheduleDay(day){
  };
 }
 function projectSchedule(journey){
- if(Array.isArray(journey.days)){return {days:journey.days.map(scheduleDay)}}
+ if(Array.isArray(journey.days)){return {days:journey.days.map(day=>scheduleDay(day))}}
  return {
-  days:journey.referencePlan.days.map(scheduleDay),
+  days:journey.referencePlan.days.map(day=>scheduleDay(day)),
   travelSegments:journey.travelSegments.map(s=>pick(s,['id','role','fromStopId','toStopId','mode','departAt','arriveAt','protectedBookingId'])),
   stops:journey.stops.map(s=>pick(s,['id','zone','arrivalDate','departureDate'])),
   lodging:journey.lodging.map(l=>pick(l,['id','stopId','nights','chosenOptionId','selection'])),
