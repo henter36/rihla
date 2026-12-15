@@ -262,3 +262,65 @@ test('lost HTTP connection while generation is in progress is recoverable withou
  assert.equal(f.calls(),1);
  assert.equal((await a('/trips')).body.trips.length,1);
 });
+
+test('withdrawn context during a synthetic model call prevents publication and another dispatch',{timeout:15000},async t=>{
+ const f=await setup(t),original=f.config.fetcher;
+ let notify,release;
+ const started=new Promise(resolve=>{notify=resolve});
+ const gate=new Promise(resolve=>{release=resolve});
+ f.config.fetcher=async(...args)=>{
+  notify();await gate;return original(...args);
+ };
+ const a=await f.open('fixture-A');
+ const pending=a('/requests',sample.request);
+ try{
+  await started;
+  f.deny();
+ }finally{release()}
+ assert.deepEqual(await pending,{status:403,body:{error:'CONTEXT_NOT_AUTHORIZED'}});
+ assert.equal(f.calls(),1);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,0);
+ assert.deepEqual(await a('/recover',sample.request),{status:403,body:{error:'CONTEXT_NOT_AUTHORIZED'}});
+ assert.deepEqual(await a('/requests',sample.request),{status:403,body:{error:'CONTEXT_NOT_AUTHORIZED'}});
+ assert.equal(f.calls(),1);
+});
+
+test('application transport recovers a committed save whose successful reply was lost',async t=>{
+ const {default:fx}=await import('../mobile/ui/unified-fixture-client.cjs');
+ const {default:apiSource}=await import('../mobile/ui/api-source.cjs');
+ const {createFixtureServer}=await import('../server/device-fixture.mjs');
+ const scenario=JSON.parse(readFileSync(new URL('../server/fixtures/unified-v28-device.json',import.meta.url),'utf8'));
+ const f=createFixtureServer({generationStrategy:'unified_fixture',unifiedScenario:scenario});
+ await new Promise(resolve=>f.server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>f.server.close(resolve)));
+ let starts=0,saves=0,lost=false;
+ const api=fx.fixtureApi(apiSource.createApiSource({base:'http://127.0.0.1:'+f.server.address().port,token:f.token,
+  fetcher:async(url,options)=>{
+   if(url.endsWith('/requests'))starts++;
+   const res=await fetch(url,options);
+   if(url.endsWith('/save')){
+    saves++;
+    if(!lost){
+     // Commit is confirmed by the real HTTP response before it is discarded.
+     assert.equal(res.status,200);
+     await res.arrayBuffer();lost=true;
+     throw new Error('synthetic lost response after committed save');
+    }
+   }
+   return res;
+  }}));
+ const draft=await api.start(scenario.request);
+ const view=fx.attemptView(draft,scenario.request.requestId);
+ assert.equal(view.kind,'plan');
+ await assert.rejects(api.save(view.save),{status:0,offline:true});
+ assert.equal(lost,true);
+ const recovered=await api.recover(scenario.request);
+ assert.equal(recovered.status,'saved');
+ assert.equal(recovered.tripId,draft.tripId);
+ const stored=await api.read(recovered.tripId);
+ assert.deepEqual(stored.plan,draft.outcome.plan);
+ assert.equal((await api.list()).trips.length,1);
+ assert.equal(starts,1);
+ assert.equal(saves,1);
+});
