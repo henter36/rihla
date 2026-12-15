@@ -188,9 +188,15 @@ function EditPanel({edit,busy,onPick,onAccept,onClose}){
  </Card>;
 }
 
+const initialStep=resume=>resume?'generating':'basics';
+const referenceSaveLabel=(reference,busy)=>{
+ if(busy){return rv.SAVE.saving}
+ return reference?.draftOnly?'احفظ كمسودة في «رحلاتي»':rv.SAVE.cta;
+};
+
 export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=null,onAttempt}){
  const [form,setForm]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
- const [step,setStep]=useState(resume?'generating':'basics');// basics → generating → draft → route → review
+ const [step,setStep]=useState(initialStep(resume));// basics → generating → draft → route → review
  const [attempt,setAttempt]=useState(resume?.requestId??null),[draft,setDraft]=useState(null),[wait,setWait]=useState(null);
  const [route,setRoute]=useState(null),[open,setOpen]=useState(null),[review,setReview]=useState(null),[accepted,setAccepted]=useState(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -311,18 +317,18 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const approve=()=>call(api.approve(attempt,review.reviewId),r=>{onAttempt?.(null);onSaved(r.trip.id,r.trip.destination??form.destination.trim())});
  const reference=draft&&rv.fromDraft(draft);
  const planned=reference&&rv.planView(reference.plan);
- const saveTitle=reference?.draftOnly?'احفظ كمسودة في «رحلاتي»':rv.SAVE.cta;
- const saveReference=()=>{
+ const saveReference=async()=>{
   setBusy(true);setError('');
-  api.approveReference(attempt,rv.saveBody(reference.revision,reference.draftOnly)).then(r=>{
+  try{
+   const r=await api.approveReference(attempt,rv.saveBody(reference.revision,reference.draftOnly));
    const id=rv.savedTripId(r);
    onAttempt?.(null);
    if(id){onSaved(id,r?.trip?.destination??form.destination.trim(),reference.draftOnly)}
-  }).catch(e=>{
+  }catch(e){
    const out=rv.saveError(e);
    setError(out.text);setAccepted(false);
-   if(out.reread)return api.read(attempt).then(showDraft).catch(()=>null);
-  }).finally(()=>setBusy(false));
+   if(out.reread){await api.read(attempt).then(showDraft).catch(()=>null)}
+  }finally{setBusy(false)}
  };
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen,draft?.model);
  // The legacy draft view needs the legacy model; the model's plan has its own view (#557).
@@ -369,7 +375,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
     <Txt>{accepted?'☑':'☐'} {rv.SAVE.consent}</Txt>
    </Pressable>
    {error!==''&&<Banner tone="danger" text={error}/>}
-   <Button title={busy?rv.SAVE.saving:saveTitle} disabled={busy||!accepted||!reference.canSave} onPress={saveReference}/>
+   <Button title={referenceSaveLabel(reference,busy)} disabled={busy||!accepted||!reference.canSave} onPress={saveReference}/>
    <Button variant="quiet" title="ابدأ من جديد" disabled={busy} onPress={()=>{setDraft(null);setAttempt(null);setAccepted(false);onAttempt?.(null);setStep('basics')}}/></>}
 
   {step==='outcome'&&outcome&&<>
