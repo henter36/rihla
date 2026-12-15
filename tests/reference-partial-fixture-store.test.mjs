@@ -32,7 +32,7 @@ function fixture(t){
  db.exec("PRAGMA foreign_keys=ON; CREATE TABLE owned_trips(id TEXT PRIMARY KEY NOT NULL,owner_id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,UNIQUE(owner_id,id)); CREATE TABLE owned_attempts(owner_id TEXT NOT NULL,id TEXT NOT NULL,created_at INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN ('started','draft_ready','blocked','saved')),PRIMARY KEY(owner_id,id));");
  initializeGenerationJobMetadata(db);
  let at=Date.parse('2026-12-15T10:00:00Z'),context={ownedAppointments:structuredClone(sample.ownedAppointments),expectedDates:{startDate:'2026-12-22',endDate:'2026-12-23'}};
- const access=(ownerId='owner_A')=>partialReferenceFixtureAccess(db,{ownerId,clock:()=>at,readContext:()=>context});
+ const access=(ownerId='owner_A',taskVersion=1)=>partialReferenceFixtureAccess(db,{ownerId,clock:()=>at,readContext:()=>context,taskVersion});
  return {db,access,advance:ms=>{at+=ms},change:fn=>{context=fn(context)},clock:()=>at};
 }
 test('partial draft uses the existing ledger, atomic save, replay and owner-scoped read',t=>{
@@ -167,4 +167,17 @@ test('synthetic v3 HTTP saves once and reopens with no additional injected gener
  authorized=false;
  assert.equal((await get(model)).status,401);
  assert.equal(calls,1);
+});
+
+test('partial fixture binds the task version to the existing attempt and record',t=>{
+ const f=fixture(t),v1=f.access(),v2=f.access('owner_A',2);
+ v1.claim(id,request);
+ assert.throws(()=>v2.claim(id,request),{code:'GENERATION_REQUEST_ID_REUSED'});
+ assert.throws(()=>v2.complete(id,{tripId,request,response:response()}),{code:'REFERENCE_PARTIAL_SAVE_STALE'});
+ v1.complete(id,{tripId,request,response:response()});
+ assert.throws(()=>v2.recover(id),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ v1.saveDraft(id,approval);
+ assert.throws(()=>v2.readModel(tripId),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>v2.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.equal(v1.readModel(tripId).referencePlan.readiness,'draft');
 });

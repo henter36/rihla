@@ -2,7 +2,8 @@
 // No public HTTP registration, live provider, or real traveler database.
 import {generationJobAccess,generationInputFingerprint} from './generation-job-store.mjs';
 import {GENERATION_LIMITS} from './itinerary-planner.mjs';
-import {projectPartialReferenceDraft,validatePartialReferenceDraft} from './reference-partial-draft.mjs';
+import {partialReferenceTaskDefinition} from './reference-partial-task-definition.mjs';
+import {projectPartialReferenceDraft,projectPartialReferenceTaskDraft,validatePartialReferenceDraft} from './reference-partial-draft.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
 const invalid=()=>fail('REFERENCE_PARTIAL_RECORD_INVALID');
@@ -26,6 +27,10 @@ function contextDigest(context){
  const windows=Array.isArray(days)?days.map(d=>[d.date,d.zone,d.start,d.end]):null;
  return hash(['partial-reference-context-v1',startDate,endDate,windows,appointments]);
 }
+function boundContextDigest(context,taskFingerprint){
+ const digest=contextDigest(context);
+ return taskFingerprint===null?digest:hash(['partial-reference-task-v2',digest,taskFingerprint]);
+}
 function claimInput(request,digest){
  if(typeof request!=='string'||!request.trim()){throw invalid()}
  return JSON.stringify(['partial-reference-fixture-v1',request,digest]);
@@ -40,12 +45,12 @@ function checkedTrip(trip,context){
  if(!exact(trip,['id','revision','referencePlan'])||!uuid(trip.id)||!revision(trip.revision)){throw invalid()}
  return {...trip,referencePlan:validatePartialReferenceDraft(trip.referencePlan,context)};
 }
-function checkedRecord(record,context,requestId,kind){
+function checkedRecord(record,context,requestId,kind,taskFingerprint){
  const saved=kind==='private_reference_trip';
  const versionKey=saved?'schemaVersion':'version';
  if(!exact(record,[versionKey,'kind','requestId','contextFingerprint','trip'])||
   record[versionKey]!== (saved?3:5)||record.kind!==kind||record.requestId!==requestId||
-  record.contextFingerprint!==contextDigest(context)){throw invalid()}
+  record.contextFingerprint!==boundContextDigest(context,taskFingerprint)){throw invalid()}
  return {...record,trip:checkedTrip(record.trip,context)};
 }
 function localDate(zone,at){
@@ -73,11 +78,15 @@ function transaction(db,operation){
  catch(error){db.exec('ROLLBACK');throw error}
 }
 
-export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readContext}={}){
+export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readContext,taskVersion=1}={}){
  assertMemory(db);
  if(typeof ownerId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(ownerId)||typeof readContext!=='function'){
   throw fail('REFERENCE_PARTIAL_CONTEXT_REQUIRED');
  }
+ if(![1,2].includes(taskVersion)){throw invalid()}
+ // The host fixes the task version, never the incoming HTTP request.
+ const taskFingerprint=taskVersion===2?partialReferenceTaskDefinition().fingerprint:null;
+ const project=taskVersion===2?projectPartialReferenceTaskDraft:projectPartialReferenceDraft;
  const jobs=generationJobAccess(db,ownerId,{clock,referenceFixtures:true});
  const attempt=db.prepare("SELECT * FROM owned_attempts WHERE owner_id=? AND id=? AND input_fingerprint IS NOT NULL");
  const draft=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
@@ -94,17 +103,17 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
  function requireRequest(id){assertMemory(db);if(!uuid(id)){throw invalid()}}
  function claim(id,request){
   requireRequest(id);
-  return jobs.claimGenerationJob(id,claimInput(request,contextDigest(context(id))));
+  return jobs.claimGenerationJob(id,claimInput(request,boundContextDigest(context(id),taskFingerprint)));
  }
  function complete(id,{tripId,request,response}){
   requireRequest(id);if(!uuid(tripId)||id===tripId){throw invalid()}
   return transaction(db,()=>{
-   const current=context(id),digest=contextDigest(current),row=attempt.get(ownerId,id);
+   const current=context(id),digest=boundContextDigest(current,taskFingerprint),row=attempt.get(ownerId,id);
    const fingerprint=generationInputFingerprint(claimInput(request,digest));
    if(row?.status!=='started'||row.input_fingerprint!==fingerprint){throw stale()}
    const expiresAt=row.created_at+GENERATION_LIMITS.ttlMinutes*60000;
    if(expiresAt<=now()){throw stale()}
-   const referencePlan=projectPartialReferenceDraft({response,ownedAppointments:current.ownedAppointments,expectedDates:current.expectedDates});
+   const referencePlan=project({response,ownedAppointments:current.ownedAppointments,expectedDates:current.expectedDates});
    const trip={id:tripId,revision:1,referencePlan};
    const body=JSON.stringify({version:5,kind:'reference_partial_draft_fixture',requestId:id,contextFingerprint:digest,trip});
    if(finish.run(tripId,expiresAt,ownerId,id,fingerprint).changes!==1){throw stale()}
@@ -115,14 +124,14 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
  function readPending(id,row,current){
   const body=draft.get(ownerId,id);
   if(!body||row.result_expires_at!==body.expires_at||body.expires_at<=now()){return null}
-  const record=checkedRecord(JSON.parse(body.body),current,id,'reference_partial_draft_fixture');
+  const record=checkedRecord(JSON.parse(body.body),current,id,'reference_partial_draft_fixture',taskFingerprint);
   if(record.trip.id!==row.result_trip_id||record.trip.revision!==row.result_revision){throw invalid()}
   return record;
  }
  function readSaved(id,row,current){
   const stored=saved.get(ownerId,row.result_trip_id);
   if(!stored){return null}
-  const record=checkedRecord(JSON.parse(stored.body),current,id,'private_reference_trip');
+  const record=checkedRecord(JSON.parse(stored.body),current,id,'private_reference_trip',taskFingerprint);
   if(record.trip.id!==stored.id||record.trip.revision!==stored.revision){throw invalid()}
   return record;
  }
@@ -175,7 +184,7 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
   if(!uuid(id)){throw invalid()}
   const row=attempt.get(ownerId,id);
   if(row?.status!=='saved'||row.result_trip_id!==tripId){throw invalid()}
-  const record=checkedRecord(raw,context(id),id,'private_reference_trip');
+  const record=checkedRecord(raw,context(id),id,'private_reference_trip',taskFingerprint);
   if(record.trip.id!==stored.id||record.trip.revision!==stored.revision){throw invalid()}
   return {kind:'private_reference_trip',...record.trip};
  }

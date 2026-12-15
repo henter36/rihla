@@ -1,6 +1,8 @@
 // Diagnostics for a shape-checked reference plan. No scheduling, provider
 // calls, approval or persistence. Issues describe the model result; the
 // coordinator can ask the model to correct it within its authorized budget.
+import {localInstant} from './research-transport.mjs';
+import {incompleteReferenceLeg} from './reference-partial-task-definition.mjs';
 const minute=(value,max=1440)=>Number.isSafeInteger(value)&&value>=0&&value<=max;
 const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
  Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
@@ -45,7 +47,40 @@ function legTimeIssue(leg,day,format,from,to){
  if(start<from.finish||end>to.start){return 'LEG_WINDOW_CONFLICT'}
  return null;
 }
-function legIssues(day,format){
+function boundary(day,value){
+ const date=value===1440?new Date(Date.parse(day.date)+86400000).toISOString().slice(0,10):day.date;
+ return Date.parse(localInstant(date,value%1440,day.zone));
+}
+function partialTimingValues(leg){
+ const depart=leg.departAt===null?null:instant(leg.departAt);
+ const arrive=leg.arriveAt===null?null:instant(leg.arriveAt);
+ const duration=leg.durationMinutes;
+ if((leg.departAt!==null&&depart===null)||(leg.arriveAt!==null&&arrive===null)||
+  (duration!==null&&(!Number.isSafeInteger(duration)||duration<0))){return null}
+ return {depart,arrive,duration};
+}
+function outsideWindow(value,lower,upper){
+ return value!==null&&(value<lower||value>upper);
+}
+function partialWindowIssue({depart,arrive,duration},lower,upper){
+ if(lower>upper||outsideWindow(depart,lower,upper)||outsideWindow(arrive,lower,upper)){return 'LEG_WINDOW_CONFLICT'}
+ if(depart!==null&&arrive!==null&&
+  (arrive<depart||(duration!==null&&(arrive-depart)/60000!==duration))){return 'LEG_TIME_ARITHMETIC'}
+ // Known duration must fit even if one or both timestamps are unknown.
+ // Bounds are validation only; no inferred timestamp is returned or saved.
+ if(duration!==null&&duration>((arrive??upper)-(depart??lower))/60000){return 'LEG_WINDOW_CONFLICT'}
+ return null;
+}
+function partialLegTimeIssue(leg,day,format,from,to){
+ if(!incompleteReferenceLeg(leg)){return legTimeIssue(leg,day,format,from,to)}
+ const values=partialTimingValues(leg);
+ if(!values){return 'LEG_TIME_ARITHMETIC'}
+ let lower,upper;
+ try{lower=boundary(day,from.finish);upper=boundary(day,to.start)}
+ catch{return 'LEG_DAY_REPRESENTATION_REVIEW'}
+ return partialWindowIssue(values,lower,upper);
+}
+function legIssues(day,format,checkLeg){
  const anchors=[{id:day.id+':start',finish:day.start},
   ...day.visits.map(v=>({id:v.id,start:v.start,finish:v.start+v.durationMinutes})),
   {id:day.id+':end',start:day.end}];
@@ -55,13 +90,13 @@ function legIssues(day,format){
   const key=JSON.stringify([leg.fromId,leg.toId]),edge=expected.get(key);
   if(!edge){issues.push(issue('LEG_ADJACENCY_REVIEW',day.id,leg.id));continue}
   expected.delete(key);
-  const code=legTimeIssue(leg,day,format,edge.from,edge.to);
+  const code=checkLeg(leg,day,format,edge.from,edge.to);
   if(code){issues.push(issue(code,day.id,leg.id))}
  }
  for(const {to} of expected.values()){issues.push(issue('LEG_MISSING',day.id,to.id))}
  return issues;
 }
-export function inspectReferenceSchedule(plan){
+function inspectSchedule(plan,checkLeg){
  const issues=[],seenDays=new Set(),seenSubjects=new Set();let previous='';
  for(const day of plan.days){
   const format=formatter(day.zone);
@@ -74,7 +109,11 @@ export function inspectReferenceSchedule(plan){
    if(seenSubjects.has(subject.id)){issues.push(issue('SUBJECT_ID_DUPLICATE',day.id,subject.id))}
    seenSubjects.add(subject.id);
   }
-  issues.push(...visitIssues(day),...legIssues(day,format));
+  issues.push(...visitIssues(day),...legIssues(day,format,checkLeg));
  }
  return issues;
 }
+
+// Existing callers stay strict; only the new task reader uses partial checks.
+export function inspectReferenceSchedule(plan){return inspectSchedule(plan,legTimeIssue)}
+export function inspectPartialReferenceSchedule(plan){return inspectSchedule(plan,partialLegTimeIssue)}

@@ -168,6 +168,7 @@ test('partial reference device host accepts only approved synthetic form and sav
   assert.equal(view.referencePlan.days[0].visits.find(v=>v.kind==='protected').start,870);
   assert.equal(view.referencePlan.days[1].visits[0].start,600);
   assert.equal(view.canApprove,false);assert.equal(view.canSaveDraft,true);
+  assert.equal(view.referencePlan.days[0].legs.find(l=>l.status==='unverified').reason,'missing_timing');
   const body={saveMode:'draft',baseRevision:1,acceptTentativeActivities:true};
   const res=await post(draft+'/approve',body);assert.equal(res.status,201);
   const receipt=await res.json();

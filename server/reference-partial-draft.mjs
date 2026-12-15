@@ -3,9 +3,10 @@
 // route registration, provider call, approval, or change to the v1 reader.
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {readReferencePlanFixtureResult} from './reference-plan-task-result.mjs';
+import {partialReferenceTaskDefinition,incompleteReferenceLeg} from './reference-partial-task-definition.mjs';
+import {readReferencePlanFixtureResult,readVersionedPlanTaskValue} from './reference-plan-task-result.mjs';
 import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
-import {inspectReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
+import {inspectReferenceSchedule,inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
 import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
 import {referenceDateCoverage} from './reference-partial-body.mjs';
 import {projectUnverifiedReferenceDraft} from './reference-draft-projection.mjs';
@@ -37,24 +38,25 @@ function missingOnly(plan){
  if(diagnostics.some(d=>d.code!=='LEG_MISSING')){throw fail()}
  return diagnostics;
 }
-function gapFor(day,fromId,toId){
+function gapFor(day,fromId,toId,reason='missing_leg'){
  const id='gap-'+createHash('sha256').update(JSON.stringify([day.id,fromId,toId])).digest('hex');
- return {id,fromId,toId,status:'unverified',mode:null,departAt:null,arriveAt:null,durationMinutes:null,reason:'missing_leg'};
+ return {id,fromId,toId,status:'unverified',mode:null,departAt:null,arriveAt:null,durationMinutes:null,reason};
 }
 function gapIssue(day,leg){
  return {dayId:day.id,activityId:leg.id,code:'LEG_MISSING',
   note:'انتقال غير متحقق؛ لا تعتمد توقيته قبل المراجعة.',requiresTravelerInput:false};
 }
-function projectDay(day){
+function projectDay(day,reasons){
  const existing=new Map(day.legs.map(leg=>[edge(leg.fromId,leg.toId),leg]));
- const legs=pairs(day).map(([from,to])=>existing.get(edge(from,to))??gapFor(day,from,to));
+ const legs=pairs(day).map(([from,to])=>existing.get(edge(from,to))??gapFor(day,from,to,reasons?.get(edge(from,to))));
  // Insertion alone is allowed, not silent reordering or removal.
  if(!isDeepStrictEqual(legs.filter(l=>!isGap(l)),day.legs)){throw fail()}
  return {...day,legs,transitionStatus:legs.some(l=>isGap(l))?'unverified':'unaffected'};
 }
 function checkedGap(leg){
  if(!isDeepStrictEqual(leg,{id:leg.id,fromId:leg.fromId,toId:leg.toId,status:'unverified',
-  mode:null,departAt:null,arriveAt:null,durationMinutes:null,reason:'missing_leg'})||
+  mode:null,departAt:null,arriveAt:null,durationMinutes:null,reason:leg.reason})||
+  !['missing_leg','missing_timing','missing_mode'].includes(leg.reason)||
   !label(leg.id)||!label(leg.fromId)||!label(leg.toId)){throw fail()}
 }
 function checkedDay(day){
@@ -96,12 +98,41 @@ export function validatePartialReferenceDraft(plan,context){
 export function projectPartialReferenceDraft({response,ownedAppointments,expectedDates}){
  const {plan:raw}=normalizeReferenceEndpoints(readReferencePlanFixtureResult(response));
  if(raw.result!=='plan'){throw fail()}
- const context={ownedAppointments,expectedDates};
+ return projectRawPartial(raw,{ownedAppointments,expectedDates});
+}
+function projectRawPartial(raw,context,reasons=new Map()){
  checkContext(raw,context);
  if(!missingOnly(raw).length){throw fail()}
  const {plan}=projectUnverifiedReferenceDraft(raw);
  missingOnly(plan);
- const days=plan.days.map(day=>projectDay(day));
+ const days=plan.days.map(day=>projectDay(day,reasons.get(day.id)));
  const issues=days.flatMap(day=>day.legs.filter(l=>isGap(l)).map(l=>gapIssue(day,l)));
  return validatePartialReferenceDraft({...plan,version:3,readiness:'draft',days,issues:[...plan.issues,...issues]},context);
+}
+
+// Explicit v2 task only. Never accept a null through the legacy v1 reader.
+function stripIncomplete(day,reasons){
+ const byEdge=new Map(day.legs.map(l=>[edge(l.fromId,l.toId),l]));
+ const ordered=pairs(day).map(([from,to])=>byEdge.get(edge(from,to))).filter(Boolean);
+ if(!isDeepStrictEqual(ordered,day.legs)){throw fail()}
+ const partial=new Map();
+ for(const leg of day.legs){
+  if(incompleteReferenceLeg(leg)){
+   const timing=[leg.departAt,leg.arriveAt,leg.durationMinutes].includes(null);
+   partial.set(edge(leg.fromId,leg.toId),timing?'missing_timing':'missing_mode');
+  }
+ }
+ reasons.set(day.id,partial);
+ return {...day,legs:day.legs.filter(l=>!incompleteReferenceLeg(l))};
+}
+export function projectPartialReferenceTaskDraft({response,ownedAppointments,expectedDates}){
+ const value=readVersionedPlanTaskValue(response,partialReferenceTaskDefinition());
+ if(value.result!=='plan'||value.question!==null||!value.days.length){throw fail()}
+ const {plan:raw}=normalizeReferenceEndpoints(value),context={ownedAppointments,expectedDates};
+ checkContext(raw,context);
+ checkUniqueSubjects(raw.days);
+ if(inspectPartialReferenceSchedule(raw).some(d=>d.code!=='LEG_MISSING')){throw fail()}
+ const reasons=new Map();
+ const days=raw.days.map(day=>stripIncomplete(day,reasons));
+ return projectRawPartial({...raw,days},context,reasons);
 }

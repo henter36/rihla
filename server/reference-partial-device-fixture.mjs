@@ -6,7 +6,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {partialReferenceFixtureAccess} from './reference-partial-fixture-store.mjs';
 import {partialReferenceJourney} from './reference-partial-fixture-journey.mjs';
 import {createReferenceFixtureHttp} from './reference-fixture-http.mjs';
-import {runReferencePlanFixture} from './reference-plan-task-transport.mjs';
+import {runPartialReferencePlanFixture} from './reference-plan-task-transport.mjs';
 
 const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-partial-schedule-v3.json',import.meta.url),'utf8'));
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -33,18 +33,23 @@ function rawClaim(value){
  return Object.fromEntries(Object.entries(value).filter(([key])=>!['readiness','transitionStatus'].includes(key))
   .map(([key,item])=>[key,rawClaim(item)]));
 }
+function rawLeg(leg){
+ if(leg.status!=='unverified'){return rawClaim(leg)}
+ return {id:leg.id,fromId:leg.fromId,toId:leg.toId,mode:null,departAt:null,arriveAt:null,
+  durationMinutes:null,duration:{basis:'unknown',citations:[]},note:null};
+}
 function fakePlan(){
- return {schemaVersion:1,result:'plan',question:null,
-  days:days.map(day=>rawClaim({...day,legs:day.legs.filter(l=>l.status!=='unverified')}))};
+ return {schemaVersion:2,result:'plan',question:null,
+  days:days.map(day=>({...rawClaim(day),legs:day.legs.map(l=>rawLeg(l))}))};
 }
 export function createPartialReferenceDeviceSession({db,scope,clock}){
  const readContext=()=>structuredClone({ownedAppointments:sample.ownedAppointments,expectedDates});
- const store=partialReferenceFixtureAccess(db,{ownerId:'partial-reference-device-fixture',clock,readContext});
+ const store=partialReferenceFixtureAccess(db,{ownerId:'partial-reference-device-fixture',clock,readContext,taskVersion:2});
  let calls=0;
  const fetcher=async()=>{calls++;return {ok:true,json:async()=>({status:'completed',output:[{type:'message',
   content:[{type:'output_text',text:JSON.stringify(fakePlan())}]}]})}};
- const generate=()=>runReferencePlanFixture({...template,ownedAppointments:readContext().ownedAppointments},
-  {env:{OPENAI_API_KEY:'synthetic-not-a-provider-key',RIHLA_PLAN_MODEL:'synthetic-reference-partial'},fetcher,tripDays:2});
+ const generate=()=>runPartialReferencePlanFixture({...template,ownedAppointments:readContext().ownedAppointments},
+  {fetcher,tripDays:2});
  const journey=partialReferenceJourney({store,normalizeRequest,makeTripId:randomUUID,generate,assertLive:scope.assertLive});
  const handler=createReferenceFixtureHttp({scope,journey,clock,readOwnedAppointments:()=>readContext().ownedAppointments,
   summaries:store.list,referenceFixtures:true,partialDrafts:true});
