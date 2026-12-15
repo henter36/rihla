@@ -50,6 +50,35 @@ def fill(page):
     click('اقترح البرنامج')
 
 
+def home_checks(page,width):
+    page.evaluate("document.fonts.ready")
+    page.locator('img').first.wait_for(state='attached')
+    page.evaluate("Promise.all([...document.images].map(i=>i.decode()))")
+    page.screenshot(path=OUT/f'{width}-start.png')
+    titles=['لديّ وجهة','لديّ حجوزات','معي سيارة','عندي رغبات','حسب ميزانيتي','أصف رحلتي']
+    for index,title in enumerate(titles):
+        button=page.get_by_role('button',name=title)
+        assert button.count()==1, title
+        assert button.is_disabled()==(index>=2), title
+        box=button.bounding_box()
+        assert box['width']>=44 and box['height']>=44
+        if index%2==0:
+            right=box
+        else:
+            assert right['x']>box['x'] and abs(right['y']-box['y'])<2
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.get_by_role('button',name=titles[0]).click()
+    page.get_by_text('تاريخ أو تاريخان',exact=False).first.wait_for()
+    page.get_by_role('tab',name='البداية').click()
+    page.get_by_role('button',name=titles[1]).click()
+    page.get_by_text('الخطة المجانية',exact=True).first.wait_for()
+    page.get_by_role('tab',name='البداية').click()
+    page.get_by_role('button',name='كل رحلاتي').click()
+    page.get_by_text('ابدأ رحلة جديدة',exact=True).first.wait_for()
+    page.get_by_role('tab',name='البداية').click()
+    print(width,'home entry paths OK')
+
+
 def exercise(browser,width,drop=False):
     prefix=f"{width}-{'retry' if drop else 'normal'}"
     with subprocess.Popen(['node','scripts/device-fixture.mjs','--reference-partial'],stdout=subprocess.PIPE,text=True) as proc:
@@ -82,6 +111,8 @@ def exercise(browser,width,drop=False):
             connect(page,token)
             posts=[]
             page.on('request',lambda req: posts.append(urlsplit(req.url).path) if req.method=='POST' else None)
+            if not drop:
+                home_checks(page,width)
             fill(page)
             def check(stage,*labels):
                 for label in labels:
