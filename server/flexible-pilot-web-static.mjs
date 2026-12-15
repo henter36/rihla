@@ -34,6 +34,16 @@ function exportFiles(directory){
  }
  return files;
 }
+// Canonicalize URL segments, not filesystem paths. The lookup still uses
+// only the fixed export map; no path is constructed from request data.
+function exportRoute(url){
+ const raw=(url??'').split('?')[0];
+ try{
+  const segments=raw.split('/').map(part=>decodeURIComponent(part));
+  if(segments.some(part=>part==='.'||part==='..'||part.includes('/')||part.includes('\\')||part.includes('\0'))){return null}
+  return segments.map(part=>encodeURIComponent(part)).join('/');
+ }catch{return null}
+}
 function serveFile(res,file){
  let body;
  try{
@@ -53,7 +63,7 @@ export async function startFlexiblePilotStaticWeb(host,directory,{port=8788}={})
   if(req.headers.host!=='127.0.0.1:'+server.address().port){
    res.writeHead(403,{'Cache-Control':'no-store'});res.end();return;
   }
-  const file=req.method==='GET'?files.get((req.url??'').split('?')[0]):undefined;
+  const file=req.method==='GET'?files.get(exportRoute(req.url)):undefined;
   if(file){return serveFile(res,file)}
   return api(req,res);
  });
