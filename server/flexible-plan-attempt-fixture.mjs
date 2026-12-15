@@ -55,25 +55,22 @@ function attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion,resol
  const getBody=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
  const finish=db.prepare("UPDATE owned_attempts SET status=?,result_trip_id=?,result_revision=?,result_expires_at=? WHERE owner_id=? AND id=? AND status='started' AND input_fingerprint=? AND execution_token IS NULL AND NOT EXISTS(SELECT 1 FROM owned_generation_queue q WHERE q.owner_id=owned_attempts.owner_id AND q.id=owned_attempts.id)");
  const put=db.prepare('INSERT INTO owned_generation_drafts(owner_id,id,expires_at,body) VALUES(?,?,?,?)');
- function recover(request,normalized){
-  const row=get.get(ownerId,request.requestId);
-  if(!row){
-   // A restarted review host has lost its in-memory trip ledger. A durable
-   // reservation forbids another dispatch; do not invent a saved trip.
-   const prior=lookup?.(request);
-   return prior?{status:prior.status==='unknown_outcome'?'unknown_outcome':'unavailable',requestId:request.requestId}:null;
+ function recoverMissing(request){
+  // A restarted review host has lost its in-memory trip ledger. A durable
+  // reservation forbids another dispatch; do not invent a saved trip.
+  const prior=lookup?.(request);
+  return prior?{status:prior.status==='unknown_outcome'?'unknown_outcome':'unavailable',requestId:request.requestId}:null;
+ }
+ function recoverStarted(request,normalized,row){
+  if(lookup&&row.status==='started'){
+   const result=lookup(request),expiresAt=row.created_at+GENERATION_LIMITS.ttlMinutes*60000;
+   if(expiresAt<=clock()){return {status:'unavailable',requestId:request.requestId}}
+   if(result?.outcome){return publish(request,normalized,result.outcome,expiresAt)}
+   if(result){return result}
   }
-  if(row.input_fingerprint!==generationInputFingerprint(normalized)){throw fail('GENERATION_REQUEST_ID_REUSED')}
-  if(row.status==='saved'){return {status:'saved',tripId:row.result_trip_id}}
-  if(!['draft_ready','blocked'].includes(row.status)){
-   if(lookup&&row.status==='started'){
-    const result=lookup(request),expiresAt=row.created_at+GENERATION_LIMITS.ttlMinutes*60000;
-    if(expiresAt<=clock()){return {status:'unavailable',requestId:request.requestId}}
-    if(result?.outcome){return publish(request,normalized,result.outcome,expiresAt)}
-    if(result){return result}
-   }
-   return {status:'unknown_outcome',requestId:request.requestId};
-  }
+  return {status:'unknown_outcome',requestId:request.requestId};
+ }
+ function recoverPublished(request,row){
   const stored=getBody.get(ownerId,request.requestId);
   if(!stored||stored.expires_at!==row.result_expires_at||stored.expires_at<=clock()){
    return {status:'unavailable',requestId:request.requestId};
@@ -87,6 +84,14 @@ function attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion,resol
    throw fail('GENERATION_LEDGER_CONFLICT');
   }
   return {status:row.status==='blocked'?'clarification':'draft_ready',tripId:row.result_trip_id,outcome};
+ }
+ function recover(request,normalized){
+  const row=get.get(ownerId,request.requestId);
+  if(!row){return recoverMissing(request)}
+  if(row.input_fingerprint!==generationInputFingerprint(normalized)){throw fail('GENERATION_REQUEST_ID_REUSED')}
+  if(row.status==='saved'){return {status:'saved',tripId:row.result_trip_id}}
+  if(!['draft_ready','blocked'].includes(row.status)){return recoverStarted(request,normalized,row)}
+  return recoverPublished(request,row);
  }
  function publish(request,normalized,outcome,expiresAt){
   assertMemory(db);
