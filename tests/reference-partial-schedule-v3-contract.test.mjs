@@ -70,7 +70,7 @@ function assertPartialSemantics(candidate,count){
  assert.equal(candidate.readiness,'draft');
  assert.deepEqual(candidate.days.map(d=>d.date),['2026-12-22','2026-12-23']);
  assert.deepEqual(inspectReferenceProtected(candidate,ownedAppointments),[]);
- const expected=candidate.days.flatMap(assertDayChain);
+ const expected=candidate.days.flatMap(day=>assertDayChain(day));
  assert.ok(expected.length>0);
  assert.equal(count,expected.length);
  const complete={days:candidate.days.map(day=>({...day,legs:day.legs.filter(l=>l.status!=='unverified')}))};
