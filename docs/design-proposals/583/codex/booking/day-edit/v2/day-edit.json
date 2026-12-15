@@ -1,0 +1,798 @@
+{
+  "paths": {
+    "/unified-trip-fixture/day-edits/preview": {
+      "post": {
+        "operationId": "dayEditPreviewFixture",
+        "x-status": "proposed",
+        "security": [
+          {
+            "devToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DayEditRequestProposed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DayEditPreviewProposed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "const": "INVALID_REQUEST"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SESSION_NOT_LIVE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "const": "SESSION_NOT_LIVE"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CONTEXT_NOT_AUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "const": "CONTEXT_NOT_AUTHORIZED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "const": "NOT_FOUND"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "REQUEST_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "const": "REQUEST_CONFLICT"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "FIXTURE_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "const": "FIXTURE_UNAVAILABLE"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/unified-trip-fixture/day-edits/decision": {
+      "post": {
+        "operationId": "dayEditDecisionFixture",
+        "x-status": "proposed",
+        "security": [
+          {
+            "devToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DayEditDecisionProposed"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DayEditReceiptProposed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "const": "INVALID_REQUEST"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SESSION_NOT_LIVE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "const": "SESSION_NOT_LIVE"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CONTEXT_NOT_AUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "const": "CONTEXT_NOT_AUTHORIZED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "const": "NOT_FOUND"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "REQUEST_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "const": "REQUEST_CONFLICT"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "FIXTURE_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "const": "FIXTURE_UNAVAILABLE"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "DayEditRequestProposed": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "tripId",
+          "dayId",
+          "baseRevision",
+          "change"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tripId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dayId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "change": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "visitId"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "remove"
+                  },
+                  "visitId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "wishId"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "add_wish"
+                  },
+                  "wishId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "visitId",
+                  "reason"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "replace"
+                  },
+                  "visitId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reason": {
+                    "enum": [
+                      "rain",
+                      "closed",
+                      "preference",
+                      "rest"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "visitId",
+                  "minutes"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "delay"
+                  },
+                  "visitId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1440
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "visitId",
+                  "wishId"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "replace"
+                  },
+                  "visitId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "wishId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "lodgingGroupId",
+                  "optionId"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "change_lodging"
+                  },
+                  "lodgingGroupId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "optionId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "x-status": "proposed"
+      },
+      "DayEditPreviewProposed": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "requestId",
+              "tripId",
+              "dayId",
+              "baseRevision",
+              "previewId",
+              "status",
+              "expiresAt",
+              "days",
+              "sources",
+              "impact",
+              "summary",
+              "bookingExecuted"
+            ],
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "tripId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "dayId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "baseRevision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "previewId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "const": "ready"
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "days": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ReferenceDayV2Proposed"
+                },
+                "minItems": 1
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ReferenceSourceProposed"
+                }
+              },
+              "impact": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "travelMinutesDelta",
+                  "costDeltaMinor",
+                  "currency",
+                  "unknownCosts",
+                  "basis"
+                ],
+                "properties": {
+                  "travelMinutesDelta": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "costDeltaMinor": {
+                    "const": null
+                  },
+                  "currency": {
+                    "const": null
+                  },
+                  "unknownCosts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "basis": {
+                    "const": "estimate"
+                  }
+                }
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1
+              },
+              "bookingExecuted": {
+                "const": false
+              },
+              "lodging": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "groupId",
+                  "before",
+                  "after"
+                ],
+                "properties": {
+                  "groupId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "before": {
+                    "$ref": "#/components/schemas/ReferenceLodgingOptionV2Proposed"
+                  },
+                  "after": {
+                    "$ref": "#/components/schemas/ReferenceLodgingOptionV2Proposed"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "requestId",
+              "tripId",
+              "dayId",
+              "baseRevision",
+              "status",
+              "reason",
+              "bookingExecuted"
+            ],
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "tripId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "dayId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "baseRevision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "status": {
+                "enum": [
+                  "blocked",
+                  "unknown_outcome"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              },
+              "bookingExecuted": {
+                "const": false
+              }
+            }
+          }
+        ],
+        "x-status": "proposed"
+      },
+      "DayEditReceiptProposed": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "requestId",
+              "tripId",
+              "dayId",
+              "baseRevision",
+              "previewId",
+              "status",
+              "revision",
+              "bookingExecuted",
+              "decisionId",
+              "decision"
+            ],
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "tripId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "dayId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "baseRevision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "previewId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "const": "saved"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "bookingExecuted": {
+                "const": false
+              },
+              "decisionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "decision": {
+                "const": "approve"
+              }
+            },
+            "x-status": "proposed"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "requestId",
+              "tripId",
+              "dayId",
+              "baseRevision",
+              "previewId",
+              "status",
+              "revision",
+              "bookingExecuted",
+              "decisionId",
+              "decision"
+            ],
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "tripId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "dayId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "baseRevision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "previewId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "const": "rejected"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "bookingExecuted": {
+                "const": false
+              },
+              "decisionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "decision": {
+                "const": "reject"
+              }
+            },
+            "x-status": "proposed"
+          }
+        ],
+        "x-status": "proposed"
+      },
+      "DayEditDecisionProposed": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "tripId",
+          "dayId",
+          "baseRevision",
+          "previewId",
+          "decisionId",
+          "decision"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tripId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dayId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "previewId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision": {
+            "enum": [
+              "approve",
+              "reject"
+            ]
+          }
+        },
+        "x-status": "proposed"
+      }
+    }
+  }
+}
