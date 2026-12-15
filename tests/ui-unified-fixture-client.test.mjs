@@ -50,6 +50,9 @@ test('errors: fixed Arabic text; 503 and a lost connection are read back, not se
   const err = (status, error) => Object.assign(new Error('x'), {status, code: error, body: {error}});
   assert.deepEqual(fx.errorView(err(503, 'FIXTURE_UNAVAILABLE')).recoverable, true);
   assert.equal(fx.errorView({status: 0, offline: true}).kind, 'unknown');
+  const lostSave = fx.errorView({status: 0, offline: true}, 'save');
+  assert.match(lostSave.text, /احفظها مرة أخرى؛ لن تتكرر/);
+  assert.equal(lostSave.recoverable, undefined, 'a lost save is saved again, not recovered as a new plan');
   assert.match(fx.errorView(err(404)).text, /غير متاح على هذا الخادم بعد/);
   assert.match(fx.errorView(err(403, 'FIXTURE_OPERATION_BLOCKED')).text, /غير متاح على هذا الخادم بعد/);
   assert.match(fx.errorView(err(403, 'CONTEXT_NOT_AUTHORIZED')).text, /الموافقة/);
