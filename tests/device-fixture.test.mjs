@@ -5,6 +5,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {createFixtureServer,fixtureBinding,fixtureFetch,fixtureToken} from '../server/device-fixture.mjs';
 import connection from '../mobile/dev-connection.cjs';
+import newTripForm from '../mobile/ui/new-trip-model.cjs';
 const {normalizeEndpoint}=connection;
 test('fixture endpoint policy accepts only local simulator and private TLS addresses',()=>{
  for(const x of ['http://127.0.0.1:8788','http://10.0.2.2:8788','https://192.168.1.4:8788','https://172.16.0.1:8788'])assert.equal(normalizeEndpoint(x).fixture,true);
@@ -156,12 +157,19 @@ test('partial reference device host accepts only approved synthetic form and sav
   assert.equal((await fetch(base+'/me/trips')).status,401);
   assert.equal((await fetch(base+'/me/trips',{headers:{Authorization:'Bearer '+f.token}})).status,409);
   const {requestId}=await (await get('/itineraries/request-id')).json();
-  const input={requestId,destination:'مدريد',startDate:'2026-12-22',endDate:'2026-12-23',
-   planning:{basePlace:'مبيت اصطناعي',zone:'Europe/Madrid',mode:'walk',start:540,end:1140},
-   activityPreferences:{interests:['culture'],maxDailyActivities:4},
-   fixedAppointments:[{date:'2026-12-22',title:'جولة القصر الملكي',place:'جولة القصر الملكي',start:870,duration:90}],consent:true};
+  // Exercise the real request builder, not a hand-written body that the UI cannot emit.
+  const at=Date.parse('2026-12-15T10:00:00Z');
+  const input=newTripForm.buildRequest({...newTripForm.initialForm(at),destination:'مدريد',
+   startDate:'2026-12-22',days:2,adults:2,children:0,basePlace:'مبيت اصطناعي',zone:'Europe/Madrid',
+   mode:'walk',start:'09:00',end:'19:00',interests:['culture'],pace:'full',
+   fixed:[{date:'2026-12-22',title:'جولة القصر الملكي',place:'جولة القصر الملكي',start:'14:30',duration:'90'}],
+   consent:true},requestId,at);
+  assert.deepEqual(input.travelers,{adults:2,children:0});
+  assert.equal(input.activityPreferences.maxDailyActivities,5);
   const jobs='/itineraries/jobs',draft='/itineraries/'+requestId;
   assert.equal((await post(jobs,{...input,destination:'different'})).status,400);
+  assert.equal((await post(jobs,{...input,travelers:{adults:3,children:0}})).status,400);
+  assert.equal((await post(jobs,{...input,activityPreferences:{...input.activityPreferences,maxDailyActivities:4}})).status,400);
   assert.equal(f.generationCalls(),0);
   assert.equal((await post(jobs,input)).status,200);
   const view=await (await get(draft)).json();

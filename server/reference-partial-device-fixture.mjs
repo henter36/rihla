@@ -15,9 +15,11 @@ const {days}=sample.draft.referencePlan;
 const appointment=sample.ownedAppointments[0];
 const expectedDates={startDate:days[0].date,endDate:days.at(-1).date,
  days:days.map(d=>({date:d.date,zone:d.zone,start:d.start,end:d.end}))};
+// Match the real dated request builder: two synthetic adults and the full pace (5).
 const template={destination:'مدريد',startDate:expectedDates.startDate,endDate:expectedDates.endDate,
+ travelers:{adults:2,children:0},
  planning:{basePlace:days[0].startPlace.name,zone:days[0].zone,mode:'walk',start:days[0].start,end:days[0].end},
- activityPreferences:{interests:['culture'],maxDailyActivities:4},
+ activityPreferences:{interests:['culture'],maxDailyActivities:5},
  fixedAppointments:[{date:appointment.date,title:appointment.title,place:appointment.place,
   start:appointment.start,duration:appointment.durationMinutes}],consent:true};
 function normalizeRequest(raw){
