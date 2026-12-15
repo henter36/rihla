@@ -19,6 +19,7 @@ function setup(t){
  const store=openOwnedStore(':memory:',{ownerId:'A'});
  hook.mock.restore();
  t.after(()=>store.close());
+ if(!(db instanceof DatabaseSync)){throw new Error('Expected an in-memory store connection')}
  assert.equal(db.prepare('PRAGMA database_list').get().file,'');
  const {request,draftReady,save}=example('unified-v28-suggested-trip');
  const flexible=prepareFirstFlexibleTrip({request,outcome:draftReady.outcome,save,tripId:draftReady.tripId});
@@ -29,7 +30,7 @@ function setup(t){
   db.prepare('INSERT INTO owned_trips(owner_id,id,revision,body) VALUES(?,?,?,?)').run(owner,trip.id,trip.revision,body);
   db.prepare("INSERT INTO owned_attempts(owner_id,id,created_at,status,result_trip_id) VALUES(?,?,1,'saved',?)").run(owner,trip.requestId,trip.id);
  }
- return {db,store,flexible,dated,seed};
+ return {store,flexible,dated,seed,mutate:sql=>db.exec(sql)};
 }
 
 test('internal list is minimal and details retain suggested dates and edited dated revision',t=>{
@@ -68,9 +69,9 @@ for(const [name,sql] of [
  ['stale body','UPDATE owned_trips SET revision=revision+1']
 ]){
  test('internal list and detail reject '+name,t=>{
-  const {db,store,seed,flexible}=setup(t);
+  const {mutate,store,seed,flexible}=setup(t);
   seed(flexible);
-  db.exec(sql);
+  mutate(sql);
   const error={code:'UNIFIED_SAVED_BINDING_INVALID'};
   assert.throws(()=>store.listUnifiedTrips(),error);
   assert.throws(()=>store.readUnifiedTrip(flexible.id),error);
