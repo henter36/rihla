@@ -83,7 +83,7 @@ test('expiry, corrupt snapshot and legacy reader cannot authorize a partial draf
  const damaged=JSON.parse(body);
  damaged.trip.referencePlan.days[0].transitionStatus='unaffected';
  f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(JSON.stringify(damaged));
- assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_DRAFT_INVALID'});
+ assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
  f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(body);
  f.advance(86400000);
  assert.equal(a.recover(id),null);
@@ -180,4 +180,36 @@ test('partial fixture binds the task version to the existing attempt and record'
  assert.throws(()=>v2.readModel(tripId),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
  assert.throws(()=>v2.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
  assert.equal(v1.readModel(tripId).referencePlan.readiness,'draft');
+});
+
+test('partial result integrity rejects even a valid-looking changed snapshot before save and after reopen',t=>{
+ const f=fixture(t),a=f.access();
+ a.claim(id,request);
+ const pending=a.complete(id,{tripId,request,response:response()});
+ const {body}=f.db.prepare('SELECT body FROM owned_generation_drafts').get();
+ const change=JSON.parse(body);
+ change.trip.referencePlan.days[1].visits[0].title='عنوان مختلف صالح شكليًا';
+ f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(JSON.stringify(change));
+ assert.throws(()=>f.access().recover(id),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.exportSnapshot(),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,0);
+ assert.equal(f.db.prepare('SELECT status FROM owned_attempts').get().status,'draft_ready');
+ f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(body+' ');
+ assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(body);
+ const receipt=a.saveDraft(id,approval);
+ assert.deepEqual(f.access().saveDraft(id,approval),receipt);
+ assert.deepEqual(f.access().readModel(tripId).referencePlan,pending.trip.referencePlan);
+ const saved=f.db.prepare('SELECT body FROM owned_trips').get().body;
+ f.db.prepare('UPDATE owned_trips SET body=?').run(saved+' ');
+ assert.throws(()=>a.readModel(tripId),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.list(),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.exportSnapshot(),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.recover(id),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ f.db.prepare('UPDATE owned_trips SET body=?').run(saved);
+ assert.deepEqual(a.saveDraft(id,approval),receipt);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
+ assert.doesNotMatch(JSON.stringify(a.exportSnapshot()),/partial_result_fingerprint/);
 });
