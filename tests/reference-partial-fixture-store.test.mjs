@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {createServer} from 'node:http';
+import {createReferenceFixtureHttp} from '../server/reference-fixture-http.mjs';
+import {partialReferenceJourney} from '../server/reference-partial-fixture-journey.mjs';
 import {readFileSync} from 'node:fs';
 import {initializeGenerationJobMetadata,generationJobAccess} from '../server/generation-job-store.mjs';
 import {referencePlanTaskDefinition} from '../server/reference-plan-task-definition.mjs';
@@ -118,4 +121,50 @@ test('partial model, list and internal export preserve draft readiness and omit 
  assert.throws(()=>a.readModel(tripId),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
  assert.throws(()=>a.list(),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
  assert.throws(()=>a.exportSnapshot(),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+});
+
+test('synthetic v3 HTTP saves once and reopens with no additional injected generation',async t=>{
+ const f=fixture(t),store=f.access();
+ let calls=0,authorized=true;
+ const scope={authorized:()=>authorized,assertLive(){if(!authorized)throw new Error('SESSION_NOT_LIVE')}};
+ const journey=partialReferenceJourney({store,assertLive:scope.assertLive,makeTripId:()=>tripId,
+  normalizeRequest:raw=>{
+   assert.deepEqual(raw,{requestId:id,consent:true});
+   return {requestId:id,request};
+  },generate:async()=>{calls++;return response()}});
+ const server=createServer(createReferenceFixtureHttp({scope,journey,clock:f.clock,
+  readOwnedAppointments:()=>sample.ownedAppointments,summaries:store.list,referenceFixtures:true,partialDrafts:true}));
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const origin='http://127.0.0.1:'+server.address().port;
+ const get=async(path,body,version='3')=>{
+  const headers={'Content-Type':'application/json'};
+  if(version!==null){headers['X-Rihla-Reference-Plan-Version']=version}
+  const res=await fetch(origin+path,{headers,method:body===undefined?'GET':'POST',body:body===undefined?undefined:JSON.stringify(body)});
+  return {status:res.status,body:await res.json()};
+ };
+ const start='/itineraries/jobs',draft='/itineraries/'+id,save=draft+'/approve',model='/trips/'+tripId+'/model';
+ assert.equal((await get(start,{requestId:id,consent:true},null)).status,409);
+ assert.equal((await get(start,{requestId:id,consent:true},'1')).status,409);
+ assert.equal(calls,0);
+ assert.equal((await get(start,{requestId:id,consent:true})).body.status,'draft_ready');
+ const view=await get(draft);
+ assert.equal(view.status,200);
+ assert.equal(view.body.canApprove,false);
+ assert.equal(view.body.canSaveDraft,true);
+ assert.equal(view.body.referencePlan.days[0].visits.find(v=>v.kind==='protected').start,870);
+ assert.equal(view.body.referencePlan.days[1].visits[0].start,600);
+ assert.equal(view.body.referencePlan.days[0].legs[2].status,'unverified');
+ assert.equal((await get(save,{...approval,saveMode:'planning'})).status,409);
+ const first=await get(save,approval);
+ assert.equal(first.status,201);
+ assert.equal(first.body.readiness,'draft');
+ assert.deepEqual(await get(save,approval),first);
+ assert.equal((await get('/me/trips')).body.trips[0].unverifiedLegCount,1);
+ assert.deepEqual((await get(model)).body.referencePlan,view.body.referencePlan);
+ assert.equal((await get(start,{requestId:id,consent:true})).body.status,'saved');
+ assert.equal(calls,1);
+ authorized=false;
+ assert.equal((await get(model)).status,401);
+ assert.equal(calls,1);
 });

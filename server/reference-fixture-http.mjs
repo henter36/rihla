@@ -11,7 +11,7 @@ const approvePath=new RegExp('^/itineraries/('+uuid+')/approve$');
 const modelPath=new RegExp('^/trips/('+uuid+')/model$');
 const idPattern=new RegExp('^'+uuid+'$');
 const blocked=new Set(['needs_input','partial_plan','review_needed']);
-const conflict=new Set(['GENERATION_REQUEST_ID_REUSED','GENERATION_ATTEMPT_ALREADY_RECORDED','REFERENCE_APPROVAL_STALE','REFERENCE_PROTECTED_CONFLICT']);
+const conflict=new Set(['GENERATION_REQUEST_ID_REUSED','GENERATION_ATTEMPT_ALREADY_RECORDED','REFERENCE_APPROVAL_STALE','REFERENCE_PROTECTED_CONFLICT','REFERENCE_PARTIAL_SAVE_STALE','REFERENCE_PARTIAL_RECORD_INVALID','REFERENCE_PARTIAL_DRAFT_INVALID']);
 const badInput=new Set(['REFERENCE_FIXTURE_INPUT_INVALID','REFERENCE_PLANNING_APPROVAL_REQUIRED']);
 const fail=code=>Object.assign(new Error(code),{code});
 
@@ -40,9 +40,14 @@ function statusFor(id,result){
 }
 function reply(data,status=200){return {status,data}}
 const missing=()=>reply({error:'NOT_FOUND'},404);
-function readDraft(id,{journey,clock,readOwnedAppointments}){
+function readDraft(id,{journey,clock,readOwnedAppointments,partialDrafts}){
  const result=journey.recover(id);
  if(result?.status!=='draft_ready')return missing();
+ if(partialDrafts){
+  return reply({status:'itinerary_draft',requestId:id,expiresAt:result.expiresAt,
+   trip:{id:result.draftTripId,revision:result.draftRevision},referencePlan:result.referencePlan,
+   canApprove:false,bookingExecuted:false,canSaveDraft:true});
+ }
  return reply(referenceDraftEnvelope(result,{now:clock(),ownedAppointments:readOwnedAppointments(id)}));
 }
 async function startJob(req,ctx){
@@ -55,6 +60,7 @@ async function startJob(req,ctx){
 async function approveDraft(req,id,ctx){
  const body=await readInput(req);
  ctx.scope.assertLive();
+ if(ctx.partialDrafts){return reply(ctx.journey.saveDraft(id,body),201)}
  const result=ctx.journey.recover(id);
  if(result?.status!=='draft_ready')throw fail('REFERENCE_APPROVAL_STALE');
  return reply(referenceSavedEnvelope(ctx.journey.approve(id,result.draftTripId,body)),201);
@@ -68,7 +74,7 @@ const routes=[
  ['GET',draftPath,(_req,id,ctx)=>readDraft(id,ctx)],
  ['POST',approvePath,(req,id,ctx)=>approveDraft(req,id,ctx)],
  ['GET',/^\/me\/trips$/,(_req,_id,{summaries})=>reply({trips:summaries()})],
- ['GET',modelPath,(_req,id,{journey})=>{const trip=journey.get(id);return trip?reply(referenceModelEnvelope(trip)):missing()}]
+ ['GET',modelPath,(_req,id,{journey,partialDrafts})=>{const trip=journey.get(id);if(!trip)return missing();return reply(partialDrafts?trip:referenceModelEnvelope(trip))}]
 ];
 function errorReply(e){
  if(conflict.has(e?.code))return reply({error:e.code},409);
@@ -76,16 +82,25 @@ function errorReply(e){
  return reply({error:'REFERENCE_FIXTURE_UNAVAILABLE'},503);
 }
 
-export function createReferenceFixtureHttp({scope,journey,clock,readOwnedAppointments,summaries,referenceFixtures=false}={}){
+export function createReferenceFixtureHttp({scope,journey,clock,readOwnedAppointments,summaries,referenceFixtures=false,partialDrafts=false}={}){
  if(referenceFixtures!==true||typeof scope?.authorized!=='function'||typeof scope.assertLive!=='function'||
   typeof clock!=='function'||typeof readOwnedAppointments!=='function'||typeof summaries!=='function'){
   throw fail('REFERENCE_FIXTURE_ACCESS_REQUIRED');
  }
- const ctx={scope,journey,clock,readOwnedAppointments,summaries};
+ if(typeof partialDrafts!=='boolean'||(partialDrafts&&typeof journey?.saveDraft!=='function')){throw fail('REFERENCE_FIXTURE_ACCESS_REQUIRED')}
+ const ctx={scope,journey,clock,readOwnedAppointments,summaries,partialDrafts};
  return async (req,res)=>{
   try{
    scope.assertLive();
    const path=req.url?.split('?')[0]??'';
+   // The dedicated synthetic host is opt-in; an old client cannot receive
+   // a draft as though it were a legacy executable reference plan.
+   if(partialDrafts&&req.headersDistinct?.['x-rihla-reference-plan-version']?.length!==1){
+    return send(res,scope,409,{error:'REFERENCE_PARTIAL_CLIENT_REQUIRED'});
+   }
+   if(partialDrafts&&req.headers['x-rihla-reference-plan-version']!=='3'){
+    return send(res,scope,409,{error:'REFERENCE_PARTIAL_CLIENT_REQUIRED'});
+   }
    for(const [method,pattern,handle] of routes){
     const match=pattern.exec(path);
     if(req.method===method&&match){

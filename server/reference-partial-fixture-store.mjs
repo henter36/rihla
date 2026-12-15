@@ -56,7 +56,9 @@ function summary(trip,at){
  const {days}=trip.referencePlan,first=days[0],last=days.at(-1);
  const cities=[...new Set(days.map(d=>d.city))];
  const unverifiedLegCount=days.reduce((n,d)=>n+d.legs.filter(l=>l.status==='unverified').length,0);
- const phase=localDate(first.zone,at)<first.date?'before':localDate(last.zone,at)>last.date?'after':'during';
+ let phase='during';
+ if(localDate(first.zone,at)<first.date){phase='before'}
+ else if(localDate(last.zone,at)>last.date){phase='after'}
  const unknown=()=>({done:null,total:null});
  return {id:trip.id,revision:trip.revision,kind:'private_reference_trip',referencePlanVersion:3,
   readiness:'draft',unverifiedLegCount,destination:cities.join(' — '),destinationCity:cities.length===1?cities[0]:null,
