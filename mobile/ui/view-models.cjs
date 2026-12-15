@@ -72,6 +72,7 @@ function actionsView(actions){
 
 const placeName=t=>t.destination??'رحلة بلا وجهة بعد';
 function otherTripView(t){
+ if(t.readiness==='draft'){return {id:t.id,title:placeName(t),subtitle:f.dateRange(t.startDate,t.endDate),tag:'مسودة · فيها انتقال غير متحقق',cta:null}}
  if(t.phase==='planning')return {id:t.id,title:placeName(t),subtitle:t.startDate?`مسودة · ${f.dateRange(t.startDate,t.endDate)}`:'مسودة · التواريخ غير محددة',tag:'مسودة',cta:null};
  if(t.phase==='after')return {id:t.id,title:placeName(t),subtitle:['انتهت',f.monthYear(t.startDate),f.tripLength(t.startDate,t.endDate)].filter(Boolean).join(' · '),tag:null,cta:'استخدمها قالبًا'};
  return {id:t.id,title:placeName(t),subtitle:f.dateRange(t.startDate,t.endDate)??'',tag:null,cta:null};
@@ -86,6 +87,10 @@ function tripsView({trips,actions,today,actionsUnavailable=false}){
  if(focus&&!actionsUnavailable&&Number.isInteger(focus.actionCount)&&focus.actionCount!==actionItems.length)
   warnings.push(`عدد الإجراءات في الملخص (${focus.actionCount}) لا يطابق القائمة (${actionItems.length})`);
  const book=focus?.stages?.book;
+ let countdown=null;
+ if(focus?.phase==='before'){countdown=f.inDays(f.daysBetween(today,focus.startDate))}
+ if(focus?.phase==='during'){countdown='الرحلة جارية'}
+ if(focus?.readiness==='draft'){countdown='مسودة · فيها انتقال غير متحقق'}
  const remainingBookings=known(book)?Math.max(0,book.total-book.done):0;
  return {
   empty:!focus,
@@ -93,7 +98,7 @@ function tripsView({trips,actions,today,actionsUnavailable=false}){
   badge:nav.badgeLabel(focus&&focus.phase!=='after'?actionItems.length:0),
   focus:focus&&{
    id:focus.id,title:placeName(focus),
-   countdown:focus.phase==='before'?f.inDays(f.daysBetween(today,focus.startDate)):focus.phase==='during'?'الرحلة جارية':null,
+   countdown,
    meta:[f.dateRange(focus.startDate,focus.endDate),f.tripLength(focus.startDate,focus.endDate),f.travelers(focus.travelers)].filter(Boolean).join(' · '),
    image:focus.image??null,
    // A trip the model planned holds no booking, link or manage state (#557): its plan only.
@@ -137,7 +142,19 @@ function duringView(now){
   // No estimate → say so; never invent a departure time.
   leaveHint:leaveAt?null:'وقت المغادرة غير محسوب بعد',suggestion:d.suggestion?.text??null,offline:!!d.offline};
 }
-function nowView({now,trip,unavailable=false}){
+function draftNow(plan){
+ const fixed=[];
+ if(plan?.version===3 && plan.readiness==='draft'){
+  for(const day of plan.days){
+   for(const visit of day.visits){
+    if(visit.kind==='protected'){fixed.push([f.dayDate(day.date),f.clock(visit.start),visit.title].join(' · '))}
+   }
+  }
+ }
+ return {mode:'idle',title:'مسودة، غير جاهزة للتنفيذ',hint:fixed.length?'مواعيدك الثابتة\n'+fixed.join('\n'):'راجع المسودة في «رحلاتي» قبل الانطلاق.'};
+}
+function nowView({now,trip,unavailable=false,draftPlan}){
+ if(trip?.readiness==='draft'){return draftNow(draftPlan)}
  // A failed load is not «no trip» (#411): say it could not be loaded.
  if(unavailable&&trip)return {mode:'unavailable',title:'تعذر تحميل «الآن»',hint:'بقية التطبيق يعمل، وبرنامج الرحلة متاح من «رحلاتي».'};
  if(!now||now.phase==='none'||now.phase==='planning')return {mode:'idle',title:'لا رحلة قريبة',hint:'ابدأ رحلة من «رحلاتي» وستظهر هنا قائمة التجهيز.'};

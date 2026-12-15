@@ -311,12 +311,13 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const approve=()=>call(api.approve(attempt,review.reviewId),r=>{onAttempt?.(null);onSaved(r.trip.id,r.trip.destination??form.destination.trim())});
  const reference=draft&&rv.fromDraft(draft);
  const planned=reference&&rv.planView(reference.plan);
+ const saveTitle=reference?.draftOnly?'احفظ كمسودة في «رحلاتي»':rv.SAVE.cta;
  const saveReference=()=>{
   setBusy(true);setError('');
-  api.approveReference(attempt,rv.saveBody(reference.revision)).then(r=>{
+  api.approveReference(attempt,rv.saveBody(reference.revision,reference.draftOnly)).then(r=>{
    const id=rv.savedTripId(r);
    onAttempt?.(null);
-   if(id)onSaved(id,r?.trip?.destination??form.destination.trim());
+   if(id){onSaved(id,r?.trip?.destination??form.destination.trim(),reference.draftOnly)}
   }).catch(e=>{
    const out=rv.saveError(e);
    setError(out.text);setAccepted(false);
@@ -367,7 +368,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} aria-checked={accepted} onPress={()=>setAccepted(v=>!v)} style={[s.consent,accepted&&s.chipOn]}>
     <Txt>{accepted?'☑':'☐'} {rv.SAVE.consent}</Txt>
    </Pressable>
-   <Button title={busy?rv.SAVE.saving:rv.SAVE.cta} disabled={busy||!accepted||!reference.canSave} onPress={saveReference}/>
+   <Button title={busy?rv.SAVE.saving:saveTitle} disabled={busy||!accepted||!reference.canSave} onPress={saveReference}/>
    <Button variant="quiet" title="ابدأ من جديد" disabled={busy} onPress={()=>{setDraft(null);setAttempt(null);setAccepted(false);onAttempt?.(null);setStep('basics')}}/></>}
 
   {step==='outcome'&&outcome&&<>

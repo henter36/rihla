@@ -45,11 +45,16 @@ async function readJson(response) {
   }
 }
 
-function createApiSource({base, token, fetcher = globalThis.fetch, timeoutMs = 15000}) {
+function referenceHeaders(health) {
+  return health?.generationStrategy === 'reference_model' && health.referencePlanVersion === 3
+    ? {'X-Rihla-Reference-Plan-Version': '3'} : {};
+}
+
+function createApiSource({base, token, health, fetcher = globalThis.fetch, timeoutMs = 15000}) {
   if (!base || !token) throw new Error('عنوان الخادم والرمز مطلوبان');
   const root = trimSlashes(base);
   async function call(method, path, body) {
-    const headers = {Authorization: 'Bearer ' + token};
+    const headers = {Authorization: 'Bearer ' + token, ...referenceHeaders(health)};
     const init = {method, headers};
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -63,4 +68,4 @@ function createApiSource({base, token, fetcher = globalThis.fetch, timeoutMs = 1
   return {preview: false, get: path => call('GET', path), put: (path, body) => call('PUT', path, body), post: (path, body) => call('POST', path, body), delete: path => call('DELETE', path)};
 }
 
-module.exports = {createApiSource, localToday};
+module.exports = {createApiSource, localToday, referenceHeaders};

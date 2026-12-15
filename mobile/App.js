@@ -6,13 +6,13 @@ import AppShell from './ui/AppShell';
 import {MonitoringScope} from './ui/monitoring';
 import {FixtureContext} from './ui/fixture-context';
 import {createContractMock,PREVIEW_TODAY} from './ui/contract-mock';
-const {createApiSource,localToday}=require('./ui/api-source.cjs');
+const {createApiSource:apiSource,localToday,referenceHeaders}=require('./ui/api-source.cjs');
 import {openOfflineStore} from './ui/offline-store';
 import TravelerEntry from './TravelerEntry';
 import {clearDevSession,loadDevSession,saveDevSession} from './session-store';
 const em=require('./entry-model.cjs');
 import React,{useEffect,useState} from 'react';
-const openDevShell=(base,token)=>({source:createApiSource({base,token}),offline:openOfflineStore({base,token})});
+const openDevShell=(base,token,health)=>({source:apiSource({base,token,health}),offline:openOfflineStore({base,token})});
 import {ActivityIndicator,Linking,Platform,Pressable,SafeAreaView,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 const time=n=>`${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
 const fmtMode=m=>({car:'سيارة',walk:'مشي',transit:'نقل عام',taxi:'أجرة'})[m]??m;
@@ -39,14 +39,23 @@ function DevApp(){
  return <SafeAreaView style={s.safe}><ScrollView contentContainerStyle={s.body}><Text style={s.logo}>رِحلة — اختبار الأجهزة</Text><View style={s.card}><Text style={s.heading}>اختر اتصال التطوير</Text><Text style={s.muted}>استخدم 8788 للبيانات الاصطناعية. لا تدخل مفاتيح إنتاج أو بيانات شخصية. على جهاز فعلي اختر عنوان HTTPS موثوقًا من الشبكة الخاصة. لا تعطّل حماية الجهاز.</Text><Input value={address} onChangeText={setAddress} placeholder="عنوان خادم الاختبار"/><Button title="متابعة" onPress={()=>{try{setSession(normalizeEndpoint(address));setConnectionError('')}catch(e){setConnectionError(e.message)}}}/>{connectionError!==''&&<Text accessibilityRole="alert" style={s.error}>{connectionError}</Text>}</View><View style={s.card}><Text style={s.heading}>الواجهة الجديدة (معاينة)</Text><Text style={s.muted}>رحلاتي · الآن · حسابي ببيانات تجريبية من contracts/examples. لا تتصل بأي خادم.</Text><Button title="معاينة الواجهة الجديدة" secondary onPress={()=>setPreview({source:createContractMock(),offline:openOfflineStore({base:'preview',token:'preview'})})}/></View></ScrollView></SafeAreaView>
 }
 function DevSession({base,fixture,disconnect}){const [shell,setShell]=useState(null),[nearQuery,setNearQuery]=useState(''),[nearCategory,setNearCategory]=useState('restaurant'),[nearOrigin,setNearOrigin]=useState('locality'),[nearFix,setNearFix]=useState(null),[nearLocality,setNearLocality]=useState(''),[nearLat,setNearLat]=useState(''),[nearLng,setNearLng]=useState(''),[nearRadius,setNearRadius]=useState('3000'),[nearOpen,setNearOpen]=useState(false),[nearRoute,setNearRoute]=useState('none'),[outingMinutes,setOutingMinutes]=useState(0),[visitMinutes,setVisitMinutes]=useState(30),[nearResults,setNearResults]=useState(null);const [token,setToken]=useState(''),[tab,setTab]=useState('trips'),[trips,setTrips]=useState([]),[trip,setTrip]=useState(null),[issues,setIssues]=useState([]),[proposal,setProposal]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[destination,setDestination]=useState(''),[startDate,setStart]=useState('2027-01-01'),[endDate,setEnd]=useState('2027-01-03'),[prefs,setPrefs]=useState('تجارب محلية عائلية متنوعة'),[research,setResearch]=useState(null),[health,setHealth]=useState(null),[basePlace,setBasePlace]=useState(''),[zone,setZone]=useState(''),[planMode,setPlanMode]=useState('walk'),[placeResults,setPlaceResults]=useState(null);
+ const createApiSource=options=>apiSource({...options,health});
  // #306: reopen the remembered connection directly, and remember it once the new shell opens.
  const [memo]=useState(()=>{const r=em.readRemembered(loadDevSession());return r&&r.base===base?r.token:null}),[waking,setWaking]=useState(!!memo);
- useEffect(()=>{if(memo){setToken(memo);setShell(openDevShell(base,memo))}setWaking(false)},[]);
+ useEffect(()=>{
+  if(!memo){setWaking(false);return}
+  let active=true;
+  setToken(memo);
+  const restore=h=>{if(active){setShell(openDevShell(base,memo,h));setWaking(false)}};
+  if(fixture){request('/health').then(restore,()=>restore(null))}
+  else{restore(null)}
+  return ()=>{active=false};
+ },[]);
  useEffect(()=>{if(shell&&token)saveDevSession(em.rememberText({base,token}))},[shell]);
 async function request(path,data){if(path!=='/health'&&fixture&&(!health?.fixture||!token.startsWith('rihla-fixture-')))throw Error('اتصل بخادم الاختبار الاصطناعي أولًا');const r=await fetch(base+path,{method:data===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(data===undefined?{}:{body:JSON.stringify(data)})});const j=await r.json();if(!r.ok&&!(r.status===422&&['route_review_blocked','active_replan_blocked'].includes(j.status)))throw Error(j.message??j.error??'تعذر تنفيذ الطلب');return j;}
 async function run(fn){if(busy)return;setBusy(true);setError('');try{await fn()}catch(e){setError(e.message??'تعذر الاتصال')}finally{setBusy(false)}}
 const searchNear=()=>run(async()=>{setNearResults(null);const origin=nearOrigin==='locality'?{kind:'locality',locality:nearLocality.trim()}:nearOrigin==='gps'?nearbyOrigin(nearFix):{kind:'point',point:{latitude:Number(Number(nearLat).toFixed(3)),longitude:Number(Number(nearLng).toFixed(3))}};if(nearOrigin==='point'&&(!nearLat.trim()||!nearLng.trim()||!Number.isFinite(origin.point.latitude)||!Number.isFinite(origin.point.longitude)))throw Error('أدخل إحداثيات صالحة');const result=await request('/discover/nearby',{...(nearQuery.trim()?{query:nearQuery.trim()}:{}),...(nearCategory!=='any'?{category:nearCategory}:{}),origin,openNow:nearOpen,consent:true,...(nearOrigin!=='locality'?{radiusMeters:Number(nearRadius),rank:'distance',...(nearRoute!=='none'?{routeMode:nearRoute}:{}),...(outingMinutes&&nearRoute!=='none'?{outing:{availableMinutes:outingMinutes,visitMinutes}}:{})}:{})});setNearResults(result);});
-const load=()=>run(async()=>{const h=await request('/health');if(fixture&&h.fixture!==true)throw Error('هذا ليس خادم الاختبار الاصطناعي');if(fixture&&!token.startsWith('rihla-fixture-'))throw Error('أدخل رمز الاختبار المؤقت فقط');if(!fixture&&h.fixture===true)throw Error('اختر منفذ الاختبار 8788');const r=await fetch(base+'/trips',{headers:{Authorization:'Bearer '+token}});if(!r.ok)throw Error('تعذر الاتصال أو رمز غير صحيح');const rows=await r.json();setHealth(h);setTrips(rows);});
+const load=()=>run(async()=>{const h=await request('/health');if(fixture&&h.fixture!==true){throw new Error('هذا ليس خادم الاختبار الاصطناعي');}if(fixture&&!token.startsWith('rihla-fixture-')){throw new Error('أدخل رمز الاختبار المؤقت فقط');}if(!fixture&&h.fixture===true){throw new Error('اختر منفذ الاختبار 8788');}const r=await fetch(base+'/trips',{headers:{Authorization:'Bearer '+token,...referenceHeaders(h)}});if(!r.ok){throw new Error('تعذر الاتصال أو رمز غير صحيح');}const rows=await r.json();setHealth(h);setTrips(rows);});
 const open=t=>run(async()=>{const r=await request('/trips/'+t.id);setTrip(r.trip);setIssues(r.issues);setProposal(null);setTab('trips')});
 const change=(day,minutes)=>run(async()=>{setProposal(await request(`/trips/${trip.id}/proposals`,{kind:'delay',day,minutes}))});
 if(waking)return null;

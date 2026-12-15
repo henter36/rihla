@@ -83,7 +83,7 @@ test('expiry, corrupt snapshot and legacy reader cannot authorize a partial draf
  const damaged=JSON.parse(body);
  damaged.trip.referencePlan.days[0].transitionStatus='unaffected';
  f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(JSON.stringify(damaged));
- assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_DRAFT_INVALID'});
+ assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
  f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(body);
  f.advance(86400000);
  assert.equal(a.recover(id),null);
@@ -180,4 +180,95 @@ test('partial fixture binds the task version to the existing attempt and record'
  assert.throws(()=>v2.readModel(tripId),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
  assert.throws(()=>v2.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
  assert.equal(v1.readModel(tripId).referencePlan.readiness,'draft');
+});
+
+test('partial result integrity rejects even a valid-looking changed snapshot before save and after reopen',t=>{
+ const f=fixture(t),a=f.access();
+ a.claim(id,request);
+ const pending=a.complete(id,{tripId,request,response:response()});
+ const {body}=f.db.prepare('SELECT body FROM owned_generation_drafts').get();
+ const change=JSON.parse(body);
+ change.trip.referencePlan.days[1].visits[0].title='عنوان مختلف صالح شكليًا';
+ f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(JSON.stringify(change));
+ assert.throws(()=>f.access().recover(id),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.exportSnapshot(),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,0);
+ assert.equal(f.db.prepare('SELECT status FROM owned_attempts').get().status,'draft_ready');
+ f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(body+' ');
+ assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(body);
+ const receipt=a.saveDraft(id,approval);
+ assert.deepEqual(f.access().saveDraft(id,approval),receipt);
+ assert.deepEqual(f.access().readModel(tripId).referencePlan,pending.trip.referencePlan);
+ const saved=f.db.prepare('SELECT body FROM owned_trips').get().body;
+ f.db.prepare('UPDATE owned_trips SET body=?').run(saved+' ');
+ assert.throws(()=>a.readModel(tripId),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.list(),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.exportSnapshot(),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.recover(id),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ f.db.prepare('UPDATE owned_trips SET body=?').run(saved);
+ assert.deepEqual(a.saveDraft(id,approval),receipt);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
+ assert.doesNotMatch(JSON.stringify(a.exportSnapshot()),/partial_result_fingerprint/);
+});
+
+test('lost HTTP save receipt and concurrent retries recover one saved partial trip without redispatch',async t=>{
+ const f=fixture(t),store=f.access();
+ let calls=0,dropped=false;
+ const scope={authorized:()=>true,assertLive(){}};
+ const journey=partialReferenceJourney({store,assertLive:scope.assertLive,makeTripId:()=>tripId,
+  normalizeRequest:raw=>{
+   assert.deepEqual(raw,{requestId:id,consent:true});
+   return {requestId:id,request};
+  },generate:async()=>{calls++;return response()}});
+ const handler=createReferenceFixtureHttp({scope,journey,clock:f.clock,
+  readOwnedAppointments:()=>sample.ownedAppointments,summaries:store.list,referenceFixtures:true,partialDrafts:true});
+ const save='/itineraries/'+id+'/approve';
+ // Lose the actual HTTP response after the first transaction committed.
+ // Do not inject an artificial database error or merely ignore the receipt.
+ const server=createServer((req,res)=>{
+  if(req.method==='POST'&&req.url===save&&!dropped){
+   const end=res.end;
+   res.end=function(...args){
+    if(!dropped&&this.statusCode===201){
+     dropped=true;
+     this.destroy();
+     return this;
+    }
+    return end.apply(this,args);
+   };
+  }
+  return handler(req,res);
+ });
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
+ t.after(()=>new Promise(resolve=>{server.close(resolve);server.closeAllConnections()}));
+ const origin='http://127.0.0.1:'+server.address().port;
+ const headers={'Content-Type':'application/json','X-Rihla-Reference-Plan-Version':'3'};
+ const send=async(path,body)=>{
+  const res=await fetch(origin+path,{headers,method:body===undefined?'GET':'POST',body:body===undefined?undefined:JSON.stringify(body)});
+  return {status:res.status,body:await res.json()};
+ };
+ const raw={requestId:id,consent:true};
+ assert.equal((await send('/itineraries/jobs',raw)).body.status,'draft_ready');
+ const plan=(await send('/itineraries/'+id)).body.referencePlan;
+ await assert.rejects(send(save,approval),TypeError);
+ assert.equal(dropped,true);
+ const recovered=await send('/itineraries/jobs/'+id);
+ assert.deepEqual(recovered,{status:200,body:{requestId:id,status:'saved',savedTripId:tripId}});
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
+ const retries=await Promise.all(Array.from({length:4},()=>send(save,approval)));
+ for(const retry of retries){
+  assert.deepEqual(retry,{status:201,body:{status:'itinerary_saved',trip:{id:tripId,revision:2},bookingExecuted:false,readiness:'draft'}});
+ }
+ assert.equal((await send(save,{...approval,baseRevision:2})).status,409);
+ const list=await send('/me/trips');
+ assert.equal(list.body.trips.length,1);
+ assert.equal(list.body.trips[0].unverifiedLegCount,1);
+ assert.deepEqual((await send('/trips/'+tripId+'/model')).body.referencePlan,plan);
+ assert.equal((await send('/itineraries/jobs',raw)).body.status,'saved');
+ assert.equal(calls,1);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
 });

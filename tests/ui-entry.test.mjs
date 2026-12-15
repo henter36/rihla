@@ -38,7 +38,8 @@ test('entry: the traveler build shows no server choice, token, legacy screens or
 test('entry: a dev build reopens the shell directly, and «خروج» forgets the connection', () => {
   const app = read('mobile/App.js');
   assert.match(app, /useState\(\(\)=>em\.readRemembered\(loadDevSession\(\)\)\)/);
-  assert.match(app, /setShell\(openDevShell\(base,memo\)\)/);
+  assert.ok(app.includes("if(fixture){request('/health').then(restore,()=>restore(null))}"));
+  assert.match(app, /setShell\(openDevShell\(base,memo,h\)\)/);
   assert.match(app, /if\(shell&&token\)saveDevSession\(em\.rememberText\(\{base,token\}\)\)/);
   assert.match(app, /onExit=\{\(\)=>\{clearDevSession\(\);setShell\(null\)\}\}/);
   assert.match(app, /disconnect=\{\(\)=>\{clearDevSession\(\);setSession\(null\)\}\}/);
