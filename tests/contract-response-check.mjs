@@ -121,3 +121,8 @@ export function assertCurrentResponse(operation,status,value) {
   }
   assert.fail('Unsupported response root: '+operation);
 }
+
+// Standalone design fragments can reference the official schemas without registering new routes.
+export function assertSchemaFragment(schema,value) {
+  check(schema,value,'fragment');
+}
