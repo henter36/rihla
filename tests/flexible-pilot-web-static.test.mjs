@@ -12,7 +12,8 @@ test('operator web export and authorized API share a loopback origin without dis
  t.after(()=>rmSync(root,{recursive:true,force:true}));
  const directory=join(root,'dist');
  mkdirSync(join(directory,'_expo'),{recursive:true});
- mkdirSync(join(directory,'assets'));
+ mkdirSync(join(directory,'assets','node_modules','@expo-google-fonts','ibm-plex-sans-arabic'),{recursive:true});
+ writeFileSync(join(directory,'assets','node_modules','@expo-google-fonts','ibm-plex-sans-arabic','Arabic font.ttf'),'test font');
  writeFileSync(join(directory,'index.html'),'<html><script src="/_expo/app.js"></script></html>');
  writeFileSync(join(directory,'_expo','app.js'),'console.log("fixture")');
  writeFileSync(join(directory,'_expo','app.js.map'),'private map');
@@ -29,7 +30,17 @@ test('operator web export and authorized API share a loopback origin without dis
  assert.equal(asset.status,200);
  assert.equal(asset.headers.get('cache-control'),'no-store');
  assert.equal(await asset.text(),'console.log("fixture")');
- for(const path of ['/.env','/_expo/app.js.map','/assets/private.js','/private.txt']){
+ const fontPath='/assets/node_modules/';
+ for(const scope of ['@expo-google-fonts','%40expo-google-fonts']){
+  const font=await fetch(base+fontPath+scope+'/ibm-plex-sans-arabic/Arabic%20font.ttf?asset=1');
+  assert.equal(font.status,200);
+  assert.equal(font.headers.get('content-type'),'font/ttf');
+  assert.equal(await font.text(),'test font');
+ }
+ for(const path of ['/.env','/_expo/app.js.map','/assets/private.js','/private.txt',
+  '/assets/node_modules%2F@expo-google-fonts/ibm-plex-sans-arabic/Arabic%20font.ttf',
+  '/assets/node_modules%5C@expo-google-fonts/ibm-plex-sans-arabic/Arabic%20font.ttf',
+  '/assets/%ZZ','/assets/%00','/assets/node_modules/%2540expo-google-fonts/ibm-plex-sans-arabic/Arabic%20font.ttf']){
   const res=await fetch(base+path);
   assert.notEqual(res.status,200);
  }
