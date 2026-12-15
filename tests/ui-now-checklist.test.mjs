@@ -55,7 +55,9 @@ test('checklist: the Now screen keeps no ticks of its own; the shell stores them
   assert.match(now, /cm\.applyChecks\(view\.groups,checks\)/);
   const shell = read('mobile/ui/AppShell.js');
   assert.match(shell, /store\?\.saveChecks\?\.\(next\)/);
-  assert.match(shell, /cm\.readChecks\(checksText,data\.focus\.id\)/);
+  assert.match(shell, /checklistProps\(data\.focus,checksText,toggleCheck\)/);
+  assert.match(shell, /cm\.readChecks\(checksText,focus\.id\)/);
+  assert.match(shell, /toggleCheck\(focus\.id,itemId,done\)/);
   const store = read('mobile/ui/offline-store.js');
   assert.match(store, /loadChecks: \(\) => readText\(key, 'checks'\)/);
   // Signing out of the device session removes the ticks with the rest of the account's files.
