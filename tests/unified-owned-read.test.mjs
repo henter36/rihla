@@ -67,13 +67,13 @@ for(const [name,sql] of [
  ['missing attempt','DELETE FROM owned_attempts'],
  ['stale body','UPDATE owned_trips SET revision=revision+1']
 ]){
- test('internal list and detail reject '+name,t=>{
+ test('internal list flags and detail rejects '+name,t=>{
   const {mutate,store,seed,flexible}=setup(t);
   seed(flexible);
   mutate(sql);
   const error={code:'UNIFIED_SAVED_BINDING_INVALID'};
   assert.throws(()=>store.previewUnifiedPrivacyTrips(),error);
-  assert.throws(()=>store.listUnifiedTrips(),error);
+  assert.deepEqual(store.listUnifiedTrips(),{trips:[],incomplete:true});
   assert.throws(()=>store.readUnifiedTrip(flexible.id),error);
  });
 }
@@ -172,4 +172,77 @@ test('conditional daily preview does not invent a whole journey when origin is u
  const [preview]=store.previewUnifiedPrivacyTrips();
  assert.deepEqual(Object.keys(preview.schedule.suggestedProgram),['days']);
  assert.equal(preview.schedule.suggestedProgram.days.length,4);
+});
+
+function seedMiddleRow(seed,dated,owner='A'){
+ const middle={...dated,id:randomUUID(),requestId:randomUUID()};
+ seed(middle,owner);
+ return middle.id;
+}
+for(const [label,change] of [
+ ['truncated JSON',"body='{'"],
+ ['unknown envelope',"body='{}'"],
+ ['unsupported version',"body=json_set(body,'$.schemaVersion',99)"],
+ ['invalid saved content',"body=json_remove(body,'$.trip.context')"],
+ ['stale revision','revision=revision+1']
+]){
+ test('one unreadable row keeps both healthy summaries in order: '+label,t=>{
+  const {store,seed,dated,flexible,mutate}=setup(t);
+  seed(flexible);
+  const id=seedMiddleRow(seed,dated);
+  seed(dated);
+  const healthy=store.listUnifiedTrips().trips.filter(x=>x.id!==id);
+  assert.deepEqual(healthy.map(x=>x.id),[dated.id,flexible.id]);
+  mutate("UPDATE owned_trips SET "+change+" WHERE rowid=2");
+  assert.deepEqual(store.listUnifiedTrips(),{trips:healthy,incomplete:true});
+  assert.deepEqual(store.readUnifiedTrip(dated.id),dated);
+  assert.deepEqual(store.readUnifiedTrip(flexible.id),flexible);
+  assert.throws(()=>store.readUnifiedTrip(id),{code:/^UNIFIED_SAVED_(RECORD|BINDING)_INVALID$/});
+  assert.throws(()=>store.previewUnifiedPrivacyTrips(),{code:/^UNIFIED_SAVED_(RECORD|BINDING)_INVALID$/});
+  assert.deepEqual(store.listUnifiedTrips(),{trips:healthy,incomplete:true});
+ });
+}
+
+test('corruption under another owner changes neither visibility nor completeness',t=>{
+ const {store,seed,dated,flexible,mutate}=setup(t);
+ seed(flexible);
+ const id=seedMiddleRow(seed,dated,'B');
+ const before=store.listUnifiedTrips();
+ mutate("UPDATE owned_trips SET body='{' WHERE owner_id='B'");
+ assert.deepEqual(store.listUnifiedTrips(),before);
+ assert.equal(store.readUnifiedTrip(id),null);
+ assert.equal(store.previewUnifiedPrivacyTrips().length,1);
+});
+
+test('database failures remain errors instead of reporting an empty list',t=>{
+ const {store,mutate}=setup(t);
+ mutate('DROP TABLE owned_attempts');
+ assert.throws(()=>store.listUnifiedTrips(),{code:'ERR_SQLITE_ERROR'});
+});
+
+test('a repaired binding restores completeness without rewriting either trip',t=>{
+ const {store,seed,dated,flexible,mutate}=setup(t);
+ seed(flexible);
+ seed(dated);
+ const complete=store.listUnifiedTrips();
+ mutate("UPDATE owned_attempts SET status='blocked' WHERE rowid=1");
+ assert.deepEqual(store.listUnifiedTrips(),{trips:[complete.trips[0]],incomplete:true});
+ assert.throws(()=>store.previewUnifiedPrivacyTrips(),{code:'UNIFIED_SAVED_BINDING_INVALID'});
+ mutate("UPDATE owned_attempts SET status='saved' WHERE rowid=1");
+ assert.deepEqual(store.listUnifiedTrips(),complete);
+ assert.deepEqual(store.readUnifiedTrip(flexible.id),flexible);
+ assert.equal(store.previewUnifiedPrivacyTrips().length,2);
+});
+
+test('separate legacy and reference formats do not flag a missing unified trip',t=>{
+ const {store,seed,dated,mutate}=setup(t);
+ seed(dated);
+ const complete=store.listUnifiedTrips();
+ mutate(`INSERT INTO owned_trips(id,owner_id,revision,body) VALUES
+ ('legacy','A',1,'{"kind":"private_trip"}'),
+ ('older','A',1,'{"days":[]}'),
+ ('reference','A',1,'{"kind":"private_reference_trip"}')`);
+ assert.deepEqual(store.listUnifiedTrips(),complete);
+ assert.equal(store.readUnifiedTrip('legacy'),null);
+ assert.equal(store.readUnifiedTrip('reference'),null);
 });
