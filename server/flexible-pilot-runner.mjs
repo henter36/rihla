@@ -5,7 +5,7 @@ import {writeFileSync,realpathSync,statSync,existsSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {performance} from 'node:perf_hooks';
-import {flexiblePilotBudgetQuote,flexiblePilotRequestPlan,reserveFlexiblePilotBudget} from './flexible-pilot-admission.mjs';
+import {flexiblePilotBudgetQuote,flexiblePilotRequestPlan,reserveFlexiblePilotBudget,assertFlexiblePilotApproval} from './flexible-pilot-admission.mjs';
 import {flexiblePilotReport} from './flexible-plan-pilot-report.mjs';
 import {meterProviderCall,openAIRate} from './provider-meter.mjs';
 import {dailyLimit} from './provider-usage.mjs';
@@ -39,6 +39,14 @@ function checkRates(env,quote){
   Math.ceil(rates.searchUsdPerCall*1e6)>c.searchMicrosPerCall){
   throw fail('PILOT_RATE_BOUND_MISMATCH');
  }
+}
+// Read-only startup gate. No usage ledger, reservation, or provider request.
+export function inspectFlexiblePublicPilotAdmission({env,rateCard,approval}){
+ const directory=checkConfiguration(env,globalThis.fetch,undefined);
+ const quote=flexiblePilotBudgetQuote(env,rateCard);
+ checkRates(env,quote);
+ assertFlexiblePilotApproval(quote,approval);
+ return {directory,quote};
 }
 function budgetObservation(report,card){
  const {inputTokens,outputTokens,searchCalls}=report.usage;

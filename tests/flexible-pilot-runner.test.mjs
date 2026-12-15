@@ -189,3 +189,39 @@ test('loopback review host uses the app transport, one metered pilot dispatch an
  assert.equal((await recovery.start(approved.body)).status,'unavailable');
  assert.equal(f.calls(),1);
 });
+
+test('provider web startup is fail-closed, does not reserve or dispatch on startup',async t=>{
+ const f=fixture(t);
+ const {createFlexiblePilotProviderWebServer}=await import('../server/flexible-pilot-web-review.mjs');
+ const {env,rateCard,approval}=f.args;
+ assert.throws(()=>createFlexiblePilotProviderWebServer({env,rateCard,approval}),{code:'PILOT_WEB_ACTIVATION_REQUIRED'});
+ const enabled={...env,RIHLA_FLEXIBLE_PILOT_WEB_ENABLED:'1'};
+ assert.throws(()=>createFlexiblePilotProviderWebServer({env:enabled,rateCard,approval:null}),{code:'PILOT_BUDGET_APPROVAL_REQUIRED'});
+ assert.throws(()=>createFlexiblePilotProviderWebServer({env:{...enabled,OPENAI_API_KEY:''},rateCard,approval}),{code:'PILOT_EXECUTION_CONFIGURATION_REQUIRED'});
+ assert.deepEqual(readdirSync(f.directory),[]);
+ const host=createFlexiblePilotProviderWebServer({env:enabled,rateCard,approval});
+ const base=await host.listen();
+ t.after(()=>new Promise(resolve=>host.server.close(resolve)));
+ const health=await (await fetch(base+'/health')).json();
+ assert.equal(health.providerResponses,'live_public_pilot');
+ assert.equal(health.openaiConfigured,true);
+ const res=await fetch(base+'/unified-trip-fixture/requests',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+ assert.equal(res.status,401);
+ assert.deepEqual(readdirSync(f.directory),[]);
+ assert.equal(f.calls(),0);
+});
+test('disposable review fixture uses no operator configuration and supports the acceptance harness',async t=>{
+ const {createFlexiblePilotReviewFixture}=await import('../server/flexible-pilot-review-fixture.mjs');
+ const {default:fx}=await import('../mobile/ui/unified-fixture-client.cjs');
+ const {default:source}=await import('../mobile/ui/api-source.cjs');
+ const h=createFlexiblePilotReviewFixture();
+ const base=await h.listen();
+ t.after(()=>new Promise(resolve=>h.server.close(resolve)));
+ const request=JSON.parse(readFileSync(new URL('../server/fixtures/unified-v28-device.json',import.meta.url),'utf8')).request;
+ const api=fx.fixtureApi(source.createApiSource({base,token:h.token}));
+ const ready=await api.start(request);
+ assert.equal(ready.status,'draft_ready');
+ assert.equal(h.calls(),1);
+ assert.deepEqual(await api.recover(request),ready);
+ assert.equal(h.calls(),1);
+});

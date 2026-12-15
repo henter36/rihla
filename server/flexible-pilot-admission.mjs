@@ -64,15 +64,18 @@ export function flexiblePilotBudgetQuote(env,rateCard){
   providerInvoiceGuaranteed:false,dispatchEnabled:false,networkExecuted:false};
  return {...quote,quoteFingerprint:digest(quote)};
 }
-// Exclusive reservation for the public case, not a traveler job or a retry
-// token. No live provider invocation exists in this module.
-export function reserveFlexiblePilotBudget({env,rateCard,approval,directory,attemptBinding=null}){
- const quote=flexiblePilotBudgetQuote(env,rateCard);
+export function assertFlexiblePilotApproval(quote,approval){
  if(!integer(approval?.approvedMicros)||approval.approvedMicros<quote.reservedMicros||
   approval.quoteFingerprint!==quote.quoteFingerprint||!nonblank(approval.ownerRef)||
   !nonblank(approval.webReviewRef)){
   throw fail('PILOT_BUDGET_APPROVAL_REQUIRED');
  }
+}
+// Exclusive reservation for the public case, not a traveler job or a retry
+// token. No live provider invocation exists in this module.
+export function reserveFlexiblePilotBudget({env,rateCard,approval,directory,attemptBinding=null}){
+ const quote=flexiblePilotBudgetQuote(env,rateCard);
+ assertFlexiblePilotApproval(quote,approval);
  if(typeof directory!=='string'||!isAbsolute(directory)){throw fail('PILOT_RESERVATION_DIRECTORY_REQUIRED')}
  const dir=realpathSync(directory);
  if(!statSync(dir).isDirectory()){throw fail('PILOT_RESERVATION_DIRECTORY_REQUIRED')}
