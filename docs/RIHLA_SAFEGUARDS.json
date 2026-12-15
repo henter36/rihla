@@ -5384,7 +5384,7 @@
         },
         {
           "file": "server/flexible-pilot-runner.mjs",
-          "contains": "reserveFlexiblePilotBudget({env:frozenEnv,rateCard:quote.card,approval,directory})"
+          "contains": "reserveFlexiblePilotBudget({env:frozenEnv,rateCard:quote.card,approval,directory,attemptBinding})"
         },
         {
           "file": "server/flexible-pilot-runner.mjs",
