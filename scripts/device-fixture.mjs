@@ -31,7 +31,7 @@ try{
    console.log(referenceReport?'RIHLA PUBLIC REPORT REPLAY — no live providers or traveler data':'RIHLA SYNTHETIC FIXTURE — no real providers or data');
    if(modelFirst)console.log('Model-first V3 synthetic mode — no live model requests.');
    if(referenceReport)console.log('Public Madrid replay: 2026-12-22, مدريد, 09:00–19:00, walk, two adults, no fixed appointments; base must match the report.');
-   if(referencePartial)console.log('Reference partial v3: approved synthetic Madrid 22–23 December 2026; fixed Royal Palace 14:30 for 90 minutes; base مبيت اصطناعي, 09:00–19:00, walk, culture, maxDailyActivities 4. Use X-Rihla-Reference-Plan-Version: 3. No real data.');
+   if(referencePartial)console.log('Reference partial v3: approved synthetic Madrid 22–23 December 2026; fixed Royal Palace 14:30 for 90 minutes; base مبيت اصطناعي, 09:00–19:00, walk, culture, full pace (maxDailyActivities 5), two synthetic adults, no children. Use X-Rihla-Reference-Plan-Version: 3. No real data.');
    if(referenceModel&&!referenceReport&&!referencePartial)console.log('Reference synthetic smoke: مدريد التجريبية, one day, fixture-base, 09:00–19:00 or 09:00–20:00, balanced pace; optional موعد اختبار ثابت at 14:00 for 30 minutes (fixture-fixed). No actual Madrid report.');
    if(unifiedV28)console.log('Unified v28 synthetic scenario: «البداية» → مدريد وإشبيلية, الانطلاق من الرياض, بالغان وطفل واحد (عمره غير محدد), بلا تاريخين, ثم الموافقة. Any other request is refused (403). No dates, prices or bookings are confirmed.');
    if(bookingChanges)console.log('Synthetic booking confirmation changes enabled; never enter actual booking details.');
