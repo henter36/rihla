@@ -1,5 +1,6 @@
 // #606. Offline, single-process proof for trusted JSON fixtures only.
-// No route, model invocation, live authorization or persistent storage.
+// No HTTP route, live model, live authorization or persistent storage.
+import {editTask,restoreProtectedRefs} from './unified-day-edit-task.mjs';
 import {applyScopedFixture} from './unified-day-edit-scope.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 import {isDeepStrictEqual as equal} from 'node:util';
@@ -18,6 +19,11 @@ function validate(input){
  const {requestId,tripId,dayId,baseRevision,change}=input;
  requireEdit(uuid(requestId)&&uuid(tripId)&&typeof dayId==='string'&&dayId.length>0);
  requireEdit(Number.isSafeInteger(baseRevision)&&baseRevision>0&&baseRevision<Number.MAX_SAFE_INTEGER);
+ if(change?.kind==='replace'&&Object.hasOwn(change,'reason')){
+  requireEdit(exact(change,'kind visitId reason')&&typeof change.visitId==='string'&&change.visitId.trim()&&
+   ['rain','closed','preference','rest'].includes(change.reason));
+  return;
+ }
  const keys=new Map([['add_wish','wishId'],['replace','wishId visitId'],['change_lodging','lodgingGroupId optionId'],
   ['remove','visitId'],['delay','visitId']]).get(change?.kind);
  requireEdit(keys&&exact(change,'kind '+keys+(change.kind==='delay'?' minutes':'')));
@@ -43,12 +49,6 @@ function target(record,input){
 }
 function validateDelta(day,visit,input,proposed){
  requireEdit(proposed!=null&&proposed.id===day.id&&Array.isArray(proposed.visits));
- if(input.change.kind==='remove'){
-  requireEdit(day.visits.length===1&&equal(day.startPlace,day.endPlace)&&
-   typeof proposed.freeTimeNote==='string'&&proposed.freeTimeNote.trim().length>0,'DAY_EDIT_SCOPE');
-  requireEdit(equal(proposed,{...day,visits:[],legs:[],freeTimeNote:proposed.freeTimeNote}),'DAY_EDIT_SCOPE');
-  return;
- }
  const changed=unique(proposed.visits,visit.id);
  const end=visit.start+visit.durationMinutes;
  requireEdit(changed.start===visit.start+input.change.minutes&&
@@ -67,13 +67,12 @@ function candidate(record,input,days,wish){
  requireEdit(next.trip.revision===input.baseRevision,'DAY_EDIT_STALE');
  const {kind}=input.change;
  let effect;
- if(kind==='delay'||kind==='remove'){
+ if(kind==='delay'){
   requireEdit(days.length===1);
   const {day,visit}=target(next,input);
-  const minutes=day.legs.reduce((sum,leg)=>sum+leg.durationMinutes,0);
   validateDelta(day,visit,input,days[0]);
   Object.assign(day,structuredClone(days[0]));
-  effect={travelMinutesDelta:kind==='remove'?-minutes:0,stay:null};
+  effect={travelMinutesDelta:0,stay:null};
  }else{
   const plan=next.trip.journey??next.trip.plan?.suggestedProgram;
   requireEdit(plan);
@@ -91,9 +90,9 @@ function candidate(record,input,days,wish){
 function describe(change){
  switch(change.kind){
   case 'change_lodging':return 'تغيير المبيت المقترح والانتقالات المرتبطة فقط دون حجز.';
-  case 'replace':return 'استبدال زيارة مرنة برغبة محفوظة.';
+  case 'replace':return change.reason?'بديل مقترح غير متحقق من إتاحته. لم يتم الحجز.':'استبدال زيارة مرنة برغبة محفوظة.';
   case 'add_wish':return 'إضافة رغبة محفوظة دون تغيير مواعيد الزيارات الأخرى.';
-  case 'remove':return 'يوم حر في المبيت نفسه. لم تُلغَ أي حجوزات.';
+  case 'remove':return 'حذف الزيارة المحددة مع الحفاظ على بقية المواعيد. لم تُلغَ أي حجوزات.';
   default:return 'تأخير الزيارة '+change.minutes+' دقيقة مع إبقاء نهايتها والانتقالات.';
  }
 }
@@ -101,7 +100,7 @@ function memory(db){
  const list=db.prepare('PRAGMA database_list').all();
  requireEdit(list.length===1&&list[0].name==='main'&&list[0].file==='','DAY_EDIT_MEMORY_ONLY');
 }
-export function dayEditFixture(db,{ownerId,clock,authorize,protectedContext,resolveWish}){
+export function dayEditFixture(db,{ownerId,clock,authorize,protectedContext,resolveWish,syntheticModel}){
  memory(db);
  requireEdit(typeof ownerId==='string'&&ownerId.trim()!==''&&typeof clock==='function'&&typeof authorize==='function'&&typeof protectedContext==='function');
  db.exec(`CREATE TABLE IF NOT EXISTS fixture_day_edits(
@@ -136,18 +135,24 @@ export function dayEditFixture(db,{ownerId,clock,authorize,protectedContext,reso
   const digest=createHash('sha256').update(JSON.stringify([facts,wish])).digest('hex');
   return {row,record,digest,wish};
  }
- function preview(request,modelDay){
-  const input=structuredClone(request);
-  validate(input);
-  return tx(now=>{
-   const {row,record,digest,wish}=current(input);
-   const previous=get.get(ownerId,input.requestId);
-   if(previous){
-    const saved=JSON.parse(previous.snapshot);
-    requireEdit(equal(saved.input,input)&&!saved.receipt&&saved.digest===digest&&saved.base===row.body,'DAY_EDIT_STALE');
-    requireEdit(now<saved.until,'DAY_EDIT_EXPIRED');
-    return saved.preview;
-   }
+ function existing(input,context){
+  const previous=get.get(ownerId,input.requestId);
+  if(!previous)return null;
+  const saved=JSON.parse(previous.snapshot);
+  requireEdit(equal(saved.input,input)&&!saved.receipt&&saved.digest===context.digest&&
+   saved.base===context.row.body,'DAY_EDIT_STALE');
+  return saved;
+ }
+ function stopped(input,status,reason){
+  const {requestId,tripId,dayId,baseRevision}=input;
+  return {requestId,tripId,dayId,baseRevision,status,reason,bookingExecuted:false};
+ }
+ function replay(saved,now){
+  if(!saved.preview)return stopped(saved.input,'unknown_outcome','لم تصل نتيجة مؤكدة. لن يتكرر الطلب تلقائيًا.');
+  requireEdit(now<saved.until,'DAY_EDIT_EXPIRED');
+  return saved.preview;
+ }
+ function ready(input,modelDay,now,{row,record,digest,wish}){
    const days=structuredClone(Array.isArray(modelDay)?modelDay:[modelDay]);
    const {effect}=candidate(record,input,days,wish);
    const {change,...ids}=input;
@@ -158,11 +163,59 @@ export function dayEditFixture(db,{ownerId,clock,authorize,protectedContext,reso
     ...(effect.stay?{lodging:effect.stay}:{}),
     impact:{travelMinutesDelta:effect.travelMinutesDelta,costDeltaMinor:null,currency:null,unknownCosts,basis:'estimate'},
     bookingExecuted:false};
-   const snapshot={input,digest,base:row.body,preview:result,until};
-   db.prepare('INSERT INTO fixture_day_edits(owner,request,snapshot) VALUES(?,?,?)')
-    .run(ownerId,input.requestId,JSON.stringify(snapshot));
-   return result;
+   return {input,digest,base:row.body,preview:result,until};
+ }
+ function insert(input,snapshot){
+  db.prepare('INSERT INTO fixture_day_edits(owner,request,snapshot) VALUES(?,?,?)')
+   .run(ownerId,input.requestId,JSON.stringify(snapshot));
+ }
+ function preview(request,modelDay){
+  const input=structuredClone(request);
+  validate(input);
+  return tx(now=>{
+   const context=current(input);
+   const saved=existing(input,context);
+   if(saved)return replay(saved,now);
+   requireEdit(!input.change.reason);
+   const snapshot=ready(input,modelDay,now,context);
+   insert(input,snapshot);
+   return snapshot.preview;
   });
+ }
+ function reserve(input,now){
+  const context=current(input);
+  const saved=existing(input,context);
+  if(saved)return {preview:replay(saved,now)};
+  const {record,row,digest}=context;
+  requireEdit(record.trip.revision===input.baseRevision,'DAY_EDIT_STALE');
+  requireEdit(typeof syntheticModel==='function','DAY_EDIT_UNAVAILABLE');
+  const task=editTask(record.trip,input);
+  insert(input,{input,digest,base:row.body});
+  return {task};
+ }
+ function finish(input,modelDay,now){
+  const context=current(input);
+  const saved=existing(input,context);
+  requireEdit(saved&&!saved.preview,'DAY_EDIT_STALE');
+  if(modelDay===undefined)return replay(saved,now);
+  const snapshot=modelDay===null?
+   {...saved,until:now+60000,preview:stopped(input,'blocked','تعذّر اقتراح تعديل مناسب يحافظ على مواعيد اليوم.')}:
+   ready(input,restoreProtectedRefs(context.record.trip,input,modelDay),now,context);
+  db.prepare('UPDATE fixture_day_edits SET snapshot=? WHERE owner=? AND request=?')
+   .run(JSON.stringify(snapshot),ownerId,input.requestId);
+  return snapshot.preview;
+ }
+ async function propose(request){
+  const input=structuredClone(request);
+  validate(input);
+  requireEdit(input.change.kind==='remove'||input.change.reason);
+  const pending=tx(now=>reserve(input,now));
+  if(pending.preview)return pending.preview;
+  // Commit the attempt before dispatch. An interrupted call is never replayed automatically.
+  let modelDay;
+  try{modelDay=await syntheticModel(pending.task)}
+  catch{return tx(now=>finish(input,undefined,now))}
+  return tx(now=>finish(input,modelDay,now));
  }
  function decide(decision){
   requireEdit(exact(decision,'requestId tripId dayId baseRevision previewId decisionId decision')&&uuid(decision.requestId));
@@ -173,6 +226,7 @@ export function dayEditFixture(db,{ownerId,clock,authorize,protectedContext,reso
    requireEdit(found,'DAY_EDIT_DENIED');
    const saved=JSON.parse(found.snapshot);
    const {input,preview:proposal}=saved;
+   requireEdit(proposal?.status==='ready','DAY_EDIT_NOT_READY');
    const {requestId,tripId,dayId,baseRevision}=input;
    const ids={requestId,tripId,dayId,baseRevision,previewId:proposal.previewId,decisionId,decision:action};
    requireEdit(equal(decision,ids),'DAY_EDIT_STALE');
@@ -198,5 +252,5 @@ export function dayEditFixture(db,{ownerId,clock,authorize,protectedContext,reso
    return saved.receipt;
   });
  }
- return Object.freeze({preview,decide});
+ return Object.freeze({preview,propose,decide});
 }
