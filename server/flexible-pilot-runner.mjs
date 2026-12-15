@@ -14,12 +14,7 @@ import {REFERENCE_PILOT_TIMEOUT_MS} from './reference-plan-budget.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 const endpoint='https://api.openai.com/v1/responses';
 const configured=x=>typeof x==='string'&&x.trim().length>0;
-function checkConfiguration(env,fetcher,ledger){
- if(env.RIHLA_FLEXIBLE_PILOT_ENABLED!=='1'||!configured(env.OPENAI_API_KEY)||
-  dailyLimit('openai',env)===0||typeof fetcher!=='function'||
-  (fetcher!==globalThis.fetch&&!ledger)||(fetcher===globalThis.fetch&&ledger!==undefined)){
-  throw fail('PILOT_EXECUTION_CONFIGURATION_REQUIRED');
- }
+export function flexiblePilotDirectory(env){
  const path=env.RIHLA_FLEXIBLE_PILOT_DIR;
  if(typeof path!=='string'||!isAbsolute(path)){throw fail('PILOT_RESERVATION_DIRECTORY_REQUIRED')}
  const directory=realpathSync(path),info=statSync(directory);
@@ -28,6 +23,14 @@ function checkConfiguration(env,fetcher,ledger){
   throw fail('PILOT_PRIVATE_DIRECTORY_REQUIRED');
  }
  return directory;
+}
+function checkConfiguration(env,fetcher,ledger){
+ if(env.RIHLA_FLEXIBLE_PILOT_ENABLED!=='1'||!configured(env.OPENAI_API_KEY)||
+  dailyLimit('openai',env)===0||typeof fetcher!=='function'||
+  (fetcher!==globalThis.fetch&&!ledger)||(fetcher===globalThis.fetch&&ledger!==undefined)){
+  throw fail('PILOT_EXECUTION_CONFIGURATION_REQUIRED');
+ }
+ return flexiblePilotDirectory(env);
 }
 function checkRates(env,quote){
  const c=quote.card,rates=openAIRate(env,c.model);
@@ -53,7 +56,7 @@ async function readResponse(fetcher,options,markAttempt){
 }
 // The caller must resolve the fixed public input independently. It cannot
 // send a model, instructions, arbitrary body or budget from the browser.
-export async function runFlexiblePublicPilot({env=process.env,rateCard,approval,modelInput,fetcher=globalThis.fetch,ledger}={}){
+export async function runFlexiblePublicPilot({env=process.env,rateCard,approval,modelInput,attemptBinding=null,fetcher=globalThis.fetch,ledger}={}){
  const frozenEnv={...env},directory=checkConfiguration(frozenEnv,fetcher,ledger);
  const plan=flexiblePilotRequestPlan(frozenEnv);
  if(!isDeepStrictEqual(modelInput,JSON.parse(plan.body.input))){throw fail('PILOT_PUBLIC_CONTEXT_MISMATCH')}
@@ -61,7 +64,7 @@ export async function runFlexiblePublicPilot({env=process.env,rateCard,approval,
  checkRates(frozenEnv,quote);
  const path=join(directory,plan.caseId+'.report.json');
  if(existsSync(path)){throw fail('PILOT_ATTEMPT_ALREADY_RESERVED')}
- const reservation=reserveFlexiblePilotBudget({env:frozenEnv,rateCard:quote.card,approval,directory});
+ const reservation=reserveFlexiblePilotBudget({env:frozenEnv,rateCard:quote.card,approval,directory,attemptBinding});
  const options={method:'POST',headers:{Authorization:'Bearer '+frozenEnv.OPENAI_API_KEY,
   'Content-Type':'application/json'},body:JSON.stringify(plan.body)};
  const native=fetcher===globalThis.fetch,start=performance.now();

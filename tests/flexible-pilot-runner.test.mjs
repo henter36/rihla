@@ -94,3 +94,44 @@ test('reported consumption outside the reviewed bounds requires billing review, 
  await assert.rejects(runFlexiblePublicPilot(f.args),{code:'PILOT_ATTEMPT_ALREADY_RESERVED'});
  assert.equal(f.calls(),1);
 });
+
+test('read-only recovery binds the report to the original web request and rejects a second identity',async t=>{
+ const f=fixture(t);
+ const request=JSON.parse(readFileSync(new URL('../server/fixtures/unified-v28-device.json',import.meta.url),'utf8')).request;
+ const {readFlexiblePublicPilotOutcome}=await import('../server/flexible-pilot-recovery.mjs');
+ const readAuthorizedContext=id=>({request:{...request,requestId:id},selectedPlaces:[],protectedBookings:[],fixedAppointments:[]});
+ const args={env:f.args.env,rateCard:f.args.rateCard,request,readAuthorizedContext,testOnly:true};
+ assert.equal(readFlexiblePublicPilotOutcome(args),null);
+ const draftId='00000000-0000-4000-8000-000000000099';
+ await runFlexiblePublicPilot({...f.args,attemptBinding:{requestId:request.requestId,draftId}});
+ const result=readFlexiblePublicPilotOutcome(args);
+ assert.equal(result.status,'clarification');
+ assert.equal(result.outcome.requestId,request.requestId);
+ assert.equal(result.outcome.draftId,draftId);
+ assert.deepEqual(result.outcome.sources,[]);
+ assert.deepEqual(readFlexiblePublicPilotOutcome(args),result);
+ assert.throws(()=>readFlexiblePublicPilotOutcome({...args,testOnly:false}),{code:'PILOT_RECOVERY_BINDING_MISMATCH'});
+ assert.throws(()=>readFlexiblePublicPilotOutcome({...args,request:{...request,requestId:'00000000-0000-4000-8000-000000000098'}}),{code:'PILOT_RECOVERY_BINDING_MISMATCH'});
+ assert.throws(()=>readFlexiblePublicPilotOutcome({...args,readAuthorizedContext:()=>null}),{code:'FLEXIBLE_FIXTURE_AUTHORIZATION_REQUIRED'});
+ assert.equal(f.calls(),1);
+});
+test('in-flight and over-bound responses are not published by read-only recovery',async t=>{
+ const f=fixture(t);
+ const request=JSON.parse(readFileSync(new URL('../server/fixtures/unified-v28-device.json',import.meta.url),'utf8')).request;
+ const {readFlexiblePublicPilotOutcome}=await import('../server/flexible-pilot-recovery.mjs');
+ const readAuthorizedContext=()=>({request,selectedPlaces:[],protectedBookings:[],fixedAppointments:[]});
+ const args={env:f.args.env,rateCard:f.args.rateCard,request,readAuthorizedContext,testOnly:true};
+ let release,notify;
+ const gate=new Promise(resolve=>{release=resolve}),entered=new Promise(resolve=>{notify=resolve});
+ const original=f.args.fetcher;
+ f.raw.usage.input_tokens=200001;
+ const work=runFlexiblePublicPilot({...f.args,attemptBinding:{requestId:request.requestId,draftId:'00000000-0000-4000-8000-000000000099'},
+  fetcher:async(...p)=>{notify();await gate;return original(...p)}});
+ try{
+  await entered;
+  assert.deepEqual(readFlexiblePublicPilotOutcome(args),{status:'unknown_outcome',requestId:request.requestId,outcome:null});
+ }finally{release()}
+ await work;
+ assert.deepEqual(readFlexiblePublicPilotOutcome(args),{status:'unavailable',requestId:request.requestId,outcome:null});
+ assert.equal(f.calls(),1);
+});
