@@ -52,6 +52,7 @@ function FixedAppointments({form,onChange}){
    <View style={{flex:1,minWidth:0}}>
     <Txt weight="semibold">{i.title}</Txt>
     <Txt style={s.caption}>{i.when} · {i.place}</Txt>
+    {i.reviewBookingTime&&<Txt weight="semibold" style={[s.caption,s.warn]}>وقت مقترح · يحتاج مراجعة</Txt>}
     {i.outside&&<Txt style={{color:c.dangerFg,fontSize:size.sm}}>{i.outside}</Txt>}
    </View>
    <Button variant="quiet" title="احذفه" accessibilityHint={`يحذف الموعد الثابت ${i.title}`} onPress={()=>onChange(fm.remove(form,i.index))}/>

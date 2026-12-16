@@ -60,6 +60,7 @@ function listView(form) {
     const at = parseTime(a.start), end = at === null ? null : at + Number(a.duration);
     const day = dates.indexOf(a.date);
     return {key: `${a.date}-${a.start}-${i}`, index: i, title: a.title, place: a.place,
+      ...(a.reviewBookingTime ? {reviewBookingTime:true} : {}),
       when: `${day >= 0 ? `اليوم ${day + 1} · ` : ''}${f.shortDate(a.date)} · من ${a.start} إلى ${f.clock(end) ?? ''}`,
       outside: day < 0 ? 'خارج تواريخ الرحلة؛ احذفه أو عدّل التواريخ.' : null};
   });

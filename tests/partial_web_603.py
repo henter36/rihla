@@ -97,9 +97,12 @@ def booking_entry(page,width):
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.screenshot(path=OUT/f'{width}-prefill.png')
     page.get_by_text('الوصول إلى مطار إسطنبول',exact=True).first.evaluate("el=>el.scrollIntoView({block:'center'})")
+    badge=page.get_by_text('وقت مقترح · يحتاج مراجعة',exact=True)
+    assert badge.count()==1 and badge.is_visible()
     page.screenshot(path=OUT/f'{width}-fixed.png')
     page.get_by_role('button',name='احذفه',exact=True).click()
     page.get_by_text('وقت الوصول غير متحقق',exact=False).wait_for(state='detached')
+    assert badge.count()==0
     assert page.get_by_text('الوصول إلى مطار إسطنبول',exact=True).count()==0
     assert not page.get_by_role('checkbox',name='أوافق على إرسال').is_checked()
     page.get_by_role('button',name='رجوع',exact=True).click()
@@ -118,6 +121,35 @@ def booking_entry(page,width):
         assert not page.get_by_role('checkbox',name='أوافق على إرسال').is_checked()
         page.get_by_role('button',name='رجوع',exact=True).click()
     print(width,'booking prefill, removal, Trips and hub re-open with consent off OK')
+
+
+def lodging_entry(page,token,width,snapshot):
+    # Replay the unmodified API snapshots from the isolated synthetic account.
+    page.route(BASE+'/me/booking-inbox',lambda route: route.fulfill(json=snapshot['confirmed']))
+    page.reload()
+    connect(page,token)
+    page.get_by_text('وصلنا حجز إقامتك',exact=True).wait_for()
+    page.screenshot(path=OUT/f'{width}-hotel-arrival.png')
+    page.get_by_role('button',name='لديّ حجوزات').click()
+    page.get_by_text('من حجزك',exact=True).wait_for()
+    assert page.get_by_label('إلى أين؟',exact=True).input_value()=='Istanbul'
+    hotel=page.get_by_label('أين ستقيم؟',exact=True)
+    assert hotel.input_value()=='Example Hotel'
+    body=page.locator('body').inner_text()
+    assert '2027-01-15' in body and 'تنتهي في 2027-01-19' in body
+    assert 'وقت مقترح' not in body and 'وقت الوصول غير متحقق' not in body
+    assert not page.get_by_role('checkbox',name='أوافق على إرسال').is_checked()
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.screenshot(path=OUT/f'{width}-hotel-dates.png')
+    hotel.evaluate("el=>el.scrollIntoView({block:'center'})")
+    page.screenshot(path=OUT/f'{width}-hotel-place.png')
+    page.route(BASE+'/me/booking-inbox',lambda route: route.fulfill(json=snapshot['cancelled']))
+    page.reload()
+    connect(page,token)
+    assert page.get_by_text('وصلنا حجز إقامتك',exact=True).count()==0
+    page.get_by_role('button',name='لديّ حجوزات').click()
+    page.get_by_text('الخطة المجانية',exact=True).first.wait_for()
+    print(width,'hotel dates, base, consent and cancellation OK')
 
 
 def exercise(browser,width,drop=False):
@@ -238,6 +270,8 @@ def exercise(browser,width,drop=False):
                 check('reload',PALACE,'14:30','انتقال غير متحقق')
                 page.get_by_text('اليوم 2',exact=False).first.click()
                 check('reload-second','حديقة الريتيرو')
+            if not drop:
+                lodging_entry(page,token,width,hotel_inbox)
             assert posts.count('/itineraries/jobs')==1
             assert sum(path.endswith('/approve') for path in posts)==1+int(drop)
             assert len(posts)==2+int(drop)
@@ -251,6 +285,11 @@ def exercise(browser,width,drop=False):
             if 'page' in locals():
                 page.close()
 
+
+hotel_inbox=json.loads(subprocess.check_output([
+    'node','--input-type=module','-e',
+    "import {lodgingSnapshots} from './tests/ui-lodging-inbox.mjs'; console.log(JSON.stringify(await lodgingSnapshots()))"
+],text=True))
 
 with sync_playwright() as pw:
     app=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or shutil.which('google-chrome'))
