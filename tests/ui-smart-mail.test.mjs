@@ -190,6 +190,16 @@ test('an obsolete suggestion cannot start a trip after cancellation, linking or 
   for (const patch of [{reportedState:'reported_cancelled'}, {duplicateOf:'previous'}, {status:'linked'}, {kind:'unknown'}]) {
     const item = {...flight,...patch};
     assert.equal(mm.canStartFromBooking(item),false);
+    assert.equal(mm.bookingForm(item,NOW),null);
     assert.deepEqual(mm.arrivalsView({items:[item,flight]}).map(a=>a.id),[flight.id]);
   }
+});
+
+test('an itinerary suggestion cannot establish a missing flight arrival time', () => {
+  const flight = ex('booking-inbox').items[0];
+  assert.equal(mm.bookingForm(undefined,NOW),null);
+  assert.match(mm.bookingForm(flight,NOW).timeReview,/وقت الوصول غير متحقق/);
+  const midnight = {...flight,extracted:{...flight.extracted,startTime:0}};
+  assert.equal(mm.bookingForm(midnight,NOW).timeReview,undefined);
+  assert.equal(mm.bookingForm(flight,NOW).consent,false);
 });

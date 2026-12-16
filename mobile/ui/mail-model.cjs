@@ -40,8 +40,17 @@ function canStartFromBooking(item) {
     item.reportedState !== 'reported_cancelled' && ['flight','lodging'].includes(item.kind);
 }
 
+function bookingForm(item, now = Date.now()) {
+  if (!item || !canStartFromBooking(item)) return null;
+  const form = formFromSuggestion(item.tripSuggestion, now);
+  if (item.kind === 'flight' && form.fixed.length && !Number.isInteger(item.extracted?.startTime)) {
+    form.timeReview = 'وقت الوصول غير متحقق. راجع الموعد المقترح في «مواعيد ثابتة» مع تذكرتك قبل المتابعة.';
+  }
+  return form;
+}
+
 function arrivalsView(inbox) {
-  return (inbox?.items ?? []).filter(canStartFromBooking).map(i => ({
+  return (inbox?.items ?? []).filter(item => canStartFromBooking(item)).map(i => ({
     id: i.id,
     title: i.kind === 'flight' ? 'وصلنا حجز طيرانك' : 'وصلنا حجز إقامتك',
     text: i.summary,
@@ -229,4 +238,4 @@ function mailError(e) {
   return e?.message || 'تعذر إكمال العملية.';
 }
 
-module.exports = {canStartFromBooking, associationView, unlinkBody, UNLINKED, connectionsView, arrivalsView, formFromSuggestion, gapsView, homeBaseView, receivedView, bookingReviewView, confirmBody, reviewable, mailError, PROVIDERS};
+module.exports = {bookingForm, canStartFromBooking, associationView, unlinkBody, UNLINKED, connectionsView, arrivalsView, formFromSuggestion, gapsView, homeBaseView, receivedView, bookingReviewView, confirmBody, reviewable, mailError, PROVIDERS};

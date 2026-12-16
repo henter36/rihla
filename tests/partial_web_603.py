@@ -90,7 +90,8 @@ def booking_entry(page,width):
     assert page.get_by_label('إلى أين؟',exact=True).input_value()=='إسطنبول'
     assert not page.get_by_role('checkbox',name='أوافق على إرسال').is_checked()
     body=page.locator('body').inner_text()
-    assert 'تنتهي في 2027-01-19' in body
+    assert '2027-01-15' in body and 'تنتهي في 2027-01-19' in body
+    assert 'وقت الوصول غير متحقق' in body
     assert 'الوصول إلى مطار إسطنبول' in body and '14:00' in body
     assert PALACE not in body
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -116,9 +117,11 @@ def exercise(browser,width,drop=False):
                     return r.abort()
                 path=unquote(urlsplit(r.request.url).path)
                 # Simulate an inbox update after saving Madrid. No provider or mailbox.
-                if not drop and approvals and path=='/me/booking-inbox' and r.request.method=='GET':
+                if approvals and path=='/me/booking-inbox' and r.request.method=='GET':
                     inbox=json.loads(Path('contracts/examples/proposed/booking-inbox.json').read_text())
                     inbox['items'][0]['extracted']['method']='model_extraction'
+                    if drop:
+                        inbox['items'][0]['reportedState']='reported_cancelled'
                     return r.fulfill(json=inbox)
                 if r.request.method=='POST' and path.endswith('/approve'):
                     approvals.append((path,r.request.post_data_json))
@@ -195,7 +198,9 @@ def exercise(browser,width,drop=False):
             check('second','حديقة الريتيرو')
             page.get_by_role('tab',name='البداية').click()
             check('home','مسودة · فيها انتقال غير متحقق')
-            if not drop:
+            if drop:
+                assert page.get_by_text('وصلنا حجز طيرانك',exact=True).count()==0
+            else:
                 booking_entry(page,width)
             page.get_by_role('tab',name='الآن').click()
             check('now',PALACE,'14:30','غير جاهزة للتنفيذ')

@@ -38,7 +38,7 @@ export function useMail({source,data,offline,setNote,reload}){
   arrivals:mm.arrivalsView(data?.inbox),
   formFor:id=>{
    const item=data?.inbox?.items.find(i=>i.id===id);
-   return item&&mm.canStartFromBooking(item)?mm.formFromSuggestion(item.tripSuggestion):null;
+   return mm.bookingForm(item);
   },
  };
 }
