@@ -31,6 +31,19 @@ export function initializeBookingInbox(db){
  initializeBookingPlaceEvidence(db);
  initializeFlightCorrelation(db);
 }
+// The existing overlap guard needs only dates, not legacy itinerary semantics.
+// Native dated records use different paths; a flexible plan is not a dated trip.
+function bookingTripWindows(db,ownerId){
+ return db.prepare(`SELECT json_extract(body,'$.trip.days[0].date') AS startDate,
+  json_extract(body,'$.trip.days[#-1].date') AS endDate FROM owned_trips
+  WHERE owner_id=? AND json_extract(body,'$.kind') IS NOT 'private_reference_trip' AND json_extract(body,'$.kind') IS NOT 'private_unified_trip'
+  UNION ALL SELECT json_extract(body,'$.trip.referencePlan.days[0].date'),
+  json_extract(body,'$.trip.referencePlan.days[#-1].date') FROM owned_trips
+  WHERE owner_id=? AND json_extract(body,'$.kind')='private_reference_trip'
+  UNION ALL SELECT json_extract(body,'$.trip.timing.startDate'),
+  json_extract(body,'$.trip.timing.endDate') FROM owned_trips
+  WHERE owner_id=? AND json_extract(body,'$.kind')='private_unified_trip' AND json_extract(body,'$.trip.kind')='dated'`).all(ownerId,ownerId,ownerId);
+}
 export function bookingInboxAccess(db,ownerId,{clock=Date.now}={}){
  return Object.freeze({
   ...bookingReviewAccess(db,ownerId,{clock}),
@@ -40,7 +53,7 @@ export function bookingInboxAccess(db,ownerId,{clock=Date.now}={}){
    const rows=db.prepare('SELECT trip_id,body FROM owned_booking_inbox WHERE owner_id=? ORDER BY received_at DESC,id LIMIT 500').all(ownerId);
    if(!rows.length){return []}
    const items=rows.map(row=>({tripId:row.trip_id,item:JSON.parse(row.body)}));
-   const windows=db.prepare("SELECT json_extract(body,'$.trip.days[0].date') AS startDate,json_extract(body,'$.trip.days[#-1].date') AS endDate FROM owned_trips WHERE owner_id=? AND json_extract(body,'$.kind') IS NOT 'private_reference_trip' AND json_extract(body,'$.kind') IS NOT 'private_unified_trip'").all(ownerId);
+   const windows=bookingTripWindows(db,ownerId);
    return items.map(({tripId,item})=>({...item,tripSuggestion:item.association&&item.association.state!=='unmatched'?null:bookingTripSuggestion(item,{tripId,windows,items,now:clock()})}));
   }
  });
