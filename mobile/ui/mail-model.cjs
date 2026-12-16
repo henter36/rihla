@@ -35,8 +35,31 @@ function connectionsView(inbox, now = Date.now()) {
 }
 
 // «وصلنا حجزك»: bookings with a start suggestion that are not linked to a trip yet.
+function canStartFromBooking(item) {
+  return item.status === 'pending_link' && !item.duplicateOf && !!item.tripSuggestion &&
+    item.reportedState !== 'reported_cancelled' && ['flight','lodging'].includes(item.kind);
+}
+
+function arrivalMatches(extracted, fixed) {
+  const time = extracted?.startTime;
+  if (!Number.isInteger(time) || time < 0 || time >= 1440) return false;
+  if (extracted?.unverifiedFields?.some(field => field === 'startTime' || field === 'startDate')) return false;
+  return fixed.some(slot => slot.date === extracted?.startDate && slot.start === hhmm(time));
+}
+
+function bookingForm(item, now = Date.now()) {
+  if (!item || !canStartFromBooking(item)) return null;
+  const form = formFromSuggestion(item.tripSuggestion, now);
+  if (item.kind === 'flight' && form.fixed.length && !arrivalMatches(item.extracted, form.fixed)) {
+    // Local form metadata only. User-added appointments never inherit this warning.
+    form.fixed = form.fixed.map(slot => ({...slot, reviewBookingTime:true}));
+    form.timeReview = 'وقت الوصول غير متحقق. راجع الموعد المقترح في «مواعيد ثابتة» مع تذكرتك قبل المتابعة.';
+  }
+  return form;
+}
+
 function arrivalsView(inbox) {
-  return (inbox?.items ?? []).filter(i => i.status === 'pending_link' && !i.duplicateOf && i.tripSuggestion).map(i => ({
+  return (inbox?.items ?? []).filter(item => canStartFromBooking(item)).map(i => ({
     id: i.id,
     title: i.kind === 'flight' ? 'وصلنا حجز طيرانك' : 'وصلنا حجز إقامتك',
     text: i.summary,
@@ -224,4 +247,4 @@ function mailError(e) {
   return e?.message || 'تعذر إكمال العملية.';
 }
 
-module.exports = {associationView, unlinkBody, UNLINKED, connectionsView, arrivalsView, formFromSuggestion, gapsView, homeBaseView, receivedView, bookingReviewView, confirmBody, reviewable, mailError, PROVIDERS};
+module.exports = {bookingForm, canStartFromBooking, associationView, unlinkBody, UNLINKED, connectionsView, arrivalsView, formFromSuggestion, gapsView, homeBaseView, receivedView, bookingReviewView, confirmBody, reviewable, mailError, PROVIDERS};

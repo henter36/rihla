@@ -347,6 +347,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   {step==='basics'&&form.fromBooking&&<Card style={s.gap}>
    <Txt weight="semibold">من حجزك</Txt>
    <Txt style={s.muted}>عبّأنا الوجهة والتواريخ من الحجز؛ راجعها وأكمل الباقي.</Txt>
+   {form.timeReview&&<Banner tone="warn" text={form.timeReview}/>}
    {form.clipped&&<Txt style={s.caption}>{form.clipped}</Txt>}
    {form.overnight&&<Txt style={s.caption}>{form.overnight}</Txt>}
    {(form.fixed??[]).length>0&&<Txt style={s.caption}>ومواعيده الثابتة تحت «مواعيد ثابتة».</Txt>}

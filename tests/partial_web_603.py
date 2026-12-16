@@ -80,6 +80,46 @@ def home_checks(page,width):
     print(width,'home entry paths OK')
 
 
+def booking_entry(page,width):
+    page.get_by_text('وصلنا حجز طيرانك',exact=True).wait_for()
+    review=page.get_by_text('راجع التواريخ قبل المتابعة',exact=False).first
+    review.scroll_into_view_if_needed()
+    page.screenshot(path=OUT/f'{width}-arrival.png')
+    page.get_by_role('button',name='لديّ حجوزات').click()
+    page.get_by_text('من حجزك',exact=True).wait_for()
+    assert page.get_by_label('إلى أين؟',exact=True).input_value()=='إسطنبول'
+    assert not page.get_by_role('checkbox',name='أوافق على إرسال').is_checked()
+    body=page.locator('body').inner_text()
+    assert '2027-01-15' in body and 'تنتهي في 2027-01-19' in body
+    assert 'وقت الوصول غير متحقق' in body
+    assert 'الوصول إلى مطار إسطنبول' in body and '14:00' in body
+    assert PALACE not in body
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.screenshot(path=OUT/f'{width}-prefill.png')
+    page.get_by_text('الوصول إلى مطار إسطنبول',exact=True).first.evaluate("el=>el.scrollIntoView({block:'center'})")
+    page.screenshot(path=OUT/f'{width}-fixed.png')
+    page.get_by_role('button',name='احذفه',exact=True).click()
+    page.get_by_text('وقت الوصول غير متحقق',exact=False).wait_for(state='detached')
+    assert page.get_by_text('الوصول إلى مطار إسطنبول',exact=True).count()==0
+    assert not page.get_by_role('checkbox',name='أوافق على إرسال').is_checked()
+    page.get_by_role('button',name='رجوع',exact=True).click()
+    # Reopening via Trips or the trip-start hub must use the unchanged inbox suggestion.
+    for via_hub in (False,True):
+        if via_hub:
+            page.get_by_role('button',name='+ رحلة جديدة',exact=True).click()
+            page.get_by_text('كيف تحب تبدأ؟',exact=True).wait_for()
+            page.get_by_text('راجع التواريخ قبل المتابعة',exact=False).first.wait_for()
+            page.screenshot(path=OUT/f'{width}-booking-hub.png')
+        cta='أكمل حوله' if via_hub else 'صمّم الرحلة'
+        page.get_by_role('button',name=cta,exact=True).click()
+        page.get_by_text('وقت الوصول غير متحقق',exact=False).first.wait_for()
+        page.get_by_text('الوصول إلى مطار إسطنبول',exact=True).first.wait_for()
+        assert page.get_by_label('إلى أين؟',exact=True).input_value()=='إسطنبول'
+        assert not page.get_by_role('checkbox',name='أوافق على إرسال').is_checked()
+        page.get_by_role('button',name='رجوع',exact=True).click()
+    print(width,'booking prefill, removal, Trips and hub re-open with consent off OK')
+
+
 def exercise(browser,width,drop=False):
     prefix=f"{width}-{'retry' if drop else 'normal'}"
     with subprocess.Popen(['node','scripts/device-fixture.mjs','--reference-partial'],stdout=subprocess.PIPE,text=True) as proc:
@@ -95,6 +135,13 @@ def exercise(browser,width,drop=False):
                 if not r.request.url.startswith(BASE+'/'):
                     return r.abort()
                 path=unquote(urlsplit(r.request.url).path)
+                # Simulate an inbox update after saving Madrid. No provider or mailbox.
+                if approvals and path=='/me/booking-inbox' and r.request.method=='GET':
+                    inbox=json.loads(Path('contracts/examples/proposed/booking-inbox.json').read_text())
+                    inbox['items'][0]['extracted']['method']='model_extraction'
+                    if drop:
+                        inbox['items'][0]['reportedState']='reported_cancelled'
+                    return r.fulfill(json=inbox)
                 if r.request.method=='POST' and path.endswith('/approve'):
                     approvals.append((path,r.request.post_data_json))
                     if drop and len(approvals)==1:
@@ -157,6 +204,7 @@ def exercise(browser,width,drop=False):
                 page.get_by_role('button',name='احفظ كمسودة').click()
             assert response.value.request.post_data_json['saveMode']=='draft'
             assert response.value.json()['readiness']=='draft'
+            assert response.value.json()['bookingExecuted'] is False
             saved_id=response.value.json()['trip']['id']
             if drop:
                 assert approvals[0]==approvals[1]
@@ -170,6 +218,10 @@ def exercise(browser,width,drop=False):
             check('second','حديقة الريتيرو')
             page.get_by_role('tab',name='البداية').click()
             check('home','مسودة · فيها انتقال غير متحقق')
+            if drop:
+                assert page.get_by_text('وصلنا حجز طيرانك',exact=True).count()==0
+            else:
+                booking_entry(page,width)
             page.get_by_role('tab',name='الآن').click()
             check('now',PALACE,'14:30','غير جاهزة للتنفيذ')
             assert 'انطلق' not in page.locator('body').inner_text()
@@ -177,7 +229,10 @@ def exercise(browser,width,drop=False):
                 with page.expect_response(lambda r:r.url==BASE+'/me/trips') as listing:
                     page.reload()
                     connect(page,token)
-                assert [t['id'] for t in listing.value.json()['trips']]==[saved_id]
+                summary,=listing.value.json()['trips']
+                assert summary['id']==saved_id
+                assert summary['readiness']=='draft' and summary['referencePlanVersion']==3
+                assert summary['unverifiedLegCount']==1
                 page.get_by_role('tab',name='رحلاتي').click()
                 page.get_by_text('افتح البرنامج',exact=True).first.click()
                 check('reload',PALACE,'14:30','انتقال غير متحقق')

@@ -44,7 +44,12 @@ function add(form, a) {
   return {...form, fixed};
 }
 function remove(form, index) {
-  return {...form, fixed: (form.fixed ?? []).filter((_, i) => i !== index)};
+  const fixed = (form.fixed ?? []).filter((_, i) => i !== index);
+  const next = {...form, fixed};
+  if (form.timeReview && !fixed.some(slot => slot.reviewBookingTime)) {
+    delete next.timeReview;
+  }
+  return next;
 }
 
 // The list under «مواعيد ثابتة». An appointment left outside the trip after changing the dates

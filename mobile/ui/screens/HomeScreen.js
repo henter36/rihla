@@ -63,7 +63,7 @@ export default function HomeScreen({view,onAction,onStart,onTrips,arrival,onStar
   <View style={s.gap}>
    <View style={s.head}><Txt weight="bold" style={s.h2} accessibilityRole="header" aria-level={2}>رحلة جديدة</Txt>
     <Pressable accessibilityRole="button" onPress={onTrips} style={s.link}><Txt style={{color:c.primary}}>كل رحلاتي</Txt></Pressable></View>
-   {arrival&&onStartFrom&&<Card style={s.gap}><Txt weight="semibold">{arrival.title}</Txt>{arrival.text?<Txt style={s.caption}>{arrival.text}</Txt>:null}</Card>}
+   {arrival&&onStartFrom&&<Card style={s.gap}><Txt weight="semibold">{arrival.title}</Txt>{arrival.text?<Txt style={s.caption}>{arrival.text}</Txt>:null}{arrival.review&&<Txt style={s.review}>{arrival.review}</Txt>}</Card>}
    <View style={s.grid}>
     {view.doors.map(d=>press[d.id]&&<Door key={d.id} door={d} onPress={press[d.id]}/>)}
     {view.soon.map(d=><Door key={d.id} door={d}/>)}
@@ -91,7 +91,8 @@ const s=StyleSheet.create({
  grid:{flexDirection:'row-reverse',flexWrap:'wrap',gap:10},
  door:{flexBasis:'46%',flexGrow:1,padding:10,borderRadius:16,borderWidth:1,borderColor:c.border,backgroundColor:c.surface,gap:4},
  symbolRow:{flexDirection:'row-reverse',gap:6,alignItems:'center',justifyContent:'space-between',flexWrap:'wrap'},
- symbol:{width:37,height:37,borderRadius:12,alignItems:'center',justifyContent:'center'},doorTitle:{fontSize:16},
+ symbol:{width:37,height:37,borderRadius:12,alignItems:'center',justifyContent:'center'},doorTitle:{fontSize:16,color:c.primary},
+ review:{color:c.warnFg,backgroundColor:c.warnBg,fontSize:size.sm,padding:8,borderRadius:8},
  credits:{flexDirection:'row-reverse',flexWrap:'wrap',gap:10},credit:{color:c.muted,fontSize:13,lineHeight:44,textDecorationLine:'underline'},
  link:{minHeight:44,justifyContent:'center',paddingHorizontal:4},
 });

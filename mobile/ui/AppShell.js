@@ -216,11 +216,11 @@ function editTarget(model,visit){
  return item?{activityId:item.activityId,title:item.title,dayId:day.id,booked:em.isBooked(item)}:null;
 }
 
-function homeBookingProps(offline,mail,setDest,setNewTrip){
+function homeBookingProps(offline,mail,openTripList,setNewTrip){
  if(offline){return {arrival:null,onStartFrom:null}}
  const onStartFrom=id=>{
   const initial=mail.formFor(id);
-  if(initial){setDest('trips');setNewTrip({initial})}
+  if(initial){openTripList();setNewTrip({initial})}
  };
  return {arrival:mail.arrivals?.[0],onStartFrom};
 }
@@ -565,7 +565,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {dest==='trips'&&!program&&flexTrip&&<FlexibleTrip trip={flexTrip} onBack={()=>setFlexTrip(null)}/>}
    {dest==='trips'&&!program&&!flexTrip&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} {...tripActions(offline,data.focus,runAction,openFlexible,fixture)} onForward={()=>setDest('account')} account={tr.accountFromPrefs(data.preferences)}
      flexible={data.flexible??[]} onFlexibleSaved={flexibleSaved}/>}
-   {dest==='home'&&<HomeScreen view={hm.homeView({focus:data.focus,today,flexible:data.flexible??[]})} onAction={homeAction} onStart={startTrip} onTrips={openTripList} {...homeBookingProps(offline,mail,setDest,setNewTrip)} onForward={()=>setDest('account')}/>}
+   {dest==='home'&&<HomeScreen view={hm.homeView({focus:data.focus,today,flexible:data.flexible??[]})} onAction={homeAction} onStart={startTrip} onTrips={openTripList} {...homeBookingProps(offline,mail,openTripList,setNewTrip)} onForward={()=>setDest('account')}/>}
    {(dest==='assistant'||dest==='explore')&&<SoonTab key={dest} id={dest} onStart={startTrip}/>}
    {dest==='more'&&<MoreScreen onAccount={()=>setDest('account')} onStart={startTrip} onClose={()=>setDest('home')}/>}
    {dest==='now'&&<NowArea late={late} nowView={views.now} source={source} onLate={data.focus&&openLate} onDone={finishLate} onCancel={()=>setLate(null)}

@@ -79,7 +79,7 @@ function Party({req,account,set}){
 
 function Request({req,account,setReq,onSubmit,onBack}){
  const [error,setError]=useState(null);
- const set=(k,v)=>{try{setReq(r=>tr.setField(r,k,v,'typed'));setError(null)}catch(x){setError(x.message)}};
+ const set=(k,v)=>{try{setReq(r=>tr.setField(r,k,v,'typed'));setError(null)}catch(error_){setError(error_.message)}};
  const e=tr.effective(req,account);
  const consent=tr.consentView(req,account);
  const check=tr.check(req,account);
@@ -230,6 +230,7 @@ function Hub({onRequest,arrivals,onStartFrom,onForward,onCancel}){
   {first&&onStartFrom?<Card style={s.gap}>
    <Txt weight="semibold">{first.title}</Txt>
    {first.text?<Txt style={s.caption}>{first.text}</Txt>:null}
+   {first.review&&<Txt style={s.caption}>{first.review}</Txt>}
    <Button variant="outline" title="أكمل حوله" onPress={()=>onStartFrom(first.id)}/>
   </Card>:onForward&&<Button variant="outline" title={DOOR.booking.title} accessibilityHint="يفتح إعداد استقبال الحجوزات من بريدك" onPress={onForward}/>}
   <Card style={s.gap}><Txt weight="semibold">قريبًا</Txt><Txt style={s.caption}>{SOON}</Txt></Card>
