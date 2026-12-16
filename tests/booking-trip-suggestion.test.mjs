@@ -55,3 +55,34 @@ test('owner-scoped inbox projects suggestions at read time and never persists or
  assert.equal(JSON.parse(db.prepare('SELECT body FROM owned_booking_inbox WHERE owner_id=?').get('A').body).tripSuggestion,null);
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,2);
 });
+
+test('native dated trip windows suppress only the correct owner’s overlapping start suggestion',t=>{
+ const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+ db.exec('CREATE TABLE owned_trips(owner_id TEXT,id TEXT,body TEXT,PRIMARY KEY(owner_id,id))');
+ initializeBookingInbox(db);
+ const insert=db.prepare('INSERT INTO owned_booking_inbox VALUES(?,?,?,?,?,?)');
+ for(const owner of ['A','B'])insert.run(owner,item.id,null,now,owner,JSON.stringify(item));
+ const put=db.prepare('INSERT INTO owned_trips VALUES(?,?,?)');
+ const del=db.prepare('DELETE FROM owned_trips WHERE owner_id=?');
+ const a=bookingInboxAccess(db,'A',{clock:()=>now}),b=bookingInboxAccess(db,'B',{clock:()=>now});
+ const suggestion=access=>access.listBookingInboxItems()[0].tripSuggestion;
+ const reference=(startDate,endDate)=>({schemaVersion:2,kind:'private_reference_trip',
+  trip:{referencePlan:{days:[{date:startDate},{date:endDate}]}}});
+ const unified=(kind,startDate,endDate)=>({schemaVersion:1,kind:'private_unified_trip',
+  trip:{kind,timing:{startDate,endDate}}});
+ for(const body of [reference('2027-01-15','2027-01-19'),unified('dated','2027-01-15','2027-01-19')]){
+  put.run('A','dated',JSON.stringify(body));
+  assert.equal(suggestion(a),null);
+  assert.ok(suggestion(b));
+  del.run('A');
+ }
+ for(const body of [reference('2027-01-20','2027-01-21'),unified('dated','2027-01-20','2027-01-21'),
+  unified('flexible',null,'2027-01-19')]){
+  put.run('A','other',JSON.stringify(body));
+  assert.ok(suggestion(a));
+  del.run('A');
+ }
+ // No writes or associations occur when an existing native trip is found.
+ assert.equal(JSON.parse(db.prepare('SELECT body FROM owned_booking_inbox WHERE owner_id=?').get('A').body).tripSuggestion,null);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,0);
+});
