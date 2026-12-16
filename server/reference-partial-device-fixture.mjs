@@ -54,6 +54,6 @@ export function createPartialReferenceDeviceSession({db,scope,clock}){
   {fetcher,tripDays:2});
  const journey=partialReferenceJourney({store,normalizeRequest,makeTripId:randomUUID,generate,assertLive:scope.assertLive});
  const handler=createReferenceFixtureHttp({scope,journey,clock,readOwnedAppointments:()=>readContext().ownedAppointments,
-  summaries:store.list,referenceFixtures:true,partialDrafts:true});
+  summaries:store.list,removals:store.removals,referenceFixtures:true,partialDrafts:true});
  return {handler,close:()=>db.close(),generationCalls:()=>calls};
 }

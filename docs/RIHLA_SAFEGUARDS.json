@@ -5598,6 +5598,56 @@
         }
       ],
       "gap": "البديل في النموذج المحاكى بلا تحقق خارجي. لا يوجد اتصال بنموذج حي أو HTTP. مسودة القرار في #606 للمراجعة. قبل التفعيل يلزم سياق حماية موثوق وسجل دائم للمحاولات وسياسة مستقلة للصلاحية والتنظيف واستعادة النتيجة المجهولة."
+    },
+    {
+      "id": "reference.removal-fixture",
+      "area": "حذف زيارة من مسودة مدريد التجريبية",
+      "rule": "يفحص المضيف المالك والنسخة والموعد المحمي. لا يقبل خطة من العميل. يعيد حساب فرق الحذف من الأصل ويطابق بصمة المعاينة. يرتبط قرار واحد بكل معاينة، وتكتب الرحلة وبصمتها وإيصال القرار في معاملة واحدة. تسبق إعادة الإيصال المطابق فحص انتهاء المعاينة. لا تنشئ القراءة قرارًا أو حجزًا.",
+      "value": "اختبار الذاكرة فقط. تبقى السجلات حتى إغلاق القاعدة.",
+      "decision": {
+        "by": "design",
+        "ref": "#603 / #664"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-removal-fixture.mjs",
+          "contains": "row.change===digest(target(input),after)"
+        },
+        {
+          "file": "server/reference-removal-fixture.mjs",
+          "contains": "UNIQUE(owner,decision)"
+        },
+        {
+          "file": "server/reference-partial-draft.mjs",
+          "contains": "visit.kind==='protected'||visit.protectedActivityId!==null"
+        },
+        {
+          "file": "server/reference-partial-fixture-store.mjs",
+          "contains": "transaction:fn=>{assertMemory(db);return transaction(db,fn)}"
+        }
+      ],
+      "gap": "لا استعادة بعد إغلاق المضيف. يلزم مخزن دائم وسياسة تنظيف ومرجع حجوزات حي قبل أي تشغيل فعلي."
+    },
+    {
+      "id": "reference.removal-preview-expiry",
+      "area": "صلاحية معاينة الحذف التجريبية",
+      "rule": "تنتهي المعاينة غير المحسومة قبل قبول قرار جديد ولا يؤثر انتهاء المدة في استعادة إيصال محفوظ.",
+      "value": "60 ثانية في مضيف مدريد التجريبي",
+      "decision": {
+        "by": "provisional",
+        "why": "لمحاكاة انتهاء المعاينة وتعارض النسخ في الاختبار فقط، على غرار اختبار تعديل اليوم.",
+        "ref": "#603 / #606"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-removal-fixture.mjs",
+          "contains": "const ttl=60000;"
+        },
+        {
+          "file": "server/reference-removal-fixture.mjs",
+          "contains": "ensure(now()<row.expires,'PREVIEW_EXPIRED')"
+        }
+      ]
     }
   ]
 }

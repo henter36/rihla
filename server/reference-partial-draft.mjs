@@ -136,3 +136,23 @@ export function projectPartialReferenceTaskDraft({response,ownedAppointments,exp
  const days=raw.days.map(day=>stripIncomplete(day,reasons));
  return projectRawPartial({...raw,days},context,reasons);
 }
+
+// Fixture-only, subtractive edit. Only the newly adjacent edge lacks evidence.
+// Rebuild its warning with the same projection used during generation.
+export function withoutPartialVisit(plan,dayId,visitId,context){
+ const candidate=structuredClone(plan);
+ const day=candidate.days.find(d=>d.id===dayId);
+ const index=day?.visits.findIndex(v=>v.id===visitId)??-1;
+ if(index<0)throw Object.assign(new Error('NOT_FOUND'),{code:'NOT_FOUND'});
+ const [visit]=day.visits.splice(index,1);
+ if(visit.kind==='protected'||visit.protectedActivityId!==null){
+  throw Object.assign(new Error('PROTECTED_VISIT'),{code:'PROTECTED_VISIT'});
+ }
+ const gap=gapFor(day,day.legs[index].fromId,day.legs[index+1].toId);
+ const removed=day.legs.splice(index,2,gap);
+ day.transitionStatus='unverified';
+ const obsolete=new Set([visit.id,...removed.map(leg=>leg.id)]);
+ const other=candidate.issues.filter(i=>i.code!=='LEG_MISSING'&&!obsolete.has(i.activityId));
+ candidate.issues=other.concat(candidate.days.flatMap(d=>d.legs.filter(leg=>isGap(leg)).map(l=>gapIssue(d,l))));
+ return validatePartialReferenceDraft(candidate,context);
+}
