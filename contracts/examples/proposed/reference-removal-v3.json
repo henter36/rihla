@@ -1,0 +1,431 @@
+{
+  "previewInput": {
+    "tripId": "22222222-2222-4222-8222-222222222222",
+    "dayId": "d2",
+    "visitId": "v5",
+    "action": "remove",
+    "baseRevision": 2
+  },
+  "preview": {
+    "tripId": "22222222-2222-4222-8222-222222222222",
+    "dayId": "d2",
+    "visitId": "v5",
+    "action": "remove",
+    "baseRevision": 2,
+    "previewId": "33333333-3333-4333-8333-333333333333",
+    "expiresAt": "2026-12-16T14:15:00Z",
+    "before": {
+      "id": "d2",
+      "date": "2026-12-23",
+      "zone": "Europe/Madrid",
+      "city": "مدريد",
+      "start": 540,
+      "end": 1140,
+      "startPlace": {
+        "name": "مبيت اصطناعي",
+        "address": null,
+        "identity": {
+          "basis": "unknown",
+          "verification": "unchecked",
+          "sourceIds": [],
+          "checkedAt": null
+        },
+        "location": {
+          "basis": "unknown",
+          "verification": "unchecked",
+          "sourceIds": [],
+          "checkedAt": null
+        }
+      },
+      "endPlace": {
+        "name": "مبيت اصطناعي",
+        "address": null,
+        "identity": {
+          "basis": "unknown",
+          "verification": "unchecked",
+          "sourceIds": [],
+          "checkedAt": null
+        },
+        "location": {
+          "basis": "unknown",
+          "verification": "unchecked",
+          "sourceIds": [],
+          "checkedAt": null
+        }
+      },
+      "visits": [
+        {
+          "id": "v5",
+          "title": "حديقة الريتيرو",
+          "place": {
+            "name": "حديقة الريتيرو",
+            "address": null,
+            "identity": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "kind": "place",
+          "protectedActivityId": null,
+          "start": 600,
+          "durationMinutes": 120,
+          "duration": {
+            "basis": "model_estimate",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "dateEvidence": {
+            "basis": "unknown",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "hours": {
+            "basis": "unknown",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "openingStart": null,
+          "openingEnd": null,
+          "note": null,
+          "price": null,
+          "priceEvidence": {
+            "basis": "unknown",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "availability": "unknown",
+          "availabilityEvidence": {
+            "basis": "unknown",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "summary": null,
+          "readiness": "conditional"
+        },
+        {
+          "id": "v6",
+          "title": "سوق سان ميغيل",
+          "place": {
+            "name": "سوق سان ميغيل",
+            "address": null,
+            "identity": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "kind": "place",
+          "protectedActivityId": null,
+          "start": 810,
+          "durationMinutes": 90,
+          "duration": {
+            "basis": "model_estimate",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "dateEvidence": {
+            "basis": "unknown",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "hours": {
+            "basis": "unknown",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "openingStart": null,
+          "openingEnd": null,
+          "note": null,
+          "price": null,
+          "priceEvidence": {
+            "basis": "unknown",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "availability": "unknown",
+          "availabilityEvidence": {
+            "basis": "unknown",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "summary": null,
+          "readiness": "conditional"
+        }
+      ],
+      "legs": [
+        {
+          "id": "l6",
+          "fromId": "d2:start",
+          "toId": "v5",
+          "mode": "walk",
+          "departAt": "2026-12-23T09:00:00+01:00",
+          "arriveAt": "2026-12-23T09:15:00+01:00",
+          "durationMinutes": 15,
+          "duration": {
+            "basis": "model_estimate",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "note": "تقدير اصطناعي"
+        },
+        {
+          "id": "l7",
+          "fromId": "v5",
+          "toId": "v6",
+          "mode": "transit",
+          "departAt": "2026-12-23T12:00:00+01:00",
+          "arriveAt": "2026-12-23T12:20:00+01:00",
+          "durationMinutes": 20,
+          "duration": {
+            "basis": "model_estimate",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "note": "تقدير اصطناعي"
+        },
+        {
+          "id": "l8",
+          "fromId": "v6",
+          "toId": "d2:end",
+          "mode": "walk",
+          "departAt": "2026-12-23T15:00:00+01:00",
+          "arriveAt": "2026-12-23T15:15:00+01:00",
+          "durationMinutes": 15,
+          "duration": {
+            "basis": "model_estimate",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "note": "تقدير اصطناعي"
+        }
+      ],
+      "preliminaryOptions": [],
+      "freeTimeNote": null,
+      "transitionStatus": "unaffected"
+    },
+    "after": {
+      "id": "d2",
+      "date": "2026-12-23",
+      "zone": "Europe/Madrid",
+      "city": "مدريد",
+      "start": 540,
+      "end": 1140,
+      "startPlace": {
+        "name": "مبيت اصطناعي",
+        "address": null,
+        "identity": {
+          "basis": "unknown",
+          "verification": "unchecked",
+          "sourceIds": [],
+          "checkedAt": null
+        },
+        "location": {
+          "basis": "unknown",
+          "verification": "unchecked",
+          "sourceIds": [],
+          "checkedAt": null
+        }
+      },
+      "endPlace": {
+        "name": "مبيت اصطناعي",
+        "address": null,
+        "identity": {
+          "basis": "unknown",
+          "verification": "unchecked",
+          "sourceIds": [],
+          "checkedAt": null
+        },
+        "location": {
+          "basis": "unknown",
+          "verification": "unchecked",
+          "sourceIds": [],
+          "checkedAt": null
+        }
+      },
+      "visits": [
+        {
+          "id": "v6",
+          "title": "سوق سان ميغيل",
+          "place": {
+            "name": "سوق سان ميغيل",
+            "address": null,
+            "identity": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "kind": "place",
+          "protectedActivityId": null,
+          "start": 810,
+          "durationMinutes": 90,
+          "duration": {
+            "basis": "model_estimate",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "dateEvidence": {
+            "basis": "unknown",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "hours": {
+            "basis": "unknown",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "openingStart": null,
+          "openingEnd": null,
+          "note": null,
+          "price": null,
+          "priceEvidence": {
+            "basis": "unknown",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "availability": "unknown",
+          "availabilityEvidence": {
+            "basis": "unknown",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "summary": null,
+          "readiness": "conditional"
+        }
+      ],
+      "legs": [
+        {
+          "id": "gap-5321e521367f6318204378bb9b0ab98ff08ddf127e12970576a7487389cd3d94",
+          "fromId": "d2:start",
+          "toId": "v6",
+          "status": "unverified",
+          "mode": null,
+          "departAt": null,
+          "arriveAt": null,
+          "durationMinutes": null,
+          "reason": "missing_leg"
+        },
+        {
+          "id": "l8",
+          "fromId": "v6",
+          "toId": "d2:end",
+          "mode": "walk",
+          "departAt": "2026-12-23T15:00:00+01:00",
+          "arriveAt": "2026-12-23T15:15:00+01:00",
+          "durationMinutes": 15,
+          "duration": {
+            "basis": "model_estimate",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "note": "تقدير اصطناعي"
+        }
+      ],
+      "preliminaryOptions": [],
+      "freeTimeNote": null,
+      "transitionStatus": "unverified"
+    },
+    "unverifiedBefore": 1,
+    "unverifiedAfter": 2,
+    "bookingExecuted": false,
+    "readiness": "draft"
+  },
+  "approve": {
+    "tripId": "22222222-2222-4222-8222-222222222222",
+    "dayId": "d2",
+    "visitId": "v5",
+    "action": "remove",
+    "baseRevision": 2,
+    "previewId": "33333333-3333-4333-8333-333333333333",
+    "decisionId": "44444444-4444-4444-8444-444444444444",
+    "decision": "approve"
+  },
+  "saved": {
+    "tripId": "22222222-2222-4222-8222-222222222222",
+    "dayId": "d2",
+    "visitId": "v5",
+    "action": "remove",
+    "baseRevision": 2,
+    "previewId": "33333333-3333-4333-8333-333333333333",
+    "decisionId": "44444444-4444-4444-8444-444444444444",
+    "decision": "approve",
+    "outcome": "saved",
+    "revision": 3,
+    "bookingExecuted": false,
+    "readiness": "draft"
+  },
+  "reject": {
+    "tripId": "22222222-2222-4222-8222-222222222222",
+    "dayId": "d2",
+    "visitId": "v5",
+    "action": "remove",
+    "baseRevision": 2,
+    "previewId": "33333333-3333-4333-8333-333333333333",
+    "decisionId": "55555555-5555-4555-8555-555555555555",
+    "decision": "reject"
+  },
+  "declined": {
+    "tripId": "22222222-2222-4222-8222-222222222222",
+    "dayId": "d2",
+    "visitId": "v5",
+    "action": "remove",
+    "baseRevision": 2,
+    "previewId": "33333333-3333-4333-8333-333333333333",
+    "decisionId": "55555555-5555-4555-8555-555555555555",
+    "decision": "reject",
+    "outcome": "declined",
+    "revision": 2,
+    "bookingExecuted": false,
+    "readiness": "draft"
+  },
+  "lookup": {
+    "tripId": "22222222-2222-4222-8222-222222222222",
+    "decisionId": "44444444-4444-4444-8444-444444444444"
+  },
+  "unknown": {
+    "tripId": "22222222-2222-4222-8222-222222222222",
+    "decisionId": "44444444-4444-4444-8444-444444444444",
+    "outcome": "unknown"
+  }
+}
