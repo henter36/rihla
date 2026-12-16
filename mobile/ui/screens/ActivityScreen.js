@@ -61,12 +61,13 @@ export default function ActivityScreen({view,album,request,onBack,onAction,onErr
  const Hero=cover?ImageBackground:View;
  const open=o=>Linking.openURL(o.link).catch(()=>onError?.('تعذر فتح الرابط'));
  return <ScrollView contentContainerStyle={{paddingBottom:120}}>
-  <Hero {...(cover?{source:{uri:cover.uri},resizeMode:'cover',accessibilityRole:'image'}:{})} style={s.hero} accessibilityLabel={cover?cover.alt:'لا صورة مرخّصة بعد'}>
+  <Hero {...(cover?{source:{uri:cover.uri},resizeMode:'cover',accessibilityRole:'image'}:{})} style={cover?s.hero:s.navigation} accessibilityLabel={cover?cover.alt:'لا صورة مرخّصة بعد'}>
    <Pressable accessibilityRole="button" accessibilityLabel="رجوع إلى البرنامج" onPress={onBack} style={s.back}><Txt style={{color:c.onHeader}}>→ البرنامج</Txt></Pressable>
   </Hero>
   <View style={s.body}>
    <View style={{gap:4}}>
     <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{view.title}</Txt>
+    {view.draftWarning&&<Banner tone="warn" text={view.draftWarning}/>}
     {view.place&&<Txt style={s.muted}>{view.place}</Txt>}
     {view.address&&<Txt style={s.muted}>{view.address}</Txt>}
     {view.maps&&<Button variant="outline" title={view.maps.label} accessibilityHint={view.maps.note??'يفتح تطبيق الخرائط على هذا المكان'} onPress={()=>Linking.openURL(view.maps.url).catch(()=>onError?.('تعذر فتح الخرائط'))}/>}
@@ -104,6 +105,7 @@ export default function ActivityScreen({view,album,request,onBack,onAction,onErr
  </ScrollView>;
 }
 const s=StyleSheet.create({
+ navigation:{paddingHorizontal:16,paddingTop:12},
  hero:{height:180,backgroundColor:'#B7BFB0',padding:16},
  back:{alignSelf:'flex-end',minHeight:44,paddingHorizontal:12,borderRadius:10,backgroundColor:'rgba(15,61,57,.75)',justifyContent:'center'},
  body:{padding:space.lg,gap:space.md},

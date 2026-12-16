@@ -104,6 +104,15 @@ function visitSources(v, all) {
     .map(s => ({id: s.id, url: s.url, label: s.title || s.url, status: 'مصدر مقروء', at: f.shortDate(String(s.retrievedAt).slice(0, 10))}));
 }
 
+function draftWarning(plan, day, visitId) {
+  if (plan.readiness !== 'draft') return null;
+  const gaps = (day.legs ?? []).filter(leg => leg.status === 'unverified');
+  const notices = ['مسودة، غير جاهزة للتنفيذ.'];
+  if (gaps.some(leg => leg.toId === visitId)) notices.push('الانتقال إلى هذا النشاط غير متحقق.');
+  if (gaps.some(leg => leg.fromId === visitId)) notices.push('الانتقال بعد هذا النشاط غير متحقق.');
+  return notices.join(' ');
+}
+
 // The same shape as activity-model.cjs activityView, so ActivityScreen shows it unchanged.
 function referenceActivityView({plan, dayId, visitId}) {
   const index = (plan?.days ?? []).findIndex(d => d.id === dayId);
@@ -126,6 +135,7 @@ function referenceActivityView({plan, dayId, visitId}) {
   return {
     title: rv.cleanTitle(v.title),
     place: v.place?.name && v.place.name !== v.title ? v.place.name : null,
+    draftWarning: draftWarning(plan, day, visitId),
     address: v.place?.address ?? null,
     maps: query
       ? {label: 'افتح في الخرائط', url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`, note: 'بحث بالاسم والعنوان؛ تأكد أنه المكان الصحيح قبل الذهاب.'}

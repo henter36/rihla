@@ -92,3 +92,22 @@ test('reference plans disclose read-only access without promising an edit after 
   assert.ok(activity.flags.includes('للعرض فقط'));
   assert.deepEqual(activity.actions, []);
 });
+
+test('activity details keep draft readiness and identify only adjacent unverified legs', () => {
+  const {referenceActivityView} = require('../mobile/ui/reference-day-view.cjs');
+  const day = plan.days[0];
+  const id = day.visits[0].id;
+  const incoming = {fromId: day.id + ':start', toId: id, status:'unverified'};
+  const outgoing = {fromId: id, toId: day.visits[1].id, status:'unverified'};
+  function warning(legs, readiness='draft') {
+    const sample = {...plan, readiness, days:[{...day, legs}]};
+    return referenceActivityView({plan:sample,dayId:day.id,visitId:id}).draftWarning;
+  }
+  assert.equal(warning(day.legs,'conditional'),null);
+  assert.equal(warning([{...incoming,toId:'other'}]),'مسودة، غير جاهزة للتنفيذ.');
+  assert.equal(warning([{...incoming,status:'estimated'}]),'مسودة، غير جاهزة للتنفيذ.');
+  assert.match(warning([incoming]), /إلى هذا النشاط/);
+  assert.doesNotMatch(warning([incoming]), /بعد هذا النشاط/);
+  assert.match(warning([outgoing]), /بعد هذا النشاط/);
+  assert.match(warning([incoming,outgoing]), /إلى هذا النشاط.*بعد هذا النشاط/);
+});

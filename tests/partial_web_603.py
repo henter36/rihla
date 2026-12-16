@@ -250,11 +250,23 @@ def exercise(browser,width,drop=False):
             page.get_by_text('اليوم 2',exact=False).first.click()
             def visit_and_return():
                 page.get_by_text('حديقة الريتيرو',exact=True).first.click()
-                check('activity','حديقة الريتيرو','للعرض فقط','افتح في الخرائط')
+                check('activity','حديقة الريتيرو','للعرض فقط','افتح في الخرائط','مسودة، غير جاهزة للتنفيذ')
+                assert 'هذا النشاط غير متحقق' not in page.locator('body').inner_text()
+                back=page.get_by_role('button',name='رجوع إلى البرنامج')
+                title=page.get_by_text('حديقة الريتيرو',exact=True).first
+                assert title.bounding_box()['y']-back.bounding_box()['y'] < 110
                 page.get_by_role('button',name='رجوع إلى البرنامج').click()
                 check('return-day','حديقة الريتيرو')
                 page.get_by_text('اليوم 1',exact=False).first.click()
                 check('return-palace',PALACE,'14:30','انتقال غير متحقق')
+                page.get_by_text(PALACE,exact=True).first.click()
+                check('palace-detail',PALACE,'14:30','موعدك الثابت','الانتقال إلى هذا النشاط غير متحقق')
+                assert 'الانتقال بعد هذا النشاط' not in page.locator('body').inner_text()
+                back.click()
+                page.get_by_text('غداء في حي لاس لتراس',exact=True).first.click()
+                check('lunch-detail','الانتقال بعد هذا النشاط غير متحقق')
+                assert 'الانتقال إلى هذا النشاط' not in page.locator('body').inner_text()
+                back.click()
             check('second','حديقة الريتيرو')
             if not drop:
                 visit_and_return()
