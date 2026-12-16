@@ -40,10 +40,17 @@ function canStartFromBooking(item) {
     item.reportedState !== 'reported_cancelled' && ['flight','lodging'].includes(item.kind);
 }
 
+function arrivalMatches(extracted, fixed) {
+  const time = extracted?.startTime;
+  if (!Number.isInteger(time) || time < 0 || time >= 1440) return false;
+  if (extracted?.unverifiedFields?.some(field => field === 'startTime' || field === 'startDate')) return false;
+  return fixed.some(slot => slot.date === extracted?.startDate && slot.start === hhmm(time));
+}
+
 function bookingForm(item, now = Date.now()) {
   if (!item || !canStartFromBooking(item)) return null;
   const form = formFromSuggestion(item.tripSuggestion, now);
-  if (item.kind === 'flight' && form.fixed.length && !Number.isInteger(item.extracted?.startTime)) {
+  if (item.kind === 'flight' && form.fixed.length && !arrivalMatches(item.extracted, form.fixed)) {
     form.timeReview = 'وقت الوصول غير متحقق. راجع الموعد المقترح في «مواعيد ثابتة» مع تذكرتك قبل المتابعة.';
   }
   return form;

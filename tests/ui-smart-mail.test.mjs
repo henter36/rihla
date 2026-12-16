@@ -200,6 +200,10 @@ test('an itinerary suggestion cannot establish a missing flight arrival time', (
   assert.equal(mm.bookingForm(undefined,NOW),null);
   assert.match(mm.bookingForm(flight,NOW).timeReview,/وقت الوصول غير متحقق/);
   const midnight = {...flight,extracted:{...flight.extracted,startTime:0}};
-  assert.equal(mm.bookingForm(midnight,NOW).timeReview,undefined);
+  assert.match(mm.bookingForm(midnight,NOW).timeReview,/وقت الوصول غير متحقق/);
+  const matching = {...midnight,tripSuggestion:{...flight.tripSuggestion,fixed:[{...flight.tripSuggestion.fixed[0],start:0}]}};
+  assert.equal(mm.bookingForm(matching,NOW).timeReview,undefined);
+  const uncertain = {...matching,extracted:{...matching.extracted,unverifiedFields:['startTime']}};
+  assert.match(mm.bookingForm(uncertain,NOW).timeReview,/وقت الوصول غير متحقق/);
   assert.equal(mm.bookingForm(flight,NOW).consent,false);
 });
