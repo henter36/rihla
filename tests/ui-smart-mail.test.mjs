@@ -223,3 +223,14 @@ test('booking warning follows only the suggested slots, even if a personal appoi
   assert.match(mm.bookingForm(flight,NOW).timeReview,/وقت الوصول غير متحقق/);
   assert.equal(flight.tripSuggestion.fixed.length,1);
 });
+
+test('a matching arrival does not hide a second unverified appointment', () => {
+  const fixed = require('../mobile/ui/fixed-model.cjs');
+  const flight = ex('booking-inbox').items[0];
+  flight.extracted.startTime = 840;
+  flight.tripSuggestion.fixed.push({date:'2027-01-19',title:'العودة',start:960,duration:60});
+  const form = mm.bookingForm(flight,NOW);
+  const ordinary = fixed.add(form,{date:form.startDate,title:'متحف',place:'متحف',start:'10:00',duration:'60'});
+  assert.deepEqual(fixed.listView(ordinary).items.filter(row=>row.reviewBookingTime).map(row=>row.title),['العودة']);
+  assert.equal(fixed.remove(ordinary,2).timeReview,undefined);
+});

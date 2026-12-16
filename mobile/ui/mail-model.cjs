@@ -40,19 +40,20 @@ function canStartFromBooking(item) {
     item.reportedState !== 'reported_cancelled' && ['flight','lodging'].includes(item.kind);
 }
 
-function arrivalMatches(extracted, fixed) {
+function arrivalMatches(extracted, slot) {
   const time = extracted?.startTime;
   if (!Number.isInteger(time) || time < 0 || time >= 1440) return false;
   if (extracted?.unverifiedFields?.some(field => field === 'startTime' || field === 'startDate')) return false;
-  return fixed.some(slot => slot.date === extracted?.startDate && slot.start === hhmm(time));
+  return slot.date === extracted?.startDate && slot.start === hhmm(time);
 }
 
 function bookingForm(item, now = Date.now()) {
   if (!item || !canStartFromBooking(item)) return null;
   const form = formFromSuggestion(item.tripSuggestion, now);
-  if (item.kind === 'flight' && form.fixed.length && !arrivalMatches(item.extracted, form.fixed)) {
-    // Local form metadata only. User-added appointments never inherit this warning.
-    form.fixed = form.fixed.map(slot => ({...slot, reviewBookingTime:true}));
+  if (item.kind !== 'flight') return form;
+  // Matching one arrival does not establish the time of another slot.
+  form.fixed = form.fixed.map(slot => arrivalMatches(item.extracted, slot) ? slot : {...slot,reviewBookingTime:true});
+  if (form.fixed.some(slot => slot.reviewBookingTime)) {
     form.timeReview = 'وقت الوصول غير متحقق. راجع الموعد المقترح في «مواعيد ثابتة» مع تذكرتك قبل المتابعة.';
   }
   return form;
