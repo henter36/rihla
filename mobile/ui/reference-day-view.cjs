@@ -134,7 +134,7 @@ function referenceActivityView({plan, dayId, visitId}) {
     summaryNote: 'لا نبذة عن هذا النشاط بعد.',
     summarySource: null,
     facts,
-    flags: [v.kind === 'protected' ? 'موعدك الثابت' : null, status && status.tone !== 'muted' ? status.text : null].filter(Boolean),
+    flags: ['للعرض فقط', v.kind === 'protected' ? 'موعدك الثابت' : null, status && status.tone !== 'muted' ? status.text : null].filter(Boolean),
     booking: {state: 'none', title: 'الحجز', note: availability ?? 'هذا برنامج تخطيط: لا حجز ولا تأكيد توفر.'},
     sources,
     sourcesNote: sources.length ? null : 'لم يُقرأ مصدر يدعم تفاصيل هذا النشاط بعد.',

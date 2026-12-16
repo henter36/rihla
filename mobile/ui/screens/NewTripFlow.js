@@ -372,6 +372,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
 
   {step==='plan'&&planned&&<>
    <ReferencePlan view={planned}/>
+   {reference.canSave&&<Txt style={s.muted}>{rv.SAVE.access}</Txt>}
    {!reference.canSave&&<Banner tone="warn" text={rv.SAVE.blocked}/>}
    <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} aria-checked={accepted} onPress={()=>setAccepted(v=>!v)} style={[s.consent,accepted&&s.chipOn]}>
     <Txt>{accepted?'☑':'☐'} {rv.SAVE.consent}</Txt>
