@@ -153,7 +153,7 @@ export function removePartialReferenceVisit(plan,context,{dayId,visitId}){
   legs:[...day.legs.slice(0,index),gap,...day.legs.slice(index+2)],transitionStatus:'unverified'};
  const days=original.days.map(d=>d.id===dayId?after:d);
  const issues=[...original.issues.filter(i=>i.code!=='LEG_MISSING'&&!(i.dayId===dayId&&removed.has(i.activityId))),
-  ...days.flatMap(d=>d.legs.filter(isGap).map(l=>gapIssue(d,l)))];
+  ...days.flatMap(d=>d.legs.filter(l=>isGap(l)).map(l=>gapIssue(d,l)))];
  try{return validatePartialReferenceDraft({...original,days,issues},context)}
  catch{throw removalError('INVALID_REMOVAL')}
 }
