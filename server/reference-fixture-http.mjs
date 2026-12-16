@@ -15,8 +15,8 @@ const conflict=new Set(['GENERATION_REQUEST_ID_REUSED','GENERATION_ATTEMPT_ALREA
 const badInput=new Set(['REFERENCE_FIXTURE_INPUT_INVALID','REFERENCE_PLANNING_APPROVAL_REQUIRED']);
 const fail=code=>Object.assign(new Error(code),{code});
 
-function send(res,scope,status,data){
- if(!scope.authorized()){status=401;data={error:'SESSION_NOT_LIVE'}}
+function send(res,scope,status,data,unauthorized='SESSION_NOT_LIVE'){
+ if(!scope.authorized()){status=401;data={error:unauthorized}}
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
  res.end(JSON.stringify(data));
 }
@@ -82,6 +82,35 @@ function errorReply(e){
  return reply({error:'REFERENCE_FIXTURE_UNAVAILABLE'},503);
 }
 
+// The experimental routes exist only in the explicitly selected v3 fixture.
+const removalPath=/^\/reference-partial-fixture\/removals\/(preview|decide|recover)$/;
+const removalErrors=new Map([
+ ['INVALID_REQUEST',400],['REFERENCE_FIXTURE_INPUT_INVALID',400],['NOT_FOUND',404],
+ ['REVISION_CONFLICT',409],['CONTEXT_CHANGED',409],['DECISION_CONFLICT',409],['PREVIEW_CONSUMED',409],
+ ['PREVIEW_EXPIRED',410],['PROTECTED_VISIT',422],['INVALID_REMOVAL',422]
+]);
+function removalFailure(error){
+ const status=removalErrors.get(error?.code);
+ if(!status){return reply({error:'FIXTURE_UNAVAILABLE'},503)}
+ return reply({error:status===400?'INVALID_REQUEST':error.code},status);
+}
+async function handleRemoval(req,res,ctx,action){
+ const {scope,journey}=ctx;
+ try{
+  scope.assertLive();
+  if(req.headersDistinct?.['x-rihla-reference-plan-version']?.length!==1||
+   req.headers['x-rihla-reference-plan-version']!=='3'){
+   return send(res,scope,400,{error:'INVALID_REQUEST'},'UNAUTHORIZED');
+  }
+  const body=await readInput(req);
+  scope.assertLive();
+  return send(res,scope,200,journey.removals[action](body),'UNAUTHORIZED');
+ }catch(error){
+  const result=removalFailure(error);
+  return send(res,scope,result.status,result.data,'UNAUTHORIZED');
+ }
+}
+
 export function createReferenceFixtureHttp({scope,journey,clock,readOwnedAppointments,summaries,referenceFixtures=false,partialDrafts=false}={}){
  if(referenceFixtures!==true||typeof scope?.authorized!=='function'||typeof scope.assertLive!=='function'||
   typeof clock!=='function'||typeof readOwnedAppointments!=='function'||typeof summaries!=='function'){
@@ -90,6 +119,10 @@ export function createReferenceFixtureHttp({scope,journey,clock,readOwnedAppoint
  if(typeof partialDrafts!=='boolean'||(partialDrafts&&typeof journey?.saveDraft!=='function')){throw fail('REFERENCE_FIXTURE_ACCESS_REQUIRED')}
  const ctx={scope,journey,clock,readOwnedAppointments,summaries,partialDrafts};
  return async (req,res)=>{
+  const match=removalPath.exec(req.url?.split('?')[0]??'');
+  if(partialDrafts&&journey?.removals&&req.method==='POST'&&match){
+   return handleRemoval(req,res,ctx,match[1]);
+  }
   try{
    scope.assertLive();
    const path=req.url?.split('?')[0]??'';

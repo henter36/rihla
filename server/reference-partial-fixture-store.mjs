@@ -1,6 +1,7 @@
 // #643 isolated SQLite transaction proof; reuse the existing owner ledger.
 // No public HTTP registration, live provider, or real traveler database.
 import {generationJobAccess,generationInputFingerprint} from './generation-job-store.mjs';
+import {partialRemovalAccess} from './reference-partial-removal-store.mjs';
 import {GENERATION_LIMITS} from './itinerary-planner.mjs';
 import {partialReferenceTaskDefinition} from './reference-partial-task-definition.mjs';
 import {projectPartialReferenceDraft,projectPartialReferenceTaskDraft,validatePartialReferenceDraft} from './reference-partial-draft.mjs';
@@ -181,8 +182,10 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
    const current=context(id);
    if(row.status==='saved'){
     const record=readSaved(id,row,current);
-    if(!record||record.trip.revision!==base+1){throw stale()}
-    return receipt(record.trip);
+    // The first save always follows generation revision 1. A later edit
+    // must not rewrite or invalidate that original receipt.
+    if(!record||base!==1||record.trip.revision<2){throw stale()}
+    return receipt({...record.trip,revision:2});
    }
    if(row.status!=='draft_ready'){throw stale()}
    return commitSave(id,base,row,current);
@@ -190,7 +193,7 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
  }
  // Only the dedicated partial fixture calls these readers. A legacy or
  // inconsistent row fails closed rather than being dropped from the list.
- function checkedModel(tripId){
+ function checkedStored(tripId,editing=false){
   const stored=saved.get(ownerId,tripId);
   if(!stored){return null}
   let raw;
@@ -199,9 +202,15 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
   if(!uuid(id)){throw invalid()}
   const row=attempt.get(ownerId,id);
   if(row?.status!=='saved'||row.result_trip_id!==tripId){throw invalid()}
-  const record=checkedRecord(parseResult(stored.body,row),context(id),id,'private_reference_trip',taskFingerprint);
+  const current=context(id),parsed=parseResult(stored.body,row);
+  if(editing&&parsed.contextFingerprint!==boundContextDigest(current,taskFingerprint)){throw fail('CONTEXT_CHANGED')}
+  const record=checkedRecord(parsed,current,id,'private_reference_trip',taskFingerprint);
   if(record.trip.id!==stored.id||record.trip.revision!==stored.revision){throw invalid()}
-  return {kind:'private_reference_trip',...record.trip};
+  return {record,row,stored,current};
+ }
+ function checkedModel(tripId){
+  const state=checkedStored(tripId);
+  return state?{kind:'private_reference_trip',...state.record.trip}:null;
  }
  function readModel(tripId){
   requireRequest(tripId);
@@ -227,5 +236,18 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
    return {trips,generationDrafts};
   });
  }
- return Object.freeze({claim,complete,recover,saveDraft,readModel,list,exportSnapshot});
+ const updateTrip=db.prepare('UPDATE owned_trips SET revision=?,body=? WHERE owner_id=? AND id=? AND revision=? AND body=?');
+ const updateFingerprint=db.prepare("UPDATE owned_attempts SET partial_result_fingerprint=? WHERE owner_id=? AND id=? AND status='saved' AND result_trip_id=? AND partial_result_fingerprint=?");
+ function writeRemoval(state,referencePlan,nextRevision){
+  const {record,row,stored}=state;
+  const body=JSON.stringify({...record,trip:{...record.trip,revision:nextRevision,referencePlan}});
+  if(updateTrip.run(nextRevision,body,ownerId,stored.id,stored.revision,stored.body).changes!==1||
+   updateFingerprint.run(generationInputFingerprint(body),ownerId,record.requestId,stored.id,row.partial_result_fingerprint).changes!==1){
+   throw fail('REVISION_CONFLICT');
+  }
+ }
+ const removals=partialRemovalAccess(db,{ownerId,clock:now,ttlMinutes:GENERATION_LIMITS.ttlMinutes,
+  transaction:operation=>{assertMemory(db);return transaction(db,operation)},exists:tripId=>Boolean(saved.get(ownerId,tripId)),
+  read:tripId=>checkedStored(tripId,true),write:writeRemoval});
+ return Object.freeze({claim,complete,recover,saveDraft,readModel,list,exportSnapshot,removals});
 }

@@ -27,5 +27,5 @@ export function partialReferenceJourney({store,normalizeRequest,makeTripId,gener
   return status({status:'draft_ready',...completed});
  }
  return Object.freeze({start,recover:id=>status(store.recover(id)),
-  saveDraft:(id,approval)=>store.saveDraft(id,approval),get:id=>store.readModel(id)});
+  saveDraft:(id,approval)=>store.saveDraft(id,approval),get:id=>store.readModel(id),removals:store.removals});
 }

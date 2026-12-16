@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {assertSchema} from './contract-response-check.mjs';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {createServer} from 'node:http';
@@ -271,4 +272,174 @@ test('lost HTTP save receipt and concurrent retries recover one saved partial tr
  assert.equal((await send('/itineraries/jobs',raw)).body.status,'saved');
  assert.equal(calls,1);
  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
+});
+
+const removal={tripId,dayId:'d2',visitId:'v5',action:'remove',baseRevision:2};
+const decisionId='44444444-4444-4444-8444-444444444444';
+const anotherDecision='55555555-5555-4555-8555-555555555555';
+function savedRemoval(t){
+ const f=fixture(t),a=f.access();
+ a.claim(id,request);a.complete(id,{tripId,request,response:response()});
+ const originalReceipt=a.saveDraft(id,approval);
+ return {f,a,originalReceipt,original:a.readModel(tripId)};
+}
+const decideRemoval=(preview,decision='approve',identity=decisionId)=>({...removal,previewId:preview.previewId,decisionId:identity,decision});
+test('removal preview and approval edit only the saved v3 day, with original save and independent decision receipts',t=>{
+ const {f,a,original,originalReceipt}=savedRemoval(t);
+ const preview=a.removals.preview(removal);
+ assert.deepEqual(a.readModel(tripId),original);
+ assert.deepEqual(preview.before,original.referencePlan.days[1]);
+ assert.equal(preview.unverifiedBefore,1);
+ assert.equal(preview.unverifiedAfter,2);
+ assert.deepEqual(preview.after.visits,[preview.before.visits[1]]);
+ assert.deepEqual(preview.after.legs[1],preview.before.legs[2]);
+ const gap=preview.after.legs[0];
+ assert.deepEqual([gap.fromId,gap.toId,gap.mode,gap.departAt,gap.arriveAt,gap.durationMinutes],
+  ['d2:start','v6',null,null,null,null]);
+ const input=decideRemoval(preview);
+ assert.deepEqual(a.removals.recover({tripId,decisionId}),{tripId,decisionId,outcome:'unknown'});
+ const receipt=a.removals.decide(input);
+ assert.deepEqual(receipt,{...input,outcome:'saved',revision:3,bookingExecuted:false,readiness:'draft'});
+ const reopened=f.access(),model=reopened.readModel(tripId);
+ assert.equal(model.revision,3);
+ assert.deepEqual(model.referencePlan.days,[original.referencePlan.days[0],preview.after]);
+ assert.equal(model.referencePlan.days[0].visits.find(v=>v.kind==='protected').start,870);
+ assert.equal(reopened.list()[0].unverifiedLegCount,2);
+ assert.deepEqual(reopened.saveDraft(id,approval),originalReceipt);
+ assert.deepEqual(reopened.removals.recover({tripId,decisionId}),receipt);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_attempts').get().n,1);
+ // Advance both time and revision; the earlier receipt is historical.
+ const input2={...removal,visitId:'v6',baseRevision:3},p2=reopened.removals.preview(input2);
+ reopened.removals.decide({...input2,previewId:p2.previewId,decisionId:anotherDecision,decision:'approve'});
+ f.advance(31*60000);
+ assert.equal(reopened.readModel(tripId).revision,4);
+ assert.deepEqual(reopened.removals.decide(input),receipt);
+ assert.deepEqual(reopened.removals.recover({tripId,decisionId}),receipt);
+ assert.deepEqual(reopened.saveDraft(id,approval),originalReceipt);
+});
+test('decline consumes a preview without touching the saved body; repeated or competing decisions are distinguished',t=>{
+ const {a,original}=savedRemoval(t);
+ const preview=a.removals.preview(removal),input=decideRemoval(preview,'reject');
+ const result=a.removals.decide(input);
+ assert.deepEqual(result,{...input,outcome:'declined',revision:2,bookingExecuted:false,readiness:'draft'});
+ assert.deepEqual(a.readModel(tripId),original);
+ assert.deepEqual(a.removals.decide(input),result);
+ assert.throws(()=>a.removals.decide({...input,decision:'approve'}),{code:'DECISION_CONFLICT'});
+ assert.throws(()=>a.removals.decide({...input,decisionId:anotherDecision}),{code:'PREVIEW_CONSUMED'});
+});
+test('removal denies wrong owner, protected visit, malformed input, stale revision and expired preview',t=>{
+ const {f,a,original}=savedRemoval(t),other=f.access('owner_B');
+ const p=a.removals.preview(removal),input=decideRemoval(p);
+ for(const operation of [()=>other.removals.preview(removal),()=>other.removals.decide(input),
+  ()=>other.removals.recover({tripId,decisionId})])assert.throws(operation,{code:'NOT_FOUND'});
+ assert.throws(()=>a.removals.preview({...removal,dayId:'d1',visitId:'v3'}),{code:'PROTECTED_VISIT'});
+ assert.throws(()=>a.removals.preview({...removal,visitId:'v3'}),{code:'NOT_FOUND'});
+ assert.throws(()=>a.removals.preview({...removal,after:p.after}),{code:'INVALID_REQUEST'});
+ assert.throws(()=>a.removals.preview({...removal,baseRevision:1}),{code:'REVISION_CONFLICT'});
+ f.advance(30*60000);
+ assert.throws(()=>a.removals.decide(input),{code:'PREVIEW_EXPIRED'});
+ assert.deepEqual(a.readModel(tripId),original);
+});
+test('a different preview cannot overwrite a newer trip and changed context cannot authorize a first decision',t=>{
+ const {f,a}=savedRemoval(t),p=a.removals.preview(removal);
+ const competitor=a.removals.preview(removal);
+ f.change(c=>({...c,ownedAppointments:c.ownedAppointments.map(n=>({...n,start:n.start+15}))}));
+ assert.throws(()=>a.removals.decide(decideRemoval(p)),{code:'CONTEXT_CHANGED'});
+ f.change(c=>({...c,ownedAppointments:c.ownedAppointments.map(n=>({...n,start:n.start-15}))}));
+ a.removals.decide(decideRemoval(p));
+ assert.throws(()=>a.removals.decide(decideRemoval(competitor,'approve',anotherDecision)),{code:'REVISION_CONFLICT'});
+});
+test('removal rollback restores trip, fingerprint and preview after receipt write failure',t=>{
+ const {f,a,original}=savedRemoval(t),p=a.removals.preview(removal),input=decideRemoval(p);
+ f.db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON partial_removal_receipts BEGIN SELECT RAISE(ABORT,'test write failure'); END;");
+ assert.throws(()=>a.removals.decide(input));
+ assert.deepEqual(a.readModel(tripId),original);
+ assert.deepEqual(a.removals.recover({tripId,decisionId}),{tripId,decisionId,outcome:'unknown'});
+ f.db.exec('DROP TRIGGER fail_receipt');
+ assert.equal(a.removals.decide(input).revision,3);
+});
+test('removal integrity rejects valid-looking preview and receipt corruption',t=>{
+ const {f,a,original}=savedRemoval(t),p=a.removals.preview(removal),input=decideRemoval(p);
+ const body=f.db.prepare('SELECT body FROM partial_removal_previews').get().body;
+ const corrupted=JSON.parse(body);corrupted.view.after.visits[0].title='عنوان مختلف';
+ f.db.prepare('UPDATE partial_removal_previews SET body=?').run(JSON.stringify(corrupted));
+ assert.throws(()=>a.removals.decide(input),{code:'FIXTURE_UNAVAILABLE'});
+ assert.deepEqual(a.readModel(tripId),original);
+ f.db.prepare('UPDATE partial_removal_previews SET body=?').run(body);
+ const receipt=a.removals.decide(input),receiptBody=f.db.prepare('SELECT body FROM partial_removal_receipts').get().body;
+ f.db.prepare('UPDATE partial_removal_receipts SET body=?').run(JSON.stringify({...receipt,revision:4}));
+ assert.throws(()=>a.removals.decide(input),{code:'FIXTURE_UNAVAILABLE'});
+ assert.throws(()=>a.removals.recover({tripId,decisionId}),{code:'FIXTURE_UNAVAILABLE'});
+ f.db.prepare('UPDATE partial_removal_receipts SET body=?').run(receiptBody);
+ assert.deepEqual(a.removals.recover({tripId,decisionId}),receipt);
+});
+
+test('v3 removal HTTP round-trip uses the approved schemas, recovers lost decision and never redispatches',async t=>{
+ const {f,a,original}=savedRemoval(t);
+ let live=true;
+ const scope={authorized:()=>live,assertLive(){if(!live)throw Error('not live')}};
+ let generations=0,dropped=false;
+ const journey=partialReferenceJourney({store:a,assertLive:scope.assertLive,makeTripId:()=>tripId,
+  normalizeRequest:()=>({requestId:id,request}),generate:async()=>{generations++;return response()}});
+ const handler=createReferenceFixtureHttp({scope,journey,clock:f.clock,
+  readOwnedAppointments:()=>sample.ownedAppointments,summaries:a.list,referenceFixtures:true,partialDrafts:true});
+ const server=createServer((req,res)=>{
+  if(req.method==='POST'&&req.url==='/reference-partial-fixture/removals/decide'&&!dropped){
+   const end=res.end;
+   res.end=function(...args){
+    if(!dropped&&this.statusCode===200){dropped=true;this.destroy();return this}
+    return end.apply(this,args);
+   };
+  }
+  return handler(req,res);
+ });
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
+ t.after(()=>new Promise(resolve=>{server.close(resolve);server.closeAllConnections()}));
+ const origin='http://127.0.0.1:'+server.address().port;
+ const call=async(path,body,version='3')=>{
+  const res=await fetch(origin+path,{method:body===undefined?'GET':'POST',
+   headers:{'Content-Type':'application/json','X-Rihla-Reference-Plan-Version':version},
+   body:body===undefined?undefined:JSON.stringify(body)});
+  return {status:res.status,body:await res.json()};
+ };
+ const path='/reference-partial-fixture/removals/';
+ live=false;
+ assert.deepEqual(await call(path+'preview',removal),{status:401,body:{error:'UNAUTHORIZED'}});
+ live=true;
+ assert.deepEqual(await call(path+'preview',removal,'2'),{status:400,body:{error:'INVALID_REQUEST'}});
+ assert.deepEqual(await call(path+'preview',{...removal,dayId:'d1',visitId:'v3'}),{status:422,body:{error:'PROTECTED_VISIT'}});
+ const {body:p,status}=await call(path+'preview',removal);
+ assert.equal(status,200);assertSchema('ReferenceRemovalPreviewV3Proposed',p);
+ const lookup={tripId,decisionId};
+ const unknown=await call(path+'recover',lookup);
+ assert.equal(unknown.status,200);assertSchema('ReferenceRemovalUnknownV3Proposed',unknown.body);
+ const input=decideRemoval(p);
+ // Destroy the actual HTTP response after the transaction, not merely
+ // discard a received receipt. Recovery must be sufficient on its own.
+ await assert.rejects(call(path+'decide',input),TypeError);
+ assert.equal(dropped,true);
+ const recovered=await call(path+'recover',lookup);
+ assert.equal(recovered.status,200);assertSchema('ReferenceRemovalReceiptV3Proposed',recovered.body);
+ assert.equal(recovered.body.outcome,'saved');
+ const model=await call('/trips/'+tripId+'/model');
+ assert.equal(model.body.revision,3);
+ assert.deepEqual(model.body.referencePlan.days,[original.referencePlan.days[0],p.after]);
+ assert.equal(generations,0);
+ assert.deepEqual(await call(path+'decide',{...input,decision:'reject'}),{status:409,body:{error:'DECISION_CONFLICT'}});
+});
+
+test('removing the visit before a protected appointment replaces only its adjacent legs and warnings',t=>{
+ const {a,original}=savedRemoval(t);
+ const input={...removal,dayId:'d1',visitId:'v2'};
+ const p=a.removals.preview(input);
+ assert.deepEqual(p.before.visits.filter(v=>v.id!=='v2'),p.after.visits);
+ assert.equal(p.after.visits.find(v=>v.kind==='protected').start,870);
+ const gap=p.after.legs.find(l=>l.status==='unverified');
+ assert.deepEqual([gap.fromId,gap.toId],['v1','v3']);
+ assert.equal(p.unverifiedAfter,1);
+ a.removals.decide({...input,previewId:p.previewId,decisionId,decision:'approve'});
+ const plan=a.readModel(tripId).referencePlan;
+ assert.deepEqual(plan.days[1],original.referencePlan.days[1]);
+ assert.deepEqual(plan.issues.filter(i=>i.code==='LEG_MISSING').map(i=>i.activityId),[gap.id]);
 });

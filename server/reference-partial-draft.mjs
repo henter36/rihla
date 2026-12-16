@@ -136,3 +136,25 @@ export function projectPartialReferenceTaskDraft({response,ownedAppointments,exp
  const days=raw.days.map(day=>stripIncomplete(day,reasons));
  return projectRawPartial({...raw,days},context,reasons);
 }
+
+// #603: remove exactly one flexible visit from an independently validated
+// owner snapshot. Reuse the gap representation; no estimate or rescheduling.
+export function removePartialReferenceVisit(plan,context,{dayId,visitId}){
+ const original=validatePartialReferenceDraft(plan,context);
+ const day=original.days.find(d=>d.id===dayId);
+ const index=day?.visits.findIndex(v=>v.id===visitId)??-1;
+ if(index<0){throw removalError('NOT_FOUND')}
+ const visit=day.visits[index];
+ if(visit.kind!=='place'||visit.protectedActivityId!==null){throw removalError('PROTECTED_VISIT')}
+ const incoming=day.legs[index],outgoing=day.legs[index+1];
+ const gap=gapFor(day,incoming.fromId,outgoing.toId);
+ const removed=new Set([visitId,incoming.id,outgoing.id]);
+ const after={...day,visits:day.visits.filter(v=>v.id!==visitId),
+  legs:[...day.legs.slice(0,index),gap,...day.legs.slice(index+2)],transitionStatus:'unverified'};
+ const days=original.days.map(d=>d.id===dayId?after:d);
+ const issues=[...original.issues.filter(i=>i.code!=='LEG_MISSING'&&!(i.dayId===dayId&&removed.has(i.activityId))),
+  ...days.flatMap(d=>d.legs.filter(isGap).map(l=>gapIssue(d,l)))];
+ try{return validatePartialReferenceDraft({...original,days,issues},context)}
+ catch{throw removalError('INVALID_REMOVAL')}
+}
+const removalError=code=>Object.assign(new Error(code),{code});
