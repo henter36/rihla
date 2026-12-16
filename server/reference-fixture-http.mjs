@@ -15,8 +15,8 @@ const conflict=new Set(['GENERATION_REQUEST_ID_REUSED','GENERATION_ATTEMPT_ALREA
 const badInput=new Set(['REFERENCE_FIXTURE_INPUT_INVALID','REFERENCE_PLANNING_APPROVAL_REQUIRED']);
 const fail=code=>Object.assign(new Error(code),{code});
 
-function send(res,scope,status,data){
- if(!scope.authorized()){status=401;data={error:'SESSION_NOT_LIVE'}}
+function send(res,scope,status,data,authError='SESSION_NOT_LIVE'){
+ if(!scope.authorized()){status=401;data={error:authError}}
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
  res.end(JSON.stringify(data));
 }
@@ -82,7 +82,30 @@ function errorReply(e){
  return reply({error:'REFERENCE_FIXTURE_UNAVAILABLE'},503);
 }
 
-export function createReferenceFixtureHttp({scope,journey,clock,readOwnedAppointments,summaries,referenceFixtures=false,partialDrafts=false}={}){
+const removalPath=/^\/reference-partial-fixture\/removals\/(preview|decide|recover)$/;
+const removalStatuses=new Map([
+ ['INVALID_REQUEST',400],['NOT_FOUND',404],['PREVIEW_EXPIRED',410],['PROTECTED_VISIT',422],['INVALID_REMOVAL',422],
+ ['REVISION_CONFLICT',409],['DECISION_CONFLICT',409],['CONTEXT_CHANGED',409],['PREVIEW_CONSUMED',409]
+]);
+const aliases=new Map([['REFERENCE_FIXTURE_INPUT_INVALID','INVALID_REQUEST'],['REFERENCE_PARTIAL_DRAFT_INVALID','INVALID_REMOVAL'],
+ ['REFERENCE_PARTIAL_RECORD_INVALID','CONTEXT_CHANGED'],['REFERENCE_PARTIAL_CONTEXT_REQUIRED','CONTEXT_CHANGED']]);
+async function edit(req,res,scope,removals,action){
+ try{
+  scope.assertLive();
+  if(req.headersDistinct?.['x-rihla-reference-plan-version']?.length!==1||req.headers['x-rihla-reference-plan-version']!=='3'){
+   return send(res,scope,400,{error:'INVALID_REQUEST'},'UNAUTHORIZED');
+  }
+  const input=await readInput(req);
+  scope.assertLive();
+  return send(res,scope,200,removals[action](input),'UNAUTHORIZED');
+ }catch(error){
+  const code=aliases.get(error.code)??error.code;
+  const status=removalStatuses.get(code);
+  return send(res,scope,status??503,{error:status?code:'FIXTURE_UNAVAILABLE'},'UNAUTHORIZED');
+ }
+}
+
+export function createReferenceFixtureHttp({scope,journey,clock,readOwnedAppointments,summaries,removals,referenceFixtures=false,partialDrafts=false}={}){
  if(referenceFixtures!==true||typeof scope?.authorized!=='function'||typeof scope.assertLive!=='function'||
   typeof clock!=='function'||typeof readOwnedAppointments!=='function'||typeof summaries!=='function'){
   throw fail('REFERENCE_FIXTURE_ACCESS_REQUIRED');
@@ -91,8 +114,10 @@ export function createReferenceFixtureHttp({scope,journey,clock,readOwnedAppoint
  const ctx={scope,journey,clock,readOwnedAppointments,summaries,partialDrafts};
  return async (req,res)=>{
   try{
-   scope.assertLive();
    const path=req.url?.split('?')[0]??'';
+   const removal=partialDrafts&&removals&&req.method==='POST'&&removalPath.exec(path);
+   if(removal)return edit(req,res,scope,removals,removal[1]);
+   scope.assertLive();
    // The dedicated synthetic host is opt-in; an old client cannot receive
    // a draft as though it were a legacy executable reference plan.
    if(partialDrafts&&req.headersDistinct?.['x-rihla-reference-plan-version']?.length!==1){

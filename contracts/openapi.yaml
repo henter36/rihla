@@ -4369,6 +4369,11 @@ paths:
       x-notes: "اختبار اصطناعي معزول فقط. لا تعديل للرحلة. تتحقق الخدمة من الملكية والمراجعة والموعد والحجوزات. تربط مرجعًا فريدًا باللقطة والبصمة والسياق ووقت الانتهاء. يعرض اليوم قبل وبعد وعدد الانتقالات غير المتحققة للرحلة كاملة."
       security:
         - devToken: []
+      parameters:
+        - name: "X-Rihla-Reference-Plan-Version"
+          in: "header"
+          required: true
+          schema: {"const":"3"}
       requestBody:
         required: true
         content:
@@ -4377,7 +4382,7 @@ paths:
               $ref: "#/components/schemas/ReferenceRemovalPreviewInputV3Proposed"
       responses:
         "200":
-          description: "نتيجة محفوظة أو معاينة"
+          description: "اليوم قبل الحذف وبعده وصلاحية المعاينة"
           content:
             "application/json":
               schema:
@@ -4429,6 +4434,11 @@ paths:
       x-notes: "اختبار اصطناعي معزول فقط. يربط الخادم القرار بالمالك والطلب كاملًا. يسبق استرجاع الإيصال المطابق فحص انتهاء المعاينة وتقادم النسخة. قرار واحد لكل معاينة. الرفض يبقي المراجعة، والقبول يرفعها واحدًا ويحفظ التعديل والبصمة والإيصال ذريًا دون تغيير إيصال الإنشاء. لا تنفيذ حجز."
       security:
         - devToken: []
+      parameters:
+        - name: "X-Rihla-Reference-Plan-Version"
+          in: "header"
+          required: true
+          schema: {"const":"3"}
       requestBody:
         required: true
         content:
@@ -4437,7 +4447,7 @@ paths:
               $ref: "#/components/schemas/ReferenceRemovalDecisionV3Proposed"
       responses:
         "200":
-          description: "نتيجة محفوظة أو معاينة"
+          description: "إيصال اعتماد الحذف أو رفضه"
           content:
             "application/json":
               schema:
@@ -4495,6 +4505,11 @@ paths:
       x-notes: "اختبار اصطناعي معزول فقط. قراءة فقط للمالك. عند غياب إيصال لرحلة مملوكة تعاد unknown دون استنتاج رفض أو نجاح. الإيصال التاريخي لا يستبدل القراءة الأحدث للرحلة."
       security:
         - devToken: []
+      parameters:
+        - name: "X-Rihla-Reference-Plan-Version"
+          in: "header"
+          required: true
+          schema: {"const":"3"}
       requestBody:
         required: true
         content:

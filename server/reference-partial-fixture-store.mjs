@@ -1,3 +1,4 @@
+import {removalFixture} from './reference-removal-fixture.mjs';
 // #643 isolated SQLite transaction proof; reuse the existing owner ledger.
 // No public HTTP registration, live provider, or real traveler database.
 import {generationJobAccess,generationInputFingerprint} from './generation-job-store.mjs';
@@ -181,8 +182,10 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
    const current=context(id);
    if(row.status==='saved'){
     const record=readSaved(id,row,current);
-    if(!record||record.trip.revision!==base+1){throw stale()}
-    return receipt(record.trip);
+    // Initial generation always publishes draft 1 and first save 2.
+    // Later edits have their own receipts and cannot acknowledge a new save.
+    if(!record||base!==1||record.trip.revision<2){throw stale()}
+    return receipt({id:record.trip.id,revision:2});
    }
    if(row.status!=='draft_ready'){throw stale()}
    return commitSave(id,base,row,current);
@@ -190,7 +193,7 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
  }
  // Only the dedicated partial fixture calls these readers. A legacy or
  // inconsistent row fails closed rather than being dropped from the list.
- function checkedModel(tripId){
+ function snapshot(tripId){
   const stored=saved.get(ownerId,tripId);
   if(!stored){return null}
   let raw;
@@ -199,9 +202,25 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
   if(!uuid(id)){throw invalid()}
   const row=attempt.get(ownerId,id);
   if(row?.status!=='saved'||row.result_trip_id!==tripId){throw invalid()}
-  const record=checkedRecord(parseResult(stored.body,row),context(id),id,'private_reference_trip',taskFingerprint);
+  const current=context(id);
+  const parsed=parseResult(stored.body,row);
+  const record=checkedRecord(parsed,current,id,'private_reference_trip',taskFingerprint);
   if(record.trip.id!==stored.id||record.trip.revision!==stored.revision){throw invalid()}
-  return {kind:'private_reference_trip',...record.trip};
+  return {record,trip:record.trip,context:current,hash:row.partial_result_fingerprint};
+ }
+ function checkedModel(tripId){
+  const base=snapshot(tripId);
+  return base?{kind:'private_reference_trip',...base.trip}:null;
+ }
+ function commitRemoval(base,referencePlan){
+  const trip={...base.trip,revision:base.trip.revision+1,referencePlan};
+  const body=JSON.stringify({...base.record,trip});
+  const changed=db.prepare('UPDATE owned_trips SET body=?,revision=? WHERE owner_id=? AND id=? AND revision=?')
+   .run(body,trip.revision,ownerId,trip.id,base.trip.revision);
+  if(changed.changes!==1)throw fail('REVISION_CONFLICT');
+  const marked=db.prepare("UPDATE owned_attempts SET partial_result_fingerprint=? WHERE owner_id=? AND id=? AND status='saved' AND result_trip_id=? AND partial_result_fingerprint=?")
+   .run(generationInputFingerprint(body),ownerId,base.record.requestId,trip.id,base.hash);
+  if(marked.changes!==1)throw invalid();
  }
  function readModel(tripId){
   requireRequest(tripId);
@@ -227,5 +246,7 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
    return {trips,generationDrafts};
   });
  }
- return Object.freeze({claim,complete,recover,saveDraft,readModel,list,exportSnapshot});
+ const removals=removalFixture({db,owner:ownerId,uuid,now,snapshot,commit:commitRemoval,
+  owns:id=>Boolean(saved.get(ownerId,id)),transaction:fn=>{assertMemory(db);return transaction(db,fn)}});
+ return Object.freeze({claim,complete,recover,saveDraft,readModel,list,exportSnapshot,removals});
 }
