@@ -82,6 +82,7 @@ test('denied tab storage cannot permit a write or discard the pending receipt',t
  const {store}=tab(t,'{bad');
  const item=rm.pending(approve.tripId);
  store.getItem=()=>{throw new Error('unavailable')};
+ assert.equal(rm.pending(approve.tripId),undefined);
  assert.equal(rm.discardBroken(approve.tripId,item),false);
  assert.equal(rm.remember(approve),false);
 });

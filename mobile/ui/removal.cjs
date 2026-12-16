@@ -37,10 +37,10 @@ function validDecision(item,id){
  if(!isId(item.decisionId)||!isId(item.previewId)||!Number.isSafeInteger(item.baseRevision)||item.baseRevision<1)return false;
  return [item.dayId,item.visitId].every(v=>typeof v==='string'&&v.trim().length>0);
 }
-// null means absent. An inaccessible store must never be treated as empty.
+// null means absent. undefined means inaccessible and must block writes.
 function pending(id){
  let raw;
- try{raw=globalThis.sessionStorage.getItem(key(id))}catch{return false}
+ try{raw=globalThis.sessionStorage.getItem(key(id))}catch{return undefined}
  if(raw===null)return null;
  let item;
  try{item=JSON.parse(raw)}catch{return {corrupt:true,raw}}
