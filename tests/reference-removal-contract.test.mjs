@@ -73,3 +73,16 @@ test('alternative outcomes identify the exact decision and never imply a booking
  assert.deepEqual(unknown,{...lookup,outcome:'unknown'});
  assert.equal(schema('Unknown').properties.outcome.const,'unknown');
 });
+
+test('preview expiry carries an explicit time zone and decision alternatives cannot cross',()=>{
+ assert.equal(schema('Preview').properties.expiresAt.format,'date-time');
+ assert.match(preview.expiresAt,/(?:Z|[+-]\d\d:\d\d)$/);
+ assert.ok(Number.isFinite(Date.parse(preview.expiresAt)));
+ const variants=schema('Receipt').oneOf;
+ const pairs=variants.map(v=>[v.properties.decision.const,v.properties.outcome.const]);
+ assert.deepEqual(pairs,[['approve','saved'],['reject','declined']]);
+ for(const variant of variants){
+  assert.equal(variant.properties.bookingExecuted.const,false);
+  assert.equal(variant.properties.readiness.const,'draft');
+ }
+});
