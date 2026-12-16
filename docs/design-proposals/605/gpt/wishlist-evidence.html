@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>رِحلة | استعادة دليل الرغبة</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f0;color:#17352f;font:16px/1.65 system-ui,sans-serif}main{max-width:820px;margin:auto;padding:20px 14px 42px}header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:18px}h1,h2,p{margin:0}h1{font-size:24px}h2{font-size:17px}.muted{color:#536b63;font-size:13px}.tag{display:inline-block;background:#e2eee9;padding:4px 10px;border-radius:100px;font-weight:700;font-size:12px}section{background:white;border:1px solid #cfddd6;border-radius:16px;padding:18px;margin:12px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}label{display:block;font-weight:700;font-size:14px}select,button{font:inherit;min-height:46px;border-radius:10px;padding:7px 12px}select{width:100%;border:1px solid #9ab0a8;color:#17352f;background:white;margin-top:7px}button{border:0;background:#19694f;color:white;font-weight:700;cursor:pointer}button.secondary{background:#e3ebe7;color:#163f33}button:disabled{background:#bfcac5;color:#536b63;cursor:default}.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.timeline{display:grid;grid-template-columns:70px 1fr;gap:12px;align-items:start;margin:12px 0}.time{direction:ltr;text-align:right;font-variant-numeric:tabular-nums;font-weight:700}.event{border-right:3px solid #45866e;padding:3px 12px}.protected{border-color:#bb8021;background:#fff8e8}.tentative{border-right-style:dashed;background:#edf7f1}.notice{background:#f7f4ea;border-radius:10px;padding:11px;margin-top:12px}.detail{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.cell{background:#f2f6f4;border-radius:10px;padding:10px}.value{font-size:19px;font-weight:700}.good{color:#19694f}.bad{color:#9d3a27}ul{padding-right:20px;margin:6px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;text-align:left;background:#f2f6f4;padding:12px;border-radius:10px;font-size:12px}details{margin-top:12px}@media(max-width:480px){main{padding:14px 10px}section{padding:13px}h1{font-size:21px}.grid{grid-template-columns:1fr}.row button{flex:1;min-width:128px}}
+</style></head>
+<body><main><header><div><p class="muted">رِحلة • مقترح GPT لمسألة #605</p><h1>جد له وقتًا</h1></div><span class="tag">محاكاة فقط</span></header>
+<section><h2>رغبة محفوظة</h2><p>متحف الاختبار • 45 دقيقة</p><p class="muted">عينة اصطناعية؛ لا موقع أو ساعات فعلية أو حجز مؤكد.</p>
+<label for="scenario">حالة الدليل في الخادم</label><select id="scenario"><option value="fresh">نافذة حديثة ومطابقة</option><option value="stale">دليل قديم — يتجدد تلقائيًا بإذن قائم</option><option value="offline">مصدر متعذر بعد التقادم (إذن قائم)</option><option value="manual">رغبة يدوية بلا دليل أو إذن قائم</option><option value="wrongOwner">مرجع لا يخص مالك الرحلة</option><option value="conflict">لا فجوة تحافظ على الموعد</option><option value="changed">تغيّرت نسخة الرحلة أثناء المعاينة</option></select>
+<div class="row"><button id="find">جد له وقتًا</button><button class="secondary" id="reset">إعادة المحاكاة</button></div></section>
+<section aria-live="polite" id="result"></section>
+<section><h2>البرنامج: السبت 2 يناير 2027</h2><div class="timeline"><div class="time">09:00</div><div class="event">بداية اليوم</div></div><div id="candidate"></div><div class="timeline"><div class="time">14:30</div><div class="event protected">جولة القصر • موعد محمي<br><span class="muted">90 دقيقة — لا تعديل أو إلغاء</span></div></div><div class="timeline"><div class="time">19:00</div><div class="event">نهاية اليوم</div></div><p class="muted">اليوم التالي والزيارة المحمية يبقيان كما هما.</p></section>
+<section><h2>استجابة الخادم المتوقعة</h2><div class="detail"><div class="cell"><div class="muted">طلبات تحقق من الدليل</div><div class="value" id="checks">0</div></div><div class="cell"><div class="muted">إصدار الرحلة / الرغبات</div><div class="value" id="revision">4 / 2</div></div></div><p class="muted">لا مزود متصل، لا استدعاء حي. العدادات انتقالات اصطناعية في آلة الحالات.</p><details><summary>المدخل والمخرج المقترحان (ليس عقد API)</summary><pre id="payload"></pre></details></section>
+<section><h2>قرارات التنفيذ المقترحة</h2><ul><li>استعادة هوية المكان والدليل من سجل مملوك للخادم — لا اعتماد على النافذة المرسلة من العميل.</li><li>الدليل مربوط بالمكان وبالتاريخ المحلي والمصدر ووقت التحقق. أعد التحقق عند التقادم تلقائيًا ضمن إذن صالح وميزانية قائمة؛ عند غياب الإذن اطلبه فقط. لا مدة صلاحية مفترضة.</li><li>المسافر لا يعيد إدخال المعلومات. عند فشل التحقق تبقى الرغبة، ولا يولّد اقتراحًا قابلًا للاعتماد بلا نافذة.</li><li>النموذج يقترح الوقت؛ صلاحية النافذة لا تثبت التوفر أو التنقل. يلزم فصل مراجعة الطريق واعتماد المسافر وحفظ نسخة جديدة.</li><li>قبل الحفظ: افحص النسخة والدليل والحجوزات، وامنع التكرار. لا تغيير لحجز فعلي.</li></ul></section>
+</main><script>
+const scenarios=['fresh','stale','offline','manual','wrongOwner','conflict','changed'];
+function initial(scenario='fresh'){return {scenario,phase:'idle',checks:0,revision:4,wishlistRevision:2,visits:0,code:null};}
+function transition(s,action){
+ if(action==='reset')return initial(s.scenario);
+ if(action==='find'&&s.phase==='idle'){
+   if(s.scenario==='wrongOwner')return {...s,phase:'blocked',code:'NOT_FOUND'};
+   if(s.scenario==='conflict')return {...s,phase:'blocked',code:'NO_SLOT'};
+   if(s.scenario==='stale')return {...s,phase:'preview',checks:s.checks+1,code:'EVIDENCE_REFRESHED'};
+   if(s.scenario==='offline')return {...s,phase:'blocked',checks:s.checks+1,code:'OPENING_WINDOWS_UNKNOWN'};
+   if(s.scenario==='manual')return {...s,phase:'permission'};
+   return {...s,phase:'preview',code:'EVIDENCE_MATCHED'};
+ }
+ if(action==='verify'&&s.phase==='permission'){
+   if(s.scenario==='stale')return {...s,phase:'preview',checks:s.checks+1,code:'EVIDENCE_REFRESHED'};
+   return {...s,phase:'blocked',checks:s.checks+1,code:'OPENING_WINDOWS_UNKNOWN'};
+ }
+ if(action==='review'&&s.phase==='preview')return {...s,phase:'route',code:'ROUTE_REVIEW_REQUIRED'};
+ if(action==='approve'&&s.phase==='route'){
+   if(s.scenario==='changed')return {...s,phase:'blocked',revision:s.revision+1,code:'STALE_REVISION'};
+   return {...s,phase:'saved',revision:s.revision+1,wishlistRevision:s.wishlistRevision+1,visits:1,code:'SAVED'};
+ }
+ return s;
+}
+function selfTest(){
+ const assert=(value,label)=>{if(!value)throw Error(label)};
+ for(const scenario of scenarios){
+  let s=transition(initial(scenario),'find');
+  if(s.phase==='permission')s=transition(s,'verify');
+  if(s.phase==='preview'){s=transition(s,'review');s=transition(s,'approve')}
+  const succeeds=['fresh','stale'].includes(scenario);
+  assert(s.visits===(succeeds?1:0),scenario+' visit count');
+  assert(s.wishlistRevision===(succeeds?3:2),scenario+' wishlist revision');
+  assert(s.checks===(['stale','offline','manual'].includes(scenario)?1:0),scenario+' verification count');
+  assert(transition(s,'approve')===s,scenario+' repeated approval must be inert');
+  assert(s.phase===(succeeds?'saved':'blocked'),scenario+' phase');
+ }
+ assert(transition(initial('fresh'),'approve').visits===0,'no approval without preview');
+ assert(transition(transition(initial('manual'),'find'),'review').phase==='permission','no bypass verification');
+ return '37 assertions passed';
+}
+const content={
+ idle:['لا نحتاج منك إعادة إدخال وقت الزيارة.','سنحاول استعادة دليل المكان من الرغبة المحفوظة.'],
+ permission:['نحتاج إعادة التحقق من وقت الزيارة','رغبة يدوية بلا دليل مستقل وبلا تفويض بحث صالح في هذه العينة. وافق على محاولة تحقق لهذا المكان فقط؛ لا إعادة بحث للرحلة كلها.'],
+ preview:['اقتراح: 10:15–11:00','نافذة المصدر الاصطناعي 10:00–11:40 بتاريخ اليوم. الوقت متاح في الجدول المقترح، لكن لم يُتحقق من الانتقال أو التذكرة. الموعد المحمي 14:30 لم يتغير.'],
+ route:['معاينة الأثر','محاكاة نجاح مراجعة الانتقال لهذا السيناريو. لا تتغير الزيارات القائمة. يعتمد المسافر الإضافة فقط؛ لا تنفيذ حجز.'],
+ saved:['حُفظت الإضافة في الرحلة ذاتها','أعيد فتح الرحلة على نسخة جديدة. المتحف مضاف مرة واحدة، واختفت الرغبة من القائمة؛ لا تغيير بالموعد المحمي.'],
+ blocked:['تعذرت الإضافة','بقيت الرغبة ولم يتغير برنامج الرحلة بسبب هذا الطلب.']
+};
+const messages={NOT_FOUND:'لم نجد دليلًا يمكن استخدامه لهذا الطلب. لا إفصاح عن بيانات مالك آخر.',NO_SLOT:'لا توجد فجوة تناسب النافذة مع حماية 14:30؛ تُحفظ الرغبة ويمكن طلب بدائل.',OPENING_WINDOWS_UNKNOWN:'لم نتمكن من التحقق من وقت الزيارة؛ لن نخترع نافذة أو موعدًا.',STALE_REVISION:'تغيّرت الرحلة أثناء المعاينة. اعرض النسخة الجديدة قبل طلب إضافة أخرى.'};
+let state=initial();const el=id=>document.getElementById(id);
+function render(){
+ const [title,description]=content[state.phase];
+ let actions='';
+ if(state.phase==='permission')actions='<button data-action="verify">تحقق من هذا المكان</button>';
+ if(state.phase==='preview')actions='<button data-action="review">عاين أثر الإضافة</button>';
+ if(state.phase==='route')actions='<button data-action="approve">اعتمد الإضافة</button>';
+ el('result').innerHTML='<h2>'+title+'</h2><p>'+description+'</p>'+(messages[state.code]?'<div class="notice">'+messages[state.code]+'</div>':'')+(actions?'<div class="row">'+actions+'</div>':'');
+ el('candidate').innerHTML=['preview','route','saved'].includes(state.phase)?'<div class="timeline"><div class="time">10:15</div><div class="event tentative">متحف الاختبار • 45 دقيقة<br><span class="muted">'+(state.phase==='saved'?'مضاف في المحاكاة':'اقتراح غير محفوظ')+'</span></div></div>':'';
+ el('checks').textContent=state.checks;el('revision').textContent=state.revision+' / '+state.wishlistRevision;
+ el('find').disabled=state.phase!=='idle';
+ el('payload').textContent=JSON.stringify({input:{trip:'synthetic-trip',wishlistItem:'synthetic-wish',baseRevision:4,wishlistRevision:2},result:{phase:state.phase,code:state.code,tripRevision:state.revision,wishlistRevision:state.wishlistRevision,modelVerificationAttempts:state.checks,addedVisits:state.visits,protectedAppointment:'14:30',bookingExecuted:false,scenario:'synthetic-only'}},null,2);
+}
+if(typeof document!=='undefined'){
+ el('scenario').addEventListener('change',e=>{state=initial(e.target.value);render()});
+ el('reset').addEventListener('click',()=>{state=transition(state,'reset');render()});
+ el('find').addEventListener('click',()=>{state=transition(state,'find');render()});
+ el('result').addEventListener('click',e=>{if(e.target.dataset.action){state=transition(state,e.target.dataset.action);render()}});
+ selfTest();render();
+}
+</script></body></html>
