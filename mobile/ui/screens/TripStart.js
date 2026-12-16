@@ -79,7 +79,7 @@ function Party({req,account,set}){
 
 function Request({req,account,setReq,onSubmit,onBack}){
  const [error,setError]=useState(null);
- const set=(k,v)=>{try{setReq(r=>tr.setField(r,k,v,'typed'));setError(null)}catch(x){setError(x.message)}};
+ const set=(k,v)=>{try{setReq(r=>tr.setField(r,k,v,'typed'));setError(null)}catch(error_){setError(error_.message)}};
  const e=tr.effective(req,account);
  const consent=tr.consentView(req,account);
  const check=tr.check(req,account);
