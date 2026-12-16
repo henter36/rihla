@@ -378,7 +378,7 @@ test('removal integrity rejects valid-looking preview and receipt corruption',t=
 test('v3 removal HTTP round-trip uses the approved schemas, recovers lost decision and never redispatches',async t=>{
  const {f,a,original}=savedRemoval(t);
  let live=true;
- const scope={authorized:()=>live,assertLive(){if(!live)throw Error('not live')}};
+ const scope={authorized:()=>live,assertLive(){if(!live)throw new Error('not live')}};
  let generations=0,dropped=false;
  const journey=partialReferenceJourney({store:a,assertLive:scope.assertLive,makeTripId:()=>tripId,
   normalizeRequest:()=>({requestId:id,request}),generate:async()=>{generations++;return response()}});
