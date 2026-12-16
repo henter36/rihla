@@ -1,0 +1,123 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-+vICKgW6+xVA4X11cvqtJTL0zCHDh9FoaWyb25ZLLI8='; script-src 'sha256-vBppk3gucSzcVykaiMSTF4MM6aVYK5WrAK0zNHA4KeY='">
+<title>رِحلة • تعديل يوم مدريد</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e4ece8;color:#122f2c;font:15px/1.6 system-ui,sans-serif}main{max-width:460px;margin:auto;background:#f8f6f0;min-height:100vh;padding-bottom:24px}header{background:#103f3a;color:white;padding:18px 20px 22px;border-radius:0 0 22px 22px;position:relative;overflow:hidden}header svg{position:absolute;left:0;bottom:0;width:44%;opacity:.42;pointer-events:none}nav,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}nav{color:#ffdfab}h1,h2,p{margin:0}h1{font-size:29px;margin-top:12px}h2{font-size:20px;line-height:1.5}small,.sub{font-size:13px;color:#476360}header small{color:#d3e9e5}section,footer{padding:16px 16px 0}article,details{padding:14px;border-radius:16px;border:1px solid #dce2db;background:white;margin-top:12px}.warn,.note{background:#ffedce;color:#734204;border-radius:12px;padding:10px 12px;font-size:14px;margin-top:10px}.note{background:#dbede7;color:#164f45}.line{display:grid;grid-template-columns:10px 1fr;gap:10px;padding:10px 0}.dot{border-radius:50%;height:10px;background:#168477;margin-top:8px;box-shadow:0 0 0 4px #e3f3ee}bdi{font-variant-numeric:tabular-nums}button,select{font:inherit;cursor:pointer;border:1px solid #0c645a;border-radius:13px;min-height:46px;width:100%;background:#fff;color:#0c645a;padding:9px;font-weight:650;margin-top:10px}button.primary{color:white;background:#00685c}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #d88817;outline-offset:2px}summary{cursor:pointer;min-height:44px;line-height:44px}details{padding:2px 12px}details[open]{padding-bottom:12px}footer{font-size:13px;color:#496762}.tag{font-size:12px;border:1px solid #f4ce8c;padding:3px 10px;border-radius:18px}.deleted{color:#963e25;text-decoration:line-through}.meta{display:flex;flex-wrap:wrap;gap:6px 14px;padding-top:10px}#view:focus{outline:none}.hint{padding:10px 0 0}.divider{border-top:1px dashed #c6d6d2;padding-top:10px;margin-top:10px}
+</style>
+<main><header><svg viewBox="0 0 200 120" aria-hidden="true" fill="none" stroke="#eec984" stroke-width="1.7"><circle cx="48" cy="40" r="25" fill="#eec984" stroke="none"/><path d="M1 120V86H18V70H38V81H65V52H71V37L79 18L86 37V52H92V73H132V52H138V37L146 18L153 37V52H159V81H185V95H200M70 120V83H154V120M82 120V99Q90 86 98 99V120M104 120V99Q112 86 120 99V120M126 120V99Q134 86 142 99V120"/></svg><nav><strong>رِحلة</strong><span class="tag">تجربة تفاعلية</span></nav><h1>مدريد</h1><small>22 – 23 ديسمبر 2026</small></header>
+<section id="view" tabindex="-1" aria-live="polite"></section>
+<footer><details><summary>خيارات المحاكاة</summary><label for="case">عند اعتماد الحذف</label><select id="case"><option value="ok">يصل رد الحفظ</option><option value="lost">ينقطع الرد بعد الحفظ</option><option value="delay">يتأخر تأكيد الحفظ</option><option value="declined">ينقطع الرد ولم يُحفظ التعديل</option><option value="mismatch">يصل إقرار يخص رحلة أخرى</option><option value="stale">تتغيّر النسخة قبل الحفظ</option><option value="expired">تنتهي صلاحية المعاينة</option></select><button id="reset">إعادة التجربة من البداية</button></details><p class="hint" id="storage"></p><p>بيانات تجريبية فقط. لا تتغيّر أي رحلة فعلية.</p></footer></main>
+<script>
+const el=id=>document.getElementById(id), key='rihla.astra.603.preview.1';
+const scenarios={lost:'pending',delay:'pendingDelay',declined:'pendingDeclined',mismatch:'pendingMismatch'};
+const waiting=new Set([...Object.values(scenarios),'pendingRetry','pendingInvalid'].flatMap(s=>[s,s+'2']));
+let memory='original', canStore=true;
+function read(){
+ try{if(canStore)memory=localStorage.getItem(key)||'original'}catch{canStore=false}
+ if(waiting.has(memory)||['original','newer','saved','saved2'].includes(memory))return memory;
+ return 'corrupt'
+}
+function write(value){
+ memory=value;
+ try{if(canStore)localStorage.setItem(key,value)}catch{canStore=false}
+}
+const version=s=>({original:1,newer:2,saved:2,saved2:3})[s];
+const removed=s=>s==='saved'||s==='saved2';
+const action=(id,label,style='')=>'<button id="'+id+'" class="'+style+'">'+label+'</button>';
+const row=(title,body,style='')=>'<div class="line"><i class="dot"></i><div><strong class="'+style+'">'+title+'</strong><p class="sub">'+body+'</p></div></div>';
+const palace='<article><div class="row"><b>اليوم الأول · 22 ديسمبر</b><small>محمي</small></div>'+row('جولة القصر الملكي','<bdi>14:30 – 16:00</bdi> · موعد ثابت')+'<p class="sub">يبقى اليوم الأول كما هو، وفيه انتقال غير متحقق.</p></article>';
+let base=null;
+function pendingView(s){
+ let title='لم يصل رد الحفظ';
+ let note='قد يكون الحذف قد تم. تحقّق من النتيجة قبل أي تعديل آخر.';
+ if(s.startsWith('pendingRetry')){
+  title='ما زلنا ننتظر النتيجة';
+  note='لم يصل تأكيد الحفظ أو الرفض. يمكنك العودة لاحقًا والتحقق من الطلب نفسه.';
+ }
+ if(s.startsWith('pendingInvalid')){
+  title='تعذّر تأكيد نتيجة الطلب';
+  note='وصلت نتيجة لا تخص هذه الرحلة. تجاهلناها ولم نرسل الحذف مرة أخرى.';
+ }
+ return '<h2>'+title+'</h2><p class="warn">'+note+'</p><article><strong>حذف حديقة الريتيرو</strong><p class="sub">مدريد · 23 ديسمبر · <bdi>MAD-603</bdi></p></article>'+action('recover','تحقّق من نتيجة الحفظ','primary');
+}
+function displayMode(done,preview){
+ if(preview)return 'preview';
+ return done?'done':'day';
+}
+function show(stage='day',message=''){
+ const s=read(), preview=stage==='preview', done=removed(s);
+ if(s==='corrupt'){
+  el('view').innerHTML='<h2>تعذّرت قراءة بيانات التجربة</h2><p>أعد التجربة من البداية من خيارات المحاكاة.</p>';
+ }else if(s.startsWith('pending')){
+  el('view').innerHTML=pendingView(s);
+ }else{
+ const mode=displayMode(done,preview);
+ const after=mode!=='day';
+ const heading={preview:'مراجعة الحذف',done:'اليوم الثاني بعد الحذف',day:'اليوم الثاني · 23 ديسمبر'}[mode];
+ const first={preview:row('حديقة الريتيرو','ستُحذف الزيارة فقط · <bdi>10:00 – 12:00</bdi>','deleted'),done:'',day:row('حديقة الريتيرو','<bdi>10:00 – 12:00</bdi> · زيارة مرنة')}[mode];
+ const transfer=after?'<p class="warn">من المبيت إلى السوق · انتقال غير متحقق. وقت الانطلاق ومدة الطريق غير معروفين.</p>':'<p class="sub">من الحديقة إلى السوق · 20 دقيقة تقديرية</p>';
+ const controls={preview:action('approve','اعتمد حذف الحديقة','primary')+action('reject','احتفظ بالبرنامج الحالي'),done:action('reopen','افتح الرحلة المحفوظة مجددًا'),day:action('preview','عاين حذف حديقة الريتيرو','primary')}[mode];
+ el('view').innerHTML='<h2>'+heading+'</h2>'+(message?'<p class="note">'+message+'</p>':'')+
+ '<p class="warn">مسودة غير جاهزة للتنفيذ · '+{preview:'سيزيد عدد الانتقالات غير المتحققة من 1 إلى 2',done:'انتقالان غير متحققان',day:'انتقال واحد غير متحقق'}[mode]+'</p>'+
+ '<article>'+(preview?'<strong>الأربعاء 23 ديسمبر · قبل الاعتماد</strong>':'')+first+transfer+row('سوق سان ميغيل','<bdi>13:30 – 15:00</bdi> · يبقى الموعد نفسه')+'</article>'+palace+
+ (preview?'<p class="hint sub">لم يُحفظ التعديل بعد. لن نعيد إعداد بقية البرنامج.</p>':'')+controls+
+ '<div class="meta sub"><bdi>MAD-603</bdi><span>النسخة '+version(s)+'</span><span>يومان</span></div>';
+ }
+ el('storage').textContent=canStore?'تُحفظ حالة المحاكاة في هذا المتصفح فقط.':'التخزين المحلي غير متاح. تنتهي المحاكاة عند إعادة التحميل.';
+ el('case').disabled=s.startsWith('pending')||done;
+ el('view').focus({preventScroll:true});window.scrollTo(0,0);
+}
+function approve(){
+ const mode=el('case').value;el('case').value='ok';
+ if(!base)return;
+ const original=base;base=null;
+ if(mode==='expired')return show('day','انتهت المعاينة. لم يُحذف النشاط. اطلب معاينة جديدة.');
+ if(mode==='stale'&&read()===original)write('newer');
+ if(read()!==original||mode==='stale')return show('day','تغيّرت الرحلة. لم نطبّق الحذف. راجع النسخة الأحدث.');
+ const next=scenarios[mode]??'saved';
+ write(original==='newer'?next+'2':next);
+ show('day','حُذفت الحديقة وحُفظ التغيير في الرحلة نفسها.');
+}
+// Synthetic responses only. An absent result never implies rejection.
+function sampleReceipt(s,revision){
+ if(s.startsWith('pendingDelay'))return null;
+ const mismatch=s.startsWith('pendingMismatch');
+ const rejected=s.startsWith('pendingDeclined');
+ return {trip:mismatch?'MAD-999':'MAD-603',decision:'remove-v5-'+revision,base:revision,
+  outcome:rejected?'declined':'saved',revision:rejected?revision:revision+1};
+}
+function belongsToRequest(receipt,revision){
+ return receipt.trip==='MAD-603'&&receipt.decision==='remove-v5-'+revision&&receipt.base===revision;
+}
+function recover(){
+ const s=read();
+ if(!waiting.has(s))return show();
+ const revision=s.endsWith('2')?2:1;
+ const receipt=sampleReceipt(s,revision);
+ if(!receipt){
+  write(revision===1?'pendingRetry':'pendingRetry2');
+  return show();
+ }
+ const matches=belongsToRequest(receipt,revision);
+ if(matches&&receipt.outcome==='declined'&&receipt.revision===revision){
+  write(revision===1?'original':'newer');
+  return show('day','تأكّدنا أن الحذف لم يُحفظ. بقيت الحديقة في البرنامج.');
+ }
+ if(matches&&receipt.outcome==='saved'&&receipt.revision===revision+1){
+  write(revision===1?'saved':'saved2');
+  return show('day','تم التحقق من الحفظ دون تكرار الحذف.');
+ }
+ write(revision===1?'pendingInvalid':'pendingInvalid2');
+ show();
+}
+el('view').onclick=e=>{
+ const id=e.target.id;
+ if(id==='preview'){base=read();if(['original','newer'].includes(base))show('preview');else show()}
+ if(id==='reject'){base=null;show('day','أُلغيت المعاينة. بقي البرنامج كما هو.')}
+ if(id==='approve')approve();
+ if(id==='recover')recover();
+ if(id==='reopen')show('day','فُتحت النسخة المحفوظة من الرحلة نفسها.');
+};
+el('reset').onclick=()=>{base=null;write('original');el('case').value='ok';show()};
+show();
+</script></html>
