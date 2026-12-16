@@ -1,0 +1,1 @@
+[Evening light over Barcelona](https://commons.wikimedia.org/wiki/File:Evening_light_over_Barcelona.jpg) by M McBey, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0). Embedded JPEG from the approved RIHLA v28 prototype. Displayed with cover cropping and a dark overlay.

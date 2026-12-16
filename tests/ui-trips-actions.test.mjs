@@ -44,7 +44,8 @@ test('trips actions: offline, reading still works and what needs the server says
 test('trips actions: «رحلاتي» receives a working handler, no longer null', () => {
   const shell = read('mobile/ui/AppShell.js');
   assert.doesNotMatch(shell, /onAction=\{null\}/);
-  assert.match(shell, /onAction=\{data\.focus\?runAction:null\}/);
+  assert.match(shell, /<TripsArea [^\n]*\{\.\.\.tripActions\(offline,data\.focus,runAction,openFlexible,fixture\)\}/);
+  assert.match(shell, /onAction:focus\?runAction:null/);
   assert.match(shell, /ta\.planAction\(action,/);
 });
 
