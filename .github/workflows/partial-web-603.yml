@@ -1,0 +1,81 @@
+name: Madrid edit preview 603
+on:
+  push:
+    branches: ['ui/603-partial-madrid-web']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python -m pip install --only-binary=:all: playwright==1.56.0
+      - shell: python
+        run: |
+          from playwright.sync_api import sync_playwright
+          from pathlib import Path
+          Path('evidence').mkdir(exist_ok=True)
+          with sync_playwright() as p:
+              browser=p.chromium.launch(executable_path='/usr/bin/google-chrome')
+              print(browser.version)
+              for width in (320,390):
+                  t=browser.new_page(viewport={'width':width,'height':844})
+                  errors=[]
+                  t.on('pageerror',lambda e:errors.append(str(e)))
+                  t.on('request',lambda r:errors.append(r.url) if not r.url.startswith('file:') else None)
+                  t.set_default_timeout(3500)
+                  t.goto(Path('docs/ux/603/astra/RIHLA-Madrid-Edit-v29.html').resolve().as_uri())
+                  def click(id): t.locator('#'+id).click()
+                  def check(name,*labels):
+                      body=t.locator('#view').inner_text()
+                      assert all(label in body for label in labels),body
+                      assert not errors,errors
+                      assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
+                      if name!='lost':
+                          assert '14:30' in body and 'MAD-603' in body and 'غير جاهزة للتنفيذ' in body
+                      t.screenshot(path=f'evidence/{width}-{name}.png',full_page=True)
+                      print(width,name,'OK')
+                  def choose(mode):
+                      t.locator('summary').click()
+                      click('reset')
+                      t.select_option('#case',mode)
+                      t.locator('summary').click()
+                      click('preview')
+                  check('day','حديقة الريتيرو','النسخة 1')
+                  click('preview')
+                  check('preview','من 1 إلى 2','غير معروفين','النسخة 1')
+                  click('reject')
+                  t.reload()
+                  check('reject','حديقة الريتيرو','النسخة 1')
+                  for mode in ('expired','stale','ok','lost'):
+                      choose(mode)
+                      click('approve')
+                      if mode=='expired':
+                          check(mode,'انتهت المعاينة','النسخة 1','حديقة الريتيرو')
+                          continue
+                      if mode=='stale':
+                          check(mode,'تغيّرت الرحلة','النسخة 2','حديقة الريتيرو')
+                          click('preview')
+                          click('approve')
+                          check('fresh','النسخة 3','انتقالان')
+                          continue
+                      if mode=='lost':
+                          t.reload()
+                          check(mode,'لم يصل رد الحفظ')
+                          assert t.locator('#approve').count()==0
+                          click('recover')
+                      click('reopen')
+                      t.reload()
+                      check('saved-'+mode,'النسخة 2','انتقالان','سوق سان ميغيل','13:30')
+                      assert 'حديقة الريتيرو' not in t.locator('#view').inner_text()
+                  t.close()
+              browser.close()
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: madrid-edit
+          path: evidence/
+          retention-days: 7
