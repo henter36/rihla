@@ -168,6 +168,13 @@ def removal_checks(page,token,check,drop,posts,saved_id):
         page.get_by_text(garden,exact=True).first.click()
         click('معاينة حذف الزيارة')
         check('remove-preview','مراجعة الحذف','ستُحذف هذه الزيارة',market,'13:30','من 1 إلى 2')
+        assert 'لم يُحذف النشاط' not in page.locator('body').inner_text()
+        for label in ('اعتمد حذف الزيارة','احتفظ بالبرنامج الحالي'):
+            button=page.get_by_role('button',name=label,exact=True)
+            assert button.evaluate('''el=>{
+                const b=el.getBoundingClientRect();
+                return b.top>=0 && b.bottom<=innerHeight && el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+            }''')
     reopen()
     page.get_by_text(PALACE,exact=True).first.click()
     page.get_by_text('موعدك الثابت',exact=True).wait_for()
@@ -191,6 +198,12 @@ def removal_checks(page,token,check,drop,posts,saved_id):
         assert len(lost)==1 and lost[0]['revision']==3
         reopen()
         check('remove-pending','نتيجة طلب التعديل')
+        def wrong_receipt(route):
+            route.fulfill(json={**lost[0],'tripId':'11111111-1111-4111-8111-111111111111'})
+        page.route(BASE+base+'recover',wrong_receipt,times=1)
+        click('تحقّق من نتيجة الحفظ')
+        check('remove-mismatch','تعذّر تأكيد النتيجة')
+        assert 'حُذفت الزيارة' not in page.locator('body').inner_text()
         with page.expect_response(lambda r:r.url==BASE+base+'recover') as receipt:
             click('تحقّق من نتيجة الحفظ')
         assert receipt.value.json()==lost[0]
@@ -208,7 +221,7 @@ def removal_checks(page,token,check,drop,posts,saved_id):
     assert garden not in page.locator('body').inner_text()
     assert posts.count('/itineraries/jobs')==1
     assert posts.count(base+'preview')==2 and posts.count(base+'decide')==2
-    assert posts.count(base+'recover')==int(drop)
+    assert posts.count(base+'recover')==2*int(drop)
     print('removal OK, retry:',drop)
 
 

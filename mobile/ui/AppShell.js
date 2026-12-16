@@ -81,7 +81,7 @@ const enc=encodeURIComponent;
 // screen and activity page (owner, 11 Dec), built from the model's plan. Read-only for now:
 // edits, bookings and photos follow once the plan carries them (#551, #485).
 const removal=require('./removal.cjs');
-function ReferenceTrip({program,plan,onBack,onOpenUrl,source,onUpdated}){
+function ReferenceTrip({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin}){
  const enabled=Platform.OS==='web'&&source?.partialRemoval&&plan.version===3;
  const [editing,setEditing]=useState(()=>enabled&&Boolean(removal.pending(program.tripId)));
  const [dayId,setDayId]=useState(null),[visit,setVisit]=useState(null);
@@ -95,7 +95,7 @@ function ReferenceTrip({program,plan,onBack,onOpenUrl,source,onUpdated}){
  };
  if(enabled&&editing)return <Removal model={program.model} source={source} visit={visit} onFinish={finish} onBack={onBack}/>;
  const details=editable?{...activity,flags:activity.flags.filter(label=>label!=='للعرض فقط')}:activity;
- if(activity)return <ActivityScreen view={details} onRemove={editable?()=>setEditing(true):undefined} album={null} request={null} onBack={()=>setVisit(null)} onError={onOpenUrl}/>;
+ if(activity)return <ActivityScreen view={details} onRemove={editable?()=>{onBegin();setEditing(true)}:undefined} album={null} request={null} onBack={()=>setVisit(null)} onError={onOpenUrl}/>;
  return <DayScreen view={view} tripTitle={program.title||'رحلتي'} onSelectDay={setDayId} onBack={onBack}
   onOpenVisit={item=>setVisit({dayId:view.dayId,id:item.activityId})}
   lodgingLine={view.empty?null:`من ${view.startPlace} إلى ${view.endPlace}`}/>;
@@ -554,9 +554,9 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const refTrip=program&&rv.fromTripModel(program.model);
  const updatedReference=(model,message)=>{
   persist({models:{[model.id]:model}});
-  setProgram(p=>p?.tripId===model.id&&p.model.revision<=model.revision?{...p,model}:p);
+  setProgram(p=>p&&p.tripId===model.id&&p.model.revision<=model.revision?{...p,model}:p);
   setNote(message);
-  void load();
+  load();
  };
  return <ResultSourceContext.Provider value={data.resultSource??null}><SafeAreaView style={s.safe}>
   {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{previewLabel(source.preview)}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
@@ -573,7 +573,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {dest==='trips'&&program&&sheet&&<ProgramSheet sheet={sheet} program={program} source={source} inbox={data.inbox} onDone={finishSheet} onCancel={()=>setSheet(null)}/>}
    {dest==='trips'&&program?.visit&&!flowOpen&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)} request={offline?null:requestFor(program,source,reloadRequests)}
      onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={onActivityAction} onError={setNote}/>}
-   {dest==='trips'&&program&&refTrip&&<ScreenBoundary key={program.tripId} onBack={()=>setProgram(null)}><ReferenceTrip source={offline?null:source} onUpdated={updatedReference} program={program} plan={refTrip.plan} onBack={()=>setProgram(null)} onOpenUrl={setNote}/></ScreenBoundary>}
+   {dest==='trips'&&program&&refTrip&&<ScreenBoundary key={program.tripId} onBack={()=>setProgram(null)}><ReferenceTrip onBegin={()=>setNote('')} source={offline?null:source} onUpdated={updatedReference} program={program} plan={refTrip.plan} onBack={()=>setProgram(null)} onOpenUrl={setNote}/></ScreenBoundary>}
    {dest==='trips'&&program&&!refTrip&&!program.visit&&!flowOpen&&<DayScreen view={rck.withCheck(dm.dayProgramView({model:program.model,dayId:program.dayId,today}),routeCheck)} tripTitle={program.title}
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={addOwn}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}

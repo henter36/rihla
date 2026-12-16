@@ -10,7 +10,7 @@ function same(a,b){
 const isId=id=>typeof id==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
 function canEdit(model,visit){
  return model?.referencePlan?.version===3&&model.referencePlan.readiness==='draft'&&
-  Number.isSafeInteger(model.revision)&&isId(model.id)&&visit?.protectedActivityId===null&&
+  Number.isSafeInteger(model.revision)&&isId(model.id)&&visit!=null&&visit.protectedActivityId===null&&
   ['place','event'].includes(visit.kind);
 }
 function previewValid(value,input,plan){

@@ -18,19 +18,18 @@ function Difference({preview}){
   <Txt style={muted}>{before.city} · {fmt.dayDate(before.date)}</Txt>
   <Card>
    <Txt weight="bold" style={{color:c.dangerFg}}>ستُحذف هذه الزيارة</Txt>
-   <Txt weight="bold" style={{fontSize:size.lg}}>{item.title}</Txt>
-   <Txt>{clock(item)}</Txt>
-   <Txt style={muted}>الانتقال الحالي من {item.title} إلى {end} · {prior}</Txt>
+   <Txt weight="bold">{item.title} · {clock(item)}</Txt>
+   <Txt style={muted}>حاليًا من {item.title} إلى {end} · {prior}</Txt>
   </Card>
   <Card>
    <Txt weight="bold" style={{color:c.primary}}>بعد الحذف</Txt>
    <Txt>من {start} إلى {end}</Txt>
-   <Banner text="انتقال غير متحقق. وقت الانطلاق ومدة الطريق غير معلومين."/>
+   <Banner text="انتقال غير متحقق. مدة الطريق غير معلومة."/>
    {next&&<Txt weight="semibold">{next.title} · {clock(next)} · يبقى الموعد نفسه</Txt>}
-   <Txt>عدد الانتقالات غير المتحققة في الرحلة من {unverifiedBefore} إلى {unverifiedAfter}</Txt>
+   <Txt>الانتقالات غير المتحققة من {unverifiedBefore} إلى {unverifiedAfter}</Txt>
   </Card>
-  <Txt>تبقى الرحلة مسودة. لن تتغير المواعيد الثابتة أو الأيام الأخرى.</Txt>
-  <Txt style={muted}>المعاينة صالحة لدقيقة واحدة من إنشائها. لم يُحفظ أي تغيير بعد.</Txt>
+  <Txt>تبقى الرحلة مسودة والمواعيد الثابتة محفوظة.</Txt>
+  <Txt style={muted}>المعاينة صالحة لدقيقة. لم يُحفظ التغيير بعد.</Txt>
  </>;
 }
 function refusal(error){
@@ -109,16 +108,18 @@ export default function Removal({model,source,visit,onFinish,onBack}){
    <Button title="العودة إلى رحلاتي" variant="quiet" onPress={onBack}/>
   </>;
   if(!preview)return <Txt>جارٍ إعداد المعاينة…</Txt>;
-  return <>
-   <Difference preview={preview}/>
+  return <Difference preview={preview}/>;
+ };
+ return <View style={{flex:1}}>
+  <ScrollView contentContainerStyle={{padding:14}}>
+   <View style={{gap:8}}>
+    <Txt weight="bold" accessibilityRole="header" aria-level={1} style={{fontSize:size.xl}}>{pending?'نتيجة طلب التعديل':'مراجعة الحذف'}</Txt>
+    {body()}
+   </View>
+  </ScrollView>
+  {preview&&!pending&&!error&&<View style={{gap:8,padding:12,borderTopWidth:1,borderColor:c.border,backgroundColor:c.surface}}>
    <Button title="اعتمد حذف الزيارة" disabled={busy} onPress={()=>run(()=>decide('approve'))}/>
    <Button title="احتفظ بالبرنامج الحالي" variant="outline" disabled={busy} onPress={()=>run(()=>decide('reject'))}/>
-  </>;
- };
- return <ScrollView contentContainerStyle={{padding:16,paddingBottom:120}}>
-  <View style={{gap:12}}>
-   <Txt weight="bold" accessibilityRole="header" style={{fontSize:size.xl}}>{pending?'نتيجة طلب التعديل':'مراجعة الحذف'}</Txt>
-   {body()}
-  </View>
- </ScrollView>;
+  </View>}
+ </View>;
 }
