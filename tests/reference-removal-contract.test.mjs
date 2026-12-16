@@ -1,3 +1,4 @@
+import {assertSchema} from './contract-response-check.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -15,8 +16,8 @@ function schema(name){
 test('removal operations remain separate, authenticated proposals with the expected request shapes',()=>{
  for(const [action,input] of [['preview','PreviewInput'],['decide','Decision'],['recover','Lookup']]){
   const start='  "/reference-partial-fixture/removals/'+action+'":\n';
-  const operation=contract.split(start)[1].split(/\n(?:  "\/|components:)/)[0];
-  assert.match(operation,/^    post:/);
+  const operation=contract.split(start)[1].split(/\n(?: {2}"\/|components:)/)[0];
+  assert.match(operation,/^ {4}post:/);
   assert.ok(operation.includes('x-status: "proposed"'));
   assert.ok(operation.includes('- devToken: []'));
   assert.ok(operation.includes('ReferenceRemoval'+input+'V3Proposed'));
@@ -29,8 +30,8 @@ test('closed removal inputs exclude client-supplied owner, plan and route data',
  for(const [name,value] of [['PreviewInput',previewInput],['Decision',approve],['Lookup',lookup]]){
   const shape=schema(name);
   assert.equal(shape.additionalProperties,false);
-  assert.deepEqual(Object.keys(shape.properties).sort(),Object.keys(value).sort());
-  assert.deepEqual(shape.required.toSorted(),Object.keys(value).sort());
+  assert.deepEqual(Object.keys(shape.properties).sort((a,b)=>a.localeCompare(b)),Object.keys(value).sort((a,b)=>a.localeCompare(b)));
+  assert.deepEqual(shape.required.toSorted((a,b)=>a.localeCompare(b)),Object.keys(value).sort((a,b)=>a.localeCompare(b)));
   for(const key of ['ownerId','referencePlan','legs','after','revision']){
    assert.equal(Object.hasOwn(shape.properties,key),false);
   }
@@ -66,7 +67,7 @@ test('alternative outcomes identify the exact decision and never imply a booking
   const variant=variants.find(v=>v.properties.outcome.const===outcome);
   assert.equal(variant.properties.decision.const,request.decision);
   assert.equal(variant.additionalProperties,false);
-  assert.deepEqual(variant.required.toSorted(),Object.keys(result).sort());
+  assert.deepEqual(variant.required.toSorted((a,b)=>a.localeCompare(b)),Object.keys(result).sort((a,b)=>a.localeCompare(b)));
  }
  assert.notEqual(approve.decisionId,reject.decisionId);
  assert.deepEqual(lookup,{tripId:saved.tripId,decisionId:saved.decisionId});
@@ -85,4 +86,15 @@ test('preview expiry carries an explicit time zone and decision alternatives can
   assert.equal(variant.properties.bookingExecuted.const,false);
   assert.equal(variant.properties.readiness.const,'draft');
  }
+});
+
+test('removal examples conform and reject mismatched outcomes or extra authority',()=>{
+ const cases=[['PreviewInput',previewInput],['Preview',preview],['Decision',approve],['Decision',reject],
+  ['Receipt',saved],['Receipt',declined],['Lookup',lookup],['Unknown',unknown]];
+ for(const [name,value] of cases)assertSchema('ReferenceRemoval'+name+'V3Proposed',value);
+ const invalid=[['Decision',{...approve,ownerId:'other'}],['Decision',{...approve,baseRevision:0}],
+  ['PreviewInput',{...previewInput,after:preview.after}],['PreviewInput',{...previewInput,action:'replace'}],
+  ['Receipt',{...saved,decision:'reject'}],['Receipt',{...declined,outcome:'saved'}],
+  ['Receipt',{...saved,bookingExecuted:true}],['Unknown',{...unknown,revision:3}]];
+ for(const [name,value] of invalid)assert.throws(()=>assertSchema('ReferenceRemoval'+name+'V3Proposed',value));
 });
