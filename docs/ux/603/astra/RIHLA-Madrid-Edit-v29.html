@@ -1,5 +1,5 @@
 <!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-+vICKgW6+xVA4X11cvqtJTL0zCHDh9FoaWyb25ZLLI8='; script-src 'sha256-4NCg45RK3Q/vAgnRu5sh2KfjHKOlUo1y4f0NYMzUarA='">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-+vICKgW6+xVA4X11cvqtJTL0zCHDh9FoaWyb25ZLLI8='; script-src 'sha256-vBppk3gucSzcVykaiMSTF4MM6aVYK5WrAK0zNHA4KeY='">
 <title>رِحلة • تعديل يوم مدريد</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#e4ece8;color:#122f2c;font:15px/1.6 system-ui,sans-serif}main{max-width:460px;margin:auto;background:#f8f6f0;min-height:100vh;padding-bottom:24px}header{background:#103f3a;color:white;padding:18px 20px 22px;border-radius:0 0 22px 22px;position:relative;overflow:hidden}header svg{position:absolute;left:0;bottom:0;width:44%;opacity:.42;pointer-events:none}nav,.row{display:flex;align-items:center;justify-content:space-between;gap:8px}nav{color:#ffdfab}h1,h2,p{margin:0}h1{font-size:29px;margin-top:12px}h2{font-size:20px;line-height:1.5}small,.sub{font-size:13px;color:#476360}header small{color:#d3e9e5}section,footer{padding:16px 16px 0}article,details{padding:14px;border-radius:16px;border:1px solid #dce2db;background:white;margin-top:12px}.warn,.note{background:#ffedce;color:#734204;border-radius:12px;padding:10px 12px;font-size:14px;margin-top:10px}.note{background:#dbede7;color:#164f45}.line{display:grid;grid-template-columns:10px 1fr;gap:10px;padding:10px 0}.dot{border-radius:50%;height:10px;background:#168477;margin-top:8px;box-shadow:0 0 0 4px #e3f3ee}bdi{font-variant-numeric:tabular-nums}button,select{font:inherit;cursor:pointer;border:1px solid #0c645a;border-radius:13px;min-height:46px;width:100%;background:#fff;color:#0c645a;padding:9px;font-weight:650;margin-top:10px}button.primary{color:white;background:#00685c}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #d88817;outline-offset:2px}summary{cursor:pointer;min-height:44px;line-height:44px}details{padding:2px 12px}details[open]{padding-bottom:12px}footer{font-size:13px;color:#496762}.tag{font-size:12px;border:1px solid #f4ce8c;padding:3px 10px;border-radius:18px}.deleted{color:#963e25;text-decoration:line-through}.meta{display:flex;flex-wrap:wrap;gap:6px 14px;padding-top:10px}#view:focus{outline:none}.hint{padding:10px 0 0}.divider{border-top:1px dashed #c6d6d2;padding-top:10px;margin-top:10px}
@@ -40,6 +40,10 @@ function pendingView(s){
  }
  return '<h2>'+title+'</h2><p class="warn">'+note+'</p><article><strong>حذف حديقة الريتيرو</strong><p class="sub">مدريد · 23 ديسمبر · <bdi>MAD-603</bdi></p></article>'+action('recover','تحقّق من نتيجة الحفظ','primary');
 }
+function displayMode(done,preview){
+ if(preview)return 'preview';
+ return done?'done':'day';
+}
 function show(stage='day',message=''){
  const s=read(), preview=stage==='preview', done=removed(s);
  if(s==='corrupt'){
@@ -47,9 +51,7 @@ function show(stage='day',message=''){
  }else if(s.startsWith('pending')){
   el('view').innerHTML=pendingView(s);
  }else{
- let mode='day';
- if(done)mode='done';
- if(preview)mode='preview';
+ const mode=displayMode(done,preview);
  const after=mode!=='day';
  const heading={preview:'مراجعة الحذف',done:'اليوم الثاني بعد الحذف',day:'اليوم الثاني · 23 ديسمبر'}[mode];
  const first={preview:row('حديقة الريتيرو','ستُحذف الزيارة فقط · <bdi>10:00 – 12:00</bdi>','deleted'),done:'',day:row('حديقة الريتيرو','<bdi>10:00 – 12:00</bdi> · زيارة مرنة')}[mode];
