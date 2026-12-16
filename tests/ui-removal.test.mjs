@@ -33,3 +33,55 @@ test('only the matching final receipt resolves a pending decision',()=>{
  }
  assert.equal(rm.confirmed(unknown,approve),false);
 });
+
+function tab(t,initial){
+ const previous=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+ const entries=new Map();
+ const store={getItem:k=>entries.get(k)??null,setItem:(k,v)=>entries.set(k,v),removeItem:k=>entries.delete(k)};
+ Object.defineProperty(globalThis,'sessionStorage',{value:store,configurable:true});
+ t.after(()=>{
+  if(previous)Object.defineProperty(globalThis,'sessionStorage',previous);
+  else Reflect.deleteProperty(globalThis,'sessionStorage');
+ });
+ const set=value=>store.setItem('rihla.partial.removal.'+approve.tripId,value);
+ set(initial);
+ return {store,set};
+}
+
+test('broken tab data remains until explicit cleanup and never overwrites another pending decision',t=>{
+ const {set}=tab(t,'{bad');
+ const id=approve.tripId;
+ const damaged=rm.pending(id);
+ assert.equal(damaged.corrupt,true);
+ assert.equal(rm.remember(approve),false);
+ set(JSON.stringify(reject));
+ assert.equal(rm.discardBroken(id,damaged),false);
+ assert.deepEqual(rm.pending(id),reject);
+ rm.forget(approve);
+ assert.deepEqual(rm.pending(id),reject);
+ rm.forget(reject);
+ assert.equal(rm.pending(id),null);
+ assert.equal(rm.remember(approve),true);
+ assert.deepEqual(rm.pending(id),approve);
+});
+
+test('invalid decision fields and malformed JSON can be cleared without closing the tab',t=>{
+ const {set}=tab(t,'');
+ const id=approve.tripId;
+ for(const raw of ['null','{bad','false',JSON.stringify({...approve,dayId:''}),JSON.stringify({...approve,visitId:null})]){
+  set(raw);
+  const item=rm.pending(id);
+  assert.equal(item.corrupt,true);
+  assert.equal(rm.discardBroken(id,item),true);
+  assert.equal(rm.pending(id),null);
+ }
+ assert.equal(rm.remember(approve),true);
+});
+
+test('denied tab storage cannot permit a write or discard the pending receipt',t=>{
+ const {store}=tab(t,'{bad');
+ const item=rm.pending(approve.tripId);
+ store.getItem=()=>{throw new Error('unavailable')};
+ assert.equal(rm.discardBroken(approve.tripId,item),false);
+ assert.equal(rm.remember(approve),false);
+});
