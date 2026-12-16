@@ -61,7 +61,7 @@ export default function ActivityScreen({view,album,request,onBack,onAction,onErr
  const Hero=cover?ImageBackground:View;
  const open=o=>Linking.openURL(o.link).catch(()=>onError?.('تعذر فتح الرابط'));
  return <ScrollView contentContainerStyle={{paddingBottom:120}}>
-  <Hero {...(cover?{source:{uri:cover.uri},resizeMode:'cover',accessibilityRole:'image'}:{})} style={cover?s.hero:s.navigation} accessibilityLabel={cover?.alt}>
+  <Hero {...(cover?{source:{uri:cover.uri},resizeMode:'cover',accessibilityRole:'image'}:{})} style={cover?s.hero:s.navigation} accessibilityLabel={cover?cover.alt:'لا صورة مرخّصة بعد'}>
    <Pressable accessibilityRole="button" accessibilityLabel="رجوع إلى البرنامج" onPress={onBack} style={s.back}><Txt style={{color:c.onHeader}}>→ البرنامج</Txt></Pressable>
   </Hero>
   <View style={s.body}>
