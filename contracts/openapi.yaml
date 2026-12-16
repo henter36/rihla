@@ -4358,6 +4358,180 @@ paths:
             "application/json":
               schema:
                 {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"FIXTURE_UNAVAILABLE"}}}
+  "/reference-partial-fixture/removals/preview":
+    post:
+      tags: ["traveler"]
+      summary: "معاينة حذف زيارة مرنة من مسودة محفوظة"
+      operationId: "previewReferenceRemovalV3"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/reference-removal-v3.json"
+      x-notes: "اختبار اصطناعي معزول فقط. لا تعديل للرحلة. تتحقق الخدمة من الملكية والمراجعة والموعد والحجوزات. تربط مرجعًا فريدًا باللقطة والبصمة والسياق ووقت الانتهاء. يعرض اليوم قبل وبعد وعدد الانتقالات غير المتحققة للرحلة كاملة."
+      security:
+        - devToken: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/ReferenceRemovalPreviewInputV3Proposed"
+      responses:
+        "200":
+          description: "نتيجة محفوظة أو معاينة"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/ReferenceRemovalPreviewV3Proposed"}
+        "400":
+          description: "طلب غير صالح"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"INVALID_REQUEST"}}}
+        "401":
+          description: "يلزم التحقق من الهوية"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"UNAUTHORIZED"}}}
+        "404":
+          description: "غير موجود أو خارج ملكية المستدعي"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"NOT_FOUND"}}}
+        "409":
+          description: "تعارض المراجعة أو السياق أو الهوية"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"enum":["REVISION_CONFLICT","CONTEXT_CHANGED"]}}}
+        "422":
+          description: "زيارة محمية أو فرق يتجاوز الحذف"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"enum":["PROTECTED_VISIT","INVALID_REMOVAL"]}}}
+        "503":
+          description: "تعذر التحقق، لا تكرار تلقائي للكتابة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"FIXTURE_UNAVAILABLE"}}}
+  "/reference-partial-fixture/removals/decide":
+    post:
+      tags: ["traveler"]
+      summary: "اعتماد الحذف أو رفضه مرة واحدة"
+      operationId: "decideReferenceRemovalV3"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/reference-removal-v3.json"
+      x-notes: "اختبار اصطناعي معزول فقط. يربط الخادم القرار بالمالك والطلب كاملًا. يسبق استرجاع الإيصال المطابق فحص انتهاء المعاينة وتقادم النسخة. قرار واحد لكل معاينة. الرفض يبقي المراجعة، والقبول يرفعها واحدًا ويحفظ التعديل والبصمة والإيصال ذريًا دون تغيير إيصال الإنشاء. لا تنفيذ حجز."
+      security:
+        - devToken: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/ReferenceRemovalDecisionV3Proposed"
+      responses:
+        "200":
+          description: "نتيجة محفوظة أو معاينة"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/ReferenceRemovalReceiptV3Proposed"}
+        "400":
+          description: "طلب غير صالح"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"INVALID_REQUEST"}}}
+        "401":
+          description: "يلزم التحقق من الهوية"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"UNAUTHORIZED"}}}
+        "404":
+          description: "غير موجود أو خارج ملكية المستدعي"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"NOT_FOUND"}}}
+        "409":
+          description: "تعارض المراجعة أو السياق أو الهوية"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"enum":["REVISION_CONFLICT","CONTEXT_CHANGED","DECISION_CONFLICT","PREVIEW_CONSUMED"]}}}
+        "410":
+          description: "انتهت المعاينة قبل اتخاذ القرار"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"PREVIEW_EXPIRED"}}}
+        "422":
+          description: "زيارة محمية أو فرق يتجاوز الحذف"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"enum":["PROTECTED_VISIT","INVALID_REMOVAL"]}}}
+        "503":
+          description: "تعذر التحقق، لا تكرار تلقائي للكتابة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"FIXTURE_UNAVAILABLE"}}}
+  "/reference-partial-fixture/removals/recover":
+    post:
+      tags: ["traveler"]
+      summary: "استرجاع نتيجة القرار بعد فقد الرد"
+      operationId: "recoverReferenceRemovalV3"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/reference-removal-v3.json"
+      x-notes: "اختبار اصطناعي معزول فقط. قراءة فقط للمالك. عند غياب إيصال لرحلة مملوكة تعاد unknown دون استنتاج رفض أو نجاح. الإيصال التاريخي لا يستبدل القراءة الأحدث للرحلة."
+      security:
+        - devToken: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/ReferenceRemovalLookupV3Proposed"
+      responses:
+        "200":
+          description: "إيصال القرار أو نتيجة غير معلومة"
+          content:
+            "application/json":
+              schema:
+                {"oneOf":[{"$ref":"#/components/schemas/ReferenceRemovalReceiptV3Proposed"},{"$ref":"#/components/schemas/ReferenceRemovalUnknownV3Proposed"}]}
+        "400":
+          description: "طلب غير صالح"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"INVALID_REQUEST"}}}
+        "401":
+          description: "يلزم التحقق من الهوية"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"UNAUTHORIZED"}}}
+        "404":
+          description: "غير موجود أو خارج ملكية المستدعي"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"NOT_FOUND"}}}
+        "503":
+          description: "تعذر التحقق، لا تكرار تلقائي للكتابة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"FIXTURE_UNAVAILABLE"}}}
 components:
   securitySchemes:
     devToken:
@@ -4885,3 +5059,9 @@ components:
     UnifiedTripSavedProposed: {"oneOf":[{"type":"object","additionalProperties":false,"required":["kind","id","draftId","requestId","revision","context","timing","sources","uncertainties","bookingExecuted","readiness","plan"],"properties":{"kind":{"const":"flexible"},"id":{"type":"string","format":"uuid"},"draftId":{"type":"string","format":"uuid"},"requestId":{"type":"string","format":"uuid"},"revision":{"type":"integer","minimum":1},"context":{"$ref":"#/components/schemas/UnifiedTripContextSnapshotProposed"},"timing":{"$ref":"#/components/schemas/UnifiedTripTimingProposed"},"sources":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceSourceProposed"}},"uncertainties":{"type":"array","items":{"type":"string","minLength":1}},"bookingExecuted":{"const":false},"readiness":{"const":"conditional"},"plan":{"$ref":"#/components/schemas/UnifiedFlexiblePlanProposed"}}},{"type":"object","additionalProperties":false,"required":["kind","id","draftId","requestId","revision","context","timing","sources","uncertainties","bookingExecuted","journey"],"properties":{"kind":{"const":"dated"},"id":{"type":"string","format":"uuid"},"draftId":{"type":"string","format":"uuid"},"requestId":{"type":"string","format":"uuid"},"revision":{"type":"integer","minimum":1},"context":{"$ref":"#/components/schemas/UnifiedTripContextSnapshotProposed"},"timing":{"$ref":"#/components/schemas/UnifiedTripTimingProposed"},"sources":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceSourceProposed"}},"uncertainties":{"type":"array","items":{"type":"string","minLength":1}},"bookingExecuted":{"const":false},"journey":{"$ref":"#/components/schemas/ReferenceWholeJourneyV2Proposed"}}}],"description":"قراءة خاصة للمالك؛ هوية واحدة وإصدار واحد دون توليد عند الاستئناف. لا تمرير المرن لمستهلك TripModel القديم. dated لا يعني جاهزية كل نشاط.","x-status":"proposed"}
     UnifiedDatedPreviewProposed: {"type":"object","additionalProperties":false,"required":["previewId","requestId","draftId","tripId","baseRevision","timing","journey","changes","protectedBookingRefs","canApprove","bookingExecuted"],"properties":{"previewId":{"type":"string","format":"uuid"},"requestId":{"type":"string","format":"uuid"},"draftId":{"type":"string","format":"uuid"},"tripId":{"type":"string","format":"uuid"},"baseRevision":{"type":"integer","minimum":1},"timing":{"$ref":"#/components/schemas/UnifiedTripTimingProposed"},"journey":{"$ref":"#/components/schemas/ReferenceWholeJourneyV2Proposed"},"changes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["field","before","after","reason"],"properties":{"field":{"type":"string","minLength":1},"before":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},"after":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},"reason":{"type":"string","minLength":1}}}},"protectedBookingRefs":{"type":"array","items":{"type":"string","minLength":1}},"canApprove":{"type":"boolean"},"bookingExecuted":{"const":false}},"description":"معاينة تحويل مستقلة. الخادم يربطها بإصدار الأساس وبصمة السياق والتفويض ويعيد تحقق التاريخ والحجوزات. لا اعتماد تلقائي؛ العودة المختلفة خارج قدرة #596 تبقى مشروطة أو استيضاحًا.","x-status":"proposed"}
     UnifiedTripDecisionProposed: {"type":"object","additionalProperties":false,"required":["requestId","tripId","previewId","baseRevision","decision"],"properties":{"requestId":{"type":"string","format":"uuid"},"tripId":{"type":"string","format":"uuid"},"previewId":{"type":"string","format":"uuid"},"baseRevision":{"type":"integer","minimum":1},"decision":{"enum":["approve","reject"]}},"description":"قرار معاينة محددة. الرفض لا يعدل الأصل. الاعتماد بعد فحص الملكية والإصدار والتفويض والحماية ذرّي ومكرر بأمان. لا إلغاء أو تنفيذ حجز.","x-status":"proposed"}
+    ReferenceRemovalPreviewInputV3Proposed: {"type":"object","additionalProperties":false,"required":["tripId","dayId","visitId","baseRevision","action"],"properties":{"tripId":{"type":"string","format":"uuid"},"dayId":{"type":"string","minLength":1,"pattern":"\\S"},"visitId":{"type":"string","minLength":1,"pattern":"\\S"},"baseRevision":{"type":"integer","minimum":1,"maximum":9007199254740990},"action":{"const":"remove"}},"x-status":"proposed"}
+    ReferenceRemovalPreviewV3Proposed: {"type":"object","additionalProperties":false,"required":["tripId","dayId","visitId","baseRevision","action","previewId","expiresAt","before","after","unverifiedBefore","unverifiedAfter","readiness","bookingExecuted"],"properties":{"tripId":{"type":"string","format":"uuid"},"dayId":{"type":"string","minLength":1,"pattern":"\\S"},"visitId":{"type":"string","minLength":1,"pattern":"\\S"},"baseRevision":{"type":"integer","minimum":1,"maximum":9007199254740990},"action":{"const":"remove"},"previewId":{"type":"string","format":"uuid"},"expiresAt":{"type":"string","format":"date-time"},"before":{"$ref":"#/components/schemas/ReferencePartialDayV3Proposed"},"after":{"$ref":"#/components/schemas/ReferencePartialDayV3Proposed"},"unverifiedBefore":{"type":"integer","minimum":1},"unverifiedAfter":{"type":"integer","minimum":1},"readiness":{"const":"draft"},"bookingExecuted":{"const":false}},"x-status":"proposed"}
+    ReferenceRemovalDecisionV3Proposed: {"type":"object","additionalProperties":false,"required":["tripId","dayId","visitId","baseRevision","action","previewId","decisionId","decision"],"properties":{"tripId":{"type":"string","format":"uuid"},"dayId":{"type":"string","minLength":1,"pattern":"\\S"},"visitId":{"type":"string","minLength":1,"pattern":"\\S"},"baseRevision":{"type":"integer","minimum":1,"maximum":9007199254740990},"action":{"const":"remove"},"previewId":{"type":"string","format":"uuid"},"decisionId":{"type":"string","format":"uuid"},"decision":{"enum":["approve","reject"]}},"x-status":"proposed"}
+    ReferenceRemovalLookupV3Proposed: {"type":"object","additionalProperties":false,"required":["tripId","decisionId"],"properties":{"tripId":{"type":"string","format":"uuid"},"decisionId":{"type":"string","format":"uuid"}},"x-status":"proposed"}
+    ReferenceRemovalReceiptV3Proposed: {"oneOf":[{"type":"object","additionalProperties":false,"required":["tripId","dayId","visitId","baseRevision","action","previewId","decisionId","decision","outcome","revision","readiness","bookingExecuted"],"properties":{"tripId":{"type":"string","format":"uuid"},"dayId":{"type":"string","minLength":1,"pattern":"\\S"},"visitId":{"type":"string","minLength":1,"pattern":"\\S"},"baseRevision":{"type":"integer","minimum":1,"maximum":9007199254740990},"action":{"const":"remove"},"previewId":{"type":"string","format":"uuid"},"decisionId":{"type":"string","format":"uuid"},"decision":{"const":"approve"},"outcome":{"const":"saved"},"revision":{"type":"integer","minimum":1,"maximum":9007199254740991},"readiness":{"const":"draft"},"bookingExecuted":{"const":false}}},{"type":"object","additionalProperties":false,"required":["tripId","dayId","visitId","baseRevision","action","previewId","decisionId","decision","outcome","revision","readiness","bookingExecuted"],"properties":{"tripId":{"type":"string","format":"uuid"},"dayId":{"type":"string","minLength":1,"pattern":"\\S"},"visitId":{"type":"string","minLength":1,"pattern":"\\S"},"baseRevision":{"type":"integer","minimum":1,"maximum":9007199254740990},"action":{"const":"remove"},"previewId":{"type":"string","format":"uuid"},"decisionId":{"type":"string","format":"uuid"},"decision":{"const":"reject"},"outcome":{"const":"declined"},"revision":{"type":"integer","minimum":1,"maximum":9007199254740991},"readiness":{"const":"draft"},"bookingExecuted":{"const":false}}}],"x-status":"proposed"}
+    ReferenceRemovalUnknownV3Proposed: {"type":"object","additionalProperties":false,"required":["tripId","decisionId","outcome"],"properties":{"tripId":{"type":"string","format":"uuid"},"decisionId":{"type":"string","format":"uuid"},"outcome":{"const":"unknown"}},"x-status":"proposed"}
