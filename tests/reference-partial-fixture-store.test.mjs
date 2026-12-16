@@ -331,12 +331,18 @@ test('rejection is final, conflicting decisions fail, late replay returns origin
  f.db.exec("UPDATE partial_removals SET result='{}'");
  assert.throws(()=>api.recover({tripId,decisionId:accept.decisionId}),{code:'FIXTURE_UNAVAILABLE'});
 });
-async function madridHost(t){
+async function madridHost(t,dropDecision=false){
  const f=fixture(t);
  let live=true;
  const scope={authorized:()=>live,assertLive(){if(!live)throw new Error('expired')}};
  const session=createPartialReferenceDeviceSession({db:f.db,scope,clock:f.clock});
- const server=createServer(session.handler);
+ const server=createServer((req,res)=>{
+  if(dropDecision&&req.url==='/reference-partial-fixture/removals/decide'){
+   dropDecision=false;
+   res.end=()=>res.destroy();
+  }
+  return session.handler(req,res);
+ });
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
  t.after(()=>new Promise(resolve=>server.close(resolve)));
  const origin='http://127.0.0.1:'+server.address().port;
@@ -386,4 +392,25 @@ test('Madrid device HTTP previews, approves once and recovers the same receipt w
  assert.equal(session.generationCalls(),1);
  expire();
  assert.deepEqual(await edit('recover',lookup,401),{error:'UNAUTHORIZED'});
+});
+test('lost approval response can be looked up after a later change without rolling the trip back',async t=>{
+ const {call,edit,initial,session}=await madridHost(t,true);
+ const tripId=initial.trip.id;
+ const first={...removal,tripId};
+ const {previewId}=await edit('preview',first);
+ const decisionId=randomUUID();
+ const request={...first,previewId,decisionId,decision:'approve'};
+ await assert.rejects(edit('decide',request),TypeError);
+ const recovered=await edit('recover',{tripId,decisionId});
+ assert.equal(recovered.revision,3);
+ const next={...first,dayId:'d1',visitId:'v1',baseRevision:3};
+ const preview=await edit('preview',next);
+ const later=await edit('decide',{...next,previewId:preview.previewId,decisionId:randomUUID(),decision:'approve'});
+ assert.equal(later.revision,4);
+ assert.deepEqual(await edit('decide',request),recovered);
+ assert.deepEqual(await edit('recover',{tripId,decisionId}),recovered);
+ const model=await call('/trips/'+tripId+'/model');
+ assert.equal(model.revision,4);
+ assert.deepEqual(model.referencePlan.days[0],preview.after);
+ assert.equal(session.generationCalls(),1);
 });

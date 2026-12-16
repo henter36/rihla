@@ -152,6 +152,6 @@ export function withoutPartialVisit(plan,dayId,visitId,context){
  day.legs.splice(index,2,gap);
  day.transitionStatus='unverified';
  const other=candidate.issues.filter(i=>i.code!=='LEG_MISSING');
- candidate.issues=other.concat(candidate.days.flatMap(d=>d.legs.filter(isGap).map(l=>gapIssue(d,l))));
+ candidate.issues=other.concat(candidate.days.flatMap(d=>d.legs.filter(leg=>isGap(leg)).map(l=>gapIssue(d,l))));
  return validatePartialReferenceDraft(candidate,context);
 }
