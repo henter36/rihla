@@ -230,6 +230,7 @@ function Hub({onRequest,arrivals,onStartFrom,onForward,onCancel}){
   {first&&onStartFrom?<Card style={s.gap}>
    <Txt weight="semibold">{first.title}</Txt>
    {first.text?<Txt style={s.caption}>{first.text}</Txt>:null}
+   {first.review&&<Txt style={s.caption}>{first.review}</Txt>}
    <Button variant="outline" title="أكمل حوله" onPress={()=>onStartFrom(first.id)}/>
   </Card>:onForward&&<Button variant="outline" title={DOOR.booking.title} accessibilityHint="يفتح إعداد استقبال الحجوزات من بريدك" onPress={onForward}/>}
   <Card style={s.gap}><Txt weight="semibold">قريبًا</Txt><Txt style={s.caption}>{SOON}</Txt></Card>

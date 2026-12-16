@@ -51,6 +51,8 @@ function bookingForm(item, now = Date.now()) {
   if (!item || !canStartFromBooking(item)) return null;
   const form = formFromSuggestion(item.tripSuggestion, now);
   if (item.kind === 'flight' && form.fixed.length && !arrivalMatches(item.extracted, form.fixed)) {
+    // Local form metadata only. User-added appointments never inherit this warning.
+    form.fixed = form.fixed.map(slot => ({...slot, reviewBookingTime:true}));
     form.timeReview = 'وقت الوصول غير متحقق. راجع الموعد المقترح في «مواعيد ثابتة» مع تذكرتك قبل المتابعة.';
   }
   return form;

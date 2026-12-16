@@ -207,3 +207,19 @@ test('an itinerary suggestion cannot establish a missing flight arrival time', (
   assert.match(mm.bookingForm(uncertain,NOW).timeReview,/وقت الوصول غير متحقق/);
   assert.equal(mm.bookingForm(flight,NOW).consent,false);
 });
+
+test('booking warning follows only the suggested slots, even if a personal appointment sorts first', () => {
+  const fixed = require('../mobile/ui/fixed-model.cjs');
+  const flight = ex('booking-inbox').items[0];
+  const form = mm.bookingForm(flight,NOW);
+  const request = nt.buildRequest({...form,basePlace:'فندق',consent:true},'3f2b8c1e-5d4a-4b6c-9e7f-0a1b2c3d4e5f',NOW);
+  assertSchema('GenerationInput',request);
+  assert.equal(Object.hasOwn(request.fixedAppointments[0],'reviewBookingTime'),false);
+  const both = fixed.add(form,{date:form.startDate,title:'متحف',place:'متحف',start:'10:00',duration:'60'});
+  assert.equal(fixed.remove(both,0).timeReview,form.timeReview);
+  const edited = fixed.remove(both,1);
+  assert.equal(edited.timeReview,undefined);
+  assert.deepEqual(edited.fixed.map(slot=>slot.title),['متحف']);
+  assert.match(mm.bookingForm(flight,NOW).timeReview,/وقت الوصول غير متحقق/);
+  assert.equal(flight.tripSuggestion.fixed.length,1);
+});
