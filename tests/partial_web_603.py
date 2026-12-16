@@ -248,7 +248,16 @@ def exercise(browser,width,drop=False):
             page.get_by_text('افتح البرنامج',exact=True).first.click()
             check('reopened',PALACE,'14:30','انتقال غير متحقق')
             page.get_by_text('اليوم 2',exact=False).first.click()
+            def visit_and_return():
+                page.get_by_text('حديقة الريتيرو',exact=True).first.click()
+                check('activity','حديقة الريتيرو','للعرض فقط','افتح في الخرائط')
+                page.get_by_role('button',name='رجوع إلى البرنامج').click()
+                check('return-day','حديقة الريتيرو')
+                page.get_by_text('اليوم 1',exact=False).first.click()
+                check('return-palace',PALACE,'14:30','انتقال غير متحقق')
             check('second','حديقة الريتيرو')
+            if not drop:
+                visit_and_return()
             page.get_by_role('tab',name='البداية').click()
             check('home','مسودة · فيها انتقال غير متحقق')
             if drop:
@@ -271,12 +280,7 @@ def exercise(browser,width,drop=False):
                 check('reload',PALACE,'14:30','انتقال غير متحقق')
                 page.get_by_text('اليوم 2',exact=False).first.click()
                 check('reload-second','حديقة الريتيرو')
-            page.get_by_text('حديقة الريتيرو',exact=True).first.click()
-            check('activity','حديقة الريتيرو','للعرض فقط','افتح في الخرائط')
-            page.get_by_role('button',name='رجوع إلى البرنامج').click()
-            check('return-day','حديقة الريتيرو')
-            page.get_by_text('اليوم 1',exact=False).first.click()
-            check('return-palace',PALACE,'14:30','انتقال غير متحقق')
+                visit_and_return()
             if not drop:
                 lodging_entry(page,token,width,hotel_inbox)
             assert posts.count('/itineraries/jobs')==1
