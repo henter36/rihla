@@ -104,9 +104,9 @@ export function dayEditFixture(db,{ownerId,clock,authorize,protectedContext,reso
  memory(db);
  requireEdit(typeof ownerId==='string'&&ownerId.trim()!==''&&typeof clock==='function'&&typeof authorize==='function'&&typeof protectedContext==='function');
  db.exec(`CREATE TABLE IF NOT EXISTS fixture_day_edits(
- owner TEXT NOT NULL, request TEXT NOT NULL, snapshot TEXT NOT NULL,decision_id TEXT,UNIQUE(owner,decision_id),
+ owner TEXT NOT NULL, request TEXT NOT NULL, snapshot TEXT NOT NULL,snapshot_fingerprint TEXT NOT NULL,decision_id TEXT,UNIQUE(owner,decision_id),
  PRIMARY KEY(owner,request))`);
- const get=db.prepare('SELECT snapshot FROM fixture_day_edits WHERE owner=? AND request=?');
+ const get=db.prepare('SELECT request,snapshot,snapshot_fingerprint,decision_id FROM fixture_day_edits WHERE owner=? AND request=?');
  const read=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?');
  const write=db.prepare('UPDATE owned_trips SET body=?,revision=? WHERE owner_id=? AND id=? AND revision=? AND body=?');
  function tx(run){
@@ -135,10 +135,19 @@ export function dayEditFixture(db,{ownerId,clock,authorize,protectedContext,reso
   const digest=createHash('sha256').update(JSON.stringify([facts,wish])).digest('hex');
   return {row,record,digest,wish};
  }
+ // Bind the exact stored preview/receipt bytes to their owner, request and decision.
+ // This detects snapshot drift or mismatched rows, not an attacker who can rewrite the ledger.
+ function snapshotFingerprint(request,decisionId,body){
+  return createHash('sha256').update(JSON.stringify(['day-edit-snapshot-v1',ownerId,request,decisionId,body])).digest('hex');
+ }
+ function checkedSnapshot(row){
+  requireEdit(typeof row?.snapshot==='string'&&row.snapshot_fingerprint===snapshotFingerprint(row.request,row.decision_id,row.snapshot),'DAY_EDIT_SNAPSHOT_INVALID');
+  try{return JSON.parse(row.snapshot)}catch{requireEdit(false,'DAY_EDIT_SNAPSHOT_INVALID')}
+ }
  function existing(input,context){
   const previous=get.get(ownerId,input.requestId);
   if(!previous)return null;
-  const saved=JSON.parse(previous.snapshot);
+  const saved=checkedSnapshot(previous);
   requireEdit(equal(saved.input,input)&&!saved.receipt&&saved.digest===context.digest&&
    saved.base===context.row.body,'DAY_EDIT_STALE');
   return saved;
@@ -166,8 +175,14 @@ export function dayEditFixture(db,{ownerId,clock,authorize,protectedContext,reso
    return {input,digest,base:row.body,preview:result,until};
  }
  function insert(input,snapshot){
-  db.prepare('INSERT INTO fixture_day_edits(owner,request,snapshot) VALUES(?,?,?)')
-   .run(ownerId,input.requestId,JSON.stringify(snapshot));
+  const body=JSON.stringify(snapshot);
+  db.prepare('INSERT INTO fixture_day_edits(owner,request,snapshot,snapshot_fingerprint) VALUES(?,?,?,?)')
+   .run(ownerId,input.requestId,body,snapshotFingerprint(input.requestId,null,body));
+ }
+ function updateSnapshot(input,snapshot,decisionId=null){
+  const body=JSON.stringify(snapshot);
+  requireEdit(db.prepare('UPDATE fixture_day_edits SET snapshot=?,snapshot_fingerprint=?,decision_id=? WHERE owner=? AND request=?')
+   .run(body,snapshotFingerprint(input.requestId,decisionId,body),decisionId,ownerId,input.requestId).changes===1,'DAY_EDIT_STALE');
  }
  function preview(request,modelDay){
   const input=structuredClone(request);
@@ -213,8 +228,7 @@ export function dayEditFixture(db,{ownerId,clock,authorize,protectedContext,reso
   const snapshot=modelDay===null?
    {...saved,until:now+60000,preview:stopped(input,'blocked','تعذّر اقتراح تعديل مناسب يحافظ على مواعيد اليوم.')}:
    ready(input,restoreProtectedRefs(context.record.trip,input,modelDay),now,context);
-  db.prepare('UPDATE fixture_day_edits SET snapshot=? WHERE owner=? AND request=?')
-   .run(JSON.stringify(snapshot),ownerId,input.requestId);
+  updateSnapshot(input,snapshot);
   return snapshot.preview;
  }
  async function propose(request){
@@ -235,7 +249,7 @@ export function dayEditFixture(db,{ownerId,clock,authorize,protectedContext,reso
   return tx(now=>{
    const found=get.get(ownerId,decision.requestId);
    requireEdit(found,'DAY_EDIT_DENIED');
-   const saved=JSON.parse(found.snapshot);
+   const saved=checkedSnapshot(found);
    const {input,preview:proposal}=saved;
    requireEdit(proposal?.status==='ready','DAY_EDIT_NOT_READY');
    const {requestId,tripId,dayId,baseRevision}=input;
@@ -258,18 +272,17 @@ export function dayEditFixture(db,{ownerId,clock,authorize,protectedContext,reso
    }
    saved.receipt={...ids,status:action==='approve'?'saved':'rejected',revision,bookingExecuted:false};
    delete saved.base;
-   requireEdit(db.prepare('UPDATE fixture_day_edits SET snapshot=?,decision_id=? WHERE owner=? AND request=?')
-    .run(JSON.stringify(saved),decisionId,ownerId,requestId).changes===1);
+   updateSnapshot(input,saved,decisionId);
    return saved.receipt;
   });
  }
  // Read only. Never synthesize an approval or rerun an interrupted task.
  function resume(){
   return tx(now=>{
-   const rows=db.prepare('SELECT request,snapshot FROM fixture_day_edits WHERE owner=? AND decision_id IS NULL').all(ownerId);
+   const rows=db.prepare('SELECT request,snapshot,snapshot_fingerprint,decision_id FROM fixture_day_edits WHERE owner=? AND decision_id IS NULL').all(ownerId);
    const pending=[];
    for(const row of rows){
-    const saved=JSON.parse(row.snapshot);
+    const saved=checkedSnapshot(row);
     const {input}=saved;
     validate(input);
     requireEdit(input.requestId===row.request,'DAY_EDIT_STALE');

@@ -706,3 +706,38 @@ test('resume during a lost response exposes only unknown status and cannot appro
  assert.equal(calls,1);
  assert.deepEqual(f.read(),f.before);
 });
+
+test('a valid-looking alternative substituted after preview cannot be approved or recovered',async t=>{
+ const {open,input,read,before,db}=setup(t,true);
+ const request=changeRequest(input);
+ const preview=await open('A',indoor).propose(request);
+ const row=db.prepare('SELECT snapshot FROM fixture_day_edits WHERE request=?').get(request.requestId);
+ const modified=JSON.parse(row.snapshot);
+ modified.preview.days[0].visits[0].title='مكان آخر لم تعرضه المعاينة';
+ modified.preview.days[0].visits[0].place.name=modified.preview.days[0].visits[0].title;
+ const set=db.prepare('UPDATE fixture_day_edits SET snapshot=? WHERE request=?');
+ set.run(JSON.stringify(modified),request.requestId);
+ const decision=acceptOf(preview);
+ for(const run of [()=>open().decide(decision),()=>open().preview(request),()=>open().resume()]){
+  assert.throws(run,{code:'DAY_EDIT_SNAPSHOT_INVALID'});
+ }
+ assert.deepEqual(read(),before);
+ set.run(row.snapshot,request.requestId);
+ const receipt=open().decide(decision);
+ assert.deepEqual(days(read())[1],preview.days[0]);
+ assert.deepEqual(open().decide(decision),receipt);
+});
+test('review receipt drift or a changed row decision ID is not a valid replay',t=>{
+ const {open,input,model,db,read}=setup(t);
+ const decision=acceptOf(open().preview(input,model));
+ const receipt=open().decide(decision),trip=read();
+ const row=db.prepare('SELECT snapshot,decision_id FROM fixture_day_edits WHERE request=?').get(input.requestId);
+ db.prepare('UPDATE fixture_day_edits SET snapshot=? WHERE request=?').run(row.snapshot+' ',input.requestId);
+ assert.throws(()=>open().decide(decision),{code:'DAY_EDIT_SNAPSHOT_INVALID'});
+ db.prepare('UPDATE fixture_day_edits SET snapshot=?,decision_id=? WHERE request=?')
+  .run(row.snapshot,randomUUID(),input.requestId);
+ assert.throws(()=>open().decide(decision),{code:'DAY_EDIT_SNAPSHOT_INVALID'});
+ assert.deepEqual(read(),trip);
+ db.prepare('UPDATE fixture_day_edits SET decision_id=? WHERE request=?').run(row.decision_id,input.requestId);
+ assert.deepEqual(open().decide(decision),receipt);
+});
