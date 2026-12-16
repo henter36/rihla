@@ -1,0 +1,78 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مدريد · تجربة حذف زيارة</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:880px;padding:clamp(14px,4vw,36px);background:#f5f4ef;color:#153d39;font:16px/1.65 Arial,sans-serif}
+header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+small,summary{color:#49645c}h1{font-size:clamp(25px,5vw,36px);margin:18px 0 0}p,h2{margin:6px 0 14px}h2{font-size:18px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:12px}
+article,aside{border:1px solid #d9e0da;border-radius:17px;background:white;padding:18px}
+aside{margin:14px 0}b{color:#007b67}time{font-weight:bold;display:inline-block;min-width:56px;direction:ltr}
+.row{padding:10px 0;border-top:1px solid #edf0eb}.warn{background:#fff2d4;color:#814807;padding:8px;border-radius:8px;font-size:14px}
+button,select{background:white;border:1px solid #9db5ac;color:#174840;border-radius:9px;min-height:44px;padding:9px 13px;font:inherit;max-width:100%;cursor:pointer}
+.primary{background:#006855;color:white;border-color:#006855}button:hover{box-shadow:0 0 0 2px #95b9ae}summary{cursor:pointer;padding:10px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#143a36;color:#e6f9e8;padding:16px;border-radius:12px;font:14px/1.6 monospace}
+</style>
+<header><b>رِحلة　 /　 مختبر مدريد</b><small>بيانات تجريبية • بلا حجوزات فعلية</small></header>
+<h1>ماذا يتغيّر إذا حذفت الزيارة؟</h1>
+<p>٢٢–٢٣ ديسمبر ٢٠٢٦　·　مسودة محفوظة　·　<span id="rev"></span></p>
+<section><label for="mode">اختر حالة الاختبار</label><select id="mode">
+<option value="ok">حذف الريتيرو</option><option value="fixed">محاولة حذف موعد القصر</option><option value="stale">تعديل من جهاز آخر</option><option value="lost">انقطاع الاتصال بعد الحفظ</option><option value="bad">تغيّر محتوى المعاينة</option></select></section>
+<aside aria-live="polite"><h2 id="title"></h2><p id="msg"></p><footer id="actions"></footer></aside>
+<main><article><h2>٢٢ ديسمبر　·　اليوم الأول</h2><div id="first"></div></article>
+<article><h2 id="second"></h2><div id="visits"></div></article></main>
+<details><summary>تفاصيل الطلب والنتيجة وسجل الكتابة</summary><pre dir="ltr" id="log"></pre></details>
+<small>محاكاة محلية لعقد مقترح. تغيير الحالة أو تحديث الصفحة يعيد التجربة. عدد الانتقالات غير المتحققة يخص اليومين معًا.</small>
+<script>
+const $=id=>document.getElementById(id),plans={"before":[[{"title":"متحف البرادو","time":"10:00","fixed":false,"gap":false},{"title":"غداء في حي لاس لتراس","time":"13:00","fixed":false,"gap":false},{"title":"جولة القصر الملكي","time":"14:30","fixed":true,"gap":true},{"title":"حدائق ساباتيني","time":"17:00","fixed":false,"gap":false}],[{"title":"حديقة الريتيرو","time":"10:00","fixed":false,"gap":false},{"title":"سوق سان ميغيل","time":"13:30","fixed":false,"gap":false}]],"after":[[{"title":"متحف البرادو","time":"10:00","fixed":false,"gap":false},{"title":"غداء في حي لاس لتراس","time":"13:00","fixed":false,"gap":false},{"title":"جولة القصر الملكي","time":"14:30","fixed":true,"gap":true},{"title":"حدائق ساباتيني","time":"17:00","fixed":false,"gap":false}],[{"title":"سوق سان ميغيل","time":"13:30","fixed":false,"gap":true}]]};
+let receipt,stored,signature,state,mode,revision,writes,events,base;
+function reset(){stored=plans.before;receipt=null;state='ready';mode=$('mode').value;revision=2;base=2;writes=0;events=[];render()}
+function act(label,fn,primary=false){
+ const b=document.createElement('button');b.textContent=label;b.className=primary?'primary':'';
+ b.onclick=()=>{fn();render()};$('actions').append(b)
+}
+function preview(){
+ base=revision;
+ events.push({tripId:'madrid',dayId:mode==='fixed'?'d1':'d2',remove:mode==='fixed'?'v3':'v5',baseRevision:base});
+ if(mode==='fixed'){state='blocked';events.push('PROTECTED_VISIT');return}
+ signature=JSON.stringify(plans.after);state='preview';events.push({previewId:'p'+base,unverifiedLegs:2,readiness:'draft'})
+}
+function decide(){
+ events.push({accept:'p'+base,baseRevision:base});
+ if(mode==='stale'&&base===2)revision++;
+ if(revision!==base){state='stale';events.push('REVISION_CONFLICT');return}
+ const candidate=structuredClone(plans.after);if(mode==='bad')candidate[1][0].time='14:00';
+ if(JSON.stringify(candidate)!==signature){state='bad';events.push('PREVIEW_INTEGRITY_FAILED');return}
+ stored=candidate;writes++;revision++;receipt={preview:'p'+base,receipt:'r'+revision,revision};events.push(receipt);
+ state=mode==='lost'?'lost':'saved'
+}
+function draw(id,days){
+ $(id).replaceChildren();
+ for(const v of days){
+ const row=document.createElement('div');row.className='row';
+ if(v.gap){const w=document.createElement('div');w.className='warn';w.textContent='الانتقال إلى '+v.title+' غير متحقق';row.append(w)}
+ const t=document.createElement('time');t.textContent=v.time;row.append(t,v.title+(v.fixed?' · ثابت':''));$(id).append(row)
+ }
+}
+function render(){
+ const p=state==='preview'?plans.after:state==='lost'?plans.before:stored;
+ $('rev').textContent=state==='lost'?'بانتظار التحقق':'النسخة '+revision;
+ $('second').textContent='٢٣ ديسمبر　·　'+(state==='preview'?'بعد الحذف المقترح':state==='lost'?'آخر عرض مؤكد':'اليوم الثاني');
+ draw('first',p[0]);draw('visits',p[1]);
+ const copy={
+ ready:['المحفوظ الآن',mode==='fixed'?'موعد القصر مرتبط بحجز محمي.':'الريتيرو الساعة 10:00، ثم السوق الساعة 13:30. المعاينة لا تغيّر المحفوظ.'],
+ preview:['معاينة فقط · انتقالان غير متحققين','ستُحذف زيارة الريتيرو ووصلتاها. يبقى السوق الساعة 13:30، ووقت الوصول إليه من بداية اليوم غير معلوم. تبقى العودة وموعد القصر كما هما.'],
+ blocked:['تعذّر حذف القصر','الموعد ثابت الساعة 14:30. لم يتغيّر البرنامج أو الحجز.'],
+ stale:['تغيّرت نسخة الرحلة','حُفظ تعديل آخر قبل موافقتك. راجع النسخة الأحدث ثم قرّر من جديد.'],
+ bad:['تعذّر التحقق من المعاينة','تغيّر محتوى المعاينة بعد عرضها. لم يُحفظ الحذف.'],
+ lost:['لم يصل رد الحفظ','تحقّق من نتيجة القرار نفسه قبل إجراء تعديل جديد.'],
+ opened:['فُتحت المسودة المحفوظة','بقي السوق في موعده ولم تُعد زيارة الريتيرو.'],
+ saved:['حُفظ الحذف في المحاكاة','بقيت الرحلة مسودة. تحقّق من الانتقال إلى القصر وإلى السوق قبل اعتماد التوقيت.'],
+ cancel:['أُلغيت المعاينة','بقيت زيارة الريتيرو في البرنامج.']
+ }[state];$('title').textContent=copy[0];$('msg').textContent=copy[1];$('actions').replaceChildren();
+ if(state==='preview'){act('حفظ الحذف كمسودة',decide,true);act('إلغاء',()=>{state='cancel';events.push('CANCELLED')})}
+ else if(state==='lost')act('تحقّق من الحفظ',()=>{if(receipt?.preview==='p'+base){events.push({replay:receipt.preview,receipt:receipt.receipt});state='saved'}},true);
+ else if(['ready','cancel','stale'].includes(state))act(state==='stale'?'معاينة النسخة الأحدث':'معاينة الحذف',preview,true);
+ else if(state==='saved')act('إعادة فتح الرحلة',()=>{events.push({readRevision:revision});state='opened'});
+ act('بدء من جديد',reset);
+ $('log').textContent=JSON.stringify({simulation:true,events,writes,generationJobs:0},null,2)
+}
+$('mode').onchange=reset;reset()
+</script></html>
