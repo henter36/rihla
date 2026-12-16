@@ -192,8 +192,8 @@ function planView(plan) {
   const issues = issueViews(plan.issues);
   // Saving is always offered; «conditional» only says that some facts still need checking.
   let summary = null;
-  if (quiet) summary = 'لم يُتحقق من تفاصيل هذا البرنامج بعد، كالمواقع والساعات. تبقى الرحلة قابلة للحفظ والتعديل.';
-  else if (plan.readiness === 'conditional') summary = 'بعض التفاصيل تحتاج تحققًا، وتبقى الرحلة قابلة للحفظ والتعديل.';
+  if (quiet) summary = 'لم يُتحقق من تفاصيل هذا البرنامج بعد، كالمواقع والساعات. تبقى الرحلة قابلة للحفظ.';
+  else if (plan.readiness === 'conditional') summary = 'بعض التفاصيل تحتاج تحققًا، وتبقى الرحلة قابلة للحفظ.';
   if (plan.readiness === 'draft') { summary = 'مسودة، غير جاهزة للتنفيذ'; }
   return {days, issues, summary};
 }
@@ -221,6 +221,7 @@ const saveBody = (revision, draftOnly = false) => ({saveMode: draftOnly ? 'draft
 const savedTripId = reply => reply?.trip?.id ?? reply?.tripId ?? null;
 
 const SAVE = {
+  access: 'بعد الحفظ يمكنك عرض البرنامج في «رحلاتي». تعديل الأنشطة غير متاح حاليًا.',
   consent: 'أفهم أن هذا برنامج تخطيط: لا حجز ولا تأكيد توفر، وما يحتاج تحققًا مذكور تحت كل زيارة.',
   cta: 'احفظ الرحلة',
   saving: 'جارٍ الحفظ…',

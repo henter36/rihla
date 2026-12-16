@@ -61,6 +61,7 @@ test('estimated legs say so; a price needs a supported read', () => {
 
 test('a conditional plan is still saveable; issues split by who acts', () => {
   const v = rv.planView(plan);
+  assert.doesNotMatch(v.summary, /التعديل/);
   assert.match(v.summary, /قابلة للحفظ/);
   assert.equal(v.issues.forTraveler.length, 0);
   assert.equal(v.issues.inline[0].code, 'LOCATION_NEEDS_CONFIRMATION');
@@ -74,10 +75,20 @@ test('nothing checked yet: one plan-level sentence, not the same line under ever
     visits: [v({id: 'a'}), v({id: 'b', kind: 'event'}), v({id: 'c', hours: fact('source_reported', 'conflicting', ['s1'])})]}]};
   const view = rv.planView(raw);
   const [a, b, c] = view.days[0].items.filter(i => i.type === 'visit');
+  assert.doesNotMatch(view.summary, /التعديل/);
   assert.match(view.summary, /لم يُتحقق من تفاصيل هذا البرنامج بعد/);
   assert.equal(a.status, null);
   assert.equal(b.status.text, 'يحتاج تأكيد موعد الفعالية');
   assert.deepEqual(c.status, {tone: 'warn', text: 'ساعات العمل غير مؤكدة، تحقّق قبل الذهاب'});
   raw.days[0].visits[0] = v({id: 'a', hours: ok});
   assert.equal(rv.planView(raw).days[0].items.find(i => i.id === 'a').status.text, 'الموقع يحتاج تأكيدًا');
+});
+
+test('reference plans disclose read-only access without promising an edit after save', () => {
+  assert.match(rv.SAVE.access, /تعديل الأنشطة غير متاح/);
+  const {referenceActivityView} = require('../mobile/ui/reference-day-view.cjs');
+  const day = plan.days[0];
+  const activity = referenceActivityView({plan, dayId:day.id, visitId:day.visits[0].id});
+  assert.ok(activity.flags.includes('للعرض فقط'));
+  assert.deepEqual(activity.actions, []);
 });
