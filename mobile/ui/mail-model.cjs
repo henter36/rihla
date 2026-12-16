@@ -35,8 +35,13 @@ function connectionsView(inbox, now = Date.now()) {
 }
 
 // «وصلنا حجزك»: bookings with a start suggestion that are not linked to a trip yet.
+function canStartFromBooking(item) {
+  return item.status === 'pending_link' && !item.duplicateOf && !!item.tripSuggestion &&
+    item.reportedState !== 'reported_cancelled' && ['flight','lodging'].includes(item.kind);
+}
+
 function arrivalsView(inbox) {
-  return (inbox?.items ?? []).filter(i => i.status === 'pending_link' && !i.duplicateOf && i.tripSuggestion).map(i => ({
+  return (inbox?.items ?? []).filter(canStartFromBooking).map(i => ({
     id: i.id,
     title: i.kind === 'flight' ? 'وصلنا حجز طيرانك' : 'وصلنا حجز إقامتك',
     text: i.summary,
@@ -224,4 +229,4 @@ function mailError(e) {
   return e?.message || 'تعذر إكمال العملية.';
 }
 
-module.exports = {associationView, unlinkBody, UNLINKED, connectionsView, arrivalsView, formFromSuggestion, gapsView, homeBaseView, receivedView, bookingReviewView, confirmBody, reviewable, mailError, PROVIDERS};
+module.exports = {canStartFromBooking, associationView, unlinkBody, UNLINKED, connectionsView, arrivalsView, formFromSuggestion, gapsView, homeBaseView, receivedView, bookingReviewView, confirmBody, reviewable, mailError, PROVIDERS};

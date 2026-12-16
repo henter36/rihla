@@ -184,3 +184,12 @@ test('#459 review: an appointment ending exactly at midnight is named, not short
     }
   }
 });
+
+test('an obsolete suggestion cannot start a trip after cancellation, linking or duplication', () => {
+  const flight = ex('booking-inbox').items[0];
+  for (const patch of [{reportedState:'reported_cancelled'}, {duplicateOf:'previous'}, {status:'linked'}, {kind:'unknown'}]) {
+    const item = {...flight,...patch};
+    assert.equal(mm.canStartFromBooking(item),false);
+    assert.deepEqual(mm.arrivalsView({items:[item,flight]}).map(a=>a.id),[flight.id]);
+  }
+});
