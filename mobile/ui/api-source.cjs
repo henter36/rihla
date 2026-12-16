@@ -65,7 +65,8 @@ function createApiSource({base, token, health, fetcher = globalThis.fetch, timeo
     if (!response.ok) throw httpError(response.status, data);
     return data;
   }
-  return {preview: false, get: path => call('GET', path), put: (path, body) => call('PUT', path, body), post: (path, body) => call('POST', path, body), delete: path => call('DELETE', path)};
+  const partialRemoval=health?.fixture===true&&health.generationStrategy==='reference_model'&&health.referencePlanVersion===3;
+  return {preview: false, partialRemoval, get: path => call('GET', path), put: (path, body) => call('PUT', path, body), post: (path, body) => call('POST', path, body), delete: path => call('DELETE', path)};
 }
 
 module.exports = {createApiSource, localToday, referenceHeaders};

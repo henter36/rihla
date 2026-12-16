@@ -21,6 +21,7 @@ import {useRouteCheck} from './use-route-check';
 import RunningLate from './screens/RunningLate';
 import DayScreen from './screens/DayScreen';
 import ScreenBoundary from './ScreenBoundary';
+import Removal from './screens/Removal';
 import ActivityScreen from './screens/ActivityScreen';
 import PreferenceEditor from './screens/PreferenceEditor';
 import AddActivitySheet from './screens/AddActivitySheet';
@@ -79,12 +80,22 @@ const enc=encodeURIComponent;
 // A trip the model planned (#485), opened from «رحلاتي» or the device copy: the app's own day
 // screen and activity page (owner, 11 Dec), built from the model's plan. Read-only for now:
 // edits, bookings and photos follow once the plan carries them (#551, #485).
-function ReferenceTrip({program,plan,onBack,onOpenUrl}){
+const removal=require('./removal.cjs');
+function ReferenceTrip({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin}){
+ const enabled=Platform.OS==='web'&&source?.partialRemoval&&plan.version===3;
+ const [editing,setEditing]=useState(()=>enabled&&Boolean(removal.pending(program.tripId)));
  const [dayId,setDayId]=useState(null),[visit,setVisit]=useState(null);
  const today=new Date().toISOString().slice(0,10);
  const view=rdv.referenceDayView({plan,dayId,today});
  const activity=visit&&rdv.referenceActivityView({plan,dayId:visit.dayId,visitId:visit.id});
- if(activity)return <ActivityScreen view={activity} album={null} request={null} onBack={()=>setVisit(null)} onError={onOpenUrl}/>;
+ const selected=visit&&plan.days.find(d=>d.id===visit.dayId)?.visits.find(v=>v.id===visit.id);
+ const editable=enabled&&removal.canEdit(program.model,selected);
+ const finish=(model,day,message)=>{
+  setVisit(null);setDayId(day);setEditing(false);onUpdated(model,message);
+ };
+ if(enabled&&editing)return <Removal model={program.model} source={source} visit={visit} onFinish={finish} onBack={onBack}/>;
+ const details=editable?{...activity,flags:activity.flags.filter(label=>label!=='للعرض فقط')}:activity;
+ if(activity)return <ActivityScreen view={details} onRemove={editable?()=>{onBegin();setEditing(true)}:undefined} album={null} request={null} onBack={()=>setVisit(null)} onError={onOpenUrl}/>;
  return <DayScreen view={view} tripTitle={program.title||'رحلتي'} onSelectDay={setDayId} onBack={onBack}
   onOpenVisit={item=>setVisit({dayId:view.dayId,id:item.activityId})}
   lodgingLine={view.empty?null:`من ${view.startPlace} إلى ${view.endPlace}`}/>;
@@ -133,6 +144,7 @@ function requestFor(program,source,onChanged){
 }
 function newTripApi(source){
  return {
+  partialRemoval:Platform.OS==='web'&&source.partialRemoval,
   requestId:()=>source.get('/itineraries/request-id'),
   generate:body=>source.post('/itineraries/generate',body),
   acceptJob:body=>source.post('/itineraries/jobs',body),
@@ -540,6 +552,12 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const phase=nav.phaseOf(data.focus);
  const flowOpen=!!(sheet||placing||editFlow);// one full-screen flow at a time over the program
  const refTrip=program&&rv.fromTripModel(program.model);
+ const updatedReference=(model,message)=>{
+  persist({models:{[model.id]:model}});
+  setProgram(p=>p&&p.tripId===model.id&&p.model.revision<=model.revision?{...p,model}:p);
+  setNote(message);
+  load();
+ };
  return <ResultSourceContext.Provider value={data.resultSource??null}><SafeAreaView style={s.safe}>
   {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{previewLabel(source.preview)}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
   <ShellHeader active={dest==='more'||dest==='account'} onMore={()=>{setNote('');setDest('more')}}/>
@@ -555,7 +573,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {dest==='trips'&&program&&sheet&&<ProgramSheet sheet={sheet} program={program} source={source} inbox={data.inbox} onDone={finishSheet} onCancel={()=>setSheet(null)}/>}
    {dest==='trips'&&program?.visit&&!flowOpen&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)} request={offline?null:requestFor(program,source,reloadRequests)}
      onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={onActivityAction} onError={setNote}/>}
-   {dest==='trips'&&program&&refTrip&&<ScreenBoundary key={program.tripId} onBack={()=>setProgram(null)}><ReferenceTrip program={program} plan={refTrip.plan} onBack={()=>setProgram(null)} onOpenUrl={setNote}/></ScreenBoundary>}
+   {dest==='trips'&&program&&refTrip&&<ScreenBoundary key={program.tripId} onBack={()=>setProgram(null)}><ReferenceTrip onBegin={()=>setNote('')} source={offline?null:source} onUpdated={updatedReference} program={program} plan={refTrip.plan} onBack={()=>setProgram(null)} onOpenUrl={setNote}/></ScreenBoundary>}
    {dest==='trips'&&program&&!refTrip&&!program.visit&&!flowOpen&&<DayScreen view={rck.withCheck(dm.dayProgramView({model:program.model,dayId:program.dayId,today}),routeCheck)} tripTitle={program.title}
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={addOwn}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}

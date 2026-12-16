@@ -54,7 +54,7 @@ function Album({album,onOpen}){
 }
 
 // request: «اطلب الحجز عنّي» block (#196); replaces the «لا خيارات حجز» card when present.
-export default function ActivityScreen({view,album,request,onBack,onAction,onError}){
+export default function ActivityScreen({view,album,request,onBack,onAction,onError,onRemove}){
  const [viewing,setViewing]=useState(null);
  if(viewing)return <Viewer img={viewing} onClose={()=>setViewing(null)}/>;
  const cover=album?.cover;
@@ -80,6 +80,7 @@ export default function ActivityScreen({view,album,request,onBack,onAction,onErr
     <Txt style={view.summary?null:s.muted}>{view.summary??view.summaryNote}</Txt>
     {view.summarySource&&<Txt style={s.caption}>{view.summarySource}</Txt>}
    </Card>
+   {onRemove&&<Button title="معاينة حذف الزيارة" variant="outline" onPress={onRemove}/>}
    <View style={s.grid}>{view.facts.map(fct=><View key={fct.label} style={s.fact}><Txt style={s.factLabel}>{fct.label}</Txt><Txt weight="semibold" style={{fontSize:size.sm+1}}>{fct.value}</Txt></View>)}</View>
 
    {album&&<Album album={album} onOpen={setViewing}/>}

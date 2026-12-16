@@ -152,6 +152,79 @@ def lodging_entry(page,token,width,snapshot):
     print(width,'hotel dates, base, consent and cancellation OK')
 
 
+def removal_checks(page,token,check,drop,posts,saved_id):
+    garden='حديقة الريتيرو'
+    market='سوق سان ميغيل'
+    base='/reference-partial-fixture/removals/'
+    def click(name):
+        page.get_by_role('button',name=name,exact=True).click()
+    def reopen():
+        page.reload()
+        connect(page,token)
+        page.get_by_role('tab',name='رحلاتي').click()
+        page.get_by_text('افتح البرنامج',exact=True).first.click()
+    def start():
+        page.get_by_text('اليوم 2',exact=False).first.click()
+        page.get_by_text(garden,exact=True).first.click()
+        click('معاينة حذف الزيارة')
+        check('remove-preview','مراجعة الحذف','ستُحذف هذه الزيارة',market,'13:30','من 1 إلى 2')
+        assert 'لم يُحذف النشاط' not in page.locator('body').inner_text()
+        for label in ('اعتمد حذف الزيارة','احتفظ بالبرنامج الحالي'):
+            button=page.get_by_role('button',name=label,exact=True)
+            assert button.evaluate('''el=>{
+                const b=el.getBoundingClientRect();
+                return b.top>=0 && b.bottom<=innerHeight && el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+            }''')
+    reopen()
+    page.get_by_text(PALACE,exact=True).first.click()
+    page.get_by_text('موعدك الثابت',exact=True).wait_for()
+    assert page.get_by_role('button',name='معاينة حذف الزيارة').count()==0
+    click('رجوع إلى البرنامج')
+    start()
+    click('احتفظ بالبرنامج الحالي')
+    check('remove-declined',garden,market,'لم يُحذف النشاط')
+    start()
+    lost=[]
+    def interrupt(route):
+        response=route.fetch(max_redirects=0)
+        assert response.status==200
+        lost.append(response.json())
+        route.abort('connectionreset')
+    if drop:
+        page.route(BASE+base+'decide',interrupt)
+    click('اعتمد حذف الزيارة')
+    if drop:
+        check('remove-lost','تعذّر تأكيد النتيجة')
+        assert len(lost)==1 and lost[0]['revision']==3
+        reopen()
+        check('remove-pending','نتيجة طلب التعديل')
+        def wrong_receipt(route):
+            route.fulfill(json={**lost[0],'tripId':'11111111-1111-4111-8111-111111111111'})
+        page.route(BASE+base+'recover',wrong_receipt,times=1)
+        click('تحقّق من نتيجة الحفظ')
+        check('remove-mismatch','تعذّر تأكيد النتيجة')
+        assert 'حُذفت الزيارة' not in page.locator('body').inner_text()
+        with page.expect_response(lambda r:r.url==BASE+base+'recover') as receipt:
+            click('تحقّق من نتيجة الحفظ')
+        assert receipt.value.json()==lost[0]
+    check('remove-saved','حُذفت الزيارة',market,'13:30')
+    assert garden not in page.locator('body').inner_text()
+    with page.expect_response(lambda r:r.url==BASE+'/trips/'+saved_id+'/model') as model:
+        reopen()
+    trip=model.value.json()
+    assert trip['id']==saved_id and trip['revision']==3
+    assert trip['referencePlan']['days'][0]['visits'][2]['start']==870
+    assert trip['referencePlan']['days'][1]['legs'][0]['durationMinutes'] is None
+    check('remove-palace',PALACE,'14:30')
+    page.get_by_text('اليوم 2',exact=False).first.click()
+    check('remove-reopened',market,'13:30','انتقال غير متحقق')
+    assert garden not in page.locator('body').inner_text()
+    assert posts.count('/itineraries/jobs')==1
+    assert posts.count(base+'preview')==2 and posts.count(base+'decide')==2
+    assert posts.count(base+'recover')==2*int(drop)
+    print('removal OK, retry:',drop)
+
+
 def exercise(browser,width,drop=False):
     prefix=f"{width}-{'retry' if drop else 'normal'}"
     with subprocess.Popen(['node','scripts/device-fixture.mjs','--reference-partial'],stdout=subprocess.PIPE,text=True) as proc:
@@ -220,7 +293,7 @@ def exercise(browser,width,drop=False):
             }"""), 'reversed day hours'
             page.get_by_text('انتقال غير متحقق',exact=True).first.evaluate("el=>el.scrollIntoView({block:'center'})")
             page.screenshot(path=OUT/f'{prefix}-gap.png')
-            page.get_by_text('تعديل الأنشطة غير متاح',exact=False).wait_for()
+            page.get_by_text('معاينة حذف زيارة مرنة',exact=False).wait_for()
             page.get_by_role('checkbox',name='أفهم').click()
             if drop:
                 page.get_by_role('button',name='احفظ كمسودة').click()
@@ -250,7 +323,7 @@ def exercise(browser,width,drop=False):
             page.get_by_text('اليوم 2',exact=False).first.click()
             def visit_and_return():
                 page.get_by_text('حديقة الريتيرو',exact=True).first.click()
-                check('activity','حديقة الريتيرو','للعرض فقط','افتح في الخرائط','مسودة، غير جاهزة للتنفيذ')
+                check('activity','حديقة الريتيرو','معاينة حذف الزيارة','افتح في الخرائط','مسودة، غير جاهزة للتنفيذ')
                 assert 'هذا النشاط غير متحقق' not in page.locator('body').inner_text()
                 back=page.get_by_role('button',name='رجوع إلى البرنامج')
                 title=page.get_by_text('حديقة الريتيرو',exact=True).first
@@ -298,6 +371,7 @@ def exercise(browser,width,drop=False):
             assert posts.count('/itineraries/jobs')==1
             assert sum(path.endswith('/approve') for path in posts)==1+int(drop)
             assert len(posts)==2+int(drop)
+            removal_checks(page,token,check,drop,posts,saved_id)
             assert not errors, errors
         except Exception:
             if 'page' in locals():
