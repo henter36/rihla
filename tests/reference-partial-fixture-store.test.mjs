@@ -414,3 +414,52 @@ test('lost approval response can be looked up after a later change without rolli
  assert.deepEqual(model.referencePlan.days[0],preview.after);
  assert.equal(session.generationCalls(),1);
 });
+
+import {withoutPartialVisit} from '../server/reference-partial-draft.mjs';
+test('removing lunch replaces only obsolete warnings and keeps the protected palace at 14:30',t=>{
+ const {store}=savedForRemoval(t);
+ const input={...removal,dayId:'d1',visitId:'v2'};
+ const original=store.readModel(tripId).referencePlan;
+ const {before,after,previewId}=store.removals.preview(input);
+ assert.deepEqual(after.visits[1],before.visits[2]);
+ assert.equal(after.visits[1].start,870);
+ const gap=after.legs[1];
+ assert.equal(gap.fromId,'v1');
+ assert.equal(gap.toId,'v3');
+ assert.equal(gap.status,'unverified');
+ store.removals.decide({...input,previewId,decisionId:randomUUID(),decision:'approve'});
+ const saved=store.readModel(tripId).referencePlan;
+ assert.deepEqual(saved.days,[after,original.days[1]]);
+ assert.deepEqual(saved.issues.filter(i=>i.code==='LEG_MISSING').map(i=>i.activityId),[gap.id]);
+ const warning=activityId=>({dayId:'d1',activityId,code:'LEG_REVIEW_REQUIRED',note:'synthetic warning',requiresTravelerInput:false});
+ const retained=[warning('v3'),warning(null)];
+ original.issues.push(warning('v2'),warning(before.legs[1].id),warning(before.legs[2].id),...retained);
+ const context={ownedAppointments:sample.ownedAppointments,expectedDates:{startDate:'2026-12-22',endDate:'2026-12-23'}};
+ const changed=withoutPartialVisit(original,'d1','v2',context);
+ assert.deepEqual(changed.issues,[...saved.issues.filter(i=>i.code!=='LEG_MISSING'),...retained,
+  ...saved.issues.filter(i=>i.code==='LEG_MISSING')]);
+});
+
+test('HTTP distinguishes changed appointment from corrupt storage without consuming the preview',async t=>{
+ const {f,store,input}=savedForRemoval(t);
+ const scope={authorized:()=>true,assertLive(){}};
+ const server=createServer(createReferenceFixtureHttp({scope,journey:{saveDraft:store.saveDraft},clock:f.clock,
+  readOwnedAppointments:()=>sample.ownedAppointments,summaries:store.list,removals:store.removals,referenceFixtures:true,partialDrafts:true}));
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const decide=async()=>{
+  const res=await fetch('http://127.0.0.1:'+server.address().port+'/reference-partial-fixture/removals/decide',{
+   method:'POST',headers:{'X-Rihla-Reference-Plan-Version':'3','Content-Type':'application/json'},body:JSON.stringify(input)});
+  return [res.status,await res.json()];
+ };
+ f.change(c=>({...c,ownedAppointments:c.ownedAppointments.map(a=>({...a,start:a.start+15}))}));
+ assert.deepEqual(await decide(),[409,{error:'CONTEXT_CHANGED'}]);
+ f.change(c=>({...c,ownedAppointments:structuredClone(sample.ownedAppointments)}));
+ const original=f.db.prepare('SELECT body FROM owned_trips WHERE id=?').get(tripId).body;
+ const update=f.db.prepare('UPDATE owned_trips SET body=? WHERE id=?');
+ update.run(original+' ',tripId);
+ assert.deepEqual(await decide(),[503,{error:'FIXTURE_UNAVAILABLE'}]);
+ update.run(original,tripId);
+ assert.equal(store.readModel(tripId).revision,2);
+ assert.equal((await decide())[0],200);
+});

@@ -193,7 +193,7 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
  }
  // Only the dedicated partial fixture calls these readers. A legacy or
  // inconsistent row fails closed rather than being dropped from the list.
- function snapshot(tripId){
+ function snapshot(tripId,editing=false){
   const stored=saved.get(ownerId,tripId);
   if(!stored){return null}
   let raw;
@@ -202,8 +202,11 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
   if(!uuid(id)){throw invalid()}
   const row=attempt.get(ownerId,id);
   if(row?.status!=='saved'||row.result_trip_id!==tripId){throw invalid()}
-  const current=context(id);
   const parsed=parseResult(stored.body,row);
+  const current=context(id);
+  if(editing&&parsed.contextFingerprint!==boundContextDigest(current,taskFingerprint)){
+   throw fail('CONTEXT_CHANGED');
+  }
   const record=checkedRecord(parsed,current,id,'private_reference_trip',taskFingerprint);
   if(record.trip.id!==stored.id||record.trip.revision!==stored.revision){throw invalid()}
   return {record,trip:record.trip,context:current,hash:row.partial_result_fingerprint};
@@ -246,7 +249,7 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
    return {trips,generationDrafts};
   });
  }
- const removals=removalFixture({db,owner:ownerId,uuid,now,snapshot,commit:commitRemoval,
+ const removals=removalFixture({db,owner:ownerId,uuid,now,snapshot:id=>snapshot(id,true),commit:commitRemoval,
   owns:id=>Boolean(saved.get(ownerId,id)),transaction:fn=>{assertMemory(db);return transaction(db,fn)}});
  return Object.freeze({claim,complete,recover,saveDraft,readModel,list,exportSnapshot,removals});
 }

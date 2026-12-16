@@ -149,9 +149,10 @@ export function withoutPartialVisit(plan,dayId,visitId,context){
   throw Object.assign(new Error('PROTECTED_VISIT'),{code:'PROTECTED_VISIT'});
  }
  const gap=gapFor(day,day.legs[index].fromId,day.legs[index+1].toId);
- day.legs.splice(index,2,gap);
+ const removed=day.legs.splice(index,2,gap);
  day.transitionStatus='unverified';
- const other=candidate.issues.filter(i=>i.code!=='LEG_MISSING');
+ const obsolete=new Set([visit.id,...removed.map(leg=>leg.id)]);
+ const other=candidate.issues.filter(i=>i.code!=='LEG_MISSING'&&!obsolete.has(i.activityId));
  candidate.issues=other.concat(candidate.days.flatMap(d=>d.legs.filter(leg=>isGap(leg)).map(l=>gapIssue(d,l))));
  return validatePartialReferenceDraft(candidate,context);
 }
