@@ -56,6 +56,27 @@ export function flexiblePilotProviderAttemptAccess(db,{ownerId,clock=Date.now,re
   attemptBinding:{requestId:snapshot.requestId,draftId}});
  return attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion:2,resolve,lookup});
 }
+// Offline #598 integration proof: the background journal owns only the
+// synthetic provider receipt; the existing attempt/store publishes and saves.
+// No HTTP status or current/proposed contract is changed in this slice.
+export function flexibleBackgroundProofAttemptAccess(db,{ownerId,clock=Date.now,readAuthorizedContext,background,testOnly=false}={}){
+ if(testOnly!==true||typeof background?.start!=='function'||typeof background.recoverExisting!=='function'){
+  throw fail('FLEXIBLE_FIXTURE_ACCESS_REQUIRED');
+ }
+ const lookup=request=>{
+  const result=background.recoverExisting(request);
+  if(!result){return null}
+  if(result.status==='completed'){
+   return {status:result.outcome.kind==='clarification'?'clarification':'draft_ready',requestId:request.requestId,outcome:result.outcome};
+  }
+  // Preserve the current fixture envelope. A future approved progress
+  // contract will distinguish known pending from a genuinely unknown outcome.
+  const unavailable=['unavailable','failed','cancelled','incomplete'].includes(result.status);
+  return {status:unavailable?'unavailable':'unknown_outcome',requestId:request.requestId,outcome:null};
+ };
+ return attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion:2,lookup,
+  resolve:({snapshot,draftId})=>background.start(snapshot,draftId)});
+}
 function attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion,resolve,lookup}){
  assertMemory(db);
  if(typeof ownerId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(ownerId)||
