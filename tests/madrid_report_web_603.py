@@ -1,18 +1,49 @@
-"""From the repo root: python tests/madrid_report_web_603.py WEB_EXPORT REPORT.json EVIDENCE.json. Local replay only."""
+"""From the repo root: python tests/madrid_report_web_603.py WEB_EXPORT REPORT.json EVIDENCE.json [--expect-run RUN_ID]. Local replay only."""
+import argparse
+import hashlib
 import json
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from playwright.sync_api import sync_playwright
 
-ROOT = Path(sys.argv[1]).resolve()
+parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+parser.add_argument('export', type=Path)
+parser.add_argument('report', type=Path)
+parser.add_argument('evidence', type=Path)
+parser.add_argument('--expect-run', help='Operator-selected report ID, requires host support from #670')
+args = parser.parse_args()
+ROOT = args.export.resolve()
 OUT = Path('evidence')
 OUT.mkdir(exist_ok=True)
 BASE = 'http://127.0.0.1:8788'
-REPORT, EVIDENCE = sys.argv[2:4]
-PLACE = json.loads(Path(REPORT).read_text())['plan']['days'][0]['startPlace']['name']
+command = ['node', 'scripts/device-fixture.mjs', '--reference-report', args.report, args.evidence]
+if args.expect_run is not None:
+    command.extend(['--expect-run', args.expect_run])
+
+# Pin the run independently of the supplied files. Reject a wrong pair before launching Chrome.
+expected_run = args.expect_run if args.expect_run is not None else 'MAD22-REFERENCE-01-SOL'
+raw = args.report.read_bytes()
+report = json.loads(raw)
+facts = json.loads(args.evidence.read_bytes())
+if not expected_run or report.get('runId') != expected_run or facts.get('runId') != expected_run:
+    parser.error('unexpected report or evidence run')
+if hashlib.sha256(raw).hexdigest() != facts.get('reportSha256'):
+    parser.error('evidence does not match report bytes')
+source_day, = report['plan']['days']
+PLACE = source_day['startPlace']['name']
+
+
+def check_schedule(day):
+    # The server may normalize endpoints and project facts, but must not swap, drop or retime visits.
+    for key in ('date', 'zone', 'city', 'start', 'end'):
+        assert day[key] == source_day[key], key
+    for group, fields in [('visits', ('id', 'title', 'start', 'durationMinutes')),
+                          ('legs', ('id', 'mode', 'departAt', 'arriveAt', 'durationMinutes'))]:
+        actual = [tuple(item[k] for k in fields) for item in day[group]]
+        expected = [tuple(item[k] for k in fields) for item in source_day[group]]
+        assert actual == expected, group
 
 
 def connect(page, token):
@@ -24,93 +55,94 @@ def connect(page, token):
 
 
 def exercise(pw,width):
- with subprocess.Popen(['node','scripts/device-fixture.mjs','--reference-report',REPORT,EVIDENCE],stdout=subprocess.PIPE,text=True) as proc:
-  try:
-    token=next(line.split(': ',1)[1].strip() for line in proc.stdout if line.startswith('Temporary fixture token'))
-    b=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
-    page=b.new_page(viewport={'width':width,'height':844},locale='ar-SA')
-    page.set_default_timeout(10000)
-    posts=[]
-    responses=[]
-    errors=[]
-    def route(r):
-        if not r.request.url.startswith(BASE+'/'):return r.abort()
-        path=unquote(urlsplit(r.request.url).path)
-        if r.request.method=='POST':
-            posts.append(path)
+    with subprocess.Popen(command,stdout=subprocess.PIPE,text=True) as proc:
+        try:
+            token=next(line.split(': ',1)[1].strip() for line in proc.stdout if line.startswith('Temporary fixture token'))
+            b=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
+            page=b.new_page(viewport={'width':width,'height':844},locale='ar-SA')
+            page.set_default_timeout(10000)
+            posts=[]
+            responses=[]
+            errors=[]
+            def route(r):
+                if not r.request.url.startswith(BASE+'/'):return r.abort()
+                path=unquote(urlsplit(r.request.url).path)
+                if r.request.method=='POST':
+                    posts.append(path)
 
-        f=(ROOT/('index.html' if path=='/' else path[1:])).resolve()
-        if f.is_relative_to(ROOT) and f.is_file():return r.fulfill(path=f)
-        return r.continue_()
-    page.route('**/*',route)
-    page.on('pageerror',lambda e:errors.append(e))
-    page.on('response',lambda r:responses.append(r) if '/itineraries/' in r.url else None)
-    page.clock.set_fixed_time('2026-12-17T10:00:00Z')
-    page.goto(BASE)
-    connect(page,token)
-    def snap(name):
-        page.wait_for_timeout(400)
-        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-        page.screenshot(path=OUT/f'{width}-{name}.png')
-    def click(name,role='button',exact=True):
-        page.get_by_role(role,name=name,exact=exact).click()
-    page.get_by_label('إلى أين؟',exact=True).fill('مدريد')
-    click('ابدأ')
-    click('تاريخ أو تاريخان','radio')
-    page.get_by_role('button',name='2026-12-22').first.click()
-    page.get_by_role('button',name='2026-12-22').last.click()
-    click('زيادة البالغون')
-    click('أوافق على إرسال','checkbox',False)
-    click('أعدّ رحلتي')
-    page.get_by_label('أين ستقيم؟',exact=True).fill(PLACE)
-    click('تفاصيل إضافية','button',False)
-    click('ثقافة','checkbox')
-    click('مكثف','radio')
-    for _ in range(2):click('إنقاص ينتهي')
-    snap('request')
-    click('أوافق','checkbox',False)
-    click('اقترح البرنامج')
-    consent=page.get_by_role('checkbox',name='أفهم')
-    consent.wait_for()
-    snap('plan')
-    job=next(r for r in responses if r.url==BASE+'/itineraries/jobs')
-    data=job.request.post_data_json
-    assert data['travelers']['adults']==2 and data['travelers']['children']==0
-    assert data['startDate']==data['endDate']=='2026-12-22'
-    url=BASE+'/itineraries/'+data['requestId']
-    plan=next(r.json()['referencePlan'] for r in responses if r.url==url)
-    day,=plan['days']
-    assert len(day['visits'])==3 and len(day['legs'])==4
-    consent.click()
-    with page.expect_response(url+'/approve') as save:
-        click('احفظ الرحلة')
-    result=save.value.json()
-    assert save.value.status==201 and result['bookingExecuted'] is False
-    trip=result['trip']['id']
-    click('رجوع إلى رحلاتي')
-    page.get_by_text('افتح البرنامج',exact=True).first.wait_for()
-    snap('list')
-    page.reload()
-    connect(page,token)
-    page.get_by_role('tab',name='رحلاتي').click()
-    with page.expect_response(BASE+'/trips/'+trip+'/model') as model:
-        page.get_by_text('افتح البرنامج',exact=True).first.click()
-    assert model.value.json()['referencePlan']==plan
-    page.get_by_text('3 أنشطة',exact=False).first.wait_for()
-    snap('reopened')
-    body=page.locator('body').inner_text()
-    for visit in day['visits']:
-        minutes=visit['start']
-        assert f'{minutes//60:02d}:{minutes%60:02d}' in body
-    assert posts==['/itineraries/jobs','/itineraries/'+data['requestId']+'/approve']
-    assert not errors
-    print(width,'OK: identical saved plan after reload, 3 visits, 4 legs, one job, one save, no booking')
-  finally:
-    proc.terminate()
-    if 'page' in locals() and sys.exc_info()[0]:
-        print(page.locator('body').inner_text()[-750:].replace(token,'[redacted]'))
-    if 'b' in locals():
-        b.close()
+                f=(ROOT/('index.html' if path=='/' else path[1:])).resolve()
+                if f.is_relative_to(ROOT) and f.is_file():return r.fulfill(path=f)
+                return r.continue_()
+            page.route('**/*',route)
+            page.on('pageerror',lambda e:errors.append(e))
+            page.on('response',lambda r:responses.append(r) if '/itineraries/' in r.url else None)
+            page.clock.set_fixed_time('2026-12-17T10:00:00Z')
+            page.goto(BASE)
+            connect(page,token)
+            def snap(name):
+                page.wait_for_timeout(400)
+                assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+                page.screenshot(path=OUT/f'{width}-{name}.png')
+            def click(name,role='button',exact=True):
+                page.get_by_role(role,name=name,exact=exact).click()
+            page.get_by_label('إلى أين؟',exact=True).fill('مدريد')
+            click('ابدأ')
+            click('تاريخ أو تاريخان','radio')
+            page.get_by_role('button',name='2026-12-22').first.click()
+            page.get_by_role('button',name='2026-12-22').last.click()
+            click('زيادة البالغون')
+            click('أوافق على إرسال','checkbox',False)
+            click('أعدّ رحلتي')
+            page.get_by_label('أين ستقيم؟',exact=True).fill(PLACE)
+            click('تفاصيل إضافية','button',False)
+            click('ثقافة','checkbox')
+            click('مكثف','radio')
+            for _ in range(2):click('إنقاص ينتهي')
+            snap('request')
+            click('أوافق','checkbox',False)
+            click('اقترح البرنامج')
+            consent=page.get_by_role('checkbox',name='أفهم')
+            consent.wait_for()
+            snap('plan')
+            job=next(r for r in responses if r.url==BASE+'/itineraries/jobs')
+            data=job.request.post_data_json
+            assert data['travelers']['adults']==2 and data['travelers']['children']==0
+            assert data['startDate']==data['endDate']=='2026-12-22'
+            url=BASE+'/itineraries/'+data['requestId']
+            plan=next(r.json()['referencePlan'] for r in responses if r.url==url)
+            day,=plan['days']
+            assert len(day['visits'])==3 and len(day['legs'])==4
+            check_schedule(day)
+            consent.click()
+            with page.expect_response(url+'/approve') as save:
+                click('احفظ الرحلة')
+            result=save.value.json()
+            assert save.value.status==201 and result['bookingExecuted'] is False
+            trip=result['trip']['id']
+            click('رجوع إلى رحلاتي')
+            page.get_by_text('افتح البرنامج',exact=True).first.wait_for()
+            snap('list')
+            page.reload()
+            connect(page,token)
+            page.get_by_role('tab',name='رحلاتي').click()
+            with page.expect_response(BASE+'/trips/'+trip+'/model') as model:
+                page.get_by_text('افتح البرنامج',exact=True).first.click()
+            assert model.value.json()['referencePlan']==plan
+            page.get_by_text('3 أنشطة',exact=False).first.wait_for()
+            snap('reopened')
+            body=page.locator('body').inner_text()
+            cursor=0
+            for visit in day['visits']:
+                minutes=visit['start']
+                start=f'{minutes//60:02d}:{minutes%60:02d}'
+                cursor=body.index(start,cursor)+len(start)
+            assert posts==['/itineraries/jobs','/itineraries/'+data['requestId']+'/approve']
+            assert not errors
+            print(width,'OK: identical saved plan after reload, 3 visits, 4 legs, one job, one save, no booking')
+        finally:
+            proc.terminate()
+            if 'b' in locals():
+                b.close()
 
 
 with sync_playwright() as pw:
