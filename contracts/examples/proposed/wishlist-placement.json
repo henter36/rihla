@@ -1,0 +1,95 @@
+{
+  "status": "proposed",
+  "issue": 605,
+  "note": "بيانات اصطناعية. رحلة أربعة أيام، متحف 45 دقيقة بين 10:00 و11:40 يوم 2 يناير 2027، وموعد محمي 14:30.",
+  "wishlistReadWithEvidence": {
+    "request": "GET /trips/trip-1/wishlist?evidence=1",
+    "response": {
+      "tripId": "trip-1",
+      "revision": 2,
+      "items": [
+        {
+          "id": "w1",
+          "title": "متحف الاختبار",
+          "place": "متحف الاختبار، مدريد",
+          "duration": 45,
+          "candidateId": null,
+          "note": null,
+          "addedAt": "2026-12-18T08:00:00.000Z",
+          "source": "discovery",
+          "visitWindowEvidence": {
+            "sourceKind": "model_research",
+            "checkedAt": "2026-12-18T07:55:00.000Z",
+            "timeZone": "Europe/Madrid",
+            "windows": [{"date": "2027-01-02", "start": 600, "end": 700}]
+          }
+        },
+        {
+          "id": "w2",
+          "title": "مقهى أضافه المسافر",
+          "place": "شارع الاختبار 1",
+          "duration": 30,
+          "candidateId": null,
+          "note": null,
+          "addedAt": "2026-12-18T08:05:00.000Z",
+          "source": "manual",
+          "visitWindowEvidence": null
+        }
+      ]
+    }
+  },
+  "placementFromWishlist": {
+    "request": {"baseRevision": 7, "wishlistRevision": 2, "wishlistItemId": "w1"},
+    "response": {
+      "tripId": "trip-1",
+      "baseRevision": 7,
+      "options": [
+        {
+          "optionId": "opt-1",
+          "rank": 1,
+          "dayId": "d2",
+          "start": 615,
+          "end": 660,
+          "impact": {"moved": [], "removed": [], "walkDeltaKm": 0.8, "feasibilityDelta": 0},
+          "reasons": [{"code": "WITHIN_VISIT_WINDOW", "text": "ضمن ساعات الزيارة 10:00–11:40"}]
+        }
+      ],
+      "infeasible": null,
+      "wishlistRevision": 2,
+      "wishlistItemId": "w1",
+      "evidenceStatus": "refreshed",
+      "legImpact": {
+        "opt-1": {"travelBeforeMinutes": 12, "travelAfterMinutes": 18, "restBeforeMinutes": 15, "restAfterMinutes": null}
+      }
+    }
+  },
+  "manualPlaceNeedsConsent": {
+    "request": {"baseRevision": 7, "wishlistRevision": 2, "wishlistItemId": "w2"},
+    "response": {
+      "tripId": "trip-1",
+      "baseRevision": 7,
+      "options": [],
+      "infeasible": {"code": "OPENING_WINDOWS_UNKNOWN", "text": "لم نتحقق من ساعات هذا المكان بعد."},
+      "wishlistRevision": 2,
+      "wishlistItemId": "w2",
+      "evidenceStatus": "consent_required",
+      "legImpact": {}
+    },
+    "retryAfterTravelerChoice": {"baseRevision": 7, "wishlistRevision": 2, "wishlistItemId": "w2", "locationConsent": true}
+  },
+  "routeApproveFromWishlist": {
+    "request": {"reviewId": "review-1", "requestId": "c260edef-c136-44fd-83ae-24e6f2ae2161", "baseRevision": 7, "wishlistRevision": 2},
+    "response": {
+      "status": "schedule_saved_after_route_review",
+      "trip": {"id": "trip-1", "revision": 8},
+      "routeEvidencePersisted": false,
+      "routeRecheckRequired": true,
+      "note": "حُفظ الموعد وأزيلت الرغبة في عملية واحدة.",
+      "requestId": "c260edef-c136-44fd-83ae-24e6f2ae2161",
+      "wishlistRevision": 3,
+      "removedWishlistItemId": "w1"
+    },
+    "replaySameBody": "يعيد الرد نفسه دون تنفيذ، ولو أصبح baseRevision قديمًا بعد الحفظ.",
+    "sameIdOtherProposal": {"status": 409, "code": "REQUEST_MISMATCH"}
+  }
+}
