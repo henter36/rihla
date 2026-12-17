@@ -1,0 +1,33 @@
+name: Check normalized recovery 607
+on:
+  push:
+    branches: [ui/check-normalized-607-f856c8e]
+    paths: ['.github/workflows/check-normalized-607.yml']
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.event.deleted == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: f856c8e14258735f7a399d5cb1fa60372d2f8be4
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Prepare isolated fixture
+        run: |
+          test "$(git rev-parse HEAD)" = "f856c8e14258735f7a399d5cb1fa60372d2f8be4"
+          npm --prefix core ci --no-audit --no-fund
+          npm --prefix mobile ci --no-audit --no-fund
+          (cd mobile && npm install --no-save --package-lock=false --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4)
+          npm --prefix core run build
+          python -m pip install --quiet playwright
+      - name: Check ten browser paths on synthetic Madrid host
+        run: |
+          (cd mobile && ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/preview")
+          python -u tests/send_on_press_web_607.py "$RUNNER_TEMP/preview"
