@@ -65,3 +65,11 @@ test('inaccessible session storage does not disable in-memory use',async t=>{
   assert.equal(await tab.read(),null);
   tab.clear();
 });
+test('quota failure removes the old tab copy instead of restoring a different request',async t=>{
+  setup(t);
+  const tab=open();
+  await tab.save('old');
+  window.sessionStorage.setItem=()=>{throw new Error('full')};
+  assert.equal(await tab.save('new'),true);
+  assert.equal(await open().read(),null);
+});

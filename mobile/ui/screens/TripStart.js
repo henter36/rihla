@@ -172,12 +172,12 @@ function useFlexible(fixture,req,account,resume,onAttempt){
    if(!live||!env)return;
    const next=fx.attemptView(env,requestId);
    if(FINAL.has(next.kind))attempt.current(null);
-   if(live)setState(next);
+   setState(next);
   },e=>{
    if(!live)return;
    const next=fx.errorView(e,step);
    if(FINAL.has(next.kind))attempt.current(null);
-   if(live)setState(next);
+   setState(next);
   });
   return ()=>{live=false};
  },[fixture,body,requestId]);

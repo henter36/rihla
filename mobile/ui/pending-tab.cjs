@@ -20,7 +20,10 @@ function pendingTab(base, token, health) {
       const bytes = await globalThis.crypto.subtle.encrypt({name: 'AES-GCM', iv}, key, encoder.encode(text));
       if (current !== generation) return false;
       window.sessionStorage.setItem(slot, JSON.stringify([...iv, ...new Uint8Array(bytes)]));
-    } catch { /* existing in-memory recovery remains available */ }
+    } catch {
+      // A quota failure must not resurrect a previous request on reload.
+      if (current === generation) remove();
+    }
     return current === generation;
   }
   async function read() {
@@ -36,10 +39,10 @@ function pendingTab(base, token, health) {
       return current === generation ? new TextDecoder().decode(cleartext) : null;
     } catch { return null; }
   }
-  function clear() {
-    generation++;
+  function remove() {
     try { if (slot) window.sessionStorage.removeItem(slot); } catch { /* storage unavailable */ }
   }
+  function clear() { generation++; remove(); }
   return {read, save, clear};
 }
 
