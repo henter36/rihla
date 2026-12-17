@@ -183,6 +183,20 @@ def removal_checks(page,token,check,drop,posts,saved_id):
     start()
     click('احتفظ بالبرنامج الحالي')
     check('remove-declined',garden,market,'لم يُحذف النشاط')
+    if not drop:
+        key='rihla.partial.removal.'+saved_id
+        before=list(posts)
+        page.evaluate("key=>sessionStorage.setItem(key,'{broken')",key)
+        reopen()
+        check('broken-reference','تعذّر قراءة مرجع التعديل السابق')
+        page.route(BASE+'/trips/'+saved_id+'/model',lambda r:r.abort('connectionreset'),times=1)
+        click('فتح أحدث نسخة')
+        check('broken-offline','بقي المرجع محفوظًا')
+        assert page.evaluate('key=>sessionStorage.getItem(key)',key)=='{broken'
+        click('فتح أحدث نسخة')
+        check('broken-recovered','فُتحت أحدث نسخة',PALACE,'14:30')
+        assert page.evaluate('key=>sessionStorage.getItem(key)',key) is None
+        assert posts==before, 'recovering damaged storage must never submit an edit'
     start()
     lost=[]
     def interrupt(route):
