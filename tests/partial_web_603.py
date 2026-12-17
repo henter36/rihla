@@ -386,6 +386,34 @@ def exercise(browser,width,drop=False):
             assert sum(path.endswith('/approve') for path in posts)==1+int(drop)
             assert len(posts)==2+int(drop)
             removal_checks(page,token,check,drop,posts,saved_id)
+            # Read-only replay of a conditional plan on the saved-day screen.
+            before=list(posts)
+            def conditional(route):
+                if route.request.method!='GET':
+                    return route.fallback()
+                response=route.fetch(max_redirects=0)
+                model=response.json()
+                plan=json.loads(Path('contracts/examples/proposed/reference-plan.json').read_text())['plan']
+                day=plan['days'][0]
+                day['preliminaryOptions'][0].update(title='13:30–15:45 | معرض الحرف',proposedStart=810)
+                plan['issues'].append(dict(dayId=day['id'],activityId=None,code='LEG_REVIEW_REQUIRED',
+                                           note='مراجعة الانتقالات',requiresTravelerInput=False))
+                model['referencePlan']=plan
+                route.fulfill(json=model)
+            page.route(BASE+'/trips/'+saved_id+'/model',conditional)
+            page.reload()
+            connect(page,token)
+            page.get_by_role('tab',name='رحلاتي').click()
+            page.get_by_text('افتح البرنامج',exact=True).first.click()
+            note=page.get_by_text('خيار مبدئي خارج الجدول',exact=False).first
+            note.scroll_into_view_if_needed()
+            check('conditional','معرض الحرف','وقت مقترح','الانتقالات تحتاج إلى مراجعة')
+            assert note.inner_text().count('13:30')==1 and '15:45' not in note.inner_text()
+            page.get_by_text('اليوم 2',exact=False).first.click()
+            note.wait_for(state='detached')
+            assert 'الانتقالات تحتاج إلى مراجعة' not in page.locator('body').inner_text()
+            assert posts==before
+            print(prefix,'isolated day OK')
             assert not errors, errors
         except Exception:
             if 'page' in locals():

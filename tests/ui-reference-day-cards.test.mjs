@@ -97,3 +97,27 @@ test('times stay in order inside Arabic text; the day title is the day and its d
   const a = rdv.referenceActivityView({plan, dayId: plan.days[0].id, visitId: plan.days[0].visits[0].id});
   for (const fct of a.facts.filter(x => /\d{2}:\d{2}/.test(x.value) && x.label !== 'في برنامجك')) assert.match(fct.value, /^⁦.*⁩$/);
 });
+
+
+test('saved day keeps preliminary options outside the itinerary and scopes transfer notices to their day', () => {
+  const copy = structuredClone(plan);
+  const [day, other] = copy.days;
+  const [option] = day.preliminaryOptions;
+  copy.issues.push({dayId: day.id, code: 'LEG_REVIEW_REQUIRED', activityId: null});
+  const view = () => rdv.referenceDayView({plan: copy, dayId: day.id});
+  const notes = value => value.items.filter(i => i.type === 'note').map(i => i.text).join(' ');
+  const first = view();
+  assert.ok(notes(first).includes(option.title));
+  assert.ok(notes(first).includes(option.reason));
+  assert.match(notes(first), /خيار مبدئي/);
+  assert.match(notes(first), /الانتقالات تحتاج إلى مراجعة/);
+  assert.doesNotMatch(notes(first), /00:00/);
+  assert.deepEqual(first.items.filter(i => i.type === 'visit').map(i => i.id), day.visits.map(v => v.id));
+  assert.deepEqual(first.items.slice(0, day.visits.length + day.legs.length).filter(i => i.type !== 'visit').map(i => i.id), day.legs.map(l => l.id));
+  option.title = '13:30–15:45 | معرض الحرف';
+  option.proposedStart = 810;
+  assert.match(notes(view()), /معرض الحرف/);
+  assert.equal(notes(view()).split('13:30').length, 2);
+  assert.doesNotMatch(notes(view()), /15:45/);
+  assert.doesNotMatch(notes(rdv.referenceDayView({plan: copy, dayId: other.id})), /معرض الحرف|الانتقالات تحتاج إلى مراجعة/);
+});
