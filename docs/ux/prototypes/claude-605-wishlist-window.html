@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="ar" dir="rtl" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تصور Claude — «جد له وقتًا» يستعيد وقت الزيارة من الرغبات (#605)</title>
+<!--
+  تصور Claude المستقل لـ #605، الإصدار 1 (17 ديسمبر 2026). تحسين يحاكي الجزء المتأثر فقط وفق #583.
+  ملف واحد بلا شبكة. بيانات اصطناعية: رحلة أربعة أيام، المتحف 45 دقيقة، فتحه 10:00–11:40 يوم السبت 2 يناير 2027، موعد محمي 2:30 م لمدة 90 دقيقة.
+  الأسماء والأوقات والمصادر مختلقة. لا خدمة حية ولا حجز ولا دفع ولا بيانات شخصية. لوحة «خلف الشاشة» محاكاة لشكل الطلبات المقترح، وليست عقدًا معتمدًا.
+  المذكرة المرافقة: claude-605-wishlist-window.md.
+-->
+<style>
+*{box-sizing:border-box}
+:root{--bg:#F6F3EE;--card:#fff;--line:#E6E0D6;--ink:#1C2B29;--muted:#5C6B68;--pri:#0F5A52;--head:#0F3D39;--warn:#6B4A0E;--warnbg:#FFF6E3;--infobg:#E4EFEC}
+body{margin:0;background:#E9E4DA;font-family:"IBM Plex Sans Arabic",Tahoma,"Segoe UI",sans-serif;color:var(--ink);line-height:1.5}
+bdi.t{direction:ltr;unicode-bidi:isolate}
+h1,h2,h3,p{margin:0}h1{font-size:21px}h2{font-size:18px}h3{font-size:15px}
+button{font:inherit;color:inherit}
+.wrap{max-width:980px;margin:0 auto;padding:12px;display:grid;grid-template-columns:minmax(0,430px) minmax(0,1fr);gap:14px;align-items:start}
+@media(max-width:860px){.wrap{grid-template-columns:1fr}}
+.intro{grid-column:1/-1;background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.intro p{font-size:13px;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:#fff;cursor:pointer;font-size:13px}
+.chip[aria-pressed="true"]{background:var(--infobg);border-color:var(--pri);font-weight:700}
+.phone{background:var(--bg);border-radius:24px;box-shadow:0 0 0 1px #D9D2C6;overflow:hidden;min-height:560px}
+.head{background:var(--head);color:#fff;padding:14px 16px 16px;display:flex;flex-direction:column;gap:4px}
+.head .small{color:#D5E5E1}
+.back{align-self:flex-start;min-height:36px;background:transparent;border:0;color:inherit;opacity:.85;padding:0;cursor:pointer}
+.pad{padding:16px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.muted{color:var(--muted);font-size:13px}.small{font-size:12px;color:var(--muted)}
+.row{display:flex;align-items:center;gap:10px}.between{justify-content:space-between}
+.btn{min-height:48px;border:0;border-radius:12px;background:var(--pri);color:#fff;font-weight:700;font-size:16px;padding:0 16px;cursor:pointer}
+.btn2{min-height:44px;border:1px solid var(--pri);border-radius:10px;background:#fff;color:var(--pri);font-weight:600;padding:0 14px;cursor:pointer}
+.btn3{min-height:44px;border:1px dashed var(--pri);border-radius:12px;background:transparent;color:var(--pri);padding:8px 12px;cursor:pointer;text-align:right}
+.pill{font-size:11px;border-radius:10px;padding:2px 8px;white-space:nowrap;font-weight:600}
+.p-ok{background:#E2F0E8;color:#1E5B3A}.p-est{background:var(--warnbg);color:var(--warn)}.p-unk{background:#EEE;color:#555}.p-sel{background:var(--infobg);color:var(--pri)}
+.info{background:var(--infobg);color:#0F3D39;border-radius:12px;padding:10px 12px;font-size:13px}
+.warn{background:var(--warnbg);color:var(--warn);border-radius:12px;padding:10px 12px;font-size:13px}
+.opt{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px;cursor:pointer}
+.opt input{margin-top:5px;accent-color:var(--pri)}.opt span{display:flex;flex-direction:column}
+.slot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-inline-start:3px solid #C9C1B3;padding:4px 10px;font-size:13px}
+.slot.fixed{border-color:var(--pri)}.slot.new{border-color:#2E8B57;background:#F1F8F3}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;width:40%;background:var(--pri);animation:run 1s infinite alternate}
+@keyframes run{from{margin-inline-start:0}to{margin-inline-start:60%}}
+.side{display:flex;flex-direction:column;gap:12px}
+.side section{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px}
+pre{direction:ltr;text-align:left;white-space:pre-wrap;font-size:11px;background:#F4F1EB;border-radius:10px;padding:10px;margin:0;max-height:260px;overflow:auto}
+ul{margin:0;padding-inline-start:18px;font-size:13px}li.ok{color:#1E5B3A}li.bad{color:#8A1F11;font-weight:700}
+table{border-collapse:collapse;font-size:12px;width:100%}td,th{border:1px solid var(--line);padding:5px 6px;vertical-align:top;text-align:right}
+.no-js .phone{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="intro">
+<h1>تصور Claude لـ #605: «جد له وقتًا» يستعيد وقت الزيارة من الرغبات</h1>
+<p>المشكلة اليوم: الرغبة لا تحفظ وقت فتح المكان، فيعود كل طلب «جد له وقتًا» بأن الوقت غير معروف. هذا التصور يقترح أن يستعيد الخادم وقت الفتح من آخر تحقق محفوظ للمكان نفسه، ويجدده عند القدم، ولا يطلب من المسافر إدخاله ولا يخترعه.</p>
+<p>اختر حالة ثم جرّب المسار من الرغبات حتى الحفظ وإعادة فتح الرحلة. بيانات اصطناعية، ولا شيء هنا قبول حي.</p>
+<div class="chips" id="chips" role="group" aria-label="الحالات"></div>
+<noscript><p>هذه المحاكاة تحتاج JavaScript. الحالات ونتائجها مكتوبة أيضًا في المذكرة المرافقة.</p></noscript>
+</div>
+<div class="phone"><div id="screen" aria-live="polite"></div></div>
+<div class="side">
+<section><h3>ما يتغير عن اليوم</h3>
+<table><tr><th></th><th>اليوم</th><th>في التصور</th></tr>
+<tr><td>ما يرسله الهاتف</td><td>المكان ونوافذ فارغة</td><td>معرّف الرغبة فقط، والخادم يستعيد الباقي</td></tr>
+<tr><td>وقت الفتح</td><td>يضيع عند الحفظ</td><td>يُحفظ مع مصدره ووقت التحقق، ولا يكتبه الهاتف</td></tr>
+<tr><td>التحقق القديم</td><td>—</td><td>يُجدد تلقائيًا لهذا المكان وحده</td></tr>
+<tr><td>التعذر</td><td>رسالة تطلب إدخالًا يدويًا</td><td>تبقى الرغبة، ويُقترح بديل متحقق، دون وقت مخترع</td></tr>
+<tr><td>الرغبة اليدوية</td><td>تفشل دائمًا</td><td>إذن واحد للتحقق من هذا المكان فقط</td></tr>
+</table></section>
+<section><h3>خلف الشاشة (محاكاة لشكل الطلب المقترح)</h3><pre id="log"></pre></section>
+<section><h3>فحوص ذاتية على منطق المحاكاة</h3><ul id="checks"></ul>
+<p class="small">تعمل في المتصفح على الدوال نفسها التي تقود الشاشات. ليست اختبار خادم ولا HTTP.</p></section>
+</div>
+</div>
+<script>
+// محرك المحاكاة — دوال صرفة تختبرها الصفحة وNode معًا. بيانات اصطناعية فقط.
+var DAY2 = 'السبت 2 يناير';
+var MUSEUM = {id: 'w1', title: 'متحف الفنون', place: 'متحف الفنون، وسط المدينة', duration: 45};
+var TRANSFER_IN = 20, TRANSFER_OUT = 20;
+function baseDay() {
+  return [
+    {title: 'جولة الحي القديم', s: 510, e: 585},
+    {title: 'غداء', s: 750, e: 810},
+    {title: 'موعدك المحجوز', s: 870, e: 960, protected: true}
+  ];
+}
+var WINDOW_OK = {s: 600, e: 700, label: '10:00 ص إلى 11:40 ص'};
+var WINDOW_CLASH = {s: 840, e: 930, label: '2:00 م إلى 3:30 م'};
+var SCENARIOS = {
+  A: {name: 'دليل حديث', evidence: 'fresh', window: WINDOW_OK},
+  B: {name: 'دليل قديم يُجدَّد', evidence: 'stale', window: WINDOW_OK, refresh: 'ok'},
+  C: {name: 'تعذّر المصدر', evidence: 'stale', window: WINDOW_OK, refresh: 'fail'},
+  D: {name: 'رغبة يدوية بلا تفويض', evidence: 'none', window: WINDOW_OK, refresh: 'ok', needsConsent: true},
+  E: {name: 'تعارض مع موعد محمي', evidence: 'fresh', window: WINDOW_CLASH},
+  F: {name: 'تغيّر البرنامج قبل الاعتماد', evidence: 'fresh', window: WINDOW_OK, concurrent: {title: 'سوق الحرف', s: 675, e: 720}},
+  G: {name: 'الاعتماد وإعادة الفتح', evidence: 'fresh', window: WINDOW_OK}
+};
+function fmt(m) {
+  var h = Math.floor(m / 60), mm = m % 60, pm = h >= 12, h12 = h % 12 || 12;
+  return h12 + ':' + (mm < 10 ? '0' : '') + mm + (pm ? ' م' : ' ص');
+}
+// يحسب الخيارات داخل النافذة المتحقق منها فقط، دون المساس بأي نشاط أو موعد محمي.
+function placementOptions(day, win, dur) {
+  if (!win) return [];
+  var ev = day.slice().sort(function (a, b) { return a.s - b.s; });
+  var gaps = [], prev = 0;
+  for (var i = 0; i <= ev.length; i++) {
+    var next = i < ev.length ? ev[i].s : 1440;
+    gaps.push({prevEnd: prev, nextStart: next, first: i === 0, last: i === ev.length});
+    if (i < ev.length) prev = ev[i].e;
+  }
+  var out = [];
+  gaps.forEach(function (g) {
+    var earliest = Math.max(win.s, g.first ? win.s : g.prevEnd + TRANSFER_IN);
+    var latestEnd = Math.min(win.e, g.last ? win.e : g.nextStart - TRANSFER_OUT);
+    if (latestEnd - earliest < dur) return;
+    out.push({s: earliest, e: earliest + dur});
+    var lateStart = latestEnd - dur;
+    if (lateStart - earliest >= 30) out.push({s: lateStart, e: latestEnd});
+  });
+  return out;
+}
+// الخادم يقرر من الدليل المخزن، لا من نافذة يرسلها العميل.
+function resolve(key, opts) {
+  opts = opts || {};
+  var sc = SCENARIOS[key], day = opts.day || baseDay(), calls = [];
+  if (sc.evidence === 'none' && !opts.consented) return {state: 'consent', options: [], calls: calls};
+  var win = null;
+  if (sc.evidence === 'fresh') win = sc.window;
+  else {
+    calls.push('refresh');
+    if (sc.refresh === 'ok') win = sc.window; else return {state: 'unverified', options: [], calls: calls};
+  }
+  var options = placementOptions(day, win, MUSEUM.duration);
+  return {state: options.length ? 'options' : 'no_fit', options: options, window: win, calls: calls};
+}
+function approve(program, option, revision) {
+  if (revision !== program.revision) return {ok: false, code: 'REVISION_CONFLICT', program: program};
+  if (program.day.some(function (a) { return a.wishId === MUSEUM.id; })) return {ok: true, program: program, duplicate: true};
+  var day = program.day.concat([{title: MUSEUM.title, s: option.s, e: option.e, wishId: MUSEUM.id}]);
+  return {ok: true, program: {revision: program.revision + 1, day: day, wishlist: program.wishlist.filter(function (w) { return w.id !== MUSEUM.id; })}};
+}
+function overlaps(a, b) { return a.s < b.e && b.s < a.e; }
+// فحوص ذاتية تعمل في الصفحة وفي Node.
+function selfChecks() {
+  var r = [];
+  function check(name, ok) { r.push({name: name, ok: !!ok}); }
+  var a = resolve('A');
+  check('أ: يظهر خيار واحد على الأقل دون إعادة إدخال', a.options.length >= 1);
+  check('أ: كل خيار داخل النافذة المتحقق منها', a.options.every(function (o) { return o.s >= WINDOW_OK.s && o.e <= WINDOW_OK.e; }));
+  check('أ: لا خيار يتقاطع مع نشاط أو موعد قائم', a.options.every(function (o) { return baseDay().every(function (x) { return !overlaps(o, x); }); }));
+  var b = resolve('B');
+  check('ب: الدليل القديم يُجدَّد تلقائيًا مرة واحدة', b.calls.length === 1 && b.state === 'options');
+  var c = resolve('C');
+  check('ج: عند التعذر لا يُخترع وقت', c.state === 'unverified' && c.options.length === 0);
+  var d = resolve('D');
+  check('د: لا بحث قبل إذنك للمكان نفسه', d.state === 'consent' && d.calls.length === 0);
+  check('د: بعد الإذن يُتحقق ثم تظهر الخيارات', resolve('D', {consented: true}).state === 'options');
+  var e = resolve('E');
+  check('هـ: لا يُقترح وقت فوق الموعد المحمي', e.state === 'no_fit');
+  var prog = {revision: 7, day: baseDay(), wishlist: [MUSEUM]};
+  var f = resolve('F');
+  var changed = {revision: 8, day: baseDay().concat([SCENARIOS.F.concurrent]), wishlist: [MUSEUM]};
+  check('و: الاعتماد على نسخة قديمة يُرفض', !approve(changed, f.options[1], 7).ok);
+  var f2 = resolve('F', {day: changed.day});
+  check('و: إعادة الحساب تُسقط الخيار المتعارض', f2.options.length === 1 && f2.options.every(function (o) { return !overlaps(o, SCENARIOS.F.concurrent); }));
+  var g1 = approve(prog, a.options[0], 7);
+  var g2 = approve(g1.program, a.options[0], 8);
+  var count = g2.program.day.filter(function (x) { return x.wishId === MUSEUM.id; }).length;
+  check('ز: الاعتماد مرتين لا يكرر النشاط', count === 1);
+  check('ز: تُزال الرغبة بعد نجاح الحفظ لا قبله', prog.wishlist.length === 1 && g1.program.wishlist.length === 0);
+  check('ز: الموعد المحمي والأنشطة الأخرى لم تتغير', baseDay().every(function (x) { return g1.program.day.some(function (y) { return y.title === x.title && y.s === x.s && y.e === x.e; }); }));
+  return r;
+}
+if (typeof module !== 'undefined') module.exports = {selfChecks: selfChecks, resolve: resolve, fmt: fmt};
+
+// واجهة المحاكاة. كل ما يظهر للمسافر بالعربية ودون معرّفات خام.
+(function () {
+  var st = {sc: 'A', screen: 'wish', consented: false, pick: 0, res: null, program: null, rev: 7, log: []};
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); };
+  var t = function (m) { return '<bdi class="t">' + fmt(m) + '</bdi>'; };
+  function reset(key) {
+    st = {sc: key, screen: 'wish', consented: false, pick: 0, res: null, rev: 7, log: [],
+      program: {revision: 7, day: baseDay(), wishlist: [MUSEUM]}};
+    render();
+  }
+  function log(dir, obj) { st.log.push(dir + ' ' + JSON.stringify(obj, null, 1).replace(/\n\s*/g, ' ')); }
+  var EVIDENCE = {
+    fresh: ['p-ok', 'وقت الزيارة متحقق اليوم'],
+    stale: ['p-est', 'آخر تحقق قبل 40 يومًا'],
+    none: ['p-unk', 'أضفته بنفسك، لم نتحقق من وقته بعد']
+  };
+  function sc() { return SCENARIOS[st.sc]; }
+  function findTime() {
+    st.rev = st.program.revision;
+    log('→', {POST: '/trips/{trip}/placement-options', baseRevision: st.program.revision, wishlistItemId: MUSEUM.id});
+    var r = resolve(st.sc, {consented: st.consented, day: st.program.day});
+    if (r.calls.length) { st.screen = 'checking'; render(); setTimeout(function () { done(r); }, 900); }
+    else done(r);
+  }
+  function done(r) {
+    st.res = r; st.pick = 0;
+    var resp = {state: r.state, options: r.options.length};
+    if (r.calls.length) resp.evidence = r.state === 'unverified' ? 'refresh_failed' : 'refreshed';
+    if (r.state === 'unverified' || r.state === 'no_fit') resp.code = 'OPENING_WINDOWS_UNKNOWN|NO_FIT';
+    log('←', resp);
+    st.screen = r.state; render();
+  }
+  function approveNow() {
+    var program = st.program;
+    if (st.sc === 'F' && program.revision === 7 && st.rev === 7) {
+      program = st.program = {revision: 8, day: program.day.concat([SCENARIOS.F.concurrent]), wishlist: program.wishlist};
+    }
+    var opt = st.res.options[st.pick];
+    log('→', {POST: '/placement-options/{option}/approve', baseRevision: st.rev});
+    var r = approve(program, opt, st.rev);
+    if (!r.ok) {
+      log('←', {status: 409, code: 'REVISION_CONFLICT'});
+      var again = resolve(st.sc, {day: program.day});
+      st.rev = program.revision;
+      log('←', {recomputed: true, options: again.options.length});
+      st.res = again; st.pick = 0; st.screen = 'changed'; render(); return;
+    }
+    log('←', {status: 200, revision: r.program.revision, wishlistRemoved: true});
+    st.program = r.program; st.screen = 'saved'; render();
+  }
+  function approveAgain() {
+    var r = approve(st.program, st.res.options[st.pick], st.program.revision);
+    log('→', {repeatApprove: true});
+    log('←', {duplicate: !!r.duplicate});
+    st.dupNote = true; render();
+  }
+  function dayList(day, highlight) {
+    return day.slice().sort(function (a, b) { return a.s - b.s; }).map(function (a) {
+      var cls = a.protected ? ' fixed' : (highlight && a.wishId ? ' new' : '');
+      return '<div class="slot' + cls + '"><span>' + t(a.s) + ' إلى ' + t(a.e) + '</span><b>' + esc(a.title) + '</b>' +
+        (a.protected ? '<span class="pill p-sel">محمي</span>' : '') + (highlight && a.wishId ? '<span class="pill p-ok">جديد</span>' : '') + '</div>';
+    }).join('');
+  }
+  function evidenceLine(win) {
+    var src = sc().evidence === 'fresh' ? 'تحققنا اليوم 8:10 ص من موقع المتحف' : 'جددنا التحقق الآن من موقع المتحف';
+    return '<div class="info">وقت الزيارة يوم ' + DAY2 + ' من <bdi class="t">' + win.label.replace(' إلى ', '</bdi> إلى <bdi class="t">') + '</bdi>. ' + src + '. هذا وقت فتح المكان، ولا يضمن توفر التذاكر.</div>';
+  }
+  var screens = {
+    wish: function () {
+      var ev = EVIDENCE[sc().evidence];
+      return head('قائمة الرغبات', 'رحلة المدينة · 4 أيام') +
+        '<div class="pad"><div class="card"><div class="row between"><h3>' + MUSEUM.title + '</h3><span class="pill ' + ev[0] + '">' + ev[1] + '</span></div>' +
+        '<p class="muted">45 دقيقة · ' + (sc().evidence === 'none' ? 'أضفته بنفسك' : 'من الاكتشاف') + '</p>' +
+        '<button class="btn" data-act="find">جد له وقتًا</button></div>' +
+        '<p class="small">لا نطلب منك إدخال وقت الزيارة. نستعيده من آخر تحقق محفوظ، ونجدده إن قدم.</p></div>';
+    },
+    consent: function () {
+      return head('جد وقتًا لمتحف الفنون', '') + '<div class="pad"><div class="card"><h3>نحتاج إذنك للتحقق من وقت هذا المكان</h3>' +
+        '<p class="muted">أضفت المكان بنفسك، فلا نعرف أوقات فتحه بعد. نبحث عن أوقات هذا المكان وحده ضمن ميزانية البحث الحالية، ولا نعيد البحث عن الرحلة كلها.</p>' +
+        '<button class="btn" data-act="consent">اسمح بالتحقق من هذا المكان</button><button class="btn2" data-act="keep">أبقه في الرغبات</button></div></div>';
+    },
+    checking: function () {
+      return head('جد وقتًا لمتحف الفنون', '') + '<div class="pad"><div class="card"><h3>نتحقق من وقت زيارة هذا المكان</h3><p class="muted">نقرأ مصدر المكان الآن. لن نضع وقتًا قبل أن يثبته المصدر.</p><div class="bar"><i></i></div></div></div>';
+    },
+    options: function () { return optionsScreen(''); },
+    changed: function () {
+      return optionsScreen('<div class="warn">تغيّر برنامج ' + DAY2 + ' منذ الحساب: أُضيف «سوق الحرف» ' + t(675) + '. أعدنا الحساب ولم نحفظ شيئًا.</div>');
+    },
+    unverified: function () {
+      return head('جد وقتًا لمتحف الفنون', '') + '<div class="pad"><div class="card"><h3>لم نتحقق من وقت الزيارة بعد</h3>' +
+        '<p class="muted">آخر تحقق قديم، ولم يستجب موقع المتحف الآن. لم نضع وقتًا تقديريًا، وبقي المكان في رغباتك كما هو.</p>' +
+        '<button class="btn2" data-act="keep">حاول لاحقًا</button></div>' +
+        '<div class="card"><span class="small">بديل قريب بوقت متحقق</span><h3>معرض الخزف</h3><p class="muted">40 دقيقة · مفتوح يوم ' + DAY2 + ' من ' + t(600) + ' إلى ' + t(1080) + '، تحققنا أمس</p><button class="btn2" data-act="keep">أضفه إلى الرغبات</button></div></div>';
+    },
+    no_fit: function () {
+      return head('جد وقتًا لمتحف الفنون', '') + '<div class="pad"><div class="card"><h3>لا وقت مناسب ضمن أوقات فتحه</h3>' +
+        '<p class="muted">المتحف مفتوح يوم ' + DAY2 + ' من ' + t(840) + ' إلى ' + t(930) + ' فقط، وموعدك المحجوز يبدأ ' + t(870) + '. لن نحرك الموعد المحمي، ونصف الساعة قبله لا تكفي زيارة 45 دقيقة مع الانتقال.</p>' +
+        '<p class="muted">بقي المكان في رغباتك، ونعيد المحاولة إن تغيّر البرنامج أو أوقات المتحف.</p><button class="btn2" data-act="keep">حسنًا</button></div></div>';
+    },
+    preview: function () {
+      var o = st.res.options[st.pick];
+      var after = st.program.day.concat([{title: MUSEUM.title, s: o.s, e: o.e, wishId: MUSEUM.id}]);
+      return head('معاينة الإضافة', DAY2) + '<div class="pad"><div class="card"><h3>بعد الإضافة</h3>' + dayList(after, true) + '</div>' +
+        '<div class="card"><h3>ما لا يتغير</h3><p class="muted">موعدك المحجوز ' + t(870) + ' وبقية الأيام كما هي. الانتقالات قبل الزيارة وبعدها 20 دقيقة تقديرًا.</p></div>' +
+        '<button class="btn" data-act="approve">اعتمد الإضافة</button><button class="btn2" data-act="back">رجوع</button></div>';
+    },
+    saved: function () {
+      var o = st.res.options[st.pick];
+      return head('أُضيف إلى البرنامج', DAY2) + '<div class="pad"><div class="info">أضفنا متحف الفنون من ' + t(o.s) + ' إلى ' + t(o.e) + '. أزلناه من الرغبات بعد نجاح الحفظ.</div>' +
+        (st.dupNote ? '<div class="info">ضغطت الاعتماد مرة أخرى، ولم نكرر النشاط.</div>' : '') +
+        '<button class="btn2" data-act="reopen">افتح الرحلة من جديد</button><button class="btn3" data-act="again">جرّب الضغط على الاعتماد مرة ثانية</button></div>';
+    },
+    reopen: function () {
+      return head('رحلة المدينة', DAY2) + '<div class="pad"><div class="card">' + dayList(st.program.day, true) + '</div>' +
+        '<p class="small">قائمة الرغبات: ' + (st.program.wishlist.length ? st.program.wishlist.length + ' مكان' : 'فارغة') + '. المتحف يظهر مرة واحدة، والموعد المحمي لم يتغير.</p></div>';
+    }
+  };
+  function optionsScreen(top) {
+    var r = st.res;
+    return head('أين نضع متحف الفنون؟', DAY2) + '<div class="pad">' + top + evidenceLine(r.window) +
+      r.options.map(function (o, i) {
+        return '<label class="opt"><input type="radio" name="o" data-pick="' + i + '"' + (i === st.pick ? ' checked' : '') + '><span><b>' + t(o.s) + ' إلى ' + t(o.e) + '</b>' +
+          '<span class="small">' + (i === 0 ? 'بعد جولة الحي القديم مباشرة' : 'آخر وقت يسمح به الفتح، وأهدأ قبل الغداء') + '</span></span></label>';
+      }).join('') + '<button class="btn" data-act="preview">معاينة الإضافة</button></div>';
+  }
+  function head(title, sub) {
+    return '<div class="head"><button class="back" data-act="home">‹ الرغبات</button><h2>' + esc(title) + '</h2>' + (sub ? '<span class="small">' + esc(sub) + '</span>' : '') + '</div>';
+  }
+  function render() {
+    $('chips').innerHTML = Object.keys(SCENARIOS).map(function (k, i) {
+      return '<button class="chip" aria-pressed="' + (k === st.sc) + '" data-sc="' + k + '">' + 'أبجدهوز'[i] + ' · ' + SCENARIOS[k].name + '</button>';
+    }).join('');
+    $('screen').innerHTML = screens[st.screen]();
+    $('log').textContent = st.log.join('\n') || 'لا طلبات بعد.';
+  }
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-sc],[data-act],[data-pick]');
+    if (!el) return;
+    if (el.dataset.sc) return reset(el.dataset.sc);
+    if (el.dataset.pick) { st.pick = Number(el.dataset.pick); return; }
+    var a = el.dataset.act;
+    if (a === 'find') findTime();
+    else if (a === 'consent') { st.consented = true; log('→', {consent: 'هذا المكان فقط'}); findTime(); }
+    else if (a === 'keep' || a === 'home') { st.screen = 'wish'; st.dupNote = false; render(); }
+    else if (a === 'preview') { st.screen = 'preview'; render(); }
+    else if (a === 'back') { st.screen = st.res && st.sc === 'F' && st.program.revision === 8 ? 'changed' : 'options'; render(); }
+    else if (a === 'approve') approveNow();
+    else if (a === 'again') approveAgain();
+    else if (a === 'reopen') { st.screen = 'reopen'; render(); }
+  });
+  $('checks').innerHTML = selfChecks().map(function (c) { return '<li class="' + (c.ok ? 'ok' : 'bad') + '">' + (c.ok ? '✓ ' : '✗ ') + esc(c.name) + '</li>'; }).join('');
+  document.documentElement.classList.remove('no-js');
+  reset('A');
+})();
+</script>
+</body>
+</html>
