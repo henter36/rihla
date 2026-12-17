@@ -65,21 +65,28 @@ export default function Removal({model,source,visit,onFinish,onBack}){
   if(fresh?.id!==model.id||!Number.isSafeInteger(fresh.revision)||fresh.revision<model.revision||
     fresh.referencePlan?.version!==3||fresh.revision<(result?.revision??0))throw new Error('stale');
   if(!active.current)return;
-  if(request)rm.forget(request);
+  if(pending?.corrupt&&!rm.discardBroken(model.id,pending)){
+   setError('تغيّر مرجع الطلب أو تعذّر مسحه. أعد فتح الرحلة للتحقق منه.');return;
+  }
+  if(!request){onFinish(fresh,visit?.dayId,'فُتحت أحدث نسخة. راجع البرنامج قبل أي تعديل جديد.');return}
+  rm.forget(request);
   const message=result?.outcome==='saved'?'حُذفت الزيارة وحُفظت المسودة.':'لم يُحذف النشاط بهذا الطلب.';
-  onFinish(fresh,request?.dayId??visit?.dayId,message);
+  onFinish(fresh,request.dayId,message);
  }
- async function resolve(request,recover){
-  const {tripId,decisionId}=request;
-  const value=recover?await source.post(rm.root+'recover',{tripId,decisionId}):await source.post(rm.root+'decide',request);
+ async function verifyReceipt(request,value){
   if(!rm.confirmed(value,request))throw new Error('unconfirmed');
   await refresh(request,value);
+ }
+ async function recover(){
+  const {tripId,decisionId}=pending;
+  const value=await source.post(rm.root+'recover',{tripId,decisionId});
+  await verifyReceipt(pending,value);
  }
  async function run(task){
   if(lock.current)return;
   lock.current=true;setBusy(true);
   try{await task()}catch{
-   if(active.current)setError('تعذّر تأكيد النتيجة. تحقّق من الطلب نفسه قبل أي تعديل آخر.');
+   if(active.current)setError(pending?.corrupt?'تعذّر تحديث الرحلة. بقي المرجع محفوظًا.':'تعذّر تأكيد النتيجة. تحقّق من الطلب نفسه قبل أي تعديل آخر.');
   }finally{
    lock.current=false;
    if(active.current)setBusy(false);
@@ -89,17 +96,26 @@ export default function Removal({model,source,visit,onFinish,onBack}){
   const request={...target(model,visit),previewId:preview.previewId,decisionId:globalThis.crypto.randomUUID(),decision};
   if(!rm.remember(request)){setError('تعذّر حفظ مرجع القرار في هذا المتصفح. لم نرسل التغيير.');return}
   setPending(request);
-  try{await resolve(request,false)}catch(e){
+  let value;
+  try{value=await source.post(rm.root+'decide',request)}catch(e){
    if(![400,409,410,422].includes(e.status))throw e;
    rm.forget(request);
-   setPending(null);setError(refusal(e));
+   setPending(null);setError(refusal(e));return;
   }
+  await verifyReceipt(request,value);
  }
  const body=()=>{
+  if(pending?.corrupt)return <>
+   <Banner text="تعذّر قراءة مرجع التعديل السابق. لا نعرف إن كان قد حُفظ."/>
+   <Txt>افتح أحدث نسخة لمراجعتها. لن نعيد إرسال الحذف.</Txt>
+   {error!==''&&<Txt accessibilityRole="alert">{error}</Txt>}
+   <Button title="فتح أحدث نسخة" disabled={busy} onPress={()=>run(()=>refresh())}/>
+   <Button title="العودة إلى رحلاتي" variant="quiet" disabled={busy} onPress={onBack}/>
+  </>;
   if(pending)return <>
    <Banner text={busy?'جارٍ التحقق من القرار…':error||'لم يصل تأكيد الحفظ. تحقّق من نتيجة القرار السابق.'}/>
    <Txt>لن نرسل الحذف مرة أخرى.</Txt>
-   <Button title="تحقّق من نتيجة الحفظ" disabled={busy} onPress={()=>run(()=>resolve(pending,true))}/>
+   <Button title="تحقّق من نتيجة الحفظ" disabled={busy} onPress={()=>run(recover)}/>
    <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy} onPress={onBack}/>
   </>;
   if(error)return <>

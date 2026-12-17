@@ -183,6 +183,20 @@ def removal_checks(page,token,check,drop,posts,saved_id):
     start()
     click('احتفظ بالبرنامج الحالي')
     check('remove-declined',garden,market,'لم يُحذف النشاط')
+    if not drop:
+        key='rihla.partial.removal.'+saved_id
+        before=list(posts)
+        page.evaluate("key=>sessionStorage.setItem(key,'{broken')",key)
+        reopen()
+        check('broken-reference','تعذّر قراءة مرجع التعديل السابق')
+        page.route(BASE+'/trips/'+saved_id+'/model',lambda r:r.abort('connectionreset'),times=1)
+        click('فتح أحدث نسخة')
+        check('broken-offline','بقي المرجع محفوظًا')
+        assert page.evaluate('key=>sessionStorage.getItem(key)',key)=='{broken'
+        click('فتح أحدث نسخة')
+        check('broken-recovered','فُتحت أحدث نسخة',PALACE,'14:30')
+        assert page.evaluate('key=>sessionStorage.getItem(key)',key) is None
+        assert posts==before, 'recovering damaged storage must never submit an edit'
     start()
     lost=[]
     def interrupt(route):
@@ -372,6 +386,34 @@ def exercise(browser,width,drop=False):
             assert sum(path.endswith('/approve') for path in posts)==1+int(drop)
             assert len(posts)==2+int(drop)
             removal_checks(page,token,check,drop,posts,saved_id)
+            # Read-only replay of a conditional plan on the saved-day screen.
+            before=list(posts)
+            def conditional(route):
+                if route.request.method!='GET':
+                    return route.fallback()
+                response=route.fetch(max_redirects=0)
+                model=response.json()
+                plan=json.loads(Path('contracts/examples/proposed/reference-plan.json').read_text())['plan']
+                day=plan['days'][0]
+                day['preliminaryOptions'][0].update(title='13:30–15:45 | معرض الحرف',proposedStart=810)
+                plan['issues'].append(dict(dayId=day['id'],activityId=None,code='LEG_REVIEW_REQUIRED',
+                                           note='مراجعة الانتقالات',requiresTravelerInput=False))
+                model['referencePlan']=plan
+                route.fulfill(json=model)
+            page.route(BASE+'/trips/'+saved_id+'/model',conditional)
+            page.reload()
+            connect(page,token)
+            page.get_by_role('tab',name='رحلاتي').click()
+            page.get_by_text('افتح البرنامج',exact=True).first.click()
+            note=page.get_by_text('خيار مبدئي خارج الجدول',exact=False).first
+            note.scroll_into_view_if_needed()
+            check('conditional','معرض الحرف','وقت مقترح','الانتقالات تحتاج إلى مراجعة')
+            assert note.inner_text().count('13:30')==1 and '15:45' not in note.inner_text()
+            page.get_by_text('اليوم 2',exact=False).first.click()
+            note.wait_for(state='detached')
+            assert 'الانتقالات تحتاج إلى مراجعة' not in page.locator('body').inner_text()
+            assert posts==before
+            print(prefix,'isolated day OK')
             assert not errors, errors
         except Exception:
             if 'page' in locals():
