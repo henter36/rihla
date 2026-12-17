@@ -70,7 +70,7 @@ table{border-collapse:collapse;font-size:12px;width:100%}td,th{border:1px solid 
 <tr><td>وقت الفتح</td><td>يضيع عند الحفظ</td><td>يُحفظ مع مصدره ووقت التحقق، ولا يكتبه الهاتف</td></tr>
 <tr><td>التحقق القديم</td><td>—</td><td>يُجدد تلقائيًا لهذا المكان وحده</td></tr>
 <tr><td>التعذر</td><td>رسالة تطلب إدخالًا يدويًا</td><td>تبقى الرغبة، ويُقترح بديل متحقق، دون وقت مخترع</td></tr>
-<tr><td>الرغبة اليدوية</td><td>تفشل دائمًا</td><td>إذن واحد للتحقق من هذا المكان فقط</td></tr>
+<tr><td>الرغبة اليدوية</td><td>تفشل دائمًا</td><td>يكفي إذن البحث للرحلة، وإلا إذن لهذا المكان وحده</td></tr>
 </table></section>
 <section><h3>خلف الشاشة (محاكاة لشكل الطلب المقترح)</h3><pre id="log"></pre></section>
 <section><h3>فحوص ذاتية على منطق المحاكاة</h3><ul id="checks"></ul>
@@ -95,7 +95,7 @@ var SCENARIOS = {
   A: {name: 'دليل حديث', evidence: 'fresh', window: WINDOW_OK},
   B: {name: 'دليل قديم يُجدَّد', evidence: 'stale', window: WINDOW_OK, refresh: 'ok'},
   C: {name: 'تعذّر المصدر', evidence: 'stale', window: WINDOW_OK, refresh: 'fail'},
-  D: {name: 'رغبة يدوية بلا تفويض', evidence: 'none', window: WINDOW_OK, refresh: 'ok', needsConsent: true},
+  D: {name: 'رغبة يدوية دون إذن بحث للرحلة', evidence: 'none', window: WINDOW_OK, refresh: 'ok', needsConsent: true},
   E: {name: 'تعارض مع موعد محمي', evidence: 'fresh', window: WINDOW_CLASH},
   F: {name: 'تغيّر البرنامج قبل الاعتماد', evidence: 'fresh', window: WINDOW_OK, concurrent: {title: 'سوق الحرف', s: 675, e: 720}},
   G: {name: 'الاعتماد وإعادة الفتح', evidence: 'fresh', window: WINDOW_OK}
@@ -258,7 +258,7 @@ if (typeof module !== 'undefined') module.exports = {selfChecks: selfChecks, res
     },
     consent: function () {
       return head('جد وقتًا لمتحف الفنون', '') + '<div class="pad"><div class="card"><h3>نحتاج إذنك للتحقق من وقت هذا المكان</h3>' +
-        '<p class="muted">أضفت المكان بنفسك، فلا نعرف أوقات فتحه بعد. نبحث عن أوقات هذا المكان وحده ضمن ميزانية البحث الحالية، ولا نعيد البحث عن الرحلة كلها.</p>' +
+        '<p class="muted">أضفت المكان بنفسك، ولم تأذن بالبحث لهذه الرحلة بعد، فلا نعرف أوقات فتحه. نبحث عن أوقات هذا المكان وحده، ولا نعيد البحث عن الرحلة كلها. لو كان إذن البحث للرحلة قائمًا لتحققنا دون هذا السؤال.</p>' +
         '<button class="btn" data-act="consent">اسمح بالتحقق من هذا المكان</button><button class="btn2" data-act="keep">أبقه في الرغبات</button></div></div>';
     },
     checking: function () {
@@ -272,7 +272,8 @@ if (typeof module !== 'undefined') module.exports = {selfChecks: selfChecks, res
       return head('جد وقتًا لمتحف الفنون', '') + '<div class="pad"><div class="card"><h3>لم نتحقق من وقت الزيارة بعد</h3>' +
         '<p class="muted">آخر تحقق قديم، ولم يستجب موقع المتحف الآن. لم نضع وقتًا تقديريًا، وبقي المكان في رغباتك كما هو.</p>' +
         '<button class="btn2" data-act="keep">حاول لاحقًا</button></div>' +
-        '<div class="card"><span class="small">بديل قريب بوقت متحقق</span><h3>معرض الخزف</h3><p class="muted">40 دقيقة · مفتوح يوم ' + DAY2 + ' من ' + t(600) + ' إلى ' + t(1080) + '، تحققنا أمس</p><button class="btn2" data-act="keep">أضفه إلى الرغبات</button></div></div>';
+        '<div class="card"><span class="small">بديل قريب بوقت متحقق</span><h3>معرض الخزف</h3><p class="muted">40 دقيقة · مفتوح يوم ' + DAY2 + ' من ' + t(600) + ' إلى ' + t(1080) + '، تحققنا أمس</p><button class="btn2" data-act="keep">أضفه إلى الرغبات</button></div>' +
+        '<button class="btn3" data-act="keep">ابحث عن بديل آخر</button><p class="small">البديل أعلاه من رغباتك واكتشافاتك السابقة. لا نبحث عن غيره إلا إذا ضغطت.</p></div>';
     },
     no_fit: function () {
       return head('جد وقتًا لمتحف الفنون', '') + '<div class="pad"><div class="card"><h3>لا وقت مناسب ضمن أوقات فتحه</h3>' +
