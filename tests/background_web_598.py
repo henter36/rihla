@@ -1,4 +1,9 @@
-"""From repo root: python tests/background_web_598.py WEB_EXPORT. Synthetic #671 transport only."""
+"""From repo root: python tests/background_web_598.py WEB_EXPORT [--restart]. Synthetic #671 transport only.
+Combined web acceptance for #598 and #607 before the live retrial: no consent tick (the note under
+«أعدّ رحلتي» says the press sends), a double press sends one request, the lost reply is read back,
+301 s pass, the page reloads before saving, one save, identical reopen.
+--restart adds a server restart while the provider works. It needs the #598 fix (a persisted
+attempt record); until then it stops with a clear message instead of passing."""
 import json
 import shutil
 import subprocess
@@ -10,6 +15,8 @@ from playwright.sync_api import sync_playwright
 BASE = 'http://127.0.0.1:8788'
 API = '/unified-trip-fixture/'
 ROOT = Path(sys.argv[1]).resolve()
+RESTART = '--restart' in sys.argv[2:]
+NOTE = 'عند الضغط، تُرسل بيانات الرحلة الحالية لإعداد البرنامج.'
 OUT = Path('evidence')
 OUT.mkdir(exist_ok=True)
 
@@ -77,7 +84,11 @@ def exercise(browser, width):
             page.get_by_label('الانطلاق من', exact=True).fill('الرياض')
             click('زيادة البالغون')
             click('زيادة الأطفال')
-            click('أعدّ رحلتي')
+            # #607: no consent tick; the note says the press sends. Typing sent nothing.
+            assert page.get_by_role('checkbox', name='أوافق على إرسال', exact=False).count() == 0
+            assert page.get_by_text(NOTE, exact=False).is_visible()
+            assert posts == []
+            page.get_by_role('button', name='أعدّ رحلتي', exact=True).dblclick()
             retry = page.get_by_role('button', name='استرجع الخطة')
             retry.wait_for()
             capture('lost')
@@ -88,6 +99,8 @@ def exercise(browser, width):
             assert replies == ['unknown_outcome', 'unknown_outcome']
             assert page.get_by_role('button', name='احفظ في رحلاتي').count() == 0
             capture('waiting')
+            if RESTART:
+                raise SystemExit('--restart needs the #598 fix: the attempt record is memory-only today')
             assert exchange('advance') == 301000
             page.clock.fast_forward(301000)
             # Lose all React state before saving. Reconnect to the same synthetic host.
@@ -123,7 +136,7 @@ def exercise(browser, width):
             assert posts == ['requests', 'recover', 'recover', 'save']
             assert exchange('finish') == ['POST', 'GET', 'GET']
             assert not errors
-            print(width, 'OK: 301s simulated, one provider POST, two polls, pre-save reload, one save, identical reopen')
+            print(width, 'OK: no tick, double press sent once, 301s simulated, one provider POST, two polls, pre-save reload, one save, identical reopen')
         except Exception:
             print(width, posts, replies)
             raise
