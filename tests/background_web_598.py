@@ -87,6 +87,7 @@ def exercise(browser, width):
                 click('رحلاتي', 'tab')
             retry.wait_for()
             assert replies == ['unknown_outcome', 'unknown_outcome']
+            assert page.get_by_role('button', name='احفظ في رحلاتي').count() == 0
             capture('waiting')
             assert exchange('advance') == 301000
             page.clock.fast_forward(301000)
@@ -113,7 +114,7 @@ def exercise(browser, width):
             assert not errors
             print(width, 'OK: 301s simulated, one provider POST, two polls, one save, identical reopen')
         except Exception:
-            print(width, posts, replies, page.locator('body').inner_text()[-650:])
+            print(width, posts, replies)
             raise
         finally:
             host.terminate()

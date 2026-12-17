@@ -23,6 +23,7 @@ async function transport(input){
   return {id:provider,status:'queued'};
  }
  assert.equal(input.method,'GET');
+ assert.equal(input.path,'/v1/responses/'+provider);
  if(elapsed<301000)return {id:provider,status:'in_progress'};
  return {id:provider,status:'completed',model:'synthetic-background-pilot',
   output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(sample.model)}]}],
@@ -53,7 +54,7 @@ async function handle({op,body}){
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_attempts').get().n,1);
   return calls;
  }
- if(op==='trips')return checked('UnifiedTripFixtureListProposed',{trips:saved().map(unifiedTripSummary)});
+ if(op==='trips')return checked('UnifiedTripFixtureListProposed',{trips:saved().map(trip=>unifiedTripSummary(trip))});
  if(op.startsWith('trips/'))return checked('UnifiedTripSavedProposed',saved().find(t=>'trips/'+t.id===op));
  if(op==='save')return checked('UnifiedTripSavedProposed',access.saveFirst(checked('UnifiedTripSaveProposed',body)));
  checked('UnifiedTripRequestProposed',body);
