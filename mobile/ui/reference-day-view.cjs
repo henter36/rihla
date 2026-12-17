@@ -55,6 +55,20 @@ function quietPlan(plan) {
   return visits.length > 0 && !facts.some(x => x?.verification === 'supported' || x?.basis === 'traveler');
 }
 
+// Options remain outside the scheduled sequence and never become visit cards.
+function planningNotes(plan, day) {
+  const notes = (day.preliminaryOptions ?? []).map(option => {
+    const time = option.proposedStart == null ? '' : ' · وقت مقترح ' + ltr(f.clock(option.proposedStart));
+    return {type: 'note', id: day.id + ':option:' + option.id, time: null,
+      text: 'خيار مبدئي خارج الجدول · ' + rv.cleanTitle(option.title) + time + ' — ' + option.reason};
+  });
+  if (plan.issues?.some(issue => issue.dayId === day.id && issue.code === 'LEG_REVIEW_REQUIRED')) {
+    notes.push({type: 'note', id: day.id + ':review-legs', time: null,
+      text: 'الانتقالات تحتاج إلى مراجعة قبل الاعتماد على هذا الجدول.'});
+  }
+  return notes;
+}
+
 // The same shape as day-model.cjs dayProgramView, so DayScreen shows it unchanged.
 function referenceDayView({plan, dayId, today}) {
   const days = plan?.days ?? [];
@@ -75,6 +89,7 @@ function referenceDayView({plan, dayId, today}) {
     const leg = legsFrom.get(v.id);
     if (leg) items.push(legItem(leg, names));
   }
+  items.push(...planningNotes(plan, day));
   if (day.freeTimeNote) items.push({type: 'note', id: `${day.id}:free`, text: day.freeTimeNote, time: null});
   const legs = items.filter(i => i.type === 'leg');
   const estimatedLegs = legs.filter(l => l.status).length;
@@ -111,6 +126,20 @@ function draftWarning(plan, day, visitId) {
   if (gaps.some(leg => leg.toId === visitId)) notices.push('الانتقال إلى هذا النشاط غير متحقق.');
   if (gaps.some(leg => leg.fromId === visitId)) notices.push('الانتقال بعد هذا النشاط غير متحقق.');
   return notices.join(' ');
+}
+
+// Options remain outside the scheduled sequence and never become visit cards.
+function planningNotes(plan, day) {
+  const notes = (day.preliminaryOptions ?? []).map(option => {
+    const time = option.proposedStart == null ? '' : ' · وقت مقترح ' + ltr(f.clock(option.proposedStart));
+    return {type: 'note', id: day.id + ':option:' + option.id, time: null,
+      text: 'خيار مبدئي خارج الجدول · ' + rv.cleanTitle(option.title) + time + ' — ' + option.reason};
+  });
+  if (plan.issues?.some(issue => issue.dayId === day.id && issue.code === 'LEG_REVIEW_REQUIRED')) {
+    notes.push({type: 'note', id: day.id + ':review-legs', time: null,
+      text: 'الانتقالات تحتاج إلى مراجعة قبل الاعتماد على هذا الجدول.'});
+  }
+  return notes;
 }
 
 // The same shape as activity-model.cjs activityView, so ActivityScreen shows it unchanged.
