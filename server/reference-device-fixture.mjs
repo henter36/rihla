@@ -85,7 +85,7 @@ export function createReferenceDeviceSession({scope,clock=Date.now,replay,partia
    return createPartialReferenceDeviceSession({db,scope,clock});
   }
   if(replay!==undefined){
-   const journey=referenceReplayJourney(db,{ownerId,clock,reportText:replay.reportText,evidenceText:replay.evidenceText});
+   const journey=referenceReplayJourney(db,{ownerId,clock,reportText:replay.reportText,evidenceText:replay.evidenceText,expectedRunId:replay.expectedRunId});
    const handler=createReferenceFixtureHttp({scope,journey,clock,readOwnedAppointments:()=>[],
     summaries:()=>referenceFixtureSummaries(db,{ownerId,now:clock(),referenceFixtures:true}),referenceFixtures:true});
    return {handler,close:()=>db.close()};
