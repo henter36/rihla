@@ -64,8 +64,10 @@ function endDate(form) {
 // #607 (owner, 17 Dec): no consent tick. Pressing «اقترح البرنامج» sends the current inputs, and
 // nothing is sent before it. attemptKey names exactly the values sent: one attempt per key, so a
 // second press or a reload with the same inputs reads the same request back, never a new one.
-const SENT = ['destination', 'zone', 'startDate', 'days', 'adults', 'children', 'basePlace', 'mode', 'start', 'end', 'interests', 'pace', 'fixed'];
-const attemptKey = form => JSON.stringify(SENT.map(k => form?.[k] ?? null));
+function attemptKey(form, now = Date.now()) {
+  // Use the exact serialized request, with a constant placeholder for the per-attempt id.
+  return JSON.stringify(buildRequest(form, '00000000-0000-4000-8000-000000000000', now));
+}
 const SEND_NOTE = 'عند الضغط، تُرسل بيانات الرحلة الحالية لإعداد البرنامج.';
 const UNVERIFIED = 'تعذّر التحقق من طلبك السابق، ولم نرسل طلبًا جديدًا. استرجعه بعد قليل، أو ابدأ طلبًا جديدًا.';
 
