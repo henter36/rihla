@@ -180,9 +180,15 @@ function datesTiming(w) {
   if (w.end) return {kind: 'flexible', anchor: 'end', start: null, end: w.end, text: `العودة ${f.shortDate(w.end)}، والبداية مرنة`};
   return {kind: 'flexible', anchor: 'none', text: 'موعد مرن'};
 }
+// #614: a holiday is a window to travel within, never a pair of travel dates. Its bounds,
+// when known, are shown and sent as the window; dated only if the traveller picks dates.
 function holidayTiming(h) {
-  if (h.start && h.end) return datesTiming({start: h.start, end: h.end});
-  return {kind: 'flexible', anchor: 'holiday', holiday: h, text: `${h.name} · ${f.daysCount(h.days)}`};
+  if (h.start && h.end && Date.parse(h.end) < Date.parse(h.start)) return {kind: 'invalid', error: 'نهاية الإجازة قبل بدايتها.'};
+  let bounds = '';
+  if (h.start && h.end) bounds = ` (${f.shortDate(h.start)} – ${f.shortDate(h.end)})`;
+  else if (h.start) bounds = ` (من ${f.shortDate(h.start)})`;
+  else if (h.end) bounds = ` (حتى ${f.shortDate(h.end)})`;
+  return {kind: 'flexible', anchor: 'holiday', holiday: h, text: `${h.name}${bounds} · ${f.daysCount(h.days)}`};
 }
 const nightsText = n => f.arabicCount(n, {zero: 'دون مبيت', one: 'ليلة واحدة', two: 'ليلتان', few: k => `${k} ليالٍ`, many: k => `${k} ليلة`});
 function datedText(a, b, nights) {
