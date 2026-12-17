@@ -88,7 +88,7 @@ td b{font-weight:700}
 <tr><td>من يحسب الوقت</td><td>النموذج</td><td>حساب الخادم الحالي</td><td>حساب الفجوات مع المشي والهامش</td><td><b>Claude</b>، والنموذج يجدد الدليل فقط (للمراجعة)</td></tr>
 <tr><td>إزالة الرغبة وعدم التكرار</td><td colspan="2">بعد نجاح الحفظ لا قبله، والاعتماد المكرر لا يضيف شيئًا</td><td>«تمت الإضافة مرة واحدة»</td><td><b>اتفاق</b></td></tr>
 <tr><td>أثر الإضافة على اليوم</td><td>—</td><td>اليوم بعد الإضافة</td><td>مقارنة قبل وبعد، والمشي، والهامش قبل الحجز</td><td><b>Astra</b></td></tr>
-<tr><td>لماذا هذا الوقت</td><td>—</td><td>سطر تحت كل خيار</td><td>«كيف اختير هذا الوقت؟»</td><td><b>Astra</b></td></tr>
+<tr><td>لماذا هذا الوقت</td><td>—</td><td>سطر تحت كل خيار</td><td>«كيف نختار الوقت المقترح؟»</td><td><b>Astra</b></td></tr>
 <tr><td>تحقق قريب يغيّر الساعات</td><td>—</td><td>—</td><td>تنبيه بالوقت الجديد</td><td><b>Astra</b>: حالة (ل)</td></tr>
 <tr><td>جدولة البديل</td><td>—</td><td>زر يفتح البديل</td><td>يُجدول ويُعتمد والرغبة الأصلية تبقى</td><td><b>Astra (المقترح الثاني)</b>: حالتا و وز</td></tr>
 <tr><td>انقطاع الرد بعد الحفظ</td><td>—</td><td>—</td><td>يعيد الطلب نفسه برقمه ويسترجع نتيجته</td><td><b>Astra (المقترح الثاني)</b>: حالة ك، ويُرفض الرقم لخيار آخر</td></tr>
@@ -477,9 +477,13 @@ if (typeof module !== 'undefined') module.exports = {selfChecks: selfChecks, res
   function optionsScreen(top) {
     var r = st.res, n = r.options.length;
     var lead = n === 1 ? 'الوقت الوحيد · ' : '<span class="pill p-ok">مقترح</span> ';
+    // Keep the selected slot visible when the other times are collapsed.
+    var first = !st.more && st.pick !== 0
+      ? optionRow(r.options[st.pick], st.pick, '<span class="pill p-sel">اختيارك</span> ')
+      : optionRow(r.options[0], 0, lead);
     var rest = st.more ? r.options.slice(1).map(function (o, k) { return optionRow(o, k + 1, ''); }).join('') : '';
     return head('أين نضع '+st.item.title+'؟', DAY2, true) + '<div class="pad">' + top + evidenceLine(r) +
-      optionRow(r.options[0], 0, lead) + moreButton(n - 1) + rest +
+      first + moreButton(n - 1) + rest +
       '<details class="card"><summary>كيف اختير هذا الوقت؟</summary><p class="muted">كل الأوقات داخل وقت الفتح المتحقق منه، ولا تمس نشاطًا قائمًا أو موعدك المحمي. نقترح الوقت الذي يترك أكبر راحة قبله وهامش بعده معًا، بعد خصم الانتقال. الحساب في الخادم، والنموذج يجدد الدليل فقط، ويُعاد فحص الخيار عند الحفظ.</p></details>' +
       '<button class="btn" data-act="preview">معاينة الإضافة</button></div>';
   }
