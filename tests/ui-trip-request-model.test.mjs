@@ -47,8 +47,25 @@ test('holidays keep their own name, length and source; dated only when the perio
   const summer = {id: 'summer', name: 'الصيف', days: 30};
   assert.equal(m.timing(m.setField(withDest(), 'when', {mode: 'holiday', holiday: term})).text, 'عطلة نهاية الفصل · 5 أيام');
   assert.equal(m.timing(m.setField(withDest(), 'when', {mode: 'holiday', holiday: summer})).text, 'الصيف · 30 يومًا');
-  const known = m.timing(m.setField(withDest(), 'when', {mode: 'holiday', holiday: {...term, start: '2027-03-21', end: '2027-03-25'}}, 'holiday'));
-  assert.equal(known.kind, 'dated');
+  // #614: known bounds stay a window to travel within; only the traveller's own dates are dated.
+  const at = holiday => m.timing(m.setField(withDest(), 'when', {mode: 'holiday', holiday}, 'holiday'));
+  const known = at({...term, start: '2027-03-21', end: '2027-03-25'});
+  assert.equal(known.kind, 'flexible');
+  assert.equal(known.anchor, 'holiday');
+  assert.deepEqual([known.holiday.start, known.holiday.end, known.holiday.days], ['2027-03-21', '2027-03-25', 5]);
+  assert.match(known.text, /^عطلة نهاية الفصل \(.+ – .+\) · 5 أيام$/);
+  const opens = at({...term, start: '2027-03-21'});
+  assert.deepEqual([opens.kind, opens.holiday.start, opens.holiday.end], ['flexible', '2027-03-21', null]);
+  assert.match(opens.text, /\(من /);
+  const closes = at({...term, end: '2027-03-25'});
+  assert.deepEqual([closes.kind, closes.holiday.start, closes.holiday.end], ['flexible', null, '2027-03-25']);
+  assert.match(closes.text, /\(حتى /);
+  assert.equal(at({...term, start: '2027-03-25', end: '2027-03-21'}).kind, 'invalid');
+  const req = consented(m.setField(withDest(), 'when', {mode: 'holiday', holiday: {...term, start: '2027-03-21', end: '2027-03-25'}}, 'holiday'));
+  assert.equal(m.check(req, ACCOUNT).kind, 'flexible');
+  assert.equal(m.toGenerationInput(req, ACCOUNT, {requestId: 'r', basePlace: 'x', zone: 'Europe/Madrid', mode: 'walk'}).reason, 'flexible_needs_contract');
+  // The traveller's own two dates remain a dated trip.
+  assert.equal(m.timing(m.setField(withDest(), 'when', {mode: 'dates', start: '2027-03-21', end: '2027-03-25'})).kind, 'dated');
   assert.throws(() => m.setField(withDest(), 'when', {mode: 'holiday', holiday: {id: 'x'}}), /الإجازة/);
 });
 

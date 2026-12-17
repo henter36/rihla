@@ -48,6 +48,14 @@ test('timing: one date, two dates, month and length, holiday window', () => {
   assert.deepEqual(at({mode: 'month', month: 'يناير', length: 'أسبوع'}), {startDate: null, endDate: null, window: null, durationDays: 7, season: 'يناير'});
   const h = at({mode: 'holiday', holiday: {id: 'mid', name: 'إجازة منتصف العام', days: 9}});
   assert.deepEqual(h, {startDate: null, endDate: null, window: {startDate: null, endDate: null, label: 'إجازة منتصف العام', source: 'holiday'}, durationDays: 9, season: null});
+  // #614: a holiday with known bounds is still a window, never startDate/endDate.
+  const mid = {id: 'mid', name: 'إجازة منتصف العام', days: 9};
+  assert.deepEqual(at({mode: 'holiday', holiday: {...mid, start: '2027-01-10', end: '2027-01-18'}}),
+    {startDate: null, endDate: null, window: {startDate: '2027-01-10', endDate: '2027-01-18', label: 'إجازة منتصف العام', source: 'holiday'}, durationDays: 9, season: null});
+  assert.deepEqual(at({mode: 'holiday', holiday: {...mid, start: '2027-01-10'}}).window,
+    {startDate: '2027-01-10', endDate: null, label: 'إجازة منتصف العام', source: 'holiday'});
+  assert.deepEqual(at({mode: 'holiday', holiday: {...mid, end: '2027-01-18'}}).window,
+    {startDate: null, endDate: '2027-01-18', label: 'إجازة منتصف العام', source: 'holiday'});
 });
 
 test('preferences, assistant messages, chosen places and a protected booking', () => {
