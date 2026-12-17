@@ -30,8 +30,8 @@ test('basics: the request matches GenerationInput; pace maps to a daily cap; bas
   assert.equal(body.consent, true);
 });
 
-test('basics: consent, zone, base place and future dates are checked before any request', () => {
-  assert.match(nt.check({...filled(), consent: false}, NOW), /وافق/);
+test('basics: zone, base place and future dates are checked before any request; no tick (#607)', () => {
+  assert.equal(nt.check({...filled(), consent: undefined}, NOW), null);
   assert.match(nt.check({...filled(), destination: 'مدينة غير معروفة'}, NOW), /البلد/);
   assert.match(nt.check({...filled(), basePlace: ''}, NOW), /المبيت/);
   assert.match(nt.check({...filled(), startDate: '2026-12-01'}, NOW), /مستقبلية/);

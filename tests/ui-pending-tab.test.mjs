@@ -21,6 +21,8 @@ test('tab recovery is restricted to the temporary unified fixture',t=>{
   setup(t);
   assert.equal(pendingTab('a',token,{...health,fixture:false}),null);
   assert.equal(pendingTab('a',token,{...health,generationStrategy:'legacy'}),null);
+  // #607: the dated synthetic host keeps its attempt across a reload too.
+  assert.notEqual(pendingTab('a',token,{...health,generationStrategy:'reference_model'}),null);
   assert.equal(pendingTab('a','preview',health),null);
 });
 test('encrypted pending record survives a reload only with the same credentials and server',async t=>{

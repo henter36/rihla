@@ -27,7 +27,7 @@ function newRequestId(random = Math.random) {
 // The body: the request with its consent. The reference names the consent the traveler gave on
 // this device; the server decides whether the context is authorized (403 otherwise).
 function requestBody(req, account, requestId) {
-  if (!req.consent?.digest) return {ok: false, errors: [{key: 'consent', text: 'الموافقة مطلوبة قبل الإرسال.'}]};
+  if (!req.consent?.digest) return {ok: false, errors: [{key: 'consent', text: 'لم تُرسل هذه البيانات بعد؛ اضغط «أعدّ رحلتي».'}]};
   return uc.toUnifiedRequest(req, account, {requestId, authorizationRef: `consent:${req.consent.digest}`});
 }
 

@@ -39,6 +39,9 @@ function partyBody(e) {
 function toUnifiedRequest(req, account, {requestId, draftId = null, tripId = null, baseRevision = null, authorizationRef}) {
   const c = tr.check(req, account);
   if (!c.ok) return {ok: false, errors: c.errors};
+  // #607: no tick on screen; the press that sends is recorded on the request (grantConsent) and
+  // must cover these exact values, so a body is never built for inputs the traveller did not send.
+  if (!tr.consentView(req, account).valid) return {ok: false, errors: [{key: 'consent', text: 'لم تُرسل هذه البيانات بعد؛ اضغط «أعدّ رحلتي».'}]};
   if (typeof authorizationRef !== 'string' || !authorizationRef) return {ok: false, errors: [{key: 'consent', text: 'لا مرجع تفويض للموافقة.'}]};
   if ((tripId === null) !== (baseRevision === null)) throw new Error('tripId وbaseRevision معًا أو لا شيء');
   const e = tr.effective(req, account);

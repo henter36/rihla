@@ -50,7 +50,8 @@ test('real server: an unknown or ended draft answers 404 GENERATION_DRAFT_UNAVAI
 
 test('screens: kept on generate, cleared on save or dismiss and on sign-out; resume reads once, never generates', () => {
   const flow = read('mobile/ui/screens/NewTripFlow.js'), shell = read('mobile/ui/AppShell.js'), store = read('mobile/ui/offline-store.js'), trips = read('mobile/ui/screens/TripsScreen.js');
-  assert.match(flow, /setAttempt\(requestId\);onAttempt\?\.\(requestId,form\.destination\);return submit\(nt\.buildRequest\(form,requestId\)\)/);
+  // Kept (and, on the synthetic web host, written to the tab) before the request is sent (#607).
+  assert.match(flow, /setAttempt\(requestId\);setAttemptKey\(key\);const body=nt\.buildRequest\(form,requestId\);return Promise\.resolve\(onAttempt\?\.\(requestId,form\.destination\)\)\.then\(\(\)=>submit\(body\)\)/);
   assert.match(flow, /onAttempt\?\.\(null\);onSaved\(/);
   const resume = flow.slice(flow.indexOf('begin.current=()=>{'), flow.indexOf('useEffect(()=>begin.current(),[]);'));
   assert.match(resume, /api\.jobStatus\(id\)/);

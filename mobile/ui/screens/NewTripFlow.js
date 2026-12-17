@@ -114,9 +114,6 @@ function Basics({form,onChange}){
   <Stepper label="الأطفال" value={form.children??0} min={0} max={nt.MAX_PARTY} onChange={v=>set('children',v)}/>
   <Field label="أين ستقيم؟" value={form.basePlace} onChange={v=>set('basePlace',v)} placeholder="اسم الفندق أو الحي" hint="يبدأ منه كل يوم وينتهي إليه، ويُرسل لإعداد البرنامج وحساب الانتقالات."/>
   <MoreDetails form={form} onChange={onChange}/>
-  <Pressable accessibilityRole="checkbox" accessibilityState={{checked:form.consent}} aria-checked={form.consent} onPress={()=>set('consent',!form.consent)} style={[s.consent,form.consent&&s.chipOn]}>
-   <Txt>{form.consent?'☑':'☐'} أوافق على إرسال الوجهة والتواريخ والاهتمامات ومكان إقامتك لإعداد البرنامج.</Txt>
-  </Pressable>
  </View>;
 }
 
@@ -199,7 +196,7 @@ const referenceSaveLabel=(reference,busy)=>{
 export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=null,onAttempt}){
  const [form,setForm]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
  const [step,setStep]=useState(initialStep(resume));// basics → generating → draft → route → review
- const [attempt,setAttempt]=useState(resume?.requestId??null),[draft,setDraft]=useState(null),[wait,setWait]=useState(null);
+ const [attempt,setAttempt]=useState(resume?.requestId??null),[attemptKey,setAttemptKey]=useState(null),[draft,setDraft]=useState(null),[wait,setWait]=useState(null);
  const [route,setRoute]=useState(null),[open,setOpen]=useState(null),[review,setReview]=useState(null),[accepted,setAccepted]=useState(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const [edit,setEdit]=useState(null);// {kind,activityId|dayId,title,options,preview,editId}
@@ -211,7 +208,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   setBusy(true);setError('');
   return promise.then(then).catch(e=>{
    if(e.body?.status==='route_review_blocked'){setReview({...em.reviewView(e.body,route?.template,draft?.model),raw:e.body.repair??null});setStep('review');return}
-   setError(errorText(e));onFail?.();
+   setError(errorText(e));onFail?.(e);
   }).finally(()=>setBusy(false));
  };
  const formError=nt.check(form);
@@ -222,7 +219,8 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  // #320: the server keeps the accepted request; this screen only reads its state while open.
  const timer=useRef(null),alive=useRef(true);
  useEffect(()=>()=>{alive.current=false;clearTimeout(timer.current)},[]);
- const stopJob=text=>{setWait(null);onAttempt?.(null);setAttempt(null);setError(text);setStep('basics')};
+ const forget=()=>{onAttempt?.(null);setAttempt(null);setAttemptKey(null)};
+ const stopJob=text=>{setWait(null);forget();setError(text);setStep('basics')};
  const [outcome,setOutcome]=useState(null);
  const follow=(status,id,n)=>{
   if(!alive.current)return;
@@ -245,14 +243,38 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   if(!gj.routeMissing(e))throw e;
   return api.generate(body).then(d=>({draft:d}));
  });
- const generate=()=>{
-  known.current=ap.emptyKnown();setStep('generating');setWait(null);
-  let id=null;
-  call(api.requestId().then(({requestId})=>{id=requestId;setAttempt(requestId);onAttempt?.(requestId,form.destination);return submit(nt.buildRequest(form,requestId))}),
-   r=>r.draft?showDraft(r.draft):follow(r.status,id,0),()=>setStep('basics'));
+ // #607: one attempt per set of inputs. A second press with the same inputs reads the same request
+ // back; only a refused request (4xx) or changed inputs start a new one. Nothing is resent on its own.
+ const sending=useRef(false);
+ const refused=e=>e!=null&&e.status>=400&&e.status<500&&e.status!==408&&e.status!==429;
+ const readBack=id=>{
+  setStep('generating');setBusy(true);setError('');
+  return api.jobStatus(id).then(st=>follow(st,id,0)).catch(e=>{
+   if(gj.routeMissing(e))return api.read(id).then(showDraft);
+   if(e?.status===404)return stopJob(gj.NOT_FOUND);
+   throw e;
+  }).catch(()=>{setError(nt.UNVERIFIED);setStep('basics')}).finally(()=>{setBusy(false);sending.current=false});
  };
- // The generation may finish after a dropped connection: read it back without searching again.
- const recover=()=>call(api.read(attempt),showDraft);
+ const send=()=>{
+  known.current=ap.emptyKnown();setStep('generating');setWait(null);
+  const key=nt.attemptKey(form);
+  let id=null;
+  call(api.requestId().then(({requestId})=>{id=requestId;setAttempt(requestId);setAttemptKey(key);const body=nt.buildRequest(form,requestId);return Promise.resolve(onAttempt?.(requestId,form.destination)).then(()=>submit(body))}),
+   r=>r.draft?showDraft(r.draft):follow(r.status,id,0),
+   e=>{if(refused(e)){forget()}setStep('basics')}).finally(()=>{sending.current=false});
+ };
+ const generate=()=>{
+  if(sending.current)return;
+  sending.current=true;
+  // A request reopened after a reload has no key here: it is read back too, never replaced unasked.
+  if(attempt&&(attemptKey===null||attemptKey===nt.attemptKey(form)))return readBack(attempt);
+  if(attempt){forget()}
+  send();
+ };
+ const startOver=()=>{
+  if(sending.current){return}
+  sending.current=true;forget();setError('');send();
+ };
  // Reopened after the app closed (#320): read the same request back once; a miss is explained, not retried.
  const begin=useRef(null);
  const legacyResume=id=>api.read(id).then(showDraft).catch(e=>{setError(nt.resumeError(e));setStep('basics')});
@@ -357,7 +379,9 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   {step==='basics'&&<><Basics form={form} onChange={setForm}/>
    {formError&&form.destination.trim()!==''&&<Txt style={s.caption}>{formError}</Txt>}
    <Button title="اقترح البرنامج" disabled={busy||!!formError} onPress={generate}/>
-   {attempt&&<Button variant="outline" title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={recover}/>}</>}
+   <Txt style={s.caption}>{nt.SEND_NOTE}</Txt>
+   {attempt&&<Button variant="outline" title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={()=>{if(!sending.current){sending.current=true;readBack(attempt)}}}/>}
+   {attempt&&error===nt.UNVERIFIED&&<Button variant="quiet" title="ابدأ طلبًا جديدًا" disabled={busy||!!formError} onPress={startOver}/>}</>}
 
   {step==='generating'&&<Card style={[s.gap,{alignItems:'center'}]}>
    <ActivityIndicator color={c.primary} accessibilityLabel="جارٍ التوليد"/>

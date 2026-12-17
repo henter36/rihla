@@ -199,10 +199,10 @@ async function flexibleStep() {
   await act(async () => press(r, 'لديّ وجهة'));
   const input = r.root.findAll(n => n.type === 'TextInput' && n.props.accessibilityLabel === 'إلى أين؟')[0];
   await act(async () => input.props.onChangeText('إسبانيا'));
-  await act(async () => press(r, 'أعدّ رحلتي'));
-  assert.match(shown(r), /الموافقة مطلوبة/);
-  assert.equal(calls.length, 0, 'nothing sent without consent');
-  await act(async () => press(r, 'أوافق على إرسال'));
+  // #607 (owner, 17 Dec): no consent tick; typing sends nothing, the press sends the current inputs.
+  assert.equal(calls.length, 0, 'nothing sent before the press');
+  assert.match(shown(r), /عند الضغط، تُرسل بيانات الرحلة الحالية لإعداد البرنامج\./);
+  assert.doesNotMatch(shown(r), /أوافق على إرسال/);
   await act(async () => press(r, 'أعدّ رحلتي'));
   await settle();
   assert.deepEqual(calls.map(c => c[0]), ['start']);
@@ -232,7 +232,6 @@ async function suggestedStep() {
   };
   let r;
   await act(async () => { r = TR.create(React.createElement(TripStart, {account: {origin: 'الرياض', adults: 2, children: 1, ages: []}, onDated() {}, onCancel() {}, fixture, initialStage: 'request', initialDestination: 'مدريد وإشبيلية'})); });
-  await act(async () => press(r, 'أوافق على إرسال'));
   await act(async () => press(r, 'أعدّ رحلتي'));
   await settle();
   const s = shown(r);
@@ -270,7 +269,7 @@ const STEPS = [
   ['the owner window 09:00–19:00 set on the form: the model plan', windowStep],
   ['refused input (a 09:00–18:00 window this fixture does not serve): words, not a code', refusedStep],
   ['a render error inside ScreenBoundary is a message, not a crash', boundaryStep],
-  ['start from a destination only: consent, an unknown result read back, the flexible plan, saved once', flexibleStep],
+  ['start from a destination only: sent on the press, an unknown result read back, the flexible plan, saved once', flexibleStep],
   ['v28: suggested dates with their reason, the program on them and the group cost', suggestedStep],
   ['#320: a flexible request kept when the app closed is read back, not started again', flexibleResumeStep],
 ];

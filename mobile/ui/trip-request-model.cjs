@@ -319,13 +319,14 @@ function setPlaces(req, places, destination, source) {
 
 // Ready to submit? The destination is the only required value (the plan entry; discovery and a
 // single service ask for what they need instead).
+// #607 (owner, 17 Dec): no consent tick in ordinary trip setup. Pressing the send button sends
+// the current inputs; TripStart records that press with grantConsent just before sending.
 function check(req, account = null) {
   const errors = [];
   if (req.intent.kind === 'plan' && !req.fields.destination && !req.places.length) errors.push({key: 'destination', text: 'اكتب وجهة، أو اختر «لا أعرف أين».'});
   const t = timing(req);
   if (t.kind === 'invalid') errors.push({key: 'when', text: t.error});
   if (conflicts(req).length) errors.push({key: 'conflict', text: 'طلبك يتعارض مع حجزك؛ اختر ما يُعتمد.'});
-  if (!consentView(req, account).valid) errors.push({key: 'consent', text: 'الموافقة مطلوبة قبل الإرسال. لا يُرسل شيء قبلها.'});
   const warnings = [];
   if (t.kind === 'dated' && t.nights === 0) warnings.push('رحلة يوم واحد: نتحقق من إمكانها عند الإعداد.');
   return {ok: errors.length === 0, errors, warnings, kind: t.kind === 'dated' ? 'dated' : 'flexible'};

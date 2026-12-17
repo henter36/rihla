@@ -12,6 +12,6 @@ test('structured hotel receipt reaches the traveler once and a cancellation supp
   const form=mail.bookingForm(confirmed.items[0],Date.parse('2027-01-01T08:00:00Z'));
   assert.deepEqual([form.destination,form.basePlace,form.startDate,form.days],['Istanbul','Example Hotel','2027-01-15',5]);
   assert.deepEqual(form.fixed,[]);
-  assert.equal(form.consent,false);
+  assert.equal('consent' in form,false);
   assert.deepEqual(mail.arrivalsView(cancelled),[]);
 });

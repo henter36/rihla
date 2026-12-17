@@ -81,7 +81,6 @@ function Request({req,account,setReq,onSubmit,onBack}){
  const [error,setError]=useState(null);
  const set=(k,v)=>{try{setReq(r=>tr.setField(r,k,v,'typed'));setError(null)}catch(error_){setError(error_.message)}};
  const e=tr.effective(req,account);
- const consent=tr.consentView(req,account);
  const check=tr.check(req,account);
  const [tried,setTried]=useState(false);
  const send=()=>{setTried(true);if(check.ok)onSubmit()};
@@ -103,14 +102,10 @@ function Request({req,account,setReq,onSubmit,onBack}){
    </Pressable>}
   </Card>
   {error&&<Banner tone="danger" text={error}/>}
-  <Pressable accessibilityRole="checkbox" accessibilityState={{checked:consent.valid}} aria-checked={consent.valid} onPress={()=>setReq(r=>consent.valid?{...r,consent:null}:tr.grantConsent(r,account))} style={[s.check,consent.valid&&s.checkOn]}>
-   <Txt>{consent.valid?'☑':'☐'} أوافق على إرسال {consent.text} لإعداد الرحلة.</Txt>
-  </Pressable>
-  {consent.changed&&<Txt style={s.caption}>تغيّر ما سيُرسل، فأعد الموافقة.</Txt>}
   {tried&&check.errors.map(x=><Banner key={x.key} tone="danger" text={x.text}/>)}
   {check.warnings.map(w=><Banner key={w} tone="info" text={w}/>)}
   <Button title="أعدّ رحلتي" onPress={send}/>
-  <Txt style={s.caption}>{check.kind==='dated'?'نكمل البرنامج المؤرخ في الخطوة التالية. لا حجز ولا دفع.':'دون تاريخين نبدأ بخطة مرنة، ونحوّلها إلى برنامج مؤرخ متى حددت الموعد. لا حجز ولا دفع.'}</Txt>
+  <Txt style={s.caption}>{check.kind==='dated'?'نكمل البرنامج المؤرخ في الخطوة التالية. لا يُرسل شيء قبلها، ولا حجز ولا دفع.':`دون تاريخين نبدأ بخطة مرنة. ${nt.SEND_NOTE} لا حجز ولا دفع.`}</Txt>
  </View>;
 }
 
@@ -256,7 +251,8 @@ export default function TripStart({account=null,arrivals=[],onStartFrom,onForwar
   setError(null);
   const h=tr.toNewTripForm(req,account,base,nt.MAX_DAYS);
   if(h.ok){onDated(h.form);return}
-  if(h.reason==='flexible'){setStage('flexible');return}
+  // #607: pressing «أعدّ رحلتي» sends the current inputs; the request carries that press as its consent.
+  if(h.reason==='flexible'){setReq(r=>tr.grantConsent(r,account));setStage('flexible');return}
   setError(h.text);
  };
  const toDates=()=>{setReq(r=>tr.setField(r,'when',{mode:'dates',start:null,end:null},'typed'));setStage('request')};
@@ -283,6 +279,5 @@ const s=StyleSheet.create({
  srcAssumed:{color:c.warnFg,backgroundColor:c.warnBg},
  input:{minHeight:44,borderWidth:1,borderColor:c.border,borderRadius:10,paddingHorizontal:12,textAlign:'right',backgroundColor:c.surface,fontSize:size.md},
  check:{minHeight:44,padding:12,borderRadius:12,borderWidth:1,borderColor:c.border,backgroundColor:c.surface,justifyContent:'center'},
- checkOn:{borderColor:c.primary,backgroundColor:c.primarySoft},
  main:{minHeight:72,padding:space.lg,borderRadius:16,backgroundColor:c.primary,gap:4,justifyContent:'center'},
 });

@@ -217,7 +217,7 @@ test('current contract: only dated requests with lodging, zone and mode are sent
   assert.equal(ok.ok, true);
   assertSchema('GenerationInput', ok.body);
   assert.deepEqual(ok.body.travelers, {adults: 2, children: 1});
-  assert.equal(m.toGenerationInput(withDest(), ACCOUNT, {requestId: RID}).reason, 'invalid', 'no consent, no request');
+  assert.equal(m.toGenerationInput(m.newRequest({id: 'x', now: NOW}), ACCOUNT, {requestId: RID}).reason, 'invalid', 'no destination, no request');
 });
 
 test('account comes from saved preferences only: home city and usual travelers', () => {
