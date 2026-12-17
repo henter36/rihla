@@ -50,7 +50,7 @@ const MAX_DAYS = 14;// owner decision (#113, 2026-12-06); server accepts and rev
 const iso = ms => new Date(ms).toISOString().slice(0, 10);
 const MAX_PARTY = 20;
 function initialForm(now = Date.now()) {
-  return {destination: '', startDate: iso(now + 14 * DAY), days: 3, adults: 1, children: 0, basePlace: '', zone: null, mode: 'walk', start: '09:00', end: '20:00', interests: [], pace: 'balanced', consent: false};
+  return {destination: '', startDate: iso(now + 14 * DAY), days: 3, adults: 1, children: 0, basePlace: '', zone: null, mode: 'walk', start: '09:00', end: '20:00', interests: [], pace: 'balanced'};
 }
 
 // Zone: explicit choice wins; otherwise derived from the destination.
@@ -61,8 +61,15 @@ function endDate(form) {
   return Number.isFinite(t) ? iso(t + (form.days - 1) * DAY) : '';
 }
 
+// #607 (owner, 17 Dec): no consent tick. Pressing «اقترح البرنامج» sends the current inputs, and
+// nothing is sent before it. attemptKey names exactly the values sent: one attempt per key, so a
+// second press or a reload with the same inputs reads the same request back, never a new one.
+const SENT = ['destination', 'zone', 'startDate', 'days', 'adults', 'children', 'basePlace', 'mode', 'start', 'end', 'interests', 'pace', 'fixed'];
+const attemptKey = form => JSON.stringify(SENT.map(k => form?.[k] ?? null));
+const SEND_NOTE = 'عند الضغط، تُرسل بيانات الرحلة الحالية لإعداد البرنامج.';
+const UNVERIFIED = 'تعذّر التحقق من طلبك السابق، ولم نرسل طلبًا جديدًا. استرجعه بعد قليل، أو ابدأ طلبًا جديدًا.';
+
 function buildRequest(form, requestId, now = Date.now()) {
-  if (!form.consent) throw new Error('وافق على إرسال الوجهة والتواريخ والاهتمامات ومكان إقامتك أولًا.');
   const zone = zoneOf(form);
   if (!zone) throw new Error('اختر البلد ليُحسب توقيت الوجهة.');
   if (!Number.isInteger(form.days) || form.days < 1 || form.days > MAX_DAYS) throw new Error(`عدد الأيام من 1 إلى ${MAX_DAYS}.`);
@@ -259,5 +266,5 @@ function resumeError(e) {
   return generationError(e);
 }
 
-module.exports = {MAX_PARTY, initialForm, buildRequest, check, endDate, zoneFor, zoneOf, draftView, draftSummary, generationError, editError, editRequest, optionsView, editPreviewView, ZONES, INTERESTS, PACES, MAX_DAYS,
+module.exports = {MAX_PARTY, initialForm, buildRequest, attemptKey, SEND_NOTE, UNVERIFIED, check, endDate, zoneFor, zoneOf, draftView, draftSummary, generationError, editError, editRequest, optionsView, editPreviewView, ZONES, INTERESTS, PACES, MAX_DAYS,
   PENDING_TTL_MS, pendingRecord, dayHours, setDayHour, readPending, pendingView, resumeError, reopenOnReturn};

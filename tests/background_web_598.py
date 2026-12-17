@@ -77,7 +77,6 @@ def exercise(browser, width):
             page.get_by_label('الانطلاق من', exact=True).fill('الرياض')
             click('زيادة البالغون')
             click('زيادة الأطفال')
-            click('أوافق على إرسال', 'checkbox', False)
             click('أعدّ رحلتي')
             retry = page.get_by_role('button', name='استرجع الخطة')
             retry.wait_for()

@@ -250,7 +250,6 @@ try{
   const before=requests.size;
   await press('button','أعدّ رحلتي');
   await until(async()=>(await lines()).some(l=>l.startsWith('الموافقة مطلوبة')),'consent asked before sending');
-  await press('checkbox','أوافق على إرسال',false);
   await shot('start-request');
   await press('button','أعدّ رحلتي');
   await until(()=>exists('button','حدّد التاريخين'),'the flexible plan');
@@ -266,7 +265,6 @@ try{
   assert.ok(day,'a selectable day');
   await pressAt(`[...document.querySelectorAll('[aria-label=${q(day)}]')].filter(e=>e.getClientRects().length)[0]`,'departure '+day);
   await pressAt(`[...document.querySelectorAll('[aria-label=${q(day)}]')].filter(e=>e.getClientRects().length).pop()`,'return '+day);
-  await press('checkbox','أوافق على إرسال',false);
   await press('button','أعدّ رحلتي');
   await until(()=>exists('button','اقترح البرنامج'),'the dated request continues in the form');
   const kept=await evaluate(`document.querySelector('input[aria-label="إلى أين؟"]')?.value`);
@@ -398,7 +396,6 @@ try{
   await type('أين ستقيم؟','fixture-base');
   await press('radio','1');
   await press('button','تفاصيل إضافية (اختياري)',false);await sleep(200);await press('checkbox','فن');
-  await press('checkbox','أوافق',false);
   await press('button','اقترح البرنامج');
   await until(()=>exists('button',rv.SAVE.cta),'model plan shown',90000);
   const draft=bodies.findLast(b=>b.method==='GET'&&/^\/itineraries\/[0-9a-f-]{36}$/.test(b.path))?.json;
@@ -451,7 +448,6 @@ try{
    await until(async()=>(await lines()).some(l=>l.includes('الموافقة')),'consent asked first');
    assert.equal(pilot.calls(),0,'no dispatch before consent');
   }
-  await press('checkbox','أوافق على إرسال',false);
   await press('button','أعدّ رحلتي');
   await until28();
   const shown=await lines();
@@ -538,7 +534,6 @@ try{
  await type('أين ستقيم؟','فندق اصطناعي');
  await press('radio','3');
  await press('button','تفاصيل إضافية (اختياري)',false);await sleep(200);await press('checkbox','فن');
- await press('checkbox','أوافق',false);
  await press('button','اقترح البرنامج');
  if(referenceStub)await referenceChecks();
  else{

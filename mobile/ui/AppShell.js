@@ -271,7 +271,8 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   tab.read().then(text=>{
    if(!active||!text)return;
    const record=nt.readPending(text);
-   if(fx.flexibleResume(record))setPendingRecord(record);
+   // #607: a dated attempt is read back after a reload too, never sent again.
+   if(record)setPendingRecord(record);
    else tab.clear();
   });
   return ()=>{active=false};
@@ -290,7 +291,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   setPendingRecord(record);
   const text=record&&JSON.stringify(record);
   try{if(record)store?.savePending(text);else store?.clearPending()}catch{/* device storage unavailable: the flow still works */}
-  if(flexible)return tab?.save(text);
+  if(record)return tab?.save(text);
   tab?.clear();
  }};
  const persist=(patch)=>{

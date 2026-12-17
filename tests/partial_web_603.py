@@ -32,7 +32,6 @@ def fill(page):
     page.get_by_role('button',name='2026-12-22').first.click()
     page.get_by_role('button',name='2026-12-23').last.click()
     click('زيادة البالغون')
-    click('أوافق على إرسال','checkbox',False)
     click('أعدّ رحلتي')
     page.get_by_label('أين ستقيم؟',exact=True).fill('مبيت اصطناعي')
     click('تفاصيل إضافية','button',False)
@@ -46,7 +45,6 @@ def fill(page):
     for name in ('الساعة 14','الدقيقة 30','ساعة ونصف'):
         click(name,'radio')
     click('أضفه')
-    click('أوافق','checkbox',False)
     click('اقترح البرنامج')
 
 
@@ -88,7 +86,7 @@ def booking_entry(page,width):
     page.get_by_role('button',name='لديّ حجوزات').click()
     page.get_by_text('من حجزك',exact=True).wait_for()
     assert page.get_by_label('إلى أين؟',exact=True).input_value()=='إسطنبول'
-    assert not page.get_by_role('checkbox',name='أوافق على إرسال').is_checked()
+    assert page.get_by_role('checkbox',name='أوافق على إرسال').count()==0
     body=page.locator('body').inner_text()
     assert '2027-01-15' in body and 'تنتهي في 2027-01-19' in body
     assert 'وقت الوصول غير متحقق' in body
@@ -104,7 +102,7 @@ def booking_entry(page,width):
     page.get_by_text('وقت الوصول غير متحقق',exact=False).wait_for(state='detached')
     assert badge.count()==0
     assert page.get_by_text('الوصول إلى مطار إسطنبول',exact=True).count()==0
-    assert not page.get_by_role('checkbox',name='أوافق على إرسال').is_checked()
+    assert page.get_by_role('checkbox',name='أوافق على إرسال').count()==0
     page.get_by_role('button',name='رجوع',exact=True).click()
     # Reopening via Trips or the trip-start hub must use the unchanged inbox suggestion.
     for via_hub in (False,True):
@@ -118,7 +116,7 @@ def booking_entry(page,width):
         page.get_by_text('وقت الوصول غير متحقق',exact=False).first.wait_for()
         page.get_by_text('الوصول إلى مطار إسطنبول',exact=True).first.wait_for()
         assert page.get_by_label('إلى أين؟',exact=True).input_value()=='إسطنبول'
-        assert not page.get_by_role('checkbox',name='أوافق على إرسال').is_checked()
+        assert page.get_by_role('checkbox',name='أوافق على إرسال').count()==0
         page.get_by_role('button',name='رجوع',exact=True).click()
     print(width,'booking prefill, removal, Trips and hub re-open with consent off OK')
 
@@ -138,7 +136,7 @@ def lodging_entry(page,token,width,snapshot):
     body=page.locator('body').inner_text()
     assert '2027-01-15' in body and 'تنتهي في 2027-01-19' in body
     assert 'وقت مقترح' not in body and 'وقت الوصول غير متحقق' not in body
-    assert not page.get_by_role('checkbox',name='أوافق على إرسال').is_checked()
+    assert page.get_by_role('checkbox',name='أوافق على إرسال').count()==0
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.screenshot(path=OUT/f'{width}-hotel-dates.png')
     hotel.evaluate("el=>el.scrollIntoView({block:'center'})")

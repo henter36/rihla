@@ -1,7 +1,8 @@
-// Same-tab recovery for the synthetic flexible web host only. The temporary
-// credential is re-entered on reload, never written to browser storage.
+// Same-tab recovery for the synthetic web hosts only (flexible and, since #607, the dated
+// reference host). The temporary credential is re-entered on reload, never written to storage.
+const HOSTS = new Set(['unified_fixture', 'reference_model']);
 function pendingTab(base, token, health) {
-  if (health?.fixture !== true || health.generationStrategy !== 'unified_fixture' ||
+  if (health?.fixture !== true || !HOSTS.has(health.generationStrategy) ||
       !/^rihla-fixture-[a-f0-9]{48}$/.test(token) || typeof window === 'undefined') return null;
   const encoder = new TextEncoder();
   const digest = label => globalThis.crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify([label, base, token])));

@@ -39,10 +39,10 @@ test('arrivals: unlinked bookings with a suggestion become «صمّم الرحل
   assert.match(mm.arrivalsView(inbox)[0].review, /راجع التواريخ/);
 });
 
-test('booking pre-fills «رحلة جديدة» (dates, zone, fixed arrival); consent is still asked; long stays are clipped', () => {
+test('booking pre-fills «رحلة جديدة» (dates, zone, fixed arrival); nothing is sent until «اقترح البرنامج»; long stays are clipped', () => {
   const s = ex('booking-inbox').items[0].tripSuggestion;
   const form = mm.formFromSuggestion(s, NOW);
-  assert.deepEqual([form.destination, form.startDate, form.days, form.zone, form.consent, form.fromBooking], ['إسطنبول', '2027-01-15', 5, 'Europe/Istanbul', false, true]);
+  assert.deepEqual([form.destination, form.startDate, form.days, form.zone, 'consent' in form, form.fromBooking], ['إسطنبول', '2027-01-15', 5, 'Europe/Istanbul', false, true]);
   assert.deepEqual(form.fixed, [{date: '2027-01-15', title: 'الوصول إلى مطار إسطنبول', place: 'إسطنبول', start: '14:00', duration: '60'}]);
   const body = nt.buildRequest({...form, basePlace: 'فندق', consent: true}, '3f2b8c1e-5d4a-4b6c-9e7f-0a1b2c3d4e5f', NOW);
   assertSchema('GenerationInput', body);
@@ -205,7 +205,7 @@ test('an itinerary suggestion cannot establish a missing flight arrival time', (
   assert.equal(mm.bookingForm(matching,NOW).timeReview,undefined);
   const uncertain = {...matching,extracted:{...matching.extracted,unverifiedFields:['startTime']}};
   assert.match(mm.bookingForm(uncertain,NOW).timeReview,/وقت الوصول غير متحقق/);
-  assert.equal(mm.bookingForm(flight,NOW).consent,false);
+  assert.equal('consent' in mm.bookingForm(flight,NOW),false);
 });
 
 test('booking warning follows only the suggested slots, even if a personal appointment sorts first', () => {
