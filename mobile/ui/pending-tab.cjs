@@ -1,0 +1,46 @@
+// Same-tab recovery for the synthetic flexible web host only. The temporary
+// credential is re-entered on reload, never written to browser storage.
+function pendingTab(base, token, health) {
+  if (health?.fixture !== true || health.generationStrategy !== 'unified_fixture' ||
+      !/^rihla-fixture-[a-f0-9]{48}$/.test(token) || typeof window === 'undefined') return null;
+  const encoder = new TextEncoder();
+  const digest = label => globalThis.crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify([label, base, token])));
+  let generation = 0;
+  let slot;
+  async function keys() {
+    const id = await digest('rihla.pending.slot.v1');
+    slot = 'rihla.pending.' + Array.from(new Uint8Array(id), byte => byte.toString(16).padStart(2, '0')).join('');
+    return globalThis.crypto.subtle.importKey('raw', await digest('rihla.pending.key.v1'), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  }
+  async function save(text) {
+    const current = ++generation;
+    try {
+      const key = await keys();
+      const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+      const bytes = await globalThis.crypto.subtle.encrypt({name: 'AES-GCM', iv}, key, encoder.encode(text));
+      if (current !== generation) return false;
+      window.sessionStorage.setItem(slot, JSON.stringify([...iv, ...new Uint8Array(bytes)]));
+    } catch { /* existing in-memory recovery remains available */ }
+    return current === generation;
+  }
+  async function read() {
+    const current = generation;
+    try {
+      const key = await keys();
+      const raw = window.sessionStorage.getItem(slot);
+      if (!raw || current !== generation) return null;
+      const data = JSON.parse(raw);
+      if (!Array.isArray(data) || !data.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255)) return null;
+      const bytes = new Uint8Array(data);
+      const cleartext = await globalThis.crypto.subtle.decrypt({name: 'AES-GCM', iv: bytes.slice(0, 12)}, key, bytes.slice(12));
+      return current === generation ? new TextDecoder().decode(cleartext) : null;
+    } catch { return null; }
+  }
+  function clear() {
+    generation++;
+    try { if (slot) window.sessionStorage.removeItem(slot); } catch { /* storage unavailable */ }
+  }
+  return {read, save, clear};
+}
+
+module.exports = {pendingTab};
