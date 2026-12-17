@@ -44,5 +44,5 @@ test('entry: a dev build reopens the shell directly, and «خروج» forgets th
   assert.match(app, /onExit=\{\(\)=>\{clearDevSession\(\);setShell\(null\)\}\}/);
   assert.match(app, /disconnect=\{\(\)=>\{clearDevSession\(\);setSession\(null\)\}\}/);
   // A stale connection can be left from the shell's error screen as well.
-  assert.match(read('mobile/ui/AppShell.js'), /title="غيّر الاتصال" onPress=\{\(\)=>\{store\?\.clear\(\);onExit\(\)\}\}/);
+  assert.match(read('mobile/ui/AppShell.js'), /title="غيّر الاتصال" onPress=\{\(\)=>\{tab\?\.clear\(\);store\?\.clear\(\);onExit\(\)\}\}/);
 });

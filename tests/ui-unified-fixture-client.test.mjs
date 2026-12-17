@@ -119,7 +119,9 @@ test('#320: a flexible request in flight is resumed only with its own id and exa
 
 test('#320: the screen keeps the request before sending, reads a resumed one back, and never resends on re-render', () => {
   const screen = readFileSync(new URL('../mobile/ui/screens/TripStart.js', import.meta.url), 'utf8');
-  assert.match(screen, /if\(step==='start'\)attempt\.current\(requestId,/);
+  const before = screen.indexOf("const writing=step==='start'&&attempt.current(requestId,");
+  const send = screen.indexOf("Promise.resolve(writing).then(ok=>ok===false?null:fixture.start(body.body))");
+  assert.ok(before >= 0 && send > before, 'the initial request waits for the pending record');
   assert.match(screen, /const first=resumed\?'recover':'start';/);
   assert.match(screen, /\},\[fixture,body,requestId\]\);/, 'the handler is not a dependency of sending');
   const shell = readFileSync(new URL('../mobile/ui/AppShell.js', import.meta.url), 'utf8');
