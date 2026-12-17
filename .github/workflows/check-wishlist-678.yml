@@ -33,11 +33,12 @@ jobs:
           check();press('find');press('more');q('[data-pick="1"]').click();press('more');check();
           if(!q('[data-pick="1"]:checked')||q('[data-pick="0"]')) throw Error('selection lost');
           for(const a of ['preview','route','approve','reopen']){press(a);check()}
-          if(q('#screen').textContent.includes('10:05')&&q('.fixed'))document.title='PASS-'+innerWidth;
+          if(q('#screen').textContent.includes('10:05')&&q('.fixed'))parent.postMessage('PASS-'+innerWidth,'*');
           </script>
           HTML
           for width in 320 390; do
-            google-chrome --headless --disable-gpu --window-size="$width,900" --dump-dom "file://$RUNNER_TEMP/view.html" > "$RUNNER_TEMP/dom"
+            echo "<!doctype html><title>pending</title><script>onmessage=e=>document.title=e.data</script><iframe width='$width' height='900' src='view.html'></iframe>" > "$RUNNER_TEMP/frame.html"
+            google-chrome --headless --disable-gpu --window-size=900,1000 --virtual-time-budget=3000 --dump-dom "file://$RUNNER_TEMP/frame.html" > "$RUNNER_TEMP/dom"
             grep -o '<title>[^<]*' "$RUNNER_TEMP/dom"
             grep -q "<title>PASS-$width</title>" "$RUNNER_TEMP/dom"
           done
