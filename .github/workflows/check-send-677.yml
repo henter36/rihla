@@ -26,6 +26,7 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "47f6f9323dab3176d8ea1ddebf52c6d7a6cc484a"
           npm --prefix core ci --no-audit --no-fund
           npm --prefix mobile ci --no-audit --no-fund
+          (cd mobile && npm install --no-save --package-lock=false --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4)
           npm --prefix core run build
           python -m pip install --quiet playwright
           python - <<'PY'
