@@ -25,7 +25,7 @@ def connect(page, token):
 
 def exercise(pw,width):
  with subprocess.Popen(['node','scripts/device-fixture.mjs','--reference-report',REPORT,EVIDENCE],stdout=subprocess.PIPE,text=True) as proc:
- try:
+  try:
     token=next(line.split(': ',1)[1].strip() for line in proc.stdout if line.startswith('Temporary fixture token'))
     b=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
     page=b.new_page(viewport={'width':width,'height':844},locale='ar-SA')
@@ -105,7 +105,7 @@ def exercise(pw,width):
     assert posts==['/itineraries/jobs','/itineraries/'+data['requestId']+'/approve']
     assert not errors
     print(width,'OK: identical saved plan after reload, 3 visits, 4 legs, one job, one save, no booking')
- finally:
+  finally:
     proc.terminate()
     if 'page' in locals() and sys.exc_info()[0]:
         print(page.locator('body').inner_text()[-750:].replace(token,'[redacted]'))
