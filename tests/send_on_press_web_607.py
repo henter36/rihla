@@ -30,8 +30,8 @@ def run(browser, width, case):
             page = browser.new_page(viewport={'width': width, 'height': 844}, locale='ar-SA')
             page.set_default_timeout(9000)
             page.clock.set_fixed_time('2026-12-15T12:00:00Z')
-            posts, reads, errors = [], [], []
-            state = {'drop_post': case in ('lost', 'unverified', 'reload'), 'drop_read': case == 'unverified'}
+            posts, reads, errors, ids = [], [], [], []
+            state = {'drop_post': case in ('lost', 'spacing', 'unverified', 'reload'), 'drop_read': case == 'unverified'}
 
             def route(r):
                 if not r.request.url.startswith(BASE + '/'):
@@ -39,6 +39,7 @@ def run(browser, width, case):
                 path = unquote(urlsplit(r.request.url).path)
                 if r.request.method == 'POST' and path == JOBS:
                     posts.append(path)
+                    ids.append(r.request.post_data_json['requestId'])
                     if state['drop_post']:
                         state['drop_post'] = False
                         reply = r.fetch(max_redirects=0)
@@ -67,13 +68,18 @@ def run(browser, width, case):
                 go.dblclick()
                 page.get_by_text(PALACE, exact=False).first.wait_for(timeout=20000)
                 assert posts == [JOBS], posts
-            elif case == 'lost':
+            elif case in ('lost', 'spacing'):
                 go.click()
                 go.wait_for(timeout=20000)
                 assert posts == [JOBS]
+                if case == 'spacing':
+                    lodging = page.get_by_label('أين ستقيم؟', exact=True)
+                    lodging.fill('مبيت اصطناعي ')
+                    assert lodging.input_value().endswith(' ')
                 go.click()
                 page.get_by_text(PALACE, exact=False).first.wait_for(timeout=20000)
-                assert posts == [JOBS] and len(reads) >= 1, (posts, reads)
+                assert posts == [JOBS] and reads, (posts, reads)
+                assert all(path == JOBS + '/' + ids[0] for path in reads), reads
             elif case == 'unverified':
                 go.click()
                 go.wait_for(timeout=20000)
@@ -108,6 +114,6 @@ def run(browser, width, case):
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path='/usr/bin/google-chrome')
     for width in (320, 390):
-        for case in ('double', 'lost', 'unverified', 'reload'):
+        for case in ('double', 'lost', 'spacing', 'unverified', 'reload'):
             run(browser, width, case)
     browser.close()

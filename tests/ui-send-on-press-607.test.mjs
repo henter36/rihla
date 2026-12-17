@@ -44,12 +44,17 @@ test('«أعدّ رحلتي» records the press on the request, so only pressed 
 
 test('one attempt per set of sent values', () => {
   const form = {...nt.initialForm(NOW), destination: 'إسطنبول', basePlace: 'فندق'};
-  const key = nt.attemptKey(form);
-  assert.equal(nt.attemptKey({...form}), key);
-  for (const [k, v] of Object.entries({destination: 'أنقرة', startDate: '2027-02-01', days: 4, adults: 2, children: 1, basePlace: 'آخر',
-    zone: 'Europe/Istanbul', mode: 'transit', start: '10:00', end: '19:00', interests: ['food'], pace: 'full', fixed: [{title: 'x'}]})) {
-    assert.notEqual(nt.attemptKey({...form, [k]: v}), key, k);
+  const key = nt.attemptKey(form, NOW);
+  for (const change of [{}, {basePlace: 'فندق '}, {destination: ' إسطنبول'}, {fixed: []}, {zone: 'Europe/Istanbul'}]) {
+    assert.equal(nt.attemptKey({...form, ...change}, NOW), key);
   }
+  const fixed = [{date: form.startDate, title: 'زيارة', place: 'المتحف', start: '11:00', duration: '45'}];
+  for (const [k, v] of Object.entries({destination: 'مدريد', startDate: '2027-02-01', days: 4, adults: 2, children: 1, basePlace: 'آخر',
+    zone: 'Europe/Madrid', mode: 'transit', start: '10:00', end: '19:00', interests: ['food'], pace: 'full', fixed})) {
+    assert.notEqual(nt.attemptKey({...form, [k]: v}, NOW), key, k);
+  }
+  const edited = [{...fixed[0], title: 'زيارة ', duration: '045'}];
+  assert.equal(nt.attemptKey({...form, fixed: edited}, NOW), nt.attemptKey({...form, fixed}, NOW));
 });
 
 test('a second press reads the same attempt back; only a refusal or new inputs start another', () => {
