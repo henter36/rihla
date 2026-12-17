@@ -7,11 +7,14 @@ try{
  const unifiedScenario=unifiedV28?JSON.parse(readFileSync(new URL('../server/fixtures/unified-v28-device.json',import.meta.url),'utf8')):undefined;
  const referencePartial=argv[0]==='--reference-partial';
  const referenceModel=argv[0]==='--reference-model'||referenceReport||referencePartial;
- if(referenceReport&&argv.length<3)throw new Error('Usage: --reference-report REPORT.json EVIDENCE.json [--lan-tls PRIVATE_IP CERT.pem KEY.pem]');
- const referenceReplay=referenceReport?{reportText:readFileSync(argv[1],'utf8'),evidenceText:readFileSync(argv[2],'utf8')}:undefined;
+ if(referenceReport&&argv.length<3)throw new Error('Usage: --reference-report REPORT.json EVIDENCE.json [--expect-run RUN_ID] [--lan-tls PRIVATE_IP CERT.pem KEY.pem]');
+ const explicitRun=referenceReport&&argv[3]==='--expect-run';
+ if(explicitRun&&!/^[A-Za-z0-9_-]{1,64}$/.test(argv[4]??''))throw new Error('Invalid --expect-run');
+ const referenceReplay=referenceReport?{reportText:readFileSync(argv[1],'utf8'),evidenceText:readFileSync(argv[2],'utf8'),
+  ...(explicitRun?{expectedRunId:argv[4]}:{})}:undefined;
  let offset=0;
  if(modelFirst||referenceModel||unifiedV28)offset=1;
- if(referenceReport)offset=3;
+ if(referenceReport)offset=explicitRun?5:3;
  const rest=argv.slice(offset),bookingChanges=rest[0]==='--booking-changes';
  const [flag,...args]=bookingChanges?rest.slice(1):rest;
  let generationStrategy='legacy';

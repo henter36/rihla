@@ -121,6 +121,18 @@ function publicReplayFixture(){
  const text=JSON.stringify(raw);
  return {reportText:text,evidenceText:JSON.stringify({...evidence,runId:raw.runId,reportSha256:createHash('sha256').update(text).digest('hex')})};
 }
+test('operator must explicitly select the new report run; byte binding still applies',()=>{
+ const old=publicReplayFixture(), runId='fresh-madrid-test';
+ const reportText=JSON.stringify({...JSON.parse(old.reportText),runId});
+ const evidenceText=JSON.stringify({...JSON.parse(old.evidenceText),runId,
+  reportSha256:createHash('sha256').update(reportText).digest('hex')});
+ const scope={authorized:()=>true,assertLive(){}},clock=()=>Date.parse(now);
+ const replay={reportText,evidenceText};
+ assert.throws(()=>createReferenceDeviceSession({scope,clock,replay}),{code:'REFERENCE_FIXTURE_INPUT_INVALID'});
+ assert.throws(()=>createReferenceDeviceSession({scope,clock,replay:{...replay,expectedRunId:'wrong-run'}}),{code:'REFERENCE_FIXTURE_INPUT_INVALID'});
+ assert.throws(()=>createReferenceDeviceSession({scope,clock,replay:{reportText:reportText+' ',evidenceText,expectedRunId:runId}}),{code:'REFERENCE_REPLAY_INVALID'});
+ createReferenceDeviceSession({scope,clock,replay:{...replay,expectedRunId:runId}}).close();
+});
 test('operator report replay host saves the unchanged observed plan and rejects mismatched inputs',async()=>{
  const replay=publicReplayFixture(),clock=()=>Date.parse(now);
  const scope={authorized:()=>true,assertLive(){}};
