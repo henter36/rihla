@@ -166,15 +166,18 @@ function useFlexible(fixture,req,account,resume,onAttempt){
   let live=true;
   setState({busy:true});
   // Kept on the device before it is sent, so closing the app cannot lose it.
-  if(step==='start')attempt.current(requestId,body.body.context.destination.value??'',body.body);
-  fixture[step](body.body).then(env=>{
+  const writing=step==='start'&&attempt.current(requestId,body.body.context.destination.value??'',body.body);
+  const pending=writing?Promise.resolve(writing).then(ok=>ok===false?null:fixture.start(body.body)):fixture[step](body.body);
+  pending.then(env=>{
+   if(!live||!env)return;
    const next=fx.attemptView(env,requestId);
    if(FINAL.has(next.kind))attempt.current(null);
-   if(live)setState(next);
+   setState(next);
   },e=>{
+   if(!live)return;
    const next=fx.errorView(e,step);
    if(FINAL.has(next.kind))attempt.current(null);
-   if(live)setState(next);
+   setState(next);
   });
   return ()=>{live=false};
  },[fixture,body,requestId]);

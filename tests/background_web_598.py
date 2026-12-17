@@ -91,7 +91,18 @@ def exercise(browser, width):
             capture('waiting')
             assert exchange('advance') == 301000
             page.clock.fast_forward(301000)
-            retry.click()
+            # Lose all React state before saving. Reconnect to the same synthetic host.
+            keys = page.evaluate("Object.keys(sessionStorage).filter(k=>k.startsWith('rihla.pending.'))")
+            assert len(keys) == 1
+            raw = page.evaluate('k=>sessionStorage.getItem(k)', keys[0])
+            assert token not in raw and 'مدريد' not in raw and 'requestId' not in raw
+            page.reload()
+            connect()
+            click('رحلاتي', 'tab')
+            resume = page.get_by_role('button', name='استرجعه', exact=True)
+            resume.wait_for()
+            capture('before-save')
+            resume.click()
             save = page.get_by_role('button', name='احفظ في رحلاتي')
             save.wait_for()
             assert replies[-1] == 'draft_ready'
@@ -100,6 +111,7 @@ def exercise(browser, width):
                 save.click()
             trip = saved.value.json()
             page.get_by_role('button', name='افتح الخطة').wait_for()
+            assert page.evaluate('k=>sessionStorage.getItem(k)', keys[0]) is None
             page.reload()
             connect()
             click('رحلاتي', 'tab')
@@ -112,7 +124,7 @@ def exercise(browser, width):
             assert posts == ['requests', 'recover', 'recover', 'save']
             assert exchange('finish') == ['POST', 'GET', 'GET']
             assert not errors
-            print(width, 'OK: 301s simulated, one provider POST, two polls, one save, identical reopen')
+            print(width, 'OK: 301s simulated, one provider POST, two polls, pre-save reload, one save, identical reopen')
         except Exception:
             print(width, posts, replies)
             raise

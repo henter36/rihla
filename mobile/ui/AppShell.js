@@ -261,7 +261,21 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const snapshotRef=React.useRef({models:{}});
  // #320: the request ID of a new trip still being built, kept per account on the device.
  const [pendingRecord,setPendingRecord]=useState(null);
- useEffect(()=>{if(store?.loadPending)setPendingRecord(nt.readPending(store.loadPending()))},[store]);
+ const tab=source.pendingTab;
+ useEffect(()=>{
+  if(!store?.loadPending)return;
+  const local=nt.readPending(store.loadPending());
+  setPendingRecord(local);
+  if(!tab||local)return;
+  let active=true;
+  tab.read().then(text=>{
+   if(!active||!text)return;
+   const record=nt.readPending(text);
+   if(fx.flexibleResume(record))setPendingRecord(record);
+   else tab.clear();
+  });
+  return ()=>{active=false};
+ },[store,tab]);
  // «ما يهمّك الآن» (#411): ticks kept per account on the device, so reopening the app keeps them.
  const [checksText,setChecksText]=useState('');
  useEffect(()=>{try{setChecksText(store?.loadChecks?.()??'')}catch{setChecksText('')}},[store]);
@@ -274,7 +288,10 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const pending={record:pendingRecord,remember:(requestId,destination,flexible=null)=>{
   const record=requestId?{...nt.pendingRecord(requestId,destination),...(flexible?{flexible:{body:flexible}}:{})}:null;
   setPendingRecord(record);
-  try{if(record)store?.savePending(JSON.stringify(record));else store?.clearPending()}catch{/* device storage unavailable: the flow still works */}
+  const text=record&&JSON.stringify(record);
+  try{if(record)store?.savePending(text);else store?.clearPending()}catch{/* device storage unavailable: the flow still works */}
+  if(flexible)return tab?.save(text);
+  tab?.clear();
  }};
  const persist=(patch)=>{
   snapshotRef.current={...snapshotRef.current,...patch,models:{...snapshotRef.current.models,...(patch.models??{})}};
@@ -548,7 +565,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!(sheet||placing||editFlow)),today);
  if(!fontsLoaded||(!data&&!error))return <SafeAreaView style={s.center}><ActivityIndicator color={c.primary}/></SafeAreaView>;
  // A remembered development connection can go stale (#306): leave it from the error screen too.
- if(!data)return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/>{onExit&&<Button variant="quiet" title="غيّر الاتصال" onPress={()=>{store?.clear();onExit()}}/>}</SafeAreaView>;
+ if(!data)return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/>{onExit&&<Button variant="quiet" title="غيّر الاتصال" onPress={()=>{tab?.clear();store?.clear();onExit()}}/>}</SafeAreaView>;
  const phase=nav.phaseOf(data.focus);
  const flowOpen=!!(sheet||placing||editFlow);// one full-screen flow at a time over the program
  const refTrip=program&&rv.fromTripModel(program.model);
@@ -559,7 +576,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   load();
  };
  return <ResultSourceContext.Provider value={data.resultSource??null}><SafeAreaView style={s.safe}>
-  {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{previewLabel(source.preview)}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
+  {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{previewLabel(source.preview)}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{tab?.clear();store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
   <ShellHeader active={dest==='more'||dest==='account'} onMore={()=>{setNote('');setDest('more')}}/>
   <View style={{flex:1}} role="main">
    {offline&&<View style={{padding:12}} role="status"><Banner text={`${om.freshness(offline.savedAt,Date.now())} · ${om.OFFLINE_NOTE}`}/></View>}
