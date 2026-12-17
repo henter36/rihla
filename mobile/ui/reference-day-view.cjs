@@ -128,20 +128,6 @@ function draftWarning(plan, day, visitId) {
   return notices.join(' ');
 }
 
-// Options remain outside the scheduled sequence and never become visit cards.
-function planningNotes(plan, day) {
-  const notes = (day.preliminaryOptions ?? []).map(option => {
-    const time = option.proposedStart == null ? '' : ' · وقت مقترح ' + ltr(f.clock(option.proposedStart));
-    return {type: 'note', id: day.id + ':option:' + option.id, time: null,
-      text: 'خيار مبدئي خارج الجدول · ' + rv.cleanTitle(option.title) + time + ' — ' + option.reason};
-  });
-  if (plan.issues?.some(issue => issue.dayId === day.id && issue.code === 'LEG_REVIEW_REQUIRED')) {
-    notes.push({type: 'note', id: day.id + ':review-legs', time: null,
-      text: 'الانتقالات تحتاج إلى مراجعة قبل الاعتماد على هذا الجدول.'});
-  }
-  return notes;
-}
-
 // The same shape as activity-model.cjs activityView, so ActivityScreen shows it unchanged.
 function referenceActivityView({plan, dayId, visitId}) {
   const index = (plan?.days ?? []).findIndex(d => d.id === dayId);

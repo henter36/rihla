@@ -375,6 +375,8 @@ def exercise(browser,width,drop=False):
             # Read-only replay of a conditional plan on the saved-day screen.
             before=list(posts)
             def conditional(route):
+                if route.request.method!='GET':
+                    return route.fallback()
                 response=route.fetch(max_redirects=0)
                 model=response.json()
                 plan=json.loads(Path('contracts/examples/proposed/reference-plan.json').read_text())['plan']
@@ -384,7 +386,7 @@ def exercise(browser,width,drop=False):
                                            note='مراجعة الانتقالات',requiresTravelerInput=False))
                 model['referencePlan']=plan
                 route.fulfill(json=model)
-            page.route(BASE+'/trips/'+saved_id+'/model',conditional,times=1)
+            page.route(BASE+'/trips/'+saved_id+'/model',conditional)
             page.reload()
             connect(page,token)
             page.get_by_role('tab',name='رحلاتي').click()
