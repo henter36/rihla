@@ -1,0 +1,61 @@
+name: Check send recovery 677
+on:
+  push:
+    branches: [ui/check-send-677-47f6f93]
+    paths: ['.github/workflows/check-send-677.yml']
+permissions:
+  contents: read
+  checks: read
+  pull-requests: read
+jobs:
+  preview:
+    if: github.event.deleted == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: refs/pull/677/merge
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Prepare isolated fixture
+        run: |
+          test "$(git rev-parse HEAD^2)" = "47f6f9323dab3176d8ea1ddebf52c6d7a6cc484a"
+          npm --prefix core ci --no-audit --no-fund
+          npm --prefix mobile ci --no-audit --no-fund
+          npm --prefix core run build
+          python -m pip install --quiet playwright
+          python - <<'PY'
+          from pathlib import Path
+          src=Path('tests/send_on_press_web_607.py').read_text()
+          a=src.index("            elif case == 'lost':")
+          b=src.index('                go.click()',src.index('assert posts == [JOBS]',a))
+          src=src[:b]+"""                page.get_by_label('أين ستقيم؟', exact=True).fill('مبيت اصطناعي ')
+          """+src[b:]
+          src=src.replace("assert posts == [JOBS] and len(reads) >= 1, (posts, reads)", "print('RESULT', width, len(posts), len(reads), flush=True)")
+          Path('probe.py').write_text(src.replace("('double', 'lost', 'unverified', 'reload')","('lost',)"))
+          PY
+      - name: Exercise original
+        run: |
+          (cd mobile && ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/before")
+          python probe.py "$RUNNER_TEMP/before"
+      - name: Test review suggestion in disposable checkout
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('mobile/ui/new-trip-model.cjs')
+          s=p.read_text()
+          p.write_text(s[:s.index('const SENT =')]+"""function attemptKey(form, now = Date.now()) {
+            // Use the exact serialized request, with a constant placeholder for the per-attempt id.
+            return JSON.stringify(buildRequest(form, '00000000-0000-4000-8000-000000000000', now));
+          }
+          """+s[s.index('const SEND_NOTE ='):])
+          PY
+          (cd mobile && ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/after")
+          python probe.py "$RUNNER_TEMP/after" | tee "$RUNNER_TEMP/results"
+          grep -E '^RESULT 320 1 [1-9]' "$RUNNER_TEMP/results"
+          grep -E '^RESULT 390 1 [1-9]' "$RUNNER_TEMP/results"
+          python tests/send_on_press_web_607.py "$RUNNER_TEMP/after"
