@@ -1,0 +1,128 @@
+"""From repo root: python tests/background_web_598.py WEB_EXPORT. Synthetic #671 transport only."""
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright
+
+BASE = 'http://127.0.0.1:8788'
+API = '/unified-trip-fixture/'
+ROOT = Path(sys.argv[1]).resolve()
+OUT = Path('evidence')
+OUT.mkdir(exist_ok=True)
+
+
+def exercise(browser, width):
+    page = browser.new_page(viewport={'width': width, 'height': 844}, locale='ar-SA')
+    page.set_default_timeout(9000)
+    page.clock.set_fixed_time('2026-12-17T04:00:00Z')
+    posts, errors, replies = [], [], []
+    page.on('pageerror', lambda error: errors.append(type(error).__name__))
+    with subprocess.Popen(['node', 'scripts/device-fixture.mjs', '--unified-v28'],
+                          stdout=subprocess.PIPE, text=True) as host, subprocess.Popen(
+            ['node', 'tests/background_web_driver.mjs'], stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, text=True) as driver:
+        def exchange(op, body=None):
+            print(json.dumps(dict(op=op, body=body)), file=driver.stdin, flush=True)
+            return json.loads(driver.stdout.readline())
+
+        def route(r):
+            req = r.request
+            if not req.url.startswith(BASE + '/'):
+                return r.abort()
+            path = urlsplit(req.url).path
+            if path.startswith(API):
+                op = path[len(API):]
+                if req.method == 'POST':
+                    assert op in ('requests', 'recover', 'save')
+                    posts.append(op)
+                else:
+                    assert req.method == 'GET' and (op == 'trips' or op.startswith('trips/'))
+                value = exchange(op, req.post_data_json if req.method == 'POST' else None)
+                if op in ('requests', 'recover'):
+                    replies.append(value['status'])
+                if op == 'requests':  # Accepted by the ledger; browser never receives the reply.
+                    return r.abort('connectionreset')
+                return r.fulfill(json=value)
+            assert req.method == 'GET'
+            asset = (ROOT / ('index.html' if path == '/' else path[1:])).resolve()
+            if asset.is_relative_to(ROOT) and asset.is_file():
+                return r.fulfill(path=asset)
+            return r.continue_()
+
+        def click(name, role='button', exact=True):
+            page.get_by_role(role, name=name, exact=exact).click()
+
+        def connect():
+            click('متابعة')
+            page.get_by_placeholder('رمز الاختبار المؤقت', exact=False).fill(token)
+            click('اتصل بالخادم', exact=False)
+            click('افتح الواجهة الجديدة على هذا الخادم', exact=False)
+            page.get_by_text('وين ودّك تروح؟', exact=True).wait_for()
+
+        def capture(stage):
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            page.screenshot(path=OUT / f'{width}-{stage}.png')
+
+        try:
+            token = next(line.split(': ', 1)[1].strip() for line in host.stdout
+                         if line.startswith('Temporary fixture token'))
+            page.route('**/*', route)
+            page.goto(BASE)
+            connect()
+            page.get_by_label('إلى أين؟', exact=True).fill('مدريد وإشبيلية')
+            click('ابدأ')
+            page.get_by_label('الانطلاق من', exact=True).fill('الرياض')
+            click('زيادة البالغون')
+            click('زيادة الأطفال')
+            click('أوافق على إرسال', 'checkbox', False)
+            click('أعدّ رحلتي')
+            retry = page.get_by_role('button', name='استرجع الخطة')
+            retry.wait_for()
+            capture('lost')
+            click('البداية', 'tab')
+            with page.expect_response(BASE + API + 'recover'):
+                click('رحلاتي', 'tab')
+            retry.wait_for()
+            assert replies == ['unknown_outcome', 'unknown_outcome']
+            capture('waiting')
+            assert exchange('advance') == 301000
+            page.clock.fast_forward(301000)
+            retry.click()
+            save = page.get_by_role('button', name='احفظ في رحلاتي')
+            save.wait_for()
+            assert replies[-1] == 'draft_ready'
+            capture('ready')
+            with page.expect_response(BASE + API + 'save') as saved:
+                save.click()
+            trip = saved.value.json()
+            page.get_by_role('button', name='افتح الخطة').wait_for()
+            page.reload()
+            connect()
+            click('رحلاتي', 'tab')
+            with page.expect_response(BASE + API + 'trips/' + trip['id']) as read:
+                click('افتح الخطة')
+            assert read.value.json() == trip
+            for city in ('Madrid', 'Sevilla'):
+                page.get_by_text(city, exact=True).first.wait_for()
+            capture('reopened')
+            assert posts == ['requests', 'recover', 'recover', 'save']
+            assert exchange('finish') == ['POST', 'GET', 'GET']
+            assert not errors
+            print(width, 'OK: 301s simulated, one provider POST, two polls, one save, identical reopen')
+        except Exception:
+            print(width, posts, replies, page.locator('body').inner_text()[-650:])
+            raise
+        finally:
+            host.terminate()
+            driver.terminate()
+            page.close()
+
+
+with sync_playwright() as pw:
+    app = pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
+    for size in (320, 390):
+        exercise(app, size)
+    app.close()
