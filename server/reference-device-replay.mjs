@@ -9,13 +9,13 @@ import {replayReferencePilot} from './reference-pilot-replay.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
 const invalid=()=>fail('REFERENCE_FIXTURE_INPUT_INVALID');
-export function referenceReplayJourney(db,{ownerId,clock,reportText,evidenceText}){
+export function referenceReplayJourney(db,{ownerId,clock,reportText,evidenceText,expectedRunId='MAD22-REFERENCE-01-SOL'}){
  if(typeof reportText!=='string'||typeof evidenceText!=='string'){throw invalid()}
  const replay=replayReferencePilot(reportText,{evidenceText,now:new Date(clock()).toISOString()});
  const [day]=replay.plan.days;
  // This acceptance case is public Madrid, two adults, no fixed appointments.
  // Refuse to substitute a different plan or pretend incomplete evidence passed.
- if(replay.runId!=='MAD22-REFERENCE-01-SOL'||replay.diagnosticsAfter.length||
+ if(!/^[A-Za-z0-9_-]{1,64}$/.test(expectedRunId)||replay.runId!==expectedRunId||replay.diagnosticsAfter.length||
   day.city!=='مدريد'||day.visits.length!==3||day.legs.length!==4||
   day.preliminaryOptions.length||!replay.plan.sources.length||
   day.visits.some(v=>v.kind==='protected')||day.legs.some(l=>l.mode!=='walk')||
