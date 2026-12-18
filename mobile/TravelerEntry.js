@@ -3,10 +3,12 @@
 // which #19 delivers. Until then the build says plainly that sign-in is not available and never
 // falls back to a development connection.
 import React from 'react';
-import {SafeAreaView,StyleSheet,Text,View} from 'react-native';
+import WebStart from './ui/WebStart';
+import {Platform,SafeAreaView,StyleSheet,Text,View} from 'react-native';
 const {color:c,space,size}=require('./ui/tokens.cjs');
 
 export default function TravelerEntry({config}){
+ if(Platform.OS==='web')return <WebStart problem={config.problem}/>;
  const text=config.problem??'تسجيل الدخول غير متاح في هذه النسخة بعد. ستعمل الرحلات والحساب فور تفعيله.';
  return <SafeAreaView style={s.safe}>
   <View style={s.body} role="main">

@@ -10,6 +10,7 @@ import TripsScreen from './screens/TripsScreen';
 import NewTripFlow from './screens/NewTripFlow';
 import TripStart,{FlexiblePlan} from './screens/TripStart';
 import {useResultSource,ResultSourceContext} from './fixture-context';
+import {useWebStartState} from './web-draft';
 import HomeScreen from './screens/HomeScreen';
 import {MoreScreen,ShellHeader,SoonTab} from './screens/ShellExtras';
 import {openExternal,useMail} from './use-mail';
@@ -116,7 +117,7 @@ function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,o
  // «ابدأ من أي شيء» (#583): a new trip starts here; a dated request continues in the form below.
  // A flexible plan in flight when the app closed (#320) resumes here too, read back, not started again.
  const flexResume=fx.flexibleResume(newTrip?.resume);
- if(newTrip&&!newTrip.initial&&(!newTrip.resume||flexResume))return <ScreenBoundary onBack={()=>setNewTrip(false)}><TripStart initialStage={newTrip.stage} initialDestination={newTrip.destination??''} account={account} arrivals={mail.arrivals} onStartFrom={fromBooking} onForward={onForward} onDated={initial=>setNewTrip({initial})} onCancel={()=>setNewTrip(false)}
+ if(newTrip&&!newTrip.initial&&(!newTrip.resume||flexResume))return <ScreenBoundary onBack={()=>setNewTrip(false)}><TripStart initialStage={newTrip.stage} initialDestination={newTrip.destination??''} initialRequest={newTrip.request} account={account} arrivals={mail.arrivals} onStartFrom={fromBooking} onForward={onForward} onDated={initial=>setNewTrip({initial})} onCancel={()=>setNewTrip(false)}
   fixture={fixture} onSaved={onFlexibleSaved} resume={flexResume} onAttempt={pending.remember}/></ScreenBoundary>;
  // A render error here shows a message instead of closing the app (#21); the saved request stays.
  if(newTrip)return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source)} initial={newTrip.initial} resume={newTrip.resume??null} onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
@@ -299,6 +300,7 @@ function ShellStatus({fontsLoaded,data,error,load,onExit,tab,store}){
 }
 
 export default function AppShell({source,today,name,onExit,offlineStore}){
+ const webStart=useWebStartState();
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
  const [offline,setOffline]=useState(null);// {savedAt} while showing the stored copy
  const [store,setStore]=useState(null);
@@ -348,9 +350,9 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   if(!store?.optedIn())return;
   try{store.save(JSON.stringify(om.buildSnapshot({...snapshotRef.current,savedAt:Date.now()})))}catch{/* storage full or unavailable: keep working online */}
  };
- const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(null),[note,setNote]=useState('');
+ const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(webStart.destination),[note,setNote]=useState('');
  const {opened,partial,program,setProgram}=useOpenedProgram();
- const [newTrip,setNewTrip]=useState(false);
+ const [newTrip,setNewTrip]=useState(webStart.flow);
  const [flexTrip,setFlexTrip]=useState(null);// a saved flexible plan open in «رحلاتي»: {id,loading,view,error}
  // One transport object for the session, so a re-render never sends the flexible request again.
  const fixture=useMemo(()=>fx.fixtureApi(source),[source]);
