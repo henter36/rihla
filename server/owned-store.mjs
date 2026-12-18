@@ -10,6 +10,8 @@ import {preferencesAccess} from './traveler-preferences.mjs';
 import {detectTripGaps} from './trip-gaps.mjs';
 import {ownedReturnPlanPreview,ownedReturnPlanSnapshot} from './return-plan-owner.mjs';
 import {initializeWishlists,wishlistAccess} from './wishlist.mjs';
+import {initializeWishlistEvidence,wishlistEvidenceAccess} from './wishlist-evidence.mjs';
+import {initializeWishlistReceipts,wishlistReceiptAccess} from './wishlist-receipts.mjs';
 import {initializeBookingMailAliases,bookingMailAliasesAccess} from './booking-mail-aliases.mjs';
 import {initializeBookingInbox,bookingInboxAccess,refreshBookingAssociations} from './booking-inbox.mjs';
 import {initializeConfirmedPlaces,confirmedPlacesAccess} from './confirmed-places.mjs';
@@ -56,6 +58,8 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
    `);
    initializeGenerationJobMetadata(db);
    initializeWishlists(db,true);
+   initializeWishlistEvidence(db,true);
+   initializeWishlistReceipts(db,true);
    initializeBookingMailAliases(db);
    initializeBookingInbox(db);
    initializeBookingRequests(db);
@@ -89,6 +93,8 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
  const insert=record=>db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)').run(record.trip.id,ownerId,record.trip.revision,JSON.stringify(record));
  const preferences=preferencesAccess(db,ownerId,true);
  const wishlists=wishlistAccess(db,ownerId,{owned:true,clock});
+ const wishlistEvidence=wishlistEvidenceAccess(db,ownerId,{owned:true});
+ const wishlistReceipts=wishlistReceiptAccess(db,ownerId,{owned:true});
  const bookingMail=bookingMailAliasesAccess(db,ownerId,{clock});
  const bookingInbox=bookingInboxAccess(db,ownerId,{clock});
  const bookingRequests=bookingRequestsAccess(db,ownerId,{clock});
@@ -118,6 +124,11 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
  return Object.freeze({
   ...preferences,
   ...wishlists,
+  readWishlistEvidence:wishlistEvidence.read,
+  writeWishlistEvidence:wishlistEvidence.write,
+  removeWishlistEvidence:wishlistEvidence.remove,
+  findWishlistReceipt:wishlistReceipts.find,
+  insertWishlistReceiptInTransaction:wishlistReceipts.insertInTransaction,
   ...bookingMail,
   ...bookingInbox,
   ...bookingRequests,
@@ -203,7 +214,9 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
    if(!r||r.trip.revision!==rev||t.revision!==rev+1)return false;
    return writeAtomic(recordFor(t,r.notes),rev);
   },
-  saveRouteReviewed:(t,rev,choices,proposalId,affected,confirmedPlaces,reused)=>{
+  // alsoInTransaction(t), when given, runs inside the same transaction after the schedule write and
+  // before COMMIT (#605: wishlist removal and receipt). If it throws, nothing is kept.
+  saveRouteReviewed:(t,rev,choices,proposalId,affected,confirmedPlaces,reused,alsoInTransaction)=>{
    db.exec('BEGIN IMMEDIATE');
    try{
     const r=getRecord(t.id);
@@ -216,6 +229,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
     if(!write(recordFor(t,r.notes,[...retained,...choices]),rev)){db.exec('ROLLBACK');return false}
     if(confirmedPlaces!==undefined){places.replaceApproved(t,affected,confirmedPlaces)}
     recordSupportApproval(db,{ownerId,tripId:t.id,proposalId,baseRevision:rev,appliedRevision:t.revision,at:clock()});
+    alsoInTransaction?.(t);
     db.exec('COMMIT');return true;
    }catch(e){db.exec('ROLLBACK');throw e}
   },
