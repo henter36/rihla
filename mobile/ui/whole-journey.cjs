@@ -60,9 +60,17 @@ function status(item) {
 const mode = item => join([modes[item.mode] ?? 'انتقال',item.durationMinutes == null ? null : item.durationMinutes+' دقيقة',price(item.cost,item.costEvidence)]);
 function transport(segment) {
   const route = 'من '+segment.fromPlace.name+' إلى '+segment.toPlace.name;
+  const times = join([time(segment.departAt),time(segment.arriveAt)]);
+  const estimate = times && segment.timing?.basis === 'model_estimate';
   return {title:join([roles[segment.role],mode(segment),status(segment)]),
-    lines:[join([route,time(segment.departAt),time(segment.arriveAt)]),
+    lines:[join([route,estimate && 'توقيت تقديري',times]),
       ...segment.alternatives.map(a=>'بديل · '+mode(a))]};
+}
+function lodgingLine(group,option) {
+  const pick = group.selection === 'proposed' && group.chosenOptionId === option.id &&
+    option.origin === 'model_suggestion' && option.bookingStatus === 'proposal_only';
+  return join([option.name,option.area,pick ? 'ترشيح النموذج' : status(option),
+    price(option.pricePerNight,option.priceEvidence)]);
 }
 // Use local calendar dates as supplied, never the browser's time zone.
 function belongs(segment,day,j,binding) {
@@ -78,8 +86,8 @@ function journeyRows(j,dayId) {
   const binding = j.dayBindings.find(b=>b.dayId===day.id);
   const rows = j.travelSegments.filter(t=>belongs(t,day,j,binding)).map(segment=>transport(segment));
   const group = j.lodging.find(g=>binding && g.id===binding.lodgingGroupId && g.stopId===binding.stopId && g.nights.includes(day.date));
-  if (group?.options.length) rows.push({title:'خيارات المبيت لهذه الليلة',lines:group.options.map(o=>
-    join([o.name,o.area,status(o),price(o.pricePerNight,o.priceEvidence)]))});
+  if (group?.options.length) rows.push({title:'خيارات المبيت لهذه الليلة',
+    lines:group.options.map(option=>lodgingLine(group,option))});
   return rows;
 }
 // An uncertain acknowledgement must leave the pending request available for recovery.
@@ -90,4 +98,3 @@ function savedRevision(reply,draft) {
   return trip.revision===draft.trip.revision+1 ? trip.revision : null;
 }
 module.exports = {wholePlan,journeyRows,savedRevision};
-

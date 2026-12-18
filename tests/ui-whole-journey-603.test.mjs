@@ -221,3 +221,38 @@ test('only the advertised synthetic whole host receives whole jobs through the e
   assert.deepEqual(await source(health).acceptWholeJob(sample.input),{requestId,status:'queued'});
   assert.deepEqual(calls,[[base+'/itineraries/jobs','POST',sample.input]]);
 });
+
+test('the model lodging pick follows its ID in the draft and saved days, never array order',()=>{
+  for(const source of [rv.fromDraft(sample.draft),rv.fromTripModel(sample.saved)]){
+    const j=structuredClone(source.journey);
+    const group=j.lodging[0];
+    const [first,second]=group.options;
+    group.chosenOptionId=second.id;
+    const lines=id=>whole.journeyRows(j,id).find(row=>row.title==='خيارات المبيت لهذه الليلة').lines;
+    for(const id of ['d1','d2']){
+      const [a,b]=lines(id);
+      assert.ok(a.includes(first.name) && b.includes(second.name));
+      assert.doesNotMatch(a,/ترشيح النموذج/);
+      assert.match(b,/ترشيح النموذج/);
+      assert.doesNotMatch(b,/حجز موثّق/);
+    }
+    assert.ok(lines('d3').every(line=>!line.includes(second.name)));
+    second.bookingStatus='traveler_reported';
+    assert.match(lines('d1')[1],/بحسب المسافر/);
+    assert.doesNotMatch(lines('d1')[1],/ترشيح النموذج/);
+    second.bookingStatus='proposal_only';
+    group.selection='unselected';
+    group.chosenOptionId=null;
+    assert.doesNotMatch(lines('d1').join(' '),/ترشيح النموذج/);
+  }
+});
+
+test('flight time estimates are marked independently of prices',()=>{
+  const j=structuredClone(sample.draft.journey);
+  const flight=j.travelSegments[0];
+  flight.cost=null;
+  const line=()=>whole.journeyRows(j,'d1')[0].lines[0];
+  assert.match(line(),/توقيت تقديري/);
+  flight.timing.basis='unknown';
+  assert.doesNotMatch(line(),/توقيت تقديري/);
+});
