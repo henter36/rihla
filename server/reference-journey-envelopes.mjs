@@ -5,7 +5,7 @@
 import {restoreConditionalReferencePlan} from './reference-draft-snapshot.mjs';
 import {readNativeReferenceTripView} from './reference-native-snapshot.mjs';
 import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
-import {ownedTripRecordReader,isNativeReferenceTrip} from './owned-trip-record-reader.mjs';
+import {ownedTripRecordReader,isNativeReferenceTrip,isWholeReferenceTrip} from './owned-trip-record-reader.mjs';
 import {readReferenceTripRecord} from './reference-trip-record.mjs';
 import {referenceQuestionBody,readReferenceQuestionBody} from './reference-question-body.mjs';
 import {referenceReviewBody,readReferenceReviewBody} from './reference-review-body.mjs';
@@ -77,7 +77,7 @@ function savedPhase(first,last,now){
 // booking/link/manage state. actionCount counts surfaced actions (none here).
 export function referenceFixtureSummaries(db,{ownerId,now,referenceFixtures=false}={}){
  if(referenceFixtures!==true||!Number.isSafeInteger(now)||now<0){throw invalid()}
- return ownedTripRecordReader(db,ownerId).list().filter(record=>isNativeReferenceTrip(record)).map(({trip})=>{
+ return ownedTripRecordReader(db,ownerId).list().filter(record=>isNativeReferenceTrip(record)&&!isWholeReferenceTrip(record)).map(({trip})=>{
   const days=trip.referencePlan.days,first=days[0],last=days.at(-1);
   const cities=[...new Set(days.map(day=>day.city))];
   return {kind:'private_reference_trip',id:trip.id,revision:trip.revision,
