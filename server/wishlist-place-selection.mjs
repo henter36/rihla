@@ -4,7 +4,7 @@
 import {wishlistSourceAccess} from './wishlist-source-store.mjs';
 import {wishlistEvidenceAccess} from './wishlist-evidence.mjs';
 
-const fail=(code,status)=>Object.assign(Error(code),{code,status});
+const fail=(code,status)=>Object.assign(new Error(code),{code,status});
 const id=x=>typeof x==='string'&&x.trim().length>0&&x.length<=256&&!/[\x00-\x1f\x7f]/.test(x);
 
 export function initializeWishlistPlaceIdentities(db){
