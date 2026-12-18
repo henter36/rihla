@@ -261,7 +261,14 @@ function checklistProps(focus,checksText,toggleCheck){
 const tabBadge=(phase,badge)=>phase==='during'?null:badge;
 const previewLabel=preview=>preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي';
 
-const hasProgramFlow=(sheet,placing,editFlow)=>!!(sheet||placing||editFlow);
+function offlineDetails(store,optedIn,offline){
+ return {available:!!store,optedIn,freshness:offline?om.freshness(offline.savedAt,Date.now()):null};
+}
+function useOpenedProgram(){
+ const [opened,setOpened]=useState(null);
+ const partial=opened?.partial;
+ return {opened,partial,program:partial?null:opened,setProgram:setOpened};
+}
 function ShellStatus({fontsLoaded,data,error,load,onExit,tab,store}){
  if(!fontsLoaded||(!data&&!error))return <SafeAreaView style={s.center}><ActivityIndicator color={c.primary}/></SafeAreaView>;
  // A remembered development connection can go stale (#306): leave it from the error screen too.
@@ -319,10 +326,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   try{store.save(JSON.stringify(om.buildSnapshot({...snapshotRef.current,savedAt:Date.now()})))}catch{/* storage full or unavailable: keep working online */}
  };
  const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(null),[note,setNote]=useState('');
- const [opened,setOpened]=useState(null);
- const setProgram=setOpened;
- const partial=opened?.partial;
- const program=partial?null:opened;// {tripId,title,model,dayId,visit}
+ const {opened,partial,program,setProgram}=useOpenedProgram();
  const [newTrip,setNewTrip]=useState(false);
  const [flexTrip,setFlexTrip]=useState(null);// a saved flexible plan open in «رحلاتي»: {id,loading,view,error}
  // One transport object for the session, so a re-render never sends the flexible request again.
@@ -603,8 +607,8 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  };
  const homeAction=v=>{setNote('');if(v.action==='now'){setDest('now');return}if(v.action==='flexible'){openFlexible(v.tripId);return}setDest('trips');void openProgram(v.tripId)};
 
- const flowOpen=hasProgramFlow(sheet,placing,editFlow);// one full-screen flow at a time over the program
- const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!flowOpen),today);
+ const flowOpen=!!(sheet||placing||editFlow);// one full-screen flow at a time over the program
+ const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!(sheet||placing||editFlow)),today);
  if(!fontsLoaded||!data)return <ShellStatus {...{fontsLoaded,data,error,load,onExit,tab,store}}/>;
  const phase=nav.phaseOf(data.focus);
  const offlineReference=offlineSource(source);
@@ -653,7 +657,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
      saving={editing.saving} error={editing.error} onSave={saveEditor} onCancel={()=>setEditing(null)}/>}
    {dest==='account'&&privacy&&<PrivacyArea privacy={privacy} preview={!!source.preview} closePrivacy={closePrivacy} sendPrivacy={sendPrivacy} downloadExport={downloadExport}/>}
    {dest==='account'&&!editing&&!privacy&&<AccountScreen view={views.account} name={name} error={error} onToggle={toggle} onOpen={openEditor}
-     offlineInfo={{available:!!store,optedIn,freshness:offline?om.freshness(offline.savedAt,Date.now()):null}} onOfflineToggle={setOfflineOptIn}
+     offlineInfo={offlineDetails(store,optedIn,offline)} onOfflineToggle={setOfflineOptIn}
      mail={mail.account}
      onCopyAddress={a=>Clipboard.setStringAsync(a).then(()=>setNote('نُسخ العنوان')).catch(()=>setError('تعذر النسخ'))}/>}
    {/* Assistant button returns when the assistant exists; no button that only says «المرحلة التالية». */}
