@@ -1,3 +1,4 @@
+import {matchesTrip,applyRefresh} from '../mobile/ui/program-refresh.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -43,4 +44,26 @@ test('unusable options cannot hide the schedule or create an unsafe provider lin
   assert.equal(gaps.length,1);
   assert.equal(gaps[0].options.length,0);
   assert.equal(gaps[0].empty,'لا اقتراحات متاحة الآن.');
+});
+
+test('reloading a foreign or stale model never writes the offline cache, view or options',()=>{
+  const model = {id:'trip-A',revision:4,days:[{id:'d1',fixed:'12:00'}]};
+  const current = {tripId:model.id,model,dayId:'d1',gaps:sample};
+  const updates = [];
+  const args = {current,tripId:model.id,cached:model,persist:value=>updates.push(value),
+    setProgram:update=>updates.push(update(current)),refreshGaps:(id,revision)=>updates.push([id,revision])};
+  for (const reply of [{id:'trip-B',revision:99},{id:'trip-A',revision:3},{id:'trip-A',revision:4.5},null]) {
+    assert.equal(matchesTrip(reply,model.id,model),false);
+    assert.equal(applyRefresh({...args,model:reply}),false);
+  }
+  const fresh = {...model,revision:5};
+  assert.equal(applyRefresh({...args,model:fresh,current:null}),false);
+  assert.equal(applyRefresh({...args,model:fresh,current:{...current,tripId:'trip-B'}}),false);
+  assert.equal(applyRefresh({...args,model:fresh,cached:{...model,revision:6}}),false);
+  assert.equal(applyRefresh({...args,model,current:{...current,model:fresh}}),false);
+  assert.deepEqual(updates,[]);
+  assert.equal(applyRefresh({...args,model:fresh}),true);
+  assert.deepEqual(updates,[{models:{'trip-A':fresh}},
+    {...current,model:fresh,visit:null,gaps:null},['trip-A',5]]);
+  assert.equal(updates[1].model.days[0].fixed,'12:00');
 });

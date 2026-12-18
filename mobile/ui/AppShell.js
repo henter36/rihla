@@ -47,6 +47,7 @@ const tr=require('./trip-request-model.cjs');
 const plm=require('./placement-model.cjs');
 const om=require('./offline-model.cjs');
 const wm=require('./wishlist-model.cjs');
+const {matchesTrip,applyRefresh}=require('./program-refresh.cjs');
 const {localClock}=require('../trip-presentation.cjs');
 const albm=require('./album-model.cjs');
 const lm=require('./lodging-model.cjs');
@@ -286,7 +287,12 @@ function offlineDetails(store,optedIn,offline){
 function useOpenedProgram(){
  const [opened,setOpened]=useState(null);
  const partial=opened?.partial;
- return {opened,partial,program:partial?null:opened,setProgram:setOpened};
+ const activeProgram=React.useRef(null);
+ React.useLayoutEffect(()=>{
+  activeProgram.current=partial?null:opened;
+  return ()=>{activeProgram.current=null};
+ },[opened,partial]);
+ return {opened,partial,program:partial?null:opened,setProgram:setOpened,activeProgram};
 }
 function wishSearchProps(source,offline,searchWish){
  if(offline||!source.wishSearch)return {};
@@ -358,7 +364,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   try{store.save(JSON.stringify(om.buildSnapshot({...snapshotRef.current,savedAt:Date.now()})))}catch{/* storage full or unavailable: keep working online */}
  };
  const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(webStart.destination),[note,setNote]=useState('');
- const {opened,partial,program,setProgram}=useOpenedProgram();
+ const {opened,partial,program,setProgram,activeProgram}=useOpenedProgram();
  const [newTrip,setNewTrip]=useState(webStart.flow);
  const [flexTrip,setFlexTrip]=useState(null);// a saved flexible plan open in «رحلاتي»: {id,loading,view,error}
  // One transport object for the session, so a re-render never sends the flexible request again.
@@ -394,10 +400,11 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   if(offline){
    const stored=snapshotRef.current.models?.[tripId];
    if(stored?.referencePlan?.version===3&&source.readPartial){setNote('اتصل بالإنترنت للتحقق من سجل الموعد.');return}
-   if(stored){setProgram({tripId,title:title??t0?.destination??'',model:stored,dayId:null});return}
+   if(matchesTrip(stored,tripId)){setProgram({tripId,title:title??t0?.destination??'',model:stored,dayId:null});return}
    setNote('لا توجد نسخة محفوظة من هذا البرنامج.');return;
   }
   try{setError('');const model=await source.get(`/trips/${tripId}/model`);
+   if(!matchesTrip(model,tripId,snapshotRef.current.models?.[tripId]))throw new Error('تعذّر التأكد من نسخة هذه الرحلة. أعد فتحها.');
    if(model.referencePlan?.version===3&&source.readPartial){setProgram({tripId,title:title??t0?.destination??'',model,dayId:null});return model}
    persist({models:{[tripId]:model}});
    // proposed endpoint: absent on servers that have not shipped it yet
@@ -617,17 +624,18 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    setProgram(p=>p!=null&&p.tripId===tripId&&p.model?.revision===revision?{...p,gaps}:p);
   });
  };
+ const acceptRefresh=(tripId,model)=>applyRefresh({
+  model,tripId,current:activeProgram.current,cached:snapshotRef.current.models?.[tripId],persist,setProgram,refreshGaps,
+ });
  const reloadModel=message=>{
   const tripId=program.tripId;
-  setProgram(p=>p?.tripId===tripId?{...p,gaps:null}:p);
-  source.get(`/trips/${tripId}/model`)
-   .then(model=>{
-    persist({models:{[tripId]:model}});
-    setProgram(p=>p!=null&&p.tripId===tripId&&p.model?.revision<=model.revision?{...p,model,visit:null}:p);
-    refreshGaps(tripId,model.revision);
-    setNote(message);
-   })
-   .catch(()=>setNote(message+' أعد فتح البرنامج لرؤية التغيير.'));
+  const failed=()=>{
+   if(activeProgram.current?.tripId===tripId)setNote('تعذّر تحديث البرنامج. أعد فتح الرحلة للتحقق من التغيير.');
+  };
+  source.get(`/trips/${tripId}/model`).then(model=>{
+   if(acceptRefresh(tripId,model))setNote(message);
+   else failed();
+  }).catch(failed);
  };
  // Move/remove through a reviewed proposal (#35, #16); the trip reloads only after approval.
  const [editFlow,setEditFlow]=useState(null);// {kind,activity}
@@ -730,9 +738,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const offlineReference=offlineSource(source);
  const refTrip=program&&rv.fromTripModel(program.model);
  const updatedReference=(model,message)=>{
-  persist({models:{[model.id]:model}});
-  setProgram(p=>p&&p.tripId===model.id&&p.model.revision<=model.revision?{...p,model,gaps:null}:p);
-  refreshGaps(model.id,model.revision);
+  if(!acceptRefresh(program.tripId,model)){setNote('تعذّر التحقق من نسخة الرحلة. أعد فتحها.');return}
   setNote(message);
   load();
  };
