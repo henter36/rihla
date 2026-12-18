@@ -129,3 +129,16 @@ test('the report keeps the model question separate and never turns it into a gen
  assert.equal(report.metrics,null);
  assert.deepEqual(report.projected,{status:'needs_input',...question.question});
 });
+
+test('completed search metadata survives without textual citation annotations; failed calls and credential URLs do not',()=>{
+ const supplied=response();
+ supplied.raw.output[1].content[0].annotations=[];
+ supplied.raw.output[0].action.sources.push({url:'https://example.test/source'},{url:'https://name:password@example.test/hidden'},{url:'http://example.test/plain'});
+ supplied.raw.output.push({type:'web_search_call',status:'failed',action:{sources:[{url:'https://example.test/failed'}]}});
+ const report=wholeReferencePilotReport(supplied,{env});
+ assert.equal(report.searchObserved,true);
+ assert.equal(report.citationAnnotations,0);
+ assert.equal(report.diagnostics.searchCalls,2);
+ assert.deepEqual(report.providerReportedSourceRefs,{consulted:['https://example.test/source'],cited:[]});
+ assert.equal(report.independentReview,'pending');
+});
