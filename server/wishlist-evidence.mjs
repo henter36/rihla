@@ -91,7 +91,7 @@ export function validateWishlistPlacement(input) {
 }
 
 // Resolves a wishlist item to a placement candidate with server-held windows. refresh(item, dates,
-// {locationConsent}) is an injected trusted checker (the model's research in production, a fixture in
+// {locationConsent, previous}) is an injected trusted checker (the model's research in production, a fixture in
 // tests); it returns new internal evidence or throws. An unknown-outcome refresh is not retried here.
 export async function wishlistCandidate({trip, wishlist, evidence, input, now, tripLocationConsent, refresh}) {
   const req = validateWishlistPlacement(input);
@@ -107,7 +107,8 @@ export async function wishlistCandidate({trip, wishlist, evidence, input, now, t
       return {item, status: 'consent_required', candidate: null};
     }
     try {
-      current = evidence.write(trip.id, item.id, await refresh(item, due, {locationConsent: req.locationConsent}));
+      // Check every trip date at once: the new checkedAt then holds for all of them.
+      current = evidence.write(trip.id, item.id, await refresh(item, dates, {locationConsent: req.locationConsent, previous: stored}));
       status = 'refreshed';
     } catch {
       return {item, status: 'refresh_failed', candidate: null};
