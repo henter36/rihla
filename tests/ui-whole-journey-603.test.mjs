@@ -201,3 +201,23 @@ test('uncertain save stays pending for unrelated, stale or incomplete reads',asy
     assert.equal(await recover({jobStatus:async()=>status,savedModel:async()=>({...saved,...patch})}),null);
   }
 });
+
+test('only the advertised synthetic whole host receives whole jobs through the existing URL',async()=>{
+  const {createApiSource}=await import('../mobile/ui/api-source.cjs');
+  const health={fixture:true,generationStrategy:'reference_model',referenceWholeJourneyVersion:2,providerResponses:'synthetic'};
+  const calls=[];
+  const base='http://127.0.0.1:8788';
+  const source=h=>createApiSource({base,token:'rihla-fixture-test',health:h,fetcher:async(url,init)=>{
+    calls.push([url,init.method,JSON.parse(init.body)]);
+    return {ok:true,json:async()=>({requestId,status:'queued'})};
+  }});
+  for(const key of Object.keys(health)){
+    assert.equal(source({...health,[key]:undefined}).acceptWholeJob,undefined);
+  }
+  for(const change of [{fixture:false},{generationStrategy:'unified_fixture'},{referenceWholeJourneyVersion:3},{providerResponses:'live'}]){
+    assert.equal(source({...health,...change}).acceptWholeJob,undefined);
+  }
+  assert.equal(source(null).acceptWholeJob,undefined);
+  assert.deepEqual(await source(health).acceptWholeJob(sample.input),{requestId,status:'queued'});
+  assert.deepEqual(calls,[[base+'/itineraries/jobs','POST',sample.input]]);
+});
