@@ -5704,6 +5704,61 @@
           "contains": "ensure(now()<row.expires,'PREVIEW_EXPIRED')"
         }
       ]
+    },
+    {
+      "id": "wishlist.search-source-owner",
+      "area": "مصدر الرغبات",
+      "rule": "مرجع نتيجة البحث يولّده الخادم ويُقرأ في نطاق مالك الرحلة والرحلة نفسها؛ المفقود والمنتهي وعابر النطاق لا يكشف أي سجل. لا يقبل سجل نص البحث أو مرجعًا يختاره العميل. لا يعتبر المرجع دليل ساعات أو اعتمادًا أو حجزًا.",
+      "value": null,
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-18",
+        "ref": "#605 / #694"
+      },
+      "evidence": [
+        {
+          "file": "server/wishlist-source-store.mjs",
+          "contains": "const resultId=randomUUID();"
+        },
+        {
+          "file": "server/wishlist-source-store.mjs",
+          "contains": "WHERE owner_id=? AND trip_id=? AND result_id=? AND expires_at>?"
+        },
+        {
+          "file": "server/wishlist-source-store.mjs",
+          "contains": "exact(raw,['placeId','name','address','point','retention','expiresAt'])"
+        }
+      ],
+      "gap": "التخزين داخلي غير موصول بالبحث أو الرغبات الحالية. لا يُفعّل قبل اعتماد العقد؛ يلزم ربط إضافة الرغبة ومطابقة النص القديم والخصوصية وتصدير البيانات والتنظيف في المضيف."
+    },
+    {
+      "id": "wishlist.search-source-retention",
+      "area": "مصدر الرغبات",
+      "rule": "لا تُحفظ إلا حقول الهوية التي أثبت محول المصدر الخادمي حق الاحتفاظ بها؛ لا استجابة مزود خام ولا نص بحث أو ساعات. انتهاء مرجع البحث يمنع قراءته، وتزال السجلات المنتهية في التنظيف؛ حذف الرحلة يزيل مراجعها.",
+      "value": "انتهاء يقدمه محول المصدر المخوّل؛ لا مدة افتراضية أو مدة إنتاج معتمدة بعد.",
+      "decision": {
+        "by": "design",
+        "ref": "#605 / #694"
+      },
+      "evidence": [
+        {
+          "file": "server/wishlist-source-store.mjs",
+          "contains": "raw.retention!=='allowed'"
+        },
+        {
+          "file": "server/wishlist-source-store.mjs",
+          "contains": "raw.expiresAt<=now"
+        },
+        {
+          "file": "server/wishlist-source-store.mjs",
+          "contains": "REFERENCES owned_trips(owner_id,id) ON DELETE CASCADE"
+        },
+        {
+          "file": "server/wishlist-source-store.mjs",
+          "contains": "purgeExpiredWishlistSources(db,at)"
+        }
+      ],
+      "gap": "قبل دمج التوصيل الفعلي: تحديد مدة مرجع نتيجة البحث في العقد وحقوق الاحتفاظ لكل مصدر، وخدمة تنظيف دورية ضمن دورة حياة حساب المسافر. لا تخزين لمحتوى مزود محظور ولا استبدال له بنص مختلق."
     }
   ]
 }
