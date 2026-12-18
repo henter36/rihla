@@ -63,7 +63,7 @@ function httpsRef(value){
  catch{return false}
 }
 function urls(values){
- return [...new Set(values.map(value=>value?.url).filter(httpsRef))];
+ return [...new Set(values.map(value=>value?.url).filter(value=>httpsRef(value)))];
 }
 function sourceRefs(raw){
  const output=rows(raw?.output);
