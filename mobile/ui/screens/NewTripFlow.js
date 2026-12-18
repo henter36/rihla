@@ -20,6 +20,7 @@ const ap=require('../auto-places.cjs');
 const am=require('../auto-mode.cjs');
 const fm=require('../fixed-model.cjs');
 const rv=require('../reference-plan-view.cjs');
+const {recoverWholeSave}=require('../program-refresh.cjs');
 const {savedRevision}=require('../whole-journey.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
@@ -396,6 +397,13 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    onAttempt?.(null);
    onSaved(id,r?.trip?.destination??form.destination.trim(),reference.draftOnly,revision);
   }catch(e){
+   const saved=reference.journey && await recoverWholeSave(api,attempt,draft,e).catch(()=>null);
+   if(!alive.current)return;
+   if(saved){
+    onAttempt?.(null);
+    onSaved(saved.id,form.destination.trim(),reference.draftOnly,saved.revision);
+    return;
+   }
    const out=rv.saveError(e);
    setError(out.text);setAccepted(false);
    if(out.reread){await api.read(attempt).then(d=>showDraft(d,attempt)).catch(()=>null)}

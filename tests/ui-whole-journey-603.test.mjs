@@ -168,3 +168,36 @@ test('a matching receipt cannot hide broken journey links on readback',async()=>
   for(const binding of pending.journey.dayBindings) binding.lodgingGroupId=null;
   assert.equal(matchesTrip(pending,saved.id,null,saved.revision),true);
 });
+
+test('lost whole approval response recovers by reading the same saved job and model only',async()=>{
+  const {recoverWholeSave}=await import('../mobile/ui/program-refresh.cjs');
+  const {draft,saved}=sample;
+  const status={requestId,status:'saved',savedTripId:saved.id};
+  const reads=[];
+  const api={
+    jobStatus:async id=>{reads.push(id);return status},
+    savedModel:async id=>{reads.push(id);return saved},
+  };
+  for(const error of [{offline:true,status:0},{status:408},{status:503}]){
+    assert.deepEqual(await recoverWholeSave(api,requestId,draft,error),{id:saved.id,revision:saved.revision});
+    assert.deepEqual(reads.splice(0),[requestId,saved.id]);
+  }
+  for(const error of [{status:403},{status:409},new Error('invalid receipt')]){
+    assert.equal(await recoverWholeSave(api,requestId,draft,error),null);
+  }
+  assert.deepEqual(reads,[]);
+});
+
+test('uncertain save stays pending for unrelated, stale or incomplete reads',async()=>{
+  const {recoverWholeSave}=await import('../mobile/ui/program-refresh.cjs');
+  const {draft,saved}=sample;
+  const status={requestId,status:'saved',savedTripId:saved.id};
+  const recover=api=>recoverWholeSave(api,requestId,draft,{offline:true});
+  for(const patch of [{requestId:'other'},{savedTripId:'other'},{status:'draft_ready'}]){
+    assert.equal(await recover({jobStatus:async()=>({...status,...patch})}),null);
+  }
+  for(const patch of [{id:'other'},{revision:1},{revision:3},{journey:null},
+    {journey:{...saved.journey,bookingExecuted:true}}]){
+    assert.equal(await recover({jobStatus:async()=>status,savedModel:async()=>({...saved,...patch})}),null);
+  }
+});
