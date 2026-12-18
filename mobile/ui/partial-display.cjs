@@ -1,8 +1,29 @@
 // #643. Only consume the dedicated, authorized projection. Never repair it from v3.
 const {clock,minutes}=require('./format.cjs');
 const minute=m=>Number.isInteger(m)&&m>=0&&m<1440;
-const modes={walk:'مشيًا',transit:'نقل عام',drive:'بالسيارة',taxi:'سيارة أجرة'};
-const flags={unknown:'انتقال مجهول',estimated:'وقت تقديري',verified:'راجع الانتقال',conflict:'تعارض',held:'راجع الموعد'};
+const modes={walk:'مشيًا',car:'بالسيارة',transit:'نقل عام',taxi:'سيارة أجرة',bike:'بالدراجة',rail:'بالقطار',flight:'بالطائرة',ferry:'بالعبّارة',other:'تنقّل'};
+const flags={unknown:'فيه انتقال غير متحقق',estimated:'فيه انتقال تقديري',conflict:'فيه تعارض',held:'موعد يحتاج مراجعة'};
+const zoneCities=new Map([
+ ['Europe/Madrid','مدريد'],['Europe/London','لندن'],['Europe/Paris','باريس'],['Europe/Rome','روما'],
+ ['Asia/Riyadh','الرياض'],['Asia/Dubai','دبي'],['Europe/Istanbul','إسطنبول'],['Africa/Cairo','القاهرة'],
+ ['Europe/Amsterdam','أمستردام'],['Europe/Vienna','فيينا'],['Asia/Tokyo','طوكيو'],['Asia/Bangkok','بانكوك'],
+ ['Asia/Baku','باكو'],['Asia/Tbilisi','تبليسي'],['Asia/Kuala_Lumpur','كوالالمبور'],['Asia/Jakarta','جاكرتا'],
+]);
+function localTime(zone){
+ const city=zoneCities.get(zone);
+ return city?'بتوقيت '+city:'بالتوقيت المحلي للوجهة';
+}
+const reasons={
+ held:'راجع الموعد المحمي في سجلك قبل الحفظ.',
+ conflict:'يتعارض وقت الوصول مع بداية الموعد. راجع الانتقال السابق.',
+ unknown:'لم نتحقق من وقت الوصول.',
+ estimated:'مدة الانتقال تقديرية والوصول غير مؤكد.',
+ verified:'تحقق وقت الوصول وحده. لم نتحقق من بقية تفاصيل الرحلة.',
+};
+function explanation(days){
+ const reason=priority.find(key=>days.some(d=>d.status===key));
+ return 'مسودة، غير جاهزة للتنفيذ. '+(reasons[reason]??'لم نتحقق من التوفر.');
+}
 const priority=['held','conflict','unknown','estimated','verified'];
 function check(value){
  if(!value)throw new Error('Invalid partial display');
@@ -65,7 +86,7 @@ function dayView(day){
  const focus=cards.find(r=>r.fixed&&r.leg);
  const worst=priority.find(key=>states.has(key));
  const status=['held','conflict'].includes(worst)?worst:focus?.leg.status??worst;
- return {date:day.date,zone:day.zone,flag:flags[status],status,cards};
+ return {date:day.date,localTime:localTime(day.zone),flag:flags[status],status,cards};
 }
 function display(p,context){
  check(p.version===1&&p.readiness==='draft'&&p.total===null&&p.canApprove===false&&p.bookingExecuted===false);
@@ -83,11 +104,20 @@ function display(p,context){
  const held=days.some(d=>d.status==='held');
  const saved=!held&&p.save.reason==='already_saved';
  const allowed=!held&&p.save.canSaveDraft===true&&p.save.reason===null;
- return {days,saved,allowed,held,missing:days.some(d=>!d.zone)};
+ return {days,saved,allowed,held,message:explanation(days),missing:days.some(d=>!d.localTime)};
 }
 function savedId(receipt,context){
  check(receipt.status==='itinerary_saved'&&receipt.readiness==='draft'&&receipt.bookingExecuted===false);
  check(receipt.trip.id===context.tripId&&receipt.trip.revision===context.revision+1);
  return receipt.trip.id;
 }
-module.exports={display,savedId};
+// Route by the authenticated listing only. Missing identity must not trigger a raw read.
+function partialTarget(summary,tripId,offline){
+ if(summary&&summary.referencePlanVersion!==3&&summary.readiness!=='draft')return null;
+ if(offline)return {error:'اتصل بالإنترنت للتحقق من سجل الموعد.'};
+ if(summary?.id!==tripId||!Number.isSafeInteger(summary.revision)||summary.revision<1){
+  return {error:'تعذّر التحقق من نسخة المسودة. أعد فتح رحلاتي.'};
+ }
+ return {tripId,revision:summary.revision};
+}
+module.exports={display,savedId,partialTarget};

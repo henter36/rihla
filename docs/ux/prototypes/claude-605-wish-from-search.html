@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تصور Claude — الرغبة من البحث (#605)</title>
+<style>
+:root{--p:#0f6b5c;--ps:#e6f2ef;--warn:#8a5a00;--warns:#fff4dc;--t:#1d2430;--m:#5b6675;--b:#dfe4ea;--s:#fff;--bg:#f4f6f8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:15px/1.6 system-ui,"IBM Plex Sans Arabic",sans-serif;color:var(--t);background:var(--bg)}
+header.doc,.stage{max-width:1180px;margin:0 auto;padding-inline:16px}
+header.doc{padding-top:20px}
+header.doc h1{font-size:20px;margin:0 0 6px}
+header.doc p{margin:4px 0;color:var(--m)}
+.stage{padding-block:12px 40px;display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.phone{width:390px;max-width:100%;background:var(--s);border:1px solid var(--b);border-radius:28px;overflow:hidden}
+.phone .bar{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;border-bottom:1px solid var(--b)}
+.phone .body{padding:16px;display:flex;flex-direction:column;gap:10px;min-height:600px}
+.side{flex:1;min-width:280px;max-width:600px;display:flex;flex-direction:column;gap:12px}
+.lab{border:2px dashed #b9c2cc;border-radius:16px;padding:12px;background:#fbfcfd}
+.lab h2{font-size:15px;margin:0 0 6px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{min-height:44px;padding:0 12px;border:1px solid var(--b);border-radius:22px;background:var(--s);font:inherit;font-size:14px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--t);color:#fff;border-color:var(--t)}
+h3{font-size:18px;margin:0}
+.muted{color:var(--m);font-size:13px}
+.banner{border-radius:12px;padding:10px 12px;font-size:14px}
+.warn{background:var(--warns);color:var(--warn);border:1px solid #f0d49a}
+.info{background:var(--ps);color:var(--p);border:1px solid #bfdcd5}
+.card{border:1px solid var(--b);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.row{display:flex;gap:8px;align-items:center}
+input{min-height:44px;font:inherit;font-size:16px;border:1px solid var(--b);border-radius:12px;padding:0 12px;flex:1}
+.btn{min-height:44px;border-radius:12px;border:1px solid var(--p);background:var(--p);color:#fff;font:inherit;font-weight:600;cursor:pointer;padding:0 14px}
+.btn.out{background:var(--s);color:var(--p)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.tag{align-self:flex-start;font-size:12px;padding:1px 8px;border-radius:10px;background:var(--ps);color:var(--p)}
+.notes h2{font-size:16px;margin:12px 0 6px}
+.notes li{margin-bottom:6px}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th,td{border:1px solid var(--b);padding:6px 8px;text-align:start;vertical-align:top}
+#checks li.fail{color:#9b1c1c}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header class="doc">
+<h1>تصور Claude — الرغبة من البحث، لا من نص حر (#605)</h1>
+<p>قرار المالك (18 ديسمبر): كل رغبة تأتي من مصدر بهوية مكان، والبداية ببحث المسافر مع «أضف للرغبات». الواجهة من اختصاص Astra، وهذا تصور مستقل وفق سياسة التصورات، يركز على ما يحتاجه المحرك.</p>
+<p class="muted">بيانات اصطناعية: مدريد. نتائج البحث مثال للمعاينة، لا أماكن حقيقية ولا طلب للخرائط.</p>
+</header>
+<div class="stage">
+ <div class="phone" aria-label="معاينة الهاتف">
+  <div class="bar"><strong style="color:var(--p)">رِحلة</strong><span class="muted">مدريد</span></div>
+  <div class="body" id="screen"></div>
+ </div>
+ <div class="side">
+  <section class="lab" aria-label="لوحة التجربة">
+   <h2>لوحة التجربة: ليست من التطبيق</h2>
+   <div class="seg" id="states"></div>
+  </section>
+  <div class="notes">
+   <h2>القرارات</h2>
+   <ol>
+    <li><strong>لا نص حر.</strong> «أضف مكانًا» يفتح بحثًا، والرغبة تُضاف من نتيجة يختارها المسافر. لا يوجد حقل «الاسم والمكان» يُحفظ كما كُتب.</li>
+    <li><strong>كل نتيجة مكان حقيقي:</strong> الاسم والعنوان كما في الخرائط، ورابط «على الخريطة». إن لم تكن النتيجة المقصودة: «عدّل البحث»، ولا «أضفه كما كتبته».</li>
+    <li><strong>إرسال البحث بعلم المسافر:</strong> سطر واحد تحت الحقل يقول إن الكلمات تُرسل إلى الخرائط للبحث فقط، دون مربع موافقة (اتساقًا مع #607).</li>
+    <li><strong>الرغبة تحمل المكان:</strong> تظهر في القائمة بالاسم والعنوان. «جد له وقتًا» لا يسأل عن المكان مرة أخرى.</li>
+    <li><strong>المكرر:</strong> نتيجة موجودة في الرغبات يظهر عليها «في رغباتك» بدل الزر.</li>
+    <li><strong>الرغبات النصية القديمة:</strong> وسم «حدّد المكان»، وزرها يفتح البحث بالاسم نفسه، والاختيار يستبدلها مع الإبقاء على مدتها وملاحظتها. «جد له وقتًا» عليها يفتح هذا البحث أولًا.</li>
+    <li><strong>لا نتائج:</strong> «لم نجد مكانًا بهذه الكلمات»، مع اقتراح تعديلها. لا يُضاف شيء.</li>
+   </ol>
+   <h2>ما يحتاجه المحرك (عقد مقترح)</h2>
+   <ul>
+    <li><strong>البحث:</strong> يرد بنتائج لكل منها <code>resultId</code> يحفظه الخادم للمالك والرحلة مدة قصيرة (30 دقيقة مثلًا)، ومعه <code>placeId</code> والاسم والعنوان والموقع كما أعادها المزود.</li>
+    <li><strong>الإضافة:</strong> <code>WishlistAdd</code> جديد بالشكل <code>{baseRevision, source:{kind:'place_search', resultId}, duration?, note?}</code>. لا يُقبل اسم أو عنوان أو هوية من العميل، والخادم ينسخها من نتيجته المحفوظة.</li>
+    <li><strong>الاستبدال:</strong> عملية تربط رغبة نصية قديمة بنتيجة بحث، مع الإبقاء على مدتها وملاحظتها، وبإصدار القائمة.</li>
+    <li><strong>التحقق من الساعات:</strong> بعدها يطابق الخادم بالمعرّف أو العنوان المحفوظ، لا بالاسم العربي.</li>
+    <li><strong>العميل القديم:</strong> <code>WishlistAdd</code> النصي القديم يُرفض بعد التفعيل برمز واضح.</li>
+   </ul>
+   <h2>جدول القبول</h2>
+   <div class="tbl"><table>
+    <tr><th>الحالة</th><th>المتوقع</th></tr>
+    <tr><td>البحث</td><td>نتائج بالاسم والعنوان، وسطر الإرسال، ولا حقل نص يُحفظ.</td></tr>
+    <tr><td>الإضافة</td><td>الرغبة بالاسم والعنوان، و«جد له وقتًا» متاح.</td></tr>
+    <tr><td>المكرر</td><td>«في رغباتك» بدل الزر.</td></tr>
+    <tr><td>لا نتائج</td><td>لا إضافة، ورسالة تعديل الكلمات.</td></tr>
+    <tr><td>رغبة قديمة</td><td>«حدّد المكان»، والاختيار يستبدلها مع المدة والملاحظة.</td></tr>
+   </table></div>
+   <h2>فحوص ذاتية</h2>
+   <ul id="checks"></ul>
+  </div>
+ </div>
+</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const RESULTS=[
+ {id:'r1',name:'Museo del Prado',address:'Calle de Ruiz de Alarcón 23، مدريد'},
+ {id:'r2',name:'Museo Nacional Thyssen-Bornemisza',address:'Paseo del Prado 8، مدريد'},
+ {id:'r3',name:'Real Jardín Botánico',address:'Plaza de Murillo 2، مدريد'}
+];
+const STATES={list:'القائمة',search:'البحث',results:'النتائج',added:'بعد الإضافة',dup:'مكرر',none:'لا نتائج',legacy:'رغبة قديمة'};
+let state='list';
+const wish=(t,a,legacy)=>`<div class="card"><strong>${t}</strong><span class="muted">${a}</span>${legacy?'<span class="tag" style="background:var(--warns);color:var(--warn)">حدّد المكان</span><button class="btn out">ابحث عن المكان</button>':'<button class="btn out">جد له وقتًا</button>'}</div>`;
+const searchBox=q=>`<h3>أضف مكانًا لرغباتك</h3><div class="row"><input aria-label="ابحث عن مكان" value="${q}" placeholder="اسم المكان أو نوعه"><button class="btn">ابحث</button></div><p class="muted">نرسل كلمات البحث إلى الخرائط لإيجاد المكان فقط.</p>`;
+const result=(r,inList)=>`<div class="card"><strong>${r.name}</strong><span class="muted">${r.address}</span><div class="row"><a class="muted" href="#">على الخريطة</a>${inList?'<span class="tag">في رغباتك</span>':'<button class="btn" style="margin-inline-start:auto">أضف للرغبات</button>'}</div></div>`;
+function screen(){
+ if(state==='list')return `<h3>قائمة الرغبات</h3>${wish('Museo Nacional Thyssen-Bornemisza','Paseo del Prado 8، مدريد')}<button class="btn">أضف مكانًا</button>`;
+ if(state==='search')return searchBox('');
+ if(state==='results')return searchBox('متحف البرادو')+RESULTS.map(r=>result(r,false)).join('')+'<p class="muted">ليس ما تبحث عنه؟ عدّل كلمات البحث.</p>';
+ if(state==='added')return `<div class="banner info">أُضيف Museo del Prado إلى رغباتك.</div><h3>قائمة الرغبات</h3>${wish('Museo del Prado','Calle de Ruiz de Alarcón 23، مدريد')}${wish('Museo Nacional Thyssen-Bornemisza','Paseo del Prado 8، مدريد')}`;
+ if(state==='dup')return searchBox('متحف تيسن')+result(RESULTS[1],true)+result(RESULTS[0],false);
+ if(state==='none')return searchBox('مكان غير موجود ١٢٣')+'<div class="banner warn">لم نجد مكانًا بهذه الكلمات. جرّب اسمًا آخر أو أضف المدينة. لم نضف شيئًا.</div>';
+ return `<h3>قائمة الرغبات</h3>${wish('متحف البرادو','مدريد · ساعتان · أضفته بنفسك',true)}<p class="muted">لم نحدد مكان هذه الرغبة بعد، فلا نستطيع التحقق من ساعاتها. ابحث عنه واختر المكان الصحيح؛ نحتفظ بمدته وملاحظتك.</p>`;
+}
+function render(){
+ $('screen').innerHTML=screen();
+ $('states').innerHTML=Object.entries(STATES).map(([k,v])=>`<button data-s="${k}" aria-pressed="${k===state}">${v}</button>`).join('');
+ const t=$('screen').innerText;
+ const r={
+  'لا حقل يحفظ نصًا حرًا':!/أضفه كما كتبته|احفظ كما هو/.test(t),
+  'كل نتيجة باسم وعنوان':state!=='results'||[...$('screen').querySelectorAll('.card')].every(c=>c.querySelectorAll('strong,.muted').length>=2),
+  'سطر الإرسال ظاهر مع البحث':!/ابحث$/m.test(t)||t.includes('نرسل كلمات البحث')||!$('screen').querySelector('input'),
+  'لا مربع موافقة':!$('screen').querySelector('input[type=checkbox]'),
+  'كل الأزرار 44 على الأقل':[...document.querySelectorAll('button')].filter(b=>b.offsetParent).every(b=>b.getBoundingClientRect().height>=44)
+ };
+ $('checks').innerHTML=Object.entries(r).map(([k,v])=>`<li class="${v?'':'fail'}">${v?'✓':'✗'} ${k}</li>`).join('');
+ window.__checks=r;
+}
+$('states').addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(!b)return;state=b.dataset.s;render()});
+render();
+}
+</script>
+</body>
+</html>

@@ -55,3 +55,39 @@ test('reject mixed contexts and inconsistent arrivals',()=>{
  p.days[0].entries[2].slot.inbound={...sample.inboundVariants.conflict,status:'verified'};
  assert.throws(()=>view(p));
 });
+
+test('only the owned summary supplies identity and revision, never a title or a cached appointment',()=>{
+ const summary={id:context.tripId,revision:2,referencePlanVersion:3,readiness:'draft'};
+ const route=(s,offline=false)=>displayModel.partialTarget(s,context.tripId,offline);
+ assert.deepEqual(route(summary),{tripId:context.tripId,revision:2});
+ for(const invalid of [undefined,{...summary,id:'other'},{...summary,revision:null}]){
+  assert.ok(route(invalid).error);
+ }
+ assert.ok(route(summary,true).error);
+ assert.equal(route({...summary,referencePlanVersion:2,readiness:'planning'}),null);
+});
+
+test('all contract modes have Arabic labels; a projected day never exposes its zone key',()=>{
+ for(const [mode,label] of Object.entries({walk:'مشيًا',car:'بالسيارة',transit:'نقل عام',taxi:'سيارة أجرة',bike:'بالدراجة',rail:'بالقطار',flight:'بالطائرة',ferry:'بالعبّارة',other:'تنقّل'})){
+  const p=structuredClone(preview);
+  p.days[0].entries[2].slot.inbound={...sample.inboundVariants.estimated,mode};
+  const day=view(p).days[0];
+  assert.ok(day.cards[2].leg.text.startsWith(label));
+  assert.equal(day.localTime,'بتوقيت مدريد');
+  assert.equal(day.flag,'فيه انتقال تقديري');
+  assert.doesNotMatch(JSON.stringify(day),/Europe\//);
+ }
+});
+
+test('the banner distinguishes record review, conflicts and timing uncertainty',()=>{
+ const messages=new Set([view(held).message]);
+ for(const inbound of Object.values(sample.inboundVariants)){
+  const p=structuredClone(preview);
+  p.days=p.days.slice(0,1);p.endDate=p.startDate;
+  p.days[0].entries[2].slot.inbound=inbound;
+  messages.add(view(p).message);
+ }
+ assert.equal(messages.size,5);
+ assert.equal(view(held).days[0].flag,'موعد يحتاج مراجعة');
+ assert.equal(view(longer).days.at(-1).flag,'بلا برنامج');
+});
