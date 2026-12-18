@@ -8,6 +8,7 @@ import {FixtureContext} from './ui/fixture-context';
 import {createContractMock,PREVIEW_TODAY} from './ui/contract-mock';
 const {createApiSource:apiSource,localToday,referenceHeaders}=require('./ui/api-source.cjs');
 import {openOfflineStore} from './ui/offline-store';
+import {WebDraftContext,useWebDraft} from './ui/web-draft';
 import WebStart from './ui/WebStart';
 import TravelerEntry from './TravelerEntry';
 import {clearDevSession,loadDevSession,saveDevSession} from './session-store';
@@ -37,16 +38,20 @@ function DevApp(){
  const [address,setAddress]=useState(remembered?.base??defaultBase),[session,setSession]=useState(remembered),[connectionError,setConnectionError]=useState(''),[preview,setPreview]=useState(null);
  const [tools,setTools]=useState(false);
  const [draft,setDraft]=useState(null);
+ const handoff=React.useMemo(()=>({draft,returnToDraft:()=>setSession(null),clearDraft:()=>setDraft(null)}),[draft]);
  const connect=request=>{
   setDraft(request);
   setSession(normalizeEndpoint(defaultBase));
  };
  if(Platform.OS==='web'&&!tools&&!session)return <WebStart initialRequest={draft} connect={connect} settings={()=>{setDraft(null);setTools(true)}}/>;
  if(preview)return <AppShell source={preview.source} offlineStore={preview.offline} today={PREVIEW_TODAY} name="مسافر تجريبي" onExit={()=>setPreview(null)}/>;
- if(session)return <DevSession key={session.base} draft={draft} returnToDraft={()=>setSession(null)} clearDraft={()=>setDraft(null)} base={session.base} fixture={session.fixture} disconnect={()=>{clearDevSession();setDraft(null);setSession(null)}}/>;
+ if(session)return <WebDraftContext.Provider value={handoff}>
+  <DevSession key={session.base} base={session.base} fixture={session.fixture} disconnect={()=>{clearDevSession();setSession(null)}}/>
+ </WebDraftContext.Provider>;
  return <SafeAreaView style={s.safe}><ScrollView contentContainerStyle={s.body}><Text style={s.logo}>رِحلة — اختبار الأجهزة</Text><View style={s.card}><Text style={s.heading}>اختر اتصال التطوير</Text><Text style={s.muted}>استخدم 8788 للبيانات الاصطناعية. لا تدخل مفاتيح إنتاج أو بيانات شخصية. على جهاز فعلي اختر عنوان HTTPS موثوقًا من الشبكة الخاصة. لا تعطّل حماية الجهاز.</Text><Input value={address} onChangeText={setAddress} placeholder="عنوان خادم الاختبار"/><Button title="متابعة" onPress={()=>{try{setSession(normalizeEndpoint(address));setConnectionError('')}catch(e){setConnectionError(e.message)}}}/>{connectionError!==''&&<Text accessibilityRole="alert" style={s.error}>{connectionError}</Text>}</View><View style={s.card}><Text style={s.heading}>الواجهة الجديدة (معاينة)</Text><Text style={s.muted}>رحلاتي · الآن · حسابي ببيانات تجريبية من contracts/examples. لا تتصل بأي خادم.</Text><Button title="معاينة الواجهة الجديدة" secondary onPress={()=>setPreview({source:createContractMock(),offline:openOfflineStore({base:'preview',token:'preview'})})}/></View></ScrollView></SafeAreaView>
 }
-function DevSession({base,fixture,disconnect,draft,returnToDraft,clearDraft}){const [shell,setShell]=useState(null),[nearQuery,setNearQuery]=useState(''),[nearCategory,setNearCategory]=useState('restaurant'),[nearOrigin,setNearOrigin]=useState('locality'),[nearFix,setNearFix]=useState(null),[nearLocality,setNearLocality]=useState(''),[nearLat,setNearLat]=useState(''),[nearLng,setNearLng]=useState(''),[nearRadius,setNearRadius]=useState('3000'),[nearOpen,setNearOpen]=useState(false),[nearRoute,setNearRoute]=useState('none'),[outingMinutes,setOutingMinutes]=useState(0),[visitMinutes,setVisitMinutes]=useState(30),[nearResults,setNearResults]=useState(null);const [token,setToken]=useState(''),[tab,setTab]=useState('trips'),[trips,setTrips]=useState([]),[trip,setTrip]=useState(null),[issues,setIssues]=useState([]),[proposal,setProposal]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[destination,setDestination]=useState(''),[startDate,setStart]=useState('2027-01-01'),[endDate,setEnd]=useState('2027-01-03'),[prefs,setPrefs]=useState('تجارب محلية عائلية متنوعة'),[research,setResearch]=useState(null),[health,setHealth]=useState(null),[basePlace,setBasePlace]=useState(''),[zone,setZone]=useState(''),[planMode,setPlanMode]=useState('walk'),[placeResults,setPlaceResults]=useState(null);
+function DevSession({base,fixture,disconnect}){const [shell,setShell]=useState(null),[nearQuery,setNearQuery]=useState(''),[nearCategory,setNearCategory]=useState('restaurant'),[nearOrigin,setNearOrigin]=useState('locality'),[nearFix,setNearFix]=useState(null),[nearLocality,setNearLocality]=useState(''),[nearLat,setNearLat]=useState(''),[nearLng,setNearLng]=useState(''),[nearRadius,setNearRadius]=useState('3000'),[nearOpen,setNearOpen]=useState(false),[nearRoute,setNearRoute]=useState('none'),[outingMinutes,setOutingMinutes]=useState(0),[visitMinutes,setVisitMinutes]=useState(30),[nearResults,setNearResults]=useState(null);const [token,setToken]=useState(''),[tab,setTab]=useState('trips'),[trips,setTrips]=useState([]),[trip,setTrip]=useState(null),[issues,setIssues]=useState([]),[proposal,setProposal]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[destination,setDestination]=useState(''),[startDate,setStart]=useState('2027-01-01'),[endDate,setEnd]=useState('2027-01-03'),[prefs,setPrefs]=useState('تجارب محلية عائلية متنوعة'),[research,setResearch]=useState(null),[health,setHealth]=useState(null),[basePlace,setBasePlace]=useState(''),[zone,setZone]=useState(''),[planMode,setPlanMode]=useState('walk'),[placeResults,setPlaceResults]=useState(null);
+ const {draft,returnToDraft,clearDraft}=useWebDraft();
  const createApiSource=options=>apiSource({...options,health});
  // #306: reopen the remembered connection directly, and remember it once the new shell opens.
  const [memo]=useState(()=>{const r=em.readRemembered(loadDevSession());return r&&r.base===base?r.token:null}),[waking,setWaking]=useState(!!memo);
@@ -68,7 +73,7 @@ const open=t=>run(async()=>{const r=await request('/trips/'+t.id);setTrip(r.trip
 const change=(day,minutes)=>run(async()=>{setProposal(await request(`/trips/${trip.id}/proposals`,{kind:'delay',day,minutes}))});
 useEffect(()=>{if(shell&&draft)clearDraft()},[shell,draft,clearDraft]);
 if(waking)return null;
-if(shell)return <FixtureContext.Provider value={fixture}><MonitoringScope component="app-shell"/><AppShell initialRequest={draft} source={shell.source} offlineStore={shell.offline} today={localToday()} onExit={()=>{clearDevSession();setShell(null)}}/></FixtureContext.Provider>;
+if(shell)return <FixtureContext.Provider value={fixture}><MonitoringScope component="app-shell"/><AppShell source={shell.source} offlineStore={shell.offline} today={localToday()} onExit={()=>{clearDevSession();setShell(null)}}/></FixtureContext.Provider>;
 if(draft)return <SafeAreaView style={s.safe}><ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
  <View style={s.card}>
   <Text style={s.heading} accessibilityRole="header" aria-level={1}>متابعة طلبك في جلسة الاختبار</Text>

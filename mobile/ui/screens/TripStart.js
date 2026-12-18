@@ -244,7 +244,8 @@ const firstStage=(resume,initialStage)=>{
 // initialStage/initialDestination: «البداية» (v28) opens «لديّ وجهة» on the request, with what was typed there.
 export default function TripStart({account=null,arrivals=[],onStartFrom,onForward,onDated,onCancel,fixture=null,onSaved=()=>{},now=Date.now(),initialRequest=null,localStart=null,initialStage='hub',initialDestination='',resume=null,onAttempt=()=>{}}){
  // resume: unified-fixture-client flexibleResume of the pending record (#320); onAttempt: the shell's pending.remember.
- const [req,setReq]=useState(()=>{if(initialRequest)return initialRequest;const r=tr.newRequest({id:`start-${now}`,now});return initialDestination?tr.setField(r,'destination',initialDestination,'typed'):r});
+ const [req,setReq]=useState(()=>{if(initialRequest){return initialRequest}
+  const r=tr.newRequest({id:`start-${now}`,now});return initialDestination?tr.setField(r,'destination',initialDestination,'typed'):r});
  const [stage,setStage]=useState(()=>firstStage(resume,initialStage));
  const [error,setError]=useState(null);
  const base=useMemo(()=>nt.initialForm(),[]);

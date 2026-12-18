@@ -28,7 +28,7 @@ export default function WebStart({connect,settings,problem,initialRequest}){
  </SafeAreaView>;
 }
 const s=StyleSheet.create({
- safe:{flex:1,backgroundColor:c.bg,width:'100%',maxWidth:680,alignSelf:'center'},
+ safe:{flex:1,height:'100%',minHeight:0,backgroundColor:c.bg,width:'100%',maxWidth:680,alignSelf:'center'},
  tools:{flexDirection:'row-reverse',alignItems:'center',justifyContent:'center',flexWrap:'wrap',gap:space.sm,padding:space.sm},
  notice:{padding:space.md,backgroundColor:c.warnBg,color:c.warnFg},
 });

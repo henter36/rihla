@@ -18,6 +18,7 @@ REPLIES = {'/health': {'fixture': True, 'providerResponses': 'synthetic'},
 def verify(browser, width):
     page = browser.new_page(viewport={'width': width, 'height': 810}, service_workers='block')
     calls, errors = [], []
+    page.set_default_timeout(6000)
     page.on('pageerror', lambda error: errors.append(error))
 
     def serve(route):
