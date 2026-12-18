@@ -221,7 +221,7 @@ const referenceSaveLabel=(reference,busy)=>{
 };
 
 export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=null,onAttempt}){
- const [fields,setForm]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
+ const [fields,setFields]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
  const [step,setStep]=useState(initialStep(resume));// basics → generating → draft → route → review
  const [attempt,setAttempt]=useState(resume?.requestId??null),[attemptKey,setAttemptKey]=useState(null),[draft,setDraft]=useState(null),[wait,setWait]=useState(null);
  const [route,setRoute]=useState(null),[open,setOpen]=useState(null),[review,setReview]=useState(null),[accepted,setAccepted]=useState(false);
@@ -413,7 +413,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    {form.overnight&&<Txt style={s.caption}>{form.overnight}</Txt>}
    {(form.fixed??[]).length>0&&<Txt style={s.caption}>ومواعيده الثابتة تحت «مواعيد ثابتة».</Txt>}
   </Card>}
-  {step==='basics'&&<><Basics form={form} onChange={setForm}/>
+  {step==='basics'&&<><Basics form={form} onChange={setFields}/>
    {formError&&form.destination.trim()!==''&&<Txt style={s.caption}>{formError}</Txt>}
    <Button title="اقترح البرنامج" disabled={busy||!!formError} onPress={generate}/>
    <Txt style={s.caption}>{nt.SEND_NOTE}</Txt>
