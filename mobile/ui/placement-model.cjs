@@ -69,11 +69,19 @@ function blockedText(result, title) {
   if (result?.infeasible?.code === 'NO_SLOT') return `لا وقت يتسع لـ«${title}» داخل ساعات زيارته دون تحريك أنشطتك. ${WISH_KEPT}`;
   return `${result?.infeasible?.text ?? 'لا يوجد وقت مناسب.'} ${WISH_KEPT}`;
 }
-function wishlistPlacementView({result, model, item}) {
+// When no time is found, other wishes come first as alternatives (owner decision 3, #605). A new
+// search runs only when the traveler presses for it; it is not offered until it has a contract.
+function alternativesFor(wishlist, item) {
+  return (wishlist?.items ?? []).filter(i => i.id !== item?.id).slice(0, 3).map(i => ({
+    id: i.id, title: i.title,
+    detail: [i.place !== i.title ? i.place : null, duration(i.duration)].filter(Boolean).join(' · '),
+  }));
+}
+function wishlistPlacementView({result, model, item, wishlist = null}) {
   const title = item?.title ?? 'نشاط';
   const subtitle = [item?.place && item.place !== title ? item.place : null, duration(item?.duration)].filter(Boolean).join(' · ');
   if (result?.evidenceStatus === 'consent_required') {
-    return {title, subtitle, options: [], more: [], infeasible: null, evidence: null,
+    return {title, subtitle, options: [], more: [], infeasible: null, evidence: null, alternatives: [],
       consent: {text: `لم نتحقق من ساعات «${title}» بعد. نحتاج إذنك لنبحث عنها لهذا المكان وحده، مرة واحدة.`, action: 'اسمح بالتحقق لهذا المكان'},
       note: 'لا نبحث قبل إذنك، ولا يتغير برنامجك.', howChosen: null};
   }
@@ -90,6 +98,7 @@ function wishlistPlacementView({result, model, item}) {
     title, subtitle, consent: null,
     options: all.slice(0, 1), more: all.slice(1),
     infeasible: all.length ? null : blockedText(result, title),
+    alternatives: all.length ? [] : alternativesFor(wishlist, item),
     evidence: result?.evidenceStatus === 'refreshed' ? 'تحققنا من ساعات الزيارة الآن.' : null,
     note: 'ساعات الزيارة لا تضمن توفر التذاكر. تراجع الانتقالات قبل أن يتغير برنامجك.',
     howChosen: 'نحسب الأوقات داخل ساعات زيارة المكان، دون تحريك أنشطتك أو مواعيدك المحمية. ونقترح ما يترك أكبر راحة قبله وهامش بعده.',

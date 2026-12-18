@@ -616,8 +616,9 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {note!==''&&<View style={{padding:12}} role="status"><Banner tone="info" text={note}/></View>}
    {!offline&&sl.unavailableNote(data.unavailable,dest)&&<View style={s.partial} role="status"><Banner text={sl.unavailableNote(data.unavailable,dest)}/><Button variant="outline" title="أعد المحاولة" onPress={load}/></View>}
    {dest==='trips'&&program&&placing&&<AddActivitySheet key={placing.wish?`${placing.wish.id}:${placing.result.evidenceStatus}`:'candidate'}
-     view={placing.wish?plm.wishlistPlacementView({result:placing.result,model:program.model,item:placing.wish}):plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
+     view={placing.wish?plm.wishlistPlacementView({result:placing.result,model:program.model,item:placing.wish,wishlist:program.wishlist}):plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
      onApprove={approvePlacement} onCancel={()=>setPlacing(null)} onConsent={placing.wish?()=>openWishPlacement(placing.wish,true):null}
+     onAlternative={placing.wish?id=>{const alt=program.wishlist?.items.find(i=>i.id===id);if(alt)openWishPlacement(alt)}:null}
      onWishlist={wm.canAdd(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>}
    {dest==='trips'&&program&&editFlow&&<EditFlow kind={editFlow.kind} activity={editFlow.activity} model={program.model} locality={program.title} api={editApi(source,program.tripId,editFlow.atomic)} proposalId={editFlow.proposalId}
      onDone={finishEdit} onCancel={()=>setEditFlow(null)}/>}

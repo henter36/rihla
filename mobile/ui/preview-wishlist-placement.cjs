@@ -6,7 +6,8 @@ const fail = (status, code, message) => Object.assign(new Error(message), {statu
 
 // Synthetic visit hours per wish, for every trip day. w-1 has hours already; others are checked
 // when asked, after consent (the preview trip has no location consent of its own).
-const SAMPLE = {'w-1': {start: 600, end: 1020}, 'w-2': {start: 1020, end: 1200}};
+// w-2 sails at sunset, after the preview days end (18:30), so it shows the no-slot path.
+const SAMPLE = {'w-1': {start: 600, end: 1020}, 'w-2': {start: 1110, end: 1200}};
 const GENERIC = {start: 600, end: 1080};
 
 function slots(day, window, duration) {

@@ -106,3 +106,17 @@ test('approve saves and removes the wish once; the same body recovers the reply;
   assert.throws(() => p.approve(prop.id, {...approveBody, reviewId: 'rv-2'}, null, saved), e => e.code === 'REQUEST_MISMATCH');
   assert.equal(p.approve(prop.id, {reviewId: 'rv-1'}, null, saved), undefined, 'the old body shape is left to the old path');
 });
+
+test('with no time found, other wishes are offered as alternatives; none while a time exists', () => {
+  const {p, body, state} = preview();
+  const blocked = p.options(body('w-2', {locationConsent: true}));
+  assert.deepEqual([blocked.evidenceStatus, blocked.options, blocked.infeasible.code], ['refreshed', [], 'NO_SLOT']);
+  const v = plm.wishlistPlacementView({result: blocked, model: state.model, item: wishlist0.items[1], wishlist: state.wishlist});
+  assert.match(v.infeasible, /بقي في قائمة رغباتك/);
+  assert.deepEqual(v.alternatives.map(a => a.id), ['w-1'], 'the current wish is not its own alternative');
+  const ok = p.options(body('w-1'));
+  assert.deepEqual(plm.wishlistPlacementView({result: ok, model: state.model, item: wishlist0.items[0], wishlist: state.wishlist}).alternatives, []);
+  const fresh = preview();
+  const consent = plm.wishlistPlacementView({result: fresh.p.options(fresh.body('w-2')), model: fresh.state.model, item: wishlist0.items[1], wishlist: fresh.state.wishlist});
+  assert.deepEqual([Boolean(consent.consent), consent.alternatives], [true, []], 'no alternatives before the traveler allows the check');
+});
