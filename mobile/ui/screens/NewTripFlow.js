@@ -265,6 +265,10 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  };
  const generate=()=>{
   if(sending.current)return;
+  // The button can be enabled by a render from before the destination's day changed: re-check
+  // here, so attemptKey never throws and the button never stays locked.
+  const problem=nt.check(form);
+  if(problem){setError(problem);return}
   sending.current=true;
   // A request reopened after a reload has no key here: it is read back too, never replaced unasked.
   if(attempt&&(attemptKey===null||attemptKey===nt.attemptKey(form)))return readBack(attempt);
