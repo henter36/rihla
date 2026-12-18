@@ -33,7 +33,7 @@ function checkDayAdjacency(day) {
       expected.push([previous, current]);
     }
   }
-  assert.deepEqual(day.legs.map(pair), expected);
+  assert.deepEqual(day.legs.map(leg => pair(leg)), expected);
 }
 
 test('643: read-only projection leaves the legacy and partial plan versions intact', () => {
@@ -45,7 +45,7 @@ test('643: read-only projection leaves the legacy and partial plan versions inta
   for (const view of [preview, held, longer, reopened]) {
     ok('PartialDisplayProjectionProposed', view);
     assert.deepEqual(new Set(Object.keys(view)), new Set(projection.required));
-    view.days.forEach(checkDayAdjacency);
+    view.days.forEach(day => checkDayAdjacency(day));
     assert.equal(view.total, null);
     assert.equal(view.readiness, 'draft');
     assert.equal(view.canApprove, false);
