@@ -9,6 +9,7 @@ const f=require('../format.cjs');
 const pm=require('../picker-model.cjs');
 import {Radio} from '../PlaceSearch';
 import {RouteStep} from './EditFlow';
+import PartialDraft from './PartialDraft';
 import ReferencePlan from '../ReferencePlan';
 const nt=require('../new-trip-model.cjs');
 const gj=require('../generation-job.cjs');
@@ -344,7 +345,8 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  });
  const approve=()=>call(api.approve(attempt,review.reviewId),r=>{onAttempt?.(null);onSaved(r.trip.id,r.trip.destination??form.destination.trim())});
  const reference=draft&&rv.fromDraft(draft);
- const planned=reference&&rv.planView(reference.plan);
+ const partial=step==='plan'&&reference?.draftOnly&&api.readPartial;
+ const planned=!partial&&reference&&rv.planView(reference.plan);
  const saveReference=async()=>{
   setBusy(true);setError('');
   try{
@@ -399,6 +401,9 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    {dv.canReview&&<Button title={busy?ap.TEXT.preparing:'جهّز الأماكن والانتقالات'} disabled={busy} onPress={startRoute}/>}
    <Button variant="quiet" title="ابدأ من جديد" disabled={busy} onPress={()=>{known.current=ap.emptyKnown();setDraft(null);setAttempt(null);setRoute(null);setReview(null);setStep('basics')}}/></>}
 
+  {partial&&<PartialDraft key={attempt+':'+reference.revision} read={api.readPartial}
+   requestId={attempt} tripId={draft.trip.id} revision={reference.revision} onBack={onCancel}
+   approve={api.approveReference} onSaved={id=>{onAttempt?.(null);onSaved(id,form.destination.trim(),true)}}/>}
   {step==='plan'&&planned&&<>
    <ReferencePlan view={planned}/>
    {reference.canSave&&<Txt style={s.muted}>{saveAccess(reference,api)}</Txt>}

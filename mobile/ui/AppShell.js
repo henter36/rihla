@@ -5,6 +5,7 @@ import {ActivityIndicator,Linking,Platform,SafeAreaView,ScrollView,StyleSheet,Vi
 import * as Clipboard from 'expo-clipboard';
 import {useFonts,IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold} from '@expo-google-fonts/ibm-plex-sans-arabic';
 import {Banner,Button,TabBar,Txt} from './components';
+import PartialDraft from './screens/PartialDraft';
 import TripsScreen from './screens/TripsScreen';
 import NewTripFlow from './screens/NewTripFlow';
 import TripStart,{FlexiblePlan} from './screens/TripStart';
@@ -81,7 +82,8 @@ const enc=encodeURIComponent;
 // screen and activity page (owner, 11 Dec), built from the model's plan. Read-only for now:
 // edits, bookings and photos follow once the plan carries them (#551, #485).
 const removal=require('./removal.cjs');
-function ReferenceTrip({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin}){
+const offlinePartial=async()=>{throw new Error('offline')};
+function ReferenceTrip({readPartial,program,plan,onBack,onOpenUrl,source,onUpdated,onBegin}){
  const enabled=Platform.OS==='web'&&source?.partialRemoval&&plan.version===3;
  const [editing,setEditing]=useState(()=>enabled&&Boolean(removal.pending(program.tripId)));
  const [dayId,setDayId]=useState(null),[visit,setVisit]=useState(null);
@@ -93,6 +95,10 @@ function ReferenceTrip({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin})
  const finish=(model,day,message)=>{
   setVisit(null);setDayId(day);setEditing(false);onUpdated(model,message);
  };
+ if(Platform.OS==='web'&&plan.version===3&&readPartial)return <ScrollView contentContainerStyle={s.partial}>
+  <PartialDraft key={program.tripId+':'+program.model.revision} read={readPartial}
+   tripId={program.tripId} revision={program.model.revision} onBack={onBack}/>
+ </ScrollView>;
  if(enabled&&editing)return <Removal model={program.model} source={source} visit={visit} onFinish={finish} onBack={onBack}/>;
  const details=editable?{...activity,flags:activity.flags.filter(label=>label!=='للعرض فقط')}:activity;
  if(activity)return <ActivityScreen view={details} onRemove={editable?()=>{onBegin();setEditing(true)}:undefined} album={null} request={null} onBack={()=>setVisit(null)} onError={onOpenUrl}/>;
@@ -144,6 +150,7 @@ function requestFor(program,source,onChanged){
 }
 function newTripApi(source){
  return {
+  readPartial:Platform.OS==='web'?source.readPartial:undefined,
   partialRemoval:Platform.OS==='web'&&source.partialRemoval,
   requestId:()=>source.get('/itineraries/request-id'),
   generate:body=>source.post('/itineraries/generate',body),
@@ -328,10 +335,13 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   const t0=title?{destination:title}:data.trips.trips.find(x=>x.id===tripId);
   if(offline){
    const stored=snapshotRef.current.models?.[tripId];
+   if(stored?.referencePlan?.version===3&&source.readPartial){setNote('اتصل بالإنترنت للتحقق من سجل الموعد.');return}
    if(stored){setProgram({tripId,title:t0?.destination??'',model:stored,dayId:null});return}
    setNote('لا توجد نسخة محفوظة من هذا البرنامج.');return;
   }
-  try{setError('');const model=await source.get(`/trips/${tripId}/model`);persist({models:{[tripId]:model}});
+  try{setError('');const model=await source.get(`/trips/${tripId}/model`);
+   if(model.referencePlan?.version===3&&source.readPartial){setProgram({tripId,title:t0?.destination??'',model,dayId:null});return model}
+   persist({models:{[tripId]:model}});
    // proposed endpoint: absent on servers that have not shipped it yet
    const [wishlist,gaps,requests]=await Promise.all([source.get(`/trips/${tripId}/wishlist`).catch(()=>null),source.get(`/trips/${tripId}/gaps`).catch(()=>null),source.get(`/trips/${tripId}/booking-requests`).catch(()=>null)]);
    setProgram({tripId,title:t0?.destination??'',model,dayId:null,wishlist,gaps,requests});return model}
@@ -591,7 +601,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {dest==='trips'&&program&&sheet&&<ProgramSheet sheet={sheet} program={program} source={source} inbox={data.inbox} onDone={finishSheet} onCancel={()=>setSheet(null)}/>}
    {dest==='trips'&&program?.visit&&!flowOpen&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)} request={offline?null:requestFor(program,source,reloadRequests)}
      onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={onActivityAction} onError={setNote}/>}
-   {dest==='trips'&&program&&refTrip&&<ScreenBoundary key={program.tripId} onBack={()=>setProgram(null)}><ReferenceTrip onBegin={()=>setNote('')} source={offline?null:source} onUpdated={updatedReference} program={program} plan={refTrip.plan} onBack={()=>setProgram(null)} onOpenUrl={setNote}/></ScreenBoundary>}
+   {dest==='trips'&&program&&refTrip&&<ScreenBoundary key={program.tripId} onBack={()=>setProgram(null)}><ReferenceTrip readPartial={offline&&source.readPartial?offlinePartial:source.readPartial} onBegin={()=>setNote('')} source={offline?null:source} onUpdated={updatedReference} program={program} plan={refTrip.plan} onBack={()=>setProgram(null)} onOpenUrl={setNote}/></ScreenBoundary>}
    {dest==='trips'&&program&&!refTrip&&!program.visit&&!flowOpen&&<DayScreen view={rck.withCheck(dm.dayProgramView({model:program.model,dayId:program.dayId,today}),routeCheck)} tripTitle={program.title}
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={addOwn}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}
