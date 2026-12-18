@@ -97,7 +97,8 @@ test('pinned items cannot be moved or removed from the activity card', () => {
 
 test('UI wiring: nothing reloads before route-approve; blocked 422 bodies reach the screen', () => {
   const shell = read('mobile/ui/AppShell.js');
-  assert.ok(shell.includes('route-approve`,{reviewId})'));
+  assert.ok(shell.includes('if(!atomic)return source.post(`${proposal(pid)}/route-approve`,body);'));
+  assert.ok(shell.includes('if(!atomic)return {reviewId};'), 'ordinary edits still send {reviewId} only');
   assert.ok(shell.includes('onAction={onActivityAction}'));
   const flow = read('mobile/ui/screens/EditFlow.js');
   assert.ok(flow.includes("e.body?.status==='route_review_blocked'"));
