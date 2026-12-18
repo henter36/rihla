@@ -94,7 +94,7 @@ function ReferenceTrip({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin})
  </ScrollView>;
  return <ReferenceDays program={program} plan={plan} onBack={onBack} onOpenUrl={onOpenUrl} source={source} onUpdated={onUpdated} onBegin={onBegin}/>;
 }
-function ReferenceDays({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin}){
+function ReferenceDays({program,plan,onBack,onOpenUrl:onError,source,onUpdated,onBegin}){
  const enabled=Platform.OS==='web'&&source?.partialRemoval&&plan.version===3;
  const [editing,setEditing]=useState(()=>enabled&&Boolean(removal.pending(program.tripId)));
  const [dayId,setDayId]=useState(null),[visit,setVisit]=useState(null);
@@ -108,8 +108,9 @@ function ReferenceDays({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin})
  };
  if(enabled&&editing)return <Removal model={program.model} source={source} visit={visit} onFinish={finish} onBack={onBack}/>;
  const details=editable?{...activity,flags:activity.flags.filter(label=>label!=='للعرض فقط')}:activity;
- if(activity)return <ActivityScreen view={details} onRemove={editable?()=>{onBegin();setEditing(true)}:undefined} album={null} request={null} onBack={()=>setVisit(null)} onError={onOpenUrl}/>;
+ if(activity)return <ActivityScreen view={details} onRemove={editable?()=>{onBegin();setEditing(true)}:undefined} album={null} request={null} onBack={()=>setVisit(null)} onError={onError}/>;
  return <DayScreen view={view} tripTitle={program.title||'رحلتي'} onSelectDay={setDayId} onBack={onBack}
+  gaps={mm.gapsView(program.gaps,Date.now(),view.dayId,program.tripId)} onOpenUrl={url=>openExternal(url,onError)}
   onOpenVisit={item=>setVisit({dayId:view.dayId,id:item.activityId})}
   lodgingLine={view.empty?null:`من ${view.startPlace} إلى ${view.endPlace}`}/>;
 }
@@ -611,10 +612,21 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   savePreference(id,value).catch(()=>setNote('تعذر حفظ التغيير.'));
  };
  // After an approved change: the saved program replaces the shown one (and its offline copy).
+ const refreshGaps=(tripId,revision)=>{
+  source.get(`/trips/${tripId}/gaps`).catch(()=>null).then(gaps=>{
+   setProgram(p=>p?.tripId===tripId&&p.model?.revision===revision?{...p,gaps}:p);
+  });
+ };
  const reloadModel=message=>{
   const tripId=program.tripId;
+  setProgram(p=>p?.tripId===tripId?{...p,gaps:null}:p);
   source.get(`/trips/${tripId}/model`)
-   .then(model=>{persist({models:{[tripId]:model}});setProgram(p=>p&&{...p,model,visit:null});setNote(message)})
+   .then(model=>{
+    persist({models:{[tripId]:model}});
+    setProgram(p=>p?.tripId===tripId&&p.model.revision<=model.revision?{...p,model,visit:null}:p);
+    refreshGaps(tripId,model.revision);
+    setNote(message);
+   })
    .catch(()=>setNote(message+' أعد فتح البرنامج لرؤية التغيير.'));
  };
  // Move/remove through a reviewed proposal (#35, #16); the trip reloads only after approval.
@@ -719,7 +731,8 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const refTrip=program&&rv.fromTripModel(program.model);
  const updatedReference=(model,message)=>{
   persist({models:{[model.id]:model}});
-  setProgram(p=>p&&p.tripId===model.id&&p.model.revision<=model.revision?{...p,model}:p);
+  setProgram(p=>p&&p.tripId===model.id&&p.model.revision<=model.revision?{...p,model,gaps:null}:p);
+  refreshGaps(model.id,model.revision);
   setNote(message);
   load();
  };
@@ -744,7 +757,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {dest==='trips'&&program&&!refTrip&&!program.visit&&!flowOpen&&<DayScreen view={rck.withCheck(dm.dayProgramView({model:program.model,dayId:program.dayId,today}),routeCheck)} tripTitle={program.title}
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={addOwn}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} {...wishSearchProps(source,offline,searchWish)} onRemoveWish={removeFromWishlist}
-     gaps={mm.gapsView(program.gaps,Date.now(),dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onOpenUrl={u=>openExternal(u,setNote)}
+     gaps={mm.gapsView(program.gaps,Date.now(),dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,program.tripId)} onOpenUrl={u=>openExternal(u,setNote)}
      {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}
      {...recheckProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,today,!offline&&recheckDay)}/>}
    {dest==='trips'&&!program&&flexTrip&&<FlexibleTrip trip={flexTrip} onBack={()=>setFlexTrip(null)}/>}

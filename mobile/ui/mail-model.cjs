@@ -123,16 +123,47 @@ const LONG_DRIVE = 360;
 const KIND = {hotel: 'فندق', flight: 'طيران', drive: 'بالسيارة'};
 const money = p => `${new Intl.NumberFormat('ar-SA-u-nu-latn').format(p.amount)} ${p.currency === 'SAR' ? 'ريال' : p.currency}`;
 
+function providerUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+
+function retrievedTime(value) {
+  if (typeof value !== 'string' || !f.shortDate(value.slice(0,10))) return NaN;
+  if (!/^T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value.slice(10))) return NaN;
+  return Date.parse(value);
+}
+
+function quoteAge(iso, elapsed) {
+  if (elapsed >= DAY) return 'في '+f.shortDate(iso.slice(0,10))+' '+iso.slice(0,4);
+  const age = Math.floor(elapsed / 3600000);
+  return age < 1 ? 'قبل أقل من ساعة' : 'قبل ' + f.hours(age, true);
+}
+
+function quoteInfo(o, now) {
+  const name = typeof o.source === 'string' ? o.source.trim() : '';
+  const stamp = retrievedTime(o.retrievedAt);
+  if (!name || !Number.isFinite(stamp) || stamp > now) {
+    return {source:'تعذّر التحقق من المصدر أو وقت قراءة العرض.', price:null};
+  }
+  const when = quoteAge(o.retrievedAt,now-stamp);
+  const p = o.price;
+  const priced = Number.isFinite(p?.amount) && p.amount >= 0 && /^[A-Z]{3}$/.test(p.currency);
+  return {source:name+' · تحقق '+when+(priced?'؛ السعر قد يتغير':''), price:priced ? money(p) : null};
+}
+
 function optionView(o, now) {
   const facts = [];
-  if (o.price) facts.push(`نحو ${money(o.price)}`);
+  const quote = quoteInfo(o, now);
+  if (quote.price) facts.push(`نحو ${quote.price}`);
   if (Number.isInteger(o.driveMinutes)) facts.push(`القيادة ${hours(o.driveMinutes)}`);
   if (Number.isFinite(o.distanceKm)) facts.push(`${Math.round(o.distanceKm)} كم`);
-  const age = Math.round((now - Date.parse(o.retrievedAt)) / 3600000);
   return {
     id: o.id, kind: KIND[o.kind], title: o.title, detail: o.detail, facts: facts.join(' · ') || null,
-    source: [o.source, age < 1 ? 'تحقق قبل أقل من ساعة' : 'تحقق قبل ' + f.hours(age, true)].join(' · ') + (o.price ? '؛ السعر قد يتغير' : ''),
-    url: o.url, cta: o.kind === 'drive' ? 'افتح الطريق في الخرائط' : 'افتح لدى المزوّد',
+    source: quote.source,
+    url: providerUrl(o.url), cta: o.kind === 'drive' ? 'افتح الطريق في الخرائط' : 'افتح لدى المزوّد',
     // Owner decision (#184): any distance is shown; long drives carry a warning instead of a cap.
     // The server may already say it in `detail` (#219): never repeat it.
     warning: o.kind === 'drive' && o.driveMinutes > LONG_DRIVE && !String(o.detail).includes('رحلة طويلة') ? 'رحلة طويلة؛ خطّط لتوقف أو مبيت في الطريق.' : null,
@@ -140,9 +171,23 @@ function optionView(o, now) {
 }
 
 // dayId: show a gap on the day it concerns (trip-wide gaps on every day), not above every day.
-function gapsView(gaps, now = Date.now(), dayId = null) {
-  if (!gaps) return null;
-  return gaps.items.filter(g => !dayId || g.dayIds.length === 0 || g.dayIds.includes(dayId)).map(g => ({id: g.id, title: GAP[g.kind] ?? 'ينقص الرحلة', detail: g.detail, options: g.options.map(o => optionView(o, now)), empty: g.options.length === 0 ? 'لا اقتراحات متاحة الآن.' : null}));
+function validOption(o) {
+  return o && Object.hasOwn(KIND,o.kind) && typeof o.title === 'string' && o.title.trim() &&
+    (o.detail == null || typeof o.detail === 'string');
+}
+
+function gapCard(g, now) {
+  const options = g.options.filter(validOption)
+    .map(o => optionView(o,now));
+  return {id:g.id,title:GAP[g.kind],detail:g.detail,options,empty:options.length ? null : 'لا اقتراحات متاحة الآن.'};
+}
+
+function gapsView(gaps, now = Date.now(), dayId = null, tripId = null) {
+  if (!Array.isArray(gaps?.items)) return null;
+  if (tripId && (gaps.tripId !== tripId || !dayId)) return null;
+  return gaps.items.filter(g => g && Object.hasOwn(GAP,g.kind) && typeof g.detail === 'string' &&
+    Array.isArray(g.options) && Array.isArray(g.dayIds) && (!dayId || !g.dayIds.length || g.dayIds.includes(dayId)))
+    .map(g => gapCard(g,now));
 }
 
 // Bookings that reached the inbox (#199/#203), newest first. The reported state is what the

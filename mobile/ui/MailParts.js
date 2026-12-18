@@ -35,7 +35,7 @@ export function Gaps({items,onOpenUrl}){
     {o.url&&<Button variant="outline" title={o.cta} accessibilityHint="يفتح صفحة المزوّد؛ لا حجز داخل التطبيق" onPress={()=>onOpenUrl(o.url)}/>}
    </View>)}
   </Card>)}
-  <Txt style={s.caption}>اقتراحات لا حجز: تُكمل الحجز لدى المزوّد، ثم يصلنا التأكيد على بريدك.</Txt>
+  <Txt style={s.caption}>هذه اقتراحات. تحقّق من السعر والتوافر لدى المزوّد قبل الحجز.</Txt>
  </View>;
 }
 
@@ -97,4 +97,3 @@ const s=StyleSheet.create({
  line:{flexDirection:'row-reverse',justifyContent:'space-between',flexWrap:'wrap',gap:6},
  muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs+1},
 });
-
