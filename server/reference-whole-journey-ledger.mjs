@@ -66,7 +66,7 @@ export function wholeReferenceLedgerAccess(db,{ownerId,clock=Date.now,readContex
  const insert=db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)');
  const mark=db.prepare("UPDATE owned_attempts SET status='saved',result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready' AND result_trip_id=? AND result_revision=? AND result_expires_at=? AND input_fingerprint=?");
  const remove=db.prepare('DELETE FROM owned_generation_drafts WHERE owner_id=? AND id=?');
- function now(){const at=clock();if(!time(at))throw conflict();return at}
+ function now(){const at=clock();if(!time(at)){throw conflict()}return at}
  function requireId(id){if(!uuid(id))throw conflict()}
  function claim(id){
   requireId(id);
