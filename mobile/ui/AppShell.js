@@ -296,7 +296,7 @@ function PlacementSheet({placing,program,approvePlacement,closePlacement,openWis
      view={placing.wish?plm.wishlistPlacementView({result:placing.result,model:program.model,item:placing.wish,wishlist:program.wishlist}):plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
      onApprove={approvePlacement} onCancel={closePlacement} onConsent={placing.wish?()=>openWishPlacement(placing.wish,true):null}
      onAlternative={placing.wish?id=>{const alt=program.wishlist?.items.find(i=>i.id===id);if(alt)openWishPlacement(alt)}:null}
-     onWishlist={wm.canAdd(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>;
+     onWishlist={wm.canAdd(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate):null}/>;
 }
 
 function ShellStatus({fontsLoaded,data,error,load,onExit,tab,store}){
@@ -510,10 +510,10 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   setPlacing(null);
   return ()=>gate.cancel();
  },[program?.tripId,program?.model?.revision,dest]);
- const searchWish=item=>{
+ const searchWish=(item,initialQuery='')=>{
   closePlacement();
   setNote('');
-  setSheet({kind:'wishSearch',item,tripId:program.tripId,baseRevision:program.wishlist.revision});
+  setSheet({kind:'wishSearch',item,initialQuery,tripId:program.tripId,baseRevision:program.wishlist.revision});
  };
  const openWishPlacement=(item,consent=false,list=program.wishlist)=>{
   if(offline){setNote(om.BLOCKED);return}
@@ -546,27 +546,38 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    });
  };
  const approvePlacement=optionId=>{
+  if(offline){setNote(om.BLOCKED);return}
+  const current=placeGate.current.start();
   setPlacing(p=>({...p,busy:true,error:null}));
   source.post(`/trips/${program.tripId}/placement-options/${optionId}/propose`,{baseRevision:program.model.revision})
    // The proposal is not saved yet: continue to its route review and approval (same flow as edits).
    .then(proposal=>{
+    if(!current())return;
+    if(!wm.matchesPlacement(proposal,placing,program)){placementError(new Error(wm.PLACEMENT_CHANGED));return}
     const atomic=placing.wish?{requestIds:{},baseRevision:program.model.revision,wishlistRevision:placing.result.wishlistRevision,wishItemId:placing.wish.id}:null;
     setEditFlow({kind:'place',activity:{title:placing.candidate.title,dayId:null},proposalId:proposal.id,wishItemId:placing.wishItemId,atomic});
     setPlacing(null);
    })
-   .catch(e=>setPlacing(p=>({...p,busy:false,error:e.status===409?'تغيّر البرنامج منذ حساب الخيارات؛ أعد المحاولة.':'تعذر إنشاء الاقتراح.'})));
+   .catch(e=>{
+    if(current())setPlacing(p=>p&&{...p,busy:false,error:e?.status===409?'تغيّر البرنامج منذ حساب الخيارات؛ أعد المحاولة.':'تعذر إنشاء الاقتراح.'});
+   });
  };
  const updateWishlist=request=>{
   if(offline){setNote(om.BLOCKED);return}
-  const keep=wishlist=>{setProgram(p=>p&&{...p,wishlist});return wishlist};
+  const keep=wishlist=>{setProgram(p=>wm.withWishlist(p,wishlist,program.tripId));return wishlist};
   const refresh=()=>source.get(`/trips/${program.tripId}/wishlist`).then(keep).catch(()=>null);
   request().then(keep).catch(e=>{
    setNote(wm.wishlistError(e,program.wishlist));
    if(e.status===409)refresh();
   });
  };
- const addToWishlist=(candidate,src)=>updateWishlist(()=>source.post(`/trips/${program.tripId}/wishlist`,{baseRevision:program.wishlist?.revision??0,item:wm.toWishlistItem(candidate,src)})
-  .then(w=>{setPlacing(null);setNote('أُضيف إلى قائمة الرغبات.');return w}));
+ const addToWishlist=candidate=>{
+  if(offline){setNote(om.BLOCKED);return}
+  wm.addPlacementWish({source,program,candidate,searchWish,updateWishlist,onAdded:()=>{
+   closePlacement();
+   setNote('أُضيف إلى قائمة الرغبات.');
+  }});
+ };
  const removeFromWishlist=itemId=>updateWishlist(()=>source.delete(`/trips/${program.tripId}/wishlist/${encodeURIComponent(itemId)}?baseRevision=${program.wishlist?.revision??0}`));
  const findTime=itemId=>{
   const item=program.wishlist?.items.find(i=>i.id===itemId);
@@ -635,7 +646,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const finishWishSearch=list=>{
   if(list.tripId!==program.tripId)return;
   setSheet(null);
-  setProgram(p=>p?.tripId===list.tripId?{...p,wishlist:list}:p);
+  setProgram(p=>wm.withWishlist(p,list,program.tripId));
   if(sheet.item){
    openWishPlacement(list.items.find(i=>i.id===sheet.item.id),false,list);
   }else setNote('أُضيف المكان إلى قائمة الرغبات.');

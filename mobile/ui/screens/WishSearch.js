@@ -16,13 +16,14 @@ function Result({row,matching,save,busy}){
 
 export default function WishSearch({source,lookup,onDone,onClose}){
  const {tripId,baseRevision,item}=lookup;
- const [query,setQuery]=useState(item?.title??'');
+ const [query,setQuery]=useState(item?.title??lookup.initialQuery??'');
  const [rows,setRows]=useState(null);
  const [busy,setBusy]=useState('');
  const [error,setError]=useState('');
  const gate=useRef(null);
  gate.current??=latestGate();
  const saving=useRef(false);
+ const readAgain=useRef(null);
  React.useLayoutEffect(()=>{
   const pending=gate.current;
   return ()=>pending.cancel();
@@ -32,7 +33,7 @@ export default function WishSearch({source,lookup,onDone,onClose}){
   setQuery(value);setRows(null);setBusy('');setError('');
  };
  const search=async()=>{
-  if(!query.trim()||busy)return;
+  if(!query.trim()||busy||readAgain.current)return;
   const current=gate.current.start();
   setBusy('search');setRows(null);setError('');
   try{
@@ -48,14 +49,17 @@ export default function WishSearch({source,lookup,onDone,onClose}){
   if(saving.current)return;
   saving.current=true;
   const current=gate.current.start();
-  setBusy('save');setError('');
+  setBusy('save');setRows(null);setError('');
   try{
-   const list=await saveChoice({source,tripId,baseRevision,itemId:item?.id,resultId});
+   const list=await (readAgain.current?.() ?? saveChoice(
+    {source,tripId,baseRevision,itemId:item?.id,resultId},
+    read=>{if(current())readAgain.current=read},
+   ));
    if(current())onDone(list);
   }catch{
    if(current()){
-    setRows(null);setBusy('');saving.current=false;
-    setError('لم نتأكد من الحفظ. ارجع إلى الرحلة وأعد فتحها للتحقق من القائمة.');
+    setBusy('');saving.current=false;
+    setError(readAgain.current?'وصل إيصال الحفظ وتعذّر تحديث القائمة. أعد قراءة القائمة دون تكرار الحفظ.':'لم نتأكد من الحفظ. ارجع إلى الرحلة وأعد فتحها للتحقق من القائمة.');
    }
   }
  };
@@ -63,11 +67,14 @@ export default function WishSearch({source,lookup,onDone,onClose}){
   <Button title="→ قائمة الرغبات" variant="quiet" disabled={busy==='save'} onPress={onClose}/>
   <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>{item?'حدّد المكان':'أضف مكانًا لرغباتك'}</Txt>
   {item&&<Banner text="اختر المكان المقصود للبحث عن موعد. سنحتفظ بالمدة والملاحظة."/>}
+  {readAgain.current?<Button title="أعد قراءة القائمة" disabled={!!busy} onPress={()=>save()}/>:<>
+  {source.wishSearch.sendsToProvider===true&&<Txt style={s.detail}>عند البحث نرسل كلمات البحث إلى مزوّد الأماكن.</Txt>}
   <TextInput style={s.input} value={query} editable={busy!=='save'} accessibilityLabel="ابحث عن مكان"
    placeholder="اسم المكان أو نوعه" placeholderTextColor={c.muted} onChangeText={change} returnKeyType="search" onSubmitEditing={search}/>
   <Button title="ابحث" disabled={!!busy||!query.trim()} onPress={search}/>
+  </>}
   <View accessibilityLiveRegion="polite">
-   {!!busy&&<Txt>{busy==='save'?'جارٍ الحفظ…':'جارٍ البحث…'}</Txt>}
+   {!!busy&&<Txt>{busy==='save'?'جارٍ تحديث القائمة…':'جارٍ البحث…'}</Txt>}
    {!!error&&<Banner tone="danger" text={error}/>}
    {rows?.length===0&&<Banner text="لم نجد نتائج. جرّب اسمًا آخر أو اكتب اسم الحي."/>}
   </View>
