@@ -1,56 +1,235 @@
 {
   "status": "proposed",
   "issue": "#605",
-  "note": "بيانات اصطناعية. لا يُحفظ من المزود إلا placeId؛ الاسم والعنوان يُقرآن لحظيًا مع الإسناد (قرار المالك 18 ديسمبر). التصدير يشمل placeRef.",
+  "note": "بيانات اصطناعية. لا يُحفظ من المزود إلا placeId؛ الاسم والعنوان والإسنادات تُقرأ لحظيًا ولا تُحفظ (قرار المالك 18 ديسمبر). التصدير يشمل placeRef في wishlistItems.",
   "search": {
-    "request": {"baseRevision": 4, "query": "متحف"},
+    "request": {
+      "baseRevision": 4,
+      "query": "متحف"
+    },
     "response": {
       "tripId": "trip-ist-1",
       "wishlistRevision": 4,
       "expiresAt": "2027-01-02T10:15:00.000Z",
-      "attribution": {"provider": "google_places", "label": "Google Maps"},
       "results": [
-        {"resultId": "res-7c1e", "name": "متحف تجريبي للفنون", "address": "شارع تجريبي 12، إسطنبول", "existingItemId": null},
-        {"resultId": "res-9a40", "name": "متحف تجريبي للبحر", "address": null, "existingItemId": "w-2"}
+        {
+          "resultId": "res-7c1e",
+          "name": "متحف تجريبي للفنون",
+          "address": "شارع تجريبي 12، إسطنبول",
+          "existingItemId": null
+        },
+        {
+          "resultId": "res-9a40",
+          "name": "متحف تجريبي للبحر",
+          "address": null,
+          "existingItemId": "w-2"
+        }
+      ],
+      "attributions": [
+        {
+          "kind": "google",
+          "name": "Google Maps",
+          "url": null
+        },
+        {
+          "kind": "third_party",
+          "name": "دليل تجريبي للمتاحف",
+          "url": "https://example.test/museums"
+        }
       ]
     }
   },
   "searchNoResults": {
-    "request": {"baseRevision": 4, "query": "مكان غير موجود"},
-    "response": {"tripId": "trip-ist-1", "wishlistRevision": 4, "expiresAt": "2027-01-02T10:15:00.000Z", "attribution": {"provider": "google_places", "label": "Google Maps"}, "results": []}
+    "request": {
+      "baseRevision": 4,
+      "query": "مكان غير موجود"
+    },
+    "response": {
+      "tripId": "trip-ist-1",
+      "wishlistRevision": 4,
+      "expiresAt": "2027-01-02T10:15:00.000Z",
+      "results": [],
+      "attributions": [
+        {
+          "kind": "google",
+          "name": "Google Maps",
+          "url": null
+        }
+      ]
+    }
   },
   "selectNew": {
-    "request": {"baseRevision": 4, "resultId": "res-7c1e"},
-    "response": {"tripId": "trip-ist-1", "itemId": "w-5", "revision": 5, "matched": false}
+    "request": {
+      "baseRevision": 4,
+      "resultId": "res-7c1e"
+    },
+    "response": {
+      "tripId": "trip-ist-1",
+      "itemId": "w-5",
+      "revision": 5,
+      "matched": false
+    }
   },
   "matchLegacy": {
-    "request": {"baseRevision": 5, "resultId": "res-7c1e", "itemId": "w-1"},
-    "response": {"tripId": "trip-ist-1", "itemId": "w-1", "revision": 6, "matched": true}
+    "request": {
+      "baseRevision": 5,
+      "resultId": "res-7c1e",
+      "itemId": "w-1"
+    },
+    "response": {
+      "tripId": "trip-ist-1",
+      "itemId": "w-1",
+      "revision": 6,
+      "matched": true
+    }
   },
   "readWithPlaces": {
     "response": {
       "tripId": "trip-ist-1",
       "revision": 6,
       "items": [
-        {"id": "w-1", "kind": "place", "placeRef": {"provider": "google_places", "placeId": "SYNTH_place_001"},
-          "details": {"name": "متحف تجريبي للفنون", "address": "شارع تجريبي 12، إسطنبول", "retrievedAt": "2027-01-02T10:05:00.000Z", "attribution": {"provider": "google_places", "label": "Google Maps"}},
-          "detailsStatus": "live", "duration": 90, "note": "قبل الغداء", "addedAt": "2026-12-10T08:00:00.000Z", "source": "discovery"},
-        {"id": "w-2", "kind": "place", "placeRef": {"provider": "google_places", "placeId": "SYNTH_place_002"},
-          "details": null, "detailsStatus": "unavailable", "duration": null, "note": null, "addedAt": "2026-12-11T08:00:00.000Z", "source": "discovery"},
-        {"id": "w-3", "kind": "text", "title": "سوق قديم", "place": "إسطنبول", "duration": 60, "note": null, "addedAt": "2026-12-09T08:00:00.000Z", "source": "manual", "needsPlace": true}
+        {
+          "id": "w-1",
+          "kind": "place",
+          "placeRef": {
+            "provider": "google_places",
+            "placeId": "SYNTH_place_001"
+          },
+          "details": {
+            "name": "متحف تجريبي للفنون",
+            "address": "شارع تجريبي 12، إسطنبول",
+            "retrievedAt": "2027-01-02T10:05:00.000Z",
+            "attributions": [
+              {
+                "kind": "google",
+                "name": "Google Maps",
+                "url": null
+              },
+              {
+                "kind": "third_party",
+                "name": "دليل تجريبي للمتاحف",
+                "url": "https://example.test/museums"
+              }
+            ]
+          },
+          "detailsStatus": "live",
+          "duration": 90,
+          "note": "قبل الغداء",
+          "addedAt": "2026-12-10T08:00:00.000Z",
+          "source": "discovery",
+          "visitWindowEvidence": {
+            "sourceKind": "model_research",
+            "checkedAt": "2026-12-18T07:55:00.000Z",
+            "timeZone": "Europe/Madrid",
+            "windows": [
+              {
+                "date": "2027-01-02",
+                "start": 600,
+                "end": 700
+              }
+            ]
+          }
+        },
+        {
+          "id": "w-2",
+          "kind": "place",
+          "placeRef": {
+            "provider": "google_places",
+            "placeId": "SYNTH_place_002"
+          },
+          "details": null,
+          "detailsStatus": "unavailable",
+          "duration": null,
+          "note": null,
+          "addedAt": "2026-12-11T08:00:00.000Z",
+          "source": "discovery",
+          "visitWindowEvidence": null
+        },
+        {
+          "id": "w-3",
+          "kind": "text",
+          "title": "سوق قديم",
+          "place": "إسطنبول",
+          "duration": 60,
+          "note": null,
+          "addedAt": "2026-12-09T08:00:00.000Z",
+          "source": "manual",
+          "needsPlace": true,
+          "visitWindowEvidence": null
+        }
       ]
     },
-    "legacyReadOfPlaceItem": {"id": "w-2", "title": "مكان محفوظ", "place": "مكان محفوظ", "duration": null, "candidateId": null, "note": null, "addedAt": "2026-12-11T08:00:00.000Z", "source": "discovery"}
+    "legacyReadOfPlaceItem": {
+      "id": "w-2",
+      "title": "مكان محفوظ",
+      "place": "مكان محفوظ",
+      "duration": null,
+      "candidateId": null,
+      "note": null,
+      "addedAt": "2026-12-11T08:00:00.000Z",
+      "source": "discovery"
+    }
   },
-  "exportItems": [
-    {"tripId": "trip-ist-1", "itemId": "w-1", "kind": "place", "placeRef": {"provider": "google_places", "placeId": "SYNTH_place_001"}, "title": null, "place": null, "duration": 90, "note": "قبل الغداء", "addedAt": "2026-12-10T08:00:00.000Z"},
-    {"tripId": "trip-ist-1", "itemId": "w-3", "kind": "text", "placeRef": null, "title": "سوق قديم", "place": "إسطنبول", "duration": 60, "note": null, "addedAt": "2026-12-09T08:00:00.000Z"}
-  ],
   "errors": [
-    {"httpStatus": 409, "body": {"code": "WISHLIST_DUPLICATE", "existingItemId": "w-2"}},
-    {"httpStatus": 404, "body": {"code": "RESULT_NOT_FOUND"}},
-    {"httpStatus": 409, "body": {"code": "WISHLIST_ALREADY_MATCHED"}},
-    {"httpStatus": 409, "body": {"code": "STALE_REVISION"}},
-    {"httpStatus": 503, "body": {"code": "PLACE_SEARCH_UNAVAILABLE"}}
-  ]
+    {
+      "httpStatus": 409,
+      "body": {
+        "code": "WISHLIST_DUPLICATE",
+        "existingItemId": "w-2"
+      }
+    },
+    {
+      "httpStatus": 404,
+      "body": {
+        "code": "RESULT_NOT_FOUND"
+      }
+    },
+    {
+      "httpStatus": 409,
+      "body": {
+        "code": "WISHLIST_ALREADY_MATCHED"
+      }
+    },
+    {
+      "httpStatus": 409,
+      "body": {
+        "code": "STALE_REVISION"
+      }
+    },
+    {
+      "httpStatus": 503,
+      "body": {
+        "code": "PLACE_SEARCH_UNAVAILABLE"
+      }
+    }
+  ],
+  "export": {
+    "wishlistItems": [
+      {
+        "tripId": "trip-ist-1",
+        "itemId": "w-1",
+        "kind": "place",
+        "placeRef": {
+          "provider": "google_places",
+          "placeId": "SYNTH_place_001"
+        },
+        "title": null,
+        "place": null,
+        "duration": 90,
+        "note": "قبل الغداء",
+        "addedAt": "2026-12-10T08:00:00.000Z"
+      },
+      {
+        "tripId": "trip-ist-1",
+        "itemId": "w-3",
+        "kind": "text",
+        "placeRef": null,
+        "title": "سوق قديم",
+        "place": "إسطنبول",
+        "duration": 60,
+        "note": null,
+        "addedAt": "2026-12-09T08:00:00.000Z"
+      }
+    ]
+  }
 }

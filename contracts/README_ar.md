@@ -26,14 +26,17 @@
 ## الرغبة من نتيجة البحث — proposed (#605)
 قرارا المالك في 18 ديسمبر ([#605](https://github.com/henter36/rihla/issues/605#issuecomment-7850110853)): لا يُحفظ من Google إلا معرّف المكان، والاسم والعنوان يُقرآن لحظيًا مع الإسناد، والتصدير يشمل المعرّف. انظر [الأمثلة الاصطناعية](examples/proposed/wish-place-source.json). مخططات وعمليتان proposed فقط: لا تفعيل HTTP ولا تغيير على العمليات current.
 
-- **البحث:** `POST /trips/{tripId}/wishlist/search` بجسم `WishPlaceSearchProposed`. نص البحث يذهب إلى المزود فقط، ولا يُحفظ ولا يُرسل موقع المسافر. الرد `WishPlaceSearchResultsProposed` للعرض مع الإسناد، وخلف كل `resultId` يحفظ الخادم `placeId` وحده حتى `expiresAt`.
-- **الاختيار:** `POST /trips/{tripId}/wishlist/selections` بجسم `WishPlaceSelectProposed` (مرجع الخادم فقط، ومعه `itemId` عند مطابقة رغبة نصية قديمة). الإيصال `WishPlaceSelectReceiptProposed`، ثم يقرأ العميل القائمة. المكرر يعيد `existingItemId` ليقترح العميل الرغبة الموجودة.
-- **القراءة:** `GET /trips/{tripId}/wishlist?places=1` يعيد `WishlistWithPlacesProposed`: رغبة مكان (`WishlistPlaceItemProposed`) تفاصيلها لحظية، وتظهر «مكان محفوظ» إن تعذّرت القراءة؛ أو رغبة نصية قديمة (`WishlistTextItemProposed`) تحتاج مطابقة. دون المعامل يبقى `Wishlist` القديم، وتظهر فيه رغبة المكان بعنوان «مكان محفوظ».
-- **التصدير:** `WishlistExportItemProposed` يشمل `placeRef` والمدة والملاحظة. لا تفاصيل المزود ولا دليل الساعات ولا الإيصالات ولا مراجع البحث، لأن الأولى محتوى مزود لا يُحفظ، والبقية سجلات تشغيل مؤقتة.
-- **ساعات الزيارة:** الاسم والعنوان مدخلًا للمهمة يُقرآن لحظيًا من المعرّف عند التشغيل، ولا يُنسخان إلى الدليل.
-- **أثره على ما دُمج:** سجل نتائج البحث (#697) يحفظ `placeId` وحده، ورغبة المكان (#700) لا تحمل `title` أو `place` من المزود. تعديلهما بعد اعتماد هذا العقد.
+- **البحث:** `POST /trips/{tripId}/wishlist/search` بجسم `WishPlaceSearchProposed`. الملكية وإصدار القائمة قبل أي اتصال مدفوع، والغائب والأجنبي 404 موحد دون إنفاق. نص البحث (ولا يقبل الفراغ وحده) يذهب إلى المزود فقط، ولا يُحفظ ولا يُرسل موقع المسافر. خلف كل `resultId` يحفظ الخادم `placeId` وحده، مقيدًا بالمالك والرحلة حتى `expiresAt` الذي تحدده سياسة المصدر.
+- **الإسناد:** `attributions` في البحث والتفاصيل: Google أولًا ثم كل مزود خارجي يعيده Google، ويُعرض كله مع البيانات. ما لا يمكن إسناده لا يُعرض.
+- **الاختيار:** `POST /trips/{tripId}/wishlist/selections` بجسم `WishPlaceSelectProposed` (مرجع الخادم فقط، ومعه `itemId` عند مطابقة رغبة نصية قديمة). الإيصال `WishPlaceSelectReceiptProposed`، ثم يقرأ العميل القائمة. `existingItemId` للمكرر المملوك فقط.
+- **القراءة:** `GET /trips/{tripId}/wishlist?places=1` يعيد `WishlistWithPlacesProposed` بدليل الساعات لكل عنصر في الرد نفسه وبالإصدار نفسه. رغبة المكان إما `live` بتفاصيل وإسناد، أو `unavailable` بلا تفاصيل فتظهر «مكان محفوظ» ولا تُحذف. الرغبة النصية القديمة `needsPlace`. بعد التفعيل يستعمل العميل هذه القراءة وحدها. دون المعامل يبقى `Wishlist` القديم، ورغبة المكان فيه بعنوان «مكان محفوظ» للعرض لا للهوية.
+- **عدم التخزين:** تفاصيل المزود وإسناداته لا تُحفظ في الخادم ولا في سجلاته ولا في ذاكرة العميل أو نسخته دون اتصال ولا في التصدير، والرد `no-store`.
+- **التصدير:** حقل `wishlistItems` (`PrivacyExportWishlistsProposed`) يُضاف إلى `PrivacyExport` عند التفعيل، والرغبات لا تُصدَّر داخل `trips`. رغبة المكان بالمعرّف فقط، والنصية بنصها. لا تفاصيل المزود ولا دليل الساعات ولا الإيصالات ولا مراجع البحث.
+- **إيقاف الإضافة النصية:** يبقى `POST /trips/{tripId}/wishlist` بـ `WishlistAdd` current كما هو حتى اعتماد انتقال العقد. عند التفعيل يرفض الخادم الإضافة النصية الجديدة، وخيار `fallback` في `placement-options` يمر بالبحث. هذا تغيير على current يحتاج PR عقد مستقلًا واعتماد المالك.
+- **ساعات الزيارة:** الاسم والعنوان مدخلًا للمهمة يُقرآن لحظيًا من المعرّف. إرسالهما إلى النموذج يحتاج إذن `sourceDataAuthorized` من سياسة الرحلة (#703)، وإلا لا إرسال. ولا يُنسخ نص Google إلى الدليل أو الجدول.
+- **أثره على ما دُمج:** سجل نتائج البحث (#697) يحفظ `placeId` وحده، ورغبة المكان (#700) لا تحمل `title` أو `place` من المزود، والجسر (#701) يأخذ المدخل من القراءة اللحظية. تعديلها بعد اعتماد هذا العقد.
 - **الأخطاء:** `WishPlaceErrorProposed`، وحالة HTTP خارج الجسم.
-- **اختبار الأمثلة:** `tests/wish-place-source-contract-605.test.mjs`.
+- **اختبار الأمثلة:** `tests/wish-place-source-contract-605.test.mjs`، ومعه الحالات السلبية التي وجدتها مراجعة GPT.
 
 ## جد له وقتًا من قائمة الرغبات — proposed (#605)
 مرجع الواجهة [#678](https://github.com/henter36/rihla/pull/678)، و[مسودة العقد](https://github.com/henter36/rihla/blob/4dd4931dcd1e83ae32fce2745966baacf8b11851/docs/design-proposals/605/wishlist-placement-contract-ar.md)، و[قرارات المالك وإسناد التنفيذ](https://github.com/henter36/rihla/issues/605#issuecomment-7821704562) في 18 ديسمبر. انظر [الأمثلة الاصطناعية](examples/proposed/wishlist-placement.json). مخططات فقط: لا تغيير في عمليات current ولا تفعيل HTTP.
