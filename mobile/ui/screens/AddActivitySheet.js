@@ -12,8 +12,12 @@ function Option({o,selected,onSelect}){
  </Pressable>;
 }
 
-export default function AddActivitySheet({view,busy,error,onApprove,onCancel,onWishlist}){
+export default function AddActivitySheet({view,busy,error,onApprove,onCancel,onWishlist,onConsent,onAlternative}){
  const [selected,setSelected]=useState(view.options[0]?.id??null);
+ const [showMore,setShowMore]=useState(false);
+ const [showHow,setShowHow]=useState(false);
+ const more=view.more??[];
+ const blocked=!!view.infeasible||!!view.consent;
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.head}>
    <Pressable accessibilityRole="button" accessibilityLabel="رجوع إلى البرنامج" onPress={onCancel} style={s.back}><Txt style={{color:c.primary}}>→ البرنامج</Txt></Pressable>
@@ -22,13 +26,32 @@ export default function AddActivitySheet({view,busy,error,onApprove,onCancel,onW
    {view.subtitle!==''&&<Txt style={s.muted}>{view.subtitle}</Txt>}
   </View>
   {error&&<Banner tone="danger" text={error}/>}
-  {view.infeasible?<Banner text={view.infeasible}/>:
-   <View accessibilityRole="radiogroup" style={{gap:10}}>{view.options.map(o=><Option key={o.id} o={o} selected={o.id===selected} onSelect={setSelected}/>)}</View>}
+  {view.evidence&&<Banner tone="info" text={view.evidence}/>}
+  {view.consent&&<View style={{gap:10}}><Banner text={view.consent.text}/><Button title={busy?'جارٍ التحقق…':view.consent.action} disabled={busy} onPress={onConsent}/></View>}
+  {view.infeasible&&<Banner text={view.infeasible}/>}
+  {(view.alternatives??[]).length>0&&onAlternative&&<View style={{gap:8}}>
+   <Txt weight="bold" accessibilityRole="header" aria-level={2}>بديل من رغباتك</Txt>
+   {view.alternatives.map(a=><View key={a.id} style={s.option}>
+    <Txt weight="bold">{a.title}</Txt>
+    {a.detail!==''&&<Txt style={s.muted}>{a.detail}</Txt>}
+    <Button variant="outline" title="جد له وقتًا بدلًا منه" disabled={busy} onPress={()=>onAlternative(a.id)}/>
+   </View>)}
+  </View>}
+  {!blocked&&<View accessibilityRole="radiogroup" style={{gap:10}}>
+   {view.options.map(o=><Option key={o.id} o={o} selected={o.id===selected} onSelect={setSelected}/>)}
+   {more.length>0&&<Button variant="quiet" title={showMore?'إخفاء الأوقات الأخرى':`أوقات أخرى (${more.length})`} onPress={()=>setShowMore(x=>!x)}/>}
+   {showMore&&more.map(o=><Option key={o.id} o={o} selected={o.id===selected} onSelect={setSelected}/>)}
+  </View>}
+  {view.howChosen&&!blocked&&<View style={{gap:4}}>
+   <Button variant="quiet" title="كيف اختير هذا الوقت؟" onPress={()=>setShowHow(x=>!x)}/>
+   {showHow&&<Txt style={s.muted}>{view.howChosen}</Txt>}
+  </View>}
   <Txt style={s.muted}>{view.note}</Txt>
-  <View style={s.actions}>
-   <Button flex title={busy?'جارٍ الإنشاء…':'اعتمد هذا الموعد'} disabled={!selected||busy||!!view.infeasible} onPress={()=>onApprove(selected)}/>
+  {!view.consent&&<View style={s.actions}>
+   <Button flex title={busy?'جارٍ الإنشاء…':'اعتمد هذا الموعد'} disabled={!selected||busy||blocked} onPress={()=>onApprove(selected)}/>
    <Button flex variant="quiet" title="إلغاء" onPress={onCancel}/>
-  </View>
+  </View>}
+  {view.consent&&<Button variant="quiet" title="ليس الآن" onPress={onCancel}/>}
   {onWishlist&&<Button variant={view.infeasible?'primary':'outline'} title="ليس الآن — أضفه لقائمة الرغبات" onPress={onWishlist}/>}
  </ScrollView>;
 }

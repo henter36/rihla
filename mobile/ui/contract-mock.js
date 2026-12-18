@@ -22,6 +22,7 @@ export const PREVIEW_TODAY='2026-12-04';
 // Sample candidate for the add-activity preview (discovery supplies real ones later).
 const clone=x=>JSON.parse(JSON.stringify(x));
 const prc=require('./preview-recheck.cjs');
+const {createWishlistPlacementPreview}=require('./preview-wishlist-placement.cjs');
 const pe=require('./preview-edits.cjs');
 const {createBookingPreview}=require('./preview-booking.cjs');
 const {createLodgingPreview}=require('./preview-lodging.cjs');
@@ -206,6 +207,8 @@ export function createContractMock(){
  const gen={drafts:{}},trips=clone(examples['/me/trips']);
  const mail={inbox:pa.seedAssociations(clone(examples['/me/booking-inbox']))};// #401 one auto-linked lodging// mail connections (#184): preview links instantly, no provider page
  let wishlist=JSON.parse(JSON.stringify(examples['/trips/trip-ist/wishlist']));
+ // #605: «جد له وقتًا» by wishlist id, and route-approve with a receipt (contract #682).
+ const wishPlace=createWishlistPlacementPreview({getModel:()=>edits.model,setModel:m=>{edits.model=m},getWishlist:()=>wishlist,setWishlist:w=>{wishlist=w},apply:pe.apply});
  const bookings=createBookingPreview(BOOKING_REQUESTS,()=>edits.model.revision,BOOKING_MESSAGES);// #196
  const lodging=createLodgingPreview(()=>edits.model,m=>{edits.model=m});// #308
  const fixed=createFixedPreview(()=>edits.model,m=>{edits.model=m});// #309
@@ -252,6 +255,14 @@ export function createContractMock(){
    if(mailed!==undefined)return mailed;
    const created=itineraryPost(gen,edits,trips,path,body);
    if(created!==undefined)return created;
+   const wa=/^\/trips\/trip-ist\/proposals\/([^/]+)\/route-approve$/.exec(path);
+   if(wa&&body&&'requestId' in body){
+    const pr=edits.proposals[wa[1]];
+    const live=pr&&body.reviewId===pr.reviewId?pr:null;
+    const reply=wishPlace.approve(wa[1],body,live,clone(SAVED_EXAMPLE));
+    if(live){edits.saved=pe.remember(edits.saved,live.selection);edits.proposals={}}
+    return reply;
+   }
    const edited=editPost(edits,path,body);
    if(edited!==undefined)return edited;
    if(path==='/trips/trip-ist/wishlist'){
@@ -261,6 +272,7 @@ export function createContractMock(){
     wishlist={...wishlist,revision:wishlist.revision+1,items:[...wishlist.items,{id:'w-'+(wishlist.revision+1),duration:null,candidateId:null,note:null,source:'manual',...it,addedAt:new Date().toISOString()}]};
     return JSON.parse(JSON.stringify(wishlist));
    }
+   if(path==='/trips/trip-ist/placement-options'&&body&&'wishlistItemId' in body)return wishPlace.options(body);
    if(path==='/trips/trip-ist/placement-options'){
     if(!body?.candidate?.title)throw Object.assign(new Error('بيانات غير صالحة'),{status:400});
     const result=pe.placementOptions(edits.model,body.candidate);
@@ -268,7 +280,11 @@ export function createContractMock(){
     return result;
    }
    const prop=/^\/trips\/trip-ist\/placement-options\/([^/]+)\/propose$/.exec(path);
-   if(prop)return proposePlacement(edits,decodeURIComponent(prop[1]),body);
+   if(prop){
+    const id=decodeURIComponent(prop[1]);
+    const fromWish=wishPlace.propose(id,body,(pid,p)=>{edits.proposals[pid]={next:p.next,tpl:pe.template(p.next,'trip-ist',edits.saved,[p.dayId]),wishlistItemId:p.wishlistItemId}});
+    return fromWish??proposePlacement(edits,id,body);
+   }
    throw Object.assign(new Error('غير مدعوم في المعاينة'),{status:404});
   },
   async delete(path){
