@@ -2,12 +2,13 @@
 Combined web acceptance for #598 and #607 before the live retrial: no consent tick (the note under
 «أعدّ رحلتي» says the press sends), a double press sends one request, the lost reply is read back,
 301 s pass, the page reloads before saving, one save, identical reopen.
---restart adds a server restart while the provider works. It needs the #598 fix (a persisted
-attempt record); until then it stops with a clear message instead of passing."""
+--restart restarts the stateful synthetic server process while the provider works,
+using the same isolated attempt and provider ledgers. The connection-probe host stays up."""
 import json
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
@@ -27,10 +28,25 @@ def exercise(browser, width):
     page.clock.set_fixed_time('2026-12-17T04:00:00Z')
     posts, errors, replies = [], [], []
     page.on('pageerror', lambda error: errors.append(type(error).__name__))
-    with subprocess.Popen(['node', 'scripts/device-fixture.mjs', '--unified-v28'],
-                          stdout=subprocess.PIPE, text=True) as host, subprocess.Popen(
-            ['node', 'tests/background_web_driver.mjs'], stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, text=True) as driver:
+    with tempfile.TemporaryDirectory(prefix='rihla-background-web-') as directory, subprocess.Popen(
+            ['node', 'scripts/device-fixture.mjs', '--unified-v28'],
+            stdout=subprocess.PIPE, text=True) as host:
+        def start_driver(reopen=False):
+            args = ['node', 'tests/background_web_driver.mjs']
+            if RESTART:
+                args.append(directory)
+                if reopen:
+                    args.append('--reopen')
+            return subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+        driver = start_driver()
+
+        def stop_driver(process):
+            process.terminate()
+            process.wait(timeout=10)
+            process.stdin.close()
+            process.stdout.close()
+
         def exchange(op, body=None):
             print(json.dumps(dict(op=op, body=body)), file=driver.stdin, flush=True)
             return json.loads(driver.stdout.readline())
@@ -100,7 +116,10 @@ def exercise(browser, width):
             assert page.get_by_role('button', name='احفظ في رحلاتي').count() == 0
             capture('waiting')
             if RESTART:
-                raise SystemExit('--restart needs the #598 fix: the attempt record is memory-only today')
+                original_pid = driver.pid
+                stop_driver(driver)
+                driver = start_driver(reopen=True)
+                assert driver.pid != original_pid
             assert exchange('advance') == 301000
             page.clock.fast_forward(301000)
             # Lose all React state before saving. Reconnect to the same synthetic host.
@@ -136,13 +155,14 @@ def exercise(browser, width):
             assert posts == ['requests', 'recover', 'recover', 'save']
             assert exchange('finish') == ['POST', 'GET', 'GET']
             assert not errors
-            print(width, 'OK: no tick, double press sent once, 301s simulated, one provider POST, two polls, pre-save reload, one save, identical reopen')
+            print(width, 'OK: no tick, double press sent once, 301s simulated, one provider POST, two polls, pre-save reload, one save, identical reopen',
+                  'with server restart' if RESTART else '')
         except Exception:
             print(width, posts, replies)
             raise
         finally:
             host.terminate()
-            driver.terminate()
+            stop_driver(driver)
             page.close()
 
 

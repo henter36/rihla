@@ -1,21 +1,16 @@
-// #598 offline transaction proof. Accepts ONLY an isolated in-memory SQLite
-// fixture with pre-seeded, shape-validated trusted snapshots. Not a public
+// #598 offline transaction proof. Accepts isolated in-memory fixtures and the
+// explicit synthetic background restart proof with trusted snapshots. Not a public
 // store or an authorization/retention implementation. Never register in HTTP.
 import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
 import {createHash} from 'node:crypto';
 import {prepareFlexibleConversionDecision} from './unified-flexible-conversion-candidate.mjs';
 import {readUnifiedSavedFixture,readUnifiedSavedTripValue} from './unified-saved-fixture-reader.mjs';
 import {prepareFirstFlexibleTrip} from './unified-flexible-save-candidate.mjs';
+import {assertUnifiedFixtureDatabase} from './unified-fixture-database.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 const validOwner=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
 const revision=value=>Number.isSafeInteger(value)&&value>=1;
-function assertMemory(db){
- const databases=db.prepare('PRAGMA database_list').all();
- if(databases.length!==1||databases[0].name!=='main'||databases[0].file!==''){
-  throw fail('UNIFIED_FIXTURE_MEMORY_REQUIRED');
- }
-}
 function decodeSaved(row){
  try{return readUnifiedSavedFixture(row)}
  catch(error){
@@ -84,10 +79,11 @@ function checkProtectedSchedule(trip,ownerId,readProtectedVisit){
  }
  if(inspectReferenceProtected(journey.referencePlan,appointments).length){throw reviewRequired()}
 }
-export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSaveContext,readProtectedVisit}={}){
- assertMemory(db);
+export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSaveContext,readProtectedVisit,backgroundProof=false}={}){
+ const assertStorage=()=>assertUnifiedFixtureDatabase(db,{backgroundProof,ownerId});
+ assertStorage();
  if(!validOwner(ownerId)){throw fail('UNIFIED_FIXTURE_OWNER_REQUIRED')}
- if(assertFirstSaveContext!==undefined&&typeof assertFirstSaveContext!=='function'){
+ if((backgroundProof||assertFirstSaveContext!==undefined)&&typeof assertFirstSaveContext!=='function'){
   throw fail('UNIFIED_FIXTURE_CONTEXT_GUARD_INVALID');
  }
  const attempt=db.prepare("SELECT status,input_fingerprint,result_trip_id,result_revision,result_expires_at FROM owned_attempts WHERE owner_id=? AND id=? AND input_fingerprint IS NOT NULL");
@@ -99,7 +95,7 @@ export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSave
  const receipt=db.prepare('INSERT INTO owned_attempts(owner_id,id,created_at,status,input_fingerprint,result_trip_id,result_revision) VALUES(?,?,?,?,?,?,?)');
  const settle=db.prepare("UPDATE owned_attempts SET status=?,result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready' AND result_trip_id=? AND result_revision=? AND result_expires_at=?");
  const remove=db.prepare('DELETE FROM owned_generation_drafts WHERE owner_id=? AND id=?');
- function read(id){assertMemory(db);if(!uuid(id)){throw fail('UNIFIED_FIXTURE_RECORD_INVALID')}return decodeSaved(saved.get(ownerId,id))?.trip??null}
+ function read(id){assertStorage();if(!uuid(id)){throw fail('UNIFIED_FIXTURE_RECORD_INVALID')}return decodeSaved(saved.get(ownerId,id))?.trip??null}
  function replay(row,save){
   const record=decodeSaved(saved.get(ownerId,row.result_trip_id));
   if(!matches(record,save)){throw fail('UNIFIED_FIXTURE_SAVE_STALE')}
@@ -120,7 +116,7 @@ export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSave
   return trip;
  }
  function saveFirst(save){
-  assertMemory(db);checkSave(save);
+  assertStorage();checkSave(save);
   db.exec('BEGIN IMMEDIATE');
   try{
    const now=clock(),row=attempt.get(ownerId,save.requestId);
@@ -179,7 +175,7 @@ export function flexibleFixtureAccess(db,{ownerId,clock=Date.now,assertFirstSave
  // Only the stored preview is used. Replays bind the exact decision and
  // revision; no real authorization or booking verification is performed.
  function decideConversion(conversionId,decision){
-  assertMemory(db);
+  assertUnifiedFixtureDatabase(db);
   const fingerprint=decisionFingerprint(conversionId,decision);
   db.exec('BEGIN IMMEDIATE');
   try{

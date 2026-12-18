@@ -2,24 +2,37 @@
 import assert from 'node:assert/strict';
 import {createInterface} from 'node:readline';
 import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {createUnifiedFixtureDatabase} from '../server/unified-device-fixture.mjs';
+import {createUnifiedFixtureDatabase,openBackgroundProofDatabase} from '../server/unified-fixture-database.mjs';
 import {flexibleBackgroundProofAttemptAccess} from '../server/flexible-plan-attempt-fixture.mjs';
 import {flexiblePilotBackgroundFixture} from '../server/flexible-pilot-background-fixture.mjs';
 import {unifiedTripSummary} from '../server/unified-trip-summary.mjs';
 import {matchesUnifiedFixtureShape} from '../server/unified-saved-fixture-reader.mjs';
 
 const sample=JSON.parse(readFileSync(new URL('../server/fixtures/unified-v28-device.json',import.meta.url),'utf8'));
-const db=createUnifiedFixtureDatabase(), ledger=new DatabaseSync(':memory:');
-const calls=[], provider='resp_synthetic_web_598', ownerId='synthetic_owner';
-let elapsed=0, request;
+const directory=process.argv[2],reopen=process.argv[3]==='--reopen';
+const db=directory?openBackgroundProofDatabase(directory,{testOnly:true,reopen}):createUnifiedFixtureDatabase();
+const ledger=new DatabaseSync(directory?join(directory,'synthetic-provider.sqlite'):':memory:');
+ledger.exec(`CREATE TABLE IF NOT EXISTS synthetic_calls(method TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS synthetic_clock(id INTEGER PRIMARY KEY CHECK(id=1),elapsed INTEGER NOT NULL);
+ INSERT OR IGNORE INTO synthetic_clock(id,elapsed) VALUES(1,0);`);
+const calls=()=>ledger.prepare('SELECT method FROM synthetic_calls ORDER BY rowid').all().map(row=>row.method);
+const provider='resp_synthetic_web_598',ownerId='synthetic_owner';
+const attempt=db.prepare('SELECT id FROM owned_attempts WHERE owner_id=?').get(ownerId);
+let elapsed=ledger.prepare('SELECT elapsed FROM synthetic_clock WHERE id=1').get().elapsed;
+let request=attempt?{...sample.request,requestId:attempt.id}:undefined;
+function advanceClock(value){
+ ledger.prepare('UPDATE synthetic_clock SET elapsed=? WHERE id=1').run(value);
+ elapsed=value;
+}
 function readAuthorizedContext(id){
  return request && id===request.requestId ? {request,selectedPlaces:[],protectedBookings:[],fixedAppointments:[]} : null;
 }
 async function transport(input){
- calls.push(input.method);
+ ledger.prepare('INSERT INTO synthetic_calls(method) VALUES(?)').run(input.method);
  if(input.method==='POST'){
-  assert.equal(calls.length,1);
+  assert.equal(calls().length,1);
   return {id:provider,status:'queued'};
  }
  assert.equal(input.method,'GET');
@@ -41,18 +54,18 @@ function saved(){
 }
 async function handle({op,body}){
  if(op==='advance'){
-  assert.deepEqual(calls,['POST']);
-  elapsed=200000;
+  assert.deepEqual(calls(),['POST']);
+  advanceClock(200000);
   assert.equal((await background.pollExisting(request)).status,'in_progress');
-  elapsed=301000;
+  advanceClock(301000);
   assert.equal((await background.pollExisting(request)).status,'completed');
   return elapsed;
  }
  if(op==='finish'){
-  assert.deepEqual(calls,['POST','GET','GET']);
+  assert.deepEqual(calls(),['POST','GET','GET']);
   assert.equal(saved().length,1);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_attempts').get().n,1);
-  return calls;
+  return calls();
  }
  if(op==='trips')return checked('UnifiedTripFixtureListProposed',{trips:saved().map(trip=>unifiedTripSummary(trip))});
  if(op.startsWith('trips/'))return checked('UnifiedTripSavedProposed',saved().find(t=>'trips/'+t.id===op));

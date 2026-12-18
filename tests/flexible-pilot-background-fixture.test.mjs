@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
-import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {chmodSync,mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createUnifiedFixtureDatabase} from '../server/unified-device-fixture.mjs';
+import {assertUnifiedFixtureDatabase,openBackgroundProofDatabase} from '../server/unified-fixture-database.mjs';
 import {flexibleBackgroundProofAttemptAccess} from '../server/flexible-plan-attempt-fixture.mjs';
 import {assertSchema} from './contract-response-check.mjs';
 import {flexiblePilotBackgroundFixture} from '../server/flexible-pilot-background-fixture.mjs';
@@ -208,4 +211,130 @@ test('revocation while the initial reply is in flight preserves the provider ID 
  f.restore();
  assert.equal((await f.reopen().poll(request,draftId)).status,'completed');
  assert.deepEqual(f.calls.map(c=>c.method),['POST','GET']);
+});
+
+test('background attempt ledger survives reopening before publication and after saving',async t=>{
+ const f=harness(t,delayed),directory=mkdtempSync(join(tmpdir(),'rihla-attempt-restart-'));
+ let db=openBackgroundProofDatabase(directory,{testOnly:true}),at=Date.parse('2026-12-17T04:00:00Z');
+ let authorized=true;
+ const readAuthorizedContext=id=>authorized&&id===request.requestId?
+  {request,selectedPlaces:[],protectedBookings:[],fixedAppointments:[]}:null;
+ const access=background=>flexibleBackgroundProofAttemptAccess(db,{ownerId:'synthetic_owner',
+  clock:()=>at,readAuthorizedContext,background,testOnly:true});
+ const restart=()=>{db.close();db=openBackgroundProofDatabase(directory,{testOnly:true,reopen:true});return access(f.reopen())};
+ t.after(()=>{db.close();rmSync(directory,{recursive:true,force:true})});
+ let a=access(f.access());
+ assert.equal((await a.start(request)).status,'unknown_outcome');
+ const claim=db.prepare('SELECT id,created_at,input_fingerprint FROM owned_attempts').get();
+ a=restart();
+ assert.deepEqual(db.prepare('SELECT id,created_at,input_fingerprint FROM owned_attempts').get(),claim);
+ assert.equal(a.recover(request).status,'unknown_outcome');
+ assert.equal((await a.start(request)).status,'unknown_outcome');
+ f.advance(301000);at+=301000;
+ const providerResult=await f.access().pollExisting(request);
+ authorized=false;
+ assert.throws(()=>a.recover(request),{code:'FLEXIBLE_FIXTURE_AUTHORIZATION_REQUIRED'});
+ authorized=true;
+ const ready=a.recover(request);
+ assert.equal(ready.status,'draft_ready');
+ assert.deepEqual(ready.outcome,providerResult.outcome);
+ const stored=JSON.parse(db.prepare('SELECT body FROM owned_generation_drafts').get().body);
+ assert.equal(stored.request.authorizationRef,null);
+ assert.ok(!JSON.stringify(stored).includes(request.authorizationRef));
+ a=restart();
+ assert.deepEqual(a.recover(request),ready);
+ const save={requestId:request.requestId,draftId:ready.outcome.draftId,resultRevision:ready.outcome.revision,tripId:null,baseRevision:null};
+ const trip=a.saveFirst(save);
+ a=restart();
+ assert.deepEqual(a.saveFirst(save),trip);
+ assert.deepEqual(a.recover(request),{status:'saved',tripId:trip.id});
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_attempts').get().n,1);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
+ assert.deepEqual(f.calls.map(c=>c.method),['POST','GET']);
+});
+
+test('lost creation acknowledgement stays unknown across both ledger restarts',async t=>{
+ const f=harness(t,()=>{throw new Error('lost acknowledgement')});
+ const directory=mkdtempSync(join(tmpdir(),'rihla-attempt-unknown-'));
+ let db=openBackgroundProofDatabase(directory,{testOnly:true});
+ t.after(()=>{db.close();rmSync(directory,{recursive:true,force:true})});
+ const readAuthorizedContext=id=>id===request.requestId?{request,selectedPlaces:[],protectedBookings:[],fixedAppointments:[]}:null;
+ const access=background=>flexibleBackgroundProofAttemptAccess(db,{ownerId:'synthetic_owner',
+  clock:()=>Date.parse('2026-12-17T04:00:00Z'),readAuthorizedContext,background,testOnly:true});
+ assert.equal((await access(f.access()).start(request)).status,'unknown_outcome');
+ db.close();db=openBackgroundProofDatabase(directory,{testOnly:true,reopen:true});
+ const background=f.reopen(),a=access(background);
+ assert.equal(a.recover(request).status,'unknown_outcome');
+ assert.equal((await a.start(request)).status,'unknown_outcome');
+ assert.equal((await background.pollExisting(request)).status,'unknown_outcome');
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_attempts').get().n,1);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,0);
+ assert.deepEqual(f.calls.map(c=>c.method),['POST']);
+});
+
+test('restart does not extend the original attempt lifetime or permit a new dispatch',async t=>{
+ const f=harness(t,delayed),directory=mkdtempSync(join(tmpdir(),'rihla-attempt-expiry-'));
+ let db=openBackgroundProofDatabase(directory,{testOnly:true}),at=Date.parse('2026-12-17T04:00:00Z');
+ t.after(()=>{db.close();rmSync(directory,{recursive:true,force:true})});
+ const readAuthorizedContext=id=>id===request.requestId?{request,selectedPlaces:[],protectedBookings:[],fixedAppointments:[]}:null;
+ const access=background=>flexibleBackgroundProofAttemptAccess(db,{ownerId:'synthetic_owner',
+  clock:()=>at,readAuthorizedContext,background,testOnly:true});
+ await access(f.access()).start(request);
+ db.close();db=openBackgroundProofDatabase(directory,{testOnly:true,reopen:true});
+ at+=31*60000;f.advance(31*60000);
+ const background=f.reopen();
+ assert.equal((await background.pollExisting(request)).status,'completed');
+ assert.equal(access(background).recover(request).status,'unavailable');
+ assert.equal((await access(background).start(request)).status,'unavailable');
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,0);
+ assert.deepEqual(f.calls.map(c=>c.method),['POST','GET']);
+});
+
+test('only the dedicated proof database is allowed, never arbitrary persistent files or other fixture hosts',t=>{
+ const directory=mkdtempSync(join(tmpdir(),'rihla-attempt-guard-'));
+ const foreign=new DatabaseSync(join(directory,'foreign.sqlite'));
+ const db=openBackgroundProofDatabase(directory,{testOnly:true});
+ t.after(()=>{foreign.close();db.close();rmSync(directory,{recursive:true,force:true})});
+ assert.throws(()=>openBackgroundProofDatabase(directory),{code:'BACKGROUND_PROOF_FIXTURE_REQUIRED'});
+ assert.throws(()=>openBackgroundProofDatabase(directory,{testOnly:true}),{code:'EEXIST'});
+ assert.throws(()=>assertUnifiedFixtureDatabase(foreign,{backgroundProof:true,ownerId:'synthetic_owner'}),{code:'UNIFIED_FIXTURE_MEMORY_REQUIRED'});
+ assert.throws(()=>assertUnifiedFixtureDatabase(db),{code:'UNIFIED_FIXTURE_MEMORY_REQUIRED'});
+ assert.throws(()=>assertUnifiedFixtureDatabase(db,{backgroundProof:true,ownerId:'other_owner'}),{code:'UNIFIED_FIXTURE_MEMORY_REQUIRED'});
+ assert.doesNotThrow(()=>assertUnifiedFixtureDatabase(db,{backgroundProof:true,ownerId:'synthetic_owner'}));
+ const otherDirectory=mkdtempSync(join(tmpdir(),'rihla-attempt-foreign-'));
+ t.after(()=>rmSync(otherDirectory,{recursive:true,force:true}));
+ const foreignNamed=new DatabaseSync(join(otherDirectory,'background-attempt-proof.sqlite'));
+ foreignNamed.exec('CREATE TABLE unrelated(value TEXT)');
+ foreignNamed.close();
+ chmodSync(join(otherDirectory,'background-attempt-proof.sqlite'),0o600);
+ assert.throws(()=>openBackgroundProofDatabase(otherDirectory,{testOnly:true,reopen:true}),{code:'BACKGROUND_PROOF_DATABASE_INVALID'});
+ db.exec("ATTACH DATABASE ':memory:' AS other");
+ assert.throws(()=>assertUnifiedFixtureDatabase(db,{backgroundProof:true,ownerId:'synthetic_owner'}),{code:'UNIFIED_FIXTURE_MEMORY_REQUIRED'});
+});
+
+test('web driver process restart preserves pending attempt, provider id, and one saved trip',t=>{
+ const directory=mkdtempSync(join(tmpdir(),'rihla-background-process-'));
+ t.after(()=>rmSync(directory,{recursive:true,force:true}));
+ const driver=fileURLToPath(new URL('./background_web_driver.mjs',import.meta.url));
+ function run(ops,reopen=false){
+  const child=spawnSync(process.execPath,[driver,directory,...(reopen?['--reopen']:[])],{
+   input:ops.map(value=>JSON.stringify(value)).join('\n')+'\n',encoding:'utf8'});
+  assert.equal(child.status,0,child.stderr);
+  return child.stdout.trim().split('\n').map(line=>JSON.parse(line));
+ }
+ const [waiting]=run([{op:'requests',body:request}]);
+ assert.equal(waiting.status,'unknown_outcome');
+ const [stillWaiting,elapsed,ready]=run([{op:'recover',body:request},{op:'advance'},{op:'recover',body:request}],true);
+ assert.equal(stillWaiting.status,'unknown_outcome');
+ assert.equal(elapsed,301000);
+ assert.equal(ready.status,'draft_ready');
+ const save={requestId:request.requestId,draftId:ready.outcome.draftId,resultRevision:ready.outcome.revision,tripId:null,baseRevision:null};
+ const [trip,calls]=run([{op:'save',body:save},{op:'finish'}],true);
+ assert.equal(trip.id,ready.tripId);
+ assert.deepEqual(calls,['POST','GET','GET']);
+ const [opened,replayed,finished]=run([{op:'trips/'+trip.id},{op:'save',body:save},{op:'finish'}],true);
+ assert.deepEqual(opened,trip);
+ assert.deepEqual(replayed,trip);
+ assert.deepEqual(finished,calls);
 });
