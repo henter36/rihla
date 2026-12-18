@@ -5,6 +5,7 @@ import {ActivityIndicator,Linking,Platform,SafeAreaView,ScrollView,StyleSheet,Vi
 import * as Clipboard from 'expo-clipboard';
 import {useFonts,IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold} from '@expo-google-fonts/ibm-plex-sans-arabic';
 import {Banner,Button,TabBar,Txt} from './components';
+import PartialDraft from './screens/PartialDraft';
 import TripsScreen from './screens/TripsScreen';
 import NewTripFlow from './screens/NewTripFlow';
 import TripStart,{FlexiblePlan} from './screens/TripStart';
@@ -82,7 +83,17 @@ const enc=encodeURIComponent;
 // screen and activity page (owner, 11 Dec), built from the model's plan. Read-only for now:
 // edits, bookings and photos follow once the plan carries them (#551, #485).
 const removal=require('./removal.cjs');
+const {partialTarget}=require('./partial-display.cjs');
+const offlineSource=source=>source.readPartial?{readPartial:offlinePartial}:null;
+const offlinePartial=async()=>{throw new Error('offline')};
 function ReferenceTrip({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin}){
+ if(Platform.OS==='web'&&plan.version===3&&source?.readPartial)return <ScrollView contentContainerStyle={s.partial}>
+  <PartialDraft key={program.tripId+':'+program.model.revision} read={source.readPartial}
+   tripId={program.tripId} revision={program.model.revision} onBack={onBack}/>
+ </ScrollView>;
+ return <ReferenceDays program={program} plan={plan} onBack={onBack} onOpenUrl={onOpenUrl} source={source} onUpdated={onUpdated} onBegin={onBegin}/>;
+}
+function ReferenceDays({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin}){
  const enabled=Platform.OS==='web'&&source?.partialRemoval&&plan.version===3;
  const [editing,setEditing]=useState(()=>enabled&&Boolean(removal.pending(program.tripId)));
  const [dayId,setDayId]=useState(null),[visit,setVisit]=useState(null);
@@ -145,6 +156,7 @@ function requestFor(program,source,onChanged){
 }
 function newTripApi(source){
  return {
+  readPartial:Platform.OS==='web'?source.readPartial:undefined,
   partialRemoval:Platform.OS==='web'&&source.partialRemoval,
   requestId:()=>source.get('/itineraries/request-id'),
   generate:body=>source.post('/itineraries/generate',body),
@@ -268,6 +280,11 @@ const previewLabel=preview=>preview?'معاينة ببيانات تجريبية 
 function offlineDetails(store,optedIn,offline){
  return {available:!!store,optedIn,freshness:offline?om.freshness(offline.savedAt,Date.now()):null};
 }
+function useOpenedProgram(){
+ const [opened,setOpened]=useState(null);
+ const partial=opened?.partial;
+ return {opened,partial,program:partial?null:opened,setProgram:setOpened};
+}
 function PlacementSheet({placing,program,approvePlacement,closePlacement,openWishPlacement,addToWishlist}){
  return <AddActivitySheet key={placing.wish?`${placing.wish.id}:${placing.result.evidenceStatus}`:'candidate'}
      view={placing.wish?plm.wishlistPlacementView({result:placing.result,model:program.model,item:placing.wish,wishlist:program.wishlist}):plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
@@ -334,7 +351,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   try{store.save(JSON.stringify(om.buildSnapshot({...snapshotRef.current,savedAt:Date.now()})))}catch{/* storage full or unavailable: keep working online */}
  };
  const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(webStart.destination),[note,setNote]=useState('');
- const [program,setProgram]=useState(null);// {tripId,title,model,dayId,visit}
+ const {opened,partial,program,setProgram}=useOpenedProgram();
  const [newTrip,setNewTrip]=useState(webStart.flow);
  const [flexTrip,setFlexTrip]=useState(null);// a saved flexible plan open in «رحلاتي»: {id,loading,view,error}
  // One transport object for the session, so a re-render never sends the flexible request again.
@@ -358,17 +375,27 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   setProgram(p=>({...p,visit:{itemId:item.id,dayId,offers,album:null}}));
   album.then(a=>a&&setProgram(p=>p?.visit?.itemId===item.id?{...p,visit:{...p.visit,album:a}}:p));
  };
- const openProgram=async(tripId,title)=>{
-  const t0=title?{destination:title}:data.trips.trips.find(x=>x.id===tripId);
+ const readPartial=Platform.OS==='web'&&source.readPartial;
+ const openProgram=async(tripId,title,list=data.trips.trips)=>{
+  const t0=list.find(x=>x.id===tripId);
+  const target=readPartial&&partialTarget(t0,tripId,offline);
+  if(target){
+   if(target.error){setNote(target.error);return}
+   setProgram({partial:target});
+   return;
+  }
   if(offline){
    const stored=snapshotRef.current.models?.[tripId];
-   if(stored){setProgram({tripId,title:t0?.destination??'',model:stored,dayId:null});return}
+   if(stored?.referencePlan?.version===3&&source.readPartial){setNote('اتصل بالإنترنت للتحقق من سجل الموعد.');return}
+   if(stored){setProgram({tripId,title:title??t0?.destination??'',model:stored,dayId:null});return}
    setNote('لا توجد نسخة محفوظة من هذا البرنامج.');return;
   }
-  try{setError('');const model=await source.get(`/trips/${tripId}/model`);persist({models:{[tripId]:model}});
+  try{setError('');const model=await source.get(`/trips/${tripId}/model`);
+   if(model.referencePlan?.version===3&&source.readPartial){setProgram({tripId,title:title??t0?.destination??'',model,dayId:null});return model}
+   persist({models:{[tripId]:model}});
    // proposed endpoint: absent on servers that have not shipped it yet
    const [wishlist,gaps,requests]=await Promise.all([source.get(`/trips/${tripId}/wishlist`).catch(()=>null),source.get(`/trips/${tripId}/gaps`).catch(()=>null),source.get(`/trips/${tripId}/booking-requests`).catch(()=>null)]);
-   setProgram({tripId,title:t0?.destination??'',model,dayId:null,wishlist,gaps,requests});return model}
+   setProgram({tripId,title:title??t0?.destination??'',model,dayId:null,wishlist,gaps,requests});return model}
   catch(e){setNote(e.status===404?'لا يتوفر برنامج لهذه الرحلة في المعاينة.':(e.message||'تعذر فتح البرنامج'))}
  };
  // «طلبات الحجز» on Trips → the activity card where the traveler decides (#196).
@@ -418,7 +445,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    const {values,unavailable}=await sl.loadOptional({
     actions:focus&&get(`/trips/${focus.id}/actions`),
     now:focus&&focus.readiness!=='draft'&&get(`/trips/${focus.id}/now`),
-    draftModel:focus?.readiness==='draft'&&get(`/trips/${focus.id}/model`),
+    draftModel:focus?.readiness==='draft'&&!readPartial&&get(`/trips/${focus.id}/model`),
     preferences:get('/me/preferences'),
     inbox:get('/me/booking-inbox'),
     requests:focus&&get(`/trips/${focus.id}/booking-requests`),
@@ -432,6 +459,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    setOffline(null);
    persist({trips,actions,now,preferences});
    setDest(d=>d??nav.initialDestination(nav.phaseOf(focus)));
+   return trips.trips;
   }catch(e){
    const snap=e.offline&&store?om.readSnapshot(store.load()):null;
    if(snap){
@@ -444,7 +472,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
     setError(e.message||'تعذر تحميل البيانات');
    }
   }
- },[source,store]);
+ },[source,store,readPartial]);
  useEffect(()=>{load()},[load]);
 
  const views=useMemo(()=>data&&{
@@ -602,7 +630,14 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  };
  const finishLate=message=>{setLate(null);setNote(message);load()};
  // A just-approved trip (#34): refresh the list, then open its program.
- const savedTrip=(tripId,title,draftOnly)=>{setNewTrip(false);setNote(draftOnly?'حُفظت المسودة في «رحلاتي».':'حُفظت الرحلة.');load().then(()=>openProgram(tripId,title))};
+ const savedTrip=(tripId,title,draftOnly)=>{
+  setNewTrip(false);setNote(draftOnly?'حُفظت المسودة في «رحلاتي».':'حُفظت الرحلة.');
+  if(readPartial){
+   load().then(list=>openProgram(tripId,title,list??[]));
+   return;
+  }
+  load().then(()=>openProgram(tripId,title))
+ };
  const {privacy,openPrivacy,closePrivacy,sendPrivacy,downloadExport}=usePrivacy({source,offline,setNote});
  const mail=useMail({source,data,offline,setNote,reload:load});
  const openEditor=id=>{
@@ -646,6 +681,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!(sheet||placing||editFlow)),today);
  if(!fontsLoaded||!data)return <ShellStatus {...{fontsLoaded,data,error,load,onExit,tab,store}}/>;
  const phase=nav.phaseOf(data.focus);
+ const offlineReference=offlineSource(source);
  const refTrip=program&&rv.fromTripModel(program.model);
  const updatedReference=(model,message)=>{
   persist({models:{[model.id]:model}});
@@ -666,7 +702,11 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {dest==='trips'&&program&&sheet&&<ProgramSheet sheet={sheet} program={program} source={source} inbox={data.inbox} onDone={finishSheet} onCancel={()=>setSheet(null)}/>}
    {dest==='trips'&&program?.visit&&!flowOpen&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)} request={offline?null:requestFor(program,source,reloadRequests)}
      onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={onActivityAction} onError={setNote}/>}
-   {dest==='trips'&&program&&refTrip&&<ScreenBoundary key={program.tripId} onBack={()=>setProgram(null)}><ReferenceTrip onBegin={()=>setNote('')} source={offline?null:source} onUpdated={updatedReference} program={program} plan={refTrip.plan} onBack={()=>setProgram(null)} onOpenUrl={setNote}/></ScreenBoundary>}
+   {dest==='trips'&&partial&&<ScrollView contentContainerStyle={s.partial}>
+    <PartialDraft key={partial.tripId+':'+partial.revision} read={offline?offlinePartial:readPartial}
+     tripId={partial.tripId} revision={partial.revision} onBack={()=>setProgram(null)}/>
+   </ScrollView>}
+   {dest==='trips'&&program&&refTrip&&<ScreenBoundary key={program.tripId} onBack={()=>setProgram(null)}><ReferenceTrip onBegin={()=>setNote('')} source={offline?offlineReference:source} onUpdated={updatedReference} program={program} plan={refTrip.plan} onBack={()=>setProgram(null)} onOpenUrl={setNote}/></ScreenBoundary>}
    {dest==='trips'&&program&&!refTrip&&!program.visit&&!flowOpen&&<DayScreen view={rck.withCheck(dm.dayProgramView({model:program.model,dayId:program.dayId,today}),routeCheck)} tripTitle={program.title}
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={addOwn}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}
@@ -674,7 +714,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
      {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}
      {...recheckProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,today,!offline&&recheckDay)}/>}
    {dest==='trips'&&!program&&flexTrip&&<FlexibleTrip trip={flexTrip} onBack={()=>setFlexTrip(null)}/>}
-   {dest==='trips'&&!program&&!flexTrip&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} {...tripActions(offline,data.focus,runAction,openFlexible,fixture)} onForward={()=>setDest('account')} account={tr.accountFromPrefs(data.preferences)}
+   {dest==='trips'&&!opened&&!flexTrip&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} {...tripActions(offline,data.focus,runAction,openFlexible,fixture)} onForward={()=>setDest('account')} account={tr.accountFromPrefs(data.preferences)}
      flexible={data.flexible??[]} onFlexibleSaved={flexibleSaved}/>}
    {dest==='home'&&<HomeScreen view={hm.homeView({focus:data.focus,today,flexible:data.flexible??[]})} onAction={homeAction} onStart={startTrip} onTrips={openTripList} {...homeBookingProps(offline,mail,openTripList,setNewTrip)} onForward={()=>setDest('account')}/>}
    {(dest==='assistant'||dest==='explore')&&<SoonTab key={dest} id={dest} onStart={startTrip}/>}
