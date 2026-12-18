@@ -8,7 +8,7 @@ import {ActivityIndicator,Pressable,ScrollView,StyleSheet,TextInput,View} from '
 import ReferencePlan from '../ReferencePlan';
 import {useResultSource} from '../fixture-context';
 import {Banner,Button,Card,Txt} from '../components';
-import {DatePicker} from '../Pickers';
+import {DestinationField,TravelDates} from './TripChoices';
 import {Radio} from '../PlaceSearch';
 import {Stepper} from './PreferenceEditor';
 const tr=require('../trip-request-model.cjs');
@@ -54,8 +54,7 @@ function When({req,set}){
    <Txt style={s.caption}>بلا سنة يبقى الموعد مرنًا، ونقترح الأقرب.</Txt>
   </>}
   {w.mode==='dates'&&<>
-   <DatePicker label="الانطلاق من مدينتك" value={w.start??''} min={tomorrow()} onChange={start=>put({start})}/>
-   <DatePicker label="العودة إلى مدينتك" value={w.end??''} min={w.start||tomorrow()} onChange={end=>put({end})}/>
+   <TravelDates when={w} min={tomorrow()} put={put}/>
    <Txt style={s.caption}>{t.kind==='dated'?'برنامج مؤرخ':'يكفي تاريخ واحد: تصور مرن مشروط به.'}</Txt>
   </>}
   {t.kind==='invalid'&&<Banner tone="danger" text={t.error}/>}
@@ -82,15 +81,16 @@ function Request({req,account,setReq,onSubmit,onBack}){
  const set=(k,v)=>{try{setReq(r=>tr.setField(r,k,v,'typed'));setError(null)}catch(error_){setError(error_.message)}};
  const e=tr.effective(req,account);
  const check=tr.check(req,account);
+ const [invalidDestination,setInvalidDestination]=useState(false);
  const [tried,setTried]=useState(false);
  const send=()=>{setTried(true);if(check.ok)onSubmit()};
  return <View style={s.gap16}>
   <Pressable accessibilityRole="button" onPress={onBack} style={s.back}><Txt style={{color:c.primary}}>→ ابدأ من أي شيء</Txt></Pressable>
-  <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>رحلة جديدة</Txt>
+  <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>إلى أين تحب تسافر؟</Txt>
   <Understanding req={req} account={account}/>
   <View style={s.gap}>
    <View style={s.head}><Txt weight="semibold">إلى أين؟</Txt><Source entry={req.fields.destination}/></View>
-   <TextInput accessibilityLabel="إلى أين؟" placeholder="مدينة أو بلد أو أكثر من وجهة" value={req.fields.destination?.value??''} onChangeText={v=>set('destination',v)} style={s.input}/>
+   <DestinationField value={req.fields.destination?.value??''} onChange={(v,invalid)=>{setInvalidDestination(invalid);set('destination',v)}}/>
   </View>
   <Card style={s.gap}><Txt weight="semibold">متى؟ <Txt style={s.caption}>اختياري</Txt></Txt><When req={req} set={set}/></Card>
   <Card style={s.gap}><Party req={req} account={account} set={set}/></Card>
@@ -104,7 +104,7 @@ function Request({req,account,setReq,onSubmit,onBack}){
   {error&&<Banner tone="danger" text={error}/>}
   {tried&&check.errors.map(x=><Banner key={x.key} tone="danger" text={x.text}/>)}
   {check.warnings.map(w=><Banner key={w} tone="info" text={w}/>)}
-  <Button title="أعدّ رحلتي" onPress={send}/>
+  <Button title="أعدّ رحلتي" disabled={invalidDestination} onPress={send}/>
   <Txt style={s.caption}>{check.kind==='dated'?'نكمل البرنامج المؤرخ في الخطوة التالية. لا يُرسل شيء قبلها، ولا حجز ولا دفع.':`دون تاريخين نبدأ بخطة مرنة. ${nt.SEND_NOTE} لا حجز ولا دفع.`}</Txt>
  </View>;
 }
