@@ -67,7 +67,10 @@ function createApiSource({base, token, health, fetcher = globalThis.fetch, timeo
   }
   const partialRemoval=health?.fixture===true&&health.generationStrategy==='reference_model'&&health.referencePlanVersion===3;
   const tab = health?.fixture === true ? require('./pending-tab.cjs').pendingTab(root, token, health) : null;
-  return {preview: false, partialRemoval, pendingTab: tab, get: path => call('GET', path), put: (path, body) => call('PUT', path, body), post: (path, body) => call('POST', path, body), delete: path => call('DELETE', path)};
+  const wholeFixture = health?.fixture === true && health.generationStrategy === 'reference_model'
+    && health.referenceWholeJourneyVersion === 2 && health.providerResponses === 'synthetic';
+  const whole = wholeFixture ? {acceptWholeJob: body => call('POST', '/itineraries/jobs', body)} : {};
+  return {preview: false, ...whole, partialRemoval, pendingTab: tab, get: path => call('GET', path), put: (path, body) => call('PUT', path, body), post: (path, body) => call('POST', path, body), delete: path => call('DELETE', path)};
 }
 
 module.exports = {createApiSource, localToday, referenceHeaders};

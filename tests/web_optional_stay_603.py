@@ -1,15 +1,4 @@
-"""Use the development web export with intercepted HTTP and local sample days.
-
-For --whole use a separate test export. In a disposable copy only, append
-the following to mobile/ui/api-source.cjs before exporting. This adapter
-has no real endpoint. Playwright intercepts all requests and blocks egress.
-
-module.exports.createApiSource=options=>{
- const source=createApiSource(options);
- source.acceptWholeJob=body=>source.post('/__test__/whole',body);
- return source;
-};
-"""
+"""Development web export with synthetic data only."""
 from functools import partial
 import json
 import re
@@ -64,6 +53,9 @@ def verify(page, calls, click, *, with_stay, whole=False):
     sent = []
     approvals = []
     drafts = {}
+    REPLIES['/health'] = {'fixture': True, 'providerResponses': 'synthetic'}
+    if whole:
+        REPLIES['/health'].update(generationStrategy='reference_model', referenceWholeJourneyVersion=2)
     REPLIES['/me/trips'] = {'trips': []}
 
     def itineraries(route):
@@ -75,7 +67,7 @@ def verify(page, calls, click, *, with_stay, whole=False):
         op = req.url.split('/')[-1]
         if op == 'request-id':
             return route.fulfill(headers=headers, json={'requestId': REQUEST})
-        if op == ('whole' if whole else 'jobs') and req.method == 'POST':
+        if op == 'jobs' and req.method == 'POST':
             sent.append(req.post_data_json)
             if whole:
                 check_model_input(sent[-1])
@@ -97,8 +89,7 @@ def verify(page, calls, click, *, with_stay, whole=False):
         return page.get_by_role('button', name=title, exact=True)
 
     page.route(API + '/itineraries/**', itineraries)
-    if whole:
-        page.route(API + '/__test__/whole', itineraries)
+
     page.goto(WEB)
     label('إلى أين؟').fill('مدريد وإشبيلية' if whole else 'إسطنبول')
     click('ابدأ')
