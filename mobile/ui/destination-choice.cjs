@@ -7,7 +7,7 @@ function identity(name) {
 
 function selection(stops, draft) {
   const names = [...stops, ...draft.split('،')].map(name => name.trim()).filter(Boolean);
-  const keys = names.map(identity);
+  const keys = names.map(name => identity(name));
   const value = names.join('، ');
   if (keys.includes('')) return {error:'اكتب اسم الوجهة.'};
   if (new Set(keys).size !== keys.length) return {error:'الوجهة موجودة في مسارك.'};
@@ -17,7 +17,7 @@ function selection(stops, draft) {
 }
 
 function suggestions(stops, draft) {
-  const keys = new Set(stops.map(identity));
+  const keys = new Set(stops.map(name => identity(name)));
   return cities.filter(([name, en]) => !keys.has(name) &&
     [name,en].some(alias => normalize(alias).includes(normalize(draft)))).map(([name]) => name);
 }

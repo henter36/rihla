@@ -8,7 +8,7 @@ import {ActivityIndicator,Pressable,ScrollView,StyleSheet,TextInput,View} from '
 import ReferencePlan from '../ReferencePlan';
 import {useResultSource} from '../fixture-context';
 import {Banner,Button,Card,Txt} from '../components';
-import {DestinationField,TravelDates} from './TripChoices';
+import {DestinationField,TravelDates} from '../TripChoices';
 import {Radio} from '../PlaceSearch';
 import {Stepper} from './PreferenceEditor';
 const tr=require('../trip-request-model.cjs');

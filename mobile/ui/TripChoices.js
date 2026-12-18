@@ -1,11 +1,11 @@
 import React,{useState} from 'react';
 import {Pressable,StyleSheet,TextInput,View} from 'react-native';
-import {Txt,Banner} from '../components';
-import {DatePicker} from '../Pickers';
-const {shortDate}=require('../format.cjs');
+import {Txt,Banner} from './components';
+import {DatePicker} from './Pickers';
+const {shortDate}=require('./format.cjs');
 const dateLabel=day=>day?shortDate(day)+' '+day.slice(0,4):'اختر';
-const {color:c,size}=require('../tokens.cjs');
-const {selection,suggestions,changeStart}=require('../destination-choice.cjs');
+const {color:c,size}=require('./tokens.cjs');
+const {selection,suggestions,changeStart}=require('./destination-choice.cjs');
 
 function Choice({title,label=title,onPress,active=false}){
  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={[s.choice,active&&s.active]}>
