@@ -67,7 +67,7 @@ const journeyFields=record({version:literal(2),origin:record(city),startDate:dat
  stops:array(stop),travelSegments:array(segment),lodging:array(group),dayBindings:array(binding),
  referencePlan:value=>value!=null,bookingExecuted:literal(false)});
 const snapshotFields=record({version:literal(6),kind:literal('reference_whole_fixture'),trip:identity,journey:journeyFields});
-const savedFields=record({schemaVersion:literal(3),kind:literal('private_reference_trip'),
+const savedFields=record({schemaVersion:literal(4),kind:literal('private_reference_trip'),
  trip:record({id:uuid,revision:positive,journey:journeyFields})});
 
 // The v2 daily projection has exactly the v1 unverified shape plus the
@@ -155,6 +155,6 @@ export function prepareWholeReferenceTripRecord({storedBody,expectedFingerprint,
  const snapshot=restoreWholeReferenceDraft(raw);
  if(snapshot.trip.revision!==approval.baseRevision)throw fail('REFERENCE_APPROVAL_STALE');
  checkContext(snapshot.journey,context);
- return readWholeReferenceTripRecord({schemaVersion:3,kind:'private_reference_trip',
+ return readWholeReferenceTripRecord({schemaVersion:4,kind:'private_reference_trip',
   trip:{id:snapshot.trip.id,revision:approval.baseRevision+1,journey:snapshot.journey}});
 }

@@ -27,7 +27,7 @@ test('exact example survives serialization, restoration and planning approval wi
  assert.deepEqual(restored,snapshot);
  assert.deepEqual(restored.journey,journey);
  const record=save(restored);
- assert.equal(record.schemaVersion,3);
+ assert.equal(record.schemaVersion,4);
  assert.equal(record.kind,'private_reference_trip');
  assert.equal(record.trip.id,identity.id);
  assert.equal(record.trip.revision,identity.revision+1);
