@@ -18,7 +18,11 @@
 - **إيجاد موعد:** `PlacementFromWishlistProposed` فرع ثانٍ متنافٍ مع `PlacementRequest`، يبقى الطلب القديم كما هو. الرد `PlacementOptionsWishlistProposed` بحالة الدليل و`legImpact` لكل خيار (null للغائب، لا صفر).
 - **التقادم (قرار المالك):** تصلح الساعات 14 يومًا شاملة من `checkedAt`. يلزم التحقق إذا بقي على الزيارة 7 أيام محلية أو أقل، أو كان اليوم عطلة رسمية أو ضمن موسم خاص. يبحث النموذج عن العطلات والمواسم ضمن بحث الرحلة، وإن جهلها يُعد التحقق لازمًا. لا يعاد البحث لكل ضغط داخل المعاينة بعد التحقق للتاريخ نفسه. أي تحقق ضمن ميزانية الرحلة، ولا إعادة تلقائية لعملية مجهولة النتيجة.
 - **الاعتماد:** `RouteApproveWishlistProposed` توسيع لـ route-approve للمقترح الناتج عن رغبة فقط، و`RouteReviewedSaveWishlistProposed` للرد. معاملة واحدة للجدول وإزالة العنصر المدرج فقط والإصدارين والإيصال. الإيصال يُحتفظ به حتى نهاية الرحلة و30 يومًا (قرار المالك). المراجعة المحظورة 422 ولا تجاوز لها عبر approve العادي.
-- **الأخطاء:** `WishlistPlacementErrorProposed`.
+- **قراءة الرغبات:** `WishlistWithEvidenceProposed` بعناصر `WishlistItemEvidenceProposed` المغلقة المستقلة، والدليل `readOnly`. دون `?evidence=1` يبقى الرد `Wishlist` القديم كما هو.
+- **المكان اليدوي:** إن لم يكن له دليل ولا إذن موقع للرحلة، يعود الرد 200 بـ `evidenceStatus=consent_required` وبلا خيارات. بعد اختيار المسافر يُعاد الطلب نفسه مع `locationConsent: true`، وهو إذن لهذه الرغبة وهذا الطلب فقط.
+- **ترتيب الاعتماد:** الملكية، ثم الإيصال، ثم التقادم. نطاق الإيصال وبصمته في وصف `RouteApproveWishlistProposed`.
+- **الأخطاء:** `WishlistPlacementErrorProposed`، وحالة HTTP خارج الجسم. 400 `PLACEMENT_INPUT_INVALID`، و404 `NOT_FOUND`، و409 `STALE_REVISION` أو `EVIDENCE_CHANGED` أو `REQUEST_MISMATCH`، و422 `ROUTE_REVIEW_BLOCKED`. `OPENING_WINDOWS_UNKNOWN` و`NO_SLOT` داخل `infeasible` في رد 200.
+- **اختبار الأمثلة:** `tests/wishlist-placement-contract-605.test.mjs` يتحقق من كل مثال بمخططه عبر `tests/helpers/contract-schema.mjs`.
 - **قبل current:** تنفيذ الخادم والواجهة (المنفّذ Claude، والمراجعة المستقلة لـ GPT للخادم ولـ Astra للواجهة)، مع اختبارات جدول القبول في المسودة: ثبات الشروط بعد الحفظ وإعادة الفتح، وتغيّر الساعات من 10:00 إلى 10:30، وتكرار الطلب وإعادة تشغيل الخادم، وحقن فشل بين الكتابات، وحدود 14/15 يومًا و7/8 أيام، وتوافق العميل الجديد مع الخادم القديم. لا تراجع تلقائي بعد الحفظ.
 
 ## إعدادات نماذج الذكاء الاصطناعي في لوحة الإدارة — proposed (#529)
