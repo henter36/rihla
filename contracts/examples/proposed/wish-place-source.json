@@ -1,7 +1,7 @@
 {
   "status": "proposed",
   "issue": "#605",
-  "note": "بيانات اصطناعية. لا يُحفظ من المزود إلا placeId؛ الاسم والعنوان والإسنادات تُقرأ لحظيًا ولا تُحفظ (قرار المالك 18 ديسمبر). التصدير يشمل placeRef في wishlistItems.",
+  "note": "بيانات اصطناعية. قبل الإتاحة للعامة يُحفظ الاسم والعنوان معلَّمين بمصدرهما ويُراجعان قبل الإتاحة (قرار المالك 19 ديسمبر)؛ التفاصيل اللحظية وإسنادها لا تُحفظ. التصدير يشمل placeRef وsavedLabel في wishlistItems.",
   "search": {
     "request": {
       "baseRevision": 4,
@@ -95,6 +95,12 @@
             "provider": "google_places",
             "placeId": "SYNTH_place_001"
           },
+          "savedLabel": {
+            "name": "متحف تجريبي للفنون",
+            "address": "شارع تجريبي 12، إسطنبول",
+            "source": "google_places",
+            "reviewBeforePublic": true
+          },
           "details": {
             "name": "متحف تجريبي للفنون",
             "address": "شارع تجريبي 12، إسطنبول",
@@ -137,11 +143,33 @@
             "provider": "google_places",
             "placeId": "SYNTH_place_002"
           },
+          "savedLabel": null,
           "details": null,
           "detailsStatus": "unavailable",
           "duration": null,
           "note": null,
           "addedAt": "2026-12-11T08:00:00.000Z",
+          "source": "discovery",
+          "visitWindowEvidence": null
+        },
+        {
+          "id": "w-4",
+          "kind": "place",
+          "placeRef": {
+            "provider": "google_places",
+            "placeId": "SYNTH_place_004"
+          },
+          "savedLabel": {
+            "name": "سوق تجريبي مسقوف",
+            "address": null,
+            "source": "model_research",
+            "reviewBeforePublic": true
+          },
+          "details": null,
+          "detailsStatus": "unavailable",
+          "duration": 45,
+          "note": null,
+          "addedAt": "2026-12-12T08:00:00.000Z",
           "source": "discovery",
           "visitWindowEvidence": null
         },
@@ -169,7 +197,17 @@
       "addedAt": "2026-12-11T08:00:00.000Z",
       "source": "discovery"
     },
-    "evidenceNote": "دليل ساعات مخزن من فحص سابق، يُعرض كما هو؛ قد يحتاج تحديثًا قبل «جد له وقتًا» وفق قاعدة 14 يومًا، وليس إثبات صلاحية جديدًا."
+    "evidenceNote": "دليل ساعات مخزن من فحص سابق، يُعرض كما هو؛ قد يحتاج تحديثًا قبل «جد له وقتًا» وفق قاعدة 14 يومًا، وليس إثبات صلاحية جديدًا.",
+    "legacyReadOfLabeledItem": {
+      "id": "w-4",
+      "title": "سوق تجريبي مسقوف",
+      "place": "مكان محفوظ",
+      "duration": 45,
+      "candidateId": null,
+      "note": null,
+      "addedAt": "2026-12-12T08:00:00.000Z",
+      "source": "discovery"
+    }
   },
   "errors": [
     {
@@ -257,7 +295,13 @@
         "place": null,
         "duration": 90,
         "note": "قبل الغداء",
-        "addedAt": "2026-12-10T08:00:00.000Z"
+        "addedAt": "2026-12-10T08:00:00.000Z",
+        "savedLabel": {
+          "name": "متحف تجريبي للفنون",
+          "address": "شارع تجريبي 12، إسطنبول",
+          "source": "google_places",
+          "reviewBeforePublic": true
+        }
       },
       {
         "tripId": "trip-ist-1",
@@ -268,7 +312,8 @@
         "place": "إسطنبول",
         "duration": 60,
         "note": null,
-        "addedAt": "2026-12-09T08:00:00.000Z"
+        "addedAt": "2026-12-09T08:00:00.000Z",
+        "savedLabel": null
       }
     ]
   }

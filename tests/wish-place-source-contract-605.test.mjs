@@ -55,7 +55,10 @@ test('selection takes a server reference only; the receipt validates for new and
 
 test('the places read: live carries details, unavailable carries none, text needs a place; one revision with evidence', () => {
   ok('WishlistWithPlacesProposed', ex.readWithPlaces.response);
-  const [live, unavailable, legacy] = ex.readWithPlaces.response.items;
+  const items = ex.readWithPlaces.response.items;
+  const [live, unavailable] = items;
+  const legacy = items.find(item => item.kind === 'text');
+  ok('WishlistTextItemProposed', legacy);
   assert.notEqual(live.visitWindowEvidence, null);
   bad('WishlistPlaceItemProposed', {...live, details: null});
   bad('WishlistPlaceItemProposed', {...unavailable, details: live.details});
@@ -74,6 +77,26 @@ test('the places read: live carries details, unavailable carries none, text need
   bad('Wishlist', ex.readWithPlaces.response);
 });
 
+test('saved label: name and address kept with their source and a review mark before public release', () => {
+  const items = ex.readWithPlaces.response.items;
+  const labelled = items.filter(item => item.kind === 'place' && item.savedLabel);
+  assert.deepEqual(labelled.map(item => item.savedLabel.source).sort((a, b) => a.localeCompare(b)), ['google_places', 'model_research']);
+  const idOnly = items.find(item => item.kind === 'place' && item.savedLabel === null);
+  ok('WishlistPlaceItemProposed', idOnly);
+  const label = labelled[0].savedLabel;
+  ok('WishPlaceSavedLabelProposed', label);
+  bad('WishPlaceSavedLabelProposed', {...label, reviewBeforePublic: false});
+  bad('WishPlaceSavedLabelProposed', {...label, source: 'traveler'});
+  bad('WishPlaceSavedLabelProposed', {...label, name: '   '});
+  bad('WishPlaceSavedLabelProposed', {...label, location: {lat: 1, lng: 2}});
+  const noLabel = {...labelled[0]};
+  delete noLabel.savedLabel;
+  bad('WishlistPlaceItemProposed', noLabel);
+  // The old read shows the saved name, and the neutral label only where nothing was saved.
+  ok('WishlistItem', ex.readWithPlaces.legacyReadOfLabeledItem);
+  assert.equal(ex.readWithPlaces.legacyReadOfLabeledItem.title, items.find(item => item.id === 'w-4').savedLabel.name);
+});
+
 test('export: the full envelope moves wishes to wishlistItems; none inside trips; place has ID, text has text', () => {
   ok('PrivacyExportWithWishlistsProposed', ex.export);
   const [place, text] = ex.export.wishlistItems;
@@ -90,6 +113,8 @@ test('export: the full envelope moves wishes to wishlistItems; none inside trips
   bad('WishlistExportItemProposed', {...place, placeRef: null});
   bad('WishlistExportItemProposed', {...text, placeRef: place.placeRef});
   bad('WishlistExportItemProposed', {...text, title: null});
+  bad('WishlistExportItemProposed', {...text, savedLabel: place.savedLabel});
+  assert.equal(place.savedLabel.source, 'google_places');
   bad('WishlistExportItemProposed', {...place, details: ex.readWithPlaces.response.items[0].details});
   for (const extra of [{visitWindowEvidence: null}, {receipt: {}}, {resultId: 'res-7c1e'}]) {
     bad('WishlistExportItemProposed', {...place, ...extra});
