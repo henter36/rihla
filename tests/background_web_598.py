@@ -5,6 +5,7 @@ Combined web acceptance for #598 and #607 before the live retrial: no consent ti
 --restart restarts the stateful synthetic server process while the provider works,
 using the same isolated attempt and provider ledgers. The connection-probe host stays up."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -33,11 +34,13 @@ def exercise(browser, width):
             stdout=subprocess.PIPE, text=True) as host:
         def start_driver(reopen=False):
             args = ['node', 'tests/background_web_driver.mjs']
+            env = os.environ.copy()
+            env.pop('RIHLA_BACKGROUND_PROOF_DIRECTORY', None)
             if RESTART:
-                args.append(directory)
+                env['RIHLA_BACKGROUND_PROOF_DIRECTORY'] = directory
                 if reopen:
                     args.append('--reopen')
-            return subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            return subprocess.Popen(args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
         driver = start_driver()
 

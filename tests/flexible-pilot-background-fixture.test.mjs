@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
-import {chmodSync,mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {chmodSync,mkdtempSync,readFileSync,rmSync,existsSync,symlinkSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createUnifiedFixtureDatabase} from '../server/unified-device-fixture.mjs';
@@ -318,8 +318,8 @@ test('web driver process restart preserves pending attempt, provider id, and one
  t.after(()=>rmSync(directory,{recursive:true,force:true}));
  const driver=fileURLToPath(new URL('./background_web_driver.mjs',import.meta.url));
  function run(ops,reopen=false){
-  const child=spawnSync(process.execPath,[driver,directory,...(reopen?['--reopen']:[])],{
-   input:ops.map(value=>JSON.stringify(value)).join('\n')+'\n',encoding:'utf8'});
+  const child=spawnSync(process.execPath,[driver,...(reopen?['--reopen']:[])],{
+   env:{...process.env,RIHLA_BACKGROUND_PROOF_DIRECTORY:directory},input:ops.map(value=>JSON.stringify(value)).join('\n')+'\n',encoding:'utf8'});
   assert.equal(child.status,0,child.stderr);
   return child.stdout.trim().split('\n').map(line=>JSON.parse(line));
  }
@@ -337,4 +337,30 @@ test('web driver process restart preserves pending attempt, provider id, and one
  assert.deepEqual(opened,trip);
  assert.deepEqual(replayed,trip);
  assert.deepEqual(finished,calls);
+});
+
+test('proof launcher rejects CLI paths, nested directories and replacement provider files',t=>{
+ const directory=mkdtempSync(join(tmpdir(),'rihla-background-process-'));
+ const nested=mkdtempSync(join(directory,'nested-'));
+ t.after(()=>rmSync(directory,{recursive:true,force:true}));
+ const driver=fileURLToPath(new URL('./background_web_driver.mjs',import.meta.url));
+ const env={...process.env,RIHLA_BACKGROUND_PROOF_DIRECTORY:directory};
+ const launch=args=>spawnSync(process.execPath,[driver,...args],{env,input:'',encoding:'utf8'});
+ assert.notEqual(launch([directory]).status,0);
+ assert.equal(existsSync(join(directory,'background-attempt-proof.sqlite')),false);
+ assert.throws(()=>openBackgroundProofDatabase(nested,{testOnly:true}),{code:'BACKGROUND_PROOF_DIRECTORY_REQUIRED'});
+ assert.equal(launch([]).status,0);
+ const provider=join(directory,'synthetic-provider.sqlite');
+ const foreign=join(directory,'foreign.sqlite');
+ const raw=new DatabaseSync(foreign);
+ raw.close();
+ chmodSync(foreign,0o600);
+ rmSync(provider);
+ symlinkSync(foreign,provider);
+ assert.notEqual(launch(['--reopen']).status,0);
+ rmSync(provider);
+ const replacement=new DatabaseSync(provider);
+ replacement.close();
+ chmodSync(provider,0o600);
+ assert.notEqual(launch(['--reopen']).status,0);
 });

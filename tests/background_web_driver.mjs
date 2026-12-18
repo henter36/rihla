@@ -1,8 +1,8 @@
 // Test-only pipe. No listener, credentials, network transport or new HTTP status.
 import assert from 'node:assert/strict';
 import {createInterface} from 'node:readline';
-import {readFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {closeSync,lstatSync,openSync,readFileSync} from 'node:fs';
+import {dirname,join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {createUnifiedFixtureDatabase,openBackgroundProofDatabase} from '../server/unified-fixture-database.mjs';
 import {flexibleBackgroundProofAttemptAccess} from '../server/flexible-plan-attempt-fixture.mjs';
@@ -11,12 +11,31 @@ import {unifiedTripSummary} from '../server/unified-trip-summary.mjs';
 import {matchesUnifiedFixtureShape} from '../server/unified-saved-fixture-reader.mjs';
 
 const sample=JSON.parse(readFileSync(new URL('../server/fixtures/unified-v28-device.json',import.meta.url),'utf8'));
-const directory=process.argv[2],reopen=process.argv[3]==='--reopen';
+// The trusted test launcher supplies configuration, never a path in CLI args.
+const directory=process.env.RIHLA_BACKGROUND_PROOF_DIRECTORY,reopen=process.argv[2]==='--reopen';
+assert.ok(process.argv.length===2||(process.argv.length===3&&reopen&&directory),'invalid proof arguments');
 const db=directory?openBackgroundProofDatabase(directory,{testOnly:true,reopen}):createUnifiedFixtureDatabase();
-const ledger=new DatabaseSync(directory?join(directory,'synthetic-provider.sqlite'):':memory:');
-ledger.exec(`CREATE TABLE IF NOT EXISTS synthetic_calls(method TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS synthetic_clock(id INTEGER PRIMARY KEY CHECK(id=1),elapsed INTEGER NOT NULL);
- INSERT OR IGNORE INTO synthetic_clock(id,elapsed) VALUES(1,0);`);
+function openProviderLedger(){
+ const location=db.prepare('PRAGMA database_list').get().file;
+ if(!location){return new DatabaseSync(':memory:')}
+ // Derive from the already validated attempt file, not the launcher input.
+ const file=join(dirname(location),'synthetic-provider.sqlite');
+ if(reopen){
+  const info=lstatSync(file);
+  assert.ok(info.isFile()&&info.nlink===1&&(info.mode&0o077)===0,'invalid provider proof file');
+ }else{closeSync(openSync(file,'wx',0o600))}
+ return new DatabaseSync(file);
+}
+const ledger=openProviderLedger();
+const providerApplicationId=0x52495050;
+if(reopen){
+ assert.equal(ledger.prepare('PRAGMA application_id').get().application_id,providerApplicationId);
+}else{
+ ledger.exec(`PRAGMA application_id=${providerApplicationId};
+  CREATE TABLE synthetic_calls(method TEXT NOT NULL);
+  CREATE TABLE synthetic_clock(id INTEGER PRIMARY KEY CHECK(id=1),elapsed INTEGER NOT NULL);
+  INSERT INTO synthetic_clock(id,elapsed) VALUES(1,0);`);
+}
 const calls=()=>ledger.prepare('SELECT method FROM synthetic_calls ORDER BY rowid').all().map(row=>row.method);
 const provider='resp_synthetic_web_598',ownerId='synthetic_owner';
 const attempt=db.prepare('SELECT id FROM owned_attempts WHERE owner_id=?').get(ownerId);

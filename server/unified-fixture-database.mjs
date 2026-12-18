@@ -2,7 +2,8 @@
 // public synthetic case. No production DB, live dispatch or HTTP registration.
 import {DatabaseSync} from 'node:sqlite';
 import {closeSync,lstatSync,openSync,realpathSync,statSync} from 'node:fs';
-import {isAbsolute,join} from 'node:path';
+import {dirname,isAbsolute,join} from 'node:path';
+import {tmpdir} from 'node:os';
 import {initializeGenerationJobMetadata} from './generation-job-store.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
@@ -25,8 +26,8 @@ export function createUnifiedFixtureDatabase(){
 }
 function privateDirectory(directory){
  if(typeof directory!=='string'||!isAbsolute(directory)){throw fail('BACKGROUND_PROOF_DIRECTORY_REQUIRED')}
- const dir=realpathSync(directory),info=statSync(dir);
- if(!info.isDirectory()||(info.mode&0o077)!==0){throw fail('BACKGROUND_PROOF_DIRECTORY_REQUIRED')}
+ const dir=realpathSync(directory),info=statSync(dir),base=realpathSync(tmpdir());
+ if(dirname(dir)!==base||!info.isDirectory()||(info.mode&0o077)!==0){throw fail('BACKGROUND_PROOF_DIRECTORY_REQUIRED')}
  return dir;
 }
 // The test owns a private temporary directory and explicitly chooses creation
@@ -36,7 +37,7 @@ export function openBackgroundProofDatabase(directory,{testOnly=false,reopen=fal
  const path=join(privateDirectory(directory),proofFile);
  if(reopen===true){
   const info=lstatSync(path);
-  if(!info.isFile()||(info.mode&0o077)!==0){throw fail('BACKGROUND_PROOF_DATABASE_INVALID')}
+  if(!info.isFile()||info.nlink!==1||(info.mode&0o077)!==0){throw fail('BACKGROUND_PROOF_DATABASE_INVALID')}
  }else{
   closeSync(openSync(path,'wx',0o600));
  }
