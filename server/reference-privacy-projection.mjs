@@ -30,7 +30,7 @@ export function referencePrivacyProjectionAccess(db,{ownerId,referenceFixtures=f
  if(referenceFixtures!==true||typeof ownerId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(ownerId)){throw fail()}
  const records=ownedTripRecordReader(db,ownerId);
  const blocked=db.prepare("SELECT a.id,d.expires_at,d.body FROM owned_attempts a JOIN owned_generation_drafts d ON d.owner_id=a.owner_id AND d.id=a.id WHERE a.owner_id=? AND a.status='blocked' AND a.input_fingerprint IS NOT NULL AND d.expires_at>? ORDER BY a.id");
- const draftsAt=at=>generationDraftsForExport(db,ownerId,at).filter(draft=>Object.hasOwn(draft,'referencePlan'));
+ const draftsAt=at=>generationDraftsForExport(db,ownerId,at).filter(draft=>Object.hasOwn(draft,'referencePlan')||Object.hasOwn(draft,'journey'));
  const outcomesAt=at=>blocked.all(ownerId,at);
  function capture(at){
   if(!time(at)){throw fail()}

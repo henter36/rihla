@@ -13,7 +13,7 @@ function checkedTrip(trip){
  return {...trip};
 }
 export function isNativeReferenceDraft(raw){
- return isReferenceDraftSnapshot(raw)||raw?.version===4||raw?.version===5;
+ return isReferenceDraftSnapshot(raw)||raw?.version===4||raw?.version===5||raw?.version===6;
 }
 function observedPlan(referencePlan){
  return restoreObservedReferenceSnapshot({version:1,kind:'reference_observed_candidate',referencePlan}).referencePlan;
