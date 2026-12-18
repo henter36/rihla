@@ -3,88 +3,91 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {visitHoursTaskDefinition, visitHoursInput, evidenceFromVisitHours} from '../server/visit-hours-task-definition.mjs';
-import {initializeWishlistEvidence, wishlistEvidenceAccess, wishlistCandidate, datesNeedingCheck} from '../server/wishlist-evidence.mjs';
+import {initializeWishlistEvidence, wishlistEvidenceAccess, wishlistCandidate} from '../server/wishlist-evidence.mjs';
 
 const NOW = Date.parse('2026-12-18T08:00:00Z');
 const zone = 'Europe/Madrid';
 const dates = ['2027-01-01', '2027-01-02'];
+const item = {id: 'w1', title: 'Museo de Prueba', place: 'Museo de Prueba, Calle Mayor, Madrid', duration: 45, candidateId: null, note: 'private', source: 'discovery'};
 const src = {basis: 'source_reported', citations: [{url: 'https://museo.example/horario', quote: 'Horario: 10:00–11:40'}]};
 const none = {basis: 'unknown', citations: []};
-const result = (days, extra = {}) => ({schemaVersion: 1, place: {name: 'متحف الاختبار', address: 'مدريد', identity: src}, timeZone: zone, days, ...extra});
-const read = (days, extra, opts = {}) => evidenceFromVisitHours(result(days, extra), {dates, timeZone: zone, runId: 'run-1', now: NOW, ...opts});
+const place = {name: 'Museo de Prueba', address: 'Calle Mayor 1, Madrid', identity: src};
+const day = (date, extra) => ({date, kind: 'regular', kindBasis: src, status: 'unknown', openingStart: null, openingEnd: null, hours: none, ...extra});
+const open = (date, s, e, extra = {}) => day(date, {status: 'open', openingStart: s, openingEnd: e, hours: src, ...extra});
+const result = (days, extra = {}) => ({schemaVersion: 1, place, timeZone: zone, days, ...extra});
+const opts = (o = {}) => ({item, dates, timeZone: zone, tripId: 'trip-1', runId: 'run-1', now: NOW, ...o});
+const read = (days, extra, o) => evidenceFromVisitHours(result(days, extra), opts(o));
+const good = () => [day('2027-01-01', {kind: 'holiday', status: 'closed', hours: src}), open('2027-01-02', 600, 700)];
 
-test('the task is versioned and strict, and its input carries only the place and dates', () => {
+test('the task is versioned and strict; its input carries the place, zone and dates only', () => {
   const a = visitHoursTaskDefinition(), b = visitHoursTaskDefinition();
   assert.equal(a.fingerprint, b.fingerprint);
+  assert.equal(a.version, 2);
   assert.equal(a.format.strict, true);
-  assert.equal(a.format.schema.additionalProperties, false);
   assert.match(a.instructions, /لا تثبت توفر التذاكر/);
-  assert.deepEqual(visitHoursInput({id: 'w1', title: 'متحف', place: 'مدريد', note: 'سري', candidateId: 'x'}, dates, zone), {place: {title: 'متحف', place: 'مدريد'}, timeZone: zone, dates});
+  assert.deepEqual(visitHoursInput(item, dates, zone), {place: {title: item.title, place: item.place}, timeZone: zone, dates});
 });
 
-test('a cited open day becomes a window; a cited closed day is verified with no window', () => {
-  const e = read([
-    {date: '2027-01-01', kind: 'holiday', status: 'closed', openingStart: null, openingEnd: null, hours: src},
-    {date: '2027-01-02', kind: 'regular', status: 'open', openingStart: 600, openingEnd: 700, hours: src},
-  ]);
+test('a cited open day becomes a window; a cited closed day is proven with no window', () => {
+  const e = read(good());
   assert.deepEqual(e.windows, [{date: '2027-01-02', start: 600, end: 700}]);
-  assert.deepEqual(e.verifiedDates, dates);
-  assert.deepEqual(e.dayKinds, {'2027-01-01': 'holiday', '2027-01-02': 'regular'});
-  assert.deepEqual([e.sourceKind, e.sourceRef, e.version, e.checkedAt], ['model_research', 'visit_hours:run-1', 1, '2026-12-18T08:00:00.000Z']);
-  assert.deepEqual(datesNeedingCheck(e, dates, NOW), []);
+  assert.deepEqual(e.days, {'2027-01-01': {status: 'closed', kind: 'holiday'}, '2027-01-02': {status: 'open', kind: 'regular'}});
+  assert.deepEqual([e.sourceKind, e.sourceRef, e.version, e.tripId], ['model_research', 'visit_hours:run-1', 1, 'trip-1']);
 });
 
-test('an estimate, an uncited claim or unknown hours give no window and leave the date unverified', () => {
-  const e = read([
-    {date: '2027-01-01', kind: 'unknown', status: 'open', openingStart: 540, openingEnd: 1020, hours: {basis: 'model_estimate', citations: []}},
-    {date: '2027-01-02', kind: 'regular', status: 'open', openingStart: 600, openingEnd: 700, hours: {basis: 'source_reported', citations: []}},
-  ]);
-  assert.deepEqual([e.windows, e.verifiedDates, e.dayKinds], [[], [], {'2027-01-02': 'regular'}]);
-  assert.deepEqual(datesNeedingCheck(e, dates, NOW), ['2027-01-01'], 'unknown holiday status still needs a check');
+test('a day kind counts only with its own citation', () => {
+  const e = read([day('2027-01-01', {kind: 'holiday', kindBasis: none, status: 'closed', hours: src}), open('2027-01-02', 600, 700, {kindBasis: {basis: 'model_estimate', citations: []}})]);
+  assert.deepEqual(e.days, {'2027-01-01': {status: 'closed', kind: 'unknown'}, '2027-01-02': {status: 'open', kind: 'unknown'}});
 });
 
-test('a reversed or out-of-range window is dropped, not repaired', () => {
-  const e = read([
-    {date: '2027-01-01', kind: 'regular', status: 'open', openingStart: 700, openingEnd: 600, hours: src},
-    {date: '2027-01-02', kind: 'regular', status: 'open', openingStart: 600, openingEnd: 1500, hours: src},
-  ]);
-  assert.deepEqual([e.windows, e.verifiedDates], [[], []]);
+test('an estimate, an uncited claim or a reversed window leaves the day unproven', () => {
+  const e = read([open('2027-01-01', 700, 600), open('2027-01-02', 600, 700)]);
+  assert.deepEqual(e.days['2027-01-01'].status, 'unproven');
+  assert.throws(() => read([open('2027-01-01', 540, 1020, {hours: {basis: 'model_estimate', citations: []}}), open('2027-01-02', 600, 700, {hours: {basis: 'source_reported', citations: []}})]), /VISIT_HOURS_UNPROVEN/);
 });
 
-test('wrong shape, zone, dates or an unverified place identity are rejected whole', () => {
-  const ok = d => ({date: d, kind: 'regular', status: 'unknown', openingStart: null, openingEnd: null, hours: none});
-  assert.throws(() => read([ok('2027-01-01'), ok('2027-01-02')], {schemaVersion: 2}), /VISIT_HOURS_SHAPE/);
-  assert.throws(() => read([ok('2027-01-01'), ok('2027-01-02')], {timeZone: 'Europe/Paris'}), /VISIT_HOURS_ZONE/);
-  assert.throws(() => read([ok('2027-01-01')]), /VISIT_HOURS_DATES/);
-  assert.throws(() => read([ok('2027-01-01'), ok('2027-01-01')]), /VISIT_HOURS_DATES/);
-  assert.throws(() => read([ok('2027-01-01'), ok('2027-01-03')]), /VISIT_HOURS_DATES/);
-  assert.throws(() => read([ok('2027-01-01'), ok('2027-01-02')], {place: {name: 'x', address: null, identity: {basis: 'model_estimate', citations: []}}}), /VISIT_HOURS_IDENTITY/);
+test('nothing proven at all is a failed check, not an empty success', () => {
+  assert.throws(() => read([day('2027-01-01'), day('2027-01-02')]), /VISIT_HOURS_UNPROVEN/);
 });
 
-test('a later check replaces the earlier one and bumps the version', () => {
-  const day = (start, end) => [{date: '2027-01-01', kind: 'regular', status: 'unknown', openingStart: null, openingEnd: null, hours: none}, {date: '2027-01-02', kind: 'regular', status: 'open', openingStart: start, openingEnd: end, hours: src}];
-  const first = read(day(600, 700));
-  const second = read(day(630, 700), {}, {previous: first, runId: 'run-2'});
-  assert.deepEqual([second.version, second.sourceRef, second.windows], [2, 'visit_hours:run-2', [{date: '2027-01-02', start: 630, end: 700}]]);
+test('a same-name place elsewhere, a missing address or an unverified identity is rejected', () => {
+  assert.throws(() => read(good(), {place: {name: 'Museo de Prueba', address: 'Plaza Mayor 3, Toledo', identity: src}}), /VISIT_HOURS_IDENTITY/);
+  assert.throws(() => read(good(), {place: {name: 'Other Museum', address: 'Calle Mayor 1, Madrid', identity: src}}), /VISIT_HOURS_IDENTITY/);
+  assert.throws(() => read(good(), {place: {name: 'Museo de Prueba', address: null, identity: src}}), /VISIT_HOURS_IDENTITY/);
+  assert.throws(() => read(good(), {place: {...place, identity: {basis: 'model_estimate', citations: []}}}), /VISIT_HOURS_IDENTITY/);
 });
 
-test('end to end with the find-a-time branch: one check covers every trip date (hours move to 10:30)', async () => {
+test('the result shape is closed: no extra field, a name, and valid https links only', () => {
+  assert.throws(() => read(good(), {extra: 1}), /VISIT_HOURS_SHAPE/);
+  assert.throws(() => read(good(), {place: {address: 'Calle Mayor 1, Madrid', identity: src}}), /VISIT_HOURS_SHAPE/);
+  assert.throws(() => read(good(), {place: {...place, extra: 1}}), /VISIT_HOURS_SHAPE/);
+  for (const url of ['https://?', 'http://museo.example/h', 'https://localhost/h', 'ftp://museo.example/h']) {
+    const bad = {basis: 'source_reported', citations: [{url, quote: 'x'}]};
+    assert.throws(() => read([day('2027-01-01'), open('2027-01-02', 600, 700, {hours: bad})]), /VISIT_HOURS_SHAPE/, url);
+  }
+});
+
+test('wrong zone or date set is rejected whole', () => {
+  assert.throws(() => read(good(), {timeZone: 'Europe/Paris'}), /VISIT_HOURS_ZONE/);
+  assert.throws(() => read([good()[0]]), /VISIT_HOURS_DATES/);
+  assert.throws(() => read([good()[0], good()[0]]), /VISIT_HOURS_DATES/);
+  assert.throws(() => read([good()[0], open('2027-01-03', 600, 700)]), /VISIT_HOURS_DATES/);
+});
+
+test('end to end: one check covers every trip date, hours move to 10:30, no new search on the next press', async () => {
   const db = new DatabaseSync(':memory:');
   initializeWishlistEvidence(db, true);
   const ev = wishlistEvidenceAccess(db, 'owner-1', {owned: true});
-  const trip = {id: 'trip-1', revision: 7, days: dates.map((date, i) => ({id: 'd' + i, date}))};
-  const wishlist = {revision: 2, items: [{id: 'w1', title: 'متحف الاختبار', place: 'مدريد', duration: 45, candidateId: null, source: 'discovery'}]};
+  const trip = {id: 'trip-1', revision: 7, days: dates.map((date, i) => ({id: 'd' + i, date, zone}))};
+  const wishlist = {tripId: 'trip-1', revision: 2, items: [item]};
   const asked = [];
-  const refresh = (item, ds, {previous}) => {
+  const refresh = (it, ds, ctx) => {
     asked.push(ds);
-    return evidenceFromVisitHours(result([
-      {date: '2027-01-01', kind: 'holiday', status: 'closed', openingStart: null, openingEnd: null, hours: src},
-      {date: '2027-01-02', kind: 'regular', status: 'open', openingStart: 630, openingEnd: 700, hours: src},
-    ]), {dates: ds, timeZone: zone, runId: 'run-3', now: NOW, previous});
+    return evidenceFromVisitHours(result([good()[0], open('2027-01-02', 630, 700)]), {item: it, dates: ds, timeZone: ctx.timeZone, tripId: ctx.tripId, runId: 'run-3', now: NOW, previous: ctx.previous});
   };
   const input = {baseRevision: 7, wishlistRevision: 2, wishlistItemId: 'w1'};
   const r = await wishlistCandidate({trip, wishlist, evidence: ev, input, now: NOW, tripLocationConsent: true, refresh});
   assert.deepEqual([r.status, r.candidate.openingWindows, asked], ['refreshed', [{date: '2027-01-02', start: 630, end: 700}], [dates]]);
   const again = await wishlistCandidate({trip, wishlist, evidence: ev, input, now: NOW + 3600000, tripLocationConsent: true, refresh});
-  assert.deepEqual([again.status, asked.length], ['fresh', 1], 'no new search on the next press');
+  assert.deepEqual([again.status, asked.length], ['fresh', 1]);
 });
