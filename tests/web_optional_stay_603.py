@@ -1,4 +1,5 @@
 """Use the development web export with intercepted HTTP and local sample days."""
+from functools import partial
 import json
 import re
 import subprocess
@@ -22,7 +23,7 @@ def draft(body):
                                              input=json.dumps(body).encode()))
 
 
-def verify(page, calls, click):
+def verify(page, calls, click, *, with_stay):
     sent = []
 
     def itineraries(route):
@@ -75,16 +76,19 @@ def verify(page, calls, click):
     click('استخدم ' + POINT)
     expect(button('اقترح البرنامج')).to_be_enabled()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    if with_stay:
+        stay.fill('فندق المسافر')
     assert not sent
     click('اقترح البرنامج')
     button('جهّز الأماكن والانتقالات').wait_for()
     assert len(sent) == 1
     body = sent[0]
-    assert body['planning']['basePlace'] == POINT
+    assert body['planning']['basePlace'] == ('فندق المسافر' if with_stay else POINT)
     assert body['startDate'] == start and body['endDate'] == end
-    assert 'فندق المسافر' not in json.dumps(body, ensure_ascii=False)
+    assert (POINT if with_stay else 'فندق المسافر') not in json.dumps(body, ensure_ascii=False)
     expect(page.get_by_text('اليوم 3 ·', exact=False)).to_be_visible()
     assert not any(method == 'POST' for method, url in calls)
 
 
-run(verify)
+for known_stay in (False, True):
+    run(partial(verify, with_stay=known_stay))
