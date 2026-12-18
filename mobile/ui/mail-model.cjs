@@ -131,8 +131,8 @@ function providerUrl(value) {
 }
 
 function retrievedTime(value) {
-  if (typeof value !== 'string' || !f.shortDate(value.slice(0,10))) return NaN;
-  if (!/^T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value.slice(10))) return NaN;
+  if (typeof value !== 'string' || !f.shortDate(value.slice(0,10))) return Number.NaN;
+  if (!/^T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value.slice(10))) return Number.NaN;
   return Date.parse(value);
 }
 
