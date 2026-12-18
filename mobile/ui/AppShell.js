@@ -261,6 +261,13 @@ function checklistProps(focus,checksText,toggleCheck){
 const tabBadge=(phase,badge)=>phase==='during'?null:badge;
 const previewLabel=preview=>preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي';
 
+const hasProgramFlow=(sheet,placing,editFlow)=>!!(sheet||placing||editFlow);
+function ShellStatus({fontsLoaded,data,error,load,onExit,tab,store}){
+ if(!fontsLoaded||(!data&&!error))return <SafeAreaView style={s.center}><ActivityIndicator color={c.primary}/></SafeAreaView>;
+ // A remembered development connection can go stale (#306): leave it from the error screen too.
+ return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/>{onExit&&<Button variant="quiet" title="غيّر الاتصال" onPress={()=>{tab?.clear();store?.clear();onExit()}}/>}</SafeAreaView>;
+}
+
 export default function AppShell({source,today,name,onExit,offlineStore}){
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
  const [offline,setOffline]=useState(null);// {savedAt} while showing the stored copy
@@ -312,7 +319,8 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   try{store.save(JSON.stringify(om.buildSnapshot({...snapshotRef.current,savedAt:Date.now()})))}catch{/* storage full or unavailable: keep working online */}
  };
  const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(null),[note,setNote]=useState('');
- const [opened,setProgram]=useState(null);
+ const [opened,setOpened]=useState(null);
+ const setProgram=setOpened;
  const partial=opened?.partial;
  const program=partial?null:opened;// {tripId,title,model,dayId,visit}
  const [newTrip,setNewTrip]=useState(false);
@@ -595,12 +603,10 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  };
  const homeAction=v=>{setNote('');if(v.action==='now'){setDest('now');return}if(v.action==='flexible'){openFlexible(v.tripId);return}setDest('trips');void openProgram(v.tripId)};
 
- const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!(sheet||placing||editFlow)),today);
- if(!fontsLoaded||(!data&&!error))return <SafeAreaView style={s.center}><ActivityIndicator color={c.primary}/></SafeAreaView>;
- // A remembered development connection can go stale (#306): leave it from the error screen too.
- if(!data)return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/>{onExit&&<Button variant="quiet" title="غيّر الاتصال" onPress={()=>{tab?.clear();store?.clear();onExit()}}/>}</SafeAreaView>;
+ const flowOpen=hasProgramFlow(sheet,placing,editFlow);// one full-screen flow at a time over the program
+ const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!flowOpen),today);
+ if(!fontsLoaded||!data)return <ShellStatus {...{fontsLoaded,data,error,load,onExit,tab,store}}/>;
  const phase=nav.phaseOf(data.focus);
- const flowOpen=!!(sheet||placing||editFlow);// one full-screen flow at a time over the program
  const offlineReference=offlineSource(source);
  const refTrip=program&&rv.fromTripModel(program.model);
  const updatedReference=(model,message)=>{
