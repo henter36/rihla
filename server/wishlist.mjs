@@ -1,6 +1,7 @@
 // Wishlist revisions are independent of itinerary revisions. The list is
 // private to its owner; candidate references are not booking or route evidence.
 import {randomUUID} from 'node:crypto';
+import {initializeWishlistPlaceIdentities,wishlistPlaceIdentities,validateSourceSelection,applySourceSelection} from './wishlist-place-selection.mjs';
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const only=(x,keys)=>object(x)&&Object.keys(x).every(k=>keys.includes(k));
@@ -15,6 +16,7 @@ export function initializeWishlists(db,owned){
  db.exec(`CREATE TABLE IF NOT EXISTS ${table}(
  owner_id TEXT NOT NULL,trip_id TEXT NOT NULL,revision INTEGER NOT NULL CHECK(revision>=1),body TEXT NOT NULL,
  PRIMARY KEY(owner_id,trip_id),${fk});`);
+ if(owned)initializeWishlistPlaceIdentities(db);
 }
 function validateItem(raw){
  if(!only(raw,['title','place','duration','candidateId','note','source'])||!text(raw.title,200)||!text(raw.place,300)){throw fail('WISHLIST_INPUT_INVALID',400)}
@@ -34,7 +36,8 @@ export function wishlistRevision(params){
  nextRevision(value);
  return value;
 }
-export function wishlistAccess(db,ownerId,{owned,clock=Date.now}){
+export function wishlistAccess(db,ownerId,{owned,clock=Date.now,retainSelection}={}){
+ const identities=owned?wishlistPlaceIdentities(db,ownerId):null;
  const {table,trip,scope}=schema(owned);
  const exists=db.prepare('SELECT 1 FROM '+trip+' WHERE id=?'+scope);
  const select=db.prepare('SELECT revision,body FROM '+table+' WHERE owner_id=? AND trip_id=?');
@@ -66,31 +69,47 @@ export function wishlistAccess(db,ownerId,{owned,clock=Date.now}){
    return out;
   }catch(e){db.exec('ROLLBACK');throw e}
  }
- const dropItem=id=>items=>{
+ const dropItem=(tripId,id)=>items=>{
   if(!items.some(x=>x.id===id)){throw fail('WISHLIST_ITEM_NOT_FOUND',404)}
+  identities?.remove(tripId,id);
   return items.filter(x=>x.id!==id);
  };
+ function newItem(item){
+  const at=clock();
+  if(!Number.isSafeInteger(at)||at<0||at>8640000000000000){throw fail('WISHLIST_CLOCK_INVALID',500)}
+  return {id:randomUUID(),...item,addedAt:new Date(at).toISOString()};
+ }
+ // This capability is not installed by the current owned store or HTTP router.
+ const selectedSource=owned&&typeof retainSelection==='function'?{
+  selectWishlistSource(tripId,raw){
+   const input=validateSourceSelection(raw);
+   return mutate(tripId,input.baseRevision,items=>applySourceSelection({db,ownerId,clock,retainSelection,identities,tripId,input,items,newItem,sameText:(a,b)=>identity(a)===identity(b)}));
+  },
+  readWishlistPlaceId(tripId,itemId){
+   if(!readWishlist(tripId).items.some(item=>item.id===itemId))throw fail('WISHLIST_ITEM_NOT_FOUND',404);
+   return identities.read(tripId,itemId);
+  },
+ }:{};
  return {
   readWishlist,
+  ...selectedSource,
   addWishlistItem(tripId,input){
    if(!only(input,['baseRevision','item'])||Object.keys(input).length!==2){throw fail('WISHLIST_INPUT_INVALID',400)}
    const item=validateItem(input.item);
    return mutate(tripId,input.baseRevision,items=>{
     if(items.some(x=>identity(x)===identity(item))){throw fail('WISHLIST_DUPLICATE',409)}
     if(items.length>=100){throw fail('WISHLIST_CAPACITY',409)}
-    const at=clock();
-    if(!Number.isSafeInteger(at)||at<0||at>8640000000000000){throw fail('WISHLIST_CLOCK_INVALID',500)}
-    return [...items,{id:randomUUID(),...item,addedAt:new Date(at).toISOString()}];
+    return [...items,newItem(item)];
    });
   },
   removeWishlistItem(tripId,id,baseRevision){
    if(!text(id,256)){throw fail('WISHLIST_INPUT_INVALID',400)}
-   return mutate(tripId,baseRevision,dropItem(id));
+   return mutate(tripId,baseRevision,dropItem(tripId,id));
   },
   // #605: same removal inside a transaction the caller already holds (schedule save + receipt).
   removeWishlistItemInTransaction(tripId,id,baseRevision){
    if(!text(id,256)){throw fail('WISHLIST_INPUT_INVALID',400)}
-   return apply(tripId,baseRevision,dropItem(id));
+   return apply(tripId,baseRevision,dropItem(tripId,id));
   }
  };
 }

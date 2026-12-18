@@ -34,6 +34,9 @@ test('fixture erasure is deadline-bound, atomic on failure, retryable, owner-iso
  const key=Buffer.alloc(32,7),runner=openFixtureDeletionRunner(path,{clock:()=>now,key,journalPath:join(dir,'erasure.sqlite'),createJournal:true});close.push(runner);
  const raw=new DatabaseSync(path);close.push(raw);
  raw.exec('PRAGMA foreign_keys=ON');
+ const insertIdentity=raw.prepare('INSERT INTO owned_wishlist_place_identities VALUES(?,?,?,?)');
+ insertIdentity.run('owner_A','trip-A',listA.items[0].id,'source-A');
+ insertIdentity.run('owner_B','trip-B',listB.items[0].id,'source-B');
  now+=PRIVACY_GRACE_MS-1;
  assert.deepEqual(runner.run(),{completed:0,failed:0});
  assert.ok(a.get('trip-A'));
@@ -46,6 +49,8 @@ test('fixture erasure is deadline-bound, atomic on failure, retryable, owner-iso
  assert.equal(a.getPreferences().interests[0],'nature');
  assert.deepEqual(a.readWishlist('trip-A'),listA);
  assert.deepEqual(b.readWishlist('trip-B'),listB);
+ assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM owned_wishlist_place_identities').get().n,2);
+ assert.throws(()=>insertIdentity.run('owner_A','trip-A','late-item','late-source'),/PRIVACY_ACCOUNT_NOT_LIVE/);
  assert.throws(()=>a.addWishlistItem('trip-A',{baseRevision:1,item:{title:'Late item',place:'Park'}}),/PRIVACY_ACCOUNT_NOT_LIVE/);
  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM privacy_erasure_receipts').get().n,0);
  assert.equal(sessions.resolve(tokenA),null);
@@ -61,6 +66,7 @@ test('fixture erasure is deadline-bound, atomic on failure, retryable, owner-iso
  assert.ok(b.get('trip-B'));
  assert.deepEqual(b.readWishlist('trip-B'),listB);
  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM owned_wishlists WHERE owner_id=?').get('owner_A').n,0);
+ assert.deepEqual(raw.prepare('SELECT owner_id,place_id FROM owned_wishlist_place_identities').all().map(row=>[row.owner_id,row.place_id]),[['owner_B','source-B']]);
  const audit=raw.prepare('SELECT * FROM privacy_erasure_receipts ORDER BY kind').all();
  assert.equal(audit.length,2);
  const deleted=audit.find(x=>x.id===deletion.id);

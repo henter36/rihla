@@ -11,6 +11,7 @@ import {initializeBookingMessages,purgeExpiredBookingMessages} from './booking-m
 import {initializeBookingReplyReviews,freezeRestoredBookingReplyReviews} from './booking-reply-review-store.mjs';
 import {initializeBookingRequests,freezeRestoredBookingRequests} from './booking-request-store.mjs';
 import {initializeBookingInbox} from './booking-inbox.mjs';
+import {initializeWishlistPlaceIdentities} from './wishlist-place-selection.mjs';
 import {verifyFixtureErasureSchema,fixtureErasureTransaction,eraseFixtureOwnerRows,fixtureOwnerIds} from './privacy-delete-runner.mjs';
 export const PRIVATE_BACKUP_MAX_MS=35*86400000;
 const fail=code=>Object.assign(Error(code),{code});
@@ -43,6 +44,7 @@ export function sanitizeFixtureBackup(stagedPath,{backupCreatedAt,now=Date.now()
    initializeBookingReplyReviews(db);
    initializeBookingMessages(db);
    initializeGenerationJobMetadata(db);
+   initializeWishlistPlaceIdentities(db);
    verifyFixtureErasureSchema(db);
    const integrity=db.prepare('PRAGMA integrity_check').all();
    if(integrity.length!==1||Object.values(integrity[0])[0]!=='ok'){throw fail('PRIVACY_BACKUP_INTEGRITY_FAILED')}

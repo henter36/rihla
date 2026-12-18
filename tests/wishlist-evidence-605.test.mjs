@@ -18,6 +18,9 @@ const wishlist = {tripId: 'trip-1', revision: 2, items: [
 ]};
 function store() {
   const db = new DatabaseSync(':memory:');
+  // A refresh now writes only against the actual saved list version and item.
+  db.exec('CREATE TABLE owned_wishlists(owner_id TEXT,trip_id TEXT,revision INTEGER,body TEXT,PRIMARY KEY(owner_id,trip_id))');
+  db.prepare('INSERT INTO owned_wishlists VALUES(?,?,?,?)').run('owner-1',wishlist.tripId,wishlist.revision,JSON.stringify(wishlist.items));
   initializeWishlistEvidence(db, true);
   return wishlistEvidenceAccess(db, 'owner-1', {owned: true});
 }

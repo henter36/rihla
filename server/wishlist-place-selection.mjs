@@ -1,0 +1,67 @@
+// #605: an internal source selection, not an HTTP contract. The place ID is
+// separate from candidateId: the legacy public item accepts a client candidate
+// reference, which must never be treated as server-verified place identity.
+import {wishlistSourceAccess} from './wishlist-source-store.mjs';
+import {wishlistEvidenceAccess} from './wishlist-evidence.mjs';
+
+const fail=(code,status)=>Object.assign(new Error(code),{code,status});
+const id=x=>typeof x==='string'&&x.trim().length>0&&x.length<=256&&!/[\x00-\x1f\x7f]/.test(x);
+
+export function initializeWishlistPlaceIdentities(db){
+ db.exec(`CREATE TABLE IF NOT EXISTS owned_wishlist_place_identities(
+ owner_id TEXT NOT NULL,trip_id TEXT NOT NULL,item_id TEXT NOT NULL,place_id TEXT NOT NULL,
+ PRIMARY KEY(owner_id,trip_id,item_id),UNIQUE(owner_id,trip_id,place_id),
+ FOREIGN KEY(owner_id,trip_id) REFERENCES owned_trips(owner_id,id) ON DELETE CASCADE);`);
+}
+
+export function wishlistPlaceIdentities(db,ownerId){
+ const read=db.prepare('SELECT place_id FROM owned_wishlist_place_identities WHERE owner_id=? AND trip_id=? AND item_id=?');
+ const duplicate=db.prepare('SELECT 1 FROM owned_wishlist_place_identities WHERE owner_id=? AND trip_id=? AND place_id=?');
+ const insert=db.prepare('INSERT INTO owned_wishlist_place_identities(owner_id,trip_id,item_id,place_id) VALUES(?,?,?,?)');
+ const remove=db.prepare('DELETE FROM owned_wishlist_place_identities WHERE owner_id=? AND trip_id=? AND item_id=?');
+ return {
+  read:(tripId,itemId)=>read.get(ownerId,tripId,itemId)?.place_id??null,
+  contains:(tripId,placeId)=>Boolean(duplicate.get(ownerId,tripId,placeId)),
+  insert:(tripId,itemId,placeId)=>insert.run(ownerId,tripId,itemId,placeId),
+  remove:(tripId,itemId)=>remove.run(ownerId,tripId,itemId),
+ };
+}
+
+export function validateSourceSelection(input){
+ if(!input||typeof input!=='object'||Array.isArray(input)||!id(input.resultId)||
+    !Object.hasOwn(input,'resultId')||!Object.hasOwn(input,'baseRevision')||Object.keys(input).some(k=>!['baseRevision','resultId','itemId'].includes(k))||
+    (Object.hasOwn(input,'itemId')&&!id(input.itemId)))throw fail('WISHLIST_INPUT_INVALID',400);
+ return input;
+}
+
+function selectionTarget(items,tripId,itemId,identities){
+ if(itemId===undefined){
+  if(items.length>=100)throw fail('WISHLIST_CAPACITY',409);
+  return null;
+ }
+ const previous=items.find(item=>item.id===itemId);
+ if(!previous)throw fail('WISHLIST_ITEM_NOT_FOUND',404);
+ if(identities.read(tripId,itemId))throw fail('WISHLIST_ALREADY_MATCHED',409);
+ return previous;
+}
+
+// Called *inside* the existing wishlist CAS write transaction. No provider
+// calls here. The trusted adapter must explicitly allow durable selection:
+// permission to stage a short-lived reference is not permission to retain the
+// name/address/ID as a saved wish. No point or provider raw response is copied.
+export function applySourceSelection({db,ownerId,clock,retainSelection,identities,tripId,input,items,newItem,sameText}){
+ const previous=selectionTarget(items,tripId,input.itemId,identities);
+ const result=wishlistSourceAccess(db,ownerId,{clock}).getSearchResult(tripId,input.resultId);
+ const facts=Object.freeze({placeId:result.placeId,name:result.name,address:result.address,expiresAt:result.expiresAt});
+ if(retainSelection(facts)!==true)throw fail('WISHLIST_SOURCE_RETENTION_REQUIRED',409);
+ const fields={title:facts.name,place:facts.address,candidateId:null,source:'discovery'};
+ if(identities.contains(tripId,facts.placeId)||items.some(item=>item.id!==previous?.id&&sameText(item,fields))){
+  throw fail('WISHLIST_DUPLICATE',409);
+ }
+ const selected=previous?{...previous,...fields}:newItem({...fields,duration:null,note:null});
+ identities.insert(tripId,selected.id,facts.placeId);
+ if(!previous)return [...items,selected];
+ // Evidence of an unmatched text item is not evidence of the chosen place.
+ wishlistEvidenceAccess(db,ownerId,{owned:true}).remove(tripId,selected.id);
+ return items.map(item=>item.id===selected.id?selected:item);
+}
