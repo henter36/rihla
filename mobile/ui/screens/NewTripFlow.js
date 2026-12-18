@@ -248,10 +248,11 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  // back; only a refused request (4xx) or changed inputs start a new one. Nothing is resent on its own.
  const sending=useRef(false);
  const refused=e=>e!=null&&e.status>=400&&e.status<500&&e.status!==408&&e.status!==429;
+ const readDraft=id=>api.read(id).then(showDraft);
  const readBack=id=>{
   setStep('generating');setBusy(true);setError('');
   return api.jobStatus(id).then(st=>follow(st,id,0)).catch(e=>{
-   if(gj.routeMissing(e))return api.read(id).then(showDraft);
+   if(gj.routeMissing(e))return readDraft(id);
    if(e?.status===404)return stopJob(gj.NOT_FOUND);
    throw e;
   }).catch(()=>{setError(nt.UNVERIFIED);setStep('basics')}).finally(()=>{setBusy(false);sending.current=false});

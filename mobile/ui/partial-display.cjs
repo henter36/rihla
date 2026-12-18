@@ -61,9 +61,9 @@ function dayView(day){
   const leg=row.fixed?day.entries[i].slot.inbound:day.legs[cursor++];
   return card(row,transition(leg,previous,row));
  });
- const states=cards.map(r=>r.held?'held':r.leg?.status);
+ const states=new Set(cards.map(r=>r.held?'held':r.leg?.status));
  const focus=cards.find(r=>r.fixed&&r.leg);
- const worst=priority.find(key=>states.includes(key));
+ const worst=priority.find(key=>states.has(key));
  const status=['held','conflict'].includes(worst)?worst:focus?.leg.status??worst;
  return {date:day.date,zone:day.zone,flag:flags[status],status,cards};
 }

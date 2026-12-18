@@ -21,12 +21,12 @@ function Visit({row,day}){
  </>;
 }
 function Calendar({days}){
- const [index,select]=useState(0);
+ const [index,setIndex]=useState(0);
  const day=days[index];
  return <>
   <View role="tablist" style={s.tabs}>
    {days.map((d,i)=><Pressable key={d.date} role="tab" aria-selected={index===i}
-    accessibilityState={{selected:index===i}} onPress={()=>select(i)} style={[s.tab,index===i&&s.active]}>
+    accessibilityState={{selected:index===i}} onPress={()=>setIndex(i)} style={[s.tab,index===i&&s.active]}>
     <Txt weight="semibold" style={index===i&&s.selected}>{label(d.date)}</Txt>
     {d.flag&&<Txt style={index===i&&s.selected}>{d.flag}</Txt>}
    </Pressable>)}
@@ -52,7 +52,7 @@ function Save({view,busy,onSave}){
 }
 // Injected read capability only. No endpoint, local cache or model fallback.
 export default function PartialDraft({read,requestId,tripId,revision,approve,onSaved,onBack}){
- const [view,setView]=useState(null),[attempt,retry]=useState(0);
+ const [view,setView]=useState(null),[attempt,setAttempt]=useState(0);
  const [busy,setBusy]=useState(false),lock=useRef(false);
  useEffect(()=>{
   let live=true;
@@ -81,7 +81,7 @@ export default function PartialDraft({read,requestId,tripId,revision,approve,onS
   {view===null&&<Txt>جارٍ التحقق من المسودة…</Txt>}
   {view===false&&<>
    <Banner tone="danger" text="تعذّر التحقق من حالة المسودة. راجع رحلاتي أو أعد القراءة دون بحث جديد."/>
-   <Button variant="outline" title="أعد القراءة" onPress={()=>{setView(null);retry(n=>n+1)}}/>
+   <Button variant="outline" title="أعد القراءة" onPress={()=>{setView(null);setAttempt(n=>n+1)}}/>
   </>}
   {view&&<>
    <Banner tone={danger?'danger':'warn'} text="مسودة مشروطة، غير جاهزة للتنفيذ. لم نتحقق من التوفر ولم نؤكد أي حجز."/>

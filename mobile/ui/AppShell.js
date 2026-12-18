@@ -82,6 +82,7 @@ const enc=encodeURIComponent;
 // screen and activity page (owner, 11 Dec), built from the model's plan. Read-only for now:
 // edits, bookings and photos follow once the plan carries them (#551, #485).
 const removal=require('./removal.cjs');
+const offlineSource=source=>source.readPartial?{readPartial:offlinePartial}:null;
 const offlinePartial=async()=>{throw new Error('offline')};
 function ReferenceTrip({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin}){
  if(Platform.OS==='web'&&plan.version===3&&source?.readPartial)return <ScrollView contentContainerStyle={s.partial}>
@@ -582,7 +583,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  if(!data)return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/>{onExit&&<Button variant="quiet" title="غيّر الاتصال" onPress={()=>{tab?.clear();store?.clear();onExit()}}/>}</SafeAreaView>;
  const phase=nav.phaseOf(data.focus);
  const flowOpen=!!(sheet||placing||editFlow);// one full-screen flow at a time over the program
- const offlineReference=source.readPartial?{readPartial:offlinePartial}:null;
+ const offlineReference=offlineSource(source);
  const refTrip=program&&rv.fromTripModel(program.model);
  const updatedReference=(model,message)=>{
   persist({models:{[model.id]:model}});
