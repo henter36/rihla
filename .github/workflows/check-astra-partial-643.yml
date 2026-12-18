@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: a92a3d5755284492599b689118a358485044ba23
+          ref: f0127f577514151f84bb417f35d0752fa1724748
           persist-credentials: false
       - run: |
           python -m pip install -q playwright
@@ -37,7 +37,7 @@ jobs:
              if r.request.url=="http://localhost/":r.fulfill(content_type="text/html; charset=utf-8",body=html)
              else:external.append(r.request.url);r.abort()
             pg.route("**/*",serve)
-            pg.goto("http://localhost/")
+            pg.goto("http://localhost/");assert not errors,errors
             def layout():
              box=pg.evaluate("""()=>{const d=document.querySelector('dialog[open]');const r=[...(d||document).querySelectorAll('button,select')].map(b=>b.getBoundingClientRect()).filter(b=>b.width);
              return [Math.max(0,document.documentElement.scrollWidth-innerWidth,d?d.scrollWidth-d.clientWidth:0,...r.map(b=>Math.ceil(Math.max(-b.left,b.right-innerWidth)))),Math.min(...r.map(b=>Math.min(b.width,b.height)))]}""")
@@ -101,7 +101,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: a92a3d5755284492599b689118a358485044ba23
+          ref: f0127f577514151f84bb417f35d0752fa1724748
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
