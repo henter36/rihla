@@ -110,7 +110,6 @@ export function DayChips({chips,onSelect}){
 
 export function VisitCard({item,onPress}){
  return <Pressable accessibilityRole="button" onPress={()=>onPress?.(item)} style={s.visit}>
-  <View style={s.visitImage} accessibilityLabel="لا صورة مرخّصة بعد"/>
   <View style={{flex:1,gap:4,minWidth:0}}>
    <View style={s.visitTop}>
     <Txt style={{color:c.muted,fontSize:13}}>{item.time}</Txt>
@@ -189,8 +188,7 @@ const s=StyleSheet.create({
  chipOn:{backgroundColor:c.accent},
  chipLabel:{color:c.onHeader,fontSize:13,textAlign:'center'},chipSub:{color:c.onHeaderMuted,fontSize:11,textAlign:'center'},
  visit:{flexDirection:'row-reverse',gap:12,backgroundColor:c.surface,borderWidth:1,borderColor:c.border,borderRadius:16,padding:12},
- visitImage:{width:72,height:72,borderRadius:12,backgroundColor:'#D9D2C4'},
- visitTop:{flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center',gap:8},
+ visitTop:{flexDirection:'row-reverse',flexWrap:'wrap',justifyContent:'space-between',alignItems:'center',gap:8},
  flags:{flexDirection:'row-reverse',flexWrap:'wrap',gap:6,alignItems:'center'},
  leg:{flexDirection:'row-reverse',gap:10,paddingVertical:8,paddingRight:44,alignItems:'center'},
  legLine:{width:2,alignSelf:'stretch',minHeight:28,backgroundColor:c.border,borderRadius:1},

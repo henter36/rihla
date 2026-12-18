@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import savedDays from '../mobile/ui/reference-day-view.cjs';
 import navigation from '../mobile/ui/program-days.cjs';
 import rv from '../mobile/ui/reference-plan-view.cjs';
 
@@ -40,4 +41,12 @@ test('a one-day plan offers no adjacent days or invented exceptions',()=>{
  const {chips}=dayChoices([day],null);
  assert.deepEqual(neighbors(chips),{previous:undefined,next:undefined});
  assert.deepEqual(dayNotices([day],[]),[]);
+});
+
+test('a reopened itinerary signals a fixed appointment on a different day',()=>{
+ const plan=example.saved.referencePlan;
+ const view=savedDays.referenceDayView({plan,dayId:plan.days[1].id,today:'2026-12-22'});
+ assert.equal(view.chips[1].selected,true);
+ assert.match(view.chips[0].sub,/موعد ثابت .*14:30/);
+ assert.doesNotMatch(view.chips[1].sub,/موعد ثابت/);
 });
