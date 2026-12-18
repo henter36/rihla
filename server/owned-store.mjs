@@ -119,6 +119,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
  },readBookingMessages:bookingMessages.readExportBookingMessages,readBookingPlaceEvidence:()=>bookingInbox.listBookingPlaceEvidence(),generationReferences:at=>generationExportReferences(db,ownerId,at),readGenerationData:(refs,at)=>{
   const data=readGenerationExport(db,ownerId,refs,at);
   if(data.generationDrafts.some(draft=>Object.hasOwn(draft,'referencePlan'))){throw fail('REFERENCE_PRIVACY_EXPORT_CONTRACT_REQUIRED')}
+  if(data.generationDrafts.some(draft=>Object.hasOwn(draft,'journey'))){throw fail('REFERENCE_PRIVACY_EXPORT_CONTRACT_REQUIRED')}
   return data;
  }});
  return Object.freeze({

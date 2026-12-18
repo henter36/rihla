@@ -12,6 +12,7 @@ import {initializeGenerationQueue,purgeGenerationQueue,discardGenerationQueue} f
 import {generationDraftSnapshot,restoreGenerationDraftSnapshot} from './generation-draft-snapshot.mjs';
 import {referenceDraftSnapshot} from './reference-draft-snapshot.mjs';
 import {isNativeReferenceDraft,restoreNativeReferenceDraft,prepareObservedNativeDraft} from './reference-native-snapshot.mjs';
+import {restoreWholeReferenceDraft} from './reference-whole-journey-snapshot.mjs';
 import {referenceQuestionBody,readReferenceQuestionBody} from './reference-question-body.mjs';
 import {referencePartialBody,readReferencePartialBody} from './reference-partial-body.mjs';
 import {referenceReviewBody,readReferenceReviewBody} from './reference-review-body.mjs';
@@ -44,14 +45,23 @@ export function discardRestoredGenerationDrafts(db){
 }
 // Read within the caller's export transaction: no nested transaction, writes,
 // provider calls, or operational fingerprints in the exported projection.
+function exportSnapshot(raw){
+ if(raw?.version===6)return restoreWholeReferenceDraft(raw);
+ return isNativeReferenceDraft(raw)?restoreNativeReferenceDraft(raw):restoreGenerationDraftSnapshot(raw).snapshot;
+}
+function exportDraftContent(snapshot){
+ if(snapshot.version===6)return {journey:snapshot.journey};
+ if(isNativeReferenceDraft(snapshot))return {referencePlan:snapshot.referencePlan};
+ return {preferences:snapshot.preferences,...(snapshot.discoveryInput?{discoveryInput:snapshot.discoveryInput}:{})};
+}
 export function generationDraftsForExport(db,ownerId,at){
  if(typeof ownerId!=='string'||!ownerId||!time(at)){throw fail('GENERATION_EXPORT_INVALID')}
  const rows=db.prepare("SELECT a.id,a.result_trip_id,a.result_revision,a.result_expires_at,d.body FROM owned_attempts a JOIN owned_generation_drafts d ON d.owner_id=a.owner_id AND d.id=a.id WHERE a.owner_id=? AND a.status='draft_ready' AND a.input_fingerprint IS NOT NULL AND a.result_expires_at>? AND d.expires_at=a.result_expires_at ORDER BY a.id").all(ownerId,at);
  return rows.map(row=>{
   const raw=JSON.parse(row.body);
-  const snapshot=isNativeReferenceDraft(raw)?restoreNativeReferenceDraft(raw):restoreGenerationDraftSnapshot(raw).snapshot;
+  const snapshot=exportSnapshot(raw);
   if(snapshot.trip.id!==row.result_trip_id||snapshot.trip.revision!==row.result_revision){throw fail('GENERATION_LEDGER_CONFLICT')}
-  return {requestId:row.id,expiresAt:new Date(row.result_expires_at).toISOString(),trip:snapshot.trip,...(isNativeReferenceDraft(snapshot)?{referencePlan:snapshot.referencePlan}:{preferences:snapshot.preferences,...(snapshot.discoveryInput?{discoveryInput:snapshot.discoveryInput}:{})})};
+  return {requestId:row.id,expiresAt:new Date(row.result_expires_at).toISOString(),trip:snapshot.trip,...exportDraftContent(snapshot)};
  });
 }
 export function generationInputFingerprint(normalized){
