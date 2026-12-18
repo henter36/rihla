@@ -36,7 +36,7 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
   </View>}
 
   {view.empty?<Card style={s.empty}>
-   <Txt weight="bold" style={s.h2}>ابدأ رحلتك الأولى</Txt>
+   <Txt weight="bold" style={s.h2}>{resume||flexible.length>0?'ابدأ رحلة جديدة':'ابدأ رحلتك الأولى'}</Txt>
    {entries.length===0&&<Txt style={s.muted}>يحتاج إنشاء رحلة اتصالًا بالإنترنت.</Txt>}
    {entries.map((e,i)=><View key={e.id} style={s.entry}>
     <Button title={e.title} {...(i>0?{variant:'outline'}:{})} accessibilityHint={e.hint} onPress={()=>enter(e.id)}/>

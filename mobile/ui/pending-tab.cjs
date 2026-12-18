@@ -1,9 +1,16 @@
 // Same-tab recovery for the synthetic web hosts only (flexible and, since #607, the dated
 // reference host). The temporary credential is re-entered on reload, never written to storage.
 const HOSTS = new Set(['unified_fixture', 'reference_model']);
+// Each fixture issues its own credential shape. Never broaden the older hosts.
+function matchesCredential(token,health) {
+  const whole = health.generationStrategy === 'reference_model' &&
+    health.referenceWholeJourneyVersion === 2 && health.providerResponses === 'synthetic';
+  const pattern = whole ? /^rihla-fixture-[a-f0-9]{64}$/ : /^rihla-fixture-[a-f0-9]{48}$/;
+  return typeof token === 'string' && pattern.test(token);
+}
 function pendingTab(base, token, health) {
   if (health?.fixture !== true || !HOSTS.has(health.generationStrategy) ||
-      !/^rihla-fixture-[a-f0-9]{48}$/.test(token) || typeof window === 'undefined') return null;
+      !matchesCredential(token,health) || typeof window === 'undefined') return null;
   const encoder = new TextEncoder();
   const digest = label => globalThis.crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify([label, base, token])));
   let generation = 0;
