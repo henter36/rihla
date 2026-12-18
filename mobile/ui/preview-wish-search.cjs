@@ -6,14 +6,15 @@ const places = [
   {name:'جولة بحرية عند الغروب', address:'رصيف كاراكوي، إسطنبول', id:'boat'},
   {name:'حديقة الميناء', address:'شارع الميناء، إسطنبول', id:'garden'},
 ];
+function validate(list, tripId, baseRevision) {
+  if (tripId !== list.tripId || baseRevision !== list.revision) throw new Error('stale');
+}
+
 function createWishSearch(read, write) {
   const refs = new Map();
   const linked = new Map([['w-1','toys']]);
   let seq = 0;
   const contains = place => read().items.some(item => linked.get(item.id) === place.id);
-  function validate(list, tripId, baseRevision) {
-    if (tripId !== list.tripId || baseRevision !== list.revision) throw new Error('stale');
-  }
   function select(list, resultId, itemId) {
     const place = refs.get(resultId);
     if (!place || contains(place)) throw new Error('expired or duplicate');
