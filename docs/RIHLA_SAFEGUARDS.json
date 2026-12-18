@@ -6056,6 +6056,35 @@
         }
       ],
       "gap": "الكتابة المحمية مستخدمة في تحديث دليل الساعات الداخلي؛ توصيل HTTP وملكية وسياق المستدعي لاحقًا."
+    },
+    {
+      "id": "research.wishlist-hours-task-grounding",
+      "area": "مصدر الرغبات",
+      "rule": "لا يقبل محول مهمة ساعات الزيارة ردًا ناقصًا أو مرفوضًا أو تعريفًا مختلفًا أو تقريرًا بلا بحث مكتمل وإيصال تشغيل من المرسل الموثوق. لا يعد رابط النموذج وحده دليلًا: هوية المكان وتصنيف اليوم وساعاته تستند إلى روابط ظهرت في مصادر البحث أو استشهادات غلاف المزود؛ الادعاء بلا رابط مطابق يبقى غير مثبت. لا يرسل النموذج معرّف المسافر أو الرغبة أو ملاحظاتها؛ يبقى نطاق الرحلة والإذن لدى المرسل، ولا يعيد المحول إرسال طلب فاشل.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#605 / #678 / #683"
+      },
+      "evidence": [
+        {
+          "file": "server/visit-hours-task-bridge.mjs",
+          "contains": "readVersionedPlanTaskValue(response,visitHoursTaskDefinition())"
+        },
+        {
+          "file": "server/visit-hours-task-bridge.mjs",
+          "contains": "VISIT_HOURS_SEARCH_REQUIRED"
+        },
+        {
+          "file": "server/visit-hours-task-bridge.mjs",
+          "contains": "observed.has(sourceUrl(citation.url))"
+        },
+        {
+          "file": "server/visit-hours-task-bridge.mjs",
+          "contains": "input:visitHoursInput(item,dates,context.timeZone)"
+        }
+      ],
+      "gap": "محول داخلي فقط؛ المرسل الموثوق مسؤول عن التفويض والميزانية وحقوق البيانات، وليس مسجلًا في HTTP. تطابق الرابط يثبت ظهوره في البحث لا صحة الاقتباس أو توفر تذاكر؛ لا يعد قبولًا حيًا."
     }
   ]
 }
