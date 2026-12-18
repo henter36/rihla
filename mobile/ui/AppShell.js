@@ -84,6 +84,13 @@ const enc=encodeURIComponent;
 const removal=require('./removal.cjs');
 const offlinePartial=async()=>{throw new Error('offline')};
 function ReferenceTrip({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin}){
+ if(Platform.OS==='web'&&plan.version===3&&source?.readPartial)return <ScrollView contentContainerStyle={s.partial}>
+  <PartialDraft key={program.tripId+':'+program.model.revision} read={source.readPartial}
+   tripId={program.tripId} revision={program.model.revision} onBack={onBack}/>
+ </ScrollView>;
+ return <ReferenceDays program={program} plan={plan} onBack={onBack} onOpenUrl={onOpenUrl} source={source} onUpdated={onUpdated} onBegin={onBegin}/>;
+}
+function ReferenceDays({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin}){
  const enabled=Platform.OS==='web'&&source?.partialRemoval&&plan.version===3;
  const [editing,setEditing]=useState(()=>enabled&&Boolean(removal.pending(program.tripId)));
  const [dayId,setDayId]=useState(null),[visit,setVisit]=useState(null);
@@ -575,8 +582,8 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  if(!data)return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/>{onExit&&<Button variant="quiet" title="غيّر الاتصال" onPress={()=>{tab?.clear();store?.clear();onExit()}}/>}</SafeAreaView>;
  const phase=nav.phaseOf(data.focus);
  const flowOpen=!!(sheet||placing||editFlow);// one full-screen flow at a time over the program
+ const offlineReference=source.readPartial?{readPartial:offlinePartial}:null;
  const refTrip=program&&rv.fromTripModel(program.model);
- const partialReader=Platform.OS==='web'&&refTrip?.plan.version===3&&source.readPartial;
  const updatedReference=(model,message)=>{
   persist({models:{[model.id]:model}});
   setProgram(p=>p&&p.tripId===model.id&&p.model.revision<=model.revision?{...p,model}:p);
@@ -598,12 +605,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {dest==='trips'&&program&&sheet&&<ProgramSheet sheet={sheet} program={program} source={source} inbox={data.inbox} onDone={finishSheet} onCancel={()=>setSheet(null)}/>}
    {dest==='trips'&&program?.visit&&!flowOpen&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)} request={offline?null:requestFor(program,source,reloadRequests)}
      onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={onActivityAction} onError={setNote}/>}
-   {dest==='trips'&&program&&refTrip&&<ScreenBoundary key={program.tripId} onBack={()=>setProgram(null)}>{
-    partialReader?<ScrollView contentContainerStyle={s.partial}>
-     <PartialDraft key={program.tripId+':'+program.model.revision} read={offline?offlinePartial:partialReader}
-      tripId={program.tripId} revision={program.model.revision} onBack={()=>setProgram(null)}/>
-    </ScrollView>:<ReferenceTrip onBegin={()=>setNote('')} source={offline?null:source} onUpdated={updatedReference} program={program} plan={refTrip.plan} onBack={()=>setProgram(null)} onOpenUrl={setNote}/>
-   }</ScreenBoundary>}
+   {dest==='trips'&&program&&refTrip&&<ScreenBoundary key={program.tripId} onBack={()=>setProgram(null)}><ReferenceTrip onBegin={()=>setNote('')} source={offline?offlineReference:source} onUpdated={updatedReference} program={program} plan={refTrip.plan} onBack={()=>setProgram(null)} onOpenUrl={setNote}/></ScreenBoundary>}
    {dest==='trips'&&program&&!refTrip&&!program.visit&&!flowOpen&&<DayScreen view={rck.withCheck(dm.dayProgramView({model:program.model,dayId:program.dayId,today}),routeCheck)} tripTitle={program.title}
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={addOwn}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}
