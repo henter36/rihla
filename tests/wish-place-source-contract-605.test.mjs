@@ -97,6 +97,23 @@ test('saved label: name and address kept with their source and a review mark bef
   assert.equal(ex.readWithPlaces.legacyReadOfLabeledItem.title, items.find(item => item.id === 'w-4').savedLabel.name);
 });
 
+test('saved photos: kept with source and photographer credit, served from our server, marked for review', () => {
+  const live = ex.readWithPlaces.response.items[0];
+  const [photo] = live.savedPhotos;
+  ok('WishPlaceSavedPhotoProposed', photo);
+  bad('WishPlaceSavedPhotoProposed', {...photo, authors: []});
+  bad('WishPlaceSavedPhotoProposed', {...photo, reviewBeforePublic: false});
+  bad('WishPlaceSavedPhotoProposed', {...photo, source: 'stock'});
+  bad('WishPlaceSavedPhotoProposed', {...photo, url: 'http://example.test/p.jpg'});
+  bad('WishPlaceSavedPhotoProposed', {...photo, contentHash: 'abc'});
+  bad('WishPlaceSavedPhotoProposed', {...photo, authors: [{name: 'x', url: 'data:text/html,x'}]});
+  bad('WishlistPlaceItemProposed', {...live, savedPhotos: new Array(7).fill(photo)});
+  const noPhotos = {...live};
+  delete noPhotos.savedPhotos;
+  bad('WishlistPlaceItemProposed', noPhotos);
+  ok('WishlistPlaceItemProposed', {...live, savedPhotos: []});
+});
+
 test('export: the full envelope moves wishes to wishlistItems; none inside trips; place has ID, text has text', () => {
   ok('PrivacyExportWithWishlistsProposed', ex.export);
   const [place, text] = ex.export.wishlistItems;
@@ -114,6 +131,9 @@ test('export: the full envelope moves wishes to wishlistItems; none inside trips
   bad('WishlistExportItemProposed', {...text, placeRef: place.placeRef});
   bad('WishlistExportItemProposed', {...text, title: null});
   bad('WishlistExportItemProposed', {...text, savedLabel: place.savedLabel});
+  const [ref] = place.savedPhotos;
+  for (const key of ['url', 'thumbUrl']) bad('WishlistExportItemProposed', {...place, savedPhotos: [{...ref, [key]: 'https://example.test/p.jpg'}]});
+  bad('WishlistExportItemProposed', {...text, savedPhotos: [ref]});
   assert.equal(place.savedLabel.source, 'google_places');
   bad('WishlistExportItemProposed', {...place, details: ex.readWithPlaces.response.items[0].details});
   for (const extra of [{visitWindowEvidence: null}, {receipt: {}}, {resultId: 'res-7c1e'}]) {
