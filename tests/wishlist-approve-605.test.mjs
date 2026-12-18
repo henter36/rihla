@@ -5,6 +5,7 @@ import {createRouteReviews, routeReviewTemplate} from '../server/route-review.mj
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {approveFromWishlist, validateRouteApproveWishlist, receiptExpiry} from '../server/wishlist-approve.mjs';
 import {validateAgainst} from './helpers/contract-schema.mjs';
+import {wishlistEvidenceFingerprint} from '../server/wishlist-evidence.mjs';
 
 const now = Date.parse('2026-12-18T08:00:00Z');
 const day = (n, activities) => ({id: 'd' + n, date: '2027-01-0' + n, zone: 'Europe/Madrid', start: 540, end: 1140, startPlace: 'Base', endPlace: 'Base', mode: 'walk', activities});
@@ -25,7 +26,7 @@ async function setup(t) {
   const current = store.get('trip-605');
   const next = structuredClone(current);
   next.days[1].activities.unshift({id: 'w-placed', title: item.title, place: item.place, start: 615, duration: 45});
-  const proposal = {baseRevision: current.revision, next, issues: [], affected: ['d2'], wishlistItemId: item.id};
+  const proposal = {baseRevision: current.revision, next, issues: [], affected: ['d2'], wishlistItemId: item.id, wishlistPlacement:{dayId:'d2', activityId:'w-placed', evidenceFingerprint:wishlistEvidenceFingerprint(evidence)}};
   const selection = routeReviewTemplate(current, proposal);
   delete selection.canApprove;
   for (const d of selection.days) d.stops.forEach((stop, i) => { stop.placeId = 'place_' + d.dayId + '_' + i; stop.confirmed = true; });
@@ -80,8 +81,11 @@ test('stale revisions or a missing wish are 409 and change nothing', async t => 
 test('changed hours or a failure inside the transaction keep everything as it was', async t => {
   const s = await setup(t);
   const before = snapshot(s);
-  assert.throws(() => approve(s, {recheck: () => { throw Object.assign(new Error('EVIDENCE_CHANGED'), {code: 'EVIDENCE_CHANGED', status: 409}); }}), e => e.code === 'EVIDENCE_CHANGED');
-  assert.deepEqual(snapshot(s), before);
+  const changed = {...evidence, version:2, windows:[{date:'2027-01-02', start:650, end:700}]};
+  s.store.writeWishlistEvidence('trip-605', s.item.id, changed);
+  assert.throws(() => approve(s), e => e.code === 'EVIDENCE_CHANGED' && e.status === 409);
+  assert.deepEqual(snapshot(s), {...before, ev:changed});
+  s.store.writeWishlistEvidence('trip-605', s.item.id, evidence);
   const broken = {...s.store, insertWishlistReceiptInTransaction: () => { throw new Error('disk full'); }};
   assert.throws(() => approveFromWishlist({store: broken, routeReviews: s.routeReviews, trip: s.store.get('trip-605'), proposalId: 'p1', proposal: s.proposal, input: s.input, now}), /disk full/);
   assert.deepEqual(snapshot(s), before, 'schedule, wish and evidence are rolled back together');
@@ -93,5 +97,42 @@ test('the body is closed and the receipt is kept until the trip ends plus 30 day
   for (const bad of [{...ok, extra: 1}, {...ok, requestId: 'x'}, {...ok, reviewId: ''}, {...ok, baseRevision: -1}, {reviewId: 'r'}]) {
     assert.throws(() => validateRouteApproveWishlist(bad), e => e.code === 'PLACEMENT_INPUT_INVALID' && e.status === 400);
   }
-  assert.equal(new Date(receiptExpiry(initial())).toISOString(), '2027-02-02T00:00:00.000Z');
+  assert.equal(new Date(receiptExpiry(initial())).toISOString(), '2027-02-01T23:00:00.000Z');
+});
+
+
+test('an unbound or changed placement option cannot be saved even with a route review', async t => {
+  const s = await setup(t);
+  const before = snapshot(s);
+  const {wishlistPlacement, ...unbound} = s.proposal;
+  assert.throws(() => approve(s, {proposal:unbound}), e => e.code === 'EVIDENCE_CHANGED');
+  const next = structuredClone(s.proposal.next);
+  next.days[1].activities[0].start = 700;
+  assert.throws(() => approve(s, {proposal:{...s.proposal, next}}), e => e.code === 'EVIDENCE_CHANGED');
+  assert.deepEqual(snapshot(s), before);
+});
+
+test('replacement of the evidence just before the schedule transaction rolls back approval', async t => {
+  const s = await setup(t);
+  const before = snapshot(s);
+  const changed = {...evidence, version:2, windows:[{date:'2027-01-02', start:650, end:700}]};
+  const racing = {...s.store, saveRouteReviewed:(...args) => {
+    s.store.writeWishlistEvidence('trip-605', s.item.id, changed);
+    return s.store.saveRouteReviewed(...args);
+  }};
+  assert.throws(() => approve(s, {store:racing}), e => e.code === 'EVIDENCE_CHANGED');
+  assert.deepEqual(snapshot(s), {...before, ev:changed}, 'external evidence remains; schedule and wish do not change');
+  assert.equal(s.store.findWishlistReceipt('trip-605', UUID, now), null);
+});
+
+test('receipt expires at the end of 30 local dates after the last trip day, including DST', () => {
+  const cases = [
+    ['2027-01-02','America/New_York','2027-02-02T05:00:00.000Z'],
+    ['2027-01-02','Asia/Riyadh','2027-02-01T21:00:00.000Z'],
+    ['2027-03-01','America/New_York','2027-04-01T04:00:00.000Z'],
+    ['2027-02-11','America/Havana','2027-03-14T05:00:00.000Z'],
+  ];
+  for (const [date,zone,expiry] of cases) {
+    assert.equal(new Date(receiptExpiry({days:[{date,zone}]})).toISOString(), expiry);
+  }
 });

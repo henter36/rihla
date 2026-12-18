@@ -22,7 +22,7 @@ const good = () => [day('2027-01-01', {kind: 'holiday', status: 'closed', hours:
 test('the task is versioned and strict; its input carries the place, zone and dates only', () => {
   const a = visitHoursTaskDefinition(), b = visitHoursTaskDefinition();
   assert.equal(a.fingerprint, b.fingerprint);
-  assert.equal(a.version, 2);
+  assert.equal(a.version, 3);
   assert.equal(a.format.strict, true);
   assert.match(a.instructions, /لا تثبت توفر التذاكر/);
   assert.deepEqual(visitHoursInput(item, dates, zone), {place: {title: item.title, place: item.place}, timeZone: zone, dates});
@@ -90,4 +90,15 @@ test('end to end: one check covers every trip date, hours move to 10:30, no new 
   assert.deepEqual([r.status, r.candidate.openingWindows, asked], ['refreshed', [{date: '2027-01-02', start: 630, end: 700}], [dates]]);
   const again = await wishlistCandidate({trip, wishlist, evidence: ev, input, now: NOW + 3600000, tripLocationConsent: true, refresh});
   assert.deepEqual([again.status, asked.length], ['fresh', 1]);
+});
+
+
+test('same name and city are insufficient when the saved address differs', () => {
+  const saved = { ...item, place: 'Museo de Prueba, Calle Mayor 1, Madrid' };
+  for (const address of ['Calle Mayor 11, Madrid', '99 Beta Road, Madrid', 'Calle Otra 1, Madrid']) {
+    assert.throws(() => read(good(), {place: {...place, address}}, {item:saved}), /VISIT_HOURS_IDENTITY/, address);
+  }
+  assert.throws(() => read(good(), {}, {item:{...item, place:'Museo de Prueba, Madrid'}}), /VISIT_HOURS_IDENTITY/);
+  assert.equal(read(good(), {}, {item:saved}).windows[0].start, 600);
+  assert.equal(read(good(), {place:{...place, address:'Calle Mayor 1, Madrid, España'}}, {item:saved}).windows[0].start, 600);
 });

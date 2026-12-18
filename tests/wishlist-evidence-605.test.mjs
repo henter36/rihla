@@ -123,3 +123,36 @@ test('evidence is scoped to its owner and trip', () => {
   assert.equal(wishlistEvidenceAccess(db, 'owner-2', {owned: true}).read('trip-1', 'w1'), null);
   assert.throws(() => a.write('trip-2', 'w1', museum), /EVIDENCE_INVALID/, 'evidence for one trip cannot be filed under another');
 });
+
+
+test('a malformed refresh context cannot replace the previous evidence or publish hours', async () => {
+  const ev = store();
+  const previous = {...museum, checkedAt: new Date(NOW - 15 * DAY).toISOString()};
+  ev.write('trip-1', 'w1', previous);
+  const refreshed = {...museum, checkedAt: new Date(NOW).toISOString(), version: 2};
+  const {['2027-01-04']: omitted, ...missingDate} = refreshed.days;
+  const unknown = Object.fromEntries(DATES.map(d => [d, regular]));
+  for (const invalid of [
+    {...refreshed, timeZone:'America/New_York'},
+    {...refreshed, checkedAt:previous.checkedAt},
+    {...refreshed, checkedAt:new Date(NOW + DAY).toISOString()},
+    {...refreshed, tripId:'different-trip'},
+    {...refreshed, days:missingDate},
+    {...refreshed, days:{...refreshed.days, '2027-01-05':regular}},
+    {...refreshed, days:unknown, windows:[]},
+  ]) {
+    const r = await run(ev, body('w1'), () => invalid);
+    assert.deepEqual([r.status, r.candidate], ['refresh_failed', null]);
+    assert.deepEqual(ev.read('trip-1', 'w1'), previous);
+  }
+  const r = await run(ev, body('w1'), () => refreshed);
+  assert.equal(r.status, 'refreshed');
+  assert.match(r.evidenceFingerprint, /^[a-f0-9]{64}$/);
+});
+
+test('the refresh completion clock allows evidence checked after the request began', async () => {
+  const ev = store();
+  const complete = NOW + 60000;
+  const r = await run(ev, body('w1'), () => ({...museum, checkedAt:new Date(complete).toISOString()}), {clock:() => complete});
+  assert.equal(r.status, 'refreshed');
+});

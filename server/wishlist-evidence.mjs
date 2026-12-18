@@ -4,6 +4,8 @@
 // contract #682 is proposed. Owner decisions (18 Dec): hours stay valid 14 days from checkedAt; a
 // date needs its own check when it is 7 local days away or less, or is a holiday or special season,
 // or its holiday status is unknown (the model researches holidays and seasons).
+import {createHash} from 'node:crypto';
+
 const DAY = 86400000;
 export const EVIDENCE_LIMITS = Object.freeze({maxAgeDays: 14, nearDays: 7, maxWindows: 180, maxDays: 180});
 const fail = (code, status) => Object.assign(new Error(code), {code, status});
@@ -44,6 +46,17 @@ export function validateEvidence(raw) {
   if (typeof raw.checkedAt !== 'string' || !Number.isFinite(Date.parse(raw.checkedAt)) || new Date(raw.checkedAt).toISOString() !== raw.checkedAt) throw invalid();
   if (!zoneOK(raw.timeZone) || !validDays(raw.days) || !validWindows(raw.windows, raw.days)) throw invalid();
   return {...raw, windows: raw.windows.map(w => ({...w})), days: Object.fromEntries(Object.entries(raw.days).map(([d, r]) => [d, {...r}]))};
+}
+
+// A stable internal proof binds the exact evidence accepted during placement to
+// approval; object key insertion order is not a semantically different record.
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(item => canonical(item));
+  if (object(value)) return Object.fromEntries(Object.keys(value).sort((a,b) => a.localeCompare(b)).map(k => [k, canonical(value[k])]));
+  return value;
+}
+export function wishlistEvidenceFingerprint(evidence) {
+  return createHash('sha256').update(JSON.stringify(canonical(validateEvidence(evidence)))).digest('hex');
 }
 
 // What a traveler-facing read returns: no source reference, version, trip or day flags.
@@ -113,6 +126,19 @@ export function validateWishlistPlacement(input) {
   return {baseRevision, wishlistRevision, wishlistItemId, locationConsent: locationConsent === true};
 }
 
+// A trusted refresh adapter can still return an incorrect/stale record. Validate
+// against the requested trip before overwriting its previous evidence.
+function checkedRefresh(raw, trip, dates, now, zone) {
+  const next = validateEvidence(raw);
+  if (next.tripId !== trip.id || next.timeZone !== zone ||
+      Object.keys(next.days).length !== new Set(dates).size || dates.some(d => !Object.hasOwn(next.days, d)) ||
+      datesNeedingCheck(next, dates, now, zone).length) throw invalid();
+  const proven = Object.entries(next.days).some(([date, day]) =>
+    day.status === 'closed' || (day.status === 'open' && next.windows.some(w => w.date === date)));
+  if (!proven) throw invalid();
+  return next;
+}
+
 function tripZone(trip) {
   const zones = new Set(trip.days.map(d => d.zone));
   return zones.size === 1 ? [...zones][0] : null;
@@ -123,7 +149,7 @@ function tripZone(trip) {
 // in production, a fixture in tests); it returns new internal evidence or throws. An unknown-outcome
 // refresh is not retried here. The item's source is client-influenced, so it never waives consent:
 // any search needs the trip's location consent or this request's explicit consent.
-export async function wishlistCandidate({trip, wishlist, evidence, input, now, tripLocationConsent, refresh}) {
+export async function wishlistCandidate({trip, wishlist, evidence, input, now, tripLocationConsent, refresh, clock = () => now}) {
   const req = validateWishlistPlacement(input);
   if (wishlist.tripId !== trip.id) throw fail('NOT_FOUND', 404);
   const item = wishlist.items.find(i => i.id === req.wishlistItemId);
@@ -133,18 +159,21 @@ export async function wishlistCandidate({trip, wishlist, evidence, input, now, t
   if (!zone) return {item, status: 'refresh_failed', candidate: null};
   const dates = trip.days.map(d => d.date);
   const stored = evidence.read(trip.id, item.id);
-  const due = stored ? datesNeedingCheck(stored, dates, now, zone) : dates;
+  const due = stored?.tripId === trip.id ? datesNeedingCheck(stored, dates, now, zone) : dates;
   let current = stored, status = 'fresh';
   if (due.length) {
     if (!tripLocationConsent && !req.locationConsent) return {item, status: 'consent_required', candidate: null};
     try {
       // Check every trip date at once: the new checkedAt then holds for all of them.
-      current = evidence.write(trip.id, item.id, await refresh(item, dates, {locationConsent: req.locationConsent, previous: stored, timeZone: zone, tripId: trip.id}));
+      const raw = await refresh(item, dates, {locationConsent: req.locationConsent, previous: stored, timeZone: zone, tripId: trip.id});
+      const checkedAt = clock();
+      if (!Number.isFinite(checkedAt) || checkedAt < now) throw invalid();
+      current = evidence.write(trip.id, item.id, checkedRefresh(raw, trip, dates, checkedAt, zone));
       status = 'refreshed';
     } catch {
       return {item, status: 'refresh_failed', candidate: null};
     }
   }
   const candidate = {candidateId: item.candidateId, title: item.title, place: item.place, duration: item.duration ?? 60, openingWindows: usableWindows(current, dates)};
-  return {item, status, candidate, evidence: current};
+  return {item, status, candidate, evidence: current, evidenceFingerprint: wishlistEvidenceFingerprint(current)};
 }
