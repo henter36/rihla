@@ -11,7 +11,7 @@ function connectedRoute(j) {
   if (!stops.length || !stops.every(Boolean) || stops.includes('origin') || new Set(stops).size !== stops.length) return false;
   const route = ['origin',...stops,'origin'];
   return j.travelSegments.length === stops.length+1 && j.travelSegments.every((segment,i)=>
-    segment?.fromStopId === route[i] && segment.toStopId === route[i+1] &&
+    segment != null && segment.fromStopId === route[i] && segment.toStopId === route[i+1] &&
     segment.fromPlace?.name && segment.toPlace?.name && Array.isArray(segment.alternatives) &&
     segment.alternatives.every(option=>option?.mode));
 }
@@ -21,7 +21,7 @@ function linkedGroup(group) {
   return group.chosenOptionId === null || group.options.some(option=>option.id === group.chosenOptionId);
 }
 function linkedDays(j,days) {
-  if (j.dayBindings.length !== days.length || !j.lodging.every(linkedGroup)) return false;
+  if (j.dayBindings.length !== days.length || !j.lodging.every(group=>linkedGroup(group))) return false;
   const bindings = new Map(j.dayBindings.map(b=>[b?.dayId,b]));
   if (bindings.size !== days.length) return false;
   return days.every(day=>{
@@ -37,7 +37,7 @@ function wholePlan(envelope) {
   const p = j.referencePlan;
   if (p?.version !== 2 || p.strategy !== 'reference_model' || !Array.isArray(p.days) || !p.days.length) return null;
   if (![j.dayBindings,j.travelSegments,j.lodging,j.stops].every(value=>Array.isArray(value))) return null;
-  return p.days.every(resolvedDay) && connectedRoute(j) && linkedDays(j,p.days) ? p : null;
+  return p.days.every(day=>resolvedDay(day)) && connectedRoute(j) && linkedDays(j,p.days) ? p : null;
 }
 
 const modes = {flight:'طيران',rail:'قطار',car:'سيارة',transit:'نقل عام',taxi:'سيارة أجرة',ferry:'عبّارة',walk:'مشي',bike:'دراجة'};
@@ -90,3 +90,4 @@ function savedRevision(reply,draft) {
   return trip.revision===draft.trip.revision+1 ? trip.revision : null;
 }
 module.exports = {wholePlan,journeyRows,savedRevision};
+
