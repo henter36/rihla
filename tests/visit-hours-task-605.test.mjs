@@ -80,6 +80,9 @@ test('end to end: one check covers every trip date, hours move to 10:30, no new 
   const ev = wishlistEvidenceAccess(db, 'owner-1', {owned: true});
   const trip = {id: 'trip-1', revision: 7, days: dates.map((date, i) => ({id: 'd' + i, date, zone}))};
   const wishlist = {tripId: 'trip-1', revision: 2, items: [item]};
+  // Refresh completion is bound to the actual persisted wishlist revision.
+  db.exec('CREATE TABLE owned_wishlists(owner_id TEXT,trip_id TEXT,revision INTEGER,body TEXT)');
+  db.prepare('INSERT INTO owned_wishlists VALUES(?,?,?,?)').run('owner-1',wishlist.tripId,wishlist.revision,JSON.stringify(wishlist.items));
   const asked = [];
   const refresh = (it, ds, ctx) => {
     asked.push(ds);

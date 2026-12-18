@@ -96,6 +96,7 @@ export function initializeWishlistEvidence(db, owned) {
 
 export function wishlistEvidenceAccess(db, ownerId, {owned}) {
   const table = owned ? 'owned_wishlist_evidence' : 'trip_wishlist_evidence';
+  const listTable = owned ? 'owned_wishlists' : 'trip_wishlists';
   const select = db.prepare(`SELECT body FROM ${table} WHERE owner_id=? AND trip_id=? AND item_id=?`);
   const upsert = db.prepare(`INSERT INTO ${table}(owner_id,trip_id,item_id,body) VALUES(?,?,?,?) ON CONFLICT(owner_id,trip_id,item_id) DO UPDATE SET body=excluded.body`);
   const remove = db.prepare(`DELETE FROM ${table} WHERE owner_id=? AND trip_id=? AND item_id=?`);
@@ -107,10 +108,22 @@ export function wishlistEvidenceAccess(db, ownerId, {owned}) {
       return value.tripId === tripId ? value : null;
     },
     // Called only by trusted server code (research binding or a refresh), never with request data.
-    write(tripId, itemId, evidence) {
+    write(tripId, itemId, evidence, expectedWishlistRevision) {
       const value = validateEvidence(evidence);
       if (value.tripId !== tripId) throw invalid();
-      upsert.run(ownerId, tripId, itemId, JSON.stringify(value));
+      const body = JSON.stringify(value);
+      if (expectedWishlistRevision === undefined) {
+        upsert.run(ownerId, tripId, itemId, body);
+      } else {
+        // Refresh completion can race with removal or matching an old wish.
+        // The CAS check and write must be a single SQL statement.
+        if (!int(expectedWishlistRevision, 1, Number.MAX_SAFE_INTEGER)) throw invalid();
+        const guarded = db.prepare(`INSERT INTO ${table}(owner_id,trip_id,item_id,body)
+          SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM ${listTable} w, json_each(w.body) item
+          WHERE w.owner_id=? AND w.trip_id=? AND w.revision=? AND json_extract(item.value,'$.id')=?)
+          ON CONFLICT(owner_id,trip_id,item_id) DO UPDATE SET body=excluded.body`);
+        if (guarded.run(ownerId,tripId,itemId,body,ownerId,tripId,expectedWishlistRevision,itemId).changes!==1) throw fail('STALE_REVISION',409);
+      }
       return value;
     },
     remove(tripId, itemId) { remove.run(ownerId, tripId, itemId); },
@@ -168,7 +181,7 @@ export async function wishlistCandidate({trip, wishlist, evidence, input, now, t
       const raw = await refresh(item, dates, {locationConsent: req.locationConsent, previous: stored, timeZone: zone, tripId: trip.id});
       const checkedAt = clock();
       if (!Number.isFinite(checkedAt) || checkedAt < now) throw invalid();
-      current = evidence.write(trip.id, item.id, checkedRefresh(raw, trip, dates, checkedAt, zone));
+      current = evidence.write(trip.id, item.id, checkedRefresh(raw, trip, dates, checkedAt, zone), req.wishlistRevision);
       status = 'refreshed';
     } catch {
       return {item, status: 'refresh_failed', candidate: null};

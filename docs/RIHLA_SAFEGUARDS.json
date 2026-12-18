@@ -5861,7 +5861,7 @@
           "contains": "exact(raw,['placeId','name','address','point','retention','expiresAt'])"
         }
       ],
-      "gap": "التخزين داخلي غير موصول بالبحث أو الرغبات الحالية. لا يُفعّل قبل اعتماد العقد؛ يلزم ربط إضافة الرغبة ومطابقة النص القديم والخصوصية وتصدير البيانات والتنظيف في المضيف."
+      "gap": "وصل داخلي للإضافة والمطابقة في مخزن SQLite المملوك فقط؛ الواجهة العامة لا تستدعيه. لا يُفعّل قبل اعتماد العقد والخصوصية وتصدير البيانات والتنظيف والمحول الموثوق."
     },
     {
       "id": "wishlist.search-source-retention",
@@ -5972,6 +5972,90 @@
         }
       ],
       "gap": "الاسترجاع يرفض المنتهي؛ تنظيف الصفوف المنتهية وتصدير الخصوصية والحذف عند الربط لم يكتمل. لا تفعيل قبل اختبارات الربط والخصوصية."
+    },
+    {
+      "id": "wishlist.selected-place-binding",
+      "area": "مصدر الرغبات",
+      "rule": "تُحفظ هوية المكان المختار من مرجع الخادم في نطاق المالك والرحلة والرغبة ومعاملة تعديل القائمة نفسها؛ معرّف المرشح القديم ليس دليل هوية. يرفض المكرر بحسب هوية المكان ولو تغيّر اسمه. المطابقة تُبقي المعرّف والمدة والملاحظة ووقت الإضافة وتلغي دليل المكان السابق. إزالة الرغبة أو حذف الرحلة يزيل ربط الهوية. يشمل محو الحساب واستعادة النسخ ربط الهوية، مع حظر الكتابة للحساب المعطل.",
+      "value": null,
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-18",
+        "ref": "#605 / #694"
+      },
+      "evidence": [
+        {
+          "file": "server/wishlist-place-selection.mjs",
+          "contains": "UNIQUE(owner_id,trip_id,place_id)"
+        },
+        {
+          "file": "server/wishlist-place-selection.mjs",
+          "contains": "getSearchResult(tripId,input.resultId)"
+        },
+        {
+          "file": "server/wishlist-place-selection.mjs",
+          "contains": "previous?{...previous,...fields}"
+        },
+        {
+          "file": "server/wishlist-place-selection.mjs",
+          "contains": "wishlistEvidenceAccess(db,ownerId,{owned:true}).remove(tripId,selected.id);"
+        },
+        {
+          "file": "server/wishlist.mjs",
+          "contains": "identities?.remove(tripId,id);"
+        },
+        {
+          "file": "server/privacy-delete-runner.mjs",
+          "contains": "owned_wishlist_place_identities"
+        },
+        {
+          "file": "server/privacy-restore.mjs",
+          "contains": "initializeWishlistPlaceIdentities(db);"
+        }
+      ],
+      "gap": "الربط داخلي، غير متاح لمسار HTTP أو المخزن المملوك الحالي افتراضيًا. العقد والتصدير ومطابقة الهوية في مهمة الساعات لم تفعّل؛ لا تعد الهوية تحققًا من الساعات أو الحجز."
+    },
+    {
+      "id": "wishlist.selected-place-retention",
+      "area": "مصدر الرغبات",
+      "rule": "السماح المرحلي بحفظ نتيجة البحث لا يعني السماح بحفظ هوية المكان والاسم والعنوان في رغبة دائمة. يتطلب الحفظ قرارًا صريحًا من محول موثوق، ولا تنسخ الإحداثيات أو الرد الخام إلى الرغبة. بدون صلاحية الحفظ لا تغيير في القائمة.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#605 / #697"
+      },
+      "evidence": [
+        {
+          "file": "server/wishlist-place-selection.mjs",
+          "contains": "retainSelection(facts)!==true"
+        },
+        {
+          "file": "server/wishlist.mjs",
+          "contains": "owned&&typeof retainSelection==='function'"
+        }
+      ],
+      "gap": "المحول الموثوق وحقوق الاحتفاظ الفعلية لكل مصدر والتصدير ضمن طلب الحساب مطلوبة قبل التفعيل. لا مدة أو حق حفظ مفترض."
+    },
+    {
+      "id": "research.wishlist-hours-refresh-cas",
+      "area": "مصدر الرغبات",
+      "rule": "لا يمكن لتحقق ساعات بدأ لنسخة سابقة من قائمة الرغبات أن يعيد كتابة دليل بعد مطابقة أو حذف الرغبة؛ كتابة نتيجة التحديث مشروطة بإصدار القائمة ومعرّف الرغبة والمالك والرحلة في عبارة SQL واحدة.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#605 / #683"
+      },
+      "evidence": [
+        {
+          "file": "server/wishlist-evidence.mjs",
+          "contains": "w.revision=? AND json_extract(item.value,'$.id')=?"
+        },
+        {
+          "file": "server/wishlist-evidence.mjs",
+          "contains": "checkedRefresh(raw, trip, dates, checkedAt, zone), req.wishlistRevision"
+        }
+      ],
+      "gap": "الكتابة المحمية مستخدمة في تحديث دليل الساعات الداخلي؛ توصيل HTTP وملكية وسياق المستدعي لاحقًا."
     }
   ]
 }
