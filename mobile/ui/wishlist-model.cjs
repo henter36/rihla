@@ -19,6 +19,12 @@ function toCandidate(item) {
   return {candidateId: item.candidateId ?? null, title: item.title, place: item.place, duration: Number.isInteger(item.duration) ? item.duration : 60, openingWindows: []};
 }
 
+// #605 (contract #682): the wishlist branch of placement-options. The phone sends ids and
+// revisions only; the server holds the visit hours. Consent is per wish and per request.
+function toPlacementRequest(item, {baseRevision, wishlistRevision}, consent = false) {
+  return {baseRevision, wishlistRevision, wishlistItemId: item.id, ...(consent ? {locationConsent: true} : {})};
+}
+
 // Placement candidate → WishlistAdd.item (exact contract fields).
 function toWishlistItem(candidate, source = 'placement') {
   return {title: candidate.title, place: candidate.place, duration: Number.isInteger(candidate.duration) ? candidate.duration : null, candidateId: candidate.candidateId ?? null, note: null, source};
@@ -44,4 +50,4 @@ function canAdd(wishlist, candidate) {
   return !!wishlist && (wishlist.items?.length ?? 0) < WISHLIST_LIMIT && !contains(wishlist, candidate);
 }
 
-module.exports = {wishlistView, toCandidate, toWishlistItem, contains, canAdd, wishlistError, WISHLIST_LIMIT};
+module.exports = {wishlistView, toCandidate, toPlacementRequest, toWishlistItem, contains, canAdd, wishlistError, WISHLIST_LIMIT};

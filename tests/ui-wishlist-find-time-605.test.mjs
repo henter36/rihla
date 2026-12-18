@@ -1,0 +1,108 @@
+// #605 UI: «جد له وقتًا» from the wishlist by id (contract #682), on the preview mock. Synthetic only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
+import {validateAgainst} from './helpers/contract-schema.mjs';
+
+const require = createRequire(import.meta.url);
+const wm = require('../mobile/ui/wishlist-model.cjs');
+const plm = require('../mobile/ui/placement-model.cjs');
+const {createWishlistPlacementPreview, slots} = require('../mobile/ui/preview-wishlist-placement.cjs');
+const pe = require('../mobile/ui/preview-edits.cjs');
+const model0 = JSON.parse(readFileSync(new URL('../contracts/examples/current/trip-model.json', import.meta.url), 'utf8'));
+const wishlist0 = JSON.parse(readFileSync(new URL('../contracts/examples/proposed/wishlist.json', import.meta.url), 'utf8'));
+const saved = JSON.parse(readFileSync(new URL('../contracts/examples/current/edit-route-saved.json', import.meta.url), 'utf8'));
+const UUID = 'c260edef-c136-44fd-83ae-24e6f2ae2161';
+
+function preview() {
+  const state = {model: structuredClone(model0), wishlist: structuredClone(wishlist0), proposals: {}};
+  const p = createWishlistPlacementPreview({getModel: () => state.model, setModel: m => { state.model = m; }, getWishlist: () => state.wishlist, setWishlist: w => { state.wishlist = w; }, apply: pe.apply});
+  return {state, p, body: (id, extra = {}) => ({baseRevision: state.model.revision, wishlistRevision: state.wishlist.revision, wishlistItemId: id, ...extra})};
+}
+
+test('the request carries ids and revisions only, and consent only when given', () => {
+  const item = wishlist0.items[0];
+  const req = wm.toPlacementRequest(item, {baseRevision: 2, wishlistRevision: 2});
+  assert.deepEqual(req, {baseRevision: 2, wishlistRevision: 2, wishlistItemId: 'w-1'});
+  assert.deepEqual(validateAgainst('PlacementFromWishlistProposed', req), []);
+  assert.deepEqual(validateAgainst('PlacementFromWishlistProposed', wm.toPlacementRequest(item, {baseRevision: 2, wishlistRevision: 2}, true)), []);
+  assert.equal('openingWindows' in req || 'candidate' in req, false);
+});
+
+test('preview replies follow the contract; the suggested time comes first and the rest are under «أوقات أخرى»', () => {
+  const {p, body, state} = preview();
+  const r = p.options(body('w-1'));
+  assert.deepEqual(validateAgainst('PlacementOptionsWishlistProposed', r), []);
+  assert.equal(r.evidenceStatus, 'fresh');
+  assert.ok(r.options.length >= 2);
+  const view = plm.wishlistPlacementView({result: r, model: state.model, item: wishlist0.items[0]});
+  assert.equal(view.options.length, 1);
+  assert.equal(view.options[0].badge, 'مقترح');
+  assert.equal(view.more.length, r.options.length - 1);
+  assert.match(view.note, /لا تضمن توفر التذاكر/);
+  assert.ok(view.options[0].impact.some(l => /الانتقال قبله غير معروف/.test(l.text)), 'unknown travel is said, not zero');
+  assert.ok(!view.options[0].impact.some(l => /\b0 دقيقة/.test(l.text)));
+});
+
+test('every offered time is inside the visit hours and never overlaps an activity', () => {
+  const {p, body, state} = preview();
+  const r = p.options(body('w-1'));
+  for (const o of r.options) {
+    assert.ok(o.start >= 600 && o.end <= 1020, 'inside the synthetic 10:00–17:00 window');
+    const day = state.model.days.find(d => d.id === o.dayId);
+    for (const i of day.items.filter(x => x.kind !== 'transition')) assert.ok(o.end <= i.start || o.start >= i.start + i.duration);
+  }
+  assert.deepEqual(slots({start: 540, end: 1110, items: [{kind: 'activity', start: 600, duration: 420}]}, {start: 600, end: 1020}, 60), []);
+});
+
+test('a wish without hours asks consent first; the view offers no time and no approve', () => {
+  const {p, body, state} = preview();
+  const r = p.options(body('w-2'));
+  assert.deepEqual(validateAgainst('PlacementOptionsWishlistProposed', r), []);
+  assert.deepEqual([r.evidenceStatus, r.options], ['consent_required', []]);
+  const view = plm.wishlistPlacementView({result: r, model: state.model, item: wishlist0.items[1]});
+  assert.ok(view.consent);
+  assert.match(view.consent.text, /لهذا المكان وحده/);
+  assert.deepEqual(view.options, []);
+  const after = p.options(body('w-2', {locationConsent: true}));
+  assert.equal(after.evidenceStatus, 'refreshed');
+  assert.equal(plm.wishlistPlacementView({result: after, model: state.model, item: wishlist0.items[1]}).evidence, 'تحققنا من ساعات الزيارة الآن.');
+});
+
+test('no option and failed checks invent no time and say the wish stays', () => {
+  const item = {title: 'متحف', place: 'متحف', duration: 60};
+  for (const result of [
+    {evidenceStatus: 'refresh_failed', options: [], legImpact: {}, infeasible: {code: 'OPENING_WINDOWS_UNKNOWN', text: 'x'}},
+    {evidenceStatus: 'fresh', options: [], legImpact: {}, infeasible: {code: 'NO_SLOT', text: 'x'}},
+    {evidenceStatus: 'fresh', options: [], legImpact: {}, infeasible: {code: 'OPENING_WINDOWS_UNKNOWN', text: 'x'}},
+  ]) {
+    const v = plm.wishlistPlacementView({result, model: model0, item});
+    assert.deepEqual(v.options, []);
+    assert.match(v.infeasible, /لم نخترع وقتًا، وبقي في قائمة رغباتك/);
+  }
+});
+
+test('stale revisions or an unknown wish are refused before any time is computed', () => {
+  const {p, body} = preview();
+  assert.throws(() => p.options(body('w-9')), e => e.status === 404 && e.code === 'NOT_FOUND');
+  assert.throws(() => p.options(body('w-1', {wishlistRevision: 1})), e => e.status === 409 && e.code === 'STALE_REVISION');
+});
+
+test('approve saves and removes the wish once; the same body recovers the reply; another body is a mismatch', () => {
+  const {p, body, state} = preview();
+  const r = p.options(body('w-1'));
+  const prop = p.propose(r.options[0].optionId, {baseRevision: state.model.revision}, (id, v) => { state.proposals[id] = v; });
+  assert.equal(prop.wishlistItemId, 'w-1');
+  const approveBody = {reviewId: 'rv-1', requestId: UUID, baseRevision: state.model.revision, wishlistRevision: state.wishlist.revision};
+  assert.deepEqual(validateAgainst('RouteApproveWishlistProposed', approveBody), []);
+  const reply = p.approve(prop.id, approveBody, state.proposals[prop.id], structuredClone(saved));
+  assert.deepEqual([reply.removedWishlistItemId, reply.wishlistRevision, reply.requestId], ['w-1', 3, UUID]);
+  assert.deepEqual(state.wishlist.items.map(i => i.id), ['w-2']);
+  const titles = state.model.days.flatMap(d => d.items.map(i => i.title));
+  assert.equal(titles.filter(t => t === 'متحف الألعاب').length, 1);
+  assert.deepEqual(p.approve(prop.id, approveBody, null, structuredClone(saved)), reply, 'lost reply: same answer, no second save');
+  assert.equal(state.model.days.flatMap(d => d.items.map(i => i.title)).filter(t => t === 'متحف الألعاب').length, 1);
+  assert.throws(() => p.approve(prop.id, {...approveBody, reviewId: 'rv-2'}, null, saved), e => e.code === 'REQUEST_MISMATCH');
+  assert.equal(p.approve(prop.id, {reviewId: 'rv-1'}, null, saved), undefined, 'the old body shape is left to the old path');
+});

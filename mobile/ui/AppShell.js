@@ -167,15 +167,22 @@ function lateApi(source,tripId){
   approve:body=>source.post(`/trips/${tripId}/active-approve`,body),
  };
 }
-function editApi(source,tripId){
+// atomic (#605): route-approve for a wishlist proposal carries a requestId kept per review, and both
+// revisions, so a lost reply is recovered by resending the same body (contract #682).
+function editApi(source,tripId,atomic=null){
  const proposal=pid=>`/trips/${tripId}/proposals/${pid}`;
+ const approveBody=reviewId=>{
+  if(!atomic)return {reviewId};
+  atomic.requestIds[reviewId]??=globalThis.crypto.randomUUID();
+  return {reviewId,requestId:atomic.requestIds[reviewId],baseRevision:atomic.baseRevision,wishlistRevision:atomic.wishlistRevision};
+ };
  return {
   preview:body=>source.post(`/trips/${tripId}/edit-preview`,body),
   propose:body=>source.post(`/trips/${tripId}/proposals`,body),
   template:pid=>source.get(`${proposal(pid)}/route-review`),
   search:query=>source.post('/places/preview',query),
   review:(pid,selection)=>source.post(`${proposal(pid)}/route-review`,selection),
-  approve:(pid,reviewId)=>source.post(`${proposal(pid)}/route-approve`,{reviewId}),
+  approve:(pid,reviewId)=>source.post(`${proposal(pid)}/route-approve`,approveBody(reviewId)),
  };
 }
 function lodgingApi(source,tripId){
@@ -429,12 +436,35 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    .then(result=>setPlacing({candidate,result,busy:false,error:null,wishItemId}))
    .catch(e=>setNote(e.status===404||e.status===405?'اقتراح أفضل موعد غير متاح من الخادم بعد.':(e.message||'تعذر حساب المواعيد')));
  };
+ // #605 (contract #682): «جد له وقتًا» by wishlist id; the server holds the visit hours. An older
+ // server rejects the body (400/405): fall back to the candidate request it understands.
+ const openWishPlacement=(item,consent=false)=>{
+  if(offline){setNote(om.BLOCKED);return}
+  setPlacing(p=>p?.wish?.id===item.id?{...p,busy:true,error:null}:p);
+  const body=wm.toPlacementRequest(item,{baseRevision:program.model.revision,wishlistRevision:program.wishlist?.revision??0},consent);
+  source.post(`/trips/${program.tripId}/placement-options`,body)
+   .then(result=>{
+    if(!result||!('evidenceStatus' in result)){openPlacement(wm.toCandidate(item),item.id);return}
+    setPlacing({wish:item,candidate:{title:item.title,place:item.place,duration:item.duration},result,busy:false,error:null,wishItemId:item.id});
+   })
+   .catch(e=>{
+    if(e.status===400||e.status===405){openPlacement(wm.toCandidate(item),item.id);return}
+    setPlacing(null);
+    if(e.status===404||e.status===409){
+     updateWishlist(()=>source.get(`/trips/${program.tripId}/wishlist`));
+     reloadModel('تغيّرت قائمة الرغبات أو البرنامج؛ حدّثناهما. أعد المحاولة.');
+     return;
+    }
+    setNote(e.message||'تعذر حساب المواعيد');
+   });
+ };
  const approvePlacement=optionId=>{
   setPlacing(p=>({...p,busy:true,error:null}));
   source.post(`/trips/${program.tripId}/placement-options/${optionId}/propose`,{baseRevision:program.model.revision})
    // The proposal is not saved yet: continue to its route review and approval (same flow as edits).
    .then(proposal=>{
-    setEditFlow({kind:'place',activity:{title:placing.candidate.title,dayId:null},proposalId:proposal.id,wishItemId:placing.wishItemId});
+    const atomic=placing.wish?{requestIds:{},baseRevision:program.model.revision,wishlistRevision:placing.result.wishlistRevision}:null;
+    setEditFlow({kind:'place',activity:{title:placing.candidate.title,dayId:null},proposalId:proposal.id,wishItemId:placing.wishItemId,atomic});
     setPlacing(null);
    })
    .catch(e=>setPlacing(p=>({...p,busy:false,error:e.status===409?'تغيّر البرنامج منذ حساب الخيارات؛ أعد المحاولة.':'تعذر إنشاء الاقتراح.'})));
@@ -453,7 +483,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const removeFromWishlist=itemId=>updateWishlist(()=>source.delete(`/trips/${program.tripId}/wishlist/${encodeURIComponent(itemId)}?baseRevision=${program.wishlist?.revision??0}`));
  const findTime=itemId=>{
   const item=program.wishlist?.items.find(i=>i.id===itemId);
-  if(item)openPlacement(wm.toCandidate(item),item.id);
+  if(item)openWishPlacement(item);
  };
  const [editing,setEditing]=useState(null);// {editor,saving,error}
  // One save path for toggles and editors: full profile, CAS on revision (contract Preferences).
@@ -503,9 +533,11 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  };
  const recheckDay=dayId=>setEditFlow({kind:'recheck',activity:{dayId,title:''}});
  const finishEdit=message=>{
-  const wishItemId=editFlow?.wishItemId;
+  const wishItemId=editFlow?.wishItemId,atomic=editFlow?.atomic;
   setEditFlow(null);
-  if(wishItemId)removeFromWishlist(wishItemId);
+  // With the atomic approve the server already removed the wish in the same save; just re-read it.
+  if(atomic)updateWishlist(()=>source.get(`/trips/${program.tripId}/wishlist`));
+  else if(wishItemId)removeFromWishlist(wishItemId);
   reloadModel(message);
  };
  // المبيت المتعدد (#308): its own reviewed flow; the program reloads only after approval.
@@ -583,10 +615,11 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {offline&&<View style={{padding:12}} role="status"><Banner text={`${om.freshness(offline.savedAt,Date.now())} · ${om.OFFLINE_NOTE}`}/></View>}
    {note!==''&&<View style={{padding:12}} role="status"><Banner tone="info" text={note}/></View>}
    {!offline&&sl.unavailableNote(data.unavailable,dest)&&<View style={s.partial} role="status"><Banner text={sl.unavailableNote(data.unavailable,dest)}/><Button variant="outline" title="أعد المحاولة" onPress={load}/></View>}
-   {dest==='trips'&&program&&placing&&<AddActivitySheet view={plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
-     onApprove={approvePlacement} onCancel={()=>setPlacing(null)}
+   {dest==='trips'&&program&&placing&&<AddActivitySheet key={placing.wish?`${placing.wish.id}:${placing.result.evidenceStatus}`:'candidate'}
+     view={placing.wish?plm.wishlistPlacementView({result:placing.result,model:program.model,item:placing.wish}):plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
+     onApprove={approvePlacement} onCancel={()=>setPlacing(null)} onConsent={placing.wish?()=>openWishPlacement(placing.wish,true):null}
      onWishlist={wm.canAdd(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>}
-   {dest==='trips'&&program&&editFlow&&<EditFlow kind={editFlow.kind} activity={editFlow.activity} model={program.model} locality={program.title} api={editApi(source,program.tripId)} proposalId={editFlow.proposalId}
+   {dest==='trips'&&program&&editFlow&&<EditFlow kind={editFlow.kind} activity={editFlow.activity} model={program.model} locality={program.title} api={editApi(source,program.tripId,editFlow.atomic)} proposalId={editFlow.proposalId}
      onDone={finishEdit} onCancel={()=>setEditFlow(null)}/>}
    {dest==='trips'&&program&&sheet&&<ProgramSheet sheet={sheet} program={program} source={source} inbox={data.inbox} onDone={finishSheet} onCancel={()=>setSheet(null)}/>}
    {dest==='trips'&&program?.visit&&!flowOpen&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)} request={offline?null:requestFor(program,source,reloadRequests)}
