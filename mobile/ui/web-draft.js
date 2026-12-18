@@ -4,3 +4,8 @@ import {createContext,useContext} from 'react';
 // on mount so returning to connection tools cannot carry it into another session.
 export const WebDraftContext=createContext(null);
 export const useWebDraft=()=>useContext(WebDraftContext);
+
+export function useWebStartState(){
+ const request=useWebDraft()?.draft;
+ return request?{destination:'trips',flow:{stage:'request',request}}:{destination:null,flow:false};
+}

@@ -9,7 +9,7 @@ import TripsScreen from './screens/TripsScreen';
 import NewTripFlow from './screens/NewTripFlow';
 import TripStart,{FlexiblePlan} from './screens/TripStart';
 import {useResultSource,ResultSourceContext} from './fixture-context';
-import {useWebDraft} from './web-draft';
+import {useWebStartState} from './web-draft';
 import HomeScreen from './screens/HomeScreen';
 import {MoreScreen,ShellHeader,SoonTab} from './screens/ShellExtras';
 import {openExternal,useMail} from './use-mail';
@@ -251,7 +251,7 @@ const tabBadge=(phase,badge)=>phase==='during'?null:badge;
 const previewLabel=preview=>preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي';
 
 export default function AppShell({source,today,name,onExit,offlineStore}){
- const initialRequest=useWebDraft()?.draft;
+ const webStart=useWebStartState();
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
  const [offline,setOffline]=useState(null);// {savedAt} while showing the stored copy
  const [store,setStore]=useState(null);
@@ -301,9 +301,9 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   if(!store?.optedIn())return;
   try{store.save(JSON.stringify(om.buildSnapshot({...snapshotRef.current,savedAt:Date.now()})))}catch{/* storage full or unavailable: keep working online */}
  };
- const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(initialRequest?'trips':null),[note,setNote]=useState('');
+ const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(webStart.destination),[note,setNote]=useState('');
  const [program,setProgram]=useState(null);// {tripId,title,model,dayId,visit}
- const [newTrip,setNewTrip]=useState(()=>initialRequest?{stage:'request',request:initialRequest}:false);
+ const [newTrip,setNewTrip]=useState(webStart.flow);
  const [flexTrip,setFlexTrip]=useState(null);// a saved flexible plan open in «رحلاتي»: {id,loading,view,error}
  // One transport object for the session, so a re-render never sends the flexible request again.
  const fixture=useMemo(()=>fx.fixtureApi(source),[source]);
