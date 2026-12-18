@@ -14,7 +14,7 @@ test('current responses no longer reference Unverified; proposed operations rema
   if(line==='      x-status: "current"')current++;
   if(response)assert.ok(!line.includes('/Unverified'),'unverified response');
  }
- assert.equal(proposed,31);// #603 adds preview, decide and recover to the previous 28.
+ assert.equal(proposed,33);// #603 adds preview, decide and recover to the previous 28; #605 adds wishlist search and selections.
  assert.equal(current,109);// No existing operation is activated, removed or promoted by #603.
  assert.throws(()=>assertSchema('TripModel',{schemaVersion:1,days:[]}));
  assert.throws(()=>assertSchema('RouteReviewReady',{status:'route_review_blocked',canApprove:false}));
