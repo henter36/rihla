@@ -5891,6 +5891,87 @@
         }
       ],
       "gap": "قبل دمج التوصيل الفعلي: تحديد مدة مرجع نتيجة البحث في العقد وحقوق الاحتفاظ لكل مصدر، وخدمة تنظيف دورية ضمن دورة حياة حساب المسافر. لا تخزين لمحتوى مزود محظور ولا استبدال له بنص مختلق."
+    },
+    {
+      "id": "research.wishlist-hours-freshness",
+      "area": "ساعات زيارة الرغبات",
+      "rule": "تصح الساعات المثبتة 14 يومًا شاملة، ويستلزم اقتراب الموعد إلى 7 أيام محلية تحققًا داخل النافذة. يستلزم العطلة والموسم تحققًا للتاريخ نفسه، ولا يستعمل مجهول التصنيف. لا بحث بلا إذن موقع الرحلة أو الإذن لهذا الطلب عند غياب الدليل الصالح، أيًا كان مصدر الرغبة. نتيجة التحديث المطابقة للرحلة والمنطقة وكل التواريخ والعمر فقط تُكتب، ولا تستبدل السجل الصالح بخاطئ السياق.",
+      "value": "14 يومًا؛ 7 أيام محلية",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-18",
+        "ref": "#605 / #682"
+      },
+      "evidence": [
+        {
+          "file": "server/wishlist-evidence.mjs",
+          "contains": "maxAgeDays: 14, nearDays: 7"
+        },
+        {
+          "file": "server/wishlist-evidence.mjs",
+          "contains": "if (!tripLocationConsent && !req.locationConsent)"
+        },
+        {
+          "file": "server/wishlist-evidence.mjs",
+          "contains": "checkedRefresh(raw, trip, dates, checkedAt, zone)"
+        }
+      ],
+      "gap": "وحدة داخلية غير مربوطة بـHTTP؛ لا بحث حي. يلزم ربط الإذن والتحقق النهائي ضمن ميزانية الرحلة."
+    },
+    {
+      "id": "research.wishlist-hours-identity",
+      "area": "ساعات زيارة الرغبات",
+      "rule": "لا يكفي التطابق بالاسم والمدينة؛ يلزم تفاصيل العنوان المحفوظ مع رقم المبنى إن وجد، أو لاحقًا معرف موثوق. تطابق الاسم بعد التطبيع والاستشهاد بالشكل المغلق؛ رفض عنوان ملتبس بدل اختراع وقت. البصمة تربط الدليل المقبول بالموعد المختار، ويعاد التحقق من مطابقته ومن عدم التقادم والنافذة قبل الحفظ وداخل المعاملة. الطلب المطابق يستعيد الإيصال قبل إعادة التحقق من النسخ، ولا يعيد الحفظ.",
+      "value": null,
+      "decision": {
+        "by": "design",
+        "ref": "#605 / #682 / #683"
+      },
+      "evidence": [
+        {
+          "file": "server/visit-hours-task-definition.mjs",
+          "contains": "const localIndex = returned.findIndex"
+        },
+        {
+          "file": "server/wishlist-approve.mjs",
+          "contains": "binding.evidenceFingerprint !== wishlistEvidenceFingerprint(e)"
+        },
+        {
+          "file": "server/wishlist-approve.mjs",
+          "contains": "checkSelectedEvidence(store, trip, proposal, item, now);"
+        }
+      ],
+      "gap": "مطابقة نصية محافظة، ليست تحققًا مستقلًا من المصادر أو هوية المزود. يلزم ربط بصمة الخيار الداخلي في مسار الاقتراح وملكية المستدعي عند HTTP."
+    },
+    {
+      "id": "trip.wishlist-approval-receipt",
+      "area": "ساعات زيارة الرغبات",
+      "rule": "يُكتب إيصال اعتماد الرغبة داخل معاملة حفظ الجدول وحذف الرغبة ودليلها، بمفتاح المالك والرحلة والطلب. يبقى قابلًا للاسترجاع حتى نهاية آخر يوم محلي في الرحلة ثم 30 تاريخًا محليًا؛ لا تُحسب المدة على أساس UTC الذي يختزل أو يطيل الصلاحية.",
+      "value": "حتى نهاية الرحلة +30 يومًا محليًا",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-18",
+        "ref": "#605 / #682"
+      },
+      "evidence": [
+        {
+          "file": "server/wishlist-approve.mjs",
+          "contains": "const RETAIN_DAYS = 30;"
+        },
+        {
+          "file": "server/wishlist-approve.mjs",
+          "contains": "return localDateBoundary(expiresDate, last.zone);"
+        },
+        {
+          "file": "server/wishlist-receipts.mjs",
+          "contains": "PRIMARY KEY(owner_id,trip_id,request_id)"
+        },
+        {
+          "file": "server/wishlist-approve.mjs",
+          "contains": "store.insertWishlistReceiptInTransaction"
+        }
+      ],
+      "gap": "الاسترجاع يرفض المنتهي؛ تنظيف الصفوف المنتهية وتصدير الخصوصية والحذف عند الربط لم يكتمل. لا تفعيل قبل اختبارات الربط والخصوصية."
     }
   ]
 }
