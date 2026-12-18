@@ -56,6 +56,7 @@ export default function PartialDraft({read,requestId,tripId,revision,approve,onS
  const [busy,setBusy]=useState(false),lock=useRef(false);
  useEffect(()=>{
   let live=true;
+  setView(null);
   const context={requestId,tripId,revision};
   Promise.resolve().then(()=>read(context)).then(p=>{
    const result=display(p,{...context,recover:attempt>0});
@@ -63,6 +64,7 @@ export default function PartialDraft({read,requestId,tripId,revision,approve,onS
   }).catch(()=>{if(live)setView(false)});
   return ()=>{live=false};
  },[read,requestId,tripId,revision,attempt]);
+ const danger=view&&(view.held||view.days.some(d=>d.status==='conflict'));
  const save=async()=>{
   if(lock.current||!view.allowed)return;
   lock.current=true;setBusy(true);
@@ -74,6 +76,7 @@ export default function PartialDraft({read,requestId,tripId,revision,approve,onS
   }
  };
  return <View style={s.stack}>
+  {!requestId&&<Txt accessibilityRole="header" aria-level={1} weight="bold">مسودة الرحلة</Txt>}
   <Button variant="quiet" disabled={busy} title="رجوع إلى رحلاتي" onPress={onBack}/>
   {view===null&&<Txt>جارٍ التحقق من المسودة…</Txt>}
   {view===false&&<>
@@ -81,8 +84,9 @@ export default function PartialDraft({read,requestId,tripId,revision,approve,onS
    <Button variant="outline" title="أعد القراءة" onPress={()=>{setView(null);retry(n=>n+1)}}/>
   </>}
   {view&&<>
-   <Banner tone={view.held||view.days.some(d=>d.status==='conflict')?'danger':'warn'} text="مسودة مشروطة، غير جاهزة للتنفيذ. لم نتحقق من التوفر ولم نؤكد أي حجز."/>
+   <Banner tone={danger?'danger':'warn'} text="مسودة مشروطة، غير جاهزة للتنفيذ. لم نتحقق من التوفر ولم نؤكد أي حجز."/>
    {view.missing&&<Txt>بعض أيام الرحلة ما زالت بلا برنامج.</Txt>}
+   {danger&&<Txt style={s.danger}>{view.held?'راجع الموعد المحمي في سجلك.':'يوجد تعارض في أوقات الوصول. راجع اليوم المحدد.'}</Txt>}
    <Calendar days={view.days}/>
    <Txt weight="semibold">الإجمالي غير متاح</Txt>
    <Txt>حفظ المسودة لا يعتمدها للتنفيذ ولا يُجري حجزًا.</Txt>

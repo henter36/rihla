@@ -2,7 +2,7 @@
 const {clock,minutes}=require('./format.cjs');
 const minute=m=>Number.isInteger(m)&&m>=0&&m<1440;
 const modes={walk:'مشيًا',transit:'نقل عام',drive:'بالسيارة',taxi:'سيارة أجرة'};
-const flags={unknown:'انتقال مجهول',estimated:'وقت تقديري',verified:'الوقت متحقق',conflict:'تعارض',held:'راجع الموعد'};
+const flags={unknown:'انتقال مجهول',estimated:'وقت تقديري',verified:'راجع الانتقال',conflict:'تعارض',held:'راجع الموعد'};
 const priority=['held','conflict','unknown','estimated','verified'];
 function check(value){
  if(!value)throw new Error('Invalid partial display');
@@ -16,8 +16,13 @@ function arrival(leg,start){
  const margin=delta===0?'عند البداية تمامًا':'قبل البداية بـ '+(-delta)+' دقيقة';
  return time+'، '+margin+'. تحقق شرط الوقت فقط، ولا ضمان للجاهزية.';
 }
+function timingNote(leg,from){
+ const end=from.start+from.durationMinutes;
+ if(leg.status!=='verified'||leg.arriveAt>end||!minute(end))return '';
+ return ' ينتهي النشاط السابق عند '+clock(end)+'، فلا يتضح كيف ستنتقل منه في الوقت المتاح.';
+}
 function transition(leg,from,to){
- check(leg?.fromId===from.id&&leg.toId===to.id);
+ check(leg&&leg.fromId===from.id&&leg.toId===to.id);
  const status=leg.status;
  if(status==='unknown')return {status,text:'الانتقال غير معروف. لم نتحقق من الوصول.'};
  const mode=modes[leg.mode];
@@ -26,7 +31,7 @@ function transition(leg,from,to){
   check(Number.isInteger(leg.durationMinutes)&&leg.durationMinutes>0);
   return {status,text:prefix+minutes(leg.durationMinutes)+' تقديريًا. الوصول غير مؤكد.'};
  }
- return {status,text:prefix+arrival(leg,to.start)};
+ return {status,text:prefix+arrival(leg,to.start)+timingNote(leg,from)};
 }
 function entry(item,day){
  if(item.kind==='tentative')return {...item,fixed:false};
