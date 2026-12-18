@@ -47,4 +47,62 @@ function placementView({result, model, candidate}) {
   };
 }
 
-module.exports = {placementView, impactLines, dayLabel};
+// #605 (contract #682): «جد له وقتًا» from the wishlist. One suggested time with its reason, the
+// rest under «أوقات أخرى». Unknown travel or rest is said, never shown as zero. With no option, no
+// time is invented and the wish stays in the list.
+const minutes = m => (Number.isInteger(m) ? duration(m) ?? `${m} دقيقة` : null);
+function legLines(leg) {
+  if (!leg) return [{tone: 'neutral', text: 'الانتقال والراحة حوله غير معروفين بعد'}];
+  const part = (label, m) => `${label} ${minutes(m) ?? 'غير معروف'}`;
+  const lines = [
+    {tone: 'neutral', text: `${part('الانتقال قبله', leg.travelBeforeMinutes)} · ${part('بعده', leg.travelAfterMinutes)}`},
+  ];
+  if (leg.restBeforeMinutes !== null || leg.restAfterMinutes !== null) {
+    lines.push({tone: 'neutral', text: `${part('راحة قبله', leg.restBeforeMinutes)} · ${part('هامش بعده', leg.restAfterMinutes)}`});
+  }
+  return lines;
+}
+const WISH_KEPT = 'لم نخترع وقتًا، وبقي في قائمة رغباتك.';
+function blockedText(result, title) {
+  if (result?.evidenceStatus === 'refresh_failed') return `تعذّر التحقق من ساعات «${title}» الآن. ${WISH_KEPT}`;
+  if (result?.infeasible?.code === 'OPENING_WINDOWS_UNKNOWN') return `لا نعرف ساعات زيارة «${title}» بعد. ${WISH_KEPT}`;
+  if (result?.infeasible?.code === 'NO_SLOT') return `لا وقت يتسع لـ«${title}» داخل ساعات زيارته دون تحريك أنشطتك. ${WISH_KEPT}`;
+  return `${result?.infeasible?.text ?? 'لا يوجد وقت مناسب.'} ${WISH_KEPT}`;
+}
+// When no time is found, other wishes come first as alternatives (owner decision 3, #605). A new
+// search runs only when the traveler presses for it; it is not offered until it has a contract.
+function alternativesFor(wishlist, item) {
+  return (wishlist?.items ?? []).filter(i => i.id !== item?.id).slice(0, 3).map(i => ({
+    id: i.id, title: i.title,
+    detail: [i.place !== i.title ? i.place : null, duration(i.duration)].filter(Boolean).join(' · '),
+  }));
+}
+function wishlistPlacementView({result, model, item, wishlist = null}) {
+  const title = item?.title ?? 'نشاط';
+  const subtitle = [item?.place && item.place !== title ? item.place : null, duration(item?.duration)].filter(Boolean).join(' · ');
+  if (result?.evidenceStatus === 'consent_required') {
+    return {title, subtitle, options: [], more: [], infeasible: null, evidence: null, alternatives: [],
+      consent: {text: `لم نتحقق من ساعات «${title}» بعد. نحتاج إذنك لنبحث عنها لهذا المكان وحده، مرة واحدة.`, action: 'اسمح بالتحقق لهذا المكان'},
+      note: 'لا نبحث قبل إذنك، ولا يتغير برنامجك.', howChosen: null};
+  }
+  const sorted = [...(result?.options ?? [])].sort((a, b) => a.rank - b.rank).slice(0, 3);
+  const all = sorted.map((o, i) => ({
+    id: o.optionId,
+    badge: i === 0 ? 'مقترح' : null,
+    when: `${dayLabel(model, o.dayId)} · ${f.clock(o.start)} – ${f.clock(o.end)}`,
+    impact: [...legLines(result?.legImpact?.[o.optionId]), ...impactLines(o.impact)],
+    reasons: (o.reasons ?? []).map(r => r.text),
+    safe: !(o.impact?.removed ?? []).some(r => r.protected === true),
+  }));
+  return {
+    title, subtitle, consent: null,
+    options: all.slice(0, 1), more: all.slice(1),
+    infeasible: all.length ? null : blockedText(result, title),
+    alternatives: all.length ? [] : alternativesFor(wishlist, item),
+    evidence: result?.evidenceStatus === 'refreshed' ? 'تحققنا من ساعات الزيارة الآن.' : null,
+    note: 'ساعات الزيارة لا تضمن توفر التذاكر. تراجع الانتقالات قبل أن يتغير برنامجك.',
+    howChosen: 'نحسب الأوقات داخل ساعات زيارة المكان، دون تحريك أنشطتك أو مواعيدك المحمية. ونقترح ما يترك أكبر راحة قبله وهامش بعده.',
+  };
+}
+
+module.exports = {placementView, wishlistPlacementView, impactLines, legLines, dayLabel};
