@@ -145,3 +145,26 @@ test('saved journey reads cannot lose travel and lodging or fall behind the rece
   assert.equal(matchesTrip({...saved,journey:{}},id),false);
   assert.equal(matchesTrip(bare,id),true);
 });
+
+test('a matching receipt cannot hide broken journey links on readback',async()=>{
+  const {matchesTrip}=await import('../mobile/ui/program-refresh.cjs');
+  const {saved}=sample;
+  for(const breakLink of [
+    j=>{j.stops=[]},
+    j=>{j.travelSegments.splice(1,1)},
+    j=>{j.travelSegments[0].toStopId='elsewhere'},
+    j=>{j.dayBindings[1]=j.dayBindings[0]},
+    j=>{j.lodging=[]},
+    j=>{j.lodging[0].chosenOptionId='missing'},
+    j=>{j.dayBindings[0].lodgingGroupId=null},
+    j=>{j.travelSegments[0].alternatives=null}
+  ]){
+    const model=structuredClone(saved);
+    breakLink(model.journey);
+    assert.equal(matchesTrip(model,saved.id,null,saved.revision),false);
+  }
+  const pending=structuredClone(saved);
+  pending.journey.lodging=[];
+  for(const binding of pending.journey.dayBindings) binding.lodgingGroupId=null;
+  assert.equal(matchesTrip(pending,saved.id,null,saved.revision),true);
+});

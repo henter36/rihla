@@ -4,13 +4,40 @@ function resolvedDay(day) {
   return Array.isArray(day?.legs) && day.legs.every(leg=>
     leg?.mode && leg.departAt && leg.arriveAt && Number.isInteger(leg.durationMinutes) && leg.durationMinutes>=0);
 }
+// Guard the links used by journeyRows before offering a draft or caching a saved model.
+// A missing night can be intentional. A binding to a missing group cannot.
+function connectedRoute(j) {
+  const stops = j.stops.map(stop=>stop?.id);
+  if (!stops.length || !stops.every(Boolean) || stops.includes('origin') || new Set(stops).size !== stops.length) return false;
+  const route = ['origin',...stops,'origin'];
+  return j.travelSegments.length === stops.length+1 && j.travelSegments.every((segment,i)=>
+    segment?.fromStopId === route[i] && segment.toStopId === route[i+1] &&
+    segment.fromPlace?.name && segment.toPlace?.name && Array.isArray(segment.alternatives) &&
+    segment.alternatives.every(option=>option?.mode));
+}
+function linkedGroup(group) {
+  if (!group?.id || !Array.isArray(group.nights) || !Array.isArray(group.options)) return false;
+  if (!group.options.every(option=>option?.id && option.name)) return false;
+  return group.chosenOptionId === null || group.options.some(option=>option.id === group.chosenOptionId);
+}
+function linkedDays(j,days) {
+  if (j.dayBindings.length !== days.length || !j.lodging.every(linkedGroup)) return false;
+  const bindings = new Map(j.dayBindings.map(b=>[b?.dayId,b]));
+  if (bindings.size !== days.length) return false;
+  return days.every(day=>{
+    const binding = bindings.get(day.id);
+    if (!binding || !j.stops.some(stop=>stop.id === binding.stopId)) return false;
+    const group = j.lodging.find(g=>g.stopId === binding.stopId && g.nights.includes(day.date));
+    return binding.lodgingGroupId === (group?.id ?? null);
+  });
+}
 function wholePlan(envelope) {
   const j = envelope?.journey;
   if (j?.version !== 2 || j.bookingExecuted !== false || envelope.referencePlan) return null;
   const p = j.referencePlan;
   if (p?.version !== 2 || p.strategy !== 'reference_model' || !Array.isArray(p.days) || !p.days.length) return null;
   if (![j.dayBindings,j.travelSegments,j.lodging,j.stops].every(value=>Array.isArray(value))) return null;
-  return p.days.every(day=>resolvedDay(day)) ? p : null;
+  return p.days.every(resolvedDay) && connectedRoute(j) && linkedDays(j,p.days) ? p : null;
 }
 
 const modes = {flight:'طيران',rail:'قطار',car:'سيارة',transit:'نقل عام',taxi:'سيارة أجرة',ferry:'عبّارة',walk:'مشي',bike:'دراجة'};
