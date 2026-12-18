@@ -49,7 +49,8 @@ function Leg({l}){
  </View>;
 }
 
-export default function ReferencePlan({view}){
+import JourneyOptions from './JourneyOptions';
+export default function ReferencePlan({view,journey}){
  const [dayId,setDayId]=React.useState(null);
  const anchor=React.useRef(null);
  const {selected,chips}=dayChoices(view.days,dayId);
@@ -69,6 +70,7 @@ export default function ReferencePlan({view}){
    <View ref={anchor} style={s.strip}>
     {multi&&<DayChips chips={chips} onSelect={choose}/>}
    </View>
+   <JourneyOptions journey={journey} dayId={selected.id}/>
    <ProgramDay d={selected} inline={view.issues.inline}/>
    <DayNavigation chips={chips} onSelect={choose}/>
   </View>}

@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import nt from '../mobile/ui/new-trip-model.cjs';
+import rv from '../mobile/ui/reference-plan-view.cjs';
+import day from '../mobile/ui/reference-day-view.cjs';
+import whole from '../mobile/ui/whole-journey.cjs';
+import {assertSchema} from './contract-response-check.mjs';
+
+const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-whole-journey-v2.json',import.meta.url),'utf8'));
+const now=Date.parse('2026-12-18T12:00:00Z');
+const {requestId,origin,destination,startDate}=sample.input;
+const form={...nt.initialForm(now),wholeJourney:true,origin,destination,startDate,days:4};
+
+test('whole request omits the anchor, includes departure city and does not weaken legacy input',()=>{
+  const body=nt.buildRequest(form,requestId,now);
+  assertSchema('ReferenceGenerationInputV2Proposed',body);
+  assert.equal('basePlace' in body.planning,false);
+  assert.equal(body.origin,origin);
+  assert.equal(body.endDate,sample.input.endDate);
+  assert.deepEqual(body.fixedAppointments,[]);
+  assert.match(nt.check({...form,wholeJourney:false},now),/نقطة/);
+  assert.match(nt.check({...form,origin:''},now),/مدينة المغادرة/);
+  const manual={...form,dayPoint:'محطة الوصول'};
+  assert.equal(nt.buildRequest(manual,requestId,now).planning.basePlace,manual.dayPoint);
+  assert.notEqual(nt.attemptKey(form,now),nt.attemptKey(manual,now));
+  assert.notEqual(nt.attemptKey(form,now),nt.attemptKey({...form,origin:'جدة'},now));
+});
+
+test('the server whole input receives no invented lodging or anchor',async()=>{
+  const {referenceWholeInput}=await import('../server/reference-whole-input.mjs');
+  const {modelInput}=referenceWholeInput(nt.buildRequest(form,requestId,now));
+  assert.equal(modelInput.planning.basePlace,null);
+  assert.equal(modelInput.origin,origin);
+  assert.deepEqual(modelInput.planning.mobility,{kind:'prefer',modes:['walk']});
+});
+
+test('draft and saved days use returned starts, transport and matching nights only',()=>{
+  const draft=rv.fromDraft(sample.draft);
+  const saved=rv.fromTripModel(sample.saved);
+  assert.deepEqual(saved.plan,draft.plan);
+  assert.equal(rv.fromDraft({...sample.draft,bookingExecuted:true}),null);
+  assert.equal(rv.fromDraft({...sample.draft,canApprove:false}).canSave,false);
+  for(const d of rv.planView(draft.plan).days){
+    const view=day.referenceDayView({plan:saved.plan,dayId:d.id});
+    assert.equal(view.startPlace,d.start);
+    assert.equal(d.start,sample.draft.journey.referencePlan.days.find(x=>x.id===d.id).startPlace.name);
+    assert.deepEqual(whole.journeyRows(saved.journey,d.id),whole.journeyRows(draft.journey,d.id));
+  }
+  const rows=id=>JSON.stringify(whole.journeyRows(saved.journey,id));
+  assert.match(rows('d1'),/الذهاب · طيران/);
+  assert.match(rows('d2'),/مبيت مدريد ب/);
+  assert.doesNotMatch(rows('d2'),/الذهاب|إشبيلية/);
+  assert.match(rows('d3'),/بديل · طيران/);
+  assert.match(rows('d3'),/مبيت إشبيلية/);
+  assert.doesNotMatch(rows('d3'),/مبيت مدريد/);
+  assert.match(rows('d4'),/العودة · طيران/);
+  assert.doesNotMatch(rows('d4'),/خيارات المبيت/);
+  assert.deepEqual(whole.journeyRows(saved.journey,'unknown'),[]);
+});

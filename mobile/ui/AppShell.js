@@ -110,7 +110,7 @@ function ReferenceDays({program,plan,onBack,onOpenUrl:onError,source,onUpdated,o
  if(enabled&&editing)return <Removal model={program.model} source={source} visit={visit} onFinish={finish} onBack={onBack}/>;
  const details=editable?{...activity,flags:activity.flags.filter(label=>label!=='للعرض فقط')}:activity;
  if(activity)return <ActivityScreen view={details} onRemove={editable?()=>{onBegin();setEditing(true)}:undefined} album={null} request={null} onBack={()=>setVisit(null)} onError={onError}/>;
- return <DayScreen view={view} tripTitle={program.title||'رحلتي'} onSelectDay={setDayId} onBack={onBack}
+ return <DayScreen view={view} tripTitle={program.title||'رحلتي'} journey={rv.fromTripModel(program.model)?.journey} onSelectDay={setDayId} onBack={onBack}
   gaps={mm.gapsView(program.gaps,Date.now(),view.dayId,program.tripId)} onOpenUrl={url=>openExternal(url,onError)}
   onOpenVisit={item=>setVisit({dayId:view.dayId,id:item.activityId})}
   lodgingLine={view.empty?null:`من ${view.startPlace} إلى ${view.endPlace}`}/>;
@@ -159,6 +159,7 @@ function requestFor(program,source,onChanged){
 }
 function newTripApi(source){
  return {
+  acceptWholeJob:Platform.OS==='web'?source.acceptWholeJob:undefined,
   readPartial:Platform.OS==='web'?source.readPartial:undefined,
   partialRemoval:Platform.OS==='web'&&source.partialRemoval,
   requestId:()=>source.get('/itineraries/request-id'),

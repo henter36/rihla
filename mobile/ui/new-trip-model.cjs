@@ -77,11 +77,13 @@ function buildRequest(form, requestId, now = Date.now()) {
   if (!zone) throw new Error('اختر البلد ليُحسب توقيت الوجهة.');
   if (!Number.isInteger(form.days) || form.days < 1 || form.days > MAX_DAYS) throw new Error(`عدد الأيام من 1 إلى ${MAX_DAYS}.`);
   const max = PACES.find(p => p.value === form.pace)?.max;
-  const legacy = {destination: form.destination, startDate: form.startDate, endDate: endDate(form), basePlace: dayBase(form), zone, mode: form.mode, start: form.start, end: form.end, interests: form.interests, maxDailyActivities: max ? String(max) : '', minGap: '', fixed: form.fixed ?? []};
+  const point = form.wholeJourney && !form.basePlace.trim() && !form.dayPoint?.trim() ? undefined : dayBase(form);
+  const build = form.wholeJourney ? gf.buildWholeGeneration : gf.buildGeneration;
+  const legacy = {origin: form.origin, destination: form.destination, startDate: form.startDate, endDate: endDate(form), basePlace: point, zone, mode: form.mode, start: form.start, end: form.end, interests: form.interests, maxDailyActivities: max ? String(max) : '', minGap: '', fixed: form.fixed ?? []};
   // «من المسافرون؟» (owner, 11 Dec): asked in the first step; GenerationInput.travelers.
   if (!Number.isInteger(form.adults) || form.adults < 1 || form.adults > MAX_PARTY) throw new Error(`عدد البالغين من 1 إلى ${MAX_PARTY}.`);
   if (!Number.isInteger(form.children) || form.children < 0 || form.children > MAX_PARTY) throw new Error(`عدد الأطفال من 0 إلى ${MAX_PARTY}.`);
-  return {...gf.buildGeneration(legacy, requestId, true, now), travelers: {adults: form.adults, children: form.children}};
+  return {...build(legacy, requestId, true, now), travelers: {adults: form.adults, children: form.children}};
 }
 
 // «ساعات اليوم» (#21): the daily window the planner fills, edited in 30-minute steps.

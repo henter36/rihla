@@ -1,7 +1,19 @@
-"""Use the development web export with intercepted HTTP and local sample days."""
+"""Use the development web export with intercepted HTTP and local sample days.
+
+For --whole use a separate test export. In a disposable copy only, append
+the following to mobile/ui/api-source.cjs before exporting. This adapter
+has no real endpoint. Playwright intercepts all requests and blocks egress.
+
+module.exports.createApiSource=options=>{
+ const source=createApiSource(options);
+ source.acceptWholeJob=body=>source.post('/__test__/whole',body);
+ return source;
+};
+"""
 from functools import partial
 import json
 import re
+import sys
 import subprocess
 from pathlib import Path
 from playwright.sync_api import expect
@@ -23,7 +35,7 @@ def draft(body):
                                              input=json.dumps(body).encode()))
 
 
-def verify(page, calls, click, *, with_stay):
+def verify(page, calls, click, *, with_stay, whole=False):
     sent = []
 
     def itineraries(route):
@@ -35,11 +47,11 @@ def verify(page, calls, click, *, with_stay):
         op = req.url.split('/')[-1]
         if op == 'request-id':
             return route.fulfill(headers=headers, json={'requestId': REQUEST})
-        if op == 'jobs' and req.method == 'POST':
+        if op == ('whole' if whole else 'jobs') and req.method == 'POST':
             sent.append(req.post_data_json)
             return route.fulfill(status=202, headers=headers, json={'requestId': REQUEST, 'status': 'draft_ready'})
         if op == REQUEST and req.method == 'GET':
-            return route.fulfill(headers=headers, json=draft(sent[-1]))
+            return route.fulfill(headers=headers, json=journey_draft(sent[-1]) if whole else draft(sent[-1]))
         return route.abort()
 
     def label(title):
@@ -49,13 +61,15 @@ def verify(page, calls, click, *, with_stay):
         return page.get_by_role('button', name=title, exact=True)
 
     page.route(API + '/itineraries/**', itineraries)
+    if whole:
+        page.route(API + '/__test__/whole', itineraries)
     page.goto(WEB)
-    label('إلى أين؟').fill('إسطنبول')
+    label('إلى أين؟').fill('مدريد وإشبيلية' if whole else 'إسطنبول')
     click('ابدأ')
     page.get_by_text('تاريخ أو تاريخان', exact=True).click()
     click('الشهر التالي')
     dates = page.get_by_role('button', name=re.compile(r'^\d{4}-\d{2}-\d{2}$'))
-    start, end = [dates.nth(i).get_attribute('aria-label') for i in (2, 4)]
+    start, end = [dates.nth(i).get_attribute('aria-label') for i in (2, 5 if whole else 4)]
     click(start)
     click(end)
     click('متابعة الطلب')
@@ -65,6 +79,24 @@ def verify(page, calls, click, *, with_stay):
     stay = label('المبيت (اختياري)')
     point = label('نقطة بداية اليوم والعودة')
     expect(stay).to_have_value('')
+    if whole:
+        expect(point).to_have_count(0)
+        label('مدينة المغادرة').fill('الرياض')
+        click('اقترح البرنامج')
+        expect(page.get_by_text('خيارات المبيت لهذه الليلة', exact=True)).to_be_visible()
+        assert len(sent) == 1 and 'basePlace' not in sent[0]['planning']
+        assert sent[0]['origin'] == 'الرياض' and sent[0]['endDate'] == end
+        assert 'مطار الوصول الاصطناعي' in page.locator('body').inner_text()
+        expect(page.get_by_text('الذهاب · طيران', exact=False)).to_be_visible()
+        page.get_by_role('tab', name=re.compile('^اليوم 3 ')).click()
+        expect(page.get_by_text('بديل · طيران', exact=False)).to_be_visible()
+        assert 'مبيت إشبيلية' in page.locator('body').inner_text()
+        assert 'مبيت مدريد' not in page.locator('body').inner_text()
+        page.get_by_role('tab', name=re.compile('^اليوم 4 ')).click()
+        expect(page.get_by_text('العودة · طيران', exact=False)).to_be_visible()
+        expect(page.get_by_text('خيارات المبيت لهذه الليلة')).to_have_count(0)
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        return
     expect(button('اقترح البرنامج')).to_be_disabled()
     click('استخدم ' + POINT)
     expect(point).to_have_value(POINT)
@@ -90,5 +122,16 @@ def verify(page, calls, click, *, with_stay):
     assert not any(method == 'POST' for method, url in calls)
 
 
-for known_stay in (False, True):
-    run(partial(verify, with_stay=known_stay))
+def journey_draft(body):
+    from datetime import date
+    sample = json.loads((PROJECT / 'contracts/examples/proposed/reference-whole-journey-v2.json').read_text())['draft']
+    shift = date.fromisoformat(body['startDate']) - date.fromisoformat(sample['journey']['startDate'])
+    sample['journey']['travelers'] = body['travelers']
+    return json.loads(re.sub(r'2026-12-2[2-5]', lambda m: (date.fromisoformat(m[0]) + shift).isoformat(), json.dumps(sample)))
+
+
+if '--whole' in sys.argv:
+    run(partial(verify, with_stay=False, whole=True))
+else:
+    for known_stay in (False, True):
+        run(partial(verify, with_stay=known_stay))

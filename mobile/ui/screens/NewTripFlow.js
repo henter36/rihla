@@ -101,15 +101,26 @@ function MoreDetails({form,onChange}){
 }
 
 function DayBase({form,set}){
+ const [manual,setManual]=useState(Boolean(form.dayPoint));
  const choices=pointChoices(form);
+ const known=Boolean(form.basePlace.trim());
+ const automatic=form.wholeJourney&&!manual;
  return <Card style={s.gap}>
-  <Field label="المبيت (اختياري)" value={form.basePlace} onChange={v=>set('basePlace',v)}
+  {form.wholeJourney&&<>
+   <Field label="مدينة المغادرة" value={form.origin??''} onChange={v=>set('origin',v)} placeholder="مثال: الرياض"/>
+   <Txt style={s.caption}>يختار النموذج نقطة بداية كل يوم ويقترح الطيران والمبيت ضمن الجدول. لا يتم أي حجز.</Txt>
+  </>}
+  <Field label="المبيت (اختياري)"  value={form.basePlace} onChange={v=>set('basePlace',v)}
    placeholder="اسم الفندق أو السكن إن كان معروفًا"/>
-  {form.basePlace.trim()?<Txt style={s.caption}>يبدأ كل يوم من مكان الإقامة وينتهي فيه، ويُرسل لإعداد البرنامج وحساب الانتقالات.</Txt>:<>
-   <Txt style={s.caption}>يمكنك التخطيط قبل حجز السكن. اختر مكانًا تبدأ منه كل يوم وتعود إليه لحساب التنقلات.</Txt>
+  {known&&<Txt style={s.caption}>يُستخدم مكان الإقامة لتحديد نقطة البداية، ويُرسل لإعداد البرنامج وحساب الانتقالات.</Txt>}
+  {!known&&automatic&&
+   <Button variant="quiet" title="تحديد نقطة بداية بنفسي" onPress={()=>setManual(true)}/> }
+  {!known&&!automatic&&<>
+   <Txt style={s.caption}>{!form.wholeJourney&&'الخادم المتصل لا يدعم اختيار النموذج لنقطة البداية بعد. '}يمكنك التخطيط قبل حجز السكن. اختر مكانًا تبدأ منه كل يوم وتعود إليه لحساب التنقلات.</Txt>
    {choices.map(place=><Button key={place} variant="outline" title={'استخدم '+place} onPress={()=>set('dayPoint',place)}/>)}
    <Field label="نقطة بداية اليوم والعودة" value={form.dayPoint??''} onChange={v=>set('dayPoint',v)}
     placeholder="اسم معلم أو محطة" hint="هذه نقطة لحساب المسار فقط. يمكنك تحديد المبيت لاحقًا."/>
+   {form.wholeJourney&&<Button variant="quiet" title="اترك الاختيار للنموذج" onPress={()=>{set('dayPoint','');setManual(false)}}/>}
   </>}
  </Card>;
 }
@@ -210,7 +221,7 @@ const referenceSaveLabel=(reference,busy)=>{
 };
 
 export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=null,onAttempt}){
- const [form,setForm]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
+ const [fields,setFields]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
  const [step,setStep]=useState(initialStep(resume));// basics → generating → draft → route → review
  const [attempt,setAttempt]=useState(resume?.requestId??null),[attemptKey,setAttemptKey]=useState(null),[draft,setDraft]=useState(null),[wait,setWait]=useState(null);
  const [route,setRoute]=useState(null),[open,setOpen]=useState(null),[review,setReview]=useState(null),[accepted,setAccepted]=useState(false);
@@ -219,6 +230,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const [note,setNote]=useState(null),[modeNotes,setModeNotes]=useState([]);
  // Places Rihla found or the traveler changed, kept across draft edits so a deletion asks nothing again.
  const known=useRef(ap.emptyKnown());
+ const form={...fields,wholeJourney:typeof api.acceptWholeJob==='function'};
  const locality=String(draft?.trip?.destination??form.destination??'').trim();
  const call=(promise,then,onFail,errorText=nt.generationError)=>{
   setBusy(true);setError('');
@@ -227,11 +239,14 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    setError(errorText(e));onFail?.(e);
   }).finally(()=>setBusy(false));
  };
+
  const formError=nt.check(form);
  // A draft the model planned end to end (#485) is reviewed and saved as it is: no place
  // picking or route review here, those are the model's (owner, 11 Dec).
  const stepFor=d=>rv.fromDraft(d)?'plan':'draft';
- const showDraft=d=>{setWait(null);setDraft(d);setStep(stepFor(d))};
+ const showDraft=(d,id)=>{
+  if(d?.journey&&(d.requestId!==id||!rv.fromDraft(d)))throw new Error('تعذّر التحقق من برنامج الرحلة.');
+  setWait(null);setDraft(d);setStep(stepFor(d))};
  // #320: the server keeps the accepted request; this screen only reads its state while open.
  const timer=useRef(null),alive=useRef(true);
  useEffect(()=>()=>{alive.current=false;clearTimeout(timer.current)},[]);
@@ -245,7 +260,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   if(ro){setWait(null);setOutcome(ro);setStep('outcome');return}
   const o=gj.jobOutcome(status);
   if(o.kind==='wait'){setWait(o);setStep('generating');timer.current=setTimeout(()=>poll(id,n+1),gj.pollDelay(n));return}
-  if(o.kind==='draft'){call(api.read(id),showDraft,()=>setStep('basics'));return}
+  if(o.kind==='draft'){call(api.read(id),d=>showDraft(d,id),()=>setStep('basics'));return}
   if(o.kind==='saved'){onAttempt?.(null);onSaved(o.tripId,form.destination.trim());return}
   stopJob(o.text);
  };
@@ -255,7 +270,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   timer.current=setTimeout(()=>poll(id,n+1),gj.pollDelay(n));// a dropped read is read again, never re-sent
  });
  // A server without the jobs route keeps the earlier single request (development server).
- const submit=body=>api.acceptJob(body).then(status=>({status}),e=>{
+ const submit=body=>form.wholeJourney?api.acceptWholeJob(body).then(status=>({status})):api.acceptJob(body).then(status=>({status}),e=>{
   if(!gj.routeMissing(e))throw e;
   return api.generate(body).then(d=>({draft:d}));
  });
@@ -263,7 +278,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  // back; only a refused request (4xx) or changed inputs start a new one. Nothing is resent on its own.
  const sending=useRef(false);
  const refused=e=>e!=null&&e.status>=400&&e.status<500&&e.status!==408&&e.status!==429;
- const readDraft=id=>api.read(id).then(showDraft);
+ const readDraft=id=>api.read(id).then(d=>showDraft(d,id));
  const readBack=id=>{
   setStep('generating');setBusy(true);setError('');
   return api.jobStatus(id).then(st=>follow(st,id,0)).catch(e=>{
@@ -277,7 +292,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   const key=nt.attemptKey(form);
   let id=null;
   call(api.requestId().then(({requestId})=>{id=requestId;setAttempt(requestId);setAttemptKey(key);const body=nt.buildRequest(form,requestId);return Promise.resolve(onAttempt?.(requestId,form.destination)).then(()=>submit(body))}),
-   r=>r.draft?showDraft(r.draft):follow(r.status,id,0),
+   r=>r.draft?showDraft(r.draft,id):follow(r.status,id,0),
    e=>{if(refused(e)){forget()}setStep('basics')}).finally(()=>{sending.current=false});
  };
  const generate=()=>{
@@ -298,7 +313,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  };
  // Reopened after the app closed (#320): read the same request back once; a miss is explained, not retried.
  const begin=useRef(null);
- const legacyResume=id=>api.read(id).then(showDraft).catch(e=>{setError(nt.resumeError(e));setStep('basics')});
+ const legacyResume=id=>api.read(id).then(d=>showDraft(d,id)).catch(e=>{setError(nt.resumeError(e));setStep('basics')});
  begin.current=()=>{
   if(!resume)return;
   const id=resume.requestId;
@@ -373,7 +388,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   }catch(e){
    const out=rv.saveError(e);
    setError(out.text);setAccepted(false);
-   if(out.reread){await api.read(attempt).then(showDraft).catch(()=>null)}
+   if(out.reread){await api.read(attempt).then(d=>showDraft(d,attempt)).catch(()=>null)}
   }finally{setBusy(false)}
  };
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen,draft?.model);
@@ -398,7 +413,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    {form.overnight&&<Txt style={s.caption}>{form.overnight}</Txt>}
    {(form.fixed??[]).length>0&&<Txt style={s.caption}>ومواعيده الثابتة تحت «مواعيد ثابتة».</Txt>}
   </Card>}
-  {step==='basics'&&<><Basics form={form} onChange={setForm}/>
+  {step==='basics'&&<><Basics form={form} onChange={setFields}/>
    {formError&&form.destination.trim()!==''&&<Txt style={s.caption}>{formError}</Txt>}
    <Button title="اقترح البرنامج" disabled={busy||!!formError} onPress={generate}/>
    <Txt style={s.caption}>{nt.SEND_NOTE}</Txt>
@@ -421,7 +436,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    requestId={attempt} tripId={draft.trip.id} revision={reference.revision} onBack={onCancel}
    approve={api.approveReference} onSaved={id=>{onAttempt?.(null);onSaved(id,form.destination.trim(),true)}}/>}
   {step==='plan'&&planned&&<>
-   <ReferencePlan view={planned}/>
+   <ReferencePlan view={planned} journey={reference.journey}/>
    {reference.canSave&&<Txt style={s.muted}>{saveAccess(reference,api)}</Txt>}
    {!reference.canSave&&<Banner tone="warn" text={rv.SAVE.blocked}/>}
    <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} aria-checked={accepted} onPress={()=>setAccepted(v=>!v)} style={[s.consent,accepted&&s.chipOn]}>

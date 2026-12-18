@@ -202,7 +202,12 @@ function planView(plan) {
 // in #485 and still proposed: a draft from GET /itineraries/{id} carries `referencePlan`
 // beside its usual `trip.revision`; a saved trip's GET /trips/{id}/model carries the same plan.
 const isReference = plan => plan?.strategy === 'reference_model' && Array.isArray(plan.days);
+const {wholePlan} = require('./whole-journey.cjs');
 function fromDraft(draft) {
+  const plan = wholePlan(draft);
+  if (plan && draft.status === 'itinerary_draft' && draft.bookingExecuted === false && Number.isInteger(draft.trip?.revision)) {
+    return {plan,journey:draft.journey,revision:draft.trip.revision,canSave:draft.canApprove === true};
+  }
   if (!isReference(draft?.referencePlan) || !Number.isInteger(draft.trip?.revision)) return null;
   if (draft.referencePlan.version === 3) {
     const canSave = draft.referencePlan.readiness === 'draft' && draft.canSaveDraft === true && draft.canApprove === false;
@@ -212,7 +217,11 @@ function fromDraft(draft) {
   // appointment of the traveler. The approval itself is checked again on the server.
   return {plan: draft.referencePlan, revision: draft.trip.revision, canSave: draft.canApprove !== false};
 }
-const fromTripModel = model => (isReference(model?.referencePlan) ? {plan: model.referencePlan} : null);
+function fromTripModel(model) {
+  const plan = wholePlan(model);
+  if (plan && model.kind === 'private_reference_trip') return {plan,journey:model.journey};
+  return isReference(model?.referencePlan) ? {plan:model.referencePlan} : null;
+}
 
 // ReferencePlanSaveProposed, exactly: saving is planning only, nothing is booked or confirmed.
 const saveBody = (revision, draftOnly = false) => ({saveMode: draftOnly ? 'draft' : 'planning', baseRevision: revision, acceptTentativeActivities: true});

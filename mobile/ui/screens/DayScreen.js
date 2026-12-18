@@ -13,7 +13,8 @@ function ItemRow({item,onOpenVisit}){
  return <NoteRow item={item}/>;
 }
 
-export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onSearchWish,needsMatch,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed,bookings,onBookings,onRecheck,onReturnPlan}){
+import JourneyOptions from '../JourneyOptions';
+export default function DayScreen({view,journey,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onSearchWish,needsMatch,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed,bookings,onBookings,onRecheck,onReturnPlan}){
  return <View style={{flex:1}}>
   <View style={s.header}>
    <View style={s.headRow}>
@@ -24,6 +25,7 @@ export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit
   </View>
   <View style={s.chipsBar}><DayChips chips={view.chips} onSelect={onSelectDay}/></View>
   <ScrollView key={view.dayId} contentContainerStyle={s.body}>
+   <JourneyOptions journey={journey} dayId={view.dayId}/>
    <Gaps items={gaps} onOpenUrl={onOpenUrl}/>
    {view.empty?<Card><Txt>{view.title}</Txt></Card>:<>
     <Card style={s.summary}>
