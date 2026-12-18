@@ -1,6 +1,7 @@
 // Isolated attempt ledger adapter for the flexible fixture. Uses the same
 // owned_attempts / owned_generation_drafts as the approved save proof (#608).
-// Only synthetic context and in-memory SQLite are supported; no public route.
+// No public route. Only the explicit background restart proof can use a
+// dedicated synthetic persistent ledger; all other hosts remain in-memory.
 import {isDeepStrictEqual} from 'node:util';
 import {createHash,randomUUID} from 'node:crypto';
 import {generationJobAccess,generationInputFingerprint} from './generation-job-store.mjs';
@@ -12,15 +13,10 @@ import {readUnifiedSavedFixture} from './unified-saved-fixture-reader.mjs';
 import {flexibleFixtureAccess} from './unified-flexible-fixture-store.mjs';
 import {runFlexiblePublicPilot} from './flexible-pilot-runner.mjs';
 import {readFlexiblePublicPilotOutcome} from './flexible-pilot-recovery.mjs';
+import {assertUnifiedFixtureDatabase} from './unified-fixture-database.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
 const uuid=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
-function assertMemory(db){
- const databases=db.prepare('PRAGMA database_list').all();
- if(databases.length!==1||databases[0].name!=='main'||databases[0].file!==''){
-  throw fail('UNIFIED_FIXTURE_MEMORY_REQUIRED');
- }
-}
 function checkRequest(request){
  if(request?.intent!=='plan'||!uuid(request.requestId)||request.tripId!==null||
   request.baseRevision!==null||(request.draftId!==null&&!uuid(request.draftId))||
@@ -74,16 +70,17 @@ export function flexibleBackgroundProofAttemptAccess(db,{ownerId,clock=Date.now,
   const unavailable=['unavailable','failed','cancelled','incomplete'].includes(result.status);
   return {status:unavailable?'unavailable':'unknown_outcome',requestId:request.requestId,outcome:null};
  };
- return attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion:2,lookup,
+ return attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion:2,lookup,backgroundProof:true,
   resolve:({snapshot,draftId})=>background.start(snapshot,draftId)});
 }
-function attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion,resolve,lookup}){
- assertMemory(db);
+function attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion,resolve,lookup,backgroundProof=false}){
+ const assertStorage=()=>assertUnifiedFixtureDatabase(db,{backgroundProof,ownerId});
+ assertStorage();
  if(typeof ownerId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(ownerId)||
   typeof readAuthorizedContext!=='function'){throw fail('FLEXIBLE_FIXTURE_ACCESS_REQUIRED')}
  const jobs=generationJobAccess(db,ownerId,{clock,referenceFixtures:true});
  const get=db.prepare('SELECT status,input_fingerprint,result_trip_id,result_revision,result_expires_at,created_at FROM owned_attempts WHERE owner_id=? AND id=?');
- // Private to this in-memory adapter. A digest detects a changed draft,
+ // Private to this fixture adapter. A digest detects a changed draft,
  // not a writer capable of replacing both records.
  db.exec(`CREATE TABLE IF NOT EXISTS flexible_fixture_publications(
   owner_id TEXT NOT NULL,id TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(owner_id,id),
@@ -161,7 +158,7 @@ function attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion,resol
   return recoverPublished(request,row);
  }
  function publish(request,normalized,outcome,expiresAt){
-  assertMemory(db);
+  assertStorage();
   const status=outcome.kind==='flexible'?'draft_ready':'blocked';
   const tripId=status==='draft_ready'?randomUUID():null;
   const privateRequest={...request,authorizationRef:null};
@@ -177,7 +174,7 @@ function attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion,resol
   return recover(request,normalized);
  }
  function context(request){
-  assertMemory(db);checkRequest(request);
+  assertStorage();checkRequest(request);
   const snapshot=structuredClone(request),modelInput=approvedFlexibleFixtureContext(snapshot,readAuthorizedContext);
   return {snapshot,modelInput,normalized:claimInput(snapshot,modelInput,taskVersion)};
  }
@@ -206,7 +203,7 @@ function attemptAccess(db,{ownerId,clock,readAuthorizedContext,taskVersion,resol
    result.outcome.revision!==save.resultRevision){throw fail('UNIFIED_FIXTURE_SAVE_STALE')}
   return true;
  }
- const store=flexibleFixtureAccess(db,{ownerId,clock,assertFirstSaveContext});
+ const store=flexibleFixtureAccess(db,{ownerId,clock,assertFirstSaveContext,backgroundProof});
  return Object.freeze({start,saveFirst:store.saveFirst,recover:request=>{
   const {snapshot,normalized}=context(request);
   return recover(snapshot,normalized);

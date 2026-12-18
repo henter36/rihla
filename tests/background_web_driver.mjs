@@ -1,25 +1,57 @@
 // Test-only pipe. No listener, credentials, network transport or new HTTP status.
 import assert from 'node:assert/strict';
 import {createInterface} from 'node:readline';
-import {readFileSync} from 'node:fs';
+import {closeSync,lstatSync,openSync,readFileSync} from 'node:fs';
+import {dirname,join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {createUnifiedFixtureDatabase} from '../server/unified-device-fixture.mjs';
+import {createUnifiedFixtureDatabase,openBackgroundProofDatabase} from '../server/unified-fixture-database.mjs';
 import {flexibleBackgroundProofAttemptAccess} from '../server/flexible-plan-attempt-fixture.mjs';
 import {flexiblePilotBackgroundFixture} from '../server/flexible-pilot-background-fixture.mjs';
 import {unifiedTripSummary} from '../server/unified-trip-summary.mjs';
 import {matchesUnifiedFixtureShape} from '../server/unified-saved-fixture-reader.mjs';
 
 const sample=JSON.parse(readFileSync(new URL('../server/fixtures/unified-v28-device.json',import.meta.url),'utf8'));
-const db=createUnifiedFixtureDatabase(), ledger=new DatabaseSync(':memory:');
-const calls=[], provider='resp_synthetic_web_598', ownerId='synthetic_owner';
-let elapsed=0, request;
+// The trusted test launcher supplies configuration, never a path in CLI args.
+const directory=process.env.RIHLA_BACKGROUND_PROOF_DIRECTORY,reopen=process.argv[2]==='--reopen';
+assert.ok(process.argv.length===2||(process.argv.length===3&&reopen&&directory),'invalid proof arguments');
+const db=directory?openBackgroundProofDatabase(directory,{testOnly:true,reopen}):createUnifiedFixtureDatabase();
+function openProviderLedger(){
+ const location=db.prepare('PRAGMA database_list').get().file;
+ if(!location){return new DatabaseSync(':memory:')}
+ // Derive from the already validated attempt file, not the launcher input.
+ const file=join(dirname(location),'synthetic-provider.sqlite');
+ if(reopen){
+  const info=lstatSync(file);
+  assert.ok(info.isFile()&&info.nlink===1&&(info.mode&0o077)===0,'invalid provider proof file');
+ }else{closeSync(openSync(file,'wx',0o600))}
+ return new DatabaseSync(file);
+}
+const ledger=openProviderLedger();
+const providerApplicationId=0x52495050;
+if(reopen){
+ assert.equal(ledger.prepare('PRAGMA application_id').get().application_id,providerApplicationId);
+}else{
+ ledger.exec(`PRAGMA application_id=${providerApplicationId};
+  CREATE TABLE synthetic_calls(method TEXT NOT NULL);
+  CREATE TABLE synthetic_clock(id INTEGER PRIMARY KEY CHECK(id=1),elapsed INTEGER NOT NULL);
+  INSERT INTO synthetic_clock(id,elapsed) VALUES(1,0);`);
+}
+const calls=()=>ledger.prepare('SELECT method FROM synthetic_calls ORDER BY rowid').all().map(row=>row.method);
+const provider='resp_synthetic_web_598',ownerId='synthetic_owner';
+const attempt=db.prepare('SELECT id FROM owned_attempts WHERE owner_id=?').get(ownerId);
+let elapsed=ledger.prepare('SELECT elapsed FROM synthetic_clock WHERE id=1').get().elapsed;
+let request=attempt?{...sample.request,requestId:attempt.id}:undefined;
+function advanceClock(value){
+ ledger.prepare('UPDATE synthetic_clock SET elapsed=? WHERE id=1').run(value);
+ elapsed=value;
+}
 function readAuthorizedContext(id){
  return request && id===request.requestId ? {request,selectedPlaces:[],protectedBookings:[],fixedAppointments:[]} : null;
 }
 async function transport(input){
- calls.push(input.method);
+ ledger.prepare('INSERT INTO synthetic_calls(method) VALUES(?)').run(input.method);
  if(input.method==='POST'){
-  assert.equal(calls.length,1);
+  assert.equal(calls().length,1);
   return {id:provider,status:'queued'};
  }
  assert.equal(input.method,'GET');
@@ -41,18 +73,18 @@ function saved(){
 }
 async function handle({op,body}){
  if(op==='advance'){
-  assert.deepEqual(calls,['POST']);
-  elapsed=200000;
+  assert.deepEqual(calls(),['POST']);
+  advanceClock(200000);
   assert.equal((await background.pollExisting(request)).status,'in_progress');
-  elapsed=301000;
+  advanceClock(301000);
   assert.equal((await background.pollExisting(request)).status,'completed');
   return elapsed;
  }
  if(op==='finish'){
-  assert.deepEqual(calls,['POST','GET','GET']);
+  assert.deepEqual(calls(),['POST','GET','GET']);
   assert.equal(saved().length,1);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_attempts').get().n,1);
-  return calls;
+  return calls();
  }
  if(op==='trips')return checked('UnifiedTripFixtureListProposed',{trips:saved().map(trip=>unifiedTripSummary(trip))});
  if(op.startsWith('trips/'))return checked('UnifiedTripSavedProposed',saved().find(t=>'trips/'+t.id===op));
