@@ -56,9 +56,13 @@ function stopContext(journey,issues,expectedDates){
  }
  return {stops,endpoints,calendars};
 }
+function edgeRole(from,to){
+ if(from==='origin')return 'outbound';
+ return to==='origin'?'return':'intercity';
+}
 function expectedEdges(stops){
  const ids=['origin',...stops.keys(),'origin'];
- return ids.slice(1).map((to,i)=>({from:ids[i],to,role:i===0?'outbound':to==='origin'?'return':'intercity'}));
+ return ids.slice(1).map((to,i)=>({from:ids[i],to,role:edgeRole(ids[i],to)}));
 }
 function endpointDate(at,endpointId,field,context){
  const endpoint=context.endpoints.get(endpointId),format=context.calendars.get(endpointId);
@@ -167,7 +171,7 @@ function boundary(day,minute){
  return Date.parse(localInstant(local,minute%1440,day.zone));
 }
 function overlap(start,end,intervals){
- return intervals.some(x=>start<x.arrive&&x.depart<end);
+ return start<end&&intervals.some(x=>x.depart<x.arrive&&start<x.arrive&&x.depart<end);
 }
 function visitOverlap(day,visit,intervals,issues){
  try{
