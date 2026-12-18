@@ -1,0 +1,224 @@
+// #596/#603: objective diagnostics for shape-checked whole-journey claims.
+// No scheduling, evidence confirmation, source calls, booking or persistence.
+// Unknown timing/missing coverage is reviewable; known contradictions are
+// identified without inventing dates, transport, lodging or another itinerary.
+import {localInstant} from './research-transport.mjs';
+import {inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
+import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
+import {referenceDateCoverage} from './reference-partial-body.mjs';
+
+const DAY=86400000,MINUTE=60000;
+const date=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
+ Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+const label=value=>typeof value==='string'&&value.trim().length>0;
+const duration=value=>Number.isSafeInteger(value)&&value>=0;
+const diagnostic=(code,subjectId=null,dayId=null)=>({code,dayId,subjectId});
+const fail=()=>Object.assign(new Error('REFERENCE_WHOLE_CONTEXT_REQUIRED'),{code:'REFERENCE_WHOLE_CONTEXT_REQUIRED'});
+
+function calendar(zone){
+ if(!label(zone))return null;
+ try{return new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'})}
+ catch{return null}
+}
+function dateAt(format,instant){
+ const parts=Object.fromEntries(format.formatToParts(instant).map(p=>[p.type,p.value]));
+ return parts.year+'-'+parts.month+'-'+parts.day;
+}
+function stamp(value){
+ if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)||
+  !date(value.slice(0,10)))return null;
+ const at=Date.parse(value);
+ return Number.isFinite(at)?at:null;
+}
+function index(rows,code,issues,{reserved=[]}={}){
+ const result=new Map(),seen=new Set(reserved);
+ for(const row of rows){
+  if(!label(row.id)||seen.has(row.id)){issues.push(diagnostic(code,row.id));continue}
+  seen.add(row.id);result.set(row.id,row);
+ }
+ return result;
+}
+function stopDates(stop){
+ return date(stop.arrivalDate)&&date(stop.departureDate)&&stop.arrivalDate<=stop.departureDate;
+}
+function stopContext(journey,issues,expectedDates){
+ const stops=index(journey.stops,'WHOLE_STOP_ID_INVALID',issues,{reserved:['origin']});
+ const origin={...journey.origin,id:'origin',arrivalDate:expectedDates.endDate,departureDate:expectedDates.startDate};
+ const endpoints=new Map([['origin',origin],...stops]);
+ const calendars=new Map();
+ if(!stops.size)issues.push(diagnostic('WHOLE_STOP_MISSING'));
+ for(const endpoint of endpoints.values()){
+  const format=calendar(endpoint.zone);
+  if(!format||!label(endpoint.city)||(endpoint.id!=='origin'&&!stopDates(endpoint))){
+   issues.push(diagnostic('WHOLE_STOP_CONTEXT_INVALID',endpoint.id));continue;
+  }
+  calendars.set(endpoint.id,format);
+ }
+ return {stops,endpoints,calendars};
+}
+function edgeRole(from,to){
+ if(from==='origin')return 'outbound';
+ return to==='origin'?'return':'intercity';
+}
+function expectedEdges(stops){
+ const ids=['origin',...stops.keys(),'origin'];
+ return ids.slice(1).map((to,i)=>({from:ids[i],to,role:edgeRole(ids[i],to)}));
+}
+function endpointDate(at,endpointId,field,context){
+ const endpoint=context.endpoints.get(endpointId),format=context.calendars.get(endpointId);
+ return at===null||!endpoint||!format||dateAt(format,at)===endpoint[field];
+}
+function timeBounds(depart,arrive,minutes){
+ // Derive bounds for consistency checks only. Never copy these values into
+ // the proposal; an unknown provider timestamp stays null in the result.
+ if(minutes!==null){
+  if(depart!==null&&arrive===null)arrive=depart+minutes*MINUTE;
+  if(arrive!==null&&depart===null)depart=arrive-minutes*MINUTE;
+ }
+ if([depart,arrive].some(at=>at!==null&&!Number.isFinite(new Date(at).getTime())))return null;
+ if(depart!==null&&arrive!==null&&(arrive<depart||
+  (minutes!==null&&(arrive-depart)/MINUTE!==minutes)))return null;
+ return {depart,arrive};
+}
+function segmentTiming(segment,context,issues,pending){
+ const {id,departAt,arriveAt,durationMinutes}=segment;
+ const depart=stamp(departAt),arrive=stamp(arriveAt);
+ if((departAt!==null&&depart===null)||(arriveAt!==null&&arrive===null)||
+  (durationMinutes!==null&&!duration(durationMinutes))){
+  issues.push(diagnostic('WHOLE_TRANSPORT_TIME_INVALID',id));return null;
+ }
+ const bounds=timeBounds(depart,arrive,durationMinutes);
+ if(!bounds){issues.push(diagnostic('WHOLE_TRANSPORT_TIME_ARITHMETIC',id));return null}
+ if(!endpointDate(bounds.depart,segment.fromStopId,'departureDate',context)||
+  !endpointDate(bounds.arrive,segment.toStopId,'arrivalDate',context)){
+  issues.push(diagnostic('WHOLE_TRANSPORT_LOCAL_DATE_MISMATCH',id));
+ }
+ if([depart,arrive,durationMinutes].includes(null))pending.push(diagnostic('WHOLE_TRANSPORT_TIMING_UNKNOWN',id));
+ return {id,...bounds};
+}
+function transportIssues(journey,context,issues,pending){
+ const rows=journey.travelSegments,expected=expectedEdges(context.stops);
+ index(rows,'WHOLE_TRANSPORT_ID_INVALID',issues);
+ if(rows.length!==expected.length)issues.push(diagnostic('WHOLE_TRANSPORT_CHAIN_INCOMPLETE'));
+ const intervals=[];let lastKnown=null;
+ for(const [i,row] of rows.entries()){
+  const edge=expected[i];
+  if(!edge||row.fromStopId!==edge.from||row.toStopId!==edge.to||row.role!==edge.role){
+   issues.push(diagnostic('WHOLE_TRANSPORT_CHAIN_MISMATCH',row.id));
+  }
+  const interval=segmentTiming(row,context,issues,pending);
+  if(!interval)continue;
+  const known=[interval.depart,interval.arrive].filter(at=>at!==null);
+  if(lastKnown!==null&&known.some(at=>at<lastKnown))issues.push(diagnostic('WHOLE_TRANSPORT_ORDER_CONFLICT',row.id));
+  if(known.length)lastKnown=Math.max(lastKnown??known[0],...known);
+  if(interval.depart!==null&&interval.arrive!==null)intervals.push(interval);
+ }
+ return intervals;
+}
+function lodgingNights(group,stop,seen,issues){
+ if(!group.nights.length)issues.push(diagnostic('WHOLE_LODGING_NIGHTS_INVALID',group.id));
+ let previous=null;
+ for(const night of group.nights){
+  if(!date(night)||!stop||night<stop.arrivalDate||night>=stop.departureDate||
+   (previous!==null&&Date.parse(night)-Date.parse(previous)!==DAY)){
+   issues.push(diagnostic('WHOLE_LODGING_NIGHTS_INVALID',group.id));
+  }
+  if(seen.has(night))issues.push(diagnostic('WHOLE_LODGING_NIGHT_DUPLICATE',group.id));
+  seen.add(night);previous=night;
+ }
+}
+function lodgingIssues(journey,context,issues,pending){
+ const groups=index(journey.lodging,'WHOLE_LODGING_ID_INVALID',issues),seen=new Set();
+ for(const group of journey.lodging){
+  lodgingNights(group,context.stops.get(group.stopId),seen,issues);
+  const options=index(group.options,'WHOLE_LODGING_OPTION_ID_INVALID',issues);
+  if(group.chosenOptionId!==null&&!options.has(group.chosenOptionId)){
+   issues.push(diagnostic('WHOLE_LODGING_SELECTION_INVALID',group.id));
+  }
+  if(group.chosenOptionId===null)pending.push(diagnostic('WHOLE_LODGING_SELECTION_UNKNOWN',group.id));
+ }
+ // No requirement to invent accommodation on an uncovered night: the model
+ // can propose overnight travel or leave accommodation unresolved.
+ return groups;
+}
+function dayBindings(journey,days,context,groups,issues,pending){
+ const byDay=new Map(days.map(day=>[day.id,day])),seen=new Set();
+ for(const binding of journey.dayBindings){
+  const day=byDay.get(binding.dayId),stop=context.stops.get(binding.stopId);
+  if(!day||!stop||seen.has(binding.dayId)||day.city!==stop.city||day.zone!==stop.zone||
+   day.date<stop.arrivalDate||day.date>stop.departureDate){
+   issues.push(diagnostic('WHOLE_DAY_BINDING_INVALID',binding.stopId,binding.dayId));
+  }
+  seen.add(binding.dayId);
+  if(binding.lodgingGroupId!==null){
+   const group=groups.get(binding.lodgingGroupId);
+   if(!group||group.stopId!==binding.stopId||!day||!group.nights.includes(day.date)){
+    issues.push(diagnostic('WHOLE_DAY_LODGING_BINDING_INVALID',binding.lodgingGroupId,binding.dayId));
+   }
+  }else if(day&&[...groups.values()].some(group=>group.stopId===binding.stopId&&group.nights.includes(day.date))){
+   issues.push(diagnostic('WHOLE_DAY_LODGING_BINDING_MISSING',null,binding.dayId));
+  }else if(day&&stop&&day.date<stop.departureDate){
+   pending.push(diagnostic('WHOLE_LODGING_NIGHT_UNKNOWN',stop.id,day.id));
+  }
+ }
+ for(const day of days){
+  if(!seen.has(day.id))issues.push(diagnostic('WHOLE_DAY_BINDING_MISSING',null,day.id));
+ }
+}
+function boundary(day,minute){
+ if(!Number.isSafeInteger(minute)||minute<0||minute>1440)throw fail();
+ const local=minute===1440?new Date(Date.parse(day.date)+DAY).toISOString().slice(0,10):day.date;
+ return Date.parse(localInstant(local,minute%1440,day.zone));
+}
+function overlap(start,end,intervals){
+ return start<end&&intervals.some(x=>x.depart<x.arrive&&start<x.arrive&&x.depart<end);
+}
+function visitOverlap(day,visit,intervals,issues){
+ try{
+  const start=boundary(day,visit.start),end=boundary(day,visit.start+visit.durationMinutes);
+  if(overlap(start,end,intervals))issues.push(diagnostic('WHOLE_VISIT_TRANSPORT_OVERLAP',visit.id,day.id));
+ }catch{issues.push(diagnostic('WHOLE_VISIT_LOCAL_TIME_REVIEW',visit.id,day.id))}
+}
+function dayTransportIssues(days,segments,intervals,issues,pending){
+ const travelIds=new Set(segments.map(s=>s.id));
+ for(const day of days){
+  for(const leg of day.legs){
+   if(travelIds.has(leg.id))issues.push(diagnostic('WHOLE_TRANSPORT_ID_REUSED',leg.id,day.id));
+   const depart=stamp(leg.departAt),arrive=stamp(leg.arriveAt);
+   const known=timeBounds(depart,arrive,leg.durationMinutes);
+   if(known&&known.depart!==null&&known.arrive!==null&&overlap(known.depart,known.arrive,intervals)){
+    issues.push(diagnostic('WHOLE_DAILY_TRANSPORT_OVERLAP',leg.id,day.id));
+   }
+   if([leg.mode,leg.departAt,leg.arriveAt,leg.durationMinutes].includes(null)){
+    pending.push(diagnostic('WHOLE_DAILY_TRANSPORT_UNKNOWN',leg.id,day.id));
+   }
+  }
+  for(const visit of day.visits)visitOverlap(day,visit,intervals,issues);
+ }
+}
+function dailyIssues(days,context,issues,pending){
+ const plan={days},coverage=referenceDateCoverage(days,context.expectedDates);
+ if(coverage.status==='invalid')issues.push(diagnostic('WHOLE_DATE_COVERAGE_INVALID'));
+ if(coverage.status==='partial')pending.push(diagnostic('WHOLE_DATE_COVERAGE_PARTIAL'));
+ issues.push(...inspectReferenceProtected(plan,context.ownedAppointments));
+ for(const item of inspectPartialReferenceSchedule(plan)){
+  (item.code==='LEG_MISSING'?pending:issues).push(item);
+ }
+}
+
+// Trusted dates and appointments come from the owner-bound request, not the
+// raw response. The task reader must separately validate the closed schema.
+// A clean result is structural consistency only, never readiness or approval.
+export function inspectWholeJourneyConsistency({journey,days},{expectedDates,ownedAppointments}={}){
+ if(!date(expectedDates?.startDate)||!date(expectedDates?.endDate)||expectedDates.startDate>expectedDates.endDate||
+  !Array.isArray(ownedAppointments)||!Array.isArray(days)||!journey||
+  !['stops','travelSegments','lodging','dayBindings'].every(key=>Array.isArray(journey[key]))){throw fail()}
+ const issues=[],pending=[];
+ const context=stopContext(journey,issues,expectedDates);
+ const intervals=transportIssues(journey,context,issues,pending);
+ const groups=lodgingIssues(journey,context,issues,pending);
+ dayBindings(journey,days,context,groups,issues,pending);
+ dailyIssues(days,{expectedDates,ownedAppointments},issues,pending);
+ dayTransportIssues(days,journey.travelSegments,intervals,issues,pending);
+ return {issues,pending};
+}
