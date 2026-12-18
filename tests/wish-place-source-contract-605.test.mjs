@@ -32,7 +32,7 @@ test('attribution: Google Maps always present and fixed; third parties named wit
   ok('WishPlaceAttributionProposed', {kind: 'google', name: 'Google Maps', url: null});
   ok('WishPlaceAttributionProposed', third);
   ok('WishPlaceAttributionProposed', {...third, url: 'https://example.test/a'});
-  for (const url of ['javascript:alert(1)', 'http://example.test/a', 'https://exa mple.test']) {
+  for (const url of ['data:text/html,x', 'ftp://example.test/a', 'http://example.test/a', 'https://exa mple.test']) {
     bad('WishPlaceAttributionProposed', {...third, url});
   }
   bad('WishPlaceAttributionProposed', {...third, name: '   '});
