@@ -260,7 +260,7 @@ function readPending(text, now = Date.now()) {
 }
 function pendingView(p) {
   const where = p.destination ? `«${p.destination}»` : 'رحلتك';
-  return {title: `برنامج ${where} كان قيد الإعداد`, text: 'لم تحفظه بعد. نسترجعه كما هو دون بحث جديد.', cta: 'استرجعه', dismiss: 'تجاهله'};
+  return {title: `برنامج ${where} كان قيد الإعداد`, text: 'نتحقق من حالة طلبك ونسترجع البرنامج دون إعادة البحث.', cta: 'استرجعه', dismiss: 'تجاهله'};
 }
 // #485: what «رحلة جديدة» becomes when the traveler leaves it. A request made in this flow (the
 // pending record is not older than the flow) is reopened from the server on return; a flow with no
