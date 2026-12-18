@@ -15,8 +15,10 @@ jobs:
       - run: |
           mkdir verification
           cd verification
+          echo "{}" > package.json
           npm install --ignore-scripts --no-audit --no-fund playwright-core@1.56.0 esbuild@0.25.12 react@19.2.3 react-dom@19.2.3 react-native-web@0.21.2
           cp -R ../mobile/ui .
+          node_modules/.bin/esbuild ui/AppShell.js ui/screens/NewTripFlow.js --loader:.js=jsx --outdir=parsed
           cp -R ../contracts .
           echo "export default 'svg';export const Circle='circle',Rect='rect',Path='path'" > svg.js
           cat > harness.jsx <<'JS'
