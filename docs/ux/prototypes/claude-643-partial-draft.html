@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تصور Claude — عرض المسودة الجزئية وحالة الانتقال والموعد (#643)</title>
+<style>
+:root{--p:#0f6b5c;--ps:#e6f2ef;--warn:#8a5a00;--warns:#fff4dc;--bad:#9b1c1c;--bads:#fdecec;--t:#1d2430;--m:#5b6675;--b:#dfe4ea;--s:#fff;--bg:#f4f6f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.6 system-ui,"IBM Plex Sans Arabic",sans-serif;color:var(--t);background:var(--bg)}
+header.doc,.tabs,.stage{max-width:1180px;margin:0 auto;padding-inline:16px}
+header.doc{padding-top:20px}
+header.doc h1{font-size:20px;margin:0 0 6px}
+header.doc p{margin:4px 0;color:var(--m)}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-block:10px}
+.tabs button{min-height:44px;padding:0 14px;border:1px solid var(--b);border-radius:22px;background:var(--s);font:inherit;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--p);color:#fff;border-color:var(--p)}
+.stage{padding-bottom:40px;display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.stage>*{min-width:0}
+.phone{width:390px;max-width:100%;background:var(--s);border:1px solid var(--b);border-radius:28px;overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.06)}
+.phone .bar{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;border-bottom:1px solid var(--b)}
+.phone .body{padding:16px;display:flex;flex-direction:column;gap:10px;min-height:640px}
+.notes{flex:1;min-width:280px;max-width:600px}
+.notes h2{font-size:16px;margin:16px 0 8px}
+.notes li{margin-bottom:6px}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th,td{border:1px solid var(--b);padding:6px 8px;text-align:start;vertical-align:top}
+h3{font-size:20px;margin:0}
+.muted{color:var(--m);font-size:13px}
+.banner{display:block;border-radius:12px;padding:10px 12px;font-size:14px}
+.banner.warn{background:var(--warns);color:var(--warn);border:1px solid #f0d49a}
+.banner.bad{background:var(--bads);color:var(--bad);border:1px solid #f3b9b9}
+.banner.info{background:var(--ps);color:var(--p);border:1px solid #bfdcd5}
+.daytabs{display:flex;gap:6px}
+.daytabs button{flex:1;min-height:44px;border:1px solid var(--b);border-radius:12px;background:var(--s);font:inherit;font-size:13px;cursor:pointer;padding:4px}
+.daytabs button[aria-selected=true]{border-color:var(--p);color:var(--p);font-weight:600}
+.card{border:1px solid var(--b);border-radius:14px;padding:10px 12px;background:var(--s)}
+.time{font-weight:700}
+.card.fixed{border-color:var(--p);background:var(--ps)}
+.card.fixed.conflict{border-color:var(--bad);background:var(--bads)}
+.badge{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;margin-inline-start:6px;background:var(--p);color:#fff}
+.leg{font-size:13px;color:var(--m);padding:2px 12px}
+.leg.state{border-inline-start:3px dashed #e0b15a;margin-inline-start:6px;padding:6px 10px;background:#fffaf0;border-radius:8px;color:var(--warn)}
+.leg.state.conflict{border-inline-start-color:var(--bad);background:var(--bads);color:var(--bad);border-inline-start-style:solid}
+.leg.state.ok{border-inline-start-color:var(--p);background:var(--ps);color:var(--p);border-inline-start-style:solid}
+.missing{border:1px dashed var(--b);border-radius:14px;padding:10px 12px;color:var(--m);font-size:14px}
+.btn{min-height:48px;border-radius:12px;border:1px solid var(--p);background:var(--p);color:#fff;font:inherit;font-weight:600;cursor:pointer;width:100%}
+.btn.out{background:var(--s);color:var(--p)}
+.btn[aria-disabled=true]{opacity:.5;cursor:not-allowed}
+.row{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+[hidden]{display:none!important}
+#checks li.fail{color:var(--bad)}
+</style>
+</head>
+<body>
+<header class="doc">
+<h1>تصور Claude — عرض المسودة الجزئية (#643)</h1>
+<p>يكمل <a href="claude-draft-unverified-leg.html">تصور #603</a>، الذي غطّى الانتقال غير المتحقق والحفظ وإعادة الفتح. هنا ما طلبته مراجعة GPT في #643: أربع حالات للانتقال قبل الموعد، وموضع الموعد المحمي، ورسالة عدم الجاهزية، والحفظ، والأيام غير المغطاة.</p>
+<p class="muted">بيانات اصطناعية من عينة العقد: مدريد 22–23 ديسمبر 2026، بالغان، جولة القصر الملكي 14:30 لمدة 90 دقيقة يوم 22، حديقة الريتيرو 10:00 يوم 23. لا طلب مدفوع.</p>
+</header>
+
+<div class="tabs" role="tablist" aria-label="حالة الانتقال قبل الموعد">
+ <button role="tab" aria-selected="true" data-s="unknown">1 · مجهول</button>
+ <button role="tab" aria-selected="false" data-s="estimate">2 · تقدير 25 دقيقة</button>
+ <button role="tab" aria-selected="false" data-s="late">3 · وصول متحقق 14:45</button>
+ <button role="tab" aria-selected="false" data-s="early">4 · وصول متحقق 14:00</button>
+ <button role="tab" aria-selected="false" data-s="range">5 · نطاق 4 أيام</button>
+ <button role="tab" aria-selected="false" data-s="changed">6 · تغيّر الموعد المحفوظ</button>
+ <button role="tab" aria-selected="false" data-s="saved">7 · بعد الحفظ</button>
+</div>
+
+<div class="stage">
+ <div class="phone" aria-label="معاينة الهاتف">
+  <div class="bar"><strong style="color:var(--p)">رِحلة</strong><span class="muted">المزيد</span></div>
+  <div class="body">
+   <h3>مدريد</h3>
+   <div class="muted" id="range">الثلاثاء 22 – الأربعاء 23 ديسمبر · بالغان</div>
+   <output class="banner warn" id="ready"></output>
+   <output class="banner info" id="savedNote" hidden>محفوظة في «رحلاتي» كمسودة. فتحناها كما حُفظت، دون بحث جديد.</output>
+   <div class="daytabs" role="tablist" aria-label="الأيام" id="daytabs"></div>
+   <div id="day1" style="display:flex;flex-direction:column;gap:6px">
+    <div class="card"><span class="time">10:00</span> · متحف البرادو<div class="muted">نحو ساعتين ونصف</div></div>
+    <div class="leg">مشيًا · 15 دقيقة <span class="muted">(تقدير)</span></div>
+    <div class="card"><span class="time">13:00</span> · غداء في حي لاس لتراس<div class="muted">نحو ساعة</div></div>
+    <div class="leg state" id="leg" role="note"></div>
+    <div class="card fixed" id="appt">
+     <span class="time">14:30</span> · جولة القصر الملكي <span class="badge">موعدك المحفوظ</span>
+     <div class="muted">22 ديسمبر · 14:30 بتوقيت مدريد · 90 دقيقة · من موعد أضفته · لا يُنقل</div>
+     <div class="muted" id="apptNote"></div>
+    </div>
+    <div class="leg">بعد الموعد: الانتقال التالي غير محسوب في هذه العينة</div>
+   </div>
+   <div id="day2" hidden style="display:flex;flex-direction:column;gap:6px">
+    <div class="card"><span class="time">10:00</span> · حديقة الريتيرو<div class="muted">نحو ساعتين</div></div>
+   </div>
+   <div id="dayMissing" hidden class="missing" role="note"></div>
+   <div class="row"><span>الإجمالي التقديري</span><strong id="total">غير محسوب</strong></div>
+   <div class="muted">لا نجمع أسعارًا ناقصة في إجمالي، ولا نؤكد توفر التذاكر.</div>
+   <button class="btn" id="save">احفظ كمسودة في «رحلاتي»</button>
+   <button class="btn out" id="go" aria-disabled="true" aria-describedby="goWhy">اعتمد البرنامج للتنفيذ</button>
+   <p class="muted" id="goWhy"></p>
+  </div>
+ </div>
+
+ <div class="notes">
+  <h2>القرارات في العرض</h2>
+  <ol>
+   <li><strong>الموعد من سجلك، لا من النموذج.</strong> الاسم والتاريخ والوقت والمنطقة الزمنية تأتي من لقطة الموعد المحفوظ. يبقى 14:30 في كل الحالات، ولا تغيّره أي نتيجة انتقال.</li>
+   <li><strong>أربع حالات للانتقال، كل منها بنص مختلف:</strong> مجهول (لا وسيلة ولا مدة ولا رقم)، تقدير (يُكتب «تقدير» ولا يؤكد الوصول)، وصول متحقق متأخر (تعارض ظاهر على الموعد نفسه ولا يتحول إلى فجوة)، وصول متحقق مبكر (يحل شرط الوقت فقط، والهامش ليس ضمانًا).</li>
+   <li><strong>عدم الجاهزية رسالة ثابتة</strong> فوق البرنامج، ويتغير سببها وحده. حتى بعد حل الانتقال تبقى المسودة مشروطة، لأن التوفر غير مؤكد.</li>
+   <li><strong>الحفظ مسموح، والاعتماد للتنفيذ لا.</strong> زر الاعتماد ظاهر لكنه معطل مع سبب مكتوب، حتى لا يبدو الحفظ اعتمادًا.</li>
+   <li><strong>الأيام غير المغطاة صريحة.</strong> في نطاق 4 أيام تظهر يومان بلا برنامج كتبويبين بلا زيارات مخترعة.</li>
+   <li><strong>تغيّر الموعد المحفوظ</strong> (سحب أو تعديل) يوقف الاعتماد على اليوم المتأثر فقط ويطلب المراجعة، ولا يحذف المسودة.</li>
+  </ol>
+
+  <h2>ما تحتاجه الواجهة من الخادم</h2>
+  <ul>
+   <li>لكل وصلة: <code>status</code> بقيم <code>unknown</code> / <code>estimated</code> / <code>verified</code> / <code>conflict</code> يشتقها الخادم، و<code>arriveAt</code> للمتحقق فقط. الواجهة الحالية تعرف <code>unverified</code> فقط.</li>
+   <li>للموعد: لقطة <code>ref</code> والمعرف المحلي والتاريخ والوقت والمنطقة الزمنية والمدة، وحالة الربط (<code>current</code> / <code>changed</code> / <code>withdrawn</code>).</li>
+   <li>لليوم: <code>transitionStatus</code> منفصل عن <code>readiness</code>، وقائمة الأيام غير المغطاة ضمن النطاق.</li>
+   <li>الإجمالي <code>null</code> حين يكون جزئيًا.</li>
+  </ul>
+
+  <h2>جدول القبول</h2>
+  <div class="tbl"><table>
+   <tr><th>الحالة</th><th>المتوقع في العرض</th></tr>
+   <tr><td>1 مجهول</td><td>لا وسيلة ولا رقم؛ 14:30 ثابت؛ اليوم 23 ظاهر؛ الإجمالي «غير محسوب».</td></tr>
+   <tr><td>2 تقدير 25</td><td>«نحو 25 دقيقة (تقدير)»؛ لا «ستصل»؛ المسودة غير جاهزة.</td></tr>
+   <tr><td>3 متحقق 14:45</td><td>تعارض على بطاقة الموعد؛ 14:30 لا يتحرك؛ الاعتماد معطل.</td></tr>
+   <tr><td>4 متحقق 14:00</td><td>شرط الوقت محلول؛ هامش 30 دقيقة ليس ضمانًا؛ ما زالت مسودة.</td></tr>
+   <tr><td>5 نطاق 4 أيام</td><td>يومان بلا برنامج، دون زيارات مخترعة، ولا ادعاء تغطية الأربعة.</td></tr>
+   <tr><td>6 تغيّر الموعد</td><td>اليوم 22 موقوف للمراجعة؛ اليوم 23 باقٍ؛ لا حذف.</td></tr>
+   <tr><td>7 بعد الحفظ</td><td>الحالة نفسها بعد إعادة الفتح، دون بحث جديد؛ زر الحفظ يختفي.</td></tr>
+  </table></div>
+
+  <h2>فحوص ذاتية</h2>
+  <ul id="checks"></ul>
+ </div>
+</div>
+
+<script>
+const S={
+ unknown:{leg:'<strong>انتقال لم نتحقق منه</strong> إلى موعدك 14:30. لا نعرف الوسيلة ولا المدة بعد، فلا تعتمد عليه في التوقيت.',cls:'',why:'انتقال واحد قبل موعدك لم نتحقق منه.',appt:''},
+ estimate:{leg:'إلى موعدك 14:30: نحو 25 دقيقة <strong>(تقدير)</strong>. التقدير لا يؤكد وصولك في الوقت.',cls:'',why:'مدة الانتقال قبل موعدك تقديرية.',appt:''},
+ late:{leg:'<strong>الوصول المتحقق 14:45</strong>، بعد بدء موعدك بربع ساعة.',cls:'conflict',why:'الوصول إلى موعدك يتأخر عن بدايته.',appt:'تعارض: الوصول 14:45 والموعد 14:30. لم نغيّر موعدك؛ عدّل ما قبله أو تواصل مع المنظم.',bad:true},
+ early:{leg:'الوصول المتحقق 14:00، قبل موعدك بـ 30 دقيقة.',cls:'ok',why:'التوقيت قبل موعدك محلول، لكن التوفر غير مؤكد والهامش ليس ضمانًا.',appt:''},
+ range:{base:'unknown',range:'الثلاثاء 22 – الجمعة 25 ديسمبر · بالغان',missing:true},
+ changed:{base:'unknown',changed:true},
+ saved:{base:'unknown',saved:true}
+};
+const $=id=>document.getElementById(id);
+let state='unknown',day=1;
+function render(){
+ const s=S[state],b=S[s.base||state];
+ const days=[{n:1,label:'الثلاثاء 22',sub:s.changed?'موعد تغيّر':'فيه انتقال غير متحقق'},{n:2,label:'الأربعاء 23',sub:''}];
+ if(s.missing)days.push({n:3,label:'الخميس 24',sub:'بلا برنامج'},{n:4,label:'الجمعة 25',sub:'بلا برنامج'});
+ if(state==='early')days[0].sub='';
+ if(state==='late')days[0].sub='فيه تعارض';
+ if(day>days.length)day=1;
+ $('daytabs').innerHTML=days.map(d=>`<button role="tab" aria-selected="${d.n===day}" data-d="${d.n}">${d.label}${d.sub?`<br><span class="muted">${d.sub}</span>`:''}</button>`).join('');
+ $('range').textContent=s.range||'الثلاثاء 22 – الأربعاء 23 ديسمبر · بالغان';
+ $('leg').className='leg state '+(b.cls||'');
+ $('leg').innerHTML=b.leg;
+ $('appt').className='card fixed'+(b.bad?' conflict':'');
+ $('apptNote').textContent=s.changed?'تغيّر هذا الموعد في سجلك بعد إعداد المسودة. لن نعتمد اليوم 22 حتى تراجعه.':b.appt;
+ const why=s.changed?'تغيّر موعدك المحفوظ بعد إعداد المسودة.':b.why;
+ $('ready').className='banner '+(b.bad||s.changed?'bad':'warn');
+ $('ready').innerHTML='<strong>مسودة، غير جاهزة للتنفيذ.</strong> '+why+(s.missing?' ويومان في النطاق بلا برنامج بعد.':'');
+ $('goWhy').textContent='لا يُعتمد للتنفيذ: '+why;
+ $('save').hidden=!!s.saved;
+ $('savedNote').hidden=!s.saved;
+ $('day1').hidden=day!==1;$('day2').hidden=day!==2;
+ $('dayMissing').hidden=day<3;
+ $('dayMissing').textContent=day>=3?'لم يُعدّ برنامج لهذا اليوم بعد. لم نضف زيارات لملئه.':'';
+ checks();
+}
+document.querySelector('.tabs').addEventListener('click',e=>{const t=e.target.closest('[data-s]');if(!t)return;state=t.dataset.s;day=1;document.querySelectorAll('.tabs [data-s]').forEach(x=>x.setAttribute('aria-selected',x===t));render()});
+$('daytabs').addEventListener('click',e=>{const t=e.target.closest('[data-d]');if(!t)return;day=+t.dataset.d;render()});
+$('go').addEventListener('click',e=>e.preventDefault());
+$('save').addEventListener('click',()=>{state='saved';document.querySelectorAll('.tabs [data-s]').forEach(x=>x.setAttribute('aria-selected',x.dataset.s==='saved'));render()});
+const results={};
+function checks(){
+ const t=document.querySelector('.phone').innerText;
+ const r=results[state]={
+  'الموعد 14:30 في البطاقة':$('appt').innerText.includes('14:30'),
+  'الإجمالي غير محسوب':$('total').textContent==='غير محسوب',
+  'رسالة عدم الجاهزية ظاهرة':$('ready').innerText.startsWith('مسودة، غير جاهزة للتنفيذ.'),
+  'الاعتماد للتنفيذ معطل':$('go').getAttribute('aria-disabled')==='true',
+  'اليوم 23 متاح':[...document.querySelectorAll('#daytabs button')].some(b=>b.textContent.includes('الأربعاء 23')),
+  'لا NaN ولا undefined':!/NaN|undefined/.test(t),
+  'لا ادعاء وصول في المجهول والتقدير':!(['unknown','estimate'].includes(S[state].base||state)&&/ستصل|تصل في الوقت/.test($('leg').innerText)),
+  'كل الأزرار 44 على الأقل':[...document.querySelectorAll('button')].filter(b=>b.offsetParent).every(b=>b.getBoundingClientRect().height>=44)
+ };
+ $('checks').innerHTML=Object.entries(r).map(([k,v])=>`<li class="${v?'':'fail'}">${v?'✓':'✗'} ${k}</li>`).join('');
+ window.__checks=results;
+}
+render();
+</script>
+</body>
+</html>
