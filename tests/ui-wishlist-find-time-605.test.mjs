@@ -120,3 +120,43 @@ test('with no time found, other wishes are offered as alternatives; none while a
   const consent = plm.wishlistPlacementView({result: fresh.p.options(fresh.body('w-2')), model: fresh.state.model, item: wishlist0.items[1], wishlist: fresh.state.wishlist});
   assert.deepEqual([Boolean(consent.consent), consent.alternatives], [true, []], 'no alternatives before the traveler allows the check');
 });
+
+test('only the latest request changes the sheet: reversed replies and a closed sheet are ignored', async () => {
+  const gate = wm.latestGate();
+  const shown = [];
+  const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return {promise, resolve}; };
+  const ask = (id, reply) => { const current = gate.start(); return reply.promise.then(r => { if (current()) shown.push(id + ':' + r); }); };
+  const a = deferred(), b = deferred();
+  const pa = ask('A', a), pb = ask('B', b);
+  b.resolve('ok'); await pb;
+  a.resolve('ok'); await pa;
+  assert.deepEqual(shown, ['B:ok'], 'A arrived last but B was the latest request');
+  const c = deferred(), d = deferred();
+  const pc = ask('C', c), pd = ask('D', d);
+  d.resolve('ok'); c.resolve('ok'); await Promise.all([pc, pd]);
+  assert.deepEqual(shown, ['B:ok', 'D:ok'], 'two alternatives with reversed replies');
+  const e = deferred();
+  const pe2 = ask('E', e);
+  gate.cancel();
+  e.resolve('refreshed'); await pe2;
+  assert.deepEqual(shown, ['B:ok', 'D:ok'], 'closed before the reply: nothing reopens');
+});
+
+test('a reply for another wish or revision does not answer the request', () => {
+  const asked = {baseRevision: 2, wishlistRevision: 2};
+  const item = {id: 'w-1'};
+  assert.equal(wm.answersRequest({wishlistItemId: 'w-1', wishlistRevision: 2, baseRevision: 2}, item, asked), true);
+  assert.equal(wm.answersRequest({wishlistItemId: 'w-2', wishlistRevision: 2, baseRevision: 2}, item, asked), false);
+  assert.equal(wm.answersRequest({wishlistItemId: 'w-1', wishlistRevision: 3, baseRevision: 2}, item, asked), false);
+});
+
+test('only this attempt\'s receipt counts as saved', () => {
+  const expected = {requestId: UUID, wishItemId: 'w-1', wishlistRevision: 2};
+  const good = {status: 'schedule_saved_after_route_review', trip: {id: 'trip-ist', revision: 3}, requestId: UUID, wishlistRevision: 3, removedWishlistItemId: 'w-1'};
+  assert.equal(wm.isOwnReceipt(good, expected), true);
+  for (const bad of [{...good, requestId: '00000000-0000-4000-8000-000000000001'}, {...good, removedWishlistItemId: 'w-2'}, {...good, wishlistRevision: 2},
+    {status: 'schedule_saved_after_route_review', trip: {id: 'trip-ist', revision: 3}}, null, {...good, trip: null}]) {
+    assert.equal(wm.isOwnReceipt(bad, expected), false);
+  }
+  assert.match(wm.RECEIPT_UNCLEAR, /نسترجع نتيجة الطلب نفسه/);
+});

@@ -182,7 +182,15 @@ function editApi(source,tripId,atomic=null){
   template:pid=>source.get(`${proposal(pid)}/route-review`),
   search:query=>source.post('/places/preview',query),
   review:(pid,selection)=>source.post(`${proposal(pid)}/route-review`,selection),
-  approve:(pid,reviewId)=>source.post(`${proposal(pid)}/route-approve`,approveBody(reviewId)),
+  approve:(pid,reviewId)=>{
+   const body=approveBody(reviewId);
+   if(!atomic)return source.post(`${proposal(pid)}/route-approve`,body);
+   // A lost reply may hide a save: say so, keep the same requestId, and accept only this attempt's receipt.
+   return source.post(`${proposal(pid)}/route-approve`,body).then(reply=>{
+    if(!wm.isOwnReceipt(reply,{requestId:body.requestId,wishItemId:atomic.wishItemId,wishlistRevision:atomic.wishlistRevision}))throw new Error(wm.RECEIPT_UNCLEAR);
+    return reply;
+   },e=>{throw e?.offline||!e?.status?new Error(wm.RECEIPT_UNCLEAR):e});
+  },
  };
 }
 function lodgingApi(source,tripId){
@@ -438,17 +446,32 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  };
  // #605 (contract #682): «جد له وقتًا» by wishlist id; the server holds the visit hours. An older
  // server rejects the body (400/405): fall back to the candidate request it understands.
+ // Only the latest request counts: a slower reply for another wish, a closed sheet or another trip
+ // is ignored, so it never replaces the traveler's latest choice.
+ const placeGate=React.useRef(null);
+ placeGate.current??=wm.latestGate();
+ const closePlacement=()=>{placeGate.current.cancel();setPlacing(null)};
+ useEffect(()=>{placeGate.current.cancel()},[program?.tripId]);
  const openWishPlacement=(item,consent=false)=>{
   if(offline){setNote(om.BLOCKED);return}
-  setPlacing(p=>p?.wish?.id===item.id?{...p,busy:true,error:null}:p);
-  const body=wm.toPlacementRequest(item,{baseRevision:program.model.revision,wishlistRevision:program.wishlist?.revision??0},consent);
-  source.post(`/trips/${program.tripId}/placement-options`,body)
+  const current=placeGate.current.start();
+  const asked={tripId:program.tripId,baseRevision:program.model.revision,wishlistRevision:program.wishlist?.revision??0};
+  setPlacing(p=>p?.wish?{...p,busy:true,error:null}:p);
+  const body=wm.toPlacementRequest(item,asked,consent);
+  source.post(`/trips/${asked.tripId}/placement-options`,body)
    .then(result=>{
+    if(!current())return;
+    // A reply for another trip, wish or revision is not this request's answer.
+    if(result&&'evidenceStatus' in result&&!wm.answersRequest(result,item,asked)){
+     setPlacing(p=>p&&{...p,busy:false,error:'تغيّر شيء أثناء الحساب؛ أعد المحاولة.'});return;
+    }
     if(!result||!('evidenceStatus' in result)){openPlacement(wm.toCandidate(item),item.id);return}
     setPlacing({wish:item,candidate:{title:item.title,place:item.place,duration:item.duration},result,busy:false,error:null,wishItemId:item.id});
    })
    .catch(e=>{
-    if(e.status===400||e.status===405){openPlacement(wm.toCandidate(item),item.id);return}
+    if(!current())return;
+    // Only an older server falls back: a current server that refuses the body says so by code.
+    if((e.status===400&&e.body?.code!=='PLACEMENT_INPUT_INVALID')||e.status===405){openPlacement(wm.toCandidate(item),item.id);return}
     setPlacing(null);
     if(e.status===404||e.status===409){
      updateWishlist(()=>source.get(`/trips/${program.tripId}/wishlist`));
@@ -463,7 +486,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   source.post(`/trips/${program.tripId}/placement-options/${optionId}/propose`,{baseRevision:program.model.revision})
    // The proposal is not saved yet: continue to its route review and approval (same flow as edits).
    .then(proposal=>{
-    const atomic=placing.wish?{requestIds:{},baseRevision:program.model.revision,wishlistRevision:placing.result.wishlistRevision}:null;
+    const atomic=placing.wish?{requestIds:{},baseRevision:program.model.revision,wishlistRevision:placing.result.wishlistRevision,wishItemId:placing.wish.id}:null;
     setEditFlow({kind:'place',activity:{title:placing.candidate.title,dayId:null},proposalId:proposal.id,wishItemId:placing.wishItemId,atomic});
     setPlacing(null);
    })
@@ -617,7 +640,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {!offline&&sl.unavailableNote(data.unavailable,dest)&&<View style={s.partial} role="status"><Banner text={sl.unavailableNote(data.unavailable,dest)}/><Button variant="outline" title="أعد المحاولة" onPress={load}/></View>}
    {dest==='trips'&&program&&placing&&<AddActivitySheet key={placing.wish?`${placing.wish.id}:${placing.result.evidenceStatus}`:'candidate'}
      view={placing.wish?plm.wishlistPlacementView({result:placing.result,model:program.model,item:placing.wish,wishlist:program.wishlist}):plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
-     onApprove={approvePlacement} onCancel={()=>setPlacing(null)} onConsent={placing.wish?()=>openWishPlacement(placing.wish,true):null}
+     onApprove={approvePlacement} onCancel={closePlacement} onConsent={placing.wish?()=>openWishPlacement(placing.wish,true):null}
      onAlternative={placing.wish?id=>{const alt=program.wishlist?.items.find(i=>i.id===id);if(alt)openWishPlacement(alt)}:null}
      onWishlist={wm.canAdd(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>}
    {dest==='trips'&&program&&editFlow&&<EditFlow kind={editFlow.kind} activity={editFlow.activity} model={program.model} locality={program.title} api={editApi(source,program.tripId,editFlow.atomic)} proposalId={editFlow.proposalId}

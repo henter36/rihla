@@ -25,6 +25,29 @@ function toPlacementRequest(item, {baseRevision, wishlistRevision}, consent = fa
   return {baseRevision, wishlistRevision, wishlistItemId: item.id, ...(consent ? {locationConsent: true} : {})};
 }
 
+// #605: a route-approve reply for a wishlist proposal counts as saved only when it is the receipt of
+// this very attempt (contract RouteReviewedSaveWishlistProposed). Anything else is not a success:
+// the app keeps the same requestId so a retry recovers the real outcome.
+const RECEIPT_UNCLEAR = 'لم نتأكد من نتيجة الحفظ. أعد المحاولة؛ نسترجع نتيجة الطلب نفسه دون إضافة ثانية.';
+function isOwnReceipt(reply, {requestId, wishItemId, wishlistRevision}) {
+  if (reply == null) return false;
+  return reply.status === 'schedule_saved_after_route_review' && reply.requestId === requestId &&
+    reply.removedWishlistItemId === wishItemId && Number.isInteger(reply.wishlistRevision) && reply.wishlistRevision > wishlistRevision &&
+    Number.isInteger(reply.trip?.revision);
+}
+
+// Only the latest find-a-time request may change the sheet. start() returns a check for that
+// request; cancel() (sheet closed, trip changed) makes every earlier check false.
+function latestGate() {
+  let seq = 0;
+  return {start() { const mine = ++seq; return () => mine === seq; }, cancel() { seq += 1; }};
+}
+// The reply must answer this request: same wish and the revisions it was asked with.
+function answersRequest(result, item, asked) {
+  if (result == null) return false;
+  return result.wishlistItemId === item.id && result.wishlistRevision === asked.wishlistRevision && result.baseRevision === asked.baseRevision;
+}
+
 // Placement candidate → WishlistAdd.item (exact contract fields).
 function toWishlistItem(candidate, source = 'placement') {
   return {title: candidate.title, place: candidate.place, duration: Number.isInteger(candidate.duration) ? candidate.duration : null, candidateId: candidate.candidateId ?? null, note: null, source};
@@ -50,4 +73,4 @@ function canAdd(wishlist, candidate) {
   return !!wishlist && (wishlist.items?.length ?? 0) < WISHLIST_LIMIT && !contains(wishlist, candidate);
 }
 
-module.exports = {wishlistView, toCandidate, toPlacementRequest, toWishlistItem, contains, canAdd, wishlistError, WISHLIST_LIMIT};
+module.exports = {wishlistView, toCandidate, toPlacementRequest, isOwnReceipt, RECEIPT_UNCLEAR, latestGate, answersRequest, toWishlistItem, contains, canAdd, wishlistError, WISHLIST_LIMIT};
