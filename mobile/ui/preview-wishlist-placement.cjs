@@ -17,7 +17,7 @@ function slots(day, window, duration) {
   const free = s => busy.every(b => s + duration <= b.start || s >= b.end);
   return [...new Set(starts)].filter(s => free(s)).map(start => {
     const end = start + duration;
-    const before = busy.filter(b => b.end <= start).at(-1);
+    const before = busy.findLast(b => b.end <= start);
     const after = busy.find(b => b.start >= end);
     return {start, end, restBefore: before ? start - before.end : null, restAfter: after ? after.start - end : null};
   });
@@ -88,7 +88,7 @@ function createWishlistPlacementPreview({getModel, setModel, getWishlist, setWis
     const next = {...wishlist, revision: wishlist.revision + 1, items: wishlist.items.filter(i => i.id !== proposal.wishlistItemId)};
     setWishlist(next);
     checked.delete(proposal.wishlistItemId);
-    const reply = {...savedReply, requestId: body.requestId, wishlistRevision: next.revision, removedWishlistItemId: proposal.wishlistItemId,
+    const reply = {...savedReply, trip: {...savedReply.trip, id: 'trip-ist', revision: proposal.next.revision}, requestId: body.requestId, wishlistRevision: next.revision, removedWishlistItemId: proposal.wishlistItemId,
       note: 'حُفظ الموعد وأزيلت الرغبة في عملية واحدة.'};
     receipts.set(body.requestId, {key, reply});
     return structuredClone(reply);

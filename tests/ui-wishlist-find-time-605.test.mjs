@@ -97,6 +97,7 @@ test('approve saves and removes the wish once; the same body recovers the reply;
   const approveBody = {reviewId: 'rv-1', requestId: UUID, baseRevision: state.model.revision, wishlistRevision: state.wishlist.revision};
   assert.deepEqual(validateAgainst('RouteApproveWishlistProposed', approveBody), []);
   const reply = p.approve(prop.id, approveBody, state.proposals[prop.id], structuredClone(saved));
+  assert.equal(wm.isOwnReceipt(reply, {...approveBody, tripId: r.tripId, wishItemId: prop.wishlistItemId}), true);
   assert.deepEqual([reply.removedWishlistItemId, reply.wishlistRevision, reply.requestId], ['w-1', 3, UUID]);
   assert.deepEqual(state.wishlist.items.map(i => i.id), ['w-2']);
   const titles = state.model.days.flatMap(d => d.items.map(i => i.title));
@@ -142,19 +143,60 @@ test('only the latest request changes the sheet: reversed replies and a closed s
   assert.deepEqual(shown, ['B:ok', 'D:ok'], 'closed before the reply: nothing reopens');
 });
 
-test('a reply for another wish or revision does not answer the request', () => {
-  const asked = {baseRevision: 2, wishlistRevision: 2};
+test('a reply must match the trip, wish and both revisions', () => {
+  const asked = {tripId: 'trip-A', baseRevision: 2, wishlistRevision: 2};
   const item = {id: 'w-1'};
-  assert.equal(wm.answersRequest({wishlistItemId: 'w-1', wishlistRevision: 2, baseRevision: 2}, item, asked), true);
-  assert.equal(wm.answersRequest({wishlistItemId: 'w-2', wishlistRevision: 2, baseRevision: 2}, item, asked), false);
-  assert.equal(wm.answersRequest({wishlistItemId: 'w-1', wishlistRevision: 3, baseRevision: 2}, item, asked), false);
+  const good = {...asked, wishlistItemId: item.id};
+  assert.equal(wm.answersRequest(good, item, asked), true);
+  for (const change of [{tripId: 'trip-B'}, {tripId: undefined}, {baseRevision: 1}, {wishlistItemId: 'w-2'}, {wishlistRevision: 3}]) {
+    assert.equal(wm.answersRequest({...good, ...change}, item, asked), false);
+  }
+});
+
+test('legacy replies and errors respect newer choices, cancellation and trip identity', async () => {
+  const gate = wm.latestGate(), shown = [], errors = [];
+  const asked = {tripId: 'trip-A', baseRevision: 2};
+  function ask(title) {
+    const pending = Promise.withResolvers();
+    const source = {post(path, payload) {
+      assert.equal(path, '/trips/trip-A/placement-options');
+      assert.deepEqual(payload, {baseRevision: 2, candidate: {title}});
+      return pending.promise;
+    }};
+    const done = wm.legacyPlacement(source, {title}, asked, gate.start(),
+      result => shown.push(result), e => errors.push(e.message));
+    return {...pending, done};
+  }
+  const a = ask('A'), b = ask('B');
+  b.resolve({...asked, options: ['B']});
+  await b.done;
+  a.resolve({...asked, options: ['A']});
+  await a.done;
+  const c = ask('C');
+  gate.cancel();
+  c.resolve(asked);
+  await c.done;
+  const d = ask('D');
+  gate.cancel();
+  d.reject(new Error('stale'));
+  await d.done;
+  const e = ask('E');
+  e.resolve({...asked, tripId: 'trip-B'});
+  await e.done;
+  const f = ask('F');
+  f.reject(new Error('current'));
+  await f.done;
+  assert.deepEqual(shown, [{...asked, options: ['B']}]);
+  assert.deepEqual(errors, [wm.PLACEMENT_CHANGED, 'current']);
 });
 
 test('only this attempt\'s receipt counts as saved', () => {
-  const expected = {requestId: UUID, wishItemId: 'w-1', wishlistRevision: 2};
+  const expected = {tripId: 'trip-ist', baseRevision: 2, requestId: UUID, wishItemId: 'w-1', wishlistRevision: 2};
   const good = {status: 'schedule_saved_after_route_review', trip: {id: 'trip-ist', revision: 3}, requestId: UUID, wishlistRevision: 3, removedWishlistItemId: 'w-1'};
   assert.equal(wm.isOwnReceipt(good, expected), true);
-  for (const bad of [{...good, requestId: '00000000-0000-4000-8000-000000000001'}, {...good, removedWishlistItemId: 'w-2'}, {...good, wishlistRevision: 2},
+  for (const bad of [{...good, trip: {id: 'trip-B', revision: 3}},
+    ...[0, 1, 2, 2.5].map(revision => ({...good, trip: {...good.trip, revision}})),
+    {...good, requestId: '00000000-0000-4000-8000-000000000001'}, {...good, removedWishlistItemId: 'w-2'}, {...good, wishlistRevision: 2},
     {status: 'schedule_saved_after_route_review', trip: {id: 'trip-ist', revision: 3}}, null, {...good, trip: null}]) {
     assert.equal(wm.isOwnReceipt(bad, expected), false);
   }

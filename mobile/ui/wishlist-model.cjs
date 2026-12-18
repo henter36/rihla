@@ -29,11 +29,11 @@ function toPlacementRequest(item, {baseRevision, wishlistRevision}, consent = fa
 // this very attempt (contract RouteReviewedSaveWishlistProposed). Anything else is not a success:
 // the app keeps the same requestId so a retry recovers the real outcome.
 const RECEIPT_UNCLEAR = 'لم نتأكد من نتيجة الحفظ. أعد المحاولة؛ نسترجع نتيجة الطلب نفسه دون إضافة ثانية.';
-function isOwnReceipt(reply, {requestId, wishItemId, wishlistRevision}) {
-  if (reply == null) return false;
+function isOwnReceipt(reply, {tripId, baseRevision, requestId, wishItemId, wishlistRevision}) {
+  if (!reply || !tripId || !requestId || !wishItemId || !Number.isSafeInteger(baseRevision)) return false;
   return reply.status === 'schedule_saved_after_route_review' && reply.requestId === requestId &&
-    reply.removedWishlistItemId === wishItemId && Number.isInteger(reply.wishlistRevision) && reply.wishlistRevision > wishlistRevision &&
-    Number.isInteger(reply.trip?.revision);
+    reply.removedWishlistItemId === wishItemId && Number.isSafeInteger(reply.wishlistRevision) && reply.wishlistRevision > wishlistRevision &&
+    reply.trip?.id === tripId && Number.isSafeInteger(reply.trip.revision) && reply.trip.revision > baseRevision;
 }
 
 // Only the latest find-a-time request may change the sheet. start() returns a check for that
@@ -42,10 +42,26 @@ function latestGate() {
   let seq = 0;
   return {start() { const mine = ++seq; return () => mine === seq; }, cancel() { seq += 1; }};
 }
-// The reply must answer this request: same wish and the revisions it was asked with.
+const PLACEMENT_CHANGED = 'تغيّر البرنامج أو قائمة الرغبات. أعد المحاولة.';
+function sameProgram(result, asked) {
+  return !!asked.tripId && result?.tripId === asked.tripId && result.baseRevision === asked.baseRevision;
+}
 function answersRequest(result, item, asked) {
-  if (result == null) return false;
-  return result.wishlistItemId === item.id && result.wishlistRevision === asked.wishlistRevision && result.baseRevision === asked.baseRevision;
+  return sameProgram(result, asked) && result.wishlistItemId === item.id && result.wishlistRevision === asked.wishlistRevision;
+}
+
+// The legacy POST is a second asynchronous step of the original request.
+async function legacyPlacement(source, candidate, asked, current, onResult, onError) {
+  let result;
+  try {
+    result = await source.post(`/trips/${asked.tripId}/placement-options`, {baseRevision: asked.baseRevision, candidate});
+  } catch (error) {
+    if (current()) onError(error);
+    return;
+  }
+  if (!current()) return;
+  if (sameProgram(result, asked)) onResult(result);
+  else onError(new Error(PLACEMENT_CHANGED));
 }
 
 // Placement candidate → WishlistAdd.item (exact contract fields).
@@ -73,4 +89,4 @@ function canAdd(wishlist, candidate) {
   return !!wishlist && (wishlist.items?.length ?? 0) < WISHLIST_LIMIT && !contains(wishlist, candidate);
 }
 
-module.exports = {wishlistView, toCandidate, toPlacementRequest, isOwnReceipt, RECEIPT_UNCLEAR, latestGate, answersRequest, toWishlistItem, contains, canAdd, wishlistError, WISHLIST_LIMIT};
+module.exports = {wishlistView, toCandidate, toPlacementRequest, isOwnReceipt, RECEIPT_UNCLEAR, latestGate, answersRequest, legacyPlacement, PLACEMENT_CHANGED, toWishlistItem, contains, canAdd, wishlistError, WISHLIST_LIMIT};

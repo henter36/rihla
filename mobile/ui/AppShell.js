@@ -187,7 +187,7 @@ function editApi(source,tripId,atomic=null){
    if(!atomic)return source.post(`${proposal(pid)}/route-approve`,body);
    // A lost reply may hide a save: say so, keep the same requestId, and accept only this attempt's receipt.
    return source.post(`${proposal(pid)}/route-approve`,body).then(reply=>{
-    if(!wm.isOwnReceipt(reply,{requestId:body.requestId,wishItemId:atomic.wishItemId,wishlistRevision:atomic.wishlistRevision}))throw new Error(wm.RECEIPT_UNCLEAR);
+    if(!wm.isOwnReceipt(reply,{tripId,baseRevision:body.baseRevision,requestId:body.requestId,wishItemId:atomic.wishItemId,wishlistRevision:atomic.wishlistRevision}))throw new Error(wm.RECEIPT_UNCLEAR);
     return reply;
    },e=>{throw e?.offline||!e?.status?new Error(wm.RECEIPT_UNCLEAR):e});
   },
@@ -263,6 +263,13 @@ function checklistProps(focus,checksText,toggleCheck){
 
 const tabBadge=(phase,badge)=>phase==='during'?null:badge;
 const previewLabel=preview=>preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي';
+
+const hasProgramFlow=(sheet,placing,editFlow)=>!!(sheet||placing||editFlow);
+function ShellStatus({fontsLoaded,data,error,load,onExit,tab,store}){
+ if(!fontsLoaded||(!data&&!error))return <SafeAreaView style={s.center}><ActivityIndicator color={c.primary}/></SafeAreaView>;
+ // A remembered development connection can go stale (#306): leave it from the error screen too.
+ return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/>{onExit&&<Button variant="quiet" title="غيّر الاتصال" onPress={()=>{tab?.clear();store?.clear();onExit()}}/>}</SafeAreaView>;
+}
 
 export default function AppShell({source,today,name,onExit,offlineStore}){
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
@@ -435,14 +442,14 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  },[data,today]);
 
  const [placing,setPlacing]=useState(null);// {candidate,result,busy,error}
- const openPlacement=(chosen,wishItemId=null)=>{
-  if(offline){setNote(om.BLOCKED);return}
-  const candidate=chosen;
-  if(!candidate){setNote('أضف المكان إلى قائمة الرغبات، ثم اختر «جد له وقتًا».');return}
-  const body={baseRevision:program.model.revision,candidate};
-  source.post(`/trips/${program.tripId}/placement-options`,body)
-   .then(result=>setPlacing({candidate,result,busy:false,error:null,wishItemId}))
-   .catch(e=>setNote(e.status===404||e.status===405?'اقتراح أفضل موعد غير متاح من الخادم بعد.':(e.message||'تعذر حساب المواعيد')));
+ const placementError=e=>{
+  setPlacing(null);
+  setNote(e?.status===404||e?.status===405?'اقتراح أفضل موعد غير متاح من الخادم بعد.':(e?.message||'تعذر حساب المواعيد'));
+ };
+ const openPlacement=(item,asked,current)=>{
+  const candidate=wm.toCandidate(item);
+  return wm.legacyPlacement(source,candidate,asked,current,
+   result=>setPlacing({candidate,result,busy:false,error:null,wishItemId:item.id}),placementError);
  };
  // #605 (contract #682): «جد له وقتًا» by wishlist id; the server holds the visit hours. An older
  // server rejects the body (400/405): fall back to the candidate request it understands.
@@ -451,7 +458,11 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const placeGate=React.useRef(null);
  placeGate.current??=wm.latestGate();
  const closePlacement=()=>{placeGate.current.cancel();setPlacing(null)};
- useEffect(()=>{placeGate.current.cancel()},[program?.tripId]);
+ React.useLayoutEffect(()=>{
+  const gate=placeGate.current;
+  setPlacing(null);
+  return ()=>gate.cancel();
+ },[program?.tripId,program?.model?.revision,dest]);
  const openWishPlacement=(item,consent=false)=>{
   if(offline){setNote(om.BLOCKED);return}
   const current=placeGate.current.start();
@@ -463,15 +474,15 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
     if(!current())return;
     // A reply for another trip, wish or revision is not this request's answer.
     if(result&&'evidenceStatus' in result&&!wm.answersRequest(result,item,asked)){
-     setPlacing(p=>p&&{...p,busy:false,error:'تغيّر شيء أثناء الحساب؛ أعد المحاولة.'});return;
+     placementError(new Error(wm.PLACEMENT_CHANGED));return;
     }
-    if(!result||!('evidenceStatus' in result)){openPlacement(wm.toCandidate(item),item.id);return}
+    if(!result||!('evidenceStatus' in result)){return openPlacement(item,asked,current)}
     setPlacing({wish:item,candidate:{title:item.title,place:item.place,duration:item.duration},result,busy:false,error:null,wishItemId:item.id});
    })
    .catch(e=>{
     if(!current())return;
     // Only an older server falls back: a current server that refuses the body says so by code.
-    if((e.status===400&&e.body?.code!=='PLACEMENT_INPUT_INVALID')||e.status===405){openPlacement(wm.toCandidate(item),item.id);return}
+    if((e.status===400&&e.body?.code!=='PLACEMENT_INPUT_INVALID')||e.status===405){return openPlacement(item,asked,current)}
     setPlacing(null);
     if(e.status===404||e.status===409){
      updateWishlist(()=>source.get(`/trips/${program.tripId}/wishlist`));
@@ -618,12 +629,10 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  };
  const homeAction=v=>{setNote('');if(v.action==='now'){setDest('now');return}if(v.action==='flexible'){openFlexible(v.tripId);return}setDest('trips');void openProgram(v.tripId)};
 
- const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!(sheet||placing||editFlow)),today);
- if(!fontsLoaded||(!data&&!error))return <SafeAreaView style={s.center}><ActivityIndicator color={c.primary}/></SafeAreaView>;
- // A remembered development connection can go stale (#306): leave it from the error screen too.
- if(!data)return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/>{onExit&&<Button variant="quiet" title="غيّر الاتصال" onPress={()=>{tab?.clear();store?.clear();onExit()}}/>}</SafeAreaView>;
+ const flowOpen=hasProgramFlow(sheet,placing,editFlow);// one full-screen flow at a time over the program
+ const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!flowOpen),today);
+ if(!fontsLoaded||!data)return <ShellStatus {...{fontsLoaded,data,error,load,onExit,tab,store}}/>;
  const phase=nav.phaseOf(data.focus);
- const flowOpen=!!(sheet||placing||editFlow);// one full-screen flow at a time over the program
  const refTrip=program&&rv.fromTripModel(program.model);
  const updatedReference=(model,message)=>{
   persist({models:{[model.id]:model}});
