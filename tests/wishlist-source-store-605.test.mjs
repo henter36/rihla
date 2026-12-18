@@ -32,7 +32,7 @@ test('server-generated references round-trip across connections without storing 
  assert.deepEqual(saved,{resultId:rows[0].resultId,placeId:'place_1',name:'Puppet Museum',address:'Madrid',point:{latitude:40.4,longitude:-3.7},expiresAt:2000});
  rows[0].point.latitude=0;
  assert.equal(a.getSearchResult('one',rows[0].resultId).point.latitude,40.4);
- assert.deepEqual(Object.keys(JSON.parse(db.prepare('SELECT body FROM owned_wishlist_sources LIMIT 1').get().body)).sort(),['address','name','placeId','point']);
+ assert.deepEqual(Object.keys(JSON.parse(db.prepare('SELECT body FROM owned_wishlist_sources LIMIT 1').get().body)).sort((a,b)=>a.localeCompare(b)),['address','name','placeId','point']);
 });
 test('identical trip IDs across owners never allow cross-owner or cross-trip reference reads',t=>{
  const {access}=setup(t), a=access('A'), b=access('B');
