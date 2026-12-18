@@ -49,7 +49,7 @@ function transport(value){
  return {...value,fromPlace:place(value.fromPlace),toPlace:place(value.toPlace),
   departAt:timestamp(value.departAt),arriveAt:timestamp(value.arriveAt),
   timing:fact(value.timing),duration:fact(value.duration),...costFields(value.cost,value.costEvidence),
-  alternatives:value.alternatives.map(alternative),note:optionalLabel(value.note),...proposal};
+  alternatives:value.alternatives.map(item=>alternative(item)),note:optionalLabel(value.note),...proposal};
 }
 function lodgingOption(value){
  const pricePerNight=estimate(value.pricePerNight,value.priceEvidence);
@@ -58,7 +58,7 @@ function lodgingOption(value){
   location:fact(value.location),sourceIds:[],...proposal};
 }
 function lodgingGroup(group){
- return {...group,selection:group.chosenOptionId===null?'unselected':'proposed',options:group.options.map(lodgingOption)};
+ return {...group,selection:group.chosenOptionId===null?'unselected':'proposed',options:group.options.map(item=>lodgingOption(item))};
 }
 function dailyLeg(leg){
  return {...leg,departAt:timestamp(leg.departAt),arriveAt:timestamp(leg.arriveAt),
@@ -66,14 +66,14 @@ function dailyLeg(leg){
 }
 function projectedPlan(value){
  const {plan}=projectUnverifiedReferenceDraft(value);
- return {legacy:plan,version2:{...plan,version:2,days:plan.days.map(day=>({...day,legs:day.legs.map(dailyLeg)}))}};
+ return {legacy:plan,version2:{...plan,version:2,days:plan.days.map(day=>({...day,legs:day.legs.map(item=>dailyLeg(item))}))}};
 }
 function candidate(value,context,plan){
  const {journey}=value;
  return {version:2,origin:{...journey.origin,country:optionalLabel(journey.origin.country)},
   startDate:context.startDate,endDate:context.endDate,travelers:structuredClone(context.travelers),
   stops:journey.stops.map(stop=>({...stop,country:optionalLabel(stop.country)})),
-  travelSegments:journey.travelSegments.map(transport),lodging:journey.lodging.map(lodgingGroup),
+  travelSegments:journey.travelSegments.map(item=>transport(item)),lodging:journey.lodging.map(item=>lodgingGroup(item)),
   dayBindings:structuredClone(journey.dayBindings),referencePlan:plan,bookingExecuted:false};
 }
 
@@ -146,7 +146,7 @@ export function projectWholeReferenceJourney({response,input,ownedAppointments}=
  // Moving an unsupported event into options may leave a gap in adjacency.
  // Preserve the unverified candidate; never call it an acceptable v2 draft.
  if(projected.legacy.issues.length)issues.push(issue('WHOLE_DAILY_EVENT_REVIEW'));
- if(issues.length||pending.some(pendingDaily)){
+ if(issues.length||pending.some(item=>pendingDaily(item))){
   return {status:'review_needed',candidate:draft,issues,pending};
  }
  // Nullable main transport timing and unselected lodging have a proposed

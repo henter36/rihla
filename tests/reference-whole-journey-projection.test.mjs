@@ -11,7 +11,7 @@ const input=ex.input;
 const omit=(value,keys)=>Object.fromEntries(Object.entries(value).filter(([key])=>!keys.includes(key)));
 const proposalFields=['origin','bookingStatus','protectedBookingId'];
 function modelClaim(value){
- if(Array.isArray(value))return value.map(modelClaim);
+ if(Array.isArray(value))return value.map(item=>modelClaim(item));
  if(value===null||typeof value!=='object')return value;
  if(Object.hasOwn(value,'verification'))return {basis:value.basis,citations:[]};
  return Object.fromEntries(Object.entries(value).filter(([key])=>key!=='fetchedAt').map(([key,item])=>[key,modelClaim(item)]));
