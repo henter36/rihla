@@ -98,7 +98,7 @@ function samePlace(item, place) {
   if (saved.length === 1) {
     // A single address component can be specific if it includes a building number.
     // A locality alone cannot establish venue identity.
-    return /[0-9]/.test(saved[0]) && containsWords(new Set(words(place.address)), saved[0]);
+    return /\d/.test(saved[0]) && containsWords(new Set(words(place.address)), saved[0]);
   }
   const locality = saved.at(-1);
   const localIndex = returned.findIndex((part, i) => i > 0 && containsWords(new Set(words(part)), locality));

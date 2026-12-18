@@ -130,7 +130,8 @@ test('a malformed refresh context cannot replace the previous evidence or publis
   const previous = {...museum, checkedAt: new Date(NOW - 15 * DAY).toISOString()};
   ev.write('trip-1', 'w1', previous);
   const refreshed = {...museum, checkedAt: new Date(NOW).toISOString(), version: 2};
-  const {['2027-01-04']: omitted, ...missingDate} = refreshed.days;
+  const missingDate = {...refreshed.days};
+  delete missingDate['2027-01-04'];
   const unknown = Object.fromEntries(DATES.map(d => [d, regular]));
   for (const invalid of [
     {...refreshed, timeZone:'America/New_York'},
