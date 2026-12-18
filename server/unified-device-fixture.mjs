@@ -1,8 +1,8 @@
 // A separate synthetic acceptance session. The operator supplies the exact
 // approved request template and fake model result before the host starts.
 // The HTTP body contributes only a correlation UUID after exact comparison.
-import {DatabaseSync} from 'node:sqlite';
-import {initializeGenerationJobMetadata} from './generation-job-store.mjs';
+import {createUnifiedFixtureDatabase} from './unified-fixture-database.mjs';
+export {createUnifiedFixtureDatabase} from './unified-fixture-database.mjs';
 import {createUnifiedFixtureHttp} from './unified-fixture-http.mjs';
 import {matchesUnifiedFixtureShape} from './unified-saved-fixture-reader.mjs';
 
@@ -19,18 +19,6 @@ function approvedScenario(value){
   request.context.fixedAppointmentRefs.length||request.context.selectedPlaceRefs.length||
   ![1,2].includes(model?.schemaVersion)){throw fail()}
  return {request,model};
-}
-export function createUnifiedFixtureDatabase(){
- const db=new DatabaseSync(':memory:');
- try{
-  db.exec(`PRAGMA foreign_keys=ON;
-   CREATE TABLE owned_trips(id TEXT PRIMARY KEY NOT NULL,owner_id TEXT NOT NULL,revision INTEGER NOT NULL,
-    body TEXT NOT NULL,UNIQUE(owner_id,id));
-   CREATE TABLE owned_attempts(owner_id TEXT NOT NULL,id TEXT NOT NULL,created_at INTEGER NOT NULL,
-    status TEXT NOT NULL CHECK(status IN ('started','draft_ready','blocked','saved')),PRIMARY KEY(owner_id,id));`);
-  initializeGenerationJobMetadata(db);
-  return db;
- }catch(error){db.close();throw error}
 }
 export function createUnifiedDeviceSession({scope,clock=Date.now,scenario}){
  const {request,model}=approvedScenario(scenario);
