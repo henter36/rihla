@@ -17,7 +17,7 @@ import sys
 import subprocess
 from pathlib import Path
 from playwright.sync_api import expect
-from web_fixture_603 import API, WEB, run
+from web_fixture_603 import API, WEB, REPLIES, run
 
 PROJECT = Path(__file__).resolve().parents[1]
 REQUEST = '11111111-1111-4111-8111-111111111111'
@@ -62,6 +62,9 @@ def check_model_input(body):
 
 def verify(page, calls, click, *, with_stay, whole=False):
     sent = []
+    approvals = []
+    drafts = {}
+    REPLIES['/me/trips'] = {'trips': []}
 
     def itineraries(route):
         req = route.request
@@ -77,8 +80,14 @@ def verify(page, calls, click, *, with_stay, whole=False):
             if whole:
                 check_model_input(sent[-1])
             return route.fulfill(status=202, headers=headers, json={'requestId': REQUEST, 'status': 'draft_ready'})
+        if whole and op == 'approve' and req.method == 'POST':
+            assert req.url == API + '/itineraries/' + REQUEST + '/approve'
+            approvals.append(req.post_data_json)
+            receipt = save_example(sent[-1], approvals[-1], drafts[REQUEST])
+            return route.fulfill(headers=headers, json=receipt)
         if op == REQUEST and req.method == 'GET':
-            return route.fulfill(headers=headers, json=journey_draft(sent[-1]) if whole else draft(sent[-1]))
+            drafts[REQUEST] = journey_draft(sent[-1]) if whole else draft(sent[-1])
+            return route.fulfill(headers=headers, json=drafts[REQUEST])
         return route.abort()
 
     def label(title):
@@ -125,6 +134,7 @@ def verify(page, calls, click, *, with_stay, whole=False):
         expect(page.get_by_text('العودة · طيران', exact=False)).to_be_visible()
         expect(page.get_by_text('خيارات المبيت لهذه الليلة')).to_have_count(0)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        verify_readback(page, click, calls, approvals, sent)
         return
     expect(button('اقترح البرنامج')).to_be_disabled()
     click('استخدم ' + POINT)
@@ -151,10 +161,58 @@ def verify(page, calls, click, *, with_stay, whole=False):
     assert not any(method == 'POST' for method, url in calls)
 
 
+def save_example(body, approval, draft):
+    # Synthetic approval and reads only. Use the submitted draft, never a second generation.
+    example = json.loads((PROJECT / 'contracts/examples/proposed/reference-journey-envelopes.json').read_text())
+    assert approval == example['approve']
+    receipt = example['saved']
+    assert receipt['trip']['id'] == draft['trip']['id']
+    summary = example['summary']
+    summary.update(destination=body['destination'], startDate=body['startDate'], endDate=body['endDate'],
+                   travelers=body['travelers'])
+    summary['stages']['plan'] = {'done': 4, 'total': 4}
+    REPLIES['/me/trips'] = {'trips': [summary]}
+    REPLIES['/trips/' + summary['id'] + '/model'] = {
+        'kind': summary['kind'], **receipt['trip'], 'journey': draft['journey']}
+    return receipt
+
+
+def verify_readback(page, click, calls, approvals, sent):
+    page.get_by_role('checkbox').click()
+    click('احفظ الرحلة')
+    back = page.get_by_text('→ رحلاتي', exact=True)
+    expect(back).to_be_visible()
+    assert len(approvals) == 1
+    model = API + '/trips/' + REPLIES['/me/trips']['trips'][0]['id'] + '/model'
+    expect(page.get_by_text('الذهاب · طيران', exact=False)).to_be_visible()
+    before = calls.count(('GET', model))
+    assert before >= 1
+    page.reload()
+    click('إعدادات التطوير')
+    page.get_by_placeholder('عنوان خادم الاختبار').fill(API)
+    click('متابعة')
+    page.get_by_placeholder('رمز الاختبار المؤقت').fill('rihla-fixture-webcheck')
+    click('اتصل بالخادم')
+    click('افتح الواجهة الجديدة على هذا الخادم')
+    click('عرض البرنامج')
+    expect(back).to_be_visible()
+    back.click()
+    click('افتح البرنامج')
+    expect(page.get_by_text('الذهاب · طيران', exact=False)).to_be_visible()
+    page.get_by_text('اليوم 3', exact=True).click()
+    expect(page.get_by_text('بديل · طيران', exact=False)).to_be_visible()
+    assert 'مبيت إشبيلية' in page.locator('body').inner_text()
+    assert calls.count(('GET', model)) >= before + 2
+    assert len(sent) == len(approvals) == 1
+
+
 def journey_draft(body):
     from datetime import date
     sample = json.loads((PROJECT / 'contracts/examples/proposed/reference-whole-journey-v2.json').read_text())['draft']
     shift = date.fromisoformat(body['startDate']) - date.fromisoformat(sample['journey']['startDate'])
+    # Test-only response for an eligible draft. The published example remains read-only.
+    sample['canApprove'] = True
+    sample['expiresAt'] = body['startDate'] + 'T00:00:00Z'
     sample['journey']['travelers'] = body['travelers']
     return json.loads(re.sub(r'2026-12-2[2-5]', lambda m: (date.fromisoformat(m[0]) + shift).isoformat(), json.dumps(sample)))
 

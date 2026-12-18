@@ -81,7 +81,7 @@ function buildRequest(form, requestId, now = Date.now()) {
   const max = PACES.find(p => p.value === pace)?.max;
   const point = form.wholeJourney && !form.basePlace.trim() && !form.dayPoint?.trim() ? undefined : dayBase(form);
   const build = form.wholeJourney ? gf.buildWholeGeneration : gf.buildGeneration;
-  const legacy = {origin: form.origin, destination: form.destination, startDate: form.startDate, endDate: endDate(form), basePlace: point, zone, mode: mode || undefined, start: form.start, end: form.end, interests: form.interests, maxDailyActivities: max ? String(max) : '', minGap: '', fixed: form.fixed ?? []};
+  const legacy = {selectedHours: form.selectedHours, origin: form.origin, destination: form.destination, startDate: form.startDate, endDate: endDate(form), basePlace: point, zone, mode: mode || undefined, start: form.start, end: form.end, interests: form.interests, maxDailyActivities: max ? String(max) : '', minGap: '', fixed: form.fixed ?? []};
   // «من المسافرون؟» (owner, 11 Dec): asked in the first step; GenerationInput.travelers.
   if (!Number.isInteger(form.adults) || form.adults < 1 || form.adults > MAX_PARTY) throw new Error(`عدد البالغين من 1 إلى ${MAX_PARTY}.`);
   if (!Number.isInteger(form.children) || form.children < 0 || form.children > MAX_PARTY) throw new Error(`عدد الأطفال من 0 إلى ${MAX_PARTY}.`);
@@ -100,7 +100,9 @@ function setDayHour(form, key, minute) {
   const h = dayHours(form);
   const lo = key === 'start' ? h.startMin : h.endMin, hi = key === 'start' ? h.startMax : h.endMax;
   if (!Number.isInteger(minute) || minute < lo || minute > hi) return form;
-  return {...form, [key]: f.clock(minute)};
+  const next = {...form, [key]: f.clock(minute)};
+  if (form.wholeJourney) next.selectedHours = {...form.selectedHours, [key]: true};
+  return next;
 }
 
 // Validate before asking for a request id, so a form error costs no server call.

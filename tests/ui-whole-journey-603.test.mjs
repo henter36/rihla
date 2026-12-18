@@ -51,11 +51,21 @@ test('whole journey keeps explicit choices and accepts destinations outside the 
   assert.notEqual(nt.attemptKey(other,now),nt.attemptKey(custom,now));
 });
 
-test('whole journey omits prices without a timestamp and keeps the lodging option',()=>{
+test('explicitly returning to a default hour still records the traveler choice',()=>{
+  const first=nt.setDayHour(form,'start',570);
+  const restored=nt.setDayHour(first,'start',540);
+  assert.deepEqual(nt.buildRequest(restored,requestId,now).planning,{start:540});
+  assert.notEqual(nt.attemptKey(restored,now),nt.attemptKey(form,now));
+});
+
+test('a budget estimate is distinct from an observed price',()=>{
   const j=structuredClone(sample.draft.journey);
   const cost=j.lodging[0].options[0].pricePerNight;
   const first=()=>JSON.stringify(whole.journeyRows(j,'d1'));
   assert.match(first(),/مبيت مدريد/);
+  assert.match(first(),/تقدير النموذج للميزانية/);
+  assert.doesNotMatch(first(),/سعر مرصود/);
+  j.lodging[0].options[0].priceEvidence.basis='unknown';
   assert.equal(first().includes(cost.amount+' '+cost.currency),false);
   cost.fetchedAt='2026-12-15T07:30:00Z';
   assert.equal(first().includes(cost.amount+' '+cost.currency),true);
@@ -110,4 +120,28 @@ test('draft and saved days use returned starts, transport and matching nights on
   assert.match(rows('d4'),/العودة · طيران/);
   assert.doesNotMatch(rows('d4'),/خيارات المبيت/);
   assert.deepEqual(whole.journeyRows(saved.journey,'unknown'),[]);
+});
+
+test('whole approval requires the reviewed draft identity, next revision and no booking',()=>{
+  const {draft,saved}=sample;
+  const trip={id:saved.id,revision:saved.revision};
+  const reply={status:'itinerary_saved',trip,bookingExecuted:false};
+  assert.equal(whole.savedRevision(reply,draft),saved.revision);
+  for(const invalid of [null,{}, {...reply,status:'pending'}, {...reply,bookingExecuted:true},
+    {...reply,trip:{...trip,id:'another'}}, {...reply,trip:draft.trip}, {...reply,trip:{...trip,revision:99}}]){
+    assert.equal(whole.savedRevision(invalid,draft),null);
+  }
+});
+
+test('saved journey reads cannot lose travel and lodging or fall behind the receipt',async()=>{
+  const {matchesTrip}=await import('../mobile/ui/program-refresh.cjs');
+  const {saved}=sample;
+  const {id,revision}=saved;
+  const bare={kind:saved.kind,id,revision,referencePlan:saved.journey.referencePlan};
+  assert.equal(matchesTrip(saved,id,null,revision),true);
+  assert.equal(matchesTrip(saved,id,null,revision+1),false);
+  assert.equal(matchesTrip(bare,id,null,revision),false);
+  assert.equal(matchesTrip(bare,id,saved),false);
+  assert.equal(matchesTrip({...saved,journey:{}},id),false);
+  assert.equal(matchesTrip(bare,id),true);
 });

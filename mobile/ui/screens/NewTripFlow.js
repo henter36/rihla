@@ -20,6 +20,7 @@ const ap=require('../auto-places.cjs');
 const am=require('../auto-mode.cjs');
 const fm=require('../fixed-model.cjs');
 const rv=require('../reference-plan-view.cjs');
+const {savedRevision}=require('../whole-journey.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
 function Chips({options,values,onToggle,label}){
@@ -390,8 +391,10 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   try{
    const r=await api.approveReference(attempt,rv.saveBody(reference.revision,reference.draftOnly));
    const id=rv.savedTripId(r);
+   const revision=reference.journey?savedRevision(r,draft):undefined;
+   if(!id||revision===null)throw new Error('تعذر التحقق من إيصال حفظ الرحلة.');
    onAttempt?.(null);
-   if(id){onSaved(id,r?.trip?.destination??form.destination.trim(),reference.draftOnly)}
+   onSaved(id,r?.trip?.destination??form.destination.trim(),reference.draftOnly,revision);
   }catch(e){
    const out=rv.saveError(e);
    setError(out.text);setAccepted(false);

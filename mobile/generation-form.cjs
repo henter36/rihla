@@ -24,8 +24,8 @@ function buildWholeGeneration(f,id,consent,now=Date.now()){
  const planning={};
  if(basePlace)planning.basePlace=basePlace;
  if(mode)planning.mobility={kind:'prefer',modes:[mode]};
- if(f.start!=='09:00')planning.start=start;
- if(f.end!=='20:00')planning.end=end;
+ if(f.selectedHours?.start||f.start!=='09:00')planning.start=start;
+ if(f.selectedHours?.end||f.end!=='20:00')planning.end=end;
  return {...body,origin:f.origin.trim(),planning};
 }
 function checkOverlap(rows){

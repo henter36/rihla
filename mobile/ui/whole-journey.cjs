@@ -18,17 +18,19 @@ const roles = {outbound:'الذهاب',intercity:'بين المدن',return:'ا�
 const units = {person:'للشخص',party:'للمجموعة',vehicle:'للمركبة',room:'للغرفة'};
 const join = parts => parts.filter(Boolean).join(' · ');
 const time = stamp => stamp?.slice(0,16).replace('T',' ');
-function price(cost) {
-  if (!cost?.fetchedAt || !Number.isFinite(Date.parse(cost.fetchedAt))) return null;
-  if (!Number.isFinite(cost.amount) || cost.amount < 0 || !units[cost.unit]) return null;
-  return `تقدير للمقارنة ${cost.amount} ${cost.currency} ${units[cost.unit]} · رُصد في ${time(cost.fetchedAt)}`;
+function price(cost,evidence) {
+  if (!Number.isFinite(cost?.amount) || cost.amount < 0 || !units[cost.unit]) return null;
+  const amount = `${cost.amount} ${cost.currency} ${units[cost.unit]}`;
+  if (evidence?.basis === 'model_estimate') return 'تقدير النموذج للميزانية · '+amount+' · لا يمثل عرض سعر';
+  if (!cost.fetchedAt || !Number.isFinite(Date.parse(cost.fetchedAt))) return null;
+  return `سعر مرصود · ${amount} · رُصد في ${time(cost.fetchedAt)}`;
 }
 function status(item) {
   if (item.bookingStatus === 'confirmed_from_evidence') return 'حجز موثّق';
   if (item.bookingStatus === 'traveler_reported') return 'بحسب المسافر';
   return 'مقترح';
 }
-const mode = item => join([modes[item.mode] ?? 'انتقال',item.durationMinutes == null ? null : item.durationMinutes+' دقيقة',price(item.cost)]);
+const mode = item => join([modes[item.mode] ?? 'انتقال',item.durationMinutes == null ? null : item.durationMinutes+' دقيقة',price(item.cost,item.costEvidence)]);
 function transport(segment) {
   const route = 'من '+segment.fromPlace.name+' إلى '+segment.toPlace.name;
   return {title:join([roles[segment.role],mode(segment),status(segment)]),
@@ -50,7 +52,14 @@ function journeyRows(j,dayId) {
   const rows = j.travelSegments.filter(t=>belongs(t,day,j,binding)).map(segment=>transport(segment));
   const group = j.lodging.find(g=>binding && g.id===binding.lodgingGroupId && g.stopId===binding.stopId && g.nights.includes(day.date));
   if (group?.options.length) rows.push({title:'خيارات المبيت لهذه الليلة',lines:group.options.map(o=>
-    join([o.name,o.area,status(o),price(o.pricePerNight)]))});
+    join([o.name,o.area,status(o),price(o.pricePerNight,o.priceEvidence)]))});
   return rows;
 }
-module.exports = {wholePlan,journeyRows};
+// An uncertain acknowledgement must leave the pending request available for recovery.
+function savedRevision(reply,draft) {
+  const trip=reply?.trip;
+  if (reply?.status!=='itinerary_saved' || reply.bookingExecuted!==false) return null;
+  if (!trip?.id || trip.id!==draft?.trip?.id || !Number.isSafeInteger(trip.revision)) return null;
+  return trip.revision===draft.trip.revision+1 ? trip.revision : null;
+}
+module.exports = {wholePlan,journeyRows,savedRevision};
