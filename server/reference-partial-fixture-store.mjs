@@ -5,6 +5,7 @@ import {generationJobAccess,generationInputFingerprint} from './generation-job-s
 import {GENERATION_LIMITS} from './itinerary-planner.mjs';
 import {partialReferenceTaskDefinition} from './reference-partial-task-definition.mjs';
 import {projectPartialReferenceDraft,projectPartialReferenceTaskDraft,validatePartialReferenceDraft} from './reference-partial-draft.mjs';
+import {bindDisplayAppointments,projectPartialDisplay,validateStoredDisplayPlan} from './reference-partial-display.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
 const invalid=()=>fail('REFERENCE_PARTIAL_RECORD_INVALID');
@@ -57,12 +58,18 @@ function checkedTrip(trip,context){
  if(!exact(trip,['id','revision','referencePlan'])||!uuid(trip.id)||!revision(trip.revision)){throw invalid()}
  return {...trip,referencePlan:validatePartialReferenceDraft(trip.referencePlan,context)};
 }
-function checkedRecord(record,context,requestId,kind,taskFingerprint){
+function recordEnvelope(record,requestId,kind){
  const saved=kind==='private_reference_trip';
  const versionKey=saved?'schemaVersion':'version';
  if(!exact(record,[versionKey,'kind','requestId','contextFingerprint','trip'])||
   record[versionKey]!== (saved?3:5)||record.kind!==kind||record.requestId!==requestId||
-  record.contextFingerprint!==boundContextDigest(context,taskFingerprint)){throw invalid()}
+  typeof record.contextFingerprint!=='string'||!/^[a-f0-9]{64}$/.test(record.contextFingerprint)||
+  !exact(record.trip,['id','revision','referencePlan'])||!uuid(record.trip.id)||!revision(record.trip.revision)){throw invalid()}
+ return record;
+}
+function checkedRecord(record,context,requestId,kind,taskFingerprint){
+ recordEnvelope(record,requestId,kind);
+ if(record.contextFingerprint!==boundContextDigest(context,taskFingerprint)){throw invalid()}
  return {...record,trip:checkedTrip(record.trip,context)};
 }
 function localDate(zone,at){
@@ -90,16 +97,26 @@ function transaction(db,operation){
  catch(error){db.exec('ROLLBACK');throw error}
 }
 
-export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readContext,taskVersion=1}={}){
+export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readContext,taskVersion=1,readDisplayAppointment,readDisplayEvidence}={}){
  assertMemory(db);
  if(typeof ownerId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(ownerId)||typeof readContext!=='function'){
   throw fail('REFERENCE_PARTIAL_CONTEXT_REQUIRED');
  }
  if(![1,2].includes(taskVersion)){throw invalid()}
+ const displayEnabled=typeof readDisplayAppointment==='function';
+ if((readDisplayAppointment!==undefined&&!displayEnabled)||
+  (readDisplayEvidence!==undefined&&(!displayEnabled||typeof readDisplayEvidence!=='function'))){throw invalid()}
  // The host fixes the task version, never the incoming HTTP request.
  const taskFingerprint=taskVersion===2?partialReferenceTaskDefinition().fingerprint:null;
  const project=taskVersion===2?projectPartialReferenceTaskDraft:projectPartialReferenceDraft;
  initializeIntegrity(db);
+ // Opt-in fixture metadata only. The legacy format and v1/v2 readers remain
+ // untouched. Older records without a display binding are not upgraded.
+ db.exec(`CREATE TABLE IF NOT EXISTS partial_fixture_display_bindings(
+  owner_id TEXT NOT NULL,id TEXT NOT NULL,body TEXT NOT NULL,digest TEXT NOT NULL,
+  PRIMARY KEY(owner_id,id),FOREIGN KEY(owner_id,id) REFERENCES owned_attempts(owner_id,id) ON DELETE CASCADE)`)
+ const bindingQuery=db.prepare('SELECT body,digest FROM partial_fixture_display_bindings WHERE owner_id=? AND id=?');
+ const bindingInsert=displayEnabled?db.prepare('INSERT INTO partial_fixture_display_bindings(owner_id,id,body,digest) VALUES(?,?,?,?)'):null;
  const jobs=generationJobAccess(db,ownerId,{clock,referenceFixtures:true});
  const attempt=db.prepare("SELECT * FROM owned_attempts WHERE owner_id=? AND id=? AND input_fingerprint IS NOT NULL");
  const draft=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
@@ -114,6 +131,41 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
  function now(){const value=clock();if(!Number.isSafeInteger(value)||value<0){throw stale()}return value}
  function context(id){const value=readContext(id);contextDigest(value);return value}
  function requireRequest(id){assertMemory(db);if(!uuid(id)){throw invalid()}}
+ function scope(id,trip){return {ownerId,requestId:id,tripId:trip.id,tripRevision:trip.revision}}
+ function pinDisplay(id,trip,current,digest){
+  if(!displayEnabled){return}
+  const bindings=bindDisplayAppointments({scope:scope(id,trip),plan:trip.referencePlan,context:current,readAppointment:readDisplayAppointment});
+  if(bindings.some(binding=>binding[1]===null)){throw stale()}
+  const body=JSON.stringify({taskVersion,contextFingerprint:digest,bindings});
+  bindingInsert.run(ownerId,id,body,hash([ownerId,id,body]));
+ }
+ function displayBindings(record){
+  const row=bindingQuery.get(ownerId,record.requestId);
+  if(!row||row.digest!==hash([ownerId,record.requestId,row.body])){throw invalid()}
+  const data=JSON.parse(row.body);
+  if(data.taskVersion!==taskVersion||data.contextFingerprint!==record.contextFingerprint||!Array.isArray(data.bindings)){throw invalid()}
+  const expected=record.trip.referencePlan.days.flatMap(day=>day.visits.filter(v=>v.kind==='protected').map(v=>v.id));
+  if(data.bindings.length!==expected.length||data.bindings.some((binding,i)=>
+   !Array.isArray(binding)||binding.length!==2||binding[0]!==expected[i]||!(binding[1]===null||revision(binding[1])))){throw invalid()}
+  return data.bindings;
+ }
+ function display(record,current,isSaved,includeEvidence=true){
+  const plan=validateStoredDisplayPlan(record.trip.referencePlan);
+  return projectPartialDisplay({scope:scope(record.requestId,record.trip),plan,context:current,bindings:displayBindings(record),
+   contextMatches:record.contextFingerprint===boundContextDigest(current,taskFingerprint),saved:isSaved,
+   readAppointment:readDisplayAppointment,readEvidence:includeEvidence?readDisplayEvidence:undefined,at:now()});
+ }
+ function assertRawDisplay(record,current,isSaved){
+  // No raw read/save path may bypass an opt-in binding, even through a second
+  // legacy accessor to the same isolated database. Legacy rows remain valid
+  // only with the original non-display accessor.
+  if(!displayEnabled){
+   if(bindingQuery.get(ownerId,record.requestId)){throw invalid()}
+   return;
+  }
+  const view=display(record,current,isSaved,false);
+  if(!view.save.canSaveDraft&&view.save.reason!=='already_saved'){throw invalid()}
+ }
  function claim(id,request){
   requireRequest(id);
   return jobs.claimGenerationJob(id,claimInput(request,boundContextDigest(context(id),taskFingerprint)));
@@ -131,6 +183,7 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
    const body=JSON.stringify({version:5,kind:'reference_partial_draft_fixture',requestId:id,contextFingerprint:digest,trip});
    if(finish.run(tripId,expiresAt,generationInputFingerprint(body),ownerId,id,fingerprint).changes!==1){throw stale()}
    put.run(ownerId,id,expiresAt,body);
+   pinDisplay(id,trip,current,digest);
    return {trip:structuredClone(trip),expiresAt};
   });
  }
@@ -139,6 +192,7 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
   if(!body||row.result_expires_at!==body.expires_at||body.expires_at<=now()){return null}
   const record=checkedRecord(parseResult(body.body,row),current,id,'reference_partial_draft_fixture',taskFingerprint);
   if(record.trip.id!==row.result_trip_id||record.trip.revision!==row.result_revision){throw invalid()}
+  assertRawDisplay(record,current,false);
   return record;
  }
  function readSaved(id,row,current){
@@ -146,6 +200,7 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
   if(!stored){return null}
   const record=checkedRecord(parseResult(stored.body,row),current,id,'private_reference_trip',taskFingerprint);
   if(record.trip.id!==stored.id||record.trip.revision!==stored.revision){throw invalid()}
+  assertRawDisplay(record,current,true);
   return record;
  }
  function recover(id){
@@ -191,6 +246,42 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
    return commitSave(id,base,row,current);
   });
  }
+ // Independent read-only projection; it never falls back to the legacy
+ // raw model on context change. The exact stored record/digest is checked
+ // before consulting current authorized facts. No reads outside owner scope.
+ function displayRecord(requestId,tripId,requestedRevision){
+  let row,stored,kind;
+  if(requestId===undefined){
+   stored=saved.get(ownerId,tripId);
+   if(!stored){return null}
+   try{requestId=JSON.parse(stored.body)?.requestId}catch{throw invalid()}
+   requireRequest(requestId);
+  }
+  row=attempt.get(ownerId,requestId);
+  if(!row||row.result_trip_id!==tripId){return null}
+  if(row.status==='saved'){
+   stored=saved.get(ownerId,tripId);
+   if(!stored||stored.revision!==requestedRevision){return null}
+   kind='private_reference_trip';
+  }else{
+   if(row.status!=='draft_ready'||row.result_revision!==requestedRevision||row.result_expires_at<=now()){return null}
+   stored=draft.get(ownerId,requestId);
+   if(!stored||stored.expires_at!==row.result_expires_at){return null}
+   kind='reference_partial_draft_fixture';
+  }
+  const record=recordEnvelope(parseResult(stored.body,row),requestId,kind);
+  if(record.trip.id!==tripId||record.trip.revision!==requestedRevision){throw invalid()}
+  return {record,isSaved:kind==='private_reference_trip'};
+ }
+ function readPartial({requestId,tripId,revision:requestedRevision}={}){
+  requireRequest(tripId);
+  if(requestId!==undefined){requireRequest(requestId)}
+  if(!revision(requestedRevision)||!displayEnabled){throw invalid()}
+  return transaction(db,()=>{
+   const result=displayRecord(requestId,tripId,requestedRevision);
+   return result?display(result.record,context(result.record.requestId),result.isSaved):null;
+  });
+ }
  // Only the dedicated partial fixture calls these readers. A legacy or
  // inconsistent row fails closed rather than being dropped from the list.
  function snapshot(tripId,editing=false){
@@ -209,6 +300,7 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
   }
   const record=checkedRecord(parsed,current,id,'private_reference_trip',taskFingerprint);
   if(record.trip.id!==stored.id||record.trip.revision!==stored.revision){throw invalid()}
+  assertRawDisplay(record,current,true);
   return {record,trip:record.trip,context:current,hash:row.partial_result_fingerprint};
  }
  function checkedModel(tripId){
@@ -230,9 +322,22 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
   return transaction(db,()=>checkedModel(tripId));
  }
  function models(){return savedIds.all(ownerId).map(row=>checkedModel(row.id))}
+ function displaySummary(tripId,at){
+  const stored=saved.get(ownerId,tripId);
+  const result=stored&&displayRecord(undefined,tripId,stored.revision);
+  if(!result?.isSaved){throw invalid()}
+  // Summaries contain only the trip identity/dates/cities, not appointment
+  // facts. Validate the same display binding but do not expose the raw model.
+  display(result.record,context(result.record.requestId),true,false);
+  return summary(result.record.trip,at);
+ }
  function list(){
   assertMemory(db);
-  return transaction(db,()=>{const at=now();return models().map(trip=>summary(trip,at))});
+  return transaction(db,()=>{
+   const at=now();
+   if(displayEnabled){return savedIds.all(ownerId).map(row=>displaySummary(row.id,at))}
+   return models().map(trip=>summary(trip,at));
+  });
  }
  // An internal projection of the synthetic owner snapshot, not the public
  // account export contract. Recheck each context; never export fingerprints.
@@ -251,5 +356,6 @@ export function partialReferenceFixtureAccess(db,{ownerId,clock=Date.now,readCon
  }
  const removals=removalFixture({db,owner:ownerId,uuid,now,snapshot:id=>snapshot(id,true),commit:commitRemoval,
   owns:id=>Boolean(saved.get(ownerId,id)),transaction:fn=>{assertMemory(db);return transaction(db,fn)}});
- return Object.freeze({claim,complete,recover,saveDraft,readModel,list,exportSnapshot,removals});
+ return Object.freeze({claim,complete,recover,saveDraft,readModel,list,exportSnapshot,removals,
+  ...(displayEnabled?{readPartial}:{})});
 }

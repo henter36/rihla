@@ -70,6 +70,14 @@ function planningNotes(plan, day) {
 }
 
 // The same shape as day-model.cjs dayProgramView, so DayScreen shows it unchanged.
+function daySubtitle(day) {
+  const date = f.shortDate(day.date);
+  const fixed = day.visits.filter(v => v.kind === 'protected');
+  if (!fixed.length) return date;
+  const hint = fixed.length === 1 ? 'موعد ثابت ' + ltr(f.clock(fixed[0].start)) : 'مواعيد ثابتة';
+  return [date, hint].filter(Boolean).join(' · ');
+}
+
 function referenceDayView({plan, dayId, today}) {
   const days = plan?.days ?? [];
   if (!days.length) return {empty: true, chips: [], items: [], title: 'لا أيام في هذه الرحلة'};
@@ -100,7 +108,7 @@ function referenceDayView({plan, dayId, today}) {
   return {
     empty: false, dayId: selected,
     title: `اليوم ${index + 1}`, subtitle: f.dayDate(day.date),
-    chips: days.map((d, i) => ({id: d.id, label: `اليوم ${i + 1}` + (d.transitionStatus === "unverified" ? " · فيه انتقال غير متحقق" : ""), sub: f.shortDate(d.date), selected: d.id === selected, isToday: d.date === today})),
+    chips: days.map((d, i) => ({id: d.id, label: `اليوم ${i + 1}` + (d.transitionStatus === "unverified" ? " · فيه انتقال غير متحقق" : ""), sub: daySubtitle(d), selected: d.id === selected, isToday: d.date === today})),
     // The city joins the summary only when the trip moves between cities.
     summary: [count(day.visits.length, VISITS), ltr(`${f.clock(day.start)} – ${f.clock(day.end)}`), manyCities ? day.city : null].filter(Boolean).join(' · '),
     feasibility: null,

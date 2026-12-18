@@ -3,9 +3,11 @@
 // Facts are worded by reference-plan-view.cjs only; this file lays them out.
 import React from 'react';
 import {Linking,Pressable,StyleSheet,View} from 'react-native';
-import {Banner,Card,Txt} from './components';
+import DayNavigation from './DayNavigation';
+import {Banner,Card,DayChips,Txt} from './components';
 const {color:c,space,size}=require('./tokens.cjs');
 
+const {dayChoices,dayNotices}=require('./program-days.cjs');
 const TONE={warn:c.warnFg,info:c.text,muted:c.muted};
 // «10:00–11:30» inside Arabic text is otherwise shown reversed (11:30–10:00): isolate it left to right.
 const ltr=text=>`\u2066${text}\u2069`;
@@ -48,17 +50,51 @@ function Leg({l}){
 }
 
 export default function ReferencePlan({view}){
+ const [dayId,setDayId]=React.useState(null);
+ const anchor=React.useRef(null);
+ const {selected,chips}=dayChoices(view.days,dayId);
+ const multi=chips.length>1;
+ const choose=id=>{
+  setDayId(id);
+  requestAnimationFrame(()=>anchor.current?.scrollIntoView?.({block:'start'}));
+ };
  return <View style={s.gap}>
   {view.summary&&<Banner tone="info" text={view.summary}/>}
   {view.issues.forTraveler.length>0&&<Card style={s.gap}>
    <Txt weight="bold" accessibilityRole="header" aria-level={2}>يحتاج إجراء منك</Txt>
    {view.issues.forTraveler.map(i=><Txt key={i.code+(i.activityId??i.dayId??'')}>{i.text}</Txt>)}
   </Card>}
-  {view.days.map(d=><Card key={d.id} style={s.gap}>
+  {selected&&<View style={s.gap}>
+   {multi&&<DayOverview days={view.days} inline={view.issues.inline} onSelect={choose}/>}
+   <View ref={anchor} style={s.strip}>
+    {multi&&<DayChips chips={chips} onSelect={choose}/>}
+   </View>
+   <ProgramDay d={selected} inline={view.issues.inline}/>
+   <DayNavigation chips={chips} onSelect={choose}/>
+  </View>}
+ </View>;
+}
+
+function DayOverview({days,inline,onSelect}){
+ const groups=dayNotices(days,inline);
+ if(!groups.length)return null;
+ return <View style={s.gap}>
+  <Txt weight="semibold">مواعيد وتنبيهات الرحلة</Txt>
+  {groups.map(group=><Pressable key={group.id} accessibilityRole="button" onPress={()=>onSelect(group.id)} style={s.notice}>
+   <Txt weight="semibold" style={s.linkText}>اليوم {group.number} · عرض التفاصيل</Txt>
+   {group.notices.map((note,i)=><Txt key={note.text+i} style={s.facts}>
+    {note.time?`موعدك الثابت · ${ltr(note.time)} · `:''}{note.text}
+   </Txt>)}
+  </Pressable>)}
+ </View>;
+}
+
+function ProgramDay({d,inline}){
+ return <Card style={s.gap}>
    <Txt weight="bold" accessibilityRole="header" aria-level={2}>{d.label} · {d.city}</Txt>
    <Txt style={s.caption}>{ltr(d.hours)} · من {d.start} إلى {d.end}</Txt>
    {d.items.map(it=>it.type==='visit'?<Visit key={it.id} v={it}/>:<Leg key={it.id} l={it}/>)}
-   {view.issues.inline.filter(i=>i.dayId===d.id).map(i=><Txt key={i.code+(i.activityId??'')} style={s.caption}>{i.text}</Txt>)}
+   {inline.filter(i=>i.dayId===d.id).map(i=><Txt key={i.code+(i.activityId??'')} style={s.caption}>{i.text}</Txt>)}
    {d.freeTime&&<Txt style={s.muted}>{d.freeTime}</Txt>}
    {d.options.length>0&&<View style={s.options}>
     <Txt weight="semibold">خيارات مبدئية</Txt>
@@ -68,11 +104,12 @@ export default function ReferencePlan({view}){
      <Txt style={s.caption}>{o.line}</Txt>
     </View>)}
    </View>}
-  </Card>)}
- </View>;
+  </Card>;
 }
 
 const s=StyleSheet.create({
+ strip:{backgroundColor:c.header,borderRadius:14,overflow:'hidden'},
+ notice:{backgroundColor:c.primarySoft,borderRadius:12,padding:space.md,minHeight:44,gap:3},
  gap:{gap:8},grow:{flex:1,gap:2},
  card:{gap:4,padding:space.md,borderRadius:12,borderWidth:1,borderColor:c.border,backgroundColor:c.surface},
  top:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8},
