@@ -2,7 +2,7 @@
 // or use it with traveler databases until all native-record readers agree.
 // The caller supplies a temporary database and trusted owner context.
 import {prepareReferenceTripRecord} from './reference-trip-record.mjs';
-import {ownedTripRecordReader,isNativeReferenceTrip} from './owned-trip-record-reader.mjs';
+import {ownedTripRecordReader,isNativeReferenceTrip,isWholeReferenceTrip} from './owned-trip-record-reader.mjs';
 import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 const owner=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -45,7 +45,7 @@ export function referenceFixtureApprovalAccess(db,{ownerId,clock=Date.now,refere
  function get(tripId){
   if(!uuid(tripId)){throw fail('REFERENCE_TRIP_RECORD_INVALID')}
   const record=records.read(tripId);
-  if(record&&!isNativeReferenceTrip(record)){throw fail('REFERENCE_TRIP_RECORD_INVALID')}
+  if(record&&(!isNativeReferenceTrip(record)||isWholeReferenceTrip(record))){throw fail('REFERENCE_TRIP_RECORD_INVALID')}
   return record;
  }
  return Object.freeze({approve,get});
