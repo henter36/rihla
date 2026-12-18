@@ -5,7 +5,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {meterProviderCall} from './provider-meter.mjs';
 import {dailyLimit} from './provider-usage.mjs';
 
-const fail=code=>Object.assign(Error(code),{code});
+const fail=code=>Object.assign(new Error(code),{code});
 const placeId=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(x);
 const id=x=>typeof x==='string'&&x.trim().length>0&&x.length<=256&&!/[\x00-\x1f\x7f]/.test(x);
 const revision=x=>Number.isSafeInteger(x)&&x>=0;

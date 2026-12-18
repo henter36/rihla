@@ -151,11 +151,13 @@ test('provider failures, wrong identity and malformed attribution return unavail
 });
 
 test('missing optional address and attribution list are supported and unsafe attribution links never returned',async t=>{
+ const unsafe=['http://source.example','mailto:source@example.test','data:text/plain,embedded',
+  'https://user:secret@source.example','//source.example','not a URL'];
  const f=fixture(t,{transport:()=>({ok:true,json:async()=>({id:place,displayName:{text:'اسم'},
-  attributions:[{provider:'Source',providerUri:'javascript:alert(1)'}]})})});
+  attributions:unsafe.map(providerUri=>({provider:'Source',providerUri}))})})});
  const details=await f.run();
  assert.equal(details.address,null);
- assert.deepEqual(details.attribution.thirdParty,[{provider:'Source',uri:null}]);
+ assert.deepEqual(details.attribution.thirdParty,unsafe.map(()=>({provider:'Source',uri:null})));
 });
 
 test('read twice calls the provider twice without a cache; shared cap blocks the next read',async t=>{
