@@ -61,7 +61,7 @@ test('actual loopback HTTP carries the whole request, publishes the draft, saves
  const preview=await one(draftPath);
  assert.equal(preview.status,200);
  assert.equal(preview.cache,'no-store');
- assert.deepEqual(Object.keys(preview.body).sort(),['bookingExecuted','canApprove','expiresAt','journey','requestId','status','trip']);
+ assert.deepEqual(Object.keys(preview.body).sort((a,b)=>a.localeCompare(b)),['bookingExecuted','canApprove','expiresAt','journey','requestId','status','trip']);
  assert.equal(preview.body.trip.id,ready.draftTripId);
  assert.equal(preview.body.canApprove,true);
  assert.deepEqual(preview.body.journey,{...sample.draft.journey,travelers:form().travelers});
