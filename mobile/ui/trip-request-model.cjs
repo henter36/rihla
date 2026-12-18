@@ -392,7 +392,7 @@ function toNewTripForm(req, account, base, maxDays) {
   if (t.kind !== 'dated') return {ok: false, reason: 'flexible'};
   if (t.days > maxDays) return {ok: false, reason: 'too_long', text: `البرنامج المؤرخ حتى ${f.daysCount(maxDays)} الآن؛ قصّر المدة أو اتركها مرنة.`};
   const e = effective(req, account);
-  return {ok: true, form: {...base, destination: e.destination?.value || req.places.join('، '), startDate: t.start, days: t.days, adults: e.adults.value, children: e.children.value}};
+  return {ok: true, form: {...base, origin: e.origin?.value ?? '', destination: e.destination?.value || req.places.join('، '), startDate: t.start, days: t.days, adults: e.adults.value, children: e.children.value}};
 }
 
 module.exports = {accountFromPrefs, toNewTripForm, MAX_PARTY, SOURCES, SOURCE_LABEL, SERVICES, newRequest, setField, effective, attachBooking, detachBooking, conflicts, resolveConflict,
