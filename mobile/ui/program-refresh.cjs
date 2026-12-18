@@ -1,7 +1,13 @@
 // A trip response must belong to the requested trip before it can reach the device cache.
-function matchesTrip(model, tripId, cached) {
+const {wholePlan}=require('./whole-journey.cjs');
+
+function matchesTrip(model, tripId, cached, wholeRevision) {
   if (!tripId || model?.id !== tripId || !Number.isSafeInteger(model.revision) || model.revision < 0) return false;
-  return cached?.id !== tripId || model.revision >= cached.revision;
+  if (cached?.id===tripId && model.revision<cached.revision) return false;
+  if (wholeRevision!==undefined && model.revision<wholeRevision) return false;
+  const expected=wholeRevision!==undefined || (cached?.id===tripId && cached.journey);
+  if (!expected && !model.journey) return true;
+  return model.kind==='private_reference_trip' && Boolean(wholePlan(model));
 }
 
 function applyRefresh({model,tripId,current,cached,persist,setProgram,refreshGaps}) {

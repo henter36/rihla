@@ -32,7 +32,70 @@ test('the server whole input receives no invented lodging or anchor',async()=>{
   const {modelInput}=referenceWholeInput(nt.buildRequest(form,requestId,now));
   assert.equal(modelInput.planning.basePlace,null);
   assert.equal(modelInput.origin,origin);
-  assert.deepEqual(modelInput.planning.mobility,{kind:'prefer',modes:['walk']});
+  assert.equal(modelInput.planning.mobility,null);
+  assert.equal(modelInput.planning.zone,null);
+  assert.equal(modelInput.planning.visitWindow.startBasis,'default');
+  assert.equal(modelInput.planning.visitWindow.endBasis,'default');
+});
+
+test('whole journey keeps explicit choices and accepts destinations outside the local zone list',()=>{
+  const other={...form,destination:'شمال البرتغال'};
+  const body=nt.buildRequest(other,requestId,now);
+  assertSchema('ReferenceGenerationInputV2Proposed',body);
+  assert.deepEqual(body.planning,{});
+  assert.deepEqual(body.activityPreferences,{interests:[]});
+  const custom={...other,wholeMode:'walk',wholePace:'calm',start:'10:30'};
+  const selected=nt.buildRequest(custom,requestId,now);
+  assert.deepEqual(selected.planning,{start:630,mobility:{kind:'prefer',modes:['walk']}});
+  assert.equal(selected.activityPreferences.maxDailyActivities,2);
+  assert.notEqual(nt.attemptKey(other,now),nt.attemptKey(custom,now));
+});
+
+test('explicitly returning to a default hour still records the traveler choice',()=>{
+  const first=nt.setDayHour(form,'start',570);
+  const restored=nt.setDayHour(first,'start',540);
+  assert.deepEqual(nt.buildRequest(restored,requestId,now).planning,{start:540});
+  assert.notEqual(nt.attemptKey(restored,now),nt.attemptKey(form,now));
+});
+
+test('a budget estimate is distinct from an observed price',()=>{
+  const j=structuredClone(sample.draft.journey);
+  const cost=j.lodging[0].options[0].pricePerNight;
+  const first=()=>JSON.stringify(whole.journeyRows(j,'d1'));
+  assert.match(first(),/مبيت مدريد/);
+  assert.match(first(),/تقدير النموذج للميزانية/);
+  assert.doesNotMatch(first(),/سعر مرصود/);
+  j.lodging[0].options[0].priceEvidence.basis='unknown';
+  assert.equal(first().includes(cost.amount+' '+cost.currency),false);
+  cost.fetchedAt='2026-12-15T07:30:00Z';
+  assert.equal(first().includes(cost.amount+' '+cost.currency),true);
+  assert.match(first(),/2026-12-15 07:30/);
+});
+
+test('unresolved daily transport cannot masquerade as a complete draft',()=>{
+  const draft=structuredClone(sample.draft);
+  const leg=draft.journey.referencePlan.days[0].legs[0];
+  leg.durationMinutes=null;
+  assert.equal(rv.fromDraft(draft),null);
+  assert.equal(leg.durationMinutes,null);
+});
+
+test('whole web form reaches the model task once with no assumed anchors',async()=>{
+  const {runWholeReferenceTaskFixture}=await import('../server/reference-whole-task-fixture.mjs');
+  const calls=[];
+  const fetcher=async(_url,options)=>{
+    calls.push(JSON.parse(JSON.parse(options.body).input));
+    return {ok:true,json:async()=>({status:'completed',output:[]})};
+  };
+  await runWholeReferenceTaskFixture(nt.buildRequest(form,requestId,now),{fetcher,readOwnedAppointments:()=>[]});
+  assert.equal(calls.length,1);
+  const [payload]=calls;
+  assert.equal(payload.origin,origin);
+  assert.equal(payload.destination,destination);
+  assert.equal(payload.planning.basePlace,null);
+  assert.equal(payload.planning.mobility,null);
+  assert.equal(payload.planning.zone,null);
+  assert.deepEqual(payload.ownedAppointments,[]);
 });
 
 test('draft and saved days use returned starts, transport and matching nights only',()=>{
@@ -57,4 +120,51 @@ test('draft and saved days use returned starts, transport and matching nights on
   assert.match(rows('d4'),/العودة · طيران/);
   assert.doesNotMatch(rows('d4'),/خيارات المبيت/);
   assert.deepEqual(whole.journeyRows(saved.journey,'unknown'),[]);
+});
+
+test('whole approval requires the reviewed draft identity, next revision and no booking',()=>{
+  const {draft,saved}=sample;
+  const trip={id:saved.id,revision:saved.revision};
+  const reply={status:'itinerary_saved',trip,bookingExecuted:false};
+  assert.equal(whole.savedRevision(reply,draft),saved.revision);
+  for(const invalid of [null,{}, {...reply,status:'pending'}, {...reply,bookingExecuted:true},
+    {...reply,trip:{...trip,id:'another'}}, {...reply,trip:draft.trip}, {...reply,trip:{...trip,revision:99}}]){
+    assert.equal(whole.savedRevision(invalid,draft),null);
+  }
+});
+
+test('saved journey reads cannot lose travel and lodging or fall behind the receipt',async()=>{
+  const {matchesTrip}=await import('../mobile/ui/program-refresh.cjs');
+  const {saved}=sample;
+  const {id,revision}=saved;
+  const bare={kind:saved.kind,id,revision,referencePlan:saved.journey.referencePlan};
+  assert.equal(matchesTrip(saved,id,null,revision),true);
+  assert.equal(matchesTrip(saved,id,null,revision+1),false);
+  assert.equal(matchesTrip(bare,id,null,revision),false);
+  assert.equal(matchesTrip(bare,id,saved),false);
+  assert.equal(matchesTrip({...saved,journey:{}},id),false);
+  assert.equal(matchesTrip(bare,id),true);
+});
+
+test('a matching receipt cannot hide broken journey links on readback',async()=>{
+  const {matchesTrip}=await import('../mobile/ui/program-refresh.cjs');
+  const {saved}=sample;
+  for(const breakLink of [
+    j=>{j.stops=[]},
+    j=>{j.travelSegments.splice(1,1)},
+    j=>{j.travelSegments[0].toStopId='elsewhere'},
+    j=>{j.dayBindings[1]=j.dayBindings[0]},
+    j=>{j.lodging=[]},
+    j=>{j.lodging[0].chosenOptionId='missing'},
+    j=>{j.dayBindings[0].lodgingGroupId=null},
+    j=>{j.travelSegments[0].alternatives=null}
+  ]){
+    const model=structuredClone(saved);
+    breakLink(model.journey);
+    assert.equal(matchesTrip(model,saved.id,null,saved.revision),false);
+  }
+  const pending=structuredClone(saved);
+  pending.journey.lodging=[];
+  for(const binding of pending.journey.dayBindings) binding.lodgingGroupId=null;
+  assert.equal(matchesTrip(pending,saved.id,null,saved.revision),true);
 });

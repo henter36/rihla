@@ -390,12 +390,13 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   album.then(a=>a&&setProgram(p=>p?.visit?.itemId===item.id?{...p,visit:{...p.visit,album:a}}:p));
  };
  const readPartial=Platform.OS==='web'&&source.readPartial;
- const readProgramModel=async tripId=>{
+ const readProgramModel=async(tripId,wholeRevision,summary)=>{
   const model=await source.get(`/trips/${tripId}/model`);
-  if(!matchesTrip(model,tripId,snapshotRef.current.models?.[tripId]))throw new Error('تعذّر التأكد من نسخة هذه الرحلة. أعد فتحها.');
+  if(!matchesTrip(model,tripId,snapshotRef.current.models?.[tripId],wholeRevision))throw new Error('تعذّر التأكد من نسخة هذه الرحلة. أعد فتحها.');
+  if(rv.isReferenceSummary(summary)&&model.revision<summary.revision)throw new Error('لم تصل أحدث نسخة من الرحلة. أعد فتحها من «رحلاتي».');
   return model;
  };
- const openProgram=async(tripId,title,list=data.trips.trips)=>{
+ const openProgram=async(tripId,title,wholeRevision,list=data.trips.trips)=>{
   const t0=list.find(x=>x.id===tripId);
   const target=readPartial&&partialTarget(t0,tripId,offline);
   if(target){
@@ -409,7 +410,8 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    if(matchesTrip(stored,tripId)){setProgram({tripId,title:title??t0?.destination??'',model:stored,dayId:null});return}
    setNote('لا توجد نسخة محفوظة من هذا البرنامج.');return;
   }
-  try{setError('');const model=await readProgramModel(tripId);
+  try{setError('');
+   const model=await readProgramModel(tripId,wholeRevision,t0);
    if(model.referencePlan?.version===3&&source.readPartial){setProgram({tripId,title:title??t0?.destination??'',model,dayId:null});return model}
    persist({models:{[tripId]:model}});
    // proposed endpoint: absent on servers that have not shipped it yet
@@ -689,10 +691,10 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  };
  const finishLate=message=>{setLate(null);setNote(message);load()};
  // A just-approved trip (#34): refresh the list, then open its program.
- const savedTrip=(tripId,title,draftOnly)=>{
+ const savedTrip=(tripId,title,draftOnly,wholeRevision)=>{
   setNewTrip(false);setNote(draftOnly?'حُفظت المسودة في «رحلاتي».':'حُفظت الرحلة.');
-  if(readPartial){
-   load().then(list=>openProgram(tripId,title,list??[]));
+  if(readPartial||wholeRevision!==undefined){
+   load().then(list=>openProgram(tripId,title,wholeRevision,list??[]));
    return;
   }
   load().then(()=>openProgram(tripId,title))

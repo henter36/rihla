@@ -19,8 +19,14 @@ function buildGeneration(f,id,consent,now=Date.now()){
 function buildWholeGeneration(f,id,consent,now=Date.now()){
  if(!str(f.origin,200)||Array.from(f.origin).some(ch=>ch.codePointAt(0)<32||ch.codePointAt(0)===127))fail('حدّد مدينة المغادرة للبحث عن الطيران.');
  const body=generationFields(f,id,consent,now,true);
- const {mode,...planning}=body.planning;
- return {...body,origin:f.origin.trim(),planning:{...planning,mobility:{kind:'prefer',modes:[mode]}}};
+ const {mode,start,end,basePlace}=body.planning;
+ // No city inferred from a multi-stop destination, and no UI defaults attributed to the traveler.
+ const planning={};
+ if(basePlace)planning.basePlace=basePlace;
+ if(mode)planning.mobility={kind:'prefer',modes:[mode]};
+ if(f.selectedHours?.start||f.start!=='09:00')planning.start=start;
+ if(f.selectedHours?.end||f.end!=='20:00')planning.end=end;
+ return {...body,origin:f.origin.trim(),planning};
 }
 function checkOverlap(rows){
  for(const [i,a] of rows.entries()){
@@ -28,14 +34,20 @@ function checkOverlap(rows){
  }
 }
 function validateContext({destination,basePlace,zone,mode},whole){
- const validPoint=(whole&&basePlace===undefined)||str(basePlace,300);
+ if(whole){
+  if(!str(destination,200))fail('أدخل الوجهة.');
+  if(basePlace!==undefined&&!str(basePlace,300))fail('راجع نقطة البداية.');
+  if(mode!==undefined&&!['walk','transit'].includes(mode))fail('راجع وسيلة التنقل.');
+  return;
+ }
+ const validPoint=str(basePlace,300);
  if(!str(destination,200)||!validPoint||!str(zone,100)||!['walk','transit'].includes(mode))fail('أكمل الوجهة ونقطة بداية اليوم والمنطقة الزمنية ووسيلة التنقل');
 }
 function generationFields(f,id,consent,now,whole){
  if(!uuid(id)||consent!==true)fail('يلزم تأكيد طلب التوليد');
  const {destination,startDate,endDate,basePlace,zone,mode}=f;
  validateContext(f,whole);
- const current=localClock(zone,now);
+ const current=localClock(whole?undefined:zone,now);
  if(!current||!date(startDate)||!date(endDate)||startDate<=current.date||endDate<startDate||Date.parse(endDate)-Date.parse(startDate)>13*DAY)fail('اختر 1–14 يومًا مستقبلية وفق توقيت الوجهة');
  const start=parseTime(f.start),end=parseTime(f.end);
  if(start===null||end===null||end-start<120)fail('حدد وقتًا صالحًا لليوم لا يقل عن ساعتين');
@@ -49,7 +61,7 @@ function generationFields(f,id,consent,now,whole){
   return {date:a.date,title:a.title.trim(),place:a.place.trim(),start:at,duration};
  });
  checkOverlap(fixedAppointments);
- return {requestId:id,destination:destination.trim(),startDate,endDate,planning:{...(basePlace===undefined?{}:{basePlace:basePlace.trim()}),zone:zone.trim(),mode,start,end},activityPreferences:{interests:[...f.interests],...(maxDailyActivities===undefined?{}:{maxDailyActivities}),...(minGapMinutes===undefined?{}:{minGapMinutes})},fixedAppointments,consent:true};
+ return {requestId:id,destination:destination.trim(),startDate,endDate,planning:{...(basePlace===undefined?{}:{basePlace:basePlace.trim()}),zone:zone?.trim(),mode,start,end},activityPreferences:{interests:[...f.interests],...(maxDailyActivities===undefined?{}:{maxDailyActivities}),...(minGapMinutes===undefined?{}:{minGapMinutes})},fixedAppointments,consent:true};
 }
 function draftEdit(e,revision){
  if(!Number.isSafeInteger(revision)||!['add','move','remove'].includes(e.kind))fail('تعديل غير صالح');
