@@ -343,7 +343,7 @@ function toGenerationInput(req, account, {requestId, basePlace, zone, mode, star
   if (!text(basePlace, 300)) missing.push('basePlace');
   if (!text(zone, 100)) missing.push('zone');
   if (!['walk', 'transit'].includes(mode)) missing.push('mode');
-  if (missing.length) return {ok: false, reason: 'contract_requires', missing, note: 'العقد الحالي يشترط المبيت والمنطقة الزمنية والوسيلة؛ اقتراحها بالنموذج ينتظر #595/#596.'};
+  if (missing.length) return {ok: false, reason: 'contract_requires', missing, note: 'حدّد نقطة بداية اليوم والتوقيت ووسيلة التنقل. يمكنك اختيار معلم بدل المبيت.'};
   const e = effective(req, account);
   return {ok: true, body: {
     requestId, destination: e.destination?.value || req.places.join('، '), startDate: t.start, endDate: t.end,
