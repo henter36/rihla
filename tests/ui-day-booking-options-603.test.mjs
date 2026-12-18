@@ -35,7 +35,7 @@ test('prices need a named source, valid reading time and usable amount and curre
 });
 
 test('unusable options cannot hide the schedule or create an unsafe provider link',()=>{
-  for(const url of ['javascript:alert(1)','http://partner.example','https://name@partner.example',null]){
+  for(const url of ['data:text/plain,untrusted','http://partner.example','https://name@partner.example',null]){
     assert.equal(flight({url}).url,null);
   }
   assert.equal(flight({url:'https://partner.example/path'}).url,'https://partner.example/path');

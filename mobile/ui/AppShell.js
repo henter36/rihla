@@ -614,7 +614,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  // After an approved change: the saved program replaces the shown one (and its offline copy).
  const refreshGaps=(tripId,revision)=>{
   source.get(`/trips/${tripId}/gaps`).catch(()=>null).then(gaps=>{
-   setProgram(p=>p?.tripId===tripId&&p.model?.revision===revision?{...p,gaps}:p);
+   setProgram(p=>p!=null&&p.tripId===tripId&&p.model?.revision===revision?{...p,gaps}:p);
   });
  };
  const reloadModel=message=>{
@@ -623,7 +623,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   source.get(`/trips/${tripId}/model`)
    .then(model=>{
     persist({models:{[tripId]:model}});
-    setProgram(p=>p?.tripId===tripId&&p.model.revision<=model.revision?{...p,model,visit:null}:p);
+    setProgram(p=>p!=null&&p.tripId===tripId&&p.model?.revision<=model.revision?{...p,model,visit:null}:p);
     refreshGaps(tripId,model.revision);
     setNote(message);
    })

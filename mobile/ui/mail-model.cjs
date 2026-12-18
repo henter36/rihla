@@ -177,7 +177,7 @@ function validOption(o) {
 }
 
 function gapCard(g, now) {
-  const options = g.options.filter(validOption)
+  const options = g.options.filter(option=>validOption(option))
     .map(o => optionView(o,now));
   return {id:g.id,title:GAP[g.kind],detail:g.detail,options,empty:options.length ? null : 'لا اقتراحات متاحة الآن.'};
 }
