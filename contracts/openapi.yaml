@@ -3625,6 +3625,110 @@ paths:
           description: "نسخة قديمة أو المكان موجود في القائمة أو بلغت 100 عنصرًا"
         "404":
           description: "رحلة غير موجودة"
+  "/trips/{tripId}/wishlist/search":
+    post:
+      tags:
+        - "traveler"
+      summary: "ابحث عن مكان لإضافته إلى الرغبات (#605)"
+      operationId: "searchWishlistPlaces"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/wish-place-source.json"
+      x-notes: "لا تخزين لنص البحث ولا لاسم المكان أو عنوانه؛ placeId فقط خلف resultId حتى expiresAt. لا موقع المسافر."
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              {"$ref":"#/components/schemas/WishPlaceSearchProposed"}
+      responses:
+        "200":
+          description: "نتائج للعرض فقط"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/WishPlaceSearchResultsProposed"}
+        "400":
+          description: "بيانات غير صالحة"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/WishPlaceErrorProposed"}
+        "404":
+          description: "رحلة غير موجودة"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/WishPlaceErrorProposed"}
+        "409":
+          description: "نسخة قائمة قديمة"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/WishPlaceErrorProposed"}
+        "503":
+          description: "تعذّر البحث"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/WishPlaceErrorProposed"}
+  "/trips/{tripId}/wishlist/selections":
+    post:
+      tags:
+        - "traveler"
+      summary: "اعتمد نتيجة بحث رغبةً جديدة أو مطابقةً لرغبة نصية (#605)"
+      operationId: "selectWishlistPlace"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/wish-place-source.json"
+      x-notes: "الخادم يأخذ placeId من سجله فقط؛ معاملة واحدة للاختيار ومنع التكرار والإصدار وحذف دليل الساعات السابق عند المطابقة."
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              {"$ref":"#/components/schemas/WishPlaceSelectProposed"}
+      responses:
+        "201":
+          description: "الإيصال؛ يقرأ العميل القائمة بعده"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/WishPlaceSelectReceiptProposed"}
+        "400":
+          description: "بيانات غير صالحة"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/WishPlaceErrorProposed"}
+        "404":
+          description: "رحلة أو رغبة أو نتيجة غير موجودة"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/WishPlaceErrorProposed"}
+        "409":
+          description: "نسخة قديمة أو مكرر أو مطابَق أو بلغت 100"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/WishPlaceErrorProposed"}
   "/trips/{tripId}/wishlist/{itemId}":
     delete:
       tags:
@@ -4883,6 +4987,19 @@ components:
     RouteApproveWishlistProposed: {"type":"object","x-status":"proposed","required":["reviewId","requestId","baseRevision","wishlistRevision"],"additionalProperties":false,"description":"#605: جسم POST /trips/{tripId}/proposals/{proposalId}/route-approve لمقترح ناتج عن رغبة فقط. ينشئ العميل requestId قبل أول إرسال ويعيد الجسم نفسه عند فقد الرد. الترتيب: (1) الملكية ثم (2) الإيصال ثم (3) التقادم. مفتاح الإيصال: المالك والرحلة وrequestId، وبصمته: proposalId وبصمة المقترح وreviewId وbaseRevision وwishlistRevision. الطلب المطابق يعيد النتيجة المحفوظة دون تنفيذ ولو تقادمت الإصدارات بعد الحفظ؛ نفس requestId ببصمة مختلفة 409 REQUEST_MISMATCH. المحاولة الجديدة تعيد التحقق من الدليل والخيار ومراجعة المسار، ثم تحفظ الجدول وإزالة العنصر المدرج فقط ورفع الإصدارين والإيصال في معاملة واحدة. يُحتفظ بالإيصال حتى نهاية الرحلة و30 يومًا (قرار المالك 18 ديسمبر).","properties":{"reviewId":{"type":"string","minLength":1,"maxLength":100},"requestId":{"type":"string","format":"uuid"},"baseRevision":{"type":"integer","minimum":0},"wishlistRevision":{"type":"integer","minimum":0}}}
     RouteReviewedSaveWishlistProposed: {"x-status":"proposed","description":"#605: RouteReviewedSave الحالي مع ما يلزم للاسترجاع. بعد الاسترجاع يقرأ العميل أحدث نسخة قبل عرضها.","allOf":[{"$ref":"#/components/schemas/RouteReviewedSave"},{"type":"object","required":["requestId","wishlistRevision","removedWishlistItemId"],"properties":{"requestId":{"type":"string","format":"uuid"},"wishlistRevision":{"type":"integer","minimum":1},"removedWishlistItemId":{"type":"string","minLength":1,"maxLength":256}}}]}
     WishlistPlacementErrorProposed: {"type":"object","x-status":"proposed","required":["code"],"description":"#605: جسم الخطأ؛ حالة HTTP خارج الجسم. 400 PLACEMENT_INPUT_INVALID لجسم غير مغلق أو قيم خاطئة؛ 404 NOT_FOUND لغياب الملكية أو العنصر (قبل أي بحث، ولا كشف لرغبة رحلة أخرى)؛ 409 STALE_REVISION؛ 409 EVIDENCE_CHANGED عند تغيّر الساعات بعد المعاينة؛ 409 REQUEST_MISMATCH؛ 422 ROUTE_REVIEW_BLOCKED. OPENING_WINDOWS_UNKNOWN وNO_SLOT داخل infeasible في رد 200، لا أخطاء.","properties":{"code":{"enum":["PLACEMENT_INPUT_INVALID","NOT_FOUND","STALE_REVISION","EVIDENCE_CHANGED","REQUEST_MISMATCH","ROUTE_REVIEW_BLOCKED"]},"message":{"type":"string"}},"additionalProperties":false}
+    WishPlaceRefProposed: {"type":"object","x-status":"proposed","additionalProperties":false,"required":["provider","placeId"],"description":"#605: هوية المكان المحفوظة الوحيدة من المزود (قرار المالك 18 ديسمبر). لا اسم ولا عنوان ولا إحداثيات من Google في الرغبة أو سجل نتائج البحث أو التصدير.","properties":{"provider":{"const":"google_places"},"placeId":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,256}$"}}}
+    WishPlaceAttributionProposed: {"type":"object","x-status":"proposed","additionalProperties":false,"required":["provider","label"],"description":"#605: إسناد يجب عرضه بجانب أي اسم أو عنوان قادم من المزود.","properties":{"provider":{"const":"google_places"},"label":{"const":"Google Maps"}}}
+    WishPlaceSearchProposed: {"type":"object","x-status":"proposed","additionalProperties":false,"required":["baseRevision","query"],"description":"#605: جسم POST /trips/{tripId}/wishlist/search. يُرسل query إلى مزود الأماكن فقط، ولا يُحفظ ولا يُسجَّل، ولا يُرسل موقع المسافر. baseRevision إصدار قائمة الرغبات.","properties":{"baseRevision":{"type":"integer","minimum":0},"query":{"type":"string","minLength":1,"maxLength":120}}}
+    WishPlaceSearchResultProposed: {"type":"object","x-status":"proposed","additionalProperties":false,"required":["resultId","name","address","existingItemId"],"readOnly":true,"description":"#605: نتيجة للعرض فقط. resultId مرجع يولّده الخادم ويحفظ وراءه placeId وحده حتى expiresAt. existingItemId رغبة موجودة بالمعرّف نفسه في هذه الرحلة، وإلا null.","properties":{"resultId":{"type":"string","minLength":1,"maxLength":256},"name":{"type":"string","minLength":1,"maxLength":200},"address":{"type":["string","null"],"maxLength":300},"existingItemId":{"type":["string","null"],"maxLength":256}}}
+    WishPlaceSearchResultsProposed: {"type":"object","x-status":"proposed","additionalProperties":false,"required":["tripId","wishlistRevision","expiresAt","attribution","results"],"description":"#605: رد البحث. النتائج غير محفوظة بأسمائها؛ بعد expiresAt يعيد الاختيار 404 RESULT_NOT_FOUND. results فارغة حين لا نتائج، وليست خطأ.","properties":{"tripId":{"type":"string"},"wishlistRevision":{"type":"integer","minimum":0},"expiresAt":{"type":"string","format":"date-time"},"attribution":{"$ref":"#/components/schemas/WishPlaceAttributionProposed"},"results":{"type":"array","maxItems":10,"items":{"$ref":"#/components/schemas/WishPlaceSearchResultProposed"}}}}
+    WishPlaceSelectProposed: {"type":"object","x-status":"proposed","additionalProperties":false,"required":["baseRevision","resultId"],"description":"#605: جسم POST /trips/{tripId}/wishlist/selections. دون itemId تُضاف رغبة مكان جديدة. مع itemId تُطابق رغبة نصية قديمة: يبقى معرّفها ومدتها وملاحظتها، ويُحذف نصها ودليل ساعاتها السابق. لا يقبل الخادم placeId أو اسمًا من العميل. الاختيار ومنع التكرار ورفع الإصدار في معاملة واحدة.","properties":{"baseRevision":{"type":"integer","minimum":0},"resultId":{"type":"string","minLength":1,"maxLength":256},"itemId":{"type":"string","minLength":1,"maxLength":256}}}
+    WishPlaceSelectReceiptProposed: {"type":"object","x-status":"proposed","additionalProperties":false,"required":["tripId","itemId","revision","matched"],"description":"#605: إيصال الاختيار (201). يقرأ العميل القائمة بعده ولا يعرض النجاح قبل رؤية itemId بإصدار لا يقل عن revision.","properties":{"tripId":{"type":"string"},"itemId":{"type":"string","minLength":1,"maxLength":256},"revision":{"type":"integer","minimum":1},"matched":{"type":"boolean"}}}
+    WishPlaceDetailsProposed: {"type":"object","x-status":"proposed","additionalProperties":false,"required":["name","address","retrievedAt","attribution"],"readOnly":true,"description":"#605: تفاصيل لحظية من المزود عند القراءة، لا تُحفظ. تُستعمل أيضًا مدخلًا لمهمة ساعات الزيارة عند تشغيلها، ولا تُنسخ إلى الدليل.","properties":{"name":{"type":"string","minLength":1,"maxLength":200},"address":{"type":["string","null"],"maxLength":300},"retrievedAt":{"type":"string","format":"date-time"},"attribution":{"$ref":"#/components/schemas/WishPlaceAttributionProposed"}}}
+    WishlistPlaceItemProposed: {"type":"object","x-status":"proposed","additionalProperties":false,"required":["id","kind","placeRef","details","detailsStatus","duration","note","addedAt","source"],"description":"#605: رغبة مكان. details null وdetailsStatus=unavailable حين تتعذر القراءة اللحظية، فيعرض العميل «مكان محفوظ» ولا تُحذف الرغبة.","properties":{"id":{"type":"string"},"kind":{"const":"place"},"placeRef":{"$ref":"#/components/schemas/WishPlaceRefProposed"},"details":{"oneOf":[{"type":"null"},{"$ref":"#/components/schemas/WishPlaceDetailsProposed"}]},"detailsStatus":{"enum":["live","unavailable"]},"duration":{"type":["integer","null"],"minimum":1,"maximum":1440},"note":{"type":["string","null"],"maxLength":500},"addedAt":{"type":"string","format":"date-time"},"source":{"const":"discovery"}}}
+    WishlistTextItemProposed: {"type":"object","x-status":"proposed","additionalProperties":false,"required":["id","kind","title","place","duration","note","addedAt","source","needsPlace"],"description":"#605: رغبة نصية قديمة. لا تُنشأ جديدة بعد التفعيل (قرار المالك). needsPlace=true: «جد له وقتًا» يفتح المطابقة أولًا.","properties":{"id":{"type":"string"},"kind":{"const":"text"},"title":{"type":"string","minLength":1,"maxLength":200},"place":{"type":"string","minLength":1,"maxLength":300},"duration":{"type":["integer","null"],"minimum":1,"maximum":1440},"note":{"type":["string","null"],"maxLength":500},"addedAt":{"type":"string","format":"date-time"},"source":{"enum":["placement","manual","discovery"]},"needsPlace":{"const":true}}}
+    WishlistWithPlacesProposed: {"type":"object","x-status":"proposed","additionalProperties":false,"required":["tripId","revision","items"],"description":"#605: رد GET /trips/{tripId}/wishlist?places=1. دون المعامل يبقى Wishlist القديم: رغبة المكان تظهر فيه بعنوان ومكان «مكان محفوظ» وcandidateId=null وsource=discovery، حتى لا يكسر عميلًا قديمًا ولا ينسخ نص المزود. شكل ?evidence=1 مع رغبات الأماكن يُحدد عند الوصل.","properties":{"tripId":{"type":"string"},"revision":{"type":"integer","minimum":0},"items":{"type":"array","maxItems":100,"items":{"oneOf":[{"$ref":"#/components/schemas/WishlistPlaceItemProposed"},{"$ref":"#/components/schemas/WishlistTextItemProposed"}]}}}}
+    WishlistExportItemProposed: {"type":"object","x-status":"proposed","additionalProperties":false,"required":["tripId","itemId","kind","placeRef","title","place","duration","note","addedAt"],"description":"#605: عنصر رغبات في PrivacyExport (قرار المالك: يشمل معرّف المكان). لا تفاصيل المزود ولا دليل الساعات ولا الإيصالات ولا مراجع نتائج البحث: الأولى محتوى مزود لا يُحفظ، والباقي سجلات تشغيل مؤقتة يحددها الخادم لا المسافر.","properties":{"tripId":{"type":"string"},"itemId":{"type":"string"},"kind":{"enum":["place","text"]},"placeRef":{"oneOf":[{"type":"null"},{"$ref":"#/components/schemas/WishPlaceRefProposed"}]},"title":{"type":["string","null"],"maxLength":200},"place":{"type":["string","null"],"maxLength":300},"duration":{"type":["integer","null"],"minimum":1,"maximum":1440},"note":{"type":["string","null"],"maxLength":500},"addedAt":{"type":"string","format":"date-time"}}}
+    WishPlaceErrorProposed: {"type":"object","x-status":"proposed","additionalProperties":false,"required":["code"],"description":"#605: أخطاء البحث والاختيار، وحالة HTTP خارج الجسم. 400 WISHLIST_INPUT_INVALID، و404 NOT_FOUND (رحلة أو رغبة لغير المالك أو غير موجودة) أو RESULT_NOT_FOUND (مرجع منتهٍ أو من رحلة أخرى)، و409 STALE_REVISION أو WISHLIST_DUPLICATE (مع existingItemId) أو WISHLIST_ALREADY_MATCHED أو WISHLIST_CAPACITY، و503 PLACE_SEARCH_UNAVAILABLE. لا إعادة تلقائية للبحث.","properties":{"code":{"enum":["WISHLIST_INPUT_INVALID","NOT_FOUND","RESULT_NOT_FOUND","STALE_REVISION","WISHLIST_DUPLICATE","WISHLIST_ALREADY_MATCHED","WISHLIST_CAPACITY","PLACE_SEARCH_UNAVAILABLE"]},"existingItemId":{"type":"string","minLength":1,"maxLength":256}}}
     TripModelItem: {"oneOf":[{"type":"object","required":["id","kind","fromItemId","toItemId","from","to","mode","modeUserSelected","earliestDeparture","arrivalDeadline","status","legacyRouteIds","sourceIds","verified","sourceRefs","verifiedAt","minutes","evidence"],"properties":{"id":{"type":"string"},"kind":{"const":"transition"},"fromItemId":{"type":"string"},"toItemId":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"mode":{"type":"string"},"modeUserSelected":{"type":"boolean"},"earliestDeparture":{"type":"integer","minimum":0,"maximum":1440},"arrivalDeadline":{"type":"integer","minimum":0,"maximum":1440},"status":{"type":"string"},"legacyRouteIds":{"type":"array","items":{"type":"string"}},"sourceIds":{"type":"array","items":{"type":"string"}},"verified":{"const":false},"sourceRefs":{"type":"array","items":{"type":"string"}},"verifiedAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]},"minutes":{"anyOf":[{"type":"integer","minimum":0},{"type":"null"}]},"evidence":{"enum":["provider","estimate","none"]}}},{"type":"object","required":["id","kind","activityId","title","place","start","duration","earliest","latest","protected","completed","fixed","bookingId","serviceId","sourceIds","status","provenance","availabilityConfirmed","sourceRefs","verifiedAt","bookingState"],"properties":{"id":{"type":"string"},"kind":{"enum":["activity","booking"]},"activityId":{"type":"string"},"title":{"type":"string"},"place":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":1440},"duration":{"type":"integer"},"earliest":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]},"latest":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]},"protected":{"type":"boolean"},"completed":{"type":"boolean"},"fixed":{"type":"boolean"},"bookingId":{"anyOf":[{"type":"string"},{"type":"null"}]},"serviceId":{"anyOf":[{"type":"string"},{"type":"null"}]},"sourceIds":{"type":"array","items":{"type":"string"}},"status":{"type":"string"},"provenance":{"anyOf":[{"type":"string"},{"type":"null"}]},"availabilityConfirmed":{"const":false},"sourceRefs":{"type":"array","items":{"type":"string"}},"verifiedAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]},"bookingState":{"enum":["confirmed","bookable","not_required","unknown"]},"placeId":{"anyOf":[{"type":"string"},{"type":"null"}],"description":"معرّف مكان أكده المسافر أو المصدر (#127)؛ يُستخدم لفتح الخرائط. المعرّف فقط."},"address":{"anyOf":[{"type":"string","maxLength":200},{"type":"null"}],"description":"عنوان عام من مصدر مرتبط؛ لا يُخزَّن محتوى مزود خرائط مقيّد."},"summary":{"anyOf":[{"type":"object","required":["text","sourceId"],"additionalProperties":false,"properties":{"text":{"type":"string","minLength":1,"maxLength":280},"sourceId":{"anyOf":[{"type":"string"},{"type":"null"}]}}},{"type":"null"}],"description":"نبذة قصيرة: ماذا سيجد المسافر ولماذا يستحق؛ مع المصدر. لا تُولَّد دون مصدر."}}},{"type":"object","required":["id","kind","text","minute","sourceIds","provenance","sourceRefs","verifiedAt"],"properties":{"id":{"type":"string"},"kind":{"const":"note"},"text":{"type":"string"},"minute":{"anyOf":[{"type":"integer","minimum":0,"maximum":1440},{"type":"null"}]},"sourceIds":{"type":"array","items":{"type":"string"}},"provenance":{"const":"user"},"sourceRefs":{"type":"array","items":{"type":"string"}},"verifiedAt":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}]}}}]}
     TripModelDay: {"type":"object","required":["id","date","zone","start","end","startPlace","endPlace","mode","items","feasibility"],"properties":{"id":{"type":"string"},"date":{"type":"string","format":"date"},"zone":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":1440},"end":{"type":"integer","minimum":0,"maximum":1440},"startPlace":{"type":"string"},"endPlace":{"type":"string"},"mode":{"type":"string"},"items":{"type":"array","items":{"$ref":"#/components/schemas/TripModelItem"}},"activeResume":{"type":"object","required":["departure","afterActivityId","originStored"],"properties":{"departure":{"type":"integer","minimum":0,"maximum":1440},"afterActivityId":{"anyOf":[{"type":"string"},{"type":"null"}]},"originStored":{"const":false}}},"skippedActivities":{"type":"array","items":{"type":"object","required":["activity","provenance"],"properties":{"activity":{"$ref":"#/components/schemas/StoredActivity"},"provenance":{"type":"string"}}}},"feasibility":{"type":"object","required":["score","reasons"],"properties":{"score":{"anyOf":[{"type":"integer","minimum":0,"maximum":100},{"type":"null"}]},"reasons":{"type":"array","items":{"type":"object","required":["code","text"],"properties":{"code":{"type":"string"},"text":{"type":"string"}}}}}}}}
     TripBookingService: {"type":"object","required":["id","activityId","dayId","evidence","status","sourceIds"],"properties":{"id":{"type":"string"},"activityId":{"type":"string"},"dayId":{"anyOf":[{"type":"string"},{"type":"null"}]},"evidence":{"type":"string"},"status":{"enum":["imported_confirmation","cancelled_reported"]},"sourceIds":{"type":"array","items":{"type":"string"}},"serviceRef":{"type":"string"},"serviceType":{"type":"string"},"sourceRef":{"type":"string"},"recordedAt":{"type":"string","format":"date-time"}}}
