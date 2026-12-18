@@ -5,6 +5,7 @@ import {ActivityIndicator,Linking,Platform,SafeAreaView,ScrollView,StyleSheet,Vi
 import * as Clipboard from 'expo-clipboard';
 import {useFonts,IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold} from '@expo-google-fonts/ibm-plex-sans-arabic';
 import {Banner,Button,TabBar,Txt} from './components';
+import WishSearch from './screens/WishSearch';
 import PartialDraft from './screens/PartialDraft';
 import TripsScreen from './screens/TripsScreen';
 import NewTripFlow from './screens/NewTripFlow';
@@ -244,7 +245,8 @@ function returnPlanApi(source,tripId){
  return {preview:body=>source.post(`/trips/${tripId}/return-plan-preview`,body),search:query=>source.post('/places/preview',query)};
 }
 // Full-screen flows opened from the program's day (#308 lodging, #309 fixed appointment, #310 bookings).
-function ProgramSheet({sheet,program,source,inbox,onDone,onCancel}){
+function ProgramSheet({sheet,program,source,inbox,onDone,onCancel,onWishSaved}){
+ if(sheet.kind==='wishSearch')return <WishSearch lookup={sheet} source={source} onClose={onCancel} onDone={onWishSaved}/>;
  if(sheet.kind==='bookings')return <BookingsScreen model={program.model} api={bookingChangeApi(source,program.tripId)} onDone={onDone} onCancel={onCancel}/>;
  if(sheet.kind==='return')return <ReturnPlanFlow model={program.model} dayId={sheet.dayId} locality={program.title} api={returnPlanApi(source,program.tripId)} onCancel={onCancel}/>;
  if(sheet.kind==='fixed')return <FixedOnTrip model={program.model} dayId={sheet.dayId} api={bookingChangeApi(source,program.tripId)} onDone={onDone} onCancel={onCancel}/>;
@@ -284,6 +286,10 @@ function useOpenedProgram(){
  const [opened,setOpened]=useState(null);
  const partial=opened?.partial;
  return {opened,partial,program:partial?null:opened,setProgram:setOpened};
+}
+function wishSearchProps(source,offline,searchWish){
+ if(offline||!source.wishSearch)return {};
+ return {onSearchWish:()=>searchWish(null),needsMatch:source.wishSearch.needsMatch};
 }
 function PlacementSheet({placing,program,approvePlacement,closePlacement,openWishPlacement,addToWishlist}){
  return <AddActivitySheet key={placing.wish?`${placing.wish.id}:${placing.result.evidenceStatus}`:'candidate'}
@@ -504,10 +510,16 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   setPlacing(null);
   return ()=>gate.cancel();
  },[program?.tripId,program?.model?.revision,dest]);
- const openWishPlacement=(item,consent=false)=>{
+ const searchWish=item=>{
+  closePlacement();
+  setNote('');
+  setSheet({kind:'wishSearch',item,tripId:program.tripId,baseRevision:program.wishlist.revision});
+ };
+ const openWishPlacement=(item,consent=false,list=program.wishlist)=>{
   if(offline){setNote(om.BLOCKED);return}
+  if(source.wishSearch?.needsMatch(item.id)){searchWish(item);return}
   const current=placeGate.current.start();
-  const asked={tripId:program.tripId,baseRevision:program.model.revision,wishlistRevision:program.wishlist?.revision??0};
+  const asked={tripId:program.tripId,baseRevision:program.model.revision,wishlistRevision:list?.revision??0};
   setPlacing(p=>p?.wish?{...p,busy:true,error:null}:p);
   const body=wm.toPlacementRequest(item,asked,consent);
   source.post(`/trips/${asked.tripId}/placement-options`,body)
@@ -617,6 +629,17 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  };
  // المبيت المتعدد (#308): its own reviewed flow; the program reloads only after approval.
  const [sheet,setSheet]=useState(null);// {kind:'lodging'|'fixed',dayId?}
+ React.useLayoutEffect(()=>{
+  setSheet(active=>active?.kind==='wishSearch'?null:active);
+ },[program?.tripId,dest,offline]);
+ const finishWishSearch=list=>{
+  if(list.tripId!==program.tripId)return;
+  setSheet(null);
+  setProgram(p=>p?.tripId===list.tripId?{...p,wishlist:list}:p);
+  if(sheet.item){
+   openWishPlacement(list.items.find(i=>i.id===sheet.item.id),false,list);
+  }else setNote('أُضيف المكان إلى قائمة الرغبات.');
+ };
  const openSheet=setSheet;// offline: the program gives no button (onLodging/onAddFixed null)
  const finishSheet=message=>{
   setSheet(null);
@@ -699,7 +722,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {dest==='trips'&&program&&placing&&<PlacementSheet {...{placing,program,approvePlacement,closePlacement,openWishPlacement,addToWishlist}}/>}
    {dest==='trips'&&program&&editFlow&&<EditFlow kind={editFlow.kind} activity={editFlow.activity} model={program.model} locality={program.title} api={editApi(source,program.tripId,editFlow.atomic)} proposalId={editFlow.proposalId}
      onDone={finishEdit} onCancel={()=>setEditFlow(null)}/>}
-   {dest==='trips'&&program&&sheet&&<ProgramSheet sheet={sheet} program={program} source={source} inbox={data.inbox} onDone={finishSheet} onCancel={()=>setSheet(null)}/>}
+   {dest==='trips'&&program&&sheet&&<ProgramSheet sheet={sheet} program={program} source={source} inbox={data.inbox} onDone={finishSheet} onWishSaved={finishWishSearch} onCancel={()=>setSheet(null)}/>}
    {dest==='trips'&&program?.visit&&!flowOpen&&<ActivityScreen view={am.activityView({model:program.model,dayId:program.visit.dayId,itemId:program.visit.itemId,offers:program.visit.offers})} album={albm.albumView(program.visit.album)} request={offline?null:requestFor(program,source,reloadRequests)}
      onBack={()=>setProgram(p=>({...p,visit:null}))} onAction={onActivityAction} onError={setNote}/>}
    {dest==='trips'&&partial&&<ScrollView contentContainerStyle={s.partial}>
@@ -709,7 +732,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {dest==='trips'&&program&&refTrip&&<ScreenBoundary key={program.tripId} onBack={()=>setProgram(null)}><ReferenceTrip onBegin={()=>setNote('')} source={offline?offlineReference:source} onUpdated={updatedReference} program={program} plan={refTrip.plan} onBack={()=>setProgram(null)} onOpenUrl={setNote}/></ScreenBoundary>}
    {dest==='trips'&&program&&!refTrip&&!program.visit&&!flowOpen&&<DayScreen view={rck.withCheck(dm.dayProgramView({model:program.model,dayId:program.dayId,today}),routeCheck)} tripTitle={program.title}
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={addOwn}
-     wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} onRemoveWish={removeFromWishlist}
+     wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} {...wishSearchProps(source,offline,searchWish)} onRemoveWish={removeFromWishlist}
      gaps={mm.gapsView(program.gaps,Date.now(),dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onOpenUrl={u=>openExternal(u,setNote)}
      {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}
      {...recheckProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,today,!offline&&recheckDay)}/>}

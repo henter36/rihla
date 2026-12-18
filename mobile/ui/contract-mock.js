@@ -217,6 +217,7 @@ export function createContractMock(){
  const conflict=()=>Object.assign(new Error('نسخة قديمة'),{status:409});
  return {
   preview:true,
+  wishSearch:require('./preview-wish-search.cjs').createWishSearch(()=>wishlist,w=>{wishlist=w}),
   async get(path){
    // Mutable preview state by exact path; everything else falls through to the examples.
    const live={'/me/preferences':()=>prefs,'/me/booking-inbox':()=>clone(mail.inbox),'/me/privacy':()=>clone(privacy),
