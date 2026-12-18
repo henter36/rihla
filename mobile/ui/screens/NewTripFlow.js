@@ -20,6 +20,7 @@ const ap=require('../auto-places.cjs');
 const am=require('../auto-mode.cjs');
 const fm=require('../fixed-model.cjs');
 const rv=require('../reference-plan-view.cjs');
+const {savedRevision}=require('../whole-journey.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
 function Chips({options,values,onToggle,label}){
@@ -78,9 +79,13 @@ function FixedAppointments({form,onChange}){
 
 // «تفاصيل إضافية» (owner, 11 Dec): everything the model can decide or that only some trips
 // have stays optional and folded. It opens by itself when something in it was already set.
+const automaticChoice={value:'',label:'يختار النموذج'};
+const mobilityChoices=[{value:'walk',label:em.MODE.walk},{value:'transit',label:em.MODE.transit}];
 function MoreDetails({form,onChange}){
+ const paceKey=form.wholeJourney?'wholePace':'pace';
+ const modeKey=form.wholeJourney?'wholeMode':'mode';
  const set=(k,v)=>onChange({...form,[k]:v});
- const touched=(form.fixed??[]).length>0||form.interests.length>0||form.pace!=='balanced'||form.mode!=='walk'||form.start!=='09:00'||form.end!=='20:00';
+ const touched=!!form.wholePace||!!form.wholeMode||(form.fixed??[]).length>0||form.interests.length>0||form.pace!=='balanced'||form.mode!=='walk'||form.start!=='09:00'||form.end!=='20:00';
  const [open,setOpen]=useState(touched);
  return <View style={s.gap}>
   <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} aria-expanded={open} onPress={()=>setOpen(x=>!x)} style={s.more}>
@@ -91,9 +96,9 @@ function MoreDetails({form,onChange}){
    <Txt weight="semibold">ما يهمك؟</Txt>
    <Chips label="الاهتمامات" options={nt.INTERESTS} values={form.interests} onToggle={v=>set('interests',form.interests.includes(v)?form.interests.filter(x=>x!==v):[...form.interests,v])}/>
    <Txt weight="semibold">إيقاع اليوم</Txt>
-   <Radio label="إيقاع اليوم" options={nt.PACES} value={form.pace} onChange={v=>set('pace',v)}/>
+   <Radio label="إيقاع اليوم" options={form.wholeJourney?[automaticChoice,...nt.PACES]:nt.PACES} value={form[paceKey]??''} onChange={v=>set(paceKey,v)}/>
    <Txt weight="semibold">التنقل</Txt>
-   <Radio label="التنقل" options={[{value:'walk',label:em.MODE.walk},{value:'transit',label:em.MODE.transit}]} value={form.mode} onChange={v=>set('mode',v)}/>
+   <Radio label="التنقل" options={form.wholeJourney?[automaticChoice,...mobilityChoices]:mobilityChoices} value={form[modeKey]??''} onChange={v=>set(modeKey,v)}/>
    <DayHours form={form} onChange={onChange}/>
    <FixedAppointments form={form} onChange={onChange}/>
   </>}
@@ -130,7 +135,7 @@ function Basics({form,onChange}){
  const auto=nt.zoneFor(form.destination);
  return <View style={s.gap}>
   <Field label="إلى أين؟" value={form.destination} onChange={v=>set('destination',v)} placeholder="مثال: إسطنبول"/>
-  {!auto&&form.destination.trim()!==''&&<><Txt style={s.caption}>في أي بلد؟ نحتاجه لتوقيت الوجهة.</Txt>
+  {!form.wholeJourney&&!auto&&form.destination.trim()!==''&&<><Txt style={s.caption}>في أي بلد؟ نحتاجه لتوقيت الوجهة.</Txt>
    <Radio label="البلد" options={nt.ZONES} value={form.zone} onChange={v=>set('zone',v)}/></>}
   <DatePicker label="تاريخ البداية" value={form.startDate} onChange={v=>set('startDate',v)} min={pm.localToday()}/>
   <Txt style={s.caption}>{`تنتهي في ${nt.endDate(form)||'—'}`}</Txt>
@@ -255,6 +260,9 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const [outcome,setOutcome]=useState(null);
  const follow=(status,id,n)=>{
   if(!alive.current)return;
+  if(form.wholeJourney&&status?.requestId!==id){
+   setWait(null);setError(nt.UNVERIFIED);setStep('basics');return;
+  }
   // A question, a partial plan or a plan that needs correcting (#557): shown, not saved.
   const ro=rv.blockedOutcome(status);
   if(ro){setWait(null);setOutcome(ro);setStep('outcome');return}
@@ -383,8 +391,10 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   try{
    const r=await api.approveReference(attempt,rv.saveBody(reference.revision,reference.draftOnly));
    const id=rv.savedTripId(r);
+   const revision=reference.journey?savedRevision(r,draft):undefined;
+   if(!id||revision===null)throw new Error('تعذر التحقق من إيصال حفظ الرحلة.');
    onAttempt?.(null);
-   if(id){onSaved(id,r?.trip?.destination??form.destination.trim(),reference.draftOnly)}
+   onSaved(id,r?.trip?.destination??form.destination.trim(),reference.draftOnly,revision);
   }catch(e){
    const out=rv.saveError(e);
    setError(out.text);setAccepted(false);
