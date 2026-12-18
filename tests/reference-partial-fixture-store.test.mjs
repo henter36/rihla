@@ -9,6 +9,9 @@ import {initializeGenerationJobMetadata,generationJobAccess} from '../server/gen
 import {referencePlanTaskDefinition} from '../server/reference-plan-task-definition.mjs';
 import {partialReferenceFixtureAccess} from '../server/reference-partial-fixture-store.mjs';
 import {ownedTripRecordReader} from '../server/owned-trip-record-reader.mjs';
+import {validateAgainst} from './helpers/contract-schema.mjs';
+import {createPartialReferenceDeviceSession} from '../server/reference-partial-device-fixture.mjs';
+import {projectPartialDisplay} from '../server/reference-partial-display.mjs';
 
 const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-partial-schedule-v3.json',import.meta.url),'utf8'));
 const id=sample.draft.requestId,tripId=sample.draft.trip.id,request='synthetic two-day partial reference';
@@ -32,7 +35,7 @@ function fixture(t){
  db.exec("PRAGMA foreign_keys=ON; CREATE TABLE owned_trips(id TEXT PRIMARY KEY NOT NULL,owner_id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,UNIQUE(owner_id,id)); CREATE TABLE owned_attempts(owner_id TEXT NOT NULL,id TEXT NOT NULL,created_at INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN ('started','draft_ready','blocked','saved')),PRIMARY KEY(owner_id,id));");
  initializeGenerationJobMetadata(db);
  let at=Date.parse('2026-12-15T10:00:00Z'),context={ownedAppointments:structuredClone(sample.ownedAppointments),expectedDates:{startDate:'2026-12-22',endDate:'2026-12-23'}};
- const access=(ownerId='owner_A',taskVersion=1)=>partialReferenceFixtureAccess(db,{ownerId,clock:()=>at,readContext:()=>context,taskVersion});
+ const access=(ownerId='owner_A',taskVersion=1,display={})=>partialReferenceFixtureAccess(db,{ownerId,clock:()=>at,readContext:()=>context,taskVersion,...display});
  return {db,access,advance:ms=>{at+=ms},change:fn=>{context=fn(context)},clock:()=>at};
 }
 test('partial draft uses the existing ledger, atomic save, replay and owner-scoped read',t=>{
@@ -273,7 +276,6 @@ test('lost HTTP save receipt and concurrent retries recover one saved partial tr
  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
 });
 
-import {createPartialReferenceDeviceSession} from '../server/reference-partial-device-fixture.mjs';
 import {assertSchema} from './contract-response-check.mjs';
 import {randomUUID} from 'node:crypto';
 
@@ -462,4 +464,226 @@ test('HTTP distinguishes changed appointment from corrupt storage without consum
  update.run(original,tripId);
  assert.equal(store.readModel(tripId).revision,2);
  assert.equal((await decide())[0],200);
+});
+
+const displayQuery={requestId:id,tripId,revision:1};
+const fixed=sample.ownedAppointments[0];
+const readSlot=view=>view.days[0].entries[2].slot;
+function displayFixture(t){
+ const f=fixture(t);
+ let record={binding:'current',record:{...fixed,revision:1}},evidence=null;
+ const lookups=[];
+ const display={readDisplayAppointment:q=>{lookups.push(q);return structuredClone(record)},
+  readDisplayEvidence:q=>typeof evidence==='function'?evidence(q):null};
+ const a=f.access('owner_A',1,display);
+ a.claim(id,request);a.complete(id,{tripId,request,response:response()});
+ return {f,a,display,lookups,setRecord:r=>{record=r},setEvidence:e=>{evidence=e}};
+}
+function schemaDisplay(view){
+ assert.deepEqual(validateAgainst('PartialDisplayProjectionProposed',view),[]);
+ return view;
+}
+function assertHidden(view,binding){
+ schemaDisplay(view);
+ assert.deepEqual(readSlot(view),{binding,snapshot:null,inbound:null});
+ assert.deepEqual(view.save,{canSaveDraft:false,reason:'record_review'});
+ assert.deepEqual(view.days[0].legs.map(l=>l.id),['l2']);
+ const serialized=JSON.stringify(view);
+ for(const secret of [fixed.id,fixed.title,'"v3"'])assert.ok(!serialized.includes(secret),secret);
+ assert.equal(view.days[1].entries[0].start,600);
+}
+test('owned partial reader produces the contract projection, saves once and opens by trip revision',t=>{
+ const {f,a,lookups}=displayFixture(t);
+ const view=schemaDisplay(a.readPartial(displayQuery));
+ assert.equal(view.total,null);
+ assert.equal(view.canApprove,false);
+ assert.deepEqual(view.save,{canSaveDraft:true,reason:null});
+ assert.deepEqual(readSlot(view).snapshot,{ref:fixed.id,localId:'v3',revision:1,date:fixed.date,zone:fixed.zone,
+  title:fixed.title,place:fixed.place,start:870,durationMinutes:90,titleFromRecord:false});
+ assert.equal(readSlot(view).inbound.status,'unknown');
+ assert.equal(readSlot(view).inbound.durationMinutes,null);
+ assert.deepEqual(view.days.flatMap(day=>day.legs.map(l=>[l.id,l.status,l.mode,l.durationMinutes,l.arriveAt])),
+  [['l2','estimated','walk',15,null],['l4','estimated','walk',10,null],['l7','estimated','transit',20,null]]);
+ assert.ok(lookups.every(q=>q.ownerId==='owner_A'&&q.requestId===id&&q.tripId===tripId&&q.ref===fixed.id));
+ assert.deepEqual(a.saveDraft(id,approval),sample.receipt);
+ const reopened=schemaDisplay(a.readPartial({tripId,revision:2}));
+ assert.deepEqual(reopened.days,view.days);
+ assert.deepEqual(reopened.save,{canSaveDraft:false,reason:'already_saved'});
+ assert.deepEqual(a.saveDraft(id,approval),sample.receipt);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
+ assert.equal(a.readPartial(displayQuery),null);
+});
+
+test('record withdrawal after publication or save redacts both adjacent links and blocks all raw reads/saves',t=>{
+ const {f,a,setRecord}=displayFixture(t);
+ const before=a.readPartial(displayQuery);
+ setRecord({binding:'not_owned',record:{...fixed,revision:1}});
+ assertHidden(a.readPartial(displayQuery),'mismatch');
+ assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.recover(id),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ // A legacy accessor to the same fixture ledger cannot bypass the binding.
+ assert.throws(()=>f.access().saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,0);
+ setRecord({binding:'current',record:{...fixed,revision:1}});
+ assert.deepEqual(a.readPartial(displayQuery),before);
+ a.saveDraft(id,approval);
+ f.change(c=>({...c,ownedAppointments:[]}));
+ setRecord({binding:'withdrawn'});
+ assertHidden(a.readPartial({tripId,revision:2}),'withdrawn');
+ const [listed]=a.list();
+ assert.equal(listed.id,tripId);
+ assert.equal(listed.revision,2);
+ assert.equal(listed.readiness,'draft');
+ assert.ok(!JSON.stringify(listed).includes(fixed.id));
+ assert.ok(!JSON.stringify(listed).includes(fixed.title));
+ assert.throws(()=>a.readModel(tripId),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
+});
+
+test('changed record revision or timing hides the slot; title-only replacement shows current title but cannot save changed context',t=>{
+ const {f,a,setRecord}=displayFixture(t);
+ setRecord({binding:'current',record:{...fixed,revision:2}});
+ assertHidden(a.readPartial(displayQuery),'changed');
+ setRecord({binding:'current',record:{...fixed,revision:2,start:885}});
+ f.change(c=>({...c,ownedAppointments:[{...fixed,start:885}]}));
+ assertHidden(a.readPartial(displayQuery),'changed');
+ const title='اسم السجل المحدث';
+ f.change(c=>({...c,ownedAppointments:[{...fixed,title}]}));
+ setRecord({binding:'current',record:{...fixed,revision:2,title}});
+ const view=schemaDisplay(a.readPartial(displayQuery));
+ assert.equal(readSlot(view).binding,'current');
+ assert.equal(readSlot(view).snapshot.title,title);
+ assert.equal(readSlot(view).snapshot.titleFromRecord,true);
+ assert.equal(readSlot(view).snapshot.start,870);
+ assert.equal(view.save.reason,'record_review');
+ assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+});
+
+test('only same-owner, same-trip/version/day/zone observed arrival evidence can upgrade a gap',t=>{
+ const {a,setEvidence}=displayFixture(t);
+ const source=q=>({...q,kind:'arrival',arriveAt:840,mode:null,durationMinutes:null,
+  checkedAt:'2026-12-15T09:00:00Z',evidenceRef:'demo-arrival'});
+ const inbound=()=>readSlot(schemaDisplay(a.readPartial(displayQuery))).inbound;
+ setEvidence(q=>q.toId==='v3'?{...q,kind:'estimate',mode:null,durationMinutes:25}:null);
+ assert.equal(inbound().status,'estimated');
+ assert.equal(inbound().durationMinutes,25);
+ assert.equal(inbound().arriveAt,null);
+ setEvidence(q=>q.toId==='v3'?source(q):null);
+ assert.equal(inbound().status,'verified');
+ assert.equal(inbound().arriveAt,840);
+ setEvidence(q=>q.toId==='v3'?{...source(q),arriveAt:885}:null);
+ assert.equal(inbound().status,'conflict');
+ assert.equal(inbound().arriveAt,885);
+ assert.equal(readSlot(a.readPartial(displayQuery)).snapshot.start,870);
+ const mismatches=[{ownerId:'other'},{tripRevision:2},{tripId:'other'},{requestId:'other'},{date:'2026-12-23'},
+  {zone:'Asia/Riyadh'},{fromId:'v1'},{checkedAt:'2026-12-16T10:00:00Z'},{checkedAt:'2026-11-31T10:00:00Z'},{evidenceRef:''}];
+ for(const mismatch of mismatches){
+  setEvidence(q=>q.toId==='v3'?{...source(q),...mismatch}:null);
+  assert.equal(inbound().status,'unknown');
+ }
+});
+
+test('uncovered days are explicit, identity and stale revision are checked before reading records',t=>{
+ const {f,a,lookups,display}=displayFixture(t);
+ const count=lookups.length;
+ const other=f.access('owner_B',1,display);
+ assert.equal(other.readPartial(displayQuery),null);
+ assert.equal(a.readPartial({...displayQuery,revision:2}),null);
+ assert.equal(a.readPartial({tripId,revision:1}),null);
+ assert.equal(lookups.length,count);
+ f.change(c=>({...c,expectedDates:{...c.expectedDates,endDate:'2026-12-25'}}));
+ const view=schemaDisplay(a.readPartial(displayQuery));
+ assert.deepEqual(view.days.slice(2),['2026-12-24','2026-12-25'].map(date=>({date,coverage:'uncovered',entries:[],legs:[]})));
+ assert.deepEqual(view.save,{canSaveDraft:false,reason:'coverage_review'});
+ assert.throws(()=>a.saveDraft(id,approval),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+});
+
+test('opt-in reader checks integrity and task binding before any record lookup',t=>{
+ const {f,a,lookups,display}=displayFixture(t);
+ const count=lookups.length;
+ assert.throws(()=>f.access('owner_A',2,display).readPartial(displayQuery),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.equal(lookups.length,count);
+ const {body}=f.db.prepare('SELECT body FROM owned_generation_drafts').get();
+ f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(body+' ');
+ assert.throws(()=>a.readPartial(displayQuery),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.equal(lookups.length,count);
+ f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(body);
+ f.db.exec("UPDATE partial_fixture_display_bindings SET body=body||' '");
+ assert.throws(()=>a.readPartial(displayQuery),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.equal(lookups.length,count);
+});
+test('expired display and unbound legacy records never publish a new view',t=>{
+ const {f,a,lookups}=displayFixture(t);
+ f.advance(86400000);
+ const count=lookups.length;
+ assert.equal(a.readPartial(displayQuery),null);
+ assert.equal(lookups.length,count);
+ const old=fixture(t),legacy=old.access();
+ legacy.claim(id,request);
+ legacy.complete(id,{tripId,request,response:response()});
+ assert.equal(legacy.readPartial,undefined);
+ const opt=old.access('owner_A',1,{readDisplayAppointment:()=>({binding:'current',record:{...fixed,revision:1}})});
+ assert.throws(()=>opt.readPartial(displayQuery),{code:'REFERENCE_PARTIAL_RECORD_INVALID'});
+ assert.equal(legacy.recover(id).status,'draft_ready');
+});
+
+test('dedicated device fixture supplies the read-only adapter under the same live session and draft save',async t=>{
+ const f=fixture(t);
+ let authorized=true;
+ const scope={authorized:()=>authorized,assertLive(){if(!authorized)throw new Error('SESSION_NOT_LIVE')}};
+ const session=createPartialReferenceDeviceSession({db:f.db,scope,clock:f.clock});
+ const server=createServer(session.handler);
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const day=sample.draft.referencePlan.days[0],origin='http://127.0.0.1:'+server.address().port;
+ const post=async(path,body)=>fetch(origin+path,{method:'POST',
+  headers:{'Content-Type':'application/json','X-Rihla-Reference-Plan-Version':'3'},body:JSON.stringify(body)});
+ const result=await post('/itineraries/jobs',{requestId:id,destination:'مدريد',startDate:'2026-12-22',endDate:'2026-12-23',
+  travelers:{adults:2,children:0},planning:{basePlace:day.startPlace.name,zone:day.zone,mode:'walk',start:day.start,end:day.end},
+  activityPreferences:{interests:['culture'],maxDailyActivities:5},
+  fixedAppointments:[{date:fixed.date,title:fixed.title,place:fixed.place,start:fixed.start,duration:fixed.durationMinutes}],consent:true});
+ assert.equal(result.status,200);
+ const job=await result.json(),query={requestId:id,tripId:job.draftTripId,revision:job.draftRevision};
+ const view=schemaDisplay(session.readPartial(query));
+ assert.equal(readSlot(view).snapshot.revision,1);
+ assert.equal(readSlot(view).snapshot.start,870);
+ const savedResponse=await post('/itineraries/'+id+'/approve',approval);
+ assert.equal(savedResponse.status,201);
+ const receipt=await savedResponse.json();
+ assert.deepEqual(receipt.trip,{id:query.tripId,revision:2});
+ const reopened=schemaDisplay(session.readPartial({tripId:query.tripId,revision:2}));
+ assert.deepEqual(reopened.days,view.days);
+ assert.deepEqual(reopened.save,{canSaveDraft:false,reason:'already_saved'});
+ assert.equal(session.generationCalls(),1);
+ authorized=false;
+ assert.throws(()=>session.readPartial({tripId:query.tripId,revision:2}),/SESSION_NOT_LIVE/);
+});
+
+test('adjacent protected slots never expose an incoming edge from a hidden predecessor',()=>{
+ const plan=structuredClone(sample.draft.referencePlan);
+ const day=plan.days[0],visit=day.visits[3];
+ visit.kind='protected';visit.protectedActivityId='second-owned';
+ const second={id:'second-owned',date:day.date,zone:day.zone,title:visit.title,place:visit.place.name,
+  start:visit.start,durationMinutes:visit.durationMinutes};
+ const view=schemaDisplay(projectPartialDisplay({scope:{ownerId:'owner_A',requestId:id,tripId,tripRevision:1},plan,
+  context:{ownedAppointments:[fixed,second],expectedDates:{startDate:'2026-12-22',endDate:'2026-12-23'}},
+  bindings:[['v3',1],[visit.id,1]],contextMatches:true,saved:false,at:Date.parse('2026-12-15T10:00:00Z'),
+  readAppointment:q=>q.ref===fixed.id?{binding:'not_owned'}:{binding:'current',record:{...second,revision:1}}}));
+ assert.deepEqual(readSlot(view),{binding:'mismatch',snapshot:null,inbound:null});
+ assert.equal(view.days[0].entries[3].slot.binding,'current');
+ assert.equal(view.days[0].entries[3].slot.inbound,null);
+ assert.deepEqual(view.days[0].legs.map(l=>l.id),['l2']);
+ assert.equal(view.save.reason,'record_review');
+});
+
+test('a deliberately empty stored day is displayed without a new general prohibition on draft save',()=>{
+ const plan=structuredClone(sample.draft.referencePlan);
+ plan.days[1].visits=[];plan.days[1].legs=[];
+ const view=schemaDisplay(projectPartialDisplay({scope:{ownerId:'owner_A',requestId:id,tripId,tripRevision:1},plan,
+  context:{ownedAppointments:[fixed],expectedDates:{startDate:'2026-12-22',endDate:'2026-12-23'}},
+  bindings:[['v3',1]],contextMatches:true,saved:false,at:Date.parse('2026-12-15T10:00:00Z'),
+  readAppointment:()=>({binding:'current',record:{...fixed,revision:1}})}));
+ assert.deepEqual(view.days[1],{date:'2026-12-23',coverage:'uncovered',entries:[],legs:[]});
+ assert.deepEqual(view.save,{canSaveDraft:true,reason:null});
 });

@@ -26,6 +26,8 @@ export function partialReferenceJourney({store,normalizeRequest,makeTripId,gener
   const completed=store.complete(requestId,{tripId:makeTripId(),request,response});
   return status({status:'draft_ready',...completed});
  }
+ function readPartial(query){assertLive();return store.readPartial(query)}
  return Object.freeze({start,recover:id=>status(store.recover(id)),
-  saveDraft:(id,approval)=>store.saveDraft(id,approval),get:id=>store.readModel(id)});
+  saveDraft:(id,approval)=>store.saveDraft(id,approval),get:id=>store.readModel(id),
+  ...(typeof store.readPartial==='function'?{readPartial}:{})});
 }
