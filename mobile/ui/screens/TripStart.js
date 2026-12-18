@@ -76,7 +76,7 @@ function Party({req,account,set}){
  </View>;
 }
 
-function Request({req,account,setReq,onSubmit,onBack}){
+function Request({req,account,setReq,onSubmit,onBack,localStart}){
  const [error,setError]=useState(null);
  const set=(k,v)=>{try{setReq(r=>tr.setField(r,k,v,'typed'));setError(null)}catch(error_){setError(error_.message)}};
  const e=tr.effective(req,account);
@@ -85,7 +85,7 @@ function Request({req,account,setReq,onSubmit,onBack}){
  const [tried,setTried]=useState(false);
  const send=()=>{setTried(true);if(check.ok)onSubmit()};
  return <View style={s.gap16}>
-  <Pressable accessibilityRole="button" onPress={onBack} style={s.back}><Txt style={{color:c.primary}}>→ ابدأ من أي شيء</Txt></Pressable>
+  <Pressable accessibilityRole="button" onPress={onBack} style={s.back}><Txt style={{color:c.primary}}>{localStart?'→ البداية':'→ ابدأ من أي شيء'}</Txt></Pressable>
   <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>إلى أين تحب تسافر؟</Txt>
   <Understanding req={req} account={account}/>
   <View style={s.gap}>
@@ -104,8 +104,9 @@ function Request({req,account,setReq,onSubmit,onBack}){
   {error&&<Banner tone="danger" text={error}/>}
   {tried&&check.errors.map(x=><Banner key={x.key} tone="danger" text={x.text}/>)}
   {check.warnings.map(w=><Banner key={w} tone="info" text={w}/>)}
-  <Button title="أعدّ رحلتي" disabled={invalidDestination} onPress={send}/>
-  <Txt style={s.caption}>{check.kind==='dated'?'نكمل البرنامج المؤرخ في الخطوة التالية. لا يُرسل شيء قبلها، ولا حجز ولا دفع.':`دون تاريخين نبدأ بخطة مرنة. ${nt.SEND_NOTE} لا حجز ولا دفع.`}</Txt>
+  <Button title={localStart?'متابعة الطلب':'أعدّ رحلتي'} disabled={invalidDestination} onPress={send}/>
+  {localStart?<Txt style={s.caption}>طلبك على هذا الجهاز فقط. يتطلب إعداد البرنامج جلسة متصلة ومراجعة طلبك قبل الإرسال.</Txt>:
+  <Txt style={s.caption}>{check.kind==='dated'?'نكمل البرنامج المؤرخ في الخطوة التالية. لا يُرسل شيء قبلها، ولا حجز ولا دفع.':`دون تاريخين نبدأ بخطة مرنة. ${nt.SEND_NOTE} لا حجز ولا دفع.`}</Txt>}
  </View>;
 }
 
@@ -241,13 +242,14 @@ const firstStage=(resume,initialStage)=>{
  return initialStage==='request'?'request':'hub';
 };
 // initialStage/initialDestination: «البداية» (v28) opens «لديّ وجهة» on the request, with what was typed there.
-export default function TripStart({account=null,arrivals=[],onStartFrom,onForward,onDated,onCancel,fixture=null,onSaved=()=>{},now=Date.now(),initialStage='hub',initialDestination='',resume=null,onAttempt=()=>{}}){
+export default function TripStart({account=null,arrivals=[],onStartFrom,onForward,onDated,onCancel,fixture=null,onSaved=()=>{},now=Date.now(),initialRequest=null,localStart=null,initialStage='hub',initialDestination='',resume=null,onAttempt=()=>{}}){
  // resume: unified-fixture-client flexibleResume of the pending record (#320); onAttempt: the shell's pending.remember.
- const [req,setReq]=useState(()=>{const r=tr.newRequest({id:`start-${now}`,now});return initialDestination?tr.setField(r,'destination',initialDestination,'typed'):r});
+ const [req,setReq]=useState(()=>{if(initialRequest)return initialRequest;const r=tr.newRequest({id:`start-${now}`,now});return initialDestination?tr.setField(r,'destination',initialDestination,'typed'):r});
  const [stage,setStage]=useState(()=>firstStage(resume,initialStage));
  const [error,setError]=useState(null);
  const base=useMemo(()=>nt.initialForm(),[]);
  const submit=()=>{
+  if(localStart){localStart(req);return}
   setError(null);
   const h=tr.toNewTripForm(req,account,base,nt.MAX_DAYS);
   if(h.ok){onDated(h.form);return}
@@ -259,7 +261,7 @@ export default function TripStart({account=null,arrivals=[],onStartFrom,onForwar
  return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
   {stage==='hub'&&<Hub onRequest={()=>setStage('request')} arrivals={arrivals} onStartFrom={onStartFrom} onForward={onForward} onCancel={onCancel}/>}
   {stage==='request'&&<>
-   <Request req={req} account={account} setReq={setReq} onSubmit={submit} onBack={()=>setStage('hub')}/>
+   <Request req={req} account={account} setReq={setReq} onSubmit={submit} localStart={localStart} onBack={localStart?onCancel:()=>setStage('hub')}/>
    {error&&<Banner tone="danger" text={error}/>}
   </>}
   {stage==='flexible'&&<Flexible req={req} account={account} fixture={fixture} onSaved={onSaved} onDates={toDates} onBack={()=>setStage('request')} resume={resume} onAttempt={onAttempt}/>}

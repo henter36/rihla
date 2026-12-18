@@ -10,7 +10,7 @@ function Hero({hero,onStart,children}){
  const [dest,setDest]=useState('');
  const go=()=>onStart({stage:'request',destination:dest.trim()});
  return <View style={s.hero}>
-  <Image accessible={false} source={require('../assets/barcelona.jpg')} style={s.photo}/>
+  <Image accessible={false} source={require('../assets/barcelona.jpg')} pointerEvents="none" style={s.photo}/>
   <View pointerEvents="none" style={s.shade}/>
   <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>{hero.title}</Txt>
   <Txt style={s.subtitle}>{hero.text}</Txt>
@@ -53,7 +53,7 @@ function Door({door,onPress}){
  </Pressable>;
 }
 
-export default function HomeScreen({view,onAction,onStart,onTrips,arrival,onStartFrom,onForward}){
+export default function HomeScreen({view,onAction,onStart,onTrips,arrival,onStartFrom,onForward,children}){
  const booking=arrival&&onStartFrom?()=>onStartFrom(arrival.id):onForward;
  const press={destination:onStart&&(()=>onStart({stage:'request'})),booking};
  return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
@@ -68,6 +68,7 @@ export default function HomeScreen({view,onAction,onStart,onTrips,arrival,onStar
     {view.doors.map(d=>press[d.id]&&<Door key={d.id} door={d} onPress={press[d.id]}/>)}
     {view.soon.map(d=><Door key={d.id} door={d}/>)}
    </View>
+   {children}
    <View style={s.credits}>
     <Txt accessibilityRole="link" style={s.credit} onPress={()=>Linking.openURL('https://commons.wikimedia.org/wiki/File:Evening_light_over_Barcelona.jpg')}>صورة برشلونة · M McBey</Txt>
     <Txt accessibilityRole="link" style={s.credit} onPress={()=>Linking.openURL('https://creativecommons.org/licenses/by/2.0')}>CC BY 2.0</Txt>
@@ -81,8 +82,8 @@ const s=StyleSheet.create({
  gap:{gap:10},head:{flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center'},
  title:{fontSize:28,color:c.onHeader},subtitle:{fontSize:16,color:c.onHeader},h2:{fontSize:size.lg},muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:13,lineHeight:20},
  hero:{gap:7,padding:14,borderRadius:22,backgroundColor:'#0b473e',overflow:'hidden'},
- photo:{...StyleSheet.absoluteFillObject,width:'100%',height:'100%',resizeMode:'cover'},
- shade:{...StyleSheet.absoluteFillObject,backgroundColor:'rgba(0,43,41,0.68)'},
+ photo:{position:'absolute',top:0,left:0,right:0,bottom:0,width:'100%',height:'100%',resizeMode:'cover'},
+ shade:{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:'rgba(0,43,41,0.68)'},
  ask:{flexDirection:'row-reverse',gap:2,alignItems:'center',padding:4,borderRadius:15,backgroundColor:c.surface,marginTop:5},
  input:{flex:1,minWidth:0,minHeight:44,paddingHorizontal:6,textAlign:'right',fontSize:16,color:c.text},
  pod:{padding:10,borderRadius:15,backgroundColor:'#ffffffed',gap:8,marginTop:5,flexDirection:'row-reverse',alignItems:'center',flexWrap:'wrap'},
