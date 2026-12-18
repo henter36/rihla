@@ -5548,12 +5548,12 @@
     {
       "id": "research.reference-partial-fixture-save",
       "area": "البحث والذكاء الاصطناعي",
-      "rule": "حفظ المسودة المرجعية الجزئية في اختبار معزول بقاعدة SQLite في الذاكرة فقط؛ نفس سجل المحاولة والمسودات والرحلات، بصمة سياق المواعيد والتواريخ المملوك قبل المطالبة والنشر والحفظ والقراءة، المهلة الحالية من إنشاء المحاولة، اعتماد وضع draft وحده، حفظ ذري واسترجاع إيصال واحد. لا قراءة للمسودة بالقارئ القديم ولا تشغيل HTTP إنتاجي أو بيانات مسافرين؛ قارئ التصدير العام القديم يرفض النوع الجديد؛ قارئ الاختبار المخصص يتحقق من ارتباط الرحلة بمحاولة محفوظة والسياق الحالي ويصدر النموذج والملخص واللقطة الداخلية دون بصمات أو ادعاء جاهزية. لا حفظ للرد الخام أو سياق الموعد الإضافي أو إجراء مدفوع. ربط HTTP الاختباري الاختياري وحده يشترط رأس توافق v3 واحدًا؛ يتحقق من الجلسة قبل الاستدعاء وبعده، ولا يعيد التوليد عند إعادة المطالبة. المضيف الاختباري --reference-partial يطابق نموذج الإدخال الاصطناعي المعتمد ليومي مدريد فقط؛ لا قبول مدخلات أخرى أو مفاتيح حقيقية، والناقل محقون. الوضع القديم دون تغيير. بصمة بايتات جسم النتيجة في سجل المحاولة الاختباري منفصلة عن الجسم، تثبت ذريًا عند النشر وتستبدل ببصمة السجل المحفوظ عند الحفظ؛ ترفض القراءة والحفظ وإعادة الإيصال عند تغير الجسم ولو بقي صالحًا شكليًا. هذا كشف فساد الجسم لا حماية من كاتب يغير الجسم والبصمة معًا، ولا ترحيل لقاعدة الإنتاج.",
+      "rule": "حفظ المسودة المرجعية الجزئية في اختبار معزول بقاعدة SQLite في الذاكرة فقط؛ نفس سجل المحاولة والمسودات والرحلات، بصمة سياق المواعيد والتواريخ المملوك قبل المطالبة والنشر والحفظ والقراءة، المهلة الحالية من إنشاء المحاولة، اعتماد وضع draft وحده، حفظ ذري واسترجاع إيصال واحد. لا قراءة للمسودة بالقارئ القديم ولا تشغيل HTTP إنتاجي أو بيانات مسافرين؛ قارئ التصدير العام القديم يرفض النوع الجديد؛ قارئ الاختبار المخصص يتحقق من ارتباط الرحلة بمحاولة محفوظة والسياق الحالي ويصدر النموذج والملخص واللقطة الداخلية دون بصمات أو ادعاء جاهزية. لا حفظ للرد الخام أو سياق الموعد الإضافي أو إجراء مدفوع. ربط HTTP الاختباري الاختياري وحده يشترط رأس توافق v3 واحدًا؛ يتحقق من الجلسة قبل الاستدعاء وبعده، ولا يعيد التوليد عند إعادة المطالبة. المضيف الاختباري --reference-partial يطابق نموذج الإدخال الاصطناعي المعتمد ليومي مدريد فقط؛ لا قبول مدخلات أخرى أو مفاتيح حقيقية، والناقل محقون. الوضع القديم دون تغيير. بصمة بايتات جسم النتيجة في سجل المحاولة الاختباري منفصلة عن الجسم، تثبت ذريًا عند النشر وتستبدل ببصمة السجل المحفوظ عند الحفظ؛ ترفض القراءة والحفظ وإعادة الإيصال عند تغير الجسم ولو بقي صالحًا شكليًا. هذا كشف فساد الجسم لا حماية من كاتب يغير الجسم والبصمة معًا، ولا ترحيل لقاعدة الإنتاج. في إسقاط العرض الاختياري #643 فقط تُثبت مراجعات المواعيد المحمية المرتبطة بالمحاولة وإصدار المهمة وبصمة السياق في جدول إثبات داخل قاعدة الاختبار المؤقتة، بلا لقطة إضافية أو دليل مزود خام. المراجعة مستقلة عن مراجعة الرحلة. تُقرأ هوية المسودة أو الرحلة المملوكة وبصمتها ومراجعتها قبل مصدر السجل؛ الحجب عند السحب أو اختلاف الملكية/الهوية أو مراجعة السجل أو التوقيت يخفي الموضع والوصلة الواردة والصادرة، دون اختلاق جسر. عدم الملكية لا يظهر للعميل. اسم السجل المصرح به وحده مع علم اختلاف الاسم؛ تغيّر السياق أو المراجعة يبقى مانعًا للحفظ وفق الحارس القائم. يعاد الحارس داخل المعاملة على الحفظ والإيصال، ولا يستطيع قارئ قديم تجاوز ربط العرض. الملخص المملوك في المضيف الاختياري يحافظ على هوية الرحلة وتواريخها ومدنها دون تفاصيل الموعد، والقارئ الخام يرفض عند خلل الربط. لا تمديد للمهلة أو ترحيل أو تفعيل أو تغيير مخطط v3؛ السجلات القديمة بلا ربط لا تُرقّى تلقائيًا.",
       "value": "اختبار v5 للمسودة وschemaVersion 3 للسجل المحفوظ؛ لا تفعيل",
       "decision": {
         "by": "owner",
         "date": "2026-12-15",
-        "ref": "#645 / #643 / #603"
+        "ref": "#645 / #643 / #603 / #643"
       },
       "evidence": [
         {
@@ -5595,6 +5595,50 @@
         {
           "file": "server/reference-partial-fixture-store.mjs",
           "contains": "generationInputFingerprint(body)!==row.partial_result_fingerprint"
+        },
+        {
+          "file": "server/reference-partial-fixture-store.mjs",
+          "contains": "partial_fixture_display_bindings"
+        },
+        {
+          "file": "server/reference-partial-fixture-store.mjs",
+          "contains": "row.digest!==hash([ownerId,record.requestId,row.body])"
+        },
+        {
+          "file": "server/reference-partial-fixture-store.mjs",
+          "contains": "data.taskVersion!==taskVersion||data.contextFingerprint!==record.contextFingerprint"
+        },
+        {
+          "file": "server/reference-partial-fixture-store.mjs",
+          "contains": "assertRawDisplay(record,current,false)"
+        },
+        {
+          "file": "server/reference-partial-fixture-store.mjs",
+          "contains": "assertRawDisplay(record,current,true)"
+        },
+        {
+          "file": "server/reference-partial-fixture-store.mjs",
+          "contains": "if(bindingQuery.get(ownerId,record.requestId)){throw invalid()}"
+        },
+        {
+          "file": "server/reference-partial-fixture-store.mjs",
+          "contains": "if(row.status!=='draft_ready'||row.result_revision!==requestedRevision||row.result_expires_at<=now())"
+        },
+        {
+          "file": "server/reference-partial-display.mjs",
+          "contains": "if(answer?.binding!=='current'){return hidden('mismatch')}"
+        },
+        {
+          "file": "server/reference-partial-display.mjs",
+          "contains": "if(!from||!to){continue}"
+        },
+        {
+          "file": "server/reference-partial-display.mjs",
+          "contains": "titleFromRecord:fact.title!==visit.title"
+        },
+        {
+          "file": "server/reference-partial-fixture-journey.mjs",
+          "contains": "function readPartial(query){assertLive();return store.readPartial(query)}"
         }
       ]
     },
@@ -5702,6 +5746,42 @@
         {
           "file": "server/reference-removal-fixture.mjs",
           "contains": "ensure(now()<row.expires,'PREVIEW_EXPIRED')"
+        }
+      ]
+    },
+    {
+      "id": "research.reference-partial-display-evidence",
+      "area": "البحث والتخطيط",
+      "rule": "قراءة العرض الجزئي الاختبارية فقط: لا توقيت أو وسيلة مخترعان؛ الوصلة المجهولة بلا أرقام، والتقدير بمدة المصدر دون وصول. يعتمد عرض الوصول الموثق أو المتعارض على قارئ دليل مستقل مربوط بالمالك والطلب والرحلة ومراجعتها والوصلة والمرساتين والتاريخ والمنطقة، ووقت فحص معتبر غير مستقبلي؛ لا يكفي ادعاء النموذج، ولا حساب عبر الأيام أو بين مرساتين حول موعد محجوب. عند غياب الدليل أو عدم مطابقته يبقى التقدير أو المجهول ولا تثبت جاهزية. لا قاعدة تقادم جديدة، ولا بحث إضافي أو تفعيل مزود. التغطية من نطاق الطلب؛ اليوم بلا زيارات لا يُخترع له برنامج ولا يمنع حفظ مسودة موجودة لمجرد فراغه. يبقى الإجمالي مجهولًا ولا اعتماد للتنفيذ أو حجز.",
+      "value": "إسقاط قراءة اصطناعي مستقل؛ لا تغيير عقد أو تشغيل فعلي",
+      "decision": {
+        "by": "design",
+        "ref": "#643 / #687 / #686"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-partial-display.mjs",
+          "contains": "Object.keys(query).every(key=>evidence[key]===query[key])"
+        },
+        {
+          "file": "server/reference-partial-display.mjs",
+          "contains": "date:day.date,zone:day.zone"
+        },
+        {
+          "file": "server/reference-partial-display.mjs",
+          "contains": "instant<=at"
+        },
+        {
+          "file": "server/reference-partial-display.mjs",
+          "contains": "e.arriveAt>nextStart?'conflict':'verified'"
+        },
+        {
+          "file": "server/reference-partial-display.mjs",
+          "contains": "if(missingDates.length){return {canSaveDraft:false,reason:'coverage_review'}}"
+        },
+        {
+          "file": "server/reference-partial-display.mjs",
+          "contains": "days,total:null,readiness:'draft',canApprove:false,bookingExecuted:false"
         }
       ]
     }
