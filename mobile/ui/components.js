@@ -90,8 +90,17 @@ export function StatusPill({label,tone='neutral'}){
 }
 
 export function DayChips({chips,onSelect}){
- return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips} accessibilityRole="tablist">
-  {chips.map(ch=><Pressable key={ch.id} accessibilityRole="tab" accessibilityState={{selected:ch.selected}} accessibilityLabel={`${ch.label} ${ch.sub??''}${ch.isToday?'، اليوم':''}`}
+ const strip=React.useRef(null);
+ const width=React.useRef(0);
+ const positions=React.useRef(new Map());
+ const selected=chips.find(ch=>ch.selected)?.id;
+ const reveal=React.useCallback(()=>{
+  const box=positions.current.get(selected);
+  if(box&&width.current)strip.current?.scrollTo({x:Math.max(0,box.x+(box.width-width.current)/2),animated:false});
+ },[selected]);
+ React.useEffect(reveal,[reveal]);
+ return <ScrollView ref={strip} horizontal onLayout={e=>{width.current=e.nativeEvent.layout.width;reveal()}} showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips} accessibilityRole="tablist">
+  {chips.map(ch=><Pressable key={ch.id} onLayout={e=>{positions.current.set(ch.id,e.nativeEvent.layout);if(ch.selected)reveal()}} accessibilityRole="tab" aria-selected={ch.selected} accessibilityState={{selected:ch.selected}} accessibilityLabel={`${ch.label} ${ch.sub??''}${ch.isToday?'، اليوم':''}`}
    onPress={()=>onSelect(ch.id)} style={[s.chip,ch.selected&&s.chipOn]}>
    <Txt weight="semibold" style={[s.chipLabel,ch.selected&&{color:c.onAccent}]}>{ch.label}</Txt>
    {ch.sub&&<Txt style={[s.chipSub,ch.selected&&{color:c.onAccent}]}>{ch.sub}</Txt>}
@@ -101,7 +110,6 @@ export function DayChips({chips,onSelect}){
 
 export function VisitCard({item,onPress}){
  return <Pressable accessibilityRole="button" onPress={()=>onPress?.(item)} style={s.visit}>
-  <View style={s.visitImage} accessibilityLabel="لا صورة مرخّصة بعد"/>
   <View style={{flex:1,gap:4,minWidth:0}}>
    <View style={s.visitTop}>
     <Txt style={{color:c.muted,fontSize:13}}>{item.time}</Txt>
@@ -180,8 +188,7 @@ const s=StyleSheet.create({
  chipOn:{backgroundColor:c.accent},
  chipLabel:{color:c.onHeader,fontSize:13,textAlign:'center'},chipSub:{color:c.onHeaderMuted,fontSize:11,textAlign:'center'},
  visit:{flexDirection:'row-reverse',gap:12,backgroundColor:c.surface,borderWidth:1,borderColor:c.border,borderRadius:16,padding:12},
- visitImage:{width:72,height:72,borderRadius:12,backgroundColor:'#D9D2C4'},
- visitTop:{flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center',gap:8},
+ visitTop:{flexDirection:'row-reverse',flexWrap:'wrap',justifyContent:'space-between',alignItems:'center',gap:8},
  flags:{flexDirection:'row-reverse',flexWrap:'wrap',gap:6,alignItems:'center'},
  leg:{flexDirection:'row-reverse',gap:10,paddingVertical:8,paddingRight:44,alignItems:'center'},
  legLine:{width:2,alignSelf:'stretch',minHeight:28,backgroundColor:c.border,borderRadius:1},
