@@ -264,7 +264,17 @@ function checklistProps(focus,checksText,toggleCheck){
 const tabBadge=(phase,badge)=>phase==='during'?null:badge;
 const previewLabel=preview=>preview?'معاينة ببيانات تجريبية من العقد — ليست رحلة حقيقية':'متصل بخادم التطوير المحلي';
 
-const hasProgramFlow=(sheet,placing,editFlow)=>!!(sheet||placing||editFlow);
+function offlineDetails(store,optedIn,offline){
+ return {available:!!store,optedIn,freshness:offline?om.freshness(offline.savedAt,Date.now()):null};
+}
+function PlacementSheet({placing,program,approvePlacement,closePlacement,openWishPlacement,addToWishlist}){
+ return <AddActivitySheet key={placing.wish?`${placing.wish.id}:${placing.result.evidenceStatus}`:'candidate'}
+     view={placing.wish?plm.wishlistPlacementView({result:placing.result,model:program.model,item:placing.wish,wishlist:program.wishlist}):plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
+     onApprove={approvePlacement} onCancel={closePlacement} onConsent={placing.wish?()=>openWishPlacement(placing.wish,true):null}
+     onAlternative={placing.wish?id=>{const alt=program.wishlist?.items.find(i=>i.id===id);if(alt)openWishPlacement(alt)}:null}
+     onWishlist={wm.canAdd(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>;
+}
+
 function ShellStatus({fontsLoaded,data,error,load,onExit,tab,store}){
  if(!fontsLoaded||(!data&&!error))return <SafeAreaView style={s.center}><ActivityIndicator color={c.primary}/></SafeAreaView>;
  // A remembered development connection can go stale (#306): leave it from the error screen too.
@@ -447,6 +457,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   setNote(e?.status===404||e?.status===405?'اقتراح أفضل موعد غير متاح من الخادم بعد.':(e?.message||'تعذر حساب المواعيد'));
  };
  const openPlacement=(item,asked,current)=>{
+  if(offline){setNote(om.BLOCKED);return}
   const candidate=wm.toCandidate(item);
   return wm.legacyPlacement(source,candidate,asked,current,
    result=>setPlacing({candidate,result,busy:false,error:null,wishItemId:item.id}),placementError);
@@ -629,8 +640,8 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  };
  const homeAction=v=>{setNote('');if(v.action==='now'){setDest('now');return}if(v.action==='flexible'){openFlexible(v.tripId);return}setDest('trips');void openProgram(v.tripId)};
 
- const flowOpen=hasProgramFlow(sheet,placing,editFlow);// one full-screen flow at a time over the program
- const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!flowOpen),today);
+ const flowOpen=!!(sheet||placing||editFlow);// one full-screen flow at a time over the program
+ const routeCheck=useRouteCheck(routeCheckTarget(program,source,today,!offline&&!(sheet||placing||editFlow)),today);
  if(!fontsLoaded||!data)return <ShellStatus {...{fontsLoaded,data,error,load,onExit,tab,store}}/>;
  const phase=nav.phaseOf(data.focus);
  const refTrip=program&&rv.fromTripModel(program.model);
@@ -647,11 +658,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {offline&&<View style={{padding:12}} role="status"><Banner text={`${om.freshness(offline.savedAt,Date.now())} · ${om.OFFLINE_NOTE}`}/></View>}
    {note!==''&&<View style={{padding:12}} role="status"><Banner tone="info" text={note}/></View>}
    {!offline&&sl.unavailableNote(data.unavailable,dest)&&<View style={s.partial} role="status"><Banner text={sl.unavailableNote(data.unavailable,dest)}/><Button variant="outline" title="أعد المحاولة" onPress={load}/></View>}
-   {dest==='trips'&&program&&placing&&<AddActivitySheet key={placing.wish?`${placing.wish.id}:${placing.result.evidenceStatus}`:'candidate'}
-     view={placing.wish?plm.wishlistPlacementView({result:placing.result,model:program.model,item:placing.wish,wishlist:program.wishlist}):plm.placementView({result:placing.result,model:program.model,candidate:placing.candidate})} busy={placing.busy} error={placing.error}
-     onApprove={approvePlacement} onCancel={closePlacement} onConsent={placing.wish?()=>openWishPlacement(placing.wish,true):null}
-     onAlternative={placing.wish?id=>{const alt=program.wishlist?.items.find(i=>i.id===id);if(alt)openWishPlacement(alt)}:null}
-     onWishlist={wm.canAdd(program.wishlist,placing.candidate)?()=>addToWishlist(placing.candidate,'placement'):null}/>}
+   {dest==='trips'&&program&&placing&&<PlacementSheet {...{placing,program,approvePlacement,closePlacement,openWishPlacement,addToWishlist}}/>}
    {dest==='trips'&&program&&editFlow&&<EditFlow kind={editFlow.kind} activity={editFlow.activity} model={program.model} locality={program.title} api={editApi(source,program.tripId,editFlow.atomic)} proposalId={editFlow.proposalId}
      onDone={finishEdit} onCancel={()=>setEditFlow(null)}/>}
    {dest==='trips'&&program&&sheet&&<ProgramSheet sheet={sheet} program={program} source={source} inbox={data.inbox} onDone={finishSheet} onCancel={()=>setSheet(null)}/>}
@@ -676,7 +683,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
      saving={editing.saving} error={editing.error} onSave={saveEditor} onCancel={()=>setEditing(null)}/>}
    {dest==='account'&&privacy&&<PrivacyArea privacy={privacy} preview={!!source.preview} closePrivacy={closePrivacy} sendPrivacy={sendPrivacy} downloadExport={downloadExport}/>}
    {dest==='account'&&!editing&&!privacy&&<AccountScreen view={views.account} name={name} error={error} onToggle={toggle} onOpen={openEditor}
-     offlineInfo={{available:!!store,optedIn,freshness:offline?om.freshness(offline.savedAt,Date.now()):null}} onOfflineToggle={setOfflineOptIn}
+     offlineInfo={offlineDetails(store,optedIn,offline)} onOfflineToggle={setOfflineOptIn}
      mail={mail.account}
      onCopyAddress={a=>Clipboard.setStringAsync(a).then(()=>setNote('نُسخ العنوان')).catch(()=>setError('تعذر النسخ'))}/>}
    {/* Assistant button returns when the assistant exists; no button that only says «المرحلة التالية». */}
