@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-IcnPa8bXXb/jgwon29UHieXV735Jv//dTjLmURCVUbM='; script-src 'sha256-R6RzrfRqmLuOvc3fNqWEnQefPSmzW3OLSFoQiMWQUPs='; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>رِحلة · مسودة مدريد</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f4ee;color:#172f32;font:16px/1.65 system-ui,Tahoma,sans-serif;--pine:#075f57;--ink:#103c3b;--line:#dce3de;--muted:#526967}
@@ -29,7 +29,7 @@ article,aside,.panel{min-width:0;overflow-wrap:anywhere}.day,.panel{background:w
 .lock svg{vertical-align:middle;margin-inline-end:4px}.lock time{font-size:20px;font-weight:bold}
 .empty{border-style:dashed;background:transparent}.wide{width:100%;margin-top:10px}.panel p{margin:7px 0}.panel h2{margin-bottom:6px}
 aside{position:sticky;top:12px}.notice{border-inline-start:4px solid #d49a42;padding-inline-start:12px;margin-bottom:12px}
-#feedback{font-weight:650;color:var(--pine);margin-top:6px}footer{font-size:13px;color:var(--muted);text-align:center;padding:10px}
+#feedback{display:block;font-weight:650;color:var(--pine);margin-top:6px}footer{font-size:13px;color:var(--muted);text-align:center;padding:10px}
 dialog{color:inherit;border:0;padding:18px;border-radius:20px;width:min(440px,calc(100% - 24px));max-height:90dvh;overflow:auto}
 dialog::backdrop{background:#102e30a8}fieldset{min-width:0;border:0;margin:12px 0;padding:0}legend,label{display:block;font-weight:bold;margin-bottom:6px}
 .group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.group button{font-size:14px;padding:8px 5px}
@@ -53,13 +53,13 @@ dialog::backdrop{background:#102e30a8}fieldset{min-width:0;border:0;margin:12px 
 </section>
 <div class="total"><strong>التكلفة الإجمالية</strong><span id="total">غير معروفة</span></div>
 <div class="grid">
-<div><div class="panel notice" role="status"><h2>المسودة غير جاهزة للتنفيذ</h2><p id="why"></p><p class="sub">لا نؤكد التوافر، ولم يُنفّذ أي حجز أو دفع.</p></div>
+<div><div class="panel notice" aria-live="polite"><h2>المسودة غير جاهزة للتنفيذ</h2><p id="why"></p><p class="sub">لا نؤكد التوافر، ولم يُنفّذ أي حجز أو دفع.</p></div>
 <section id="days" aria-label="جميع أيام الرحلة"></section></div>
 <aside><section class="panel" id="shelf"><h2>احتفظ بالمسودة</h2>
 <p id="saveHint"></p>
 <button class="primary wide" id="save">حفظ كمسودة فقط</button>
 <button id="reopen" class="wide" hidden>إعادة فتح المسودة المحفوظة</button>
-<div role="status" id="feedback"></div></section>
+<output id="feedback"></output></section>
 <section class="panel"><h3>عن التجربة</h3><p class="sub">بيانات اصطناعية من عينة العقد. اختر حالة الانتقال أو غيّر حالة السجل لترى أثرها على الرحلة.</p><button id="controls2" class="wide">تجربة الحالات</button>
 <p id="metrics" class="sub"></p></section></aside>
 </div>
@@ -77,7 +77,8 @@ dialog::backdrop{background:#102e30a8}fieldset{min-width:0;border:0;margin:12px 
 <script>
 'use strict';
 let transportCalls=0;
-function simulatedSetup(setup){if(setup)transportCalls++;return {"appointment":{"id":"fixed-demo-1","date":"2026-12-22","zone":"Europe/Madrid","title":"جولة القصر الملكي","place":"جولة القصر الملكي","start":870,"durationMinutes":90},"days":[{"id":"d1","date":"2026-12-22","zone":"Europe/Madrid","visits":[{"id":"v1","title":"متحف البرادو","start":600,"durationMinutes":150,"protectedActivityId":null},{"id":"v2","title":"غداء في حي لاس لتراس","start":780,"durationMinutes":60,"protectedActivityId":null},{"id":"v3","title":"جولة القصر الملكي","start":870,"durationMinutes":90,"protectedActivityId":"fixed-demo-1"},{"id":"v4","title":"حدائق ساباتيني","start":1020,"durationMinutes":60,"protectedActivityId":null}]},{"id":"d2","date":"2026-12-23","zone":"Europe/Madrid","visits":[{"id":"v5","title":"حديقة الريتيرو","start":600,"durationMinutes":120,"protectedActivityId":null},{"id":"v6","title":"سوق سان ميغيل","start":810,"durationMinutes":90,"protectedActivityId":null}]}],"gap":{"id":"gap-v2-v3","fromId":"v2","toId":"v3","status":"unverified","mode":null,"departAt":null,"arriveAt":null,"durationMinutes":null,"reason":"missing_leg"},"requestId":"11111111-1111-4111-8111-111111111111","trip":{"id":"22222222-2222-4222-8222-222222222222","revision":1},"save":{"saveMode":"draft","baseRevision":1,"acceptTentativeActivities":true},"receipt":{"status":"itinerary_saved","trip":{"id":"22222222-2222-4222-8222-222222222222","revision":2},"bookingExecuted":false,"readiness":"draft"},"canSaveDraft":true};
+function simulatedSetup(setup){if(setup){transportCalls++;}
+ return {"appointment":{"id":"fixed-demo-1","date":"2026-12-22","zone":"Europe/Madrid","title":"جولة القصر الملكي","place":"جولة القصر الملكي","start":870,"durationMinutes":90},"days":[{"id":"d1","date":"2026-12-22","zone":"Europe/Madrid","visits":[{"id":"v1","title":"متحف البرادو","start":600,"durationMinutes":150,"protectedActivityId":null},{"id":"v2","title":"غداء في حي لاس لتراس","start":780,"durationMinutes":60,"protectedActivityId":null},{"id":"v3","title":"جولة القصر الملكي","start":870,"durationMinutes":90,"protectedActivityId":"fixed-demo-1"},{"id":"v4","title":"حدائق ساباتيني","start":1020,"durationMinutes":60,"protectedActivityId":null}]},{"id":"d2","date":"2026-12-23","zone":"Europe/Madrid","visits":[{"id":"v5","title":"حديقة الريتيرو","start":600,"durationMinutes":120,"protectedActivityId":null},{"id":"v6","title":"سوق سان ميغيل","start":810,"durationMinutes":90,"protectedActivityId":null}]}],"gap":{"id":"gap-v2-v3","fromId":"v2","toId":"v3","status":"unverified","mode":null,"departAt":null,"arriveAt":null,"durationMinutes":null,"reason":"missing_leg"},"requestId":"11111111-1111-4111-8111-111111111111","trip":{"id":"22222222-2222-4222-8222-222222222222","revision":1},"save":{"saveMode":"draft","baseRevision":1,"acceptTentativeActivities":true},"receipt":{"status":"itinerary_saved","trip":{"id":"22222222-2222-4222-8222-222222222222","revision":2},"bookingExecuted":false,"readiness":"draft"},"canSaveDraft":true};
 }
 const $=id=>document.getElementById(id);
 const fixture=(()=>{try{
@@ -97,7 +98,7 @@ const legs={
 };
 let view={leg:'unknown',count:2}, record='valid', draftSelection, saved=null,opened=false;
 const storageKey='rihla.demo.643.astra.v1';
-const has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const has=(o,k)=>Object.hasOwn(o,k);
 const validView=v=>v&&has(legs,v.leg)&&[2,4].includes(v.count);
 function registryState(){
  const v={...anchor}, d={date:fixture.days[0].date,zone:fixture.days[0].zone};
@@ -142,7 +143,12 @@ function visit(v,state){
 }
 function dayHTML(i,state){
  const d=fixture.days[i],day=['الثلاثاء','الأربعاء','الخميس','الجمعة'][i];
- const label=i===0?(state!=='ok'?'تعليق الموعد':view.leg==='conflict'?'تعارض':view.leg==='early'?'تحقق جزئي':'انتقال قيد المراجعة'):i===1?'لم يتأثر بالانتقال':'غير مغطّى';
+ let label='غير مغطّى';
+ if(i===1)label='لم يتأثر بالانتقال';
+ if(i===0){
+  label=({conflict:'تعارض',early:'تحقق جزئي'})[view.leg]??'انتقال قيد المراجعة';
+  if(state!=='ok')label='تعليق الموعد';
+ }
  return '<article class="day'+(!d?' empty':'')+'"><div class="dayhead row"><h2>'+day+'، '+(22+i)+' ديسمبر</h2><span class="soft">'+label+'</span></div>'+
  (d?d.visits.map(v=>visit(v,state)).join(''):'<p class="sub">لا توجد بيانات لهذا اليوم في المسودة. لا نعدّه يومًا حرًا.</p>')+'</article>';
 }
@@ -154,8 +160,10 @@ function render(note=''){
  $('why').textContent=(blocked?warnings[state]:legs[view.leg][3])+(long?' تتضمن العينة يومين من أربعة فقط.':'');
  $('days').innerHTML=Array.from({length:view.count},(_,i)=>dayHTML(i,state)).join('');
  $('save').disabled=blocked||!fixture.canSaveDraft||same;
- $('save').textContent=same?'المسودة محفوظة':saved?'استبدال المسودة التجريبية':'حفظ كمسودة فقط';
- $('saveHint').textContent=blocked?'الحفظ متوقف حتى مراجعة سجل الموعد.':(same?'حُفظت نسخة واحدة دون اعتماد التنفيذ.':'تحفظ هذه التجربة نسخة واحدة على هذا المتصفح، بما فيها التنبيهات والأيام غير المغطاة. لا يعتمد الحفظ التنفيذ.');
+ const saveLabel=saved?'استبدال المسودة التجريبية':'حفظ كمسودة فقط';
+ $('save').textContent=same?'المسودة محفوظة':saveLabel;
+ const hint=same?'حُفظت نسخة واحدة دون اعتماد التنفيذ.':'تحفظ هذه التجربة نسخة واحدة على هذا المتصفح، بما فيها التنبيهات والأيام غير المغطاة. لا يعتمد الحفظ التنفيذ.';
+ $('saveHint').textContent=blocked?'الحفظ متوقف حتى مراجعة سجل الموعد.':hint;
  $('feedback').textContent=note;
  $('reopen').hidden=$('restore').hidden=!validSaved(saved);
  $('metrics').textContent='استدعاءات النقل المحاكى في هذه الصفحة '+transportCalls+' · لا اتصال خارجي.'+(saved?' نسخة الحفظ '+saved.revision+' · مسودة.':'');
@@ -193,7 +201,8 @@ $('controls').onclick=$('controls2').onclick=()=>{
 $('close').onclick=()=>$('settings').close();
 $('apply').onclick=()=>{
  record=$('record').value;view={...draftSelection};opened=false;
- $('settings').close();if(saved)persist();render();window.scrollTo(0,0);
+ $('settings').close();if(saved){persist();}
+ render();window.scrollTo(0,0);
 };
 read();if(saved)reopen();else render();
 </script>
