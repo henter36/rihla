@@ -3,7 +3,7 @@
 import {referenceWholeInput} from './reference-whole-input.mjs';
 import {referenceWholeTaskDefinition} from './reference-whole-task-definition.mjs';
 import {referencePlanBudget,REFERENCE_PILOT_TIMEOUT_MS} from './reference-plan-budget.mjs';
-import {referencePlanRequestBody,researchDiagnostics,parseResearch} from './providers.mjs';
+import {referencePlanRequestBody,researchDiagnostics} from './providers.mjs';
 import {readVersionedPlanTaskValue} from './reference-plan-task-result.mjs';
 import {projectWholeReferenceJourney} from './reference-whole-journey-projection.mjs';
 import {openAIRate,reportedOpenAIUsage} from './provider-meter.mjs';
@@ -56,11 +56,25 @@ function checkedReport(response,input,ownedAppointments){
  const journey=projected.journey??projected.candidate;
  return {result:projected.status,claims,projected,metrics:journey?metrics(journey):null};
 }
+const rows=value=>Array.isArray(value)?value:[];
+function httpsRef(value){
+ if(typeof value!=='string')return false;
+ try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password}
+ catch{return false}
+}
+function urls(values){
+ return [...new Set(values.map(value=>value?.url).filter(value=>httpsRef(value)))];
+}
 function sourceRefs(raw){
- try{
-  const evidence=parseResearch(raw);
-  return {consulted:evidence.consultedSources.map(source=>source.url),cited:evidence.sources.map(source=>source.url)};
- }catch{return null}
+ const output=rows(raw?.output);
+ const calls=output.filter(item=>item?.type==='web_search_call'&&item.status==='completed');
+ const texts=output.filter(item=>item?.type==='message').flatMap(item=>rows(item.content))
+  .filter(part=>part?.type==='output_text'&&typeof part.text==='string'&&part.text.trim());
+ const cited=urls(texts.flatMap(part=>rows(part.annotations)).filter(item=>item?.type==='url_citation'));
+ if(!calls.length&&!cited.length)return null;
+ // Structured output may omit textual citations even after real searches.
+ // Do not discard the separate provider-reported consulted list in that case.
+ return {consulted:urls(calls.flatMap(call=>rows(call.action?.sources))),cited};
 }
 // The response may be synthetic or previously captured. Diagnostics are
 // observations of provided JSON, never proof of external execution or of
