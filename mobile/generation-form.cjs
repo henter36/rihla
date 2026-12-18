@@ -13,9 +13,19 @@ function journeyFixtureForm(now=Date.now()){
  return {...f,destination:'اختبار رحلة متكاملة',endDate:new Date(now+4*DAY).toISOString().slice(0,10),interests:['nature'],maxDailyActivities:'2',fixed:[{date:f.startDate,title:'موعد اختبار ثابت',place:'fixture-fixed',start:'14:00',duration:'30'}]};
 }
 function buildGeneration(f,id,consent,now=Date.now()){
+ return generationFields(f,id,consent,now,false);
+}
+// ReferenceGenerationInputV2Proposed. Only a whole-journey adapter may consume this.
+function buildWholeGeneration(f,id,consent,now=Date.now()){
+ if(!str(f.origin,200)||Array.from(f.origin).some(ch=>ch.codePointAt(0)<32||ch.codePointAt(0)===127))fail('حدّد مدينة المغادرة للبحث عن الطيران.');
+ const body=generationFields(f,id,consent,now,true);
+ const {mode,...planning}=body.planning;
+ return {...body,origin:f.origin.trim(),planning:{...planning,mobility:{kind:'prefer',modes:[mode]}}};
+}
+function generationFields(f,id,consent,now,whole){
  if(!uuid(id)||consent!==true)fail('يلزم تأكيد طلب التوليد');
  const {destination,startDate,endDate,basePlace,zone,mode}=f;
- if(!str(destination,200)||!str(basePlace,300)||!str(zone,100)||!['walk','transit'].includes(mode))fail('أكمل الوجهة ونقطة بداية اليوم والمنطقة الزمنية ووسيلة التنقل');
+ if(!str(destination,200)||(!(whole&&basePlace===undefined)&&!str(basePlace,300))||!str(zone,100)||!['walk','transit'].includes(mode))fail('أكمل الوجهة ونقطة بداية اليوم والمنطقة الزمنية ووسيلة التنقل');
  const current=localClock(zone,now);
  if(!current||!date(startDate)||!date(endDate)||startDate<=current.date||endDate<startDate||Date.parse(endDate)-Date.parse(startDate)>13*DAY)fail('اختر 1–14 يومًا مستقبلية وفق توقيت الوجهة');
  const start=parseTime(f.start),end=parseTime(f.end);
@@ -30,7 +40,7 @@ function buildGeneration(f,id,consent,now=Date.now()){
   return {date:a.date,title:a.title.trim(),place:a.place.trim(),start:at,duration};
  });
  for(let i=0;i<fixedAppointments.length;i++)for(let j=0;j<i;j++){const a=fixedAppointments[i],b=fixedAppointments[j];if(a.date===b.date&&a.start<b.start+b.duration&&b.start<a.start+a.duration)fail('المواعيد الثابتة متداخلة')}
- return {requestId:id,destination:destination.trim(),startDate,endDate,planning:{basePlace:basePlace.trim(),zone:zone.trim(),mode,start,end},activityPreferences:{interests:[...f.interests],...(maxDailyActivities===undefined?{}:{maxDailyActivities}),...(minGapMinutes===undefined?{}:{minGapMinutes})},fixedAppointments,consent:true};
+ return {requestId:id,destination:destination.trim(),startDate,endDate,planning:{...(basePlace===undefined?{}:{basePlace:basePlace.trim()}),zone:zone.trim(),mode,start,end},activityPreferences:{interests:[...f.interests],...(maxDailyActivities===undefined?{}:{maxDailyActivities}),...(minGapMinutes===undefined?{}:{minGapMinutes})},fixedAppointments,consent:true};
 }
 function draftEdit(e,revision){
  if(!Number.isSafeInteger(revision)||!['add','move','remove'].includes(e.kind))fail('تعديل غير صالح');
@@ -80,4 +90,4 @@ function candidateEdit(e,revision,candidateId){
  if(typeof target!=='string'||!target||candidateId!==undefined&&(typeof candidateId!=='string'||!candidateId))fail('اختر النشاط واليوم');
  return {kind:replace?(candidateId===undefined?'replacement-options':'replace'):(candidateId===undefined?'completion-options':'complete-day'),baseRevision:revision,...(replace?{activityId:target}:{dayId:target}),...(candidateId===undefined?{}:{candidateId})};
 }
-module.exports={initialForm,journeyFixtureForm,buildGeneration,draftEdit,approvalReady,chooseComparedMode,repairAcceptance,repairSelection,candidateEdit};
+module.exports={initialForm,journeyFixtureForm,buildGeneration,buildWholeGeneration,draftEdit,approvalReady,chooseComparedMode,repairAcceptance,repairSelection,candidateEdit};
