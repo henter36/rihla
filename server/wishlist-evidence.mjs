@@ -14,9 +14,9 @@ const only = (x, keys) => object(x) && Object.keys(x).every(k => keys.includes(k
 const text = (x, max) => typeof x === 'string' && x.trim().length > 0 && x.length <= max && !/[\x00-\x1f\x7f]/.test(x);
 const int = (x, lo, hi) => Number.isSafeInteger(x) && x >= lo && x <= hi;
 const isDate = x => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x) && new Date(x + 'T00:00:00Z').toISOString().slice(0, 10) === x;
-const SOURCES = ['model_research', 'organizer_record'];
-const STATUS = ['open', 'closed', 'unproven'];
-const KINDS = ['regular', 'holiday', 'season', 'unknown'];
+const SOURCES = new Set(['model_research', 'organizer_record']);
+const STATUS = new Set(['open', 'closed', 'unproven']);
+const KINDS = new Set(['regular', 'holiday', 'season', 'unknown']);
 
 function zoneOK(zone) {
   try { new Intl.DateTimeFormat('en-CA', {timeZone: zone}); return text(zone, 100); } catch { return false; }
@@ -29,7 +29,7 @@ const invalid = () => fail('EVIDENCE_INVALID', 500);
 
 function validDays(days) {
   return object(days) && Object.keys(days).length <= EVIDENCE_LIMITS.maxDays &&
-    Object.entries(days).every(([d, r]) => isDate(d) && only(r, ['status', 'kind']) && STATUS.includes(r.status) && KINDS.includes(r.kind));
+    Object.entries(days).every(([d, r]) => isDate(d) && only(r, ['status', 'kind']) && STATUS.has(r.status) && KINDS.has(r.kind));
 }
 function validWindows(windows, days) {
   return Array.isArray(windows) && windows.length <= EVIDENCE_LIMITS.maxWindows &&
@@ -42,7 +42,7 @@ function validWindows(windows, days) {
 export function validateEvidence(raw) {
   const keys = ['sourceKind', 'sourceRef', 'version', 'tripId', 'checkedAt', 'timeZone', 'windows', 'days'];
   if (!only(raw, keys) || Object.keys(raw).length !== keys.length) throw invalid();
-  if (!SOURCES.includes(raw.sourceKind) || !text(raw.sourceRef, 500) || !int(raw.version, 1, Number.MAX_SAFE_INTEGER) || !text(raw.tripId, 256)) throw invalid();
+  if (!SOURCES.has(raw.sourceKind) || !text(raw.sourceRef, 500) || !int(raw.version, 1, Number.MAX_SAFE_INTEGER) || !text(raw.tripId, 256)) throw invalid();
   if (typeof raw.checkedAt !== 'string' || !Number.isFinite(Date.parse(raw.checkedAt)) || new Date(raw.checkedAt).toISOString() !== raw.checkedAt) throw invalid();
   if (!zoneOK(raw.timeZone) || !validDays(raw.days) || !validWindows(raw.windows, raw.days)) throw invalid();
   return {...raw, windows: raw.windows.map(w => ({...w})), days: Object.fromEntries(Object.entries(raw.days).map(([d, r]) => [d, {...r}]))};

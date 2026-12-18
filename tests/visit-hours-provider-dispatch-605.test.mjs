@@ -6,13 +6,16 @@ import {join} from 'node:path';
 import {createVisitHoursDispatcher} from '../server/visit-hours-provider-dispatch.mjs';
 import {visitHoursTaskDefinition,visitHoursInput} from '../server/visit-hours-task-definition.mjs';
 import {openUsageLedger} from '../server/provider-usage.mjs';
+import {DatabaseSync} from 'node:sqlite';
+import {createVisitHoursRefresh} from '../server/visit-hours-task-bridge.mjs';
+import {initializeWishlistEvidence,wishlistEvidenceAccess,wishlistCandidate} from '../server/wishlist-evidence.mjs';
 
 const zone='Europe/Madrid',dates=['2027-01-01','2027-01-02'];
 const item={id:'w1',title:'Museo',place:'Calle Mayor 1, Madrid',source:'discovery',note:'private note',candidateId:'private candidate',duration:45};
 const raw={status:'completed',output:[{type:'web_search_call',status:'completed'}],usage:{input_tokens:70,output_tokens:40}};
 const env={OPENAI_API_KEY:'synthetic-only',OPENAI_MODEL:'fixture-model',RIHLA_OPENAI_DAILY_LIMIT:'2'};
 
-function fixture(t,{authorize,settle,fetcher,limit='2'}={}){
+function fixture(t,{authorize,settle,fetcher,resolvePlace,limit='2'}={}){
  const dir=mkdtempSync(join(tmpdir(),'rihla-hours-dispatch-'));
  const ledger=openUsageLedger(join(dir,'usage.sqlite'));
  t.after(()=>{ledger.close();rmSync(dir,{recursive:true,force:true})});
@@ -34,7 +37,8 @@ function fixture(t,{authorize,settle,fetcher,limit='2'}={}){
   return fetcher?fetcher(url,options):{ok:true,json:async()=>raw};
  };
  const settings={...env,RIHLA_OPENAI_DAILY_LIMIT:limit};
- const options={enabled:true,store,policy,env:settings,ledger,fetcher:transport};
+ const readPlace=resolvePlace??(()=>({title:item.title,place:item.place}));
+ const options={enabled:true,store,readPlace,policy,env:settings,ledger,fetcher:transport};
  const dispatch=createVisitHoursDispatcher(options);
  const request={scope:{tripId:trip.id,wishlistItemId:item.id,locationConsent:true},
   definition:visitHoursTaskDefinition(),input:visitHoursInput(item,dates,zone)};
@@ -58,7 +62,9 @@ test('owner-bound dispatcher makes a single metered request using only the appro
  assert.equal(JSON.stringify(body).includes('private note'),false);
  assert.equal(JSON.stringify(body).includes('trip-A'),false);
  assert.deepEqual(f.reservations[0].limits,{model:body.model,maxToolCalls:body.max_tool_calls,maxOutputTokens:body.max_output_tokens});
- assert.deepEqual(f.reservations[0].binding,{tripId:'trip-A',wishlistItemId:'w1',tripRevision:3,wishlistRevision:5,fingerprint:f.request.definition.fingerprint});
+ const {nonce,...bound}=f.reservations[0].binding;
+ assert.match(nonce,/^[0-9a-f-]{36}$/);
+ assert.deepEqual(bound,{tripId:'trip-A',wishlistItemId:'w1',tripRevision:3,wishlistRevision:5,fingerprint:f.request.definition.fingerprint});
  assert.equal(response.runId,'trusted-run-1');
  assert.deepEqual(response.identity,{task:f.request.definition.task,version:f.request.definition.version,fingerprint:f.request.definition.fingerprint});
  assert.deepEqual(response.raw,raw);
@@ -70,7 +76,7 @@ test('owner-bound dispatcher makes a single metered request using only the appro
 
 test('no default live capability, no dispatch with omitted policy or ledger',t=>{
  const {options}=fixture(t);
- for(const patch of [{enabled:false},{ledger:null},{policy:null},{env:{...env,RIHLA_OPENAI_DAILY_LIMIT:'0'}}]){
+ for(const patch of [{enabled:false},{ledger:null},{policy:null},{readPlace:null},{env:{...env,RIHLA_OPENAI_DAILY_LIMIT:'0'}}]){
   assert.throws(()=>createVisitHoursDispatcher({...options,...patch}),{code:'VISIT_HOURS_DISPATCH_DISABLED'});
  }
 });
@@ -139,4 +145,52 @@ test('successful response cannot be returned if its trip reservation fails settl
  const f=fixture(t,{settle:()=>false});
  await assert.rejects(f.dispatch(f.request),{code:'VISIT_HOURS_SETTLEMENT_REQUIRED'});
  assert.deepEqual([f.calls.length,f.attempts(),f.settlements.length],[1,1,1]);
+});
+
+test('wishlist refresh uses metered dispatcher and source bridge, then reuses saved evidence without another request',async t=>{
+ const now=Date.parse('2026-12-18T08:00:00Z');
+ const url='https://museo.example/horario',cited={basis:'source_reported',citations:[{url,quote:'10:00–12:00'}]};
+ const value={schemaVersion:1,place:{name:item.title,address:item.place,identity:cited},timeZone:zone,
+  days:dates.map(date=>({date,kind:'regular',kindBasis:cited,status:'open',openingStart:600,openingEnd:720,hours:cited}))};
+ const response={status:'completed',output:[{type:'web_search_call',status:'completed',action:{sources:[{url}]}},
+  {type:'message',content:[{type:'output_text',text:JSON.stringify(value),annotations:[]}]}]};
+ const f=fixture(t,{limit:'1',fetcher:async()=>({ok:true,json:async()=>response})});
+ const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+ db.exec('CREATE TABLE owned_wishlists(owner_id TEXT,trip_id TEXT,revision INTEGER,body TEXT)');
+ db.prepare('INSERT INTO owned_wishlists VALUES(?,?,?,?)').run('owner-A',f.trip.id,f.list.revision,JSON.stringify(f.list.items));
+ initializeWishlistEvidence(db,true);
+ const evidence=wishlistEvidenceAccess(db,'owner-A',{owned:true});
+ const refresh=createVisitHoursRefresh({dispatch:f.dispatch,clock:()=>now});
+ const args={trip:f.trip,wishlist:f.list,evidence,now,tripLocationConsent:false,refresh,
+  input:{baseRevision:f.trip.revision,wishlistRevision:f.list.revision,wishlistItemId:item.id,locationConsent:true}};
+ const result=await wishlistCandidate(args);
+ assert.equal(result.status,'refreshed');
+ assert.deepEqual(result.candidate.openingWindows,dates.map(date=>({date,start:600,end:720})));
+ const again=await wishlistCandidate({...args,now:now+3600000});
+ assert.equal(again.status,'fresh');
+ assert.deepEqual([f.calls.length,f.reservations.length,f.settlements.length,f.attempts()],[1,1,1,1]);
+});
+
+test('a saved ID-only wish can use a trusted transient projection; no placeholder or stored Google details are required',async t=>{
+ const f=fixture(t,{resolvePlace:scope=>{
+  assert.equal(scope.wishlistItemId,item.id);
+  return {title:item.title,place:item.place};
+ }});
+ f.list.items[0]={id:item.id,source:'discovery'};
+ await f.dispatch(f.request);
+ assert.deepEqual(JSON.parse(f.calls[0].body.input).place,{title:item.title,place:item.place});
+ assert.deepEqual(f.list.items[0],{id:item.id,source:'discovery'});
+});
+test('a missing request-local projection blocks before reservation',async t=>{
+ const f=fixture(t,{resolvePlace:()=>null});
+ await assert.rejects(f.dispatch(f.request),{code:'VISIT_HOURS_PLACE_REQUIRED'});
+ assert.deepEqual([f.reservations.length,f.calls.length,f.attempts()],[0,0,0]);
+});
+
+test('a grant reused for another call, even at the same revisions, cannot dispatch',async t=>{
+ let first;
+ const f=fixture(t,{authorize:(_request,grant)=>{first??=grant;return first}});
+ await f.dispatch(f.request);
+ await assert.rejects(f.dispatch(f.request),{code:'VISIT_HOURS_AUTHORIZATION_REQUIRED'});
+ assert.deepEqual([f.calls.length,f.attempts()],[1,1]);
 });
