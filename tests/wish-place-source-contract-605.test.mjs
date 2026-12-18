@@ -17,7 +17,7 @@ test('search request and replies validate; the request carries no location and n
   bad('WishPlaceSearchProposed', {...ex.search.request, query: ''});
   bad('WishPlaceSearchProposed', {...ex.search.request, query: 'x'.repeat(121)});
   bad('WishPlaceSearchResultProposed', {...ex.search.response.results[0], placeId: 'SYNTH_place_001'});
-  bad('WishPlaceSearchResultsProposed', {...ex.search.response, results: Array(11).fill(ex.search.response.results[0])});
+  bad('WishPlaceSearchResultsProposed', {...ex.search.response, results: new Array(11).fill(ex.search.response.results[0])});
 });
 
 test('selection takes a server reference only; the receipt validates for new and matched wishes', () => {
