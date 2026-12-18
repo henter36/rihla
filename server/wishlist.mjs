@@ -48,20 +48,28 @@ export function wishlistAccess(db,ownerId,{owned,clock=Date.now}){
   if(!Array.isArray(items)||items.length>100||!Number.isSafeInteger(row.revision)||row.revision<1){throw fail('WISHLIST_RECORD_INVALID',500)}
   return {tripId,revision:row.revision,items};
  }
- function mutate(tripId,baseRevision,change){
+ function apply(tripId,baseRevision,change){
   const rev=nextRevision(baseRevision);
+  const current=readWishlist(tripId);
+  if(current.revision!==baseRevision){throw fail('WISHLIST_REVISION_CONFLICT',409)}
+  const items=change(current.items);
+  const body=JSON.stringify(items);
+  const result=baseRevision===0?insert.run(ownerId,tripId,rev,body):update.run(rev,body,ownerId,tripId,baseRevision);
+  if(result.changes!==1){throw fail('WISHLIST_REVISION_CONFLICT',409)}
+  return {tripId,revision:rev,items};
+ }
+ function mutate(tripId,baseRevision,change){
   db.exec('BEGIN IMMEDIATE');
   try{
-   const current=readWishlist(tripId);
-   if(current.revision!==baseRevision){throw fail('WISHLIST_REVISION_CONFLICT',409)}
-   const items=change(current.items);
-   const body=JSON.stringify(items);
-   const result=baseRevision===0?insert.run(ownerId,tripId,rev,body):update.run(rev,body,ownerId,tripId,baseRevision);
-   if(result.changes!==1){throw fail('WISHLIST_REVISION_CONFLICT',409)}
+   const out=apply(tripId,baseRevision,change);
    db.exec('COMMIT');
-   return {tripId,revision:rev,items};
+   return out;
   }catch(e){db.exec('ROLLBACK');throw e}
  }
+ const dropItem=id=>items=>{
+  if(!items.some(x=>x.id===id)){throw fail('WISHLIST_ITEM_NOT_FOUND',404)}
+  return items.filter(x=>x.id!==id);
+ };
  return {
   readWishlist,
   addWishlistItem(tripId,input){
@@ -77,10 +85,12 @@ export function wishlistAccess(db,ownerId,{owned,clock=Date.now}){
   },
   removeWishlistItem(tripId,id,baseRevision){
    if(!text(id,256)){throw fail('WISHLIST_INPUT_INVALID',400)}
-   return mutate(tripId,baseRevision,items=>{
-    if(!items.some(x=>x.id===id)){throw fail('WISHLIST_ITEM_NOT_FOUND',404)}
-    return items.filter(x=>x.id!==id);
-   });
+   return mutate(tripId,baseRevision,dropItem(id));
+  },
+  // #605: same removal inside a transaction the caller already holds (schedule save + receipt).
+  removeWishlistItemInTransaction(tripId,id,baseRevision){
+   if(!text(id,256)){throw fail('WISHLIST_INPUT_INVALID',400)}
+   return apply(tripId,baseRevision,dropItem(id));
   }
  };
 }
