@@ -90,8 +90,17 @@ export function StatusPill({label,tone='neutral'}){
 }
 
 export function DayChips({chips,onSelect}){
- return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips} accessibilityRole="tablist">
-  {chips.map(ch=><Pressable key={ch.id} accessibilityRole="tab" accessibilityState={{selected:ch.selected}} accessibilityLabel={`${ch.label} ${ch.sub??''}${ch.isToday?'، اليوم':''}`}
+ const strip=React.useRef(null);
+ const width=React.useRef(0);
+ const positions=React.useRef(new Map());
+ const selected=chips.find(ch=>ch.selected)?.id;
+ const reveal=React.useCallback(()=>{
+  const box=positions.current.get(selected);
+  if(box&&width.current)strip.current?.scrollTo({x:Math.max(0,box.x+(box.width-width.current)/2),animated:false});
+ },[selected]);
+ React.useEffect(reveal,[reveal]);
+ return <ScrollView ref={strip} horizontal onLayout={e=>{width.current=e.nativeEvent.layout.width;reveal()}} showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips} accessibilityRole="tablist">
+  {chips.map(ch=><Pressable key={ch.id} onLayout={e=>{positions.current.set(ch.id,e.nativeEvent.layout);if(ch.selected)reveal()}} accessibilityRole="tab" aria-selected={ch.selected} accessibilityState={{selected:ch.selected}} accessibilityLabel={`${ch.label} ${ch.sub??''}${ch.isToday?'، اليوم':''}`}
    onPress={()=>onSelect(ch.id)} style={[s.chip,ch.selected&&s.chipOn]}>
    <Txt weight="semibold" style={[s.chipLabel,ch.selected&&{color:c.onAccent}]}>{ch.label}</Txt>
    {ch.sub&&<Txt style={[s.chipSub,ch.selected&&{color:c.onAccent}]}>{ch.sub}</Txt>}
