@@ -61,7 +61,7 @@ export default function WishSearch({source,lookup,onDone,onClose}){
  };
  return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
   <Button title="→ قائمة الرغبات" variant="quiet" disabled={busy==='save'} onPress={onClose}/>
-  <Txt weight="bold" style={s.title}>{item?'حدّد المكان':'أضف مكانًا لرغباتك'}</Txt>
+  <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>{item?'حدّد المكان':'أضف مكانًا لرغباتك'}</Txt>
   {item&&<Banner text="اختر المكان المقصود للبحث عن موعد. سنحتفظ بالمدة والملاحظة."/>}
   <TextInput style={s.input} value={query} editable={busy!=='save'} accessibilityLabel="ابحث عن مكان"
    placeholder="اسم المكان أو نوعه" placeholderTextColor={c.muted} onChangeText={change} returnKeyType="search" onSubmitEditing={search}/>
