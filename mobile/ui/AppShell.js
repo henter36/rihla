@@ -47,6 +47,7 @@ const tr=require('./trip-request-model.cjs');
 const plm=require('./placement-model.cjs');
 const om=require('./offline-model.cjs');
 const wm=require('./wishlist-model.cjs');
+const {matchesTrip,applyRefresh}=require('./program-refresh.cjs');
 const {localClock}=require('../trip-presentation.cjs');
 const albm=require('./album-model.cjs');
 const lm=require('./lodging-model.cjs');
@@ -94,7 +95,7 @@ function ReferenceTrip({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin})
  </ScrollView>;
  return <ReferenceDays program={program} plan={plan} onBack={onBack} onOpenUrl={onOpenUrl} source={source} onUpdated={onUpdated} onBegin={onBegin}/>;
 }
-function ReferenceDays({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin}){
+function ReferenceDays({program,plan,onBack,onOpenUrl:onError,source,onUpdated,onBegin}){
  const enabled=Platform.OS==='web'&&source?.partialRemoval&&plan.version===3;
  const [editing,setEditing]=useState(()=>enabled&&Boolean(removal.pending(program.tripId)));
  const [dayId,setDayId]=useState(null),[visit,setVisit]=useState(null);
@@ -108,8 +109,9 @@ function ReferenceDays({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin})
  };
  if(enabled&&editing)return <Removal model={program.model} source={source} visit={visit} onFinish={finish} onBack={onBack}/>;
  const details=editable?{...activity,flags:activity.flags.filter(label=>label!=='للعرض فقط')}:activity;
- if(activity)return <ActivityScreen view={details} onRemove={editable?()=>{onBegin();setEditing(true)}:undefined} album={null} request={null} onBack={()=>setVisit(null)} onError={onOpenUrl}/>;
+ if(activity)return <ActivityScreen view={details} onRemove={editable?()=>{onBegin();setEditing(true)}:undefined} album={null} request={null} onBack={()=>setVisit(null)} onError={onError}/>;
  return <DayScreen view={view} tripTitle={program.title||'رحلتي'} onSelectDay={setDayId} onBack={onBack}
+  gaps={mm.gapsView(program.gaps,Date.now(),view.dayId,program.tripId)} onOpenUrl={url=>openExternal(url,onError)}
   onOpenVisit={item=>setVisit({dayId:view.dayId,id:item.activityId})}
   lodgingLine={view.empty?null:`من ${view.startPlace} إلى ${view.endPlace}`}/>;
 }
@@ -285,7 +287,12 @@ function offlineDetails(store,optedIn,offline){
 function useOpenedProgram(){
  const [opened,setOpened]=useState(null);
  const partial=opened?.partial;
- return {opened,partial,program:partial?null:opened,setProgram:setOpened};
+ const activeProgram=React.useRef(null);
+ React.useLayoutEffect(()=>{
+  activeProgram.current=partial?null:opened;
+  return ()=>{activeProgram.current=null};
+ },[opened,partial]);
+ return {opened,partial,program:partial?null:opened,setProgram:setOpened,activeProgram};
 }
 function wishSearchProps(source,offline,searchWish){
  if(offline||!source.wishSearch)return {};
@@ -357,7 +364,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   try{store.save(JSON.stringify(om.buildSnapshot({...snapshotRef.current,savedAt:Date.now()})))}catch{/* storage full or unavailable: keep working online */}
  };
  const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(webStart.destination),[note,setNote]=useState('');
- const {opened,partial,program,setProgram}=useOpenedProgram();
+ const {opened,partial,program,setProgram,activeProgram}=useOpenedProgram();
  const [newTrip,setNewTrip]=useState(webStart.flow);
  const [flexTrip,setFlexTrip]=useState(null);// a saved flexible plan open in «رحلاتي»: {id,loading,view,error}
  // One transport object for the session, so a re-render never sends the flexible request again.
@@ -382,6 +389,11 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   album.then(a=>a&&setProgram(p=>p?.visit?.itemId===item.id?{...p,visit:{...p.visit,album:a}}:p));
  };
  const readPartial=Platform.OS==='web'&&source.readPartial;
+ const readProgramModel=async tripId=>{
+  const model=await source.get(`/trips/${tripId}/model`);
+  if(!matchesTrip(model,tripId,snapshotRef.current.models?.[tripId]))throw new Error('تعذّر التأكد من نسخة هذه الرحلة. أعد فتحها.');
+  return model;
+ };
  const openProgram=async(tripId,title,list=data.trips.trips)=>{
   const t0=list.find(x=>x.id===tripId);
   const target=readPartial&&partialTarget(t0,tripId,offline);
@@ -393,10 +405,10 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   if(offline){
    const stored=snapshotRef.current.models?.[tripId];
    if(stored?.referencePlan?.version===3&&source.readPartial){setNote('اتصل بالإنترنت للتحقق من سجل الموعد.');return}
-   if(stored){setProgram({tripId,title:title??t0?.destination??'',model:stored,dayId:null});return}
+   if(matchesTrip(stored,tripId)){setProgram({tripId,title:title??t0?.destination??'',model:stored,dayId:null});return}
    setNote('لا توجد نسخة محفوظة من هذا البرنامج.');return;
   }
-  try{setError('');const model=await source.get(`/trips/${tripId}/model`);
+  try{setError('');const model=await readProgramModel(tripId);
    if(model.referencePlan?.version===3&&source.readPartial){setProgram({tripId,title:title??t0?.destination??'',model,dayId:null});return model}
    persist({models:{[tripId]:model}});
    // proposed endpoint: absent on servers that have not shipped it yet
@@ -611,11 +623,23 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   savePreference(id,value).catch(()=>setNote('تعذر حفظ التغيير.'));
  };
  // After an approved change: the saved program replaces the shown one (and its offline copy).
+ const refreshGaps=(tripId,revision)=>{
+  source.get(`/trips/${tripId}/gaps`).catch(()=>null).then(gaps=>{
+   setProgram(p=>p!=null&&p.tripId===tripId&&p.model?.revision===revision?{...p,gaps}:p);
+  });
+ };
+ const acceptRefresh=(tripId,model)=>applyRefresh({
+  model,tripId,current:activeProgram.current,cached:snapshotRef.current.models?.[tripId],persist,setProgram,refreshGaps,
+ });
  const reloadModel=message=>{
   const tripId=program.tripId;
-  source.get(`/trips/${tripId}/model`)
-   .then(model=>{persist({models:{[tripId]:model}});setProgram(p=>p&&{...p,model,visit:null});setNote(message)})
-   .catch(()=>setNote(message+' أعد فتح البرنامج لرؤية التغيير.'));
+  const failed=()=>{
+   if(activeProgram.current?.tripId===tripId)setNote('تعذّر تحديث البرنامج. أعد فتح الرحلة للتحقق من التغيير.');
+  };
+  readProgramModel(tripId).then(model=>{
+   if(acceptRefresh(tripId,model))setNote(message);
+   else failed();
+  }).catch(failed);
  };
  // Move/remove through a reviewed proposal (#35, #16); the trip reloads only after approval.
  const [editFlow,setEditFlow]=useState(null);// {kind,activity}
@@ -718,8 +742,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const offlineReference=offlineSource(source);
  const refTrip=program&&rv.fromTripModel(program.model);
  const updatedReference=(model,message)=>{
-  persist({models:{[model.id]:model}});
-  setProgram(p=>p&&p.tripId===model.id&&p.model.revision<=model.revision?{...p,model}:p);
+  if(!acceptRefresh(program.tripId,model)){setNote('تعذّر التحقق من نسخة الرحلة. أعد فتحها.');return}
   setNote(message);
   load();
  };
@@ -744,7 +767,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    {dest==='trips'&&program&&!refTrip&&!program.visit&&!flowOpen&&<DayScreen view={rck.withCheck(dm.dayProgramView({model:program.model,dayId:program.dayId,today}),routeCheck)} tripTitle={program.title}
      onSelectDay={dayId=>setProgram(p=>({...p,dayId}))} onBack={()=>setProgram(null)} onOpenVisit={item=>openVisit(item,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onAdd={addOwn}
      wishlist={program.wishlist?wm.wishlistView(program.wishlist):null} onFindTime={findTime} {...wishSearchProps(source,offline,searchWish)} onRemoveWish={removeFromWishlist}
-     gaps={mm.gapsView(program.gaps,Date.now(),dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId)} onOpenUrl={u=>openExternal(u,setNote)}
+     gaps={mm.gapsView(program.gaps,Date.now(),dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,program.tripId)} onOpenUrl={u=>openExternal(u,setNote)}
      {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}
      {...recheckProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,today,!offline&&recheckDay)}/>}
    {dest==='trips'&&!program&&flexTrip&&<FlexibleTrip trip={flexTrip} onBack={()=>setFlexTrip(null)}/>}
