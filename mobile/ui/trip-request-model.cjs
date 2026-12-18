@@ -17,8 +17,8 @@ const SOURCE_LABEL = {
   typed: 'أدخلته', account: 'من حسابك', booking: 'من حجزك', assistant: 'مما كتبت', suggestion: 'من الاقتراحات',
   holiday: 'من الإجازة', inspiration: 'من الإلهام', saved: 'مما حفظته', assumed: 'افتراض: عدّله',
 };
-const WHEN_MODES = ['flex', 'month', 'holiday', 'dates'];
-const PACES = ['calm', 'balanced', 'full'];
+const WHEN_MODES = new Set(['flex', 'month', 'holiday', 'dates']);
+const PACES = new Set(['calm', 'balanced', 'full']);
 const SERVICES = ['hotel', 'flight', 'restaurant', 'activity'];
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -52,7 +52,7 @@ function normalize(key, value) {
     }
     case 'ages': return (Array.isArray(value) ? value : []).slice(0, MAX_PARTY).map(a => (Number.isInteger(a) && a >= 0 && a <= 17 ? a : null));
     case 'when': return normalizeWhen(value);
-    case 'pace': if (!PACES.includes(value)) throw new Error('إيقاع غير معروف'); return value;
+    case 'pace': if (!PACES.has(value)) throw new Error('إيقاع غير معروف'); return value;
     case 'noCar': return value === true;
     case 'budget': return text(value, 120);
     default: throw new Error(`حقل غير معروف: ${key}`);
@@ -61,7 +61,7 @@ function normalize(key, value) {
 
 function normalizeWhen(w) {
   const mode = w?.mode;
-  if (!WHEN_MODES.includes(mode)) throw new Error('نوع الموعد غير معروف');
+  if (!WHEN_MODES.has(mode)) throw new Error('نوع الموعد غير معروف');
   if (mode === 'flex') return {mode};
   if (mode === 'month') return {mode, month: text(w.month, 40) || null, length: text(w.length, 40) || null};
   if (mode === 'holiday') {
@@ -76,10 +76,10 @@ function normalizeWhen(w) {
 
 // Effective values: booking facts first, then what the traveler gave, then the account (with
 // permission), then a marked assumption. The traveler's own value is never erased by a booking.
-const FACT_KEYS = ['origin', 'adults', 'children', 'when'];
+const FACT_KEYS = new Set(['origin', 'adults', 'children', 'when']);
 function value(req, key, account) {
   const b = req.booking, own = req.fields[key];
-  if (b && FACT_KEYS.includes(key)) {
+  if (b && FACT_KEYS.has(key)) {
     const fact = bookingFact(b, key);
     if (fact !== undefined) return {value: fact, source: 'booking'};
   }
@@ -283,7 +283,7 @@ function applyAssistant(req, message, parsed = {}) {
     const own = next.fields[k];
     const correcting = (parsed.corrections ?? []).includes(k);
     // A value the traveler typed by hand is not overwritten by a passing mention, only by a correction.
-    if (own && own.source === 'typed' && !correcting) continue;
+    if (own?.source === 'typed' && !correcting) continue;
     next = setField(next, k, v, 'assistant');
   }
   if (parsed.intent) next = {...next, intent: normalizeIntent(parsed.intent)};
@@ -343,7 +343,7 @@ function toGenerationInput(req, account, {requestId, basePlace, zone, mode, star
   if (!text(basePlace, 300)) missing.push('basePlace');
   if (!text(zone, 100)) missing.push('zone');
   if (!['walk', 'transit'].includes(mode)) missing.push('mode');
-  if (missing.length) return {ok: false, reason: 'contract_requires', missing, note: 'العقد الحالي يشترط المبيت والمنطقة الزمنية والوسيلة؛ اقتراحها بالنموذج ينتظر #595/#596.'};
+  if (missing.length) return {ok: false, reason: 'contract_requires', missing, note: 'حدّد نقطة بداية اليوم والتوقيت ووسيلة التنقل. يمكنك اختيار معلم بدل المبيت.'};
   const e = effective(req, account);
   return {ok: true, body: {
     requestId, destination: e.destination?.value || req.places.join('، '), startDate: t.start, endDate: t.end,
@@ -364,7 +364,7 @@ function saveTrip(trips, req, account = null, {result = null, now = Date.now(), 
   const snap = {
     id, requestId: req.id, savedAt: now, version: (list.find(x => x.id === id)?.version ?? 0) + 1,
     kind: t.kind === 'dated' ? 'dated' : 'flexible', title: effective(req, account).destination?.value || 'رحلة',
-    request: JSON.parse(JSON.stringify({...req, id: as === 'copy' ? newId : req.id, consent: null, accountSnapshot: req.useAccount ? (req.accountSnapshot ?? accountSubset(account)) : null})),
+    request: structuredClone({...req, id, consent: null, accountSnapshot: req.useAccount ? (req.accountSnapshot ?? accountSubset(account)) : null}),
     used: payload(req, account), result,
   };
   const i = list.findIndex(x => x.id === id);
@@ -374,7 +374,7 @@ function saveTrip(trips, req, account = null, {result = null, now = Date.now(), 
 function resumeTrip(trips, id) {
   const s = (trips ?? []).find(x => x.id === id);
   if (!s) return null;
-  return {request: JSON.parse(JSON.stringify(s.request)), used: s.used, result: s.result, generate: false};
+  return {request: structuredClone(s.request), used: s.used, result: s.result, generate: false};
 }
 
 // The account, from saved preferences (#184): home city and usual travelers. Nothing is inferred.
@@ -392,7 +392,7 @@ function toNewTripForm(req, account, base, maxDays) {
   if (t.kind !== 'dated') return {ok: false, reason: 'flexible'};
   if (t.days > maxDays) return {ok: false, reason: 'too_long', text: `البرنامج المؤرخ حتى ${f.daysCount(maxDays)} الآن؛ قصّر المدة أو اتركها مرنة.`};
   const e = effective(req, account);
-  return {ok: true, form: {...base, destination: e.destination?.value || req.places.join('، '), startDate: t.start, days: t.days, adults: e.adults.value, children: e.children.value}};
+  return {ok: true, form: {...base, origin: e.origin?.value ?? '', destination: e.destination?.value || req.places.join('، '), startDate: t.start, days: t.days, adults: e.adults.value, children: e.children.value}};
 }
 
 module.exports = {accountFromPrefs, toNewTripForm, MAX_PARTY, SOURCES, SOURCE_LABEL, SERVICES, newRequest, setField, effective, attachBooking, detachBooking, conflicts, resolveConflict,

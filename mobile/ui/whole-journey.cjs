@@ -1,0 +1,93 @@
+// ReferenceWholeJourneyV2Proposed is separate from a bare version-2 day plan.
+// Raw #708 output can have unresolved legs. It cannot be treated as a complete V2 draft.
+function resolvedDay(day) {
+  return Array.isArray(day?.legs) && day.legs.every(leg=>
+    leg?.mode && leg.departAt && leg.arriveAt && Number.isInteger(leg.durationMinutes) && leg.durationMinutes>=0);
+}
+// Guard the links used by journeyRows before offering a draft or caching a saved model.
+// A missing night can be intentional. A binding to a missing group cannot.
+function connectedRoute(j) {
+  const stops = j.stops.map(stop=>stop?.id);
+  if (!stops.length || !stops.every(Boolean) || stops.includes('origin') || new Set(stops).size !== stops.length) return false;
+  const route = ['origin',...stops,'origin'];
+  return j.travelSegments.length === stops.length+1 && j.travelSegments.every((segment,i)=>
+    segment != null && segment.fromStopId === route[i] && segment.toStopId === route[i+1] &&
+    segment.fromPlace?.name && segment.toPlace?.name && Array.isArray(segment.alternatives) &&
+    segment.alternatives.every(option=>option?.mode));
+}
+function linkedGroup(group) {
+  if (!group?.id || !Array.isArray(group.nights) || !Array.isArray(group.options)) return false;
+  if (!group.options.every(option=>option?.id && option.name)) return false;
+  return group.chosenOptionId === null || group.options.some(option=>option.id === group.chosenOptionId);
+}
+function linkedDays(j,days) {
+  if (j.dayBindings.length !== days.length || !j.lodging.every(group=>linkedGroup(group))) return false;
+  const bindings = new Map(j.dayBindings.map(b=>[b?.dayId,b]));
+  if (bindings.size !== days.length) return false;
+  return days.every(day=>{
+    const binding = bindings.get(day.id);
+    if (!binding || !j.stops.some(stop=>stop.id === binding.stopId)) return false;
+    const group = j.lodging.find(g=>g.stopId === binding.stopId && g.nights.includes(day.date));
+    return binding.lodgingGroupId === (group?.id ?? null);
+  });
+}
+function wholePlan(envelope) {
+  const j = envelope?.journey;
+  if (j?.version !== 2 || j.bookingExecuted !== false || envelope.referencePlan) return null;
+  const p = j.referencePlan;
+  if (p?.version !== 2 || p.strategy !== 'reference_model' || !Array.isArray(p.days) || !p.days.length) return null;
+  if (![j.dayBindings,j.travelSegments,j.lodging,j.stops].every(value=>Array.isArray(value))) return null;
+  return p.days.every(day=>resolvedDay(day)) && connectedRoute(j) && linkedDays(j,p.days) ? p : null;
+}
+
+const modes = {flight:'طيران',rail:'قطار',car:'سيارة',transit:'نقل عام',taxi:'سيارة أجرة',ferry:'عبّارة',walk:'مشي',bike:'دراجة'};
+const roles = {outbound:'الذهاب',intercity:'بين المدن',return:'العودة'};
+const units = {person:'للشخص',party:'للمجموعة',vehicle:'للمركبة',room:'للغرفة'};
+const join = parts => parts.filter(Boolean).join(' · ');
+const time = stamp => stamp?.slice(0,16).replace('T',' ');
+function price(cost,evidence) {
+  if (!Number.isFinite(cost?.amount) || cost.amount < 0 || !units[cost.unit]) return null;
+  const amount = `${cost.amount} ${cost.currency} ${units[cost.unit]}`;
+  if (evidence?.basis === 'model_estimate') return 'تقدير النموذج للميزانية · '+amount+' · لا يمثل عرض سعر';
+  if (!cost.fetchedAt || !Number.isFinite(Date.parse(cost.fetchedAt))) return null;
+  return `سعر مرصود · ${amount} · رُصد في ${time(cost.fetchedAt)}`;
+}
+function status(item) {
+  if (item.bookingStatus === 'confirmed_from_evidence') return 'حجز موثّق';
+  if (item.bookingStatus === 'traveler_reported') return 'بحسب المسافر';
+  return 'مقترح';
+}
+const mode = item => join([modes[item.mode] ?? 'انتقال',item.durationMinutes == null ? null : item.durationMinutes+' دقيقة',price(item.cost,item.costEvidence)]);
+function transport(segment) {
+  const route = 'من '+segment.fromPlace.name+' إلى '+segment.toPlace.name;
+  return {title:join([roles[segment.role],mode(segment),status(segment)]),
+    lines:[join([route,time(segment.departAt),time(segment.arriveAt)]),
+      ...segment.alternatives.map(a=>'بديل · '+mode(a))]};
+}
+// Use local calendar dates as supplied, never the browser's time zone.
+function belongs(segment,day,j,binding) {
+  const date = segment.departAt?.slice(0,10);
+  if (date && j.referencePlan.days.some(d=>d.date===date)) return date === day.date;
+  if (segment.role === 'outbound') return day.date === j.startDate;
+  if (segment.role === 'return') return day.date === j.endDate;
+  return binding && j.dayBindings.find(b=>b.stopId===segment.toStopId)?.dayId === day.id;
+}
+function journeyRows(j,dayId) {
+  const day = j?.referencePlan.days.find(d=>d.id===dayId);
+  if (!day) return [];
+  const binding = j.dayBindings.find(b=>b.dayId===day.id);
+  const rows = j.travelSegments.filter(t=>belongs(t,day,j,binding)).map(segment=>transport(segment));
+  const group = j.lodging.find(g=>binding && g.id===binding.lodgingGroupId && g.stopId===binding.stopId && g.nights.includes(day.date));
+  if (group?.options.length) rows.push({title:'خيارات المبيت لهذه الليلة',lines:group.options.map(o=>
+    join([o.name,o.area,status(o),price(o.pricePerNight,o.priceEvidence)]))});
+  return rows;
+}
+// An uncertain acknowledgement must leave the pending request available for recovery.
+function savedRevision(reply,draft) {
+  const trip=reply?.trip;
+  if (reply?.status!=='itinerary_saved' || reply.bookingExecuted!==false) return null;
+  if (!trip?.id || trip.id!==draft?.trip?.id || !Number.isSafeInteger(trip.revision)) return null;
+  return trip.revision===draft.trip.revision+1 ? trip.revision : null;
+}
+module.exports = {wholePlan,journeyRows,savedRevision};
+

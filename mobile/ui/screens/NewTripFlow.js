@@ -12,6 +12,7 @@ import {RouteStep} from './EditFlow';
 import PartialDraft from './PartialDraft';
 import ReferencePlan from '../ReferencePlan';
 const nt=require('../new-trip-model.cjs');
+const {pointChoices,changeBase}=require('../day-base.cjs');
 const gj=require('../generation-job.cjs');
 const gf=require('../../generation-form.cjs');
 const em=require('../edit-model.cjs');
@@ -19,6 +20,7 @@ const ap=require('../auto-places.cjs');
 const am=require('../auto-mode.cjs');
 const fm=require('../fixed-model.cjs');
 const rv=require('../reference-plan-view.cjs');
+const {savedRevision}=require('../whole-journey.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
 function Chips({options,values,onToggle,label}){
@@ -77,9 +79,13 @@ function FixedAppointments({form,onChange}){
 
 // «تفاصيل إضافية» (owner, 11 Dec): everything the model can decide or that only some trips
 // have stays optional and folded. It opens by itself when something in it was already set.
+const automaticChoice={value:'',label:'يختار النموذج'};
+const mobilityChoices=[{value:'walk',label:em.MODE.walk},{value:'transit',label:em.MODE.transit}];
 function MoreDetails({form,onChange}){
+ const paceKey=form.wholeJourney?'wholePace':'pace';
+ const modeKey=form.wholeJourney?'wholeMode':'mode';
  const set=(k,v)=>onChange({...form,[k]:v});
- const touched=(form.fixed??[]).length>0||form.interests.length>0||form.pace!=='balanced'||form.mode!=='walk'||form.start!=='09:00'||form.end!=='20:00';
+ const touched=!!form.wholePace||!!form.wholeMode||(form.fixed??[]).length>0||form.interests.length>0||form.pace!=='balanced'||form.mode!=='walk'||form.start!=='09:00'||form.end!=='20:00';
  const [open,setOpen]=useState(touched);
  return <View style={s.gap}>
   <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} aria-expanded={open} onPress={()=>setOpen(x=>!x)} style={s.more}>
@@ -90,21 +96,46 @@ function MoreDetails({form,onChange}){
    <Txt weight="semibold">ما يهمك؟</Txt>
    <Chips label="الاهتمامات" options={nt.INTERESTS} values={form.interests} onToggle={v=>set('interests',form.interests.includes(v)?form.interests.filter(x=>x!==v):[...form.interests,v])}/>
    <Txt weight="semibold">إيقاع اليوم</Txt>
-   <Radio label="إيقاع اليوم" options={nt.PACES} value={form.pace} onChange={v=>set('pace',v)}/>
+   <Radio label="إيقاع اليوم" options={form.wholeJourney?[automaticChoice,...nt.PACES]:nt.PACES} value={form[paceKey]??''} onChange={v=>set(paceKey,v)}/>
    <Txt weight="semibold">التنقل</Txt>
-   <Radio label="التنقل" options={[{value:'walk',label:em.MODE.walk},{value:'transit',label:em.MODE.transit}]} value={form.mode} onChange={v=>set('mode',v)}/>
+   <Radio label="التنقل" options={form.wholeJourney?[automaticChoice,...mobilityChoices]:mobilityChoices} value={form[modeKey]??''} onChange={v=>set(modeKey,v)}/>
    <DayHours form={form} onChange={onChange}/>
    <FixedAppointments form={form} onChange={onChange}/>
   </>}
  </View>;
 }
 
+function DayBase({form,set}){
+ const [manual,setManual]=useState(Boolean(form.dayPoint));
+ const choices=pointChoices(form);
+ const known=Boolean(form.basePlace.trim());
+ const automatic=form.wholeJourney&&!manual;
+ return <Card style={s.gap}>
+  {form.wholeJourney&&<>
+   <Field label="مدينة المغادرة" value={form.origin??''} onChange={v=>set('origin',v)} placeholder="مثال: الرياض"/>
+   <Txt style={s.caption}>يختار النموذج نقطة بداية كل يوم ويقترح الطيران والمبيت ضمن الجدول. لا يتم أي حجز.</Txt>
+  </>}
+  <Field label="المبيت (اختياري)"  value={form.basePlace} onChange={v=>set('basePlace',v)}
+   placeholder="اسم الفندق أو السكن إن كان معروفًا"/>
+  {known&&<Txt style={s.caption}>يُستخدم مكان الإقامة لتحديد نقطة البداية، ويُرسل لإعداد البرنامج وحساب الانتقالات.</Txt>}
+  {!known&&automatic&&
+   <Button variant="quiet" title="تحديد نقطة بداية بنفسي" onPress={()=>setManual(true)}/> }
+  {!known&&!automatic&&<>
+   <Txt style={s.caption}>{!form.wholeJourney&&'الخادم المتصل لا يدعم اختيار النموذج لنقطة البداية بعد. '}يمكنك التخطيط قبل حجز السكن. اختر مكانًا تبدأ منه كل يوم وتعود إليه لحساب التنقلات.</Txt>
+   {choices.map(place=><Button key={place} variant="outline" title={'استخدم '+place} onPress={()=>set('dayPoint',place)}/>)}
+   <Field label="نقطة بداية اليوم والعودة" value={form.dayPoint??''} onChange={v=>set('dayPoint',v)}
+    placeholder="اسم معلم أو محطة" hint="هذه نقطة لحساب المسار فقط. يمكنك تحديد المبيت لاحقًا."/>
+   {form.wholeJourney&&<Button variant="quiet" title="اترك الاختيار للنموذج" onPress={()=>{set('dayPoint','');setManual(false)}}/>}
+  </>}
+ </Card>;
+}
+
 function Basics({form,onChange}){
- const set=(k,v)=>onChange({...form,[k]:v});
+ const set=(k,v)=>onChange(changeBase(form,k,v));
  const auto=nt.zoneFor(form.destination);
  return <View style={s.gap}>
   <Field label="إلى أين؟" value={form.destination} onChange={v=>set('destination',v)} placeholder="مثال: إسطنبول"/>
-  {!auto&&form.destination.trim()!==''&&<><Txt style={s.caption}>في أي بلد؟ نحتاجه لتوقيت الوجهة.</Txt>
+  {!form.wholeJourney&&!auto&&form.destination.trim()!==''&&<><Txt style={s.caption}>في أي بلد؟ نحتاجه لتوقيت الوجهة.</Txt>
    <Radio label="البلد" options={nt.ZONES} value={form.zone} onChange={v=>set('zone',v)}/></>}
   <DatePicker label="تاريخ البداية" value={form.startDate} onChange={v=>set('startDate',v)} min={pm.localToday()}/>
   <Txt style={s.caption}>{`تنتهي في ${nt.endDate(form)||'—'}`}</Txt>
@@ -113,7 +144,7 @@ function Basics({form,onChange}){
   <Txt weight="semibold">من المسافرون؟</Txt>
   <Stepper label="البالغون" value={form.adults??1} min={1} max={nt.MAX_PARTY} onChange={v=>set('adults',v)}/>
   <Stepper label="الأطفال" value={form.children??0} min={0} max={nt.MAX_PARTY} onChange={v=>set('children',v)}/>
-  <Field label="أين ستقيم؟" value={form.basePlace} onChange={v=>set('basePlace',v)} placeholder="اسم الفندق أو الحي" hint="يبدأ منه كل يوم وينتهي إليه، ويُرسل لإعداد البرنامج وحساب الانتقالات."/>
+  <DayBase form={form} set={set}/>
   <MoreDetails form={form} onChange={onChange}/>
  </View>;
 }
@@ -195,7 +226,7 @@ const referenceSaveLabel=(reference,busy)=>{
 };
 
 export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=null,onAttempt}){
- const [form,setForm]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
+ const [fields,setFields]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
  const [step,setStep]=useState(initialStep(resume));// basics → generating → draft → route → review
  const [attempt,setAttempt]=useState(resume?.requestId??null),[attemptKey,setAttemptKey]=useState(null),[draft,setDraft]=useState(null),[wait,setWait]=useState(null);
  const [route,setRoute]=useState(null),[open,setOpen]=useState(null),[review,setReview]=useState(null),[accepted,setAccepted]=useState(false);
@@ -204,6 +235,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const [note,setNote]=useState(null),[modeNotes,setModeNotes]=useState([]);
  // Places Rihla found or the traveler changed, kept across draft edits so a deletion asks nothing again.
  const known=useRef(ap.emptyKnown());
+ const form={...fields,wholeJourney:typeof api.acceptWholeJob==='function'};
  const locality=String(draft?.trip?.destination??form.destination??'').trim();
  const call=(promise,then,onFail,errorText=nt.generationError)=>{
   setBusy(true);setError('');
@@ -212,11 +244,14 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    setError(errorText(e));onFail?.(e);
   }).finally(()=>setBusy(false));
  };
+
  const formError=nt.check(form);
  // A draft the model planned end to end (#485) is reviewed and saved as it is: no place
  // picking or route review here, those are the model's (owner, 11 Dec).
  const stepFor=d=>rv.fromDraft(d)?'plan':'draft';
- const showDraft=d=>{setWait(null);setDraft(d);setStep(stepFor(d))};
+ const showDraft=(d,id)=>{
+  if(d?.journey&&(d.requestId!==id||!rv.fromDraft(d)))throw new Error('تعذّر التحقق من برنامج الرحلة.');
+  setWait(null);setDraft(d);setStep(stepFor(d))};
  // #320: the server keeps the accepted request; this screen only reads its state while open.
  const timer=useRef(null),alive=useRef(true);
  useEffect(()=>()=>{alive.current=false;clearTimeout(timer.current)},[]);
@@ -225,12 +260,15 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const [outcome,setOutcome]=useState(null);
  const follow=(status,id,n)=>{
   if(!alive.current)return;
+  if(form.wholeJourney&&status?.requestId!==id){
+   setWait(null);setError(nt.UNVERIFIED);setStep('basics');return;
+  }
   // A question, a partial plan or a plan that needs correcting (#557): shown, not saved.
   const ro=rv.blockedOutcome(status);
   if(ro){setWait(null);setOutcome(ro);setStep('outcome');return}
   const o=gj.jobOutcome(status);
   if(o.kind==='wait'){setWait(o);setStep('generating');timer.current=setTimeout(()=>poll(id,n+1),gj.pollDelay(n));return}
-  if(o.kind==='draft'){call(api.read(id),showDraft,()=>setStep('basics'));return}
+  if(o.kind==='draft'){call(api.read(id),d=>showDraft(d,id),()=>setStep('basics'));return}
   if(o.kind==='saved'){onAttempt?.(null);onSaved(o.tripId,form.destination.trim());return}
   stopJob(o.text);
  };
@@ -240,7 +278,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   timer.current=setTimeout(()=>poll(id,n+1),gj.pollDelay(n));// a dropped read is read again, never re-sent
  });
  // A server without the jobs route keeps the earlier single request (development server).
- const submit=body=>api.acceptJob(body).then(status=>({status}),e=>{
+ const submit=body=>form.wholeJourney?api.acceptWholeJob(body).then(status=>({status})):api.acceptJob(body).then(status=>({status}),e=>{
   if(!gj.routeMissing(e))throw e;
   return api.generate(body).then(d=>({draft:d}));
  });
@@ -248,7 +286,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  // back; only a refused request (4xx) or changed inputs start a new one. Nothing is resent on its own.
  const sending=useRef(false);
  const refused=e=>e!=null&&e.status>=400&&e.status<500&&e.status!==408&&e.status!==429;
- const readDraft=id=>api.read(id).then(showDraft);
+ const readDraft=id=>api.read(id).then(d=>showDraft(d,id));
  const readBack=id=>{
   setStep('generating');setBusy(true);setError('');
   return api.jobStatus(id).then(st=>follow(st,id,0)).catch(e=>{
@@ -262,7 +300,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   const key=nt.attemptKey(form);
   let id=null;
   call(api.requestId().then(({requestId})=>{id=requestId;setAttempt(requestId);setAttemptKey(key);const body=nt.buildRequest(form,requestId);return Promise.resolve(onAttempt?.(requestId,form.destination)).then(()=>submit(body))}),
-   r=>r.draft?showDraft(r.draft):follow(r.status,id,0),
+   r=>r.draft?showDraft(r.draft,id):follow(r.status,id,0),
    e=>{if(refused(e)){forget()}setStep('basics')}).finally(()=>{sending.current=false});
  };
  const generate=()=>{
@@ -283,7 +321,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  };
  // Reopened after the app closed (#320): read the same request back once; a miss is explained, not retried.
  const begin=useRef(null);
- const legacyResume=id=>api.read(id).then(showDraft).catch(e=>{setError(nt.resumeError(e));setStep('basics')});
+ const legacyResume=id=>api.read(id).then(d=>showDraft(d,id)).catch(e=>{setError(nt.resumeError(e));setStep('basics')});
  begin.current=()=>{
   if(!resume)return;
   const id=resume.requestId;
@@ -353,12 +391,14 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   try{
    const r=await api.approveReference(attempt,rv.saveBody(reference.revision,reference.draftOnly));
    const id=rv.savedTripId(r);
+   const revision=reference.journey?savedRevision(r,draft):undefined;
+   if(!id||revision===null)throw new Error('تعذر التحقق من إيصال حفظ الرحلة.');
    onAttempt?.(null);
-   if(id){onSaved(id,r?.trip?.destination??form.destination.trim(),reference.draftOnly)}
+   onSaved(id,r?.trip?.destination??form.destination.trim(),reference.draftOnly,revision);
   }catch(e){
    const out=rv.saveError(e);
    setError(out.text);setAccepted(false);
-   if(out.reread){await api.read(attempt).then(showDraft).catch(()=>null)}
+   if(out.reread){await api.read(attempt).then(d=>showDraft(d,attempt)).catch(()=>null)}
   }finally{setBusy(false)}
  };
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen,draft?.model);
@@ -383,7 +423,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    {form.overnight&&<Txt style={s.caption}>{form.overnight}</Txt>}
    {(form.fixed??[]).length>0&&<Txt style={s.caption}>ومواعيده الثابتة تحت «مواعيد ثابتة».</Txt>}
   </Card>}
-  {step==='basics'&&<><Basics form={form} onChange={setForm}/>
+  {step==='basics'&&<><Basics form={form} onChange={setFields}/>
    {formError&&form.destination.trim()!==''&&<Txt style={s.caption}>{formError}</Txt>}
    <Button title="اقترح البرنامج" disabled={busy||!!formError} onPress={generate}/>
    <Txt style={s.caption}>{nt.SEND_NOTE}</Txt>
@@ -406,7 +446,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    requestId={attempt} tripId={draft.trip.id} revision={reference.revision} onBack={onCancel}
    approve={api.approveReference} onSaved={id=>{onAttempt?.(null);onSaved(id,form.destination.trim(),true)}}/>}
   {step==='plan'&&planned&&<>
-   <ReferencePlan view={planned}/>
+   <ReferencePlan view={planned} journey={reference.journey}/>
    {reference.canSave&&<Txt style={s.muted}>{saveAccess(reference,api)}</Txt>}
    {!reference.canSave&&<Banner tone="warn" text={rv.SAVE.blocked}/>}
    <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} aria-checked={accepted} onPress={()=>setAccepted(v=>!v)} style={[s.consent,accepted&&s.chipOn]}>
