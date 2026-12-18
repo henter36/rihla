@@ -13,7 +13,7 @@ function ItemRow({item,onOpenVisit}){
  return <NoteRow item={item}/>;
 }
 
-export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed,bookings,onBookings,onRecheck,onReturnPlan}){
+export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onSearchWish,needsMatch,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed,bookings,onBookings,onRecheck,onReturnPlan}){
  return <View style={{flex:1}}>
   <View style={s.header}>
    <View style={s.headRow}>
@@ -56,9 +56,10 @@ export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit
     {onAddFixed&&<Button variant="outline" title="+ أضف موعدًا ثابتًا" accessibilityHint="حجز أو موعد لا يتغير؛ نعرض أثره على اليوم قبل الإضافة" onPress={onAddFixed}/>}
     {wishlist&&<View style={s.wish}>
      <SectionHeader title="قائمة الرغبات" count={wishlist.count||null}/>
+     {onSearchWish&&<Button title="أضف مكانًا" variant="outline" onPress={onSearchWish}/>}
      {wishlist.count===0&&<Txt style={{color:c.muted,fontSize:size.sm}}>{wishlist.empty}</Txt>}
      {wishlist.items.map(w=><Card key={w.id} style={s.wishItem}>
-      <View style={{flex:1,minWidth:0}}><Txt weight="semibold">{w.title}</Txt>{w.detail!==''&&<Txt style={{color:c.muted,fontSize:size.sm}}>{w.detail}</Txt>}</View>
+      <View style={{flex:1,minWidth:0}}><Txt weight="semibold">{w.title}</Txt>{needsMatch?.(w.id)&&<Txt style={{color:c.warnFg,fontSize:size.sm}}>حدّد المكان</Txt>}{w.detail!==''&&<Txt style={{color:c.muted,fontSize:size.sm}}>{w.detail}</Txt>}</View>
       <View style={s.wishActions}>
        <Button title="جد له وقتًا" onPress={()=>onFindTime(w.id)}/>
        <Button title="إزالة" variant="quiet" accessibilityHint={`يزيل ${w.title} من قائمة الرغبات`} onPress={()=>onRemoveWish(w.id)}/>
