@@ -12,6 +12,7 @@ import {RouteStep} from './EditFlow';
 import PartialDraft from './PartialDraft';
 import ReferencePlan from '../ReferencePlan';
 const nt=require('../new-trip-model.cjs');
+const {pointChoices,changeBase}=require('../day-base.cjs');
 const gj=require('../generation-job.cjs');
 const gf=require('../../generation-form.cjs');
 const em=require('../edit-model.cjs');
@@ -99,8 +100,22 @@ function MoreDetails({form,onChange}){
  </View>;
 }
 
+function DayBase({form,set}){
+ const choices=pointChoices(form);
+ return <Card style={s.gap}>
+  <Field label="المبيت (اختياري)" value={form.basePlace} onChange={v=>set('basePlace',v)}
+   placeholder="اسم الفندق أو السكن إن كان معروفًا"/>
+  {form.basePlace.trim()?<Txt style={s.caption}>يبدأ كل يوم من مكان الإقامة وينتهي فيه، ويُرسل لإعداد البرنامج وحساب الانتقالات.</Txt>:<>
+   <Txt style={s.caption}>يمكنك التخطيط قبل حجز السكن. اختر مكانًا تبدأ منه كل يوم وتعود إليه لحساب التنقلات.</Txt>
+   {choices.map(place=><Button key={place} variant="outline" title={'استخدم '+place} onPress={()=>set('dayPoint',place)}/>)}
+   <Field label="نقطة بداية اليوم والعودة" value={form.dayPoint??''} onChange={v=>set('dayPoint',v)}
+    placeholder="اسم معلم أو محطة" hint="هذه نقطة لحساب المسار فقط. يمكنك تحديد المبيت لاحقًا."/>
+  </>}
+ </Card>;
+}
+
 function Basics({form,onChange}){
- const set=(k,v)=>onChange({...form,[k]:v});
+ const set=(k,v)=>onChange(changeBase(form,k,v));
  const auto=nt.zoneFor(form.destination);
  return <View style={s.gap}>
   <Field label="إلى أين؟" value={form.destination} onChange={v=>set('destination',v)} placeholder="مثال: إسطنبول"/>
@@ -113,7 +128,7 @@ function Basics({form,onChange}){
   <Txt weight="semibold">من المسافرون؟</Txt>
   <Stepper label="البالغون" value={form.adults??1} min={1} max={nt.MAX_PARTY} onChange={v=>set('adults',v)}/>
   <Stepper label="الأطفال" value={form.children??0} min={0} max={nt.MAX_PARTY} onChange={v=>set('children',v)}/>
-  <Field label="أين ستقيم؟" value={form.basePlace} onChange={v=>set('basePlace',v)} placeholder="اسم الفندق أو الحي" hint="يبدأ منه كل يوم وينتهي إليه، ويُرسل لإعداد البرنامج وحساب الانتقالات."/>
+  <DayBase form={form} set={set}/>
   <MoreDetails form={form} onChange={onChange}/>
  </View>;
 }

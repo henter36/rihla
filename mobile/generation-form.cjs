@@ -15,7 +15,7 @@ function journeyFixtureForm(now=Date.now()){
 function buildGeneration(f,id,consent,now=Date.now()){
  if(!uuid(id)||consent!==true)fail('يلزم تأكيد طلب التوليد');
  const {destination,startDate,endDate,basePlace,zone,mode}=f;
- if(!str(destination,200)||!str(basePlace,300)||!str(zone,100)||!['walk','transit'].includes(mode))fail('أكمل الوجهة والمبيت والمنطقة الزمنية والوسيلة');
+ if(!str(destination,200)||!str(basePlace,300)||!str(zone,100)||!['walk','transit'].includes(mode))fail('أكمل الوجهة ونقطة بداية اليوم والمنطقة الزمنية ووسيلة التنقل');
  const current=localClock(zone,now);
  if(!current||!date(startDate)||!date(endDate)||startDate<=current.date||endDate<startDate||Date.parse(endDate)-Date.parse(startDate)>13*DAY)fail('اختر 1–14 يومًا مستقبلية وفق توقيت الوجهة');
  const start=parseTime(f.start),end=parseTime(f.end);

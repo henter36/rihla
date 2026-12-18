@@ -4,6 +4,7 @@
 const am = require('./activity-model.cjs');
 const dm = require('./day-model.cjs');
 const gf = require('../generation-form.cjs');
+const {dayBase} = require('./day-base.cjs');
 const {parseTime} = require('../trip-presentation.cjs');
 const f = require('./format.cjs');
 const em = require('./edit-model.cjs');
@@ -76,7 +77,7 @@ function buildRequest(form, requestId, now = Date.now()) {
   if (!zone) throw new Error('اختر البلد ليُحسب توقيت الوجهة.');
   if (!Number.isInteger(form.days) || form.days < 1 || form.days > MAX_DAYS) throw new Error(`عدد الأيام من 1 إلى ${MAX_DAYS}.`);
   const max = PACES.find(p => p.value === form.pace)?.max;
-  const legacy = {destination: form.destination, startDate: form.startDate, endDate: endDate(form), basePlace: form.basePlace, zone, mode: form.mode, start: form.start, end: form.end, interests: form.interests, maxDailyActivities: max ? String(max) : '', minGap: '', fixed: form.fixed ?? []};
+  const legacy = {destination: form.destination, startDate: form.startDate, endDate: endDate(form), basePlace: dayBase(form), zone, mode: form.mode, start: form.start, end: form.end, interests: form.interests, maxDailyActivities: max ? String(max) : '', minGap: '', fixed: form.fixed ?? []};
   // «من المسافرون؟» (owner, 11 Dec): asked in the first step; GenerationInput.travelers.
   if (!Number.isInteger(form.adults) || form.adults < 1 || form.adults > MAX_PARTY) throw new Error(`عدد البالغين من 1 إلى ${MAX_PARTY}.`);
   if (!Number.isInteger(form.children) || form.children < 0 || form.children > MAX_PARTY) throw new Error(`عدد الأطفال من 0 إلى ${MAX_PARTY}.`);
