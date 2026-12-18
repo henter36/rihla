@@ -32,7 +32,60 @@ test('the server whole input receives no invented lodging or anchor',async()=>{
   const {modelInput}=referenceWholeInput(nt.buildRequest(form,requestId,now));
   assert.equal(modelInput.planning.basePlace,null);
   assert.equal(modelInput.origin,origin);
-  assert.deepEqual(modelInput.planning.mobility,{kind:'prefer',modes:['walk']});
+  assert.equal(modelInput.planning.mobility,null);
+  assert.equal(modelInput.planning.zone,null);
+  assert.equal(modelInput.planning.visitWindow.startBasis,'default');
+  assert.equal(modelInput.planning.visitWindow.endBasis,'default');
+});
+
+test('whole journey keeps explicit choices and accepts destinations outside the local zone list',()=>{
+  const other={...form,destination:'شمال البرتغال'};
+  const body=nt.buildRequest(other,requestId,now);
+  assertSchema('ReferenceGenerationInputV2Proposed',body);
+  assert.deepEqual(body.planning,{});
+  assert.deepEqual(body.activityPreferences,{interests:[]});
+  const custom={...other,wholeMode:'walk',wholePace:'calm',start:'10:30'};
+  const selected=nt.buildRequest(custom,requestId,now);
+  assert.deepEqual(selected.planning,{start:630,mobility:{kind:'prefer',modes:['walk']}});
+  assert.equal(selected.activityPreferences.maxDailyActivities,2);
+  assert.notEqual(nt.attemptKey(other,now),nt.attemptKey(custom,now));
+});
+
+test('whole journey omits prices without a timestamp and keeps the lodging option',()=>{
+  const j=structuredClone(sample.draft.journey);
+  const cost=j.lodging[0].options[0].pricePerNight;
+  const first=()=>JSON.stringify(whole.journeyRows(j,'d1'));
+  assert.match(first(),/مبيت مدريد/);
+  assert.equal(first().includes(cost.amount+' '+cost.currency),false);
+  cost.fetchedAt='2026-12-15T07:30:00Z';
+  assert.equal(first().includes(cost.amount+' '+cost.currency),true);
+  assert.match(first(),/2026-12-15 07:30/);
+});
+
+test('unresolved daily transport cannot masquerade as a complete draft',()=>{
+  const draft=structuredClone(sample.draft);
+  const leg=draft.journey.referencePlan.days[0].legs[0];
+  leg.durationMinutes=null;
+  assert.equal(rv.fromDraft(draft),null);
+  assert.equal(leg.durationMinutes,null);
+});
+
+test('whole web form reaches the model task once with no assumed anchors',async()=>{
+  const {runWholeReferenceTaskFixture}=await import('../server/reference-whole-task-fixture.mjs');
+  const calls=[];
+  const fetcher=async(_url,options)=>{
+    calls.push(JSON.parse(JSON.parse(options.body).input));
+    return {ok:true,json:async()=>({status:'completed',output:[]})};
+  };
+  await runWholeReferenceTaskFixture(nt.buildRequest(form,requestId,now),{fetcher,readOwnedAppointments:()=>[]});
+  assert.equal(calls.length,1);
+  const [payload]=calls;
+  assert.equal(payload.origin,origin);
+  assert.equal(payload.destination,destination);
+  assert.equal(payload.planning.basePlace,null);
+  assert.equal(payload.planning.mobility,null);
+  assert.equal(payload.planning.zone,null);
+  assert.deepEqual(payload.ownedAppointments,[]);
 });
 
 test('draft and saved days use returned starts, transport and matching nights only',()=>{

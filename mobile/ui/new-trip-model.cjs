@@ -73,13 +73,15 @@ const SEND_NOTE = 'عند الضغط، تُرسل بيانات الرحلة ال
 const UNVERIFIED = 'تعذّر التحقق من طلبك السابق، ولم نرسل طلبًا جديدًا. استرجعه بعد قليل، أو ابدأ طلبًا جديدًا.';
 
 function buildRequest(form, requestId, now = Date.now()) {
-  const zone = zoneOf(form);
-  if (!zone) throw new Error('اختر البلد ليُحسب توقيت الوجهة.');
+  const zone = form.wholeJourney ? undefined : zoneOf(form);
+  if (!form.wholeJourney && !zone) throw new Error('اختر البلد ليُحسب توقيت الوجهة.');
   if (!Number.isInteger(form.days) || form.days < 1 || form.days > MAX_DAYS) throw new Error(`عدد الأيام من 1 إلى ${MAX_DAYS}.`);
-  const max = PACES.find(p => p.value === form.pace)?.max;
+  const pace = form.wholeJourney ? form.wholePace : form.pace;
+  const mode = form.wholeJourney ? form.wholeMode : form.mode;
+  const max = PACES.find(p => p.value === pace)?.max;
   const point = form.wholeJourney && !form.basePlace.trim() && !form.dayPoint?.trim() ? undefined : dayBase(form);
   const build = form.wholeJourney ? gf.buildWholeGeneration : gf.buildGeneration;
-  const legacy = {origin: form.origin, destination: form.destination, startDate: form.startDate, endDate: endDate(form), basePlace: point, zone, mode: form.mode, start: form.start, end: form.end, interests: form.interests, maxDailyActivities: max ? String(max) : '', minGap: '', fixed: form.fixed ?? []};
+  const legacy = {origin: form.origin, destination: form.destination, startDate: form.startDate, endDate: endDate(form), basePlace: point, zone, mode: mode || undefined, start: form.start, end: form.end, interests: form.interests, maxDailyActivities: max ? String(max) : '', minGap: '', fixed: form.fixed ?? []};
   // «من المسافرون؟» (owner, 11 Dec): asked in the first step; GenerationInput.travelers.
   if (!Number.isInteger(form.adults) || form.adults < 1 || form.adults > MAX_PARTY) throw new Error(`عدد البالغين من 1 إلى ${MAX_PARTY}.`);
   if (!Number.isInteger(form.children) || form.children < 0 || form.children > MAX_PARTY) throw new Error(`عدد الأطفال من 0 إلى ${MAX_PARTY}.`);

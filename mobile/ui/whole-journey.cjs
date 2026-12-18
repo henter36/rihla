@@ -1,27 +1,33 @@
 // ReferenceWholeJourneyV2Proposed is separate from a bare version-2 day plan.
+// Raw #708 output can have unresolved legs. It cannot be treated as a complete V2 draft.
+function resolvedDay(day) {
+  return Array.isArray(day?.legs) && day.legs.every(leg=>
+    leg?.mode && leg.departAt && leg.arriveAt && Number.isInteger(leg.durationMinutes) && leg.durationMinutes>=0);
+}
 function wholePlan(envelope) {
   const j = envelope?.journey;
   if (j?.version !== 2 || j.bookingExecuted !== false || envelope.referencePlan) return null;
   const p = j.referencePlan;
   if (p?.version !== 2 || p.strategy !== 'reference_model' || !Array.isArray(p.days) || !p.days.length) return null;
   if (![j.dayBindings,j.travelSegments,j.lodging,j.stops].every(value=>Array.isArray(value))) return null;
-  return p;
+  return p.days.every(day=>resolvedDay(day)) ? p : null;
 }
 
 const modes = {flight:'طيران',rail:'قطار',car:'سيارة',transit:'نقل عام',taxi:'سيارة أجرة',ferry:'عبّارة',walk:'مشي',bike:'دراجة'};
 const roles = {outbound:'الذهاب',intercity:'بين المدن',return:'العودة'};
 const units = {person:'للشخص',party:'للمجموعة',vehicle:'للمركبة',room:'للغرفة'};
 const join = parts => parts.filter(Boolean).join(' · ');
+const time = stamp => stamp?.slice(0,16).replace('T',' ');
 function price(cost) {
-  if (!cost || !Number.isFinite(cost.amount) || cost.amount < 0 || !units[cost.unit]) return null;
-  return `تقدير للمقارنة ${cost.amount} ${cost.currency} ${units[cost.unit]}`;
+  if (!cost?.fetchedAt || !Number.isFinite(Date.parse(cost.fetchedAt))) return null;
+  if (!Number.isFinite(cost.amount) || cost.amount < 0 || !units[cost.unit]) return null;
+  return `تقدير للمقارنة ${cost.amount} ${cost.currency} ${units[cost.unit]} · رُصد في ${time(cost.fetchedAt)}`;
 }
 function status(item) {
   if (item.bookingStatus === 'confirmed_from_evidence') return 'حجز موثّق';
   if (item.bookingStatus === 'traveler_reported') return 'بحسب المسافر';
   return 'مقترح';
 }
-const time = stamp => stamp?.slice(0,16).replace('T',' ');
 const mode = item => join([modes[item.mode] ?? 'انتقال',item.durationMinutes == null ? null : item.durationMinutes+' دقيقة',price(item.cost)]);
 function transport(segment) {
   const route = 'من '+segment.fromPlace.name+' إلى '+segment.toPlace.name;
