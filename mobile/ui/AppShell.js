@@ -389,6 +389,11 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   album.then(a=>a&&setProgram(p=>p?.visit?.itemId===item.id?{...p,visit:{...p.visit,album:a}}:p));
  };
  const readPartial=Platform.OS==='web'&&source.readPartial;
+ const readProgramModel=async tripId=>{
+  const model=await source.get(`/trips/${tripId}/model`);
+  if(!matchesTrip(model,tripId,snapshotRef.current.models?.[tripId]))throw new Error('تعذّر التأكد من نسخة هذه الرحلة. أعد فتحها.');
+  return model;
+ };
  const openProgram=async(tripId,title,list=data.trips.trips)=>{
   const t0=list.find(x=>x.id===tripId);
   const target=readPartial&&partialTarget(t0,tripId,offline);
@@ -403,8 +408,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    if(matchesTrip(stored,tripId)){setProgram({tripId,title:title??t0?.destination??'',model:stored,dayId:null});return}
    setNote('لا توجد نسخة محفوظة من هذا البرنامج.');return;
   }
-  try{setError('');const model=await source.get(`/trips/${tripId}/model`);
-   if(!matchesTrip(model,tripId,snapshotRef.current.models?.[tripId]))throw new Error('تعذّر التأكد من نسخة هذه الرحلة. أعد فتحها.');
+  try{setError('');const model=await readProgramModel(tripId);
    if(model.referencePlan?.version===3&&source.readPartial){setProgram({tripId,title:title??t0?.destination??'',model,dayId:null});return model}
    persist({models:{[tripId]:model}});
    // proposed endpoint: absent on servers that have not shipped it yet
@@ -632,7 +636,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   const failed=()=>{
    if(activeProgram.current?.tripId===tripId)setNote('تعذّر تحديث البرنامج. أعد فتح الرحلة للتحقق من التغيير.');
   };
-  source.get(`/trips/${tripId}/model`).then(model=>{
+  readProgramModel(tripId).then(model=>{
    if(acceptRefresh(tripId,model))setNote(message);
    else failed();
   }).catch(failed);
