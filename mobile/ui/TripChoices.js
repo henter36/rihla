@@ -14,8 +14,8 @@ function Choice({title,label=title,onPress,active=false}){
 }
 
 export function DestinationField({value,onChange}){
- const [stops,setStops]=useState(()=>value.split('،').map(x=>x.trim()).filter(Boolean));
- const [draft,setDraft]=useState('');
+ const [stops,setStops]=useState(()=>value.includes('،')?value.split('،').map(x=>x.trim()).filter(Boolean):[]);
+ const [draft,setDraft]=useState(stops.length?'':value);
  const [message,setMessage]=useState('');
  function update(list,query,commit){
   const result=selection(list,query);
