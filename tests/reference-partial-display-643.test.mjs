@@ -20,7 +20,7 @@ test('643: read-only projection leaves the legacy and partial plan versions inta
   assert.equal(projection['x-status'], 'proposed');
   assert.equal(projection.additionalProperties, false);
   for (const view of [preview, held, longer, reopened]) {
-    assert.deepEqual(Object.keys(view).sort(), [...projection.required].sort());
+    assert.deepEqual(new Set(Object.keys(view)), new Set(projection.required));
     assert.equal(view.total, null);
     assert.equal(view.readiness, 'draft');
     assert.equal(view.canApprove, false);
@@ -44,7 +44,7 @@ test('643: each leg preserves its anchors, clock evidence and the protected slot
   for (const [status, leg] of Object.entries(inboundVariants)) {
     const branch = variants.find(b => b.properties.status.const === status);
     assert.equal(leg.status, status);
-    assert.deepEqual(Object.keys(leg).sort(), [...branch.required].sort());
+    assert.deepEqual(new Set(Object.keys(leg)), new Set(branch.required));
     assert.deepEqual([leg.id,leg.fromId,leg.toId], [gap.id,gap.fromId,gap.toId]);
     assert.equal(leg.mode, null);
     assert.equal(leg.departAt, null);
