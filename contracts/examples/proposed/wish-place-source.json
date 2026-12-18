@@ -120,7 +120,7 @@
           "visitWindowEvidence": {
             "sourceKind": "model_research",
             "checkedAt": "2026-12-18T07:55:00.000Z",
-            "timeZone": "Europe/Madrid",
+            "timeZone": "Europe/Istanbul",
             "windows": [
               {
                 "date": "2027-01-02",
@@ -168,7 +168,8 @@
       "note": null,
       "addedAt": "2026-12-11T08:00:00.000Z",
       "source": "discovery"
-    }
+    },
+    "evidenceNote": "دليل ساعات مخزن من فحص سابق، يُعرض كما هو؛ قد يحتاج تحديثًا قبل «جد له وقتًا» وفق قاعدة 14 يومًا، وليس إثبات صلاحية جديدًا."
   },
   "errors": [
     {
@@ -204,6 +205,45 @@
     }
   ],
   "export": {
+    "version": 1,
+    "generatedAt": "2026-11-26T08:30:00Z",
+    "scope": "traveler_account",
+    "account": {
+      "id": "example-traveler",
+      "createdAt": "2026-10-01T09:00:00Z"
+    },
+    "trips": [
+      {
+        "id": "trip-ist",
+        "destination": "إسطنبول",
+        "startDate": "2026-12-19",
+        "endDate": "2026-12-21",
+        "note": "مثال مختصر؛ النسخة الفعلية تحمل الرحلة المحفوظة كاملة."
+      }
+    ],
+    "preferences": {
+      "pace": "balanced",
+      "maxWalkKm": 6,
+      "halalOnly": true
+    },
+    "confirmedPlaces": [
+      {
+        "tripId": "trip-ist",
+        "stopId": "$start",
+        "placeId": "example-place-id",
+        "savedAt": "2026-11-20T09:00:00Z"
+      }
+    ],
+    "privacyRequests": [
+      {
+        "id": "pr-1",
+        "kind": "export",
+        "status": "completed",
+        "createdAt": "2026-11-25T10:00:00Z",
+        "updatedAt": "2026-11-26T08:30:00Z",
+        "note": null
+      }
+    ],
     "wishlistItems": [
       {
         "tripId": "trip-ist-1",

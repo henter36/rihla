@@ -21,13 +21,22 @@ test('search request and replies validate; no location, no blank query, no clien
   bad('WishPlaceSearchResultsProposed', {...ex.search.response, results: new Array(11).fill(ex.search.response.results[0])});
 });
 
-test('attribution: every provider the response names is carried; none means nothing to show', () => {
+test('attribution: Google Maps always present and fixed; third parties named with a safe link or none', () => {
   assert.deepEqual(ex.search.response.attributions.map(a => a.kind), ['google', 'third_party']);
-  bad('WishPlaceSearchResultsProposed', {...ex.search.response, attributions: []});
-  bad('WishPlaceAttributionProposed', {kind: 'partner', name: 'x', url: null});
-  bad('WishPlaceAttributionProposed', {kind: 'google', name: 'Google Maps'});
   const details = ex.readWithPlaces.response.items[0].details;
-  bad('WishPlaceDetailsProposed', {...details, attributions: []});
+  const third = {kind: 'third_party', name: 'x', url: null};
+  for (const attributions of [[], [third], [{kind: 'google', name: 'wrong', url: null}]]) {
+    bad('WishPlaceSearchResultsProposed', {...ex.search.response, attributions});
+    bad('WishPlaceDetailsProposed', {...details, attributions});
+  }
+  ok('WishPlaceAttributionProposed', {kind: 'google', name: 'Google Maps', url: null});
+  ok('WishPlaceAttributionProposed', third);
+  ok('WishPlaceAttributionProposed', {...third, url: 'https://example.test/a'});
+  for (const url of ['javascript:alert(1)', 'http://example.test/a', 'https://exa mple.test']) {
+    bad('WishPlaceAttributionProposed', {...third, url});
+  }
+  bad('WishPlaceAttributionProposed', {...third, name: '   '});
+  bad('WishPlaceAttributionProposed', {kind: 'partner', name: 'x', url: null});
   bad('WishPlaceDetailsProposed', {...details, location: {lat: 1, lng: 2}});
 });
 
@@ -65,17 +74,26 @@ test('the places read: live carries details, unavailable carries none, text need
   bad('Wishlist', ex.readWithPlaces.response);
 });
 
-test('export: a place item has the ID and no text, a text item has text and no ID, in a wishlistItems section', () => {
-  ok('PrivacyExportWishlistsProposed', ex.export);
+test('export: the full envelope moves wishes to wishlistItems; none inside trips; place has ID, text has text', () => {
+  ok('PrivacyExportWithWishlistsProposed', ex.export);
   const [place, text] = ex.export.wishlistItems;
   for (const item of ex.export.wishlistItems) ok('WishlistExportItemProposed', item);
+  const trip = ex.export.trips[0];
+  for (const key of ['wishlist', 'wishlists', 'wishlistItems']) {
+    bad('PrivacyExportWithWishlistsProposed', {...ex.export, trips: [{...trip, [key]: {tripId: trip.id, revision: 1, items: []}}]});
+  }
+  const {wishlistItems, ...current} = ex.export;
+  ok('PrivacyExport', current);
+  bad('PrivacyExportWithWishlistsProposed', current);
+  ok('PrivacyExportWithWishlistsProposed', {...ex.export, wishlistItems: new Array(150).fill(place)});
   bad('WishlistExportItemProposed', {...place, title: 'متحف تجريبي للفنون', place: 'شارع تجريبي 12، إسطنبول'});
   bad('WishlistExportItemProposed', {...place, placeRef: null});
   bad('WishlistExportItemProposed', {...text, placeRef: place.placeRef});
   bad('WishlistExportItemProposed', {...text, title: null});
   bad('WishlistExportItemProposed', {...place, details: ex.readWithPlaces.response.items[0].details});
-  bad('WishlistExportItemProposed', {...place, visitWindowEvidence: null});
-  bad('PrivacyExportWishlistsProposed', {wishlistItems: [], trips: []});
+  for (const extra of [{visitWindowEvidence: null}, {receipt: {}}, {resultId: 'res-7c1e'}]) {
+    bad('WishlistExportItemProposed', {...place, ...extra});
+  }
 });
 
 test('errors: only an owned duplicate names the existing wish', () => {
