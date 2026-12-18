@@ -5,7 +5,7 @@ import {DatePicker} from './Pickers';
 const {shortDate}=require('./format.cjs');
 const dateLabel=day=>day?shortDate(day)+' '+day.slice(0,4):'اختر';
 const {color:c,size}=require('./tokens.cjs');
-const {selection,suggestions,changeStart}=require('./destination-choice.cjs');
+const {destinationState,suggestions,changeStart}=require('./destination-choice.cjs');
 
 function Choice({title,label=title,onPress,active=false}){
  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={[s.choice,active&&s.active]}>
@@ -13,18 +13,9 @@ function Choice({title,label=title,onPress,active=false}){
  </Pressable>;
 }
 
-export function DestinationField({value,onChange}){
- const [stops,setStops]=useState(()=>value.includes('،')?value.split('،').map(x=>x.trim()).filter(Boolean):[]);
- const [draft,setDraft]=useState(stops.length?'':value);
- const [message,setMessage]=useState('');
- function update(list,query,commit){
-  const result=selection(list,query);
-  setMessage(result.error??'');
-  setStops(commit&&!result.error?result.names:list);
-  setDraft(commit&&!result.error?'':query);
-  // Typing alone is sufficient. Never submit an earlier selection on invalid input.
-  onChange(result.value??list.join('، '),Boolean(result.error));
- }
+export function DestinationField({field,onChange}){
+ const {stops,draft,error:message}=field;
+ const update=(list,query,commit)=>onChange(destinationState(list,query,commit));
  const add=()=>update(stops,draft,true);
  return <View style={s.gap}>
   <View style={s.row}>
@@ -35,7 +26,7 @@ export function DestinationField({value,onChange}){
   {message&&<Banner tone="danger" text={message}/>}
   <View style={[s.row,s.wrap]}>{suggestions(stops,draft).map(name=>
    <Choice key={name} title={name} onPress={()=>update(stops,name,true)}/>)}</View>
-  {stops.map((name,i)=><View key={i+name} style={[s.row,s.stop]}>
+  {stops.map((name,i)=><View key={name} style={[s.row,s.stop]}>
    <Txt style={s.name}>{i+1} · {name}</Txt>
    <Choice title="حذف" label={'حذف '+name} onPress={()=>update(stops.filter((_,j)=>i!==j),draft,false)}/>
   </View>)}

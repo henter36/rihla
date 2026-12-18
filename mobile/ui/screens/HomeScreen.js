@@ -15,7 +15,7 @@ function Hero({hero,onStart,children}){
   <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>{hero.title}</Txt>
   <Txt style={s.subtitle}>{hero.text}</Txt>
   {onStart&&<View style={s.ask}>
-   <TextInput accessibilityLabel="إلى أين؟" placeholder={hero.field} placeholderTextColor={c.muted} value={dest} onChangeText={setDest} onSubmitEditing={go} returnKeyType="go" maxLength={160} style={s.input}/>
+   <TextInput accessibilityLabel="إلى أين؟" placeholder={hero.field} placeholderTextColor={c.muted} value={dest} onChangeText={setDest} onSubmitEditing={go} returnKeyType="go" style={s.input}/>
    <Button title={hero.cta} onPress={go}/>
   </View>}
   {children}

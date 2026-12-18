@@ -9,11 +9,20 @@ function selection(stops, draft) {
   const names = [...stops, ...draft.split('،')].map(name => name.trim()).filter(Boolean);
   const keys = names.map(name => identity(name));
   const value = names.join('، ');
-  if (keys.includes('')) return {error:'اكتب اسم الوجهة.'};
+  if ((!names.length && draft.trim()) || keys.includes('')) return {error:'اكتب اسم الوجهة.'};
   if (new Set(keys).size !== keys.length) return {error:'الوجهة موجودة في مسارك.'};
   // Same text field as trip-request-model. Never silently truncate a city.
-  if (value.length > 200) return {error:'اختصر أسماء الوجهات إلى 200 حرف أو أقل.'};
+  if (value.length > 200 || draft.trim().length > 200) return {error:'اختصر أسماء الوجهات إلى 200 حرف أو أقل.'};
   return {names, value};
+}
+
+// Validate before the request model's 200-character normalization. Invalid text
+// remains editable and cannot be silently replaced by a partial list.
+function destinationState(stops, draft, commit = false) {
+  const result = selection(stops, draft);
+  if (result.error) return {stops, draft, error:result.error, value:''};
+  const split = commit;
+  return {stops:split ? result.names : stops, draft:split ? '' : draft, value:result.value};
 }
 
 function suggestions(stops, draft) {
@@ -25,4 +34,4 @@ function suggestions(stops, draft) {
 function changeStart(start, end) {
   return {start, end:end && end < start ? null : end};
 }
-module.exports = {selection, suggestions, changeStart};
+module.exports = {destinationState, selection, suggestions, changeStart};

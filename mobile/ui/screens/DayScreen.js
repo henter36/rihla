@@ -2,6 +2,7 @@
 import React from 'react';
 import {Pressable,ScrollView,StyleSheet,View} from 'react-native';
 import {Banner,Button,Card,DayChips,LegRow,NoteRow,SectionHeader,Txt,VisitCard} from '../components';
+import DayNavigation from '../DayNavigation';
 import {Gaps} from '../MailParts';
 const rcm=require('../recheck-model.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
@@ -22,7 +23,7 @@ export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit
    <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>{view.title}{view.subtitle?` · ${view.subtitle}`:''}</Txt>
   </View>
   <View style={s.chipsBar}><DayChips chips={view.chips} onSelect={onSelectDay}/></View>
-  <ScrollView contentContainerStyle={s.body}>
+  <ScrollView key={view.dayId} contentContainerStyle={s.body}>
    <Gaps items={gaps} onOpenUrl={onOpenUrl}/>
    {view.empty?<Card><Txt>{view.title}</Txt></Card>:<>
     <Card style={s.summary}>
@@ -44,6 +45,7 @@ export default function DayScreen({view,tripTitle,onSelectDay,onBack,onOpenVisit
     <View style={{gap:4}}>
      {view.items.map(i=><ItemRow key={i.id} item={i} onOpenVisit={onOpenVisit}/>)}
     </View>
+    <DayNavigation chips={view.chips} onSelect={onSelectDay}/>
     {onRecheck&&<Button variant="outline" title={rcm.TEXT.button} accessibilityHint={rcm.TEXT.hint} onPress={onRecheck}/>}
     {onReturnPlan&&<Card style={{gap:8}}>
      <Txt weight="semibold">خطة العودة</Txt>

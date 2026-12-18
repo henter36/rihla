@@ -11,6 +11,7 @@ import {Banner,Button,Card,Txt} from '../components';
 import {DestinationField,TravelDates} from '../TripChoices';
 import {Radio} from '../PlaceSearch';
 import {Stepper} from './PreferenceEditor';
+const {destinationState}=require('../destination-choice.cjs');
 const tr=require('../trip-request-model.cjs');
 const fx=require('../unified-fixture-client.cjs');
 const nt=require('../new-trip-model.cjs');
@@ -76,21 +77,21 @@ function Party({req,account,set}){
  </View>;
 }
 
-function Request({req,account,setReq,onSubmit,onBack,localStart}){
+function Request({field,onField,req,account,setReq,onSubmit,onBack,localStart}){
  const [error,setError]=useState(null);
  const set=(k,v)=>{try{setReq(r=>tr.setField(r,k,v,'typed'));setError(null)}catch(error_){setError(error_.message)}};
  const e=tr.effective(req,account);
  const check=tr.check(req,account);
- const [invalidDestination,setInvalidDestination]=useState(false);
+ const invalidDestination=Boolean(field.error);
  const [tried,setTried]=useState(false);
- const send=()=>{setTried(true);if(check.ok)onSubmit()};
+ const send=()=>{setTried(true);if(check.ok&&!invalidDestination)onSubmit()};
  return <View style={s.gap16}>
   <Pressable accessibilityRole="button" onPress={onBack} style={s.back}><Txt style={{color:c.primary}}>{localStart?'→ البداية':'→ ابدأ من أي شيء'}</Txt></Pressable>
   <Txt weight="bold" style={s.title} accessibilityRole="header" aria-level={1}>إلى أين تحب تسافر؟</Txt>
   <Understanding req={req} account={account}/>
   <View style={s.gap}>
    <View style={s.head}><Txt weight="semibold">إلى أين؟</Txt><Source entry={req.fields.destination}/></View>
-   <DestinationField value={req.fields.destination?.value??''} onChange={(v,invalid)=>{setInvalidDestination(invalid);set('destination',v)}}/>
+   <DestinationField field={field} onChange={v=>{onField(v);set('destination',v.value)}}/>
   </View>
   <Card style={s.gap}><Txt weight="semibold">متى؟ <Txt style={s.caption}>اختياري</Txt></Txt><When req={req} set={set}/></Card>
   <Card style={s.gap}><Party req={req} account={account} set={set}/></Card>
@@ -244,8 +245,15 @@ const firstStage=(resume,initialStage)=>{
 // initialStage/initialDestination: «البداية» (v28) opens «لديّ وجهة» on the request, with what was typed there.
 export default function TripStart({account=null,arrivals=[],onStartFrom,onForward,onDated,onCancel,fixture=null,onSaved=()=>{},now=Date.now(),initialRequest=null,localStart=null,initialStage='hub',initialDestination='',resume=null,onAttempt=()=>{}}){
  // resume: unified-fixture-client flexibleResume of the pending record (#320); onAttempt: the shell's pending.remember.
- const [req,setReq]=useState(()=>{if(initialRequest){return initialRequest}
-  const r=tr.newRequest({id:`start-${now}`,now});return initialDestination?tr.setField(r,'destination',initialDestination,'typed'):r});
+ const [field,setField]=useState(()=>{
+  const text=initialRequest?.fields.destination?.value??initialDestination;
+  return destinationState([],text,text.includes('،'));
+ });
+ const [req,setReq]=useState(()=>{
+  const r=initialRequest??tr.newRequest({id:`start-${now}`,now});
+  if(field.value===r.fields.destination?.value)return r;
+  return tr.setField(r,'destination',field.value,'typed');
+ });
  const [stage,setStage]=useState(()=>firstStage(resume,initialStage));
  const [error,setError]=useState(null);
  const base=useMemo(()=>nt.initialForm(),[]);
@@ -262,7 +270,7 @@ export default function TripStart({account=null,arrivals=[],onStartFrom,onForwar
  return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
   {stage==='hub'&&<Hub onRequest={()=>setStage('request')} arrivals={arrivals} onStartFrom={onStartFrom} onForward={onForward} onCancel={onCancel}/>}
   {stage==='request'&&<>
-   <Request req={req} account={account} setReq={setReq} onSubmit={submit} localStart={localStart} onBack={localStart?onCancel:()=>setStage('hub')}/>
+   <Request field={field} onField={setField} req={req} account={account} setReq={setReq} onSubmit={submit} localStart={localStart} onBack={localStart?onCancel:()=>setStage('hub')}/>
    {error&&<Banner tone="danger" text={error}/>}
   </>}
   {stage==='flexible'&&<Flexible req={req} account={account} fixture={fixture} onSaved={onSaved} onDates={toDates} onBack={()=>setStage('request')} resume={resume} onAttempt={onAttempt}/>}

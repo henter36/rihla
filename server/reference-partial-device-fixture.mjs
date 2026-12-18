@@ -45,8 +45,13 @@ function fakePlan(){
   days:days.map(day=>({...rawClaim(day),legs:day.legs.map(l=>rawLeg(l))}))};
 }
 export function createPartialReferenceDeviceSession({db,scope,clock}){
+ const ownerId='partial-reference-device-fixture';
  const readContext=()=>structuredClone({ownedAppointments:sample.ownedAppointments,expectedDates});
- const store=partialReferenceFixtureAccess(db,{ownerId:'partial-reference-device-fixture',clock,readContext,taskVersion:2});
+ // The fixed synthetic scenario contains a separately owned appointment at
+ // revision 1; this is the appointment revision, not the draft/trip revision.
+ const readDisplayAppointment=query=>query.ownerId===ownerId&&query.ref===appointment.id?
+  {binding:'current',record:{...appointment,revision:1}}:{binding:'not_owned'};
+ const store=partialReferenceFixtureAccess(db,{ownerId,clock,readContext,taskVersion:2,readDisplayAppointment});
  let calls=0;
  const fetcher=async()=>{calls++;return {ok:true,json:async()=>({status:'completed',output:[{type:'message',
   content:[{type:'output_text',text:JSON.stringify(fakePlan())}]}]})}};
@@ -55,5 +60,5 @@ export function createPartialReferenceDeviceSession({db,scope,clock}){
  const journey=partialReferenceJourney({store,normalizeRequest,makeTripId:randomUUID,generate,assertLive:scope.assertLive});
  const handler=createReferenceFixtureHttp({scope,journey,clock,readOwnedAppointments:()=>readContext().ownedAppointments,
   summaries:store.list,removals:store.removals,referenceFixtures:true,partialDrafts:true});
- return {handler,close:()=>db.close(),generationCalls:()=>calls};
+ return {handler,readPartial:journey.readPartial,close:()=>db.close(),generationCalls:()=>calls};
 }
