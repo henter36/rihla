@@ -74,7 +74,7 @@ export function bindDisplayAppointments({scope,plan,context,readAppointment}){
 }
 function fallbackLeg(leg,anchors){
  const base={...anchors,departAt:null,arriveAt:null};
- if(leg?.status!=='unverified'&&integer(leg?.durationMinutes,1,1440)&&leg.duration?.basis!=='unknown'){
+ if(leg!=null&&leg.status!=='unverified'&&integer(leg.durationMinutes,1,1440)&&leg.duration?.basis!=='unknown'){
   return {...base,status:'estimated',mode:modes.has(leg.mode)?leg.mode:null,durationMinutes:leg.durationMinutes};
  }
  return {...base,status:'unknown',mode:null,durationMinutes:null};
@@ -137,7 +137,7 @@ function displayDays(plan,settings){
  const {expectedDates}=settings.context;
  const coverage=referenceDateCoverage(plan.days,expectedDates);
  if(coverage.status==='invalid'){throw fail()}
- const dates=[...plan.days.map(day=>day.date),...coverage.missingDates].sort();
+ const dates=[...plan.days.map(day=>day.date),...coverage.missingDates].sort((a,b)=>a.localeCompare(b));
  const byDate=new Map(plan.days.map(day=>[day.date,day]));
  const days=dates.map(date=>{
   const day=byDate.get(date);
