@@ -4,7 +4,7 @@ function wholePlan(envelope) {
   if (j?.version !== 2 || j.bookingExecuted !== false || envelope.referencePlan) return null;
   const p = j.referencePlan;
   if (p?.version !== 2 || p.strategy !== 'reference_model' || !Array.isArray(p.days) || !p.days.length) return null;
-  if (![j.dayBindings,j.travelSegments,j.lodging,j.stops].every(Array.isArray)) return null;
+  if (![j.dayBindings,j.travelSegments,j.lodging,j.stops].every(value=>Array.isArray(value))) return null;
   return p;
 }
 
@@ -41,8 +41,8 @@ function journeyRows(j,dayId) {
   const day = j?.referencePlan.days.find(d=>d.id===dayId);
   if (!day) return [];
   const binding = j.dayBindings.find(b=>b.dayId===day.id);
-  const rows = j.travelSegments.filter(t=>belongs(t,day,j,binding)).map(transport);
-  const group = j.lodging.find(g=>g.id===binding?.lodgingGroupId && g.stopId===binding.stopId && g.nights.includes(day.date));
+  const rows = j.travelSegments.filter(t=>belongs(t,day,j,binding)).map(segment=>transport(segment));
+  const group = j.lodging.find(g=>binding && g.id===binding.lodgingGroupId && g.stopId===binding.stopId && g.nights.includes(day.date));
   if (group?.options.length) rows.push({title:'خيارات المبيت لهذه الليلة',lines:group.options.map(o=>
     join([o.name,o.area,status(o),price(o.pricePerNight)]))});
   return rows;

@@ -22,10 +22,19 @@ function buildWholeGeneration(f,id,consent,now=Date.now()){
  const {mode,...planning}=body.planning;
  return {...body,origin:f.origin.trim(),planning:{...planning,mobility:{kind:'prefer',modes:[mode]}}};
 }
+function checkOverlap(rows){
+ for(const [i,a] of rows.entries()){
+  if(rows.slice(0,i).some(b=>a.date===b.date&&a.start<b.start+b.duration&&b.start<a.start+a.duration))fail('المواعيد الثابتة متداخلة');
+ }
+}
+function validateContext({destination,basePlace,zone,mode},whole){
+ const validPoint=(whole&&basePlace===undefined)||str(basePlace,300);
+ if(!str(destination,200)||!validPoint||!str(zone,100)||!['walk','transit'].includes(mode))fail('أكمل الوجهة ونقطة بداية اليوم والمنطقة الزمنية ووسيلة التنقل');
+}
 function generationFields(f,id,consent,now,whole){
  if(!uuid(id)||consent!==true)fail('يلزم تأكيد طلب التوليد');
  const {destination,startDate,endDate,basePlace,zone,mode}=f;
- if(!str(destination,200)||(!(whole&&basePlace===undefined)&&!str(basePlace,300))||!str(zone,100)||!['walk','transit'].includes(mode))fail('أكمل الوجهة ونقطة بداية اليوم والمنطقة الزمنية ووسيلة التنقل');
+ validateContext(f,whole);
  const current=localClock(zone,now);
  if(!current||!date(startDate)||!date(endDate)||startDate<=current.date||endDate<startDate||Date.parse(endDate)-Date.parse(startDate)>13*DAY)fail('اختر 1–14 يومًا مستقبلية وفق توقيت الوجهة');
  const start=parseTime(f.start),end=parseTime(f.end);
@@ -39,7 +48,7 @@ function generationFields(f,id,consent,now,whole){
   if(!date(a.date)||a.date<startDate||a.date>endDate||!str(a.title,200)||!str(a.place,300)||at===null||duration===undefined||at<start||at+duration>end)fail('راجع الموعد الثابت ووقته ومكانه');
   return {date:a.date,title:a.title.trim(),place:a.place.trim(),start:at,duration};
  });
- for(let i=0;i<fixedAppointments.length;i++)for(let j=0;j<i;j++){const a=fixedAppointments[i],b=fixedAppointments[j];if(a.date===b.date&&a.start<b.start+b.duration&&b.start<a.start+a.duration)fail('المواعيد الثابتة متداخلة')}
+ checkOverlap(fixedAppointments);
  return {requestId:id,destination:destination.trim(),startDate,endDate,planning:{...(basePlace===undefined?{}:{basePlace:basePlace.trim()}),zone:zone.trim(),mode,start,end},activityPreferences:{interests:[...f.interests],...(maxDailyActivities===undefined?{}:{maxDailyActivities}),...(minGapMinutes===undefined?{}:{minGapMinutes})},fixedAppointments,consent:true};
 }
 function draftEdit(e,revision){

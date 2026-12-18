@@ -112,7 +112,7 @@ function DayBase({form,set}){
   </>}
   <Field label="المبيت (اختياري)"  value={form.basePlace} onChange={v=>set('basePlace',v)}
    placeholder="اسم الفندق أو السكن إن كان معروفًا"/>
-  {known&&<Txt style={s.caption}>يُرسل مكان الإقامة لإعداد البرنامج وحساب الانتقالات.</Txt>}
+  {known&&<Txt style={s.caption}>يُستخدم مكان الإقامة لتحديد نقطة البداية، ويُرسل لإعداد البرنامج وحساب الانتقالات.</Txt>}
   {!known&&automatic&&
    <Button variant="quiet" title="تحديد نقطة بداية بنفسي" onPress={()=>setManual(true)}/> }
   {!known&&!automatic&&<>
