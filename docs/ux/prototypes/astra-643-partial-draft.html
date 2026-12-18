@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-IcnPa8bXXb/jgwon29UHieXV735Jv//dTjLmURCVUbM='; script-src 'sha256-R6RzrfRqmLuOvc3fNqWEnQefPSmzW3OLSFoQiMWQUPs='; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>رِحلة · مسودة مدريد</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f4ee;color:#172f32;font:16px/1.65 system-ui,Tahoma,sans-serif;--pine:#075f57;--ink:#103c3b;--line:#dce3de;--muted:#526967}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(32px,6vw,46px);line-height:1.35}h2{font-size:20px}h3{font-size:16px}small,.sub{font-size:14px;color:var(--muted)}
+button,select{font:inherit;color:inherit;min-height:46px;min-width:46px;max-width:100%;background:white;border:1px solid #bfd0ca;border-radius:12px;padding:8px 13px;cursor:pointer;font-weight:650;white-space:normal}
+button:hover{background:#eef7f3}button:focus-visible,select:focus-visible{outline:3px solid #c26a20;outline-offset:2px}
+button:disabled{opacity:.6;cursor:default}button.primary{color:white;background:var(--pine);border-color:var(--pine)}button.primary:hover{background:#064b45}
+[hidden]{display:none!important}bdi{font-variant-numeric:tabular-nums}main{max-width:1080px;margin:auto;padding:0 20px 40px}
+header,.row{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}header{padding:16px 0}.brand{font-size:27px;font-weight:900;color:var(--pine)}.brand span{font-size:11px;letter-spacing:3px}
+.hero{color:white;border-radius:24px;position:relative;isolation:isolate;background:linear-gradient(118deg,#286563,#103d40 72%);overflow:hidden;padding:26px}
+.hero svg{position:absolute;bottom:0;left:0;width:min(52%,460px);z-index:-1}.tag{display:inline-block;border-radius:30px;background:#f9e6be;color:#684516;font-size:13px;font-weight:750;padding:3px 11px}
+.hero p{color:#e0f3ee}.meta{margin-top:14px;font-size:14px}.total{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:white;padding:14px 18px;border:1px solid var(--line);border-radius:16px;margin-top:12px}
+.grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(296px,1fr);align-items:start;gap:20px;margin-top:16px}
+article,aside,.panel{min-width:0;overflow-wrap:anywhere}.day,.panel{background:white;border:1px solid var(--line);border-radius:20px;padding:18px;margin-bottom:14px}
+.dayhead{padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.dayhead h2{font-size:18px}.soft{color:var(--pine);font-size:13px;font-weight:700}
+.entry{display:grid;grid-template-columns:55px minmax(0,1fr);gap:12px;padding:12px 0;align-items:baseline}
+.entry time{font-weight:760;font-size:15px;color:var(--pine)}.line{border-inline-start:2px solid #cadad5;padding-inline-start:14px;position:relative}
+.line:before{content:"";position:absolute;inset-inline-start:-6px;top:8px;width:10px;height:10px;background:#43877c;border-radius:50%}
+.box{border-radius:14px;padding:14px;margin:8px 0;background:#fff3de;color:#70460a;border:1px solid #f0d7a7;font-size:15px}
+.box.conflict{background:#fff0ed;border-color:#edc0b6;color:#922c22}.box.early{background:#eaf2fc;color:#204b67;border-color:#c5d8eb}
+.lock{background:#eaf5ef;border:1px solid #bcdbce;padding:15px;border-radius:14px;color:#174e44}.lock h3{font-size:19px;margin:5px 0}.ref{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;border-top:1px solid #c3d9cf;margin-top:10px;padding-top:8px}
+.lock svg{vertical-align:middle;margin-inline-end:4px}.lock time{font-size:20px;font-weight:bold}
+.empty{border-style:dashed;background:transparent}.wide{width:100%;margin-top:10px}.panel p{margin:7px 0}.panel h2{margin-bottom:6px}
+aside{position:sticky;top:12px}.notice{border-inline-start:4px solid #d49a42;padding-inline-start:12px;margin-bottom:12px}
+#feedback{display:block;font-weight:650;color:var(--pine);margin-top:6px}footer{font-size:13px;color:var(--muted);text-align:center;padding:10px}
+dialog{color:inherit;border:0;padding:18px;border-radius:20px;width:min(440px,calc(100% - 24px));max-height:90dvh;overflow:auto}
+dialog::backdrop{background:#102e30a8}fieldset{min-width:0;border:0;margin:12px 0;padding:0}legend,label{display:block;font-weight:bold;margin-bottom:6px}
+.group{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.group button{font-size:14px;padding:8px 5px}
+[aria-pressed=true]{background:#e1f5ed!important;border:2px solid var(--pine);color:#074f45}select{width:100%;font-size:15px;padding-inline:6px}
+@media(max-width:760px){.grid{display:flex;flex-direction:column;gap:0}.grid>*{width:100%}aside{position:static}.day,.panel{padding:14px}.hero svg{width:220px;opacity:.34}.hero{padding:18px}.hero p,.meta{width:fit-content;background:#103d40ad;border-radius:6px}main{padding-inline:12px}header{padding:12px 0}.entry{gap:4px}.row{gap:6px}.brand span{display:none}.total{padding:12px}.ref{font-size:12px}.box,.lock{padding:12px}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand">رِحلة <span>RIHLA</span></div><button id="controls" aria-haspopup="dialog">تجربة الحالات</button></header>
+<section class="hero">
+<svg viewBox="0 0 400 190" fill="none" aria-hidden="true">
+<circle cx="93" cy="82" r="56" fill="#dbb77b"/><path d="M0 133Q62 87 146 127T400 120V190H0" fill="#437975"/>
+<g fill="#184748" stroke="#94b4a3" stroke-width="1.3"><path d="M0 190V111H22V87H60V110H142V89H165V79H214V89H237V110H319V87H357V111H384V190Z"/>
+<path d="M22 87L41 62L60 87M319 87L338 62L357 87M41 62V46M338 62V46M165 79Q189 51 214 79M189 65V43M143 105L190 82L237 105Z"/>
+<path d="M0 119H380M0 160H380M142 105V184M237 105V184M22 88V180M60 88V180M319 88V180M357 88V180"/>
+<path id="windows" d="M32 130h18v18H32zM73 130h12v18H73zM97 130h12v18H97zM121 130h12v18H121zM249 130h12v18H249zM273 130h12v18H273zM297 130h12v18H297zM329 130h18v18H329z" fill="#659080"/>
+<path d="M155 110v62m13-62v62m43-62v62m13-62v62M178 180v-37a12 12 0 0 1 24 0v37"/></g>
+<path d="M0 183H400" stroke="#8cb7a4" stroke-width="14"/></svg>
+<span class="tag" id="badge">مسودة مشروطة</span><h1>مدريد</h1><p id="dates"></p><div class="meta">بالغان · كل الأوقات بتوقيت مدريد</div>
+</section>
+<div class="total"><strong>التكلفة الإجمالية</strong><span id="total">غير معروفة</span></div>
+<div class="grid">
+<div><div class="panel notice" aria-live="polite"><h2>المسودة غير جاهزة للتنفيذ</h2><p id="why"></p><p class="sub">لا نؤكد التوافر، ولم يُنفّذ أي حجز أو دفع.</p></div>
+<section id="days" aria-label="جميع أيام الرحلة"></section></div>
+<aside><section class="panel" id="shelf"><h2>احتفظ بالمسودة</h2>
+<p id="saveHint"></p>
+<button class="primary wide" id="save">حفظ كمسودة فقط</button>
+<button id="reopen" class="wide" hidden>إعادة فتح المسودة المحفوظة</button>
+<output id="feedback"></output></section>
+<section class="panel"><h3>عن التجربة</h3><p class="sub">بيانات اصطناعية من عينة العقد. اختر حالة الانتقال أو غيّر حالة السجل لترى أثرها على الرحلة.</p><button id="controls2" class="wide">تجربة الحالات</button>
+<p id="metrics" class="sub"></p></section></aside>
+</div>
+<footer>تصوّر Astra المستقل · #643 · محاكاة محلية بلا اتصال</footer>
+</main>
+<dialog id="settings" aria-labelledby="settingsTitle">
+<div class="row"><h2 id="settingsTitle">تجربة الحالات</h2><button id="close">إغلاق</button></div>
+<fieldset><legend>الانتقال قبل الجولة</legend><div id="legs" class="group"></div></fieldset>
+<fieldset><legend>نطاق العرض</legend><div class="group" id="range"></div></fieldset>
+<label for="record">حالة سجل الموعد</label><select id="record"></select>
+<p class="sub">تغيّر السجل يسري على إعادة الفتح أيضًا. لا يحدّث الحفظ السجل.</p>
+<button id="apply" class="primary wide">عرض النتيجة</button>
+<button id="restore" class="wide" hidden>إعادة فتح النسخة المحفوظة</button>
+</dialog>
+<script>
+'use strict';
+let transportCalls=0;
+function simulatedSetup(setup){if(setup){transportCalls++;}
+ return {"appointment":{"id":"fixed-demo-1","date":"2026-12-22","zone":"Europe/Madrid","title":"جولة القصر الملكي","place":"جولة القصر الملكي","start":870,"durationMinutes":90},"days":[{"id":"d1","date":"2026-12-22","zone":"Europe/Madrid","visits":[{"id":"v1","title":"متحف البرادو","start":600,"durationMinutes":150,"protectedActivityId":null},{"id":"v2","title":"غداء في حي لاس لتراس","start":780,"durationMinutes":60,"protectedActivityId":null},{"id":"v3","title":"جولة القصر الملكي","start":870,"durationMinutes":90,"protectedActivityId":"fixed-demo-1"},{"id":"v4","title":"حدائق ساباتيني","start":1020,"durationMinutes":60,"protectedActivityId":null}]},{"id":"d2","date":"2026-12-23","zone":"Europe/Madrid","visits":[{"id":"v5","title":"حديقة الريتيرو","start":600,"durationMinutes":120,"protectedActivityId":null},{"id":"v6","title":"سوق سان ميغيل","start":810,"durationMinutes":90,"protectedActivityId":null}]}],"gap":{"id":"gap-v2-v3","fromId":"v2","toId":"v3","status":"unverified","mode":null,"departAt":null,"arriveAt":null,"durationMinutes":null,"reason":"missing_leg"},"requestId":"11111111-1111-4111-8111-111111111111","trip":{"id":"22222222-2222-4222-8222-222222222222","revision":1},"save":{"saveMode":"draft","baseRevision":1,"acceptTentativeActivities":true},"receipt":{"status":"itinerary_saved","trip":{"id":"22222222-2222-4222-8222-222222222222","revision":2},"bookingExecuted":false,"readiness":"draft"},"canSaveDraft":true};
+}
+const $=id=>document.getElementById(id);
+const fixture=(()=>{try{
+ const prev=JSON.parse(localStorage.getItem('rihla.demo.643.astra.v1'));
+ if(prev?.saved?.revision===2&&prev.saved.status==='draft'&&prev.saved.mode==='draft'&&prev.saved.total===null&&['unknown','estimate','early','conflict'].includes(prev.saved.view?.leg)&&[2,4].includes(prev.saved.view.count))return simulatedSetup(false);
+ }catch{}return simulatedSetup(true)})();
+const reg=fixture.appointment;
+const anchor=fixture.days[0].visits.find(v=>v.id===fixture.gap.toId);
+const records={
+ valid:'مطابق للسجل',changed:'تغيّر الموعد في السجل',withdrawn:'سُحب الموعد',foreign:'مرجع غير مملوك',wrong:'مرجع مختلف',fake:'معرّف حماية مزيّف',time:'الوقت لا يطابق السجل',date:'التاريخ لا يطابق السجل',zone:'منطقة زمنية مختلفة',missing:'الموعد غائب من الخطة',title:'عنوان النموذج مختلف'
+};
+const legs={
+ unknown:['مجهول','الانتقال غير متحقق','لا نعرف وسيلة الانتقال أو مدته أو وقت الوصول.','لا نعرف إن كنت ستصل إلى الجولة في الوقت المناسب.'],
+ estimate:['تقدير 25 دقيقة','تقدير أولي · 25 دقيقة','المدة تقديرية فقط. وقت الانطلاق والوصول غير متحققين.','تقدير مدة الانتقال لا يثبت وصولك قبل الجولة.'],
+ conflict:['وصول 14:45','تعارض مع الموعد','الوصول المتحقق <bdi>14:45</bdi>، بعد بداية الجولة بـ15 دقيقة. لم يتغيّر الموعد.','ستصل بعد بدء الجولة. يحتاج الانتقال إلى مراجعة قبل التنفيذ.'],
+ early:['وصول 14:00','الوصول يسبق الموعد','الوصول المتحقق <bdi>14:00</bdi> يسبق الجولة بـ30 دقيقة. ينتهي الغداء في الوقت نفسه. الهامش لا يثبت إمكان الانتقال من الغداء.','تحقق شرط الوصول قبل الجولة فقط. ما زالت جاهزية بقية البرنامج والتوافر غير محسومين.']
+};
+let view={leg:'unknown',count:2}, record='valid', draftSelection, saved=null,opened=false;
+const storageKey='rihla.demo.643.astra.v1';
+const has=(o,k)=>Object.hasOwn(o,k);
+const validView=v=>v&&has(legs,v.leg)&&[2,4].includes(v.count);
+function registryState(){
+ const v={...anchor}, d={date:fixture.days[0].date,zone:fixture.days[0].zone};
+ if(record==='foreign'||record==='withdrawn')return 'access';
+ if(record==='changed')return 'changed';
+ if(record==='missing')return 'missing';
+ if(record==='wrong')v.protectedActivityId='different';
+ if(record==='fake')v.protectedActivityId='forged';
+ if(record==='time')v.start++;
+ if(record==='date')d.date=fixture.days[1].date;
+ if(record==='zone')d.zone=null;
+ if(record==='title')v.title='عنوان تجريبي غير موثوق';
+ return v.protectedActivityId===reg.id&&d.date===reg.date&&d.zone===reg.zone&&v.start===reg.start&&v.durationMinutes===reg.durationMinutes?'ok':'mismatch';
+}
+const warnings={access:'تعذّر الوصول إلى سجل الموعد. أُخفيت تفاصيله وتوقف حفظ هذه النسخة.',changed:'تغيّر الموعد في السجل. يلزم تحديث المسودة ومراجعة الانتقال من جديد.',missing:'الموعد المحمي غائب من الخطة. لا يمكن تجاهله أو ملء موضعه تلقائيًا.',mismatch:'لم تتطابق بيانات الموعد مع السجل. يلزم التحقق من المرجع والتوقيت قبل الحفظ.'};
+const clock=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+const key=v=>JSON.stringify([fixture.requestId,fixture.trip.revision,v.leg,v.count]);
+const validSaved=x=>x&&validView(x.view)&&x.id===key(x.view)&&x.revision===fixture.receipt.trip.revision&&x.total===null&&x.mode==='draft'&&x.status==='draft';
+function read(){
+ try{
+  const obj=JSON.parse(localStorage.getItem(storageKey));
+  if(obj&&has(records,obj.record))record=obj.record;
+  if(validSaved(obj?.saved))saved=obj.saved;
+ }catch{}
+}
+function persist(){
+ try{localStorage.setItem(storageKey,JSON.stringify({saved,record}));return true}
+ catch{try{localStorage.removeItem(storageKey)}catch{} return false}
+}
+function appointment(state){
+ if(state!=='ok')return '<section class="box conflict" id="blocked"><h3>موضع محمي · مراجعة مطلوبة</h3><p>'+warnings[state]+'</p><p>لا يمكن تطبيق الانتقال السابق على هذا الموضع.</p></section>';
+ const info=legs[view.leg];
+ return '<section id="leg" class="box '+view.leg+'"><h3>'+info[1]+'</h3><p>'+info[2]+'</p></section>'+
+ '<section class="lock" id="fixed"><strong><svg width="15" height="17" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="8" width="12" height="9" rx="2"/><path d="M4 8V5a4 4 0 0 1 8 0v3M8 11v3"/></svg>موعد محمي من السجل</strong>'+
+ '<h3>'+reg.title+'</h3><time dir="ltr">'+clock(reg.start)+' – '+clock(reg.start+reg.durationMinutes)+'</time> · '+reg.durationMinutes+' دقيقة'+
+ '<div class="ref"><span>المرجع <bdi>'+reg.id+'</bdi></span><bdi>'+reg.date+'</bdi><bdi>'+reg.zone+'</bdi></div>'+
+ (record==='title'?'<p class="sub">اعتمدنا اسم السجل وتجاهلنا عنوان النموذج المختلف.</p>':'')+'</section>';
+}
+function visit(v,state){
+ if(v.id===fixture.gap.toId)return appointment(state);
+ return '<div class="entry"><time dir="ltr">'+clock(v.start)+'</time><div class="line"><h3>'+v.title+'</h3><div class="sub">'+v.durationMinutes+' دقيقة تقديريًا · مقترح</div></div></div>';
+}
+function dayHTML(i,state){
+ const d=fixture.days[i],day=['الثلاثاء','الأربعاء','الخميس','الجمعة'][i];
+ let label='غير مغطّى';
+ if(i===1)label='لم يتأثر بالانتقال';
+ if(i===0){
+  label=({conflict:'تعارض',early:'تحقق جزئي'})[view.leg]??'انتقال قيد المراجعة';
+  if(state!=='ok')label='تعليق الموعد';
+ }
+ return '<article class="day'+(!d?' empty':'')+'"><div class="dayhead row"><h2>'+day+'، '+(22+i)+' ديسمبر</h2><span class="soft">'+label+'</span></div>'+
+ (d?d.visits.map(v=>visit(v,state)).join(''):'<p class="sub">لا توجد بيانات لهذا اليوم في المسودة. لا نعدّه يومًا حرًا.</p>')+'</article>';
+}
+function render(note=''){
+ const state=registryState(),blocked=state!=='ok',long=view.count===4;
+ const same=validSaved(saved)&&saved.id===key(view);
+ $('dates').textContent='22–'+(long?'25':'23')+' ديسمبر 2026';
+ $('badge').textContent=opened?'مسودة مشروطة · محفوظة':'مسودة مشروطة';
+ $('why').textContent=(blocked?warnings[state]:legs[view.leg][3])+(long?' تتضمن العينة يومين من أربعة فقط.':'');
+ $('days').innerHTML=Array.from({length:view.count},(_,i)=>dayHTML(i,state)).join('');
+ $('save').disabled=blocked||!fixture.canSaveDraft||same;
+ const saveLabel=saved?'استبدال المسودة التجريبية':'حفظ كمسودة فقط';
+ $('save').textContent=same?'المسودة محفوظة':saveLabel;
+ const hint=same?'حُفظت نسخة واحدة دون اعتماد التنفيذ.':'تحفظ هذه التجربة نسخة واحدة على هذا المتصفح، بما فيها التنبيهات والأيام غير المغطاة. لا يعتمد الحفظ التنفيذ.';
+ $('saveHint').textContent=blocked?'الحفظ متوقف حتى مراجعة سجل الموعد.':hint;
+ $('feedback').textContent=note;
+ $('reopen').hidden=$('restore').hidden=!validSaved(saved);
+ $('metrics').textContent='استدعاءات النقل المحاكى في هذه الصفحة '+transportCalls+' · لا اتصال خارجي.'+(saved?' نسخة الحفظ '+saved.revision+' · مسودة.':'');
+}
+function reopen(){
+ if(!validSaved(saved))return;
+ view={...saved.view};opened=true;
+ if($('settings').open)$('settings').close();
+ render(registryState()==='ok'?'فُتحت النسخة المحفوظة دون بحث جديد.':'فُتحت المسودة مع حجب الموعد حتى مراجعة السجل.');
+ window.scrollTo(0,0);
+}
+$('save').onclick=()=>{
+ if(registryState()!=='ok'||!fixture.canSaveDraft||saved?.id===key(view))return;
+ saved={id:key(view),view:{...view},revision:fixture.receipt.trip.revision,total:null,mode:fixture.save.saveMode,status:fixture.receipt.readiness};
+ opened=true;
+ render(persist()?'حُفظت المسودة محليًا. يمكنك إعادة فتحها الآن.':'التخزين غير متاح. النسخة في ذاكرة هذه الصفحة فقط وستزول عند إغلاقها.');
+};
+$('reopen').onclick=$('restore').onclick=reopen;
+function buttons(id,values,field){
+ const parent=$(id);parent.replaceChildren();
+ for(const [value,label] of values){
+  const b=document.createElement('button');b.textContent=label;b.dataset.value=value;
+  b.setAttribute('aria-pressed',draftSelection[field]===value);
+  b.onclick=()=>{draftSelection[field]=value;for(const el of parent.children)el.setAttribute('aria-pressed',el===b)};
+  parent.append(b);
+ }
+}
+for(const [key,label] of Object.entries(records))$('record').add(new Option(label,key));
+$('controls').onclick=$('controls2').onclick=()=>{
+ draftSelection={...view};$('record').value=record;
+ buttons('legs',Object.entries(legs).map(([k,a])=>[k,a[0]]),'leg');
+ buttons('range',[[2,'يومان'],[4,'أربعة أيام']],'count');
+ $('settings').showModal();
+};
+$('close').onclick=()=>$('settings').close();
+$('apply').onclick=()=>{
+ record=$('record').value;view={...draftSelection};opened=false;
+ $('settings').close();if(saved){persist();}
+ render();window.scrollTo(0,0);
+};
+read();if(saved)reopen();else render();
+</script>
+</body></html>
