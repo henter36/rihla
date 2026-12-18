@@ -1,3 +1,4 @@
+import {addPlacementWish,withWishlist,matchesPlacement} from '../mobile/ui/wishlist-model.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createWishSearch} from '../mobile/ui/preview-wish-search.cjs';
@@ -72,4 +73,67 @@ test('wrong trip, stale revision, missing saved item or failed read cannot confi
   for(const bad of [{...list,tripId:'other'},{...list,revision:2},{...list,items:[]},null]){
     await assert.rejects(attempt(receipt,bad));
   }
+});
+
+test('a confirmed write with interrupted readback can be checked again without a second write',async()=>{
+  const {source,search}=setup();
+  const [row]=await search('حديقة');
+  const save=source.wishSearch.save, read=source.get;
+  let writes=0, reads=0, retry;
+  source.wishSearch.save=body=>{writes+=1;return save(body)};
+  source.get=async path=>{
+    reads+=1;
+    if(reads===1)throw new Error('interrupted');
+    return read(path);
+  };
+  await assert.rejects(saveChoice({...trip,source,resultId:row.resultId},fn=>{retry=fn}),/interrupted/);
+  const list=await retry();
+  assert.equal(list.items.filter(i=>i.title==='حديقة الميناء').length,1);
+  assert.deepEqual([writes,reads],[1,2]);
+});
+
+test('a foreign receipt never enables a retry for a different trip',async()=>{
+  let retry;
+  const source={wishSearch:{save:async()=>({tripId:'other',revision:3,itemId:'w-3'})}};
+  await assert.rejects(saveChoice({...trip,source,resultId:'ref'},fn=>{retry=fn}),/wrong receipt/);
+  assert.equal(retry,undefined);
+});
+
+test('late wishlist responses cannot move across trips or roll back another edit',()=>{
+  const program={tripId:trip.tripId,wishlist:{revision:5}};
+  const newer={tripId:trip.tripId,revision:6,items:[]};
+  assert.equal(withWishlist(program,newer,trip.tripId).wishlist,newer);
+  assert.equal(withWishlist(program,newer,'other'),program);
+  assert.equal(withWishlist(program,{...newer,tripId:'other'},trip.tripId),program);
+  assert.equal(withWishlist(program,{...newer,revision:4},trip.tripId),program);
+  assert.equal(withWishlist(null,newer,trip.tripId),null);
+});
+
+test('a stale proposal or a proposal for a different wish cannot open route review',()=>{
+  const program={tripId:trip.tripId,model:{revision:2},wishlist:{revision:4}};
+  const placing={wish:{id:'w-2'},wishItemId:'w-2',result:{...trip,wishlistRevision:4}};
+  const proposal={id:'p',baseRevision:2,requiresRouteReview:true,wishlistItemId:'w-2'};
+  assert.equal(matchesPlacement(proposal,placing,program),true);
+  for(const patch of [{id:null},{baseRevision:1},{requiresRouteReview:false},{wishlistItemId:'w-1'}]){
+    assert.equal(matchesPlacement({...proposal,...patch},placing,program),false);
+  }
+  assert.equal(matchesPlacement(proposal,placing,{...program,tripId:'other'}),false);
+  assert.equal(matchesPlacement(proposal,placing,{...program,wishlist:{revision:5}}),false);
+});
+
+test('placement starts an unsaved search by title when enabled, and posts only on legacy sources',async()=>{
+  const calls=[];
+  const source={wishSearch:{},post:async(path,body)=>{calls.push({path,body});return {revision:5}}};
+  const candidate={title:'متحف البحر',place:'اسم أدخله المسافر',duration:45};
+  const program={tripId:'trip-ist',wishlist:{revision:4}};
+  const args={source,program,candidate,searchWish:(item,query)=>calls.push({item,query}),
+    updateWishlist:request=>request(),onAdded:()=>calls.push('added')};
+  await addPlacementWish(args);
+  assert.deepEqual(calls,[{item:null,query:candidate.title}]);
+  calls.length=0;
+  delete source.wishSearch;
+  const list=await addPlacementWish(args);
+  assert.deepEqual(list,{revision:5});
+  assert.deepEqual(calls,[{path:'/trips/trip-ist/wishlist',body:{baseRevision:4,
+    item:{...candidate,candidateId:null,note:null,source:'placement'}}},'added']);
 });

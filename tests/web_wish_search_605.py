@@ -33,7 +33,7 @@ def verify(page, calls, click):
     click('→ قائمة الرغبات')
     text('جد له وقتًا').last.click()
     click('اسمح بالتحقق لهذا المكان')
-    expect(text('اعتمد هذا الموعد')).to_be_visible()
+    expect(page.get_by_role('button', name='اعتمد هذا الموعد')).to_be_enabled()
     click('إلغاء')
     text('إزالة').last.click()
     expect(text('متحف البحر')).to_have_count(0)
@@ -43,10 +43,28 @@ def verify(page, calls, click):
     click('ابحث')
     click('اعتمد هذا المكان')
     click('اسمح بالتحقق لهذا المكان')
-    expect(text('اعتمد هذا الموعد')).to_be_visible()
+    expect(page.get_by_role('button', name='اعتمد هذا الموعد')).to_be_disabled()
+    expect(text('جد له وقتًا بدلًا منه')).to_be_visible()
     click('إلغاء')
     expect(text('حدّد المكان')).to_have_count(0)
     expect(page.get_by_text('إن سمح الطقس')).to_be_visible()
+    click('أضف مكانًا')
+    search('متحف البحر')
+    click('أضف للرغبات')
+    text('جد له وقتًا').last.click()
+    click('اسمح بالتحقق لهذا المكان')
+    click('اعتمد هذا الموعد')
+    click('اعتمد التعديل')
+    text('قائمة الرغبات').wait_for()
+    expect(text('متحف البحر')).to_have_count(1)
+    text('→ رحلاتي').click()
+    click('افتح البرنامج')
+    expect(text('متحف البحر')).to_have_count(1)
+    expect(text('قائمة الرغبات')).to_be_visible()
+    schedule, wishes = page.locator('body').inner_text().split('قائمة الرغبات')
+    assert 'متحف البحر' in schedule and 'متحف البحر' not in wishes
+    assert 'الوصول والراحة' in schedule and 'مثبّت' in schedule
+    assert 'جولة بحرية عند الغروب' in wishes and 'إن سمح الطقس' in wishes
     assert not calls, calls
 
 

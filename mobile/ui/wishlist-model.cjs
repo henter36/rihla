@@ -89,4 +89,29 @@ function canAdd(wishlist, candidate) {
   return !!wishlist && (wishlist.items?.length ?? 0) < WISHLIST_LIMIT && !contains(wishlist, candidate);
 }
 
-module.exports = {wishlistView, toCandidate, toPlacementRequest, isOwnReceipt, RECEIPT_UNCLEAR, latestGate, answersRequest, legacyPlacement, PLACEMENT_CHANGED, toWishlistItem, contains, canAdd, wishlistError, WISHLIST_LIMIT};
+// A delayed list refresh must never overwrite a newer edit or a different open trip.
+function withWishlist(program, wishlist, tripId) {
+  if (!program || program.tripId !== tripId || wishlist?.tripId !== tripId) return program;
+  if (!Number.isSafeInteger(wishlist.revision) || wishlist.revision < (program.wishlist?.revision ?? 0)) return program;
+  return {...program, wishlist};
+}
+
+function matchesPlacement(proposal, placing, program) {
+  if (!proposal?.id || proposal.baseRevision !== program.model.revision || proposal.requiresRouteReview !== true) return false;
+  if (!sameProgram(placing.result, {tripId:program.tripId, baseRevision:proposal.baseRevision})) return false;
+  if (proposal.wishlistItemId != null && proposal.wishlistItemId !== placing.wishItemId) return false;
+  return !placing.wish || placing.result.wishlistRevision === program.wishlist?.revision;
+}
+
+// A placement candidate is a search hint only when source-backed selection is available.
+function addPlacementWish({source,program,candidate,searchWish,updateWishlist,onAdded}) {
+  if (source.wishSearch) return searchWish(null, candidate.title);
+  const body = {baseRevision:program.wishlist?.revision ?? 0, item:toWishlistItem(candidate,'placement')};
+  return updateWishlist(async () => {
+    const list = await source.post(`/trips/${program.tripId}/wishlist`,body);
+    onAdded();
+    return list;
+  });
+}
+
+module.exports = {addPlacementWish, withWishlist, matchesPlacement, wishlistView, toCandidate, toPlacementRequest, isOwnReceipt, RECEIPT_UNCLEAR, latestGate, answersRequest, legacyPlacement, PLACEMENT_CHANGED, toWishlistItem, contains, canAdd, wishlistError, WISHLIST_LIMIT};
