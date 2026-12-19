@@ -1,0 +1,99 @@
+// #603: one local change to a saved, conditional whole-journey record.
+// No model/provider, booking, route registration or independent evidence.
+import {localInstant} from './research-transport.mjs';
+import {prepareWholeReferenceDraft,readWholeReferenceTripRecord} from './reference-whole-journey-snapshot.mjs';
+
+const MINUTE=60000,DAY=86400000;
+const fail=code=>Object.assign(new Error(code),{code});
+const invalid=()=>fail('REFERENCE_EDIT_INVALID');
+const windowConflict=()=>fail('REFERENCE_EDIT_WINDOW_CONFLICT');
+const stale=()=>fail('REFERENCE_EDIT_STALE');
+const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
+
+export function wholeVisitEditCommand(value){
+ const keys=['tripId','baseRevision','activityId','proposedStart'];
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==keys.length||
+  !keys.every(key=>Object.hasOwn(value,key))||!uuid(value.tripId)||!Number.isSafeInteger(value.baseRevision)||
+  value.baseRevision<2||!Number.isSafeInteger(value.baseRevision+1)||
+  typeof value.activityId!=='string'||!value.activityId.trim()||
+  !Number.isSafeInteger(value.proposedStart)||value.proposedStart<0||value.proposedStart>=1440)throw invalid();
+ return Object.fromEntries(keys.map(key=>[key,value[key]]));
+}
+function boundary(day,minute){
+ if(!Number.isSafeInteger(minute)||minute<0||minute>1440)throw windowConflict();
+ const date=minute===1440?new Date(Date.parse(day.date)+DAY).toISOString().slice(0,10):day.date;
+ try{return Date.parse(localInstant(date,minute%1440,day.zone))}
+ catch{throw fail('REFERENCE_EDIT_LOCAL_TIME_REVIEW')}
+}
+function targetVisit(days,id){
+ const found=days.flatMap(day=>day.visits.filter(visit=>visit.id===id).map(visit=>({day,visit})));
+ if(found.length!==1)throw invalid();
+ const {day,visit}=found[0];
+ if(visit.kind!=='place'||visit.protectedActivityId!==null)throw fail('REFERENCE_EDIT_PROTECTED');
+ return {day,visit};
+}
+function adjacentLeg(day,fromId,toId){
+ const rows=day.legs.filter(leg=>leg.fromId===fromId&&leg.toId===toId);
+ if(rows.length!==1)throw fail('REFERENCE_EDIT_TRANSPORT_REVIEW');
+ return rows[0];
+}
+function plannedEdge(leg,lower,upper,direction){
+ const depart=Date.parse(leg.departAt),arrive=Date.parse(leg.arriveAt),elapsed=leg.durationMinutes*MINUTE;
+ if(!Number.isSafeInteger(elapsed)||elapsed<0||!Number.isFinite(depart)||!Number.isFinite(arrive)||arrive-depart!==elapsed){
+  throw fail('REFERENCE_EDIT_TRANSPORT_REVIEW');
+ }
+ if(upper-lower<elapsed)throw windowConflict();
+ if(depart>=lower&&arrive<=upper)return leg;
+ // Reuse a conditional duration only for flexible modes. Changing a
+ // timetable-dependent departure would require separate research.
+ if(!['walk','car','taxi'].includes(leg.mode)||leg.duration.basis==='unknown')throw fail('REFERENCE_EDIT_TRANSPORT_REVIEW');
+ const nextDepart=direction==='incoming'?upper-elapsed:lower;
+ const stamp=at=>new Date(at).toISOString().replace('.000Z','Z');
+ return {...leg,departAt:stamp(nextDepart),arriveAt:stamp(nextDepart+elapsed)};
+}
+function legImpact(before,after){
+ return {id:before.id,mode:before.mode,durationMinutes:before.durationMinutes,
+  before:{departAt:before.departAt,arriveAt:before.arriveAt},
+  after:{departAt:after.departAt,arriveAt:after.arriveAt},
+  changed:before.departAt!==after.departAt||before.arriveAt!==after.arriveAt};
+}
+function editDay(day,visit,start){
+ if(start===visit.start)throw invalid();
+ const end=start+visit.durationMinutes;
+ const index=day.visits.indexOf(visit),prev=day.visits[index-1],next=day.visits[index+1];
+ const lower=boundary(day,prev?prev.start+prev.durationMinutes:day.start);
+ const upper=boundary(day,next?next.start:day.end);
+ const from=boundary(day,start),to=boundary(day,end);
+ if(from<lower||to>upper||to<=from)throw windowConflict();
+ const incoming=adjacentLeg(day,prev?.id??day.id+':start',visit.id);
+ const outgoing=adjacentLeg(day,visit.id,next?.id??day.id+':end');
+ const newIn=plannedEdge(incoming,lower,from,'incoming'),newOut=plannedEdge(outgoing,to,upper,'outgoing');
+ const changedLegs=new Map([[incoming.id,newIn],[outgoing.id,newOut]]);
+ const updated={...day,visits:day.visits.map(row=>row.id===visit.id?{...row,start}:row),
+  legs:day.legs.map(row=>changedLegs.get(row.id)??row)};
+ return {updated,impact:{dayId:day.id,previousStart:visit.start,proposedStart:start,proposedEnd:end,
+  nextActivityId:next?.id??null,nextProtected:next?.kind==='protected',
+  gapMinutes:(upper-Date.parse(newOut.arriveAt))/MINUTE,
+  legs:[legImpact(incoming,newIn),legImpact(outgoing,newOut)],
+  timingBasis:'unchecked_existing_estimate',openingHoursVerified:false}};
+}
+export function deriveWholeVisitEdit(raw,command,context){
+ const input=wholeVisitEditCommand(command),record=readWholeReferenceTripRecord(raw),trip=record.trip;
+ if(trip.id!==input.tripId||trip.revision!==input.baseRevision)throw stale();
+ // Verify original owner-bound dates/appointments, not just plan structure.
+ prepareWholeReferenceDraft({tripId:trip.id,revision:trip.revision,journey:trip.journey,context});
+ const {day,visit}=targetVisit(trip.journey.referencePlan.days,input.activityId);
+ const {updated,impact}=editDay(day,visit,input.proposedStart);
+ const journey={...trip.journey,referencePlan:{...trip.journey.referencePlan,
+  days:trip.journey.referencePlan.days.map(row=>row.id===day.id?updated:row)}};
+ // All transport, protected appointment and whole-journey constraints are
+ // checked again; never apply a local edit that overlaps intercity travel.
+ const revision=trip.revision+1;
+ try{prepareWholeReferenceDraft({tripId:trip.id,revision,journey,context})}
+ catch(error){
+  if(['REFERENCE_WHOLE_SNAPSHOT_INVALID','REFERENCE_PROTECTED_CONTEXT_REQUIRED'].includes(error.code))throw windowConflict();
+  throw error;
+ }
+ const candidate=readWholeReferenceTripRecord({...record,trip:{id:trip.id,revision,journey}});
+ return {candidate,impact};
+}
