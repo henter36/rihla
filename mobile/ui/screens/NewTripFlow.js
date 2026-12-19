@@ -267,7 +267,9 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   // A question, a partial plan or a plan that needs correcting (#557): shown, not saved.
   const ro=rv.blockedOutcome(status);
   if(ro){setWait(null);setOutcome(ro);setStep('outcome');return}
-  const o=gj.jobOutcome(status);
+  const o=gj.jobOutcome(status,form.wholeJourney);
+  // Keep both the pending ID and the attempt key. The same input must read this job back.
+  if(o.kind==='verify'){setWait(null);setError(o.text);setStep('basics');return}
   if(o.kind==='wait'){setWait(o);setStep('generating');timer.current=setTimeout(()=>poll(id,n+1),gj.pollDelay(n));return}
   if(o.kind==='draft'){call(api.read(id),d=>showDraft(d,id),()=>setStep('basics'));return}
   if(o.kind==='saved'){onAttempt?.(null);onSaved(o.tripId,form.destination.trim());return}
