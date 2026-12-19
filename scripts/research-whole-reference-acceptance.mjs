@@ -1,15 +1,15 @@
 // Offline operator acceptance for the approved public whole-trip pilot.
 // This is an isolated fixture, not a provider dispatcher or a web/device test.
-import {closeSync,constants,fstatSync,lstatSync,mkdtempSync,openSync,readFileSync,realpathSync,rmSync,statSync} from 'node:fs';
+import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {isAbsolute,join} from 'node:path';
+import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
 import {isDeepStrictEqual} from 'node:util';
 import {replayWholeReferencePilot} from '../server/reference-whole-pilot-replay.mjs';
-import {APPROVED_WHOLE_PILOT_RUN} from '../server/reference-whole-pilot-runner.mjs';
-import {wholeReferencePilotCase,wholeReferencePilotPlan} from '../server/reference-whole-pilot-report.mjs';
+import {wholeReferencePilotCase} from '../server/reference-whole-pilot-report.mjs';
+import {readWholePilotArtifacts,matchesWholePilotBenchmark} from '../server/reference-whole-pilot-artifacts.mjs';
 import {referenceWholeInput} from '../server/reference-whole-input.mjs';
 import {openOwnedStore} from '../server/owned-store.mjs';
 import {wholeReferenceLedgerAccess} from '../server/reference-whole-journey-ledger.mjs';
@@ -24,17 +24,6 @@ const clock=()=>Date.parse(fixtureTime);
 
 function ensure(condition){
  if(!condition)throw Object.assign(new Error('REFERENCE_WHOLE_ACCEPTANCE_MISMATCH'),{code:'REFERENCE_WHOLE_ACCEPTANCE_MISMATCH'});
-}
-function matchesPilot(metrics){
- if(!metrics?.expectedDatesMatched||!metrics.expectedCityLabelsMatched)return false;
- const {expectedCityLabels}=wholeReferencePilotPlan({});
- const cities=metrics.cities.map(city=>city.trim().toLowerCase());
- let last=-1;
- for(const labels of expectedCityLabels){
-  last=cities.findIndex((city,i)=>i>last&&labels.some(label=>label.toLowerCase()===city));
-  if(last<0)return false;
- }
- return true;
 }
 function withLedger(path,context,operation){
  const db=new DatabaseSync(path);
@@ -110,7 +99,7 @@ export function runWholeReferenceAcceptance(claimText,reportText){
  }
  // The ordered city/date check is only an acceptance criterion for this
  // fixed benchmark; it does not constrain a traveler's live itinerary.
- if(!matchesPilot(replayed.metrics)){
+ if(!matchesWholePilotBenchmark(replayed.metrics)){
   return {...outcome,acceptance:{status:'not_saved',reason:'pilot_context_review'}};
  }
  return {...outcome,acceptance:acceptDraft(projection)};
@@ -119,29 +108,10 @@ export function runWholeReferenceAcceptance(claimText,reportText){
 // The operator selects the existing runner directory via its environment.
 // Never accept an arbitrary file path/name or directory from CLI arguments.
 const cliError=code=>Object.assign(new Error(code),{code});
-function pilotDirectory(){
- const configured=process.env.RIHLA_REFERENCE_PILOT_DIR;
- if(!configured||!isAbsolute(configured))throw cliError('REFERENCE_WHOLE_ACCEPTANCE_DIRECTORY_REQUIRED');
- const dir=realpathSync(configured),info=statSync(dir);
- if(!info.isDirectory()||(info.mode&0o022)!==0)throw cliError('REFERENCE_WHOLE_ACCEPTANCE_DIRECTORY_REQUIRED');
- return dir;
-}
-function readArtifact(directory,name){
- const path=join(directory,name),before=lstatSync(path);
- if(!before.isFile()||before.nlink!==1)throw cliError('REFERENCE_WHOLE_ACCEPTANCE_ARTIFACT_INVALID');
- const fd=openSync(path,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
- try{
-  const info=fstatSync(fd);
-  if(!info.isFile()||info.nlink!==1||info.dev!==before.dev||info.ino!==before.ino){
-   throw cliError('REFERENCE_WHOLE_ACCEPTANCE_ARTIFACT_INVALID');
-  }
-  return readFileSync(fd,'utf8');
- }finally{closeSync(fd)}
-}
 function runOperatorAcceptance(){
  if(process.argv.length!==2)throw cliError('REFERENCE_WHOLE_ACCEPTANCE_USAGE');
- const dir=pilotDirectory(),runId=APPROVED_WHOLE_PILOT_RUN;
- return runWholeReferenceAcceptance(readArtifact(dir,runId+'.claim.json'),readArtifact(dir,runId+'.json'));
+ const {claimText,reportText}=readWholePilotArtifacts(process.env);
+ return runWholeReferenceAcceptance(claimText,reportText);
 }
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
