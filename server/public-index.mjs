@@ -154,6 +154,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
   db.prepare('DELETE FROM public_index_badges WHERE expires_at<=?').run(now);
   db.prepare('DELETE FROM public_index_review_audit WHERE at<=?').run(now-30*DAY);
   placeIdentity.backfill();
+  placeIdentity.backfillReviewed();
   return removed; // cascaded deletions and draft removals not counted here
  }
  const itemStatement=db.prepare('SELECT * FROM public_index_items WHERE id=?');
@@ -416,6 +417,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
      canonicalId=plan.group??randomUUID();
      if(!plan.group)db.prepare('INSERT INTO public_identity_groups VALUES(?,?)').run(canonicalId,left.kind);
      for(const member of plan.members)if(!groupOf(member.id))db.prepare('INSERT INTO public_identity_members VALUES(?,?,?)').run(member.id,canonicalId,snapshot(member));
+     if(left.kind==='venue')placeIdentity.linkReviewed(canonicalId,plan.members.map(member=>member.id));
      propagateExclusions(plan.members,n);
      audit(canonicalId,principal.id,'identity_group_linked',r.basis,n);
     }
@@ -434,7 +436,10 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
    const n=current();
    return transaction(()=>{
     purge(n);
-    if(!db.prepare('DELETE FROM public_identity_groups WHERE id=?').run(canonicalId).changes)throw fail('INDEX_IDENTITY_LINK_UNAVAILABLE');
+    const legacyIds=placeIdentity.unlinkReviewed(canonicalId);
+    const remove=db.prepare('DELETE FROM public_identity_groups WHERE id=?');
+    if(legacyIds.length){for(const id of legacyIds)remove.run(id)}
+    else if(!remove.run(canonicalId).changes)throw fail('INDEX_IDENTITY_LINK_UNAVAILABLE');
     purge(n);audit(canonicalId,principal.id,'identity_group_unlinked','identity_uncertain',n);
     return {status:'unlinked'};
    });
