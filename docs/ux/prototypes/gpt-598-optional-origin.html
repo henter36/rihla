@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>رِحلة — الرحلة قبل حسم المغادرة</title>
+<style>
+:root{color-scheme:light;--ink:#19362e;--paper:#f7f6f1;--accent:#246b57;--line:#dae2d9;--muted:#65736b;--warning:#87500d}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--paper);color:var(--ink);line-height:1.6}main{max-width:760px;margin:auto;padding:20px 14px 40px}header{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px}header strong{font-size:1.6rem;letter-spacing:-.05em}small,.muted{color:var(--muted)}h1{font-size:1.65rem;margin:0 0 8px;line-height:1.35}h2{font-size:1.16rem;margin:0 0 9px}h3{font-size:1rem;margin:0}p{margin:5px 0 11px}.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px;margin-top:12px}.summary{background:#e9f2eb;border-color:#c6d8ca}.warn{background:#fff8e9;border-color:#eed6ad;color:#70430b}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tile{border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}button,select{font:inherit;min-height:44px;border-radius:11px;max-width:100%;padding:9px 13px}button{border:1px solid var(--accent);background:var(--accent);color:white;font-weight:650;cursor:pointer}button.secondary{background:#fff;color:var(--accent)}button:disabled{background:#e5e7e3;border-color:#e5e7e3;color:#72776f;cursor:not-allowed}select{background:white;border:1px solid #9faea4;color:var(--ink);width:100%}label{display:block;font-weight:600;margin-bottom:5px}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}.actions button{flex:1 1 auto}.day{border-top:1px solid var(--line);padding:12px 0}.day:first-of-type{border-top:0}.time{display:inline-block;font-variant-numeric:tabular-nums;min-width:55px;color:var(--muted)}.fixed{color:#66430d;font-weight:600}.tag{display:inline-block;border-radius:99px;background:#e8eee8;padding:2px 9px;font-size:.8rem}.tag.open{background:#fff0d1;color:#744809}#status{min-height:1.6em;font-size:.9rem;color:var(--accent)}details{overflow-wrap:anywhere}pre{direction:ltr;text-align:left;white-space:pre-wrap;font-size:.72rem;max-height:300px;overflow:auto;background:#f2f5f2;padding:12px;border-radius:10px}[hidden]{display:none!important}button:focus-visible,select:focus-visible{outline:3px solid #b48942;outline-offset:3px}@media(max-width:420px){main{padding:15px 12px 30px}.grid{grid-template-columns:1fr}.card{padding:14px}h1{font-size:1.45rem}}
+</style>
+</head>
+<body>
+<main>
+<header><strong>رِحلة</strong><small>محاكاة تصميم · بيانات اصطناعية</small></header>
+<h1>رحلتك تبدأ من الوجهة</h1>
+<p class="muted">مدريد وإشبيلية · 22–25 ديسمبر · بالغان وطفل</p>
+<section class="card" aria-labelledby="startTitle">
+<h2 id="startTitle">ما نعرفه قبل الإعداد</h2>
+<label for="context">سياق مدينة المغادرة</label>
+<select id="context">
+<option value="unknown">غير معروفة — ابدأ من الوجهة</option>
+<option value="authorized">الرياض — من الحساب المصرح باستخدامه</option>
+<option value="denied">الرياض في الحساب — لم يؤذن باستخدامها</option>
+<option value="typed">جدة — ذكرها المسافر صراحة</option>
+</select>
+<div class="actions"><button id="prepare">اقترح برنامج الرحلة</button></div>
+</section>
+<div id="status" role="status" aria-live="polite"></div>
+<section id="result" hidden>
+<section class="card summary">
+<div class="row"><h2>برنامج الرحلة</h2><span class="tag" id="savedTag">مسودة تخطيط</span></div>
+<p id="originText"></p>
+<div class="grid">
+<div class="tile"><small>نقطة الوصول المقترحة</small><h3>مطار مدريد</h3><small>اقتراح نموذجي، وليس حجزًا أو تأكيدًا للوقت.</small></div>
+<div class="tile"><small>تكلفة الرحلة كاملة</small><h3 id="totalText">غير مكتملة</h3><small>لا تُحسب المعلومة الناقصة صفرًا.</small></div>
+</div>
+</section>
+<section class="card" aria-labelledby="transportTitle">
+<div class="row"><h2 id="transportTitle">الذهاب والعودة</h2><span id="transportTag" class="tag open"></span></div>
+<p id="transportText"></p>
+<div class="tile"><small>داخل الرحلة</small><h3>مدريد ← إشبيلية</h3><p>قطار مقترح · 24 ديسمبر · توقيت وتكلفة تقديريان في العينة</p></div>
+<label for="city" style="margin-top:12px">مدينة المغادرة (اختيارية الآن)</label>
+<select id="city"><option value="">لم أحددها بعد</option><option value="الرياض">الرياض</option><option value="جدة">جدة</option></select>
+<label for="variant" style="margin-top:10px">حالة استكمال النقل للاختبار</label>
+<select id="variant"><option value="fits">وصول مقترح يناسب موعد اليوم</option><option value="conflict">وصول مقترح يتعارض مع الموعد المحمي</option></select>
+<div class="actions"><button id="preview" class="secondary">اقترح استكمال الطيران</button></div>
+<div id="previewPane" class="card warn" hidden>
+<h3 id="previewTitle"></h3><p id="previewText"></p>
+<div class="actions"><button id="apply">اعتمد الاقتراح</button><button id="reject" class="secondary">أبقِ البرنامج كما هو</button></div>
+</div>
+</section>
+<section class="card">
+<h2>المبيت المقترح</h2>
+<div class="grid"><div class="tile"><small>مدريد · ليلتان</small><p>خيار أ — وسط المدينة<br>خيار ب — قرب محطة القطار</p></div><div class="tile"><small>إشبيلية · ليلة</small><p>خيار أ — المركز التاريخي<br>خيار ب — قرب محطة الوصول</p></div></div>
+<small>خيارات اصطناعية، لا توفر ولا حجز مؤكد.</small>
+</section>
+<section class="card"><h2>الأيام الأربعة</h2><div id="days"></div></section>
+<section class="card"><h2>الحفظ في رحلاتي</h2><p>يمكن حفظ التخطيط حتى لو بقي الذهاب والعودة غير محسومين.</p><div class="actions"><button id="save">احفظ التخطيط</button><button id="reopen" class="secondary">استرجع الرحلة المحفوظة</button></div></section>
+<details class="card"><summary>بيانات المحاكاة للمراجعة الفنية</summary><pre id="data"></pre></details>
+</section>
+</main>
+<script>
+(() => {
+'use strict';
+const tripId='598-optional-origin-fixture';
+const days=[
+{id:'d1',date:'2026-12-22',city:'مدريد',startPoint:'مطار مدريد (مقترح)',visits:[{id:'fixed1',time:'14:30',title:'موعد متحف محمي في العينة',fixed:true},{id:'v1',time:'17:00',title:'جولة وسط مدريد'}]},
+{id:'d2',date:'2026-12-23',city:'مدريد',startPoint:'منطقة مبيت مقترحة',visits:[{id:'v2',time:'10:00',title:'حديقة ريتيرو'},{id:'v3',time:'16:00',title:'حي تاريخي'}]},
+{id:'d3',date:'2026-12-24',city:'إشبيلية',startPoint:'محطة الوصول المقترحة',visits:[{id:'v4',time:'15:00',title:'جولة في المدينة القديمة'}]},
+{id:'d4',date:'2026-12-25',city:'إشبيلية',startPoint:'منطقة مبيت مقترحة',visits:[{id:'v5',time:'10:00',title:'وقت حر وزيارة مرنة'}]}
+];
+const lodging=[{id:'l1',stopId:'madrid',nights:['2026-12-22','2026-12-23'],options:['وسط المدينة','قرب محطة القطار']},{id:'l2',stopId:'sevilla',nights:['2026-12-24'],options:['المركز التاريخي','قرب محطة الوصول']}];
+const intercity={id:'s1',from:'madrid',to:'sevilla',mode:'rail',basis:'model_estimate',cost:null};
+const copy=x=>JSON.parse(JSON.stringify(x));
+const originFor=kind=>kind==='typed'?{value:'جدة',source:'typed'}:kind==='authorized'?{value:'الرياض',source:'account'}:{value:null,source:'unknown'};
+const pending=()=>({status:'origin_unknown',outbound:null,return:null,cost:null});
+const transportFor=(city,arrival=600)=>({status:'proposed',outbound:{from:city,to:'مطار مدريد',arriveMinute:arrival,basis:'model_estimate'},return:{from:'إشبيلية',to:city,basis:'model_estimate'},cost:null});
+function prepare(kind){
+ const origin=originFor(kind);
+ return {tripId,revision:1,origin,arrivalProposal:{point:'مطار مدريد',basis:'model_suggestion'},returnCity:origin.value,departurePointProposal:{point:'إشبيلية',basis:'model_suggestion'},days:copy(days),lodging:copy(lodging),intercity:copy(intercity),transport:origin.value===null?pending():transportFor(origin.value),totalCost:null,bookingExecuted:false,saved:false};
+}
+function preview(state,city,variant){
+ if(!['الرياض','جدة'].includes(city))return null;
+ const arrival=variant==='conflict'?860:600,transfer=30;
+ const change=transportFor(city,arrival);
+ return {tripId:state.tripId,baseRevision:state.revision,origin:{value:city,source:'typed'},change,
+  conflict:arrival+transfer>870,arrival,transfer,protectedMinute:870};
+}
+function apply(state,proposal){
+ if(!proposal||proposal.conflict||proposal.tripId!==state.tripId||proposal.baseRevision!==state.revision)return null;
+ return {...copy(state),revision:state.revision+1,origin:copy(proposal.origin),returnCity:proposal.origin.value,transport:copy(proposal.change),saved:false};
+}
+function save(state){
+ return state.saved?copy(state):{...copy(state),saved:true,revision:state.revision+1};
+}
+function reopen(saved){return saved?.saved?copy(saved):null}
+const api={prepare,preview,apply,save,reopen};
+if(typeof document==='undefined'){globalThis.rihlaOptionalOriginDemo=api;return}
+const el=id=>document.getElementById(id);
+let state=null,stored=null,proposal=null;
+const message=text=>{el('status').textContent=text};
+function time(m){return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
+function renderDays(){
+ el('days').replaceChildren();
+ for(const day of state.days){
+  const section=document.createElement('section');section.className='day';
+  const h=document.createElement('h3');h.textContent=day.date+' · '+day.city;section.append(h);
+  const location=document.createElement('small');location.textContent='بداية اليوم: '+day.startPoint;section.append(location);
+  for(const v of day.visits){const p=document.createElement('p');const span=document.createElement('span');span.className='time';span.textContent=v.time;p.append(span,document.createTextNode(v.title));if(v.fixed)p.className='fixed';section.append(p)}
+  el('days').append(section);
+ }
+}
+function render(){
+ if(!state)return;
+ el('result').hidden=false;
+ el('savedTag').textContent=state.saved?'محفوظ في رحلاتي':'مسودة تخطيط';
+ el('originText').textContent=state.origin.value===null?'مدينة المغادرة غير معروفة. البرنامج والمبيت لا يتوقفان عليها.':'مدينة المغادرة: '+state.origin.value+' · '+(state.origin.source==='account'?'من الحساب المأذون':'من إدخال المسافر');
+ el('transportTag').textContent=state.transport.status==='origin_unknown'?'غير محسوم':'اقتراح تقديري';
+ el('transportText').textContent=state.transport.status==='origin_unknown'?'يمكن حسم مدينة المغادرة لاحقًا. موعد الرحلتين والسعر غير معروفين.':'ذهاب من '+state.origin.value+' إلى مدريد، وعودة من إشبيلية. وقت الوصول '+time(state.transport.outbound.arriveMinute)+' تقديري في هذه العينة؛ لا أسعار أو حجوزات مؤكدة.';
+ el('totalText').textContent=state.totalCost===null?'غير مكتملة':'تقديرية';
+ el('previewPane').hidden=!proposal;
+ if(proposal){el('previewTitle').textContent=proposal.conflict?'تعارض مع الموعد المحمي':'اقتراح النقل متوافق حسابيًا مع الموعد';el('previewText').textContent='الوصول '+time(proposal.arrival)+' + انتقال محلي تقديري '+proposal.transfer+' دقيقة. الموعد المحمي 14:30. '+(proposal.conflict?'يحتاج بديلًا، لم يُغيّر البرنامج.':'لن تُعاد جدولة الأيام أو المبيت.');el('apply').disabled=proposal.conflict}
+ el('save').disabled=state.saved;el('reopen').disabled=!stored;
+ el('data').textContent=JSON.stringify({state,proposal,storedRevision:stored?.revision??null},null,2);
+ renderDays();
+}
+el('prepare').addEventListener('click',()=>{state=prepare(el('context').value);stored=null;proposal=null;el('city').value='';message('البرنامج جاهز للتخطيط.');render()});
+el('preview').addEventListener('click',()=>{proposal=preview(state,el('city').value,el('variant').value);message(proposal?'راجع أثر الاستكمال.':'اختر مدينة للاستكمال فقط، أو احفظ البرنامج دونها.');render()});
+el('apply').addEventListener('click',()=>{const next=apply(state,proposal);if(next){state=next;proposal=null;message('حُدّث الاقتراح دون تغيير الأيام. احفظه إن أردت.');render()}});
+el('reject').addEventListener('click',()=>{proposal=null;message('بقي البرنامج دون أي تغيير.');render()});
+el('save').addEventListener('click',()=>{state=save(state);stored=copy(state);proposal=null;message('حُفظت نسخة التخطيط في المحاكاة.');render()});
+el('reopen').addEventListener('click',()=>{state=reopen(stored);proposal=null;message('استرجعت النسخة نفسها دون إعادة إعداد.');render()});
+})();
+</script>
+</body>
+</html>
