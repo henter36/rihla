@@ -186,3 +186,38 @@ test('synthetic whole-task transport and projection use the same request snapsho
   fetcher:async()=>({ok:true,json:async()=>response(raw).raw})}),{code:'REFERENCE_PROTECTED_CONTEXT_REQUIRED'});
  assert.equal(contexts,2);
 });
+
+test('explicit destination metadata is checked without replacing the model plan or requiring metadata for free text',()=>{
+ const raw=rawPlan(),before=structuredClone(raw);
+ const matchingInputs=[
+  {...input,destinationCity:' madrid ',destinationCountry:'إسبانيا'},
+  {...input,destinationCity:'Sevilla'},
+  {...input,destinationCountry:'إسبانيا'},
+  input,
+ ];
+ for(const requested of matchingInputs){
+  const result=project(raw,{input:requested});
+  assert.equal(result.status,'conditional_draft');
+  assert.deepEqual(result.journey,ex.draft.journey);
+ }
+ const mismatches=[
+  {...input,destination:'طوكيو',destinationCity:'Tokyo',destinationCountry:'اليابان'},
+  {...input,destinationCity:'Madrid',destinationCountry:'اليابان'},
+  {...input,destinationCountry:'اليابان'},
+  {...input,destinationCity:'Tokyo'},
+ ];
+ for(const requested of mismatches){
+  const result=project(raw,{input:requested});
+  assert.equal(result.status,'review_needed','explicit destination must not silently disappear');
+  assert.ok(code(result,'WHOLE_DESTINATION_CONTEXT_REVIEW'));
+  assert.deepEqual(result.candidate,ex.draft.journey);
+ }
+ // A matching city on one stop and country on another is not a match.
+ const split=rawPlan();
+ split.journey.stops[0].country='فرنسا';
+ const result=project(split,{input:{...input,destinationCity:'Madrid',destinationCountry:'إسبانيا'}});
+ assert.equal(result.status,'review_needed');
+ assert.ok(code(result,'WHOLE_DESTINATION_CONTEXT_REVIEW'));
+ assert.equal(result.candidate.stops[0].country,'فرنسا');
+ assert.deepEqual(raw,before);
+});
