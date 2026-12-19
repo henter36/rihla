@@ -38,6 +38,7 @@ const nav=require('./nav-policy.cjs');
 const vm=require('./view-models.cjs');
 const dm=require('./day-model.cjs');
 const nt=require('./new-trip-model.cjs');
+const {discoverPilot,pilotReminder}=require('./operator-recovery.cjs');
 const rpm=require('./return-plan-model.cjs');
 const rcm=require('./recheck-model.cjs');
 const am=require('./activity-model.cjs');
@@ -126,7 +127,7 @@ function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,o
  if(newTrip)return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source)} initial={newTrip.initial} resume={newTrip.resume??null} onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
  const start=offline?null:()=>setNewTrip(source.operatorPilot&&pending.record?{resume:pending.record}:{});
  // A new trip still being built when the app closed (#320); reading it back needs the server.
- const resume=pending.record&&!offline?{...nt.pendingView(pending.record),onResume:()=>setNewTrip({resume:pending.record}),onDismiss:source.operatorPilot?null:()=>pending.remember(null)}:null;
+ const resume=pending.record&&!offline?{...(source.operatorPilot?pilotReminder(pending.record):nt.pendingView(pending.record)),onResume:()=>setNewTrip({resume:pending.record}),onDismiss:source.operatorPilot?null:()=>pending.remember(null)}:null;
  return <TripsScreen view={view} onOpenTrip={onOpen} onAction={onAction} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking} onOpenBooking={offline?null:onOpenBooking} resume={resume} onForward={onForward} flexible={flexible} onOpenFlexible={onOpenFlexible}/>;
 }
 // A saved flexible plan (#615), read back without a new search. Read-only until dates are set.
@@ -315,7 +316,34 @@ function ShellStatus({fontsLoaded,data,error,load,onExit,tab,store}){
  return <SafeAreaView style={s.center}><Banner tone="danger" text={error}/><Button title="أعد المحاولة" onPress={load}/>{onExit&&<Button variant="quiet" title="غيّر الاتصال" onPress={()=>{tab?.clear();store?.clear();onExit()}}/>}</SafeAreaView>;
 }
 
-export default function AppShell({source,today,name,onExit,offlineStore}){
+export default function AppShell(props){
+ if(props.source.operatorPilot)return <OperatorSession {...props}/>;
+ return <SessionShell {...props}/>;
+}
+
+function OperatorSession(props){
+ const {source,onExit}=props;
+ const [check,recheck]=useState(0);
+ const [result,setResult]=useState(null);
+ useEffect(()=>{
+  let active=true;
+  discoverPilot(source).then(record=>{
+   if(active)setResult({source,check,record});
+  }).catch(()=>{if(active)setResult({source,check,failed:true})});
+  return ()=>{active=false};
+ },[source,check]);
+ if(result?.source!==source||result.check!==check){
+  return <SafeAreaView style={s.center}><ActivityIndicator color={c.primary} accessibilityLabel="نتحقق من الطلب السابق"/></SafeAreaView>;
+ }
+ if(result.failed)return <SafeAreaView style={s.center}>
+  <Banner tone="warn" text="تعذّر التحقق من الطلب السابق. لم نرسل طلبًا جديدًا."/>
+  <Button title="تحقق من الطلب السابق" onPress={()=>recheck(n=>n+1)}/>
+  {onExit&&<Button variant="quiet" title="غيّر الاتصال" onPress={onExit}/>}
+ </SafeAreaView>;
+ return <SessionShell {...props} pilotRecord={result.record}/>;
+}
+
+function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
  const webStart=useWebStartState();
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
  const [offline,setOffline]=useState(null);// {savedAt} while showing the stored copy
@@ -327,10 +355,10 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  },[offlineStore]);
  const snapshotRef=React.useRef({models:{}});
  // #320: the request ID of a new trip still being built, kept per account on the device.
- const [pendingRecord,setPendingRecord]=useState(null);
+ const [pendingRecord,setPendingRecord]=useState(pilotRecord);
  const tab=source.pendingTab;
  useEffect(()=>{
-  if(!store?.loadPending)return;
+  if(source.operatorPilot||!store?.loadPending)return;
   const local=nt.readPending(store.loadPending());
   setPendingRecord(local);
   if(!tab||local)return;
@@ -343,7 +371,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
    else tab.clear();
   });
   return ()=>{active=false};
- },[store,tab]);
+ },[store,tab,source.operatorPilot]);
  // «ما يهمّك الآن» (#411): ticks kept per account on the device, so reopening the app keeps them.
  const [checksText,setChecksText]=useState('');
  useEffect(()=>{try{setChecksText(store?.loadChecks?.()??'')}catch{setChecksText('')}},[store]);
@@ -366,9 +394,9 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   if(!store?.optedIn())return;
   try{store.save(JSON.stringify(om.buildSnapshot({...snapshotRef.current,savedAt:Date.now()})))}catch{/* storage full or unavailable: keep working online */}
  };
- const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(webStart.destination),[note,setNote]=useState('');
+ const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(source.operatorPilot?'trips':webStart.destination),[note,setNote]=useState('');
  const {opened,partial,program,setProgram,activeProgram}=useOpenedProgram();
- const [newTrip,setNewTrip]=useState(webStart.flow);
+ const [newTrip,setNewTrip]=useState(source.operatorPilot?false:webStart.flow);
  const [flexTrip,setFlexTrip]=useState(null);// a saved flexible plan open in «رحلاتي»: {id,loading,view,error}
  // One transport object for the session, so a re-render never sends the flexible request again.
  const fixture=useMemo(()=>fx.fixtureApi(source),[source]);

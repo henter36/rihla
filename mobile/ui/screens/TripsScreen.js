@@ -13,7 +13,7 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.header}>
    <Txt weight="bold" style={s.h1} accessibilityRole="header" aria-level={1}>رحلاتي</Txt>
-   {onStart&&!view.empty&&<Button title="+ رحلة جديدة" onPress={()=>onStart('describe')}/>}
+   {onStart&&!resume?.readOnly&&!view.empty&&<Button title="+ رحلة جديدة" onPress={()=>onStart('describe')}/>}
   </View>
 
   {resume&&<Card style={s.resume}>
@@ -35,15 +35,15 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
    </Card>)}
   </View>}
 
-  {view.empty?<Card style={s.empty}>
+  {view.empty&&!resume?.readOnly&&<Card style={s.empty}>
    <Txt weight="bold" style={s.h2}>{resume||flexible.length>0?'ابدأ رحلة جديدة':'ابدأ رحلتك الأولى'}</Txt>
    {entries.length===0&&<Txt style={s.muted}>يحتاج إنشاء رحلة اتصالًا بالإنترنت.</Txt>}
    {entries.map((e,i)=><View key={e.id} style={s.entry}>
     <Button title={e.title} {...(i>0?{variant:'outline'}:{})} accessibilityHint={e.hint} onPress={()=>enter(e.id)}/>
     <Txt style={s.caption}>{e.hint}</Txt>
    </View>)}
-  </Card>:
-  <View style={s.hero} accessibilityLabel={`الرحلة القادمة ${view.focus.title}`}>
+  </Card>}
+  {!view.empty&&<View style={s.hero} accessibilityLabel={`الرحلة القادمة ${view.focus.title}`}>
    <View style={s.heroImage}>
     {view.focus.countdown&&<View style={s.countdown}><Txt style={s.countdownText}>{view.focus.countdown}</Txt></View>}
    </View>
@@ -71,7 +71,7 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
    {view.bookingAttention.map(a=><ActionRow key={a.id} item={a} onPress={onOpenBooking?()=>onOpenBooking(a.target.activityId):null}/>)}
   </View>}
 
-  {onStart&&!view.empty&&<View style={s.section}>
+  {onStart&&!resume?.readOnly&&!view.empty&&<View style={s.section}>
    <SectionHeader title="ابدأ رحلة جديدة"/>
    <View style={s.row}>{view.startOptions.map(o=><Pressable key={o.id} accessibilityRole="button" onPress={()=>onStart?.(o.id)} style={s.startCard}>
     <Txt weight="semibold" style={{fontSize:size.sm+1}}>{o.title}</Txt><Txt style={s.caption}>{o.hint}</Txt></Pressable>)}</View>
