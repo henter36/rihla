@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {createApiSource} from '../mobile/ui/api-source.cjs';
 import {pendingTab} from '../mobile/ui/pending-tab.cjs';
 import {wholeSource,prepareOperatorRequest,PILOT_INPUT_ERROR} from '../mobile/ui/whole-source.cjs';
@@ -94,4 +95,23 @@ test('same-tab operator recovery is encrypted and isolated from synthetic, injec
  assert.equal(await pendingTab('http://localhost:8788',token,health).read(),null);
  const stored=JSON.stringify([...slots]);
  for(const secret of [token,id,form.destination])assert.ok(!stored.includes(secret));
+});
+
+
+test('operator recovery displays a read-only path even if the original inputs are unavailable',()=>{
+ const flow=readFileSync(new URL('../mobile/ui/screens/NewTripFlow.js',import.meta.url),'utf8');
+ assert.match(flow,/const recoveringPilot=step==='basics'&&api\.operatorPilot&&!!attempt/);
+ const card=flow.slice(flow.indexOf('{recoveringPilot&&<Card'),flow.indexOf("{step==='basics'&&!recoveringPilot&&<>"));
+ assert.match(card,/استرجع الطلب السابق دون بحث جديد/);
+ assert.match(card,/onPress=\{checkPrevious\}/);
+ assert.doesNotMatch(card,/<Basics|اقترح البرنامج|nt\.SEND_NOTE|formError/);
+ assert.match(flow,/{step==='basics'&&!recoveringPilot&&<>/);
+ assert.match(flow,/{step==='basics'&&!recoveringPilot&&form\.fromBooking/);
+ const read=flow.slice(flow.indexOf('const checkPrevious=()=>{'),flow.indexOf('const back='));
+ assert.match(read,/return readBack\(attempt\)/);
+ assert.doesNotMatch(read,/generate\(|submit\(|nt\.check|api\.requestId/);
+ const outcome=flow.slice(flow.indexOf("{step==='outcome'&&outcome&&<>"),flow.indexOf("{step==='route'&&note"));
+ assert.match(outcome,/api\.operatorPilot\?'لم يُحفظ هذا البرنامج\. يمكنك قراءة نتيجة المعايرة نفسها دون إرسال جديد\.':outcome\.hint/);
+ assert.match(outcome,/api\.operatorPilot&&attempt&&<Button.*onPress=\{checkPrevious\}/);
+ assert.doesNotMatch(outcome,/approveReference|saveReference|onPress=\{generate\}/);
 });
