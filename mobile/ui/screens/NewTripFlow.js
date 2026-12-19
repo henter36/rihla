@@ -288,7 +288,10 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   // Keep both the pending ID and the attempt key. The same input must read this job back.
   if(o.kind==='verify'){setWait(null);setError(api.operatorPilot?PILOT_PENDING:o.text);setStep('basics');return}
   if(o.kind==='wait'){setWait(o);setStep('generating');timer.current=setTimeout(()=>poll(id,n+1),gj.pollDelay(n));return}
-  if(o.kind==='draft'){call(api.read(id),d=>showDraft(d,id),()=>setStep('basics'));return}
+  if(o.kind==='draft'){
+   call(api.read(id),d=>showDraft(d,id),()=>setStep('basics'),api.operatorPilot?()=>PILOT_PENDING:nt.generationError);
+   return;
+  }
   if(o.kind==='saved'){onAttempt?.(null);onSaved(o.tripId,form.destination.trim());return}
   stopJob(o.text);
  };
@@ -346,7 +349,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  };
  // Reopened after the app closed (#320): read the same request back once; a miss is explained, not retried.
  const begin=useRef(null);
- const legacyResume=id=>api.read(id).then(d=>showDraft(d,id)).catch(e=>{setError(nt.resumeError(e));setStep('basics')});
+ const legacyResume=id=>api.read(id).then(d=>showDraft(d,id)).catch(e=>{setError(api.operatorPilot?PILOT_PENDING:nt.resumeError(e));setStep('basics')});
  begin.current=()=>{
   if(!resume)return;
   const id=resume.requestId;
@@ -452,17 +455,25 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   }finally{saving.current=false;setBusy(false)}
  };
  const placeList=ap.placesView(route);
+ // A pending operator request is never a new editable trip. Resume records only carry
+ // its ID and destination, not the original form, and checking it needs no form validation.
+ const recoveringPilot=step==='basics'&&api.operatorPilot&&!!attempt;
+ const checkPrevious=()=>{
+  if(sending.current||!attempt)return;
+  sending.current=true;
+  return readBack(attempt);
+ };
  const back={basics:onCancel,draft:null,plan:null,outcome:null,route:()=>setStep('draft'),review:()=>setStep('route')}[step]??null;
 
  return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
   <View style={s.head}>
    {back&&<Pressable accessibilityRole="button" accessibilityLabel="رجوع" onPress={back} style={s.back}><Txt style={{color:c.primary}}>→ رجوع</Txt></Pressable>}
-   <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{dv?dv.title:(reference&&form.destination.trim())||'رحلة جديدة'}</Txt>
-   <Txt style={s.muted}>{{basics:'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم نجهّز الأماكن والانتقالات لتعتمدها.',plan:'هذا برنامج مقترح بالترتيب والأوقات التي أعدها. راجعه ثم احفظه.',outcome:'لم يكتمل برنامج قابل للحفظ.',route:'غيّر مكان أي محطة أو وسيلة الانتقال.',review:'راجع الأماكن والانتقالات ثم احفظ.'}[step]}</Txt>
+   <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{(recoveringPilot?'استرجاع المعايرة':null)??(dv?dv.title:(reference&&form.destination.trim())||'رحلة جديدة')}</Txt>
+   <Txt style={s.muted}>{{basics:recoveringPilot?'تحقق من الطلب السابق دون إرسال طلب جديد.':'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:api.operatorPilot?'نتابع حالة المعايرة.':'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم نجهّز الأماكن والانتقالات لتعتمدها.',plan:'هذا برنامج مقترح بالترتيب والأوقات التي أعدها. راجعه ثم احفظه.',outcome:'لم يكتمل برنامج قابل للحفظ.',route:'غيّر مكان أي محطة أو وسيلة الانتقال.',review:'راجع الأماكن والانتقالات ثم احفظ.'}[step]}</Txt>
   </View>
   {step!=='plan'&&error!==''&&<Banner tone="danger" text={error}/>}
 
-  {step==='basics'&&form.fromBooking&&<Card style={s.gap}>
+  {step==='basics'&&!recoveringPilot&&form.fromBooking&&<Card style={s.gap}>
    <Txt weight="semibold">من حجزك</Txt>
    <Txt style={s.muted}>عبّأنا الوجهة والتواريخ من الحجز؛ راجعها وأكمل الباقي.</Txt>
    {form.timeReview&&<Banner tone="warn" text={form.timeReview}/>}
@@ -470,11 +481,16 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    {form.overnight&&<Txt style={s.caption}>{form.overnight}</Txt>}
    {(form.fixed??[]).length>0&&<Txt style={s.caption}>ومواعيده الثابتة تحت «مواعيد ثابتة».</Txt>}
   </Card>}
-  {step==='basics'&&<>{api.operatorPilot&&<Banner tone="info" text={PILOT_CASE}/>}<Basics form={form} onChange={setFields}/>
+  {recoveringPilot&&<Card style={s.gap}>
+   <Txt weight="semibold">{form.destination.trim()||'الطلب السابق'}</Txt>
+   <Button title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={checkPrevious}/>
+   <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy} onPress={onCancel}/>
+  </Card>}
+  {step==='basics'&&!recoveringPilot&&<>{api.operatorPilot&&<Banner tone="info" text={PILOT_CASE}/>}<Basics form={form} onChange={setFields}/>
    {formError&&form.destination.trim()!==''&&<Txt style={s.caption}>{formError}</Txt>}
    <Button title="اقترح البرنامج" disabled={busy||!!formError} onPress={generate}/>
    <Txt style={s.caption}>{nt.SEND_NOTE}</Txt>
-   {attempt&&<Button variant="outline" title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={()=>{if(!sending.current){sending.current=true;readBack(attempt)}}}/>}
+   {attempt&&<Button variant="outline" title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={checkPrevious}/>}
    {!api.operatorPilot&&attempt&&error===nt.UNVERIFIED&&<Button variant="quiet" title="ابدأ طلبًا جديدًا" disabled={busy||!!formError} onPress={startOver}/>}</>}
 
   {step==='generating'&&<Card style={[s.gap,{alignItems:'center'}]}>
@@ -514,9 +530,10 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
     <Txt weight="bold" accessibilityRole="header" aria-level={2}>{outcome.title}</Txt>
     {outcome.question&&<Txt>{outcome.question}</Txt>}
     {outcome.missing&&<Txt style={s.muted}>أيام لم تُعدّ: {outcome.missing.join('، ')}</Txt>}
-    <Txt style={s.caption}>{outcome.hint}</Txt>
+    <Txt style={s.caption}>{api.operatorPilot?'لم يُحفظ هذا البرنامج. يمكنك قراءة نتيجة المعايرة نفسها دون إرسال جديد.':outcome.hint}</Txt>
    </Card>
    {outcome.view&&<ReferencePlan view={outcome.view}/>}
+   {api.operatorPilot&&attempt&&<Button variant="outline" title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={checkPrevious}/>}
    <Button title={pilotExitLabel(api,'عدّل الطلب')} onPress={()=>{if(api.operatorPilot){onCancel();return}setOutcome(null);setDraft(null);setAttempt(null);onAttempt?.(null);setStep('basics')}}/></>}
 
   {step==='route'&&note&&<Banner tone="info" text={note}/>}
