@@ -60,18 +60,18 @@ test('one attempt per set of sent values', () => {
 test('a second press reads the same attempt back; only a refusal or new inputs start another', () => {
   const generate = flow.slice(flow.indexOf(' const generate=()=>{'), flow.indexOf(' const startOver='));
   assert.match(generate, /if\(sending\.current\)return;\n[^]*?if\(problem\)\{setError\(problem\);return\}\n {2}sending\.current=true;/);
-  assert.match(generate, /if\(attempt&&\(attemptKey===null\|\|attemptKey===nt\.attemptKey\(form\)\)\)return readBack\(attempt\);/);
-  assert.match(flow, /e=>\{if\(refused\(e\)\)\{forget\(\)\}setStep\('basics'\)\}/);
+  assert.match(generate, /if\(attempt&&\(api\.operatorPilot\|\|attemptKey===null\|\|attemptKey===nt\.attemptKey\(form\)\)\)return readBack\(attempt\);/);
+  assert.match(flow, /else if\(refused\(e\)\)\{forget\(\)\};?setStep\('basics'\)\}/);
   assert.match(flow, /const refused=e=>e!=null&&e\.status>=400&&e\.status<500&&e\.status!==408&&e\.status!==429;/);
   const readBack = flow.slice(flow.indexOf(' const readBack=id=>{'), flow.indexOf(' const send=()=>{'));
   assert.doesNotMatch(readBack, /requestId\(|acceptJob|generate\(/, 'reading back never sends');
-  assert.match(readBack, /\.catch\(\(\)=>\{setError\(nt\.UNVERIFIED\);setStep\('basics'\)\}\)/);
+  assert.match(readBack, /\.catch\(\(\)=>\{setError\(api\.operatorPilot\?PILOT_PENDING:nt\.UNVERIFIED\);setStep\('basics'\)\}\)/);
 });
 
 test('an unverifiable attempt is said plainly; a new one starts only from its own button', () => {
   assert.match(nt.UNVERIFIED, /لم نرسل طلبًا جديدًا/);
-  assert.match(flow, /\{attempt&&error===nt\.UNVERIFIED&&<Button variant="quiet" title="ابدأ طلبًا جديدًا"/);
-  assert.match(flow, /const startOver=\(\)=>\{\n {2}if\(sending\.current\)\{return\}\n {2}sending\.current=true;forget\(\);setError\(''\);send\(\);\n \};/);
+  assert.match(flow, /\{!api\.operatorPilot&&attempt&&error===nt\.UNVERIFIED&&<Button variant="quiet" title="ابدأ طلبًا جديدًا"/);
+  assert.match(flow, /const startOver=\(\)=>\{\n {2}if\(sending\.current\|\|api\.operatorPilot\)\{return\}\n {2}sending\.current=true;forget\(\);setError\(''\);send\(\);\n \};/);
 });
 
 test('a press re-checks the form first, so a stale enabled button never locks or throws', () => {

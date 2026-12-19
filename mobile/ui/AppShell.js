@@ -120,13 +120,13 @@ function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,o
  // «ابدأ من أي شيء» (#583): a new trip starts here; a dated request continues in the form below.
  // A flexible plan in flight when the app closed (#320) resumes here too, read back, not started again.
  const flexResume=fx.flexibleResume(newTrip?.resume);
- if(newTrip&&!newTrip.initial&&(!newTrip.resume||flexResume))return <ScreenBoundary onBack={()=>setNewTrip(false)}><TripStart initialStage={newTrip.stage} initialDestination={newTrip.destination??''} initialRequest={newTrip.request} account={account} arrivals={mail.arrivals} onStartFrom={fromBooking} onForward={onForward} onDated={initial=>setNewTrip({initial})} onCancel={()=>setNewTrip(false)}
+ if(newTrip&&!source.operatorPilot&&!newTrip.initial&&(!newTrip.resume||flexResume))return <ScreenBoundary onBack={()=>setNewTrip(false)}><TripStart initialStage={newTrip.stage} initialDestination={newTrip.destination??''} initialRequest={newTrip.request} account={account} arrivals={mail.arrivals} onStartFrom={fromBooking} onForward={onForward} onDated={initial=>setNewTrip({initial})} onCancel={()=>setNewTrip(false)}
   fixture={fixture} onSaved={onFlexibleSaved} resume={flexResume} onAttempt={pending.remember}/></ScreenBoundary>;
  // A render error here shows a message instead of closing the app (#21); the saved request stays.
  if(newTrip)return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source)} initial={newTrip.initial} resume={newTrip.resume??null} onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
- const start=offline?null:()=>setNewTrip({});
+ const start=offline?null:()=>setNewTrip(source.operatorPilot&&pending.record?{resume:pending.record}:{});
  // A new trip still being built when the app closed (#320); reading it back needs the server.
- const resume=pending.record&&!offline?{...nt.pendingView(pending.record),onResume:()=>setNewTrip({resume:pending.record}),onDismiss:()=>pending.remember(null)}:null;
+ const resume=pending.record&&!offline?{...nt.pendingView(pending.record),onResume:()=>setNewTrip({resume:pending.record}),onDismiss:source.operatorPilot?null:()=>pending.remember(null)}:null;
  return <TripsScreen view={view} onOpenTrip={onOpen} onAction={onAction} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking} onOpenBooking={offline?null:onOpenBooking} resume={resume} onForward={onForward} flexible={flexible} onOpenFlexible={onOpenFlexible}/>;
 }
 // A saved flexible plan (#615), read back without a new search. Read-only until dates are set.
@@ -160,6 +160,7 @@ function requestFor(program,source,onChanged){
 function newTripApi(source){
  return {
   acceptWholeJob:Platform.OS==='web'?source.acceptWholeJob:undefined,
+  operatorPilot:Platform.OS==='web'&&source.operatorPilot===true,
   readPartial:Platform.OS==='web'?source.readPartial:undefined,
   partialRemoval:Platform.OS==='web'&&source.partialRemoval,
   requestId:()=>source.get('/itineraries/request-id'),
@@ -726,7 +727,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  };
  const soon=label=>setNote(`«${label}» يأتي في المرحلة التالية من التنفيذ.`);
  // «البداية» and «المزيد» open a new trip in «رحلاتي», where the flow and its draft live.
- const startTrip=offline?null:({stage='hub',destination=''}={})=>{setNote('');setProgram(null);setFlexTrip(null);setDest('trips');setNewTrip({stage,destination})};
+ const startTrip=offline?null:({stage='hub',destination=''}={})=>{setNote('');setProgram(null);setFlexTrip(null);setDest('trips');setNewTrip(source.operatorPilot&&pendingRecord?{resume:pendingRecord}:{stage,destination})};
  const openFlexible=id=>{
   setNote('');setProgram(null);setNewTrip(false);setDest('trips');setFlexTrip({id,loading:true});
   fixture.read(id).then(t=>setFlexTrip({id,view:fx.savedView(t)}),e=>setFlexTrip({id,error:fx.errorView(e,'read').text}));
