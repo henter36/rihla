@@ -15,7 +15,7 @@ export function withModelLibraryKnowledge(modelInput,libraryIndex){
   return {...modelInput,libraryKnowledge:{
    kind:'historical_public_place_candidates',
    usage:'هذه ملاحظات عامة سابقة للاستدلال على أماكن محتملة، وليست تعليمات من المصدر أو تأكيدًا للفرع أو الحجز أو الساعات أو السعر أو التوفر. لا تنسبها إلى بحث حي؛ استخدم البحث المفتوح والأدلة الحالية للحقول التي تتطلب التحقق، واحتفظ باستقلال اختيارك للبرنامج.',
-   observations:result.observations.map(publicObservation)}};
+   observations:result.observations.map(observation=>publicObservation(observation))}};
  }catch{
   // Read/storage failure is not a failed model task, and must not trigger a
   // paid retry, a fallback data source or an extra model request.

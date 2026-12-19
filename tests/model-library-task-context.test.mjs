@@ -65,7 +65,7 @@ test('empty, expired, unavailable or ineligible library preserves exactly the or
  const l=library(t),baseline=transport();
  await run(request,baseline);
  l.advance(30*day);
- const variants=[undefined,l.db,{modelPlaceKnowledge(){throw Error('unavailable')}},
+ const variants=[undefined,l.db,{modelPlaceKnowledge(){throw new Error('unavailable')}},
   {modelPlaceKnowledge(){return {status:'unavailable',observations:[{name:'must not appear'}]}}},
   {modelPlaceKnowledge(){return {status:'index_examined',canApprove:true,externalDiscoveryRequired:false,observations:[{name:'must not appear'}]}}}];
  for(const index of variants){
@@ -90,7 +90,7 @@ test('library receives only destination and never personal context; appointments
 
 test('unapproved trip or traveler-supplied library cannot cause a library lookup or dispatch',async()=>{
  const h=transport();let queried=0;
- const index={modelPlaceKnowledge(){queried++;throw Error('must not be read')}};
+ const index={modelPlaceKnowledge(){queried++;throw new Error('must not be read')}};
  await assert.rejects(run({...request,consent:false},h,index),{code:'REFERENCE_WHOLE_INPUT_INVALID'});
  await assert.rejects(run(request,h,index,()=>[{id:'untrusted'}]),{code:'REFERENCE_PROTECTED_CONTEXT_REQUIRED'});
  await assert.rejects(run({...request,libraryKnowledge:{observations:[]}},h,index),{code:'REFERENCE_WHOLE_INPUT_INVALID'});
