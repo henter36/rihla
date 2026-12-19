@@ -294,7 +294,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
   const b=JSON.parse(old.body);
   return old.destination===x.destination&&b.sourceUrl===x.body.sourceUrl&&
    norm(b.name)===norm(x.body.name)&&norm(b.city)===norm(x.body.city)&&norm(b.country)===norm(x.body.country)&&
-   JSON.stringify(b.aliases.map(norm).sort())===JSON.stringify(x.body.aliases.map(norm).sort())&&!excluded(old,now);
+   JSON.stringify(b.aliases.map(a=>norm(a)).sort())===JSON.stringify(x.body.aliases.map(a=>norm(a)).sort())&&!excluded(old,now);
  }
  function ingestModelVenue(venue,now,labels){
   let x;
