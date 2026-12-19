@@ -8,7 +8,8 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {openUsageLedger} from '../server/provider-usage.mjs';
 import {APPROVED_WHOLE_PILOT_RUN,runApprovedWholePilot,wholePilotPreflight} from '../server/reference-whole-pilot-runner.mjs';
-import {wholeReferencePilotReport} from '../server/reference-whole-pilot-report.mjs';
+import {wholeReferencePilotCase,wholeReferencePilotReport} from '../server/reference-whole-pilot-report.mjs';
+import {createWholePilotWebAccess,WHOLE_PILOT_WEB_OWNER} from '../server/reference-whole-pilot-web-access.mjs';
 import {referenceWholeTaskDefinition} from '../server/reference-whole-task-definition.mjs';
 import {replayWholeReferencePilot} from '../server/reference-whole-pilot-replay.mjs';
 import {runWholeReferenceAcceptance} from '../scripts/research-whole-reference-acceptance.mjs';
@@ -202,4 +203,121 @@ test('operator CLI rejects symlinks, hardlinks and directories at either fixed a
   }
   rmSync(other);
  }
+});
+
+function webHarness(t,fetcher,overrides={}){
+ const dir=mkdtempSync(join(tmpdir(),'rihla-pilot-web-'));
+ const config={...env,RIHLA_REFERENCE_PILOT:'1',OPENAI_API_KEY:'synthetic-only',
+  RIHLA_OPENAI_DAILY_LIMIT:'2',RIHLA_REFERENCE_PILOT_DIR:dir,RIHLA_USAGE_DB:join(dir,'usage.sqlite'),...overrides};
+ const ledger=openUsageLedger(config.RIHLA_USAGE_DB);
+ t.after(()=>{ledger.close();rmSync(dir,{recursive:true,force:true})});
+ let allowed=true;
+ const options={env:config,ownerId:WHOLE_PILOT_WEB_OWNER,authorize:owner=>owner===WHOLE_PILOT_WEB_OWNER&&allowed,
+  fetcher,ledger};
+ return {config,dir,ledger,access:()=>createWholePilotWebAccess(options),
+  revoke:()=>{allowed=false},allow:()=>{allowed=true}};
+}
+const pilotInput=()=>structuredClone(wholeReferencePilotCase().input);
+test('web adapter checks the dedicated owner, exact authorized scenario and configured environment before dispatch',async t=>{
+ let calls=0;
+ const h=webHarness(t,async()=>{calls++;throw Error('must not call')},{OPENAI_API_KEY:''});
+ const web=h.access(),input=pilotInput();
+ assert.throws(()=>createWholePilotWebAccess({env:h.config,ownerId:'other',authorize:()=>true}),{code:'PILOT_WEB_OPERATOR_REQUIRED'});
+ h.revoke();
+ assert.throws(()=>web.recover(input.requestId),{code:'PILOT_WEB_OPERATOR_REQUIRED'});
+ await assert.rejects(web.start(input),{code:'PILOT_WEB_OPERATOR_REQUIRED'});
+ h.allow();
+ assert.throws(()=>web.recover('00000000-0000-4000-8000-000000000000'),{code:'PILOT_WEB_CONTEXT_MISMATCH'});
+ for(const changed of [{...input,origin:'Jeddah'},{...input,travelers:{adults:2,children:0}},
+  {...input,destinationCountry:'Spain'},{...input,planning:{basePlace:'Hotel'}},
+  {...input,requestId:'00000000-0000-4000-8000-000000000000'}]){
+  await assert.rejects(web.start(changed),{code:'PILOT_WEB_CONTEXT_MISMATCH'});
+ }
+ assert.equal(web.recover(input.requestId).status,'unavailable');
+ assert.equal((await web.start(input)).status,'unavailable');
+ assert.equal(calls,0);
+});
+test('web adapter hands off the same metered report, waits during a concurrent start and reads without redispatch after restart',async t=>{
+ let calls=0,release,started;
+ const waiting=new Promise(resolve=>{release=resolve}),entered=new Promise(resolve=>{started=resolve});
+ const h=webHarness(t,async()=>{
+  calls++;started();await waiting;return {ok:true,json:async()=>raw()};
+ });
+ const web=h.access(),input=pilotInput();
+ assert.equal(web.recover(input.requestId).status,'ready');
+ const first=web.start(input);
+ await entered;
+ try{
+  assert.equal(web.recover(input.requestId).status,'running');
+  assert.equal((await web.start(input)).status,'running');
+  // Even an independent instance sees the durable claim and cannot dispatch.
+  assert.equal((await h.access().start(input)).status,'unknown_outcome');
+  assert.equal(calls,1);
+ }finally{release()}
+ const fresh=await first;
+ assert.equal(fresh.status,'conditional_draft');
+ assert.equal(fresh.source,'new_response');
+ assert.equal(fresh.dispatchAttempted,true);
+ assert.equal(fresh.recordedTransport,'injected_test');
+ assert.equal(fresh.providerExecutionVerified,false);
+ assert.deepEqual(fresh.projection.journey,sample.draft.journey);
+ assert.equal(fresh.claimSha256,digest(readFileSync(join(h.dir,runId+'.claim.json'),'utf8')));
+ assert.equal(fresh.reportSha256,digest(readFileSync(join(h.dir,runId+'.json'),'utf8')));
+ const reopened=h.access();
+ const recovered=reopened.recover(input.requestId);
+ assert.equal(recovered.source,'recorded_report');
+ assert.equal(recovered.dispatchAttempted,false);
+ assert.deepEqual(recovered.projection,fresh.projection);
+ assert.deepEqual(await reopened.start(input),recovered);
+ assert.equal(calls,1);
+ assert.equal(h.ledger.status(h.config).providers.find(row=>row.provider==='openai').attempts,1);
+});
+test('web adapter reads claim-only, malformed, orphaned and subsequently completed reports without another dispatch',async t=>{
+ let calls=0;
+ const h=webHarness(t,async()=>{calls++;throw Error('must not call')});
+ const web=h.access(),input=pilotInput(),pair=capture();
+ const reportPath=join(h.dir,runId+'.json'),claimPath=join(h.dir,runId+'.claim.json');
+ writeFileSync(reportPath,JSON.stringify(pair.report));
+ assert.equal((await web.start(input)).status,'unknown_outcome');
+ rmSync(reportPath);
+ writeFileSync(claimPath,JSON.stringify(pair.claim));
+ assert.equal((await web.start(input)).status,'unknown_outcome');
+ writeFileSync(reportPath,'incomplete');
+ assert.equal(web.recover(input.requestId).status,'unknown_outcome');
+ writeFileSync(reportPath,JSON.stringify(pair.report));
+ const stored=await web.start(input);
+ assert.equal(stored.status,'conditional_draft');
+ assert.equal(stored.source,'recorded_report');
+ assert.equal(stored.dispatchAttempted,false);
+ assert.equal(calls,0);
+});
+test('web adapter does not publish a benchmark mismatch or retry a failed provider response',async t=>{
+ let calls=0;
+ const changed=value(),cities={Madrid:'Sevilla',Sevilla:'Madrid'};
+ for(const stop of changed.journey.stops)stop.city=cities[stop.city];
+ for(const day of changed.days)day.city=cities[day.city];
+ const h=webHarness(t,async()=>{calls++;return {ok:true,json:async()=>raw(changed)}});
+ const web=h.access(),input=pilotInput(),result=await web.start(input);
+ assert.equal(result.status,'review_needed');assert.equal(result.reason,'pilot_context_review');
+ assert.equal(Object.hasOwn(result,'projection'),false);
+ assert.equal((await web.start(input)).reason,'pilot_context_review');
+ assert.equal(calls,1);
+ const failed=webHarness(t,async()=>{throw Error('network uncertainty')});
+ const other=failed.access();
+ assert.equal((await other.start(input)).status,'unknown_outcome');
+ assert.equal((await failed.access().start(input)).status,'unknown_outcome');
+ assert.equal(failed.ledger.status(failed.config).providers.find(row=>row.provider==='openai').attempts,1);
+});
+test('web adapter checks authorization again after a response and recovers only for an authorized operator',async t=>{
+ let calls=0,release,started;
+ const entered=new Promise(resolve=>{started=resolve}),waiting=new Promise(resolve=>{release=resolve});
+ const h=webHarness(t,async()=>{calls++;started();await waiting;return {ok:true,json:async()=>raw()}});
+ const web=h.access(),input=pilotInput(),first=web.start(input);
+ await entered;
+ h.revoke();release();
+ await assert.rejects(first,{code:'PILOT_WEB_OPERATOR_REQUIRED'});
+ assert.throws(()=>web.recover(input.requestId),{code:'PILOT_WEB_OPERATOR_REQUIRED'});
+ h.allow();
+ const recovered=await h.access().start(input);
+ assert.equal(recovered.source,'recorded_report');assert.equal(recovered.status,'conditional_draft');assert.equal(calls,1);
 });
