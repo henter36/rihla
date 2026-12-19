@@ -398,7 +398,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
   if(rv.isReferenceSummary(summary)&&model.revision<summary.revision)throw new Error('لم تصل أحدث نسخة من الرحلة. أعد فتحها من «رحلاتي».');
   return model;
  };
- const openProgram=async(tripId,title,wholeRevision,list=data.trips.trips,reviewedJourney)=>{
+ const openProgram=async(tripId,title,wholeRevision,reviewedJourney,list=data.trips.trips)=>{
   const t0=list.find(x=>x.id===tripId);
   const target=readPartial&&partialTarget(t0,tripId,offline);
   if(target){
@@ -696,7 +696,7 @@ export default function AppShell({source,today,name,onExit,offlineStore}){
  const savedTrip=(tripId,title,draftOnly,wholeRevision,reviewedJourney)=>{
   setNewTrip(false);setNote(draftOnly?'حُفظت المسودة في «رحلاتي».':'حُفظت الرحلة.');
   if(readPartial||wholeRevision!==undefined){
-   load().then(list=>openProgram(tripId,title,wholeRevision,list??[],reviewedJourney));
+   load().then(list=>openProgram(tripId,title,wholeRevision,reviewedJourney,list??[]));
    return;
   }
   load().then(()=>openProgram(tripId,title))
