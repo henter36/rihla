@@ -6520,6 +6520,35 @@
           "contains": "\"binary\":{\"const\":true}"
         }
       ]
+    },
+    {
+      "id": "library.model-place-read",
+      "area": "مكتبة الأماكن والصور",
+      "rule": "قراءة داخلية للملاحظات العامة للمكان كمصدر محتمل للنموذج؛ لا تُعرض مادة منتهية أو مستبعدة أو بلا إذن بحث، ولا جلسات أو بيانات رحلة أو أسعار أو توفر. تبقى كل ملاحظة مستقلة ويستعمل المعرّف الدائم دون اعتبار ذلك تحققًا من الفرع. إعادة التحقق عند الاستخدام، ولا تشغيل للمزود أو تغيير لعقد HTTP.",
+      "value": "12 ملاحظة لكل قراءة، إعادة استخدام ميزانية التلميحات الموروثة لا حد للكتالوج؛ الوجهة والاسم/المرادف مطابقان بعد التطبيع",
+      "decision": {
+        "by": "design",
+        "ref": "#5 / #529 — قرار المالك 19 ديسمبر 2026، issuecomment-7866251979"
+      },
+      "gap": "دالة قراءة داخلية فقط؛ لم تربط بعد بطلب النموذج الحي. لا يزال فصل الحداثة عن حقوق الاحتفاظ وإدخال حقائق النموذج المؤهلة مطلوبًا، والحد الموروث يحتاج قياسًا عند الربط.",
+      "evidence": [
+        {
+          "file": "server/public-index.mjs",
+          "contains": "modelPlaceKnowledge(input)"
+        },
+        {
+          "file": "server/public-index.mjs",
+          "contains": "!policies.get(row.policy_id)?.allowSearchHints||excluded(row,n)"
+        },
+        {
+          "file": "server/public-index.mjs",
+          "contains": "if(observations.length===12)break;"
+        },
+        {
+          "file": "tests/model-library-lookup.test.mjs",
+          "contains": "same-named branches stay distinct"
+        }
+      ]
     }
   ]
 }
