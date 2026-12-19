@@ -6194,6 +6194,140 @@
         }
       ],
       "gap": "تتطلب التجربة جهاز المشغل المهيأ والمجلد الدائم نفسه ودفتر الاستخدام نفسه؛ لا يثبت الناقل المحقون توافق النموذج الحي أو التكلفة أو جودة البحث. المجلد والدفتر في إشراف المشغل، لا ضمان منع الإعادة عبر جهاز أو مجلد مختلف."
+    },
+    {
+      "id": "library.legacy-manual-ingest",
+      "area": "مكتبة الأماكن والصور",
+      "rule": "قيد التنفيذ الموروث، لا سياسة حاكمة: إضافة المكان/الجلسة العادية تمر بمسودة إدارية ومراجعة؛ لا مسار إثراء تلقائي لحقائق النموذج المؤهلة.",
+      "value": "مسودة واعتماد مستقل",
+      "decision": {
+        "by": "design",
+        "ref": "#5"
+      },
+      "gap": "قرار المالك #529 — issuecomment-7853748396 (قرار 19 ديسمبر؛ المطلوب تصحيح التنفيذ): أتمت الإدخال للمعلومات العامة المؤهلة وفق سياسة المصدر، مع مراجعة الحالات الملتبسة فقط. لا تُلغ آلية مراجعة الشارات والتعارضات. لم يتغير الكود بعد.",
+      "evidence": [
+        {
+          "file": "server/public-index.mjs",
+          "contains": "INSERT INTO public_index_drafts"
+        },
+        {
+          "file": "server/public-index.mjs",
+          "contains": "INDEX_SELF_APPROVAL_FORBIDDEN"
+        }
+      ]
+    },
+    {
+      "id": "library.legacy-freshness-deletion",
+      "area": "مكتبة الأماكن والصور",
+      "rule": "قيد التنفيذ الموروث، لا سياسة حاكمة: تحسب صلاحية الملاحظة من مدة المكان/الجلسة وإذن المصدر؛ ينظف السجل المنتهي وتوابعه. مدة الحداثة هنا تؤدي إلى حذف الهوية.",
+      "value": "1–365 يومًا للمكان؛ 1–30 يومًا للجلسة",
+      "decision": {
+        "by": "design",
+        "ref": "#5"
+      },
+      "gap": "قرار المالك #529 — issuecomment-7853748396 (قرار 19 ديسمبر؛ المطلوب تصحيح التنفيذ): فصل حق الاحتفاظ عن حداثة الحقل؛ لا حذف للمكان المؤهل بسبب تقادم معلومة ولا انتهاء موحد. إزالة المادة المتأثرة عند انتهاء حق فعلي أو سحبه؛ تحديث الناقص/المتقادم. لم يتغير الكود بعد.",
+      "evidence": [
+        {
+          "file": "server/public-index.mjs",
+          "contains": "p.venueDays>365"
+        },
+        {
+          "file": "server/public-index.mjs",
+          "contains": "p.sessionDays>30"
+        },
+        {
+          "file": "server/public-index.mjs",
+          "contains": "DELETE FROM public_index_items WHERE expires_at<=?"
+        }
+      ]
+    },
+    {
+      "id": "library.legacy-image-approval",
+      "area": "مكتبة الأماكن والصور",
+      "rule": "قيد التنفيذ الموروث، لا سياسة حاكمة: الصورة تدخل بحالة pending ثم اعتماد يدوي لمراجع غير محررها حتى مع سياسة مصدر معروفة.",
+      "value": "مراجعة مستقلة لكل صورة",
+      "decision": {
+        "by": "design",
+        "ref": "#280"
+      },
+      "gap": "قرار المالك #529 — issuecomment-7853748396 (قرار 19 ديسمبر؛ المطلوب تصحيح التنفيذ): الأتمتة للصور المؤهلة وفق حقوق معروفة ومطابقة الهوية؛ المراجعة للحالات الملتبسة، مع عدم عرض صور مجهولة الحقوق. لم يتغير الكود بعد.",
+      "evidence": [
+        {
+          "file": "server/public-images.mjs",
+          "contains": "proposeImage(principal,input)"
+        },
+        {
+          "file": "server/public-images.mjs",
+          "contains": "decideImage(principal,imageId,input)"
+        },
+        {
+          "file": "server/public-images.mjs",
+          "contains": "INDEX_SELF_APPROVAL_FORBIDDEN"
+        }
+      ]
+    },
+    {
+      "id": "library.legacy-image-delivery",
+      "area": "مكتبة الأماكن والصور",
+      "rule": "قيد التنفيذ الموروث، لا سياسة حاكمة: كتالوج الصور يعرض روابط remote_only ولا ينزل ملفات الصور حتى عند السماح بالتخزين الثنائي.",
+      "value": "remote_only",
+      "decision": {
+        "by": "design",
+        "ref": "#280"
+      },
+      "gap": "قرار المالك #529 — issuecomment-7853748396 (قرار 19 ديسمبر؛ المطلوب تصحيح التنفيذ): دعم التخزين الثنائي للصورة المملوكة/المأذونة، أو الرابط المسموح، أو الاسترجاع اللحظي، والبديل. لا تجاوز لحقوق المصدر أو جلب غير آمن. لم يتغير الكود بعد.",
+      "evidence": [
+        {
+          "file": "server/public-images.mjs",
+          "contains": "No binary downloads"
+        },
+        {
+          "file": "server/public-images.mjs",
+          "contains": "delivery:'remote_only'"
+        }
+      ]
+    },
+    {
+      "id": "library.legacy-image-lifetime",
+      "area": "مكتبة الأماكن والصور",
+      "rule": "قيد التنفيذ الموروث، لا سياسة حاكمة: عمر الصورة مربوط بعمر سجل المكان ومنح المصدر وحد 90 يومًا؛ تعديل جسم المكان أو الصلاحية يبطل الصور.",
+      "value": "90 يومًا كحد أقصى مع عمر المكان والإذن",
+      "decision": {
+        "by": "design",
+        "ref": "#280"
+      },
+      "gap": "قرار المالك #529 — issuecomment-7853748396 (قرار 19 ديسمبر؛ المطلوب تصحيح التنفيذ): افصل صلاحية الصورة عن تغير الحقول غير المؤثرة في الهوية، مع استمرار حق المصدر ومطابقة الفرع/الجلسة؛ لا حذف زمني موحد. لم يتغير الكود بعد.",
+      "evidence": [
+        {
+          "file": "server/public-images.mjs",
+          "contains": "Math.min(expires,g.until,item.expires_at,now+90*DAY)"
+        },
+        {
+          "file": "server/public-images.mjs",
+          "contains": "public_images_invalidate_update"
+        }
+      ]
+    },
+    {
+      "id": "library.legacy-capacity",
+      "area": "مكتبة الأماكن والصور",
+      "rule": "سعة اختبار/تشغيل موروثة في الفهرس وكتالوج الصور؛ ليست حدًا معتمدًا لنمو مكتبة رِحلة. تُراجع عند بلوغ أثر فعلي ولا ترفع دون ضبط السعة والتكلفة.",
+      "value": "10,000 سجل للفهرس؛ 1,000 مسودة؛ 10,000 سجل صورة",
+      "decision": {
+        "by": "design",
+        "ref": "#5 / #280"
+      },
+      "gap": "قرار المالك #529 — issuecomment-7853748396 (قرار 19 ديسمبر؛ المطلوب تصحيح التنفيذ): لا يعتبر السقف الحالي منعًا دائمًا للتوسع؛ يضبط بناءً على الاستخدام والقياس دون إيقاف التخطيط. لم يتغير الكود بعد.",
+      "evidence": [
+        {
+          "file": "server/public-index.mjs",
+          "contains": "MAX_ROWS=10000,MAX_DRAFTS=1000"
+        },
+        {
+          "file": "server/public-images.mjs",
+          "contains": "MAX=10000"
+        }
+      ]
     }
   ]
 }
