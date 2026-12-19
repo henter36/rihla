@@ -3,6 +3,7 @@ import {createLibraryPartnerMatches} from './library-partner-matches.mjs';
 // Storage and outbound search-hint permissions are distinct, fail closed.
 import {DatabaseSync} from 'node:sqlite';
 import {createPublicImages} from './public-images.mjs';
+import {createPublicPlaceIdentityRegistry} from './public-place-identity.mjs';
 import {diagnoseLibrary} from './library-quality.mjs';
 import {createHash,randomInt,randomUUID} from 'node:crypto';
 import {mkdirSync,readFileSync} from 'node:fs';
@@ -94,6 +95,8 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
  mkdirSync(dirname(path),{recursive:true,mode:0o700});
  const db=new DatabaseSync(path);
  try{db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS public_index_items(id TEXT PRIMARY KEY,kind TEXT NOT NULL CHECK(kind IN ('venue','session')),destination TEXT NOT NULL,policy_id TEXT NOT NULL,policy_fingerprint TEXT NOT NULL,checked INTEGER NOT NULL,expires_at INTEGER NOT NULL,parent TEXT REFERENCES public_index_items(id) ON DELETE CASCADE,body TEXT NOT NULL); CREATE INDEX IF NOT EXISTS public_index_destination ON public_index_items(destination,kind,expires_at); CREATE TABLE IF NOT EXISTS public_index_drafts(id TEXT PRIMARY KEY,editor TEXT NOT NULL,created INTEGER NOT NULL,expires_at INTEGER NOT NULL,policy_id TEXT NOT NULL,policy_fingerprint TEXT NOT NULL,parent TEXT REFERENCES public_index_items(id) ON DELETE CASCADE,body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS public_recommendation_drafts(draft_id TEXT PRIMARY KEY REFERENCES public_index_drafts(id) ON DELETE CASCADE); CREATE TABLE IF NOT EXISTS public_identity_groups(id TEXT PRIMARY KEY,kind TEXT NOT NULL); CREATE TABLE IF NOT EXISTS public_identity_members(item_id TEXT PRIMARY KEY REFERENCES public_index_items(id) ON DELETE CASCADE,group_id TEXT NOT NULL REFERENCES public_identity_groups(id) ON DELETE CASCADE,snapshot TEXT NOT NULL); CREATE INDEX IF NOT EXISTS public_identity_group_members ON public_identity_members(group_id); CREATE TABLE IF NOT EXISTS public_identity_requests(id TEXT PRIMARY KEY,left_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,right_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,left_snapshot TEXT NOT NULL,right_snapshot TEXT NOT NULL,editor TEXT NOT NULL,basis TEXT NOT NULL,expires_at INTEGER NOT NULL); CREATE TRIGGER IF NOT EXISTS public_identity_invalidate_delete BEFORE DELETE ON public_index_items BEGIN DELETE FROM public_identity_groups WHERE id IN (SELECT group_id FROM public_identity_members WHERE item_id=OLD.id); END; CREATE TRIGGER IF NOT EXISTS public_identity_invalidate_update BEFORE UPDATE ON public_index_items WHEN OLD.body<>NEW.body OR OLD.policy_fingerprint<>NEW.policy_fingerprint BEGIN DELETE FROM public_identity_groups WHERE id IN (SELECT group_id FROM public_identity_members WHERE item_id=OLD.id); END; CREATE TABLE IF NOT EXISTS public_index_badges(id TEXT PRIMARY KEY,item_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,kind TEXT NOT NULL CHECK(kind IN ('verified','team_visited','editorial_choice')),snapshot TEXT NOT NULL,editor TEXT NOT NULL,evidence_ref TEXT NOT NULL,evidence_fingerprint TEXT NOT NULL,scope TEXT NOT NULL,reason TEXT NOT NULL,evidence_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN ('pending','approved')),approver TEXT,UNIQUE(item_id,kind)); CREATE TRIGGER IF NOT EXISTS public_badge_invalidate_update BEFORE UPDATE ON public_index_items WHEN OLD.body<>NEW.body OR OLD.policy_fingerprint<>NEW.policy_fingerprint OR OLD.expires_at<>NEW.expires_at BEGIN DELETE FROM public_index_badges WHERE item_id=OLD.id; END; CREATE TABLE IF NOT EXISTS public_exclusion_requests(id TEXT PRIMARY KEY,item_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,snapshot TEXT NOT NULL,editor TEXT NOT NULL,reason TEXT NOT NULL,until_at INTEGER NOT NULL,request_expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS public_exclusions(id TEXT PRIMARY KEY,reason TEXT NOT NULL,until_at INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS public_exclusion_members(exclusion_id TEXT NOT NULL REFERENCES public_exclusions(id) ON DELETE CASCADE,item_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,expires_at INTEGER NOT NULL,PRIMARY KEY(exclusion_id,item_id)); CREATE INDEX IF NOT EXISTS public_exclusion_item ON public_exclusion_members(item_id); CREATE TABLE IF NOT EXISTS public_badge_evidence(id TEXT PRIMARY KEY,item_id TEXT NOT NULL REFERENCES public_index_items(id) ON DELETE CASCADE,snapshot TEXT NOT NULL,kind TEXT NOT NULL,scope TEXT NOT NULL,occurred_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,basis TEXT NOT NULL,dossier_ref TEXT NOT NULL,editor TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('pending','confirmed')),approver TEXT); CREATE INDEX IF NOT EXISTS public_badge_evidence_item ON public_badge_evidence(item_id); CREATE TRIGGER IF NOT EXISTS public_evidence_invalidate_update BEFORE UPDATE ON public_index_items WHEN OLD.body<>NEW.body OR OLD.policy_fingerprint<>NEW.policy_fingerprint OR OLD.expires_at<>NEW.expires_at BEGIN DELETE FROM public_badge_evidence WHERE item_id=OLD.id; END; CREATE TABLE IF NOT EXISTS public_index_review_audit(seq INTEGER PRIMARY KEY,draft_id TEXT NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,reason TEXT NOT NULL,at INTEGER NOT NULL);")}catch(e){db.close();throw e}
+ let placeIdentity;
+ try{placeIdentity=createPublicPlaceIdentityRegistry(db,policies)}catch(e){db.close();throw e}
  // Restore origin for pre-upgrade pending handoffs from the existing audit.
  try{db.exec("INSERT OR IGNORE INTO public_recommendation_drafts(draft_id) SELECT d.id FROM public_index_drafts d JOIN public_index_review_audit a ON a.draft_id=d.id WHERE a.action='staged' AND a.reason='recommendation_review_pending'")}catch(e){db.close();throw e}
  function current(){
@@ -123,6 +126,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
  // Index expiry and foreign-key cascades; rights checks remain live.
  try{db.exec("CREATE INDEX IF NOT EXISTS public_index_expiry ON public_index_items(expires_at); CREATE INDEX IF NOT EXISTS public_index_policy ON public_index_items(policy_id,policy_fingerprint); CREATE INDEX IF NOT EXISTS public_index_parent ON public_index_items(parent); CREATE INDEX IF NOT EXISTS public_drafts_expiry ON public_index_drafts(expires_at); CREATE INDEX IF NOT EXISTS public_drafts_policy ON public_index_drafts(policy_id,policy_fingerprint); CREATE INDEX IF NOT EXISTS public_drafts_parent ON public_index_drafts(parent); CREATE INDEX IF NOT EXISTS public_review_audit_at ON public_index_review_audit(at);")}catch(e){db.close();throw e}
  function purge(now){
+  placeIdentity.pruneRights(now);
   // Any policy change (including shortened rights), removal or expiry
   // invalidates observations until deliberately re-imported.
   let removed=Number(db.prepare('DELETE FROM public_index_items WHERE expires_at<=?').run(now).changes);
@@ -149,6 +153,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
   db.prepare('DELETE FROM public_badge_evidence WHERE expires_at<=?').run(now);
   db.prepare('DELETE FROM public_index_badges WHERE expires_at<=?').run(now);
   db.prepare('DELETE FROM public_index_review_audit WHERE at<=?').run(now-30*DAY);
+  placeIdentity.backfill();
   return removed; // cascaded deletions and draft removals not counted here
  }
  const itemStatement=db.prepare('SELECT * FROM public_index_items WHERE id=?');
@@ -258,6 +263,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
      }
      if(x.parent){const v=get.get(x.parent);if(!v||v.kind!=='venue'||v.destination!==x.destination)throw fail('INDEX_VENUE_REFERENCE_REQUIRED')}
      write.run(x.id,x.kind,x.destination,x.p.id,x.p.fingerprint,x.checked,x.expiresAt,x.parent,JSON.stringify(x.body));
+     if(x.kind==='venue')placeIdentity.observe(x.id,x.destination,x.body,x.p);
     }
     if(Number(db.prepare('SELECT COUNT(*) AS n FROM public_index_items').get().n)>MAX_ROWS)throw fail('INDEX_CAPACITY');
 
@@ -811,6 +817,10 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     return {status:'index_examined',venues,sessions,hints,canApprove:false,externalDiscoveryRequired:true,note:'مرشحات تاريخية مرخصة للتخزين وفق سياسة المشغل؛ لا تؤكد الموقع أو الموعد أو السعر أو التوفر.'};
    });
   },
+  // Internal identity references only; existing public/HTTP envelopes and
+  // lookup eligibility are unchanged. Never use identity as verification.
+  placeIdentityForObservation:id=>transaction(()=>{purge(current());return placeIdentity.byObservation(id)}),
+  resolvePlaceIdentity:id=>transaction(()=>{purge(current());return placeIdentity.byPlace(id)}),
   purge:()=>transaction(()=>({removedDirectRows:purge(current())})),
   close:()=>db.close()
  };
