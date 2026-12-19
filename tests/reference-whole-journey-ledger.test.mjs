@@ -226,3 +226,100 @@ test('synthetic task transport to projection to actual durable ledger preserves 
  assert.deepEqual(saved.journey,projected.journey);
  assert.equal(saved.journey.lodging[0].options[0].name,'Unique synthetic lodging from model');
 });
+
+// A real two-visit day with a separately owned fixed appointment. The
+// itinerary stays otherwise byte-equivalent to the whole-journey example.
+function editSample(f,{transit=false,early=false}={}){
+ const projected=makeProjected(),ctx=makeContext(),day=projected.journey.referencePlan.days[1];
+ const flexible=day.visits[0],first=day.legs[0],last=day.legs[1];
+ flexible.durationMinutes=60;
+ const fixed={...structuredClone(flexible),id:'d2-fixed',title:'موعد محمي',kind:'protected',start:900,durationMinutes:60};
+ ctx.input.planning={zone:day.zone};
+ ctx.input.fixedAppointments=[{date:day.date,title:fixed.title,place:fixed.place.name,start:fixed.start,duration:fixed.durationMinutes}];
+ ctx.ownedAppointments=referenceWholeInput(ctx.input).ownedAppointments;
+ fixed.protectedActivityId=ctx.ownedAppointments[0].id;
+ day.visits.push(fixed);
+ const middle={...structuredClone(last),id:'d2-middle',fromId:flexible.id,toId:fixed.id,
+  mode:transit?'transit':'walk',durationMinutes:20,departAt:'2026-12-23T11:00:00+01:00',arriveAt:'2026-12-23T11:20:00+01:00'};
+ last.fromId=fixed.id;
+ if(early){
+  flexible.start=660;first.mode='walk';first.departAt='2026-12-23T10:00:00+01:00';first.arriveAt='2026-12-23T11:00:00+01:00';
+  middle.departAt='2026-12-23T12:00:00+01:00';middle.arriveAt='2026-12-23T12:20:00+01:00';
+ }
+ day.legs=[first,middle,last];
+ f.setContext(ctx);
+ const a=f.access(),draft=f.complete(a,tripId,projected);
+ a.approve(id,ack(draft));
+ return {a,ctx,projected,draft,command:{tripId,baseRevision:2,activityId:flexible.id,proposedStart:720}};
+}
+const editStale={code:'REFERENCE_EDIT_STALE'};
+test('saved visit preview and approval change only the same owned trip, target visit and affected flexible leg',t=>{
+ const f=setup(t),{a,command,projected,draft}=editSample(f),before=a.get(tripId);
+ const preview=a.previewVisitEdit(command);
+ assert.equal(preview.status,'visit_edit_preview');
+ assert.equal(preview.impact.nextProtected,true);
+ assert.equal(preview.impact.gapMinutes,100);
+ assert.equal(preview.impact.openingHoursVerified,false);
+ assert.deepEqual(preview.impact.legs.map(leg=>leg.changed),[false,true]);
+ assert.deepEqual(a.get(tripId),before,'preview is read only');
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
+ const reopened=f.reopen();
+ const receipt=reopened.approveVisitEdit(command,preview.previewFingerprint);
+ assert.deepEqual(receipt,{status:'visit_edit_saved',trip:{id:tripId,revision:3},activityId:command.activityId,
+  proposedStart:720,bookingExecuted:false});
+ const expected=structuredClone(projected.journey),day=expected.referencePlan.days[1];
+ day.visits[0].start=720;
+ day.legs[1].departAt='2026-12-23T12:00:00Z';
+ day.legs[1].arriveAt='2026-12-23T12:20:00Z';
+ const saved=f.reopen();
+ assert.deepEqual(saved.get(tripId),{kind:'private_reference_trip',id:tripId,revision:3,journey:expected});
+ assert.deepEqual(saved.list(),[saved.get(tripId)]);
+ assert.deepEqual(saved.recover(id),{status:'saved',requestId:id,tripId,revision:3});
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_attempts').get().n,1);
+ assert.throws(()=>saved.approveVisitEdit(command,preview.previewFingerprint),editStale);
+ assert.throws(()=>saved.approve(id,ack(draft)),stale);
+});
+test('edit rejects wrong owner, protected visit, overlaps, altered command, stale revision and context at approval',t=>{
+ const f=setup(t),{a,ctx,command}=editSample(f),before=a.get(tripId),b=f.access('owner_B');
+ const preview=a.previewVisitEdit(command);
+ for(const altered of [{...command,proposedStart:600},{...command,activityId:'unknown'},{...command,dayId:'d2'}]){
+  assert.throws(()=>a.previewVisitEdit(altered),{code:'REFERENCE_EDIT_INVALID'});
+ }
+ assert.throws(()=>b.previewVisitEdit(command),{code:'REFERENCE_EDIT_NOT_FOUND'});
+ assert.throws(()=>b.approveVisitEdit(command,preview.previewFingerprint),{code:'REFERENCE_EDIT_NOT_FOUND'});
+ assert.throws(()=>a.previewVisitEdit({...command,activityId:'d2-fixed'}),{code:'REFERENCE_EDIT_PROTECTED'});
+ for(const start of [550,830])assert.throws(()=>a.previewVisitEdit({...command,proposedStart:start}),{code:'REFERENCE_EDIT_WINDOW_CONFLICT'});
+ assert.throws(()=>a.previewVisitEdit({...command,baseRevision:3}),editStale);
+ assert.throws(()=>a.approveVisitEdit({...command,proposedStart:730},preview.previewFingerprint),editStale);
+ assert.throws(()=>a.approveVisitEdit(command,'different'),editStale);
+ const changed=structuredClone(ctx);changed.input.fixedAppointments[0].start+=1;
+ changed.ownedAppointments=referenceWholeInput(changed.input).ownedAppointments;
+ f.setContext(changed);
+ assert.throws(()=>a.approveVisitEdit(command,preview.previewFingerprint),stale);
+ assert.deepEqual(a.get(tripId),before);
+});
+test('moving a timetable-dependent leg is not silently treated as a confirmed new departure',t=>{
+ const f=setup(t),{a,command}=editSample(f,{transit:true}),before=a.get(tripId);
+ assert.throws(()=>a.previewVisitEdit(command),{code:'REFERENCE_EDIT_TRANSPORT_REVIEW'});
+ assert.deepEqual(a.get(tripId),before);
+});
+test('transactional edit failure does not partially change the trip and later approval still works',t=>{
+ const f=setup(t),{a,command}=editSample(f),before=a.get(tripId),preview=a.previewVisitEdit(command);
+ f.db.exec("CREATE TRIGGER reject_whole_edit BEFORE UPDATE ON owned_trips BEGIN SELECT RAISE(ABORT,'whole_edit_failure'); END");
+ assert.throws(()=>a.approveVisitEdit(command,preview.previewFingerprint),/whole_edit_failure/);
+ assert.deepEqual(a.get(tripId),before);
+ f.db.exec('DROP TRIGGER reject_whole_edit');
+ assert.equal(a.approveVisitEdit(command,preview.previewFingerprint).trip.revision,3);
+});
+test('earlier local edit moves only the incoming flexible leg when the outgoing leg still fits',t=>{
+ const f=setup(t),{a,command,projected}=editSample(f,{early:true});
+ const earlier={...command,proposedStart:630},preview=a.previewVisitEdit(earlier);
+ assert.deepEqual(preview.impact.legs.map(leg=>leg.changed),[true,false]);
+ a.approveVisitEdit(earlier,preview.previewFingerprint);
+ const expected=structuredClone(projected.journey),day=expected.referencePlan.days[1];
+ day.visits[0].start=630;
+ day.legs[0].departAt='2026-12-23T08:30:00Z';
+ day.legs[0].arriveAt='2026-12-23T09:30:00Z';
+ assert.deepEqual(a.get(tripId).journey,expected);
+});

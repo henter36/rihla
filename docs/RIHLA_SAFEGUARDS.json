@@ -5801,6 +5801,43 @@
       "gap": "البديل في النموذج المحاكى بلا تحقق خارجي. لا يوجد اتصال بنموذج حي أو HTTP. مسودة القرار في #606 للمراجعة. قبل التفعيل يلزم سياق حماية موثوق وسجل دائم للمحاولات وسياسة مستقلة للصلاحية والتنظيف واستعادة النتيجة المجهولة."
     },
     {
+      "id": "trip.whole-saved-visit-edit",
+      "area": "تعديل الرحلة الكاملة المحفوظة",
+      "rule": "تعديل وقت زيارة مرنة واحدة في يومها دون تغيير إحداثياتها أو ترتيب الزيارات أو المواعيد المحمية أو الطيران أو المبيت. المعاينة تعيد الاشتقاق من سجل الرحلة والسياق المملوكين، وتعيد استخدام مدة الانتقال المسجلة كتقدير غير متحقق لا حجز مؤكد. لا تحرك توقيت وسيلة ذات جدول زمني إذا لم يعد ملائمًا؛ يتطلب ذلك مراجعة انتقال منفصلة. الاعتماد يطابق بصمة المعاينة وهوية صاحب الرحلة وحالة السياق والإصدار ويعيد الاشتقاق داخل معاملة SQLite، ثم يحدث الصف نفسه مع زيادة الإصدار؛ النسخة القديمة أو فشل الكتابة لا يغيران الرحلة. لا تخزين إضافي للمعاينة ولا اتصال مزود أو تفعيل HTTP في هذه الشريحة.",
+      "value": "تعديل موضعي لوقت الزيارة فقط؛ الإصدار السابق شرط الاعتماد، ولا إعادة تخطيط أو حجز",
+      "decision": {
+        "by": "design",
+        "ref": "#603 / 7866949350 / 7868700939"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-whole-visit-edit.mjs",
+          "contains": "visit.kind!=='place'||visit.protectedActivityId!==null"
+        },
+        {
+          "file": "server/reference-whole-visit-edit.mjs",
+          "contains": "!['walk','car','taxi'].includes(leg.mode)"
+        },
+        {
+          "file": "server/reference-whole-visit-edit.mjs",
+          "contains": "openingHoursVerified:false"
+        },
+        {
+          "file": "server/reference-whole-journey-ledger.mjs",
+          "contains": "preview.previewFingerprint!==expectedFingerprint"
+        },
+        {
+          "file": "server/reference-whole-journey-ledger.mjs",
+          "contains": "UPDATE owned_trips SET revision=?,body=? WHERE owner_id=? AND id=? AND revision=?"
+        },
+        {
+          "file": "tests/reference-whole-journey-ledger.test.mjs",
+          "contains": "saved visit preview and approval change only the same owned trip"
+        }
+      ],
+      "gap": "اختبار حفظ داخلي لا ينشر HTTP؛ يلزم ربط معاينة واعتماد الواجهة بجلسة المالك بعد مراجعة العقد، وتبقى ساعات العمل والنقل غير المتحققة مشروطة."
+    },
+    {
       "id": "reference.removal-fixture",
       "area": "حذف زيارة من مسودة مدريد التجريبية",
       "rule": "يفحص المضيف المالك والنسخة والموعد المحمي. لا يقبل خطة من العميل. يعيد حساب فرق الحذف من الأصل ويطابق بصمة المعاينة. يرتبط قرار واحد بكل معاينة، وتكتب الرحلة وبصمتها وإيصال القرار في معاملة واحدة. تسبق إعادة الإيصال المطابق فحص انتهاء المعاينة. لا تنشئ القراءة قرارًا أو حجزًا.",
