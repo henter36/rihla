@@ -139,3 +139,19 @@ test('protected appointments are checked against trusted context at both steps, 
  assert.throws(()=>save(snapshot,context),{code:'REFERENCE_PROTECTED_CONTEXT_REQUIRED'});
  assert.throws(()=>save(snapshot,{input,ownedAppointments:[]}),{code:'REFERENCE_PROTECTED_CONTEXT_REQUIRED'});
 });
+
+test('preparation and approval independently bind explicit destination metadata to the same stop',()=>{
+ const match={input:{...example.input,destinationCity:' madrid ',destinationCountry:'إسبانيا'},ownedAppointments:[]};
+ const snapshot=prepare(fresh(),match);
+ assert.deepEqual(save(snapshot,match).trip.journey,example.draft.journey);
+ const mismatches=[
+  {...example.input,destination:'طوكيو',destinationCity:'Tokyo',destinationCountry:'اليابان'},
+  {...example.input,destinationCity:'Madrid',destinationCountry:'اليابان'},
+  {...example.input,destinationCountry:'اليابان'},
+ ];
+ for(const input of mismatches){
+  const ctx={input,ownedAppointments:[]};
+  assert.throws(()=>prepare(fresh(),ctx),{code:'REFERENCE_PROTECTED_CONTEXT_REQUIRED'});
+  assert.throws(()=>save(snapshot,ctx),{code:'REFERENCE_PROTECTED_CONTEXT_REQUIRED'});
+ }
+});
