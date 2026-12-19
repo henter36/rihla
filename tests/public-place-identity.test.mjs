@@ -114,13 +114,16 @@ test('legacy approved observations are backfilled in the same DB without rewriti
  const canonical=h.db.decideIdentityLink(approver,pending.id,{decision:'approve',confirmSameEntity:true}).canonicalId;
  // Remove only the new tables to emulate the pre-upgrade index with real
  // source rows and reviewed legacy links. Reopening must migrate safely.
- const raw=new DatabaseSync(h.path);try{raw.exec('DROP TABLE public_place_source_links; DROP TABLE public_place_entities')}finally{raw.close()}
+ const raw=new DatabaseSync(h.path);try{raw.exec('DROP TABLE public_place_reviewed_members; DROP TABLE public_place_reviewed_aliases; DROP TABLE public_place_source_links; DROP TABLE public_place_entities')}finally{raw.close()}
  h.reopen();
  assert.ok(h.db.lookup('City',dates).venues.every(row=>row.canonicalId===canonical));
  const first=forId(h.db,a),second=forId(h.db,b);
- assert.notEqual(first,second,'cross-source identity reconciliation is a separate migration');
+ assert.notEqual(first,second,'source anchors remain resolvable');
+ assert.equal(h.db.placeIdentityForObservation(a).canonicalPlaceId,canonical);
+ assert.equal(h.db.placeIdentityForObservation(b).canonicalPlaceId,canonical);
  h.reopen();
  assert.deepEqual([forId(h.db,a),forId(h.db,b)],[first,second]);
+ assert.equal(h.db.resolvePlaceIdentity(canonical).observations.length,2);
 });
 
 test('normal reviewed publication writes identity in the same transaction, and a failed batch leaves no orphan anchor',t=>{
@@ -135,4 +138,85 @@ test('normal reviewed publication writes identity in the same transaction, and a
  const place=forId(h.db,result.itemId);
  assert.deepEqual(h.inspect().entities,[place]);
  assert.equal(h.inspect().links.length,1);
+});
+
+function link(db,leftId,rightId){
+ const pending=db.proposeIdentityLink(editor,{leftId,rightId,basis:'verified_branch_identity'});
+ return db.decideIdentityLink(approver,pending.id,{decision:'approve',confirmSameEntity:true}).canonicalId;
+}
+test('approved cross-source identity survives freshness, re-observation, and review with new legacy group ID',t=>{
+ const h=setup(t),[a,b]=h.db.importBatch(batch([venue(),venue('two')])).venues;
+ const first=forId(h.db,a),second=forId(h.db,b);
+ const canonical=link(h.db,a,b);
+ // The previous IDs still resolve, and a new choice can use the shared ID.
+ assert.equal(forId(h.db,a),first);
+ assert.equal(forId(h.db,b),second);
+ assert.equal(h.db.resolvePlaceIdentity(first).canonicalPlaceId,canonical);
+ assert.equal(h.db.resolvePlaceIdentity(second).canonicalPlaceId,canonical);
+ assert.equal(h.db.placeIdentityForObservation(a).branchIdentityVerified,true);
+ assert.equal(h.db.resolvePlaceIdentity(canonical).observations.length,2);
+ h.advance(31*DAY);h.reopen();
+ assert.ok(h.db.resolvePlaceIdentity(canonical).observations.every(row=>row.observationState==='refresh_required'&&!row.branchIdentityVerified));
+ assert.deepEqual(h.db.lookup('City',dates).venues,[]);
+ h.db.importBatch(batch([venue('one','branch-1',{checkedAt:h.stamp()}),venue('two','branch-1',{checkedAt:h.stamp()})]));
+ assert.deepEqual([forId(h.db,a),forId(h.db,b)],[first,second]);
+ assert.equal(h.db.placeIdentityForObservation(a).canonicalPlaceId,canonical);
+ assert.equal(h.db.placeIdentityForObservation(a).branchIdentityVerified,false);
+ const freshGroup=link(h.db,a,b);
+ assert.notEqual(freshGroup,canonical,'legacy snapshot identity is separate');
+ assert.equal(h.db.placeIdentityForObservation(b).canonicalPlaceId,canonical);
+ assert.equal(h.db.placeIdentityForObservation(b).branchIdentityVerified,true);
+ h.db.unlinkIdentity(approver,freshGroup);
+ assert.equal(h.db.resolvePlaceIdentity(canonical).identityState,'unlinked');
+ assert.equal(h.db.resolvePlaceIdentity(first).observations.length,1);
+ assert.equal(Object.hasOwn(h.db.placeIdentityForObservation(a),'canonicalPlaceId'),false);
+ assert.ok(h.db.lookup('City',dates).venues.every(row=>row.canonicalId===null));
+});
+test('source rights withdrawal removes its reviewed membership without destroying the surviving common identity',t=>{
+ const h=setup(t),[a,b]=h.db.importBatch(batch([venue(),venue('two')])).venues;
+ const aAnchor=forId(h.db,a),bAnchor=forId(h.db,b),canonical=link(h.db,a,b);
+ h.reopen({version:1,policies:[sources[1]]});
+ assert.equal(h.db.placeIdentityForObservation(a),null);
+ assert.equal(h.db.resolvePlaceIdentity(aAnchor).identityState,'unlinked');
+ const surviving=h.db.resolvePlaceIdentity(canonical);
+ assert.deepEqual(surviving.observations.map(row=>row.observationId),[b]);
+ assert.equal(surviving.observations[0].branchIdentityVerified,false);
+ assert.equal(h.db.resolvePlaceIdentity(bAnchor).canonicalPlaceId,canonical);
+ h.reopen(policy);
+ h.db.importBatch(batch([venue()]));
+ assert.notEqual(forId(h.db,a),aAnchor);
+ assert.equal(Object.hasOwn(h.db.placeIdentityForObservation(a),'canonicalPlaceId'),false);
+});
+test('material reassignment detaches only the changed observation; prior reviewed link can be explicitly revoked after expiry',t=>{
+ const h=setup(t),[a,b]=h.db.importBatch(batch([venue(),venue('two')])).venues;
+ const anchor=forId(h.db,a),canonical=link(h.db,a,b);
+ h.advance(DAY);h.db.importBatch(batch([venue('one','branch-1',{name:'Unrelated',aliases:[],checkedAt:h.stamp()})]));
+ assert.notEqual(forId(h.db,a),anchor);
+ assert.equal(Object.hasOwn(h.db.placeIdentityForObservation(a),'canonicalPlaceId'),false);
+ assert.equal(h.db.resolvePlaceIdentity(anchor).identityState,'unlinked');
+ assert.deepEqual(h.db.resolvePlaceIdentity(canonical).observations.map(row=>row.observationId),[b]);
+ h.db.unlinkIdentity(approver,canonical);
+ assert.equal(h.db.resolvePlaceIdentity(canonical).identityState,'unlinked');
+ assert.equal(Object.hasOwn(h.db.placeIdentityForObservation(b),'canonicalPlaceId'),false);
+});
+test('expired legacy group is no shortcut to linking a distinct key on the same source host',t=>{
+ const h=setup(t),[a,b,c]=h.db.importBatch(batch([venue(),venue('two'),venue('one','branch-2')])).venues;
+ const canonical=link(h.db,a,b),cAnchor=forId(h.db,c);
+ h.advance(DAY);h.db.importBatch(batch([venue('one','branch-1',{checkedAt:h.stamp()})]));
+ assert.ok(h.db.lookup('City',dates).venues.every(row=>row.canonicalId===null));
+ assert.throws(()=>link(h.db,b,c),{code:'INDEX_IDENTITY_LINK_CONFLICT'});
+ assert.equal(h.db.resolvePlaceIdentity(canonical).observations.length,2);
+ assert.equal(forId(h.db,c),cAnchor);
+ assert.equal(Object.hasOwn(h.db.placeIdentityForObservation(c),'canonicalPlaceId'),false);
+});
+test('two established durable groups require separate reconciliation even when legacy snapshots expired',t=>{
+ const h=setup(t),[a,b,c,d]=h.db.importBatch(batch([venue(),venue('two'),venue('one','branch-2'),venue('two','branch-2')])).venues;
+ const one=link(h.db,a,b),two=link(h.db,c,d);
+ h.advance(DAY);h.db.importBatch(batch([venue('one','branch-1',{checkedAt:h.stamp()}),venue('one','branch-2',{checkedAt:h.stamp()})]));
+ assert.ok(h.db.lookup('City',dates).venues.every(row=>row.canonicalId===null));
+ assert.throws(()=>link(h.db,a,d),{code:'INDEX_IDENTITY_GROUP_MERGE_REVIEW_REQUIRED'});
+ assert.equal(h.db.placeIdentityForObservation(a).canonicalPlaceId,one);
+ assert.equal(h.db.placeIdentityForObservation(d).canonicalPlaceId,two);
+ assert.equal(h.db.resolvePlaceIdentity(one).observations.length,2);
+ assert.equal(h.db.resolvePlaceIdentity(two).observations.length,2);
 });
