@@ -221,6 +221,7 @@ function EditPanel({edit,busy,onPick,onAccept,onClose}){
 
 const {PENDING:PILOT_PENDING,PILOT_CASE,PILOT_INPUT_ERROR}=require('../whole-source.cjs');
 const initialStep=resume=>resume?'generating':'basics';
+const pilotExitLabel=(api,fallback)=>api.operatorPilot?'العودة إلى رحلاتي':fallback;
 function saveAccess(reference,api){
  if(reference.journey&&api.operatorPilot)return 'بعد الحفظ للتخطيط يمكنك فتح البرنامج نفسه من «رحلاتي». لا يتم حجز أو دفع.';
  if(reference.journey)return 'بعد الحفظ يمكنك فتح البرنامج من «رحلاتي» ومعاينة وقت آخر للزيارات المرنة دون تغيير الرحلة.';
@@ -505,7 +506,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    </Pressable>
    {error!==''&&<Banner tone="danger" text={error}/>}
    <Button title={referenceSaveLabel(reference,busy)} disabled={busy||!accepted||!reference.canSave} onPress={saveReference}/>
-   <Button variant="quiet" title={api.operatorPilot?'العودة إلى رحلاتي':'ابدأ من جديد'} disabled={busy} onPress={()=>{if(api.operatorPilot){onCancel();return}setDraft(null);setAttempt(null);setAccepted(false);onAttempt?.(null);setStep('basics')}}/></>}
+   <Button variant="quiet" title={pilotExitLabel(api,'ابدأ من جديد')} disabled={busy} onPress={()=>{if(api.operatorPilot){onCancel();return}setDraft(null);setAttempt(null);setAccepted(false);onAttempt?.(null);setStep('basics')}}/></>}
   </>}
 
   {step==='outcome'&&outcome&&<>
@@ -516,7 +517,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
     <Txt style={s.caption}>{outcome.hint}</Txt>
    </Card>
    {outcome.view&&<ReferencePlan view={outcome.view}/>}
-   <Button title={api.operatorPilot?'العودة إلى رحلاتي':'عدّل الطلب'} onPress={()=>{if(api.operatorPilot){onCancel();return}setOutcome(null);setDraft(null);setAttempt(null);onAttempt?.(null);setStep('basics')}}/></>}
+   <Button title={pilotExitLabel(api,'عدّل الطلب')} onPress={()=>{if(api.operatorPilot){onCancel();return}setOutcome(null);setDraft(null);setAttempt(null);onAttempt?.(null);setStep('basics')}}/></>}
 
   {step==='route'&&note&&<Banner tone="info" text={note}/>}
   {step==='route'&&routeView&&<><RouteStep view={routeView} locality={locality} search={api.search} open={open} onOpen={setOpen} onPick={pick} onMode={mode}
