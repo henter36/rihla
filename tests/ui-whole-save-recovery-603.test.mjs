@@ -52,8 +52,11 @@ test('the same receipt cannot conceal changed flight, lodging or day content',as
   const later={...saved,revision:saved.revision+1};
   assert.equal(refresh.matchesTrip(later,saved.id,null,saved.revision),true);
   assert.equal(refresh.matchesTrip(later,saved.id,null,saved.revision,draft.journey),false);
-  const reorder=value=>Array.isArray(value)?value.map(item=>reorder(item)):
-    value!==null&&typeof value==='object'?Object.fromEntries(Object.keys(value).reverse().map(k=>[k,reorder(value[k])])):value;
+  const reorder=value=>{
+    if(Array.isArray(value))return value.map(item=>reorder(item));
+    if(value!==null&&typeof value==='object')return Object.fromEntries(Object.keys(value).reverse().map(k=>[k,reorder(value[k])]));
+    return value;
+  };
   const reordered=reorder(saved);
   assert.equal(refresh.matchesTrip(reordered,saved.id,null,saved.revision,draft.journey),true);
   assert.deepEqual(await verify(reordered),{id:saved.id,revision:saved.revision});
