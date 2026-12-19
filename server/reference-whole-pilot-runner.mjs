@@ -11,7 +11,8 @@ import {referenceWholeInput} from './reference-whole-input.mjs';
 import {referenceWholeTaskDefinition} from './reference-whole-task-definition.mjs';
 import {wholeReferencePilotCase,wholeReferencePilotPlan,wholeReferencePilotReport} from './reference-whole-pilot-report.mjs';
 
-export const APPROVED_WHOLE_PILOT_RUN='MAD-SEV-WHOLE-01-7852805647';
+import {ORIGINAL_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
+export const APPROVED_WHOLE_PILOT_RUN=ORIGINAL_RUN;
 const fail=code=>Object.assign(new Error(code),{code});
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const errorCode=error=>typeof error?.code==='string'&&/^[A-Z][A-Z0-9_]{0,79}$/.test(error.code)?error.code:'PILOT_FAILED';
@@ -20,7 +21,7 @@ export function wholePilotPreflight(env=process.env){
  const plan=wholeReferencePilotPlan(env);
  const rates=plan.model===null?null:openAIRate(env,plan.model);
  const dir=env.RIHLA_REFERENCE_PILOT_DIR;
- return {plan,approvedRunId:APPROVED_WHOLE_PILOT_RUN,
+ return {plan,approvedRunId:selectWholePilot(env).runId,
   configuration:{explicitEnablement:env.RIHLA_REFERENCE_PILOT==='1',
    keyConfigured:typeof env.OPENAI_API_KEY==='string'&&Boolean(env.OPENAI_API_KEY.trim()),dailyLimit:dailyLimit('openai',env),
    rates,absoluteReportDirectory:typeof dir==='string'&&isAbsolute(dir),
@@ -28,10 +29,12 @@ export function wholePilotPreflight(env=process.env){
   requestFingerprint:plan.requestBody===null?null:digest(plan.requestBody),networkExecuted:false};
 }
 function validate(preflight,env,runId,fetcher,ledger){
- if(runId!==APPROVED_WHOLE_PILOT_RUN)throw fail('PILOT_RUN_NOT_APPROVED');
+ if(runId!==preflight.approvedRunId)throw fail('PILOT_RUN_NOT_APPROVED');
  const {plan,configuration:c}=preflight;
  if(!c.explicitEnablement||!c.keyConfigured||plan.model===null||!c.dailyLimit||!c.absoluteReportDirectory||
   !c.explicitUsageDatabase||typeof fetcher!=='function'||fetcher!==globalThis.fetch&&!ledger)throw fail('PILOT_CONFIGURATION_REQUIRED');
+ // Local candidate: do not enable the new real-provider profile before review.
+ if(runId!==ORIGINAL_RUN&&fetcher===globalThis.fetch)throw fail('PILOT_RUN_REVIEW_REQUIRED');
  // A real operator run must use the configured persistent usage ledger.
  if(fetcher===globalThis.fetch&&ledger!==undefined)throw fail('PILOT_CONFIGURATION_REQUIRED');
  usagePath(env);
@@ -41,10 +44,10 @@ function exclusiveWrite(path,body){
  catch(error){throw fail(error.code==='EEXIST'?'PILOT_RUN_ALREADY_CLAIMED':'PILOT_REPORT_WRITE_FAILED')}
 }
 async function transport(env,fetcher,ledger,onDiagnostic){
- const {input}=wholeReferencePilotCase();
+ const {input}=wholeReferencePilotCase(env);
  const {modelInput,ownedAppointments,tripDays}=referenceWholeInput(input);
  const {task,strategy,version,fingerprint,instructions,format}=referenceWholeTaskDefinition();
- const raw=await requestReferencePlanPilot({...modelInput,ownedAppointments},{env,fetcher,ledger,tripDays,instructions,format,onDiagnostic});
+ const raw=await requestReferencePlanPilot({...modelInput,ownedAppointments},{env,fetcher,ledger,tripDays,instructions,format,onDiagnostic,pilotBudget:selectWholePilot(env).budget});
  return {identity:{task,strategy,version,fingerprint},raw};
 }
 export async function runApprovedWholePilot(runId,{env=process.env,fetcher=globalThis.fetch,ledger}={}){

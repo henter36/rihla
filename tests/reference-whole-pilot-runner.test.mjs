@@ -112,3 +112,33 @@ test('a surviving report is also a terminal receipt even if its claim file is ab
  assert.equal(calls,0);
  assert.equal(openAIUsage(ledger,env).attempts,0);
 });
+
+test('second Sol profile preserves the original claim and uses a separate single-use open-search request',async t=>{
+ const {env,ledger,dir}=setup(t);
+ const run2='MAD-SEV-WHOLE-02-20261219';
+ const next={...env,RIHLA_WHOLE_PILOT_RUN:run2,RIHLA_PLAN_MODEL:'gpt-6.2-sol'};
+ const oldFiles=[runId+'.claim.json',runId+'.json'];
+ for(const name of oldFiles)writeFileSync(join(dir,name),'original evidence',{flag:'wx'});
+ const plan=wholePilotPreflight(next);
+ let calls=0;
+ await assert.rejects(runApprovedWholePilot(run2,{env:next}),{code:'PILOT_RUN_REVIEW_REQUIRED'});
+ const fetcher=async(_url,options)=>{
+  calls++;
+  const body=JSON.parse(options.body);
+  assert.deepEqual(body,plan.plan.requestBody);
+  assert.equal(body.model,'gpt-6.2-sol');
+  assert.equal(body.reasoning.effort,'medium');
+  assert.equal(body.max_tool_calls,16);
+  assert.equal(body.max_output_tokens,24000);
+  assert.equal(body.tools[0].type,'web_search');
+  assert.equal(body.tools[0].filters?.allowed_domains,undefined);
+  assert.equal(read(dir,run2+'.claim.json').requestFingerprint,plan.requestFingerprint);
+  return {ok:true,json:async()=>({...reply(),model:body.model})};
+ };
+ assert.equal((await runApprovedWholePilot(run2,{env:next,ledger,fetcher})).result,'needs_input');
+ await assert.rejects(runApprovedWholePilot(run2,{env:next,ledger,fetcher}),{code:'PILOT_RUN_ALREADY_CLAIMED'});
+ await assert.rejects(runApprovedWholePilot(runId,{env:next,ledger,fetcher}),{code:'PILOT_RUN_NOT_APPROVED'});
+ for(const name of oldFiles)assert.equal(readFileSync(join(dir,name),'utf8'),'original evidence');
+ assert.equal(calls,1);
+ assert.equal(openAIUsage(ledger,next).attempts,1);
+});
