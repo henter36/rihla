@@ -399,7 +399,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    return;
   }
   onAttempt?.(null);
-  onSaved(saved.id,form.destination.trim(),reference.draftOnly,saved.revision);
+  onSaved(saved.id,form.destination.trim(),reference.draftOnly,saved.revision,reference.journey);
  };
  const checkAgain=async()=>{
   if(saving.current)return;
@@ -418,7 +418,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    const revision=reference.journey?savedRevision(r,draft):undefined;
    if(!id||revision===null)throw Object.assign(new Error('تعذر التحقق من إيصال حفظ الرحلة.'),{unverifiedReceipt:true});
    onAttempt?.(null);
-   onSaved(id,r?.trip?.destination??form.destination.trim(),reference.draftOnly,revision);
+   onSaved(id,r?.trip?.destination??form.destination.trim(),reference.draftOnly,revision,reference.journey);
   }catch(e){
    if(!alive.current)return;
    if(reference.journey&&uncertainWholeSave(e)){

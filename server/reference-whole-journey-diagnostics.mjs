@@ -56,6 +56,23 @@ function stopContext(journey,issues,expectedDates){
  }
  return {stops,endpoints,calendars};
 }
+// Only explicit structured destination fields are checked. Free-text
+// multi-city requests remain the model's job; label agreement is not place
+// identity. A mismatch retains the whole candidate for focused review.
+function comparableLabel(value){
+ return typeof value==='string'?value.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase():null;
+}
+function destinationMatches(stop,city,country){
+ return (city===null||comparableLabel(stop.city)===city)&&
+  (country===null||comparableLabel(stop.country)===country);
+}
+function destinationIssues(stops,expected,issues){
+ const city=comparableLabel(expected.destinationCity),country=comparableLabel(expected.destinationCountry);
+ if(city===null&&country===null)return;
+ if(![...stops.values()].some(stop=>destinationMatches(stop,city,country))){
+  issues.push(diagnostic('WHOLE_DESTINATION_CONTEXT_REVIEW'));
+ }
+}
 function edgeRole(from,to){
  if(from==='origin')return 'outbound';
  return to==='origin'?'return':'intercity';
@@ -215,6 +232,7 @@ export function inspectWholeJourneyConsistency({journey,days},{expectedDates,own
   !['stops','travelSegments','lodging','dayBindings'].every(key=>Array.isArray(journey[key]))){throw fail()}
  const issues=[],pending=[];
  const context=stopContext(journey,issues,expectedDates);
+ destinationIssues(context.stops,expectedDates,issues);
  const intervals=transportIssues(journey,context,issues,pending);
  const groups=lodgingIssues(journey,context,issues,pending);
  dayBindings(journey,days,context,groups,issues,pending);
