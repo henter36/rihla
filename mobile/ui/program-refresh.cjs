@@ -23,9 +23,11 @@ function applyRefresh({model,tripId,current,cached,persist,setProgram,refreshGap
 }
 
 // After a lost approval response, read only. Never submit another approval or search.
+function uncertainWholeSave(error) {
+  return error?.unverifiedReceipt===true || error?.offline===true || error?.status===408 || error?.status>=500;
+}
 async function recoverWholeSave(api,requestId,draft,error) {
-  const uncertain=error?.offline || error?.status===408 || error?.status>=500;
-  if (!uncertain) return null;
+  if (!uncertainWholeSave(error)) return null;
   const trip=draft?.trip;
   if (!requestId || draft?.requestId!==requestId || !trip?.id || !Number.isSafeInteger(trip.revision)) return null;
   const status=await api.jobStatus(requestId);
@@ -36,4 +38,4 @@ async function recoverWholeSave(api,requestId,draft,error) {
   return {id:trip.id,revision};
 }
 
-module.exports={matchesTrip,applyRefresh,recoverWholeSave};
+module.exports={matchesTrip,applyRefresh,uncertainWholeSave,recoverWholeSave};
