@@ -243,6 +243,14 @@ function tripDisplay(draft,step,api,route){
  return {reference,partial,planned,routeView,dv};
 }
 
+function FlowHeading({back,step,dv,reference,destination,recoveringPilot,operatorPilot}){
+ return <View style={s.head}>
+   {back&&<Pressable accessibilityRole="button" accessibilityLabel="رجوع" onPress={back} style={s.back}><Txt style={{color:c.primary}}>→ رجوع</Txt></Pressable>}
+   <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{(recoveringPilot?'استرجاع المعايرة':null)??(dv?dv.title:(reference&&destination.trim())||'رحلة جديدة')}</Txt>
+   <Txt style={s.muted}>{{basics:recoveringPilot?'تحقق من الطلب السابق دون إرسال طلب جديد.':'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:operatorPilot?'نتابع حالة المعايرة.':'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم نجهّز الأماكن والانتقالات لتعتمدها.',plan:'هذا برنامج مقترح بالترتيب والأوقات التي أعدها. راجعه ثم احفظه.',outcome:'لم يكتمل برنامج قابل للحفظ.',route:'غيّر مكان أي محطة أو وسيلة الانتقال.',review:'راجع الأماكن والانتقالات ثم احفظ.'}[step]}</Txt>
+  </View>;
+}
+
 export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=null,onAttempt}){
  const [fields,setFields]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
  const [step,setStep]=useState(initialStep(resume));// basics → generating → draft → route → review
@@ -466,11 +474,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const back={basics:onCancel,draft:null,plan:null,outcome:null,route:()=>setStep('draft'),review:()=>setStep('route')}[step]??null;
 
  return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
-  <View style={s.head}>
-   {back&&<Pressable accessibilityRole="button" accessibilityLabel="رجوع" onPress={back} style={s.back}><Txt style={{color:c.primary}}>→ رجوع</Txt></Pressable>}
-   <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{(recoveringPilot?'استرجاع المعايرة':null)??(dv?dv.title:(reference&&form.destination.trim())||'رحلة جديدة')}</Txt>
-   <Txt style={s.muted}>{{basics:recoveringPilot?'تحقق من الطلب السابق دون إرسال طلب جديد.':'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:api.operatorPilot?'نتابع حالة المعايرة.':'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم نجهّز الأماكن والانتقالات لتعتمدها.',plan:'هذا برنامج مقترح بالترتيب والأوقات التي أعدها. راجعه ثم احفظه.',outcome:'لم يكتمل برنامج قابل للحفظ.',route:'غيّر مكان أي محطة أو وسيلة الانتقال.',review:'راجع الأماكن والانتقالات ثم احفظ.'}[step]}</Txt>
-  </View>
+  <FlowHeading back={back} step={step} dv={dv} reference={reference} destination={form.destination} recoveringPilot={recoveringPilot} operatorPilot={api.operatorPilot}/>
   {step!=='plan'&&error!==''&&<Banner tone="danger" text={error}/>}
 
   {step==='basics'&&!recoveringPilot&&form.fromBooking&&<Card style={s.gap}>
