@@ -116,7 +116,7 @@ test('operator recovery displays a read-only path even if the original inputs ar
  assert.doesNotMatch(outcome,/approveReference|saveReference|onPress=\{generate\}/);
 });
 
-const {discoverPilot,pilotReminder}=await import('../mobile/ui/operator-recovery.cjs');
+const {discoverPilot,pilotReminder,pilotStatusText,pilotWaitView}=await import('../mobile/ui/operator-recovery.cjs');
 function freshSource(status,data,calls){
  return createApiSource({base,token,health:injected,fetcher:async(url,init)=>{
   calls.push([init.method,url]);
@@ -152,4 +152,26 @@ test('recover a draft, leave a saved trip to My Trips and keep diagnostics out o
  assert.ok(!JSON.stringify(pilotReminder(record)).includes('private'));
  assert.equal(await discoverPilot(freshSource(200,{requestId:id,status:'saved',savedTripId:'saved'},calls)),null);
  assert.ok(calls.every(([method])=>method==='GET'));
+});
+
+test('operator status distinguishes unavailable, waiting and draft without implying dispatch or save',async()=>{
+ for(const [status,expected] of [['unavailable',/لا يتوفر برنامج/],['queued',/لم يُحفظ/],
+  ['running',/لم يُحفظ/],['draft_ready',/قبل الحفظ/],['unknown_outcome',/لم تتضح/],['other',/لم تتضح/]]){
+  const calls=[];
+  const record=await discoverPilot(freshSource(200,{requestId:id,status},calls));
+  const reminder=pilotReminder(record);
+  assert.equal(reminder.readOnly,true);
+  assert.equal(reminder.text,pilotStatusText(status));
+  assert.match(reminder.text,expected);
+  assert.doesNotMatch(reminder.text,/ابدأ من جديد|الطلب محفوظ|انتهت مدتها/);
+  assert.deepEqual(calls.map(([method])=>method),['GET','GET']);
+ }
+ assert.match(pilotStatusText(),/لم تتضح/);
+});
+
+test('operator waiting copy preserves the stage and does not change the regular traveler outcome',()=>{
+ const outcome=Object.freeze({kind:'wait',stage:'planning',text:'original'});
+ assert.strictEqual(pilotWaitView(outcome,'running',false),outcome);
+ assert.deepEqual(pilotWaitView(outcome,'running',true),{...outcome,text:pilotStatusText('running')});
+ assert.equal(outcome.text,'original');
 });
