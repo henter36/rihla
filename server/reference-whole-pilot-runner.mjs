@@ -40,11 +40,11 @@ function exclusiveWrite(path,body){
  try{writeFileSync(path,JSON.stringify(body,null,2),{flag:'wx',mode:0o600,flush:true})}
  catch(error){throw fail(error.code==='EEXIST'?'PILOT_RUN_ALREADY_CLAIMED':'PILOT_REPORT_WRITE_FAILED')}
 }
-async function transport(env,fetcher,ledger){
+async function transport(env,fetcher,ledger,onDiagnostic){
  const {input}=wholeReferencePilotCase();
  const {modelInput,ownedAppointments,tripDays}=referenceWholeInput(input);
  const {task,strategy,version,fingerprint,instructions,format}=referenceWholeTaskDefinition();
- const raw=await requestReferencePlanPilot({...modelInput,ownedAppointments},{env,fetcher,ledger,tripDays,instructions,format});
+ const raw=await requestReferencePlanPilot({...modelInput,ownedAppointments},{env,fetcher,ledger,tripDays,instructions,format,onDiagnostic});
  return {identity:{task,strategy,version,fingerprint},raw};
 }
 export async function runApprovedWholePilot(runId,{env=process.env,fetcher=globalThis.fetch,ledger}={}){
@@ -62,14 +62,16 @@ export async function runApprovedWholePilot(runId,{env=process.env,fetcher=globa
  if(existsSync(resultPath))throw fail('PILOT_RUN_ALREADY_CLAIMED');
  exclusiveWrite(claimPath,claim);
  const started=performance.now();
- let report;
+ let report,transportDiagnostic={outcome:'not_observed',providerRequestId:null,httpStatus:null};
  try{
-  const response=await transport(config,fetcher,ledger);
+  const response=await transport(config,fetcher,ledger,value=>{transportDiagnostic=value});
   const measured=wholeReferencePilotReport(response,{env:config,elapsedMs:Math.round(performance.now()-started)});
   report={...claim,status:'reported',...measured,providerExecution:'response_returned'};
  }catch(error){
   report={...claim,status:'failed_or_unknown',elapsedMs:Math.round(performance.now()-started),errorCode:errorCode(error)};
  }
+ // The report is operator-only; never store raw headers, exception text or body here.
+ report.transportDiagnostic=transportDiagnostic;
  exclusiveWrite(resultPath,report);
  return report;
 }
