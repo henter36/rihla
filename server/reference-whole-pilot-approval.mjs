@@ -1,0 +1,34 @@
+// Private operator-side record. The record references consent obtained out of
+// band; it is not a signature or a substitute for that consent.
+import {closeSync,constants,fstatSync,lstatSync,openSync,readSync,realpathSync,statSync} from 'node:fs';
+import {isAbsolute,join} from 'node:path';
+import {SECOND_ID,SECOND_RUN} from './reference-whole-pilot-selection.mjs';
+
+function localReceipt(path){
+ const before=lstatSync(path);
+ if(!before.isFile()||before.nlink!==1||(before.mode&0o077)!==0||before.size>4096)return null;
+ const fd=openSync(path,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
+ try{
+  const after=fstatSync(fd);
+  if(!after.isFile()||after.nlink!==1||after.dev!==before.dev||after.ino!==before.ino||
+   (after.mode&0o077)!==0||after.uid!==process.getuid?.())return null;
+  const bytes=Buffer.alloc(4097),n=readSync(fd,bytes,0,bytes.length,null);
+  return n<=4096?JSON.parse(bytes.subarray(0,n).toString('utf8')):null;
+ }finally{closeSync(fd)}
+}
+
+export function readSecondPilotApproval(env,preflight,now=Date.now()){
+ if(env.RIHLA_WHOLE_SOL_LIVE_WEB!=='1'||preflight.approvedRunId!==SECOND_RUN||
+  !isAbsolute(env.RIHLA_REFERENCE_PILOT_DIR??'')||!isAbsolute(env.RIHLA_USAGE_DB??''))return null;
+ try{
+  const directory=realpathSync(env.RIHLA_REFERENCE_PILOT_DIR),info=statSync(directory);
+  if(!info.isDirectory()||(info.mode&0o077)!==0||info.uid!==process.getuid?.())return null;
+  const r=localReceipt(join(directory,SECOND_RUN+'.approval.json'));
+  if(r?.version!==1||r.scope!=='one_live_open_search_from_operator_web'||r.runId!==SECOND_RUN||
+   r.requestId!==SECOND_ID||r.model!=='gpt-6.2-sol'||r.requestFingerprint!==preflight.requestFingerprint||
+   typeof r.decisionRef!=='string'||!/^Sentinel_[a-f0-9]{32}$/.test(r.decisionRef)||
+   r.usageDatabase!==env.RIHLA_USAGE_DB||!Number.isSafeInteger(r.approvedAt)||!Number.isSafeInteger(r.expiresAt)||
+   r.approvedAt>now||r.expiresAt<=now||r.expiresAt-r.approvedAt>3600000)return null;
+  return {decisionRef:r.decisionRef,expiresAt:r.expiresAt};
+ }catch{return null}
+}
