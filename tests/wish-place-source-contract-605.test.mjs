@@ -55,7 +55,10 @@ test('selection takes a server reference only; the receipt validates for new and
 
 test('the places read: live carries details, unavailable carries none, text needs a place; one revision with evidence', () => {
   ok('WishlistWithPlacesProposed', ex.readWithPlaces.response);
-  const [live, unavailable, legacy] = ex.readWithPlaces.response.items;
+  const items = ex.readWithPlaces.response.items;
+  const [live, unavailable] = items;
+  const legacy = items.find(item => item.kind === 'text');
+  ok('WishlistTextItemProposed', legacy);
   assert.notEqual(live.visitWindowEvidence, null);
   bad('WishlistPlaceItemProposed', {...live, details: null});
   bad('WishlistPlaceItemProposed', {...unavailable, details: live.details});
@@ -74,6 +77,79 @@ test('the places read: live carries details, unavailable carries none, text need
   bad('Wishlist', ex.readWithPlaces.response);
 });
 
+test('saved label: each field keeps its own independent source; nothing stored from Google', () => {
+  const items = ex.readWithPlaces.response.items;
+  const w1 = items.find(item => item.id === 'w-1');
+  ok('WishPlaceSavedLabelProposed', w1.savedLabel);
+  assert.notEqual(w1.savedLabel.name.source, w1.savedLabel.address.source);
+  const field = w1.savedLabel.name;
+  for (const source of ['google_places', 'traveler']) bad('WishPlaceSavedLabelProposed', {...w1.savedLabel, name: {...field, source}});
+  bad('WishPlaceSavedLabelProposed', {...w1.savedLabel, address: {...w1.savedLabel.address, value: '   '}});
+  bad('WishPlaceSavedLabelProposed', {...w1.savedLabel, name: {...field, reviewBeforePublic: true}});
+  bad('WishPlaceSavedLabelProposed', {...w1.savedLabel, location: {lat: 1, lng: 2}});
+  bad('WishPlaceSavedLabelProposed', {...w1.savedLabel, name: {...field, attribution: {name: 'x', url: 'http://example.test'}}});
+  ok('WishPlaceSavedLabelProposed', {name: field, address: null});
+  const idOnly = items.find(item => item.kind === 'place' && item.savedLabel === null && item.savedPhotos.length === 0);
+  ok('WishlistPlaceItemProposed', idOnly);
+  const noLabel = {...w1};
+  delete noLabel.savedLabel;
+  bad('WishlistPlaceItemProposed', noLabel);
+  // The old read shows the saved name and the neutral label only for the missing field.
+  ok('WishlistItem', ex.readWithPlaces.legacyReadOfLabeledItem);
+  const w4 = items.find(item => item.id === 'w-4');
+  assert.equal(ex.readWithPlaces.legacyReadOfLabeledItem.title, w4.savedLabel.name.value);
+  assert.equal(w4.savedLabel.address, null);
+  assert.equal(ex.readWithPlaces.legacyReadOfLabeledItem.place, 'مكان محفوظ');
+  // A field that needs attribution is not shown by the old read, which cannot carry it.
+  const legacyAttributed = ex.readWithPlaces.legacyReadOfAttributedField;
+  ok('WishlistItem', legacyAttributed);
+  bad('WishlistItem', {...legacyAttributed, attribution: w1.savedLabel.address.attribution});
+  assert.notEqual(w1.savedLabel.address.attribution, null);
+  assert.equal(legacyAttributed.place, 'مكان محفوظ');
+  assert.equal(legacyAttributed.title, w1.savedLabel.name.value);
+  // A revoked right removes only the affected field and photo, never the wish.
+  ok('WishlistPlaceItemProposed', ex.afterRightRevoked.item);
+  assert.equal(ex.afterRightRevoked.item.savedLabel.address, null);
+  assert.equal(ex.afterRightRevoked.item.id, 'w-1');
+});
+
+test('saved photos: rights per action; stored file or source link; independent of the name; no Google photos', () => {
+  const items = ex.readWithPlaces.response.items;
+  const w1 = items.find(item => item.id === 'w-1');
+  const [stored, link] = w1.savedPhotos;
+  ok('WishPlaceSavedPhotoProposed', stored);
+  ok('WishPlaceSavedPhotoProposed', link);
+  bad('WishPlaceSavedPhotoProposed', {...stored, source: 'google_places'});
+  bad('WishPlaceSavedPhotoProposed', {...stored, rights: {...stored.rights, binary: false}});
+  bad('WishPlaceSavedPhotoProposed', {...link, rights: {...link.rights, binary: true}});
+  bad('WishPlaceSavedPhotoProposed', {...link, contentHash: 'a'.repeat(64)});
+  bad('WishPlaceSavedPhotoProposed', {...link, url: 'data:image/png;base64,AA=='});
+  // A stored photo is an owned asset path, never an absolute or data URL (GPT review on 596ef38).
+  for (const url of ['https://elsewhere.test/p.jpg', 'data:image/svg+xml,<svg onload=x>', '/assets/wishlist/' + 'a'.repeat(100000),
+    '/assets/wishlist/short', '/assets/wishlist/../secret1234567890', '//elsewhere.test/assets/wishlist/abcdefghijklmnop']) {
+    bad('WishPlaceSavedPhotoProposed', {...stored, url});
+    bad('WishPlaceSavedPhotoProposed', {...stored, thumbUrl: url});
+  }
+  ok('WishPlaceSavedPhotoProposed', {...link, url: 'https://elsewhere.test/p.jpg'});
+  bad('WishPlaceSavedPhotoProposed', {...stored, rights: {...stored.rights, display: false}});
+  bad('WishPlaceSavedPhotoProposed', {...stored, authors: []});
+  bad('WishPlaceSavedPhotoProposed', {...stored, contentHash: 'abc'});
+  bad('WishPlaceSavedPhotoProposed', {...stored, license: {name: '   ', url: null}});
+  bad('WishPlaceSavedPhotoProposed', {...stored, reviewBeforePublic: true});
+  // Photos stand without a name (GPT review on 84945e1).
+  const photosOnly = items.find(item => item.savedLabel === null && item.savedPhotos.length > 0);
+  ok('WishlistPlaceItemProposed', photosOnly);
+  // Every stored photo in the examples has a unique content hash within its wish.
+  for (const item of items.filter(i => i.kind === 'place')) {
+    const hashes = item.savedPhotos.map(ph => ph.contentHash).filter(Boolean);
+    assert.equal(new Set(hashes).size, hashes.length, item.id);
+  }
+  bad('WishlistPlaceItemProposed', {...w1, savedPhotos: new Array(13).fill(stored)});
+  const noPhotos = {...w1};
+  delete noPhotos.savedPhotos;
+  bad('WishlistPlaceItemProposed', noPhotos);
+});
+
 test('export: the full envelope moves wishes to wishlistItems; none inside trips; place has ID, text has text', () => {
   ok('PrivacyExportWithWishlistsProposed', ex.export);
   const [place, text] = ex.export.wishlistItems;
@@ -90,6 +166,17 @@ test('export: the full envelope moves wishes to wishlistItems; none inside trips
   bad('WishlistExportItemProposed', {...place, placeRef: null});
   bad('WishlistExportItemProposed', {...text, placeRef: place.placeRef});
   bad('WishlistExportItemProposed', {...text, title: null});
+  bad('WishlistExportItemProposed', {...text, savedLabel: place.savedLabel});
+  const [ref] = place.savedPhotos;
+  for (const key of ['url', 'thumbUrl', 'rights']) bad('WishlistExportItemProposed', {...place, savedPhotos: [{...ref, [key]: 'https://example.test/p.jpg'}]});
+  bad('WishlistExportItemProposed', {...text, savedPhotos: [ref]});
+  const linkRef = place.savedPhotos.find(photo => photo.availability === 'link');
+  bad('WishlistExportItemProposed', {...place, savedPhotos: [{...ref, contentHash: null}]});
+  bad('WishlistExportItemProposed', {...place, savedPhotos: [{...linkRef, contentHash: 'a'.repeat(64)}]});
+  // The export is complete: the response cap does not cut it.
+  const many = Array.from({length: 13}, (_, n) => ({...ref, id: 'ph-x' + n, contentHash: n.toString(16).padStart(64, '0')}));
+  ok('WishlistExportItemProposed', {...place, savedPhotos: many});
+  assert.equal(place.savedLabel.address.source, 'open_data');
   bad('WishlistExportItemProposed', {...place, details: ex.readWithPlaces.response.items[0].details});
   for (const extra of [{visitWindowEvidence: null}, {receipt: {}}, {resultId: 'res-7c1e'}]) {
     bad('WishlistExportItemProposed', {...place, ...extra});

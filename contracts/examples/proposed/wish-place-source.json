@@ -1,7 +1,7 @@
 {
   "status": "proposed",
   "issue": "#605",
-  "note": "بيانات اصطناعية. لا يُحفظ من المزود إلا placeId؛ الاسم والعنوان والإسنادات تُقرأ لحظيًا ولا تُحفظ (قرار المالك 18 ديسمبر). التصدير يشمل placeRef في wishlistItems.",
+  "note": "بيانات اصطناعية. محتوى Google المباشر معرّف فقط مع القراءة اللحظية؛ يُحفظ مع الرغبة ما هو مؤهل من مصدر مستقل (مخرجات النموذج، القواعد المفتوحة، المملوك)، بمصدر وحق لكل حقل وأصل (#605، #529 قرار 19 ديسمبر 7853748396). التصدير يشمل placeRef وsavedLabel ومراجع الصور.",
   "search": {
     "request": {
       "baseRevision": 4,
@@ -95,6 +95,85 @@
             "provider": "google_places",
             "placeId": "SYNTH_place_001"
           },
+          "savedLabel": {
+            "name": {
+              "value": "متحف تجريبي للفنون",
+              "source": "model_research",
+              "sourceRef": "https://example.test/museum-official",
+              "attribution": null,
+              "retrievedAt": "2026-12-10T08:00:01.000Z"
+            },
+            "address": {
+              "value": "شارع تجريبي 12، إسطنبول",
+              "source": "open_data",
+              "sourceRef": "https://example.test/open-places/123",
+              "attribution": {
+                "name": "Overture Maps Foundation (تجريبي)",
+                "url": "https://example.test/overture"
+              },
+              "retrievedAt": "2026-12-10T08:00:02.000Z"
+            }
+          },
+          "savedPhotos": [
+            {
+              "id": "ph-1",
+              "availability": "stored",
+              "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "url": "/assets/wishlist/synthAssetph1Full0001",
+              "thumbUrl": "/assets/wishlist/synthAssetph1Thumb001",
+              "width": 1200,
+              "height": 800,
+              "alt": "واجهة متحف تجريبي للفنون",
+              "source": "wikimedia_commons",
+              "sourceUrl": "https://example.test/commons/File:Museum.jpg",
+              "license": {
+                "name": "CC BY-SA 4.0",
+                "url": "https://example.test/licenses/by-sa-4.0"
+              },
+              "authors": [
+                {
+                  "name": "مصوّر تجريبي",
+                  "url": "https://example.test/u/1"
+                }
+              ],
+              "rights": {
+                "metadata": true,
+                "display": true,
+                "binary": true,
+                "reuse": true
+              },
+              "savedAt": "2026-12-10T08:00:05.000Z"
+            },
+            {
+              "id": "ph-2",
+              "availability": "link",
+              "contentHash": null,
+              "url": "https://example.test/official/hall.jpg",
+              "thumbUrl": null,
+              "width": null,
+              "height": null,
+              "alt": "قاعة العرض الرئيسية",
+              "source": "model_research",
+              "sourceUrl": "https://example.test/official/gallery",
+              "license": {
+                "name": "عرض بالرابط وفق شروط الموقع الرسمي",
+                "url": "https://example.test/official/terms"
+              },
+              "authors": [
+                {
+                  "name": "المتحف التجريبي",
+                  "url": "https://example.test/official"
+                }
+              ],
+              "rights": {
+                "metadata": true,
+                "display": true,
+                "binary": false,
+                "reuse": false
+              },
+              "savedAt": "2026-12-10T08:00:06.000Z"
+            }
+          ],
           "details": {
             "name": "متحف تجريبي للفنون",
             "address": "شارع تجريبي 12، إسطنبول",
@@ -137,11 +216,69 @@
             "provider": "google_places",
             "placeId": "SYNTH_place_002"
           },
+          "savedLabel": null,
+          "savedPhotos": [],
           "details": null,
           "detailsStatus": "unavailable",
           "duration": null,
           "note": null,
           "addedAt": "2026-12-11T08:00:00.000Z",
+          "source": "discovery",
+          "visitWindowEvidence": null
+        },
+        {
+          "id": "w-4",
+          "kind": "place",
+          "placeRef": {
+            "provider": "google_places",
+            "placeId": "SYNTH_place_004"
+          },
+          "savedLabel": {
+            "name": {
+              "value": "سوق تجريبي مسقوف",
+              "source": "model_research",
+              "sourceRef": null,
+              "attribution": null,
+              "retrievedAt": "2026-12-12T08:00:01.000Z"
+            },
+            "address": null
+          },
+          "savedPhotos": [
+            {
+              "id": "ph-3",
+              "availability": "stored",
+              "contentHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "url": "/assets/wishlist/synthAssetph3Full0001",
+              "thumbUrl": "/assets/wishlist/synthAssetph3Thumb001",
+              "width": 1200,
+              "height": 800,
+              "alt": "مدخل السوق المسقوف",
+              "source": "wikimedia_commons",
+              "sourceUrl": "https://example.test/commons/File:Market.jpg",
+              "license": {
+                "name": "CC BY-SA 4.0",
+                "url": "https://example.test/licenses/by-sa-4.0"
+              },
+              "authors": [
+                {
+                  "name": "مصوّر تجريبي",
+                  "url": "https://example.test/u/1"
+                }
+              ],
+              "rights": {
+                "metadata": true,
+                "display": true,
+                "binary": true,
+                "reuse": true
+              },
+              "savedAt": "2026-12-10T08:00:05.000Z"
+            }
+          ],
+          "details": null,
+          "detailsStatus": "unavailable",
+          "duration": 45,
+          "note": null,
+          "addedAt": "2026-12-12T08:00:00.000Z",
           "source": "discovery",
           "visitWindowEvidence": null
         },
@@ -156,6 +293,53 @@
           "source": "manual",
           "needsPlace": true,
           "visitWindowEvidence": null
+        },
+        {
+          "id": "w-6",
+          "kind": "place",
+          "placeRef": {
+            "provider": "google_places",
+            "placeId": "SYNTH_place_006"
+          },
+          "savedLabel": null,
+          "savedPhotos": [
+            {
+              "id": "ph-4",
+              "availability": "stored",
+              "contentHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "url": "/assets/wishlist/synthAssetph4Full0001",
+              "thumbUrl": "/assets/wishlist/synthAssetph4Thumb001",
+              "width": 1200,
+              "height": 800,
+              "alt": "منظر الحديقة التجريبية",
+              "source": "wikimedia_commons",
+              "sourceUrl": "https://example.test/commons/File:Garden.jpg",
+              "license": {
+                "name": "CC BY-SA 4.0",
+                "url": "https://example.test/licenses/by-sa-4.0"
+              },
+              "authors": [
+                {
+                  "name": "مصوّر تجريبي",
+                  "url": "https://example.test/u/1"
+                }
+              ],
+              "rights": {
+                "metadata": true,
+                "display": true,
+                "binary": true,
+                "reuse": true
+              },
+              "savedAt": "2026-12-10T08:00:05.000Z"
+            }
+          ],
+          "details": null,
+          "detailsStatus": "unavailable",
+          "duration": null,
+          "note": null,
+          "addedAt": "2026-12-13T08:00:00.000Z",
+          "source": "discovery",
+          "visitWindowEvidence": null
         }
       ]
     },
@@ -169,7 +353,27 @@
       "addedAt": "2026-12-11T08:00:00.000Z",
       "source": "discovery"
     },
-    "evidenceNote": "دليل ساعات مخزن من فحص سابق، يُعرض كما هو؛ قد يحتاج تحديثًا قبل «جد له وقتًا» وفق قاعدة 14 يومًا، وليس إثبات صلاحية جديدًا."
+    "evidenceNote": "دليل ساعات مخزن من فحص سابق، يُعرض كما هو؛ قد يحتاج تحديثًا قبل «جد له وقتًا» وفق قاعدة 14 يومًا، وليس إثبات صلاحية جديدًا.",
+    "legacyReadOfLabeledItem": {
+      "id": "w-4",
+      "title": "سوق تجريبي مسقوف",
+      "place": "مكان محفوظ",
+      "duration": 45,
+      "candidateId": null,
+      "note": null,
+      "addedAt": "2026-12-12T08:00:00.000Z",
+      "source": "discovery"
+    },
+    "legacyReadOfAttributedField": {
+      "id": "w-1",
+      "title": "متحف تجريبي للفنون",
+      "place": "مكان محفوظ",
+      "duration": 90,
+      "candidateId": null,
+      "note": "قبل الغداء",
+      "addedAt": "2026-12-10T08:00:00.000Z",
+      "source": "discovery"
+    }
   },
   "errors": [
     {
@@ -253,6 +457,63 @@
           "provider": "google_places",
           "placeId": "SYNTH_place_001"
         },
+        "savedLabel": {
+          "name": {
+            "value": "متحف تجريبي للفنون",
+            "source": "model_research",
+            "sourceRef": "https://example.test/museum-official",
+            "attribution": null,
+            "retrievedAt": "2026-12-10T08:00:01.000Z"
+          },
+          "address": {
+            "value": "شارع تجريبي 12، إسطنبول",
+            "source": "open_data",
+            "sourceRef": "https://example.test/open-places/123",
+            "attribution": {
+              "name": "Overture Maps Foundation (تجريبي)",
+              "url": "https://example.test/overture"
+            },
+            "retrievedAt": "2026-12-10T08:00:02.000Z"
+          }
+        },
+        "savedPhotos": [
+          {
+            "id": "ph-1",
+            "availability": "stored",
+            "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "source": "wikimedia_commons",
+            "sourceUrl": "https://example.test/commons/File:Museum.jpg",
+            "license": {
+              "name": "CC BY-SA 4.0",
+              "url": "https://example.test/licenses/by-sa-4.0"
+            },
+            "authors": [
+              {
+                "name": "مصوّر تجريبي",
+                "url": "https://example.test/u/1"
+              }
+            ],
+            "savedAt": "2026-12-10T08:00:05.000Z"
+          },
+          {
+            "id": "ph-2",
+            "availability": "link",
+            "contentHash": null,
+            "source": "model_research",
+            "sourceUrl": "https://example.test/official/gallery",
+            "license": {
+              "name": "عرض بالرابط وفق شروط الموقع الرسمي",
+              "url": "https://example.test/official/terms"
+            },
+            "authors": [
+              {
+                "name": "المتحف التجريبي",
+                "url": "https://example.test/official"
+              }
+            ],
+            "savedAt": "2026-12-10T08:00:06.000Z"
+          }
+        ],
         "title": null,
         "place": null,
         "duration": 90,
@@ -264,6 +525,8 @@
         "itemId": "w-3",
         "kind": "text",
         "placeRef": null,
+        "savedLabel": null,
+        "savedPhotos": [],
         "title": "سوق قديم",
         "place": "إسطنبول",
         "duration": 60,
@@ -271,5 +534,91 @@
         "addedAt": "2026-12-09T08:00:00.000Z"
       }
     ]
+  },
+  "afterRightRevoked": {
+    "note": "سُحب حق صورة ph-1 وحق حقل العنوان: يُزالان وحدهما، ويبقى الاسم والصورة الأخرى والرغبة.",
+    "item": {
+      "id": "w-1",
+      "kind": "place",
+      "placeRef": {
+        "provider": "google_places",
+        "placeId": "SYNTH_place_001"
+      },
+      "savedLabel": {
+        "name": {
+          "value": "متحف تجريبي للفنون",
+          "source": "model_research",
+          "sourceRef": "https://example.test/museum-official",
+          "attribution": null,
+          "retrievedAt": "2026-12-10T08:00:01.000Z"
+        },
+        "address": null
+      },
+      "savedPhotos": [
+        {
+          "id": "ph-2",
+          "availability": "link",
+          "contentHash": null,
+          "url": "https://example.test/official/hall.jpg",
+          "thumbUrl": null,
+          "width": null,
+          "height": null,
+          "alt": "قاعة العرض الرئيسية",
+          "source": "model_research",
+          "sourceUrl": "https://example.test/official/gallery",
+          "license": {
+            "name": "عرض بالرابط وفق شروط الموقع الرسمي",
+            "url": "https://example.test/official/terms"
+          },
+          "authors": [
+            {
+              "name": "المتحف التجريبي",
+              "url": "https://example.test/official"
+            }
+          ],
+          "rights": {
+            "metadata": true,
+            "display": true,
+            "binary": false,
+            "reuse": false
+          },
+          "savedAt": "2026-12-10T08:00:06.000Z"
+        }
+      ],
+      "details": {
+        "name": "متحف تجريبي للفنون",
+        "address": "شارع تجريبي 12، إسطنبول",
+        "retrievedAt": "2027-01-02T10:05:00.000Z",
+        "attributions": [
+          {
+            "kind": "google",
+            "name": "Google Maps",
+            "url": null
+          },
+          {
+            "kind": "third_party",
+            "name": "دليل تجريبي للمتاحف",
+            "url": "https://example.test/museums"
+          }
+        ]
+      },
+      "detailsStatus": "live",
+      "duration": 90,
+      "note": "قبل الغداء",
+      "addedAt": "2026-12-10T08:00:00.000Z",
+      "source": "discovery",
+      "visitWindowEvidence": {
+        "sourceKind": "model_research",
+        "checkedAt": "2026-12-18T07:55:00.000Z",
+        "timeZone": "Europe/Istanbul",
+        "windows": [
+          {
+            "date": "2027-01-02",
+            "start": 600,
+            "end": 700
+          }
+        ]
+      }
+    }
   }
 }
