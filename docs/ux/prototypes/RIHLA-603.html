@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0c4c42"><title>رِحلة | البرنامج والتعديل · 603</title>
+<style>
+:root{--paper:#f5f6f1;--ink:#143a33;--muted:#516b66;--line:#dbe6df;--green:#006658;--mint:#e6f5ee;--cream:#fff3d6;--red:#9a332b}*{box-sizing:border-box;min-width:0}body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.55 system-ui,Arial,sans-serif;overflow-wrap:anywhere}header{background:#fff;border-bottom:1px solid var(--line)}.frame,main{max-width:1100px;margin:auto;padding:16px 24px}.frame,.row,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.frame,.spread{justify-content:space-between}.brand{font-size:26px;color:var(--green);font-weight:750}h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,4vw,34px);line-height:1.32}h2{font-size:20px;line-height:1.5}h3{font-size:17px}small,.muted{font-size:14px;color:var(--muted)}.stack{display:grid;gap:14px;align-content:start}.layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);align-items:start;gap:20px}.card{background:white;border:1px solid var(--line);border-radius:22px;padding:19px;box-shadow:0 7px 24px #193f3109}.notice,.soft,.error{padding:12px;border-radius:13px;font-size:14px}.notice{color:#774a04;background:var(--cream)}.soft{background:var(--mint);color:#155d4b}.error{background:#fff0eb;color:var(--red)}button,input,select{font:inherit;color:inherit;min-height:44px;border-radius:13px;padding:8px 13px}button{background:white;color:var(--green);font-weight:650;border:1px solid var(--line);cursor:pointer}button.primary{background:var(--green);border-color:var(--green);color:white}button:disabled{opacity:.5;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #bc7611;outline-offset:2px}input,select{width:100%;border:1px solid #c8d7d0;background:white;min-height:48px}input[type=date]{max-width:100%;padding:8px}label{display:grid;gap:6px;font-weight:600}nav{display:flex;gap:6px;flex-wrap:wrap}nav button[aria-current=page]{background:var(--mint)}.full{width:100%}.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}.line{border-top:1px solid var(--line);padding-top:12px}.day{border-inline-start:3px solid #a9d5c5;padding-inline-start:12px;display:grid;gap:7px}.tag{display:inline-block;background:var(--mint);color:#155d4b;border-radius:18px;font-size:13px;padding:3px 9px}.tag.warn{background:var(--cream);color:#774a04}.option{border:1px solid var(--line);padding:10px;border-radius:13px;display:grid;gap:6px}.selected{border-color:var(--green);background:#f6fbf8}.status:empty{display:none}details summary{cursor:pointer;font-weight:600;color:var(--green);min-height:44px;padding-block:10px}[hidden]{display:none!important}#trips button{text-align:right}footer{text-align:center;color:var(--muted);font-size:13px;padding:18px}@media(max-width:690px){.layout{grid-template-columns:1fr}.frame,main{padding:13px 14px}.card{padding:14px}.brand{font-size:23px}nav button{padding-inline:10px}}@media(max-width:350px){.pair{grid-template-columns:1fr}}
+button,select,summary{min-height:44px}summary{display:flex;align-items:center}summary:before{content:'＋';margin-left:8px}details[open] summary:before{content:'−'}#demo{display:flex;gap:8px;flex-wrap:wrap}#demo button{flex:1}#demo button[aria-pressed=true]{background:var(--green);color:white}#editor{border:1px solid var(--line);border-radius:16px;padding:14px;background:var(--paper)}
+</style>
+</head>
+<body>
+<header><div class="frame"><span class="brand">رِحلة</span><nav aria-label="التنقل"><button id="startTab" aria-current="page">رحلة جديدة</button><button id="myTab">رحلاتي</button></nav></div></header>
+<main class="stack">
+<div id="demo"><button id="newDemo">١ · إعداد رحلة</button><button id="editDemo">٢ · تعديل رحلة محفوظة</button></div><small>محاكاة تفاعلية ببيانات تجريبية. لا اتصال أو دفع أو حجز. يبدأ كل خيار تجربة مستقلة.</small>
+<details class="card"><summary>لوحة المشغّل · حالات الاختبار وسجل المحاولة</summary>
+<div class="stack">
+<label for="scenario">حالة المصدر/المشغل<select id="scenario">
+<option value="blocked">لا مضيف حي معتمد</option><option value="unauthorized">الحساب غير مأذون</option><option value="auto">عرض المسار الكامل</option><option value="pilot">محاكاة مضيف معتمد — المحاولة غير مستخدمة</option><option value="claimed">سبق حجز المحاولة ونتيجتها مجهولة</option><option value="replay">تقرير معايرة سابق — قراءة فقط</option><option value="fixture">المضيف الاصطناعي الحالي</option><option value="protected">عينة مستقلة: تعديل زيارة مع موعد محمي</option>
+</select></label>
+<button id="loadCase">تهيئة هذه المحاكاة من جديد</button>
+<div id="pilotControls" class="stack" hidden><p class="muted">محاكاة أحداث الخادم بعد الإرسال، لا أزرار للمسافر في المنتج.</p><button id="serverReport">محاكاة وصول تقرير مطابق</button><button id="serverInvalid">محاكاة وصول تقرير يحتاج مراجعة</button><label for="saveMode">استجابة الحفظ<select id="saveMode"><option value="normal">إيصال مكتمل</option><option value="lost">فقد الرد بعد الكتابة</option></select></label></div>
+<div id="editControls" hidden><button id="concurrent">محاكاة تغيير محفوظ من جهاز آخر</button></div>
+<div id="evidence" class="soft" role="status"></div>
+</div></details>
+<section id="start" class="card stack">
+<h1>وجهتك القادمة</h1><p class="muted">ابدأ من المدن والتواريخ دون فرض وسيلة نقل أو مبيت أو نقطة بداية اليوم.</p>
+<label for="origin">مدينة المغادرة<input id="origin" value="الرياض"></label>
+<label for="destination">الوجهات<input id="destination" value="مدريد وإشبيلية"></label>
+<div class="pair"><label for="firstDate">الانطلاق<input id="firstDate" type="date" value="2026-12-22"></label><label for="lastDate">العودة<input id="lastDate" type="date" value="2026-12-25"></label></div>
+<p class="muted">بالغان وطفل · التخطيط فقط. لا حجز أو دفع. لن يُستدعى النموذج إذا كانت حالة المحاولة مجهولة.</p>
+<div id="sourceStatus" role="status"></div>
+<button id="send" class="primary full">أعد لي البرنامج</button>
+<button id="read" class="full" hidden>تحقق من حالة الطلب نفسه</button>
+</section>
+<section id="myTrips" class="card stack" hidden><h1>رحلاتي</h1><div id="trips" class="stack"></div><button id="recover" class="full" hidden>تحقق من الحفظ</button></section>
+<section id="program" class="stack" hidden>
+<div class="row spread"><div><h1 id="tripTitle"></h1><p id="tripMeta" class="muted"></p></div><span id="tripState" class="tag"></span></div>
+<div id="sourceBanner" class="notice"></div>
+<div class="layout">
+<div class="card stack"><h2>البرنامج</h2><div id="days" class="stack"></div>
+<div id="editor" class="line stack" hidden>
+<h3>تعديل موعد المقهى · ٢٣ ديسمبر</h3>
+<p>الزيارة ٣٠ دقيقة، ثم ٣٠ دقيقة للوصول إلى البرادو. الموعد ثابت عند 10:30.</p><label for="editTime">وقت الزيارة المقترح<select id="editTime"><option  value="08:30">08:30</option><option selected value="09:00">09:00</option><option  value="09:30">09:30</option><option  value="09:45">09:45</option><option  value="10:15">10:15</option></select></label>
+<button id="preview" class="full">معاينة الأثر</button>
+<div id="delta" role="status"></div>
+<div class="actions"><button id="applyEdit" class="primary" disabled>اعتمد التعديل</button><button id="cancelEdit">إلغاء المعاينة</button></div>
+</div></div>
+<aside class="stack">
+<div class="card stack"><h2>الطيران والتنقل</h2><div id="flights" class="stack"></div></div>
+<div class="card stack"><h2>المبيت</h2><div id="lodging" class="stack"></div></div>
+<button id="save" class="primary full">احفظ للتخطيط</button>
+<button id="checkSaved" hidden>تحقق من الحفظ دون إعادته</button>
+<p id="feedback" class="muted status" role="status"></p>
+</aside>
+</div>
+</section>
+</main><footer>رِحلة · تجربة الويب الموحّدة · 603</footer>
+<script>
+'use strict';
+// Pure state machine for a synthetic review fixture. Counters are simulated, not network evidence.
+const approved={origin:'الرياض',destination:'مدريد وإشبيلية',startDate:'2026-12-22',endDate:'2026-12-25',adults:2,children:1};
+const fixtureDays=[
+ {date:'22 ديسمبر',city:'مدريد',visits:[{id:'d1',text:'جولة مرنة في وسط مدريد',time:'16:00'}]},
+ {date:'23 ديسمبر',city:'مدريد',visits:[{id:'d2-flex',text:'مقهى في وسط المدينة',time:'08:30'},{id:'d2-other',text:'زيارة الحديقة',time:'13:00'}]},
+ {date:'24 ديسمبر',city:'إشبيلية',visits:[{id:'d3',text:'انتقال تقديري بالقطار ثم جولة المدينة القديمة',time:null}]},
+ {date:'25 ديسمبر',city:'إشبيلية',visits:[{id:'d4',text:'جولة صباحية مرنة قبل العودة',time:null}]}
+];
+const flights=[{title:'الرياض ← مدريد',pick:'رحلة مباشرة مقترحة',alternatives:['رحلة مع توقف']},{title:'مدريد ← إشبيلية',pick:'قطار مقترح',alternatives:['سيارة']},{title:'إشبيلية ← الرياض',pick:'رحلة مع ربط مقترحة',alternatives:['رحلة بربط آخر']}];
+const lodging=[{city:'مدريد',nights:2,pick:'إقامة قرب المركز',alternatives:['إقامة قرب المحطة']},{city:'إشبيلية',nights:1,pick:'إقامة قرب المركز التاريخي',alternatives:['إقامة قرب محطة القطار']}];
+const clone=structuredClone;
+const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function plan(kind){
+ const days=clone(fixtureDays);
+ Object.assign(days[1].visits[0],{duration:30,transit:30});
+ if(kind==='protected') days[1].visits.splice(1,0,{id:'d2-protected',text:'موعد البرادو المحمي (عينة)',time:'10:30',protected:true});
+ return {owner:"demo",id:kind==='protected'?'edit-sample':'pilot-sample',revision:kind==='protected'?2:1,kind,request:clone(approved),days,
+  flights:clone(flights),lodging:clone(lodging),total:null,bookingExecuted:false};
+}
+function init(scenario='auto'){
+ const state={scenario,phase:'idle',serverReport:null,draft:null,saved:null,expected:null,requests:0,saves:0,reads:0,edits:0,editPreview:null};
+ if(scenario==='claimed') state.phase='unknown';
+ if(scenario==='replay'){state.phase='unknown';state.serverReport={kind:'replay',status:'conditional_draft',journey:plan('replay')};}
+ if(scenario==='protected'){state.phase='saved';state.saved=plan('protected');}
+ return state;
+}
+const canRequest=s=>s.phase==='idle'&&['auto','pilot','fixture'].includes(s.scenario);
+function dispatch(s,input){
+ if(!canRequest(s)||!equal(input,approved)) return false;
+ s.requests++;s.phase='unknown';
+ // A claimed operation stays unknown until an authoritative response is read.
+ // Client timeout or reload must not reset it to idle.
+ if(s.scenario==='auto'){s.serverReport={kind:'simulated-live',status:'conditional_draft',journey:plan('simulated-live')};readOutcome(s)}
+ if(s.scenario==='fixture') s.serverReport={kind:'fixture',status:'conditional_draft',journey:plan('fixture')};
+ return true;
+}
+function simulateReport(s,valid){
+ if(s.phase!=='unknown'||!['pilot','claimed'].includes(s.scenario)||s.serverReport) return false;
+ // Scenario panel only. Completion of an earlier external claim is replay, not web execution.
+ const kind=s.scenario==='pilot'&&s.requests===1?'simulated-live':'replay';
+ s.serverReport={kind,status:valid?'conditional_draft':'review_needed',journey:valid?plan(kind):null};return true;
+}
+function readOutcome(s){
+ s.reads++;
+ if(s.phase!=='unknown'||!s.serverReport)return false;
+ if(s.serverReport.status!=='conditional_draft'){s.phase='review';return false;}
+ s.draft=clone(s.serverReport.journey);s.phase='draft';return true;
+}
+function save(s,loseReply=false){
+ if(s.phase!=='draft'||s.saves!==0||!s.draft) return false;
+ s.saves++;s.expected=clone({...s.draft,revision:2});s.saved=clone(s.expected);
+ s.phase='save-unknown';if(!loseReply)recoverSave(s);return true;
+}
+function recoverSave(s,record=s.saved){
+ s.reads++;
+ if(!['saved','save-unknown'].includes(s.phase)||!s.expected||!equal(record,s.expected))return false;
+ s.phase='saved';return true;
+}
+function previewEdit(s,time){
+ const current=s.saved;
+ if(!current||s.phase!=='saved'||current.owner!=='demo'||!['08:30','09:00','09:30','09:45','10:15'].includes(time))return null;
+ const visits=current.days[1].visits, original=visits.find(v=>v.id==='d2-flex'), next=visits[visits.indexOf(original)+1];
+ if(!original||original.protected||original.booked)return {ok:false,reason:'هذه الزيارة مرتبطة بموعد ثابت.'};
+ if(time===original.time)return {ok:false,reason:'اختر وقتًا مختلفًا عن الوقت المحفوظ.'};
+ if(!Number.isFinite(original.transit)||!next?.time)return {ok:false,reason:'نحتاج إلى التحقق من الانتقال قبل تأكيد الوصول.'};
+ const mins=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
+ const clock=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+ const end=mins(time)+original.duration, arrival=end+original.transit, gap=mins(next.time)-arrival;
+ if(gap<0)return {ok:false,reason:'ستصل الساعة '+clock(arrival)+' بعد الموعد بـ '+(-gap)+' دقيقة. اختر وقتًا أبكر.'};
+ const proposed=clone(current);
+ Object.assign(proposed.days[1].visits.find(v=>v.id===original.id),{time,leave:clock(end),arrive:clock(arrival)});
+ return {ok:true,owner:current.owner,activityId:original.id,intent:'moveStart',baseRevision:current.revision,tripId:current.id,from:original.time,to:time,proposed,arrival:clock(arrival),gap};
+}
+function applyEdit(s,p){
+ if(!p?.ok||!s.saved||p.tripId!==s.saved.id||p.baseRevision!==s.saved.revision)return false;
+ const valid=previewEdit(s,p.to);
+ if(!valid?.ok||!equal(valid,p))return false;
+ s.saved={...valid.proposed,revision:s.saved.revision+1};s.edits++;s.editPreview=null;return true;
+}
+const $=id=>document.getElementById(id), key='rihla-unified-603-v1';
+function restore(){try{return JSON.parse(sessionStorage.getItem(key)||'null')||init();}catch{return init();}}
+let state=restore(),shown=null;
+const persist=()=>{try{sessionStorage.setItem(key,JSON.stringify(state))}catch{}};
+const show=(id,on)=>{$(id).hidden=!on;};
+function item(cls,txt){const el=document.createElement('div');el.className=cls;el.textContent=txt;return el;}
+function navigate(page){show('start',page==='start');show('myTrips',page==='my');show('program',page==='program');$('startTab').setAttribute('aria-current',page==='my'?'false':'page');$('myTab').setAttribute('aria-current',page==='my'?'page':'false');}
+function input(){return {origin:$('origin').value.trim(),destination:$('destination').value.trim(),startDate:$('firstDate').value,endDate:$('lastDate').value,adults:2,children:1};}
+function audit(){
+ $('newDemo').setAttribute('aria-pressed',String(state.scenario==='auto'));
+ $('editDemo').setAttribute('aria-pressed',String(state.scenario==='protected'));
+ $('evidence').textContent='عدادات محاكاة فقط: إرسال '+state.requests+' · حفظ تخطيط '+state.saves+' · قراءات '+state.reads+' · تعديلات '+state.edits+' · المصدر '+(state.serverReport?.kind||state.scenario)+' · الحالة '+state.phase+' · هوية النموذج: غير متحققة (محاكاة) · لا اتصال فعلي';
+ show('pilotControls',['pilot','claimed','fixture','replay'].includes(state.scenario));show('editControls',state.scenario==='protected');
+ $('serverReport').disabled=!(state.phase==='unknown'&&['pilot','claimed'].includes(state.scenario)&&!state.serverReport);
+ $('serverInvalid').disabled=$('serverReport').disabled;
+}
+function renderStart(){
+ navigate('start');
+ const messages={auto:'ستحصل على برنامج لأربعة أيام مع خيارات التنقل والإقامة.',blocked:'إعداد البرنامج غير متاح الآن. لم نرسل طلبك.',unauthorized:'لا يمكن فتح هذه التجربة بهذا الحساب.',pilot:'راجع تفاصيل الرحلة ثم ابدأ الإعداد.',claimed:'سبق حجز هذه المحاولة. استرجع الحالة فقط.',replay:'تقرير محفوظ سابقًا؛ استرجاع فقط، وليس بحثًا جديدًا من الويب.',fixture:'المصدر الاصطناعي فقط؛ لا مزود حي.',protected:'هذه عينة تعديل محفوظة مستقلة؛ افتحها من رحلاتي.'};
+ let msg=messages[state.scenario];
+ if(state.phase==='unknown')msg='لم تصل النتيجة بعد. يمكنك متابعة الطلب نفسه من رحلاتي.';
+ else if(state.phase==='review')msg='النتيجة تحتاج مراجعة؛ لا تحفظ ولا تعيد الإعداد.';
+ else if(state.phase==='draft'||state.phase==='saved'||state.phase==='save-unknown')msg='افتح رحلاتي لمتابعة البرنامج.';
+ else if(canRequest(state)&&!equal(input(),approved))msg='هذه التجربة مخصصة للرياض ومدريد وإشبيلية من 22 إلى 25 ديسمبر.';
+ $('sourceStatus').className=canRequest(state)&&equal(input(),approved)?'soft':'notice';$('sourceStatus').textContent=msg;
+ $('send').disabled=!canRequest(state)||!equal(input(),approved);
+ show('read',state.phase==='unknown');audit();
+}
+function source(kind){return {fixture:'عينة اصطناعية — لا بحث أو مزود حي',replay:'قراءة تقرير سابق — لا استدعاء جديد من الويب','simulated-live':'برنامج تجريبي · الأسعار والتوافر غير مؤكدين',protected:'موعد البرادو ثابت. يمكنك تغيير وقت المقهى في اليوم الثاني.'}[kind];}
+function renderPlan(p,saved){
+ shown=clone(p);navigate('program');$('tripTitle').textContent='مدريد وإشبيلية';$('tripMeta').textContent='22–25 ديسمبر · أربعة أيام · بالغان وطفل';
+ $('tripState').textContent=saved?'محفوظة للتخطيط · إصدار '+p.revision:'مسودة للتخطيط';$('sourceBanner').textContent=source(p.kind);
+ $('program').append($('editor'));
+ $('days').replaceChildren(...p.days.map(day=>{
+  const el=item('day','');el.append(item('',day.date+' · '+day.city),...day.visits.map(v=>item('',(v.time?v.time+' · ':'')+v.text+(v.arrive?' · المغادرة '+v.leave+' · الوصول '+v.arrive:''))));
+  return el;
+ }));
+ $('flights').replaceChildren(...p.flights.map(f=>{const el=item('option',f.title);el.append(item('selected','ترشيح النموذج (عينة): '+f.pick),...f.alternatives.map(a=>item('muted','بديل: '+a)));return el;}));
+ $('lodging').replaceChildren(...p.lodging.map(l=>{const el=item('option',l.city+' · '+l.nights+' '+(l.nights===1?'ليلة':'ليلتان'));el.append(item('selected','ترشيح النموذج (عينة): '+l.pick),...l.alternatives.map(a=>item('muted','بديل: '+a)));return el;}));
+ $('lodging').append(item('muted','إجمالي الرحلة غير معلوم؛ لا ادعاء سعر أو حجز.'));
+ $('save').disabled=state.phase!=='draft';$('save').textContent=saved?'حُفظت للتخطيط':state.phase==='save-unknown'?'نتيجة الحفظ غير مؤكدة':'احفظ للتخطيط';
+ show('checkSaved',state.phase==='save-unknown');show('editor',saved);if(saved){$('days').children[1].append($('editor'));$('editor').querySelector('p').textContent=p.kind==='protected'?'الزيارة ٣٠ دقيقة، ثم ٣٠ دقيقة للوصول إلى البرادو. الموعد ثابت عند 10:30.':'الزيارة ٣٠ دقيقة، ثم ٣٠ دقيقة للوصول إلى الحديقة عند 13:00.';}
+ $('feedback').textContent=saved?'قُرئت الرحلة دون إعادة التوليد.':state.phase==='save-unknown'?'تحقق من السجل قبل أي محاولة أخرى.':'';
+ $('delta').textContent='';$('applyEdit').disabled=true;state.editPreview=null;audit();
+}
+function renderTrips(){
+ navigate('my');const el=$('trips');el.replaceChildren();
+ const add=(label,handler)=>{const b=document.createElement('button');b.className='full';b.textContent=label;b.addEventListener('click',handler);el.append(b);};
+ if(state.phase==='unknown')add('طلب إعداد قيد التحقق — اقرأ الحالة',()=>{readOutcome(state);persist();state.draft?renderPlan(state.draft,false):renderStart();});
+ if(state.phase==='draft')add('مدريد وإشبيلية · مسودة غير محفوظة',()=>renderPlan(state.draft,false));
+ if(state.phase==='save-unknown')el.append(item('notice','الحفظ غير مؤكد. تحقق من السجل، ولا تُرسل حفظًا آخر.'));
+ if(state.saved&&state.phase==='saved') add('مدريد وإشبيلية · أربعة أيام · إصدار '+state.saved.revision,()=>{state.reads++;persist();renderPlan(state.saved,true);});
+ if(!el.children.length)el.append(item('muted','لا توجد رحلة محفوظة في هذه الحالة.'));
+ show('recover',state.phase==='save-unknown');audit();
+}
+function verifyReceipt(){
+ const ok=recoverSave(state);persist();if(ok)renderPlan(state.saved,true);else{$('feedback').textContent='تعذر مطابقة السجل؛ لا نعيد الحفظ.';audit();}
+}
+$('loadCase').addEventListener('click',()=>{state=init($('scenario').value);for(const [id,val] of [['origin',approved.origin],['destination',approved.destination],['firstDate',approved.startDate],['lastDate',approved.endDate]])$(id).value=val;
+ $('saveMode').value='normal';persist();state.scenario==='protected'?renderTrips():renderStart();});
+$('startTab').addEventListener('click',renderStart);$('myTab').addEventListener('click',renderTrips);
+for(const id of ['origin','destination','firstDate','lastDate'])$(id).addEventListener('input',renderStart);
+$('send').addEventListener('click',()=>{dispatch(state,input());persist();state.draft?renderPlan(state.draft,false):renderStart();});
+$('read').addEventListener('click',()=>{readOutcome(state);persist();state.draft?renderPlan(state.draft,false):renderStart();});
+$('serverReport').addEventListener('click',()=>{simulateReport(state,true);persist();audit();});
+$('serverInvalid').addEventListener('click',()=>{simulateReport(state,false);persist();audit();});
+$('save').addEventListener('click',()=>{save(state,$('saveMode').value==='lost');persist();renderPlan(state.phase==='saved'?state.saved:state.draft,state.phase==='saved');});
+$('recover').addEventListener('click',verifyReceipt);$('checkSaved').addEventListener('click',verifyReceipt);
+$('preview').addEventListener('click',()=>{state.editPreview=shown?.id===state.saved?.id&&shown?.revision===state.saved?.revision?previewEdit(state,$('editTime').value):{ok:false,reason:'النسخة المعروضة أقدم من السجل؛ افتح الرحلة من رحلاتي.'};const p=state.editPreview;
+ $('delta').className=p?.ok?'soft':'error';$('delta').textContent=p?.ok?'المقهى: '+p.from+' ← '+p.to+' · الوصول '+p.arrival+' · المتبقي '+p.gap+' دقيقة. تبقى بقية الزيارات والأيام والطيران والمبيت كما هي.':p?.reason||'المعاينة غير متاحة.';
+ $('applyEdit').disabled=!p?.ok;});
+$('cancelEdit').addEventListener('click',()=>{state.editPreview=null;$('delta').textContent='';$('applyEdit').disabled=true;});
+$('editTime').addEventListener('change',()=>{$('cancelEdit').click();});
+$('concurrent').addEventListener('click',()=>{if(state.scenario==='protected'&&state.saved){state.saved.revision++;state.saved.note='تحديث من جهاز آخر';persist();audit();}});
+$('applyEdit').addEventListener('click',()=>{const ok=applyEdit(state,state.editPreview);persist();if(ok){renderPlan(state.saved,true);$('feedback').textContent='حُفظ الوقت الجديد. بقيت بقية الرحلة كما هي.';}else{$('delta').className='error';$('delta').textContent='الإصدار الذي عاينته لم يعد صالحًا. افتح الرحلة من رحلاتي قبل تعديل جديد.';$('applyEdit').disabled=true;}});
+for(const [id,mode] of [['newDemo','auto'],['editDemo','protected']])$(id).onclick=()=>{$('scenario').value=mode;$('loadCase').click();if(mode==='protected')renderPlan(state.saved,true);};
+$('scenario').value=state.scenario;
+if(state.phase==='saved'||state.phase==='save-unknown'||state.phase==='draft'||state.phase==='unknown')renderTrips();else renderStart();
+</script>
+</body>
+</html>
