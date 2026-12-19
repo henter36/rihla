@@ -220,7 +220,7 @@ function webHarness(t,fetcher,overrides={}){
 const pilotInput=()=>structuredClone(wholeReferencePilotCase().input);
 test('web adapter checks the dedicated owner, exact authorized scenario and configured environment before dispatch',async t=>{
  let calls=0;
- const h=webHarness(t,async()=>{calls++;throw Error('must not call')},{OPENAI_API_KEY:''});
+ const h=webHarness(t,async()=>{calls++;throw new Error('must not call')},{OPENAI_API_KEY:''});
  const web=h.access(),input=pilotInput();
  assert.throws(()=>createWholePilotWebAccess({env:h.config,ownerId:'other',authorize:()=>true}),{code:'PILOT_WEB_OPERATOR_REQUIRED'});
  h.revoke();
@@ -274,7 +274,7 @@ test('web adapter hands off the same metered report, waits during a concurrent s
 });
 test('web adapter reads claim-only, malformed, orphaned and subsequently completed reports without another dispatch',async t=>{
  let calls=0;
- const h=webHarness(t,async()=>{calls++;throw Error('must not call')});
+ const h=webHarness(t,async()=>{calls++;throw new Error('must not call')});
  const web=h.access(),input=pilotInput(),pair=capture();
  const reportPath=join(h.dir,runId+'.json'),claimPath=join(h.dir,runId+'.claim.json');
  writeFileSync(reportPath,JSON.stringify(pair.report));
@@ -302,7 +302,7 @@ test('web adapter does not publish a benchmark mismatch or retry a failed provid
  assert.equal(Object.hasOwn(result,'projection'),false);
  assert.equal((await web.start(input)).reason,'pilot_context_review');
  assert.equal(calls,1);
- const failed=webHarness(t,async()=>{throw Error('network uncertainty')});
+ const failed=webHarness(t,async()=>{throw new Error('network uncertainty')});
  const other=failed.access();
  assert.equal((await other.start(input)).status,'unknown_outcome');
  assert.equal((await failed.access().start(input)).status,'unknown_outcome');
