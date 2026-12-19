@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {openUsageLedger} from '../server/provider-usage.mjs';
 import {APPROVED_WHOLE_PILOT_RUN,runApprovedWholePilot,wholePilotPreflight} from '../server/reference-whole-pilot-runner.mjs';
 import {wholeReferencePilotCase,wholeReferencePilotReport} from '../server/reference-whole-pilot-report.mjs';
+import {createWholeReferenceOperatorServer} from '../server/reference-whole-device-fixture.mjs';
 import {createWholePilotWebAccess,WHOLE_PILOT_WEB_OWNER} from '../server/reference-whole-pilot-web-access.mjs';
 import {referenceWholeTaskDefinition} from '../server/reference-whole-task-definition.mjs';
 import {replayWholeReferencePilot} from '../server/reference-whole-pilot-replay.mjs';
@@ -320,4 +321,73 @@ test('web adapter checks authorization again after a response and recovers only 
  h.allow();
  const recovered=await h.access().start(input);
  assert.equal(recovered.source,'recorded_report');assert.equal(recovered.status,'conditional_draft');assert.equal(calls,1);
+});
+
+// Same authenticated HTTP routes and SQLite ownership ledger as the web
+// fixture, but the only model transport is the approved pilot adapter.
+test('operator loopback publishes the fixed pilot response once, saves and recovers it under its session',async t=>{
+ let calls=0;
+ const h=webHarness(t,async()=>{throw new Error('unused test transport')});
+ const host=createWholeReferenceOperatorServer({env:h.config,ledger:h.ledger,
+  fetcher:async()=>{calls++;return {ok:true,json:async()=>raw()}}});
+ t.after(()=>host.close());
+ const base=await host.listen(),[owner]=host.accounts,id=pilotInput().requestId;
+ const headers={Authorization:'Bearer '+owner.token,'Content-Type':'application/json'};
+ const get=async(path,input,auth=headers)=>{
+  const r=await fetch(base+path,{headers:auth,...(input===undefined?{}:{method:'POST',body:JSON.stringify(input)})});
+  return {status:r.status,body:await r.json()};
+ };
+ const healthResponse=await get('/health',undefined,{});
+ assert.equal(healthResponse.body.providerResponses,'operator-pilot-test');
+ assert.equal(healthResponse.body.openaiConfigured,false);
+ assert.equal(host.accounts.length,1);
+ assert.equal(owner.id,WHOLE_PILOT_WEB_OWNER);
+ assert.equal((await get('/itineraries/request-id',undefined,{})).status,401);
+ assert.equal((await get('/itineraries/request-id')).body.requestId,id);
+ const jobs='/itineraries/jobs',draftPath='/itineraries/'+id;
+ assert.equal((await get(jobs,{...pilotInput(),originCountry:'different'})).status,400);
+ assert.equal((await get(jobs,{...pilotInput(),requestId:'00000000-0000-4000-8000-000000000000'})).status,400);
+ assert.equal(calls,0);
+ const input=pilotInput();delete input.originCountry;
+ const accepted=await get(jobs,input);
+ assert.equal(accepted.status,202);
+ for(let i=0;i<100;i++){
+  const s=await get(jobs+'/'+id);
+  if(s.body.status==='draft_ready')break;
+  assert.equal(s.body.status,'running');
+  await new Promise(resolve=>setTimeout(resolve,10));
+ }
+ const approval={saveMode:'planning',baseRevision:1,acceptTentativeActivities:true};
+ assert.equal((await get(draftPath+'/approve',approval)).status,409);
+ const preview=await get(draftPath);
+ assert.equal(preview.status,200);
+ assert.deepEqual(preview.body.journey,sample.draft.journey);
+ const first=await get(draftPath+'/approve',approval);
+ assert.equal(first.status,201);
+ assert.deepEqual((await get(draftPath+'/approve',approval)).body,first.body);
+ assert.deepEqual((await get('/trips/'+first.body.trip.id+'/model')).body.journey,preview.body.journey);
+ assert.equal((await get('/me/trips')).body.trips.length,1);
+ assert.equal((await get(jobs,input)).body.savedTripId,first.body.trip.id);
+ assert.equal(calls,1);
+ assert.deepEqual(host.inspectOwner(owner.id),{attempts:1,drafts:0,trips:1});
+ const evidence=host.pilotEvidence();
+ assert.equal(evidence.source,'new_response');
+ assert.equal(evidence.recordedTransport,'injected_test');
+ assert.equal(evidence.providerExecutionVerified,false);
+ assert.equal(Object.hasOwn(evidence,'projection'),false);
+ // Restarted temporary host can replay only the durable pilot report; no
+ // second dispatch. It does not claim to retain the old temporary trip.
+ await host.close();
+ const again=createWholeReferenceOperatorServer({env:h.config,ledger:h.ledger,
+  fetcher:async()=>{throw new Error('must never dispatch again')}});
+ t.after(()=>again.close());
+ const secondBase=await again.listen(),secondOwner=again.accounts[0];
+ const secondHeaders={Authorization:'Bearer '+secondOwner.token,'Content-Type':'application/json'};
+ const response=await fetch(secondBase+jobs,{method:'POST',headers:secondHeaders,body:JSON.stringify(input)});
+ assert.equal(response.status,202);
+ await response.json();
+ for(let i=0;i<100&&!again.pilotEvidence();i++)await new Promise(resolve=>setTimeout(resolve,10));
+ assert.equal(again.pilotEvidence()?.source,'recorded_report');
+ assert.equal(again.pilotEvidence()?.dispatchAttempted,false);
+ assert.equal(h.ledger.status(h.config).providers.find(row=>row.provider==='openai').attempts,1);
 });
