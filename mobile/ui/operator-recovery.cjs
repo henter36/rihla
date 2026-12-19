@@ -14,6 +14,10 @@ function pilotStatusText(status){
  }
 }
 
+function pilotWaitView(outcome,status,operatorPilot){
+ return operatorPilot?{...outcome,text:pilotStatusText(status)}:outcome;
+}
+
 // The authenticated operator host owns exactly one approved case. A session
 // may outlive its tab, and missing browser storage says nothing about dispatch.
 async function discoverPilot(source){
@@ -42,4 +46,4 @@ function pilotReminder(record){
   readOnly:true,
  };
 }
-module.exports={discoverPilot,pilotReminder,pilotStatusText};
+module.exports={discoverPilot,pilotReminder,pilotStatusText,pilotWaitView};

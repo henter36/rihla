@@ -14,7 +14,7 @@ import ReferencePlan from '../ReferencePlan';
 const nt=require('../new-trip-model.cjs');
 const {pointChoices,changeBase}=require('../day-base.cjs');
 const gj=require('../generation-job.cjs');
-const {pilotStatusText}=require('../operator-recovery.cjs');
+const {pilotStatusText,pilotWaitView}=require('../operator-recovery.cjs');
 const gf=require('../../generation-form.cjs');
 const em=require('../edit-model.cjs');
 const ap=require('../auto-places.cjs');
@@ -296,7 +296,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   const o=gj.jobOutcome(status,form.wholeJourney);
   // Keep both the pending ID and the attempt key. The same input must read this job back.
   if(o.kind==='verify'){setWait(null);setError(api.operatorPilot?PILOT_PENDING:o.text);setStep('basics');return}
-  if(o.kind==='wait'){setWait(api.operatorPilot?{...o,text:pilotStatusText(status.status)}:o);setStep('generating');timer.current=setTimeout(()=>poll(id,n+1),gj.pollDelay(n));return}
+  if(o.kind==='wait'){setWait(pilotWaitView(o,status.status,api.operatorPilot));setStep('generating');timer.current=setTimeout(()=>poll(id,n+1),gj.pollDelay(n));return}
   if(o.kind==='draft'){
    call(api.read(id),d=>showDraft(d,id),()=>setStep('basics'),api.operatorPilot?()=>PILOT_PENDING:nt.generationError);
    return;

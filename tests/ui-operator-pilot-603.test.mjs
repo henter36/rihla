@@ -116,7 +116,7 @@ test('operator recovery displays a read-only path even if the original inputs ar
  assert.doesNotMatch(outcome,/approveReference|saveReference|onPress=\{generate\}/);
 });
 
-const {discoverPilot,pilotReminder,pilotStatusText}=await import('../mobile/ui/operator-recovery.cjs');
+const {discoverPilot,pilotReminder,pilotStatusText,pilotWaitView}=await import('../mobile/ui/operator-recovery.cjs');
 function freshSource(status,data,calls){
  return createApiSource({base,token,health:injected,fetcher:async(url,init)=>{
   calls.push([init.method,url]);
@@ -167,4 +167,11 @@ test('operator status distinguishes unavailable, waiting and draft without imply
   assert.deepEqual(calls.map(([method])=>method),['GET','GET']);
  }
  assert.match(pilotStatusText(),/لم تتضح/);
+});
+
+test('operator waiting copy preserves the stage and does not change the regular traveler outcome',()=>{
+ const outcome=Object.freeze({kind:'wait',stage:'planning',text:'original'});
+ assert.strictEqual(pilotWaitView(outcome,'running',false),outcome);
+ assert.deepEqual(pilotWaitView(outcome,'running',true),{...outcome,text:pilotStatusText('running')});
+ assert.equal(outcome.text,'original');
 });
