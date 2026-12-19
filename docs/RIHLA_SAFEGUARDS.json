@@ -6549,6 +6549,35 @@
           "contains": "same-named branches stay distinct"
         }
       ]
+    },
+    {
+      "id": "library.model-task-context",
+      "area": "مكتبة الأماكن والصور",
+      "rule": "تستفيد مهمة الرحلة من ملاحظات المكتبة العامة المؤهلة كسياق مرشحات لا كحقائق مؤكدة لحظيًا؛ لا تمرر إلى القارئ أي سياق خاص أو حجوزات أو مواعيد أو هوية المسافر، ولا تسمح للمسافر بتزويد قارئ المكتبة أو نتائجها من الطلب. تبقى المواعيد المحمية والبحث المفتوح وتعريف المهمة كما هي، وتعطل المكتبة أو خلوها لا يعطل الطلب ولا يؤدي إلى إعادة طلب المزود.",
+      "value": "قراءة سياق واحدة في الشريحة الحالية بالوجهة أو المدينة المحددة، في طلب النموذج ذاته؛ ليست حدًا دائمًا لعدد استعلامات المكتبة",
+      "decision": {
+        "by": "design",
+        "ref": "#5 / #529 — قرار المالك 19 ديسمبر 2026، issuecomment-7853748396"
+      },
+      "gap": "مربوط حاليًا بنقل الرحلة الكاملة الاصطناعي v3 لإثبات وصول السياق. لا تعديل أو تفعيل لمسار المعايرة الحية؛ يلزم ربطه بالمسار المصرح به بعد المراجعة والتفويض، ثم حفظ المعرفة المؤهلة.",
+      "evidence": [
+        {
+          "file": "server/model-library-task-context.mjs",
+          "contains": "libraryIndex.modelPlaceKnowledge({destination})"
+        },
+        {
+          "file": "server/model-library-task-context.mjs",
+          "contains": "result.canApprove!==false||result.externalDiscoveryRequired!==true"
+        },
+        {
+          "file": "server/reference-whole-task-fixture.mjs",
+          "contains": "withModelLibraryKnowledge({...modelInput,ownedAppointments},libraryIndex)"
+        },
+        {
+          "file": "tests/model-library-task-context.test.mjs",
+          "contains": "empty, expired, unavailable or ineligible library preserves exactly the original request and open search"
+        }
+      ]
     }
   ]
 }
