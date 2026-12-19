@@ -27,7 +27,7 @@ const uiBase='http://127.0.0.1:8788';
 // injected transport; never let the example's verification or booking flags
 // stand in for provider evidence.
 function rawClaims(value){
- if(Array.isArray(value))return value.map(rawClaims);
+ if(Array.isArray(value))return value.map(item=>rawClaims(item));
  if(value===null||typeof value!=='object')return value;
  if(Object.hasOwn(value,'verification'))return {basis:value.basis,citations:[]};
  return Object.fromEntries(Object.entries(value).filter(([key])=>key!=='fetchedAt').map(([key,item])=>[key,rawClaims(item)]));
