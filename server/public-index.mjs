@@ -822,6 +822,31 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
     return {status:'index_examined',venues,sessions,hints,canApprove:false,externalDiscoveryRequired:true,note:'مرشحات تاريخية مرخصة للتخزين وفق سياسة المشغل؛ لا تؤكد الموقع أو الموعد أو السعر أو التوفر.'};
    });
   },
+  // Internal, read-only library source for model tasks. It is not a provider
+  // invocation, a booking check or a new HTTP operation.
+  modelPlaceKnowledge(input){
+   if(!only(input,['destination','query'])||!text(input.destination,200)||input.query!==undefined&&!text(input.query))throw fail('INDEX_LOOKUP_INVALID');
+   return transaction(()=>{
+    const n=current();purge(n);
+    const rows=db.prepare("SELECT id,parent,body,policy_id,expires_at FROM public_index_items WHERE destination=? AND kind='venue' ORDER BY checked DESC,id LIMIT 10001").all(norm(input.destination));
+    const observations=[];
+    for(const row of rows){
+     if(!policies.get(row.policy_id)?.allowSearchHints||excluded(row,n))continue;
+     const {name,aliases,city,country,sourceUrl,checkedAt}=JSON.parse(row.body);
+     if(input.query!==undefined&&![name,...aliases].some(a=>norm(a)===norm(input.query)))continue;
+     const identity=placeIdentity.byObservation(row.id);
+     if(identity?.observationState!=='present')continue;
+     // Keep observations separate even when labels match. Only an actual
+     // reviewed canonical identity may establish shared place equivalence.
+     observations.push({placeId:identity.placeId,canonicalPlaceId:identity.canonicalPlaceId??null,
+      name,aliases,city,country,sourceUrl,checkedAt,expiresAt:new Date(row.expires_at).toISOString(),
+      identityBasis:identity.identityBasis,branchIdentityVerified:identity.branchIdentityVerified,recheckRequired:true});
+     // Reuse the existing per-request hint budget; it is not a catalog cap.
+     if(observations.length===12)break;
+    }
+    return {status:'index_examined',observations,canApprove:false,externalDiscoveryRequired:true};
+   });
+  },
   // Internal identity references only; existing public/HTTP envelopes and
   // lookup eligibility are unchanged. Never use identity as verification.
   placeIdentityForObservation:id=>transaction(()=>{purge(current());return placeIdentity.byObservation(id)}),
