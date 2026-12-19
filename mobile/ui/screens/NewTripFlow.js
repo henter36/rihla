@@ -229,6 +229,17 @@ const referenceSaveLabel=(reference,busy)=>{
  return reference?.draftOnly?'احفظ كمسودة في «رحلاتي»':rv.SAVE.cta;
 };
 
+// Keep the legacy and model-authored views separate before rendering either one.
+function tripDisplay(draft,step,api,route){
+ const reference=draft&&rv.fromDraft(draft);
+ const partial=step==='plan'&&reference?.draftOnly&&api.readPartial;
+ const planned=!partial&&reference&&rv.planView(reference.plan);
+ const routeView=route&&em.routeView(route.template,route.selection,route.chosen,draft?.model);
+ // The legacy draft view needs the legacy model; the model's plan has its own view (#557).
+ const dv=draft&&!reference&&nt.draftView(draft);
+ return {reference,partial,planned,routeView,dv};
+}
+
 export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=null,onAttempt}){
  const [fields,setFields]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
  const [step,setStep]=useState(initialStep(resume));// basics → generating → draft → route → review
@@ -389,9 +400,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   setRoute({template:t,selection,chosen:em.carryChosen(selection,route.chosen)});setReview(null);setStep('route');
  });
  const approve=()=>call(api.approve(attempt,review.reviewId),r=>{onAttempt?.(null);onSaved(r.trip.id,r.trip.destination??form.destination.trim())});
- const reference=draft&&rv.fromDraft(draft);
- const partial=step==='plan'&&reference?.draftOnly&&api.readPartial;
- const planned=!partial&&reference&&rv.planView(reference.plan);
+ const {reference,partial,planned,routeView,dv}=tripDisplay(draft,step,api,route);
  const [checkingSave,setCheckingSave]=useState(false);
  const saving=useRef(false);
  const verifySave=async failure=>{
@@ -434,9 +443,6 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    if(out.reread){await api.read(attempt).then(d=>showDraft(d,attempt)).catch(()=>null)}
   }finally{saving.current=false;setBusy(false)}
  };
- const routeView=route&&em.routeView(route.template,route.selection,route.chosen,draft?.model);
- // The legacy draft view needs the legacy model; the model's plan has its own view (#557).
- const dv=draft&&!reference&&nt.draftView(draft);
  const placeList=ap.placesView(route);
  const back={basics:onCancel,draft:null,plan:null,outcome:null,route:()=>setStep('draft'),review:()=>setStep('route')}[step]??null;
 
