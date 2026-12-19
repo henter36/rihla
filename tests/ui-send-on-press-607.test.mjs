@@ -61,7 +61,7 @@ test('a second press reads the same attempt back; only a refusal or new inputs s
   const generate = flow.slice(flow.indexOf(' const generate=()=>{'), flow.indexOf(' const startOver='));
   assert.match(generate, /if\(sending\.current\)return;\n[^]*?if\(problem\)\{setError\(problem\);return\}\n {2}sending\.current=true;/);
   assert.match(generate, /if\(attempt&&\(api\.operatorPilot\|\|attemptKey===null\|\|attemptKey===nt\.attemptKey\(form\)\)\)return readBack\(attempt\);/);
-  assert.match(flow, /else if\(refused\(e\)\)\{forget\(\)\};?setStep\('basics'\)\}/);
+  assert.match(flow, /else if\(refused\(e\)\)\{forget\(\)\}\s*setStep\('basics'\);/);
   assert.match(flow, /const refused=e=>e!=null&&e\.status>=400&&e\.status<500&&e\.status!==408&&e\.status!==429;/);
   const readBack = flow.slice(flow.indexOf(' const readBack=id=>{'), flow.indexOf(' const send=()=>{'));
   assert.doesNotMatch(readBack, /requestId\(|acceptJob|generate\(/, 'reading back never sends');

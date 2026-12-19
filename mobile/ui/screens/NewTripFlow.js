@@ -273,7 +273,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const timer=useRef(null),alive=useRef(true);
  useEffect(()=>()=>{alive.current=false;clearTimeout(timer.current)},[]);
  const forget=()=>{onAttempt?.(null);setAttempt(null);setAttemptKey(null)};
- const stopJob=text=>{setWait(null);if(!api.operatorPilot)forget();setError(api.operatorPilot?PILOT_PENDING:text);setStep('basics')};
+ const stopJob=text=>{setWait(null);if(!api.operatorPilot){forget()}setError(api.operatorPilot?PILOT_PENDING:text);setStep('basics')};
  const [outcome,setOutcome]=useState(null);
  const follow=(status,id,n)=>{
   if(!alive.current)return;
@@ -320,7 +320,12 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   let id=null;
   call(api.requestId().then(({requestId})=>{id=requestId;setAttempt(requestId);setAttemptKey(key);const body=nt.buildRequest(form,requestId);return Promise.resolve(onAttempt?.(requestId,form.destination)).then(()=>submit(body))}),
    r=>r.draft?showDraft(r.draft,id):follow(r.status,id,0),
-   e=>{if(e.code===PILOT_INPUT_ERROR){forget();setError(PILOT_CASE)}else if(api.operatorPilot){setError(id===null?nt.generationError(e):PILOT_PENDING)}else if(refused(e)){forget()}setStep('basics')}).finally(()=>{sending.current=false});
+   e=>{
+    if(e.code===PILOT_INPUT_ERROR){forget();setError(PILOT_CASE)}
+    else if(api.operatorPilot){setError(id===null?nt.generationError(e):PILOT_PENDING)}
+    else if(refused(e)){forget()}
+    setStep('basics');
+   }).finally(()=>{sending.current=false});
  };
  const generate=()=>{
   if(sending.current)return;

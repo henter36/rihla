@@ -58,7 +58,7 @@ test('screens: kept on generate, cleared on save or dismiss and on sign-out; res
   assert.match(resume, /return legacyResume\(id\)/);
   assert.doesNotMatch(resume, /api\.generate|api\.requestId/);
   assert.match(store, /clear\(\) \{\n {6}remove\(key, 'snapshot'\);\n {6}remove\(key, 'optin'\);\n {6}remove\(key, 'pending'\);/);
-  assert.match(shell, /onDismiss:\(\)=>pending\.remember\(null\)/);
+  assert.match(shell, /onDismiss:source\.operatorPilot\?null:\(\)=>pending\.remember\(null\)/);
   assert.match(shell, /pending\.record&&!offline/);
   assert.match(trips, /accessibilityHint="يزيل التذكير من هذا الجهاز؛ لا يحذف شيئًا من الخادم"/);
 });
