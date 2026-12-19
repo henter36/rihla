@@ -19,6 +19,9 @@ const text=(x,max=240)=>typeof x==='string'&&x.trim().length>0&&x.length<=max&&!
 const key=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(x);
 const norm=x=>x.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+function modelVenueLabelKeys(b){
+ return [b.name,...b.aliases].map(name=>JSON.stringify([norm(b.city),norm(b.country),norm(name)]));
+}
 const clock=x=>Number.isSafeInteger(x)&&x>=0;
 const stamp=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(x)&&Number.isFinite(Date.parse(x))?Date.parse(x):null;
 const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
@@ -286,9 +289,6 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
    if(item.kind==='session')return v.venueId===b.venueId&&v.date===b.date&&v.zone===b.zone&&v.start===b.start&&v.end===b.end&&norm(v.name)===norm(b.name);
    return norm(v.city)===norm(b.city)&&norm(v.country)===norm(b.country)&&[v.name,...v.aliases].some(n=>[b.name,...b.aliases].some(m=>norm(n)===norm(m)));
   }).slice(0,20).map(r=>({id:r.id,name:JSON.parse(r.body).name,match:r.id===item.id?'same_source_identity':'possible_match_requires_review'}));
- }
- function modelVenueLabelKeys(b){
-  return [b.name,...b.aliases].map(name=>JSON.stringify([norm(b.city),norm(b.country),norm(name)]));
  }
  function unchangedModelVenue(old,x,now){
   const b=JSON.parse(old.body);
