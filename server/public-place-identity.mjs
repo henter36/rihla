@@ -1,11 +1,12 @@
 // #5: stable, opaque venue identity inside the existing public index DB.
-// A source observation is not a place identity. This first slice keeps
-// exact-source continuity only; reviewed cross-source groups remain separate.
+// Source anchors remain stable. Independently reviewed cross-source groups
+// add a separate opaque shared identity, without rewriting source anchors.
 import {createHash,randomUUID} from 'node:crypto';
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const norm=value=>value.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
 const fail=()=>Object.assign(new Error('INDEX_PLACE_IDENTITY_INPUT_INVALID'),{code:'INDEX_PLACE_IDENTITY_INPUT_INVALID'});
+const reviewError=code=>Object.assign(new Error(code),{code});
 const observationId=value=>typeof value==='string'&&/^venue:[a-f0-9]{64}$/.test(value);
 const placeId=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);
 
@@ -49,6 +50,17 @@ export function createPublicPlaceIdentityRegistry(db,policies){
   CREATE INDEX IF NOT EXISTS public_place_source_policy ON public_place_source_links(policy_id,rights_signature);
   CREATE INDEX IF NOT EXISTS public_place_source_place ON public_place_source_links(place_id);
   CREATE INDEX IF NOT EXISTS public_place_source_expiry ON public_place_source_links(rights_until);
+  CREATE TABLE IF NOT EXISTS public_place_reviewed_members(
+   observation_id TEXT PRIMARY KEY NOT NULL REFERENCES public_place_source_links(observation_id) ON DELETE CASCADE,
+   anchor_id TEXT NOT NULL REFERENCES public_place_entities(id),
+   group_id TEXT NOT NULL REFERENCES public_place_entities(id)
+  );
+  CREATE INDEX IF NOT EXISTS public_place_reviewed_group ON public_place_reviewed_members(group_id);
+  CREATE TABLE IF NOT EXISTS public_place_reviewed_aliases(
+   legacy_group_id TEXT PRIMARY KEY NOT NULL,
+   group_id TEXT NOT NULL REFERENCES public_place_entities(id)
+  );
+  CREATE INDEX IF NOT EXISTS public_place_reviewed_alias_group ON public_place_reviewed_aliases(group_id);
  `);
  const find=db.prepare('SELECT * FROM public_place_source_links WHERE observation_id=?');
  const entity=db.prepare('INSERT INTO public_place_entities(id) VALUES(?)');
@@ -64,6 +76,64 @@ export function createPublicPlaceIdentityRegistry(db,policies){
  const groups=db.prepare('SELECT DISTINCT policy_id,rights_signature FROM public_place_source_links');
  const revoke=db.prepare('DELETE FROM public_place_source_links WHERE policy_id=? AND rights_signature=?');
  const renew=db.prepare('UPDATE public_place_source_links SET rights_until=? WHERE policy_id=? AND rights_signature=? AND rights_until<>?');
+ const detach=db.prepare('DELETE FROM public_place_reviewed_members WHERE observation_id=?');
+ const reviewed=db.prepare('SELECT group_id FROM public_place_reviewed_members WHERE observation_id=? AND anchor_id=?');
+ const groupLinks=db.prepare('SELECT l.* FROM public_place_source_links l JOIN public_place_reviewed_members m ON m.observation_id=l.observation_id AND m.anchor_id=l.place_id WHERE m.group_id=? ORDER BY l.observation_id');
+ const alias=db.prepare('SELECT group_id FROM public_place_reviewed_aliases WHERE legacy_group_id=?');
+ const addAlias=db.prepare('INSERT OR IGNORE INTO public_place_reviewed_aliases VALUES(?,?)');
+ const addMember=db.prepare('INSERT OR IGNORE INTO public_place_reviewed_members VALUES(?,?,?)');
+ const addGroup=db.prepare('INSERT OR IGNORE INTO public_place_entities(id) VALUES(?)');
+ const aliasesFor=db.prepare('SELECT legacy_group_id FROM public_place_reviewed_aliases WHERE group_id=? ORDER BY legacy_group_id');
+ const removeGroup=db.prepare('DELETE FROM public_place_reviewed_members WHERE group_id=?');
+ const removeAliases=db.prepare('DELETE FROM public_place_reviewed_aliases WHERE group_id=?');
+ const legacyGroups=db.prepare("SELECT g.id FROM public_identity_groups g LEFT JOIN public_place_reviewed_aliases a ON a.legacy_group_id=g.id WHERE g.kind='venue' AND a.legacy_group_id IS NULL ORDER BY g.id");
+ const legacyMembers=db.prepare('SELECT item_id FROM public_identity_members WHERE group_id=? ORDER BY item_id');
+ const liveReview=db.prepare('SELECT 1 FROM public_identity_members m JOIN public_place_reviewed_aliases a ON a.legacy_group_id=m.group_id WHERE m.item_id=? AND a.group_id=?');
+ const reviewGroup=link=>reviewed.get(link.observation_id,link.place_id)?.group_id??null;
+ function reviewedPlan(legacyId,ids){
+  if(!placeId(legacyId)||ids.length<2)throw fail();
+  const links=ids.map(id=>find.get(id));
+  if(links.some(link=>!link))throw reviewError('INDEX_IDENTITY_LINK_CONFLICT');
+  const idsOfGroups=new Set([alias.get(legacyId)?.group_id,...links.map(link=>reviewGroup(link))].filter(Boolean));
+  // Never merge two previously approved identities without their own review.
+  if(idsOfGroups.size>1)throw reviewError('INDEX_IDENTITY_GROUP_MERGE_REVIEW_REQUIRED');
+  const groupId=idsOfGroups.values().next().value??legacyId;
+  const all=new Map([...groupLinks.all(groupId),...links].map(link=>[link.observation_id,link]));
+  const hosts=new Set();
+  // The durable group may still include a stale source observation. Its
+  // continuously authorized identity evidence is not permission to merge
+  // another key on the same host or a different locality.
+  for(const link of all.values()){
+   const host=policies.get(link.policy_id)?.host;
+   if(!host||hosts.has(host)||link.locality_signature!==links[0].locality_signature)throw reviewError('INDEX_IDENTITY_LINK_CONFLICT');
+   hosts.add(host);
+  }
+  return {groupId,links};
+ }
+ function linkReviewed(legacyId,ids){
+  const {groupId,links}=reviewedPlan(legacyId,ids);
+  addGroup.run(groupId);
+  addAlias.run(legacyId,groupId);
+  for(const link of links)addMember.run(link.observation_id,link.place_id,groupId);
+ }
+ function backfillReviewed(){
+  for(const row of legacyGroups.all()){
+   // Only groups still approved in the current index are migration evidence.
+   // Ambiguity in pre-existing groups must not prevent library reads/writes.
+   try{linkReviewed(row.id,legacyMembers.all(row.id).map(member=>member.item_id))}
+   catch(error){
+    if(!['INDEX_IDENTITY_LINK_CONFLICT','INDEX_IDENTITY_GROUP_MERGE_REVIEW_REQUIRED'].includes(error.code))throw error;
+   }
+  }
+ }
+ function unlinkReviewed(legacyId){
+  const id=alias.get(legacyId)?.group_id;
+  if(!id)return [];
+  const legacyIds=aliasesFor.all(id).map(row=>row.legacy_group_id);
+  removeGroup.run(id);
+  removeAliases.run(id);
+  return legacyIds;
+ }
  function observe(id,destination,body,policy){
   if(!observationId(id))throw fail();
   const previous=find.get(id);
@@ -71,6 +141,7 @@ export function createPublicPlaceIdentityRegistry(db,policies){
   // A changed branch/locality or disjoint primary names is ambiguous. Leave
   // the original opaque ID intact; never attach the new observation to it.
   if(!sameObservation(previous,destination,body,policy)){
+   if(previous)detach.run(id);
    idForPlace=randomUUID();
    entity.run(idForPlace);
   }
@@ -98,9 +169,13 @@ export function createPublicPlaceIdentityRegistry(db,policies){
   }
  }
  function view(link){
-  return {placeId:link.place_id,observationId:link.observation_id,
+  const groupId=reviewGroup(link);
+  const base={placeId:link.place_id,observationId:link.observation_id,
    observationState:currentRow.get(link.observation_id)?'present':'refresh_required',
    identityBasis:'exact_source_continuity',branchIdentityVerified:false};
+  // Historic reviewed continuity and a currently valid review are distinct.
+  return groupId?{...base,canonicalPlaceId:groupId,identityBasis:'reviewed_branch_continuity',
+   branchIdentityVerified:Boolean(liveReview.get(link.observation_id,groupId))}:base;
  }
  function byObservation(id){
   if(!observationId(id))throw fail();
@@ -112,8 +187,11 @@ export function createPublicPlaceIdentityRegistry(db,policies){
   if(!storedEntity.get(id))return null;
   // The durable ID survives a rights withdrawal or ambiguous re-assignment
   // with no source association. It contains no retrievable source content.
-  const observations=linksForPlace.all(id).map(link=>view(link));
-  return {placeId:id,observations,identityState:observations.length?'source_linked':'unlinked'};
+  const direct=linksForPlace.all(id),groupId=direct.length?reviewGroup(direct[0]):null;
+  const shared=groupLinks.all(groupId??id);
+  const observations=(shared.length?shared:direct).map(link=>view(link));
+  return {placeId:id,observations,identityState:observations.length?'source_linked':'unlinked',
+   ...(shared.length?{canonicalPlaceId:groupId??id}:{})};
  }
- return Object.freeze({observe,pruneRights,backfill,byObservation,byPlace});
+ return Object.freeze({observe,pruneRights,backfill,byObservation,byPlace,linkReviewed,backfillReviewed,unlinkReviewed});
 }
