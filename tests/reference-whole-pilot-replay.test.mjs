@@ -309,6 +309,92 @@ test('web adapter does not publish a benchmark mismatch or retry a failed provid
  assert.equal((await failed.access().start(input)).status,'unknown_outcome');
  assert.equal(failed.ledger.status(failed.config).providers.find(row=>row.provider==='openai').attempts,1);
 });
+async function recordedFailure(h,calls,expected){
+ const input=pilotInput(),web=h.access();
+ assert.equal((await web.start(input)).status,'unknown_outcome');
+ const path=join(h.dir,runId+'.json'),saved=readFileSync(path,'utf8'),report=JSON.parse(saved);
+ assert.equal(report.status,'failed_or_unknown');
+ assert.deepEqual(report.transportDiagnostic,expected);
+ // Neither recover nor a duplicate start on a new adapter can dispatch.
+ const restarted=h.access();
+ assert.equal(restarted.recover(input.requestId).status,'unknown_outcome');
+ assert.equal((await restarted.start(input)).status,'unknown_outcome');
+ assert.equal(readFileSync(path,'utf8'),saved);
+ assert.equal(calls(),1);
+ assert.equal(h.ledger.status(h.config).providers.find(row=>row.provider==='openai').attempts,1);
+ return report;
+}
+test('local pilot deadline is distinguished from a failed provider response and does not re-dispatch',async t=>{
+ const controller=new AbortController();
+ t.mock.method(AbortSignal,'timeout',()=>controller.signal);
+ let calls=0;
+ const h=webHarness(t,async(_url,{signal})=>{
+  calls++;
+  controller.abort(new DOMException('synthetic deadline','TimeoutError'));
+  signal.throwIfAborted();
+ });
+ await recordedFailure(h,()=>calls,{outcome:'rihla_timeout',providerRequestId:null,httpStatus:null});
+});
+test('HTTP 429 and 504 are provider responses not local deadlines and preserve OpenAI request IDs',async t=>{
+ for(const status of [429,504]){
+  let calls=0;
+  const h=webHarness(t,async()=>{
+   calls++;
+   return new Response('SYNTHETIC_PRIVATE_ERROR_BODY',{status,headers:{'x-request-id':'req_synthetic_'+status}});
+  });
+  const report=await recordedFailure(h,()=>calls,{outcome:'provider_http_error',providerRequestId:'req_synthetic_'+status,httpStatus:status});
+  assert.equal(report.errorCode,'PROVIDER_ERROR');
+  assert.doesNotMatch(JSON.stringify(report),/SYNTHETIC_PRIVATE_ERROR_BODY|synthetic-only/);
+ }
+});
+test('timeout while reading the body retains provider request ID from received headers',async t=>{
+ const controller=new AbortController();
+ t.mock.method(AbortSignal,'timeout',()=>controller.signal);
+ let calls=0;
+ const h=webHarness(t,async(_url,{signal})=>{
+  calls++;
+  return {ok:true,status:200,headers:new Headers({'x-request-id':'req_headers_arrived'}),json:async()=>{
+   controller.abort(new DOMException('synthetic deadline','TimeoutError'));
+   signal.throwIfAborted();
+  }};
+ });
+ await recordedFailure(h,()=>calls,{outcome:'rihla_timeout',providerRequestId:'req_headers_arrived',httpStatus:200});
+});
+test('unrelated transport error is uncertain, not a local deadline, and never repeated',async t=>{
+ let calls=0;
+ const h=webHarness(t,async()=>{calls++;throw new Error('SYNTHETIC_PRIVATE_EXCEPTION')});
+ const report=await recordedFailure(h,()=>calls,{outcome:'transport_error',providerRequestId:null,httpStatus:null});
+ assert.equal(report.errorCode,'PROVIDER_UNAVAILABLE');
+ assert.doesNotMatch(JSON.stringify(report),/SYNTHETIC_PRIVATE_EXCEPTION/);
+});
+test('invalid JSON retains only valid request ID metadata and does not re-dispatch',async t=>{
+ for(const id of ['req_malformed_response','sk-synthetic-secret','req_'+ 'x'.repeat(129)]){
+  let calls=0;
+  const h=webHarness(t,async()=>{
+   calls++;
+   return new Response('not json',{status:200,headers:{'x-request-id':id}});
+  });
+  await recordedFailure(h,()=>calls,{outcome:'response_read_error',providerRequestId:id==='req_malformed_response'?id:null,httpStatus:200});
+ }
+});
+test('successful read records only a request ID, not arbitrary headers or provider execution proof',async t=>{
+ let calls=0;
+ const h=webHarness(t,async()=>{
+  calls++;
+  return new Response(JSON.stringify(raw()),{status:200,headers:{'x-request-id':'req_successful','x-private-header':'SYNTHETIC_PRIVATE_HEADER'}});
+ });
+ const input=pilotInput(),fresh=await h.access().start(input);
+ assert.equal(fresh.status,'conditional_draft');
+ const saved=readFileSync(join(h.dir,runId+'.json'),'utf8');
+ assert.deepEqual(JSON.parse(saved).transportDiagnostic,{outcome:'response_received',providerRequestId:'req_successful',httpStatus:200});
+ assert.doesNotMatch(saved,/SYNTHETIC_PRIVATE_HEADER/);
+ const reopened=h.access().recover(input.requestId);
+ assert.equal(reopened.status,'conditional_draft');
+ assert.equal(reopened.providerExecutionVerified,false);
+ assert.equal(Object.hasOwn(reopened,'transportDiagnostic'),false);
+ assert.equal(calls,1);
+ assert.equal(h.ledger.status(h.config).providers.find(row=>row.provider==='openai').attempts,1);
+});
 test('web adapter checks authorization again after a response and recovers only for an authorized operator',async t=>{
  let calls=0,release,started;
  const entered=new Promise(resolve=>{started=resolve}),waiting=new Promise(resolve=>{release=resolve});
