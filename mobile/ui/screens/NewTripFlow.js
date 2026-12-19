@@ -20,7 +20,7 @@ const ap=require('../auto-places.cjs');
 const am=require('../auto-mode.cjs');
 const fm=require('../fixed-model.cjs');
 const rv=require('../reference-plan-view.cjs');
-const {recoverWholeSave}=require('../program-refresh.cjs');
+const {recoverWholeSave,uncertainWholeSave}=require('../program-refresh.cjs');
 const {savedRevision}=require('../whole-journey.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
@@ -389,27 +389,47 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const reference=draft&&rv.fromDraft(draft);
  const partial=step==='plan'&&reference?.draftOnly&&api.readPartial;
  const planned=!partial&&reference&&rv.planView(reference.plan);
+ const [checkingSave,setCheckingSave]=useState(false);
+ const saving=useRef(false);
+ const verifySave=async failure=>{
+  const saved=await recoverWholeSave(api,attempt,draft,failure).catch(()=>null);
+  if(!alive.current)return;
+  if(!saved){
+   setError('لم نتمكن من تأكيد الحفظ. يمكنك التحقق من حالة الطلب دون إعادة الحفظ أو البحث.');
+   return;
+  }
+  onAttempt?.(null);
+  onSaved(saved.id,form.destination.trim(),reference.draftOnly,saved.revision);
+ };
+ const checkAgain=async()=>{
+  if(saving.current)return;
+  saving.current=true;
+  setBusy(true);setError('');
+  try{await verifySave({unverifiedReceipt:true})}
+  finally{saving.current=false;setBusy(false)}
+ };
  const saveReference=async()=>{
+  if(saving.current||checkingSave)return;
+  saving.current=true;
   setBusy(true);setError('');
   try{
    const r=await api.approveReference(attempt,rv.saveBody(reference.revision,reference.draftOnly));
    const id=rv.savedTripId(r);
    const revision=reference.journey?savedRevision(r,draft):undefined;
-   if(!id||revision===null)throw new Error('تعذر التحقق من إيصال حفظ الرحلة.');
+   if(!id||revision===null)throw Object.assign(new Error('تعذر التحقق من إيصال حفظ الرحلة.'),{unverifiedReceipt:true});
    onAttempt?.(null);
    onSaved(id,r?.trip?.destination??form.destination.trim(),reference.draftOnly,revision);
   }catch(e){
-   const saved=reference.journey && await recoverWholeSave(api,attempt,draft,e).catch(()=>null);
    if(!alive.current)return;
-   if(saved){
-    onAttempt?.(null);
-    onSaved(saved.id,form.destination.trim(),reference.draftOnly,saved.revision);
+   if(reference.journey&&uncertainWholeSave(e)){
+    setCheckingSave(true);
+    await verifySave(e);
     return;
    }
    const out=rv.saveError(e);
    setError(out.text);setAccepted(false);
    if(out.reread){await api.read(attempt).then(d=>showDraft(d,attempt)).catch(()=>null)}
-  }finally{setBusy(false)}
+  }finally{saving.current=false;setBusy(false)}
  };
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen,draft?.model);
  // The legacy draft view needs the legacy model; the model's plan has its own view (#557).
@@ -457,6 +477,11 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    approve={api.approveReference} onSaved={id=>{onAttempt?.(null);onSaved(id,form.destination.trim(),true)}}/>}
   {step==='plan'&&planned&&<>
    <ReferencePlan view={planned} journey={reference.journey}/>
+   {checkingSave?<View style={s.gap}>
+    {error!==''&&<Banner tone="warn" text={error}/>}
+    <Button title={busy?'جارٍ التحقق…':'تحقق من الحفظ'} disabled={busy} onPress={checkAgain}/>
+    <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy} onPress={onCancel}/>
+   </View>:<>
    {reference.canSave&&<Txt style={s.muted}>{saveAccess(reference,api)}</Txt>}
    {!reference.canSave&&<Banner tone="warn" text={rv.SAVE.blocked}/>}
    <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} aria-checked={accepted} onPress={()=>setAccepted(v=>!v)} style={[s.consent,accepted&&s.chipOn]}>
@@ -465,6 +490,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    {error!==''&&<Banner tone="danger" text={error}/>}
    <Button title={referenceSaveLabel(reference,busy)} disabled={busy||!accepted||!reference.canSave} onPress={saveReference}/>
    <Button variant="quiet" title="ابدأ من جديد" disabled={busy} onPress={()=>{setDraft(null);setAttempt(null);setAccepted(false);onAttempt?.(null);setStep('basics')}}/></>}
+  </>}
 
   {step==='outcome'&&outcome&&<>
    <Card style={s.gap}>
