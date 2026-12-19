@@ -25,13 +25,19 @@ function routeMissing(e) {
   return e?.status === 404 && e.code !== 'NOT_FOUND';
 }
 
-function jobOutcome(status) {
+const verify = () => ({kind: 'verify', text: 'لم تتضح نتيجة الإعداد. استرجع الطلب السابق للتحقق دون بحث جديد.'});
+
+function jobOutcome(status, wholeJourney = false) {
   switch (status?.status) {
     case 'queued': return {kind: 'wait', stage: STAGE.acceptance, text: WAIT};
     case 'running': return {kind: 'wait', stage: STAGE[status.stage] ?? 'نعمل على برنامجك', text: WAIT};
     case 'draft_ready': return {kind: 'draft'};
-    case 'saved': return {kind: 'saved', tripId: status.savedTripId};
-    default: return {kind: 'stop', text: STOP[status?.status] ?? STOP.unknown_outcome};
+    case 'saved':
+      if (wholeJourney && (typeof status.savedTripId !== 'string' || !status.savedTripId.trim())) return verify();
+      return {kind: 'saved', tripId: status.savedTripId};
+    case 'blocked':
+    case 'unavailable': return {kind: 'stop', text: STOP[status.status]};
+    default: return wholeJourney ? verify() : {kind: 'stop', text: STOP.unknown_outcome};
   }
 }
 
