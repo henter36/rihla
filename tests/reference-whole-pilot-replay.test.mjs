@@ -4,11 +4,14 @@ import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {openUsageLedger} from '../server/provider-usage.mjs';
 import {APPROVED_WHOLE_PILOT_RUN,runApprovedWholePilot,wholePilotPreflight} from '../server/reference-whole-pilot-runner.mjs';
 import {wholeReferencePilotReport} from '../server/reference-whole-pilot-report.mjs';
 import {referenceWholeTaskDefinition} from '../server/reference-whole-task-definition.mjs';
 import {replayWholeReferencePilot} from '../server/reference-whole-pilot-replay.mjs';
+import {runWholeReferenceAcceptance} from '../scripts/research-whole-reference-acceptance.mjs';
 
 const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-whole-journey-v2.json',import.meta.url),'utf8'));
 const model='sample-model',runId=APPROVED_WHOLE_PILOT_RUN,env={RIHLA_PLAN_MODEL:model};
@@ -65,6 +68,26 @@ test('actual operator artifacts from a metered injected run replay the same jour
  assert.equal(output.networkExecuted,false);
  assert.equal(output.providerExecutionVerified,false);
  assert.equal(output.bookingExecuted,false);
+ const accepted=runWholeReferenceAcceptance(claimText,reportText);
+ assert.equal(accepted.claimSha256,output.claimSha256);
+ assert.equal(accepted.reportSha256,output.reportSha256);
+ assert.equal(accepted.providerCalls,0);
+ assert.equal(accepted.providerExecutionVerified,false);
+ assert.equal(accepted.bookingExecuted,false);
+ assert.equal(accepted.independentReview,'pending');
+ assert.deepEqual(accepted.acceptance,{
+  status:'passed',fixtureTime:'2026-12-18T12:00:00Z',reopenCount:2,sameJourney:true,sameView:true,
+  repeatedApprovalSameReceipt:true,records:{attempts:1,drafts:0,trips:1},
+  days:4,renderedVisits:output.metrics.scheduledVisits,renderedJourneyRows:6
+ });
+ const cli=fileURLToPath(new URL('../scripts/research-whole-reference-acceptance.mjs',import.meta.url));
+ const invoked=spawnSync(process.execPath,[cli,join(dir,runId+'.claim.json'),join(dir,runId+'.json')],{encoding:'utf8'});
+ assert.equal(invoked.status,0);
+ assert.deepEqual(JSON.parse(invoked.stdout),accepted);
+ const invalid=spawnSync(process.execPath,[cli],{encoding:'utf8'});
+ assert.equal(invalid.status,1);
+ assert.equal(invalid.stderr.trim(),'REFERENCE_WHOLE_ACCEPTANCE_USAGE');
+ assert.equal(invalid.stdout,'');
  assert.equal(calls,1);
  assert.equal(ledger.status(config).providers.find(row=>row.provider==='openai').attempts,1);
 });
@@ -124,4 +147,24 @@ test('matching provider-labelled files remain unverified claims, never proof of 
  assert.equal(result.networkExecuted,false);
  assert.equal(result.independentReview,'pending');
  assert.equal(result.bookingExecuted,false);
+});
+
+const accept=({claim,report})=>runWholeReferenceAcceptance(JSON.stringify(claim),JSON.stringify(report));
+test('offline acceptance does not save questions, review candidates or changed reports',()=>{
+ const reason=referenceWholeTaskDefinition().format.schema.properties.question.anyOf[0].properties.reason.enum[0];
+ const question={schemaVersion:3,result:'needs_input',days:[],journey:null,question:{question:'سؤال اصطناعي',reason}};
+ assert.deepEqual(accept(capture(question)).acceptance,{status:'not_saved',reason:'needs_input'});
+ const bad=value();bad.journey.origin.city='different';
+ assert.deepEqual(accept(capture(bad)).acceptance,{status:'not_saved',reason:'review_needed'});
+ const tampered=capture();tampered.report.metrics.scheduledVisits=900;
+ assert.throws(()=>accept(tampered),{code:'REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH'});
+});
+test('offline acceptance requires the benchmark city order, not only city presence',()=>{
+ const changed=value(),cities={Madrid:'Sevilla',Sevilla:'Madrid'};
+ for(const stop of changed.journey.stops)stop.city=cities[stop.city];
+ for(const day of changed.days)day.city=cities[day.city];
+ const pair=capture(changed);
+ assert.equal(pair.report.result,'conditional_draft');
+ assert.equal(pair.report.metrics.expectedCityLabelsMatched,true);
+ assert.deepEqual(accept(pair).acceptance,{status:'not_saved',reason:'pilot_context_review'});
 });
