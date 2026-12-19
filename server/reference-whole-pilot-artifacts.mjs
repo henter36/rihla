@@ -2,7 +2,7 @@
 // the offline CLI and operator web adapter; never accept a path from a request.
 import {closeSync,constants,fstatSync,lstatSync,openSync,readFileSync,realpathSync,statSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
-import {APPROVED_WHOLE_PILOT_RUN} from './reference-whole-pilot-runner.mjs';
+import {selectWholePilot} from './reference-whole-pilot-selection.mjs';
 import {wholeReferencePilotPlan} from './reference-whole-pilot-report.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 
@@ -31,7 +31,7 @@ function readArtifact(directory,name,allowMissing){
  }finally{closeSync(fd)}
 }
 export function readWholePilotArtifacts(env,{allowMissing=false}={}){
- const dir=wholePilotDirectory(env),runId=APPROVED_WHOLE_PILOT_RUN;
+ const dir=wholePilotDirectory(env),runId=selectWholePilot(env).runId;
  return {claimText:readArtifact(dir,runId+'.claim.json',allowMissing),
   reportText:readArtifact(dir,runId+'.json',allowMissing)};
 }

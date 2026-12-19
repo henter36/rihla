@@ -8,16 +8,18 @@ import {readVersionedPlanTaskValue} from './reference-plan-task-result.mjs';
 import {projectWholeReferenceJourney} from './reference-whole-journey-projection.mjs';
 import {openAIRate,reportedOpenAIUsage} from './provider-meter.mjs';
 
+import {selectWholePilot} from './reference-whole-pilot-selection.mjs';
+
 const CASE='MAD-SEV-WHOLE-01';
 // Public benchmark labels only; this comparison is not geographic identity.
 const expectedCities=[['مدريد','Madrid'],['إشبيلية','اشبيلية','Sevilla','Seville']];
 const expectedDates=['2026-12-22','2026-12-23','2026-12-24','2026-12-25'];
-export function wholeReferencePilotCase(){
- return {caseId:CASE,input:{requestId:'11111111-1111-4111-8111-111111111111',
+export function wholeReferencePilotCase(env={}){
+ return {caseId:CASE,input:{requestId:selectWholePilot(env).requestId,
   origin:'الرياض',originCountry:'السعودية',destination:'مدريد وإشبيلية',startDate:'2026-12-22',
   endDate:'2026-12-25',travelers:{adults:2,children:1},consent:true}};
 }
-function context(){return referenceWholeInput(wholeReferencePilotCase().input)}
+function context(env){return referenceWholeInput(wholeReferencePilotCase(env).input)}
 function identity(definition){
  const {task,strategy,version,fingerprint}=definition;
  return {task,strategy,version,fingerprint};
@@ -25,17 +27,17 @@ function identity(definition){
 // Same request builder as the existing reference transport. This builds
 // only the JSON body; it does not claim the configured model is available,
 // that the budget is a monetary cap, or that the operator may dispatch.
-export function wholeReferencePilotRequest(model){
- const {modelInput,ownedAppointments,tripDays}=context();
+export function wholeReferencePilotRequest(model,env={}){
+ const {modelInput,ownedAppointments,tripDays}=context(env);
  return referencePlanRequestBody({...modelInput,ownedAppointments},
-  {...referenceWholeTaskDefinition(),tripDays},model);
+  {...referenceWholeTaskDefinition(),tripDays,pilotBudget:selectWholePilot(env).budget},model);
 }
 export function wholeReferencePilotPlan(env=process.env){
- const {modelInput,tripDays}=context();
+ const {modelInput,tripDays}=context(env);
  const model=typeof env.RIHLA_PLAN_MODEL==='string'&&env.RIHLA_PLAN_MODEL.trim()?env.RIHLA_PLAN_MODEL:null;
  return {caseId:CASE,identity:identity(referenceWholeTaskDefinition()),model,tripDays,
-  input:modelInput,expectedDates:[...expectedDates],expectedCityLabels:structuredClone(expectedCities),settings:{...referencePlanBudget(tripDays),timeoutMs:REFERENCE_PILOT_TIMEOUT_MS},
-  requestBody:model===null?null:wholeReferencePilotRequest(model),networkExecutedByReport:false,
+  input:modelInput,expectedDates:[...expectedDates],expectedCityLabels:structuredClone(expectedCities),settings:{...(selectWholePilot(env).budget??referencePlanBudget(tripDays)),timeoutMs:REFERENCE_PILOT_TIMEOUT_MS},
+  requestBody:model===null?null:wholeReferencePilotRequest(model,env),networkExecutedByReport:false,
   monetaryCap:false,dispatchApproved:false};
 }
 function metrics(journey){
@@ -81,7 +83,7 @@ function sourceRefs(raw){
 // the accuracy of citations. Keep public-case claims for independent review;
 // exclude the raw response journal, headers, credentials and environment.
 export function wholeReferencePilotReport(response,{env=process.env,elapsedMs=null}={}){
- const {input}=wholeReferencePilotCase(),{ownedAppointments}=context();
+ const {input}=wholeReferencePilotCase(env),{ownedAppointments}=context(env);
  const {model,identity:expectedIdentity,settings}=wholeReferencePilotPlan(env);
  const raw=response?.raw,diagnostics=researchDiagnostics(raw);
  const usage=reportedOpenAIUsage(raw,model===null?null:openAIRate(env,model),'discovery');
