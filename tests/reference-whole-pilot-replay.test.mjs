@@ -81,12 +81,13 @@ test('actual operator artifacts from a metered injected run replay the same jour
   days:4,renderedVisits:output.metrics.scheduledVisits,renderedJourneyRows:6
  });
  const cli=fileURLToPath(new URL('../scripts/research-whole-reference-acceptance.mjs',import.meta.url));
- const invoked=spawnSync(process.execPath,[cli,join(dir,runId+'.claim.json'),join(dir,runId+'.json')],{encoding:'utf8'});
- assert.equal(invoked.status,0);
- assert.deepEqual(JSON.parse(invoked.stdout),accepted);
- const invalid=spawnSync(process.execPath,[cli],{encoding:'utf8'});
+ // Node 22 can emit SQLite experimental warnings; test the CLI's own streams.
+ const invoked=spawnSync(process.execPath,['--no-warnings',cli,join(dir,runId+'.claim.json'),join(dir,runId+'.json')],{encoding:'utf8'});
+ assert.equal(invoked.status,0,'offline acceptance CLI should exit successfully');
+ assert.deepEqual(JSON.parse(invoked.stdout),accepted,'CLI should reproduce the accepted report');
+ const invalid=spawnSync(process.execPath,['--no-warnings',cli],{encoding:'utf8'});
  assert.equal(invalid.status,1);
- assert.equal(invalid.stderr.trim(),'REFERENCE_WHOLE_ACCEPTANCE_USAGE');
+ assert.equal(invalid.stderr.trim(),'REFERENCE_WHOLE_ACCEPTANCE_USAGE','CLI usage error code');
  assert.equal(invalid.stdout,'');
  assert.equal(calls,1);
  assert.equal(ledger.status(config).providers.find(row=>row.provider==='openai').attempts,1);
