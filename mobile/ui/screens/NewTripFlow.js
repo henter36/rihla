@@ -14,6 +14,7 @@ import ReferencePlan from '../ReferencePlan';
 const nt=require('../new-trip-model.cjs');
 const {pointChoices,changeBase}=require('../day-base.cjs');
 const gj=require('../generation-job.cjs');
+const {pilotStatusText,pilotWaitView}=require('../operator-recovery.cjs');
 const gf=require('../../generation-form.cjs');
 const em=require('../edit-model.cjs');
 const ap=require('../auto-places.cjs');
@@ -282,7 +283,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const timer=useRef(null),alive=useRef(true);
  useEffect(()=>()=>{alive.current=false;clearTimeout(timer.current)},[]);
  const forget=()=>{onAttempt?.(null);setAttempt(null);setAttemptKey(null)};
- const stopJob=text=>{setWait(null);if(!api.operatorPilot){forget()}setError(api.operatorPilot?PILOT_PENDING:text);setStep('basics')};
+ const stopJob=(text,status)=>{setWait(null);if(!api.operatorPilot){forget()}setError(api.operatorPilot?pilotStatusText(status):text);setStep('basics')};
  const [outcome,setOutcome]=useState(null);
  const follow=(status,id,n)=>{
   if(!alive.current)return;
@@ -295,13 +296,13 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   const o=gj.jobOutcome(status,form.wholeJourney);
   // Keep both the pending ID and the attempt key. The same input must read this job back.
   if(o.kind==='verify'){setWait(null);setError(api.operatorPilot?PILOT_PENDING:o.text);setStep('basics');return}
-  if(o.kind==='wait'){setWait(o);setStep('generating');timer.current=setTimeout(()=>poll(id,n+1),gj.pollDelay(n));return}
+  if(o.kind==='wait'){setWait(pilotWaitView(o,status.status,api.operatorPilot));setStep('generating');timer.current=setTimeout(()=>poll(id,n+1),gj.pollDelay(n));return}
   if(o.kind==='draft'){
    call(api.read(id),d=>showDraft(d,id),()=>setStep('basics'),api.operatorPilot?()=>PILOT_PENDING:nt.generationError);
    return;
   }
   if(o.kind==='saved'){onAttempt?.(null);onSaved(o.tripId,form.destination.trim());return}
-  stopJob(o.text);
+  stopJob(o.text,status?.status);
  };
  const poll=(id,n)=>api.jobStatus(id).then(st=>follow(st,id,n)).catch(e=>{
   if(!alive.current)return;
