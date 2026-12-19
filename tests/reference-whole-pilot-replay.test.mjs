@@ -1,14 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {chmodSync,linkSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {openUsageLedger} from '../server/provider-usage.mjs';
 import {APPROVED_WHOLE_PILOT_RUN,runApprovedWholePilot,wholePilotPreflight} from '../server/reference-whole-pilot-runner.mjs';
 import {wholeReferencePilotReport} from '../server/reference-whole-pilot-report.mjs';
 import {referenceWholeTaskDefinition} from '../server/reference-whole-task-definition.mjs';
 import {replayWholeReferencePilot} from '../server/reference-whole-pilot-replay.mjs';
+import {runWholeReferenceAcceptance} from '../scripts/research-whole-reference-acceptance.mjs';
 
 const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-whole-journey-v2.json',import.meta.url),'utf8'));
 const model='sample-model',runId=APPROVED_WHOLE_PILOT_RUN,env={RIHLA_PLAN_MODEL:model};
@@ -43,6 +46,16 @@ function capture(claims=value()){
 }
 const replay=({claim,report})=>replayWholeReferencePilot(JSON.stringify(claim),JSON.stringify(report));
 const digest=text=>createHash('sha256').update(text).digest('hex');
+const cli=fileURLToPath(new URL('../scripts/research-whole-reference-acceptance.mjs',import.meta.url));
+// Node 22 emits SQLite experimental warnings. Test the CLI's own streams.
+const invoke=(directory,...args)=>spawnSync(process.execPath,['--no-warnings',cli,...args],{
+ encoding:'utf8',env:{...process.env,RIHLA_REFERENCE_PILOT_DIR:directory??''}
+});
+function expectRejected(result,code){
+ assert.equal(result.status,1);
+ assert.equal(result.stderr.trim(),code);
+ assert.equal(result.stdout,'');
+}
 test('actual operator artifacts from a metered injected run replay the same journey without another provider call',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'rihla-replay-')),config={...env,RIHLA_REFERENCE_PILOT:'1',
   OPENAI_API_KEY:'synthetic-only',RIHLA_OPENAI_DAILY_LIMIT:'2',RIHLA_REFERENCE_PILOT_DIR:dir,RIHLA_USAGE_DB:join(dir,'usage.sqlite')};
@@ -65,6 +78,22 @@ test('actual operator artifacts from a metered injected run replay the same jour
  assert.equal(output.networkExecuted,false);
  assert.equal(output.providerExecutionVerified,false);
  assert.equal(output.bookingExecuted,false);
+ const accepted=runWholeReferenceAcceptance(claimText,reportText);
+ assert.equal(accepted.claimSha256,output.claimSha256);
+ assert.equal(accepted.reportSha256,output.reportSha256);
+ assert.equal(accepted.providerCalls,0);
+ assert.equal(accepted.providerExecutionVerified,false);
+ assert.equal(accepted.bookingExecuted,false);
+ assert.equal(accepted.independentReview,'pending');
+ assert.deepEqual(accepted.acceptance,{
+  status:'passed',fixtureTime:'2026-12-18T12:00:00Z',reopenCount:2,sameJourney:true,sameView:true,
+  repeatedApprovalSameReceipt:true,records:{attempts:1,drafts:0,trips:1},
+  days:4,renderedVisits:output.metrics.scheduledVisits,renderedJourneyRows:6
+ });
+ const invoked=invoke(dir);
+ assert.equal(invoked.status,0,'offline acceptance CLI should exit successfully');
+ assert.deepEqual(JSON.parse(invoked.stdout),accepted,'CLI should reproduce the accepted report');
+ expectRejected(invoke(dir,join(dir,runId+'.claim.json'),join(dir,runId+'.json')),'REFERENCE_WHOLE_ACCEPTANCE_USAGE');
  assert.equal(calls,1);
  assert.equal(ledger.status(config).providers.find(row=>row.provider==='openai').attempts,1);
 });
@@ -124,4 +153,53 @@ test('matching provider-labelled files remain unverified claims, never proof of 
  assert.equal(result.networkExecuted,false);
  assert.equal(result.independentReview,'pending');
  assert.equal(result.bookingExecuted,false);
+});
+
+const accept=({claim,report})=>runWholeReferenceAcceptance(JSON.stringify(claim),JSON.stringify(report));
+test('offline acceptance does not save questions, review candidates or changed reports',()=>{
+ const reason=referenceWholeTaskDefinition().format.schema.properties.question.anyOf[0].properties.reason.enum[0];
+ const question={schemaVersion:3,result:'needs_input',days:[],journey:null,question:{question:'سؤال اصطناعي',reason}};
+ assert.deepEqual(accept(capture(question)).acceptance,{status:'not_saved',reason:'needs_input'});
+ const bad=value();bad.journey.origin.city='different';
+ assert.deepEqual(accept(capture(bad)).acceptance,{status:'not_saved',reason:'review_needed'});
+ const tampered=capture();tampered.report.metrics.scheduledVisits=900;
+ assert.throws(()=>accept(tampered),{code:'REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH'});
+});
+test('offline acceptance requires the benchmark city order, not only city presence',()=>{
+ const changed=value(),cities={Madrid:'Sevilla',Sevilla:'Madrid'};
+ for(const stop of changed.journey.stops)stop.city=cities[stop.city];
+ for(const day of changed.days)day.city=cities[day.city];
+ const pair=capture(changed);
+ assert.equal(pair.report.result,'conditional_draft');
+ assert.equal(pair.report.metrics.expectedCityLabelsMatched,true);
+ assert.deepEqual(accept(pair).acceptance,{status:'not_saved',reason:'pilot_context_review'});
+});
+
+test('operator CLI requires its absolute configured directory and never accepts arbitrary path arguments',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-acceptance-path-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ expectRejected(invoke(undefined),'REFERENCE_WHOLE_ACCEPTANCE_DIRECTORY_REQUIRED');
+ expectRejected(invoke('relative'),'REFERENCE_WHOLE_ACCEPTANCE_DIRECTORY_REQUIRED');
+ expectRejected(invoke(dir,'/etc/passwd'),'REFERENCE_WHOLE_ACCEPTANCE_USAGE');
+ chmodSync(dir,0o777);
+ expectRejected(invoke(dir),'REFERENCE_WHOLE_ACCEPTANCE_DIRECTORY_REQUIRED');
+});
+test('operator CLI rejects symlinks, hardlinks and directories at either fixed artifact name',t=>{
+ const root=mkdtempSync(join(tmpdir(),'rihla-acceptance-artifacts-'));
+ t.after(()=>rmSync(root,{recursive:true,force:true}));
+ const dir=join(root,'pilot'),outside=join(root,'outside.json');
+ mkdirSync(dir,{mode:0o700});
+ const pair=capture();
+ writeFileSync(outside,JSON.stringify(pair.claim));
+ const names=[runId+'.claim.json',runId+'.json'];
+ for(const [index,name] of names.entries()){
+  const path=join(dir,name),other=join(dir,names[1-index]);
+  writeFileSync(other,JSON.stringify(index===0?pair.report:pair.claim),{mode:0o600});
+  for(const create of [()=>symlinkSync(outside,path),()=>linkSync(outside,path),()=>mkdirSync(path)]){
+   create();
+   expectRejected(invoke(dir),'REFERENCE_WHOLE_ACCEPTANCE_ARTIFACT_INVALID');
+   rmSync(path,{recursive:true});
+  }
+  rmSync(other);
+ }
 });
