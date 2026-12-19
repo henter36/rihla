@@ -343,8 +343,12 @@ function OperatorSession(props){
  return <SessionShell {...props} pilotRecord={result.record}/>;
 }
 
+function initialSessionView(source,webStart){
+ return source.operatorPilot?{destination:'trips',flow:false}:webStart;
+}
+
 function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
- const webStart=useWebStartState();
+ const webStart=initialSessionView(source,useWebStartState());
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
  const [offline,setOffline]=useState(null);// {savedAt} while showing the stored copy
  const [store,setStore]=useState(null);
@@ -394,9 +398,9 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
   if(!store?.optedIn())return;
   try{store.save(JSON.stringify(om.buildSnapshot({...snapshotRef.current,savedAt:Date.now()})))}catch{/* storage full or unavailable: keep working online */}
  };
- const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(source.operatorPilot?'trips':webStart.destination),[note,setNote]=useState('');
+ const [data,setData]=useState(null),[error,setError]=useState(''),[dest,setDest]=useState(webStart.destination),[note,setNote]=useState('');
  const {opened,partial,program,setProgram,activeProgram}=useOpenedProgram();
- const [newTrip,setNewTrip]=useState(source.operatorPilot?false:webStart.flow);
+ const [newTrip,setNewTrip]=useState(webStart.flow);
  const [flexTrip,setFlexTrip]=useState(null);// a saved flexible plan open in «رحلاتي»: {id,loading,view,error}
  // One transport object for the session, so a re-render never sends the flexible request again.
  const fixture=useMemo(()=>fx.fixtureApi(source),[source]);

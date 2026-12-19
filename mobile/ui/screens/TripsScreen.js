@@ -13,7 +13,7 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
  return <ScrollView contentContainerStyle={s.body}>
   <View style={s.header}>
    <Txt weight="bold" style={s.h1} accessibilityRole="header" aria-level={1}>رحلاتي</Txt>
-   {onStart&&!resume?.readOnly&&!view.empty&&<Button title="+ رحلة جديدة" onPress={()=>onStart('describe')}/>}
+   {!resume?.readOnly&&onStart&&!view.empty&&<Button title="+ رحلة جديدة" onPress={()=>onStart('describe')}/>}
   </View>
 
   {resume&&<Card style={s.resume}>
@@ -71,7 +71,7 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
    {view.bookingAttention.map(a=><ActionRow key={a.id} item={a} onPress={onOpenBooking?()=>onOpenBooking(a.target.activityId):null}/>)}
   </View>}
 
-  {onStart&&!resume?.readOnly&&!view.empty&&<View style={s.section}>
+  {!resume?.readOnly&&onStart&&!view.empty&&<View style={s.section}>
    <SectionHeader title="ابدأ رحلة جديدة"/>
    <View style={s.row}>{view.startOptions.map(o=><Pressable key={o.id} accessibilityRole="button" onPress={()=>onStart?.(o.id)} style={s.startCard}>
     <Txt weight="semibold" style={{fontSize:size.sm+1}}>{o.title}</Txt><Txt style={s.caption}>{o.hint}</Txt></Pressable>)}</View>
