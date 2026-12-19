@@ -138,11 +138,35 @@ function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
  const contexts=new Map(),published=new Map(),running=new Set(),outcomes=new Map();
  const pilot=operator?createWholePilotWebAccess({...operator.options,ownerId,authorize:id=>id===ownerId&&scope.authorized()}):null;
  const ledger=scope.guardStore(wholeReferenceLedgerAccess(db,{ownerId,clock,referenceFixtures:true,readContext:id=>contexts.get(id)}));
+ function restoreRecordedDraft(id,projection){
+  // The fixed public context was already bound to the validated durable
+  // report. Only a fresh temporary ledger may materialize a fresh draft.
+  contexts.set(id,operatorContext(operatorInput));
+  let claim;
+  try{claim=ledger.claim(id)}catch(error){contexts.delete(id);throw error}
+  if(!claim.created)throw fail('GENERATION_LEDGER_CONFLICT');
+  return storedStatus(id,ledger.complete(id,{tripId:randomUUID(),projected:projection}));
+ }
+ function recoverRecordedStatus(id){
+  if(!pilot||id!==pilot.requestId)return null;
+  // Only read the artifacts through the authorized adapter. In particular
+  // a GET cannot invoke pilot.start, reserve a provider charge, or rewrite
+  // the persistent claim/report. Missing artifacts are still "not found".
+  const {projection,...evidence}=pilot.recover(id);
+  if(evidence.status==='ready'||evidence.status==='unavailable')return null;
+  operator.record(evidence);
+  if(evidence.status==='conditional_draft')return restoreRecordedDraft(id,projection);
+  return {requestId:id,status:evidence.status==='unknown_outcome'?'unknown_outcome':'unavailable'};
+ }
  function status(id){
   if(running.has(id))return {requestId:id,status:'running',stage:'planning'};
   const value=ledger.recover(id);
   if(value?.status==='unknown_outcome'&&outcomes.has(id))return {requestId:id,status:outcomes.get(id)};
-  if(value===null&&contexts.has(id))return {requestId:id,status:'unavailable'};
+  if(value===null){
+   // Do not extend the life of a draft already materialized in this host.
+   if(contexts.has(id))return {requestId:id,status:'unavailable'};
+   return recoverRecordedStatus(id);
+  }
   return storedStatus(id,value);
  }
  async function execute(id,input){
