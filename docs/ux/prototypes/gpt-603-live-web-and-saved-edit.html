@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>رِحلة | قبول البحث والتعديل</title>
+<style>
+:root{color-scheme:light;--ink:#172b2b;--muted:#596866;--teal:#176c62;--line:#d9e4e0;--paper:#f5f8f6;--warn:#825117}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}main{max-width:620px;margin:auto;padding:18px 14px 32px}h1{font-size:22px;margin:4px 0}h2{font-size:18px;margin:0 0 8px}h3{font-size:15px;margin:10px 0 4px}p{margin:7px 0}small,.muted{color:var(--muted)}section{background:#fff;border:1px solid var(--line);border-radius:17px;padding:15px;margin:12px 0}.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}button,select{font:inherit;border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:#fff;color:var(--ink);min-height:42px}button.primary{background:var(--teal);color:#fff;border-color:var(--teal)}button:disabled{opacity:.45;cursor:not-allowed}button:focus-visible,select:focus-visible{outline:3px solid #83b5ae}select{max-width:100%;width:100%;margin:6px 0}label{font-weight:650}.notice{background:#fff6e4;border:1px solid #f1dfb7;padding:10px;border-radius:10px;color:var(--warn)}.status{background:#e8f4f1;border-radius:10px;padding:10px}.card{border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0}.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pill{color:var(--teal);font-weight:650}.day{border-right:3px solid #b7d9cf;padding-right:9px;margin:9px 0}.time{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate;display:inline-block}@media(max-width:360px){.pair{grid-template-columns:1fr}section{padding:12px}}
+</style></head>
+<body><main>
+<header><div class="muted">رِحلة · تصور تقني مستقل</div><h1>من البحث إلى تعديل الرحلة</h1><p class="notice">محاكاة فقط. لا اتصال ولا مفاتيح ولا طلب مدفوع. حالتا القبول مستقلتان: معايرة الرحلة، ثم اختبار حماية موعد ثابت.</p></header>
+<section aria-labelledby="live-title">
+<h2 id="live-title">البحث من الويب</h2>
+<div class="card"><b>الرياض ← مدريد وإشبيلية</b><div>22–25 ديسمبر 2026 · بالغان وطفل</div><small>السيناريو المحدد للمعايرة؛ لا يُعاد توجيه طلب مختلف إليه.</small></div>
+<label for="mode">اختر سيناريو اختبار مستقلًا</label><select id="mode"><option value="missing">البيئة غير مهيأة</option><option value="ready">مهيأة، لم تبدأ محاولة</option><option value="reported">معايرة سابقة مكتملة</option><option value="unknown">مطالبة سابقة بلا نتيجة</option><option value="mismatch">مدخلات غير مطابقة للتفويض</option></select>
+<div id="live" class="status" role="status" aria-live="polite"></div>
+<div class="actions"><button class="primary" id="send">ابدأ البحث</button><button id="poll">اقرأ الحالة</button><button id="reply">محاكاة وصول النتيجة</button><button id="lose">محاكاة فقد الرد</button></div>
+<div id="report"></div><div class="actions"><button class="primary" id="save">حفظ الرحلة</button><button id="reopen">إعادة فتح رحلاتي</button></div>
+<div id="count" class="muted"></div>
+</section>
+<section aria-labelledby="edit-title">
+<h2 id="edit-title">تعديل رحلة محفوظة</h2><p class="muted">حالة اصطناعية بموعد ثابت. لا تمثل معايرة MAD-SEV ولا تغير مدخلاتها.</p>
+<div id="trip" aria-live="polite"></div>
+<label for="time">نقل زيارة المتحف إلى</label><select id="time"><option value="645">10:45 – 11:45</option><option value="825">13:45 – 14:45 (تعارض مع الموعد الثابت)</option><option value="600">10:00 – 11:00 (بلا تغيير)</option></select>
+<div class="actions"><button class="primary" id="preview">معاينة الأثر</button><button id="concurrent">محاكاة تعديل متزامن</button></div>
+<div id="difference" class="status" role="status" aria-live="polite">لم يتغير البرنامج.</div>
+<div class="actions"><button class="primary" id="apply">اعتماد التعديل</button><button id="discard">إلغاء المعاينة</button><button id="read">إعادة فتح الرحلة</button></div>
+</section>
+</main>
+<script>
+'use strict';
+const copy=v=>JSON.parse(JSON.stringify(v));
+const newPilot=mode=>({mode,phase:({ready:'ready',reported:'report',unknown:'unknown',missing:'blocked',mismatch:'blocked'})[mode],
+  calls:0,saves:0,tripId:null,revision:null,source:mode==='reported'?'recorded':null,notice:''});
+const send=p=>{
+ if(p.phase!=='ready')return p;
+ return {...p,phase:'waiting',calls:1,source:'simulated_live',notice:''};
+};
+const receive=p=>['waiting','unknown'].includes(p.phase)?{...p,phase:'report',source:p.source??'recorded',notice:''}:p;
+const lose=p=>p.phase==='waiting'?{...p,phase:'unknown',notice:'لا إعادة إرسال عند غموض النتيجة.'}:p;
+const poll=p=>({...p,notice:p.phase==='unknown'?'لا تقرير مكتمل. تبقى المحاولة مجهولة، ولا إعادة إرسال.':'قُرئت الحالة دون طلب جديد.'});
+const save=p=>p.phase==='report'?{...p,phase:'saved',saves:1,tripId:'demo-mad-sev',revision:2,notice:''}:p;
+const reopen=p=>p.phase==='saved'?{...p,notice:'استُرجعت رحلة واحدة بنفس المعرف والإصدار.'}:p;
+const sample=()=>({id:'demo-protected',revision:2,note:'',days:[
+ {date:'22 ديسمبر',visits:[{id:'museum',name:'المتحف',start:600,end:660,fixed:false},{id:'fixed',name:'موعد القصر',start:870,end:960,fixed:true}],
+  links:[{id:'before-museum',status:'conditional'},{id:'after-museum',status:'conditional'}]},
+ {date:'23 ديسمبر',visits:[{id:'park',name:'الحديقة',start:600,end:690,fixed:false}],links:[]}],
+ lodging:'مبيت مدريد',transport:'قطار إلى إشبيلية'});
+const makePreview=(trip,newStart)=>{
+ const day=trip.days[0],visit=day.visits[0],end=newStart+(visit.end-visit.start);
+ if(newStart===visit.start)return {status:'unchanged'};
+ if(!Number.isInteger(newStart)||newStart<0||end>1440||day.visits.slice(1).some(v=>newStart<v.end&&end>v.start))return {status:'conflict'};
+ const next=copy(trip);
+ next.days[0].visits[0]={...visit,start:newStart,end};
+ // Only adjacent leg evidence is invalidated; no other times are recomputed.
+ next.days[0].links=day.links.map(l=>({...l,status:'needs_review'}));
+ return {status:'preview',tripId:trip.id,baseRevision:trip.revision,activityId:visit.id,oldStart:visit.start,newStart,end,next};
+};
+const apply=(trip,proposal)=>{
+ if(proposal?.status!=='preview')return {status:'not_ready',trip};
+ if(proposal.tripId!==trip.id||proposal.baseRevision!==trip.revision)return {status:'stale',trip};
+ const checked=makePreview(trip,proposal.newStart);
+ if(checked.status!=='preview')return {status:'conflict',trip};
+ return {status:'saved',trip:{...checked.next,revision:trip.revision+1}};
+};
+const mutate=trip=>({...trip,revision:trip.revision+1,note:'تحديث ملاحظة متزامن'});
+const api={newPilot,send,receive,lose,poll,save,reopen,sample,makePreview,apply,mutate};
+globalThis.rihla603Demo=api;
+
+if(typeof document!=='undefined'){
+ const el=id=>document.getElementById(id);
+ let p=newPilot('missing'),trip=sample(),proposal=null,editNotice='لم يتغير البرنامج.';
+ const clock=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+ const range=v=>clock(v.start)+'–'+clock(v.end);
+ const phaseText={ready:'جاهز لمحاولة واحدة ضمن التفويض (محاكاة).',waiting:'المحاولة قيد المعالجة. القراءة فقط.',report:'النتيجة متاحة للمراجعة.',unknown:'النتيجة مجهولة. لا إعادة إرسال.',saved:'الرحلة محفوظة.',blocked:'لا يمكن البدء.'};
+ function draw(){
+  el('live').textContent=(p.phase==='blocked'?(p.mode==='missing'?'إعدادات المشغّل غير متوفرة.':'الطلب لا يطابق حالة المعايرة.'):phaseText[p.phase])+(p.notice?' '+p.notice:'');
+  el('send').disabled=p.phase!=='ready';el('reply').disabled=!['waiting','unknown'].includes(p.phase);el('lose').disabled=p.phase!=='waiting';
+  el('poll').disabled=p.phase==='blocked';el('save').disabled=p.phase!=='report';el('reopen').disabled=p.phase!=='saved';
+  el('count').textContent='طلبات النموذج في هذه المحاكاة: '+p.calls+' · عمليات الحفظ: '+p.saves+' · لا اتصال حقيقي.';
+  el('report').replaceChildren();
+  if(p.phase==='report'||p.phase==='saved'){
+   const card=document.createElement('div');card.className='card';
+   const title=document.createElement('b');title.textContent=p.source==='recorded'?'نتيجة محفوظة — قراءة فقط وليست بحثًا حيًا':'نتيجة محاكاة البحث — ليست إثباتًا حيًا';
+   const info=document.createElement('div');info.textContent='4 أيام · خيارات التنقل والمبيت والأنشطة، تحتاج مراجعة ما لم يتحقق. لا حجز.';
+   const id=document.createElement('small');id.textContent=p.tripId?'رحلاتي: '+p.tripId+' · الإصدار '+p.revision:'لم تُحفظ الرحلة بعد.';
+   card.append(title,info,id);el('report').append(card);
+  }
+  el('trip').replaceChildren();
+  const summary=document.createElement('div');summary.className='card';summary.textContent='الإصدار '+trip.revision+' · '+trip.lodging+' · '+trip.transport;
+  el('trip').append(summary);
+  for(const day of trip.days){
+   const box=document.createElement('div');box.className='day';const head=document.createElement('b');head.textContent=day.date;box.append(head);
+   for(const v of day.visits){
+    const line=document.createElement('div');line.textContent=v.name+' · '+range(v)+(v.fixed?' · ثابت':' · مرن');box.append(line);
+   }
+   el('trip').append(box);
+  }
+  el('difference').textContent=editNotice;
+  el('apply').disabled=proposal?.status!=='preview';el('discard').disabled=!proposal;
+ }
+ function pilotAction(id,action){el(id).onclick=()=>{p=action(p);draw()}}
+ el('mode').onchange=()=>{p=newPilot(el('mode').value);draw()};
+ pilotAction('send',send);pilotAction('reply',receive);pilotAction('lose',lose);pilotAction('poll',poll);pilotAction('save',save);pilotAction('reopen',reopen);
+ el('preview').onclick=()=>{
+  proposal=makePreview(trip,Number(el('time').value));
+  editNotice=proposal.status==='preview'?'المتحف: '+clock(proposal.oldStart)+' ← '+clock(proposal.newStart)+'. يراجع انتقالان متأثران فقط، دون تحريك الموعد الثابت أو باقي الرحلة.':proposal.status==='conflict'?'يتداخل مع الموعد الثابت. اختر وقتًا آخر؛ لم يتغير البرنامج.':'لا فرق لاعتماده.';draw();
+ };
+ el('concurrent').onclick=()=>{trip=mutate(trip);editNotice='تغير الإصدار في جلسة أخرى. المعاينة السابقة لا تُعتمد.';draw()};
+ el('apply').onclick=()=>{const result=apply(trip,proposal);trip=result.trip;proposal=null;editNotice=result.status==='saved'?'حُفظ التعديل فقط. الإصدار '+trip.revision+'. بقي الموعد الثابت والمبيت والأيام الأخرى.':result.status==='stale'?'المعاينة قديمة. أعد قراءة النسخة ثم عاين مجددًا.':'تعذر الحفظ؛ لم يتغير البرنامج.';draw()};
+ el('discard').onclick=()=>{proposal=null;editNotice='أُلغيت المعاينة.';draw()};
+ el('read').onclick=()=>{proposal=null;editNotice='استُرجع السجل نفسه بالإصدار '+trip.revision+' دون إعادة إعداد.';draw()};
+ draw();
+}
+</script></body></html>
