@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تصور Claude — البحث الحي من الويب والتعديل الموضعي (#603)</title>
+<style>
+:root{--p:#0f6b5c;--ps:#e6f2ef;--warn:#8a5a00;--warns:#fff4dc;--bad:#9b1c1c;--bads:#fdecec;--t:#1d2430;--m:#5b6675;--b:#dfe4ea;--s:#fff;--bg:#f4f6f8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:15px/1.6 system-ui,"IBM Plex Sans Arabic",sans-serif;color:var(--t);background:var(--bg)}
+header.doc,.stage,.notes{max-width:1180px;margin:0 auto;padding-inline:16px}
+header.doc{padding-top:20px}
+header.doc h1{font-size:20px;margin:0 0 6px}
+header.doc p{margin:4px 0;color:var(--m)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+.tabs button,.seg button{min-height:44px;padding:0 14px;border:1px solid var(--b);border-radius:22px;background:var(--s);font:inherit;font-size:14px;cursor:pointer}
+.tabs button[aria-selected=true],.seg button[aria-pressed=true]{background:var(--t);color:#fff;border-color:var(--t)}
+.stage{padding-block:4px 24px;display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.phone{width:390px;max-width:100%;background:var(--s);border:1px solid var(--b);border-radius:28px;overflow:hidden}
+.phone .bar{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;border-bottom:1px solid var(--b);font-weight:600}
+.phone .body{padding:16px;display:flex;flex-direction:column;gap:10px;min-height:560px}
+.side{flex:1;min-width:280px;max-width:640px;display:flex;flex-direction:column;gap:12px}
+.lab{border:2px dashed #b9c2cc;border-radius:16px;padding:12px;background:#fbfcfd}
+.lab h2{font-size:15px;margin:0 0 6px}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.ops{border:1px solid #c9d1da;border-radius:16px;padding:12px;background:#eef1f4;font-size:13px}
+.ops h2{font-size:14px;margin:0 0 6px}
+.ops dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0}
+.ops dt{color:var(--m)}
+.ops dd{margin:0;font-family:ui-monospace,monospace;direction:ltr;text-align:right;overflow-wrap:anywhere}
+h3{font-size:18px;margin:0}
+.muted{color:var(--m);font-size:13px}
+.banner{border-radius:12px;padding:10px 12px;font-size:14px}
+.warn{background:var(--warns);color:var(--warn);border:1px solid #f0d49a}
+.info{background:var(--ps);color:var(--p);border:1px solid #bfdcd5}
+.bad{background:var(--bads);color:var(--bad);border:1px solid #f3c2c2}
+.card{border:1px solid var(--b);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.card.fixed{border-color:var(--p);background:var(--ps)}
+.card.changed{border-color:#e0a800;background:#fffaf0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{min-height:44px;border-radius:12px;border:1px solid var(--p);background:var(--p);color:#fff;font:inherit;font-weight:600;cursor:pointer;padding:0 14px}
+.btn.out{background:var(--s);color:var(--p)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.tag{align-self:flex-start;font-size:12px;padding:1px 8px;border-radius:10px;background:var(--ps);color:var(--p)}
+.daytabs{display:flex;gap:6px;overflow-x:auto}
+.daytabs button{min-height:40px;border:1px solid var(--b);border-radius:20px;background:var(--s);font:inherit;font-size:13px;padding:0 12px;cursor:pointer;white-space:nowrap}
+.daytabs button[aria-selected=true]{background:var(--p);color:#fff;border-color:var(--p)}
+select{min-height:44px;font:inherit;font-size:16px;border:1px solid var(--b);border-radius:12px;padding:0 10px}
+.notes{padding-bottom:40px}
+.notes h2{font-size:16px;margin:16px 0 6px}
+.notes li{margin-bottom:6px}
+@media (max-width:420px){.phone{border-radius:0;border-inline:0}}
+</style>
+</head>
+<body>
+<header class="doc">
+<h1>تصور Claude المستقل — البحث الحي من نسخة الويب والتعديل الموضعي للرحلة المحفوظة (#603 / #583)</h1>
+<p>L0 مستقل للمقارنة مع تصورات GPT وAstra وCodex. بيانات اصطناعية صريحة؛ لا مزود ولا اتصال ولا إنفاق. الشاشات على شكل v28–v32 المعتمد، و«لوحة المشغّل» منفصلة عن واجهة المسافر (مبدأ المالك 7 ديسمبر: التفاصيل التشغيلية للوحة الإدارة).</p>
+<div class="tabs" role="tablist">
+<button role="tab" id="tabA" aria-selected="true" onclick="ui.tab('A')">١. البحث الحي من الويب</button>
+<button role="tab" id="tabB" aria-selected="false" onclick="ui.tab('B')">٢. تعديل زيارة في رحلة محفوظة</button>
+</div>
+</header>
+
+<main class="stage">
+<section class="phone" aria-live="polite"><div class="bar"><span id="title">رِحلة</span><span class="muted" id="sub"></span></div><div class="body" id="screen"></div></section>
+<aside class="side">
+<div class="lab"><h2>مختبر الحالات (ليس جزءًا من الواجهة)</h2><div id="lab"></div></div>
+<div class="ops"><h2>لوحة المشغّل — للإدارة فقط، لا تظهر للمسافر</h2><dl id="ops"></dl></div>
+</aside>
+</main>
+
+<section class="notes">
+<h2>ما يقرره هذا التصور</h2>
+<ul>
+<li><b>طلب واحد مأذون لكل محاولة:</b> يُفحص قبل أي استدعاء وجود مضيف المشغّل المعتمد، وحساب الاختبار، ومطابقة المدخلات للحالة المأذونة. أي نقص يحجب الإرسال برسالة للمسافر بلا تفاصيل تقنية، وسببه التقني في لوحة المشغّل.</li>
+<li><b>المطالبة قبل الاستدعاء:</b> إن وُجدت مطالبة للحالة نفسها تُقرأ حالتها ولا يُرسل شيء. فقد الرد أو غموض النتيجة يعرضان «تحقق من النتيجة» بالقراءة فقط، ولا يعود «أعدّ رحلتي» متاحًا لإرسال ثانٍ.</li>
+<li><b>الحي ليس إعادة عرض:</b> يُعلَّم المصدر في لوحة المشغّل: «استدعاء حي من هذا الطلب» أو «تقرير سابق أُعيد عرضه». الثاني لا يُحتسب بحثًا حيًا من الويب.</li>
+<li><b>الحفظ والاسترجاع:</b> يُحفظ التخطيط مرة واحدة. بعد إعادة الصفحة تظهر الرحلة مرة واحدة في «رحلاتي»، بالمحتوى الذي راجعه المسافر نفسه.</li>
+<li><b>التعديل الموضعي:</b> تغيير وقت زيارة مرنة يعيد حساب انتقالات اليوم المتأثر وحده. يُرفض قبل الحفظ ما يجعل الوصول إلى الموعد الثابت متأخرًا. المعاينة تعرض الفرق المحدد. الحفظ بإصدار الأساس، ويرفع الإصدار مرة واحدة. والإصدار الأقدم (تبويب آخر) يُرفض دون حفظ.</li>
+<li><b>ما لا يتغير:</b> الأيام الأخرى والطيران والمبيت والموعد الثابت والحجوزات. ولا إعادة تخطيط كاملة ولا تحويل إلى البرنامج القديم.</li>
+</ul>
+<h2>فحص التصور</h2>
+<p class="muted">فحص الحالات قابل للتكرار: <code>node docs/ux/prototypes/claude-603-live-web-and-saved-edit.check.cjs</code>، ويقرأ نموذج الحالة من هذا الملف نفسه.</p>
+</section>
+
+<script id="model">
+// Pure state model, shared by the page and the check script. Synthetic data only.
+const AUTHORIZED={origin:'الرياض',destination:'مدريد، إشبيلية',startDate:'2026-12-22',endDate:'2026-12-25',adults:2,children:1};
+function sameRequest(a,b){return Object.keys(AUTHORIZED).every(k=>a[k]===b[k])}
+function newLive(){return {host:true,account:true,input:{...AUTHORIZED},claim:null,providerCalls:0,outcome:'ok',saveOutcome:'ok',
+ phase:'form',message:'',draft:null,trips:[],saveCalls:0,source:null}}
+function liveSend(s){
+ if(s.phase==='waiting'||s.phase==='verify')return s;
+ if(!s.host||!s.account)return {...s,phase:'form',message:'blocked_env'};
+ if(!sameRequest(s.input,AUTHORIZED))return {...s,phase:'form',message:'blocked_mismatch'};
+ if(s.claim)return liveRead(s);                       // existing claim: read, never resend
+ const calls=s.providerCalls+1,claim={status:'started',fingerprint:'sha256:synthetic-mad-sev'};
+ if(s.outcome==='ok')return {...s,providerCalls:calls,claim:{...claim,status:'reported'},phase:'draft',message:'',draft:draft(),source:'live'};
+ if(s.outcome==='lost')return {...s,providerCalls:calls,claim:{...claim,status:'reported'},phase:'verify',message:'lost_reply',source:'live'};
+ return {...s,providerCalls:calls,claim:{...claim,status:'unknown'},phase:'verify',message:'unknown',source:'live'};
+}
+function liveRead(s){
+ if(!s.claim)return s;
+ if(s.claim.status==='reported')return {...s,phase:'draft',message:'',draft:draft(),source:s.source??'replay'};
+ return {...s,phase:'verify',message:'still_unknown'};
+}
+function draft(){return {tripId:'trip-mad-sev',baseRevision:0,days:4,status:'conditional_draft'}}
+function liveSave(s){
+ if(s.phase!=='draft')return s;
+ const saved=s.trips.some(t=>t.id===s.draft.tripId);
+ if(saved)return {...s,phase:'saved'};
+ const trips=[...s.trips,{id:s.draft.tripId,revision:1,content:'reviewed'}];
+ if(s.saveOutcome==='lost')return {...s,saveCalls:s.saveCalls+1,trips,phase:'verifySave'};
+ return {...s,saveCalls:s.saveCalls+1,trips,phase:'saved'};
+}
+function liveVerifySave(s){return s.trips.some(t=>t.id===s.draft?.tripId&&t.content==='reviewed')?{...s,phase:'saved'}:s}
+function liveReload(s){return {...s,phase:'trips'}}
+
+// Saved whole trip with a protected appointment (separate protected test case, not MAD-SEV).
+function baseTrip(){return {id:'trip-protected',revision:3,days:[
+ {id:'d1',date:'2026-12-22',items:[{id:'flight',kind:'flight',label:'الوصول إلى مدريد',start:'08:00',end:'09:30',locked:true},
+  {id:'park',kind:'visit',label:'حديقة الريتيرو',start:'10:00',end:'11:00',flexible:true,transitAfter:30},
+  {id:'museum',kind:'appointment',label:'متحف البرادو — موعد ثابت',start:'12:30',end:'14:00',locked:true},
+  {id:'stay1',kind:'lodging',label:'المبيت: فندق تجريبي',locked:true}]},
+ {id:'d2',date:'2026-12-23',items:[{id:'palace',kind:'visit',label:'القصر الملكي',start:'10:00',end:'12:00',flexible:true}]},
+ {id:'d3',date:'2026-12-24',items:[{id:'train',kind:'transit',label:'قطار إلى إشبيلية',start:'09:00',end:'11:40',locked:true}]}]}}
+const toMin=t=>{const [h,m]=t.split(':').map(Number);return h*60+m};
+const toTime=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+function previewEdit(trip,itemId,newStart){
+ const day=trip.days.find(d=>d.items.some(i=>i.id===itemId)),item=day.items.find(i=>i.id===itemId);
+ if(!item.flexible)return {ok:false,code:'NOT_EDITABLE'};
+ const dur=toMin(item.end)-toMin(item.start),end=toMin(newStart)+dur,arrive=end+(item.transitAfter??0);
+ const next=day.items.find(i=>i.start&&toMin(i.start)>=toMin(item.end)&&i.id!==itemId);
+ const prev=[...day.items].reverse().find(i=>i.end&&toMin(i.end)<=toMin(item.start)&&i.id!==itemId);
+ if(prev&&toMin(newStart)<toMin(prev.end))return {ok:false,code:'OVERLAPS_PREVIOUS',with:prev.id};
+ if(next&&arrive>toMin(next.start))return {ok:false,code:next.locked?'LATE_FOR_FIXED':'OVERLAPS_NEXT',with:next.id,arrive:toTime(arrive)};
+ return {ok:true,baseRevision:trip.revision,dayId:day.id,change:{itemId,from:item.start+'–'+item.end,to:newStart+'–'+toTime(end)},
+  affected:[itemId],arrive:next?toTime(arrive):null};
+}
+function saveEdit(store,preview){
+ if(!preview.ok)return {store,result:{code:preview.code}};
+ if(store.trip.revision!==preview.baseRevision)return {store,result:{code:'STALE_REVISION'}};
+ const trip=JSON.parse(JSON.stringify(store.trip));
+ const item=trip.days.find(d=>d.id===preview.dayId).items.find(i=>i.id===preview.change.itemId);
+ const [a,b]=preview.change.to.split('–');item.start=a;item.end=b;trip.revision+=1;
+ return {store:{...store,trip,writes:store.writes+1},result:{code:'SAVED',revision:trip.revision}};
+}
+if(typeof module!=='undefined')module.exports={AUTHORIZED,newLive,liveSend,liveRead,liveSave,liveVerifySave,liveReload,baseTrip,previewEdit,saveEdit};
+</script>
+
+<script>
+const ui=(()=>{
+ let tab='A',live=newLive(),store={trip:baseTrip(),writes:0},day='d1',pick='10:00',preview=null,result=null;
+ const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const seg=(label,opts,cur,fn)=>'<div class="muted">'+label+'</div><div class="seg">'+opts.map(([v,t])=>'<button aria-pressed="'+(cur===v)+'" onclick="ui.'+fn+'(\''+v+'\')">'+t+'</button>').join('')+'</div>';
+ const msg={blocked_env:['warn','الإعداد غير متاح الآن. لم نرسل طلبك، ويمكنك المحاولة لاحقًا.'],
+  blocked_mismatch:['warn','هذا الطلب مختلف عن التجربة المتاحة الآن. أعد القيم كما هي أو جرّب لاحقًا.'],
+  lost_reply:['warn','انقطع الاتصال قبل وصول النتيجة. نتحقق من طلبك نفسه دون إرسال جديد.'],
+  unknown:['warn','لم تتضح نتيجة الإعداد بعد. تحقق منها لاحقًا؛ لن نرسل الطلب مرة ثانية.'],
+  still_unknown:['warn','ما زالت النتيجة غير واضحة. لم نرسل شيئًا جديدًا.']};
+ function renderA(){
+  $('title').textContent=live.phase==='trips'?'رحلاتي':'رحلة جديدة';$('sub').textContent='';
+  const banner=live.message&&msg[live.message]?'<div class="banner '+msg[live.message][0]+'">'+msg[live.message][1]+'</div>':'';
+  let h='';
+  if(live.phase==='form'){h='<h3>إلى أين تذهب؟</h3><div class="card"><b>من الرياض ← مدريد، إشبيلية</b><span class="muted">22–25 ديسمبر · بالغان وطفل</span></div>'+banner+
+   '<button class="btn" onclick="ui.send()">أعدّ رحلتي</button><p class="muted">نرسل بيانات الرحلة الحالية لإعداد البرنامج. الحفظ والحجز خطوتان منفصلتان.</p>';}
+  if(live.phase==='verify')h=banner+'<button class="btn" onclick="ui.read()">تحقق من النتيجة</button><button class="btn out" onclick="ui.back()">العودة</button>';
+  if(live.phase==='draft')h='<span class="tag">مسودة مشروطة</span><h3>برنامجك المقترح · 4 أيام</h3><div class="card">اليوم 1 · مدريد<span class="muted">تقدير النموذج للأوقات والميزانية، ليس عرض سعر</span></div><div class="card">اليوم 3 · إشبيلية</div>'+
+   '<button class="btn" onclick="ui.save()">احفظ الرحلة</button>';
+  if(live.phase==='verifySave')h='<div class="banner warn">لم نتأكد من الحفظ. نتحقق دون حفظ ثانٍ.</div><button class="btn" onclick="ui.verifySave()">تحقق من الحفظ</button>';
+  if(live.phase==='saved')h='<div class="banner info">حُفظت الرحلة.</div><button class="btn out" onclick="ui.reload()">أعد تحميل الصفحة</button>';
+  if(live.phase==='trips')h=live.trips.map(t=>'<div class="card"><b>مدريد وإشبيلية</b><span class="muted">22–25 ديسمبر · مسودة محفوظة</span></div>').join('')||'<p class="muted">لا رحلات.</p>';
+  $('screen').innerHTML=h;
+  $('lab').innerHTML=seg('مضيف المشغّل',[['1','متوفر'],['0','غائب']],live.host?'1':'0','host')+
+   seg('مطابقة الطلب للحالة المأذونة',[['1','مطابق'],['0','مختلف']],live.input.adults===2?'1':'0','match')+
+   seg('رد الإعداد',[['ok','يصل'],['lost','يضيع بعد القبول'],['unknown','نتيجة مجهولة']],live.outcome,'outcome')+
+   seg('رد الحفظ',[['ok','يصل'],['lost','يضيع بعد 201']],live.saveOutcome,'saveOut')+
+   '<button class="btn out" onclick="ui.resetA()">ابدأ من جديد (مع الإبقاء على المطالبة)</button>';
+  $('ops').innerHTML=[['المطالبة',live.claim?live.claim.status:'—'],['بصمة الطلب',live.claim?.fingerprint??'—'],['استدعاءات المزود',live.providerCalls],
+   ['مصدر النتيجة',live.source==='live'?'استدعاء حي من هذا الطلب':live.source==='replay'?'تقرير سابق — لا يُحتسب بحثًا حيًا':'—'],['كتابات الحفظ',live.saveCalls],['رحلات محفوظة',live.trips.length]]
+   .map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(v)+'</dd>').join('');
+ }
+ function renderB(){
+  const t=store.trip,d=t.days.find(x=>x.id===day);
+  $('title').textContent='مدريد · رحلة محفوظة';$('sub').textContent='نسخة '+t.revision;
+  let h='<div class="daytabs" role="tablist">'+t.days.map((x,i)=>'<button role="tab" aria-selected="'+(x.id===day)+'" onclick="ui.day(\''+x.id+'\')">اليوم '+(i+1)+'</button>').join('')+'</div>';
+  h+=d.items.map(i=>{const ch=preview?.ok&&preview.change.itemId===i.id;
+   return '<div class="card'+(i.locked?' fixed':'')+(ch?' changed':'')+'"><b>'+esc(i.label)+'</b><span class="muted">'+(i.start?esc(i.start)+(i.end?'–'+esc(i.end):''):'')+(i.locked?(i.start?' · ':'')+'لا يتغير':'')+(ch?' · سيصبح '+esc(preview.change.to):'')+'</span>'+
+   (i.flexible&&day==='d1'?'<div class="row"><label class="muted" for="t">وقت البدء</label><select id="t" onchange="ui.pick(this.value)">'+['09:30','10:00','10:30','11:00','11:15'].map(v=>'<option'+(v===pick?' selected':'')+'>'+v+'</option>').join('')+'</select><button class="btn out" onclick="ui.preview()">عاين التغيير</button></div>':'')+'</div>'}).join('');
+  if(preview&&!preview.ok)h+='<div class="banner bad">'+(preview.code==='LATE_FOR_FIXED'?'بهذا الوقت تصل '+esc(preview.arrive)+'، بعد الموعد الثابت. اختر وقتًا أبكر.':'هذا الوقت يتداخل مع نشاط آخر.')+'</div>';
+  if(preview?.ok)h+='<div class="banner info">يتغير في اليوم 1 فقط: '+esc(preview.change.from)+' ← '+esc(preview.change.to)+(preview.arrive?'، وتصل إلى الموعد الثابت '+esc(preview.arrive):'')+'. بقية الأيام والطيران والمبيت كما هي.</div><button class="btn" onclick="ui.commit()">احفظ التعديل</button>';
+  if(result?.code==='STALE_REVISION')h+='<div class="banner warn">تغيّرت الرحلة من مكان آخر. لم نحفظ؛ أعد فتحها ثم عاين التعديل.</div><button class="btn out" onclick="ui.reopen()">أعد فتح الرحلة</button>';
+  if(result?.code==='SAVED')h+='<div class="banner info">حُفظ التعديل.</div>';
+  $('screen').innerHTML=h;
+  $('lab').innerHTML='<button class="btn out" onclick="ui.otherTab()">احفظ من تبويب آخر الآن (يرفع النسخة)</button> <button class="btn out" onclick="ui.resetB()">أعد الحالة</button>';
+  $('ops').innerHTML=[['النسخة',t.revision],['كتابات',store.writes],['أساس المعاينة',preview?.baseRevision??'—'],['النتيجة',result?.code??'—'],['أيام متأثرة',preview?.ok?preview.dayId:'—']].map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(v)+'</dd>').join('');
+ }
+ const render=()=>{$('tabA').setAttribute('aria-selected',tab==='A');$('tabB').setAttribute('aria-selected',tab==='B');tab==='A'?renderA():renderB()};
+ const api={tab:v=>{tab=v;render()},send:()=>{live=liveSend(live);render()},read:()=>{live=liveRead(live);render()},back:()=>{live={...live,phase:'form'};render()},
+  save:()=>{live=liveSave(live);render()},verifySave:()=>{live=liveVerifySave(live);render()},reload:()=>{live=liveReload(live);render()},
+  host:v=>{live={...live,host:v==='1'};render()},match:v=>{live={...live,input:{...live.input,adults:v==='1'?2:3}};render()},
+  outcome:v=>{live={...live,outcome:v};render()},saveOut:v=>{live={...live,saveOutcome:v};render()},
+  resetA:()=>{live={...newLive(),claim:live.claim,providerCalls:live.providerCalls,source:live.claim?'replay':null,trips:live.trips};render()},
+  day:v=>{day=v;render()},pick:v=>{pick=v;preview=null;result=null;render()},preview:()=>{preview=previewEdit(store.trip,'park',pick);result=null;render()},
+  commit:()=>{const r=saveEdit(store,preview);store=r.store;result=r.result;if(result.code==='SAVED')preview=null;render()},
+  otherTab:()=>{store={...store,trip:{...store.trip,revision:store.trip.revision+1},writes:store.writes+1};render()},
+  reopen:()=>{preview=null;result=null;render()},resetB:()=>{store={trip:baseTrip(),writes:0};preview=null;result=null;day='d1';pick='10:00';render()}};
+ document.addEventListener('DOMContentLoaded',render);
+ return api;
+})();
+</script>
+</body>
+</html>
