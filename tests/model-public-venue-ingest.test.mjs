@@ -1,40 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openPublicIndex} from '../server/public-index.mjs';
-import {referenceWholeTaskDefinition} from '../server/reference-whole-task-definition.mjs';
 import {referencePlanTaskDefinition} from '../server/reference-plan-task-definition.mjs';
 import {ingestReferencePublicPlaces} from '../server/model-public-venue-ingest.mjs';
 import {runProjectedWholeReferenceFixture} from '../server/reference-whole-journey-projection.mjs';
 
-const ex=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-whole-journey-v2.json',import.meta.url),'utf8'));
+import {ex,rawPlan,response} from './helpers/reference-whole-model-fixture.mjs';
 const input=ex.input,checkedAt='2026-12-19T12:00:00.000Z',now=Date.parse(checkedAt),dates={startDate:input.startDate,endDate:input.endDate};
 const policy={version:1,policies:[{id:'publisher',host:'city.example.org',pathPrefix:'/places',permission:'operator_reviewed_storage_allowed',
  permissionBasis:'synthetic public source policy',approvedUntil:'2027-12-31T00:00:00Z',venueDays:30,sessionDays:2,allowSearchHints:true}]};
 const editor={id:'editor',roles:['library_editor']},approver={id:'reviewer',roles:['library_approver']};
-const omit=(value,keys)=>Object.fromEntries(Object.entries(value).filter(([key])=>!keys.includes(key)));
-const proposalFields=['origin','bookingStatus','protectedBookingId'];
-function modelClaim(value){
- if(Array.isArray(value))return value.map(item=>modelClaim(item));
- if(value===null||typeof value!=='object')return value;
- if(Object.hasOwn(value,'verification'))return {basis:value.basis,citations:[]};
- return Object.fromEntries(Object.entries(value).filter(([key])=>key!=='fetchedAt').map(([key,item])=>[key,modelClaim(item)]));
-}
-function rawPlan(){
- const source=structuredClone(ex.draft.journey);
- const journey=omit(source,['version','startDate','endDate','travelers','referencePlan','bookingExecuted']);
- journey.travelSegments=journey.travelSegments.map(segment=>omit(segment,proposalFields));
- journey.lodging=journey.lodging.map(group=>({...omit(group,['selection']),options:group.options.map(option=>omit(option,[...proposalFields,'sourceIds']))}));
- const days=source.referencePlan.days.map(day=>({...day,visits:day.visits.map(visit=>omit(visit,['readiness'])),
-  legs:day.legs.map(leg=>omit(leg,['cost','costEvidence','alternatives']))}));
- return modelClaim({schemaVersion:3,result:'plan',days,question:null,journey});
-}
-function response(value,definition=referenceWholeTaskDefinition()){
- const {task,strategy,version,fingerprint}=definition;
- return {identity:{task,strategy,version,fingerprint},raw:{status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(value)}]}]}};
-}
 function source(place,key,city='Madrid',extra={}){
  const row={kind:'public_venue',policyId:'publisher',sourceKey:key,sourceUrl:'https://city.example.org/places/'+key,
   name:place.name,aliases:[],city,country:'إسبانيا',address:place.address,checkedAt,...extra};
