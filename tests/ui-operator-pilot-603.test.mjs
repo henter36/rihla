@@ -115,3 +115,41 @@ test('operator recovery displays a read-only path even if the original inputs ar
  assert.match(outcome,/api\.operatorPilot&&attempt&&<Button.*onPress=\{checkPrevious\}/);
  assert.doesNotMatch(outcome,/approveReference|saveReference|onPress=\{generate\}/);
 });
+
+const {discoverPilot,pilotReminder}=await import('../mobile/ui/operator-recovery.cjs');
+function freshSource(status,data,calls){
+ return createApiSource({base,token,health:injected,fetcher:async(url,init)=>{
+  calls.push([init.method,url]);
+  if(url===base+'/itineraries/request-id')return response(200,{requestId:id});
+  return response(status,data);
+ }});
+}
+test('fresh operator session discovers an uncertain request without storage or dispatch',async()=>{
+ const calls=[];
+ const source=freshSource(200,{requestId:id,status:'unknown_outcome'},calls);
+ const record=await discoverPilot(source);
+ assert.equal(record.requestId,id);
+ assert.equal(pilotReminder(record).readOnly,true);
+ assert.match(pilotReminder(record).text,/لن نعيد/);
+ assert.deepEqual(calls,[['GET',base+'/itineraries/request-id'],['GET',base+'/itineraries/jobs/'+id]]);
+});
+test('only a genuine job miss allows a fresh form, while an earlier tab stays recoverable',async()=>{
+ const calls=[];
+ const source=freshSource(404,{error:'NOT_FOUND'},calls);
+ assert.equal(await discoverPilot(source),null);
+ source.pendingTab={read:async()=>JSON.stringify(nt.pendingRecord(id,'مدريد وإشبيلية'))};
+ assert.equal((await discoverPilot(source)).requestId,id);
+ for(const status of [401,403,404,503])await assert.rejects(discoverPilot(freshSource(status,{error:'OTHER'},calls)));
+ await assert.rejects(discoverPilot(freshSource(200,{requestId:'other'},calls)));
+ await assert.rejects(discoverPilot({operatorPilot:true,get:async()=>{throw Object.assign(new Error(),{status:404,code:'NOT_FOUND'})}}));
+ assert.equal(await discoverPilot({operatorPilot:false}),null);
+ assert.ok(calls.every(([method])=>method==='GET'));
+});
+test('recover a draft, leave a saved trip to My Trips and keep diagnostics out of the reminder',async()=>{
+ const calls=[];
+ const record=await discoverPilot(freshSource(200,{requestId:id,status:'draft_ready',diagnostics:'private'},calls));
+ assert.equal(record.requestId,id);
+ assert.ok(!JSON.stringify(pilotReminder(record)).includes('private'));
+ assert.equal(await discoverPilot(freshSource(200,{requestId:id,status:'saved',savedTripId:'saved'},calls)),null);
+ assert.ok(calls.every(([method])=>method==='GET'));
+});
