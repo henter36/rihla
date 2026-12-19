@@ -1,18 +1,21 @@
-// Same-tab recovery for the synthetic web hosts only (flexible and, since #607, the dated
+// Same-tab recovery for synthetic and dedicated operator web hosts (flexible and the dated
 // reference host). The temporary credential is re-entered on reload, never written to storage.
+const {wholeSource,isOperatorPilot,validateOperatorConnection}=require('./whole-source.cjs');
 const HOSTS = new Set(['unified_fixture', 'reference_model']);
 // Each fixture issues its own credential shape. Never broaden the older hosts.
 function matchesCredential(token,health) {
-  const whole = health.generationStrategy === 'reference_model' &&
-    health.referenceWholeJourneyVersion === 2 && health.providerResponses === 'synthetic';
+  const whole = wholeSource(health)!==null;
   const pattern = whole ? /^rihla-fixture-[a-f0-9]{64}$/ : /^rihla-fixture-[a-f0-9]{48}$/;
   return typeof token === 'string' && pattern.test(token);
 }
 function pendingTab(base, token, health) {
   if (health?.fixture !== true || !HOSTS.has(health.generationStrategy) ||
       !matchesCredential(token,health) || typeof window === 'undefined') return null;
+  // An operator attempt is scoped to its host, credential and exact operator mode.
+  try{validateOperatorConnection(base,token,health)}catch{return null}
+  const context=isOperatorPilot(health)?[base,token,health.providerResponses]:[base,token];
   const encoder = new TextEncoder();
-  const digest = label => globalThis.crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify([label, base, token])));
+  const digest = label => globalThis.crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify([label, ...context])));
   let generation = 0;
   let slot;
   async function keys() {

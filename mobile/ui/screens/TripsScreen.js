@@ -21,7 +21,7 @@ export default function TripsScreen({view,onOpenTrip,onAction,onStart,onOpenOthe
    <Txt style={s.muted}>{resume.text}</Txt>
    <View style={s.row}>
     <Button flex title={resume.cta} onPress={resume.onResume}/>
-    <Button flex variant="quiet" title={resume.dismiss} accessibilityHint="يزيل التذكير من هذا الجهاز؛ لا يحذف شيئًا من الخادم" onPress={resume.onDismiss}/>
+    {resume.onDismiss&&<Button flex variant="quiet" title={resume.dismiss} accessibilityHint="يزيل التذكير من هذا الجهاز؛ لا يحذف شيئًا من الخادم" onPress={resume.onDismiss}/>}
    </View>
   </Card>}
 

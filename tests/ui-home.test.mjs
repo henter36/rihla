@@ -33,7 +33,7 @@ test('a trip card per phase, each opening where it is used', () => {
 test('the shell: «المزيد» holds «حسابي»; new trips open in «رحلاتي»; nothing starts offline', () => {
   assert.match(shell, /<ShellHeader /);
   assert.match(shell, /dest==='more'&&<MoreScreen onAccount=\{\(\)=>setDest\('account'\)\}/);
-  assert.match(shell, /const startTrip=offline\?null:\(\{stage='hub',destination=''\}=\{\}\)=>\{setNote\(''\);setProgram\(null\);setFlexTrip\(null\);setDest\('trips'\);setNewTrip\(\{stage,destination\}\)\}/);
+  assert.match(shell, /const startTrip=offline\?null:\(\{stage='hub',destination=''\}=\{\}\)=>\{setNote\(''\);setProgram\(null\);setFlexTrip\(null\);setDest\('trips'\);setNewTrip\(source\.operatorPilot&&pendingRecord\?\{resume:pendingRecord\}:\{stage,destination\}\)\}/);
   assert.match(shell, /<TripStart initialStage=\{newTrip\.stage\} initialDestination=\{newTrip\.destination\?\?''\}/);
 });
 
