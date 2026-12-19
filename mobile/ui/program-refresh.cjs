@@ -1,10 +1,19 @@
 // A trip response must belong to the requested trip before it can reach the device cache.
 const {wholePlan}=require('./whole-journey.cjs');
 
-function matchesTrip(model, tripId, cached, wholeRevision) {
+// The whole-trip snapshot is JSON. Object key order is irrelevant; the order of
+// days, visits and alternatives inside arrays is part of the reviewed program.
+function sameJson(a,b) {
+  if(a===b)return true;
+  if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+  const keys=Object.keys(a);
+  return keys.length===Object.keys(b).length&&keys.every(key=>Object.hasOwn(b,key)&&sameJson(a[key],b[key]));
+}
+function matchesTrip(model, tripId, cached, wholeRevision, reviewedJourney) {
   if (!tripId || model?.id !== tripId || !Number.isSafeInteger(model.revision) || model.revision < 0) return false;
   if (cached?.id===tripId && model.revision<cached.revision) return false;
   if (wholeRevision!==undefined && model.revision<wholeRevision) return false;
+  if (reviewedJourney && (model.revision!==wholeRevision||!sameJson(model.journey,reviewedJourney))) return false;
   const expected=wholeRevision!==undefined || (cached?.id===tripId && cached.journey);
   if (!expected && !model.journey) return true;
   return model.kind==='private_reference_trip' && Boolean(wholePlan(model));
@@ -34,7 +43,7 @@ async function recoverWholeSave(api,requestId,draft,error) {
   if (status?.status!=='saved' || status.requestId!==requestId || status.savedTripId!==trip.id) return null;
   const model=await api.savedModel(trip.id);
   const revision=trip.revision+1;
-  if (!matchesTrip(model,trip.id,null,revision) || model.revision!==revision || model.journey.bookingExecuted!==false) return null;
+  if (!matchesTrip(model,trip.id,null,revision,draft.journey) || model.revision!==revision || model.journey.bookingExecuted!==false) return null;
   return {id:trip.id,revision};
 }
 
