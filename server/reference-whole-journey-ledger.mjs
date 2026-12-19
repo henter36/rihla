@@ -9,6 +9,7 @@ import {referenceWholeInput} from './reference-whole-input.mjs';
 import {referenceWholeTaskDefinition} from './reference-whole-task-definition.mjs';
 import {prepareWholeReferenceDraft,restoreWholeReferenceDraft,prepareWholeReferenceTripRecord} from './reference-whole-journey-snapshot.mjs';
 import {ownedTripRecordReader,isWholeReferenceTrip} from './owned-trip-record-reader.mjs';
+import {deriveWholeVisitEdit,wholeVisitEditCommand} from './reference-whole-visit-edit.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
 const stale=()=>fail('REFERENCE_APPROVAL_STALE');
@@ -66,6 +67,8 @@ export function wholeReferenceLedgerAccess(db,{ownerId,clock=Date.now,readContex
  const insert=db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)');
  const mark=db.prepare("UPDATE owned_attempts SET status='saved',result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready' AND result_trip_id=? AND result_revision=? AND result_expires_at=? AND input_fingerprint=?");
  const remove=db.prepare('DELETE FROM owned_generation_drafts WHERE owner_id=? AND id=?');
+ const editAttempt=db.prepare("SELECT id,input_fingerprint FROM owned_attempts WHERE owner_id=? AND result_trip_id=? AND status='saved' AND input_fingerprint IS NOT NULL");
+ const updateTrip=db.prepare('UPDATE owned_trips SET revision=?,body=? WHERE owner_id=? AND id=? AND revision=?');
  function now(){const at=clock();if(!time(at)){throw conflict()}return at}
  function requireId(id){if(!uuid(id))throw conflict()}
  function claim(id){
@@ -150,6 +153,31 @@ export function wholeReferenceLedgerAccess(db,{ownerId,clock=Date.now,readContex
    return receipt(record.trip);
   });
  }
+ function deriveEdit(command){
+  const input=wholeVisitEditCommand(command),record=readWhole(input.tripId);
+  if(!record)throw fail('REFERENCE_EDIT_NOT_FOUND');
+  if(record.trip.revision!==input.baseRevision)throw fail('REFERENCE_EDIT_STALE');
+  const rows=editAttempt.all(ownerId,input.tripId);
+  if(rows.length!==1)throw fail('REFERENCE_EDIT_CONTEXT_REQUIRED');
+  const row=rows[0],context=checkedContext(row.id,row);
+  const {candidate,impact}=deriveWholeVisitEdit(record,input,context);
+  const previewFingerprint=hash(JSON.stringify({ownerId,requestId:row.id,input,record,candidate,contextFingerprint:row.input_fingerprint}));
+  const preview={status:'visit_edit_preview',...input,impact,previewFingerprint,bookingExecuted:false};
+  return {candidate,preview};
+ }
+ function previewVisitEdit(command){
+  return transaction(db,()=>deriveEdit(command).preview);
+ }
+ function approveVisitEdit(command,expectedFingerprint){
+  return transaction(db,()=>{
+   const {candidate,preview}=deriveEdit(command);
+   if(preview.previewFingerprint!==expectedFingerprint)throw fail('REFERENCE_EDIT_STALE');
+   const {id,revision}=candidate.trip;
+   if(updateTrip.run(revision,JSON.stringify(candidate),ownerId,id,preview.baseRevision).changes!==1)throw fail('REFERENCE_EDIT_STALE');
+   return {status:'visit_edit_saved',trip:{id,revision},activityId:preview.activityId,
+    proposedStart:preview.proposedStart,bookingExecuted:false};
+  });
+ }
  function list(){
   return records.list().filter(record=>isWholeReferenceTrip(record)).map(record=>({kind:record.kind,...record.trip}));
  }
@@ -157,5 +185,5 @@ export function wholeReferenceLedgerAccess(db,{ownerId,clock=Date.now,readContex
   const record=readWhole(tripId);
   return record?{kind:record.kind,...record.trip}:null;
  }
- return Object.freeze({claim,complete,recover,approve,list,get});
+ return Object.freeze({claim,complete,recover,approve,list,get,previewVisitEdit,approveVisitEdit});
 }
