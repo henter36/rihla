@@ -175,7 +175,7 @@ test('live Sol web requires a private current approval for the exact request; na
  write(approval);
  await assert.rejects(invoke({...opt,RIHLA_WHOLE_SOL_LIVE_WEB:'0'}),{code:'PILOT_OWNER_APPROVAL_REQUIRED'});
  await assert.rejects(runApprovedWholePilot(runId,{env:opt,fetcher}),{code:'PILOT_WEB_ENTRY_REQUIRED'});
- await assert.rejects(runApprovedWholePilotFromWeb(runId,{env:opt,ledger,fetcher:async()=>{throw Error('no')} }),
+ await assert.rejects(runApprovedWholePilotFromWeb(runId,{env:opt,ledger,fetcher:async()=>{throw new Error('no')} }),
   {code:'PILOT_LIVE_DIRECTORY_REHEARSAL_FORBIDDEN'});
  assert.equal(calls,0);
  assert.equal(openAIUsage(ledger,opt).attempts,0);
