@@ -124,17 +124,17 @@ export async function requestReferencePlanFixture(input,options){
  const env=options.env??process.env;
  return requestReferencePlan(input,{...options,env},env.RIHLA_PLAN_MODEL??env.OPENAI_MODEL);
 }
-export function referencePlanRequestBody(input,{instructions,format,tripDays},model){
+export function referencePlanRequestBody(input,{instructions,format,tripDays,pilotBudget},model){
  if(typeof model!=='string'||!model.trim()){throw missing('OpenAI')}
  if(typeof instructions!=='string'||!instructions.trim()||format?.type!=='json_schema'||format.strict!==true||format.schema?.type!=='object'){
   throw new ProviderError('BAD_INPUT','مخطط التخطيط المرجعي غير صالح');
  }
  const body=discoveryRequestBody(input,{model});
- return {...body,...referencePlanBudget(tripDays),instructions,text:{format},tool_choice:'auto'};
+ return {...body,...referencePlanBudget(tripDays),...pilotBudget,instructions,text:{format},tool_choice:'auto'};
 }
-function requestReferencePlan(input,{env=process.env,fetcher,ledger,instructions,format,tripDays,onDiagnostic},model,timeoutMs){
+function requestReferencePlan(input,{env=process.env,fetcher,ledger,instructions,format,tripDays,onDiagnostic,pilotBudget},model,timeoutMs){
  if(!env.OPENAI_API_KEY){throw missing('OpenAI')}
- const body=referencePlanRequestBody(input,{instructions,format,tripDays},model);
+ const body=referencePlanRequestBody(input,{instructions,format,tripDays,pilotBudget},model);
  return requestResearchResponse(body,{env,fetcher,profile:'discovery',ledger,timeoutMs,onDiagnostic});
 }
 // Explicit public-case calibration only. No registration in traveler HTTP.

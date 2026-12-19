@@ -45,9 +45,8 @@ function syntheticContext(raw){
  if(!isDeepStrictEqual(actual,expected.modelInput)||ownedAppointments.length!==0)throw invalid();
  return {input:structuredClone(raw),ownedAppointments,normalized};
 }
-const operatorInput=wholeReferencePilotCase().input;
-const operatorNormalized=referenceWholeInput(operatorInput);
-function operatorContext(raw){
+function operatorContext(raw,operatorInput){
+ const operatorNormalized=referenceWholeInput(operatorInput);
  // The existing web form omits originCountry. In this one public case the
  // country is already part of the approved context; never override an explicitly
  // different country or infer it for a traveler.
@@ -141,7 +140,7 @@ function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
  function restoreRecordedDraft(id,projection){
   // The fixed public context was already bound to the validated durable
   // report. Only a fresh temporary ledger may materialize a fresh draft.
-  contexts.set(id,operatorContext(operatorInput));
+  contexts.set(id,operatorContext(operator.input,operator.input));
   let claim;
   try{claim=ledger.claim(id)}catch(error){contexts.delete(id);throw error}
   if(!claim.created)throw fail('GENERATION_LEDGER_CONFLICT');
@@ -191,7 +190,7 @@ function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
   tasks.add(task);
  }
  function start(raw){
-  const context=pilot?operatorContext(raw):syntheticContext(raw),id=context.normalized.requestId,previous=contexts.get(id);
+  const context=pilot?operatorContext(raw,operator.input):syntheticContext(raw),id=context.normalized.requestId,previous=contexts.get(id);
   if(pilot&&!previous&&pilot.recover(id).status==='unavailable')return result({requestId:id,status:'unavailable'});
   if(previous&&!isDeepStrictEqual(previous.normalized,context.normalized))throw fail('GENERATION_REQUEST_ID_REUSED');
   if(!previous)contexts.set(id,context);
@@ -333,7 +332,7 @@ export function createWholeReferenceOperatorServer({env=process.env,clock=Date.n
  if(testTransport?!ledger:ledger!==undefined)throw invalid();
  const {configuration}=wholePilotPreflight(config);
  let evidence=null;
- const operator={options:{env:config,fetcher,ledger},
+ const operator={input:wholeReferencePilotCase(config).input,options:{env:config,fetcher,ledger},
   health:{...health,mode:'whole-reference-operator-pilot',
    providerResponses:testTransport?'operator-pilot-test':'operator-pilot',
    openaiConfigured:!testTransport&&configuration.keyConfigured},
