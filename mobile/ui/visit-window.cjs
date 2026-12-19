@@ -21,7 +21,7 @@ function bounds(day,v){
   const outgoing=transit(day,v.id,next?.id??day.id+':end');
   const before=prev?prev.start+prev.durationMinutes:day.start;
   const after=next?next.start:day.end;
-  if(![incoming,outgoing,before,after].every(Number.isInteger))return null;
+  if(![incoming,outgoing,before,after].every(value=>Number.isInteger(value)))return null;
   return {earliest:before+incoming,outgoing,after,target:next?.title??'نهاية اليوم'};
 }
 function parseTime(value){
@@ -42,6 +42,6 @@ function previewVisit(day,id,value){
   if(arrival>b.after)return {error:'ستتأخر عن '+b.target+' بمقدار '+minutes(arrival-b.after,true)+'. اختر وقتًا أبكر.'};
   return {from:time(v.start),to:time(start),end:time(end),arrival:time(arrival),
     target:b.target,travel:minutes(b.outgoing),gap:b.after-arrival,
-    outsideHours:start<v.openingStart||(v.openingEnd!=null&&end>v.openingEnd)};
+    outsideHours:(v.openingStart!=null&&start<v.openingStart)||(v.openingEnd!=null&&end>v.openingEnd)};
 }
 module.exports={flexibleVisit,previewVisit};
