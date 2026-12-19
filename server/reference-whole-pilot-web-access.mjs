@@ -2,9 +2,11 @@
 // operator host must authenticate its dedicated account on EVERY call.
 // Not an HTTP route, general provider transport, or permission to dispatch.
 import {isDeepStrictEqual} from 'node:util';
+import {readSecondPilotApproval} from './reference-whole-pilot-approval.mjs';
+import {ORIGINAL_RUN} from './reference-whole-pilot-selection.mjs';
 import {referenceWholeInput} from './reference-whole-input.mjs';
 import {wholeReferencePilotCase} from './reference-whole-pilot-report.mjs';
-import {runApprovedWholePilot,wholePilotPreflight} from './reference-whole-pilot-runner.mjs';
+import {runApprovedWholePilotFromWeb,wholePilotPreflight} from './reference-whole-pilot-runner.mjs';
 import {replayWholeReferencePilot} from './reference-whole-pilot-replay.mjs';
 import {wholePilotDirectory,readWholePilotArtifacts,matchesWholePilotBenchmark} from './reference-whole-pilot-artifacts.mjs';
 
@@ -13,8 +15,9 @@ const fail=code=>Object.assign(new Error(code),{code});
 const state=(requestId,status,dispatchAttempted=false)=>({requestId,status,
  dispatchAttempted,providerExecutionVerified:false,bookingExecuted:false});
 
-function configReady(env){
- const {configuration:c,plan}=wholePilotPreflight(env);
+function configReady(env,fetcher){
+ const p=wholePilotPreflight(env),{configuration:c,plan}=p;
+ if(p.approvedRunId!==ORIGINAL_RUN&&fetcher===globalThis.fetch&&!readSecondPilotApproval(env,p))return false;
  return c.explicitEnablement&&c.keyConfigured&&plan.model!==null&&Boolean(c.dailyLimit)&&
   c.absoluteReportDirectory&&c.explicitUsageDatabase;
 }
@@ -50,7 +53,7 @@ export function createWholePilotWebAccess({env=process.env,ownerId,authorize,fet
   return readWholePilotArtifacts(config,{allowMissing:true});
  }
  function inspect(pair){
-  if(pair.claimText===null&&pair.reportText===null)return state(requestId,configReady(config)?'ready':'unavailable');
+  if(pair.claimText===null&&pair.reportText===null)return state(requestId,configReady(config,fetcher)?'ready':'unavailable');
   return reportView(pair,{requestId,env:config});
  }
  function recover(requestId){
@@ -66,7 +69,7 @@ export function createWholePilotWebAccess({env=process.env,ownerId,authorize,fet
   if(before.status!=='ready')return before;
   running=true;
   try{
-   const report=await runApprovedWholePilot(runId,{env:config,fetcher,ledger});
+   const report=await runApprovedWholePilotFromWeb(runId,{env:config,fetcher,ledger});
    requireOwner();
    return reportView(read(),{requestId,env:config,fresh:report,dispatchAttempted:true});
   }catch(error){

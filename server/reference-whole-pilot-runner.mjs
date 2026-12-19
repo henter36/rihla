@@ -12,6 +12,8 @@ import {referenceWholeTaskDefinition} from './reference-whole-task-definition.mj
 import {wholeReferencePilotCase,wholeReferencePilotPlan,wholeReferencePilotReport} from './reference-whole-pilot-report.mjs';
 
 import {ORIGINAL_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
+import {readSecondPilotApproval} from './reference-whole-pilot-approval.mjs';
+const OPERATED_WEB=Symbol('approved operator web');
 export const APPROVED_WHOLE_PILOT_RUN=ORIGINAL_RUN;
 const fail=code=>Object.assign(new Error(code),{code});
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -28,16 +30,25 @@ export function wholePilotPreflight(env=process.env){
    explicitUsageDatabase:typeof env.RIHLA_USAGE_DB==='string'&&isAbsolute(env.RIHLA_USAGE_DB)},
   requestFingerprint:plan.requestBody===null?null:digest(plan.requestBody),networkExecuted:false};
 }
-function validate(preflight,env,runId,fetcher,ledger){
+function validate(preflight,env,runId,fetcher,ledger,entry){
  if(runId!==preflight.approvedRunId)throw fail('PILOT_RUN_NOT_APPROVED');
  const {plan,configuration:c}=preflight;
  if(!c.explicitEnablement||!c.keyConfigured||plan.model===null||!c.dailyLimit||!c.absoluteReportDirectory||
   !c.explicitUsageDatabase||typeof fetcher!=='function'||fetcher!==globalThis.fetch&&!ledger)throw fail('PILOT_CONFIGURATION_REQUIRED');
- // Local candidate: do not enable the new real-provider profile before review.
- if(runId!==ORIGINAL_RUN&&fetcher===globalThis.fetch)throw fail('PILOT_RUN_REVIEW_REQUIRED');
+ if(runId!==ORIGINAL_RUN&&fetcher!==globalThis.fetch&&
+  (env.RIHLA_WHOLE_SOL_LIVE_WEB==='1'||existsSync(join(env.RIHLA_REFERENCE_PILOT_DIR,runId+'.approval.json')))){
+  throw fail('PILOT_LIVE_DIRECTORY_REHEARSAL_FORBIDDEN');
+ }
+ let approval=null;
+ if(runId!==ORIGINAL_RUN&&fetcher===globalThis.fetch){
+  if(entry!==OPERATED_WEB)throw fail('PILOT_WEB_ENTRY_REQUIRED');
+  approval=readSecondPilotApproval(env,preflight);
+  if(!approval)throw fail('PILOT_OWNER_APPROVAL_REQUIRED');
+ }
  // A real operator run must use the configured persistent usage ledger.
  if(fetcher===globalThis.fetch&&ledger!==undefined)throw fail('PILOT_CONFIGURATION_REQUIRED');
  usagePath(env);
+ return approval;
 }
 function exclusiveWrite(path,body){
  try{writeFileSync(path,JSON.stringify(body,null,2),{flag:'wx',mode:0o600,flush:true})}
@@ -50,16 +61,18 @@ async function transport(env,fetcher,ledger,onDiagnostic){
  const raw=await requestReferencePlanPilot({...modelInput,ownedAppointments},{env,fetcher,ledger,tripDays,instructions,format,onDiagnostic,pilotBudget:selectWholePilot(env).budget});
  return {identity:{task,strategy,version,fingerprint},raw};
 }
-export async function runApprovedWholePilot(runId,{env=process.env,fetcher=globalThis.fetch,ledger}={}){
+export const runApprovedWholePilot=(runId,options)=>run(runId,options);
+export const runApprovedWholePilotFromWeb=(runId,options)=>run(runId,options,OPERATED_WEB);
+async function run(runId,{env=process.env,fetcher=globalThis.fetch,ledger}={},entry){
  // Snapshot configuration once; nothing in a model response can override it.
  const config={...env},preflight=wholePilotPreflight(config);
- validate(preflight,config,runId,fetcher,ledger);
+ const approval=validate(preflight,config,runId,fetcher,ledger,entry);
  const dir=config.RIHLA_REFERENCE_PILOT_DIR;
  const claimPath=join(dir,runId+'.claim.json'),resultPath=join(dir,runId+'.json');
  const {plan,requestFingerprint}=preflight;
  const claim={runId,caseId:plan.caseId,identity:plan.identity,model:plan.model,settings:plan.settings,
   requestFingerprint,transport:fetcher===globalThis.fetch?'configured_provider':'injected_test',
-  status:'started',providerExecution:'unknown'};
+  ...(approval?{approvalRef:approval.decisionRef}:{}),status:'started',providerExecution:'unknown'};
  // Never delete, replace or retry this claim even if the process dies
  // after dispatch or the final report cannot be written.
  if(existsSync(resultPath))throw fail('PILOT_RUN_ALREADY_CLAIMED');
@@ -67,7 +80,9 @@ export async function runApprovedWholePilot(runId,{env=process.env,fetcher=globa
  const started=performance.now();
  let report,transportDiagnostic={outcome:'not_observed',providerRequestId:null,httpStatus:null};
  try{
-  const response=await transport(config,fetcher,ledger,value=>{transportDiagnostic=value});
+  const transportEnv=runId!==ORIGINAL_RUN&&fetcher!==globalThis.fetch?
+   {...config,OPENAI_API_KEY:'synthetic-only'}:config;
+  const response=await transport(transportEnv,fetcher,ledger,value=>{transportDiagnostic=value});
   const measured=wholeReferencePilotReport(response,{env:config,elapsedMs:Math.round(performance.now()-started)});
   report={...claim,status:'reported',...measured,providerExecution:'response_returned'};
  }catch(error){

@@ -4,7 +4,7 @@ import {mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openUsageLedger} from '../server/provider-usage.mjs';
-import {APPROVED_WHOLE_PILOT_RUN,runApprovedWholePilot,wholePilotPreflight} from '../server/reference-whole-pilot-runner.mjs';
+import {APPROVED_WHOLE_PILOT_RUN,runApprovedWholePilot,runApprovedWholePilotFromWeb,wholePilotPreflight} from '../server/reference-whole-pilot-runner.mjs';
 import {referenceWholeTaskDefinition} from '../server/reference-whole-task-definition.mjs';
 
 const runId=APPROVED_WHOLE_PILOT_RUN;
@@ -121,7 +121,7 @@ test('second Sol profile preserves the original claim and uses a separate single
  for(const name of oldFiles)writeFileSync(join(dir,name),'original evidence',{flag:'wx'});
  const plan=wholePilotPreflight(next);
  let calls=0;
- await assert.rejects(runApprovedWholePilot(run2,{env:next}),{code:'PILOT_RUN_REVIEW_REQUIRED'});
+ await assert.rejects(runApprovedWholePilot(run2,{env:next}),{code:'PILOT_WEB_ENTRY_REQUIRED'});
  const fetcher=async(_url,options)=>{
   calls++;
   const body=JSON.parse(options.body);
@@ -141,4 +141,47 @@ test('second Sol profile preserves the original claim and uses a separate single
  for(const name of oldFiles)assert.equal(readFileSync(join(dir,name),'utf8'),'original evidence');
  assert.equal(calls,1);
  assert.equal(openAIUsage(ledger,next).attempts,1);
+});
+
+test('live Sol web requires a private current approval for the exact request; native transport is stubbed',async t=>{
+ const {env,ledger,dir}=setup(t);
+ const runId='MAD-SEV-WHOLE-02-20261219';
+ const opt={...env,RIHLA_WHOLE_PILOT_RUN:runId,RIHLA_PLAN_MODEL:'gpt-6.2-sol',RIHLA_WHOLE_SOL_LIVE_WEB:'1'};
+ const p=wholePilotPreflight(opt),now=Date.now();
+ const approval={version:1,scope:'one_live_open_search_from_operator_web',runId,
+  requestId:'6e1dccfe-de15-4bde-baa4-506254ae67b8',model:'gpt-6.2-sol',requestFingerprint:p.requestFingerprint,
+  decisionRef:'Sentinel_0123456789abcdef0123456789abcdef',approvedAt:now-1000,expiresAt:now+60000,
+  usageDatabase:opt.RIHLA_USAGE_DB};
+ const path=join(dir,runId+'.approval.json');
+ const write=value=>writeFileSync(path,JSON.stringify(value),{mode:0o600});
+ const old=join(dir,APPROVED_WHOLE_PILOT_RUN+'.claim.json');
+ writeFileSync(old,'old claim');
+ let calls=0;
+ t.mock.method(globalThis,'fetch',async(_url,options)=>{
+  calls++;
+  assert.equal(options.headers.Authorization,'Bearer synthetic-only');
+  assert.deepEqual(JSON.parse(options.body),p.plan.requestBody);
+  assert.equal(read(dir,runId+'.claim.json').approvalRef,approval.decisionRef);
+  return {ok:true,json:async()=>({...reply(),model:approval.model})};
+ });
+ const fetcher=globalThis.fetch;
+ const invoke=(env=opt)=>runApprovedWholePilotFromWeb(runId,{env,fetcher});
+ await assert.rejects(invoke(),{code:'PILOT_OWNER_APPROVAL_REQUIRED'});
+ for(const altered of [{runId:'other'},{requestId:'other'},{requestFingerprint:'bad'},{expiresAt:now-1},
+  {approvedAt:now+10000},{expiresAt:now+3600001},{usageDatabase:'/elsewhere'},{scope:'wrong'},{decisionRef:'bad'}]){
+  write({...approval,...altered});
+  await assert.rejects(invoke(),{code:'PILOT_OWNER_APPROVAL_REQUIRED'});
+ }
+ write(approval);
+ await assert.rejects(invoke({...opt,RIHLA_WHOLE_SOL_LIVE_WEB:'0'}),{code:'PILOT_OWNER_APPROVAL_REQUIRED'});
+ await assert.rejects(runApprovedWholePilot(runId,{env:opt,fetcher}),{code:'PILOT_WEB_ENTRY_REQUIRED'});
+ await assert.rejects(runApprovedWholePilotFromWeb(runId,{env:opt,ledger,fetcher:async()=>{throw Error('no')} }),
+  {code:'PILOT_LIVE_DIRECTORY_REHEARSAL_FORBIDDEN'});
+ assert.equal(calls,0);
+ assert.equal(openAIUsage(ledger,opt).attempts,0);
+ assert.equal((await invoke()).approvalRef,approval.decisionRef);
+ await assert.rejects(invoke(),{code:'PILOT_RUN_ALREADY_CLAIMED'});
+ assert.equal(calls,1);
+ assert.equal(openAIUsage(ledger,opt).attempts,1);
+ assert.equal(readFileSync(old,'utf8'),'old claim');
 });
