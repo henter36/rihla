@@ -68,8 +68,9 @@ function editDay(day,visit,start){
  const incoming=adjacentLeg(day,prev?.id??day.id+':start',visit.id);
  const outgoing=adjacentLeg(day,visit.id,next?.id??day.id+':end');
  const newIn=plannedEdge(incoming,lower,from,'incoming'),newOut=plannedEdge(outgoing,to,upper,'outgoing');
+ const changedLegs=new Map([[incoming.id,newIn],[outgoing.id,newOut]]);
  const updated={...day,visits:day.visits.map(row=>row.id===visit.id?{...row,start}:row),
-  legs:day.legs.map(row=>row.id===incoming.id?newIn:row.id===outgoing.id?newOut:row)};
+  legs:day.legs.map(row=>changedLegs.get(row.id)??row)};
  return {updated,impact:{dayId:day.id,previousStart:visit.start,proposedStart:start,proposedEnd:end,
   nextActivityId:next?.id??null,nextProtected:next?.kind==='protected',
   gapMinutes:(upper-Date.parse(newOut.arriveAt))/MINUTE,
