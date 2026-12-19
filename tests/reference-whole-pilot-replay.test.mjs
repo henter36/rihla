@@ -1,0 +1,127 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {openUsageLedger} from '../server/provider-usage.mjs';
+import {APPROVED_WHOLE_PILOT_RUN,runApprovedWholePilot,wholePilotPreflight} from '../server/reference-whole-pilot-runner.mjs';
+import {wholeReferencePilotReport} from '../server/reference-whole-pilot-report.mjs';
+import {referenceWholeTaskDefinition} from '../server/reference-whole-task-definition.mjs';
+import {replayWholeReferencePilot} from '../server/reference-whole-pilot-replay.mjs';
+
+const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-whole-journey-v2.json',import.meta.url),'utf8'));
+const model='sample-model',runId=APPROVED_WHOLE_PILOT_RUN,env={RIHLA_PLAN_MODEL:model};
+const omit=(value,keys)=>Object.fromEntries(Object.entries(value).filter(([key])=>!keys.includes(key)));
+const proposal=['origin','bookingStatus','protectedBookingId'];
+function rawClaims(value){
+ if(Array.isArray(value))return value.map(item=>rawClaims(item));
+ if(value===null||typeof value!=='object')return value;
+ if(Object.hasOwn(value,'verification'))return {basis:value.basis,citations:[]};
+ return Object.fromEntries(Object.entries(value).filter(([key])=>key!=='fetchedAt').map(([key,item])=>[key,rawClaims(item)]));
+}
+function value(){
+ const source=structuredClone(sample.draft.journey);
+ const journey=omit(source,['version','startDate','endDate','travelers','referencePlan','bookingExecuted']);
+ journey.travelSegments=journey.travelSegments.map(segment=>omit(segment,proposal));
+ journey.lodging=journey.lodging.map(group=>({...omit(group,['selection']),
+  options:group.options.map(item=>omit(item,[...proposal,'sourceIds']))}));
+ const days=source.referencePlan.days.map(day=>({...day,visits:day.visits.map(item=>omit(item,['readiness'])),
+  legs:day.legs.map(item=>omit(item,['cost','costEvidence','alternatives']))}));
+ return rawClaims({schemaVersion:3,result:'plan',days,question:null,journey});
+}
+function raw(claims=value()){
+ return {status:'completed',model,output:[{type:'web_search_call',status:'completed'},
+  {type:'message',content:[{type:'output_text',text:JSON.stringify(claims)}]}]};
+}
+function capture(claims=value()){
+ const {plan,requestFingerprint}=wholePilotPreflight(env);
+ const claim={runId,caseId:plan.caseId,identity:plan.identity,model,settings:plan.settings,requestFingerprint,
+  transport:'injected_test',status:'started',providerExecution:'unknown'};
+ const measured=wholeReferencePilotReport({identity:plan.identity,raw:raw(claims)},{env});
+ return {claim,report:{...claim,status:'reported',...measured,providerExecution:'response_returned'}};
+}
+const replay=({claim,report})=>replayWholeReferencePilot(JSON.stringify(claim),JSON.stringify(report));
+const digest=text=>createHash('sha256').update(text).digest('hex');
+test('actual operator artifacts from a metered injected run replay the same journey without another provider call',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-replay-')),config={...env,RIHLA_REFERENCE_PILOT:'1',
+  OPENAI_API_KEY:'synthetic-only',RIHLA_OPENAI_DAILY_LIMIT:'2',RIHLA_REFERENCE_PILOT_DIR:dir,RIHLA_USAGE_DB:join(dir,'usage.sqlite')};
+ const ledger=openUsageLedger(config.RIHLA_USAGE_DB);
+ t.after(()=>{ledger.close();rmSync(dir,{recursive:true,force:true})});
+ let calls=0;
+ const report=await runApprovedWholePilot(runId,{env:config,ledger,fetcher:async()=>{
+  calls++;return {ok:true,json:async()=>raw()};
+ }});
+ const claimText=readFileSync(join(dir,runId+'.claim.json'),'utf8'),reportText=readFileSync(join(dir,runId+'.json'),'utf8');
+ const output=replayWholeReferencePilot(claimText,reportText);
+ assert.equal(output.result,'conditional_draft');
+ assert.deepEqual(output.projection,report.projected);
+ assert.deepEqual(output.metrics,report.metrics);
+ assert.deepEqual(output.projection.journey,sample.draft.journey);
+ assert.equal(output.claimSha256,digest(claimText));
+ assert.equal(output.reportSha256,digest(reportText));
+ assert.equal(output.recordedTransport,'injected_test');
+ assert.equal(output.recordedSearchObserved,true);
+ assert.equal(output.networkExecuted,false);
+ assert.equal(output.providerExecutionVerified,false);
+ assert.equal(output.bookingExecuted,false);
+ assert.equal(calls,1);
+ assert.equal(ledger.status(config).providers.find(row=>row.provider==='openai').attempts,1);
+});
+test('wrong case, run, request fingerprint, task, model, or transport is not replayed',()=>{
+ const variants=[
+  x=>{x.claim.runId='different'},x=>{x.report.caseId='different'},
+  x=>{x.claim.requestFingerprint='0'.repeat(64);x.report.requestFingerprint=x.claim.requestFingerprint},
+  x=>{x.report.identity.fingerprint='different'},x=>{x.report.requestedModel='different'},
+  x=>{x.report.transport='configured_provider'},x=>{x.report.expectedIdentity.version=1},x=>{x.claim.settings.max_tool_calls=1}
+ ];
+ for(const change of variants){
+  const pair=capture();change(pair);
+  assert.throws(()=>replay(pair),{code:'REFERENCE_WHOLE_REPLAY_INVALID'});
+ }
+});
+test('a modified stored view or metrics cannot override the current schema projection',()=>{
+ const variants=[
+  x=>{x.report.projected.journey.bookingExecuted=true},
+  x=>{x.report.projected.journey.stops[0].city='different'},
+  x=>{x.report.metrics.scheduledVisits=900},
+  x=>{x.report.claims.journey.origin.city='different'}
+ ];
+ for(const change of variants){
+  const pair=capture();change(pair);
+  assert.throws(()=>replay(pair),{code:'REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH'});
+ }
+});
+test('questions and review-needed plans stay questions or candidates, never an approved journey',()=>{
+ const reason=referenceWholeTaskDefinition().format.schema.properties.question.anyOf[0].properties.reason.enum[0];
+ const question={schemaVersion:3,result:'needs_input',days:[],journey:null,question:{question:'سؤال اصطناعي',reason}};
+ const q=replay(capture(question));
+ assert.equal(q.result,'needs_input');
+ assert.equal(q.metrics,null);
+ assert.equal(Object.hasOwn(q.projection,'journey'),false);
+ const bad=value();bad.journey.origin.city='different';
+ const review=replay(capture(bad));
+ assert.equal(review.result,'review_needed');
+ assert.equal(Object.hasOwn(review.projection,'journey'),false);
+ assert.ok(review.projection.issues.some(issue=>issue.code==='WHOLE_ORIGIN_CONTEXT_REVIEW'));
+ assert.equal(review.bookingExecuted,false);
+});
+test('interrupted, unreadable and invalid reports do not yield a substitute itinerary or replay authority',()=>{
+ const pair=capture();
+ pair.report.status='failed_or_unknown';
+ assert.throws(()=>replay(pair),{code:'REFERENCE_WHOLE_REPLAY_NOT_AVAILABLE'});
+ const unreadable=capture();
+ unreadable.report.result='unreadable';unreadable.report.claims=null;
+ assert.throws(()=>replay(unreadable),{code:'REFERENCE_WHOLE_REPLAY_NOT_AVAILABLE'});
+ assert.throws(()=>replayWholeReferencePilot('{}','not JSON'),{code:'REFERENCE_WHOLE_REPLAY_INVALID'});
+});
+test('matching provider-labelled files remain unverified claims, never proof of a live call',()=>{
+ const pair=capture();
+ pair.claim.transport='configured_provider';pair.report.transport='configured_provider';
+ const result=replay(pair);
+ assert.equal(result.recordedTransport,'configured_provider');
+ assert.equal(result.providerExecutionVerified,false);
+ assert.equal(result.networkExecuted,false);
+ assert.equal(result.independentReview,'pending');
+ assert.equal(result.bookingExecuted,false);
+});
