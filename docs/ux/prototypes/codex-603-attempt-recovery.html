@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>رِحلة | استرجاع المحاولة ومراجعة التعديل</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:940px;padding:18px;background:#f5f3eb;color:#143c3b;font:17px/1.7 system-ui}
+header,article{padding:clamp(16px,3vw,32px);border-radius:20px;margin-bottom:16px}header{background:#103e40;color:white}h1,h2,p{margin:0 0 12px}h1{font-size:1.6em}h2{font-size:1.23em}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:16px}article{background:white;border:1px solid #deded5}
+button,select{max-width:100%;border:1px solid #a3bdb8;background:white;color:#154244;border-radius:11px;padding:9px 12px;font:inherit;margin:4px 0;cursor:pointer}button.primary{color:white;background:#096559}button:disabled{background:#ecefeb;color:#596564;cursor:default}section{margin:14px 0;padding:13px;background:#eef6f2;border-radius:12px}small{display:block;color:#456461}strong{color:#a04a17}bdi{display:inline-block;overflow-wrap:anywhere}summary{cursor:pointer}label{display:block}
+</style>
+<header>رِحلة　/　محاكاة مستقلة　·　603
+<h1>ماذا يحدث إذا انقطع الرد أو تغيّر البرنامج؟</h1>
+تجربتان منفصلتان ببيانات افتراضية. لا اتصال ولا تكلفة. إعادة تحميل الملف تبدأ التجربتين من جديد.</header>
+<main><article>
+<h2>١　من رحلة جديدة إلى رحلاتي</h2>
+<p>الرياض، السعودية ← مدريد وإشبيلية<br>٢٢–٢٥ ديسمبر ٢٠٢٦ · بالغان وطفل</p>
+<label>حالة المشغّل عند فتح الشاشة
+<select id="mode">
+<option value="ready">مهيأ ومحاولة متاحة</option>
+<option value="offline">إعدادات ناقصة</option>
+<option value="changed">تغيّر عدد المسافرين</option>
+<option value="claimed">محاولة سابقة بلا تقرير</option>
+<option value="replay">تقرير سابق مطابق</option>
+<option value="invalid">تقرير مختلف عن الطلب</option>
+<option value="foreign">الحساب غير مطابق</option>
+</select></label>
+<small>تغيير الحالة يبدأ محاكاة مستقلة.</small>
+<section aria-live="polite" id="status"></section>
+<button class="primary" id="start">إعداد الرحلة</button>
+<button id="drop">إرسال وفقد الرد</button>
+<button id="receive">وصول التقرير المتأخر</button>
+<button id="read">إعادة فتح الشاشة من السجل</button>
+<button id="save">حفظ في رحلاتي</button>
+<button id="open">فتح من رحلاتي</button>
+<details open><summary>سجل المحاولة الافتراضية</summary>
+<small id="trace"></small></details>
+</article><article>
+<h2>٢　تعديل رحلة محفوظة</h2>
+<p>حالة مستقلة بموعد محمي. اختر وقت الزيارة ثم راجع أثره قبل الحفظ.</p>
+<section id="trip"></section>
+<label>بداية زيارة الحديقة · ٦٠ دقيقة
+<select id="time"><option value="630">10:30</option><option value="660">11:00</option><option value="675">11:15</option><option value="600">10:00</option></select></label>
+<button id="preview">معاينة الفرق</button>
+<button id="other">حفظ 09:30 من تبويب آخر</button>
+<section id="diff" role="status"></section>
+<button id="commit" class="primary">اعتماد التعديل</button>
+<button id="refresh">فتح أحدث نسخة</button>
+<button id="reset">بدء تجربة التعديل من جديد</button>
+<small>لا إعادة تخطيط. يظل اليوم الثاني والطيران والمبيت خارج التعديل.</small>
+</article></main>
+<details><summary>حدود التصميم المقترح للمراجعة</summary>
+يتحقق الخادم من هوية المشغّل والمالك ومن تطابق كامل الطلب المصرح به وبصمة حمولة النموذج. يقرأ الإيصال والتقرير من المجلد الدائم نفسه قبل أي إرسال. عند الغموض يعرض الحالة فقط. لا ينشئ تغيير الجلسة إذنًا جديدًا. يتطلب إثبات التشغيل من الويب ربط حدث الإرسال بسجل المزوّد وبالنتيجة المنظمة ومصدرها وعدد الاستدعاءات والاستخدام المتاح. يظل التقرير السابق إعادة عرض.
+<p>يتولى الخادم إصدار مقترح مرتبط بالمالك والرحلة والنسخة والنشاط. يعيد فحص الموعد والانتقال والنسخة داخل معاملة الحفظ ويحدّث وقت الزيارة ومقطعها فقط. في المحاكاة يحل سجل في الذاكرة محل المعاملة. لا اختبار لتزامن قاعدة بيانات أو مصادقة حقيقية.</p></details>
+<script>
+const el=id=>document.getElementById(id);
+const message={
+ ready:'الطلب مطابق. يمكن البدء مرة واحدة.',
+ offline:'إعدادات المشغّل غير مكتملة. لم يُرسل الطلب.',
+ changed:'عدد المسافرين مختلف عن الحالة المأذونة. لم يُرسل الطلب.',
+ claimed:'النتيجة غير معروفة. ننتظر تقرير المحاولة نفسها دون إعادة الإرسال.',
+ invalid:'تعذر مطابقة التقرير. أوقفنا العرض والإرسال.',
+ foreign:'لا يمكن فتح المحاولة بهذا الحساب.',
+ replay:'إعادة عرض تقرير سابق فقط. لا دليل على إرسال جديد من الويب.',
+ draft:'مسودة افتراضية مكتملة من المحاولة نفسها.',
+ saved:'حُفظت رحلة واحدة في رحلاتي.',
+ opened:'رحلاتي · فُتحت الرحلة المحفوظة رقم ١.'
+};
+let state,calls,reads,record;
+function restore(){
+ state=record.state;
+ calls=record.calls;
+ reads=record.reads+1;
+}
+function begin(mode){
+ state=mode;calls=0;reads=0;render();
+}
+function act(action){
+ if(action==='read')restore();
+ if(state==='ready' && ['start','drop'].includes(action)){
+  calls++;state=action==='drop'?'claimed':'draft';
+ }else if(state==='claimed' && action==='receive'){
+  state=calls?'draft':'replay';
+ }else if(action==='save' && state==='draft')state='saved';
+ else if(action==='open' && state==='saved')state='opened';
+ render();
+}
+function render(){
+ record=Object.freeze({state,calls,reads});
+ const visible=['replay','draft','saved','opened'].includes(state);
+ el('status').innerHTML=message[state]+(visible?'<hr>٢٢ · الوصول إلى مدريد<br>٢٣ · زيارة الحديقة<br>٢٤ · القطار إلى إشبيلية<br>٢٥ · العودة إلى الرياض':'');
+ for(const id of ['start','drop'])el(id).disabled=state!=='ready';
+ el('receive').disabled=state!=='claimed';
+ el('save').disabled=state!=='draft';
+ el('open').disabled=state!=='saved';
+ el('trace').textContent='الإرسال في هذه التجربة '+calls+' · إعادة القراءة '+reads+' · الاتصال الفعلي 0'+(state==='foreign'?'':' · MAD-SEV-WHOLE-01-7852805647 · النموذج والبصمة والتكلفة الفعلية غير متاحة');
+}
+el('mode').onchange=()=>begin(el('mode').value);
+for(const id of ['start','drop','receive','read','save','open'])el(id).onclick=()=>act(id);
+begin('ready');
+const clock=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const initial=()=>({owner:'demo',id:'protected',rev:1,start:600,leg:660,fixed:750,day2:'الحي القديم',flight:'العودة 18:00',stay:'فندق المركز'});
+let db,view,proposal;
+function reason(row,p){
+ if(p.owner!==row.owner||p.id!==row.id||p.activity!=='garden')return 'تعذر مطابقة الرحلة أو النشاط.';
+ if(p.rev!==row.rev)return 'تغيّرت الرحلة في تبويب آخر. افتح أحدث نسخة وراجع التعديل مجددًا.';
+ if(![570,600,630,660,675].includes(p.start))return 'وقت غير صالح للتجربة.';
+ if(p.start===row.start)return 'هذا هو الوقت المحفوظ أصلًا.';
+ if(p.start+60+30>row.fixed)return 'لن تصل إلى موعد المتحف. تحتاج ٣٠ دقيقة للانتقال بعد الزيارة.';
+ return '';
+}
+function candidate(row,start){
+ return {owner:row.owner,id:row.id,rev:row.rev,activity:'garden',start};
+}
+function apply(p){
+ const error=reason(db,p);
+ if(!error)db={...db,start:p.start,leg:p.start+60,rev:db.rev+1};
+ return error;
+}
+function show(note){
+ el('trip').innerHTML='النسخة المعروضة '+view.rev+' · المحفوظة '+db.rev+'<br>الحديقة '+clock(view.start)+' · الانتقال '+clock(view.leg)+'<br><strong>المتحف '+clock(view.fixed)+' · موعد ثابت</strong><br>اليوم الثاني · '+view.day2+'<br>'+view.flight+' · '+view.stay;
+ el('diff').textContent=note;
+ el('commit').disabled=!proposal;
+}
+function reopen(note){
+ view={...db};proposal=null;show(note);
+}
+function reset(){db=initial();el('time').value='630';reopen('لم تُجرَ تعديلات.')}
+el('time').onchange=()=>{proposal=null;show('راجع الوقت الجديد قبل الحفظ.')};
+el('preview').onclick=()=>{
+ const p=candidate(view,Number(el('time').value));
+ const error=reason(view,p);
+ proposal=error?null:p;
+ show(error||'الحديقة من '+clock(view.start)+' إلى '+clock(p.start)+'، وبداية الانتقال من '+clock(view.leg)+' إلى '+clock(p.start+60)+'. يتبقى قبل الموعد '+(view.fixed-p.start-90)+' دقيقة بعد الوصول.');
+};
+el('other').onclick=()=>show(apply(candidate(db,570))||'حفظ التبويب الآخر توقيتًا جديدًا. النسخة المعروضة هنا قديمة.');
+el('commit').onclick=()=>{
+ if(!proposal)return;
+ const error=apply(proposal);proposal=null;
+ if(error)show(error);else reopen('حُفظ التغيير مرة واحدة. يمكنك إعادة فتح الرحلة للتحقق.');
+};
+el('refresh').onclick=()=>reopen('عُرضت أحدث نسخة من رحلاتي.');
+el('reset').onclick=reset;
+reset();
+</script></html>
