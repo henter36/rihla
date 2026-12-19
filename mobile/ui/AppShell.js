@@ -323,7 +323,7 @@ export default function AppShell(props){
 
 function OperatorSession(props){
  const {source,onExit}=props;
- const [check,recheck]=useState(0);
+ const [check,setCheck]=useState(0);
  const [result,setResult]=useState(null);
  useEffect(()=>{
   let active=true;
@@ -337,7 +337,7 @@ function OperatorSession(props){
  }
  if(result.failed)return <SafeAreaView style={s.center}>
   <Banner tone="warn" text="تعذّر التحقق من الطلب السابق. لم نرسل طلبًا جديدًا."/>
-  <Button title="تحقق من الطلب السابق" onPress={()=>recheck(n=>n+1)}/>
+  <Button title="تحقق من الطلب السابق" onPress={()=>setCheck(n=>n+1)}/>
   {onExit&&<Button variant="quiet" title="غيّر الاتصال" onPress={onExit}/>}
  </SafeAreaView>;
  return <SessionShell {...props} pilotRecord={result.record}/>;
