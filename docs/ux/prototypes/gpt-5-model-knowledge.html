@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>رِحلة — المعرفة من البحث</title>
+<style>
+:root{font-family:Tahoma,Arial,sans-serif;color:#172f32;background:#f2f6f4;line-height:1.65;--ink:#172f32;--green:#146557;--light:#e0f0eb;--muted:#617572;--line:#dce6e2}*{box-sizing:border-box}body{margin:0}header{background:#153d3a;color:white;padding:24px max(18px,calc((100vw - 1060px)/2));display:flex;align-items:center;justify-content:space-between;gap:14px}header h1{font-size:23px;margin:0}header p{margin:0;color:#c3e2d9;font-size:13px}main{max-width:1100px;margin:auto;padding:18px 20px 42px}.notice{font-size:13px;background:#fff5dc;border:1px solid #ecd59d;padding:10px 13px;border-radius:10px;margin-bottom:14px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}h2{font-size:20px;margin:0 0 5px}h3{font-size:16px;margin:0 0 8px}p{margin:5px 0}.small{font-size:13px;color:var(--muted)}.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:15px 0}.step{background:white;border:1px solid var(--line);border-radius:13px;padding:14px;min-width:0}.step:focus-within{outline:2px solid #72b4a3}button,select{font:inherit;min-height:43px;border-radius:9px;border:1px solid #b9cbc5;padding:8px 13px;background:white;color:var(--ink);cursor:pointer}button.primary{background:var(--green);border-color:var(--green);color:white;font-weight:700}button:disabled{opacity:.45;cursor:default}button:hover:not(:disabled){filter:brightness(.96)}button:focus-visible,select:focus-visible{outline:3px solid #86b8aa;outline-offset:2px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin:12px 0}.stat{background:white;border:1px solid var(--line);border-radius:10px;padding:10px 12px}.num{font-size:24px;font-weight:bold;color:var(--green)}.resultgrid{display:grid;grid-template-columns:1fr 1.12fr;gap:12px}.panel{background:white;border:1px solid var(--line);border-radius:13px;min-width:0;padding:15px}.record{padding:11px 0;border-bottom:1px solid var(--line)}.record:last-child{border-bottom:0}.field{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap;font-size:13px}.pill{font-size:12px;display:inline-block;border-radius:99px;padding:2px 9px;background:var(--light);color:#146557;font-weight:700}.warn{background:#fff1d5;color:#8a5400}.blocked{background:#fae5e2;color:#a2352a}.muted{background:#e9edec;color:#4f6661}.detail{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.history{font-size:13px;padding:0 18px;margin:5px 0}.history li{padding:5px 0}.boundary{margin-top:12px;background:#e4efeb;border-radius:12px;padding:13px;font-size:13px}.status{font-weight:bold;font-size:14px}.sr{position:absolute;left:-10000px}.rowtitle{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.rowtitle strong{font-size:14px}@media(max-width:740px){header{padding:18px 14px}main{padding:12px}.steps,.resultgrid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}header h1{font-size:19px}.step button{flex:1}.panel{padding:12px}.stat{padding:9px}}
+</style></head><body>
+<header><div><h1>رِحلة | معرفة تتراكم</h1><p>تصور GPT المستقل — #5 / #485</p></div><span class="pill">محاكاة</span></header>
+<main>
+<div class="notice">هذه تجربة اصطناعية بلا خادم أو بحث حي أو حفظ حقيقي. حقوق الحقول في العينة مفترضة للاختبار ولا تمثل حكمًا على مصدر حقيقي.</div>
+<div class="top"><div><h2>من نتيجة البحث إلى مكتبة رِحلة</h2><p class="small">الخطة الخاصة تبقى لصاحبها؛ المعرفة العامة المؤهلة تضاف تلقائيًا إلى الفهرس القائم.</p></div><button id="reset">إعادة السيناريو</button></div>
+<div class="steps">
+<section class="step"><h3>١. طلب المسافر الأول</h3><p class="small">يختار النموذج الجدول والمبيت والبدائل، ويقدم المعرفة البحثية من الاستجابة نفسها.</p><div class="actions"><button class="primary" id="capture">التقاط نتيجة النموذج</button><button id="repeat">إعادة نفس النتيجة</button></div></section>
+<section class="step"><h3>٢. طلب مستقل جديد</h3><p class="small">يقرر النموذج استخدام المكتبة كأحد مصادره؛ الاسترجاع لا يعتمد على رحلة المسافر الأول.</p><label class="small" for="strategy">اختيار النموذج في المحاكاة</label><select id="strategy"><option value="library">البحث في المكتبة</option><option value="external">بحث خارجي مباشرة</option></select><div class="actions"><button class="primary" id="search">نفّذ الطلب الثاني</button><button id="refresh">حدّث الساعات</button><button id="complete">استكمل مدة الزيارة</button></div></section>
+<section class="step"><h3>٣. حالات الحدود</h3><p class="small">المكتبة ليست شرطًا لإنشاء الرحلة، وحقوق الاحتفاظ ليست هي صلاحية المعلومة.</p><div class="actions"><button id="offline" aria-pressed="false">عطّل المكتبة</button><button id="revoke">اسحب حق الصورة</button></div></section>
+</div>
+<div class="stats" aria-live="polite"><div class="stat"><div class="small">سجلات عامة مؤهلة</div><div class="num" id="entities">0</div></div><div class="stat"><div class="small">حقول قابلة للاسترجاع</div><div class="num" id="facts">0</div></div><div class="stat"><div class="small">حقول استُعيدت في الطلب الثاني</div><div class="num" id="reused">0</div></div><div class="stat"><div class="small">حقول تحتاج استكمالًا</div><div class="num" id="gaps">0</div></div></div>
+<div class="resultgrid"><section class="panel"><h3>مخرجات البحث الأول</h3><p class="small">عرض اصطناعي للمعرفة قبل الفصل عن البرنامج.</p><div id="input"></div><div class="boundary"><strong>البرنامج الخاص:</strong> <span id="trip">لم يُنشأ بعد</span><br><span class="small">الجدول لا يعاد بناؤه ولا ينتظر نتيجة المكتبة.</span></div></section>
+<section class="panel"><div class="rowtitle"><h3>المكتبة الموجودة</h3><span class="pill" id="access">متاحة</span></div><p class="small">سجل هوية مستقل + حقول وأدلة وحقوق وحالة حداثة.</p><div id="catalog"></div><div class="boundary"><strong>نتيجة أداة البحث:</strong> <span id="searchResult">لم يطلب النموذج الاسترجاع بعد</span><br><span class="small">المحاكاة لا تقيس وفرًا ماليًا أو زمنًا فعليًا.</span></div></section></div>
+<div class="resultgrid" style="margin-top:12px"><section class="panel"><h3>سجل القرار</h3><ol class="history" id="history" aria-live="polite"></ol></section><section class="panel"><h3>ما يُعزل دون تعطيل الرحلة</h3><div id="isolated"></div></section></div>
+<div class="boundary"><strong>النطاق المقترح بعد الاعتماد:</strong> استيعاب المعرفة البحثية العامة خارج أيام الجدول؛ توسيع سياسة الحقول وحقوقها في <code>public-index.mjs</code>، وإعادة استعمال واجهة البحث الموجودة بدل مخزن موازٍ؛ فصل أصول الصور في <code>public-images.mjs</code>؛ أداة بحث اختيارية لـ GPT. يظل مخطط مهمة النموذج الحالي v3 والمضيف وعقد العميل كما هي إلى حين الموافقة على تغيير محدد. لا نشر أو تفعيل أو استدعاء خارجي بهذه الصفحة.</div>
+</main>
+<script>
+'use strict';
+// All names, rights and evidence states below are synthetic, not actual sources.
+// A proven canonical identity is assumed in this fixture; production must resolve it.
+const sample=[
+ {id:'venue-a',name:'متحف المدينة — فرع المركز',origin:'داخل الجدول',field:'الاسم والعنوان',value:'متحف المدينة، فرع المركز',source:'موقع مستقل (اصطناعي)',right:'eligible',fresh:'stable'},
+ {id:'venue-a',name:'متحف المدينة — فرع المركز',origin:'داخل الجدول',field:'ساعات الزيارة',value:'10:00–18:00',source:'ناشر مستقل (اصطناعي)',right:'eligible',fresh:'stale'},
+ {id:'venue-a',name:'متحف المدينة — فرع المركز',origin:'داخل الجدول',field:'الصورة',value:'أصل مملوك للاختبار',source:'ملكية مفترضة في العينة',right:'eligible',fresh:'stable',asset:true},
+ {id:'venue-b',name:'متحف المدينة — فرع الضواحي',origin:'بديل غير مجدول',field:'الاسم والعنوان',value:'فرع مختلف',source:'موقع مستقل (اصطناعي)',right:'eligible',fresh:'stable'},
+ {id:'venue-b',name:'متحف المدينة — فرع الضواحي',origin:'بديل غير مجدول',field:'وصف',value:'نشاط مناسب للعائلات',source:'وصف منشأ للنموذج؛ غير متحقق',right:'eligible',fresh:'claim'},
+ {id:'venue-b',name:'متحف المدينة — فرع الضواحي',origin:'بديل غير مجدول',field:'الصورة',value:'حقوق غير مثبتة',source:'نتيجة بحث (اصطناعية)',right:'restricted',fresh:'stable',asset:true},
+ {id:'hotel-a',name:'فندق الساحة',origin:'مبيت مقترح',field:'الاسم والمنطقة',value:'قرب مركز المدينة',source:'مصدر مستقل (اصطناعي)',right:'eligible',fresh:'stable'},
+ {id:'hotel-a',name:'فندق الساحة',origin:'مبيت مقترح',field:'سعر الليلة',value:'120 EUR — سجل تاريخي',source:'عرض مؤهل بتاريخ اصطناعي',right:'eligible',fresh:'historical'},
+ {id:'context-a',name:'سياق الوجهة والموسم',origin:'معرفة خارج البرنامج',field:'معلومة سياحية عامة',value:'تجربة مشي موسمية مقترحة',source:'تحليل النموذج، غير متحقق',right:'eligible',fresh:'claim'},
+ {id:'private-a',name:'حجز خاص',origin:'الرحلة الخاصة',field:'بيانات الحجز',value:'لا تنتقل للمكتبة',source:'صاحب الرحلة',right:'private',fresh:'stable'},
+ {id:'uncertain-a',name:'موضع غير محسوم',origin:'مرشح بحثي',field:'الهوية',value:'هوية متعارضة',source:'دليل متعارض (اصطناعي)',right:'ambiguous',fresh:'claim'}
+];
+const keyOf=r=>r.id+'|'+r.field;
+const newState=()=>({index:new Map(),isolated:new Map(),online:true,trip:false,revoked:false,query:null,log:[]});
+function capture(s,rows=sample){
+ s.trip=true;
+ if(!s.online){s.log.unshift('تم إنشاء البرنامج؛ تعذر التقاط المعرفة في هذه المحاكاة.');return;}
+ let count=0;
+ for(const r of rows){
+  const k=keyOf(r);
+  const forbidden=r.right!=='eligible'||(s.revoked&&r.asset&&r.id==='venue-a');
+  if(forbidden){s.isolated.set(k,{name:r.name,field:r.field,reason:r.right==='private'?'خاص — لا محتوى مشترك':r.right==='ambiguous'?'هوية تحتاج حسمًا':s.revoked&&r.asset&&r.id==='venue-a'?'سُحب حق الصورة':'حق غير مثبت'});continue;}
+  if(!s.index.has(k)){s.index.set(k,{...r});count++;}
+ }
+ s.log.unshift('التقاط تلقائي من الاستجابة نفسها: '+count+' حقول جديدة؛ لا إعادة بناء للبرنامج.');
+}
+function lookup(s,mode){
+ if(mode==='external'||!s.online){s.query={mode:mode==='external'?'external':'fallback',reused:[],gaps:[]};s.log.unshift(mode==='external'?'اختار النموذج البحث الخارجي مباشرة.':'بحث خارجي بديل بسبب تعطل المكتبة؛ البرنامج مستمر.');return;}
+ const fields=[...s.index.values()];
+ const gaps=fields.filter(r=>['stale','historical','claim','estimate'].includes(r.fresh)).map(r=>({...r}));
+ if(s.index.has('venue-a|الاسم والعنوان')&&!s.index.has('venue-a|مدة الزيارة'))gaps.push({id:'venue-a',field:'مدة الزيارة',fresh:'missing'});
+ s.query={mode:'library',reused:fields.map(r=>({...r})),gaps};
+ s.log.unshift('استرجع النموذج '+fields.length+' حقلًا مع حالة الدليل والحداثة؛ الاختيار له في الاستكمال.');
+}
+function refresh(s){
+ if(s.query?.mode!=='library'||!s.online)return;
+ const field=s.index.get('venue-a|ساعات الزيارة');
+ if(field?.fresh!=='stale')return;
+ s.index.set(keyOf(field),{...field,value:'11:00–18:00',fresh:'current',source:'تحديث اصطناعي مستقل'});
+ lookup(s,'library');s.log.unshift('استُكمل حقل الساعات فقط؛ السعر التاريخي والوصف غير المتحقق لم يصبحا مؤكدين.');
+}
+function complete(s){
+ if(!s.online||s.query?.mode!=='library'||!s.query.gaps.some(r=>r.field==='مدة الزيارة'&&r.fresh==='missing'))return;
+ const r={id:'venue-a',name:'متحف المدينة — فرع المركز',origin:'استكمال موجه',field:'مدة الزيارة',value:'90 دقيقة — تقدير',source:'تقدير النموذج في محاكاة طلب استكمال',right:'eligible',fresh:'estimate'};
+ s.index.set(keyOf(r),r);lookup(s,'library');s.log.unshift('أضيف تقدير مدة الزيارة الناقصة دون تأكيده أو إعادة البحث عن الاسم والعنوان.');
+}
+function revoke(s){
+ s.revoked=true;
+ const k='venue-a|الصورة';const r=s.index.get(k);s.index.delete(k);
+ if(r)s.isolated.set(k,{name:r.name,field:r.field,reason:'سُحب حق الصورة'});
+ if(s.query?.mode==='library')s.query=null;
+ s.log.unshift('حُجب الأصل المتأثر وحُفظت بقية حقائق المكان؛ لا إعادة عرض من ذاكرة الاسترجاع.');
+}
+function toggle(s){s.online=!s.online;if(!s.online)s.query=null;s.log.unshift(s.online?'المكتبة متاحة مجددًا.':'المكتبة متوقفة؛ إنشاء الرحلة والبحث الخارجي متاحان.');}
+function selfTest(){
+ const assert=(ok,msg)=>{if(!ok)throw Error(msg);};let n=0;
+ const check=(ok,msg)=>{assert(ok,msg);n++;};
+ const s=newState();capture(s);
+ check(s.trip&&s.index.size===8,'capture all eligible fields');
+ check(new Set([...s.index.values()].map(r=>r.id)).size===4,'four independent identities');
+ check(s.index.has('venue-b|الاسم والعنوان')&&s.index.has('context-a|معلومة سياحية عامة'),'unscheduled and context captured');
+ check(![...s.index.values()].some(r=>['private','restricted','ambiguous'].includes(r.right)),'private/restricted/ambiguous absent');
+ check(!JSON.stringify([...s.isolated.values()]).includes('لا تنتقل للمكتبة'),'no private content in isolation summary');
+ capture(s);check(s.index.size===8,'idempotent repeated capture');
+ lookup(s,'library');check(s.query.reused.length===8&&s.query.gaps.length===5,'reuse with gaps and missing field');
+ check(s.query.reused.find(r=>r.field==='سعر الليلة').fresh==='historical','historical price not live');
+ const before=JSON.stringify([...s.index].filter(([k])=>k!=='venue-a|ساعات الزيارة'));refresh(s);
+ check(s.query.gaps.length===4&&s.index.get('venue-a|ساعات الزيارة').fresh==='current','stale hours only');
+ check(before===JSON.stringify([...s.index].filter(([k])=>k!=='venue-a|ساعات الزيارة')),'other fields unchanged');
+ complete(s);check(s.index.get('venue-a|مدة الزيارة').fresh==='estimate'&&s.query.gaps.some(r=>r.field==='مدة الزيارة'&&r.fresh==='estimate'),'targeted completion stays an estimate');
+ revoke(s);check(!s.index.has('venue-a|الصورة')&&s.index.has('venue-a|الاسم والعنوان')&&s.query===null,'revoke asset not identity and invalidate result');
+ capture(s);check(!s.index.has('venue-a|الصورة'),'no reintroduction of revoked image');
+ lookup(s,'external');check(s.query.mode==='external'&&s.trip,'optional library');
+ toggle(s);lookup(s,'library');check(s.query.mode==='fallback'&&s.trip,'offline fallback');
+ const empty=newState();toggle(empty);capture(empty);check(empty.trip&&empty.index.size===0,'initial offline nonblocking');
+ return n;
+}
+if(typeof document!=='undefined'){
+ let s=newState();
+ const $=id=>document.getElementById(id);
+ const labels={stable:'ثابت',stale:'متقادم',historical:'تاريخي فقط',claim:'غير متحقق',current:'محدّث اصطناعيًا',estimate:'تقدير النموذج',missing:'ناقص'};
+ function el(tag,cls,txt){const a=document.createElement(tag);if(cls)a.className=cls;if(txt!==undefined)a.textContent=txt;return a;}
+ function badge(txt,cls=''){return el('span','pill '+cls,txt);}
+ function record(dest,r,isStored){
+   const box=el('div','record'),title=el('div','rowtitle');title.append(el('strong','',r.name),badge(r.origin,'muted'));box.append(title);
+   const field=el('div','field');field.append(el('span','',r.field+' — '+(r.right==='private'?'بيانات خاصة محجوبة':r.value)),badge(isStored?labels[r.fresh]:r.right==='eligible'?'مؤهل في العينة':'معزول',isStored&&['stale','historical','claim','estimate'].includes(r.fresh)?'warn':r.right!=='eligible'?'blocked':''));
+   box.append(field,el('div','detail',r.source));dest.append(box);
+ }
+ function render(){
+  $('input').replaceChildren();sample.forEach(r=>record($('input'),r,false));
+  $('entities').textContent=new Set([...s.index.values()].map(r=>r.id)).size;$('facts').textContent=s.index.size;
+  $('reused').textContent=s.query?.reused.length??0;$('gaps').textContent=s.query?.gaps.length??0;
+  $('trip').textContent=s.trip?'محفوظ في نطاق صاحب الرحلة (محاكاة)':'لم يُنشأ بعد';
+  $('access').textContent=s.online?'متاحة':'متوقفة';$('access').className='pill '+(s.online?'':'blocked');
+  $('catalog').replaceChildren();if(!s.index.size)$('catalog').append(el('p','small','لا سجلات بعد. اضغط التقاط النتيجة.'));
+  [...s.index.values()].forEach(r=>record($('catalog'),r,true));
+  $('isolated').replaceChildren();if(!s.isolated.size)$('isolated').append(el('p','small','لا حالات معزولة بعد.'));
+  s.isolated.forEach(r=>{const a=el('div','record');a.append(el('strong','',r.name+' — '+r.field),el('div','detail',r.reason));$('isolated').append(a);});
+  $('history').replaceChildren(...s.log.map(t=>el('li','',t)));
+  $('searchResult').textContent=!s.query?'لم يطلب النموذج الاسترجاع أو أُلغي الرد السابق':s.query.mode==='library'?'عاد '+s.query.reused.length+' حقلًا. '+s.query.gaps.length+' حالات تحتاج تحققًا أو استكمالًا.':s.query.mode==='external'?'اختيار بحث خارجي مباشرة':'بحث خارجي بديل بسبب التعطل';
+  $('refresh').disabled=!s.online||s.query?.mode!=='library'||s.index.get('venue-a|ساعات الزيارة')?.fresh!=='stale';
+  $('complete').disabled=!s.online||s.query?.mode!=='library'||!s.query.gaps.some(r=>r.field==='مدة الزيارة'&&r.fresh==='missing');
+  $('revoke').disabled=s.revoked||!s.index.has('venue-a|الصورة');$('offline').textContent=s.online?'عطّل المكتبة':'أعد تشغيل المكتبة';$('offline').setAttribute('aria-pressed',String(!s.online));
+  $('repeat').disabled=!s.trip;
+ }
+ $('capture').onclick=()=>{capture(s);render();};$('repeat').onclick=()=>{capture(s);render();};$('search').onclick=()=>{lookup(s,$('strategy').value);render();};$('refresh').onclick=()=>{refresh(s);render();};$('complete').onclick=()=>{complete(s);render();};$('revoke').onclick=()=>{revoke(s);render();};$('offline').onclick=()=>{toggle(s);render();};$('reset').onclick=()=>{s=newState();$('strategy').value='library';render();};render();
+}
+if(typeof module!=='undefined')module.exports={selfTest};
+</script></body></html>
