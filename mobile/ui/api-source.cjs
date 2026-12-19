@@ -1,5 +1,6 @@
 // Live data source for the redesigned shell: same interface as contract-mock
 // (get/put, errors carry .status). Talks to the local dev server with its token.
+const {wholeSource,validateOperatorConnection,prepareOperatorRequest}=require('./whole-source.cjs');
 const ARABIC = /[؀-ۿ]/;
 
 function localToday(now = new Date()) {
@@ -53,6 +54,7 @@ function referenceHeaders(health) {
 function createApiSource({base, token, health, fetcher = globalThis.fetch, timeoutMs = 15000}) {
   if (!base || !token) throw new Error('عنوان الخادم والرمز مطلوبان');
   const root = trimSlashes(base);
+  const operatorPilot = validateOperatorConnection(root,token,health);
   async function call(method, path, body) {
     const headers = {Authorization: 'Bearer ' + token, ...referenceHeaders(health)};
     const init = {method, headers};
@@ -67,10 +69,18 @@ function createApiSource({base, token, health, fetcher = globalThis.fetch, timeo
   }
   const partialRemoval=health?.fixture===true&&health.generationStrategy==='reference_model'&&health.referencePlanVersion===3;
   const tab = health?.fixture === true ? require('./pending-tab.cjs').pendingTab(root, token, health) : null;
-  const wholeFixture = health?.fixture === true && health.generationStrategy === 'reference_model'
-    && health.referenceWholeJourneyVersion === 2 && health.providerResponses === 'synthetic';
-  const whole = wholeFixture ? {acceptWholeJob: body => call('POST', '/itineraries/jobs', body)} : {};
-  return {preview: false, ...whole, partialRemoval, pendingTab: tab, get: path => call('GET', path), put: (path, body) => call('PUT', path, body), post: (path, body) => call('POST', path, body), delete: path => call('DELETE', path)};
+  // Read the dedicated fixed ID before dispatch. Even a lost tab must not resend
+  // a known job. The server's durable claim still guards host restarts.
+  async function acceptOperatorJob(body){
+    const request=prepareOperatorRequest(body);
+    try{return await call('GET','/itineraries/jobs/'+encodeURIComponent(request.requestId))}catch(e){
+      if(e.status!==404||e.code!=='NOT_FOUND')throw e;
+    }
+    return call('POST','/itineraries/jobs',request);
+  }
+  const acceptWholeJob=operatorPilot?acceptOperatorJob:body=>call('POST','/itineraries/jobs',body);
+  const whole=wholeSource(health)?{acceptWholeJob}:{};
+  return {preview: false, ...whole, operatorPilot, partialRemoval, pendingTab: tab, get: path => call('GET', path), put: (path, body) => call('PUT', path, body), post: (path, body) => call('POST', path, body), delete: path => call('DELETE', path)};
 }
 
 module.exports = {createApiSource, localToday, referenceHeaders};

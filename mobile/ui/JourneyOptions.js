@@ -1,11 +1,16 @@
 import React from 'react';
-import {Card,Txt} from './components';
+import {Banner,Card,Txt} from './components';
+import {useResultSource} from './fixture-context';
+const {sourceNote}=require('./unified-fixture-client.cjs');
 const {journeyRows}=require('./whole-journey.cjs');
 
 export default function JourneyOptions({journey,dayId}){
+ const source=sourceNote(useResultSource());
+ if(!journey)return null;
  const rows=journeyRows(journey,dayId);
- if(!rows.length)return null;
+ if(!rows.length)return source?<Banner tone={source.tone} text={source.text}/>:null;
  return <Card style={{gap:8}}>
+  {source&&<Banner tone={source.tone} text={source.text}/>}
   <Txt weight="bold" accessibilityRole="header">خيارات السفر والمبيت</Txt>
   <Txt>المواعيد محلية. الاقتراحات لا تضمن السعر أو التوفر، ولا تنفّذ حجزًا.</Txt>
   {rows.map((row,index)=><React.Fragment key={index+row.title}>
