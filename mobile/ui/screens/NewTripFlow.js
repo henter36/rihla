@@ -220,7 +220,10 @@ function EditPanel({edit,busy,onPick,onAccept,onClose}){
 }
 
 const initialStep=resume=>resume?'generating':'basics';
-const saveAccess=(reference,api)=>reference.draftOnly&&api.partialRemoval?'بعد الحفظ يمكنك معاينة حذف زيارة مرنة من «رحلاتي». تبقى المواعيد الثابتة محفوظة.':rv.SAVE.access;
+function saveAccess(reference,api){
+ if(reference.journey)return 'بعد الحفظ يمكنك فتح البرنامج من «رحلاتي» ومعاينة وقت آخر للزيارات المرنة دون تغيير الرحلة.';
+ return reference.draftOnly&&api.partialRemoval?'بعد الحفظ يمكنك معاينة حذف زيارة مرنة من «رحلاتي». تبقى المواعيد الثابتة محفوظة.':rv.SAVE.access;
+}
 const referenceSaveLabel=(reference,busy)=>{
  if(busy){return rv.SAVE.saving}
  return reference?.draftOnly?'احفظ كمسودة في «رحلاتي»':rv.SAVE.cta;

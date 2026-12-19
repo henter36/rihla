@@ -7,14 +7,19 @@ import {Gaps} from '../MailParts';
 const rcm=require('../recheck-model.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
-function ItemRow({item,onOpenVisit}){
- if(item.type==='visit')return <VisitCard item={item} onPress={onOpenVisit}/>;
+import VisitTimePreview from '../VisitTimePreview';
+function ItemRow({item,onOpenVisit,day}){
+ if(item.type==='visit')return <>
+  <VisitCard item={item} onPress={onOpenVisit}/>
+  {day&&<VisitTimePreview key={item.activityId} day={day} id={item.activityId}/>}
+ </>;
  if(item.type==='leg')return <LegRow item={item}/>;
  return <NoteRow item={item}/>;
 }
 
 import JourneyOptions from '../JourneyOptions';
 export default function DayScreen({view,journey,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onSearchWish,needsMatch,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed,bookings,onBookings,onRecheck,onReturnPlan}){
+ const day=journey?.referencePlan?.days.find(d=>d.id===view.dayId);
  return <View style={{flex:1}}>
   <View style={s.header}>
    <View style={s.headRow}>
@@ -45,7 +50,7 @@ export default function DayScreen({view,journey,tripTitle,onSelectDay,onBack,onO
     </Card>}
     {view.warning&&<Banner text={view.warning} tone={view.warningTone}/>}
     <View style={{gap:4}}>
-     {view.items.map(i=><ItemRow key={i.id} item={i} onOpenVisit={onOpenVisit}/>)}
+     {view.items.map(i=><ItemRow key={i.id} item={i} day={day} onOpenVisit={onOpenVisit}/>)}
     </View>
     <DayNavigation chips={view.chips} onSelect={onSelectDay}/>
     {onRecheck&&<Button variant="outline" title={rcm.TEXT.button} accessibilityHint={rcm.TEXT.hint} onPress={onRecheck}/>}
