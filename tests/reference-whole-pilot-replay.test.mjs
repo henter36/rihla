@@ -431,6 +431,8 @@ test('operator loopback publishes the fixed pilot response once, saves and recov
  assert.equal((await get('/itineraries/request-id',undefined,{})).status,401);
  assert.equal((await get('/itineraries/request-id')).body.requestId,id);
  const jobs='/itineraries/jobs',draftPath='/itineraries/'+id;
+ assert.equal((await get(jobs+'/'+id)).status,404);
+ assert.equal(calls,0);
  assert.equal((await get(jobs,{...pilotInput(),originCountry:'different'})).status,400);
  assert.equal((await get(jobs,{...pilotInput(),requestId:'00000000-0000-4000-8000-000000000000'})).status,400);
  assert.equal(calls,0);
@@ -463,17 +465,94 @@ test('operator loopback publishes the fixed pilot response once, saves and recov
  assert.equal(Object.hasOwn(evidence,'projection'),false);
  // Restarted temporary host can replay only the durable pilot report; no
  // second dispatch. It does not claim to retain the old temporary trip.
+ const claimPath=join(h.dir,runId+'.claim.json'),reportPath=join(h.dir,runId+'.json');
+ const claim=readFileSync(claimPath,'utf8'),report=readFileSync(reportPath,'utf8');
  await host.close();
- const again=createWholeReferenceOperatorServer({env:h.config,ledger:h.ledger,
+ let now=Date.now();
+ const again=createWholeReferenceOperatorServer({env:h.config,ledger:h.ledger,clock:()=>now,
   fetcher:async()=>{throw new Error('must never dispatch again')}});
  t.after(()=>again.close());
  const secondBase=await again.listen(),secondOwner=again.accounts[0];
  const secondHeaders={Authorization:'Bearer '+secondOwner.token,'Content-Type':'application/json'};
- const response=await fetch(secondBase+jobs,{method:'POST',headers:secondHeaders,body:JSON.stringify(input)});
- assert.equal(response.status,202);
- await response.json();
- for(let i=0;i<100&&!again.pilotEvidence();i++)await new Promise(resolve=>setTimeout(resolve,10));
+ const readAgain=async path=>{
+  const r=await fetch(secondBase+path,{headers:secondHeaders});
+  return {status:r.status,body:await r.json()};
+ };
+ const restored=await readAgain(jobs+'/'+id);
+ assert.equal(restored.status,200);
+ assert.equal(restored.body.status,'draft_ready');
+ assert.notEqual(restored.body.draftTripId,first.body.trip.id);
+ assert.deepEqual(await readAgain(jobs+'/'+id),restored);
+ assert.deepEqual((await readAgain(draftPath)).body.journey,preview.body.journey);
+ assert.equal((await readAgain('/me/trips')).body.trips.length,0);
+ assert.deepEqual(again.inspectOwner(secondOwner.id),{attempts:1,drafts:1,trips:0});
  assert.equal(again.pilotEvidence()?.source,'recorded_report');
  assert.equal(again.pilotEvidence()?.dispatchAttempted,false);
  assert.equal(h.ledger.status(h.config).providers.find(row=>row.provider==='openai').attempts,1);
+ // Expiry is not a reason to rematerialize a new draft in the same host.
+ now=Date.parse(restored.body.expiresAt)+1;
+ assert.deepEqual(await readAgain(jobs+'/'+id),{status:200,body:{requestId:id,status:'unavailable'}});
+ assert.equal(readFileSync(claimPath,'utf8'),claim);
+ assert.equal(readFileSync(reportPath,'utf8'),report);
+ assert.equal(h.ledger.status(h.config).providers.find(row=>row.provider==='openai').attempts,1);
+});
+
+test('failed pilot is readable after host restart with GET only, even without provider configuration',async t=>{
+ let calls=0;
+ const h=webHarness(t,async()=>{throw new Error('unused transport')});
+ const fetcher=async()=>{calls++;return new Response('synthetic failure',{status:504,headers:{'x-request-id':'req_synthetic_failure'}})};
+ const host=createWholeReferenceOperatorServer({env:h.config,ledger:h.ledger,fetcher});
+ t.after(()=>host.close());
+ const base=await host.listen(),owner=host.accounts[0],id=pilotInput().requestId;
+ const headers={Authorization:'Bearer '+owner.token,'Content-Type':'application/json'};
+ const jobs='/itineraries/jobs',path=jobs+'/'+id;
+ const started=await fetch(base+jobs,{method:'POST',headers,body:JSON.stringify(pilotInput())});
+ assert.equal(started.status,202);
+ await started.json();
+ for(let i=0;i<100&&!host.pilotEvidence();i++)await new Promise(resolve=>setTimeout(resolve,10));
+ const original=await fetch(base+path,{headers});
+ assert.deepEqual(await original.json(),{requestId:id,status:'unknown_outcome'});
+ const claimPath=join(h.dir,runId+'.claim.json'),reportPath=join(h.dir,runId+'.json');
+ const claim=readFileSync(claimPath,'utf8'),report=readFileSync(reportPath,'utf8');
+ assert.equal(JSON.parse(report).status,'failed_or_unknown');
+ assert.equal(calls,1);
+ const usage=h.ledger.status(h.config).providers.find(row=>row.provider==='openai').attempts;
+ assert.equal(usage,1);
+ await host.close();
+ const restart=createWholeReferenceOperatorServer({env:{...h.config,OPENAI_API_KEY:'',RIHLA_REFERENCE_PILOT:'0'},ledger:h.ledger,
+  fetcher:async()=>{calls++;throw new Error('must not dispatch')}});
+ t.after(()=>restart.close());
+ const again=await restart.listen(),newOwner=restart.accounts[0],newHeaders={Authorization:'Bearer '+newOwner.token};
+ assert.equal((await fetch(again+path,{headers})).status,401);
+ assert.equal((await fetch(again+jobs+'/00000000-0000-4000-8000-000000000000',{headers:newHeaders})).status,404);
+ for(let i=0;i<2;i++){
+  const r=await fetch(again+path,{headers:newHeaders});
+  assert.equal(r.status,200);
+  assert.deepEqual(await r.json(),{requestId:id,status:'unknown_outcome'});
+ }
+ assert.deepEqual(restart.inspectOwner(newOwner.id),{attempts:0,drafts:0,trips:0});
+ assert.equal(restart.pilotEvidence()?.dispatchAttempted,false);
+ assert.equal(readFileSync(claimPath,'utf8'),claim);
+ assert.equal(readFileSync(reportPath,'utf8'),report);
+ assert.equal(h.ledger.status(h.config).providers.find(row=>row.provider==='openai').attempts,usage);
+ assert.equal(calls,1);
+});
+
+test('persistent claim without a report is unknown via authenticated GET and is never submitted',async t=>{
+ let calls=0;
+ const h=webHarness(t,async()=>{calls++;throw new Error('must not dispatch')});
+ const path=join(h.dir,runId+'.claim.json'),claim=JSON.stringify(capture().claim);
+ writeFileSync(path,claim,{mode:0o600});
+ const host=createWholeReferenceOperatorServer({env:h.config,ledger:h.ledger,
+  fetcher:async()=>{calls++;throw new Error('must not dispatch')}});
+ t.after(()=>host.close());
+ const base=await host.listen(),owner=host.accounts[0],id=pilotInput().requestId;
+ const r=await fetch(base+'/itineraries/jobs/'+id,{headers:{Authorization:'Bearer '+owner.token}});
+ assert.equal(r.status,200);
+ assert.deepEqual(await r.json(),{requestId:id,status:'unknown_outcome'});
+ assert.deepEqual(host.inspectOwner(owner.id),{attempts:0,drafts:0,trips:0});
+ assert.equal(readFileSync(path,'utf8'),claim);
+ assert.throws(()=>readFileSync(join(h.dir,runId+'.json'),'utf8'),{code:'ENOENT'});
+ assert.equal(calls,0);
+ assert.equal(h.ledger.status(h.config).providers.find(row=>row.provider==='openai').attempts,0);
 });
