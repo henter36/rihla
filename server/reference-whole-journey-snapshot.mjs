@@ -98,9 +98,9 @@ function structuralAppointments(days){
 function optionDateValid(option){
  return date(option.intendedDate)&&(option.proposedStart===null||natural(option.proposedStart)&&option.proposedStart<=1440);
 }
-function consistent(journey,appointments){
+function consistent(journey,appointments,expectedInput=journey){
  const {issues,pending}=inspectWholeJourneyConsistency({journey,days:journey.referencePlan.days},
-  {expectedDates:journey,ownedAppointments:appointments});
+  {expectedDates:expectedInput,ownedAppointments:appointments});
  return issues.length===0&&!pending.some(item=>['LEG_MISSING','WHOLE_DAILY_TRANSPORT_UNKNOWN','WHOLE_DATE_COVERAGE_PARTIAL'].includes(item.code));
 }
 function validateJourney(journey){
@@ -135,7 +135,7 @@ function matchesInput(journey,input){
 }
 function checkContext(journey,{input,ownedAppointments}={}){
  const {modelInput,ownedAppointments:expected}=referenceWholeInput(input);
- if(!isDeepStrictEqual(expected,ownedAppointments)||!matchesInput(journey,modelInput)||!consistent(journey,ownedAppointments)){
+ if(!isDeepStrictEqual(expected,ownedAppointments)||!matchesInput(journey,modelInput)||!consistent(journey,ownedAppointments,modelInput)){
   throw fail('REFERENCE_PROTECTED_CONTEXT_REQUIRED');
  }
 }
