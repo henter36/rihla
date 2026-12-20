@@ -9,19 +9,26 @@ function sameJson(a,b) {
   const keys=Object.keys(a);
   return keys.length===Object.keys(b).length&&keys.every(key=>Object.hasOwn(b,key)&&sameJson(a[key],b[key]));
 }
-function matchesTrip(model, tripId, cached, wholeRevision, reviewedJourney) {
+// A whole journey is a versioned snapshot: the same revision may not silently
+// replace options or days. An older day-plan-only model has no journey to compare.
+function matchesCached(model,cached,tripId) {
+  if (cached?.id!==tripId) return true;
+  if (model.revision<cached.revision) return false;
+  return model.revision!==cached.revision || !cached.journey || sameJson(model.journey,cached.journey);
+}
+function matchesTrip(model, tripId, cached, wholeRevision, reviewedJourney, requireWhole=false) {
   if (!tripId || model?.id !== tripId || !Number.isSafeInteger(model.revision) || model.revision < 0) return false;
-  if (cached?.id===tripId && model.revision<cached.revision) return false;
+  if (!matchesCached(model,cached,tripId)) return false;
   if (wholeRevision!==undefined && model.revision<wholeRevision) return false;
   if (reviewedJourney && (model.revision!==wholeRevision||!sameJson(model.journey,reviewedJourney))) return false;
-  const expected=wholeRevision!==undefined || (cached?.id===tripId && cached.journey);
+  const expected=requireWhole || wholeRevision!==undefined || (cached?.id===tripId && cached?.journey);
   if (!expected && !model.journey) return true;
   return model.kind==='private_reference_trip' && Boolean(wholePlan(model));
 }
 
 function applyRefresh({model,tripId,current,cached,persist,setProgram,refreshGaps}) {
   if (!matchesTrip(model,tripId,cached) || !current || current.tripId !== tripId) return false;
-  if (current.model?.id !== tripId || model.revision < current.model.revision) return false;
+  if (current.model?.id !== tripId || !matchesTrip(model,tripId,current.model)) return false;
   persist({models:{[tripId]:model}});
   setProgram(previous=>{
     if (!previous || previous.tripId !== tripId || previous.model?.revision > model.revision) return previous;

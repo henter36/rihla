@@ -61,3 +61,48 @@ test('the same receipt cannot conceal changed flight, lodging or day content',as
   assert.equal(refresh.matchesTrip(reordered,saved.id,null,saved.revision,draft.journey),true);
   assert.deepEqual(await verify(reordered),{id:saved.id,revision:saved.revision});
 });
+
+test('a whole-only host cannot reopen a bare day plan on a new session',()=>{
+  const {id,revision,kind,journey}=saved;
+  const bare={id,revision,kind,referencePlan:journey.referencePlan};
+  // The whole-only host advertises V2 at connection; no prior receipt or cache
+  // is needed to tell the two routes apart.
+  assert.equal(refresh.matchesTrip(bare,id,null,undefined,undefined,true),false);
+  assert.equal(refresh.matchesTrip(saved,id,null,undefined,undefined,true),true);
+  // The same response is still legitimate on the older day-plan-only host.
+  assert.equal(refresh.matchesTrip(bare,id),true);
+});
+
+test('only a new revision may change a previously verified whole journey',()=>{
+  for(const edit of [
+    j=>{j.travelSegments[1].alternatives=[]},
+    j=>{j.lodging[0].chosenOptionId=j.lodging[0].options[1].id},
+    j=>{j.referencePlan.days[0].visits=[]}
+  ]){
+    const changed=structuredClone(saved);
+    edit(changed.journey);
+    assert.equal(refresh.matchesTrip(changed,saved.id,saved),false);
+    assert.equal(refresh.matchesTrip({...changed,revision:saved.revision+1},saved.id,saved),true);
+  }
+  const copy=JSON.parse(JSON.stringify(saved));
+  assert.equal(refresh.matchesTrip(copy,saved.id,saved),true);
+  const reorder=Object.fromEntries(Object.entries(saved.journey).reverse());
+  assert.equal(refresh.matchesTrip({...saved,journey:reorder},saved.id,saved),true);
+});
+
+test('refresh cannot replace the shown journey with different content at the same revision even without a cache',()=>{
+  const changed=structuredClone(saved);
+  changed.journey.travelSegments[1].alternatives=[];
+  let current={tripId:saved.id,model:saved},persisted=0,refreshed=0;
+  const update=model=>refresh.applyRefresh({model,tripId:saved.id,current,cached:null,
+    persist:()=>{persisted++},setProgram:fn=>{current=fn(current)},refreshGaps:()=>{refreshed++}});
+  assert.equal(update(changed),false);
+  assert.equal(current.model,saved);
+  assert.equal(persisted,0);
+  assert.equal(refreshed,0);
+  const later={...changed,revision:saved.revision+1};
+  assert.equal(update(later),true);
+  assert.equal(current.model,later);
+  assert.equal(persisted,1);
+  assert.equal(refreshed,1);
+});
