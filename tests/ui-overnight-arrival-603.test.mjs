@@ -13,8 +13,9 @@ function overnight(){
  j.dayBindings[3].stopId='origin';
  Object.assign(j.travelSegments.at(-1),{departAt:'2026-12-24T22:00:00+01:00',arriveAt:'2026-12-25T06:00:00+03:00'});
  const day=j.referencePlan.days.at(-1);
- day.startPlace.name=j.travelSegments.at(-1).toPlace.name;
- day.endPlace.name='المنزل في الرياض — اصطناعي';
+ day.start=360;
+ day.startPlace=structuredClone(j.travelSegments.at(-1).toPlace);
+ day.endPlace=structuredClone(day.startPlace);
  Object.assign(day,{city:j.origin.city,zone:j.origin.zone,visits:[],legs:[]});
  return model;
 }
