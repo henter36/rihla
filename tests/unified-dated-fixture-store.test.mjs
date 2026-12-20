@@ -1,93 +1,234 @@
+import {GENERATION_LIMITS} from '../server/itinerary-planner.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {createUnifiedFixtureDatabase} from '../server/unified-fixture-database.mjs';
 import {datedFixtureAccess} from '../server/unified-dated-fixture-store.mjs';
-import {GENERATION_LIMITS} from '../server/itinerary-planner.mjs';
+import {inspectDatedDestinationTimeConsistency} from '../server/reference-whole-journey-diagnostics.mjs';
 
 const example=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-dated-destination.json',import.meta.url),'utf8'));
-const {save,draft}=example;
-const expected={...draft,status:'saved'};
-const invalid={code:'DATED_FIXTURE_INVALID'};
-function setup(t){
- const db=createUnifiedFixtureDatabase();
- t.after(()=>db.close());
- const ownerId='owner_A';
- const context={ownerId,request:structuredClone(example.request),snapshot:structuredClone(draft),
-  identity:{draftId:draft.draftId,tripId:draft.tripId,revision:1,status:'preview'},
-  ownedAppointments:[{ref:'fixture-protected-appointment',id:'fixture-protected-appointment',
-   date:'2026-12-23',zone:'Europe/Madrid',title:'زيارة مدريد الثانية — اصطناعية',
-   place:'زيارة مدريد الثانية — اصطناعية',start:600,durationMinutes:360}]};
- let time=100;
- function readCheckedPreview(owner,id){
-  assert.equal(owner,ownerId);
-  assert.equal(id,save.requestId);
-  return context;
- }
- const access=datedFixtureAccess(db,{ownerId,clock:()=>time,readCheckedPreview});
- return {db,context,access,expire(){time+=GENERATION_LIMITS.ttlMinutes*60000}};
+const now=Date.parse('2026-12-20T12:00:00Z');
+const ownerId='fixture-A';
+function fixture(t,stage=true){
+ const db=createUnifiedFixtureDatabase();t.after(()=>db.close());
+ const {draft,request,save}=structuredClone(example);
+ const identity={draftId:draft.draftId,tripId:draft.tripId,revision:1,status:'preview'};
+ const ownedAppointments=[{ref:'fixture-protected-appointment',id:'fixture-protected-appointment',
+  date:'2026-12-23',zone:'Europe/Madrid',title:'زيارة مدريد الثانية — اصطناعية',
+  place:'زيارة مدريد الثانية — اصطناعية',start:600,durationMinutes:360}];
+ const context={request,identity,ownedAppointments,ownerId,snapshot:draft};
+ const expires=now+GENERATION_LIMITS.ttlMinutes*60000;
+ const edit=change=>change(draft);
+ let resolutions=0,evidenceChecks=0;
+ const access=(options={})=>datedFixtureAccess(db,{ownerId,clock:()=>now,
+  assertAccess:scope=>scope.ownerId===ownerId&&scope.requestId===request.requestId&&scope.tripId===draft.tripId,
+  readCheckedPreview:(owner,id)=>{
+   assert.deepEqual([owner,id],[ownerId,request.requestId]);
+   resolutions++;
+   return structuredClone(context);
+  },
+  assertEvidence:({snapshot})=>{
+   evidenceChecks++;
+   // This fixture has no attested external evidence. The production source
+   // decision is not simulated or inferred from any cited model link.
+   return snapshot.journey.referencePlan.sources.length===0;
+  },...options});
+ const state=()=>({attempts:db.prepare('SELECT * FROM owned_attempts').all(),
+  drafts:db.prepare('SELECT * FROM owned_generation_drafts').all(),
+  trips:db.prepare('SELECT * FROM owned_trips').all()});
+ if(stage){access().stage(save.requestId)}
+ return {db,draft,save,context,expires,edit,access,state,counts:()=>({resolutions,evidenceChecks})};
 }
-test('exact conditional round trip and replay from another handle without a preview or another generation',t=>{
- const {access,db,expire}=setup(t);
- const copy=access.stage(save.requestId);
+test('atomic first save retains every day, night and appointment; retry and new access do not generate',t=>{
+ const f=fixture(t),a=f.access(),expected={...structuredClone(f.draft),status:'saved'};
+ assert.deepEqual(a.saveFirst(f.save),expected);
+ assert.deepEqual(f.access().read(f.draft.tripId),expected);
+ assert.deepEqual(f.access().saveFirst(f.save),expected);
+ assert.deepEqual(f.counts(),{resolutions:2,evidenceChecks:2});
+ const state=f.state();
+ assert.equal(state.attempts.length,1);assert.equal(state.attempts[0].status,'saved');
+ assert.equal(state.drafts.length,0);assert.equal(state.trips.length,1);
+ assert.ok(!state.trips[0].body.includes('authorizationRef'));
+ assert.ok(!state.trips[0].body.includes('synthetic-authorization'));
+ const returned=a.read(f.draft.tripId);returned.journey.lodging=[];
+ assert.deepEqual(a.read(f.draft.tripId),expected);
+});
+test('unknown departure and return and a pending date stay unknown after saving',t=>{
+ const f=fixture(t,false);
+ f.edit(s=>{
+  s.journey.referencePlan.days.pop();s.journey.dayBindings.pop();
+  s.journey.pendingTravelDates.push('2026-12-25');
+ });
+ f.access().stage(f.save.requestId);
+ const trip=f.access().saveFirst(f.save);
+ assert.equal(trip.context.origin.value,null);assert.equal(trip.context.returnCity.value,null);
+ assert.equal(trip.journey.outbound.segment,null);assert.equal(trip.journey.return.segment,null);
+ assert.equal(trip.journey.estimatedTotalCost,null);
+ assert.deepEqual(trip.journey.pendingTravelDates,['2026-12-25']);
+});
+test('owner, scope, stale command and expired preview cannot consume draft',t=>{
+ const f=fixture(t),before=f.state();
+ assert.throws(()=>f.access({ownerId:'fixture-B'}).saveFirst(f.save),{code:'DATED_FIXTURE_SAVE_STALE'});
+ assert.throws(()=>f.access({assertAccess:()=>false}).saveFirst(f.save),{code:'DATED_FIXTURE_SCOPE_REQUIRED'});
+ assert.throws(()=>f.access().saveFirst({...f.save,resultRevision:2}),{code:'DATED_FIXTURE_SAVE_STALE'});
+ assert.throws(()=>f.access({clock:()=>f.expires}).saveFirst(f.save),{code:'DATED_FIXTURE_SAVE_STALE'});
+ assert.deepEqual(f.state(),before);
+ f.access().saveFirst(f.save);
+ assert.equal(f.access({ownerId:'fixture-B'}).read(f.draft.tripId),null);
+ assert.throws(()=>f.access({assertAccess:()=>false}).read(f.draft.tripId),{code:'DATED_FIXTURE_SCOPE_REQUIRED'});
+ assert.throws(()=>f.access({assertAccess:()=>false}).saveFirst(f.save),{code:'DATED_FIXTURE_SCOPE_REQUIRED'});
+ assert.throws(()=>f.access().saveFirst({...f.save,resultRevision:2}),{code:'DATED_FIXTURE_SAVE_STALE'});
+});
+test('untrusted evidence and changed protected appointment leave original preview',t=>{
+ const f=fixture(t);
+ let before=f.state();
+ assert.throws(()=>f.access({assertEvidence:()=>false}).saveFirst(f.save),{code:'DATED_FIXTURE_REVIEW_REQUIRED'});
+ assert.deepEqual(f.state(),before);
+ f.context.ownedAppointments[0].start++;
+ before=f.state();
+ assert.throws(()=>f.access().saveFirst(f.save),{code:'DATED_FIXTURE_REVIEW_REQUIRED'});
+ assert.deepEqual(f.state(),before);
+});
+test('unresolved protected booking cannot be claimed safe by an evidence callback',t=>{
+ const f=fixture(t,false);
+ f.context.request.context.protectedBookingRefs.push('owned-booking');
+ f.edit(s=>s.context.protectedBookingRefs.push('owned-booking'));
+ const before=f.state();
+ assert.throws(()=>f.access().stage(f.save.requestId),{code:'DATED_FIXTURE_REVIEW_REQUIRED'});
+ assert.deepEqual(f.state(),before);
+});
+test('known intercity arrival inside a visit conflicts even with unknown departure and duration',t=>{
+ const f=fixture(t,false);
+ f.edit(s=>Object.assign(s.journey.intercity[0],{departAt:null,arriveAt:'2026-12-24T14:00:00+01:00',durationMinutes:null}));
+ const result=inspectDatedDestinationTimeConsistency(f.draft.journey);
+ assert.ok(result.issues.some(x=>x.code==='WHOLE_VISIT_TRANSPORT_OVERLAP'));
+ const before=f.state();
+ assert.throws(()=>f.access().stage(f.save.requestId),{code:'DATED_FIXTURE_REVIEW_REQUIRED'});
+ assert.deepEqual(f.state(),before);
+});
+test('known transport boundary touching a visit or leg is not a conflict',t=>{
+ const f=fixture(t,false);
+ f.edit(s=>Object.assign(s.journey.intercity[0],{departAt:null,arriveAt:'2026-12-24T12:00:00+01:00',durationMinutes:null}));
+ const {issues,pending}=inspectDatedDestinationTimeConsistency(f.draft.journey);
+ assert.deepEqual(issues,[]);assert.ok(pending.some(x=>x.code==='WHOLE_TRANSPORT_TIMING_UNKNOWN'));
+ f.access().stage(f.save.requestId);
+ assert.equal(f.access().saveFirst(f.save).journey.intercity[0].departAt,null);
+});
+test('invalid time arithmetic and bad destination zone do not pass save',t=>{
+ const f=fixture(t,false);
+ f.edit(s=>{s.journey.intercity[0].durationMinutes++;s.journey.stops[1].zone='No/SuchZone'});
+ const {issues}=inspectDatedDestinationTimeConsistency(f.draft.journey);
+ assert.ok(issues.some(x=>x.code==='WHOLE_TRANSPORT_TIME_ARITHMETIC'));
+ assert.ok(issues.some(x=>x.code==='WHOLE_STOP_CONTEXT_INVALID'));
+ assert.throws(()=>f.access().stage(f.save.requestId),{code:'DATED_FIXTURE_REVIEW_REQUIRED'});
+});
+test('readback must exactly match, and failure rolls back both write and consumption',t=>{
+ const f=fixture(t),before=f.state();
+ f.db.exec("CREATE TRIGGER fail_consumption BEFORE DELETE ON owned_generation_drafts BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
+ assert.throws(()=>f.access().saveFirst(f.save),/fixture failure/);
+ assert.deepEqual(f.state(),before);
+ f.db.exec('DROP TRIGGER fail_consumption');
+ f.db.exec("CREATE TRIGGER corrupt_insert AFTER INSERT ON owned_trips BEGIN UPDATE owned_trips SET body='{}' WHERE id=NEW.id; END");
+ assert.throws(()=>f.access().saveFirst(f.save),{code:'DATED_FIXTURE_RECORD_INVALID'});
+ assert.deepEqual(f.state(),before);
+ f.db.exec('DROP TRIGGER corrupt_insert');
+ assert.equal(f.access().saveFirst(f.save).status,'saved');
+});
+test('wrong fixture envelope or accidental changed saved content cannot be read as a valid trip',t=>{
+ const f=fixture(t),a=f.access();
+ a.saveFirst(f.save);
+ const record=JSON.parse(f.state().trips[0].body);
+ record.snapshot.journey.lodging=[];
+ f.db.prepare('UPDATE owned_trips SET body=?').run(JSON.stringify(record));
+ assert.throws(()=>a.read(f.draft.tripId),{code:'DATED_FIXTURE_RECORD_INVALID'});
+ assert.throws(()=>a.saveFirst(f.save),{code:'DATED_FIXTURE_RECORD_INVALID'});
+});
+test('rejects attached and non-memory databases before preparing statements',t=>{
+ const f=fixture(t);
+ f.db.exec("ATTACH DATABASE ':memory:' AS other");
+ assert.throws(()=>f.access(),{code:'UNIFIED_FIXTURE_MEMORY_REQUIRED'});
+ const dir=mkdtempSync(join(tmpdir(),'rihla-dated-test-'));
+ const db=new DatabaseSync(join(dir,'fixture.sqlite'));t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true})});
+ assert.throws(()=>datedFixtureAccess(db,{ownerId}),{code:'UNIFIED_FIXTURE_MEMORY_REQUIRED'});
+});
+
+test('an update request cannot be consumed by an initial-save command',t=>{
+ const f=fixture(t),before=f.state();
+ f.context.request.tripId=f.draft.tripId;f.context.request.baseRevision=1;
+ assert.throws(()=>f.access().saveFirst(f.save),{code:'DATED_FIXTURE_REVIEW_REQUIRED'});
+ assert.deepEqual(f.state(),before);
+});
+
+const invalid={code:'DATED_FIXTURE_RECORD_INVALID'};
+const stale={code:'DATED_FIXTURE_SAVE_STALE'};
+const review={code:'DATED_FIXTURE_REVIEW_REQUIRED'};
+test('saved trip and exact retry need only current access, no generation or evidence resolver',t=>{
+ const f=fixture(t,false),a=f.access();
+ const copy=a.stage(f.save.requestId);
  copy.journey.lodging=[];
- assert.deepEqual(access.save(save),expected);
- expire();
- const reopened=datedFixtureAccess(db,{ownerId:'owner_A'});
- assert.deepEqual(reopened.read(draft.tripId),expected);
- assert.deepEqual(reopened.save(save),expected);
- assert.throws(()=>reopened.save({...save,resultRevision:2}),invalid);
- assert.equal(db.prepare('SELECT count(*) AS n FROM owned_trips').get().n,1);
- assert.equal(db.prepare('SELECT body FROM owned_trips').get().body.includes(example.request.authorizationRef),false);
+ const expected={...f.draft,status:'saved'};
+ assert.deepEqual(a.saveFirst(f.save),expected);
+ const reopened=f.access({readCheckedPreview:undefined,assertEvidence:undefined,clock:()=>f.expires});
+ assert.deepEqual(reopened.read(f.draft.tripId),expected);
+ assert.deepEqual(reopened.saveFirst(f.save),expected);
+ assert.equal(f.state().trips.length,1);
 });
-test('owner isolation at each step',t=>{
- const {access,db,context}=setup(t);
- const other=datedFixtureAccess(db,{ownerId:'owner_B',readCheckedPreview:()=>context});
- assert.throws(()=>other.stage(save.requestId),invalid);
- access.stage(save.requestId);
- assert.throws(()=>other.save(save),invalid);
- access.save(save);
- assert.equal(other.read(draft.tripId),null);
- assert.throws(()=>other.save(save),invalid);
+test('owner isolation at stage and missing approval fail closed',t=>{
+ const f=fixture(t,false);
+ assert.throws(()=>f.access({readCheckedPreview:()=>({...f.context,ownerId:'other'})}).stage(f.save.requestId),{code:'DATED_FIXTURE_SCOPE_REQUIRED'});
+ assert.throws(()=>f.access({readCheckedPreview:undefined}).stage(f.save.requestId),review);
+ f.draft.extra=true;
+ assert.throws(()=>f.access().stage(f.save.requestId),invalid);
+ assert.equal(f.state().attempts.length,0);
 });
-test('expired draft cannot be renewed or committed',t=>{
- const {access,expire}=setup(t);
- access.stage(save.requestId);
- expire();
- assert.throws(()=>access.stage(save.requestId),invalid);
- assert.throws(()=>access.save(save),invalid);
- assert.equal(access.read(draft.tripId),null);
+test('expired draft cannot be renewed or saved even if both expiration columns change',t=>{
+ const f=fixture(t),a=f.access({clock:()=>f.expires});
+ assert.throws(()=>a.stage(f.save.requestId),stale);
+ f.db.exec('UPDATE owned_attempts SET result_expires_at=result_expires_at+1; UPDATE owned_generation_drafts SET expires_at=expires_at+1');
+ assert.throws(()=>a.saveFirst(f.save),stale);
+ assert.equal(a.read(f.draft.tripId),null);
 });
-test('independent approval, schema, protected visit and first save identity are required',t=>{
- const {access,context,db}=setup(t);
- assert.throws(()=>datedFixtureAccess(db,{ownerId:'owner_A'}).stage(save.requestId),invalid);
- context.snapshot.extra=true;
- assert.throws(()=>access.stage(save.requestId),invalid);
- delete context.snapshot.extra;
- access.stage(save.requestId);
- assert.throws(()=>access.save({...save,draftId:draft.tripId}),invalid);
- assert.throws(()=>access.save({...save,tripId:draft.tripId,baseRevision:1}),invalid);
- context.ownedAppointments[0].start++;
- assert.throws(()=>access.save(save),invalid);
- assert.equal(access.read(draft.tripId),null);
+test('first save requires the exact command and a still approved preview',t=>{
+ const f=fixture(t),a=f.access();
+ assert.throws(()=>a.saveFirst({...f.save,draftId:f.draft.tripId}),stale);
+ assert.throws(()=>a.saveFirst({...f.save,tripId:f.draft.tripId,baseRevision:1}),stale);
+ f.edit(s=>s.journey.intercity[0].departAt=null);
+ f.edit(s=>s.journey.intercity[0].durationMinutes=null);
+ assert.throws(()=>a.saveFirst(f.save),invalid);
+ assert.equal(a.read(f.draft.tripId),null);
 });
-test('changed draft and changed saved body are rejected even with identical IDs',t=>{
- const {access,db}=setup(t);
- access.stage(save.requestId);
- db.exec("UPDATE owned_generation_drafts SET body=json_set(body,'$.journey.lodging[0].options[0].id','changed')");
- assert.throws(()=>access.save(save),invalid);
- db.prepare('UPDATE owned_generation_drafts SET body=?').run(JSON.stringify(draft));
- access.save(save);
- db.exec("UPDATE owned_trips SET body=json_set(body,'$.journey.lodging[0].options[0].id','changed')");
- assert.throws(()=>access.read(draft.tripId),invalid);
- assert.throws(()=>access.save(save),invalid);
+test('binding to the staged content survives matching edits to both copies and detects receipt corruption',t=>{
+ const f=fixture(t),a=f.access(),original=f.state().drafts[0].body;
+ const record=JSON.parse(original),segment=f.draft.journey.intercity[0];
+ const old=structuredClone(segment);
+ Object.assign(segment,{departAt:null,durationMinutes:null});
+ record.snapshot=f.draft;
+ f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(JSON.stringify(record));
+ assert.throws(()=>a.saveFirst(f.save),invalid);
+ Object.assign(segment,old);
+ f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(original);
+ a.saveFirst(f.save);
+ f.db.exec('UPDATE owned_attempts SET created_at=created_at+1');
+ assert.throws(()=>a.read(f.draft.tripId),invalid);
+ assert.throws(()=>a.saveFirst(f.save),invalid);
 });
 test('late write corruption rolls back receipt, draft deletion and trip together',t=>{
- const {access,db}=setup(t);
- access.stage(save.requestId);
- db.exec("CREATE TRIGGER corrupt AFTER DELETE ON owned_generation_drafts BEGIN UPDATE owned_trips SET body=json_remove(body,'$.journey.lodging[0]'); END");
- assert.throws(()=>access.save(save),invalid);
- assert.equal(access.read(draft.tripId),null);
- db.exec('DROP TRIGGER corrupt');
- assert.deepEqual(access.save(save),expected);
+ const f=fixture(t),before=f.state();
+ f.db.exec("CREATE TRIGGER corrupt AFTER DELETE ON owned_generation_drafts BEGIN UPDATE owned_trips SET body=json_remove(body,'$.snapshot.journey.lodging[0]'); END");
+ assert.throws(()=>f.access().saveFirst(f.save),invalid);
+ assert.deepEqual(f.state(),before);
+ f.db.exec('DROP TRIGGER corrupt');
+ assert.deepEqual(f.access().saveFirst(f.save),{...f.draft,status:'saved'});
+});
+test('expiry during evidence review rolls back and asynchronous decisions cannot grant access',t=>{
+ const f=fixture(t),before=f.state();
+ let time=now;
+ const a=f.access({clock:()=>time,assertEvidence:()=>{time=f.expires;return true}});
+ assert.throws(()=>a.saveFirst(f.save),stale);
+ assert.throws(()=>f.access({assertEvidence:()=>Promise.resolve(true)}).saveFirst(f.save),review);
+ assert.throws(()=>f.access({assertAccess:()=>Promise.resolve(true)}).saveFirst(f.save),{code:'DATED_FIXTURE_SCOPE_REQUIRED'});
+ assert.deepEqual(f.state(),before);
 });
