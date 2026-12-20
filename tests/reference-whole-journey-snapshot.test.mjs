@@ -155,3 +155,20 @@ test('preparation and approval independently bind explicit destination metadata 
   assert.throws(()=>save(snapshot,ctx),{code:'REFERENCE_PROTECTED_CONTEXT_REQUIRED'});
  }
 });
+
+test('previously admitted partial main timing remains readable but cannot be newly prepared or approved when an endpoint conflicts',()=>{
+ const earlier=prepare(),record=save(earlier);
+ for(const journey of [earlier.journey,record.trip.journey]){
+  Object.assign(journey.travelSegments[0],{departAt:null,arriveAt:'2026-12-22T15:00:00+01:00',durationMinutes:null});
+ }
+ const before=structuredClone({earlier,record});
+ assert.deepEqual(restoreWholeReferenceDraft(earlier),earlier);
+ assert.deepEqual(readWholeReferenceTripRecord(record),record);
+ assert.throws(()=>prepare(earlier.journey),{code:'REFERENCE_PROTECTED_CONTEXT_REQUIRED'});
+ assert.throws(()=>save(earlier),{code:'REFERENCE_PROTECTED_CONTEXT_REQUIRED'});
+ assert.deepEqual({earlier,record},before);
+ // Compatibility does not relax the earlier complete-interval check.
+ const conflicting=structuredClone(record);
+ Object.assign(conflicting.trip.journey.travelSegments[0],{departAt:'2026-12-22T07:00:00+03:00',durationMinutes:600});
+ assert.throws(()=>readWholeReferenceTripRecord(conflicting),invalid);
+});

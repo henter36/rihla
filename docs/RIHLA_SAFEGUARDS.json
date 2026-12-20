@@ -5753,6 +5753,35 @@
       "gap": "الربط إثبات اتساق اقتراح لا تحقق هوية أو وصول أو رحلة حية. تعليمات المعايرة المرتبطة ببصمة التقرير لم تتغير؛ يحتاج عرض الويب وإعادة فحص مخرجات Sol الأصلية دون استدعائه."
     },
     {
+      "id": "research.whole-known-transport-endpoint-conflict",
+      "area": "البحث والذكاء الاصطناعي",
+      "rule": "في مسار الرحلة الكاملة الاختباري تُراجع نقطة انطلاق أو وصول معلومة تقع داخل فترة زيارة أو انتقال معلوم حتى لو جهل الطرف الآخر والمدة، والعكس عند الانتقال اليومي الجزئي داخل النقل الرئيسي المعلوم. يستخدم التشخيص القائم ويحفظ الموعد المحمي والمرشح دون اختلاق توقيت أو إعادة جدولة. التماس عند الحد وحده أو فترتان ناقصتان لا يكفيان لإثبات التداخل. تبقى قراءة السجلات البنيوية القديمة وفق فحصها السابق، بينما يعاد الفحص الأشد عند إعداد مسودة أو اعتماد جديد بالسياق المملوك؛ لا تعطيل للقراءة ولا اعتماد جديد للتعارض.",
+      "value": "طرف معلوم داخل فترة موجبة (حدان صارمان)؛ التحقق الإضافي عند الإسقاط والإعداد والاعتماد، لا القراءة البنيوية القديمة",
+      "decision": {
+        "by": "design",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7890569199"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-whole-journey-diagnostics.mjs",
+          "contains": "function partialEndpointInside"
+        },
+        {
+          "file": "server/reference-whole-journey-snapshot.mjs",
+          "contains": "!consistent(journey,structuralAppointments(plan.days),journey,false)"
+        },
+        {
+          "file": "tests/reference-whole-journey-projection.test.mjs",
+          "contains": "a known flight arrival within an owned appointment"
+        },
+        {
+          "file": "tests/reference-whole-journey-snapshot.test.mjs",
+          "contains": "previously admitted partial main timing remains readable"
+        }
+      ],
+      "gap": "لا يثبت تداخل فعلي لمخرجات Sol-02 الأصلية أو قابلية تنفيذ جميع وصلاتها. تبقى الرحلة القديمة مقروءة كمقترح مشروط، وقد يتطلب اعتماد تعديل لاحق مراجعة النقل المتعارض."
+    },
+    {
       "id": "research.whole-explicit-destination-context",
       "area": "البحث والذكاء الاصطناعي",
       "rule": "في مسار الرحلة الكاملة الاختباري، تُراجع مطابقة بيانات الوجهة الصريحة المملوكة (destinationCity وdestinationCountry إن وُجدتا) إلى محطة واحدة عند الإسقاط وعند إعداد المسودة واعتمادها؛ اختلاف التسمية أو نقص المطابقة ينتج تشخيصًا مع كامل المرشح، لا هوية جغرافية مؤكدة ولا إعادة جدولة أو بحث تلقائي. لا تُلزم الحقول الاختيارية ولا تُحلل الوجهة الحرة بقواعد أسماء، ولا تمنع المحطات الإضافية.",

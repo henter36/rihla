@@ -128,7 +128,7 @@ function transportIssues(journey,context,issues,pending){
   const known=[interval.depart,interval.arrive].filter(at=>at!==null);
   if(lastKnown!==null&&known.some(at=>at<lastKnown))issues.push(diagnostic('WHOLE_TRANSPORT_ORDER_CONFLICT',row.id));
   if(known.length)lastKnown=Math.max(lastKnown??known[0],...known);
-  if(interval.depart!==null&&interval.arrive!==null)intervals.push(interval);
+  if(interval.depart!==null||interval.arrive!==null)intervals.push(interval);
  }
  return intervals;
 }
@@ -223,30 +223,49 @@ function boundary(day,minute){
  const local=minute===1440?new Date(Date.parse(day.date)+DAY).toISOString().slice(0,10):day.date;
  return Date.parse(localInstant(local,minute%1440,day.zone));
 }
-function overlap(start,end,intervals){
- return start<end&&intervals.some(x=>x.depart<x.arrive&&start<x.arrive&&x.depart<end);
+function completeInterval({depart,arrive}){
+ return depart!==null&&arrive!==null&&depart<arrive;
 }
-function visitOverlap(day,visit,intervals,issues){
+// A known departure/arrival strictly inside another occupied interval is
+// a conflict even when the other transport endpoint and duration are unknown.
+// A shared boundary or two incomplete intervals alone do not establish it.
+function partialEndpointInside({depart,arrive},interval){
+ if((depart===null)===(arrive===null))return false;
+ const at=depart??arrive;
+ return interval.depart<at&&at<interval.arrive;
+}
+function intervalConflict(left,right,checkPartialTransportEndpoints){
+ const leftComplete=completeInterval(left),rightComplete=completeInterval(right);
+ if(leftComplete&&rightComplete)return left.depart<right.arrive&&right.depart<left.arrive;
+ if(!checkPartialTransportEndpoints)return false;
+ if(leftComplete)return partialEndpointInside(right,left);
+ if(rightComplete)return partialEndpointInside(left,right);
+ return false;
+}
+function overlap(interval,intervals,checkPartialTransportEndpoints){
+ return intervals.some(other=>intervalConflict(interval,other,checkPartialTransportEndpoints));
+}
+function visitOverlap(day,visit,intervals,issues,checkPartialTransportEndpoints){
  try{
   const start=boundary(day,visit.start),end=boundary(day,visit.start+visit.durationMinutes);
-  if(overlap(start,end,intervals))issues.push(diagnostic('WHOLE_VISIT_TRANSPORT_OVERLAP',visit.id,day.id));
+  if(overlap({depart:start,arrive:end},intervals,checkPartialTransportEndpoints))issues.push(diagnostic('WHOLE_VISIT_TRANSPORT_OVERLAP',visit.id,day.id));
  }catch{issues.push(diagnostic('WHOLE_VISIT_LOCAL_TIME_REVIEW',visit.id,day.id))}
 }
-function dayTransportIssues(days,segments,intervals,issues,pending){
+function dayTransportIssues(days,segments,intervals,issues,pending,checkPartialTransportEndpoints){
  const travelIds=new Set(segments.map(s=>s.id));
  for(const day of days){
   for(const leg of day.legs){
    if(travelIds.has(leg.id))issues.push(diagnostic('WHOLE_TRANSPORT_ID_REUSED',leg.id,day.id));
    const depart=stamp(leg.departAt),arrive=stamp(leg.arriveAt);
    const known=timeBounds(depart,arrive,leg.durationMinutes);
-   if(known&&known.depart!==null&&known.arrive!==null&&overlap(known.depart,known.arrive,intervals)){
+   if(known&&overlap(known,intervals,checkPartialTransportEndpoints)){
     issues.push(diagnostic('WHOLE_DAILY_TRANSPORT_OVERLAP',leg.id,day.id));
    }
    if([leg.mode,leg.departAt,leg.arriveAt,leg.durationMinutes].includes(null)){
     pending.push(diagnostic('WHOLE_DAILY_TRANSPORT_UNKNOWN',leg.id,day.id));
    }
   }
-  for(const visit of day.visits)visitOverlap(day,visit,intervals,issues);
+  for(const visit of day.visits)visitOverlap(day,visit,intervals,issues,checkPartialTransportEndpoints);
  }
 }
 function dailyIssues(days,context,arrivalOnlyDays,issues,pending){
@@ -263,7 +282,7 @@ function dailyIssues(days,context,arrivalOnlyDays,issues,pending){
 // Trusted dates and appointments come from the owner-bound request, not the
 // raw response. The task reader must separately validate the closed schema.
 // A clean result is structural consistency only, never readiness or approval.
-export function inspectWholeJourneyConsistency({journey,days},{expectedDates,ownedAppointments}={}){
+export function inspectWholeJourneyConsistency({journey,days},{expectedDates,ownedAppointments,checkPartialTransportEndpoints=true}={}){
  if(!date(expectedDates?.startDate)||!date(expectedDates?.endDate)||expectedDates.startDate>expectedDates.endDate||
   !Array.isArray(ownedAppointments)||!Array.isArray(days)||!journey||
   !['stops','travelSegments','lodging','dayBindings'].every(key=>Array.isArray(journey[key]))){throw fail()}
@@ -274,6 +293,6 @@ export function inspectWholeJourneyConsistency({journey,days},{expectedDates,own
  const groups=lodgingIssues(journey,context,issues,pending);
  const arrivalOnlyDays=dayBindings(journey,days,context,groups,issues,pending);
  dailyIssues(days,{expectedDates,ownedAppointments},arrivalOnlyDays,issues,pending);
- dayTransportIssues(days,journey.travelSegments,intervals,issues,pending);
+ dayTransportIssues(days,journey.travelSegments,intervals,issues,pending,checkPartialTransportEndpoints);
  return {issues,pending};
 }
