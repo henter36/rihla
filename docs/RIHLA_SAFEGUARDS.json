@@ -6595,6 +6595,35 @@
       ]
     },
     {
+      "id": "library.public-source-page-observation",
+      "area": "مكتبة الأماكن والصور",
+      "rule": "قارئ داخلي اختياري لصفحة HTML سبق جلبها عبر مصدر موثوق؛ لا استدعاء شبكة أو نموذج منه. يستخلص فقط هوية وجهة عامة من JSON-LD بصيغة schema.org ومعرف ناشر مرتبط بعنوان الصفحة نفسه، مباشرة أو ككيان رئيسي صريح؛ يرفض الالتباس والكيان الخاص والمعرف أو المصدر غير المطابق. يعيد استخدام مدقق إذن التخزين والنطاق والحداثة للفهرس القائم. لا يحفظ HTML أو مقتطفًا أو أسعارًا أو تفاصيل المسافر، ولا يعد شكل الصفحة دليلًا على صحة الحقول أو ترخيصها. تمر المشاهدات الناتجة إلى المطابقة الموجودة بعد التحقق من سياق المواعيد المملوك؛ تعذر المصدر لا يعطل المسودة ولا يعيد الطلب.",
+      "value": "إسقاط محلي اختياري لحقائق الهوية فقط من صفحات تم جلبها؛ حد HTML القائم 1 MiB، مع صلاحيات المصدر الحالية ومطابقة مستقلة",
+      "decision": {
+        "by": "design",
+        "ref": "#5 / #529 — قرار المالك 19 ديسمبر 2026"
+      },
+      "gap": "هذه شريحة JSON-LD محددة وليست شرطًا عامًا للمكتبة أو للبحث. لا قارئ مباشر مفعّل بعد للرحلة الكاملة ولا ضمان أن جميع المصادر تعرض بيانات منظمة؛ يلزم استيعاب أدلة المزود ومصادر الحقائق الأخرى دون فرض استدعاء إضافي، وتطوير مطابقة اللغات والحقول والصور منفصلة عن حق الاحتفاظ.",
+      "evidence": [
+        {
+          "file": "server/public-source-observation-reader.mjs",
+          "contains": "normalizePublicObservation({version:1,venues:"
+        },
+        {
+          "file": "server/public-source-observation-reader.mjs",
+          "contains": "if(rows.some(row=>row===null))return null;"
+        },
+        {
+          "file": "server/reference-whole-journey-projection.mjs",
+          "contains": "const observed=readPublicVenueObservations(publicSourcePages);"
+        },
+        {
+          "file": "tests/public-source-observation-reader.test.mjs",
+          "contains": "already-read page evidence feeds the existing whole-trip intake without an extra model request or plan change"
+        }
+      ]
+    },
+    {
       "id": "library.legacy-capacity",
       "area": "مكتبة الأماكن والصور",
       "rule": "سعة اختبار/تشغيل موروثة في الفهرس وكتالوج الصور؛ ليست حدًا معتمدًا لنمو مكتبة رِحلة. تُراجع عند بلوغ أثر فعلي ولا ترفع دون ضبط السعة والتكلفة.",
@@ -6727,7 +6756,7 @@
         },
         {
           "file": "server/reference-whole-journey-projection.mjs",
-          "contains": "ingestReferencePublicPlaces({response,publicPlaceObservations,libraryIndex})"
+          "contains": "ingestReferencePublicPlaces({response,publicPlaceObservations:[...prepared,...observed],libraryIndex})"
         },
         {
           "file": "tests/model-public-venue-ingest.test.mjs",
