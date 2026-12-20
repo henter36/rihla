@@ -117,10 +117,13 @@ function transportIssues(journey,context,issues,pending){
  const rows=journey.travelSegments,expected=expectedEdges(context.stops);
  index(rows,'WHOLE_TRANSPORT_ID_INVALID',issues);
  if(rows.length!==expected.length)issues.push(diagnostic('WHOLE_TRANSPORT_CHAIN_INCOMPLETE'));
+ return transportIntervals(rows,context,issues,pending,expected);
+}
+function transportIntervals(rows,context,issues,pending,expected=null){
  const intervals=[];let lastKnown=null;
  for(const [i,row] of rows.entries()){
-  const edge=expected[i];
-  if(!edge||row.fromStopId!==edge.from||row.toStopId!==edge.to||row.role!==edge.role){
+  const edge=expected?.[i];
+  if(expected!==null&&(!edge||row.fromStopId!==edge.from||row.toStopId!==edge.to||row.role!==edge.role)){
    issues.push(diagnostic('WHOLE_TRANSPORT_CHAIN_MISMATCH',row.id));
   }
   const interval=segmentTiming(row,context,issues,pending);
@@ -294,5 +297,27 @@ export function inspectWholeJourneyConsistency({journey,days},{expectedDates,own
  const arrivalOnlyDays=dayBindings(journey,days,context,groups,issues,pending);
  dailyIssues(days,{expectedDates,ownedAppointments},arrivalOnlyDays,issues,pending);
  dayTransportIssues(days,journey.travelSegments,intervals,issues,pending,checkPartialTransportEndpoints);
+ return {issues,pending};
+}
+
+
+// The dated destination checker already checks bindings and transport roles.
+// Reuse objective time diagnostics without manufacturing a V2 origin or a
+// segment for an unresolved boundary. No dates are inferred into the snapshot.
+export function inspectDatedDestinationTimeConsistency(journey){
+ const issues=[],pending=[],endpoints=new Map(),calendars=new Map();
+ for(const stop of journey.stops){
+  endpoints.set(stop.id,stop);
+  const format=calendar(stop.zone);
+  if(!format){issues.push(diagnostic('WHOLE_STOP_CONTEXT_INVALID',stop.id));continue}
+  calendars.set(stop.id,format);
+ }
+ const segments=[journey.outbound.segment,...journey.intercity,journey.return.segment].filter(s=>s!==null);
+ const intervals=transportIntervals(segments,{endpoints,calendars},issues,pending);
+ const days=journey.referencePlan.days;
+ for(const item of inspectPartialReferenceSchedule(journey.referencePlan)){
+  (item.code==='LEG_MISSING'?pending:issues).push(item);
+ }
+ dayTransportIssues(days,segments,intervals,issues,pending,true);
  return {issues,pending};
 }
