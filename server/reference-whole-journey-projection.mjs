@@ -10,6 +10,7 @@ import {inspectWholeJourneyConsistency} from './reference-whole-journey-diagnost
 import {projectUnverifiedReferenceDraft} from './reference-draft-projection.mjs';
 import {projectReferenceFact} from './reference-fact-projection.mjs';
 import {restoreConditionalReferencePlan} from './reference-draft-snapshot.mjs';
+import {ingestReferencePublicPlaces} from './model-public-venue-ingest.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
 const label=value=>typeof value==='string'&&value.trim().length>0;
@@ -157,9 +158,12 @@ export function projectWholeReferenceJourney({response,input,ownedAppointments}=
 // Synthetic integration only: snapshot the request before transport and
 // re-read the independently held context after transport. The raw result
 // must not be reused with another request just because task versions match.
-export async function runProjectedWholeReferenceFixture(input,{fetcher,readOwnedAppointments}={}){
+export async function runProjectedWholeReferenceFixture(input,{fetcher,readOwnedAppointments,libraryIndex,publicPlaceObservations}={}){
  const captured=structuredClone(input);
- const response=await runWholeReferenceTaskFixture(captured,{fetcher,readOwnedAppointments});
+ const response=await runWholeReferenceTaskFixture(captured,{fetcher,readOwnedAppointments,libraryIndex});
  const {requestId}=referenceWholeInput(captured);
- return projectWholeReferenceJourney({response,input:captured,ownedAppointments:await readOwnedAppointments(requestId)});
+ const projected=projectWholeReferenceJourney({response,input:captured,ownedAppointments:await readOwnedAppointments(requestId)});
+ // Best-effort public enrichment is independent of acceptance of the plan.
+ ingestReferencePublicPlaces({response,publicPlaceObservations,libraryIndex});
+ return projected;
 }

@@ -1,5 +1,5 @@
 import {createLibraryPartnerMatches} from './library-partner-matches.mjs';
-// Operator-curated public index. No automated ingestion of provider results.
+// Public index: reviewed publication and trusted, source-authorized venue intake.
 // Storage and outbound search-hint permissions are distinct, fail closed.
 import {DatabaseSync} from 'node:sqlite';
 import {createPublicImages} from './public-images.mjs';
@@ -19,6 +19,9 @@ const text=(x,max=240)=>typeof x==='string'&&x.trim().length>0&&x.length<=max&&!
 const key=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(x);
 const norm=x=>x.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+function modelVenueLabelKeys(b){
+ return [b.name,...b.aliases].map(name=>JSON.stringify([norm(b.city),norm(b.country),norm(name)]));
+}
 const clock=x=>Number.isSafeInteger(x)&&x>=0;
 const stamp=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(x)&&Number.isFinite(Date.parse(x))?Date.parse(x):null;
 const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
@@ -287,6 +290,26 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
    if(item.kind==='session')return v.venueId===b.venueId&&v.date===b.date&&v.zone===b.zone&&v.start===b.start&&v.end===b.end&&norm(v.name)===norm(b.name);
    return norm(v.city)===norm(b.city)&&norm(v.country)===norm(b.country)&&[v.name,...v.aliases].some(n=>[b.name,...b.aliases].some(m=>norm(n)===norm(m)));
   }).slice(0,20).map(r=>({id:r.id,name:JSON.parse(r.body).name,match:r.id===item.id?'same_source_identity':'possible_match_requires_review'}));
+ }
+ function unchangedModelVenue(old,x,now){
+  const b=JSON.parse(old.body);
+  return old.destination===x.destination&&b.sourceUrl===x.body.sourceUrl&&
+   norm(b.name)===norm(x.body.name)&&norm(b.city)===norm(x.body.city)&&norm(b.country)===norm(x.body.country)&&
+   JSON.stringify(b.aliases.map(a=>norm(a)).sort())===JSON.stringify(x.body.aliases.map(a=>norm(a)).sort())&&!excluded(old,now);
+ }
+ function ingestModelVenue(venue,now,labels){
+  let x;
+  try{[x]=validateBatch({version:1,venues:[venue],sessions:[]},policies,now)}
+  catch{return 'rejected'}
+  const old=itemRow(x.id);
+  if(old)return unchangedModelVenue(old,x,now)?'unchanged':'reviewRequired';
+  const keys=modelVenueLabelKeys(x.body);
+  // Same labels/locality across source keys can be distinct branches.
+  // Do not overwrite a reviewed/excluded entity or create a shadow copy.
+  if(keys.some(k=>labels.has(k)))return 'reviewRequired';
+  writeItems([x]);
+  for(const k of keys)labels.add(k);
+  return 'inserted';
  }
  // Compare only fields actually licensed and stored. A timing discrepancy
  // between separate session identities is a review lead, not proof of error.
@@ -787,6 +810,19 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
   reviewHistory(principal){
    if(!libraryRole(principal,'library_audit'))throw fail('INDEX_REVIEW_FORBIDDEN');
    return transaction(()=>{purge(current());return db.prepare('SELECT draft_id AS draftId,actor,action,reason,at FROM public_index_review_audit ORDER BY seq DESC LIMIT 500').all()});
+  },
+  // Trusted internal callers only; never an HTTP or raw model import.
+  // Rights are rechecked; reviewed rows, badges and exclusions are unchanged.
+  ingestTrustedPublicVenueObservations(venues){
+   if(!Array.isArray(venues)||venues.length>200)throw fail('INDEX_BATCH_INVALID');
+   return transaction(()=>{
+    const n=current();purge(n);
+    const result={status:'index_ingested',inserted:0,unchanged:0,reviewRequired:0,rejected:0,canApprove:false};
+    const labels=new Set(db.prepare("SELECT body FROM public_index_items WHERE kind='venue'").all()
+     .flatMap(row=>modelVenueLabelKeys(JSON.parse(row.body))));
+    for(const venue of venues)result[ingestModelVenue(venue,n,labels)]++;
+    return result;
+   });
   },
   importBatch(raw){
    if(!fixtureImport)throw fail('INDEX_IMPORT_REVIEW_REQUIRED');
