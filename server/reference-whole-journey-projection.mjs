@@ -11,6 +11,7 @@ import {projectUnverifiedReferenceDraft} from './reference-draft-projection.mjs'
 import {projectReferenceFact} from './reference-fact-projection.mjs';
 import {restoreConditionalReferencePlan} from './reference-draft-snapshot.mjs';
 import {ingestReferencePublicPlaces} from './model-public-venue-ingest.mjs';
+import {readPublicVenueObservations} from './public-source-observation-reader.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
 const label=value=>typeof value==='string'&&value.trim().length>0;
@@ -158,12 +159,16 @@ export function projectWholeReferenceJourney({response,input,ownedAppointments}=
 // Synthetic integration only: snapshot the request before transport and
 // re-read the independently held context after transport. The raw result
 // must not be reused with another request just because task versions match.
-export async function runProjectedWholeReferenceFixture(input,{fetcher,readOwnedAppointments,libraryIndex,publicPlaceObservations}={}){
+export async function runProjectedWholeReferenceFixture(input,{fetcher,readOwnedAppointments,libraryIndex,publicPlaceObservations,publicSourcePages}={}){
  const captured=structuredClone(input);
  const response=await runWholeReferenceTaskFixture(captured,{fetcher,readOwnedAppointments,libraryIndex});
  const {requestId}=referenceWholeInput(captured);
  const projected=projectWholeReferenceJourney({response,input:captured,ownedAppointments:await readOwnedAppointments(requestId)});
  // Best-effort public enrichment is independent of acceptance of the plan.
- ingestReferencePublicPlaces({response,publicPlaceObservations,libraryIndex});
+ if(libraryIndex){
+  const prepared=Array.isArray(publicPlaceObservations)?publicPlaceObservations:[];
+  const observed=readPublicVenueObservations(publicSourcePages);
+  ingestReferencePublicPlaces({response,publicPlaceObservations:[...prepared,...observed],libraryIndex});
+ }
  return projected;
 }
