@@ -616,6 +616,94 @@ paths:
             "application/json":
               schema:
                 {"$ref":"#/components/schemas/TripModel"}
+  "/trips/{tripId}/reference-visit-edit/preview":
+    post:
+      tags:
+        - "traveler"
+      summary: "معاينة تغيير وقت زيارة مرنة في رحلة whole محفوظة — مضيف اختبار الويب المعزول فقط"
+      description: "اقتراح عقد لمضيف localhost فقط عندما referenceVisitEditVersion=1؛ ليس مسار إنتاج أو تعديلًا لعقد legacy. لا بحث أو إعادة إعداد أو تنفيذ حجز. يعاد فتح الرحلة من القائمة بعد الاعتماد أو انقطاع الرد."
+      operationId: "previewReferenceVisitEdit"
+      x-status: "proposed"
+      x-source: "server/reference-whole-device-fixture.mjs"
+      x-examples: "examples/proposed/reference-whole-visit-edit.json"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              {"$ref":"#/components/schemas/ReferenceVisitEditCommandProposed"}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/ReferenceVisitEditPreviewProposed"}
+        "400":
+          description: "مدخل غير صالح"
+        "401":
+          description: "جلسة غير صالحة"
+        "404":
+          description: "رحلة غير موجودة تحت المالك الحالي"
+        "409":
+          description: "سياق أو إصدار أو بصمة قديمة؛ أعد قراءة الرحلة"
+        "422":
+          description: "موعد محمي أو تعارض نافذة أو انتقال يحتاج مراجعة"
+        "503":
+          description: "المضيف غير متاح"
+  "/trips/{tripId}/reference-visit-edit/approve":
+    post:
+      tags:
+        - "traveler"
+      summary: "اعتماد معاينة وقت الزيارة في نفس الرحلة — مضيف اختبار الويب المعزول فقط"
+      description: "اقتراح عقد لمضيف localhost فقط عندما referenceVisitEditVersion=1؛ ليس مسار إنتاج أو تعديلًا لعقد legacy. لا بحث أو إعادة إعداد أو تنفيذ حجز. يعاد فتح الرحلة من القائمة بعد الاعتماد أو انقطاع الرد."
+      operationId: "approveReferenceVisitEdit"
+      x-status: "proposed"
+      x-source: "server/reference-whole-device-fixture.mjs"
+      x-examples: "examples/proposed/reference-whole-visit-edit.json"
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              {"$ref":"#/components/schemas/ReferenceVisitEditApprovalProposed"}
+      responses:
+        "200":
+          description: "نجاح"
+          content:
+            "application/json":
+              schema:
+                {"$ref":"#/components/schemas/ReferenceVisitEditSavedProposed"}
+        "400":
+          description: "مدخل غير صالح"
+        "401":
+          description: "جلسة غير صالحة"
+        "404":
+          description: "رحلة غير موجودة تحت المالك الحالي"
+        "409":
+          description: "سياق أو إصدار أو بصمة قديمة؛ أعد قراءة الرحلة"
+        "422":
+          description: "موعد محمي أو تعارض نافذة أو انتقال يحتاج مراجعة"
+        "503":
+          description: "المضيف غير متاح"
   "/trips/{tripId}/notes":
     post:
       tags:
@@ -5186,6 +5274,10 @@ components:
     AdminAiTaskHistoryProposed: {"type":"object","additionalProperties":false,"required":["task","revisions"],"properties":{"task":{"type":"string","pattern":"^[a-z][a-z_]{0,39}$","description":"معرّف مهمة يحدده الخادم؛ قائمة المهام مفتوحة وتُضاف مهمة جديدة دون تعديل العقد."},"revisions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["revision","at","by","reason","changes","effectiveFingerprint","runs"],"properties":{"revision":{"type":"integer","minimum":1},"at":{"type":"string","format":"date-time"},"by":{"anyOf":[{"type":"string"},{"type":"null"}]},"reason":{"type":"string"},"changes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["field","from","to"],"properties":{"field":{"enum":["model","reasoningEffort","maxToolCalls","maxOutputTokens","perDay","enabled","guidance","tools","searchContextSize","fallbackModel","timeoutSeconds","costReferenceUsd"]},"from":{},"to":{}}},"description":"للتوجيه تُعرض البصمة لا النص الكامل."},"effectiveFingerprint":{"type":"string","pattern":"^[a-f0-9]{64}$"},"runs":{"type":"object","additionalProperties":false,"required":["count","succeeded","medianSeconds","meanCostUsd","meanScore","fallbackRuns","overCostReference"],"properties":{"count":{"type":"integer","minimum":0},"succeeded":{"type":"integer","minimum":0},"medianSeconds":{"anyOf":[{"type":"number","minimum":0},{"type":"null"}]},"meanCostUsd":{"anyOf":[{"type":"number","minimum":0},{"type":"null"}]},"meanScore":{"anyOf":[{"type":"number","minimum":0,"maximum":100},{"type":"null"}],"description":"متوسط درجة التقييم المستقل على الرحلات المرجعية إن قيست."},"fallbackRuns":{"type":"integer","minimum":0,"description":"تشغيلات عمل فيها النموذج الاحتياطي."},"overCostReference":{"type":"integer","minimum":0,"description":"تشغيلات تجاوزت مرجع التكلفة الساري في تلك المراجعة."}}}}}}}}
     ReferencePlanInputProposed: {"type":"object","additionalProperties":false,"required":["requestId","request","consent"],"properties":{"requestId":{"type":"string","format":"uuid"},"request":{"type":"string","minLength":1},"consent":{"const":true},"destination":{"type":"string"},"startDate":{"type":"string","format":"date"},"endDate":{"type":"string","format":"date"},"mode":{"enum":["walk","car","transit","taxi","rail","mixed"]}},"description":"طلب طبيعي لرحلة جديدة، مع حقول اختيارية إذا صرح بها المسافر. لا يطلب إعادة إدخال ما يعرفه الخادم من السياق المملوك، ولا يسمح للنموذج باختلاق تاريخ أو تعديل موعد محمي. التحقق من صلاحية الطلب والحد المعتمد 14 يومًا يبقى في الخادم. صيغة proposed للعملية القائمة؛ لا تغيير HTTP في هذه الشريحة.","x-status":"proposed"}
     ReferencePlanNeedsInputProposed: {"type":"object","additionalProperties":false,"required":["status","question","reason"],"properties":{"status":{"const":"needs_input"},"question":{"type":"string","minLength":1},"reason":{"enum":["essential_date_missing","essential_destination_missing","protected_constraint_conflict","essential_input_missing"]}},"description":"سؤال موجز عند غياب معلومة أساسية لا يمكن استعادتها من السياق أو حلها؛ ليس خطوة إلزامية ولا مسودة جاهزة.","x-status":"proposed"}
+    ReferenceVisitEditCommandProposed: {"type":"object","additionalProperties":false,"required":["baseRevision","activityId","proposedStart"],"properties":{"baseRevision":{"type":"integer","minimum":2},"activityId":{"type":"string","minLength":1},"proposedStart":{"type":"integer","minimum":0,"maximum":1439}},"description":"طلب وقت محلي بالدقائق، مع نسخة الرحلة المقروءة. هوية الرحلة من المسار فقط؛ لا خطة أو سياق من العميل.","x-status":"proposed"}
+    ReferenceVisitEditApprovalProposed: {"type":"object","additionalProperties":false,"required":["baseRevision","activityId","proposedStart","previewFingerprint"],"properties":{"baseRevision":{"type":"integer","minimum":2},"activityId":{"type":"string","minLength":1},"proposedStart":{"type":"integer","minimum":0,"maximum":1439},"previewFingerprint":{"type":"string","pattern":"^[0-9a-f]{64}$"}},"description":"إعادة الطلب نفسه مع بصمة المعاينة؛ يرفض الخادم النسخة السابقة بعد الحفظ حتى عند فقد الرد.","x-status":"proposed"}
+    ReferenceVisitEditPreviewProposed: {"type":"object","additionalProperties":false,"required":["status","tripId","baseRevision","activityId","proposedStart","impact","previewFingerprint","bookingExecuted"],"properties":{"status":{"const":"visit_edit_preview"},"tripId":{"type":"string","format":"uuid"},"baseRevision":{"type":"integer","minimum":2},"activityId":{"type":"string","minLength":1},"proposedStart":{"type":"integer","minimum":0,"maximum":1439},"impact":{"type":"object","additionalProperties":false,"required":["dayId","previousStart","proposedStart","proposedEnd","nextActivityId","nextProtected","gapMinutes","legs","timingBasis","openingHoursVerified"],"properties":{"dayId":{"type":"string","minLength":1},"previousStart":{"type":"integer","minimum":0,"maximum":1439},"proposedStart":{"type":"integer","minimum":0,"maximum":1439},"proposedEnd":{"type":"integer","minimum":1,"maximum":1440},"nextActivityId":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},"nextProtected":{"type":"boolean"},"gapMinutes":{"type":"number","minimum":0},"legs":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"object","additionalProperties":false,"required":["id","mode","durationMinutes","before","after","changed"],"properties":{"id":{"type":"string","minLength":1},"mode":{"enum":["walk","bike","car","transit","taxi","rail","flight","ferry","other"]},"durationMinutes":{"type":"integer","minimum":0},"before":{"type":"object","additionalProperties":false,"required":["departAt","arriveAt"],"properties":{"departAt":{"type":"string","format":"date-time"},"arriveAt":{"type":"string","format":"date-time"}}},"after":{"type":"object","additionalProperties":false,"required":["departAt","arriveAt"],"properties":{"departAt":{"type":"string","format":"date-time"},"arriveAt":{"type":"string","format":"date-time"}}},"changed":{"type":"boolean"}}}},"timingBasis":{"const":"unchecked_existing_estimate"},"openingHoursVerified":{"const":false}}},"previewFingerprint":{"type":"string","pattern":"^[0-9a-f]{64}$"},"bookingExecuted":{"const":false}},"description":"معاينة لا تغير السجل؛ أثر انتقال من المدة المسجلة وليس تحققًا حيًا.","x-status":"proposed"}
+    ReferenceVisitEditSavedProposed: {"type":"object","additionalProperties":false,"required":["status","trip","activityId","proposedStart","bookingExecuted"],"properties":{"status":{"const":"visit_edit_saved"},"trip":{"$ref":"#/components/schemas/ReferenceTripIdentityProposed"},"activityId":{"type":"string","minLength":1},"proposedStart":{"type":"integer","minimum":0,"maximum":1439},"bookingExecuted":{"const":false}},"description":"إيصال نجاح؛ يعيد العميل قراءة الرحلة ولا يعيد طلب الإعداد.","x-status":"proposed"}
     ReferenceTripIdentityProposed: {"type":"object","additionalProperties":false,"required":["id","revision"],"properties":{"id":{"type":"string","format":"uuid"},"revision":{"type":"integer","minimum":1}},"description":"هوية السجل الأصلي لا نموذج رحلة legacy.","x-status":"proposed"}
     ReferenceDraftEnvelopeProposed: {"type":"object","additionalProperties":false,"required":["status","requestId","expiresAt","trip","referencePlan","canApprove","bookingExecuted"],"properties":{"status":{"const":"itinerary_draft"},"requestId":{"type":"string","format":"uuid"},"expiresAt":{"type":"string","format":"date-time"},"trip":{"$ref":"#/components/schemas/ReferenceTripIdentityProposed"},"referencePlan":{"$ref":"#/components/schemas/ReferencePlanProposed"},"canApprove":{"type":"boolean"},"bookingExecuted":{"const":false}},"description":"صيغة مقترحة لـ GET /itineraries/{itineraryId}، بديل مميز بحقل referencePlan لا يحتوي نموذج legacy وهميًا. canApprove يصدره الخادم حسب صلاحية النسخة والسياق؛ لا مراجعة خرائط إلزامية.","x-status":"proposed"}
     ReferenceSavedEnvelopeProposed: {"type":"object","additionalProperties":false,"required":["status","trip","bookingExecuted"],"properties":{"status":{"const":"itinerary_saved"},"trip":{"$ref":"#/components/schemas/ReferenceTripIdentityProposed"},"bookingExecuted":{"const":false}},"description":"صيغة مقترحة لـ POST /itineraries/{itineraryId}/approve. الحفظ ليس حجزًا.","x-status":"proposed"}
