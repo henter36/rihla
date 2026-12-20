@@ -6351,6 +6351,35 @@
       ]
     },
     {
+      "id": "library.public-page-source-query",
+      "area": "مكتبة الأماكن والصور",
+      "rule": "تبقى الروابط العامة خاضعة لإذن التخزين الحالي ومطابقة المضيف والمسار. يقبل محدد صفحة بوابة مدريد العامة فقط على www.madrid.es ضمن /portales/munimadrid/es/Inicio/ مع معرفي vgnextoid وvgnextchannel بالصيغة المحددة، وidCapitulo الرقمي وvgnextfmt=default اختياريًا. يرفض المعامل المجهول والمكرر والترميز أو القيمة الملتبسة والتوكنات والتتبع؛ لا إعادة ترتيب للرابط ولا تعديل لبصمة سياسة المصدر أو معرّف الملاحظة. لا يثبت شكل الرابط ترخيصًا أو صحة بيانات أو تحققًا من الصفحة.",
+      "value": "محددات ملاحة عامة مقيدة بالمصدر والمسار؛ سائر روابط query مرفوضة",
+      "decision": {
+        "by": "design",
+        "ref": "#5 / #529 — قرار المالك 19 ديسمبر 2026"
+      },
+      "gap": "معاملات مصادر أخرى تُراجع بحسب أنماطها العامة وحقوقها الفعلية. لم يتم جلب الصفحة أو التحقق من ترخيصها أو إدخال بيانات حية؛ الاستثناء لا ينشئ سياسة مصدر ولا يفعّل قارئًا.",
+      "evidence": [
+        {
+          "file": "server/public-index.mjs",
+          "contains": "return publicPageQueryAllowed(u)?u.href:null;"
+        },
+        {
+          "file": "server/public-source-url.mjs",
+          "contains": "url.hostname!=='www.madrid.es'"
+        },
+        {
+          "file": "server/public-source-url.mjs",
+          "contains": "return seen.has('vgnextoid')&&seen.has('vgnextchannel')"
+        },
+        {
+          "file": "tests/public-source-page-query.test.mjs",
+          "contains": "published query-free and query-bearing observations survive restart under unchanged policy"
+        }
+      ]
+    },
+    {
       "id": "library.legacy-freshness-deletion",
       "area": "مكتبة الأماكن والصور",
       "rule": "قيد التنفيذ الموروث، لا سياسة حاكمة: تحسب صلاحية الملاحظة من مدة المكان/الجلسة وإذن المصدر؛ ينظف السجل المنتهي وتوابعه. مدة الحداثة هنا تحذف الملاحظة ومجموعة المطابقة الموروثة، لكن معرّف المكان الجديد مستقل عنها.",
