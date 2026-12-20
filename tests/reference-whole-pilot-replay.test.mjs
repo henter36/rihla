@@ -11,8 +11,9 @@ import {APPROVED_WHOLE_PILOT_RUN,runApprovedWholePilot,wholePilotPreflight} from
 import {wholeReferencePilotCase,wholeReferencePilotReport} from '../server/reference-whole-pilot-report.mjs';
 import {createWholeReferenceOperatorServer} from '../server/reference-whole-device-fixture.mjs';
 import {createWholePilotWebAccess,WHOLE_PILOT_WEB_OWNER} from '../server/reference-whole-pilot-web-access.mjs';
+import {SECOND_RUN} from '../server/reference-whole-pilot-selection.mjs';
 import {referenceWholeTaskDefinition} from '../server/reference-whole-task-definition.mjs';
-import {replayWholeReferencePilot} from '../server/reference-whole-pilot-replay.mjs';
+import {auditWholeReferencePilot,replayWholeReferencePilot} from '../server/reference-whole-pilot-replay.mjs';
 import {runWholeReferenceAcceptance} from '../scripts/research-whole-reference-acceptance.mjs';
 
 const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-whole-journey-v2.json',import.meta.url),'utf8'));
@@ -39,20 +40,22 @@ function raw(claims=value()){
  return {status:'completed',model,output:[{type:'web_search_call',status:'completed'},
   {type:'message',content:[{type:'output_text',text:JSON.stringify(claims)}]}]};
 }
-function capture(claims=value()){
- const {plan,requestFingerprint}=wholePilotPreflight(env);
- const claim={runId,caseId:plan.caseId,identity:plan.identity,model,settings:plan.settings,requestFingerprint,
+function capture(claims=value(),config=env){
+ const {plan,requestFingerprint,approvedRunId}=wholePilotPreflight(config);
+ const claim={runId:approvedRunId,caseId:plan.caseId,identity:plan.identity,model:plan.model,settings:plan.settings,requestFingerprint,
   transport:'injected_test',status:'started',providerExecution:'unknown'};
- const measured=wholeReferencePilotReport({identity:plan.identity,raw:raw(claims)},{env});
+ const measured=wholeReferencePilotReport({identity:plan.identity,raw:raw(claims)},{env:config});
  return {claim,report:{...claim,status:'reported',...measured,providerExecution:'response_returned'}};
 }
 const replay=({claim,report})=>replayWholeReferencePilot(JSON.stringify(claim),JSON.stringify(report));
+const audit=({claim,report},config=env)=>auditWholeReferencePilot(JSON.stringify(claim),JSON.stringify(report),{env:config});
 const digest=text=>createHash('sha256').update(text).digest('hex');
 const cli=fileURLToPath(new URL('../scripts/research-whole-reference-acceptance.mjs',import.meta.url));
 // Node 22 emits SQLite experimental warnings. Test the CLI's own streams.
-const invoke=(directory,...args)=>spawnSync(process.execPath,['--no-warnings',cli,...args],{
- encoding:'utf8',env:{...process.env,RIHLA_REFERENCE_PILOT_DIR:directory??''}
+const invokeConfigured=(directory,config,...args)=>spawnSync(process.execPath,['--no-warnings',cli,...args],{
+ encoding:'utf8',env:{...process.env,RIHLA_WHOLE_PILOT_RUN:runId,...config,RIHLA_REFERENCE_PILOT_DIR:directory??''}
 });
+const invoke=(directory,...args)=>invokeConfigured(directory,env,...args);
 function expectRejected(result,code){
  assert.equal(result.status,1);
  assert.equal(result.stderr.trim(),code);
@@ -96,6 +99,17 @@ test('actual operator artifacts from a metered injected run replay the same jour
  assert.equal(invoked.status,0,'offline acceptance CLI should exit successfully');
  assert.deepEqual(JSON.parse(invoked.stdout),accepted,'CLI should reproduce the accepted report');
  expectRejected(invoke(dir,join(dir,runId+'.claim.json'),join(dir,runId+'.json')),'REFERENCE_WHOLE_ACCEPTANCE_USAGE');
+ const audited=invoke(dir,'--diagnostics-only');
+ assert.equal(audited.status,0,audited.stderr);
+ const diagnostic=JSON.parse(audited.stdout);
+ assert.equal(diagnostic.projectionMatches,true);
+ assert.equal(diagnostic.metricsMatch,true);
+ assert.equal(diagnostic.currentResult,'conditional_draft');
+ assert.equal(diagnostic.eligibleForSave,false);
+ assert.equal(diagnostic.auditOnly,true);
+ assert.equal(diagnostic.providerCalls,0);
+ assert.equal(readFileSync(join(dir,runId+'.claim.json'),'utf8'),claimText);
+ assert.equal(readFileSync(join(dir,runId+'.json'),'utf8'),reportText);
  assert.equal(calls,1);
  assert.equal(ledger.status(config).providers.find(row=>row.provider==='openai').attempts,1);
 });
@@ -109,6 +123,7 @@ test('wrong case, run, request fingerprint, task, model, or transport is not rep
  for(const change of variants){
   const pair=capture();change(pair);
   assert.throws(()=>replay(pair),{code:'REFERENCE_WHOLE_REPLAY_INVALID'});
+  assert.throws(()=>audit(pair),{code:'REFERENCE_WHOLE_REPLAY_INVALID'});
  }
 });
 test('a modified stored view or metrics cannot override the current schema projection',()=>{
@@ -141,9 +156,11 @@ test('interrupted, unreadable and invalid reports do not yield a substitute itin
  const pair=capture();
  pair.report.status='failed_or_unknown';
  assert.throws(()=>replay(pair),{code:'REFERENCE_WHOLE_REPLAY_NOT_AVAILABLE'});
+ assert.throws(()=>audit(pair),{code:'REFERENCE_WHOLE_REPLAY_NOT_AVAILABLE'});
  const unreadable=capture();
  unreadable.report.result='unreadable';unreadable.report.claims=null;
  assert.throws(()=>replay(unreadable),{code:'REFERENCE_WHOLE_REPLAY_NOT_AVAILABLE'});
+ assert.throws(()=>audit(unreadable),{code:'REFERENCE_WHOLE_REPLAY_NOT_AVAILABLE'});
  assert.throws(()=>replayWholeReferencePilot('{}','not JSON'),{code:'REFERENCE_WHOLE_REPLAY_INVALID'});
 });
 test('matching provider-labelled files remain unverified claims, never proof of a live call',()=>{
@@ -155,6 +172,65 @@ test('matching provider-labelled files remain unverified claims, never proof of 
  assert.equal(result.networkExecuted,false);
  assert.equal(result.independentReview,'pending');
  assert.equal(result.bookingExecuted,false);
+});
+
+test('diagnostics-only mode compares a differing recorded projection without accepting it',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-diagnostics-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const config={RIHLA_PLAN_MODEL:'gpt-6.2-sol',RIHLA_WHOLE_PILOT_RUN:SECOND_RUN};
+ const overnight=value(),{journey,days}=overnight,flight=journey.travelSegments.at(-1),day=days.at(-1);
+ journey.stops.at(-1).departureDate='2026-12-24';
+ Object.assign(flight,{departAt:'2026-12-24T22:00:00+01:00',arriveAt:'2026-12-25T06:00:00+03:00',durationMinutes:360});
+ journey.lodging.pop();journey.dayBindings.at(-2).lodgingGroupId=null;
+ journey.dayBindings.at(-1).stopId='origin';
+ Object.assign(day,{city:journey.origin.city,zone:journey.origin.zone,start:360,end:720,
+  startPlace:structuredClone(flight.toPlace),endPlace:structuredClone(flight.toPlace),visits:[],legs:[],preliminaryOptions:[]});
+ const pair=capture(overnight,config);
+ const current=pair.report.projected;
+ // Simulated old projection, NOT confirmation of historic provider output.
+ pair.report.result='review_needed';
+ pair.report.projected={status:'review_needed',candidate:current.journey,
+  issues:[{code:'WHOLE_DAY_BINDING_INVALID',dayId:'d4',subjectId:null}],pending:current.pending};
+ const claimText=JSON.stringify(pair.claim),reportText=JSON.stringify(pair.report);
+ writeFileSync(join(dir,SECOND_RUN+'.claim.json'),claimText,{mode:0o600});
+ writeFileSync(join(dir,SECOND_RUN+'.json'),reportText,{mode:0o600});
+ assert.throws(()=>replayWholeReferencePilot(claimText,reportText,{env:config}),{code:'REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH'});
+ const result=audit(pair,config);
+ assert.equal(result.recordedResult,'review_needed');
+ assert.equal(result.currentResult,'conditional_draft');
+ assert.equal(result.resultMatches,false);
+ assert.equal(result.projectionMatches,false);
+ assert.equal(result.metricsMatch,true);
+ assert.deepEqual(result.issues,[]);
+ assert.deepEqual(result.pending,current.pending);
+ assert.equal(result.claimSha256,digest(claimText));
+ assert.equal(result.reportSha256,digest(reportText));
+ assert.equal(result.eligibleForSave,false);
+ assert.equal(result.providerExecutionVerified,false);
+ assert.equal(result.bookingExecuted,false);
+ for(const field of ['projection','claims','journey','candidate','metrics','acceptance'])assert.equal(Object.hasOwn(result,field),false);
+ const invocation=invokeConfigured(dir,config,'--diagnostics-only');
+ assert.equal(invocation.status,0,invocation.stderr);
+ assert.deepEqual(JSON.parse(invocation.stdout),result);
+ const web=createWholePilotWebAccess({env:{...config,RIHLA_REFERENCE_PILOT_DIR:dir},
+  ownerId:WHOLE_PILOT_WEB_OWNER,authorize:()=>true,fetcher:async()=>{throw new Error('must not dispatch')}});
+ const input=wholeReferencePilotCase(config).input;
+ assert.equal(web.recover(input.requestId).status,'unknown_outcome');
+ assert.equal((await web.start(input)).status,'unknown_outcome');
+ assert.equal(readFileSync(join(dir,SECOND_RUN+'.claim.json'),'utf8'),claimText);
+ assert.equal(readFileSync(join(dir,SECOND_RUN+'.json'),'utf8'),reportText);
+});
+test('diagnostics-only mode preserves current issues, missing legs and rejects invalid claims',()=>{
+ const bad=value();
+ bad.journey.origin.city='different';
+ bad.days[0].legs.pop();
+ const result=audit(capture(bad));
+ assert.equal(result.currentResult,'review_needed');
+ assert.ok(result.issues.some(issue=>issue.code==='WHOLE_ORIGIN_CONTEXT_REVIEW'));
+ assert.ok(result.pending.some(issue=>issue.code==='LEG_MISSING'&&issue.dayId==='d1'));
+ const unreadable=capture();
+ unreadable.report.claims.schemaVersion=999;
+ assert.throws(()=>audit(unreadable),{code:'REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH'});
 });
 
 const accept=({claim,report})=>runWholeReferenceAcceptance(JSON.stringify(claim),JSON.stringify(report));
@@ -183,6 +259,8 @@ test('operator CLI requires its absolute configured directory and never accepts 
  expectRejected(invoke(undefined),'REFERENCE_WHOLE_ACCEPTANCE_DIRECTORY_REQUIRED');
  expectRejected(invoke('relative'),'REFERENCE_WHOLE_ACCEPTANCE_DIRECTORY_REQUIRED');
  expectRejected(invoke(dir,'/etc/passwd'),'REFERENCE_WHOLE_ACCEPTANCE_USAGE');
+ expectRejected(invoke(dir,'--diagnostics-only','/etc/passwd'),'REFERENCE_WHOLE_ACCEPTANCE_USAGE');
+ expectRejected(invoke('relative','--diagnostics-only'),'REFERENCE_WHOLE_ACCEPTANCE_DIRECTORY_REQUIRED');
  chmodSync(dir,0o777);
  expectRejected(invoke(dir),'REFERENCE_WHOLE_ACCEPTANCE_DIRECTORY_REQUIRED');
 });
@@ -200,6 +278,7 @@ test('operator CLI rejects symlinks, hardlinks and directories at either fixed a
   for(const create of [()=>symlinkSync(outside,path),()=>linkSync(outside,path),()=>mkdirSync(path)]){
    create();
    expectRejected(invoke(dir),'REFERENCE_WHOLE_ACCEPTANCE_ARTIFACT_INVALID');
+   expectRejected(invoke(dir,'--diagnostics-only'),'REFERENCE_WHOLE_ACCEPTANCE_ARTIFACT_INVALID');
    rmSync(path,{recursive:true});
   }
   rmSync(other);

@@ -35,7 +35,7 @@ function matchingReport(report,claim,plan){
   report.status==='reported'&&report.providerExecution==='response_returned'&&
   report.bookingExecuted===false&&report.networkExecutedByReport===false&&report.independentReview==='pending';
 }
-function replayClaims(report,plan,env){
+function projectClaims(report,plan,env){
  if(!object(report.claims)||!['conditional_draft','review_needed','needs_input'].includes(report.result)){
   throw fail('REFERENCE_WHOLE_REPLAY_NOT_AVAILABLE');
  }
@@ -44,23 +44,47 @@ function replayClaims(report,plan,env){
  const response={identity:plan.identity,raw:{status:'completed',output:[{type:'message',
   content:[{type:'output_text',text:JSON.stringify(report.claims)}]}]}};
  const projected=wholeReferencePilotReport(response,{env:{...env,RIHLA_PLAN_MODEL:plan.model}});
- if(projected.result==='unreadable'||projected.result!==report.result||
-  !isDeepStrictEqual(projected.projected,report.projected)||!isDeepStrictEqual(projected.metrics,report.metrics)){
-  throw fail('REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH');
- }
- return {result:projected.result,projection:projected.projected,metrics:projected.metrics};
+ if(projected.result==='unreadable')throw fail('REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH');
+ return projected;
 }
-export function replayWholeReferencePilot(claimText,reportText,{env={}}={}){
+function compareProjection(projected,report){
+ return {resultMatches:projected.result===report.result,
+  projectionMatches:isDeepStrictEqual(projected.projected,report.projected),
+  metricsMatch:isDeepStrictEqual(projected.metrics,report.metrics)};
+}
+function checkedArtifacts(claimText,reportText,env){
  const claim=parse(claimText),report=parse(reportText),plan=expected(claim,env);
  if(!matchingClaim(claim,plan,env))throw invalid();
  // An interrupted or unreadable pilot has no replayable plan; do not enable
  // recovery by resubmission or substitute a synthetic itinerary.
  if(report.status==='failed_or_unknown'&&report.runId===claim.runId)throw fail('REFERENCE_WHOLE_REPLAY_NOT_AVAILABLE');
  if(!matchingReport(report,claim,plan))throw invalid();
+ return {claim,report,plan};
+}
+function replayEvidence(claimText,reportText,claim,report,plan){
  return {caseId:plan.caseId,runId:claim.runId,identity:plan.identity,requestFingerprint:claim.requestFingerprint,
   claimSha256:hash(claimText),reportSha256:hash(reportText),recordedTransport:claim.transport,
   recordedModel:claim.model,reportedModel:typeof report.reportedModel==='string'?report.reportedModel:null,
   recordedSearchObserved:report.searchObserved===true,networkExecuted:false,
-  providerExecutionVerified:false,independentReview:'pending',bookingExecuted:false,
-  ...replayClaims(report,plan,env)};
+  providerExecutionVerified:false,independentReview:'pending',bookingExecuted:false};
+}
+export function replayWholeReferencePilot(claimText,reportText,{env={}}={}){
+ const {claim,report,plan}=checkedArtifacts(claimText,reportText,env);
+ const projected=projectClaims(report,plan,env);
+ const comparison=compareProjection(projected,report);
+ if(!Object.values(comparison).every(Boolean))throw fail('REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH');
+ return {...replayEvidence(claimText,reportText,claim,report,plan),result:projected.result,
+  projection:projected.projected,metrics:projected.metrics};
+}
+
+// Offline diagnostics only. A difference can be a changed validator OR
+// modified files; neither the recorded nor the current projection authorizes
+// recovery, save, or approval. Do not return any reconstructable itinerary.
+export function auditWholeReferencePilot(claimText,reportText,{env={}}={}){
+ const {claim,report,plan}=checkedArtifacts(claimText,reportText,env);
+ const projected=projectClaims(report,plan,env);
+ return {...replayEvidence(claimText,reportText,claim,report,plan),
+  auditOnly:true,eligibleForSave:false,providerCalls:0,
+  recordedResult:report.result,currentResult:projected.result,...compareProjection(projected,report),
+  issues:projected.projected.issues??[],pending:projected.projected.pending??[]};
 }
