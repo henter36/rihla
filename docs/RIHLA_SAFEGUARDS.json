@@ -6351,43 +6351,6 @@
       ]
     },
     {
-      "id": "library.model-venue-auto-ingest",
-      "area": "مكتبة الأماكن والصور",
-      "rule": "تُستخلص زيارة المكان والبدائل الأولية وكل خيارات المبيت من رد النموذج صحيح المخطط؛ يُطابق استشهاد الهوية بالمشاهدة العامة المستقلة من قارئ مصدر موثوق (اسم/مرادف، مدينة، بلد وعنوان عند توافرهما، معرّف ناشر ثابت وتاريخ رصد). لا يُنسخ ادعاء غير مطابق أو مقتطف أو بيانات مسافر أو حدث/موعد أو سعر أو توفر إلى الفهرس. يطبق إذن التخزين والحداثة الحاليان دون اعتماد فردي، ولا يُعاد كتابة سجل قائم أو إيجاد نسخة ظل عند التطابق الملتبس أو الاستبعاد. فشل الإثراء لا يعطل الخطة ولا يؤدي إلى طلب مزود آخر.",
-      "value": "إدخال الهوية المؤهلة في الفهرس القائم دون مسودة؛ استخدام دفعات الكتابة الموروثة (200) دون سقف لعدد نتائج النموذج؛ عدم تحديث السجلات القائمة في الشريحة الأولى لحفظ الشارات/الروابط/الاستبعادات",
-      "decision": {
-        "by": "design",
-        "ref": "#5 / #529 — قرار المالك 19 ديسمبر 2026، issuecomment-7853748396"
-      },
-      "gap": "المشاهدات العامة يجب أن تأتي من قارئ مصدر موثوق مستقل عن ادعاءات النموذج؛ لم يُربط هذا القارئ بعد بالنقل الحي. لا اعتماد لادعاء النموذج وحده أو اختلاق حق التخزين. التحديث على مستوى الحقول والإشارات المتعددة ومعالجة روابط المصدر المسموح بها ذات query وتخزين غير الهوية لاحقًا. الحالة الملتبسة لا تعني تطابق الفرع.",
-      "evidence": [
-        {
-          "file": "server/model-public-venue-ingest.mjs",
-          "contains": "candidate.urls.has(row.sourceUrl)"
-        },
-        {
-          "file": "server/model-public-venue-ingest.mjs",
-          "contains": "row?.kind==='public_venue'"
-        },
-        {
-          "file": "server/public-index.mjs",
-          "contains": "if(keys.some(k=>labels.has(k)))return 'reviewRequired'"
-        },
-        {
-          "file": "server/public-index.mjs",
-          "contains": "if(old)return unchangedModelVenue(old,x,now)?'unchanged':'reviewRequired'"
-        },
-        {
-          "file": "server/reference-whole-journey-projection.mjs",
-          "contains": "ingestReferencePublicPlaces({response,publicPlaceObservations,libraryIndex})"
-        },
-        {
-          "file": "tests/model-public-venue-ingest.test.mjs",
-          "contains": "existing and excluded source identities are never overwritten or duplicated by automatic intake"
-        }
-      ]
-    },
-    {
       "id": "library.legacy-freshness-deletion",
       "area": "مكتبة الأماكن والصور",
       "rule": "قيد التنفيذ الموروث، لا سياسة حاكمة: تحسب صلاحية الملاحظة من مدة المكان/الجلسة وإذن المصدر؛ ينظف السجل المنتهي وتوابعه. مدة الحداثة هنا تحذف الملاحظة ومجموعة المطابقة الموروثة، لكن معرّف المكان الجديد مستقل عنها.",
@@ -6415,13 +6378,13 @@
     {
       "id": "library.stable-place-identity",
       "area": "مكتبة الأماكن والصور",
-      "rule": "هوية المكان UUID مستقل عن مزود أو معرّف المصدر، في قاعدة الفهرس القائمة. الربط بملاحظة مكان مرخصة يحمل بصمات سياق الموقع والاسم والمرادفات فقط، ولا يحمل حقائق أو بيانات رحلة أو مستخدم. لا يحذف عند تقادم جسم الملاحظة ما دام إذن التخزين متصلًا؛ حذف الربط عند سحب الإذن أو انتهائه أو تغير أساسه، مع بقاء المعرّف المعتم دون بيانات المصدر. تواصل نفس مفتاح المصدر مع قرينة الاسم والسياق ليس تحققًا لهوية الفرع عبر مصادر متعددة؛ الاختلاف المادي يفصل الملاحظة الجديدة عن الهوية السابقة، ولا يوقف حفظها. لا مطابقة بين مفتاحين بمجرد الاسم، ولا حفظ فعالية مؤرخة باعتبارها مكانًا. لا تغيير في مغلف الفهرس الحالي أو تفويض النشر.",
+      "rule": "هوية المكان UUID مستقل عن مزود أو معرّف المصدر، في قاعدة الفهرس القائمة. الربط بملاحظة مكان مرخصة يحمل بصمات سياق الموقع والاسم والمرادفات فقط، ولا يحمل حقائق أو بيانات رحلة أو مستخدم. لا يحذف عند تقادم جسم الملاحظة ما دام إذن التخزين متصلًا؛ حذف الربط عند سحب الإذن أو انتهائه أو تغير أساسه، مع بقاء المعرّف المعتم دون بيانات المصدر. تواصل نفس مفتاح المصدر مع قرينة الاسم والسياق ليس تحققًا لهوية الفرع عبر مصادر متعددة؛ الاختلاف المادي يفصل الملاحظة الجديدة عن الهوية السابقة، ولا يوقف حفظها. لا مطابقة بين مفتاحين بمجرد الاسم، ولا حفظ فعالية مؤرخة باعتبارها مكانًا. لا تغيير في مغلف الفهرس الحالي أو تفويض النشر. تضاف هوية مشتركة مستقرة من مجموعة مطابقة فروع سبق اعتمادها مستقلًا، وتبقى معرّفات الارتكاز الأصلية قابلة للحل دون إعادة كتابتها. لا تفيد العضوية التاريخية وحدها أن الحقول حديثة أو أن المراجعة الحالية قائمة؛ تتوقف علامة تحقق الفرع عند انقضاء مجموعة المراجعة الموروثة، وتستمر الهوية ما دام إذن المصدر وقرائن الاستمرارية قائمين. تسحب عضوية الملاحظة عند تغير المرتكز مادّيًا أو سحب حقها، وفك المطابقة الصريح يزيل أعضاء المجموعة وروابط مراجعاتها حتى بعد تقادم المجموعة الموروثة؛ تبقى المعرّفات المعتمة دون محتوى. لا يدمج فرعان من المضيف نفسه أو مجموعتان مستقرتان مختلفتان ضمنيًا، ولا تمنع مطابقة ملتبسة نشر ملاحظة مستقلة.",
       "value": "UUID ثابت؛ ربط بالحد الأدنى خلال إذن التخزين المتصل فقط، مستقل عن مدة حداثة الملاحظة",
       "decision": {
         "by": "design",
         "ref": "#5 / #529 / #76 — قرار المالك 19 ديسمبر 2026، issuecomment-7866251979"
       },
-      "gap": "تمت تهيئة هويات للملاحظات الحالية المؤهلة دون تغيير مجموعات المطابقة الموروثة. ما زال توحيد الأدلة المتعددة لفروع المكان وترحيل معرّفات الرغبات وتغذية النموذج وحفظ الحقول المؤهلة مطلوبًا. لا استعادة تلقائية للربط بعد انقطاع الحق، ولا إثبات للتحقق الجغرافي أو حقوق الصورة أو الحذف المادي من صفحات SQLite بمجرد حذف السجل.",
+      "gap": "تم توحيد معرّفات ملاحظات الفروع المراجعة داخل الفهرس؛ لا توحيد آلي للحالات غير المؤكدة أو مجموعتين مثبتتين متعارضتين. ما زال ترحيل معرّفات الرغبات وتغذية النموذج وحفظ الحقول المؤهلة مطلوبًا. لا استعادة تلقائية للربط بعد انقطاع الحق، ولا إثبات صحة حقول جغرافية أو حقوق صورة أو حذف مادي من صفحات SQLite بمجرد حذف السجل.",
       "evidence": [
         {
           "file": "server/public-place-identity.mjs",
@@ -6450,6 +6413,26 @@
         {
           "file": "tests/public-place-identity.test.mjs",
           "contains": "freshness expiry and re-observation do not erase its identity"
+        },
+        {
+          "file": "server/public-place-identity.mjs",
+          "contains": "CREATE TABLE IF NOT EXISTS public_place_reviewed_members"
+        },
+        {
+          "file": "server/public-place-identity.mjs",
+          "contains": "if(idsOfGroups.size>1)throw reviewError('INDEX_IDENTITY_GROUP_MERGE_REVIEW_REQUIRED')"
+        },
+        {
+          "file": "server/public-place-identity.mjs",
+          "contains": "if(previous)detach.run(id)"
+        },
+        {
+          "file": "server/public-index.mjs",
+          "contains": "if(left.kind==='venue')placeIdentity.linkReviewed"
+        },
+        {
+          "file": "server/public-index.mjs",
+          "contains": "const legacyIds=placeIdentity.unlinkReviewed(canonicalId)"
         }
       ]
     },
@@ -6563,6 +6546,101 @@
         {
           "file": "contracts/openapi.yaml",
           "contains": "\"binary\":{\"const\":true}"
+        }
+      ]
+    },
+    {
+      "id": "library.model-place-read",
+      "area": "مكتبة الأماكن والصور",
+      "rule": "قراءة داخلية للملاحظات العامة للمكان كمصدر محتمل للنموذج؛ لا تُعرض مادة منتهية أو مستبعدة أو بلا إذن بحث، ولا جلسات أو بيانات رحلة أو أسعار أو توفر. تبقى كل ملاحظة مستقلة ويستعمل المعرّف الدائم دون اعتبار ذلك تحققًا من الفرع. إعادة التحقق عند الاستخدام، ولا تشغيل للمزود أو تغيير لعقد HTTP.",
+      "value": "12 ملاحظة لكل قراءة، إعادة استخدام ميزانية التلميحات الموروثة لا حد للكتالوج؛ الوجهة والاسم/المرادف مطابقان بعد التطبيع",
+      "decision": {
+        "by": "design",
+        "ref": "#5 / #529 — قرار المالك 19 ديسمبر 2026، issuecomment-7866251979"
+      },
+      "gap": "دالة قراءة داخلية فقط؛ لم تربط بعد بطلب النموذج الحي. لا يزال فصل الحداثة عن حقوق الاحتفاظ وإدخال حقائق النموذج المؤهلة مطلوبًا، والحد الموروث يحتاج قياسًا عند الربط.",
+      "evidence": [
+        {
+          "file": "server/public-index.mjs",
+          "contains": "modelPlaceKnowledge(input)"
+        },
+        {
+          "file": "server/public-index.mjs",
+          "contains": "!policies.get(row.policy_id)?.allowSearchHints||excluded(row,n)"
+        },
+        {
+          "file": "server/public-index.mjs",
+          "contains": "if(observations.length===12)break;"
+        },
+        {
+          "file": "tests/model-library-lookup.test.mjs",
+          "contains": "same-named branches stay distinct"
+        }
+      ]
+    },
+    {
+      "id": "library.model-task-context",
+      "area": "مكتبة الأماكن والصور",
+      "rule": "تستفيد مهمة الرحلة من ملاحظات المكتبة العامة المؤهلة كسياق مرشحات لا كحقائق مؤكدة لحظيًا؛ لا تمرر إلى القارئ أي سياق خاص أو حجوزات أو مواعيد أو هوية المسافر، ولا تسمح للمسافر بتزويد قارئ المكتبة أو نتائجها من الطلب. تبقى المواعيد المحمية والبحث المفتوح وتعريف المهمة كما هي، وتعطل المكتبة أو خلوها لا يعطل الطلب ولا يؤدي إلى إعادة طلب المزود.",
+      "value": "قراءة سياق واحدة في الشريحة الحالية بالوجهة أو المدينة المحددة، في طلب النموذج ذاته؛ ليست حدًا دائمًا لعدد استعلامات المكتبة",
+      "decision": {
+        "by": "design",
+        "ref": "#5 / #529 — قرار المالك 19 ديسمبر 2026، issuecomment-7853748396"
+      },
+      "gap": "مربوط حاليًا بنقل الرحلة الكاملة الاصطناعي v3 لإثبات وصول السياق. لا تعديل أو تفعيل لمسار المعايرة الحية؛ يلزم ربطه بالمسار المصرح به بعد المراجعة والتفويض، ثم حفظ المعرفة المؤهلة.",
+      "evidence": [
+        {
+          "file": "server/model-library-task-context.mjs",
+          "contains": "libraryIndex.modelPlaceKnowledge({destination})"
+        },
+        {
+          "file": "server/model-library-task-context.mjs",
+          "contains": "result.canApprove!==false||result.externalDiscoveryRequired!==true"
+        },
+        {
+          "file": "server/reference-whole-task-fixture.mjs",
+          "contains": "withModelLibraryKnowledge({...modelInput,ownedAppointments},libraryIndex)"
+        },
+        {
+          "file": "tests/model-library-task-context.test.mjs",
+          "contains": "empty, expired, unavailable or ineligible library preserves exactly the original request and open search"
+        }
+      ]
+    },
+    {
+      "id": "library.model-venue-auto-ingest",
+      "area": "مكتبة الأماكن والصور",
+      "rule": "تُستخلص زيارة المكان والبدائل الأولية وكل خيارات المبيت من رد النموذج صحيح المخطط؛ يُطابق استشهاد الهوية بالمشاهدة العامة المستقلة من قارئ مصدر موثوق (اسم/مرادف، مدينة، بلد وعنوان عند توافرهما، معرّف ناشر ثابت وتاريخ رصد). لا يُنسخ ادعاء غير مطابق أو مقتطف أو بيانات مسافر أو حدث/موعد أو سعر أو توفر إلى الفهرس. يطبق إذن التخزين والحداثة الحاليان دون اعتماد فردي، ولا يُعاد كتابة سجل قائم أو إيجاد نسخة ظل عند التطابق الملتبس أو الاستبعاد. فشل الإثراء لا يعطل الخطة ولا يؤدي إلى طلب مزود آخر.",
+      "value": "إدخال الهوية المؤهلة في الفهرس القائم دون مسودة؛ استخدام دفعات الكتابة الموروثة (200) دون سقف لعدد نتائج النموذج؛ عدم تحديث السجلات القائمة في الشريحة الأولى لحفظ الشارات/الروابط/الاستبعادات",
+      "decision": {
+        "by": "design",
+        "ref": "#5 / #529 — قرار المالك 19 ديسمبر 2026، issuecomment-7853748396"
+      },
+      "gap": "المشاهدات العامة يجب أن تأتي من قارئ مصدر موثوق مستقل عن ادعاءات النموذج؛ لم يُربط هذا القارئ بعد بالنقل الحي. لا اعتماد لادعاء النموذج وحده أو اختلاق حق التخزين. التحديث على مستوى الحقول والإشارات المتعددة ومعالجة روابط المصدر المسموح بها ذات query وتخزين غير الهوية لاحقًا. الحالة الملتبسة لا تعني تطابق الفرع.",
+      "evidence": [
+        {
+          "file": "server/model-public-venue-ingest.mjs",
+          "contains": "candidate.urls.has(row.sourceUrl)"
+        },
+        {
+          "file": "server/model-public-venue-ingest.mjs",
+          "contains": "row?.kind==='public_venue'"
+        },
+        {
+          "file": "server/public-index.mjs",
+          "contains": "if(keys.some(k=>labels.has(k)))return 'reviewRequired'"
+        },
+        {
+          "file": "server/public-index.mjs",
+          "contains": "if(old)return unchangedModelVenue(old,x,now)?'unchanged':'reviewRequired'"
+        },
+        {
+          "file": "server/reference-whole-journey-projection.mjs",
+          "contains": "ingestReferencePublicPlaces({response,publicPlaceObservations,libraryIndex})"
+        },
+        {
+          "file": "tests/model-public-venue-ingest.test.mjs",
+          "contains": "existing and excluded source identities are never overwritten or duplicated by automatic intake"
         }
       ]
     }
