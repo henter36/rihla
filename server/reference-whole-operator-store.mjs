@@ -11,7 +11,10 @@ function ownedPrivate(info){
 }
 function inspect(path,optional=false){
  let info;
- try{info=lstatSync(path)}catch(error){if(optional&&error.code==='ENOENT')return null;throw error}
+ try{info=lstatSync(path)}catch(error){
+  if(optional&&error.code==='ENOENT'){return null}
+  throw error;
+ }
  return info;
 }
 function checkFile(path){
