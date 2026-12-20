@@ -176,7 +176,7 @@ function originDayMatches(day,returnTrip){
  try{return boundary(day,day.start)>=arrive}catch{return false}
 }
 function sameAnchor(left,right){
- return label(left?.name)&&left.name===right?.name&&left.address===right.address;
+ return left!=null&&right!=null&&label(left.name)&&left.name===right.name&&left.address===right.address;
 }
 function arrivalOnly(day,segment){
  return stamp(segment.arriveAt)!==null&&!day.visits.length&&!day.legs.length&&
