@@ -20,7 +20,7 @@ function ItemRow({item,onOpenVisit,day,visitEdit}){
 import JourneyOptions from '../JourneyOptions';
 export default function DayScreen({view,journey,visitEdit,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onSearchWish,needsMatch,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed,bookings,onBookings,onRecheck,onReturnPlan}){
  const day=journey?.referencePlan?.days.find(d=>d.id===view.dayId);
- const sameAnchor=day&&day.visits.length===0&&day.legs.length===0&&view.startPlace===view.endPlace;
+ const sameAnchor=day?.visits.length===0&&day.legs.length===0&&view.startPlace===view.endPlace;
  return <View style={{flex:1}}>
   <View style={s.header}>
    <View style={s.headRow}>
