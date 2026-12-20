@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {validateAgainst} from './helpers/contract-schema.mjs';
 import {createWholeReferenceFixtureServer} from '../server/reference-whole-device-fixture.mjs';
 
 const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-whole-journey-v2.json',import.meta.url),'utf8'));
@@ -47,6 +48,7 @@ test('actual loopback HTTP carries the whole request, publishes the draft, saves
  const health=await (await fetch(base+'/health')).json();
  assert.equal(health.fixture,true);
  assert.equal(health.referenceWholeJourneyVersion,2);
+ assert.equal(health.referenceVisitEditVersion,1);
  assert.equal(health.providerResponses,'synthetic');
  assert.equal(health.openaiConfigured,false);
  assert.equal(health.mapsConfigured,false);
@@ -142,4 +144,73 @@ test('expired preview and revoked/non-fixture credentials cannot save or read',a
  assert.equal((await one('/session/logout',{})).status,200);
  assert.equal((await one('/me/trips')).status,401);
  assert.equal((await one(approvePath,approval)).status,401);
+});
+
+test('saved reference visit is edited through HTTP without moving the fixed appointment or generating again',async t=>{
+ const {fixture,base,a,one,two}=await setup(t);
+ const day=sample.draft.journey.referencePlan.days[1];
+ const fixed={date:day.date,title:'موعد محمي — اصطناعي',place:day.visits[0].place.name,start:900,duration:60};
+ const input={...form(),planning:{zone:day.zone},fixedAppointments:[fixed]};
+ assert.equal((await one(jobs,{...input,fixedAppointments:[{...fixed,start:901}]})).status,400);
+ assert.equal((await one(jobs,input)).status,202);
+ const ready=await waitReady(one);
+ await one(draftPath);
+ assert.equal((await one(approvePath,approval)).status,201);
+ const model='/trips/'+ready.draftTripId+'/model',edit='/trips/'+ready.draftTripId+'/reference-visit-edit';
+ const before=(await one(model)).body;
+ const previous=before.journey.referencePlan.days[1];
+ assert.equal(previous.visits[1].kind,'protected');
+ assert.equal(previous.visits[1].start,900);
+ const command={baseRevision:before.revision,activityId:previous.visits[0].id,proposedStart:720};
+ const preview=await one(edit+'/preview',command);
+ assert.equal(preview.status,200);
+ assert.equal(preview.cache,'no-store');
+ assert.deepEqual(validateAgainst('ReferenceVisitEditCommandProposed',command),[]);
+ assert.deepEqual(validateAgainst('ReferenceVisitEditPreviewProposed',preview.body),[]);
+ assert.equal(preview.body.impact.nextProtected,true);
+ assert.equal(preview.body.impact.openingHoursVerified,false);
+ assert.deepEqual((await one(model)).body,before);
+ const approve={...command,previewFingerprint:preview.body.previewFingerprint};
+ assert.deepEqual(validateAgainst('ReferenceVisitEditApprovalProposed',approve),[]);
+ assert.equal((await fetch(base+edit+'/preview',{method:'POST',body:JSON.stringify(command)})).status,401);
+ assert.equal((await two(edit+'/preview',command)).status,404);
+ assert.equal((await two(edit+'/approve',approve)).status,404);
+ assert.equal((await one(edit+'/preview',{...command,tripId:ready.draftTripId})).status,400);
+ assert.equal((await one(edit+'/approve',{...approve,previewFingerprint:undefined})).status,400);
+ assert.equal((await one(edit+'/preview',{...command,activityId:previous.visits[1].id})).status,422);
+ assert.equal((await one(edit+'/preview',{...command,proposedStart:830})).status,422);
+ assert.equal((await one(edit+'/approve',{...approve,proposedStart:730})).status,409);
+ assert.deepEqual((await one(model)).body,before);
+ // Drop the save response as if the browser disconnected. Re-open through
+ // the saved-trip list instead of starting or resending the generation.
+ const saved=await fetch(base+edit+'/approve',{method:'POST',
+  headers:{Authorization:'Bearer '+a.token,'Content-Type':'application/json'},body:JSON.stringify(approve)});
+ assert.equal(saved.status,200);
+ assert.deepEqual(validateAgainst('ReferenceVisitEditSavedProposed',await saved.clone().json()),[]);
+ await saved.body.cancel();
+ const list=(await one('/me/trips')).body.trips;
+ assert.deepEqual(list.map(({id,revision})=>({id,revision})),[{id:ready.draftTripId,revision:3}]);
+ const after=(await one('/trips/'+list[0].id+'/model')).body;
+ const expected=structuredClone(before);
+ expected.revision=3;
+ const changed=expected.journey.referencePlan.days[1];
+ changed.visits[0].start=720;
+ changed.legs[1].departAt='2026-12-23T12:00:00Z';
+ changed.legs[1].arriveAt='2026-12-23T12:20:00Z';
+ assert.deepEqual(after,expected);
+ assert.equal((await one(edit+'/approve',approve)).status,409);
+ assert.deepEqual((await one(model)).body,after);
+ assert.deepEqual((await one(statusPath)).body,{requestId:id,status:'saved',savedTripId:ready.draftTripId});
+ assert.equal(fixture.generationCalls(),1);
+ assert.deepEqual(fixture.inspectOwner(a.id),{attempts:1,drafts:0,trips:1});
+ await one('/session/logout',{});
+ assert.equal((await one(edit+'/approve',approve)).status,401);
+});
+
+test('example visit-edit request and responses match the proposed fixture contract',()=>{
+ const example=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-whole-visit-edit.json',import.meta.url),'utf8'));
+ for(const [schema,key] of [['ReferenceVisitEditCommandProposed','previewRequest'],['ReferenceVisitEditPreviewProposed','previewResponse'],
+  ['ReferenceVisitEditApprovalProposed','approvalRequest'],['ReferenceVisitEditSavedProposed','approvalResponse']]){
+  assert.deepEqual(validateAgainst(schema,example[key]),[]);
+ }
 });

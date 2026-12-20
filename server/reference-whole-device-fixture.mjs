@@ -28,21 +28,29 @@ const jobPath=new RegExp('^/itineraries/jobs/('+uuid+')$');
 const draftPath=new RegExp('^/itineraries/('+uuid+')$');
 const savePath=new RegExp('^/itineraries/('+uuid+')/approve$');
 const modelPath=new RegExp('^/trips/('+uuid+')/model$');
+const visitPreviewPath=new RegExp('^/trips/('+uuid+')/reference-visit-edit/preview$');
+const visitApprovePath=new RegExp('^/trips/('+uuid+')/reference-visit-edit/approve$');
 const tokenPrefix='rihla-fixture-';
 const health=Object.freeze({status:'ok',mode:'synthetic-whole-reference-fixture',fixture:true,
  openaiConfigured:false,mapsConfigured:false,providerResponses:'synthetic',database:'temporary_sqlite',
- bookingChanges:false,generationStrategy:'reference_model',referenceWholeJourneyVersion:2});
+ bookingChanges:false,generationStrategy:'reference_model',referenceWholeJourneyVersion:2,referenceVisitEditVersion:1});
 const missing=()=>({status:404,data:{error:'NOT_FOUND'}});
 const result=(data,status=200)=>({status,data});
 
+// A second, exactly matched synthetic case provides room to edit a visit
+// without moving a fixed appointment. No arbitrary traveler appointments.
+const protectedDay=sample.draft.journey.referencePlan.days[1];
+const syntheticFixed={date:protectedDay.date,title:'موعد محمي — اصطناعي',
+ place:protectedDay.visits[0].place.name,start:900,duration:60};
 function syntheticContext(raw){
  const normalized=referenceWholeInput(raw);
  const {modelInput:actual,ownedAppointments}=normalized;
  if(actual.travelers.adults!==2||![0,1].includes(actual.travelers.children))throw invalid();
  if(actual.originCountry!==null&&actual.originCountry!==sample.input.originCountry)throw invalid();
+ const fixtureAppointment=ownedAppointments.length===1?{planning:{zone:protectedDay.zone},fixedAppointments:[syntheticFixed]}:{};
  const expected=referenceWholeInput({...sample.input,originCountry:raw.originCountry,travelers:actual.travelers,
-  activityPreferences:actual.activityPreferences===null?undefined:{interests:[]}});
- if(!isDeepStrictEqual(actual,expected.modelInput)||ownedAppointments.length!==0)throw invalid();
+  activityPreferences:actual.activityPreferences===null?undefined:{interests:[]},...fixtureAppointment});
+ if(!isDeepStrictEqual(normalized,{...expected,requestId:normalized.requestId}))throw invalid();
  return {input:structuredClone(raw),ownedAppointments,normalized};
 }
 function operatorContext(raw,operatorInput){
@@ -62,8 +70,21 @@ function rawFact(value){
  if(Object.hasOwn(value,'verification'))return {basis:value.basis,citations:[]};
  return Object.fromEntries(Object.entries(value).filter(([key])=>key!=='fetchedAt').map(([key,item])=>[key,rawFact(item)]));
 }
-function syntheticPlan(){
+function addSyntheticAppointment(source,appointment){
+ if(!appointment)return;
+ const day=source.referencePlan.days[1],visit=day.visits[0],last=day.legs[1];
+ visit.durationMinutes=60;
+ const fixed={...structuredClone(visit),id:'d2-fixed',title:appointment.title,kind:'protected',
+  protectedActivityId:appointment.id,start:appointment.start,durationMinutes:appointment.durationMinutes};
+ const middle={...structuredClone(last),id:'d2-middle',toId:fixed.id,durationMinutes:20,
+  departAt:'2026-12-23T11:00:00+01:00',arriveAt:'2026-12-23T11:20:00+01:00'};
+ last.fromId=fixed.id;
+ day.visits.push(fixed);
+ day.legs.splice(1,0,middle);
+}
+function syntheticPlan(appointment){
  const source=structuredClone(sample.draft.journey),proposal=['origin','bookingStatus','protectedBookingId'];
+ addSyntheticAppointment(source,appointment);
  const journey=omit(source,['version','startDate','endDate','travelers','referencePlan','bookingExecuted']);
  journey.travelSegments=journey.travelSegments.map(segment=>omit(segment,proposal));
  journey.lodging=journey.lodging.map(group=>({...omit(group,['selection']),
@@ -72,11 +93,11 @@ function syntheticPlan(){
   legs:day.legs.map(leg=>omit(leg,['cost','costEvidence','alternatives']))}));
  return rawFact({schemaVersion:3,result:'plan',days,question:null,journey});
 }
-async function fixtureResponse(url,options){
+async function fixtureResponse(url,options,appointment){
  if(url!=='https://api.openai.com/v1/responses'||options?.method!=='POST')throw invalid();
  // Even though the full model-task transport runs, this never calls fetch.
  return {ok:true,json:async()=>({status:'completed',output:[{type:'message',
-  content:[{type:'output_text',text:JSON.stringify(syntheticPlan())}]}]})};
+  content:[{type:'output_text',text:JSON.stringify(syntheticPlan(appointment))}]}]})};
 }
 function localDate(zone,at){
  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'})
@@ -122,7 +143,12 @@ function errorResult(error){
  if(['REFERENCE_FIXTURE_INPUT_INVALID','REFERENCE_WHOLE_INPUT_INVALID','REFERENCE_PLANNING_APPROVAL_REQUIRED'].includes(error?.code)){
   return result({error:error.code},400);
  }
- if(['GENERATION_REQUEST_ID_REUSED','REFERENCE_APPROVAL_STALE'].includes(error?.code))return result({error:error.code},409);
+ if(error?.code==='REFERENCE_EDIT_NOT_FOUND')return missing();
+ if(error?.code==='REFERENCE_EDIT_INVALID')return result({error:error.code},400);
+ if(['REFERENCE_EDIT_PROTECTED','REFERENCE_EDIT_WINDOW_CONFLICT','REFERENCE_EDIT_TRANSPORT_REVIEW','REFERENCE_EDIT_LOCAL_TIME_REVIEW'].includes(error?.code)){
+  return result({error:error.code},422);
+ }
+ if(['GENERATION_REQUEST_ID_REUSED','REFERENCE_APPROVAL_STALE','REFERENCE_EDIT_STALE','REFERENCE_EDIT_CONTEXT_REQUIRED'].includes(error?.code))return result({error:error.code},409);
  return result({error:'REFERENCE_FIXTURE_UNAVAILABLE'},503);
 }
 function storedStatus(id,recovered){
@@ -177,7 +203,7 @@ function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
    else outcomes.set(id,evidence.status==='unknown_outcome'?'unknown_outcome':'unavailable');
    return;
   }
-  const projected=await runProjectedWholeReferenceFixture(input,{fetcher,readOwnedAppointments:requestId=>{
+  const projected=await runProjectedWholeReferenceFixture(input,{fetcher:(url,options)=>fetcher(url,options,contexts.get(id)?.ownedAppointments[0]),readOwnedAppointments:requestId=>{
    scope.assertLive();
    return contexts.get(requestId)?.ownedAppointments;
   }});
@@ -218,7 +244,20 @@ function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
   const saved=ledger.get(id);
   return saved?result(saved):missing();
  }
- return {start,status,readDraft,save,getModel,requestId:()=>pilot?pilot.requestId:randomUUID(),summaries:()=>ledger.list().map(trip=>summary(trip,clock()))};
+ function previewVisit(id,body){
+  return result(ledger.previewVisitEdit(editCommand(id,body)));
+ }
+ function approveVisit(id,body){
+  if(!body||typeof body!=='object'||Array.isArray(body))throw invalid();
+  const {previewFingerprint,...command}=body;
+  if(typeof previewFingerprint!=='string'||!/^[0-9a-f]{64}$/.test(previewFingerprint))throw invalid();
+  return result(ledger.approveVisitEdit(editCommand(id,command),previewFingerprint));
+ }
+ return {start,status,readDraft,save,getModel,previewVisit,approveVisit,requestId:()=>pilot?pilot.requestId:randomUUID(),summaries:()=>ledger.list().map(trip=>summary(trip,clock()))};
+}
+function editCommand(id,body){
+ if(!body||typeof body!=='object'||Array.isArray(body)||Object.hasOwn(body,'tripId'))throw invalid();
+ return {...body,tripId:id};
 }
 const routes=[
  ['GET',/^\/trips$/,()=>result([])],
@@ -228,7 +267,9 @@ const routes=[
  ['GET',draftPath,(_req,id,{journey})=>journey.readDraft(id)],
  ['POST',savePath,async(req,id,ctx)=>{const body=await readBody(req);ctx.scope.assertLive();return ctx.journey.save(id,body)}],
  ['GET',/^\/me\/trips$/,(_req,_id,{journey})=>result({trips:journey.summaries()})],
- ['GET',modelPath,(_req,id,{journey})=>journey.getModel(id)]
+ ['GET',modelPath,(_req,id,{journey})=>journey.getModel(id)],
+ ['POST',visitPreviewPath,async(req,id,ctx)=>{const body=await readBody(req);ctx.scope.assertLive();return ctx.journey.previewVisit(id,body)}],
+ ['POST',visitApprovePath,async(req,id,ctx)=>{const body=await readBody(req);ctx.scope.assertLive();return ctx.journey.approveVisit(id,body)}]
 ];
 async function dispatch(req,path,ctx){
  try{
@@ -258,7 +299,7 @@ function createLocalWholeServer({clock=Date.now,sessionClock=Date.now,operator=n
  const root=mkdtempSync(join(tmpdir(),'rihla-whole-http-')),path=join(root,'fixture.sqlite');
  const tasks=new Set(),accounts=new Map(),credentials=[];
  let db,sessions,server,closed=false,closePromise,calls=0;
- const fetcher=(url,options)=>{calls++;return fixtureResponse(url,options)};
+ const fetcher=(url,options,appointment)=>{calls++;return fixtureResponse(url,options,appointment)};
  async function close(){
   if(closePromise)return closePromise;
   closed=true;

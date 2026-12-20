@@ -1,0 +1,74 @@
+{
+  "note": "مثال اصطناعي للعقد فقط؛ البصمة الموضحة ليست صالحة للاعتماد ويُعاد أخذها من المعاينة الفعلية.",
+  "previewRequest": {
+    "baseRevision": 2,
+    "activityId": "d2-v1",
+    "proposedStart": 720
+  },
+  "previewResponse": {
+    "status": "visit_edit_preview",
+    "tripId": "33333333-3333-4333-8333-333333333333",
+    "baseRevision": 2,
+    "activityId": "d2-v1",
+    "proposedStart": 720,
+    "impact": {
+      "dayId": "d2",
+      "previousStart": 600,
+      "proposedStart": 720,
+      "proposedEnd": 780,
+      "nextActivityId": "d2-fixed",
+      "nextProtected": true,
+      "gapMinutes": 100,
+      "legs": [
+        {
+          "id": "d2-l1",
+          "mode": "transit",
+          "durationMinutes": 60,
+          "before": {
+            "departAt": "2026-12-23T09:00:00+01:00",
+            "arriveAt": "2026-12-23T10:00:00+01:00"
+          },
+          "after": {
+            "departAt": "2026-12-23T09:00:00+01:00",
+            "arriveAt": "2026-12-23T10:00:00+01:00"
+          },
+          "changed": false
+        },
+        {
+          "id": "d2-middle",
+          "mode": "walk",
+          "durationMinutes": 20,
+          "before": {
+            "departAt": "2026-12-23T11:00:00+01:00",
+            "arriveAt": "2026-12-23T11:20:00+01:00"
+          },
+          "after": {
+            "departAt": "2026-12-23T12:00:00Z",
+            "arriveAt": "2026-12-23T12:20:00Z"
+          },
+          "changed": true
+        }
+      ],
+      "timingBasis": "unchecked_existing_estimate",
+      "openingHoursVerified": false
+    },
+    "previewFingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+    "bookingExecuted": false
+  },
+  "approvalRequest": {
+    "baseRevision": 2,
+    "activityId": "d2-v1",
+    "proposedStart": 720,
+    "previewFingerprint": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "approvalResponse": {
+    "status": "visit_edit_saved",
+    "trip": {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "revision": 3
+    },
+    "activityId": "d2-v1",
+    "proposedStart": 720,
+    "bookingExecuted": false
+  }
+}
