@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {selectWholePilot} from './reference-whole-pilot-selection.mjs';
 import {wholeReferencePilotPlan,wholeReferencePilotReport} from './reference-whole-pilot-report.mjs';
+import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
 const invalid=()=>fail('REFERENCE_WHOLE_REPLAY_INVALID');
@@ -77,6 +78,55 @@ export function replayWholeReferencePilot(claimText,reportText,{env={}}={}){
   projection:projected.projected,metrics:projected.metrics};
 }
 
+// Compare current, shape-checked claims with the current projection, not
+// with a possibly stale stored view. Endpoints are normalized just as in
+// projection; count occurrences instead of collapsing duplicate leg IDs.
+const legKey=leg=>JSON.stringify([leg.id,leg.fromId,leg.toId]);
+function legCounts(legs){
+ const counts=new Map();
+ for(const leg of legs){
+  const key=legKey(leg);
+  counts.set(key,(counts.get(key)??0)+1);
+ }
+ return counts;
+}
+function consumeLeg(counts,leg){
+ const key=legKey(leg),count=counts.get(key)??0;
+ if(!count)return false;
+ counts.set(key,count-1);
+ return true;
+}
+function legDiagnostic(code){
+ return code.startsWith('LEG_')&&code!=='LEG_MISSING'||
+  code.startsWith('WHOLE_DAILY_TRANSPORT_')||code==='WHOLE_TRANSPORT_ID_REUSED';
+}
+function exclusionReason(leg,retained,events){
+ if(retained)return null;
+ return events.has(leg.fromId)||events.has(leg.toId)?'UNVERIFIED_EVENT_ENDPOINT':'UNEXPLAINED_PROJECTION_DIFFERENCE';
+}
+function legAuditRow(leg,index,retained,events,diagnostics){
+ // Current diagnostics refer to IDs, so duplicate IDs share their codes.
+ return {legId:leg.id,claimIndex:index,retained,exclusion:exclusionReason(leg,retained,events),
+  diagnostics:[...new Set(diagnostics.filter(item=>item.subjectId===leg.id).map(item=>item.code))]};
+}
+function dayLegAudit(day,projectedDay,issues){
+ const legs=projectedDay?.id===day.id?projectedDay.legs:[],counts=legCounts(legs);
+ const events=new Set(day.visits.filter(visit=>visit.kind==='event').map(visit=>visit.id));
+ const diagnostics=issues.filter(item=>item.dayId===day.id&&legDiagnostic(item.code));
+ const rows=day.legs.map((leg,index)=>legAuditRow(leg,index,consumeLeg(counts,leg),events,diagnostics));
+ return {dayId:day.id,claimed:rows.length,projected:legs.length,
+  excluded:rows.filter(row=>!row.retained).length,
+  unmatchedProjected:[...counts.values()].reduce((sum,count)=>sum+count,0),
+  legs:rows};
+}
+function auditDailyLegs(claims,projection){
+ const journey=projection.journey??projection.candidate;
+ if(!journey)return [];
+ const {plan}=normalizeReferenceEndpoints(claims);
+ const issues=[...(projection.issues??[]),...(projection.pending??[])];
+ return plan.days.map((day,index)=>dayLegAudit(day,journey.referencePlan.days[index],issues));
+}
+
 // Offline diagnostics only. A difference can be a changed validator OR
 // modified files; neither the recorded nor the current projection authorizes
 // recovery, save, or approval. Do not return any reconstructable itinerary.
@@ -86,5 +136,6 @@ export function auditWholeReferencePilot(claimText,reportText,{env={}}={}){
  return {...replayEvidence(claimText,reportText,claim,report,plan),
   auditOnly:true,eligibleForSave:false,providerCalls:0,
   recordedResult:report.result,currentResult:projected.result,...compareProjection(projected,report),
-  issues:projected.projected.issues??[],pending:projected.projected.pending??[]};
+  issues:projected.projected.issues??[],pending:projected.projected.pending??[],
+  dailyLegAudit:auditDailyLegs(report.claims,projected.projected)};
 }

@@ -635,3 +635,61 @@ test('persistent claim without a report is unknown via authenticated GET and is 
  assert.equal(calls,0);
  assert.equal(h.ledger.status(h.config).providers.find(row=>row.provider==='openai').attempts,0);
 });
+
+test('offline daily leg audit distinguishes excluded event links from retained invalid or unknown links',()=>{
+ const claims=value(),day=claims.days[1];
+ day.visits[0].kind='event';
+ const invalid=claims.days[2].legs[0];
+ invalid.fromId='unmatched-anchor';
+ const unknown=claims.days[2].legs[1];
+ unknown.durationMinutes=null;
+ const pair=capture(claims),result=audit(pair);
+ const events=result.dailyLegAudit[1],other=result.dailyLegAudit[2];
+ assert.equal(events.claimed,day.legs.length);
+ assert.equal(events.projected,0);
+ assert.equal(events.excluded,day.legs.length);
+ assert.equal(events.unmatchedProjected,0);
+ assert.ok(events.legs.every(row=>row.retained===false&&row.exclusion==='UNVERIFIED_EVENT_ENDPOINT'));
+ assert.equal(other.excluded,0);
+ assert.equal(other.claimed,other.projected);
+ assert.ok(other.legs.find(row=>row.legId===invalid.id).diagnostics.includes('LEG_ADJACENCY_REVIEW'));
+ assert.ok(other.legs.find(row=>row.legId===unknown.id).diagnostics.includes('WHOLE_DAILY_TRANSPORT_UNKNOWN'));
+ assert.ok(other.legs.every(row=>row.retained&&row.exclusion===null));
+ assert.equal(JSON.stringify(result.dailyLegAudit).includes('unmatched-anchor'),false);
+ assert.equal(JSON.stringify(result.dailyLegAudit).includes('departAt'),false);
+ assert.equal(result.eligibleForSave,false);
+ assert.equal(result.providerCalls,0);
+ assert.equal(Object.hasOwn(replay(pair),'dailyLegAudit'),false);
+});
+
+test('offline leg audit recognizes normalized boundary aliases and duplicate occurrences without inventing exclusions',()=>{
+ const claims=value(),day=claims.days[1];
+ day.legs[0].fromId='start';
+ day.legs[1].toId='end';
+ const normalized=audit(capture(claims)).dailyLegAudit[1];
+ assert.equal(normalized.excluded,0);
+ assert.equal(normalized.unmatchedProjected,0);
+ day.legs.push(structuredClone(day.legs[0]));
+ const duplicated=audit(capture(claims)).dailyLegAudit[1];
+ assert.equal(duplicated.claimed,3);
+ assert.equal(duplicated.projected,3);
+ assert.equal(duplicated.excluded,0);
+ assert.deepEqual(duplicated.legs.map(row=>row.claimIndex),[0,1,2]);
+});
+
+test('offline daily leg audit returns no rows for a clarification or strict replay',()=>{
+ const reason=referenceWholeTaskDefinition().format.schema.properties.question.anyOf[0].properties.reason.enum[0];
+ const pair=capture({schemaVersion:3,result:'needs_input',days:[],journey:null,question:{question:'سؤال اصطناعي',reason}});
+ assert.deepEqual(audit(pair).dailyLegAudit,[]);
+ assert.equal(Object.hasOwn(replay(pair),'dailyLegAudit'),false);
+});
+
+test('offline daily leg audit does not treat a changed stored projection as the source of exclusions',()=>{
+ const pair=capture();
+ pair.report.projected.journey.referencePlan.days[1].legs.pop();
+ const result=audit(pair);
+ assert.equal(result.projectionMatches,false);
+ assert.equal(result.dailyLegAudit[1].excluded,0);
+ assert.equal(result.dailyLegAudit[1].claimed,result.dailyLegAudit[1].projected);
+ assert.throws(()=>replay(pair),{code:'REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH'});
+});
