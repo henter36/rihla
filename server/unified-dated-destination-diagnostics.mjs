@@ -53,7 +53,7 @@ function stopIndex(journey,timing,issues){
  return stops;
 }
 function matchesEdge(segment,role,from,to){
- return segment?.role===role&&segment.fromStopId===from&&segment.toStopId===to;
+ return segment!=null&&segment.role===role&&segment.fromStopId===from&&segment.toStopId===to;
 }
 function boundaryIssues(boundary,city,stop,role,issues){
  const field=prefix+role;
@@ -84,7 +84,7 @@ function transportIssues(journey,stops,context,issues){
 function coverageIssues(journey,timing,issues){
  const days=journey.referencePlan.days,dates=days.map(d=>d.date),pending=journey.pendingTravelDates;
  if(!date(timing.startDate)||!date(timing.endDate)){return}
- const all=[...dates,...pending].sort();
+ const all=[...dates,...pending].sort((a,b)=>a.localeCompare(b));
  const first=Date.parse(timing.startDate),count=(Date.parse(timing.endDate)-first)/DAY+1;
  // Compare supplied dates, not a generated calendar of unbounded length.
  if(!dates.length||all.length!==count||all.some((d,i)=>!date(d)||Date.parse(d)!==first+i*DAY)||
@@ -139,8 +139,8 @@ function bookingClaim(row){
 function bookingIssues(journey,segments,context){
  // The appointment resolver cannot attest to a transport or hotel booking.
  // Retain these candidates for focused review until the booking resolver is wired.
- if(context.protectedBookingRefs.length||segments.some(bookingClaim)||
-  journey.lodging.some(g=>g.selection==='protected'||g.options.some(bookingClaim))){
+ if(context.protectedBookingRefs.length||segments.some(row=>bookingClaim(row))||
+  journey.lodging.some(g=>g.selection==='protected'||g.options.some(row=>bookingClaim(row)))){
   return [issue('DATED_DESTINATION_PROTECTED_BOOKING_REVIEW','context.protectedBookingRefs')];
  }
  return [];
