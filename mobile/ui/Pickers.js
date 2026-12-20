@@ -3,6 +3,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,View} from 'react-native';
 import {Txt} from './components';
 const pm=require('./picker-model.cjs');
+const {fullDate}=require('./format.cjs');
 const {color:c,size}=require('./tokens.cjs');
 
 function Chip({label,on,disabled,onPress,a11y}){
@@ -43,7 +44,7 @@ export function DatePicker({label,value,onChange,min=''}){
  const v=pm.monthView(at.year,at.month,{value,min});
  const move=d=>setAt(x=>pm.shiftMonth(x.year,x.month,d));
  return <View style={s.gap}>
-  <View style={s.head}><Txt weight="semibold">{label}</Txt><Txt style={{color:value?c.primary:c.muted}}>{value||'لم يُحدد'}</Txt></View>
+  <View style={s.head}><Txt weight="semibold">{label}</Txt><Txt style={{color:value?c.primary:c.muted}}>{fullDate(value)??'لم يُحدد'}</Txt></View>
   <View style={s.nav}>
    <Pressable accessibilityRole="button" accessibilityLabel="الشهر السابق" onPress={()=>move(-1)} style={s.navBtn}><Txt style={{color:c.primary}}>→</Txt></Pressable>
    <Txt weight="semibold" accessibilityLiveRegion="polite">{v.title}</Txt>

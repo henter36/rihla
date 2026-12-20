@@ -140,7 +140,7 @@ function Basics({form,onChange}){
   {!form.wholeJourney&&!auto&&form.destination.trim()!==''&&<><Txt style={s.caption}>في أي بلد؟ نحتاجه لتوقيت الوجهة.</Txt>
    <Radio label="البلد" options={nt.ZONES} value={form.zone} onChange={v=>set('zone',v)}/></>}
   <DatePicker label="تاريخ البداية" value={form.startDate} onChange={v=>set('startDate',v)} min={pm.localToday()}/>
-  <Txt style={s.caption}>{`تنتهي في ${nt.endDate(form)||'—'}`}</Txt>
+  <Txt style={s.caption}>{`تنتهي في ${f.fullDate(nt.endDate(form))??'—'}`}</Txt>
   <Txt weight="semibold">كم يومًا؟</Txt>
   <Radio label="عدد الأيام" options={Array.from({length:nt.MAX_DAYS},(_,i)=>({value:i+1,label:String(i+1)}))} value={form.days} onChange={v=>set('days',v)}/>
   <Txt weight="semibold">من المسافرون؟</Txt>

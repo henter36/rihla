@@ -3,6 +3,7 @@ import {View} from 'react-native';
 import {Button,Card,Txt} from './components';
 import {TimePicker} from './Pickers';
 const {clock,minutes}=require('./format.cjs');
+const {visitPreviewError}=require('./visit-readback.cjs');
 
 function Review({impact}){
  return <View style={{gap:6}}>
@@ -11,11 +12,6 @@ function Review({impact}){
   {impact.nextProtected&&<Txt>يبقى الموعد الثابت في وقته.</Txt>}
   <Txt>مدة الانتقال تقديرية. تحقّق من ساعات الزيارة قبل الحفظ.</Txt>
  </View>;
-}
-function failure(error){
- if(error?.status===422)return 'يتعذر اعتماد هذا الوقت مع مواعيد اليوم وانتقالاته. اختر وقتًا آخر.';
- if(error?.status===409)return 'تغيّر البرنامج. أعد فتح الرحلة من «رحلاتي».';
- return 'تعذّرت معاينة التعديل. تحقق من الاتصال.';
 }
 export default function SavedVisitEdit({edit,visit,onClose}){
  const [value,setValue]=useState(clock(visit.start));
@@ -39,7 +35,7 @@ export default function SavedVisitEdit({edit,visit,onClose}){
    if(saved)edit.onUpdated(saved,'حُفظ وقت الزيارة في «رحلاتي».');
    else setMessage('لم نتمكن من تأكيد التغيير. تحقق من النسخة المحفوظة دون إعادة الإرسال.');
   }catch(error){
-   setMessage(change?'تعذّر تأكيد الحفظ. أعد فتح الرحلة من «رحلاتي» للتحقق.':failure(error));
+   setMessage(change?'تعذّر تأكيد الحفظ. أعد فتح الرحلة من «رحلاتي» للتحقق.':visitPreviewError(error));
   }finally{
    lock.current=false;setBusy(false);
   }
