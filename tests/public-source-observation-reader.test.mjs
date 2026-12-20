@@ -95,3 +95,52 @@ test('already-read page evidence feeds the existing whole-trip intake without an
  await assert.rejects(runProjectedWholeReferenceFixture(ex.input,{fetcher,readOwnedAppointments:()=>++reads===1?[]:[{id:'changed'}],libraryIndex:db,publicSourcePages:blocked}),{code:'REFERENCE_PROTECTED_CONTEXT_REQUIRED'});
  assert.equal(db.lookup('Madrid',dates).venues.length,1);
 });
+
+const localized=(language,text)=>({'@language':language,'@value':text});
+test('published translations stay on one entity regardless of language order',()=>{
+ const names=[localized('es','Museo del Río'),localized('ar','متحف النهر')];
+ const entity={...root,name:names,alternateName:[localized('en','River Museum'),'Museo']};
+ const row=read(entity);
+ assert.equal(row.name,'متحف النهر');
+ assert.deepEqual(new Set(row.aliases),new Set(['Museo del Río','River Museum','Museo']));
+ assert.deepEqual(read({...entity,name:[...names].reverse(),alternateName:[...entity.alternateName].reverse()}),row);
+ assert.equal(row.sourceKey,read().sourceKey);
+ assert.equal(read({...entity,publicAccess:false}),null);
+ assert.equal(read(entity,{},{...options,policyId:'unapproved'}),null);
+ assert.equal(read({...entity,name:['Original',...names]}).name,'Original');
+});
+
+test('ambiguous or malformed primary values cannot become translated venue names',()=>{
+ const first=localized('es','Museo');
+ for(const other of [localized('ES','Otro'),localized('bad_tag','Other'),localized('en',''),
+  {...localized('ar','متحف'),'@id':'#elsewhere'},{'@value':'Not tagged'},['Nested']]){
+  assert.equal(read({...root,name:[first,other]}),null);
+ }
+ assert.equal(read({...root,name:['Branch A','Branch B']}),null);
+ const valid=read({...root,name:first,alternateName:[{'@id':'private'},localized('en','Museum')]});
+ assert.deepEqual(valid.aliases,['Museum']);
+});
+
+test('one published Arabic name matches a trip and retrieves the same public identity in Spanish',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'rihla-translated-'));
+ const db=openPublicIndex(join(dir,'index.sqlite'),policy,{clock:()=>now});
+ t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true})});
+ const plan=rawPlan(),place=plan.days[0].visits[0].place;
+ place.name='متحف النهر';
+ place.identity={basis:'source_reported',citations:[{url:sourceUrl,quote:'Private note'}]};
+ const names=[localized('es','Museo del Río'),localized('ar',place.name)];
+ const entity={...root,name:names,alternateName:[]};
+ let calls=0;
+ const fetcher=async()=>{calls++;return {ok:true,json:async()=>response(plan).raw}};
+ const publicSourcePages={policy,now,pages:[{policyId,page:page(entity)}]};
+ const result=await runProjectedWholeReferenceFixture(ex.input,{fetcher,readOwnedAppointments:()=>[],libraryIndex:db,publicSourcePages});
+ assert.equal(result.status,'conditional_draft');
+ assert.equal(calls,1);
+ const lookup=query=>db.modelPlaceKnowledge({destination:'Madrid',query}).observations;
+ const spanish=lookup('Museo del Río');
+ assert.equal(spanish.length,1);
+ assert.deepEqual(lookup(place.name),spanish);
+ assert.equal(spanish[0].recheckRequired,true);
+ assert.deepEqual(lookup('River Museum'),[]);
+ assert.equal(JSON.stringify(spanish).includes('Private note'),false);
+});
