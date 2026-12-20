@@ -54,8 +54,14 @@ function tagEnd(html,start){
  let quote=null;
  for(let i=start;i<html.length;i++){
   const char=html[i];
-  if(quote){if(char===quote)quote=null;continue;}
-  if(char==='"'||char==="'"){quote=char;continue;}
+  if(quote){
+   if(char===quote){quote=null;}
+   continue;
+  }
+  if(char==='"'||char==="'"){
+   quote=char;
+   continue;
+  }
   if(char==='>')return i;
   if(char==='<')return -1;
  }
