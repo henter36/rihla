@@ -149,7 +149,7 @@ function nameOrder(language){
  return (language==='ar'||language.startsWith('ar-')?'1':'2')+language;
 }
 function additionalNames(raw){
- const literals=valuesOf(raw).map(nameLiteral).filter(Boolean);
+ const literals=valuesOf(raw).map(value=>nameLiteral(value)).filter(Boolean);
  // Preserve the publisher's original order for ordinary strings.
  if(literals.some(item=>item.language)){
   literals.sort((a,b)=>nameOrder(a.language).localeCompare(nameOrder(b.language),'en')||a.text.localeCompare(b.text,'en'));
