@@ -67,7 +67,17 @@ function restore(){
  return ledger.get(tripId);
 }
 
-const stages={seed,preview,rejectChanges,commit:()=>ledger.approveVisitEdit(command,fingerprint),restore};
+function commit(){
+ return ledger.approveVisitEdit(command,fingerprint);
+}
+function interruptAfterCommit(){
+ // Die before writing the receipt to stdout or closing SQLite cleanly.
+ const receipt=commit();
+ assert.equal(receipt.trip.revision,3);
+ assert.equal(receipt.bookingExecuted,false);
+ process.kill(process.pid,'SIGKILL');
+}
+const stages={seed,preview,rejectChanges,commit,interruptAfterCommit,restore};
 try{
  const output=stages[phase]();
  process.stdout.write(JSON.stringify(output));
