@@ -5711,6 +5711,36 @@
       ]
     },
     {
+      "id": "research.whole-overnight-origin-day",
+      "area": "البحث والذكاء الاصطناعي",
+      "rule": "في مسار الرحلة الكاملة الاختباري فقط، يمكن ربط يوم الوصول الأخير بمدينة الانطلاق origin دون إنشاء محطة مقصد جديدة أو مبيت عندما تكون مغادرة آخر محطة في تاريخ سابق ضمن سلسلة العودة. تطابق المدينة والمنطقة الزمنية والتاريخ، وتبدأ نافذة اليوم بعد وقت الوصول المعلوم أو عنده؛ يبقى وقت النقل المجهول غير محسوم. لا يتجاوز استثناء الانتقال اليومي حالة وصول معلوم بلا زيارات ولا انتقالات ومع مرساتين مطابقين لمرساة وصول العودة اسمًا وعنوانًا؛ اختلافهما أو نقص وقت الوصول يبقي تشخيص الانتقال. تبقى مطابقة المواعيد المحمية وتشخيصات النقل والليالي والجدول قائمة في الإسقاط والحفظ والقراءة. لا إنشاء حجز أو إعادة تخطيط أو استدعاء مزود.",
+      "value": "اليوم الأخير فقط؛ lodgingGroupId=null؛ عودة ليلية؛ الاستثناء لمرساتي وصول متطابقتين بلا زيارات أو حركة يومية",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-20",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7882572360"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-whole-journey-diagnostics.mjs",
+          "contains": "function overnightReturn(journey,context)"
+        },
+        {
+          "file": "server/reference-whole-journey-diagnostics.mjs",
+          "contains": "arrivalOnlyDays.has(item.dayId)"
+        },
+        {
+          "file": "tests/reference-whole-journey-diagnostics.test.mjs",
+          "contains": "origin-day exception cannot hide lodging"
+        },
+        {
+          "file": "tests/reference-whole-journey-projection.test.mjs",
+          "contains": "overnight origin arrival survives model projection"
+        }
+      ],
+      "gap": "الربط إثبات اتساق اقتراح لا تحقق هوية أو وصول أو رحلة حية. تعليمات المعايرة المرتبطة ببصمة التقرير لم تتغير؛ يحتاج عرض الويب وإعادة فحص مخرجات Sol الأصلية دون استدعائه."
+    },
+    {
       "id": "research.whole-explicit-destination-context",
       "area": "البحث والذكاء الاصطناعي",
       "rule": "في مسار الرحلة الكاملة الاختباري، تُراجع مطابقة بيانات الوجهة الصريحة المملوكة (destinationCity وdestinationCountry إن وُجدتا) إلى محطة واحدة عند الإسقاط وعند إعداد المسودة واعتمادها؛ اختلاف التسمية أو نقص المطابقة ينتج تشخيصًا مع كامل المرشح، لا هوية جغرافية مؤكدة ولا إعادة جدولة أو بحث تلقائي. لا تُلزم الحقول الاختيارية ولا تُحلل الوجهة الحرة بقواعد أسماء، ولا تمنع المحطات الإضافية.",

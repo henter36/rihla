@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {prepareWholeReferenceDraft,restoreWholeReferenceDraft,prepareWholeReferenceTripRecord,readWholeReferenceTripRecord} from '../server/reference-whole-journey-snapshot.mjs';
 import {referenceWholeTaskDefinition} from '../server/reference-whole-task-definition.mjs';
 import {referenceWholeInput} from '../server/reference-whole-input.mjs';
 import {projectWholeReferenceJourney,runProjectedWholeReferenceFixture} from '../server/reference-whole-journey-projection.mjs';
@@ -196,4 +198,30 @@ test('explicit destination metadata is checked without replacing the model plan 
  assert.ok(code(result,'WHOLE_DESTINATION_CONTEXT_REVIEW'));
  assert.equal(result.candidate.stops[0].country,'فرنسا');
  assert.deepEqual(raw,before);
+});
+
+
+test('overnight origin arrival survives model projection, snapshot, approval and saved readback',()=>{
+ const raw=rawPlan(),{journey,days}=raw,flight=journey.travelSegments.at(-1),day=days.at(-1);
+ journey.stops.at(-1).departureDate='2026-12-24';
+ Object.assign(flight,{departAt:'2026-12-24T22:00:00+01:00',arriveAt:'2026-12-25T06:00:00+03:00',durationMinutes:360});
+ journey.lodging.pop();journey.dayBindings.at(-2).lodgingGroupId=null;
+ journey.dayBindings.at(-1).stopId='origin';
+ Object.assign(day,{city:journey.origin.city,zone:journey.origin.zone,start:360,end:720,
+  startPlace:structuredClone(flight.toPlace),endPlace:structuredClone(flight.toPlace),visits:[],legs:[],preliminaryOptions:[]});
+ const before=structuredClone(raw),result=project(raw);
+ assert.equal(result.status,'conditional_draft');
+ assert.deepEqual(result.pending,[]);
+ assert.deepEqual(raw,before);
+ assert.deepEqual(validateAgainst('ReferenceJourneyDayBindingV2Proposed',result.journey.dayBindings.at(-1)),[]);
+ const context={input,ownedAppointments:[]},trip=ex.draft.trip;
+ const snapshot=prepareWholeReferenceDraft({tripId:trip.id,revision:trip.revision,journey:result.journey,context});
+ const storedBody=JSON.stringify(snapshot),expectedFingerprint=createHash('sha256').update(storedBody).digest('hex');
+ assert.deepEqual(restoreWholeReferenceDraft(JSON.parse(storedBody)),snapshot);
+ const saved=prepareWholeReferenceTripRecord({storedBody,expectedFingerprint,context,
+  approval:{saveMode:'planning',baseRevision:trip.revision,acceptTentativeActivities:true}});
+ assert.deepEqual(readWholeReferenceTripRecord(JSON.parse(JSON.stringify(saved))).trip.journey,result.journey);
+ assert.equal(saved.trip.journey.bookingExecuted,false);
+ assert.deepEqual(saved.trip.journey.referencePlan.days.at(-1).legs,[]);
+ assert.equal(saved.trip.journey.dayBindings.at(-1).lodgingGroupId,null);
 });
