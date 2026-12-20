@@ -26,9 +26,9 @@ function homeArrival(j,day,binding) {
   if (day!==days.at(-1) || day.date!==j.endDate || binding.lodgingGroupId!==null) return false;
   if (!j.origin?.city || !j.origin.zone || day.city!==j.origin.city || day.zone!==j.origin.zone) return false;
   if (typeof last?.departAt!=='string' || typeof last.arriveAt!=='string') return false;
-  if (last.role!=='return' || last.toStopId!=='origin' || !(Date.parse(last.departAt)<Date.parse(last.arriveAt))) return false;
+  if (last.role!=='return' || last.toStopId!=='origin') return false;
   const departure=last.departAt.slice(0,10);
-  return departure===j.stops.at(-1).departureDate && departure===days.at(-2)?.date &&
+  return Date.parse(last.departAt)<Date.parse(last.arriveAt) && departure===j.stops.at(-1).departureDate && departure===days.at(-2)?.date &&
     departure<day.date && last.arriveAt.slice(0,10)===day.date;
 }
 function linkedDays(j,days) {
