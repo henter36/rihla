@@ -128,16 +128,59 @@ function graphEntity(root,pageUrl){
 function entities(root,pageUrl){
  return publicVenue(root)?[root]:graphEntity(root,pageUrl);
 }
+// Only explicit publisher literals may supply translated names. Do not
+// resolve linked nodes or infer translations from model text.
+function nameLiteral(value){
+ if(typeof value==='string'){
+  const text=label(value,240);
+  return text?{language:'',text}:null;
+ }
+ if(!obj(value)||Object.keys(value).length!==2)return null;
+ const text=label(value['@value'],240),tag=value['@language'];
+ if(!text||typeof tag!=='string')return null;
+ try{
+  const [language]=Intl.getCanonicalLocales(tag);
+  return language?{language,text}:null;
+ }catch{return null}
+}
+const valuesOf=value=>Array.isArray(value)?value:[value];
+function nameOrder(language){
+ if(!language)return '0';
+ return (language==='ar'||language.startsWith('ar-')?'1':'2')+language;
+}
+function additionalNames(raw){
+ const literals=valuesOf(raw).map(nameLiteral).filter(Boolean);
+ // Preserve the publisher's original order for ordinary strings.
+ if(literals.some(item=>item.language)){
+  literals.sort((a,b)=>nameOrder(a.language).localeCompare(nameOrder(b.language),'en')||a.text.localeCompare(b.text,'en'));
+ }
+ return literals.map(item=>item.text);
+}
+function publishedNames(entity){
+ const byLanguage=new Map();
+ for(const raw of valuesOf(entity.name)){
+  const literal=nameLiteral(raw);
+  if(!literal)return null;
+  const {language,text}=literal;
+  if(byLanguage.has(language)&&byLanguage.get(language)!==text)return null;
+  byLanguage.set(language,text);
+ }
+ if(!byLanguage.size)return null;
+ const ordered=[...byLanguage.keys()].sort((a,b)=>nameOrder(a).localeCompare(nameOrder(b),'en'));
+ const [name,...translations]=ordered.map(key=>byLanguage.get(key));
+ const aliases=new Set([...translations,...additionalNames(entity.alternateName)]);
+ aliases.delete(name);
+ return {name,aliases:[...aliases].slice(0,12)};
+}
 function fields(entity,page){
  const id=localId(entity['@id'],page.url);
  if(!id||entity.url!==undefined&&entity.url!==page.url)return null;
  const address=entity.address;
  if(!obj(address)||!typed(address).includes('PostalAddress'))return null;
- const name=label(entity.name,240),city=label(address.addressLocality,120);
+ const names=publishedNames(entity),city=label(address.addressLocality,120);
  const country=label(typeof address.addressCountry==='string'?address.addressCountry:address.addressCountry?.name,120);
- if(!name||!city||!country)return null;
- const aliases=(Array.isArray(entity.alternateName)?entity.alternateName:[entity.alternateName]).map(x=>label(x,240)).filter(Boolean);
- return {sourceKey:'jsonld-'+createHash('sha256').update(id).digest('hex'),sourceUrl:page.url,name,aliases:[...new Set(aliases)].slice(0,12),city,country,address:label(address.streetAddress,500),checkedAt:page.retrievedAt};
+ if(!names||!city||!country)return null;
+ return {sourceKey:'jsonld-'+createHash('sha256').update(id).digest('hex'),sourceUrl:page.url,...names,city,country,address:label(address.streetAddress,500),checkedAt:page.retrievedAt};
 }
 function candidate(page){
  const rows=roots(page.html).flatMap(root=>entities(root,page.url)).map(entity=>fields(entity,page));
