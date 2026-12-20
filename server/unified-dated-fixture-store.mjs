@@ -1,17 +1,51 @@
-// #598 isolated SQLite proof only. The host supplies a previously checked,
-// owner-scoped preview (including time, sources and booking checks) on stage
-// and first save. Never take this capability or the preview from a client.
+// #598 first-save transaction proof, only on isolated synthetic memory DBs.
+// Never register in HTTP or write to a native/shared trip store. Owner scope,
+// independent request/appointment identity and evidence decisions are supplied
+// by the synthetic host. No dispatch, booking, repair or conversion to V2.
 import {createHash} from 'node:crypto';
+import {assertUnifiedFixtureDatabase} from './unified-fixture-database.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {GENERATION_LIMITS} from './itinerary-planner.mjs';
-import {assertUnifiedFixtureDatabase} from './unified-fixture-database.mjs';
 import {matchesDatedDestinationShape,matchesUnifiedFixtureShape} from './unified-saved-fixture-reader.mjs';
 import {inspectDatedDestinationSnapshot} from './unified-dated-destination-diagnostics.mjs';
+import {inspectDatedDestinationTimeConsistency} from './reference-whole-journey-diagnostics.mjs';
 import {matchFirstDatedSave} from './unified-dated-save-match.mjs';
 
-const ttl=GENERATION_LIMITS.ttlMinutes*60000;
-function check(ok){
- if(!ok){throw Object.assign(new Error('DATED_FIXTURE_INVALID'),{code:'DATED_FIXTURE_INVALID'})}
+const fail=code=>Object.assign(new Error(code),{code});
+const invalid=()=>fail('DATED_FIXTURE_RECORD_INVALID');
+const stale=()=>fail('DATED_FIXTURE_SAVE_STALE');
+const review=()=>fail('DATED_FIXTURE_REVIEW_REQUIRED');
+const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const shape=matchesDatedDestinationShape;
+const uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value);
+function parse(body){
+ try{return JSON.parse(body)}catch{throw invalid()}
+}
+function decodeSaved(row){
+ if(!row)return null;
+ const envelope=parse(row.body);
+ if(envelope==null){throw invalid()}
+ const snapshot=envelope.snapshot;
+ if(Object.keys(envelope).length!==4||envelope.kind!=='private_dated_destination_fixture'||
+  envelope.version!==1||!shape(snapshot)||snapshot.status!=='saved'||
+  envelope.contentSha256!==digest(snapshot)||snapshot.tripId!==row.id||snapshot.revision!==row.revision){throw invalid()}
+ return snapshot;
+}
+function decodePreview(body){
+ const envelope=parse(body);
+ if(envelope==null){throw invalid()}
+ const snapshot=envelope.snapshot;
+ if(Object.keys(envelope).length!==3||envelope.kind!=='unified_dated_destination_fixture'||
+  envelope.version!==1||!shape(snapshot)||snapshot.status!=='preview'){throw invalid()}
+ return snapshot;
+}
+function checkCommand(command){
+ if(!matchesUnifiedFixtureShape('UnifiedTripSaveProposed',command)||
+  command.tripId!==null||command.baseRevision!==null){throw stale()}
+}
+function saveEnvelope(snapshot){
+ const saved={...structuredClone(snapshot),status:'saved'};
+ return JSON.stringify({kind:'private_dated_destination_fixture',version:1,contentSha256:digest(saved),snapshot:saved});
 }
 function fingerprint(ownerId,created,preview){
  return createHash('sha256').update(JSON.stringify(['dated-fixture-v1',ownerId,created,preview])).digest('hex');
@@ -25,85 +59,110 @@ function transaction(db,work){
   return result;
  }catch(error){db.exec('ROLLBACK');throw error}
 }
-function checkedPreview(context,ownerId,id){
- check(context?.ownerId===ownerId);
- const {request,identity,snapshot,ownedAppointments}=context;
- check(matchesUnifiedFixtureShape('UnifiedTripRequestProposed',request)&&request.requestId===id);
- check(request.tripId===null&&request.baseRevision===null&&request.draftId===null&&request.intent==='plan');
- check(matchesDatedDestinationShape(snapshot)&&snapshot.status==='preview'&&snapshot.revision===1);
- check(inspectDatedDestinationSnapshot(snapshot,{request,identity,ownedAppointments}).length===0);
- return structuredClone(snapshot);
+const ttl=GENERATION_LIMITS.ttlMinutes*60000;
+function checkContext(snapshot,context,assertEvidence,ownerId){
+ if(!context||!matchesUnifiedFixtureShape('UnifiedTripRequestProposed',context.request)||
+  context.ownerId!==ownerId||context.request.intent!=='plan'||context.request.draftId!==null||
+  context.request.tripId!==null||context.request.baseRevision!==null){throw review()}
+ if(inspectDatedDestinationSnapshot(snapshot,context).length||
+  inspectDatedDestinationTimeConsistency(snapshot.journey).issues.length){throw review()}
+ // This is an independently supplied fixture decision, not source verification
+ // by the store; a source name in the model output alone is not evidence.
+ if(assertEvidence({ownerId,snapshot:structuredClone(snapshot)})!==true){throw review()}
 }
-function match(ownerId,snapshot,command){
- const result=matchFirstDatedSave({ownerId,previewRow:{ownerId,snapshot},command});
- check(result);
- return result;
-}
-export function datedFixtureAccess(db,{ownerId,readCheckedPreview,clock=Date.now}={}){
+export function datedFixtureAccess(db,{ownerId,clock=Date.now,assertAccess,readCheckedPreview,assertEvidence}={}){
  assertUnifiedFixtureDatabase(db);
- check(typeof ownerId==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(ownerId));
- const attempt=db.prepare('SELECT * FROM owned_attempts WHERE owner_id=? AND id=?');
- const draft=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
- const trip=db.prepare('SELECT revision,body FROM owned_trips WHERE owner_id=? AND id=?');
- function now(){
-  const value=clock();
-  check(Number.isSafeInteger(value+ttl)&&Number.isSafeInteger(value)&&value>=0);
-  return value;
+ if(typeof ownerId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(ownerId)||
+  typeof assertAccess!=='function'){
+  throw fail('DATED_FIXTURE_SCOPE_REQUIRED');
  }
- function trusted(id){
-  check(typeof readCheckedPreview==='function');
-  return checkedPreview(readCheckedPreview(ownerId,id),ownerId,id);
+ const assertStorage=()=>assertUnifiedFixtureDatabase(db);
+ const attempt=db.prepare('SELECT created_at,input_fingerprint,status,result_trip_id,result_revision,result_expires_at FROM owned_attempts WHERE owner_id=? AND id=? AND input_fingerprint IS NOT NULL');
+ const draft=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
+ const saved=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?');
+ const insert=db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)');
+ const mark=db.prepare("UPDATE owned_attempts SET status='saved',result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready' AND result_trip_id=? AND result_revision=? AND result_expires_at=?");
+ const remove=db.prepare('DELETE FROM owned_generation_drafts WHERE owner_id=? AND id=?');
+ function authorized(requestId,tripId){
+  if(assertAccess({ownerId,requestId,tripId})!==true){throw fail('DATED_FIXTURE_SCOPE_REQUIRED')}
+ }
+ function now(){
+  const time=clock();
+  if(!Number.isSafeInteger(time)||time<0||!Number.isSafeInteger(time+ttl)){throw stale()}
+  return time;
+ }
+ function trusted(requestId){
+  if(typeof readCheckedPreview!=='function'||typeof assertEvidence!=='function'){throw review()}
+  const context=readCheckedPreview(ownerId,requestId);
+  if(context?.ownerId!==ownerId){throw fail('DATED_FIXTURE_SCOPE_REQUIRED')}
+  const snapshot=structuredClone(context.snapshot);
+  if(!shape(snapshot)||snapshot.requestId!==requestId||snapshot.status!=='preview'||snapshot.revision!==1){throw invalid()}
+  authorized(requestId,snapshot.tripId);
+  checkContext(snapshot,context,assertEvidence,ownerId);
+  return snapshot;
  }
  function stage(id){
   return transaction(db,()=>{
+   if(!uuid(id)||attempt.get(ownerId,id)){throw stale()}
    const preview=trusted(id),created=now(),expires=created+ttl;
-   check(!attempt.get(ownerId,id)&&!trip.get(ownerId,preview.tripId));
+   if(saved.get(ownerId,preview.tripId)){throw stale()}
    db.prepare("INSERT INTO owned_attempts(owner_id,id,created_at,status,input_fingerprint,result_trip_id,result_revision,result_expires_at) VALUES(?,?,?,'draft_ready',?,?,?,?)")
     .run(ownerId,id,created,fingerprint(ownerId,created,preview),preview.tripId,preview.revision,expires);
-   db.prepare('INSERT INTO owned_generation_drafts(owner_id,id,expires_at,body) VALUES(?,?,?,?)')
-    .run(ownerId,id,expires,JSON.stringify(preview));
+   const body=JSON.stringify({kind:'unified_dated_destination_fixture',version:1,snapshot:preview});
+   db.prepare('INSERT INTO owned_generation_drafts(owner_id,id,expires_at,body) VALUES(?,?,?,?)').run(ownerId,id,expires,body);
    return preview;
   });
  }
- function read(id){
-  assertUnifiedFixtureDatabase(db);
-  const row=trip.get(ownerId,id);
-  if(!row){return null}
-  const snapshot=JSON.parse(row.body);
-  check(matchesDatedDestinationShape(snapshot)&&snapshot.status==='saved'&&snapshot.tripId===id&&snapshot.revision===row.revision);
-  const receipt=attempt.get(ownerId,snapshot.requestId);
-  check(receipt?.status==='saved'&&receipt.result_trip_id===id&&receipt.result_revision===null&&receipt.result_expires_at===null);
-  check(!draft.get(ownerId,snapshot.requestId));
-  check(receipt.input_fingerprint===fingerprint(ownerId,receipt.created_at,{...snapshot,status:'preview'}));
+ function read(tripId){
+  assertStorage();
+  if(!uuid(tripId)){throw invalid()}
+  const snapshot=decodeSaved(saved.get(ownerId,tripId));
+  if(!snapshot){return null}
+  authorized(snapshot.requestId,tripId);
+  const row=attempt.get(ownerId,snapshot.requestId);
+  if(row?.status!=='saved'||row.result_trip_id!==tripId||row.result_revision!==null||row.result_expires_at!==null||
+   draft.get(ownerId,snapshot.requestId)||row.input_fingerprint!==fingerprint(ownerId,row.created_at,{...snapshot,status:'preview'})){
+   throw invalid();
+  }
+  return snapshot;
+ }
+ function match(snapshot,command){
+  const proof=matchFirstDatedSave({ownerId,previewRow:{ownerId,snapshot},command});
+  if(!proof){throw stale()}
+  return proof;
+ }
+ function replay(row,command){
+  const snapshot=read(row.result_trip_id);
+  if(!snapshot){throw stale()}
+  const proof=match({...snapshot,status:'preview'},command);
+  if(!proof.matchesReadback({ownerId,snapshot})){throw stale()}
   return snapshot;
  }
  function first(row,command){
-  const id=command.requestId,record=draft.get(ownerId,id);
-  check(row.status==='draft_ready'&&record?.expires_at===row.result_expires_at&&row.result_expires_at===row.created_at+ttl);
-  const preview=JSON.parse(record.body);
-  check(isDeepStrictEqual(preview,trusted(id)));
-  const expected=match(ownerId,preview,command),time=now();
-  check(time>=row.created_at&&time<record.expires_at);
-  check(expected.tripId===row.result_trip_id&&expected.revision===row.result_revision);
-  check(row.input_fingerprint===fingerprint(ownerId,row.created_at,preview));
-  db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)')
-   .run(expected.tripId,ownerId,expected.revision,JSON.stringify({...preview,status:'saved'}));
-  check(db.prepare("UPDATE owned_attempts SET status='saved',result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready'").run(ownerId,id).changes===1);
-  check(db.prepare('DELETE FROM owned_generation_drafts WHERE owner_id=? AND id=?').run(ownerId,id).changes===1);
-  const snapshot=read(expected.tripId);
-  check(expected.matchesReadback({ownerId,snapshot}));
+  const body=draft.get(ownerId,command.requestId);
+  if(row.status!=='draft_ready'||!body||row.result_revision!==command.resultRevision||
+   body.expires_at!==row.result_expires_at||body.expires_at!==row.created_at+ttl||body.expires_at<=now()){throw stale()}
+  const preview=decodePreview(body.body),proof=match(preview,command);
+  if(proof.tripId!==row.result_trip_id||proof.revision!==row.result_revision){throw stale()}
+  if(!isDeepStrictEqual(preview,trusted(command.requestId))||
+   row.input_fingerprint!==fingerprint(ownerId,row.created_at,preview)){throw invalid()}
+  const time=now();
+  if(time<row.created_at||time>=body.expires_at){throw stale()}
+  insert.run(proof.tripId,ownerId,proof.revision,saveEnvelope(preview));
+  if(mark.run(ownerId,command.requestId,proof.tripId,proof.revision,body.expires_at).changes!==1||
+   remove.run(ownerId,command.requestId).changes!==1){throw stale()}
+  const snapshot=read(proof.tripId);
+  if(!proof.matchesReadback({ownerId,snapshot})){throw invalid()}
   return snapshot;
  }
- function save(command){
-  check(matchesUnifiedFixtureShape('UnifiedTripSaveProposed',command));
+ function saveFirst(command){
+  checkCommand(command);
   return transaction(db,()=>{
    const row=attempt.get(ownerId,command.requestId);
-   check(row);
-   if(row.status!=='saved'){return first(row,command)}
-   const snapshot=read(row.result_trip_id);
-   match(ownerId,{...snapshot,status:'preview'},command);
-   return snapshot;
+   if(!row){throw stale()}
+   authorized(command.requestId,row.result_trip_id);
+   return row.status==='saved'?replay(row,command):first(row,command);
   });
  }
- return Object.freeze({stage,save,read});
+ return Object.freeze({stage,read,saveFirst});
 }
