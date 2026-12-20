@@ -80,7 +80,9 @@ function createApiSource({base, token, health, fetcher = globalThis.fetch, timeo
   }
   const acceptWholeJob=operatorPilot?acceptOperatorJob:body=>call('POST','/itineraries/jobs',body);
   const whole=wholeSource(health)?{acceptWholeJob}:{};
-  return {preview: false, ...whole, operatorPilot, partialRemoval, pendingTab: tab, get: path => call('GET', path), put: (path, body) => call('PUT', path, body), post: (path, body) => call('POST', path, body), delete: path => call('DELETE', path)};
+  const visitEdit=wholeSource(health)&&health.referenceVisitEditVersion===1
+    ? require('./visit-readback.cjs').editApi(call) : null;
+  return {preview: false, ...whole, visitEdit, operatorPilot, partialRemoval, pendingTab: tab, get: path => call('GET', path), put: (path, body) => call('PUT', path, body), post: (path, body) => call('POST', path, body), delete: path => call('DELETE', path)};
 }
 
 module.exports = {createApiSource, localToday, referenceHeaders};
