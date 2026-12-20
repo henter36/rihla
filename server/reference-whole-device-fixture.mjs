@@ -1,6 +1,7 @@
 // Explicit #603 loopback hosts: synthetic by default, separately constructed
 // operator calibration for the approved public case only. No production routes,
-// real traveler input, credentials supplied by callers, or permanent trip database.
+// real traveler input or credentials supplied by callers. Optional persistent
+// storage is isolated to the fixed public operator pilot.
 // Use listen(port) to bind only to 127.0.0.1; use a same-origin web test proxy.
 import {createServer} from 'node:http';
 import {randomUUID} from 'node:crypto';
@@ -18,6 +19,7 @@ import {wholeReferenceLedgerAccess} from './reference-whole-journey-ledger.mjs';
 import {createWholePilotWebAccess,WHOLE_PILOT_WEB_OWNER} from './reference-whole-pilot-web-access.mjs';
 import {wholeReferencePilotCase} from './reference-whole-pilot-report.mjs';
 import {wholePilotPreflight} from './reference-whole-pilot-runner.mjs';
+import {wholeOperatorTripPath} from './reference-whole-operator-store.mjs';
 
 const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-whole-journey-v2.json',import.meta.url),'utf8'));
 const fail=code=>Object.assign(new Error(code),{code});
@@ -162,15 +164,30 @@ function storedStatus(id,recovered){
 function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
  const contexts=new Map(),published=new Map(),running=new Set(),outcomes=new Map();
  const pilot=operator?createWholePilotWebAccess({...operator.options,ownerId,authorize:id=>id===ownerId&&scope.authorized()}):null;
- const ledger=scope.guardStore(wholeReferenceLedgerAccess(db,{ownerId,clock,referenceFixtures:true,readContext:id=>contexts.get(id)}));
+ const fixedContext=operator?operatorContext(operator.input,operator.input):null;
+ const readContext=id=>contexts.get(id)??(id===fixedContext?.normalized.requestId?fixedContext:null);
+ const durable=Boolean(operator?.tripPath);
+ const ledger=scope.guardStore(wholeReferenceLedgerAccess(db,{ownerId,clock,referenceFixtures:true,readContext}));
  function restoreRecordedDraft(id,projection){
   // The fixed public context was already bound to the validated durable
-  // report. Only a fresh temporary ledger may materialize a fresh draft.
+  // report. A durable ledger preserves its original claim time and identity.
   contexts.set(id,operatorContext(operator.input,operator.input));
   let claim;
   try{claim=ledger.claim(id)}catch(error){contexts.delete(id);throw error}
-  if(!claim.created)throw fail('GENERATION_LEDGER_CONFLICT');
-  return storedStatus(id,ledger.complete(id,{tripId:randomUUID(),projected:projection}));
+  if(!claim.created&&!durable)throw fail('GENERATION_LEDGER_CONFLICT');
+  if(!claim.created&&claim.job.status!=='started')return storedStatus(id,ledger.recover(id))??{requestId:id,status:'unavailable'};
+  try{return storedStatus(id,ledger.complete(id,{tripId:randomUUID(),projected:projection}))}
+  catch(error){
+   if(!durable)throw error;
+   // Another host may have completed the same claim, or its original TTL
+   // may have elapsed. Never replace the claim or revive an expired draft.
+   if(error.code==='REFERENCE_APPROVAL_STALE')return {requestId:id,status:'unavailable'};
+   if(error.code==='GENERATION_LEDGER_CONFLICT'){
+    const recovered=ledger.recover(id);
+    if(recovered?.status==='itinerary_draft'||recovered?.status==='saved')return storedStatus(id,recovered);
+   }
+   throw error;
+  }
  }
  function recoverRecordedStatus(id){
   if(!pilot||id!==pilot.requestId)return null;
@@ -186,9 +203,13 @@ function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
  function status(id){
   if(running.has(id))return {requestId:id,status:'running',stage:'planning'};
   const value=ledger.recover(id);
+  if(value?.status==='unknown_outcome'&&durable){
+   return recoverRecordedStatus(id)??storedStatus(id,value);
+  }
   if(value?.status==='unknown_outcome'&&outcomes.has(id))return {requestId:id,status:outcomes.get(id)};
   if(value===null){
    // Do not extend the life of a draft already materialized in this host.
+   if(durable&&id===pilot.requestId&&ledger.readJob(id))return {requestId:id,status:'unavailable'};
    if(contexts.has(id))return {requestId:id,status:'unavailable'};
    return recoverRecordedStatus(id);
   }
@@ -217,6 +238,10 @@ function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
  }
  function start(raw){
   const context=pilot?operatorContext(raw,operator.input):syntheticContext(raw),id=context.normalized.requestId,previous=contexts.get(id);
+  if(durable){
+   const existing=status(id);
+   if(existing)return result(existing);
+  }
   if(pilot&&!previous&&pilot.recover(id).status==='unavailable')return result({requestId:id,status:'unavailable'});
   if(previous&&!isDeepStrictEqual(previous.normalized,context.normalized))throw fail('GENERATION_REQUEST_ID_REUSED');
   if(!previous)contexts.set(id,context);
@@ -296,7 +321,7 @@ function accountSetup(path,sessions,db,clock,fetcher,tasks,operator){
 }
 
 function createLocalWholeServer({clock=Date.now,sessionClock=Date.now,operator=null}={}){
- const root=mkdtempSync(join(tmpdir(),'rihla-whole-http-')),path=join(root,'fixture.sqlite');
+ const root=mkdtempSync(join(tmpdir(),'rihla-whole-http-')),path=operator?.tripPath??join(root,'fixture.sqlite');
  const tasks=new Set(),accounts=new Map(),credentials=[];
  let db,sessions,server,closed=false,closePromise,calls=0;
  const fetcher=(url,options,appointment)=>{calls++;return fixtureResponse(url,options,appointment)};
@@ -311,7 +336,7 @@ function createLocalWholeServer({clock=Date.now,sessionClock=Date.now,operator=n
   return closePromise;
  }
  try{
-  sessions=openSessions(path,{clock:sessionClock});
+  sessions=openSessions(operator?.tripPath?':memory:':path,{clock:sessionClock});
   db=new DatabaseSync(path);
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
   for(let i=0;i<(operator?1:2);i++){
@@ -337,7 +362,7 @@ function createLocalWholeServer({clock=Date.now,sessionClock=Date.now,operator=n
   });
   server.requestTimeout=120000;server.headersTimeout=15000;
   return Object.freeze({accounts:credentials,close,
-   ...(operator?{pilotEvidence:operator.evidence}:{generationCalls:()=>calls}),
+   ...(operator?{pilotEvidence:operator.evidence,tripStoragePersistent:Boolean(operator.tripPath)}:{generationCalls:()=>calls}),
    listen(port=0){
     if(closed||server.listening||!Number.isSafeInteger(port)||port<0||port>65535)throw invalid();
     return new Promise((resolve,reject)=>{
@@ -372,10 +397,12 @@ export function createWholeReferenceOperatorServer({env=process.env,clock=Date.n
  const config={...env},testTransport=fetcher!==globalThis.fetch;
  if(testTransport?!ledger:ledger!==undefined)throw invalid();
  const {configuration}=wholePilotPreflight(config);
+ const tripPath=wholeOperatorTripPath(config,{testTransport});
  let evidence=null;
- const operator={input:wholeReferencePilotCase(config).input,options:{env:config,fetcher,ledger},
+ const operator={input:wholeReferencePilotCase(config).input,options:{env:config,fetcher,ledger},tripPath,
   health:{...health,mode:'whole-reference-operator-pilot',
    providerResponses:testTransport?'operator-pilot-test':'operator-pilot',
+   database:tripPath?'persistent_sqlite':health.database,
    openaiConfigured:!testTransport&&configuration.keyConfigured},
   record:value=>{evidence=structuredClone(value)},evidence:()=>structuredClone(evidence)};
  return createLocalWholeServer({clock,sessionClock,operator});
