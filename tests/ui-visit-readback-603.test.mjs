@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createApiSource} from '../mobile/ui/api-source.cjs';
-import {editApi,reviewedChange,readChange} from '../mobile/ui/visit-readback.cjs';
+import {editApi,reviewedChange,readChange,visitPreviewError} from '../mobile/ui/visit-readback.cjs';
 
 const {saved}=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-whole-journey-v2.json',import.meta.url),'utf8'));
 const day=saved.journey.referencePlan.days[1];
@@ -58,4 +58,38 @@ test('lost edit response and delayed read back never repeat approval or generati
     ['POST',root+'/reference-visit-edit/preview'],['POST',root+'/reference-visit-edit/approve'],
     ['GET',root+'/model'],['GET',root+'/model']]);
   assert.deepEqual(calls[1][2],{...calls[0][2],previewFingerprint:preview.previewFingerprint});
+});
+
+test('preview explains HTTP refusals separately from connection loss, without approving',async()=>{
+  const cases=[
+    [400,'REFERENCE_WHOLE_INPUT_INVALID',/بيانات الطلب الأصلي/],
+    [400,'REFERENCE_EDIT_INVALID',/قبول طلب المعاينة/],
+    [401,'UNAUTHORIZED',/جلسة الاتصال/],
+    [403,'FORBIDDEN',/فتح هذه الرحلة/],
+    [404,'NOT_FOUND',/فتح هذه الرحلة/],
+    [409,'REFERENCE_EDIT_STALE',/التحقق من نسخته/],
+    [422,'REFERENCE_EDIT_WINDOW_CONFLICT',/اختر وقتًا آخر/],
+    [503,'UNAVAILABLE',/الخادم إكمال المعاينة/],
+    [0,null,/تحقق من الاتصال/],
+  ];
+  const health={fixture:true,generationStrategy:'reference_model',referenceWholeJourneyVersion:2,
+    providerResponses:'synthetic',referenceVisitEditVersion:1};
+  for(const [status,code,expected] of cases){
+    const calls=[];
+    const source=createApiSource({base:'http://localhost:8788',token:'fixture',health,fetcher:async(url,init)=>{
+      calls.push([init.method,new URL(url).pathname]);
+      if(status===0)throw new Error('connection lost');
+      return new Response(JSON.stringify({error:code}),{status,headers:{'Content-Type':'application/json'}});
+    }});
+    await assert.rejects(source.visitEdit.preview(saved,visit.id,720),error=>{
+      const message=visitPreviewError(error);
+      assert.equal(error.status,status);
+      assert.match(message,expected);
+      if(status!==0)assert.doesNotMatch(message,/تحقق من الاتصال/);
+      if(code)assert.ok(!message.includes(code));
+      return true;
+    });
+    assert.deepEqual(calls,[['POST','/trips/'+saved.id+'/reference-visit-edit/preview']]);
+  }
+  assert.match(visitPreviewError(new Error('unverified preview')),/لم يُحفظ أي تغيير/);
 });

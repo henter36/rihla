@@ -43,7 +43,22 @@ async function readChange(readModel,change){
   const saved=await readModel(tripId);
   return matchesTrip(saved,tripId,null,revision,journey)?saved:null;
 }
-module.exports={reviewedChange,readChange};
+// Preview did not write the trip. Explain the HTTP refusal separately from transport loss.
+function visitPreviewError(error){
+  if(error?.status===400){
+    return error.code==='REFERENCE_WHOLE_INPUT_INVALID'
+      ?'تعذّر التحقق من بيانات الطلب الأصلي اللازمة للتعديل. بقي البرنامج كما هو.'
+      :'تعذّر قبول طلب المعاينة. أعد فتح الرحلة من «رحلاتي».';
+  }
+  if(error?.status===401)return 'انتهت جلسة الاتصال أو تعذّر التحقق منها. أعد الاتصال ثم افتح الرحلة.';
+  if(error?.status===403||error?.status===404)return 'تعذّر فتح هذه الرحلة للتعديل. ارجع إلى «رحلاتي».';
+  if(error?.status===422)return 'يتعذر اعتماد هذا الوقت مع مواعيد اليوم وانتقالاته. اختر وقتًا آخر.';
+  if(error?.status===409)return 'تغيّر البرنامج أو تعذّر التحقق من نسخته. أعد فتح الرحلة من «رحلاتي».';
+  if(error?.offline===true||error?.status===0)return 'تعذّرت معاينة التعديل. تحقق من الاتصال.';
+  if(error?.status>=500)return 'تعذّر على الخادم إكمال المعاينة. حاول لاحقًا.';
+  return 'تعذّر التحقق من معاينة التعديل. لم يُحفظ أي تغيير.';
+}
+module.exports={reviewedChange,readChange,visitPreviewError};
 
 function editApi(call){
   const root=id=>'/trips/'+encodeURIComponent(id);
