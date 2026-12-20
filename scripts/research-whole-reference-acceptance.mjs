@@ -61,7 +61,8 @@ function count(db){
 }
 function verifySaved(ledger,db,id,draft,{view,receipt,approval}){
  const tripId=draft.trip.id,revision=receipt.trip.revision;
- ensure(isDeepStrictEqual(ledger.recover(id),{status:'saved',requestId:id,tripId,revision}));
+ const recovered=ledger.recover(id);
+ ensure(isDeepStrictEqual(recovered,{status:'saved',requestId:id,tripId,revision}));
  const model=ledger.get(tripId),list=ledger.list();
  ensure(list.length===1&&isDeepStrictEqual(list[0],model));
  ensure(matchesTrip(model,tripId,null,revision,draft.journey));
@@ -70,13 +71,13 @@ function verifySaved(ledger,db,id,draft,{view,receipt,approval}){
  ensure(isDeepStrictEqual(ledger.approve(id,approval),receipt));
  const records=count(db);
  ensure(isDeepStrictEqual(records,{attempts:1,drafts:0,trips:1}));
- return {status:'passed',fixtureTime,reopenCount:2,sameJourney:true,sameView:true,
+ return {fixtureRequestId:recovered.requestId,acceptance:{status:'passed',fixtureTime,reopenCount:2,sameJourney:true,sameView:true,
   repeatedApprovalSameReceipt:true,records,days:view.plan.days.length,
   renderedVisits:view.plan.days.reduce((total,day)=>total+day.items.filter(item=>item.type==='visit').length,0),
-  renderedJourneyRows:view.rows.reduce((total,rows)=>total+rows.length,0)};
+  renderedJourneyRows:view.rows.reduce((total,rows)=>total+rows.length,0)}};
 }
-function acceptDraft(projection){
- const {input}=wholeReferencePilotCase(),id=input.requestId;
+function acceptDraft(projection,input){
+ const id=input.requestId;
  const {ownedAppointments}=referenceWholeInput(input),context={input,ownedAppointments};
  const dir=mkdtempSync(join(tmpdir(),'rihla-whole-acceptance-')),path=join(dir,'fixture.sqlite');
  try{
@@ -91,8 +92,9 @@ function acceptDraft(projection){
  }finally{rmSync(dir,{recursive:true,force:true})}
 }
 
-export function runWholeReferenceAcceptance(claimText,reportText){
- const {projection,...replayed}=replayWholeReferencePilot(claimText,reportText);
+export function runWholeReferenceAcceptance(claimText,reportText,{env={}}={}){
+ const {input}=wholeReferencePilotCase(env);
+ const {projection,...replayed}=replayWholeReferencePilot(claimText,reportText,{env});
  const outcome={...replayed,providerCalls:0};
  if(replayed.result!=='conditional_draft'){
   return {...outcome,acceptance:{status:'not_saved',reason:replayed.result}};
@@ -102,7 +104,7 @@ export function runWholeReferenceAcceptance(claimText,reportText){
  if(!matchesWholePilotBenchmark(replayed.metrics)){
   return {...outcome,acceptance:{status:'not_saved',reason:'pilot_context_review'}};
  }
- return {...outcome,acceptance:acceptDraft(projection)};
+ return {...outcome,...acceptDraft(projection,input)};
 }
 
 // The operator selects the existing runner directory via its environment.
@@ -113,7 +115,7 @@ function runOperatorAcceptance(){
  if(process.argv.length!==2&&!diagnosticsOnly)throw cliError('REFERENCE_WHOLE_ACCEPTANCE_USAGE');
  const {claimText,reportText}=readWholePilotArtifacts(process.env);
  return diagnosticsOnly?auditWholeReferencePilot(claimText,reportText,{env:process.env}):
-  runWholeReferenceAcceptance(claimText,reportText);
+  runWholeReferenceAcceptance(claimText,reportText,{env:process.env});
 }
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
