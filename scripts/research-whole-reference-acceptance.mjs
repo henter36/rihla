@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
 import {isDeepStrictEqual} from 'node:util';
-import {replayWholeReferencePilot} from '../server/reference-whole-pilot-replay.mjs';
+import {auditWholeReferencePilot,replayWholeReferencePilot} from '../server/reference-whole-pilot-replay.mjs';
 import {wholeReferencePilotCase} from '../server/reference-whole-pilot-report.mjs';
 import {readWholePilotArtifacts,matchesWholePilotBenchmark} from '../server/reference-whole-pilot-artifacts.mjs';
 import {referenceWholeInput} from '../server/reference-whole-input.mjs';
@@ -109,9 +109,11 @@ export function runWholeReferenceAcceptance(claimText,reportText){
 // Never accept an arbitrary file path/name or directory from CLI arguments.
 const cliError=code=>Object.assign(new Error(code),{code});
 function runOperatorAcceptance(){
- if(process.argv.length!==2)throw cliError('REFERENCE_WHOLE_ACCEPTANCE_USAGE');
+ const diagnosticsOnly=process.argv.length===3&&process.argv[2]==='--diagnostics-only';
+ if(process.argv.length!==2&&!diagnosticsOnly)throw cliError('REFERENCE_WHOLE_ACCEPTANCE_USAGE');
  const {claimText,reportText}=readWholePilotArtifacts(process.env);
- return runWholeReferenceAcceptance(claimText,reportText);
+ return diagnosticsOnly?auditWholeReferencePilot(claimText,reportText,{env:process.env}):
+  runWholeReferenceAcceptance(claimText,reportText);
 }
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
