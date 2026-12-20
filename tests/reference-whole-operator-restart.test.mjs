@@ -58,7 +58,30 @@ function verifyStore(dir,expected){
  try{assert.equal(ledger.status({RIHLA_OPENAI_DAILY_LIMIT:'2'}).providers.find(row=>row.provider==='openai').attempts,1)}
  finally{ledger.close()}
 }
-test('durable public pilot: same draft, saved identity and edited journey across three separate processes',async t=>{
+async function previewAfterCrash(host,root,expected){
+ // No generation POST to repopulate the owner's in-memory request context.
+ const command={baseRevision:3,activityId:'d2-v1',proposedStart:630};
+ const preview=await host.request(root+'/reference-visit-edit/preview',command);
+ assert.equal(preview.status,200,JSON.stringify(preview));
+ assert.equal(preview.body.impact.previousStart,660);
+ assert.deepEqual((await host.request(root+'/model')).body,expected);
+ return {...command,previewFingerprint:preview.body.previewFingerprint};
+}
+async function saveAfterRestart(host,root,change,expected){
+ const approve=root+'/reference-visit-edit/approve';
+ const saved=await host.request(approve,change);
+ assert.equal(saved.status,200,JSON.stringify(saved));
+ assert.deepEqual(saved.body.trip,{id:expected.id,revision:4});
+ assert.equal(saved.body.bookingExecuted,false);
+ assert.equal((await host.request(approve,change)).status,409);
+ // Moving earlier still fits both existing legs. No other field may change.
+ const finalTrip=structuredClone(expected);
+ finalTrip.revision=4;
+ finalTrip.journey.referencePlan.days[1].visits[0].start=630;
+ assert.deepEqual((await host.request(root+'/model')).body,finalTrip);
+ assert.deepEqual((await host.request('/me/trips')).body.trips.map(x=>x.revision),[4]);
+}
+test('durable public pilot: recover a saved trip, preview another edit and approve across restarts',async t=>{
  const dir=directory(t),first=await launch(t,dir,at);
  assert.equal((await first.request('/health')).body.database,'persistent_sqlite');
  assert.equal((await first.request(jobs,input)).status,202);
@@ -92,11 +115,16 @@ test('durable public pilot: same draft, saved identity and edited journey across
  assert.deepEqual((await third.request(job)).body,{requestId:id,status:'saved',savedTripId:tripId});
  assert.deepEqual((await third.request('/me/trips')).body.trips.map(x=>({id:x.id,revision:x.revision})),[{id:tripId,revision:3}]);
  assert.deepEqual((await third.request(root+'/model')).body,expected);
+ const nextEdit=await previewAfterCrash(third,root,expected);
  // Duplicate start cannot dispatch even if the user tries it manually.
  assert.deepEqual((await third.request(jobs,input)).body,{requestId:id,status:'saved',savedTripId:tripId});
  assert.equal((await third.request(jobs,{...input,origin:'different'})).status,400);
  assert.equal((await third.request(root+'/reference-visit-edit/approve',{...command,previewFingerprint:edit.body.previewFingerprint})).status,409);
  await third.close();
+ const fourth=await launch(t,dir,at+3660000,true);
+ assert.equal((await fourth.request(root+'/reference-visit-edit/approve',nextEdit,third.owner.token)).status,401);
+ await saveAfterRestart(fourth,root,nextEdit,expected);
+ await fourth.close();
  assert.deepEqual(artifacts(dir),original);verifyStore(dir,[1,0,1]);
 });
 test('durable expired draft is never recreated with another identity or extended after process restart',async t=>{
