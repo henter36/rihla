@@ -91,11 +91,16 @@ function status(item) {
 const mode = item => join([modes[item.mode] ?? 'انتقال',item.durationMinutes == null ? null : item.durationMinutes+' دقيقة',price(item.cost,item.costEvidence)]);
 function transport(segment,j) {
   const route = 'من '+segment.fromPlace.name+' إلى '+segment.toPlace.name;
-  const times = join([localLabel(localTime(segment.departAt,endpoint(j,segment.fromStopId))),
-    localLabel(localTime(segment.arriveAt,endpoint(j,segment.toStopId)))]);
+  const depart=localTime(segment.departAt,endpoint(j,segment.fromStopId));
+  const arrive=localTime(segment.arriveAt,endpoint(j,segment.toStopId));
+  const sameDay=depart && arrive && depart.date===arrive.date;
+  const times=[
+    depart && 'المغادرة '+localLabel(depart),
+    arrive && 'الوصول '+(sameDay?arrive.clock:localLabel(arrive))
+  ].filter(Boolean).join('\n');
   const estimate = times && segment.timing?.basis === 'model_estimate';
   return {title:join([roles[segment.role],mode(segment),status(segment)]),
-    lines:[join([route,estimate && 'توقيت تقديري',times]),
+    lines:[[join([route,estimate && 'توقيت تقديري']),times].filter(Boolean).join('\n'),
       ...segment.alternatives.map(a=>'بديل · '+mode(a))]};
 }
 function lodgingLine(group,option) {
