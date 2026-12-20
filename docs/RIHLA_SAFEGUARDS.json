@@ -6353,29 +6353,37 @@
     {
       "id": "library.public-page-source-query",
       "area": "مكتبة الأماكن والصور",
-      "rule": "تبقى الروابط العامة خاضعة لإذن التخزين الحالي ومطابقة المضيف والمسار. يقبل محدد صفحة بوابة مدريد العامة فقط على www.madrid.es ضمن /portales/munimadrid/es/Inicio/ مع معرفي vgnextoid وvgnextchannel بالصيغة المحددة، وidCapitulo الرقمي وvgnextfmt=default اختياريًا. يرفض المعامل المجهول والمكرر والترميز أو القيمة الملتبسة والتوكنات والتتبع؛ لا إعادة ترتيب للرابط ولا تعديل لبصمة سياسة المصدر أو معرّف الملاحظة. لا يثبت شكل الرابط ترخيصًا أو صحة بيانات أو تحققًا من الصفحة.",
-      "value": "محددات ملاحة عامة مقيدة بالمصدر والمسار؛ سائر روابط query مرفوضة",
+      "rule": "تبقى الروابط العامة خاضعة لإذن التخزين الحالي ومطابقة المضيف والمسار. معاملات الرابط المسموحة جزء من سياسة المصدر نفسها (pageQuery): مسار داخل نطاق السياسة، وقائمة معاملات بأسمائها وكون كل منها إلزاميًا، وصيغة كل قيمة من قائمة مغلقة في الكود (vignette-id وpositive-integer وliteral). لا تقبل السياسة تعبيرًا نمطيًا حرًا. السياسة بلا pageQuery ترفض أي رابط فيه query. يرفض المعامل المجهول والمكرر والترميز والقيمة الملتبسة. إضافة القاعدة أو تضييقها تغيّر بصمة السياسة فتُحذف ملاحظاتها وتُعاد مراقبتها، وبصمة السياسة بلا قاعدة لا تتغير.",
+      "value": "معاملات ملاحة عامة يحددها إذن كل مصدر؛ سائر روابط query مرفوضة",
       "decision": {
         "by": "design",
         "ref": "#5 / #529 — قرار المالك 19 ديسمبر 2026"
       },
-      "gap": "معاملات مصادر أخرى تُراجع بحسب أنماطها العامة وحقوقها الفعلية. لم يتم جلب الصفحة أو التحقق من ترخيصها أو إدخال بيانات حية؛ الاستثناء لا ينشئ سياسة مصدر ولا يفعّل قارئًا.",
+      "gap": "قاعدة مدريد (vgnextoid وvgnextchannel الإلزاميان، وidCapitulo وvgnextfmt=default اختياريًا) تُضاف إلى ملف سياسة المشغّل خارج المستودع. لم يتم جلب الصفحة أو التحقق من ترخيصها أو إدخال بيانات حية؛ القاعدة لا تنشئ سياسة مصدر ولا تفعّل قارئًا.",
       "evidence": [
         {
           "file": "server/public-index.mjs",
-          "contains": "return publicPageQueryAllowed(u)?u.href:null;"
+          "contains": "return publicPageQueryAllowed(u,p.pageQuery)?u.href:null;"
+        },
+        {
+          "file": "server/public-index.mjs",
+          "contains": "if(pageQuery)canonical.pageQuery=pageQuery;"
         },
         {
           "file": "server/public-source-url.mjs",
-          "contains": "url.hostname!=='www.madrid.es'"
+          "contains": "['vignette-id',/^[a-f0-9]{16}VgnVCM[a-f0-9]{14}RCRD$/]"
         },
         {
           "file": "server/public-source-url.mjs",
-          "contains": "return seen.has('vgnextoid')&&seen.has('vgnextchannel')"
+          "contains": "return rule.params.every(p=>!p.required||seen.has(p.name));"
         },
         {
           "file": "tests/public-source-page-query.test.mjs",
-          "contains": "published query-free and query-bearing observations survive restart under unchanged policy"
+          "contains": "query parameters are policy data: no rule, another host or a narrower rule fail closed"
+        },
+        {
+          "file": "tests/public-source-page-query.test.mjs",
+          "contains": "malformed page-query rules are rejected as invalid policy"
         }
       ]
     },
