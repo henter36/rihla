@@ -21,7 +21,7 @@ function matchesTrip(model, tripId, cached, wholeRevision, reviewedJourney, requ
   if (!matchesCached(model,cached,tripId)) return false;
   if (wholeRevision!==undefined && model.revision<wholeRevision) return false;
   if (reviewedJourney && (model.revision!==wholeRevision||!sameJson(model.journey,reviewedJourney))) return false;
-  const expected=requireWhole || wholeRevision!==undefined || (cached?.id===tripId && cached.journey);
+  const expected=requireWhole || wholeRevision!==undefined || (cached?.id===tripId && cached?.journey);
   if (!expected && !model.journey) return true;
   return model.kind==='private_reference_trip' && Boolean(wholePlan(model));
 }
