@@ -6665,7 +6665,7 @@
         },
         {
           "file": "server/reference-whole-journey-projection.mjs",
-          "contains": "ingestReferencePublicPlaces({response,publicPlaceObservations,libraryIndex})"
+          "contains": "ingestReferencePublicPlaces({response,publicPlaceObservations:[...prepared,...observed],libraryIndex})"
         },
         {
           "file": "tests/model-public-venue-ingest.test.mjs",

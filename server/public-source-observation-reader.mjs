@@ -3,7 +3,8 @@
 import {createHash} from 'node:crypto';
 import {normalizePublicObservation} from './public-index.mjs';
 
-const schemaContexts=new Set(['https://schema.org','https://schema.org/','http://schema.org','http://schema.org/']);
+// A semantic Schema.org identifier, not a URL to fetch.
+const schemaContext=value=>typeof value==='string'&&/^https?:\/\/schema\.org\/?$/.test(value);
 const publicTypes=new Set(['TouristAttraction','Museum','Park','Zoo','Aquarium','Hotel','LodgingBusiness','Restaurant','CafeOrCoffeeShop','LandmarksOrHistoricalBuildings','AmusementPark','ArtGallery','Library','PerformingArtsTheater','MovieTheater','ShoppingCenter','SkiResort','Campground']);
 const genericTypes=new Set(['Place','LocalBusiness','Organization']);
 const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -17,27 +18,54 @@ function publicVenue(n){
  if(types.some(t=>!publicTypes.has(t)&&!genericTypes.has(t)))return false;
  return types.some(t=>publicTypes.has(t))||types.includes('Place')&&n.publicAccess===true;
 }
+function attributeValue(rest){
+ const quote=rest[0];
+ if(quote==='"'||quote==="'"){
+  const end=rest.indexOf(quote,1);
+  return end===-1?null:{value:rest.slice(1,end),rest:rest.slice(end+1)};
+ }
+ const token=/^[^\s"'=<>]+/.exec(rest);
+ return token?{value:token[0],rest:rest.slice(token[0].length)}:null;
+}
+function readAttribute(rest){
+ const name=/^[\w:-]+/.exec(rest);
+ if(!name)return null;
+ const tail=rest.slice(name[0].length),next=tail.trimStart();
+ if(!next.startsWith('='))return {name:name[0],value:'',rest:tail};
+ const parsed=attributeValue(next.slice(1).trimStart());
+ if(!parsed||parsed.rest&&!/^\s/.test(parsed.rest))return null;
+ return {name:name[0],...parsed};
+}
 function scriptType(attrs){
  // Read complete attributes, not e.g. data-type or text inside another value.
- const token=/\s+([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+)))?/gy;
- let type=null,pos=0;
- while(pos<attrs.length&&attrs.slice(pos).trim()){
-  token.lastIndex=pos;
-  const m=token.exec(attrs);
-  if(!m)return null;
-  pos=token.lastIndex;
-  if(m[1].toLowerCase()==='type'){
+ let type=null,rest=attrs.trimStart();
+ while(rest){
+  const item=readAttribute(rest);
+  if(!item)return null;
+  rest=item.rest.trimStart();
+  if(item.name.toLowerCase()==='type'){
    if(type!==null)return null;
-   type=m[2]??m[3]??m[4]??'';
+   type=item.value;
   }
  }
  return type;
+}
+function tagEnd(html,start){
+ let quote=null;
+ for(let i=start;i<html.length;i++){
+  const char=html[i];
+  if(quote){if(char===quote)quote=null;continue;}
+  if(char==='"'||char==="'"){quote=char;continue;}
+  if(char==='>')return i;
+  if(char==='<')return -1;
+ }
+ return -1;
 }
 function sourceScripts(html){
  const scripts=[];
  // A bounded HTML tokenizer for source scripts. Skip comments, quoted
  // attributes and raw/example containers rather than searching their text.
- const opening=/<!--|<([a-z][\w:-]*)(?=[\s/>])((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi;
+ const opening=/<!--|<([a-z][\w:-]*)(?=[\s/>])/gi;
  const containers=new Set(['script','style','title','textarea','template','pre','code','xmp','iframe','noembed','noframes','plaintext']);
  let match;
  while((match=opening.exec(html))){
@@ -46,7 +74,10 @@ function sourceScripts(html){
    if(end===-1)break;
    opening.lastIndex=end+3;continue;
   }
-  const tag=match[1].toLowerCase();
+  const tag=match[1].toLowerCase(),endOfTag=tagEnd(html,opening.lastIndex);
+  if(endOfTag===-1)break;
+  const attrs=html.slice(opening.lastIndex,endOfTag);
+  opening.lastIndex=endOfTag+1;
   if(!containers.has(tag))continue;
   const closing=new RegExp('</'+tag+'\\s*>','gi');
   closing.lastIndex=opening.lastIndex;
@@ -54,7 +85,7 @@ function sourceScripts(html){
   if(!end)break;
   const content=html.slice(opening.lastIndex,end.index);
   opening.lastIndex=closing.lastIndex;
-  if(tag==='script'&&scriptType(match[2])?.toLowerCase()==='application/ld+json')scripts.push(content);
+  if(tag==='script'&&scriptType(attrs)?.toLowerCase()==='application/ld+json')scripts.push(content);
  }
  return scripts;
 }
@@ -62,7 +93,7 @@ function roots(html){
  return sourceScripts(html).flatMap(content=>{
   try{
    const raw=JSON.parse(content);
-   return (Array.isArray(raw)?raw:[raw]).filter(root=>obj(root)&&schemaContexts.has(root['@context']));
+   return (Array.isArray(raw)?raw:[raw]).filter(root=>obj(root)&&schemaContext(root['@context']));
   }catch{return []}
  });
 }

@@ -23,7 +23,7 @@ const graph={'@context':'https://schema.org','@graph':[
 
 test('source page identity is projected without copying descriptions prices or unneeded fields',()=>{
  const row=read();
- assert.deepEqual(Object.keys(row).sort(),['address','aliases','checkedAt','city','country','kind','name','policyId','sourceKey','sourceUrl'].sort());
+ assert.deepEqual(new Set(Object.keys(row)),new Set(['address','aliases','checkedAt','city','country','kind','name','policyId','sourceKey','sourceUrl']));
  assert.equal(row.name,'Museum');assert.equal(row.country,'إسبانيا');assert.deepEqual(row.aliases,['المتحف']);
  assert.match(row.sourceKey,/^jsonld-[a-f0-9]{64}$/);assert.equal(row.address,'1 Public Street');
  assert.deepEqual(read(graph),row);
