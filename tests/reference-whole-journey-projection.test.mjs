@@ -225,3 +225,22 @@ test('overnight origin arrival survives model projection, snapshot, approval and
  assert.deepEqual(saved.trip.journey.referencePlan.days.at(-1).legs,[]);
  assert.equal(saved.trip.journey.dayBindings.at(-1).lodgingGroupId,null);
 });
+
+test('a known flight arrival within an owned appointment preserves the appointment in a review candidate',()=>{
+ const raw=rawPlan(),day=raw.days[0],visit=day.visits[0],flight=raw.journey.travelSegments[0];
+ const dated={...input,planning:{zone:day.zone},fixedAppointments:[{date:day.date,title:visit.title,place:visit.place.name,start:visit.start,duration:visit.durationMinutes}]};
+ const {ownedAppointments}=referenceWholeInput(dated);
+ visit.kind='protected';visit.protectedActivityId=ownedAppointments[0].id;
+ Object.assign(flight,{departAt:null,arriveAt:'2026-12-22T15:00:00+01:00',durationMinutes:null});
+ const before=structuredClone(raw),result=project(raw,{input:dated,ownedAppointments});
+ assert.equal(result.status,'review_needed');
+ assert.ok(code(result,'WHOLE_VISIT_TRANSPORT_OVERLAP'));
+ assert.equal(code(result,'PROTECTED_CONFLICT'),false);
+ const candidate=result.candidate.referencePlan.days[0].visits[0];
+ assert.equal(candidate.protectedActivityId,visit.protectedActivityId);
+ assert.equal(candidate.start,visit.start);
+ assert.equal(candidate.durationMinutes,visit.durationMinutes);
+ assert.equal(result.candidate.travelSegments[0].departAt,null);
+ assert.equal(result.candidate.travelSegments[0].durationMinutes,null);
+ assert.deepEqual(raw,before);
+});
