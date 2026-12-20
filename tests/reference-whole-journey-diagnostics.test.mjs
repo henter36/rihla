@@ -189,3 +189,51 @@ test('origin-day exception cannot hide lodging, different anchors, a visit, unkn
  const appointment={id:'protected-return',date:day.date,zone:day.zone,title:'Appointment',place:'Clinic',start:600,durationMinutes:30};
  assert.ok(has(inspect(protectedDay,[appointment]),'PROTECTED_MISSING'));
 });
+
+test('a known arrival or departure inside a visit cannot hide behind unknown main transport duration',()=>{
+ for(const [segmentIndex,field,at] of [
+  [0,'arriveAt','2026-12-22T15:00:00+01:00'],
+  [2,'departAt','2026-12-25T10:00:00+01:00']
+ ]){
+  const value=fixture(),segment=value.journey.travelSegments[segmentIndex];
+  Object.assign(segment,{departAt:null,arriveAt:null,durationMinutes:null,[field]:at});
+  const before=structuredClone(value),result=inspect(value);
+  assert.ok(has(result,'WHOLE_VISIT_TRANSPORT_OVERLAP'));
+  assert.ok(result.pending.some(d=>d.code==='WHOLE_TRANSPORT_TIMING_UNKNOWN'));
+  assert.deepEqual(value,before);
+ }
+});
+
+test('a single known endpoint of major transport inside a daily transfer is reviewed',()=>{
+ const value=fixture(),flight=value.journey.travelSegments[0];
+ Object.assign(flight,{departAt:null,arriveAt:'2026-12-22T13:30:00+01:00',durationMinutes:null});
+ const before=structuredClone(value),result=inspect(value);
+ assert.ok(has(result,'WHOLE_DAILY_TRANSPORT_OVERLAP'));
+ assert.equal(has(result,'WHOLE_VISIT_TRANSPORT_OVERLAP'),false);
+ assert.deepEqual(value,before);
+});
+
+test('known daily transfer endpoints inside a complete major journey interval are reviewed',()=>{
+ for(const field of ['departAt','arriveAt']){
+  const value=fixture(),day=value.days[2],leg=day.legs[0];
+  day.start=600;
+  Object.assign(leg,{departAt:null,arriveAt:null,durationMinutes:null,[field]:'2026-12-24T10:30:00+01:00'});
+  const before=structuredClone(value),result=inspect(value);
+  assert.ok(has(result,'WHOLE_DAILY_TRANSPORT_OVERLAP'));
+  assert.ok(result.pending.some(d=>d.code==='WHOLE_DAILY_TRANSPORT_UNKNOWN'));
+  assert.deepEqual(value,before);
+ }
+});
+
+test('unknown transport duration and an exact shared endpoint do not prove an overlap',()=>{
+ for(const [segmentIndex,field,at] of [
+  [0,'arriveAt','2026-12-22T14:00:00+01:00'],
+  [2,'departAt','2026-12-25T10:30:00+01:00']
+ ]){
+  const value=fixture(),segment=value.journey.travelSegments[segmentIndex];
+  Object.assign(segment,{departAt:null,arriveAt:null,durationMinutes:null,[field]:at});
+  const result=inspect(value);
+  assert.deepEqual(result.issues,[]);
+  assert.ok(result.pending.some(d=>d.code==='WHOLE_TRANSPORT_TIMING_UNKNOWN'));
+ }
+});
