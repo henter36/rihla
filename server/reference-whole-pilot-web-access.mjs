@@ -21,7 +21,7 @@ function configReady(env,fetcher){
  return c.explicitEnablement&&c.keyConfigured&&plan.model!==null&&Boolean(c.dailyLimit)&&
   c.absoluteReportDirectory&&c.explicitUsageDatabase;
 }
-function reportView(pair,{requestId,env,fresh=null,dispatchAttempted=false}){
+function reportView(pair,{requestId,env,expectedTransport,fresh=null,dispatchAttempted=false}){
  if(pair.claimText===null||pair.reportText===null)return state(requestId,'unknown_outcome',dispatchAttempted);
  let replay;
  try{replay=replayWholeReferencePilot(pair.claimText,pair.reportText,{env})}
@@ -30,6 +30,11 @@ function reportView(pair,{requestId,env,fresh=null,dispatchAttempted=false}){
  const {projection,result,metrics,claimSha256,reportSha256,recordedTransport,recordedModel,reportedModel,recordedSearchObserved}=replay;
  const evidence={...state(requestId,result,dispatchAttempted),source,claimSha256,reportSha256,recordedTransport,
   recordedModel,reportedModel,recordedSearchObserved,independentReview:'pending'};
+ // The claim/report names are shared to prevent a second dispatch, but
+ // their contents must never seed the other transport's trip ledger.
+ if(recordedTransport!==expectedTransport){
+  return {...evidence,status:'review_needed',reason:'pilot_transport_mismatch'};
+ }
  if(result==='conditional_draft'&&!matchesWholePilotBenchmark(metrics)){
   return {...evidence,status:'review_needed',reason:'pilot_context_review'};
  }
@@ -43,6 +48,7 @@ export function createWholePilotWebAccess({env=process.env,ownerId,authorize,fet
  config.RIHLA_REFERENCE_PILOT_DIR=directory;
  const expected=wholeReferencePilotCase(config).input,requestId=expected.requestId;
  const normalized=referenceWholeInput(expected),runId=wholePilotPreflight(config).approvedRunId;
+ const expectedTransport=fetcher===globalThis.fetch?'configured_provider':'injected_test';
  let running=false;
  function requireOwner(){
   // Authorizer comes from trusted host/session scope, not the HTTP body.
@@ -54,7 +60,7 @@ export function createWholePilotWebAccess({env=process.env,ownerId,authorize,fet
  }
  function inspect(pair){
   if(pair.claimText===null&&pair.reportText===null)return state(requestId,configReady(config,fetcher)?'ready':'unavailable');
-  return reportView(pair,{requestId,env:config});
+  return reportView(pair,{requestId,env:config,expectedTransport});
  }
  function recover(requestId){
   requireOwner();
@@ -71,7 +77,7 @@ export function createWholePilotWebAccess({env=process.env,ownerId,authorize,fet
   try{
    const report=await runApprovedWholePilotFromWeb(runId,{env:config,fetcher,ledger});
    requireOwner();
-   return reportView(read(),{requestId,env:config,fresh:report,dispatchAttempted:true});
+   return reportView(read(),{requestId,env:config,expectedTransport,fresh:report,dispatchAttempted:true});
   }catch(error){
    // An exclusive claim won by another process is never an invitation to
    // re-dispatch. A process/read failure after claim remains recoverable.
