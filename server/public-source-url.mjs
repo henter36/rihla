@@ -4,7 +4,7 @@ const madridPageId=/^[a-f0-9]{16}VgnVCM[a-f0-9]{14}RCRD$/;
 const madridQueryRules=new Map([
  ['vgnextoid',madridPageId],
  ['vgnextchannel',madridPageId],
- ['idCapitulo',/^[1-9][0-9]{0,9}$/],
+ ['idCapitulo',/^[1-9]\d{0,9}$/],
  ['vgnextfmt',/^default$/],
 ]);
 export function publicPageQueryAllowed(url){
