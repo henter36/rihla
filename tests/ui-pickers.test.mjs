@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import pm from '../mobile/ui/picker-model.cjs';
+import f from '../mobile/ui/format.cjs';
 import fm from '../mobile/ui/fixed-model.cjs';
 
 const read = p => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -59,4 +60,17 @@ test('no screen asks the traveler to type a time or a date', () => {
     assert.match(src, /<TimePicker /, f);
   }
   assert.match(read('mobile/ui/screens/NewTripFlow.js'), /<DatePicker label="تاريخ البداية"/);
+});
+
+test('selected dates and trip end are readable in Arabic across years, while the calendar retains ISO values', () => {
+  const days=pm.monthView(2026,11,{value:'2026-12-31'}).weeks.flat().filter(Boolean);
+  const selected=days.find(d=>d.selected);
+  assert.equal(selected.date,'2026-12-31');
+  assert.equal(f.fullDate(selected.date),'31 ديسمبر 2026');
+  assert.equal(f.fullDate('2027-01-02'),'2 يناير 2027');
+  assert.equal(f.fullDate('2027-02-29'),null);
+  assert.equal(f.fullDate(''),null);
+  assert.match(read('mobile/ui/Pickers.js'),/fullDate\(value\)\?\?/);
+  assert.match(read('mobile/ui/screens/NewTripFlow.js'),/f\.fullDate\(nt\.endDate\(form\)\)/);
+  assert.match(read('mobile/ui/TripChoices.js'),/fullDate\(day\)\?\?/);
 });
