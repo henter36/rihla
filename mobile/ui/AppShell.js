@@ -425,9 +425,10 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
   album.then(a=>a&&setProgram(p=>p?.visit?.itemId===item.id?{...p,visit:{...p.visit,album:a}}:p));
  };
  const readPartial=Platform.OS==='web'&&source.readPartial;
+ const wholeOnly=typeof source.acceptWholeJob==='function';
  const readProgramModel=async(tripId,wholeRevision,summary,reviewedJourney)=>{
   const model=await source.get(`/trips/${tripId}/model`);
-  if(!matchesTrip(model,tripId,snapshotRef.current.models?.[tripId],wholeRevision,reviewedJourney))throw new Error('تعذّر التأكد من نسخة هذه الرحلة. أعد فتحها.');
+  if(!matchesTrip(model,tripId,snapshotRef.current.models?.[tripId],wholeRevision,reviewedJourney,wholeOnly))throw new Error('تعذّر التأكد من نسخة هذه الرحلة. أعد فتحها.');
   if(rv.isReferenceSummary(summary)&&model.revision<summary.revision)throw new Error('لم تصل أحدث نسخة من الرحلة. أعد فتحها من «رحلاتي».');
   return model;
  };
@@ -442,7 +443,7 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
   if(offline){
    const stored=snapshotRef.current.models?.[tripId];
    if(stored?.referencePlan?.version===3&&source.readPartial){setNote('اتصل بالإنترنت للتحقق من سجل الموعد.');return}
-   if(matchesTrip(stored,tripId)){setProgram({tripId,title:title??t0?.destination??'',model:stored,dayId:null});return}
+   if(matchesTrip(stored,tripId,null,undefined,undefined,wholeOnly)){setProgram({tripId,title:title??t0?.destination??'',model:stored,dayId:null});return}
    setNote('لا توجد نسخة محفوظة من هذا البرنامج.');return;
   }
   try{setError('');
