@@ -33,6 +33,11 @@ function shortDate(iso) {
   const t = parse(iso);
   return t ? `${t.getUTCDate()} ${MONTHS[t.getUTCMonth()]}` : null;
 }
+// Explicit year for date selection, including trips that cross New Year.
+function fullDate(iso) {
+  const t = parse(iso);
+  return t ? `${t.getUTCDate()} ${MONTHS[t.getUTCMonth()]} ${t.getUTCFullYear()}` : null;
+}
 function monthYear(iso) {
   const t = parse(iso);
   return t ? `${MONTHS[t.getUTCMonth()]} ${t.getUTCFullYear()}` : null;
@@ -64,4 +69,4 @@ function clock(minute) {
 }
 const travelers = n => (n >= 1 ? arabicCount(n, {one: 'مسافر واحد', two: 'مسافران', few: k => `${k} مسافرين`, many: k => `${k} مسافرًا`}) : null);
 
-module.exports = {arabicCount, minutes, hours, dayDate, shortDate, monthYear, dateRange, daysBetween, daysCount, inDays, tripLength, clock, travelers};
+module.exports = {arabicCount, minutes, hours, dayDate, shortDate, fullDate, monthYear, dateRange, daysBetween, daysCount, inDays, tripLength, clock, travelers};
