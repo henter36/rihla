@@ -3,6 +3,7 @@ import {createLibraryPartnerMatches} from './library-partner-matches.mjs';
 // Storage and outbound search-hint permissions are distinct, fail closed.
 import {DatabaseSync} from 'node:sqlite';
 import {createPublicImages} from './public-images.mjs';
+import {publicPageQueryAllowed,validatePageQueryRule} from './public-source-url.mjs';
 import {createPublicPlaceIdentityRegistry} from './public-place-identity.mjs';
 import {diagnoseLibrary} from './library-quality.mjs';
 import {createHash,randomInt,randomUUID} from 'node:crypto';
@@ -31,10 +32,10 @@ const prefix=x=>typeof x==='string'&&x.length<=300&&/^\/[A-Za-z0-9/_~.+-]*$/.tes
 function permittedURL(raw,p){
  try{
   const u=new URL(raw);
-  if(!text(raw,2000)||u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash||u.hostname!==p.host||!(p.pathPrefix==='/'||u.pathname===p.pathPrefix||u.pathname.startsWith(p.pathPrefix+'/'))||u.pathname.includes('%')){
+  if(!text(raw,2000)||u.protocol!=='https:'||u.username||u.password||u.port||u.hash||u.hostname!==p.host||!(p.pathPrefix==='/'||u.pathname===p.pathPrefix||u.pathname.startsWith(p.pathPrefix+'/'))||u.pathname.includes('%')){
    return null;
   }
-  return u.href;
+  return publicPageQueryAllowed(u,p.pageQuery)?u.href:null;
  }catch{return null}
 }
 export function policyTemplate(){return {version:1,policies:[]}}
@@ -42,11 +43,16 @@ export function validateIndexPolicy(raw){
  if(!only(raw,['version','policies'])||raw.version!==1||!Array.isArray(raw.policies)||raw.policies.length>60)throw fail('INDEX_POLICY_INVALID');
  const seen=new Set(),out=new Map();
  for(const p of raw.policies){
-  if(!only(p,['id','host','pathPrefix','permission','permissionBasis','approvedUntil','venueDays','sessionDays','allowSearchHints'])||!key(p.id)||seen.has(p.id)||!host(p.host)||!prefix(p.pathPrefix)||p.permission!=='operator_reviewed_storage_allowed'||!text(p.permissionBasis,1000)||stamp(p.approvedUntil)===null||!Number.isInteger(p.venueDays)||p.venueDays<1||p.venueDays>365||!Number.isInteger(p.sessionDays)||p.sessionDays<1||p.sessionDays>30||typeof p.allowSearchHints!=='boolean')throw fail('INDEX_POLICY_INVALID');
+  if(!only(p,['id','host','pathPrefix','permission','permissionBasis','approvedUntil','venueDays','sessionDays','allowSearchHints','pageQuery'])||!key(p.id)||seen.has(p.id)||!host(p.host)||!prefix(p.pathPrefix)||p.permission!=='operator_reviewed_storage_allowed'||!text(p.permissionBasis,1000)||stamp(p.approvedUntil)===null||!Number.isInteger(p.venueDays)||p.venueDays<1||p.venueDays>365||!Number.isInteger(p.sessionDays)||p.sessionDays<1||p.sessionDays>30||typeof p.allowSearchHints!=='boolean')throw fail('INDEX_POLICY_INVALID');
   // Do not use this manual import to circumvent restricted map data storage.
   if(/(?:^|\.)(?:google(?:\.[a-z]{2,3}){1,2}|googleapis\.com|gstatic\.com|googleusercontent\.com|maps\.app\.goo\.gl|goo\.gl)$/.test(p.host))throw fail('INDEX_RESTRICTED_SOURCE');
   seen.add(p.id);
+  let pageQuery;
+  try{pageQuery=validatePageQueryRule(p.pageQuery,p.pathPrefix,prefix)}catch{throw fail('INDEX_POLICY_INVALID')}
   const canonical={id:p.id,host:p.host,pathPrefix:p.pathPrefix,permission:p.permission,permissionBasis:p.permissionBasis,approvedUntil:p.approvedUntil,venueDays:p.venueDays,sessionDays:p.sessionDays,allowSearchHints:p.allowSearchHints};
+  // Present only when configured, so existing policy fingerprints are unchanged.
+  // Adding or narrowing the rule is a policy change: observations re-import.
+  if(pageQuery)canonical.pageQuery=pageQuery;
   out.set(p.id,{...canonical,fingerprint:hash(canonical),until:stamp(p.approvedUntil)});
  }
  return out;

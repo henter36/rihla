@@ -5711,6 +5711,36 @@
       ]
     },
     {
+      "id": "research.whole-overnight-origin-day",
+      "area": "البحث والذكاء الاصطناعي",
+      "rule": "في مسار الرحلة الكاملة الاختباري فقط، يمكن ربط يوم الوصول الأخير بمدينة الانطلاق origin دون إنشاء محطة مقصد جديدة أو مبيت عندما تكون مغادرة آخر محطة في تاريخ سابق ضمن سلسلة العودة. تطابق المدينة والمنطقة الزمنية والتاريخ، وتبدأ نافذة اليوم بعد وقت الوصول المعلوم أو عنده؛ يبقى وقت النقل المجهول غير محسوم. لا يتجاوز استثناء الانتقال اليومي حالة وصول معلوم بلا زيارات ولا انتقالات ومع مرساتين مطابقين لمرساة وصول العودة اسمًا وعنوانًا؛ اختلافهما أو نقص وقت الوصول يبقي تشخيص الانتقال. تبقى مطابقة المواعيد المحمية وتشخيصات النقل والليالي والجدول قائمة في الإسقاط والحفظ والقراءة. لا إنشاء حجز أو إعادة تخطيط أو استدعاء مزود.",
+      "value": "اليوم الأخير فقط؛ lodgingGroupId=null؛ عودة ليلية؛ الاستثناء لمرساتي وصول متطابقتين بلا زيارات أو حركة يومية",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-20",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7882572360"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-whole-journey-diagnostics.mjs",
+          "contains": "function overnightReturn(journey,context)"
+        },
+        {
+          "file": "server/reference-whole-journey-diagnostics.mjs",
+          "contains": "arrivalOnlyDays.has(item.dayId)"
+        },
+        {
+          "file": "tests/reference-whole-journey-diagnostics.test.mjs",
+          "contains": "origin-day exception cannot hide lodging"
+        },
+        {
+          "file": "tests/reference-whole-journey-projection.test.mjs",
+          "contains": "overnight origin arrival survives model projection"
+        }
+      ],
+      "gap": "الربط إثبات اتساق اقتراح لا تحقق هوية أو وصول أو رحلة حية. تعليمات المعايرة المرتبطة ببصمة التقرير لم تتغير؛ يحتاج عرض الويب وإعادة فحص مخرجات Sol الأصلية دون استدعائه."
+    },
+    {
       "id": "research.whole-explicit-destination-context",
       "area": "البحث والذكاء الاصطناعي",
       "rule": "في مسار الرحلة الكاملة الاختباري، تُراجع مطابقة بيانات الوجهة الصريحة المملوكة (destinationCity وdestinationCountry إن وُجدتا) إلى محطة واحدة عند الإسقاط وعند إعداد المسودة واعتمادها؛ اختلاف التسمية أو نقص المطابقة ينتج تشخيصًا مع كامل المرشح، لا هوية جغرافية مؤكدة ولا إعادة جدولة أو بحث تلقائي. لا تُلزم الحقول الاختيارية ولا تُحلل الوجهة الحرة بقواعد أسماء، ولا تمنع المحطات الإضافية.",
@@ -5803,7 +5833,7 @@
     {
       "id": "trip.whole-saved-visit-edit",
       "area": "تعديل الرحلة الكاملة المحفوظة",
-      "rule": "تعديل وقت زيارة مرنة واحدة في يومها دون تغيير إحداثياتها أو ترتيب الزيارات أو المواعيد المحمية أو الطيران أو المبيت. المعاينة تعيد الاشتقاق من سجل الرحلة والسياق المملوكين، وتعيد استخدام مدة الانتقال المسجلة كتقدير غير متحقق لا حجز مؤكد. لا تحرك توقيت وسيلة ذات جدول زمني إذا لم يعد ملائمًا؛ يتطلب ذلك مراجعة انتقال منفصلة. الاعتماد يطابق بصمة المعاينة وهوية صاحب الرحلة وحالة السياق والإصدار ويعيد الاشتقاق داخل معاملة SQLite، ثم يحدث الصف نفسه مع زيادة الإصدار؛ النسخة القديمة أو فشل الكتابة لا يغيران الرحلة. لا تخزين إضافي للمعاينة ولا اتصال مزود أو تفعيل HTTP في هذه الشريحة.",
+      "rule": "تعديل وقت زيارة مرنة واحدة في يومها دون تغيير إحداثياتها أو ترتيب الزيارات أو المواعيد المحمية أو الطيران أو المبيت. المعاينة تعيد الاشتقاق من سجل الرحلة والسياق المملوكين، وتعيد استخدام مدة الانتقال المسجلة كتقدير غير متحقق لا حجز مؤكد. لا تحرك توقيت وسيلة ذات جدول زمني إذا لم يعد ملائمًا؛ يتطلب ذلك مراجعة انتقال منفصلة. الاعتماد يطابق بصمة المعاينة وهوية صاحب الرحلة وحالة السياق والإصدار ويعيد الاشتقاق داخل معاملة SQLite، ثم يحدث الصف نفسه مع زيادة الإصدار؛ النسخة القديمة أو فشل الكتابة لا يغيران الرحلة. لا تخزين إضافي للمعاينة ولا اتصال مزود. الربط المقترح لمضيف الويب المحلي فقط يعلن referenceVisitEditVersion=1، ويأخذ الهوية من المسار والحقول المحددة ويحظر تجاوز الجلسة؛ لا قبول لخطة أو سياق أو هوية مالك من العميل ولا مسار إنتاجي.",
       "value": "تعديل موضعي لوقت الزيارة فقط؛ الإصدار السابق شرط الاعتماد، ولا إعادة تخطيط أو حجز",
       "decision": {
         "by": "design",
@@ -5833,9 +5863,21 @@
         {
           "file": "tests/reference-whole-journey-ledger.test.mjs",
           "contains": "saved visit preview and approval change only the same owned trip"
+        },
+        {
+          "file": "server/reference-whole-device-fixture.mjs",
+          "contains": "referenceVisitEditVersion:1"
+        },
+        {
+          "file": "server/reference-whole-device-fixture.mjs",
+          "contains": "ledger.approveVisitEdit(editCommand(id,command),previewFingerprint)"
+        },
+        {
+          "file": "tests/reference-whole-device-fixture.test.mjs",
+          "contains": "saved reference visit is edited through HTTP without moving the fixed appointment or generating again"
         }
       ],
-      "gap": "اختبار حفظ داخلي لا ينشر HTTP؛ يلزم ربط معاينة واعتماد الواجهة بجلسة المالك بعد مراجعة العقد، وتبقى ساعات العمل والنقل غير المتحققة مشروطة."
+      "gap": "الربط المحلي في انتظار اعتماد العقد ومراجعة الدمج؛ يلزم إكمال واجهة Astra واختبار متصفح حقيقي. قاعدة المضيف مؤقتة؛ لا إثبات حفظ بعد إغلاقه. ساعات العمل والنقل غير المتحققة مشروطة."
     },
     {
       "id": "reference.removal-fixture",
@@ -6323,7 +6365,7 @@
           "contains": "return recoverRecordedStatus(id)"
         }
       ],
-      "gap": "تتطلب التجربة جهاز المشغل المهيأ والمجلد الدائم نفسه ودفتر الاستخدام نفسه؛ لا يثبت الناقل المحقون توافق النموذج الحي أو التكلفة أو جودة البحث. المجلد والدفتر في إشراف المشغل، لا ضمان منع الإعادة عبر جهاز أو مجلد مختلف. المضيف المعزول لا يثبت حفظ الرحلة بعد إيقافه أو تعديل النشاط؛ توصيل الواجهة والاختبار الحي في بيئة المشغل ما زالا مطلوبين."
+      "gap": "تتطلب التجربة جهاز المشغل المهيأ والمجلد الدائم نفسه ودفتر الاستخدام نفسه؛ لا يثبت الناقل المحقون توافق النموذج الحي أو التكلفة أو جودة البحث. المجلد والدفتر في إشراف المشغل، لا ضمان منع الإعادة عبر جهاز أو مجلد مختلف. المضيف المعزول لا يثبت حفظ الرحلة بعد إيقافه؛ الربط الاختباري لتعديل النشاط موثق في trip.whole-saved-visit-edit. توصيل الواجهة والاختبار الحي في بيئة المشغل ما زالا مطلوبين."
     },
     {
       "id": "library.legacy-manual-ingest",
@@ -6347,6 +6389,43 @@
         {
           "file": "server/public-index.mjs",
           "contains": "ingestTrustedPublicVenueObservations(venues)"
+        }
+      ]
+    },
+    {
+      "id": "library.public-page-source-query",
+      "area": "مكتبة الأماكن والصور",
+      "rule": "تبقى الروابط العامة خاضعة لإذن التخزين الحالي ومطابقة المضيف والمسار. معاملات الرابط المسموحة جزء من سياسة المصدر نفسها (pageQuery): مسار داخل نطاق السياسة، وقائمة معاملات بأسمائها وكون كل منها إلزاميًا، وصيغة كل قيمة من قائمة مغلقة في الكود (vignette-id وpositive-integer وliteral). لا تقبل السياسة تعبيرًا نمطيًا حرًا. السياسة بلا pageQuery ترفض أي رابط فيه query. يرفض المعامل المجهول والمكرر والترميز والقيمة الملتبسة. إضافة القاعدة أو تضييقها تغيّر بصمة السياسة فتُحذف ملاحظاتها وتُعاد مراقبتها، وبصمة السياسة بلا قاعدة لا تتغير.",
+      "value": "معاملات ملاحة عامة يحددها إذن كل مصدر؛ سائر روابط query مرفوضة",
+      "decision": {
+        "by": "design",
+        "ref": "#5 / #529 — قرار المالك 19 ديسمبر 2026"
+      },
+      "gap": "قاعدة مدريد (vgnextoid وvgnextchannel الإلزاميان، وidCapitulo وvgnextfmt=default اختياريًا) تُضاف إلى ملف سياسة المشغّل خارج المستودع. لم يتم جلب الصفحة أو التحقق من ترخيصها أو إدخال بيانات حية؛ القاعدة لا تنشئ سياسة مصدر ولا تفعّل قارئًا.",
+      "evidence": [
+        {
+          "file": "server/public-index.mjs",
+          "contains": "return publicPageQueryAllowed(u,p.pageQuery)?u.href:null;"
+        },
+        {
+          "file": "server/public-index.mjs",
+          "contains": "if(pageQuery)canonical.pageQuery=pageQuery;"
+        },
+        {
+          "file": "server/public-source-url.mjs",
+          "contains": "['vignette-id',/^[a-f0-9]{16}VgnVCM[a-f0-9]{14}RCRD$/]"
+        },
+        {
+          "file": "server/public-source-url.mjs",
+          "contains": "return rule.params.every(p=>!p.required||seen.has(p.name));"
+        },
+        {
+          "file": "tests/public-source-page-query.test.mjs",
+          "contains": "query parameters are policy data: no rule, another host or a narrower rule fail closed"
+        },
+        {
+          "file": "tests/public-source-page-query.test.mjs",
+          "contains": "malformed page-query rules are rejected as invalid policy"
         }
       ]
     },

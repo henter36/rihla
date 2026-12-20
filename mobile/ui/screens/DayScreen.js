@@ -8,18 +8,19 @@ const rcm=require('../recheck-model.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
 import VisitTimePreview from '../VisitTimePreview';
-function ItemRow({item,onOpenVisit,day}){
+function ItemRow({item,onOpenVisit,day,visitEdit}){
  if(item.type==='visit')return <>
   <VisitCard item={item} onPress={onOpenVisit}/>
-  {day&&<VisitTimePreview key={item.activityId} day={day} id={item.activityId}/>}
+  {day&&<VisitTimePreview key={JSON.stringify([item.activityId,visitEdit?.model.revision])} edit={visitEdit} day={day} id={item.activityId}/>}
  </>;
  if(item.type==='leg')return <LegRow item={item}/>;
  return <NoteRow item={item}/>;
 }
 
 import JourneyOptions from '../JourneyOptions';
-export default function DayScreen({view,journey,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onSearchWish,needsMatch,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed,bookings,onBookings,onRecheck,onReturnPlan}){
+export default function DayScreen({view,journey,visitEdit,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onSearchWish,needsMatch,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed,bookings,onBookings,onRecheck,onReturnPlan}){
  const day=journey?.referencePlan?.days.find(d=>d.id===view.dayId);
+ const sameAnchor=day?.visits.length===0&&day.legs.length===0&&view.startPlace===view.endPlace;
  return <View style={{flex:1}}>
   <View style={s.header}>
    <View style={s.headRow}>
@@ -34,7 +35,7 @@ export default function DayScreen({view,journey,tripTitle,onSelectDay,onBack,onO
    <Gaps items={gaps} onOpenUrl={onOpenUrl}/>
    {view.empty?<Card><Txt>{view.title}</Txt></Card>:<>
     <Card style={s.summary}>
-     <View style={{flex:1}}><Txt weight="semibold">{view.summary}</Txt><Txt style={{color:c.muted,fontSize:size.sm}}>{lodgingLine??`من ${view.startPlace} إلى ${view.endPlace}`}</Txt></View>
+     <View style={{flex:1}}><Txt weight="semibold">{view.summary}</Txt><Txt style={{color:c.muted,fontSize:size.sm}}>{sameAnchor?view.startPlace:lodgingLine??`من ${view.startPlace} إلى ${view.endPlace}`}</Txt></View>
      {view.feasibility&&<View style={s.feas}><Txt weight="bold" style={{color:c.primary,fontSize:20,textAlign:'center'}}>{view.feasibility.score}</Txt><Txt style={{color:c.primary,fontSize:11,textAlign:'center'}}>قابلية التنفيذ</Txt></View>}
     </Card>
     {lodging&&<Card style={s.lodging}>
@@ -50,7 +51,7 @@ export default function DayScreen({view,journey,tripTitle,onSelectDay,onBack,onO
     </Card>}
     {view.warning&&<Banner text={view.warning} tone={view.warningTone}/>}
     <View style={{gap:4}}>
-     {view.items.map(i=><ItemRow key={i.id} item={i} day={day} onOpenVisit={onOpenVisit}/>)}
+     {view.items.map(i=><ItemRow key={i.id} item={i} day={day} visitEdit={visitEdit} onOpenVisit={onOpenVisit}/>)}
     </View>
     <DayNavigation chips={view.chips} onSelect={onSelectDay}/>
     {onRecheck&&<Button variant="outline" title={rcm.TEXT.button} accessibilityHint={rcm.TEXT.hint} onPress={onRecheck}/>}

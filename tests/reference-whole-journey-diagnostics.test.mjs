@@ -131,3 +131,61 @@ test('an unresolved accommodation night remains pending without forcing a hotel'
  assert.deepEqual(result.issues,[]);
  assert.deepEqual(result.pending.map(d=>d.code),['WHOLE_LODGING_NIGHT_UNKNOWN','WHOLE_LODGING_NIGHT_UNKNOWN']);
 });
+
+// Synthetic overnight return. No provider call, and no fabricated lodging or
+// transfer after reaching the airport. The last day's shared anchor denotes
+// the end of the trip, not a claimed transfer or hotel.
+function overnightReturn(){
+ const value=fixture(),{journey,days}=value;
+ const last=journey.stops.at(-1),flight=journey.travelSegments.at(-1),day=days.at(-1);
+ last.departureDate='2026-12-24';
+ flight.departAt='2026-12-24T22:00:00+01:00';
+ flight.arriveAt='2026-12-25T06:00:00+03:00';
+ flight.durationMinutes=360;
+ journey.lodging.pop();
+ journey.dayBindings.at(-2).lodgingGroupId=null;
+ Object.assign(day,{city:journey.origin.city,zone:journey.origin.zone,start:360,end:720,
+  startPlace:structuredClone(flight.toPlace),endPlace:structuredClone(flight.toPlace),visits:[],legs:[],preliminaryOptions:[]});
+ journey.dayBindings.at(-1).stopId='origin';
+ return value;
+}
+
+test('overnight return can end on the origin local date without a fabricated hotel or daily transfer',()=>{
+ const value=overnightReturn(),before=structuredClone(value);
+ assert.deepEqual(inspect(value),{issues:[],pending:[]});
+ assert.deepEqual(value,before);
+});
+
+test('origin binding is not a substitute for a destination day or a mismatched return date',()=>{
+ for(const change of [
+  v=>{v.days.at(-1).city='Madrid'},
+  v=>{v.days.at(-1).zone='Europe/Madrid'},
+  v=>{v.days.at(-1).start=300},
+  v=>{v.journey.dayBindings[0].stopId='origin'},
+  v=>{v.journey.stops.at(-1).departureDate='2026-12-25'},
+  v=>{v.journey.travelSegments.at(-1).toStopId='sevilla'}
+ ]){
+  const value=overnightReturn();change(value);
+  assert.ok(has(inspect(value),'WHOLE_DAY_BINDING_INVALID'));
+ }
+ const value=overnightReturn(),flight=value.journey.travelSegments.at(-1);
+ flight.arriveAt='2026-12-26T06:00:00+03:00';flight.durationMinutes=1800;
+ assert.ok(has(inspect(value),'WHOLE_TRANSPORT_LOCAL_DATE_MISMATCH'));
+});
+
+test('origin-day exception cannot hide lodging, different anchors, a visit, unknown arrival or missing protected appointment',()=>{
+ const lodging=overnightReturn();lodging.journey.dayBindings.at(-1).lodgingGroupId='m1';
+ assert.ok(has(inspect(lodging),'WHOLE_DAY_LODGING_BINDING_INVALID'));
+ for(const change of [
+  v=>{v.days.at(-1).endPlace.name='Home'},
+  v=>{v.days.at(-1).startPlace.address='Different address'},
+  v=>{const visit=structuredClone(v.days[0].visits[0]);visit.id='return-visit';visit.start=480;visit.durationMinutes=30;v.days.at(-1).visits.push(visit)},
+  v=>{v.journey.travelSegments.at(-1).arriveAt=null}
+ ]){
+  const value=overnightReturn();change(value);
+  assert.ok(inspect(value).pending.some(d=>d.code==='LEG_MISSING'&&d.dayId==='d4'));
+ }
+ const protectedDay=overnightReturn(),day=protectedDay.days.at(-1);
+ const appointment={id:'protected-return',date:day.date,zone:day.zone,title:'Appointment',place:'Clinic',start:600,durationMinutes:30};
+ assert.ok(has(inspect(protectedDay,[appointment]),'PROTECTED_MISSING'));
+});
