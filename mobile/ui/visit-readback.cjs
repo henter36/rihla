@@ -24,7 +24,7 @@ function reviewedChange(model,command,preview){
   if(!matchesPreview(model,command,preview))return null;
   const {activityId,proposedStart,tripId,baseRevision}=command;
   const {impact,previewFingerprint}=preview;
-  const journey=JSON.parse(JSON.stringify(model.journey));
+  const journey=structuredClone(model.journey);
   const day=journey.referencePlan.days.find(row=>row.id===impact?.dayId);
   const visit=flexibleVisit(day,activityId);
   if(!visit||visit.start!==impact.previousStart||visit.start===proposedStart)return null;
