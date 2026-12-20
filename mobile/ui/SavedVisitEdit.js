@@ -44,7 +44,8 @@ export default function SavedVisitEdit({edit,visit,onClose}){
    lock.current=false;setBusy(false);
   }
  }
- const action=checking?'تحقق من الحفظ':change?'حفظ التعديل':'معاينة التعديل';
+ const nextAction=change?'حفظ التعديل':'معاينة التعديل';
+ const action=checking?'تحقق من الحفظ':nextAction;
  return <Card style={{gap:12}}>
   <Txt weight="bold">{visit.title}</Txt>
   {change?<Review impact={change.impact}/>:<TimePicker label="بداية الزيارة" value={value} onChange={v=>{if(!lock.current){setValue(v);setMessage('')}}}/>}
