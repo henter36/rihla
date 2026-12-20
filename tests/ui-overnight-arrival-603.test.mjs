@@ -70,3 +70,19 @@ test('UTC timestamps use Madrid departure and Riyadh arrival dates, never the br
  assert.match(rows('d4'),/وقت الوصول غير محدد/);
  assert.doesNotMatch(rows('d4'),/02:00/);
 });
+
+test('transport labels distinguish a lone time and retain both dates across midnight',()=>{
+ const {journey:j}=overnight(),flight=j.travelSegments.at(-1);
+ const times=()=>journeyRows(j,'d3').find(row=>row.title.includes('العودة')).lines[0];
+ assert.match(times(),/المغادرة 24 ديسمبر .*22:00.*\nالوصول 25 ديسمبر .*06:00/);
+ const train=journeyRows(j,'d3').find(row=>row.title.includes('بين المدن')).lines[0];
+ assert.equal(train.split('24 ديسمبر').length,2);
+ assert.match(train,/المغادرة .*\nالوصول .*11:00/);
+ flight.departAt=null;
+ assert.match(times(),/الوصول 25 ديسمبر .*06:00/);
+ assert.doesNotMatch(times(),/المغادرة/);
+ flight.departAt='2026-12-24T22:00:00+01:00';
+ flight.arriveAt=null;
+ assert.match(times(),/المغادرة 24 ديسمبر .*22:00/);
+ assert.doesNotMatch(times(),/الوصول/);
+});
