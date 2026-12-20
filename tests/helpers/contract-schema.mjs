@@ -2,6 +2,7 @@
 // contract uses: type, const, enum, required, properties, additionalProperties, items, contains,
 // min/max (items, length, value), oneOf/anyOf/allOf, if/then, not, $ref and basic formats.
 // No external validator is installed; an unsupported keyword fails loudly instead of passing.
+import {isDeepStrictEqual} from 'node:util';
 import {readFileSync} from 'node:fs';
 
 const lines = readFileSync(new URL('../../contracts/openapi.yaml', import.meta.url), 'utf8').split('\n');
@@ -13,10 +14,15 @@ export function contractSchema(name) {
 }
 
 const KNOWN = new Set(['type', 'const', 'enum', 'required', 'properties', 'additionalProperties', 'items', 'contains',
-  'minItems', 'maxItems', 'minLength', 'maxLength', 'minimum', 'maximum', 'oneOf', 'anyOf', 'allOf', 'if', 'then', 'not',
+  'minItems', 'maxItems', 'uniqueItems', 'minLength', 'maxLength', 'minimum', 'maximum', 'oneOf', 'anyOf', 'allOf', 'if', 'then', 'not',
   '$ref', 'format', 'description', 'x-status', 'readOnly', 'title', 'pattern', 'default', 'examples']);
+export function calendarDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value);
+}
 const FORMATS = {
-  date: v => /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(v + 'T00:00:00Z').toISOString().startsWith(v),
+  date: calendarDate,
   'date-time': v => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(v) && Number.isFinite(Date.parse(v)),
   uuid: v => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v),
 };
@@ -40,9 +46,29 @@ function checkObject(s, v, path, errors) {
   if (s.additionalProperties === false) extra.forEach(k => errors.push(`${path}: unexpected ${k}`));
   else if (typeof s.additionalProperties === 'object') extra.forEach(k => walk(s.additionalProperties, v[k], `${path}.${k}`, errors));
 }
-function checkArray(s, v, path, errors) {
+function hasDuplicates(values) {
+  const scalars = new Set();
+  const objects = [];
+  for (const value of values) {
+    if (value !== null && typeof value === 'object') {
+      if (objects.some(previous => isDeepStrictEqual(previous, value))) return true;
+      objects.push(value);
+    } else {
+      if (scalars.has(value)) return true;
+      scalars.add(value);
+    }
+  }
+  return false;
+}
+export function arrayConstraintErrors(s, v, path) {
+  const errors = [];
+  if (s.uniqueItems && hasDuplicates(v)) errors.push(path + ': duplicate items');
   if (s.minItems !== undefined && v.length < s.minItems) errors.push(`${path}: fewer than ${s.minItems}`);
   if (s.maxItems !== undefined && v.length > s.maxItems) errors.push(`${path}: more than ${s.maxItems}`);
+  return errors;
+}
+function checkArray(s, v, path, errors) {
+  errors.push(...arrayConstraintErrors(s, v, path));
   if (s.items) v.forEach((x, i) => walk(s.items, x, `${path}[${i}]`, errors));
   if (s.contains && !v.some(x => valid(s.contains, x))) errors.push(`${path}: contains failed`);
 }
