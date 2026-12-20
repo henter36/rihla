@@ -20,12 +20,24 @@ function linkedGroup(group) {
   if (!group.options.every(option=>option?.id && option.name)) return false;
   return group.chosenOptionId === null || group.options.some(option=>option.id === group.chosenOptionId);
 }
+// Only the last, locally dated arrival can bind to the origin.
+function homeArrival(j,day,binding) {
+  const days=j.referencePlan.days, last=j.travelSegments.at(-1);
+  if (day!==days.at(-1) || day.date!==j.endDate || binding.lodgingGroupId!==null) return false;
+  if (!j.origin?.city || !j.origin.zone || day.city!==j.origin.city || day.zone!==j.origin.zone) return false;
+  if (typeof last?.departAt!=='string' || typeof last.arriveAt!=='string') return false;
+  if (last.role!=='return' || last.toStopId!=='origin' || !(Date.parse(last.departAt)<Date.parse(last.arriveAt))) return false;
+  const departure=last.departAt.slice(0,10);
+  return departure===j.stops.at(-1).departureDate && departure===days.at(-2)?.date &&
+    departure<day.date && last.arriveAt.slice(0,10)===day.date;
+}
 function linkedDays(j,days) {
   if (j.dayBindings.length !== days.length || !j.lodging.every(group=>linkedGroup(group))) return false;
   const bindings = new Map(j.dayBindings.map(b=>[b?.dayId,b]));
   if (bindings.size !== days.length) return false;
   return days.every(day=>{
     const binding = bindings.get(day.id);
+    if (binding?.stopId === 'origin') return homeArrival(j,day,binding);
     if (!binding || !j.stops.some(stop=>stop.id === binding.stopId)) return false;
     const group = j.lodging.find(g=>g.stopId === binding.stopId && g.nights.includes(day.date));
     return binding.lodgingGroupId === (group?.id ?? null);
@@ -80,10 +92,17 @@ function belongs(segment,day,j,binding) {
   if (segment.role === 'return') return day.date === j.endDate;
   return binding && j.dayBindings.find(b=>b.stopId===segment.toStopId)?.dayId === day.id;
 }
+function arrivalRow(j) {
+  const segment=j.travelSegments.at(-1);
+  const timing=segment.timing?.basis==='model_estimate'?'توقيت تقديري':null;
+  return {title:'الوصول إلى '+j.origin.city,
+    lines:[join([segment.toPlace.name,timing,'⁦'+segment.arriveAt.slice(11,16)+'⁩',status(segment)])]};
+}
 function journeyRows(j,dayId) {
   const day = j?.referencePlan.days.find(d=>d.id===dayId);
   if (!day) return [];
   const binding = j.dayBindings.find(b=>b.dayId===day.id);
+  if (binding?.stopId==='origin' && homeArrival(j,day,binding)) return [arrivalRow(j)];
   const rows = j.travelSegments.filter(t=>belongs(t,day,j,binding)).map(segment=>transport(segment));
   const group = j.lodging.find(g=>binding && g.id===binding.lodgingGroupId && g.stopId===binding.stopId && g.nights.includes(day.date));
   if (group?.options.length) rows.push({title:'خيارات المبيت لهذه الليلة',
