@@ -1,6 +1,7 @@
 import React,{useState} from 'react';
 import {View} from 'react-native';
 import {Button,Card,Txt} from './components';
+import SavedVisitEdit from './SavedVisitEdit';
 import {TimePicker} from './Pickers';
 const {clock,minutes}=require('./format.cjs');
 const {flexibleVisit,previewVisit}=require('./visit-window.cjs');
@@ -18,11 +19,12 @@ function Impact({result}){
 }
 
 // Keep only the proposed clock value. Always derive the impact from the displayed day.
-export default function VisitTimePreview({day,id}){
+export default function VisitTimePreview({day,id,edit}){
  const [value,setValue]=useState(null);
  const visit=flexibleVisit(day,id);
  if(!visit)return null;
  if(value===null)return <Button variant="quiet" title="معاينة وقت آخر" accessibilityHint={visit.title} onPress={()=>setValue(clock(visit.start))}/>;
+ if(edit)return <SavedVisitEdit edit={edit} visit={visit} onClose={()=>setValue(null)}/>;
  return <Card style={{gap:12}}>
   <Txt weight="bold">{visit.title}</Txt>
   <Txt style={{color:c.muted}}>معاينة فقط. حفظ التعديل غير متاح حاليًا، ولن يتغير برنامجك.</Txt>
