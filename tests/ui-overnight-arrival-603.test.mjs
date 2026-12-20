@@ -44,7 +44,6 @@ test('origin cannot be used as a generic stop or conceal a stay or a conflicting
   j=>j.dayBindings[3].lodgingGroupId='m1',
   j=>j.referencePlan.days[3].city='Madrid',
   j=>j.referencePlan.days[3].zone='Europe/Madrid',
-  j=>j.travelSegments.at(-1).arriveAt=null,
   j=>j.travelSegments.at(-1).arriveAt='2026-12-24T23:30:00+03:00',
   j=>j.travelSegments.at(-1).departAt='2026-12-25T01:00:00+01:00',
   j=>j.travelSegments.at(-1).role='intercity',
@@ -57,4 +56,17 @@ test('origin cannot be used as a generic stop or conceal a stay or a conflicting
  const j=example.saved.journey;
  assert.ok(wholePlan(example.saved));
  assert.equal(journeyRows(j,'d4').filter(row=>row.title.includes('العودة')).length,1);
+});
+
+test('UTC timestamps use Madrid departure and Riyadh arrival dates, never the browser calendar',()=>{
+ const model=overnight(),j=model.journey,flight=j.travelSegments.at(-1);
+ Object.assign(flight,{departAt:'2026-12-24T17:00:00Z',arriveAt:'2026-12-24T23:00:00Z'});
+ assert.ok(wholePlan(model));
+ const rows=id=>JSON.stringify(journeyRows(j,id));
+ assert.match(rows('d3'),/18:00/);
+ assert.match(rows('d4'),/02:00/);
+ assert.doesNotMatch(rows('d4'),/23:00/);
+ flight.arriveAt=null;
+ assert.match(rows('d4'),/وقت الوصول غير محدد/);
+ assert.doesNotMatch(rows('d4'),/02:00/);
 });

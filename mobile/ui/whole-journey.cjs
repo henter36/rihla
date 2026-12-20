@@ -20,16 +20,35 @@ function linkedGroup(group) {
   if (!group.options.every(option=>option?.id && option.name)) return false;
   return group.chosenOptionId === null || group.options.some(option=>option.id === group.chosenOptionId);
 }
+const {shortDate}=require('./format.cjs');
+function localTime(stamp,place) {
+  if (!stamp || !place?.zone) return null;
+  try {
+    const parts=new Intl.DateTimeFormat('en-GB',{timeZone:place.zone,year:'numeric',month:'2-digit',
+      day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(stamp));
+    const {year,month,day,hour,minute}=Object.fromEntries(parts.map(part=>[part.type,part.value]));
+    return {date:year+'-'+month+'-'+day,clock:'⁦'+hour+':'+minute+'⁩'};
+  } catch {return null;}
+}
+function endpoint(j,id) {
+  return id==='origin'?j.origin:j.stops.find(stop=>stop.id===id);
+}
+function localLabel(value) {
+  return value && shortDate(value.date)+' '+value.clock;
+}
+function validReturnTime(j,last) {
+  const stop=j.stops.at(-1);
+  if (!stop || stop.departureDate>=j.endDate) return false;
+  if (last.departAt!=null && localTime(last.departAt,stop)?.date!==stop.departureDate) return false;
+  if (last.arriveAt!=null && localTime(last.arriveAt,j.origin)?.date!==j.endDate) return false;
+  return last.departAt==null || last.arriveAt==null || Date.parse(last.departAt)<Date.parse(last.arriveAt);
+}
 // Only the last, locally dated arrival can bind to the origin.
 function homeArrival(j,day,binding) {
   const days=j.referencePlan.days, last=j.travelSegments.at(-1);
   if (day!==days.at(-1) || day.date!==j.endDate || binding.lodgingGroupId!==null) return false;
   if (!j.origin?.city || !j.origin.zone || day.city!==j.origin.city || day.zone!==j.origin.zone) return false;
-  if (typeof last?.departAt!=='string' || typeof last.arriveAt!=='string') return false;
-  if (last.role!=='return' || last.toStopId!=='origin') return false;
-  const departure=last.departAt.slice(0,10);
-  return Date.parse(last.departAt)<Date.parse(last.arriveAt) && departure===j.stops.at(-1).departureDate && departure===days.at(-2)?.date &&
-    departure<day.date && last.arriveAt.slice(0,10)===day.date;
+  return last?.role==='return' && last.toStopId==='origin' && validReturnTime(j,last);
 }
 function linkedDays(j,days) {
   if (j.dayBindings.length !== days.length || !j.lodging.every(group=>linkedGroup(group))) return false;
@@ -70,9 +89,10 @@ function status(item) {
   return 'مقترح';
 }
 const mode = item => join([modes[item.mode] ?? 'انتقال',item.durationMinutes == null ? null : item.durationMinutes+' دقيقة',price(item.cost,item.costEvidence)]);
-function transport(segment) {
+function transport(segment,j) {
   const route = 'من '+segment.fromPlace.name+' إلى '+segment.toPlace.name;
-  const times = join([time(segment.departAt),time(segment.arriveAt)]);
+  const times = join([localLabel(localTime(segment.departAt,endpoint(j,segment.fromStopId))),
+    localLabel(localTime(segment.arriveAt,endpoint(j,segment.toStopId)))]);
   const estimate = times && segment.timing?.basis === 'model_estimate';
   return {title:join([roles[segment.role],mode(segment),status(segment)]),
     lines:[join([route,estimate && 'توقيت تقديري',times]),
@@ -86,7 +106,8 @@ function lodgingLine(group,option) {
 }
 // Use local calendar dates as supplied, never the browser's time zone.
 function belongs(segment,day,j,binding) {
-  const date = segment.departAt?.slice(0,10);
+  const from=endpoint(j,segment.fromStopId);
+  const date=localTime(segment.departAt,from)?.date ?? from?.departureDate;
   if (date && j.referencePlan.days.some(d=>d.date===date)) return date === day.date;
   if (segment.role === 'outbound') return day.date === j.startDate;
   if (segment.role === 'return') return day.date === j.endDate;
@@ -94,16 +115,18 @@ function belongs(segment,day,j,binding) {
 }
 function arrivalRow(j) {
   const segment=j.travelSegments.at(-1);
+  const arrival=localTime(segment.arriveAt,j.origin);
+  if (!arrival) return {title:'العودة إلى '+j.origin.city,lines:['وقت الوصول غير محدد']};
   const timing=segment.timing?.basis==='model_estimate'?'توقيت تقديري':null;
   return {title:'الوصول إلى '+j.origin.city,
-    lines:[join([segment.toPlace.name,timing,'⁦'+segment.arriveAt.slice(11,16)+'⁩',status(segment)])]};
+    lines:[join([segment.toPlace.name,timing,arrival.clock,status(segment)])]};
 }
 function journeyRows(j,dayId) {
   const day = j?.referencePlan.days.find(d=>d.id===dayId);
   if (!day) return [];
   const binding = j.dayBindings.find(b=>b.dayId===day.id);
   if (binding?.stopId==='origin' && homeArrival(j,day,binding)) return [arrivalRow(j)];
-  const rows = j.travelSegments.filter(t=>belongs(t,day,j,binding)).map(segment=>transport(segment));
+  const rows = j.travelSegments.filter(t=>belongs(t,day,j,binding)).map(segment=>transport(segment,j));
   const group = j.lodging.find(g=>binding && g.id===binding.lodgingGroupId && g.stopId===binding.stopId && g.nights.includes(day.date));
   if (group?.options.length) rows.push({title:'خيارات المبيت لهذه الليلة',
     lines:group.options.map(option=>lodgingLine(group,option))});
