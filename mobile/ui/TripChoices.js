@@ -2,8 +2,8 @@ import React,{useState} from 'react';
 import {Pressable,StyleSheet,TextInput,View} from 'react-native';
 import {Txt,Banner} from './components';
 import {DatePicker} from './Pickers';
-const {shortDate}=require('./format.cjs');
-const dateLabel=day=>day?shortDate(day)+' '+day.slice(0,4):'اختر';
+const {fullDate}=require('./format.cjs');
+const dateLabel=day=>fullDate(day)??'اختر';
 const {color:c,size}=require('./tokens.cjs');
 const {destinationState,suggestions,changeStart}=require('./destination-choice.cjs');
 
