@@ -17,7 +17,7 @@ function validPreview(value){
 // Capture before persistence so mutations of the original object cannot
 // change the expected readback. Reject updates and extra client fields.
 export function matchFirstDatedSave({ownerId,previewRow,command}={}){
- if(typeof ownerId!=='string'||!ownerId.trim()||previewRow?.ownerId!==ownerId)return null;
+ if(typeof ownerId!=='string'||!ownerId.trim()||previewRow==null||previewRow.ownerId!==ownerId)return null;
  const preview=previewRow.snapshot;
  if(!validPreview(preview))return null;
  const {requestId,draftId,revision}=preview;
@@ -28,7 +28,7 @@ export function matchFirstDatedSave({ownerId,previewRow,command}={}){
   tripId:expected.tripId,
   revision,
   matchesReadback(row){
-   return row?.ownerId===ownerId&&isDeepStrictEqual(row.snapshot,expected);
+   return row!=null&&row.ownerId===ownerId&&isDeepStrictEqual(row.snapshot,expected);
   }
  });
 }
