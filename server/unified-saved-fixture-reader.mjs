@@ -118,7 +118,8 @@ export function readUnifiedSavedFixture(row){
 // Closed set of proposed fixture transport schemas, shared with the
 // synthetic HTTP boundary. No trust or authorization is inferred by shape.
 const transportSchemas=new Set(['UnifiedTripRequestProposed','UnifiedTripSaveProposed',
- 'UnifiedTripFixtureAttemptProposed','UnifiedTripFixtureListProposed','UnifiedTripSavedProposed']);
+ 'UnifiedTripFixtureAttemptProposed','UnifiedTripFixtureListProposed','UnifiedTripSavedProposed',
+ 'UnifiedDatedDestinationSnapshotProposed']);
 export function matchesUnifiedFixtureShape(name,value){
  if(!transportSchemas.has(name)){throw fail()}
  return matches(value,getSchema(name));
