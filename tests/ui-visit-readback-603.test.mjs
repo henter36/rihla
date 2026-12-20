@@ -86,7 +86,7 @@ test('preview explains HTTP refusals separately from connection loss, without ap
       assert.equal(error.status,status);
       assert.match(message,expected);
       if(status!==0)assert.doesNotMatch(message,/تحقق من الاتصال/);
-      if(code)assert.ok(!message.includes(code));
+      if(typeof code==='string')assert.ok(!message.includes(code));
       return true;
     });
     assert.deepEqual(calls,[['POST','/trips/'+saved.id+'/reference-visit-edit/preview']]);
