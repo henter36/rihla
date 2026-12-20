@@ -185,5 +185,5 @@ export function wholeReferenceLedgerAccess(db,{ownerId,clock=Date.now,readContex
   const record=readWhole(tripId);
   return record?{kind:record.kind,...record.trip}:null;
  }
- return Object.freeze({claim,complete,recover,approve,list,get,previewVisitEdit,approveVisitEdit});
+ return Object.freeze({claim,complete,recover,approve,list,get,previewVisitEdit,approveVisitEdit,readJob:jobs.readGenerationJob});
 }

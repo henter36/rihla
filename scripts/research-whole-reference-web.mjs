@@ -11,7 +11,7 @@ try{
   console.log(address);
   console.log('Temporary operator token (enter manually): '+host.accounts[0].token);
   console.log('Use the approved pilot directory and usage ledger; never change directories to retry.');
-  console.log('Trip storage is temporary; the provider claim/report remain in the approved directory.');
+  console.log(host.tripStoragePersistent?'Trip storage persists for this public pilot; sessions remain temporary.':'Trip storage is temporary; the provider claim/report remain in the approved directory.');
   for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{
    host.close().then(()=>console.log(JSON.stringify(host.pilotEvidence()))).catch(()=>{process.exitCode=1});
   });
