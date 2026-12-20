@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import {initializeGenerationJobMetadata} from '../server/generation-job-store.mjs';
 import {GENERATION_LIMITS} from '../server/itinerary-planner.mjs';
 import {flexibleFixtureAttemptAccess} from '../server/flexible-plan-attempt-fixture.mjs';
@@ -285,4 +286,78 @@ test('v28 does not claim a protected schedule is ready or create protected facts
  const g=proposalFixture(t);
  g.model.plan.suggestedProgram.days[0].visits[0].protectedActivityId='invented';
  await assert.rejects(g.access().start(g.request),{code:'FLEXIBLE_MODEL_PLAN_INVALID'});
+});
+
+// #614: exercise the actual application serializer against the same offline attempt,
+// approval and read path, not a body composed by the backend test itself.
+const require=createRequire(import.meta.url);
+const tripRequest=require('../mobile/ui/trip-request-model.cjs');
+const unifiedClient=require('../mobile/ui/unified-trip-client.cjs');
+const clientAccount={origin:'الرياض',adults:2,children:1,ages:[null]};
+function clientRequest(when){
+ const request=tripRequest.setField(tripRequest.newRequest({id:'synthetic-client',now}),'destination','إسبانيا');
+ return when===null?request:tripRequest.setField(request,'when',when);
+}
+const clientIds={requestId:sample.request.requestId,authorizationRef:'synthetic-client-authorization'};
+function clientBody(request){
+ const approved=tripRequest.grantConsent(request,clientAccount,now);
+ const built=unifiedClient.toUnifiedRequest(approved,clientAccount,clientIds);
+ assert.equal(built.ok,true,JSON.stringify(built.errors));
+ assertSchema('UnifiedTripRequestProposed',built.body);
+ return built.body;
+}
+const emptyTiming={startDate:null,endDate:null,window:null,durationDays:null,season:null};
+const holiday=(start,end)=>({mode:'holiday',holiday:{id:'fixture-holiday',name:'إجازة اختبار',days:9,start,end}});
+const holidayTiming=(start,end)=>({...emptyTiming,window:{startDate:start,endDate:end,label:'إجازة اختبار',source:'holiday'},durationDays:9});
+const timingCases=[
+ ['no dates',null,emptyTiming],
+ ['departure only',{mode:'dates',start:'2027-01-14'},{...emptyTiming,startDate:'2027-01-14'}],
+ ['return only',{mode:'dates',end:'2027-01-19'},{...emptyTiming,endDate:'2027-01-19'}],
+ ['month and duration',{mode:'month',month:'يناير',length:'أسبوع'},{...emptyTiming,season:'يناير',durationDays:7}],
+ ['holiday with both bounds',holiday('2027-01-10','2027-01-18'),holidayTiming('2027-01-10','2027-01-18')],
+ ['holiday with lower bound',holiday('2027-01-10',null),holidayTiming('2027-01-10',null)],
+ ['holiday with upper bound',holiday(null,'2027-01-18'),holidayTiming(null,'2027-01-18')],
+ ['holiday without bounds',holiday(null,null),holidayTiming(null,null)]
+];
+for(const [label,when,expected] of timingCases){
+ test('actual client flexible round-trip: '+label,async t=>{
+  const f=connectedFixture(t),request=clientRequest(when);
+  assert.equal(tripRequest.timing(request).kind,'flexible');
+  f.request=clientBody(request);
+  assert.deepEqual(f.request.timing,expected);
+  f.trusted.request=structuredClone(f.request);
+  const draft=await f.access().start(f.request);
+  assert.equal(draft.status,'draft_ready');
+  const view=unifiedClient.flexiblePlanView(draft.outcome);
+  assert.equal(view.kind,'flexible');
+  assert.equal(view.cost,null);
+  assert.equal(view.stops[0].experiences[0].sourced,true);
+  const saved=await generateAndSave(f);
+  assert.deepEqual(saved.timing,expected);
+  assert.deepEqual(unifiedClient.flexiblePlanView(f.read(saved.id)),view);
+  assert.equal(f.calls(),1);
+ });
+}
+test('explicit travel dates remain dated and cannot dispatch through the flexible attempt',async t=>{
+ const f=connectedFixture(t);
+ const request=clientRequest({mode:'dates',start:'2027-01-10',end:'2027-01-18'});
+ assert.equal(tripRequest.timing(request).kind,'dated');
+ f.request=clientBody(request);
+ assert.deepEqual(f.request.timing,{...emptyTiming,startDate:'2027-01-10',endDate:'2027-01-18',durationDays:9});
+ f.trusted.request=structuredClone(f.request);
+ await assert.rejects(f.access().start(f.request),{code:'FLEXIBLE_REQUEST_REVIEW_REQUIRED'});
+ assert.equal(f.calls(),0);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_attempts').get().n,0);
+});
+test('client timing changes require renewed authorization and cannot recover the old draft',async t=>{
+ const f=connectedFixture(t),request=clientRequest(holiday('2027-01-10','2027-01-18'));
+ f.request=clientBody(request);
+ f.trusted.request=structuredClone(f.request);
+ await f.access().start(f.request);
+ const approved=tripRequest.grantConsent(request,clientAccount,now);
+ const changed=tripRequest.setField(approved,'when',holiday('2027-01-11','2027-01-19'));
+ assert.equal(unifiedClient.toUnifiedRequest(changed,clientAccount,clientIds).ok,false);
+ await assert.rejects(f.access().start(clientBody(changed)),{code:'FLEXIBLE_FIXTURE_AUTHORIZATION_REQUIRED'});
+ assert.equal(f.calls(),1);
+ assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM owned_generation_drafts').get().n,1);
 });
