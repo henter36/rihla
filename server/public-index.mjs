@@ -3,6 +3,7 @@ import {createLibraryPartnerMatches} from './library-partner-matches.mjs';
 // Storage and outbound search-hint permissions are distinct, fail closed.
 import {DatabaseSync} from 'node:sqlite';
 import {createPublicImages} from './public-images.mjs';
+import {publicPageQueryAllowed} from './public-source-url.mjs';
 import {createPublicPlaceIdentityRegistry} from './public-place-identity.mjs';
 import {diagnoseLibrary} from './library-quality.mjs';
 import {createHash,randomInt,randomUUID} from 'node:crypto';
@@ -28,10 +29,10 @@ const prefix=x=>typeof x==='string'&&x.length<=300&&/^\/[A-Za-z0-9/_~.+-]*$/.tes
 function permittedURL(raw,p){
  try{
   const u=new URL(raw);
-  if(!text(raw,2000)||u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash||u.hostname!==p.host||!(p.pathPrefix==='/'||u.pathname===p.pathPrefix||u.pathname.startsWith(p.pathPrefix+'/'))||u.pathname.includes('%')){
+  if(!text(raw,2000)||u.protocol!=='https:'||u.username||u.password||u.port||u.hash||u.hostname!==p.host||!(p.pathPrefix==='/'||u.pathname===p.pathPrefix||u.pathname.startsWith(p.pathPrefix+'/'))||u.pathname.includes('%')){
    return null;
   }
-  return u.href;
+  return publicPageQueryAllowed(u)?u.href:null;
  }catch{return null}
 }
 export function policyTemplate(){return {version:1,policies:[]}}
