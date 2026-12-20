@@ -93,7 +93,7 @@ function transport(segment,j) {
   const route = 'من '+segment.fromPlace.name+' إلى '+segment.toPlace.name;
   const depart=localTime(segment.departAt,endpoint(j,segment.fromStopId));
   const arrive=localTime(segment.arriveAt,endpoint(j,segment.toStopId));
-  const sameDay=depart && arrive && depart.date===arrive.date;
+  const sameDay=depart?.date===arrive?.date;
   const times=[
     depart && 'المغادرة '+localLabel(depart),
     arrive && 'الوصول '+(sameDay?arrive.clock:localLabel(arrive))
