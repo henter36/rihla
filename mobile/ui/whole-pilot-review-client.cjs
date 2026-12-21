@@ -33,7 +33,7 @@ function validLeg(l,i){
   Array.isArray(l.diagnostics)&&l.diagnostics.every(code=>string(code));
 }
 function validDay(d){
- if(!keys(d,DAY)||!string(d.dayId)||![d.claimed,d.projected,d.excluded,d.unmatchedProjected].every(integer)||
+ if(!keys(d,DAY)||!string(d.dayId)||![d.claimed,d.projected,d.excluded,d.unmatchedProjected].every(n=>integer(n))||
   !Array.isArray(d.legs)||!d.legs.every((leg,i)=>validLeg(leg,i)))return false;
  const kept=d.legs.filter(l=>l.retained).length;
  return d.claimed===d.legs.length&&d.excluded===d.claimed-kept&&d.projected===kept+d.unmatchedProjected;
