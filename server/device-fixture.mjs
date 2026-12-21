@@ -163,7 +163,8 @@ function legacyDeviceHandler({bookingChanges,generationStrategy,modelFirst,handl
 function fixtureSession(scope,{generationStrategy,replay,unifiedScenario,referencePartial}){
  if(generationStrategy==='dated_fixture'){return createDatedDeviceSession({scope})}
  if(generationStrategy==='unified_fixture'){return createUnifiedDeviceSession({scope,scenario:unifiedScenario})}
- return createReferenceDeviceSession({scope,replay,partial:referencePartial});
+ if(generationStrategy==='reference_model'){return createReferenceDeviceSession({scope,replay,partial:referencePartial})}
+ throw fail('FIXTURE_GENERATION_STRATEGY_INVALID');
 }
 function referenceDeviceServer(binding,tls,token,options){
  const {generationStrategy,replay,referencePartial}=options;
