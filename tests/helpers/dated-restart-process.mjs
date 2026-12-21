@@ -34,6 +34,7 @@ function verify(db){
  const {trips}=reader.list();
  assert.equal(trips.length,1);
  assert.equal(trips[0].id,draft.tripId);
+ assert.equal(trips[0].readiness,'conditional');
  assert.deepEqual(reader.read(trips[0].id),expected);
  assert.deepEqual(reader.saveFirst(save),expected);
  assert.equal(db.prepare('SELECT total_changes() AS n').get().n,before);
