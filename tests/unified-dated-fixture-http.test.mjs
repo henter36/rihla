@@ -16,15 +16,16 @@ async function host(t){
  await once(f.server,'listening');
  t.after(()=>{f.server.closeAllConnections();f.server.close()});
  const origin='http://127.0.0.1:'+f.server.address().port;
- async function call(path,status,body,token=f.token){
+ async function request(path,status,body,token=f.token){
   const headers={'Content-Type':'application/json'};
   if(token){headers.Authorization='Bearer '+token}
-  const res=await fetch(origin+root+path,{headers,method:body===undefined?'GET':'POST',body:JSON.stringify(body)});
+  const res=await fetch(origin+path,{headers,method:body===undefined?'GET':'POST',body:JSON.stringify(body)});
   assert.equal(res.status,status,path);
   assert.equal(res.headers.get('cache-control'),'no-store');
   return res.json();
  }
- return {call,token:f.token,cleanup:f.cleanup};
+ const call=(path,...args)=>request(root+path,...args);
+ return {call,request,token:f.token,cleanup:f.cleanup};
 }
 test('dated HTTP walks all five routes with no duplicate save or inferred transport',async t=>{
  const {call}=await host(t);
@@ -78,4 +79,35 @@ test('isolated fixture hosts check live authorization on every request',async t=
 test('dated mode cannot enable booking changes or mix reference replay',()=>{
  assert.throws(()=>createFixtureServer({generationStrategy:'dated_fixture',bookingChanges:true}),{code:'FIXTURE_BOOKING_MODE_INVALID'});
  assert.throws(()=>createFixtureServer({generationStrategy:'dated_fixture',referenceReplay:{}}),{code:'FIXTURE_GENERATION_STRATEGY_INVALID'});
+});
+
+test('web connection probe and shell load use authenticated empty native lists before and after a dated save',async t=>{
+ const {request,call}=await host(t);
+ const health=await request('/health',200,undefined,null);
+ assert.equal(health.fixture,true);
+ assert.equal(health.generationStrategy,'dated_fixture');
+ assert.deepEqual(await request('/trips',200),[]);
+ assert.deepEqual(await request('/me/trips',200),{trips:[]});
+ assert.deepEqual(await call(requestPath,404),{error:'NOT_FOUND'});
+ assert.deepEqual(await call('/requests',200,stage),draft);
+ assert.deepEqual(await call('/save',200,save),expected);
+ assert.deepEqual(await request('/trips',200),[]);
+ assert.deepEqual(await request('/me/trips',200),{trips:[]});
+ const list=await call('/trips',200);
+ assert.equal(list.trips.length,1);
+ assert.equal(list.trips[0].id,draft.tripId);
+ assert.deepEqual(await call(detail,200),expected);
+});
+test('connection probes reject missing, foreign or revoked credentials and cannot write native trips',async t=>{
+ const a=await host(t),b=await host(t);
+ const denied={error:'SESSION_NOT_LIVE'};
+ for(const path of ['/trips','/me/trips']){
+  assert.deepEqual(await a.request(path,401,undefined,null),denied);
+  assert.deepEqual(await a.request(path,401,undefined,b.token),denied);
+  assert.deepEqual(await a.request(path,404,{}),{error:'NOT_FOUND'});
+ }
+ assert.deepEqual(await a.request('/trips/'+draft.tripId,404),{error:'NOT_FOUND'});
+ a.cleanup();
+ assert.deepEqual(await a.request('/trips',401),denied);
+ assert.deepEqual(await a.request('/me/trips',401),denied);
 });
