@@ -60,7 +60,31 @@ test('diagnostics only retain counts and exclusions, including duplicate leg ide
  assert.deepEqual([day.claimed,day.projected,day.excluded,day.unmatched],[2,0,2,0]);
  assert.deepEqual(day.legs.map(l=>l.number),[1,2]);
  assert.ok(day.legs.every(l=>l.reason.includes('فعالية غير مؤكدة')));
- assert.deepEqual(v.pending,[{day:2,text:'وصلة انتقال مفقودة'}]);
+ assert.deepEqual(v.pending.map(({day,text})=>({day,text})),[{day:2,text:'وصلة انتقال مفقودة'}]);
+});
+test('diagnostic keys preserve duplicate occurrences and distinct codes, days and subjects across reordering',()=>{
+ const raw=structuredClone(diagnosticsOnly);
+ const first={code:'UNRECOGNIZED_A',dayId:'d1',subjectId:'visit-a'};
+ const sameText={...first,code:'UNRECOGNIZED_B'};
+ const otherDay={...first,dayId:'d2'};
+ const otherSubject={...first,subjectId:'visit-b'};
+ raw.issues=[first,sameText,{...first},otherDay,otherSubject];
+ raw.pending=[first,{...first}];
+ raw.dailyLegAudit[1].legs[0].diagnostics=[first.code,sameText.code,first.code];
+ const before=reviewView(raw);
+ assert.equal(before.issues.length,5);
+ assert.equal(new Set(before.issues.map(d=>d.key)).size,5);
+ assert.equal(new Set(before.issues.map(d=>d.text)).size,1);
+ assert.equal(new Set(before.pending.map(d=>d.key)).size,2);
+ const beforeNotes=before.audit[1].legs[0].diagnostics;
+ assert.equal(new Set(beforeNotes.map(d=>d.key)).size,3);
+ assert.equal(new Set(beforeNotes.map(d=>d.text)).size,1);
+ raw.issues=[otherDay,otherSubject,first,{...first},sameText];
+ raw.dailyLegAudit[1].legs[0].diagnostics=[sameText.code,first.code,first.code];
+ const after=reviewView(raw);
+ assert.deepEqual(after.issues.map(d=>d.key),[3,4,0,2,1].map(i=>before.issues[i].key));
+ assert.deepEqual(after.audit[1].legs[0].diagnostics.map(d=>d.key),[1,0,2].map(i=>beforeNotes[i].key));
+ assert.deepEqual(after.pending,before.pending);
 });
 test('changed current verdict is not proof of a saveable draft or independent provider execution',()=>{
  const raw={...structured,currentResult:'conditional_draft',resultMatches:false,projectionMatches:false,
@@ -140,6 +164,9 @@ test('dedicated screen has no general source or save route, and never automatica
  assert.match(screen,/setCode\(''\)/);
  assert.match(screen,/reviewOnly\/>/);
  assert.match(screen,/لا يصبح قابلاً للحفظ/);
+ assert.match(screen,/key=\{item.key\}/);
+ assert.match(screen,/key=\{note.key\}>\{note.text\}/);
+ assert.doesNotMatch(screen,/key=\{i\}/);
 });
 
 test('isolated same-origin export serves static UI, forwards only the fixed authenticated local GET',async t=>{
