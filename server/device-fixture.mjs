@@ -160,8 +160,15 @@ function legacyDeviceHandler({bookingChanges,generationStrategy,modelFirst,handl
   };
 }
 
-function fixtureSession(scope,{generationStrategy,replay,unifiedScenario,referencePartial}){
- if(generationStrategy==='dated_fixture'){return createDatedDeviceSession({scope})}
+// Opt-in synthetic restart proof. No caller-provided token, host or database handle.
+export function createDatedRestartTestServer({directory,reopen,testOnly}={}){
+ if(testOnly!==true||typeof reopen!=='boolean'){throw fail('BACKGROUND_PROOF_FIXTURE_REQUIRED')}
+ return referenceDeviceServer(fixtureBinding('127.0.0.1'),undefined,fixtureToken(),{
+  generationStrategy:'dated_fixture',restartProof:{directory,reopen,testOnly}
+ });
+}
+function fixtureSession(scope,{generationStrategy,replay,unifiedScenario,referencePartial,restartProof}){
+ if(generationStrategy==='dated_fixture'){return createDatedDeviceSession({scope,restartProof})}
  if(generationStrategy==='unified_fixture'){return createUnifiedDeviceSession({scope,scenario:unifiedScenario})}
  if(generationStrategy==='reference_model'){return createReferenceDeviceSession({scope,replay,partial:referencePartial})}
  throw fail('FIXTURE_GENERATION_STRATEGY_INVALID');
@@ -189,7 +196,7 @@ function referenceDeviceServer(binding,tls,token,options){
   if(req.method==='GET'&&req.url==='/health'){
    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
    res.end(JSON.stringify({status:'ok',mode:'synthetic-device-fixture',fixture:true,openaiConfigured:false,
-    mapsConfigured:false,providerResponses:replay===undefined?'synthetic':'saved_public_report',database:'memory',bookingChanges:false,generationStrategy,...(referencePartial?{referencePlanVersion:3}:{})}));
+    mapsConfigured:false,providerResponses:replay===undefined?'synthetic':'saved_public_report',database:options.restartProof?'temporary-proof':'memory',bookingChanges:false,generationStrategy,...(referencePartial?{referencePlanVersion:3}:{})}));
    return;
   }
   return requests.run(scopeFor(req),()=>session.handler(req,res));

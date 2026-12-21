@@ -1,5 +1,5 @@
 // #598 / #786: isolated device host only. No generation, provider or production routes.
-import {createUnifiedFixtureDatabase} from './unified-fixture-database.mjs';
+import {createUnifiedFixtureDatabase,openBackgroundProofDatabase} from './unified-fixture-database.mjs';
 import {createDatedFixtureSession} from './unified-dated-fixture-context.mjs';
 import {matchesUnifiedFixtureShape} from './unified-saved-fixture-reader.mjs';
 
@@ -52,13 +52,14 @@ function send(res,status,value){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
  res.end(JSON.stringify(value));
 }
-export function createDatedDeviceSession({scope,clock=Date.now}){
- const db=createUnifiedFixtureDatabase();
+export function createDatedDeviceSession({scope,clock=Date.now,restartProof}){
+ const backgroundProof=restartProof!==undefined;
+ const db=backgroundProof?openBackgroundProofDatabase(restartProof.directory,restartProof):createUnifiedFixtureDatabase();
  // Create only inside an authenticated request. The host resolves scope
  // through AsyncLocalStorage afresh, even when the session already exists.
  let active;
  function session(){
-  active??=createDatedFixtureSession(db,{scope,clock,referenceFixtures:true});
+  active??=createDatedFixtureSession(db,{scope,clock,referenceFixtures:true,backgroundProof});
   return active;
  }
  async function handler(req,res){
