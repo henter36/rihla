@@ -51,10 +51,22 @@ function referenceHeaders(health) {
     ? {'X-Rihla-Reference-Plan-Version': '3'} : {};
 }
 
+// #786: isolated synthetic fixture. Other hosts must not enter this shell.
+function datedFixtureConnection(root,token,health) {
+  if(health?.generationStrategy!=='dated_fixture')return false;
+  const local=/^http:\/\/(?:127\.0\.0\.1|localhost):[1-9]\d{0,4}$/.test(root);
+  const synthetic=health.fixture===true&&health.mode==='synthetic-device-fixture'&&health.providerResponses==='synthetic';
+  if(!local||!synthetic||!/^rihla-fixture-[a-f0-9]{48}$/.test(token)){
+    throw new Error('اتصال الوجهة المؤرخة متاح فقط لخادم الاختبار المحلي ورمز جلسته المؤقت.');
+  }
+  return true;
+}
+
 function createApiSource({base, token, health, fetcher = globalThis.fetch, timeoutMs = 15000}) {
   if (!base || !token) throw new Error('عنوان الخادم والرمز مطلوبان');
   const root = trimSlashes(base);
   const operatorPilot = validateOperatorConnection(root,token,health);
+  const datedFixture=datedFixtureConnection(root,token,health);
   async function call(method, path, body) {
     const headers = {Authorization: 'Bearer ' + token, ...referenceHeaders(health)};
     const init = {method, headers};
@@ -68,7 +80,9 @@ function createApiSource({base, token, health, fetcher = globalThis.fetch, timeo
     return data;
   }
   const partialRemoval=health?.fixture===true&&health.generationStrategy==='reference_model'&&health.referencePlanVersion===3;
-  const tab = health?.fixture === true ? require('./pending-tab.cjs').pendingTab(root, token, health) : null;
+  // The dated fixture has a fixed, server-owned request ID. GET recovers it
+  // after a new token is entered; never move credential-bound tab storage.
+  const tab = health?.fixture === true&&!datedFixture ? require('./pending-tab.cjs').pendingTab(root, token, health) : null;
   // Read the dedicated fixed ID before dispatch. Even a lost tab must not resend
   // a known job. The server's durable claim still guards host restarts.
   async function acceptOperatorJob(body){
@@ -82,7 +96,7 @@ function createApiSource({base, token, health, fetcher = globalThis.fetch, timeo
   const whole=wholeSource(health)?{acceptWholeJob}:{};
   const visitEdit=wholeSource(health)&&health.referenceVisitEditVersion===1
     ? require('./visit-readback.cjs').editApi(call) : null;
-  return {preview: false, ...whole, visitEdit, operatorPilot, partialRemoval, pendingTab: tab, get: path => call('GET', path), put: (path, body) => call('PUT', path, body), post: (path, body) => call('POST', path, body), delete: path => call('DELETE', path)};
+  return {preview: false, ...whole, visitEdit, operatorPilot, datedFixture, partialRemoval, pendingTab: tab, get: path => call('GET', path), put: (path, body) => call('PUT', path, body), post: (path, body) => call('POST', path, body), delete: path => call('DELETE', path)};
 }
 
 module.exports = {createApiSource, localToday, referenceHeaders};
