@@ -62,6 +62,20 @@ test('quoted or hidden script lookalikes and malformed JSON do not become source
  ])assert.equal(read(root,{html}),null);
 });
 
+test('nested example containers do not create observations or displace a real one',()=>{
+ const hidden=script({...root,name:'Hidden example'}),visible=script(root);
+ for(const tag of ['template','pre','code']){
+  const contents='<'+tag+'><'+tag+'></'+tag+'>'+hidden+'</'+tag+'>';
+  assert.equal(read(root,{html:contents}),null);
+  assert.deepEqual(read(root,{html:contents+visible}),read());
+ }
+ const mixed='<template><pre><code>'+hidden+'</code></pre><script>const text = "</template>";</script>'+hidden+'</template>';
+ assert.equal(read(root,{html:mixed}),null);
+ assert.deepEqual(read(root,{html:mixed+visible}),read());
+ assert.equal(read(root,{html:'<plaintext>literal</plaintext>'+hidden}),null);
+ assert.deepEqual(read(root,{html:visible+'<plaintext>literal</plaintext>'+hidden}),read());
+});
+
 test('already-read page evidence feeds the existing whole-trip intake without an extra model request or plan change',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'rihla-source-observation-')),file=join(dir,'index.sqlite');
  let db=openPublicIndex(file,policy,{clock:()=>now});

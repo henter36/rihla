@@ -67,12 +67,22 @@ function tagEnd(html,start){
  }
  return -1;
 }
+const exampleContainers=new Set(['template','pre','code']);
+const rawContainers=new Set(['script','style','title','textarea','xmp','iframe','noembed','noframes']);
+function skipExampleTag(tag,closing,stack){
+ if(closing){
+  if(stack.at(-1)===tag)stack.pop();
+  return true;
+ }
+ if(!exampleContainers.has(tag))return false;
+ stack.push(tag);
+ return true;
+}
 function sourceScripts(html){
- const scripts=[];
- // A bounded HTML tokenizer for source scripts. Skip comments, quoted
- // attributes and raw/example containers rather than searching their text.
- const opening=/<!--|<([a-z][\w:-]*)(?=[\s/>])/gi;
- const containers=new Set(['script','style','title','textarea','template','pre','code','xmp','iframe','noembed','noframes','plaintext']);
+ const scripts=[],examples=[];
+ // Skip comments, quoted attributes and raw/example containers. The latter
+ // may nest; skipping only the first closing tag leaks an outer example.
+ const opening=/<!--|<(\/?)([a-z][\w:-]*)(?=[\s/>])/gi;
  let match;
  while((match=opening.exec(html))){
   if(match[0]==='<!--'){
@@ -80,18 +90,21 @@ function sourceScripts(html){
    if(end===-1)break;
    opening.lastIndex=end+3;continue;
   }
-  const tag=match[1].toLowerCase(),endOfTag=tagEnd(html,opening.lastIndex);
+  const tag=match[2].toLowerCase(),endOfTag=tagEnd(html,opening.lastIndex);
   if(endOfTag===-1)break;
   const attrs=html.slice(opening.lastIndex,endOfTag);
   opening.lastIndex=endOfTag+1;
-  if(!containers.has(tag))continue;
+  if(skipExampleTag(tag,match[1]==='/',examples))continue;
+  // In HTML plaintext consumes the rest of the document, including </plaintext>.
+  if(tag==='plaintext')break;
+  if(!rawContainers.has(tag))continue;
   const closing=new RegExp('</'+tag+'\\s*>','gi');
   closing.lastIndex=opening.lastIndex;
   const end=closing.exec(html);
   if(!end)break;
   const content=html.slice(opening.lastIndex,end.index);
   opening.lastIndex=closing.lastIndex;
-  if(tag==='script'&&scriptType(attrs)?.toLowerCase()==='application/ld+json')scripts.push(content);
+  if(!examples.length&&tag==='script'&&scriptType(attrs)?.toLowerCase()==='application/ld+json')scripts.push(content);
  }
  return scripts;
 }
