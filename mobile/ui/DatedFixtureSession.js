@@ -49,18 +49,18 @@ export default function DatedFixtureSession({source,onExit}){
   finally{lock.current=false;setBusy(false)}
  },[]);
  const refresh=useCallback(()=>run(api.discover,result=>{setState(result);setOpened(null)}),[api,run]);
- useEffect(()=>{void refresh()},[refresh]);
+ useEffect(()=>{refresh()},[refresh]);
  function stage(){
   if(lock.current||attempts.current.stage)return;
   attempts.current.stage=true;
-  void run(api.stage,setState);
+  run(api.stage,setState);
  }
  function save(){
   if(lock.current||attempts.current.save)return;
   attempts.current.save=true;
-  void run(()=>api.save(state.current),setState);
+  run(()=>api.save(state.current),setState);
  }
- const open=id=>void run(()=>api.open(state,id),setOpened);
+ const open=id=>run(()=>api.open(state,id),setOpened);
  const preview=state?.current?.status==='preview';
  return <ResultSourceContext.Provider value="synthetic"><SafeAreaView style={{flex:1,backgroundColor:c.bg}}>
   <ScrollView contentContainerStyle={{padding:16,gap:12,paddingBottom:40}}>

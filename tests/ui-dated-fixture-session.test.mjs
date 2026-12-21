@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fork} from 'node:child_process';
+import {once} from 'node:events';
 import {createApiSource} from '../mobile/ui/api-source.cjs';
 import {datedApi,view,ROOT,REQUEST} from '../mobile/ui/dated-fixture-client.cjs';
 import {datedJourneyRows,wholePlan} from '../mobile/ui/whole-journey.cjs';
@@ -12,34 +16,38 @@ const base='http://127.0.0.1:8788';
 const token=n=>'rihla-fixture-'+n.repeat(48);
 const request=ROOT+'/requests/'+REQUEST;
 function reply(value,status=200){return {ok:status<400,status,json:async()=>structuredClone(value)}}
+function readFixture(state,path){
+ if(path===request)return state.current?reply(state.current):reply({error:'NOT_FOUND'},404);
+ if(path===ROOT+'/trips')return reply(state.current?.status==='saved'?list:{trips:[]});
+ if(path===ROOT+'/trips/'+draft.tripId){
+  const result=structuredClone(state.current);
+  if(state.alter)result.journey.lodging[0].options.pop();
+  return reply(result);
+ }
+ throw new Error('unexpected read');
+}
+function writeFixture(state,path,body){
+ if(path===ROOT+'/requests'){
+  assert.deepEqual(body,{requestId:REQUEST});state.current=structuredClone(draft);
+  if(state.loseStage)throw new Error('lost response');
+  return reply(state.current);
+ }
+ if(path===ROOT+'/save'){
+  assert.deepEqual(body,save);state.current=structuredClone(saved);
+  if(state.loseSave)throw new Error('lost response');
+  return reply(state.current);
+ }
+ throw new Error('unexpected write');
+}
 function fixture(){
  const calls=[];
- let current=null,loseStage=false,loseSave=false,alter=false;
+ const state={current:null,loseStage:false,loseSave:false,alter:false};
  const connect=key=>datedApi(createApiSource({base,token:token(key),health,fetcher:async(url,init)=>{
   const path=url.slice(base.length),body=init.body&&JSON.parse(init.body);
   calls.push({path,method:init.method,body});
-  if(init.method==='GET'){
-   if(path===request)return current?reply(current):reply({error:'NOT_FOUND'},404);
-   if(path===ROOT+'/trips')return reply(current?.status==='saved'?list:{trips:[]});
-   if(path===ROOT+'/trips/'+draft.tripId){
-    const result=structuredClone(current);
-    if(alter)result.journey.lodging[0].options.pop();
-    return reply(result);
-   }
-  }
-  if(path===ROOT+'/requests'){
-   assert.deepEqual(body,{requestId:REQUEST});current=structuredClone(draft);
-   if(loseStage)throw Error('lost response');
-   return reply(current);
-  }
-  if(path===ROOT+'/save'){
-   assert.deepEqual(body,save);current=structuredClone(saved);
-   if(loseSave)throw Error('lost response');
-   return reply(current);
-  }
-  throw Error('unexpected request');
+  return init.method==='GET'?readFixture(state,path):writeFixture(state,path,body);
  }}));
- return {connect,calls,loseStage(){loseStage=true},loseSave(){loseSave=true},alter(){alter=true}};
+ return {connect,calls,loseStage(){state.loseStage=true},loseSave(){state.loseSave=true},alter(){state.alter=true}};
 }
 
 test('dated API capability requires exact synthetic local mode and never uses pending-tab',()=>{
@@ -109,4 +117,55 @@ test('dated days retain model picks and alternatives without a fictitious depart
  assert.doesNotMatch(rows('d4'),/خيارات المبيت/);
  assert.equal(view(draft).plan.days.length,4);
  assert.equal(draft.journey.estimatedTotalCost,null);
+});
+
+// Actual synthetic process/SQLite proof, using the same client that the Expo
+// component calls. Tokens travel only through private IPC and are not logged.
+async function withProcess(mode,directory,calls,check){
+ const entry=new URL('../scripts/dated-restart-fixture.mjs',import.meta.url);
+ const child=fork(entry,[mode,directory],{execArgv:[],stdio:['ignore','ignore','ignore','ipc'],timeout:30000});
+ const exit=once(child,'exit');
+ try{
+  const [info]=await Promise.race([once(child,'message'),exit.then(()=>[null])]);
+  assert.ok(info?.port);
+  const root='http://127.0.0.1:'+info.port;
+  const h=await (await fetch(root+'/health')).json();
+  const source=createApiSource({base:root,token:info.token,health:h,fetcher:(url,init)=>{
+   calls.push([init.method,new URL(url).pathname]);
+   return fetch(url,init);
+  }});
+  await check(datedApi(source),info.token);
+ }finally{
+  if(child.connected)child.disconnect();
+  const [code]=await exit;
+  assert.equal(code,0);
+ }
+}
+test('actual dated fixture processes persist the complete preview and saved program with read-only reopen',async t=>{
+ const directory=mkdtempSync(join(tmpdir(),'rihla-dated-ui-'));
+ t.after(()=>rmSync(directory,{recursive:true,force:true}));
+ const calls=[];
+ let firstToken,secondToken,preview,result;
+ await withProcess('--create',directory,calls,async(api,key)=>{
+  firstToken=key;
+  assert.equal((await api.discover()).current,null);
+  preview=(await api.stage()).current;
+  assert.equal(preview.status,'preview');
+ });
+ await withProcess('--reopen',directory,calls,async(api,key)=>{
+  assert.ok(key!==firstToken);
+  secondToken=key;
+  assert.deepEqual((await api.discover()).current,preview);
+  result=await api.save(preview);
+  assert.deepEqual(result.current,{...preview,status:'saved'});
+ });
+ const after=calls.length;
+ await withProcess('--reopen',directory,calls,async(api,key)=>{
+  assert.ok(key!==secondToken);
+  const current=await api.discover();
+  assert.deepEqual(current,result);
+  assert.deepEqual(await api.open(current,result.current.tripId),result.current);
+ });
+ assert.ok(calls.slice(after).every(([method])=>method==='GET'));
+ assert.deepEqual(calls.filter(([method])=>method==='POST').map(([,path])=>path),[ROOT+'/requests',ROOT+'/save']);
 });
