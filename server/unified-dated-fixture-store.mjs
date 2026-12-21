@@ -157,18 +157,41 @@ export function datedFixtureAccess(db,{ownerId,clock=Date.now,assertAccess,readC
   if(!proof.matchesReadback({ownerId,snapshot})){throw stale()}
   return snapshot;
  }
+ function readyPreview(row,requestId){
+  const body=draft.get(ownerId,requestId),time=now();
+  if(row.status!=='draft_ready'||!body||body.expires_at!==row.result_expires_at||
+   body.expires_at!==row.created_at+ttl||time<row.created_at||body.expires_at<=time){throw stale()}
+  const preview=decodePreview(body.body);
+  if(preview.requestId!==requestId||preview.tripId!==row.result_trip_id||preview.revision!==row.result_revision||
+   preview.revision!==1||row.input_fingerprint!==fingerprint(ownerId,row.created_at,preview)){throw invalid()}
+  return {preview,expiresAt:body.expires_at};
+ }
+ // A lookup by request only reads the staged or consumed snapshot. Never
+ // invoke the preview/evidence resolver here: re-checking for approval is
+ // the save transaction's responsibility, not a side effect of recovery.
+ function recover(requestId){
+  assertStorage();
+  if(!uuid(requestId)){throw invalid()}
+  const row=attempt.get(ownerId,requestId);
+  if(!row){return null}
+  authorized(requestId,row.result_trip_id);
+  if(row.status==='saved'){
+   const snapshot=read(row.result_trip_id);
+   if(!snapshot||snapshot.requestId!==requestId){throw invalid()}
+   return snapshot;
+  }
+  const {preview}=readyPreview(row,requestId);
+  if(saved.get(ownerId,preview.tripId)){throw invalid()}
+  return preview;
+ }
  function first(row,command){
-  const body=draft.get(ownerId,command.requestId);
-  if(row.status!=='draft_ready'||!body||row.result_revision!==command.resultRevision||
-   body.expires_at!==row.result_expires_at||body.expires_at!==row.created_at+ttl||body.expires_at<=now()){throw stale()}
-  const preview=decodePreview(body.body),proof=match(preview,command);
-  if(proof.tripId!==row.result_trip_id||proof.revision!==row.result_revision){throw stale()}
-  if(!isDeepStrictEqual(preview,trusted(command.requestId))||
-   row.input_fingerprint!==fingerprint(ownerId,row.created_at,preview)){throw invalid()}
+  if(row.result_revision!==command.resultRevision){throw stale()}
+  const {preview,expiresAt}=readyPreview(row,command.requestId),proof=match(preview,command);
+  if(!isDeepStrictEqual(preview,trusted(command.requestId))){throw invalid()}
   const time=now();
-  if(time<row.created_at||time>=body.expires_at){throw stale()}
+  if(time<row.created_at||time>=expiresAt){throw stale()}
   insert.run(proof.tripId,ownerId,proof.revision,saveEnvelope(preview));
-  if(mark.run(ownerId,command.requestId,proof.tripId,proof.revision,body.expires_at).changes!==1||
+  if(mark.run(ownerId,command.requestId,proof.tripId,proof.revision,expiresAt).changes!==1||
    remove.run(ownerId,command.requestId).changes!==1){throw stale()}
   const snapshot=read(proof.tripId);
   if(!proof.matchesReadback({ownerId,snapshot})){throw invalid()}
@@ -183,5 +206,5 @@ export function datedFixtureAccess(db,{ownerId,clock=Date.now,assertAccess,readC
    return row.status==='saved'?replay(row,command):first(row,command);
   });
  }
- return Object.freeze({stage,read,list,saveFirst});
+ return Object.freeze({stage,recover,read,list,saveFirst});
 }
