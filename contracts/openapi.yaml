@@ -5070,6 +5070,63 @@ paths:
             "application/json":
               schema:
                 {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"FIXTURE_UNAVAILABLE"}}}
+  "/reference-whole-pilot-review/{requestId}":
+    get:
+      tags:
+        - "traveler"
+      summary: "قراءة مرشح Sol‑02 للمراجعة فقط في مضيف المشغّل المعزول"
+      operationId: "readWholePilotReviewOnly"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/whole-pilot-review-display.json"
+      x-notes: "مقترح غير منفذ. GET فقط على مضيف المشغّل المحلي المعزول، جلسة المشغّل الحية ومعرف الطلب الثابت وتهيئة مثبتة خارجيًا، لا اختيار ملف أو ناقل أو بصمة من HTTP. لا كتابة أو تمديد أو توليد أو حفظ أو حجز؛ لا يستهلك من الإذن المدفوع. لا يخزن أو يعرض رد المزود الخام أو البصمات أو المسارات الداخلية. عدم التطابق البنيوي للمرشح يعيد تشخيصًا دون المرشح. non-owner أو معرف غير موجود: 404 دون تسريب؛ لا يعلن الجاهزية حتى عند تغير الحكم الحالي. لا تفعيل إنتاجي. Cache-Control: no-store."
+      security:
+        - devToken: []
+      parameters:
+        - name: "requestId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+            const: "6e1dccfe-de15-4bde-baa4-506254ae67b8"
+      responses:
+        "200":
+          description: "عرض مراجعة لا يتيح الحفظ"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/WholePilotReviewDisplayProposed"
+        "400":
+          description: "معرف طلب غير صالح"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"INVALID_REQUEST"}}}
+        "401":
+          description: "جلسة المشغّل غير صالحة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"SESSION_NOT_LIVE"}}}
+        "404":
+          description: "غير موجود أو خارج صلاحية المشغّل"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"NOT_FOUND"}}}
+        "409":
+          description: "سجل المراجعة غير متاح أو غير مطابق للبصمة والسياق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"REVIEW_NOT_AVAILABLE"}}}
+        "503":
+          description: "تعذر القراءة المحلية دون تنفيذ جديد"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"FIXTURE_UNAVAILABLE"}}}
 components:
   securitySchemes:
     devToken:
@@ -5575,6 +5632,10 @@ components:
     ReferenceLodgingOptionV2Proposed: {"type":"object","additionalProperties":false,"required":["id","name","area","address","pricePerNight","priceEvidence","origin","bookingStatus","protectedBookingId","identity","location","sourceIds"],"properties":{"id":{"type":"string","minLength":1},"name":{"type":"string","minLength":1},"area":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},"address":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},"pricePerNight":{"anyOf":[{"$ref":"#/components/schemas/ReferenceLodgingPriceV2Proposed"},{"type":"null"}]},"priceEvidence":{"$ref":"#/components/schemas/ReferenceFactProposed"},"origin":{"type":"string","enum":["model_suggestion","traveler","email_booking"]},"bookingStatus":{"type":"string","enum":["proposal_only","traveler_reported","confirmed_from_evidence"]},"protectedBookingId":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},"identity":{"$ref":"#/components/schemas/ReferenceFactProposed"},"location":{"$ref":"#/components/schemas/ReferenceFactProposed"},"sourceIds":{"type":"array","items":{"type":"string","minLength":1}}},"description":"خيار مبيت مقترح أو معلوم من سياق المسافر. لا قبول لحجز مؤكد بمجرد قراءة بريد أو اسم فندق؛ يلزم دليل. لا بيانات شخصية أو رقم تأكيد خام.","x-status":"proposed"}
     ReferenceLodgingGroupV2Proposed: {"type":"object","additionalProperties":false,"required":["id","stopId","nights","chosenOptionId","selection","options"],"properties":{"id":{"type":"string","minLength":1},"stopId":{"type":"string","minLength":1},"nights":{"type":"array","items":{"type":"string","format":"date"},"uniqueItems":true,"minItems":1},"chosenOptionId":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},"selection":{"type":"string","enum":["unselected","proposed","traveler_selected","protected"]},"options":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceLodgingOptionV2Proposed"}}},"description":"مجموعة ليال متتالية في محطة مدينة؛ الليلة تاريخ بدء المبيت المحلي. الخيار المبدئي ليس حجزًا. الخيار المختار يحيل إلى عنصر من المجموعة، والمحمي يأتي من سياق موثوق. لا مبيت مخترع لليلة انتقال.","x-status":"proposed"}
     ReferenceJourneyDayBindingV2Proposed: {"type":"object","additionalProperties":false,"required":["dayId","stopId","lodgingGroupId"],"properties":{"dayId":{"type":"string","minLength":1},"stopId":{"type":"string","minLength":1},"lodgingGroupId":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]}},"description":"يربط يوم الأنشطة بمحطة المدينة وبالمبيت إن وجد، لا ينسخ بيانات الانتقال أو الحجز. في الرحلة الاختبارية، يجوز أن يشير stopId إلى origin لليوم الأخير بتاريخ الوصول المحلي إذا غادر انتقال العودة آخر محطة في تاريخ سابق. يجب أن تطابق المدينة والمنطقة الزمنية مدينة الانطلاق، وأن يكون lodgingGroupId=null. لا يلزم انتقال يومي إذا كان وقت الوصول معلومًا، ولا توجد زيارة أو حركة يومية، ومرساتا البداية والنهاية تطابقان مرساة وصول انتقال العودة؛ لا يسقط موعد محمي ولا يعاد تمثيل انتقال العودة كتنقل يومي.","x-status":"proposed"}
+    WholePilotReviewDiagnosticProposed: {"type":"object","additionalProperties":false,"required":["code","dayId","subjectId"],"properties":{"code":{"type":"string","minLength":1},"dayId":{"type":["string","null"]},"subjectId":{"type":["string","null"]}},"description":"تشخيص حالي للمرشح، لا إثبات تحقق أو تنفيذ.","x-status":"proposed"}
+    WholePilotReviewLegProposed: {"type":"object","additionalProperties":false,"required":["legId","claimIndex","retained","exclusion","diagnostics"],"properties":{"legId":{"type":"string","minLength":1},"claimIndex":{"type":"integer","minimum":0},"retained":{"type":"boolean"},"exclusion":{"enum":[null,"UNVERIFIED_EVENT_ENDPOINT","UNEXPLAINED_PROJECTION_DIFFERENCE"]},"diagnostics":{"type":"array","items":{"type":"string","minLength":1}}},"allOf":[{"if":{"properties":{"retained":{"const":true}}},"then":{"properties":{"exclusion":{"const":null}}}},{"if":{"properties":{"retained":{"const":false}}},"then":{"properties":{"exclusion":{"enum":["UNVERIFIED_EVENT_ENDPOINT","UNEXPLAINED_PROJECTION_DIFFERENCE"]}}}}],"description":"صف واحد لكل وصلة مدعاة، حسب ترتيب المدخل، لا دمج للمعرفات المكررة.","x-status":"proposed"}
+    WholePilotReviewDayAuditProposed: {"type":"object","additionalProperties":false,"required":["dayId","claimed","projected","excluded","unmatchedProjected","legs"],"properties":{"dayId":{"type":"string","minLength":1},"claimed":{"type":"integer","minimum":0},"projected":{"type":"integer","minimum":0},"excluded":{"type":"integer","minimum":0},"unmatchedProjected":{"type":"integer","minimum":0},"legs":{"type":"array","items":{"$ref":"#/components/schemas/WholePilotReviewLegProposed"}}},"description":"عدادات الوصلات حسب اليوم، التحقق الحسابي والتطابق مسؤولية الخادم.","x-status":"proposed"}
+    WholePilotReviewDisplayProposed: {"type":"object","additionalProperties":false,"required":["kind","requestId","recordedTransport","recordedModel","reportedModel","recordedSearchObserved","providerExecutionVerified","independentReview","recordedResult","currentResult","resultMatches","projectionMatches","metricsMatch","candidateDisplay","candidate","issues","pending","dailyLegAudit","eligibleForSave","bookingExecuted","providerCalls"],"properties":{"kind":{"const":"whole_pilot_review_only"},"requestId":{"const":"6e1dccfe-de15-4bde-baa4-506254ae67b8"},"recordedTransport":{"enum":["configured_provider","injected_test"]},"recordedModel":{"const":"gpt-6.2-sol"},"reportedModel":{"type":["string","null"]},"recordedSearchObserved":{"type":"boolean"},"providerExecutionVerified":{"const":false},"independentReview":{"const":"pending"},"recordedResult":{"const":"review_needed"},"currentResult":{"enum":["review_needed","conditional_draft"]},"resultMatches":{"type":"boolean"},"projectionMatches":{"type":"boolean"},"metricsMatch":{"type":"boolean"},"candidateDisplay":{"enum":["structured","diagnostics_only"]},"candidate":{"anyOf":[{"$ref":"#/components/schemas/ReferenceWholeJourneyV2Proposed"},{"type":"null"}]},"issues":{"type":"array","items":{"$ref":"#/components/schemas/WholePilotReviewDiagnosticProposed"}},"pending":{"type":"array","items":{"$ref":"#/components/schemas/WholePilotReviewDiagnosticProposed"}},"dailyLegAudit":{"type":"array","items":{"$ref":"#/components/schemas/WholePilotReviewDayAuditProposed"}},"eligibleForSave":{"const":false},"bookingExecuted":{"const":false},"providerCalls":{"const":0}},"allOf":[{"if":{"properties":{"candidateDisplay":{"const":"structured"}}},"then":{"properties":{"candidate":{"$ref":"#/components/schemas/ReferenceWholeJourneyV2Proposed"}}}},{"if":{"properties":{"candidateDisplay":{"const":"diagnostics_only"}}},"then":{"properties":{"candidate":{"type":"null"}}}},{"if":{"properties":{"currentResult":{"const":"review_needed"}}},"then":{"properties":{"resultMatches":{"const":true}}}},{"if":{"properties":{"currentResult":{"const":"conditional_draft"}}},"then":{"properties":{"resultMatches":{"const":false},"projectionMatches":{"const":false}}}}],"description":"عرض للمراجعة فقط للحالة العامة Sol‑02. مرشح V2 بنيوي ليس مسودة ولا إذن حفظ. فشل مطابقة مخطط العرض يترك التشخيص ولا يرسل جسمًا خامًا.","x-status":"proposed"}
     ReferenceWholeJourneyV2Proposed: {"type":"object","additionalProperties":false,"required":["version","origin","startDate","endDate","travelers","stops","travelSegments","lodging","dayBindings","referencePlan","bookingExecuted"],"properties":{"version":{"const":2},"origin":{"type":"object","additionalProperties":false,"required":["city","country","zone"],"properties":{"city":{"type":"string","minLength":1},"country":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},"zone":{"type":"string","minLength":1}}},"startDate":{"type":"string","format":"date"},"endDate":{"type":"string","format":"date"},"travelers":{"$ref":"#/components/schemas/TravelerParty"},"stops":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceCityStopV2Proposed"},"minItems":1},"travelSegments":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceJourneyTransportV2Proposed"}},"lodging":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceLodgingGroupV2Proposed"}},"dayBindings":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceJourneyDayBindingV2Proposed"}},"referencePlan":{"$ref":"#/components/schemas/ReferencePlanV2Proposed"},"bookingExecuted":{"const":false}},"description":"عقد رد مقترح لرحلة من مدينة الانطلاق والعودة إليها، مع مسار المدن والليالي والانتقالات الرئيسية والبرنامج اليومي. المعرّف origin محجوز لمدينة المسافر، وكل محطة تربط بمعرف. يتحقق الخادم من التغطية والترتيب والأوقات والليالي والمواعيد المحمية دون إعادة تخطيط. لا تفعيل أو حجز.","x-status":"proposed"}
     ReferenceWholeJourneyDraftV2Proposed: {"type":"object","additionalProperties":false,"required":["status","requestId","expiresAt","trip","journey","canApprove","bookingExecuted"],"properties":{"status":{"const":"itinerary_draft"},"requestId":{"type":"string","format":"uuid"},"expiresAt":{"type":"string","format":"date-time"},"trip":{"$ref":"#/components/schemas/ReferenceTripIdentityProposed"},"journey":{"$ref":"#/components/schemas/ReferenceWholeJourneyV2Proposed"},"canApprove":{"type":"boolean"},"bookingExecuted":{"const":false}},"description":"معاينة كاملة قبل الاعتماد، صيغة مقترحة منفصلة عن مغلف v1 وv2 السابق.","x-status":"proposed"}
     ReferenceWholeJourneySavedV2Proposed: {"type":"object","additionalProperties":false,"required":["kind","id","revision","journey"],"properties":{"kind":{"const":"private_reference_trip"},"id":{"type":"string","format":"uuid"},"revision":{"type":"integer","minimum":1},"journey":{"$ref":"#/components/schemas/ReferenceWholeJourneyV2Proposed"}},"description":"قراءة مقترحة للرحلة الكاملة المعتمدة بنفس المحتوى؛ ليست استجابة مفعلة.","x-status":"proposed"}
