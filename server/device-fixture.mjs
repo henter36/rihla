@@ -12,6 +12,7 @@ import {modelFirstDeviceServices,MODEL_FIRST_DEVICE_ENV} from './model-first-dev
 import {createServer} from './index.mjs';
 import {openOwnedStore} from './owned-store.mjs';
 import {createReferenceDeviceSession} from './reference-device-fixture.mjs';
+import {createDatedDeviceSession} from './unified-dated-fixture-http.mjs';
 import {createUnifiedDeviceSession} from './unified-device-fixture.mjs';
 const DAY=86400000;
 const fail=code=>Object.assign(Error(code),{code});
@@ -86,22 +87,19 @@ export function seedFixture(store,now=Date.now()){
 }
 function validateFixtureOptions({generationStrategy,referenceReplay,unifiedScenario,bookingChanges,token,referencePartial}){
 
- if(!['legacy','model_first','reference_model','unified_fixture'].includes(generationStrategy))throw fail('FIXTURE_GENERATION_STRATEGY_INVALID');
+ if(!['legacy','model_first','reference_model','unified_fixture','dated_fixture'].includes(generationStrategy))throw fail('FIXTURE_GENERATION_STRATEGY_INVALID');
  if(typeof referencePartial!=='boolean'||(referencePartial&&(generationStrategy!=='reference_model'||referenceReplay!==undefined))){throw fail('FIXTURE_GENERATION_STRATEGY_INVALID')}
  if(referenceReplay!==undefined&&generationStrategy!=='reference_model')throw fail('FIXTURE_GENERATION_STRATEGY_INVALID');
  if((unifiedScenario!==undefined)!==(generationStrategy==='unified_fixture'))throw fail('FIXTURE_GENERATION_STRATEGY_INVALID');
  if(typeof bookingChanges!=='boolean')throw fail('FIXTURE_BOOKING_MODE_INVALID');
  if(!/^rihla-fixture-[a-f0-9]{48}$/.test(token))throw fail('FIXTURE_TOKEN_INVALID');
- if(bookingChanges&&['reference_model','unified_fixture'].includes(generationStrategy))throw fail('FIXTURE_BOOKING_MODE_INVALID');
+ if(bookingChanges&&['reference_model','unified_fixture','dated_fixture'].includes(generationStrategy))throw fail('FIXTURE_BOOKING_MODE_INVALID');
 }
 export function createFixtureServer({host='127.0.0.1',tls,token=fixtureToken(),now=Date.now(),bookingChanges=false,generationStrategy='legacy',referenceReplay,unifiedScenario,referencePartial=false}={}){
  const binding=fixtureBinding(host,tls);
  validateFixtureOptions({generationStrategy,referenceReplay,unifiedScenario,bookingChanges,token,referencePartial});
- if(generationStrategy==='reference_model'){
-  return referenceDeviceServer(binding,tls,token,referenceReplay,undefined,referencePartial);
- }
- if(generationStrategy==='unified_fixture'){
-  return referenceDeviceServer(binding,tls,token,undefined,unifiedScenario);
+ if(['reference_model','unified_fixture','dated_fixture'].includes(generationStrategy)){
+  return referenceDeviceServer(binding,tls,token,{generationStrategy,replay:referenceReplay,unifiedScenario,referencePartial});
  }
  return legacyDeviceServer({binding,tls,token,now,bookingChanges,generationStrategy});
 }
@@ -162,7 +160,13 @@ function legacyDeviceHandler({bookingChanges,generationStrategy,modelFirst,handl
   };
 }
 
-function referenceDeviceServer(binding,tls,token,replay,unifiedScenario,referencePartial=false){
+function fixtureSession(scope,{generationStrategy,replay,unifiedScenario,referencePartial}){
+ if(generationStrategy==='dated_fixture'){return createDatedDeviceSession({scope})}
+ if(generationStrategy==='unified_fixture'){return createUnifiedDeviceSession({scope,scenario:unifiedScenario})}
+ return createReferenceDeviceSession({scope,replay,partial:referencePartial});
+}
+function referenceDeviceServer(binding,tls,token,options){
+ const {generationStrategy,replay,referencePartial}=options;
  let live=true;
  const secret=Buffer.from('Bearer '+token);
  // The authorization closure is per request; never share an HTTP request
@@ -178,9 +182,7 @@ function referenceDeviceServer(binding,tls,token,replay,unifiedScenario,referenc
  const requests=new AsyncLocalStorage();
  const authorized=()=>requests.getStore()?.authorized()===true;
  const scope={authorized,assertLive(){if(!authorized())throw fail('SESSION_NOT_LIVE')}};
- const unified=unifiedScenario!==undefined;
- const generationStrategy=unified?'unified_fixture':'reference_model';
- const session=unified?createUnifiedDeviceSession({scope,scenario:unifiedScenario}):createReferenceDeviceSession({scope,replay,partial:referencePartial});
+ const session=fixtureSession(scope,options);
  const cleanup=()=>{if(live){live=false;session.close()}};
  const handle=(req,res)=>{
   if(req.method==='GET'&&req.url==='/health'){
