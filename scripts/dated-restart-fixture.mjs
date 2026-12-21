@@ -29,7 +29,7 @@ server.listen(process.send?0:8788,host,()=>{
   return;
  }
  console.log('Synthetic Madrid and Seville only. No real accounts or providers.');
- console.log('http://'+host+':'+port);
+ console.log('Local test server listening on %s, port %d',host,port);
  console.log('Temporary fixture token (enter manually): '+token);
  console.log('Ctrl-C keeps the test database. Restart with --reopen and the same directory.');
  console.log('Remove the private test directory when finished.');
