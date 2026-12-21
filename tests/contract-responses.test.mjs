@@ -14,7 +14,7 @@ test('current responses no longer reference Unverified; proposed operations rema
   if(line==='      x-status: "current"')current++;
   if(response)assert.ok(!line.includes('/Unverified'),'unverified response');
  }
- assert.equal(proposed,40);// #598 adds five isolated dated-destination transport proposals to the previous 35.
+ assert.equal(proposed,41);// #603 adds only the isolated read-only Sol-02 review proposal.
  assert.equal(current,109);// No existing operation is activated, removed or promoted by #598.
  assert.throws(()=>assertSchema('TripModel',{schemaVersion:1,days:[]}));
  assert.throws(()=>assertSchema('RouteReviewReady',{status:'route_review_blocked',canApprove:false}));
