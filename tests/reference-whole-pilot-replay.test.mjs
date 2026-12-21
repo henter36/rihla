@@ -768,6 +768,21 @@ test('digest pins and trusted transport reject substituted pairs even if their i
  writeFileSync(f.claimPath,f.claimText+' ');
  assert.throws(()=>access.read(SECOND_ID),{code:'PILOT_REVIEW_ARTIFACT_MISMATCH'});
 });
+test('read-only pinned report rejects malformed UTF-8 that has the same lossy text digest',t=>{
+ const artifacts=capture(reviewClaims(),reviewEnv);
+ artifacts.report.reportedModel='synthetic-\uFFFD-model';
+ const f=reviewScenario(t,artifacts),access=f.open();
+ assert.equal(access.read(SECOND_ID).reportedModel,artifacts.report.reportedModel);
+ const correct=readFileSync(f.reportPath),replacement=Buffer.from('\uFFFD'),offset=correct.indexOf(replacement);
+ assert.ok(offset>=0);
+ const corrupted=Buffer.concat([correct.subarray(0,offset),Buffer.from([0xff]),correct.subarray(offset+replacement.length)]);
+ assert.equal(corrupted.toString('utf8'),f.reportText);
+ assert.notEqual(digest(corrupted),digest(correct));
+ writeFileSync(f.reportPath,corrupted);
+ assert.throws(()=>access.read(SECOND_ID),{code:'REFERENCE_WHOLE_ACCEPTANCE_ARTIFACT_INVALID'});
+ writeFileSync(f.reportPath,correct);
+ assert.equal(access.read(SECOND_ID).reportedModel,artifacts.report.reportedModel);
+});
 test('only the dedicated live operator and exact request may read, including after revocation',t=>{
  const f=reviewScenario(t,capture(reviewClaims(),reviewEnv));
  assert.throws(()=>f.open({ownerId:'other'}),{code:'PILOT_WEB_OPERATOR_REQUIRED'});
