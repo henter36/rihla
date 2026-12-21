@@ -141,7 +141,7 @@ export function datedFixtureAccess(db,{ownerId,clock=Date.now,assertAccess,readC
    if(envelope?.kind!==datedKind&&envelope?.snapshot?.kind!=='dated_destination'){continue}
    const trip=checkedTrip(record,envelope);
    trips.push({id:trip.tripId,revision:trip.revision,kind:trip.kind,
-    destination:trip.context.destination,timing:trip.timing});
+    destination:trip.context.destination,timing:trip.timing,readiness:trip.readiness});
   }
   return {trips};
  }
