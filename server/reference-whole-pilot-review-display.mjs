@@ -17,7 +17,7 @@ export function reviewDisplay(view){
   providerExecutionVerified,independentReview,recordedResult,currentResult,resultMatches,
   projectionMatches,metricsMatch,issues,pending,dailyLegAudit,eligibleForSave,bookingExecuted,providerCalls,
   candidateDisplay:structured?'structured':'diagnostics_only',candidate:structured?view.candidate:null};
- if(validateAgainst('WholePilotReviewDisplayProposed',result).length||!dailyLegAudit.every(consistent)){
+ if(validateAgainst('WholePilotReviewDisplayProposed',result).length||!dailyLegAudit.every(day=>consistent(day))){
   throw new Error('INVALID_REVIEW_DISPLAY');
  }
  return result;
