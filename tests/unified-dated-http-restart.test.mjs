@@ -40,13 +40,17 @@ async function withServer(dir,mode,check){
   const health=await (await fetch(base+'/health')).json();
   assert.equal(health.database,'temporary-proof');
   assert.equal(health.openaiConfigured,false);
-  async function call(path,status,body,credential=token){
+  async function request(path,status,body,credential=token){
    const headers={Authorization:'Bearer '+credential,'Content-Type':'application/json'};
-   const response=await fetch(base+root+path,{headers,method:body===undefined?'GET':'POST',body:JSON.stringify(body)});
+   const response=await fetch(base+path,{headers,method:body===undefined?'GET':'POST',body:JSON.stringify(body)});
    assert.equal(response.status,status,path);
    assert.equal(response.headers.get('cache-control'),'no-store');
    return response.json();
   }
+  // The web client probes both native lists on every new connection.
+  assert.deepEqual(await request('/trips',200),[]);
+  assert.deepEqual(await request('/me/trips',200),{trips:[]});
+  const call=(path,...args)=>request(root+path,...args);
   await check(call,token);
   return token;
  }finally{
