@@ -21,7 +21,7 @@ function protocol(child){
    else{task.resolve(packet.result)}
   }
  });
- return (method,params={},sessionId)=>new Promise((resolve,reject)=>{
+ return (method,params,sessionId)=>new Promise((resolve,reject)=>{
   const id=++next;
   const timer=setTimeout(()=>{
    pending.delete(id);
