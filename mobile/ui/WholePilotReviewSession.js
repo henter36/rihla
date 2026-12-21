@@ -56,7 +56,7 @@ function ReviewResult({result}){
 
 function ReviewForm({origin}){
  const [code,setCode]=useState(''),[result,setResult]=useState(null);
- const [error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [errorText,setErrorText]=useState(''),[busy,setBusy]=useState(false);
  const request=useRef(null);
  useEffect(()=>()=>request.current?.abort(),[]);
  async function read(){
@@ -64,15 +64,15 @@ function ReviewForm({origin}){
   const controller=new AbortController();
   request.current=controller;
   const timeout=setTimeout(()=>controller.abort(),15000);
-  setBusy(true);setError('');setResult(null);setCode('');
+  setBusy(true);setErrorText('');setResult(null);setCode('');
   try{
    const data=await readReview({origin,token:code,signal:controller.signal});
    if(!controller.signal.aborted)setResult(data);
-   else setError(reviewErrorMessage(null,true));
-  }catch(failure){setError(reviewErrorMessage(failure,controller.signal.aborted))}
+   else setErrorText(reviewErrorMessage(null,true));
+  }catch(error){setErrorText(reviewErrorMessage(error,controller.signal.aborted))}
   finally{clearTimeout(timeout);request.current=null;setBusy(false)}
  }
- function closeReview(){setResult(null);setError('');setCode('')}
+ function closeReview(){setResult(null);setErrorText('');setCode('')}
  return <>
   <Card style={s.gap}>
    <Txt>أدخل رمز الجلسة المؤقت في هذه النسخة المحلية فقط. لن يُحفظ الرمز، ولا يُقرأ السجل تلقائيًا.</Txt>
@@ -81,7 +81,7 @@ function ReviewForm({origin}){
    <Button title={busy?'جارٍ قراءة السجل…':'اقرأ نتيجة Sol-02 السابقة'} disabled={busy||!code} onPress={read}/>
    {result&&<Button title="أغلق المراجعة" variant="quiet" disabled={busy} onPress={closeReview}/>}
   </Card>
-  {error&&<Banner tone="danger" text={error}/>}
+  {errorText&&<Banner tone="danger" text={errorText}/>}
   {result&&<ReviewResult result={result}/>}
  </>;
 }
