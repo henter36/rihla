@@ -62,6 +62,24 @@ jobs:
             page.on('pageerror',e=>console.log('page error',e.name));
             const click=async title=>{step=title;await page.getByText(title,{exact:true}).first().click()};
             const wait=async text=>{step=text;await page.getByText(text,{exact:false}).first().waitFor({state:'visible'})};
+            async function days(){
+              let rail=false;
+              const j=draft.journey;
+              for(const [index,d] of j.referencePlan.days.entries()){
+                if(index)await click('اليوم التالي');
+                for(const v of d.visits)await wait(v.title);
+                if(index===0)await wait('الذهاب غير محسوم');
+                if(index===1)await wait('موعدك الثابت');
+                const body=await page.locator('body').innerText();
+                if(body.includes('قطار'))rail=true;
+                const group=j.lodging.find(g=>g.nights.includes(d.date));
+                if(group){for(const option of group.options)await wait(option.name)}
+                else{await wait('العودة غير محسومة');assert.ok(!body.includes('خيارات المبيت لهذه الليلة'))}
+                assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0);
+              }
+              assert.ok(rail);
+              console.log('PASS days',width,'4 visits, fixed visit, lodging, rail, boundaries and no extra night');
+            }
             async function login(token){
               await click('إعدادات التطوير');await click('متابعة');step='enter token';
               await page.locator('input[type=password]').first().fill(token);
@@ -72,10 +90,23 @@ jobs:
               await page.goto(base);await login(token);
               await click('أعدّ عينة الاختبار');await wait('احفظ للتخطيط');
               await page.reload();await login(token);await wait('احفظ للتخطيط');
-              await click('احفظ للتخطيط');await wait('افتح الرحلة');
+              await days();
+              const lost=width===320;
+              let committed=false;
+              if(lost)await page.route('**/unified-dated-destination-fixture/save',async r=>{
+                const res=await r.fetch();committed=res.status()===200;await r.abort('failed');
+              },{times:1});
+              await click('احفظ للتخطيط');
+              if(lost){
+                await wait('لن نعيد إرساله');assert.ok(committed);
+                await click('تحقق من الطلب السابق');
+                console.log('PASS lost response recovered by GET');
+              }
+              await wait('افتح الرحلة');
               await page.goto('about:blank');await stop();
               const next=await start(dir,'--reopen');assert.ok(next!==token);
               await page.goto(base);await login(next);await click('افتح الرحلة');await wait('التكلفة الإجمالية غير معلومة');
+              await days();
               step='compare saved';assert.equal(details.length,1);assert.deepEqual(await details[0],{...draft,status:'saved'});
               assert.deepEqual(calls,['/unified-dated-destination-fixture/requests','/unified-dated-destination-fixture/save']);
               const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
