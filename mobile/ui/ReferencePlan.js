@@ -50,7 +50,7 @@ function Leg({l}){
 }
 
 import JourneyOptions from './JourneyOptions';
-export default function ReferencePlan({view,journey,datedJourney}){
+export default function ReferencePlan({view,journey,datedJourney,reviewOnly=false}){
  const [dayId,setDayId]=React.useState(null);
  const anchor=React.useRef(null);
  const {selected,chips}=dayChoices(view.days,dayId);
@@ -62,7 +62,7 @@ export default function ReferencePlan({view,journey,datedJourney}){
  return <View style={s.gap}>
   {view.summary&&<Banner tone="info" text={view.summary}/>}
   {view.issues.forTraveler.length>0&&<Card style={s.gap}>
-   <Txt weight="bold" accessibilityRole="header" aria-level={2}>يحتاج إجراء منك</Txt>
+   <Txt weight="bold" accessibilityRole="header" aria-level={2}>{reviewOnly?'ملاحظات المراجعة':'يحتاج إجراء منك'}</Txt>
    {view.issues.forTraveler.map(i=><Txt key={i.code+(i.activityId??i.dayId??'')}>{i.text}</Txt>)}
   </Card>}
   {selected&&<View style={s.gap}>
@@ -129,3 +129,4 @@ const s=StyleSheet.create({
  options:{gap:6,paddingTop:10,borderTopWidth:1,borderTopColor:c.border},
  muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs+1},
 });
+
