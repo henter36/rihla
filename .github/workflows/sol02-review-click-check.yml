@@ -1,3 +1,4 @@
+# Repeat click acceptance after SonarJS corrections.
 name: Temporary operator review web acceptance
 on:
   push:
