@@ -7,6 +7,8 @@ import ReferencePlan from './ReferencePlan';
 const {color:c,font,size}=require('./tokens.cjs');
 const {localOrigin,readReview,reviewErrorMessage}=require('./whole-pilot-review-client.cjs');
 
+const {transitionSummary}=require('./review-transition-summary.cjs');
+
 function DiagnosticList({title,items}){
  if(!items.length)return null;
  return <Card style={s.gap}>
@@ -17,14 +19,33 @@ function DiagnosticList({title,items}){
 function DayAudit({day}){
  return <Card style={s.gap}>
   <Txt weight="bold" accessibilityRole="header">اليوم {day.number}</Txt>
-  <Txt>مدعاة: {day.claimed} · معروضة في الإسقاط: {day.projected}</Txt>
-  <Txt>مستبعدة: {day.excluded} · وصلات إسقاط بلا تطابق: {day.unmatched}</Txt>
+  <Txt>في السجل {day.claimed} · بعد الفحص {day.projected}</Txt>
+  <Txt>مستبعدة {day.excluded} · بلا مقابل في السجل {day.unmatched}</Txt>
   {day.legs.map(leg=><View key={leg.number} style={s.leg}>
-   <Txt weight="semibold">الوصلة {leg.number} · {leg.retained?'باقية في الإسقاط':'مستبعدة'}</Txt>
+   <Txt weight="semibold">الوصلة {leg.number} · {leg.retained?'باقية بعد الفحص':'مستبعدة'}</Txt>
    {leg.reason&&<Txt style={{color:c.warnFg}}>{leg.reason}</Txt>}
    {leg.diagnostics.map(note=><Txt key={note.key}>{note.text}</Txt>)}
   </View>)}
  </Card>;
+}
+function TransitionAudit({days}){
+ const [mode,setMode]=useState('closed');
+ const summary=transitionSummary(days);
+ if(!summary)return <Txt>لا تتوفر تفاصيل لتدقيق الانتقالات.</Txt>;
+ const visible=mode==='flagged'?summary.flagged:days;
+ const hasFilter=summary.flagged.length>0&&summary.flagged.length<days.length;
+ return <>
+  <Card style={s.gap}>
+   <Txt weight="bold" accessibilityRole="header">انتقالات الأيام</Txt>
+   <Txt>في السجل {summary.claimed} · بعد الفحص {summary.projected}</Txt>
+   <Txt>مستبعدة {summary.excluded} · بلا مقابل في السجل {summary.unmatched}</Txt>
+   {summary.flagged.length>0&&<Txt weight="semibold" style={{color:c.warnFg}}>أيام عليها ملاحظات انتقال {summary.flagged.length} من {days.length}</Txt>}
+   {hasFilter&&mode!=='flagged'&&<Button title="عرض الأيام ذات الملاحظات" variant="outline" onPress={()=>setMode('flagged')}/>}
+   {mode!=='all'&&<Button title="عرض انتقالات كل الأيام" variant="quiet" onPress={()=>setMode('all')}/>}
+   {mode!=='closed'&&<Button title="إخفاء تفاصيل الانتقالات" variant="quiet" onPress={()=>setMode('closed')}/>}
+  </Card>
+  {mode!=='closed'&&visible.map(day=><DayAudit key={day.number} day={day}/>)}
+ </>;
 }
 function ReviewResult({result}){
  return <>
@@ -43,9 +64,7 @@ function ReviewResult({result}){
   </Card>
   <DiagnosticList title="ملاحظات الفحص الحالي" items={result.issues}/>
   <DiagnosticList title="عناصر غير محسومة" items={result.pending}/>
-  <Txt weight="bold" style={s.heading} accessibilityRole="header">تدقيق انتقالات الأيام</Txt>
-  {result.audit.length===0&&<Txt>لا تفاصيل لتدقيق الوصلات في الاستجابة.</Txt>}
-  {result.audit.map(day=><DayAudit key={day.number} day={day}/>)}
+  <TransitionAudit days={result.audit}/>
   {result.program?<View style={s.gap}>
    <Txt weight="bold" style={s.heading} accessibilityRole="header">البرنامج المرشح — عرض فقط</Txt>
    <Banner tone="warn" text="لا تُعد الوصلات المستبعدة جزءًا من هذا العرض. التفاصيل تحتاج مراجعة؛ لا اعتماد أو حفظ."/>
