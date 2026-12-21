@@ -11,7 +11,7 @@ function DiagnosticList({title,items}){
  if(!items.length)return null;
  return <Card style={s.gap}>
   <Txt weight="bold" accessibilityRole="header">{title}</Txt>
-  {items.map((item,i)=><Txt key={i}>{item.day===null?'':`اليوم ${item.day} · `}{item.text}</Txt>)}
+  {items.map(item=><Txt key={item.key}>{item.day===null?'':`اليوم ${item.day} · `}{item.text}</Txt>)}
  </Card>;
 }
 function DayAudit({day}){
@@ -22,7 +22,7 @@ function DayAudit({day}){
   {day.legs.map(leg=><View key={leg.number} style={s.leg}>
    <Txt weight="semibold">الوصلة {leg.number} · {leg.retained?'باقية في الإسقاط':'مستبعدة'}</Txt>
    {leg.reason&&<Txt style={{color:c.warnFg}}>{leg.reason}</Txt>}
-   {leg.diagnostics.map((note,i)=><Txt key={i}>{note}</Txt>)}
+   {leg.diagnostics.map(note=><Txt key={note.key}>{note.text}</Txt>)}
   </View>)}
  </Card>;
 }

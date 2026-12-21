@@ -108,17 +108,29 @@ const reasons={
  WHOLE_VISIT_TRANSPORT_OVERLAP:'تداخل زيارة مع نقل رئيسي',
 };
 const reason=code=>Object.hasOwn(reasons,code)?reasons[code]:'ملاحظة إضافية تحتاج مراجعة';
+// Distinguish identical repeated claims without changing keys when unrelated
+// diagnostics are inserted or reordered. These identities are not display text.
+function occurrenceKey(counts,identity){
+ const signature=JSON.stringify(identity);
+ const count=(counts.get(signature)??0)+1;
+ counts.set(signature,count);
+ return JSON.stringify([signature,count]);
+}
 function auditLeg(l){
+ const counts=new Map();
  return {number:l.claimIndex+1,retained:l.retained,reason:l.retained?null:reason(l.exclusion),
-  diagnostics:l.diagnostics.map(code=>reason(code))};
+  diagnostics:l.diagnostics.map(code=>({key:occurrenceKey(counts,[code]),text:reason(code)}))};
 }
 function auditDay(d,index){
  return {number:index+1,claimed:d.claimed,projected:d.projected,excluded:d.excluded,
   unmatched:d.unmatchedProjected,legs:d.legs.map(leg=>auditLeg(leg))};
 }
-function diagnosticView(d,days){
- const index=days.findIndex(day=>day.dayId===d.dayId);
- return {day:index<0?null:index+1,text:reason(d.code)};
+function diagnosticViews(diagnostics,days){
+ const counts=new Map();
+ return diagnostics.map(d=>{
+  const index=days.findIndex(day=>day.dayId===d.dayId);
+  return {key:occurrenceKey(counts,[d.code,d.dayId,d.subjectId]),day:index<0?null:index+1,text:reason(d.code)};
+ });
 }
 // Same day/transport cards, but no draft summary, external links or save affordance.
 function reviewProgram(candidate){
@@ -149,7 +161,7 @@ function reviewView(e){
   synthetic:e.recordedTransport==='injected_test',recordedModel:modelLabel(e.recordedModel),reportedModel:modelLabel(e.reportedModel),
   searchObserved:e.recordedSearchObserved,changed:e.currentResult==='conditional_draft',mismatch,
   comparisons:[{label:'الحكم',matches:e.resultMatches},{label:'المرشح',matches:e.projectionMatches},{label:'القياسات',matches:e.metricsMatch}],
-  issues:e.issues.map(d=>diagnosticView(d,e.dailyLegAudit)),pending:e.pending.map(d=>diagnosticView(d,e.dailyLegAudit)),
+  issues:diagnosticViews(e.issues,e.dailyLegAudit),pending:diagnosticViews(e.pending,e.dailyLegAudit),
   audit:e.dailyLegAudit.map((day,index)=>auditDay(day,index)),notice:ONLY};
 }
 async function readReview({origin,token,fetcher=globalThis.fetch,signal}){
