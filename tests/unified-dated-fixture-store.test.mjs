@@ -242,7 +242,7 @@ test('list to details after a fresh access preserves the trip without disclosing
  const reopened=f.access({readCheckedPreview:undefined,assertEvidence:undefined,clock:()=>f.expires});
  const {trips}=reopened.list();
  assert.deepEqual(trips,[{id:saved.tripId,revision:saved.revision,kind:'dated_destination',
-  destination:saved.context.destination,timing:saved.timing}]);
+  destination:saved.context.destination,timing:saved.timing,readiness:'conditional'}]);
  const [card]=trips;
  card.destination.value='changed';
  card.timing.startDate=null;
