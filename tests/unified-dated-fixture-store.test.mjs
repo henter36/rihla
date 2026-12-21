@@ -242,7 +242,7 @@ test('list to details after a fresh access preserves the trip without disclosing
  const reopened=f.access({readCheckedPreview:undefined,assertEvidence:undefined,clock:()=>f.expires});
  const {trips}=reopened.list();
  assert.deepEqual(trips,[{id:saved.tripId,revision:saved.revision,kind:'dated_destination',
-  destination:saved.context.destination,timing:saved.timing}]);
+  destination:saved.context.destination,timing:saved.timing,readiness:'conditional'}]);
  const [card]=trips;
  card.destination.value='changed';
  card.timing.startDate=null;
@@ -293,4 +293,107 @@ test('a database attached after access creation cannot be used for listing',t=>{
  const f=fixture(t),a=f.access();
  f.db.exec("ATTACH DATABASE ':memory:' AS other");
  assert.throws(()=>a.list(),{code:'UNIFIED_FIXTURE_MEMORY_REQUIRED'});
+});
+
+test('recovery before and after save is read-only even with no preview or evidence resolver',t=>{
+ const f=fixture(t),a=f.access(),before=f.state(),counts=f.counts();
+ const reopened=f.access({readCheckedPreview:undefined,assertEvidence:undefined});
+ f.db.exec('PRAGMA query_only=ON');
+ const preview=reopened.recover(f.save.requestId);
+ assert.deepEqual(preview,f.draft);
+ preview.journey.lodging=[];
+ assert.deepEqual(reopened.recover(f.save.requestId),f.draft);
+ assert.deepEqual(f.state(),before);
+ assert.deepEqual(f.counts(),counts);
+ f.db.exec('PRAGMA query_only=OFF');
+ const trip=a.saveFirst(f.save),savedState=f.state(),savedCounts=f.counts();
+ // The saved receipt, unlike the staged preview, has no expiry.
+ f.db.exec('PRAGMA query_only=ON');
+ const later=f.access({readCheckedPreview:undefined,assertEvidence:undefined,clock:()=>f.expires});
+ assert.deepEqual(later.recover(f.save.requestId),trip);
+ assert.deepEqual(later.read(trip.tripId),trip);
+ assert.deepEqual(f.state(),savedState);
+ assert.deepEqual(f.counts(),savedCounts);
+});
+
+test('unknown and other-owner recovery do not resolve a preview or create an attempt',t=>{
+ const f=fixture(t,false),before=f.state();
+ const a=f.access({readCheckedPreview:()=>{assert.fail('unexpected resolver')}});
+ assert.equal(a.recover(f.save.requestId),null);
+ assert.deepEqual(f.state(),before);
+ f.access().stage(f.save.requestId);
+ const staged=f.state();
+ assert.equal(f.access({ownerId:'fixture-B',assertAccess:()=>true}).recover(f.save.requestId),null);
+ assert.deepEqual(f.state(),staged);
+ assert.throws(()=>a.recover('not-a-request'),invalid);
+ assert.equal(f.counts().resolutions,1);
+});
+
+test('recovery rechecks owner access every time and does not accept a promised decision',t=>{
+ const f=fixture(t);
+ let allowed=true;
+ const a=f.access({assertAccess:()=>allowed}),denied={code:'DATED_FIXTURE_SCOPE_REQUIRED'};
+ assert.deepEqual(a.recover(f.save.requestId),f.draft);
+ allowed=false;
+ assert.throws(()=>a.recover(f.save.requestId),denied);
+ assert.throws(()=>f.access({assertAccess:()=>Promise.resolve(true)}).recover(f.save.requestId),denied);
+ f.access().saveFirst(f.save);
+ assert.throws(()=>a.recover(f.save.requestId),denied);
+});
+
+test('expired, future-dated or extended staging rows cannot be recovered or renewed',t=>{
+ const f=fixture(t),before=f.state();
+ assert.throws(()=>f.access({clock:()=>f.expires}).recover(f.save.requestId),stale);
+ assert.throws(()=>f.access({clock:()=>now-1}).recover(f.save.requestId),stale);
+ assert.deepEqual(f.state(),before);
+ f.db.exec('UPDATE owned_attempts SET result_expires_at=result_expires_at+1; UPDATE owned_generation_drafts SET expires_at=expires_at+1');
+ const extended=f.state();
+ assert.throws(()=>f.access().recover(f.save.requestId),stale);
+ assert.deepEqual(f.state(),extended);
+});
+
+test('recover rejects missing or altered preview body and inconsistent receipt',t=>{
+ const f=fixture(t),a=f.access(),body=f.state().drafts[0].body;
+ f.db.exec("UPDATE owned_generation_drafts SET body=json_set(body,'$.snapshot.context.destination.value','other')");
+ assert.throws(()=>a.recover(f.save.requestId),invalid);
+ f.db.prepare('UPDATE owned_generation_drafts SET body=?').run(body);
+ f.db.exec("UPDATE owned_attempts SET result_revision=2");
+ assert.throws(()=>a.recover(f.save.requestId),invalid);
+ f.db.exec('UPDATE owned_attempts SET result_revision=1; DELETE FROM owned_generation_drafts');
+ assert.throws(()=>a.recover(f.save.requestId),stale);
+});
+
+test('recovery cannot substitute another valid saved receipt for the requested identity',t=>{
+ const f=fixture(t),a=f.access({assertAccess:()=>true});
+ a.saveFirst(f.save);
+ const alias='00000000-0000-4000-8000-000000000099';
+ f.db.prepare("INSERT INTO owned_attempts(owner_id,id,created_at,status,input_fingerprint,result_trip_id) VALUES(?,?,?,'saved',?,?)")
+  .run(ownerId,alias,now,'different-receipt',f.draft.tripId);
+ const before=f.state();
+ assert.throws(()=>a.recover(alias),invalid);
+ assert.deepEqual(a.recover(f.save.requestId),a.read(f.draft.tripId));
+ assert.deepEqual(f.state(),before);
+});
+
+test('staged recovery cannot be made into a saved response by changing only receipt status',t=>{
+ const f=fixture(t),a=f.access();
+ f.db.exec("UPDATE owned_attempts SET status='saved',result_revision=NULL,result_expires_at=NULL");
+ const before=f.state();
+ assert.throws(()=>a.recover(f.save.requestId),invalid);
+ assert.deepEqual(f.state(),before);
+});
+
+test('recovery fails closed if the database is attached after access creation',t=>{
+ const f=fixture(t),a=f.access();
+ f.db.exec("ATTACH DATABASE ':memory:' AS other");
+ assert.throws(()=>a.recover(f.save.requestId),{code:'UNIFIED_FIXTURE_MEMORY_REQUIRED'});
+});
+
+test('recovered conditional preview does not approve a changed protected appointment',t=>{
+ const f=fixture(t),a=f.access(),before=f.state(),counts=f.counts();
+ f.context.ownedAppointments[0].start++;
+ assert.deepEqual(a.recover(f.save.requestId),f.draft);
+ assert.deepEqual(f.counts(),counts);
+ assert.throws(()=>a.saveFirst(f.save),review);
+ assert.deepEqual(f.state(),before);
 });
