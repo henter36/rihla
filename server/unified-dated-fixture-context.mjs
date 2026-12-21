@@ -8,7 +8,7 @@ const ownerId='synthetic_owner';
 const fail=()=>Object.assign(new Error('DATED_FIXTURE_SCOPE_REQUIRED'),{code:'DATED_FIXTURE_SCOPE_REQUIRED'});
 const exampleUrl=new URL('../contracts/examples/proposed/unified-dated-destination.json',import.meta.url);
 
-export function createDatedFixtureSession(db,{scope,clock=Date.now,referenceFixtures=false}={}){
+export function createDatedFixtureSession(db,{scope,clock=Date.now,referenceFixtures=false,backgroundProof=false}={}){
  if(referenceFixtures!==true||typeof scope?.authorized!=='function'){throw fail()}
  const {request,draft}=JSON.parse(readFileSync(exampleUrl,'utf8'));
  const assertLive=()=>{
@@ -22,7 +22,7 @@ export function createDatedFixtureSession(db,{scope,clock=Date.now,referenceFixt
   place:'زيارة مدريد الثانية — اصطناعية',start:600,durationMinutes:360}];
  const identity={draftId:draft.draftId,tripId:draft.tripId,revision:1,status:'preview'};
  const context={ownerId,request,snapshot:draft,identity,ownedAppointments};
- const access=datedFixtureAccess(db,{ownerId,clock,
+ const access=datedFixtureAccess(db,{ownerId,clock,backgroundProof,
   assertAccess:ids=>scope.authorized()===true&&ids.ownerId===ownerId&&
    ids.requestId===request.requestId&&ids.tripId===draft.tripId,
   readCheckedPreview:(owner,id)=>scope.authorized()===true&&owner===ownerId&&id===request.requestId?
@@ -35,6 +35,6 @@ export function createDatedFixtureSession(db,{scope,clock=Date.now,referenceFixt
  // Check the session before *every* operation, including unknown IDs and
  // empty lists for which the store has no existing row to authorize.
  const scoped=operation=>(...args)=>{assertLive();return operation(...args)};
- return Object.freeze({stage:scoped(access.stage),saveFirst:scoped(access.saveFirst),
+ return Object.freeze({stage:scoped(access.stage),recover:scoped(access.recover),saveFirst:scoped(access.saveFirst),
   read:scoped(access.read),list:scoped(access.list)});
 }
