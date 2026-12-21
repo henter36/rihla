@@ -6,8 +6,9 @@ const require = createRequire(import.meta.url);
 const em = require('../mobile/entry-model.cjs');
 const read = p => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-test('entry: the build picks the mode; anything but «traveler» keeps the development tools', () => {
+test('entry: the build picks the mode; operator review is isolated from traveler and development tools', () => {
   assert.deepEqual(em.resolveAppMode({}), {mode: 'dev'});
+  assert.deepEqual(em.resolveAppMode({mode:'operator-review',apiBase:'https://remote.example'}),{mode:'operator-review'});
   assert.deepEqual(em.resolveAppMode({mode: 'dev', apiBase: 'https://api.rihla.example'}), {mode: 'dev'});
   assert.deepEqual(em.resolveAppMode({mode: 'traveler', apiBase: 'https://api.rihla.example'}), {mode: 'traveler', base: 'https://api.rihla.example'});
 });
@@ -30,6 +31,7 @@ test('entry: the traveler build shows no server choice, token, legacy screens or
   const app = read('mobile/App.js');
   assert.match(app, /process\.env\.EXPO_PUBLIC_RIHLA_APP_MODE/);
   assert.match(app, /process\.env\.EXPO_PUBLIC_RIHLA_API_BASE/);
+  assert.match(app, /if\(APP_MODE\.mode==='operator-review'\)return <WholePilotReviewSession\/>;/);
   assert.match(app, /if\(APP_MODE\.mode==='traveler'\)return <TravelerEntry config=\{APP_MODE\}\/>;\n return <DevApp\/>;/);
   const traveler = read('mobile/TravelerEntry.js').replace(/^\/\/.*$/gm, '');// code only, not the comments
   assert.doesNotMatch(traveler, /DevSession|createContractMock|TextInput|\btoken\b|8788/);
@@ -46,3 +48,4 @@ test('entry: a dev build reopens the shell directly, and «خروج» forgets th
   // A stale connection can be left from the shell's error screen as well.
   assert.match(read('mobile/ui/AppShell.js'), /title="غيّر الاتصال" onPress=\{\(\)=>\{tab\?\.clear\(\);store\?\.clear\(\);onExit\(\)\}\}/);
 });
+
