@@ -89,13 +89,15 @@ function ReviewForm({origin}){
 export default function WholePilotReviewSession(){
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
  const origin=Platform.OS==='web'?globalThis.location?.origin:null;
+ const trusted=localOrigin(origin);
  return <SafeAreaView style={s.safe}>
   <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.page}>
    <Txt weight="bold" style={s.logo}>رِحلة</Txt>
    <Txt weight="bold" style={s.heading} accessibilityRole="header">مراجعة نتيجة المعايرة السابقة</Txt>
    <Banner text="بيئة المشغّل المعزولة · قراءة فقط · لا حفظ أو إعادة إعداد"/>
-   {!localOrigin(origin)?<Banner tone="danger" text="هذه النسخة تعمل فقط من أصل ويب محلي موثوق (127.0.0.1). لا اتصال بالخادم."/>:
-    fontsLoaded?<ReviewForm origin={origin}/>:<Txt>جارٍ تحميل الواجهة…</Txt>}
+   {!trusted&&<Banner tone="danger" text="هذه النسخة تعمل فقط من أصل ويب محلي موثوق (127.0.0.1). لا اتصال بالخادم."/>}
+   {trusted&&!fontsLoaded&&<Txt>جارٍ تحميل الواجهة…</Txt>}
+   {trusted&&fontsLoaded&&<ReviewForm origin={origin}/>}
   </ScrollView>
  </SafeAreaView>;
 }
