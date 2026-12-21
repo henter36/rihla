@@ -36,6 +36,7 @@ function verify(db){
  assert.equal(trips[0].id,draft.tripId);
  assert.equal(trips[0].readiness,'conditional');
  assert.deepEqual(reader.read(trips[0].id),expected);
+ assert.deepEqual(reader.recover(request.requestId),expected);
  assert.deepEqual(reader.saveFirst(save),expected);
  assert.equal(db.prepare('SELECT total_changes() AS n').get().n,before);
  assert.equal(db.prepare('SELECT count(*) AS n FROM owned_generation_drafts').get().n,0);
@@ -53,14 +54,25 @@ try{
    assert.deepEqual(writer.list(),{trips:[]});
    break;
   }
-  case 'save':
+  case 'save':{
+   // A new process can read the unchanged staged preview without access to
+   // the trusted resolver. Only the later explicit save can call it.
+   const reader=datedFixtureAccess(db,{...options,clock:()=>start+1});
+   const before=db.prepare('SELECT total_changes() AS n').get().n;
+   db.exec('PRAGMA query_only=ON');
+   assert.deepEqual(reader.recover(request.requestId),draft);
+   assert.equal(db.prepare('SELECT expires_at FROM owned_generation_drafts').get().expires_at,expiry);
+   assert.equal(db.prepare('SELECT total_changes() AS n').get().n,before);
+   db.exec('PRAGMA query_only=OFF');
    assert.deepEqual(approved(db,start+1).saveFirst(save),expected);
    break;
+  }
   case 'verify':
    verify(db);
    break;
   case 'expired':{
    const late=approved(db,expiry);
+   assert.throws(()=>late.recover(request.requestId),{code:'DATED_FIXTURE_SAVE_STALE'});
    assert.throws(()=>late.saveFirst(save),{code:'DATED_FIXTURE_SAVE_STALE'});
    assert.throws(()=>late.stage(request.requestId),{code:'DATED_FIXTURE_SAVE_STALE'});
    assert.deepEqual(late.list(),{trips:[]});
