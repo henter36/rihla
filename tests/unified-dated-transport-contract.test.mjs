@@ -38,7 +38,7 @@ test('five independent proposed fixture operations not current or part of previo
   assert.match(block,/x-status: "proposed"/);
   assert.match(block,/x-source: "-"/);
   assert.match(block,/اختبار معزول اصطناعي فقط/);
-  assert.match(block,/security:\n        - devToken: \[\]/);
+  assert.match(block,/security:\n {8}- devToken: \[\]/);
   assert.equal(responseRef(block),ref);
   if(method==='get'){assert.doesNotMatch(block,/requestBody:/)}
  }
