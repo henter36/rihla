@@ -88,17 +88,23 @@ function status(item) {
   if (item.bookingStatus === 'traveler_reported') return 'بحسب المسافر';
   return 'مقترح';
 }
-const mode = item => join([modes[item.mode] ?? 'انتقال',item.durationMinutes == null ? null : item.durationMinutes+' دقيقة',price(item.cost,item.costEvidence)]);
+function durationText(item) {
+  if (item.durationMinutes == null) return 'المدة غير محددة';
+  const length=item.durationMinutes+' دقيقة';
+  return item.duration?.basis==='model_estimate' ? 'مدة تقديرية: '+length : length;
+}
+const mode = item => join([modes[item.mode] ?? 'انتقال',durationText(item),price(item.cost,item.costEvidence) ?? 'السعر غير محدد']);
 function transport(segment,j) {
   const route = 'من '+segment.fromPlace.name+' إلى '+segment.toPlace.name;
   const depart=localTime(segment.departAt,endpoint(j,segment.fromStopId));
   const arrive=localTime(segment.arriveAt,endpoint(j,segment.toStopId));
   const sameDay=depart?.date===arrive?.date;
+  const arrivalLabel=arrive && (sameDay?arrive.clock:localLabel(arrive));
   const times=[
-    depart && 'المغادرة '+localLabel(depart),
-    arrive && 'الوصول '+(sameDay?arrive.clock:localLabel(arrive))
-  ].filter(Boolean).join('\n');
-  const estimate = times && segment.timing?.basis === 'model_estimate';
+    depart ? 'المغادرة '+localLabel(depart) : 'وقت المغادرة غير محدد',
+    arrivalLabel ? 'الوصول '+arrivalLabel : 'وقت الوصول غير محدد'
+  ].join('\n');
+  const estimate = (depart || arrive) && segment.timing?.basis === 'model_estimate';
   return {title:join([roles[segment.role],mode(segment),status(segment)]),
     lines:[[join([route,estimate && 'توقيت تقديري']),times].filter(Boolean).join('\n'),
       ...segment.alternatives.map(a=>'بديل · '+mode(a))]};
@@ -107,7 +113,7 @@ function lodgingLine(group,option) {
   const pick = group.selection === 'proposed' && group.chosenOptionId === option.id &&
     option.origin === 'model_suggestion' && option.bookingStatus === 'proposal_only';
   return join([option.name,option.area,pick ? 'ترشيح النموذج' : status(option),
-    price(option.pricePerNight,option.priceEvidence)]);
+    price(option.pricePerNight,option.priceEvidence) ?? 'السعر غير محدد']);
 }
 // Use local calendar dates as supplied, never the browser's time zone.
 function belongs(segment,day,j,binding) {
@@ -133,8 +139,8 @@ function journeyRows(j,dayId) {
   if (binding?.stopId==='origin' && homeArrival(j,day,binding)) return [arrivalRow(j)];
   const rows = j.travelSegments.filter(t=>belongs(t,day,j,binding)).map(segment=>transport(segment,j));
   const group = j.lodging.find(g=>binding && g.id===binding.lodgingGroupId && g.stopId===binding.stopId && g.nights.includes(day.date));
-  if (group?.options.length) rows.push({title:'خيارات المبيت لهذه الليلة',
-    lines:group.options.map(option=>lodgingLine(group,option))});
+  if (group) rows.push({title:'خيارات المبيت لهذه الليلة',
+    lines:group.options.length ? group.options.map(option=>lodgingLine(group,option)) : ['خيارات المبيت غير محددة بعد']});
   return rows;
 }
 // An uncertain acknowledgement must leave the pending request available for recovery.
