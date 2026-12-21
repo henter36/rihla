@@ -132,15 +132,34 @@ function arrivalRow(j) {
   return {title:'الوصول إلى '+j.origin.city,
     lines:[join([segment.toPlace.name,timing,arrival.clock,status(segment)])]};
 }
+function lodgingRow(j,day,binding) {
+  const group = j.lodging.find(g=>binding && g.id===binding.lodgingGroupId && g.stopId===binding.stopId && g.nights.includes(day.date));
+  return group ? {title:'خيارات المبيت لهذه الليلة',
+    lines:group.options.length ? group.options.map(option=>lodgingLine(group,option)) : ['خيارات المبيت غير محددة بعد']} : null;
+}
 function journeyRows(j,dayId) {
   const day = j?.referencePlan.days.find(d=>d.id===dayId);
   if (!day) return [];
   const binding = j.dayBindings.find(b=>b.dayId===day.id);
   if (binding?.stopId==='origin' && homeArrival(j,day,binding)) return [arrivalRow(j)];
   const rows = j.travelSegments.filter(t=>belongs(t,day,j,binding)).map(segment=>transport(segment,j));
-  const group = j.lodging.find(g=>binding && g.id===binding.lodgingGroupId && g.stopId===binding.stopId && g.nights.includes(day.date));
-  if (group) rows.push({title:'خيارات المبيت لهذه الليلة',
-    lines:group.options.length ? group.options.map(option=>lodgingLine(group,option)) : ['خيارات المبيت غير محددة بعد']});
+  const stay=lodgingRow(j,day,binding);
+  if(stay)rows.push(stay);
+  return rows;
+}
+// #598 has no origin/return city. Reuse formatting, not the V2 route
+// validator or an invented origin. The boundary journey stays unresolved.
+function datedJourneyRows(j,dayId) {
+  const day=j?.referencePlan.days.find(d=>d.id===dayId);
+  if(!day)return [];
+  const binding=j.dayBindings.find(b=>b.dayId===day.id);
+  const days=j.referencePlan.days;
+  const rows=[];
+  if(day===days[0])rows.push({title:'الذهاب غير محسوم',lines:['مدينة المغادرة ووسيلة الوصول لم تحددا بعد']});
+  rows.push(...j.intercity.filter(t=>belongs(t,day,j,binding)).map(t=>transport(t,j)));
+  const stay=lodgingRow(j,day,binding);
+  if(stay)rows.push(stay);
+  if(day===days.at(-1))rows.push({title:'العودة غير محسومة',lines:['مدينة العودة ووسيلة السفر لم تحددا بعد']});
   return rows;
 }
 // An uncertain acknowledgement must leave the pending request available for recovery.
@@ -150,4 +169,4 @@ function savedRevision(reply,draft) {
   if (!trip?.id || trip.id!==draft?.trip?.id || !Number.isSafeInteger(trip.revision)) return null;
   return trip.revision===draft.trip.revision+1 ? trip.revision : null;
 }
-module.exports = {wholePlan,journeyRows,savedRevision};
+module.exports = {wholePlan,journeyRows,datedJourneyRows,savedRevision};

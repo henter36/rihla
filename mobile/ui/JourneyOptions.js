@@ -2,12 +2,12 @@ import React from 'react';
 import {Banner,Card,Txt} from './components';
 import {useResultSource} from './fixture-context';
 const {sourceNote}=require('./unified-fixture-client.cjs');
-const {journeyRows}=require('./whole-journey.cjs');
+const {journeyRows,datedJourneyRows}=require('./whole-journey.cjs');
 
-export default function JourneyOptions({journey,dayId}){
+export default function JourneyOptions({journey,datedJourney,dayId}){
  const source=sourceNote(useResultSource());
- if(!journey)return null;
- const rows=journeyRows(journey,dayId);
+ if(!journey&&!datedJourney)return null;
+ const rows=datedJourney?datedJourneyRows(datedJourney,dayId):journeyRows(journey,dayId);
  if(!rows.length)return source?<Banner tone={source.tone} text={source.text}/>:null;
  return <Card style={{gap:8}}>
   {source&&<Banner tone={source.tone} text={source.text}/>}
