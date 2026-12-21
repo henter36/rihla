@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {openBackgroundProofDatabase} from '../../server/unified-fixture-database.mjs';
+import {createDatedFixtureSession} from '../../server/unified-dated-fixture-context.mjs';
 import {datedFixtureAccess} from '../../server/unified-dated-fixture-store.mjs';
 import {GENERATION_LIMITS} from '../../server/itinerary-planner.mjs';
 
@@ -15,23 +16,19 @@ const expected={...draft,status:'saved'};
 const options={ownerId,backgroundProof:true,
  assertAccess:scope=>scope.ownerId===ownerId&&scope.tripId===draft.tripId&&scope.requestId===draft.requestId};
 function approved(db,instant){
- return datedFixtureAccess(db,{...options,clock:()=>instant,
-  readCheckedPreview:(owner,id)=>{
-   assert.equal(owner,ownerId);
-   assert.equal(id,request.requestId);
-   return {ownerId,request,snapshot:draft,
-    identity:{draftId:draft.draftId,tripId:draft.tripId,revision:1,status:'preview'},
-    ownedAppointments:[{ref:'fixture-protected-appointment',id:'fixture-protected-appointment',
-     date:'2026-12-23',zone:'Europe/Madrid',title:'زيارة مدريد الثانية — اصطناعية',
-     place:'زيارة مدريد الثانية — اصطناعية',start:600,durationMinutes:360}]};
-  },
-  assertEvidence:({snapshot})=>snapshot.journey.referencePlan.sources.length===0});
+ return createDatedFixtureSession(db,{scope:{authorized:()=>true},referenceFixtures:true,
+  backgroundProof:true,clock:()=>instant});
 }
 function verify(db){
- // No preview or evidence callbacks are available after the second exit.
+ // Cross-check session results with a reader that has no preview or evidence callbacks.
  const reader=datedFixtureAccess(db,{...options,clock:()=>expiry+1});
  const before=db.prepare('SELECT total_changes() AS n').get().n;
- const {trips}=reader.list();
+ const reopened=approved(db,expiry+1);
+ db.exec('PRAGMA query_only=ON');
+ const {trips}=reopened.list();
+ assert.deepEqual(reopened.recover(request.requestId),expected);
+ assert.deepEqual(reopened.read(draft.tripId),expected);
+ db.exec('PRAGMA query_only=OFF');
  assert.equal(trips.length,1);
  assert.equal(trips[0].id,draft.tripId);
  assert.equal(trips[0].readiness,'conditional');
@@ -49,6 +46,8 @@ const db=openBackgroundProofDatabase(directory,{testOnly:true,reopen:phase!=='st
 try{
  switch(phase){
   case 'stage':{
+   assert.throws(()=>createDatedFixtureSession(db,{referenceFixtures:true,scope:{authorized:()=>true}}),
+    {code:'UNIFIED_FIXTURE_MEMORY_REQUIRED'});
    const writer=approved(db,start);
    assert.deepEqual(writer.stage(request.requestId),draft);
    assert.deepEqual(writer.list(),{trips:[]});
@@ -60,11 +59,13 @@ try{
    const reader=datedFixtureAccess(db,{...options,clock:()=>start+1});
    const before=db.prepare('SELECT total_changes() AS n').get().n;
    db.exec('PRAGMA query_only=ON');
+   const session=approved(db,start+1);
    assert.deepEqual(reader.recover(request.requestId),draft);
+   assert.deepEqual(session.recover(request.requestId),draft);
    assert.equal(db.prepare('SELECT expires_at FROM owned_generation_drafts').get().expires_at,expiry);
    assert.equal(db.prepare('SELECT total_changes() AS n').get().n,before);
    db.exec('PRAGMA query_only=OFF');
-   assert.deepEqual(approved(db,start+1).saveFirst(save),expected);
+   assert.deepEqual(session.saveFirst(save),expected);
    break;
   }
   case 'verify':
