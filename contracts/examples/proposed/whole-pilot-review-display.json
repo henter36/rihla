@@ -1,0 +1,1269 @@
+{
+  "description": "مثال اصطناعي على غلاف عرض فقط؛ لا نتيجة Sol حقيقية ولا دليل بحث حي. الشك البنيوي يحجب المرشح لا التشخيص.",
+  "structured": {
+    "kind": "whole_pilot_review_only",
+    "requestId": "6e1dccfe-de15-4bde-baa4-506254ae67b8",
+    "recordedTransport": "injected_test",
+    "recordedModel": "gpt-6.2-sol",
+    "reportedModel": null,
+    "recordedSearchObserved": false,
+    "providerExecutionVerified": false,
+    "independentReview": "pending",
+    "recordedResult": "review_needed",
+    "currentResult": "review_needed",
+    "resultMatches": true,
+    "projectionMatches": true,
+    "metricsMatch": true,
+    "candidateDisplay": "structured",
+    "candidate": {
+      "version": 2,
+      "origin": {
+        "city": "الرياض",
+        "country": "السعودية",
+        "zone": "Asia/Riyadh"
+      },
+      "startDate": "2026-12-22",
+      "endDate": "2026-12-25",
+      "travelers": {
+        "adults": 2,
+        "children": 1
+      },
+      "stops": [
+        {
+          "id": "madrid",
+          "city": "Madrid",
+          "country": "إسبانيا",
+          "zone": "Europe/Madrid",
+          "arrivalDate": "2026-12-22",
+          "departureDate": "2026-12-24"
+        },
+        {
+          "id": "sevilla",
+          "city": "Sevilla",
+          "country": "إسبانيا",
+          "zone": "Europe/Madrid",
+          "arrivalDate": "2026-12-24",
+          "departureDate": "2026-12-25"
+        }
+      ],
+      "travelSegments": [
+        {
+          "id": "t1",
+          "role": "outbound",
+          "fromStopId": "origin",
+          "toStopId": "madrid",
+          "fromPlace": {
+            "name": "مطار الانطلاق الاصطناعي",
+            "address": null,
+            "identity": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "toPlace": {
+            "name": "مطار الوصول الاصطناعي",
+            "address": null,
+            "identity": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "mode": "flight",
+          "departAt": "2026-12-22T07:00:00+03:00",
+          "arriveAt": "2026-12-22T12:00:00+01:00",
+          "timing": {
+            "basis": "model_estimate",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "durationMinutes": 420,
+          "duration": {
+            "basis": "model_estimate",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "cost": null,
+          "costEvidence": {
+            "basis": "unknown",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "alternatives": [],
+          "origin": "model_suggestion",
+          "bookingStatus": "proposal_only",
+          "protectedBookingId": null,
+          "note": "مثال تخطيطي اصطناعي، لا جدول أو سعر فعلي"
+        },
+        {
+          "id": "t2",
+          "role": "intercity",
+          "fromStopId": "madrid",
+          "toStopId": "sevilla",
+          "fromPlace": {
+            "name": "محطة مدريد الاصطناعية",
+            "address": null,
+            "identity": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "toPlace": {
+            "name": "محطة إشبيلية الاصطناعية",
+            "address": null,
+            "identity": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "mode": "rail",
+          "departAt": "2026-12-24T08:00:00+01:00",
+          "arriveAt": "2026-12-24T11:00:00+01:00",
+          "timing": {
+            "basis": "model_estimate",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "durationMinutes": 180,
+          "duration": {
+            "basis": "model_estimate",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "cost": {
+            "amount": 55,
+            "currency": "EUR",
+            "unit": "person",
+            "fetchedAt": null
+          },
+          "costEvidence": {
+            "basis": "model_estimate",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "alternatives": [
+            {
+              "mode": "car",
+              "durationMinutes": 360,
+              "duration": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "cost": {
+                "amount": 95,
+                "currency": "EUR",
+                "unit": "vehicle",
+                "fetchedAt": null
+              },
+              "costEvidence": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "للمقارنة فقط"
+            },
+            {
+              "mode": "flight",
+              "durationMinutes": null,
+              "duration": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "cost": null,
+              "costEvidence": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "note": "للمقارنة فقط"
+            }
+          ],
+          "origin": "model_suggestion",
+          "bookingStatus": "proposal_only",
+          "protectedBookingId": null,
+          "note": "مثال تخطيطي اصطناعي، لا جدول أو سعر فعلي"
+        },
+        {
+          "id": "t3",
+          "role": "return",
+          "fromStopId": "sevilla",
+          "toStopId": "origin",
+          "fromPlace": {
+            "name": "مطار العودة الاصطناعي",
+            "address": null,
+            "identity": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "toPlace": {
+            "name": "مطار الانطلاق الاصطناعي",
+            "address": null,
+            "identity": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            },
+            "location": {
+              "basis": "unknown",
+              "verification": "unchecked",
+              "sourceIds": [],
+              "checkedAt": null
+            }
+          },
+          "mode": "flight",
+          "departAt": "2026-12-25T14:00:00+01:00",
+          "arriveAt": "2026-12-25T22:00:00+03:00",
+          "timing": {
+            "basis": "model_estimate",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "durationMinutes": 360,
+          "duration": {
+            "basis": "model_estimate",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "cost": null,
+          "costEvidence": {
+            "basis": "unknown",
+            "verification": "unchecked",
+            "sourceIds": [],
+            "checkedAt": null
+          },
+          "alternatives": [],
+          "origin": "model_suggestion",
+          "bookingStatus": "proposal_only",
+          "protectedBookingId": null,
+          "note": "مثال تخطيطي اصطناعي، لا جدول أو سعر فعلي"
+        }
+      ],
+      "lodging": [
+        {
+          "id": "m1",
+          "stopId": "madrid",
+          "nights": [
+            "2026-12-22",
+            "2026-12-23"
+          ],
+          "chosenOptionId": "m1-a",
+          "selection": "proposed",
+          "options": [
+            {
+              "id": "m1-a",
+              "name": "مبيت مدريد أ — اصطناعي",
+              "area": "وسط المدينة",
+              "address": null,
+              "pricePerNight": {
+                "amount": 120,
+                "currency": "EUR",
+                "unit": "room",
+                "fetchedAt": null
+              },
+              "priceEvidence": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "origin": "model_suggestion",
+              "bookingStatus": "proposal_only",
+              "protectedBookingId": null,
+              "identity": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "location": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "sourceIds": []
+            },
+            {
+              "id": "m1-b",
+              "name": "مبيت مدريد ب — اصطناعي",
+              "area": "حي قريب من المحطة",
+              "address": null,
+              "pricePerNight": {
+                "amount": 95,
+                "currency": "EUR",
+                "unit": "room",
+                "fetchedAt": null
+              },
+              "priceEvidence": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "origin": "model_suggestion",
+              "bookingStatus": "proposal_only",
+              "protectedBookingId": null,
+              "identity": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "location": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "sourceIds": []
+            }
+          ]
+        },
+        {
+          "id": "s1",
+          "stopId": "sevilla",
+          "nights": [
+            "2026-12-24"
+          ],
+          "chosenOptionId": "s1-a",
+          "selection": "proposed",
+          "options": [
+            {
+              "id": "s1-a",
+              "name": "مبيت إشبيلية أ — اصطناعي",
+              "area": "وسط المدينة",
+              "address": null,
+              "pricePerNight": {
+                "amount": 100,
+                "currency": "EUR",
+                "unit": "room",
+                "fetchedAt": null
+              },
+              "priceEvidence": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "origin": "model_suggestion",
+              "bookingStatus": "proposal_only",
+              "protectedBookingId": null,
+              "identity": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "location": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "sourceIds": []
+            },
+            {
+              "id": "s1-b",
+              "name": "مبيت إشبيلية ب — اصطناعي",
+              "area": "حي قريب من المحطة",
+              "address": null,
+              "pricePerNight": {
+                "amount": 85,
+                "currency": "EUR",
+                "unit": "room",
+                "fetchedAt": null
+              },
+              "priceEvidence": {
+                "basis": "model_estimate",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "origin": "model_suggestion",
+              "bookingStatus": "proposal_only",
+              "protectedBookingId": null,
+              "identity": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "location": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "sourceIds": []
+            }
+          ]
+        }
+      ],
+      "dayBindings": [
+        {
+          "dayId": "d1",
+          "stopId": "madrid",
+          "lodgingGroupId": "m1"
+        },
+        {
+          "dayId": "d2",
+          "stopId": "madrid",
+          "lodgingGroupId": "m1"
+        },
+        {
+          "dayId": "d3",
+          "stopId": "sevilla",
+          "lodgingGroupId": "s1"
+        },
+        {
+          "dayId": "d4",
+          "stopId": "sevilla",
+          "lodgingGroupId": null
+        }
+      ],
+      "referencePlan": {
+        "version": 2,
+        "strategy": "reference_model",
+        "days": [
+          {
+            "id": "d1",
+            "date": "2026-12-22",
+            "zone": "Europe/Madrid",
+            "city": "Madrid",
+            "start": 780,
+            "end": 990,
+            "startPlace": {
+              "name": "مطار الوصول الاصطناعي",
+              "address": null,
+              "identity": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "location": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              }
+            },
+            "endPlace": {
+              "name": "مبيت مدريد أ — اصطناعي",
+              "address": null,
+              "identity": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "location": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              }
+            },
+            "visits": [
+              {
+                "id": "d1-v1",
+                "title": "زيارة مدريد الأولى — اصطناعية",
+                "place": {
+                  "name": "زيارة مدريد الأولى — اصطناعية",
+                  "address": null,
+                  "identity": {
+                    "basis": "unknown",
+                    "verification": "unchecked",
+                    "sourceIds": [],
+                    "checkedAt": null
+                  },
+                  "location": {
+                    "basis": "unknown",
+                    "verification": "unchecked",
+                    "sourceIds": [],
+                    "checkedAt": null
+                  }
+                },
+                "kind": "place",
+                "protectedActivityId": null,
+                "start": 840,
+                "durationMinutes": 120,
+                "duration": {
+                  "basis": "model_estimate",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "dateEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "hours": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "openingStart": null,
+                "openingEnd": null,
+                "summary": null,
+                "price": null,
+                "priceEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "availability": "unknown",
+                "availabilityEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "note": null,
+                "readiness": "conditional"
+              }
+            ],
+            "legs": [
+              {
+                "id": "d1-l1",
+                "fromId": "d1:start",
+                "toId": "d1-v1",
+                "mode": "transit",
+                "departAt": "2026-12-22T13:00:00+01:00",
+                "arriveAt": "2026-12-22T14:00:00+01:00",
+                "durationMinutes": 60,
+                "duration": {
+                  "basis": "model_estimate",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "note": null,
+                "cost": null,
+                "costEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "alternatives": []
+              },
+              {
+                "id": "d1-l2",
+                "fromId": "d1-v1",
+                "toId": "d1:end",
+                "mode": "walk",
+                "departAt": "2026-12-22T16:00:00+01:00",
+                "arriveAt": "2026-12-22T16:30:00+01:00",
+                "durationMinutes": 30,
+                "duration": {
+                  "basis": "model_estimate",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "note": null,
+                "cost": null,
+                "costEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "alternatives": []
+              }
+            ],
+            "preliminaryOptions": [],
+            "freeTimeNote": null
+          },
+          {
+            "id": "d2",
+            "date": "2026-12-23",
+            "zone": "Europe/Madrid",
+            "city": "Madrid",
+            "start": 540,
+            "end": 1020,
+            "startPlace": {
+              "name": "مبيت مدريد أ — اصطناعي",
+              "address": null,
+              "identity": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "location": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              }
+            },
+            "endPlace": {
+              "name": "مبيت مدريد أ — اصطناعي",
+              "address": null,
+              "identity": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "location": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              }
+            },
+            "visits": [],
+            "legs": [],
+            "preliminaryOptions": [
+              {
+                "id": "d2-v1",
+                "title": "زيارة مدريد الثانية — اصطناعية",
+                "place": {
+                  "name": "زيارة مدريد الثانية — اصطناعية",
+                  "address": null,
+                  "identity": {
+                    "basis": "unknown",
+                    "verification": "unchecked",
+                    "sourceIds": [],
+                    "checkedAt": null
+                  },
+                  "location": {
+                    "basis": "unknown",
+                    "verification": "unchecked",
+                    "sourceIds": [],
+                    "checkedAt": null
+                  }
+                },
+                "intendedDate": "2026-12-23",
+                "proposedStart": 600,
+                "dateEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "reason": "تاريخ الفعالية غير متحقق — مثال اصطناعي"
+              }
+            ],
+            "freeTimeNote": null
+          },
+          {
+            "id": "d3",
+            "date": "2026-12-24",
+            "zone": "Europe/Madrid",
+            "city": "Sevilla",
+            "start": 720,
+            "end": 1020,
+            "startPlace": {
+              "name": "محطة إشبيلية الاصطناعية",
+              "address": null,
+              "identity": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "location": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              }
+            },
+            "endPlace": {
+              "name": "مبيت إشبيلية أ — اصطناعي",
+              "address": null,
+              "identity": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "location": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              }
+            },
+            "visits": [
+              {
+                "id": "d3-v1",
+                "title": "زيارة إشبيلية — اصطناعية",
+                "place": {
+                  "name": "زيارة إشبيلية — اصطناعية",
+                  "address": null,
+                  "identity": {
+                    "basis": "unknown",
+                    "verification": "unchecked",
+                    "sourceIds": [],
+                    "checkedAt": null
+                  },
+                  "location": {
+                    "basis": "unknown",
+                    "verification": "unchecked",
+                    "sourceIds": [],
+                    "checkedAt": null
+                  }
+                },
+                "kind": "place",
+                "protectedActivityId": null,
+                "start": 780,
+                "durationMinutes": 180,
+                "duration": {
+                  "basis": "model_estimate",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "dateEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "hours": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "openingStart": null,
+                "openingEnd": null,
+                "summary": null,
+                "price": null,
+                "priceEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "availability": "unknown",
+                "availabilityEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "note": null,
+                "readiness": "conditional"
+              }
+            ],
+            "legs": [
+              {
+                "id": "d3-l1",
+                "fromId": "d3:start",
+                "toId": "d3-v1",
+                "mode": "transit",
+                "departAt": "2026-12-24T12:00:00+01:00",
+                "arriveAt": "2026-12-24T13:00:00+01:00",
+                "durationMinutes": 60,
+                "duration": {
+                  "basis": "model_estimate",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "note": null,
+                "cost": null,
+                "costEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "alternatives": []
+              },
+              {
+                "id": "d3-l2",
+                "fromId": "d3-v1",
+                "toId": "d3:end",
+                "mode": "walk",
+                "departAt": "2026-12-24T16:00:00+01:00",
+                "arriveAt": "2026-12-24T17:00:00+01:00",
+                "durationMinutes": 60,
+                "duration": {
+                  "basis": "model_estimate",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "note": null,
+                "cost": null,
+                "costEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "alternatives": []
+              }
+            ],
+            "preliminaryOptions": [],
+            "freeTimeNote": null
+          },
+          {
+            "id": "d4",
+            "date": "2026-12-25",
+            "zone": "Europe/Madrid",
+            "city": "Sevilla",
+            "start": 540,
+            "end": 720,
+            "startPlace": {
+              "name": "مبيت إشبيلية أ — اصطناعي",
+              "address": null,
+              "identity": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "location": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              }
+            },
+            "endPlace": {
+              "name": "مطار العودة الاصطناعي",
+              "address": null,
+              "identity": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              },
+              "location": {
+                "basis": "unknown",
+                "verification": "unchecked",
+                "sourceIds": [],
+                "checkedAt": null
+              }
+            },
+            "visits": [
+              {
+                "id": "d4-v1",
+                "title": "زيارة قبل المغادرة — اصطناعية",
+                "place": {
+                  "name": "زيارة قبل المغادرة — اصطناعية",
+                  "address": null,
+                  "identity": {
+                    "basis": "unknown",
+                    "verification": "unchecked",
+                    "sourceIds": [],
+                    "checkedAt": null
+                  },
+                  "location": {
+                    "basis": "unknown",
+                    "verification": "unchecked",
+                    "sourceIds": [],
+                    "checkedAt": null
+                  }
+                },
+                "kind": "place",
+                "protectedActivityId": null,
+                "start": 570,
+                "durationMinutes": 60,
+                "duration": {
+                  "basis": "model_estimate",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "dateEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "hours": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "openingStart": null,
+                "openingEnd": null,
+                "summary": null,
+                "price": null,
+                "priceEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "availability": "unknown",
+                "availabilityEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "note": null,
+                "readiness": "conditional"
+              }
+            ],
+            "legs": [
+              {
+                "id": "d4-l1",
+                "fromId": "d4:start",
+                "toId": "d4-v1",
+                "mode": "transit",
+                "departAt": "2026-12-25T09:00:00+01:00",
+                "arriveAt": "2026-12-25T09:30:00+01:00",
+                "durationMinutes": 30,
+                "duration": {
+                  "basis": "model_estimate",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "note": null,
+                "cost": null,
+                "costEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "alternatives": []
+              },
+              {
+                "id": "d4-l2",
+                "fromId": "d4-v1",
+                "toId": "d4:end",
+                "mode": "walk",
+                "departAt": "2026-12-25T10:30:00+01:00",
+                "arriveAt": "2026-12-25T12:00:00+01:00",
+                "durationMinutes": 90,
+                "duration": {
+                  "basis": "model_estimate",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "note": null,
+                "cost": null,
+                "costEvidence": {
+                  "basis": "unknown",
+                  "verification": "unchecked",
+                  "sourceIds": [],
+                  "checkedAt": null
+                },
+                "alternatives": []
+              }
+            ],
+            "preliminaryOptions": [],
+            "freeTimeNote": null
+          }
+        ],
+        "sources": [],
+        "readiness": "conditional",
+        "issues": []
+      },
+      "bookingExecuted": false
+    },
+    "issues": [
+      {
+        "code": "WHOLE_DAILY_EVENT_REVIEW",
+        "dayId": null,
+        "subjectId": null
+      }
+    ],
+    "pending": [
+      {
+        "code": "LEG_MISSING",
+        "dayId": "d2",
+        "subjectId": null
+      }
+    ],
+    "dailyLegAudit": [
+      {
+        "dayId": "d1",
+        "claimed": 2,
+        "projected": 2,
+        "excluded": 0,
+        "unmatchedProjected": 0,
+        "legs": [
+          {
+            "legId": "d1-l1",
+            "claimIndex": 0,
+            "retained": true,
+            "exclusion": null,
+            "diagnostics": []
+          },
+          {
+            "legId": "d1-l2",
+            "claimIndex": 1,
+            "retained": true,
+            "exclusion": null,
+            "diagnostics": []
+          }
+        ]
+      },
+      {
+        "dayId": "d2",
+        "claimed": 2,
+        "projected": 0,
+        "excluded": 2,
+        "unmatchedProjected": 0,
+        "legs": [
+          {
+            "legId": "d2-l1",
+            "claimIndex": 0,
+            "retained": false,
+            "exclusion": "UNVERIFIED_EVENT_ENDPOINT",
+            "diagnostics": []
+          },
+          {
+            "legId": "d2-l2",
+            "claimIndex": 1,
+            "retained": false,
+            "exclusion": "UNVERIFIED_EVENT_ENDPOINT",
+            "diagnostics": []
+          }
+        ]
+      },
+      {
+        "dayId": "d3",
+        "claimed": 2,
+        "projected": 2,
+        "excluded": 0,
+        "unmatchedProjected": 0,
+        "legs": [
+          {
+            "legId": "d3-l1",
+            "claimIndex": 0,
+            "retained": true,
+            "exclusion": null,
+            "diagnostics": []
+          },
+          {
+            "legId": "d3-l2",
+            "claimIndex": 1,
+            "retained": true,
+            "exclusion": null,
+            "diagnostics": []
+          }
+        ]
+      },
+      {
+        "dayId": "d4",
+        "claimed": 2,
+        "projected": 2,
+        "excluded": 0,
+        "unmatchedProjected": 0,
+        "legs": [
+          {
+            "legId": "d4-l1",
+            "claimIndex": 0,
+            "retained": true,
+            "exclusion": null,
+            "diagnostics": []
+          },
+          {
+            "legId": "d4-l2",
+            "claimIndex": 1,
+            "retained": true,
+            "exclusion": null,
+            "diagnostics": []
+          }
+        ]
+      }
+    ],
+    "eligibleForSave": false,
+    "bookingExecuted": false,
+    "providerCalls": 0
+  },
+  "diagnosticsOnly": {
+    "kind": "whole_pilot_review_only",
+    "requestId": "6e1dccfe-de15-4bde-baa4-506254ae67b8",
+    "recordedTransport": "injected_test",
+    "recordedModel": "gpt-6.2-sol",
+    "reportedModel": null,
+    "recordedSearchObserved": false,
+    "providerExecutionVerified": false,
+    "independentReview": "pending",
+    "recordedResult": "review_needed",
+    "currentResult": "review_needed",
+    "resultMatches": true,
+    "projectionMatches": true,
+    "metricsMatch": true,
+    "candidateDisplay": "diagnostics_only",
+    "candidate": null,
+    "issues": [
+      {
+        "code": "WHOLE_DAILY_EVENT_REVIEW",
+        "dayId": null,
+        "subjectId": null
+      }
+    ],
+    "pending": [
+      {
+        "code": "LEG_MISSING",
+        "dayId": "d2",
+        "subjectId": null
+      }
+    ],
+    "dailyLegAudit": [
+      {
+        "dayId": "d1",
+        "claimed": 2,
+        "projected": 2,
+        "excluded": 0,
+        "unmatchedProjected": 0,
+        "legs": [
+          {
+            "legId": "d1-l1",
+            "claimIndex": 0,
+            "retained": true,
+            "exclusion": null,
+            "diagnostics": []
+          },
+          {
+            "legId": "d1-l2",
+            "claimIndex": 1,
+            "retained": true,
+            "exclusion": null,
+            "diagnostics": []
+          }
+        ]
+      },
+      {
+        "dayId": "d2",
+        "claimed": 2,
+        "projected": 0,
+        "excluded": 2,
+        "unmatchedProjected": 0,
+        "legs": [
+          {
+            "legId": "d2-l1",
+            "claimIndex": 0,
+            "retained": false,
+            "exclusion": "UNVERIFIED_EVENT_ENDPOINT",
+            "diagnostics": []
+          },
+          {
+            "legId": "d2-l2",
+            "claimIndex": 1,
+            "retained": false,
+            "exclusion": "UNVERIFIED_EVENT_ENDPOINT",
+            "diagnostics": []
+          }
+        ]
+      },
+      {
+        "dayId": "d3",
+        "claimed": 2,
+        "projected": 2,
+        "excluded": 0,
+        "unmatchedProjected": 0,
+        "legs": [
+          {
+            "legId": "d3-l1",
+            "claimIndex": 0,
+            "retained": true,
+            "exclusion": null,
+            "diagnostics": []
+          },
+          {
+            "legId": "d3-l2",
+            "claimIndex": 1,
+            "retained": true,
+            "exclusion": null,
+            "diagnostics": []
+          }
+        ]
+      },
+      {
+        "dayId": "d4",
+        "claimed": 2,
+        "projected": 2,
+        "excluded": 0,
+        "unmatchedProjected": 0,
+        "legs": [
+          {
+            "legId": "d4-l1",
+            "claimIndex": 0,
+            "retained": true,
+            "exclusion": null,
+            "diagnostics": []
+          },
+          {
+            "legId": "d4-l2",
+            "claimIndex": 1,
+            "retained": true,
+            "exclusion": null,
+            "diagnostics": []
+          }
+        ]
+      }
+    ],
+    "eligibleForSave": false,
+    "bookingExecuted": false,
+    "providerCalls": 0
+  }
+}
