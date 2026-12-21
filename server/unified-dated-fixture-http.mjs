@@ -42,7 +42,13 @@ function lookup(session,path){
 async function dispatch(req,scope,session){
  scope.assertLive();
  const path=req.url;
- if(req.method==='GET'){return lookup(session(),path)}
+ if(req.method==='GET'){
+  // App.js probes the connection and AppShell requires the native list.
+  // This isolated host keeps dated destinations on their own read path.
+  if(path==='/trips'){return []}
+  if(path==='/me/trips'){return {trips:[]}}
+  return lookup(session(),path);
+ }
  if(req.method!=='POST'||![root+'/requests',root+'/save'].includes(path)){return null}
  const body=await input(req);
  scope.assertLive();
