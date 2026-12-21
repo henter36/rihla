@@ -103,7 +103,7 @@ test('only the dedicated loopback origin and current token reach the fixed GET; 
   assert.equal(Object.hasOwn(init,'body'),false);
   return {ok:true,json:async()=>diagnosticsOnly};
  };
- for(const host of ['https://127.0.0.1:8789',origin.replace('127.0.0.1','localhost'),'http://127.0.0.1:65536','https://example.test','http://127.0.0.1:8789/path']){
+ for(const host of ['https://127.0.0.1:8789',origin.replace('127.0.0.1','localhost'),origin.replace(':8789',':65536'),'https://example.test',origin+'/path']){
   assert.equal(localOrigin(host),false);
   await assert.rejects(readReview({origin:host,token:code,fetcher}));
  }
