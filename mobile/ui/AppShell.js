@@ -8,6 +8,7 @@ import {Banner,Button,TabBar,Txt} from './components';
 import WishSearch from './screens/WishSearch';
 import PartialDraft from './screens/PartialDraft';
 import TripsScreen from './screens/TripsScreen';
+import DatedFixtureSession from './DatedFixtureSession';
 import NewTripFlow from './screens/NewTripFlow';
 import TripStart,{FlexiblePlan} from './screens/TripStart';
 import {useResultSource,ResultSourceContext} from './fixture-context';
@@ -318,6 +319,7 @@ function ShellStatus({fontsLoaded,data,error,load,onExit,tab,store}){
 }
 
 export default function AppShell(props){
+ if(props.source.datedFixture)return <DatedFixtureSession {...props}/>;
  if(props.source.operatorPilot)return <OperatorSession {...props}/>;
  return <SessionShell {...props}/>;
 }

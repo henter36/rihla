@@ -54,4 +54,4 @@ async function recoverWholeSave(api,requestId,draft,error) {
   return {id:trip.id,revision};
 }
 
-module.exports={matchesTrip,applyRefresh,uncertainWholeSave,recoverWholeSave};
+module.exports={sameJson,matchesTrip,applyRefresh,uncertainWholeSave,recoverWholeSave};

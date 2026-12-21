@@ -13,6 +13,12 @@ export function wholePilotDirectory(env){
  if(!info.isDirectory()||(info.mode&0o022)!==0)throw fail('REFERENCE_WHOLE_ACCEPTANCE_DIRECTORY_REQUIRED');
  return dir;
 }
+function decodeArtifact(bytes){
+ // Fatal decoding prevents distinct invalid byte sequences from sharing a
+ // text digest with a valid U+FFFD. Preserve a leading BOM as a code point.
+ try{return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes)}
+ catch{throw fail('REFERENCE_WHOLE_ACCEPTANCE_ARTIFACT_INVALID')}
+}
 function readArtifact(directory,name,allowMissing){
  const path=join(directory,name);
  let before;
@@ -27,7 +33,7 @@ function readArtifact(directory,name,allowMissing){
   if(!info.isFile()||info.nlink!==1||info.dev!==before.dev||info.ino!==before.ino){
    throw fail('REFERENCE_WHOLE_ACCEPTANCE_ARTIFACT_INVALID');
   }
-  return readFileSync(fd,'utf8');
+  return decodeArtifact(readFileSync(fd));
  }finally{closeSync(fd)}
 }
 export function readWholePilotArtifacts(env,{allowMissing=false}={}){
