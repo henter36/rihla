@@ -4250,6 +4250,337 @@ paths:
           description: "دور ai_settings_read أو ai_settings_admin مطلوب"
         "404":
           description: "مهمة غير معروفة"
+  "/unified-dated-destination-fixture/requests":
+    post:
+      tags:
+        - "traveler"
+      summary: "تجهيز معاينة وجهة مؤرخة من نتيجة اختبار مجازة"
+      operationId: "stageDatedDestinationFixture"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/unified-dated-transport.json, examples/proposed/unified-dated-destination.json"
+      x-notes: "اختبار معزول اصطناعي فقط على مضيف منفصل؛ لا تشغيل إنتاجي أو مزود أو بيانات حساب حقيقية. يقبل معرف طلب فقط؛ يقرأ المضيف المعاينة المفحوصة مسبقًا في سياق المالك ويثبتها في دفتر الاختبار. لا يقبل برنامجًا من العميل ولا ينشئ طلب إعداد أو بحثًا. الاستجابة status=preview؛ إذا سبق تجهيز المعرف أو حفظه فالاستجابة 409، ويُستخدم GET للاسترجاع لا إعادة التجهيز."
+      security:
+        - devToken: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/UnifiedDatedDestinationFixtureStageProposed"
+      responses:
+        "200":
+          description: "نتيجة العملية المحددة"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/UnifiedDatedDestinationSnapshotProposed"
+        "400":
+          description: "طلب غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"INVALID_REQUEST"}}}
+        "401":
+          description: "جلسة اختبار غير صالحة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"SESSION_NOT_LIVE"}}}
+        "403":
+          description: "سياق أو تفويض غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"CONTEXT_NOT_AUTHORIZED"}}}
+        "404":
+          description: "غير موجود ضمن جلسة المالك"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"NOT_FOUND"}}}
+        "409":
+          description: "هوية أو نسخة متعارضة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"REQUEST_CONFLICT"}}}
+        "422":
+          description: "المعاينة تحتاج مراجعة قبل الحفظ"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"REVIEW_REQUIRED"}}}
+        "503":
+          description: "تعذر تنفيذ العملية؛ لا إعادة تلقائية"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"FIXTURE_UNAVAILABLE"}}}
+  "/unified-dated-destination-fixture/requests/{requestId}":
+    get:
+      tags:
+        - "traveler"
+      summary: "استرجاع معاينة أو رحلة وجهة مؤرخة محفوظة"
+      operationId: "recoverDatedDestinationFixture"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/unified-dated-transport.json, examples/proposed/unified-dated-destination.json"
+      x-notes: "اختبار معزول اصطناعي فقط على مضيف منفصل؛ لا تشغيل إنتاجي أو مزود أو بيانات حساب حقيقية. قراءة فقط، حسب الطلب المملوك ولقطة الدفتر. يعيد status=preview للمعاينة القائمة غير المنتهية أو status=saved للسجل المحفوظ نفسه. لا تجهيز أو توليد أو تمديد صلاحية أو اعتماد. إن انتهت المعاينة أو تعارض الأصل 409؛ غير الموجود ضمن المالك 404."
+      security:
+        - devToken: []
+      parameters:
+        - name: "requestId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "نتيجة العملية المحددة"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/UnifiedDatedDestinationSnapshotProposed"
+        "400":
+          description: "طلب غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"INVALID_REQUEST"}}}
+        "401":
+          description: "جلسة اختبار غير صالحة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"SESSION_NOT_LIVE"}}}
+        "403":
+          description: "سياق أو تفويض غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"CONTEXT_NOT_AUTHORIZED"}}}
+        "404":
+          description: "غير موجود ضمن جلسة المالك"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"NOT_FOUND"}}}
+        "409":
+          description: "هوية أو نسخة متعارضة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"REQUEST_CONFLICT"}}}
+        "422":
+          description: "المعاينة تحتاج مراجعة قبل الحفظ"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"REVIEW_REQUIRED"}}}
+        "503":
+          description: "تعذر تنفيذ العملية؛ لا إعادة تلقائية"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"FIXTURE_UNAVAILABLE"}}}
+  "/unified-dated-destination-fixture/save":
+    post:
+      tags:
+        - "traveler"
+      summary: "حفظ أول لوجهة مؤرخة في الاختبار"
+      operationId: "saveDatedDestinationFixture"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/unified-dated-transport.json, examples/proposed/unified-dated-destination.json"
+      x-notes: "اختبار معزول اصطناعي فقط على مضيف منفصل؛ لا تشغيل إنتاجي أو مزود أو بيانات حساب حقيقية. أمر حفظ أول مطابق للمعاينة المملوكة ونسختها. يعاد تحقق التفويض والحقائق المحمية والمصدر والتوقيت داخل المعاملة. status=saved مع نفس requestId/draftId/tripId/revision والمحتوى؛ التكرار المطابق يعيد السجل نفسه دون توليد أو كتابة جديدة. لا تغيير للبرنامج أو المبيت أو المواعيد أو حجز."
+      security:
+        - devToken: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              $ref: "#/components/schemas/UnifiedDatedDestinationFixtureSaveProposed"
+      responses:
+        "200":
+          description: "نتيجة العملية المحددة"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/UnifiedDatedDestinationSnapshotProposed"
+        "400":
+          description: "طلب غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"INVALID_REQUEST"}}}
+        "401":
+          description: "جلسة اختبار غير صالحة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"SESSION_NOT_LIVE"}}}
+        "403":
+          description: "سياق أو تفويض غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"CONTEXT_NOT_AUTHORIZED"}}}
+        "404":
+          description: "غير موجود ضمن جلسة المالك"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"NOT_FOUND"}}}
+        "409":
+          description: "هوية أو نسخة متعارضة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"REQUEST_CONFLICT"}}}
+        "422":
+          description: "المعاينة تحتاج مراجعة قبل الحفظ"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"REVIEW_REQUIRED"}}}
+        "503":
+          description: "تعذر تنفيذ العملية؛ لا إعادة تلقائية"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"FIXTURE_UNAVAILABLE"}}}
+  "/unified-dated-destination-fixture/trips":
+    get:
+      tags:
+        - "traveler"
+      summary: "ملخص الوجهات المؤرخة المحفوظة في الاختبار"
+      operationId: "listDatedDestinationsFixture"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/unified-dated-transport.json, examples/proposed/unified-dated-destination.json"
+      x-notes: "اختبار معزول اصطناعي فقط على مضيف منفصل؛ لا تشغيل إنتاجي أو مزود أو بيانات حساب حقيقية. ملخصات النوع dated_destination المحفوظة فقط ضمن المالك، بلا مسودات أو رسائل أو بيانات تفويض أو رحلات من الأنواع القديمة. قائمة فارغة إذا لم يحفظ بعد. لا كتابة أو توليد؛ لا عرض لسجل تالف كأنه صحيح."
+      security:
+        - devToken: []
+      responses:
+        "200":
+          description: "نتيجة العملية المحددة"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/UnifiedDatedDestinationFixtureListProposed"
+        "400":
+          description: "طلب غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"INVALID_REQUEST"}}}
+        "401":
+          description: "جلسة اختبار غير صالحة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"SESSION_NOT_LIVE"}}}
+        "403":
+          description: "سياق أو تفويض غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"CONTEXT_NOT_AUTHORIZED"}}}
+        "404":
+          description: "غير موجود ضمن جلسة المالك"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"NOT_FOUND"}}}
+        "409":
+          description: "هوية أو نسخة متعارضة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"REQUEST_CONFLICT"}}}
+        "422":
+          description: "المعاينة تحتاج مراجعة قبل الحفظ"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"REVIEW_REQUIRED"}}}
+        "503":
+          description: "تعذر تنفيذ العملية؛ لا إعادة تلقائية"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"FIXTURE_UNAVAILABLE"}}}
+  "/unified-dated-destination-fixture/trips/{tripId}":
+    get:
+      tags:
+        - "traveler"
+      summary: "قراءة وجهة مؤرخة محفوظة في الاختبار"
+      operationId: "readDatedDestinationFixture"
+      x-status: "proposed"
+      x-source: "-"
+      x-examples: "examples/proposed/unified-dated-transport.json, examples/proposed/unified-dated-destination.json"
+      x-notes: "اختبار معزول اصطناعي فقط على مضيف منفصل؛ لا تشغيل إنتاجي أو مزود أو بيانات حساب حقيقية. القراءة حسب معرف الرحلة المملوكة؛ status=saved فقط، نفس اللقطة المحتفظ بها دون استدعاء إعداد أو تعديل، ولا كشف سجل مالك آخر. لا قبول لمسودة كرحلة محفوظة."
+      security:
+        - devToken: []
+      parameters:
+        - name: "tripId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "نتيجة العملية المحددة"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/UnifiedDatedDestinationSnapshotProposed"
+        "400":
+          description: "طلب غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"INVALID_REQUEST"}}}
+        "401":
+          description: "جلسة اختبار غير صالحة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"SESSION_NOT_LIVE"}}}
+        "403":
+          description: "سياق أو تفويض غير مطابق"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"CONTEXT_NOT_AUTHORIZED"}}}
+        "404":
+          description: "غير موجود ضمن جلسة المالك"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"NOT_FOUND"}}}
+        "409":
+          description: "هوية أو نسخة متعارضة"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"REQUEST_CONFLICT"}}}
+        "422":
+          description: "المعاينة تحتاج مراجعة قبل الحفظ"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"REVIEW_REQUIRED"}}}
+        "503":
+          description: "تعذر تنفيذ العملية؛ لا إعادة تلقائية"
+          content:
+            "application/json":
+              schema:
+                {"type":"object","additionalProperties":false,"required":["error"],"properties":{"error":{"const":"FIXTURE_UNAVAILABLE"}}}
   "/unified-trip-fixture/requests":
     post:
       tags:
@@ -5296,6 +5627,9 @@ components:
     UnifiedTripOutcomeProposed: {"oneOf":[{"type":"object","additionalProperties":false,"required":["kind","requestId","draftId","tripId","revision","readiness","sources","uncertainties","bookingExecuted","options"],"properties":{"kind":{"const":"discovery"},"requestId":{"type":"string","format":"uuid"},"draftId":{"type":"string","format":"uuid"},"tripId":{"anyOf":[{"type":"string","format":"uuid"},{"type":"null"}]},"revision":{"type":"integer","minimum":1},"readiness":{"const":"not_ready"},"sources":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceSourceProposed"}},"uncertainties":{"type":"array","items":{"type":"string","minLength":1}},"bookingExecuted":{"const":false},"options":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["destination","reason","sourceIds"],"properties":{"destination":{"type":"string","minLength":1},"reason":{"type":"string","minLength":1},"sourceIds":{"type":"array","items":{"type":"string","minLength":1}}}}}}},{"type":"object","additionalProperties":false,"required":["kind","requestId","draftId","tripId","revision","readiness","sources","uncertainties","bookingExecuted","plan"],"properties":{"kind":{"const":"flexible"},"requestId":{"type":"string","format":"uuid"},"draftId":{"type":"string","format":"uuid"},"tripId":{"anyOf":[{"type":"string","format":"uuid"},{"type":"null"}]},"revision":{"type":"integer","minimum":1},"readiness":{"const":"conditional"},"sources":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceSourceProposed"}},"uncertainties":{"type":"array","items":{"type":"string","minLength":1}},"bookingExecuted":{"const":false},"plan":{"$ref":"#/components/schemas/UnifiedFlexiblePlanProposed"}}},{"type":"object","additionalProperties":false,"required":["kind","requestId","draftId","tripId","revision","readiness","sources","uncertainties","bookingExecuted","input"],"properties":{"kind":{"const":"dated_handoff"},"requestId":{"type":"string","format":"uuid"},"draftId":{"type":"string","format":"uuid"},"tripId":{"anyOf":[{"type":"string","format":"uuid"},{"type":"null"}]},"revision":{"type":"integer","minimum":1},"readiness":{"const":"not_ready"},"sources":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceSourceProposed"}},"uncertainties":{"type":"array","items":{"type":"string","minLength":1}},"bookingExecuted":{"const":false},"input":{"$ref":"#/components/schemas/ReferenceGenerationInputV2Proposed"}}},{"type":"object","additionalProperties":false,"required":["kind","requestId","draftId","tripId","revision","readiness","sources","uncertainties","bookingExecuted","questions"],"properties":{"kind":{"const":"clarification"},"requestId":{"type":"string","format":"uuid"},"draftId":{"type":"string","format":"uuid"},"tripId":{"anyOf":[{"type":"string","format":"uuid"},{"type":"null"}]},"revision":{"type":"integer","minimum":1},"readiness":{"const":"not_ready"},"sources":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceSourceProposed"}},"uncertainties":{"type":"array","items":{"type":"string","minLength":1}},"bookingExecuted":{"const":false},"questions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["field","question","reason"],"properties":{"field":{"type":"string","minLength":1},"question":{"type":"string","minLength":1},"reason":{"type":"string","minLength":1}}}}}},{"type":"object","additionalProperties":false,"required":["kind","requestId","draftId","tripId","revision","readiness","sources","uncertainties","bookingExecuted","service","missingInputs"],"properties":{"kind":{"const":"service"},"requestId":{"type":"string","format":"uuid"},"draftId":{"type":"string","format":"uuid"},"tripId":{"anyOf":[{"type":"string","format":"uuid"},{"type":"null"}]},"revision":{"type":"integer","minimum":1},"readiness":{"const":"not_ready"},"sources":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceSourceProposed"}},"uncertainties":{"type":"array","items":{"type":"string","minLength":1}},"bookingExecuted":{"const":false},"service":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},"missingInputs":{"type":"array","items":{"type":"string","minLength":1}}}},{"type":"object","additionalProperties":false,"required":["kind","requestId","draftId","tripId","revision","readiness","sources","uncertainties","bookingExecuted","reason","retrySafe"],"properties":{"kind":{"const":"failed"},"requestId":{"type":"string","format":"uuid"},"draftId":{"type":"string","format":"uuid"},"tripId":{"anyOf":[{"type":"string","format":"uuid"},{"type":"null"}]},"revision":{"type":"integer","minimum":1},"readiness":{"const":"not_ready"},"sources":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceSourceProposed"}},"uncertainties":{"type":"array","items":{"type":"string","minLength":1}},"bookingExecuted":{"const":false},"reason":{"type":"string","minLength":1},"retrySafe":{"type":"boolean"}}}],"description":"نوع المخرج مميز؛ dated_handoff مدخل مؤرخ مقترح فقط وليس برنامجًا أو تأكيد إعداد. مخرج الرحلة الكاملة يتبع اعتماد #596؛ لا ربط بمخطط غير مدموج. readiness لا تدعي جاهزية تنفيذية. لا حجز.","x-status":"proposed"}
     UnifiedDatedDestinationBoundaryProposed: {"oneOf":[{"type":"object","additionalProperties":false,"required":["stopId","place","status","segment"],"properties":{"stopId":{"type":"string","minLength":1},"place":{"anyOf":[{"$ref":"#/components/schemas/ReferencePlaceProposed"},{"type":"null"}]},"status":{"const":"unresolved"},"segment":{"type":"null"}},"description":"نقطة دخول/خروج الوجهة من اقتراح النموذج إن أمكن؛ لا وقت وصول أو نقل أو سعر مخترع."},{"type":"object","additionalProperties":false,"required":["stopId","place","status","segment"],"properties":{"stopId":{"type":"string","minLength":1},"place":{"$ref":"#/components/schemas/ReferencePlaceProposed"},"status":{"const":"segment_available"},"segment":{"$ref":"#/components/schemas/ReferenceJourneyTransportV2Proposed"}},"description":"انتقال قابل للعرض عند معرفة الطرف من سياق مأذون، لا تأكيد حجز. لا يحتوي نقلًا بين المدن."}],"description":"النقل الحدّي مستقل عن نقل المدن؛ عندما تكون المدينة المقابلة مجهولة يجب أن يكون status=unresolved وsegment=null. يتحقق الخادم من دور الانتقال وأطرافه ومدينته ومواعيده ومن الحقائق المملوكة قبل الحفظ؛ لا يعيد كتابة مدينة المسافر من اقتراح النموذج.","x-status":"proposed"}
     UnifiedDatedDestinationJourneyProposed: {"type":"object","additionalProperties":false,"required":["version","stops","outbound","return","intercity","lodging","dayBindings","referencePlan","pendingTravelDates","estimatedTotalCost"],"properties":{"version":{"const":1},"stops":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceCityStopV2Proposed"},"minItems":1},"outbound":{"$ref":"#/components/schemas/UnifiedDatedDestinationBoundaryProposed"},"return":{"$ref":"#/components/schemas/UnifiedDatedDestinationBoundaryProposed"},"intercity":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceJourneyTransportV2Proposed"}},"lodging":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceLodgingGroupV2Proposed"}},"dayBindings":{"type":"array","items":{"$ref":"#/components/schemas/ReferenceJourneyDayBindingV2Proposed"}},"referencePlan":{"$ref":"#/components/schemas/ReferencePlanV2Proposed"},"pendingTravelDates":{"type":"array","items":{"type":"string","format":"date"},"uniqueItems":true},"estimatedTotalCost":{"type":"null"}},"description":"برنامج وجهة مؤرخ مشروط منفصل عن رحلة V2 الكاملة. outbound.stopId أول محطة وreturn.stopId آخر محطة؛ intercity للنقل بين المحطات فقط. مع segment_available، fromStopId=origin للذهاب وtoStopId=return_city للعودة (معرّفان محجوزان). تواريخ المحطات والليالي والأيام مقترحة إلى أن يحسم النقل الحدّي؛ لا تعني مساواة تاريخ الانطلاق بتاريخ الوصول. أيام الوجهة مع pendingTravelDates تغطي نطاق السفر بلا تداخل؛ التاريخ الحدّي غير المحسوم لا يتطلب اختلاق مبيت أو زيارة. لا مرابط على origin/return_city. المبيت والمواعيد المحمية لا تختفي عند استكمال النقل. الإجمالي null ما دام أحد الطرفين مجهولًا؛ تبقى الأسعار الجزئية المؤهلة داخل عناصرها. الخادم يتحقق من التغطية والاتساق والمصادر والحقائق المحمية؛ لا يقبل تناقضًا معلومًا.","x-status":"proposed"}
+    UnifiedDatedDestinationFixtureStageProposed: {"type":"object","additionalProperties":false,"required":["requestId"],"properties":{"requestId":{"type":"string","format":"uuid"}},"description":"تجهيز نتيجة اختبار مفحوصة موجودة عند المضيف؛ لا بيانات معاينة أو مالك أو تفويض من العميل ولا استدعاء إعداد.","x-status":"proposed"}
+    UnifiedDatedDestinationFixtureSaveProposed: {"type":"object","additionalProperties":false,"required":["requestId","draftId","resultRevision","tripId","baseRevision"],"properties":{"requestId":{"type":"string","format":"uuid"},"draftId":{"type":"string","format":"uuid"},"resultRevision":{"type":"integer","minimum":1},"tripId":{"type":"null"},"baseRevision":{"type":"null"}},"description":"حفظ أول فقط؛ مطابقة المعاينة المملوكة والنسخة والهوية. لا تحديث أو تحويل لرحلة V2.","x-status":"proposed"}
+    UnifiedDatedDestinationFixtureListProposed: {"type":"object","additionalProperties":false,"required":["trips"],"properties":{"trips":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","revision","kind","destination","timing","readiness"],"properties":{"id":{"type":"string","format":"uuid"},"revision":{"type":"integer","minimum":1},"kind":{"const":"dated_destination"},"destination":{"type":"object","additionalProperties":false,"required":["value","source"],"properties":{"value":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},"source":{"enum":["typed","account","booking","assistant","suggestion","holiday","inspiration","saved","assumed","unknown"]}}},"timing":{"$ref":"#/components/schemas/UnifiedTripTimingProposed"},"readiness":{"const":"conditional"}}}}},"description":"ملخص الرحلات المحفوظة فقط ضمن المالك؛ id يساوي tripId والسياق والتوقيت من النسخة المحفوظة، كلا التاريخين معلومان؛ لا رسائل أو مراجع حماية أو إذن أو برنامج في القائمة. لا توسيع الاتحاد القديم.","x-status":"proposed"}
     UnifiedDatedDestinationSnapshotProposed: {"type":"object","additionalProperties":false,"required":["kind","status","requestId","draftId","tripId","revision","readiness","context","timing","journey","bookingExecuted"],"properties":{"kind":{"const":"dated_destination"},"status":{"enum":["preview","saved"]},"requestId":{"type":"string","format":"uuid"},"draftId":{"type":"string","format":"uuid"},"tripId":{"type":"string","format":"uuid"},"revision":{"type":"integer","minimum":1},"readiness":{"const":"conditional"},"context":{"$ref":"#/components/schemas/UnifiedTripContextSnapshotProposed"},"timing":{"$ref":"#/components/schemas/UnifiedTripTimingProposed"},"journey":{"$ref":"#/components/schemas/UnifiedDatedDestinationJourneyProposed"},"bookingExecuted":{"const":false}},"description":"محتوى اختياري مستقل لمستهلك داعم (لا مسار HTTP أو اتحاد قائم معدل). الطلب UnifiedTripRequestProposed.intent=plan وتاريخا السفر صريحان؛ على الأقل أحد context.origin.value أو context.returnCity.value يساوي null. السياق والتوقيت من لقطة الطلب المملوكة؛ لا تفويض في نتيجة الحفظ. لا اعتماد جديد لمجرد تغير العرض. حفظ مشروط من معاينة مملوكة يحافظ على الهوية والإصدار والمحتوى ويعيد قراءة اللقطة لا التوليد. استكمال النقل بمراجعة أصل محدد ومعاينة أثر، ثم اعتماد منفصل؛ لا تحريك موعد محمي أو تعديل يوم أو مبيت بصمت. عند اكتمال الطرفين يلزم مراجعة توافق الرحلة الكاملة، لا تحويل آلي لهذا النوع. لا تفعيل أو تنفيذ حجز.","x-status":"proposed"}
     UnifiedTripConversionProposed: {"type":"object","additionalProperties":false,"required":["requestId","draftId","tripId","baseRevision","startDate","endDate","authorizationRef"],"properties":{"requestId":{"type":"string","format":"uuid"},"draftId":{"type":"string","format":"uuid"},"tripId":{"type":"string","format":"uuid"},"baseRevision":{"type":"integer","minimum":1},"startDate":{"type":"string","format":"date"},"endDate":{"type":"string","format":"date"},"authorizationRef":{"type":"string","minLength":1}},"description":"طلب تحويل خطة محفوظة بالهوية نفسها وإصدار الأساس. يتحقق الخادم من الملكية والتعارضات والتفويض والتواريخ؛ ينتج معاينة قبل اعتماد نسخة جديدة. لا حذف للأصل عند فشل أو رفض.","x-status":"proposed"}
     UnifiedTripContextSnapshotProposed: {"type":"object","additionalProperties":false,"required":["destination","origin","returnCity","party","timingSource","preferences","selectedPlaceRefs","protectedBookingRefs","fixedAppointmentRefs","messages"],"properties":{"destination":{"type":"object","additionalProperties":false,"required":["value","source"],"properties":{"value":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},"source":{"enum":["typed","account","booking","assistant","suggestion","holiday","inspiration","saved","assumed","unknown"]}}},"origin":{"type":"object","additionalProperties":false,"required":["value","source"],"properties":{"value":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},"source":{"enum":["typed","account","booking","assistant","suggestion","holiday","inspiration","saved","assumed","unknown"]}}},"returnCity":{"type":"object","additionalProperties":false,"required":["value","source"],"properties":{"value":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},"source":{"enum":["typed","account","booking","assistant","suggestion","holiday","inspiration","saved","assumed","unknown"]}}},"party":{"type":"object","additionalProperties":false,"required":["value","source"],"properties":{"value":{"anyOf":[{"type":"object","additionalProperties":false,"required":["adults","children","ages"],"properties":{"adults":{"type":"integer","minimum":1},"children":{"type":"integer","minimum":0},"ages":{"type":"array","items":{"anyOf":[{"type":"integer","minimum":0,"maximum":17},{"type":"null"}]}}}},{"type":"null"}]},"source":{"enum":["typed","account","booking","assistant","suggestion","holiday","inspiration","saved","assumed","unknown"]}}},"timingSource":{"enum":["typed","account","booking","assistant","suggestion","holiday","inspiration","saved","assumed","unknown"]},"preferences":{"type":"object","additionalProperties":false,"required":["pace","noCar","budget"],"properties":{"pace":{"anyOf":[{"enum":["calm","balanced","full"]},{"type":"null"}]},"noCar":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"budget":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]}}},"selectedPlaceRefs":{"type":"array","items":{"type":"string","minLength":1}},"protectedBookingRefs":{"type":"array","items":{"type":"string","minLength":1}},"fixedAppointmentRefs":{"type":"array","items":{"type":"string","minLength":1}},"messages":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["text"],"properties":{"text":{"type":"string","minLength":1}}}}},"description":"لقطة سياق خاصة بالمالك وفق أذونات الحفظ. لا رموز مزود أو مرجع تفويض. سحب الإذن وسياسة الحذف واجبان قبل إعادة الاستخدام. لا استبدال صامت من الملف المتغير.","x-status":"proposed"}
