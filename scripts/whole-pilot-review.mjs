@@ -21,7 +21,7 @@ async function start(){
   console.log('Private session for this terminal only. Authorization: Bearer',host.token);
  }catch(error){await host.close();throw error}
 }
-start().catch(()=>{
+try{await start()}catch{
  console.error('Review unavailable. Check private terminal, directory and independent pins.');
  process.exitCode=1;
-});
+}
