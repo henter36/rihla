@@ -7,6 +7,20 @@ const PATH='/reference-whole-pilot-review/'+REQUEST;
 const TOKEN=/^rihla-fixture-[a-f0-9]{64}$/;
 const ERROR='تعذّر عرض نتيجة المراجعة. تحقق من الجلسة ومصدرها المحلي؛ لم يُرسل طلب إعداد.';
 const ONLY='مرشح للمراجعة فقط — غير قابل للحفظ، حتى إذا تغيّر حكم الفحص الحالي.';
+// Only local copy is shown. Never forward an upstream message, URL or token.
+const failures=new Map([
+ [401,'الجلسة غير صالحة أو انتهت. أدخل رمز الجلسة الحالي من نافذة المشغّل.'],
+ [404,'مسار المراجعة غير متاح لهذه الجلسة. تحقّق من عنوان صفحة المشغّل.'],
+ [409,'تعذّر التحقق من ملفّي السجل. راجع مجلد Sol-02 وبصمتَي الملفين في السجل المستقل.'],
+ [503,'تعذّر الوصول إلى النتيجة. تأكد من تشغيل خادم المراجعة المحلي واتصال الواجهة به.']
+]);
+class ReviewReadError extends Error {
+ constructor(status){super(failures.get(status)??ERROR)}
+}
+function reviewErrorMessage(error,timedOut=false){
+ if(timedOut)return 'انتهت مهلة القراءة. تحقّق من اتصال خادم المراجعة المحلي قبل المحاولة مجددًا.';
+ return error instanceof ReviewReadError?error.message:ERROR;
+}
 function requireMatch(ok){if(!ok)throw new Error(ERROR)}
 
 function localOrigin(origin){
@@ -168,7 +182,7 @@ async function readReview({origin,token,fetcher=globalThis.fetch,signal}){
  requireMatch(localOrigin(origin)&&typeof token==='string'&&TOKEN.test(token));
  const response=await fetcher(origin+PATH,{method:'GET',headers:{Authorization:'Bearer '+token},
   mode:'same-origin',credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal});
- requireMatch(response.ok===true);
+ if(response.ok!==true)throw new ReviewReadError(response.status);
  return reviewView(await response.json());
 }
-module.exports={PATH,REQUEST,ERROR,ONLY,localOrigin,reviewView,readReview};
+module.exports={PATH,REQUEST,ERROR,ONLY,localOrigin,reviewView,readReview,reviewErrorMessage};

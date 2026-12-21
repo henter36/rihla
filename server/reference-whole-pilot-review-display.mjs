@@ -1,5 +1,5 @@
-// Local acceptance host only. Use the same strict schema checks as contract tests.
-import {validateAgainst} from '../tests/helpers/contract-schema.mjs';
+// Local acceptance host only. Share the validator with contract tests; no dependency on tests.
+import {validateAgainst} from './local-contract-schema.mjs';
 
 function consistent(day){
  const retained=day.legs.filter(leg=>leg.retained).length;

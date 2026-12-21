@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {startReviewWeb} from '../mobile/scripts/whole-pilot-review-web.mjs';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
-import {PATH,REQUEST,reviewView,readReview,localOrigin} from '../mobile/ui/whole-pilot-review-client.cjs';
+import {PATH,REQUEST,reviewView,readReview,reviewErrorMessage,localOrigin} from '../mobile/ui/whole-pilot-review-client.cjs';
 import {journeyRows} from '../mobile/ui/whole-journey.cjs';
 
 // Use the existing V2 example. The UI branch need not copy or wait on the
@@ -198,4 +198,30 @@ test('isolated same-origin export serves static UI, forwards only the fixed auth
  const v=await readReview({origin:web.origin,token:code});
  assert.equal(v.program,null);
  assert.deepEqual(calls,[['GET',PATH,true]]);
+});
+
+test('review failures explain the next step without reading error bodies or retrying',async()=>{
+ const cases=[
+  [401,/الجلسة غير صالحة/],
+  [404,/مسار المراجعة/],
+  [409,/ملفّي السجل/],
+  [503,/خادم المراجعة المحلي/],
+  [500,/تعذّر عرض نتيجة المراجعة/]
+ ];
+ for(const [status,pattern] of cases){
+  let reads=0,bodies=0;
+  const fetcher=async()=>{
+   reads++;
+   return {ok:false,status,json(){bodies++;return {error:code}}};
+  };
+  await assert.rejects(readReview({origin,token:code,fetcher}),error=>{
+   const message=reviewErrorMessage(error);
+   assert.match(message,pattern);
+   assert.ok(!message.includes(code));
+   return true;
+  });
+  assert.deepEqual([reads,bodies],[1,0]);
+ }
+ assert.ok(!reviewErrorMessage(new Error(code)).includes(code));
+ assert.match(reviewErrorMessage(null,true),/انتهت مهلة القراءة/);
 });
