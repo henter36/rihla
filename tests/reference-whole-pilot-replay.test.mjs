@@ -1,3 +1,7 @@
+import {createWholePilotReviewServer} from '../server/reference-whole-pilot-review-http.mjs';
+import {reviewDisplay} from '../server/reference-whole-pilot-review-display.mjs';
+import {SESSION_MAX_MS} from '../server/account-sessions.mjs';
+import {validateAgainst} from './helpers/contract-schema.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chmodSync,linkSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
@@ -802,4 +806,83 @@ test('a pinned report for the wrong request or without a reviewable candidate ca
  const bad=capture(reviewClaims(),reviewEnv);
  bad.report.claims.schemaVersion=999;
  assert.throws(()=>reviewScenario(t,bad).open().read(SECOND_ID),{code:'REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH'});
+});
+
+async function reviewHost(t,fixture,extra={}){
+ const host=createWholePilotReviewServer({
+  env:{...reviewEnv,RIHLA_REFERENCE_PILOT_DIR:fixture.directory},
+  claimSha256:digest(fixture.claimText),reportSha256:digest(fixture.reportText),
+  expectedTransport:'injected_test',...extra
+ });
+ t.after(()=>host.close());
+ const url=await host.listen();
+ async function check(status,error,{target=url,method='GET',token=host.token}={}){
+  const res=await fetch(target,{method,headers:{Authorization:'Bearer '+token}});
+  assert.equal(res.status,status);
+  assert.equal(res.headers.get('cache-control'),'no-store');
+  const data=await res.json();
+  if(error)assert.deepEqual(data,{error});
+  else assert.deepEqual(validateAgainst('WholePilotReviewDisplayProposed',data),[]);
+  return data;
+ }
+ return {host,url,check};
+}
+test('Sol-02 HTTP review returns only the display fields, never writes and rechecks pins and session',async t=>{
+ const f=reviewScenario(t,capture(reviewClaims(),reviewEnv));
+ const {host,url,check}=await reviewHost(t,f);
+ await check(401,'SESSION_NOT_LIVE',{token:'wrong'});
+ await check(404,'NOT_FOUND',{target:url.replace(SECOND_ID,'11111111-1111-4111-8111-111111111111')});
+ await check(400,'INVALID_REQUEST',{target:url+'?transport=injected_test'});
+ await check(400,'INVALID_REQUEST',{target:url.replace(SECOND_ID,'malformed')});
+ await check(404,'NOT_FOUND',{method:'POST'});
+ for(const path of ['/itineraries/jobs','/trips','/save']){
+  await check(404,'NOT_FOUND',{target:new URL(path,url),method:'POST'});
+ }
+ const data=await check(200);
+ assert.equal(data.candidateDisplay,'structured');
+ assert.deepEqual(data.candidate,f.open().read(SECOND_ID).candidate);
+ assert.equal(data.eligibleForSave,false);
+ assert.equal(data.providerCalls,0);
+ assert.deepEqual(await check(200),data);
+ assert.equal(readFileSync(f.claimPath,'utf8'),f.claimText);
+ assert.equal(readFileSync(f.reportPath,'utf8'),f.reportText);
+ assert.equal(readdirSync(f.directory).length,2);
+ writeFileSync(f.reportPath,f.reportText+' ');
+ await check(409,'REVIEW_NOT_AVAILABLE');
+ rmSync(f.reportPath);
+ await check(409,'REVIEW_NOT_AVAILABLE');
+ host.revoke();
+ await check(401,'SESSION_NOT_LIVE');
+});
+test('Sol-02 HTTP never promotes a changed historical verdict or allows expired credentials',async t=>{
+ const pair=capture(value(),reviewEnv);
+ assert.equal(pair.report.result,'conditional_draft');
+ pair.report.result='review_needed';
+ pair.report.projected={status:'review_needed'};
+ const f=reviewScenario(t,pair);
+ let now=1;
+ const {check}=await reviewHost(t,f,{clock:()=>now});
+ const data=await check(200);
+ assert.equal(data.currentResult,'conditional_draft');
+ assert.equal(data.eligibleForSave,false);
+ assert.equal(data.resultMatches,false);
+ now+=SESSION_MAX_MS;
+ await check(401,'SESSION_NOT_LIVE');
+ const wrong=await reviewHost(t,f,{expectedTransport:'configured_provider'});
+ await wrong.check(409,'REVIEW_NOT_AVAILABLE');
+});
+test('Sol-02 display drops malformed candidates but rejects unsafe diagnostics and inconsistent counts',t=>{
+ const f=reviewScenario(t,capture(reviewClaims(),reviewEnv));
+ const view=f.open().read(SECOND_ID);
+ view.candidate.stops[0].constructor='not a permitted field';
+ const result=reviewDisplay(view);
+ assert.equal(result.candidateDisplay,'diagnostics_only');
+ assert.equal(result.candidate,null);
+ assert.deepEqual(result.issues,view.issues);
+ assert.deepEqual(result.dailyLegAudit,view.dailyLegAudit);
+ assert.deepEqual(validateAgainst('WholePilotReviewDisplayProposed',result),[]);
+ assert.throws(()=>reviewDisplay({...view,eligibleForSave:true}),/INVALID_REVIEW_DISPLAY/);
+ assert.throws(()=>reviewDisplay({...view,issues:[{...view.issues[0],claims:[]}]}),/INVALID_REVIEW_DISPLAY/);
+ view.dailyLegAudit[0].projected++;
+ assert.throws(()=>reviewDisplay(view),/INVALID_REVIEW_DISPLAY/);
 });
