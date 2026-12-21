@@ -80,9 +80,11 @@ test('transport labels distinguish a lone time and retain both dates across midn
  assert.match(train,/المغادرة .*\nالوصول .*11:00/);
  flight.departAt=null;
  assert.match(times(),/الوصول 25 ديسمبر .*06:00/);
- assert.doesNotMatch(times(),/المغادرة/);
+ assert.match(times(),/وقت المغادرة غير محدد/);
+ assert.doesNotMatch(times(),/المغادرة 24 ديسمبر/);
  flight.departAt='2026-12-24T22:00:00+01:00';
  flight.arriveAt=null;
  assert.match(times(),/المغادرة 24 ديسمبر .*22:00/);
- assert.doesNotMatch(times(),/الوصول/);
+ assert.match(times(),/وقت الوصول غير محدد/);
+ assert.doesNotMatch(times(),/الوصول 25 ديسمبر/);
 });
