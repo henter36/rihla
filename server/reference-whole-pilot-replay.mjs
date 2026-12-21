@@ -3,7 +3,7 @@
 // No dispatch, booking, traveler store, or re-use of the paid authorization.
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {selectWholePilot} from './reference-whole-pilot-selection.mjs';
+import {SECOND_ID,SECOND_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
 import {wholeReferencePilotPlan,wholeReferencePilotReport} from './reference-whole-pilot-report.mjs';
 import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
 
@@ -138,4 +138,24 @@ export function auditWholeReferencePilot(claimText,reportText,{env={}}={}){
   recordedResult:report.result,currentResult:projected.result,...compareProjection(projected,report),
   issues:projected.projected.issues??[],pending:projected.projected.pending??[],
   dailyLegAudit:auditDailyLegs(report.claims,projected.projected)};
+}
+
+// Explicit review-only handoff. Unlike strict replay, a historical projection
+// mismatch can be inspected, but can NEVER yield a draft or a save receipt.
+// The supplied hashes are independently pinned by the trusted operator.
+export function projectWholeReferenceReviewOnly(claimText,reportText,{env={},claimSha256,reportSha256,expectedTransport}={}){
+ if(typeof claimText!=='string'||typeof reportText!=='string'||
+  hash(claimText)!==claimSha256||hash(reportText)!==reportSha256){throw fail('PILOT_REVIEW_ARTIFACT_MISMATCH')}
+ const {claim,report,plan}=checkedArtifacts(claimText,reportText,env);
+ if(claim.runId!==SECOND_RUN||claim.transport!==expectedTransport||report.result!=='review_needed'){
+  throw fail('PILOT_REVIEW_CONTEXT_REQUIRED');
+ }
+ const projected=projectClaims(report,plan,env);
+ const view=projected.projected,candidate=view.candidate??view.journey;
+ if(!candidate){throw fail('REFERENCE_WHOLE_REPLAY_NOT_AVAILABLE')}
+ return {...replayEvidence(claimText,reportText,claim,report,plan),requestId:SECOND_ID,
+  kind:'whole_pilot_review_only',eligibleForSave:false,providerCalls:0,
+  recordedResult:report.result,currentResult:projected.result,...compareProjection(projected,report),
+  candidate,issues:view.issues??[],pending:view.pending??[],
+  dailyLegAudit:auditDailyLegs(report.claims,view)};
 }

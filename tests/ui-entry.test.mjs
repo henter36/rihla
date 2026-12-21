@@ -40,8 +40,8 @@ test('entry: a dev build reopens the shell directly, and «خروج» forgets th
   assert.match(app, /useState\(\(\)=>em\.readRemembered\(loadDevSession\(\)\)\)/);
   assert.ok(app.includes("if(fixture){request('/health').then(restore,()=>restore(null))}"));
   assert.match(app, /setShell\(openDevShell\(base,memo,h\)\)/);
-  assert.match(app, /if\(shell&&token&&!shell\.source\.operatorPilot\)saveDevSession\(em\.rememberText\(\{base,token\}\)\)/);
-  assert.match(app, /onExit=\{\(\)=>\{clearDevSession\(\);setShell\(null\)\}\}/);
+  assert.match(app, /if\(shell&&token&&!shell\.source\.operatorPilot&&!shell\.source\.datedFixture\)saveDevSession\(em\.rememberText\(\{base,token\}\)\)/);
+  assert.match(app, /onExit=\{\(\)=>\{clearDevSession\(\);if\(shell\.source\.datedFixture\)\{setToken\(''\);setHealth\(null\);setTrips\(\[\]\)\}setShell\(null\)\}\}/);
   assert.match(app, /disconnect=\{\(\)=>\{clearDevSession\(\);setSession\(null\)\}\}/);
   // A stale connection can be left from the shell's error screen as well.
   assert.match(read('mobile/ui/AppShell.js'), /title="غيّر الاتصال" onPress=\{\(\)=>\{tab\?\.clear\(\);store\?\.clear\(\);onExit\(\)\}\}/);

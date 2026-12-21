@@ -40,9 +40,9 @@ function checkKeys(s, path) {
 }
 function checkObject(s, v, path, errors) {
   const declared = s.properties ?? {};
-  for (const k of s.required ?? []) if (!(k in v)) errors.push(`${path}: missing ${k}`);
-  for (const [k, sub] of Object.entries(declared)) if (k in v) walk(sub, v[k], `${path}.${k}`, errors);
-  const extra = Object.keys(v).filter(k => !(k in declared));
+  for (const k of s.required ?? []) if (!Object.hasOwn(v, k)) errors.push(`${path}: missing ${k}`);
+  for (const [k, sub] of Object.entries(declared)) if (Object.hasOwn(v, k)) walk(sub, v[k], `${path}.${k}`, errors);
+  const extra = Object.keys(v).filter(k => !Object.hasOwn(declared, k));
   if (s.additionalProperties === false) extra.forEach(k => errors.push(`${path}: unexpected ${k}`));
   else if (typeof s.additionalProperties === 'object') extra.forEach(k => walk(s.additionalProperties, v[k], `${path}.${k}`, errors));
 }

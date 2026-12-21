@@ -105,3 +105,32 @@ test('restart proof is explicit and never creates a missing database in reopen m
   assert.throws(()=>createDatedRestartTestServer({directory,testOnly:true,reopen:false}),{code:'EEXIST'});
  }finally{fresh.cleanup()}
 });
+
+test('two web processes sharing the same draft save once and reopen the identical receipt',async t=>{
+ const dir=sandbox(t);
+ await withServer(dir,'--create',async(first,firstToken)=>{
+  assert.deepEqual(await first('/requests',200,stage),draft);
+  await withServer(dir,'--reopen',async(second,secondToken)=>{
+   assert.ok(firstToken!==secondToken);
+   assert.deepEqual(await second(requestPath,200),draft);
+   const before=ledger(dir);
+   assert.deepEqual(await second('/save',401,save,firstToken),{error:'SESSION_NOT_LIVE'});
+   assert.deepEqual(await first('/save',401,save,secondToken),{error:'SESSION_NOT_LIVE'});
+   assert.deepEqual(ledger(dir),before);
+   const replies=await Promise.all([first('/save',200,save),second('/save',200,save)]);
+   assert.deepEqual(replies,[saved,saved]);
+  });
+ });
+ const committed=ledger(dir);
+ assert.equal(committed.attempts.length,1);
+ assert.equal(committed.drafts.length,0);
+ assert.equal(committed.trips.length,1);
+ await withServer(dir,'--reopen',async call=>{
+  const {trips}=await call('/trips',200);
+  assert.equal(trips.length,1);
+  assert.equal(trips[0].id,draft.tripId);
+  assert.deepEqual(await call('/trips/'+trips[0].id,200),saved);
+  assert.deepEqual(await call(requestPath,200),saved);
+ });
+ assert.deepEqual(ledger(dir),committed);
+});
