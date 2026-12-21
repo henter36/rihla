@@ -123,3 +123,8 @@ export function matchesUnifiedFixtureShape(name,value){
  if(!transportSchemas.has(name)){throw fail()}
  return matches(value,getSchema(name));
 }
+
+// Separate experimental shape. Keep the transport allowlist unchanged.
+export function matchesDatedDestinationShape(value){
+ return matches(value,getSchema('UnifiedDatedDestinationSnapshotProposed'));
+}
