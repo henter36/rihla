@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-import {fork} from 'node:child_process';
+import {fork,spawnSync} from 'node:child_process';
 import {existsSync,readFileSync,mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {browserCheck} from './helpers/dated-chromium.mjs';
 
-const chrome=['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'].find(existsSync);
+const chrome=['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'].find(path=>
+ existsSync(path)&&spawnSync(path,['--version'],{timeout:5000,stdio:'ignore'}).status===0);
 const entry=new URL('../scripts/dated-restart-fixture.mjs',import.meta.url);
 const {draft,save}=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/unified-dated-destination.json',import.meta.url),'utf8'));
 const root='/unified-dated-destination-fixture';
