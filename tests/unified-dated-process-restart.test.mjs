@@ -19,17 +19,34 @@ function run(dir,phase){
  execFileSync(process.execPath,[helper,phase,dir],{timeout:30000,stdio:'pipe'});
 }
 
+// Inspect the committed ledger independently after every child has exited.
+function ledger(dir){
+ const db=openBackgroundProofDatabase(dir,{testOnly:true,reopen:true});
+ try{
+  db.exec('PRAGMA query_only=ON');
+  return {
+   states:db.prepare('SELECT status FROM owned_attempts').all().map(row=>row.status),
+   trips:db.prepare('SELECT count(*) AS n FROM owned_trips').get().n,
+   drafts:db.prepare('SELECT count(*) AS n FROM owned_generation_drafts').get().n
+  };
+ }finally{db.close()}
+}
+
 test('independent processes stage, save and reopen a dated destination without another write or generation',t=>{
  const dir=sandbox(t);
  run(dir,'stage');
  run(dir,'save');
  run(dir,'verify');
+ assert.deepEqual(ledger(dir),{states:['saved'],trips:1,drafts:0});
 });
 
 test('restart at the expiry boundary cannot renew or consume a dated preview',t=>{
  const dir=sandbox(t);
  run(dir,'stage');
+ const pending=ledger(dir);
+ assert.deepEqual(pending,{states:['draft_ready'],trips:0,drafts:1});
  run(dir,'expired');
+ assert.deepEqual(ledger(dir),pending);
 });
 
 test('persistent proof needs registered handle, explicit opt-in and fixed owner on every operation',t=>{
