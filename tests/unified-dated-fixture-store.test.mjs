@@ -232,3 +232,65 @@ test('expiry during evidence review rolls back and asynchronous decisions cannot
  assert.throws(()=>f.access({assertAccess:()=>Promise.resolve(true)}).saveFirst(f.save),{code:'DATED_FIXTURE_SCOPE_REQUIRED'});
  assert.deepEqual(f.state(),before);
 });
+
+test('list to details after a fresh access preserves the trip without disclosing private fields or regenerating',t=>{
+ const f=fixture(t),a=f.access();
+ assert.deepEqual(a.list(),{trips:[]});
+ const saved=a.saveFirst(f.save);
+ a.saveFirst(f.save);
+ const before=f.state(),counts=f.counts();
+ const reopened=f.access({readCheckedPreview:undefined,assertEvidence:undefined,clock:()=>f.expires});
+ const {trips}=reopened.list();
+ assert.deepEqual(trips,[{id:saved.tripId,revision:saved.revision,kind:'dated_destination',
+  destination:saved.context.destination,timing:saved.timing}]);
+ const [card]=trips;
+ card.destination.value='changed';
+ card.timing.startDate=null;
+ assert.deepEqual(reopened.read(card.id),saved);
+ assert.deepEqual(reopened.list().trips[0].destination,saved.context.destination);
+ assert.deepEqual(f.counts(),counts);
+ assert.deepEqual(f.state(),before);
+});
+
+test('list scopes the query to the owner and never includes a different fixture kind',t=>{
+ const f=fixture(t);
+ f.access().saveFirst(f.save);
+ const insert=f.db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)');
+ insert.run('another-kind',ownerId,1,JSON.stringify({kind:'other_fixture'}));
+ insert.run('unrelated','fixture-B',1,'broken');
+ assert.deepEqual(f.access().list().trips.map(card=>card.id),[f.draft.tripId]);
+ assert.deepEqual(f.access({ownerId:'fixture-C'}).list(),{trips:[]});
+});
+
+test('listing and opening recheck access independently even on the same handle',t=>{
+ const f=fixture(t);
+ f.access().saveFirst(f.save);
+ let allowed=true;
+ const a=f.access({assertAccess:()=>allowed});
+ const [card]=a.list().trips;
+ allowed=false;
+ const denied={code:'DATED_FIXTURE_SCOPE_REQUIRED'};
+ assert.throws(()=>a.read(card.id),denied);
+ assert.throws(()=>a.list(),denied);
+ assert.throws(()=>f.access({assertAccess:()=>Promise.resolve(true)}).list(),denied);
+});
+
+test('invalid trip contents or missing receipt cannot surface a summary',t=>{
+ const f=fixture(t),a=f.access();
+ a.saveFirst(f.save);
+ const before=f.state().trips[0].body;
+ f.db.exec("UPDATE owned_trips SET body=json_set(body,'$.snapshot.context.destination.value','other')");
+ assert.throws(()=>a.list(),invalid);
+ f.db.prepare('UPDATE owned_trips SET body=?').run(before);
+ f.db.exec("UPDATE owned_trips SET body=json_set(body,'$.kind','wrong')");
+ assert.throws(()=>a.list(),invalid);
+ f.db.prepare('UPDATE owned_trips SET body=?').run(before);
+ f.db.exec("UPDATE owned_attempts SET input_fingerprint='changed'");
+ assert.throws(()=>a.list(),invalid);
+});
+
+test('a database attached after access creation cannot be used for listing',t=>{
+ const f=fixture(t),a=f.access();
+ f.db.exec("ATTACH DATABASE ':memory:' AS other");
+ assert.throws(()=>a.list(),{code:'UNIFIED_FIXTURE_MEMORY_REQUIRED'});
+});

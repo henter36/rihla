@@ -21,12 +21,11 @@ const uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}
 function parse(body){
  try{return JSON.parse(body)}catch{throw invalid()}
 }
-function decodeSaved(row){
- if(!row)return null;
- const envelope=parse(row.body);
+const datedKind='private_dated_destination_fixture';
+function decodeSaved(row,envelope){
  if(envelope==null){throw invalid()}
  const snapshot=envelope.snapshot;
- if(Object.keys(envelope).length!==4||envelope.kind!=='private_dated_destination_fixture'||
+ if(Object.keys(envelope).length!==4||envelope.kind!==datedKind||
   envelope.version!==1||!shape(snapshot)||snapshot.status!=='saved'||
   envelope.contentSha256!==digest(snapshot)||snapshot.tripId!==row.id||snapshot.revision!==row.revision){throw invalid()}
  return snapshot;
@@ -45,7 +44,7 @@ function checkCommand(command){
 }
 function saveEnvelope(snapshot){
  const saved={...structuredClone(snapshot),status:'saved'};
- return JSON.stringify({kind:'private_dated_destination_fixture',version:1,contentSha256:digest(saved),snapshot:saved});
+ return JSON.stringify({kind:datedKind,version:1,contentSha256:digest(saved),snapshot:saved});
 }
 function fingerprint(ownerId,created,preview){
  return createHash('sha256').update(JSON.stringify(['dated-fixture-v1',ownerId,created,preview])).digest('hex');
@@ -80,6 +79,7 @@ export function datedFixtureAccess(db,{ownerId,clock=Date.now,assertAccess,readC
  const attempt=db.prepare('SELECT created_at,input_fingerprint,status,result_trip_id,result_revision,result_expires_at FROM owned_attempts WHERE owner_id=? AND id=? AND input_fingerprint IS NOT NULL');
  const draft=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
  const saved=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?');
+ const owned=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? ORDER BY id');
  const insert=db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)');
  const mark=db.prepare("UPDATE owned_attempts SET status='saved',result_revision=NULL,result_expires_at=NULL WHERE owner_id=? AND id=? AND status='draft_ready' AND result_trip_id=? AND result_revision=? AND result_expires_at=?");
  const remove=db.prepare('DELETE FROM owned_generation_drafts WHERE owner_id=? AND id=?');
@@ -116,8 +116,12 @@ export function datedFixtureAccess(db,{ownerId,clock=Date.now,assertAccess,readC
  function read(tripId){
   assertStorage();
   if(!uuid(tripId)){throw invalid()}
-  const snapshot=decodeSaved(saved.get(ownerId,tripId));
-  if(!snapshot){return null}
+  const record=saved.get(ownerId,tripId);
+  if(!record){return null}
+  return checkedTrip(record,parse(record.body));
+ }
+ function checkedTrip(record,envelope){
+  const snapshot=decodeSaved(record,envelope),tripId=record.id;
   authorized(snapshot.requestId,tripId);
   const row=attempt.get(ownerId,snapshot.requestId);
   if(row?.status!=='saved'||row.result_trip_id!==tripId||row.result_revision!==null||row.result_expires_at!==null||
@@ -125,6 +129,20 @@ export function datedFixtureAccess(db,{ownerId,clock=Date.now,assertAccess,readC
    throw invalid();
   }
   return snapshot;
+ }
+ // Private projection only. Reuse detail checks before revealing even
+ // the destination. Never turn a failed receipt check into an empty list.
+ function list(){
+  assertStorage();
+  const trips=[];
+  for(const record of owned.iterate(ownerId)){
+   const envelope=parse(record.body);
+   if(envelope?.kind!==datedKind&&envelope?.snapshot?.kind!=='dated_destination'){continue}
+   const trip=checkedTrip(record,envelope);
+   trips.push({id:trip.tripId,revision:trip.revision,kind:trip.kind,
+    destination:trip.context.destination,timing:trip.timing});
+  }
+  return {trips};
  }
  function match(snapshot,command){
   const proof=matchFirstDatedSave({ownerId,previewRow:{ownerId,snapshot},command});
@@ -164,5 +182,5 @@ export function datedFixtureAccess(db,{ownerId,clock=Date.now,assertAccess,readC
    return row.status==='saved'?replay(row,command):first(row,command);
   });
  }
- return Object.freeze({stage,read,saveFirst});
+ return Object.freeze({stage,read,list,saveFirst});
 }
