@@ -1,4 +1,5 @@
-// #598 first-save transaction proof, only on isolated synthetic memory DBs.
+// #598 first-save transaction proof, memory by default. The optional restart
+// proof requires the registered temporary database and fixed synthetic owner.
 // Never register in HTTP or write to a native/shared trip store. Owner scope,
 // independent request/appointment identity and evidence decisions are supplied
 // by the synthetic host. No dispatch, booking, repair or conversion to V2.
@@ -49,8 +50,8 @@ function saveEnvelope(snapshot){
 function fingerprint(ownerId,created,preview){
  return createHash('sha256').update(JSON.stringify(['dated-fixture-v1',ownerId,created,preview])).digest('hex');
 }
-function transaction(db,work){
- assertUnifiedFixtureDatabase(db);
+function transaction(db,assertStorage,work){
+ assertStorage();
  db.exec('BEGIN IMMEDIATE');
  try{
   const result=work();
@@ -69,13 +70,13 @@ function checkContext(snapshot,context,assertEvidence,ownerId){
  // by the store; a source name in the model output alone is not evidence.
  if(assertEvidence({ownerId,snapshot:structuredClone(snapshot)})!==true){throw review()}
 }
-export function datedFixtureAccess(db,{ownerId,clock=Date.now,assertAccess,readCheckedPreview,assertEvidence}={}){
- assertUnifiedFixtureDatabase(db);
+export function datedFixtureAccess(db,{ownerId,clock=Date.now,assertAccess,readCheckedPreview,assertEvidence,backgroundProof=false}={}){
+ const assertStorage=()=>assertUnifiedFixtureDatabase(db,{ownerId,backgroundProof});
+ assertStorage();
  if(typeof ownerId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(ownerId)||
   typeof assertAccess!=='function'){
   throw fail('DATED_FIXTURE_SCOPE_REQUIRED');
  }
- const assertStorage=()=>assertUnifiedFixtureDatabase(db);
  const attempt=db.prepare('SELECT created_at,input_fingerprint,status,result_trip_id,result_revision,result_expires_at FROM owned_attempts WHERE owner_id=? AND id=? AND input_fingerprint IS NOT NULL');
  const draft=db.prepare('SELECT body,expires_at FROM owned_generation_drafts WHERE owner_id=? AND id=?');
  const saved=db.prepare('SELECT id,revision,body FROM owned_trips WHERE owner_id=? AND id=?');
@@ -102,7 +103,7 @@ export function datedFixtureAccess(db,{ownerId,clock=Date.now,assertAccess,readC
   return snapshot;
  }
  function stage(id){
-  return transaction(db,()=>{
+  return transaction(db,assertStorage,()=>{
    if(!uuid(id)||attempt.get(ownerId,id)){throw stale()}
    const preview=trusted(id),created=now(),expires=created+ttl;
    if(saved.get(ownerId,preview.tripId)){throw stale()}
@@ -175,7 +176,7 @@ export function datedFixtureAccess(db,{ownerId,clock=Date.now,assertAccess,readC
  }
  function saveFirst(command){
   checkCommand(command);
-  return transaction(db,()=>{
+  return transaction(db,assertStorage,()=>{
    const row=attempt.get(ownerId,command.requestId);
    if(!row){throw stale()}
    authorized(command.requestId,row.result_trip_id);
