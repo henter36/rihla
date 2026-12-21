@@ -82,3 +82,54 @@ test('revocation also protects a saved trip and its list without changing the st
  assert.throws(()=>session.saveFirst(save),{code:'DATED_FIXTURE_SCOPE_REQUIRED'});
  assert.deepEqual(f.state(),before);
 });
+
+test('session recovery only reads the exact staged or saved snapshot and never extends expiry',t=>{
+ const f=fixture(t),session=f.open();
+ assert.equal(session.recover(save.requestId),null);
+ session.stage(save.requestId);
+ const before=f.state(),expiry=before.drafts[0].expires_at;
+ const fresh=f.open({clock:()=>expiry-1});
+ f.db.exec('PRAGMA query_only=ON');
+ const preview=fresh.recover(save.requestId);
+ assert.deepEqual(preview,draft);
+ preview.journey.lodging=[];
+ assert.deepEqual(fresh.recover(save.requestId),draft);
+ assert.equal(fresh.recover(unknown),null);
+ const late=f.open({clock:()=>expiry});
+ assert.deepEqual(f.state(),before);
+ f.db.exec('PRAGMA query_only=OFF');
+ const saved=fresh.saveFirst(save);
+ const committed=f.state();
+ f.db.exec('PRAGMA query_only=ON');
+ assert.deepEqual(late.recover(save.requestId),saved);
+ assert.deepEqual(f.state(),committed);
+});
+
+test('revocation protects absent, staged and saved requests even across sessions',t=>{
+ const f=fixture(t),writer=f.open();
+ let authorized=true;
+ const reader=f.open({scope:{authorized:()=>authorized}});
+ function denied(){
+  authorized=false;
+  for(const id of [unknown,save.requestId]){
+   assert.throws(()=>reader.recover(id),{code:'DATED_FIXTURE_SCOPE_REQUIRED'});
+  }
+  authorized=true;
+ }
+ denied();
+ writer.stage(save.requestId);
+ assert.deepEqual(reader.recover(save.requestId),draft);
+ denied();
+ writer.saveFirst(save);
+ assert.equal(reader.recover(save.requestId).status,'saved');
+ denied();
+});
+
+test('session recovery refuses a damaged draft without regenerating or consuming the attempt',t=>{
+ const f=fixture(t),session=f.open();
+ session.stage(save.requestId);
+ f.db.exec("UPDATE owned_generation_drafts SET body=json_remove(body,'$.snapshot.journey.lodging[0]')");
+ const before=f.state();
+ assert.throws(()=>session.recover(save.requestId),{code:'DATED_FIXTURE_RECORD_INVALID'});
+ assert.deepEqual(f.state(),before);
+});
