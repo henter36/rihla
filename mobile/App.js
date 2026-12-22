@@ -39,19 +39,20 @@ const APP_MODE=em.resolveAppMode({mode:process.env.EXPO_PUBLIC_RIHLA_APP_MODE,ap
 
 export default function App(){
  if(APP_MODE.mode==='operator-review')return <WholePilotReviewSession/>;
+ if(process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-calibration')return Platform.OS==='web'?<TestTraveler calibration/>:null;
  if(Platform.OS==='web'&&process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-test')return <TestTraveler/>;
  if(APP_MODE.mode==='traveler')return <TravelerEntry config={APP_MODE}/>;
  return <DevApp/>;
 }
 
 // Separate loopback acceptance build. No development session persistence or fallback.
-function TestTraveler(){
+function TestTraveler({calibration=false}){
  const [source,setSource]=useState(null);
  const [failed,setFailed]=useState(false);
  useEffect(()=>{
   const {openTravelerTest}=require('./ui/traveler-test-session.cjs');
-  openTravelerTest(globalThis,apiSource).then(setSource,()=>setFailed(true));
- },[]);
+  openTravelerTest(globalThis,apiSource,calibration).then(setSource,()=>setFailed(true));
+ },[calibration]);
  if(failed)return <Text accessibilityRole="alert">جلسة اختبار المسافر غير متاحة</Text>;
  if(!source)return <ActivityIndicator/>;
  return <FixtureContext.Provider value={true}><AppShell source={source} today={localToday()} onExit={()=>{setSource(null);setFailed(true)}}/></FixtureContext.Provider>;

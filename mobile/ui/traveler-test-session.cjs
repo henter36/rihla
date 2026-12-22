@@ -1,6 +1,13 @@
 // The local browser launcher supplies a short-lived server-issued credential once.
 // Never read URL parameters, saved development credentials or public environment keys.
-async function openTravelerTest(host,createSource){
+const {calibrationHealth,REQUEST,LABEL}=require('./traveler-calibration.cjs');
+function rejectedSample(health){
+ return health.mode!=='synthetic-whole-reference-fixture'||health.fixture!==true||
+    health.providerResponses!=='synthetic'||health.openaiConfigured!==false||
+    health.mapsConfigured!==false||health.bookingChanges!==false||health.database!=='temporary_sqlite'||
+    health.generationStrategy!=='reference_model'||health.referenceWholeJourneyVersion!==2;
+}
+async function openTravelerTest(host,createSource,calibration=false){
  const base='http://127.0.0.1:8788';
  if(host.location?.origin!==base||typeof host.takeTravelerSession!=='function')throw new Error('Local session required');
  const fetcher=(url,init)=>{
@@ -10,16 +17,17 @@ async function openTravelerTest(host,createSource){
  const response=await fetcher(base+'/health');
  if(!response.ok)throw new Error('Unavailable test host');
  const health=await response.json();
- if(health.mode!=='synthetic-whole-reference-fixture'||health.fixture!==true||
-    health.providerResponses!=='synthetic'||health.openaiConfigured!==false||
-    health.mapsConfigured!==false||health.bookingChanges!==false||health.database!=='temporary_sqlite'||
-    health.generationStrategy!=='reference_model'||health.referenceWholeJourneyVersion!==2){
+ if(calibration?!calibrationHealth(health):rejectedSample(health)){
   throw new Error('Unexpected test host');
  }
  const token=await host.takeTravelerSession();
  if(typeof token!=='string'||!/^rihla-fixture-[a-f0-9]{64}$/.test(token))throw new Error('Invalid test session');
- const source=createSource({base,token,health,fetcher});
+ const source=createSource({base,token,health,fetcher,calibration});
  await source.get('/me/trips');
- return source;
+ if(!calibration)return source;
+ const idPath='/itineraries/request-id';
+ const identity=await source.get(idPath);
+ if(identity?.requestId!==REQUEST)throw new Error('Unexpected calibration case');
+ return {...source,calibrationLabel:LABEL,get:path=>path===idPath?Promise.resolve(identity):source.get(path)};
 }
 module.exports={openTravelerTest};
