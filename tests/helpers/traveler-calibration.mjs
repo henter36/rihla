@@ -10,11 +10,29 @@ import {referenceWholeInput} from '../../server/reference-whole-input.mjs';
 import {wholePilotPreflight} from '../../server/reference-whole-pilot-runner.mjs';
 import {openUsageLedger} from '../../server/provider-usage.mjs';
 
+export function applyExcursion({journey,days}){
+ const [base,away]=journey.stops,[,train,flight]=journey.travelSegments;
+ base.departureDate=away.departureDate;away.departureDate=away.arrivalDate;
+ flight.fromStopId=base.id;
+ Object.assign(train,{departAt:null,arriveAt:null,durationMinutes:null});
+ journey.travelSegments.splice(2,0,{...train,id:'train-to-madrid',fromStopId:away.id,toStopId:base.id,
+  fromPlace:train.toPlace,toPlace:train.fromPlace});
+ journey.lodging.pop();
+ journey.lodging[0].nights.push(away.arrivalDate);
+ journey.dayBindings[2].lodgingGroupId=journey.lodging[0].id;
+ journey.dayBindings[3].stopId=base.id;
+ days[3].city=base.city;
+ const first=days[0].legs[0],hotel=journey.lodging[0].chosenOptionId;
+ days[0].legs.splice(1,0,{...first,id:'hotel-to-plaza',fromId:hotel,departAt:'2026-12-22T13:40:00+01:00',durationMinutes:20});
+ Object.assign(first,{toId:hotel,arriveAt:'2026-12-22T13:30:00+01:00',durationMinutes:30});
+}
+
 function response(input,scenario){
  const [appointment]=referenceWholeInput(input).ownedAppointments;
  const claims=syntheticPlan(appointment);
  const fixed=claims.days[1].visits[1];
  fixed.place.name=appointment.place;
+ if(scenario==='excursion')applyExcursion(claims);
  if(scenario==='moved')fixed.start+=30;
  if(scenario==='missing')claims.days[1].legs.splice(1,1);
  // These two public four-day examples share day numbers and local offsets.
@@ -23,7 +41,7 @@ function response(input,scenario){
 }
 export const createTravelerCalibration=()=>createHost(null);
 export function createLiveCalibrationTest(scenario='success'){
- if(!['success','timeout','headers','moved','missing'].includes(scenario))throw new Error('Invalid test scenario');
+ if(!['success','excursion','timeout','headers','moved','missing'].includes(scenario))throw new Error('Invalid test scenario');
  return createHost(scenario);
 }
 function createHost(scenario){

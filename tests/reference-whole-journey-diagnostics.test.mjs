@@ -237,3 +237,98 @@ test('unknown transport duration and an exact shared endpoint do not prove an ov
   assert.ok(result.pending.some(d=>d.code==='WHOLE_TRANSPORT_TIMING_UNKNOWN'));
  }
 });
+
+function excursion(){
+ const value=fixture(),{journey,days}=value;
+ const [base,away]=journey.stops,[,train,flight]=journey.travelSegments;
+ base.departureDate=away.departureDate;
+ away.departureDate=away.arrivalDate;
+ flight.fromStopId=base.id;
+ journey.travelSegments.splice(2,0,{...train,id:'back-to-base',fromStopId:away.id,toStopId:base.id,
+  fromPlace:train.toPlace,toPlace:train.fromPlace,departAt:'2026-12-24T18:00:00+01:00',arriveAt:'2026-12-24T21:00:00+01:00'});
+ journey.lodging.pop();
+ journey.lodging[0].nights.push(away.arrivalDate);
+ journey.dayBindings[2].lodgingGroupId=journey.lodging[0].id;
+ journey.dayBindings[3].stopId=base.id;
+ days[3].city=base.city;
+ return value;
+}
+
+test('a same-day round trip can return to its overnight base without changing the candidate',()=>{
+ const value=excursion(),before=structuredClone(value);
+ assert.deepEqual(inspect(value),{issues:[],pending:[]});
+ assert.deepEqual(value,before);
+ for(const segment of value.journey.travelSegments.slice(1,3)){
+  segment.departAt=null;segment.arriveAt=null;segment.durationMinutes=null;
+ }
+ const unknown=structuredClone(value),result=inspect(value);
+ assert.deepEqual(result.issues,[]);
+ assert.deepEqual(result.pending.map(p=>[p.code,p.subjectId]),
+  value.journey.travelSegments.slice(1,3).map(s=>['WHOLE_TRANSPORT_TIMING_UNKNOWN',s.id]));
+ assert.deepEqual(value,unknown);
+});
+
+test('missing or misdirected return cannot justify a night in another city',()=>{
+ for(const change of [j=>j.travelSegments.splice(2,1),j=>{j.travelSegments[2].toStopId='origin'},
+  j=>{j.travelSegments[2].role='return'},j=>{j.travelSegments[3].fromStopId='sevilla'}]){
+  const value=excursion();change(value.journey);
+  const result=inspect(value);
+  assert.ok(has(result,'WHOLE_DAY_LODGING_BINDING_INVALID'));
+  assert.ok(has(result,'WHOLE_TRANSPORT_CHAIN_MISMATCH'));
+ }
+});
+
+test('known excursion endpoints must match the day and bracket local activities',()=>{
+ const value=excursion(),back=value.journey.travelSegments[2];
+ back.arriveAt=null;back.durationMinutes=null;
+ back.departAt='2026-12-24T11:30:00+01:00';
+ assert.ok(has(inspect(value),'WHOLE_TRANSPORT_ORDER_CONFLICT'));
+ back.departAt='2026-12-25T01:00:00+01:00';
+ assert.ok(has(inspect(value),'WHOLE_TRANSPORT_LOCAL_DATE_MISMATCH'));
+ back.departAt=null;back.arriveAt='2026-12-24T11:30:00+01:00';
+ assert.ok(has(inspect(value),'WHOLE_TRANSPORT_ORDER_CONFLICT'));
+});
+
+function viaLodging(){
+ const value=excursion(),day=value.days[0],first=day.legs[0];
+ const second={...first,id:'hotel-to-plaza',fromId:'m1-a',departAt:'2026-12-22T13:40:00+01:00',durationMinutes:20};
+ Object.assign(first,{toId:'m1-a',arriveAt:'2026-12-22T13:30:00+01:00',durationMinutes:30});
+ day.legs.splice(1,0,second);
+ return value;
+}
+
+test('two ordered legs through the selected hotel preserve the original legs and all visits',()=>{
+ const value=viaLodging(),before=structuredClone(value);
+ assert.deepEqual(inspect(value),{issues:[],pending:[]});
+ assert.deepEqual(value,before);
+ const [a,b]=value.days[0].legs;
+ b.departAt='2026-12-22T13:25:00+01:00';b.durationMinutes=35;
+ assert.ok(has(inspect(value),'LEG_WINDOW_CONFLICT'));
+ a.arriveAt=null;
+ assert.ok(has(inspect(value),'LEG_ADJACENCY_REVIEW'));
+});
+
+test('unknown, unselected or ambiguous hotel references and disconnected legs still need review',()=>{
+ for(const change of [v=>{v.journey.lodging[0].chosenOptionId='m1-b'},
+  v=>{v.days[0].legs[1].fromId='other'},v=>{v.days[0].legs[1].id='m1-a'},
+  v=>{v.days[0].legs.splice(1,1)},v=>{v.days[0].legs.reverse()}]){
+  const value=viaLodging();change(value);
+  const result=inspect(value);
+  assert.ok(has(result,'LEG_ADJACENCY_REVIEW'));
+  assert.ok(result.pending.some(p=>p.code==='LEG_MISSING'));
+ }
+});
+
+test('CAL-03 combined structure leaves both trains pending and rejects an impossible duration',()=>{
+ const value=viaLodging();
+ for(const train of value.journey.travelSegments.slice(1,3)){
+  Object.assign(train,{departAt:null,arriveAt:null,durationMinutes:null});
+ }
+ const before=structuredClone(value),result=inspect(value);
+ assert.deepEqual(result.issues,[]);
+ assert.deepEqual(result.pending.map(item=>item.code),['WHOLE_TRANSPORT_TIMING_UNKNOWN','WHOLE_TRANSPORT_TIMING_UNKNOWN']);
+ assert.deepEqual(value,before);
+ const back=value.journey.travelSegments[2];
+ back.durationMinutes=600;
+ assert.ok(has(inspect(value),'WHOLE_TRANSPORT_ORDER_CONFLICT'));
+});

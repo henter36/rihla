@@ -61,9 +61,9 @@ function metrics(journey,expectedDates){
   lodgingNights:lodging.reduce((n,group)=>n+group.nights.length,0),
   lodgingOptions:lodging.reduce((n,group)=>n+group.options.length,0)};
 }
-function checkedReport(response,input,ownedAppointments,expectedDates){
+function checkedReport(response,input,ownedAppointments,expectedDates,linearReview){
  const claims=readVersionedPlanTaskValue(response,referenceWholeTaskDefinition());
- const projected=projectWholeReferenceJourney({response,input,ownedAppointments});
+ const projected=projectWholeReferenceJourney({response,input,ownedAppointments,linearReview});
  const journey=projected.journey??projected.candidate;
  return {result:projected.status,claims,projected,metrics:journey?metrics(journey,expectedDates):null};
 }
@@ -91,7 +91,7 @@ function sourceRefs(raw){
 // observations of provided JSON, never proof of external execution or of
 // the accuracy of citations. Keep public-case claims for independent review;
 // exclude the raw response journal, headers, credentials and environment.
-export function wholeReferencePilotReport(response,{env=process.env,elapsedMs=null}={}){
+export function wholeReferencePilotReport(response,{env=process.env,elapsedMs=null,linearReview=false}={}){
  const {input}=wholeReferencePilotCase(env),{ownedAppointments}=context(env);
  const {model,identity:expectedIdentity,settings,caseId,expectedDates}=wholeReferencePilotPlan(env);
  const raw=response?.raw,diagnostics=researchDiagnostics(raw);
@@ -103,7 +103,7 @@ export function wholeReferencePilotReport(response,{env=process.env,elapsedMs=nu
   citationAnnotations:diagnostics.citations,providerReportedSourceRefs:sourceRefs(raw),
   networkExecutedByReport:false,
   independentReview:'pending',bookingExecuted:false};
- try{return {...base,...checkedReport(response,input,ownedAppointments,expectedDates)}}
+ try{return {...base,...checkedReport(response,input,ownedAppointments,expectedDates,linearReview)}}
  catch(error){return {...base,result:'unreadable',errorCode:error.code??'REFERENCE_RESPONSE_INVALID',
   claims:null,projected:null,metrics:null}}
 }
