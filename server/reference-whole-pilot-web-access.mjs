@@ -2,8 +2,8 @@
 // operator host must authenticate its dedicated account on EVERY call.
 // Not an HTTP route, general provider transport, or permission to dispatch.
 import {isDeepStrictEqual} from 'node:util';
-import {readSecondPilotApproval} from './reference-whole-pilot-approval.mjs';
-import {ORIGINAL_RUN} from './reference-whole-pilot-selection.mjs';
+import {expiredCalibrationReceipt,calibrationApproval,readSecondPilotApproval} from './reference-whole-pilot-approval.mjs';
+import {liveCalibration,ORIGINAL_RUN} from './reference-whole-pilot-selection.mjs';
 import {referenceWholeInput} from './reference-whole-input.mjs';
 import {wholeReferencePilotCase} from './reference-whole-pilot-report.mjs';
 import {runApprovedWholePilotFromWeb,wholePilotPreflight} from './reference-whole-pilot-runner.mjs';
@@ -17,15 +17,48 @@ const state=(requestId,status,dispatchAttempted=false)=>({requestId,status,
 
 function configReady(env,fetcher){
  const p=wholePilotPreflight(env),{configuration:c,plan}=p;
+ if(liveCalibration(env))return Boolean(calibrationApproval(env,p,fetcher));
  if(p.approvedRunId!==ORIGINAL_RUN&&fetcher===globalThis.fetch&&!readSecondPilotApproval(env,p))return false;
  return c.explicitEnablement&&c.keyConfigured&&plan.model!==null&&Boolean(c.dailyLimit)&&
   c.absoluteReportDirectory&&c.explicitUsageDatabase;
 }
+// Only expose a bounded, inert calendar after strict replay. Never issue a
+// draft identifier, links, raw model output or approval capability for review.
+function reviewCalendar(projection,report){
+ const codes=[...projection.issues,...projection.pending].map(item=>item.code);
+ const fixed=codes.some(code=>code==='PROTECTED_CONFLICT'||code==='PROTECTED_MISSING');
+ const other=codes.includes('LEG_MISSING')?'missing_leg':'needs_review';
+ const reason=fixed?'fixed_changed':other;
+ return calendar(reason,report);
+}
+function calendar(reason,report){
+ const days=report.claims.days.slice(0,4).map(day=>({
+  date:/^\d{4}-\d{2}-\d{2}$/.test(day.date)?day.date:'',
+  visits:day.visits.slice(0,24).map(({title,start,durationMinutes})=>({
+   title:title.replace(/[\p{Cc}\p{Cf}<>]/gu,'').slice(0,120),start,durationMinutes}))
+ }));
+ return {reason,days};
+}
+function interruptedReport(pair,{requestId,env,expectedTransport,dispatchAttempted}){
+  const unknown=state(requestId,'unknown_outcome',dispatchAttempted);
+  if(liveCalibration(env)){
+   try{
+    const report=JSON.parse(pair.reportText);
+    if(report.runId===env.RIHLA_WHOLE_PILOT_RUN&&report.transport===expectedTransport&&
+      report.status==='failed_or_unknown'&&['rihla_timeout','headers_timeout'].includes(report.transportDiagnostic?.outcome)){
+     return {...unknown,review:{reason:'timeout',days:[]}};
+    }
+   }catch{return unknown}
+  }
+  return unknown;
+ }
 function reportView(pair,{requestId,env,expectedTransport,fresh=null,dispatchAttempted=false}){
  if(pair.claimText===null||pair.reportText===null)return state(requestId,'unknown_outcome',dispatchAttempted);
  let replay;
  try{replay=replayWholeReferencePilot(pair.claimText,pair.reportText,{env})}
- catch{return state(requestId,'unknown_outcome',dispatchAttempted)}
+ catch{
+  return interruptedReport(pair,{requestId,env,expectedTransport,dispatchAttempted});
+ }
  const source=fresh!==null&&isDeepStrictEqual(fresh,JSON.parse(pair.reportText))?'new_response':'recorded_report';
  const {projection,result,metrics,claimSha256,reportSha256,recordedTransport,recordedModel,reportedModel,recordedSearchObserved}=replay;
  const evidence={...state(requestId,result,dispatchAttempted),source,claimSha256,reportSha256,recordedTransport,
@@ -35,12 +68,40 @@ function reportView(pair,{requestId,env,expectedTransport,fresh=null,dispatchAtt
  if(recordedTransport!==expectedTransport){
   return {...evidence,status:'review_needed',reason:'pilot_transport_mismatch'};
  }
+ if(liveCalibration(env)&&result==='review_needed'){
+  return {...evidence,review:reviewCalendar(projection,JSON.parse(pair.reportText))};
+ }
  if(result==='conditional_draft'&&!matchesWholePilotBenchmark(metrics)){
   return {...evidence,status:'review_needed',reason:'pilot_context_review'};
  }
  // Internal handoff, not a client envelope. The host must publish/validate
  // the conditional draft through the owner-bound ledger before returning it.
  return {...evidence,projection};
+}
+// An expired receipt is never an approval. Capture only replayable data for
+// this exact claim. The read-only host gets no start method or transport.
+function matchesReceipt(item,receipt,preflight,transport){
+ const {plan,requestFingerprint,approvedRunId}=preflight;
+ return item.runId===approvedRunId&&item.approvalRef===receipt.decisionRef&&
+  item.transport===transport&&item.model===plan.model&&item.caseId===plan.caseId&&
+  item.requestFingerprint===requestFingerprint&&isDeepStrictEqual(item.settings,plan.settings)&&
+  isDeepStrictEqual(item.identity,plan.identity);
+}
+export function expiredCalibrationRecovery(env,preflight,fetcher){
+ const receipt=expiredCalibrationReceipt(env,preflight,fetcher);
+ if(!receipt)return null;
+ try{
+  const pair=readWholePilotArtifacts(env),claim=JSON.parse(pair.claimText),report=JSON.parse(pair.reportText);
+  const expectedTransport=fetcher===globalThis.fetch?'configured_provider':'injected_test';
+  if(claim.status!=='started'||claim.providerExecution!=='unknown'||
+    ![claim,report].every(item=>matchesReceipt(item,receipt,preflight,expectedTransport)))return null;
+  const {requestId}=wholeReferencePilotCase(env).input;
+  const view=reportView(pair,{requestId,env,expectedTransport});
+  if(view.status==='unknown_outcome'&&report.status!=='failed_or_unknown')return null;
+  const review=view.status==='conditional_draft'?calendar('expired_approval',report):view.review;
+  const status=view.status==='unknown_outcome'?'unknown_outcome':'unavailable';
+  return {requestId,status,...(review?{review}:{})};
+ }catch{return null}
 }
 export function createWholePilotWebAccess({env=process.env,ownerId,authorize,fetcher=globalThis.fetch,ledger}={}){
  if(ownerId!==WHOLE_PILOT_WEB_OWNER||typeof authorize!=='function')throw fail('PILOT_WEB_OPERATOR_REQUIRED');

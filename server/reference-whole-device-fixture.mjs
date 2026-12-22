@@ -16,8 +16,10 @@ import {openOwnedStore} from './owned-store.mjs';
 import {referenceWholeInput} from './reference-whole-input.mjs';
 import {runProjectedWholeReferenceFixture} from './reference-whole-journey-projection.mjs';
 import {wholeReferenceLedgerAccess} from './reference-whole-journey-ledger.mjs';
-import {createWholePilotWebAccess,WHOLE_PILOT_WEB_OWNER} from './reference-whole-pilot-web-access.mjs';
+import {expiredCalibrationRecovery,createWholePilotWebAccess,WHOLE_PILOT_WEB_OWNER} from './reference-whole-pilot-web-access.mjs';
 import {wholeReferencePilotCase} from './reference-whole-pilot-report.mjs';
+import {calibrationApproval} from './reference-whole-pilot-approval.mjs';
+import {liveCalibration,REHEARSAL} from './reference-whole-pilot-selection.mjs';
 import {wholePilotPreflight} from './reference-whole-pilot-runner.mjs';
 import {wholeOperatorTripPath} from './reference-whole-operator-store.mjs';
 
@@ -84,7 +86,7 @@ function addSyntheticAppointment(source,appointment){
  day.visits.push(fixed);
  day.legs.splice(1,0,middle);
 }
-function syntheticPlan(appointment){
+export function syntheticPlan(appointment){
  const source=structuredClone(sample.draft.journey),proposal=['origin','bookingStatus','protectedBookingId'];
  addSyntheticAppointment(source,appointment);
  const journey=omit(source,['version','startDate','endDate','travelers','referencePlan','bookingExecuted']);
@@ -163,7 +165,8 @@ function storedStatus(id,recovered){
 }
 function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
  const contexts=new Map(),published=new Map(),running=new Set(),outcomes=new Map();
- const pilot=operator?createWholePilotWebAccess({...operator.options,ownerId,authorize:id=>id===ownerId&&scope.authorized()}):null;
+ const recovery=operator?.recovery;
+ const pilot=operator&&!recovery?createWholePilotWebAccess({...operator.options,ownerId,authorize:id=>id===ownerId&&scope.authorized()}):null;
  const fixedContext=operator?operatorContext(operator.input,operator.input):null;
  const readContext=id=>contexts.get(id)??(id===fixedContext?.normalized.requestId?fixedContext:null);
  const durable=Boolean(operator?.tripPath);
@@ -198,10 +201,18 @@ function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
   if(evidence.status==='ready'||evidence.status==='unavailable')return null;
   operator.record(evidence);
   if(evidence.status==='conditional_draft')return restoreRecordedDraft(id,projection);
-  return {requestId:id,status:evidence.status==='unknown_outcome'?'unknown_outcome':'unavailable'};
+  return {requestId:id,status:evidence.status==='unknown_outcome'?'unknown_outcome':'unavailable',
+   ...(evidence.review?{review:evidence.review}:{})};
+ }
+ function readOnlyStatus(id){
+  if(id!==recovery.requestId)return null;
+  const stored=ledger.recover(id);
+  if(stored?.status==='saved'||stored?.status==='itinerary_draft')return storedStatus(id,stored);
+  return recovery;
  }
  function status(id){
   if(running.has(id))return {requestId:id,status:'running',stage:'planning'};
+  if(recovery)return readOnlyStatus(id);
   const value=ledger.recover(id);
   if(value?.status==='unknown_outcome'&&durable){
    return recoverRecordedStatus(id)??storedStatus(id,value);
@@ -254,6 +265,7 @@ function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
   const recovered=ledger.recover(id);
   if(recovered?.status!=='itinerary_draft')return missing();
   const {snapshotFingerprint,...view}=recovered;
+  if(recovery)return result({...view,canApprove:false});
   published.set(id,{tripId:view.trip.id,expectedFingerprint:snapshotFingerprint});
   return result(view);
  }
@@ -278,7 +290,7 @@ function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
   if(typeof previewFingerprint!=='string'||!/^[0-9a-f]{64}$/.test(previewFingerprint))throw invalid();
   return result(ledger.approveVisitEdit(editCommand(id,command),previewFingerprint));
  }
- return {start,status,readDraft,save,getModel,previewVisit,approveVisit,requestId:()=>pilot?pilot.requestId:randomUUID(),summaries:()=>ledger.list().map(trip=>summary(trip,clock()))};
+ return {start,status,readDraft,save,getModel,previewVisit,approveVisit,requestId:()=>recovery?.requestId??pilot?.requestId??randomUUID(),summaries:()=>ledger.list().map(trip=>summary(trip,clock()))};
 }
 function editCommand(id,body){
  if(!body||typeof body!=='object'||Array.isArray(body)||Object.hasOwn(body,'tripId'))throw invalid();
@@ -313,7 +325,7 @@ function accountSetup(path,sessions,db,clock,fetcher,tasks,operator){
  const ownerId=operator?WHOLE_PILOT_WEB_OWNER:randomUUID();
  sessions.provision(ownerId);
  // Reuse the existing schema bootstrap, not an alternate ledger.
- openOwnedStore(path,{ownerId,clock}).close();
+ if(!operator?.recovery)openOwnedStore(path,{ownerId,clock}).close();
  const scope=createSessionScope({resolve:sessions.resolve,ownerId});
  const journey=ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator});
  const credential=sessions.issue(ownerId);
@@ -330,14 +342,14 @@ function createLocalWholeServer({clock=Date.now,sessionClock=Date.now,operator=n
   closed=true;
   closePromise=(async()=>{
    if(server?.listening)await new Promise(resolve=>server.close(resolve));
-   await Promise.allSettled([...tasks]);
+   await Promise.allSettled(tasks);
    db?.close();sessions?.close();rmSync(root,{recursive:true,force:true});
   })();
   return closePromise;
  }
  try{
   sessions=openSessions(operator?.tripPath?':memory:':path,{clock:sessionClock});
-  db=new DatabaseSync(path);
+  db=new DatabaseSync(path,{readOnly:Boolean(operator?.recovery)});
   db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
   for(let i=0;i<(operator?1:2);i++){
    const account=accountSetup(path,sessions,db,clock,fetcher,tasks,operator);
@@ -355,6 +367,7 @@ function createLocalWholeServer({clock=Date.now,sessionClock=Date.now,operator=n
     if(req.method==='POST'&&route==='/session/logout'){
      sessions.revoke(token);return reply(res,200,{status:'revoked'});
     }
+    if(req.method!=='GET'&&operator?.recovery)return reply(res,403,{error:'CALIBRATION_READ_ONLY'});
     const out=await account.scope.run(token,()=>dispatch(req,route,account));
     if(closed||!sessions.resolve(token))return reply(res,401,{error:'SESSION_NOT_LIVE'});
     return reply(res,out.status,out.data);
@@ -389,21 +402,31 @@ function createLocalWholeServer({clock=Date.now,sessionClock=Date.now,operator=n
 export function createWholeReferenceFixtureServer({clock=Date.now,sessionClock=Date.now}={}){
  return createLocalWholeServer({clock,sessionClock});
 }
+function operatorRecovery(config,preflight,fetcher){
+ if(!liveCalibration(config)||calibrationApproval(config,preflight,fetcher))return null;
+ const recovery=expiredCalibrationRecovery(config,preflight,fetcher);
+ if(!recovery)throw fail('PILOT_OWNER_APPROVAL_REQUIRED');
+ return recovery;
+}
 // Explicit local operator entry point, only the approved public benchmark.
 // The caller controls the trusted environment; no HTTP request can configure
 // the provider, session, usage ledger, artifact path or another case.
 export function createWholeReferenceOperatorServer({env=process.env,clock=Date.now,sessionClock=Date.now,
  fetcher=globalThis.fetch,ledger}={}){
  const config={...env},testTransport=fetcher!==globalThis.fetch;
+ if(config[REHEARSAL]&&(!testTransport||config[REHEARSAL]!==fetcher))throw invalid();
  if(testTransport?!ledger:ledger!==undefined)throw invalid();
- const {configuration}=wholePilotPreflight(config);
- const tripPath=wholeOperatorTripPath(config,{testTransport});
+ const preflight=wholePilotPreflight(config),{configuration}=preflight;
+ const recovery=operatorRecovery(config,preflight,fetcher);
+ const tripPath=wholeOperatorTripPath(config,{testTransport,readOnly:Boolean(recovery)});
  let evidence=null;
- const operator={input:wholeReferencePilotCase(config).input,options:{env:config,fetcher,ledger},tripPath,
+ const operator={input:wholeReferencePilotCase(config).input,options:recovery?null:{env:config,fetcher,ledger},tripPath,recovery,
   health:{...health,mode:'whole-reference-operator-pilot',
+   ...(liveCalibration(config)?{liveCalibrationRun:preflight.approvedRunId}:{}),
    providerResponses:testTransport?'operator-pilot-test':'operator-pilot',
    database:tripPath?'persistent_sqlite':health.database,
-   openaiConfigured:!testTransport&&configuration.keyConfigured},
+   ...(recovery?{calibrationReadOnly:true}:{}),
+   openaiConfigured:!recovery&&!testTransport&&configuration.keyConfigured},
   record:value=>{evidence=structuredClone(value)},evidence:()=>structuredClone(evidence)};
  return createLocalWholeServer({clock,sessionClock,operator});
 }
