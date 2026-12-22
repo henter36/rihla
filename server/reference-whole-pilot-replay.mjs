@@ -3,7 +3,7 @@
 // No dispatch, booking, traveler store, or re-use of the paid authorization.
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {SECOND_ID,SECOND_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
+import {CALIBRATION_RUN,SECOND_ID,SECOND_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
 import {wholeReferencePilotPlan,wholeReferencePilotReport} from './reference-whole-pilot-report.mjs';
 import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
 
@@ -36,7 +36,7 @@ function matchingReport(report,claim,plan){
   report.status==='reported'&&report.providerExecution==='response_returned'&&
   report.bookingExecuted===false&&report.networkExecutedByReport===false&&report.independentReview==='pending';
 }
-function projectClaims(report,plan,env){
+function projectClaims(report,plan,env,linearReview=false){
  if(!object(report.claims)||!['conditional_draft','review_needed','needs_input'].includes(report.result)){
   throw fail('REFERENCE_WHOLE_REPLAY_NOT_AVAILABLE');
  }
@@ -44,7 +44,7 @@ function projectClaims(report,plan,env){
  // observations are manufactured; actual search metadata remains recorded.
  const response={identity:plan.identity,raw:{status:'completed',output:[{type:'message',
   content:[{type:'output_text',text:JSON.stringify(report.claims)}]}]}};
- const projected=wholeReferencePilotReport(response,{env:{...env,RIHLA_PLAN_MODEL:plan.model}});
+ const projected=wholeReferencePilotReport(response,{linearReview,env:{...env,RIHLA_PLAN_MODEL:plan.model}});
  if(projected.result==='unreadable')throw fail('REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH');
  return projected;
 }
@@ -71,9 +71,14 @@ function replayEvidence(claimText,reportText,claim,report,plan){
 }
 export function replayWholeReferencePilot(claimText,reportText,{env={}}={}){
  const {claim,report,plan}=checkedArtifacts(claimText,reportText,env);
- const projected=projectClaims(report,plan,env);
- const comparison=compareProjection(projected,report);
- if(!Object.values(comparison).every(Boolean))throw fail('REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH');
+ let projected=projectClaims(report,plan,env);
+ // Before the excursion fix, CAL-03 recorded a review-only result. The
+ // historical reader must reproduce every field and can never issue a draft.
+ if(claim.runId===CALIBRATION_RUN&&report.result==='review_needed'&&
+    !Object.values(compareProjection(projected,report)).every(Boolean)){
+  projected=projectClaims(report,plan,env,true);
+ }
+ if(!Object.values(compareProjection(projected,report)).every(Boolean))throw fail('REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH');
  return {...replayEvidence(claimText,reportText,claim,report,plan),result:projected.result,
   projection:projected.projected,metrics:projected.metrics};
 }

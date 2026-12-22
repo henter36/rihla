@@ -331,18 +331,18 @@ function dailyIssues(days,context,arrivalOnlyDays,issues,pending){
 // Trusted dates and appointments come from the owner-bound request, not the
 // raw response. The task reader must separately validate the closed schema.
 // A clean result is structural consistency only, never readiness or approval.
-export function inspectWholeJourneyConsistency({journey,days},{expectedDates,ownedAppointments,checkPartialTransportEndpoints=true}={}){
+export function inspectWholeJourneyConsistency({journey,days},{expectedDates,ownedAppointments,linearReview=false,checkPartialTransportEndpoints=true}={}){
  if(!date(expectedDates?.startDate)||!date(expectedDates?.endDate)||expectedDates.startDate>expectedDates.endDate||
   !Array.isArray(ownedAppointments)||!Array.isArray(days)||!journey||
   !['stops','travelSegments','lodging','dayBindings'].every(key=>Array.isArray(journey[key]))){throw fail()}
  const issues=[],pending=[];
  const context=stopContext(journey,issues,expectedDates);
  destinationIssues(context.stops,expectedDates,issues);
- context.trip=dayTrip(journey,days,context.stops);
+ if(!linearReview)context.trip=dayTrip(journey,days,context.stops);
  const intervals=transportIssues(journey,context,issues,pending);
  const groups=lodgingIssues(journey,context,issues,pending);
  const arrivalOnlyDays=dayBindings(journey,days,context,groups,issues,pending);
- dailyIssues(days,{expectedDates,ownedAppointments,hotels:selectedHotels(journey,groups)},arrivalOnlyDays,issues,pending);
+ dailyIssues(days,{expectedDates,ownedAppointments,hotels:linearReview?null:selectedHotels(journey,groups)},arrivalOnlyDays,issues,pending);
  dayTransportIssues(days,journey.travelSegments,intervals,issues,pending,checkPartialTransportEndpoints);
  return {issues,pending};
 }
