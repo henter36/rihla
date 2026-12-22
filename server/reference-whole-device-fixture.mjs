@@ -18,6 +18,7 @@ import {runProjectedWholeReferenceFixture} from './reference-whole-journey-proje
 import {wholeReferenceLedgerAccess} from './reference-whole-journey-ledger.mjs';
 import {createWholePilotWebAccess,WHOLE_PILOT_WEB_OWNER} from './reference-whole-pilot-web-access.mjs';
 import {wholeReferencePilotCase} from './reference-whole-pilot-report.mjs';
+import {REHEARSAL} from './reference-whole-pilot-selection.mjs';
 import {wholePilotPreflight} from './reference-whole-pilot-runner.mjs';
 import {wholeOperatorTripPath} from './reference-whole-operator-store.mjs';
 
@@ -84,7 +85,7 @@ function addSyntheticAppointment(source,appointment){
  day.visits.push(fixed);
  day.legs.splice(1,0,middle);
 }
-function syntheticPlan(appointment){
+export function syntheticPlan(appointment){
  const source=structuredClone(sample.draft.journey),proposal=['origin','bookingStatus','protectedBookingId'];
  addSyntheticAppointment(source,appointment);
  const journey=omit(source,['version','startDate','endDate','travelers','referencePlan','bookingExecuted']);
@@ -395,6 +396,7 @@ export function createWholeReferenceFixtureServer({clock=Date.now,sessionClock=D
 export function createWholeReferenceOperatorServer({env=process.env,clock=Date.now,sessionClock=Date.now,
  fetcher=globalThis.fetch,ledger}={}){
  const config={...env},testTransport=fetcher!==globalThis.fetch;
+ if(config[REHEARSAL]&&(!testTransport||config[REHEARSAL]!==fetcher))throw invalid();
  if(testTransport?!ledger:ledger!==undefined)throw invalid();
  const {configuration}=wholePilotPreflight(config);
  const tripPath=wholeOperatorTripPath(config,{testTransport});

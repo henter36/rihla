@@ -11,7 +11,7 @@ import {referenceWholeInput} from './reference-whole-input.mjs';
 import {referenceWholeTaskDefinition} from './reference-whole-task-definition.mjs';
 import {wholeReferencePilotCase,wholeReferencePilotPlan,wholeReferencePilotReport} from './reference-whole-pilot-report.mjs';
 
-import {ORIGINAL_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
+import {CALIBRATION_RUN,REHEARSAL,ORIGINAL_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
 import {readSecondPilotApproval} from './reference-whole-pilot-approval.mjs';
 const OPERATED_WEB=Symbol('approved operator web');
 export const APPROVED_WHOLE_PILOT_RUN=ORIGINAL_RUN;
@@ -31,6 +31,9 @@ export function wholePilotPreflight(env=process.env){
   requestFingerprint:plan.requestBody===null?null:digest(plan.requestBody),networkExecuted:false};
 }
 function validate(preflight,env,runId,fetcher,ledger,entry){
+ if(runId===CALIBRATION_RUN&&(entry!==OPERATED_WEB||fetcher!==env[REHEARSAL]||fetcher===globalThis.fetch)){
+  throw fail('PILOT_RUN_NOT_APPROVED');
+ }
  if(runId!==preflight.approvedRunId)throw fail('PILOT_RUN_NOT_APPROVED');
  const {plan,configuration:c}=preflight;
  if(!c.explicitEnablement||!c.keyConfigured||plan.model===null||!c.dailyLimit||!c.absoluteReportDirectory||
