@@ -257,6 +257,11 @@ function FlowHeading({back,step,dv,reference,destination,recoveringPilot,operato
   </View>;
 }
 
+function localReview(api,status){
+ if(!api.chargeNotice)return null;
+ return require('../calibration-outcome.cjs').calibrationOutcome(status);
+}
+
 export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=null,onAttempt}){
  const [fields,setFields]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
  const [step,setStep]=useState(initialStep(resume));// basics → generating → draft → route → review
@@ -296,6 +301,8 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    setWait(null);setError(api.operatorPilot?PILOT_PENDING:nt.UNVERIFIED);setStep('basics');return;
   }
   // A question, a partial plan or a plan that needs correcting (#557): shown, not saved.
+  const review=localReview(api,status);
+  if(review){setWait(null);setOutcome(review);setStep('outcome');return}
   const ro=rv.blockedOutcome(status);
   if(ro){setWait(null);setOutcome(ro);setStep('outcome');return}
   const o=gj.jobOutcome(status,form.wholeJourney);
@@ -498,6 +505,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   </Card>}
   {step==='basics'&&!recoveringPilot&&<>{api.operatorPilot&&<Banner tone="info" text={api.calibrationLabel??PILOT_CASE}/>}<Basics form={form} onChange={setFields}/>
    {formError&&form.destination.trim()!==''&&<Txt style={s.caption}>{formError}</Txt>}
+   {api.chargeNotice&&<Banner tone="info" text={api.chargeNotice}/>}
    <Button title="اقترح البرنامج" disabled={busy||!!formError} onPress={generate}/>
    <Txt style={s.caption}>{nt.SEND_NOTE}</Txt>
    {attempt&&<Button variant="outline" title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={checkPrevious}/>}
@@ -539,6 +547,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    <Card style={s.gap}>
     <Txt weight="bold" accessibilityRole="header" aria-level={2}>{outcome.title}</Txt>
     {outcome.question&&<Txt>{outcome.question}</Txt>}
+    {outcome.reviewText&&<Txt>{outcome.reviewText}</Txt>}
     {outcome.missing&&<Txt style={s.muted}>أيام لم تُعدّ: {outcome.missing.join('، ')}</Txt>}
     <Txt style={s.caption}>{api.operatorPilot?'لم يُحفظ هذا البرنامج. يمكنك قراءة نتيجة المعايرة نفسها دون إرسال جديد.':outcome.hint}</Txt>
    </Card>
