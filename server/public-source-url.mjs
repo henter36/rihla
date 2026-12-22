@@ -9,6 +9,7 @@ const FORMATS=new Map([
  ['literal',null],
 ]);
 const PARAM=/^[A-Za-z0-9]{1,40}$/;
+const paramText=value=>typeof value==='string'&&PARAM.test(value);
 const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const only=(x,keys)=>obj(x)&&Object.keys(x).every(k=>keys.includes(k));
 const within=(path,prefix)=>prefix==='/'||path===prefix||path.startsWith(prefix+'/');
@@ -21,9 +22,9 @@ export function validatePageQueryRule(rule,policyPathPrefix,validPrefix){
   !Array.isArray(rule.params)||rule.params.length<1||rule.params.length>8)throw new TypeError('page query rule');
  const names=new Set();
  const params=rule.params.map(p=>{
-  if(!only(p,['name','format','value','required'])||!PARAM.test(p.name??'')||names.has(p.name)||!FORMATS.has(p.format)||
+  if(!only(p,['name','format','value','required'])||!paramText(p.name)||names.has(p.name)||!FORMATS.has(p.format)||
    typeof p.required!=='boolean'||(p.format==='literal')!==(p.value!==undefined)||
-   (p.value!==undefined&&!PARAM.test(p.value)))throw new TypeError('page query param');
+   (p.value!==undefined&&!paramText(p.value)))throw new TypeError('page query param');
   names.add(p.name);
   return p.format==='literal'?{name:p.name,format:p.format,value:p.value,required:p.required}:{name:p.name,format:p.format,required:p.required};
  });
