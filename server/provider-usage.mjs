@@ -34,11 +34,12 @@ export function usagePath(env){
  if(typeof path!=='string'||!isAbsolute(path)||path.includes('\0')||path.endsWith('/'))throw fail('USAGE_DB_PATH_INVALID');
  return path;
 }
-function validateReservation(provider,operation,limit,holdMs){
+function validateReservation(provider,operation,limit,holdMs,descriptor){
  if(!Number.isSafeInteger(holdMs)||holdMs<300000)throw fail('USAGE_HOLD_INVALID');
  if(!Object.hasOwn(definitions,provider)||!definitions[provider].operations.includes(operation))throw fail('USAGE_OPERATION_INVALID');
  if(!Number.isSafeInteger(limit)||limit<0||limit>1000000||definitions[provider].fixed!==null&&limit>definitions[provider].fixed)throw fail('USAGE_LIMIT_INVALID');
  if(limit===0)throw fail('PROVIDER_DAILY_LIMIT_DISABLED');
+ if(descriptor!==null&&(typeof descriptor!=='string'||descriptor.length>4000000))throw fail('USAGE_DESCRIPTOR_INVALID');
 }
 export function openUsageLedger(path){
  if(typeof path!=='string'||!isAbsolute(path))throw fail('USAGE_DB_PATH_INVALID');
@@ -51,13 +52,12 @@ export function openUsageLedger(path){
  }catch{try{db?.close()}catch{}throw fail('USAGE_LEDGER_UNAVAILABLE');}
  return {
   reserve(provider,operation,limit,now=Date.now(),descriptor=null,holdMs=300000){
-   validateReservation(provider,operation,limit,holdMs);
+   validateReservation(provider,operation,limit,holdMs,descriptor);
    const day=usageDay(now);let begun=false;
    try{
     db.exec('BEGIN IMMEDIATE');begun=true;
     let key=null,id=null;
     if(descriptor!==null){
-     if(typeof descriptor!=='string'||descriptor.length>4000000)throw fail('USAGE_DESCRIPTOR_INVALID');
      const secret=db.prepare('SELECT secret FROM metering_secret WHERE id=1').get().secret;
      key=createHmac('sha256',secret).update(JSON.stringify([provider,operation,descriptor])).digest('hex');
      db.prepare('DELETE FROM in_flight_requests WHERE expires_at<=?').run(now);
@@ -70,7 +70,7 @@ export function openUsageLedger(path){
     if(id){db.prepare('INSERT INTO in_flight_requests(key,attempt_id,expires_at) VALUES(?,?,?)').run(key,id,now+holdMs);db.prepare("INSERT INTO usage_events(id,day,provider,operation,started_at,outcome) VALUES(?,?,?,?,?,'pending')").run(id,day,provider,operation,now);}
     db.exec('COMMIT');begun=false;
     return {day,provider,operation,attempts:Number(row.attempts),limit,...(id?{attemptId:id}:{})};
-   }catch(e){if(begun){try{db.exec('ROLLBACK')}catch{}}if(['PROVIDER_DAILY_LIMIT_REACHED','PROVIDER_DUPLICATE_IN_FLIGHT','USAGE_DESCRIPTOR_INVALID'].includes(e.code))throw e;throw fail('USAGE_LEDGER_UNAVAILABLE');}
+   }catch(e){if(begun){try{db.exec('ROLLBACK')}catch{}}if(['PROVIDER_DAILY_LIMIT_REACHED','PROVIDER_DUPLICATE_IN_FLIGHT'].includes(e.code))throw e;throw fail('USAGE_LEDGER_UNAVAILABLE');}
   },
   finish(attemptId,outcome,metrics={},now=Date.now()){
    if(!['response','failed'].includes(outcome)||typeof attemptId!=='string'||!Number.isFinite(now))throw fail('USAGE_FINISH_INVALID');
