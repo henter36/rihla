@@ -132,3 +132,25 @@ test('malformed page-query rules are rejected as invalid policy',()=>{
   {pathPrefix:prefix,params:[param],extra:true},
  ])assert.throws(()=>validateIndexPolicy({version:1,policies:[{...plain,pageQuery:rule}]}),invalid,JSON.stringify(rule));
 });
+
+test('query parameter names must be strings, not JSON values coerced by RegExp',()=>{
+ const invalid={code:'INDEX_POLICY_INVALID'};
+ const rule=name=>({...pageQuery,params:[{name,format:'positive-integer',required:true}]});
+ for(const name of [1,true,['vgnextoid'],['1']]){
+  assert.throws(()=>validateIndexPolicy({version:1,policies:[{...plain,pageQuery:rule(name)}]}),invalid,JSON.stringify(name));
+ }
+ const valid={version:1,policies:[{...plain,pageQuery:rule('1')}]};
+ assert.equal(normalize(base+'?1=2',valid).body.sourceUrl,base+'?1=2');
+});
+
+test('query literal values must be strings, even when their JSON value matches the pattern when coerced',()=>{
+ const invalid={code:'INDEX_POLICY_INVALID'};
+ const rule=value=>({...pageQuery,params:[{name:'fmt',format:'literal',value,required:true}]});
+ for(const value of [1,true,['default'],['1']]){
+  assert.throws(()=>validateIndexPolicy({version:1,policies:[{...plain,pageQuery:rule(value)}]}),invalid,JSON.stringify(value));
+ }
+ for(const value of ['default','1','true']){
+  const valid={version:1,policies:[{...plain,pageQuery:rule(value)}]};
+  assert.equal(normalize(base+'?fmt='+value,valid).body.sourceUrl,base+'?fmt='+value);
+ }
+});
