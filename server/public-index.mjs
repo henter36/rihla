@@ -262,7 +262,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
   }));
  }
  function writeItems(items){
-    const get=db.prepare('SELECT kind,destination,checked,body,parent FROM public_index_items WHERE id=?');
+    const get=db.prepare('SELECT id,kind,destination,checked,body,parent,policy_fingerprint,expires_at FROM public_index_items WHERE id=?');
     const write=db.prepare('INSERT INTO public_index_items VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET checked=excluded.checked,expires_at=excluded.expires_at,body=excluded.body,policy_fingerprint=excluded.policy_fingerprint');
     for(const x of items){
      const old=get.get(x.id);
@@ -272,7 +272,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
       if(norm(v.city)!==norm(x.body.city)||norm(v.country)!==norm(x.body.country))throw fail('INDEX_IDENTITY_OR_TIME_CONFLICT');
      }
      if(x.parent){const v=get.get(x.parent);if(!v||v.kind!=='venue'||v.destination!==x.destination)throw fail('INDEX_VENUE_REFERENCE_REQUIRED')}
-     write.run(x.id,x.kind,x.destination,x.p.id,x.p.fingerprint,x.checked,x.expiresAt,x.parent,JSON.stringify(x.body));
+     writePreservingApprovedVenueImages(old,x,()=>write.run(x.id,x.kind,x.destination,x.p.id,x.p.fingerprint,x.checked,x.expiresAt,x.parent,JSON.stringify(x.body)));
      if(x.kind==='venue')placeIdentity.observe(x.id,x.destination,x.body,x.p);
     }
     if(Number(db.prepare('SELECT COUNT(*) AS n FROM public_index_items').get().n)>MAX_ROWS)throw fail('INDEX_CAPACITY');
@@ -385,7 +385,7 @@ export function openPublicIndex(path,policy,{clock:nowFn=Date.now,lookupBadgeEvi
  }
  let images;
  try{images=createPublicImages({db,policy:imagePolicy,current,transaction,purge,itemRow,snapshot,excluded,audit})}catch(e){db.close();throw e}
- const {coverageInTransaction,...imageOperations}=images;
+ const {coverageInTransaction,writePreservingApprovedVenueImages,...imageOperations}=images;
  return {
   ...partnerCatalog,
   ...imageOperations,

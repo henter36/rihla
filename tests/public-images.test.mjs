@@ -61,7 +61,8 @@ test('license change, expiry, source update and source revocation invalidate ima
  const h=setup(t);h.approve(h.propose().id);
  h.reopen(policy,{version:1,grants:[{...grant,reuse:true}]});assert.deepEqual(h.db.listDisplayImages(h.itemId),[]);assert.equal(h.db.listImages(approver).length,0);
  h.reopen();h.approve(h.propose().id);h.advance(DAY);
- h.db.importBatch(batch('2027-01-04T00:00:00Z'));assert.equal(h.db.listImages(approver).length,0);
+ const renamed=batch('2027-01-04T00:00:00Z');renamed.venues[0].name='Different Museum';
+ h.db.importBatch(renamed);assert.equal(h.db.listImages(approver).length,0);
  h.approve(h.propose().id);h.advance(7*DAY);assert.deepEqual(h.db.listDisplayImages(h.itemId),[]);assert.equal(h.db.listImages(approver).length,0);
  h.reopen(policy,{version:1,grants:[{...grant,approvedUntil:'2027-02-01T00:00:00Z'}]});h.approve(h.propose().id);
  h.reopen({version:1,policies:[]},{version:1,grants:[{...grant,approvedUntil:'2027-02-01T00:00:00Z'}]});assert.deepEqual(h.db.listDisplayImages(h.itemId),[]);assert.equal(h.db.listImages(approver).length,0);
@@ -72,5 +73,50 @@ test('failed image approval audit leaves pending record and no display',t=>{
   raw.exec("CREATE TRIGGER fail_image BEFORE INSERT ON public_index_review_audit WHEN NEW.action='image_approved' BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
   assert.throws(()=>h.approve(p.id));assert.equal(h.db.listImages(approver)[0].status,'pending');assert.deepEqual(h.db.listDisplayImages(h.itemId),[]);
   raw.exec('DROP TRIGGER fail_image');assert.equal(h.approve(p.id).displayable,true);
+ }finally{raw.close()}
+});
+
+test('venue freshness refresh preserves approved image identity and expiry without another approval',t=>{
+ const h=setup(t),approved=h.propose(),pending=h.propose(h.input('pending'));
+ h.approve(approved.id);
+ const before=h.db.listDisplayImages(h.itemId);
+ h.advance(DAY);
+ const draft=h.db.stageDraft(libraryEditor,batch('2027-01-04T00:00:00Z'));
+ h.db.decideDraft(libraryApprover,draft.id,{decision:'approve',reason:'source_verified',acknowledgeMatches:true});
+ h.reopen();
+ assert.deepEqual(h.db.listDisplayImages(h.itemId),before);
+ assert.deepEqual(h.db.listImages(approver).map(row=>row.id),[approved.id]);
+ assert.throws(()=>h.approve(pending.id),{code:'IMAGE_UNAVAILABLE'});
+ assert.equal(h.db.reviewHistory(auditor).filter(row=>row.action==='image_approved').length,1);
+});
+test('refresh cannot restore approvals under changed or elapsed image rights',t=>{
+ const h=setup(t);
+ h.approve(h.propose().id);
+ h.reopen(policy,{version:1,grants:[{...grant,reuse:true}]});
+ h.advance(DAY);
+ h.db.importBatch(batch('2027-01-04T00:00:00Z'));
+ h.reopen();
+ assert.deepEqual(h.db.listImages(approver),[]);
+ h.approve(h.propose().id);
+ h.advance(7*DAY);
+ h.db.importBatch(batch('2027-01-11T00:00:00Z'));
+ assert.deepEqual(h.db.listImages(approver),[]);
+});
+
+test('failed image preservation rolls back the venue refresh and original approval',t=>{
+ const h=setup(t),approved=h.propose();
+ h.approve(approved.id);
+ const before=h.db.listDisplayImages(h.itemId);
+ h.advance(DAY);
+ const raw=new DatabaseSync(h.path);
+ try{
+  raw.exec("CREATE TRIGGER fail_image_restore BEFORE INSERT ON public_images WHEN NEW.status='approved' BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
+  assert.throws(()=>h.db.importBatch(batch('2027-01-04T00:00:00Z')));
+  assert.deepEqual(h.db.listDisplayImages(h.itemId),before);
+  const item=raw.prepare('SELECT checked FROM public_index_items WHERE id=?').get(h.itemId);
+  assert.equal(item.checked,Date.parse('2027-01-03T00:00:00Z'));
+  raw.exec('DROP TRIGGER fail_image_restore');
+  h.db.importBatch(batch('2027-01-04T00:00:00Z'));
+  assert.deepEqual(h.db.listDisplayImages(h.itemId),before);
  }finally{raw.close()}
 });
