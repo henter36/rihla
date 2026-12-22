@@ -6,11 +6,33 @@ function resolvedDay(day) {
 }
 // Guard the links used by journeyRows before offering a draft or caching a saved model.
 // A missing night can be intentional. A binding to a missing group cannot.
-function connectedRoute(j) {
+// Two stops, with an explicit return to the base before leaving for home.
+// Only this shape may use a different city for the night of a visit.
+function excursionDay(j) {
+  if (j.stops.length!==2 || j.travelSegments?.length!==4) return null;
+  const [base,away]=j.stops;
+  if (!base?.id || !away?.id || !away.arrivalDate || !base.zone || base.zone!==away.zone) return null;
+  const date=away.arrivalDate;
+  if (date!==away.departureDate || !(base.arrivalDate<=date && date<base.departureDate)) return null;
+  const day=j.referencePlan.days.find(d=>d?.date===date);
+  if (!day || day.zone!==away.zone || day.city!==away.city) return null;
+  if (!j.dayBindings.some(b=>b?.dayId===day.id && b.stopId===away.id)) return null;
+  return excursionRoute(j,base,away,date) ? {day,base} : null;
+}
+function excursionRoute(j,base,away,date) {
+  const ids=['origin',base.id,away.id,base.id,'origin'];
+  const order=['outbound','intercity','intercity','return'];
+  if (!j.travelSegments.every((s,i)=>s?.role===order[i] && s.fromStopId===ids[i] && s.toStopId===ids[i+1])) return false;
+  const stamps=j.travelSegments.slice(1,3).flatMap(s=>[s.departAt,s.arriveAt]).filter(t=>t!=null);
+  return stamps.every((t,i)=>localTime(t,base)?.date===date && (i===0 || Date.parse(t)>=Date.parse(stamps[i-1])));
+}
+function connectedRoute(j,trip) {
   const stops = j.stops.map(stop=>stop?.id);
   if (!stops.length || !stops.every(Boolean) || stops.includes('origin') || new Set(stops).size !== stops.length) return false;
-  const route = ['origin',...stops,'origin'];
-  return j.travelSegments.length === stops.length+1 && j.travelSegments.every((segment,i)=>
+  const route = ['origin',...stops];
+  if (trip) route.push(trip.base.id);
+  route.push('origin');
+  return j.travelSegments.length === route.length-1 && j.travelSegments.every((segment,i)=>
     segment != null && segment.fromStopId === route[i] && segment.toStopId === route[i+1] &&
     segment.fromPlace?.name && segment.toPlace?.name && Array.isArray(segment.alternatives) &&
     segment.alternatives.every(option=>option?.mode));
@@ -50,7 +72,30 @@ function homeArrival(j,day,binding) {
   if (!j.origin?.city || !j.origin.zone || day.city!==j.origin.city || day.zone!==j.origin.zone) return false;
   return last?.role==='return' && last.toStopId==='origin' && validReturnTime(j,last);
 }
-function linkedDays(j,days) {
+function uniqueTransfer(day,first,next) {
+  if (!(Date.parse(first.arriveAt)<=Date.parse(next.departAt))) return false;
+  return !day.legs.slice(2).some(l=>l.fromId===first.fromId || l.fromId===next.fromId ||
+    l.toId===first.toId || l.toId===next.toId);
+}
+function selectedTransfer(j,day) {
+  const [first,next]=day.legs;
+  if (!next || first.fromId!==day.id+':start' || first.toId!==next.fromId || next.toId!==day.visits[0]?.id) return null;
+  const binding=j.dayBindings.find(b=>b.dayId===day.id);
+  const group=nightGroup(j,day,binding);
+  if (!group?.chosenOptionId || group.chosenOptionId!==first.toId) return null;
+  const id=first.toId;
+  if (!uniqueTransfer(day,first,next) || group.options.filter(o=>o.id===id).length!==1) return null;
+  if (id===day.id+':start' || id===day.id+':end' ||
+      [...day.visits,...day.legs,...day.preliminaryOptions].some(item=>item.id===id)) return null;
+  return group.options.find(o=>o.id===id)??null;
+}
+function linkedOpening(j,day) {
+  const first=day.legs.find(l=>l.fromId===day.id+':start');
+  if (!first) return !day.legs.length && !day.visits.length;
+  if (first.toId===(day.visits[0]?.id??day.id+':end')) return true;
+  return Boolean(selectedTransfer(j,day));
+}
+function linkedDays(j,days,trip) {
   if (j.dayBindings.length !== days.length || !j.lodging.every(group=>linkedGroup(group))) return false;
   const bindings = new Map(j.dayBindings.map(b=>[b?.dayId,b]));
   if (bindings.size !== days.length) return false;
@@ -58,8 +103,11 @@ function linkedDays(j,days) {
     const binding = bindings.get(day.id);
     if (binding?.stopId === 'origin') return homeArrival(j,day,binding);
     if (!binding || !j.stops.some(stop=>stop.id === binding.stopId)) return false;
-    const group = j.lodging.find(g=>g.stopId === binding.stopId && g.nights.includes(day.date));
-    return binding.lodgingGroupId === (group?.id ?? null);
+    const stopId=trip?.day===day ? trip.base.id : binding.stopId;
+    const nights=j.lodging.filter(g=>g.nights.includes(day.date));
+    if (trip && nights.some(g=>g.stopId!==stopId)) return false;
+    const group=nights.find(g=>g.stopId===stopId);
+    return binding.lodgingGroupId === (group?.id ?? null) && linkedOpening(j,day);
   });
 }
 function wholePlan(envelope) {
@@ -68,7 +116,8 @@ function wholePlan(envelope) {
   const p = j.referencePlan;
   if (p?.version !== 2 || p.strategy !== 'reference_model' || !Array.isArray(p.days) || !p.days.length) return null;
   if (![j.dayBindings,j.travelSegments,j.lodging,j.stops].every(value=>Array.isArray(value))) return null;
-  return p.days.every(day=>resolvedDay(day)) && connectedRoute(j) && linkedDays(j,p.days) ? p : null;
+  const trip=excursionDay(j);
+  return p.days.every(day=>resolvedDay(day)) && connectedRoute(j,trip) && linkedDays(j,p.days,trip) ? p : null;
 }
 
 const modes = {flight:'طيران',rail:'قطار',car:'سيارة',transit:'نقل عام',taxi:'سيارة أجرة',ferry:'عبّارة',walk:'مشي',bike:'دراجة'};
@@ -99,7 +148,7 @@ function durationText(item) {
   return item.duration?.basis==='model_estimate' ? 'مدة تقديرية: '+length : length;
 }
 const mode = item => join([modes[item.mode] ?? 'انتقال',durationText(item),price(item.cost,item.costEvidence) ?? 'السعر غير محدد']);
-function transport(segment,j) {
+function transport(segment,j,trip=null) {
   const route = 'من '+segment.fromPlace.name+' إلى '+segment.toPlace.name;
   const depart=localTime(segment.departAt,endpoint(j,segment.fromStopId));
   const arrive=localTime(segment.arriveAt,endpoint(j,segment.toStopId));
@@ -110,7 +159,10 @@ function transport(segment,j) {
     arrivalLabel ? 'الوصول '+arrivalLabel : 'وقت الوصول غير محدد'
   ].join('\n');
   const estimate = (depart || arrive) && segment.timing?.basis === 'model_estimate';
-  return {title:join([roles[segment.role],mode(segment),status(segment)]),
+  const title=trip && segment.role==='intercity' ?
+    (segment.toStopId===trip.base.id ? 'العودة إلى '+trip.base.city : 'الذهاب إلى '+trip.day.city) :
+    roles[segment.role];
+  return {title:join([title,mode(segment),status(segment)]),
     lines:[[join([route,estimate && 'توقيت تقديري']),times].filter(Boolean).join('\n'),
       ...segment.alternatives.map(a=>'بديل · '+mode(a))]};
 }
@@ -137,12 +189,14 @@ function arrivalRow(j) {
   return {title:'الوصول إلى '+j.origin.city,
     lines:[join([segment.toPlace.name,timing,arrival.clock,status(segment)])]};
 }
-function nightGroup(j,day,binding) {
-  return j.lodging.find(g=>binding && g.id===binding.lodgingGroupId && g.stopId===binding.stopId && g.nights.includes(day.date));
+function nightGroup(j,day,binding,trip=null) {
+  const stopId=trip?.day===day ? trip.base.id : binding?.stopId;
+  return j.lodging.find(g=>binding && g.id===binding.lodgingGroupId && g.stopId===stopId && g.nights.includes(day.date));
 }
-function lodgingRow(j,day,binding) {
-  const group=nightGroup(j,day,binding);
-  return group ? {title:'خيارات المبيت لهذه الليلة',
+function lodgingRow(j,day,binding,trip=null) {
+  const group=nightGroup(j,day,binding,trip);
+  const title=trip?.day===day ? 'المبيت بعد العودة إلى '+trip.base.city : 'خيارات المبيت لهذه الليلة';
+  return group ? {title,
     lines:group.options.length ? group.options.map(option=>lodgingLine(group,option)) : ['خيارات المبيت غير محددة بعد']} : null;
 }
 function journeyRows(j,dayId) {
@@ -150,8 +204,10 @@ function journeyRows(j,dayId) {
   if (!day) return [];
   const binding = j.dayBindings.find(b=>b.dayId===day.id);
   if (binding?.stopId==='origin' && homeArrival(j,day,binding)) return [arrivalRow(j)];
-  const rows = j.travelSegments.filter(t=>belongs(t,day,j,binding)).map(segment=>transport(segment,j));
-  const stay=lodgingRow(j,day,binding);
+  const trip=excursionDay(j);
+  const rows = j.travelSegments.filter(t=>trip && t.role==='intercity' ?
+    day===trip.day : belongs(t,day,j,binding)).map(segment=>transport(segment,j,trip));
+  const stay=lodgingRow(j,day,binding,trip);
   if(stay)rows.push(stay);
   return rows;
 }
@@ -180,7 +236,7 @@ function savedRevision(reply,draft) {
 // Use day order, not city names or date arithmetic. An overnight leg need not have lodging.
 function cityStops(j) {
   if(!j)return [];
-  const rows=[];
+  const rows=[],trip=excursionDay(j);
   for(const [index,day] of j.referencePlan.days.entries()){
     const binding=j.dayBindings.find(b=>b.dayId===day.id);
     const stop=j.stops.find(s=>s.id===binding?.stopId);
@@ -191,8 +247,10 @@ function cityStops(j) {
     }
     const row=rows.at(-1);
     row.end=index+1;
-    if(nightGroup(j,day,binding))row.nights++;
+    if(!nightGroup(j,day,binding,trip))continue;
+    if(trip?.day===day)row.overnightCity=trip.base.city;
+    else row.nights++;
   }
   return rows;
 }
-module.exports = {cityStops,wholePlan,journeyRows,datedJourneyRows,savedRevision};
+module.exports = {selectedTransfer,cityStops,wholePlan,journeyRows,datedJourneyRows,savedRevision};

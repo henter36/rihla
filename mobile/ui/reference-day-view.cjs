@@ -78,7 +78,8 @@ function daySubtitle(day) {
   return [date, hint].filter(Boolean).join(' · ');
 }
 
-function referenceDayView({plan, dayId, today}) {
+const {selectedTransfer}=require('./whole-journey.cjs');
+function referenceDayView({plan, dayId, today, journey}) {
   const days = plan?.days ?? [];
   if (!days.length) return {empty: true, chips: [], items: [], title: 'لا أيام في هذه الرحلة'};
   const selected = chooseDay(days, today, dayId);
@@ -91,7 +92,10 @@ function referenceDayView({plan, dayId, today}) {
   const legsFrom = new Map(day.legs.map(l => [l.fromId, l]));
   const items = [];
   const first = legsFrom.get(`${day.id}:start`);
+  const hotel=journey && selectedTransfer(journey,day);
+  if (hotel) names.set(hotel.id,hotel.name);
   if (first) items.push(legItem(first, names));
+  if (hotel) items.push(legItem(legsFrom.get(hotel.id),names));
   for (const v of day.visits) {
     items.push(visitItem(v, plan.sources, quiet));
     const leg = legsFrom.get(v.id);

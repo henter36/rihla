@@ -242,7 +242,7 @@ const referenceSaveLabel=(reference,busy)=>{
 function tripDisplay(draft,step,api,route){
  const reference=draft&&rv.fromDraft(draft);
  const partial=step==='plan'&&reference?.draftOnly&&api.readPartial;
- const planned=!partial&&reference&&rv.planView(reference.plan);
+ const planned=!partial&&reference&&rv.planView(reference.plan,reference.journey);
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen,draft?.model);
  // The legacy draft view needs the legacy model; the model's plan has its own view (#557).
  const dv=draft&&!reference&&nt.draftView(draft);

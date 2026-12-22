@@ -81,7 +81,7 @@ test('activity page: a fixed appointment of the traveler is never sent to maps',
 test('shell: the saved model trip opens the day screen, and a card opens the activity page', () => {
   const shell = read('mobile/ui/AppShell.js');
   assert.match(shell, /function ReferenceTrip\(\{program,plan,onBack,onOpenUrl,source,onUpdated,onBegin\}\)\{/);
-  assert.match(shell, /rdv\.referenceDayView\(\{plan,dayId,today\}\)/);
+  assert.match(shell, /rdv\.referenceDayView\(\{plan,dayId,today,journey\}\)/);
   assert.match(shell, /<ActivityScreen view=\{details\} onRemove=\{editable\?.+?:undefined\} album=\{null\} request=\{null\}/);
   assert.ok(shell.includes('const editable=enabled&&removal.canEdit(program.model,selected)'));
   assert.match(shell, /<DayScreen view=\{view\} tripTitle=/);
