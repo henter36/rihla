@@ -12,7 +12,7 @@ function visitLine(v){
 }
 function dayLines(day){
  if(typeof day?.date!=='string'||!/^2027-01-2[2-5]$/.test(day.date)||!Array.isArray(day.visits))return [];
- const lines=day.visits.slice(0,40).map(visitLine).filter(Boolean);
+ const lines=day.visits.slice(0,40).map(visit=>visitLine(visit)).filter(Boolean);
  return lines.length?[day.date,...lines]:[];
 }
 function calibrationOutcome(job){
@@ -21,7 +21,7 @@ function calibrationOutcome(job){
   return {title:'انتهت مهلة انتظار النموذج',question:'قد يكون الطلب قد نُفّذ. استرجع حالته فقط دون إعادة الإرسال.'};
  }
  if(job?.status!=='unavailable'||!reasons.has(review?.reason))return null;
- const lines=Array.isArray(review.days)?review.days.slice(0,4).flatMap(dayLines):[];
+ const lines=Array.isArray(review.days)?review.days.slice(0,4).flatMap(day=>dayLines(day)):[];
  return {title:'البرنامج يحتاج إلى مراجعة',question:reasons.get(review.reason),
   reviewText:lines.length?['مقترح للقراءة فقط',...lines].join('\n'):null};
 }
