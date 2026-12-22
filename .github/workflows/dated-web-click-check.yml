@@ -14,16 +14,16 @@ jobs:
       EXPO_NO_TELEMETRY: '1'
       EXPO_OFFLINE: '1'
       CI: 'true'
-      CORE_SHA: '26668e09d5f31ab97223d84c1a70d44c84346d94'
-      UI_SHA: '2a387e980908d5829c038e0cdca19e490b09d8f3'
+      CORE_SHA: '73add2a765303eaf5e3547f572219650d7d9b4cc'
+      UI_SHA: '06e1b0a5912225ee460ec366187a35422db2da0b'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 2a387e980908d5829c038e0cdca19e490b09d8f3
+          ref: 06e1b0a5912225ee460ec366187a35422db2da0b
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 26668e09d5f31ab97223d84c1a70d44c84346d94
+          ref: 73add2a765303eaf5e3547f572219650d7d9b4cc
           path: calibration-source
           persist-credentials: false
       - name: Compose pinned sources in runner workspace only
@@ -44,6 +44,7 @@ jobs:
           cd mobile
           npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web
           EXPO_PUBLIC_RIHLA_APP_MODE=traveler-live-rehearsal EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/out"
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-live-calibration EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --clear --platform web --output-dir "$RUNNER_TEMP/live"
           npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund playwright-core
       - name: Browser proof
         run: |
@@ -55,7 +56,6 @@ jobs:
           import {writeFileSync} from 'node:fs';
           import assert from 'node:assert/strict';
           import {createLiveCalibrationTest} from './helpers/traveler-calibration.mjs';
-          import {startFlexiblePilotStaticWeb} from '../server/flexible-pilot-web-static.mjs';
           const {chromium}=createRequire(process.env.RUNNER_TEMP+'/probe.cjs')('playwright-core');
           const fixed='موعد محمي — معايرة';
           function dropReply(reply,res,line,tag){
@@ -69,12 +69,12 @@ jobs:
           }
           async function run(browser,tag){
            const lost=tag==='success',events=[],models=[];
-           const host=createLiveCalibrationTest(tag);
+           const host=createLiveCalibrationTest(tag==='normal'?'success':tag);
            let loseRead=null;
            const {base,server}=await openLocalWeb(host,process.env.RUNNER_TEMP+'/out',(req,res,u,reply)=>{
              const line=[req.method,u.pathname,reply.statusCode];
              events.push(line);console.log('HTTP',...line);
-             const approval=req.method==='POST'&&u.pathname.endsWith('/approve')&&reply.statusCode<300;
+             const approval=lost&&req.method==='POST'&&u.pathname.endsWith('/approve')&&reply.statusCode<300;
              const verify=req.method==='GET'&&loseRead&&u.pathname.endsWith(loseRead)&&reply.statusCode===200;
              if(approval)loseRead=u.pathname.startsWith('/trips/')?'/model':'/jobs/'+host.input.requestId;
              if(verify)loseRead=null;
@@ -112,7 +112,7 @@ jobs:
             await label('المكان').fill('متحف برادو');
             await click(/اليوم 2 · 23/);await label('الساعة 15').click();await label('الدقيقة 00').click();
             await click('أضفه');await click('إسبانيا · Madrid');await wait('محاكاة فقط');await snap('02-request');await click('اقترح البرنامج');
-            if(!lost){
+            if(!lost&&tag!=='normal'){
              await wait(({moved:'غيّر المقترح',missing:'ينقص المقترح',timeout:'انتهت مهلة انتظار النموذج'})[tag]);
              if(tag!=='timeout')await wait('مقترح للقراءة فقط');
              const recover=page.getByText('استرجع الطلب السابق دون بحث جديد',{exact:true}).first();
@@ -138,7 +138,7 @@ jobs:
             assert.equal(body.fixedAppointments[0].start,900);assert.equal(body.planning.zone,'Europe/Madrid');
             assert.equal(host.generationCalls(),1);
             await page.getByRole('tab',{name:/اليوم 2/}).first().click();await wait(fixed);await page.getByText(fixed,{exact:true}).last().scrollIntoViewIfNeeded();await snap('04-plan');await page.getByRole('checkbox').last().click();await click('احفظ الرحلة');
-            await wait('تحقق من الحفظ');await snap('04b-save-read');await click('تحقق من الحفظ');
+            if(lost){await wait('تحقق من الحفظ');await snap('04b-save-read');await click('تحقق من الحفظ');}
             await label('رجوع إلى رحلاتي').waitFor();await snap('05-saved');await label('رجوع إلى رحلاتي').click();
             await wait('Madrid — Sevilla');await snap('06-trips');
             await click('افتح البرنامج');
@@ -147,12 +147,12 @@ jobs:
             assert.equal(before.journey.referencePlan.strategy,'reference_model');
             assert.equal(before.journey.referencePlan.days.length,4);
             await click('معاينة وقت آخر');await label('الساعة 12').click();await click('معاينة التعديل');await wait('حفظ التعديل');await page.getByText('حفظ التعديل',{exact:true}).scrollIntoViewIfNeeded();await snap('08-preview');
-            await click('حفظ التعديل');await wait('تحقق من الحفظ');await snap('08b-edit-read');await click('تحقق من الحفظ');await wait('حُفظ وقت الزيارة');await page.getByText(fixed,{exact:true}).last().scrollIntoViewIfNeeded();await snap('09-edited');
+            await click('حفظ التعديل');if(lost){await wait('تحقق من الحفظ');await snap('08b-edit-read');await click('تحقق من الحفظ');}await wait('حُفظ وقت الزيارة');await page.getByText(fixed,{exact:true}).last().scrollIntoViewIfNeeded();await snap('09-edited');
             await label('رجوع إلى رحلاتي').click();await click('افتح البرنامج');
             await page.getByRole('tab',{name:/اليوم 2/}).first().click();
             await page.getByText(fixed,{exact:true}).last().scrollIntoViewIfNeeded();await snap('10-persisted');
             const after=await models.at(-1),visits=m=>m.journey.referencePlan.days[1].visits;
-            assert.ok(events.filter(([m,p,status])=>m==='GET'&&p==='/trips/'+before.id+'/model'&&status===200).length>=4);
+            assert.ok(events.filter(([m,p,status])=>m==='GET'&&p==='/trips/'+before.id+'/model'&&status===200).length>=(lost?4:3));
             assert.equal(before.revision,2);assert.equal(after.revision,3);
             assert.equal(before.id,after.id);
             assert.equal(visits(before)[0].id,visits(after)[0].id);
@@ -174,11 +174,11 @@ jobs:
             assert.equal(statusReads.at(-1)[2],200);
             assert.equal(events.some(line=>line[3]==='reply dropped'),lost);
             assert.equal(events.filter(([m,p])=>m==='POST'&&p==='/itineraries/'+body.requestId+'/approve').length,1);
-            assert.equal(events.filter(row=>row[3]==='reply dropped').length,5);
+            assert.equal(events.filter(row=>row[3]==='reply dropped').length,lost?5:0);
             assert.equal(events.filter(row=>row[0]==='POST').length,4);
             assert.equal(events.filter(row=>row[0]==='POST'&&row[1].endsWith('/reference-visit-edit/approve')).length,1);
             assert.deepEqual(after.journey.referencePlan.days.filter((_,i)=>i!==1),before.journey.referencePlan.days.filter((_,i)=>i!==1));
-            console.log('PASS five dropped replies, four unique writes, other days unchanged');
+            console.log('PASS',tag,'four unique writes, other days unchanged');
             writeFileSync('proof/'+tag+'-comparison.json',JSON.stringify({before:visits(before),after:visits(after)},null,2));
             console.log('PASS',tag,'generation=1 flexible 600->720 fixed 900 unchanged',before.revision,after.revision);
            }catch(e){
@@ -192,7 +192,24 @@ jobs:
            }
           }
           const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--disable-background-networking']});
-          try{for(const tag of ['success','moved','missing','timeout'])await run(browser,tag)}finally{await browser.close()}
+          async function rejectMismatch(){
+           const host=createLiveCalibrationTest();
+           const events=[];
+           const {server,base}=await openLocalWeb(host,process.env.RUNNER_TEMP+'/live',(req,res,url)=>{events.push([req.method,url.pathname]);return false});
+           const page=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
+           try{
+            await bindSession(page,base,host);
+            await page.goto(base+'/');
+            await page.getByText('جلسة اختبار المسافر غير متاحة').waitFor({timeout:10000});
+            await page.screenshot({path:'proof/refused.png'});
+            assert.equal(host.generationCalls(),0);
+            assert.ok(events.some(([,p])=>p==='/health'));
+            assert.ok(!events.some(([m,p])=>p==='/me/trips'||m==='POST'));
+            writeFileSync('proof/refused.json',JSON.stringify({events,calls:0}));
+            console.log('PASS live build refused rehearsal before authentication');
+           }finally{await page.close();server.close();server.closeAllConnections();await host.close()}
+          }
+          try{await rejectMismatch();for(const tag of ['success','normal','moved','missing','timeout'])await run(browser,tag)}finally{await browser.close()}
           PROBE
           node tests/calibration-proof.mjs
       - uses: actions/upload-artifact@v4
