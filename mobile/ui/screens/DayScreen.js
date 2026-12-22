@@ -18,7 +18,7 @@ function ItemRow({item,onOpenVisit,day,visitEdit}){
 }
 
 import JourneyOptions from '../JourneyOptions';
-export default function DayScreen({view,journey,visitEdit,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onSearchWish,needsMatch,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed,bookings,onBookings,onRecheck,onReturnPlan}){
+export default function DayScreen({view,journey,visitEdit,readOnly,tripTitle,onSelectDay,onBack,onOpenVisit,onAdd,wishlist,onFindTime,onSearchWish,needsMatch,onRemoveWish,gaps,onOpenUrl,lodging,lodgingLine,onLodging,onAddFixed,bookings,onBookings,onRecheck,onReturnPlan}){
  const day=journey?.referencePlan?.days.find(d=>d.id===view.dayId);
  const sameAnchor=day?.visits.length===0&&day.legs.length===0&&view.startPlace===view.endPlace;
  return <View style={{flex:1}}>
@@ -51,7 +51,7 @@ export default function DayScreen({view,journey,visitEdit,tripTitle,onSelectDay,
     </Card>}
     {view.warning&&<Banner text={view.warning} tone={view.warningTone}/>}
     <View style={{gap:4}}>
-     {view.items.map(i=><ItemRow key={i.id} item={i} day={day} visitEdit={visitEdit} onOpenVisit={onOpenVisit}/>)}
+     {view.items.map(i=><ItemRow key={i.id} item={i} day={readOnly?null:day} visitEdit={visitEdit} onOpenVisit={onOpenVisit}/>)}
     </View>
     <DayNavigation chips={view.chips} onSelect={onSelectDay}/>
     {onRecheck&&<Button variant="outline" title={rcm.TEXT.button} accessibilityHint={rcm.TEXT.hint} onPress={onRecheck}/>}

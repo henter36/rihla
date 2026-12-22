@@ -57,7 +57,7 @@ function TestTraveler({calibration=false}){
  },[calibration]);
  if(failed)return <SafeAreaView style={s.safe}><View style={s.body}><View style={s.card}>
   <Text style={s.logo}>رِحلة</Text><Text style={s.heading} accessibilityRole="alert">جلسة اختبار المسافر غير متاحة</Text>
-  {(calibration==='live'||calibration==='rehearsal')&&<Text style={s.muted}>تحديث الصفحة ينهي جلسة العرض. تبقى أي نتيجة سجّلها الخادم محفوظة على جهاز الاختبار. افتح «رحلاتي» في الجلسة الجديدة دون إعادة الطلب.</Text>}
+  {typeof calibration==='string'&&<Text style={s.muted}>تحديث الصفحة ينهي جلسة العرض. تبقى أي نتيجة سجّلها الخادم محفوظة على جهاز الاختبار. افتح «رحلاتي» في الجلسة الجديدة دون إعادة الطلب.</Text>}
   <Text style={s.muted}>أغلق هذه النافذة واطلب من مشغّل الاختبار فتح جلسة محلية معتمدة تتوافق مع النسخة.</Text>
  </View></View></SafeAreaView>;
  if(!source)return <ActivityIndicator/>;
