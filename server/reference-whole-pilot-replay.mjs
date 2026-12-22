@@ -72,13 +72,15 @@ function replayEvidence(claimText,reportText,claim,report,plan){
 export function replayWholeReferencePilot(claimText,reportText,{env={}}={}){
  const {claim,report,plan}=checkedArtifacts(claimText,reportText,env);
  let projected=projectClaims(report,plan,env);
+ let comparison=compareProjection(projected,report);
  // Before the excursion fix, CAL-03 recorded a review-only result. The
  // historical reader must reproduce every field and can never issue a draft.
  if(claim.runId===CALIBRATION_RUN&&report.result==='review_needed'&&
-    !Object.values(compareProjection(projected,report)).every(Boolean)){
+    !Object.values(comparison).every(Boolean)){
   projected=projectClaims(report,plan,env,true);
+  comparison=compareProjection(projected,report);
  }
- if(!Object.values(compareProjection(projected,report)).every(Boolean))throw fail('REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH');
+ if(!Object.values(comparison).every(Boolean))throw fail('REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH');
  return {...replayEvidence(claimText,reportText,claim,report,plan),result:projected.result,
   projection:projected.projected,metrics:projected.metrics};
 }
