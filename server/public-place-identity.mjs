@@ -2,6 +2,7 @@
 // Source anchors remain stable. Independently reviewed cross-source groups
 // add a separate opaque shared identity, without rewriting source anchors.
 import {createHash,randomUUID} from 'node:crypto';
+import {publicPageQueryAllowed} from './public-source-url.mjs';
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const norm=value=>value.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
@@ -12,8 +13,27 @@ const placeId=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]
 
 // Retain only the minimum alias evidence while storage permission remains
 // continuously valid. Freshness and outbound search permission are not rights.
-function rightsSignature(policy){
+function legacyRightsSignature(policy){
  return hash([policy.id,policy.host,policy.pathPrefix,policy.permission,policy.permissionBasis]);
+}
+// Plain pages do not depend on an optional query grant. Query pages retain
+// only a fingerprint of the authorized rule, never the URL or its values.
+function scopePrefix(policy){
+ return 'page-scope-v1:'+legacyRightsSignature(policy)+':';
+}
+function rightsSignature(policy,hasQuery){
+ const rule=hasQuery&&policy.pageQuery?{...policy.pageQuery,params:policy.pageQuery.params.toSorted((a,b)=>a.name.localeCompare(b.name,'en'))}:null;
+ return scopePrefix(policy)+hash(rule);
+}
+function validRightsSignature(policy,signature){
+ return signature===rightsSignature(policy,false)||
+  Boolean(policy.pageQuery&&signature===rightsSignature(policy,true));
+}
+function observationRightsSignature(policy,body){
+ try{
+  const url=new URL(body.sourceUrl);
+  return publicPageQueryAllowed(url,policy.pageQuery)?rightsSignature(policy,Boolean(url.search)):null;
+ }catch{return null}
 }
 function locality(destination,body){
  return hash([norm(destination),norm(body.city),norm(body.country)]);
@@ -27,7 +47,7 @@ function sameName(previous,next){
  return previous.includes(next[0])||next.includes(previous[0]);
 }
 function sameObservation(link,destination,body,policy){
- return link&&link.rights_signature===rightsSignature(policy)&&
+ return link&&validRightsSignature(policy,link.rights_signature)&&
   link.locality_signature===locality(destination,body)&&sameName(JSON.parse(link.label_signatures),labels(body));
 }
 
@@ -76,6 +96,8 @@ export function createPublicPlaceIdentityRegistry(db,policies){
  const groups=db.prepare('SELECT DISTINCT policy_id,rights_signature FROM public_place_source_links');
  const revoke=db.prepare('DELETE FROM public_place_source_links WHERE policy_id=? AND rights_signature=?');
  const renew=db.prepare('UPDATE public_place_source_links SET rights_until=? WHERE policy_id=? AND rights_signature=? AND rights_until<>?');
+ const scopedRows=db.prepare("SELECT l.observation_id,i.body FROM public_place_source_links l JOIN public_index_items i ON i.id=l.observation_id AND i.policy_id=l.policy_id AND i.kind='venue' WHERE l.policy_id=? AND l.rights_signature=?");
+ const upgradeScope=db.prepare('UPDATE public_place_source_links SET rights_signature=?,rights_until=? WHERE observation_id=? AND rights_signature=?');
  const detach=db.prepare('DELETE FROM public_place_reviewed_members WHERE observation_id=?');
  const reviewed=db.prepare('SELECT group_id FROM public_place_reviewed_members WHERE observation_id=? AND anchor_id=?');
  const groupLinks=db.prepare('SELECT l.* FROM public_place_source_links l JOIN public_place_reviewed_members m ON m.observation_id=l.observation_id AND m.anchor_id=l.place_id WHERE m.group_id=? ORDER BY l.observation_id');
@@ -135,7 +157,8 @@ export function createPublicPlaceIdentityRegistry(db,policies){
   return legacyIds;
  }
  function observe(id,destination,body,policy){
-  if(!observationId(id))throw fail();
+  const signature=observationRightsSignature(policy,body);
+  if(!observationId(id)||!signature)throw fail();
   const previous=find.get(id);
   let idForPlace=previous?.place_id;
   // A changed branch/locality or disjoint primary names is ambiguous. Leave
@@ -145,19 +168,34 @@ export function createPublicPlaceIdentityRegistry(db,policies){
    idForPlace=randomUUID();
    entity.run(idForPlace);
   }
-  write.run(id,idForPlace,policy.id,rightsSignature(policy),policy.until,
+  write.run(id,idForPlace,policy.id,signature,policy.until,
    locality(destination,body),JSON.stringify(labels(body)));
   return idForPlace;
+ }
+ function migrateKnownScope(policy,previous){
+  // A stored, previously validated observation under the same base grant
+  // can prove its scope against the current query rule. Without its page,
+  // an old unscoped or changed-query fingerprint cannot prove continuity.
+  for(const row of scopedRows.all(policy.id,previous)){
+   const signature=observationRightsSignature(policy,JSON.parse(row.body));
+   if(signature)upgradeScope.run(signature,policy.until,row.observation_id,previous);
+  }
+  // Leave opaque IDs intact; no source association survives unknown rights.
+  revoke.run(policy.id,previous);
  }
  function pruneRights(now){
   // An elapsed authorization cannot be silently resurrected by a renewal.
   expire.run(now);
   for(const group of groups.all()){
    const p=policies.get(group.policy_id);
-   if(!p||p.until<=now||rightsSignature(p)!==group.rights_signature){
+   if(!p||p.until<=now){
     revoke.run(group.policy_id,group.rights_signature);
-   }else{
+   }else if(validRightsSignature(p,group.rights_signature)){
     renew.run(p.until,group.policy_id,group.rights_signature,p.until);
+   }else if(group.rights_signature===legacyRightsSignature(p)||group.rights_signature.startsWith(scopePrefix(p))){
+    migrateKnownScope(p,group.rights_signature);
+   }else{
+    revoke.run(group.policy_id,group.rights_signature);
    }
   }
  }
