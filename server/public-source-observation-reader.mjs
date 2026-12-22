@@ -67,31 +67,52 @@ function tagEnd(html,start){
  }
  return -1;
 }
-function sourceScripts(html){
- const scripts=[];
- // A bounded HTML tokenizer for source scripts. Skip comments, quoted
- // attributes and raw/example containers rather than searching their text.
- const opening=/<!--|<([a-z][\w:-]*)(?=[\s/>])/gi;
- const containers=new Set(['script','style','title','textarea','template','pre','code','xmp','iframe','noembed','noframes','plaintext']);
+const exampleContainers=new Set(['template','pre','code']);
+const rawContainers=new Set(['script','style','title','textarea','xmp','iframe','noembed','noframes']);
+function skipExampleTag(tag,closing,stack){
+ if(closing){
+  if(stack.at(-1)===tag)stack.pop();
+  return true;
+ }
+ if(!exampleContainers.has(tag))return false;
+ stack.push(tag);
+ return true;
+}
+function nextMarkupTag(html,opening){
  let match;
  while((match=opening.exec(html))){
   if(match[0]==='<!--'){
    const end=html.indexOf('-->',opening.lastIndex);
-   if(end===-1)break;
+   if(end===-1)return null;
    opening.lastIndex=end+3;continue;
   }
-  const tag=match[1].toLowerCase(),endOfTag=tagEnd(html,opening.lastIndex);
-  if(endOfTag===-1)break;
+  const endOfTag=tagEnd(html,opening.lastIndex);
+  if(endOfTag===-1)return null;
   const attrs=html.slice(opening.lastIndex,endOfTag);
   opening.lastIndex=endOfTag+1;
-  if(!containers.has(tag))continue;
-  const closing=new RegExp('</'+tag+'\\s*>','gi');
+  return {tag:match[2].toLowerCase(),isClosing:match[1]==='/',attrs};
+ }
+ return null;
+}
+function sourceScripts(html){
+ const scripts=[],examples=[];
+ // Skip comments, quoted attributes and raw/example containers. The latter
+ // may nest; skipping only the first closing tag leaks an outer example.
+ const opening=/<!--|<(\/?)([a-z][\w:-]*)(?=[\s/>])/gi;
+ let token;
+ while((token=nextMarkupTag(html,opening))){
+  const {tag,isClosing,attrs}=token;
+  if(skipExampleTag(tag,isClosing,examples))continue;
+  // In HTML plaintext consumes the rest of the document, including </plaintext>.
+  if(tag==='plaintext')break;
+  if(!rawContainers.has(tag))continue;
+  const closing=new RegExp(String.raw`</${tag}\s*>`,'gi');
   closing.lastIndex=opening.lastIndex;
   const end=closing.exec(html);
   if(!end)break;
   const content=html.slice(opening.lastIndex,end.index);
   opening.lastIndex=closing.lastIndex;
-  if(tag==='script'&&scriptType(attrs)?.toLowerCase()==='application/ld+json')scripts.push(content);
+  if(!examples.length&&tag==='script'&&scriptType(attrs)?.toLowerCase()==='application/ld+json')scripts.push(content);
  }
  return scripts;
 }
@@ -184,7 +205,7 @@ function fields(entity,page){
 }
 function candidate(page){
  const rows=roots(page.html).flatMap(root=>entities(root,page.url)).map(entity=>fields(entity,page));
- if(rows.some(row=>row===null))return null;
+ if(rows.includes(null))return null;
  // Reject competing primary identities or conflicting field observations.
  const unique=new Map(rows.map(row=>[JSON.stringify(row),row]));
  return unique.size===1?[...unique.values()][0]:null;
