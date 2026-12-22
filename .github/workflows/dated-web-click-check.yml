@@ -14,16 +14,16 @@ jobs:
       EXPO_NO_TELEMETRY: '1'
       EXPO_OFFLINE: '1'
       CI: 'true'
-      CORE_SHA: '46a14a744d0de9399cf47d04173b0480b72b9f49'
-      UI_SHA: 'b30a1aa8aa04b729bbf8977d507737c191f83442'
+      CORE_SHA: 'dd6f0be8f1473511f03e1f32ccb0a8ec00a8382e'
+      UI_SHA: '29d77c85973eff90e1a81db6068ecc6b91e2a556'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: b30a1aa8aa04b729bbf8977d507737c191f83442
+          ref: 29d77c85973eff90e1a81db6068ecc6b91e2a556
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 46a14a744d0de9399cf47d04173b0480b72b9f49
+          ref: dd6f0be8f1473511f03e1f32ccb0a8ec00a8382e
           path: calibration-source
           persist-credentials: false
       - name: Compose pinned sources in runner workspace only
