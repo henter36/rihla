@@ -1,0 +1,63 @@
+name: Temporary traveler web acceptance
+on:
+  push:
+    branches: ['ui/603-traveler-session-proof']
+    paths: ['.github/workflows/dated-web-click-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.event.deleted == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Prepare web export
+        run: |
+          set -eu
+          test -f .github/workflows/dated-web-click-check.yml || exit 0
+          npm --prefix core ci --no-audit --no-fund
+          npm run build
+          npm --prefix mobile ci --no-audit --no-fund
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/out"
+          npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund playwright-core
+      - name: Browser proof
+        run: |
+          test -f .github/workflows/dated-web-click-check.yml || exit 0
+          mkdir -p proof
+          cat > "$RUNNER_TEMP/probe.mjs" <<'JS'
+          import {chromium} from 'playwright-core';
+          import {spawn} from 'node:child_process';
+          const proc=spawn('python3',['-m','http.server','8788','-b','127.0.0.1','-d',process.env.RUNNER_TEMP+'/out']);
+          const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
+          try{
+           const page=await browser.newPage({viewport:{width:1000,height:900}});
+           await page.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:8788/')?r.continue():r.abort());
+           await page.goto('http://127.0.0.1:8788/');
+           await page.getByLabel('إلى أين؟',{exact:true}).first().fill('مدريد وإشبيلية');
+           await page.screenshot({path:'proof/home.png'});
+           await page.keyboard.press('Enter');
+           await page.getByText('متابعة الطلب',{exact:true}).click({timeout:6000});
+           await page.getByText(/تسجيل الدخول غير متاح/).waitFor({timeout:5000});
+           console.log('PASS baseline login unavailable before proposal');
+           await page.screenshot({path:'proof/blocked.png'});
+          }finally{await browser.close();proc.kill()}
+          JS
+          node "$RUNNER_TEMP/probe.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: traveler-proof
+          path: proof/
+          retention-days: 14
