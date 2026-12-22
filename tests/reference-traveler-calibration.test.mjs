@@ -1,5 +1,6 @@
 import test from 'node:test';
 import {createServer} from 'node:http';
+import {Socket} from 'node:net';
 import {calibrationLoopback} from '../server/providers.mjs';
 import {mkdtempSync,realpathSync,rmSync,writeFileSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -242,4 +243,12 @@ test('native CAL-03 HTTP waits past the scaled 300s mark, aborts at its deadline
  await assert.rejects(run(100),{code:'PROVIDER_ERROR'});
  assert.equal(outcome,'rihla_timeout');
  assert.equal(calls,4);
+});
+test('CAL-03 direct client keeps the silent connection alive while the plan is prepared',async t=>{
+ const server=createServer((_req,res)=>res.end('{"ok":true}'));
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const keepAlive=t.mock.method(Socket.prototype,'setKeepAlive');
+ assert.deepEqual(await calibrationLoopback(server.address().port,5000,()=>{}),{ok:true});
+ assert.ok(keepAlive.mock.calls.some(({arguments:[enabled,delay]})=>enabled===true&&delay===30000));
 });
