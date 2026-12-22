@@ -69,7 +69,7 @@ test('a budget estimate is distinct from an observed price',()=>{
   assert.equal(first().includes(cost.amount+' '+cost.currency),false);
   cost.fetchedAt='2026-12-15T07:30:00Z';
   assert.equal(first().includes(cost.amount+' '+cost.currency),true);
-  assert.match(first(),/2026-12-15 07:30/);
+  assert.match(first(),/15 ديسمبر 2026 \u206607:30\u2069 بالتوقيت العالمي/);
 });
 
 test('unresolved daily transport cannot masquerade as a complete draft',()=>{
