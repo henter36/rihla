@@ -1,6 +1,6 @@
 // Dependency-free checker for the JSON-flow schema subset used by current
 // responses. This is NOT a complete OpenAPI/JSON Schema validator.
-import {arrayConstraintErrors,calendarDate} from './helpers/contract-schema.mjs';
+import {arrayConstraintErrors,calendarDate,calendarInstant} from './helpers/contract-schema.mjs';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const text=readFileSync(new URL('../contracts/openapi.yaml',import.meta.url),'utf8');
@@ -57,6 +57,9 @@ function checkScalar(s,v,p) {
   }
   if (typeof v==='string'&&s.format==='date') {
     assert.ok(calendarDate(v),p+' invalid date');
+  }
+  if (typeof v==='string'&&s.format==='date-time') {
+    assert.ok(calendarInstant(v),p+' invalid date-time');
   }
   if (typeof v==='string'&&s.pattern) {
     assert.match(v,new RegExp(s.pattern),p);

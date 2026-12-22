@@ -31,3 +31,19 @@ test('array constraints apply without an items schema and compare JSON objects b
  assertSchemaFragment({...unique,uniqueItems:false},[first,first]);
  assert.throws(()=>assertSchemaFragment({type:'array',maxItems:1},[1,2]),{code:'ERR_ASSERTION'});
 });
+
+test('both checkers reject an impossible instant that Date.parse would roll into another day',()=>{
+ const observed=fetchedAt=>{
+  const value=structuredClone(group);
+  value.options[0].pricePerNight.fetchedAt=fetchedAt;
+  return value;
+ };
+ for(const valid of [null,'2026-12-15T07:30:00Z','2026-12-22T01:12:00+03:00','2028-02-29T23:59:59.5Z']){
+  assertSchema(name,observed(valid));
+  assert.deepEqual(validateAgainst(name,observed(valid)),[]);
+ }
+ for(const invalid of ['2026-02-30T10:00:00Z','2026-02-29T10:00:00Z','2026-12-15T24:00:00Z','2026-12-15T07:60:00Z','2026-12-15T07:30:00','2026-12-15']){
+  assert.throws(()=>assertSchema(name,observed(invalid)),{code:'ERR_ASSERTION'},invalid);
+  assert.ok(validateAgainst(name,observed(invalid)).some(error=>error.includes('.pricePerNight')),invalid);
+ }
+});

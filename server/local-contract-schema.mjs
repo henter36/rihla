@@ -21,9 +21,14 @@ export function calendarDate(value) {
   const date = new Date(value + 'T00:00:00Z');
   return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value);
 }
+// Date.parse alone rolls 30 February and hour 24 into another day instead of rejecting them.
+export function calendarInstant(value) {
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(value) &&
+    calendarDate(value.slice(0, 10)) && Number(value.slice(11, 13)) <= 23 && Number.isFinite(Date.parse(value));
+}
 const FORMATS = {
   date: calendarDate,
-  'date-time': v => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(v) && Number.isFinite(Date.parse(v)),
+  'date-time': calendarInstant,
   uuid: v => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v),
 };
 const typeOf = v => {
