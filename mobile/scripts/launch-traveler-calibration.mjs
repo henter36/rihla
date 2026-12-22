@@ -28,7 +28,17 @@ export async function openLocalWeb(host,directory,intercept){
 
 export async function bindSession(page,base,host){
  let taken=false;
- await page.context().route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort());
+ await page.context().route('**/*',route=>{
+  const req=route.request();
+  if(!req.url().startsWith(base+'/'))return route.abort();
+  // Chromium keeps the current document on 204. A second document cannot
+  // redeem the one-shot binding. Never intercept polling or a form submission.
+  if(taken&&req.isNavigationRequest()&&req.method()==='GET'&&
+     req.url()===base+'/'&&req.frame()===page.mainFrame()){
+   return route.fulfill({status:204,headers:{'cache-control':'no-store'}});
+  }
+  return route.continue();
+ });
  await page.exposeBinding('takeTravelerSession',({frame})=>{
   if(taken||frame!==page.mainFrame()||frame.url()!==base+'/')throw new Error('Session unavailable');
   taken=true;
