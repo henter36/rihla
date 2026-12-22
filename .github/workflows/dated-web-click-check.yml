@@ -36,6 +36,7 @@ jobs:
         run: |
           test -f .github/workflows/dated-web-click-check.yml || exit 0
           mkdir -p proof
+          # close loopback connections explicitly without forwarding keep-alive
           node tests/web-traveler-603.mjs
       - uses: actions/upload-artifact@v4
         if: always()

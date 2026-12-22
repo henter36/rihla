@@ -30,22 +30,26 @@ async function run(browser,tag){
     });
     reply.resume();return;
    }
-   res.writeHead(reply.statusCode,reply.headers);reply.pipe(res);
+   const headers={...reply.headers,connection:'close'};
+   delete headers['keep-alive'];
+   res.writeHead(reply.statusCode,headers);reply.pipe(res);
   });
   upstream.on('error',()=>res.destroy());req.pipe(upstream);
  });
  // Chromium can retry a POST when a reused socket closes before response headers.
  // The isolated test host uses a fresh connection for each request.
- server.maxRequestsPerSocket=1;
+ 
  const base=await startFlexiblePilotStaticWeb({server},process.env.RUNNER_TEMP+'/out');
+ server.prependListener('request',(_req,res)=>res.setHeader('Connection','close'));
  const page=await browser.newPage({viewport:{width:1100,height:1000},timezoneId:'Asia/Riyadh'});
  await page.clock.setFixedTime(new Date(now));
  let taken=false,body,step='home';
  await page.exposeBinding('takeTravelerSession',({frame})=>{
   assert.equal(frame,page.mainFrame());assert.equal(frame.url(),base+'/');assert.equal(taken,false);
-  taken=true;return host.accounts[0].token;
+  taken=true;console.log("ISSUED",tag);return host.accounts[0].token;
  });
  await page.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());
+ page.on('requestfailed',r=>console.log('FAILED',new URL(r.url()).pathname,r.failure()?.errorText));
  page.on('pageerror',e=>console.log('PAGE',e.message.slice(0,180)));
  page.on('request',r=>{if(r.method()==='POST'&&r.url()===base+'/itineraries/jobs'){body=r.postDataJSON();console.log('INPUT',JSON.stringify(body))}});
  page.on('response',r=>{if(r.ok()&&r.url().endsWith('/model'))models.push(r.json())});
