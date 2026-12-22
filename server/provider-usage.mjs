@@ -34,6 +34,12 @@ export function usagePath(env){
  if(typeof path!=='string'||!isAbsolute(path)||path.includes('\0')||path.endsWith('/'))throw fail('USAGE_DB_PATH_INVALID');
  return path;
 }
+function validateReservation(provider,operation,limit,holdMs){
+ if(!Number.isSafeInteger(holdMs)||holdMs<300000)throw fail('USAGE_HOLD_INVALID');
+ if(!Object.hasOwn(definitions,provider)||!definitions[provider].operations.includes(operation))throw fail('USAGE_OPERATION_INVALID');
+ if(!Number.isSafeInteger(limit)||limit<0||limit>1000000||definitions[provider].fixed!==null&&limit>definitions[provider].fixed)throw fail('USAGE_LIMIT_INVALID');
+ if(limit===0)throw fail('PROVIDER_DAILY_LIMIT_DISABLED');
+}
 export function openUsageLedger(path){
  if(typeof path!=='string'||!isAbsolute(path))throw fail('USAGE_DB_PATH_INVALID');
  let db;
@@ -45,10 +51,7 @@ export function openUsageLedger(path){
  }catch{try{db?.close()}catch{}throw fail('USAGE_LEDGER_UNAVAILABLE');}
  return {
   reserve(provider,operation,limit,now=Date.now(),descriptor=null,holdMs=300000){
-   if(!Number.isSafeInteger(holdMs)||holdMs<300000)throw fail('USAGE_HOLD_INVALID');
-   if(!Object.hasOwn(definitions,provider)||!definitions[provider].operations.includes(operation))throw fail('USAGE_OPERATION_INVALID');
-   if(!Number.isSafeInteger(limit)||limit<0||limit>1000000||definitions[provider].fixed!==null&&limit>definitions[provider].fixed)throw fail('USAGE_LIMIT_INVALID');
-   if(limit===0)throw fail('PROVIDER_DAILY_LIMIT_DISABLED');
+   validateReservation(provider,operation,limit,holdMs);
    const day=usageDay(now);let begun=false;
    try{
     db.exec('BEGIN IMMEDIATE');begun=true;

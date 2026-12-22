@@ -333,7 +333,7 @@ function createLocalWholeServer({clock=Date.now,sessionClock=Date.now,operator=n
   closed=true;
   closePromise=(async()=>{
    if(server?.listening)await new Promise(resolve=>server.close(resolve));
-   await Promise.allSettled([...tasks]);
+   await Promise.allSettled(tasks);
    db?.close();sessions?.close();rmSync(root,{recursive:true,force:true});
   })();
   return closePromise;

@@ -27,7 +27,8 @@ function configReady(env,fetcher){
 function reviewCalendar(projection,report){
  const codes=[...projection.issues,...projection.pending].map(item=>item.code);
  const fixed=codes.some(code=>code==='PROTECTED_CONFLICT'||code==='PROTECTED_MISSING');
- const reason=fixed?'fixed_changed':codes.includes('LEG_MISSING')?'missing_leg':'needs_review';
+ const other=codes.includes('LEG_MISSING')?'missing_leg':'needs_review';
+ const reason=fixed?'fixed_changed':other;
  const days=report.claims.days.slice(0,4).map(day=>({
   date:/^\d{4}-\d{2}-\d{2}$/.test(day.date)?day.date:'',
   visits:day.visits.slice(0,24).map(({title,start,durationMinutes})=>({
@@ -35,11 +36,7 @@ function reviewCalendar(projection,report){
  }));
  return {reason,days};
 }
-function reportView(pair,{requestId,env,expectedTransport,fresh=null,dispatchAttempted=false}){
- if(pair.claimText===null||pair.reportText===null)return state(requestId,'unknown_outcome',dispatchAttempted);
- let replay;
- try{replay=replayWholeReferencePilot(pair.claimText,pair.reportText,{env})}
- catch{
+function interruptedReport(pair,{requestId,env,expectedTransport,dispatchAttempted}){
   const unknown=state(requestId,'unknown_outcome',dispatchAttempted);
   if(liveCalibration(env)){
    try{
@@ -51,6 +48,13 @@ function reportView(pair,{requestId,env,expectedTransport,fresh=null,dispatchAtt
    }catch{return unknown}
   }
   return unknown;
+ }
+function reportView(pair,{requestId,env,expectedTransport,fresh=null,dispatchAttempted=false}){
+ if(pair.claimText===null||pair.reportText===null)return state(requestId,'unknown_outcome',dispatchAttempted);
+ let replay;
+ try{replay=replayWholeReferencePilot(pair.claimText,pair.reportText,{env})}
+ catch{
+  return interruptedReport(pair,{requestId,env,expectedTransport,dispatchAttempted});
  }
  const source=fresh!==null&&isDeepStrictEqual(fresh,JSON.parse(pair.reportText))?'new_response':'recorded_report';
  const {projection,result,metrics,claimSha256,reportSha256,recordedTransport,recordedModel,reportedModel,recordedSearchObserved}=replay;

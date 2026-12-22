@@ -14,7 +14,7 @@ import {wholeReferencePilotCase,wholeReferencePilotPlan,wholeReferencePilotRepor
 import {liveCalibration,CALIBRATION_RUN,REHEARSAL,ORIGINAL_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
 import {calibrationApproval,readSecondPilotApproval} from './reference-whole-pilot-approval.mjs';
 const OPERATED_WEB=Symbol('approved operator web');
-export const APPROVED_WHOLE_PILOT_RUN=ORIGINAL_RUN;
+export {ORIGINAL_RUN as APPROVED_WHOLE_PILOT_RUN} from './reference-whole-pilot-selection.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const errorCode=error=>typeof error?.code==='string'&&/^[A-Z][A-Z0-9_]{0,79}$/.test(error.code)?error.code:'PILOT_FAILED';
@@ -30,14 +30,7 @@ export function wholePilotPreflight(env=process.env){
    explicitUsageDatabase:typeof env.RIHLA_USAGE_DB==='string'&&isAbsolute(env.RIHLA_USAGE_DB)},
   requestFingerprint:plan.requestBody===null?null:digest(plan.requestBody),networkExecuted:false};
 }
-function validate(preflight,env,runId,fetcher,ledger,entry){
- if(runId===CALIBRATION_RUN&&(entry!==OPERATED_WEB||(!liveCalibration(env)&&(fetcher!==env[REHEARSAL]||fetcher===globalThis.fetch)))){
-  throw fail('PILOT_RUN_NOT_APPROVED');
- }
- if(runId!==preflight.approvedRunId)throw fail('PILOT_RUN_NOT_APPROVED');
- const {plan,configuration:c}=preflight;
- if(!c.explicitEnablement||!c.keyConfigured||plan.model===null||!c.dailyLimit||!c.absoluteReportDirectory||
-  !c.explicitUsageDatabase||typeof fetcher!=='function'||fetcher!==globalThis.fetch&&!ledger)throw fail('PILOT_CONFIGURATION_REQUIRED');
+function approvalForRun(preflight,env,runId,fetcher,entry){
  if(runId!==ORIGINAL_RUN&&fetcher!==globalThis.fetch&&
   (env.RIHLA_WHOLE_SOL_LIVE_WEB==='1'||existsSync(join(env.RIHLA_REFERENCE_PILOT_DIR,runId+'.approval.json')))){
   throw fail('PILOT_LIVE_DIRECTORY_REHEARSAL_FORBIDDEN');
@@ -51,6 +44,17 @@ function validate(preflight,env,runId,fetcher,ledger,entry){
   approval=readSecondPilotApproval(env,preflight);
   if(!approval)throw fail('PILOT_OWNER_APPROVAL_REQUIRED');
  }
+ return approval;
+}
+function validate(preflight,env,runId,fetcher,ledger,entry){
+ if(runId===CALIBRATION_RUN&&(entry!==OPERATED_WEB||(!liveCalibration(env)&&(fetcher!==env[REHEARSAL]||fetcher===globalThis.fetch)))){
+  throw fail('PILOT_RUN_NOT_APPROVED');
+ }
+ if(runId!==preflight.approvedRunId)throw fail('PILOT_RUN_NOT_APPROVED');
+ const {plan,configuration:c}=preflight;
+ if(!c.explicitEnablement||!c.keyConfigured||plan.model===null||!c.dailyLimit||!c.absoluteReportDirectory||
+  !c.explicitUsageDatabase||typeof fetcher!=='function'||fetcher!==globalThis.fetch&&!ledger)throw fail('PILOT_CONFIGURATION_REQUIRED');
+ const approval=approvalForRun(preflight,env,runId,fetcher,entry);
  // A real operator run must use the configured persistent usage ledger.
  if(fetcher===globalThis.fetch&&ledger!==undefined)throw fail('PILOT_CONFIGURATION_REQUIRED');
  usagePath(env);
