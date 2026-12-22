@@ -6706,7 +6706,7 @@
         },
         {
           "file": "server/public-source-observation-reader.mjs",
-          "contains": "if(rows.some(row=>row===null))return null;"
+          "contains": "if(rows.includes(null))return null;"
         },
         {
           "file": "server/reference-whole-journey-projection.mjs",
