@@ -60,8 +60,14 @@ function createHost(scenario){
    }),{flag:'wx',mode:0o600});
   }
   ledger=openUsageLedger(env.RIHLA_USAGE_DB);
-  const server=createWholeReferenceOperatorServer({env,ledger,fetcher:transport});
+  const launch=()=>createWholeReferenceOperatorServer({env,ledger,fetcher:transport});
+  let server=launch();
   return {...server,input,generationCalls:()=>calls,
+   async restart(){
+    await server.close();
+    server=launch();
+    return {base:await server.listen(),owner:server.accounts[0]};
+   },
    async close(){try{await server.close()}finally{cleanup()}}};
  }catch(error){cleanup();throw error}
 }
