@@ -176,8 +176,8 @@ function planView(plan,journey) {
     const hotel=journey && selectedTransfer(journey,d);
     if (hotel) {
       const next=legsFrom.get(hotel.id);
-      items.push({type:'leg',...startLeg,text:startLeg.text+' · إلى '+hotel.name});
-      items.push({type:'leg',...next,text:next.text+' · من '+hotel.name});
+      items.push({type:'leg',...startLeg,text:startLeg.text+' · إلى '+hotel.name},
+        {type:'leg',...next,text:next.text+' · من '+hotel.name});
     } else if (startLeg) items.push({type: 'leg', ...startLeg});
     for (const v of d.visits) {
       items.push({type: 'visit', ...visitView(v, plan.sources, quiet)});

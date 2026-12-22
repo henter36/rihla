@@ -22,9 +22,13 @@ function excursionDay(j) {
 function excursionRoute(j,base,away,date) {
   const ids=['origin',base.id,away.id,base.id,'origin'];
   const order=['outbound','intercity','intercity','return'];
-  if (!j.travelSegments.every((s,i)=>s!=null && s.role===order[i] && s.fromStopId===ids[i] && s.toStopId===ids[i+1])) return false;
+  if (!j.travelSegments.every((s,i)=>s?.role===order[i] && s?.fromStopId===ids[i] && s?.toStopId===ids[i+1])) return false;
   const stamps=j.travelSegments.slice(1,3).flatMap(s=>[s.departAt,s.arriveAt]).filter(t=>t!=null);
   return stamps.every((t,i)=>localTime(t,base)?.date===date && (i===0 || Date.parse(t)>=Date.parse(stamps[i-1])));
+}
+function overnightBase(trip,day) {
+  if (!trip || trip.day!==day) return null;
+  return trip.base;
 }
 function connectedRoute(j,trip) {
   const stops = j.stops.map(stop=>stop?.id);
@@ -104,7 +108,7 @@ function linkedDays(j,days,trip) {
     const binding = bindings.get(day.id);
     if (binding?.stopId === 'origin') return homeArrival(j,day,binding);
     if (!binding || !j.stops.some(stop=>stop.id === binding.stopId)) return false;
-    const stopId=trip?.day===day ? trip.base.id : binding.stopId;
+    const stopId=overnightBase(trip,day)?.id ?? binding.stopId;
     const nights=j.lodging.filter(g=>g.nights.includes(day.date));
     if (trip && nights.some(g=>g.stopId!==stopId)) return false;
     const group=nights.find(g=>g.stopId===stopId);
@@ -192,12 +196,13 @@ function arrivalRow(j) {
     lines:[join([segment.toPlace.name,timing,arrival.clock,status(segment)])]};
 }
 function nightGroup(j,day,binding,trip=null) {
-  const stopId=trip?.day===day ? trip.base.id : binding?.stopId;
+  const stopId=overnightBase(trip,day)?.id ?? binding?.stopId;
   return j.lodging.find(g=>binding && g.id===binding.lodgingGroupId && g.stopId===stopId && g.nights.includes(day.date));
 }
 function lodgingRow(j,day,binding,trip=null) {
   const group=nightGroup(j,day,binding,trip);
-  const title=trip?.day===day ? 'المبيت بعد العودة إلى '+trip.base.city : 'خيارات المبيت لهذه الليلة';
+  const base=overnightBase(trip,day);
+  const title=base ? 'المبيت بعد العودة إلى '+base.city : 'خيارات المبيت لهذه الليلة';
   return group ? {title,
     lines:group.options.length ? group.options.map(option=>lodgingLine(group,option)) : ['خيارات المبيت غير محددة بعد']} : null;
 }
@@ -250,7 +255,8 @@ function cityStops(j) {
     const row=rows.at(-1);
     row.end=index+1;
     if(!nightGroup(j,day,binding,trip))continue;
-    if(trip?.day===day)row.overnightCity=trip.base.city;
+    const base=overnightBase(trip,day);
+    if(base)row.overnightCity=base.city;
     else row.nights++;
   }
   return rows;
