@@ -64,7 +64,8 @@ function CityOverview({journey,onSelect}){
   <View style={s.actions}>
    {stops.map(row=><Pressable key={row.dayId} accessibilityRole="button" accessibilityHint="يفتح أول يوم في المحطة"
     onPress={()=>onSelect(row.dayId)} style={[s.notice,s.stop]}>
-    <Txt weight="semibold" style={s.linkText}>{row.city} · {nightCount(row.nights)}</Txt>
+    <Txt weight="semibold" style={s.linkText}>{row.city} · {row.overnightCity?'المبيت في '+row.overnightCity:nightCount(row.nights)}</Txt>
+    {row.returnNight!=null&&<Txt style={s.facts}>تشمل مبيت اليوم {row.returnNight} بعد العودة</Txt>}
     <Txt style={s.facts}>{row.start===row.end?'اليوم '+row.start:'من اليوم '+row.start+' إلى '+row.end}</Txt>
    </Pressable>)}
   </View>

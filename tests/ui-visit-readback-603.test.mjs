@@ -68,6 +68,7 @@ test('preview explains HTTP refusals separately from connection loss, without ap
     [403,'FORBIDDEN',/فتح هذه الرحلة/],
     [404,'NOT_FOUND',/فتح هذه الرحلة/],
     [409,'REFERENCE_EDIT_STALE',/التحقق من نسخته/],
+    [422,'REFERENCE_EDIT_TRANSPORT_REVIEW',/الانتقال.*بقي الموعد كما هو/],
     [422,'REFERENCE_EDIT_WINDOW_CONFLICT',/اختر وقتًا آخر/],
     [503,'UNAVAILABLE',/الخادم إكمال المعاينة/],
     [0,null,/تحقق من الاتصال/],

@@ -102,7 +102,8 @@ function ReferenceDays({program,plan,onBack,onOpenUrl:onError,source,onUpdated,o
  const [editing,setEditing]=useState(()=>enabled&&Boolean(removal.pending(program.tripId)));
  const [dayId,setDayId]=useState(null),[visit,setVisit]=useState(null);
  const today=new Date().toISOString().slice(0,10);
- const view=rdv.referenceDayView({plan,dayId,today});
+ const journey=rv.fromTripModel(program.model)?.journey;
+ const view=rdv.referenceDayView({plan,dayId,today,journey});
  const activity=visit&&rdv.referenceActivityView({plan,dayId:visit.dayId,visitId:visit.id});
  const selected=visit&&plan.days.find(d=>d.id===visit.dayId)?.visits.find(v=>v.id===visit.id);
  const editable=enabled&&removal.canEdit(program.model,selected);
@@ -113,7 +114,7 @@ function ReferenceDays({program,plan,onBack,onOpenUrl:onError,source,onUpdated,o
  const details=editable?{...activity,flags:activity.flags.filter(label=>label!=='للعرض فقط')}:activity;
  if(activity)return <ActivityScreen view={details} onRemove={editable?()=>{onBegin();setEditing(true)}:undefined} album={null} request={null} onBack={()=>setVisit(null)} onError={onError}/>;
  const visitEdit=Platform.OS==='web'&&source?.visitEdit?{api:source.visitEdit,model:program.model,onUpdated,onBegin}:null;
- return <DayScreen view={view} tripTitle={program.title||'رحلتي'} visitEdit={visitEdit} readOnly={source?.calibrationReadOnly} journey={rv.fromTripModel(program.model)?.journey} onSelectDay={setDayId} onBack={onBack}
+ return <DayScreen view={view} tripTitle={program.title||'رحلتي'} visitEdit={visitEdit} readOnly={source?.calibrationReadOnly} journey={journey} onSelectDay={setDayId} onBack={onBack}
   gaps={mm.gapsView(program.gaps,Date.now(),view.dayId,program.tripId)} onOpenUrl={url=>openExternal(url,onError)}
   onOpenVisit={item=>setVisit({dayId:view.dayId,id:item.activityId})}
   lodgingLine={view.empty?null:`من ${view.startPlace} إلى ${view.endPlace}`}/>;

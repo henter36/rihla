@@ -165,7 +165,7 @@ function issueViews(issues) {
   return {forTraveler: all.filter(i => i.needsTraveler), inline: all.filter(i => !i.needsTraveler)};
 }
 
-function planView(plan) {
+function planView(plan,journey) {
   if (plan?.strategy !== 'reference_model') return null;
   const quiet = nothingChecked(plan);
   const days = plan.days.map(d => {
@@ -173,7 +173,12 @@ function planView(plan) {
     const legsFrom = new Map(d.legs.map(l => [l.fromId, legView(l)]));
     const items = [];
     const startLeg = legsFrom.get(`${d.id}:start`);
-    if (startLeg) items.push({type: 'leg', ...startLeg});
+    const hotel=journey && selectedTransfer(journey,d);
+    if (hotel) {
+      const next=legsFrom.get(hotel.id);
+      items.push({type:'leg',...startLeg,text:startLeg.text+' · إلى '+hotel.name},
+        {type:'leg',...next,text:next.text+' · من '+hotel.name});
+    } else if (startLeg) items.push({type: 'leg', ...startLeg});
     for (const v of d.visits) {
       items.push({type: 'visit', ...visitView(v, plan.sources, quiet)});
       const leg = legsFrom.get(v.id);
@@ -202,7 +207,7 @@ function planView(plan) {
 // in #485 and still proposed: a draft from GET /itineraries/{id} carries `referencePlan`
 // beside its usual `trip.revision`; a saved trip's GET /trips/{id}/model carries the same plan.
 const isReference = plan => plan?.strategy === 'reference_model' && Array.isArray(plan.days);
-const {wholePlan} = require('./whole-journey.cjs');
+const {wholePlan,selectedTransfer} = require('./whole-journey.cjs');
 function fromDraft(draft) {
   const plan = wholePlan(draft);
   if (plan && draft.status === 'itinerary_draft' && draft.bookingExecuted === false && Number.isInteger(draft.trip?.revision)) {
