@@ -49,6 +49,28 @@ function Leg({l}){
  </View>;
 }
 
+const {cityStops}=require('./whole-journey.cjs');
+function nightCount(n){
+ if(!n)return 'لا مبيت مدرج';
+ if(n===1)return 'ليلة واحدة';
+ if(n===2)return 'ليلتان';
+ return n+(n<=10?' ليالٍ':' ليلة');
+}
+function CityOverview({journey,onSelect}){
+ const stops=cityStops(journey);
+ if(stops.length<2)return null;
+ return <View style={s.gap}>
+  <Txt weight="semibold" accessibilityRole="header">محطات الرحلة</Txt>
+  <View style={s.actions}>
+   {stops.map(row=><Pressable key={row.dayId} accessibilityRole="button" accessibilityHint="يفتح أول يوم في المحطة"
+    onPress={()=>onSelect(row.dayId)} style={[s.notice,s.stop]}>
+    <Txt weight="semibold" style={s.linkText}>{row.city} · {nightCount(row.nights)}</Txt>
+    <Txt style={s.facts}>{row.start===row.end?'اليوم '+row.start:'من اليوم '+row.start+' إلى '+row.end}</Txt>
+   </Pressable>)}
+  </View>
+ </View>;
+}
+
 import JourneyOptions from './JourneyOptions';
 export default function ReferencePlan({view,journey,datedJourney,reviewOnly=false}){
  const [dayId,setDayId]=React.useState(null);
@@ -66,6 +88,7 @@ export default function ReferencePlan({view,journey,datedJourney,reviewOnly=fals
    {view.issues.forTraveler.map(i=><Txt key={i.code+(i.activityId??i.dayId??'')}>{i.text}</Txt>)}
   </Card>}
   {selected&&<View style={s.gap}>
+   {multi&&<CityOverview journey={datedJourney??journey} onSelect={choose}/>}
    {multi&&<DayOverview days={view.days} inline={view.issues.inline} onSelect={choose}/>}
    <View ref={anchor} style={s.strip}>
     {multi&&<DayChips chips={chips} onSelect={choose}/>}
@@ -111,6 +134,7 @@ function ProgramDay({d,inline}){
 
 const s=StyleSheet.create({
  strip:{backgroundColor:c.header,borderRadius:14,overflow:'hidden'},
+ stop:{flexGrow:1,flexBasis:150,maxWidth:'100%'},
  notice:{backgroundColor:c.primarySoft,borderRadius:12,padding:space.md,minHeight:44,gap:3},
  gap:{gap:8},grow:{flex:1,gap:2},
  card:{gap:4,padding:space.md,borderRadius:12,borderWidth:1,borderColor:c.border,backgroundColor:c.surface},
