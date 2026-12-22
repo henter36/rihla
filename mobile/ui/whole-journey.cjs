@@ -132,8 +132,11 @@ function arrivalRow(j) {
   return {title:'الوصول إلى '+j.origin.city,
     lines:[join([segment.toPlace.name,timing,arrival.clock,status(segment)])]};
 }
+function nightGroup(j,day,binding) {
+  return j.lodging.find(g=>binding && g.id===binding.lodgingGroupId && g.stopId===binding.stopId && g.nights.includes(day.date));
+}
 function lodgingRow(j,day,binding) {
-  const group = j.lodging.find(g=>binding && g.id===binding.lodgingGroupId && g.stopId===binding.stopId && g.nights.includes(day.date));
+  const group=nightGroup(j,day,binding);
   return group ? {title:'خيارات المبيت لهذه الليلة',
     lines:group.options.length ? group.options.map(option=>lodgingLine(group,option)) : ['خيارات المبيت غير محددة بعد']} : null;
 }
@@ -169,4 +172,22 @@ function savedRevision(reply,draft) {
   if (!trip?.id || trip.id!==draft?.trip?.id || !Number.isSafeInteger(trip.revision)) return null;
   return trip.revision===draft.trip.revision+1 ? trip.revision : null;
 }
-module.exports = {wholePlan,journeyRows,datedJourneyRows,savedRevision};
+// Use day order, not city names or date arithmetic. An overnight leg need not have lodging.
+function cityStops(j) {
+  if(!j)return [];
+  const rows=[];
+  for(const [index,day] of j.referencePlan.days.entries()){
+    const binding=j.dayBindings.find(b=>b.dayId===day.id);
+    const stop=j.stops.find(s=>s.id===binding?.stopId);
+    if(!stop?.city)continue;
+    const last=rows.at(-1);
+    if(last?.stopId!==stop.id || last.end!==index){
+      rows.push({stopId:stop.id,city:stop.city,dayId:day.id,start:index+1,nights:0});
+    }
+    const row=rows.at(-1);
+    row.end=index+1;
+    if(nightGroup(j,day,binding))row.nights++;
+  }
+  return rows;
+}
+module.exports = {cityStops,wholePlan,journeyRows,datedJourneyRows,savedRevision};
