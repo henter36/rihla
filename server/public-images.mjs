@@ -20,6 +20,13 @@ function licensedURL(raw,g){
   return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&!u.pathname.includes('%')&&u.hostname===g.host&&(g.pathPrefix==='/'||u.pathname===g.pathPrefix||u.pathname.startsWith(g.pathPrefix+'/'))?u.href:null;
  }catch{return null}
 }
+// Only re-observation of identical venue facts can carry an approved image.
+// Sessions, source/policy changes, and even ambiguous name changes take the
+// existing invalidation path.
+function sameVenueRefresh(before,next){
+ if(before?.kind!=='venue'||next.kind!=='venue'||before.policy_fingerprint!==next.p.fingerprint||before.checked>=next.checked)return false;
+ return JSON.stringify({...JSON.parse(before.body),checkedAt:next.body.checkedAt})===JSON.stringify(next.body);
+}
 export function imagePolicyTemplate(){return {version:1,grants:[]}}
 function grantsFor(policy){
  if(!only(policy,['version','grants'])||policy.version!==1||!Array.isArray(policy.grants)||policy.grants.length>60)throw fail('IMAGE_POLICY_INVALID');
@@ -61,7 +68,29 @@ export function createPublicImages({db,policy,current,transaction,purge,itemRow,
  function configured(){if(!grants)throw fail('IMAGE_POLICY_UNAVAILABLE')}
  function admin(p){if(!role(p,'image_editor')&&!role(p,'image_approver'))throw fail('IMAGE_FORBIDDEN');configured()}
  function view(r){const g=grants.get(r.grant_id);return {id:r.id,itemId:r.item_id,sourceUrl:r.source_url,url:r.url,attribution:r.attribution,licenseLabel:g.licenseLabel,rights:{remoteDisplay:g.remoteDisplay,binaryStorage:g.binaryStorage,reuse:g.reuse},quality:r.quality,expiresAt:new Date(r.expires_at).toISOString(),status:r.status,dossierRef:r.dossier_ref,editorId:r.editor}}
+ // A refresh is already inside the index write transaction. Keep the old
+ // invalidation trigger for every update; restore only the exact approved
+ // rows whose source and image rights are still valid. No new approval,
+ // no extended image expiry and no second transaction or storage.
+ function writePreservingApprovedVenueImages(before,next,write){
+  if(!grants||!sameVenueRefresh(before,next))return write();
+  const now=current();
+  const rows=db.prepare("SELECT * FROM public_images WHERE item_id=? AND status='approved' AND snapshot=? AND expires_at>?").all(before.id,snapshot(before),now);
+  const eligible=rows.filter(row=>{
+   const grant=grants.get(row.grant_id);
+   return grant&&grant.until>now&&grant.fingerprint===row.fingerprint;
+  });
+  const result=write();
+  if(!eligible.length)return result;
+  const updated=itemRow(next.id),updatedSnapshot=snapshot(updated);
+  const restore=db.prepare('INSERT INTO public_images(id,item_id,snapshot,grant_id,fingerprint,url,source_url,attribution,dossier_ref,quality,editor,expires_at,status,approver) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+  for(const row of eligible){
+   restore.run(row.id,row.item_id,updatedSnapshot,row.grant_id,row.fingerprint,row.url,row.source_url,row.attribution,row.dossier_ref,row.quality,row.editor,Math.min(row.expires_at,updated.expires_at),row.status,row.approver);
+  }
+  return result;
+ }
  return Object.freeze({
+  writePreservingApprovedVenueImages,
   // Internal aggregate for the quality report, in the caller's transaction.
   coverageInTransaction(now){
    if(!grants)return {configured:false,displayableIds:new Set()};
