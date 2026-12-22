@@ -69,7 +69,9 @@ function createApiSource({base, token, health, calibration=false, fetcher = glob
   const rehearsal=calibration?require('./traveler-calibration.cjs'):null;
   if(calibration&&(!operatorPilot||!rehearsal.calibrationHealth(health,calibration)))throw new Error('Unexpected calibration transport');
   const datedFixture=datedFixtureConnection(root,token,health);
+  const readOnly=calibration&&health.calibrationReadOnly===true;
   async function call(method, path, body) {
+    if(readOnly&&method!=='GET')throw httpError(403,{message:'هذه النتيجة للقراءة فقط.'});
     const headers = {Authorization: 'Bearer ' + token, ...referenceHeaders(health)};
     const init = {method, headers};
     if (body !== undefined) {
@@ -96,7 +98,7 @@ function createApiSource({base, token, health, calibration=false, fetcher = glob
   }
   const acceptWholeJob=operatorPilot?acceptOperatorJob:body=>call('POST','/itineraries/jobs',body);
   const whole=wholeSource(health)?{acceptWholeJob}:{};
-  const visitEdit=wholeSource(health)&&health.referenceVisitEditVersion===1
+  const visitEdit=!readOnly&&wholeSource(health)&&health.referenceVisitEditVersion===1
     ? require('./visit-readback.cjs').editApi(call) : null;
   return {preview: false, ...whole, visitEdit, operatorPilot, datedFixture, partialRemoval, pendingTab: tab, get: path => call('GET', path), put: (path, body) => call('PUT', path, body), post: (path, body) => call('POST', path, body), delete: path => call('DELETE', path)};
 }

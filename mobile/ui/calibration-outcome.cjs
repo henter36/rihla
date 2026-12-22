@@ -1,6 +1,7 @@
 const reasons=new Map([
  ['fixed_changed','غيّر المقترح الموعد المحمي. يبقى موعد برادو يوم 23 يناير الساعة 15:00 بتوقيت مدريد.'],
  ['missing_leg','ينقص المقترح انتقال بين محطتين.'],
+ ['expired_approval','انتهت صلاحية حفظ المسودة. يمكنك قراءة البرنامج المسجّل دون إرسال طلب جديد.'],
  ['needs_review','تعذّر التحقق من اكتمال البرنامج.']
 ]);
 const pad=n=>String(n).padStart(2,'0');
@@ -22,7 +23,7 @@ function calibrationOutcome(job){
  }
  if(job?.status!=='unavailable'||!reasons.has(review?.reason))return null;
  const lines=Array.isArray(review.days)?review.days.slice(0,4).flatMap(day=>dayLines(day)):[];
- return {title:'البرنامج يحتاج إلى مراجعة',question:reasons.get(review.reason),
+ return {title:review.reason==='expired_approval'?'انتهت صلاحية الحفظ':'البرنامج يحتاج إلى مراجعة',question:reasons.get(review.reason),
   reviewText:lines.length?['مقترح للقراءة فقط',...lines].join('\n'):null};
 }
 module.exports={calibrationOutcome};

@@ -249,11 +249,11 @@ function tripDisplay(draft,step,api,route){
  return {reference,partial,planned,routeView,dv};
 }
 
-function FlowHeading({back,step,dv,reference,destination,recoveringPilot,operatorPilot}){
+function FlowHeading({back,step,dv,reference,destination,recoveringPilot,operatorPilot,readOnly}){
  return <View style={s.head}>
    {back&&<Pressable accessibilityRole="button" accessibilityLabel="رجوع" onPress={back} style={s.back}><Txt style={{color:c.primary}}>→ رجوع</Txt></Pressable>}
    <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{(recoveringPilot?'استرجاع المعايرة':null)??(dv?dv.title:(reference&&destination.trim())||'رحلة جديدة')}</Txt>
-   <Txt style={s.muted}>{{basics:recoveringPilot?'تحقق من الطلب السابق دون إرسال طلب جديد.':'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:operatorPilot?'نتابع حالة المعايرة.':'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم نجهّز الأماكن والانتقالات لتعتمدها.',plan:'هذا برنامج مقترح بالترتيب والأوقات التي أعدها. راجعه ثم احفظه.',outcome:'لم يكتمل برنامج قابل للحفظ.',route:'غيّر مكان أي محطة أو وسيلة الانتقال.',review:'راجع الأماكن والانتقالات ثم احفظ.'}[step]}</Txt>
+   <Txt style={s.muted}>{{basics:recoveringPilot?'تحقق من الطلب السابق دون إرسال طلب جديد.':'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:operatorPilot?'نتابع حالة المعايرة.':'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم نجهّز الأماكن والانتقالات لتعتمدها.',plan:readOnly?'البرنامج المسجّل للقراءة فقط.':'هذا برنامج مقترح بالترتيب والأوقات التي أعدها. راجعه ثم احفظه.',outcome:'لم يكتمل برنامج قابل للحفظ.',route:'غيّر مكان أي محطة أو وسيلة الانتقال.',review:'راجع الأماكن والانتقالات ثم احفظ.'}[step]}</Txt>
   </View>;
 }
 
@@ -487,7 +487,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const back={basics:onCancel,draft:null,plan:null,outcome:null,route:()=>setStep('draft'),review:()=>setStep('route')}[step]??null;
 
  return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
-  <FlowHeading back={back} step={step} dv={dv} reference={reference} destination={form.destination} recoveringPilot={recoveringPilot} operatorPilot={api.operatorPilot}/>
+  <FlowHeading readOnly={api.calibrationReadOnly} back={back} step={step} dv={dv} reference={reference} destination={form.destination} recoveringPilot={recoveringPilot} operatorPilot={api.operatorPilot}/>
   {step!=='plan'&&error!==''&&<Banner tone="danger" text={error}/>}
 
   {step==='basics'&&!recoveringPilot&&form.fromBooking&&<Card style={s.gap}>
@@ -528,7 +528,11 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    approve={api.approveReference} onSaved={id=>{onAttempt?.(null);onSaved(id,form.destination.trim(),true)}}/>}
   {step==='plan'&&planned&&<>
    <ReferencePlan view={planned} journey={reference.journey}/>
-   {checkingSave?<View style={s.gap}>
+   {api.calibrationReadOnly&&<>
+    <Banner tone="info" text={api.chargeNotice}/>
+    <Button title="العودة إلى رحلاتي" onPress={onCancel}/>
+   </>}
+   {!api.calibrationReadOnly&&(checkingSave?<View style={s.gap}>
     {error!==''&&<Banner tone="warn" text={error}/>}
     <Button title={busy?'جارٍ التحقق…':'تحقق من الحفظ'} disabled={busy} onPress={checkAgain}/>
     <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy} onPress={onCancel}/>
@@ -540,7 +544,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    </Pressable>
    {error!==''&&<Banner tone="danger" text={error}/>}
    <Button title={referenceSaveLabel(reference,busy)} disabled={busy||!accepted||!reference.canSave} onPress={saveReference}/>
-   <Button variant="quiet" title={pilotExitLabel(api,'ابدأ من جديد')} disabled={busy} onPress={()=>{if(api.operatorPilot){onCancel();return}setDraft(null);setAttempt(null);setAccepted(false);onAttempt?.(null);setStep('basics')}}/></>}
+   <Button variant="quiet" title={pilotExitLabel(api,'ابدأ من جديد')} disabled={busy} onPress={()=>{if(api.operatorPilot){onCancel();return}setDraft(null);setAttempt(null);setAccepted(false);onAttempt?.(null);setStep('basics')}}/></>)}
   </>}
 
   {step==='outcome'&&outcome&&<>

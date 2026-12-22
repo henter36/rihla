@@ -85,3 +85,21 @@ test('only allowlisted read-only review details, no provider error text',()=>{
  assert.match(calibrationOutcome({...job,review:{reason:'missing_leg'}}).question,/انتقال/);
  assert.match(calibrationOutcome({status:'unknown_outcome',review:{reason:'timeout'}}).title,/مهلة/);
 });
+
+test('expired CAL-03 permits authenticated reads only, including on a job miss',async()=>{
+ const readOnly={liveCalibrationRun:'MAD-SEV-CAL-03-20270122',database:'persistent_sqlite',
+  calibrationReadOnly:true,openaiConfigured:false};
+ for(const mode of ['live','rehearsal']){
+  const health={...readOnly,providerResponses:mode==='live'?'operator-pilot':'operator-pilot-test'};
+  const {host,calls}=fixture(health);
+  const api=await openTravelerTest(host,createApiSource,mode);
+  assert.match(api.calibrationBanner,/قراءة فقط/);
+  assert.equal(api.visitEdit,null);
+  await assert.rejects(api.acceptWholeJob(input),{status:403});
+  for(const method of ['post','put','delete'])await assert.rejects(api[method]('/me/trips',{}),{status:403});
+  assert.deepEqual(calls,['GET /health','session','GET /me/trips','GET /itineraries/request-id','GET '+job]);
+  await assert.rejects(openTravelerTest(fixture({...health,openaiConfigured:true}).host,createApiSource,mode),/Unexpected test host/);
+ }
+ const outcome=calibrationOutcome({status:'unavailable',review:{reason:'expired_approval',days:[]}});
+ assert.match(outcome.title,/انتهت صلاحية الحفظ/);
+});

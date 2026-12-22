@@ -28,6 +28,6 @@ async function openTravelerTest(host,createSource,calibration=false){
  const idPath='/itineraries/request-id';
  const identity=await source.get(idPath);
  if(identity?.requestId!==REQUEST)throw new Error('Unexpected calibration case');
- return {...source,...presentation(calibration),get:path=>path===idPath?Promise.resolve(identity):source.get(path)};
+ return {...source,...presentation(calibration,health.calibrationReadOnly===true),get:path=>path===idPath?Promise.resolve(identity):source.get(path)};
 }
 module.exports={openTravelerTest};

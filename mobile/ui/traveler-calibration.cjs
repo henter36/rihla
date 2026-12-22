@@ -4,7 +4,10 @@ const {PILOT_INPUT_ERROR}=require('./whole-source.cjs');
 const REQUEST='33333333-3333-4333-8333-333333333333';
 const DETAILS='الرياض إلى مدريد وإشبيلية، 22–25 يناير 2027، بالغان. موعد محمي — معايرة، متحف برادو، 23 يناير الساعة 15:00 بتوقيت مدريد لمدة ساعة.';
 const LABEL='معايرة تجريبية بلا إنفاق · '+DETAILS;
-function presentation(mode){
+function presentation(mode,readOnly=false){
+ if(readOnly)return {calibrationReadOnly:true,calibrationLabel:DETAILS,
+  calibrationBanner:mode==='live'?'نتيجة المعايرة · قراءة فقط':'نتيجة المحاكاة · قراءة فقط',
+  chargeNotice:'انتهت موافقة الإرسال. يمكنك قراءة النتيجة دون طلب جديد.'};
  if(mode==='live')return {calibrationBanner:'معايرة حية · طلب مدفوع واحد',chargeNotice:'بالضغط على «اقترح البرنامج» ترسل طلبًا مدفوعًا واحدًا يشمل البحث.',calibrationLabel:DETAILS};
  if(mode==='rehearsal')return {calibrationBanner:'محاكاة المعايرة الحية · دون إنفاق',chargeNotice:'محاكاة فقط. لن نتصل بالمزوّد.',calibrationLabel:DETAILS};
  return {calibrationLabel:LABEL};
@@ -18,7 +21,9 @@ const expected={
 
 function transportMatches(h,mode){
  const live=mode==='live';
- if(h.openaiConfigured!==live||h.providerResponses!==(live?'operator-pilot':'operator-pilot-test'))return false;
+ const readOnly=h.calibrationReadOnly===true;
+ if(readOnly&&mode===true)return false;
+ if(h.openaiConfigured!==(live&&!readOnly)||h.providerResponses!==(live?'operator-pilot':'operator-pilot-test'))return false;
  if(mode===true)return h.database==='temporary_sqlite'&&h.liveCalibrationRun==null;
  return (live||mode==='rehearsal')&&h.database==='persistent_sqlite'&&h.liveCalibrationRun==='MAD-SEV-CAL-03-20270122';
 }
