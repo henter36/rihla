@@ -163,7 +163,7 @@ function requestFor(program,source,onChanged){
 function newTripApi(source){
  return {
   acceptWholeJob:Platform.OS==='web'?source.acceptWholeJob:undefined,
-  calibrationLabel:source.calibrationLabel,
+  calibrationLabel:source.calibrationLabel,chargeNotice:source.chargeNotice,
   operatorPilot:Platform.OS==='web'&&source.operatorPilot===true,
   readPartial:Platform.OS==='web'?source.readPartial:undefined,
   partialRemoval:Platform.OS==='web'&&source.partialRemoval,
@@ -790,7 +790,7 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
   load();
  };
  return <ResultSourceContext.Provider value={data.resultSource??null}><SafeAreaView style={s.safe}>
-  {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{source.calibrationLabel?'معايرة محلية · ناقل تجريبي دون إنفاق':previewLabel(source.preview)}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{tab?.clear();store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
+  {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{source.calibrationLabel?(source.calibrationBanner??'معايرة محلية · ناقل تجريبي دون إنفاق'):previewLabel(source.preview)}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{tab?.clear();store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
   <ShellHeader active={dest==='more'||dest==='account'} onMore={()=>{setNote('');setDest('more')}}/>
   <View style={{flex:1}} role="main">
    {offline&&<View style={{padding:12}} role="status"><Banner text={`${om.freshness(offline.savedAt,Date.now())} · ${om.OFFLINE_NOTE}`}/></View>}

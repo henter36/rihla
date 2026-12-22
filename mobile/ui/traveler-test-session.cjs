@@ -1,6 +1,6 @@
 // The local browser launcher supplies a short-lived server-issued credential once.
 // Never read URL parameters, saved development credentials or public environment keys.
-const {calibrationHealth,REQUEST,LABEL}=require('./traveler-calibration.cjs');
+const {calibrationHealth,REQUEST,presentation}=require('./traveler-calibration.cjs');
 function rejectedSample(health){
  return health.mode!=='synthetic-whole-reference-fixture'||health.fixture!==true||
     health.providerResponses!=='synthetic'||health.openaiConfigured!==false||
@@ -17,7 +17,7 @@ async function openTravelerTest(host,createSource,calibration=false){
  const response=await fetcher(base+'/health');
  if(!response.ok)throw new Error('Unavailable test host');
  const health=await response.json();
- if(calibration?!calibrationHealth(health):rejectedSample(health)){
+ if(calibration?!calibrationHealth(health,calibration):rejectedSample(health)){
   throw new Error('Unexpected test host');
  }
  const token=await host.takeTravelerSession();
@@ -28,6 +28,6 @@ async function openTravelerTest(host,createSource,calibration=false){
  const idPath='/itineraries/request-id';
  const identity=await source.get(idPath);
  if(identity?.requestId!==REQUEST)throw new Error('Unexpected calibration case');
- return {...source,calibrationLabel:LABEL,get:path=>path===idPath?Promise.resolve(identity):source.get(path)};
+ return {...source,...presentation(calibration),get:path=>path===idPath?Promise.resolve(identity):source.get(path)};
 }
 module.exports={openTravelerTest};

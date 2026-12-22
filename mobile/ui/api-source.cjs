@@ -67,7 +67,7 @@ function createApiSource({base, token, health, calibration=false, fetcher = glob
   const root = trimSlashes(base);
   const operatorPilot = validateOperatorConnection(root,token,health);
   const rehearsal=calibration?require('./traveler-calibration.cjs'):null;
-  if(calibration&&(!operatorPilot||!rehearsal.calibrationHealth(health)))throw new Error('Unexpected calibration transport');
+  if(calibration&&(!operatorPilot||!rehearsal.calibrationHealth(health,calibration)))throw new Error('Unexpected calibration transport');
   const datedFixture=datedFixtureConnection(root,token,health);
   async function call(method, path, body) {
     const headers = {Authorization: 'Bearer ' + token, ...referenceHeaders(health)};

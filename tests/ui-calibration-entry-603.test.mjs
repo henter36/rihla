@@ -4,6 +4,8 @@ import {openTravelerTest} from '../mobile/ui/traveler-test-session.cjs';
 import {createApiSource} from '../mobile/ui/api-source.cjs';
 import {REQUEST} from '../mobile/ui/traveler-calibration.cjs';
 
+import {calibrationOutcome} from '../mobile/ui/calibration-outcome.cjs';
+
 const input={requestId:REQUEST,origin:'الرياض',destination:'مدريد وإشبيلية',
  startDate:'2027-01-22',endDate:'2027-01-25',travelers:{adults:2,children:0},
  activityPreferences:{interests:[]},planning:{zone:'Europe/Madrid'},consent:true,
@@ -52,4 +54,34 @@ test('one session, only the pinned case, authenticated GET before sending',async
  }
  await client.acceptWholeJob(input);
  assert.deepEqual(calls,['GET /health','session','GET /me/trips','GET /itineraries/request-id','GET '+job,'POST /itineraries/jobs']);
+});
+
+test('persistent CAL-03 requires an explicit matching build before issuing a session',async()=>{
+ const injected={liveCalibrationRun:'MAD-SEV-CAL-03-20270122',database:'persistent_sqlite'};
+ const paid={...injected,providerResponses:'operator-pilot',openaiConfigured:true};
+ for(const [mode,health] of [['live',injected],['rehearsal',paid],[true,paid],[true,injected],
+  ['live',{...paid,liveCalibrationRun:'other'}],['live',{...paid,openaiConfigured:false}],
+  ['live',{...paid,database:'temporary_sqlite'}],['rehearsal',{}],['unknown',injected]]){
+  const {host,calls}=fixture(health);
+  await assert.rejects(openTravelerTest(host,createApiSource,mode),/Unexpected test host/);
+  assert.deepEqual(calls,['GET /health']);
+ }
+ for(const [mode,health,warning] of [['live',paid,/مدفوع/],['rehearsal',injected,/محاكاة/]]){
+  const {host,calls}=fixture(health);
+  const api=await openTravelerTest(host,createApiSource,mode);
+  assert.match(api.chargeNotice,warning);
+  assert.deepEqual(calls,['GET /health','session','GET /me/trips','GET /itineraries/request-id']);
+ }
+});
+test('only allowlisted read-only review details, no provider error text',()=>{
+ const review={reason:'fixed_changed',message:'secret',days:[{date:'2027-01-23',visits:[{start:930,title:'برادو'},null,{start:-1,title:'secret'}]}]};
+ const job={status:'unavailable',review};
+ const result=calibrationOutcome(job);
+ assert.match(result.question,/15:00/);
+ assert.match(result.reviewText,/15:30 · برادو/);
+ assert.doesNotMatch(JSON.stringify(result),/secret/);
+ assert.equal(calibrationOutcome({...job,status:'running'}),null);
+ assert.equal(calibrationOutcome({...job,review:{reason:'constructor'}}),null);
+ assert.match(calibrationOutcome({...job,review:{reason:'missing_leg'}}).question,/انتقال/);
+ assert.match(calibrationOutcome({status:'unknown_outcome',review:{reason:'timeout'}}).title,/مهلة/);
 });
