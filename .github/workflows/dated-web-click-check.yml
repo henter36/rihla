@@ -15,11 +15,11 @@ jobs:
       EXPO_OFFLINE: '1'
       CI: 'true'
       CORE_SHA: '46a14a744d0de9399cf47d04173b0480b72b9f49'
-      UI_SHA: '06e1b0a5912225ee460ec366187a35422db2da0b'
+      UI_SHA: 'b30a1aa8aa04b729bbf8977d507737c191f83442'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 06e1b0a5912225ee460ec366187a35422db2da0b
+          ref: b30a1aa8aa04b729bbf8977d507737c191f83442
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
