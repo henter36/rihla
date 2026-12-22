@@ -70,7 +70,17 @@ export function openUsageLedger(path){
     if(id){db.prepare('INSERT INTO in_flight_requests(key,attempt_id,expires_at) VALUES(?,?,?)').run(key,id,now+holdMs);db.prepare("INSERT INTO usage_events(id,day,provider,operation,started_at,outcome) VALUES(?,?,?,?,?,'pending')").run(id,day,provider,operation,now);}
     db.exec('COMMIT');begun=false;
     return {day,provider,operation,attempts:Number(row.attempts),limit,...(id?{attemptId:id}:{})};
-   }catch(e){if(begun){try{db.exec('ROLLBACK')}catch{}}if(['PROVIDER_DAILY_LIMIT_REACHED','PROVIDER_DUPLICATE_IN_FLIGHT'].includes(e.code))throw e;throw fail('USAGE_LEDGER_UNAVAILABLE');}
+   }catch(e){
+    if(begun){
+     try{db.exec('ROLLBACK')}catch{
+      // Keep the original reservation failure when rollback also fails.
+     }
+    }
+    if(['PROVIDER_DAILY_LIMIT_REACHED','PROVIDER_DUPLICATE_IN_FLIGHT'].includes(e.code)){
+     throw e;
+    }
+    throw fail('USAGE_LEDGER_UNAVAILABLE');
+   }
   },
   finish(attemptId,outcome,metrics={},now=Date.now()){
    if(!['response','failed'].includes(outcome)||typeof attemptId!=='string'||!Number.isFinite(now))throw fail('USAGE_FINISH_INVALID');
