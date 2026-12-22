@@ -257,6 +257,11 @@ function FlowHeading({back,step,dv,reference,destination,recoveringPilot,operato
   </View>;
 }
 
+function localReview(api,status){
+ if(!api.chargeNotice)return null;
+ return require('../calibration-outcome.cjs').calibrationOutcome(status);
+}
+
 export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=null,onAttempt}){
  const [fields,setFields]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
  const [step,setStep]=useState(initialStep(resume));// basics → generating → draft → route → review
@@ -296,7 +301,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    setWait(null);setError(api.operatorPilot?PILOT_PENDING:nt.UNVERIFIED);setStep('basics');return;
   }
   // A question, a partial plan or a plan that needs correcting (#557): shown, not saved.
-  const review=api.chargeNotice&&require('../calibration-outcome.cjs').calibrationOutcome(status);
+  const review=localReview(api,status);
   if(review){setWait(null);setOutcome(review);setStep('outcome');return}
   const ro=rv.blockedOutcome(status);
   if(ro){setWait(null);setOutcome(ro);setStep('outcome');return}
