@@ -39,20 +39,27 @@ const APP_MODE=em.resolveAppMode({mode:process.env.EXPO_PUBLIC_RIHLA_APP_MODE,ap
 
 export default function App(){
  if(APP_MODE.mode==='operator-review')return <WholePilotReviewSession/>;
+ if(process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-live-calibration')return Platform.OS==='web'?<TestTraveler calibration="live"/>:null;
+ if(process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-live-rehearsal')return Platform.OS==='web'?<TestTraveler calibration="rehearsal"/>:null;
+ if(process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-calibration')return Platform.OS==='web'?<TestTraveler calibration/>:null;
  if(Platform.OS==='web'&&process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-test')return <TestTraveler/>;
  if(APP_MODE.mode==='traveler')return <TravelerEntry config={APP_MODE}/>;
  return <DevApp/>;
 }
 
 // Separate loopback acceptance build. No development session persistence or fallback.
-function TestTraveler(){
+function TestTraveler({calibration=false}){
  const [source,setSource]=useState(null);
  const [failed,setFailed]=useState(false);
  useEffect(()=>{
   const {openTravelerTest}=require('./ui/traveler-test-session.cjs');
-  openTravelerTest(globalThis,apiSource).then(setSource,()=>setFailed(true));
- },[]);
- if(failed)return <Text accessibilityRole="alert">جلسة اختبار المسافر غير متاحة</Text>;
+  openTravelerTest(globalThis,apiSource,calibration).then(setSource,()=>setFailed(true));
+ },[calibration]);
+ if(failed)return <SafeAreaView style={s.safe}><View style={s.body}><View style={s.card}>
+  <Text style={s.logo}>رِحلة</Text><Text style={s.heading} accessibilityRole="alert">جلسة اختبار المسافر غير متاحة</Text>
+  {typeof calibration==='string'&&<Text style={s.muted}>تحديث الصفحة ينهي جلسة العرض. تبقى أي نتيجة سجّلها الخادم محفوظة على جهاز الاختبار. افتح «رحلاتي» في الجلسة الجديدة دون إعادة الطلب.</Text>}
+  <Text style={s.muted}>أغلق هذه النافذة واطلب من مشغّل الاختبار فتح جلسة محلية معتمدة تتوافق مع النسخة.</Text>
+ </View></View></SafeAreaView>;
  if(!source)return <ActivityIndicator/>;
  return <FixtureContext.Provider value={true}><AppShell source={source} today={localToday()} onExit={()=>{setSource(null);setFailed(true)}}/></FixtureContext.Provider>;
 }

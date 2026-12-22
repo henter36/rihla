@@ -62,12 +62,16 @@ function datedFixtureConnection(root,token,health) {
   return true;
 }
 
-function createApiSource({base, token, health, fetcher = globalThis.fetch, timeoutMs = 15000}) {
+function createApiSource({base, token, health, calibration=false, fetcher = globalThis.fetch, timeoutMs = 15000}) {
   if (!base || !token) throw new Error('عنوان الخادم والرمز مطلوبان');
   const root = trimSlashes(base);
   const operatorPilot = validateOperatorConnection(root,token,health);
+  const rehearsal=calibration?require('./traveler-calibration.cjs'):null;
+  if(calibration&&(!operatorPilot||!rehearsal.calibrationHealth(health,calibration)))throw new Error('Unexpected calibration transport');
   const datedFixture=datedFixtureConnection(root,token,health);
+  const readOnly=calibration&&health.calibrationReadOnly===true;
   async function call(method, path, body) {
+    if(readOnly&&method!=='GET')throw httpError(403,{message:'هذه النتيجة للقراءة فقط.'});
     const headers = {Authorization: 'Bearer ' + token, ...referenceHeaders(health)};
     const init = {method, headers};
     if (body !== undefined) {
@@ -86,7 +90,7 @@ function createApiSource({base, token, health, fetcher = globalThis.fetch, timeo
   // Read the dedicated fixed ID before dispatch. Even a lost tab must not resend
   // a known job. The server's durable claim still guards host restarts.
   async function acceptOperatorJob(body){
-    const request=prepareOperatorRequest(body);
+    const request=rehearsal?rehearsal.prepareCalibration(body):prepareOperatorRequest(body);
     try{return await call('GET','/itineraries/jobs/'+encodeURIComponent(request.requestId))}catch(e){
       if(e.status!==404||e.code!=='NOT_FOUND')throw e;
     }
@@ -94,7 +98,7 @@ function createApiSource({base, token, health, fetcher = globalThis.fetch, timeo
   }
   const acceptWholeJob=operatorPilot?acceptOperatorJob:body=>call('POST','/itineraries/jobs',body);
   const whole=wholeSource(health)?{acceptWholeJob}:{};
-  const visitEdit=wholeSource(health)&&health.referenceVisitEditVersion===1
+  const visitEdit=!readOnly&&wholeSource(health)&&health.referenceVisitEditVersion===1
     ? require('./visit-readback.cjs').editApi(call) : null;
   return {preview: false, ...whole, visitEdit, operatorPilot, datedFixture, partialRemoval, pendingTab: tab, get: path => call('GET', path), put: (path, body) => call('PUT', path, body), post: (path, body) => call('POST', path, body), delete: path => call('DELETE', path)};
 }

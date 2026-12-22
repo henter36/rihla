@@ -113,7 +113,7 @@ function ReferenceDays({program,plan,onBack,onOpenUrl:onError,source,onUpdated,o
  const details=editable?{...activity,flags:activity.flags.filter(label=>label!=='للعرض فقط')}:activity;
  if(activity)return <ActivityScreen view={details} onRemove={editable?()=>{onBegin();setEditing(true)}:undefined} album={null} request={null} onBack={()=>setVisit(null)} onError={onError}/>;
  const visitEdit=Platform.OS==='web'&&source?.visitEdit?{api:source.visitEdit,model:program.model,onUpdated,onBegin}:null;
- return <DayScreen view={view} tripTitle={program.title||'رحلتي'} visitEdit={visitEdit} journey={rv.fromTripModel(program.model)?.journey} onSelectDay={setDayId} onBack={onBack}
+ return <DayScreen view={view} tripTitle={program.title||'رحلتي'} visitEdit={visitEdit} readOnly={source?.calibrationReadOnly} journey={rv.fromTripModel(program.model)?.journey} onSelectDay={setDayId} onBack={onBack}
   gaps={mm.gapsView(program.gaps,Date.now(),view.dayId,program.tripId)} onOpenUrl={url=>openExternal(url,onError)}
   onOpenVisit={item=>setVisit({dayId:view.dayId,id:item.activityId})}
   lodgingLine={view.empty?null:`من ${view.startPlace} إلى ${view.endPlace}`}/>;
@@ -123,11 +123,11 @@ function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,o
  // «ابدأ من أي شيء» (#583): a new trip starts here; a dated request continues in the form below.
  // A flexible plan in flight when the app closed (#320) resumes here too, read back, not started again.
  const flexResume=fx.flexibleResume(newTrip?.resume);
- if(newTrip&&!source.operatorPilot&&!newTrip.initial&&(!newTrip.resume||flexResume))return <ScreenBoundary onBack={()=>setNewTrip(false)}><TripStart initialStage={newTrip.stage} initialDestination={newTrip.destination??''} initialRequest={newTrip.request} account={account} arrivals={mail.arrivals} onStartFrom={fromBooking} onForward={onForward} onDated={initial=>setNewTrip({initial})} onCancel={()=>setNewTrip(false)}
+ if(newTrip&&(!source.operatorPilot||source.calibrationLabel)&&!newTrip.initial&&(!newTrip.resume||flexResume))return <ScreenBoundary onBack={()=>setNewTrip(false)}><TripStart initialStage={newTrip.stage} initialDestination={newTrip.destination??''} initialRequest={newTrip.request} account={account} arrivals={mail.arrivals} onStartFrom={fromBooking} onForward={onForward} onDated={initial=>setNewTrip({initial})} onCancel={()=>setNewTrip(false)}
   fixture={fixture} onSaved={onFlexibleSaved} resume={flexResume} onAttempt={pending.remember}/></ScreenBoundary>;
  // A render error here shows a message instead of closing the app (#21); the saved request stays.
  if(newTrip)return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source)} initial={newTrip.initial} resume={newTrip.resume??null} onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
- const start=offline?null:()=>setNewTrip(source.operatorPilot&&pending.record?{resume:pending.record}:{});
+ const start=offline||source.calibrationReadOnly?null:()=>setNewTrip(source.operatorPilot&&pending.record?{resume:pending.record}:{});
  // A new trip still being built when the app closed (#320); reading it back needs the server.
  const resume=pending.record&&!offline?{...(source.operatorPilot?pilotReminder(pending.record):nt.pendingView(pending.record)),onResume:()=>setNewTrip({resume:pending.record}),onDismiss:source.operatorPilot?null:()=>pending.remember(null)}:null;
  return <TripsScreen view={view} onOpenTrip={onOpen} onAction={onAction} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking} onOpenBooking={offline?null:onOpenBooking} resume={resume} onForward={onForward} flexible={flexible} onOpenFlexible={onOpenFlexible}/>;
@@ -163,6 +163,7 @@ function requestFor(program,source,onChanged){
 function newTripApi(source){
  return {
   acceptWholeJob:Platform.OS==='web'?source.acceptWholeJob:undefined,
+  calibrationReadOnly:source.calibrationReadOnly,calibrationLabel:source.calibrationLabel,chargeNotice:source.chargeNotice,
   operatorPilot:Platform.OS==='web'&&source.operatorPilot===true,
   readPartial:Platform.OS==='web'?source.readPartial:undefined,
   partialRemoval:Platform.OS==='web'&&source.partialRemoval,
@@ -347,6 +348,8 @@ function OperatorSession(props){
 }
 
 function initialSessionView(source,webStart){
+ if(source.calibrationReadOnly)return {destination:'trips',flow:false};
+ if(source.calibrationLabel)return webStart;
  return source.operatorPilot?{destination:'trips',flow:false}:webStart;
 }
 
@@ -788,8 +791,8 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
   load();
  };
  return <ResultSourceContext.Provider value={data.resultSource??null}><SafeAreaView style={s.safe}>
-  {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{previewLabel(source.preview)}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{tab?.clear();store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
-  <ShellHeader active={dest==='more'||dest==='account'} onMore={()=>{setNote('');setDest('more')}}/>
+  {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{source.calibrationLabel?(source.calibrationBanner??'معايرة محلية · ناقل تجريبي دون إنفاق'):previewLabel(source.preview)}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{tab?.clear();store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
+  {!source.calibrationReadOnly&&<ShellHeader active={dest==='more'||dest==='account'} onMore={()=>{setNote('');setDest('more')}}/>}
   <View style={{flex:1}} role="main">
    {offline&&<View style={{padding:12}} role="status"><Banner text={`${om.freshness(offline.savedAt,Date.now())} · ${om.OFFLINE_NOTE}`}/></View>}
    {note!==''&&<View style={{padding:12}} role="status"><Banner tone="info" text={note}/></View>}
@@ -828,7 +831,7 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
      onCopyAddress={a=>Clipboard.setStringAsync(a).then(()=>setNote('نُسخ العنوان')).catch(()=>setError('تعذر النسخ'))}/>}
    {/* Assistant button returns when the assistant exists; no button that only says «المرحلة التالية». */}
   </View>
-  <TabBar active={dest} onSelect={d=>{setNote('');setDest(d)}} badge={tabBadge(phase,views.trips.badge)} live={nav.isLive(phase)}/>
+  {!source.calibrationReadOnly&&<TabBar active={dest} onSelect={d=>{setNote('');setDest(d)}} badge={tabBadge(phase,views.trips.badge)} live={nav.isLive(phase)}/>}
  </SafeAreaView></ResultSourceContext.Provider>;
 }
 const s=StyleSheet.create({
