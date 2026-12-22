@@ -33,6 +33,8 @@ function calibrationPost(request,url,{body,headers,signal}){
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
    }});
   });
+  // A plan can take minutes with no bytes; keep idle NAT/router mappings alive.
+  req.setSocketKeepAlive(true,30000);
   req.once('error',reject);
   req.end(body);
  });
