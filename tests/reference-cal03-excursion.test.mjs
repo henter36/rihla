@@ -59,7 +59,7 @@ function isolatedFiles(t){
   writeFileSync(claimPath,JSON.stringify(claim));
   writeFileSync(reportPath,JSON.stringify(report));
  }
- const snapshot=()=>readdirSync(dir).sort().map(name=>[name,readFileSync(join(dir,name),'utf8')]);
+ const snapshot=()=>readdirSync(dir).sort((a,b)=>a.localeCompare(b)).map(name=>[name,readFileSync(join(dir,name),'utf8')]);
  const run=()=>spawnSync(process.execPath,['--no-warnings',script],{encoding:'utf8',env:{HOME:home}});
  return {dir,write,snapshot,run};
 }
