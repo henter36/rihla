@@ -1,0 +1,1875 @@
+[
+ {
+  "run": "normal",
+  "width": 390,
+  "providerCalls": 1,
+  "requests": [
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/favicon.ico",
+    "status": 401
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/request-id",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 404
+   },
+   {
+    "method": "POST",
+    "path": "/itineraries/jobs",
+    "status": 202
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/itineraries/33333333-3333-4333-8333-333333333333/approve",
+    "status": 201
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/wishlist",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/favicon.ico",
+    "status": 401
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/request-id",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/wishlist",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "POST",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/reference-visit-edit/preview",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/reference-visit-edit/approve",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/favicon.ico",
+    "status": 401
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/request-id",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/wishlist",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/e8a153d6-98b6-4af0-8880-d5eaa80ce005/booking-requests",
+    "status": 404
+   }
+  ]
+ },
+ {
+  "run": "normal",
+  "width": 320,
+  "providerCalls": 1,
+  "requests": [
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/favicon.ico",
+    "status": 401
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/request-id",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 404
+   },
+   {
+    "method": "POST",
+    "path": "/itineraries/jobs",
+    "status": 202
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/itineraries/33333333-3333-4333-8333-333333333333/approve",
+    "status": 201
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/wishlist",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/favicon.ico",
+    "status": 401
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/request-id",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/wishlist",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "POST",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/reference-visit-edit/preview",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/reference-visit-edit/approve",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/favicon.ico",
+    "status": 401
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/request-id",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/wishlist",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/33216b16-030a-4c4a-b9ea-cb6ecfbabba1/booking-requests",
+    "status": 404
+   }
+  ]
+ },
+ {
+  "run": "lost-job",
+  "width": 390,
+  "providerCalls": 1,
+  "requests": [
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/favicon.ico",
+    "status": 401
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/request-id",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 404
+   },
+   {
+    "method": "POST",
+    "path": "/itineraries/jobs",
+    "status": 202,
+    "replyDropped": true
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/itineraries/33333333-3333-4333-8333-333333333333/approve",
+    "status": 201
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/wishlist",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/favicon.ico",
+    "status": 401
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/request-id",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/wishlist",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "POST",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/reference-visit-edit/preview",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/reference-visit-edit/approve",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/favicon.ico",
+    "status": 401
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/request-id",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/wishlist",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/c1de5739-cad1-44ec-8de2-6b5313534e32/booking-requests",
+    "status": 404
+   }
+  ]
+ },
+ {
+  "run": "lost-save",
+  "width": 390,
+  "providerCalls": 1,
+  "requests": [
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/favicon.ico",
+    "status": 401
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/request-id",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 404
+   },
+   {
+    "method": "POST",
+    "path": "/itineraries/jobs",
+    "status": 202
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/itineraries/33333333-3333-4333-8333-333333333333/approve",
+    "status": 201,
+    "replyDropped": true
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/wishlist",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/favicon.ico",
+    "status": 401
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/request-id",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/wishlist",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "POST",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/reference-visit-edit/preview",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/reference-visit-edit/approve",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/favicon.ico",
+    "status": 401
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/request-id",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/wishlist",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/6d949187-9eb7-4b79-a8c0-17d53dcc7021/booking-requests",
+    "status": 404
+   }
+  ]
+ },
+ {
+  "run": "lost-edit",
+  "width": 390,
+  "providerCalls": 1,
+  "requests": [
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/favicon.ico",
+    "status": 401
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/request-id",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 404
+   },
+   {
+    "method": "POST",
+    "path": "/itineraries/jobs",
+    "status": 202
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/itineraries/33333333-3333-4333-8333-333333333333/approve",
+    "status": 201
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/wishlist",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/favicon.ico",
+    "status": 401
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/request-id",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/wishlist",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "POST",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/reference-visit-edit/preview",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/reference-visit-edit/approve",
+    "status": 200,
+    "replyDropped": true
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/favicon.ico",
+    "status": 401
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/request-id",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/itineraries/jobs/33333333-3333-4333-8333-333333333333",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/me/trips",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/actions",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/now",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/preferences",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/me/booking-inbox",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/booking-requests",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/unified-trip-fixture/trips",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/health",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/model",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/wishlist",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/gaps",
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/trips/9e7fc389-86fd-4dcc-b720-84201d4c5102/booking-requests",
+    "status": 404
+   }
+  ]
+ }
+]
