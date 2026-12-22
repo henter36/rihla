@@ -78,27 +78,35 @@ function skipExampleTag(tag,closing,stack){
  stack.push(tag);
  return true;
 }
+function nextMarkupTag(html,opening){
+ let match;
+ while((match=opening.exec(html))){
+  if(match[0]==='<!--'){
+   const end=html.indexOf('-->',opening.lastIndex);
+   if(end===-1)return null;
+   opening.lastIndex=end+3;continue;
+  }
+  const endOfTag=tagEnd(html,opening.lastIndex);
+  if(endOfTag===-1)return null;
+  const attrs=html.slice(opening.lastIndex,endOfTag);
+  opening.lastIndex=endOfTag+1;
+  return {tag:match[2].toLowerCase(),isClosing:match[1]==='/',attrs};
+ }
+ return null;
+}
 function sourceScripts(html){
  const scripts=[],examples=[];
  // Skip comments, quoted attributes and raw/example containers. The latter
  // may nest; skipping only the first closing tag leaks an outer example.
  const opening=/<!--|<(\/?)([a-z][\w:-]*)(?=[\s/>])/gi;
- let match;
- while((match=opening.exec(html))){
-  if(match[0]==='<!--'){
-   const end=html.indexOf('-->',opening.lastIndex);
-   if(end===-1)break;
-   opening.lastIndex=end+3;continue;
-  }
-  const tag=match[2].toLowerCase(),endOfTag=tagEnd(html,opening.lastIndex);
-  if(endOfTag===-1)break;
-  const attrs=html.slice(opening.lastIndex,endOfTag);
-  opening.lastIndex=endOfTag+1;
-  if(skipExampleTag(tag,match[1]==='/',examples))continue;
+ let token;
+ while((token=nextMarkupTag(html,opening))){
+  const {tag,isClosing,attrs}=token;
+  if(skipExampleTag(tag,isClosing,examples))continue;
   // In HTML plaintext consumes the rest of the document, including </plaintext>.
   if(tag==='plaintext')break;
   if(!rawContainers.has(tag))continue;
-  const closing=new RegExp('</'+tag+'\\s*>','gi');
+  const closing=new RegExp(String.raw`</${tag}\s*>`,'gi');
   closing.lastIndex=opening.lastIndex;
   const end=closing.exec(html);
   if(!end)break;
@@ -197,7 +205,7 @@ function fields(entity,page){
 }
 function candidate(page){
  const rows=roots(page.html).flatMap(root=>entities(root,page.url)).map(entity=>fields(entity,page));
- if(rows.some(row=>row===null))return null;
+ if(rows.includes(null))return null;
  // Reject competing primary identities or conflicting field observations.
  const unique=new Map(rows.map(row=>[JSON.stringify(row),row]));
  return unique.size===1?[...unique.values()][0]:null;
