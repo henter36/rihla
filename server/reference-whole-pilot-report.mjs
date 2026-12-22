@@ -8,14 +8,21 @@ import {readVersionedPlanTaskValue} from './reference-plan-task-result.mjs';
 import {projectWholeReferenceJourney} from './reference-whole-journey-projection.mjs';
 import {openAIRate,reportedOpenAIUsage} from './provider-meter.mjs';
 
-import {selectWholePilot} from './reference-whole-pilot-selection.mjs';
+import {liveCalibration,CALIBRATION_TIMEOUT_MS,CALIBRATION_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
 
 const CASE='MAD-SEV-WHOLE-01';
 // Public benchmark labels only; this comparison is not geographic identity.
 const expectedCities=[['مدريد','Madrid'],['إشبيلية','اشبيلية','Sevilla','Seville']];
-const expectedDates=['2026-12-22','2026-12-23','2026-12-24','2026-12-25'];
+const originalDates=['2026-12-22','2026-12-23','2026-12-24','2026-12-25'];
 export function wholeReferencePilotCase(env={}){
- return {caseId:CASE,input:{requestId:selectWholePilot(env).requestId,
+ const {requestId,runId}=selectWholePilot(env);
+ if(runId===CALIBRATION_RUN){
+  return {caseId:'MAD-SEV-CAL-03',input:{requestId,origin:'الرياض',originCountry:'السعودية',
+   destination:'مدريد وإشبيلية',startDate:'2027-01-22',endDate:'2027-01-25',travelers:{adults:2,children:0},
+   planning:{zone:'Europe/Madrid'},fixedAppointments:[{date:'2027-01-23',title:'موعد محمي — معايرة',
+    place:'متحف برادو',start:900,duration:60}],consent:true}};
+ }
+ return {caseId:CASE,input:{requestId,
   origin:'الرياض',originCountry:'السعودية',destination:'مدريد وإشبيلية',startDate:'2026-12-22',
   endDate:'2026-12-25',travelers:{adults:2,children:1},consent:true}};
 }
@@ -35,12 +42,14 @@ export function wholeReferencePilotRequest(model,env={}){
 export function wholeReferencePilotPlan(env=process.env){
  const {modelInput,tripDays}=context(env);
  const model=typeof env.RIHLA_PLAN_MODEL==='string'&&env.RIHLA_PLAN_MODEL.trim()?env.RIHLA_PLAN_MODEL:null;
- return {caseId:CASE,identity:identity(referenceWholeTaskDefinition()),model,tripDays,
-  input:modelInput,expectedDates:[...expectedDates],expectedCityLabels:structuredClone(expectedCities),settings:{...(selectWholePilot(env).budget??referencePlanBudget(tripDays)),timeoutMs:REFERENCE_PILOT_TIMEOUT_MS},
+ const {caseId}=wholeReferencePilotCase(env);
+ const expectedDates=caseId===CASE?originalDates:['2027-01-22','2027-01-23','2027-01-24','2027-01-25'];
+ return {caseId,identity:identity(referenceWholeTaskDefinition()),model,tripDays,
+  input:modelInput,expectedDates:[...expectedDates],expectedCityLabels:structuredClone(expectedCities),settings:{...(selectWholePilot(env).budget??referencePlanBudget(tripDays)),timeoutMs:liveCalibration(env)?CALIBRATION_TIMEOUT_MS:REFERENCE_PILOT_TIMEOUT_MS},
   requestBody:model===null?null:wholeReferencePilotRequest(model,env),networkExecutedByReport:false,
   monetaryCap:false,dispatchApproved:false};
 }
-function metrics(journey){
+function metrics(journey,expectedDates){
  const {referencePlan:{days},stops,travelSegments,lodging}=journey;
  const plannedDates=days.map(day=>day.date),cities=stops.map(stop=>stop.city);
  return {plannedDates,cities,expectedDatesMatched:JSON.stringify(plannedDates)===JSON.stringify(expectedDates),
@@ -52,11 +61,11 @@ function metrics(journey){
   lodgingNights:lodging.reduce((n,group)=>n+group.nights.length,0),
   lodgingOptions:lodging.reduce((n,group)=>n+group.options.length,0)};
 }
-function checkedReport(response,input,ownedAppointments){
+function checkedReport(response,input,ownedAppointments,expectedDates){
  const claims=readVersionedPlanTaskValue(response,referenceWholeTaskDefinition());
  const projected=projectWholeReferenceJourney({response,input,ownedAppointments});
  const journey=projected.journey??projected.candidate;
- return {result:projected.status,claims,projected,metrics:journey?metrics(journey):null};
+ return {result:projected.status,claims,projected,metrics:journey?metrics(journey,expectedDates):null};
 }
 const rows=value=>Array.isArray(value)?value:[];
 function httpsRef(value){
@@ -84,17 +93,17 @@ function sourceRefs(raw){
 // exclude the raw response journal, headers, credentials and environment.
 export function wholeReferencePilotReport(response,{env=process.env,elapsedMs=null}={}){
  const {input}=wholeReferencePilotCase(env),{ownedAppointments}=context(env);
- const {model,identity:expectedIdentity,settings}=wholeReferencePilotPlan(env);
+ const {model,identity:expectedIdentity,settings,caseId,expectedDates}=wholeReferencePilotPlan(env);
  const raw=response?.raw,diagnostics=researchDiagnostics(raw);
  const usage=reportedOpenAIUsage(raw,model===null?null:openAIRate(env,model),'discovery');
- const base={caseId:CASE,expectedIdentity,requestedModel:model,
+ const base={caseId,expectedIdentity,requestedModel:model,
   reportedModel:typeof raw?.model==='string'?raw.model:null,
   settings,elapsedMs:Number.isFinite(elapsedMs)&&elapsedMs>=0?elapsedMs:null,diagnostics,usage,
   costBasis:'estimated_from_reported_usage_not_invoice',searchObserved:diagnostics.completedSearchCalls>0,
   citationAnnotations:diagnostics.citations,providerReportedSourceRefs:sourceRefs(raw),
   networkExecutedByReport:false,
   independentReview:'pending',bookingExecuted:false};
- try{return {...base,...checkedReport(response,input,ownedAppointments)}}
+ try{return {...base,...checkedReport(response,input,ownedAppointments,expectedDates)}}
  catch(error){return {...base,result:'unreadable',errorCode:error.code??'REFERENCE_RESPONSE_INVALID',
   claims:null,projected:null,metrics:null}}
 }
