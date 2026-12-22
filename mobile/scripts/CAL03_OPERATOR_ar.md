@@ -2,28 +2,42 @@
 
 **المشغّل هو المالك على جهازه.** يخص هذا الدليل [قرار المحاولة الواحدة](https://github.com/henter36/rihla/issues/603#issuecomment-7939766649) فقط. قبل أي تشغيل حي تحقّق من دمج [#817](https://github.com/henter36/rihla/pull/817) ومراجعة Claude للدليل ونجاح المحاكاة على الجهاز نفسه وبقاء القرار صالحًا وغير مستهلك. توقّف عند الشك في محاولة سابقة، حتى على جهاز آخر. لا تستخدم Sol‑02 أو الإنتاج. تقدير 7 دولارات يشمل البحث وقد تتجاوزه الفاتورة.
 
-## 1. تجهيز نسخة موثوقة دون مفتاح
+## 1. محاكاة مجانية على Mac بمعالج Intel
 
-استخدم Bash على Linux بواجهة رسومية وChrome محلي، مع Node 22.23.5. في Windows يلزم نظام يدعم صلاحيات POSIX ومتصفح Linux رسومي داخل البيئة نفسها، مثل WSL2 مع WSLg. لم نختبر جهاز المالك. احفظ الملفات في نظام Linux الخاص بالمستخدم خارج المجلدات المشتركة والمزامنة. لا تستخدم حساب root. نفّذ المقاطع بالترتيب في طرفية خاصة من جذر نسخة نظيفة من مستودع رِحلة. توقّف عند أي خطأ. لا تستخدم جلسة تسجيل أو تتبع للأوامر.
+بعد دمج هذا الدليل افتح نافذة Terminal خاصة على الماك نفسه. تحتاج إلى Git بصلاحية قراءة المستودع، وChrome، و`nvm` المثبت في `~/.nvm`. لا تستخدم `sudo` أو تسجيل الطرفية. إذا كان Chrome مثبتًا في مكان مختلف فاستبدل مساره في القسمين 1 و3.
+
+انسخ المقطع التالي كاملًا من أول سطر حتى `CAL03_SETUP`. يعمل في Bash فرعي حتى لو كانت طرفيتك تستخدم zsh. يتوقف المقطع عند الخطأ وتبقى النافذة الأصلية مفتوحة. ينشئ نسخة جديدة من `main` ولا يغيّر مجلدات رِحلة السابقة. يحتاج اتصالًا لتنزيل أدوات البناء، ولا يستدعي مزوّد التخطيط. **للمحاكاة نفّذ القسمين 1 و2 فقط.**
 
 ```bash
+/bin/bash <<'CAL03_SETUP'
 set +x
-set -euo pipefail
-test "$(id -u)" -ne 0
+set -eo pipefail
 umask 077
 unset OPENAI_API_KEY RIHLA_WHOLE_SOL_LIVE_WEB RIHLA_CAL03_WEB RIHLA_REFERENCE_PILOT
 export EXPO_NO_TELEMETRY=1 EXPO_NO_DOTENV=1
-git fetch origin main
-test -z "$(git status --porcelain)"
-git switch --detach origin/main
-test -z "$(git status --porcelain)"
-export CAL03_REV="$(git rev-parse HEAD)"
-printf '%s\n' "$CAL03_REV"
-git grep -nE 'req\.setSocketKeepAlive\(true, *30000\)' HEAD -- server/providers.mjs
-test "$(node -v)" = v22.23.5
-export CHROME_BIN="$(command -v google-chrome)"
+test "$(id -u)" -ne 0
+test "$(uname -s)" = Darwin
+test "$(uname -m)" = x86_64
+export CHROME_BIN='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 test -x "$CHROME_BIN"
-export CAL03_WORK="$(mktemp -d "$HOME/rihla-web.XXXXXXXX")"
+export NVM_DIR="$HOME/.nvm"
+test -s "$NVM_DIR/nvm.sh"
+set +e
+. "$NVM_DIR/nvm.sh" --no-use || exit 1
+nvm install 22.23.5 || exit 1
+nvm use 22.23.5 || exit 1
+set -e
+test "$(node -v)" = v22.23.5
+set -u
+cd -P "$HOME"
+export CAL03_WORK="$PWD/.rihla-web-cal03-20270122"
+mkdir -m 700 "$CAL03_WORK"
+git clone --branch main --single-branch https://github.com/henter36/rihla.git "$CAL03_WORK/repo"
+cd "$CAL03_WORK/repo"
+git rev-parse HEAD > "$CAL03_WORK/revision"
+cat "$CAL03_WORK/revision"
+test -f mobile/scripts/CAL03_OPERATOR_ar.md
+git --no-pager grep -nE 'req\.setSocketKeepAlive\(true, *30000\)' HEAD -- server/providers.mjs
 npm --prefix core ci
 npm run build
 npm --prefix mobile ci
@@ -35,10 +49,12 @@ export_cal03_web() (
 )
 export_cal03_web traveler-live-rehearsal "$CAL03_WORK/rehearsal"
 export_cal03_web traveler-live-calibration "$CAL03_WORK/live"
+test -z "$(git status --porcelain)"
 node mobile/scripts/launch-traveler-calibration.mjs --simulate "$CAL03_WORK/rehearsal"
+CAL03_SETUP
 ```
 
-إذا كان Chrome في مسار آخر فحدّد مساره المطلق الموثوق في `CHROME_BIN`. تأكد أن تفعيل إبقاء الاتصال يخص `calibrationPost` تحديدًا. احتفظ برقم النسخة ومسار `CAL03_WORK` خارج مجلد بيانات المحاولة. التصدير يستلم جلسة حساسة، فلا تقبل حزمة من طرف آخر. يفتح المشغّل صفحة محلية على `127.0.0.1:8788` ويسلّم اعتماد الجلسة مرة واحدة. إذا ظهر طلب خادم أو رمز أو غاب شريط المحاكاة فأغلق النافذة.
+إذا ظهر خطأ وجود مجلد العمل فتوقّف. لا تحذف أي مجلد أو تعِد إنشاءه لتجاوز الخطأ. احتفظ بالمجلد الخاص `~/.rihla-web-cal03-20270122` وفيه النسخة والتصديران وملف `revision`. التصدير يستلم جلسة حساسة، فلا تقبل حزمة من طرف آخر. يفتح المشغّل صفحة محلية على `127.0.0.1:8788` ويسلّم اعتماد الجلسة مرة واحدة. إذا ظهر طلب خادم أو رمز أو غاب شريط المحاكاة فأغلق النافذة.
 
 ## 2. اختبار المسار قبل الصرف
 
@@ -49,15 +65,43 @@ node mobile/scripts/launch-traveler-calibration.mjs --simulate "$CAL03_WORK/rehe
 
 ## 3. الإعدادات الخاصة بعد نجاح المحاكاة
 
-استخدم مجلدًا ثابتًا واحدًا على الجهاز نفسه. لا تحذف أو تنقل أو تستبدل مجلدًا موجودًا. إذا كان موجودًا انتقل إلى الاستعادة. لا تضع ملفات أخرى داخله. استخدم مدير أسرار محليًا لتمرير `OPENAI_API_KEY` إلى طرفية المشغّل فقط بعد البناء. لا تضعه في أمر أو عنوان أو متغير عام أو ملف داخل المستودع.
+**توقّف هنا بعد المحاكاة وسجّل نتيجتها ورقم النسخة في #603.** لا تنتقل للإعداد الحي إلا بعد التحقق من جميع الشروط. استخدم مجلدًا ثابتًا واحدًا على الجهاز نفسه. **لا تفتح مجلد المحاولة `~/.rihla-cal03-20270122` في Finder.** قد ينشئ ملف `.DS_Store` فيرفض الخادم التشغيل والاستعادة. لا تحذف أو تنقل أو تستبدل مجلدًا موجودًا. إذا كان موجودًا فاستعد الإعدادات أدناه ثم انتقل مباشرة إلى القسم 6. لا تضع ملفات أخرى داخله. استخدم مدير أسرار محليًا لتمرير `OPENAI_API_KEY` إلى طرفية المشغّل فقط بعد البناء. لا تضعه في أمر أو عنوان أو متغير عام أو ملف داخل المستودع.
+
+في نافذة Terminal شغّل هذا الأمر وحده وانتظر ظهور سطر أوامر Bash. عند الاستعادة استخدم الخطوات نفسها. يمنع Bash الفرعي إغلاق نافذتك الأصلية عند الخطأ.
 
 ```bash
+/bin/bash --noprofile --norc
+```
+
+نفّذ المقطع التالي داخل Bash الفرعي. إذا خرجت منه بسبب خطأ فتوقّف ولا تلصق بقية المقاطع في الطرفية الأصلية. تستطيع استعادة الإعدادات من هذا القسم دون إعادة البناء. بعد النجاح مرّر المفتاح محليًا إلى **هذه الجلسة فقط**.
+
+```bash
+set +x
+set -eo pipefail
+umask 077
+export NVM_DIR="$HOME/.nvm"
+set +e
+. "$NVM_DIR/nvm.sh" --no-use || exit 1
+nvm use 22.23.5 || exit 1
+set -e
+test "$(node -v)" = v22.23.5
+set -u
+export CHROME_BIN='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+test -x "$CHROME_BIN"
+cd -P "$HOME"
+export CAL03_WORK="$PWD/.rihla-web-cal03-20270122"
+export RIHLA_REFERENCE_PILOT_DIR="$PWD/.rihla-cal03-20270122"
+cd "$CAL03_WORK/repo"
+CAL03_REV="$(cat "$CAL03_WORK/revision")"
+export CAL03_REV
+test "$(git rev-parse HEAD)" = "$CAL03_REV"
+test -z "$(git status --porcelain)"
+test -f "$CAL03_WORK/live/index.html"
 export RIHLA_CAL03_WEB=MAD-SEV-CAL-03-20270122
 export RIHLA_WHOLE_PILOT_RUN="$RIHLA_CAL03_WEB"
 export RIHLA_PLAN_MODEL=gpt-6.2-sol
 export RIHLA_REFERENCE_PILOT=1 RIHLA_REFERENCE_PILOT_DURABLE_TRIPS=1
 export RIHLA_OPENAI_DAILY_LIMIT=1
-export RIHLA_REFERENCE_PILOT_DIR="$(realpath "$HOME")/.rihla-cal03-20270122"
 export RIHLA_USAGE_DB="$RIHLA_REFERENCE_PILOT_DIR/CAL03.usage.sqlite"
 unset RIHLA_WHOLE_SOL_LIVE_WEB
 export RIHLA_OPENAI_RATES_JSON='{"gpt-6.2-sol":{"inputUsdPerMillion":2,"cachedUsdPerMillion":0.1,"outputUsdPerMillion":10,"searchUsdPerCall":0.01}}'
@@ -118,7 +162,13 @@ NODE
 
 ## 5. فتح الصفحة وتشغيل المحاولة
 
-امنع نوم الجهاز عشر دقائق وأبقِ الشبكة مستقرة. بعد التحقق من النسخة والإيصال افتح التصدير الحي الموثوق.
+صل الماك بالشاحن، وأبقِ الغطاء مفتوحًا والشبكة مستقرة. في **نافذة Terminal ثانية** شغّل الأمر التالي لمنع النوم 15 دقيقة واترك النافذة مفتوحة.
+
+```bash
+caffeinate -dimsu -t 900
+```
+
+ارجع إلى **نافذة Bash الأولى** التي تحوي الإعدادات. بعد التحقق من النسخة والإيصال افتح التصدير الحي الموثوق.
 
 ```bash
 node mobile/scripts/launch-traveler-calibration.mjs --live "$CAL03_WORK/live"
@@ -129,7 +179,7 @@ node mobile/scripts/launch-traveler-calibration.mjs --live "$CAL03_WORK/live"
 ## 6. الاستعادة والقياس
 
 - عند فقد الرد استخدم «استرجع الطلب السابق دون بحث جديد» أو «تحقق من الحفظ». لا تعاود الاقتراح ولو انتهت المهلة أو فشل العرض. وجود ملف المطالبة يعني أن المحاولة محجوزة، وقد يُحتسب الطلب حتى إن لم يصل الرد.
-- التحديث ينهي جلسة العرض. أعد فتح المشغّل بالأمر نفسه في القسم 5 من النسخة نفسها وبالإعدادات الأصلية والمجلد نفسه. عند فتح طرفية أخرى أعد تحديد مسار التصدير وChrome وإعدادات القسم 3 مع المفتاح محليًا. **لا تنشئ إيصالًا جديدًا**. بعد انتهاء الإذن ومع وجود مطالبة ونتيجة متطابقتين افتح «رحلاتي» وتأكد من «قراءة فقط». إذا رُفض الفتح أو غاب التقرير فتوقّف واطلب مراجعة السجل، ولا تنقل الملفات أو تعدّلها.
+- التحديث ينهي جلسة العرض. أعد فتح المشغّل بالأمر نفسه في القسم 5 من النسخة نفسها وبالإعدادات الأصلية والمجلد نفسه. عند فتح طرفية أخرى نفّذ القسم 3 لاستعادة المسارات والإعدادات والمفتاح محليًا ثم أمر الفتح في القسم 5 فقط. تجاوز القسم 4 بالكامل. **لا تنشئ إيصالًا جديدًا**. بعد انتهاء الإذن ومع وجود مطالبة ونتيجة متطابقتين افتح «رحلاتي» وتأكد من «قراءة فقط». إذا رُفض الفتح أو غاب التقرير فتوقّف واطلب مراجعة السجل، ولا تنقل الملفات أو تعدّلها.
 - بعد إغلاق المشغّل اطبع الحقول المحدودة التالية محليًا. لا ترفع التقرير الكامل أو المفتاح أو رموز الجلسة.
 
 ```bash
