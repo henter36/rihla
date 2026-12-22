@@ -18,7 +18,8 @@ import {runProjectedWholeReferenceFixture} from './reference-whole-journey-proje
 import {wholeReferenceLedgerAccess} from './reference-whole-journey-ledger.mjs';
 import {createWholePilotWebAccess,WHOLE_PILOT_WEB_OWNER} from './reference-whole-pilot-web-access.mjs';
 import {wholeReferencePilotCase} from './reference-whole-pilot-report.mjs';
-import {REHEARSAL} from './reference-whole-pilot-selection.mjs';
+import {calibrationApproval} from './reference-whole-pilot-approval.mjs';
+import {liveCalibration,REHEARSAL} from './reference-whole-pilot-selection.mjs';
 import {wholePilotPreflight} from './reference-whole-pilot-runner.mjs';
 import {wholeOperatorTripPath} from './reference-whole-operator-store.mjs';
 
@@ -199,7 +200,8 @@ function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
   if(evidence.status==='ready'||evidence.status==='unavailable')return null;
   operator.record(evidence);
   if(evidence.status==='conditional_draft')return restoreRecordedDraft(id,projection);
-  return {requestId:id,status:evidence.status==='unknown_outcome'?'unknown_outcome':'unavailable'};
+  return {requestId:id,status:evidence.status==='unknown_outcome'?'unknown_outcome':'unavailable',
+   ...(evidence.review?{review:evidence.review}:{})};
  }
  function status(id){
   if(running.has(id))return {requestId:id,status:'running',stage:'planning'};
@@ -398,11 +400,13 @@ export function createWholeReferenceOperatorServer({env=process.env,clock=Date.n
  const config={...env},testTransport=fetcher!==globalThis.fetch;
  if(config[REHEARSAL]&&(!testTransport||config[REHEARSAL]!==fetcher))throw invalid();
  if(testTransport?!ledger:ledger!==undefined)throw invalid();
- const {configuration}=wholePilotPreflight(config);
+ const preflight=wholePilotPreflight(config),{configuration}=preflight;
+ if(liveCalibration(config)&&!calibrationApproval(config,preflight,fetcher))throw fail('PILOT_OWNER_APPROVAL_REQUIRED');
  const tripPath=wholeOperatorTripPath(config,{testTransport});
  let evidence=null;
  const operator={input:wholeReferencePilotCase(config).input,options:{env:config,fetcher,ledger},tripPath,
   health:{...health,mode:'whole-reference-operator-pilot',
+   ...(liveCalibration(config)?{liveCalibrationRun:preflight.approvedRunId}:{}),
    providerResponses:testTransport?'operator-pilot-test':'operator-pilot',
    database:tripPath?'persistent_sqlite':health.database,
    openaiConfigured:!testTransport&&configuration.keyConfigured},

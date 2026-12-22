@@ -2,7 +2,7 @@
 // band; it is not a signature or a substitute for that consent.
 import {closeSync,constants,fstatSync,lstatSync,openSync,readSync,realpathSync,statSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
-import {SECOND_ID,SECOND_RUN} from './reference-whole-pilot-selection.mjs';
+import {CALIBRATION_ID,CALIBRATION_RUN,liveCalibration,REHEARSAL,SECOND_ID,SECOND_RUN} from './reference-whole-pilot-selection.mjs';
 
 function localReceipt(path){
  const before=lstatSync(path);
@@ -29,6 +29,28 @@ export function readSecondPilotApproval(env,preflight,now=Date.now()){
    typeof r.decisionRef!=='string'||!/^Sentinel_[a-f0-9]{32}$/.test(r.decisionRef)||
    r.usageDatabase!==env.RIHLA_USAGE_DB||!Number.isSafeInteger(r.approvedAt)||!Number.isSafeInteger(r.expiresAt)||
    r.approvedAt>now||r.expiresAt<=now||r.expiresAt-r.approvedAt>3600000)return null;
+  return {decisionRef:r.decisionRef,expiresAt:r.expiresAt};
+ }catch{return null}
+}
+
+// Server-side record of a new, external owner decision. The test transport
+// can only read a different rehearsal receipt, with no live decision reference.
+export function calibrationApproval(env,preflight,fetcher,now=Date.now()){
+ const test=fetcher!==globalThis.fetch;
+ if(!liveCalibration(env)||preflight.approvedRunId!==CALIBRATION_RUN||
+   env.RIHLA_REFERENCE_PILOT!=='1'||env.RIHLA_REFERENCE_PILOT_DURABLE_TRIPS!=='1'||
+   env.RIHLA_OPENAI_DAILY_LIMIT!=='1'||(test?env[REHEARSAL]!==fetcher:env[REHEARSAL]!==undefined))return null;
+ try{
+  const directory=realpathSync(env.RIHLA_REFERENCE_PILOT_DIR),info=statSync(directory);
+  if(directory!==env.RIHLA_REFERENCE_PILOT_DIR||!info.isDirectory()||(info.mode&0o077)!==0||
+    info.uid!==process.getuid?.()||env.RIHLA_USAGE_DB!==join(directory,'CAL03.usage.sqlite'))return null;
+  const r=localReceipt(join(directory,CALIBRATION_RUN+(test?'.test.json':'.approval.json')));
+  if(r?.version!==1||r.scope!==(test?'cal03_injected_test':'cal03_one_paid_web_search_plan')||
+    r.runId!==CALIBRATION_RUN||r.requestId!==CALIBRATION_ID||r.model!=='gpt-6.2-sol'||
+    r.requestFingerprint!==preflight.requestFingerprint||r.timeoutMs!==preflight.plan.settings.timeoutMs||
+    r.attempts!==1||r.usageDatabase!==env.RIHLA_USAGE_DB||!Number.isSafeInteger(r.approvedAt)||
+    !Number.isSafeInteger(r.expiresAt)||r.approvedAt>now||r.expiresAt<=now||r.expiresAt-r.approvedAt>3600000||
+    typeof r.decisionRef!=='string'||(test?r.decisionRef!=='test':!/^CAL03_Sentinel_[a-f0-9]{32}$/.test(r.decisionRef)))return null;
   return {decisionRef:r.decisionRef,expiresAt:r.expiresAt};
  }catch{return null}
 }

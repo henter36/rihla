@@ -2,8 +2,8 @@
 // operator host must authenticate its dedicated account on EVERY call.
 // Not an HTTP route, general provider transport, or permission to dispatch.
 import {isDeepStrictEqual} from 'node:util';
-import {readSecondPilotApproval} from './reference-whole-pilot-approval.mjs';
-import {ORIGINAL_RUN} from './reference-whole-pilot-selection.mjs';
+import {calibrationApproval,readSecondPilotApproval} from './reference-whole-pilot-approval.mjs';
+import {liveCalibration,ORIGINAL_RUN} from './reference-whole-pilot-selection.mjs';
 import {referenceWholeInput} from './reference-whole-input.mjs';
 import {wholeReferencePilotCase} from './reference-whole-pilot-report.mjs';
 import {runApprovedWholePilotFromWeb,wholePilotPreflight} from './reference-whole-pilot-runner.mjs';
@@ -17,15 +17,41 @@ const state=(requestId,status,dispatchAttempted=false)=>({requestId,status,
 
 function configReady(env,fetcher){
  const p=wholePilotPreflight(env),{configuration:c,plan}=p;
+ if(liveCalibration(env))return Boolean(calibrationApproval(env,p,fetcher));
  if(p.approvedRunId!==ORIGINAL_RUN&&fetcher===globalThis.fetch&&!readSecondPilotApproval(env,p))return false;
  return c.explicitEnablement&&c.keyConfigured&&plan.model!==null&&Boolean(c.dailyLimit)&&
   c.absoluteReportDirectory&&c.explicitUsageDatabase;
+}
+// Only expose a bounded, inert calendar after strict replay. Never issue a
+// draft identifier, links, raw model output or approval capability for review.
+function reviewCalendar(projection,report){
+ const codes=[...projection.issues,...projection.pending].map(item=>item.code);
+ const fixed=codes.some(code=>code==='PROTECTED_CONFLICT'||code==='PROTECTED_MISSING');
+ const reason=fixed?'fixed_changed':codes.includes('LEG_MISSING')?'missing_leg':'needs_review';
+ const days=report.claims.days.slice(0,4).map(day=>({
+  date:/^\d{4}-\d{2}-\d{2}$/.test(day.date)?day.date:'',
+  visits:day.visits.slice(0,24).map(({title,start,durationMinutes})=>({
+   title:title.replace(/[\p{Cc}\p{Cf}<>]/gu,'').slice(0,120),start,durationMinutes}))
+ }));
+ return {reason,days};
 }
 function reportView(pair,{requestId,env,expectedTransport,fresh=null,dispatchAttempted=false}){
  if(pair.claimText===null||pair.reportText===null)return state(requestId,'unknown_outcome',dispatchAttempted);
  let replay;
  try{replay=replayWholeReferencePilot(pair.claimText,pair.reportText,{env})}
- catch{return state(requestId,'unknown_outcome',dispatchAttempted)}
+ catch{
+  const unknown=state(requestId,'unknown_outcome',dispatchAttempted);
+  if(liveCalibration(env)){
+   try{
+    const report=JSON.parse(pair.reportText);
+    if(report.runId===env.RIHLA_WHOLE_PILOT_RUN&&report.transport===expectedTransport&&
+      report.status==='failed_or_unknown'&&report.transportDiagnostic?.outcome==='rihla_timeout'){
+     return {...unknown,review:{reason:'timeout',days:[]}};
+    }
+   }catch{return unknown}
+  }
+  return unknown;
+ }
  const source=fresh!==null&&isDeepStrictEqual(fresh,JSON.parse(pair.reportText))?'new_response':'recorded_report';
  const {projection,result,metrics,claimSha256,reportSha256,recordedTransport,recordedModel,reportedModel,recordedSearchObserved}=replay;
  const evidence={...state(requestId,result,dispatchAttempted),source,claimSha256,reportSha256,recordedTransport,
@@ -34,6 +60,9 @@ function reportView(pair,{requestId,env,expectedTransport,fresh=null,dispatchAtt
  // their contents must never seed the other transport's trip ledger.
  if(recordedTransport!==expectedTransport){
   return {...evidence,status:'review_needed',reason:'pilot_transport_mismatch'};
+ }
+ if(liveCalibration(env)&&result==='review_needed'){
+  return {...evidence,review:reviewCalendar(projection,JSON.parse(pair.reportText))};
  }
  if(result==='conditional_draft'&&!matchesWholePilotBenchmark(metrics)){
   return {...evidence,status:'review_needed',reason:'pilot_context_review'};

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {createTravelerCalibration} from './helpers/traveler-calibration.mjs';
+import {createLiveCalibrationTest,createTravelerCalibration} from './helpers/traveler-calibration.mjs';
 import {createWholeReferenceOperatorServer} from '../server/reference-whole-device-fixture.mjs';
 import {CALIBRATION_RUN,REHEARSAL,selectWholePilot} from '../server/reference-whole-pilot-selection.mjs';
 import {runApprovedWholePilotFromWeb} from '../server/reference-whole-pilot-runner.mjs';
@@ -66,3 +66,39 @@ test('CAL-03 uses operator claim, recovery and edit with one Madrid appointment'
  assert.equal((await call(status)).status,'saved');
  assert.equal(host.generationCalls(),1);
 });
+
+for(const [scenario,reason] of Object.entries({success:null,moved:'fixed_changed',missing:'missing_leg',timeout:'timeout'})){
+ test('CAL-03 isolated operator web '+scenario,async t=>{
+  const host=createLiveCalibrationTest(scenario);
+  t.after(()=>host.close());
+  const base=await host.listen(),[owner]=host.accounts;
+  const jobs='/itineraries/jobs',status=jobs+'/'+host.input.requestId;
+  async function call(path,body){
+   const r=await fetch(base+path,{method:body?'POST':'GET',headers:{
+    Authorization:'Bearer '+owner.token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+   return r.json();
+  }
+  const health=await call('/health');
+  assert.equal(health.liveCalibrationRun,CALIBRATION_RUN);
+  assert.equal(health.openaiConfigured,false);
+  assert.equal(health.database,'persistent_sqlite');
+  assert.equal((await fetch(base+status)).status,401);
+  const body=structuredClone(host.input);
+  delete body.originCountry;
+  await call(jobs,body);
+  let job=await call(status);
+  for(let n=0;n<100&&job.status==='running';n++){await sleep(15);job=await call(status)}
+  assert.deepEqual(await call(jobs,body),job);
+  assert.equal(host.generationCalls(),1);
+  if(!reason){assert.equal(job.status,'draft_ready');return}
+  assert.equal(job.status,scenario==='timeout'?'unknown_outcome':'unavailable');
+  assert.equal(job.review?.reason,reason);
+  assert.equal(job.review.days.length,scenario==='timeout'?0:4);
+  if(scenario==='moved')assert.equal(job.review.days[1].visits[1].start,930);
+  assert.equal(job.draftTripId,undefined);
+  assert.ok((await call('/itineraries/'+host.input.requestId+'/approve',
+   {baseRevision:1,saveMode:'planning',acceptTentativeActivities:true})).error);
+  assert.equal((await call('/me/trips')).trips.length,0);
+  assert.equal(host.generationCalls(),1);
+ });
+}

@@ -1,3 +1,4 @@
+import {liveCalibration,CALIBRATION_TIMEOUT_MS} from './reference-whole-pilot-selection.mjs';
 import {createHmac,randomBytes,randomUUID} from 'node:crypto';
 // Project-wide, persistent daily attempt quotas for supported paid APIs.
 // No request content, credentials, URLs, IPs or personal identifiers stored.
@@ -43,7 +44,8 @@ export function openUsageLedger(path){
   db.prepare('INSERT OR IGNORE INTO metering_secret(id,secret) VALUES(1,?)').run(randomBytes(32).toString('hex'));
  }catch{try{db?.close()}catch{}throw fail('USAGE_LEDGER_UNAVAILABLE');}
  return {
-  reserve(provider,operation,limit,now=Date.now(),descriptor=null){
+  reserve(provider,operation,limit,now=Date.now(),descriptor=null,holdMs=300000){
+   if(!Number.isSafeInteger(holdMs)||holdMs<300000)throw fail('USAGE_HOLD_INVALID');
    if(!Object.hasOwn(definitions,provider)||!definitions[provider].operations.includes(operation))throw fail('USAGE_OPERATION_INVALID');
    if(!Number.isSafeInteger(limit)||limit<0||limit>1000000||definitions[provider].fixed!==null&&limit>definitions[provider].fixed)throw fail('USAGE_LIMIT_INVALID');
    if(limit===0)throw fail('PROVIDER_DAILY_LIMIT_DISABLED');
@@ -62,7 +64,7 @@ export function openUsageLedger(path){
     const row=db.prepare('INSERT INTO daily_attempts(day,provider,attempts) VALUES(?,?,1) ON CONFLICT(day,provider) DO UPDATE SET attempts=attempts+1 WHERE attempts<? RETURNING attempts').get(day,provider,limit);
     if(!row){db.exec('ROLLBACK');begun=false;throw fail('PROVIDER_DAILY_LIMIT_REACHED');}
     db.prepare('INSERT INTO operation_attempts(day,provider,operation,attempts) VALUES(?,?,?,1) ON CONFLICT(day,provider,operation) DO UPDATE SET attempts=attempts+1').run(day,provider,operation);
-    if(id){db.prepare('INSERT INTO in_flight_requests(key,attempt_id,expires_at) VALUES(?,?,?)').run(key,id,now+300000);db.prepare("INSERT INTO usage_events(id,day,provider,operation,started_at,outcome) VALUES(?,?,?,?,?,'pending')").run(id,day,provider,operation,now);}
+    if(id){db.prepare('INSERT INTO in_flight_requests(key,attempt_id,expires_at) VALUES(?,?,?)').run(key,id,now+holdMs);db.prepare("INSERT INTO usage_events(id,day,provider,operation,started_at,outcome) VALUES(?,?,?,?,?,'pending')").run(id,day,provider,operation,now);}
     db.exec('COMMIT');begun=false;
     return {day,provider,operation,attempts:Number(row.attempts),limit,...(id?{attemptId:id}:{})};
    }catch(e){if(begun){try{db.exec('ROLLBACK')}catch{}}if(['PROVIDER_DAILY_LIMIT_REACHED','PROVIDER_DUPLICATE_IN_FLIGHT','USAGE_DESCRIPTOR_INVALID'].includes(e.code))throw e;throw fail('USAGE_LEDGER_UNAVAILABLE');}
@@ -84,7 +86,8 @@ export function openUsageLedger(path){
    const day=usageDay(now);
    return {day,zone:USAGE_ZONE,notFinancialCap:true,providers:Object.keys(definitions).map(provider=>{
     const limit=dailyLimit(provider,env),attempts=Number(db.prepare('SELECT attempts FROM daily_attempts WHERE day=? AND provider=?').get(day,provider)?.attempts??0);
-    return {provider,limit,attempts,remaining:Math.max(0,limit-attempts),operations:db.prepare('SELECT operation,attempts FROM operation_attempts WHERE day=? AND provider=? ORDER BY operation').all(day,provider),reportedUsage:db.prepare("SELECT operation,COUNT(*) AS trackedAttempts,SUM(CASE WHEN outcome='response' THEN 1 ELSE 0 END) AS responses,SUM(CASE WHEN outcome='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN outcome='pending' AND started_at>? THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN outcome='pending' AND started_at<=? THEN 1 ELSE 0 END) AS unresolved,SUM(input_tokens) AS inputTokens,SUM(cached_tokens) AS cachedTokens,SUM(output_tokens) AS outputTokens,SUM(reasoning_tokens) AS reasoningTokens,SUM(search_calls) AS reportedSearchCalls,COUNT(input_tokens) AS inputTokenReports,COUNT(output_tokens) AS outputTokenReports,COUNT(estimated_usd) AS pricedAttempts,SUM(estimated_usd) AS estimatedReportedUsageUsd FROM usage_events WHERE day=? AND provider=? GROUP BY operation ORDER BY operation").all(now-300000,now-300000,day,provider)};
+    const activeWindow=provider==='openai'&&liveCalibration(env)?CALIBRATION_TIMEOUT_MS+60000:300000;
+    return {provider,limit,attempts,remaining:Math.max(0,limit-attempts),operations:db.prepare('SELECT operation,attempts FROM operation_attempts WHERE day=? AND provider=? ORDER BY operation').all(day,provider),reportedUsage:db.prepare("SELECT operation,COUNT(*) AS trackedAttempts,SUM(CASE WHEN outcome='response' THEN 1 ELSE 0 END) AS responses,SUM(CASE WHEN outcome='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN outcome='pending' AND started_at>? THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN outcome='pending' AND started_at<=? THEN 1 ELSE 0 END) AS unresolved,SUM(input_tokens) AS inputTokens,SUM(cached_tokens) AS cachedTokens,SUM(output_tokens) AS outputTokens,SUM(reasoning_tokens) AS reasoningTokens,SUM(search_calls) AS reportedSearchCalls,COUNT(input_tokens) AS inputTokenReports,COUNT(output_tokens) AS outputTokenReports,COUNT(estimated_usd) AS pricedAttempts,SUM(estimated_usd) AS estimatedReportedUsageUsd FROM usage_events WHERE day=? AND provider=? GROUP BY operation ORDER BY operation").all(now-activeWindow,now-activeWindow,day,provider)};
    })};
   },
   close(){db.close();}

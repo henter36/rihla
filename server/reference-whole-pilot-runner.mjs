@@ -11,8 +11,8 @@ import {referenceWholeInput} from './reference-whole-input.mjs';
 import {referenceWholeTaskDefinition} from './reference-whole-task-definition.mjs';
 import {wholeReferencePilotCase,wholeReferencePilotPlan,wholeReferencePilotReport} from './reference-whole-pilot-report.mjs';
 
-import {CALIBRATION_RUN,REHEARSAL,ORIGINAL_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
-import {readSecondPilotApproval} from './reference-whole-pilot-approval.mjs';
+import {liveCalibration,CALIBRATION_RUN,REHEARSAL,ORIGINAL_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
+import {calibrationApproval,readSecondPilotApproval} from './reference-whole-pilot-approval.mjs';
 const OPERATED_WEB=Symbol('approved operator web');
 export const APPROVED_WHOLE_PILOT_RUN=ORIGINAL_RUN;
 const fail=code=>Object.assign(new Error(code),{code});
@@ -31,7 +31,7 @@ export function wholePilotPreflight(env=process.env){
   requestFingerprint:plan.requestBody===null?null:digest(plan.requestBody),networkExecuted:false};
 }
 function validate(preflight,env,runId,fetcher,ledger,entry){
- if(runId===CALIBRATION_RUN&&(entry!==OPERATED_WEB||fetcher!==env[REHEARSAL]||fetcher===globalThis.fetch)){
+ if(runId===CALIBRATION_RUN&&(entry!==OPERATED_WEB||(!liveCalibration(env)&&(fetcher!==env[REHEARSAL]||fetcher===globalThis.fetch)))){
   throw fail('PILOT_RUN_NOT_APPROVED');
  }
  if(runId!==preflight.approvedRunId)throw fail('PILOT_RUN_NOT_APPROVED');
@@ -43,7 +43,10 @@ function validate(preflight,env,runId,fetcher,ledger,entry){
   throw fail('PILOT_LIVE_DIRECTORY_REHEARSAL_FORBIDDEN');
  }
  let approval=null;
- if(runId!==ORIGINAL_RUN&&fetcher===globalThis.fetch){
+ if(liveCalibration(env)){
+  approval=calibrationApproval(env,preflight,fetcher);
+  if(!approval)throw fail('PILOT_OWNER_APPROVAL_REQUIRED');
+ }else if(runId!==ORIGINAL_RUN&&fetcher===globalThis.fetch){
   if(entry!==OPERATED_WEB)throw fail('PILOT_WEB_ENTRY_REQUIRED');
   approval=readSecondPilotApproval(env,preflight);
   if(!approval)throw fail('PILOT_OWNER_APPROVAL_REQUIRED');
