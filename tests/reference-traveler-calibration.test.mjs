@@ -1,4 +1,6 @@
 import test from 'node:test';
+import {createServer} from 'node:http';
+import {calibrationLoopback} from '../server/providers.mjs';
 import {mkdtempSync,realpathSync,rmSync,writeFileSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -150,4 +152,94 @@ test('CAL-03 holds identical requests beyond five minutes including the entire t
  const reserve=now=>db.reserve('openai','discovery',2,now,'test-only',480000);
  reserve(0);
  for(const at of [300001,420000,479999])assert.throws(()=>reserve(at),{code:'PROVIDER_DUPLICATE_IN_FLIGHT'});
+});
+
+test('an expired receipt without a claim and matching report cannot open a session',async t=>{
+ const host=createLiveCalibrationTest();
+ t.after(()=>host.close());
+ await assert.rejects(host.restart({expired:true}),{code:'PILOT_OWNER_APPROVAL_REQUIRED'});
+ assert.equal(host.generationCalls(),0);
+});
+for(const scenario of ['draft','expired','saved','moved','timeout','headers']){
+ test('expired CAL-03 receipt restores only authenticated reads: '+scenario,async t=>{
+  const host=createLiveCalibrationTest(['moved','timeout','headers'].includes(scenario)?scenario:'success');
+  t.after(()=>host.close());
+  let base=await host.listen(),[owner]=host.accounts;
+  async function call(path,body,expected=200){
+   const r=await fetch(base+path,{method:body?'POST':'GET',headers:{
+    Authorization:'Bearer '+owner.token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+   const value=await r.json();
+   assert.equal(r.status,expected,JSON.stringify(value).slice(0,100));
+   return value;
+  }
+  const body=structuredClone(host.input),jobs='/itineraries/jobs';
+  const status=jobs+'/'+body.requestId,draft='/itineraries/'+body.requestId;
+  const approval={baseRevision:1,saveMode:'planning',acceptTentativeActivities:true};
+  delete body.originCountry;
+  await call(jobs,body,202);
+  let job=await call(status);
+  for(let n=0;n<100&&job.status==='running';n++){await sleep(15);job=await call(status)}
+  assert.notEqual(job.status,'running');
+  if(scenario==='headers')assert.equal(job.review.reason,'timeout');
+  if(scenario==='saved'){
+   await call(draft);
+   await call(draft+'/approve',approval,201);
+   job=await call(status);
+  }
+  const next=await host.restart({expired:true,listen:false,expireDraft:scenario==='expired'});
+  base=await next.listen();
+  await call(status,undefined,401);
+  [owner]=next.accounts;
+  const health=await call('/health');
+  assert.equal(health.calibrationReadOnly,true);
+  assert.equal(health.openaiConfigured,false);
+  assert.equal((await call('/itineraries/request-id')).requestId,body.requestId);
+  const restored=await call(status);
+  if(scenario==='expired')assert.equal(restored.review.reason,'expired_approval');
+  else assert.deepEqual(restored,job);
+  if(scenario==='draft')assert.equal((await call(draft)).canApprove,false);
+  const trip='/trips/'+(job.savedTripId??body.requestId);
+  if(scenario==='saved'){
+   assert.equal((await call('/me/trips')).trips[0].id,job.savedTripId);
+   assert.equal((await call(trip+'/model')).id,job.savedTripId);
+  }
+  await call(jobs,body,403);
+  await call(draft+'/approve',approval,403);
+  for(const action of ['preview','approve'])await call(trip+'/reference-visit-edit/'+action,{},403);
+  assert.deepEqual(await call(status),restored);
+  assert.equal(host.generationCalls(),1);
+ });
+}
+
+test('native CAL-03 HTTP waits past the scaled 300s mark, aborts at its deadline and never follows redirects',async t=>{
+ let calls=0;
+ const server=createServer((req,res)=>{
+  calls++;
+  assert.equal(req.method,'POST');
+  assert.equal(req.headers.authorization,undefined);
+  req.resume();
+  if(calls===1){
+   setTimeout(()=>res.end('{"ok":true}'),330);
+  }else if(calls===3){
+   res.writeHead(307,{Location:'/another'});
+   res.end();
+  }else if(calls===4){
+   res.writeHead(200);
+   res.write('{');
+  }
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>server.close());
+ const {port}=server.address();
+ let outcome;
+ const run=ms=>calibrationLoopback(port,ms,diagnostic=>{outcome=diagnostic.outcome});
+ assert.deepEqual(await run(420),{ok:true});
+ assert.equal(outcome,'response_received');
+ await assert.rejects(run(100),{code:'PROVIDER_UNAVAILABLE'});
+ assert.equal(outcome,'rihla_timeout');
+ await assert.rejects(run(500),{code:'PROVIDER_ERROR'});
+ assert.equal(outcome,'provider_http_error');
+ await assert.rejects(run(100),{code:'PROVIDER_ERROR'});
+ assert.equal(outcome,'rihla_timeout');
+ assert.equal(calls,4);
 });

@@ -1,6 +1,6 @@
 // Isolated run of the operator path. No caller-provided credentials, paths,
 // provider, transport, approvals or persisted artifacts from another case.
-import {mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
+import {readFileSync,mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createWholeReferenceOperatorServer,syntheticPlan} from '../../server/reference-whole-device-fixture.mjs';
@@ -23,7 +23,7 @@ function response(input,scenario){
 }
 export const createTravelerCalibration=()=>createHost(null);
 export function createLiveCalibrationTest(scenario='success'){
- if(!['success','timeout','moved','missing'].includes(scenario))throw new Error('Invalid test scenario');
+ if(!['success','timeout','headers','moved','missing'].includes(scenario))throw new Error('Invalid test scenario');
  return createHost(scenario);
 }
 function createHost(scenario){
@@ -32,6 +32,7 @@ function createHost(scenario){
  const transport=async(url,options)=>{
   if(++calls!==1||url!=='https://api.openai.com/v1/responses'||options.method!=='POST'||
      JSON.parse(options.body).model!==env.RIHLA_PLAN_MODEL)throw new Error('Unexpected rehearsal request');
+  if(scenario==='headers')throw new TypeError('test timeout',{cause:{code:'UND_ERR_HEADERS_TIMEOUT'}});
   if(scenario==='timeout'){
    await new Promise(resolve=>setTimeout(resolve,25));
    options.signal.throwIfAborted();
@@ -60,14 +61,23 @@ function createHost(scenario){
    }),{flag:'wx',mode:0o600});
   }
   ledger=openUsageLedger(env.RIHLA_USAGE_DB);
-  const launch=()=>createWholeReferenceOperatorServer({env,ledger,fetcher:transport});
+  const launch=expireDraft=>createWholeReferenceOperatorServer({env,ledger,fetcher:transport,
+   clock:expireDraft?()=>Date.now()+365*86400000:Date.now});
   let server=launch();
-  return {...server,input,generationCalls:()=>calls,
-   async restart(){
+  function expose(){return {...server,input,generationCalls:()=>calls,
+   async restart({expired=false,listen=true,expireDraft=false}={}){
     await server.close();
-    server=launch();
+    if(expired){
+     const path=join(dir,CALIBRATION_RUN+'.test.json');
+     const receipt=JSON.parse(readFileSync(path,'utf8'));
+     const expiresAt=Date.now()-1;
+     writeFileSync(path,JSON.stringify({...receipt,approvedAt:expiresAt-1000,expiresAt}));
+    }
+    server=launch(expireDraft);
+    if(!listen)return expose();
     return {base:await server.listen(),owner:server.accounts[0]};
    },
-   async close(){try{await server.close()}finally{cleanup()}}};
+   async close(){try{await server.close()}finally{cleanup()}}};}
+  return expose();
  }catch(error){cleanup();throw error}
 }

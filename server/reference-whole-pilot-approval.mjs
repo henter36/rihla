@@ -51,7 +51,7 @@ function matchesDecision(r,test){
 }
 // Server-side record of a new, external owner decision. The test transport
 // can only read a different rehearsal receipt, with no live decision reference.
-export function calibrationApproval(env,preflight,fetcher,now=Date.now()){
+function calibrationReceipt(env,preflight,fetcher,now){
  const test=fetcher!==globalThis.fetch;
  if(!liveCalibration(env)||preflight.approvedRunId!==CALIBRATION_RUN||
    env.RIHLA_REFERENCE_PILOT!=='1'||env.RIHLA_REFERENCE_PILOT_DURABLE_TRIPS!=='1'||
@@ -66,8 +66,17 @@ export function calibrationApproval(env,preflight,fetcher,now=Date.now()){
     r.runId!==CALIBRATION_RUN||r.requestId!==CALIBRATION_ID||r.model!=='gpt-6.2-sol'||
     r.requestFingerprint!==preflight.requestFingerprint||r.timeoutMs!==preflight.plan.settings.timeoutMs||
     r.attempts!==1||r.usageDatabase!==env.RIHLA_USAGE_DB||!Number.isSafeInteger(r.approvedAt)||
-    !Number.isSafeInteger(r.expiresAt)||r.approvedAt>now||r.expiresAt<=now||r.expiresAt-r.approvedAt>3600000||
+    !Number.isSafeInteger(r.expiresAt)||r.approvedAt>now||r.expiresAt<=r.approvedAt||r.expiresAt-r.approvedAt>3600000||
     !matchesDecision(r,test))return null;
   return {decisionRef:r.decisionRef,expiresAt:r.expiresAt};
  }catch{return null}
+}
+
+export function calibrationApproval(env,preflight,fetcher,now=Date.now()){
+ const record=calibrationReceipt(env,preflight,fetcher,now);
+ return record?.expiresAt>now&&preflight.configuration.keyConfigured?record:null;
+}
+export function expiredCalibrationReceipt(env,preflight,fetcher,now=Date.now()){
+ const record=calibrationReceipt(env,preflight,fetcher,now);
+ return record?.expiresAt<=now?record:null;
 }
