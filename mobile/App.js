@@ -39,8 +39,8 @@ const APP_MODE=em.resolveAppMode({mode:process.env.EXPO_PUBLIC_RIHLA_APP_MODE,ap
 
 export default function App(){
  if(APP_MODE.mode==='operator-review')return <WholePilotReviewSession/>;
- if(APP_MODE.mode==='traveler')return <TravelerEntry config={APP_MODE}/>;
  if(Platform.OS==='web'&&process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-test')return <TestTraveler/>;
+ if(APP_MODE.mode==='traveler')return <TravelerEntry config={APP_MODE}/>;
  return <DevApp/>;
 }
 

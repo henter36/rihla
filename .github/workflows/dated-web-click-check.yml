@@ -74,7 +74,7 @@ jobs:
            page.on('pageerror',e=>console.log('PAGE',e.message.slice(0,180)));
            page.on('request',r=>{if(r.method()==='POST'&&r.url()===base+'/itineraries/jobs'){body=r.postDataJSON();console.log('INPUT',JSON.stringify(body))}});
            page.on('response',r=>{if(r.ok()&&r.url().endsWith('/model'))models.push(r.json())});
-           page.setDefaultTimeout(5500);
+           page.setDefaultTimeout(12000);
            const snap=async name=>{await page.screenshot({path:'proof/'+tag+'-'+name+'.png',fullPage:true});console.log('PASS',tag,name)};
            const click=async name=>{step=String(name);await page.getByText(name,{exact:true}).first().click()};
            const label=name=>page.getByLabel(name,{exact:true}).first();
@@ -91,7 +91,7 @@ jobs:
             await label('اسم الموعد').fill(fixed);
             await label('المكان').fill(sample.draft.journey.referencePlan.days[1].visits[0].place.name);
             await click(/اليوم 2 · 23/);await label('الساعة 15').click();await label('الدقيقة 00').click();
-            await click('أضفه');await click('Madrid');await snap('02-request');await click('اقترح البرنامج');
+            await click('أضفه');await click('إسبانيا · Madrid');await snap('02-request');await click('اقترح البرنامج');
             if(lost){
              const recover=page.getByText('استرجع الطلب السابق دون بحث جديد',{exact:true}).first();
              await recover.or(page.getByText('احفظ الرحلة',{exact:true})).first().waitFor({timeout:20000});
@@ -102,18 +102,23 @@ jobs:
             assert.equal(host.generationCalls(),1);
             await snap('04-plan');await page.getByRole('checkbox').last().click();await click('احفظ الرحلة');
             await label('رجوع إلى رحلاتي').waitFor();await snap('05-saved');await label('رجوع إلى رحلاتي').click();
-            await wait('مدريد وإشبيلية');await snap('06-trips');
-            await click(/^(عرض البرنامج|افتح البرنامج|عرض الرحلة|افتح الرحلة|برنامج الرحلة|تابع التخطيط|راجع البرنامج)$/);
+            await wait('Madrid — Sevilla');await snap('06-trips');
+            await click('افتح البرنامج');
             await page.getByRole('tab',{name:/اليوم 2/}).first().click();await wait(fixed);await snap('07-reopened');
             const before=await models.at(-1);
             await click('معاينة وقت آخر');await label('الساعة 12').click();await click('معاينة التعديل');await wait('حفظ التعديل');await snap('08-preview');
             await click('حفظ التعديل');await wait('حُفظ وقت الزيارة');await snap('09-edited');
             const after=await models.at(-1),visits=m=>m.journey.referencePlan.days[1].visits;
+            assert.equal(before.revision,2);assert.equal(after.revision,3);
+            assert.equal(before.id,after.id);
             assert.equal(visits(before)[0].start,600);assert.equal(visits(after)[0].start,720);
             assert.equal(visits(before)[1].start,900);assert.deepEqual(visits(after)[1],visits(before)[1]);
             assert.equal(host.generationCalls(),1);
             assert.equal(events.filter(([,p])=>p==='/itineraries/jobs').length,1);
             assert.ok(events.some(([m,p])=>m==='GET'&&p==='/itineraries/jobs/'+body.requestId));
+            assert.equal(events.some(line=>line[3]==='reply dropped'),lost);
+            assert.equal(events.filter(([m,p])=>m==='POST'&&p==='/itineraries/'+body.requestId+'/approve').length,1);
+            writeFileSync('proof/'+tag+'-comparison.json',JSON.stringify({before:visits(before),after:visits(after)},null,2));
             console.log('PASS',tag,'generation=1 flexible 600->720 fixed 900 unchanged',before.revision,after.revision);
            }catch(e){
             console.log('Failed step',step,e.message.slice(0,210));

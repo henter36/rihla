@@ -60,7 +60,7 @@ function FixedAppointments({form,onChange}){
     {i.reviewBookingTime&&<Txt weight="semibold" style={[s.caption,s.warn]}>وقت مقترح · يحتاج مراجعة</Txt>}
     {i.outside&&<Txt style={{color:c.dangerFg,fontSize:size.sm}}>{i.outside}</Txt>}
    </View>
-   <Button variant="quiet" title="احذفه" accessibilityHint={`يحذف الموعد الثابت ${i.title}`} onPress={()=>onChange(fm.remove(form,i.index))}/>
+   <Button variant="quiet" title="احذفه" accessibilityHint={`يحذف الموعد الثابت ${i.title}`} onPress={()=>onChange({...fm.remove(form,i.index),appointmentZone:form.fixed.length===1?undefined:form.appointmentZone})}/>
   </Card>)}
   {draft?<Card style={s.gap}>
    <Field label="اسم الموعد" value={draft.title} onChange={v=>set('title',v)} placeholder="مثال: عرض الدراويش"/>
@@ -106,7 +106,7 @@ function MoreDetails({form,onChange}){
    {form.wholeJourney&&form.fixed?.length>0&&<>
     <Txt weight="semibold">توقيت المواعيد الثابتة</Txt>
     <Txt style={s.caption}>اختر التوقيت إذا كانت جميع مواعيدك في المنطقة الزمنية نفسها.</Txt>
-    <Radio label="توقيت المواعيد الثابتة" options={[{value:'',label:'غير محدد'},...nt.ZONES.map(z=>({...z,label:z.value.split('/').at(-1).replaceAll('_',' ')}))]} value={form.appointmentZone??''} onChange={v=>set('appointmentZone',v)}/>
+    <Radio label="توقيت المواعيد الثابتة" options={[{value:'',label:'غير محدد'},...nt.ZONES.map(z=>({...z,label:z.label+' · '+z.value.split('/').at(-1).replaceAll('_',' ')}))]} value={form.appointmentZone??''} onChange={v=>set('appointmentZone',v)}/>
    </>}
   </>}
  </View>;
