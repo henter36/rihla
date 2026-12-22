@@ -43,7 +43,8 @@ test('CAL-03 draft and saved journey keep both trains on the excursion date and 
   assert.match(rows[2].title,/Madrid/);
   assert.match(rows[2].lines[0],/مبيت مدريد/);
   assert.equal(journeyRows(j,'d4').length,1);
-  assert.equal(cityStops(j)[1].nights,0);
+  assert.deepEqual(cityStops(j).map(r=>r.nights),[3,0,0]);
+  assert.equal(cityStops(j)[0].returnNight,3);
   assert.equal(cityStops(j)[1].overnightCity,'Madrid');
  }
  assert.deepEqual(model,before);

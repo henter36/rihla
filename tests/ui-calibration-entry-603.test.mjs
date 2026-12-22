@@ -103,3 +103,40 @@ test('expired CAL-03 permits authenticated reads only, including on a job miss',
  const outcome=calibrationOutcome({status:'unavailable',review:{reason:'expired_approval',days:[]}});
  assert.match(outcome.title,/انتهت صلاحية الحفظ/);
 });
+
+test('CAL-03 keeps review day order and supplied durations without inferring missing legs',()=>{
+ const days=[
+  {date:'2027-01-22',visits:[]},
+  {date:'2027-01-23',visits:[{title:'برادو',start:900,durationMinutes:60}]},
+  {date:'2027-01-24',visits:[{title:'إشبيلية',start:630,durationMinutes:null}]},
+  {date:'2027-01-25',visits:[]}
+ ];
+ const view=calibrationOutcome({status:'unavailable',review:{reason:'missing_leg',days}});
+ assert.match(view.reviewText,/01-22.*01-23.*15:00 · برادو · 60 دقيقة.*01-24.*10:30 · إشبيلية · المدة غير متاحة.*01-25/s);
+ assert.match(view.question,/توقف وسيط/);
+ assert.match(view.question,/استرجع الطلب السابق دون بحث جديد/);
+ assert.equal(view.canSave,undefined);
+});
+
+test('CAL-03 retains the first document without issuing another credential or swallowing job reads',async()=>{
+ const {bindSession}=await import('../mobile/scripts/launch-traveler-calibration.mjs');
+ const base='http://127.0.0.1:8788',frame={url:()=>base+'/'};
+ let route,take;
+ const page={mainFrame:()=>frame,context:()=>({route:(_,fn)=>{route=fn}}),
+  exposeBinding:(_,fn)=>{take=fn}};
+ await bindSession(page,base,{accounts:[{token:'local-only'}]});
+ const send=(url,nav=true,method='GET',owner=frame)=>route({
+  request:()=>({url:()=>url,isNavigationRequest:()=>nav,method:()=>method,frame:()=>owner}),
+  continue:()=>200,abort:()=>403,fulfill:reply=>reply.status
+ });
+ assert.equal(send(base+'/'),200);
+ assert.throws(()=>take({frame:{}}),/unavailable/);
+ assert.equal(take({frame}),'local-only');
+ assert.equal(send(base+'/'),204);
+ assert.equal(send(base+job,false),200);
+ assert.equal(send(base+'/',false),200);
+ assert.equal(send(base+'/',true,'POST'),200);
+ assert.equal(send(base+'/',true,'GET',{}),200);
+ assert.equal(send('https://example.invalid/'),403);
+ assert.throws(()=>take({frame}),/unavailable/);
+});

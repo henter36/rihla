@@ -241,6 +241,15 @@ function savedRevision(reply,draft) {
   return trip.revision===draft.trip.revision+1 ? trip.revision : null;
 }
 // Use day order, not city names or date arithmetic. An overnight leg need not have lodging.
+function countReturnNight(rows,trip) {
+  const stay=rows.find(row=>row.overnightCity);
+  if (!stay) return;
+  const base=rows.find(row=>row.stopId===trip.base.id);
+  if (base) {
+    base.nights++;
+    base.returnNight=stay.start;
+  }
+}
 function cityStops(j) {
   if(!j)return [];
   const rows=[],trip=excursionDay(j);
@@ -259,6 +268,7 @@ function cityStops(j) {
     if(base)row.overnightCity=base.city;
     else row.nights++;
   }
+  if (trip) countReturnNight(rows,trip);
   return rows;
 }
 module.exports = {selectedTransfer,cityStops,wholePlan,journeyRows,datedJourneyRows,savedRevision};

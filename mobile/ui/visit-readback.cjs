@@ -52,6 +52,9 @@ function visitPreviewError(error){
   }
   if(error?.status===401)return 'انتهت جلسة الاتصال أو تعذّر التحقق منها. أعد الاتصال ثم افتح الرحلة.';
   if(error?.status===403||error?.status===404)return 'تعذّر فتح هذه الرحلة للتعديل. ارجع إلى «رحلاتي».';
+  if(error?.status===422&&error.code==='REFERENCE_EDIT_TRANSPORT_REVIEW'){
+    return 'يحتاج الانتقال المرتبط بهذه الزيارة إلى مراجعة قبل تغيير وقتها. بقي الموعد كما هو. يمكنك اختيار زيارة مرنة أخرى.';
+  }
   if(error?.status===422)return 'يتعذر اعتماد هذا الوقت مع مواعيد اليوم وانتقالاته. اختر وقتًا آخر.';
   if(error?.status===409)return 'تغيّر البرنامج أو تعذّر التحقق من نسخته. أعد فتح الرحلة من «رحلاتي».';
   if(error?.offline===true||error?.status===0)return 'تعذّرت معاينة التعديل. تحقق من الاتصال.';

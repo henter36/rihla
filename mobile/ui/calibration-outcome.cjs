@@ -1,6 +1,6 @@
 const reasons=new Map([
  ['fixed_changed','غيّر المقترح الموعد المحمي. يبقى موعد برادو يوم 23 يناير الساعة 15:00 بتوقيت مدريد.'],
- ['missing_leg','ينقص المقترح انتقال بين محطتين.'],
+ ['missing_leg','لم يكتمل التحقق من انتقال بين محطتين. يلزم تحديد نقطة المغادرة والوصول ومدة الانتقال، بما في ذلك أي توقف وسيط، قبل الحفظ. بعد تصحيح بيانات الانتقال، اختر «استرجع الطلب السابق دون بحث جديد».'],
  ['expired_approval','انتهت صلاحية حفظ المسودة. يمكنك قراءة البرنامج المسجّل دون إرسال طلب جديد.'],
  ['needs_review','تعذّر التحقق من اكتمال البرنامج.']
 ]);
@@ -9,12 +9,15 @@ function visitLine(v){
  if(typeof v?.title!=='string'||!v.title.trim()||v.title.length>180)return null;
  const t=v.start;
  if(!Number.isInteger(t)||t<0||t>=1440)return null;
- return pad(Math.floor(t/60))+':'+pad(t%60)+' · '+v.title.trim();
+ const duration=v.durationMinutes;
+ const label=Number.isInteger(duration)&&duration>0&&duration<=1440?
+  duration+' دقيقة':'المدة غير متاحة';
+ return pad(Math.floor(t/60))+':'+pad(t%60)+' · '+v.title.trim()+' · '+label;
 }
 function dayLines(day){
  if(typeof day?.date!=='string'||!/^2027-01-2[2-5]$/.test(day.date)||!Array.isArray(day.visits))return [];
  const lines=day.visits.slice(0,40).map(visit=>visitLine(visit)).filter(Boolean);
- return lines.length?[day.date,...lines]:[];
+ return [day.date,...(lines.length?lines:['لا تتوفر تفاصيل زيارات لهذا اليوم.'])];
 }
 function calibrationOutcome(job){
  const review=job?.review;
@@ -24,6 +27,6 @@ function calibrationOutcome(job){
  if(job?.status!=='unavailable'||!reasons.has(review?.reason))return null;
  const lines=Array.isArray(review.days)?review.days.slice(0,4).flatMap(day=>dayLines(day)):[];
  return {title:review.reason==='expired_approval'?'انتهت صلاحية الحفظ':'البرنامج يحتاج إلى مراجعة',question:reasons.get(review.reason),
-  reviewText:lines.length?['مقترح للقراءة فقط',...lines].join('\n'):null};
+  reviewText:lines.length?['مقترح للقراءة فقط · الزيارات المتاحة بتوقيت مدريد','تفاصيل التنقل والمبيت غير معروضة هنا.',...lines].join('\n'):null};
 }
 module.exports={calibrationOutcome};
