@@ -249,12 +249,17 @@ function tripDisplay(draft,step,api,route){
  return {reference,partial,planned,routeView,dv};
 }
 
-function FlowHeading({back,step,dv,reference,destination,recoveringPilot,operatorPilot}){
+function FlowHeading({back,step,dv,reference,destination,recoveringPilot,operatorPilot,readOnly}){
  return <View style={s.head}>
    {back&&<Pressable accessibilityRole="button" accessibilityLabel="رجوع" onPress={back} style={s.back}><Txt style={{color:c.primary}}>→ رجوع</Txt></Pressable>}
    <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{(recoveringPilot?'استرجاع المعايرة':null)??(dv?dv.title:(reference&&destination.trim())||'رحلة جديدة')}</Txt>
-   <Txt style={s.muted}>{{basics:recoveringPilot?'تحقق من الطلب السابق دون إرسال طلب جديد.':'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:operatorPilot?'نتابع حالة المعايرة.':'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم نجهّز الأماكن والانتقالات لتعتمدها.',plan:'هذا برنامج مقترح بالترتيب والأوقات التي أعدها. راجعه ثم احفظه.',outcome:'لم يكتمل برنامج قابل للحفظ.',route:'غيّر مكان أي محطة أو وسيلة الانتقال.',review:'راجع الأماكن والانتقالات ثم احفظ.'}[step]}</Txt>
+   <Txt style={s.muted}>{{basics:recoveringPilot?'تحقق من الطلب السابق دون إرسال طلب جديد.':'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:operatorPilot?'نتابع حالة المعايرة.':'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم نجهّز الأماكن والانتقالات لتعتمدها.',plan:readOnly?'البرنامج المسجّل للقراءة فقط.':'هذا برنامج مقترح بالترتيب والأوقات التي أعدها. راجعه ثم احفظه.',outcome:'لم يكتمل برنامج قابل للحفظ.',route:'غيّر مكان أي محطة أو وسيلة الانتقال.',review:'راجع الأماكن والانتقالات ثم احفظ.'}[step]}</Txt>
   </View>;
+}
+
+function localReview(api,status){
+ if(!api.chargeNotice)return null;
+ return require('../calibration-outcome.cjs').calibrationOutcome(status);
 }
 
 export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=null,onAttempt}){
@@ -296,6 +301,8 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    setWait(null);setError(api.operatorPilot?PILOT_PENDING:nt.UNVERIFIED);setStep('basics');return;
   }
   // A question, a partial plan or a plan that needs correcting (#557): shown, not saved.
+  const review=localReview(api,status);
+  if(review){setWait(null);setOutcome(review);setStep('outcome');return}
   const ro=rv.blockedOutcome(status);
   if(ro){setWait(null);setOutcome(ro);setStep('outcome');return}
   const o=gj.jobOutcome(status,form.wholeJourney);
@@ -339,7 +346,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   call(api.requestId().then(({requestId})=>{id=requestId;setAttempt(requestId);setAttemptKey(key);const body=nt.buildRequest(form,requestId);return Promise.resolve(onAttempt?.(requestId,form.destination)).then(()=>submit(body))}),
    r=>r.draft?showDraft(r.draft,id):follow(r.status,id,0),
    e=>{
-    if(e.code===PILOT_INPUT_ERROR){forget();setError(PILOT_CASE)}
+    if(e.code===PILOT_INPUT_ERROR){forget();setError(api.calibrationLabel??PILOT_CASE)}
     else if(api.operatorPilot){setError(id===null?nt.generationError(e):PILOT_PENDING)}
     else if(refused(e)){forget()}
     setStep('basics');
@@ -480,7 +487,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const back={basics:onCancel,draft:null,plan:null,outcome:null,route:()=>setStep('draft'),review:()=>setStep('route')}[step]??null;
 
  return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
-  <FlowHeading back={back} step={step} dv={dv} reference={reference} destination={form.destination} recoveringPilot={recoveringPilot} operatorPilot={api.operatorPilot}/>
+  <FlowHeading readOnly={api.calibrationReadOnly} back={back} step={step} dv={dv} reference={reference} destination={form.destination} recoveringPilot={recoveringPilot} operatorPilot={api.operatorPilot}/>
   {step!=='plan'&&error!==''&&<Banner tone="danger" text={error}/>}
 
   {step==='basics'&&!recoveringPilot&&form.fromBooking&&<Card style={s.gap}>
@@ -496,8 +503,9 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    <Button title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={checkPrevious}/>
    <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy} onPress={onCancel}/>
   </Card>}
-  {step==='basics'&&!recoveringPilot&&<>{api.operatorPilot&&<Banner tone="info" text={PILOT_CASE}/>}<Basics form={form} onChange={setFields}/>
+  {step==='basics'&&!recoveringPilot&&<>{api.operatorPilot&&<Banner tone="info" text={api.calibrationLabel??PILOT_CASE}/>}<Basics form={form} onChange={setFields}/>
    {formError&&form.destination.trim()!==''&&<Txt style={s.caption}>{formError}</Txt>}
+   {api.chargeNotice&&<Banner tone="info" text={api.chargeNotice}/>}
    <Button title="اقترح البرنامج" disabled={busy||!!formError} onPress={generate}/>
    <Txt style={s.caption}>{nt.SEND_NOTE}</Txt>
    {attempt&&<Button variant="outline" title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={checkPrevious}/>}
@@ -520,7 +528,11 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    approve={api.approveReference} onSaved={id=>{onAttempt?.(null);onSaved(id,form.destination.trim(),true)}}/>}
   {step==='plan'&&planned&&<>
    <ReferencePlan view={planned} journey={reference.journey}/>
-   {checkingSave?<View style={s.gap}>
+   {api.calibrationReadOnly&&<>
+    <Banner tone="info" text={api.chargeNotice}/>
+    <Button title="العودة إلى رحلاتي" onPress={onCancel}/>
+   </>}
+   {!api.calibrationReadOnly&&(checkingSave?<View style={s.gap}>
     {error!==''&&<Banner tone="warn" text={error}/>}
     <Button title={busy?'جارٍ التحقق…':'تحقق من الحفظ'} disabled={busy} onPress={checkAgain}/>
     <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy} onPress={onCancel}/>
@@ -532,13 +544,14 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    </Pressable>
    {error!==''&&<Banner tone="danger" text={error}/>}
    <Button title={referenceSaveLabel(reference,busy)} disabled={busy||!accepted||!reference.canSave} onPress={saveReference}/>
-   <Button variant="quiet" title={pilotExitLabel(api,'ابدأ من جديد')} disabled={busy} onPress={()=>{if(api.operatorPilot){onCancel();return}setDraft(null);setAttempt(null);setAccepted(false);onAttempt?.(null);setStep('basics')}}/></>}
+   <Button variant="quiet" title={pilotExitLabel(api,'ابدأ من جديد')} disabled={busy} onPress={()=>{if(api.operatorPilot){onCancel();return}setDraft(null);setAttempt(null);setAccepted(false);onAttempt?.(null);setStep('basics')}}/></>)}
   </>}
 
   {step==='outcome'&&outcome&&<>
    <Card style={s.gap}>
     <Txt weight="bold" accessibilityRole="header" aria-level={2}>{outcome.title}</Txt>
     {outcome.question&&<Txt>{outcome.question}</Txt>}
+    {outcome.reviewText&&<Txt>{outcome.reviewText}</Txt>}
     {outcome.missing&&<Txt style={s.muted}>أيام لم تُعدّ: {outcome.missing.join('، ')}</Txt>}
     <Txt style={s.caption}>{api.operatorPilot?'لم يُحفظ هذا البرنامج. يمكنك قراءة نتيجة المعايرة نفسها دون إرسال جديد.':outcome.hint}</Txt>
    </Card>
