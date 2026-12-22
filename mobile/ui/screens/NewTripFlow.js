@@ -296,7 +296,9 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    setWait(null);setError(api.operatorPilot?PILOT_PENDING:nt.UNVERIFIED);setStep('basics');return;
   }
   // A question, a partial plan or a plan that needs correcting (#557): shown, not saved.
-  const ro=(api.chargeNotice&&require('../calibration-outcome.cjs').calibrationOutcome(status))||rv.blockedOutcome(status);
+  const review=api.chargeNotice&&require('../calibration-outcome.cjs').calibrationOutcome(status);
+  if(review){setWait(null);setOutcome(review);setStep('outcome');return}
+  const ro=rv.blockedOutcome(status);
   if(ro){setWait(null);setOutcome(ro);setStep('outcome');return}
   const o=gj.jobOutcome(status,form.wholeJourney);
   // Keep both the pending ID and the attempt key. The same input must read this job back.

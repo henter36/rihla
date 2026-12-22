@@ -66,8 +66,8 @@ async function launch(flag,directory){
  }
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- launch(process.argv[2],process.argv[3]).catch(()=>{
+ try{await launch(process.argv[2],process.argv[3])}catch{
   console.error('تعذر فتح المعايرة. تحقق من نسخة الويب المحلية وإعدادات التشغيل والاعتماد.');
   process.exitCode=1;
- });
+ }
 }
