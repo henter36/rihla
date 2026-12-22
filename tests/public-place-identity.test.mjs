@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {createHash} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -219,4 +220,99 @@ test('two established durable groups require separate reconciliation even when l
  assert.equal(h.db.placeIdentityForObservation(d).canonicalPlaceId,two);
  assert.equal(h.db.resolvePlaceIdentity(one).observations.length,2);
  assert.equal(h.db.resolvePlaceIdentity(two).observations.length,2);
+});
+
+const withPageQuery={version:1,policies:[{...sources[0],pageQuery:{pathPrefix:'/culture',params:[{name:'page',format:'positive-integer',required:true}]}},sources[1]]};
+const queryVenue=(key='query',extra={})=>venue('one',key,{sourceUrl:'https://one.example.org/culture/'+key+'?page=1',...extra});
+test('query scope withdrawal detaches affected stale identity links only, without resurrection',t=>{
+ const h=setup(t);h.reopen(withPageQuery);
+ const [queryId,plainId,otherId]=h.db.importBatch(batch([queryVenue(),venue(),venue('two')])).venues;
+ const [queryAnchor,plainAnchor,otherAnchor]=[queryId,plainId,otherId].map(id=>forId(h.db,id));
+ h.advance(31*DAY);
+ assert.deepEqual(h.db.lookup('City',dates).venues,[]);
+ assert.equal(h.db.placeIdentityForObservation(queryId).observationState,'refresh_required');
+ h.reopen();
+ assert.equal(h.db.placeIdentityForObservation(queryId),null);
+ assert.equal(h.db.resolvePlaceIdentity(queryAnchor).identityState,'unlinked');
+ assert.equal(forId(h.db,plainId),plainAnchor);
+ assert.equal(forId(h.db,otherId),otherAnchor);
+ h.reopen(withPageQuery);
+ h.db.importBatch(batch([queryVenue('query',{checkedAt:h.stamp()})]));
+ assert.notEqual(forId(h.db,queryId),queryAnchor);
+ assert.equal(h.db.resolvePlaceIdentity(queryAnchor).identityState,'unlinked');
+});
+test('query rule narrowing invalidates query identity continuity without changing plain links',t=>{
+ const h=setup(t);h.reopen(withPageQuery);
+ const [queryId,plainId]=h.db.importBatch(batch([queryVenue(),venue()])).venues;
+ const q=forId(h.db,queryId),plain=forId(h.db,plainId);
+ const narrowed={version:1,policies:[{...withPageQuery.policies[0],pageQuery:{pathPrefix:'/culture',params:[{name:'page',format:'literal',value:'2',required:true}]}},sources[1]]};
+ h.reopen(narrowed);
+ assert.equal(h.db.placeIdentityForObservation(queryId),null);
+ assert.deepEqual(h.db.resolvePlaceIdentity(q).observations,[]);
+ assert.equal(forId(h.db,plainId),plain);
+ assert.throws(()=>h.db.importBatch(batch([queryVenue()])),{code:'INDEX_STORAGE_NOT_AUTHORIZED'});
+});
+
+test('equivalent query rule order and a switch to a permitted plain page preserve source identity',t=>{
+ const h=setup(t);
+ const first=withPageQuery.policies[0],params=[...first.pageQuery.params,{name:'mode',format:'literal',value:'public',required:false}];
+ const p={...first,pageQuery:{pathPrefix:'/culture',params}};
+ h.reopen({version:1,policies:[p,sources[1]]});
+ const id=h.db.importBatch(batch([queryVenue()])).venues[0],anchor=forId(h.db,id);
+ h.advance(DAY);
+ h.reopen({version:1,policies:[{...p,pageQuery:{...p.pageQuery,params:params.toReversed()}},sources[1]]});
+ assert.equal(forId(h.db,id),anchor);
+ h.db.importBatch(batch([venue('one','query',{checkedAt:h.stamp()})]));
+ assert.equal(forId(h.db,id),anchor);
+ h.reopen();
+ assert.equal(forId(h.db,id),anchor);
+});
+function simulateLegacySignatures(h){
+ const p=sources[0],legacy=createHash('sha256').update(JSON.stringify([p.id,p.host,p.pathPrefix,p.permission,p.permissionBasis])).digest('hex');
+ const raw=new DatabaseSync(h.path);
+ try{raw.prepare('UPDATE public_place_source_links SET rights_signature=? WHERE policy_id=?').run(legacy,p.id)}finally{raw.close()}
+}
+test('legacy scope migration preserves provable links but detaches an ambiguous link without its source page',t=>{
+ const h=setup(t);h.reopen(withPageQuery);
+ const older=new Date(now-29*DAY).toISOString();
+ const [q,plain,unknown]=h.db.importBatch(batch([queryVenue(),venue(),queryVenue('stale',{checkedAt:older})])).venues;
+ const [qAnchor,plainAnchor,unknownAnchor]=[q,plain,unknown].map(id=>forId(h.db,id));
+ h.advance(2*DAY);
+ assert.equal(h.db.placeIdentityForObservation(unknown).observationState,'refresh_required');
+ simulateLegacySignatures(h);h.reopen(withPageQuery);
+ assert.equal(forId(h.db,q),qAnchor);
+ assert.equal(forId(h.db,plain),plainAnchor);
+ assert.equal(h.db.placeIdentityForObservation(unknown),null);
+ assert.equal(h.db.resolvePlaceIdentity(unknownAnchor).identityState,'unlinked');
+ // A legacy query link with a known page also cannot migrate under a grant
+ // that no longer allows that page; the plain record's scope is still valid.
+ simulateLegacySignatures(h);h.reopen();
+ assert.equal(h.db.placeIdentityForObservation(q),null);
+ assert.equal(forId(h.db,plain),plainAnchor);
+});
+
+test('changed query rule preserves a still-permitted page only while its scope can be proved',t=>{
+ const h=setup(t);h.reopen(withPageQuery);
+ const older=new Date(now-29*DAY).toISOString();
+ const [known,stale]=h.db.importBatch(batch([queryVenue(),queryVenue('old',{checkedAt:older})])).venues;
+ const [knownAnchor,staleAnchor]=[known,stale].map(id=>forId(h.db,id));
+ h.advance(2*DAY);
+ assert.equal(h.db.placeIdentityForObservation(stale).observationState,'refresh_required');
+ const p=withPageQuery.policies[0],widened={...p,pageQuery:{...p.pageQuery,params:[...p.pageQuery.params,{name:'mode',format:'literal',value:'public',required:false}]}};
+ h.reopen({version:1,policies:[widened,sources[1]]});
+ assert.equal(forId(h.db,known),knownAnchor);
+ assert.equal(h.db.placeIdentityForObservation(stale),null);
+ assert.equal(h.db.resolvePlaceIdentity(staleAnchor).identityState,'unlinked');
+});
+
+test('withdrawing query scope removes only that source from an approved shared identity',t=>{
+ const h=setup(t);h.reopen(withPageQuery);
+ const [q,other]=h.db.importBatch(batch([queryVenue(),venue('two')])).venues;
+ const [qAnchor,otherAnchor]=[q,other].map(id=>forId(h.db,id));
+ const canonical=link(h.db,q,other);
+ h.reopen();
+ assert.equal(h.db.resolvePlaceIdentity(qAnchor).identityState,'unlinked');
+ assert.equal(h.db.placeIdentityForObservation(q),null);
+ assert.equal(forId(h.db,other),otherAnchor);
+ assert.deepEqual(h.db.resolvePlaceIdentity(canonical).observations.map(row=>row.observationId),[other]);
 });
