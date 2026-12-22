@@ -20,7 +20,7 @@ function linkedGroup(group) {
   if (!group.options.every(option=>option?.id && option.name)) return false;
   return group.chosenOptionId === null || group.options.some(option=>option.id === group.chosenOptionId);
 }
-const {shortDate}=require('./format.cjs');
+const {shortDate,fullDate}=require('./format.cjs');
 function localTime(stamp,place) {
   if (!stamp || !place?.zone) return null;
   try {
@@ -75,13 +75,18 @@ const modes = {flight:'طيران',rail:'قطار',car:'سيارة',transit:'ن�
 const roles = {outbound:'الذهاب',intercity:'بين المدن',return:'العودة'};
 const units = {person:'للشخص',party:'للمجموعة',vehicle:'للمركبة',room:'للغرفة'};
 const join = parts => parts.filter(Boolean).join(' · ');
-const time = stamp => stamp?.slice(0,16).replace('T',' ');
-function price(cost,evidence) {
+function observedTime(stamp) {
+  if (typeof stamp!=='string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(stamp)) return null;
+  const utc=localTime(stamp,{zone:'UTC'});
+  return utc && fullDate(utc.date)+' '+utc.clock+' بالتوقيت العالمي';
+}
+function price(cost,evidence,period='') {
   if (!Number.isFinite(cost?.amount) || cost.amount < 0 || !units[cost.unit]) return null;
-  const amount = `${cost.amount} ${cost.currency} ${units[cost.unit]}`;
+  const amount = `${cost.amount} ${cost.currency} ${units[cost.unit]}${period}`;
   if (evidence?.basis === 'model_estimate') return 'تقدير النموذج للميزانية · '+amount+' · لا يمثل عرض سعر';
-  if (!cost.fetchedAt || !Number.isFinite(Date.parse(cost.fetchedAt))) return null;
-  return `سعر مرصود · ${amount} · رُصد في ${time(cost.fetchedAt)}`;
+  const observed=observedTime(cost.fetchedAt);
+  if (!observed) return null;
+  return `سعر مرصود · ${amount} · رُصد في ${observed}`;
 }
 function status(item) {
   if (item.bookingStatus === 'confirmed_from_evidence') return 'حجز موثّق';
@@ -113,7 +118,7 @@ function lodgingLine(group,option) {
   const pick = group.selection === 'proposed' && group.chosenOptionId === option.id &&
     option.origin === 'model_suggestion' && option.bookingStatus === 'proposal_only';
   return join([option.name,option.area,pick ? 'ترشيح النموذج' : status(option),
-    price(option.pricePerNight,option.priceEvidence) ?? 'السعر غير محدد']);
+    price(option.pricePerNight,option.priceEvidence,' لليلة الواحدة') ?? 'السعر غير محدد']);
 }
 // Use local calendar dates as supplied, never the browser's time zone.
 function belongs(segment,day,j,binding) {
