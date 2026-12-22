@@ -1,0 +1,203 @@
+name: Offline calibration browser proof
+on:
+  push:
+    branches: ['ui/603-calibration-browser']
+    paths: ['.github/workflows/dated-web-click-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.event.deleted == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      CI: 'true'
+      CORE_SHA: '26668e09d5f31ab97223d84c1a70d44c84346d94'
+      UI_SHA: '2a387e980908d5829c038e0cdca19e490b09d8f3'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 2a387e980908d5829c038e0cdca19e490b09d8f3
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 26668e09d5f31ab97223d84c1a70d44c84346d94
+          path: calibration-source
+          persist-credentials: false
+      - name: Compose pinned sources in runner workspace only
+        run: |
+          test "$(git -C calibration-source rev-parse HEAD)" = "$CORE_SHA"
+          git -C calibration-source archive HEAD server tests/helpers | tar -x
+          echo "UI $UI_SHA and core $CORE_SHA"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Prepare web export
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$UI_SHA"
+          npm --prefix core ci --no-audit --no-fund
+          npm run build
+          npm --prefix mobile ci --no-audit --no-fund
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-live-rehearsal EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/out"
+          npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund playwright-core
+      - name: Browser proof
+        run: |
+          test "$(git rev-parse HEAD)" = "$UI_SHA"
+          mkdir -p proof
+          cat > tests/calibration-proof.mjs <<'PROBE'
+          import {createRequire} from 'node:module';
+          import {openLocalWeb,bindSession} from '../mobile/scripts/launch-traveler-calibration.mjs';
+          import {writeFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          import {createLiveCalibrationTest} from './helpers/traveler-calibration.mjs';
+          import {startFlexiblePilotStaticWeb} from '../server/flexible-pilot-web-static.mjs';
+          const {chromium}=createRequire(process.env.RUNNER_TEMP+'/probe.cjs')('playwright-core');
+          const fixed='موعد محمي — معايرة';
+          function dropReply(reply,res,line,tag){
+           reply.once('end',()=>{
+            line.push('reply dropped');
+            if(tag==='partial'){
+             res.writeHead(202,{'Content-Type':'application/json','Content-Length':'200'});
+             res.write('{',()=>res.destroy());
+            }else res.destroy();
+           });
+          }
+          async function run(browser,tag){
+           const lost=tag==='success',events=[],models=[];
+           const host=createLiveCalibrationTest(tag);
+           let loseRead=null;
+           const {base,server}=await openLocalWeb(host,process.env.RUNNER_TEMP+'/out',(req,res,u,reply)=>{
+             const line=[req.method,u.pathname,reply.statusCode];
+             events.push(line);console.log('HTTP',...line);
+             const approval=req.method==='POST'&&u.pathname.endsWith('/approve')&&reply.statusCode<300;
+             const verify=req.method==='GET'&&loseRead&&u.pathname.endsWith(loseRead)&&reply.statusCode===200;
+             if(approval)loseRead=u.pathname.startsWith('/trips/')?'/model':'/jobs/'+host.input.requestId;
+             if(verify)loseRead=null;
+             if(approval||verify||(lost&&req.method==='POST'&&u.pathname==='/itineraries/jobs'&&reply.statusCode===202)){
+              dropReply(reply,res,line,tag);
+              return true;
+             }
+             return false;
+           });
+           const page=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844},timezoneId:'Asia/Riyadh'});
+           let body,step='home';
+           await bindSession(page,base,host);
+           page.on('requestfailed',r=>console.log('FAILED',new URL(r.url()).pathname,r.failure()?.errorText));
+           page.on('pageerror',e=>console.log('PAGE',e.message.slice(0,180)));
+           page.on('request',r=>{if(r.method()==='POST'&&r.url()===base+'/itineraries/jobs'){body=r.postDataJSON();console.log('INPUT',JSON.stringify(body))}});
+           page.on('response',r=>{if(r.ok()&&r.url().endsWith('/model'))models.push(r.json().catch(()=>null))});
+           page.setDefaultTimeout(12000);
+           const snap=async name=>{await page.screenshot({path:'proof/'+tag+'-'+name+'.png',fullPage:true});console.log('PASS',tag,name)};
+           const click=async name=>{step=String(name);await page.getByText(name,{exact:true}).first().click()};
+           const label=name=>page.getByLabel(name,{exact:true}).first();
+           const wait=async name=>{step=String(name);await page.getByText(name).first().waitFor()};
+           try{
+            assert.equal((await fetch(base+'/me/trips')).status,401);
+            await page.goto(base+'/');
+            await wait('محاكاة المعايرة الحية');
+            assert.equal(host.generationCalls(),0);
+            await label('إلى أين؟').fill('مدريد وإشبيلية');await snap('01-home');await page.keyboard.press('Enter');
+            await click('تاريخ أو تاريخان');
+            if(!await label('2027-01-22').count())await label('الشهر التالي').click();
+            await label('2027-01-22').click();await label('2027-01-25').click();
+            await label('الانطلاق من').fill('الرياض');
+            if((await page.locator('[aria-label="إنقاص البالغون"]').first().isDisabled()))await label('زيادة البالغون').click();
+            await click('أعدّ رحلتي');await click('تفاصيل إضافية (اختياري)');await click('+ أضف موعدًا ثابتًا');
+            await label('اسم الموعد').fill(fixed);
+            await label('المكان').fill('متحف برادو');
+            await click(/اليوم 2 · 23/);await label('الساعة 15').click();await label('الدقيقة 00').click();
+            await click('أضفه');await click('إسبانيا · Madrid');await wait('محاكاة فقط');await snap('02-request');await click('اقترح البرنامج');
+            if(!lost){
+             await wait(({moved:'غيّر المقترح',missing:'ينقص المقترح',timeout:'انتهت مهلة انتظار النموذج'})[tag]);
+             if(tag!=='timeout')await wait('مقترح للقراءة فقط');
+             const recover=page.getByText('استرجع الطلب السابق دون بحث جديد',{exact:true}).first();
+             await recover.scrollIntoViewIfNeeded();await snap('review');
+             assert.equal(await page.getByText(/احفظ الرحلة|اقترح البرنامج/).count(),0);
+             const reads=()=>events.filter(([m,p])=>m==='GET'&&p==='/itineraries/jobs/'+body.requestId).length;
+             const prior=reads();await recover.click();
+             await page.waitForTimeout(800);assert.ok(reads()>prior);
+             assert.equal(events.filter(row=>row[0]==='POST').length,1);
+             assert.equal(host.generationCalls(),1);
+             console.log('PASS',tag,'read back, single POST');return;
+            }
+            if(lost){
+             const recover=page.getByText('استرجع الطلب السابق دون بحث جديد',{exact:true}).first();
+             await recover.waitFor({timeout:20000});
+             await recover.scrollIntoViewIfNeeded();await snap('03-recover');await recover.click();
+            }
+            await wait('احفظ الرحلة');
+            assert.equal(host.pilotEvidence().recordedTransport,'injected_test');
+            assert.equal(body.requestId,host.input.requestId);
+            assert.equal(body.destination,host.input.destination);
+            assert.equal(body.fixedAppointments.length,1);assert.ok(!body.planning.basePlace);
+            assert.equal(body.fixedAppointments[0].start,900);assert.equal(body.planning.zone,'Europe/Madrid');
+            assert.equal(host.generationCalls(),1);
+            await page.getByRole('tab',{name:/اليوم 2/}).first().click();await wait(fixed);await page.getByText(fixed,{exact:true}).last().scrollIntoViewIfNeeded();await snap('04-plan');await page.getByRole('checkbox').last().click();await click('احفظ الرحلة');
+            await wait('تحقق من الحفظ');await snap('04b-save-read');await click('تحقق من الحفظ');
+            await label('رجوع إلى رحلاتي').waitFor();await snap('05-saved');await label('رجوع إلى رحلاتي').click();
+            await wait('Madrid — Sevilla');await snap('06-trips');
+            await click('افتح البرنامج');
+            await page.getByRole('tab',{name:/اليوم 2/}).first().click();await wait(fixed);await page.getByText(fixed,{exact:true}).last().scrollIntoViewIfNeeded();await snap('07-reopened');
+            const before=await models.at(-1);
+            assert.equal(before.journey.referencePlan.strategy,'reference_model');
+            assert.equal(before.journey.referencePlan.days.length,4);
+            await click('معاينة وقت آخر');await label('الساعة 12').click();await click('معاينة التعديل');await wait('حفظ التعديل');await page.getByText('حفظ التعديل',{exact:true}).scrollIntoViewIfNeeded();await snap('08-preview');
+            await click('حفظ التعديل');await wait('تحقق من الحفظ');await snap('08b-edit-read');await click('تحقق من الحفظ');await wait('حُفظ وقت الزيارة');await page.getByText(fixed,{exact:true}).last().scrollIntoViewIfNeeded();await snap('09-edited');
+            await label('رجوع إلى رحلاتي').click();await click('افتح البرنامج');
+            await page.getByRole('tab',{name:/اليوم 2/}).first().click();
+            await page.getByText(fixed,{exact:true}).last().scrollIntoViewIfNeeded();await snap('10-persisted');
+            const after=await models.at(-1),visits=m=>m.journey.referencePlan.days[1].visits;
+            assert.ok(events.filter(([m,p,status])=>m==='GET'&&p==='/trips/'+before.id+'/model'&&status===200).length>=4);
+            assert.equal(before.revision,2);assert.equal(after.revision,3);
+            assert.equal(before.id,after.id);
+            assert.equal(visits(before)[0].id,visits(after)[0].id);
+            assert.equal(visits(before)[1].title,fixed);
+            assert.equal(visits(before)[1].place.name,'متحف برادو');
+            assert.equal(before.journey.referencePlan.days[1].date,'2027-01-23');
+            assert.equal(before.journey.referencePlan.days[1].zone,'Europe/Madrid');
+            assert.equal(visits(before)[1].durationMinutes,60);
+            assert.equal(visits(before)[0].start,600);assert.equal(visits(after)[0].start,720);
+            assert.equal(visits(before)[1].start,900);assert.deepEqual(visits(after)[1],visits(before)[1]);
+            assert.equal(host.generationCalls(),1);
+            assert.equal(events.filter(([,p])=>p==='/itineraries/jobs').length,1);
+            assert.equal(events.filter(([m,p])=>m==='GET'&&p==='/itineraries/request-id').length,1);
+            assert.ok(events.some(([m,p,status])=>m==='GET'&&p==='/itineraries/'+body.requestId&&status===200));
+            assert.ok(events.some(([m,p])=>m==='GET'&&p==='/itineraries/jobs/'+body.requestId));
+            const sent=events.findIndex(([m,p])=>m==='POST'&&p==='/itineraries/jobs');
+            const statusReads=events.filter(([,p])=>p==='/itineraries/jobs/'+body.requestId);
+            assert.ok(sent>0&&events.slice(0,sent).some(([,p,status])=>p==='/itineraries/jobs/'+body.requestId&&status===404));
+            assert.equal(statusReads.at(-1)[2],200);
+            assert.equal(events.some(line=>line[3]==='reply dropped'),lost);
+            assert.equal(events.filter(([m,p])=>m==='POST'&&p==='/itineraries/'+body.requestId+'/approve').length,1);
+            assert.equal(events.filter(row=>row[3]==='reply dropped').length,5);
+            assert.equal(events.filter(row=>row[0]==='POST').length,4);
+            assert.equal(events.filter(row=>row[0]==='POST'&&row[1].endsWith('/reference-visit-edit/approve')).length,1);
+            assert.deepEqual(after.journey.referencePlan.days.filter((_,i)=>i!==1),before.journey.referencePlan.days.filter((_,i)=>i!==1));
+            console.log('PASS five dropped replies, four unique writes, other days unchanged');
+            writeFileSync('proof/'+tag+'-comparison.json',JSON.stringify({before:visits(before),after:visits(after)},null,2));
+            console.log('PASS',tag,'generation=1 flexible 600->720 fixed 900 unchanged',before.revision,after.revision);
+           }catch(e){
+            console.log('Pilot status',host.pilotEvidence()?.status,host.pilotEvidence()?.reason,host.generationCalls());
+            console.log('Failed step',step,e.message.slice(0,210));
+            console.log('VISIBLE',(await page.locator('body').innerText()).slice(-1100).replaceAll('\n','|'));
+            await snap('failure');throw e;
+           }finally{
+            writeFileSync('proof/'+tag+'.json',JSON.stringify({run:'MAD-SEV-CAL-03-20270122',transport:host.pilotEvidence()?.recordedTransport,version:process.env.GITHUB_SHA,ui:process.env.UI_SHA,core:process.env.CORE_SHA,body,events,calls:host.generationCalls()},null,2));
+            await page.close();server.close();server.closeAllConnections();await host.close();
+           }
+          }
+          const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--disable-background-networking']});
+          try{for(const tag of ['success','moved','missing','timeout'])await run(browser,tag)}finally{await browser.close()}
+          PROBE
+          node tests/calibration-proof.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: traveler-proof
+          path: proof/
+          retention-days: 14
