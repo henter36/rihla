@@ -2,14 +2,23 @@
 // playwright-core installed under $RUNNER_TEMP, and an empty proof/ directory.
 // Uses a temporary SQLite fixture. No provider, production credentials or auth mocks.
 import {createRequire} from 'node:module';
-const {chromium}=createRequire(process.env.RUNNER_TEMP+'/probe.cjs')('playwright-core');
 import {createServer,request} from 'node:http';
 import {writeFileSync,readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
-const {createWholeReferenceFixtureServer}=await import(process.cwd()+'/server/reference-whole-device-fixture.mjs');
-const {startFlexiblePilotStaticWeb}=await import(process.cwd()+'/server/flexible-pilot-web-static.mjs');
+import {createWholeReferenceFixtureServer} from '../server/reference-whole-device-fixture.mjs';
+import {startFlexiblePilotStaticWeb} from '../server/flexible-pilot-web-static.mjs';
+const {chromium}=createRequire(process.env.RUNNER_TEMP+'/probe.cjs')('playwright-core');
 const sample=JSON.parse(readFileSync('contracts/examples/proposed/reference-whole-journey-v2.json'));
 const now=Date.parse('2026-12-18T12:00:00Z'),fixed='موعد محمي — اصطناعي';
+function dropReply(reply,res,line,tag){
+ reply.once('end',()=>{
+  line.push('reply dropped');
+  if(tag==='partial'){
+   res.writeHead(202,{'Content-Type':'application/json','Content-Length':'200'});
+   res.write('{',()=>res.destroy());
+  }else res.destroy();
+ });
+}
 async function run(browser,tag){
  const lost=tag!=='normal',events=[],models=[];
  const host=createWholeReferenceFixtureServer({clock:()=>now});
@@ -21,13 +30,7 @@ async function run(browser,tag){
    const line=[req.method,u.pathname,reply.statusCode];
    events.push(line);console.log('HTTP',...line);
    if(lost&&req.method==='POST'&&u.pathname==='/itineraries/jobs'&&reply.statusCode===202){
-    reply.once('end',()=>{
-     line.push('reply dropped');
-     if(tag==='partial'){
-      res.writeHead(202,{'Content-Type':'application/json','Content-Length':'200'});
-      res.write('{',()=>res.destroy());
-     }else res.destroy();
-    });
+    dropReply(reply,res,line,tag);
     reply.resume();return;
    }
    const headers={...reply.headers,connection:'close'};
@@ -38,7 +41,7 @@ async function run(browser,tag){
  });
  // Chromium can retry a POST when a reused socket closes before response headers.
  // The isolated test host uses a fresh connection for each request.
- 
+
  const base=await startFlexiblePilotStaticWeb({server},process.env.RUNNER_TEMP+'/out');
  server.prependListener('request',(_req,res)=>res.setHeader('Connection','close'));
  const page=await browser.newPage({viewport:{width:1100,height:1000},timezoneId:'Asia/Riyadh'});
@@ -73,24 +76,29 @@ async function run(browser,tag){
   await click('أضفه');await click('إسبانيا · Madrid');await snap('02-request');await click('اقترح البرنامج');
   if(lost){
    const recover=page.getByText('استرجع الطلب السابق دون بحث جديد',{exact:true}).first();
-   await recover.or(page.getByText('احفظ الرحلة',{exact:true})).first().waitFor({timeout:20000});
-   if(await recover.isVisible()){await snap('03-recover');await recover.click()}
+   await recover.waitFor({timeout:20000});
+   await recover.scrollIntoViewIfNeeded();await snap('03-recover');await recover.click();
   }
   await wait('احفظ الرحلة');
+  assert.equal(body.destination,sample.input.destination);
   assert.equal(body.fixedAppointments.length,1);assert.ok(!body.planning.basePlace);
+  assert.equal(body.fixedAppointments[0].start,900);assert.equal(body.planning.zone,'Europe/Madrid');
   assert.equal(host.generationCalls(),1);
-  await page.getByRole('tab',{name:/اليوم 2/}).first().click();await wait(fixed);await snap('04-plan');await page.getByRole('checkbox').last().click();await click('احفظ الرحلة');
+  await page.getByRole('tab',{name:/اليوم 2/}).first().click();await wait(fixed);await page.getByText(fixed,{exact:true}).last().scrollIntoViewIfNeeded();await snap('04-plan');await page.getByRole('checkbox').last().click();await click('احفظ الرحلة');
   await label('رجوع إلى رحلاتي').waitFor();await snap('05-saved');await label('رجوع إلى رحلاتي').click();
   await wait('Madrid — Sevilla');await snap('06-trips');
   await click('افتح البرنامج');
   await page.getByRole('tab',{name:/اليوم 2/}).first().click();await wait(fixed);await page.getByText(fixed,{exact:true}).last().scrollIntoViewIfNeeded();await snap('07-reopened');
   const before=await models.at(-1);
-  await click('معاينة وقت آخر');await label('الساعة 12').click();await click('معاينة التعديل');await wait('حفظ التعديل');await snap('08-preview');
+  assert.equal(before.journey.referencePlan.strategy,'reference_model');
+  assert.equal(before.journey.referencePlan.days.length,4);
+  await click('معاينة وقت آخر');await label('الساعة 12').click();await click('معاينة التعديل');await wait('حفظ التعديل');await page.getByText('حفظ التعديل',{exact:true}).scrollIntoViewIfNeeded();await snap('08-preview');
   await click('حفظ التعديل');await wait('حُفظ وقت الزيارة');await page.getByText(fixed,{exact:true}).last().scrollIntoViewIfNeeded();await snap('09-edited');
   await label('رجوع إلى رحلاتي').click();await click('افتح البرنامج');
   await page.getByRole('tab',{name:/اليوم 2/}).first().click();
   await page.getByText(fixed,{exact:true}).last().scrollIntoViewIfNeeded();await snap('10-persisted');
   const after=await models.at(-1),visits=m=>m.journey.referencePlan.days[1].visits;
+  assert.ok(events.filter(([m,p,status])=>m==='GET'&&p==='/trips/'+before.id+'/model'&&status===200).length>=4);
   assert.equal(before.revision,2);assert.equal(after.revision,3);
   assert.equal(before.id,after.id);
   assert.equal(visits(before)[0].id,visits(after)[0].id);
@@ -100,6 +108,8 @@ async function run(browser,tag){
   assert.equal(visits(before)[1].start,900);assert.deepEqual(visits(after)[1],visits(before)[1]);
   assert.equal(host.generationCalls(),1);
   assert.equal(events.filter(([,p])=>p==='/itineraries/jobs').length,1);
+  assert.equal(events.filter(([m,p])=>m==='GET'&&p==='/itineraries/request-id').length,1);
+  assert.ok(events.some(([m,p,status])=>m==='GET'&&p==='/itineraries/'+body.requestId&&status===200));
   assert.ok(events.some(([m,p])=>m==='GET'&&p==='/itineraries/jobs/'+body.requestId));
   assert.equal(events.some(line=>line[3]==='reply dropped'),lost);
   assert.equal(events.filter(([m,p])=>m==='POST'&&p==='/itineraries/'+body.requestId+'/approve').length,1);
