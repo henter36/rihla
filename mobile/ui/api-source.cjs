@@ -62,10 +62,12 @@ function datedFixtureConnection(root,token,health) {
   return true;
 }
 
-function createApiSource({base, token, health, fetcher = globalThis.fetch, timeoutMs = 15000}) {
+function createApiSource({base, token, health, calibration=false, fetcher = globalThis.fetch, timeoutMs = 15000}) {
   if (!base || !token) throw new Error('عنوان الخادم والرمز مطلوبان');
   const root = trimSlashes(base);
   const operatorPilot = validateOperatorConnection(root,token,health);
+  const rehearsal=calibration?require('./traveler-calibration.cjs'):null;
+  if(calibration&&(!operatorPilot||!rehearsal.calibrationHealth(health)))throw new Error('Unexpected calibration transport');
   const datedFixture=datedFixtureConnection(root,token,health);
   async function call(method, path, body) {
     const headers = {Authorization: 'Bearer ' + token, ...referenceHeaders(health)};
@@ -86,7 +88,7 @@ function createApiSource({base, token, health, fetcher = globalThis.fetch, timeo
   // Read the dedicated fixed ID before dispatch. Even a lost tab must not resend
   // a known job. The server's durable claim still guards host restarts.
   async function acceptOperatorJob(body){
-    const request=prepareOperatorRequest(body);
+    const request=rehearsal?rehearsal.prepareCalibration(body):prepareOperatorRequest(body);
     try{return await call('GET','/itineraries/jobs/'+encodeURIComponent(request.requestId))}catch(e){
       if(e.status!==404||e.code!=='NOT_FOUND')throw e;
     }
