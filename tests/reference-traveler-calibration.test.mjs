@@ -32,8 +32,9 @@ async function ready(call,path,host){
  }
  assert.fail('No draft');
 }
-test('CAL-03 uses operator claim, recovery and edit with one Madrid appointment',async t=>{
- const host=createTravelerCalibration();
+for(const scenario of ['standard','excursion']){
+test('CAL-03 uses operator claim, recovery and edit with one Madrid appointment: '+scenario,async t=>{
+ const host=scenario==='standard'?createTravelerCalibration():createLiveCalibrationTest(scenario);
  t.after(()=>host.close());
  const base=await host.listen(),[owner]=host.accounts;
  const call=async(path,body,status=200)=>{
@@ -73,7 +74,15 @@ test('CAL-03 uses operator claim, recovery and edit with one Madrid appointment'
  assert.deepEqual(protectedVisit,fixed);
  assert.equal((await call(status)).status,'saved');
  assert.equal(host.generationCalls(),1);
+ if(scenario==='excursion'){
+  const {journey}=await call(trip+'/model');
+  assert.equal(journey.travelSegments.length,4);
+  assert.equal(journey.travelSegments[2].departAt,null);
+  assert.equal(journey.referencePlan.days[0].legs[0].toId,journey.lodging[0].chosenOptionId);
+  assert.equal(journey.dayBindings[2].lodgingGroupId,journey.lodging[0].id);
+ }
 });
+}
 
 for(const [scenario,reason] of Object.entries({success:null,moved:'fixed_changed',missing:'missing_leg',timeout:'timeout'})){
  test('CAL-03 isolated operator web '+scenario,async t=>{

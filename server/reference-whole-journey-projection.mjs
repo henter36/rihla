@@ -133,13 +133,13 @@ function checkedResult(response){
  return value;
 }
 
-export function projectWholeReferenceJourney({response,input,ownedAppointments}={}){
+export function projectWholeReferenceJourney({response,input,ownedAppointments,linearReview=false}={}){
  const {modelInput,ownedAppointments:expected}=referenceWholeInput(input);
  if(!isDeepStrictEqual(ownedAppointments,expected))throw fail('REFERENCE_PROTECTED_CONTEXT_REQUIRED');
  const raw=checkedResult(response);
  if(raw.result==='needs_input')return {status:'needs_input',question:raw.question.question,reason:raw.question.reason};
  const {plan:value}=normalizeReferenceEndpoints(raw);
- const {issues,pending}=inspectWholeJourneyConsistency(value,{expectedDates:modelInput,ownedAppointments});
+ const {issues,pending}=inspectWholeJourneyConsistency(value,{expectedDates:modelInput,ownedAppointments,linearReview});
  requestIssues(value,modelInput,issues);
  transportLabels(value.journey,issues);
  const projected=projectedPlan(value);

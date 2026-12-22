@@ -80,10 +80,26 @@ function partialLegTimeIssue(leg,day,format,from,to){
  catch{return 'LEG_DAY_REPRESENTATION_REVIEW'}
  return partialWindowIssue(values,lower,upper);
 }
-function legIssues(day,format,checkLeg){
+// Only a selected, bound overnight option can explain a stop before the
+// first visit. Do not introduce a visit or merge the model's two legs.
+function hotelAnchor(day,format,selected){
+ const [first,second]=day.legs;
+ if(!selected||!second||!day.visits.length||first.fromId!==day.id+':start'||
+    first.toId!==selected||second.fromId!==selected||second.toId!==day.visits[0].id)return null;
+ const subjects=[...day.visits,...day.legs,...day.preliminaryOptions];
+ if(selected===day.id+':start'||selected===day.id+':end'||subjects.some(s=>s.id===selected))return null;
+ const arrive=instant(first.arriveAt),depart=instant(second.departAt);
+ if(arrive===null||depart===null)return null;
+ // Both original legs still undergo arithmetic, date and window checks.
+ const split=localMinute(arrive,day,format);
+ return {id:selected,start:split,finish:split,backwards:depart<arrive};
+}
+function legIssues(day,format,checkLeg,selected){
  const anchors=[{id:day.id+':start',finish:day.start},
   ...day.visits.map(v=>({id:v.id,start:v.start,finish:v.start+v.durationMinutes})),
   {id:day.id+':end',start:day.end}];
+ const hotel=hotelAnchor(day,format,selected);
+ if(hotel)anchors.splice(1,0,hotel);
  const expected=new Map(anchors.slice(1).map((to,i)=>[JSON.stringify([anchors[i].id,to.id]),{from:anchors[i],to}]));
  const issues=[];
  for(const leg of day.legs){
@@ -91,12 +107,13 @@ function legIssues(day,format,checkLeg){
   if(!edge){issues.push(issue('LEG_ADJACENCY_REVIEW',day.id,leg.id));continue}
   expected.delete(key);
   const code=checkLeg(leg,day,format,edge.from,edge.to);
-  if(code){issues.push(issue(code,day.id,leg.id))}
+  if(code)issues.push(issue(code,day.id,leg.id));
+  else if(edge.from.backwards)issues.push(issue('LEG_WINDOW_CONFLICT',day.id,leg.id));
  }
  for(const {to} of expected.values()){issues.push(issue('LEG_MISSING',day.id,to.id))}
  return issues;
 }
-function inspectSchedule(plan,checkLeg){
+function inspectSchedule(plan,checkLeg,hotels){
  const issues=[],seenDays=new Set(),seenSubjects=new Set();let previous='';
  for(const day of plan.days){
   const format=formatter(day.zone);
@@ -109,11 +126,11 @@ function inspectSchedule(plan,checkLeg){
    if(seenSubjects.has(subject.id)){issues.push(issue('SUBJECT_ID_DUPLICATE',day.id,subject.id))}
    seenSubjects.add(subject.id);
   }
-  issues.push(...visitIssues(day),...legIssues(day,format,checkLeg));
+  issues.push(...visitIssues(day),...legIssues(day,format,checkLeg,hotels?.get(day.id)));
  }
  return issues;
 }
 
 // Existing callers stay strict; only the new task reader uses partial checks.
 export function inspectReferenceSchedule(plan){return inspectSchedule(plan,legTimeIssue)}
-export function inspectPartialReferenceSchedule(plan){return inspectSchedule(plan,partialLegTimeIssue)}
+export function inspectPartialReferenceSchedule(plan,hotels){return inspectSchedule(plan,partialLegTimeIssue,hotels)}
