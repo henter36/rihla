@@ -103,6 +103,11 @@ function MoreDetails({form,onChange}){
    <Radio label="التنقل" options={form.wholeJourney?[automaticChoice,...mobilityChoices]:mobilityChoices} value={form[modeKey]??''} onChange={v=>set(modeKey,v)}/>
    <DayHours form={form} onChange={onChange}/>
    <FixedAppointments form={form} onChange={onChange}/>
+   {form.wholeJourney&&form.fixed?.length>0&&<>
+    <Txt weight="semibold">توقيت المواعيد الثابتة</Txt>
+    <Txt style={s.caption}>اختر التوقيت إذا كانت جميع مواعيدك في المنطقة الزمنية نفسها.</Txt>
+    <Radio label="توقيت المواعيد الثابتة" options={[{value:'',label:'غير محدد'},...nt.ZONES.map(z=>({...z,label:z.value.split('/').at(-1).replaceAll('_',' ')}))]} value={form.appointmentZone??''} onChange={v=>set('appointmentZone',v)}/>
+   </>}
   </>}
  </View>;
 }

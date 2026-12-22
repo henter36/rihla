@@ -22,6 +22,7 @@ function buildWholeGeneration(f,id,consent,now=Date.now()){
  const {mode,start,end,basePlace}=body.planning;
  // No city inferred from a multi-stop destination, and no UI defaults attributed to the traveler.
  const planning={};
+ if(body.fixedAppointments.length&&f.appointmentZone)planning.zone=f.appointmentZone;
  if(basePlace)planning.basePlace=basePlace;
  if(mode)planning.mobility={kind:'prefer',modes:[mode]};
  if(f.selectedHours?.start||f.start!=='09:00')planning.start=start;
