@@ -225,17 +225,37 @@ test('known daily transfer endpoints inside a complete major journey interval ar
  }
 });
 
-test('unknown transport duration and an exact shared endpoint do not prove an overlap',()=>{
- for(const [segmentIndex,field,at] of [
-  [0,'arriveAt','2026-12-22T14:00:00+01:00'],
-  [2,'departAt','2026-12-25T10:30:00+01:00']
+test('an exact shared endpoint can reverse a local transfer without overlapping the visit',()=>{
+ for(const [segmentIndex,field,at,dayId,subjectId] of [
+  [0,'arriveAt','2026-12-22T14:00:00+01:00','d1','d1-l1'],
+  [2,'departAt','2026-12-25T10:30:00+01:00','d4','d4-l2']
  ]){
   const value=fixture(),segment=value.journey.travelSegments[segmentIndex];
   Object.assign(segment,{departAt:null,arriveAt:null,durationMinutes:null,[field]:at});
   const result=inspect(value);
-  assert.deepEqual(result.issues,[]);
+  // The visit touches the flight correctly, but its transfer is entirely
+  // before the inbound arrival or entirely after the outbound departure.
+  assert.deepEqual(result.issues,[{code:'WHOLE_TRANSPORT_ORDER_CONFLICT',dayId,subjectId}]);
   assert.ok(result.pending.some(d=>d.code==='WHOLE_TRANSPORT_TIMING_UNKNOWN'));
  }
+});
+
+test('a transfer can start at arrival or end at departure even with partial transport timing',()=>{
+ const value=fixture(),[flight,train,back]=value.journey.travelSegments;
+ Object.assign(flight,{departAt:null,arriveAt:'2026-12-22T12:00:00Z',durationMinutes:null});
+ Object.assign(train,{departAt:null,arriveAt:null,durationMinutes:null});
+ Object.assign(back,{departAt:'2026-12-25T12:00:00+01:00',arriveAt:null,durationMinutes:null});
+ const before=structuredClone(value),result=inspect(value);
+ assert.deepEqual(result.issues,[]);
+ assert.equal(result.pending.filter(d=>d.code==='WHOLE_TRANSPORT_TIMING_UNKNOWN').length,3);
+ assert.deepEqual(value,before);
+});
+
+test('only known occupied times constrain the stay, not unused hours in a day window',()=>{
+ const value=fixture();
+ value.days[0].start=0;
+ value.days.at(-1).end=1440;
+ assert.deepEqual(inspect(value),{issues:[],pending:[]});
 });
 
 function excursion(){
