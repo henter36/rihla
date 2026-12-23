@@ -107,6 +107,25 @@ export function calibrationTestClaims(runId){
  return row.number==='04'?madrid(row.input):singleCity(row);
 }
 
+// Synthetic CAL-04 shape only. Exercise the real normalizer and validation
+// via the injected transport, including the raw "start" hotel endpoint.
+function conditionalMadrid(claims){
+ const [arrival,,excursion,departure]=claims.days;
+ Object.assign(arrival.legs[0],{fromId:'start',mode:'taxi'});
+ arrival.legs[1].mode='walk';
+ for(const segment of claims.journey.travelSegments){
+  Object.assign(segment,{departAt:null,arriveAt:null,durationMinutes:null,timing:clone(unknown),duration:clone(unknown)});
+ }
+ excursion.endPlace=clone(excursion.startPlace);
+ excursion.visits[0].durationMinutes=60;
+ excursion.visits.push(visit(excursion.visits[0],'d3-v2',870));
+ excursion.legs=legs(excursion.legs[0],excursion,'+01:00');
+ departure.startPlace=clone(arrival.endPlace);
+ departure.visits=[];
+ departure.legs=[{...departure.legs[0],toId:departure.id+':end',mode:'taxi',
+  durationMinutes:35,departAt:null,arriveAt:null,note:'تحقق من موعد الرحلة قبل مغادرة الفندق'}];
+}
+
 function moveTravelTimes(claims,number){
  const out=claims.journey.travelSegments[0],back=claims.journey.travelSegments.at(-1);
  if(number==='05')segmentTimes(out,out.departAt,'2027-02-15T12:05:00+02:00');
@@ -118,7 +137,7 @@ function moveTravelTimes(claims,number){
 }
 export function createCalibrationCaseTest(runId,{outcome='success',beforeReply}={}){
  const row=calibrationCase(runId),storage=calibrationStorage(runId);
- if(!row||!['success','timeout','conflict','travel-time'].includes(outcome))throw new Error('Unknown calibration scenario');
+ if(!row||!['success','timeout','conflict','travel-time','conditional'].includes(outcome)||(outcome==='conditional'&&row.number!=='04'))throw new Error('Unknown calibration scenario');
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-cal'+row.number+'-')));
  let calls=0,ledger,server;
  const transport=async(url,options)=>{
@@ -130,6 +149,7 @@ export function createCalibrationCaseTest(runId,{outcome='success',beforeReply}=
   }
   await beforeReply?.();
   const claims=calibrationTestClaims(runId);
+  if(outcome==='conditional')conditionalMadrid(claims);
   if(outcome==='travel-time')moveTravelTimes(claims,row.number);
   if(outcome==='conflict')claims.days[0].visits[0].start=0;
   return {ok:true,json:async()=>({status:'completed',model:'gpt-6.2-sol',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(claims)}]}]})};
