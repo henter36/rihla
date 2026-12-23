@@ -35,8 +35,8 @@ function pair(directory,run){
  const info=lstatSync(directory);
  check(info.isDirectory()&&info.uid===process.getuid()&&(info.mode&0o077)===0);
  const names=[run+'.claim.json',run+'.json'].map(name=>join(directory,name));
- const texts=names.map(read);
- check(isDeepStrictEqual(texts,names.map(read)));
+ const texts=names.map(path=>read(path));
+ check(isDeepStrictEqual(texts,names.map(path=>read(path))));
  return texts;
 }
 function validateClaim(claim,run,code){
@@ -66,11 +66,11 @@ function counters(report){
  const input=count(usage?.inputTokens),output=count(usage?.outputTokens);
  const searches=count(diagnostics?.searchCalls),completed=count(diagnostics?.completedSearchCalls);
  check(completed===null||searches===null||completed<=searches);
- check(searches===null||count(usage?.searchCalls)===null||usage.searchCalls===searches);
+ check(searches===null||count(usage?.searchCalls)===null||usage?.searchCalls===searches);
  const rated=report.costBasis==='estimated_from_reported_usage_not_invoice'&&
-  input!==null&&output!==null&&searches!==null&&count(usage?.cachedTokens)!==null&&usage.cachedTokens<=input;
+  input!==null&&output!==null&&searches!==null&&count(usage?.cachedTokens)!==null&&usage?.cachedTokens<=input;
  return {inputTokens:input,outputTokens:output,searchCalls:searches,completedSearchCalls:completed,
-  estimatedUsd:rated&&report.transport==='configured_provider'?money(usage.estimatedUsd):null,consulted:length(refs?.consulted),cited:length(refs?.cited),
+  estimatedUsd:rated&&report.transport==='configured_provider'?money(usage?.estimatedUsd):null,consulted:length(refs?.consulted),cited:length(refs?.cited),
   plannedDays:length(metrics?.plannedDates),visits:count(metrics?.scheduledVisits),lodgingNights:count(metrics?.lodgingNights),
   mainSegments:count(metrics?.mainTransportSegments),issues:length(report.projected?.issues),pending:length(report.projected?.pending)};
 }
