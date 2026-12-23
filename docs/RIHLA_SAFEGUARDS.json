@@ -6067,7 +6067,7 @@
         },
         {
           "file": "server/wishlist-source-store.mjs",
-          "contains": "exact(raw,['placeId','name','address','point','retention','expiresAt'])"
+          "contains": "exact(raw,['placeId','savedLabel','expiresAt'])"
         }
       ],
       "gap": "وصل داخلي للإضافة والمطابقة في مخزن SQLite المملوك فقط؛ الواجهة العامة لا تستدعيه. لا يُفعّل قبل اعتماد العقد والخصوصية وتصدير البيانات والتنظيف والمحول الموثوق."
@@ -6075,16 +6075,17 @@
     {
       "id": "wishlist.search-source-retention",
       "area": "مصدر الرغبات",
-      "rule": "لا تُحفظ إلا حقول الهوية التي أثبت محول المصدر الخادمي حق الاحتفاظ بها؛ لا استجابة مزود خام ولا نص بحث أو ساعات. انتهاء مرجع البحث يمنع قراءته، وتزال السجلات المنتهية في التنظيف؛ حذف الرحلة يزيل مراجعها.",
+      "rule": "يُحفظ خلف مرجع البحث معرّف المكان، ومعه الاسم والعنوان من مصدر مستقل مؤهل إن وُجدا. لا اسم أو عنوان أو إحداثيات من رد Google المباشر، ولا استجابة مزود خام ولا نص بحث أو ساعات. انتهاء المرجع يمنع قراءته، وتزال السجلات المنتهية في التنظيف؛ حذف الرحلة يزيل مراجعها.",
       "value": "انتهاء يقدمه محول المصدر المخوّل؛ لا مدة افتراضية أو مدة إنتاج معتمدة بعد.",
       "decision": {
-        "by": "design",
-        "ref": "#605 / #694"
+        "by": "owner",
+        "date": "2026-12-19",
+        "ref": "#529 / 7853748396; #728"
       },
       "evidence": [
         {
           "file": "server/wishlist-source-store.mjs",
-          "contains": "raw.retention!=='allowed'"
+          "contains": "savedLabel:validateSavedLabel(raw.savedLabel)"
         },
         {
           "file": "server/wishlist-source-store.mjs",
@@ -6260,7 +6261,7 @@
     {
       "id": "wishlist.selected-place-retention",
       "area": "مصدر الرغبات",
-      "rule": "السماح المرحلي بحفظ نتيجة البحث لا يعني السماح بحفظ هوية المكان والاسم والعنوان في رغبة دائمة. يتطلب الحفظ قرارًا صريحًا من محول موثوق، ولا تنسخ الإحداثيات أو الرد الخام إلى الرغبة. بدون صلاحية الحفظ لا تغيير في القائمة.",
+      "rule": "السماح المرحلي بمرجع البحث لا يعني السماح بحفظ رغبة دائمة؛ يتطلب الحفظ قرارًا صريحًا من محول موثوق، وبدونه لا تغيير في القائمة. لا يُكتب نص المزود في صف القائمة، وغياب الاسم أو العنوان المؤهل لا يمنع اختيار المكان.",
       "value": null,
       "decision": {
         "by": "design",
@@ -6277,6 +6278,52 @@
         }
       ],
       "gap": "المحول الموثوق وحقوق الاحتفاظ الفعلية لكل مصدر والتصدير ضمن طلب الحساب مطلوبة قبل التفعيل. لا مدة أو حق حفظ مفترض."
+    },
+    {
+      "id": "wishlist.saved-label",
+      "area": "مصدر الرغبات",
+      "rule": "لكل حقل محفوظ من الاسم والعنوان مصدره ومرجعه وإسناده وتاريخه، ولا يُقبل Google مصدرًا. القراءة القديمة تعرض «مكان محفوظ» بدل الحقل الغائب أو المشروط بإسناد. سحب الحق يزيل الحقل وحده لا الرغبة. النص البديل لا يُرسل إلى بحث الساعات ولا يدخل الجدول. ويشمل السحب المراجع المرحلية للمكان نفسه من المصدر نفسه، دون المصادر المستقلة. وعند الترقية يُزال النص السابق بلا مصدر من الرغبات المرتبطة بمعرّف مكان ومن المراجع المرحلية، ولا تُمس نصوص المسافر.",
+      "value": null,
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-19",
+        "ref": "#529 / 7853748396; #728"
+      },
+      "evidence": [
+        {
+          "file": "server/wishlist-saved-label.mjs",
+          "contains": "new Set(['model_research','open_data','owned'])"
+        },
+        {
+          "file": "server/wishlist-saved-label.mjs",
+          "contains": "field&&field.attribution===null?field.value:PLACE_LABEL_UNAVAILABLE"
+        },
+        {
+          "file": "server/wishlist-saved-label.mjs",
+          "contains": "write(tripId,itemId,{...label,[field]:null})"
+        },
+        {
+          "file": "server/wishlist-evidence.mjs",
+          "contains": "[item.title, item.place].includes(PLACE_LABEL_UNAVAILABLE)"
+        },
+        {
+          "file": "server/privacy-delete-runner.mjs",
+          "contains": "owned_wishlist_saved_labels"
+        },
+        {
+          "file": "server/wishlist-source-store.mjs",
+          "contains": "!sameLabelSource(current,withdrawn)"
+        },
+        {
+          "file": "server/wishlist-place-selection.mjs",
+          "contains": "export function clearLegacyPlaceText(db)"
+        },
+        {
+          "file": "tests/wishlist-label-upgrade-605.test.mjs",
+          "contains": "erasure and restore cover a really chosen result"
+        }
+      ],
+      "gap": "داخلي وغير مفعّل. الصور المحفوظة والتصدير الجديد والقراءة اللحظية ضمن القائمة ومطابقة الساعات بالمعرّف لم تُنفّذ. أهلية المصدر واشتراط الإسناد يقررهما المحول الموثوق، ولا يستنتجهما التخزين."
     },
     {
       "id": "research.wishlist-hours-refresh-cas",
