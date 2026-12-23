@@ -1,8 +1,9 @@
 // Wishlist revisions are independent of itinerary revisions. The list is
 // private to its owner; candidate references are not booking or route evidence.
 import {randomUUID} from 'node:crypto';
-import {initializeWishlistPlaceIdentities,wishlistPlaceIdentities,validateSourceSelection,applySourceSelection} from './wishlist-place-selection.mjs';
+import {initializeWishlistPlaceIdentities,wishlistPlaceIdentities,validateSourceSelection,applySourceSelection,clearLegacyPlaceText} from './wishlist-place-selection.mjs';
 import {legacyLabel,wishlistSavedLabels} from './wishlist-saved-label.mjs';
+import {revokeStagedLabelField} from './wishlist-source-store.mjs';
 import {publicEvidence,wishlistEvidenceAccess} from './wishlist-evidence.mjs';
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -18,7 +19,10 @@ export function initializeWishlists(db,owned){
  db.exec(`CREATE TABLE IF NOT EXISTS ${table}(
  owner_id TEXT NOT NULL,trip_id TEXT NOT NULL,revision INTEGER NOT NULL CHECK(revision>=1),body TEXT NOT NULL,
  PRIMARY KEY(owner_id,trip_id),${fk});`);
- if(owned)initializeWishlistPlaceIdentities(db);
+ if(owned){
+  initializeWishlistPlaceIdentities(db);
+  clearLegacyPlaceText(db);
+ }
 }
 function validateItem(raw){
  if(!only(raw,['title','place','duration','candidateId','note','source'])||!text(raw.title,200)||!text(raw.place,300)){throw fail('WISHLIST_INPUT_INVALID',400)}
@@ -55,12 +59,9 @@ export function wishlistAccess(db,ownerId,{owned,clock=Date.now,retainSelection}
   return {tripId,revision:row.revision,items};
  }
  // The older item shape has no attribution, so it shows a neutral text for a
- // field that needs one. The stored row never holds the label itself.
+ // field that needs one. A matched wish is never shown from its stored row.
  function shown(tripId,items){
-  return items.map(item=>{
-   const label=labels?.read(tripId,item.id);
-   return label?{...item,...legacyLabel(label)}:item;
-  });
+  return items.map(item=>identities?.read(tripId,item.id)?{...item,...legacyLabel(labels.read(tripId,item.id))}:item);
  }
  // One read snapshot: a list revision is never shown with another version's label.
  function consistent(read){
@@ -125,7 +126,8 @@ export function wishlistAccess(db,ownerId,{owned,clock=Date.now,retainSelection}
   revokeWishlistLabelField(tripId,{baseRevision,itemId,field}){
    return mutate(tripId,baseRevision,items=>{
     if(!items.some(item=>item.id===itemId)){throw fail('WISHLIST_ITEM_NOT_FOUND',404)}
-    labels.revoke(tripId,itemId,field);
+    const withdrawn=labels.revoke(tripId,itemId,field);
+    revokeStagedLabelField(db,ownerId,identities.read(tripId,itemId),field,withdrawn);
     return items;
    });
   },

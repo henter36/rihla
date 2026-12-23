@@ -42,9 +42,19 @@ export function validateSavedLabel(raw){
  const label={name:readField(raw.name,'name'),address:readField(raw.address,'address')};
  return label.name||label.address?label:null;
 }
+// Withdrawn rights follow the source, not the copy of its text. Two records that
+// name the same page are one source; without a page, the credit tells them apart.
+export const sameLabelSource=(a,b)=>a.source===b.source&&a.sourceRef===b.sourceRef&&
+ (a.sourceRef!==null||(a.attribution?.name===b.attribution?.name&&a.attribution?.url===b.attribution?.url));
 const plain=field=>field&&field.attribution===null?field.value:PLACE_LABEL_UNAVAILABLE;
 export const legacyLabel=label=>({title:plain(label?.name),place:plain(label?.address)});
 
+// The erasure runner blocks writes for a disabled account, whose rows already
+// await deletion. An upgrade skips them, so one such account cannot stop the rest.
+export function liveOwnerClause(db,table){
+ const guarded=db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?").get(`privacy_live_${table}_UPDATE`);
+ return guarded?` AND EXISTS(SELECT 1 FROM session_accounts s WHERE s.id=${table}.owner_id AND s.enabled=1)`:'';
+}
 export function initializeWishlistSavedLabels(db){
  db.exec(`CREATE TABLE IF NOT EXISTS owned_wishlist_saved_labels(
  owner_id TEXT NOT NULL,trip_id TEXT NOT NULL,item_id TEXT NOT NULL,body TEXT NOT NULL,
@@ -72,6 +82,7 @@ export function wishlistSavedLabels(db,ownerId){
    if(!FIELDS.includes(field))throw invalid();
    if(!label?.[field])throw fail('WISHLIST_LABEL_NOT_FOUND',404);
    write(tripId,itemId,{...label,[field]:null});
+   return label[field];
   }
  };
 }

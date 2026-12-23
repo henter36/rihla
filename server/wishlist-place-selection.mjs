@@ -3,7 +3,7 @@
 // reference, which must never be treated as server-verified place identity.
 import {wishlistSourceAccess} from './wishlist-source-store.mjs';
 import {wishlistEvidenceAccess} from './wishlist-evidence.mjs';
-import {initializeWishlistSavedLabels,legacyLabel,PLACE_LABEL_UNAVAILABLE} from './wishlist-saved-label.mjs';
+import {initializeWishlistSavedLabels,legacyLabel,liveOwnerClause,PLACE_LABEL_UNAVAILABLE} from './wishlist-saved-label.mjs';
 
 const fail=(code,status)=>Object.assign(new Error(code),{code,status});
 const id=x=>typeof x==='string'&&x.trim().length>0&&x.length<=256&&!/[\x00-\x1f\x7f]/.test(x);
@@ -14,6 +14,27 @@ export function initializeWishlistPlaceIdentities(db){
  PRIMARY KEY(owner_id,trip_id,item_id),UNIQUE(owner_id,trip_id,place_id),
  FOREIGN KEY(owner_id,trip_id) REFERENCES owned_trips(owner_id,id) ON DELETE CASCADE);`);
  initializeWishlistSavedLabels(db);
+}
+
+// Before #728 a matched wish kept the provider's name and address in its list
+// row with no source. Rows tied to a place ID lose that text and nothing else;
+// the revision moves because the visible list changed. A traveler's own text wish
+// has no place ID and is never touched. Safe to run on every start.
+export function clearLegacyPlaceText(db){
+ const outdated=db.prepare(`SELECT owner_id,trip_id,revision,body FROM owned_wishlists WHERE EXISTS(
+  SELECT 1 FROM json_each(owned_wishlists.body) item JOIN owned_wishlist_place_identities p
+  ON p.owner_id=owned_wishlists.owner_id AND p.trip_id=owned_wishlists.trip_id AND p.item_id=json_extract(item.value,'$.id')
+  WHERE json_extract(item.value,'$.title')<>? OR json_extract(item.value,'$.place')<>?)${liveOwnerClause(db,'owned_wishlists')}`);
+ const rows=outdated.all(PLACE_LABEL_UNAVAILABLE,PLACE_LABEL_UNAVAILABLE);
+ const update=db.prepare('UPDATE owned_wishlists SET revision=revision+1,body=? WHERE owner_id=? AND trip_id=? AND revision=?');
+ for(const row of rows){
+  const identities=wishlistPlaceIdentities(db,row.owner_id);
+  const items=JSON.parse(row.body).map(item=>identities.read(row.trip_id,item.id)?
+   {...item,title:PLACE_LABEL_UNAVAILABLE,place:PLACE_LABEL_UNAVAILABLE}:item);
+  // Another connection may have changed the list; it is then handled next start,
+  // and reads never show the stored text of a matched wish in the meantime.
+  update.run(JSON.stringify(items),row.owner_id,row.trip_id,row.revision);
+ }
 }
 
 export function wishlistPlaceIdentities(db,ownerId){

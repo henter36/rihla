@@ -4,7 +4,7 @@
 // source allows it, the attributed label. No Google name, address or point, no
 // search query, raw provider response or opening-hours proof is stored. A reference identifies a result, not an approval or a booking.
 import {randomUUID} from 'node:crypto';
-import {validateSavedLabel} from './wishlist-saved-label.mjs';
+import {liveOwnerClause,sameLabelSource,validateSavedLabel} from './wishlist-saved-label.mjs';
 const fail=(code,status)=>Object.assign(new Error(code),{code,status});
 const opaque=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(x);
 const text=(x,max)=>typeof x==='string'&&x.trim().length>0&&x.length<=max&&!/[\x00-\x1f\x7f]/.test(x);
@@ -27,6 +27,25 @@ export function initializeWishlistSources(db){
   PRIMARY KEY(owner_id,trip_id,result_id),
   FOREIGN KEY(owner_id,trip_id) REFERENCES owned_trips(owner_id,id) ON DELETE CASCADE);
   CREATE INDEX IF NOT EXISTS owned_wishlist_sources_expiry ON owned_wishlist_sources(expires_at);`);
+ // References staged before #728 held a name, an address and a point with no
+ // source. Only the place ID may stay, so the reference can still be chosen.
+ db.exec(`UPDATE owned_wishlist_sources
+  SET body=json_object('placeId',json_extract(body,'$.placeId'),'savedLabel',NULL)
+  WHERE json_type(body,'$.savedLabel') IS NULL${liveOwnerClause(db,'owned_wishlist_sources')};`);
+}
+
+// Runs inside the transaction that withdraws a field from a saved wish. Every
+// live reference of this owner to the same place and source loses that field, so
+// choosing it again cannot bring the text back. Independent sources are kept.
+export function revokeStagedLabelField(db,ownerId,placeId,field,withdrawn){
+ const update=db.prepare('UPDATE owned_wishlist_sources SET body=? WHERE owner_id=? AND trip_id=? AND result_id=?');
+ const rows=db.prepare("SELECT trip_id,result_id,body FROM owned_wishlist_sources WHERE owner_id=? AND json_extract(body,'$.placeId')=?").all(ownerId,placeId);
+ for(const row of rows){
+  const {savedLabel}=JSON.parse(row.body),current=savedLabel?.[field];
+  if(!current||!sameLabelSource(current,withdrawn))continue;
+  const body={placeId,savedLabel:validateSavedLabel({...savedLabel,[field]:null})};
+  update.run(JSON.stringify(body),ownerId,row.trip_id,row.result_id);
+ }
 }
 
 // The adapter takes the authenticated owner from the server, never the request
@@ -70,7 +89,8 @@ export function wishlistSourceAccess(db,ownerId,{clock=Date.now}={}){
    if(!opaque(resultId))throw missing();
    const row=select.get(ownerId,tripId,resultId,now());
    if(!row)throw missing();
-   return {resultId,...JSON.parse(row.body),expiresAt:row.expires_at};
+   const {placeId,savedLabel}=JSON.parse(row.body);
+   return {resultId,placeId,savedLabel:validateSavedLabel(savedLabel??null),expiresAt:row.expires_at};
   },
   purgeExpired(){
    return Number(removeExpired.run(ownerId,now()).changes);

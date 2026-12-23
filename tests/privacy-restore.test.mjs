@@ -10,6 +10,7 @@ import {openFixtureDeletionRunner} from '../server/privacy-delete-runner.mjs';
 import {openErasureJournal} from '../server/privacy-erasure-journal.mjs';
 import {PRIVACY_GRACE_MS} from '../server/privacy-requests.mjs';
 import {sanitizeFixtureBackup,PRIVATE_BACKUP_MAX_MS} from '../server/privacy-restore.mjs';
+import {PLACE_LABEL_UNAVAILABLE} from '../server/wishlist-saved-label.mjs';
 const start=Date.parse('2027-01-01T08:00:00Z');
 const trip=id=>({id,revision:1,days:[{id:'d1',date:'2027-01-02',zone:'Europe/Madrid',startPlace:'Base',endPlace:'Base',start:540,end:1080,mode:'walk',activities:[]}],routes:[]});
 test('offline restore replays independent completed and pending claims and rejects expired or missing journals',t=>{
@@ -60,7 +61,9 @@ test('offline restore replays independent completed and pending claims and rejec
  assert.deepEqual(restored.prepare('SELECT owner_id FROM owned_wishlist_saved_labels').all().map(row=>row.owner_id),['owner_C']);
  assert.deepEqual(restored.prepare('SELECT owner_id,place_id FROM owned_wishlist_place_identities').all().map(row=>[row.owner_id,row.place_id]),[['owner_C','source-C']]);
  const restoredOwner=openOwnedStore(staged,{ownerId:'owner_C',clock:()=>now});handles.push(restoredOwner);
- assert.deepEqual(restoredOwner.readWishlist('trip-C'),kept);
+ // A list row tied to a place ID before #728 keeps the wish but not its unsourced text.
+ assert.deepEqual(restoredOwner.readWishlist('trip-C'),{...kept,revision:2,items:[{...kept.items[0],title:PLACE_LABEL_UNAVAILABLE,place:PLACE_LABEL_UNAVAILABLE}]});
+ assert.ok(!restored.prepare('SELECT body FROM owned_wishlists').get().body.includes('Private C'));
  const restoredSessions=openSessions(staged,{clock:()=>now});handles.push(restoredSessions);
  assert.equal(restoredSessions.resolve(tokenC),null);
  assert.ok(restoredSessions.issue('owner_C').token);
