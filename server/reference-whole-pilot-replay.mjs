@@ -1,3 +1,4 @@
+import {calibrationCase} from './reference-whole-calibration-cases.mjs';
 // Read-only replay of the one approved whole-journey public case.
 // The supplied files are claims, not proof of provider execution or evidence.
 // No dispatch, booking, traveler store, or re-use of the paid authorization.
@@ -24,13 +25,15 @@ function expected(claim,env){
  return wholeReferencePilotPlan({...env,RIHLA_PLAN_MODEL:claim.model});
 }
 function matchingClaim(claim,plan,env){
- return claim.runId===selectWholePilot({...env,RIHLA_PLAN_MODEL:claim.model}).runId&&claim.caseId===plan.caseId&&claim.status==='started'&&
+ const selected=selectWholePilot({...env,RIHLA_PLAN_MODEL:claim.model});
+ const newCase=calibrationCase(selected.runId);
+ return (!newCase||claim.requestId===newCase.requestId)&&claim.runId===selected.runId&&claim.caseId===plan.caseId&&claim.status==='started'&&
   claim.providerExecution==='unknown'&&['configured_provider','injected_test'].includes(claim.transport)&&
   isDeepStrictEqual(claim.identity,plan.identity)&&isDeepStrictEqual(claim.settings,plan.settings)&&
   claim.requestFingerprint===hash(JSON.stringify(plan.requestBody));
 }
 function matchingReport(report,claim,plan){
- return ['runId','caseId','model','requestFingerprint','transport'].every(key=>report[key]===claim[key])&&
+ return ['runId','caseId','model','requestFingerprint','transport','approvalRef','requestId'].every(key=>report[key]===claim[key])&&
   report.requestedModel===claim.model&&isDeepStrictEqual(report.identity,plan.identity)&&
   isDeepStrictEqual(report.expectedIdentity,plan.identity)&&isDeepStrictEqual(report.settings,plan.settings)&&
   report.status==='reported'&&report.providerExecution==='response_returned'&&

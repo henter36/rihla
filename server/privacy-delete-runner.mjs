@@ -8,10 +8,11 @@ import {initializeGenerationJobMetadata,purgeExpiredGenerationDrafts} from './ge
 import {purgeExpiredPrivacyExports} from './privacy-exports.mjs';
 import {initializeBookingPlaceEvidence} from './booking-place-evidence-store.mjs';
 import {initializeFlightCorrelation} from './booking-flight-correlation.mjs';
-import {initializeWishlistPlaceIdentities} from './wishlist-place-selection.mjs';
+import {initializeWishlistPlaceIdentities,clearLegacyPlaceText} from './wishlist-place-selection.mjs';
+import {initializeWishlistSources} from './wishlist-source-store.mjs';
 import {SUPPORT_ERASURE_TABLES,supportErasurePresent,eraseSupportOwnerRows,supportErasureOwnerIds} from './privacy-support-erasure.mjs';
 const fail=code=>Object.assign(Error(code),{code});
-const ownedTables=['owned_generation_queue','owned_generation_drafts','owned_privacy_exports','owned_confirmed_places','owned_wishlist_place_identities','owned_wishlists','owned_wishlist_evidence','owned_wishlist_receipts','owned_booking_mail_aliases','owned_booking_messages','owned_booking_reply_reviews','owned_booking_requests','owned_booking_place_evidence','owned_booking_flight_correlations','owned_booking_inbox','owned_booking_mail_deliveries','owned_proposals','owned_trips','owned_preferences','owned_attempts','owned_sources','owned_privacy_requests'];
+const ownedTables=['owned_generation_queue','owned_generation_drafts','owned_privacy_exports','owned_confirmed_places','owned_wishlist_saved_labels','owned_wishlist_sources','owned_wishlist_place_identities','owned_wishlists','owned_wishlist_evidence','owned_wishlist_receipts','owned_booking_mail_aliases','owned_booking_messages','owned_booking_reply_reviews','owned_booking_requests','owned_booking_place_evidence','owned_booking_flight_correlations','owned_booking_inbox','owned_booking_mail_deliveries','owned_proposals','owned_trips','owned_preferences','owned_attempts','owned_sources','owned_privacy_requests'];
 const expectedTables=new Set([...ownedTables,'session_accounts','account_sessions','privacy_erasure_receipts']);
 const MAX_TIME=8640000000000000;
 export function verifyFixtureErasureSchema(db){
@@ -30,7 +31,9 @@ function initialize(db){
   initializeBookingPlaceEvidence(db);
   initializeFlightCorrelation(db);
   initializeWishlistPlaceIdentities(db);
+  initializeWishlistSources(db);
   verifyFixtureErasureSchema(db);
+  clearLegacyPlaceText(db);
   db.exec(`CREATE TABLE IF NOT EXISTS privacy_erasure_receipts(
    id TEXT PRIMARY KEY NOT NULL,kind TEXT NOT NULL,status TEXT NOT NULL,
    created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,executed_at INTEGER,

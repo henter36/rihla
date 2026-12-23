@@ -1,4 +1,4 @@
-import {liveCalibration,CALIBRATION_TIMEOUT_MS} from './reference-whole-pilot-selection.mjs';
+import {calibrationHoldMs} from './reference-whole-pilot-selection.mjs';
 import {observeProvider} from './operations.mjs';
 // Only in-flight duplicate suppression. Never cache or share provider data.
 import {dailyLimit,openUsageLedger,usagePath} from './provider-usage.mjs';
@@ -37,7 +37,7 @@ async function metered(provider,operation,{env=process.env,fetcher=fetch,ledger,
  const rates=provider==='openai'?openAIRate(env,model):null;
  const owned=!ledger,l=ledger??openUsageLedger(usagePath(env));
  try{
-  const hold=provider==='openai'&&liveCalibration(env)?CALIBRATION_TIMEOUT_MS+60000:undefined;
+  const hold=provider==='openai'?calibrationHoldMs(env):undefined;
   const started=l.reserve(provider,operation,limit,clock(),descriptor,hold);
   let raw;
   try{raw=await invoke();}catch(e){

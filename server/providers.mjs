@@ -1,6 +1,6 @@
 import {request as httpsRequest} from 'node:https';
 import {request as httpRequest} from 'node:http';
-import {liveCalibration,CALIBRATION_TIMEOUT_MS,REHEARSAL} from './reference-whole-pilot-selection.mjs';
+import {calibrationTimeoutMs,REHEARSAL} from './reference-whole-pilot-selection.mjs';
 import {referencePlanBudget,REFERENCE_PILOT_TIMEOUT_MS} from './reference-plan-budget.mjs';
 import {expandedResearchLimits} from './research-model-budget.mjs';
 import {waypoint} from './routing-point.mjs';
@@ -86,7 +86,8 @@ async function receiveProviderResponse(fetcher,url,options,{signal,timeoutMs,onT
 }
 async function request(fetcher,url,options,provider,operation,env,{model,onTransportAttempt,ledger,signal,timeoutMs,onDiagnostic}={}){
  signal?.throwIfAborted();
- const native=fetcher===globalThis.fetch&&provider==='openai'&&liveCalibration(env)&&timeoutMs===CALIBRATION_TIMEOUT_MS;
+ const calibrationTimeout=calibrationTimeoutMs(env);
+ const native=fetcher===globalThis.fetch&&provider==='openai'&&calibrationTimeout!==null&&timeoutMs===calibrationTimeout;
  return meterProviderCall(provider,operation,{env,fetcher,model,ledger,descriptor:JSON.stringify([url,options.headers,options.body])},
   ()=>receiveProviderResponse(native?nativeCalibration:fetcher,url,options,{signal,timeoutMs,onTransportAttempt,onDiagnostic}));
 }
@@ -186,8 +187,8 @@ export async function requestReferencePlanPilot(input,{env=process.env,fetcher=g
   throw new ProviderError('BAD_INPUT','تشغيل المعايرة يحتاج تفعيلًا صريحًا ودفتر استخدام');
  }
  const shortTest=fetcher!==globalThis.fetch&&fetcher===env[REHEARSAL]&&fetcher.simulateTimeout===true;
- const calibrationTimeout=shortTest?1:CALIBRATION_TIMEOUT_MS;
- const timeoutMs=liveCalibration(env)?calibrationTimeout:REFERENCE_PILOT_TIMEOUT_MS;
+ const calibrationTimeout=calibrationTimeoutMs(env);
+ const timeoutMs=shortTest&&calibrationTimeout!==null?1:(calibrationTimeout??REFERENCE_PILOT_TIMEOUT_MS);
  return requestReferencePlan(input,{...options,env,fetcher,ledger},env.RIHLA_PLAN_MODEL,timeoutMs);
 }
 export async function computeRoute(input,{env=process.env,fetcher=fetch,signal,ledger}={}){if(!env.GOOGLE_MAPS_API_KEY){throw missing('Google Maps');}const modes={car:'DRIVE',walk:'WALK',transit:'TRANSIT'};if(!modes[input.mode]){throw new ProviderError('BAD_INPUT','وسيلة نقل غير مدعومة');}if(input.mode==='transit'&&Boolean(input.departureTime)===Boolean(input.arrivalTime)){throw new ProviderError('BAD_INPUT','حدد وقت المغادرة أو الوصول للنقل العام');}if(input.arrivalTime&&input.mode!=='transit'){throw new ProviderError('BAD_INPUT','وقت الوصول مخصص للنقل العام');}const origin=waypoint(input.originPlaceId,input.originPoint),destination=waypoint(input.destinationPlaceId,input.destinationPoint);if(!origin||!destination){throw new ProviderError('BAD_INPUT','نقطة انتقال غير صالحة');}const body={origin,destination,travelMode:modes[input.mode],languageCode:'ar',units:'METRIC',...(input.departureTime?{departureTime:input.departureTime}:{}),...(input.arrivalTime?{arrivalTime:input.arrivalTime}:{})};const raw=await request(fetcher,'https://routes.googleapis.com/directions/v2:computeRoutes',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':env.GOOGLE_MAPS_API_KEY,'X-Goog-FieldMask':'routes.duration,routes.distanceMeters,routes.legs.steps.travelMode,routes.legs.steps.transitDetails'+(input.mode==='transit'?',routes.legs.steps.staticDuration,routes.legs.steps.distanceMeters,routes.travelAdvisory.transitFare':'')},body:JSON.stringify(body)},'routes','compute_route',env,{signal,ledger});const route=raw.routes?.[0];if(!route||!/^\d+(\.\d+)?s$/.test(route.duration??'')){throw new ProviderError('NO_ROUTE','لم يرجع المزود مسارًا');}return {status:'provider_response',source:'Google Maps',retrievedAt:new Date().toISOString(),durationMinutes:Math.ceil(Number(route.duration.slice(0,-1))/60),distanceMeters:route.distanceMeters??null,legs:route.legs??[],...(input.mode==='transit'?{transitFare:route.travelAdvisory?.transitFare??null}:{}),note:'نتيجة مزود لحظية/مجدولة حسب الطلب؛ لا تحفظ تلقائيًا ولا تعني ضمان الوصول.'};}

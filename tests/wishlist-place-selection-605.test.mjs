@@ -9,7 +9,8 @@ import {initializeWishlistSources,wishlistSourceAccess} from '../server/wishlist
 import {initializeWishlistEvidence} from '../server/wishlist-evidence.mjs';
 
 const now=Date.parse('2027-01-01T08:00:00Z');
-const result=(placeId='museum',name='Museum',address='Calle Museo 1, Madrid')=>({placeId,name,address,point:{latitude:40.4,longitude:-3.7},retention:'allowed',expiresAt:now+60_000});
+const field=value=>({value,source:'model_research',sourceRef:'https://example.test/museum',attribution:null,retrievedAt:new Date(now).toISOString()});
+const result=(placeId='museum',name='Museum',address='Calle Museo 1, Madrid')=>({placeId,savedLabel:{name:field(name),address:field(address)},expiresAt:now+60_000});
 const manual={title:'my old wish',place:'Madrid',duration:75,note:'keep this',candidateId:'client_supplied',source:'manual'};
 function fixture(t){
  const dir=mkdtempSync(join(tmpdir(),'rihla-source-selection-')),path=join(dir,'store.sqlite');

@@ -11,7 +11,10 @@ import {openOwnedStore} from '../server/owned-store.mjs';
 import {openSessions} from '../server/account-sessions.mjs';
 import {openFixtureDeletionRunner} from '../server/privacy-delete-runner.mjs';
 import {PRIVACY_GRACE_MS} from '../server/privacy-requests.mjs';
+import {PLACE_LABEL_UNAVAILABLE} from '../server/wishlist-saved-label.mjs';
 const start=Date.parse('2027-01-01T08:00:00Z');
+// A wish tied to a place ID is never shown from the text of its stored list row.
+const neutral=list=>({...list,items:list.items.map(item=>({...item,title:PLACE_LABEL_UNAVAILABLE,place:PLACE_LABEL_UNAVAILABLE}))});
 const trip=id=>({id,revision:1,days:[{id:'d1',date:'2027-01-02',zone:'Europe/Madrid',startPlace:'Base',endPlace:'Base',start:540,end:1080,mode:'walk',activities:[]}],routes:[]});
 test('fixture erasure is deadline-bound, atomic on failure, retryable, owner-isolated and anonymized',t=>{
  const dir=mkdtempSync(join(tmpdir(),'rihla-erase-')),path=join(dir,'accounts.sqlite'),close=[];
@@ -37,6 +40,9 @@ test('fixture erasure is deadline-bound, atomic on failure, retryable, owner-iso
  const insertIdentity=raw.prepare('INSERT INTO owned_wishlist_place_identities VALUES(?,?,?,?)');
  insertIdentity.run('owner_A','trip-A',listA.items[0].id,'source-A');
  insertIdentity.run('owner_B','trip-B',listB.items[0].id,'source-B');
+ const insertLabel=raw.prepare('INSERT INTO owned_wishlist_saved_labels VALUES(?,?,?,?)');
+ insertLabel.run('owner_A','trip-A','label-A','{}');
+ insertLabel.run('owner_B','trip-B','label-B','{}');
  now+=PRIVACY_GRACE_MS-1;
  assert.deepEqual(runner.run(),{completed:0,failed:0});
  assert.ok(a.get('trip-A'));
@@ -47,10 +53,11 @@ test('fixture erasure is deadline-bound, atomic on failure, retryable, owner-iso
  assert.equal(a.listPrivacyRequests().find(x=>x.id===deletion.id).status,'in_progress');
  assert.ok(a.get('trip-A'));assert.ok(a.getProposal('proposal','trip-A'));
  assert.equal(a.getPreferences().interests[0],'nature');
- assert.deepEqual(a.readWishlist('trip-A'),listA);
- assert.deepEqual(b.readWishlist('trip-B'),listB);
+ assert.deepEqual(a.readWishlist('trip-A'),neutral(listA));
+ assert.deepEqual(b.readWishlist('trip-B'),neutral(listB));
  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM owned_wishlist_place_identities').get().n,2);
  assert.throws(()=>insertIdentity.run('owner_A','trip-A','late-item','late-source'),/PRIVACY_ACCOUNT_NOT_LIVE/);
+ assert.throws(()=>insertLabel.run('owner_A','trip-A','late-item','{}'),/PRIVACY_ACCOUNT_NOT_LIVE/);
  assert.throws(()=>a.addWishlistItem('trip-A',{baseRevision:1,item:{title:'Late item',place:'Park'}}),/PRIVACY_ACCOUNT_NOT_LIVE/);
  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM privacy_erasure_receipts').get().n,0);
  assert.equal(sessions.resolve(tokenA),null);
@@ -64,8 +71,9 @@ test('fixture erasure is deadline-bound, atomic on failure, retryable, owner-iso
  assert.equal(sessions.resolve(tokenA),null);assert.ok(sessions.resolve(tokenB));
  assert.throws(()=>sessions.issue('owner_A'),{code:'SESSION_ACCOUNT_DISABLED'});
  assert.ok(b.get('trip-B'));
- assert.deepEqual(b.readWishlist('trip-B'),listB);
+ assert.deepEqual(b.readWishlist('trip-B'),neutral(listB));
  assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM owned_wishlists WHERE owner_id=?').get('owner_A').n,0);
+ assert.deepEqual(raw.prepare('SELECT owner_id,item_id FROM owned_wishlist_saved_labels').all().map(row=>[row.owner_id,row.item_id]),[['owner_B','label-B']]);
  assert.deepEqual(raw.prepare('SELECT owner_id,place_id FROM owned_wishlist_place_identities').all().map(row=>[row.owner_id,row.place_id]),[['owner_B','source-B']]);
  const audit=raw.prepare('SELECT * FROM privacy_erasure_receipts ORDER BY kind').all();
  assert.equal(audit.length,2);

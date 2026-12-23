@@ -42,9 +42,9 @@ export function readWholePilotArtifacts(env,{allowMissing=false}={}){
   reportText:readArtifact(dir,runId+'.json',allowMissing)};
 }
 // This criterion applies to the fixed public benchmark, not general journeys.
-export function matchesWholePilotBenchmark(metrics){
+export function matchesWholePilotBenchmark(metrics,env={}){
  if(!metrics?.expectedDatesMatched||!metrics.expectedCityLabelsMatched)return false;
- const {expectedCityLabels}=wholeReferencePilotPlan({});
+ const {expectedCityLabels}=wholeReferencePilotPlan(env);
  const cities=metrics.cities.map(city=>city.trim().toLowerCase());
  let last=-1;
  for(const labels of expectedCityLabels){

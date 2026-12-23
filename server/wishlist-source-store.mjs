@@ -1,22 +1,22 @@
 // #605: internal staging of search identities. Never call this from client
 // input. The trusted search adapter must establish retention rights and expiry
-// before staging. No search query, raw provider response or opening-hours proof
-// is stored. A reference identifies a result, not an approval or a booking.
+// before staging. Behind a reference are the place ID and, when an independent
+// source allows it, the attributed label. No Google name, address or point, no
+// search query, raw provider response or opening-hours proof is stored. A reference identifies a result, not an approval or a booking.
 import {randomUUID} from 'node:crypto';
+import {liveOwnerClause,sameLabelSource,validateSavedLabel} from './wishlist-saved-label.mjs';
 const fail=(code,status)=>Object.assign(new Error(code),{code,status});
 const opaque=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(x);
 const text=(x,max)=>typeof x==='string'&&x.trim().length>0&&x.length<=max&&!/[\x00-\x1f\x7f]/.test(x);
 const validTime=x=>Number.isSafeInteger(x)&&x>=0;
 const exact=(x,keys)=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
-const validPoint=p=>p===null||exact(p,['latitude','longitude'])&&Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180;
 const missing=()=>fail('WISHLIST_SOURCE_NOT_FOUND',404);
 
 function retainedResult(raw,now){
- if(!exact(raw,['placeId','name','address','point','retention','expiresAt'])||raw.retention!=='allowed'||!opaque(raw.placeId)||!text(raw.name,200)||!text(raw.address,300)||!validPoint(raw.point)||!validTime(raw.expiresAt)||raw.expiresAt<=now){
+ if(!exact(raw,['placeId','savedLabel','expiresAt'])||!opaque(raw.placeId)||!validTime(raw.expiresAt)||raw.expiresAt<=now){
   throw fail('WISHLIST_SOURCE_INVALID',400);
  }
- const {placeId,name,address,point,expiresAt}=raw;
- return {placeId,name:name.trim(),address:address.trim(),point,expiresAt};
+ return {placeId:raw.placeId,savedLabel:validateSavedLabel(raw.savedLabel),expiresAt:raw.expiresAt};
 }
 
 export function initializeWishlistSources(db){
@@ -27,6 +27,25 @@ export function initializeWishlistSources(db){
   PRIMARY KEY(owner_id,trip_id,result_id),
   FOREIGN KEY(owner_id,trip_id) REFERENCES owned_trips(owner_id,id) ON DELETE CASCADE);
   CREATE INDEX IF NOT EXISTS owned_wishlist_sources_expiry ON owned_wishlist_sources(expires_at);`);
+ // References staged before #728 held a name, an address and a point with no
+ // source. Only the place ID may stay, so the reference can still be chosen.
+ db.exec(`UPDATE owned_wishlist_sources
+  SET body=json_object('placeId',json_extract(body,'$.placeId'),'savedLabel',NULL)
+  WHERE json_type(body,'$.savedLabel') IS NULL${liveOwnerClause(db,'owned_wishlist_sources')};`);
+}
+
+// Runs inside the transaction that withdraws a field from a saved wish. Every
+// live reference of this owner to the same place and source loses that field, so
+// choosing it again cannot bring the text back. Independent sources are kept.
+export function revokeStagedLabelField(db,ownerId,placeId,field,withdrawn){
+ const update=db.prepare('UPDATE owned_wishlist_sources SET body=? WHERE owner_id=? AND trip_id=? AND result_id=?');
+ const rows=db.prepare("SELECT trip_id,result_id,body FROM owned_wishlist_sources WHERE owner_id=? AND json_extract(body,'$.placeId')=?").all(ownerId,placeId);
+ for(const row of rows){
+  const {savedLabel}=JSON.parse(row.body),current=savedLabel?.[field];
+  if(!current||!sameLabelSource(current,withdrawn))continue;
+  const body={placeId,savedLabel:validateSavedLabel({...savedLabel,[field]:null})};
+  update.run(JSON.stringify(body),ownerId,row.trip_id,row.result_id);
+ }
 }
 
 // The adapter takes the authenticated owner from the server, never the request
@@ -70,7 +89,8 @@ export function wishlistSourceAccess(db,ownerId,{clock=Date.now}={}){
    if(!opaque(resultId))throw missing();
    const row=select.get(ownerId,tripId,resultId,now());
    if(!row)throw missing();
-   return {resultId,...JSON.parse(row.body),expiresAt:row.expires_at};
+   const {placeId,savedLabel}=JSON.parse(row.body);
+   return {resultId,placeId,savedLabel:validateSavedLabel(savedLabel??null),expiresAt:row.expires_at};
   },
   purgeExpired(){
    return Number(removeExpired.run(ownerId,now()).changes);

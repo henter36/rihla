@@ -199,7 +199,7 @@ function lodgingIssues(journey,context,issues,pending){
 // A return that arrives on the next local date can end in the origin city.
 // The return segment remains the main transport, never a daily leg or hotel.
 function overnightReturn(journey,context){
- const origin=context.endpoints.get('origin'),last=[...context.stops.values()].at(-1);
+ const origin=context.endpoints.get('origin'),last=context.trip?.base??[...context.stops.values()].at(-1);
  const segment=journey.travelSegments.at(-1);
  if(!last||last.departureDate>=origin.arrivalDate||segment?.role!=='return'||
   segment.fromStopId!==last.id||segment.toStopId!=='origin')return null;

@@ -3,7 +3,7 @@
 // Not an HTTP route, general provider transport, or permission to dispatch.
 import {isDeepStrictEqual} from 'node:util';
 import {expiredCalibrationReceipt,calibrationApproval,readSecondPilotApproval} from './reference-whole-pilot-approval.mjs';
-import {liveCalibration,ORIGINAL_RUN} from './reference-whole-pilot-selection.mjs';
+import {calibrationRun,liveCalibration,ORIGINAL_RUN} from './reference-whole-pilot-selection.mjs';
 import {referenceWholeInput} from './reference-whole-input.mjs';
 import {wholeReferencePilotCase} from './reference-whole-pilot-report.mjs';
 import {runApprovedWholePilotFromWeb,wholePilotPreflight} from './reference-whole-pilot-runner.mjs';
@@ -41,7 +41,7 @@ function reviewCalendar(projection,report){
  return review;
 }
 function calendar(reason,report){
- const days=report.claims.days.slice(0,4).map(day=>({
+ const days=report.claims.days.slice(0,/CAL-0[4-8]$/.test(report.caseId)?8:4).map(day=>({
   date:/^\d{4}-\d{2}-\d{2}$/.test(day.date)?day.date:'',
   visits:day.visits.slice(0,24).map(({title,start,durationMinutes})=>({
    title:title.replace(/[\p{Cc}\p{Cf}<>]/gu,'').slice(0,120),start,durationMinutes}))
@@ -80,7 +80,7 @@ function reportView(pair,{requestId,env,expectedTransport,fresh=null,dispatchAtt
  if(liveCalibration(env)&&result==='review_needed'){
   return {...evidence,review:reviewCalendar(projection,JSON.parse(pair.reportText))};
  }
- if(result==='conditional_draft'&&!matchesWholePilotBenchmark(metrics)){
+ if(result==='conditional_draft'&&!matchesWholePilotBenchmark(metrics,env)){
   return {...evidence,status:'review_needed',reason:'pilot_context_review'};
  }
  // Internal handoff, not a client envelope. The host must publish/validate
@@ -91,7 +91,8 @@ function reportView(pair,{requestId,env,expectedTransport,fresh=null,dispatchAtt
 // this exact claim. The read-only host gets no start method or transport.
 function matchesReceipt(item,receipt,preflight,transport){
  const {plan,requestFingerprint,approvedRunId}=preflight;
- return item.runId===approvedRunId&&item.approvalRef===receipt.decisionRef&&
+ const run=calibrationRun(approvedRunId);
+ return (!run||run.number==='03'||item.requestId===run.requestId)&&item.runId===approvedRunId&&item.approvalRef===receipt.decisionRef&&
   item.transport===transport&&item.model===plan.model&&item.caseId===plan.caseId&&
   item.requestFingerprint===requestFingerprint&&isDeepStrictEqual(item.settings,plan.settings)&&
   isDeepStrictEqual(item.identity,plan.identity);
