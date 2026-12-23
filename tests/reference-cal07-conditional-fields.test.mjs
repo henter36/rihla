@@ -226,3 +226,93 @@ test('pinned historical raw station report is recovered without rewriting either
  assert.equal(readFileSync(pair.claimPath,'utf8'),pair.claimText);
  assert.equal(readFileSync(pair.reportPath,'utf8'),pair.reportText);
 });
+
+import {checkoutStartReturn} from './helpers/cal07-excursion.mjs';
+
+test('raw repeated start on checkout after a day trip resolves only the connected intermediate prior hotel',()=>{
+ const {raw,input,checkout,hotel,visit}=checkoutStartReturn(),before=structuredClone(raw);
+ const result=project(raw,input);
+ assert.equal(result.status,'conditional_draft',JSON.stringify(result.issues));
+ const day=result.journey.referencePlan.days[6];
+ assert.deepEqual(day.legs.map(l=>[l.id,l.fromId,l.toId]),[
+  [checkout.legs[0].id,checkout.id+':start',visit.id],
+  [checkout.legs[1].id,visit.id,hotel.id],
+  [checkout.legs[2].id,hotel.id,checkout.id+':end']]);
+ assert.deepEqual(day.legs.map(l=>[l.departAt,l.arriveAt,l.durationMinutes,l.note]),checkout.legs.map(l=>[l.departAt,l.arriveAt,l.durationMinutes,l.note]));
+ assert.deepEqual(result.journey.lodging.map(g=>[g.id,g.stopId,g.chosenOptionId,g.nights]),raw.journey.lodging.map(g=>[g.id,g.stopId,g.chosenOptionId,g.nights]));
+ assert.deepEqual(raw,before);
+ assert.equal(project(raw,input,{legacyCal07:true}).status,'review_needed');
+});
+
+test('raw start return after day trip recovers the pinned report without a second request or rewriting original evidence',async t=>{
+ const fixture=checkoutStartReturn(),pair=paired(t,fixture),{input}=pair;
+ assert.deepEqual(replayWholeReferencePilot(pair.claimText,pair.reportText,{env:pair.env}).projection,pair.report.projected);
+ const host=createCal07RepairServer(pair.options);t.after(()=>host.close());const call=await hostCall(host);
+ assert.equal((await call('/itineraries/jobs/'+input.requestId)).status,'draft_ready');
+ const path='/itineraries/'+input.requestId,{journey,trip}=await call(path);
+ assert.equal(journey.referencePlan.days[6].legs[1].toId,fixture.hotel.id);
+ assert.equal(journey.referencePlan.days[6].legs[2].fromId,fixture.hotel.id);
+ assert.equal(journey.referencePlan.days[3].visits[0].kind,'event');
+ assert.equal(journey.referencePlan.days.at(-1).legs[0].durationMinutes,null);
+ await call(path+'/approve',{baseRevision:1,saveMode:'planning',acceptTentativeActivities:true},201);
+ assert.equal((await call('/me/trips')).trips[0].id,trip.id);
+ const saved='/trips/'+trip.id;assert.deepEqual((await call(saved+'/model')).journey,journey);
+ const visit=journey.referencePlan.days[1].visits[0],command={baseRevision:2,activityId:visit.id,proposedStart:visit.start+15};
+ const preview=await call(saved+'/reference-visit-edit/preview',command);
+ await call(saved+'/reference-visit-edit/approve',{...command,previewFingerprint:preview.previewFingerprint});
+ const edited=await call(saved+'/model');assert.equal(edited.revision,3);
+ assert.deepEqual(edited.journey.referencePlan.days.slice(2),journey.referencePlan.days.slice(2));
+ assert.deepEqual(edited.journey.travelSegments,journey.travelSegments);
+ assert.deepEqual(edited.journey.lodging,journey.lodging);
+ assert.equal(host.generationCalls(),0);
+ assert.equal(readFileSync(pair.claimPath,'utf8'),pair.claimText);assert.equal(readFileSync(pair.reportPath,'utf8'),pair.reportText);
+});
+
+test('a repeated start does not authorize an ambiguous hotel anchor, disconnected return or incompatible times',()=>{
+ for(const [name,alter] of [
+  ['different hotel name',x=>{x.checkout.startPlace.name='Other hotel'}],
+  ['different chosen hotel',x=>{x.raw.journey.lodging[0].chosenOptionId='m1-b'}],
+  ['no selected hotel',x=>{x.raw.journey.lodging[0].chosenOptionId=null}],
+  ['conflicting address',x=>{x.checkout.startPlace.address='Different address'}],
+  ['unmatched address',x=>{x.checkout.startPlace.address=null}],
+  ['competing option with same anchor',x=>{Object.assign(x.raw.journey.lodging[0].options[1],{name:x.hotel.name,address:x.hotel.address})}],
+  ['duplicate hotel identity',x=>{x.raw.journey.lodging[0].options[1].id=x.hotel.id}],
+  ['colliding day alias',x=>{x.checkout.visits[0].id='start'}],
+  ['mixed canonical and literal start',x=>{x.checkout.legs[0].fromId=x.checkout.id+':start'}],
+  ['unlinked return',x=>{x.checkout.legs[2].fromId='other-anchor'}],
+  ['wrong return point',x=>{x.checkout.legs[1].toId='other-anchor'}],
+  ['extra unpaired return',x=>{x.checkout.legs.push({...x.checkout.legs[1],id:'extra-return'})}],
+  ['self loop',x=>{x.checkout.legs[1].fromId='start'}],
+  ['overlap with visit window',x=>{x.checkout.legs[1].departAt=x.checkout.date+'T10:45:00+09:00';x.checkout.legs[1].arriveAt=x.checkout.date+'T11:00:00+09:00'}],
+  ['intermediate legs overlap',x=>{x.checkout.legs[2].departAt=x.checkout.date+'T11:05:00+09:00';x.checkout.legs[2].arriveAt=x.checkout.date+'T11:50:00+09:00'}],
+  ['prior lodging not bound',x=>{x.raw.journey.dayBindings[5].lodgingGroupId=null}],
+  ['prior lodging night missing',x=>{x.raw.journey.lodging[0].nights.pop()}]
+ ]){
+  const x=checkoutStartReturn();alter(x);const before=structuredClone(x.raw);
+  assert.equal(project(x.raw,x.input).status,'review_needed',name);
+  assert.deepEqual(x.raw,before,name);
+  const normalized=normalizeWholeReferenceEndpoints(x.raw).plan.days[6];
+  const original=x.checkout.legs[1];
+  assert.equal(normalized.legs.find(l=>l.id===original.id)?.toId,original.toId,name);
+  assert.equal(normalized.legs.find(l=>l.id===x.checkout.legs[2].id)?.fromId,x.checkout.legs[2].fromId,name);
+ }
+});
+
+test('a proven return preserves unresolved times and known durations without inventing a timestamp',()=>{
+ const x=checkoutStartReturn();
+ for(const leg of x.checkout.legs){leg.departAt=null;leg.arriveAt=null}
+ const result=project(x.raw,x.input);
+ assert.equal(result.status,'conditional_draft',JSON.stringify(result.issues));
+ const actual=result.journey.referencePlan.days[6].legs;
+ assert.deepEqual(actual.map(l=>[l.departAt,l.arriveAt,l.durationMinutes]),x.checkout.legs.map(l=>[null,null,l.durationMinutes]));
+ assert.equal(actual[1].toId,x.hotel.id);assert.equal(actual[2].fromId,x.hotel.id);
+});
+
+
+test('a pinned repeated start with an incompatible return remains unavailable with zero dispatch',async t=>{
+ const x=checkoutStartReturn();x.checkout.legs[2].departAt=x.checkout.date+'T11:05:00+09:00';x.checkout.legs[2].arriveAt=x.checkout.date+'T11:50:00+09:00';
+ const pair=paired(t,x),host=createCal07RepairServer(pair.options);t.after(()=>host.close());const call=await hostCall(host);
+ assert.equal((await call('/itineraries/jobs/'+x.input.requestId)).status,'unavailable');
+ await call('/itineraries/jobs',x.input,403);assert.equal(host.generationCalls(),0);
+ assert.equal(readFileSync(pair.claimPath,'utf8'),pair.claimText);assert.equal(readFileSync(pair.reportPath,'utf8'),pair.reportText);
+});

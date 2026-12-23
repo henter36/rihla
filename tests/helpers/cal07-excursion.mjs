@@ -81,3 +81,33 @@ export function stationReferenceExcursion(){
  conditionalFields(fixture.raw);
  return fixture;
 }
+
+// Reproduce the newly disclosed raw checkout chain immediately after the
+// round trip. All names, times and IDs are synthetic, not private records.
+function moveSyntheticDay(source,target){
+ const id=value=>value.startsWith(source.id+'-')||value.startsWith(source.id+':')?target.id+value.slice(source.id.length):value;
+ const at=value=>value===null?null:value.replace(source.date,target.date);
+ return {...source,id:target.id,date:target.date,
+  visits:source.visits.map(v=>({...v,id:id(v.id)})),
+  legs:source.legs.map(l=>({...l,id:id(l.id),fromId:id(l.fromId),toId:id(l.toId),departAt:at(l.departAt),arriveAt:at(l.arriveAt)}))};
+}
+export function checkoutStartReturn(){
+ const fixture=stationReferenceExcursion(),{raw,out,back}=fixture;
+ const original=raw.days[2],prior=raw.days[5],j=raw.journey;
+ raw.days[2]=moveSyntheticDay(prior,original);
+ raw.days[5]=moveSyntheticDay(original,prior);
+ j.dayBindings[2].stopId=j.stops[0].id;j.dayBindings[5].stopId=j.stops[1].id;
+ j.stops[1].arrivalDate=prior.date;j.stops[1].departureDate=prior.date;
+ for(const segment of [out,back]){
+  segment.departAt=segment.departAt.replace(original.date,prior.date);
+  segment.arriveAt=segment.arriveAt.replace(original.date,prior.date);
+ }
+ const checkout=raw.days[6],group=j.lodging[0],hotel=group.options.find(o=>o.id===group.chosenOptionId),visit=checkout.visits[0];
+ hotel.address='Synthetic hotel address';checkout.startPlace.address=hotel.address;
+ const [first,second]=checkout.legs;
+ Object.assign(first,{fromId:'start'});
+ Object.assign(second,{toId:'start'});
+ checkout.legs.push({...second,id:'checkout-to-terminal',fromId:'start',toId:'end',
+  departAt:checkout.date+'T17:00:00+09:00',arriveAt:checkout.date+'T17:45:00+09:00',durationMinutes:45});
+ return {...fixture,day:raw.days[5],checkout,hotel,visit};
+}
