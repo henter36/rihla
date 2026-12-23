@@ -67,13 +67,20 @@ function priceText(visit) {
 
 const MODE = {walk: 'مشيًا', car: 'بالسيارة', transit: 'نقل عام', taxi: 'سيارة أجرة', rail: 'قطار', flight: 'طيران', ferry: 'عبّارة', other: 'تنقل'};
 
-function legView(leg,day) {
+const {checkoutHotel}=require('./journey-stops.cjs');
+function legMode(leg,day,journey){
+  const mode=MODE[leg.mode]??MODE.other;
+  // The final block may include luggage collection and several modes.
+  return day && leg.toId===day.id+':end' && checkoutHotel(journey,day)
+    ? mode+' · إجمالي الانتقال' : mode;
+}
+function legView(leg,day,journey) {
   if (leg.status === 'unverified') {
     return {id:leg.id, from:leg.fromId, to:leg.toId, text:'انتقال غير متحقق', estimated:false, note:'تحقق من الوصول قبل الموعد التالي.', unverified:true};
   }
   const estimated = leg.duration?.basis !== 'traveler' && leg.duration?.verification !== 'supported';
   const length = leg.durationMinutes === 0 ? 'في المكان نفسه' : f.minutes(leg.durationMinutes);
-  return {id: leg.id, window:legWindow(leg,day), from: leg.fromId, to: leg.toId, text: `${MODE[leg.mode] ?? MODE.other} · ${length}`, estimated, note: estimated && leg.durationMinutes > 0 ? 'مدة تنقل تقديرية' : null};
+  return {id: leg.id, window:legWindow(leg,day), from: leg.fromId, to: leg.toId, text: `${legMode(leg,day,journey)} · ${length}`, estimated, note: estimated && leg.durationMinutes > 0 ? 'مدة تنقل تقديرية' : null};
 }
 
 // When nothing in the plan has been checked yet (no trusted evidence wired, #543), the same
@@ -179,7 +186,7 @@ function planView(plan,journey) {
     const transferLabel = transferDayLabel(d, journey);
     const items=daySequence(d,journey).map(({visit,leg,to,from,stop})=>{
       if(visit)return {type:'visit',...visitView(visit,plan.sources,quiet)};
-      const item=legView(leg,journey?.version===2 ? d : null);
+      const item=legView(leg,journey?.version===2 ? d : null,journey);
       if(to)item.text+=' · إلى '+to;
       if(from)item.text+=' · من '+from;
       if(stop)item.stop=stop;
@@ -276,4 +283,4 @@ function blockedOutcome(status) {
 }
 const isReferenceSummary = t => t?.kind === 'private_reference_trip';
 
-module.exports = {planView, legCount, transferDayLabel, cleanTitle, openingText, availabilityText, aboutText, mapQuery, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE, blockedOutcome, OUTCOME, isReferenceSummary};
+module.exports = {planView, legMode, legCount, transferDayLabel, cleanTitle, openingText, availabilityText, aboutText, mapQuery, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE, blockedOutcome, OUTCOME, isReferenceSummary};
