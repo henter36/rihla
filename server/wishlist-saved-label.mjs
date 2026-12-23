@@ -7,6 +7,7 @@ const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const exact=(x,keys)=>object(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const text=(x,max)=>typeof x==='string'&&x.trim().length>0&&x.length<=max&&!/[\x00-\x1f\x7f]/.test(x);
 const SOURCES=new Set(['model_research','open_data','owned']);
+export const isLabelSource=value=>SOURCES.has(value);
 const LIMITS={name:200,address:300};
 const FIELDS=['name','address'];
 // Shown by the older reads for a field that is absent or needs an attribution
