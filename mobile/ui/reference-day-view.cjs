@@ -78,7 +78,7 @@ function daySubtitle(day) {
   return [date, hint].filter(Boolean).join(' · ');
 }
 
-const {selectedTransfer,legWindow,completionNotice}=require('./whole-journey.cjs');
+const {daySequence,legWindow,completionNotice}=require('./whole-journey.cjs');
 function referenceDayView({plan, dayId, today, journey}) {
   const days = plan?.days ?? [];
   if (!days.length) return {empty: true, chips: [], items: [], title: 'لا أيام في هذه الرحلة'};
@@ -89,19 +89,14 @@ function referenceDayView({plan, dayId, today, journey}) {
   const manyCities = new Set(days.map(d => d.city).filter(Boolean)).size > 1;
   const names = new Map([[`${day.id}:start`, day.startPlace?.name ?? ''], [`${day.id}:end`, day.endPlace?.name ?? ''],
     ...day.visits.map(v => [v.id, rv.cleanTitle(v.title)])]);
-  const legsFrom = new Map(day.legs.map(l => [l.fromId, l]));
-  const items = [];
-  const first = legsFrom.get(`${day.id}:start`);
-  const hotel=journey && selectedTransfer(journey,day);
-  if (hotel) names.set(hotel.id,hotel.name);
-  const transfer=l=>legItem(l,names,journey?.version===2 ? day : null);
-  if (first) items.push(transfer(first));
-  if (hotel) items.push(transfer(legsFrom.get(hotel.id)));
-  for (const v of day.visits) {
-    items.push(visitItem(v, plan.sources, quiet));
-    const leg = legsFrom.get(v.id);
-    if (leg) items.push(transfer(leg));
-  }
+  const items=daySequence(day,journey).map(({visit,leg,from,to,stop})=>{
+    if(visit)return visitItem(visit,plan.sources,quiet);
+    const item=legItem(leg,names,journey?.version===2 ? day : null);
+    if(from)item.from=from;
+    if(to)item.to=to;
+    if(stop)item.stop=stop;
+    return item;
+  });
   items.push(...planningNotes(plan, day));
   if (day.freeTimeNote) items.push({type: 'note', id: `${day.id}:free`, text: day.freeTimeNote, time: null});
   const legs = items.filter(i => i.type === 'leg');
