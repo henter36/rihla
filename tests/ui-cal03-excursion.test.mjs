@@ -133,3 +133,33 @@ test('missing fields, malformed timestamps and missing duration stay invalid in 
   assert.equal(matchesTrip(model,model.id,null),false);
  }
 });
+
+test('selected hotel remains visible with partial or unknown clocks, never synthesized from durations',()=>{
+ for(const indexes of [[0],[1],[0,1]]){
+  const model=conditionalReturn(),{journey}=model;
+  const day=journey.referencePlan.days[0];
+  for(const i of indexes)Object.assign(day.legs[i],{departAt:null,arriveAt:null});
+  const before=structuredClone(journey);
+  assert.equal(wholePlan(model),journey.referencePlan);
+  assert.ok(matchesTrip(model,model.id,null));
+  const draft=planView(journey.referencePlan,journey).days[0];
+  const saved=referenceDayView({plan:journey.referencePlan,dayId:day.id,journey});
+  for(const view of [draft,saved]){
+   assert.deepEqual(view.items.slice(0,3).map(it=>it.type),['leg','leg','visit']);
+   for(const i of indexes)assert.match(view.items[i].window,/وقت المغادرة غير محدد.*وقت الوصول غير محدد/);
+  }
+  assert.deepEqual(journey,before);
+ }
+});
+
+test('ambiguous, backwards or overlong transfers do not become valid by clearing one hotel clock',()=>{
+ for(const mutate of [
+  (j,a,b)=>{a.arriveAt=null;b.departAt='2027-01-22T13:15:00+01:00'},
+  (j,a,b)=>{a.arriveAt=null;b.departAt=null;a.durationMinutes=50},
+  (j,a)=>{a.arriveAt=null;j.lodging[0].chosenOptionId='m1-b'}
+ ]){
+  const model=conditionalReturn(),j=model.journey;
+  mutate(j,...j.referencePlan.days[0].legs);
+  assert.equal(wholePlan(model),null);
+ }
+});

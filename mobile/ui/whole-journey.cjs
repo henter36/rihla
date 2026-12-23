@@ -100,8 +100,12 @@ function homeArrival(j,day,binding) {
   return last?.role==='return' && last.toStopId==='origin' && validReturnTime(j,last);
 }
 function uniqueTransfer(day,first,next) {
-  const gap=Date.parse(next.departAt)-Date.parse(first.arriveAt);
-  if (!Number.isFinite(gap) || gap<0) return false;
+  // Only compare bounds that exist. Never write or display a calculated clock.
+  if (!displayableLeg(first) || !displayableLeg(next)) return false;
+  if (first.durationMinutes+next.durationMinutes>day.visits[0].start-day.start) return false;
+  const arrival=first.arriveAt===null ? Date.parse(first.departAt)+first.durationMinutes*60000 : Date.parse(first.arriveAt);
+  const departure=next.departAt===null ? Date.parse(next.arriveAt)-next.durationMinutes*60000 : Date.parse(next.departAt);
+  if (Number.isFinite(arrival) && Number.isFinite(departure) && arrival>departure) return false;
   return !day.legs.slice(2).some(l=>l.fromId===first.fromId || l.fromId===next.fromId ||
     l.toId===first.toId || l.toId===next.toId);
 }
