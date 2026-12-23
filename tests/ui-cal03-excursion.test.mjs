@@ -283,3 +283,31 @@ test('station identities cannot be inferred from equal names, reversed order or 
   assert.equal(wholePlan(model),null);
  }
 });
+
+test('only the server may turn a station reference in a name into a segment endpoint',()=>{
+ const model=fullWindow(),j=model.journey,day=j.referencePlan.days[2];
+ const [,out,back]=j.travelSegments;
+ out.fromPlace.name='محطة تجريبية (station-A)';
+ back.toPlace.name=out.fromPlace.name;
+ out.toPlace.name='محطة تجريبية (station-B)';
+ back.fromPlace.name=out.toPlace.name;
+ const [first,inbound,outbound,last]=day.legs;
+ for(const view of views(model,2)){
+  const [approach,train,arrival,,returnLeg,returnTrain,finish]=view.items;
+  assert.match(approach.text??approach.to,/station-A/);
+  assert.match(train.window,/station-A.*station-B/);
+  assert.match(arrival.text??arrival.from,/station-B/);
+  assert.match(returnLeg.text??returnLeg.to,/station-B/);
+  assert.match(returnTrain.window,/station-B.*station-A/);
+  assert.match(finish.text??finish.from,/station-A/);
+ }
+ first.toId='station-A';
+ last.fromId='station-A';
+ inbound.fromId='station-B';
+ outbound.toId='station-B';
+ const before=structuredClone(j);
+ assert.equal(fromDraft({...sample.draft,journey:j,canApprove:true}),null);
+ assert.equal(fromTripModel(model),null);
+ assert.equal(matchesTrip(model,model.id,null),false);
+ assert.deepEqual(j,before);
+});

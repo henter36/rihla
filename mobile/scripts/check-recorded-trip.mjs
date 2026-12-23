@@ -85,7 +85,7 @@ async function parisDays(page,j,selectDay){
 }
 async function caseChecks(number){
  if(number==='07')return {checkDays:(await import('./recorded-tokyo.mjs')).tokyoDays,
-  evidence:{excursionOrdered:true,eventWithTransfers:true,checkoutUnchanged:true,unknownDuration:true}};
+  evidence:{excursionOrdered:true,stationLinks:true,eventWithTransfers:true,checkoutUnchanged:true,unknownDuration:true}};
  if(number==='06')return {checkDays:parisDays,evidence:{checkoutUnchanged:true,fixedUnchanged:true}};
  if(number==='05')return {checkDays:(await import('./recorded-cape-town.mjs')).capeTownDays,evidence:{hotelStopsUnchanged:true}};
  return {checkDays:madridDays,evidence:{pradoUnchanged:true}};

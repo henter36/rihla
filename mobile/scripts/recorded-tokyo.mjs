@@ -13,8 +13,19 @@ function checkEvent(day,rows){
  assert.ok(i>0 && rows[i-1].kind==='leg' && rows[i+1]?.kind==='leg');
  assert.ok(rows[i].text.includes('توفر التذاكر غير مؤكد'));
 }
-function checkTrains(rows){
+// The server resolves station identifiers. Check its explicit references
+// and the visible order independently, without parsing a place name.
+function checkStation(segment,before,after,approach,main,exit){
+ assert.ok(before.toId===segment.id+':from' && after.fromId===segment.id+':to');
+ const from=normalize(segment.fromPlace.name),to=normalize(segment.toPlace.name);
+ assert.ok(from && to && approach.text.includes(from) && exit.text.includes(to));
+ assert.ok(main.text.includes('من '+from+' إلى '+to));
+}
+function checkTrains(rows,day,segments){
  assert.deepEqual(rows.map(r=>r.kind),['leg','main','leg','visit','leg','visit','leg','main','leg']);
+ assert.equal(day.legs.length,5);
+ checkStation(segments[1],day.legs[0],day.legs[1],rows[0],rows[1],rows[2]);
+ checkStation(segments[2],day.legs[3],day.legs[4],rows[6],rows[7],rows[8]);
  for(const [i,from,to] of [[0,'09:00','09:10'],[1,'09:15','10:10'],[3,'10:45','12:00'],[5,'13:15','14:00'],
   [6,'14:40','15:10'],[7,'15:30','16:25'],[8,'16:25','16:35']]){
   const line=rows[i].text;
@@ -62,7 +73,7 @@ export async function tokyoDays(page,j,selectDay){
   const text=normalize(await page.locator('body').innerText());
   const rows=await visibleRows(page,day);
   if(day.date==='2027-03-21')checkEvent(day,rows);
-  if(day===trip.day)checkTrains(rows);
+  if(day===trip.day)checkTrains(rows,day,j.travelSegments);
   if(i===6)checkCheckout(j,day,text);
   if(i===7)checkArrival(day,rows);
  }
