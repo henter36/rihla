@@ -29,12 +29,28 @@ export function applyExcursion({journey,days}){
  Object.assign(first,{toId:hotel,arriveAt:'2026-12-22T13:30:00+01:00',durationMinutes:30});
 }
 
+const excursions=new Set(['excursion','hotel-gap','before-arrival','after-departure','train-order','transfer-only','ambiguous-order']);
 function response(input,scenario){
  const [appointment]=referenceWholeInput(input).ownedAppointments;
  const claims=syntheticPlan(appointment);
  const fixed=claims.days[1].visits[1];
  fixed.place.name=appointment.place;
- if(scenario==='excursion'||scenario==='hotel-gap')applyExcursion(claims);
+ if(excursions.has(scenario))applyExcursion(claims);
+ const segments=claims.journey.travelSegments;
+ if(scenario==='before-arrival'||scenario==='ambiguous-order')Object.assign(segments[0],{
+  departAt:'2026-12-22T19:00:00+03:00',arriveAt:'2026-12-22T23:00:00+01:00',durationMinutes:360});
+ if(scenario==='ambiguous-order'){
+  const [day]=claims.days;
+  day.end=day.start;
+  Object.assign(day.legs[0],{id:day.visits[0].id,durationMinutes:40});
+ }
+ if(scenario==='after-departure')Object.assign(segments.at(-1),{
+  departAt:'2026-12-25T07:00:00Z',arriveAt:null,durationMinutes:null});
+ if(scenario==='transfer-only'){
+  Object.assign(segments[0],{departAt:null,arriveAt:'2026-12-22T14:00:00+01:00',durationMinutes:null});
+  claims.days[1].legs.splice(1,1);
+ }
+ if(scenario==='train-order')segments[1].durationMinutes=800;
  // The standard excursion fills the entire window after hotel arrival.
  if(scenario==='hotel-gap')claims.days[0].visits[0].durationMinutes=60;
  if(scenario==='moved')fixed.start+=30;
@@ -48,7 +64,7 @@ function envelope(text){
 }
 export const createTravelerCalibration=()=>createHost(null);
 export function createLiveCalibrationTest(scenario='success'){
- if(!['success','excursion','hotel-gap','timeout','headers','moved','missing'].includes(scenario))throw new Error('Invalid test scenario');
+ if(!['success','timeout','headers','moved','missing',...excursions].includes(scenario))throw new Error('Invalid test scenario');
  return createHost(scenario);
 }
 // Operator-staged copy only. Never point the temporary host at either source
