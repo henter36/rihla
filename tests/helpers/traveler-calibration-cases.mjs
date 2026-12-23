@@ -116,7 +116,7 @@ function moveTravelTimes(claims,number){
  }
  if(number==='07')segmentTimes(back,'2027-03-24T23:20:00+09:00',back.arriveAt);
 }
-export function createCalibrationCaseTest(runId,{outcome='success',beforeReply}={}){
+export function createCalibrationCaseTest(runId,{outcome='success',beforeReply,transformClaims}={}){
  const row=calibrationCase(runId),storage=calibrationStorage(runId);
  if(!row||!['success','timeout','conflict','travel-time'].includes(outcome))throw new Error('Unknown calibration scenario');
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-cal'+row.number+'-')));
@@ -129,7 +129,7 @@ export function createCalibrationCaseTest(runId,{outcome='success',beforeReply}=
    options.signal.throwIfAborted();
   }
   await beforeReply?.();
-  const claims=calibrationTestClaims(runId);
+  const claims=transformClaims?transformClaims(calibrationTestClaims(runId)):calibrationTestClaims(runId);
   if(outcome==='travel-time')moveTravelTimes(claims,row.number);
   if(outcome==='conflict')claims.days[0].visits[0].start=0;
   return {ok:true,json:async()=>({status:'completed',model:'gpt-6.2-sol',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(claims)}]}]})};

@@ -5197,11 +5197,11 @@
     {
       "id": "research.reference-endpoint-aliases",
       "area": "البحث والذكاء الاصطناعي",
-      "rule": "تُطبع تسمية start/end الخاصة بحدود اليوم المرجعي فقط عند تطابق طرف الوصلة مع الزيارة الأولى أو الأخيرة (أو يوم بلا زيارات) وعدم وجود معرّف متعارض أو وصلة طرفية منافسة. لا تغيير في الأوقات والمدد والأماكن والترتيب، ولا إصلاح لروابط مجهولة أو تشخيصات فعلية، ولا طلب جديد للمزود. يحتفظ تقرير المعايرة بالنتيجة الأصلية ويعرض التعديلات والتشخيص قبلها منفصلين.",
+      "rule": "تُطبع تسمية start/end الخاصة بحدود اليوم المرجعي فقط عند تطابق طرف الوصلة مع الزيارة الأولى أو الأخيرة (أو يوم بلا زيارات) وعدم وجود معرّف متعارض أو وصلة طرفية منافسة. في الرحلة الكاملة v2 فقط، يطبّع start أيضًا إلى بداية اليوم عند تسلسل بداية→فندق منتخب→الزيارة الأولى، بشرط ارتباط اختيار فريد بليلة اليوم، عدم التباس المعرف أو وجود وصلة منافسة، وصحة حساب أوقات الوصلتين وترتيبهما؛ تبقى الوصلتان بأوقاتهما ومددهما ومرساتهما كما هي. لا تغيير في الأوقات والمدد والأماكن والترتيب، ولا إصلاح لروابط مجهولة أو تشخيصات فعلية، ولا طلب جديد للمزود. يحتفظ تقرير المعايرة بالنتيجة الأصلية ويعرض التعديلات والتشخيص قبلها منفصلين.",
       "value": "تطبيع تمثيل طرفي اليوم فقط؛ لا تغيير تعريف المهمة v1 أو بصمتها",
       "decision": {
         "by": "design",
-        "ref": "#483 / MAD22-REFERENCE-01-SOL"
+        "ref": "#483 / MAD22-REFERENCE-01-SOL; #603 / 7981034827"
       },
       "evidence": [
         {
@@ -5211,6 +5211,14 @@
         {
           "file": "server/reference-endpoint-aliases.mjs",
           "contains": "day.legs.filter(leg=>leg.fromId==='start').length===1"
+        },
+        {
+          "file": "server/reference-endpoint-aliases.mjs",
+          "contains": "hotelArrivalAlias(day,hotel)"
+        },
+        {
+          "file": "server/reference-whole-journey-diagnostics.mjs",
+          "contains": "optionCounts.get(id)===1"
         },
         {
           "file": "server/reference-fixture-integration.mjs",
@@ -5832,6 +5840,69 @@
           "contains": "legacy trips with visits after departure"
         }
       ]
+    },
+    {
+      "id": "research.whole-daily-conditional-timing",
+      "area": "البحث والذكاء الاصطناعي",
+      "rule": "في عقد الرحلة الكاملة v2 فقط يقبل سجل المسودة والرحلة المحفوظة انتقالًا يوميًا محدد الوسيلة والمدة مع null صريح لوقت المغادرة أو الوصول أو كليهما؛ تبقى المرساتان والمدة والوقت المعروف دون حذف أو استنتاج وقت. يختبر الفاحص كفاية نافذة اليوم والفترة المتاحة بين الزيارات وحدود الوصول والمغادرة المعلومة للنقل الرئيسي، ويرفض التعارض والهوية الملتبسة أو انتقالًا ناقص الوسيلة أو المدة أو الرابط. يبقى الموعد المحمي مستقلًا، وتبقى معاينة تعديل زيارة ذات وصلات غير قابلة للتحقق مرفوضة دون اختلاق توقيت؛ لا توسيع لقارئ أو مهمة v1.",
+      "value": "توقيت مشروط؛ حفظ تخطيطي فقط، null للمجهول، لا تغيير للعقد أو بصمة المهمة",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-23",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7981034827"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-draft-snapshot.mjs",
+          "contains": "departAt:nullable(stamp),arriveAt:nullable(stamp)"
+        },
+        {
+          "file": "server/reference-whole-journey-snapshot.mjs",
+          "contains": "restoreWholeConditionalReferencePlan(plan)"
+        },
+        {
+          "file": "server/reference-whole-journey-diagnostics.mjs",
+          "contains": "blockingWholePending(item,days"
+        },
+        {
+          "file": "server/reference-plan-schedule-diagnostics.mjs",
+          "contains": "Math.min(upper,stay.end??upper)"
+        },
+        {
+          "file": "tests/reference-cal04-conditional-legs.test.mjs",
+          "contains": "strict v1 rejects the same missing timestamps"
+        }
+      ]
+    },
+    {
+      "id": "research.whole-cal04-private-repair",
+      "area": "البحث والذكاء الاصطناعي",
+      "rule": "بعد استهلاك CAL-04، يسمح المالك بإعادة إسقاط الملفين الأصليين من نسخة محلية خاصة مثبتة بالبصمتين المستقلتين، مع مطابقة كاملة للنتيجة التاريخية قبل الإصلاح والسياق والمعرف والنموذج ونوع الناقل. القراءة العادية تستبقي الحكم التاريخي دون ترقية. المضيف الخاص يقبل جلسة المشغّل فقط على loopback؛ لا مفتاح أو إيصال أو دفتر استخدام أو إرسال جديد، يرفض POST إعداد الرحلة، ويتيح التخطيط والحفظ والتعديل في سجل اختباري مؤقت مستقل عند اجتياز الفحوص الحالية وحدها. إن بقي تعارض يعرض مراجعة بلا حفظ. لا تعديل للأصل أو النسخة الخاصة ولا انتقال إلى الإنتاج أو إعادة فتح تفويض CAL-04.",
+      "value": "CAL-04 فقط؛ بصمتان SHA-256؛ providerCalls=0؛ حفظ تخطيطي مؤقت قابل للقراءة أثناء جلسة المضيف",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-23",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7981034827"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-whole-pilot-replay.mjs",
+          "contains": "projectCal04Repair(claimText,reportText"
+        },
+        {
+          "file": "server/reference-cal04-repair.mjs",
+          "contains": "privatePair(directory)"
+        },
+        {
+          "file": "server/reference-whole-device-fixture.mjs",
+          "contains": "CALIBRATION_REPAIR_NO_DISPATCH"
+        },
+        {
+          "file": "tests/reference-cal04-conditional-legs.test.mjs",
+          "contains": "pinned historical CAL-04 copy opens a non-dispatchable local repair host"
+        }
+      ],
+      "gap": "الزوج الحي باق على جهاز المالك؛ الاختبار الآلي اصطناعي. إثبات استرجاع النسخة الخاصة الفعلية وعرضها بالمتصفح وحفظها وتعديلها مطلوب قبل CAL-05–08."
     },
     {
       "id": "research.whole-explicit-destination-context",

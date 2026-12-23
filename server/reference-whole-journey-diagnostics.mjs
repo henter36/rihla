@@ -375,7 +375,7 @@ function dayTransportIssues(days,segments,intervals,issues,pending,checkPartialT
   for(const visit of day.visits)visitOverlap(day,visit,checks,issues);
  }
 }
-function selectedHotels(journey,groups){
+function legacySelectedHotels(journey,groups){
  const hotels=new Map();
  for(const binding of journey.dayBindings){
   const group=groups.get(binding.lodgingGroupId);
@@ -385,12 +385,43 @@ function selectedHotels(journey,groups){
  }
  return hotels;
 }
+// Select only a unique, day-bound hotel anchor. The same ID cannot
+// name a different option, day, stop, segment or schedule subject.
+export function selectedWholeHotels(journey,days){
+ const occupied=new Set(['start','end',...journey.stops.map(s=>s.id),...journey.travelSegments.map(s=>s.id),
+  ...journey.lodging.map(g=>g.id),...days.flatMap(day=>[day.id,day.id+':start',day.id+':end',
+   ...[...day.visits,...day.legs,...day.preliminaryOptions].map(s=>s.id)])]);
+ const optionCounts=new Map();
+ for(const group of journey.lodging)for(const option of group.options){
+  optionCounts.set(option.id,(optionCounts.get(option.id)??0)+1);
+ }
+ const hotels=new Map();
+ for(const day of days){
+  const bindings=journey.dayBindings.filter(b=>b.dayId===day.id);
+  if(bindings.length!==1)continue;
+  const binding=bindings[0],groups=journey.lodging.filter(g=>g.id===binding.lodgingGroupId);
+  if(groups.length!==1)continue;
+  const group=groups[0],id=group.chosenOptionId;
+  if(group.stopId===binding.stopId&&group.nights.includes(day.date)&&label(id)&&
+   !occupied.has(id)&&optionCounts.get(id)===1&&group.options.some(o=>o.id===id))hotels.set(day.id,id);
+ }
+ return hotels;
+}
+// The complete v2 journey can preserve a known mode and duration with
+// unresolved timestamps. An absent mode, duration, edge or day still blocks.
+export function blockingWholePending(item,days,{legacyDaily=false}={}){
+ if(['LEG_MISSING','WHOLE_DATE_COVERAGE_PARTIAL'].includes(item.code))return true;
+ if(item.code!=='WHOLE_DAILY_TRANSPORT_UNKNOWN')return false;
+ if(legacyDaily)return true;
+ const legs=days.filter(day=>day.id===item.dayId).flatMap(day=>day.legs.filter(leg=>leg.id===item.subjectId));
+ return legs.length!==1||legs[0].mode===null||!duration(legs[0].durationMinutes);
+}
 function dailyIssues(days,context,arrivalOnlyDays,issues,pending){
  const plan={days},coverage=referenceDateCoverage(days,context.expectedDates);
  if(coverage.status==='invalid')issues.push(diagnostic('WHOLE_DATE_COVERAGE_INVALID'));
  if(coverage.status==='partial')pending.push(diagnostic('WHOLE_DATE_COVERAGE_PARTIAL'));
  issues.push(...inspectReferenceProtected(plan,context.ownedAppointments));
- for(const item of inspectPartialReferenceSchedule(plan,context.hotels)){
+ for(const item of inspectPartialReferenceSchedule(plan,context.hotels,context.partialWindows)){
   if(item.code==='LEG_MISSING'&&arrivalOnlyDays.has(item.dayId))continue;
   (item.code==='LEG_MISSING'?pending:issues).push(item);
  }
@@ -399,7 +430,7 @@ function dailyIssues(days,context,arrivalOnlyDays,issues,pending){
 // Trusted dates and appointments come from the owner-bound request, not the
 // raw response. The task reader must separately validate the closed schema.
 // A clean result is structural consistency only, never readiness or approval.
-export function inspectWholeJourneyConsistency({journey,days},{expectedDates,ownedAppointments,linearReview=false,checkPartialTransportEndpoints=true,checkStopOrder=true}={}){
+export function inspectWholeJourneyConsistency({journey,days},{expectedDates,ownedAppointments,linearReview=false,checkPartialTransportEndpoints=true,checkStopOrder=true,legacyDaily=false}={}){
  if(!date(expectedDates?.startDate)||!date(expectedDates?.endDate)||expectedDates.startDate>expectedDates.endDate||
   !Array.isArray(ownedAppointments)||!Array.isArray(days)||!journey||
   !['stops','travelSegments','lodging','dayBindings'].every(key=>Array.isArray(journey[key]))){throw fail()}
@@ -410,8 +441,10 @@ export function inspectWholeJourneyConsistency({journey,days},{expectedDates,own
  const intervals=transportIssues(journey,context,issues,pending);
  const groups=lodgingIssues(journey,context,issues,pending);
  const arrivalOnlyDays=dayBindings(journey,days,context,groups,issues,pending);
- dailyIssues(days,{expectedDates,ownedAppointments,hotels:linearReview?null:selectedHotels(journey,groups)},arrivalOnlyDays,issues,pending);
- const windows=checkStopOrder&&!linearReview?stopWindows(journey,intervals,context.trip):null;
+ const stay=linearReview?null:stopWindows(journey,intervals,context.trip);
+ const hotels=legacyDaily?legacySelectedHotels(journey,groups):selectedWholeHotels(journey,days);
+ dailyIssues(days,{expectedDates,ownedAppointments,hotels:linearReview?null:hotels,partialWindows:legacyDaily?null:stay},arrivalOnlyDays,issues,pending);
+ const windows=checkStopOrder?stay:null;
  dayTransportIssues(days,journey.travelSegments,intervals,issues,pending,checkPartialTransportEndpoints,windows);
  return {issues,pending};
 }
