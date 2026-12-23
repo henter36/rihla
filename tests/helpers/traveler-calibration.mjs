@@ -1,13 +1,15 @@
 // Isolated run of the operator path. No caller-provided credentials, paths,
 // provider, transport, approvals or persisted artifacts from another case.
-import {readFileSync,mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
+import {lstatSync,readFileSync,mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {tmpdir} from 'node:os';
+import {homedir,tmpdir} from 'node:os';
 import {createWholeReferenceOperatorServer,syntheticPlan} from '../../server/reference-whole-device-fixture.mjs';
 import {CALIBRATION_RUN,REHEARSAL} from '../../server/reference-whole-pilot-selection.mjs';
 import {wholeReferencePilotCase} from '../../server/reference-whole-pilot-report.mjs';
 import {referenceWholeInput} from '../../server/reference-whole-input.mjs';
 import {wholePilotPreflight} from '../../server/reference-whole-pilot-runner.mjs';
+import {readWholePilotArtifacts} from '../../server/reference-whole-pilot-artifacts.mjs';
+import {replayWholeReferencePilot,auditWholeReferencePilot} from '../../server/reference-whole-pilot-replay.mjs';
 import {openUsageLedger} from '../../server/provider-usage.mjs';
 
 export function applyExcursion({journey,days}){
@@ -39,6 +41,9 @@ function response(input,scenario){
  if(scenario==='missing')claims.days[1].legs.splice(1,1);
  // These two public four-day examples share day numbers and local offsets.
  const text=JSON.stringify(claims).replaceAll('2026-12-','2027-01-');
+ return envelope(text);
+}
+function envelope(text){
  return {status:'completed',model:'gpt-6.2-sol',output:[{type:'message',content:[{type:'output_text',text}]}]};
 }
 export const createTravelerCalibration=()=>createHost(null);
@@ -46,7 +51,33 @@ export function createLiveCalibrationTest(scenario='success'){
  if(!['success','excursion','hotel-gap','timeout','headers','moved','missing'].includes(scenario))throw new Error('Invalid test scenario');
  return createHost(scenario);
 }
-function createHost(scenario){
+// Operator-staged copy only. Never point the temporary host at either source
+// file. A digest supplied separately by the operator binds the expected report.
+function privatePlan(){
+ const directory=join(homedir(),'.rihla-cal03-web-copy');
+ const info=lstatSync(directory);
+ if(!info.isDirectory()||(info.mode&0o077)!==0)throw new Error('Invalid copy directory');
+ const env={RIHLA_REFERENCE_PILOT_DIR:directory,RIHLA_CAL03_WEB:CALIBRATION_RUN,
+  RIHLA_WHOLE_PILOT_RUN:CALIBRATION_RUN,RIHLA_PLAN_MODEL:'gpt-6.2-sol',
+  OPENAI_API_KEY:'synthetic-only',[REHEARSAL]:()=>{throw new Error('Offline only')}};
+ const {claimText,reportText}=readWholePilotArtifacts(env);
+ const prior=replayWholeReferencePilot(claimText,reportText,{env});
+ const claim=JSON.parse(claimText),report=JSON.parse(reportText);
+ if(prior.reportSha256!==process.env.RIHLA_CAL03_COPY_SHA256||prior.recordedTransport!=='configured_provider'||
+    prior.result!=='review_needed'||prior.recordedModel!==env.RIHLA_PLAN_MODEL||
+    typeof claim.approvalRef!=='string'||!claim.approvalRef||claim.approvalRef!==report.approvalRef){
+  throw new Error('Unexpected source');
+ }
+ const audit=auditWholeReferencePilot(claimText,reportText,{env});
+ if(audit.currentResult!=='conditional_draft'||audit.issues.length||audit.pending.length!==2||
+    !audit.pending.every(item=>item.code==='WHOLE_TRANSPORT_TIMING_UNKNOWN'))throw new Error('Unexpected projection');
+ return JSON.stringify(report.claims);
+}
+export function createPrivateCalibrationTest(){
+ try{return createHost('private-copy',privatePlan())}
+ catch{throw new Error('CAL03_COPY_REJECTED')}
+}
+function createHost(scenario,copy){
  const dir=realpathSync(mkdtempSync(join(tmpdir(),'rihla-cal03-')));
  let calls=0,ledger;
  const transport=async(url,options)=>{
@@ -57,7 +88,7 @@ function createHost(scenario){
    await new Promise(resolve=>setTimeout(resolve,25));
    options.signal.throwIfAborted();
   }
-  return {ok:true,json:async()=>response(input,scenario)};
+  return {ok:true,json:async()=>scenario==='private-copy'?envelope(copy):response(input,scenario)};
  };
  const env={[REHEARSAL]:transport,RIHLA_WHOLE_PILOT_RUN:CALIBRATION_RUN,
   RIHLA_REFERENCE_PILOT:'1',RIHLA_PLAN_MODEL:'gpt-6.2-sol',OPENAI_API_KEY:'synthetic-only',
