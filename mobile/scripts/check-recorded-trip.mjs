@@ -65,7 +65,7 @@ function parisCheckout(j){
  assert.equal(fixed.length,1);
  assert.ok(days[2].date==='2027-02-04'&&days[2].zone==='Europe/Paris'&&fixed[0].start===840&&fixed[0].durationMinutes===120);
  const hotel=checkoutHotel(j,day),last=day.legs.at(-1);
- assert.ok(hotel&&last?.toId===day.id+':end'&&last.durationMinutes>0);
+ assert.ok(hotel&&last&&last.toId===day.id+':end'&&last.durationMinutes>0);
  return {hotel,last};
 }
 async function parisDays(page,j,selectDay){
