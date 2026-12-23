@@ -32,7 +32,9 @@ function response(input,scenario){
  const claims=syntheticPlan(appointment);
  const fixed=claims.days[1].visits[1];
  fixed.place.name=appointment.place;
- if(scenario==='excursion')applyExcursion(claims);
+ if(scenario==='excursion'||scenario==='hotel-gap')applyExcursion(claims);
+ // The standard excursion fills the entire window after hotel arrival.
+ if(scenario==='hotel-gap')claims.days[0].visits[0].durationMinutes=60;
  if(scenario==='moved')fixed.start+=30;
  if(scenario==='missing')claims.days[1].legs.splice(1,1);
  // These two public four-day examples share day numbers and local offsets.
@@ -41,7 +43,7 @@ function response(input,scenario){
 }
 export const createTravelerCalibration=()=>createHost(null);
 export function createLiveCalibrationTest(scenario='success'){
- if(!['success','excursion','timeout','headers','moved','missing'].includes(scenario))throw new Error('Invalid test scenario');
+ if(!['success','excursion','hotel-gap','timeout','headers','moved','missing'].includes(scenario))throw new Error('Invalid test scenario');
  return createHost(scenario);
 }
 function createHost(scenario){

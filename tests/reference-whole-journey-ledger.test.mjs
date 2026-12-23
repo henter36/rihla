@@ -229,7 +229,7 @@ test('synthetic task transport to projection to actual durable ledger preserves 
 
 // A real two-visit day with a separately owned fixed appointment. The
 // itinerary stays otherwise byte-equivalent to the whole-journey example.
-function editSample(f,{transit=false,early=false}={}){
+function editSample(f,{transit=false,early=false,hotel=false}={}){
  const projected=makeProjected(),ctx=makeContext(),day=projected.journey.referencePlan.days[1];
  const flexible=day.visits[0],first=day.legs[0],last=day.legs[1];
  flexible.durationMinutes=60;
@@ -247,6 +247,13 @@ function editSample(f,{transit=false,early=false}={}){
   middle.departAt='2026-12-23T12:00:00+01:00';middle.arriveAt='2026-12-23T12:20:00+01:00';
  }
  day.legs=[first,middle,last];
+ if(hotel){
+  const option=projected.journey.lodging[0].chosenOptionId;
+  const transfer={...structuredClone(first),id:'hotel-to-visit',fromId:option,mode:'walk',
+   departAt:'2026-12-23T09:40:00+01:00',durationMinutes:20};
+  Object.assign(first,{toId:option,arriveAt:'2026-12-23T09:30:00+01:00',durationMinutes:30});
+  day.legs.splice(1,0,transfer);
+ }
  f.setContext(ctx);
  const a=f.access(),draft=f.complete(a,tripId,projected);
  a.approve(id,ack(draft));
@@ -322,4 +329,31 @@ test('earlier local edit moves only the incoming flexible leg when the outgoing 
  day.legs[0].departAt='2026-12-23T08:30:00Z';
  day.legs[0].arriveAt='2026-12-23T09:30:00Z';
  assert.deepEqual(a.get(tripId).journey,expected);
+});
+
+test('first flexible visit after the selected hotel retains both inbound stages and the protected visit on reopen',t=>{
+ const f=setup(t),{a,command}=editSample(f,{hotel:true});
+ const before=a.get(tripId),preview=a.previewVisitEdit(command);
+ assert.equal(preview.impact.nextProtected,true);
+ assert.deepEqual(preview.impact.legs.map(l=>[l.id,l.changed]),[['hotel-to-visit',false],['d2-middle',true]]);
+ assert.deepEqual(a.get(tripId),before);
+ const reopened=f.reopen();
+ assert.throws(()=>reopened.approveVisitEdit({...command,proposedStart:735},preview.previewFingerprint),editStale);
+ reopened.approveVisitEdit(command,preview.previewFingerprint);
+ const expected=structuredClone(before);
+ expected.revision++;
+ const day=expected.journey.referencePlan.days[1];
+ day.visits[0].start=720;
+ day.legs[2].departAt='2026-12-23T12:00:00Z';
+ day.legs[2].arriveAt='2026-12-23T12:20:00Z';
+ assert.deepEqual(f.reopen().get(tripId),expected);
+});
+
+test('an earlier visit cannot take time from the hotel stop, move fixed transport or overlap the appointment',t=>{
+ const f=setup(t),{a,command}=editSample(f,{hotel:true,transit:true}),before=a.get(tripId);
+ const preview=proposedStart=>a.previewVisitEdit({...command,proposedStart});
+ assert.throws(()=>preview(595),{code:'REFERENCE_EDIT_WINDOW_CONFLICT'});
+ assert.throws(()=>preview(720),{code:'REFERENCE_EDIT_TRANSPORT_REVIEW'});
+ assert.throws(()=>preview(855),{code:'REFERENCE_EDIT_WINDOW_CONFLICT'});
+ assert.deepEqual(a.get(tripId),before);
 });

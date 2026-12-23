@@ -115,6 +115,9 @@ test('CAL-03 keeps review day order and supplied durations without inferring mis
  assert.match(view.reviewText,/01-22.*01-23.*15:00 · برادو · 60 دقيقة.*01-24.*10:30 · إشبيلية · المدة غير متاحة.*01-25/s);
  assert.match(view.question,/توقف وسيط/);
  assert.match(view.question,/استرجع الطلب السابق دون بحث جديد/);
+ assert.match(view.question,/للقراءة فقط ولا يمكن حفظه/);
+ assert.match(view.question,/النتيجة المسجّلة نفسها، وليس لتصحيحها/);
+ assert.doesNotMatch(view.question,/بعد تصحيح بيانات الانتقال/);
  assert.equal(view.canSave,undefined);
 });
 
