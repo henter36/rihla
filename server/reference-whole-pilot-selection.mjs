@@ -9,6 +9,7 @@ export const REHEARSAL=Symbol('traveler calibration offline transport');
 export const CALIBRATION_RUN='MAD-SEV-CAL-03-20270122';
 export const CALIBRATION_ID='33333333-3333-4333-8333-333333333333';
 export const CALIBRATION_TIMEOUT_MS=420000;
+const EXTENDED_CALIBRATION_TIMEOUT_MS=900000;
 export function calibrationRun(runId){
  if(runId===CALIBRATION_RUN)return {number:'03',runId,requestId:CALIBRATION_ID};
  const selected=calibrationCase(runId);
@@ -18,6 +19,16 @@ export function liveCalibration(env){
  const run=env.RIHLA_WHOLE_PILOT_RUN;
  if(run===CALIBRATION_RUN)return env.RIHLA_CAL03_WEB===run&&env.RIHLA_CALIBRATION_WEB===undefined;
  return Boolean(calibrationRun(run))&&env.RIHLA_CALIBRATION_WEB===run&&env.RIHLA_CAL03_WEB===undefined;
+}
+// Historical CAL-03 keeps its exact request and timeout. Only the five
+// approved new cases get more headroom; all other callers keep their defaults.
+export function calibrationTimeoutMs(env){
+ if(!liveCalibration(env))return null;
+ return env.RIHLA_WHOLE_PILOT_RUN===CALIBRATION_RUN?CALIBRATION_TIMEOUT_MS:EXTENDED_CALIBRATION_TIMEOUT_MS;
+}
+export function calibrationHoldMs(env){
+ const timeoutMs=calibrationTimeoutMs(env);
+ return timeoutMs===null?undefined:timeoutMs+60000;
 }
 export function calibrationStorage(runId){
  const run=calibrationRun(runId);
@@ -40,7 +51,7 @@ export function selectWholePilot(env){
  const calibration=calibrationRun(runId);
  if(calibration&&calibrationSelected(env)){
   return {runId,requestId:calibration.requestId,
-   budget:{reasoning:{effort:'medium'},max_tool_calls:16,max_output_tokens:24000}};
+   budget:{reasoning:{effort:'medium'},max_tool_calls:16,max_output_tokens:calibration.number==='03'?24000:48000}};
  }
  if(runId===ORIGINAL_RUN)return {runId,requestId:'11111111-1111-4111-8111-111111111111'};
  if(runId===SECOND_RUN&&env.RIHLA_PLAN_MODEL==='gpt-6.2-sol')return {runId,requestId:SECOND_ID,

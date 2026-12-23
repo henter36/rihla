@@ -10,7 +10,7 @@ import {readVersionedPlanTaskValue} from './reference-plan-task-result.mjs';
 import {projectWholeReferenceJourney} from './reference-whole-journey-projection.mjs';
 import {openAIRate,reportedOpenAIUsage} from './provider-meter.mjs';
 
-import {liveCalibration,CALIBRATION_TIMEOUT_MS,CALIBRATION_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
+import {calibrationTimeoutMs,CALIBRATION_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
 
 const CASE='MAD-SEV-WHOLE-01';
 // Public benchmark labels only; this comparison is not geographic identity.
@@ -62,7 +62,7 @@ export function wholeReferencePilotPlan(env=process.env){
  const historicalDates=caseId===CASE?originalDates:['2027-01-22','2027-01-23','2027-01-24','2027-01-25'];
  const expectedDates=calibration?datesBetween(modelInput.startDate,tripDays):historicalDates;
  return {caseId,identity:identity(referenceWholeTaskDefinition()),model,tripDays,
-  input:modelInput,expectedDates:[...expectedDates],expectedCityLabels:structuredClone(calibration?.cities??expectedCities),settings:{...(selectWholePilot(env).budget??referencePlanBudget(tripDays)),timeoutMs:liveCalibration(env)?CALIBRATION_TIMEOUT_MS:REFERENCE_PILOT_TIMEOUT_MS},
+  input:modelInput,expectedDates:[...expectedDates],expectedCityLabels:structuredClone(calibration?.cities??expectedCities),settings:{...(selectWholePilot(env).budget??referencePlanBudget(tripDays)),timeoutMs:calibrationTimeoutMs(env)??REFERENCE_PILOT_TIMEOUT_MS},
   requestBody:model===null?null:wholeReferencePilotRequest(model,env),networkExecutedByReport:false,
   monetaryCap:false,dispatchApproved:false};
 }

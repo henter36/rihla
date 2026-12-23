@@ -1,4 +1,4 @@
-import {liveCalibration,CALIBRATION_TIMEOUT_MS} from './reference-whole-pilot-selection.mjs';
+import {calibrationHoldMs} from './reference-whole-pilot-selection.mjs';
 import {createHmac,randomBytes,randomUUID} from 'node:crypto';
 // Project-wide, persistent daily attempt quotas for supported paid APIs.
 // No request content, credentials, URLs, IPs or personal identifiers stored.
@@ -99,7 +99,7 @@ export function openUsageLedger(path){
    const day=usageDay(now);
    return {day,zone:USAGE_ZONE,notFinancialCap:true,providers:Object.keys(definitions).map(provider=>{
     const limit=dailyLimit(provider,env),attempts=Number(db.prepare('SELECT attempts FROM daily_attempts WHERE day=? AND provider=?').get(day,provider)?.attempts??0);
-    const activeWindow=provider==='openai'&&liveCalibration(env)?CALIBRATION_TIMEOUT_MS+60000:300000;
+    const activeWindow=provider==='openai'?(calibrationHoldMs(env)??300000):300000;
     return {provider,limit,attempts,remaining:Math.max(0,limit-attempts),operations:db.prepare('SELECT operation,attempts FROM operation_attempts WHERE day=? AND provider=? ORDER BY operation').all(day,provider),reportedUsage:db.prepare("SELECT operation,COUNT(*) AS trackedAttempts,SUM(CASE WHEN outcome='response' THEN 1 ELSE 0 END) AS responses,SUM(CASE WHEN outcome='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN outcome='pending' AND started_at>? THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN outcome='pending' AND started_at<=? THEN 1 ELSE 0 END) AS unresolved,SUM(input_tokens) AS inputTokens,SUM(cached_tokens) AS cachedTokens,SUM(output_tokens) AS outputTokens,SUM(reasoning_tokens) AS reasoningTokens,SUM(search_calls) AS reportedSearchCalls,COUNT(input_tokens) AS inputTokenReports,COUNT(output_tokens) AS outputTokenReports,COUNT(estimated_usd) AS pricedAttempts,SUM(estimated_usd) AS estimatedReportedUsageUsd FROM usage_events WHERE day=? AND provider=? GROUP BY operation ORDER BY operation").all(now-activeWindow,now-activeWindow,day,provider)};
    })};
   },

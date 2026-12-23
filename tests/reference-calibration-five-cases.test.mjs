@@ -16,6 +16,8 @@ import {replayWholeReferencePilot} from '../server/reference-whole-pilot-replay.
 import {createCalibrationCaseTest,calibrationTestClaims} from './helpers/traveler-calibration-cases.mjs';
 import {planCalibration} from '../scripts/research-calibration-preflight.mjs';
 import {wholeReferencePilotReport} from '../server/reference-whole-pilot-report.mjs';
+import {openUsageLedger} from '../server/provider-usage.mjs';
+import {meterProviderCall} from '../server/provider-meter.mjs';
 
 const expectedDays=[4,6,5,8,3];
 function artifactPair(host){
@@ -73,10 +75,11 @@ function assertCaseInput(plan,row){
  assert.equal(plan.requestBody.model,'gpt-6.2-sol');
  assert.deepEqual(plan.requestBody.reasoning,{effort:'medium'});
  assert.equal(plan.requestBody.max_tool_calls,16);
- assert.equal(plan.requestBody.max_output_tokens,24000);
- assert.equal(plan.settings.timeoutMs,420000);
+ assert.equal(plan.requestBody.max_output_tokens,48000);
+ assert.equal(plan.settings.timeoutMs,900000);
  assert.deepEqual(plan.requestBody.tools,[{type:'web_search',search_context_size:'high'}]);
  assert.equal(Object.hasOwn(actual.travelerScenario,'sources'),false);
+ if(['05','07'].includes(row.number))assert.match(actual.travelerScenario.preferences,/الأوقات المدخلة ثابتة، استخدمها كما هي ولا تستبدلها بوقت رحلة منشورة/);
 }
 function assertCaseJourney(row,journey){
  assert.deepEqual(journey.travelers,row.input.travelers);
@@ -103,6 +106,8 @@ for(const [i,runId] of calibrationRunIds.entries()){
  test(runId+' one free generation, lost response, restart, save, read and edit',async t=>{
   const row=calibrationCase(runId),host=createCalibrationCaseTest(runId);
   t.after(()=>host.close());
+  const deadlines=[],timeout=AbortSignal.timeout;
+  t.mock.method(AbortSignal,'timeout',ms=>{deadlines.push(ms);return timeout(ms)});
   const {plan}=wholePilotPreflight(host.env);
   assert.equal(plan.tripDays,expectedDays[i]);
   assertCaseInput(plan,row);
@@ -118,6 +123,7 @@ for(const [i,runId] of calibrationRunIds.entries()){
   await loseReply(base,owner,jobs,host.input,202);
   const job=await settled(call,status);
   assert.equal(job.status,'draft_ready',JSON.stringify(host.pilotEvidence()));
+  assert.equal(deadlines.filter(ms=>ms===900000).length,1);
   const pair=artifactPair(host);
   assert.ok(pair.every(text=>JSON.parse(text).requestId===requestId));
   assert.equal(replayWholeReferencePilot(...pair,{env:host.env}).result,'conditional_draft');
@@ -175,6 +181,8 @@ test('case selection and receipts are isolated; historical CAL-03 and Sol flags 
    assert.throws(()=>selectWholePilot({...env,...patch}),{code:'PILOT_RUN_NOT_APPROVED'});
   }
   const saved=readFileSync(host.receiptPath,'utf8'),other=hosts.find(h=>h!==host);
+  writeFileSync(host.receiptPath,JSON.stringify({...JSON.parse(saved),timeoutMs:420000}));
+  assert.equal(calibrationApproval(env,pre,env[REHEARSAL]),null);
   writeFileSync(host.receiptPath,readFileSync(other.receiptPath,'utf8'));
   assert.equal(calibrationApproval(env,pre,env[REHEARSAL]),null);
   writeFileSync(host.receiptPath,saved);
@@ -187,6 +195,32 @@ test('case selection and receipts are isolated; historical CAL-03 and Sol flags 
   assert.equal(calibrationApproval(env,pre,globalThis.fetch),null);
  }
  for(const set of [fingerprints,requests,directories,databases])assert.equal(set.size,5);
+});
+
+test('meter and usage status keep new calibration pending and exclusively held for 960 seconds',async t=>{
+ const directory=mkdtempSync(join(tmpdir(),'rihla-cal-meter-'));
+ const ledger=openUsageLedger(join(directory,'usage.sqlite'));
+ t.after(()=>{ledger.close();rmSync(directory,{recursive:true,force:true})});
+ const runId=calibrationRunIds[3],env={RIHLA_WHOLE_PILOT_RUN:runId,RIHLA_CALIBRATION_WEB:runId,RIHLA_OPENAI_DAILY_LIMIT:'2'};
+ const start=Date.parse('2026-12-23T10:00:00Z'),descriptor='synthetic metering only';
+ let now=start;
+ const {promise,resolve}=Promise.withResolvers();
+ const pending=meterProviderCall('openai','discovery',{env,ledger,fetcher:()=>assert.fail('unexpected transport'),descriptor,clock:()=>now},()=>promise);
+ const usage=(at)=>ledger.status(env,start+at).providers.find(row=>row.provider==='openai').reportedUsage[0];
+ try{
+  for(const at of [300001,480001,900000,959999]){
+   assert.throws(()=>ledger.reserve('openai','discovery',2,start+at,descriptor),{code:'PROVIDER_DUPLICATE_IN_FLIGHT'});
+   assert.equal(usage(at).pending,1);
+   assert.equal(usage(at).unresolved,0);
+  }
+  assert.equal(usage(960000).pending,0);
+  assert.equal(usage(960000).unresolved,1);
+ }finally{
+  now=start+900000;
+  resolve({status:'completed',output:[]});
+  await pending;
+ }
+ assert.equal(usage(900000).responses,1);
 });
 
 test('new calibration cannot enter through the non-web runner or repeat after an unknown outcome',async t=>{

@@ -22,11 +22,11 @@ function timeIssue(start,end,scenario){
   (scenario.departure&&Number.isFinite(end)&&end>Date.parse(scenario.departure.latest));
 }
 function minutes(day,minute){
- if(!Number.isSafeInteger(minute)||minute<0||minute>1440)return NaN;
+ if(!Number.isSafeInteger(minute)||minute<0||minute>1440)return Number.NaN;
  try{
   const date=minute===1440?new Date(Date.parse(day.date)+86400000).toISOString().slice(0,10):day.date;
   return Date.parse(localInstant(date,minute%1440,day.zone));
- }catch{return NaN}
+ }catch{return Number.NaN}
 }
 function dayIssues(day,scenario,issues){
  for(const visit of day.visits){
@@ -35,7 +35,7 @@ function dayIssues(day,scenario,issues){
   }
  }
  for(const leg of day.legs){
-  if(timeIssue(known(leg.departAt)?Date.parse(leg.departAt):NaN,known(leg.arriveAt)?Date.parse(leg.arriveAt):NaN,scenario)){
+  if(timeIssue(known(leg.departAt)?Date.parse(leg.departAt):Number.NaN,known(leg.arriveAt)?Date.parse(leg.arriveAt):Number.NaN,scenario)){
    issues.push(diagnostic('CALIBRATION_TRAVEL_WINDOW_CONFLICT',leg.id,day.id));
   }
  }
