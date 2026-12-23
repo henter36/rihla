@@ -248,6 +248,7 @@ test('eight-day Tokyo review remains readable but cannot save a genuine conflict
  const job=await settled(call,status);
  assert.equal(job.status,'unavailable');
  assert.equal(job.review.days.length,8);
+ assert.equal(Object.hasOwn(job.review,'travelTimeConflicts'),false);
  assert.equal(job.draftTripId,undefined);
  assert.equal((await call('/me/trips')).trips.length,0);
  assert.equal(host.generationCalls(),1);
@@ -289,3 +290,29 @@ test('owner preparation uses distinct fixed directories and exclusive receipts; 
  }
  assert.equal(readdirSync(home).length,5);
 });
+
+const timeConflicts=[
+ [1,[{kind:'arrival',at:'2027-02-15T10:05:00.000Z'}]],
+ [2,[{kind:'arrival',at:'2027-02-02T10:55:00.000Z'},{kind:'departure',at:'2027-02-06T17:05:00.000Z'}]],
+ [3,[{kind:'departure',at:'2027-03-24T14:20:00.000Z'}]]
+];
+for(const [index,expected] of timeConflicts){
+ test(calibrationRunIds[index]+' travel conflict exposes only direction and time after strict replay',async t=>{
+  const host=createCalibrationCaseTest(calibrationRunIds[index],{outcome:'travel-time'});
+  t.after(()=>host.close());
+  const call=client(await host.listen(),host.accounts[0]);
+  const jobs='/itineraries/jobs',path=jobs+'/'+host.input.requestId;
+  await call(jobs,host.input,202);
+  const job=await settled(call,path);
+  assert.equal(job.status,'unavailable');
+  assert.deepEqual(job.review.travelTimeConflicts,expected);
+  assert.equal(job.draftTripId,undefined);
+  assert.deepEqual((await call('/me/trips')).trips,[]);
+  const pair=artifactPair(host);
+  const {base,owner}=await host.restart({expired:true});
+  const recovered=client(base,owner);
+  assert.deepEqual(await recovered(path),job);
+  assert.deepEqual(artifactPair(host),pair);
+  assert.equal(host.generationCalls(),1);
+ });
+}
