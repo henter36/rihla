@@ -6,7 +6,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {initializeWishlistSources,wishlistSourceAccess,purgeExpiredWishlistSources} from '../server/wishlist-source-store.mjs';
 
-const result=(placeId='place_1',expiresAt=2000)=>({placeId,name:' Puppet Museum ',address:' Madrid ',point:{latitude:40.4,longitude:-3.7},retention:'allowed',expiresAt});
+const field=value=>({value,source:'open_data',sourceRef:null,attribution:{name:' Open Places ',url:null},retrievedAt:'2027-01-01T08:00:00.000Z'});
+const result=(placeId='place_1',expiresAt=2000)=>({placeId,savedLabel:{name:field(' Puppet Museum '),address:null},expiresAt});
 const notFound={code:'WISHLIST_SOURCE_NOT_FOUND',status:404};
 const invalid={code:'WISHLIST_SOURCE_INVALID',status:400};
 function setup(t){
@@ -29,10 +30,11 @@ test('server-generated references round-trip across connections without storing 
  const other=new DatabaseSync(path);
  t.after(()=>other.close());
  const saved=wishlistSourceAccess(other,'A',{clock:()=>1000}).getSearchResult('one',rows[0].resultId);
- assert.deepEqual(saved,{resultId:rows[0].resultId,placeId:'place_1',name:'Puppet Museum',address:'Madrid',point:{latitude:40.4,longitude:-3.7},expiresAt:2000});
- rows[0].point.latitude=0;
- assert.equal(a.getSearchResult('one',rows[0].resultId).point.latitude,40.4);
- assert.deepEqual(Object.keys(JSON.parse(db.prepare('SELECT body FROM owned_wishlist_sources LIMIT 1').get().body)).sort((a,b)=>a.localeCompare(b)),['address','name','placeId','point']);
+ assert.deepEqual(saved,{resultId:rows[0].resultId,placeId:'place_1',expiresAt:2000,savedLabel:{address:null,
+  name:{value:'Puppet Museum',source:'open_data',sourceRef:null,attribution:{name:'Open Places',url:null},retrievedAt:'2027-01-01T08:00:00.000Z'}}});
+ rows[0].savedLabel.name.value='changed';
+ assert.equal(a.getSearchResult('one',rows[0].resultId).savedLabel.name.value,'Puppet Museum');
+ assert.deepEqual(Object.keys(JSON.parse(db.prepare('SELECT body FROM owned_wishlist_sources LIMIT 1').get().body)).sort((a,b)=>a.localeCompare(b)),['placeId','savedLabel']);
 });
 test('identical trip IDs across owners never allow cross-owner or cross-trip reference reads',t=>{
  const {access}=setup(t), a=access('A'), b=access('B');
@@ -47,14 +49,20 @@ test('no free-text, client reference, unlicensed fields, missing identity or inv
  assert.deepEqual(a.stageSearchResults('one',[]),[]);
  for(const raw of [
   'a wish',{...result(),resultId:'forged'},{...result(),query:'secret search'},
-  {...result(),retention:'unknown'},{...result(),retention:'denied'},
-  {...result(),placeId:''},{...result(),address:null},{...result(),name:' '},
-  {...result(),point:{latitude:91,longitude:0}},{...result(),expiresAt:1000},
-  {...result(),expiresAt:null},{...result(),hours:'not an hours proof'}
+  {...result(),name:'Google name'},{...result(),address:'Google address'},{...result(),point:{latitude:40,longitude:-3}},
+  {...result(),placeId:''},{...result(),expiresAt:1000},{...result(),expiresAt:null},{...result(),hours:'not an hours proof'}
  ]){
   assert.throws(()=>a.stageSearchResults('one',[result(),raw]),invalid);
  }
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_wishlist_sources').get().n,0);
+});
+test('a place without an eligible label is staged by its ID; an ineligible label is refused',t=>{
+ const {db,access}=setup(t),a=access('A');
+ const [bare]=a.stageSearchResults('one',[{...result(),savedLabel:null}]);
+ assert.deepEqual(a.getSearchResult('one',bare.resultId),{resultId:bare.resultId,placeId:'place_1',savedLabel:null,expiresAt:2000});
+ const google={...result(),savedLabel:{name:{...field('Museum'),source:'google_places'},address:null}};
+ assert.throws(()=>a.stageSearchResults('one',[result(),google]),{code:'WISHLIST_LABEL_INVALID',status:400});
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_wishlist_sources').get().n,1);
 });
 test('expiry is exact, and cleanup does not delete a valid reference for another owner',t=>{
  const {db,access,time}=setup(t),a=access('A'),b=access('B');

@@ -10,6 +10,7 @@ import {preferencesAccess} from './traveler-preferences.mjs';
 import {detectTripGaps} from './trip-gaps.mjs';
 import {ownedReturnPlanPreview,ownedReturnPlanSnapshot} from './return-plan-owner.mjs';
 import {initializeWishlists,wishlistAccess} from './wishlist.mjs';
+import {initializeWishlistSources} from './wishlist-source-store.mjs';
 import {initializeWishlistEvidence,wishlistEvidenceAccess} from './wishlist-evidence.mjs';
 import {initializeWishlistReceipts,wishlistReceiptAccess} from './wishlist-receipts.mjs';
 import {initializeBookingMailAliases,bookingMailAliasesAccess} from './booking-mail-aliases.mjs';
@@ -58,6 +59,7 @@ export function openOwnedStore(path,{ownerId,clock=Date.now,messageCrypto}={}){
    `);
    initializeGenerationJobMetadata(db);
    initializeWishlists(db,true);
+   initializeWishlistSources(db);
    initializeWishlistEvidence(db,true);
    initializeWishlistReceipts(db,true);
    initializeBookingMailAliases(db);
