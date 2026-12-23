@@ -23,6 +23,26 @@ function configReady(env,fetcher){
  return c.explicitEnablement&&c.keyConfigured&&plan.model!==null&&Boolean(c.dailyLimit)&&
   c.absoluteReportDirectory&&c.explicitUsageDatabase;
 }
+// An authenticated replay may explain a rejected main segment. A visit or
+// local leg can carry the same diagnostic, but cannot supply a flight time.
+function conflictingTimes(projection){
+ const flagged=projection.issues.filter(issue=>
+  issue.code==='CALIBRATION_TRAVEL_WINDOW_CONFLICT'&&issue.dayId===null);
+ if(!flagged.length)return [];
+ const segments=projection.candidate?.travelSegments??[];
+ const conflicts=[];
+ for(const [role,kind,field] of [['outbound','arrival','arriveAt'],['return','departure','departAt']]){
+  const matches=segments.filter(segment=>segment.role===role);
+  if(matches.length!==1)continue;
+  const [segment]=matches;
+  if(!flagged.some(issue=>issue.subjectId===segment.id))continue;
+  const time=segment[field];
+  if(typeof time==='string'&&/(?:Z|[+-]\d{2}:\d{2})$/.test(time)&&Number.isFinite(Date.parse(time))){
+   conflicts.push({kind,at:new Date(time).toISOString()});
+  }
+ }
+ return conflicts;
+}
 // Only expose a bounded, inert calendar after strict replay. Never issue a
 // draft identifier, links, raw model output or approval capability for review.
 function reviewCalendar(projection,report){
@@ -31,6 +51,8 @@ function reviewCalendar(projection,report){
  const other=codes.includes('LEG_MISSING')?'missing_leg':'needs_review';
  const reason=fixed?'fixed_changed':other;
  const review=calendar(reason,report);
+ const times=conflictingTimes(projection);
+ if(times.length)review.travelTimeConflicts=times;
  if(projection.issues.some(item=>item.code==='WHOLE_TRANSPORT_ORDER_CONFLICT')){
   review.transportOrder=true;
   const details=reviewTransportOrder(report.claims,projection);

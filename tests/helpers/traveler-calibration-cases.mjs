@@ -107,9 +107,18 @@ export function calibrationTestClaims(runId){
  return row.number==='04'?madrid(row.input):singleCity(row);
 }
 
-export function createCalibrationCaseTest(runId,{outcome='success'}={}){
+function moveTravelTimes(claims,number){
+ const out=claims.journey.travelSegments[0],back=claims.journey.travelSegments.at(-1);
+ if(number==='05')segmentTimes(out,out.departAt,'2027-02-15T12:05:00+02:00');
+ if(number==='06'){
+  segmentTimes(out,out.departAt,'2027-02-02T11:55:00+01:00');
+  segmentTimes(back,'2027-02-06T18:05:00+01:00',back.arriveAt);
+ }
+ if(number==='07')segmentTimes(back,'2027-03-24T23:20:00+09:00',back.arriveAt);
+}
+export function createCalibrationCaseTest(runId,{outcome='success',beforeReply}={}){
  const row=calibrationCase(runId),storage=calibrationStorage(runId);
- if(!row||!['success','timeout','conflict'].includes(outcome))throw new Error('Unknown calibration scenario');
+ if(!row||!['success','timeout','conflict','travel-time'].includes(outcome))throw new Error('Unknown calibration scenario');
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-cal'+row.number+'-')));
  let calls=0,ledger,server;
  const transport=async(url,options)=>{
@@ -119,7 +128,9 @@ export function createCalibrationCaseTest(runId,{outcome='success'}={}){
    await new Promise(resolve=>setTimeout(resolve,25));
    options.signal.throwIfAborted();
   }
+  await beforeReply?.();
   const claims=calibrationTestClaims(runId);
+  if(outcome==='travel-time')moveTravelTimes(claims,row.number);
   if(outcome==='conflict')claims.days[0].visits[0].start=0;
   return {ok:true,json:async()=>({status:'completed',model:'gpt-6.2-sol',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(claims)}]}]})};
  };
