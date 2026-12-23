@@ -160,8 +160,7 @@ function referenceActivityView({plan, dayId, visitId}) {
   const event=v.kind==='event'?rv.eventFacts(v):null;
   const availability = event?.availability ?? rv.availabilityText(v);
   if(event){
-    facts.push({label:'الفعالية',value:event.lines.join(' · ')});
-    facts.push({label:'التذاكر',value:availability});
+    facts.push({label:'الفعالية',value:event.lines.join(' · ')}, {label:'التذاكر',value:availability});
   }
   return {
     title: rv.cleanTitle(v.title),

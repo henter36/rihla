@@ -46,6 +46,11 @@ function addStop(stops,j,day,a,b){
   stops.set(a.id,{hotel,next:b});
   return true;
 }
+function fitsVisitGap(day,index,knownDuration){
+  const prev=day.visits[index-1],next=day.visits[index];
+  const earliest=prev?prev.start+prev.durationMinutes:day.start;
+  return knownDuration<=(next?.start??day.end)-earliest;
+}
 function hotelStops(j,day){
   const stops=new Map();
   const anchors=[day.id+':start',...day.visits.map(v=>v.id),day.id+':end'];
@@ -63,9 +68,7 @@ function hotelStops(j,day){
       if(!addStop(stops,j,day,leg,day.legs[i+1]))return null;
       continue;
     }
-    const prev=day.visits[index-1],next=day.visits[index];
-    const earliest=prev?prev.start+prev.durationMinutes:day.start;
-    if(duration>(next?.start??day.end)-earliest)return null;
+    if(!fitsVisitGap(day,index,duration))return null;
     duration=0;
     index++;
   }

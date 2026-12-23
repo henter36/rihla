@@ -54,7 +54,7 @@ function stationRows(day,out,back){
 function minute(stamp,day){
   if(stamp==null)return null;
   const time=localTime(stamp,day);
-  return time?.date===day.date?time.minute:NaN;
+  return time?.date===day.date?time.minute:Number.NaN;
 }
 // Bounds test feasibility only. They are never returned as traveler times.
 function fitsWindow(rows,day){
