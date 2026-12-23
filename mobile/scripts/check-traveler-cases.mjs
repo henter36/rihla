@@ -108,6 +108,15 @@ async function checkConditional(page,journey){
   if(n===4)assert.match(text,/سيارة أجرة · 35 دقيقة[\s\S]*وقت المغادرة غير محدد.*وقت الوصول غير محدد[\s\S]*تحقق من موعد الرحلة قبل مغادرة الفندق/);
  }
 }
+async function rejectPradoOverlap(page){
+  const {time,click,button}=controls(page);
+  await time('بداية الزيارة','15:00');
+  const rejected=page.waitForResponse(r=>r.url().endsWith('/reference-visit-edit/preview'));
+  await click('معاينة التعديل');
+  assert.equal((await rejected).status(),422);
+  await page.getByText(/يتعذر اعتماد هذا الوقت/).waitFor();
+  assert.equal(await button('حفظ التعديل').count(),0);
+}
 async function saveAndEdit(page,draft,conditional){
   const {click,button,time,selectDay,read}=controls(page);
   const model=()=>read('/model');
@@ -121,6 +130,7 @@ async function saveAndEdit(page,draft,conditional){
   if(conditional)await checkConditional(page,before.journey);
   await selectDay(2);
   await button('معاينة وقت آخر').first().click();
+  if(conditional)await rejectPradoOverlap(page);
   await time('بداية الزيارة','12:00');
   await click('معاينة التعديل');
   const edited=model();
@@ -194,7 +204,13 @@ async function run(runId,lost,conditional=false){
  }
 }
 try{
- if(process.argv[3]==='--conditional'){
+ if(process.argv[3]==='--recover-cal04'){
+  const {checkRecordedTrip}=await import('./check-recorded-trip.mjs');
+  try{await checkRecordedTrip(browser,resolve(process.argv[2]),controls)}catch{
+   console.error('لم يكتمل فحص النسخة الخاصة. لم نطلب إعداد برنامج جديد.');
+   process.exitCode=1;
+  }
+ }else if(process.argv[3]==='--conditional'){
   for(const lost of [false,true])await run(calibrationRunIds[0],lost,true);
  }else if(process.argv[3]==='--review'){
   const {runReviewChecks}=await import('./traveler-review-checks.mjs');

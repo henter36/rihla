@@ -1,6 +1,6 @@
 // Local measurements only. Count one committed field change or control
 // activation, not each letter, focus, scroll or background request.
-function measure(){
+function measure(recorded){
  let interactions=0,atSubmit=null,atTable=null,started=null,elapsed=null;
  const publish=()=>globalThis.reportTravelerCounts(interactions,atSubmit,atTable,elapsed).catch(()=>{});
  const increment=()=>{interactions++;publish()};
@@ -11,7 +11,9 @@ function measure(){
   if(!event.isTrusted)return;
   const button=event.target.closest('[role="button"],button,[role="radio"],[role="checkbox"],[role="tab"],[role="link"]');
   if(!button||button.getAttribute('aria-disabled')==='true')return;
-  if(button.textContent.trim()==='اقترح البرنامج'&&started===null){
+  const label=button.textContent.trim();
+  if(recorded&&started===null&&label==='استرجع الطلب السابق دون بحث جديد')started=performance.now();
+  if(label==='اقترح البرنامج'&&started===null){
    started=performance.now();
    atSubmit=interactions+1;
   }
@@ -58,6 +60,6 @@ export async function bindCase(page,base,item,mode){
   if(!allowed(frame)||![interactions,throughSubmit,throughTable,firstTableMs].every(v=>v===null||Number.isSafeInteger(v)&&v>=0))return;
   counts={interactions,throughSubmit,throughTable,firstTableMs};
  });
- await page.addInitScript(measure);
+ await page.addInitScript(measure,mode==='recorded');
  return ()=>({...counts});
 }

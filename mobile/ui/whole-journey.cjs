@@ -6,15 +6,15 @@ function validClock(value) {
   return value===null || (typeof value==='string' && timestamp.test(value) && Number.isFinite(Date.parse(value)));
 }
 function displayableLeg(leg) {
-  return Boolean(leg?.mode) && Number.isSafeInteger(leg.durationMinutes) && leg.durationMinutes>=0 &&
+  return leg!=null && Boolean(leg.mode) && Number.isSafeInteger(leg.durationMinutes) && leg.durationMinutes>=0 &&
     validClock(leg.departAt) && validClock(leg.arriveAt);
 }
 function displayableDay(day) {
-  return Array.isArray(day?.legs) && day.legs.every(displayableLeg);
+  return Array.isArray(day?.legs) && day.legs.every(leg=>displayableLeg(leg));
 }
 function completionNotice(j) {
   const pending=l=>l.departAt===null || l.arriveAt===null;
-  if (j?.version!==2 || !(j.travelSegments.some(pending) || j.referencePlan.days.some(d=>d.legs.some(pending)))) return null;
+  if (j?.version!==2 || !(j.travelSegments.some(leg=>pending(leg)) || j.referencePlan.days.some(d=>d.legs.some(leg=>pending(leg))))) return null;
   return 'خطة تحتاج استكمالًا. بعض أوقات التنقل غير محددة. تحقّق منها قبل الاعتماد على الجدول.';
 }
 function legWindow(leg,day) {
@@ -145,7 +145,7 @@ function wholePlan(envelope) {
   if (p?.version !== 2 || p.strategy !== 'reference_model' || !Array.isArray(p.days) || !p.days.length) return null;
   if (![j.dayBindings,j.travelSegments,j.lodging,j.stops].every(value=>Array.isArray(value))) return null;
   const trip=excursionDay(j);
-  return p.days.every(displayableDay) && connectedRoute(j,trip) && linkedDays(j,p.days,trip) ? p : null;
+  return p.days.every(day=>displayableDay(day)) && connectedRoute(j,trip) && linkedDays(j,p.days,trip) ? p : null;
 }
 
 const modes = {flight:'طيران',rail:'قطار',car:'سيارة',transit:'نقل عام',taxi:'سيارة أجرة',ferry:'عبّارة',walk:'مشي',bike:'دراجة'};
