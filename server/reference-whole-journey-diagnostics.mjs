@@ -224,10 +224,37 @@ function stopDayMatches(day,stop){
  return day&&stop&&day.city===stop.city&&day.zone===stop.zone&&
   day.date>=stop.arrivalDate&&day.date<=stop.departureDate;
 }
-function dayLodgingIssues(binding,day,stop,groups,issues,pending){
+// A checkout binding identifies the previous night's actual selected
+// lodging; the nights array remains the sole record of overnight stays.
+function checkoutPlaceMatches(day,option){
+ const place=day.startPlace;
+ return label(place?.name)&&label(option?.name)&&place.name.trim()===option.name.trim()&&
+  (!label(place.address)||!label(option.address)||place.address.trim()===option.address.trim());
+}
+function checkoutHotelVisit(day,option){
+ return checkoutPlaceMatches(day,option)||day.legs.some(leg=>leg.fromId===option.id||leg.toId===option.id);
+}
+function previousCheckoutHotel(day,group,previous,hotels,journey){
+ if(!previous||Date.parse(day.date)-Date.parse(previous.date)!==DAY||
+  group.nights.at(-1)!==previous.date||hotels.get(previous.id)!==group.chosenOptionId)return false;
+ return journey.dayBindings.some(b=>b.dayId===previous.id&&b.stopId===group.stopId&&b.lodgingGroupId===group.id);
+}
+function checkoutBindings(journey,days,context,groups,hotels){
+ const accepted=new Set(),byDay=new Map(days.map((day,index)=>[day.id,index]));
+ for(const binding of journey.dayBindings){
+  const index=byDay.get(binding.dayId),day=days[index],stop=context.stops.get(binding.stopId);
+  const group=groups.get(binding.lodgingGroupId);
+  if(!day||!stop||day.date!==stop.departureDate||!group||group.stopId!==stop.id||
+   group.nights.includes(day.date)||!previousCheckoutHotel(day,group,days[index-1],hotels,journey))continue;
+  const option=group.options.find(o=>o.id===group.chosenOptionId);
+  if(option&&checkoutHotelVisit(day,option))accepted.add(binding);
+ }
+ return accepted;
+}
+function dayLodgingIssues(binding,day,stop,groups,issues,pending,checkout){
  if(binding.lodgingGroupId!==null){
   const group=groups.get(binding.lodgingGroupId);
-  if(binding.stopId==='origin'||!group||group.stopId!==stop?.id||!day||!group.nights.includes(day.date)){
+  if(binding.stopId==='origin'||!group||group.stopId!==stop?.id||!day||(!group.nights.includes(day.date)&&!checkout)){
    issues.push(diagnostic('WHOLE_DAY_LODGING_BINDING_INVALID',binding.lodgingGroupId,binding.dayId));
   }
  }else if(day&&[...groups.values()].some(group=>group.stopId===stop?.id&&group.nights.includes(day.date))){
@@ -236,7 +263,7 @@ function dayLodgingIssues(binding,day,stop,groups,issues,pending){
   pending.push(diagnostic('WHOLE_LODGING_NIGHT_UNKNOWN',stop.id,day.id));
  }
 }
-function dayBindings(journey,days,context,groups,issues,pending){
+function dayBindings(journey,days,context,groups,issues,pending,checkout){
  const byDay=new Map(days.map(day=>[day.id,day])),seen=new Set(),arrivalOnlyDays=new Set();
  const returnTrip=overnightReturn(journey,context);
  for(const binding of journey.dayBindings){
@@ -250,7 +277,7 @@ function dayBindings(journey,days,context,groups,issues,pending){
   }
   seen.add(binding.dayId);
   const home=context.trip&&day===context.trip.day?context.trip.base:stop;
-  dayLodgingIssues(binding,day,home,groups,issues,pending);
+  dayLodgingIssues(binding,day,home,groups,issues,pending,checkout.has(binding));
  }
  for(const day of days){
   if(!seen.has(day.id))issues.push(diagnostic('WHOLE_DAY_BINDING_MISSING',null,day.id));
@@ -445,7 +472,7 @@ function dailyIssues(days,context,arrivalOnlyDays,issues,pending){
 // Trusted dates and appointments come from the owner-bound request, not the
 // raw response. The task reader must separately validate the closed schema.
 // A clean result is structural consistency only, never readiness or approval.
-export function inspectWholeJourneyConsistency({journey,days},{expectedDates,ownedAppointments,linearReview=false,checkPartialTransportEndpoints=true,checkStopOrder=true,legacyDaily=false,legacyHotelChains=false}={}){
+export function inspectWholeJourneyConsistency({journey,days},{expectedDates,ownedAppointments,linearReview=false,checkPartialTransportEndpoints=true,checkStopOrder=true,legacyDaily=false,legacyHotelChains=false,legacyCheckoutBinding=false}={}){
  if(!date(expectedDates?.startDate)||!date(expectedDates?.endDate)||expectedDates.startDate>expectedDates.endDate||
   !Array.isArray(ownedAppointments)||!Array.isArray(days)||!journey||
   !['stops','travelSegments','lodging','dayBindings'].every(key=>Array.isArray(journey[key]))){throw fail()}
@@ -455,9 +482,10 @@ export function inspectWholeJourneyConsistency({journey,days},{expectedDates,own
  if(!linearReview)context.trip=dayTrip(journey,days,context.stops);
  const intervals=transportIssues(journey,context,issues,pending);
  const groups=lodgingIssues(journey,context,issues,pending);
- const arrivalOnlyDays=dayBindings(journey,days,context,groups,issues,pending);
- const stay=linearReview?null:stopWindows(journey,intervals,context.trip);
  const hotels=legacyDaily?legacySelectedHotels(journey,groups):selectedWholeHotels(journey,days);
+ const checkout=legacyDaily||linearReview||legacyHotelChains||legacyCheckoutBinding?new Set():checkoutBindings(journey,days,context,groups,hotels);
+ const arrivalOnlyDays=dayBindings(journey,days,context,groups,issues,pending,checkout);
+ const stay=linearReview?null:stopWindows(journey,intervals,context.trip);
  dailyIssues(days,{expectedDates,ownedAppointments,hotels:linearReview?null:hotels,partialWindows:legacyDaily?null:stay,legacyDaily,
   chainHotels:legacyDaily||linearReview||legacyHotelChains?null:wholeHotelChainIds(journey,days,hotels)},arrivalOnlyDays,issues,pending);
  const windows=checkStopOrder?stay:null;

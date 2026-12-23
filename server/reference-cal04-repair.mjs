@@ -6,11 +6,12 @@ import {homedir} from 'node:os';
 import {calibrationCase} from './reference-whole-calibration-cases.mjs';
 import {calibrationStorage,REHEARSAL} from './reference-whole-pilot-selection.mjs';
 import {readWholePilotArtifacts,matchesWholePilotBenchmark} from './reference-whole-pilot-artifacts.mjs';
-import {projectCal04Repair,projectCal05Repair} from './reference-whole-pilot-replay.mjs';
+import {projectCal04Repair,projectCal05Repair,projectCal06Repair} from './reference-whole-pilot-replay.mjs';
 import {reviewCalendar} from './reference-whole-pilot-web-access.mjs';
 
-const cal04='MAD-SEV-CAL-04-20270122',cal05='CPT-CAL-05-20270215';
-const invalid=runId=>{const code=runId===cal04?'CAL04_PRIVATE_REPAIR_REQUIRED':'CAL05_PRIVATE_REPAIR_REQUIRED';return Object.assign(new Error(code),{code})};
+const cal04='MAD-SEV-CAL-04-20270122',cal05='CPT-CAL-05-20270215',cal06='PAR-CAL-06-20270202';
+const repairErrors=new Map([[cal04,'CAL04_PRIVATE_REPAIR_REQUIRED'],[cal05,'CAL05_PRIVATE_REPAIR_REQUIRED'],[cal06,'CAL06_PRIVATE_REPAIR_REQUIRED']]);
+const invalid=runId=>{const code=repairErrors.get(runId);return Object.assign(new Error(code),{code})};
 function ownedPrivate(info){
  return (typeof process.getuid!=='function'||info.uid===process.getuid())&&(info.mode&0o077)===0;
 }
@@ -46,3 +47,5 @@ function readConsumedRepair({directory,claimSha256,reportSha256}={},runId,projec
 
 export function readCal04Repair(options){return readConsumedRepair(options,cal04,projectCal04Repair)}
 export function readCal05Repair(options){return readConsumedRepair(options,cal05,projectCal05Repair)}
+
+export function readCal06Repair(options){return readConsumedRepair(options,cal06,projectCal06Repair)}
