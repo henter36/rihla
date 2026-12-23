@@ -63,7 +63,7 @@ function localLabel(value) {
   return value && shortDate(value.date)+' '+value.clock;
 }
 function validReturnTime(j,last) {
-  const stop=j.stops.at(-1);
+  const stop=endpoint(j,last.fromStopId);
   if (!stop || stop.departureDate>=j.endDate) return false;
   if (last.departAt!=null && localTime(last.departAt,stop)?.date!==stop.departureDate) return false;
   if (last.arriveAt!=null && localTime(last.arriveAt,j.origin)?.date!==j.endDate) return false;

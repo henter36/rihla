@@ -261,7 +261,11 @@ export default function TripStart({account=null,arrivals=[],onStartFrom,onForwar
   if(localStart){localStart(req);return}
   setError(null);
   const h=tr.toNewTripForm(req,account,base,nt.MAX_DAYS);
-  if(h.ok){onDated(h.form);return}
+  if(h.ok){
+   const ages=tr.effective(req,account).ages?.value;
+   onDated(ages?.length?{...h.form,childAges:ages}:h.form);
+   return;
+  }
   // #607: pressing «أعدّ رحلتي» sends the current inputs; the request carries that press as its consent.
   if(h.reason==='flexible'){setReq(r=>tr.grantConsent(r,account));setStage('flexible');return}
   setError(h.text);

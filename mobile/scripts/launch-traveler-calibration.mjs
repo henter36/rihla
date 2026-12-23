@@ -1,3 +1,6 @@
+// Cases 04–08: append the full run ID after the export path. --simulate
+// and --simulate-loss use only the injected host. --live requires the
+// independently prepared matching operator environment. Never prepare here.
 // Local operator only. Use a trusted Expo web export of traveler-live-rehearsal
 // (--simulate, --simulate-copy, --simulate-copy-loss) or traveler-live-calibration
 // (--live). No option clicks submit. Copy modes require RIHLA_CAL03_COPY_SHA256
@@ -112,21 +115,44 @@ async function selectHost(flag){
  return createWholeReferenceOperatorServer({env:process.env});
 }
 
-async function launch(flag,directory){
+export async function selectTravelerCase(flag,runId){
+ const {calibrationCase}=await import('../../server/reference-whole-calibration-cases.mjs');
+ const item=calibrationCase(runId);
+ if(!item)throw new Error('Unknown run');
+ if(flag==='--simulate'||flag==='--simulate-loss'){
+  const {createCalibrationCaseTest}=await import('../../tests/helpers/traveler-calibration-cases.mjs');
+  return {item,host:createCalibrationCaseTest(runId),mode:'rehearsal'};
+ }
+ const env=process.env;
+ if(flag!=='--live'||env.RIHLA_WHOLE_PILOT_RUN!==runId||env.RIHLA_CALIBRATION_WEB!==runId||
+    env.RIHLA_CAL03_WEB!==undefined)throw new Error('Explicit matching web case required');
+ const {createWholeReferenceOperatorServer}=await import('../../server/reference-whole-device-fixture.mjs');
+ return {item,host:createWholeReferenceOperatorServer({env}),mode:'live'};
+}
+
+async function launch(flag,directory,runId){
  const {chromium}=await import('playwright-core');
- const host=await selectHost(flag);
+ const selected=runId===undefined?null:await selectTravelerCase(flag,runId);
+ const host=selected?.host??await selectHost(flag);
  let web,browser;
  try{
-  const proof=copyMode(flag)?copyProof(host,flag==='--simulate-copy-loss'):null;
+  let proof;
+  if(selected){
+   proof=copyProof({input:selected.item.input,generationCalls:()=>host.generationCalls?.()??null},flag==='--simulate-loss');
+  }else if(copyMode(flag)){
+   proof=copyProof(host,flag==='--simulate-copy-loss');
+  }
   web=await openLocalWeb(host,directory,proof?.intercept);
   const {HOME,PATH,DISPLAY,XAUTHORITY,WAYLAND_DISPLAY,XDG_RUNTIME_DIR}=process.env;
   browser=await chromium.launch({headless:false,executablePath:process.env.CHROME_BIN,
    env:{HOME,PATH,DISPLAY,XAUTHORITY,WAYLAND_DISPLAY,XDG_RUNTIME_DIR}});
   const page=await browser.newPage({serviceWorkers:'block'});
+  const {bindCase}=await import('./traveler-web-metrics.mjs');
+  const measure=selected?await bindCase(page,web.base,selected.item,selected.mode):null;
   await bindSession(page,web.base,host);
   await page.goto(web.base+'/');
   if(!page.isClosed())await once(page,'close');
-  if(proof)console.log(JSON.stringify(proof.summary()));
+  if(proof)console.log(JSON.stringify({...proof.summary(),...measure?.()}));
  }finally{
   web?.server.close();web?.server.closeAllConnections();
   await host.close();
@@ -134,7 +160,7 @@ async function launch(flag,directory){
  }
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- try{await launch(process.argv[2],process.argv[3])}catch{
+ try{await launch(process.argv[2],process.argv[3],process.argv[4])}catch{
   console.error('تعذر فتح المعايرة. تحقق من نسخة الويب المحلية وإعدادات التشغيل والاعتماد.');
   process.exitCode=1;
  }

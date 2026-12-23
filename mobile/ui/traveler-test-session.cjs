@@ -14,20 +14,22 @@ async function openTravelerTest(host,createSource,calibration=false){
   if(new URL(url).origin!==base)throw new Error('Unexpected test origin');
   return host.fetch(url,{...init,redirect:'error',credentials:'omit',cache:'no-store'});
  };
+ const travelerCase=calibration&&typeof host.takeTravelerCase==='function'?
+  require('./traveler-case.cjs').validateBinding(await host.takeTravelerCase(),calibration):null;
  const response=await fetcher(base+'/health');
  if(!response.ok)throw new Error('Unavailable test host');
  const health=await response.json();
- if(calibration?!calibrationHealth(health,calibration):rejectedSample(health)){
+ if(calibration?!calibrationHealth(health,calibration,travelerCase):rejectedSample(health)){
   throw new Error('Unexpected test host');
  }
  const token=await host.takeTravelerSession();
  if(typeof token!=='string'||!/^rihla-fixture-[a-f0-9]{64}$/.test(token))throw new Error('Invalid test session');
- const source=createSource({base,token,health,fetcher,calibration});
+ const source=createSource({base,token,health,fetcher,calibration,travelerCase});
  await source.get('/me/trips');
  if(!calibration)return source;
  const idPath='/itineraries/request-id';
  const identity=await source.get(idPath);
- if(identity?.requestId!==REQUEST)throw new Error('Unexpected calibration case');
- return {...source,...presentation(calibration,health.calibrationReadOnly===true),get:path=>path===idPath?Promise.resolve(identity):source.get(path)};
+ if(identity?.requestId!==(travelerCase?.input.requestId??REQUEST))throw new Error('Unexpected calibration case');
+ return {...source,travelerCase,...presentation(calibration,health.calibrationReadOnly===true,travelerCase),get:path=>path===idPath?Promise.resolve(identity):source.get(path)};
 }
 module.exports={openTravelerTest};
