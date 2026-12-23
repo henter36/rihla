@@ -78,7 +78,8 @@ test('only allowlisted read-only review details, no provider error text',()=>{
  const job={status:'unavailable',review};
  const result=calibrationOutcome(job);
  assert.match(result.question,/15:00/);
- assert.match(result.reviewText,/15:30 · برادو/);
+ assert.match(result.reviewText,/الموعد المحمي · متحف برادو · السبت 23 يناير · من 15:00 إلى 16:00/);
+ assert.match(result.reviewText,/غير معتمد · 15:30 · برادو/);
  assert.doesNotMatch(JSON.stringify(result),/secret/);
  assert.equal(calibrationOutcome({...job,status:'running'}),null);
  assert.equal(calibrationOutcome({...job,review:{reason:'constructor'}}),null);
@@ -112,7 +113,8 @@ test('CAL-03 keeps review day order and supplied durations without inferring mis
   {date:'2027-01-25',visits:[]}
  ];
  const view=calibrationOutcome({status:'unavailable',review:{reason:'missing_leg',days}});
- assert.match(view.reviewText,/01-22.*01-23.*15:00 · برادو · 60 دقيقة.*01-24.*10:30 · إشبيلية · المدة غير متاحة.*01-25/s);
+ assert.match(view.reviewText,/الجمعة 22 يناير.*السبت 23 يناير.*15:00 · برادو · 60 دقيقة.*الأحد 24 يناير.*10:30 · إشبيلية · المدة غير متاحة.*الاثنين 25 يناير/s);
+ assert.doesNotMatch(view.reviewText,/2027-|غير معتمد|الموعد المحمي/);
  assert.match(view.question,/توقف وسيط/);
  assert.match(view.question,/استرجع الطلب السابق دون بحث جديد/);
  assert.match(view.question,/للقراءة فقط ولا يمكن حفظه/);
@@ -142,4 +144,17 @@ test('CAL-03 retains the first document without issuing another credential or sw
  assert.equal(send(base+'/',true,'GET',{}),200);
  assert.equal(send('https://example.invalid/'),403);
  assert.throws(()=>take({frame}),/unavailable/);
+});
+
+test('CAL-03 separates the protected time even when the proposal omits Prado',()=>{
+ const review={reason:'fixed_changed',days:[{date:'2027-01-23',visits:[
+  {title:'زيارة أخرى',start:900,durationMinutes:5}
+ ]}]};
+ const before=structuredClone(review);
+ const view=calibrationOutcome({status:'unavailable',review});
+ assert.match(view.question,/لم يحافظ المقترح على الموعد المحمي/);
+ assert.match(view.reviewText,/الموعد المحمي · متحف برادو.*غير معتمد · 15:00 · زيارة أخرى · 5 دقائق/s);
+ assert.equal(view.reviewText.match(/برادو/g).length,1);
+ assert.deepEqual(review,before);
+ assert.equal(calibrationOutcome({status:'unavailable',review:{...review,days:[]}}).reviewText,null);
 });
