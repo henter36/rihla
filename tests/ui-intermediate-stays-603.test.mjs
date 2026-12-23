@@ -96,3 +96,44 @@ test('changing hotels within a city keeps both pauses between the same visits',(
   assert.match(rows[2].stop,/المبيت الثاني.*60 دقيقة/);
  }
 });
+
+test('arrival and departure without visits distinguish day bounds from transfer times',()=>{
+ for(const index of [0,5]){
+  const model=sample(),day=model.journey.referencePlan.days[index];
+  day.visits=[];
+  const leg={...day.legs[0],toId:day.id+':end'};
+  if(index===5)Object.assign(leg,{departAt:null,arriveAt:null});
+  day.legs=[leg];
+  const before=structuredClone(model);
+  assert.ok(wholePlan(model));
+  const [draft,saved]=views(model,index);
+  assert.equal(draft.transferLabel,'انتقال واحد بلا زيارات');
+  assert.match(saved.summary,/^انتقال واحد بلا زيارات · نطاق اليوم/);
+  assert.equal(draft.start,day.startPlace.name);
+  assert.equal(draft.end,day.endPlace.name);
+  const [row]=saved.items;
+  assert.equal(row.from,draft.start);
+  assert.equal(row.to,draft.end);
+  assert.equal(row.minutes,leg.durationMinutes);
+  assert.equal(row.window,draft.items[0].window);
+  if(index===5){
+   assert.match(row.window,/وقت المغادرة غير محدد.*وقت الوصول غير محدد/);
+   assert.doesNotMatch(row.window,/\d\d:\d\d/);
+  }else assert.match(row.window,/12:30.*12:45/);
+  assert.deepEqual(model,before);
+ }
+});
+test('a return to the same hotel during a visit day is a pause, not a transfer-only day',()=>{
+ const model=sample(),day=model.journey.referencePlan.days[3];
+ assert.equal(day.startPlace.name,day.endPlace.name);
+ const [draft,saved]=views(model,3);
+ assert.equal(draft.transferLabel,undefined);
+ assert.doesNotMatch(saved.summary,/بلا زيارات/);
+ assert.equal(saved.items.filter(item=>item.stop).length,1);
+ assert.equal(saved.items.filter(item=>item.type==='visit').length,2);
+ day.visits=[];
+ day.legs=[];
+ const [emptyDraft,emptySaved]=views(model,3);
+ assert.equal(emptyDraft.transferLabel,undefined);
+ assert.match(emptySaved.summary,/لا أنشطة/);
+});
