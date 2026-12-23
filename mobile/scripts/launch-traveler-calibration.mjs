@@ -76,7 +76,7 @@ function copySteps(requestId){
     ['GET 200 '+trip+'/model','readBack']);
   }
   const next=sequence[steps.length];
-  if(next&&next[0]===event)steps.push(next[1]);
+  if(next?.[0]===event)steps.push(next[1]);
  }
  return {record,summary:()=>steps.slice()};
 }

@@ -76,11 +76,12 @@ function createApiSource({base, token, health, calibration=false, travelerCase=n
   const rehearsal=calibration?require('./traveler-calibration.cjs'):null;
   if(calibration&&(!operatorPilot||!rehearsal.calibrationHealth(health,calibration,travelerCase)))throw new Error('Unexpected calibration transport');
   const recorded=health?.providerResponses==='operator-pilot-recorded';
-  if(recorded&&(!calibration||travelerCase?.mode!=='recorded'))throw new Error('Recorded traveler session required');
+  const recordedRequestId=travelerCase?.input?.requestId;
+  if(recorded&&(!calibration||travelerCase?.mode!=='recorded'||!recordedRequestId))throw new Error('Recorded traveler session required');
   const datedFixture=datedFixtureConnection(root,token,health);
   const readOnly=calibration&&health.calibrationReadOnly===true;
   async function call(method, path, body) {
-    if(recorded&&method!=='GET'&&!recordedWrite(method,path,travelerCase.input.requestId))throw httpError(403,{message:'لا يمكن إرسال طلب جديد من النسخة المسجّلة.'});
+    if(recorded&&method!=='GET'&&!recordedWrite(method,path,recordedRequestId))throw httpError(403,{message:'لا يمكن إرسال طلب جديد من النسخة المسجّلة.'});
     if(readOnly&&method!=='GET')throw httpError(403,{message:'هذه النتيجة للقراءة فقط.'});
     const headers = {Authorization: 'Bearer ' + token, ...referenceHeaders(health)};
     const init = {method, headers};
@@ -100,7 +101,7 @@ function createApiSource({base, token, health, calibration=false, travelerCase=n
   // Read the dedicated fixed ID before dispatch. Even a lost tab must not resend
   // a known job. The server's durable claim still guards host restarts.
   async function acceptOperatorJob(body){
-    if(recorded)return call('GET','/itineraries/jobs/'+travelerCase.input.requestId);
+    if(recorded)return call('GET','/itineraries/jobs/'+recordedRequestId);
     const request=rehearsal?rehearsal.prepareCalibration(body,travelerCase):prepareOperatorRequest(body);
     try{return await call('GET','/itineraries/jobs/'+encodeURIComponent(request.requestId))}catch(e){
       if(e.status!==404||e.code!=='NOT_FOUND')throw e;
