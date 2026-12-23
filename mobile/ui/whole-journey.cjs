@@ -256,7 +256,11 @@ function journeyRows(j,dayId) {
   const rows = j.travelSegments.filter(t=>trip && t.role==='intercity' ?
     day===trip.day : belongs(t,day,j,binding)).map(segment=>transport(segment,j,trip));
   const checkout=checkoutHotel(j,day);
-  if(checkout)rows.unshift({title:'مبيت الليلة السابقة · دون ليلة إضافية',lines:[checkout.name]});
+  if(checkout){
+    const stop=day.legs.some(l=>l.toId===checkout.id);
+    const role=stop?'توقّف في يوم المغادرة':'نقطة الانطلاق في يوم المغادرة';
+    rows.unshift({title:'مبيت الليلة السابقة · '+role,lines:[checkout.name]});
+  }
   const stay=lodgingRow(j,day,binding,trip);
   if(stay)rows.push(stay);
   return rows;
