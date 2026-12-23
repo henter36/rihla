@@ -122,7 +122,7 @@ test('CAL-03 rejects missing, rehearsal, mismatched or changed records without p
  assert.equal(invalid.stderr.trim(),'CAL03_AUDIT_REJECTED');
 });
 
-function stagedCopy(t){
+function stagedCopy(t,plan=JSON.parse(claims())){
  const files=isolatedFiles(t,'.rihla-cal03-web-copy');
  const old={HOME:process.env.HOME,RIHLA_CAL03_COPY_SHA256:process.env.RIHLA_CAL03_COPY_SHA256};
  t.after(()=>{
@@ -132,7 +132,6 @@ function stagedCopy(t){
   }
  });
  process.env.HOME=files.home;
- const plan=JSON.parse(claims());
  plan.days[1].visits[0].title='زيارة من النسخة الخاصة';
  const pair=ownerShape(JSON.stringify(plan));
  files.write(pair);
@@ -242,4 +241,37 @@ test('copy counters include unanswered submissions and exclude failed or unrelat
  finish('POST','/trips/abc/reference-visit-edit/preview',422);
  assert.deepEqual(proof.summary(),{submitted:1,dropped:0,readsAfterSubmit:0,injectedCalls:0,
   httpSteps:['draft','saved','listed','opened']});
+});
+
+function recoveryExercise(t,plan){
+ const {files}=stagedCopy(t,plan),before=files.snapshot();
+ const recovery=fileURLToPath(new URL('../scripts/research-cal03-recovery.mjs',import.meta.url));
+ return digest=>{
+  const result=spawnSync(process.execPath,['--no-warnings',recovery],{encoding:'utf8',
+   env:{HOME:files.home,TMPDIR:files.home,RIHLA_CAL03_COPY_SHA256:digest}});
+  assert.deepEqual(files.snapshot(),before);
+  assert.deepEqual(readdirSync(files.home),['.rihla-cal03-web-copy']);
+  return result;
+ };
+}
+test('CAL-03 recovers three lost replies across restarts and checks the full edited model after expiry',t=>{
+ const run=recoveryExercise(t);
+ const invalid=run('0'.repeat(64));
+ assert.equal(invalid.status,1);
+ assert.equal(invalid.stdout,'');
+ assert.equal(invalid.stderr.trim(),'CAL03_RECOVERY_REJECTED');
+ const valid=run(process.env.RIHLA_CAL03_COPY_SHA256);
+ assert.equal(valid.status,0,valid.stderr);
+ assert.equal(valid.stderr,'');
+ assert.deepEqual(JSON.parse(valid.stdout),{mode:'ISOLATED_HTTP',injectedCalls:1,lostReplies:3,
+  restarts:3,trips:1,revision:3,protected:'UNCHANGED',unknownTrains:2,finalReadOnly:true});
+});
+test('CAL-03 recovery reports no nearby slot without forcing a scheduled transfer or exposing the plan',t=>{
+ const plan=JSON.parse(claims());
+ plan.days[1].legs[1].mode='transit';
+ const run=recoveryExercise(t,plan);
+ const blocked=run(process.env.RIHLA_CAL03_COPY_SHA256);
+ assert.equal(blocked.status,1);
+ assert.equal(blocked.stdout,'');
+ assert.equal(blocked.stderr.trim(),'CAL03_NO_NEARBY_EDIT');
 });
