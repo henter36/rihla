@@ -682,6 +682,15 @@ test('offline leg audit recognizes normalized boundary aliases and duplicate occ
  assert.deepEqual(duplicated.legs.map(row=>row.claimIndex),[0,1,2]);
 });
 
+test('offline audit counts selected hotel boundary aliases as retained, not excluded links',()=>{
+ const claims=value(),day=claims.days[1],hotel=claims.journey.lodging[0].chosenOptionId;
+ day.legs[0].fromId=hotel;day.legs.at(-1).toId=hotel;
+ const result=audit(capture(claims)),row=result.dailyLegAudit[1];
+ assert.equal(result.currentResult,'conditional_draft');
+ assert.equal(row.excluded,0);assert.equal(row.unmatchedProjected,0);
+ assert.equal(row.claimed,row.projected);
+ assert.equal(result.providerCalls,0);
+});
 test('offline daily leg audit returns no rows for a clarification or strict replay',()=>{
  const reason=referenceWholeTaskDefinition().format.schema.properties.question.anyOf[0].properties.reason.enum[0];
  const pair=capture({schemaVersion:3,result:'needs_input',days:[],journey:null,question:{question:'سؤال اصطناعي',reason}});

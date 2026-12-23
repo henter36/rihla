@@ -6,8 +6,7 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {CALIBRATION_RUN,SECOND_ID,SECOND_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
 import {wholeReferencePilotPlan,wholeReferencePilotReport} from './reference-whole-pilot-report.mjs';
-import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
-import {selectedWholeHotels} from './reference-whole-journey-diagnostics.mjs';
+import {normalizeWholeReferenceEndpoints} from './reference-whole-endpoint-aliases.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
 const invalid=()=>fail('REFERENCE_WHOLE_REPLAY_INVALID');
@@ -139,7 +138,7 @@ function dayLegAudit(day,projectedDay,issues){
 function auditDailyLegs(claims,projection){
  const journey=projection.journey??projection.candidate;
  if(!journey)return [];
- const {plan}=normalizeReferenceEndpoints(claims,selectedWholeHotels(claims.journey,claims.days));
+ const {plan}=normalizeWholeReferenceEndpoints(claims);
  const issues=[...(projection.issues??[]),...(projection.pending??[])];
  return plan.days.map((day,index)=>dayLegAudit(day,journey.referencePlan.days[index],issues));
 }
