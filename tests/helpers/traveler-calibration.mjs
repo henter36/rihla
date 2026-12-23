@@ -29,13 +29,13 @@ export function applyExcursion({journey,days}){
  Object.assign(first,{toId:hotel,arriveAt:'2026-12-22T13:30:00+01:00',durationMinutes:30});
 }
 
-const excursions=['excursion','hotel-gap','before-arrival','after-departure','train-order','transfer-only','ambiguous-order'];
+const excursions=new Set(['excursion','hotel-gap','before-arrival','after-departure','train-order','transfer-only','ambiguous-order']);
 function response(input,scenario){
  const [appointment]=referenceWholeInput(input).ownedAppointments;
  const claims=syntheticPlan(appointment);
  const fixed=claims.days[1].visits[1];
  fixed.place.name=appointment.place;
- if(excursions.includes(scenario))applyExcursion(claims);
+ if(excursions.has(scenario))applyExcursion(claims);
  const segments=claims.journey.travelSegments;
  if(scenario==='before-arrival'||scenario==='ambiguous-order')Object.assign(segments[0],{
   departAt:'2026-12-22T19:00:00+03:00',arriveAt:'2026-12-22T23:00:00+01:00',durationMinutes:360});
