@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {restoreConditionalReferencePlan} from './reference-draft-snapshot.mjs';
 import {inspectWholeJourneyConsistency} from './reference-whole-journey-diagnostics.mjs';
+import {inspectCalibrationScenario} from './reference-whole-calibration-diagnostics.mjs';
 import {referenceWholeInput} from './reference-whole-input.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
@@ -138,7 +139,7 @@ function matchesInput(journey,input){
 }
 function checkContext(journey,{input,ownedAppointments}={}){
  const {modelInput,ownedAppointments:expected}=referenceWholeInput(input);
- if(!isDeepStrictEqual(expected,ownedAppointments)||!matchesInput(journey,modelInput)||!consistent(journey,ownedAppointments,modelInput)){
+ if(!isDeepStrictEqual(expected,ownedAppointments)||!matchesInput(journey,modelInput)||!consistent(journey,ownedAppointments,modelInput)||inspectCalibrationScenario(input,journey).length){
   throw fail('REFERENCE_PROTECTED_CONTEXT_REQUIRED');
  }
 }

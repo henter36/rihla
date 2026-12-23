@@ -7,11 +7,10 @@ import {performance} from 'node:perf_hooks';
 import {dailyLimit,usagePath} from './provider-usage.mjs';
 import {openAIRate} from './provider-meter.mjs';
 import {requestReferencePlanPilot} from './providers.mjs';
-import {referenceWholeInput} from './reference-whole-input.mjs';
 import {referenceWholeTaskDefinition} from './reference-whole-task-definition.mjs';
-import {wholeReferencePilotCase,wholeReferencePilotPlan,wholeReferencePilotReport} from './reference-whole-pilot-report.mjs';
+import {wholeReferencePilotModelInput,wholeReferencePilotPlan,wholeReferencePilotReport} from './reference-whole-pilot-report.mjs';
 
-import {liveCalibration,CALIBRATION_RUN,REHEARSAL,ORIGINAL_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
+import {liveCalibration,calibrationRun,REHEARSAL,ORIGINAL_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
 import {calibrationApproval,readSecondPilotApproval} from './reference-whole-pilot-approval.mjs';
 const OPERATED_WEB=Symbol('approved operator web');
 export {ORIGINAL_RUN as APPROVED_WHOLE_PILOT_RUN} from './reference-whole-pilot-selection.mjs';
@@ -47,7 +46,7 @@ function approvalForRun(preflight,env,runId,fetcher,entry){
  return approval;
 }
 function validate(preflight,env,runId,fetcher,ledger,entry){
- if(runId===CALIBRATION_RUN&&(entry!==OPERATED_WEB||(!liveCalibration(env)&&(fetcher!==env[REHEARSAL]||fetcher===globalThis.fetch)))){
+ if(calibrationRun(runId)&&(entry!==OPERATED_WEB||(!liveCalibration(env)&&(fetcher!==env[REHEARSAL]||fetcher===globalThis.fetch)))){
   throw fail('PILOT_RUN_NOT_APPROVED');
  }
  if(runId!==preflight.approvedRunId)throw fail('PILOT_RUN_NOT_APPROVED');
@@ -65,8 +64,7 @@ function exclusiveWrite(path,body){
  catch(error){throw fail(error.code==='EEXIST'?'PILOT_RUN_ALREADY_CLAIMED':'PILOT_REPORT_WRITE_FAILED')}
 }
 async function transport(env,fetcher,ledger,onDiagnostic){
- const {input}=wholeReferencePilotCase(env);
- const {modelInput,ownedAppointments,tripDays}=referenceWholeInput(input);
+ const {modelInput,ownedAppointments,tripDays}=wholeReferencePilotModelInput(env);
  const {task,strategy,version,fingerprint,instructions,format}=referenceWholeTaskDefinition();
  const raw=await requestReferencePlanPilot({...modelInput,ownedAppointments},{env,fetcher,ledger,tripDays,instructions,format,onDiagnostic,pilotBudget:selectWholePilot(env).budget});
  return {identity:{task,strategy,version,fingerprint},raw};
@@ -80,7 +78,8 @@ async function run(runId,{env=process.env,fetcher=globalThis.fetch,ledger}={},en
  const dir=config.RIHLA_REFERENCE_PILOT_DIR;
  const claimPath=join(dir,runId+'.claim.json'),resultPath=join(dir,runId+'.json');
  const {plan,requestFingerprint}=preflight;
- const claim={runId,caseId:plan.caseId,identity:plan.identity,model:plan.model,settings:plan.settings,
+ const calibration=calibrationRun(runId);
+ const claim={runId,caseId:plan.caseId,...(calibration&&calibration.number!=='03'?{requestId:calibration.requestId}:{}),identity:plan.identity,model:plan.model,settings:plan.settings,
   requestFingerprint,transport:fetcher===globalThis.fetch?'configured_provider':'injected_test',
   ...(approval?{approvalRef:approval.decisionRef}:{}),status:'started',providerExecution:'unknown'};
  // Never delete, replace or retry this claim even if the process dies
