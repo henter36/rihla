@@ -23,8 +23,8 @@ function preliminaryEvent(day,value){
  return {id:value.id,title:value.title,place:place(value.place),intendedDate:day.date,
   proposedStart:value.start,dateEvidence:fact(value.dateEvidence),reason:'تاريخ الفعالية يحتاج تحققًا'};
 }
-function dayDraft(day,issues){
- const uncertain=day.visits.filter(v=>v.kind==='event');
+function dayDraft(day,issues,retainEvents){
+ const uncertain=retainEvents?[]:day.visits.filter(v=>v.kind==='event');
  const excluded=new Set(uncertain.map(v=>v.id));
  for(const v of uncertain){
   issues.push({dayId:day.id,activityId:v.id,code:'EVENT_DATE_UNVERIFIED',
@@ -40,12 +40,12 @@ function dayDraft(day,issues){
   legs:retainedLegs.map(l=>({...l,duration:fact(l.duration)})),
   preliminaryOptions:[...day.preliminaryOptions.map(o=>option(o)),...uncertain.map(v=>preliminaryEvent(day,v))]};
 }
-export function projectUnverifiedReferenceDraft(result){
+export function projectUnverifiedReferenceDraft(result,{retainEvents=false}={}){
  if(result.result==='needs_input'){
   return {status:'needs_input',question:result.question.question,reason:result.question.reason};
  }
  const issues=[];
- const days=result.days.map(day=>dayDraft(day,issues));
+ const days=result.days.map(day=>dayDraft(day,issues,retainEvents));
  // The reference draft remains conditional even when all structural fields
  // are present. Model ordering is retained; missing legs are not invented.
  return {status:'reference_draft',plan:{version:1,strategy:'reference_model',

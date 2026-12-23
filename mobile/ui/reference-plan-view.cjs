@@ -62,6 +62,7 @@ function sourceLink(visit, sources) {
 function priceText(visit) {
   const p = visit.price;
   if (!p || visit.priceEvidence?.verification !== 'supported') return null;
+  if (visit.kind==='event' && (typeof p.fetchedAt!=='string' || !Number.isFinite(Date.parse(p.fetchedAt)))) return null;
   return `${p.amount} ${p.currency}`;
 }
 
@@ -75,6 +76,9 @@ function legMode(leg,day,journey){
     ? mode+' · إجمالي الانتقال' : mode;
 }
 function legView(leg,day,journey) {
+  if (day && leg.durationMinutes===null) {
+    return {id:leg.id,window:legWindow(leg,day),text:legMode(leg,day,journey)+' · المدة غير محددة',estimated:false,note:null};
+  }
   if (leg.status === 'unverified') {
     return {id:leg.id, from:leg.fromId, to:leg.toId, text:'انتقال غير متحقق', estimated:false, note:'تحقق من الوصول قبل الموعد التالي.', unverified:true};
   }
@@ -95,6 +99,7 @@ function nothingChecked(plan) {
 // Facts a card shows beside the time (#21 UX review): how long, when it opens, whether a
 // booking is needed. Opening hours are left out when sources disagree; the status line says so.
 function openingText(visit) {
+  if (visit.kind==='event' && !isSettled(visit.hours)) return null;
   if (visit.openingStart == null || visit.openingEnd == null || conflicting(visit.hours)) return null;
   return `يفتح ${f.clock(visit.openingStart)}–${f.clock(visit.openingEnd)}`;
 }
@@ -139,6 +144,15 @@ function cleanTitle(title) {
   return t === '' ? flat : t;
 }
 
+// Scheduled events retain their place in the program. Evidence for one
+// claim (including opening hours) never vouches for the other claims.
+function eventFacts(v) {
+  const checks=CHECKS.map(check=>checkLine(check,v,false)).filter(Boolean);
+  const lines=['فعالية مقترحة',...checks.map(c=>c.text)];
+  if (!priceText(v)) lines.push('السعر غير مؤكد');
+  return {lines,availability:availabilityText(v)??'توفر التذاكر غير مؤكد',
+    tone:checks.some(c=>c.tone==='warn')?'warn':'info'};
+}
 function visitView(visit, sources, quiet = false) {
   const query = mapQuery(visit);
   return {
@@ -184,8 +198,17 @@ function planView(plan,journey) {
   const quiet = nothingChecked(plan);
   const days = plan.days.map(d => {
     const transferLabel = transferDayLabel(d, journey);
-    const items=daySequence(d,journey).map(({visit,leg,to,from,stop})=>{
-      if(visit)return {type:'visit',...visitView(visit,plan.sources,quiet)};
+    const items=daySequence(d,journey).map(({visit,leg,to,from,stop,main})=>{
+      if(main)return {type:'leg',main:true,id:main.id,text:main.mode,window:main.window};
+      if(visit){
+        const card=visitView(visit,plan.sources,quiet);
+        if(journey?.version===2 && visit.kind==='event'){
+          const event=eventFacts(visit);
+          card.availability=event.availability;
+          card.status={tone:event.tone,text:event.lines.join(' · ')};
+        }
+        return {type:'visit',...card};
+      }
       const item=legView(leg,journey?.version===2 ? d : null,journey);
       if(to)item.text+=' · إلى '+to;
       if(from)item.text+=' · من '+from;
@@ -194,7 +217,7 @@ function planView(plan,journey) {
     });
     return {
       // #573: the day reads as «الثلاثاء 22 ديسمبر»; the ISO date stays for keys and records.
-      id: d.id, date: d.date, label: (f.dayDate(d.date) ?? d.date) + (d.transitionStatus === 'unverified' ? ' · فيه انتقال غير متحقق' : ''), city: d.city,
+      id: d.id, date: d.date, label: [f.dayDate(d.date) ?? d.date,excursionLabel(d,journey)].filter(Boolean).join(" · ") + (d.transitionStatus === 'unverified' ? ' · فيه انتقال غير متحقق' : ''), city: d.city,
       ...(transferLabel ? {transferLabel} : {}),
       hours: `${f.clock(d.start)}–${f.clock(d.end)}`,
       start: d.startPlace?.name ?? '', end: d.endPlace?.name ?? '',
@@ -216,7 +239,7 @@ function planView(plan,journey) {
 // in #485 and still proposed: a draft from GET /itineraries/{id} carries `referencePlan`
 // beside its usual `trip.revision`; a saved trip's GET /trips/{id}/model carries the same plan.
 const isReference = plan => plan?.strategy === 'reference_model' && Array.isArray(plan.days);
-const {wholePlan,daySequence,legWindow,completionNotice} = require('./whole-journey.cjs');
+const {wholePlan,daySequence,legWindow,excursionLabel,completionNotice} = require('./whole-journey.cjs');
 function fromDraft(draft) {
   const plan = wholePlan(draft);
   if (plan && draft.status === 'itinerary_draft' && draft.bookingExecuted === false && Number.isInteger(draft.trip?.revision)) {
@@ -283,4 +306,4 @@ function blockedOutcome(status) {
 }
 const isReferenceSummary = t => t?.kind === 'private_reference_trip';
 
-module.exports = {planView, legMode, legCount, transferDayLabel, cleanTitle, openingText, availabilityText, aboutText, mapQuery, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE, blockedOutcome, OUTCOME, isReferenceSummary};
+module.exports = {eventFacts, planView, legMode, legCount, transferDayLabel, cleanTitle, openingText, availabilityText, aboutText, mapQuery, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE, blockedOutcome, OUTCOME, isReferenceSummary};

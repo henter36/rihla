@@ -1,6 +1,7 @@
 // --recover-cal04 <rehearsal export> MAD-SEV-CAL-04-20270122 opens
 // or --recover-cal05 <rehearsal export> CPT-CAL-05-20270215 opens
 // or --recover-cal06 <rehearsal export> PAR-CAL-06-20270202 opens
+// or --recover-cal07 <rehearsal export> TYO-CAL-07-20270318 opens
 // only the matching verified private copy. The recorded host has no dispatch path.
 // Cases 04–08: append the full run ID after the export path. --simulate
 // and --simulate-loss use only the injected host. --live requires the
@@ -122,7 +123,8 @@ async function selectHost(flag){
 const recordings=new Map([
  ['--recover-cal04','MAD-SEV-CAL-04-20270122'],
  ['--recover-cal05','CPT-CAL-05-20270215'],
- ['--recover-cal06','PAR-CAL-06-20270202']
+ ['--recover-cal06','PAR-CAL-06-20270202'],
+ ['--recover-cal07','TYO-CAL-07-20270318']
 ]);
 export const recordedCase=flag=>recordings.get(flag);
 
@@ -135,6 +137,7 @@ export async function selectTravelerCase(flag,runId){
   const fixture=await import('../../server/reference-whole-device-fixture.mjs');
   const prefix='RIHLA_CAL'+item.number+'_';
   const create=fixture['createCal'+item.number+'RepairServer'];
+  if(typeof create!=='function')throw new Error('Recorded server unavailable');
   const host=await create({directory:process.env[prefix+'COPY_DIR'],
    claimSha256:process.env[prefix+'CLAIM_SHA256'],reportSha256:process.env[prefix+'REPORT_SHA256']});
   return {item,host,mode:'recorded'};

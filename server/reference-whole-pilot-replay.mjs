@@ -39,7 +39,7 @@ function matchingReport(report,claim,plan){
   report.status==='reported'&&report.providerExecution==='response_returned'&&
   report.bookingExecuted===false&&report.networkExecutedByReport===false&&report.independentReview==='pending';
 }
-function projectClaims(report,plan,env,{linearReview=false,legacyDaily=false,legacyHotelChains=false,legacyCheckoutBinding=false}={}){
+function projectClaims(report,plan,env,{linearReview=false,legacyDaily=false,legacyHotelChains=false,legacyCheckoutBinding=false,legacyIncompleteBoundaries=false,legacyCal07=false}={}){
  if(!object(report.claims)||!['conditional_draft','review_needed','needs_input'].includes(report.result)){
   throw fail('REFERENCE_WHOLE_REPLAY_NOT_AVAILABLE');
  }
@@ -47,7 +47,7 @@ function projectClaims(report,plan,env,{linearReview=false,legacyDaily=false,leg
  // observations are manufactured; actual search metadata remains recorded.
  const response={identity:plan.identity,raw:{status:'completed',output:[{type:'message',
   content:[{type:'output_text',text:JSON.stringify(report.claims)}]}]}};
- const projected=wholeReferencePilotReport(response,{linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding,env:{...env,RIHLA_PLAN_MODEL:plan.model}});
+ const projected=wholeReferencePilotReport(response,{linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding,legacyIncompleteBoundaries,legacyCal07,env:{...env,RIHLA_PLAN_MODEL:plan.model}});
  if(projected.result==='unreadable')throw fail('REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH');
  return projected;
 }
@@ -78,6 +78,14 @@ export function replayWholeReferencePilot(claimText,reportText,{env={}}={}){
  let comparison=compareProjection(projected,report);
  // Reproduce an old recorded review exactly, never replace its result
  // with a newly acceptable draft during ordinary replay.
+ if(report.result==='review_needed'&&!Object.values(comparison).every(Boolean)){
+  projected=projectClaims(report,plan,env,{legacyCal07:true});
+  comparison=compareProjection(projected,report);
+ }
+ if(report.result==='review_needed'&&!Object.values(comparison).every(Boolean)){
+  projected=projectClaims(report,plan,env,{legacyIncompleteBoundaries:true});
+  comparison=compareProjection(projected,report);
+ }
  if(report.result==='review_needed'&&!Object.values(comparison).every(Boolean)){
   projected=projectClaims(report,plan,env,{legacyCheckoutBinding:true});
   comparison=compareProjection(projected,report);
@@ -211,4 +219,8 @@ export function projectCal05Repair(claimText,reportText,options){
 
 export function projectCal06Repair(claimText,reportText,options){
  return projectConsumedCalibrationRepair(claimText,reportText,options,'PAR-CAL-06-20270202',/^CAL06_Sentinel_[a-f0-9]{32}$/,{legacyCheckoutBinding:true});
+}
+
+export function projectCal07Repair(claimText,reportText,options){
+ return projectConsumedCalibrationRepair(claimText,reportText,options,'TYO-CAL-07-20270318',/^CAL07_Sentinel_[a-f0-9]{32}$/,{legacyIncompleteBoundaries:true,legacyCal07:true});
 }

@@ -67,8 +67,8 @@ function dailyLeg(leg){
  return {...leg,departAt:timestamp(leg.departAt),arriveAt:timestamp(leg.arriveAt),
   cost:null,costEvidence:unknown(),alternatives:[]};
 }
-function projectedPlan(value){
- const {plan}=projectUnverifiedReferenceDraft(value);
+function projectedPlan(value,retainEvents){
+ const {plan}=projectUnverifiedReferenceDraft(value,{retainEvents});
  return {legacy:plan,version2:{...plan,version:2,days:plan.days.map(day=>({...day,legs:day.legs.map(item=>dailyLeg(item))}))}};
 }
 function candidate(value,context,plan){
@@ -118,8 +118,8 @@ function optionIssues(days,issues){
   }
  }
 }
-function dailyShapeIssues(plan,issues,legacyDaily){
- try{(legacyDaily?restoreConditionalReferencePlan:restoreWholeConditionalReferencePlan)(plan)}
+function dailyShapeIssues(plan,issues,legacyDaily,legacyCal07){
+ try{(legacyDaily?restoreConditionalReferencePlan:restoreWholeConditionalReferencePlan)(plan,{legacyCal07})}
  catch{issues.push(issue('WHOLE_DAILY_PLAN_SHAPE_REVIEW'))}
  optionIssues(plan.days,issues);
 }
@@ -131,27 +131,31 @@ function checkedResult(response){
  return value;
 }
 
-function normalizeWholeClaims(raw,{linearReview,legacyDaily,legacyHotelChains}){
+function normalizeWholeClaims(raw,{linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding,legacyIncompleteBoundaries,legacyCal07}){
  if(legacyDaily||linearReview)return normalizeReferenceEndpoints(raw);
- if(legacyHotelChains)return normalizeReferenceEndpoints(raw,selectedWholeHotels(raw.journey,raw.days));
- return normalizeWholeReferenceEndpoints(raw);
+ if(legacyHotelChains)return normalizeReferenceEndpoints(raw,selectedWholeHotels(raw.journey,raw.days,{legacyCal07:true}));
+ return normalizeWholeReferenceEndpoints(raw,{legacyIncompleteBoundaries:legacyIncompleteBoundaries||legacyCheckoutBinding,legacyCal07});
 }
-export function projectWholeReferenceJourney({response,input,ownedAppointments,linearReview=false,legacyDaily=false,legacyHotelChains=false,legacyCheckoutBinding=false}={}){
+export function projectWholeReferenceJourney({response,input,ownedAppointments,linearReview=false,legacyDaily=false,legacyHotelChains=false,legacyCheckoutBinding=false,legacyIncompleteBoundaries=false,legacyCal07=false}={}){
  const {modelInput,ownedAppointments:expected}=referenceWholeInput(input);
  if(!isDeepStrictEqual(ownedAppointments,expected))throw fail('REFERENCE_PROTECTED_CONTEXT_REQUIRED');
  const raw=checkedResult(response);
  if(raw.result==='needs_input')return {status:'needs_input',question:raw.question.question,reason:raw.question.reason};
- const {plan:value}=normalizeWholeClaims(raw,{linearReview,legacyDaily,legacyHotelChains});
- const {issues,pending}=inspectWholeJourneyConsistency(value,{expectedDates:modelInput,ownedAppointments,linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding});
+ const historical=legacyDaily||linearReview||legacyHotelChains||legacyCheckoutBinding||legacyIncompleteBoundaries||legacyCal07;
+ const {plan:value}=normalizeWholeClaims(raw,{linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding,legacyIncompleteBoundaries,legacyCal07:historical});
+ const {issues,pending}=inspectWholeJourneyConsistency(value,{expectedDates:modelInput,ownedAppointments,linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding,legacyCal07:historical});
  requestIssues(value,modelInput,issues);
  transportLabels(value.journey,issues);
- const projected=projectedPlan(value);
- dailyShapeIssues(legacyDaily?projected.legacy:projected.version2,issues,legacyDaily);
+ const projected=projectedPlan(value,!historical);
+ if(!historical)for(const day of value.days)for(const visit of day.visits){
+  if(visit.kind==='event')pending.push(issue('WHOLE_DAILY_EVENT_UNVERIFIED',visit.id,day.id));
+ }
+ dailyShapeIssues(legacyDaily?projected.legacy:projected.version2,issues,legacyDaily,historical);
  const draft=candidate(value,modelInput,projected.version2);
  // Moving an unsupported event into options may leave a gap in adjacency.
  // Preserve the unverified candidate; never call it an acceptable v2 draft.
  if(projected.legacy.issues.length)issues.push(issue('WHOLE_DAILY_EVENT_REVIEW'));
- if(issues.length||pending.some(item=>blockingWholePending(item,value.days,{legacyDaily}))){
+ if(issues.length||pending.some(item=>blockingWholePending(item,value.days,{legacyDaily,legacyCal07:historical}))){
   return {status:'review_needed',candidate:draft,issues,pending};
  }
  // Nullable main transport timing and unselected lodging have a proposed

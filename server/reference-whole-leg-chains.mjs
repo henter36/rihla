@@ -19,3 +19,75 @@ export function partitionReferenceHotelChain(day,eligible){
  }
  return index===anchors.length&&legs.length===0?gaps:null;
 }
+
+// Intercity segments remain main transport. For validation only, splice them
+// between exactly matching, explicit segment endpoint references in the
+// ordered daily path. The two distinct endpoint IDs cannot be inferred from
+// free text or timing, or reused as visits or lodging options.
+export function referenceExcursionChain(day,segments,occupied=new Set()){
+ if(segments.length!==2||segments[0].id===segments[1].id)return null;
+ const anchors=new Set(segments.flatMap(s=>[s.id+':from',s.id+':to']));
+ if([...anchors].some(id=>occupied.has(id)||day.legs.flatMap(l=>[l.fromId,l.toId]).filter(ref=>ref===id).length!==1))return null;
+ const legs=[];let next=0;
+ for(const leg of day.legs){
+  const prev=legs.at(-1),segment=segments[next];
+  if(segment&&prev?.toId===segment.id+':from'&&leg.fromId===segment.id+':to'){
+   legs.push({...segment,fromId:segment.id+':from',toId:segment.id+':to'});
+   next++;
+  }
+  legs.push(leg);
+ }
+ return next===segments.length?{day:{...day,legs},anchors}:null;
+}
+
+// A V3 endpoint can carry its explicit local station reference as a
+// terminal "(id)" in the name. Read that token literally; the display
+// name, address and similarity of times are never identity evidence.
+export function stationReferenceTokens(place){
+ const name=place?.name;
+ return typeof name==='string'?[...name.matchAll(/\(([^\s()\p{C}]+)\)/gu)].map(match=>match[1]):[];
+}
+function explicitStationReference(place){
+ const tokens=stationReferenceTokens(place);
+ if(tokens.length!==1)return null;
+ const suffix='('+tokens[0]+')',name=place.name;
+ return name.endsWith(suffix)&&name.slice(0,-suffix.length).trim()?tokens[0]:null;
+}
+function stationPair(segments,occupied){
+ if(segments.length!==2||segments[0].id===segments[1].id)return null;
+ const [out,back]=segments,a=explicitStationReference(out.fromPlace),b=explicitStationReference(out.toPlace);
+ if(a===null||b===null||a===b||occupied.has(a)||occupied.has(b))return null;
+ if(explicitStationReference(back.fromPlace)!==b||explicitStationReference(back.toPlace)!==a)return null;
+ const canonical=new Set(segments.flatMap(s=>[s.id+':from',s.id+':to']));
+ if(canonical.has(a)||canonical.has(b)||[...canonical].some(id=>occupied.has(id)))return null;
+ return {a,b,out,back,canonical};
+}
+function uniqueAdjacentStationGap(legs,from,to){
+ const arrivals=legs.map((leg,index)=>leg.toId===from?index:-1).filter(index=>index!==-1);
+ const departures=legs.map((leg,index)=>leg.fromId===to?index:-1).filter(index=>index!==-1);
+ if(arrivals.length!==1||departures.length!==1||departures[0]!==arrivals[0]+1)return null;
+ return arrivals[0];
+}
+// Resolve all four directional occurrences together, never a subset.
+// A separate full-chain check validates the resulting times and order
+// before the projection uses these aliases.
+export function referenceExcursionStationAliases(day,segments,occupied){
+ const pair=stationPair(segments,occupied);
+ if(!pair)return null;
+ const {a,b,out,back,canonical}=pair;
+ if(day.legs.some(leg=>canonical.has(leg.fromId)||canonical.has(leg.toId)))return null;
+ const outward=uniqueAdjacentStationGap(day.legs,a,b),returning=uniqueAdjacentStationGap(day.legs,b,a);
+ if(outward===null||returning===null||returning<=outward+1)return null;
+ const changes=[],legs=day.legs.map((leg,index)=>{
+  let {fromId,toId}=leg;
+  if(index===outward)toId=out.id+':from';
+  if(index===outward+1)fromId=out.id+':to';
+  if(index===returning)toId=back.id+':from';
+  if(index===returning+1)fromId=back.id+':to';
+  if(fromId===leg.fromId&&toId===leg.toId)return leg;
+  changes.push({dayId:day.id,legId:leg.id,fromId,toId});
+  return {...leg,fromId,toId};
+ });
+ const candidate={...day,legs};
+ return referenceExcursionChain(candidate,segments,occupied)?{day:candidate,changes}:null;
+}
