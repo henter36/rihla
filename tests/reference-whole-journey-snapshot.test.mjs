@@ -46,6 +46,13 @@ test('unresolved timing and unselected lodging survive without default values',(
  assert.deepEqual(save(prepare(journey)).trip.journey,journey);
 });
 
+test('explicitly unresolved daily arrival remains null while known departure and duration survive saving',()=>{
+ const journey=fresh(),leg=journey.referencePlan.days[0].legs[0];
+ leg.arriveAt=null;
+ const record=save(prepare(journey));
+ assert.deepEqual(readWholeReferenceTripRecord(record).trip.journey,journey);
+});
+
 test('closed snapshot and saved-record shape refuse injected fields and incompatible versions',()=>{
  const mutations=[
   x=>{x.version=3},
@@ -94,7 +101,7 @@ test('reject cross-city and daily-schedule contradictions, missing days, duplica
   j=>{j.travelSegments[0].durationMinutes+=20},
   j=>{j.referencePlan.days[0].legs.pop()},
   j=>{j.referencePlan.days.pop()},
-  j=>{j.referencePlan.days[0].legs[0].arriveAt=null},
+  j=>{delete j.referencePlan.days[0].legs[0].arriveAt},
   j=>{j.referencePlan.days[0].legs[0].durationMinutes=-1},
  ];
  for(const mutate of mutations){

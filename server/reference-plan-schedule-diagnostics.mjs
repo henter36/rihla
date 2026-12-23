@@ -71,34 +71,56 @@ function partialWindowIssue({depart,arrive,duration},lower,upper){
  if(duration!==null&&duration>((arrive??upper)-(depart??lower))/60000){return 'LEG_WINDOW_CONFLICT'}
  return null;
 }
-function partialLegTimeIssue(leg,day,format,from,to){
+function partialLegTimeIssue(leg,day,format,from,to,stay){
  if(!incompleteReferenceLeg(leg)){return legTimeIssue(leg,day,format,from,to)}
  const values=partialTimingValues(leg);
  if(!values){return 'LEG_TIME_ARITHMETIC'}
  let lower,upper;
  try{lower=boundary(day,from.finish);upper=boundary(day,to.start)}
  catch{return 'LEG_DAY_REPRESENTATION_REVIEW'}
+ // Known stay endpoints may constrain the usable interval even though
+ // the daily transfer timestamps themselves are absent. Validation only.
+ if(stay){lower=Math.max(lower,stay.start??lower);upper=Math.min(upper,stay.end??upper)}
  return partialWindowIssue(values,lower,upper);
 }
 // Only a selected, bound overnight option can explain a stop before the
 // first visit. Do not introduce a visit or merge the model's two legs.
-function hotelAnchor(day,format,selected){
+function partialHotelIssue(day,first,second,stay){
+ const a=partialTimingValues(first),b=partialTimingValues(second);
+ if(!a||!b)return 'LEG_TIME_ARITHMETIC';
+ let lower,upper;
+ try{lower=boundary(day,day.start);upper=boundary(day,day.visits[0].start)}
+ catch{return 'LEG_DAY_REPRESENTATION_REVIEW'}
+ if(stay){lower=Math.max(lower,stay.start??lower);upper=Math.min(upper,stay.end??upper)}
+ const code=partialWindowIssue(a,lower,upper)||partialWindowIssue(b,lower,upper);
+ if(code)return code;
+ // Earliest possible completion of leg 1 and latest possible start of
+ // leg 2 are validation bounds, not proposed timestamps. No time is saved.
+ const earliest=a.arrive??((a.depart??lower)+(a.duration??0)*60000);
+ const latest=b.depart??((b.arrive??upper)-(b.duration??0)*60000);
+ return earliest>latest?'LEG_WINDOW_CONFLICT':null;
+}
+function hotelAnchor(day,format,selected,stay,legacyHotel){
  const [first,second]=day.legs;
  if(!selected||!second||!day.visits.length||first.fromId!==day.id+':start'||
     first.toId!==selected||second.fromId!==selected||second.toId!==day.visits[0].id)return null;
  const subjects=[...day.visits,...day.legs,...day.preliminaryOptions];
  if(selected===day.id+':start'||selected===day.id+':end'||subjects.some(s=>s.id===selected))return null;
  const arrive=instant(first.arriveAt),depart=instant(second.departAt);
- if(arrive===null||depart===null)return null;
+ if(arrive===null||depart===null){
+  if(legacyHotel)return null;
+  return {id:selected,start:day.visits[0].start,finish:day.start,
+   chainIssue:partialHotelIssue(day,first,second,stay)};
+ }
  // Both original legs still undergo arithmetic, date and window checks.
  const split=localMinute(arrive,day,format);
  return {id:selected,start:split,finish:split,backwards:depart<arrive};
 }
-function legIssues(day,format,checkLeg,selected){
+function legIssues(day,format,checkLeg,selected,stay,legacyHotel){
  const anchors=[{id:day.id+':start',finish:day.start},
   ...day.visits.map(v=>({id:v.id,start:v.start,finish:v.start+v.durationMinutes})),
   {id:day.id+':end',start:day.end}];
- const hotel=hotelAnchor(day,format,selected);
+ const hotel=hotelAnchor(day,format,selected,stay,legacyHotel);
  if(hotel)anchors.splice(1,0,hotel);
  const expected=new Map(anchors.slice(1).map((to,i)=>[JSON.stringify([anchors[i].id,to.id]),{from:anchors[i],to}]));
  const issues=[];
@@ -106,14 +128,14 @@ function legIssues(day,format,checkLeg,selected){
   const key=JSON.stringify([leg.fromId,leg.toId]),edge=expected.get(key);
   if(!edge){issues.push(issue('LEG_ADJACENCY_REVIEW',day.id,leg.id));continue}
   expected.delete(key);
-  const code=checkLeg(leg,day,format,edge.from,edge.to);
+  const code=checkLeg(leg,day,format,edge.from,edge.to,stay);
   if(code)issues.push(issue(code,day.id,leg.id));
-  else if(edge.from.backwards)issues.push(issue('LEG_WINDOW_CONFLICT',day.id,leg.id));
+  else if(edge.from.backwards||edge.from.chainIssue)issues.push(issue(edge.from.chainIssue??'LEG_WINDOW_CONFLICT',day.id,leg.id));
  }
  for(const {to} of expected.values()){issues.push(issue('LEG_MISSING',day.id,to.id))}
  return issues;
 }
-function inspectSchedule(plan,checkLeg,hotels){
+function inspectSchedule(plan,checkLeg,hotels,stayWindows,legacyHotel){
  const issues=[],seenDays=new Set(),seenSubjects=new Set();let previous='';
  for(const day of plan.days){
   const format=formatter(day.zone);
@@ -126,11 +148,11 @@ function inspectSchedule(plan,checkLeg,hotels){
    if(seenSubjects.has(subject.id)){issues.push(issue('SUBJECT_ID_DUPLICATE',day.id,subject.id))}
    seenSubjects.add(subject.id);
   }
-  issues.push(...visitIssues(day),...legIssues(day,format,checkLeg,hotels?.get(day.id)));
+  issues.push(...visitIssues(day),...legIssues(day,format,checkLeg,hotels?.get(day.id),stayWindows?.get(day.id),legacyHotel));
  }
  return issues;
 }
 
 // Existing callers stay strict; only the new task reader uses partial checks.
 export function inspectReferenceSchedule(plan){return inspectSchedule(plan,legTimeIssue)}
-export function inspectPartialReferenceSchedule(plan,hotels){return inspectSchedule(plan,partialLegTimeIssue,hotels)}
+export function inspectPartialReferenceSchedule(plan,hotels,stayWindows,{legacyHotel=false}={}){return inspectSchedule(plan,partialLegTimeIssue,hotels,stayWindows,legacyHotel)}

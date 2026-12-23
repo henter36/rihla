@@ -1,0 +1,45 @@
+// Owner decision #603/7981034827: re-read the one consumed CAL-04 from a
+// private local pair, independently pinned. No live environment or provider.
+import {lstatSync,realpathSync} from 'node:fs';
+import {isAbsolute,join} from 'node:path';
+import {homedir} from 'node:os';
+import {calibrationCase} from './reference-whole-calibration-cases.mjs';
+import {calibrationStorage,REHEARSAL} from './reference-whole-pilot-selection.mjs';
+import {readWholePilotArtifacts,matchesWholePilotBenchmark} from './reference-whole-pilot-artifacts.mjs';
+import {projectCal04Repair} from './reference-whole-pilot-replay.mjs';
+import {reviewCalendar} from './reference-whole-pilot-web-access.mjs';
+
+const runId='MAD-SEV-CAL-04-20270122';
+const invalid=()=>Object.assign(new Error('CAL04_PRIVATE_REPAIR_REQUIRED'),{code:'CAL04_PRIVATE_REPAIR_REQUIRED'});
+function ownedPrivate(info){
+ return (typeof process.getuid!=='function'||info.uid===process.getuid())&&(info.mode&0o077)===0;
+}
+function privatePair(directory){
+ if(typeof directory!=='string'||!isAbsolute(directory)||realpathSync(directory)!==directory||
+  directory===join(realpathSync(homedir()),calibrationStorage(runId).directoryName))throw invalid();
+ const dir=lstatSync(directory);
+ if(!dir.isDirectory()||!ownedPrivate(dir))throw invalid();
+ for(const name of [runId+'.claim.json',runId+'.json']){
+  const file=lstatSync(join(directory,name));
+  if(!file.isFile()||file.nlink!==1||!ownedPrivate(file))throw invalid();
+ }
+}
+export function readCal04Repair({directory,claimSha256,reportSha256}={}){
+ try{
+  privatePair(directory);
+  const {input}=calibrationCase(runId);
+  // Synthetic configuration only constructs the historical fingerprint.
+  // This function does not accept a fetcher, API key, or provider enablement.
+  const env={RIHLA_REFERENCE_PILOT_DIR:directory,RIHLA_WHOLE_PILOT_RUN:runId,RIHLA_CALIBRATION_WEB:runId,
+   RIHLA_PLAN_MODEL:'gpt-6.2-sol',OPENAI_API_KEY:'synthetic-only',[REHEARSAL]:()=>{throw invalid()}};
+  const {claimText,reportText}=readWholePilotArtifacts(env);
+  const {projection,...evidence}=projectCal04Repair(claimText,reportText,{env,claimSha256,reportSha256});
+  if(evidence.result==='conditional_draft'&&matchesWholePilotBenchmark(evidence.metrics,env)){
+   return {input,requestId:input.requestId,runId,projection,evidence};
+  }
+  // Do not provide a save capability for a genuine conflict or another
+  // candidate. Reuse the existing bounded review envelope.
+  const review=projection.status==='review_needed'?reviewCalendar(projection,JSON.parse(reportText)):undefined;
+  return {input,requestId:input.requestId,runId,projection:null,evidence,review};
+ }catch{throw invalid()}
+}

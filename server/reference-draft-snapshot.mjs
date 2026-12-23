@@ -23,21 +23,35 @@ const visit=record({id:label,title:label,place,kind:oneOf('place','protected'),p
  start:integer,durationMinutes:integer,duration:fact,dateEvidence:fact,hours:fact,openingStart:nil,openingEnd:nil,
  summary:nullable(summary),price:nil,priceEvidence:fact,availability:literal('unknown'),availabilityEvidence:fact,
  note:nullable(text),readiness:literal('conditional')});
-const leg=record({id:label,fromId:label,toId:label,mode:oneOf('walk','car','transit','taxi','rail','flight','ferry','other'),
- departAt:text,arriveAt:text,durationMinutes:integer,duration:fact,note:nullable(text)});
+const legFields={id:label,fromId:label,toId:label,mode:oneOf('walk','car','transit','taxi','rail','flight','ferry','other'),
+ departAt:text,arriveAt:text,durationMinutes:integer,duration:fact,note:nullable(text)};
+const leg=record(legFields);
+const stamp=value=>text(value)&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)&&
+ Number.isFinite(Date.parse(value))&&Number.isFinite(Date.parse(value.slice(0,10)))&&new Date(Date.parse(value.slice(0,10))).toISOString().slice(0,10)===value.slice(0,10);
+const wholeLeg=record({...legFields,departAt:nullable(stamp),arriveAt:nullable(stamp),
+ durationMinutes:value=>integer(value)&&value>=0,cost:nil,costEvidence:value=>fact(value)&&value.basis==='unknown',alternatives:empty});
 const option=record({id:label,title:label,place,intendedDate:text,proposedStart:nullable(integer),dateEvidence:fact,reason:label});
-const day=record({id:label,date:text,zone:label,city:label,start:integer,end:integer,startPlace:place,endPlace:place,
- visits:array(visit),legs:array(leg),preliminaryOptions:array(option),freeTimeNote:nullable(text)});
+const dayShape=legShape=>record({id:label,date:text,zone:label,city:label,start:integer,end:integer,startPlace:place,endPlace:place,
+ visits:array(visit),legs:array(legShape),preliminaryOptions:array(option),freeTimeNote:nullable(text)});
+const day=dayShape(leg);
 const issue=record({dayId:nullable(label),activityId:nullable(label),
  code:oneOf('EVENT_DATE_UNVERIFIED','LEG_REVIEW_REQUIRED'),note:label,requiresTravelerInput:literal(false)});
-const plan=record({version:literal(1),strategy:literal('reference_model'),days:array(day),sources:empty,
+const planShape=(version,dayType)=>record({version:literal(version),strategy:literal('reference_model'),days:array(dayType),sources:empty,
  readiness:literal('conditional'),issues:array(issue)});
+const plan=planShape(1,day);
+const wholePlan=planShape(2,dayShape(wholeLeg));
 const identity=record({id:value=>text(value)&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value),
  revision:value=>integer(value)&&value>=1});
 const snapshotShape=record({version:literal(3),kind:literal('reference_fixture'),trip:identity,referencePlan:plan});
 
 export function restoreConditionalReferencePlan(raw){
  if(!plan(raw)||raw.days.length===0){throw fail()}
+ return structuredClone(raw);
+}
+// Whole v2 already declares nullable timestamps. This is NOT a v1
+// cast: no null is replaced by a fabricated string and v1 stays strict.
+export function restoreWholeConditionalReferencePlan(raw){
+ if(!wholePlan(raw)||raw.days.length===0)throw fail();
  return structuredClone(raw);
 }
 export function isReferenceDraftSnapshot(raw){

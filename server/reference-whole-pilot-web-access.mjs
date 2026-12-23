@@ -45,7 +45,7 @@ function conflictingTimes(projection){
 }
 // Only expose a bounded, inert calendar after strict replay. Never issue a
 // draft identifier, links, raw model output or approval capability for review.
-function reviewCalendar(projection,report){
+export function reviewCalendar(projection,report){
  const codes=[...projection.issues,...projection.pending].map(item=>item.code);
  const fixed=codes.some(code=>code==='PROTECTED_CONFLICT'||code==='PROTECTED_MISSING');
  const other=codes.includes('LEG_MISSING')?'missing_leg':'needs_review';
