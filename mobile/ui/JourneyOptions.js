@@ -7,7 +7,7 @@ const {journeyRows,datedJourneyRows}=require('./whole-journey.cjs');
 export default function JourneyOptions({journey,datedJourney,dayId}){
  const source=sourceNote(useResultSource());
  if(!journey&&!datedJourney)return null;
- const rows=datedJourney?datedJourneyRows(datedJourney,dayId):journeyRows(journey,dayId);
+ const rows=datedJourney?datedJourneyRows(datedJourney,dayId):journeyRows(journey,dayId,{timeline:true});
  if(!rows.length)return source?<Banner tone={source.tone} text={source.text}/>:null;
  return <Card style={{gap:8}}>
   {source&&<Banner tone={source.tone} text={source.text}/>}

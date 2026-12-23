@@ -163,3 +163,112 @@ test('ambiguous, backwards or overlong transfers do not become valid by clearing
   assert.equal(wholePlan(model),null);
  }
 });
+
+function views(model,index){
+ const {journey}=model,plan=wholePlan(model);
+ assert.ok(plan);
+ return [planView(plan,journey).days[index],referenceDayView({plan,journey,dayId:plan.days[index].id})];
+}
+
+test('visit window is bracketed by main segments exactly once, separately from the night',()=>{
+ const model=excursion();
+ for(const view of views(model,2)){
+  assert.deepEqual(view.items.map(i=>i.id),['main:t2','d3-l1','d3-v1','d3-l2','main:back']);
+  assert.match(view.items[0].window,/وقت المغادرة غير محدد/);
+ }
+ assert.equal(journeyRows(model.journey,'d3',{timeline:true}).length,1);
+});
+
+test('a transfer with three explicit unknowns is never zero or an estimate',()=>{
+ const model=conditionalReturn(),d=model.journey.referencePlan.days[3];
+ Object.assign(d.legs[0],{durationMinutes:null,duration:{basis:'unknown',verification:'unchecked',sourceIds:[],checkedAt:null}});
+ for(const view of views(model,3)){
+  const [item]=view.items;
+  assert.match(item.text??item.mode,/المدة غير محددة/);
+  assert.match(item.window,/وقت المغادرة غير محدد.*وقت الوصول غير محدد/);
+  assert.doesNotMatch(JSON.stringify(item),/تقديرية|دقيقة|في المكان نفسه/);
+ }
+ d.legs[0].departAt=d.date+'T09:00:00+01:00';
+ for(const view of views(model,3))assert.match(view.items[0].window,/09:00.*وقت الوصول غير محدد/);
+ for(const bad of [{durationMinutes:undefined},{toId:'other'},{arriveAt:d.date+'T08:59:00+01:00'}]){
+  const copy=structuredClone(model);
+  Object.assign(copy.journey.referencePlan.days[3].legs[0],bad);
+  assert.equal(wholePlan(copy),null);
+ }
+});
+
+test('checkout after the excursion preserves both pauses at the same selected base, no extra night',()=>{
+ const model=excursion(),j=model.journey,day=j.referencePlan.days[3],group=j.lodging[0];
+ j.dayBindings[3].lodgingGroupId=group.id;
+ const [a,b]=day.legs,hotel=group.chosenOptionId;
+ const leg=(l,id,fromId,toId)=>({...l,id,fromId,toId,departAt:null,arriveAt:null,durationMinutes:10});
+ day.legs=[leg(a,'first',a.fromId,hotel),leg(a,'next',hotel,a.toId),leg(b,'back',b.fromId,hotel),leg(b,'last',hotel,b.toId)];
+ for(const view of views(model,3)){
+  assert.deepEqual(view.items.map(i=>i.id),['first','next','d4-v1','back','last']);
+  assert.equal(view.items.filter(i=>i.stop?.includes(group.options[0].name)).length,2);
+ }
+ assert.match(journeyRows(j,'d4')[0].title,/مبيت الليلة السابقة/);
+ assert.equal(cityStops(j).reduce((n,s)=>n+s.nights,0),3);
+ group.nights.pop();
+ assert.equal(wholePlan(model),null);
+});
+
+test('event time and its two legs survive incomplete evidence without implying ticket availability',()=>{
+ const model=excursion(),d=model.journey.referencePlan.days[1],v=d.visits[0];
+ Object.assign(v,{kind:'event',openingStart:540,openingEnd:1200,price:{amount:50,currency:'EUR'}});
+ for(const view of views(model,1)){
+  assert.deepEqual(view.items.map(i=>i.id),[d.legs[0].id,v.id,d.legs[1].id]);
+  const card=JSON.stringify(view.items[1]);
+  assert.match(card,/فعالية مقترحة/);
+  assert.match(card,/توفر التذاكر غير مؤكد/);
+  assert.match(card,/موعد الفعالية/);
+  assert.match(card,/ساعات العمل/);
+  assert.doesNotMatch(card,/يفتح|50 EUR/);
+ }
+ v.dateEvidence.verification='supported';
+ const card=JSON.stringify(views(model,1)[0].items[1]);
+ assert.doesNotMatch(card,/موعد الفعالية/);
+ assert.match(card,/الموقع يحتاج/);
+ assert.match(card,/توفر التذاكر غير مؤكد/);
+});
+
+function fullWindow(){
+ const model=excursion(),j=model.journey,d=j.referencePlan.days[2];
+ const [,out,back]=j.travelSegments;
+ const at=clock=>d.date+'T'+clock+':00+01:00';
+ Object.assign(d,{start:540,end:1080});
+ Object.assign(out,{departAt:at('09:15'),arriveAt:at('10:10'),durationMinutes:55});
+ Object.assign(back,{departAt:at('17:05'),arriveAt:at('17:45'),durationMinutes:40});
+ const [a,b]=d.legs;
+ a.fromId=out.id+':to';b.toId=back.id+':from';
+ d.legs.unshift({...a,id:'station',fromId:d.id+':start',toId:out.id+':from',departAt:at('09:00'),arriveAt:at('09:10'),durationMinutes:10});
+ d.legs.push({...b,id:'home',fromId:back.id+':to',toId:d.id+':end',departAt:at('17:45'),arriveAt:at('18:00'),durationMinutes:15});
+ return model;
+}
+test('full window weaves four station transfers and both main segments around the visit',()=>{
+ const model=fullWindow(),before=structuredClone(model);
+ for(const view of views(model,2)){
+  assert.deepEqual(view.items.map(i=>i.id),['station','main:t2','d3-l1','d3-v1','d3-l2','main:back','home']);
+  assert.match(view.items[1].window,/توقيت تقديري[\s\S]*09:15[\s\S]*10:10/);
+  assert.match(view.items[5].window,/17:05[\s\S]*17:45/);
+  assert.match(view.items[0].text??view.items[0].to,/محطة مدريد/);
+  assert.match(view.items[2].text??view.items[2].from,/محطة إشبيلية/);
+ }
+ assert.equal(fromDraft({...sample.draft,journey:model.journey,canApprove:false}).canSave,false);
+ assert.deepEqual(model,before);
+});
+test('station identities cannot be inferred from equal names, reversed order or overlapping travel',()=>{
+ for(const change of [
+  d=>{d.legs[1].fromId='back:from'},
+  d=>{d.legs[0].toId='محطة مدريد الاصطناعية'},
+  d=>{d.legs[0].arriveAt=d.date+'T09:16:00+01:00'},
+  d=>{d.legs.at(-1).departAt=d.date+'T17:44:00+01:00'},
+  d=>{d.legs.splice(2,1)},
+  d=>{d.legs.reverse()},
+  d=>{d.legs[2].id=d.legs[0].id},
+  d=>{d.visits[0].start=745}
+ ]){
+  const model=fullWindow();change(model.journey.referencePlan.days[2]);
+  assert.equal(wholePlan(model),null);
+ }
+});

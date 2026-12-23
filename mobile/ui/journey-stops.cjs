@@ -2,8 +2,14 @@
 // leg and the very next outgoing leg. Never key the route by the hotel id.
 const {minutes}=require('./format.cjs');
 
-function boundHotel(j,day,id){
+const {excursionDay,overnightBase}=require('./excursion-route.cjs');
+function nightBinding(j,day){
   const binding=j.dayBindings.find(b=>b.dayId===day.id);
+  const base=overnightBase(excursionDay(j),day);
+  return base && binding ? {...binding,stopId:base.id} : binding;
+}
+function boundHotel(j,day,id){
+  const binding=nightBinding(j,day);
   if(!binding || binding.stopId==='origin')return null;
   const groups=j.lodging.filter(g=>g.chosenOptionId===id && g.stopId===binding.stopId);
   if(groups.length!==1)return null;
@@ -17,12 +23,13 @@ function boundHotel(j,day,id){
 function previousNight(j,day,group){
   const days=j.referencePlan.days,prev=days[days.indexOf(day)-1];
   if(!prev || Date.parse(day.date)-Date.parse(prev.date)!==86400000)return false;
-  return group.nights.includes(prev.date) && j.dayBindings.some(b=>b.dayId===prev.id && b.stopId===group.stopId && b.lodgingGroupId===group.id);
+  const b=nightBinding(j,prev);
+  return group.nights.includes(prev.date) && b?.stopId===group.stopId && b.lodgingGroupId===group.id;
 }
 function ordered(a,b){
   // Bounds for validation only. A missing clock stays missing on screen.
-  const arrival=a.arriveAt===null?Date.parse(a.departAt)+a.durationMinutes*60000:Date.parse(a.arriveAt);
-  const departure=b.departAt===null?Date.parse(b.arriveAt)-b.durationMinutes*60000:Date.parse(b.departAt);
+  const arrival=a.arriveAt===null && a.durationMinutes!==null?Date.parse(a.departAt)+a.durationMinutes*60000:Date.parse(a.arriveAt);
+  const departure=b.departAt===null && b.durationMinutes!==null?Date.parse(b.arriveAt)-b.durationMinutes*60000:Date.parse(b.departAt);
   return !Number.isFinite(arrival)||!Number.isFinite(departure)||arrival<=departure;
 }
 function addStop(stops,j,day,a,b){
@@ -46,7 +53,7 @@ function hotelStops(j,day){
   let index=0,from=anchors[0],duration=0;
   for(const [i,leg] of day.legs.entries()){
     if(index>=anchors.length-1 || from!==leg.fromId || from===leg.toId)return null;
-    duration+=leg.durationMinutes;
+    if(leg.durationMinutes!==null)duration+=leg.durationMinutes;
     from=leg.toId;
     if(from!==anchors[index+1]){
       if(!addStop(stops,j,day,leg,day.legs[i+1]))return null;
