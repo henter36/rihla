@@ -5,7 +5,7 @@
 import {localInstant} from './research-transport.mjs';
 import {inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
 import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
-import {referenceExcursionChain,referenceExcursionStationAliases,explicitStationReference} from './reference-whole-leg-chains.mjs';
+import {referenceExcursionChain,referenceExcursionStationAliases,stationReferenceTokens} from './reference-whole-leg-chains.mjs';
 import {referenceDateCoverage} from './reference-partial-body.mjs';
 
 const DAY=86400000,MINUTE=60000;
@@ -128,8 +128,7 @@ export function wholeExcursionStationAliases(journey,days){
   occupied.add(leg.fromId);occupied.add(leg.toId);
  }
  for(const segment of [journey.travelSegments[0],journey.travelSegments[3]]){
-  occupied.add(explicitStationReference(segment.fromPlace));
-  occupied.add(explicitStationReference(segment.toPlace));
+  for(const place of [segment.fromPlace,segment.toPlace])for(const token of stationReferenceTokens(place))occupied.add(token);
  }
  return referenceExcursionStationAliases(trip.day,journey.travelSegments.slice(1,3),occupied);
 }

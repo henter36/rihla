@@ -43,13 +43,15 @@ export function referenceExcursionChain(day,segments,occupied=new Set()){
 // A V3 endpoint can carry its explicit local station reference as a
 // terminal "(id)" in the name. Read that token literally; the display
 // name, address and similarity of times are never identity evidence.
-export function explicitStationReference(place){
+export function stationReferenceTokens(place){
  const name=place?.name;
- if(typeof name!=='string'||!name.endsWith(')'))return null;
- const open=name.lastIndexOf('(');
- if(open<1||!name.slice(0,open).trim())return null;
- const token=name.slice(open+1,-1);
- return /^[^\s()\p{C}]+$/u.test(token)?token:null;
+ return typeof name==='string'?[...name.matchAll(/\(([^\s()\p{C}]+)\)/gu)].map(match=>match[1]):[];
+}
+function explicitStationReference(place){
+ const tokens=stationReferenceTokens(place);
+ if(tokens.length!==1)return null;
+ const suffix='('+tokens[0]+')',name=place.name;
+ return name.endsWith(suffix)&&name.slice(0,-suffix.length).trim()?tokens[0]:null;
 }
 function stationPair(segments,occupied){
  if(segments.length!==2||segments[0].id===segments[1].id)return null;
