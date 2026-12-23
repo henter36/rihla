@@ -33,7 +33,25 @@ function positionalAlias(day,hotel,side,leg,endpoint){
  return hotel&&leg&&leg[endpoint]===hotel&&leg.fromId!==leg.toId&&
   !day.legs.some(l=>l[endpoint]===side||l[endpoint]===canonical);
 }
-function normalizeBoundary(day,{morning,evening},hotels,eligible){
+// An incomplete path is never eligible for save. Only a strictly ordered
+// subset of the direct anchor edges can be diagnosed as missing transfers
+// without also blaming unambiguous hotel aliases on its surviving edges.
+function missingDirectEdges(day){
+ const anchors=[day.id+':start',...day.visits.map(v=>v.id),day.id+':end'];
+ let next=0;
+ for(const leg of day.legs){
+  const index=anchors.indexOf(leg.fromId);
+  if(index<next||anchors[index+1]!==leg.toId)return false;
+  next=index+1;
+ }
+ return day.legs.length<anchors.length-1;
+}
+function missingOnly(day){
+ if(!missingDirectEdges(day))return false;
+ const issues=inspectPartialReferenceSchedule({days:[day]});
+ return issues.length>0&&issues.every(item=>item.code==='LEG_MISSING');
+}
+function normalizeBoundary(day,{morning,evening},hotels,eligible,legacyIncompleteBoundaries){
  // Positions, not the total number of hotel references, distinguish the
  // day's boundary from independent occurrences of the same chosen hotel.
  const start=positionalAlias(day,morning,'start',day.legs[0],'fromId');
@@ -49,10 +67,11 @@ function normalizeBoundary(day,{morning,evening},hotels,eligible){
  });
  const candidate={...day,legs};
  // Validate the entire path with any ordinary literal boundary aliases
- // resolved; do not normalize isolated edges of an incomplete chain.
+ // resolved; an incomplete chain can only normalize sound direct edges
+ // for an accurate review-only missing-transfer diagnosis.
  const ordinary=normalizeReferenceEndpoints({days:[candidate]},hotels).plan.days[0];
  const trial=normalizeChainBoundary(ordinary,eligible).day;
- if(!partitionReferenceHotelChain(trial,eligible))return {day,changes:[]};
+ if(!partitionReferenceHotelChain(trial,eligible)&&(legacyIncompleteBoundaries||!missingOnly(trial)))return {day,changes:[]};
  return {day:candidate,changes};
 }
 function normalizeChainBoundary(day,eligible){
@@ -75,12 +94,12 @@ function normalizeChainBoundary(day,eligible){
   inspectPartialReferenceSchedule({days:[candidate]},null,null,{chainHotels:new Map([[day.id,eligible]])}).length)return {day,changes:[]};
  return {day:candidate,changes};
 }
-export function normalizeWholeReferenceEndpoints(plan){
+export function normalizeWholeReferenceEndpoints(plan,{legacyIncompleteBoundaries=false}={}){
  const {journey}=plan,hotels=selectedWholeHotels(journey,plan.days);
  const options=new Map(journey.lodging.flatMap(g=>g.options.map(o=>[o.id,o])));
  const changes=[],chains=wholeHotelChainIds(journey,plan.days,hotels);
  const days=plan.days.map((day,i)=>{
-  const result=normalizeBoundary(day,boundaryIds(journey,day,plan.days[i-1],hotels,options),hotels,chains.get(day.id));
+  const result=normalizeBoundary(day,boundaryIds(journey,day,plan.days[i-1],hotels,options),hotels,chains.get(day.id),legacyIncompleteBoundaries);
   changes.push(...result.changes);return result.day;
  });
  const normalized=normalizeReferenceEndpoints({...plan,days},hotels);
