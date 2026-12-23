@@ -213,9 +213,9 @@ async function run(runId,lost,conditional=false){
  }
 }
 try{
- if(process.argv[3]==='--recover-cal04'){
+ if(['--recover-cal04','--recover-cal05'].includes(process.argv[3])){
   const {checkRecordedTrip}=await import('./check-recorded-trip.mjs');
-  try{await checkRecordedTrip(browser,resolve(process.argv[2]),controls)}catch{
+  try{await checkRecordedTrip(browser,resolve(process.argv[2]),controls,process.argv[3])}catch{
    console.error('لم يكتمل فحص النسخة الخاصة. لم نطلب إعداد برنامج جديد.');
    process.exitCode=1;
   }

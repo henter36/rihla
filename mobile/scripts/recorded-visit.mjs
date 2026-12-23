@@ -1,8 +1,7 @@
-// CAL-04 replay only. Try read-only previews in traveler order. No approval
+// Local replay only. Try read-only previews in traveler order. No approval
 // or resubmission here. Never infer a missing time from a duration.
 import {flexibleVisit,previewVisit} from '../ui/visit-window.cjs';
 import {pendingTransfer} from '../ui/visit-edit-view.cjs';
-import {selectedTransfer} from '../ui/whole-journey.cjs';
 import {clock} from '../ui/format.cjs';
 
 function candidatesFor(day,v,viaHotel){
@@ -20,13 +19,21 @@ function candidatesFor(day,v,viaHotel){
 }
 export function recordedVisits(journey){
  const candidates=[];
- for(const index of [1,2,0,3]){
+ const days=journey.referencePlan.days;
+ // Prefer an ordinary interior day so the two original hotel pauses stay intact.
+ const order=days.map((_,i)=>i).sort((a,b)=>priority(a)-priority(b));
+ function priority(i){
+  const day=days[i];
+  if(day.legs.length>day.visits.length+1)return 2;
+  return i===0||i===days.length-1?1:0;
+ }
+ for(const index of order){
   const day=journey.referencePlan.days[index];
-  const hotel=selectedTransfer(journey,day);
+  const viaHotel=day.legs.length>day.visits.length+1;
   const visits=day.visits.filter(v=>flexibleVisit(day,v.id));
   for(const [position,v] of visits.entries()){
    if(pendingTransfer(day,v.id))continue;
-   const starts=candidatesFor(day,v,hotel&&v===day.visits[0]);
+   const starts=candidatesFor(day,v,viaHotel);
    if(starts.length)candidates.push({index,position,id:v.id,starts});
   }
  }

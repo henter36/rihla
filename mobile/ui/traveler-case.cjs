@@ -7,11 +7,12 @@ const runs=['MAD-SEV-CAL-04-20270122','CPT-CAL-05-20270215','PAR-CAL-06-20270202
  'TYO-CAL-07-20270318','IST-CAL-08-20270205'];
 const modes={walk:'مشي',car:'سيارة',rail:'قطار',transit:'نقل عام'};
 const modeChoices=Object.entries(modes).map(([value,label])=>({value,label}));
+const recordedRun=id=>id===runs[0]||id===runs[1];
 function validateBinding(item,mode){
  const index=runs.indexOf(item?.runId);
  const digit=String(index+4);
  const id='xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replaceAll('x',digit);
- const recorded=index===0&&mode==='rehearsal'&&item.mode==='recorded';
+ const recorded=recordedRun(item?.runId)&&mode==='rehearsal'&&item?.mode==='recorded';
  if(index<0||!['live','rehearsal'].includes(mode)||(!recorded&&item.mode!==mode)||
     item.input?.requestId!==id||!item.input?.planning?.zone||!item.scenario?.preferences){
   throw new Error('Unexpected traveler session');
@@ -90,4 +91,4 @@ function caseProblem(form,item,body){
  if(mismatch)return 'راجع '+mismatch[1]+' لتطابق بيانات الرحلة المعروضة.';
  return sameJson(actual,expected)?null:'راجع تفاصيل الرحلة المعروضة قبل الإرسال.';
 }
-module.exports={caseProblem,validateBinding,travelFields,travelProblem,caseLabel,modeChoices,prepareCase};
+module.exports={recordedRun,caseProblem,validateBinding,travelFields,travelProblem,caseLabel,modeChoices,prepareCase};

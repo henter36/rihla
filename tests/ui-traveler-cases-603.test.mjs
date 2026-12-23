@@ -79,9 +79,10 @@ test('review preserves day eight, excludes foreign dates and displays the actual
  assert.doesNotMatch(paris.question,/برادو/);
 });
 
-test('CAL-04 recording is pinned to the offline build and a disposable, non-generating host',async()=>{
+for(const run of ['MAD-SEV-CAL-04-20270122','CPT-CAL-05-20270215'])test(run+' recording is pinned to the offline build and a disposable, non-generating host',async()=>{
  const {calibrationCase}=await import('../server/reference-whole-calibration-cases.mjs');
- const recording={...calibrationCase('MAD-SEV-CAL-04-20270122'),mode:'recorded'};
+ const recording={...calibrationCase(run),mode:'recorded'};
+ const other=calibrationCase(run===runId?'MAD-SEV-CAL-04-20270122':runId);
  const health={mode:'whole-reference-operator-pilot',fixture:true,calibrationRepair:true,
   providerResponses:'operator-pilot-recorded',openaiConfigured:false,database:'temporary_sqlite',
   liveCalibrationRun:recording.runId,mapsConfigured:false,bookingChanges:false,generationStrategy:'reference_model',
@@ -97,10 +98,11 @@ test('CAL-04 recording is pinned to the offline build and a disposable, non-gene
    if(path.startsWith('/itineraries/jobs/'))return Response.json({error:'NOT_FOUND'},{status:404});
    return Response.json({requestId:id});
   }};
- assert.throws(()=>validateBinding({...item,mode:'recorded'},'rehearsal'));
+ assert.throws(()=>validateBinding({...calibrationCase('PAR-CAL-06-20270202'),mode:'recorded'},'rehearsal'));
+ assert.throws(()=>validateBinding({...recording,input:other.input},'rehearsal'));
  await assert.rejects(openTravelerTest(host,createApiSource,'live'));
  for(const change of [{database:'persistent_sqlite'},{calibrationRepair:false},{openaiConfigured:true},
-  {liveCalibrationRun:runId},{providerResponses:'operator-pilot-test'},{calibrationReadOnly:true}]){
+  {liveCalibrationRun:other.runId},{providerResponses:'operator-pilot-test'},{calibrationReadOnly:true}]){
   await assert.rejects(openTravelerTest({...host,fetch:async()=>Response.json({...health,...change})},createApiSource,'rehearsal'));
  }
  assert.equal(sessions,0);
@@ -109,7 +111,7 @@ test('CAL-04 recording is pinned to the offline build and a disposable, non-gene
  assert.ok(source.visitEdit);
  await assert.rejects(source.acceptWholeJob(recording.input),{status:404});
  await assert.rejects(source.post('/itineraries/jobs',recording.input),{status:403});
- await assert.rejects(source.post('/itineraries/'+requestId+'/approve',{}),{status:403});
+ await assert.rejects(source.post('/itineraries/'+other.input.requestId+'/approve',{}),{status:403});
  assert.deepEqual(calls,[['GET','/me/trips'],['GET','/itineraries/request-id'],['GET','/itineraries/jobs/'+id]]);
  await source.post('/itineraries/'+id+'/approve',{});
  assert.equal(calls.at(-1)[0],'POST');
