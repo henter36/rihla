@@ -172,3 +172,14 @@ test('previously admitted partial main timing remains readable but cannot be new
  Object.assign(conflicting.trip.journey.travelSegments[0],{departAt:'2026-12-22T07:00:00+03:00',durationMinutes:600});
  assert.throws(()=>readWholeReferenceTripRecord(conflicting),invalid);
 });
+
+test('legacy trips with visits after departure remain readable but cannot be approved again',()=>{
+ const earlier=prepare(),record=save(earlier);
+ for(const journey of [earlier.journey,record.trip.journey]){
+  Object.assign(journey.travelSegments.at(-1),{departAt:'2026-12-25T07:00:00Z',arriveAt:null,durationMinutes:null});
+ }
+ assert.deepEqual(restoreWholeReferenceDraft(earlier),earlier);
+ assert.deepEqual(readWholeReferenceTripRecord(record),record);
+ assert.throws(()=>prepare(earlier.journey),{code:'REFERENCE_PROTECTED_CONTEXT_REQUIRED'});
+ assert.throws(()=>save(earlier),{code:'REFERENCE_PROTECTED_CONTEXT_REQUIRED'});
+});

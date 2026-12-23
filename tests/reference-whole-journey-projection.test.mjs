@@ -244,3 +244,25 @@ test('a known flight arrival within an owned appointment preserves the appointme
  assert.equal(result.candidate.travelSegments[0].durationMinutes,null);
  assert.deepEqual(raw,before);
 });
+
+test('a complete day before arrival or after departure stays available for review, never a planning draft',()=>{
+ for(const [index,change,dayIndex] of [
+  [0,{departAt:'2026-12-22T19:00:00+03:00',arriveAt:'2026-12-22T23:00:00+01:00',durationMinutes:360},0],
+  [2,{departAt:'2026-12-25T01:00:00+01:00',arriveAt:'2026-12-25T09:00:00+03:00'},3],
+  [1,{departAt:'2026-12-24T17:00:00Z',arriveAt:null,durationMinutes:null},2],
+  [2,{departAt:null,arriveAt:'2026-12-25T10:00:00+03:00',durationMinutes:null},3]
+ ]){
+  const raw=rawPlan();
+  Object.assign(raw.journey.travelSegments[index],change);
+  const before=structuredClone(raw),result=project(raw);
+  assert.equal(result.status,'review_needed');
+  const day=raw.days[dayIndex];
+  const conflicts=result.issues.filter(i=>i.code==='WHOLE_TRANSPORT_ORDER_CONFLICT'&&i.dayId===day.id);
+  assert.ok(conflicts.some(i=>i.subjectId===day.visits[0].id));
+  assert.ok(conflicts.some(i=>i.subjectId===day.legs[0].id));
+  assert.equal(result.candidate.referencePlan.days.length,4);
+  assert.equal(result.candidate.travelSegments[index].arriveAt,raw.journey.travelSegments[index].arriveAt);
+  if(change.durationMinutes===null)assert.ok(result.pending.some(i=>i.code==='WHOLE_TRANSPORT_TIMING_UNKNOWN'));
+  assert.deepEqual(raw,before);
+ }
+});
