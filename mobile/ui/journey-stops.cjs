@@ -66,4 +66,23 @@ function pauseLabel({hotel,next},arrival,localTime,day){
   return ['توقف في '+hotel.name,start?'من '+start:'وقت الوصول غير محدد',
     end?'إلى '+end:'وقت المغادرة غير محدد',start&&end?minutes(duration):null].filter(Boolean).join(' · ');
 }
-module.exports={hotelStops,pauseLabel};
+// A checkout reference points back to the last occupied night. It never
+// supplies a night, price, alternative, transport time or new stop.
+function checkoutHotel(j,day){
+  if(j?.version!==2)return null;
+  const binding=j.dayBindings.find(b=>b.dayId===day.id);
+  if(!binding?.lodgingGroupId || binding.stopId==='origin')return null;
+  const stop=j.stops.find(s=>s.id===binding.stopId);
+  if(stop?.departureDate!==day.date)return null;
+  const groups=j.lodging.filter(g=>g.id===binding.lodgingGroupId);
+  if(groups.length!==1)return null;
+  const [group]=groups;
+  if(!group.chosenOptionId||!previousNight(j,day,group)||group.nights.some(n=>n>=day.date))return null;
+  const hotel=boundHotel(j,day,group.chosenOptionId);
+  if(hotel && day.legs.some(l=>l.toId===hotel.id||l.fromId===hotel.id))return hotel;
+  const place=day.startPlace;
+  if(!hotel||!place?.name?.trim()||place.name.trim()!==hotel.name.trim())return null;
+  if(place.address?.trim()&&hotel.address?.trim()&&place.address.trim()!==hotel.address.trim())return null;
+  return hotel;
+}
+module.exports={hotelStops,pauseLabel,checkoutHotel};
