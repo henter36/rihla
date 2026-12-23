@@ -8,6 +8,7 @@ import {referenceWholeInput} from './reference-whole-input.mjs';
 import {wholeReferencePilotCase} from './reference-whole-pilot-report.mjs';
 import {runApprovedWholePilotFromWeb,wholePilotPreflight} from './reference-whole-pilot-runner.mjs';
 import {replayWholeReferencePilot} from './reference-whole-pilot-replay.mjs';
+import {reviewTransportOrder} from './reference-whole-journey-diagnostics.mjs';
 import {wholePilotDirectory,readWholePilotArtifacts,matchesWholePilotBenchmark} from './reference-whole-pilot-artifacts.mjs';
 
 export const WHOLE_PILOT_WEB_OWNER='whole-pilot-web-operator';
@@ -29,7 +30,15 @@ function reviewCalendar(projection,report){
  const fixed=codes.some(code=>code==='PROTECTED_CONFLICT'||code==='PROTECTED_MISSING');
  const other=codes.includes('LEG_MISSING')?'missing_leg':'needs_review';
  const reason=fixed?'fixed_changed':other;
- return calendar(reason,report);
+ const review=calendar(reason,report);
+ if(projection.issues.some(item=>item.code==='WHOLE_TRANSPORT_ORDER_CONFLICT')){
+  review.transportOrder=true;
+  const details=reviewTransportOrder(report.claims,projection);
+  for(const [i,day] of review.days.entries()){
+   if(details[i]?.length)day.transportOrder=details[i];
+  }
+ }
+ return review;
 }
 function calendar(reason,report){
  const days=report.claims.days.slice(0,/CAL-0[4-8]$/.test(report.caseId)?8:4).map(day=>({

@@ -303,11 +303,49 @@ function stopWindows(journey,intervals,trip){
  }
  return windows;
 }
-function outsideStay({depart,arrive},window){
- if(!window)return false;
+function stayConflicts({depart,arrive},window){
+ const conflicts=[];
+ if(!window)return conflicts;
  const start=depart??arrive,end=arrive??depart;
- return (start!==null&&window.start!==undefined&&start<window.start)||
-  (end!==null&&window.end!==undefined&&end>window.end);
+ if(start!==null&&window.start!==undefined&&start<window.start)conflicts.push('before_arrival');
+ if(end!==null&&window.end!==undefined&&end>window.end)conflicts.push('after_departure');
+ return conflicts;
+}
+function outsideStay(interval,window){
+ return stayConflicts(interval,window).length>0;
+}
+function dayOrderReasons(day,window,subjects){
+ const reasons=new Set();
+ function add(kind,interval){
+  for(const direction of stayConflicts(interval,window))reasons.add(kind+'_'+direction);
+ }
+ for(const visit of day.visits){
+  if(subjects.has(visit.id))add('visit',{depart:boundary(day,visit.start),
+   arrive:boundary(day,visit.start+visit.durationMinutes)});
+ }
+ for(const leg of day.legs){
+  if(subjects.has(leg.id))add('transfer',timeBounds(stamp(leg.departAt),stamp(leg.arriveAt),leg.durationMinutes));
+ }
+ return [...reasons];
+}
+// Schedule inspection skips identity checks on an invalid day.
+const ambiguousOrderCodes=new Set(['DAY_TIME_REPRESENTATION_REVIEW','DAY_ORDER_OR_ID_REVIEW','SUBJECT_ID_DUPLICATE',
+  'WHOLE_DAY_BINDING_INVALID','WHOLE_TRANSPORT_ID_REUSED']);
+// Only explain day-specific findings from strict replay. Segment-only findings
+// and ambiguous identities stay general. Keep the persisted diagnostics intact.
+export function reviewTransportOrder({journey,days},{issues,candidate}){
+ const conflicts=issues.filter(i=>i.code==='WHOLE_TRANSPORT_ORDER_CONFLICT'&&i.dayId!==null);
+ if(!conflicts.length||issues.some(i=>ambiguousOrderCodes.has(i.code)))return [];
+ const problems=[];
+ const context=stopContext(journey,problems,candidate);
+ context.trip=dayTrip(journey,days,context.stops);
+ const intervals=transportIssues(journey,context,problems,[]);
+ if(problems.some(i=>i.code!=='WHOLE_TRANSPORT_ORDER_CONFLICT'))return [];
+ const windows=stopWindows(journey,intervals,context.trip);
+ return days.map(day=>{
+  const subjects=new Set(conflicts.filter(i=>i.dayId===day.id).map(i=>i.subjectId));
+  return dayOrderReasons(day,windows.get(day.id),subjects);
+ });
 }
 function activityConflict(interval,checks,overlapCode){
  if(overlap(interval,checks.intervals,checks.checkPartialTransportEndpoints))return overlapCode;

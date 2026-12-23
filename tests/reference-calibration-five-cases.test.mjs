@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
 import {readFileSync,writeFileSync,readdirSync,rmSync,mkdtempSync,realpathSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -27,6 +29,32 @@ function client(base,owner){
   assert.equal(response.status,status,JSON.stringify(data).slice(0,400));
   return data;
  };
+}
+// Observe exactly one accepted upstream POST, then break the downstream
+// socket before the traveler can see headers or a body.
+async function loseReply(base,owner,path,body,status){
+ const replies=[];
+ const headers={Authorization:'Bearer '+owner.token,'Content-Type':'application/json'};
+ const proxy=createServer(async(req,res)=>{
+  try{
+   const chunks=[];
+   for await(const chunk of req)chunks.push(chunk);
+   const upstream=await fetch(base+req.url,{method:req.method,headers,body:Buffer.concat(chunks)});
+   replies.push([req.url,upstream.status]);
+   await upstream.arrayBuffer();
+   res.destroy();
+  }catch(error){res.destroy(error)}
+ });
+ proxy.listen(0,'127.0.0.1');
+ await once(proxy,'listening');
+ try{
+  const url='http://127.0.0.1:'+proxy.address().port+path;
+  await assert.rejects(fetch(url,{method:'POST',headers,body:JSON.stringify(body)}),{name:'TypeError'});
+  assert.deepEqual(replies,[[path,status]]);
+ }finally{
+  const closed=once(proxy,'close');
+  proxy.close();proxy.closeAllConnections();await closed;
+ }
 }
 async function settled(call,path){
  for(let i=0;i<150;i++){
@@ -86,8 +114,8 @@ for(const [i,runId] of calibrationRunIds.entries()){
   const other=calibrationCase(calibrationRunIds[(i+1)%5]);
   await call(jobs,other.input,400);
   assert.equal(host.generationCalls(),0);
-  // Discard proposal response; status polling, never another paid operation.
-  await call(jobs,host.input,202);
+  // Lose proposal reply; status polling, never another paid operation.
+  await loseReply(base,owner,jobs,host.input,202);
   const job=await settled(call,status);
   assert.equal(job.status,'draft_ready',JSON.stringify(host.pilotEvidence()));
   const pair=artifactPair(host);
@@ -101,7 +129,7 @@ for(const [i,runId] of calibrationRunIds.entries()){
   const view=await recovered(draft);
   assert.equal(view.journey.referencePlan.days.length,expectedDays[i]);
   const fixed=assertCaseJourney(row,view.journey);
-  await recovered(draft+'/approve',{baseRevision:1,saveMode:'planning',acceptTentativeActivities:true},201);
+  await loseReply(connection.base,connection.owner,draft+'/approve',{baseRevision:1,saveMode:'planning',acceptTentativeActivities:true},201);
   connection=await host.restart();
   recovered=client(connection.base,connection.owner);
   const tripId=job.draftTripId;
@@ -111,7 +139,7 @@ for(const [i,runId] of calibrationRunIds.entries()){
   const day=before.referencePlan.days[1],visit=day.visits.find(item=>item.kind==='place');
   const command={baseRevision:2,activityId:visit.id,proposedStart:720};
   const {previewFingerprint}=await recovered(edit+'preview',command);
-  await recovered(edit+'approve',{...command,previewFingerprint});
+  await loseReply(connection.base,connection.owner,edit+'approve',{...command,previewFingerprint},200);
   connection=await host.restart();
   recovered=client(connection.base,connection.owner);
   const record=await recovered(trip+'/model'),after=record.journey;
