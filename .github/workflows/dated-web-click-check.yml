@@ -1,0 +1,104 @@
+name: Recorded web regression (synthetic only)
+on:
+  push:
+    branches: ['ui/603-preview-check-chrome']
+    paths: ['.github/workflows/dated-web-click-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.event.deleted == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 5ce41e9112ff3709ea34882868278b604f03536a
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Export traveler web without provider
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "5ce41e9112ff3709ea34882868278b604f03536a"
+          npm --prefix core ci --no-audit --no-fund
+          npm run build
+          npm --prefix mobile ci --no-audit --no-fund
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web playwright-core
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-live-rehearsal EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/out"
+      - name: Compare actual browser approval to the visible preview in three synthetic replays
+        run: |
+          export CHROME_BIN="$(which google-chrome)"
+          cat >tests/proof-replays.mjs <<'ENDJS'
+          import {calibrationCase,calibrationRunIds} from '../server/reference-whole-calibration-cases.mjs';
+          import {calibrationTestClaims} from './helpers/traveler-calibration-cases.mjs';
+          import {conditionalMadrid} from './helpers/conditional-madrid.mjs';
+          import {intermediateCapeTownClaims} from './helpers/intermediate-cape-town.mjs';
+          import {response} from './helpers/reference-whole-model-fixture.mjs';
+          import {wholeReferencePilotReport} from '../server/reference-whole-pilot-report.mjs';
+          import {wholePilotPreflight} from '../server/reference-whole-pilot-runner.mjs';
+          import {REHEARSAL} from '../server/reference-whole-pilot-selection.mjs';
+          import {writeFileSync,readFileSync,mkdirSync} from 'node:fs';
+          import {createHash} from 'node:crypto';
+          import {execFileSync} from 'node:child_process';
+          import assert from 'node:assert/strict';
+          function addParis(raw){
+           const j=raw.journey;
+          for(const t of j.travelSegments)Object.assign(t,{departAt:null,arriveAt:null,durationMinutes:null,timing:{basis:'unknown',citations:[]},duration:{basis:'unknown',citations:[]}});
+          for(const i of [1,3]){
+           const d=raw.days[i],v=structuredClone(d.visits[0]),l=d.legs.at(-1);
+           Object.assign(v,{id:d.id+'-extra',start:750,title:'زيارة إضافية تجريبية'});
+           d.visits.push(v);l.toId=v.id;
+           d.legs.push({...l,id:d.id+'-extra-out',fromId:v.id,toId:d.id+':end',departAt:d.date+'T13:30:00+01:00',arriveAt:d.date+'T13:45:00+01:00'});
+          }
+          const last=raw.days.at(-1);
+          Object.assign(last.legs.at(-1),{mode:'rail',durationMinutes:90,departAt:last.date+'T12:00:00+01:00',arriveAt:last.date+'T13:30:00+01:00',note:'العودة للمبيت واستلام الأمتعة ثم القطار إلى المطار'});
+          j.dayBindings.at(-1).lodgingGroupId=j.lodging[0].id;
+          
+          }
+          function addCape(raw){
+           for(const i of [0,1,2,4]){
+             const day=raw.days[i],last=day.legs.pop(),next={...structuredClone(day.visits[0]),id:'extra-'+i,start:930,title:'زيارة إضافية '+i};
+             day.visits.push(next);
+             day.legs.push({...last,toId:next.id},{...last,id:'exit-'+i,fromId:next.id,departAt:day.date+'T16:30:00+02:00',arriveAt:day.date+'T16:45:00+02:00'});
+           }
+          }
+          const hash=s=>createHash('sha256').update(s).digest('hex');
+          for(const runId of calibrationRunIds.slice(0,3)){
+           const {number,input}=calibrationCase(runId);
+           const raw=number==='05'?intermediateCapeTownClaims():calibrationTestClaims(runId);
+           if(number==='04')conditionalMadrid(raw);
+           if(number==='05')addCape(raw);
+           if(number==='06')addParis(raw);
+           const env={RIHLA_WHOLE_PILOT_RUN:runId,RIHLA_CALIBRATION_WEB:runId,RIHLA_PLAN_MODEL:'gpt-6.2-sol',OPENAI_API_KEY:'synthetic-only',[REHEARSAL]:()=>{throw Error('no provider')}};
+           const {plan,requestFingerprint}=wholePilotPreflight(env);
+           const claim={runId,requestId:input.requestId,caseId:plan.caseId,identity:plan.identity,model:plan.model,settings:plan.settings,requestFingerprint,transport:'configured_provider',approvalRef:'CAL'+number+'_Sentinel_'+'a'.repeat(32),status:'started',providerExecution:'unknown'};
+           const report={...claim,status:'reported',providerExecution:'response_returned',...wholeReferencePilotReport(response(raw),{env,legacyDaily:number==='04',legacyHotelChains:number==='05',legacyCheckoutBinding:number==='06'})};
+           assert.equal(report.result,'review_needed');
+           const folder=process.env.RUNNER_TEMP+'/case-'+number;
+           mkdirSync(folder,{mode:0o700});
+           const {HOME,PATH,CHROME_BIN}=process.env;
+           const opts={HOME,PATH,CHROME_BIN,['RIHLA_CAL'+number+'_COPY_DIR']:folder};
+           const pairs=[['CLAIM','.claim.json',claim],['REPORT','.json',report]];
+           for(const [key,suffix,data] of pairs){
+            writeFileSync(folder+'/'+runId+suffix,JSON.stringify(data),{mode:0o600});
+            opts['RIHLA_CAL'+number+'_'+key+'_SHA256']=hash(JSON.stringify(data));
+           }
+           const output=execFileSync(process.execPath,['mobile/scripts/check-traveler-cases.mjs',process.env.RUNNER_TEMP+'/out','--recover-cal'+number],{env:opts,encoding:'utf8'});
+           const result=JSON.parse(output);
+           assert.equal(result.previewMatched,true);
+           for(const [,suffix,data] of pairs)assert.equal(readFileSync(folder+'/'+runId+suffix,'utf8'),JSON.stringify(data));
+           console.log(JSON.stringify({...result,filesUnchanged:true}));
+          }
+          ENDJS
+          node tests/proof-replays.mjs
+      - name: Five synthetic cases with and without loss of the first reply
+        run: |
+          export CHROME_BIN="$(which google-chrome)"
+          node mobile/scripts/check-traveler-cases.mjs "$RUNNER_TEMP/out"
