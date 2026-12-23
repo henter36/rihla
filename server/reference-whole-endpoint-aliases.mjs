@@ -92,7 +92,7 @@ export function normalizeWholeReferenceEndpoints(plan,{legacyIncompleteBoundarie
  const days=plan.days.map((day,i)=>{
   const bounds=boundaryIds(journey,day,plan.days[i-1],hotels,options,legacyCal07);
   const eligible=chains.get(day.id);
-  if(excursion?.day.id===day.id&&new Set(excursion.day.legs.map(l=>l.id)).size===excursion.day.legs.length){
+  if(excursion!=null&&excursion.day.id===day.id&&new Set(excursion.day.legs.map(l=>l.id)).size===excursion.day.legs.length){
    // Only the validator sees the two main segments as path edges. Remove
    // them again immediately; the returned daily legs retain their identity.
    for(const id of excursion.anchors)eligible.add(id);

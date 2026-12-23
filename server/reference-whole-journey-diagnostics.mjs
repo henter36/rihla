@@ -482,7 +482,10 @@ export function blockingWholePending(item,days,{legacyDaily=false,legacyCal07=fa
  if(item.code!=='WHOLE_DAILY_TRANSPORT_UNKNOWN')return false;
  if(legacyDaily)return true;
  const legs=days.filter(day=>day.id===item.dayId).flatMap(day=>day.legs.filter(leg=>leg.id===item.subjectId));
- return legs.length!==1||legs[0].mode===null||(legacyCal07?!duration(legs[0].durationMinutes):legs[0].durationMinutes===null?legs[0].duration?.basis!=='unknown':!duration(legs[0].durationMinutes));
+ if(legs.length!==1||legs[0].mode===null)return true;
+ const leg=legs[0];
+ if(legacyCal07||leg.durationMinutes!==null)return !duration(leg.durationMinutes);
+ return leg.duration?.basis!=='unknown';
 }
 function dailyIssues(days,context,arrivalOnlyDays,issues,pending){
  const excursion=context.excursion;
