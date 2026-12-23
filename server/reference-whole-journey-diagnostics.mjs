@@ -228,7 +228,8 @@ function stopDayMatches(day,stop){
 // lodging; the nights array remains the sole record of overnight stays.
 function checkoutPlaceMatches(day,option){
  const place=day.startPlace;
- return label(place?.name)&&label(option?.name)&&place.name.trim()===option.name.trim()&&
+ if(!place||!option)return false;
+ return label(place.name)&&label(option.name)&&place.name.trim()===option.name.trim()&&
   (!label(place.address)||!label(option.address)||place.address.trim()===option.address.trim());
 }
 function checkoutHotelVisit(day,option){
