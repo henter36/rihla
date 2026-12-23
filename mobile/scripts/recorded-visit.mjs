@@ -2,7 +2,6 @@
 // or resubmission here. Never infer a missing time from a duration.
 import {flexibleVisit,previewVisit} from '../ui/visit-window.cjs';
 import {pendingTransfer} from '../ui/visit-edit-view.cjs';
-import {selectedTransfer} from '../ui/whole-journey.cjs';
 import {clock} from '../ui/format.cjs';
 
 function candidatesFor(day,v,viaHotel){
@@ -30,11 +29,11 @@ export function recordedVisits(journey){
  }
  for(const index of order){
   const day=journey.referencePlan.days[index];
-  const hotel=selectedTransfer(journey,day);
+  const viaHotel=day.legs.length>day.visits.length+1;
   const visits=day.visits.filter(v=>flexibleVisit(day,v.id));
   for(const [position,v] of visits.entries()){
    if(pendingTransfer(day,v.id))continue;
-   const starts=candidatesFor(day,v,hotel&&v===day.visits[0]);
+   const starts=candidatesFor(day,v,viaHotel);
    if(starts.length)candidates.push({index,position,id:v.id,starts});
   }
  }

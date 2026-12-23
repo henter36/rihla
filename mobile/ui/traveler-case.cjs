@@ -12,7 +12,7 @@ function validateBinding(item,mode){
  const index=runs.indexOf(item?.runId);
  const digit=String(index+4);
  const id='xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replaceAll('x',digit);
- const recorded=recordedRun(item?.runId)&&mode==='rehearsal'&&item.mode==='recorded';
+ const recorded=recordedRun(item?.runId)&&mode==='rehearsal'&&item?.mode==='recorded';
  if(index<0||!['live','rehearsal'].includes(mode)||(!recorded&&item.mode!==mode)||
     item.input?.requestId!==id||!item.input?.planning?.zone||!item.scenario?.preferences){
   throw new Error('Unexpected traveler session');

@@ -69,6 +69,7 @@ async function exercise(page,item,controls){
 }
 
 export async function checkRecordedTrip(browser,directory,controls,flag){
+ if(!['--recover-cal04','--recover-cal05'].includes(flag))throw new Error('Recorded session required');
  const run=flag==='--recover-cal05'?'CPT-CAL-05-20270215':'MAD-SEV-CAL-04-20270122';
  const {host,item,mode}=await selectTravelerCase(flag,run);
  const proof=copyProof({input:item.input,generationCalls:()=>host.generationCalls()},false);
