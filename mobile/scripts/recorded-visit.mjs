@@ -60,18 +60,19 @@ async function previewTime(page,controls,start){
  ]);
  if(response.status()===422){
   await page.getByText(/يتعذر اعتماد هذا الوقت|يحتاج الانتقال المرتبط/).first().waitFor();
-  return false;
+  return null;
  }
  if(response.status()!==200)throw new Error('Preview unavailable');
  await page.getByText('أوقات التنقل بالتوقيت المحلي',{exact:true}).waitFor();
- return true;
+ return response.json();
 }
 export async function previewRecordedVisit(page,journey,controls){
  for(const visit of recordedVisits(journey)){
   await controls.selectDay(visit.index+1);
   await controls.button('معاينة وقت آخر').nth(visit.position).click();
   for(const start of visit.starts){
-   if(await previewTime(page,controls,start))return {...visit,start};
+   const preview=await previewTime(page,controls,start);
+   if(preview)return {...visit,start,preview};
   }
   await controls.click('إغلاق المعاينة');
  }
