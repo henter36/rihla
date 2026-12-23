@@ -16,6 +16,7 @@ test('selected hotel can occur repeatedly between visits and before airport on c
  assert.equal(days[5].legs.at(-1).toId,'d6:end');
  assert.equal(result.journey.dayBindings.at(-1).lodgingGroupId,null);
  assert.equal(result.journey.lodging[0].nights.length,5);
+ assert.ok(result.journey.travelSegments.every(segment=>segment.departAt===null&&segment.arriveAt===null));
  assert.deepEqual(raw,before);
 });
 test('multiple unknown endpoints in connected hotel gaps remain null and preserve their durations',()=>{

@@ -8,6 +8,11 @@ function leg(day,template,id,fromId,toId,depart,arrive,durationMinutes){
 }
 export function intermediateCapeTownClaims(){
  const raw=calibrationTestClaims(capeTownRun),hotel=raw.journey.lodging[0].chosenOptionId;
+ // Both main transport timings were unresolved in CAL05.
+ for(const segment of raw.journey.travelSegments){
+  Object.assign(segment,{departAt:null,arriveAt:null,durationMinutes:null,timing:{basis:'unknown',citations:[]},
+   duration:{basis:'unknown',citations:[]}});
+ }
  const day=raw.days[3],first=day.visits[0],template=day.legs[1];
  const second={...structuredClone(first),id:'d4-aquarium',title:'Aquarium — synthetic',start:870};
  day.visits.push(second);
