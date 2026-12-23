@@ -213,7 +213,7 @@ async function run(runId,lost,conditional=false){
  }
 }
 try{
- if(['--recover-cal04','--recover-cal05'].includes(process.argv[3])){
+ if(process.argv[3]?.startsWith('--recover-')){
   const {checkRecordedTrip}=await import('./check-recorded-trip.mjs');
   try{await checkRecordedTrip(browser,resolve(process.argv[2]),controls,process.argv[3])}catch{
    console.error('لم يكتمل فحص النسخة الخاصة. لم نطلب إعداد برنامج جديد.');
