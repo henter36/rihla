@@ -187,6 +187,8 @@ test('private CAL-03 copy uses one injected response, recovers by GET and edits 
  const jobs='/itineraries/jobs',status=jobs+'/'+input.requestId,draft='/itineraries/'+input.requestId;
  assert.equal((await fetch(base+status)).status,401);
  await assert.rejects(call(jobs,input,202),{name:'TypeError'});
+ assert.equal((await fetch(base+status)).status,401);
+ assert.equal(proof.summary().readsAfterSubmit,0);
  let job=await call(status);
  for(let i=0;i<100&&job.status==='running';i++){await sleep(15);job=await call(status)}
  assert.equal(job.status,'draft_ready');
@@ -197,7 +199,12 @@ test('private CAL-03 copy uses one injected response, recovers by GET and edits 
  assert.ok(counts.readsAfterSubmit>0);
  const {visit,fixed}=checkCopy((await call(draft)).journey);
  await call(draft+'/approve',{baseRevision:1,saveMode:'planning',acceptTentativeActivities:true},201);
- ({base,owner}=await host.restart());
+ const next=await host.restart({listen:false});
+ const reopened=await openLocalWeb(next,files.home,proof.intercept,true);
+ t.after(()=>{reopened.server.close();reopened.server.closeAllConnections()});
+ base=reopened.base;
+ [owner]=next.accounts;
+ assert.deepEqual(proof.summary().httpSteps,['draft','saved']);
  const [saved]=(await call('/me/trips')).trips;
  assert.equal(saved.id,job.draftTripId);
  const trip='/trips/'+saved.id,edit=trip+'/reference-visit-edit/';
@@ -206,9 +213,33 @@ test('private CAL-03 copy uses one injected response, recovers by GET and edits 
  const change={baseRevision:2,activityId:visit.id,proposedStart:720};
  const {previewFingerprint}=await call(edit+'preview',change);
  await call(edit+'approve',{...change,previewFingerprint});
+ assert.equal(proof.summary().httpSteps.at(-1),'edited');
  const after=await read();
+ assert.deepEqual(proof.summary().httpSteps,['draft','saved','listed','opened','previewed','edited','readBack']);
+ assert.ok(!JSON.stringify(proof.summary()).includes(saved.id));
  assert.equal(after.visit.start,720);
  assert.deepEqual(after.fixed,fixed);
  assert.equal(host.generationCalls(),1);
  assert.deepEqual(files.snapshot(),before);
+});
+
+test('copy counters include unanswered submissions and exclude failed or unrelated reads',()=>{
+ const proof=copyProof({input:{requestId:'case'},generationCalls:()=>0},false);
+ const submit={method:'POST'},jobs={pathname:'/itineraries/jobs'};
+ proof.intercept.onRequest(submit,jobs);
+ assert.equal(proof.summary().submitted,1);
+ function finish(method,pathname,statusCode){
+  const res={once(event,callback){assert.equal(event,'finish');callback()}};
+  proof.intercept({method},res,{pathname},{statusCode});
+ }
+ finish('GET','/itineraries/jobs/other',200);
+ finish('GET','/itineraries/jobs/case',404);
+ finish('GET','/itineraries/case',200);
+ finish('POST','/itineraries/case/approve',201);
+ finish('GET','/me/trips',200);
+ finish('GET','/trips/abc/model',200);
+ finish('POST','/trips/def/reference-visit-edit/preview',200);
+ finish('POST','/trips/abc/reference-visit-edit/preview',422);
+ assert.deepEqual(proof.summary(),{submitted:1,dropped:0,readsAfterSubmit:0,injectedCalls:0,
+  httpSteps:['draft','saved','listed','opened']});
 });
