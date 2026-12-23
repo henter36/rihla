@@ -40,12 +40,13 @@ function Visit({v}){
 const ltrIfClock=t=>t.replace(/\d{2}:\d{2}–\d{2}:\d{2}/,m=>ltr(m));
 function Leg({l}){
  if(l.unverified){return <View style={s.unknown}><Txt weight="bold">{l.text}</Txt><Txt>{l.note}</Txt></View>}
- return <View style={s.leg} accessibilityLabel={['انتقال',l.text,l.window,l.note].filter(Boolean).join(' ')}>
+ return <View style={s.leg} accessibilityLabel={['انتقال',l.text,l.window,l.note,l.stop].filter(Boolean).join(' ')}>
   <View style={s.legLine}/>
   <View style={s.grow}>
    <Txt style={s.muted}>{l.text}</Txt>
    {l.window&&<Txt style={s.caption}>{l.window}</Txt>}
    {l.note&&<Txt style={s.caption}>{l.note}</Txt>}
+   {l.stop&&<Txt weight="semibold" style={s.facts}>{l.stop}</Txt>}
   </View>
  </View>;
 }

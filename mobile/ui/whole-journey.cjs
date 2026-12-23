@@ -99,27 +99,39 @@ function homeArrival(j,day,binding) {
   if (!j.origin?.city || !j.origin.zone || day.city!==j.origin.city || day.zone!==j.origin.zone) return false;
   return last?.role==='return' && last.toStopId==='origin' && validReturnTime(j,last);
 }
-function uniqueTransfer(day,first,next) {
-  // Only compare bounds that exist. Never write or display a calculated clock.
-  if (!displayableLeg(first) || !displayableLeg(next)) return false;
-  if (first.durationMinutes+next.durationMinutes>day.visits[0].start-day.start) return false;
-  const arrival=first.arriveAt===null ? Date.parse(first.departAt)+first.durationMinutes*60000 : Date.parse(first.arriveAt);
-  const departure=next.departAt===null ? Date.parse(next.arriveAt)-next.durationMinutes*60000 : Date.parse(next.departAt);
-  if (Number.isFinite(arrival) && Number.isFinite(departure) && arrival>departure) return false;
-  return !day.legs.slice(2).some(l=>l.fromId===first.fromId || l.fromId===next.fromId ||
-    l.toId===first.toId || l.toId===next.toId);
-}
+const {hotelStops,pauseLabel}=require('./journey-stops.cjs');
 function selectedTransfer(j,day) {
-  const [first,next]=day.legs;
-  if (!next || first.fromId!==day.id+':start' || first.toId!==next.fromId || next.toId!==day.visits[0]?.id) return null;
-  const binding=j.dayBindings.find(b=>b.dayId===day.id);
-  const group=nightGroup(j,day,binding);
-  if (!group?.chosenOptionId || group.chosenOptionId!==first.toId) return null;
-  const id=first.toId;
-  if (!uniqueTransfer(day,first,next) || group.options.filter(o=>o.id===id).length!==1) return null;
-  if (id===day.id+':start' || id===day.id+':end' ||
-      [...day.visits,...day.legs,...day.preliminaryOptions].some(item=>item.id===id)) return null;
-  return group.options.find(o=>o.id===id)??null;
+  return hotelStops(j,day)?.get(day.legs[0]?.id)?.hotel??null;
+}
+// Shared by draft and saved views. Keep ordinary and older day plans in visit order.
+function daySequence(day,journey) {
+  const stops=journey?.version===2?hotelStops(journey,day):null;
+  if(stops?.size){
+    const visits=new Map(day.visits.map(v=>[v.id,v]));
+    const rows=[];
+    let from;
+    for(const leg of day.legs){
+      const pair=stops.get(leg.id);
+      const stop=pair?pauseLabel(pair,leg.arriveAt,localTime,day):null;
+      rows.push({leg,from,to:pair?.hotel.name,stop});
+      from=pair?.hotel.name;
+      const visit=visits.get(leg.toId);
+      if(visit)rows.push({visit});
+    }
+    return rows;
+  }
+  const byStart=new Map(day.legs.map(l=>[l.fromId,l]));
+  const rows=[];
+  function append(id){
+    const leg=byStart.get(id);
+    if(leg)rows.push({leg});
+  }
+  append(day.id+':start');
+  for(const visit of day.visits){
+    rows.push({visit});
+    append(visit.id);
+  }
+  return rows;
 }
 function linkedOpening(j,day) {
   const first=day.legs.find(l=>l.fromId===day.id+':start');
@@ -139,7 +151,7 @@ function linkedDays(j,days,trip) {
     const nights=j.lodging.filter(g=>g.nights.includes(day.date));
     if (trip && nights.some(g=>g.stopId!==stopId)) return false;
     const group=nights.find(g=>g.stopId===stopId);
-    return binding.lodgingGroupId === (group?.id ?? null) && (!trip || linkedOpening(j,day));
+    return binding.lodgingGroupId === (group?.id ?? null) && hotelStops(j,day)!==null && (!trip || linkedOpening(j,day));
   });
 }
 function wholePlan(envelope) {
@@ -298,4 +310,4 @@ function cityStops(j) {
   if (trip) countReturnNight(rows,trip);
   return rows;
 }
-module.exports = {completionNotice,legWindow,selectedTransfer,cityStops,wholePlan,journeyRows,datedJourneyRows,savedRevision};
+module.exports = {completionNotice,legWindow,daySequence,selectedTransfer,cityStops,wholePlan,journeyRows,datedJourneyRows,savedRevision};
