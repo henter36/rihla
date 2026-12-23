@@ -37,6 +37,8 @@ function visitIssues(day){
  }
  return issues;
 }
+// Reuse the established visit-time checks independently of transfer completeness.
+export function inspectReferenceVisitTimes(plan){return plan.days.flatMap(visitIssues)}
 function legTimeIssue(leg,day,format,from,to){
  const depart=instant(leg.departAt),arrive=instant(leg.arriveAt);
  if(depart===null||arrive===null||!Number.isSafeInteger(leg.durationMinutes)||leg.durationMinutes<0||
