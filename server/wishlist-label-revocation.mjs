@@ -2,24 +2,27 @@
 // for a trusted operator job: no endpoint, schedule or activation is added here,
 // and a client request must never reach it. The wish, its place ID, duration and
 // note stay; only the text that came from this source is removed.
-import {isLabelSource,liveOwnerClause,validateSavedLabel} from './wishlist-saved-label.mjs';
+import {isLabelSource,liveOwnerClause,publicLink,readCredit,validateSavedLabel} from './wishlist-saved-label.mjs';
 
 const fail=(code,status)=>Object.assign(new Error(code),{code,status});
 const exact=(x,keys)=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const FIELDS=['name','address'];
 
-// Name one page, or one credited provider whatever its pages. A broader request,
-// such as every label of a source kind, is refused instead of guessed.
+// Name one page, or one credited provider whatever its pages. The request obeys
+// the rules a stored field obeyed, so one that could match nothing is refused
+// instead of reporting an empty success. A provider is its credited name and link
+// together (url null when the credit had none): a shared name is not an identity.
 function matcher(raw){
- if(!isLabelSource(raw?.source))throw fail('WISHLIST_LABEL_SOURCE_INVALID',400);
- const {source,sourceRef,attributionName}=raw;
- if(exact(raw,['source','sourceRef'])&&typeof sourceRef==='string'&&sourceRef){
+ const invalid=()=>fail('WISHLIST_LABEL_SOURCE_INVALID',400);
+ if(!isLabelSource(raw?.source))throw invalid();
+ const {source,sourceRef}=raw;
+ if(exact(raw,['source','sourceRef'])&&sourceRef!==null&&publicLink(sourceRef)){
   return field=>field.source===source&&field.sourceRef===sourceRef;
  }
- if(exact(raw,['source','attributionName'])&&typeof attributionName==='string'&&attributionName.trim()){
-  return field=>field.source===source&&field.attribution?.name===attributionName.trim();
- }
- throw fail('WISHLIST_LABEL_SOURCE_INVALID',400);
+ if(!exact(raw,['source','attribution']))throw invalid();
+ let credit;
+ try{credit=readCredit(raw.attribution)}catch{throw invalid()}
+ return field=>field.source===source&&field.attribution?.name===credit.name&&field.attribution.url===credit.url;
 }
 // null: nothing here came from the withdrawn source.
 function withoutSource(label,matches){

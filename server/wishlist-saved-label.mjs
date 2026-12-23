@@ -15,7 +15,7 @@ const FIELDS=['name','address'];
 export const PLACE_LABEL_UNAVAILABLE='مكان محفوظ';
 const invalid=()=>fail('WISHLIST_LABEL_INVALID',400);
 
-function publicLink(value){
+export function publicLink(value){
  if(value===null)return true;
  if(typeof value!=='string'||value.length>2000||!/^https:\/\/\S+$/.test(value))return false;
  try{
@@ -27,14 +27,17 @@ function instant(value){
  const at=typeof value==='string'?Date.parse(value):NaN;
  return Number.isFinite(at)&&new Date(at).toISOString()===value;
 }
+// A credit is its name and link together. Two providers may show the same name.
+export function readCredit(credit){
+ if(!exact(credit,['name','url'])||!text(credit.name,200)||!publicLink(credit.url))throw invalid();
+ return {name:credit.name.trim(),url:credit.url};
+}
 function readField(raw,field){
  if(raw===null)return null;
  if(!exact(raw,['value','source','sourceRef','attribution','retrievedAt'])||!text(raw.value,LIMITS[field])||
     !SOURCES.has(raw.source)||!publicLink(raw.sourceRef)||!instant(raw.retrievedAt))throw invalid();
- const credit=raw.attribution;
- if(credit!==null&&(!exact(credit,['name','url'])||!text(credit.name,200)||!publicLink(credit.url)))throw invalid();
  return {value:raw.value.trim(),source:raw.source,sourceRef:raw.sourceRef,
-  attribution:credit&&{name:credit.name.trim(),url:credit.url},retrievedAt:raw.retrievedAt};
+  attribution:raw.attribution===null?null:readCredit(raw.attribution),retrievedAt:raw.retrievedAt};
 }
 // null means that nothing is eligible. It does not block choosing the place.
 export function validateSavedLabel(raw){

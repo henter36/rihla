@@ -13,7 +13,7 @@ import {revokeWishlistLabelSource} from '../server/wishlist-label-revocation.mjs
 
 const start=Date.parse('2027-01-01T08:00:00Z'),at=new Date(start).toISOString();
 const PAGE='https://example.test/withdrawn',OTHER='https://example.test/independent';
-const field=(value,sourceRef,credit=null)=>({value,source:'open_data',sourceRef,attribution:credit&&{name:credit,url:null},retrievedAt:at});
+const field=(value,sourceRef,credit=null,url=null)=>({value,source:'open_data',sourceRef,attribution:credit&&{name:credit,url},retrievedAt:at});
 const label=(name,address)=>({name,address});
 const trip=id=>({id,revision:1,days:[{id:'d1',date:'2027-01-02',zone:'Europe/Madrid',startPlace:'Base',endPlace:'Base',start:540,end:1080,mode:'walk',activities:[]}],routes:[]});
 
@@ -77,10 +77,28 @@ test('a credited provider is withdrawn across its pages, without touching anothe
  f.add('A','a2',label(other,null));
  const model={...field('من النموذج',PAGE,'Places One'),source:'model_research'};
  f.add('B','b1',label(model,null));
- assert.deepEqual(revokeWishlistLabelSource(f.db,{source:'open_data',attributionName:'Places One'}),{labels:1,lists:1,references:1});
+ assert.deepEqual(revokeWishlistLabelSource(f.db,{source:'open_data',attribution:{name:' Places One ',url:null}}),{labels:1,lists:1,references:1});
  assert.equal(f.saved('A','a1').items[0].savedLabel,null);
  assert.deepEqual(f.saved('A','a2').items[0].savedLabel.name,other);
  assert.deepEqual(f.saved('B','b1').items[0].savedLabel.name,model);
+});
+test('providers that share a displayed name stay apart; each is withdrawn by its own link across its pages',t=>{
+ const f=fixture(t),ONE='https://one.example/credit',TWO='https://two.example/credit',name='Shared Example';
+ const one=label(field('أول',PAGE,name,ONE),field('عنوان أول',OTHER,name,ONE)),two=label(field('ثان',PAGE,name,TWO),null);
+ const unlinked=label(field('بلا رابط',PAGE,name),null);
+ f.add('A','a1',one);
+ const keptTwo=f.add('A','a2',two),keptUnlinked=f.add('B','b1',unlinked);
+ const before=[f.saved('A','a2'),f.saved('B','b1')];
+ // The name alone cannot say which provider is meant, so nothing is written.
+ assert.throws(()=>revokeWishlistLabelSource(f.db,{source:'open_data',attributionName:name}),{code:'WISHLIST_LABEL_SOURCE_INVALID'});
+ assert.deepEqual(f.saved('A','a1').items[0].savedLabel,one);
+ const withdraw=url=>revokeWishlistLabelSource(f.db,{source:'open_data',attribution:{name,url}});
+ assert.deepEqual(withdraw(ONE),{labels:1,lists:1,references:1});
+ assert.equal(f.saved('A','a1').items[0].savedLabel,null);
+ assert.deepEqual([f.saved('A','a2'),f.saved('B','b1')],before);
+ assert.deepEqual([f.staged('A','a2',keptTwo),f.staged('B','b1',keptUnlinked)],[two,unlinked]);
+ assert.deepEqual(withdraw(null),{labels:1,lists:1,references:1});
+ assert.deepEqual(f.saved('A','a2'),before[0]);
 });
 test('a failure in any table withdraws nothing anywhere',t=>{
  const f=fixture(t),saved=label(field('اسم',PAGE),null),refs={a1:f.add('A','a1',saved),a2:f.add('A','a2',saved)};
@@ -98,7 +116,11 @@ test('an unnamed, mixed or unknown source is refused before any read or write',t
  const f=fixture(t);
  f.add('A','a1',label(field('اسم',null),null));
  for(const raw of [null,undefined,{},{source:'open_data'},{source:'open_data',sourceRef:null},{source:'open_data',sourceRef:''},
-  {source:'open_data',attributionName:' '},{source:'google_places',sourceRef:PAGE},{source:'open_data',sourceRef:PAGE,attributionName:'x'},
+  {source:'google_places',sourceRef:PAGE},{source:'open_data',sourceRef:PAGE,attribution:{name:'x',url:null}},
+  ...['   ','not-a-valid-source','http://example.test/a','https://user:pass@example.test/a',`https://example.test/${'a'.repeat(2000)}`]
+   .map(sourceRef=>({source:'open_data',sourceRef})),
+  ...[null,'x',{name:'x'},{name:' ',url:null},{name:'x'.repeat(201),url:null},{name:'a\nb',url:null},{name:'x',url:'not-a-link'},{name:'x',url:null,extra:1}]
+   .map(attribution=>({source:'open_data',attribution})),
   {source:'open_data',sourceRef:PAGE,ownerId:'A'}]){
   assert.throws(()=>revokeWishlistLabelSource(f.db,raw),{code:'WISHLIST_LABEL_SOURCE_INVALID'});
  }
