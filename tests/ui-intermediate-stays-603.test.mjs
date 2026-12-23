@@ -70,3 +70,29 @@ test('no guessed hotel for an unchosen option, stale night, broken chain or over
   assert.equal(wholePlan(model),null);
  }
 });
+
+test('changing hotels within a city keeps both pauses between the same visits',()=>{
+ const model=sample(),j=model.journey,day=j.referencePlan.days[3];
+ const previous=j.lodging[0],tonight=structuredClone(previous);
+ tonight.id='next-hotel';
+ tonight.nights=previous.nights.splice(3);
+ tonight.options=[{...tonight.options[0],id:'new-choice',name:'المبيت الثاني'}];
+ tonight.chosenOptionId=tonight.options[0].id;
+ j.lodging.push(tonight);
+ for(const index of [3,4])j.dayBindings[index].lodgingGroupId=tonight.id;
+ for(const l of j.referencePlan.days[5].legs){
+  if(l.toId===previous.chosenOptionId)l.toId=tonight.chosenOptionId;
+  if(l.fromId===previous.chosenOptionId)l.fromId=tonight.chosenOptionId;
+ }
+ const b=day.legs[2];
+ day.legs.splice(2,0,{...b,id:'between',toId:tonight.chosenOptionId,
+  departAt:day.date+'T13:00:00+02:00',arriveAt:day.date+'T13:15:00+02:00'});
+ b.fromId=tonight.chosenOptionId;
+ assert.ok(wholePlan(model));
+ for(const view of views(model,3)){
+  const rows=view.items.filter(i=>i.type==='leg');
+  assert.deepEqual(rows.map(i=>i.id),['d4-l1','a','between','b','c']);
+  assert.match(rows[1].stop,/مبيت اصطناعي.*20 دقيقة/);
+  assert.match(rows[2].stop,/المبيت الثاني.*60 دقيقة/);
+ }
+});

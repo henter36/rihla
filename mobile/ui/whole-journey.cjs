@@ -106,15 +106,25 @@ function selectedTransfer(j,day) {
 // Shared by draft and saved views. Keep ordinary and older day plans in visit order.
 function daySequence(day,journey) {
   const stops=journey?.version===2?hotelStops(journey,day):null;
+  if(stops?.size){
+    const visits=new Map(day.visits.map(v=>[v.id,v]));
+    const rows=[];
+    let from;
+    for(const leg of day.legs){
+      const pair=stops.get(leg.id);
+      const stop=pair?pauseLabel(pair,leg.arriveAt,localTime,day):null;
+      rows.push({leg,from,to:pair?.hotel.name,stop});
+      from=pair?.hotel.name;
+      const visit=visits.get(leg.toId);
+      if(visit)rows.push({visit});
+    }
+    return rows;
+  }
   const byStart=new Map(day.legs.map(l=>[l.fromId,l]));
   const rows=[];
   function append(id){
     const leg=byStart.get(id);
-    if(!leg)return;
-    const pair=stops?.get(leg.id);
-    if(!pair){rows.push({leg});return;}
-    rows.push({leg,to:pair.hotel.name,stop:pauseLabel(pair,leg.arriveAt,localTime,day)},
-      {leg:pair.next,from:pair.hotel.name});
+    if(leg)rows.push({leg});
   }
   append(day.id+':start');
   for(const visit of day.visits){
