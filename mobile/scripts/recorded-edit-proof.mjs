@@ -30,6 +30,7 @@ export function recordedExpectation(before,choice,screen){
  return expected;
 }
 export function matchesRecordedEdit(expected,approval,after){
- return same(expected.approval,approval)&&expected.tripId===after?.id&&
+ if(!after)return false;
+ return same(expected.approval,approval)&&expected.tripId===after.id&&
   expected.revision===after.revision&&same(expected.journey,after.journey);
 }

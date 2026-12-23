@@ -39,6 +39,7 @@ test('approval and the full readback must match the preview, including both adja
  edited.visits[0].start=615;
  Object.assign(edited.legs[1],moved);
  assert.ok(matchesRecordedEdit(expected,approval,after));
+ assert.equal(matchesRecordedEdit(expected,approval,null),false);
  assert.equal(matchesRecordedEdit(expected,{...approval,previewFingerprint:'b'.repeat(64)},after),false);
  for(const mutate of [
   m=>{m.revision++},
