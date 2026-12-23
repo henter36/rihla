@@ -348,14 +348,15 @@ function OperatorSession(props){
  return <SessionShell {...props} pilotRecord={result.record}/>;
 }
 
-function initialSessionView(source,webStart){
+function initialSessionView(source,webStart,pilotRecord){
+ if(source.travelerCase&&pilotRecord)return {destination:'trips',flow:false};
  if(source.calibrationReadOnly)return {destination:'trips',flow:false};
  if(source.calibrationLabel)return webStart;
  return source.operatorPilot?{destination:'trips',flow:false}:webStart;
 }
 
 function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
- const webStart=initialSessionView(source,useWebStartState());
+ const webStart=initialSessionView(source,useWebStartState(),pilotRecord);
  const [fontsLoaded]=useFonts({IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold});
  const [offline,setOffline]=useState(null);// {savedAt} while showing the stored copy
  const [store,setStore]=useState(null);
