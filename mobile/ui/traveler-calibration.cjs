@@ -23,7 +23,7 @@ const expected={
 };
 
 function recordedTransport(h,mode,item){
- return mode==='rehearsal'&&item?.mode==='recorded'&&item.runId==='MAD-SEV-CAL-04-20270122'&&
+ return mode==='rehearsal'&&item?.mode==='recorded'&&require('./traveler-case.cjs').recordedRun(item.runId)&&
   h.liveCalibrationRun===item.runId&&h.calibrationRepair===true&&h.calibrationReadOnly!==true&&
   h.database==='temporary_sqlite'&&h.providerResponses==='operator-pilot-recorded'&&h.openaiConfigured===false;
 }

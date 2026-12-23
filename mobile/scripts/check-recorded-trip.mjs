@@ -1,4 +1,4 @@
-// Local CAL-04 copy only. The caller suppresses browser errors (which may
+// Local CAL-04 or CAL-05 copy only. The caller suppresses browser errors (which may
 // contain private text). Return counts and booleans, never itinerary data.
 import assert from 'node:assert/strict';
 import {isDeepStrictEqual as same} from 'node:util';
@@ -21,7 +21,7 @@ function checkJourney(j){
  assert.ok(days[1].date==='2027-01-23'&&days[1].zone==='Europe/Madrid'&&fixed[0].start===900&&fixed[0].durationMinutes===60);
  assert.match(fixed[0].place.name,/برادو|prado/i);
 }
-async function checkDays(page,j,selectDay){
+async function madridDays(page,j,selectDay){
  checkJourney(j);
  const hotel=j.lodging[0].options.find(o=>o.id===j.lodging[0].chosenOptionId);
  for(const n of [1,2,3,4]){
@@ -34,7 +34,7 @@ async function checkDays(page,j,selectDay){
   if(n===4)assert.ok(/سيارة أجرة · 35 دقيقة[\s\S]*وقت المغادرة غير محدد.*وقت الوصول غير محدد/.test(text));
  }
 }
-async function changeVisit(page,before,controls){
+async function changeVisit(page,before,controls,checkDays){
  const {click,read,selectDay}=controls;
  const change=await previewRecordedVisit(page,before.journey,controls);
  const [after]=await Promise.all([read('/model'),click('حفظ التعديل')]);
@@ -52,6 +52,7 @@ async function changeVisit(page,before,controls){
  return after.revision;
 }
 async function exercise(page,item,controls){
+ const checkDays=item.number==='05'?(await import('./recorded-cape-town.mjs')).capeTownDays:madridDays;
  const {click,read,button,selectDay}=controls;
  await button('استرجع الطلب السابق دون بحث جديد').waitFor();
  assert.equal(await button('اقترح البرنامج').count(),0);
@@ -64,11 +65,12 @@ async function exercise(page,item,controls){
  const [before]=await Promise.all([read('/model'),click('افتح البرنامج')]);
  assert.ok(same(before.journey,draft.journey));
  await checkDays(page,before.journey,selectDay);
- return changeVisit(page,before,controls);
+ return changeVisit(page,before,controls,checkDays);
 }
 
-export async function checkRecordedTrip(browser,directory,controls){
- const {host,item,mode}=await selectTravelerCase('--recover-cal04','MAD-SEV-CAL-04-20270122');
+export async function checkRecordedTrip(browser,directory,controls,flag){
+ const run=flag==='--recover-cal05'?'CPT-CAL-05-20270215':'MAD-SEV-CAL-04-20270122';
+ const {host,item,mode}=await selectTravelerCase(flag,run);
  const proof=copyProof({input:item.input,generationCalls:()=>host.generationCalls()},false);
  let page,web;
  try{
@@ -94,7 +96,8 @@ export async function checkRecordedTrip(browser,directory,controls){
   assert.equal(blocked+submitted,0);
   assert.deepEqual(httpSteps,['draft','saved','listed','opened','previewed','edited','readBack']);
   assert.ok(counts().firstTableMs>0);
-  console.log(JSON.stringify({recorded:true,writes,submitted,generationCalls:injectedCalls,httpSteps,revision,pradoUnchanged:true,...counts()}));
+  const evidence=item.number==='05'?{hotelStopsUnchanged:true}:{pradoUnchanged:true};
+  console.log(JSON.stringify({recorded:true,number:item.number,writes,submitted,generationCalls:injectedCalls,httpSteps,revision,...evidence,...counts()}));
  }finally{
   await page?.close();
   web?.server.close();web?.server.closeAllConnections();
