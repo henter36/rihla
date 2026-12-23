@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 import {openLocalWeb,bindSession,copyProof,selectTravelerCase} from './launch-traveler-calibration.mjs';
 import {bindCase} from './traveler-web-metrics.mjs';
-import {calibrationRunIds} from '../../server/reference-whole-calibration-cases.mjs';
+import {calibrationCase,calibrationRunIds} from '../../server/reference-whole-calibration-cases.mjs';
 import {travelFields,modeChoices} from '../ui/traveler-case.cjs';
 import {INTERESTS} from '../ui/new-trip-model.cjs';
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
@@ -86,7 +86,38 @@ async function showTable(page,item,lost){
   if(item.number==='08')assert.match(await screen(),/السعر غير محدد/);
   return {days,draft:await draft};
 }
-async function saveAndEdit(page,draft){
+// Check the text on the traveler's screen, not just HTTP payloads.
+// --conditional requires the matching V2 server fix. Synthetic only.
+async function checkConditional(page,journey){
+ const {selectDay}=controls(page);
+ const screen=()=>page.locator('body').innerText();
+ assert.equal(journey.referencePlan.days.flatMap(d=>d.visits).length,5);
+ assert.equal(journey.travelSegments.length,4);
+ assert.ok(journey.travelSegments.every(s=>s.departAt===null&&s.arriveAt===null));
+ assert.equal(journey.lodging[0].nights.length,3);
+ const [taxi]=journey.referencePlan.days.at(-1).legs;
+ assert.deepEqual([taxi.mode,taxi.durationMinutes,taxi.departAt,taxi.arriveAt],['taxi',35,null,null]);
+ for(const n of [1,2,3,4]){
+  await selectDay(n);
+  const text=await screen();
+  assert.match(text,/خطة تحتاج استكمالًا/);
+  if(n<4)assert.ok(text.includes(journey.lodging[0].options[0].name));
+  if(n===1)assert.match(text,/13:30[\s\S]*13:40/);
+  if(n===2)assert.match(text,/15:00.*16:00/);
+  if(n===3)assert.match(text,/الذهاب إلى Sevilla[\s\S]*العودة إلى Madrid/);
+  if(n===4)assert.match(text,/سيارة أجرة · 35 دقيقة[\s\S]*وقت المغادرة غير محدد.*وقت الوصول غير محدد[\s\S]*تحقق من موعد الرحلة قبل مغادرة الفندق/);
+ }
+}
+async function rejectPradoOverlap(page){
+  const {time,click,button}=controls(page);
+  await time('بداية الزيارة','15:00');
+  const rejected=page.waitForResponse(r=>r.url().endsWith('/reference-visit-edit/preview'));
+  await click('معاينة التعديل');
+  assert.equal((await rejected).status(),422);
+  await page.getByText(/يتعذر اعتماد هذا الوقت/).waitFor();
+  assert.equal(await button('حفظ التعديل').count(),0);
+}
+async function saveAndEdit(page,draft,conditional){
   const {click,button,time,selectDay,read}=controls(page);
   const model=()=>read('/model');
   await page.getByRole('checkbox').click();
@@ -96,14 +127,17 @@ async function saveAndEdit(page,draft){
   await click('افتح البرنامج');
   const before=await reopened;
   assert.deepEqual(before.journey,draft.journey);
+  if(conditional)await checkConditional(page,before.journey);
   await selectDay(2);
   await button('معاينة وقت آخر').first().click();
+  if(conditional)await rejectPradoOverlap(page);
   await time('بداية الزيارة','12:00');
   await click('معاينة التعديل');
   const edited=model();
   await click('حفظ التعديل');
   const after=await edited;
   await page.getByText('حُفظ وقت الزيارة في «رحلاتي».',{exact:true}).waitFor();
+  if(conditional)await checkConditional(page,after.journey);
   return {before,after};
 }
 function verifyEdit({before,after},input){
@@ -130,8 +164,13 @@ function verifyEdit({before,after},input){
   assert.equal(start(updated),720);
   return visits(updated).length;
 }
-async function run(runId,lost){
- const {item,host,mode}=await selectTravelerCase('--simulate',runId);
+async function conditionalCase(runId){
+ const {conditionalMadrid}=await import('../../tests/helpers/conditional-madrid.mjs');
+ const {createCalibrationCaseTest}=await import('../../tests/helpers/traveler-calibration-cases.mjs');
+ return {item:calibrationCase(runId),host:createCalibrationCaseTest(runId,{transformClaims:conditionalMadrid}),mode:'rehearsal'};
+}
+async function run(runId,lost,conditional=false){
+ const {item,host,mode}=conditional?await conditionalCase(runId):await selectTravelerCase('--simulate',runId);
  const proof=copyProof(host,lost),{input}=item;
  let web,page;
  try{
@@ -146,7 +185,8 @@ async function run(runId,lost){
   await enterTrip(page,input);
   await enterDetails(page,item);
   const {days,draft}=await showTable(page,item,lost);
-  const fixed=verifyEdit(await saveAndEdit(page,draft),input);
+  if(conditional)await checkConditional(page,draft.journey);
+  const fixed=verifyEdit(await saveAndEdit(page,draft,conditional),input);
   assert.deepEqual(errors,[]);
   const result=proof.summary();
   assert.equal(result.submitted,1);
@@ -157,7 +197,7 @@ async function run(runId,lost){
   assert.ok(counts().firstTableMs>0);
   assert.ok(counts().throughSubmit>0);
   assert.equal(counts().throughTable,counts().throughSubmit+Number(lost));
-  console.log(JSON.stringify({number:item.number,lost,days,...counts(),...result,fixed}));
+  console.log(JSON.stringify({number:item.number,lost,conditional,days,...counts(),...result,fixed}));
  }finally{
   await page?.close();
   web?.server.close();web?.server.closeAllConnections();
@@ -165,7 +205,15 @@ async function run(runId,lost){
  }
 }
 try{
- if(process.argv[3]==='--review'){
+ if(process.argv[3]==='--recover-cal04'){
+  const {checkRecordedTrip}=await import('./check-recorded-trip.mjs');
+  try{await checkRecordedTrip(browser,resolve(process.argv[2]),controls)}catch{
+   console.error('لم يكتمل فحص النسخة الخاصة. لم نطلب إعداد برنامج جديد.');
+   process.exitCode=1;
+  }
+ }else if(process.argv[3]==='--conditional'){
+  for(const lost of [false,true])await run(calibrationRunIds[0],lost,true);
+ }else if(process.argv[3]==='--review'){
   const {runReviewChecks}=await import('./traveler-review-checks.mjs');
   await runReviewChecks(browser,resolve(process.argv[2]),async(page,item)=>{
    await enterTrip(page,item.input);

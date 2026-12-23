@@ -1,3 +1,5 @@
+// --recover-cal04 <rehearsal export> MAD-SEV-CAL-04-20270122 opens
+// only the verified private copy. The recorded host has no dispatch path.
 // Cases 04–08: append the full run ID after the export path. --simulate
 // and --simulate-loss use only the injected host. --live requires the
 // independently prepared matching operator environment. Never prepare here.
@@ -74,7 +76,7 @@ function copySteps(requestId){
     ['GET 200 '+trip+'/model','readBack']);
   }
   const next=sequence[steps.length];
-  if(next&&next[0]===event)steps.push(next[1]);
+  if(next?.[0]===event)steps.push(next[1]);
  }
  return {record,summary:()=>steps.slice()};
 }
@@ -88,8 +90,8 @@ export function copyProof(host,loseReply){
    res.destroy();
    return true;
   }
-  if(counts.submitted)res.once('finish',()=>{
-   if(req.method==='GET'&&url.pathname==='/itineraries/jobs/'+host.input.requestId&&reply.statusCode===200){
+  res.once('finish',()=>{
+   if(counts.submitted&&req.method==='GET'&&url.pathname==='/itineraries/jobs/'+host.input.requestId&&reply.statusCode===200){
     counts.readsAfterSubmit++;
    }
    steps.record(req.method,url.pathname,reply.statusCode);
@@ -119,6 +121,13 @@ export async function selectTravelerCase(flag,runId){
  const {calibrationCase}=await import('../../server/reference-whole-calibration-cases.mjs');
  const item=calibrationCase(runId);
  if(!item)throw new Error('Unknown run');
+ if(flag==='--recover-cal04'){
+  if(item.number!=='04')throw new Error('Unexpected recording');
+  const {createCal04RepairServer}=await import('../../server/reference-whole-device-fixture.mjs');
+  const host=await createCal04RepairServer({directory:process.env.RIHLA_CAL04_COPY_DIR,
+   claimSha256:process.env.RIHLA_CAL04_CLAIM_SHA256,reportSha256:process.env.RIHLA_CAL04_REPORT_SHA256});
+  return {item,host,mode:'recorded'};
+ }
  if(flag==='--simulate'||flag==='--simulate-loss'){
   const {createCalibrationCaseTest}=await import('../../tests/helpers/traveler-calibration-cases.mjs');
   return {item,host:createCalibrationCaseTest(runId),mode:'rehearsal'};

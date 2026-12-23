@@ -473,7 +473,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   finally{saving.current=false;setBusy(false)}
  };
  const saveReference=async()=>{
-  if(saving.current||checkingSave)return;
+  if(saving.current||checkingSave||!reference?.canSave)return;
   saving.current=true;
   setBusy(true);setError('');
   try{

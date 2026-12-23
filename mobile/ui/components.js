@@ -123,9 +123,10 @@ export function VisitCard({item,onPress}){
 }
 
 export function LegRow({item}){
- return <View style={s.leg} accessibilityLabel={`انتقال ${item.mode} من ${item.from} إلى ${item.to}${item.status?'، '+item.status:''}`}>
+ return <View style={s.leg} accessibilityLabel={`انتقال ${item.mode} من ${item.from} إلى ${item.to}${item.window?'، '+item.window:''}${item.status?'، '+item.status:''}`}>
   <View style={s.legLine}/>
   <View style={{flex:1,gap:2}}>
+   {item.window&&item.from&&item.to&&<Txt style={{fontSize:13,color:c.text}}>من {item.from} إلى {item.to}</Txt>}
    <Txt style={{fontSize:13,color:c.text}}>{item.mode}{item.minutes!=null?` · ${fmt.minutes(item.minutes)}`:''}{item.window?` · ${item.window}`:''}</Txt>
    {item.status&&<Txt style={{fontSize:12,color:c.warnFg}}>{item.status}</Txt>}
   </View>

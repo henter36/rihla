@@ -1,7 +1,7 @@
 // The dedicated #603 operator uses the same UI routes as the synthetic whole host,
 // but its advertised mode is not evidence that a paid provider call occurred.
 const OPERATOR_MODE='whole-reference-operator-pilot';
-const OPERATOR_RESPONSES=new Set(['operator-pilot','operator-pilot-test']);
+const OPERATOR_RESPONSES=new Set(['operator-pilot','operator-pilot-test','operator-pilot-recorded']);
 const LOCAL=/^http:\/\/(?:127\.0\.0\.1|localhost):8788$/;
 const WHOLE_TOKEN=/^rihla-fixture-[a-f0-9]{64}$/;
 

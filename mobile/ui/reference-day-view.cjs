@@ -38,13 +38,13 @@ function visitItem(v, sources, quiet) {
   };
 }
 
-function legItem(l, names) {
+function legItem(l, names, day) {
   if (l.status === 'unverified') { return {type:'note', id:l.id, text:'انتقال غير متحقق', time:null}; }
-  if (l.durationMinutes === 0) return {type: 'note', id: l.id, text: 'في المكان نفسه', time: null};
+  if (l.durationMinutes === 0 && !day) return {type: 'note', id: l.id, text: 'في المكان نفسه', time: null};
   return {
     type: 'leg', id: l.id, mode: MODE[l.mode] ?? MODE.other,
     from: names.get(l.fromId) ?? '', to: names.get(l.toId) ?? '',
-    window: null, minutes: Number.isInteger(l.durationMinutes) ? l.durationMinutes : null,
+    window: legWindow(l,day), minutes: Number.isInteger(l.durationMinutes) ? l.durationMinutes : null,
     status: estimated(l.duration) ? 'مدة تقديرية' : null,
   };
 }
@@ -78,7 +78,7 @@ function daySubtitle(day) {
   return [date, hint].filter(Boolean).join(' · ');
 }
 
-const {selectedTransfer}=require('./whole-journey.cjs');
+const {selectedTransfer,legWindow,completionNotice}=require('./whole-journey.cjs');
 function referenceDayView({plan, dayId, today, journey}) {
   const days = plan?.days ?? [];
   if (!days.length) return {empty: true, chips: [], items: [], title: 'لا أيام في هذه الرحلة'};
@@ -94,12 +94,13 @@ function referenceDayView({plan, dayId, today, journey}) {
   const first = legsFrom.get(`${day.id}:start`);
   const hotel=journey && selectedTransfer(journey,day);
   if (hotel) names.set(hotel.id,hotel.name);
-  if (first) items.push(legItem(first, names));
-  if (hotel) items.push(legItem(legsFrom.get(hotel.id),names));
+  const transfer=l=>legItem(l,names,journey?.version===2 ? day : null);
+  if (first) items.push(transfer(first));
+  if (hotel) items.push(transfer(legsFrom.get(hotel.id)));
   for (const v of day.visits) {
     items.push(visitItem(v, plan.sources, quiet));
     const leg = legsFrom.get(v.id);
-    if (leg) items.push(legItem(leg, names));
+    if (leg) items.push(transfer(leg));
   }
   items.push(...planningNotes(plan, day));
   if (day.freeTimeNote) items.push({type: 'note', id: `${day.id}:free`, text: day.freeTimeNote, time: null});
@@ -116,7 +117,7 @@ function referenceDayView({plan, dayId, today, journey}) {
     // The city joins the summary only when the trip moves between cities.
     summary: [count(day.visits.length, VISITS), ltr(`${f.clock(day.start)} – ${f.clock(day.end)}`), manyCities ? day.city : null].filter(Boolean).join(' · '),
     feasibility: null,
-    warning, warningTone: 'info',
+    warning: [completionNotice(journey),warning].filter(Boolean).join(' ') || null, warningTone: 'info',
     startPlace: day.startPlace?.name ?? '', endPlace: day.endPlace?.name ?? '',
     items,
   };

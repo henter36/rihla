@@ -6,6 +6,8 @@ const DETAILS='الرياض إلى مدريد وإشبيلية، 22–25 ينا�
 const LABEL='معايرة تجريبية بلا إنفاق · '+DETAILS;
 function presentation(mode,readOnly=false,item=null){
  const details=item?require('./traveler-case.cjs').caseLabel(item):DETAILS;
+ if(item?.mode==='recorded')return {calibrationRepair:true,calibrationLabel:details,
+  calibrationBanner:'نتيجة سابقة · الحفظ والتعديل في نسخة مؤقتة',chargeNotice:'استرجاع فقط دون بحث أو دفع.'};
  if(readOnly)return {calibrationReadOnly:true,calibrationLabel:details,
   calibrationBanner:mode==='live'?'نتيجة المعايرة · قراءة فقط':'نتيجة المحاكاة · قراءة فقط',
   chargeNotice:'انتهت موافقة الإرسال. يمكنك قراءة النتيجة دون طلب جديد.'};
@@ -20,7 +22,13 @@ const expected={
  activityPreferences:{interests:[]}
 };
 
+function recordedTransport(h,mode,item){
+ return mode==='rehearsal'&&item?.mode==='recorded'&&item.runId==='MAD-SEV-CAL-04-20270122'&&
+  h.liveCalibrationRun===item.runId&&h.calibrationRepair===true&&h.calibrationReadOnly!==true&&
+  h.database==='temporary_sqlite'&&h.providerResponses==='operator-pilot-recorded'&&h.openaiConfigured===false;
+}
 function transportMatches(h,mode,item){
+ if(item?.mode==='recorded'||h.calibrationRepair===true)return recordedTransport(h,mode,item);
  const live=mode==='live';
  const readOnly=h.calibrationReadOnly===true;
  if(readOnly&&mode===true)return false;

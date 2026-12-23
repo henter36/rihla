@@ -1,8 +1,31 @@
 // ReferenceWholeJourneyV2Proposed is separate from a bare version-2 day plan.
-// Raw #708 output can have unresolved legs. It cannot be treated as a complete V2 draft.
-function resolvedDay(day) {
-  return Array.isArray(day?.legs) && day.legs.every(leg=>
-    leg?.mode && leg.departAt && leg.arriveAt && Number.isInteger(leg.durationMinutes) && leg.durationMinutes>=0);
+// Only V2 can carry explicit null clocks alongside a known local transfer.
+// A missing field is not a declared unknown. No times are derived from day bounds.
+const timestamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/i;
+function validClock(value) {
+  return value===null || (typeof value==='string' && timestamp.test(value) && Number.isFinite(Date.parse(value)));
+}
+function displayableLeg(leg) {
+  return leg!=null && Boolean(leg.mode) && Number.isSafeInteger(leg.durationMinutes) && leg.durationMinutes>=0 &&
+    validClock(leg.departAt) && validClock(leg.arriveAt);
+}
+function displayableDay(day) {
+  return Array.isArray(day?.legs) && day.legs.every(leg=>displayableLeg(leg));
+}
+function completionNotice(j) {
+  const pending=l=>l.departAt===null || l.arriveAt===null;
+  if (j?.version!==2 || !(j.travelSegments.some(leg=>pending(leg)) || j.referencePlan.days.some(d=>d.legs.some(leg=>pending(leg))))) return null;
+  return 'خطة تحتاج استكمالًا. بعض أوقات التنقل غير محددة. تحقّق منها قبل الاعتماد على الجدول.';
+}
+function legWindow(leg,day) {
+  if (!day) return null;
+  const display=stamp=>{
+    const time=localTime(stamp,day);
+    return time?.date===day.date ? time.clock : localLabel(time);
+  };
+  const depart=display(leg.departAt),arrive=display(leg.arriveAt);
+  return join([depart ? 'المغادرة '+depart : 'وقت المغادرة غير محدد',
+    arrive ? 'الوصول '+arrive : 'وقت الوصول غير محدد',leg.note]);
 }
 // Guard the links used by journeyRows before offering a draft or caching a saved model.
 // A missing night can be intentional. A binding to a missing group cannot.
@@ -77,8 +100,12 @@ function homeArrival(j,day,binding) {
   return last?.role==='return' && last.toStopId==='origin' && validReturnTime(j,last);
 }
 function uniqueTransfer(day,first,next) {
-  const gap=Date.parse(next.departAt)-Date.parse(first.arriveAt);
-  if (!Number.isFinite(gap) || gap<0) return false;
+  // Only compare bounds that exist. Never write or display a calculated clock.
+  if (!displayableLeg(first) || !displayableLeg(next)) return false;
+  if (first.durationMinutes+next.durationMinutes>day.visits[0].start-day.start) return false;
+  const arrival=first.arriveAt===null ? Date.parse(first.departAt)+first.durationMinutes*60000 : Date.parse(first.arriveAt);
+  const departure=next.departAt===null ? Date.parse(next.arriveAt)-next.durationMinutes*60000 : Date.parse(next.departAt);
+  if (Number.isFinite(arrival) && Number.isFinite(departure) && arrival>departure) return false;
   return !day.legs.slice(2).some(l=>l.fromId===first.fromId || l.fromId===next.fromId ||
     l.toId===first.toId || l.toId===next.toId);
 }
@@ -122,7 +149,7 @@ function wholePlan(envelope) {
   if (p?.version !== 2 || p.strategy !== 'reference_model' || !Array.isArray(p.days) || !p.days.length) return null;
   if (![j.dayBindings,j.travelSegments,j.lodging,j.stops].every(value=>Array.isArray(value))) return null;
   const trip=excursionDay(j);
-  return p.days.every(day=>resolvedDay(day)) && connectedRoute(j,trip) && linkedDays(j,p.days,trip) ? p : null;
+  return p.days.every(day=>displayableDay(day)) && connectedRoute(j,trip) && linkedDays(j,p.days,trip) ? p : null;
 }
 
 const modes = {flight:'طيران',rail:'قطار',car:'سيارة',transit:'نقل عام',taxi:'سيارة أجرة',ferry:'عبّارة',walk:'مشي',bike:'دراجة'};
@@ -130,7 +157,7 @@ const roles = {outbound:'الذهاب',intercity:'بين المدن',return:'ا�
 const units = {person:'للشخص',party:'للمجموعة',vehicle:'للمركبة',room:'للغرفة'};
 const join = parts => parts.filter(Boolean).join(' · ');
 function observedTime(stamp) {
-  if (typeof stamp!=='string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(stamp)) return null;
+  if (typeof stamp!=='string' || !timestamp.test(stamp)) return null;
   const utc=localTime(stamp,{zone:'UTC'});
   return utc && fullDate(utc.date)+' '+utc.clock+' بالتوقيت العالمي';
 }
@@ -152,7 +179,7 @@ function durationText(item) {
   const length=item.durationMinutes+' دقيقة';
   return item.duration?.basis==='model_estimate' ? 'مدة تقديرية: '+length : length;
 }
-const mode = item => join([modes[item.mode] ?? 'انتقال',durationText(item),price(item.cost,item.costEvidence) ?? 'السعر غير محدد']);
+const mode = item => join([modes[item.mode] ?? 'انتقال',durationText(item),price(item.cost,item.costEvidence) ?? 'السعر غير محدد',item.note]);
 function transport(segment,j,trip=null) {
   const route = 'من '+segment.fromPlace.name+' إلى '+segment.toPlace.name;
   const depart=localTime(segment.departAt,endpoint(j,segment.fromStopId));
@@ -175,7 +202,7 @@ function transport(segment,j,trip=null) {
 function lodgingLine(group,option) {
   const pick = group.selection === 'proposed' && group.chosenOptionId === option.id &&
     option.origin === 'model_suggestion' && option.bookingStatus === 'proposal_only';
-  return join([option.name,option.area,pick ? 'ترشيح النموذج' : status(option),
+  return join([option.name,option.area,option.address,pick ? 'ترشيح النموذج' : status(option),
     price(option.pricePerNight,option.priceEvidence,' لليلة الواحدة') ?? 'السعر غير محدد']);
 }
 // Use local calendar dates as supplied, never the browser's time zone.
@@ -271,4 +298,4 @@ function cityStops(j) {
   if (trip) countReturnNight(rows,trip);
   return rows;
 }
-module.exports = {selectedTransfer,cityStops,wholePlan,journeyRows,datedJourneyRows,savedRevision};
+module.exports = {completionNotice,legWindow,selectedTransfer,cityStops,wholePlan,journeyRows,datedJourneyRows,savedRevision};

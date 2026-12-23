@@ -67,13 +67,13 @@ function priceText(visit) {
 
 const MODE = {walk: 'مشيًا', car: 'بالسيارة', transit: 'نقل عام', taxi: 'سيارة أجرة', rail: 'قطار', flight: 'طيران', ferry: 'عبّارة', other: 'تنقل'};
 
-function legView(leg) {
+function legView(leg,day) {
   if (leg.status === 'unverified') {
     return {id:leg.id, from:leg.fromId, to:leg.toId, text:'انتقال غير متحقق', estimated:false, note:'تحقق من الوصول قبل الموعد التالي.', unverified:true};
   }
   const estimated = leg.duration?.basis !== 'traveler' && leg.duration?.verification !== 'supported';
   const length = leg.durationMinutes === 0 ? 'في المكان نفسه' : f.minutes(leg.durationMinutes);
-  return {id: leg.id, from: leg.fromId, to: leg.toId, text: `${MODE[leg.mode] ?? MODE.other} · ${length}`, estimated, note: estimated && leg.durationMinutes > 0 ? 'مدة تنقل تقديرية' : null};
+  return {id: leg.id, window:legWindow(leg,day), from: leg.fromId, to: leg.toId, text: `${MODE[leg.mode] ?? MODE.other} · ${length}`, estimated, note: estimated && leg.durationMinutes > 0 ? 'مدة تنقل تقديرية' : null};
 }
 
 // When nothing in the plan has been checked yet (no trusted evidence wired, #543), the same
@@ -170,7 +170,7 @@ function planView(plan,journey) {
   const quiet = nothingChecked(plan);
   const days = plan.days.map(d => {
     // Interleave the model's legs between its visits, in the model's order, by id.
-    const legsFrom = new Map(d.legs.map(l => [l.fromId, legView(l)]));
+    const legsFrom = new Map(d.legs.map(l => [l.fromId, legView(l,journey?.version===2 ? d : null)]));
     const items = [];
     const startLeg = legsFrom.get(`${d.id}:start`);
     const hotel=journey && selectedTransfer(journey,d);
@@ -200,14 +200,14 @@ function planView(plan,journey) {
   if (quiet) summary = 'لم يُتحقق من تفاصيل هذا البرنامج بعد، كالمواقع والساعات. تبقى الرحلة قابلة للحفظ.';
   else if (plan.readiness === 'conditional') summary = 'بعض التفاصيل تحتاج تحققًا، وتبقى الرحلة قابلة للحفظ.';
   if (plan.readiness === 'draft') { summary = 'مسودة، غير جاهزة للتنفيذ'; }
-  return {days, issues, summary};
+  return {days, issues, summary:completionNotice(journey) ?? summary};
 }
 
 // Where the phone finds the model's program (#21). The shapes are the ones asked of the server
 // in #485 and still proposed: a draft from GET /itineraries/{id} carries `referencePlan`
 // beside its usual `trip.revision`; a saved trip's GET /trips/{id}/model carries the same plan.
 const isReference = plan => plan?.strategy === 'reference_model' && Array.isArray(plan.days);
-const {wholePlan,selectedTransfer} = require('./whole-journey.cjs');
+const {wholePlan,selectedTransfer,legWindow,completionNotice} = require('./whole-journey.cjs');
 function fromDraft(draft) {
   const plan = wholePlan(draft);
   if (plan && draft.status === 'itinerary_draft' && draft.bookingExecuted === false && Number.isInteger(draft.trip?.revision)) {

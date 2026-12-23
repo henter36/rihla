@@ -78,3 +78,39 @@ test('review preserves day eight, excludes foreign dates and displays the actual
  assert.match(paris.reviewText,/Châtelet.*14:00.*16:00/);
  assert.doesNotMatch(paris.question,/برادو/);
 });
+
+test('CAL-04 recording is pinned to the offline build and a disposable, non-generating host',async()=>{
+ const {calibrationCase}=await import('../server/reference-whole-calibration-cases.mjs');
+ const recording={...calibrationCase('MAD-SEV-CAL-04-20270122'),mode:'recorded'};
+ const health={mode:'whole-reference-operator-pilot',fixture:true,calibrationRepair:true,
+  providerResponses:'operator-pilot-recorded',openaiConfigured:false,database:'temporary_sqlite',
+  liveCalibrationRun:recording.runId,mapsConfigured:false,bookingChanges:false,generationStrategy:'reference_model',
+  referenceWholeJourneyVersion:2,referenceVisitEditVersion:1};
+ const calls=[],id=recording.input.requestId;
+ let sessions=0;
+ const host={location:{origin:'http://127.0.0.1:8788'},takeTravelerCase:()=>recording,
+  takeTravelerSession:()=>{sessions++;return 'rihla-fixture-'+'a'.repeat(64)},
+  fetch:async (url,init)=>{
+   const path=new URL(url).pathname;
+   if(path==='/health')return Response.json(health);
+   calls.push([init.method,path]);
+   if(path.startsWith('/itineraries/jobs/'))return Response.json({error:'NOT_FOUND'},{status:404});
+   return Response.json({requestId:id});
+  }};
+ assert.throws(()=>validateBinding({...item,mode:'recorded'},'rehearsal'));
+ await assert.rejects(openTravelerTest(host,createApiSource,'live'));
+ for(const change of [{database:'persistent_sqlite'},{calibrationRepair:false},{openaiConfigured:true},
+  {liveCalibrationRun:runId},{providerResponses:'operator-pilot-test'},{calibrationReadOnly:true}]){
+  await assert.rejects(openTravelerTest({...host,fetch:async()=>Response.json({...health,...change})},createApiSource,'rehearsal'));
+ }
+ assert.equal(sessions,0);
+ const source=await openTravelerTest(host,createApiSource,'rehearsal');
+ assert.equal(source.calibrationRepair,true);
+ assert.ok(source.visitEdit);
+ await assert.rejects(source.acceptWholeJob(recording.input),{status:404});
+ await assert.rejects(source.post('/itineraries/jobs',recording.input),{status:403});
+ await assert.rejects(source.post('/itineraries/'+requestId+'/approve',{}),{status:403});
+ assert.deepEqual(calls,[['GET','/me/trips'],['GET','/itineraries/request-id'],['GET','/itineraries/jobs/'+id]]);
+ await source.post('/itineraries/'+id+'/approve',{});
+ assert.equal(calls.at(-1)[0],'POST');
+});

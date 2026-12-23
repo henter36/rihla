@@ -128,7 +128,7 @@ function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,o
   fixture={fixture} onSaved={onFlexibleSaved} resume={flexResume} onAttempt={pending.remember}/></ScreenBoundary>;
  // A render error here shows a message instead of closing the app (#21); the saved request stays.
  if(newTrip)return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source)} initial={newTrip.initial} resume={newTrip.resume??null} onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
- const start=offline||source.calibrationReadOnly?null:()=>setNewTrip(source.operatorPilot&&pending.record?{resume:pending.record}:{});
+ const start=offline||source.calibrationReadOnly||source.calibrationRepair?null:()=>setNewTrip(source.operatorPilot&&pending.record?{resume:pending.record}:{});
  // A new trip still being built when the app closed (#320); reading it back needs the server.
  const resume=pending.record&&!offline?{...(source.operatorPilot?pilotReminder(pending.record):nt.pendingView(pending.record)),onResume:()=>setNewTrip({resume:pending.record}),onDismiss:source.operatorPilot?null:()=>pending.remember(null)}:null;
  return <TripsScreen view={view} onOpenTrip={onOpen} onAction={onAction} onStart={start} onOpenOther={onOpen} arrivals={mail.arrivals} onStartFrom={fromBooking} onOpenBooking={offline?null:onOpenBooking} resume={resume} onForward={onForward} flexible={flexible} onOpenFlexible={onOpenFlexible}/>;
@@ -350,7 +350,7 @@ function OperatorSession(props){
 
 function initialSessionView(source,webStart,pilotRecord){
  if(source.travelerCase&&pilotRecord)return {destination:'trips',flow:false};
- if(source.calibrationReadOnly)return {destination:'trips',flow:false};
+ if(source.calibrationReadOnly||source.calibrationRepair)return {destination:'trips',flow:false};
  if(source.calibrationLabel)return webStart;
  return source.operatorPilot?{destination:'trips',flow:false}:webStart;
 }
@@ -768,7 +768,7 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
  };
  const soon=label=>setNote(`«${label}» يأتي في المرحلة التالية من التنفيذ.`);
  // «البداية» and «المزيد» open a new trip in «رحلاتي», where the flow and its draft live.
- const startTrip=offline?null:({stage='hub',destination=''}={})=>{setNote('');setProgram(null);setFlexTrip(null);setDest('trips');setNewTrip(source.operatorPilot&&pendingRecord?{resume:pendingRecord}:{stage,destination})};
+ const startTrip=offline||source.calibrationRepair?null:({stage='hub',destination=''}={})=>{setNote('');setProgram(null);setFlexTrip(null);setDest('trips');setNewTrip(source.operatorPilot&&pendingRecord?{resume:pendingRecord}:{stage,destination})};
  const openFlexible=id=>{
   setNote('');setProgram(null);setNewTrip(false);setDest('trips');setFlexTrip({id,loading:true});
   fixture.read(id).then(t=>setFlexTrip({id,view:fx.savedView(t)}),e=>setFlexTrip({id,error:fx.errorView(e,'read').text}));
@@ -794,7 +794,7 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
  };
  return <ResultSourceContext.Provider value={data.resultSource??null}><SafeAreaView style={s.safe}>
   {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{source.calibrationLabel?(source.calibrationBanner??'معايرة محلية · ناقل تجريبي دون إنفاق'):previewLabel(source.preview)}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{tab?.clear();store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
-  {!source.calibrationReadOnly&&<ShellHeader active={dest==='more'||dest==='account'} onMore={()=>{setNote('');setDest('more')}}/>}
+  {!source.calibrationReadOnly&&!source.calibrationRepair&&<ShellHeader active={dest==='more'||dest==='account'} onMore={()=>{setNote('');setDest('more')}}/>}
   <View style={{flex:1}} role="main">
    {offline&&<View style={{padding:12}} role="status"><Banner text={`${om.freshness(offline.savedAt,Date.now())} · ${om.OFFLINE_NOTE}`}/></View>}
    {note!==''&&<View style={{padding:12}} role="status"><Banner tone="info" text={note}/></View>}
@@ -833,7 +833,7 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
      onCopyAddress={a=>Clipboard.setStringAsync(a).then(()=>setNote('نُسخ العنوان')).catch(()=>setError('تعذر النسخ'))}/>}
    {/* Assistant button returns when the assistant exists; no button that only says «المرحلة التالية». */}
   </View>
-  {!source.calibrationReadOnly&&<TabBar active={dest} onSelect={d=>{setNote('');setDest(d)}} badge={tabBadge(phase,views.trips.badge)} live={nav.isLive(phase)}/>}
+  {!source.calibrationReadOnly&&!source.calibrationRepair&&<TabBar active={dest} onSelect={d=>{setNote('');setDest(d)}} badge={tabBadge(phase,views.trips.badge)} live={nav.isLive(phase)}/>}
  </SafeAreaView></ResultSourceContext.Provider>;
 }
 const s=StyleSheet.create({
