@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 2abff6e469ee6ac2ede26cf68feb8b0a51069638
+          ref: e9e3dece37cb00df9219fe906a6ec7b7d5dbc1e9
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -25,7 +25,7 @@ jobs:
       - name: Export traveler web without provider
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = "2abff6e469ee6ac2ede26cf68feb8b0a51069638"
+          test "$(git rev-parse HEAD)" = "e9e3dece37cb00df9219fe906a6ec7b7d5dbc1e9"
           npm --prefix core ci --no-audit --no-fund
           npm run build
           npm --prefix mobile ci --no-audit --no-fund
@@ -140,7 +140,7 @@ jobs:
             }
             Object.assign(days[3].visits[0],{kind:'event',durationMinutes:150});
             Object.assign(days[3].legs[1],leg(days[3],2,days[3].visits[0].id,days[3].id+':end','12:30','12:45',15));
-            const dep=days[6];j.dayBindings[6].lodgingGroupId=group.id;
+            const dep=days[6];j.dayBindings[6].lodgingGroupId=null;
             dep.legs[1].toId=hotel;dep.legs.push(leg(dep,3,hotel,dep.id+':end','16:00','17:00',60));
             const home=days[7];
             home.legs=[{...leg(home,1,home.id+':start',home.id+':end',null,null,null),duration:{basis:'unknown',verification:'unchecked'}}];
