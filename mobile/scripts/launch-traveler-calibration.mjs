@@ -1,5 +1,6 @@
 // --recover-cal04 <rehearsal export> MAD-SEV-CAL-04-20270122 opens
 // or --recover-cal05 <rehearsal export> CPT-CAL-05-20270215 opens
+// or --recover-cal06 <rehearsal export> PAR-CAL-06-20270202 opens
 // only the matching verified private copy. The recorded host has no dispatch path.
 // Cases 04–08: append the full run ID after the export path. --simulate
 // and --simulate-loss use only the injected host. --live requires the
@@ -118,22 +119,24 @@ async function selectHost(flag){
  return createWholeReferenceOperatorServer({env:process.env});
 }
 
+const recordings=new Map([
+ ['--recover-cal04','MAD-SEV-CAL-04-20270122'],
+ ['--recover-cal05','CPT-CAL-05-20270215'],
+ ['--recover-cal06','PAR-CAL-06-20270202']
+]);
+export const recordedCase=flag=>recordings.get(flag);
+
 export async function selectTravelerCase(flag,runId){
  const {calibrationCase}=await import('../../server/reference-whole-calibration-cases.mjs');
  const item=calibrationCase(runId);
  if(!item)throw new Error('Unknown run');
- if(flag==='--recover-cal05'){
-  if(item.number!=='05')throw new Error('Unexpected recording');
-  const {createCal05RepairServer}=await import('../../server/reference-whole-device-fixture.mjs');
-  const host=await createCal05RepairServer({directory:process.env.RIHLA_CAL05_COPY_DIR,
-   claimSha256:process.env.RIHLA_CAL05_CLAIM_SHA256,reportSha256:process.env.RIHLA_CAL05_REPORT_SHA256});
-  return {item,host,mode:'recorded'};
- }
- if(flag==='--recover-cal04'){
-  if(item.number!=='04')throw new Error('Unexpected recording');
-  const {createCal04RepairServer}=await import('../../server/reference-whole-device-fixture.mjs');
-  const host=await createCal04RepairServer({directory:process.env.RIHLA_CAL04_COPY_DIR,
-   claimSha256:process.env.RIHLA_CAL04_CLAIM_SHA256,reportSha256:process.env.RIHLA_CAL04_REPORT_SHA256});
+ if(recordedCase(flag)){
+  if(runId!==recordedCase(flag))throw new Error('Unexpected recording');
+  const fixture=await import('../../server/reference-whole-device-fixture.mjs');
+  const prefix='RIHLA_CAL'+item.number+'_';
+  const create=fixture['createCal'+item.number+'RepairServer'];
+  const host=await create({directory:process.env[prefix+'COPY_DIR'],
+   claimSha256:process.env[prefix+'CLAIM_SHA256'],reportSha256:process.env[prefix+'REPORT_SHA256']});
   return {item,host,mode:'recorded'};
  }
  if(flag==='--simulate'||flag==='--simulate-loss'){

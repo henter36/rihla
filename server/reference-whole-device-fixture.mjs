@@ -22,7 +22,7 @@ import {calibrationApproval} from './reference-whole-pilot-approval.mjs';
 import {liveCalibration,REHEARSAL} from './reference-whole-pilot-selection.mjs';
 import {wholePilotPreflight} from './reference-whole-pilot-runner.mjs';
 import {wholeOperatorTripPath} from './reference-whole-operator-store.mjs';
-import {readCal04Repair,readCal05Repair} from './reference-cal04-repair.mjs';
+import {readCal04Repair,readCal05Repair,readCal06Repair} from './reference-cal04-repair.mjs';
 
 const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-whole-journey-v2.json',import.meta.url),'utf8'));
 const fail=code=>Object.assign(new Error(code),{code});
@@ -457,3 +457,5 @@ function createConsumedRepairServer({directory,claimSha256,reportSha256,clock=Da
 
 export function createCal04RepairServer(options){return createConsumedRepairServer(options,readCal04Repair)}
 export function createCal05RepairServer(options){return createConsumedRepairServer(options,readCal05Repair)}
+
+export function createCal06RepairServer(options){return createConsumedRepairServer(options,readCal06Repair)}

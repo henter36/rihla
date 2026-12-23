@@ -79,7 +79,7 @@ test('review preserves day eight, excludes foreign dates and displays the actual
  assert.doesNotMatch(paris.question,/برادو/);
 });
 
-for(const run of ['MAD-SEV-CAL-04-20270122','CPT-CAL-05-20270215'])test(run+' recording is pinned to the offline build and a disposable, non-generating host',async()=>{
+for(const run of ['MAD-SEV-CAL-04-20270122','CPT-CAL-05-20270215','PAR-CAL-06-20270202'])test(run+' recording is pinned to the offline build and a disposable, non-generating host',async()=>{
  const {calibrationCase}=await import('../server/reference-whole-calibration-cases.mjs');
  const recording={...calibrationCase(run),mode:'recorded'};
  const other=calibrationCase(run===runId?'MAD-SEV-CAL-04-20270122':runId);
@@ -98,7 +98,7 @@ for(const run of ['MAD-SEV-CAL-04-20270122','CPT-CAL-05-20270215'])test(run+' re
    if(path.startsWith('/itineraries/jobs/'))return Response.json({error:'NOT_FOUND'},{status:404});
    return Response.json({requestId:id});
   }};
- assert.throws(()=>validateBinding({...calibrationCase('PAR-CAL-06-20270202'),mode:'recorded'},'rehearsal'));
+ assert.throws(()=>validateBinding({...calibrationCase('TYO-CAL-07-20270318'),mode:'recorded'},'rehearsal'));
  assert.throws(()=>validateBinding({...recording,input:other.input},'rehearsal'));
  await assert.rejects(openTravelerTest(host,createApiSource,'live'));
  for(const change of [{database:'persistent_sqlite'},{calibrationRepair:false},{openaiConfigured:true},

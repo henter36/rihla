@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {calibrationTestClaims} from './helpers/traveler-calibration-cases.mjs';
 import {planView,fromDraft,fromTripModel} from '../mobile/ui/reference-plan-view.cjs';
 import {referenceDayView} from '../mobile/ui/reference-day-view.cjs';
-import {wholePlan,journeyRows} from '../mobile/ui/whole-journey.cjs';
+import {wholePlan,journeyRows,cityStops} from '../mobile/ui/whole-journey.cjs';
 import {matchesTrip} from '../mobile/ui/program-refresh.cjs';
 
 function sample(){
@@ -136,4 +136,57 @@ test('a return to the same hotel during a visit day is a pause, not a transfer-o
  const [emptyDraft,emptySaved]=views(model,3);
  assert.equal(emptyDraft.transferLabel,undefined);
  assert.match(emptySaved.summary,/لا أنشطة/);
+});
+
+function checkout(){
+ const {days,journey}=calibrationTestClaims('PAR-CAL-06-20270202');
+ Object.assign(journey,{version:2,bookingExecuted:false,referencePlan:{version:2,strategy:'reference_model',days,sources:[]}});
+ journey.dayBindings.at(-1).lodgingGroupId=journey.lodging[0].id;
+ Object.assign(days.at(-1).legs.at(-1),{mode:'rail',durationMinutes:90,departAt:null,arriveAt:null,
+  note:'عودة إلى المبيت واستلام الأمتعة ثم القطار إلى المطار'});
+ return {kind:'private_reference_trip',id:'trip',revision:2,journey};
+}
+test('checkout is a previous stay, not an extra night or a published train duration',()=>{
+ const model=checkout(),{journey:j}=model,original=structuredClone(model);
+ const draft=fromDraft({status:'itinerary_draft',bookingExecuted:false,trip:{revision:1},canApprove:true,journey:j});
+ assert.ok(draft?.canSave&&fromTripModel(model));
+ assert.deepEqual(cityStops(j).map(s=>s.nights),[4]);
+ const day=j.referencePlan.days.at(-1);
+ const rows=journeyRows(j,day.id);
+ assert.equal(rows.filter(r=>r.title.includes('مبيت الليلة السابقة')).length,1);
+ assert.ok(rows.some(r=>r.lines.includes(j.lodging[0].options[0].name)));
+ assert.ok(!rows.some(r=>r.title.includes('لهذه الليلة')));
+ for(const view of views(model,4)){
+  const last=view.items.filter(i=>i.type==='leg').at(-1);
+  assert.match(last.text??last.mode,/إجمالي الانتقال/);
+  assert.match(last.window,/وقت المغادرة غير محدد.*وقت الوصول غير محدد.*استلام الأمتعة/);
+  assert.match(last.window,/قطار/);
+  assert.ok(last.minutes===90||last.text.includes('90 دقيقة'));
+ }
+ assert.deepEqual(model,original);
+});
+test('checkout cannot borrow an unselected, ambiguous or unrelated lodging group',()=>{
+ for(const change of [
+  (j,g)=>{g.chosenOptionId=null},
+  (j,g)=>{g.nights.pop()},
+  (j,g)=>{g.stopId='another'},
+  (j,g)=>{j.lodging.push(structuredClone(g))},
+  j=>{j.dayBindings.at(-1).lodgingGroupId='wrong'},
+  j=>{j.referencePlan.days.at(-1).startPlace.name='مكان آخر'},
+  j=>{j.dayBindings.at(-2).lodgingGroupId=null}
+ ]){
+  const model=checkout(),j=model.journey;
+  change(j,j.lodging[0]);
+  assert.equal(wholePlan(model),null);
+ }
+});
+test('a checkout day can start elsewhere and stop at the chosen hotel for bags',()=>{
+ const model=checkout(),j=model.journey,day=j.referencePlan.days.at(-1);
+ const hotel=j.lodging[0].chosenOptionId,last=day.legs.at(-1);
+ day.startPlace.name='مكان آخر';
+ day.legs.splice(1,1,{...last,id:'bags-in',toId:hotel,durationMinutes:15},
+  {...last,id:'bags-out',fromId:hotel});
+ assert.ok(wholePlan(model));
+ assert.deepEqual(cityStops(j).map(s=>s.nights),[4]);
+ assert.ok(journeyRows(j,day.id).some(r=>r.title.includes('مبيت الليلة السابقة')));
 });
