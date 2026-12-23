@@ -5197,11 +5197,11 @@
     {
       "id": "research.reference-endpoint-aliases",
       "area": "البحث والذكاء الاصطناعي",
-      "rule": "تُطبع تسمية start/end الخاصة بحدود اليوم المرجعي فقط عند تطابق طرف الوصلة مع الزيارة الأولى أو الأخيرة (أو يوم بلا زيارات) وعدم وجود معرّف متعارض أو وصلة طرفية منافسة. في الرحلة الكاملة v2 فقط، يطبّع start أيضًا إلى بداية اليوم عند تسلسل بداية→فندق منتخب→الزيارة الأولى، بشرط ارتباط اختيار فريد بليلة اليوم، عدم التباس المعرف أو وجود وصلة منافسة، وصحة ما عُلم من أوقات الوصلتين وترتيبهما؛ عند وقت مجهول تُشترط مدتان معلومتان قابلتان للاحتواء معًا قبل أول زيارة وضمن حدود اليوم والوصول المعلوم. تبقى الوصلتان بأوقاتهما (بما فيها null) ومددهما ومرساتهما كما هي. لا تغيير في الأوقات والمدد والأماكن والترتيب، ولا إصلاح لروابط مجهولة أو تشخيصات فعلية، ولا طلب جديد للمزود. يحتفظ تقرير المعايرة بالنتيجة الأصلية ويعرض التعديلات والتشخيص قبلها منفصلين.",
+      "rule": "تُطبع تسمية start/end الخاصة بحدود اليوم المرجعي فقط عند تطابق طرف الوصلة مع الزيارة الأولى أو الأخيرة (أو يوم بلا زيارات) وعدم وجود معرّف متعارض أو وصلة طرفية منافسة. في الرحلة الكاملة v2 فقط، يطبّع start أيضًا إلى بداية اليوم عند تسلسل بداية→فندق منتخب→الزيارة الأولى، بشرط ارتباط اختيار فريد بليلة اليوم، عدم التباس المعرف أو وجود وصلة منافسة، وصحة ما عُلم من أوقات الوصلتين وترتيبهما؛ عند وقت مجهول تُشترط مدتان معلومتان قابلتان للاحتواء معًا قبل أول زيارة وضمن حدود اليوم والوصول المعلوم. تبقى الوصلتان بأوقاتهما (بما فيها null) ومددهما ومرساتهما كما هي. في v2 يُطبع أيضًا معرف الفندق المختار في حافة نهاية اليوم المرتبطة بليلة اليوم، أو حافة بداية اليوم بعد ليلة متتالية في التوقف نفسه، بشرط تطابق تسمية المكان وعدم تعارض العنوان المعلوم وتفرد المعرف والحافة وعدم وجود بداية/نهاية منافسة؛ لا يُستنتج مبيت أو مكان من التطبيع. لا تغيير في الأوقات والمدد والأماكن والترتيب، ولا إصلاح لروابط مجهولة أو تشخيصات فعلية، ولا طلب جديد للمزود. يحتفظ تقرير المعايرة بالنتيجة الأصلية ويعرض التعديلات والتشخيص قبلها منفصلين.",
       "value": "تطبيع تمثيل طرفي اليوم فقط؛ لا تغيير تعريف المهمة v1 أو بصمتها",
       "decision": {
         "by": "design",
-        "ref": "#483 / MAD22-REFERENCE-01-SOL; #603 / 7981034827"
+        "ref": "#483 / MAD22-REFERENCE-01-SOL; #603 / 7981034827; #838 / مراجعة حدود الفندق"
       },
       "evidence": [
         {
@@ -5219,6 +5219,14 @@
         {
           "file": "server/reference-whole-journey-diagnostics.mjs",
           "contains": "optionCounts.get(id)===1"
+        },
+        {
+          "file": "server/reference-whole-endpoint-aliases.mjs",
+          "contains": "Date.parse(day.date)-Date.parse(previous.date)!==DAY"
+        },
+        {
+          "file": "tests/reference-whole-hotel-boundaries.test.mjs",
+          "contains": "including checkout"
         },
         {
           "file": "server/reference-fixture-integration.mjs",
@@ -5891,7 +5899,7 @@
         },
         {
           "file": "server/reference-cal04-repair.mjs",
-          "contains": "privatePair(directory)"
+          "contains": "privatePair(directory,runId)"
         },
         {
           "file": "server/reference-whole-device-fixture.mjs",
@@ -5902,7 +5910,70 @@
           "contains": "pinned historical CAL-04 copy opens a non-dispatchable local repair host"
         }
       ],
-      "gap": "الزوج الحي باق على جهاز المالك؛ الاختبار الآلي اصطناعي. إثبات استرجاع النسخة الخاصة الفعلية وعرضها بالمتصفح وحفظها وتعديلها مطلوب قبل CAL-05–08."
+      "gap": "أثبت المالك استرجاع أصل CAL-04 على الماك دون مزود في #603/7982269001؛ الزوج الخاص باق على جهازه."
+    },
+    {
+      "id": "research.whole-selected-hotel-chain",
+      "area": "البحث والذكاء الاصطناعي",
+      "rule": "في عقد الرحلة الكاملة v2، تُقرأ الانتقالات اليومية كسلسلة مرتبة ومتصلة بين حدود اليوم والزيارات الأصلية. يجوز مرور السلسلة بمعرّف المبيت المختار المرتبط بليلة اليوم أو الليلة السابقة المتتالية في التوقف نفسه (بما في ذلك يوم المغادرة دون إضافة ليلة). تكرار الفندق يعني وقائع مستقلة بحسب المقطع الداخل والخارج لا زيارة جديدة. يفحص الخادم الترتيب واحتواء مدد المقاطع والفاصل المعلوم بين الوصول والمغادرة وحماية المواعيد وحدود السفر، ولا يكتب وقتًا أو مكانًا مستنتجًا. التعديل المحلي يغيّر المقطعين المجاورين فقط ضمن نافذتهما دون تبكير خروج الفندق أو تأخير الوصول إليه أو تغيير بقية السلسلة؛ يرفض مجهول التوقيت المجاور الذي لا يمكن التحقق منه.",
+      "value": "سلسلة v2 مرتبة؛ هوية مبيت مختار فريدة؛ null للمجهول؛ لا توليد أو إعادة ترتيب",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-23",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7982269001"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-whole-leg-chains.mjs",
+          "contains": "partitionReferenceHotelChain(day,eligible)"
+        },
+        {
+          "file": "server/reference-plan-schedule-diagnostics.mjs",
+          "contains": "partialWindowIssue(values,cursor,upper)"
+        },
+        {
+          "file": "server/reference-whole-journey-diagnostics.mjs",
+          "contains": "wholeHotelChainIds(journey,days"
+        },
+        {
+          "file": "server/reference-whole-visit-edit.mjs",
+          "contains": "hotelEditBounds(journey,day,index,lower,upper)"
+        },
+        {
+          "file": "tests/reference-whole-intermediate-stays.test.mjs",
+          "contains": "selected hotel can occur repeatedly"
+        }
+      ]
+    },
+    {
+      "id": "research.whole-cal05-private-repair",
+      "area": "البحث والذكاء الاصطناعي",
+      "rule": "يعاد إسقاط CAL-05 المستهلكة فقط من نسخة محلية خاصة مثبتة بالبصمتين، ويجب أن تطابق قراءة ما قبل إصلاح السلسلة النتيجة والتشخيص والمقاييس المسجلة حرفيًا. القراءة العادية تبقى تاريخية؛ مضيف CAL-05 الخاص يرفض الإرسال ويحفظ نسخة تخطيطية مؤقتة فقط عند نجاح التحقق الحالي، وإلا مراجعة بلا حفظ. لا استخدام مفتاح أو إيصال جديد أو نشر للملفات أو تغيير الأصل.",
+      "value": "CAL-05 فقط؛ SHA-256 مستقلتان؛ providerCalls=0؛ سجل مؤقت",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-23",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7982269001"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-whole-pilot-replay.mjs",
+          "contains": "projectCal05Repair(claimText,reportText"
+        },
+        {
+          "file": "server/reference-cal04-repair.mjs",
+          "contains": "readCal05Repair(options)"
+        },
+        {
+          "file": "server/reference-whole-device-fixture.mjs",
+          "contains": "createCal05RepairServer(options)"
+        },
+        {
+          "file": "tests/reference-whole-intermediate-stays.test.mjs",
+          "contains": "pinned synthetic CAL05 receipt"
+        }
+      ],
+      "gap": "الاسترجاع الآلي هنا اصطناعي؛ قراءة الأصل الخاص على ماك المالك مع واجهة المسافر ومراجعة مستقلة مطلوبة قبل CAL-06–08."
     },
     {
       "id": "research.whole-explicit-destination-context",

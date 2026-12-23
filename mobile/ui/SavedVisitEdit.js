@@ -5,15 +5,24 @@ import {TimePicker} from './Pickers';
 const {clock,minutes}=require('./format.cjs');
 const {visitPreviewError}=require('./visit-readback.cjs');
 
-function Review({impact}){
+const {visitReview}=require('./visit-edit-view.cjs');
+
+function Review({impact,day,id}){
+ const {transfers,protectedTimes}=visitReview(day,id,impact);
  return <View style={{gap:6}}>
   <Txt weight="bold">من {clock(impact.previousStart)} إلى {clock(impact.proposedStart)}، وتنتهي الزيارة {clock(impact.proposedEnd)}.</Txt>
   <Txt>الوقت المتبقي بعد الانتقال إلى {impact.nextActivityId?'الموعد التالي':'نهاية اليوم'} هو {minutes(impact.gapMinutes)}.</Txt>
-  {impact.nextProtected&&<Txt>يبقى الموعد الثابت في وقته.</Txt>}
+  <Txt weight="semibold">أوقات التنقل بالتوقيت المحلي</Txt>
+  {transfers.map(row=><View key={row.id} style={{gap:3}}>
+   <Txt weight="semibold">{row.label}</Txt>
+   {row.previous&&<Txt>{row.previous}</Txt>}
+   <Txt>{row.current}</Txt>
+  </View>)}
+  {protectedTimes.map(row=><Txt key={row.id} weight="semibold">{row.text}</Txt>)}
   <Txt>مدة الانتقال تقديرية. تحقّق من ساعات الزيارة قبل الحفظ.</Txt>
  </View>;
 }
-export default function SavedVisitEdit({edit,visit,onClose}){
+export default function SavedVisitEdit({edit,day,visit,onClose}){
  const [value,setValue]=useState(clock(visit.start));
  const [change,setChange]=useState(null);
  const [message,setMessage]=useState('');
@@ -44,7 +53,7 @@ export default function SavedVisitEdit({edit,visit,onClose}){
  const action=checking?'تحقق من الحفظ':nextAction;
  return <Card style={{gap:12}}>
   <Txt weight="bold">{visit.title}</Txt>
-  {change?<Review impact={change.impact}/>:<TimePicker label="بداية الزيارة" value={value} onChange={v=>{if(!lock.current){setValue(v);setMessage('')}}}/>}
+  {change?<Review impact={change.impact} day={day} id={visit.id}/>:<TimePicker label="بداية الزيارة" value={value} onChange={v=>{if(!lock.current){setValue(v);setMessage('')}}}/>}
   <View accessibilityLiveRegion="polite">{message!==''&&<Txt>{message}</Txt>}</View>
   <Button title={busy?'جارٍ التحقق…':action} disabled={busy||(!change&&value===clock(visit.start))} onPress={run}/>
   {change&&!checking&&<Button title="اختيار وقت آخر" variant="quiet" disabled={busy} onPress={()=>setChange(null)}/>}
