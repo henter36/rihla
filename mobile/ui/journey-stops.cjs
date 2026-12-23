@@ -28,7 +28,7 @@ function fits(day,index,a,b){
   // Bounds for validation only. A missing clock stays missing on screen.
   const arrival=a.arriveAt===null?Date.parse(a.departAt)+a.durationMinutes*60000:Date.parse(a.arriveAt);
   const departure=b.departAt===null?Date.parse(b.arriveAt)-b.durationMinutes*60000:Date.parse(b.departAt);
-  return !(arrival>departure);
+  return !Number.isFinite(arrival)||!Number.isFinite(departure)||arrival<=departure;
 }
 function pairedStop(j,day,index,a,b,target){
   if(!b || a.toId!==b.fromId || b.toId!==target || !a.toId)return null;
@@ -40,7 +40,10 @@ function pairedStop(j,day,index,a,b,target){
 function hotelStops(j,day){
   const stops=new Map();
   const anchors=[day.id+':start',...day.visits.map(v=>v.id),day.id+':end'];
-  if(day.legs.length<anchors.length && day.legs.every(l=>anchors.includes(l.fromId)&&anchors.includes(l.toId)))return stops;
+  // Ordinary snapshots are read by revision even if their visit list changed.
+  // Only a leg naming a lodging option needs the hotel occurrence checks.
+  const ids=new Set(j.lodging.flatMap(g=>g.options.map(o=>o.id)));
+  if(!day.legs.some(l=>ids.has(l.fromId)||ids.has(l.toId)))return stops;
   if(day.legs.some(l=>!l.id)||new Set(day.legs.map(l=>l.id)).size!==day.legs.length)return null;
   let cursor=0;
   for(let i=0;i<anchors.length-1;i++){
