@@ -2,7 +2,7 @@
 // No model/provider, booking, route registration or independent evidence.
 import {localInstant} from './research-transport.mjs';
 import {prepareWholeReferenceDraft,readWholeReferenceTripRecord} from './reference-whole-journey-snapshot.mjs';
-import {wholeHotelChainIds} from './reference-whole-journey-diagnostics.mjs';
+import {wholeHotelChainIds,wholeExcursionValidation} from './reference-whole-journey-diagnostics.mjs';
 import {partitionReferenceHotelChain} from './reference-whole-leg-chains.mjs';
 
 const MINUTE=60000,DAY=86400000;
@@ -81,10 +81,14 @@ function visitApproach(journey,day,visit,prev,lower){
 // earlier, or arrive there later, to accommodate a relocated visit.
 function hotelEditBounds(journey,day,index,lower,upper){
  const eligible=wholeHotelChainIds(journey,journey.referencePlan.days).get(day.id);
- const gaps=partitionReferenceHotelChain(day,eligible);
+ const excursion=wholeExcursionValidation(journey,journey.referencePlan.days);
+ const isExcursion=excursion?.day.id===day.id;
+ if(isExcursion)for(const id of excursion.anchors)eligible.add(id);
+ const gaps=partitionReferenceHotelChain(isExcursion?excursion.day:day,eligible);
  if(!gaps)return null;
  const incoming=gaps[index].legs,outgoing=gaps[index+1].legs;
  const inLeg=incoming.at(-1),outLeg=outgoing[0];
+ if(!day.legs.some(l=>l.id===inLeg.id)||!day.legs.some(l=>l.id===outLeg.id))throw fail('REFERENCE_EDIT_TRANSPORT_REVIEW');
  let earliest=lower,latest=upper;
  if(incoming.length>1){
   const arrival=Date.parse(incoming.at(-2).arriveAt),depart=Date.parse(inLeg.departAt);

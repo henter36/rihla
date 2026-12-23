@@ -3,28 +3,18 @@
 // night at the same stop explains the morning, including checkout day.
 // Never infer a location, create a transfer, alter timing or choose a hotel.
 import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
-import {selectedWholeHotels,wholeHotelChainIds} from './reference-whole-journey-diagnostics.mjs';
+import {selectedWholeHotels,wholeHotelChainIds,previousWholeHotel,wholeExcursionValidation,wholeExcursionStationAliases} from './reference-whole-journey-diagnostics.mjs';
 import {partitionReferenceHotelChain} from './reference-whole-leg-chains.mjs';
 import {inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
 
-const DAY=86400000;
 const label=value=>typeof value==='string'&&value.trim().length>0;
 function matchingPlace(place,option){
  if(!place||!option)return false;
  return label(place.name)&&label(option.name)&&place.name.trim()===option.name.trim()&&
   (!label(place.address)||!label(option.address)||place.address.trim()===option.address.trim());
 }
-function sameStop(journey,previous,day){
- const from=journey.dayBindings.filter(b=>b.dayId===previous.id);
- const to=journey.dayBindings.filter(b=>b.dayId===day.id);
- return from.length===1&&to.length===1&&from[0].stopId===to[0].stopId;
-}
-function morningHotel(journey,previous,day,hotels){
- if(!previous||Date.parse(day.date)-Date.parse(previous.date)!==DAY||!sameStop(journey,previous,day))return null;
- return hotels.get(previous.id)??null;
-}
-function boundaryIds(journey,day,previous,hotels,options){
- const morning=morningHotel(journey,previous,day,hotels),evening=hotels.get(day.id);
+function boundaryIds(journey,day,previous,hotels,options,legacyCal07){
+ const morning=previousWholeHotel(journey,previous,day,hotels,{legacyCal07}),evening=hotels.get(day.id);
  return {morning:matchingPlace(day.startPlace,options.get(morning))?morning:null,
   evening:matchingPlace(day.endPlace,options.get(evening))?evening:null};
 }
@@ -94,12 +84,26 @@ function normalizeChainBoundary(day,eligible){
   inspectPartialReferenceSchedule({days:[candidate]},null,null,{chainHotels:new Map([[day.id,eligible]])}).length)return {day,changes:[]};
  return {day:candidate,changes};
 }
-export function normalizeWholeReferenceEndpoints(plan,{legacyIncompleteBoundaries=false}={}){
- const {journey}=plan,hotels=selectedWholeHotels(journey,plan.days);
+function normalizeWholeBoundaries(plan,{legacyIncompleteBoundaries=false,legacyCal07=false}={}){
+ const {journey}=plan,hotels=selectedWholeHotels(journey,plan.days,{legacyCal07});
  const options=new Map(journey.lodging.flatMap(g=>g.options.map(o=>[o.id,o])));
- const changes=[],chains=wholeHotelChainIds(journey,plan.days,hotels);
+ const changes=[],chains=wholeHotelChainIds(journey,plan.days,hotels,{legacyCal07});
+ const excursion=legacyCal07?null:wholeExcursionValidation(journey,plan.days);
  const days=plan.days.map((day,i)=>{
-  const result=normalizeBoundary(day,boundaryIds(journey,day,plan.days[i-1],hotels,options),hotels,chains.get(day.id),legacyIncompleteBoundaries);
+  const bounds=boundaryIds(journey,day,plan.days[i-1],hotels,options,legacyCal07);
+  const eligible=chains.get(day.id);
+  if(excursion!=null&&excursion.day.id===day.id&&new Set(excursion.day.legs.map(l=>l.id)).size===excursion.day.legs.length){
+   // Only the validator sees the two main segments as path edges. Remove
+   // them again immediately; the returned daily legs retain their identity.
+   for(const id of excursion.anchors)eligible.add(id);
+   const result=normalizeBoundary(excursion.day,bounds,hotels,eligible,legacyIncompleteBoundaries);
+   const normal=normalizeReferenceEndpoints({days:[result.day]},hotels);
+   const final=normalizeChainBoundary(normal.plan.days[0],eligible);
+   const original=new Set(day.legs.map(l=>l.id));
+   changes.push(...[...result.changes,...normal.changes,...final.changes].filter(c=>original.has(c.legId)));
+   return {...day,legs:final.day.legs.filter(l=>original.has(l.id))};
+  }
+  const result=normalizeBoundary(day,bounds,hotels,eligible,legacyIncompleteBoundaries);
   changes.push(...result.changes);return result.day;
  });
  const normalized=normalizeReferenceEndpoints({...plan,days},hotels);
@@ -108,4 +112,25 @@ export function normalizeWholeReferenceEndpoints(plan,{legacyIncompleteBoundarie
   changes.push(...result.changes);return result.day;
  });
  return {plan:{...normalized.plan,days:finalDays},changes:[...changes,...normalized.changes]};
+}
+
+// Raw station IDs are never promoted merely because the names contain
+// matching text. The entire canonical chain (including virtual main
+// segments and boundary aliases) must still pass the schedule validator.
+function normalizeStationProof(plan,alias,options){
+ const {journey}=plan;
+ const trial={...plan,days:plan.days.map(day=>day.id===alias.day.id?alias.day:day)};
+ const normalized=normalizeWholeBoundaries(trial,options);
+ const days=normalized.plan.days,excursion=wholeExcursionValidation(journey,days);
+ if(!excursion||excursion.day.id!==alias.day.id)return null;
+ const eligible=wholeHotelChainIds(journey,days).get(alias.day.id);
+ for(const id of excursion.anchors)eligible.add(id);
+ if(inspectPartialReferenceSchedule({days:[excursion.day]},null,null,{chainHotels:new Map([[alias.day.id,eligible]])}).length)return null;
+ return {plan:normalized.plan,changes:[...alias.changes,...normalized.changes]};
+}
+export function normalizeWholeReferenceEndpoints(plan,options={}){
+ // Historical replay must reproduce the original unmodified reference
+ // vocabulary, diagnostics and report metrics exactly.
+ const alias=options.legacyCal07?null:wholeExcursionStationAliases(plan.journey,plan.days);
+ return (alias&&normalizeStationProof(plan,alias,options))||normalizeWholeBoundaries(plan,options);
 }

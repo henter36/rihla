@@ -107,10 +107,10 @@ test('mismatched trusted appointment context is refused; omitted appointment can
  assert.equal(valid.journey.referencePlan.days[1].visits[0].protectedActivityId,ownedAppointments[0].id);
 });
 
-test('an unverified event moves to a preliminary option, not a falsely ready itinerary',()=>{
+test('historical unverified event moves to a preliminary option without adapting V1',()=>{
  const raw=rawPlan(),day=raw.days[0],visit=day.visits[0];
  visit.kind='event';
- const result=project(raw),candidate=result.candidate.referencePlan.days[0];
+ const result=project(raw,{legacyCal07:true}),candidate=result.candidate.referencePlan.days[0];
  assert.equal(result.status,'review_needed');
  assert.ok(code(result,'WHOLE_DAILY_EVENT_REVIEW'));
  assert.equal(candidate.visits.length,0);
