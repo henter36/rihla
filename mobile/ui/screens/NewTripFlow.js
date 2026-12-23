@@ -12,7 +12,7 @@ import {RouteStep} from './EditFlow';
 import PartialDraft from './PartialDraft';
 import ReferencePlan from '../ReferencePlan';
 const nt=require('../new-trip-model.cjs');
-const {modeChoices,travelFields,caseProblem}=require('../traveler-case.cjs');
+const {modeChoices,travelFields}=require('../traveler-case.cjs');
 const {pointChoices,changeBase}=require('../day-base.cjs');
 const gj=require('../generation-job.cjs');
 const {pilotStatusText,pilotWaitView}=require('../operator-recovery.cjs');
@@ -101,7 +101,7 @@ function MoreDetails({form,onChange}){
    <Txt weight="semibold">إيقاع اليوم</Txt>
    <Radio label="إيقاع اليوم" options={form.wholeJourney?[automaticChoice,...nt.PACES]:nt.PACES} value={form[paceKey]??''} onChange={v=>set(paceKey,v)}/>
    <Txt weight="semibold">التنقل</Txt>
-   {form.multimodal?<Chips label="وسائل التنقل" options={modeChoices} values={form.travelModes??[]}
+   {form.travelerCase?<Chips label="وسائل التنقل" options={modeChoices} values={form.travelModes??[]}
     onToggle={v=>set('travelModes',form.travelModes?.includes(v)?form.travelModes.filter(x=>x!==v):[...(form.travelModes??[]),v])}/>:
    <Radio label="التنقل" options={form.wholeJourney?[automaticChoice,...mobilityChoices]:mobilityChoices} value={form[modeKey]??''} onChange={v=>set(modeKey,v)}/> }
    <DayHours form={form} onChange={onChange}/>
@@ -153,7 +153,7 @@ function TravelDetails({form,item,set}){
    {times.map(({key,label})=><TimePicker key={key} label={label} value={form[key]??''} onChange={v=>set(key,v)}/>)}
   </Card>}
   {item.scenario.totalBudget&&<Field label="ميزانية الرحلة كاملة بالريال" value={form.budget??''}
-   onChange={v=>set('budget',v.replaceAll(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))))}/>}
+   onChange={v=>set('budget',v)}/>}
  </>;
 }
 function Basics({form,onChange,item}){
@@ -292,7 +292,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const [note,setNote]=useState(null),[modeNotes,setModeNotes]=useState([]);
  // Places Rihla found or the traveler changed, kept across draft edits so a deletion asks nothing again.
  const known=useRef(ap.emptyKnown());
- const form={...fields,multimodal:Boolean(api.travelerCase),wholeJourney:typeof api.acceptWholeJob==='function'};
+ const form={...fields,travelerCase:api.travelerCase,wholeJourney:typeof api.acceptWholeJob==='function'};
  const locality=String(draft?.trip?.destination??form.destination??'').trim();
  const call=(promise,then,onFail,errorText=nt.generationError)=>{
   setBusy(true);setError('');
@@ -302,7 +302,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   }).finally(()=>setBusy(false));
  };
 
- const formError=nt.check(form)??caseProblem(form,api.travelerCase);
+ const formError=nt.check(form);
  // A draft the model planned end to end (#485) is reviewed and saved as it is: no place
  // picking or route review here, those are the model's (owner, 11 Dec).
  const stepFor=d=>rv.fromDraft(d)?'plan':'draft';
@@ -376,7 +376,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   if(sending.current)return;
   // The button can be enabled by a render from before the destination's day changed: re-check
   // here, so attemptKey never throws and the button never stays locked.
-  const problem=nt.check(form)??caseProblem(form,api.travelerCase);
+  const problem=nt.check(form);
   if(problem){setError(problem);return}
   sending.current=true;
   // A request reopened after a reload has no key here: it is read back too, never replaced unasked.

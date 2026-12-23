@@ -136,8 +136,12 @@ async function launch(flag,directory,runId){
  const host=selected?.host??await selectHost(flag);
  let web,browser;
  try{
-  const proof=selected?copyProof({input:selected.item.input,generationCalls:()=>host.generationCalls?.()??null},flag==='--simulate-loss'):
-   (copyMode(flag)?copyProof(host,flag==='--simulate-copy-loss'):null);
+  let proof;
+  if(selected){
+   proof=copyProof({input:selected.item.input,generationCalls:()=>host.generationCalls?.()??null},flag==='--simulate-loss');
+  }else if(copyMode(flag)){
+   proof=copyProof(host,flag==='--simulate-copy-loss');
+  }
   web=await openLocalWeb(host,directory,proof?.intercept);
   const {HOME,PATH,DISPLAY,XAUTHORITY,WAYLAND_DISPLAY,XDG_RUNTIME_DIR}=process.env;
   browser=await chromium.launch({headless:false,executablePath:process.env.CHROME_BIN,

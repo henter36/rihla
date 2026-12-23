@@ -34,7 +34,7 @@ function travelProblem(form,item){
   if(form[key]!==value)return 'راجع وقت '+label+'، المطلوب '+value+' بالتوقيت المحلي.';
  }
  const amount=item.scenario.totalBudget?.amount;
- if(amount&&Number(String(form.budget).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)))!==amount)return 'راجع ميزانية الرحلة كاملة، المطلوب '+amount+' ريال.';
+ if(amount&&Number(String(form.budget).replaceAll(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)))!==amount)return 'راجع ميزانية الرحلة كاملة، المطلوب '+amount+' ريال.';
  return null;
 }
 function caseLabel(item){
@@ -73,12 +73,10 @@ function prepareCase(body,item){
 }
 // Explain a mismatch before recording an attempt. The final check at dispatch
 // is independent of these form hints.
-function caseProblem(form,item){
- if(!item)return null;
+function caseProblem(form,item,body){
  const issue=travelProblem(form,item);
  if(issue)return issue;
  const expected=item.input;
- const body=require('./new-trip-model.cjs').buildRequest(form,expected.requestId);
  const actual=normalizeRequest(body,expected);
  const fields=[
   ['destination','الوجهة'],['origin','مدينة المغادرة'],['startDate','تاريخ البداية'],

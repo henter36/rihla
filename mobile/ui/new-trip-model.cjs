@@ -86,7 +86,7 @@ function buildRequest(form, requestId, now = Date.now()) {
   if (!Number.isInteger(form.adults) || form.adults < 1 || form.adults > MAX_PARTY) throw new Error(`عدد البالغين من 1 إلى ${MAX_PARTY}.`);
   if (!Number.isInteger(form.children) || form.children < 0 || form.children > MAX_PARTY) throw new Error(`عدد الأطفال من 0 إلى ${MAX_PARTY}.`);
   const body = build(legacy, requestId, true, now);
-  if (form.wholeJourney && form.multimodal) {
+  if (form.wholeJourney && form.travelerCase) {
     if (form.travelModes?.length) body.planning.mobility = {kind:'prefer', modes:[...form.travelModes]};
     if (form.children && form.childAges?.length) body.activityPreferences.childAges = form.childAges.slice(0,form.children);
   }
@@ -112,7 +112,11 @@ function setDayHour(form, key, minute) {
 
 // Validate before asking for a request id, so a form error costs no server call.
 function check(form, now = Date.now()) {
-  try { buildRequest(form, '00000000-0000-4000-8000-000000000000', now); return null; } catch (e) { return e.message; }
+  try {
+    const item = form.travelerCase;
+    const body = buildRequest(form, item?.input.requestId ?? '00000000-0000-4000-8000-000000000000', now);
+    return item ? require('./traveler-case.cjs').caseProblem(form, item, body) : null;
+  } catch (e) { return e.message; }
 }
 
 function dayTitle(day, i) {

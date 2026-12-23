@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {openTravelerTest} from '../mobile/ui/traveler-test-session.cjs';
 import {createApiSource} from '../mobile/ui/api-source.cjs';
 import {calibrationOutcome} from '../mobile/ui/calibration-outcome.cjs';
-import {travelFields,caseProblem,travelProblem,validateBinding,prepareCase,caseLabel} from '../mobile/ui/traveler-case.cjs';
-import {initialForm,buildRequest} from '../mobile/ui/new-trip-model.cjs';
+import {travelFields,travelProblem,validateBinding,prepareCase,caseLabel} from '../mobile/ui/traveler-case.cjs';
+import {initialForm,buildRequest,check} from '../mobile/ui/new-trip-model.cjs';
 import {discoverPilot} from '../mobile/ui/operator-recovery.cjs';
 
 const runId='CPT-CAL-05-20270215',requestId='55555555-5555-4555-8555-555555555555';
@@ -15,7 +15,7 @@ const input={origin:'الرياض',originCountry:'السعودية',destination:
 const scenario={preferences:'طبيعة وتجارب عائلية',arrival:{earliest:'2027-02-15T12:00:00+02:00',latest:'2027-02-15T12:00:00+02:00'}};
 const item={mode:'rehearsal',runId,input,scenario};
 const form={...initialForm(),origin:input.origin,destination:input.destination,startDate:input.startDate,days:6,
- adults:2,children:1,wholeJourney:true,multimodal:true,travelModes:['walk','car'],arrival:'12:00',
+ adults:2,children:1,wholeJourney:true,travelerCase:item,travelModes:['walk','car'],arrival:'12:00',
  interests:['family','nature'],childAges:[3]};
 
 test('operator binding rejects another case, historical request or transport before session delivery',async()=>{
@@ -35,13 +35,13 @@ test('operator binding rejects another case, historical request or transport bef
 
 test('travelers, age and multiple modes survive entry without a flight or hotel',()=>{
  const body=buildRequest(form,requestId);
- assert.equal(caseProblem(form,item),null);
+ assert.equal(check(form),null);
  assert.deepEqual(prepareCase(body,item),input);
  assert.deepEqual(body.planning.mobility.modes,['walk','car']);
  assert.match(caseLabel(item),/3 سنوات/);
- assert.match(caseProblem({...form,childAges:[4]},item),/أعمار/);
- assert.match(caseProblem({...form,travelModes:['walk']},item),/وسائل/);
- assert.match(caseProblem({...form,arrival:'10:00'},item),/12:00/);
+ assert.match(check({...form,childAges:[4]}),/أعمار/);
+ assert.match(check({...form,travelModes:['walk']}),/وسائل/);
+ assert.match(check({...form,arrival:'10:00'}),/12:00/);
  for(const change of [{consent:false},{requestId:'other'},{planning:{...input.planning,basePlace:'hotel'}},
   {activityPreferences:{interests:['nature','nature'],childAges:[3]}},{originCountry:'other'}]){
   assert.throws(()=>prepareCase({...body,...change},item),{code:'OPERATOR_CASE_NOT_SENT'});
