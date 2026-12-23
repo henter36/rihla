@@ -62,6 +62,7 @@ function sourceLink(visit, sources) {
 function priceText(visit) {
   const p = visit.price;
   if (!p || visit.priceEvidence?.verification !== 'supported') return null;
+  if (visit.kind==='event' && (typeof p.fetchedAt!=='string' || !Number.isFinite(Date.parse(p.fetchedAt)))) return null;
   return `${p.amount} ${p.currency}`;
 }
 

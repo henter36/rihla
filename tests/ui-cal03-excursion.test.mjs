@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {wholePlan,journeyRows,cityStops} from '../mobile/ui/whole-journey.cjs';
 import {fromDraft,fromTripModel,planView} from '../mobile/ui/reference-plan-view.cjs';
-import {referenceDayView} from '../mobile/ui/reference-day-view.cjs';
+import {referenceDayView,referenceActivityView} from '../mobile/ui/reference-day-view.cjs';
 import {matchesTrip} from '../mobile/ui/program-refresh.cjs';
 
 const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-whole-journey-v2.json',import.meta.url),'utf8').replaceAll('2026-12-','2027-01-'));
@@ -233,6 +233,14 @@ test('event time and its two legs survive incomplete evidence without implying t
  assert.doesNotMatch(card,/موعد الفعالية/);
  assert.match(card,/الموقع يحتاج/);
  assert.match(card,/توفر التذاكر غير مؤكد/);
+ v.priceEvidence.verification='supported';
+ v.hours.verification='conflicting';
+ const details=()=>referenceActivityView({plan:model.journey.referencePlan,dayId:d.id,visitId:v.id});
+ assert.doesNotMatch(JSON.stringify(details().facts),/50 EUR|09:00/);
+ assert.match(details().booking.note,/توفر التذاكر غير مؤكد/);
+ v.price.fetchedAt='2027-01-12T10:00:00Z';
+ assert.match(JSON.stringify(details().facts),/50 EUR/);
+ assert.match(details().booking.note,/توفر التذاكر غير مؤكد/);
 });
 
 function fullWindow(){

@@ -157,7 +157,12 @@ function referenceActivityView({plan, dayId, visitId}) {
     {label: 'ساعات العمل', value: v.openingStart != null && v.openingEnd != null && rv.openingText(v) ? ltr(`${f.clock(v.openingStart)} – ${f.clock(v.openingEnd)}`) : 'غير مؤكدة'},
   ];
   if (price) facts.push({label: 'السعر', value: price});
-  const availability = rv.availabilityText(v);
+  const event=v.kind==='event'?rv.eventFacts(v):null;
+  const availability = event?.availability ?? rv.availabilityText(v);
+  if(event){
+    facts.push({label:'الفعالية',value:event.lines.join(' · ')});
+    facts.push({label:'التذاكر',value:availability});
+  }
   return {
     title: rv.cleanTitle(v.title),
     place: v.place?.name && v.place.name !== v.title ? v.place.name : null,
