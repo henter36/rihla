@@ -57,7 +57,24 @@ function legImpact(before,after){
   after:{departAt:after.departAt,arriveAt:after.arriveAt},
   changed:before.departAt!==after.departAt||before.arriveAt!==after.arriveAt};
 }
-function editDay(day,visit,start){
+// The owner-bound snapshot has already passed whole-journey validation.
+// A selected hotel may split the first transfer. Its two legs and the
+// intervening stop stay intact; the preview still describes two neighbours.
+function visitApproach(journey,day,visit,prev,lower){
+ const from=prev?.id??day.id+':start';
+ if(prev||day.legs.some(l=>l.fromId===from&&l.toId===visit.id)){
+  return {leg:adjacentLeg(day,from,visit.id),lower};
+ }
+ const binding=journey.dayBindings.find(b=>b.dayId===day.id);
+ const group=journey.lodging.find(g=>g.id===binding?.lodgingGroupId);
+ const hotel=group?.chosenOptionId;
+ if(!hotel)throw fail('REFERENCE_EDIT_TRANSPORT_REVIEW');
+ const arrival=adjacentLeg(day,from,hotel),leg=adjacentLeg(day,hotel,visit.id);
+ const depart=Date.parse(leg.departAt);
+ if(!Number.isFinite(depart)||depart<Date.parse(arrival.arriveAt))throw fail('REFERENCE_EDIT_TRANSPORT_REVIEW');
+ return {leg,lower:Math.max(lower,depart)};
+}
+function editDay(journey,day,visit,start){
  if(start===visit.start)throw invalid();
  const end=start+visit.durationMinutes;
  const index=day.visits.indexOf(visit),prev=day.visits[index-1],next=day.visits[index+1];
@@ -65,9 +82,9 @@ function editDay(day,visit,start){
  const upper=boundary(day,next?next.start:day.end);
  const from=boundary(day,start),to=boundary(day,end);
  if(from<lower||to>upper||to<=from)throw windowConflict();
- const incoming=adjacentLeg(day,prev?.id??day.id+':start',visit.id);
+ const {leg:incoming,lower:earliest}=visitApproach(journey,day,visit,prev,lower);
  const outgoing=adjacentLeg(day,visit.id,next?.id??day.id+':end');
- const newIn=plannedEdge(incoming,lower,from,'incoming'),newOut=plannedEdge(outgoing,to,upper,'outgoing');
+ const newIn=plannedEdge(incoming,earliest,from,'incoming'),newOut=plannedEdge(outgoing,to,upper,'outgoing');
  const changedLegs=new Map([[incoming.id,newIn],[outgoing.id,newOut]]);
  const updated={...day,visits:day.visits.map(row=>row.id===visit.id?{...row,start}:row),
   legs:day.legs.map(row=>changedLegs.get(row.id)??row)};
@@ -83,7 +100,7 @@ export function deriveWholeVisitEdit(raw,command,context){
  // Verify original owner-bound dates/appointments, not just plan structure.
  prepareWholeReferenceDraft({tripId:trip.id,revision:trip.revision,journey:trip.journey,context});
  const {day,visit}=targetVisit(trip.journey.referencePlan.days,input.activityId);
- const {updated,impact}=editDay(day,visit,input.proposedStart);
+ const {updated,impact}=editDay(trip.journey,day,visit,input.proposedStart);
  const journey={...trip.journey,referencePlan:{...trip.journey.referencePlan,
   days:trip.journey.referencePlan.days.map(row=>row.id===day.id?updated:row)}};
  // All transport, protected appointment and whole-journey constraints are
