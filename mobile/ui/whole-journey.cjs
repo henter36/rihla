@@ -99,7 +99,7 @@ function homeArrival(j,day,binding) {
   if (!j.origin?.city || !j.origin.zone || day.city!==j.origin.city || day.zone!==j.origin.zone) return false;
   return last?.role==='return' && last.toStopId==='origin' && validReturnTime(j,last);
 }
-const {hotelStops,pauseLabel}=require('./journey-stops.cjs');
+const {hotelStops,pauseLabel,checkoutHotel}=require('./journey-stops.cjs');
 function selectedTransfer(j,day) {
   return hotelStops(j,day)?.get(day.legs[0]?.id)?.hotel??null;
 }
@@ -151,7 +151,9 @@ function linkedDays(j,days,trip) {
     const nights=j.lodging.filter(g=>g.nights.includes(day.date));
     if (trip && nights.some(g=>g.stopId!==stopId)) return false;
     const group=nights.find(g=>g.stopId===stopId);
-    return binding.lodgingGroupId === (group?.id ?? null) && hotelStops(j,day)!==null && (!trip || linkedOpening(j,day));
+    const matches=group ? binding.lodgingGroupId===group.id :
+      binding.lodgingGroupId===null || Boolean(checkoutHotel(j,day));
+    return matches && hotelStops(j,day)!==null && (!trip || linkedOpening(j,day));
   });
 }
 function wholePlan(envelope) {
@@ -253,6 +255,12 @@ function journeyRows(j,dayId) {
   const trip=excursionDay(j);
   const rows = j.travelSegments.filter(t=>trip && t.role==='intercity' ?
     day===trip.day : belongs(t,day,j,binding)).map(segment=>transport(segment,j,trip));
+  const checkout=checkoutHotel(j,day);
+  if(checkout){
+    const stop=day.legs.some(l=>l.toId===checkout.id);
+    const role=stop?'توقّف في يوم المغادرة':'نقطة الانطلاق في يوم المغادرة';
+    rows.unshift({title:'مبيت الليلة السابقة · '+role,lines:[checkout.name]});
+  }
   const stay=lodgingRow(j,day,binding,trip);
   if(stay)rows.push(stay);
   return rows;
