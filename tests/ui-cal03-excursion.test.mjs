@@ -209,6 +209,9 @@ test('checkout after the excursion preserves both pauses at the same selected ba
  }
  assert.match(journeyRows(j,'d4')[0].title,/مبيت الليلة السابقة/);
  assert.equal(cityStops(j).reduce((n,s)=>n+s.nights,0),3);
+ j.dayBindings[3].lodgingGroupId=null;
+ assert.ok(wholePlan(model));
+ assert.match(journeyRows(j,'d4')[0].title,/مبيت الليلة السابقة/);
  group.nights.pop();
  assert.equal(wholePlan(model),null);
 });

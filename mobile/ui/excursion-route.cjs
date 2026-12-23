@@ -63,10 +63,10 @@ function fitsWindow(rows,day){
     const row=visit??leg??segment;
     const start=visit?visit.start:minute(row.departAt,day);
     const end=visit?null:minute(row.arriveAt,day);
-    if(start!==null && !(start>=earliest))return false;
+    if(Number.isNaN(start) || (start!==null && start<earliest))return false;
     earliest=start??earliest;
     if(row.durationMinutes!=null)earliest+=row.durationMinutes;
-    if(end!==null && !(end>=earliest))return false;
+    if(Number.isNaN(end) || (end!==null && end<earliest))return false;
     earliest=end??earliest;
   }
   return earliest<=day.end;
@@ -74,6 +74,9 @@ function fitsWindow(rows,day){
 function excursionWindow(j,day){
   const [,out,back]=j.travelSegments;
   if(day.legs.length<=day.visits.length+1){
+    const ids=[day.id+':start',...day.visits.map(v=>v.id),day.id+':end'];
+    if(day.legs.length && (day.legs.length!==ids.length-1 ||
+      day.legs.some((l,i)=>l.fromId!==ids[i] || l.toId!==ids[i+1])))return null;
     const arrival=minute(out.arriveAt,day),departure=minute(back.departAt,day);
     if((arrival!==null && arrival>day.start) || (departure!==null && departure<day.end))return null;
     return {label:'نطاق الزيارات'};
