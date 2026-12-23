@@ -5977,7 +5977,62 @@
           "contains": "pinned synthetic CAL05 receipt"
         }
       ],
-      "gap": "الاسترجاع الآلي هنا اصطناعي؛ قراءة الأصل الخاص على ماك المالك مع واجهة المسافر ومراجعة مستقلة مطلوبة قبل CAL-06–08."
+      "gap": "أثبت Claude استرجاع الأصل الخاص على ماك المالك بلا مزود في #603/7984108622، ثم على 8ba8d68 في #603/7985197087؛ لا تُنشر الأصول أو بصماتها."
+    },
+    {
+      "id": "research.whole-checkout-lodging-binding",
+      "area": "البحث والذكاء الاصطناعي",
+      "rule": "في عقد الرحلة الكاملة v2، ربط يوم مغادرة التوقف بمجموعة المبيت لا يعني ليلة جديدة إذا انتهت لياليها بالليلة السابقة المتتالية في التوقف نفسه، وثبت الربط السابق بخيار فريد مختار وتطابق مكان الانطلاق أو وجود طرف انتقال بمعرف ذلك الخيار ضمن السلسلة الصحيحة. يبقى المرجع الأصلي وتحسب الليالي من nights وحدها؛ لا يُقبل خيار غير مختار أو مجموعة غير متتالية أو محطة خاطئة أو هوية ملتبسة أو تعارض فعلي، ولا تُستنتج مدة أو وقت أو ليلة. يُبقى التشخيص التاريخي مطابقًا قبل الإصلاح.",
+      "value": "دلالة مرجع المبيت السابق دون إضافة ليلة أو تغيير عقد JSON",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-23",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7985197087"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-whole-journey-diagnostics.mjs",
+          "contains": "previousCheckoutHotel(day,group,previous,hotels,journey)"
+        },
+        {
+          "file": "server/reference-whole-journey-diagnostics.mjs",
+          "contains": "checkoutBindings(journey,days,context,groups,hotels)"
+        },
+        {
+          "file": "tests/reference-whole-checkout-binding.test.mjs",
+          "contains": "changing hotels uses the last selected group"
+        }
+      ]
+    },
+    {
+      "id": "research.whole-cal06-private-repair",
+      "area": "البحث والذكاء الاصطناعي",
+      "rule": "إعادة إسقاط CAL-06 المستهلكة من نسخة محلية خاصة مثبتة بالبصمتين المستقلتين حصراً؛ تُطابق قراءة ما قبل إصلاح ربط المغادرة النتيجة والإسقاط والمقاييس المسجلة حرفياً. القراءة العادية تاريخية. مضيف CAL-06 يرفض الإرسال، ولا يقبل الحفظ إلا في سجل تخطيطي مؤقت بعد نجاح التحقق الحالي، ولا يغير الأصل أو يسمح بطلب أو مفتاح جديد.",
+      "value": "CAL-06 فقط؛ SHA-256 مستقلتان؛ providerCalls=0؛ سجل مؤقت",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-23",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7985197087"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-whole-pilot-replay.mjs",
+          "contains": "projectCal06Repair(claimText,reportText"
+        },
+        {
+          "file": "server/reference-cal04-repair.mjs",
+          "contains": "readCal06Repair(options)"
+        },
+        {
+          "file": "server/reference-whole-device-fixture.mjs",
+          "contains": "createCal06RepairServer(options)"
+        },
+        {
+          "file": "tests/reference-whole-checkout-binding.test.mjs",
+          "contains": "private CAL06 repair reproduces historical review"
+        }
+      ],
+      "gap": "اختبار الخادم اصطناعي؛ إثبات الأصول الثلاثة على الماك بعد المراجعة والدمج مطلوب قبل CAL-07 وCAL-08."
     },
     {
       "id": "research.whole-explicit-destination-context",
