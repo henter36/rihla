@@ -8,12 +8,22 @@ function timedLeg(leg){
  return Number.isFinite(depart)&&Number.isFinite(arrive)&&Number.isSafeInteger(leg.durationMinutes)&&
   leg.durationMinutes>=0&&(arrive-depart)/60000===leg.durationMinutes;
 }
+function partialLeg(leg){
+ return Number.isSafeInteger(leg.durationMinutes)&&leg.durationMinutes>=0&&
+  (leg.departAt===null||leg.arriveAt===null);
+}
+function compatibleHotelTimes(first,second){
+ if(partialLeg(first)||partialLeg(second)){
+  return (partialLeg(first)||timedLeg(first))&&(partialLeg(second)||timedLeg(second));
+ }
+ return timedLeg(first)&&timedLeg(second)&&Date.parse(first.arriveAt)<=Date.parse(second.departAt);
+}
 function hotelArrivalAlias(day,hotel){
  const [first,second]=day.legs;
  if(!hotel||!first||!second||first.fromId!=='start'||first.toId!==hotel||
   second.fromId!==hotel||second.toId!==day.visits[0]?.id)return false;
  const connected=day.legs.filter(leg=>leg.fromId===hotel||leg.toId===hotel);
- return connected.length===2&&timedLeg(first)&&timedLeg(second)&&Date.parse(first.arriveAt)<=Date.parse(second.departAt);
+ return connected.length===2&&compatibleHotelTimes(first,second);
 }
 function normalizeDay(day,hotel){
  const ids=new Set([...day.visits,...day.legs,...day.preliminaryOptions].map(item=>item.id));

@@ -421,7 +421,7 @@ function dailyIssues(days,context,arrivalOnlyDays,issues,pending){
  if(coverage.status==='invalid')issues.push(diagnostic('WHOLE_DATE_COVERAGE_INVALID'));
  if(coverage.status==='partial')pending.push(diagnostic('WHOLE_DATE_COVERAGE_PARTIAL'));
  issues.push(...inspectReferenceProtected(plan,context.ownedAppointments));
- for(const item of inspectPartialReferenceSchedule(plan,context.hotels,context.partialWindows)){
+ for(const item of inspectPartialReferenceSchedule(plan,context.hotels,context.partialWindows,{legacyHotel:context.legacyDaily})){
   if(item.code==='LEG_MISSING'&&arrivalOnlyDays.has(item.dayId))continue;
   (item.code==='LEG_MISSING'?pending:issues).push(item);
  }
@@ -443,7 +443,7 @@ export function inspectWholeJourneyConsistency({journey,days},{expectedDates,own
  const arrivalOnlyDays=dayBindings(journey,days,context,groups,issues,pending);
  const stay=linearReview?null:stopWindows(journey,intervals,context.trip);
  const hotels=legacyDaily?legacySelectedHotels(journey,groups):selectedWholeHotels(journey,days);
- dailyIssues(days,{expectedDates,ownedAppointments,hotels:linearReview?null:hotels,partialWindows:legacyDaily?null:stay},arrivalOnlyDays,issues,pending);
+ dailyIssues(days,{expectedDates,ownedAppointments,hotels:linearReview?null:hotels,partialWindows:legacyDaily?null:stay,legacyDaily},arrivalOnlyDays,issues,pending);
  const windows=checkStopOrder?stay:null;
  dayTransportIssues(days,journey.travelSegments,intervals,issues,pending,checkPartialTransportEndpoints,windows);
  return {issues,pending};

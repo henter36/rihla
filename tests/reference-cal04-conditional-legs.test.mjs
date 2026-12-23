@@ -101,6 +101,47 @@ test('known duration does not excuse an impossible window, missing mode, duratio
   assert.ok(result.issues.length||result.pending.length);
  }
 });
+test('selected airport–hotel–visit chain preserves independently unresolved timestamps in CAL-04 and CAL-08',()=>{
+ for(const id of [runId,calibrationRunIds[4]]){
+  const {input}=calibrationCase(id),{ownedAppointments}=referenceWholeInput(input);
+  for(const alias of ['start','d1:start']){
+   for(const fields of [[['departAt'],['departAt']],[['arriveAt'],['arriveAt']],[['departAt','arriveAt'],['departAt','arriveAt']],[[],['departAt','arriveAt']],[['departAt','arriveAt'],[]],[['departAt'],['arriveAt']],[['arriveAt'],['departAt']]]){
+    const value=calibrationTestClaims(id),day=value.days[0];
+    if(id!==runId){
+     const first=day.legs[0],hotel=value.journey.lodging[0].chosenOptionId;
+     day.start-=30;
+     day.legs.splice(1,0,{...first,id:'hotel-to-visit',fromId:hotel});
+     first.toId=hotel;
+     first.departAt=new Date(Date.parse(first.departAt)-1800000).toISOString().replace('.000Z','Z');
+     first.arriveAt=new Date(Date.parse(first.arriveAt)-1800000).toISOString().replace('.000Z','Z');
+    }
+    day.legs[0].fromId=alias;
+    for(const [index,keys] of fields.entries())for(const field of keys)day.legs[index][field]=null;
+    const result=projectWholeReferenceJourney({response:response(value),input,ownedAppointments});
+    assert.equal(result.status,'conditional_draft',JSON.stringify(result.issues??[]));
+    assert.deepEqual(result.journey.referencePlan.days[0].legs.slice(0,2).map(l=>[l.departAt,l.arriveAt,l.durationMinutes]),
+     day.legs.slice(0,2).map(l=>[l.departAt,l.arriveAt,l.durationMinutes]));
+   }
+  }
+ }
+});
+test('partially timed airport–hotel chain rejects a combined duration or known order that cannot fit',()=>{
+ const variants=[
+  (day,a,b)=>{a.durationMinutes=day.visits[0].start-day.start;b.durationMinutes=1},
+  (day,a,b)=>{a.arriveAt='2027-01-22T13:50:00+01:00';b.departAt='2027-01-22T13:40:00+01:00'},
+  (day,a)=>{a.departAt='2027-01-22T12:00:00+01:00'},
+  (day,a)=>{a.durationMinutes=null}
+ ];
+ for(const [index,mutate] of variants.entries()){
+  const value=claims(),day=value.days[0],[a,b]=day.legs;
+  for(const leg of [a,b]){leg.departAt=null;leg.arriveAt=null}
+  mutate(day,a,b);
+  const result=project(value);
+  assert.equal(result.status,'review_needed');
+  if(index===3)assert.ok(result.pending.some(i=>i.code==='WHOLE_DAILY_TRANSPORT_UNKNOWN'));
+  else assert.ok(result.issues.some(i=>i.code==='LEG_WINDOW_CONFLICT'),JSON.stringify(result.issues));
+ }
+});
 test('whole v2 shape preserves nullable times; strict v1 rejects the same missing timestamps',()=>{
  const {referencePlan}=accepted(claims());
  assert.deepEqual(restoreWholeConditionalReferencePlan(referencePlan),referencePlan);
