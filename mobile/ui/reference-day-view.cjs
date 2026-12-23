@@ -11,7 +11,6 @@ const ltr = text => `\u2066${text}\u2069`;
 const range = (start, minutes) => ltr(`${f.clock(start)} – ${f.clock(Math.min(1440, start + minutes))}`);
 const count = (n, forms) => f.arabicCount(n, forms);
 const VISITS = {zero: 'لا أنشطة', one: 'نشاط واحد', two: 'نشاطان', few: k => `${k} أنشطة`, many: k => `${k} نشاطًا`};
-const LEGS = {one: 'انتقال واحد', two: 'انتقالان', few: k => `${k} انتقالات`, many: k => `${k} انتقالًا`};
 
 function chooseDay(days, today, requested) {
   if (requested && days.some(d => d.id === requested)) return requested;
@@ -100,17 +99,18 @@ function referenceDayView({plan, dayId, today, journey}) {
   items.push(...planningNotes(plan, day));
   if (day.freeTimeNote) items.push({type: 'note', id: `${day.id}:free`, text: day.freeTimeNote, time: null});
   const legs = items.filter(i => i.type === 'leg');
+  const transferLabel = rv.transferDayLabel(day, journey);
   const estimatedLegs = legs.filter(l => l.status).length;
   let warning = null;
   if (quiet) warning = 'لم يُتحقق من تفاصيل هذا البرنامج بعد، كالمواقع والساعات.';
-  else if (estimatedLegs) warning = `${count(estimatedLegs, LEGS)} بمدة تقديرية من النموذج`;
+  else if (estimatedLegs) warning = `${rv.legCount(estimatedLegs)} بمدة تقديرية من النموذج`;
   if (plan.readiness === 'draft') { warning = 'مسودة، غير جاهزة للتنفيذ'; }
   return {
     empty: false, dayId: selected,
     title: `اليوم ${index + 1}`, subtitle: f.dayDate(day.date),
     chips: days.map((d, i) => ({id: d.id, label: `اليوم ${i + 1}` + (d.transitionStatus === "unverified" ? " · فيه انتقال غير متحقق" : ""), sub: daySubtitle(d), selected: d.id === selected, isToday: d.date === today})),
     // The city joins the summary only when the trip moves between cities.
-    summary: [count(day.visits.length, VISITS), ltr(`${f.clock(day.start)} – ${f.clock(day.end)}`), manyCities ? day.city : null].filter(Boolean).join(' · '),
+    summary: [transferLabel ? transferLabel + ' · نطاق اليوم' : count(day.visits.length, VISITS), ltr(`${f.clock(day.start)} – ${f.clock(day.end)}`), manyCities ? day.city : null].filter(Boolean).join(' · '),
     feasibility: null,
     warning: [completionNotice(journey),warning].filter(Boolean).join(' ') || null, warningTone: 'info',
     startPlace: day.startPlace?.name ?? '', endPlace: day.endPlace?.name ?? '',
