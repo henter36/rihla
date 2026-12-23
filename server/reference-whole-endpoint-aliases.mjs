@@ -4,7 +4,7 @@
 // Never infer a location, create a transfer, alter timing or choose a hotel.
 import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
 import {selectedWholeHotels,wholeHotelChainIds,previousWholeHotel,wholeExcursionValidation,wholeExcursionStationAliases} from './reference-whole-journey-diagnostics.mjs';
-import {partitionReferenceHotelChain} from './reference-whole-leg-chains.mjs';
+import {partitionReferenceHotelChain,stationReferenceTokens} from './reference-whole-leg-chains.mjs';
 import {inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
 
 const label=value=>typeof value==='string'&&value.trim().length>0;
@@ -101,8 +101,8 @@ function startReturnPosition(day){
 function exactHotelAnchor(place,option){
  return matchingPlace(place,option)&&(place.address??'').trim()===(option.address??'').trim();
 }
-function normalizeStartReturn(day,hotel,hotels,eligible,options){
- if(!hotel||!eligible.has(hotel)||!exactHotelAnchor(day.startPlace,options.get(hotel))||
+function normalizeStartReturn(day,hotel,hotels,eligible,options,reserved){
+ if(!hotel||reserved.has(hotel)||!eligible.has(hotel)||!exactHotelAnchor(day.startPlace,options.get(hotel))||
   [...options.values()].filter(option=>exactHotelAnchor(day.startPlace,option)).length!==1)return null;
  const position=startReturnPosition(day);
  if(position===null)return null;
@@ -121,6 +121,9 @@ function normalizeStartReturn(day,hotel,hotels,eligible,options){
 function normalizeWholeBoundaries(plan,{legacyIncompleteBoundaries=false,legacyCal07=false}={}){
  const {journey}=plan,hotels=selectedWholeHotels(journey,plan.days,{legacyCal07});
  const options=new Map(journey.lodging.flatMap(g=>g.options.map(o=>[o.id,o])));
+ const reserved=new Set(['origin',...journey.travelSegments.flatMap(s=>[
+  s.id+':from',s.id+':to',...stationReferenceTokens(s.fromPlace),...stationReferenceTokens(s.toPlace)
+ ])]);
  const changes=[],chains=wholeHotelChainIds(journey,plan.days,hotels,{legacyCal07});
  const excursion=legacyCal07?null:wholeExcursionValidation(journey,plan.days);
  const days=plan.days.map((day,i)=>{
@@ -137,7 +140,7 @@ function normalizeWholeBoundaries(plan,{legacyIncompleteBoundaries=false,legacyC
    changes.push(...[...result.changes,...normal.changes,...final.changes].filter(c=>original.has(c.legId)));
    return {...day,legs:final.day.legs.filter(l=>original.has(l.id))};
   }
-  const returned=legacyCal07?null:normalizeStartReturn(day,bounds.morning,hotels,eligible,options);
+  const returned=legacyCal07?null:normalizeStartReturn(day,bounds.morning,hotels,eligible,options,reserved);
   const result=returned??normalizeBoundary(day,bounds,hotels,eligible,legacyIncompleteBoundaries);
   changes.push(...result.changes);return result.day;
  });

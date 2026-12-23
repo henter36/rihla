@@ -277,6 +277,9 @@ test('a repeated start does not authorize an ambiguous hotel anchor, disconnecte
   ['unmatched address',x=>{x.checkout.startPlace.address=null}],
   ['competing option with same anchor',x=>{Object.assign(x.raw.journey.lodging[0].options[1],{name:x.hotel.name,address:x.hotel.address})}],
   ['duplicate hotel identity',x=>{x.raw.journey.lodging[0].options[1].id=x.hotel.id}],
+  ...['origin','day-trip-out:from','station-A'].map(id=>['reserved transport identity '+id,x=>{
+   x.hotel.id=id;x.raw.journey.lodging[0].chosenOptionId=id;
+  }]),
   ['colliding day alias',x=>{x.checkout.visits[0].id='start'}],
   ['mixed canonical and literal start',x=>{x.checkout.legs[0].fromId=x.checkout.id+':start'}],
   ['unlinked return',x=>{x.checkout.legs[2].fromId='other-anchor'}],
