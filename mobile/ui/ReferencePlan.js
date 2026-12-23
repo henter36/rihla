@@ -120,7 +120,7 @@ function DayOverview({days,inline,onSelect}){
 function ProgramDay({d,inline}){
  return <Card style={s.gap}>
    <Txt weight="bold" accessibilityRole="header" aria-level={2}>{d.label} · {d.city}</Txt>
-   <Txt style={s.caption}>{ltr(d.hours)} · {d.start===d.end?d.start:`من ${d.start} إلى ${d.end}`}</Txt>
+   <Txt style={s.caption}>{d.transferLabel && d.transferLabel+' · نطاق اليوم '}{ltr(d.hours)} · {d.start===d.end?d.start:`من ${d.start} إلى ${d.end}`}</Txt>
    {d.items.map(it=>it.type==='visit'?<Visit key={it.id} v={it}/>:<Leg key={it.id} l={it}/>)}
    {inline.filter(i=>i.dayId===d.id).map(i=><Txt key={i.code+(i.activityId??'')} style={s.caption}>{i.text}</Txt>)}
    {d.freeTime&&<Txt style={s.muted}>{d.freeTime}</Txt>}
@@ -156,4 +156,3 @@ const s=StyleSheet.create({
  options:{gap:6,paddingTop:10,borderTopWidth:1,borderTopColor:c.border},
  muted:{color:c.muted,fontSize:size.sm},caption:{color:c.muted,fontSize:size.xs+1},
 });
-
