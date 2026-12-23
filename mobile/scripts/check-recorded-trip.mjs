@@ -5,6 +5,7 @@ import {isDeepStrictEqual as same} from 'node:util';
 import {openLocalWeb,bindSession,copyProof,recordedCase,selectTravelerCase} from './launch-traveler-calibration.mjs';
 import {bindCase} from './traveler-web-metrics.mjs';
 import {previewRecordedVisit} from './recorded-visit.mjs';
+import {recordedExpectation,matchesRecordedEdit} from './recorded-edit-proof.mjs';
 import {minutes} from '../ui/format.cjs';
 import {checkoutHotel} from '../ui/journey-stops.cjs';
 
@@ -39,17 +40,15 @@ async function madridDays(page,j,selectDay){
 async function changeVisit(page,before,controls,checkDays){
  const {click,read,selectDay}=controls;
  const change=await previewRecordedVisit(page,before.journey,controls);
- const [after]=await Promise.all([read('/model'),click('حفظ التعديل')]);
+ const expected=recordedExpectation(before,change,await page.locator('body').innerText());
+ const path='/trips/'+encodeURIComponent(before.id)+'/reference-visit-edit/approve';
+ const [after,approval]=await Promise.all([
+  read('/model'),
+  page.waitForRequest(r=>r.method()==='POST'&&new URL(r.url()).pathname===path),
+  click('حفظ التعديل')
+ ]);
+ assert.ok(matchesRecordedEdit(expected,approval.postDataJSON(),after));
  await page.getByText('حُفظ وقت الزيارة في «رحلاتي».',{exact:true}).waitFor();
- assert.ok(before.id===after.id&&before.revision+1===after.revision);
- const expected=structuredClone(before.journey),day=expected.referencePlan.days[change.index];
- day.visits.find(v=>v.id===change.id).start=change.start;
- const edited=after.journey.referencePlan.days[change.index];
- for(const l of day.legs.filter(l=>l.fromId===change.id||l.toId===change.id)){
-  const {departAt,arriveAt}=edited.legs.find(row=>row.id===l.id);
-  Object.assign(l,{departAt,arriveAt});
- }
- assert.ok(same(expected,after.journey));
  await checkDays(page,after.journey,selectDay);
  return after.revision;
 }
@@ -65,7 +64,7 @@ function parisCheckout(j){
  assert.equal(fixed.length,1);
  assert.ok(days[2].date==='2027-02-04'&&days[2].zone==='Europe/Paris'&&fixed[0].start===840&&fixed[0].durationMinutes===120);
  const hotel=checkoutHotel(j,day),last=day.legs.at(-1);
- assert.ok(hotel&&last&&last.toId===day.id+':end'&&last.durationMinutes>0);
+ assert.ok(hotel&&last?.toId===day.id+':end'&&last.durationMinutes>0);
  return {hotel,last};
 }
 async function parisDays(page,j,selectDay){
@@ -135,7 +134,7 @@ export async function checkRecordedTrip(browser,directory,controls,flag){
   assert.equal(blocked+submitted,0);
   assert.deepEqual(httpSteps,['draft','saved','listed','opened','previewed','edited','readBack']);
   assert.ok(counts().firstTableMs>0);
-  console.log(JSON.stringify({recorded:true,number:item.number,writes,submitted,generationCalls:injectedCalls,httpSteps,revision,...evidence,...counts()}));
+  console.log(JSON.stringify({recorded:true,previewMatched:true,number:item.number,writes,submitted,generationCalls:injectedCalls,httpSteps,revision,...evidence,...counts()}));
  }finally{
   await page?.close();
   web?.server.close();web?.server.closeAllConnections();
