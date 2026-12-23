@@ -1,0 +1,94 @@
+name: Offline calibration browser proof
+on:
+  push:
+    branches: ['ui/603-paris-web-proof']
+    paths: ['.github/workflows/dated-web-click-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.event.deleted == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      CI: 'true'
+      CORE_SHA: '417689a9cfbe50483021fa90a148fddf490f3c43'
+      UI_SHA: '5d4d7a287a97e34158893355893f63d1578c7e18'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 5d4d7a287a97e34158893355893f63d1578c7e18
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 417689a9cfbe50483021fa90a148fddf490f3c43
+          path: calibration-source
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Synthetic checkout with historical projector
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$UI_SHA"
+          test "$(git -C calibration-source rev-parse HEAD)" = "$CORE_SHA"
+          npm --prefix core ci --no-audit --no-fund
+          npm run build
+          mkdir -m700 "$RUNNER_TEMP/pair" proof
+          cat >tests/proof-paris.mjs <<'ENDJS'
+          import {calibrationCase} from '../server/reference-whole-calibration-cases.mjs';
+          import {calibrationTestClaims} from './helpers/traveler-calibration-cases.mjs';
+          import {response} from './helpers/reference-whole-model-fixture.mjs';
+          import {wholeReferencePilotReport} from '../server/reference-whole-pilot-report.mjs';
+          import {wholePilotPreflight} from '../server/reference-whole-pilot-runner.mjs';
+          import {REHEARSAL} from '../server/reference-whole-pilot-selection.mjs';
+          import {writeFileSync} from 'node:fs';
+          const runId='PAR-CAL-06-20270202',raw=calibrationTestClaims(runId);
+          const {input}=calibrationCase(runId),j=raw.journey;
+          const env={RIHLA_WHOLE_PILOT_RUN:runId,RIHLA_CALIBRATION_WEB:runId,RIHLA_PLAN_MODEL:'gpt-6.2-sol',OPENAI_API_KEY:'synthetic-only',[REHEARSAL]:()=>{throw Error('no provider')}};
+          const {plan,requestFingerprint}=wholePilotPreflight(env);
+          for(const t of j.travelSegments)Object.assign(t,{departAt:null,arriveAt:null,durationMinutes:null,timing:{basis:'unknown',citations:[]},duration:{basis:'unknown',citations:[]}});
+          for(const i of [1,3]){
+           const d=raw.days[i],v=structuredClone(d.visits[0]),l=d.legs.at(-1);
+           Object.assign(v,{id:d.id+'-extra',start:750,title:'زيارة إضافية تجريبية'});
+           d.visits.push(v);l.toId=v.id;
+           d.legs.push({...l,id:d.id+'-extra-out',fromId:v.id,toId:d.id+':end',departAt:d.date+'T13:30:00+01:00',arriveAt:d.date+'T13:45:00+01:00'});
+          }
+          const last=raw.days.at(-1);
+          Object.assign(last.legs.at(-1),{mode:'rail',durationMinutes:90,departAt:last.date+'T12:00:00+01:00',arriveAt:last.date+'T13:30:00+01:00',note:'العودة للمبيت واستلام الأمتعة ثم القطار إلى المطار'});
+          j.dayBindings.at(-1).lodgingGroupId=j.lodging[0].id;
+          const claim={runId,requestId:input.requestId,caseId:plan.caseId,identity:plan.identity,model:plan.model,settings:plan.settings,requestFingerprint,transport:'configured_provider',approvalRef:'CAL06_Sentinel_'+'a'.repeat(32),status:'started',providerExecution:'unknown'};
+          const report={...claim,status:'reported',providerExecution:'response_returned',...wholeReferencePilotReport(response(raw),{env})};
+          console.log(report.result,report.projected.issues.map(x=>x.code),report.projected.pending.map(x=>x.code));
+          for(const [file,data] of [['.claim.json',claim],['.json',report]])writeFileSync(process.argv[2]+'/'+runId+file,JSON.stringify(data),{mode:0o600});
+          ENDJS
+          node tests/proof-paris.mjs "$RUNNER_TEMP/pair"
+          git -C calibration-source archive HEAD server | tar -x
+          npm --prefix mobile ci --no-audit --no-fund
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web playwright-core
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-live-rehearsal EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/out"
+      - name: Synthetic replay and screenshots
+        run: |
+          export CHROME_BIN="$(which google-chrome)"
+          export RIHLA_CAL06_COPY_DIR="$RUNNER_TEMP/pair"
+          export RIHLA_CAL06_CLAIM_SHA256="$(sha256sum "$RUNNER_TEMP"/pair/*.claim.json|cut -d' ' -f1)"
+          export RIHLA_CAL06_REPORT_SHA256="$(sha256sum "$RUNNER_TEMP"/pair/*20270202.json|cut -d' ' -f1)"
+          sed -i '/^async function parisDays/i let shots=0;' mobile/scripts/check-recorded-trip.mjs
+          sed -i '/^async function parisDays/,/^async function caseChecks/{/await selectDay(n);/a\  if(n===3||n===5)await page.screenshot({path:"proof/stage-"+(++shots)+"-day-"+n+".png",fullPage:true});
+          }' mobile/scripts/check-recorded-trip.mjs
+          sed -i 's/])}catch{/])}catch(err){console.error(err.stack);/' mobile/scripts/check-traveler-cases.mjs
+          node mobile/scripts/check-traveler-cases.mjs "$RUNNER_TEMP/out" --recover-cal06
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-paris
+          path: proof/*.png
+          retention-days: 7
+      - name: Offline normal and dropped response
+        if: always()
+        run: |
+          export CHROME_BIN="$(which google-chrome)"
+          node mobile/scripts/check-traveler-cases.mjs "$RUNNER_TEMP/out"
