@@ -39,3 +39,53 @@ export function referenceExcursionChain(day,segments,occupied=new Set()){
  }
  return next===segments.length?{day:{...day,legs},anchors}:null;
 }
+
+// A V3 endpoint can carry its explicit local station reference as a
+// terminal "(id)" in the name. Read that token literally; the display
+// name, address and similarity of times are never identity evidence.
+export function explicitStationReference(place){
+ const name=place?.name;
+ if(typeof name!=='string'||!name.endsWith(')'))return null;
+ const open=name.lastIndexOf('(');
+ if(open<1||!name.slice(0,open).trim())return null;
+ const token=name.slice(open+1,-1);
+ return /^[^\s()\p{C}]+$/u.test(token)?token:null;
+}
+function stationPair(segments,occupied){
+ if(segments.length!==2||segments[0].id===segments[1].id)return null;
+ const [out,back]=segments,a=explicitStationReference(out.fromPlace),b=explicitStationReference(out.toPlace);
+ if(a===null||b===null||a===b||occupied.has(a)||occupied.has(b))return null;
+ if(explicitStationReference(back.fromPlace)!==b||explicitStationReference(back.toPlace)!==a)return null;
+ const canonical=new Set(segments.flatMap(s=>[s.id+':from',s.id+':to']));
+ if(canonical.has(a)||canonical.has(b)||[...canonical].some(id=>occupied.has(id)))return null;
+ return {a,b,out,back,canonical};
+}
+function uniqueAdjacentStationGap(legs,from,to){
+ const arrivals=legs.map((leg,index)=>leg.toId===from?index:-1).filter(index=>index!==-1);
+ const departures=legs.map((leg,index)=>leg.fromId===to?index:-1).filter(index=>index!==-1);
+ if(arrivals.length!==1||departures.length!==1||departures[0]!==arrivals[0]+1)return null;
+ return arrivals[0];
+}
+// Resolve all four directional occurrences together, never a subset.
+// A separate full-chain check validates the resulting times and order
+// before the projection uses these aliases.
+export function referenceExcursionStationAliases(day,segments,occupied){
+ const pair=stationPair(segments,occupied);
+ if(!pair)return null;
+ const {a,b,out,back,canonical}=pair;
+ if(day.legs.some(leg=>canonical.has(leg.fromId)||canonical.has(leg.toId)))return null;
+ const outward=uniqueAdjacentStationGap(day.legs,a,b),returning=uniqueAdjacentStationGap(day.legs,b,a);
+ if(outward===null||returning===null||returning<=outward+1)return null;
+ const changes=[],legs=day.legs.map((leg,index)=>{
+  let {fromId,toId}=leg;
+  if(index===outward)toId=out.id+':from';
+  if(index===outward+1)fromId=out.id+':to';
+  if(index===returning)toId=back.id+':from';
+  if(index===returning+1)fromId=back.id+':to';
+  if(fromId===leg.fromId&&toId===leg.toId)return leg;
+  changes.push({dayId:day.id,legId:leg.id,fromId,toId});
+  return {...leg,fromId,toId};
+ });
+ const candidate={...day,legs};
+ return referenceExcursionChain(candidate,segments,occupied)?{day:candidate,changes}:null;
+}

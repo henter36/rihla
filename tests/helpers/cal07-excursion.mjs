@@ -30,14 +30,15 @@ import {join} from 'node:path';
 import {wholePilotPreflight} from '../../server/reference-whole-pilot-runner.mjs';
 import {wholeReferencePilotReport} from '../../server/reference-whole-pilot-report.mjs';
 import {REHEARSAL} from '../../server/reference-whole-pilot-selection.mjs';
+function conditionalFields(raw){
+ raw.days[3].visits[0].kind='event';
+ const origin=raw.days.at(-1),leg=raw.days[1].legs[0];
+ origin.legs=[{...leg,id:'origin-pending',fromId:origin.id+':start',toId:origin.id+':end',departAt:null,arriveAt:null,durationMinutes:null,duration:unknown}];
+}
 const sha=text=>createHash('sha256').update(text).digest('hex');
 export function createCal07RepairFixture({fixture,transformClaims}={}){
  const x=fixture??fullExcursion(),{raw,input}=x;
- if(!fixture){
-  raw.days[3].visits[0].kind='event';
-  const origin=raw.days.at(-1),leg=raw.days[1].legs[0];
-  origin.legs=[{...leg,id:'origin-pending',fromId:origin.id+':start',toId:origin.id+':end',departAt:null,arriveAt:null,durationMinutes:null,duration:unknown}];
- }
+ if(!fixture)conditionalFields(raw);
  transformClaims?.(raw);
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-cal07-repair-')));
  const cleanup=()=>rmSync(directory,{recursive:true,force:true});
@@ -57,4 +58,26 @@ export function createCal07RepairFixture({fixture,transformClaims}={}){
  writeFileSync(claimPath,claimText,{mode:0o600});writeFileSync(reportPath,reportText,{mode:0o600});
  return {env,input,raw,claimText,reportText,claimPath,reportPath,report,cleanup,options:{directory,claimSha256:sha(claimText),reportSha256:sha(reportText)}};
  }catch(error){cleanup();throw error;}
+}
+
+// Raw V3 shape disclosed by the operator: literal station references in
+// the two main segments, not pre-rewritten daily endpoint identifiers.
+export function stationReferenceExcursion(){
+ const fixture=fullExcursion(),{day,out,back}=fixture;
+ const first=day.visits[0],second={...structuredClone(first),id:'station-proof-second-visit',start:795,durationMinutes:45};
+ day.visits.push(second);
+ const [approach,arrive,leave,returnToBase]=day.legs;
+ const time=clock=>day.date+'T'+clock+':00+09:00';
+ Object.assign(approach,{fromId:'start',toId:'station-A'});
+ arrive.fromId='station-B';
+ Object.assign(leave,{fromId:second.id,toId:'station-B'});
+ Object.assign(returnToBase,{fromId:'station-A',toId:'end'});
+ day.legs.splice(2,0,{...arrive,id:'station-proof-local',fromId:first.id,toId:second.id,
+  departAt:time('12:10'),arriveAt:time('12:25'),durationMinutes:15});
+ out.fromPlace={...out.fromPlace,name:'Synthetic base station (station-A)'};
+ out.toPlace={...out.toPlace,name:'Synthetic away station (station-B)'};
+ back.fromPlace={...back.fromPlace,name:'Synthetic away station (station-B)'};
+ back.toPlace={...back.toPlace,name:'Synthetic base station (station-A)'};
+ conditionalFields(fixture.raw);
+ return fixture;
 }

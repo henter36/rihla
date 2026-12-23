@@ -5,7 +5,7 @@
 import {localInstant} from './research-transport.mjs';
 import {inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
 import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
-import {referenceExcursionChain} from './reference-whole-leg-chains.mjs';
+import {referenceExcursionChain,referenceExcursionStationAliases,explicitStationReference} from './reference-whole-leg-chains.mjs';
 import {referenceDateCoverage} from './reference-partial-body.mjs';
 
 const DAY=86400000,MINUTE=60000;
@@ -101,17 +101,37 @@ function dayTrip(journey,days,stops){
  if(!day||!journey.dayBindings.some(b=>b.dayId===day.id&&b.stopId===away.id))return null;
  return {base,day,edges};
 }
-function excursionValidation(journey,days,trip){
- if(!trip)return null;
- const reserved=new Set(['origin','start','end',...journey.stops.map(s=>s.id),
+function excursionReservedIds(journey,days){
+ return new Set(['origin','start','end',...journey.stops.map(s=>s.id),
   ...journey.travelSegments.map(s=>s.id),...journey.lodging.flatMap(g=>[g.id,...g.options.map(o=>o.id)]),
   ...days.flatMap(day=>[day.id,day.id+':start',day.id+':end',...day.visits.map(v=>v.id),
    ...day.legs.map(l=>l.id),...day.preliminaryOptions.map(o=>o.id)])]);
- return referenceExcursionChain(trip.day,journey.travelSegments.slice(1,3),reserved);
+}
+function excursionValidation(journey,days,trip){
+ if(!trip)return null;
+ return referenceExcursionChain(trip.day,journey.travelSegments.slice(1,3),excursionReservedIds(journey,days));
 }
 export function wholeExcursionValidation(journey,days){
  const trip=dayTrip(journey,days,new Map(journey.stops.map(s=>[s.id,s])));
  return excursionValidation(journey,days,trip);
+}
+// Only the already recognised, uniquely bound same-day A→B→A topology
+// is eligible. Other subjects/segments/days cannot compete for these IDs.
+export function wholeExcursionStationAliases(journey,days){
+ const stops=new Map(journey.stops.map(s=>[s.id,s]));
+ const trip=dayTrip(journey,days,stops);
+ if(!trip||stops.size!==journey.stops.length||new Set(journey.travelSegments.map(s=>s.id)).size!==journey.travelSegments.length)return null;
+ if(days.filter(d=>d.id===trip.day.id||d.date===trip.day.date).length!==1||
+  journey.dayBindings.filter(b=>b.dayId===trip.day.id).length!==1)return null;
+ const occupied=excursionReservedIds(journey,days);
+ for(const day of days)if(day!==trip.day)for(const leg of day.legs){
+  occupied.add(leg.fromId);occupied.add(leg.toId);
+ }
+ for(const segment of [journey.travelSegments[0],journey.travelSegments[3]]){
+  occupied.add(explicitStationReference(segment.fromPlace));
+  occupied.add(explicitStationReference(segment.toPlace));
+ }
+ return referenceExcursionStationAliases(trip.day,journey.travelSegments.slice(1,3),occupied);
 }
 function tripWindowIssue(interval,day,outward,minutes,fullDay){
  try{

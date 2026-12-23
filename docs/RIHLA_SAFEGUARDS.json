@@ -7238,12 +7238,12 @@
     {
       "id": "research.whole-excursion-segment-endpoints",
       "area": "الرحلة الكاملة",
-      "rule": "الرحلة اليومية المثبتة A→B→A تقبل نطاق الزيارة أو اليوم الكامل بشرط ربط الأطراف الصريحة لمقطعي النقل الرئيسي بالمعرف segment.id:from وsegment.id:to دون تصادم أو تكرار. يدخل النقل الرئيسي سلسلة تحقق افتراضية فقط، ويظل الرد يحتفظ بالانتقالات الرئيسية واليومية منفصلة. لا تخمين من الاسم أو التوقيت؛ ترفض الهوية الخاطئة والتعارض الحقيقي.",
+      "rule": "الرحلة اليومية المثبتة A→B→A تقبل نطاق الزيارة أو اليوم الكامل بشرط ربط الأطراف الصريحة لمقطعي النقل الرئيسي بالمعرف segment.id:from وsegment.id:to دون تصادم أو تكرار. يدخل النقل الرئيسي سلسلة تحقق افتراضية فقط، ويظل الرد يحتفظ بالانتقالات الرئيسية واليومية منفصلة. لا تخمين من الاسم أو التوقيت؛ ترفض الهوية الخاطئة والتعارض الحقيقي. يجوز تطبيع المرجع الصريح في نهاية اسم المحطة (id) عند تطابق المعرّفين المختلفين تمامًا في اتجاه الذهاب وعكسه، وتفرّد مواضع الربط وعدم تصادمها مع أي هوية أو مرجع آخر، ونجاح تحقق السلسلة الزمنية كاملة بعد التطبيع. لا تعتمد مشابهة الأسماء، ولا تعدّل الأصل أو إعادة عرض التقرير التاريخي.",
       "value": "معرف طرف صريح، ترتيب النموذج، لا نقل أو موعد جديد",
       "decision": {
         "by": "owner",
         "date": "2026-12-23",
-        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7990390743"
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7990390743؛ https://github.com/henter36/rihla/issues/603#issuecomment-7993314467"
       },
       "evidence": [
         {
@@ -7257,9 +7257,29 @@
         {
           "file": "tests/reference-cal07-conditional-fields.test.mjs",
           "contains": "full-day main segment anchor errors and timing overlaps cannot pass"
+        },
+        {
+          "file": "server/reference-whole-leg-chains.mjs",
+          "contains": "referenceExcursionStationAliases"
+        },
+        {
+          "file": "server/reference-whole-journey-diagnostics.mjs",
+          "contains": "wholeExcursionStationAliases"
+        },
+        {
+          "file": "server/reference-whole-endpoint-aliases.mjs",
+          "contains": "normalizeStationProof"
+        },
+        {
+          "file": "tests/reference-cal07-conditional-fields.test.mjs",
+          "contains": "raw V3 station suffix identifiers are resolved"
+        },
+        {
+          "file": "tests/reference-cal07-conditional-fields.test.mjs",
+          "contains": "pinned historical raw station report is recovered"
         }
       ],
-      "gap": "إثبات ارتباط معرفات الأصل الخاص CAL07 مطلوب محليًا؛ لا يدّعى قبول تشغيل حي من العينة الاصطناعية."
+      "gap": "نجحت العينة الاصطناعية المبنية على البنية المصرّح بها؛ يبقى إثبات التشغيل الأصلي الخاص CAL07 على جهاز المالك دون مزود."
     },
     {
       "id": "research.whole-event-conditional-retention",

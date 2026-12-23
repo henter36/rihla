@@ -146,3 +146,80 @@ test('a claimed numeric duration cannot become null merely to escape validation'
  leg.durationMinutes=null;leg.duration={basis:'model_estimate',citations:[]};
  assert.equal(project(raw).status,'review_needed');
 });
+
+import {stationReferenceExcursion} from './helpers/cal07-excursion.mjs';
+import {normalizeWholeReferenceEndpoints} from '../server/reference-whole-endpoint-aliases.mjs';
+
+test('raw V3 station suffix identifiers are resolved from the explicit round trip, not the station names',()=>{
+ const x=stationReferenceExcursion(),{raw,day,out,back}=x,before=structuredClone(raw);
+ const result=project(raw,x.input);
+ assert.equal(result.status,'conditional_draft',JSON.stringify(result.issues));
+ const actual=result.journey.referencePlan.days[2];
+ assert.deepEqual(actual.legs.map(l=>[l.id,l.fromId,l.toId]),[
+  [day.legs[0].id,day.id+':start',out.id+':from'],
+  [day.legs[1].id,out.id+':to',day.visits[0].id],
+  [day.legs[2].id,day.visits[0].id,day.visits[1].id],
+  [day.legs[3].id,day.visits[1].id,back.id+':from'],
+  [day.legs[4].id,back.id+':to',day.id+':end']
+ ]);
+ assert.deepEqual(actual.legs.map(l=>[l.mode,l.departAt,l.arriveAt,l.durationMinutes,l.note]),
+  day.legs.map(l=>[l.mode,l.departAt,l.arriveAt,l.durationMinutes,l.note]));
+ assert.deepEqual(result.journey.travelSegments.map(s=>[s.id,s.fromPlace.name,s.toPlace.name]),
+  raw.journey.travelSegments.map(s=>[s.id,s.fromPlace.name,s.toPlace.name]));
+ assert.deepEqual(raw,before);
+ assert.equal(project(raw,x.input,{legacyCal07:true,legacyIncompleteBoundaries:true}).status,'review_needed');
+});
+
+test('a raw station reference with missing, conflicting, mixed, reused or misordered explicit identity stays review-only',()=>{
+ for(const [name,alter] of [
+  ['no explicit suffix',x=>{x.out.fromPlace.name='station-A'}],
+  ['wrong reverse reference',x=>{x.back.toPlace.name='Synthetic base (station-C)'}],
+  ['same reference both stations',x=>{x.out.toPlace.name='Synthetic away (station-A)';x.back.fromPlace.name='Synthetic away (station-A)'}],
+  ['not a terminal suffix',x=>{x.out.fromPlace.name+=' trailing text'}],
+  ['case mismatch',x=>{x.day.legs[0].toId='Station-A'}],
+  ['mixed canonical and raw',x=>{x.day.legs[0].toId=x.out.id+':from'}],
+  ['collision with visit',x=>{x.day.visits[1].id='station-A'}],
+  ['collision with lodging',x=>{x.raw.journey.lodging[0].options[0].id='station-B'}],
+  ['station occurrence elsewhere',x=>{x.raw.days[1].legs[0].toId='station-A'}],
+  ['competing main endpoint',x=>{x.raw.journey.travelSegments[0].toPlace.name='Other proposed terminal (station-A)'}],
+  ['duplicate raw occurrence',x=>{x.day.legs[2].fromId='station-A'}],
+  ['swapped raw pair',x=>{[x.day.legs[0],x.day.legs[3]]=[x.day.legs[3],x.day.legs[0]]}],
+  ['overlap at the outbound station',x=>{x.day.legs[0].arriveAt=x.day.date+'T09:20:00+09:00';x.day.legs[0].durationMinutes=20}],
+  ['wrong main direction',x=>{x.out.fromStopId=x.out.toStopId}]
+ ]){
+  const x=stationReferenceExcursion();alter(x);
+  const before=structuredClone(x.raw),result=project(x.raw,x.input);
+  assert.equal(result.status,'review_needed',name);
+  assert.deepEqual(x.raw,before,name);
+  const normalized=normalizeWholeReferenceEndpoints(x.raw).plan.days[2];
+  // A failed proof must not replace any raw station reference with an
+  // inferred main segment endpoint, even in the review-only candidate.
+  for(const leg of normalized.legs){
+   const original=x.day.legs.find(l=>l.id===leg.id);
+   if(original?.fromId.startsWith('station-'))assert.equal(leg.fromId,original.fromId,name);
+   if(original?.toId.startsWith('station-'))assert.equal(leg.toId,original.toId,name);
+  }
+ }
+});
+
+test('pinned historical raw station report is recovered without rewriting either file or dispatching',async t=>{
+ const x=stationReferenceExcursion(),pair=paired(t,x),{input}=pair;
+ assert.deepEqual(replayWholeReferencePilot(pair.claimText,pair.reportText,{env:pair.env}).projection,pair.report.projected);
+ const host=createCal07RepairServer(pair.options);t.after(()=>host.close());const call=await hostCall(host);
+ assert.equal((await call('/itineraries/jobs/'+input.requestId)).status,'draft_ready');
+ const path='/itineraries/'+input.requestId,{journey,trip}=await call(path);
+ assert.equal(journey.referencePlan.days[3].visits[0].kind,'event');
+ assert.equal(journey.referencePlan.days.at(-1).legs[0].durationMinutes,null);
+ await call(path+'/approve',{baseRevision:1,saveMode:'planning',acceptTentativeActivities:true},201);
+ const saved='/trips/'+trip.id,opened=await call(saved+'/model');assert.deepEqual(opened.journey,journey);
+ const visit=journey.referencePlan.days[1].visits[0],command={baseRevision:2,activityId:visit.id,proposedStart:visit.start+15};
+ const preview=await call(saved+'/reference-visit-edit/preview',command);
+ await call(saved+'/reference-visit-edit/approve',{...command,previewFingerprint:preview.previewFingerprint});
+ const edited=await call(saved+'/model');assert.equal(edited.revision,3);
+ assert.deepEqual(edited.journey.referencePlan.days.slice(2),journey.referencePlan.days.slice(2));
+ assert.deepEqual(edited.journey.travelSegments,journey.travelSegments);
+ assert.deepEqual(edited.journey.lodging,journey.lodging);
+ assert.equal(host.generationCalls(),0);
+ assert.equal(readFileSync(pair.claimPath,'utf8'),pair.claimText);
+ assert.equal(readFileSync(pair.reportPath,'utf8'),pair.reportText);
+});
