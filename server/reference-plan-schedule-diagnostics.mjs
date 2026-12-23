@@ -3,6 +3,7 @@
 // coordinator can ask the model to correct it within its authorized budget.
 import {localInstant} from './research-transport.mjs';
 import {incompleteReferenceLeg} from './reference-partial-task-definition.mjs';
+import {partitionReferenceHotelChain} from './reference-whole-leg-chains.mjs';
 const minute=(value,max=1440)=>Number.isSafeInteger(value)&&value>=0&&value<=max;
 const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
  Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
@@ -116,7 +117,34 @@ function hotelAnchor(day,format,selected,stay,legacyHotel){
  const split=localMinute(arrive,day,format);
  return {id:selected,start:split,finish:split,backwards:depart<arrive};
 }
-function legIssues(day,format,checkLeg,selected,stay,legacyHotel){
+// Each gap between actual scheduled visits has one ordered path. An
+// intermediate hotel's two timestamps bound a possible stay. A running
+// earliest completion is only a proof of feasibility, never stored.
+function chainGapIssues(gap,day,format,stay){
+ const {from,to,legs}=gap,issues=[];
+ let cursor,upper;
+ try{cursor=boundary(day,from.finish);upper=boundary(day,to.start)}
+ catch{return [issue('LEG_DAY_REPRESENTATION_REVIEW',day.id,legs[0].id)]}
+ if(stay){cursor=Math.max(cursor,stay.start??cursor);upper=Math.min(upper,stay.end??upper)}
+ for(const leg of legs){
+  const values=partialTimingValues(leg);
+  const localCode=partialLegTimeIssue(leg,day,format,from,to,stay);
+  const code=localCode??(values?partialWindowIssue(values,cursor,upper):'LEG_TIME_ARITHMETIC');
+  if(code){issues.push(issue(code,day.id,leg.id));break}
+  const {depart,arrive,duration}=values;
+  cursor=arrive??((depart??cursor)+(duration??0)*60000);
+ }
+ return issues;
+}
+function generalHotelIssues(day,format,stay,chainHotels){
+ if(!chainHotels||!day.legs.some(l=>chainHotels.has(l.fromId)||chainHotels.has(l.toId)))return null;
+ const gaps=partitionReferenceHotelChain(day,chainHotels);
+ if(!gaps)return null;
+ return gaps.flatMap(gap=>chainGapIssues(gap,day,format,stay));
+}
+function legIssues(day,format,checkLeg,selected,stay,legacyHotel,chainHotels){
+ const chain=generalHotelIssues(day,format,stay,chainHotels);
+ if(chain)return chain;
  const anchors=[{id:day.id+':start',finish:day.start},
   ...day.visits.map(v=>({id:v.id,start:v.start,finish:v.start+v.durationMinutes})),
   {id:day.id+':end',start:day.end}];
@@ -133,9 +161,14 @@ function legIssues(day,format,checkLeg,selected,stay,legacyHotel){
   else if(edge.from.backwards||edge.from.chainIssue)issues.push(issue(edge.from.chainIssue??'LEG_WINDOW_CONFLICT',day.id,leg.id));
  }
  for(const {to} of expected.values()){issues.push(issue('LEG_MISSING',day.id,to.id))}
+ // A malformed hotel path cannot pass by treating the original edges as an
+ // unordered set. The legacy reader keeps its historical diagnostics.
+ if(chainHotels&&day.legs.some(l=>chainHotels.has(l.fromId)||chainHotels.has(l.toId))&&!issues.length){
+  issues.push(issue('LEG_ADJACENCY_REVIEW',day.id,day.legs[0]?.id??null));
+ }
  return issues;
 }
-function inspectSchedule(plan,checkLeg,hotels,stayWindows,legacyHotel){
+function inspectSchedule(plan,checkLeg,hotels,stayWindows,legacyHotel,chainHotels){
  const issues=[],seenDays=new Set(),seenSubjects=new Set();let previous='';
  for(const day of plan.days){
   const format=formatter(day.zone);
@@ -148,11 +181,11 @@ function inspectSchedule(plan,checkLeg,hotels,stayWindows,legacyHotel){
    if(seenSubjects.has(subject.id)){issues.push(issue('SUBJECT_ID_DUPLICATE',day.id,subject.id))}
    seenSubjects.add(subject.id);
   }
-  issues.push(...visitIssues(day),...legIssues(day,format,checkLeg,hotels?.get(day.id),stayWindows?.get(day.id),legacyHotel));
+  issues.push(...visitIssues(day),...legIssues(day,format,checkLeg,hotels?.get(day.id),stayWindows?.get(day.id),legacyHotel,chainHotels?.get(day.id)));
  }
  return issues;
 }
 
 // Existing callers stay strict; only the new task reader uses partial checks.
 export function inspectReferenceSchedule(plan){return inspectSchedule(plan,legTimeIssue)}
-export function inspectPartialReferenceSchedule(plan,hotels,stayWindows,{legacyHotel=false}={}){return inspectSchedule(plan,partialLegTimeIssue,hotels,stayWindows,legacyHotel)}
+export function inspectPartialReferenceSchedule(plan,hotels,stayWindows,{legacyHotel=false,chainHotels}={}){return inspectSchedule(plan,partialLegTimeIssue,hotels,stayWindows,legacyHotel,chainHotels)}

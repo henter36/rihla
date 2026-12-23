@@ -22,7 +22,7 @@ import {calibrationApproval} from './reference-whole-pilot-approval.mjs';
 import {liveCalibration,REHEARSAL} from './reference-whole-pilot-selection.mjs';
 import {wholePilotPreflight} from './reference-whole-pilot-runner.mjs';
 import {wholeOperatorTripPath} from './reference-whole-operator-store.mjs';
-import {readCal04Repair} from './reference-cal04-repair.mjs';
+import {readCal04Repair,readCal05Repair} from './reference-cal04-repair.mjs';
 
 const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-whole-journey-v2.json',import.meta.url),'utf8'));
 const fail=code=>Object.assign(new Error(code),{code});
@@ -446,11 +446,14 @@ export function createWholeReferenceOperatorServer({env=process.env,clock=Date.n
 // Separate non-dispatchable local repair host. The original pair is read
 // once; all writes use the normal owner ledger in temporary private storage.
 // No paid authorization, original usage DB or provider transport is opened.
-export function createCal04RepairServer({directory,claimSha256,reportSha256,clock=Date.now,sessionClock=Date.now}={}){
- const repair=readCal04Repair({directory,claimSha256,reportSha256});
+function createConsumedRepairServer({directory,claimSha256,reportSha256,clock=Date.now,sessionClock=Date.now}={},readRepair){
+ const repair=readRepair({directory,claimSha256,reportSha256});
  const operator={input:repair.input,repair,tripPath:null,
   health:{...health,mode:'whole-reference-operator-pilot',liveCalibrationRun:repair.runId,
    providerResponses:'operator-pilot-recorded',calibrationRepair:true},
   evidence:()=>structuredClone(repair.evidence)};
  return createLocalWholeServer({clock,sessionClock,operator});
 }
+
+export function createCal04RepairServer(options){return createConsumedRepairServer(options,readCal04Repair)}
+export function createCal05RepairServer(options){return createConsumedRepairServer(options,readCal05Repair)}

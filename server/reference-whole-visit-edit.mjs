@@ -2,6 +2,8 @@
 // No model/provider, booking, route registration or independent evidence.
 import {localInstant} from './research-transport.mjs';
 import {prepareWholeReferenceDraft,readWholeReferenceTripRecord} from './reference-whole-journey-snapshot.mjs';
+import {wholeHotelChainIds} from './reference-whole-journey-diagnostics.mjs';
+import {partitionReferenceHotelChain} from './reference-whole-leg-chains.mjs';
 
 const MINUTE=60000,DAY=86400000;
 const fail=code=>Object.assign(new Error(code),{code});
@@ -74,6 +76,28 @@ function visitApproach(journey,day,visit,prev,lower){
  if(!Number.isFinite(depart)||depart<Date.parse(arrival.arriveAt))throw fail('REFERENCE_EDIT_TRANSPORT_REVIEW');
  return {leg,lower:Math.max(lower,depart)};
 }
+// An approved chain may contain a hotel before or after this visit. Keep
+// every other leg and the planned stay intact. Never move out of a hotel
+// earlier, or arrive there later, to accommodate a relocated visit.
+function hotelEditBounds(journey,day,index,lower,upper){
+ const eligible=wholeHotelChainIds(journey,journey.referencePlan.days).get(day.id);
+ const gaps=partitionReferenceHotelChain(day,eligible);
+ if(!gaps)return null;
+ const incoming=gaps[index].legs,outgoing=gaps[index+1].legs;
+ const inLeg=incoming.at(-1),outLeg=outgoing[0];
+ let earliest=lower,latest=upper;
+ if(incoming.length>1){
+  const arrival=Date.parse(incoming.at(-2).arriveAt),depart=Date.parse(inLeg.departAt);
+  if(!Number.isFinite(arrival)||!Number.isFinite(depart)||depart<arrival)throw fail('REFERENCE_EDIT_TRANSPORT_REVIEW');
+  earliest=Math.max(earliest,depart);
+ }
+ if(outgoing.length>1){
+  const arrive=Date.parse(outLeg.arriveAt),departure=Date.parse(outgoing[1].departAt);
+  if(!Number.isFinite(arrive)||!Number.isFinite(departure)||arrive>departure)throw fail('REFERENCE_EDIT_TRANSPORT_REVIEW');
+  latest=Math.min(latest,arrive);
+ }
+ return {incoming:inLeg,outgoing:outLeg,earliest,latest};
+}
 function editDay(journey,day,visit,start){
  if(start===visit.start)throw invalid();
  const end=start+visit.durationMinutes;
@@ -82,15 +106,19 @@ function editDay(journey,day,visit,start){
  const upper=boundary(day,next?next.start:day.end);
  const from=boundary(day,start),to=boundary(day,end);
  if(from<lower||to>upper||to<=from)throw windowConflict();
- const {leg:incoming,lower:earliest}=visitApproach(journey,day,visit,prev,lower);
- const outgoing=adjacentLeg(day,visit.id,next?.id??day.id+':end');
- const newIn=plannedEdge(incoming,earliest,from,'incoming'),newOut=plannedEdge(outgoing,to,upper,'outgoing');
+ let edges=hotelEditBounds(journey,day,index,lower,upper);
+ if(!edges){
+  const approach=visitApproach(journey,day,visit,prev,lower);
+  edges={incoming:approach.leg,earliest:approach.lower,outgoing:adjacentLeg(day,visit.id,next?.id??day.id+':end'),latest:upper};
+ }
+ const {incoming,outgoing,earliest,latest}=edges;
+ const newIn=plannedEdge(incoming,earliest,from,'incoming'),newOut=plannedEdge(outgoing,to,latest,'outgoing');
  const changedLegs=new Map([[incoming.id,newIn],[outgoing.id,newOut]]);
  const updated={...day,visits:day.visits.map(row=>row.id===visit.id?{...row,start}:row),
   legs:day.legs.map(row=>changedLegs.get(row.id)??row)};
  return {updated,impact:{dayId:day.id,previousStart:visit.start,proposedStart:start,proposedEnd:end,
   nextActivityId:next?.id??null,nextProtected:next?.kind==='protected',
-  gapMinutes:(upper-Date.parse(newOut.arriveAt))/MINUTE,
+  gapMinutes:(latest-Date.parse(newOut.arriveAt))/MINUTE,
   legs:[legImpact(incoming,newIn),legImpact(outgoing,newOut)],
   timingBasis:'unchecked_existing_estimate',openingHoursVerified:false}};
 }
