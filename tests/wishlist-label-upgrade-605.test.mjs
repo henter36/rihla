@@ -23,7 +23,10 @@ const OLD={name:'اسم سابق بلا مصدر',address:'عنوان سابق �
 function fixture(t){
  const dir=mkdtempSync(join(tmpdir(),'rihla-label-')),path=join(dir,'live.sqlite'),handles=[];
  const keep=handle=>{handles.push(handle);return handle};
- t.after(()=>{for(const handle of handles.toReversed())handle.close();rmSync(dir,{recursive:true,force:true})});
+ t.after(()=>{
+  for(const handle of handles.toReversed()){handle.close()}
+  rmSync(dir,{recursive:true,force:true});
+ });
  const time={now:start},clock=()=>time.now;
  const sessions=keep(openSessions(path,{clock}));
  const open=(ownerId,file=path)=>keep(openOwnedStore(file,{ownerId,clock}));
