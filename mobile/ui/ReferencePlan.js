@@ -15,7 +15,7 @@ const ltr=text=>`\u2066${text}\u2069`;
 // One card per activity (#21 UX review): when, how long, where, and what is still unchecked.
 function Visit({v}){
  const facts=[v.length,v.opening,v.price,v.availability].filter(Boolean);
- return <View style={s.card} accessibilityLabel={`${v.time} ${v.title}`}>
+ return <View testID="schedule-visit" style={s.card} accessibilityLabel={`${v.time} ${v.title}`}>
   <View style={s.top}>
    <Txt style={s.time}>{ltr(v.time)}</Txt>
    {v.fixed&&<Txt style={s.pill}>موعدك الثابت</Txt>}
@@ -40,7 +40,7 @@ function Visit({v}){
 const ltrIfClock=t=>t.replace(/\d{2}:\d{2}–\d{2}:\d{2}/,m=>ltr(m));
 function Leg({l}){
  if(l.unverified){return <View style={s.unknown}><Txt weight="bold">{l.text}</Txt><Txt>{l.note}</Txt></View>}
- return <View style={s.leg} accessibilityLabel={['انتقال',l.text,l.window,l.note,l.stop].filter(Boolean).join(' ')}>
+ return <View testID={l.main?"schedule-main":"schedule-leg"} style={s.leg} accessibilityLabel={['انتقال',l.text,l.window,l.note,l.stop].filter(Boolean).join(' ')}>
   <View style={s.legLine}/>
   <View style={s.grow}>
    <Txt style={s.muted}>{l.text}</Txt>

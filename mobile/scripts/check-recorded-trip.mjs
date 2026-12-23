@@ -1,4 +1,4 @@
-// Local CAL-04 to CAL-06 copy only. The caller suppresses browser errors (which may
+// Local CAL-04 to CAL-07 copy only. The caller suppresses browser errors (which may
 // contain private text). Return counts and booleans, never itinerary data.
 import assert from 'node:assert/strict';
 import {isDeepStrictEqual as same} from 'node:util';
@@ -84,6 +84,8 @@ async function parisDays(page,j,selectDay){
  }
 }
 async function caseChecks(number){
+ if(number==='07')return {checkDays:(await import('./recorded-tokyo.mjs')).tokyoDays,
+  evidence:{excursionOrdered:true,stationLinks:true,eventWithTransfers:true,checkoutUnchanged:true,unknownDuration:true}};
  if(number==='06')return {checkDays:parisDays,evidence:{checkoutUnchanged:true,fixedUnchanged:true}};
  if(number==='05')return {checkDays:(await import('./recorded-cape-town.mjs')).capeTownDays,evidence:{hotelStopsUnchanged:true}};
  return {checkDays:madridDays,evidence:{pradoUnchanged:true}};

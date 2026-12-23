@@ -2,8 +2,14 @@
 // leg and the very next outgoing leg. Never key the route by the hotel id.
 const {minutes}=require('./format.cjs');
 
-function boundHotel(j,day,id){
+const {excursionDay,overnightBase}=require('./excursion-route.cjs');
+function nightBinding(j,day){
   const binding=j.dayBindings.find(b=>b.dayId===day.id);
+  const base=overnightBase(excursionDay(j),day);
+  return base && binding ? {...binding,stopId:base.id} : binding;
+}
+function boundHotel(j,day,id){
+  const binding=nightBinding(j,day);
   if(!binding || binding.stopId==='origin')return null;
   const groups=j.lodging.filter(g=>g.chosenOptionId===id && g.stopId===binding.stopId);
   if(groups.length!==1)return null;
@@ -14,15 +20,20 @@ function boundHotel(j,day,id){
   if(options.length!==1 || !group.options.includes(options[0]))return null;
   return options[0];
 }
+function previousDay(j,day){
+  const days=j.referencePlan.days;
+  return days[days.indexOf(day)-1];
+}
 function previousNight(j,day,group){
-  const days=j.referencePlan.days,prev=days[days.indexOf(day)-1];
+  const prev=previousDay(j,day);
   if(!prev || Date.parse(day.date)-Date.parse(prev.date)!==86400000)return false;
-  return group.nights.includes(prev.date) && j.dayBindings.some(b=>b.dayId===prev.id && b.stopId===group.stopId && b.lodgingGroupId===group.id);
+  const b=nightBinding(j,prev);
+  return group.nights.includes(prev.date) && b!=null && b.stopId===group.stopId && b.lodgingGroupId===group.id;
 }
 function ordered(a,b){
   // Bounds for validation only. A missing clock stays missing on screen.
-  const arrival=a.arriveAt===null?Date.parse(a.departAt)+a.durationMinutes*60000:Date.parse(a.arriveAt);
-  const departure=b.departAt===null?Date.parse(b.arriveAt)-b.durationMinutes*60000:Date.parse(b.departAt);
+  const arrival=a.arriveAt===null && a.durationMinutes!==null?Date.parse(a.departAt)+a.durationMinutes*60000:Date.parse(a.arriveAt);
+  const departure=b.departAt===null && b.durationMinutes!==null?Date.parse(b.arriveAt)-b.durationMinutes*60000:Date.parse(b.departAt);
   return !Number.isFinite(arrival)||!Number.isFinite(departure)||arrival<=departure;
 }
 function addStop(stops,j,day,a,b){
@@ -35,6 +46,11 @@ function addStop(stops,j,day,a,b){
   stops.set(a.id,{hotel,next:b});
   return true;
 }
+function fitsVisitGap(day,index,knownDuration){
+  const prev=day.visits[index-1],next=day.visits[index];
+  const earliest=prev?prev.start+prev.durationMinutes:day.start;
+  return knownDuration<=(next?.start??day.end)-earliest;
+}
 function hotelStops(j,day){
   const stops=new Map();
   const anchors=[day.id+':start',...day.visits.map(v=>v.id),day.id+':end'];
@@ -46,15 +62,13 @@ function hotelStops(j,day){
   let index=0,from=anchors[0],duration=0;
   for(const [i,leg] of day.legs.entries()){
     if(index>=anchors.length-1 || from!==leg.fromId || from===leg.toId)return null;
-    duration+=leg.durationMinutes;
+    if(leg.durationMinutes!==null)duration+=leg.durationMinutes;
     from=leg.toId;
     if(from!==anchors[index+1]){
       if(!addStop(stops,j,day,leg,day.legs[i+1]))return null;
       continue;
     }
-    const prev=day.visits[index-1],next=day.visits[index];
-    const earliest=prev?prev.start+prev.durationMinutes:day.start;
-    if(duration>(next?.start??day.end)-earliest)return null;
+    if(!fitsVisitGap(day,index,duration))return null;
     duration=0;
     index++;
   }
@@ -71,10 +85,15 @@ function pauseLabel({hotel,next},arrival,localTime,day){
 function checkoutHotel(j,day){
   if(j?.version!==2)return null;
   const binding=j.dayBindings.find(b=>b.dayId===day.id);
-  if(!binding?.lodgingGroupId || binding.stopId==='origin')return null;
+  if(!binding || binding.stopId==='origin')return null;
   const stop=j.stops.find(s=>s.id===binding.stopId);
   if(stop?.departureDate!==day.date)return null;
-  const groups=j.lodging.filter(g=>g.id===binding.lodgingGroupId);
+  // A checkout day may have no lodging binding. Only an explicit visit to
+  // the selected hotel after returning to the base can identify that stay.
+  const trip=excursionDay(j);
+  const groups=binding.lodgingGroupId===null && trip && previousDay(j,day)===trip.day
+    ? j.lodging.filter(g=>g.stopId===binding.stopId && day.legs.some(l=>l.toId===g.chosenOptionId))
+    : j.lodging.filter(g=>g.id===binding.lodgingGroupId);
   if(groups.length!==1)return null;
   const [group]=groups;
   if(!group.chosenOptionId||!previousNight(j,day,group)||group.nights.some(n=>n>=day.date))return null;

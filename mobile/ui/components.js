@@ -109,7 +109,7 @@ export function DayChips({chips,onSelect}){
 }
 
 export function VisitCard({item,onPress}){
- return <Pressable accessibilityRole="button" onPress={()=>onPress?.(item)} style={s.visit}>
+ return <Pressable testID="schedule-visit" accessibilityRole="button" onPress={()=>onPress?.(item)} style={s.visit}>
   <View style={{flex:1,gap:4,minWidth:0}}>
    <View style={s.visitTop}>
     <Txt style={{color:c.muted,fontSize:13}}>{item.time}</Txt>
@@ -123,7 +123,7 @@ export function VisitCard({item,onPress}){
 }
 
 export function LegRow({item}){
- return <View style={s.leg} accessibilityLabel={`انتقال ${item.mode} من ${item.from} إلى ${item.to}${item.window?'، '+item.window:''}${item.status?'، '+item.status:''}${item.stop?'، '+item.stop:''}`}>
+ return <View testID={item.main?"schedule-main":"schedule-leg"} style={s.leg} accessibilityLabel={`انتقال ${item.mode}${item.from&&item.to?" من "+item.from+" إلى "+item.to:""}${item.window?'، '+item.window:''}${item.status?'، '+item.status:''}${item.stop?'، '+item.stop:''}`}>
   <View style={s.legLine}/>
   <View style={{flex:1,gap:2}}>
    {item.window&&item.from&&item.to&&<Txt style={{fontSize:13,color:c.text}}>من {item.from} إلى {item.to}</Txt>}

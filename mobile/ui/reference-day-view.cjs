@@ -20,12 +20,14 @@ const estimated = fact => fact?.basis !== 'traveler' && fact?.verification !== '
 
 // A card says only what the plan supports: availability from a read source, and at most one
 // pill for what still needs checking (the same line the review screen shows).
-function visitItem(v, sources, quiet) {
+function visitItem(v, sources, quiet, journey) {
+  const event=journey?.version===2 && v.kind==='event' ? rv.eventFacts(v) : null;
   const status = rv.statusLine(v, {quiet});
   const flags = [];
   if (v.kind === 'protected') flags.push('موعدك الثابت');
-  if (status && status.tone !== 'muted') flags.push(status.text);
-  const availability = rv.availabilityText(v);
+  if (event) flags.push(...event.lines);
+  else if (status && status.tone !== 'muted') flags.push(status.text);
+  const availability = event?.availability ?? rv.availabilityText(v);
   return {
     type: 'visit', id: v.id, activityId: v.id, title: rv.cleanTitle(v.title),
     place: v.place?.name ?? '', time: range(v.start, v.durationMinutes),
@@ -37,13 +39,14 @@ function visitItem(v, sources, quiet) {
 }
 
 function legItem(l, names, day, journey) {
-  if (l.status === 'unverified') { return {type:'note', id:l.id, text:'انتقال غير متحقق', time:null}; }
+  const unknown=day && l.durationMinutes===null;
+  if (!unknown && l.status === 'unverified') { return {type:'note', id:l.id, text:'انتقال غير متحقق', time:null}; }
   if (l.durationMinutes === 0 && !day) return {type: 'note', id: l.id, text: 'في المكان نفسه', time: null};
   return {
-    type: 'leg', id: l.id, mode: rv.legMode(l,day,journey),
+    type: 'leg', id: l.id, mode: rv.legMode(l,day,journey)+(unknown?' · المدة غير محددة':''),
     from: names.get(l.fromId) ?? '', to: names.get(l.toId) ?? '',
     window: legWindow(l,day), minutes: Number.isInteger(l.durationMinutes) ? l.durationMinutes : null,
-    status: estimated(l.duration) ? 'مدة تقديرية' : null,
+    status: !unknown && estimated(l.duration) ? 'مدة تقديرية' : null,
   };
 }
 
@@ -76,7 +79,7 @@ function daySubtitle(day) {
   return [date, hint].filter(Boolean).join(' · ');
 }
 
-const {daySequence,legWindow,completionNotice}=require('./whole-journey.cjs');
+const {daySequence,legWindow,excursionLabel,completionNotice}=require('./whole-journey.cjs');
 function referenceDayView({plan, dayId, today, journey}) {
   const days = plan?.days ?? [];
   if (!days.length) return {empty: true, chips: [], items: [], title: 'لا أيام في هذه الرحلة'};
@@ -87,8 +90,9 @@ function referenceDayView({plan, dayId, today, journey}) {
   const manyCities = new Set(days.map(d => d.city).filter(Boolean)).size > 1;
   const names = new Map([[`${day.id}:start`, day.startPlace?.name ?? ''], [`${day.id}:end`, day.endPlace?.name ?? ''],
     ...day.visits.map(v => [v.id, rv.cleanTitle(v.title)])]);
-  const items=daySequence(day,journey).map(({visit,leg,from,to,stop})=>{
-    if(visit)return visitItem(visit,plan.sources,quiet);
+  const items=daySequence(day,journey).map(({visit,leg,from,to,stop,main})=>{
+    if(main)return {type:'leg',main:true,...main,from:'',to:'',minutes:null,status:null};
+    if(visit)return visitItem(visit,plan.sources,quiet,journey);
     const item=legItem(leg,names,journey?.version===2 ? day : null,journey);
     if(from)item.from=from;
     if(to)item.to=to;
@@ -109,7 +113,7 @@ function referenceDayView({plan, dayId, today, journey}) {
     title: `اليوم ${index + 1}`, subtitle: f.dayDate(day.date),
     chips: days.map((d, i) => ({id: d.id, label: `اليوم ${i + 1}` + (d.transitionStatus === "unverified" ? " · فيه انتقال غير متحقق" : ""), sub: daySubtitle(d), selected: d.id === selected, isToday: d.date === today})),
     // The city joins the summary only when the trip moves between cities.
-    summary: [transferLabel ? transferLabel + ' · نطاق اليوم' : count(day.visits.length, VISITS), ltr(`${f.clock(day.start)} – ${f.clock(day.end)}`), manyCities ? day.city : null].filter(Boolean).join(' · '),
+    summary: [transferLabel ? transferLabel + ' · نطاق اليوم' : count(day.visits.length, VISITS), excursionLabel(day,journey), ltr(`${f.clock(day.start)} – ${f.clock(day.end)}`), manyCities ? day.city : null].filter(Boolean).join(' · '),
     feasibility: null,
     warning: [completionNotice(journey),warning].filter(Boolean).join(' ') || null, warningTone: 'info',
     startPlace: day.startPlace?.name ?? '', endPlace: day.endPlace?.name ?? '',
@@ -153,7 +157,11 @@ function referenceActivityView({plan, dayId, visitId}) {
     {label: 'ساعات العمل', value: v.openingStart != null && v.openingEnd != null && rv.openingText(v) ? ltr(`${f.clock(v.openingStart)} – ${f.clock(v.openingEnd)}`) : 'غير مؤكدة'},
   ];
   if (price) facts.push({label: 'السعر', value: price});
-  const availability = rv.availabilityText(v);
+  const event=v.kind==='event'?rv.eventFacts(v):null;
+  const availability = event?.availability ?? rv.availabilityText(v);
+  if(event){
+    facts.push({label:'الفعالية',value:event.lines.join(' · ')}, {label:'التذاكر',value:availability});
+  }
   return {
     title: rv.cleanTitle(v.title),
     place: v.place?.name && v.place.name !== v.title ? v.place.name : null,

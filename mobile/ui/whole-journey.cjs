@@ -1,18 +1,25 @@
 // ReferenceWholeJourneyV2Proposed is separate from a bare version-2 day plan.
-// Only V2 can carry explicit null clocks alongside a known local transfer.
+// Only V2 can carry explicit null clocks on a local transfer.
 // A missing field is not a declared unknown. No times are derived from day bounds.
 const timestamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/i;
 function validClock(value) {
   return value===null || (typeof value==='string' && timestamp.test(value) && Number.isFinite(Date.parse(value)));
 }
-function displayableLeg(leg) {
-  return leg!=null && Boolean(leg.mode) && Number.isSafeInteger(leg.durationMinutes) && leg.durationMinutes>=0 &&
-    validClock(leg.departAt) && validClock(leg.arriveAt);
+function displayableLeg(leg,day) {
+  if(!leg?.mode || !validClock(leg.departAt) || !validClock(leg.arriveAt))return false;
+  if(leg.durationMinutes!==null)return Number.isSafeInteger(leg.durationMinutes) && leg.durationMinutes>=0;
+  if(leg.duration?.basis!=='unknown' || !leg.fromId || !leg.toId || leg.fromId===leg.toId)return false;
+  if(leg.departAt && leg.arriveAt && Date.parse(leg.arriveAt)<Date.parse(leg.departAt))return false;
+  if(day.legs.length===1 && !day.visits.length)return leg.fromId===day.id+':start' && leg.toId===day.id+':end';
+  return true;
 }
 function displayableDay(day) {
-  return Array.isArray(day?.legs) && day.legs.every(leg=>displayableLeg(leg));
+  return Array.isArray(day?.legs) && Array.isArray(day.visits) && day.legs.every(leg=>displayableLeg(leg,day));
 }
 function completionNotice(j) {
+  if(j?.version===2 && j.referencePlan.days.some(d=>d.legs.some(l=>l.durationMinutes===null))){
+    return 'خطة تحتاج استكمالًا. مدة بعض التنقلات غير محددة. تحقّق من المدة والأوقات قبل الاعتماد على الجدول.';
+  }
   const pending=l=>l.departAt===null || l.arriveAt===null;
   if (j?.version!==2 || !(j.travelSegments.some(leg=>pending(leg)) || j.referencePlan.days.some(d=>d.legs.some(leg=>pending(leg))))) return null;
   return 'خطة تحتاج استكمالًا. بعض أوقات التنقل غير محددة. تحقّق منها قبل الاعتماد على الجدول.';
@@ -29,30 +36,7 @@ function legWindow(leg,day) {
 }
 // Guard the links used by journeyRows before offering a draft or caching a saved model.
 // A missing night can be intentional. A binding to a missing group cannot.
-// Two stops, with an explicit return to the base before leaving for home.
-// Only this shape may use a different city for the night of a visit.
-function excursionDay(j) {
-  if (j.stops.length!==2 || j.travelSegments?.length!==4) return null;
-  const [base,away]=j.stops;
-  if (!base?.id || !away?.id || !away.arrivalDate || !base.zone || base.zone!==away.zone) return null;
-  const date=away.arrivalDate;
-  if (date!==away.departureDate || !(base.arrivalDate<=date && date<base.departureDate)) return null;
-  const day=j.referencePlan.days.find(d=>d?.date===date);
-  if (!day || day.zone!==away.zone || day.city!==away.city) return null;
-  if (!j.dayBindings.some(b=>b!=null && b.dayId===day.id && b.stopId===away.id)) return null;
-  return excursionRoute(j,base,away,date) ? {day,base} : null;
-}
-function excursionRoute(j,base,away,date) {
-  const ids=['origin',base.id,away.id,base.id,'origin'];
-  const order=['outbound','intercity','intercity','return'];
-  if (!j.travelSegments.every((s,i)=>s?.role===order[i] && s?.fromStopId===ids[i] && s?.toStopId===ids[i+1])) return false;
-  const stamps=j.travelSegments.slice(1,3).flatMap(s=>[s.departAt,s.arriveAt]).filter(t=>t!=null);
-  return stamps.every((t,i)=>localTime(t,base)?.date===date && (i===0 || Date.parse(t)>=Date.parse(stamps[i-1])));
-}
-function overnightBase(trip,day) {
-  if (!trip || trip.day!==day) return null;
-  return trip.base;
-}
+const {localTime,excursionDay,overnightBase,excursionWindow}=require('./excursion-route.cjs');
 function connectedRoute(j,trip) {
   const stops = j.stops.map(stop=>stop?.id);
   if (!stops.length || !stops.every(Boolean) || stops.includes('origin') || new Set(stops).size !== stops.length) return false;
@@ -70,15 +54,6 @@ function linkedGroup(group) {
   return group.chosenOptionId === null || group.options.some(option=>option.id === group.chosenOptionId);
 }
 const {shortDate,fullDate}=require('./format.cjs');
-function localTime(stamp,place) {
-  if (!stamp || !place?.zone) return null;
-  try {
-    const parts=new Intl.DateTimeFormat('en-GB',{timeZone:place.zone,year:'numeric',month:'2-digit',
-      day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(stamp));
-    const {year,month,day,hour,minute}=Object.fromEntries(parts.map(part=>[part.type,part.value]));
-    return {date:year+'-'+month+'-'+day,clock:'⁦'+hour+':'+minute+'⁩'};
-  } catch {return null;}
-}
 function endpoint(j,id) {
   return id==='origin'?j.origin:j.stops.find(stop=>stop.id===id);
 }
@@ -105,6 +80,22 @@ function selectedTransfer(j,day) {
 }
 // Shared by draft and saved views. Keep ordinary and older day plans in visit order.
 function daySequence(day,journey) {
+  const trip=journey?.version===2?excursionDay(journey):null;
+  if(trip?.day!==day)return localRows(day,journey);
+  const window=excursionWindow(journey,day);
+  if(!window)return [];
+  const main=segment=>{
+    const {title,lines}=transport(segment,journey,trip);
+    return {main:{id:'main:'+segment.id,mode:title,window:lines.join('\n')}};
+  };
+  if(window.rows)return window.rows.map(row=>row.segment?main(row.segment):row);
+  return [main(journey.travelSegments[1]),...localRows(day,journey),main(journey.travelSegments[2])];
+}
+function excursionLabel(day,journey){
+  if(journey?.version!==2 || excursionDay(journey)?.day!==day)return null;
+  return excursionWindow(journey,day)?.label;
+}
+function localRows(day,journey) {
   const stops=journey?.version===2?hotelStops(journey,day):null;
   if(stops?.size){
     const visits=new Map(day.visits.map(v=>[v.id,v]));
@@ -153,7 +144,10 @@ function linkedDays(j,days,trip) {
     const group=nights.find(g=>g.stopId===stopId);
     const matches=group ? binding.lodgingGroupId===group.id :
       binding.lodgingGroupId===null || Boolean(checkoutHotel(j,day));
-    return matches && hotelStops(j,day)!==null && (!trip || linkedOpening(j,day));
+    if(!matches || hotelStops(j,day)===null)return false;
+    if(trip?.day!==day)return !trip || linkedOpening(j,day);
+    const window=excursionWindow(j,day);
+    return Boolean(window && (window.rows || linkedOpening(j,day)));
   });
 }
 function wholePlan(envelope) {
@@ -247,14 +241,14 @@ function lodgingRow(j,day,binding,trip=null) {
   return group ? {title,
     lines:group.options.length ? group.options.map(option=>lodgingLine(group,option)) : ['خيارات المبيت غير محددة بعد']} : null;
 }
-function journeyRows(j,dayId) {
+function journeyRows(j,dayId,{timeline=false}={}) {
   const day = j?.referencePlan.days.find(d=>d.id===dayId);
   if (!day) return [];
   const binding = j.dayBindings.find(b=>b.dayId===day.id);
   if (binding?.stopId==='origin' && homeArrival(j,day,binding)) return [arrivalRow(j)];
   const trip=excursionDay(j);
   const rows = j.travelSegments.filter(t=>trip && t.role==='intercity' ?
-    day===trip.day : belongs(t,day,j,binding)).map(segment=>transport(segment,j,trip));
+    !timeline && day===trip.day : belongs(t,day,j,binding)).map(segment=>transport(segment,j,trip));
   const checkout=checkoutHotel(j,day);
   if(checkout){
     const stop=day.legs.some(l=>l.toId===checkout.id);
@@ -318,4 +312,4 @@ function cityStops(j) {
   if (trip) countReturnNight(rows,trip);
   return rows;
 }
-module.exports = {completionNotice,legWindow,daySequence,selectedTransfer,cityStops,wholePlan,journeyRows,datedJourneyRows,savedRevision};
+module.exports = {excursionLabel,completionNotice,legWindow,daySequence,selectedTransfer,cityStops,wholePlan,journeyRows,datedJourneyRows,savedRevision};
