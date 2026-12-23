@@ -7,7 +7,7 @@ import {runWholeReferenceTaskFixture} from './reference-whole-task-fixture.mjs';
 import {readVersionedPlanTaskValue} from './reference-plan-task-result.mjs';
 import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
 import {normalizeWholeReferenceEndpoints} from './reference-whole-endpoint-aliases.mjs';
-import {inspectWholeJourneyConsistency,blockingWholePending} from './reference-whole-journey-diagnostics.mjs';
+import {inspectWholeJourneyConsistency,selectedWholeHotels,blockingWholePending} from './reference-whole-journey-diagnostics.mjs';
 import {projectUnverifiedReferenceDraft} from './reference-draft-projection.mjs';
 import {projectReferenceFact} from './reference-fact-projection.mjs';
 import {restoreConditionalReferencePlan,restoreWholeConditionalReferencePlan} from './reference-draft-snapshot.mjs';
@@ -131,13 +131,18 @@ function checkedResult(response){
  return value;
 }
 
-export function projectWholeReferenceJourney({response,input,ownedAppointments,linearReview=false,legacyDaily=false}={}){
+function normalizeWholeClaims(raw,{linearReview,legacyDaily,legacyHotelChains}){
+ if(legacyDaily||linearReview)return normalizeReferenceEndpoints(raw);
+ if(legacyHotelChains)return normalizeReferenceEndpoints(raw,selectedWholeHotels(raw.journey,raw.days));
+ return normalizeWholeReferenceEndpoints(raw);
+}
+export function projectWholeReferenceJourney({response,input,ownedAppointments,linearReview=false,legacyDaily=false,legacyHotelChains=false}={}){
  const {modelInput,ownedAppointments:expected}=referenceWholeInput(input);
  if(!isDeepStrictEqual(ownedAppointments,expected))throw fail('REFERENCE_PROTECTED_CONTEXT_REQUIRED');
  const raw=checkedResult(response);
  if(raw.result==='needs_input')return {status:'needs_input',question:raw.question.question,reason:raw.question.reason};
- const {plan:value}=legacyDaily||linearReview?normalizeReferenceEndpoints(raw):normalizeWholeReferenceEndpoints(raw);
- const {issues,pending}=inspectWholeJourneyConsistency(value,{expectedDates:modelInput,ownedAppointments,linearReview,legacyDaily});
+ const {plan:value}=normalizeWholeClaims(raw,{linearReview,legacyDaily,legacyHotelChains});
+ const {issues,pending}=inspectWholeJourneyConsistency(value,{expectedDates:modelInput,ownedAppointments,linearReview,legacyDaily,legacyHotelChains});
  requestIssues(value,modelInput,issues);
  transportLabels(value.journey,issues);
  const projected=projectedPlan(value);

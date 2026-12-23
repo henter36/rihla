@@ -6,34 +6,34 @@ import {homedir} from 'node:os';
 import {calibrationCase} from './reference-whole-calibration-cases.mjs';
 import {calibrationStorage,REHEARSAL} from './reference-whole-pilot-selection.mjs';
 import {readWholePilotArtifacts,matchesWholePilotBenchmark} from './reference-whole-pilot-artifacts.mjs';
-import {projectCal04Repair} from './reference-whole-pilot-replay.mjs';
+import {projectCal04Repair,projectCal05Repair} from './reference-whole-pilot-replay.mjs';
 import {reviewCalendar} from './reference-whole-pilot-web-access.mjs';
 
-const runId='MAD-SEV-CAL-04-20270122';
-const invalid=()=>Object.assign(new Error('CAL04_PRIVATE_REPAIR_REQUIRED'),{code:'CAL04_PRIVATE_REPAIR_REQUIRED'});
+const cal04='MAD-SEV-CAL-04-20270122',cal05='CPT-CAL-05-20270215';
+const invalid=runId=>{const code=runId===cal04?'CAL04_PRIVATE_REPAIR_REQUIRED':'CAL05_PRIVATE_REPAIR_REQUIRED';return Object.assign(new Error(code),{code})};
 function ownedPrivate(info){
  return (typeof process.getuid!=='function'||info.uid===process.getuid())&&(info.mode&0o077)===0;
 }
-function privatePair(directory){
+function privatePair(directory,runId){
  if(typeof directory!=='string'||!isAbsolute(directory)||realpathSync(directory)!==directory||
-  directory===join(realpathSync(homedir()),calibrationStorage(runId).directoryName))throw invalid();
+  directory===join(realpathSync(homedir()),calibrationStorage(runId).directoryName))throw invalid(runId);
  const dir=lstatSync(directory);
- if(!dir.isDirectory()||!ownedPrivate(dir))throw invalid();
+ if(!dir.isDirectory()||!ownedPrivate(dir))throw invalid(runId);
  for(const name of [runId+'.claim.json',runId+'.json']){
   const file=lstatSync(join(directory,name));
-  if(!file.isFile()||file.nlink!==1||!ownedPrivate(file))throw invalid();
+  if(!file.isFile()||file.nlink!==1||!ownedPrivate(file))throw invalid(runId);
  }
 }
-export function readCal04Repair({directory,claimSha256,reportSha256}={}){
+function readConsumedRepair({directory,claimSha256,reportSha256}={},runId,project){
  try{
-  privatePair(directory);
+  privatePair(directory,runId);
   const {input}=calibrationCase(runId);
   // Synthetic configuration only constructs the historical fingerprint.
   // This function does not accept a fetcher, API key, or provider enablement.
   const env={RIHLA_REFERENCE_PILOT_DIR:directory,RIHLA_WHOLE_PILOT_RUN:runId,RIHLA_CALIBRATION_WEB:runId,
-   RIHLA_PLAN_MODEL:'gpt-6.2-sol',OPENAI_API_KEY:'synthetic-only',[REHEARSAL]:()=>{throw invalid()}};
+   RIHLA_PLAN_MODEL:'gpt-6.2-sol',OPENAI_API_KEY:'synthetic-only',[REHEARSAL]:()=>{throw invalid(runId)}};
   const {claimText,reportText}=readWholePilotArtifacts(env);
-  const {projection,...evidence}=projectCal04Repair(claimText,reportText,{env,claimSha256,reportSha256});
+  const {projection,...evidence}=project(claimText,reportText,{env,claimSha256,reportSha256});
   if(evidence.result==='conditional_draft'&&matchesWholePilotBenchmark(evidence.metrics,env)){
    return {input,requestId:input.requestId,runId,projection,evidence};
   }
@@ -41,5 +41,8 @@ export function readCal04Repair({directory,claimSha256,reportSha256}={}){
   // candidate. Reuse the existing bounded review envelope.
   const review=projection.status==='review_needed'?reviewCalendar(projection,JSON.parse(reportText)):undefined;
   return {input,requestId:input.requestId,runId,projection:null,evidence,review};
- }catch{throw invalid()}
+ }catch{throw invalid(runId)}
 }
+
+export function readCal04Repair(options){return readConsumedRepair(options,cal04,projectCal04Repair)}
+export function readCal05Repair(options){return readConsumedRepair(options,cal05,projectCal05Repair)}
