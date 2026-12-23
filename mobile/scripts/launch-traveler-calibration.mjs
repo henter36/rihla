@@ -1,5 +1,7 @@
 // Local operator only. Use a trusted Expo web export of traveler-live-rehearsal
-// (--simulate) or traveler-live-calibration (--live). Neither option clicks submit.
+// (--simulate, --simulate-copy, --simulate-copy-loss) or traveler-live-calibration
+// (--live). No option clicks submit. Copy modes require RIHLA_CAL03_COPY_SHA256
+// from the independent audit and a private pair in ~/.rihla-cal03-web-copy.
 // node mobile/scripts/launch-traveler-calibration.mjs --simulate /absolute/export
 // Install playwright-core locally and set CHROME_BIN to a trusted Chrome executable.
 import {createServer,request} from 'node:http';
@@ -7,7 +9,7 @@ import {pathToFileURL} from 'node:url';
 import {once} from 'node:events';
 import {startFlexiblePilotStaticWeb} from '../../server/flexible-pilot-web-static.mjs';
 
-export async function openLocalWeb(host,directory,intercept){
+export async function openLocalWeb(host,directory,intercept,ephemeral=false){
  const backend=await host.listen();
  const server=createServer((req,res)=>{
   const url=new URL(req.url,backend);
@@ -20,7 +22,7 @@ export async function openLocalWeb(host,directory,intercept){
   });
   upstream.on('error',()=>res.destroy());req.pipe(upstream);
  });
- const base=await startFlexiblePilotStaticWeb({server},directory);
+ const base=await startFlexiblePilotStaticWeb({server},directory,ephemeral?{port:0}:{});
  // Fresh sockets prevent Chromium replay on loss of headers on a reused socket.
  server.prependListener('request',(_req,res)=>res.setHeader('Connection','close'));
  return {server,base};
@@ -46,7 +48,31 @@ export async function bindSession(page,base,host){
  });
 }
 
+// Keep only counters, never headers, URLs or traveler data.
+export function copyProof(host,loseReply){
+ const counts={submitted:0,dropped:0,readsAfterSubmit:0};
+ function intercept(req,res,url,reply){
+  if(req.method==='POST'&&url.pathname==='/itineraries/jobs'){
+   counts.submitted++;
+   if(loseReply&&counts.submitted===1&&reply.statusCode===202){
+    counts.dropped++;
+    res.destroy();
+    return true;
+   }
+  }
+  if(counts.submitted&&req.method==='GET'&&url.pathname==='/itineraries/jobs/'+host.input.requestId){
+   counts.readsAfterSubmit++;
+  }
+  return false;
+ }
+ return {intercept,summary:()=>({...counts,injectedCalls:host.generationCalls()})};
+}
+const copyMode=flag=>flag==='--simulate-copy'||flag==='--simulate-copy-loss';
 async function selectHost(flag){
+ if(copyMode(flag)){
+  const {createPrivateCalibrationTest}=await import('../../tests/helpers/traveler-calibration.mjs');
+  return createPrivateCalibrationTest();
+ }
  if(flag==='--simulate'){
   const {createLiveCalibrationTest}=await import('../../tests/helpers/traveler-calibration.mjs');
   return createLiveCalibrationTest();
@@ -61,7 +87,8 @@ async function launch(flag,directory){
  const host=await selectHost(flag);
  let web,browser;
  try{
-  web=await openLocalWeb(host,directory);
+  const proof=copyMode(flag)?copyProof(host,flag==='--simulate-copy-loss'):null;
+  web=await openLocalWeb(host,directory,proof?.intercept);
   const {HOME,PATH,DISPLAY,XAUTHORITY,WAYLAND_DISPLAY,XDG_RUNTIME_DIR}=process.env;
   browser=await chromium.launch({headless:false,executablePath:process.env.CHROME_BIN,
    env:{HOME,PATH,DISPLAY,XAUTHORITY,WAYLAND_DISPLAY,XDG_RUNTIME_DIR}});
@@ -69,6 +96,7 @@ async function launch(flag,directory){
   await bindSession(page,web.base,host);
   await page.goto(web.base+'/');
   if(!page.isClosed())await once(page,'close');
+  if(proof)console.log(JSON.stringify(proof.summary()));
  }finally{
   web?.server.close();web?.server.closeAllConnections();
   await host.close();
