@@ -284,27 +284,57 @@ function intervalConflict(left,right,checkPartialTransportEndpoints){
 function overlap(interval,intervals,checkPartialTransportEndpoints){
  return intervals.some(other=>intervalConflict(interval,other,checkPartialTransportEndpoints));
 }
-function visitOverlap(day,visit,intervals,issues,checkPartialTransportEndpoints){
+// An activity may be wholly outside the stay without overlapping a flight.
+// The opposite endpoint is only a conservative bound when duration is unknown.
+// The excursion's internal legs already bracket the away day in tripWindowIssue;
+// they must not shorten the base stay on either side of that day.
+function stopWindows(journey,intervals,trip){
+ const byId=new Map(intervals.map(i=>[i.id,i])),arrival=new Map(),departure=new Map();
+ for(const segment of journey.travelSegments){
+  if(trip&&segment.role==='intercity')continue;
+  const interval=byId.get(segment.id);
+  if(!interval)continue;
+  arrival.set(segment.toStopId,interval.arrive??interval.depart);
+  departure.set(segment.fromStopId,interval.depart??interval.arrive);
+ }
+ const windows=new Map();
+ for(const {dayId,stopId} of journey.dayBindings){
+  if(stopId!=='origin')windows.set(dayId,{start:arrival.get(stopId),end:departure.get(stopId)});
+ }
+ return windows;
+}
+function outsideStay({depart,arrive},window){
+ if(!window)return false;
+ const start=depart??arrive,end=arrive??depart;
+ return (start!==null&&window.start!==undefined&&start<window.start)||
+  (end!==null&&window.end!==undefined&&end>window.end);
+}
+function activityConflict(interval,checks,overlapCode){
+ if(overlap(interval,checks.intervals,checks.checkPartialTransportEndpoints))return overlapCode;
+ return outsideStay(interval,checks.window)?'WHOLE_TRANSPORT_ORDER_CONFLICT':null;
+}
+function visitOverlap(day,visit,checks,issues){
  try{
-  const start=boundary(day,visit.start),end=boundary(day,visit.start+visit.durationMinutes);
-  if(overlap({depart:start,arrive:end},intervals,checkPartialTransportEndpoints))issues.push(diagnostic('WHOLE_VISIT_TRANSPORT_OVERLAP',visit.id,day.id));
+  const depart=boundary(day,visit.start),arrive=boundary(day,visit.start+visit.durationMinutes);
+  const code=activityConflict({depart,arrive},checks,'WHOLE_VISIT_TRANSPORT_OVERLAP');
+  if(code)issues.push(diagnostic(code,visit.id,day.id));
  }catch{issues.push(diagnostic('WHOLE_VISIT_LOCAL_TIME_REVIEW',visit.id,day.id))}
 }
-function dayTransportIssues(days,segments,intervals,issues,pending,checkPartialTransportEndpoints){
+function dayTransportIssues(days,segments,intervals,issues,pending,checkPartialTransportEndpoints,windows){
  const travelIds=new Set(segments.map(s=>s.id));
  for(const day of days){
+  const checks={intervals,checkPartialTransportEndpoints,window:windows?.get(day.id)};
   for(const leg of day.legs){
    if(travelIds.has(leg.id))issues.push(diagnostic('WHOLE_TRANSPORT_ID_REUSED',leg.id,day.id));
    const depart=stamp(leg.departAt),arrive=stamp(leg.arriveAt);
    const known=timeBounds(depart,arrive,leg.durationMinutes);
-   if(known&&overlap(known,intervals,checkPartialTransportEndpoints)){
-    issues.push(diagnostic('WHOLE_DAILY_TRANSPORT_OVERLAP',leg.id,day.id));
-   }
+   const code=known&&activityConflict(known,checks,'WHOLE_DAILY_TRANSPORT_OVERLAP');
+   if(code)issues.push(diagnostic(code,leg.id,day.id));
    if([leg.mode,leg.departAt,leg.arriveAt,leg.durationMinutes].includes(null)){
     pending.push(diagnostic('WHOLE_DAILY_TRANSPORT_UNKNOWN',leg.id,day.id));
    }
   }
-  for(const visit of day.visits)visitOverlap(day,visit,intervals,issues,checkPartialTransportEndpoints);
+  for(const visit of day.visits)visitOverlap(day,visit,checks,issues);
  }
 }
 function selectedHotels(journey,groups){
@@ -331,7 +361,7 @@ function dailyIssues(days,context,arrivalOnlyDays,issues,pending){
 // Trusted dates and appointments come from the owner-bound request, not the
 // raw response. The task reader must separately validate the closed schema.
 // A clean result is structural consistency only, never readiness or approval.
-export function inspectWholeJourneyConsistency({journey,days},{expectedDates,ownedAppointments,linearReview=false,checkPartialTransportEndpoints=true}={}){
+export function inspectWholeJourneyConsistency({journey,days},{expectedDates,ownedAppointments,linearReview=false,checkPartialTransportEndpoints=true,checkStopOrder=true}={}){
  if(!date(expectedDates?.startDate)||!date(expectedDates?.endDate)||expectedDates.startDate>expectedDates.endDate||
   !Array.isArray(ownedAppointments)||!Array.isArray(days)||!journey||
   !['stops','travelSegments','lodging','dayBindings'].every(key=>Array.isArray(journey[key]))){throw fail()}
@@ -343,7 +373,8 @@ export function inspectWholeJourneyConsistency({journey,days},{expectedDates,own
  const groups=lodgingIssues(journey,context,issues,pending);
  const arrivalOnlyDays=dayBindings(journey,days,context,groups,issues,pending);
  dailyIssues(days,{expectedDates,ownedAppointments,hotels:linearReview?null:selectedHotels(journey,groups)},arrivalOnlyDays,issues,pending);
- dayTransportIssues(days,journey.travelSegments,intervals,issues,pending,checkPartialTransportEndpoints);
+ const windows=checkStopOrder&&!linearReview?stopWindows(journey,intervals,context.trip):null;
+ dayTransportIssues(days,journey.travelSegments,intervals,issues,pending,checkPartialTransportEndpoints,windows);
  return {issues,pending};
 }
 

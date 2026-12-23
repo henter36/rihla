@@ -5794,6 +5794,34 @@
       "gap": "لا يثبت تداخل فعلي لمخرجات Sol-02 الأصلية أو قابلية تنفيذ جميع وصلاتها. تبقى الرحلة القديمة مقروءة كمقترح مشروط، وقد يتطلب اعتماد تعديل لاحق مراجعة النقل المتعارض."
     },
     {
+      "id": "research.whole-stop-transport-order",
+      "area": "البحث والذكاء الاصطناعي",
+      "rule": "يربط فاحص الرحلة الكاملة كل زيارة وانتقال يومي بمحطته. إذا أثبت وقت النقل الرئيسي أن النشاط يسبق الوصول أو يتجاوز المغادرة، يبقى المقترح كاملًا للمراجعة حتى عند غياب التداخل. يصلح الطرف المقابل حدًا زمنيًا فقط عند جهل المدة. يجوز بدء الانتقال لحظة الوصول أو إنهاؤه لحظة المغادرة. تُفحص الرحلة اليومية ضمن يومها ولا تقسّم إقامة المدينة الأساسية. تبقى السجلات القديمة مقروءة ويعاد التحقق عند إعداد مسودة أو اعتمادها أو تعديلها.",
+      "value": "الأوقات الفعلية في المقترح وحدها، دون افتراض وقت للمجهول أو إضافة مهلة انتقال. يقتصر الفحص على الرحلة الكاملة الاختبارية.",
+      "decision": {
+        "by": "design",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7978939635"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-whole-journey-diagnostics.mjs",
+          "contains": "outsideStay(interval,checks.window)"
+        },
+        {
+          "file": "server/reference-whole-journey-snapshot.mjs",
+          "contains": "checkStopOrder:currentChecks"
+        },
+        {
+          "file": "tests/reference-whole-journey-projection.test.mjs",
+          "contains": "a complete day before arrival or after departure"
+        },
+        {
+          "file": "tests/reference-whole-journey-snapshot.test.mjs",
+          "contains": "legacy trips with visits after departure"
+        }
+      ]
+    },
+    {
       "id": "research.whole-explicit-destination-context",
       "area": "البحث والذكاء الاصطناعي",
       "rule": "في مسار الرحلة الكاملة الاختباري، تُراجع مطابقة بيانات الوجهة الصريحة المملوكة (destinationCity وdestinationCountry إن وُجدتا) إلى محطة واحدة عند الإسقاط وعند إعداد المسودة واعتمادها؛ اختلاف التسمية أو نقص المطابقة ينتج تشخيصًا مع كامل المرشح، لا هوية جغرافية مؤكدة ولا إعادة جدولة أو بحث تلقائي. لا تُلزم الحقول الاختيارية ولا تُحلل الوجهة الحرة بقواعد أسماء، ولا تمنع المحطات الإضافية.",

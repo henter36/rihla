@@ -98,9 +98,9 @@ function structuralAppointments(days){
 function optionDateValid(option){
  return date(option.intendedDate)&&(option.proposedStart===null||natural(option.proposedStart)&&option.proposedStart<=1440);
 }
-function consistent(journey,appointments,expectedInput=journey,checkPartialTransportEndpoints=true){
+function consistent(journey,appointments,expectedInput=journey,currentChecks=true){
  const {issues,pending}=inspectWholeJourneyConsistency({journey,days:journey.referencePlan.days},
-  {expectedDates:expectedInput,ownedAppointments:appointments,checkPartialTransportEndpoints});
+  {expectedDates:expectedInput,ownedAppointments:appointments,checkPartialTransportEndpoints:currentChecks,checkStopOrder:currentChecks});
  return issues.length===0&&!pending.some(item=>['LEG_MISSING','WHOLE_DAILY_TRANSPORT_UNKNOWN','WHOLE_DATE_COVERAGE_PARTIAL'].includes(item.code));
 }
 function validateJourney(journey){
@@ -108,8 +108,8 @@ function validateJourney(journey){
   const plan=legacyPlan(journey.referencePlan);
   if(!plan.days.every(day=>day.preliminaryOptions.every(option=>optionDateValid(option)))||
    // Reading an existing version-6/4 record retains the original
-   // structural rules. New preparation/approval recheck the known partial
-   // transport endpoints against the independent context in checkContext.
+   // structural rules. Preparation and approval recheck partial transport
+   // endpoints and the order of activities at each stop in checkContext.
    !consistent(journey,structuralAppointments(plan.days),journey,false))throw invalid();
  }catch{throw invalid()}
 }
