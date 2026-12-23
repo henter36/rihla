@@ -332,7 +332,9 @@ function dayOrderReasons(day,window,subjects){
 // and ambiguous identities stay general. Keep the persisted diagnostics intact.
 export function reviewTransportOrder({journey,days},{issues,candidate}){
  const conflicts=issues.filter(i=>i.code==='WHOLE_TRANSPORT_ORDER_CONFLICT'&&i.dayId!==null);
- const ambiguous=['DAY_ORDER_OR_ID_REVIEW','SUBJECT_ID_DUPLICATE','WHOLE_DAY_BINDING_INVALID','WHOLE_TRANSPORT_ID_REUSED'];
+ // Schedule inspection skips identity checks on an invalid day.
+ const ambiguous=['DAY_TIME_REPRESENTATION_REVIEW','DAY_ORDER_OR_ID_REVIEW','SUBJECT_ID_DUPLICATE',
+  'WHOLE_DAY_BINDING_INVALID','WHOLE_TRANSPORT_ID_REUSED'];
  if(!conflicts.length||issues.some(i=>ambiguous.includes(i.code)))return [];
  const problems=[];
  const context=stopContext(journey,problems,candidate);

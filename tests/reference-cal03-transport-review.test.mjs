@@ -38,7 +38,7 @@ for(const [scenario,index,suffix] of [['before-arrival',0,'before_arrival'],['af
   const review=await reviewJob(t,scenario);
   assert.equal(review.reason,'needs_review');
   assert.equal(review.transportOrder,true);
-  assert.deepEqual(Object.keys(review).sort(),['days','reason','transportOrder']);
+  assert.deepEqual(new Set(Object.keys(review)),new Set(['days','reason','transportOrder']));
   for(const [i,day] of review.days.entries()){
    if(i===index)assert.deepEqual(day.transportOrder,['visit_'+suffix,'transfer_'+suffix]);
    else assert.equal(Object.hasOwn(day,'transportOrder'),false);
@@ -66,4 +66,9 @@ test('a visit at arrival is not blamed for earlier transfers and missing-leg rem
  assert.equal(review.transportOrder,true);
  assert.deepEqual(review.days[0].transportOrder,['transfer_before_arrival']);
  assert.ok(review.days.slice(1).every(day=>!Object.hasOwn(day,'transportOrder')));
+});
+test('an invalid day with a shared visit and leg ID remains readable without attributing the conflict',async t=>{
+ const review=await reviewJob(t,'ambiguous-order');
+ assert.equal(review.transportOrder,true);
+ assert.ok(review.days.every(day=>!Object.hasOwn(day,'transportOrder')));
 });

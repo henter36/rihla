@@ -29,7 +29,7 @@ export function applyExcursion({journey,days}){
  Object.assign(first,{toId:hotel,arriveAt:'2026-12-22T13:30:00+01:00',durationMinutes:30});
 }
 
-const excursions=['excursion','hotel-gap','before-arrival','after-departure','train-order','transfer-only'];
+const excursions=['excursion','hotel-gap','before-arrival','after-departure','train-order','transfer-only','ambiguous-order'];
 function response(input,scenario){
  const [appointment]=referenceWholeInput(input).ownedAppointments;
  const claims=syntheticPlan(appointment);
@@ -37,8 +37,13 @@ function response(input,scenario){
  fixed.place.name=appointment.place;
  if(excursions.includes(scenario))applyExcursion(claims);
  const segments=claims.journey.travelSegments;
- if(scenario==='before-arrival')Object.assign(segments[0],{
+ if(scenario==='before-arrival'||scenario==='ambiguous-order')Object.assign(segments[0],{
   departAt:'2026-12-22T19:00:00+03:00',arriveAt:'2026-12-22T23:00:00+01:00',durationMinutes:360});
+ if(scenario==='ambiguous-order'){
+  const [day]=claims.days;
+  day.end=day.start;
+  Object.assign(day.legs[0],{id:day.visits[0].id,durationMinutes:40});
+ }
  if(scenario==='after-departure')Object.assign(segments.at(-1),{
   departAt:'2026-12-25T07:00:00Z',arriveAt:null,durationMinutes:null});
  if(scenario==='transfer-only'){
