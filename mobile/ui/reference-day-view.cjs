@@ -5,7 +5,6 @@
 const f = require('./format.cjs');
 const rv = require('./reference-plan-view.cjs');
 
-const MODE = {walk: 'مشيًا', car: 'بالسيارة', transit: 'نقل عام', taxi: 'سيارة أجرة', rail: 'قطار', flight: 'طيران', ferry: 'عبّارة', other: 'تنقل'};
 // Times read left to right inside Arabic text (#572): «09:00 – 17:00», never «17:00 – 09:00».
 const ltr = text => `\u2066${text}\u2069`;
 const range = (start, minutes) => ltr(`${f.clock(start)} – ${f.clock(Math.min(1440, start + minutes))}`);
@@ -37,11 +36,11 @@ function visitItem(v, sources, quiet) {
   };
 }
 
-function legItem(l, names, day) {
+function legItem(l, names, day, journey) {
   if (l.status === 'unverified') { return {type:'note', id:l.id, text:'انتقال غير متحقق', time:null}; }
   if (l.durationMinutes === 0 && !day) return {type: 'note', id: l.id, text: 'في المكان نفسه', time: null};
   return {
-    type: 'leg', id: l.id, mode: MODE[l.mode] ?? MODE.other,
+    type: 'leg', id: l.id, mode: rv.legMode(l,day,journey),
     from: names.get(l.fromId) ?? '', to: names.get(l.toId) ?? '',
     window: legWindow(l,day), minutes: Number.isInteger(l.durationMinutes) ? l.durationMinutes : null,
     status: estimated(l.duration) ? 'مدة تقديرية' : null,
@@ -90,7 +89,7 @@ function referenceDayView({plan, dayId, today, journey}) {
     ...day.visits.map(v => [v.id, rv.cleanTitle(v.title)])]);
   const items=daySequence(day,journey).map(({visit,leg,from,to,stop})=>{
     if(visit)return visitItem(visit,plan.sources,quiet);
-    const item=legItem(leg,names,journey?.version===2 ? day : null);
+    const item=legItem(leg,names,journey?.version===2 ? day : null,journey);
     if(from)item.from=from;
     if(to)item.to=to;
     if(stop)item.stop=stop;
