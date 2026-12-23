@@ -169,21 +169,14 @@ function planView(plan,journey) {
   if (plan?.strategy !== 'reference_model') return null;
   const quiet = nothingChecked(plan);
   const days = plan.days.map(d => {
-    // Interleave the model's legs between its visits, in the model's order, by id.
-    const legsFrom = new Map(d.legs.map(l => [l.fromId, legView(l,journey?.version===2 ? d : null)]));
-    const items = [];
-    const startLeg = legsFrom.get(`${d.id}:start`);
-    const hotel=journey && selectedTransfer(journey,d);
-    if (hotel) {
-      const next=legsFrom.get(hotel.id);
-      items.push({type:'leg',...startLeg,text:startLeg.text+' · إلى '+hotel.name},
-        {type:'leg',...next,text:next.text+' · من '+hotel.name});
-    } else if (startLeg) items.push({type: 'leg', ...startLeg});
-    for (const v of d.visits) {
-      items.push({type: 'visit', ...visitView(v, plan.sources, quiet)});
-      const leg = legsFrom.get(v.id);
-      if (leg) items.push({type: 'leg', ...leg});
-    }
+    const items=daySequence(d,journey).map(({visit,leg,to,from,stop})=>{
+      if(visit)return {type:'visit',...visitView(visit,plan.sources,quiet)};
+      const item=legView(leg,journey?.version===2 ? d : null);
+      if(to)item.text+=' · إلى '+to;
+      if(from)item.text+=' · من '+from;
+      if(stop)item.stop=stop;
+      return {type:'leg',...item};
+    });
     return {
       // #573: the day reads as «الثلاثاء 22 ديسمبر»; the ISO date stays for keys and records.
       id: d.id, date: d.date, label: (f.dayDate(d.date) ?? d.date) + (d.transitionStatus === 'unverified' ? ' · فيه انتقال غير متحقق' : ''), city: d.city,
@@ -207,7 +200,7 @@ function planView(plan,journey) {
 // in #485 and still proposed: a draft from GET /itineraries/{id} carries `referencePlan`
 // beside its usual `trip.revision`; a saved trip's GET /trips/{id}/model carries the same plan.
 const isReference = plan => plan?.strategy === 'reference_model' && Array.isArray(plan.days);
-const {wholePlan,selectedTransfer,legWindow,completionNotice} = require('./whole-journey.cjs');
+const {wholePlan,daySequence,legWindow,completionNotice} = require('./whole-journey.cjs');
 function fromDraft(draft) {
   const plan = wholePlan(draft);
   if (plan && draft.status === 'itinerary_draft' && draft.bookingExecuted === false && Number.isInteger(draft.trip?.revision)) {
