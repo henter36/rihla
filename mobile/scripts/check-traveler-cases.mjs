@@ -133,6 +133,14 @@ async function saveAndEdit(page,draft,conditional){
   if(conditional)await rejectPradoOverlap(page);
   await time('بداية الزيارة','12:00');
   await click('معاينة التعديل');
+  if(conditional){
+   await page.getByText('أوقات التنقل بالتوقيت المحلي',{exact:true}).waitFor();
+   const review=await page.locator('body').innerText();
+   assert.match(review,/دون تغيير · المغادرة .*09:00.*الوصول .*10:00/);
+   assert.match(review,/قبل التعديل · المغادرة .*11:00.*الوصول .*11:20/);
+   assert.match(review,/بعد التعديل · المغادرة .*13:00.*الوصول .*13:20/);
+   assert.match(review,/يبقى موعد متحف برادو ثابتًا من .*15:00.*إلى .*16:00/);
+  }
   const edited=model();
   await click('حفظ التعديل');
   const after=await edited;
