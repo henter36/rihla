@@ -31,6 +31,8 @@ test('offline restore replays independent completed and pending claims and rejec
  insertIdentity.run('owner_A','trip-A',listA.items[0].id,'source-A');
  insertIdentity.run('owner_B','trip-B',listB.items[0].id,'source-B');
  insertIdentity.run('owner_C','trip-C',kept.items[0].id,'source-C');
+ const insertLabel=raw.prepare('INSERT INTO owned_wishlist_saved_labels VALUES(?,?,?,?)');
+ for(const id of ['A','B','C'])insertLabel.run('owner_'+id,'trip-'+id,'label-'+id,'{}');
  now+=PRIVACY_GRACE_MS-1;
  const tokenC=sessions.issue('owner_C').token,createdAt=now;
  raw.prepare('VACUUM INTO ?').run(staged);
@@ -55,6 +57,7 @@ test('offline restore replays independent completed and pending claims and rejec
  assert.equal(restored.prepare('SELECT COUNT(*) AS n FROM owned_privacy_requests').get().n,0);
  assert.equal(restored.prepare('SELECT COUNT(*) AS n FROM owned_preferences').get().n,1);
  assert.deepEqual(restored.prepare('SELECT owner_id FROM owned_wishlists').all().map(row=>row.owner_id),['owner_C']);
+ assert.deepEqual(restored.prepare('SELECT owner_id FROM owned_wishlist_saved_labels').all().map(row=>row.owner_id),['owner_C']);
  assert.deepEqual(restored.prepare('SELECT owner_id,place_id FROM owned_wishlist_place_identities').all().map(row=>[row.owner_id,row.place_id]),[['owner_C','source-C']]);
  const restoredOwner=openOwnedStore(staged,{ownerId:'owner_C',clock:()=>now});handles.push(restoredOwner);
  assert.deepEqual(restoredOwner.readWishlist('trip-C'),kept);
@@ -77,7 +80,7 @@ test('independent claim survives failure before local claim commits and retries 
  raw.prepare('VACUUM INTO ?').run(staged);
  // Simulate an older backup taken before the new storage table existed.
  const oldSnapshot=new DatabaseSync(staged);
- try{oldSnapshot.exec('DROP TABLE owned_wishlist_place_identities')}finally{oldSnapshot.close()}
+ try{oldSnapshot.exec('DROP TABLE owned_wishlist_place_identities; DROP TABLE owned_wishlist_saved_labels')}finally{oldSnapshot.close()}
  raw.exec("CREATE TRIGGER fail_claim BEFORE UPDATE OF enabled ON session_accounts BEGIN SELECT RAISE(ABORT,'claim_failure'); END");
  now+=PRIVACY_GRACE_MS;
  assert.deepEqual(runner.run(),{completed:0,failed:1});

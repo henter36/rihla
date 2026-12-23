@@ -3,6 +3,7 @@
 // reference, which must never be treated as server-verified place identity.
 import {wishlistSourceAccess} from './wishlist-source-store.mjs';
 import {wishlistEvidenceAccess} from './wishlist-evidence.mjs';
+import {initializeWishlistSavedLabels,legacyLabel,PLACE_LABEL_UNAVAILABLE} from './wishlist-saved-label.mjs';
 
 const fail=(code,status)=>Object.assign(new Error(code),{code,status});
 const id=x=>typeof x==='string'&&x.trim().length>0&&x.length<=256&&!/[\x00-\x1f\x7f]/.test(x);
@@ -12,6 +13,7 @@ export function initializeWishlistPlaceIdentities(db){
  owner_id TEXT NOT NULL,trip_id TEXT NOT NULL,item_id TEXT NOT NULL,place_id TEXT NOT NULL,
  PRIMARY KEY(owner_id,trip_id,item_id),UNIQUE(owner_id,trip_id,place_id),
  FOREIGN KEY(owner_id,trip_id) REFERENCES owned_trips(owner_id,id) ON DELETE CASCADE);`);
+ initializeWishlistSavedLabels(db);
 }
 
 export function wishlistPlaceIdentities(db,ownerId){
@@ -48,18 +50,21 @@ function selectionTarget(items,tripId,itemId,identities){
 // Called *inside* the existing wishlist CAS write transaction. No provider
 // calls here. The trusted adapter must explicitly allow durable selection:
 // permission to stage a short-lived reference is not permission to retain the
-// name/address/ID as a saved wish. No point or provider raw response is copied.
-export function applySourceSelection({db,ownerId,clock,retainSelection,identities,tripId,input,items,newItem,sameText}){
+// ID as a saved wish. The list row holds no provider text: the attributed label
+// is stored apart, and a missing one never blocks the choice (#728).
+export function applySourceSelection({db,ownerId,clock,retainSelection,identities,labels,tripId,input,items,textItems,newItem,sameText}){
  const previous=selectionTarget(items,tripId,input.itemId,identities);
  const result=wishlistSourceAccess(db,ownerId,{clock}).getSearchResult(tripId,input.resultId);
- const facts=Object.freeze({placeId:result.placeId,name:result.name,address:result.address,expiresAt:result.expiresAt});
+ const facts=Object.freeze({placeId:result.placeId,savedLabel:result.savedLabel,expiresAt:result.expiresAt});
  if(retainSelection(facts)!==true)throw fail('WISHLIST_SOURCE_RETENTION_REQUIRED',409);
- const fields={title:facts.name,place:facts.address,candidateId:null,source:'discovery'};
- if(identities.contains(tripId,facts.placeId)||items.some(item=>item.id!==previous?.id&&sameText(item,fields))){
+ const fields={title:PLACE_LABEL_UNAVAILABLE,place:PLACE_LABEL_UNAVAILABLE,candidateId:null,source:'discovery'};
+ const shown=legacyLabel(facts.savedLabel);
+ if(identities.contains(tripId,facts.placeId)||textItems.some(item=>item.id!==previous?.id&&sameText(item,shown))){
   throw fail('WISHLIST_DUPLICATE',409);
  }
  const selected=previous?{...previous,...fields}:newItem({...fields,duration:null,note:null});
  identities.insert(tripId,selected.id,facts.placeId);
+ labels.write(tripId,selected.id,facts.savedLabel);
  if(!previous)return [...items,selected];
  // Evidence of an unmatched text item is not evidence of the chosen place.
  wishlistEvidenceAccess(db,ownerId,{owned:true}).remove(tripId,selected.id);

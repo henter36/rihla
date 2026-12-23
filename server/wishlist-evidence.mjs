@@ -5,6 +5,7 @@
 // date needs its own check when it is 7 local days away or less, or is a holiday or special season,
 // or its holiday status is unknown (the model researches holidays and seasons).
 import {createHash} from 'node:crypto';
+import {PLACE_LABEL_UNAVAILABLE} from './wishlist-saved-label.mjs';
 
 const DAY = 86400000;
 export const EVIDENCE_LIMITS = Object.freeze({maxAgeDays: 14, nearDays: 7, maxWindows: 180, maxDays: 180});
@@ -168,6 +169,9 @@ export async function wishlistCandidate({trip, wishlist, evidence, input, now, t
   const item = wishlist.items.find(i => i.id === req.wishlistItemId);
   if (!item) throw fail('NOT_FOUND', 404);
   if (req.wishlistRevision !== wishlist.revision || req.baseRevision !== trip.revision) throw fail('STALE_REVISION', 409);
+  // The neutral text of an unlabeled place is not a query and must not enter a schedule.
+  // Resolving such a place by its ID is a separate step, so no search is spent here.
+  if ([item.title, item.place].includes(PLACE_LABEL_UNAVAILABLE)) return {item, status: 'refresh_failed', candidate: null};
   const zone = tripZone(trip);
   if (!zone) return {item, status: 'refresh_failed', candidate: null};
   const dates = trip.days.map(d => d.date);

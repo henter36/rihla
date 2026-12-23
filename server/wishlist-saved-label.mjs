@@ -1,0 +1,77 @@
+// #605 / contract #728: the name and address kept with a wish. Each field carries
+// its own independent source, attribution and retrieval time. Text from a direct
+// Google response is never one of these sources: Google stays an ID only.
+// Internal storage, not an HTTP route. A trusted adapter supplies the fields.
+const fail=(code,status)=>Object.assign(new Error(code),{code,status});
+const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const exact=(x,keys)=>object(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+const text=(x,max)=>typeof x==='string'&&x.trim().length>0&&x.length<=max&&!/[\x00-\x1f\x7f]/.test(x);
+const SOURCES=new Set(['model_research','open_data','owned']);
+const LIMITS={name:200,address:300};
+const FIELDS=['name','address'];
+// Shown by the older reads for a field that is absent or needs an attribution
+// they cannot carry. It is display text, never a place identity or a search query.
+export const PLACE_LABEL_UNAVAILABLE='مكان محفوظ';
+const invalid=()=>fail('WISHLIST_LABEL_INVALID',400);
+
+function publicLink(value){
+ if(value===null)return true;
+ if(typeof value!=='string'||value.length>2000||!/^https:\/\/\S+$/.test(value))return false;
+ try{
+  const url=new URL(value);
+  return !url.username&&!url.password;
+ }catch{return false}
+}
+function instant(value){
+ const at=typeof value==='string'?Date.parse(value):NaN;
+ return Number.isFinite(at)&&new Date(at).toISOString()===value;
+}
+function readField(raw,field){
+ if(raw===null)return null;
+ if(!exact(raw,['value','source','sourceRef','attribution','retrievedAt'])||!text(raw.value,LIMITS[field])||
+    !SOURCES.has(raw.source)||!publicLink(raw.sourceRef)||!instant(raw.retrievedAt))throw invalid();
+ const credit=raw.attribution;
+ if(credit!==null&&(!exact(credit,['name','url'])||!text(credit.name,200)||!publicLink(credit.url)))throw invalid();
+ return {value:raw.value.trim(),source:raw.source,sourceRef:raw.sourceRef,
+  attribution:credit&&{name:credit.name.trim(),url:credit.url},retrievedAt:raw.retrievedAt};
+}
+// null means that nothing is eligible. It does not block choosing the place.
+export function validateSavedLabel(raw){
+ if(raw===null)return null;
+ if(!exact(raw,FIELDS))throw invalid();
+ const label={name:readField(raw.name,'name'),address:readField(raw.address,'address')};
+ return label.name||label.address?label:null;
+}
+const plain=field=>field&&field.attribution===null?field.value:PLACE_LABEL_UNAVAILABLE;
+export const legacyLabel=label=>({title:plain(label?.name),place:plain(label?.address)});
+
+export function initializeWishlistSavedLabels(db){
+ db.exec(`CREATE TABLE IF NOT EXISTS owned_wishlist_saved_labels(
+ owner_id TEXT NOT NULL,trip_id TEXT NOT NULL,item_id TEXT NOT NULL,body TEXT NOT NULL,
+ PRIMARY KEY(owner_id,trip_id,item_id),
+ FOREIGN KEY(owner_id,trip_id) REFERENCES owned_trips(owner_id,id) ON DELETE CASCADE);`);
+}
+export function wishlistSavedLabels(db,ownerId){
+ const select=db.prepare('SELECT body FROM owned_wishlist_saved_labels WHERE owner_id=? AND trip_id=? AND item_id=?');
+ const upsert=db.prepare('INSERT INTO owned_wishlist_saved_labels(owner_id,trip_id,item_id,body) VALUES(?,?,?,?) ON CONFLICT(owner_id,trip_id,item_id) DO UPDATE SET body=excluded.body');
+ const drop=db.prepare('DELETE FROM owned_wishlist_saved_labels WHERE owner_id=? AND trip_id=? AND item_id=?');
+ function read(tripId,itemId){
+  const row=select.get(ownerId,tripId,itemId);
+  return row?validateSavedLabel(JSON.parse(row.body)):null;
+ }
+ const remove=(tripId,itemId)=>{drop.run(ownerId,tripId,itemId)};
+ function write(tripId,itemId,raw){
+  const label=validateSavedLabel(raw);
+  if(label)upsert.run(ownerId,tripId,itemId,JSON.stringify(label));
+  else remove(tripId,itemId);
+ }
+ return {read,write,remove,
+  // Withdrawn rights remove the affected field alone, never the wish.
+  revoke(tripId,itemId,field){
+   const label=read(tripId,itemId);
+   if(!FIELDS.includes(field))throw invalid();
+   if(!label?.[field])throw fail('WISHLIST_LABEL_NOT_FOUND',404);
+   write(tripId,itemId,{...label,[field]:null});
+  }
+ };
+}

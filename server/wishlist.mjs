@@ -2,6 +2,8 @@
 // private to its owner; candidate references are not booking or route evidence.
 import {randomUUID} from 'node:crypto';
 import {initializeWishlistPlaceIdentities,wishlistPlaceIdentities,validateSourceSelection,applySourceSelection} from './wishlist-place-selection.mjs';
+import {legacyLabel,wishlistSavedLabels} from './wishlist-saved-label.mjs';
+import {publicEvidence,wishlistEvidenceAccess} from './wishlist-evidence.mjs';
 const fail=(code,status)=>Object.assign(Error(code),{code,status});
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const only=(x,keys)=>object(x)&&Object.keys(x).every(k=>keys.includes(k));
@@ -38,12 +40,13 @@ export function wishlistRevision(params){
 }
 export function wishlistAccess(db,ownerId,{owned,clock=Date.now,retainSelection}={}){
  const identities=owned?wishlistPlaceIdentities(db,ownerId):null;
+ const labels=owned?wishlistSavedLabels(db,ownerId):null;
  const {table,trip,scope}=schema(owned);
  const exists=db.prepare('SELECT 1 FROM '+trip+' WHERE id=?'+scope);
  const select=db.prepare('SELECT revision,body FROM '+table+' WHERE owner_id=? AND trip_id=?');
  const insert=db.prepare('INSERT INTO '+table+'(owner_id,trip_id,revision,body) VALUES(?,?,?,?) ON CONFLICT(owner_id,trip_id) DO NOTHING');
  const update=db.prepare('UPDATE '+table+' SET revision=?,body=? WHERE owner_id=? AND trip_id=? AND revision=?');
- function readWishlist(tripId){
+ function readRows(tripId){
   if(!exists.get(...(owned?[tripId,ownerId]:[tripId]))){throw fail('WISHLIST_TRIP_NOT_FOUND',404)}
   const row=select.get(ownerId,tripId);
   if(!row){return {tripId,revision:0,items:[]}}
@@ -51,15 +54,35 @@ export function wishlistAccess(db,ownerId,{owned,clock=Date.now,retainSelection}
   if(!Array.isArray(items)||items.length>100||!Number.isSafeInteger(row.revision)||row.revision<1){throw fail('WISHLIST_RECORD_INVALID',500)}
   return {tripId,revision:row.revision,items};
  }
+ // The older item shape has no attribution, so it shows a neutral text for a
+ // field that needs one. The stored row never holds the label itself.
+ function shown(tripId,items){
+  return items.map(item=>{
+   const label=labels?.read(tripId,item.id);
+   return label?{...item,...legacyLabel(label)}:item;
+  });
+ }
+ // One read snapshot: a list revision is never shown with another version's label.
+ function consistent(read){
+  db.exec('SAVEPOINT wishlist_read');
+  try{return read()}finally{db.exec('RELEASE wishlist_read')}
+ }
+ function readWishlist(tripId){
+  return consistent(()=>{
+   const list=readRows(tripId);
+   return {...list,items:shown(tripId,list.items)};
+  });
+ }
+ const textItems=(tripId,items)=>items.filter(item=>!identities?.read(tripId,item.id));
  function apply(tripId,baseRevision,change){
   const rev=nextRevision(baseRevision);
-  const current=readWishlist(tripId);
+  const current=readRows(tripId);
   if(current.revision!==baseRevision){throw fail('WISHLIST_REVISION_CONFLICT',409)}
   const items=change(current.items);
   const body=JSON.stringify(items);
   const result=baseRevision===0?insert.run(ownerId,tripId,rev,body):update.run(rev,body,ownerId,tripId,baseRevision);
   if(result.changes!==1){throw fail('WISHLIST_REVISION_CONFLICT',409)}
-  return {tripId,revision:rev,items};
+  return {tripId,revision:rev,items:shown(tripId,items)};
  }
  function mutate(tripId,baseRevision,change){
   db.exec('BEGIN IMMEDIATE');
@@ -71,6 +94,7 @@ export function wishlistAccess(db,ownerId,{owned,clock=Date.now,retainSelection}
  }
  const dropItem=(tripId,id)=>items=>{
   if(!items.some(x=>x.id===id)){throw fail('WISHLIST_ITEM_NOT_FOUND',404)}
+  labels?.remove(tripId,id);
   identities?.remove(tripId,id);
   return items.filter(x=>x.id!==id);
  };
@@ -83,13 +107,36 @@ export function wishlistAccess(db,ownerId,{owned,clock=Date.now,retainSelection}
  const selectedSource=owned&&typeof retainSelection==='function'?{
   selectWishlistSource(tripId,raw){
    const input=validateSourceSelection(raw);
-   return mutate(tripId,input.baseRevision,items=>applySourceSelection({db,ownerId,clock,retainSelection,identities,tripId,input,items,newItem,sameText:(a,b)=>identity(a)===identity(b)}));
+   return mutate(tripId,input.baseRevision,items=>applySourceSelection({db,ownerId,clock,retainSelection,identities,labels,tripId,input,items,textItems:textItems(tripId,items),newItem,sameText:(a,b)=>identity(a)===identity(b)}));
   },
   readWishlistPlaceId(tripId,itemId){
    if(!readWishlist(tripId).items.some(item=>item.id===itemId))throw fail('WISHLIST_ITEM_NOT_FOUND',404);
    return identities.read(tripId,itemId);
   },
+  // Shape of WishlistWithPlacesProposed. Live provider details and photos are not
+  // composed here, so a place is 'unavailable' and shows only its saved label.
+  readWishlistWithPlaces(tripId){
+   const evidence=wishlistEvidenceAccess(db,ownerId,{owned:true});
+   return consistent(()=>{
+    const {revision:at,items}=readRows(tripId);
+    return {tripId,revision:at,items:items.map(item=>placeView(tripId,item,publicEvidence(evidence.read(tripId,item.id))))};
+   });
+  },
+  revokeWishlistLabelField(tripId,{baseRevision,itemId,field}){
+   return mutate(tripId,baseRevision,items=>{
+    if(!items.some(item=>item.id===itemId)){throw fail('WISHLIST_ITEM_NOT_FOUND',404)}
+    labels.revoke(tripId,itemId,field);
+    return items;
+   });
+  },
  }:{};
+ function placeView(tripId,item,visitWindowEvidence){
+  const {id,duration,note,addedAt}=item,placeId=identities.read(tripId,id);
+  const common={id,duration,note,addedAt,visitWindowEvidence};
+  if(!placeId)return {...common,kind:'text',title:item.title,place:item.place,source:item.source,needsPlace:true};
+  return {...common,kind:'place',placeRef:{provider:'google_places',placeId},savedLabel:labels.read(tripId,id),
+   savedPhotos:[],details:null,detailsStatus:'unavailable',source:'discovery'};
+ }
  return {
   readWishlist,
   ...selectedSource,
@@ -97,7 +144,7 @@ export function wishlistAccess(db,ownerId,{owned,clock=Date.now,retainSelection}
    if(!only(input,['baseRevision','item'])||Object.keys(input).length!==2){throw fail('WISHLIST_INPUT_INVALID',400)}
    const item=validateItem(input.item);
    return mutate(tripId,input.baseRevision,items=>{
-    if(items.some(x=>identity(x)===identity(item))){throw fail('WISHLIST_DUPLICATE',409)}
+    if(shown(tripId,items).some(x=>identity(x)===identity(item)&&(!identities?.read(tripId,x.id)||labels.read(tripId,x.id)))){throw fail('WISHLIST_DUPLICATE',409)}
     if(items.length>=100){throw fail('WISHLIST_CAPACITY',409)}
     return [...items,newItem(item)];
    });
