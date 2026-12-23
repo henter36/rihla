@@ -95,7 +95,7 @@ async function exercise(page,item,controls){
 
 export async function checkRecordedTrip(browser,directory,controls){
  const {host,item,mode}=await selectTravelerCase('--recover-cal04','MAD-SEV-CAL-04-20270122');
- const proof=copyProof({input:item.input,generationCalls:()=>null},false);
+ const proof=copyProof({input:item.input,generationCalls:()=>host.generationCalls()},false);
  let page,web;
  try{
   web=await openLocalWeb(host,directory,proof.intercept);
@@ -107,11 +107,12 @@ export async function checkRecordedTrip(browser,directory,controls){
   await page.route(web.base+'/itineraries/jobs',route=>{blocked++;return route.abort()});
   await page.goto(web.base+'/');
   const revision=await exercise(page,item,controls(page));
-  const {submitted,httpSteps}=proof.summary();
+  const {submitted,httpSteps,injectedCalls}=proof.summary();
+  assert.equal(injectedCalls,0);
   assert.equal(blocked+submitted,0);
   assert.deepEqual(httpSteps,['draft','saved','listed','opened','previewed','edited','readBack']);
   assert.ok(counts().firstTableMs>0);
-  console.log(JSON.stringify({recorded:true,submitted,httpSteps,revision,pradoUnchanged:true,...counts()}));
+  console.log(JSON.stringify({recorded:true,submitted,generationCalls:injectedCalls,httpSteps,revision,pradoUnchanged:true,...counts()}));
  }finally{
   await page?.close();
   web?.server.close();web?.server.closeAllConnections();

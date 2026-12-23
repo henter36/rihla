@@ -165,8 +165,9 @@ function verifyEdit({before,after},input){
   return visits(updated).length;
 }
 async function conditionalCase(runId){
+ const {conditionalMadrid}=await import('../../tests/helpers/conditional-madrid.mjs');
  const {createCalibrationCaseTest}=await import('../../tests/helpers/traveler-calibration-cases.mjs');
- return {item:calibrationCase(runId),host:createCalibrationCaseTest(runId,{outcome:'conditional'}),mode:'rehearsal'};
+ return {item:calibrationCase(runId),host:createCalibrationCaseTest(runId,{transformClaims:conditionalMadrid}),mode:'rehearsal'};
 }
 async function run(runId,lost,conditional=false){
  const {item,host,mode}=conditional?await conditionalCase(runId):await selectTravelerCase('--simulate',runId);
