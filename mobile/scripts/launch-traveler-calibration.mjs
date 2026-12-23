@@ -14,6 +14,7 @@ export async function openLocalWeb(host,directory,intercept,ephemeral=false){
  const server=createServer((req,res)=>{
   const url=new URL(req.url,backend);
   if(url.origin!==backend){res.writeHead(403);res.end();return}
+  intercept?.onRequest?.(req,url);
   const upstream=request(url,{method:req.method,headers:req.headers},reply=>{
    if(intercept?.(req,res,url,reply)){reply.resume();return}
    const headers={...reply.headers,connection:'close'};
@@ -48,24 +49,53 @@ export async function bindSession(page,base,host){
  });
 }
 
-// Keep only counters, never headers, URLs or traveler data.
+// Track completed HTTP steps, not screen visibility. No bodies or credentials.
+// Each host starts empty with one possible trip. Bind edits to the reopened trip.
+function copySteps(requestId){
+ const draft='/itineraries/'+requestId;
+ const steps=[];
+ const sequence=[
+  ['GET 200 '+draft,'draft'],
+  ['POST 201 '+draft+'/approve','saved'],
+  ['GET 200 /me/trips','listed']
+ ];
+ function record(method,path,status){
+  const event=method+' '+status+' '+path;
+  if(steps.at(-1)==='listed'){
+   const match=/^GET 200 (\/trips\/[a-f0-9-]+)\/model$/.exec(event);
+   if(!match)return;
+   const trip=match[1];
+   sequence.push([event,'opened'],
+    ['POST 200 '+trip+'/reference-visit-edit/preview','previewed'],
+    ['POST 200 '+trip+'/reference-visit-edit/approve','edited'],
+    ['GET 200 '+trip+'/model','readBack']);
+  }
+  const next=sequence[steps.length];
+  if(next&&next[0]===event)steps.push(next[1]);
+ }
+ return {record,summary:()=>steps.slice()};
+}
 export function copyProof(host,loseReply){
  const counts={submitted:0,dropped:0,readsAfterSubmit:0};
+ const steps=copySteps(host.input.requestId);
+ const submission=(req,url)=>req.method==='POST'&&url.pathname==='/itineraries/jobs';
  function intercept(req,res,url,reply){
-  if(req.method==='POST'&&url.pathname==='/itineraries/jobs'){
-   counts.submitted++;
-   if(loseReply&&counts.submitted===1&&reply.statusCode===202){
-    counts.dropped++;
-    res.destroy();
-    return true;
+  if(loseReply&&submission(req,url)&&counts.dropped===0&&reply.statusCode===202){
+   counts.dropped++;
+   res.destroy();
+   return true;
+  }
+  if(counts.submitted)res.once('finish',()=>{
+   if(req.method==='GET'&&url.pathname==='/itineraries/jobs/'+host.input.requestId&&reply.statusCode===200){
+    counts.readsAfterSubmit++;
    }
-  }
-  if(counts.submitted&&req.method==='GET'&&url.pathname==='/itineraries/jobs/'+host.input.requestId){
-   counts.readsAfterSubmit++;
-  }
+   steps.record(req.method,url.pathname,reply.statusCode);
+  });
   return false;
  }
- return {intercept,summary:()=>({...counts,injectedCalls:host.generationCalls()})};
+ // Count even a submission whose upstream connection fails before the headers.
+ intercept.onRequest=(req,url)=>{if(submission(req,url))counts.submitted++};
+ return {intercept,summary:()=>({...counts,injectedCalls:host.generationCalls(),httpSteps:steps.summary()})};
 }
 const copyMode=flag=>flag==='--simulate-copy'||flag==='--simulate-copy-loss';
 async function selectHost(flag){
