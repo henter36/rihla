@@ -165,10 +165,18 @@ function issueViews(issues) {
   return {forTraveler: all.filter(i => i.needsTraveler), inline: all.filter(i => !i.needsTraveler)};
 }
 
+const LEGS = {one: 'انتقال واحد', two: 'انتقالان', few: k => `${k} انتقالات`, many: k => `${k} انتقالًا`};
+const legCount = n => f.arabicCount(n, LEGS);
+function transferDayLabel(day, journey) {
+  if (journey?.version !== 2 || day.visits.length || !day.legs.length) return undefined;
+  return legCount(day.legs.length) + ' بلا زيارات';
+}
+
 function planView(plan,journey) {
   if (plan?.strategy !== 'reference_model') return null;
   const quiet = nothingChecked(plan);
   const days = plan.days.map(d => {
+    const transferLabel = transferDayLabel(d, journey);
     const items=daySequence(d,journey).map(({visit,leg,to,from,stop})=>{
       if(visit)return {type:'visit',...visitView(visit,plan.sources,quiet)};
       const item=legView(leg,journey?.version===2 ? d : null);
@@ -180,6 +188,7 @@ function planView(plan,journey) {
     return {
       // #573: the day reads as «الثلاثاء 22 ديسمبر»; the ISO date stays for keys and records.
       id: d.id, date: d.date, label: (f.dayDate(d.date) ?? d.date) + (d.transitionStatus === 'unverified' ? ' · فيه انتقال غير متحقق' : ''), city: d.city,
+      ...(transferLabel ? {transferLabel} : {}),
       hours: `${f.clock(d.start)}–${f.clock(d.end)}`,
       start: d.startPlace?.name ?? '', end: d.endPlace?.name ?? '',
       items,
@@ -267,4 +276,4 @@ function blockedOutcome(status) {
 }
 const isReferenceSummary = t => t?.kind === 'private_reference_trip';
 
-module.exports = {planView, cleanTitle, openingText, availabilityText, aboutText, mapQuery, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE, blockedOutcome, OUTCOME, isReferenceSummary};
+module.exports = {planView, legCount, transferDayLabel, cleanTitle, openingText, availabilityText, aboutText, mapQuery, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE, blockedOutcome, OUTCOME, isReferenceSummary};
