@@ -136,13 +136,13 @@ function normalizeWholeClaims(raw,{linearReview,legacyDaily,legacyHotelChains}){
  if(legacyHotelChains)return normalizeReferenceEndpoints(raw,selectedWholeHotels(raw.journey,raw.days));
  return normalizeWholeReferenceEndpoints(raw);
 }
-export function projectWholeReferenceJourney({response,input,ownedAppointments,linearReview=false,legacyDaily=false,legacyHotelChains=false}={}){
+export function projectWholeReferenceJourney({response,input,ownedAppointments,linearReview=false,legacyDaily=false,legacyHotelChains=false,legacyCheckoutBinding=false}={}){
  const {modelInput,ownedAppointments:expected}=referenceWholeInput(input);
  if(!isDeepStrictEqual(ownedAppointments,expected))throw fail('REFERENCE_PROTECTED_CONTEXT_REQUIRED');
  const raw=checkedResult(response);
  if(raw.result==='needs_input')return {status:'needs_input',question:raw.question.question,reason:raw.question.reason};
  const {plan:value}=normalizeWholeClaims(raw,{linearReview,legacyDaily,legacyHotelChains});
- const {issues,pending}=inspectWholeJourneyConsistency(value,{expectedDates:modelInput,ownedAppointments,linearReview,legacyDaily,legacyHotelChains});
+ const {issues,pending}=inspectWholeJourneyConsistency(value,{expectedDates:modelInput,ownedAppointments,linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding});
  requestIssues(value,modelInput,issues);
  transportLabels(value.journey,issues);
  const projected=projectedPlan(value);
