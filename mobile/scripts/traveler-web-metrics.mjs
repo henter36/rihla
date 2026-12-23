@@ -1,0 +1,50 @@
+// Local measurements only. Count one committed field change or control
+// activation, not each letter, focus, scroll or background request.
+function measure(){
+ let interactions=0,atSubmit=null,atTable=null,started=null,elapsed=null;
+ const publish=()=>globalThis.reportTravelerCounts(interactions,atSubmit,atTable,elapsed).catch(()=>{});
+ const increment=()=>{interactions++;publish()};
+ document.addEventListener('change',event=>{
+  if(event.isTrusted&&event.target.matches('input,textarea'))increment();
+ },true);
+ document.addEventListener('click',event=>{
+  if(!event.isTrusted)return;
+  const button=event.target.closest('[role="button"],button,[role="radio"],[role="checkbox"],[role="tab"],[role="link"]');
+  if(!button||button.getAttribute('aria-disabled')==='true')return;
+  if(button.textContent.trim()==='اقترح البرنامج'&&started===null){
+   started=performance.now();
+   atSubmit=interactions+1;
+  }
+  increment();
+ },true);
+ const visible=new IntersectionObserver(entries=>{
+  if(!entries.some(e=>e.isIntersecting&&e.intersectionRect.height>0))return;
+  if(document.visibilityState!=='visible')return;
+  visible.disconnect();
+  atTable=interactions;
+  elapsed=started===null?null:Math.round(performance.now()-started);
+  publish();
+ });
+ const rendered=new MutationObserver(()=>{
+  const table=document.querySelector('[data-testid="traveler-program"]');
+  if(!table)return;
+  rendered.disconnect();
+  visible.observe(table);
+ });
+ rendered.observe(document,{childList:true,subtree:true});
+}
+export async function bindCase(page,base,item,mode){
+ const {runId,input,scenario}=item;
+ let counts={interactions:0,throughSubmit:null,throughTable:null,firstTableMs:null};
+ const allowed=frame=>frame===page.mainFrame()&&frame.url()===base+'/';
+ await page.exposeBinding('takeTravelerCase',({frame})=>{
+  if(!allowed(frame))throw new Error('Local session required');
+  return {runId,input,scenario,mode};
+ });
+ await page.exposeBinding('reportTravelerCounts',({frame},interactions,throughSubmit,throughTable,firstTableMs)=>{
+  if(!allowed(frame)||![interactions,throughSubmit,throughTable,firstTableMs].every(v=>v===null||Number.isSafeInteger(v)&&v>=0))return;
+  counts={interactions,throughSubmit,throughTable,firstTableMs};
+ });
+ await page.addInitScript(measure);
+ return ()=>({...counts});
+}

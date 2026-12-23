@@ -164,7 +164,7 @@ function requestFor(program,source,onChanged){
 function newTripApi(source){
  return {
   acceptWholeJob:Platform.OS==='web'?source.acceptWholeJob:undefined,
-  calibrationReadOnly:source.calibrationReadOnly,calibrationLabel:source.calibrationLabel,chargeNotice:source.chargeNotice,
+  travelerCase:source.travelerCase,calibrationReadOnly:source.calibrationReadOnly,calibrationLabel:source.calibrationLabel,chargeNotice:source.chargeNotice,
   operatorPilot:Platform.OS==='web'&&source.operatorPilot===true,
   readPartial:Platform.OS==='web'?source.readPartial:undefined,
   partialRemoval:Platform.OS==='web'&&source.partialRemoval,

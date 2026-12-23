@@ -24,7 +24,7 @@ async function discoverPilot(source){
  if(!source.operatorPilot)return null;
  const {requestId}=await source.get('/itineraries/request-id');
  if(typeof requestId!=='string')throw new Error(PENDING);
- const record=nt.pendingRecord(requestId,'مدريد وإشبيلية');
+ const record=nt.pendingRecord(requestId,source.travelerCase?.input.destination??'مدريد وإشبيلية');
  let job;
  try{
   job=await source.get('/itineraries/jobs/'+encodeURIComponent(requestId));

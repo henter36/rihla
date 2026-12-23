@@ -85,7 +85,12 @@ function buildRequest(form, requestId, now = Date.now()) {
   // «من المسافرون؟» (owner, 11 Dec): asked in the first step; GenerationInput.travelers.
   if (!Number.isInteger(form.adults) || form.adults < 1 || form.adults > MAX_PARTY) throw new Error(`عدد البالغين من 1 إلى ${MAX_PARTY}.`);
   if (!Number.isInteger(form.children) || form.children < 0 || form.children > MAX_PARTY) throw new Error(`عدد الأطفال من 0 إلى ${MAX_PARTY}.`);
-  return {...build(legacy, requestId, true, now), travelers: {adults: form.adults, children: form.children}};
+  const body = build(legacy, requestId, true, now);
+  if (form.wholeJourney && form.multimodal) {
+    if (form.travelModes?.length) body.planning.mobility = {kind:'prefer', modes:[...form.travelModes]};
+    if (form.children && form.childAges?.length) body.activityPreferences.childAges = form.childAges.slice(0,form.children);
+  }
+  return {...body, travelers: {adults: form.adults, children: form.children}};
 }
 
 // «ساعات اليوم» (#21): the daily window the planner fills, edited in 30-minute steps.
