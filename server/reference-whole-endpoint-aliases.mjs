@@ -4,7 +4,7 @@
 // Never infer a location, create a transfer, alter timing or choose a hotel.
 import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
 import {selectedWholeHotels,wholeHotelChainIds,previousWholeHotel,wholeExcursionValidation,wholeExcursionStationAliases} from './reference-whole-journey-diagnostics.mjs';
-import {partitionReferenceHotelChain} from './reference-whole-leg-chains.mjs';
+import {partitionReferenceHotelChain,stationReferenceTokens} from './reference-whole-leg-chains.mjs';
 import {inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
 
 const label=value=>typeof value==='string'&&value.trim().length>0;
@@ -84,9 +84,46 @@ function normalizeChainBoundary(day,eligible){
   inspectPartialReferenceSchedule({days:[candidate]},null,null,{chainHotels:new Map([[day.id,eligible]])}).length)return {day,changes:[]};
  return {day:candidate,changes};
 }
+// The raw V3 local "start" can be reused for a real intermediate return
+// to the previous night's selected hotel. The first departure is still
+// the day boundary. Resolve exactly one connected return pair, not an
+// arbitrary repeated endpoint or a new stop.
+function startReturnPosition(day){
+ const start=day.id+':start',ids=new Set([...day.visits,...day.legs,...day.preliminaryOptions].map(item=>item.id));
+ if(day.legs[0]?.fromId!=='start'||day.legs[0]?.toId!==day.visits[0]?.id||
+  !day.visits.length||ids.has('start')||ids.has(start)||
+  day.legs.some(l=>l.fromId===start||l.toId===start))return null;
+ const arrivals=day.legs.flatMap((l,i)=>l.toId==='start'?[i]:[]);
+ const departures=day.legs.flatMap((l,i)=>l.fromId==='start'?[i]:[]);
+ if(arrivals.length!==1||departures.length!==2||arrivals[0]===0||departures[1]!==arrivals[0]+1)return null;
+ return arrivals[0];
+}
+function exactHotelAnchor(place,option){
+ return matchingPlace(place,option)&&(place.address??'').trim()===(option.address??'').trim();
+}
+function normalizeStartReturn(day,hotel,hotels,eligible,options,reserved){
+ if(!hotel||reserved.has(hotel)||!eligible.has(hotel)||!exactHotelAnchor(day.startPlace,options.get(hotel))||
+  [...options.values()].filter(option=>exactHotelAnchor(day.startPlace,option)).length!==1)return null;
+ const position=startReturnPosition(day);
+ if(position===null)return null;
+ const changes=[],legs=day.legs.map((leg,i)=>{
+  const fromId=i===position+1?hotel:leg.fromId,toId=i===position?hotel:leg.toId;
+  if(fromId===leg.fromId&&toId===leg.toId)return leg;
+  changes.push({dayId:day.id,legId:leg.id,fromId,toId});
+  return {...leg,fromId,toId};
+ });
+ const ordinary=normalizeReferenceEndpoints({days:[{...day,legs}]},hotels);
+ const final=normalizeChainBoundary(ordinary.plan.days[0],eligible);
+ if(!partitionReferenceHotelChain(final.day,eligible)||
+  inspectPartialReferenceSchedule({days:[final.day]},null,null,{chainHotels:new Map([[day.id,eligible]])}).length)return null;
+ return {day:final.day,changes:[...changes,...ordinary.changes,...final.changes]};
+}
 function normalizeWholeBoundaries(plan,{legacyIncompleteBoundaries=false,legacyCal07=false}={}){
  const {journey}=plan,hotels=selectedWholeHotels(journey,plan.days,{legacyCal07});
  const options=new Map(journey.lodging.flatMap(g=>g.options.map(o=>[o.id,o])));
+ const reserved=new Set(['origin',...journey.travelSegments.flatMap(s=>[
+  s.id+':from',s.id+':to',...stationReferenceTokens(s.fromPlace),...stationReferenceTokens(s.toPlace)
+ ])]);
  const changes=[],chains=wholeHotelChainIds(journey,plan.days,hotels,{legacyCal07});
  const excursion=legacyCal07?null:wholeExcursionValidation(journey,plan.days);
  const days=plan.days.map((day,i)=>{
@@ -103,7 +140,8 @@ function normalizeWholeBoundaries(plan,{legacyIncompleteBoundaries=false,legacyC
    changes.push(...[...result.changes,...normal.changes,...final.changes].filter(c=>original.has(c.legId)));
    return {...day,legs:final.day.legs.filter(l=>original.has(l.id))};
   }
-  const result=normalizeBoundary(day,bounds,hotels,eligible,legacyIncompleteBoundaries);
+  const returned=legacyCal07?null:normalizeStartReturn(day,bounds.morning,hotels,eligible,options,reserved);
+  const result=returned??normalizeBoundary(day,bounds,hotels,eligible,legacyIncompleteBoundaries);
   changes.push(...result.changes);return result.day;
  });
  const normalized=normalizeReferenceEndpoints({...plan,days},hotels);
