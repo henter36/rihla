@@ -7,6 +7,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {CALIBRATION_RUN,SECOND_ID,SECOND_RUN,selectWholePilot} from './reference-whole-pilot-selection.mjs';
 import {wholeReferencePilotPlan,wholeReferencePilotReport} from './reference-whole-pilot-report.mjs';
 import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
+import {selectedWholeHotels} from './reference-whole-journey-diagnostics.mjs';
 
 const fail=code=>Object.assign(new Error(code),{code});
 const invalid=()=>fail('REFERENCE_WHOLE_REPLAY_INVALID');
@@ -39,7 +40,7 @@ function matchingReport(report,claim,plan){
   report.status==='reported'&&report.providerExecution==='response_returned'&&
   report.bookingExecuted===false&&report.networkExecutedByReport===false&&report.independentReview==='pending';
 }
-function projectClaims(report,plan,env,linearReview=false){
+function projectClaims(report,plan,env,{linearReview=false,legacyDaily=false}={}){
  if(!object(report.claims)||!['conditional_draft','review_needed','needs_input'].includes(report.result)){
   throw fail('REFERENCE_WHOLE_REPLAY_NOT_AVAILABLE');
  }
@@ -47,7 +48,7 @@ function projectClaims(report,plan,env,linearReview=false){
  // observations are manufactured; actual search metadata remains recorded.
  const response={identity:plan.identity,raw:{status:'completed',output:[{type:'message',
   content:[{type:'output_text',text:JSON.stringify(report.claims)}]}]}};
- const projected=wholeReferencePilotReport(response,{linearReview,env:{...env,RIHLA_PLAN_MODEL:plan.model}});
+ const projected=wholeReferencePilotReport(response,{linearReview,legacyDaily,env:{...env,RIHLA_PLAN_MODEL:plan.model}});
  if(projected.result==='unreadable')throw fail('REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH');
  return projected;
 }
@@ -76,11 +77,17 @@ export function replayWholeReferencePilot(claimText,reportText,{env={}}={}){
  const {claim,report,plan}=checkedArtifacts(claimText,reportText,env);
  let projected=projectClaims(report,plan,env);
  let comparison=compareProjection(projected,report);
+ // Reproduce an old recorded review exactly, never replace its result
+ // with a newly acceptable draft during ordinary replay.
+ if(report.result==='review_needed'&&!Object.values(comparison).every(Boolean)){
+  projected=projectClaims(report,plan,env,{legacyDaily:true});
+  comparison=compareProjection(projected,report);
+ }
  // Before the excursion fix, CAL-03 recorded a review-only result. The
  // historical reader must reproduce every field and can never issue a draft.
  if(claim.runId===CALIBRATION_RUN&&report.result==='review_needed'&&
     !Object.values(comparison).every(Boolean)){
-  projected=projectClaims(report,plan,env,true);
+  projected=projectClaims(report,plan,env,{linearReview:true,legacyDaily:true});
   comparison=compareProjection(projected,report);
  }
  if(!Object.values(comparison).every(Boolean))throw fail('REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH');
@@ -132,7 +139,7 @@ function dayLegAudit(day,projectedDay,issues){
 function auditDailyLegs(claims,projection){
  const journey=projection.journey??projection.candidate;
  if(!journey)return [];
- const {plan}=normalizeReferenceEndpoints(claims);
+ const {plan}=normalizeReferenceEndpoints(claims,selectedWholeHotels(claims.journey,claims.days));
  const issues=[...(projection.issues??[]),...(projection.pending??[])];
  return plan.days.map((day,index)=>dayLegAudit(day,journey.referencePlan.days[index],issues));
 }
@@ -168,4 +175,22 @@ export function projectWholeReferenceReviewOnly(claimText,reportText,{env={},cla
   recordedResult:report.result,currentResult:projected.result,...compareProjection(projected,report),
   candidate,issues:view.issues??[],pending:view.pending??[],
   dailyLegAudit:auditDailyLegs(report.claims,view)};
+}
+
+// The owner explicitly authorized local CAL-04 re-projection, not a new
+// provider attempt. Independent pins and an EXACT historical projection
+// establish the scope; never promote an unrelated or substituted report.
+export function projectCal04Repair(claimText,reportText,{env,claimSha256,reportSha256}={}){
+ if(typeof claimText!=='string'||typeof reportText!=='string'||hash(claimText)!==claimSha256||
+  hash(reportText)!==reportSha256)throw fail('PILOT_REVIEW_ARTIFACT_MISMATCH');
+ const {claim,report,plan}=checkedArtifacts(claimText,reportText,env);
+ if(claim.runId!=='MAD-SEV-CAL-04-20270122'||report.result!=='review_needed'||claim.transport!=='configured_provider'||
+  typeof claim.approvalRef!=='string'||!/^CAL04_Sentinel_[a-f0-9]{32}$/.test(claim.approvalRef)){
+  throw fail('PILOT_REVIEW_CONTEXT_REQUIRED');
+ }
+ const historical=projectClaims(report,plan,env,{legacyDaily:true});
+ if(!Object.values(compareProjection(historical,report)).every(Boolean))throw fail('REFERENCE_WHOLE_REPLAY_PROJECTION_MISMATCH');
+ const current=projectClaims(report,plan,env);
+ return {...replayEvidence(claimText,reportText,claim,report,plan),
+  recordedResult:report.result,result:current.result,projection:current.projected,metrics:current.metrics,providerCalls:0};
 }

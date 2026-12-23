@@ -22,6 +22,7 @@ import {calibrationApproval} from './reference-whole-pilot-approval.mjs';
 import {liveCalibration,REHEARSAL} from './reference-whole-pilot-selection.mjs';
 import {wholePilotPreflight} from './reference-whole-pilot-runner.mjs';
 import {wholeOperatorTripPath} from './reference-whole-operator-store.mjs';
+import {readCal04Repair} from './reference-cal04-repair.mjs';
 
 const sample=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-whole-journey-v2.json',import.meta.url),'utf8'));
 const fail=code=>Object.assign(new Error(code),{code});
@@ -165,8 +166,8 @@ function storedStatus(id,recovered){
 }
 function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
  const contexts=new Map(),published=new Map(),running=new Set(),outcomes=new Map();
- const recovery=operator?.recovery;
- const pilot=operator&&!recovery?createWholePilotWebAccess({...operator.options,ownerId,authorize:id=>id===ownerId&&scope.authorized()}):null;
+ const recovery=operator?.recovery,repair=operator?.repair;
+ const pilot=operator&&!recovery&&!repair?createWholePilotWebAccess({...operator.options,ownerId,authorize:id=>id===ownerId&&scope.authorized()}):null;
  const fixedContext=operator?operatorContext(operator.input,operator.input):null;
  const readContext=id=>contexts.get(id)??(id===fixedContext?.normalized.requestId?fixedContext:null);
  const durable=Boolean(operator?.tripPath);
@@ -210,7 +211,16 @@ function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
   if(stored?.status==='saved'||stored?.status==='itinerary_draft')return storedStatus(id,stored);
   return recovery;
  }
+ function repairStatus(id){
+  if(id!==repair.requestId)return null;
+  const value=ledger.recover(id);
+  if(value?.status==='saved'||value?.status==='itinerary_draft')return storedStatus(id,value);
+  if(ledger.readJob(id))return {requestId:id,status:'unavailable'};
+  if(repair.projection)return restoreRecordedDraft(id,repair.projection);
+  return {requestId:id,status:'unavailable',...(repair.review?{review:repair.review}:{})};
+ }
  function status(id){
+  if(repair)return repairStatus(id);
   if(running.has(id))return {requestId:id,status:'running',stage:'planning'};
   if(recovery)return readOnlyStatus(id);
   const value=ledger.recover(id);
@@ -248,6 +258,7 @@ function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
   tasks.add(task);
  }
  function start(raw){
+  if(repair)return result({error:'CALIBRATION_REPAIR_NO_DISPATCH'},403);
   const context=pilot?operatorContext(raw,operator.input):syntheticContext(raw),id=context.normalized.requestId,previous=contexts.get(id);
   if(durable){
    const existing=status(id);
@@ -290,7 +301,7 @@ function ownerJourney({db,ownerId,scope,clock,fetcher,tasks,operator}){
   if(typeof previewFingerprint!=='string'||!/^[0-9a-f]{64}$/.test(previewFingerprint))throw invalid();
   return result(ledger.approveVisitEdit(editCommand(id,command),previewFingerprint));
  }
- return {start,status,readDraft,save,getModel,previewVisit,approveVisit,requestId:()=>recovery?.requestId??pilot?.requestId??randomUUID(),summaries:()=>ledger.list().map(trip=>summary(trip,clock()))};
+ return {start,status,readDraft,save,getModel,previewVisit,approveVisit,requestId:()=>repair?.requestId??recovery?.requestId??pilot?.requestId??randomUUID(),summaries:()=>ledger.list().map(trip=>summary(trip,clock()))};
 }
 function editCommand(id,body){
  if(!body||typeof body!=='object'||Array.isArray(body)||Object.hasOwn(body,'tripId'))throw invalid();
@@ -376,6 +387,7 @@ function createLocalWholeServer({clock=Date.now,sessionClock=Date.now,operator=n
   server.requestTimeout=120000;server.headersTimeout=15000;
   return Object.freeze({accounts:credentials,close,
    ...(operator?{pilotEvidence:operator.evidence,tripStoragePersistent:Boolean(operator.tripPath)}:{generationCalls:()=>calls}),
+   ...(operator?.repair?{generationCalls:()=>calls}:{}),
    listen(port=0){
     if(closed||server.listening||!Number.isSafeInteger(port)||port<0||port>65535)throw invalid();
     return new Promise((resolve,reject)=>{
@@ -428,5 +440,17 @@ export function createWholeReferenceOperatorServer({env=process.env,clock=Date.n
    ...(recovery?{calibrationReadOnly:true}:{}),
    openaiConfigured:!recovery&&!testTransport&&configuration.keyConfigured},
   record:value=>{evidence=structuredClone(value)},evidence:()=>structuredClone(evidence)};
+ return createLocalWholeServer({clock,sessionClock,operator});
+}
+
+// Separate non-dispatchable local repair host. The original pair is read
+// once; all writes use the normal owner ledger in temporary private storage.
+// No paid authorization, original usage DB or provider transport is opened.
+export function createCal04RepairServer({directory,claimSha256,reportSha256,clock=Date.now,sessionClock=Date.now}={}){
+ const repair=readCal04Repair({directory,claimSha256,reportSha256});
+ const operator={input:repair.input,repair,tripPath:null,
+  health:{...health,mode:'whole-reference-operator-pilot',liveCalibrationRun:repair.runId,
+   providerResponses:'operator-pilot-recorded',calibrationRepair:true},
+  evidence:()=>structuredClone(repair.evidence)};
  return createLocalWholeServer({clock,sessionClock,operator});
 }

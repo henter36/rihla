@@ -6,10 +6,10 @@ import {referenceWholeTaskDefinition} from './reference-whole-task-definition.mj
 import {runWholeReferenceTaskFixture} from './reference-whole-task-fixture.mjs';
 import {readVersionedPlanTaskValue} from './reference-plan-task-result.mjs';
 import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
-import {inspectWholeJourneyConsistency} from './reference-whole-journey-diagnostics.mjs';
+import {inspectWholeJourneyConsistency,selectedWholeHotels,blockingWholePending} from './reference-whole-journey-diagnostics.mjs';
 import {projectUnverifiedReferenceDraft} from './reference-draft-projection.mjs';
 import {projectReferenceFact} from './reference-fact-projection.mjs';
-import {restoreConditionalReferencePlan} from './reference-draft-snapshot.mjs';
+import {restoreConditionalReferencePlan,restoreWholeConditionalReferencePlan} from './reference-draft-snapshot.mjs';
 import {ingestReferencePublicPlaces} from './model-public-venue-ingest.mjs';
 import {readPublicVenueObservations} from './public-source-observation-reader.mjs';
 
@@ -117,13 +117,10 @@ function optionIssues(days,issues){
   }
  }
 }
-function dailyShapeIssues(plan,issues){
- try{restoreConditionalReferencePlan(plan)}
+function dailyShapeIssues(plan,issues,legacyDaily){
+ try{(legacyDaily?restoreConditionalReferencePlan:restoreWholeConditionalReferencePlan)(plan)}
  catch{issues.push(issue('WHOLE_DAILY_PLAN_SHAPE_REVIEW'))}
  optionIssues(plan.days,issues);
-}
-function pendingDaily(item){
- return ['LEG_MISSING','WHOLE_DAILY_TRANSPORT_UNKNOWN','WHOLE_DATE_COVERAGE_PARTIAL'].includes(item.code);
 }
 function checkedResult(response){
  const value=readVersionedPlanTaskValue(response,referenceWholeTaskDefinition());
@@ -133,22 +130,22 @@ function checkedResult(response){
  return value;
 }
 
-export function projectWholeReferenceJourney({response,input,ownedAppointments,linearReview=false}={}){
+export function projectWholeReferenceJourney({response,input,ownedAppointments,linearReview=false,legacyDaily=false}={}){
  const {modelInput,ownedAppointments:expected}=referenceWholeInput(input);
  if(!isDeepStrictEqual(ownedAppointments,expected))throw fail('REFERENCE_PROTECTED_CONTEXT_REQUIRED');
  const raw=checkedResult(response);
  if(raw.result==='needs_input')return {status:'needs_input',question:raw.question.question,reason:raw.question.reason};
- const {plan:value}=normalizeReferenceEndpoints(raw);
- const {issues,pending}=inspectWholeJourneyConsistency(value,{expectedDates:modelInput,ownedAppointments,linearReview});
+ const {plan:value}=normalizeReferenceEndpoints(raw,legacyDaily||linearReview?null:selectedWholeHotels(raw.journey,raw.days));
+ const {issues,pending}=inspectWholeJourneyConsistency(value,{expectedDates:modelInput,ownedAppointments,linearReview,legacyDaily});
  requestIssues(value,modelInput,issues);
  transportLabels(value.journey,issues);
  const projected=projectedPlan(value);
- dailyShapeIssues(projected.legacy,issues);
+ dailyShapeIssues(legacyDaily?projected.legacy:projected.version2,issues,legacyDaily);
  const draft=candidate(value,modelInput,projected.version2);
  // Moving an unsupported event into options may leave a gap in adjacency.
  // Preserve the unverified candidate; never call it an acceptable v2 draft.
  if(projected.legacy.issues.length)issues.push(issue('WHOLE_DAILY_EVENT_REVIEW'));
- if(issues.length||pending.some(item=>pendingDaily(item))){
+ if(issues.length||pending.some(item=>blockingWholePending(item,value.days,{legacyDaily}))){
   return {status:'review_needed',candidate:draft,issues,pending};
  }
  // Nullable main transport timing and unselected lodging have a proposed

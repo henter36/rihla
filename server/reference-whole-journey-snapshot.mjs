@@ -4,8 +4,8 @@
 // before using the prepared record. Do not insert until all readers support it.
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
-import {restoreConditionalReferencePlan} from './reference-draft-snapshot.mjs';
-import {inspectWholeJourneyConsistency} from './reference-whole-journey-diagnostics.mjs';
+import {restoreWholeConditionalReferencePlan} from './reference-draft-snapshot.mjs';
+import {inspectWholeJourneyConsistency,blockingWholePending} from './reference-whole-journey-diagnostics.mjs';
 import {inspectCalibrationScenario} from './reference-whole-calibration-diagnostics.mjs';
 import {referenceWholeInput} from './reference-whole-input.mjs';
 
@@ -71,22 +71,11 @@ const snapshotFields=record({version:literal(6),kind:literal('reference_whole_fi
 const savedFields=record({schemaVersion:literal(4),kind:literal('private_reference_trip'),
  trip:record({id:uuid,revision:positive,journey:journeyFields})});
 
-// The v2 daily projection has exactly the v1 unverified shape plus the
-// currently unpopulated daily cost/alternative fields. Check both, without a
-// lossy cast of the stored journey or widening the v1 reader.
-function legacyLeg({cost,costEvidence,alternatives,...leg}){
- if(cost!==null||!unknownFact(costEvidence)||!empty(alternatives)||!stamp(leg.departAt)||!stamp(leg.arriveAt)){
-  throw invalid();
- }
- return leg;
-}
-function legacyDay(day){
- if(!Array.isArray(day?.legs))throw invalid();
- return {...day,legs:day.legs.map(leg=>legacyLeg(leg))};
-}
-function legacyPlan(plan){
- if(plan.version!==2||!Array.isArray(plan.days)||!empty(plan.issues))throw invalid();
- return restoreConditionalReferencePlan({...plan,version:1,days:plan.days.map(day=>legacyDay(day))});
+// v2 is validated directly. Preserve null timing and the daily cost
+// restrictions, independently of the strict v1 codec.
+function wholePlan(plan){
+ if(!empty(plan.issues))throw invalid();
+ return restoreWholeConditionalReferencePlan(plan);
 }
 function structuralAppointments(days){
  // Self-described appointments are suitable only for structural reading.
@@ -102,11 +91,11 @@ function optionDateValid(option){
 function consistent(journey,appointments,expectedInput=journey,currentChecks=true){
  const {issues,pending}=inspectWholeJourneyConsistency({journey,days:journey.referencePlan.days},
   {expectedDates:expectedInput,ownedAppointments:appointments,checkPartialTransportEndpoints:currentChecks,checkStopOrder:currentChecks});
- return issues.length===0&&!pending.some(item=>['LEG_MISSING','WHOLE_DAILY_TRANSPORT_UNKNOWN','WHOLE_DATE_COVERAGE_PARTIAL'].includes(item.code));
+ return issues.length===0&&!pending.some(item=>blockingWholePending(item,journey.referencePlan.days));
 }
 function validateJourney(journey){
  try{
-  const plan=legacyPlan(journey.referencePlan);
+  const plan=wholePlan(journey.referencePlan);
   if(!plan.days.every(day=>day.preliminaryOptions.every(option=>optionDateValid(option)))||
    // Reading an existing version-6/4 record retains the original
    // structural rules. Preparation and approval recheck partial transport

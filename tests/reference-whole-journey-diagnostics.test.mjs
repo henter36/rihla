@@ -325,7 +325,10 @@ test('two ordered legs through the selected hotel preserve the original legs and
  b.departAt='2026-12-22T13:25:00+01:00';b.durationMinutes=35;
  assert.ok(has(inspect(value),'LEG_WINDOW_CONFLICT'));
  a.arriveAt=null;
- assert.ok(has(inspect(value),'LEG_ADJACENCY_REVIEW'));
+ const partial=inspect(value);
+ assert.ok(has(partial,'LEG_WINDOW_CONFLICT'));
+ assert.ok(!has(partial,'LEG_ADJACENCY_REVIEW'));
+ assert.ok(partial.pending.some(p=>p.code==='WHOLE_DAILY_TRANSPORT_UNKNOWN'&&p.subjectId===a.id));
 });
 
 test('unknown, unselected or ambiguous hotel references and disconnected legs still need review',()=>{
