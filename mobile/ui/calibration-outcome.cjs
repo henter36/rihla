@@ -1,4 +1,5 @@
 const {clock,dayDate,minutes}=require('./format.cjs');
+const {travelTimeReview}=require('./travel-time-review.cjs');
 const reasons=new Map([
  ['fixed_changed','لم يحافظ المقترح على الموعد المحمي. يبقى موعد برادو يوم 23 يناير الساعة 15:00 بتوقيت مدريد.'],
  ['missing_leg','لم يكتمل التحقق من انتقال بين محطتين، بما في ذلك نقطة المغادرة والوصول والمدة وأي توقف وسيط. هذا المقترح للقراءة فقط ولا يمكن حفظه. يمكنك اختيار «استرجع الطلب السابق دون بحث جديد» لعرض النتيجة المسجّلة نفسها، وليس لتصحيحها.'],
@@ -28,6 +29,14 @@ function dayLines(day,conflict,input){
 }
 const madrid={startDate:'2027-01-22',endDate:'2027-01-25',
  fixedAppointments:[{place:'متحف برادو',date:'2027-01-23',start:900,duration:60}]};
+function reviewQuestion(review,item){
+ const messages=travelTimeReview(review,item);
+ const protectedTime=review.reason==='fixed_changed'&&item;
+ const reason=protectedTime?'لم يحافظ المقترح على الموعد المحمي. يبقى موعدك الأصلي دون تغيير.':reasons.get(review.reason);
+ if(!messages.length||review.reason!=='needs_review')messages.unshift(reason);
+ if(review.transportOrder===true)messages.push('ترتيب النقل يتعارض مع أوقات البرنامج.');
+ return messages.join(' ');
+}
 function calibrationOutcome(job,item){
  const review=job?.review;
  if(job?.status==='unknown_outcome'&&review?.reason==='timeout'){
@@ -40,8 +49,7 @@ function calibrationOutcome(job,item){
  const lines=Array.isArray(review.days)?review.days.slice(0,count).flatMap(day=>dayLines(day,conflict,input)):[];
  const fixed=input.fixedAppointments?.[0];
  if(conflict&&fixed&&lines.length)lines.unshift('الموعد المحمي · '+fixed.place+' · '+dayDate(fixed.date)+' · من '+clock(fixed.start)+' إلى '+clock(fixed.start+fixed.duration));
- let question=conflict&&item?'لم يحافظ المقترح على الموعد المحمي. يبقى موعدك الأصلي دون تغيير.':reasons.get(review.reason);
- if(review.transportOrder===true)question+=' ترتيب النقل يتعارض مع أوقات البرنامج.';
+ const question=reviewQuestion(review,item);
  const heading=item?'مقترح للقراءة فقط · الأوقات بحسب التوقيت المحلي لكل يوم':'مقترح للقراءة فقط · الزيارات المتاحة بتوقيت مدريد';
  return {title:review.reason==='expired_approval'?'انتهت صلاحية الحفظ':'البرنامج يحتاج إلى مراجعة',question,
   reviewText:lines.length?[heading,'تفاصيل التنقل والمبيت غير معروضة هنا.',...lines].join('\n'):null};

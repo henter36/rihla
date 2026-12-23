@@ -165,7 +165,13 @@ async function run(runId,lost){
  }
 }
 try{
- for(const lost of [false,true]){
+ if(process.argv[3]==='--review'){
+  const {runReviewChecks}=await import('./traveler-review-checks.mjs');
+  await runReviewChecks(browser,resolve(process.argv[2]),async(page,item)=>{
+   await enterTrip(page,item.input);
+   await enterDetails(page,item);
+  });
+ }else for(const lost of [false,true]){
   for(const id of calibrationRunIds)await run(id,lost);
  }
 }finally{await browser.close()}

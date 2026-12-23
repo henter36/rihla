@@ -17,20 +17,33 @@ function measure(){
   }
   increment();
  },true);
- const visible=new IntersectionObserver(entries=>{
-  if(!entries.some(e=>e.isIntersecting&&e.intersectionRect.height>0))return;
-  if(document.visibilityState!=='visible')return;
+ // A table can appear in a background tab or be remounted when the
+ // traveler returns. Re-observe on foregrounding to get a fresh intersection.
+ let target=null;
+ function watch(){
+  const table=document.querySelector('[data-testid="traveler-program"]');
+  if(table===target)return;
   visible.disconnect();
+  target=table;
+  if(table)visible.observe(table);
+ }
+ function refocus(){
+  if(document.visibilityState!=='visible')return;
+  target=null;
+  watch();
+ }
+ const rendered=new MutationObserver(watch);
+ const visible=new IntersectionObserver(entries=>{
+  if(document.visibilityState!=='visible')return;
+  if(!entries.some(e=>e.target===target&&e.target.isConnected&&e.isIntersecting&&e.intersectionRect.height>0))return;
+  rendered.disconnect();
+  visible.disconnect();
+  document.removeEventListener('visibilitychange',refocus);
   atTable=interactions;
   elapsed=started===null?null:Math.round(performance.now()-started);
   publish();
  });
- const rendered=new MutationObserver(()=>{
-  const table=document.querySelector('[data-testid="traveler-program"]');
-  if(!table)return;
-  rendered.disconnect();
-  visible.observe(table);
- });
+ document.addEventListener('visibilitychange',refocus);
  rendered.observe(document,{childList:true,subtree:true});
 }
 export async function bindCase(page,base,item,mode){
