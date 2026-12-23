@@ -6,7 +6,8 @@ import {referenceWholeTaskDefinition} from './reference-whole-task-definition.mj
 import {runWholeReferenceTaskFixture} from './reference-whole-task-fixture.mjs';
 import {readVersionedPlanTaskValue} from './reference-plan-task-result.mjs';
 import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
-import {inspectWholeJourneyConsistency,selectedWholeHotels,blockingWholePending} from './reference-whole-journey-diagnostics.mjs';
+import {normalizeWholeReferenceEndpoints} from './reference-whole-endpoint-aliases.mjs';
+import {inspectWholeJourneyConsistency,blockingWholePending} from './reference-whole-journey-diagnostics.mjs';
 import {projectUnverifiedReferenceDraft} from './reference-draft-projection.mjs';
 import {projectReferenceFact} from './reference-fact-projection.mjs';
 import {restoreConditionalReferencePlan,restoreWholeConditionalReferencePlan} from './reference-draft-snapshot.mjs';
@@ -135,7 +136,7 @@ export function projectWholeReferenceJourney({response,input,ownedAppointments,l
  if(!isDeepStrictEqual(ownedAppointments,expected))throw fail('REFERENCE_PROTECTED_CONTEXT_REQUIRED');
  const raw=checkedResult(response);
  if(raw.result==='needs_input')return {status:'needs_input',question:raw.question.question,reason:raw.question.reason};
- const {plan:value}=normalizeReferenceEndpoints(raw,legacyDaily||linearReview?null:selectedWholeHotels(raw.journey,raw.days));
+ const {plan:value}=legacyDaily||linearReview?normalizeReferenceEndpoints(raw):normalizeWholeReferenceEndpoints(raw);
  const {issues,pending}=inspectWholeJourneyConsistency(value,{expectedDates:modelInput,ownedAppointments,linearReview,legacyDaily});
  requestIssues(value,modelInput,issues);
  transportLabels(value.journey,issues);
