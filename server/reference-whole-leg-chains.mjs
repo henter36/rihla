@@ -19,3 +19,23 @@ export function partitionReferenceHotelChain(day,eligible){
  }
  return index===anchors.length&&legs.length===0?gaps:null;
 }
+
+// Intercity segments remain main transport. For validation only, splice them
+// between exactly matching, explicit segment endpoint references in the
+// ordered daily path. The two distinct endpoint IDs cannot be inferred from
+// free text or timing, or reused as visits or lodging options.
+export function referenceExcursionChain(day,segments,occupied=new Set()){
+ if(segments.length!==2||segments[0].id===segments[1].id)return null;
+ const anchors=new Set(segments.flatMap(s=>[s.id+':from',s.id+':to']));
+ if([...anchors].some(id=>occupied.has(id)||day.legs.flatMap(l=>[l.fromId,l.toId]).filter(ref=>ref===id).length!==1))return null;
+ const legs=[];let next=0;
+ for(const leg of day.legs){
+  const prev=legs.at(-1),segment=segments[next];
+  if(segment&&prev?.toId===segment.id+':from'&&leg.fromId===segment.id+':to'){
+   legs.push({...segment,fromId:segment.id+':from',toId:segment.id+':to'});
+   next++;
+  }
+  legs.push(leg);
+ }
+ return next===segments.length?{day:{...day,legs},anchors}:null;
+}

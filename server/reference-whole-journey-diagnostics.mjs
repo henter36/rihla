@@ -5,6 +5,7 @@
 import {localInstant} from './research-transport.mjs';
 import {inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
 import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
+import {referenceExcursionChain} from './reference-whole-leg-chains.mjs';
 import {referenceDateCoverage} from './reference-partial-body.mjs';
 
 const DAY=86400000,MINUTE=60000;
@@ -100,10 +101,24 @@ function dayTrip(journey,days,stops){
  if(!day||!journey.dayBindings.some(b=>b.dayId===day.id&&b.stopId===away.id))return null;
  return {base,day,edges};
 }
-function tripWindowIssue(interval,day,outward,minutes){
+function excursionValidation(journey,days,trip){
+ if(!trip)return null;
+ const reserved=new Set(['origin','start','end',...journey.stops.map(s=>s.id),
+  ...journey.travelSegments.map(s=>s.id),...journey.lodging.flatMap(g=>[g.id,...g.options.map(o=>o.id)]),
+  ...days.flatMap(day=>[day.id,day.id+':start',day.id+':end',...day.visits.map(v=>v.id),
+   ...day.legs.map(l=>l.id),...day.preliminaryOptions.map(o=>o.id)])]);
+ return referenceExcursionChain(trip.day,journey.travelSegments.slice(1,3),reserved);
+}
+export function wholeExcursionValidation(journey,days){
+ const trip=dayTrip(journey,days,new Map(journey.stops.map(s=>[s.id,s])));
+ return excursionValidation(journey,days,trip);
+}
+function tripWindowIssue(interval,day,outward,minutes,fullDay){
  try{
   const start=boundary(day,0),end=boundary(day,1440);
   const {depart,arrive}=interval;
+  if(fullDay)return [depart,arrive].some(t=>t!==null&&(t<boundary(day,day.start)||t>boundary(day,day.end)))||
+   (minutes!==null&&minutes*MINUTE>boundary(day,day.end)-boundary(day,day.start));
   const limit=boundary(day,outward?day.start:day.end);
   if(depart===null&&arrive===null){
    const available=outward?limit-start:end-limit;
@@ -161,7 +176,7 @@ function transportIntervals(rows,context,issues,pending,expected=null){
   const interval=segmentTiming(row,context,issues,pending,day?.date);
   if(!interval)continue;
   const known=[interval.depart,interval.arrive].filter(at=>at!==null);
-  const outsideDayTrip=day&&tripWindowIssue(interval,day,i===1,row.durationMinutes);
+  const outsideDayTrip=day&&tripWindowIssue(interval,day,i===1,row.durationMinutes,context.excursion!==null&&context.excursion!==undefined);
   if(outsideDayTrip||known.some(at=>lastKnown!==null&&at<lastKnown)){
    issues.push(diagnostic('WHOLE_TRANSPORT_ORDER_CONFLICT',row.id));
   }
@@ -235,18 +250,18 @@ function checkoutPlaceMatches(day,option){
 function checkoutHotelVisit(day,option){
  return checkoutPlaceMatches(day,option)||day.legs.some(leg=>leg.fromId===option.id||leg.toId===option.id);
 }
-function previousCheckoutHotel(day,group,previous,hotels,journey){
+function previousCheckoutHotel(day,group,previous,hotels,journey,trip){
  if(!previous||Date.parse(day.date)-Date.parse(previous.date)!==DAY||
   group.nights.at(-1)!==previous.date||hotels.get(previous.id)!==group.chosenOptionId)return false;
- return journey.dayBindings.some(b=>b.dayId===previous.id&&b.stopId===group.stopId&&b.lodgingGroupId===group.id);
+ return journey.dayBindings.some(b=>b.dayId===previous.id&&hotelStopId(b,trip)===group.stopId&&b.lodgingGroupId===group.id);
 }
-function checkoutBindings(journey,days,context,groups,hotels){
+function checkoutBindings(journey,days,context,groups,hotels,legacyCal07){
  const accepted=new Set(),byDay=new Map(days.map((day,index)=>[day.id,index]));
  for(const binding of journey.dayBindings){
   const index=byDay.get(binding.dayId),day=days[index],stop=context.stops.get(binding.stopId);
   const group=groups.get(binding.lodgingGroupId);
   if(!day||!stop||day.date!==stop.departureDate||!group||group.stopId!==stop.id||
-   group.nights.includes(day.date)||!previousCheckoutHotel(day,group,days[index-1],hotels,journey))continue;
+   group.nights.includes(day.date)||!previousCheckoutHotel(day,group,days[index-1],hotels,journey,legacyCal07?null:context.trip))continue;
   const option=group.options.find(o=>o.id===group.chosenOptionId);
   if(option&&checkoutHotelVisit(day,option))accepted.add(binding);
  }
@@ -367,6 +382,7 @@ export function reviewTransportOrder({journey,days},{issues,candidate}){
  const problems=[];
  const context=stopContext(journey,problems,candidate);
  context.trip=dayTrip(journey,days,context.stops);
+ context.excursion=excursionValidation(journey,days,context.trip);
  const intervals=transportIssues(journey,context,problems,[]);
  if(problems.some(i=>i.code!=='WHOLE_TRANSPORT_ORDER_CONFLICT'))return [];
  const windows=stopWindows(journey,intervals,context.trip);
@@ -415,7 +431,14 @@ function legacySelectedHotels(journey,groups){
 }
 // Select only a unique, day-bound hotel anchor. The same ID cannot
 // name a different option, day, stop, segment or schedule subject.
-export function selectedWholeHotels(journey,days){
+function hotelStopId(binding,trip){
+ return trip?.day.id===binding.dayId?trip.base.id:binding.stopId;
+}
+function hotelTrip(journey,days,legacyCal07){
+ return legacyCal07?null:dayTrip(journey,days,new Map(journey.stops.map(s=>[s.id,s])));
+}
+export function selectedWholeHotels(journey,days,{legacyCal07=false}={}){
+ const trip=hotelTrip(journey,days,legacyCal07);
  const occupied=new Set(['start','end',...journey.stops.map(s=>s.id),...journey.travelSegments.map(s=>s.id),
   ...journey.lodging.map(g=>g.id),...days.flatMap(day=>[day.id,day.id+':start',day.id+':end',
    ...[...day.visits,...day.legs,...day.preliminaryOptions].map(s=>s.id)])]);
@@ -430,7 +453,7 @@ export function selectedWholeHotels(journey,days){
   const binding=bindings[0],groups=journey.lodging.filter(g=>g.id===binding.lodgingGroupId);
   if(groups.length!==1)continue;
   const group=groups[0],id=group.chosenOptionId;
-  if(group.stopId===binding.stopId&&group.nights.includes(day.date)&&label(id)&&
+  if(group.stopId===hotelStopId(binding,trip)&&group.nights.includes(day.date)&&label(id)&&
    !occupied.has(id)&&optionCounts.get(id)===1&&group.options.some(o=>o.id===id))hotels.set(day.id,id);
  }
  return hotels;
@@ -438,29 +461,32 @@ export function selectedWholeHotels(journey,days){
 // Prior night's selected hotel remains a real anchor on checkout day.
 // The date, unique bindings and same stop are indispensable; do not infer
 // a stay from a city's name or construct another lodging group.
-export function previousWholeHotel(journey,previous,day,hotels){
+export function previousWholeHotel(journey,previous,day,hotels,{legacyCal07=false}={}){
  if(!previous||Date.parse(day.date)-Date.parse(previous.date)!==DAY)return null;
  const from=journey.dayBindings.filter(b=>b.dayId===previous.id);
  const to=journey.dayBindings.filter(b=>b.dayId===day.id);
- if(from.length!==1||to.length!==1||from[0].stopId!==to[0].stopId)return null;
+ if(from.length!==1||to.length!==1)return null;
+ const trip=hotelTrip(journey,[previous,day],legacyCal07);
+ if(hotelStopId(from[0],trip)!==hotelStopId(to[0],trip))return null;
  return hotels.get(previous.id)??null;
 }
-export function wholeHotelChainIds(journey,days,hotels=selectedWholeHotels(journey,days)){
+export function wholeHotelChainIds(journey,days,hotels=selectedWholeHotels(journey,days),options){
  return new Map(days.map((day,index)=>[day.id,new Set([
-  hotels.get(day.id),previousWholeHotel(journey,days[index-1],day,hotels)
+  hotels.get(day.id),previousWholeHotel(journey,days[index-1],day,hotels,options)
  ].filter(id=>label(id)))]));
 }
 // The complete v2 journey can preserve a known mode and duration with
-// unresolved timestamps. An absent mode, duration, edge or day still blocks.
-export function blockingWholePending(item,days,{legacyDaily=false}={}){
+// unresolved timestamps or duration. An absent mode, edge or day still blocks.
+export function blockingWholePending(item,days,{legacyDaily=false,legacyCal07=false}={}){
  if(['LEG_MISSING','WHOLE_DATE_COVERAGE_PARTIAL'].includes(item.code))return true;
  if(item.code!=='WHOLE_DAILY_TRANSPORT_UNKNOWN')return false;
  if(legacyDaily)return true;
  const legs=days.filter(day=>day.id===item.dayId).flatMap(day=>day.legs.filter(leg=>leg.id===item.subjectId));
- return legs.length!==1||legs[0].mode===null||!duration(legs[0].durationMinutes);
+ return legs.length!==1||legs[0].mode===null||(legacyCal07?!duration(legs[0].durationMinutes):legs[0].durationMinutes===null?legs[0].duration?.basis!=='unknown':!duration(legs[0].durationMinutes));
 }
 function dailyIssues(days,context,arrivalOnlyDays,issues,pending){
- const plan={days},coverage=referenceDateCoverage(days,context.expectedDates);
+ const excursion=context.excursion;
+ const plan={days:excursion?days.map(day=>day.id===excursion.day.id?excursion.day:day):days},coverage=referenceDateCoverage(days,context.expectedDates);
  if(coverage.status==='invalid')issues.push(diagnostic('WHOLE_DATE_COVERAGE_INVALID'));
  if(coverage.status==='partial')pending.push(diagnostic('WHOLE_DATE_COVERAGE_PARTIAL'));
  issues.push(...inspectReferenceProtected(plan,context.ownedAppointments));
@@ -473,7 +499,7 @@ function dailyIssues(days,context,arrivalOnlyDays,issues,pending){
 // Trusted dates and appointments come from the owner-bound request, not the
 // raw response. The task reader must separately validate the closed schema.
 // A clean result is structural consistency only, never readiness or approval.
-export function inspectWholeJourneyConsistency({journey,days},{expectedDates,ownedAppointments,linearReview=false,checkPartialTransportEndpoints=true,checkStopOrder=true,legacyDaily=false,legacyHotelChains=false,legacyCheckoutBinding=false}={}){
+export function inspectWholeJourneyConsistency({journey,days},{expectedDates,ownedAppointments,linearReview=false,checkPartialTransportEndpoints=true,checkStopOrder=true,legacyDaily=false,legacyHotelChains=false,legacyCheckoutBinding=false,legacyCal07=false}={}){
  if(!date(expectedDates?.startDate)||!date(expectedDates?.endDate)||expectedDates.startDate>expectedDates.endDate||
   !Array.isArray(ownedAppointments)||!Array.isArray(days)||!journey||
   !['stops','travelSegments','lodging','dayBindings'].every(key=>Array.isArray(journey[key]))){throw fail()}
@@ -481,14 +507,20 @@ export function inspectWholeJourneyConsistency({journey,days},{expectedDates,own
  const context=stopContext(journey,issues,expectedDates);
  destinationIssues(context.stops,expectedDates,issues);
  if(!linearReview)context.trip=dayTrip(journey,days,context.stops);
+ if(!legacyCal07)context.excursion=excursionValidation(journey,days,context.trip);
  const intervals=transportIssues(journey,context,issues,pending);
  const groups=lodgingIssues(journey,context,issues,pending);
- const hotels=legacyDaily?legacySelectedHotels(journey,groups):selectedWholeHotels(journey,days);
- const checkout=legacyDaily||linearReview||legacyHotelChains||legacyCheckoutBinding?new Set():checkoutBindings(journey,days,context,groups,hotels);
+ const hotels=legacyDaily?legacySelectedHotels(journey,groups):selectedWholeHotels(journey,days,{legacyCal07});
+ const checkout=legacyDaily||linearReview||legacyHotelChains||legacyCheckoutBinding?new Set():checkoutBindings(journey,days,context,groups,hotels,legacyCal07);
  const arrivalOnlyDays=dayBindings(journey,days,context,groups,issues,pending,checkout);
  const stay=linearReview?null:stopWindows(journey,intervals,context.trip);
+ const chainHotels=legacyDaily||linearReview||legacyHotelChains?null:wholeHotelChainIds(journey,days,hotels,{legacyCal07});
+ if(chainHotels&&context.excursion){
+  const anchors=chainHotels.get(context.excursion.day.id);
+  for(const id of context.excursion.anchors)anchors.add(id);
+ }
  dailyIssues(days,{expectedDates,ownedAppointments,hotels:linearReview?null:hotels,partialWindows:legacyDaily?null:stay,legacyDaily,
-  chainHotels:legacyDaily||linearReview||legacyHotelChains?null:wholeHotelChainIds(journey,days,hotels)},arrivalOnlyDays,issues,pending);
+  chainHotels,excursion:context.excursion},arrivalOnlyDays,issues,pending);
  const windows=checkStopOrder?stay:null;
  dayTransportIssues(days,journey.travelSegments,intervals,issues,pending,checkPartialTransportEndpoints,windows);
  return {issues,pending};

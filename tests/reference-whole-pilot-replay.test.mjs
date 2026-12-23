@@ -641,7 +641,7 @@ test('persistent claim without a report is unknown via authenticated GET and is 
  assert.equal(h.ledger.status(h.config).providers.find(row=>row.provider==='openai').attempts,0);
 });
 
-test('offline daily leg audit distinguishes excluded event links from retained invalid or unknown links',()=>{
+test('offline daily leg audit retains unverified event links and invalid or unknown links',()=>{
  const claims=value(),day=claims.days[1];
  day.visits[0].kind='event';
  const invalid=claims.days[2].legs[0];
@@ -651,10 +651,10 @@ test('offline daily leg audit distinguishes excluded event links from retained i
  const pair=capture(claims),result=audit(pair);
  const events=result.dailyLegAudit[1],other=result.dailyLegAudit[2];
  assert.equal(events.claimed,day.legs.length);
- assert.equal(events.projected,0);
- assert.equal(events.excluded,day.legs.length);
+ assert.equal(events.projected,day.legs.length);
+ assert.equal(events.excluded,0);
  assert.equal(events.unmatchedProjected,0);
- assert.ok(events.legs.every(row=>row.retained===false&&row.exclusion==='UNVERIFIED_EVENT_ENDPOINT'));
+ assert.ok(events.legs.every(row=>row.retained===true&&row.exclusion===null));
  assert.equal(other.excluded,0);
  assert.equal(other.claimed,other.projected);
  assert.ok(other.legs.find(row=>row.legId===invalid.id).diagnostics.includes('LEG_ADJACENCY_REVIEW'));
@@ -740,7 +740,7 @@ test('review-only Sol-02 view returns the current candidate and accounts for eve
  assert.equal(view.currentResult,'review_needed');
  assert.deepEqual(view.candidate,artifacts.report.projected.candidate);
  assert.ok(view.dailyLegAudit[1].legs.length>0);
- assert.ok(view.dailyLegAudit[1].legs.every(row=>row.exclusion==='UNVERIFIED_EVENT_ENDPOINT'));
+ assert.ok(view.dailyLegAudit[1].legs.every(row=>row.retained===true&&row.exclusion===null));
  assert.ok(view.dailyLegAudit[2].legs.some(row=>row.diagnostics.includes('LEG_ADJACENCY_REVIEW')));
  for(const field of ['tripId','revision','approval','draft','projection','claims']){
   assert.equal(Object.hasOwn(view,field),false);

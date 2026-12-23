@@ -5221,7 +5221,7 @@
           "contains": "optionCounts.get(id)===1"
         },
         {
-          "file": "server/reference-whole-endpoint-aliases.mjs",
+          "file": "server/reference-whole-journey-diagnostics.mjs",
           "contains": "Date.parse(day.date)-Date.parse(previous.date)!==DAY"
         },
         {
@@ -5860,12 +5860,12 @@
     {
       "id": "research.whole-daily-conditional-timing",
       "area": "البحث والذكاء الاصطناعي",
-      "rule": "في عقد الرحلة الكاملة v2 فقط يقبل سجل المسودة والرحلة المحفوظة انتقالًا يوميًا محدد الوسيلة والمدة مع null صريح لوقت المغادرة أو الوصول أو كليهما؛ تبقى المرساتان والمدة والوقت المعروف دون حذف أو استنتاج وقت. يختبر الفاحص كفاية نافذة اليوم والفترة المتاحة بين الزيارات وحدود الوصول والمغادرة المعلومة للنقل الرئيسي، ويختبر احتواء مجموع مدتي سلسلتي المطار والفندق المختار قبل الزيارة الأولى وترتيب أي طرف معلوم، ويرفض التعارض والهوية الملتبسة أو انتقالًا ناقص الوسيلة أو المدة أو الرابط. يبقى الموعد المحمي مستقلًا، وتبقى معاينة تعديل زيارة ذات وصلات غير قابلة للتحقق مرفوضة دون اختلاق توقيت؛ لا توسيع لقارئ أو مهمة v1.",
-      "value": "توقيت مشروط؛ حفظ تخطيطي فقط، null للمجهول، لا تغيير للعقد أو بصمة المهمة",
+      "rule": "في عقد الرحلة الكاملة v2 فقط يقبل سجل المسودة والرحلة المحفوظة انتقالًا يوميًا محدد الوسيلة مع null مستقل للمدة أو وقت المغادرة أو الوصول عند عدم المعرفة، بشرط أن سند المدة المجهولة unknown؛ تبقى المرساتان والمدة والوقت المعروف دون حذف أو استنتاج وقت. يختبر الفاحص كفاية نافذة اليوم والفترة المتاحة بين الزيارات وحدود الوصول والمغادرة المعلومة للنقل الرئيسي، ويختبر احتواء مجموع مدتي سلسلتي المطار والفندق المختار قبل الزيارة الأولى وترتيب أي طرف معلوم، ويرفض التعارض والهوية الملتبسة أو انتقالًا ناقص الوسيلة أو الرابط أو مدة مجهولة بسند يدعي تقديرًا/مصدرًا. يبقى الموعد المحمي مستقلًا، وتبقى معاينة تعديل زيارة ذات وصلات غير قابلة للتحقق مرفوضة دون اختلاق توقيت؛ لا توسيع لقارئ أو مهمة v1.",
+      "value": "توقيت أو مدة مشروطة؛ حفظ تخطيطي فقط، null للمجهول، عقد V2 المقترح فقط، لا تغيير البصمة الخام للمهمة",
       "decision": {
         "by": "owner",
         "date": "2026-12-23",
-        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7981034827"
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7981034827؛ #603 / https://github.com/henter36/rihla/issues/603#issuecomment-7990390743"
       },
       "evidence": [
         {
@@ -5923,12 +5923,12 @@
     {
       "id": "research.whole-selected-hotel-chain",
       "area": "البحث والذكاء الاصطناعي",
-      "rule": "في عقد الرحلة الكاملة v2، تُقرأ الانتقالات اليومية كسلسلة مرتبة ومتصلة بين حدود اليوم والزيارات الأصلية. يجوز مرور السلسلة بمعرّف المبيت المختار المرتبط بليلة اليوم أو الليلة السابقة المتتالية في التوقف نفسه (بما في ذلك يوم المغادرة دون إضافة ليلة). تكرار الفندق يعني وقائع مستقلة بحسب المقطع الداخل والخارج لا زيارة جديدة. يفحص الخادم الترتيب واحتواء مدد المقاطع والفاصل المعلوم بين الوصول والمغادرة وحماية المواعيد وحدود السفر، ولا يكتب وقتًا أو مكانًا مستنتجًا. التعديل المحلي يغيّر المقطعين المجاورين فقط ضمن نافذتهما دون تبكير خروج الفندق أو تأخير الوصول إليه أو تغيير بقية السلسلة؛ يرفض مجهول التوقيت المجاور الذي لا يمكن التحقق منه.",
+      "rule": "في عقد الرحلة الكاملة v2، تُقرأ الانتقالات اليومية كسلسلة مرتبة ومتصلة بين حدود اليوم والزيارات الأصلية. يجوز مرور السلسلة بمعرّف المبيت المختار المرتبط بليلة اليوم أو الليلة السابقة المتتالية في التوقف نفسه (بما في ذلك يوم المغادرة دون إضافة ليلة). تكرار الفندق يعني وقائع مستقلة بحسب المقطع الداخل والخارج لا زيارة جديدة. يفحص الخادم الترتيب واحتواء مدد المقاطع والفاصل المعلوم بين الوصول والمغادرة وحماية المواعيد وحدود السفر، ولا يكتب وقتًا أو مكانًا مستنتجًا. التعديل المحلي يغيّر المقطعين المجاورين فقط ضمن نافذتهما دون تبكير خروج الفندق أو تأخير الوصول إليه أو تغيير بقية السلسلة؛ يرفض مجهول التوقيت المجاور الذي لا يمكن التحقق منه. في رحلة يومية مثبتة ذهابًا وعودة، تربط الليلة بقاعدة المبيت لا بمحطة الزيارة؛ لا تعالج هوية مجهولة بالتخمين.",
       "value": "سلسلة v2 مرتبة؛ هوية مبيت مختار فريدة؛ null للمجهول؛ لا توليد أو إعادة ترتيب",
       "decision": {
         "by": "owner",
         "date": "2026-12-23",
-        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7982269001"
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7982269001؛ #603 / https://github.com/henter36/rihla/issues/603#issuecomment-7990390743"
       },
       "evidence": [
         {
@@ -5986,21 +5986,21 @@
     {
       "id": "research.whole-checkout-lodging-binding",
       "area": "البحث والذكاء الاصطناعي",
-      "rule": "في عقد الرحلة الكاملة v2، ربط يوم مغادرة التوقف بمجموعة المبيت لا يعني ليلة جديدة إذا انتهت لياليها بالليلة السابقة المتتالية في التوقف نفسه، وثبت الربط السابق بخيار فريد مختار وتطابق مكان الانطلاق أو وجود طرف انتقال بمعرف ذلك الخيار ضمن السلسلة الصحيحة. يبقى المرجع الأصلي وتحسب الليالي من nights وحدها؛ لا يُقبل خيار غير مختار أو مجموعة غير متتالية أو محطة خاطئة أو هوية ملتبسة أو تعارض فعلي، ولا تُستنتج مدة أو وقت أو ليلة. يُبقى التشخيص التاريخي مطابقًا قبل الإصلاح.",
+      "rule": "في عقد الرحلة الكاملة v2، ربط يوم مغادرة التوقف بمجموعة المبيت لا يعني ليلة جديدة إذا انتهت لياليها بالليلة السابقة المتتالية في التوقف نفسه، وثبت الربط السابق بخيار فريد مختار وتطابق مكان الانطلاق أو وجود طرف انتقال بمعرف ذلك الخيار ضمن السلسلة الصحيحة. يبقى المرجع الأصلي وتحسب الليالي من nights وحدها؛ لا يُقبل خيار غير مختار أو مجموعة غير متتالية أو محطة خاطئة أو هوية ملتبسة أو تعارض فعلي، ولا تُستنتج مدة أو وقت أو ليلة. يُبقى التشخيص التاريخي مطابقًا قبل الإصلاح. بعد رحلة يومية A→B→A مثبتة بسلسلة النقل يكون المبيت في A هو مرجع الليلة السابقة رغم أن محطة الزيارات اليومية B؛ لا يضاف مبيت ولا يكفي تطابق الاسم.",
       "value": "دلالة مرجع المبيت السابق دون إضافة ليلة أو تغيير عقد JSON",
       "decision": {
         "by": "owner",
         "date": "2026-12-23",
-        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7985197087"
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7985197087؛ #603 / https://github.com/henter36/rihla/issues/603#issuecomment-7990390743"
       },
       "evidence": [
         {
           "file": "server/reference-whole-journey-diagnostics.mjs",
-          "contains": "previousCheckoutHotel(day,group,previous,hotels,journey)"
+          "contains": "previousCheckoutHotel(day,group,previous,hotels,journey,trip)"
         },
         {
           "file": "server/reference-whole-journey-diagnostics.mjs",
-          "contains": "checkoutBindings(journey,days,context,groups,hotels)"
+          "contains": "checkoutBindings(journey,days,context,groups,hotels,legacyCal07)"
         },
         {
           "file": "tests/reference-whole-checkout-binding.test.mjs",
@@ -7232,6 +7232,83 @@
         {
           "file": "tests/model-public-venue-ingest.test.mjs",
           "contains": "existing and excluded source identities are never overwritten or duplicated by automatic intake"
+        }
+      ]
+    },
+    {
+      "id": "research.whole-excursion-segment-endpoints",
+      "area": "الرحلة الكاملة",
+      "rule": "الرحلة اليومية المثبتة A→B→A تقبل نطاق الزيارة أو اليوم الكامل بشرط ربط الأطراف الصريحة لمقطعي النقل الرئيسي بالمعرف segment.id:from وsegment.id:to دون تصادم أو تكرار. يدخل النقل الرئيسي سلسلة تحقق افتراضية فقط، ويظل الرد يحتفظ بالانتقالات الرئيسية واليومية منفصلة. لا تخمين من الاسم أو التوقيت؛ ترفض الهوية الخاطئة والتعارض الحقيقي.",
+      "value": "معرف طرف صريح، ترتيب النموذج، لا نقل أو موعد جديد",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-23",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7990390743"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-whole-leg-chains.mjs",
+          "contains": "referenceExcursionChain(day,segments"
+        },
+        {
+          "file": "server/reference-whole-journey-diagnostics.mjs",
+          "contains": "wholeExcursionValidation(journey,days)"
+        },
+        {
+          "file": "tests/reference-cal07-conditional-fields.test.mjs",
+          "contains": "full-day main segment anchor errors and timing overlaps cannot pass"
+        }
+      ],
+      "gap": "إثبات ارتباط معرفات الأصل الخاص CAL07 مطلوب محليًا؛ لا يدّعى قبول تشغيل حي من العينة الاصطناعية."
+    },
+    {
+      "id": "research.whole-event-conditional-retention",
+      "area": "الرحلة الكاملة",
+      "rule": "تبقى الفعالية غير المؤكدة في مسودة V2 بنوع event وبوقتها الأصلي ووصلتيها وسند مستقل لكل حقل. لا تحول استشهادًا خامًا إلى دليل موثوق أو سعر أو تأكيد توفر؛ الحقول غير المؤكدة unchecked والزيارة conditional. لا تغيير لمسار V1 أو التقارير التاريخية.",
+      "value": "عرض تخطيطي مشروط؛ لا حجز أو ادعاء تحقق",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-23",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7990390743"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-whole-journey-projection.mjs",
+          "contains": "WHOLE_DAILY_EVENT_UNVERIFIED"
+        },
+        {
+          "file": "server/reference-draft-snapshot.mjs",
+          "contains": "kind:oneOf('place','event','protected')"
+        },
+        {
+          "file": "tests/reference-cal07-conditional-fields.test.mjs",
+          "contains": "an event with independently unverified date and hours retains"
+        }
+      ],
+      "gap": "الاسترجاع الخاص لا يحمل مشاهدة مصدر موثوقة لكل حقل؛ لا ترقية تحقق من ادعاء النموذج وحده."
+    },
+    {
+      "id": "research.cal07-private-repair",
+      "area": "معايرة رحلة كاملة",
+      "rule": "معايرة CAL07 المستهلكة تقرأ فقط زوجًا خاصًا مستقل البصمتين من نسخة محلية مملوكة غير رابط رمزي، مع مطابقة الإسقاط التاريخي والهوية والإيصال. إعادة الإسقاط إلى مضيف معزول مؤقت بلا POST jobs ومزود، ويظل التعارض الفعلي غير قابل للحفظ. لا تكرار للطلب أو نشر للأصل.",
+      "value": "0 توليد أو ارسال؛ إسناد ثابت",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-23",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-7990390743"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-cal04-repair.mjs",
+          "contains": "readCal07Repair(options)"
+        },
+        {
+          "file": "server/reference-whole-pilot-replay.mjs",
+          "contains": "projectCal07Repair(claimText,reportText,options)"
+        },
+        {
+          "file": "tests/reference-cal07-conditional-fields.test.mjs",
+          "contains": "pinned CAL07 historical review is exact"
         }
       ]
     }
