@@ -24,7 +24,7 @@ function controls(page){
    if(value.slice(3)!=='00')await part('الدقائق','الدقيقة '+value.slice(3));
   }
   const selectDay=n=>page.getByRole('tab',{name:new RegExp('^اليوم '+n+' ')}).click();
-  const read=ending=>page.waitForResponse(r=>r.url().endsWith(ending)&&r.status()===200).then(r=>r.json());
+  const read=ending=>page.waitForResponse(r=>r.url().endsWith(ending)&&r.status()===200,{timeout:20000}).then(r=>r.json());
   return {click,fill,text,date,time,selectDay,read,button};
 }
 async function enterTrip(page,input){
