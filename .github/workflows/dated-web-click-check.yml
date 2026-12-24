@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: e6b0992d93e452647d1a836343be9badabd9cb81
+          ref: f660e604916728658e785a6cb6ae42d1082bf2f7
           path: backend
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -45,3 +45,36 @@ jobs:
           export CHROME_BIN="$(which google-chrome)"
           node --test tests/ui-general-traveler-fields-603.test.mjs
           RIHLA_UI_PROOF=1 xvfb-run -a node mobile/scripts/check-general-preview.mjs "$RUNNER_TEMP/out" --multiple-bases --owner-launcher
+          mkdir -m 700 "$RUNNER_TEMP/private-launch"
+          cat > "$RUNNER_TEMP/launch.py" <<'PY'
+          import os, subprocess as sp,time,ctypes as c,base64,shutil
+          p=sp.Popen(['node','scripts/research-general-operator-web.mjs','--test',os.environ['RUNNER_TEMP']+'/private-launch'],stdout=sp.PIPE,text=True)
+          line=p.stdout.readline()
+          assert 'requestId' in line,line
+          time.sleep(8)
+          assert p.poll() is None
+          if shutil.which('xwininfo'):
+           print(sp.check_output(['xwininfo','-root','-tree'],text=True)[:900])
+          if shutil.which('import'):
+           snap=sp.check_output(['import','-window','root','-resize','800x500','-quality','65','jpeg:-'])
+           print('OWNER_SCREEN '+base64.b64encode(snap).decode())
+          x=c.CDLL('libX11.so.6')
+          x.XOpenDisplay.restype=c.c_void_p
+          d=c.c_void_p(x.XOpenDisplay(None))
+          assert d
+          t=c.CDLL('libXtst.so.6')
+          for key,down in [(37,1),(25,1),(25,0),(37,0)]:
+           t.XTestFakeKeyEvent(d,key,down,0)
+          x.XFlush(d)
+          assert p.wait(timeout=15)==0
+          print('Owner --test launched Chrome and exited cleanly')
+          PY
+          xvfb-run -a python3 "$RUNNER_TEMP/launch.py"
+          node --input-type=module <<'JS'
+          import {DatabaseSync} from 'node:sqlite';
+          const db=new DatabaseSync(process.env.RUNNER_TEMP+'/private-launch/general-operator-test.sqlite',{readOnly:true});
+          const counts=db.prepare('select count(*) as sessions,count(receipt) as receipts,count(claim_id) as claims from general_operator_requests').get();
+          console.log(counts);
+          if(counts.sessions!==1||counts.receipts||counts.claims)throw Error('Unexpected startup action');
+          db.close();
+          JS
