@@ -19,7 +19,7 @@ async function openGeneralWebSource(host){
   return r.json();
  }
  const get=path=>call('GET',path),post=(path,body)=>call('POST',path,body);
- const session=validate(await get('/rehearsal/session'));
+ const session=validate(await post('/rehearsal/sessions',{}));
  const {requestId,runId}=session;
  const checked=async promise=>validate(await promise,session);
  async function run(input,binding){
@@ -29,11 +29,11 @@ async function openGeneralWebSource(host){
  }
  async function resume(state){
   if(state.status!=='preview_locked')return state;
-  return checked(post('/rehearsal/rehearse',{requestId,binding:state.binding}));
+  return checked(post('/rehearsal/run',{requestId,binding:state.binding}));
  }
  const generalPreview={requestId,runId,locked:session.locked,
-  preview:input=>checked(post('/rehearsal/preview',input)),run,
-  recover:()=>checked(get('/rehearsal/recover')),resume,
+  preview:input=>checked(post('/rehearsal/preview',{input})),run,
+  recover:()=>checked(get('/rehearsal/sessions/'+encodeURIComponent(requestId))),resume,
   read:()=>get('/itineraries/'+requestId)};
  const saved=session.locked&&(await get('/me/trips')).trips.length>0;
  return {get,post,generalPreview,generalSaved:saved,visitEdit:editApi(call)};

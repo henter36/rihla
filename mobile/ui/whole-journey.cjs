@@ -150,8 +150,18 @@ function linkedDays(j,days,trip) {
     return Boolean(window && (window.rows || linkedOpening(j,day)));
   });
 }
+function syntheticPlan(j){
+  const p=j.referencePlan;
+  if(j.bookingExecuted!==false||j.estimatedTotalCost!==null||p?.strategy!=='reference_model'||p.readiness!=='conditional')return null;
+  if(!Array.isArray(p.days)||!p.days.length||!p.days.every(day=>displayableDay(day)))return null;
+  if(!Array.isArray(j.stops)||j.stops.length!==1||!j.stops[0]?.id||j.intercity?.length!==0)return null;
+  if(!Array.isArray(j.lodging)||!j.lodging.every(g=>linkedGroup(g))||!Array.isArray(j.pendingTravelDates))return null;
+  if(j.outbound?.segment!==null||j.return?.segment!==null||!Array.isArray(j.dayBindings))return null;
+  return p.days.every(d=>j.dayBindings.some(b=>b?.dayId===d.id&&b.stopId===j.stops[0].id))?p:null;
+}
 function wholePlan(envelope) {
   const j = envelope?.journey;
+  if(j?.version==='synthetic-rehearsal'&&!envelope.referencePlan)return syntheticPlan(j);
   if (j?.version !== 2 || j.bookingExecuted !== false || envelope.referencePlan) return null;
   const p = j.referencePlan;
   if (p?.version !== 2 || p.strategy !== 'reference_model' || !Array.isArray(p.days) || !p.days.length) return null;
@@ -241,10 +251,23 @@ function lodgingRow(j,day,binding,trip=null) {
   return group ? {title,
     lines:group.options.length ? group.options.map(option=>lodgingLine(group,option)) : ['خيارات المبيت غير محددة بعد']} : null;
 }
+function simulationRows(j,day,binding){
+  const rows=[{title:'برنامج اصطناعي يحتاج استكمالًا',lines:[day.date+' · '+day.zone]}];
+  if(day===j.referencePlan.days[0]){
+    rows.push({title:'الذهاب',lines:[j.origin?.city||'مدينة الانطلاق غير محددة',j.windows.arrival?.earliest||'وقت الوصول غير محدد']});
+    for(const date of j.pendingTravelDates)rows.push({title:date,lines:['يوم سفر دون زيارات']});
+  }
+  const stay=lodgingRow(j,day,binding);
+  if(stay)rows.push(stay);
+  if(day===j.referencePlan.days.at(-1))rows.push({title:'العودة',lines:[j.returnCity?.city||'مدينة العودة غير محددة',
+    j.windows.departure?.earliest||'وقت المغادرة غير محدد']});
+  return rows;
+}
 function journeyRows(j,dayId,{timeline=false}={}) {
   const day = j?.referencePlan.days.find(d=>d.id===dayId);
   if (!day) return [];
   const binding = j.dayBindings.find(b=>b.dayId===day.id);
+  if(j.version==='synthetic-rehearsal')return simulationRows(j,day,binding);
   if (binding?.stopId==='origin' && homeArrival(j,day,binding)) return [arrivalRow(j)];
   const trip=excursionDay(j);
   const rows = j.travelSegments.filter(t=>trip && t.role==='intercity' ?

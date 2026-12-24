@@ -6,19 +6,20 @@ const {endDate,previewRequest}=require('./new-trip-model.cjs');
 const {contractNotes}=require('./general-traveler-fields.cjs');
 const gap={gap:10};
 
-function LocalTime({label,value,onChange,Field}){
+function LocalTime({customZone,label,value,onChange,Field}){
  const set=(key,v)=>onChange({...value,[key]:v});
  return <View style={gap}>
   <DatePicker label={'تاريخ '+label} value={value.date} onChange={v=>set('date',v)}/>
   <TimePicker label={'وقت '+label} value={value.time} onChange={v=>set('time',v)}/>
-  <Field label={'فرق توقيت '+label+' عن UTC'} placeholder="+03:00" value={value.offset} onChange={v=>set('offset',v)}/>
+  {customZone&&<Field label={'فرق توقيت '+label+' عن UTC'} placeholder="+03:00" value={value.offset} onChange={v=>set('offset',v)}/>}
  </View>;
 }
 function WindowFields({label,date,value,onChange,Field}){
  if(!value)return <Button variant="outline" title={'أضف وقت '+label} onPress={()=>onChange({from:{date,time:'',offset:''}})}/>;
  return <Card style={gap}>
-  <LocalTime label={label} value={value.from} onChange={from=>onChange({...value,from})} Field={Field}/>
-  {value.to&&<LocalTime label={'نهاية فترة '+label} value={value.to} onChange={to=>onChange({...value,to})} Field={Field}/>}
+  <Button variant="quiet" title={value.customZone?'استخدم توقيت البرنامج':'حدّد فرق توقيت '+label+' يدويًا'} onPress={()=>onChange({...value,customZone:!value.customZone,from:{...value.from,offset:''},to:value.to?{...value.to,offset:''}:null})}/>
+  <LocalTime customZone={value.customZone} label={label} value={value.from} onChange={from=>onChange({...value,from})} Field={Field}/>
+  {value.to&&<LocalTime customZone={value.customZone} label={'نهاية فترة '+label} value={value.to} onChange={to=>onChange({...value,to})} Field={Field}/>}
   <Button variant="quiet" title={(value.to?'احذف':'أضف')+' نهاية فترة '+label}
    onPress={()=>onChange({...value,to:value.to?null:{date:value.from.date,time:'',offset:value.from.offset}})}/>
   <Button variant="quiet" title={'احذف وقت '+label} onPress={()=>onChange(null)}/>
@@ -34,7 +35,7 @@ export function PreviewFields({form,set,Field}){
   {form.origin?.trim()?field('originCountry','دولة المغادرة'):null}
   {field('returnCity','مدينة الوصول النهائية عند العودة')}
   {field('appointmentZone','المنطقة الزمنية للبرنامج والمواعيد','Asia/Riyadh')}
-  <Txt>أدخل الأوقات المحلية فقط إن كنت تعرفها. لا نستخدم توقيت جهازك.</Txt>
+  <Txt>الأوقات اختيارية وبتوقيت البرنامج. إذا اختلف توقيت السفر فحدّده يدويًا.</Txt>
   <WindowFields Field={Field} label="الوصول" date={form.startDate} value={form.arrival} onChange={v=>set('arrival',v)}/>
   <WindowFields Field={Field} label="المغادرة" date={endDate(form)} value={form.departure} onChange={v=>set('departure',v)}/>
   <Button variant="outline" title={form.dateLineCrossing?'إلغاء عبور خط التاريخ الدولي':'أعبر خط التاريخ الدولي'} onPress={()=>set('dateLineCrossing',form.dateLineCrossing?undefined:true)}/>
@@ -68,7 +69,7 @@ export function PreviewAction({form,session,locked,onLock,onDraft}){
   if(lock.current)return;
   lock.current=true;setBusy(true);setPending('');onLock(true);
   try{
-   const state=recover?await session.recover():await session.run(input,current.binding);
+   const state=recover?await session.resume(await session.recover()):await session.run(input,current.binding);
    if(state.status==='session_open'){
     onLock(false);setResult(null);setPending('لم يثبت الطلب. يمكنك تعديل المدخلات.');return;
    }
@@ -86,6 +87,10 @@ export function PreviewAction({form,session,locked,onLock,onDraft}){
  </View>;
  return <View style={gap}>
   <Txt>محاكاة مجانية ببرنامج اصطناعي. يمكنك تعديل التفاصيل حتى الضغط على «اقترح البرنامج». لا حجز ولا دفع.</Txt>
+  {input&&<Txt>{input.startDate} — {input.endDate} · {input.planning.zone||'التوقيت غير محدد'}{'\n'}
+   {input.origin||'الانطلاق غير محدد'} · {input.travelerScenario?.returnCity||'العودة غير محددة'}{'\n'}
+   {input.travelerScenario?.arrival?.earliest||'الوصول غير محسوم'} · {input.travelerScenario?.departure?.earliest||'المغادرة غير محسومة'}{'\n'}
+   {input.planning.basePlace||'المبيت غير محدد'} · التكلفة غير مؤكدة</Txt>}
   {pending!==''&&<Banner tone="info" text={pending}/>}
   {current?.binding?<Button title="اقترح البرنامج" disabled={busy} onPress={()=>execute(false)}/>:
    <Button title="عاين مدخلات الرحلة" disabled={busy||!!problem} onPress={preview}/>}

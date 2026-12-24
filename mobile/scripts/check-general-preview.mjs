@@ -61,7 +61,7 @@ async function details(page,input){
   if(!at)continue;
   await click('أضف وقت '+label);
   await hour('وقت '+label,at.slice(11,13));
-  await fill('فرق توقيت '+label+' عن UTC',at.slice(19));
+
  }
  await click(/تفاصيل إضافية/);
  for(const interest of input.activityPreferences?.interests??[])await text(INTERESTS.find(x=>x.value===interest).label);
@@ -115,7 +115,7 @@ async function exercise(browser,{label,input},lost){
   const [preview]=await Promise.all([read(page,'/rehearsal/preview'),button('عاين مدخلات الرحلة').dblclick()]);
   count(page,2);
   const payload={requestId:preview.requestId,...input};
-  assert.deepEqual(writes,[{path:'/rehearsal/preview',body:payload}]);
+  assert.deepEqual(writes,[{path:'/rehearsal/sessions',body:{}},{path:'/rehearsal/preview',body:{input:payload}}]);
   const evidence={label,lost,payload,inputFingerprint:preview.inputFingerprint,requestFingerprint:preview.requestFingerprint,
    throughPreview:interactions.get(page),gaps:preview.contractGaps};
   if(preview.status==='needs_contract'){
@@ -124,24 +124,37 @@ async function exercise(browser,{label,input},lost){
    assert.equal(web.executions(),0);
    console.log(JSON.stringify({...evidence,blocked:true}));return false;
   }
-  const draftRead=read(page,'/itineraries/'+preview.requestId);
+  const recovery=read(page,lost?'/rehearsal/sessions/'+preview.requestId:'/rehearsal/run').catch(()=>null);
+  const draftRead=page.waitForResponse(r=>r.url().endsWith('/itineraries/'+preview.requestId)).catch(()=>null);
   await button('اقترح البرنامج').waitFor();
   const started=Date.now();
   await button('اقترح البرنامج').dblclick();
   count(page,2);
-  if(lost)await click('استرجع الطلب السابق دون بحث جديد');
+  if(lost){
+   await page.getByText(/تعذر التحقق من النتيجة/).first().waitFor();
+   await click('استرجع الطلب السابق دون بحث جديد');
+  }
+  const recorded=await recovery;
+  assert.equal(recorded.status,'completed');
+  assert.deepEqual(recorded.binding,preview.binding);
+  assert.equal(recorded.networkExecuted,false);
+  assert.equal(recorded.dispatchApproved,false);
+  assert.equal(writes.filter(w=>w.path==='/rehearsal/run').length,1);
+  assert.equal(web.executions(),1);
+  const response=await draftRead;
+  assert.equal(response?.status(),200);
   await page.getByTestId('traveler-program').waitFor();
   const firstTableMs=Date.now()-started,throughTable=interactions.get(page);
-  const draft=await draftRead;
+  const draft=await response.json();
   const fixed=await saveAndEdit(page,draft);
   assert.equal(fixed,input.fixedAppointments?.length??0);
   assert.deepEqual(writes.filter(w=>w.path==='/rehearsal/finalize').map(w=>w.body.input),[payload]);
-  assert.equal(writes.filter(w=>w.path==='/rehearsal/rehearse').length,1);
+  assert.equal(writes.filter(w=>w.path==='/rehearsal/run').length,1);
   assert.equal(writes.filter(w=>w.path==='/itineraries/jobs').length,0);
   assert.equal(web.executions(),1);
-  console.log(JSON.stringify({...evidence,firstTableMs,throughTable,fixed,revision:3,executions:web.executions(),paid:0}));
+  console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,fixed,revision:3,executions:web.executions(),paid:0}));
   return true;
- }finally{await page.close();web.close()}
+ }finally{await page.close();await web.close()}
 }
 const free={label:'free',input:{destination:'مسقط',origin:'دبي',travelers:{adults:2,children:0},
  planning:{zone:'Asia/Muscat'},startDate:'2027-04-11',endDate:'2027-04-14',
@@ -152,11 +165,10 @@ try{
  let failed=0,blocked=0;
  for(const example of [free,...examples]){
   try{
-   if(await exercise(browser,example,false))await exercise(browser,example,true);
-   else blocked++;
+   for(const lost of [false,true])if(!await exercise(browser,example,lost))blocked++;
   }catch(e){console.error(example.label,e.stack.slice(0,900));failed++}
  }
  console.log(JSON.stringify({failed,blocked}));
  assert.equal(failed,0);
- if(!process.argv.includes('--inspect-gaps'))assert.equal(blocked,0);
+ assert.equal(blocked,0);
 }finally{await browser.close()}

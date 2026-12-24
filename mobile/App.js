@@ -54,7 +54,7 @@ function TestTraveler({calibration=false}){
  const [failed,setFailed]=useState(false);
  useEffect(()=>{
   const {openTravelerTest}=require('./ui/traveler-test-session.cjs');
-  const connecting=calibration==='general'?require('./ui/general-host.cjs').openGeneralWebSource(globalThis):
+  const connecting=String(calibration)==='general'?require('./ui/general-host.cjs').openGeneralWebSource(globalThis):
    openTravelerTest(globalThis,apiSource,calibration);
   connecting.then(setSource,()=>setFailed(true));
  },[calibration]);
