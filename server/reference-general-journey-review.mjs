@@ -306,7 +306,8 @@ function dayIssues(days,journey,context,stops,groups,intervals,daily,issues,pend
 }
 export function reviewGeneralJourneyResponse(snapshot,raw){
  const current=referenceGeneralTaskDefinition();
- const definition=snapshot.taskIdentity?.fingerprint===current.fingerprint?current:referenceGeneralTaskDefinition({legacyInstructions:true});
+ const definitions=[current,referenceGeneralTaskDefinition({legacyTopologyInstructions:true}),referenceGeneralTaskDefinition({legacyInstructions:true})];
+ const definition=definitions.find(item=>item.fingerprint===snapshot.taskIdentity?.fingerprint)??current;
  const value=readVersionedPlanTaskValue({identity:snapshot.taskIdentity,raw},definition);
  if(value.result==='needs_input'){
   if(value.journey!==null||value.days.length!==0||!label(value.question?.question))throw new Error('GENERAL_MODEL_RESPONSE_INVALID');

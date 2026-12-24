@@ -37,7 +37,7 @@ async function metered(provider,operation,{env=process.env,fetcher=fetch,ledger,
  const rates=provider==='openai'?openAIRate(env,model):null;
  const owned=!ledger,l=ledger??openUsageLedger(usagePath(env));
  try{
-  const hold=provider==='openai'?calibrationHoldMs(env):undefined;
+  const hold=provider==='openai'?(holdMs??calibrationHoldMs(env)):undefined;
   const started=l.reserve(provider,operation,limit,clock(),descriptor,hold);
   let raw;
   try{raw=await invoke();}catch(e){

@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {request as httpsRequest} from 'node:https';
 import {request as httpRequest} from 'node:http';
 import {calibrationTimeoutMs,REHEARSAL} from './reference-whole-pilot-selection.mjs';
@@ -190,6 +191,21 @@ export async function requestReferencePlanPilot(input,{env=process.env,fetcher=g
  const calibrationTimeout=calibrationTimeoutMs(env);
  const timeoutMs=shortTest&&calibrationTimeout!==null?1:(calibrationTimeout??REFERENCE_PILOT_TIMEOUT_MS);
  return requestReferencePlan(input,{...options,env,fetcher,ledger},env.RIHLA_PLAN_MODEL,timeoutMs);
+}
+// Private general operator only. The immutable authorized request body
+// is sent as-is (not rebuilt from scenario names). Record the raw response
+// before metering finalization; an ambiguous failure cannot be retried.
+export async function requestGeneralOperatorPlan(body,{env,receipt,onDiagnostic,onResponse}){
+ if(env.RIHLA_GENERAL_OPERATOR_LIVE!=='1'||!env.OPENAI_API_KEY||body.model!==env.RIHLA_PLAN_MODEL||
+  receipt?.scope!=='single_live_general_request'||receipt.binding?.requestFingerprint!==createHash('sha256').update(JSON.stringify(body)).digest('hex')||typeof onResponse!=='function')throw missing('OpenAI');
+ const url='https://api.openai.com/v1/responses',timeoutMs=receipt.timeoutMs;
+ const options={method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)};
+ return meterProviderCall('openai','discovery',{env,fetcher:globalThis.fetch,model:body.model,
+  descriptor:JSON.stringify([url,options.body]),holdMs:Math.max(300000,timeoutMs+60000)},async()=>{
+  const raw=await receiveProviderResponse(nativeCalibration,url,options,{timeoutMs,onDiagnostic});
+  onResponse(raw);
+  return raw;
+ });
 }
 export async function computeRoute(input,{env=process.env,fetcher=fetch,signal,ledger}={}){if(!env.GOOGLE_MAPS_API_KEY){throw missing('Google Maps');}const modes={car:'DRIVE',walk:'WALK',transit:'TRANSIT'};if(!modes[input.mode]){throw new ProviderError('BAD_INPUT','وسيلة نقل غير مدعومة');}if(input.mode==='transit'&&Boolean(input.departureTime)===Boolean(input.arrivalTime)){throw new ProviderError('BAD_INPUT','حدد وقت المغادرة أو الوصول للنقل العام');}if(input.arrivalTime&&input.mode!=='transit'){throw new ProviderError('BAD_INPUT','وقت الوصول مخصص للنقل العام');}const origin=waypoint(input.originPlaceId,input.originPoint),destination=waypoint(input.destinationPlaceId,input.destinationPoint);if(!origin||!destination){throw new ProviderError('BAD_INPUT','نقطة انتقال غير صالحة');}const body={origin,destination,travelMode:modes[input.mode],languageCode:'ar',units:'METRIC',...(input.departureTime?{departureTime:input.departureTime}:{}),...(input.arrivalTime?{arrivalTime:input.arrivalTime}:{})};const raw=await request(fetcher,'https://routes.googleapis.com/directions/v2:computeRoutes',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':env.GOOGLE_MAPS_API_KEY,'X-Goog-FieldMask':'routes.duration,routes.distanceMeters,routes.legs.steps.travelMode,routes.legs.steps.transitDetails'+(input.mode==='transit'?',routes.legs.steps.staticDuration,routes.legs.steps.distanceMeters,routes.travelAdvisory.transitFare':'')},body:JSON.stringify(body)},'routes','compute_route',env,{signal,ledger});const route=raw.routes?.[0];if(!route||!/^\d+(\.\d+)?s$/.test(route.duration??'')){throw new ProviderError('NO_ROUTE','لم يرجع المزود مسارًا');}return {status:'provider_response',source:'Google Maps',retrievedAt:new Date().toISOString(),durationMinutes:Math.ceil(Number(route.duration.slice(0,-1))/60),distanceMeters:route.distanceMeters??null,legs:route.legs??[],...(input.mode==='transit'?{transitFare:route.travelAdvisory?.transitFare??null}:{}),note:'نتيجة مزود لحظية/مجدولة حسب الطلب؛ لا تحفظ تلقائيًا ولا تعني ضمان الوصول.'};}
 
