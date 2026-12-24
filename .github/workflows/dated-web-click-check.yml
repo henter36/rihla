@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: cff7bf309f4316420fc27d90a6e587c31c09cf0f
+          ref: b016491ceadc2ebd867ceab3bc0c7f1aa5fe3feb
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -30,7 +30,7 @@ jobs:
       - name: Verify synthetic recordings without provider
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = "cff7bf309f4316420fc27d90a6e587c31c09cf0f"
+          test "$(git rev-parse HEAD)" = "b016491ceadc2ebd867ceab3bc0c7f1aa5fe3feb"
           npm --prefix core ci --no-audit --no-fund
           npm run build
           npm --prefix mobile ci --no-audit --no-fund
@@ -40,8 +40,9 @@ jobs:
           cd ..
           export CHROME_BIN="$(which google-chrome)"
           node --test tests/ui-journey-budget-603.test.mjs tests/ui-traveler-cases-603.test.mjs
-          node mobile/scripts/check-traveler-cases.mjs "$RUNNER_TEMP/out"
-          node mobile/scripts/check-traveler-cases.mjs "$RUNNER_TEMP/out" --conditional
+          result=0
+          node mobile/scripts/check-traveler-cases.mjs "$RUNNER_TEMP/out" || result=1
+          node mobile/scripts/check-traveler-cases.mjs "$RUNNER_TEMP/out" --conditional || result=1
           cp -R candidate/server/. server/
           cat > tests/temp-budget.mjs <<'SYNTHETIC'
           import test from 'node:test';
@@ -110,4 +111,6 @@ jobs:
            assert.equal(JSON.parse(result).revision,3);
           });
           SYNTHETIC
+          sed -i "s/controls,process.argv\[3\])}catch{/controls,process.argv[3])}catch(error){console.error(error.stack);/" mobile/scripts/check-traveler-cases.mjs
           node --test tests/temp-budget.mjs
+          exit "$result"
