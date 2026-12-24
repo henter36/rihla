@@ -17,7 +17,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 13d2665c00b3027e33b3db6899c6de243e154beb
+          ref: 4d0eeaa07777c3b434137085efd3d4e1993a2a63
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: e6b0992d93e452647d1a836343be9badabd9cb81
+          path: backend
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -25,9 +30,12 @@ jobs:
       - name: Verify synthetic recordings without provider
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = "13d2665c00b3027e33b3db6899c6de243e154beb"
+          test "$(git rev-parse HEAD)" = "4d0eeaa07777c3b434137085efd3d4e1993a2a63"
           npm --prefix core ci --no-audit --no-fund
           npm run build
+          cp -R backend/server/. server/
+          cp backend/scripts/research-general-operator-web.mjs scripts/
+          node scripts/research-general-operator-web.mjs --help
           npm --prefix mobile ci --no-audit --no-fund
           cd mobile
           npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.56.1
@@ -36,4 +44,4 @@ jobs:
           cd ..
           export CHROME_BIN="$(which google-chrome)"
           node --test tests/ui-general-traveler-fields-603.test.mjs
-          RIHLA_UI_PROOF=1 node mobile/scripts/check-general-preview.mjs "$RUNNER_TEMP/out" --multiple-bases
+          RIHLA_UI_PROOF=1 xvfb-run -a node mobile/scripts/check-general-preview.mjs "$RUNNER_TEMP/out" --multiple-bases --owner-launcher
