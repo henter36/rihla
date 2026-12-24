@@ -33,9 +33,30 @@ function checkTrains(rows,day,segments){
   if(rows[i].kind==='main')assert.ok(line.includes('توقيت تقديري') && line.includes('قطار'));
  }
 }
-function checkCheckout(j,day,text){
+// Count alone cannot distinguish a pause on the return from a label
+// shown on the first departure. Match the two rows around each pause.
+export function checkCheckoutRows(day,hotel,rows){
+ const visits=new Set(day.visits.map(v=>v.id));
+ const name=normalize(hotel.name);
+ let index=0,stops=0;
+ for(const [i,leg] of day.legs.entries()){
+  const row=rows[index++];
+  assert.ok(row?.kind==='leg');
+  if(leg.toId===hotel.id){
+   assert.ok(day.legs[i+1]?.fromId===hotel.id);
+   assert.ok(row.text.includes('إلى '+name) && row.text.includes('توقف في '+name));
+   const next=rows[index];
+   assert.ok(next?.kind==='leg' && next.text.includes('من '+name));
+   stops++;
+  }
+  if(visits.has(leg.toId))assert.ok(rows[index++]?.kind==='visit');
+ }
+ assert.ok(stops>0 && index===rows.length);
+}
+function checkCheckout(j,day,text,rows){
  const hotel=checkoutHotel(j,day);
  assert.ok(hotel && text.includes('مبيت الليلة السابقة') && text.includes(normalize(hotel.name)));
+ checkCheckoutRows(day,hotel,rows);
  const stops=day.legs.filter(l=>l.toId===hotel.id);
  assert.ok(stops.length>0 && text.split('توقف في '+normalize(hotel.name)).length===stops.length+1);
  assert.ok(!text.includes('خيارات المبيت لهذه الليلة'));
@@ -74,7 +95,7 @@ export async function tokyoDays(page,j,selectDay){
   const rows=await visibleRows(page,day);
   if(day.date==='2027-03-21')checkEvent(day,rows);
   if(day===trip.day)checkTrains(rows,day,j.travelSegments);
-  if(i===6)checkCheckout(j,day,text);
+  if(i===6)checkCheckout(j,day,text,rows);
   if(i===7)checkArrival(day,rows);
  }
 }
