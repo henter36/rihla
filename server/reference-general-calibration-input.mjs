@@ -6,12 +6,12 @@ import {referenceWholeInput} from './reference-whole-input.mjs';
 import {referenceWholeTaskDefinition} from './reference-whole-task-definition.mjs';
 import {referencePlanRequestBody} from './providers.mjs';
 
-const fail=code=>Object.assign(Error(code),{code});
+const fail=code=>Object.assign(new Error(code),{code});
 const keys=(v,allowed)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).every(k=>allowed.includes(k));
 const label=v=>typeof v==='string'&&Boolean(v.trim());
 const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const freeze=v=>{
- if(v&&typeof v==='object'){Object.values(v).forEach(freeze);Object.freeze(v)}
+ if(v&&typeof v==='object'){Object.values(v).forEach(value=>freeze(value));Object.freeze(v)}
  return v;
 };
 const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
@@ -26,17 +26,17 @@ function timestamp(v){
 function windowValid(v){
  return keys(v,['earliest','latest'])&&timestamp(v.earliest)&&timestamp(v.latest)&&Date.parse(v.earliest)<=Date.parse(v.latest);
 }
+const optional=(value,validate)=>value===undefined||validate(value);
+function budgetValid(b){
+ return keys(b,['amount','currency'])&&typeof b.amount==='number'&&Number.isFinite(b.amount)&&b.amount>=0&&/^[A-Z]{3}$/.test(b.currency??'');
+}
+const scenarioRules={
+ preferences:label,arrival:windowValid,departure:windowValid,returnCity:label,
+ returnArrivalDate:validDate,returnArrivalZone:validZone,totalBudget:budgetValid,
+ dateLineCrossing:v=>typeof v==='boolean'
+};
 function scenarioValid(s){
- if(!keys(s,['preferences','arrival','departure','returnCity','returnArrivalDate','returnArrivalZone','totalBudget','dateLineCrossing']))return false;
- if(s.preferences!==undefined&&!label(s.preferences))return false;
- if(s.returnCity!==undefined&&!label(s.returnCity))return false;
- if(s.dateLineCrossing!==undefined&&typeof s.dateLineCrossing!=='boolean')return false;
- if(s.arrival!==undefined&&!windowValid(s.arrival))return false;
- if(s.departure!==undefined&&!windowValid(s.departure))return false;
- if(s.returnArrivalDate!==undefined&&!validDate(s.returnArrivalDate))return false;
- if(s.returnArrivalZone!==undefined&&!validZone(s.returnArrivalZone))return false;
- const b=s.totalBudget;
- return b===undefined||(keys(b,['amount','currency'])&&typeof b.amount==='number'&&Number.isFinite(b.amount)&&b.amount>=0&&/^[A-Z]{3}$/.test(b.currency??''));
+ return keys(s,Object.keys(scenarioRules))&&Object.entries(scenarioRules).every(([k,validate])=>optional(s[k],validate));
 }
 function contractGaps(modelInput,scenario){
  const gaps=[];
