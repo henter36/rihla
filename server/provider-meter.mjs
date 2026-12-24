@@ -28,7 +28,7 @@ export function reportedOpenAIUsage(raw,rates,operation){
 export async function meterProviderCall(provider,operation,options={},invoke){
  return observeProvider(provider,operation,options,()=>metered(provider,operation,options,invoke));
 }
-async function metered(provider,operation,{env=process.env,fetcher=fetch,ledger,descriptor,model,clock=Date.now,holdMs}={},invoke){
+async function metered(provider,operation,{env=process.env,fetcher=fetch,ledger,descriptor,model,clock=Date.now,holdMs,onMeterAttempt}={},invoke){
  // Test transports are never metered unless a ledger is explicitly injected.
  if(!ledger&&fetcher!==globalThis.fetch)return invoke();
  if(typeof descriptor!=='string'||!descriptor||descriptor.length>4000000)throw fail('USAGE_DESCRIPTOR_INVALID');
@@ -40,7 +40,7 @@ async function metered(provider,operation,{env=process.env,fetcher=fetch,ledger,
   const hold=provider==='openai'?(holdMs??calibrationHoldMs(env)):undefined;
   const started=l.reserve(provider,operation,limit,clock(),descriptor,hold);
   let raw;
-  try{raw=await invoke();}catch(e){
+  try{onMeterAttempt?.(started.attemptId);raw=await invoke();}catch(e){
    // A failed/ambiguous HTTP call remains charged against the request cap.
    // A ledger failure is surfaced and is never an automatic retry.
    l.finish(started.attemptId,'failed',{},clock());throw e;

@@ -9,7 +9,7 @@ import {join} from 'node:path';
 import {liveGeneralOperatorConfiguration,readGeneralOperatorApproval,prepareGeneralOperatorMeters} from './reference-general-operator-approval.mjs';
 import {requestGeneralOperatorPlan} from './providers.mjs';
 import {reportedOpenAIUsage} from './provider-meter.mjs';
-import {fail,jsonHash,matchesBinding} from './reference-general-rehearsal-record.mjs';
+import {fail,jsonHash,matchesBinding,uuid} from './reference-general-rehearsal-record.mjs';
 
 const stale=()=>fail('REHEARSAL_PREVIEW_STALE');
 function previewBinding(snapshot){
@@ -70,10 +70,12 @@ function ownerAccess(records,policy){
  }
  async function execute({state,claimToken,preserve}){
   const id=state.requestId;
-  let diagnostic=null,archived=false,persisted=false;
+  let diagnostic=null,archived=false,persisted=false,usageAttemptId=null;
   // No diagnostic/result database write before the exact complete response
   // is archived. The initial claim and financial reservation precede dispatch.
-  const onDiagnostic=value=>{diagnostic={outcome:value.outcome,providerRequestId:value.providerRequestId??null,httpStatus:value.httpStatus??null}};
+  const onDiagnostic=value=>{diagnostic={outcome:value.outcome,providerRequestId:value.providerRequestId??null,httpStatus:value.httpStatus??null,
+   ...(value.failureStage?{failureStage:value.failureStage,transportErrorCode:value.transportErrorCode??null}:{})}};
+  const onMeterAttempt=id=>{if(uuid(id))usageAttemptId=id};
   const onRawResponse=(bytes,metadata)=>{
    preserve(bytes,metadata);archived=true;
   };
@@ -85,16 +87,16 @@ function ownerAccess(records,policy){
    records.complete(id,claimToken,raw);persisted=true;
   };
   try{
-   const raw=await transport(state.snapshot.requestBody,{receipt:state.receipt,onDiagnostic,onRawResponse,onResponse});
+   const raw=await transport(state.snapshot.requestBody,{receipt:state.receipt,onDiagnostic,onRawResponse,onResponse,onMeterAttempt});
    if(!persisted)onResponse(raw);
    const measured=reportedOpenAIUsage(raw,rates,'discovery');
    const budgetOverrun=measured.estimatedUsd!==null&&measured.estimatedUsd>state.receipt.estimate.estimatedUsd;
    records.diagnostic(id,claimToken,{...(diagnostic??{outcome:testOnly?'synthetic_response':'response_received',providerRequestId:null,httpStatus:null}),
-    reportedUsage:measured,budgetOverrun,billingReviewRequired:measured.estimatedUsd===null||budgetOverrun});
+    ...(usageAttemptId?{usageAttemptId}:{}),reportedUsage:measured,budgetOverrun,billingReviewRequired:measured.estimatedUsd===null||budgetOverrun});
   }catch(error){
    // Even a pre-dispatch refusal or a crashed response leaves the claim
    // reserved. Never disguise an unknown outcome as approval to retry.
-   records.diagnostic(id,claimToken,{...(diagnostic??{outcome:'execution_unknown',providerRequestId:null,httpStatus:null}),billingReviewRequired:true,
+   records.diagnostic(id,claimToken,{...(diagnostic??{outcome:'execution_unknown',providerRequestId:null,httpStatus:null}),...(usageAttemptId?{usageAttemptId}:{}),billingReviewRequired:true,
     errorCode:typeof error?.code==='string'&&/^[A-Z_]{1,80}$/.test(error.code)?error.code:'GENERAL_OPERATOR_EXECUTION_UNKNOWN'});
   }
   return publicView(records.recover(id));
