@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 49fc3f0c475c80781a7c9ec0c449179561dd536d
+          ref: 3b2bcd0289e38c587b4810c82b71084c08d85994
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -30,7 +30,7 @@ jobs:
       - name: Verify synthetic recordings without provider
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = "49fc3f0c475c80781a7c9ec0c449179561dd536d"
+          test "$(git rev-parse HEAD)" = "3b2bcd0289e38c587b4810c82b71084c08d85994"
           npm --prefix core ci --no-audit --no-fund
           npm run build
           cp -R backend/server/. server/
@@ -42,4 +42,4 @@ jobs:
           cd ..
           export CHROME_BIN="$(which google-chrome)"
           node --test tests/ui-general-traveler-fields-603.test.mjs
-          node mobile/scripts/check-general-preview.mjs "$RUNNER_TEMP/out" --multiple-bases
+          RIHLA_UI_PROOF=1 node mobile/scripts/check-general-preview.mjs "$RUNNER_TEMP/out" --multiple-bases
