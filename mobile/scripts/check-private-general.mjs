@@ -81,7 +81,7 @@ function matchesRoute(journey,{claims,response},report){
  for(const [i,day] of claims.days.entries()){
   const actual=journey.referencePlan.days[i];
   assert.equal(actual.id,day.id);
-  assert.deepEqual(actual.legs.map(timing),day.legs.map(timing));
+  assert.deepEqual(actual.legs.map(leg=>timing(leg)),day.legs.map(leg=>timing(leg)));
   assert.deepEqual(actual.visits.map(v=>v.id),day.visits.map(v=>v.id));
  }
  for(const key of ['lodging','intercity','outbound','return']){
@@ -247,7 +247,7 @@ async function exercise(browser,site,root,evidence,row,lost){
   report.stage='launch';
   await run(browser,site,{access,owner,requestId:row.requestId,recoveryOnly:true},out,row,lost,report);
  }catch(error){
-  report.failure=error.name==='TimeoutError'?'timeout':error.name==='AssertionError'?'mismatch':'unavailable';
+  report.failure=({TimeoutError:'timeout',AssertionError:'mismatch'})[error.name]??'unavailable';
   process.exitCode=1;
  }finally{
   access?.close();
