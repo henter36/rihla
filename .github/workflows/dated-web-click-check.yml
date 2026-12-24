@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: f3fa72719c58fd807120932b1a568d4b74b1323b
+          ref: c3af67656b6677896e31fb8ca5acfd822f2d5cde
           path: backend
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -127,3 +127,4 @@ jobs:
           }finally{await browser.close()}
           JS
           node mobile/scripts/archive-browser.mjs "$RUNNER_TEMP/out"
+          RIHLA_UI_PROOF=1 xvfb-run -a node mobile/scripts/check-general-preview.mjs "$RUNNER_TEMP/out" --multiple-bases --owner-launcher
