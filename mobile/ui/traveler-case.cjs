@@ -7,7 +7,7 @@ const runs=['MAD-SEV-CAL-04-20270122','CPT-CAL-05-20270215','PAR-CAL-06-20270202
  'TYO-CAL-07-20270318','IST-CAL-08-20270205'];
 const modes={walk:'مشي',car:'سيارة',rail:'قطار',transit:'نقل عام'};
 const modeChoices=Object.entries(modes).map(([value,label])=>({value,label}));
-const recordedRun=id=>id===runs[0]||id===runs[1]||id===runs[2]||id===runs[3];
+const recordedRun=id=>runs.includes(id);
 function validateBinding(item,mode){
  const index=runs.indexOf(item?.runId);
  const digit=String(index+4);

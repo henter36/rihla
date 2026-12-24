@@ -2,6 +2,7 @@
 // or --recover-cal05 <rehearsal export> CPT-CAL-05-20270215 opens
 // or --recover-cal06 <rehearsal export> PAR-CAL-06-20270202 opens
 // or --recover-cal07 <rehearsal export> TYO-CAL-07-20270318 opens
+// or --recover-cal08 <rehearsal export> IST-CAL-08-20270205 opens
 // only the matching verified private copy. The recorded host has no dispatch path.
 // Cases 04–08: append the full run ID after the export path. --simulate
 // and --simulate-loss use only the injected host. --live requires the
@@ -124,7 +125,8 @@ const recordings=new Map([
  ['--recover-cal04','MAD-SEV-CAL-04-20270122'],
  ['--recover-cal05','CPT-CAL-05-20270215'],
  ['--recover-cal06','PAR-CAL-06-20270202'],
- ['--recover-cal07','TYO-CAL-07-20270318']
+ ['--recover-cal07','TYO-CAL-07-20270318'],
+ ['--recover-cal08','IST-CAL-08-20270205']
 ]);
 export const recordedCase=flag=>recordings.get(flag);
 
