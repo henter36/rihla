@@ -1,3 +1,4 @@
+const {generalJourney}=require('./whole-journey.cjs');
 const {matchesTrip}=require('./program-refresh.cjs');
 const {flexibleVisit}=require('./visit-window.cjs');
 
@@ -29,7 +30,7 @@ function reviewedChange(model,command,preview){
   const day=journey.referencePlan.days.find(row=>row.id===impact?.dayId);
   const visit=flexibleVisit(day,activityId);
   if(!visit||visit.start!==impact.previousStart||visit.start===proposedStart)return null;
-  const general=journey.version==='synthetic-rehearsal';
+  const general=generalJourney(journey);
   const unknownGap=general&&impact.gapMinutes===null&&day.legs.some(l=>l.fromId===activityId&&l.departAt===null);
   if(!unknownGap&&(!Number.isInteger(impact.gapMinutes)||impact.gapMinutes<0))return null;
   if(impact.proposedStart!==proposedStart||impact.proposedEnd!==proposedStart+visit.durationMinutes)return null;

@@ -1,4 +1,4 @@
-// Isolated web rehearsal. No model transport, environment credential or case profile.
+// Authenticated loopback only. The launcher supplies the owner session.
 import {createServer} from 'node:http';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {mkdtempSync,realpathSync,rmSync} from 'node:fs';
@@ -8,32 +8,37 @@ import {join,resolve} from 'node:path';
 
 import {openSessions} from '../../server/account-sessions.mjs';
 import {sessionTrips} from './general-session-trips.mjs';
-import {openRehearsal} from './general-rehearsal-client.mjs';
+import {operatorSession,rehearsalSession} from './general-operator-session.mjs';
 import {startFlexiblePilotStaticWeb} from '../../server/flexible-pilot-web-static.mjs';
 
 const denied=(status=409)=>Object.assign(new Error('Rehearsal refused'),{status});
 function publicState(state){
- const {result,...view}=state;
- return view;
+ const {mode,status,requestId,runId,locked,binding,inputFingerprint,requestFingerprint,contractGaps,networkExecuted,dispatchApproved}=state;
+ const view={mode,status,requestId,runId,locked,binding,inputFingerprint,requestFingerprint,contractGaps,networkExecuted,dispatchApproved};
+ return {...view,receipt:state.receipt,review:state.review};
 }
-async function rehearsal(directory,ownerId){
- const host=await openRehearsal(directory,ownerId),id=host.id;
+function travelerApi(host){
+ const present=state=>({...publicState(state),recoveryOnly:host.recoveryOnly===true,testOnly:host.testOnly===true});
 
  const trips=sessionTrips(host);
  async function get(path){
-  if(path===host.path)return publicState(await host.recover());
+  if(path===host.path||path==='/general/sessions/'+host.id)return present(await host.recover());
   if(path==='/me/trips')return trips.list();
-  if(path==='/health')return {providerResponses:'synthetic',fixture:true,openaiConfigured:false};
-  if(path==='/itineraries/'+id)return trips.draft();
+  if(path==='/health'&&host.mode==='rehearsal')return {providerResponses:'synthetic',fixture:true,openaiConfigured:false};
+  if(path==='/itineraries/'+host.id)return trips.draft();
   const match=/^\/trips\/([a-f0-9-]+)\/model$/.exec(path);
   if(match)return trips.model(match[1]);
   throw denied(404);
  }
  async function post(path,body){
-  if(path==='/itineraries/'+id+'/approve')return trips.save(body);
+  if(path==='/itineraries/'+host.id+'/approve')return trips.save(body);
   const match=/^\/trips\/([a-f0-9-]+)\/reference-visit-edit\/(preview|approve)$/.exec(path);
   if(match)return trips.edit(match[1],match[2],body);
-  if(path.startsWith('/rehearsal/'))return publicState(await host.post(path,body));
+  if(path==='/general/sessions')return present(await host.recover());
+  if(host.recoveryOnly)throw denied(403);
+  if(path==='/general/preview')return present(await host.preview(body.input));
+  if(path==='/general/finalize')return present(await host.finalize(body));
+  if(path==='/general/run')return present(await host.run(body));
   throw denied(404);
  }
  return {get,post,executions:host.executions,close:host.close};
@@ -50,24 +55,36 @@ function send(res,status,data){
  res.end(JSON.stringify(data));
 }
 function lossStage(path){
- if(path==='/rehearsal/run')return 'run';
+ if(path==='/general/finalize')return 'finalize';
+ if(path==='/general/run')return 'run';
  if(path.endsWith('/reference-visit-edit/approve'))return 'edit';
  if(path.startsWith('/itineraries/')&&path.endsWith('/approve'))return 'save';
  return null;
 }
-export async function openGeneralWeb(directory,{loseResponse=false}={}){
+export function openGeneralOperatorWeb(directory,session,{dropStages=[],recoveryOnly=false,testOnly=false}={}){
+ return serve(directory,async()=>Object.assign(await operatorSession(session),{recoveryOnly,testOnly}),dropStages);
+}
+export function openGeneralWeb(directory,{loseResponse=false}={}){
+ return serve(directory,async(root,ownerId)=>{
+  const {openRehearsal}=await import('./general-rehearsal-client.mjs');
+  return rehearsalSession(await openRehearsal(root,ownerId));
+ },loseResponse?['run','save','edit']:[]);
+}
+async function serve(directory,open,dropStages){
  const dropped=[];
- const losses=loseResponse?new Set(['run','save','edit']):new Set();
+ const losses=new Set(dropStages);
  const root=realpathSync(mkdtempSync(join(tmpdir(),'rihla-preview-')));
  const path=join(root,'trips.sqlite'),ownerId=randomUUID();
  const sessions=openSessions(path);
  sessions.provision(ownerId);
- const api=await rehearsal(root,ownerId);
+ let api;
+ try{api=travelerApi(await open(root,ownerId))}
+ catch(error){sessions.close();rmSync(root,{recursive:true,force:true});throw error}
  let ticket=randomBytes(32).toString('hex'),base;
  const server=createServer(async(req,res)=>{
   try{
-   if(req.socket.remoteAddress!=='127.0.0.1')throw denied(403);
-   if(req.method==='POST'&&req.url==='/rehearsal/login'&&ticket&&req.headers.authorization==='Bearer '+ticket){
+   if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==new URL(base).host)throw denied(403);
+   if(req.method==='POST'&&req.url==='/general/login'&&ticket&&req.headers.authorization==='Bearer '+ticket){
     ticket=null;
     const credential=sessions.issue(ownerId);
     res.setHeader('Set-Cookie','rihla_rehearsal='+credential.token+'; HttpOnly; SameSite=Strict; Path=/');

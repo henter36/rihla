@@ -2,6 +2,7 @@
 // V2 and the isolated V4 rehearsal can carry explicit null clocks.
 // A missing field is not a declared unknown. No times are derived from day bounds.
 const timestamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/i;
+const generalJourney=j=>j?.version==='synthetic-rehearsal'||j?.version==='general-v4';
 function validClock(value) {
   return value===null || (typeof value==='string' && timestamp.test(value) && Number.isFinite(Date.parse(value)));
 }
@@ -95,16 +96,17 @@ function excursionLabel(day,journey){
   if(journey?.version!==2 || excursionDay(journey)?.day!==day)return null;
   return excursionWindow(journey,day)?.label;
 }
+function orderedRows(day){
+ const visits=new Map(day.visits.map(visit=>[visit.id,visit]));
+ const rows=[];
+ for(const leg of day.legs){
+  rows.push({leg});
+  if(visits.has(leg.toId))rows.push({visit:visits.get(leg.toId)});
+ }
+ return rows;
+}
 function localRows(day,journey) {
-  if(journey?.version==='synthetic-rehearsal'&&day.legs.length>day.visits.length+1){
-    const visits=new Map(day.visits.map(visit=>[visit.id,visit]));
-    const rows=[];
-    for(const leg of day.legs){
-      rows.push({leg});
-      if(visits.has(leg.toId))rows.push({visit:visits.get(leg.toId)});
-    }
-    return rows;
-  }
+  if(generalJourney(journey)&&day.legs.length>day.visits.length+1)return orderedRows(day);
   const stops=journey?.version===2?hotelStops(journey,day):null;
   if(stops?.size){
     const visits=new Map(day.visits.map(v=>[v.id,v]));
@@ -160,6 +162,12 @@ function linkedDays(j,days,trip) {
   });
 }
 const {rehearsalRoute}=require('./rehearsal-route.cjs');
+function boundGeneralDay(j,day){
+  const binding=j.dayBindings.find(b=>b?.dayId===day.id);
+  if(binding?.stopId!=='return_city')return j.stops.some(stop=>stop.id===binding?.stopId);
+  return day===j.referencePlan.days.at(-1)&&binding.lodgingGroupId===null&&
+    day.city===j.returnCity?.city&&day.zone===j.returnCity?.zone;
+}
 function syntheticPlan(j){
   const p=j.referencePlan;
   if(j.bookingExecuted!==false||j.estimatedTotalCost!==null||p?.strategy!=='reference_model'||p.readiness!=='conditional')return null;
@@ -167,11 +175,13 @@ function syntheticPlan(j){
   if(!Array.isArray(j.stops)||!j.stops.length||!j.stops.every(stop=>stop?.id&&stop.city))return null;
   if(!rehearsalRoute(j))return null;
   if(!Array.isArray(j.lodging)||!j.lodging.every(g=>linkedGroup(g))||!Array.isArray(j.pendingTravelDates))return null;
-  return p.days.every(d=>j.dayBindings.some(b=>b!=null&&b.dayId===d.id&&j.stops.some(stop=>stop.id===b.stopId)))?p:null;
+  return p.days.every(d=>boundGeneralDay(j,d))?p:null;
 }
 function wholePlan(envelope) {
   const j = envelope?.journey;
-  if(process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-general-rehearsal'&&j?.version==='synthetic-rehearsal'&&!envelope.referencePlan)return syntheticPlan(j);
+  const build=process.env.EXPO_PUBLIC_RIHLA_APP_MODE;
+  if(build==='traveler-general'&&generalJourney(j)&&!envelope.referencePlan)return syntheticPlan(j);
+  if(build==='traveler-general-rehearsal'&&j?.version==='synthetic-rehearsal'&&!envelope.referencePlan)return syntheticPlan(j);
   if (j?.version !== 2 || j.bookingExecuted !== false || envelope.referencePlan) return null;
   const p = j.referencePlan;
   if (p?.version !== 2 || p.strategy !== 'reference_model' || !Array.isArray(p.days) || !p.days.length) return null;
@@ -227,11 +237,16 @@ function transport(segment,j,trip=null) {
     lines:[[join([route,estimate && 'توقيت تقديري']),times].filter(Boolean).join('\n'),
       ...segment.alternatives.map(a=>'بديل · '+mode(a))]};
 }
-function lodgingLine(group,option) {
+function claimedPrice(value,period=''){
+  if(!Number.isFinite(value?.amount)||value.amount<0||!value.currency)return null;
+  const unit=units[value.unit]??'وحدة التسعير غير محددة';
+  return 'سعر غير مؤكّد · '+value.amount+' '+value.currency+' '+unit+period;
+}
+function lodgingLine(group,option,general=false) {
   const pick = group.selection === 'proposed' && group.chosenOptionId === option.id &&
     option.origin === 'model_suggestion' && option.bookingStatus === 'proposal_only';
   return join([option.name,option.area,option.address,pick ? 'ترشيح النموذج' : status(option),
-    price(option.pricePerNight,option.priceEvidence,' لليلة الواحدة') ?? 'السعر غير محدد']);
+    price(option.pricePerNight,option.priceEvidence,' لليلة الواحدة') ?? (general?claimedPrice(option.pricePerNight,' لليلة الواحدة'):null) ?? 'السعر غير محدد']);
 }
 // Use local calendar dates as supplied, never the browser's time zone.
 function belongs(segment,day,j,binding) {
@@ -259,22 +274,27 @@ function lodgingRow(j,day,binding,trip=null) {
   const base=overnightBase(trip,day);
   const title=base ? 'المبيت بعد العودة إلى '+base.city : 'خيارات المبيت لهذه الليلة';
   return group ? {title,
-    lines:group.options.length ? group.options.map(option=>lodgingLine(group,option)) : ['خيارات المبيت غير محددة بعد']} : null;
+    lines:group.options.length ? group.options.map(option=>lodgingLine(group,option,generalJourney(j))) : ['خيارات المبيت غير محددة بعد']} : null;
 }
 function localStampLabel(stamp){
   if(!stamp)return 'غير محدد';
   return stamp.slice(0,10)+' · '+stamp.slice(11,16)+' (UTC'+stamp.slice(19)+')';
 }
+function generalMode(segment){
+  return join([modes[segment.mode]??'وسيلة السفر غير محددة',durationText(segment),
+    price(segment.cost,segment.costEvidence)??claimedPrice(segment.cost)??'السعر غير محدد',segment.note]);
+}
 function sampleTransfer(title,segment,place,window){
-  const lines=[place,segment?.note,segment?.fromPlace?.name,segment?.toPlace?.name,
+  const lines=[place,segment?.fromPlace?.name,segment?.fromPlace?.address,segment?.toPlace?.name,segment?.toPlace?.address,
     'المغادرة '+localStampLabel(segment?.departAt),'الوصول '+localStampLabel(segment?.arriveAt),
-    segment?.mode?mode(segment):'وسيلة السفر غير محددة'];
+    segment?generalMode(segment):'وسيلة السفر غير محددة'];
   if(window)lines.push('التوقيت الذي أدخلته '+localStampLabel(window.earliest)+
     (window.latest!==window.earliest?' — '+localStampLabel(window.latest):''));
-  return {title,lines:lines.filter(line=>Boolean(line))};
+  for(const alternative of segment?.alternatives??[])lines.push('بديل · '+generalMode(alternative));
+  return {title,lines:lines.filter(Boolean)};
 }
 function simulationRows(j,day,binding){
-  const rows=[{title:'برنامج اصطناعي يحتاج استكمالًا',lines:[day.date+' · '+day.zone]}];
+  const rows=[{title:j.version==='general-v4'?'خطة تحتاج استكمالًا':'برنامج اصطناعي يحتاج استكمالًا',lines:[fullDate(day.date)+' · '+day.zone]}];
   if(day===j.referencePlan.days[0]){
     rows.push(sampleTransfer('الذهاب',j.outbound.segment,j.origin?.city||'مدينة الانطلاق غير محددة',j.windows.arrival));
     for(const date of j.pendingTravelDates)rows.push({title:date,lines:['يوم سفر دون زيارات','المبيت غير محدد']});
@@ -288,8 +308,8 @@ function simulationRows(j,day,binding){
   if(trip)rows.push(sampleTransfer('من '+trip.away.city+' إلى '+trip.base.city,trip.back));
   const stay=lodgingRow(j,day,binding,trip);
   if(stay)rows.push(stay);
-  else if(day!==j.referencePlan.days.at(-1))rows.push({title:'المبيت',lines:['غير محسوم لهذه الليلة']});
-  if(day===j.referencePlan.days.at(-1))rows.push(sampleTransfer('العودة',j.return.segment,
+  else if(day.date<j.endDate)rows.push({title:'المبيت',lines:['غير محسوم لهذه الليلة']});
+  if(day===j.referencePlan.days.at(-1)||day.date===j.return.segment?.departAt?.slice(0,10))rows.push(sampleTransfer('العودة',j.return.segment,
     j.returnCity?.city||'مدينة العودة غير محددة',j.windows.departure));
   return rows;
 }
@@ -297,7 +317,7 @@ function journeyRows(j,dayId,{timeline=false}={}) {
   const day = j?.referencePlan.days.find(d=>d.id===dayId);
   if (!day) return [];
   const binding = j.dayBindings.find(b=>b.dayId===day.id);
-  if(j.version==='synthetic-rehearsal')return simulationRows(j,day,binding);
+  if(generalJourney(j))return simulationRows(j,day,binding);
   if (binding?.stopId==='origin' && homeArrival(j,day,binding)) return [arrivalRow(j)];
   const trip=excursionDay(j);
   const rows = j.travelSegments.filter(t=>trip && t.role==='intercity' ?
@@ -347,7 +367,7 @@ function countReturnNight(rows,trip) {
 function cityStops(j) {
   if(!j)return [];
   const rows=[],legacy=excursionDay(j);
-  const route=j.version==='synthetic-rehearsal'?rehearsalRoute(j):null;
+  const route=generalJourney(j)?rehearsalRoute(j):null;
   for(const [index,day] of j.referencePlan.days.entries()){
     const binding=j.dayBindings.find(b=>b.dayId===day.id);
     const stop=j.stops.find(s=>s.id===binding?.stopId);
@@ -368,4 +388,4 @@ function cityStops(j) {
   for(const trip of route?.excursions.values()??[])countReturnNight(rows,trip);
   return rows;
 }
-module.exports = {excursionLabel,completionNotice,legWindow,daySequence,selectedTransfer,cityStops,wholePlan,journeyRows,datedJourneyRows,savedRevision};
+module.exports = {generalJourney,excursionLabel,completionNotice,legWindow,daySequence,selectedTransfer,cityStops,wholePlan,journeyRows,datedJourneyRows,savedRevision};

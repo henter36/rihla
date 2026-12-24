@@ -23,7 +23,9 @@ export function localStamp(day,m){
 function makeLegs(template,day){
  const path=[day.id+':start',...day.visits.map(v=>v.id),day.id+':end'];
  return path.slice(1).map((toId,i)=>{
-  const prev=day.visits[i-1],start=prev?prev.start+prev.durationMinutes+(prev.kind==='place'?15:0):day.start;
+  const prev=day.visits[i-1];
+  const margin=prev?.kind==='place'?15:0;
+  const start=prev?prev.start+prev.durationMinutes+margin:day.start;
   return {...template,id:day.id+'-leg'+i,mode:'walk',fromId:path[i],toId,
    departAt:localStamp(day,start),arriveAt:localStamp(day,start+10),durationMinutes:10};
  });
@@ -34,12 +36,13 @@ function visitsFor(template,day,appointments){
  for(let start=Math.max(600,day.start+15);start+75<=day.end;start+=15){
   if(!visits.every(v=>start+75<=v.start||start>=v.start+v.durationMinutes+15))continue;
   visits.push({...template,id:day.id+'-visit',title:'زيارة تجريبية في '+day.city,place:place(day.city),
-   kind:'place',protectedActivityId:null,start,durationMinutes:45});
+   kind:'place',protectedActivityId:null,start,durationMinutes:45,
+   summary:{text:'وصف تجريبي للزيارة',fact:{basis:'source_reported',citations:[{url:'https://example.invalid/visit',quote:'وصف تجريبي للزيارة'}]}}});
   break;
  }
  return visits.sort((a,b)=>a.start-b.start);
 }
-function buildDay(template,stop,context,scenario,i,hotel,edge,dayIndex){
+function buildDay(template,stop,context,scenario,i,{hotel,edge},dayIndex){
  const date=dateAt(stop.arrivalDate,i),first=i===0,last=date===stop.departureDate;
  const window=context.modelInput.planning.visitWindow;
  let {start,end}=window;
@@ -58,7 +61,9 @@ function buildDay(template,stop,context,scenario,i,hotel,edge,dayIndex){
 }
 function segment(id,role,fromStopId,toStopId){
  return {id,role,fromStopId,toStopId,fromPlace:null,toPlace:null,mode:null,departAt:null,arriveAt:null,
-  timing:unknown,durationMinutes:null,duration:unknown,cost:null,costEvidence:unknown,alternatives:[],note:null};
+  timing:unknown,durationMinutes:null,duration:unknown,cost:null,costEvidence:unknown,alternatives:[
+   {mode:'rail',durationMinutes:null,duration:unknown,cost:null,costEvidence:unknown,note:'بديل تجريبي غير مؤكد'}
+  ],note:null};
 }
 function exampleCrossing(origin,first,scenario){
  if(!scenario?.dateLineCrossing||!origin?.zone||scenario.arrival)return null;
@@ -80,7 +85,7 @@ function addStop(result,stop,context,scenario,offset,count,template){
  const group={id:'stay-'+stop.id,stopId:stop.id,nights,options:[],chosenOptionId:null};
  if(nights.length)j.lodging.push(group);
  for(let i=0;i<count;i++){
-  const day=buildDay(template,stop,context,scenario,i,hotel,edge,offset+i);
+  const day=buildDay(template,stop,context,scenario,i,{hotel,edge},offset+i);
   if(!day){j.pendingTravelDates.push(dateAt(stop.arrivalDate,i));continue}
   days.push(day);
   j.dayBindings.push({dayId:day.id,stopId:stop.id,lodgingGroupId:nights.includes(day.date)?group.id:null});
@@ -157,4 +162,33 @@ export function syntheticProgram(input){
  const context=referenceWholeInput(submitted,{rehearsal:true});
  const claims=journeyClaims(submitted,context,travelerScenario);
  return {claims,context:{input,ownedAppointments:context.ownedAppointments}};
+}
+
+// The free operator test sees only the model request the real builder emitted.
+function exampleReturn(claims,input,arrivalDay){
+ const j=claims.journey,last=j.stops.at(-1);
+ j.returnCity={...j.origin};
+ const departAt=localStamp({date:input.endDate,zone:last.zone},1080);
+ const date=dateAt(input.endDate,1);
+ const arriveAt=localStamp({date,zone:j.origin.zone},1320);
+ j.return.segment={...segment('back','return',last.id,'return_city'),mode:'flight',departAt,arriveAt,
+  durationMinutes:(Date.parse(arriveAt)-Date.parse(departAt))/60000};
+ if(!arrivalDay)return;
+ const day={...claims.days.at(-1),date,id:'arrival',city:j.origin.city,zone:j.origin.zone,start:1320,end:1380,
+  visits:[],legs:[],startPlace:place('نقطة الوصول'),endPlace:place('نهاية الرحلة')};
+ day.legs=makeLegs(rawPlan().days[1].legs[0],day);
+ claims.days.push(day);
+ j.dayBindings.push({dayId:day.id,stopId:'return_city',lodgingGroupId:null});
+}
+export function testOperatorResponse(body,{nextDay=false,arrivalDay=false}={}){
+ const modelInput=JSON.parse(body.input);
+ const {startDate,endDate,ownedAppointments,travelerScenario}=modelInput;
+ const tripDays=1+(Date.parse(endDate)-Date.parse(startDate))/86400000;
+ const claims=journeyClaims(modelInput,{modelInput,ownedAppointments,tripDays},travelerScenario);
+ if(nextDay&&travelerScenario?.dateLineCrossing)exampleReturn(claims,modelInput,arrivalDay);
+ return {id:'operator-test',status:'completed',output:[
+  {type:'web_search_call',status:'completed',action:{sources:[{url:'https://example.invalid/search'}]}},
+  {type:'message',content:[{type:'output_text',text:JSON.stringify(claims),
+   annotations:[{type:'url_citation',url:'https://example.invalid/annotation',title:'test',start_index:0,end_index:1}]}]}],
+  usage:{input_tokens:100,input_tokens_details:{cached_tokens:0},output_tokens:200,output_tokens_details:{reasoning_tokens:0}}};
 }

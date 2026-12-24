@@ -1,10 +1,12 @@
-// The session comes from the loopback host. This build cannot select a live source.
+// The browser cannot select an operator, account, model or budget.
+const {canonical,resumable}=require('./general-identity.cjs');
 const {editApi}=require('./visit-readback.cjs');
 const {sameJson}=require('./program-refresh.cjs');
 function validate(state,session){
- if(state?.mode!=='rehearsal'||state.networkExecuted!==false||state.dispatchApproved!==false||
-    !state.requestId||!state.runId||state.requestId===state.runId)throw new Error('Unexpected rehearsal');
- if(session&&(state.requestId!==session.requestId||state.runId!==session.runId))throw new Error('Session changed');
+ const offline=state?.mode==='rehearsal'&&state.networkExecuted===false&&state.dispatchApproved===false;
+ const operator=process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-general'&&state?.mode==='operator';
+ if((!offline&&!operator)||!state.requestId||!state.runId||state.requestId===state.runId)throw new Error('Unexpected session');
+ if(session&&(state.mode!==session.mode||state.requestId!==session.requestId||state.runId!==session.runId))throw new Error('Session changed');
  return state;
 }
 async function openGeneralWebSource(host){
@@ -27,19 +29,26 @@ async function openGeneralWebSource(host){
   throw Object.assign(new Error('Rehearsal unavailable'),{status:response.status});
  }
  const get=path=>call('GET',path),post=(path,body)=>call('POST',path,body);
- const session=validate(await post('/rehearsal/sessions',{}));
- const {requestId,runId}=session;
- const checked=async promise=>validate(await promise,session);
+ const session=validate(await post('/general/sessions',{}));
+ let active=session;
+ async function checked(promise){
+  const state=await promise;
+  if(state.requestId!==active.requestId&&resumable(active)&&canonical(state,active.requestFingerprint)){
+   active=validate(state);
+  }else active=validate(state,active);
+  return active;
+ }
  async function run(input,binding){
-  const locked=await checked(post('/rehearsal/finalize',{input,binding}));
+  const locked=await checked(post('/general/finalize',{input,binding}));
   if(!locked.locked||!sameJson(binding,locked.binding))throw new Error('Binding changed');
   return resume(locked);
  }
  async function resume(state){
-  if(state.status!=='preview_locked')return state;
-  return checked(post('/rehearsal/run',{requestId,binding:state.binding}));
+  if(!resumable(state)||!sameJson(state.binding,active.binding))throw new Error('Not resumable');
+  return checked(post('/general/run',{requestId:active.requestId,binding:state.binding}));
  }
  async function saved(draft){
+  const {requestId}=active;
   const {trips}=await get('/me/trips');
   const matches=trips.filter(t=>t.requestId===requestId);
   if(matches.length!==1||draft.requestId!==requestId)return null;
@@ -49,10 +58,13 @@ async function openGeneralWebSource(host){
   if(model.requestId!==requestId||model.id!==match.id||model.revision!==match.revision||!sameJson(model.journey,draft.journey))return null;
   return {id:match.id,revision:model.revision};
  }
- const generalPreview={recoverSave:saved,requestId,runId,locked:session.locked,
-  preview:input=>checked(post('/rehearsal/preview',{input})),run,
-  recover:()=>checked(get('/rehearsal/sessions/'+encodeURIComponent(requestId))),resume,
-  read:()=>get('/itineraries/'+requestId)};
+ const operator=session.mode==='operator'&&!session.testOnly;
+ const generalPreview={label:operator?'تخطيط الرحلة · لا حجز تلقائي':'تجربة مجانية · برنامج اصطناعي',
+  notice:operator?'سنرسل تفاصيل الرحلة لإعداد اقتراحك. لن نُجري أي حجز.':'برنامج تجريبي دون حجز أو دفع. يمكنك تعديل التفاصيل قبل الاقتراح.',recoverSave:saved,initial:session,resume,
+  get requestId(){return active.requestId},get runId(){return active.runId},locked:session.locked||session.recoveryOnly,
+  preview:input=>checked(post('/general/preview',{input})),run,
+  recover:()=>checked(get('/general/sessions/'+encodeURIComponent(active.requestId))),
+  read:()=>get('/itineraries/'+active.requestId)};
  const hasTrip=session.locked&&(await get('/me/trips')).trips.length>0;
  return {get,post,generalPreview,generalSaved:hasTrip,visitEdit:editApi(call)};
 }

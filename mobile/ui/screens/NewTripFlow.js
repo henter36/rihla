@@ -34,10 +34,10 @@ function Chips({options,values,onToggle,label}){
  </View>;
 }
 
-function Field({label,value,onChange,placeholder,hint}){
+function Field({label,value,onChange,placeholder,hint,multiline=false}){
  return <View style={s.gap}>
   <Txt weight="semibold">{label}</Txt>
-  <TextInput accessibilityLabel={label} placeholder={placeholder} value={value} onChangeText={onChange} style={s.input}/>
+  <TextInput accessibilityLabel={label} placeholder={placeholder} value={value} onChangeText={onChange} multiline={multiline} style={[s.input,multiline&&{minHeight:96,textAlignVertical:"top"}]}/>
   {hint&&<Txt style={s.caption}>{hint}</Txt>}
  </View>;
 }
@@ -162,6 +162,8 @@ function Basics({form,onChange,item}){
  const auto=nt.zoneFor(form.destination);
  return <View style={s.gap}>
   <Field label="إلى أين؟" value={form.destination} onChange={v=>set('destination',v)} placeholder="مثال: إسطنبول"/>
+  {form.previewOnly&&<Field multiline label="رغباتك وقيود الرحلة" value={form.preferences??''} onChange={v=>set('preferences',v)}
+   placeholder="مثلاً، أفضّل المشي القصير وأرغب في رحلة يومية والعودة للمبيت"/>}
   {!form.wholeJourney&&!auto&&form.destination.trim()!==''&&<><Txt style={s.caption}>في أي بلد؟ نحتاجه لتوقيت الوجهة.</Txt>
    <Radio label="البلد" options={nt.ZONES} value={form.zone} onChange={v=>set('zone',v)}/></>}
   <DatePicker label="تاريخ البداية" value={form.startDate} onChange={v=>set('startDate',v)} min={pm.localToday()}/>
@@ -513,9 +515,9 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   sending.current=true;
   return readBack(attempt);
  };
- const back={basics:onCancel,draft:null,plan:null,outcome:null,route:()=>setStep('draft'),review:()=>setStep('route')}[step]??null;
+ const back={basics:locked?null:onCancel,draft:null,plan:null,outcome:null,route:()=>setStep('draft'),review:()=>setStep('route')}[step]??null;
 
- return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+ return <ScrollView contentContainerStyle={[s.body,previewOnly&&s.general]} keyboardShouldPersistTaps="handled">
   <FlowHeading readOnly={api.calibrationReadOnly} back={back} step={step} dv={dv} reference={reference} destination={form.destination} recoveringPilot={recoveringPilot} operatorPilot={api.operatorPilot}/>
   {step!=='plan'&&error!==''&&<Banner tone="danger" text={error}/>}
 
@@ -641,6 +643,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
 }
 
 const s=StyleSheet.create({
+ general:{width:'100%',maxWidth:880,alignSelf:'center',backgroundColor:'#f5f6f1'},
  body:{padding:space.lg,gap:space.lg,paddingBottom:120},
  head:{gap:6},back:{alignSelf:'flex-end',paddingVertical:6,minHeight:44,justifyContent:'center'},
  gap:{gap:8},wrap:{flexDirection:'row-reverse',flexWrap:'wrap',gap:8},

@@ -1,6 +1,7 @@
+import {enterTravelerWeb} from './general-browser.mjs';
 // Chrome drives only visible controls. The host exchanges a single-use
 // launch ticket over HTTP. No page bindings, evaluation or request interception.
-import {openGeneralWeb} from './general-web-host.mjs';
+import {checkOperator} from './check-general-operator.mjs';
 import {previewRecordedVisit} from './recorded-visit.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
@@ -80,7 +81,7 @@ async function details(page,input){
 function read(page,path){
  return page.waitForResponse(r=>r.url().endsWith(path)&&r.ok()).then(r=>r.json());
 }
-async function saveAndEdit(page,draft,lost){
+async function saveAndEdit(page,draft,lost,web){
  const {click,button}=controls(page);
  await page.getByRole('checkbox').click();
  await button(/احفظ/).dblclick();
@@ -89,6 +90,7 @@ async function saveAndEdit(page,draft,lost){
  assert.equal(before.revision,2);
  assert.equal(before.requestId,draft.requestId);
  assert.deepEqual(before.journey,draft.journey);
+ if(before.journey.stops[0].city==='مسقط')await page.getByRole('link',{name:'https://example.invalid/visit'}).waitFor();
  const change=await previewRecordedVisit(page,before.journey,controls(page));
  if(change.preview.impact.gapMinutes===null){
   await page.getByText(/وقت الانتقال غير محدد. لن يغيّر/).waitFor();
@@ -102,7 +104,8 @@ async function saveAndEdit(page,draft,lost){
  visits.find(v=>v.id===change.id).start=change.start;
  assert.deepEqual(after,expected);
  if(lost){
-  await page.reload();
+  await web.reopen(draft.requestId);
+  await enterTravelerWeb(page,web);
   const [reopened]=await Promise.all([read(page,'/model'),click('افتح البرنامج')]);
   assert.deepEqual(reopened,after);
  }
@@ -127,6 +130,7 @@ async function verifyRoute(page,label,input,journey){
  for(let i=1;i<route.length;i++){
   if(!paired||i%3!==2)await page.getByRole("button",{name:new RegExp("^"+route[i]+" ·")}).first().click();
   await page.getByText('من '+route[i-1]+' إلى '+route[i],{exact:true}).waitFor();
+  await page.getByText(/بديل تجريبي غير مؤكد/).first().waitFor();
   if(paired&&i%3===2)await page.getByText('المبيت بعد العودة إلى '+route[i],{exact:true}).waitFor();
  }
  if(!paired)return;
@@ -136,62 +140,114 @@ async function verifyRoute(page,label,input,journey){
   assert.ok(day.legs.every(l=>l.departAt===null&&l.arriveAt===null));
  }
 }
+async function capture(page,control,stage){
+ await control.scrollIntoViewIfNeeded();
+ const jpeg=await page.screenshot({type:'jpeg',quality:65});
+ console.log('CHROME_'+stage+'_'+page.viewportSize().width+' '+jpeg.toString('base64'));
+}
+async function duplicate(page,web,input,original,dropRun){
+ await web.reopen(undefined,dropRun?['run']:[]);
+ const opened=read(page,'/general/sessions');
+ await enterTravelerWeb(page,web);
+ const alias=(await opened).requestId;
+ assert.notEqual(alias,original.requestId);
+ await firstStep(page,input);
+ await details(page,input);
+ const [same]=await Promise.all([read(page,dropRun?'/general/sessions/'+alias:'/general/run'),controls(page).click('اقترح البرنامج')]);
+ assert.equal(same.requestId,original.requestId);
+ assert.equal(same.receipt.receiptId,original.receipt.receiptId);
+ await page.getByTestId('traveler-program').waitFor();
+ await web.reopen(alias);
+ await enterTravelerWeb(page,web);
+ const [model]=await Promise.all([read(page,'/model'),controls(page).click('افتح البرنامج')]);
+ assert.equal(model.requestId,original.requestId);
+ assert.equal(model.revision,3);
+ web.verify(alias);
+ console.log(JSON.stringify({alias,dropRun,canonical:same.requestId,receipt:same.receipt.receiptId,executions:web.executions()}));
+}
+async function resumeLocked(page,web,requestId){
+ const resume=controls(page).button('أكمل الطلب نفسه');
+ await resume.waitFor();
+ assert.equal(web.executions(),0);
+ await web.reopen(requestId,['run','save','edit']);
+ await enterTravelerWeb(page,web);
+ await resume.waitFor();
+ const result=read(page,'/general/sessions/'+requestId);
+ await resume.dblclick();
+ count(page,2);
+ return result;
+}
+async function checkSources(page){
+ await page.getByText('خيارات السفر والمبيت',{exact:true}).click();
+ if(process.env.RIHLA_UI_PROOF)await capture(page,page.getByTestId('traveler-program'),'plan');
+ for(const path of ['visit','search','annotation'])await page.getByRole('link',{name:'https://example.invalid/'+path}).waitFor();
+}
+const ownerLauncher=process.argv.includes('--owner-launcher');
+async function checkCrossing(page,journey,lost){
+ await page.getByText(/مثال اصطناعي لعبور خط التاريخ/).waitFor();
+ const crossing=journey.outbound.segment;
+ assert.ok(Date.parse(crossing.arriveAt)>Date.parse(crossing.departAt));
+ assert.ok(crossing.arriveAt.slice(11,16)<crossing.departAt.slice(11,16));
+ if(!ownerLauncher)return;
+ const back=journey.return.segment;
+ assert.equal(back.arriveAt,'2027-04-15T22:00:00+09:00');
+ assert.equal(journey.endDate,'2027-04-14');
+ await controls(page).selectDay(lost?8:7);
+ await page.getByText(/الوصول 2027-04-15 · 22:00/).waitFor();
+ assert.equal(await page.getByText('غير محسوم لهذه الليلة',{exact:true}).count(),0);
+ console.log(JSON.stringify({arrival:back.arriveAt,departure:back.departAt,endDate:journey.endDate,arrivalDay:lost}));
+}
 async function exercise(browser,{label,input},lost){
- const web=await openGeneralWeb(resolve(process.argv[2]),{loseResponse:lost});
- const page=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
+ const web=await checkOperator(resolve(process.argv[2]),lost);
+ const viewport=lost?{width:390,height:844}:{width:1366,height:900};
+ const page=await browser.newPage({serviceWorkers:'block',viewport});
  page.setDefaultTimeout(8000);
  const writes=[];
  try{
-  const login=await page.request.post(web.base+'/rehearsal/login',{headers:{Authorization:'Bearer '+web.ticket}});
-  assert.equal(login.status(),200);
-  page.on('request',r=>{if(r.method()==='POST')writes.push({path:new URL(r.url()).pathname,body:r.postDataJSON()})});
-  await page.goto(web.base+'/');
+  page.on('request',r=>{if(r.method()==='POST'&&!r.url().endsWith('/general/login'))writes.push({path:new URL(r.url()).pathname,body:r.postDataJSON()})});
+  const sessionRead=read(page,'/general/sessions');
+  await enterTravelerWeb(page,web);
+  const {requestId}=await sessionRead;
   await firstStep(page,input);
+  assert.equal(await page.getByText('متصل بخادم التطوير المحلي',{exact:true}).count(),0);
   await details(page,input);
-  const {button,click,fill}=controls(page);
-  const expected=[{path:'/rehearsal/sessions',body:{}}];
-  if(label==='free'){
-   await fill('رغباتك وقيود الرحلة','صيغة أولية');
-   const [old]=await Promise.all([read(page,'/rehearsal/preview'),click('عاين مدخلات الرحلة')]);
-   await button('اقترح البرنامج').waitFor();
-   await fill('رغباتك وقيود الرحلة',input.travelerScenario.preferences);
-   await button('عاين مدخلات الرحلة').waitFor();
-   assert.equal(await button('اقترح البرنامج').count(),0);
-   expected.push({path:'/rehearsal/preview',body:{input:{...input,requestId:old.requestId,travelerScenario:{preferences:'صيغة أولية'}}}});
-  }
-  const [preview]=await Promise.all([read(page,'/rehearsal/preview'),button('عاين مدخلات الرحلة').dblclick()]);
-  count(page,2);
-  const payload={requestId:preview.requestId,...input};
-  assert.deepEqual(writes,[...expected,{path:'/rehearsal/preview',body:{input:payload}}]);
-  const evidence={label,lost,payload,inputFingerprint:preview.inputFingerprint,requestFingerprint:preview.requestFingerprint,
-   throughPreview:interactions.get(page),gaps:preview.contractGaps};
-  assert.equal(preview.status,'preview');
-  assert.equal(preview.locked,false);
-  const recovery=read(page,lost?'/rehearsal/sessions/'+preview.requestId:'/rehearsal/run').catch(()=>null);
-  const draftRead=page.waitForResponse(r=>r.url().endsWith('/itineraries/'+preview.requestId)).catch(()=>null);
+  const {button}=controls(page);
+  assert.equal(await button('عاين مدخلات الرحلة').count(),0);
+  if(label==='free'&&process.env.RIHLA_UI_PROOF)await capture(page,button('اقترح البرنامج'),'request');
+  assert.deepEqual(writes,[{path:'/general/sessions',body:{}}]);
+  const previewRead=read(page,'/general/preview').catch(()=>null);
+  const recovery=lost?null:read(page,'/general/run').catch(()=>null);
+  const draftRead=page.waitForResponse(r=>r.url().endsWith('/itineraries/'+requestId)).catch(()=>null);
   await button('اقترح البرنامج').waitFor();
   const started=Date.now();
   await button('اقترح البرنامج').dblclick();
   count(page,2);
-  if(lost){
-   await page.getByText(/تعذر التحقق من النتيجة/).first().waitFor();
-   await click('استرجع الطلب السابق دون بحث جديد');
-  }
-  const recorded=await recovery;
+  const preview=await previewRead;
+  assert.equal(preview.requestId,requestId);
+  assert.equal(preview.status,'preview');
+  assert.equal(preview.locked,false);
+  const payload={requestId:preview.requestId,...input};
+  assert.deepEqual(writes.filter(w=>w.path==='/general/preview'),[{path:'/general/preview',body:{input:payload}}]);
+  const evidence={label,lost,viewport,payload,inputFingerprint:preview.inputFingerprint,requestFingerprint:preview.requestFingerprint,
+   throughPreview:interactions.get(page),gaps:preview.contractGaps};
+  const recorded=lost?await resumeLocked(page,web,requestId):await recovery;
+  assert.equal(recorded.mode,'operator');
+  assert.equal(web.verify(requestId).receipt.receiptId,recorded.receipt.receiptId);
   assert.equal(recorded.status,'completed');
   assert.deepEqual(recorded.binding,preview.binding);
   assert.equal(recorded.networkExecuted,false);
   assert.equal(recorded.dispatchApproved,false);
-  assert.equal(writes.filter(w=>w.path==='/rehearsal/run').length,1);
+  assert.equal(writes.filter(w=>w.path==='/general/run').length,1);
   assert.equal(web.executions(),1);
   const response=await draftRead;
   assert.equal(response?.status(),200);
   await page.getByTestId('traveler-program').waitFor();
   const firstTableMs=Date.now()-started,throughTable=interactions.get(page);
   const draft=await response.json();
+  if(label==='free')await checkSources(page);
   assert.equal(recorded.review?.status,'conditional',JSON.stringify(recorded.review?.issues));
   assert.equal(draft.canApprove,recorded.review.canSave);
-  assert.deepEqual(writes.filter(w=>w.path==='/rehearsal/finalize').map(w=>w.body),[{input:payload,binding:preview.binding}]);
+  assert.deepEqual(writes.filter(w=>w.path==='/general/finalize').map(w=>w.body),[{input:payload,binding:preview.binding}]);
   assert.equal(writes.filter(w=>w.path==='/itineraries/jobs').length,0);
   const {journey}=draft;
   assert.equal(journey.origin?.city,input.origin);
@@ -200,32 +256,31 @@ async function exercise(browser,{label,input},lost){
    .map(v=>({date:day.date,start:v.start,duration:v.durationMinutes,title:v.title,place:v.place.name})));
   assert.deepEqual(protectedRows,input.fixedAppointments??[]);
   assert.ok(journey.referencePlan.days.some(day=>day.visits.some(v=>v.kind==='place')));
-  assert.equal(journey.referencePlan.days.length+journey.pendingTravelDates.length,1+(Date.parse(input.endDate)-Date.parse(input.startDate))/86400000);
+  assert.equal(journey.referencePlan.days.length+journey.pendingTravelDates.length-journey.dayBindings.filter(b=>b.stopId==='return_city').length,1+(Date.parse(input.endDate)-Date.parse(input.startDate))/86400000);
   const stops=journey.stops.map(stop=>stop.city);
+
   await verifyRoute(page,label,input,journey);
-  if(input.travelerScenario.dateLineCrossing){
-   await page.getByText(/مثال اصطناعي لعبور خط التاريخ/).waitFor();
-   const crossing=journey.outbound.segment;
-   assert.ok(Date.parse(crossing.arriveAt)>Date.parse(crossing.departAt));
-   assert.ok(crossing.arriveAt.slice(11,16)<crossing.departAt.slice(11,16));
-  }
+  if(input.travelerScenario.dateLineCrossing)await checkCrossing(page,journey,lost);
   if(!draft.canApprove){
    await page.getByText(/البرنامج متاح للمعاينة/).waitFor();
    assert.equal(await button(/احفظ/).count(),0);
    console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,canSave:false,executions:web.executions(),paid:0}));
    return false;
   }
-  const edit=await saveAndEdit(page,draft,lost);
+  const edit=await saveAndEdit(page,draft,lost,web);
+  web.verify(requestId);
+
   const drops=web.dropped();
-  assert.deepEqual(drops,lost?['run','save','edit']:[]);
+  assert.deepEqual(drops,lost?['finalize','run','save','edit']:[]);
   const approvals=writes.filter(w=>w.path.endsWith('/approve')).map(w=>w.path);
   assert.deepEqual(approvals,['/itineraries/'+preview.requestId+'/approve','/trips/'+edit.tripId+'/reference-visit-edit/approve']);
   assert.equal(edit.fixed,input.fixedAppointments?.length??0);
   if(label==='excursion')assert.equal(edit.activityId,'day1-visit');
-  assert.deepEqual(writes.filter(w=>w.path==='/rehearsal/finalize').map(w=>w.body.input),[payload]);
-  assert.equal(writes.filter(w=>w.path==='/rehearsal/run').length,1);
+  assert.deepEqual(writes.filter(w=>w.path==='/general/finalize').map(w=>w.body.input),[payload]);
+  assert.equal(writes.filter(w=>w.path==='/general/run').length,1);
   assert.equal(writes.filter(w=>w.path==='/itineraries/jobs').length,0);
   assert.equal(web.executions(),1);
+  if(label==='free')await duplicate(page,web,input,recorded,lost);
   console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,...edit,drops,approvals,reopenedAfterReload:lost,revision:3,executions:web.executions(),paid:0}));
   return true;
  }finally{await page.close();await web.close()}
@@ -242,6 +297,23 @@ const bases={label:'bases',input:{destination:'سيول، سوون، سيول، 
  travelers:{adults:2,children:0},planning:{zone:'Asia/Seoul'},startDate:'2027-04-11',endDate:'2027-04-17',
  travelerScenario:{preferences:'زيارتان يوميتان من مدينتي إقامة مختلفتين'},
  fixedAppointments:[{date:'2027-04-12',title:'موعد ثابت',place:'سوون',start:900,duration:60}]}};
+async function launcherProof(){
+ const web=await checkOperator(resolve(process.argv[2]),false);
+ try{
+  await web.ownerLaunch(async page=>{
+   page.setDefaultTimeout(12000);
+   await firstStep(page,free.input);
+   await details(page,free.input);
+   assert.equal(web.executions(),0);
+   const [state]=await Promise.all([read(page,'/general/run'),controls(page).click('اقترح البرنامج')]);
+   await page.getByTestId('traveler-program').waitFor();
+   const original=web.verify(state.requestId);
+   assert.equal(original.status,'completed');
+   console.log(JSON.stringify({ownerLauncher:true,executions:web.executions(),paid:0,receipt:original.receipt.receiptId}));
+  });
+ }finally{await web.close()}
+}
+if(ownerLauncher)await launcherProof();
 const cases=[...(process.argv.includes('--multiple-bases')?[bases]:[]),excursion,free,...examples];
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
 try{

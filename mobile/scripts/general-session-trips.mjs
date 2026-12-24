@@ -3,17 +3,19 @@
 import {isDeepStrictEqual} from 'node:util';
 import {projectUnverifiedReferenceDraft} from '../../server/reference-draft-projection.mjs';
 
+import {modelDetails} from './general-model-details.mjs';
 import {displayDays} from './general-display-endpoints.mjs';
 import {normalizeWholeReferenceEndpoints} from '../../server/reference-whole-endpoint-aliases.mjs';
 
 function requireMatch(ok){
  if(!ok)throw Object.assign(new Error('Rehearsal readback mismatch'),{status:409});
 }
-function projected(claims,input,endpoints){
+function projected(claims,input,endpoints,mode,response){
  requireMatch(claims?.schemaVersion===4&&claims.result==='plan');
  const days=endpoints===undefined?legacyDays(claims):displayDays(claims.days,endpoints);
- const {plan}=projectUnverifiedReferenceDraft({...claims,days});
- return {...claims.journey,version:'synthetic-rehearsal',referencePlan:plan,
+ const {plan}=projectUnverifiedReferenceDraft({...claims,days},{retainEvents:true});
+ const route=JSON.parse(JSON.stringify(claims.journey,(key,value)=>key==='citations'?[]:value));
+ return {...route,version:mode==='operator'?'general-v4':'synthetic-rehearsal',referencePlan:plan,modelDetails:modelDetails(claims,response),
   startDate:input.startDate,endDate:input.endDate,travelers:input.travelers,
   windows:input.travelerScenario??{},bookingExecuted:false};
 }
@@ -56,23 +58,23 @@ function impactFor(journey,command){
   nextActivityId:next?.id??null,nextProtected:next?.kind==='protected',openingHoursVerified:false};
 }
 export function sessionTrips(host){
- const {id,trips}=host;
+ const {trips}=host;
  let reviewed;
  async function draft(){
-  const {claims,context,review}=await host.result();
-  const journey=projected(claims,context.input,review.normalizedLegEndpoints);
+  const {claims,context,review,response}=await host.result();
+  const journey=projected(claims,context.input,review.normalizedLegEndpoints,host.mode,response);
   reviewed=eligible(review)?claims:null;
-  return {status:'itinerary_draft',requestId:id,trip:{revision:1},canApprove:eligible(review),review,journey,bookingExecuted:false};
+  return {status:'itinerary_draft',requestId:host.id,trip:{revision:1},canApprove:eligible(review),review,journey,bookingExecuted:false};
  }
  async function model(key){
   const trip=await trips.detail(key);
-  requireMatch(trip?.requestId===id&&trip.id===key&&Number.isSafeInteger(trip.revision));
-  const {context}=await host.result();
-  return {id:key,kind:'private_reference_trip',requestId:id,revision:trip.revision,journey:projected(trip.plan,context.input,trip.normalizedLegEndpoints)};
+  requireMatch(trip?.requestId===host.id&&trip.id===key&&Number.isSafeInteger(trip.revision));
+  const {context,response}=await host.result();
+  return {id:key,kind:'private_reference_trip',requestId:host.id,revision:trip.revision,journey:projected(trip.plan,context.input,trip.normalizedLegEndpoints,host.mode,response)};
  }
  async function list(){
   const items=await trips.list();
-  const matching=items.filter(item=>item.requestId===id);
+  const matching=items.filter(item=>item.requestId===host.id);
   return {trips:await Promise.all(matching.map(async item=>summary(await model(item.id))))};
  }
  async function save(body){

@@ -1,6 +1,7 @@
 // Local replay only. Try read-only previews in traveler order. No approval
 // or resubmission here. Never infer a missing time from a duration.
 import {flexibleVisit,previewVisit} from '../ui/visit-window.cjs';
+import {generalJourney} from '../ui/whole-journey.cjs';
 import {pendingTransfer} from '../ui/visit-edit-view.cjs';
 import {clock} from '../ui/format.cjs';
 
@@ -32,7 +33,7 @@ export function recordedVisits(journey){
   const viaHotel=day.legs.length>day.visits.length+1;
   const visits=day.visits.filter(v=>flexibleVisit(day,v.id));
   for(const [position,v] of visits.entries()){
-   if(journey.version!=='synthetic-rehearsal'&&pendingTransfer(day,v.id))continue;
+   if(!generalJourney(journey)&&pendingTransfer(day,v.id))continue;
    const starts=candidatesFor(day,v,viaHotel);
    if(starts.length)candidates.push({index,position,id:v.id,starts});
   }
