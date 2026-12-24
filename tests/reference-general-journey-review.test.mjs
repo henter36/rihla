@@ -439,3 +439,31 @@ test('an away-city local-only path cannot schedule a visit before the excursion 
  away.visits[0].start=990;
  assert.ok(review(s,wrap(v)).issues.some(x=>x.code==='GENERAL_VISIT_TRANSPORT_CONFLICT'));
 });
+
+test('CAL18 return arrival on next local date without explicit returnArrivalDate is accepted, not fabricated',()=>{
+ const source=profile('18'),s=snapshot(source),city='هونولولو',zone='Pacific/Honolulu';
+ const days=['08','09','10','11','12','13','14'].map((n,i)=>day('d'+i,'2027-04-'+n,city,zone));
+ const stops=[stop('hnl',city,zone,'2027-04-08','2027-04-14')];
+ const back=segment('back','return','hnl','return_city','2027-04-14T18:00:00-10:00','2027-04-15T22:00:00+09:00',540);
+ const v=result(days,stops,{origin:{city:'طوكيو',country:'اليابان',zone:'Asia/Tokyo'},returnCity:{city:'طوكيو',country:'اليابان',zone:'Asia/Tokyo'},
+  outbound:{stopId:'hnl',place:null,segment:segment('go','outbound','origin','hnl','2027-04-08T19:00:00+09:00','2027-04-08T07:00:00-10:00',420)},
+  return:{stopId:'hnl',place:null,segment:back}});
+ assert.equal(review(s,wrap(v)).status,'conditional');
+ assert.deepEqual(review(s,wrap(v)).claims,v);
+ const dayAfter=day('backday','2027-04-15','طوكيو','Asia/Tokyo');
+ dayAfter.start=1320;dayAfter.end=1380;
+ const arrivalDay=structuredClone(v);arrivalDay.days.push(dayAfter);arrivalDay.journey.dayBindings.push({dayId:'backday',stopId:'return_city',lodgingGroupId:null});
+ assert.equal(review(s,wrap(arrivalDay)).status,'conditional');
+ const early=structuredClone(arrivalDay);early.days.at(-1).visits.push(visit('early','زيارة','مكان',1260,30));early.days.at(-1).start=1200;
+ assert.ok(review(s,wrap(early)).issues.some(x=>x.code==='GENERAL_VISIT_TRANSPORT_CONFLICT'));
+ const withoutFlag=snapshot({...source,travelerScenario:{...source.travelerScenario,dateLineCrossing:false}});
+ assert.ok(review(withoutFlag,wrap(v)).issues.some(x=>x.code==='GENERAL_SEGMENT_LOCAL_DATE_CONFLICT'));
+ const explicit=snapshot({...source,travelerScenario:{...source.travelerScenario,returnArrivalDate:'2027-04-14'}});
+ assert.ok(review(explicit,wrap(v)).issues.some(x=>x.code==='GENERAL_SEGMENT_LOCAL_DATE_CONFLICT'));
+ const later=structuredClone(v);later.journey.return.segment.arriveAt='2027-04-16T00:00:00+09:00';later.journey.return.segment.durationMinutes=660;
+ assert.ok(review(s,wrap(later)).issues.some(x=>x.code==='GENERAL_SEGMENT_LOCAL_DATE_CONFLICT'));
+ const badOffset=structuredClone(v);badOffset.journey.return.segment.arriveAt='2027-04-15T21:00:00+08:00';
+ assert.ok(review(s,wrap(badOffset)).issues.some(x=>x.code==='GENERAL_SEGMENT_OFFSET_CONFLICT'));
+ const unknownTime=structuredClone(v);unknownTime.journey.return.segment.arriveAt=null;
+ assert.equal(review(s,wrap(unknownTime)).claims.journey.return.segment.arriveAt,null);
+});

@@ -17,12 +17,12 @@ function responseDiagnostic(response,outcome){
 }
 // The native client has no independent fetch/Undici headers deadline.
 // A single signal covers handshake, waiting for headers and reading the body.
-function calibrationPost(request,url,{body,headers,signal}){
+function calibrationPost(request,url,{body,headers,signal,captureRaw=false}){
  return new Promise((resolve,reject)=>{
   const req=request(url,{method:'POST',agent:false,timeout:0,headers,signal},response=>{
    const status=response.statusCode,ok=status>=200&&status<300;
-   if(!ok)response.resume();
-   resolve({ok,status,headers:{get:name=>response.headers[name]},async json(){
+   if(!ok&&!captureRaw)response.resume();
+   async function bytes(){
     const chunks=[];
     try{
      for await(const chunk of response)chunks.push(chunk);
@@ -31,8 +31,9 @@ function calibrationPost(request,url,{body,headers,signal}){
      throw error;
     }
     signal.throwIfAborted();
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-   }});
+    return Buffer.concat(chunks);
+   }
+   resolve({ok,status,headers:{get:name=>response.headers[name]},bytes,async json(){return JSON.parse((await bytes()).toString('utf8'))}});
   });
   // A plan can take minutes with no bytes; keep idle NAT/router mappings alive.
   req.setSocketKeepAlive(true,30000);
@@ -46,11 +47,11 @@ function nativeCalibration(url,options){
 }
 // Test the same client and diagnostic pipeline against a loopback server
 // without any credential, user-provided URL, redirect or provider override.
-export function calibrationLoopback(port,timeoutMs,onDiagnostic){
+export function calibrationLoopback(port,timeoutMs,onDiagnostic,onRawResponse){
  if(!Number.isInteger(port)||port<1||port>65535)throw new RangeError('Invalid local port');
  const local=(url,options)=>calibrationPost(httpRequest,url,options);
  return receiveProviderResponse(local,'http://127.0.0.1:'+port+'/v1/responses',
-  {body:'{}',headers:{'Content-Type':'application/json'}},{timeoutMs,onDiagnostic});
+  {body:'{}',headers:{'Content-Type':'application/json'},captureRaw:Boolean(onRawResponse)},{timeoutMs,onDiagnostic,onRawResponse});
 }
 function interruptedTransport(error,timeout,signal,fallback){
  // An HTTP error was returned by the provider, not inferred from elapsed time.
@@ -61,8 +62,8 @@ function interruptedTransport(error,timeout,signal,fallback){
  if(signal?.aborted&&(error===signal.reason||aborted))return 'caller_aborted';
  return fallback;
 }
-async function receiveProviderResponse(fetcher,url,options,{signal,timeoutMs,onTransportAttempt,onDiagnostic}){
- let r,timeout;
+async function receiveProviderResponse(fetcher,url,options,{signal,timeoutMs,onTransportAttempt,onDiagnostic,onRawResponse}){
+ let r,timeout,original;
  try{
   signal?.throwIfAborted();
   timeout=timeoutMs===undefined?AbortSignal.timeout(120000):AbortSignal.timeout(timeoutMs);
@@ -72,12 +73,21 @@ async function receiveProviderResponse(fetcher,url,options,{signal,timeoutMs,onT
   onDiagnostic?.(responseDiagnostic(null,interruptedTransport(error,timeout,signal,'transport_error')));
   throw new ProviderError('PROVIDER_UNAVAILABLE','تعذر الاتصال بالمزود');
  }
+ if(onRawResponse){
+  try{
+   original=await r.bytes();
+   onRawResponse(original,responseDiagnostic(r,'response_received'));
+  }catch(error){
+   onDiagnostic?.(responseDiagnostic(r,interruptedTransport(error,timeout,signal,'response_read_error')));
+   throw new ProviderError('PROVIDER_ERROR','تعذر حفظ الاستجابة الأصلية');
+  }
+ }
  if(!r.ok){
   onDiagnostic?.(responseDiagnostic(r,'provider_http_error'));
   throw new ProviderError('PROVIDER_ERROR',`تعذر تنفيذ الطلب لدى المزود (${r.status})`);
  }
  try{
-  const raw=await r.json();
+  const raw=onRawResponse?JSON.parse(original.toString('utf8')):await r.json();
   onDiagnostic?.(responseDiagnostic(r,'response_received'));
   return raw;
  }catch(error){
@@ -195,14 +205,14 @@ export async function requestReferencePlanPilot(input,{env=process.env,fetcher=g
 // Private general operator only. The immutable authorized request body
 // is sent as-is (not rebuilt from scenario names). Record the raw response
 // before metering finalization; an ambiguous failure cannot be retried.
-export async function requestGeneralOperatorPlan(body,{env,receipt,onDiagnostic,onResponse}){
+export async function requestGeneralOperatorPlan(body,{env,receipt,onDiagnostic,onResponse,onRawResponse}){
  if(env.RIHLA_GENERAL_OPERATOR_LIVE!=='1'||!env.OPENAI_API_KEY||body.model!==env.RIHLA_PLAN_MODEL||
-  receipt?.scope!=='single_live_general_request'||receipt.binding?.requestFingerprint!==createHash('sha256').update(JSON.stringify(body)).digest('hex')||typeof onResponse!=='function')throw missing('OpenAI');
+  receipt?.scope!=='single_live_general_request'||receipt.binding?.requestFingerprint!==createHash('sha256').update(JSON.stringify(body)).digest('hex')||typeof onResponse!=='function'||typeof onRawResponse!=='function')throw missing('OpenAI');
  const url='https://api.openai.com/v1/responses',timeoutMs=receipt.timeoutMs;
  const options={method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)};
  return meterProviderCall('openai','discovery',{env,fetcher:globalThis.fetch,model:body.model,
   descriptor:JSON.stringify([url,options.body]),holdMs:Math.max(300000,timeoutMs+60000)},async()=>{
-  const raw=await receiveProviderResponse(nativeCalibration,url,options,{timeoutMs,onDiagnostic});
+  const raw=await receiveProviderResponse(nativeCalibration,url,{...options,captureRaw:true},{timeoutMs,onDiagnostic,onRawResponse});
   onResponse(raw);
   return raw;
  });
