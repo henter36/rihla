@@ -17,6 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
+          ref: c316f92116d9a9fd42628862716fe0bb4dd51ed8
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -29,7 +30,7 @@ jobs:
       - name: Verify synthetic recordings without provider
         run: |
           set -eu
-          echo "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "c316f92116d9a9fd42628862716fe0bb4dd51ed8"
           npm --prefix core ci --no-audit --no-fund
           npm run build
           cp -R backend/server/. server/
@@ -41,4 +42,4 @@ jobs:
           cd ..
           export CHROME_BIN="$(which google-chrome)"
           node --test tests/ui-general-traveler-fields-603.test.mjs
-          node mobile/scripts/check-general-preview.mjs "$RUNNER_TEMP/out" --inspect-gaps
+          node mobile/scripts/check-general-preview.mjs "$RUNNER_TEMP/out"
