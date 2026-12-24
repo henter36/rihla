@@ -209,7 +209,7 @@ function planView(plan,journey) {
         }
         return {type:'visit',...card};
       }
-      const item=legView(leg,journey?.version===2 ? d : null,journey);
+      const item=legView(leg,journey?.version===2||journey?.version==='synthetic-rehearsal' ? d : null,journey);
       if(to)item.text+=' · إلى '+to;
       if(from)item.text+=' · من '+from;
       if(stop)item.stop=stop;

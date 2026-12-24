@@ -86,6 +86,47 @@ function addStop(result,stop,context,scenario,offset,count,template){
   j.dayBindings.push({dayId:day.id,stopId:stop.id,lodgingGroupId:nights.includes(day.date)?group.id:null});
  }
 }
+// Exercise a same-day return with unresolved transfer clocks and the raw
+// endpoint vocabulary accepted by the host. No case ID or profile is read.
+function addExcursion(result,base,city,day,context,template){
+ const j=result.journey;
+ const away={id:'away-'+base.id,city,country:null,zone:base.zone,arrivalDate:day.date,departureDate:day.date};
+ j.stops.push(away);
+ j.intercity.push(segment('there-'+base.id,'intercity',base.id,away.id),segment('back-'+base.id,'intercity',away.id,base.id));
+ j.dayBindings.find(b=>b.dayId===day.id).stopId=away.id;
+ day.city=city;
+ day.startPlace=place('بداية الزيارة غير محددة');
+ day.endPlace=place('نهاية الزيارة غير محددة');
+ day.visits=visitsFor(template.visits[0],day,context.ownedAppointments);
+ day.legs=makeLegs(template.legs[0],day);
+}
+function dayReturn(result,context,scenario,cities,zone,template){
+ const {startDate}=context.modelInput;
+ const {days,journey:j}=result;
+ let previous=null,offset=0;
+ for(let i=0;i<cities.length;i+=3){
+  const count=Math.ceil((context.tripDays-offset)*3/(cities.length-i));
+  const base={id:'base'+i,city:cities[i],country:null,zone,arrivalDate:dateAt(startDate,offset),departureDate:dateAt(startDate,offset+count-1)};
+  addStop(result,base,context,scenario,offset,count,template);
+  if(previous)j.intercity.at(-1).fromStopId=previous.id;
+  const day=days.find(d=>d.date===dateAt(startDate,offset+1));
+  if(!day)throw new Error('Missing excursion day');
+  addExcursion(result,base,cities[i+1],day,context,template);
+  previous=base;
+  offset+=count;
+ }
+ j.outbound={stopId:j.stops[0].id,place:null,segment:null};
+ j.return={stopId:previous.id,place:null,segment:null};
+ for(const d of days){
+  for(const leg of d.legs){
+   if(leg.fromId===d.id+':start')leg.fromId='start';
+   if(leg.toId===d.id+':end')leg.toId='end';
+   leg.departAt=null;
+   leg.arriveAt=null;
+  }
+ }
+ return result;
+}
 function journeyClaims(input,context,scenario){
  const template=rawPlan().days[1];
  const zone=input.planning.zone||zoneFor(input.destination);
@@ -96,6 +137,9 @@ function journeyClaims(input,context,scenario){
  const result={schemaVersion:4,result:'plan',question:null,days:[],journey:j};
  const cities=input.destination.split(/[،,→]| و/u).map(city=>city.trim()).filter(city=>city.length);
  if(!cities.length||cities.length>context.tripDays)throw new Error('REHEARSAL_STOPS_UNRESOLVED');
+ if(cities.length%3===0&&cities.every((city,i)=>i%3!==0||(city===cities[i+2]&&city!==cities[i+1]))){
+  return dayReturn(result,context,scenario,cities,zone,template);
+ }
  let cursor=0;
  for(const [i,city] of cities.entries()){
   const count=Math.ceil((context.tripDays-cursor)/(cities.length-i));
