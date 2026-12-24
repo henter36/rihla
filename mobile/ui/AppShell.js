@@ -795,7 +795,7 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
   load();
  };
  return <ResultSourceContext.Provider value={data.resultSource??null}><SafeAreaView style={s.safe}>
-  {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{source.calibrationLabel?(source.calibrationBanner??'معايرة محلية · ناقل تجريبي دون إنفاق'):previewLabel(source.preview)}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{tab?.clear();store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
+  {(source.preview||onExit)&&<View style={s.preview} role="banner"><Txt style={s.previewText}>{source.generalPreview?.label??(source.calibrationLabel?(source.calibrationBanner??'معايرة محلية · ناقل تجريبي دون إنفاق'):previewLabel(source.preview))}</Txt>{onExit&&<Txt accessibilityRole="button" onPress={()=>{tab?.clear();store?.clear();onExit()}} style={[s.previewText,{textDecorationLine:'underline'}]}>خروج</Txt>}</View>}
   {!source.calibrationReadOnly&&!source.calibrationRepair&&<ShellHeader active={dest==='more'||dest==='account'} onMore={()=>{setNote('');setDest('more')}}/>}
   <View style={{flex:1}} role="main">
    {offline&&<View style={{padding:12}} role="status"><Banner text={`${om.freshness(offline.savedAt,Date.now())} · ${om.OFFLINE_NOTE}`}/></View>}

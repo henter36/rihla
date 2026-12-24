@@ -1,0 +1,31 @@
+// Establish the single-use cookie before rendering the first traveler page.
+// Neither credentials nor scenario data enter the page URL or a browser binding.
+export async function enterTravelerWeb(page,web){
+ const login=await page.request.post(web.base+'/general/login',{headers:{Authorization:'Bearer '+web.ticket},maxRedirects:0});
+ if(!login.ok())throw new Error('Local session unavailable');
+ await page.goto(web.base+'/');
+}
+
+// Imported by the owner launcher only after it has acquired a scoped session.
+// Closing the window closes the loopback server, not the durable owner ledger.
+export async function startGeneralOperator(directory,{access,owner,requestId,recoveryOnly=false,testOnly=false},options){
+ const {ownerSession}=await import('./general-owner.mjs');
+ if(recoveryOnly&&!requestId)throw new Error('Existing request required');
+ const session=await ownerSession(access,owner,requestId);
+ const {openGeneralOperatorWeb}=await import('./general-web-host.mjs');
+ return openGeneralOperatorWeb(directory,session,{...options,recoveryOnly,testOnly});
+}
+export async function launchGeneralOperator(directory,{executablePath,...settings},observe){
+ const {chromium}=await import('playwright-core');
+ const web=await startGeneralOperator(directory,settings);
+ let browser;
+ try{
+  browser=await chromium.launch({executablePath,headless:false});
+  const page=await browser.newPage({serviceWorkers:'block'});
+  await enterTravelerWeb(page,web);
+  if(settings.testOnly===true&&observe)await observe(page);
+  else await page.waitForEvent('close',{timeout:0});
+ }finally{
+  try{await browser?.close()}finally{await web.close()}
+ }
+}

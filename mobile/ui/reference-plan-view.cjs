@@ -209,7 +209,7 @@ function planView(plan,journey) {
         }
         return {type:'visit',...card};
       }
-      const item=legView(leg,journey?.version===2||journey?.version==='synthetic-rehearsal' ? d : null,journey);
+      const item=legView(leg,journey?.version===2||generalJourney(journey) ? d : null,journey);
       if(to)item.text+=' · إلى '+to;
       if(from)item.text+=' · من '+from;
       if(stop)item.stop=stop;
@@ -239,7 +239,7 @@ function planView(plan,journey) {
 // in #485 and still proposed: a draft from GET /itineraries/{id} carries `referencePlan`
 // beside its usual `trip.revision`; a saved trip's GET /trips/{id}/model carries the same plan.
 const isReference = plan => plan?.strategy === 'reference_model' && Array.isArray(plan.days);
-const {wholePlan,daySequence,legWindow,excursionLabel,completionNotice} = require('./whole-journey.cjs');
+const {generalJourney,wholePlan,daySequence,legWindow,excursionLabel,completionNotice} = require('./whole-journey.cjs');
 function fromDraft(draft) {
   const plan = wholePlan(draft);
   if (plan && draft.status === 'itinerary_draft' && draft.bookingExecuted === false && Number.isInteger(draft.trip?.revision)) {
