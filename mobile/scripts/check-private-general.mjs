@@ -94,6 +94,24 @@ function matchesRoute(journey,{claims,response},report){
  }
  assert.equal(journey.referencePlan.days.length,claims.days.length);
 }
+// Compare each schedule row, not a matching string elsewhere in the page.
+async function inspectTransfers(page,out,tag,day){
+ const rendered=page.getByTestId('schedule-leg').filter({visible:true});
+ const texts=await rendered.allInnerTexts();
+ const mismatches=[];
+ for(const [i,leg] of day.legs.entries()){
+  const row=normalize(texts[i]??'');
+  const window=normalize(legWindow(leg,day));
+  const modeMissing=leg.mode===null&&!row.includes('وسيلة التنقل غير محددة');
+  const durationMissing=leg.durationMinutes===null&&!row.includes('المدة غير محددة');
+  const windowMissing=!row.includes(window);
+  if(modeMissing||durationMissing||windowMissing)mismatches.push({position:i+1,modeMissing,durationMissing,windowMissing});
+  if(texts[i]&&(leg.mode===null||windowMissing||leg.status==='unverified')){
+   await capture(page,out,tag+'-leg-'+(i+1),rendered.nth(i));
+  }
+ }
+ return {rendered:texts.length,mismatches,unknownModes:day.legs.filter(l=>l.mode===null).length};
+}
 async function inspectDays(page,out,step,j,report){
  const {selectDay}=controls(page);
  const days=j.referencePlan.days;
@@ -108,7 +126,8 @@ async function inspectDays(page,out,step,j,report){
   const lines=[...transfers,...rows.flatMap(r=>[r.title,...r.lines]),...options,...entries.flatMap(e=>e.lines),...urls];
   const missing=lines.filter(line=>!text.includes(normalize(line)));
   const tag=step+'-day-'+(index+1);
-  report.days.push({tag,options:options.length,legs:day.legs.length,sources:urls.size,missing:missing.length});
+  const check=await inspectTransfers(page,out,tag,day);
+  report.days.push({tag,...check,options:options.length,legs:day.legs.length,sources:urls.size,missing:missing.length});
   await capture(page,out,tag,page.getByText('إجمالي تكلفة الرحلة غير محسوم',{exact:true}).first());
   for(const [i,line] of [...new Set([...options,...rows.filter(r=>r.title.includes('العودة')).map(r=>r.title),...Array.from(urls).slice(0,1)])].entries()){
    const match=page.getByText(line,{exact:false}).first();
@@ -231,7 +250,7 @@ async function run(browser,site,settings,out,row,lost,report){
   report.reopenInteractions=await count();
   assert.equal(report.forbidden,0);
   assert.equal(report.omittedSources,0);
-  assert.ok(report.days.every(d=>d.missing===0));
+  assert.ok(report.days.every(d=>d.missing===0&&d.rendered===d.legs&&d.mismatches.length===0));
   report.stage='passed';
  }catch(error){
   await shot('failure').catch(()=>{});

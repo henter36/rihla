@@ -38,15 +38,19 @@ function visitItem(v, sources, quiet, journey) {
   };
 }
 
+function durationStatus(l,unknown){
+  return !unknown && estimated(l.duration) ? 'مدة تقديرية' : null;
+}
 function legItem(l, names, day, journey) {
   const unknown=day && l.durationMinutes===null;
-  if (!unknown && l.status === 'unverified') { return {type:'note', id:l.id, text:'انتقال غير متحقق', time:null}; }
+  const pending=generalJourney(journey)&&l.status==='unverified';
+  if (!pending && !unknown && l.status === 'unverified') { return {type:'note', id:l.id, text:'انتقال غير متحقق', time:null}; }
   if (l.durationMinutes === 0 && !day) return {type: 'note', id: l.id, text: 'في المكان نفسه', time: null};
   return {
     type: 'leg', id: l.id, mode: rv.legMode(l,day,journey)+(unknown?' · المدة غير محددة':''),
     from: names.get(l.fromId) ?? '', to: names.get(l.toId) ?? '',
     window: legWindow(l,day), minutes: Number.isInteger(l.durationMinutes) ? l.durationMinutes : null,
-    status: !unknown && estimated(l.duration) ? 'مدة تقديرية' : null,
+    status: pending ? 'انتقال غير متحقق' : durationStatus(l,unknown),
   };
 }
 
@@ -79,7 +83,7 @@ function daySubtitle(day) {
   return [date, hint].filter(Boolean).join(' · ');
 }
 
-const {daySequence,legWindow,excursionLabel,completionNotice}=require('./whole-journey.cjs');
+const {generalJourney,daySequence,legDay,legWindow,excursionLabel,completionNotice}=require('./whole-journey.cjs');
 function referenceDayView({plan, dayId, today, journey}) {
   const days = plan?.days ?? [];
   if (!days.length) return {empty: true, chips: [], items: [], title: 'لا أيام في هذه الرحلة'};
@@ -93,7 +97,7 @@ function referenceDayView({plan, dayId, today, journey}) {
   const items=daySequence(day,journey).map(({visit,leg,from,to,stop,main})=>{
     if(main)return {type:'leg',main:true,...main,from:'',to:'',minutes:null,status:null};
     if(visit)return visitItem(visit,plan.sources,quiet,journey);
-    const item=legItem(leg,names,journey?.version===2 ? day : null,journey);
+    const item=legItem(leg,names,legDay(day,journey),journey);
     if(from)item.from=from;
     if(to)item.to=to;
     if(stop)item.stop=stop;

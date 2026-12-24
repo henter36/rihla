@@ -6,16 +6,20 @@ const generalJourney=j=>j?.version==='synthetic-rehearsal'||j?.version==='genera
 function validClock(value) {
   return value===null || (typeof value==='string' && timestamp.test(value) && Number.isFinite(Date.parse(value)));
 }
-function displayableLeg(leg,day) {
-  if(!leg?.mode || !validClock(leg.departAt) || !validClock(leg.arriveAt))return false;
+function validDailyMode(mode,general){
+  return (general && mode===null) || (typeof mode==='string' && mode.trim().length>0);
+}
+function displayableLeg(leg,day,general) {
+  if(!leg || !validDailyMode(leg.mode,general))return false;
+  if(!validClock(leg.departAt) || !validClock(leg.arriveAt))return false;
+  if(leg.departAt && leg.arriveAt && Date.parse(leg.arriveAt)<Date.parse(leg.departAt))return false;
   if(leg.durationMinutes!==null)return Number.isSafeInteger(leg.durationMinutes) && leg.durationMinutes>=0;
   if(leg.duration?.basis!=='unknown' || !leg.fromId || !leg.toId || leg.fromId===leg.toId)return false;
-  if(leg.departAt && leg.arriveAt && Date.parse(leg.arriveAt)<Date.parse(leg.departAt))return false;
   if(day.legs.length===1 && !day.visits.length)return leg.fromId===day.id+':start' && leg.toId===day.id+':end';
   return true;
 }
-function displayableDay(day) {
-  return Array.isArray(day?.legs) && Array.isArray(day.visits) && day.legs.every(leg=>displayableLeg(leg,day));
+function displayableDay(day,general=false) {
+  return Array.isArray(day?.legs) && Array.isArray(day.visits) && day.legs.every(leg=>displayableLeg(leg,day,general));
 }
 function completionNotice(j) {
   if(j?.version===2 && j.referencePlan.days.some(d=>d.legs.some(l=>l.durationMinutes===null))){
@@ -24,6 +28,9 @@ function completionNotice(j) {
   const pending=l=>l.departAt===null || l.arriveAt===null;
   if (j?.version!==2 || !(j.travelSegments.some(leg=>pending(leg)) || j.referencePlan.days.some(d=>d.legs.some(leg=>pending(leg))))) return null;
   return 'خطة تحتاج استكمالًا. بعض أوقات التنقل غير محددة. تحقّق منها قبل الاعتماد على الجدول.';
+}
+function legDay(day,journey){
+  return journey?.version===2||generalJourney(journey)?day:null;
 }
 function legWindow(leg,day) {
   if (!day) return null;
@@ -97,16 +104,24 @@ function excursionLabel(day,journey){
   return excursionWindow(journey,day)?.label;
 }
 function orderedRows(day){
- const visits=new Map(day.visits.map(visit=>[visit.id,visit]));
+ // A hotel or intercity endpoint need not be a visit. Keep every leg in
+ // response order, including repeated origins. Never synthesize missing legs.
+ const positions=new Map(day.visits.map((visit,i)=>[visit.id,i]));
  const rows=[];
- for(const leg of day.legs){
-  rows.push({leg});
-  if(visits.has(leg.toId))rows.push({visit:visits.get(leg.toId)});
+ let next=0;
+ function through(index){
+  while(next<=index)rows.push({visit:day.visits[next++]});
  }
+ for(const leg of day.legs){
+  through(positions.get(leg.fromId)??-1);
+  rows.push({leg});
+  through(positions.get(leg.toId)??-1);
+ }
+ through(day.visits.length-1);
  return rows;
 }
 function localRows(day,journey) {
-  if(generalJourney(journey)&&day.legs.length>day.visits.length+1)return orderedRows(day);
+  if(generalJourney(journey))return orderedRows(day);
   const stops=journey?.version===2?hotelStops(journey,day):null;
   if(stops?.size){
     const visits=new Map(day.visits.map(v=>[v.id,v]));
@@ -171,7 +186,7 @@ function boundGeneralDay(j,day){
 function syntheticPlan(j){
   const p=j.referencePlan;
   if(j.bookingExecuted!==false||j.estimatedTotalCost!==null||p?.strategy!=='reference_model'||p.readiness!=='conditional')return null;
-  if(!Array.isArray(p.days)||!p.days.length||!p.days.every(day=>displayableDay(day)))return null;
+  if(!Array.isArray(p.days)||!p.days.length||!p.days.every(day=>displayableDay(day,true)))return null;
   if(!Array.isArray(j.stops)||!j.stops.length||!j.stops.every(stop=>stop?.id&&stop.city))return null;
   if(!rehearsalRoute(j))return null;
   if(!Array.isArray(j.lodging)||!j.lodging.every(g=>linkedGroup(g))||!Array.isArray(j.pendingTravelDates))return null;
@@ -388,4 +403,4 @@ function cityStops(j) {
   for(const trip of route?.excursions.values()??[])countReturnNight(rows,trip);
   return rows;
 }
-module.exports = {generalJourney,excursionLabel,completionNotice,legWindow,daySequence,selectedTransfer,cityStops,wholePlan,journeyRows,datedJourneyRows,savedRevision};
+module.exports = {generalJourney,excursionLabel,completionNotice,legDay,legWindow,daySequence,selectedTransfer,cityStops,wholePlan,journeyRows,datedJourneyRows,savedRevision};

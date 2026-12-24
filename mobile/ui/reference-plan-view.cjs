@@ -70,12 +70,18 @@ const MODE = {walk: 'مشيًا', car: 'بالسيارة', transit: 'نقل عا
 
 const {checkoutHotel}=require('./journey-stops.cjs');
 function legMode(leg,day,journey){
+  if(generalJourney(journey)&&leg.mode===null)return 'وسيلة التنقل غير محددة';
   const mode=MODE[leg.mode]??MODE.other;
   // The final block may include luggage collection and several modes.
   return day && leg.toId===day.id+':end' && checkoutHotel(journey,day)
     ? mode+' · إجمالي الانتقال' : mode;
 }
 function legView(leg,day,journey) {
+  if(generalJourney(journey)&&leg.status==='unverified'){
+    const length=leg.durationMinutes===null?'المدة غير محددة':f.minutes(leg.durationMinutes);
+    return {id:leg.id,window:legWindow(leg,day),text:legMode(leg,day,journey)+' · '+length+' · انتقال غير متحقق',
+      estimated:false,note:'تحقق من الوصول قبل الموعد التالي.'};
+  }
   if (day && leg.durationMinutes===null) {
     return {id:leg.id,window:legWindow(leg,day),text:legMode(leg,day,journey)+' · المدة غير محددة',estimated:false,note:null};
   }
@@ -83,7 +89,7 @@ function legView(leg,day,journey) {
     return {id:leg.id, from:leg.fromId, to:leg.toId, text:'انتقال غير متحقق', estimated:false, note:'تحقق من الوصول قبل الموعد التالي.', unverified:true};
   }
   const estimated = leg.duration?.basis !== 'traveler' && leg.duration?.verification !== 'supported';
-  const length = leg.durationMinutes === 0 ? 'في المكان نفسه' : f.minutes(leg.durationMinutes);
+  const length = leg.durationMinutes === 0 && !generalJourney(journey) ? 'في المكان نفسه' : f.minutes(leg.durationMinutes);
   return {id: leg.id, window:legWindow(leg,day), from: leg.fromId, to: leg.toId, text: `${legMode(leg,day,journey)} · ${length}`, estimated, note: estimated && leg.durationMinutes > 0 ? 'مدة تنقل تقديرية' : null};
 }
 
@@ -209,7 +215,7 @@ function planView(plan,journey) {
         }
         return {type:'visit',...card};
       }
-      const item=legView(leg,journey?.version===2||generalJourney(journey) ? d : null,journey);
+      const item=legView(leg,legDay(d,journey),journey);
       if(to)item.text+=' · إلى '+to;
       if(from)item.text+=' · من '+from;
       if(stop)item.stop=stop;
@@ -239,7 +245,7 @@ function planView(plan,journey) {
 // in #485 and still proposed: a draft from GET /itineraries/{id} carries `referencePlan`
 // beside its usual `trip.revision`; a saved trip's GET /trips/{id}/model carries the same plan.
 const isReference = plan => plan?.strategy === 'reference_model' && Array.isArray(plan.days);
-const {generalJourney,wholePlan,daySequence,legWindow,excursionLabel,completionNotice} = require('./whole-journey.cjs');
+const {generalJourney,wholePlan,daySequence,legDay,legWindow,excursionLabel,completionNotice} = require('./whole-journey.cjs');
 function fromDraft(draft) {
   const plan = wholePlan(draft);
   if (plan && draft.status === 'itinerary_draft' && draft.bookingExecuted === false && Number.isInteger(draft.trip?.revision)) {
