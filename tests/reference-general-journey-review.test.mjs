@@ -274,6 +274,11 @@ test('previously pinned V4 task fingerprint remains readable after prompt improv
 });
 
 import {openOwnedStore} from '../server/owned-store.mjs';
+async function nativeRehearsalCall(base,host,path,body,expected=200,owner=0){
+ const response=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+host.accounts[owner].token,'Content-Type':'application/json'},
+  ...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const result=await response.json();assert.equal(response.status,expected,JSON.stringify(result));return result;
+}
 test('native owned trip HTTP: ten unchanged forms and independent free request save, reopen and edit, with fixed visits and raw ledger intact',async t=>{
  const free={destination:'مسقط وصور',origin:'المنامة',startDate:'2027-05-01',endDate:'2027-05-04',travelers:{adults:2,children:0},
   planning:{zone:'Asia/Muscat'},travelerScenario:{returnCity:'دبي',preferences:'اختبار مستقل'},
@@ -306,11 +311,7 @@ test('native owned trip HTTP: ten unchanged forms and independent free request s
   syntheticResponses:Object.fromEntries(cases.map(c=>[c.s.requestFingerprint,c.raw]))};
  let host=open(options);t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true})});
  let base=await host.listen();
- async function call(path,body,expected=200,owner=0){
-  const response=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+host.accounts[owner].token,'Content-Type':'application/json'},
-   ...(body===undefined?{}:{body:JSON.stringify(body)})});
-  const result=await response.json();assert.equal(response.status,expected,JSON.stringify(result));return result;
- }
+ const call=(...args)=>nativeRehearsalCall(base,host,...args);
  const saved=[];
  for(const c of cases){
   const {requestId}=await call('/rehearsal/sessions',{},201),input={...c.input,requestId};
@@ -381,7 +382,8 @@ function multiBaseExcursions(){
  const lodging=[{id:'base1',stopId:'seoul',nights:['2027-04-06','2027-04-07','2027-04-08'],chosenOptionId:null,options:[]},
   {id:'base2',stopId:'busan',nights:['2027-04-09','2027-04-10','2027-04-11'],chosenOptionId:null,options:[]}];
  const v=result(days,stops,{intercity,lodging,return:{stopId:'busan',place:null,segment:null}});
- for(const [i,b] of v.journey.dayBindings.entries())b.lodgingGroupId=i<3?'base1':i<6?'base2':null;
+ const groups=['base1','base1','base1','base2','base2','base2',null];
+ for(const [i,b] of v.journey.dayBindings.entries())b.lodgingGroupId=groups[i];
  return {input,v,s:snapshot(input)};
 }
 test('multi-base excursions retain both explicit return segments and original unknown timing, while malformed chains and actual clashes fail',()=>{
@@ -404,11 +406,7 @@ test('HTTP projected endpoints are separate from raw claims; unknown transport p
  const options={directory,testOnly:true,model:'synthetic-only',owners:['owner','other'],syntheticResponses:{[s.requestFingerprint]:raw}};
  let host=open(options);t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true})});
  let base=await host.listen();
- async function call(path,body,expected=200,owner=0){
-  const response=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+host.accounts[owner].token,'Content-Type':'application/json'},
-   ...(body===undefined?{}:{body:JSON.stringify(body)})});
-  const result=await response.json();assert.equal(response.status,expected,JSON.stringify(result));return result;
- }
+ const call=(...args)=>nativeRehearsalCall(base,host,...args);
  const {requestId}=await call('/rehearsal/sessions',{},201),form={...input,requestId};
  const p=await call('/rehearsal/preview',{input:form}),f=await call('/rehearsal/finalize',{input:form,binding:p.binding});
  const command={requestId,binding:f.binding},done=await call('/rehearsal/run',command);
