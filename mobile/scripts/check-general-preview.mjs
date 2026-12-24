@@ -156,6 +156,7 @@ async function exercise(browser,{label,input},lost){
   await enterTravelerWeb(page,web);
   const {requestId}=await sessionRead;
   await firstStep(page,input);
+  assert.equal(await page.getByText('متصل بخادم التطوير المحلي',{exact:true}).count(),0);
   await details(page,input);
   const {button}=controls(page);
   assert.equal(await button('عاين مدخلات الرحلة').count(),0);
@@ -188,7 +189,10 @@ async function exercise(browser,{label,input},lost){
   await page.getByTestId('traveler-program').waitFor();
   const firstTableMs=Date.now()-started,throughTable=interactions.get(page);
   const draft=await response.json();
-  if(label==='free'&&process.env.RIHLA_UI_PROOF)await capture(page,page.getByTestId('traveler-program'),'plan');
+  if(label==='free'){
+   await page.getByText('خيارات السفر والمبيت',{exact:true}).click();
+   if(process.env.RIHLA_UI_PROOF)await capture(page,page.getByTestId('traveler-program'),'plan');
+  }
   assert.equal(recorded.review?.status,'conditional',JSON.stringify(recorded.review?.issues));
   assert.equal(draft.canApprove,recorded.review.canSave);
   assert.deepEqual(writes.filter(w=>w.path==='/general/finalize').map(w=>w.body),[{input:payload,binding:preview.binding}]);
