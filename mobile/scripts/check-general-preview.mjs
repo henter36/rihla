@@ -146,6 +146,14 @@ async function exercise(browser,{label,input},lost){
   await page.getByTestId('traveler-program').waitFor();
   const firstTableMs=Date.now()-started,throughTable=interactions.get(page);
   const draft=await response.json();
+  assert.equal(recorded.review?.status,'conditional',JSON.stringify(recorded.review?.issues));
+  assert.equal(draft.canApprove,recorded.review.canSave);
+  if(!draft.canApprove){
+   await page.getByText(/البرنامج متاح للمعاينة/).waitFor();
+   assert.equal(await button(/احفظ/).count(),0);
+   console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,canSave:false,executions:web.executions(),paid:0}));
+   return false;
+  }
   const fixed=await saveAndEdit(page,draft);
   assert.equal(fixed,input.fixedAppointments?.length??0);
   assert.deepEqual(writes.filter(w=>w.path==='/rehearsal/finalize').map(w=>w.body.input),[payload]);
@@ -170,5 +178,6 @@ try{
  }
  console.log(JSON.stringify({failed,blocked}));
  assert.equal(failed,0);
- assert.equal(blocked,0);
+ if(process.argv.includes('--verify-read-only'))assert.equal(blocked,22);
+ else assert.equal(blocked,0);
 }finally{await browser.close()}

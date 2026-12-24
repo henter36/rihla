@@ -28,7 +28,8 @@ export async function openRehearsal(directory,owner){
   const locked=await client.request('/rehearsal/finalize',body);
   if(locked.status!=='preview_locked'||program)return locked;
   const prepared=syntheticProgram(body.input);
-  const next=await connect(directory,owner,{[locked.requestFingerprint]:prepared.claims},true);
+  prepared.raw={status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(prepared.claims)}]}]};
+  const next=await connect(directory,owner,{[locked.requestFingerprint]:prepared.raw},true);
   await client.close();
   client=next;
   program=prepared;
@@ -52,8 +53,8 @@ export async function openRehearsal(directory,owner){
  async function result(){
   const state=await recover();
   if(state.status!=='completed'||state.result?.origin!=='injected_rehearsal'||
-   !program||!isDeepStrictEqual(state.result.response,program.claims))throw refused();
-  return {claims:state.result.response,context:program.context};
+   !program||!isDeepStrictEqual(state.result.response,program.raw)||!['conditional','review_needed'].includes(state.review?.status))throw refused();
+  return {claims:JSON.parse(state.result.response.output[0].content[0].text),context:program.context,review:state.review};
  }
  return {id,path,post,recover,result,executions:()=>executions,close:()=>client.close()};
 }

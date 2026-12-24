@@ -161,7 +161,7 @@ function syntheticPlan(j){
 }
 function wholePlan(envelope) {
   const j = envelope?.journey;
-  if(j?.version==='synthetic-rehearsal'&&!envelope.referencePlan)return syntheticPlan(j);
+  if(process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-general-rehearsal'&&j?.version==='synthetic-rehearsal'&&!envelope.referencePlan)return syntheticPlan(j);
   if (j?.version !== 2 || j.bookingExecuted !== false || envelope.referencePlan) return null;
   const p = j.referencePlan;
   if (p?.version !== 2 || p.strategy !== 'reference_model' || !Array.isArray(p.days) || !p.days.length) return null;

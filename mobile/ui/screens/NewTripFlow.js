@@ -564,12 +564,13 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
     <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy} onPress={onCancel}/>
    </View>:<>
    {reference.canSave&&<Txt style={s.muted}>{saveAccess(reference,api)}</Txt>}
-   {!reference.canSave&&<Banner tone="warn" text={rv.SAVE.blocked}/>}
+   {!reference.canSave&&<Banner tone="warn" text={previewOnly&&draft.review?.status==='conditional'?'البرنامج متاح للمعاينة. الحفظ في «رحلاتي» غير متاح بعد لهذه النسخة.':rv.SAVE.blocked}/>}
+   {(!previewOnly||reference.canSave)&&<>
    <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} aria-checked={accepted} onPress={()=>setAccepted(v=>!v)} style={[s.consent,accepted&&s.chipOn]}>
     <Txt>{accepted?'☑':'☐'} {rv.SAVE.consent}</Txt>
    </Pressable>
    {error!==''&&<Banner tone="danger" text={error}/>}
-   <Button title={referenceSaveLabel(reference,busy)} disabled={busy||!accepted||!reference.canSave} onPress={saveReference}/>
+   <Button title={referenceSaveLabel(reference,busy)} disabled={busy||!accepted||!reference.canSave} onPress={saveReference}/></>}
    <Button variant="quiet" title={previewOnly?'رحلاتي':pilotExitLabel(api,'ابدأ من جديد')} disabled={busy} onPress={()=>{if(previewOnly||api.operatorPilot){onCancel();return}setDraft(null);setAttempt(null);setAccepted(false);onAttempt?.(null);setStep('basics')}}/></>)}
   </>}
 
@@ -624,7 +625,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
      <Txt weight="semibold">{d.title}</Txt>
      {d.legs.map(l=><View key={l.key}><Txt>{l.text}</Txt><Txt style={s.caption}>{l.detail}</Txt></View>)}
     </Card>)}
-    <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} aria-checked={accepted} onPress={()=>setAccepted(v=>!v)} style={[s.consent,accepted&&s.chipOn]}>
+   <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} aria-checked={accepted} onPress={()=>setAccepted(v=>!v)} style={[s.consent,accepted&&s.chipOn]}>
      <Txt>{accepted?'☑':'☐'} أفهم أن الأنشطة مرشحات غير مؤكدة التوفر، ولا حجز.</Txt>
     </Pressable>
     <Button title={busy?'جارٍ الحفظ…':'احفظ الرحلة'} disabled={busy||!accepted} onPress={approve}/>

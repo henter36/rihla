@@ -58,3 +58,14 @@ test('edited trip preserves both protected appointments and child ages without a
  form.fixed[1].start='11:15';
  assert.throws(()=>previewRequest(form,id,now),/متداخلة/);
 });
+
+test('wall times use the entered zone and date, including DST gaps and repeated hours',()=>{
+ const input={appointmentZone:'America/New_York',arrival:{from:{...point,offset:''}}};
+ assert.equal(travelerScenario(input).arrival.earliest,'2027-03-26T22:00:00-04:00');
+ input.arrival.from={date:'2027-03-14',time:'02:15'};
+ assert.throws(()=>travelerScenario(input),/غير موجودة/);
+ input.arrival.from={date:'2027-11-07',time:'01:30'};
+ assert.throws(()=>travelerScenario(input),/تتكرر/);
+ input.arrival.from.offset='-05:00';
+ assert.equal(travelerScenario(input).arrival.earliest,'2027-11-07T01:30:00-05:00');
+});

@@ -34,6 +34,7 @@ function checked(j,appointments){
    (!zone||days.some(day=>day.date===a.date&&day.zone===zone)));
  return j;
 }
+function canSave({review}){return review.status==='conditional'&&review.canSave===true&&review.issues.length===0}
 function project({claims,context}){
  const {input,ownedAppointments}=context;
  const {plan}=projectUnverifiedReferenceDraft(claims);
@@ -68,10 +69,11 @@ export function sessionTrips(db,owner,host){
  const update=db.prepare('UPDATE rehearsal_trips SET revision=revision+1,body=? WHERE owner=? AND id=? AND revision=?');
  let reviewed;
  async function draft(){
-  const journey=project(await host.result());
+  const recorded=await host.result();
+  const journey=project(recorded);
   check(!get(id));
   reviewed=journey;
-  return {status:'itinerary_draft',requestId,trip:{id,revision:1},canApprove:true,journey,bookingExecuted:false};
+  return {status:'itinerary_draft',requestId,trip:{id,revision:1},review:recorded.review,canApprove:canSave(recorded),journey,bookingExecuted:false};
  }
  function get(key){
   const row=read.get(owner,key);
@@ -79,7 +81,8 @@ export function sessionTrips(db,owner,host){
  }
  async function approve(body){
   check(isDeepStrictEqual(body,{saveMode:'planning',baseRevision:1,acceptTentativeActivities:true}));
-  check(reviewed&&isDeepStrictEqual(project(await host.result()),reviewed));
+  const recorded=await host.result();
+  check(canSave(recorded)&&reviewed&&isDeepStrictEqual(project(recorded),reviewed));
   if(!get(id))save.run(owner,id,JSON.stringify(reviewed));
   check(get(id).revision===2);
   return {status:'itinerary_saved',trip:{id,revision:2},bookingExecuted:false};
