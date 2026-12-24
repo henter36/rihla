@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: b016491ceadc2ebd867ceab3bc0c7f1aa5fe3feb
+          ref: 54cac2fc0d1419590897b16a643bb28517bbe539
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -30,7 +30,7 @@ jobs:
       - name: Verify synthetic recordings without provider
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = "b016491ceadc2ebd867ceab3bc0c7f1aa5fe3feb"
+          test "$(git rev-parse HEAD)" = "54cac2fc0d1419590897b16a643bb28517bbe539"
           npm --prefix core ci --no-audit --no-fund
           npm run build
           npm --prefix mobile ci --no-audit --no-fund
@@ -40,10 +40,11 @@ jobs:
           cd ..
           export CHROME_BIN="$(which google-chrome)"
           node --test tests/ui-journey-budget-603.test.mjs tests/ui-traveler-cases-603.test.mjs
-          result=0
-          node mobile/scripts/check-traveler-cases.mjs "$RUNNER_TEMP/out" || result=1
-          node mobile/scripts/check-traveler-cases.mjs "$RUNNER_TEMP/out" --conditional || result=1
           cp -R candidate/server/. server/
+          node mobile/scripts/check-traveler-cases.mjs "$RUNNER_TEMP/out" &
+          normal=$!
+          node mobile/scripts/check-traveler-cases.mjs "$RUNNER_TEMP/out" --conditional &
+          conditional=$!
           cat > tests/temp-budget.mjs <<'SYNTHETIC'
           import test from 'node:test';
           import assert from 'node:assert/strict';
@@ -63,8 +64,38 @@ jobs:
           import {replayWholeReferencePilot} from '../server/reference-whole-pilot-replay.mjs';
           import {REHEARSAL} from '../server/reference-whole-pilot-selection.mjs';
           const sha=text=>createHash('sha256').update(text).digest('hex');
+          import {syntheticPlan} from '../server/reference-whole-device-fixture.mjs';
+          const clone=structuredClone;
+          const time=(date,minute,offset)=>date+'T'+String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0')+':00'+offset;
+          const minutes=(a,b)=>(Date.parse(b)-Date.parse(a))/60000;
+          const unknown={basis:'unknown',citations:[]};
+          const place=name=>({name,address:null,identity:clone(unknown),location:clone(unknown)});
+          
+          function visit(template,id,start,fixed){
+           return {...clone(template),id,start,title:fixed?.title??'زيارة اصطناعية '+id,
+            place:place(fixed?.place??'مكان اصطناعي '+id),durationMinutes:fixed?.durationMinutes??60,
+            kind:fixed?'protected':'place',protectedActivityId:fixed?.id??null};
+          }
+          function legs(template,day,offset){
+           const visits=day.visits,ids=[day.id+':start',...visits.map(v=>v.id),day.id+':end'];
+           return ids.slice(1).map((toId,i)=>{
+            const depart=i===0?day.start:visits[i-1].start+visits[i-1].durationMinutes;
+            return {...clone(template),id:day.id+'-l'+(i+1),fromId:ids[i],toId,
+             mode:'walk',departAt:time(day.date,depart,offset),arriveAt:time(day.date,depart+15,offset),durationMinutes:15};
+           });
+          }
+          
+          function enrich(raw){
+           const alternatives=syntheticPlan().journey.travelSegments[1].alternatives;
+           raw.journey.travelSegments[0].alternatives=alternatives;
+           raw.journey.travelSegments[1].alternatives=[clone(alternatives[1])];
+           for(const day of raw.days.slice(0,2)){
+            for(const delta of [90,180])day.visits.push(visit(day.visits[0],day.id+'-v'+delta,day.visits[0].start+delta));
+            day.legs=legs(day.legs[0],day,'+03:00');
+           }
+          }
           function qualifiedClaims(){
-           const raw=calibrationTestClaims(run);
+           const raw=calibrationTestClaims(run);enrich(raw);
            for(const day of raw.days){
             for(const leg of day.legs){
              for(const side of ['start','end']){
@@ -109,8 +140,12 @@ jobs:
            const result=execFileSync(process.execPath,['mobile/scripts/check-traveler-cases.mjs',RUNNER_TEMP+'/out','--recover-cal08'],{encoding:'utf8',env:{HOME,PATH,CHROME_BIN,RIHLA_CAL08_COPY_DIR:o.directory,RIHLA_CAL08_CLAIM_SHA256:o.claimSha256,RIHLA_CAL08_REPORT_SHA256:o.reportSha256}});
            console.log(result);
            assert.equal(JSON.parse(result).revision,3);
+           const {visits,alternatives,hotelOptions}=JSON.parse(result);
+           assert.deepEqual([visits,alternatives,hotelOptions],[7,3,2]);
           });
           SYNTHETIC
           sed -i "s/controls,process.argv\[3\])}catch{/controls,process.argv[3])}catch(error){console.error(error.stack);/" mobile/scripts/check-traveler-cases.mjs
           node --test tests/temp-budget.mjs
-          exit "$result"
+          wait "$conditional"
+          wait "$normal"
+
