@@ -17,11 +17,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: c316f92116d9a9fd42628862716fe0bb4dd51ed8
+          ref: a827dcca65a0db53cf379db2d0e5517d482b86a9
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: e3a3cb9b55ea9d29ba999a3f175b6f737827a67f
+          ref: 4d39a4496ef010d7dd46565d383085beee91a1af
           path: backend
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -30,7 +30,7 @@ jobs:
       - name: Verify synthetic recordings without provider
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = "c316f92116d9a9fd42628862716fe0bb4dd51ed8"
+          test "$(git rev-parse HEAD)" = "a827dcca65a0db53cf379db2d0e5517d482b86a9"
           npm --prefix core ci --no-audit --no-fund
           npm run build
           cp -R backend/server/. server/
@@ -42,4 +42,4 @@ jobs:
           cd ..
           export CHROME_BIN="$(which google-chrome)"
           node --test tests/ui-general-traveler-fields-603.test.mjs
-          node mobile/scripts/check-general-preview.mjs "$RUNNER_TEMP/out"
+          node mobile/scripts/check-general-preview.mjs "$RUNNER_TEMP/out" --verify-read-only
