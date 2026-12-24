@@ -4,7 +4,7 @@
 // Never infer a location, create a transfer, alter timing or choose a hotel.
 import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
 import {normalizeQualifiedDayBoundaries} from './reference-qualified-day-boundaries.mjs';
-import {selectedWholeHotels,wholeHotelChainIds,previousWholeHotel,wholeExcursionValidation,wholeExcursionStationAliases} from './reference-whole-journey-diagnostics.mjs';
+import {selectedWholeHotels,wholeHotelChainIds,previousWholeHotel,wholeExcursionValidations,wholeExcursionStationAliasList} from './reference-whole-journey-diagnostics.mjs';
 import {partitionReferenceHotelChain,stationReferenceTokens} from './reference-whole-leg-chains.mjs';
 import {inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
 
@@ -14,8 +14,8 @@ function matchingPlace(place,option){
  return label(place.name)&&label(option.name)&&place.name.trim()===option.name.trim()&&
   (!label(place.address)||!label(option.address)||place.address.trim()===option.address.trim());
 }
-function boundaryIds(journey,day,previous,hotels,options,legacyCal07){
- const morning=previousWholeHotel(journey,previous,day,hotels,{legacyCal07}),evening=hotels.get(day.id);
+function boundaryIds(journey,day,previous,hotels,options,legacyCal07,allDays){
+ const morning=previousWholeHotel(journey,previous,day,hotels,{legacyCal07,allDays}),evening=hotels.get(day.id);
  return {morning:matchingPlace(day.startPlace,options.get(morning))?morning:null,
   evening:matchingPlace(day.endPlace,options.get(evening))?evening:null};
 }
@@ -126,9 +126,10 @@ function normalizeWholeBoundaries(plan,{legacyIncompleteBoundaries=false,legacyC
   s.id+':from',s.id+':to',...stationReferenceTokens(s.fromPlace),...stationReferenceTokens(s.toPlace)
  ])]);
  const changes=[],chains=wholeHotelChainIds(journey,plan.days,hotels,{legacyCal07});
- const excursion=legacyCal07?null:wholeExcursionValidation(journey,plan.days);
+ const excursions=legacyCal07?[]:wholeExcursionValidations(journey,plan.days);
  const days=plan.days.map((day,i)=>{
-  const bounds=boundaryIds(journey,day,plan.days[i-1],hotels,options,legacyCal07);
+  const bounds=boundaryIds(journey,day,plan.days[i-1],hotels,options,legacyCal07,plan.days);
+  const excursion=excursions.find(item=>item.day.id===day.id);
   const eligible=chains.get(day.id);
   if(excursion!=null&&excursion.day.id===day.id&&new Set(excursion.day.legs.map(l=>l.id)).size===excursion.day.legs.length){
    // Only the validator sees the two main segments as path edges. Remove
@@ -160,8 +161,8 @@ function normalizeStationProof(plan,alias,options){
  const {journey}=plan;
  const trial={...plan,days:plan.days.map(day=>day.id===alias.day.id?alias.day:day)};
  const normalized=normalizeWholeBoundaries(trial,options);
- const days=normalized.plan.days,excursion=wholeExcursionValidation(journey,days);
- if(!excursion||excursion.day.id!==alias.day.id)return null;
+ const days=normalized.plan.days,excursion=wholeExcursionValidations(journey,days).find(item=>item.day.id===alias.day.id);
+ if(!excursion)return null;
  const eligible=wholeHotelChainIds(journey,days).get(alias.day.id);
  for(const id of excursion.anchors)eligible.add(id);
  if(inspectPartialReferenceSchedule({days:[excursion.day]},null,null,{chainHotels:new Map([[alias.day.id,eligible]])}).length)return null;
@@ -172,7 +173,16 @@ export function normalizeWholeReferenceEndpoints(plan,options={}){
  // vocabulary, diagnostics and report metrics exactly.
  const qualified=options.legacyCal07||options.legacyQualifiedBoundaries?{plan,changes:[]}:normalizeQualifiedDayBoundaries(plan);
  const candidate=qualified.plan;
- const alias=options.legacyCal07?null:wholeExcursionStationAliases(candidate.journey,candidate.days);
- const normalized=(alias&&normalizeStationProof(candidate,alias,options))||normalizeWholeBoundaries(candidate,options);
- return {...normalized,changes:[...qualified.changes,...normalized.changes]};
+ const aliases=options.legacyCal07?[]:wholeExcursionStationAliasList(candidate.journey,candidate.days);
+ if(!candidate.journey.generalTopology){
+  const normalized=(aliases[0]&&normalizeStationProof(candidate,aliases[0],options))||normalizeWholeBoundaries(candidate,options);
+  return {...normalized,changes:[...qualified.changes,...normalized.changes]};
+ }
+ let planWithAliases=candidate;const changes=[...qualified.changes];
+ for(const alias of aliases){
+  const accepted=normalizeStationProof(planWithAliases,alias,options);
+  if(accepted){planWithAliases=accepted.plan;changes.push(...accepted.changes)}
+ }
+ const normalized=normalizeWholeBoundaries(planWithAliases,options);
+ return {...normalized,changes:[...changes,...normalized.changes]};
 }
