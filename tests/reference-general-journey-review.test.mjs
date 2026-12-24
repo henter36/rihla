@@ -501,6 +501,14 @@ test('selected hotel checkout accepts an evidenced property name distinct from i
  assert.deepEqual(normalized.claims,alias);
  const roomFirst=structuredClone(v);roomFirst.journey.lodging[0].options[0].name='Family Suite — Harbour House Hotel';
  assert.equal(review(s,wrap(roomFirst)).canSave,true);
+ // Language of the name is independent of the source's language.
+ const translated=structuredClone(v),property='فندق الميناء';
+ translated.days.at(-1).startPlace.name=property;
+ translated.journey.lodging[0].options[0].name=property+' — غرفة عائلية واسعة';
+ assert.equal(review(s,wrap(translated)).canSave,true);
+ const wrongQuote=structuredClone(translated);
+ wrongQuote.journey.lodging[0].options[0].identity={basis:'source_reported',citations:[{url:identity.citations[0].url,quote:'A different property'}]};
+ assert.equal(review(s,wrap(wrongQuote)).canSave,false);
 });
 
 test('main excursion segments themselves connect evidenced day and visit anchors without redundant local transfers',()=>{
@@ -530,6 +538,23 @@ test('main excursion segments themselves connect evidenced day and visit anchors
  assert.equal(exact.canSave,true,JSON.stringify(exact.issues));
  assert.deepEqual(exact.claims,within);
  assert.equal(exact.normalizedLegEndpoints.filter(x=>x.dayId===exactDay.id).length,2);
+ // The selected previous/current night's property supplies the missing
+ // proof across a described boundary and a literal main-segment endpoint.
+ const viaHotel=structuredClone(within),viaDay=viaHotel.days[1],group=viaHotel.journey.lodging[0];
+ const proof={basis:'source_reported',citations:[{url:'https://example.invalid/base-hotel',quote:'Base Hotel — 1 Station Road'}]};
+ const property={...base,name:'فندق القاعدة'};
+ const hotel={...property,identity:proof,location:proof};
+ group.options=[{...hotel,id:'hotel-base',area:null,pricePerNight:null,priceEvidence:unknown}];group.chosenOptionId='hotel-base';
+ viaDay.startPlace={...hotel,name:hotel.name+' – نقطة الانطلاق'};
+ viaDay.endPlace={...hotel,name:hotel.name+' – نقطة العودة'};
+ viaHotel.journey.intercity[0].fromPlace=property;viaHotel.journey.intercity[1].toPlace=property;
+ const via=review(s,wrap(viaHotel));assert.equal(via.canSave,true,JSON.stringify(via.issues));assert.deepEqual(via.claims,viaHotel);
+ const unchosen=structuredClone(viaHotel);unchosen.journey.lodging[0].chosenOptionId=null;
+ assert.equal(review(s,wrap(unchosen)).canSave,false);
+ const noProof=structuredClone(viaHotel);noProof.days[1].startPlace.identity=unknown;
+ assert.equal(review(s,wrap(noProof)).canSave,false);
+ const otherAddress=structuredClone(viaHotel);otherAddress.journey.intercity[0].fromPlace={...property,address:'Different road'};
+ assert.equal(review(s,wrap(otherAddress)).canSave,false);
  const missingInterior=structuredClone(within);missingInterior.days[1].legs.pop();
  assert.equal(review(s,wrap(missingInterior)).canSave,false);
  const wrongBoundary=structuredClone(within);wrongBoundary.days[1].startPlace={...place('Another place'),address:'4 Station Road'};

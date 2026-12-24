@@ -118,7 +118,15 @@ function excursionValidation(journey,days,trip){
  if(!trip)return null;
  const occupied=excursionReservedIds(journey,days);
  return referenceExcursionChain(trip.day,trip.segments,occupied)??(journey.generalTopology?
-  referenceExcursionMainBoundaryChain(trip.day,trip.segments,occupied):null);
+  referenceExcursionMainBoundaryChain(trip.day,trip.segments,occupied,excursionBoundaryHotels(journey,days,trip)):null);
+}
+function excursionBoundaryHotels(journey,days,trip){
+ const selected=selectedWholeHotels(journey,days);
+ const index=days.findIndex(day=>day.id===trip.day.id);
+ const morning=previousWholeHotel(journey,days[index-1],trip.day,selected,{allDays:days});
+ const evening=selected.get(trip.day.id);
+ const options=journey.lodging.filter(group=>group.stopId===trip.base.id).flatMap(group=>group.options);
+ return {start:options.find(option=>option.id===morning),end:options.find(option=>option.id===evening)};
 }
 function journeyTrips(journey,days){
  if(journey.generalTopology)return generalJourneyTopology(journey,days).trips;

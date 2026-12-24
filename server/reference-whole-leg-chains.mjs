@@ -1,4 +1,4 @@
-import {sameGeneralPlace} from './reference-general-place-identity.mjs';
+import {sameGeneralPlace,sameGeneralHotelBoundary} from './reference-general-place-identity.mjs';
 
 // Ordered v2 legs are the model's path; hotel IDs identify places, not
 // visits. Each occurrence belongs to its adjacent incoming/outgoing legs.
@@ -46,19 +46,19 @@ export function referenceExcursionChain(day,segments,occupied=new Set()){
 // endpoint is the scheduled boundary or visit. No local connector is
 // required between two explicitly identical places. Keep this V4 proof
 // separate from the historical, literal endpoint vocabulary.
-function provenMainEndpoint(day,id,endpoint,anchor,place){
+function provenMainEndpoint(day,id,endpoint,anchor,place,hotel){
  const count=day.legs.flatMap(l=>[l.fromId,l.toId]).filter(ref=>ref===id).length;
  if(count===1&&day.legs.some(l=>l[endpoint]===id))return id;
- return count===0&&anchor&&sameGeneralPlace(anchor.place,place)?anchor.id:null;
+ return count===0&&anchor&&sameGeneralHotelBoundary(anchor.place,place,hotel)?anchor.id:null;
 }
-function provenMainEdge(day,segment,outward,anchors){
+function provenMainEdge(day,segment,outward,anchors,hotels){
  if(!segment.departAt||!segment.arriveAt||segment.durationMinutes===null)return null;
  const from=segment.id+':from',to=segment.id+':to';
  const first=day.visits[0],last=day.visits.at(-1);
  const left=outward?{id:day.id+':start',place:day.startPlace}:last;
  const right=outward?first:{id:day.id+':end',place:day.endPlace};
- const fromId=provenMainEndpoint(day,from,'toId',left,segment.fromPlace);
- const toId=provenMainEndpoint(day,to,'fromId',right,segment.toPlace);
+ const fromId=provenMainEndpoint(day,from,'toId',left,segment.fromPlace,outward?hotels.start:null);
+ const toId=provenMainEndpoint(day,to,'fromId',right,segment.toPlace,outward?null:hotels.end);
  if(!fromId||!toId||fromId===toId)return null;
  if(fromId===from)anchors.add(from);
  if(toId===to)anchors.add(to);
@@ -82,7 +82,7 @@ function mergeDailyMainPath(day,main){
  }
  return cursor===end?path:null;
 }
-export function referenceExcursionMainBoundaryChain(day,segments,occupied){
+export function referenceExcursionMainBoundaryChain(day,segments,occupied,hotels={}){
  if(segments.length!==2||segments[0].id===segments[1].id)return null;
  const ids=segments.flatMap(s=>[s.id+':from',s.id+':to']);
  if(ids.some(id=>occupied.has(id)))return null;
@@ -90,12 +90,12 @@ export function referenceExcursionMainBoundaryChain(day,segments,occupied){
  // segments. The bridge exists only in the diagnostic path, not the plan.
  const [out,back]=segments;
  if(!day.visits.length&&!day.legs.length&&[out,back].every(s=>s.departAt&&s.arriveAt&&s.durationMinutes!==null)&&
-  sameGeneralPlace(day.startPlace,out.fromPlace)&&sameGeneralPlace(out.toPlace,back.fromPlace)&&sameGeneralPlace(back.toPlace,day.endPlace)){
+  sameGeneralHotelBoundary(day.startPlace,out.fromPlace,hotels.start)&&sameGeneralPlace(out.toPlace,back.fromPlace)&&sameGeneralHotelBoundary(back.toPlace,day.endPlace,hotels.end)){
   const anchor=out.id+':to';
   return {day:{...day,legs:[{...out,fromId:day.id+':start',toId:anchor},{...back,fromId:anchor,toId:day.id+':end'}]},anchors:new Set([anchor])};
  }
  const anchors=new Set();
- const main=segments.map((s,i)=>provenMainEdge(day,s,i===0,anchors));
+ const main=segments.map((s,i)=>provenMainEdge(day,s,i===0,anchors,hotels));
  if(main.some(s=>s===null))return null;
  const legs=mergeDailyMainPath(day,main);
  return legs?{day:{...day,legs},anchors}:null;
