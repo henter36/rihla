@@ -6,11 +6,11 @@ import {homedir} from 'node:os';
 import {calibrationCase} from './reference-whole-calibration-cases.mjs';
 import {calibrationStorage,REHEARSAL} from './reference-whole-pilot-selection.mjs';
 import {readWholePilotArtifacts,matchesWholePilotBenchmark} from './reference-whole-pilot-artifacts.mjs';
-import {projectCal04Repair,projectCal05Repair,projectCal06Repair,projectCal07Repair} from './reference-whole-pilot-replay.mjs';
+import {projectCal04Repair,projectCal05Repair,projectCal06Repair,projectCal07Repair,projectCal08Repair} from './reference-whole-pilot-replay.mjs';
 import {reviewCalendar} from './reference-whole-pilot-web-access.mjs';
 
-const cal04='MAD-SEV-CAL-04-20270122',cal05='CPT-CAL-05-20270215',cal06='PAR-CAL-06-20270202',cal07='TYO-CAL-07-20270318';
-const repairErrors=new Map([[cal04,'CAL04_PRIVATE_REPAIR_REQUIRED'],[cal05,'CAL05_PRIVATE_REPAIR_REQUIRED'],[cal06,'CAL06_PRIVATE_REPAIR_REQUIRED'],[cal07,'CAL07_PRIVATE_REPAIR_REQUIRED']]);
+const cal04='MAD-SEV-CAL-04-20270122',cal05='CPT-CAL-05-20270215',cal06='PAR-CAL-06-20270202',cal07='TYO-CAL-07-20270318',cal08='IST-CAL-08-20270205';
+const repairErrors=new Map([[cal04,'CAL04_PRIVATE_REPAIR_REQUIRED'],[cal05,'CAL05_PRIVATE_REPAIR_REQUIRED'],[cal06,'CAL06_PRIVATE_REPAIR_REQUIRED'],[cal07,'CAL07_PRIVATE_REPAIR_REQUIRED'],[cal08,'CAL08_PRIVATE_REPAIR_REQUIRED']]);
 const invalid=runId=>{const code=repairErrors.get(runId);return Object.assign(new Error(code),{code})};
 function ownedPrivate(info){
  return (typeof process.getuid!=='function'||info.uid===process.getuid())&&(info.mode&0o077)===0;
@@ -51,3 +51,5 @@ export function readCal05Repair(options){return readConsumedRepair(options,cal05
 export function readCal06Repair(options){return readConsumedRepair(options,cal06,projectCal06Repair)}
 
 export function readCal07Repair(options){return readConsumedRepair(options,cal07,projectCal07Repair)}
+
+export function readCal08Repair(options){return readConsumedRepair(options,cal08,projectCal08Repair)}
