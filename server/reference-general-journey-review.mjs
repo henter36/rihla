@@ -25,7 +25,7 @@ function index(rows,issues,reserved=[]){
 function instant(at){
  if(at===null)return null;
  const explicit=typeof at==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/.test(at)?at.slice(0,16)+':00'+at.slice(16):at;
- return timestamp(explicit)?Date.parse(explicit):NaN;
+ return timestamp(explicit)?Date.parse(explicit):Number.NaN;
 }
 function wall(at,zone){
  if(zone===null)return null;

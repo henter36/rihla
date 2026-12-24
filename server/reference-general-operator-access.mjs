@@ -68,14 +68,14 @@ function ownerAccess(records,policy){
   return {claims:review?.claims??null,context:{input:state.snapshot?.input??null},
    review:publicReview(state),response:state.result?.response??null};
  }
- async function execute({state,claimToken}){
+ async function execute({state,claimToken,preserve}){
   const id=state.requestId;
   let diagnostic=null,archived=false,persisted=false;
   // No diagnostic/result database write before the exact complete response
   // is archived. The initial claim and financial reservation precede dispatch.
   const onDiagnostic=value=>{diagnostic={outcome:value.outcome,providerRequestId:value.providerRequestId??null,httpStatus:value.httpStatus??null}};
   const onRawResponse=(bytes,metadata)=>{
-   records.preserve(id,claimToken,bytes,metadata);archived=true;
+   preserve(bytes,metadata);archived=true;
   };
   const onResponse=raw=>{
    if(!archived){

@@ -1,6 +1,6 @@
 // Private write-ahead response copy, independent of SQLite. The transport
 // supplies exact response bytes before JSON parsing, review or usage writes.
-import {closeSync,constants,fsyncSync,fstatSync,lstatSync,openSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
+import {closeSync,constants,fsyncSync,fstatSync,lstatSync,openSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {fail,hashText,uuid} from './reference-general-rehearsal-record.mjs';
@@ -47,8 +47,13 @@ function atomicWrite(directory,path,value){
   // Only the durable claimant writes this receipt. Recovery never writes.
   // Rename publishes only the complete, fsynced original.
   renameSync(temp,path);syncDirectory(directory);
- }finally{
-  try{unlinkSync(temp)}catch(error){if(error.code!=='ENOENT')throw error}
+ }catch(error){
+  // The rename removes the temporary path on success. On failure retain
+  // the original error even if cleanup also fails; never throw in finally.
+  try{rmSync(temp,{force:true})}catch(cleanupError){
+   throw new AggregateError([error,cleanupError],'GENERAL_OPERATOR_ARCHIVE_CLEANUP_FAILED');
+  }
+  throw error;
  }
 }
 export function openGeneralOperatorArchive(directory){

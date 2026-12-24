@@ -135,8 +135,14 @@ function access(db,owner,{scope,grant,rates,clock,validateGrant,archive}){
    const duplicate=resolveDuplicate(db,row,scope,archive);
    if(duplicate)return {state:duplicate,claimed:false};
    const at=clock(),estimate=authorize(grant,owner,snapshot,at,rates,validateGrant);
-   const claimToken=claimNew(db,row,snapshot,grant,estimate,at,scope);
-   return {state:recover(requestId),claimed:true,claimToken};
+   const claimToken=claimNew(db,row,snapshot,grant,estimate,at,scope),state=recover(requestId);
+   // Retain the checked receipt privately before the claim commits. The
+   // callback is returned only after COMMIT, and can archive even if the
+   // entire database becomes unreadable during the provider call.
+   const receipt=structuredClone(state.receipt);
+   const preserve=(bytes,metadata)=>archive.write(receipt,bytes,{httpStatus:metadata?.httpStatus??null,
+    providerRequestId:metadata?.providerRequestId??null,receivedAt:clock()});
+   return {state,claimed:true,claimToken,preserve};
   });
  }
  function requireClaim(id,token){
@@ -149,10 +155,6 @@ function access(db,owner,{scope,grant,rates,clock,validateGrant,archive}){
    const row=requireClaim(id,token),bytes=JSON.stringify(value);
    changed(db.prepare('UPDATE general_operator_requests SET diagnostic=?,diagnostic_hash=? WHERE owner_id=? AND request_id=? AND claim_id=?').run(bytes,hashText(bytes),owner,row.request_id,token));
   });
- }
- function preserve(id,token,bytes,metadata){
-  const row=requireClaim(id,token),receipt=receiptOf(row,checkedRowSnapshot(row),scope);
-  return archive.write(receipt,bytes,{httpStatus:metadata?.httpStatus??null,providerRequestId:metadata?.providerRequestId??null,receivedAt:clock()});
  }
  function complete(id,token,response){
   const claimed=requireClaim(id,token),receipt=receiptOf(claimed,checkedRowSnapshot(claimed),scope);
@@ -170,7 +172,7 @@ function access(db,owner,{scope,grant,rates,clock,validateGrant,archive}){
    return recover(id);
   });
  }
- return Object.freeze({createSession,lockSnapshot,claim,preserve,complete,diagnostic,recover,
+ return Object.freeze({createSession,lockSnapshot,claim,complete,diagnostic,recover,
   trips:generalRehearsalTripAccess(db,owner,recover,scope)});
 }
 export function openGeneralOperatorLedger(directory,{testOnly,liveEnabled,reopen=false,grant,rates,validateGrant,clock=Date.now}){

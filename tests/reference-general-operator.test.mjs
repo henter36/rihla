@@ -422,3 +422,38 @@ test('owner command wires the actual scoped operator to the browser launcher wit
  assert.equal(recover.options.env.OPENAI_API_KEY,undefined);
  assert.throws(()=>generalOperatorLaunchOptions(['--test',dir],settings),{code:'GENERAL_OPERATOR_LAUNCH_INVALID'});
 });
+
+test('complete wire response survives BEGIN EXCLUSIVE blocking even reads, and restart never dispatches again',async t=>{
+ const dir=directory(t),authorization=grant(dir);let attempts=0,wire,archivedWhileLocked=false,readBlocked=false;
+ const path=join(dir,'general-operator-test.sqlite');
+ const options={testOnly:true,model,env,grant:authorization,testTransport:async(body,callbacks)=>{
+  attempts++;const value=syntheticResponse(body);
+  wire=Buffer.from(' \n'+JSON.stringify(value,null,2)+'\n ');
+  sql.exec('BEGIN EXCLUSIVE');
+  try{
+   assert.throws(()=>probe.prepare('SELECT request_id FROM general_operator_requests').all(),/locked/);
+   readBlocked=true;
+   callbacks.onRawResponse(wire,{httpStatus:200,providerRequestId:'req_exclusive'});
+   assert.equal(privateOriginal(dir,callbacks.receipt).bodyBase64,wire.toString('base64'));
+   archivedWhileLocked=true;
+   // Keep the real exclusive lock through the attempted result write.
+   callbacks.onResponse(value);
+   assert.fail('result write cannot succeed during the exclusive lock');
+  }finally{sql.exec('ROLLBACK')}
+ }};
+ let db=access(dir,options),api=db.forOwner(owner);
+ const sql=new DatabaseSync(path),probe=new DatabaseSync(path);
+ probe.exec('PRAGMA busy_timeout=0');
+ t.after(()=>{sql.close();probe.close()});
+ const command=lockedRequest(api),done=await api.run(command.requestId,command.binding);
+ assert.equal(readBlocked,true);assert.equal(archivedWhileLocked,true);
+ assert.equal(done.status,'completed');assert.equal(done.diagnostic.billingReviewRequired,true);
+ assert.equal(sql.prepare('SELECT result FROM general_operator_requests WHERE request_id=?').get(command.requestId).result,null);
+ db.close();db=access(dir,{...options,reopen:true});t.after(()=>db.close());api=db.forOwner(owner);
+ assert.deepEqual(api.recover(command.requestId).result.response,JSON.parse(wire));
+ assert.equal((await api.run(command.requestId,command.binding)).receipt.receiptId,done.receipt.receiptId);
+ const duplicate=lockedRequest(api);assert.equal((await api.run(duplicate.requestId,duplicate.binding)).requestId,command.requestId);
+ const next=lockedRequest(api,{...free,destination:'طلب تالٍ مختلف'});
+ await assert.rejects(api.run(next.requestId,next.binding),{code:'GENERAL_OPERATOR_BUDGET_EXCEEDED'});
+ assert.equal(api.recover(next.requestId).receipt,null);assert.equal(attempts,1);
+});
