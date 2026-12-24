@@ -277,7 +277,7 @@ function FlowHeading({back,step,dv,reference,destination,recoveringPilot,operato
  return <View style={s.head}>
    {back&&<Pressable accessibilityRole="button" accessibilityLabel="رجوع" onPress={back} style={s.back}><Txt style={{color:c.primary}}>→ رجوع</Txt></Pressable>}
    <Txt weight="bold" style={{fontSize:size.xl}} accessibilityRole="header" aria-level={1}>{(recoveringPilot?'استرجاع المعايرة':null)??(dv?dv.title:(reference&&destination.trim())||'رحلة جديدة')}</Txt>
-   <Txt style={s.muted}>{{basics:recoveringPilot?'تحقق من الطلب السابق دون إرسال طلب جديد.':'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:operatorPilot?'نتابع حالة المعايرة.':'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم نجهّز الأماكن والانتقالات لتعتمدها.',plan:readOnly?'البرنامج المسجّل للقراءة فقط.':'هذا برنامج مقترح بالترتيب والأوقات التي أعدها. راجعه ثم احفظه.',outcome:'لم يكتمل برنامج قابل للحفظ.',route:'غيّر مكان أي محطة أو وسيلة الانتقال.',review:'راجع الأماكن والانتقالات ثم احفظ.'}[step]}</Txt>
+   <Txt style={s.muted}>{{basics:recoveringPilot?'تحقق من الطلب السابق دون إرسال طلب جديد.':'أخبرنا بالأساسيات، ونقترح برنامجًا لكل يوم تراجعه قبل الحفظ.',generating:operatorPilot?'نتابع حالة المعايرة.':'نبحث في المصادر ونبني البرنامج.',draft:'هذه مسودة. راجعها، ثم نجهّز الأماكن والانتقالات لتعتمدها.',plan:readOnly?'البرنامج المسجّل للقراءة فقط.':'راجع برنامجك والمعلومات التي تحتاج إلى تأكيد.',outcome:'لم يكتمل برنامج قابل للحفظ.',route:'غيّر مكان أي محطة أو وسيلة الانتقال.',review:'راجع الأماكن والانتقالات ثم احفظ.'}[step]}</Txt>
   </View>;
 }
 
@@ -571,9 +571,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
     <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy} onPress={onCancel}/>
    </View>:<>
    {reference.canSave&&<Txt style={s.muted}>{saveAccess(reference,api)}</Txt>}
-   {previewOnly&&draft.review?.status==='conditional'&&!reference.canSave?
-    <Banner tone="info" text="البرنامج متاح للمعاينة. الحفظ في «رحلاتي» غير متاح بعد لهذه النسخة."/>:
-    <>{!reference.canSave&&<Banner tone="warn" text={rv.SAVE.blocked}/>}</>}
+   {!reference.canSave&&<Banner tone="warn" text={previewOnly?'البرنامج متاح للمراجعة. يحتاج إلى مراجعة قبل حفظه.':rv.SAVE.blocked}/>}
    {(!previewOnly||reference.canSave)&&<>
    <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} aria-checked={accepted} onPress={()=>setAccepted(v=>!v)} style={[s.consent,accepted&&s.chipOn]}>
     <Txt>{accepted?'☑':'☐'} {rv.SAVE.consent}</Txt>

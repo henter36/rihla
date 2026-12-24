@@ -21,7 +21,13 @@ function displayableLeg(leg,day,general) {
 function displayableDay(day,general=false) {
   return Array.isArray(day?.legs) && Array.isArray(day.visits) && day.legs.every(leg=>displayableLeg(leg,day,general));
 }
+const planCoverage=require('./plan-coverage.cjs');
 function completionNotice(j) {
+  if(generalJourney(j)){
+    const {missing}=planCoverage(j);
+    if(!missing.length)return null;
+    return 'البرنامج غير مكتمل. لم يرد جدول ليوم '+missing.map(date=>fullDate(date)).join('، ')+'.';
+  }
   if(j?.version===2 && j.referencePlan.days.some(d=>d.legs.some(l=>l.durationMinutes===null))){
     return 'خطة تحتاج استكمالًا. مدة بعض التنقلات غير محددة. تحقّق من المدة والأوقات قبل الاعتماد على الجدول.';
   }
@@ -293,7 +299,8 @@ function lodgingRow(j,day,binding,trip=null) {
 }
 function localStampLabel(stamp){
   if(!stamp)return 'غير محدد';
-  return stamp.slice(0,10)+' · '+stamp.slice(11,16)+' (UTC'+stamp.slice(19)+')';
+  const offset=stamp.match(/([+-]\d{2}:\d{2})$/)?.[1]??'';
+  return stamp.slice(0,10)+' · '+stamp.slice(11,16)+' (UTC'+offset+')';
 }
 function generalMode(segment){
   return join([modes[segment.mode]??'وسيلة السفر غير محددة',durationText(segment),
@@ -308,17 +315,33 @@ function sampleTransfer(title,segment,place,window){
   for(const alternative of segment?.alternatives??[])lines.push('بديل · '+generalMode(alternative));
   return {title,lines:lines.filter(Boolean)};
 }
+function missingDateRows(j){
+  return planCoverage(j).missing.map(date=>{
+    const groups=j.lodging.filter(g=>g.nights.includes(date));
+    const lines=groups.flatMap(g=>g.options.map(o=>lodgingLine(g,o,true)));
+    const label=j.pendingTravelDates.includes(date)?'يوم سفر بلا جدول محلي':'لم يرد جدول لهذا اليوم';
+    return {title:fullDate(date)+' · '+label,lines:lines.length?['خيارات المبيت لهذه الليلة',...lines]:['المبيت غير محسوم']};
+  });
+}
+function intercityRow(arrival,stop){
+  const row=sampleTransfer('من '+arrival.base.city+' إلى '+stop.city,arrival.out);
+  // Stay dates are not a departure or arrival time for the segment.
+  if(!arrival.out.departAt&&!arrival.out.arriveAt&&stop.arrivalDate){
+    row.lines.unshift('تاريخ الوصول إلى المحطة بحسب الإقامة · '+fullDate(stop.arrivalDate));
+  }
+  return row;
+}
 function simulationRows(j,day,binding){
   const rows=[{title:j.version==='general-v4'?'خطة تحتاج استكمالًا':'برنامج اصطناعي يحتاج استكمالًا',lines:[fullDate(day.date)+' · '+day.zone]}];
   if(day===j.referencePlan.days[0]){
     rows.push(sampleTransfer('الذهاب',j.outbound.segment,j.origin?.city||'مدينة الانطلاق غير محددة',j.windows.arrival));
-    for(const date of j.pendingTravelDates)rows.push({title:date,lines:['يوم سفر دون زيارات','المبيت غير محدد']});
+    rows.push(...missingDateRows(j));
   }
   const route=rehearsalRoute(j);
   const trip=route.excursions.get(day.id);
   const arrival=route.arrivals.get(binding.stopId);
   if(arrival&&j.dayBindings.find(item=>item.stopId===binding.stopId)?.dayId===day.id){
-    rows.push(sampleTransfer('من '+arrival.base.city+' إلى '+day.city,arrival.out));
+    rows.push(intercityRow(arrival,j.stops.find(s=>s.id===binding.stopId)));
   }
   if(trip)rows.push(sampleTransfer('من '+trip.away.city+' إلى '+trip.base.city,trip.back));
   const stay=lodgingRow(j,day,binding,trip);
@@ -398,6 +421,14 @@ function cityStops(j) {
     const base=overnightBase(trip,day);
     if(base)row.overnightCity=base.city;
     else row.nights++;
+  }
+  if(route){
+    for(const date of planCoverage(j).missing){
+      for(const group of j.lodging.filter(g=>g.nights.includes(date))){
+        const row=rows.find(r=>r.stopId===group.stopId);
+        if(row)row.nights++;
+      }
+    }
   }
   if(legacy)countReturnNight(rows,legacy);
   for(const trip of route?.excursions.values()??[])countReturnNight(rows,trip);

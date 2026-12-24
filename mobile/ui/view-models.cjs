@@ -40,7 +40,9 @@ function manageCaption(trip,today){
 }
 function stageCaption(id,s,trip,today){
  switch(id){
-  case 'plan':return planCaption(s);
+  case 'plan':
+   if(trip.kind==='private_reference_trip'&&known(s)&&s.done<s.total)return 'البرنامج غير مكتمل · '+s.done+' من '+s.total;
+   return planCaption(s);
   case 'book':return bookCaption(s);
   case 'link':return linkCaption(s);
   case 'manage':return manageCaption(trip,today);
