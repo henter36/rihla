@@ -72,7 +72,7 @@ export function generalRehearsalTripAccess(db,owner,recover){
   const preview={status:'visit_edit_preview',...input,previousStart,previewFingerprint:jsonHash({owner,input,record,candidate}),bookingExecuted:false};
   return {candidate,preview};
  }
- return Object.freeze({save,list:()=>records.list().filter(isGeneralReferenceTrip).map(r=>view(read(r.trip.id))),
+ return Object.freeze({save,list:()=>records.list().filter(record=>isGeneralReferenceTrip(record)).map(r=>view(read(r.trip.id))),
   get:id=>view(read(id)),previewEdit:command=>atomic(db,()=>derive(command).preview),
   approveEdit:(command,fingerprint)=>atomic(db,()=>{
    const {candidate,preview}=derive(command);

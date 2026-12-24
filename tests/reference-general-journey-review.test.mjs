@@ -108,7 +108,8 @@ function syntheticDay(input,cursor,city,zone){
  const date=dateAt(input.startDate,cursor),fixed=(input.fixedAppointments??[]).flatMap((a,k)=>
   a.date===date?[visit('fixed'+k,a.title,a.place,a.start,a.duration,'user-fixed-'+(k+1))]:[]);
  const late=input.travelerScenario?.arrival&&cursor===0&&input.travelerScenario.arrival.earliest.slice(11,13)==='22';
- const visits=late?[]:fixed.length?fixed:[visit('v'+cursor,'زيارة اصطناعية '+cursor,'موقع اصطناعي',600,30)];
+ let visits=[];
+ if(!late)visits=fixed.length?fixed:[visit('v'+cursor,'زيارة اصطناعية '+cursor,'موقع اصطناعي',600,30)];
  const d=day('d'+cursor,date,city,zone,visits);
  if(late){d.start=1320;d.end=1380}
  return d;
