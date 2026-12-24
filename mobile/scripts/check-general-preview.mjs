@@ -164,10 +164,20 @@ async function exercise(browser,{label,input},lost){
   assert.deepEqual(protectedRows,input.fixedAppointments??[]);
   assert.ok(journey.referencePlan.days.some(day=>day.visits.some(v=>v.kind==='place')));
   assert.equal(journey.referencePlan.days.length+journey.pendingTravelDates.length,1+(Date.parse(input.endDate)-Date.parse(input.startDate))/86400000);
+  const stops=journey.stops.map(stop=>stop.city);
+  const expectedCities={'CAL-11':['روما','فلورنسا','البندقية'],'CAL-12':['زيورخ','إنترلاكن','لوسيرن'],
+   'CAL-14':['القاهرة','الأقصر'],'CAL-16':['سيول','بوسان']};
+  assert.deepEqual(stops,expectedCities[label]??[input.destination]);
+  assert.equal(journey.intercity.length,stops.length-1);
+  if(input.travelerScenario.dateLineCrossing){
+   const crossing=journey.outbound.segment;
+   assert.ok(Date.parse(crossing.arriveAt)>Date.parse(crossing.departAt));
+   assert.ok(crossing.arriveAt.slice(11,16)<crossing.departAt.slice(11,16));
+  }
   if(!draft.canApprove){
    await page.getByText(/البرنامج متاح للمعاينة/).waitFor();
    assert.equal(await button(/احفظ/).count(),0);
-   console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,canSave:false,executions:web.executions(),paid:0}));
+   console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,canSave:false,executions:web.executions(),paid:0}));
    return false;
   }
   const fixed=await saveAndEdit(page,draft);
@@ -183,7 +193,7 @@ async function exercise(browser,{label,input},lost){
 const free={label:'free',input:{destination:'مسقط',origin:'دبي',travelers:{adults:2,children:0},
  planning:{zone:'Asia/Muscat'},startDate:'2027-04-11',endDate:'2027-04-14',
  travelerScenario:{preferences:'أسواق شعبية ومشي قصير'},
- fixedAppointments:[{date:'2027-04-11',title:'موعد محمي',place:'مسقط',start:900,duration:60}]}};
+ fixedAppointments:[{date:'2027-04-11',title:'موعد محمي',place:'مسقط',start:1140,duration:60}]}};
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
 try{
  let failed=0,blocked=0;

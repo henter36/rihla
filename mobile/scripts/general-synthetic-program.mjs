@@ -39,44 +39,74 @@ function visitsFor(template,day,appointments){
  }
  return visits.sort((a,b)=>a.start-b.start);
 }
-function buildDay(template,stop,context,scenario,i,hotel,out,back){
+function buildDay(template,stop,context,scenario,i,hotel,edge,dayIndex){
  const date=dateAt(stop.arrivalDate,i),first=i===0,last=date===stop.departureDate;
- let {start,end}=context.modelInput.planning.visitWindow;
+ const window=context.modelInput.planning.visitWindow;
+ let {start,end}=window;
+ for(const fixed of context.ownedAppointments.filter(a=>a.date===date)){
+  if(window.startBasis==='default')start=Math.max(0,Math.min(start,fixed.start-15));
+  if(window.endBasis==='default')end=Math.min(1439,Math.max(end,fixed.start+fixed.durationMinutes+15));
+ }
  if(scenario?.arrival?.earliest.startsWith(date))start=Math.max(start,minutes(scenario.arrival.earliest)+15);
  if(scenario?.departure?.latest.startsWith(date))end=Math.min(end,minutes(scenario.departure.latest)-15);
  if(start>=end)return null;
- const day={...template,id:'day'+i,date,city:stop.city,zone:stop.zone,start,end,
-  startPlace:first?out.toPlace:hotel,endPlace:last?back.fromPlace:hotel,preliminaryOptions:[],freeTimeNote:null};
+ const day={...template,id:'day'+dayIndex,date,city:stop.city,zone:stop.zone,start,end,
+  startPlace:first?edge:hotel,endPlace:last?edge:hotel,preliminaryOptions:[],freeTimeNote:null};
  day.visits=visitsFor(template.visits[0],day,context.ownedAppointments);
  day.legs=makeLegs(template.legs[0],day);
  return day;
 }
+function segment(id,role,fromStopId,toStopId){
+ return {id,role,fromStopId,toStopId,fromPlace:null,toPlace:null,mode:null,departAt:null,arriveAt:null,
+  timing:unknown,durationMinutes:null,duration:unknown,cost:null,costEvidence:unknown,alternatives:[],note:null};
+}
+function exampleCrossing(origin,first,scenario){
+ if(!scenario?.dateLineCrossing||!origin?.zone||scenario.arrival)return null;
+ const departAt=localStamp({date:first.arrivalDate,zone:origin.zone},1140);
+ const arriveAt=localStamp({date:first.arrivalDate,zone:first.zone},480);
+ const durationMinutes=(Date.parse(arriveAt)-Date.parse(departAt))/60000;
+ if(durationMinutes<=0)return null;
+ return {...segment('example-out','outbound','origin',first.id),departAt,arriveAt,durationMinutes,
+  timing:unknown,duration:unknown,
+  note:'مثال اصطناعي لعبور خط التاريخ، لا يمثل رحلة متاحة'};
+}
+function addStop(result,stop,context,scenario,offset,count,template){
+ const {days,journey:j}=result,previous=j.stops.at(-1);
+ if(previous)j.intercity.push(segment('transfer-'+stop.id,'intercity',previous.id,stop.id));
+ j.stops.push(stop);
+ const edge=place('نقطة الانتقال غير محددة');
+ const hotel=place(context.modelInput.planning.basePlace??'مبيت غير محدد');
+ const nights=Array.from({length:count-1},(_,i)=>dateAt(stop.arrivalDate,i));
+ const group={id:'stay-'+stop.id,stopId:stop.id,nights,options:[],chosenOptionId:null};
+ if(nights.length)j.lodging.push(group);
+ for(let i=0;i<count;i++){
+  const day=buildDay(template,stop,context,scenario,i,hotel,edge,offset+i);
+  if(!day){j.pendingTravelDates.push(dateAt(stop.arrivalDate,i));continue}
+  days.push(day);
+  j.dayBindings.push({dayId:day.id,stopId:stop.id,lodgingGroupId:nights.includes(day.date)?group.id:null});
+ }
+}
 function journeyClaims(input,context,scenario){
- const raw=rawPlan(),j=raw.journey,template=raw.days[1];
+ const template=rawPlan().days[1];
  const zone=input.planning.zone||zoneFor(input.destination);
- const originZone=zoneFor(input.origin);
  if(!zone)throw new Error('TIME_ZONE_UNRESOLVED');
- j.origin=input.origin?{city:input.origin,country:input.originCountry??null,zone:originZone}:null;
- const stop={id:'destination',city:input.destination,country:null,zone,arrivalDate:input.startDate,departureDate:input.endDate};
- j.stops=[stop];
-
- const end=place('نقطة الوصول غير محددة');
- const out={toPlace:end},back={fromPlace:end};
- const hotel=place(input.planning.basePlace??'مبيت مقترح غير مؤكد');
- const nights=Array.from({length:context.tripDays-1},(_,i)=>dateAt(input.startDate,i));
- const group=j.lodging[0],option=group.options[0];
- Object.assign(option,{name:hotel.name,area:null,address:null,pricePerNight:null,priceEvidence:unknown});
- Object.assign(group,{stopId:stop.id,nights,options:[option],chosenOptionId:null});
- j.lodging=nights.length?[group]:[];
- const sequence=Array.from({length:context.tripDays},(_,i)=>buildDay(template,stop,context,scenario,i,hotel,out,back));
- const pendingTravelDates=sequence.flatMap((day,i)=>day?[]:[dateAt(input.startDate,i)]);
- const days=sequence.filter(day=>day!==null);
- const dayBindings=days.map(day=>({dayId:day.id,stopId:stop.id,lodgingGroupId:nights.includes(day.date)?group.id:null}));
+ const origin=input.origin?{city:input.origin,country:input.originCountry??null,zone:zoneFor(input.origin)}:null;
  const returnCity=scenario?.returnCity?{city:scenario.returnCity,country:null,zone:zoneFor(scenario.returnCity)}:null;
- const outbound={stopId:stop.id,place:end,segment:null};
- const inbound={stopId:stop.id,place:end,segment:null};
- return {schemaVersion:4,result:'plan',question:null,days,journey:{origin:j.origin,returnCity,stops:[stop],
-  outbound,return:inbound,intercity:[],lodging:j.lodging,dayBindings,pendingTravelDates,estimatedTotalCost:null}};
+ const j={origin,returnCity,stops:[],intercity:[],lodging:[],dayBindings:[],pendingTravelDates:[],estimatedTotalCost:null};
+ const result={schemaVersion:4,result:'plan',question:null,days:[],journey:j};
+ const cities=input.destination.split(/[،,→]| و/u).map(city=>city.trim()).filter(city=>city.length);
+ if(!cities.length||cities.length>context.tripDays)throw new Error('REHEARSAL_STOPS_UNRESOLVED');
+ let cursor=0;
+ for(const [i,city] of cities.entries()){
+  const count=Math.ceil((context.tripDays-cursor)/(cities.length-i));
+  const stop={id:'stop'+i,city,country:null,zone,arrivalDate:dateAt(input.startDate,cursor),departureDate:dateAt(input.startDate,cursor+count-1)};
+  addStop(result,stop,context,scenario,cursor,count,template);
+  cursor+=count;
+ }
+ const first=j.stops[0];
+ j.outbound={stopId:first.id,place:null,segment:exampleCrossing(origin,first,scenario)};
+ j.return={stopId:j.stops.at(-1).id,place:null,segment:null};
+ return result;
 }
 export function syntheticProgram(input){
  const {travelerScenario,...submitted}=input;
