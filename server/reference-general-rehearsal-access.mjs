@@ -17,8 +17,10 @@ function previewBinding(snapshot){
 // the request body, owner data, approval internals and claim token stay server-side.
 function publicView(state,snapshot=state.snapshot){
  const {requestId,runId,receipt,result,timing}=state;
+ const binding=previewBinding(snapshot);
  return {mode:'rehearsal',requestId,runId,status:state.status,locked:state.snapshot!==null,
-  binding:previewBinding(snapshot),contractGaps:snapshot?.contractGaps??[],
+  binding,inputFingerprint:binding?.inputFingerprint??null,requestFingerprint:binding?.requestFingerprint??null,
+  contractGaps:snapshot?.contractGaps??[],
   taskIdentity:snapshot?.taskIdentity??null,
   receipt:receipt===null?null:{receiptId:receipt.receiptId,scope:receipt.scope,issuedAt:receipt.issuedAt},
   result,timing,networkExecuted:false,dispatchApproved:false};

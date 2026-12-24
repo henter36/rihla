@@ -24,6 +24,8 @@ function noAuthority(view){
  assert.equal(view.mode,'rehearsal');
  assert.equal(view.dispatchApproved,false);
  assert.equal(view.networkExecuted,false);
+ assert.equal(view.inputFingerprint,view.binding?.inputFingerprint??null);
+ assert.equal(view.requestFingerprint,view.binding?.requestFingerprint??null);
  for(const key of ['snapshot','requestBody','input','claimToken','claimed','ownerId'])assert.ok(!Object.hasOwn(view,key),key);
 }
 function inspect(dir,requestId){
