@@ -6,7 +6,7 @@ import {localInstant} from './research-transport.mjs';
 import {inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
 import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
 import {referenceExcursionChain,referenceExcursionMainBoundaryChain,referenceExcursionStationAliases,stationReferenceTokens} from './reference-whole-leg-chains.mjs';
-import {matchingGeneralHotel} from './reference-general-place-identity.mjs';
+import {matchingGeneralHotel,sameGeneralPlace} from './reference-general-place-identity.mjs';
 import {referenceDateCoverage} from './reference-partial-body.mjs';
 import {generalJourneyTopology} from './reference-general-topology.mjs';
 
@@ -156,6 +156,52 @@ export function wholeExcursionStationAliasList(journey,days){
  if(new Set(journey.stops.map(s=>s.id)).size!==journey.stops.length||
   new Set(journey.travelSegments.map(s=>s.id)).size!==journey.travelSegments.length)return [];
  return journeyTrips(journey,days).map(trip=>stationAlias(journey,days,trip)).filter(Boolean);
+}
+// In V4 a daily excursion can describe only its away-city interval.
+// The main segments bound that interval, rather than becoming local
+// edges. Resolve only the explicit directional endpoints, with identity
+// and time evidence; never insert the main segments into the local path.
+function awayBoundaryReferences(journey,days,trip){
+ const {day,segments:[out,back]}=trip;
+ if(days.filter(d=>d.id===day.id||d.date===day.date).length!==1||
+  journey.dayBindings.filter(b=>b.dayId===day.id).length!==1)return null;
+ const occupied=excursionReservedIds(journey,days);
+ for(const other of days.filter(d=>d!==day))for(const leg of other.legs){
+  occupied.add(leg.fromId);occupied.add(leg.toId);
+ }
+ const refs=day.legs.flatMap(l=>[l.fromId,l.toId]);
+ const start=out.id+':to',end=back.id+':from';
+ const allowed=new Set([start,end]),mainIds=journey.travelSegments.flatMap(s=>[s.id+':from',s.id+':to']);
+ if([...allowed].some(id=>occupied.has(id))||
+  mainIds.some(id=>refs.includes(id)&&(!allowed.has(id)||refs.filter(ref=>ref===id).length!==1)))return null;
+ const aliasStart=day.legs[0]?.fromId===start,aliasEnd=day.legs.at(-1)?.toId===end;
+ if(!aliasStart&&!aliasEnd||refs.includes(start)!==aliasStart||refs.includes(end)!==aliasEnd)return null;
+ return {aliasStart,aliasEnd};
+}
+function awayBoundaryTimes(day,out,back){
+ const arrival=stamp(out.arriveAt),departure=stamp(back.departAt);
+ try{return arrival!==null&&departure!==null&&arrival<=boundary(day,day.start)&&departure>=boundary(day,day.end)}
+ catch{return false}
+}
+function awayBoundaryAlias(journey,days,trip){
+ const {day,segments:[out,back]}=trip;
+ const positions=awayBoundaryReferences(journey,days,trip);
+ if(!positions)return null;
+ const {aliasStart,aliasEnd}=positions;
+ if(aliasStart&&!sameGeneralPlace(day.startPlace,out.toPlace)||
+  aliasEnd&&!sameGeneralPlace(day.endPlace,back.fromPlace)||!awayBoundaryTimes(day,out,back))return null;
+ const changes=[],legs=day.legs.map((leg,i)=>{
+  const fromId=aliasStart&&i===0?day.id+':start':leg.fromId;
+  const toId=aliasEnd&&i===day.legs.length-1?day.id+':end':leg.toId;
+  if(fromId===leg.fromId&&toId===leg.toId)return leg;
+  changes.push({dayId:day.id,legId:leg.id,fromId,toId});
+  return {...leg,fromId,toId};
+ });
+ return {day:{...day,legs},changes};
+}
+export function wholeExcursionAwayBoundaryAliases(journey,days){
+ if(!journey.generalTopology||new Set(journey.travelSegments.map(s=>s.id)).size!==journey.travelSegments.length)return [];
+ return journeyTrips(journey,days).map(trip=>awayBoundaryAlias(journey,days,trip)).filter(Boolean);
 }
 export function wholeExcursionStationAliases(journey,days){
  return wholeExcursionStationAliasList(journey,days)[0]??null;

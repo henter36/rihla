@@ -4,7 +4,7 @@
 // Never infer a location, create a transfer, alter timing or choose a hotel.
 import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
 import {normalizeQualifiedDayBoundaries} from './reference-qualified-day-boundaries.mjs';
-import {selectedWholeHotels,wholeHotelChainIds,previousWholeHotel,wholeExcursionValidations,wholeExcursionStationAliasList} from './reference-whole-journey-diagnostics.mjs';
+import {selectedWholeHotels,wholeHotelChainIds,previousWholeHotel,wholeExcursionValidations,wholeExcursionStationAliasList,wholeExcursionAwayBoundaryAliases} from './reference-whole-journey-diagnostics.mjs';
 import {partitionReferenceHotelChain,stationReferenceTokens} from './reference-whole-leg-chains.mjs';
 import {inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
 import {matchingGeneralHotel} from './reference-general-place-identity.mjs';
@@ -129,6 +129,7 @@ function normalizeWholeBoundaries(plan,{legacyIncompleteBoundaries=false,legacyC
  ])]);
  const changes=[],chains=wholeHotelChainIds(journey,plan.days,hotels,{legacyCal07});
  const excursions=legacyCal07?[]:wholeExcursionValidations(journey,plan.days);
+ const awayAliases=legacyCal07?[]:wholeExcursionAwayBoundaryAliases(journey,plan.days);
  const days=plan.days.map((day,i)=>{
   const bounds=boundaryIds(journey,day,plan.days[i-1],hotels,options,legacyCal07,plan.days);
   const excursion=excursions.find(item=>item.day.id===day.id);
@@ -143,6 +144,17 @@ function normalizeWholeBoundaries(plan,{legacyIncompleteBoundaries=false,legacyC
    const original=new Set(day.legs.map(l=>l.id));
    changes.push(...[...result.changes,...normal.changes,...final.changes].filter(c=>original.has(c.legId)));
    return {...day,legs:final.day.legs.filter(l=>original.has(l.id))};
+  }
+  const away=awayAliases.find(item=>item.day.id===day.id);
+  if(away){
+   const normal=normalizeReferenceEndpoints({days:[away.day]},hotels);
+   const final=normalizeChainBoundary(normal.plan.days[0],eligible);
+   // The whole ordered local path must connect after projection. The
+   // normal schedule review still checks all times against the away window.
+   if(partitionReferenceHotelChain(final.day,eligible)){
+    changes.push(...away.changes,...normal.changes,...final.changes);
+    return final.day;
+   }
   }
   const returned=legacyCal07?null:normalizeStartReturn(day,bounds.morning,hotels,eligible,options,reserved);
   const result=returned??normalizeBoundary(day,bounds,hotels,eligible,legacyIncompleteBoundaries);

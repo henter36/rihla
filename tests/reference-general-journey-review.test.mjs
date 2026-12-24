@@ -594,3 +594,93 @@ test('main excursion segments themselves connect evidenced day and visit anchors
  const b=structuredClone(v);b.days[1].visits.push(visit('extra','another','not the station',780,30));
  assert.equal(review(s,wrap(b)).canSave,false);
 });
+
+// Away-only local days: the main segments bound the day but remain outside
+// its schedule. Distinct arrival/departure points are both valid.
+function awayBoundaryDay(){
+ const input=profile('14'),zone='Africa/Cairo',city='القاهرة',away='الجيزة',luxor='الأقصر';
+ const stops=[stop('base',city,zone,'2027-04-14','2027-04-16'),stop('away',away,zone,'2027-04-14','2027-04-14'),
+  stop('next',luxor,zone,'2027-04-16','2027-04-18')];
+ const d=day('d0','2027-04-14',away,zone,[visit('v0','زيارة','موقع',720,60)]);
+ d.start=625;d.end=1045;
+ d.startPlace={...place('Arrival terminal'),address:'1 Arrival Road'};
+ d.endPlace={...place('Departure terminal'),address:'2 Departure Road'};
+ d.legs=[
+  {...localLeg('first','out:to','v0',15),departAt:'2027-04-14T10:25:00+02:00',arriveAt:'2027-04-14T10:40:00+02:00'},
+  {...localLeg('last','v0','back:from',15),departAt:'2027-04-14T17:10:00+02:00',arriveAt:'2027-04-14T17:25:00+02:00'}];
+ const f=input.fixedAppointments[0],fixed=day('d1',f.date,city,zone,[visit('fixed',f.title,f.place,f.start,f.duration,'user-fixed-1')]);
+ fixed.legs=[localLeg('f1','start','fixed'),localLeg('f2','fixed','end')];
+ const out={...segment('out','intercity','base','away','2027-04-14T09:30:00+02:00','2027-04-14T10:25:00+02:00',55),
+  mode:'car',fromPlace:{...place('Base departure'),address:'3 Base Road'},toPlace:structuredClone(d.startPlace)};
+ const back={...segment('back','intercity','away','base','2027-04-14T17:35:00+02:00','2027-04-14T18:30:00+02:00',55),
+  mode:'car',fromPlace:structuredClone(d.endPlace),toPlace:{...place('Base arrival'),address:'4 Base Road'}};
+ const move={...segment('move','intercity','base','next',null,null,null),mode:'rail'};
+ const v=result([d,fixed,day('d3','2027-04-17',luxor,zone),day('d4','2027-04-18',luxor,zone)],stops,
+  {intercity:[out,back,move],pendingTravelDates:['2027-04-16']});
+ return {input,v,s:snapshot(input)};
+}
+test('away-only day projects proved directional main endpoints without virtual legs; retains pending travel date and protected appointment',()=>{
+ const {s,v}=awayBoundaryDay(),raw=wrap(v),a=review(s,raw);
+ assert.equal(a.canSave,true,JSON.stringify({issues:a.issues,pending:a.pending}));
+ assert.deepEqual(a.claims,v);
+ assert.deepEqual(a.normalizedLegEndpoints.filter(row=>row.dayId==='d0'),[
+  {dayId:'d0',legId:'first',fromId:'d0:start',toId:'v0'},
+  {dayId:'d0',legId:'last',fromId:'v0',toId:'d0:end'}]);
+ assert.deepEqual(a.claims.journey.pendingTravelDates,['2027-04-16']);
+ const omitted=structuredClone(v);omitted.journey.pendingTravelDates=[];
+ const b=review(s,wrap(omitted));
+ assert.equal(b.canSave,true,JSON.stringify(b.issues));
+ assert.deepEqual(b.claims,omitted);
+ assert.ok(b.pending.some(x=>x.code==='GENERAL_DATE_COVERAGE_MISSING'&&x.subjectId==='2027-04-16'));
+ const missing=structuredClone(omitted);missing.days.splice(1,1);missing.journey.dayBindings.splice(1,1);
+ assert.ok(review(s,wrap(missing)).issues.some(x=>x.code==='PROTECTED_MISSING'));
+ const conflicting=structuredClone(v);conflicting.journey.pendingTravelDates.push('2027-04-15');
+ assert.equal(review(s,wrap(conflicting)).canSave,false);
+});
+test('away-only endpoints do not excuse wrong identity, direction, time, repeated or foreign references',()=>{
+ const {s,v}=awayBoundaryDay();
+ for(const mutate of [
+  b=>{b.days[0].startPlace.address='Different address'},
+  b=>{b.days[0].endPlace.name='Different terminal'},
+  b=>{b.days[0].legs[0].fromId='out:from'},
+  b=>{b.days[0].legs[1].toId='back:to'},
+  b=>{b.days[0].legs[1].toId='out:to'},
+  b=>{b.days[0].legs[0].fromId='move:to'},
+  b=>{b.days[0].start=615},
+  b=>{b.days[0].end=1060},
+  b=>{b.days[0].legs[0].departAt='2027-04-14T10:15:00+02:00';b.days[0].legs[0].arriveAt='2027-04-14T10:30:00+02:00'},
+  b=>{b.days[0].legs.reverse()},
+  b=>{b.days[1].legs[0].fromId='out:to'},
+  b=>{b.days[0].legs.pop()},
+  b=>{b.days[1].visits[0].start++}
+ ]){
+  const bad=structuredClone(v);mutate(bad);
+  assert.equal(review(s,wrap(bad)).canSave,false,mutate.toString());
+ }
+ const one=structuredClone(v);one.days[0].legs[0].fromId='start';
+ assert.equal(review(s,wrap(one)).canSave,true);
+});
+test('HTTP away-only draft saves and reopens partial calendar, protects fixed appointment and preserves original across restart',async t=>{
+ const {input,v,s}=awayBoundaryDay(),raw=wrap(v);
+ const directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-away-boundaries-')));
+ const options={directory,testOnly:true,model:'synthetic-only',owners:['owner','other'],syntheticResponses:{[s.requestFingerprint]:raw}};
+ let host=open(options);t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true})});
+ let base=await host.listen();
+ const call=(...args)=>nativeRehearsalCall(base,host,...args);
+ const {requestId}=await call('/rehearsal/sessions',{},201),form={...input,requestId};
+ const p=await call('/rehearsal/preview',{input:form}),f=await call('/rehearsal/finalize',{input:form,binding:p.binding});
+ const command={requestId,binding:f.binding},done=await call('/rehearsal/run',command);
+ assert.deepEqual(done.result.response,raw);assert.equal(done.review.canSave,true);
+ const saved=await call('/rehearsal/trips',command),path='/rehearsal/trips/'+saved.trip.id;
+ const trip=await call(path);assert.deepEqual(trip.plan,v);assert.deepEqual(trip.normalizedLegEndpoints,done.review.normalizedLegEndpoints);
+ await call(path,undefined,404,1);
+ const edit={tripId:trip.id,baseRevision:2,activityId:'v0',proposedStart:735};
+ await call('/rehearsal/trips/edit-preview',{...edit,activityId:'fixed',proposedStart:615},409);
+ const preview=await call('/rehearsal/trips/edit-preview',edit);
+ await call('/rehearsal/trips/edit-approve',{command:edit,previewFingerprint:preview.previewFingerprint});
+ const after=await call(path),expected=structuredClone(v);expected.days[0].visits[0].start=735;
+ assert.deepEqual(after.plan,expected);
+ assert.deepEqual(after.plan.days[1],v.days[1]);assert.deepEqual(after.normalizedLegEndpoints,trip.normalizedLegEndpoints);
+ await host.close();host=open({...options,reopen:true,syntheticResponses:{}});base=await host.listen();
+ assert.deepEqual(await call(path),after);assert.deepEqual(await call('/rehearsal/run',command),done);
+});
