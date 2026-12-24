@@ -118,6 +118,7 @@ async function rejectPradoOverlap(page){
   assert.equal(await button('حفظ التعديل').count(),0);
 }
 async function checkBudget(page){
+ await page.getByText('إجمالي تكلفة الرحلة غير محسوم',{exact:true}).waitFor();
  const text=await page.locator('body').innerText();
  assert.match(text,/السعر غير محدد/);
  assert.match(text,/إجمالي تكلفة الرحلة غير محسوم/);
