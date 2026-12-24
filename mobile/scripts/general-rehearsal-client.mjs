@@ -23,21 +23,29 @@ export async function openRehearsal(directory,owner){
  const session=await client.request('/rehearsal/sessions',{});
  const id=session.requestId,path='/rehearsal/sessions/'+id;
  const recover=()=>client.request(path);
- let program,executions=0,tail=Promise.resolve();
- async function finalize(body){
-  const locked=await client.request('/rehearsal/finalize',body);
-  if(locked.status!=='preview_locked'||program)return locked;
-  const prepared=syntheticProgram(body.input);
+ let latest,program,executions=0,tail=Promise.resolve();
+ async function bind(prepared,locked){
   prepared.raw={status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(prepared.claims)}]}]};
   const next=await connect(directory,owner,{[locked.requestFingerprint]:prepared.raw},true);
   await client.close();
   client=next;
   program=prepared;
+ }
+ async function finalize(body){
+  // Reject unusable test data before locking, without creating a receipt.
+  if(!latest||!isDeepStrictEqual(latest,body))throw refused();
+  const prepared=program??syntheticProgram(body.input);
+  const locked=await client.request('/rehearsal/finalize',body);
+  if(locked.status==='preview_locked'&&!program)await bind(prepared,locked);
   return locked;
  }
  async function dispatch(route,body){
   if(route==='/rehearsal/sessions'&&isDeepStrictEqual(body,{}))return recover();
-  if(route==='/rehearsal/preview'&&body.input?.requestId===id)return client.request(route,body);
+  if(route==='/rehearsal/preview'&&body.input?.requestId===id){
+   const reply=await client.request(route,body);
+   latest=reply.status==='preview'?{input:body.input,binding:reply.binding}:null;
+   return reply;
+  }
   if(route==='/rehearsal/finalize'&&body.input?.requestId===id)return finalize(body);
   if(route!=='/rehearsal/run'||body.requestId!==id||!program)throw refused();
   const before=await recover();

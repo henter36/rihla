@@ -62,7 +62,7 @@ function FixedAppointments({form,onChange}){
     {i.reviewBookingTime&&<Txt weight="semibold" style={[s.caption,s.warn]}>وقت مقترح · يحتاج مراجعة</Txt>}
     {i.outside&&<Txt style={{color:c.dangerFg,fontSize:size.sm}}>{i.outside}</Txt>}
    </View>
-   <Button variant="quiet" title="احذفه" accessibilityHint={`يحذف الموعد الثابت ${i.title}`} onPress={()=>onChange({...fm.remove(form,i.index),appointmentZone:form.fixed.length===1?undefined:form.appointmentZone})}/>
+   <Button variant="quiet" title="احذفه" accessibilityHint={`يحذف الموعد الثابت ${i.title}`} onPress={()=>onChange({...fm.remove(form,i.index),appointmentZone:!form.previewOnly&&form.fixed.length===1?undefined:form.appointmentZone})}/>
   </Card>)}
   {draft?<Card style={s.gap}>
    <Field label="اسم الموعد" value={draft.title} onChange={v=>set('title',v)} placeholder="مثال: عرض الدراويش"/>

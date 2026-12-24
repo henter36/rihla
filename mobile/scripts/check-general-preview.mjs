@@ -96,7 +96,7 @@ async function saveAndEdit(page,draft){
  assert.deepEqual(fixed(after),fixed(before));
  assert.equal(all(after).find(v=>v.id===change.id).start,change.start);
  assert.deepEqual(after.journey.lodging,before.journey.lodging);
- assert.deepEqual(after.journey.travelSegments,before.journey.travelSegments);
+ for(const key of ['outbound','return','intercity','windows'])assert.deepEqual(after.journey[key],before.journey[key]);
  return fixed(after).length;
 }
 async function exercise(browser,{label,input},lost){
@@ -111,19 +111,25 @@ async function exercise(browser,{label,input},lost){
   await page.goto(web.base+'/');
   await firstStep(page,input);
   await details(page,input);
-  const {button,click}=controls(page);
+  const {button,click,fill}=controls(page);
+  const expected=[{path:'/rehearsal/sessions',body:{}}];
+  if(label==='free'){
+   await fill('رغباتك وقيود الرحلة','صيغة أولية');
+   const [old]=await Promise.all([read(page,'/rehearsal/preview'),click('عاين مدخلات الرحلة')]);
+   await button('اقترح البرنامج').waitFor();
+   await fill('رغباتك وقيود الرحلة',input.travelerScenario.preferences);
+   await button('عاين مدخلات الرحلة').waitFor();
+   assert.equal(await button('اقترح البرنامج').count(),0);
+   expected.push({path:'/rehearsal/preview',body:{input:{...input,requestId:old.requestId,travelerScenario:{preferences:'صيغة أولية'}}}});
+  }
   const [preview]=await Promise.all([read(page,'/rehearsal/preview'),button('عاين مدخلات الرحلة').dblclick()]);
   count(page,2);
   const payload={requestId:preview.requestId,...input};
-  assert.deepEqual(writes,[{path:'/rehearsal/sessions',body:{}},{path:'/rehearsal/preview',body:{input:payload}}]);
+  assert.deepEqual(writes,[...expected,{path:'/rehearsal/preview',body:{input:payload}}]);
   const evidence={label,lost,payload,inputFingerprint:preview.inputFingerprint,requestFingerprint:preview.requestFingerprint,
    throughPreview:interactions.get(page),gaps:preview.contractGaps};
-  if(preview.status==='needs_contract'){
-   await page.getByText(/يمكنك ترك مدينة الانطلاق|لم نتحقق بعد/).first().waitFor();
-   assert.equal(await button('اقترح البرنامج').count(),0);
-   assert.equal(web.executions(),0);
-   console.log(JSON.stringify({...evidence,blocked:true}));return false;
-  }
+  assert.equal(preview.status,'preview');
+  assert.equal(preview.locked,false);
   const recovery=read(page,lost?'/rehearsal/sessions/'+preview.requestId:'/rehearsal/run').catch(()=>null);
   const draftRead=page.waitForResponse(r=>r.url().endsWith('/itineraries/'+preview.requestId)).catch(()=>null);
   await button('اقترح البرنامج').waitFor();
@@ -148,10 +154,20 @@ async function exercise(browser,{label,input},lost){
   const draft=await response.json();
   assert.equal(recorded.review?.status,'conditional',JSON.stringify(recorded.review?.issues));
   assert.equal(draft.canApprove,recorded.review.canSave);
+  assert.deepEqual(writes.filter(w=>w.path==='/rehearsal/finalize').map(w=>w.body),[{input:payload,binding:preview.binding}]);
+  assert.equal(writes.filter(w=>w.path==='/itineraries/jobs').length,0);
+  const {journey}=draft;
+  assert.equal(journey.origin?.city,input.origin);
+  assert.equal(journey.estimatedTotalCost,null);
+  const protectedRows=journey.referencePlan.days.flatMap(day=>day.visits.filter(v=>v.kind==='protected')
+   .map(v=>({date:day.date,start:v.start,duration:v.durationMinutes,title:v.title,place:v.place.name})));
+  assert.deepEqual(protectedRows,input.fixedAppointments??[]);
+  assert.ok(journey.referencePlan.days.some(day=>day.visits.some(v=>v.kind==='place')));
+  assert.equal(journey.referencePlan.days.length+journey.pendingTravelDates.length,1+(Date.parse(input.endDate)-Date.parse(input.startDate))/86400000);
   if(!draft.canApprove){
    await page.getByText(/البرنامج متاح للمعاينة/).waitFor();
    assert.equal(await button(/احفظ/).count(),0);
-   console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,canSave:false,executions:web.executions(),paid:0}));
+   console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,canSave:false,executions:web.executions(),paid:0}));
    return false;
   }
   const fixed=await saveAndEdit(page,draft);

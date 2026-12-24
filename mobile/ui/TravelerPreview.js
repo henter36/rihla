@@ -2,7 +2,7 @@ import React,{useRef,useState} from 'react';
 import {View} from 'react-native';
 import {Banner,Button,Card,Txt} from './components';
 import {DatePicker,TimePicker} from './Pickers';
-const {endDate,previewRequest}=require('./new-trip-model.cjs');
+const {endDate,previewRequest,zoneFor}=require('./new-trip-model.cjs');
 const {contractNotes}=require('./general-traveler-fields.cjs');
 const gap={gap:10};
 
@@ -34,12 +34,19 @@ export function PreviewFields({form,set,Field}){
   {field('currency','رمز العملة','SAR')}
   {form.origin?.trim()?field('originCountry','دولة المغادرة'):null}
   {field('returnCity','مدينة الوصول النهائية عند العودة')}
+  {!form.appointmentZone&&zoneFor(form.destination)&&<Button variant="quiet" title={'استخدم توقيت '+zoneFor(form.destination)}
+   onPress={()=>set('appointmentZone',zoneFor(form.destination))}/>}
   {field('appointmentZone','المنطقة الزمنية للبرنامج والمواعيد','Asia/Riyadh')}
   <Txt>الأوقات اختيارية وبتوقيت البرنامج. إذا اختلف توقيت السفر فحدّده يدويًا.</Txt>
   <WindowFields Field={Field} label="الوصول" date={form.startDate} value={form.arrival} onChange={v=>set('arrival',v)}/>
   <WindowFields Field={Field} label="المغادرة" date={endDate(form)} value={form.departure} onChange={v=>set('departure',v)}/>
   <Button variant="outline" title={form.dateLineCrossing?'إلغاء عبور خط التاريخ الدولي':'أعبر خط التاريخ الدولي'} onPress={()=>set('dateLineCrossing',form.dateLineCrossing?undefined:true)}/>
  </Card>;
+}
+function localWindow(point,unknown){
+ if(!point)return unknown;
+ const label=stamp=>stamp.slice(0,10)+' · '+stamp.slice(11,16)+' (UTC'+stamp.slice(19)+')';
+ return point.earliest===point.latest?label(point.earliest):label(point.earliest)+' — '+label(point.latest);
 }
 function previewResult(reply,session){
  if(reply?.requestId!==session.requestId||reply.runId!==session.runId||reply.networkExecuted!==false||reply.dispatchApproved!==false)throw new Error();
@@ -89,7 +96,7 @@ export function PreviewAction({form,session,locked,onLock,onDraft}){
   <Txt>محاكاة مجانية ببرنامج اصطناعي. يمكنك تعديل التفاصيل حتى الضغط على «اقترح البرنامج». لا حجز ولا دفع.</Txt>
   {input&&<Txt>{input.startDate} — {input.endDate} · {input.planning.zone||'التوقيت غير محدد'}{'\n'}
    {input.origin||'الانطلاق غير محدد'} · {input.travelerScenario?.returnCity||'العودة غير محددة'}{'\n'}
-   {input.travelerScenario?.arrival?.earliest||'الوصول غير محسوم'} · {input.travelerScenario?.departure?.earliest||'المغادرة غير محسومة'}{'\n'}
+   {localWindow(input.travelerScenario?.arrival,'الوصول غير محسوم')} · {localWindow(input.travelerScenario?.departure,'المغادرة غير محسومة')}{'\n'}
    {input.planning.basePlace||'المبيت غير محدد'} · التكلفة غير مؤكدة</Txt>}
   {pending!==''&&<Banner tone="info" text={pending}/>}
   {current?.binding?<Button title="اقترح البرنامج" disabled={busy} onPress={()=>execute(false)}/>:

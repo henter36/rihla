@@ -157,7 +157,7 @@ function syntheticPlan(j){
   if(!Array.isArray(j.stops)||j.stops.length!==1||!j.stops[0]?.id||j.intercity?.length!==0)return null;
   if(!Array.isArray(j.lodging)||!j.lodging.every(g=>linkedGroup(g))||!Array.isArray(j.pendingTravelDates))return null;
   if(j.outbound?.segment!==null||j.return?.segment!==null||!Array.isArray(j.dayBindings))return null;
-  return p.days.every(d=>j.dayBindings.some(b=>b?.dayId===d.id&&b.stopId===j.stops[0].id))?p:null;
+  return p.days.every(d=>j.dayBindings.some(b=>b!=null&&b.dayId===d.id&&b.stopId===j.stops[0].id))?p:null;
 }
 function wholePlan(envelope) {
   const j = envelope?.journey;

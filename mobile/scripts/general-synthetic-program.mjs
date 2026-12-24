@@ -1,5 +1,5 @@
-// Local rehearsal only. The model contract, projection and save/edit validators
-// are real. The contents of the response are deliberately synthetic.
+// Deterministic V4 rehearsal claims derived only from the submitted form.
+// This example exercises the traveler flow, not geographic or booking quality.
 import {referenceWholeInput} from '../../server/reference-whole-input.mjs';
 
 import {rawPlan} from '../../tests/helpers/reference-whole-model-fixture.mjs';
@@ -66,7 +66,7 @@ function journeyClaims(input,context,scenario){
  const nights=Array.from({length:context.tripDays-1},(_,i)=>dateAt(input.startDate,i));
  const group=j.lodging[0],option=group.options[0];
  Object.assign(option,{name:hotel.name,area:null,address:null,pricePerNight:null,priceEvidence:unknown});
- Object.assign(group,{stopId:stop.id,nights,options:[option],chosenOptionId:option.id});
+ Object.assign(group,{stopId:stop.id,nights,options:[option],chosenOptionId:null});
  j.lodging=nights.length?[group]:[];
  const sequence=Array.from({length:context.tripDays},(_,i)=>buildDay(template,stop,context,scenario,i,hotel,out,back));
  const pendingTravelDates=sequence.flatMap((day,i)=>day?[]:[dateAt(input.startDate,i)]);
