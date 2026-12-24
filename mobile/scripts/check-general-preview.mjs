@@ -116,7 +116,6 @@ async function saveAndEdit(page,draft,lost){
  return {fixed:fixed(after).length,tripId:after.id,activityId:change.id,previousStart:change.preview.impact.previousStart,proposedStart:change.start};
 }
 async function verifyRoute(page,label,input,journey){
- const {click}=controls(page);
  const stops=journey.stops.map(stop=>stop.city);
  const expectedCities={excursion:['مدريد','طليطلة'],bases:['سيول','سوون','بوسان','أولسان'],
   'CAL-11':['روما','فلورنسا','البندقية'],'CAL-12':['زيورخ','إنترلاكن','لوسيرن'],
@@ -126,7 +125,7 @@ async function verifyRoute(page,label,input,journey){
  const route=paired?input.destination.split('، '):stops;
  assert.equal(journey.intercity.length,route.length-1);
  for(let i=1;i<route.length;i++){
-  if(!paired||i%3!==2)await click(new RegExp('^'+route[i]+' ·'));
+  if(!paired||i%3!==2)await page.getByRole("button",{name:new RegExp("^"+route[i]+" ·")}).first().click();
   await page.getByText('من '+route[i-1]+' إلى '+route[i],{exact:true}).waitFor();
   if(paired&&i%3===2)await page.getByText('المبيت بعد العودة إلى '+route[i],{exact:true}).waitFor();
  }
