@@ -15,7 +15,10 @@ function atomic(db,fn){
  try{const result=fn();db.exec('COMMIT');return result}catch(error){db.exec('ROLLBACK');throw error}
 }
 const saved=trip=>({status:'saved',trip:{id:trip.id,revision:trip.revision},bookingExecuted:false});
-const view=record=>({...record.trip,pending:reviewStoredGeneralPlan(record).pending});
+function view(record){
+ const {pending,normalizedLegEndpoints}=reviewStoredGeneralPlan(record);
+ return {...record.trip,pending,normalizedLegEndpoints};
+}
 function boundRecord(record,state){
  if(state.status!=='completed'||record.trip.receiptId!==state.receipt?.receiptId||record.trip.requestFingerprint!==state.snapshot?.requestFingerprint||
   !isDeepStrictEqual(record.taskIdentity,state.snapshot.taskIdentity)||
