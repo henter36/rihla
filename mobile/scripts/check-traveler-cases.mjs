@@ -83,7 +83,7 @@ async function showTable(page,item,lost){
    await selectDay(8);
    assert.match(await screen(),/الوصول إلى الرياض/);
   }
-  if(item.number==='08')assert.match(await screen(),/السعر غير محدد/);
+  if(item.number==='08')await checkBudget(page);
   return {days,draft:await draft};
 }
 // Check the text on the traveler's screen, not just HTTP payloads.
@@ -117,7 +117,13 @@ async function rejectPradoOverlap(page){
   await page.getByText(/يتعذر اعتماد هذا الوقت/).waitFor();
   assert.equal(await button('حفظ التعديل').count(),0);
 }
-async function saveAndEdit(page,draft,conditional){
+async function checkBudget(page){
+ await page.getByText('إجمالي تكلفة الرحلة غير محسوم',{exact:true}).waitFor();
+ const text=await page.locator('body').innerText();
+ assert.match(text,/السعر غير محدد/);
+ assert.match(text,/إجمالي تكلفة الرحلة غير محسوم/);
+}
+async function saveAndEdit(page,draft,conditional,budget){
   const {click,button,time,selectDay,read}=controls(page);
   const model=()=>read('/model');
   await page.getByRole('checkbox').click();
@@ -127,6 +133,7 @@ async function saveAndEdit(page,draft,conditional){
   await click('افتح البرنامج');
   const before=await reopened;
   assert.deepEqual(before.journey,draft.journey);
+  if(budget)await checkBudget(page);
   if(conditional)await checkConditional(page,before.journey);
   await selectDay(2);
   await button('معاينة وقت آخر').first().click();
@@ -145,6 +152,10 @@ async function saveAndEdit(page,draft,conditional){
   await click('حفظ التعديل');
   const after=await edited;
   await page.getByText('حُفظ وقت الزيارة في «رحلاتي».',{exact:true}).waitFor();
+  if(budget){
+   await selectDay(1);
+   await checkBudget(page);
+  }
   if(conditional)await checkConditional(page,after.journey);
   return {before,after};
 }
@@ -194,7 +205,7 @@ async function run(runId,lost,conditional=false){
   await enterDetails(page,item);
   const {days,draft}=await showTable(page,item,lost);
   if(conditional)await checkConditional(page,draft.journey);
-  const fixed=verifyEdit(await saveAndEdit(page,draft,conditional),input);
+  const fixed=verifyEdit(await saveAndEdit(page,draft,conditional,item.number==='08'),input);
   assert.deepEqual(errors,[]);
   const result=proof.summary();
   assert.equal(result.submitted,1);
