@@ -25,7 +25,7 @@ function validTask(task){
 }
 function validBody(snapshot){
  const {status,contractGaps,requestBody,requestFingerprint,taskIdentity}=snapshot;
- if(!Array.isArray(contractGaps)||!contractGaps.every(label)||!validTask(taskIdentity))return false;
+ if(!Array.isArray(contractGaps)||!contractGaps.every(value=>label(value))||!validTask(taskIdentity))return false;
  if(status==='needs_contract')return contractGaps.length>0&&requestBody===null&&requestFingerprint===null;
  return status==='preview'&&contractGaps.length===0&&object(requestBody)&&
   requestFingerprint===jsonHash(requestBody)&&taskMatches(requestBody,taskIdentity);

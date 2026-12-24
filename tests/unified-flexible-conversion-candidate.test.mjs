@@ -72,3 +72,22 @@ test('changing a known date requires an exact disclosed change but is not perman
   assert.deepEqual(prepareFlexibleConversionDecision(input),{status:'rejected',trip:input.current});
  }
 });
+
+test('conversion cannot approve overlapping visits even when the preview claims it can',()=>{
+ const input=fixture(),day=input.preview.journey.referencePlan.days[0];
+ const original=day.visits[0];
+ day.visits.push({...structuredClone(original),id:'overlapping-visit',start:original.start+15});
+ const before=structuredClone(input);
+ assert.throws(()=>prepareFlexibleConversionDecision(input),{code:'UNIFIED_CONVERSION_REVIEW_REQUIRED'});
+ assert.deepEqual(input,before);
+ input.decision=input.reject;
+ assert.deepEqual(prepareFlexibleConversionDecision(input),{status:'rejected',trip:input.current});
+});
+
+test('conversion uses the existing day boundary check without rescheduling',()=>{
+ const input=fixture(),day=input.preview.journey.referencePlan.days[0];
+ day.visits[0].durationMinutes=day.end-day.visits[0].start+1;
+ const before=structuredClone(input);
+ assert.throws(()=>prepareFlexibleConversionDecision(input),{code:'UNIFIED_CONVERSION_REVIEW_REQUIRED'});
+ assert.deepEqual(input,before);
+});
