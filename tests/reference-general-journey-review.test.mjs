@@ -549,6 +549,22 @@ test('main excursion segments themselves connect evidenced day and visit anchors
  viaDay.endPlace={...hotel,name:hotel.name+' – نقطة العودة'};
  viaHotel.journey.intercity[0].fromPlace=property;viaHotel.journey.intercity[1].toPlace=property;
  const via=review(s,wrap(viaHotel));assert.equal(via.canSave,true,JSON.stringify(via.issues));assert.deepEqual(via.claims,viaHotel);
+ // The return endpoint can share a different, exact identity citation
+ // with the described day end, while its literal name/address match the
+ // selected hotel. Two independently proved links connect all three.
+ const viaReturn=structuredClone(viaHotel),returnProof={basis:'source_reported',citations:[{url:'https://example.invalid/return-hotel',quote:'Base Hotel entrance on Station Road'}]};
+ viaReturn.days[1].endPlace.identity=returnProof;
+ viaReturn.journey.intercity[1].toPlace.identity=structuredClone(returnProof);
+ const viaReturnReview=review(s,wrap(viaReturn));
+ assert.equal(viaReturnReview.canSave,true,JSON.stringify(viaReturnReview.issues));
+ assert.deepEqual(viaReturnReview.claims,viaReturn);
+ assert.deepEqual(viaReturnReview.normalizedLegEndpoints,via.normalizedLegEndpoints);
+ const noReturnProof=structuredClone(viaReturn);noReturnProof.days[1].endPlace.identity=unknown;
+ assert.equal(review(s,wrap(noReturnProof)).canSave,false);
+ const differentReturnQuote=structuredClone(viaReturn);differentReturnQuote.days[1].endPlace.identity.citations[0].quote='A different property';
+ assert.equal(review(s,wrap(differentReturnQuote)).canSave,false);
+ const unrelatedHotel=structuredClone(viaReturn);unrelatedHotel.journey.lodging[0].options[0].name='Another hotel at the same address';
+ assert.equal(review(s,wrap(unrelatedHotel)).canSave,false);
  const unchosen=structuredClone(viaHotel);unchosen.journey.lodging[0].chosenOptionId=null;
  assert.equal(review(s,wrap(unchosen)).canSave,false);
  const noProof=structuredClone(viaHotel);noProof.days[1].startPlace.identity=unknown;

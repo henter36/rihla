@@ -38,8 +38,10 @@ export function matchingGeneralHotel(place,option){
 export function sameGeneralHotelBoundary(left,right,hotel){
  if(sameGeneralPlace(left,right))return true;
  // Only the already selected, date-bound property may bridge descriptive
- // labels. Both sides must independently agree with its explicit address.
- return sameAddress(left,hotel)&&sameAddress(right,hotel)&&
-  (sameGeneralPlace(left,hotel)||matchingGeneralHotel(left,hotel))&&
-  (sameGeneralPlace(right,hotel)||matchingGeneralHotel(right,hotel));
+ // labels. All three addresses must agree. Two proved links connect the
+ // three claims even when one boundary cites the main endpoint's source
+ // rather than the selected hotel's source; one link alone never suffices.
+ if(!sameAddress(left,hotel)||!sameAddress(right,hotel))return false;
+ const proven=(a,b)=>sameGeneralPlace(a,b)||matchingGeneralHotel(a,b);
+ return [proven(left,hotel),proven(right,hotel),proven(left,right)].filter(Boolean).length>=2;
 }
