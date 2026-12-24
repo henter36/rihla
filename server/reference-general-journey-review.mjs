@@ -54,27 +54,38 @@ function checkBoundary(boundary,expected,external,role,issues,pending){
   issues.push(issue('GENERAL_BOUNDARY_ENDPOINT_CONFLICT',s.id));
  }
 }
-function endpointIssues(journey,context,stops,trip,issues,pending){
- const keys=[...stops.keys()],origin=journey.origin,back=journey.returnCity;
- if(!keys.length)issues.push(issue('GENERAL_STOPS_MISSING'));
- if(context.origin===null&&origin!==null||context.origin!==null&&comparable(origin?.city)!==comparable(context.origin)||
-  context.originCountry!==null&&origin?.country!==context.originCountry)issues.push(issue('GENERAL_ORIGIN_CONTEXT_CONFLICT'));
+function originContextConflict(origin,context){
+ return context.origin===null&&origin!==null||context.origin!==null&&comparable(origin?.city)!==comparable(context.origin)||
+  context.originCountry!==null&&origin?.country!==context.originCountry;
+}
+function returnContextConflict(back,context){
  const requestedBack=context.travelerScenario?.returnCity;
  // The model interprets free text; don't require a structured field if a
  // referenced city was already supplied. A new external city with no input
  // basis is not proof of return intent, and must not replace a null.
  const namedReturn=back!==null&&(comparable(back.city)===comparable(context.origin)||
   [context.destination,context.travelerScenario?.preferences].some(text=>label(back.city)&&comparable(text)?.includes(comparable(back.city))));
- if(requestedBack&&comparable(back?.city)!==comparable(requestedBack)||
-  !requestedBack&&back!==null&&!namedReturn)issues.push(issue('GENERAL_RETURN_CONTEXT_CONFLICT'));
+ return requestedBack&&comparable(back?.city)!==comparable(requestedBack)||
+  !requestedBack&&back!==null&&!namedReturn;
+}
+function checkExternalEndpoints(origin,back,issues){
  for(const [id,e] of [['origin',origin],['return_city',back]]){
   if(e!==null&&(!label(e.city)||e.zone!==null&&!zoneValid(e.zone)))issues.push(issue('GENERAL_ENDPOINT_INVALID',id));
  }
+}
+function intercityChainConflict(segments,keys){
+ return segments.length!==Math.max(0,keys.length-1)||
+  segments.some((s,i)=>s.role!=='intercity'||s.fromStopId!==keys[i]||s.toStopId!==keys[i+1]);
+}
+function endpointIssues(journey,context,stops,trip,issues,pending){
+ const keys=[...stops.keys()],origin=journey.origin,back=journey.returnCity;
+ if(!keys.length)issues.push(issue('GENERAL_STOPS_MISSING'));
+ if(originContextConflict(origin,context))issues.push(issue('GENERAL_ORIGIN_CONTEXT_CONFLICT'));
+ if(returnContextConflict(back,context))issues.push(issue('GENERAL_RETURN_CONTEXT_CONFLICT'));
+ checkExternalEndpoints(origin,back,issues);
  checkBoundary(journey.outbound,keys[0],origin,'outbound',issues,pending);
  checkBoundary(journey.return,trip?.base.id??keys.at(-1),back,'return',issues,pending);
- if(!trip&&(journey.intercity.length!==Math.max(0,keys.length-1)||journey.intercity.some((s,i)=>s.role!=='intercity'||s.fromStopId!==keys[i]||s.toStopId!==keys[i+1]))){
-  issues.push(issue('GENERAL_INTERCITY_CHAIN_CONFLICT'));
- }
+ if(!trip&&intercityChainConflict(journey.intercity,keys))issues.push(issue('GENERAL_INTERCITY_CHAIN_CONFLICT'));
 }
 function checkEndpointTime(value,at,endpoint,date,segment,issues){
  if(at===null||!Number.isFinite(at))return;
@@ -114,18 +125,24 @@ function segmentIssues(journey,context,stops,trip,issues,pending){
  }
  return bounds;
 }
-function protectedIssues(days,appointments,issues,pending){
- const seen=new Set(),expected=new Map(appointments.map(a=>[a.id,a]));
- for(const day of days)for(const v of day.visits){
+function protectedVisitConflict(v,day,a,seen){
+ return !a||seen.has(a.id)||v.kind!=='protected'||day.date!==a.date||
+  a.zone!==null&&a.zone!==day.zone||v.title!==a.title||v.place.name!==a.place||v.start!==a.start||v.durationMinutes!==a.durationMinutes;
+}
+function checkProtectedDay(day,expected,seen,issues,pending){
+ for(const v of day.visits){
   if(v.kind!=='protected'&&v.protectedActivityId===null)continue;
   const a=expected.get(v.protectedActivityId);
-  if(!a||seen.has(a.id)||v.kind!=='protected'||day.date!==a.date||
-   a.zone!==null&&a.zone!==day.zone||v.title!==a.title||v.place.name!==a.place||v.start!==a.start||v.durationMinutes!==a.durationMinutes){
+  if(protectedVisitConflict(v,day,a,seen)){
    issues.push(issue('PROTECTED_CONFLICT',v.id));continue;
   }
   if(a.zone===null)pending.push(issue('GENERAL_PROTECTED_ZONE_UNRESOLVED',v.id));
   seen.add(a.id);
  }
+}
+function protectedIssues(days,appointments,issues,pending){
+ const seen=new Set(),expected=new Map(appointments.map(a=>[a.id,a]));
+ for(const day of days)checkProtectedDay(day,expected,seen,issues,pending);
  for(const a of appointments)if(!seen.has(a.id))issues.push(issue('PROTECTED_MISSING',a.id));
 }
 function lodgingIssues(journey,stops,issues,pending){
@@ -188,59 +205,90 @@ function dayStayWindows(journey,intervals,trip,arrival,departure){
  }
  return windows;
 }
-function dayIssues(days,journey,context,stops,groups,intervals,daily,issues,pending){
- const ids=index(days,issues),bindings=new Map(),seenSubjects=new Set();
- const {trip,checkout,hotels,chains}=daily,excursion=wholeExcursionValidation(journey,days);
+function travelWindowBounds(journey,context,intervals,issues){
  const scenario=context.travelerScenario,first=journey.outbound.segment,last=journey.return.segment;
  const arrival=intervals.get(first?.id)?.arrive??(scenario?.arrival?Date.parse(scenario.arrival.earliest):null);
  const departure=intervals.get(last?.id)?.depart??(scenario?.departure?Date.parse(scenario.departure.latest):null);
  for(const [kind,at,window] of [['arrival',intervals.get(first?.id)?.arrive,scenario?.arrival],['departure',intervals.get(last?.id)?.depart,scenario?.departure]]){
   if(window&&at!=null&&(at<Date.parse(window.earliest)||at>Date.parse(window.latest)))issues.push(issue('GENERAL_TRAVEL_WINDOW_CONFLICT',kind));
  }
- const returnDate=scenario?.returnArrivalDate??context.endDate;
+ return {arrival,departure};
+}
+function dayStopConflict(day,stop,duplicate){
+ return !day||!stop||duplicate||day.city!==stop.city||day.zone!==stop.zone||
+  day.date<stop.arrivalDate||day.date>stop.departureDate;
+}
+function lodgingBindingConflict(binding,group,home,day,checkout){
+ return binding.lodgingGroupId!==null&&(!group||group.stopId!==home?.id||!group.nights.includes(day.date)&&!checkout.has(binding));
+}
+function checkUnboundNight(day,home,binding,groups,issues,pending){
+ if(day&&home&&binding.lodgingGroupId===null){
+  if([...groups.values()].some(g=>g.stopId===home.id&&g.nights.includes(day.date)))issues.push(issue('GENERAL_DAY_BINDING_CONFLICT',day.id));
+  else if(day.date<home.departureDate)pending.push(issue('GENERAL_LODGING_NIGHT_UNKNOWN',day.id));
+ }
+}
+function dayBindingIssues(journey,context,ids,stops,groups,daily,issues,pending){
+ const bindings=new Map(),{trip,checkout}=daily,last=journey.return.segment;
+ const returnDate=context.travelerScenario?.returnArrivalDate??context.endDate;
  const returnStop=journey.returnCity===null?null:{...journey.returnCity,id:'return_city',arrivalDate:returnDate,departureDate:returnDate};
- const windows=dayStayWindows(journey,intervals,trip,arrival,departure);
  for(const binding of journey.dayBindings){
   const day=ids.get(binding.dayId),back=binding.stopId==='return_city';
   const stop=back?returnStop:stops.get(binding.stopId),group=groups.get(binding.lodgingGroupId);
   const home=day?.id===trip?.day.id?trip?.base:stop;
-  if(!day||!stop||bindings.has(binding.dayId)||day.city!==stop.city||day.zone!==stop.zone||
-   day.date<stop.arrivalDate||day.date>stop.departureDate||back&&(!last||binding.lodgingGroupId!==null)||
-   binding.lodgingGroupId!==null&&(!group||group.stopId!==home?.id||!group.nights.includes(day.date)&&!checkout.has(binding))){
+  if(dayStopConflict(day,stop,bindings.has(binding.dayId))||back&&(!last||binding.lodgingGroupId!==null)||
+   lodgingBindingConflict(binding,group,home,day,checkout)){
    issues.push(issue('GENERAL_DAY_BINDING_CONFLICT',binding.dayId));
   }
-  if(day&&home&&binding.lodgingGroupId===null){
-   if([...groups.values()].some(g=>g.stopId===home.id&&g.nights.includes(day.date)))issues.push(issue('GENERAL_DAY_BINDING_CONFLICT',day.id));
-   else if(day.date<home.departureDate)pending.push(issue('GENERAL_LODGING_NIGHT_UNKNOWN',day.id));
-  }
+  checkUnboundNight(day,home,binding,groups,issues,pending);
   bindings.set(binding.dayId,binding);
  }
+ return bindings;
+}
+function daySubjectIssues(day,seenSubjects,intervals,issues){
+ for(const row of [...day.visits,...day.legs,...day.preliminaryOptions]){
+  if(seenSubjects.has(row.id)||intervals.has(row.id))issues.push(issue('GENERAL_ID_CONFLICT',row.id));
+  seenSubjects.add(row.id);
+ }
+}
+function dayScheduleFindings(day,daily,excursion,windows,issues,pending){
+ const {trip,hotels,chains}=daily;
+ const scheduleDay=excursion?.day.id===day.id?excursion.day:day;
+ const eligible=chains.get(day.id);
+ if(scheduleDay!==day)for(const anchor of excursion.anchors)eligible.add(anchor);
+ const findings=inspectPartialReferenceSchedule({days:[scheduleDay]},hotels,windows,{chainHotels:chains});
+ if(trip?.day.id===day.id&&scheduleDay===day&&day.legs.length===0&&day.visits.length===0)pending.push(issue('GENERAL_EXCURSION_LOCAL_CHAIN_UNKNOWN',day.id));
+ for(const f of findings)(f.code==='LEG_MISSING'?pending:issues).push(f);
+ return findings;
+}
+function dailyLegWindow(leg,stay,intervals,issues,pending){
+ if([leg.mode,leg.departAt,leg.arriveAt,leg.durationMinutes].includes(null))pending.push(issue('GENERAL_DAILY_TRANSPORT_UNRESOLVED',leg.id));
+ const p=instant(leg.departAt),a=instant(leg.arriveAt),d=leg.durationMinutes;
+ activityWindow(p??(a!==null&&d!==null?a-d*MINUTE:null),a??(p!==null&&d!==null?p+d*MINUTE:null),leg.id,intervals,stay.start,stay.end,issues);
+}
+function dayTimingIssues(day,lastEnd,stay,intervals,issues,pending){
+ try{
+  const start=epoch(day,day.start),end=epoch(day,day.end);
+  if(lastEnd!==null&&start<lastEnd)issues.push(issue('GENERAL_DAY_ABSOLUTE_ORDER_CONFLICT',day.id));
+  lastEnd=end;
+  for(const visit of day.visits)activityWindow(epoch(day,visit.start),epoch(day,visit.start+visit.durationMinutes),visit.id,intervals,stay.start,stay.end,issues);
+  for(const leg of day.legs)dailyLegWindow(leg,stay,intervals,issues,pending);
+ }catch{issues.push(issue('GENERAL_DAY_LOCAL_TIME_CONFLICT',day.id))}
+ return lastEnd;
+}
+function dayIssues(days,journey,context,stops,groups,intervals,daily,issues,pending){
+ const ids=index(days,issues),seenSubjects=new Set();
+ const excursion=wholeExcursionValidation(journey,days);
+ const {arrival,departure}=travelWindowBounds(journey,context,intervals,issues);
+ const windows=dayStayWindows(journey,intervals,daily.trip,arrival,departure);
+ const bindings=dayBindingIssues(journey,context,ids,stops,groups,daily,issues,pending);
  let lastEnd=null;
  for(const day of days){
   if(!bindings.has(day.id)||!inTrip(day.date,context))issues.push(issue('GENERAL_DAY_CONTEXT_CONFLICT',day.id));
-  for(const row of [...day.visits,...day.legs,...day.preliminaryOptions]){
-   if(seenSubjects.has(row.id)||intervals.has(row.id))issues.push(issue('GENERAL_ID_CONFLICT',row.id));
-   seenSubjects.add(row.id);
-  }
-  const scheduleDay=excursion?.day.id===day.id?excursion.day:day;
-  const eligible=chains.get(day.id);
-  if(scheduleDay!==day)for(const anchor of excursion.anchors)eligible.add(anchor);
-  const findings=inspectPartialReferenceSchedule({days:[scheduleDay]},hotels,windows,{chainHotels:chains});
-  if(trip?.day.id===day.id&&scheduleDay===day&&day.legs.length===0&&day.visits.length===0)pending.push(issue('GENERAL_EXCURSION_LOCAL_CHAIN_UNKNOWN',day.id));
-  for(const f of findings)(f.code==='LEG_MISSING'?pending:issues).push(f);
+  daySubjectIssues(day,seenSubjects,intervals,issues);
+  const findings=dayScheduleFindings(day,daily,excursion,windows,issues,pending);
   if(findings.some(f=>f.code==='DAY_TIME_REPRESENTATION_REVIEW'))continue;
-  try{
-   const start=epoch(day,day.start),end=epoch(day,day.end);
-   if(lastEnd!==null&&start<lastEnd)issues.push(issue('GENERAL_DAY_ABSOLUTE_ORDER_CONFLICT',day.id));
-   lastEnd=end;
-   const stay=windows.get(day.id)??{start:arrival,end:departure};
-   for(const visit of day.visits)activityWindow(epoch(day,visit.start),epoch(day,visit.start+visit.durationMinutes),visit.id,intervals,stay.start,stay.end,issues);
-   for(const leg of day.legs){
-    if([leg.mode,leg.departAt,leg.arriveAt,leg.durationMinutes].includes(null))pending.push(issue('GENERAL_DAILY_TRANSPORT_UNRESOLVED',leg.id));
-    const p=instant(leg.departAt),a=instant(leg.arriveAt),d=leg.durationMinutes;
-    activityWindow(p??(a!==null&&d!==null?a-d*MINUTE:null),a??(p!==null&&d!==null?p+d*MINUTE:null),leg.id,intervals,stay.start,stay.end,issues);
-   }
-  }catch{issues.push(issue('GENERAL_DAY_LOCAL_TIME_CONFLICT',day.id))}
+  const stay=windows.get(day.id)??{start:arrival,end:departure};
+  lastEnd=dayTimingIssues(day,lastEnd,stay,intervals,issues,pending);
  }
 }
 export function reviewGeneralJourneyResponse(snapshot,raw){

@@ -104,6 +104,15 @@ const syntheticCities={
  '17':['سنغافورة'],'18':['هونولولو'],free:['مسقط','صور']
 };
 function dateAt(start,offset){return new Date(Date.parse(start)+offset*86400000).toISOString().slice(0,10)}
+function syntheticDay(input,cursor,city,zone){
+ const date=dateAt(input.startDate,cursor),fixed=(input.fixedAppointments??[]).flatMap((a,k)=>
+  a.date===date?[visit('fixed'+k,a.title,a.place,a.start,a.duration,'user-fixed-'+(k+1))]:[]);
+ const late=input.travelerScenario?.arrival&&cursor===0&&input.travelerScenario.arrival.earliest.slice(11,13)==='22';
+ const visits=late?[]:fixed.length?fixed:[visit('v'+cursor,'زيارة اصطناعية '+cursor,'موقع اصطناعي',600,30)];
+ const d=day('d'+cursor,date,city,zone,visits);
+ if(late){d.start=1320;d.end=1380}
+ return d;
+}
 function syntheticClaim(input,cities){
  const zone=input.planning?.zone,daysCount=(Date.parse(input.endDate)-Date.parse(input.startDate))/86400000+1;
  const days=[],stops=[],groups=[],segments=[];
@@ -115,13 +124,9 @@ function syntheticClaim(input,cities){
   if(i>0)segments.push({...segment('move'+i,'intercity','s'+(i-1),id,null,null,null),mode:null});
   const nights=[];
   for(let j=0;j<count;j++,cursor++){
-   const date=dateAt(input.startDate,cursor),fixed=(input.fixedAppointments??[]).flatMap((a,k)=>
-    a.date===date?[visit('fixed'+k,a.title,a.place,a.start,a.duration,'user-fixed-'+(k+1))]:[]);
-   const late=input.travelerScenario?.arrival&&cursor===0&&input.travelerScenario.arrival.earliest.slice(11,13)==='22';
-   const d=day('d'+cursor,date,city,zone,late?[]:fixed.length?fixed:[visit('v'+cursor,'زيارة اصطناعية '+cursor,'موقع اصطناعي',600,30)]);
-   if(late){d.start=1320;d.end=1380}
+   const d=syntheticDay(input,cursor,city,zone);
    days.push(d);
-   if(j<count-1)nights.push(date);
+   if(j<count-1)nights.push(d.date);
   }
   if(nights.length)groups.push({id:'g'+i,stopId:id,nights,chosenOptionId:null,options:[]});
  }
