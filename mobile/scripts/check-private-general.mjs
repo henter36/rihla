@@ -10,7 +10,7 @@ import {exportGeneralOperatorWeb,restrictDesktopEnvironment} from '../../scripts
 import {openGeneralOperatorAccess} from '../../server/reference-general-operator-access.mjs';
 import {enterTravelerWeb,startGeneralOperator} from './general-browser.mjs';
 import {previewRecordedVisit} from './recorded-visit.mjs';
-import {journeyRows} from '../ui/whole-journey.cjs';
+import {journeyRows,legWindow} from '../ui/whole-journey.cjs';
 
 const {RIHLA_GENERAL_STORE:store,RIHLA_GENERAL_OWNER_ID:owner,RIHLA_PLAN_MODEL:model,CHROME_BIN:executablePath}=process.env;
 const labels=['CAL-09','CAL-10','CAL-11','CAL-12'];
@@ -53,7 +53,37 @@ async function capture(page,out,step,target){
  if(target)await target.scrollIntoViewIfNeeded();
  await page.screenshot({path:join(out,step+'.png'),animations:'disabled'});
 }
-function matchesRoute(journey,claims){
+function originalSources(claims,response){
+ const urls=new Set();
+ function collect(values){
+  for(const entry of values??[]){
+   if(!URL.canParse(entry.url))continue;
+   const u=new URL(entry.url);
+   if(u.protocol==='https:'&&!u.username&&!u.password)urls.add(u.href);
+  }
+ }
+ JSON.stringify(claims,(key,value)=>{
+  if(key==='citations')collect(value);
+  return value;
+ });
+ for(const item of response.output??[]){
+  if(item.type==='web_search_call')collect(item.action?.sources);
+  if(item.type==='message')for(const part of item.content??[])collect(part.annotations?.filter(a=>a.type==='url_citation'));
+ }
+ return urls;
+}
+function matchesRoute(journey,{claims,response},report){
+ const visible=new Set(journey.modelDetails.flatMap(d=>d.entries.flatMap(e=>e.sources)));
+ const expected=originalSources(claims,response);
+ report.originalSources=expected.size;
+ report.omittedSources=[...expected].filter(url=>!visible.has(url)).length;
+ const timing=({id,mode,departAt,arriveAt,durationMinutes,note})=>({id,mode,departAt,arriveAt,durationMinutes,note});
+ for(const [i,day] of claims.days.entries()){
+  const actual=journey.referencePlan.days[i];
+  assert.equal(actual.id,day.id);
+  assert.deepEqual(actual.legs.map(timing),day.legs.map(timing));
+  assert.deepEqual(actual.visits.map(v=>v.id),day.visits.map(v=>v.id));
+ }
  for(const key of ['lodging','intercity','outbound','return']){
   const strip=value=>JSON.parse(JSON.stringify(value,(k,v)=>k==='citations'?[]:v));
   assert.deepEqual(strip(journey[key]),strip(claims.journey[key]));
@@ -70,7 +100,8 @@ async function inspectDays(page,out,step,j,report){
   const urls=new Set(entries.flatMap(e=>e.sources));
   const options=j.lodging.filter(g=>g.nights.includes(day.date)).flatMap(g=>g.options.map(o=>o.name));
   const text=normalize(await page.locator('body').innerText());
-  const lines=[...rows.flatMap(r=>[r.title,...r.lines]),...options,...entries.flatMap(e=>e.lines),...urls];
+  const transfers=day.legs.map(leg=>legWindow(leg,day)).filter(Boolean);
+  const lines=[...transfers,...rows.flatMap(r=>[r.title,...r.lines]),...options,...entries.flatMap(e=>e.lines),...urls];
   const missing=lines.filter(line=>!text.includes(normalize(line)));
   const tag=step+'-day-'+(index+1);
   report.days.push({tag,options:options.length,legs:day.legs.length,sources:urls.size,missing:missing.length});
@@ -140,7 +171,7 @@ async function run(browser,site,settings,out,row,lost,report){
   assert.ok(draft.canApprove);
   const api=settings.access.forOwner(owner);
   const raw=api.result(row.requestId);
-  matchesRoute(draft.journey,raw.claims);
+  matchesRoute(draft.journey,raw,report);
   report.stage='details';
   await inspectDays(page,out,'04',draft.journey,report);
   report.reviewInteractions=(await count())-report.throughTable;
@@ -195,6 +226,7 @@ async function run(browser,site,settings,out,row,lost,report){
   await shot('10-reopened');
   report.reopenInteractions=await count();
   assert.equal(report.forbidden,0);
+  assert.equal(report.omittedSources,0);
   assert.ok(report.days.every(d=>d.missing===0));
   report.stage='passed';
  }catch(error){
