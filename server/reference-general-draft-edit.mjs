@@ -10,7 +10,7 @@ export function safeGeneralDraftEdit(before,after,editedDays){
  if(after.canApprove)return true;
  if(!before.canSaveDraft||!after.canSaveDraft||!editedDays.size)return false;
  const same=one=>JSON.stringify([one.code,one.dayId??null,one.subjectId??null]);
- const old=new Set(before.approvalBlockers.map(same));
+ const old=new Set(before.approvalBlockers.map(item=>same(item)));
  if(after.approvalBlockers.some(item=>!old.has(same(item))))return false;
  return [...before.approvalBlockers,...after.approvalBlockers].every(item=>{
   const id=blockerDay(item,before.claims.days);
