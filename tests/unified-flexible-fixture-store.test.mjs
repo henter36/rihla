@@ -259,3 +259,24 @@ test('an independently classified lodging booking can cover several nights',t=>{
  });
  assert.equal(a.decideConversion(conversion.requestId,approve).status,'approved');
 });
+
+test('conversion keeps original and preview when another visit overlaps a protected appointment',t=>{
+ const {a,conversion,approve,reject,state}=protectedConversion(t,({first,visit})=>{
+  first.visits.push({...structuredClone(visit),id:'overlapping-visit',kind:'place',
+   protectedActivityId:null,start:visit.start+15});
+ });
+ const before=state();
+ assert.throws(()=>a.decideConversion(conversion.requestId,approve),{code:'UNIFIED_CONVERSION_REVIEW_REQUIRED'});
+ assert.deepEqual(state(),before);
+ assert.deepEqual(a.decideConversion(conversion.requestId,reject),{status:'rejected',trip:before.trip});
+});
+
+test('conversion keeps a non-overlapping protected visit and known-duration transfer with unknown times',t=>{
+ const {a,conversion,approve,preview}=protectedConversion(t,({first})=>{
+  Object.assign(first.legs[0],{departAt:null,arriveAt:null});
+ });
+ const result=a.decideConversion(conversion.requestId,approve);
+ assert.equal(result.status,'approved');
+ assert.deepEqual(result.trip.journey,preview.journey);
+ assertSchema('UnifiedTripSavedProposed',result.trip);
+});
