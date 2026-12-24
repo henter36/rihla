@@ -27,3 +27,22 @@ test('unpriced travel keeps each alternative and nightly estimate separate in dr
   assert.deepEqual(j,snapshot);
  }
 });
+
+test('a checkout without a night binding requires a connected return to the previous selected hotel',()=>{
+ const {saved:{journey:j}}=JSON.parse(readFileSync(new URL('../contracts/examples/proposed/reference-whole-journey-v2.json',import.meta.url)));
+ const day=j.referencePlan.days.at(-1),group=j.lodging.at(-1);
+ const rows=()=>journeyRows(j,day.id);
+ const previous=()=>rows().find(r=>r.title.startsWith('مبيت الليلة السابقة'));
+ assert.equal(previous(),undefined);
+ const incoming=day.legs.at(-1),end=incoming.toId;
+ incoming.toId=group.chosenOptionId;
+ incoming.durationMinutes-=5;incoming.arriveAt=null;
+ day.legs.push({...incoming,id:'terminal',fromId:incoming.toId,toId:end,departAt:null,arriveAt:null,durationMinutes:5});
+ assert.deepEqual(previous()?.lines,[group.options[0].name]);
+ assert.ok(!rows().some(r=>r.title.includes('لهذه الليلة')));
+ day.legs.at(-1).fromId=day.id+':start';
+ assert.equal(previous(),undefined);
+ day.legs.at(-1).fromId=incoming.toId;
+ j.dayBindings.at(-2).lodgingGroupId=null;
+ assert.equal(previous(),undefined);
+});

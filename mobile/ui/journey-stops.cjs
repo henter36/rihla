@@ -90,9 +90,9 @@ function checkoutHotel(j,day){
   if(stop?.departureDate!==day.date)return null;
   // A checkout day may have no lodging binding. Only an explicit visit to
   // the selected hotel after returning to the base can identify that stay.
-  const trip=excursionDay(j);
-  const groups=binding.lodgingGroupId===null && trip && previousDay(j,day)===trip.day
-    ? j.lodging.filter(g=>g.stopId===binding.stopId && day.legs.some(l=>l.toId===g.chosenOptionId))
+  const pauses=binding.lodgingGroupId===null?hotelStops(j,day):null;
+  const groups=binding.lodgingGroupId===null
+    ? j.lodging.filter(g=>g.stopId===binding.stopId && day.legs.some(l=>pauses?.get(l.id)?.hotel.id===g.chosenOptionId))
     : j.lodging.filter(g=>g.id===binding.lodgingGroupId);
   if(groups.length!==1)return null;
   const [group]=groups;

@@ -23,7 +23,7 @@ function checkStay(j,day,text){
   return;
  }
  const hotel=checkoutHotel(j,day);
- assert.ok(hotel && !text.includes('خيارات المبيت لهذه الليلة'));
+ assert.ok(hotel && text.includes('مبيت الليلة السابقة') && !text.includes('خيارات المبيت لهذه الليلة'));
  assert.ok(day.legs.at(-2)?.toId===hotel.id && day.legs.at(-1)?.fromId===hotel.id);
  assert.ok(text.includes('توقف في '+normalize(hotel.name)));
 }
