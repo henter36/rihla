@@ -13,7 +13,9 @@ import {previewRecordedVisit} from './recorded-visit.mjs';
 import {journeyRows,legWindow} from '../ui/whole-journey.cjs';
 
 const {RIHLA_GENERAL_STORE:store,RIHLA_GENERAL_OWNER_ID:owner,RIHLA_PLAN_MODEL:model,CHROME_BIN:executablePath}=process.env;
-const labels=['CAL-09','CAL-10','CAL-11','CAL-12'];
+// With explicit labels an unrelated missing or blocked trip must not prevent replay.
+const supported=['CAL-09','CAL-10','CAL-11','CAL-12'];
+const labels=process.argv.length===2?supported:process.argv.slice(2);
 const lookup='استرجع الطلب السابق دون بحث جديد';
 const database='general-operator.sqlite';
 const normalize=s=>s.replace(/[\s\u200e\u200f]+/g,' ').trim();
@@ -36,7 +38,7 @@ async function snapshot(dir,row){
  // Reset only the trip view in this disposable SQLite backup. Never touch the claim.
  assert.notEqual(realpathSync(file),realpathSync(join(store,database)));
  const scratch=new DatabaseSync(file);
- try{scratch.prepare('DELETE FROM owned_trips WHERE owner_id=?').run(owner)}
+ try{scratch.prepare("DELETE FROM owned_trips WHERE owner_id=? AND json_extract(body,'$.trip.requestId')=?").run(owner,row.requestId)}
  finally{scratch.close()}
  const archive='general-operator-response-single_live_general_request-'+row.receiptId+'.json';
  copyFileSync(join(store,archive),join(dir,archive));
@@ -260,6 +262,7 @@ async function main(){
  process.umask(0o077);
  restrictDesktopEnvironment(process.env);
  assert.ok(store&&model&&owner&&executablePath);
+ assert.ok(labels.every(label=>supported.includes(label))&&new Set(labels).size===labels.length);
  const rows=originals();
  const evidence=mkdtempSync(join(homedir(),'RIHLA-Chrome-'));
  const root=mkdtempSync(join(realpathSync(tmpdir()),'rihla-private-'));
