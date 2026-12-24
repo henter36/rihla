@@ -26,7 +26,7 @@ export function DestinationField({field,onChange}){
   {message&&<Banner tone="danger" text={message}/>}
   <View style={[s.row,s.wrap]}>{suggestions(stops,draft).map(name=>
    <Choice key={name} title={name} onPress={()=>update(stops,name,true)}/>)}</View>
-  {stops.map((name,i)=><View key={name} style={[s.row,s.stop]}>
+  {stops.map((name,i)=><View key={JSON.stringify(stops.slice(0,i+1))} style={[s.row,s.stop]}>
    <Txt style={s.name}>{i+1} · {name}</Txt>
    <Choice title="حذف" label={'حذف '+name} onPress={()=>update(stops.filter((_,j)=>i!==j),draft,false)}/>
   </View>)}

@@ -9,10 +9,11 @@ function matchesPreview(model,command,preview){
     typeof preview.previewFingerprint==='string'&&/^[a-f0-9]{64}$/.test(preview.previewFingerprint);
 }
 
-function reviewedLeg(leg,change){
+function reviewedLeg(leg,change,unchangedOnly){
   if(!leg||!change?.before||!change.after||leg.mode!==change.mode||leg.durationMinutes!==change.durationMinutes)return false;
   if(leg.departAt!==change.before.departAt||leg.arriveAt!==change.before.arriveAt)return false;
   const {departAt,arriveAt}=change.after;
+  if(unchangedOnly)return change.changed===false&&leg.departAt===departAt&&leg.arriveAt===arriveAt;
   if(Date.parse(arriveAt)-Date.parse(departAt)!==leg.durationMinutes*60000)return false;
   if(change.changed!==(leg.departAt!==departAt||leg.arriveAt!==arriveAt))return false;
   leg.departAt=departAt;
@@ -28,11 +29,13 @@ function reviewedChange(model,command,preview){
   const day=journey.referencePlan.days.find(row=>row.id===impact?.dayId);
   const visit=flexibleVisit(day,activityId);
   if(!visit||visit.start!==impact.previousStart||visit.start===proposedStart)return null;
-  if(!Number.isInteger(impact.gapMinutes)||impact.gapMinutes<0)return null;
+  const general=journey.version==='synthetic-rehearsal';
+  const unknownGap=general&&impact.gapMinutes===null&&day.legs.some(l=>l.fromId===activityId&&l.departAt===null);
+  if(!unknownGap&&(!Number.isInteger(impact.gapMinutes)||impact.gapMinutes<0))return null;
   if(impact.proposedStart!==proposedStart||impact.proposedEnd!==proposedStart+visit.durationMinutes)return null;
   const legs=day.legs.filter(leg=>leg.fromId===activityId||leg.toId===activityId);
   if(legs.length!==2||!Array.isArray(impact.legs)||impact.legs.length!==2)return null;
-  if(!legs.every(leg=>reviewedLeg(leg,impact.legs.find(item=>item?.id===leg.id))))return null;
+  if(!legs.every(leg=>reviewedLeg(leg,impact.legs.find(item=>item?.id===leg.id),general)))return null;
   visit.start=proposedStart;
   return {tripId,revision:baseRevision+1,journey,approval:{baseRevision,activityId,proposedStart,previewFingerprint}};
 }
