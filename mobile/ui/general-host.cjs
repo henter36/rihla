@@ -31,11 +31,19 @@ async function openGeneralWebSource(host){
   if(state.status!=='preview_locked')return state;
   return checked(post('/rehearsal/run',{requestId,binding:state.binding}));
  }
- const generalPreview={requestId,runId,locked:session.locked,
+ async function saved(draft){
+  const {trips}=await get('/me/trips');
+  const match=trips.find(t=>t.requestId===requestId);
+  if(!match||draft.requestId!==requestId)return null;
+  const model=await get('/trips/'+encodeURIComponent(match.id)+'/model');
+  if(model.id!==match.id||model.revision!==match.revision||!sameJson(model.journey,draft.journey))return null;
+  return {id:match.id,revision:model.revision};
+ }
+ const generalPreview={recoverSave:saved,requestId,runId,locked:session.locked,
   preview:input=>checked(post('/rehearsal/preview',{input})),run,
   recover:()=>checked(get('/rehearsal/sessions/'+encodeURIComponent(requestId))),resume,
   read:()=>get('/itineraries/'+requestId)};
- const saved=session.locked&&(await get('/me/trips')).trips.length>0;
- return {get,post,generalPreview,generalSaved:saved,visitEdit:editApi(call)};
+ const hasTrip=session.locked&&(await get('/me/trips')).trips.length>0;
+ return {get,post,generalPreview,generalSaved:hasTrip,visitEdit:editApi(call)};
 }
 module.exports={openGeneralWebSource};

@@ -86,6 +86,8 @@ async function saveAndEdit(page,draft){
  await button(/احفظ/).click();
  await click('رجوع إلى رحلاتي');
  const [before]=await Promise.all([read(page,'/model'),click('افتح البرنامج')]);
+ assert.equal(before.revision,2);
+ assert.equal(before.requestId,draft.requestId);
  assert.deepEqual(before.journey,draft.journey);
  const change=await previewRecordedVisit(page,before.journey,controls(page));
  const [after]=await Promise.all([read(page,'/model'),click('حفظ التعديل')]);
@@ -96,8 +98,9 @@ async function saveAndEdit(page,draft){
  assert.deepEqual(fixed(after),fixed(before));
  assert.equal(all(after).find(v=>v.id===change.id).start,change.start);
  assert.deepEqual(after.journey.lodging,before.journey.lodging);
+ assert.deepEqual(after.journey.referencePlan.days.map(d=>d.legs),before.journey.referencePlan.days.map(d=>d.legs));
  for(const key of ['outbound','return','intercity','windows'])assert.deepEqual(after.journey[key],before.journey[key]);
- return fixed(after).length;
+ return {fixed:fixed(after).length,tripId:after.id,activityId:change.id,previousStart:change.preview.impact.previousStart,proposedStart:change.start};
 }
 async function exercise(browser,{label,input},lost){
  const web=await openGeneralWeb(resolve(process.argv[2]),{loseResponse:lost});
@@ -185,13 +188,13 @@ async function exercise(browser,{label,input},lost){
    console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,canSave:false,executions:web.executions(),paid:0}));
    return false;
   }
-  const fixed=await saveAndEdit(page,draft);
-  assert.equal(fixed,input.fixedAppointments?.length??0);
+  const edit=await saveAndEdit(page,draft);
+  assert.equal(edit.fixed,input.fixedAppointments?.length??0);
   assert.deepEqual(writes.filter(w=>w.path==='/rehearsal/finalize').map(w=>w.body.input),[payload]);
   assert.equal(writes.filter(w=>w.path==='/rehearsal/run').length,1);
   assert.equal(writes.filter(w=>w.path==='/itineraries/jobs').length,0);
   assert.equal(web.executions(),1);
-  console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,fixed,revision:3,executions:web.executions(),paid:0}));
+  console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,...edit,revision:3,executions:web.executions(),paid:0}));
   return true;
  }finally{await page.close();await web.close()}
 }

@@ -7,8 +7,7 @@ import {join,resolve} from 'node:path';
 
 
 import {openSessions} from '../../server/account-sessions.mjs';
-import {openOwnedStore} from '../../server/owned-store.mjs';
-import {readRehearsalDraft} from './general-session-trips.mjs';
+import {sessionTrips} from './general-session-trips.mjs';
 import {openRehearsal} from './general-rehearsal-client.mjs';
 import {startFlexiblePilotStaticWeb} from '../../server/flexible-pilot-web-static.mjs';
 
@@ -17,17 +16,23 @@ function publicState(state){
  const {result,...view}=state;
  return view;
 }
-async function rehearsal(directory,store,ownerId){
+async function rehearsal(directory,ownerId){
  const host=await openRehearsal(directory,ownerId),id=host.id;
 
+ const trips=sessionTrips(host);
  async function get(path){
   if(path===host.path)return publicState(await host.recover());
-  if(path==='/me/trips')return {trips:store.list()};
+  if(path==='/me/trips')return trips.list();
   if(path==='/health')return {providerResponses:'synthetic',fixture:true,openaiConfigured:false};
-  if(path==='/itineraries/'+id)return readRehearsalDraft(host);
+  if(path==='/itineraries/'+id)return trips.draft();
+  const match=/^\/trips\/([a-f0-9-]+)\/model$/.exec(path);
+  if(match)return trips.model(match[1]);
   throw denied(404);
  }
  async function post(path,body){
+  if(path==='/itineraries/'+id+'/approve')return trips.save(body);
+  const match=/^\/trips\/([a-f0-9-]+)\/reference-visit-edit\/(preview|approve)$/.exec(path);
+  if(match)return trips.edit(match[1],match[2],body);
   if(path.startsWith('/rehearsal/'))return publicState(await host.post(path,body));
   throw denied(404);
  }
@@ -49,8 +54,7 @@ export async function openGeneralWeb(directory,{loseResponse=false}={}){
  const path=join(root,'trips.sqlite'),ownerId=randomUUID();
  const sessions=openSessions(path);
  sessions.provision(ownerId);
- const store=openOwnedStore(path,{ownerId,clock:Date.now});
- const api=await rehearsal(root,store,ownerId);
+ const api=await rehearsal(root,ownerId);
  let ticket=randomBytes(32).toString('hex'),base;
  const server=createServer(async(req,res)=>{
   try{
@@ -77,7 +81,7 @@ export async function openGeneralWeb(directory,{loseResponse=false}={}){
   }catch(error){send(res,error.status??422,{error:'REHEARSAL_REFUSED'})}
  });
  async function close(){
-  server.close();server.closeAllConnections();await api.close();store.close();sessions.close();
+  server.close();server.closeAllConnections();await api.close();sessions.close();
   rmSync(root,{recursive:true,force:true});
  }
  try{

@@ -23,7 +23,7 @@ export function localStamp(day,m){
 function makeLegs(template,day){
  const path=[day.id+':start',...day.visits.map(v=>v.id),day.id+':end'];
  return path.slice(1).map((toId,i)=>{
-  const prev=day.visits[i-1],start=prev?prev.start+prev.durationMinutes:day.start;
+  const prev=day.visits[i-1],start=prev?prev.start+prev.durationMinutes+(prev.kind==='place'?15:0):day.start;
   return {...template,id:day.id+'-leg'+i,mode:'walk',fromId:path[i],toId,
    departAt:localStamp(day,start),arriveAt:localStamp(day,start+10),durationMinutes:10};
  });

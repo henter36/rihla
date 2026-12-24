@@ -460,7 +460,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const [checkingSave,setCheckingSave]=useState(false);
  const saving=useRef(false);
  const verifySave=async failure=>{
-  const saved=await recoverWholeSave(api,attempt,draft,failure).catch(()=>null);
+  const saved=await (previewOnly?api.generalPreview.recoverSave(draft):recoverWholeSave(api,attempt,draft,failure)).catch(()=>null);
   if(!alive.current)return;
   if(!saved){
    setError('لم نتمكن من تأكيد الحفظ. يمكنك التحقق من حالة الطلب دون إعادة الحفظ أو البحث.');
@@ -482,6 +482,11 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   setBusy(true);setError('');
   try{
    const r=await api.approveReference(attempt,rv.saveBody(reference.revision,reference.draftOnly));
+   if(previewOnly){
+    await verifySave();
+    if(alive.current)setCheckingSave(true);
+    return;
+   }
    const id=rv.savedTripId(r);
    const revision=reference.journey?savedRevision(r,draft):undefined;
    if(!id||revision===null)throw Object.assign(new Error('تعذر التحقق من إيصال حفظ الرحلة.'),{unverifiedReceipt:true});

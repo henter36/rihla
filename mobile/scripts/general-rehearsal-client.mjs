@@ -66,5 +66,17 @@ export async function openRehearsal(directory,owner){
    !program||!isDeepStrictEqual(state.result.response,program.raw)||!['conditional','review_needed'].includes(state.review?.status))throw refused();
   return {claims:JSON.parse(state.result.response.output[0].content[0].text),context:program.context,review:state.review};
  }
- return {id,path,post,recover,result,executions:()=>executions,close:()=>client.close()};
+ const trips={
+  list:()=>client.request('/rehearsal/trips'),
+  async detail(key){
+   const items=await client.request('/rehearsal/trips');
+   const match=items.find(item=>item.id===key&&item.requestId===id);
+   if(!match)throw refused(404);
+   return client.request('/rehearsal/trips/'+encodeURIComponent(match.id));
+  },
+  save:binding=>client.request('/rehearsal/trips',{requestId:id,binding}),
+  preview:command=>client.request('/rehearsal/trips/edit-preview',command),
+  approve:(command,previewFingerprint)=>client.request('/rehearsal/trips/edit-approve',{command,previewFingerprint})
+ };
+ return {id,path,post,recover,result,trips,executions:()=>executions,close:()=>client.close()};
 }
