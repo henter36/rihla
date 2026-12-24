@@ -21,7 +21,9 @@ async function connect(directory,owner,fixtures,reopen){
 export async function openRehearsal(directory,owner){
  let client=await connect(directory,owner,{},false);
  const session=await client.request('/rehearsal/sessions',{});
- const id=session.requestId,path='/rehearsal/sessions/'+id;
+ const id=session.requestId;
+ if(!/^[a-f0-9-]{36}$/.test(id))throw refused();
+ const path='/rehearsal/sessions/'+encodeURIComponent(id);
  const recover=()=>client.request(path);
  let latest,program,executions=0,tail=Promise.resolve();
  async function bind(prepared,locked){
@@ -42,14 +44,14 @@ export async function openRehearsal(directory,owner){
  async function dispatch(route,body){
   if(route==='/rehearsal/sessions'&&isDeepStrictEqual(body,{}))return recover();
   if(route==='/rehearsal/preview'&&body.input?.requestId===id){
-   const reply=await client.request(route,body);
+   const reply=await client.request('/rehearsal/preview',body);
    latest=reply.status==='preview'?{input:body.input,binding:reply.binding}:null;
    return reply;
   }
   if(route==='/rehearsal/finalize'&&body.input?.requestId===id)return finalize(body);
   if(route!=='/rehearsal/run'||body.requestId!==id||!program)throw refused();
   const before=await recover();
-  const state=await client.request(route,body);
+  const state=await client.request('/rehearsal/run',body);
   if(before.status==='preview_locked'&&state.status==='completed')executions++;
   return state;
  }
