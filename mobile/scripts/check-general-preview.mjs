@@ -90,6 +90,9 @@ async function saveAndEdit(page,draft,lost){
  assert.equal(before.requestId,draft.requestId);
  assert.deepEqual(before.journey,draft.journey);
  const change=await previewRecordedVisit(page,before.journey,controls(page));
+ if(change.preview.impact.gapMinutes===null){
+  await page.getByText(/وقت الانتقال غير محدد. لن يغيّر/).waitFor();
+ }
  const [after]=await Promise.all([read(page,'/model'),button('حفظ التعديل').dblclick()]);
  await page.getByText('حُفظ وقت الزيارة في «رحلاتي».',{exact:true}).waitFor();
  assert.equal(after.revision,3);
@@ -178,13 +181,22 @@ async function exercise(browser,{label,input},lost){
   assert.ok(journey.referencePlan.days.some(day=>day.visits.some(v=>v.kind==='place')));
   assert.equal(journey.referencePlan.days.length+journey.pendingTravelDates.length,1+(Date.parse(input.endDate)-Date.parse(input.startDate))/86400000);
   const stops=journey.stops.map(stop=>stop.city);
-  const expectedCities={'CAL-11':['روما','فلورنسا','البندقية'],'CAL-12':['زيورخ','إنترلاكن','لوسيرن'],
+  const expectedCities={excursion:['مدريد','طليطلة'],'CAL-11':['روما','فلورنسا','البندقية'],'CAL-12':['زيورخ','إنترلاكن','لوسيرن'],
    'CAL-14':['القاهرة','الأقصر'],'CAL-16':['سيول','بوسان']};
   assert.deepEqual(stops,expectedCities[label]??[input.destination]);
-  assert.equal(journey.intercity.length,stops.length-1);
+  assert.equal(journey.intercity.length,label==='excursion'?2:stops.length-1);
   for(let i=1;i<stops.length;i++){
    await click(new RegExp('^'+stops[i]+' ·'));
    await page.getByText('من '+stops[i-1]+' إلى '+stops[i],{exact:true}).waitFor();
+  }
+  if(label==='excursion'){
+   await page.getByText('من طليطلة إلى مدريد',{exact:true}).waitFor();
+   await page.getByText('المبيت بعد العودة إلى مدريد',{exact:true}).waitFor();
+   for(const day of journey.referencePlan.days){
+    assert.equal(day.legs[0].fromId,day.id+':start');
+    assert.equal(day.legs.at(-1).toId,day.id+':end');
+    assert.ok(day.legs.every(l=>l.departAt===null&&l.arriveAt===null));
+   }
   }
   if(input.travelerScenario.dateLineCrossing){
    await page.getByText(/مثال اصطناعي لعبور خط التاريخ/).waitFor();
@@ -204,6 +216,7 @@ async function exercise(browser,{label,input},lost){
   const approvals=writes.filter(w=>w.path.endsWith('/approve')).map(w=>w.path);
   assert.deepEqual(approvals,['/itineraries/'+preview.requestId+'/approve','/trips/'+edit.tripId+'/reference-visit-edit/approve']);
   assert.equal(edit.fixed,input.fixedAppointments?.length??0);
+  if(label==='excursion')assert.equal(edit.activityId,'day1-visit');
   assert.deepEqual(writes.filter(w=>w.path==='/rehearsal/finalize').map(w=>w.body.input),[payload]);
   assert.equal(writes.filter(w=>w.path==='/rehearsal/run').length,1);
   assert.equal(writes.filter(w=>w.path==='/itineraries/jobs').length,0);
@@ -216,16 +229,21 @@ const free={label:'free',input:{destination:'مسقط',origin:'دبي',travelers
  planning:{zone:'Asia/Muscat'},startDate:'2027-04-11',endDate:'2027-04-14',
  travelerScenario:{preferences:'أسواق شعبية ومشي قصير'},
  fixedAppointments:[{date:'2027-04-11',title:'موعد محمي',place:'مسقط',start:1140,duration:60}]}};
+const excursion={label:'excursion',input:{destination:'مدريد، طليطلة، مدريد',travelers:{adults:2,children:0},
+ planning:{zone:'Europe/Madrid'},startDate:'2027-04-11',endDate:'2027-04-13',
+ travelerScenario:{preferences:'زيارة طليطلة في اليوم الثاني والعودة للمبيت بمدريد'},
+ fixedAppointments:[{date:'2027-04-12',title:'موعد محمي',place:'طليطلة',start:900,duration:60}]}};
+const cases=[excursion,free,...examples];
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
 try{
  let failed=0,blocked=0;
- for(const example of [free,...examples]){
+ for(const example of cases){
   try{
    for(const lost of [false,true])if(!await exercise(browser,example,lost))blocked++;
   }catch(e){console.error(example.label,e.stack.slice(0,900));failed++}
  }
  console.log(JSON.stringify({failed,blocked}));
  assert.equal(failed,0);
- if(process.argv.includes('--verify-read-only'))assert.equal(blocked,22);
+ if(process.argv.includes('--verify-read-only'))assert.equal(blocked,cases.length*2);
  else assert.equal(blocked,0);
 }finally{await browser.close()}

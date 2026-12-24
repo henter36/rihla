@@ -3,12 +3,19 @@
 import {isDeepStrictEqual} from 'node:util';
 import {projectUnverifiedReferenceDraft} from '../../server/reference-draft-projection.mjs';
 
+import {normalizeWholeReferenceEndpoints} from '../../server/reference-whole-endpoint-aliases.mjs';
+
 function requireMatch(ok){
  if(!ok)throw Object.assign(new Error('Rehearsal readback mismatch'),{status:409});
 }
 function projected(claims,input){
  requireMatch(claims?.schemaVersion===4&&claims.result==='plan');
- const {plan}=projectUnverifiedReferenceDraft(claims);
+ // Mirror the server's V4 review on a display copy. Keep stored claims intact.
+ const route=structuredClone(claims.journey);
+ const journey={...route,generalTopology:true,
+  travelSegments:[route.outbound.segment,...route.intercity,route.return.segment].filter(Boolean)};
+ const {days}=normalizeWholeReferenceEndpoints({journey,days:structuredClone(claims.days)}).plan;
+ const {plan}=projectUnverifiedReferenceDraft({...claims,days});
  return {...claims.journey,version:'synthetic-rehearsal',referencePlan:plan,
   startDate:input.startDate,endDate:input.endDate,travelers:input.travelers,
   windows:input.travelerScenario??{},bookingExecuted:false};
@@ -35,11 +42,12 @@ function impactFor(journey,command){
   return {id:l.id,mode:l.mode,durationMinutes:l.durationMinutes,before:times,after:times,changed:false};
  });
  const outgoing=day.legs.find(l=>l.fromId===activityId);
- requireMatch(legs.length===2&&outgoing?.departAt);
- const departure=Number(outgoing.departAt.slice(11,13))*60+Number(outgoing.departAt.slice(14,16));
+ requireMatch(legs.length===2&&outgoing);
+ const stamp=outgoing.departAt;
+ const departure=stamp===null?null:Number(stamp.slice(11,13))*60+Number(stamp.slice(14,16));
  const proposedEnd=proposedStart+visit.durationMinutes;
- requireMatch(departure>=proposedEnd);
- return {dayId:day.id,previousStart:visit.start,proposedStart,proposedEnd,legs,gapMinutes:departure-proposedEnd,
+ requireMatch(departure===null||departure>=proposedEnd);
+ return {dayId:day.id,previousStart:visit.start,proposedStart,proposedEnd,legs,gapMinutes:departure===null?null:departure-proposedEnd,gapBeforeTransfer:true,
   nextActivityId:next?.id??null,nextProtected:next?.kind==='protected',openingHoursVerified:false};
 }
 export function sessionTrips(host){

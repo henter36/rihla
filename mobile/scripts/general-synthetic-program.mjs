@@ -86,6 +86,36 @@ function addStop(result,stop,context,scenario,offset,count,template){
   j.dayBindings.push({dayId:day.id,stopId:stop.id,lodgingGroupId:nights.includes(day.date)?group.id:null});
  }
 }
+// Exercise a same-day return with unresolved transfer clocks and the raw
+// endpoint vocabulary accepted by the host. No case ID or profile is read.
+function dayReturn(result,context,scenario,cities,zone,template){
+ const {startDate,endDate}=context.modelInput;
+ const base={id:'base',city:cities[0],country:null,zone,arrivalDate:startDate,departureDate:endDate};
+ addStop(result,base,context,scenario,0,context.tripDays,template);
+ const {days,journey:j}=result;
+ const day=days.find(d=>d.date===dateAt(startDate,1));
+ if(!day)throw new Error('Missing excursion day');
+ const away={id:'away',city:cities[1],country:null,zone,arrivalDate:day.date,departureDate:day.date};
+ j.stops.push(away);
+ j.intercity=[segment('there','intercity',base.id,away.id),segment('back','intercity',away.id,base.id)];
+ j.outbound={stopId:base.id,place:null,segment:null};
+ j.return={stopId:base.id,place:null,segment:null};
+ j.dayBindings.find(b=>b.dayId===day.id).stopId=away.id;
+ day.city=away.city;
+ day.startPlace=place('بداية الزيارة غير محددة');
+ day.endPlace=place('نهاية الزيارة غير محددة');
+ day.visits=visitsFor(template.visits[0],day,context.ownedAppointments);
+ day.legs=makeLegs(template.legs[0],day);
+ for(const d of days){
+  for(const leg of d.legs){
+   if(leg.fromId===d.id+':start')leg.fromId='start';
+   if(leg.toId===d.id+':end')leg.toId='end';
+   leg.departAt=null;
+   leg.arriveAt=null;
+  }
+ }
+ return result;
+}
 function journeyClaims(input,context,scenario){
  const template=rawPlan().days[1];
  const zone=input.planning.zone||zoneFor(input.destination);
@@ -96,6 +126,9 @@ function journeyClaims(input,context,scenario){
  const result={schemaVersion:4,result:'plan',question:null,days:[],journey:j};
  const cities=input.destination.split(/[،,→]| و/u).map(city=>city.trim()).filter(city=>city.length);
  if(!cities.length||cities.length>context.tripDays)throw new Error('REHEARSAL_STOPS_UNRESOLVED');
+ if(cities.length===3&&cities[0]===cities[2]&&cities[0]!==cities[1]){
+  return dayReturn(result,context,scenario,cities,zone,template);
+ }
  let cursor=0;
  for(const [i,city] of cities.entries()){
   const count=Math.ceil((context.tripDays-cursor)/(cities.length-i));

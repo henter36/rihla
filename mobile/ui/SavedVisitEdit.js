@@ -7,11 +7,16 @@ const {visitPreviewError}=require('./visit-readback.cjs');
 
 const {visitReview}=require('./visit-edit-view.cjs');
 
+function Gap({impact}){
+ if(impact.gapMinutes===null)return <Txt>وقت الانتقال غير محدد. لن يغيّر تعديل الزيارة أوقات التنقل.</Txt>;
+ if(impact.gapBeforeTransfer)return <Txt>الوقت بين نهاية الزيارة وبدء الانتقال التالي هو {minutes(impact.gapMinutes)}.</Txt>;
+ return <Txt>الوقت المتبقي بعد الانتقال إلى {impact.nextActivityId?'الموعد التالي':'نهاية اليوم'} هو {minutes(impact.gapMinutes)}.</Txt>;
+}
 function Review({impact,day,id}){
  const {transfers,protectedTimes}=visitReview(day,id,impact);
  return <View style={{gap:6}}>
   <Txt weight="bold">من {clock(impact.previousStart)} إلى {clock(impact.proposedStart)}، وتنتهي الزيارة {clock(impact.proposedEnd)}.</Txt>
-  <Txt>الوقت المتبقي بعد الانتقال إلى {impact.nextActivityId?'الموعد التالي':'نهاية اليوم'} هو {minutes(impact.gapMinutes)}.</Txt>
+  <Gap impact={impact}/>
   <Txt weight="semibold">أوقات التنقل بالتوقيت المحلي</Txt>
   {transfers.map(row=><View key={row.id} style={{gap:3}}>
    <Txt weight="semibold">{row.label}</Txt>

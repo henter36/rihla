@@ -32,7 +32,7 @@ export function recordedVisits(journey){
   const viaHotel=day.legs.length>day.visits.length+1;
   const visits=day.visits.filter(v=>flexibleVisit(day,v.id));
   for(const [position,v] of visits.entries()){
-   if(pendingTransfer(day,v.id))continue;
+   if(journey.version!=='synthetic-rehearsal'&&pendingTransfer(day,v.id))continue;
    const starts=candidatesFor(day,v,viaHotel);
    if(starts.length)candidates.push({index,position,id:v.id,starts});
   }

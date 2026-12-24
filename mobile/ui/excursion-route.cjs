@@ -10,14 +10,22 @@ function localTime(stamp,place) {
 // Two stops, with an explicit return to the base before leaving for home.
 // Only this shape may use a different city for the night of a visit.
 function excursionDay(j) {
-  if (j.stops.length!==2 || j.travelSegments?.length!==4) return null;
+  const general=j.version==='synthetic-rehearsal';
+  if (j.stops.length!==2 || (!general&&j.travelSegments?.length!==4)) return null;
   const [base,away]=j.stops;
   if (!base?.id || !away?.id || !away.arrivalDate || !base.zone || base.zone!==away.zone) return null;
   const date=away.arrivalDate;
   if (date!==away.departureDate || !(base.arrivalDate<=date && date<base.departureDate)) return null;
-  const day=j.referencePlan.days.find(d=>d?.date===date);
+  const day=j.referencePlan.days.find(d=>d?.date===date&&d.city===away.city);
   if (!day || day.zone!==away.zone || day.city!==away.city) return null;
   if (!j.dayBindings.some(b=>b!=null && b.dayId===day.id && b.stopId===away.id)) return null;
+  if(general){
+    const [out,back]=j.intercity;
+    if(j.intercity.length!==2||j.outbound?.stopId!==base.id||j.return?.stopId!==base.id)return null;
+    if(out?.role!=='intercity'||back?.role!=='intercity'||out.fromStopId!==base.id||out.toStopId!==away.id||
+      back.fromStopId!==away.id||back.toStopId!==base.id)return null;
+    return {base,away,day,out,back};
+  }
   return excursionRoute(j,base,away,date) ? {day,base} : null;
 }
 function excursionRoute(j,base,away,date) {
