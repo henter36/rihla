@@ -49,7 +49,15 @@ function send(res,status,data){
  res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
  res.end(JSON.stringify(data));
 }
+function lossStage(path){
+ if(path==='/rehearsal/run')return 'run';
+ if(path.endsWith('/reference-visit-edit/approve'))return 'edit';
+ if(path.startsWith('/itineraries/')&&path.endsWith('/approve'))return 'save';
+ return null;
+}
 export async function openGeneralWeb(directory,{loseResponse=false}={}){
+ const dropped=[];
+ const losses=loseResponse?new Set(['run','save','edit']):new Set();
  const root=realpathSync(mkdtempSync(join(tmpdir(),'rihla-preview-')));
  const path=join(root,'trips.sqlite'),ownerId=randomUUID();
  const sessions=openSessions(path);
@@ -72,8 +80,9 @@ export async function openGeneralWeb(directory,{loseResponse=false}={}){
    const body=await payload(req);
    if(sessions.resolve(token)?.id!==ownerId)throw denied(401);
    const answer=await api.post(req.url,body);
-   if(loseResponse&&req.url==='/rehearsal/run'){
-    loseResponse=false;
+   const stage=lossStage(req.url);
+   if(losses.delete(stage)){
+    dropped.push(stage);
     res.writeHead(200,{'Content-Type':'application/json','Content-Length':'256'});
     res.write('{',()=>res.destroy());return;
    }
@@ -86,6 +95,6 @@ export async function openGeneralWeb(directory,{loseResponse=false}={}){
  }
  try{
   base=await startFlexiblePilotStaticWeb({server},resolve(directory),{port:0});
-  return {base,ticket,close,executions:api.executions};
+  return {base,ticket,close,executions:api.executions,dropped:()=>[...dropped]};
  }catch(error){await close();throw error}
 }

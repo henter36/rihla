@@ -13,10 +13,18 @@ async function openGeneralWebSource(host){
  async function call(method,path,body){
   const url=new URL(path,base);
   if(url.origin!==base)throw new Error('Unexpected origin');
-  const r=await host.fetch(url.href,{method,credentials:'same-origin',redirect:'error',cache:'no-store',
-   headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
-  if(!r.ok)throw Object.assign(new Error('Rehearsal unavailable'),{status:r.status});
-  return r.json();
+  const options={method,credentials:'same-origin',redirect:'error',cache:'no-store',
+   headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)};
+  let response;
+  try{
+   response=await host.fetch(url.href,options);
+   if(response.ok)return await response.json();
+  }catch(cause){
+   // A broken connection or incomplete JSON can follow a committed approval.
+   // Read the owner record before offering any further write.
+   throw Object.assign(new Error('Incomplete rehearsal response',{cause}),{unverifiedReceipt:method==='POST'});
+  }
+  throw Object.assign(new Error('Rehearsal unavailable'),{status:response.status});
  }
  const get=path=>call('GET',path),post=(path,body)=>call('POST',path,body);
  const session=validate(await post('/rehearsal/sessions',{}));
@@ -33,10 +41,12 @@ async function openGeneralWebSource(host){
  }
  async function saved(draft){
   const {trips}=await get('/me/trips');
-  const match=trips.find(t=>t.requestId===requestId);
-  if(!match||draft.requestId!==requestId)return null;
+  const matches=trips.filter(t=>t.requestId===requestId);
+  if(matches.length!==1||draft.requestId!==requestId)return null;
+  const [match]=matches;
+  if(!match.id||match.revision!==draft.trip.revision+1)return null;
   const model=await get('/trips/'+encodeURIComponent(match.id)+'/model');
-  if(model.id!==match.id||model.revision!==match.revision||!sameJson(model.journey,draft.journey))return null;
+  if(model.requestId!==requestId||model.id!==match.id||model.revision!==match.revision||!sameJson(model.journey,draft.journey))return null;
   return {id:match.id,revision:model.revision};
  }
  const generalPreview={recoverSave:saved,requestId,runId,locked:session.locked,

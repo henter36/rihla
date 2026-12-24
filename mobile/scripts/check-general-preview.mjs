@@ -80,19 +80,29 @@ async function details(page,input){
 function read(page,path){
  return page.waitForResponse(r=>r.url().endsWith(path)&&r.ok()).then(r=>r.json());
 }
-async function saveAndEdit(page,draft){
+async function saveAndEdit(page,draft,lost){
  const {click,button}=controls(page);
  await page.getByRole('checkbox').click();
- await button(/احفظ/).click();
+ await button(/احفظ/).dblclick();
  await click('رجوع إلى رحلاتي');
  const [before]=await Promise.all([read(page,'/model'),click('افتح البرنامج')]);
  assert.equal(before.revision,2);
  assert.equal(before.requestId,draft.requestId);
  assert.deepEqual(before.journey,draft.journey);
  const change=await previewRecordedVisit(page,before.journey,controls(page));
- const [after]=await Promise.all([read(page,'/model'),click('حفظ التعديل')]);
+ const [after]=await Promise.all([read(page,'/model'),button('حفظ التعديل').dblclick()]);
  await page.getByText('حُفظ وقت الزيارة في «رحلاتي».',{exact:true}).waitFor();
  assert.equal(after.revision,3);
+ const expected=structuredClone(before);
+ expected.revision++;
+ const visits=expected.journey.referencePlan.days.flatMap(d=>d.visits);
+ visits.find(v=>v.id===change.id).start=change.start;
+ assert.deepEqual(after,expected);
+ if(lost){
+  await page.reload();
+  const [reopened]=await Promise.all([read(page,'/model'),click('افتح البرنامج')]);
+  assert.deepEqual(reopened,after);
+ }
  const all=model=>model.journey.referencePlan.days.flatMap(d=>d.visits);
  const fixed=model=>all(model).filter(v=>v.kind==='protected');
  assert.deepEqual(fixed(after),fixed(before));
@@ -188,13 +198,17 @@ async function exercise(browser,{label,input},lost){
    console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,canSave:false,executions:web.executions(),paid:0}));
    return false;
   }
-  const edit=await saveAndEdit(page,draft);
+  const edit=await saveAndEdit(page,draft,lost);
+  const drops=web.dropped();
+  assert.deepEqual(drops,lost?['run','save','edit']:[]);
+  const approvals=writes.filter(w=>w.path.endsWith('/approve')).map(w=>w.path);
+  assert.deepEqual(approvals,['/itineraries/'+preview.requestId+'/approve','/trips/'+edit.tripId+'/reference-visit-edit/approve']);
   assert.equal(edit.fixed,input.fixedAppointments?.length??0);
   assert.deepEqual(writes.filter(w=>w.path==='/rehearsal/finalize').map(w=>w.body.input),[payload]);
   assert.equal(writes.filter(w=>w.path==='/rehearsal/run').length,1);
   assert.equal(writes.filter(w=>w.path==='/itineraries/jobs').length,0);
   assert.equal(web.executions(),1);
-  console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,...edit,revision:3,executions:web.executions(),paid:0}));
+  console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,...edit,drops,approvals,reopenedAfterReload:lost,revision:3,executions:web.executions(),paid:0}));
   return true;
  }finally{await page.close();await web.close()}
 }
