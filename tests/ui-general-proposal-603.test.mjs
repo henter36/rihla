@@ -65,3 +65,33 @@ test('owner launcher never allocates a replacement or saves another request',asy
  await session.trips.approve('command','hash');
  assert.deepEqual(calls,[['read','other'],['read',id],['result',id],['save',id,binding],['get','trip'],['preview','command'],['approve','command','hash']]);
 });
+
+import {canonical,resumable} from '../mobile/ui/general-identity.cjs';
+import {proposalState} from '../mobile/ui/general-proposal.cjs';
+test('a reopened lock needs an explicit gesture, a failed preflight read consumes no attempt',async()=>{
+ const id='9a340b81-aa26-4a86-b0bc-cb8b64f151b8',runId='run';
+ const binding={requestId:id,runId,requestFingerprint:'body'};
+ let state={mode:'operator',status:'preview_locked',locked:true,receipt:null,...binding,binding};
+ let fail=false,calls=0;
+ const port=await operatorSession({id,recover:async()=>{
+  if(fail)throw new Error('unavailable');
+  return state;
+ },run:async()=>{
+  calls++;
+  state={...state,status:'unknown_outcome',receipt:{receiptId:'used'}};
+  return state;
+ }});
+ assert.ok(resumable(await proposalState(port,null,'read')));
+ assert.equal(calls,0);
+ fail=true;
+ await assert.rejects(port.run({requestId:id,binding}),/unavailable/);
+ fail=false;
+ await Promise.all([port.run({requestId:id,binding}),port.run({requestId:id,binding})]);
+ assert.equal(calls,1);
+ assert.equal(resumable(state),false);
+ assert.equal(resumable({...state,status:'completed'}),false);
+ assert.equal(resumable({...state,status:'preview_locked'}),false);
+ assert.equal(canonical(state,'unrelated'),false);
+ assert.equal(canonical({...state,runId:'other'},'body'),false);
+ assert.equal(canonical(state,'body'),true);
+});

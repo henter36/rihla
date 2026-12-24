@@ -8,7 +8,7 @@ function canonical(state,fingerprint){
   b.requestId===state.requestId&&b.runId===state.runId;
 }
 function resumable(state){
- return state?.status==='preview_locked'&&state.locked===true&&state.receipt===null&&
+ return state?.recoveryOnly!==true&&state?.status==='preview_locked'&&state.locked===true&&state.receipt===null&&
   !!state.binding&&state.binding.requestId===state.requestId&&state.binding.runId===state.runId;
 }
 module.exports={canonical,resumable};

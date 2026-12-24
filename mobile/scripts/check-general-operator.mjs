@@ -26,7 +26,7 @@ export async function checkOperator(directory,lost){
   }};
  async function start(requestId,dropStages){
   access=openGeneralOperatorAccess(dir,{...options,reopen:!!access});
-  web=await startGeneralOperator(directory,{access,owner,requestId},{dropStages});
+  web=await startGeneralOperator(directory,{access,owner,requestId,testOnly:true},{dropStages});
  }
  async function stop(){
   dropped.push(...web.dropped());

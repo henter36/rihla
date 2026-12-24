@@ -52,6 +52,7 @@ function localWindow(point,unknown){
 }
 function progressMessage(state){
  if(resumable(state))return 'ثبّتنا تفاصيل رحلتك. يمكنك إكمال الطلب نفسه دون إعادة إدخالها.';
+ if(state.recoveryOnly&&state.status!=='completed')return 'هذه الجلسة للاسترجاع فقط. لم تكتمل نتيجة الطلب بعد.';
  if(state.status==='needs_contract')return contractNotes(state.contractGaps).join(' ');
  if(state.status==='session_open')return 'لم يُثبّت الطلب. راجع التفاصيل والأوقات المحلية.';
  if(state.status==='completed')return 'برنامجك جاهز للاسترجاع.';
@@ -72,7 +73,7 @@ export function PreviewAction({form,session,locked,onLock,onDraft}){
    const state=await proposalState(session,input,action,ready);
    setReady(resumable(state)?state:null);
    if(state.status==='completed'){onDraft(await session.read());return}
-   if(state.locked===false)onLock(false);
+   if(!state.recoveryOnly&&state.locked===false)onLock(false);
    setPending(progressMessage(state));
   }catch{
    setReady(null);

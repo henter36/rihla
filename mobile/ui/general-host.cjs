@@ -58,9 +58,10 @@ async function openGeneralWebSource(host){
   if(model.requestId!==requestId||model.id!==match.id||model.revision!==match.revision||!sameJson(model.journey,draft.journey))return null;
   return {id:match.id,revision:model.revision};
  }
- const generalPreview={label:session.mode==='operator'?'تخطيط الرحلة · لا حجز تلقائي':'تجربة مجانية · برنامج اصطناعي',
-  notice:session.mode==='operator'?'سنرسل تفاصيل الرحلة لإعداد اقتراحك. لن نُجري أي حجز.':'برنامج تجريبي دون حجز أو دفع. يمكنك تعديل التفاصيل قبل الاقتراح.',recoverSave:saved,initial:session,resume,
-  get requestId(){return active.requestId},get runId(){return active.runId},locked:session.locked,
+ const operator=session.mode==='operator'&&!session.testOnly;
+ const generalPreview={label:operator?'تخطيط الرحلة · لا حجز تلقائي':'تجربة مجانية · برنامج اصطناعي',
+  notice:operator?'سنرسل تفاصيل الرحلة لإعداد اقتراحك. لن نُجري أي حجز.':'برنامج تجريبي دون حجز أو دفع. يمكنك تعديل التفاصيل قبل الاقتراح.',recoverSave:saved,initial:session,resume,
+  get requestId(){return active.requestId},get runId(){return active.runId},locked:session.locked||session.recoveryOnly,
   preview:input=>checked(post('/general/preview',{input})),run,
   recover:()=>checked(get('/general/sessions/'+encodeURIComponent(active.requestId))),
   read:()=>get('/itineraries/'+active.requestId)};

@@ -18,10 +18,11 @@ function publicState(state){
  return {...view,receipt:state.receipt,review:state.review};
 }
 function travelerApi(host){
+ const present=state=>({...publicState(state),recoveryOnly:host.recoveryOnly===true,testOnly:host.testOnly===true});
 
  const trips=sessionTrips(host);
  async function get(path){
-  if(path===host.path||path==='/general/sessions/'+host.id)return publicState(await host.recover());
+  if(path===host.path||path==='/general/sessions/'+host.id)return present(await host.recover());
   if(path==='/me/trips')return trips.list();
   if(path==='/health'&&host.mode==='rehearsal')return {providerResponses:'synthetic',fixture:true,openaiConfigured:false};
   if(path==='/itineraries/'+host.id)return trips.draft();
@@ -33,10 +34,11 @@ function travelerApi(host){
   if(path==='/itineraries/'+host.id+'/approve')return trips.save(body);
   const match=/^\/trips\/([a-f0-9-]+)\/reference-visit-edit\/(preview|approve)$/.exec(path);
   if(match)return trips.edit(match[1],match[2],body);
-  if(path==='/general/sessions')return publicState(await host.recover());
-  if(path==='/general/preview')return publicState(await host.preview(body.input));
-  if(path==='/general/finalize')return publicState(await host.finalize(body));
-  if(path==='/general/run')return publicState(await host.run(body));
+  if(path==='/general/sessions')return present(await host.recover());
+  if(host.recoveryOnly)throw denied(403);
+  if(path==='/general/preview')return present(await host.preview(body.input));
+  if(path==='/general/finalize')return present(await host.finalize(body));
+  if(path==='/general/run')return present(await host.run(body));
   throw denied(404);
  }
  return {get,post,executions:host.executions,close:host.close};
@@ -59,8 +61,8 @@ function lossStage(path){
  if(path.startsWith('/itineraries/')&&path.endsWith('/approve'))return 'save';
  return null;
 }
-export function openGeneralOperatorWeb(directory,session,{dropStages=[]}={}){
- return serve(directory,()=>operatorSession(session),dropStages);
+export function openGeneralOperatorWeb(directory,session,{dropStages=[],recoveryOnly=false,testOnly=false}={}){
+ return serve(directory,async()=>Object.assign(await operatorSession(session),{recoveryOnly,testOnly}),dropStages);
 }
 export function openGeneralWeb(directory,{loseResponse=false}={}){
  return serve(directory,async(root,ownerId)=>{
