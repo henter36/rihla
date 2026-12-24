@@ -163,7 +163,7 @@ export function wholeExcursionStationAliasList(journey,days){
 // and time evidence; never insert the main segments into the local path.
 function awayBoundaryReferences(journey,days,trip){
  const {day,segments:[out,back]}=trip;
- if(days.filter(d=>d.id===day.id||d.date===day.date).length!==1||
+ if(days.filter(d=>d.id===day.id).length!==1||
   journey.dayBindings.filter(b=>b.dayId===day.id).length!==1)return null;
  const occupied=excursionReservedIds(journey,days);
  for(const other of days.filter(d=>d!==day))for(const leg of other.legs){

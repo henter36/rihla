@@ -627,6 +627,14 @@ test('away-only day projects proved directional main endpoints without virtual l
   {dayId:'d0',legId:'first',fromId:'d0:start',toId:'v0'},
   {dayId:'d0',legId:'last',fromId:'v0',toId:'d0:end'}]);
  assert.deepEqual(a.claims.journey.pendingTravelDates,['2027-04-16']);
+ // The civil date is not the identity: a distinct bound morning program
+ // in the base city can share the date without sharing any endpoint.
+ const sameDate=structuredClone(v),morning=day('morning','2027-04-14','القاهرة','Africa/Cairo');
+ morning.start=480;morning.end=540;
+ sameDate.days.unshift(morning);
+ sameDate.journey.dayBindings.unshift({dayId:morning.id,stopId:'base',lodgingGroupId:null});
+ const sameDateReview=review(s,wrap(sameDate));
+ assert.equal(sameDateReview.canSave,true,JSON.stringify(sameDateReview.issues));
  const omitted=structuredClone(v);omitted.journey.pendingTravelDates=[];
  const b=review(s,wrap(omitted));
  assert.equal(b.canSave,true,JSON.stringify(b.issues));
