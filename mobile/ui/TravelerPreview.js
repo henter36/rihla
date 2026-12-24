@@ -4,6 +4,8 @@ import {Banner,Button,Card,Txt} from './components';
 import {DatePicker,TimePicker} from './Pickers';
 const {endDate,previewRequest,zoneFor}=require('./new-trip-model.cjs');
 const {contractNotes}=require('./general-traveler-fields.cjs');
+const {propose}=require('./general-proposal.cjs');
+const {fullDate}=require('./format.cjs');
 const gap={gap:10};
 
 function LocalTime({customZone,label,value,onChange,Field}){
@@ -29,7 +31,6 @@ export function PreviewFields({form,set,Field}){
  const field=(key,label,placeholder)=><Field label={label} value={form[key]??''} placeholder={placeholder} onChange={v=>set(key,v)}/>;
  return <Card style={gap}>
   <Txt weight="bold">تفاصيل السفر الاختيارية</Txt>
-  {field('preferences','رغباتك وقيود الرحلة','مثلاً حد المشي أو المدن بالترتيب')}
   {field('budget','الميزانية المستهدفة للرحلة كاملة')}
   {field('currency','رمز العملة','SAR')}
   {form.origin?.trim()?field('originCountry','دولة المغادرة'):null}
@@ -45,63 +46,52 @@ export function PreviewFields({form,set,Field}){
 }
 function localWindow(point,unknown){
  if(!point)return unknown;
- const label=stamp=>stamp.slice(0,10)+' · '+stamp.slice(11,16)+' (UTC'+stamp.slice(19)+')';
+ const label=stamp=>fullDate(stamp.slice(0,10))+' · '+stamp.slice(11,16)+' (UTC'+stamp.slice(19)+')';
  return point.earliest===point.latest?label(point.earliest):label(point.earliest)+' — '+label(point.latest);
-}
-function previewResult(reply,session){
- if(reply?.requestId!==session.requestId||reply.runId!==session.runId||reply.networkExecuted!==false||reply.dispatchApproved!==false)throw new Error();
- if(reply.status==='needs_contract'&&reply.contractGaps?.length)return contractNotes(reply.contractGaps).join(' ');
- if(reply.status!=='preview'||reply.contractGaps?.length!==0)throw new Error();
- return 'تمت معاينة المدخلات دون إرسالها إلى النموذج. يمكنك تعديلها.';
 }
 export function PreviewAction({form,session,locked,onLock,onDraft}){
  const lock=useRef(false);
- const [busy,setBusy]=useState(false),[result,setResult]=useState(null);
+ const [busy,setBusy]=useState(false);
  let input,problem;
  try{input=previewRequest(form,session.requestId)}catch(e){problem=e.message}
- const key=JSON.stringify(input);
- async function preview(){
-  if(lock.current||!input||(result!=null&&result.key===key&&!result.failed))return;
-  lock.current=true;setBusy(true);
-  try{
-   const reply=await session.preview(input);
-   setResult({key,message:previewResult(reply,session),binding:reply.status==='preview'?reply.binding:null});
-  }catch{
-   setResult({key,failed:true,message:'تعذرت معاينة الطلب. راجع البيانات والتوقيت المحلي.'});
-  }finally{lock.current=false;setBusy(false)}
- }
- const current=result&&result.key===key?result:null;
  const [pending,setPending]=useState('');
  async function execute(recover){
   if(lock.current)return;
   lock.current=true;setBusy(true);setPending('');onLock(true);
   try{
-   const state=recover?await session.resume(await session.recover()):await session.run(input,current.binding);
-   if(state.status==='session_open'){
-    onLock(false);setResult(null);setPending('لم يثبت الطلب. يمكنك تعديل المدخلات.');return;
+   const state=recover?await session.recover():await propose(session,input);
+   if(state.locked===false&&state.status==='needs_contract'){
+    onLock(false);setPending(contractNotes(state.contractGaps).join(' '));return;
+   }
+   if(state.locked===false&&state.status==='session_open'){
+    onLock(false);setPending('لم يثبت الطلب. يمكنك تعديل المدخلات.');return;
    }
    if(state.status!=='completed'){
     setPending('لم تكتمل النتيجة بعد. يمكنك التحقق دون تكرار الطلب.');return;
    }
    onDraft(await session.read());
   }catch{
+   if(!recover){
+    try{
+     const current=await session.recover();
+     if(current.locked===false){onLock(false);setPending('راجع تفاصيل الرحلة والأوقات المحلية. لم يُثبّت الطلب.');return}
+    }catch{/* Keep an uncertain request locked. */}
+   }
    setPending('تعذر التحقق من النتيجة. استرجع الطلب نفسه دون إعادة إرساله.');
   }finally{lock.current=false;setBusy(false)}
  }
  if(locked)return <View style={gap}>
-  <Txt>{pending||'نتحقق من البرنامج التجريبي دون اتصال بالمزود.'}</Txt>
-  <Button title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={()=>execute(true)}/>
+  <Txt>{pending||'نعدّ برنامجك ونراجع أوقات الرحلة…'}</Txt>
+  {!busy&&<Button title="استرجع الطلب السابق دون بحث جديد" onPress={()=>execute(true)}/>}
  </View>;
  return <View style={gap}>
-  <Txt>محاكاة مجانية ببرنامج اصطناعي. يمكنك تعديل التفاصيل حتى الضغط على «اقترح البرنامج». لا حجز ولا دفع.</Txt>
-  {input&&<Txt>{input.startDate} — {input.endDate} · {input.planning.zone||'التوقيت غير محدد'}{'\n'}
+  <Txt>{session.notice}</Txt>
+  {input&&<Txt>{fullDate(input.startDate)} — {fullDate(input.endDate)} · {input.planning.zone||'التوقيت غير محدد'}{'\n'}
    {input.origin||'الانطلاق غير محدد'} · {input.travelerScenario?.returnCity||'العودة غير محددة'}{'\n'}
    {localWindow(input.travelerScenario?.arrival,'الوصول غير محسوم')} · {localWindow(input.travelerScenario?.departure,'المغادرة غير محسومة')}{'\n'}
    {input.planning.basePlace||'المبيت غير محدد'} · التكلفة غير مؤكدة</Txt>}
   {pending!==''&&<Banner tone="info" text={pending}/>}
-  {current?.binding?<Button title="اقترح البرنامج" disabled={busy} onPress={()=>execute(false)}/>:
-   <Button title="عاين مدخلات الرحلة" disabled={busy||!!problem} onPress={preview}/>}
+  <Button title="اقترح البرنامج" disabled={busy||!!problem} onPress={()=>execute(false)}/>
   {problem&&<Banner tone="warn" text={problem}/>}
-  {!problem&&current&&<Banner tone="info" text={current.message}/>}
  </View>;
 }

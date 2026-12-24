@@ -3,6 +3,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {projectUnverifiedReferenceDraft} from '../../server/reference-draft-projection.mjs';
 
+import {modelDetails} from './general-model-details.mjs';
 import {displayDays} from './general-display-endpoints.mjs';
 import {normalizeWholeReferenceEndpoints} from '../../server/reference-whole-endpoint-aliases.mjs';
 
@@ -12,8 +13,8 @@ function requireMatch(ok){
 function projected(claims,input,endpoints){
  requireMatch(claims?.schemaVersion===4&&claims.result==='plan');
  const days=endpoints===undefined?legacyDays(claims):displayDays(claims.days,endpoints);
- const {plan}=projectUnverifiedReferenceDraft({...claims,days});
- return {...claims.journey,version:'synthetic-rehearsal',referencePlan:plan,
+ const {plan}=projectUnverifiedReferenceDraft({...claims,days},{retainEvents:true});
+ return {...claims.journey,version:'synthetic-rehearsal',referencePlan:plan,modelDetails:modelDetails(claims),
   startDate:input.startDate,endDate:input.endDate,travelers:input.travelers,
   windows:input.travelerScenario??{},bookingExecuted:false};
 }

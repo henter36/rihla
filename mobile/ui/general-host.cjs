@@ -49,9 +49,9 @@ async function openGeneralWebSource(host){
   if(model.requestId!==requestId||model.id!==match.id||model.revision!==match.revision||!sameJson(model.journey,draft.journey))return null;
   return {id:match.id,revision:model.revision};
  }
- const generalPreview={recoverSave:saved,requestId,runId,locked:session.locked,
+ const generalPreview={notice:'برنامج تجريبي دون حجز أو دفع. يمكنك تعديل التفاصيل قبل الاقتراح.',recoverSave:saved,requestId,runId,locked:session.locked,
   preview:input=>checked(post('/rehearsal/preview',{input})),run,
-  recover:()=>checked(get('/rehearsal/sessions/'+encodeURIComponent(requestId))),resume,
+  recover:()=>checked(get('/rehearsal/sessions/'+encodeURIComponent(requestId))),
   read:()=>get('/itineraries/'+requestId)};
  const hasTrip=session.locked&&(await get('/me/trips')).trips.length>0;
  return {get,post,generalPreview,generalSaved:hasTrip,visitEdit:editApi(call)};

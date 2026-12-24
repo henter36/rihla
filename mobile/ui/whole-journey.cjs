@@ -95,16 +95,17 @@ function excursionLabel(day,journey){
   if(journey?.version!==2 || excursionDay(journey)?.day!==day)return null;
   return excursionWindow(journey,day)?.label;
 }
+function orderedRows(day){
+ const visits=new Map(day.visits.map(visit=>[visit.id,visit]));
+ const rows=[];
+ for(const leg of day.legs){
+  rows.push({leg});
+  if(visits.has(leg.toId))rows.push({visit:visits.get(leg.toId)});
+ }
+ return rows;
+}
 function localRows(day,journey) {
-  if(journey?.version==='synthetic-rehearsal'&&day.legs.length>day.visits.length+1){
-    const visits=new Map(day.visits.map(visit=>[visit.id,visit]));
-    const rows=[];
-    for(const leg of day.legs){
-      rows.push({leg});
-      if(visits.has(leg.toId))rows.push({visit:visits.get(leg.toId)});
-    }
-    return rows;
-  }
+  if(journey?.version==='synthetic-rehearsal'&&day.legs.length>day.visits.length+1)return orderedRows(day);
   const stops=journey?.version===2?hotelStops(journey,day):null;
   if(stops?.size){
     const visits=new Map(day.visits.map(v=>[v.id,v]));
@@ -271,10 +272,11 @@ function sampleTransfer(title,segment,place,window){
     segment?.mode?mode(segment):'وسيلة السفر غير محددة'];
   if(window)lines.push('التوقيت الذي أدخلته '+localStampLabel(window.earliest)+
     (window.latest!==window.earliest?' — '+localStampLabel(window.latest):''));
-  return {title,lines:lines.filter(line=>Boolean(line))};
+  for(const alternative of segment?.alternatives??[])lines.push('بديل · '+mode(alternative));
+  return {title,lines:lines.filter(Boolean)};
 }
 function simulationRows(j,day,binding){
-  const rows=[{title:'برنامج اصطناعي يحتاج استكمالًا',lines:[day.date+' · '+day.zone]}];
+  const rows=[{title:'برنامج اصطناعي يحتاج استكمالًا',lines:[fullDate(day.date)+' · '+day.zone]}];
   if(day===j.referencePlan.days[0]){
     rows.push(sampleTransfer('الذهاب',j.outbound.segment,j.origin?.city||'مدينة الانطلاق غير محددة',j.windows.arrival));
     for(const date of j.pendingTravelDates)rows.push({title:date,lines:['يوم سفر دون زيارات','المبيت غير محدد']});

@@ -89,6 +89,7 @@ async function saveAndEdit(page,draft,lost){
  assert.equal(before.revision,2);
  assert.equal(before.requestId,draft.requestId);
  assert.deepEqual(before.journey,draft.journey);
+ if(before.journey.stops[0].city==='مسقط')await page.getByRole('link',{name:'https://example.invalid/visit'}).waitFor();
  const change=await previewRecordedVisit(page,before.journey,controls(page));
  if(change.preview.impact.gapMinutes===null){
   await page.getByText(/وقت الانتقال غير محدد. لن يغيّر/).waitFor();
@@ -127,6 +128,7 @@ async function verifyRoute(page,label,input,journey){
  for(let i=1;i<route.length;i++){
   if(!paired||i%3!==2)await page.getByRole("button",{name:new RegExp("^"+route[i]+" ·")}).first().click();
   await page.getByText('من '+route[i-1]+' إلى '+route[i],{exact:true}).waitFor();
+  await page.getByText(/بديل تجريبي غير مؤكد/).first().waitFor();
   if(paired&&i%3===2)await page.getByText('المبيت بعد العودة إلى '+route[i],{exact:true}).waitFor();
  }
  if(!paired)return;
@@ -148,35 +150,23 @@ async function exercise(browser,{label,input},lost){
   await page.goto(web.base+'/');
   await firstStep(page,input);
   await details(page,input);
-  const {button,click,fill}=controls(page);
-  const expected=[{path:'/rehearsal/sessions',body:{}}];
-  if(label==='free'){
-   await fill('رغباتك وقيود الرحلة','صيغة أولية');
-   const [old]=await Promise.all([read(page,'/rehearsal/preview'),click('عاين مدخلات الرحلة')]);
-   await button('اقترح البرنامج').waitFor();
-   await fill('رغباتك وقيود الرحلة',input.travelerScenario.preferences);
-   await button('عاين مدخلات الرحلة').waitFor();
-   assert.equal(await button('اقترح البرنامج').count(),0);
-   expected.push({path:'/rehearsal/preview',body:{input:{...input,requestId:old.requestId,travelerScenario:{preferences:'صيغة أولية'}}}});
-  }
-  const [preview]=await Promise.all([read(page,'/rehearsal/preview'),button('عاين مدخلات الرحلة').dblclick()]);
-  count(page,2);
-  const payload={requestId:preview.requestId,...input};
-  assert.deepEqual(writes,[...expected,{path:'/rehearsal/preview',body:{input:payload}}]);
-  const evidence={label,lost,payload,inputFingerprint:preview.inputFingerprint,requestFingerprint:preview.requestFingerprint,
-   throughPreview:interactions.get(page),gaps:preview.contractGaps};
-  assert.equal(preview.status,'preview');
-  assert.equal(preview.locked,false);
+  const {button}=controls(page);
+  assert.equal(await button('عاين مدخلات الرحلة').count(),0);
+  assert.deepEqual(writes,[{path:'/rehearsal/sessions',body:{}}]);
+  const previewRead=read(page,'/rehearsal/preview').catch(()=>null);
   const recovery=read(page,lost?'/rehearsal/sessions/'+preview.requestId:'/rehearsal/run').catch(()=>null);
   const draftRead=page.waitForResponse(r=>r.url().endsWith('/itineraries/'+preview.requestId)).catch(()=>null);
   await button('اقترح البرنامج').waitFor();
   const started=Date.now();
   await button('اقترح البرنامج').dblclick();
   count(page,2);
-  if(lost){
-   await page.getByText(/تعذر التحقق من النتيجة/).first().waitFor();
-   await click('استرجع الطلب السابق دون بحث جديد');
-  }
+  const preview=await previewRead;
+  assert.equal(preview.status,'preview');
+  assert.equal(preview.locked,false);
+  const payload={requestId:preview.requestId,...input};
+  assert.deepEqual(writes.filter(w=>w.path==='/rehearsal/preview'),[{path:'/rehearsal/preview',body:{input:payload}}]);
+  const evidence={label,lost,payload,inputFingerprint:preview.inputFingerprint,requestFingerprint:preview.requestFingerprint,
+   throughPreview:interactions.get(page),gaps:preview.contractGaps};
   const recorded=await recovery;
   assert.equal(recorded.status,'completed');
   assert.deepEqual(recorded.binding,preview.binding);
@@ -202,6 +192,7 @@ async function exercise(browser,{label,input},lost){
   assert.ok(journey.referencePlan.days.some(day=>day.visits.some(v=>v.kind==='place')));
   assert.equal(journey.referencePlan.days.length+journey.pendingTravelDates.length,1+(Date.parse(input.endDate)-Date.parse(input.startDate))/86400000);
   const stops=journey.stops.map(stop=>stop.city);
+  if(label==='free')await page.getByRole('link',{name:'https://example.invalid/visit'}).waitFor();
   await verifyRoute(page,label,input,journey);
   if(input.travelerScenario.dateLineCrossing){
    await page.getByText(/مثال اصطناعي لعبور خط التاريخ/).waitFor();

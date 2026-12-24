@@ -23,7 +23,9 @@ export function localStamp(day,m){
 function makeLegs(template,day){
  const path=[day.id+':start',...day.visits.map(v=>v.id),day.id+':end'];
  return path.slice(1).map((toId,i)=>{
-  const prev=day.visits[i-1],start=prev?prev.start+prev.durationMinutes+(prev.kind==='place'?15:0):day.start;
+  const prev=day.visits[i-1];
+  const margin=prev?.kind==='place'?15:0;
+  const start=prev?prev.start+prev.durationMinutes+margin:day.start;
   return {...template,id:day.id+'-leg'+i,mode:'walk',fromId:path[i],toId,
    departAt:localStamp(day,start),arriveAt:localStamp(day,start+10),durationMinutes:10};
  });
@@ -34,12 +36,13 @@ function visitsFor(template,day,appointments){
  for(let start=Math.max(600,day.start+15);start+75<=day.end;start+=15){
   if(!visits.every(v=>start+75<=v.start||start>=v.start+v.durationMinutes+15))continue;
   visits.push({...template,id:day.id+'-visit',title:'زيارة تجريبية في '+day.city,place:place(day.city),
-   kind:'place',protectedActivityId:null,start,durationMinutes:45});
+   kind:'place',protectedActivityId:null,start,durationMinutes:45,
+   summary:{text:'وصف تجريبي للزيارة',fact:{basis:'source_reported',citations:[{url:'https://example.invalid/visit',quote:'وصف تجريبي للزيارة'}]}}});
   break;
  }
  return visits.sort((a,b)=>a.start-b.start);
 }
-function buildDay(template,stop,context,scenario,i,hotel,edge,dayIndex){
+function buildDay(template,stop,context,scenario,i,{hotel,edge},dayIndex){
  const date=dateAt(stop.arrivalDate,i),first=i===0,last=date===stop.departureDate;
  const window=context.modelInput.planning.visitWindow;
  let {start,end}=window;
@@ -58,7 +61,9 @@ function buildDay(template,stop,context,scenario,i,hotel,edge,dayIndex){
 }
 function segment(id,role,fromStopId,toStopId){
  return {id,role,fromStopId,toStopId,fromPlace:null,toPlace:null,mode:null,departAt:null,arriveAt:null,
-  timing:unknown,durationMinutes:null,duration:unknown,cost:null,costEvidence:unknown,alternatives:[],note:null};
+  timing:unknown,durationMinutes:null,duration:unknown,cost:null,costEvidence:unknown,alternatives:[
+   {mode:'rail',durationMinutes:null,duration:unknown,cost:null,costEvidence:unknown,note:'بديل تجريبي غير مؤكد'}
+  ],note:null};
 }
 function exampleCrossing(origin,first,scenario){
  if(!scenario?.dateLineCrossing||!origin?.zone||scenario.arrival)return null;
@@ -80,7 +85,7 @@ function addStop(result,stop,context,scenario,offset,count,template){
  const group={id:'stay-'+stop.id,stopId:stop.id,nights,options:[],chosenOptionId:null};
  if(nights.length)j.lodging.push(group);
  for(let i=0;i<count;i++){
-  const day=buildDay(template,stop,context,scenario,i,hotel,edge,offset+i);
+  const day=buildDay(template,stop,context,scenario,i,{hotel,edge},offset+i);
   if(!day){j.pendingTravelDates.push(dateAt(stop.arrivalDate,i));continue}
   days.push(day);
   j.dayBindings.push({dayId:day.id,stopId:stop.id,lodgingGroupId:nights.includes(day.date)?group.id:null});

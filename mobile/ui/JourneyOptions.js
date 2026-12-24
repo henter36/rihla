@@ -1,9 +1,24 @@
 import React from 'react';
+import {Linking,Pressable} from 'react-native';
 import {Banner,Card,Txt} from './components';
 import {useResultSource} from './fixture-context';
 const {sourceNote}=require('./unified-fixture-client.cjs');
 const {journeyRows,datedJourneyRows}=require('./whole-journey.cjs');
 
+function ModelDetails({entries}){
+ if(!entries?.length)return null;
+ return <>
+  <Txt weight="bold" accessibilityRole="header">تفاصيل ومصادر تحتاج تحققًا</Txt>
+  <Txt>وردت هذه المعلومات في الاقتراح. تحقّق من الأسعار والأوقات والتوفر قبل الحجز.</Txt>
+  {entries.map(({title,lines,sources},i)=><React.Fragment key={i+title}>
+   <Txt weight="semibold">{title}</Txt>
+   {lines.map((line,n)=><Txt key={n+line}>{line}</Txt>)}
+   {sources.map(url=><Pressable accessibilityRole="link" key={url} onPress={()=>Linking.openURL(url).catch(()=>{})}>
+    <Txt style={{textDecorationLine:'underline'}}>{url}</Txt>
+   </Pressable>)}
+  </React.Fragment>)}
+ </>;
+}
 export default function JourneyOptions({journey,datedJourney,dayId}){
  const source=sourceNote(useResultSource());
  if(!journey&&!datedJourney)return null;
@@ -20,5 +35,6 @@ export default function JourneyOptions({journey,datedJourney,dayId}){
    <Txt weight="semibold">{row.title}</Txt>
    {row.lines.map((line,i)=><Txt key={i+line}>{line}</Txt>)}
   </React.Fragment>)}
+  <ModelDetails entries={journey?.modelDetails?.find(d=>d.dayId===dayId)?.entries}/>
  </Card>;
 }

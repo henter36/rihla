@@ -34,10 +34,10 @@ function Chips({options,values,onToggle,label}){
  </View>;
 }
 
-function Field({label,value,onChange,placeholder,hint}){
+function Field({label,value,onChange,placeholder,hint,multiline=false}){
  return <View style={s.gap}>
   <Txt weight="semibold">{label}</Txt>
-  <TextInput accessibilityLabel={label} placeholder={placeholder} value={value} onChangeText={onChange} style={s.input}/>
+  <TextInput accessibilityLabel={label} placeholder={placeholder} value={value} onChangeText={onChange} multiline={multiline} style={[s.input,multiline&&{minHeight:96,textAlignVertical:"top"}]}/>
   {hint&&<Txt style={s.caption}>{hint}</Txt>}
  </View>;
 }
@@ -162,6 +162,8 @@ function Basics({form,onChange,item}){
  const auto=nt.zoneFor(form.destination);
  return <View style={s.gap}>
   <Field label="إلى أين؟" value={form.destination} onChange={v=>set('destination',v)} placeholder="مثال: إسطنبول"/>
+  {form.previewOnly&&<Field multiline label="رغباتك وقيود الرحلة" value={form.preferences??''} onChange={v=>set('preferences',v)}
+   placeholder="مثلاً، أفضّل المشي القصير وأرغب في رحلة يومية والعودة للمبيت"/>}
   {!form.wholeJourney&&!auto&&form.destination.trim()!==''&&<><Txt style={s.caption}>في أي بلد؟ نحتاجه لتوقيت الوجهة.</Txt>
    <Radio label="البلد" options={nt.ZONES} value={form.zone} onChange={v=>set('zone',v)}/></>}
   <DatePicker label="تاريخ البداية" value={form.startDate} onChange={v=>set('startDate',v)} min={pm.localToday()}/>
