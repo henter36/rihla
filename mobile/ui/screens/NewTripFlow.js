@@ -9,6 +9,7 @@ const f=require('../format.cjs');
 const pm=require('../picker-model.cjs');
 import {Radio} from '../PlaceSearch';
 import {RouteStep} from './EditFlow';
+import {PreviewFields,PreviewAction} from '../TravelerPreview';
 import PartialDraft from './PartialDraft';
 import ReferencePlan from '../ReferencePlan';
 const nt=require('../new-trip-model.cjs');
@@ -101,12 +102,12 @@ function MoreDetails({form,onChange}){
    <Txt weight="semibold">إيقاع اليوم</Txt>
    <Radio label="إيقاع اليوم" options={form.wholeJourney?[automaticChoice,...nt.PACES]:nt.PACES} value={form[paceKey]??''} onChange={v=>set(paceKey,v)}/>
    <Txt weight="semibold">التنقل</Txt>
-   {form.travelerCase?<Chips label="وسائل التنقل" options={modeChoices} values={form.travelModes??[]}
+   {form.travelerCase||form.previewOnly?<Chips label="وسائل التنقل" options={form.previewOnly?[...modeChoices,{value:'flight',label:'طيران'}]:modeChoices} values={form.travelModes??[]}
     onToggle={v=>set('travelModes',form.travelModes?.includes(v)?form.travelModes.filter(x=>x!==v):[...(form.travelModes??[]),v])}/>:
    <Radio label="التنقل" options={form.wholeJourney?[automaticChoice,...mobilityChoices]:mobilityChoices} value={form[modeKey]??''} onChange={v=>set(modeKey,v)}/> }
    <DayHours form={form} onChange={onChange}/>
    <FixedAppointments form={form} onChange={onChange}/>
-   {form.wholeJourney&&form.fixed?.length>0&&<>
+   {form.wholeJourney&&!form.previewOnly&&form.fixed?.length>0&&<>
     <Txt weight="semibold">توقيت المواعيد الثابتة</Txt>
     <Txt style={s.caption}>اختر التوقيت إذا كانت جميع مواعيدك في المنطقة الزمنية نفسها.</Txt>
     <Radio label="توقيت المواعيد الثابتة" options={[{value:'',label:'غير محدد'},...nt.ZONES.map(z=>({...z,label:z.label+' · '+z.value.split('/').at(-1).replaceAll('_',' ')}))]} value={form.appointmentZone??''} onChange={v=>set('appointmentZone',v)}/>
@@ -141,7 +142,7 @@ function DayBase({form,set}){
 }
 
 function TravelDetails({form,item,set}){
- const times=travelFields(item);
+ const times=item?travelFields(item):[];
  return <>
   {form.children>0&&Array.from({length:form.children},(_,i)=><Stepper key={i} label={'عمر الطفل '+(i+1)}
    min={0} max={17} value={form.childAges?.[i]??null} onChange={age=>{
@@ -152,7 +153,7 @@ function TravelDetails({form,item,set}){
    <Txt style={s.caption}>هذه مواعيد تجريبية. لا يلزم إدخال رقم رحلة أو حجز.</Txt>
    {times.map(({key,label})=><TimePicker key={key} label={label} value={form[key]??''} onChange={v=>set(key,v)}/>)}
   </Card>}
-  {item.scenario.totalBudget&&<Field label="ميزانية الرحلة كاملة بالريال" value={form.budget??''}
+  {item?.scenario.totalBudget&&<Field label="ميزانية الرحلة كاملة بالريال" value={form.budget??''}
    onChange={v=>set('budget',v)}/>}
  </>;
 }
@@ -170,8 +171,9 @@ function Basics({form,onChange,item}){
   <Txt weight="semibold">من المسافرون؟</Txt>
   <Stepper label="البالغون" value={form.adults??1} min={1} max={nt.MAX_PARTY} onChange={v=>set('adults',v)}/>
   <Stepper label="الأطفال" value={form.children??0} min={0} max={nt.MAX_PARTY} onChange={v=>set('children',v)}/>
-  {item&&<TravelDetails form={form} set={set} item={item}/> }
+  {(item||form.previewOnly)&&<TravelDetails form={form} set={set} item={item}/> }
   <DayBase form={form} set={set}/>
+  {form.previewOnly&&<PreviewFields Field={Field} form={form} set={set}/>}
   <MoreDetails form={form} onChange={onChange}/>
  </View>;
 }
@@ -292,7 +294,8 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  const [note,setNote]=useState(null),[modeNotes,setModeNotes]=useState([]);
  // Places Rihla found or the traveler changed, kept across draft edits so a deletion asks nothing again.
  const known=useRef(ap.emptyKnown());
- const form={...fields,travelerCase:api.travelerCase,wholeJourney:typeof api.acceptWholeJob==='function'};
+ const previewOnly=!!api.generalPreview;
+ const form={...fields,previewOnly,travelerCase:api.travelerCase,wholeJourney:previewOnly||typeof api.acceptWholeJob==='function'};
  const locality=String(draft?.trip?.destination??form.destination??'').trim();
  const call=(promise,then,onFail,errorText=nt.generationError)=>{
   setBusy(true);setError('');
@@ -302,7 +305,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   }).finally(()=>setBusy(false));
  };
 
- const formError=nt.check(form);
+ const formError=previewOnly?null:nt.check(form);
  // A draft the model planned end to end (#485) is reviewed and saved as it is: no place
  // picking or route review here, those are the model's (owner, 11 Dec).
  const stepFor=d=>rv.fromDraft(d)?'plan':'draft';
@@ -525,11 +528,12 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   </Card>}
   {step==='basics'&&!recoveringPilot&&<>{api.operatorPilot&&<Banner tone="info" text={api.calibrationLabel??PILOT_CASE}/>}<Basics form={form} item={api.travelerCase} onChange={setFields}/>
    {formError&&form.destination.trim()!==''&&<Txt style={s.caption}>{formError}</Txt>}
+   {previewOnly?<PreviewAction form={form} session={api.generalPreview}/>:<>
    {api.chargeNotice&&<Banner tone="info" text={api.chargeNotice}/>}
    <Button title="اقترح البرنامج" disabled={busy||!!formError} onPress={generate}/>
    <Txt style={s.caption}>{nt.SEND_NOTE}</Txt>
    {attempt&&<Button variant="outline" title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={checkPrevious}/>}
-   {!api.operatorPilot&&attempt&&error===nt.UNVERIFIED&&<Button variant="quiet" title="ابدأ طلبًا جديدًا" disabled={busy||!!formError} onPress={startOver}/>}</>}
+   {!api.operatorPilot&&attempt&&error===nt.UNVERIFIED&&<Button variant="quiet" title="ابدأ طلبًا جديدًا" disabled={busy||!!formError} onPress={startOver}/>}</>}</>}
 
   {step==='generating'&&<Card style={[s.gap,{alignItems:'center'}]}>
    <ActivityIndicator color={c.primary} accessibilityLabel="جارٍ التوليد"/>

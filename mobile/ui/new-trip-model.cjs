@@ -73,6 +73,20 @@ const SEND_NOTE = 'عند الضغط، تُرسل بيانات الرحلة ال
 const UNVERIFIED = 'تعذّر التحقق من طلبك السابق، ولم نرسل طلبًا جديدًا. استرجعه بعد قليل، أو ابدأ طلبًا جديدًا.';
 
 function buildRequest(form, requestId, now = Date.now()) {
+  return buildFields(form, requestId, now, form.wholeJourney ? gf.buildWholeGeneration : gf.buildGeneration);
+}
+function previewRequest(form, requestId, now = Date.now()) {
+  const body=buildFields({...form,wholeJourney:true},requestId,now,gf.previewFields);
+  const scenario=require('./general-traveler-fields.cjs').travelerScenario(form);
+  if(scenario)body.travelerScenario=scenario;
+  if(form.appointmentZone?.trim())body.planning.zone=form.appointmentZone.trim();
+  if(form.originCountry?.trim()&&body.origin)body.originCountry=form.originCountry.trim();
+  if(!body.fixedAppointments.length)delete body.fixedAppointments;
+  const prefs=body.activityPreferences;
+  if(!prefs.interests.length&&!prefs.maxDailyActivities&&!prefs.childAges)delete body.activityPreferences;
+  return body;
+}
+function buildFields(form, requestId, now, build) {
   const zone = form.wholeJourney ? undefined : zoneOf(form);
   if (!form.wholeJourney && !zone) throw new Error('اختر البلد ليُحسب توقيت الوجهة.');
   if (!Number.isInteger(form.days) || form.days < 1 || form.days > MAX_DAYS) throw new Error(`عدد الأيام من 1 إلى ${MAX_DAYS}.`);
@@ -80,13 +94,12 @@ function buildRequest(form, requestId, now = Date.now()) {
   const mode = form.wholeJourney ? form.wholeMode : form.mode;
   const max = PACES.find(p => p.value === pace)?.max;
   const point = form.wholeJourney && !form.basePlace.trim() && !form.dayPoint?.trim() ? undefined : dayBase(form);
-  const build = form.wholeJourney ? gf.buildWholeGeneration : gf.buildGeneration;
   const legacy = {appointmentZone: form.appointmentZone, selectedHours: form.selectedHours, origin: form.origin, destination: form.destination, startDate: form.startDate, endDate: endDate(form), basePlace: point, zone, mode: mode || undefined, start: form.start, end: form.end, interests: form.interests, maxDailyActivities: max ? String(max) : '', minGap: '', fixed: form.fixed ?? []};
   // «من المسافرون؟» (owner, 11 Dec): asked in the first step; GenerationInput.travelers.
   if (!Number.isInteger(form.adults) || form.adults < 1 || form.adults > MAX_PARTY) throw new Error(`عدد البالغين من 1 إلى ${MAX_PARTY}.`);
   if (!Number.isInteger(form.children) || form.children < 0 || form.children > MAX_PARTY) throw new Error(`عدد الأطفال من 0 إلى ${MAX_PARTY}.`);
-  const body = build(legacy, requestId, true, now);
-  if (form.wholeJourney && form.travelerCase) {
+  const body = build===gf.previewFields ? build(legacy,requestId,now) : build(legacy, requestId, true, now);
+  if (form.wholeJourney && (form.travelerCase || build===gf.previewFields)) {
     if (form.travelModes?.length) body.planning.mobility = {kind:'prefer', modes:[...form.travelModes]};
     if (form.children && form.childAges?.length) body.activityPreferences.childAges = form.childAges.slice(0,form.children);
   }
@@ -284,5 +297,5 @@ function resumeError(e) {
   return generationError(e);
 }
 
-module.exports = {MAX_PARTY, initialForm, buildRequest, attemptKey, SEND_NOTE, UNVERIFIED, check, endDate, zoneFor, zoneOf, draftView, draftSummary, generationError, editError, editRequest, optionsView, editPreviewView, ZONES, INTERESTS, PACES, MAX_DAYS,
+module.exports = {previewRequest,MAX_PARTY, initialForm, buildRequest, attemptKey, SEND_NOTE, UNVERIFIED, check, endDate, zoneFor, zoneOf, draftView, draftSummary, generationError, editError, editRequest, optionsView, editPreviewView, ZONES, INTERESTS, PACES, MAX_DAYS,
   PENDING_TTL_MS, pendingRecord, dayHours, setDayHour, readPending, pendingView, resumeError, reopenOnReturn};
