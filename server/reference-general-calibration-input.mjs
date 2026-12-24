@@ -45,7 +45,9 @@ function contractGaps(modelInput,scenario){
  if(scenario?.dateLineCrossing===true)gaps.push('DATE_LINE_NOT_PROVEN');
  return gaps;
 }
-function buildPreview(input,{model,runId}){
+// Shared server-only builder. The trusted session supplies runId and model.
+export function buildGeneralCalibrationPreview(input,{model,runId}){
+ if(!label(model))throw fail('GENERAL_CALIBRATION_MODEL_REQUIRED');
  const {travelerScenario,...form}=input;
  if(Object.hasOwn(form,'consent')||(travelerScenario!==undefined&&!scenarioValid(travelerScenario)))throw fail('GENERAL_CALIBRATION_INPUT_INVALID');
  if(travelerScenario?.arrival&&travelerScenario?.departure&&Date.parse(travelerScenario.arrival.earliest)>Date.parse(travelerScenario.departure.latest))throw fail('GENERAL_CALIBRATION_INPUT_INVALID');
@@ -81,7 +83,7 @@ export function createGeneralCalibrationPreviewStore({model}){
    if(session.final.inputFingerprint!==hash(input))throw fail('GENERAL_CALIBRATION_INPUT_LOCKED');
    return session.final;
   }
-  return buildPreview(input,{model,runId:session.runId});
+  return buildGeneralCalibrationPreview(input,{model,runId:session.runId});
  }
  function finalize(ownerId,input){
   const session=sessionFor(ownerId,input);

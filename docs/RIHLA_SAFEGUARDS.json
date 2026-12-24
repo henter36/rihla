@@ -1737,6 +1737,40 @@
       "gap": "قاعدة تشغيل محلية اختبارية، لا تسجيل HTTP أو إثبات مصادقة متصفح أو دفع، ولا تفويض حي. لا استرجاع أصل مزود من نتيجة اصطناعية. مدة الاحتفاظ الإنتاجية غير معتمدة هنا؛ يدير المشغّل ملفات الاختبار الخاصة."
     },
     {
+      "id": "research.general-rehearsal-server-access",
+      "area": "الرحلة الكاملة — المعايرة العامة",
+      "rule": "ربط المعاينة العامة بالسجل الدائم يقتصر على موائم خادمي اختباري صريح. يحدد المضيف الموثوق المالك والنموذج ومخرج المحاكاة JSON الثابت؛ لا يجري إرسال أو استدعاء دالة نقل أو اعتماد حي. يستخدم بناء الطلب نفسه من المدخل الفعلي فقط، ويولد السجل معرف الطلب والتشغيل. تثبيت المدخل يتطلب التطابق الحرفي مع بصمات المعاينة الأخيرة لنفس المالك والمعرفين وجسم الطلب؛ لا يقبل جسمًا أو لقطة أو مالكًا من المسافر. الاسترجاع يستخدم اللقطة القديمة ولا يعيد بناء الطلب عند تغير إعداد النموذج؛ لا إيصال مع فجوة العقد، ولا محاولة ثانية بعد انقطاع الرد. عرض الموائم يختار الحالة والفجوات والبصمات والإيصال والنتيجة الاصطناعية فقط، ولا يكشف جسم الطلب أو رمز الحجز الداخلي.",
+      "value": "testOnly؛ JSON fixture ثابت؛ صفر إرسال",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-24",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-8019127175"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-general-rehearsal-access.mjs",
+          "contains": "buildGeneralCalibrationPreview(input,{model,runId:state.runId})"
+        },
+        {
+          "file": "server/reference-general-rehearsal-access.mjs",
+          "contains": "requireBinding(expected,snapshot)"
+        },
+        {
+          "file": "server/reference-general-rehearsal-access.mjs",
+          "contains": "if(!claim.claimed)return publicView(claim)"
+        },
+        {
+          "file": "server/reference-general-rehearsal-access.mjs",
+          "contains": "REHEARSAL_SYNTHETIC_FIXTURE_REQUIRED"
+        },
+        {
+          "file": "tests/reference-general-rehearsal-access.test.mjs",
+          "contains": "the actual edited form alone is pinned, then one synthetic result survives restart and a lost reply"
+        }
+      ],
+      "gap": "الموائم داخلي؛ لا تسجيل HTTP أو مصادقة متصفح أو توصيل واجهة حقيقية أو صلاحية إنفاق بعد، وعقد الانطلاق المجهول وعبور خط التاريخ منفصلان."
+    },
+    {
       "id": "research.critical-source-budget",
       "area": "البحث والتخطيط",
       "rule": "تُستخدم السعة المتبقية من ميزانية صفحات الرحلة لفحص روابط المرشحات المنسوبة التي لم تُقرأ، ويُسجّل العدد الذي لم يُفحص. يقبل المنسق ميزانية موسعة داخلية صريحة مرتبطة ببصمة الاستعادة؛ لا يرفع الإعداد الافتراضي أو السقف المالي. يختار منسق التوليد الميزانية من إعداد داخلي موثوق عند بدء الطلب أو استرجاعه، وتحفظ القيمة غير الافتراضية مع المسودة وتعرض القيمة الفعلية بعد إعادة فتحها.",
