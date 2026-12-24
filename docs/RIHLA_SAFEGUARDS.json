@@ -1699,6 +1699,44 @@
       "gap": "عامل داخلي لدورة واحدة؛ موصل خطة المصادر الموثوقة والجدولة الإنتاجية لم يُفعّلا بعد."
     },
     {
+      "id": "research.general-rehearsal-durable-ledger",
+      "area": "الرحلة الكاملة — المعايرة العامة",
+      "rule": "السجل الدائم للمعاينة العامة تجريبي منعزل، لا يقرأ قاعدة الإنتاج أو تفويض الإرسال ولا ينفذ اتصالًا. ملف SQLite خاص بمالك نظام التشغيل في مجلد خاص، بلا متابعة روابط أو إعادة تهيئة ملف قائم. هوية المالك من سياق الخادم الموثوق. تحفظ لقطة الطلب والجسم وهوية المهمة ببصمتها ومعرفي تشغيل وطلب مستقلين؛ إيصال محاكاة واحد مرتبط بالبصمات، لا يمكن استبداله أو استعماله كاعتماد حي. حجز التنفيذ التجريبي ذري مرة واحدة، ورمز الحجز لا يخرج في الاسترجاع. لا تعاد المحاولة بعد فقد الرد أو إعادة تشغيل؛ تحفظ النتيجة الأصلية التجريبية، أو تعرض حالة غير محسومة إلى أن يكمل صاحب الحجز الأصلي.",
+      "value": "testOnly؛ mode=rehearsal؛ single_offline_rehearsal؛ صفر إرسال",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-24",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-8019127175"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-general-rehearsal-db.mjs",
+          "contains": "REHEARSAL_LEDGER_TEST_ONLY"
+        },
+        {
+          "file": "server/reference-general-rehearsal-ledger.mjs",
+          "contains": "WHERE owner_id=? AND request_id=?"
+        },
+        {
+          "file": "server/reference-general-rehearsal-ledger.mjs",
+          "contains": "scope:'single_offline_rehearsal'"
+        },
+        {
+          "file": "server/reference-general-rehearsal-ledger.mjs",
+          "contains": "claim_id IS NULL"
+        },
+        {
+          "file": "server/reference-general-rehearsal-ledger.mjs",
+          "contains": "return 'unknown_outcome'"
+        },
+        {
+          "file": "tests/reference-general-rehearsal-ledger.test.mjs",
+          "contains": "two independent Node processes contend for exactly one persisted rehearsal claim"
+        }
+      ],
+      "gap": "قاعدة تشغيل محلية اختبارية، لا تسجيل HTTP أو إثبات مصادقة متصفح أو دفع، ولا تفويض حي. لا استرجاع أصل مزود من نتيجة اصطناعية. مدة الاحتفاظ الإنتاجية غير معتمدة هنا؛ يدير المشغّل ملفات الاختبار الخاصة."
+    },
+    {
       "id": "research.critical-source-budget",
       "area": "البحث والتخطيط",
       "rule": "تُستخدم السعة المتبقية من ميزانية صفحات الرحلة لفحص روابط المرشحات المنسوبة التي لم تُقرأ، ويُسجّل العدد الذي لم يُفحص. يقبل المنسق ميزانية موسعة داخلية صريحة مرتبطة ببصمة الاستعادة؛ لا يرفع الإعداد الافتراضي أو السقف المالي. يختار منسق التوليد الميزانية من إعداد داخلي موثوق عند بدء الطلب أو استرجاعه، وتحفظ القيمة غير الافتراضية مع المسودة وتعرض القيمة الفعلية بعد إعادة فتحها.",
