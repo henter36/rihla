@@ -1,0 +1,100 @@
+// Isolated web rehearsal. No model transport, environment credential or case profile.
+import {createServer} from 'node:http';
+import {randomUUID,randomBytes} from 'node:crypto';
+import {mkdtempSync,realpathSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+
+
+import {openSessions} from '../../server/account-sessions.mjs';
+import {sessionTrips} from './general-session-trips.mjs';
+import {openRehearsal} from './general-rehearsal-client.mjs';
+import {startFlexiblePilotStaticWeb} from '../../server/flexible-pilot-web-static.mjs';
+
+const denied=(status=409)=>Object.assign(new Error('Rehearsal refused'),{status});
+function publicState(state){
+ const {result,...view}=state;
+ return view;
+}
+async function rehearsal(directory,ownerId){
+ const host=await openRehearsal(directory,ownerId),id=host.id;
+
+ const trips=sessionTrips(host);
+ async function get(path){
+  if(path===host.path)return publicState(await host.recover());
+  if(path==='/me/trips')return trips.list();
+  if(path==='/health')return {providerResponses:'synthetic',fixture:true,openaiConfigured:false};
+  if(path==='/itineraries/'+id)return trips.draft();
+  const match=/^\/trips\/([a-f0-9-]+)\/model$/.exec(path);
+  if(match)return trips.model(match[1]);
+  throw denied(404);
+ }
+ async function post(path,body){
+  if(path==='/itineraries/'+id+'/approve')return trips.save(body);
+  const match=/^\/trips\/([a-f0-9-]+)\/reference-visit-edit\/(preview|approve)$/.exec(path);
+  if(match)return trips.edit(match[1],match[2],body);
+  if(path.startsWith('/rehearsal/'))return publicState(await host.post(path,body));
+  throw denied(404);
+ }
+ return {get,post,executions:host.executions,close:host.close};
+}
+async function payload(req){
+ if(req.headers['content-type']?.split(';')[0]!=='application/json')throw denied(415);
+ let body='';
+ req.setEncoding('utf8');
+ for await(const chunk of req){body+=chunk;if(body.length>65536)throw denied(413)}
+ return JSON.parse(body);
+}
+function send(res,status,data){
+ res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+ res.end(JSON.stringify(data));
+}
+function lossStage(path){
+ if(path==='/rehearsal/run')return 'run';
+ if(path.endsWith('/reference-visit-edit/approve'))return 'edit';
+ if(path.startsWith('/itineraries/')&&path.endsWith('/approve'))return 'save';
+ return null;
+}
+export async function openGeneralWeb(directory,{loseResponse=false}={}){
+ const dropped=[];
+ const losses=loseResponse?new Set(['run','save','edit']):new Set();
+ const root=realpathSync(mkdtempSync(join(tmpdir(),'rihla-preview-')));
+ const path=join(root,'trips.sqlite'),ownerId=randomUUID();
+ const sessions=openSessions(path);
+ sessions.provision(ownerId);
+ const api=await rehearsal(root,ownerId);
+ let ticket=randomBytes(32).toString('hex'),base;
+ const server=createServer(async(req,res)=>{
+  try{
+   if(req.socket.remoteAddress!=='127.0.0.1')throw denied(403);
+   if(req.method==='POST'&&req.url==='/rehearsal/login'&&ticket&&req.headers.authorization==='Bearer '+ticket){
+    ticket=null;
+    const credential=sessions.issue(ownerId);
+    res.setHeader('Set-Cookie','rihla_rehearsal='+credential.token+'; HttpOnly; SameSite=Strict; Path=/');
+    return send(res,200,{authenticated:true});
+   }
+   const token=/(?:^|; )rihla_rehearsal=([^;]+)/.exec(req.headers.cookie??'')?.[1];
+   if(!token||sessions.resolve(token)?.id!==ownerId)throw denied(401);
+   if(req.method==='GET')return send(res,200,await api.get(req.url));
+   if(req.method!=='POST'||req.headers.origin!==base)throw denied(403);
+   const body=await payload(req);
+   if(sessions.resolve(token)?.id!==ownerId)throw denied(401);
+   const answer=await api.post(req.url,body);
+   const stage=lossStage(req.url);
+   if(losses.delete(stage)){
+    dropped.push(stage);
+    res.writeHead(200,{'Content-Type':'application/json','Content-Length':'256'});
+    res.write('{',()=>res.destroy());return;
+   }
+   send(res,200,answer);
+  }catch(error){send(res,error.status??422,{error:'REHEARSAL_REFUSED'})}
+ });
+ async function close(){
+  server.close();server.closeAllConnections();await api.close();sessions.close();
+  rmSync(root,{recursive:true,force:true});
+ }
+ try{
+  base=await startFlexiblePilotStaticWeb({server},resolve(directory),{port:0});
+  return {base,ticket,close,executions:api.executions,dropped:()=>[...dropped]};
+ }catch(error){await close();throw error}
+}

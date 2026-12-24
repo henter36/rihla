@@ -1,31 +1,32 @@
-// Chrome integration with the in-process preview store from #857. The test
-// export injects only {generalPreview} into newTripApi; no production bridge.
+// Chrome drives only visible controls. The host exchanges a single-use
+// launch ticket over HTTP. No page bindings, evaluation or request interception.
+import {openGeneralWeb} from './general-web-host.mjs';
+import {previewRecordedVisit} from './recorded-visit.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {chromium} from 'playwright-core';
-import {openLocalWeb,bindSession,copyProof,selectTravelerCase} from './launch-traveler-calibration.mjs';
-import {bindCase} from './traveler-web-metrics.mjs';
-import {createGeneralCalibrationPreviewStore} from '../../server/reference-general-calibration-input.mjs';
 import {INTERESTS} from '../ui/new-trip-model.cjs';
 import {modeChoices} from '../ui/traveler-case.cjs';
 
 const profiles=new URL('../../server/fixtures/general-calibration/',import.meta.url);
 const examples=readdirSync(profiles).filter(n=>n.endsWith('.json')).sort((a,b)=>a.localeCompare(b)).map(n=>JSON.parse(readFileSync(new URL(n,profiles))));
-const store=createGeneralCalibrationPreviewStore({model:'gpt-6.2-sol'});
-const owner='local-preview-test';
+const interactions=new WeakMap();
+function count(page,n=1){interactions.set(page,(interactions.get(page)??0)+n)}
 function controls(page){
- const click=name=>page.getByRole('button',{name,exact:typeof name==='string'}).click();
- const fill=(name,value)=>page.getByRole('textbox',{name,exact:true}).fill(value);
- const text=name=>page.getByText(name,{exact:true}).click();
+ const button=name=>page.getByRole('button',{name,exact:typeof name==='string'});
+ const click=name=>{count(page);return button(name).click()};
+ const fill=(name,value)=>{count(page);return page.getByRole('textbox',{name,exact:true}).fill(value)};
+ const text=name=>{count(page);return page.getByText(name,{exact:true}).click()};
  async function date(day){
   for(let i=0;i<6&&!await page.getByRole('button',{name:day,exact:true}).count();i++)await click('الشهر التالي');
   await click(day);
  }
  async function hour(label,value){
-  await page.getByRole('radiogroup',{name:label+': الساعة',exact:true}).getByRole('radio',{name:'الساعة '+value,exact:true}).click();
+  count(page);await page.getByRole('radiogroup',{name:label+': الساعة',exact:true}).getByRole('radio',{name:'الساعة '+value,exact:true}).click();
  }
- return {click,fill,text,date,hour};
+ const selectDay=n=>{count(page);return page.getByRole('tab',{name:new RegExp('^اليوم '+n+' ')}).click()};
+ return {click,fill,text,date,hour,button,selectDay};
 }
 async function firstStep(page,input){
  const {click,fill,text,date}=controls(page);
@@ -60,7 +61,7 @@ async function details(page,input){
   if(!at)continue;
   await click('أضف وقت '+label);
   await hour('وقت '+label,at.slice(11,13));
-  await fill('فرق توقيت '+label+' عن UTC',at.slice(19));
+
  }
  await click(/تفاصيل إضافية/);
  for(const interest of input.activityPreferences?.interests??[])await text(INTERESTS.find(x=>x.value===interest).label);
@@ -70,66 +71,161 @@ async function details(page,input){
   await fill('اسم الموعد',appt.title);
   await fill('المكان',appt.place);
   const n=1+(Date.parse(appt.date)-Date.parse(input.startDate))/86400000;
-  await page.getByText(new RegExp('^اليوم '+n+' ·')).click();
+  count(page);await page.getByText(new RegExp('^اليوم '+n+' ·')).click();
   await hour('الوقت',String(appt.start/60));
   if(appt.duration===120)await text('ساعتان');
   await click('أضفه');
  }
 }
-async function exercise(browser,web,host,item,mode,{input,label}){
+function read(page,path){
+ return page.waitForResponse(r=>r.url().endsWith(path)&&r.ok()).then(r=>r.json());
+}
+async function saveAndEdit(page,draft,lost){
+ const {click,button}=controls(page);
+ await page.getByRole('checkbox').click();
+ await button(/احفظ/).dblclick();
+ await click('رجوع إلى رحلاتي');
+ const [before]=await Promise.all([read(page,'/model'),click('افتح البرنامج')]);
+ assert.equal(before.revision,2);
+ assert.equal(before.requestId,draft.requestId);
+ assert.deepEqual(before.journey,draft.journey);
+ const change=await previewRecordedVisit(page,before.journey,controls(page));
+ const [after]=await Promise.all([read(page,'/model'),button('حفظ التعديل').dblclick()]);
+ await page.getByText('حُفظ وقت الزيارة في «رحلاتي».',{exact:true}).waitFor();
+ assert.equal(after.revision,3);
+ const expected=structuredClone(before);
+ expected.revision++;
+ const visits=expected.journey.referencePlan.days.flatMap(d=>d.visits);
+ visits.find(v=>v.id===change.id).start=change.start;
+ assert.deepEqual(after,expected);
+ if(lost){
+  await page.reload();
+  const [reopened]=await Promise.all([read(page,'/model'),click('افتح البرنامج')]);
+  assert.deepEqual(reopened,after);
+ }
+ const all=model=>model.journey.referencePlan.days.flatMap(d=>d.visits);
+ const fixed=model=>all(model).filter(v=>v.kind==='protected');
+ assert.deepEqual(fixed(after),fixed(before));
+ assert.equal(all(after).find(v=>v.id===change.id).start,change.start);
+ assert.deepEqual(after.journey.lodging,before.journey.lodging);
+ assert.deepEqual(after.journey.referencePlan.days.map(d=>d.legs),before.journey.referencePlan.days.map(d=>d.legs));
+ for(const key of ['outbound','return','intercity','windows'])assert.deepEqual(after.journey[key],before.journey[key]);
+ return {fixed:fixed(after).length,tripId:after.id,activityId:change.id,previousStart:change.preview.impact.previousStart,proposedStart:change.start};
+}
+async function exercise(browser,{label,input},lost){
+ const web=await openGeneralWeb(resolve(process.argv[2]),{loseResponse:lost});
  const page=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
- const session=store.createSession(owner),received=[];
+ page.setDefaultTimeout(8000);
+ const writes=[];
  try{
-  page.setDefaultTimeout(5000);
-  const counts=await bindCase(page,web.base,item,mode);
-  await bindSession(page,web.base,host);
-  await page.addInitScript(s=>{globalThis.previewSession=s},session);
-  await page.exposeBinding('previewFields',({frame},body)=>{
-   assert.ok(frame===page.mainFrame()&&frame.url()===web.base+'/');
-   received.push(body);
-   const {status,contractGaps,networkExecuted,dispatchApproved,requestId,runId}=store.preview(owner,body);
-   return {status,contractGaps,networkExecuted,dispatchApproved,requestId,runId};
-  });
+  const login=await page.request.post(web.base+'/rehearsal/login',{headers:{Authorization:'Bearer '+web.ticket}});
+  assert.equal(login.status(),200);
+  page.on('request',r=>{if(r.method()==='POST')writes.push({path:new URL(r.url()).pathname,body:r.postDataJSON()})});
   await page.goto(web.base+'/');
   await firstStep(page,input);
   await details(page,input);
-  assert.equal(received.length,0);
-  const button=page.getByRole('button',{name:'عاين مدخلات الرحلة'});
-  await button.dblclick();
-  await page.getByText(/تمت معاينة المدخلات|يمكنك ترك مدينة الانطلاق|لم نتحقق بعد|تعذرت معاينة الطلب/).first().waitFor();
-  assert.deepEqual(received,[{requestId:session.requestId,...input}]);
-  const preview=store.preview(owner,received[0]);
-  await verifyResult(page,preview,input);
-  console.log(JSON.stringify({label,status:preview.status,gaps:preview.contractGaps,interactions:counts().interactions}));
- }finally{await page.close()}
-}
-const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
-const {host,item,mode}=await selectTravelerCase('--simulate','MAD-SEV-CAL-04-20270122');
-const proof=copyProof(host,false);
-let web;
-try{
- web=await openLocalWeb(host,resolve(process.argv[2]),proof.intercept);
- const free={label:'free',input:{destination:'مسقط وصور',origin:'المنامة',travelers:{adults:2,children:0},
-  planning:{zone:'Asia/Muscat'},startDate:'2027-04-11',endDate:'2027-04-14',travelerScenario:{preferences:'زيارة أسواق ومشي قصير'}}};
- let failed=0;
- for(const example of [free,...examples]){
-  try{await exercise(browser,web,host,item,mode,example)}
-  catch(e){console.error(example.label,e.message.slice(0,820));failed++}
- }
- assert.equal(failed,0);
- assert.equal(proof.summary().submitted,0);
- assert.equal(proof.summary().injectedCalls,0);
-}finally{await browser.close();web?.server.close();web?.server.closeAllConnections();await host.close()}
-
-async function verifyResult(page,preview,input){
-  if(preview.requestBody){
-   assert.deepEqual(JSON.parse(preview.requestBody.input).travelerScenario,input.travelerScenario);
-   assert.ok((await page.locator('body').innerText()).includes('تمت معاينة المدخلات'));
-  }else{
-   const text=await page.locator('body').innerText();
-   assert.ok(preview.contractGaps.length);
-   assert.ok(!text.includes('تعذرت معاينة الطلب'));
-   if(!input.origin)assert.ok(text.includes('يمكنك ترك مدينة الانطلاق'));
-   if(input.travelerScenario.dateLineCrossing)assert.ok(text.includes('لم نتحقق بعد'));
+  const {button,click,fill}=controls(page);
+  const expected=[{path:'/rehearsal/sessions',body:{}}];
+  if(label==='free'){
+   await fill('رغباتك وقيود الرحلة','صيغة أولية');
+   const [old]=await Promise.all([read(page,'/rehearsal/preview'),click('عاين مدخلات الرحلة')]);
+   await button('اقترح البرنامج').waitFor();
+   await fill('رغباتك وقيود الرحلة',input.travelerScenario.preferences);
+   await button('عاين مدخلات الرحلة').waitFor();
+   assert.equal(await button('اقترح البرنامج').count(),0);
+   expected.push({path:'/rehearsal/preview',body:{input:{...input,requestId:old.requestId,travelerScenario:{preferences:'صيغة أولية'}}}});
   }
+  const [preview]=await Promise.all([read(page,'/rehearsal/preview'),button('عاين مدخلات الرحلة').dblclick()]);
+  count(page,2);
+  const payload={requestId:preview.requestId,...input};
+  assert.deepEqual(writes,[...expected,{path:'/rehearsal/preview',body:{input:payload}}]);
+  const evidence={label,lost,payload,inputFingerprint:preview.inputFingerprint,requestFingerprint:preview.requestFingerprint,
+   throughPreview:interactions.get(page),gaps:preview.contractGaps};
+  assert.equal(preview.status,'preview');
+  assert.equal(preview.locked,false);
+  const recovery=read(page,lost?'/rehearsal/sessions/'+preview.requestId:'/rehearsal/run').catch(()=>null);
+  const draftRead=page.waitForResponse(r=>r.url().endsWith('/itineraries/'+preview.requestId)).catch(()=>null);
+  await button('اقترح البرنامج').waitFor();
+  const started=Date.now();
+  await button('اقترح البرنامج').dblclick();
+  count(page,2);
+  if(lost){
+   await page.getByText(/تعذر التحقق من النتيجة/).first().waitFor();
+   await click('استرجع الطلب السابق دون بحث جديد');
+  }
+  const recorded=await recovery;
+  assert.equal(recorded.status,'completed');
+  assert.deepEqual(recorded.binding,preview.binding);
+  assert.equal(recorded.networkExecuted,false);
+  assert.equal(recorded.dispatchApproved,false);
+  assert.equal(writes.filter(w=>w.path==='/rehearsal/run').length,1);
+  assert.equal(web.executions(),1);
+  const response=await draftRead;
+  assert.equal(response?.status(),200);
+  await page.getByTestId('traveler-program').waitFor();
+  const firstTableMs=Date.now()-started,throughTable=interactions.get(page);
+  const draft=await response.json();
+  assert.equal(recorded.review?.status,'conditional',JSON.stringify(recorded.review?.issues));
+  assert.equal(draft.canApprove,recorded.review.canSave);
+  assert.deepEqual(writes.filter(w=>w.path==='/rehearsal/finalize').map(w=>w.body),[{input:payload,binding:preview.binding}]);
+  assert.equal(writes.filter(w=>w.path==='/itineraries/jobs').length,0);
+  const {journey}=draft;
+  assert.equal(journey.origin?.city,input.origin);
+  assert.equal(journey.estimatedTotalCost,null);
+  const protectedRows=journey.referencePlan.days.flatMap(day=>day.visits.filter(v=>v.kind==='protected')
+   .map(v=>({date:day.date,start:v.start,duration:v.durationMinutes,title:v.title,place:v.place.name})));
+  assert.deepEqual(protectedRows,input.fixedAppointments??[]);
+  assert.ok(journey.referencePlan.days.some(day=>day.visits.some(v=>v.kind==='place')));
+  assert.equal(journey.referencePlan.days.length+journey.pendingTravelDates.length,1+(Date.parse(input.endDate)-Date.parse(input.startDate))/86400000);
+  const stops=journey.stops.map(stop=>stop.city);
+  const expectedCities={'CAL-11':['روما','فلورنسا','البندقية'],'CAL-12':['زيورخ','إنترلاكن','لوسيرن'],
+   'CAL-14':['القاهرة','الأقصر'],'CAL-16':['سيول','بوسان']};
+  assert.deepEqual(stops,expectedCities[label]??[input.destination]);
+  assert.equal(journey.intercity.length,stops.length-1);
+  for(let i=1;i<stops.length;i++){
+   await click(new RegExp('^'+stops[i]+' ·'));
+   await page.getByText('من '+stops[i-1]+' إلى '+stops[i],{exact:true}).waitFor();
+  }
+  if(input.travelerScenario.dateLineCrossing){
+   await page.getByText(/مثال اصطناعي لعبور خط التاريخ/).waitFor();
+   const crossing=journey.outbound.segment;
+   assert.ok(Date.parse(crossing.arriveAt)>Date.parse(crossing.departAt));
+   assert.ok(crossing.arriveAt.slice(11,16)<crossing.departAt.slice(11,16));
+  }
+  if(!draft.canApprove){
+   await page.getByText(/البرنامج متاح للمعاينة/).waitFor();
+   assert.equal(await button(/احفظ/).count(),0);
+   console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,canSave:false,executions:web.executions(),paid:0}));
+   return false;
+  }
+  const edit=await saveAndEdit(page,draft,lost);
+  const drops=web.dropped();
+  assert.deepEqual(drops,lost?['run','save','edit']:[]);
+  const approvals=writes.filter(w=>w.path.endsWith('/approve')).map(w=>w.path);
+  assert.deepEqual(approvals,['/itineraries/'+preview.requestId+'/approve','/trips/'+edit.tripId+'/reference-visit-edit/approve']);
+  assert.equal(edit.fixed,input.fixedAppointments?.length??0);
+  assert.deepEqual(writes.filter(w=>w.path==='/rehearsal/finalize').map(w=>w.body.input),[payload]);
+  assert.equal(writes.filter(w=>w.path==='/rehearsal/run').length,1);
+  assert.equal(writes.filter(w=>w.path==='/itineraries/jobs').length,0);
+  assert.equal(web.executions(),1);
+  console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,...edit,drops,approvals,reopenedAfterReload:lost,revision:3,executions:web.executions(),paid:0}));
+  return true;
+ }finally{await page.close();await web.close()}
 }
+const free={label:'free',input:{destination:'مسقط',origin:'دبي',travelers:{adults:2,children:0},
+ planning:{zone:'Asia/Muscat'},startDate:'2027-04-11',endDate:'2027-04-14',
+ travelerScenario:{preferences:'أسواق شعبية ومشي قصير'},
+ fixedAppointments:[{date:'2027-04-11',title:'موعد محمي',place:'مسقط',start:1140,duration:60}]}};
+const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
+try{
+ let failed=0,blocked=0;
+ for(const example of [free,...examples]){
+  try{
+   for(const lost of [false,true])if(!await exercise(browser,example,lost))blocked++;
+  }catch(e){console.error(example.label,e.stack.slice(0,900));failed++}
+ }
+ console.log(JSON.stringify({failed,blocked}));
+ assert.equal(failed,0);
+ if(process.argv.includes('--verify-read-only'))assert.equal(blocked,22);
+ else assert.equal(blocked,0);
+}finally{await browser.close()}

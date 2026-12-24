@@ -1,0 +1,88 @@
+// Adapt the authenticated V4 HTTP responses to existing traveler views.
+// No local trip persistence, no reconstruction from a profile or approval body.
+import {isDeepStrictEqual} from 'node:util';
+import {projectUnverifiedReferenceDraft} from '../../server/reference-draft-projection.mjs';
+
+function requireMatch(ok){
+ if(!ok)throw Object.assign(new Error('Rehearsal readback mismatch'),{status:409});
+}
+function projected(claims,input){
+ requireMatch(claims?.schemaVersion===4&&claims.result==='plan');
+ const {plan}=projectUnverifiedReferenceDraft(claims);
+ return {...claims.journey,version:'synthetic-rehearsal',referencePlan:plan,
+  startDate:input.startDate,endDate:input.endDate,travelers:input.travelers,
+  windows:input.travelerScenario??{},bookingExecuted:false};
+}
+function summary({id,revision,requestId,journey:j}){
+ const days=j.referencePlan.days;
+ return {id,revision,requestId,kind:'private_reference_trip',destination:j.stops.map(s=>s.city).join(' — '),
+  phase:'before',startDate:j.startDate,endDate:j.endDate,zone:days[0].zone,
+  travelers:j.travelers.adults+j.travelers.children,travelerParty:j.travelers,
+  stages:{plan:{done:days.length,total:days.length},book:{done:null,total:null},link:{done:null,total:null},
+   manage:{done:null,total:null}},actionCount:0,image:null};
+}
+function eligible(review){
+ return review?.status==='conditional'&&review.canSave===true&&review.issues.length===0;
+}
+function impactFor(journey,command){
+ const {activityId,proposedStart}=command;
+ const day=journey.referencePlan.days.find(d=>d.visits.some(v=>v.id===activityId));
+ const visit=day?.visits.find(v=>v.id===activityId);
+ requireMatch(visit?.kind==='place'&&visit.protectedActivityId===null);
+ const next=day.visits[day.visits.indexOf(visit)+1];
+ const legs=day.legs.filter(l=>l.fromId===activityId||l.toId===activityId).map(l=>{
+  const times={departAt:l.departAt,arriveAt:l.arriveAt};
+  return {id:l.id,mode:l.mode,durationMinutes:l.durationMinutes,before:times,after:times,changed:false};
+ });
+ const outgoing=day.legs.find(l=>l.fromId===activityId);
+ requireMatch(legs.length===2&&outgoing?.departAt);
+ const departure=Number(outgoing.departAt.slice(11,13))*60+Number(outgoing.departAt.slice(14,16));
+ const proposedEnd=proposedStart+visit.durationMinutes;
+ requireMatch(departure>=proposedEnd);
+ return {dayId:day.id,previousStart:visit.start,proposedStart,proposedEnd,legs,gapMinutes:departure-proposedEnd,
+  nextActivityId:next?.id??null,nextProtected:next?.kind==='protected',openingHoursVerified:false};
+}
+export function sessionTrips(host){
+ const {id,trips}=host;
+ let reviewed;
+ async function draft(){
+  const {claims,context,review}=await host.result();
+  const journey=projected(claims,context.input);
+  reviewed=eligible(review)?claims:null;
+  return {status:'itinerary_draft',requestId:id,trip:{revision:1},canApprove:eligible(review),review,journey,bookingExecuted:false};
+ }
+ async function model(key){
+  const trip=await trips.detail(key);
+  requireMatch(trip?.requestId===id&&trip.id===key&&Number.isSafeInteger(trip.revision));
+  const {context}=await host.result();
+  return {id:key,kind:'private_reference_trip',requestId:id,revision:trip.revision,journey:projected(trip.plan,context.input)};
+ }
+ async function list(){
+  const items=await trips.list();
+  const matching=items.filter(item=>item.requestId===id);
+  return {trips:await Promise.all(matching.map(async item=>summary(await model(item.id))))};
+ }
+ async function save(body){
+  requireMatch(isDeepStrictEqual(body,{saveMode:'planning',baseRevision:1,acceptTentativeActivities:true}));
+  const {claims,review}=await host.result();
+  requireMatch(eligible(review)&&isDeepStrictEqual(claims,reviewed));
+  const {binding}=await host.recover();
+  const receipt=await trips.save(binding);
+  requireMatch(receipt.status==='saved'&&receipt.bookingExecuted===false&&receipt.trip?.id);
+  return receipt;
+ }
+ async function edit(key,action,body){
+  const {previewFingerprint,...fields}=body;
+  requireMatch(!Object.hasOwn(fields,'tripId'));
+  const command={...fields,tripId:key};
+  const current=await model(key);
+  requireMatch(current.revision===command.baseRevision);
+  if(action==='approve')return trips.approve(command,previewFingerprint);
+  const reply=await trips.preview(command);
+  const impact=impactFor(current.journey,command);
+  requireMatch(reply.status==='visit_edit_preview'&&reply.bookingExecuted===false&&reply.previewFingerprint&&
+   reply.previousStart===impact.previousStart&&Object.keys(command).every(k=>command[k]===reply[k]));
+  return {...command,impact,previewFingerprint:reply.previewFingerprint,status:'visit_edit_preview',bookingExecuted:false};
+ }
+ return {draft,model,list,edit,save};
+}

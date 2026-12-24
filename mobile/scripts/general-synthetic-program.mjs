@@ -1,0 +1,116 @@
+// Deterministic V4 rehearsal claims derived only from the submitted form.
+// This example exercises the traveler flow, not geographic or booking quality.
+import {referenceWholeInput} from '../../server/reference-whole-input.mjs';
+
+import {rawPlan} from '../../tests/helpers/reference-whole-model-fixture.mjs';
+import {zoneFor} from '../ui/new-trip-model.cjs';
+
+const unknown={basis:'unknown',citations:[]};
+const place=name=>({name,address:null,identity:unknown,location:unknown});
+const pad=n=>String(n).padStart(2,'0');
+const dateAt=(start,i)=>new Date(Date.parse(start)+i*86400000).toISOString().slice(0,10);
+const minutes=stamp=>Number(stamp.slice(11,13))*60+Number(stamp.slice(14,16));
+export function localStamp(day,m){
+ const time=pad(Math.floor(m/60))+':'+pad(m%60);
+ const local=day.date+'T'+time+':00';
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:day.zone,timeZoneName:'longOffset'}).formatToParts(new Date(local+'Z'));
+ const offset=parts.find(p=>p.type==='timeZoneName').value.slice(3)||'Z';
+ const stamp=local+offset;
+ const clock=new Intl.DateTimeFormat('en-GB',{timeZone:day.zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ if(clock.format(new Date(stamp))!==time)throw new Error('LOCAL_TIME_UNRESOLVED');
+ return stamp;
+}
+function makeLegs(template,day){
+ const path=[day.id+':start',...day.visits.map(v=>v.id),day.id+':end'];
+ return path.slice(1).map((toId,i)=>{
+  const prev=day.visits[i-1],start=prev?prev.start+prev.durationMinutes+(prev.kind==='place'?15:0):day.start;
+  return {...template,id:day.id+'-leg'+i,mode:'walk',fromId:path[i],toId,
+   departAt:localStamp(day,start),arriveAt:localStamp(day,start+10),durationMinutes:10};
+ });
+}
+function visitsFor(template,day,appointments){
+ const visits=appointments.filter(a=>a.date===day.date).map((a,i)=>({...template,id:day.id+'-fixed'+i,
+  kind:'protected',protectedActivityId:a.id,title:a.title,place:place(a.place),start:a.start,durationMinutes:a.durationMinutes}));
+ for(let start=Math.max(600,day.start+15);start+75<=day.end;start+=15){
+  if(!visits.every(v=>start+75<=v.start||start>=v.start+v.durationMinutes+15))continue;
+  visits.push({...template,id:day.id+'-visit',title:'زيارة تجريبية في '+day.city,place:place(day.city),
+   kind:'place',protectedActivityId:null,start,durationMinutes:45});
+  break;
+ }
+ return visits.sort((a,b)=>a.start-b.start);
+}
+function buildDay(template,stop,context,scenario,i,hotel,edge,dayIndex){
+ const date=dateAt(stop.arrivalDate,i),first=i===0,last=date===stop.departureDate;
+ const window=context.modelInput.planning.visitWindow;
+ let {start,end}=window;
+ for(const fixed of context.ownedAppointments.filter(a=>a.date===date)){
+  if(window.startBasis==='default')start=Math.max(0,Math.min(start,fixed.start-15));
+  if(window.endBasis==='default')end=Math.min(1439,Math.max(end,fixed.start+fixed.durationMinutes+15));
+ }
+ if(scenario?.arrival?.earliest.startsWith(date))start=Math.max(start,minutes(scenario.arrival.earliest)+15);
+ if(scenario?.departure?.latest.startsWith(date))end=Math.min(end,minutes(scenario.departure.latest)-15);
+ if(start>=end)return null;
+ const day={...template,id:'day'+dayIndex,date,city:stop.city,zone:stop.zone,start,end,
+  startPlace:first?edge:hotel,endPlace:last?edge:hotel,preliminaryOptions:[],freeTimeNote:null};
+ day.visits=visitsFor(template.visits[0],day,context.ownedAppointments);
+ day.legs=makeLegs(template.legs[0],day);
+ return day;
+}
+function segment(id,role,fromStopId,toStopId){
+ return {id,role,fromStopId,toStopId,fromPlace:null,toPlace:null,mode:null,departAt:null,arriveAt:null,
+  timing:unknown,durationMinutes:null,duration:unknown,cost:null,costEvidence:unknown,alternatives:[],note:null};
+}
+function exampleCrossing(origin,first,scenario){
+ if(!scenario?.dateLineCrossing||!origin?.zone||scenario.arrival)return null;
+ const departAt=localStamp({date:first.arrivalDate,zone:origin.zone},1140);
+ const arriveAt=localStamp({date:first.arrivalDate,zone:first.zone},480);
+ const durationMinutes=(Date.parse(arriveAt)-Date.parse(departAt))/60000;
+ if(durationMinutes<=0)return null;
+ return {...segment('example-out','outbound','origin',first.id),departAt,arriveAt,durationMinutes,
+  timing:unknown,duration:unknown,
+  note:'مثال اصطناعي لعبور خط التاريخ، لا يمثل رحلة متاحة'};
+}
+function addStop(result,stop,context,scenario,offset,count,template){
+ const {days,journey:j}=result,previous=j.stops.at(-1);
+ if(previous)j.intercity.push(segment('transfer-'+stop.id,'intercity',previous.id,stop.id));
+ j.stops.push(stop);
+ const edge=place('نقطة الانتقال غير محددة');
+ const hotel=place(context.modelInput.planning.basePlace??'مبيت غير محدد');
+ const nights=Array.from({length:count-1},(_,i)=>dateAt(stop.arrivalDate,i));
+ const group={id:'stay-'+stop.id,stopId:stop.id,nights,options:[],chosenOptionId:null};
+ if(nights.length)j.lodging.push(group);
+ for(let i=0;i<count;i++){
+  const day=buildDay(template,stop,context,scenario,i,hotel,edge,offset+i);
+  if(!day){j.pendingTravelDates.push(dateAt(stop.arrivalDate,i));continue}
+  days.push(day);
+  j.dayBindings.push({dayId:day.id,stopId:stop.id,lodgingGroupId:nights.includes(day.date)?group.id:null});
+ }
+}
+function journeyClaims(input,context,scenario){
+ const template=rawPlan().days[1];
+ const zone=input.planning.zone||zoneFor(input.destination);
+ if(!zone)throw new Error('TIME_ZONE_UNRESOLVED');
+ const origin=input.origin?{city:input.origin,country:input.originCountry??null,zone:zoneFor(input.origin)}:null;
+ const returnCity=scenario?.returnCity?{city:scenario.returnCity,country:null,zone:zoneFor(scenario.returnCity)}:null;
+ const j={origin,returnCity,stops:[],intercity:[],lodging:[],dayBindings:[],pendingTravelDates:[],estimatedTotalCost:null};
+ const result={schemaVersion:4,result:'plan',question:null,days:[],journey:j};
+ const cities=input.destination.split(/[،,→]| و/u).map(city=>city.trim()).filter(city=>city.length);
+ if(!cities.length||cities.length>context.tripDays)throw new Error('REHEARSAL_STOPS_UNRESOLVED');
+ let cursor=0;
+ for(const [i,city] of cities.entries()){
+  const count=Math.ceil((context.tripDays-cursor)/(cities.length-i));
+  const stop={id:'stop'+i,city,country:null,zone,arrivalDate:dateAt(input.startDate,cursor),departureDate:dateAt(input.startDate,cursor+count-1)};
+  addStop(result,stop,context,scenario,cursor,count,template);
+  cursor+=count;
+ }
+ const first=j.stops[0];
+ j.outbound={stopId:first.id,place:null,segment:exampleCrossing(origin,first,scenario)};
+ j.return={stopId:j.stops.at(-1).id,place:null,segment:null};
+ return result;
+}
+export function syntheticProgram(input){
+ const {travelerScenario,...submitted}=input;
+ const context=referenceWholeInput(submitted,{rehearsal:true});
+ const claims=journeyClaims(submitted,context,travelerScenario);
+ return {claims,context:{input,ownedAppointments:context.ownedAppointments}};
+}

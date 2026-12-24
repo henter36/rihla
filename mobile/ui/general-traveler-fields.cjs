@@ -1,6 +1,7 @@
 // Rehearsal data only. No access to the session, profile, credentials or network.
 // Preserve wall times separately from the explicit offsets supplied by the traveler.
 // Never infer the destination's time from the browser.
+const {localPoint}=require('./traveler-local-time.cjs');
 const digits=s=>String(s).trim().replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace('٫','.');
 function stamp({date,time,offset}){
  if(!offset)throw new Error('أدخل فرق التوقيت المحلي لحفظ وقت السفر. لم يُرسل الطلب.');
@@ -13,9 +14,10 @@ function stamp({date,time,offset}){
  }
  return iso;
 }
-function interval({from,to}){
+function interval({from,to},zone){
  if(!from)throw new Error('أدخل بداية الفترة أو احذفها.');
- const earliest=stamp(from),latest=to?stamp(to):earliest;
+ const resolve=p=>stamp(localPoint({...p,time:digits(p.time)},zone));
+ const earliest=resolve(from),latest=to?resolve(to):earliest;
  if(Date.parse(earliest)>Date.parse(latest))throw new Error('نهاية الفترة تسبق بدايتها.');
  return {earliest,latest};
 }
@@ -33,7 +35,7 @@ function travelerScenario(fields){
   if(value)result[key]=value;
  }
  for(const key of ['arrival','departure']){
-  if(fields[key])result[key]=interval(fields[key]);
+  if(fields[key])result[key]=interval(fields[key],fields[key].customZone?null:fields.appointmentZone);
  }
  if(result.arrival&&result.departure&&Date.parse(result.arrival.earliest)>Date.parse(result.departure.latest)){
   throw new Error('المغادرة تسبق الوصول. راجع التوقيت المحلي والتاريخ.');
