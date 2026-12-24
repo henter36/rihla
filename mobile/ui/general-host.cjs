@@ -1,0 +1,41 @@
+// The session comes from the loopback host. This build cannot select a live source.
+const {editApi}=require('./visit-readback.cjs');
+const {sameJson}=require('./program-refresh.cjs');
+function validate(state,session){
+ if(state?.mode!=='rehearsal'||state.networkExecuted!==false||state.dispatchApproved!==false||
+    !state.requestId||!state.runId||state.requestId===state.runId)throw new Error('Unexpected rehearsal');
+ if(session&&(state.requestId!==session.requestId||state.runId!==session.runId))throw new Error('Session changed');
+ return state;
+}
+async function openGeneralWebSource(host){
+ const base=host.location.origin;
+ if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(base))throw new Error('Loopback required');
+ async function call(method,path,body){
+  const url=new URL(path,base);
+  if(url.origin!==base)throw new Error('Unexpected origin');
+  const r=await host.fetch(url.href,{method,credentials:'same-origin',redirect:'error',cache:'no-store',
+   headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+  if(!r.ok)throw Object.assign(new Error('Rehearsal unavailable'),{status:r.status});
+  return r.json();
+ }
+ const get=path=>call('GET',path),post=(path,body)=>call('POST',path,body);
+ const session=validate(await post('/rehearsal/sessions',{}));
+ const {requestId,runId}=session;
+ const checked=async promise=>validate(await promise,session);
+ async function run(input,binding){
+  const locked=await checked(post('/rehearsal/finalize',{input,binding}));
+  if(!locked.locked||!sameJson(binding,locked.binding))throw new Error('Binding changed');
+  return resume(locked);
+ }
+ async function resume(state){
+  if(state.status!=='preview_locked')return state;
+  return checked(post('/rehearsal/run',{requestId,binding:state.binding}));
+ }
+ const generalPreview={requestId,runId,locked:session.locked,
+  preview:input=>checked(post('/rehearsal/preview',{input})),run,
+  recover:()=>checked(get('/rehearsal/sessions/'+encodeURIComponent(requestId))),resume,
+  read:()=>get('/itineraries/'+requestId)};
+ const saved=session.locked&&(await get('/me/trips')).trips.length>0;
+ return {get,post,generalPreview,generalSaved:saved,visitEdit:editApi(call)};
+}
+module.exports={openGeneralWebSource};

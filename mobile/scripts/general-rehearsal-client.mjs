@@ -1,0 +1,59 @@
+// One private account and one request per launch. The bearer stays on loopback.
+// Reopen the same ledger with a fixture only after the server locks the form.
+import {isDeepStrictEqual} from 'node:util';
+import {createGeneralRehearsalWebServer} from '../../server/reference-general-rehearsal-web.mjs';
+import {syntheticProgram} from './general-synthetic-program.mjs';
+
+const refused=(status=409)=>Object.assign(new Error('Rehearsal unavailable'),{status});
+async function connect(directory,owner,fixtures,reopen){
+ const host=createGeneralRehearsalWebServer({directory,testOnly:true,owners:[owner],model:'synthetic-only',
+  syntheticResponses:fixtures,reopen});
+ const base=await host.listen();
+ async function request(path,body){
+  const r=await fetch(base+path,{method:body?'POST':'GET',redirect:'error',headers:{
+   Authorization:'Bearer '+host.accounts[0].token,'Content-Type':'application/json'},
+   body:body?JSON.stringify(body):undefined});
+  if(!r.ok)throw refused(r.status);
+  return r.json();
+ }
+ return {request,close:()=>host.close()};
+}
+export async function openRehearsal(directory,owner){
+ let client=await connect(directory,owner,{},false);
+ const session=await client.request('/rehearsal/sessions',{});
+ const id=session.requestId,path='/rehearsal/sessions/'+id;
+ const recover=()=>client.request(path);
+ let program,executions=0,tail=Promise.resolve();
+ async function finalize(body){
+  const locked=await client.request('/rehearsal/finalize',body);
+  if(locked.status!=='preview_locked'||program)return locked;
+  const prepared=syntheticProgram(body.input);
+  const next=await connect(directory,owner,{[locked.requestFingerprint]:prepared.claims},true);
+  await client.close();
+  client=next;
+  program=prepared;
+  return locked;
+ }
+ async function dispatch(route,body){
+  if(route==='/rehearsal/sessions'&&isDeepStrictEqual(body,{}))return recover();
+  if(route==='/rehearsal/preview'&&body.input?.requestId===id)return client.request(route,body);
+  if(route==='/rehearsal/finalize'&&body.input?.requestId===id)return finalize(body);
+  if(route!=='/rehearsal/run'||body.requestId!==id||!program)throw refused();
+  const before=await recover();
+  const state=await client.request(route,body);
+  if(before.status==='preview_locked'&&state.status==='completed')executions++;
+  return state;
+ }
+ function post(route,body){
+  const action=tail.then(()=>dispatch(route,body));
+  tail=action.catch(()=>undefined);
+  return action;
+ }
+ async function result(){
+  const state=await recover();
+  if(state.status!=='completed'||state.result?.origin!=='injected_rehearsal'||
+   !program||!isDeepStrictEqual(state.result.response,program.claims))throw refused();
+  return {claims:state.result.response,context:program.context};
+ }
+ return {id,path,post,recover,result,executions:()=>executions,close:()=>client.close()};
+}

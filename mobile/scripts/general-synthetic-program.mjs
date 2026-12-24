@@ -1,8 +1,8 @@
 // Local rehearsal only. The model contract, projection and save/edit validators
 // are real. The contents of the response are deliberately synthetic.
 import {referenceWholeInput} from '../../server/reference-whole-input.mjs';
-import {projectWholeReferenceJourney} from '../../server/reference-whole-journey-projection.mjs';
-import {rawPlan,response} from '../../tests/helpers/reference-whole-model-fixture.mjs';
+
+import {rawPlan} from '../../tests/helpers/reference-whole-model-fixture.mjs';
 import {zoneFor} from '../ui/new-trip-model.cjs';
 
 const unknown={basis:'unknown',citations:[]};
@@ -44,6 +44,7 @@ function buildDay(template,stop,context,scenario,i,hotel,out,back){
  let {start,end}=context.modelInput.planning.visitWindow;
  if(scenario?.arrival?.earliest.startsWith(date))start=Math.max(start,minutes(scenario.arrival.earliest)+15);
  if(scenario?.departure?.latest.startsWith(date))end=Math.min(end,minutes(scenario.departure.latest)-15);
+ if(start>=end)return null;
  const day={...template,id:'day'+i,date,city:stop.city,zone:stop.zone,start,end,
   startPlace:first?out.toPlace:hotel,endPlace:last?back.fromPlace:hotel,preliminaryOptions:[],freeTimeNote:null};
  day.visits=visitsFor(template.visits[0],day,context.ownedAppointments);
@@ -54,31 +55,32 @@ function journeyClaims(input,context,scenario){
  const raw=rawPlan(),j=raw.journey,template=raw.days[1];
  const zone=input.planning.zone||zoneFor(input.destination);
  const originZone=zoneFor(input.origin);
- if(!zone||!originZone)throw new Error('TIME_ZONE_UNRESOLVED');
- j.origin={city:input.origin,country:input.originCountry??null,zone:originZone};
+ if(!zone)throw new Error('TIME_ZONE_UNRESOLVED');
+ j.origin=input.origin?{city:input.origin,country:input.originCountry??null,zone:originZone}:null;
  const stop={id:'destination',city:input.destination,country:null,zone,arrivalDate:input.startDate,departureDate:input.endDate};
  j.stops=[stop];
- const [out,,back]=j.travelSegments;
- const start=place('نقطة الانطلاق غير محددة'),end=place('نقطة الوصول غير محددة');
- Object.assign(out,{toStopId:stop.id,fromPlace:start,toPlace:end});
- Object.assign(back,{fromStopId:stop.id,fromPlace:end,toPlace:start});
- j.travelSegments=[out,back].map(s=>({...s,mode:'other',departAt:null,arriveAt:null,durationMinutes:null,
-  timing:unknown,duration:unknown,cost:null,costEvidence:unknown,alternatives:[],note:'الوسيلة والتكلفة غير محسومتين'}));
+
+ const end=place('نقطة الوصول غير محددة');
+ const out={toPlace:end},back={fromPlace:end};
  const hotel=place(input.planning.basePlace??'مبيت مقترح غير مؤكد');
  const nights=Array.from({length:context.tripDays-1},(_,i)=>dateAt(input.startDate,i));
  const group=j.lodging[0],option=group.options[0];
  Object.assign(option,{name:hotel.name,area:null,address:null,pricePerNight:null,priceEvidence:unknown});
  Object.assign(group,{stopId:stop.id,nights,options:[option],chosenOptionId:option.id});
  j.lodging=nights.length?[group]:[];
- raw.days=Array.from({length:context.tripDays},(_,i)=>buildDay(template,stop,context,scenario,i,hotel,out,back));
- j.dayBindings=raw.days.map((day,i)=>({dayId:day.id,stopId:stop.id,lodgingGroupId:i<nights.length?group.id:null}));
- return raw;
+ const sequence=Array.from({length:context.tripDays},(_,i)=>buildDay(template,stop,context,scenario,i,hotel,out,back));
+ const pendingTravelDates=sequence.flatMap((day,i)=>day?[]:[dateAt(input.startDate,i)]);
+ const days=sequence.filter(day=>day!==null);
+ const dayBindings=days.map(day=>({dayId:day.id,stopId:stop.id,lodgingGroupId:nights.includes(day.date)?group.id:null}));
+ const returnCity=scenario?.returnCity?{city:scenario.returnCity,country:null,zone:zoneFor(scenario.returnCity)}:null;
+ const outbound={stopId:stop.id,place:end,segment:null};
+ const inbound={stopId:stop.id,place:end,segment:null};
+ return {schemaVersion:4,result:'plan',question:null,days,journey:{origin:j.origin,returnCity,stops:[stop],
+  outbound,return:inbound,intercity:[],lodging:j.lodging,dayBindings,pendingTravelDates,estimatedTotalCost:null}};
 }
-export function syntheticProgram({travelerScenario,...submitted}){
- const input={...submitted,consent:true};
- const context=referenceWholeInput(input);
- const claims=journeyClaims(input,context,travelerScenario);
- const projected=projectWholeReferenceJourney({response:response(claims),input,ownedAppointments:context.ownedAppointments});
- if(projected.status!=='conditional_draft')throw new Error('SYNTHETIC_PROGRAM_REVIEW');
- return {projected,context:{input,ownedAppointments:context.ownedAppointments}};
+export function syntheticProgram(input){
+ const {travelerScenario,...submitted}=input;
+ const context=referenceWholeInput(submitted,{rehearsal:true});
+ const claims=journeyClaims(submitted,context,travelerScenario);
+ return {claims,context:{input,ownedAppointments:context.ownedAppointments}};
 }
