@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: a994ee0d067f7629fa792ac665dedc44daa3535c
+          ref: af07da3892775ce8ddf4ff8306ca19f9cae90c18
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -30,20 +30,16 @@ jobs:
       - name: Verify synthetic recordings without provider
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = "a994ee0d067f7629fa792ac665dedc44daa3535c"
+          test "$(git rev-parse HEAD)" = "af07da3892775ce8ddf4ff8306ca19f9cae90c18"
           npm --prefix core ci --no-audit --no-fund
           npm run build
           cp -R backend/server/. server/
-          mkdir "$RUNNER_TEMP/out"
-          touch "$RUNNER_TEMP/out/index.html"
-          node --input-type=module <<'JS'
-          import {openGeneralWeb} from './mobile/scripts/general-web-host.mjs'
-          import {syntheticProgram} from './mobile/scripts/general-synthetic-program.mjs'
-          import {randomUUID} from 'node:crypto'
-          const web=await openGeneralWeb(process.env.RUNNER_TEMP+'/out')
-          try{
-           for(const input of [{"destination":"جدة","startDate":"2027-03-12","endDate":"2027-03-12","travelers":{"adults":2,"children":0},"planning":{"zone":"Asia/Riyadh"},"travelerScenario":{"preferences":"يوم واحد دون مبيت؛ الطيران والتنقل يختاره النموذج. الأوقات مدخلات افتراضية لا حجز.","arrival":{"earliest":"2027-03-12T08:00:00+03:00","latest":"2027-03-12T08:00:00+03:00"},"departure":{"earliest":"2027-03-12T21:00:00+03:00","latest":"2027-03-12T21:00:00+03:00"}},"origin":"الرياض","originCountry":"السعودية"},{origin:'دبي',destination:'مسقط',travelers:{adults:2,children:0},planning:{zone:'Asia/Muscat'},startDate:'2027-04-11',endDate:'2027-04-14',fixedAppointments:[{title:'موعد',place:'مسقط',date:'2027-04-11',start:900,duration:60}]}]){
-            try{console.log(syntheticProgram({...input,requestId:randomUUID()}).projected.status)}catch(e){console.log(e.message,e.stack)}
-           }
-          }finally{web.close()}
-          JS
+          npm --prefix mobile ci --no-audit --no-fund
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.56.1
+
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general-rehearsal EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/out"
+          cd ..
+          export CHROME_BIN="$(which google-chrome)"
+          node --test tests/ui-general-traveler-fields-603.test.mjs
+          node mobile/scripts/check-general-preview.mjs "$RUNNER_TEMP/out" --inspect-gaps
