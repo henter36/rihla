@@ -35,9 +35,9 @@ function exact(value,fields){
 function errorView(error){
  const code=error?.code;
  if(code==='SESSION_NOT_LIVE')return state(401,{error:code});
- if(code==='REHEARSAL_SESSION_NOT_FOUND')return missing();
+ if(['REHEARSAL_SESSION_NOT_FOUND','GENERAL_TRIP_NOT_FOUND'].includes(code))return missing();
  if(['GENERAL_REHEARSAL_WEB_INPUT_INVALID','GENERAL_CALIBRATION_INPUT_INVALID','REFERENCE_WHOLE_INPUT_INVALID'].includes(code))return state(400,{error:code});
- if(['GENERAL_CALIBRATION_INPUT_LOCKED','REHEARSAL_PREVIEW_STALE','REHEARSAL_LEDGER_CONFLICT','REHEARSAL_SYNTHETIC_FIXTURE_MISSING'].includes(code))return state(409,{error:code});
+ if(['GENERAL_CALIBRATION_INPUT_LOCKED','REHEARSAL_PREVIEW_STALE','REHEARSAL_LEDGER_CONFLICT','REHEARSAL_SYNTHETIC_FIXTURE_MISSING','GENERAL_TRIP_CONFLICT','GENERAL_TRIP_REVIEW_REQUIRED','REFERENCE_EDIT_STALE','REFERENCE_EDIT_PROTECTED','REFERENCE_EDIT_WINDOW_CONFLICT','REFERENCE_EDIT_INVALID'].includes(code))return state(409,{error:code});
  return state(503,{error:'GENERAL_REHEARSAL_WEB_UNAVAILABLE'});
 }
 async function dispatch(req,api,authorize){
@@ -46,10 +46,24 @@ async function dispatch(req,api,authorize){
   const id=path.slice('/rehearsal/sessions/'.length);
   return uuid(id)?state(200,api.recover(id)):missing();
  }
+ if(req.method==='GET'&&path==='/rehearsal/trips')return state(200,api.trips.list());
+ if(req.method==='GET'&&path?.startsWith('/rehearsal/trips/')){
+  const id=path.slice('/rehearsal/trips/'.length);
+  return uuid(id)?state(200,api.trips.get(id)):missing();
+ }
  if(req.method!=='POST')return missing();
  if(path==='/rehearsal/sessions')return state(201,api.createSession());
- if(!['/rehearsal/preview','/rehearsal/finalize','/rehearsal/run'].includes(path))return missing();
+ if(!['/rehearsal/preview','/rehearsal/finalize','/rehearsal/run','/rehearsal/trips','/rehearsal/trips/edit-preview','/rehearsal/trips/edit-approve'].includes(path))return missing();
  const body=await readBody(req);authorize();
+ if(path==='/rehearsal/trips'){
+  if(!exact(body,['requestId','binding']))throw invalid();
+  return state(200,api.trips.save(body.requestId,body.binding));
+ }
+ if(path==='/rehearsal/trips/edit-preview')return state(200,api.trips.previewEdit(body));
+ if(path==='/rehearsal/trips/edit-approve'){
+  if(!exact(body,['command','previewFingerprint']))throw invalid();
+  return state(200,api.trips.approveEdit(body.command,body.previewFingerprint));
+ }
  if(path==='/rehearsal/preview'){
   if(!exact(body,['input']))throw invalid();
   return state(200,api.preview(body.input));

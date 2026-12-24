@@ -60,8 +60,13 @@ function endpointIssues(journey,context,stops,trip,issues,pending){
  if(context.origin===null&&origin!==null||context.origin!==null&&comparable(origin?.city)!==comparable(context.origin)||
   context.originCountry!==null&&origin?.country!==context.originCountry)issues.push(issue('GENERAL_ORIGIN_CONTEXT_CONFLICT'));
  const requestedBack=context.travelerScenario?.returnCity;
+ // The model interprets free text; don't require a structured field if a
+ // referenced city was already supplied. A new external city with no input
+ // basis is not proof of return intent, and must not replace a null.
+ const namedReturn=back!==null&&(comparable(back.city)===comparable(context.origin)||
+  [context.destination,context.travelerScenario?.preferences].some(text=>label(back.city)&&comparable(text)?.includes(comparable(back.city))));
  if(requestedBack&&comparable(back?.city)!==comparable(requestedBack)||
-  !requestedBack&&context.origin===null&&back!==null)issues.push(issue('GENERAL_RETURN_CONTEXT_CONFLICT'));
+  !requestedBack&&back!==null&&!namedReturn)issues.push(issue('GENERAL_RETURN_CONTEXT_CONFLICT'));
  for(const [id,e] of [['origin',origin],['return_city',back]]){
   if(e!==null&&(!label(e.city)||e.zone!==null&&!zoneValid(e.zone)))issues.push(issue('GENERAL_ENDPOINT_INVALID',id));
  }
@@ -231,6 +236,7 @@ function dayIssues(days,journey,context,stops,groups,intervals,daily,issues,pend
    const stay=windows.get(day.id)??{start:arrival,end:departure};
    for(const visit of day.visits)activityWindow(epoch(day,visit.start),epoch(day,visit.start+visit.durationMinutes),visit.id,intervals,stay.start,stay.end,issues);
    for(const leg of day.legs){
+    if([leg.mode,leg.departAt,leg.arriveAt,leg.durationMinutes].includes(null))pending.push(issue('GENERAL_DAILY_TRANSPORT_UNRESOLVED',leg.id));
     const p=instant(leg.departAt),a=instant(leg.arriveAt),d=leg.durationMinutes;
     activityWindow(p??(a!==null&&d!==null?a-d*MINUTE:null),a??(p!==null&&d!==null?p+d*MINUTE:null),leg.id,intervals,stay.start,stay.end,issues);
    }
@@ -264,7 +270,10 @@ export function reviewGeneralJourneyResponse(snapshot,raw){
  coverageIssues(value.days,journey,context,issues);
  dayIssues(days,journey,context,stops,groups,intervals,daily,issues,pending);
  protectedIssues(value.days,context.ownedAppointments,issues,pending);
- // A conditional calendar is not a saved trip. Return claims unchanged,
- // explicitly identified as unverified, even when issues require review.
- return {status:issues.length?'review_needed':'conditional',claims:value,issues,pending,canSave:false};
+ // A conditional calendar is not itself a saved trip. Missing local
+ // transport on a scheduled visit cannot be hidden; an empty travel-only
+ // day may retain its unresolved boundary without inventing a transfer.
+ const incomplete=pending.some(item=>item.code==='LEG_MISSING'&&
+  value.days.some(day=>day.id===item.dayId&&(day.visits.length||day.legs.length)));
+ return {status:issues.length?'review_needed':'conditional',claims:value,issues,pending,canSave:!issues.length&&!incomplete};
 }

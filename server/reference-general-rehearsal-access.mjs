@@ -102,7 +102,7 @@ function ownerAccess(records,model,fixtureFor){
   return publicView(records.complete(requestId,receipt.receiptId,claim.claimToken,fixture));
  }
  return Object.freeze({createSession:()=>publicView(records.createSession()),preview,finalize,rehearse,
-  recover:requestId=>publicView(records.recover(requestId))});
+  recover:requestId=>publicView(records.recover(requestId)),trips:records.trips});
 }
 export function openGeneralCalibrationRehearsalAccess(directory,{testOnly=false,reopen=false,clock=Date.now,model,syntheticResponse,syntheticResponses}={}){
  if(testOnly!==true)throw fail('REHEARSAL_LEDGER_TEST_ONLY');

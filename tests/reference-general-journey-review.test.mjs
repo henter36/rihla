@@ -88,6 +88,8 @@ test('V4 raw model output is preserved and its review is independently exposed i
  const command={requestId:session.requestId,binding:locked.binding},done=await call('/rehearsal/run',command);
  assert.deepEqual(done.result.response,raw);assert.equal(done.review.status,'conditional');assert.equal(done.review.canSave,false);
  assert.equal(done.review.issues.length,0);assert.ok(done.review.pending.some(x=>x.code==='GENERAL_BOUNDARY_UNRESOLVED'));
+ const refused=await fetch(base+'/rehearsal/trips',{method:'POST',headers:{Authorization:'Bearer '+host.accounts[0].token,'Content-Type':'application/json'},body:JSON.stringify(command)});
+ assert.equal(refused.status,409);assert.deepEqual(await call('/rehearsal/trips'),[]);
  await host.close();host=open({...options,reopen:true,syntheticResponses:{}});base=await host.listen();
  assert.deepEqual(await call('/rehearsal/sessions/'+session.requestId),done);
  assert.deepEqual(await call('/rehearsal/run',command),done);
@@ -187,6 +189,8 @@ test('unknown return city is never invented; missing lodging and selection are p
  assert.ok(valid.pending.some(x=>x.code==='GENERAL_LODGING_SELECTION_UNKNOWN'));
  v.journey.returnCity={city:'الرياض',country:null,zone:null};
  assert.ok(review(s,wrap(v)).issues.some(x=>x.code==='GENERAL_RETURN_CONTEXT_CONFLICT'));
+ const explicitlyNamed=snapshot({...profile('17'),travelerScenario:{preferences:'سأعود إلى الرياض، مدينة الانطلاق غير معروفة'}});
+ assert.equal(review(explicitlyNamed,wrap(v)).status,'conditional');
 });
 
 const localLeg=(id,fromId,toId,durationMinutes=15)=>({id,fromId,toId,mode:'walk',departAt:null,arriveAt:null,
@@ -261,4 +265,85 @@ test('previously pinned V4 task fingerprint remains readable after prompt improv
  assert.notEqual(legacy.fingerprint,s.taskIdentity.fingerprint);
  assert.equal(review(historical,wrap(v)).status,'conditional');
  assert.throws(()=>review({...historical,taskIdentity:{...historical.taskIdentity,fingerprint:'0'.repeat(64)}},wrap(v)),{code:'REFERENCE_DEFINITION_MISMATCH'});
+});
+
+import {openOwnedStore} from '../server/owned-store.mjs';
+test('native owned trip HTTP: ten unchanged forms and independent free request save, reopen and edit, with fixed visits and raw ledger intact',async t=>{
+ const free={destination:'مسقط وصور',origin:'المنامة',startDate:'2027-05-01',endDate:'2027-05-04',travelers:{adults:2,children:0},
+  planning:{zone:'Asia/Muscat'},travelerScenario:{returnCity:'دبي',preferences:'اختبار مستقل'},
+  fixedAppointments:[{date:'2027-05-02',title:'موعد مستقل',place:'موقع غير محدد',start:900,duration:60}]};
+ const cases=Object.entries(syntheticCities).map(([key,cities])=>{
+  const input=key==='free'?free:profile(key),s=snapshot(input);
+  const v=syntheticClaim(input,cities);
+  if(key==='18'){
+   v.journey.stops[0].departureDate='2027-04-13';
+   const last=v.days.pop();v.journey.dayBindings.pop();v.journey.pendingTravelDates.push(last.date);
+   v.journey.lodging[0].nights.pop();
+   v.journey.dayBindings.at(-1).lodgingGroupId=null;
+   v.journey.origin.zone='Asia/Tokyo';
+   v.journey.returnCity=structuredClone(v.journey.origin);
+   v.journey.outbound.segment=segment('go','outbound','origin','s0','2027-04-08T19:00:00+09:00','2027-04-08T07:00:00-10:00',420);
+   v.journey.return.segment=segment('back','return','s0','return_city','2027-04-13T12:00:00-10:00','2027-04-14T16:00:00+09:00',540);
+  }
+  for(const d of v.days){
+   if(d.visits.length){
+    const ids=[d.id+':start',...d.visits.map(v=>v.id),d.id+':end'];
+    d.legs=ids.slice(1).map((id,i)=>localLeg(d.id+'-l'+i,ids[i],id));
+   }
+  }
+  const checked=review(s,wrap(v));
+  assert.equal(checked.canSave,true,key+': '+JSON.stringify(checked.issues));
+  return {key,input,s,v,raw:wrap(v)};
+ });
+ const directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-native-v4-')));
+ const options={directory,testOnly:true,model:'synthetic-only',owners:['trip-owner','other-owner'],
+  syntheticResponses:Object.fromEntries(cases.map(c=>[c.s.requestFingerprint,c.raw]))};
+ let host=open(options);t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true})});
+ let base=await host.listen();
+ async function call(path,body,expected=200,owner=0){
+  const response=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+host.accounts[owner].token,'Content-Type':'application/json'},
+   ...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const result=await response.json();assert.equal(response.status,expected,JSON.stringify(result));return result;
+ }
+ const saved=[];
+ for(const c of cases){
+  const {requestId}=await call('/rehearsal/sessions',{},201),input={...c.input,requestId};
+  const p=await call('/rehearsal/preview',{input}),f=await call('/rehearsal/finalize',{input,binding:p.binding});
+  const command={requestId,binding:f.binding};
+  const done=await call('/rehearsal/run',command);
+  assert.equal(done.review.canSave,true);assert.equal(done.networkExecuted,false);assert.deepEqual(done.result.response,c.raw);
+  const [a,b]=await Promise.all([call('/rehearsal/trips',command),call('/rehearsal/trips',command)]);
+  assert.deepEqual(a,b);assert.equal(a.trip.revision,2);
+  const path='/rehearsal/trips/'+a.trip.id,trip=await call(path);
+  assert.deepEqual(trip.plan,c.v);assert.equal(trip.bookingExecuted,false);assert.equal(trip.readiness,'conditional');
+  await call(path,undefined,404,1);await call('/rehearsal/trips',command,404,1);
+  const visits=trip.plan.days.flatMap(d=>d.visits),v=visits.find(v=>v.kind==='place'),fixed=visits.find(v=>v.kind==='protected');
+  const edit={tripId:trip.id,baseRevision:trip.revision,activityId:v.id,proposedStart:v.start+15};
+  if(fixed)await call('/rehearsal/trips/edit-preview',{...edit,activityId:fixed.id},409);
+  const preview=await call('/rehearsal/trips/edit-preview',edit);
+  await call('/rehearsal/trips/edit-approve',{command:edit,previewFingerprint:'0'.repeat(64)},409);
+  const edited=await call('/rehearsal/trips/edit-approve',{command:edit,previewFingerprint:preview.previewFingerprint});
+  assert.equal(edited.trip.revision,3);
+  await call('/rehearsal/trips/edit-approve',{command:edit,previewFingerprint:preview.previewFingerprint},409);
+  const expected=structuredClone(c.v);expected.days.flatMap(d=>d.visits).find(row=>row.id===v.id).start+=15;
+  assert.deepEqual((await call(path)).plan,expected);
+  const recovered=await call('/rehearsal/sessions/'+requestId);assert.deepEqual(recovered,done);
+  saved.push({command,path,expected,done,id:trip.id});
+ }
+ assert.equal(new Set(saved.map(x=>x.id)).size,11);
+ assert.equal((await call('/rehearsal/trips')).length,11);
+ assert.deepEqual(await call('/rehearsal/trips',undefined,200,1),[]);
+ const other=openOwnedStore(join(directory,'general-rehearsal.sqlite'),{ownerId:'other-owner'});
+ try{assert.deepEqual(other.listStoredTripRecords(),[])}finally{other.close()}
+ const store=openOwnedStore(join(directory,'general-rehearsal.sqlite'),{ownerId:'trip-owner'});
+ try{
+  assert.equal(store.listStoredTripRecords().length,11);
+  for(const row of saved)assert.deepEqual(store.readStoredTripRecord(row.id).trip.plan,row.expected);
+ }finally{store.close()}
+ await host.close();host=open({...options,reopen:true,syntheticResponses:{}});base=await host.listen();
+ for(const row of saved){
+  assert.deepEqual((await call(row.path)).plan,row.expected);
+  assert.deepEqual(await call('/rehearsal/run',row.command),row.done);
+  assert.deepEqual((await call('/rehearsal/trips',row.command)).trip,{id:row.id,revision:3});
+ }
 });

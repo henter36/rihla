@@ -1,6 +1,7 @@
 // #603: durable state for a free rehearsal ONLY. No provider, request
 // executor, production approval, HTTP registration or automatic retry.
 // Owner identity must come from the trusted caller's authenticated context.
+import {generalRehearsalTripAccess} from './reference-general-trip-store.mjs';
 import {randomUUID} from 'node:crypto';
 import {openGeneralRehearsalDatabase} from './reference-general-rehearsal-db.mjs';
 import {binding,checkedSnapshot,fail,hashText,matchesBinding,storedJson,uuid} from './reference-general-rehearsal-record.mjs';
@@ -120,7 +121,7 @@ function access(db,owner,clock){
    return recover(requestId);
   });
  }
- return Object.freeze({createSession,lockSnapshot,receipt,claim,complete,recover});
+ return Object.freeze({createSession,lockSnapshot,receipt,claim,complete,recover,trips:generalRehearsalTripAccess(db,owner,recover)});
 }
 export function openGeneralCalibrationRehearsalLedger(directory,{testOnly=false,reopen=false,clock=Date.now}={}){
  const db=openGeneralRehearsalDatabase(directory,{testOnly,reopen});

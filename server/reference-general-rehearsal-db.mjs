@@ -1,5 +1,6 @@
 // Separate, explicitly opted-in local rehearsal database. Never opens the
 // production ledger or a caller-provided SQLite connection.
+import {openOwnedStore} from './owned-store.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {closeSync,lstatSync,openSync,realpathSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
@@ -54,6 +55,9 @@ export function openGeneralRehearsalDatabase(directory,{testOnly=false,reopen=fa
    db.exec('BEGIN IMMEDIATE');
    try{initialize(db);db.exec('COMMIT')}catch(error){db.exec('ROLLBACK');throw error}
   }
+  // Same native owned_trips schema and reader as the traveler store. This
+  // path has already passed the private rehearsal application-id check.
+  openOwnedStore(path,{ownerId:'general-rehearsal-bootstrap'}).close();
   return db;
  }catch(error){db.close();throw error}
 }
