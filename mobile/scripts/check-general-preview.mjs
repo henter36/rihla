@@ -169,7 +169,12 @@ async function exercise(browser,{label,input},lost){
    'CAL-14':['القاهرة','الأقصر'],'CAL-16':['سيول','بوسان']};
   assert.deepEqual(stops,expectedCities[label]??[input.destination]);
   assert.equal(journey.intercity.length,stops.length-1);
+  for(let i=1;i<stops.length;i++){
+   await click(new RegExp('^'+stops[i]+' ·'));
+   await page.getByText('من '+stops[i-1]+' إلى '+stops[i],{exact:true}).waitFor();
+  }
   if(input.travelerScenario.dateLineCrossing){
+   await page.getByText(/مثال اصطناعي لعبور خط التاريخ/).waitFor();
    const crossing=journey.outbound.segment;
    assert.ok(Date.parse(crossing.arriveAt)>Date.parse(crossing.departAt));
    assert.ok(crossing.arriveAt.slice(11,16)<crossing.departAt.slice(11,16));

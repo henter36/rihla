@@ -4,46 +4,32 @@ import {randomUUID,randomBytes} from 'node:crypto';
 import {mkdtempSync,realpathSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
+
 
 import {openSessions} from '../../server/account-sessions.mjs';
 import {openOwnedStore} from '../../server/owned-store.mjs';
-import {sessionTrips} from './general-session-trips.mjs';
+import {readRehearsalDraft} from './general-session-trips.mjs';
 import {openRehearsal} from './general-rehearsal-client.mjs';
 import {startFlexiblePilotStaticWeb} from '../../server/flexible-pilot-web-static.mjs';
 
 const denied=(status=409)=>Object.assign(new Error('Rehearsal refused'),{status});
-function summary({id,revision,journey:j}){
- const days=j.referencePlan.days;
- return {id,revision,kind:'private_reference_trip',destination:j.stops.map(s=>s.city).join(' — '),
-  phase:'before',startDate:j.startDate,endDate:j.endDate,zone:days[0].zone,
-  travelers:j.travelers.adults+j.travelers.children,travelerParty:j.travelers,
-  stages:{plan:{done:days.length,total:days.length},book:{done:null,total:null},link:{done:null,total:null},
-   manage:{done:null,total:null}},actionCount:0,image:null};
-}
 function publicState(state){
  const {result,...view}=state;
  return view;
 }
-async function rehearsal(directory,db,ownerId){
+async function rehearsal(directory,store,ownerId){
  const host=await openRehearsal(directory,ownerId),id=host.id;
- const ledger=sessionTrips(db,ownerId,host);
+
  async function get(path){
   if(path===host.path)return publicState(await host.recover());
-  if(path==='/me/trips')return {trips:ledger.list().map(item=>summary(item))};
+  if(path==='/me/trips')return {trips:store.list()};
   if(path==='/health')return {providerResponses:'synthetic',fixture:true,openaiConfigured:false};
-  if(path==='/itineraries/'+id)return ledger.draft();
-  const match=/^\/trips\/([a-f0-9-]+)\/model$/.exec(path);
-  if(match&&ledger.get(match[1]))return ledger.get(match[1]);
+  if(path==='/itineraries/'+id)return readRehearsalDraft(host);
   throw denied(404);
  }
  async function post(path,body){
   if(path.startsWith('/rehearsal/'))return publicState(await host.post(path,body));
-  if(path==='/itineraries/'+id+'/approve')return ledger.approve(body);
-  const match=/^\/trips\/([a-f0-9-]+)\/reference-visit-edit\/(preview|approve)$/.exec(path);
-  if(!match||body?.tripId!==undefined)throw denied(404);
-  const {previewFingerprint,...fields}=body,command={...fields,tripId:match[1]};
-  return ledger.edit(command,match[2]==='approve',previewFingerprint);
+  throw denied(404);
  }
  return {get,post,executions:host.executions,close:host.close};
 }
@@ -63,10 +49,8 @@ export async function openGeneralWeb(directory,{loseResponse=false}={}){
  const path=join(root,'trips.sqlite'),ownerId=randomUUID();
  const sessions=openSessions(path);
  sessions.provision(ownerId);
- openOwnedStore(path,{ownerId,clock:Date.now}).close();
- const db=new DatabaseSync(path);
- db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
- const api=await rehearsal(root,db,ownerId);
+ const store=openOwnedStore(path,{ownerId,clock:Date.now});
+ const api=await rehearsal(root,store,ownerId);
  let ticket=randomBytes(32).toString('hex'),base;
  const server=createServer(async(req,res)=>{
   try{
@@ -93,7 +77,7 @@ export async function openGeneralWeb(directory,{loseResponse=false}={}){
   }catch(error){send(res,error.status??422,{error:'REHEARSAL_REFUSED'})}
  });
  async function close(){
-  server.close();server.closeAllConnections();await api.close();db.close();sessions.close();
+  server.close();server.closeAllConnections();await api.close();store.close();sessions.close();
   rmSync(root,{recursive:true,force:true});
  }
  try{
