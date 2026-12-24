@@ -17,7 +17,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 2211997462ac869983848e64ee282c9dca03350d
+          ref: 6ed258cd79910d987321598e6162d2fa66a9163c
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 9d7a36c1f4028d93eaf1ad622f7fce92b72f3127
+          path: backend
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -25,9 +30,10 @@ jobs:
       - name: Verify synthetic recordings without provider
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = "2211997462ac869983848e64ee282c9dca03350d"
+          test "$(git rev-parse HEAD)" = "6ed258cd79910d987321598e6162d2fa66a9163c"
           npm --prefix core ci --no-audit --no-fund
           npm run build
+          cp -R backend/server/. server/
           npm --prefix mobile ci --no-audit --no-fund
           cd mobile
           npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.56.1
@@ -36,4 +42,4 @@ jobs:
           cd ..
           export CHROME_BIN="$(which google-chrome)"
           node --test tests/ui-general-traveler-fields-603.test.mjs
-          node mobile/scripts/check-general-preview.mjs "$RUNNER_TEMP/out"
+          node mobile/scripts/check-general-preview.mjs "$RUNNER_TEMP/out" --multiple-bases
