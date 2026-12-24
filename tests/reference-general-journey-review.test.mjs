@@ -353,3 +353,91 @@ test('native owned trip HTTP: ten unchanged forms and independent free request s
   assert.deepEqual((await call('/rehearsal/trips',row.command)).trip,{id:row.id,revision:3});
  }
 });
+
+// CAL-16's original input permits an excursion within either base stay.
+// Only the synthetic model output is varied, not the traveler fixture.
+function multiBaseExcursions(){
+ const input=profile('16'),zone='Asia/Seoul';
+ const stops=[stop('seoul','سيول',zone,'2027-04-06','2027-04-09'),
+  stop('suwon','سوون',zone,'2027-04-07','2027-04-07'),
+  stop('busan','بوسان',zone,'2027-04-09','2027-04-12'),
+  stop('ulsan','أولسان',zone,'2027-04-10','2027-04-10')];
+ const days=['seoul','suwon','seoul','busan','ulsan','busan','busan'].map((id,i)=>{
+  const d=day('d'+i,dateAt(input.startDate,i),stops.find(s=>s.id===id).city,zone,[visit('v'+i,'زيارة اصطناعية','موقع اصطناعي',720,30)]);
+  d.legs=[localLeg('l'+i+'a','start','v'+i),localLeg('l'+i+'b','v'+i,'end')];return d;
+ });
+ const rail=(id,from,to,date,depart,arrive,duration)=>({...segment(id,'intercity',from,to,
+  date+'T'+depart+':00+09:00',date+'T'+arrive+':00+09:00',duration),mode:'rail'});
+ const intercity=[rail('out1','seoul','suwon','2027-04-07','10:00','11:00',60),
+  rail('back1','suwon','seoul','2027-04-07','15:00','16:00',60),
+  rail('change','seoul','busan','2027-04-09','07:00','09:00',120),
+  rail('out2','busan','ulsan','2027-04-10','10:00','11:00',60),
+  rail('back2','ulsan','busan','2027-04-10','15:00','16:00',60)];
+ for(const [i,n] of [[1,1],[4,2]]){
+  const ids=['start','out'+n+':from','out'+n+':to','v'+i,'back'+n+':from','back'+n+':to','end'];
+  days[i].legs=[localLeg('x'+n+'a',ids[0],ids[1]),localLeg('x'+n+'b',ids[2],ids[3]),
+   localLeg('x'+n+'c',ids[3],ids[4]),localLeg('x'+n+'d',ids[5],ids[6])];
+ }
+ const lodging=[{id:'base1',stopId:'seoul',nights:['2027-04-06','2027-04-07','2027-04-08'],chosenOptionId:null,options:[]},
+  {id:'base2',stopId:'busan',nights:['2027-04-09','2027-04-10','2027-04-11'],chosenOptionId:null,options:[]}];
+ const v=result(days,stops,{intercity,lodging,return:{stopId:'busan',place:null,segment:null}});
+ for(const [i,b] of v.journey.dayBindings.entries())b.lodgingGroupId=i<3?'base1':i<6?'base2':null;
+ return {input,v,s:snapshot(input)};
+}
+test('multi-base excursions retain both explicit return segments and original unknown timing, while malformed chains and actual clashes fail',()=>{
+ const {s,v}=multiBaseExcursions(),raw=wrap(v),checked=review(s,raw);
+ assert.equal(checked.canSave,true,JSON.stringify(checked.issues));
+ assert.deepEqual(checked.claims,v);
+ assert.equal(checked.normalizedLegEndpoints.length,v.days.flatMap(d=>d.legs).length);
+ assert.deepEqual(checked.normalizedLegEndpoints.find(x=>x.legId==='x1a'),{dayId:'d1',legId:'x1a',fromId:'d1:start',toId:'out1:from'});
+ assert.deepEqual(checked.normalizedLegEndpoints.find(x=>x.legId==='x2d'),{dayId:'d4',legId:'x2d',fromId:'back2:to',toId:'d4:end'});
+ const missing=structuredClone(v);missing.journey.intercity.splice(1,1);
+ assert.ok(review(s,wrap(missing)).issues.some(x=>x.code==='GENERAL_INTERCITY_CHAIN_CONFLICT'));
+ const collision=structuredClone(v);collision.days[1].visits[0].start=630;
+ assert.equal(review(s,wrap(collision)).canSave,false);
+ const late=structuredClone(v);late.journey.intercity[2].arriveAt='2027-04-09T13:00:00+09:00';late.journey.intercity[2].durationMinutes=360;
+ assert.ok(review(s,wrap(late)).issues.some(x=>x.code==='GENERAL_VISIT_TRANSPORT_CONFLICT'));
+});
+test('HTTP projected endpoints are separate from raw claims; unknown transport permits reviewed flexible edit and survives restart',async t=>{
+ const {input,v,s}=multiBaseExcursions(),raw=wrap(v);
+ const directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-excursions-')));
+ const options={directory,testOnly:true,model:'synthetic-only',owners:['owner','other'],syntheticResponses:{[s.requestFingerprint]:raw}};
+ let host=open(options);t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true})});
+ let base=await host.listen();
+ async function call(path,body,expected=200,owner=0){
+  const response=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+host.accounts[owner].token,'Content-Type':'application/json'},
+   ...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const result=await response.json();assert.equal(response.status,expected,JSON.stringify(result));return result;
+ }
+ const {requestId}=await call('/rehearsal/sessions',{},201),form={...input,requestId};
+ const p=await call('/rehearsal/preview',{input:form}),f=await call('/rehearsal/finalize',{input:form,binding:p.binding});
+ const command={requestId,binding:f.binding},done=await call('/rehearsal/run',command);
+ assert.deepEqual(done.result.response,raw);assert.equal(done.review.canSave,true);
+ const [a,b]=await Promise.all([call('/rehearsal/trips',command),call('/rehearsal/trips',command)]);
+ assert.deepEqual(a,b);
+ const path='/rehearsal/trips/'+a.trip.id,trip=await call(path);
+ assert.deepEqual(trip.plan,v);assert.deepEqual(trip.normalizedLegEndpoints,done.review.normalizedLegEndpoints);
+ assert.deepEqual((await call('/rehearsal/trips'))[0].normalizedLegEndpoints,trip.normalizedLegEndpoints);
+ await call(path,undefined,404,1);
+ const edit={tripId:trip.id,baseRevision:2,activityId:'v1',proposedStart:735};
+ const preview=await call('/rehearsal/trips/edit-preview',edit);
+ await call('/rehearsal/trips/edit-preview',{...edit,proposedStart:630},409);
+ const edited=await call('/rehearsal/trips/edit-approve',{command:edit,previewFingerprint:preview.previewFingerprint});
+ assert.equal(edited.trip.revision,3);
+ const expected=structuredClone(v);expected.days[1].visits[0].start=735;
+ const after=await call(path);assert.deepEqual(after.plan,expected);
+ assert.deepEqual(after.normalizedLegEndpoints,trip.normalizedLegEndpoints);
+ assert.ok(after.pending.some(x=>x.code==='GENERAL_DAILY_TRANSPORT_UNRESOLVED'));
+ await host.close();host=open({...options,reopen:true,syntheticResponses:{}});base=await host.listen();
+ assert.deepEqual(await call(path),after);assert.deepEqual(await call('/rehearsal/run',command),done);
+});
+
+test('an away-city local-only path cannot schedule a visit before the excursion arrives or after it returns',()=>{
+ const {s,v}=multiBaseExcursions(),away=v.days[1];
+ away.legs=[localLeg('a','start','v1'),localLeg('b','v1','end')];
+ assert.equal(review(s,wrap(v)).canSave,true);
+ away.visits[0].start=570;
+ assert.ok(review(s,wrap(v)).issues.some(x=>x.code==='GENERAL_VISIT_TRANSPORT_CONFLICT'));
+ away.visits[0].start=990;
+ assert.ok(review(s,wrap(v)).issues.some(x=>x.code==='GENERAL_VISIT_TRANSPORT_CONFLICT'));
+});

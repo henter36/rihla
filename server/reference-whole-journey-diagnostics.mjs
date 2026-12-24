@@ -7,6 +7,7 @@ import {inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnos
 import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
 import {referenceExcursionChain,referenceExcursionStationAliases,stationReferenceTokens} from './reference-whole-leg-chains.mjs';
 import {referenceDateCoverage} from './reference-partial-body.mjs';
+import {generalJourneyTopology} from './reference-general-topology.mjs';
 
 const DAY=86400000,MINUTE=60000;
 const date=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
@@ -116,16 +117,19 @@ function excursionValidation(journey,days,trip){
  if(!trip)return null;
  return referenceExcursionChain(trip.day,trip.segments,excursionReservedIds(journey,days));
 }
-export function wholeExcursionValidation(journey,days){
+function journeyTrips(journey,days){
+ if(journey.generalTopology)return generalJourneyTopology(journey,days).trips;
  const trip=dayTrip(journey,days,new Map(journey.stops.map(s=>[s.id,s])));
- return excursionValidation(journey,days,trip);
+ return trip?[trip]:[];
 }
-// Only the already recognised, uniquely bound same-day A→B→A topology
-// is eligible. Other subjects/segments/days cannot compete for these IDs.
-export function wholeExcursionStationAliases(journey,days){
- const stops=new Map(journey.stops.map(s=>[s.id,s]));
- const trip=dayTrip(journey,days,stops);
- if(!trip||stops.size!==journey.stops.length||new Set(journey.travelSegments.map(s=>s.id)).size!==journey.travelSegments.length)return null;
+export function wholeExcursionValidations(journey,days){
+ return journeyTrips(journey,days).map(trip=>excursionValidation(journey,days,trip)).filter(Boolean);
+}
+export function wholeExcursionValidation(journey,days){
+ return wholeExcursionValidations(journey,days)[0]??null;
+}
+// Only recognised, uniquely bound same-day A→B→A topology is eligible.
+function stationAlias(journey,days,trip){
  if(days.filter(d=>d.id===trip.day.id||d.date===trip.day.date).length!==1||
   journey.dayBindings.filter(b=>b.dayId===trip.day.id).length!==1)return null;
  const occupied=excursionReservedIds(journey,days);
@@ -136,6 +140,14 @@ export function wholeExcursionStationAliases(journey,days){
   for(const place of [segment.fromPlace,segment.toPlace])for(const token of stationReferenceTokens(place))occupied.add(token);
  }
  return referenceExcursionStationAliases(trip.day,trip.segments,occupied);
+}
+export function wholeExcursionStationAliasList(journey,days){
+ if(new Set(journey.stops.map(s=>s.id)).size!==journey.stops.length||
+  new Set(journey.travelSegments.map(s=>s.id)).size!==journey.travelSegments.length)return [];
+ return journeyTrips(journey,days).map(trip=>stationAlias(journey,days,trip)).filter(Boolean);
+}
+export function wholeExcursionStationAliases(journey,days){
+ return wholeExcursionStationAliasList(journey,days)[0]??null;
 }
 function tripWindowIssue(interval,day,outward,minutes,fullDay){
  try{
@@ -456,10 +468,12 @@ function legacySelectedHotels(journey,groups){
 // Select only a unique, day-bound hotel anchor. The same ID cannot
 // name a different option, day, stop, segment or schedule subject.
 function hotelStopId(binding,trip){
- return trip?.day.id===binding.dayId?trip.base.id:binding.stopId;
+ const match=Array.isArray(trip)?trip.find(t=>t.day.id===binding.dayId):trip;
+ return match?.day.id===binding.dayId?match.base.id:binding.stopId;
 }
 function hotelTrip(journey,days,legacyCal07){
- return legacyCal07?null:dayTrip(journey,days,new Map(journey.stops.map(s=>[s.id,s])));
+ if(legacyCal07)return null;
+ return journey.generalTopology?journeyTrips(journey,days):dayTrip(journey,days,new Map(journey.stops.map(s=>[s.id,s])));
 }
 export function selectedWholeHotels(journey,days,{legacyCal07=false}={}){
  const trip=hotelTrip(journey,days,legacyCal07);
@@ -485,25 +499,25 @@ export function selectedWholeHotels(journey,days,{legacyCal07=false}={}){
 // Prior night's selected hotel remains a real anchor on checkout day.
 // The date, unique bindings and same stop are indispensable; do not infer
 // a stay from a city's name or construct another lodging group.
-export function previousWholeHotel(journey,previous,day,hotels,{legacyCal07=false}={}){
+export function previousWholeHotel(journey,previous,day,hotels,{legacyCal07=false,allDays}={}){
  if(!previous||Date.parse(day.date)-Date.parse(previous.date)!==DAY)return null;
  const from=journey.dayBindings.filter(b=>b.dayId===previous.id);
  const to=journey.dayBindings.filter(b=>b.dayId===day.id);
  if(from.length!==1||to.length!==1)return null;
- const trip=hotelTrip(journey,[previous,day],legacyCal07);
+ const trip=hotelTrip(journey,journey.generalTopology?(allDays??[previous,day]):[previous,day],legacyCal07);
  if(hotelStopId(from[0],trip)!==hotelStopId(to[0],trip))return null;
  return hotels.get(previous.id)??null;
 }
 // Internal V4 adapter uses the same proof for hotel identity and checkout.
 export function wholeDailyBindingContext(journey,days){
- const stops=new Map(journey.stops.map(s=>[s.id,s])),trip=dayTrip(journey,days,stops);
+ const stops=new Map(journey.stops.map(s=>[s.id,s])),trips=journeyTrips(journey,days);
  const groups=new Map(journey.lodging.map(g=>[g.id,g])),hotels=selectedWholeHotels(journey,days);
- const checkout=checkoutBindings(journey,days,{stops,trip},groups,hotels,false);
- return {trip,hotels,checkout,chains:wholeHotelChainIds(journey,days,hotels)};
+ const checkout=checkoutBindings(journey,days,{stops,trip:trips},groups,hotels,false);
+ return {trips,hotels,checkout,chains:wholeHotelChainIds(journey,days,hotels)};
 }
 export function wholeHotelChainIds(journey,days,hotels=selectedWholeHotels(journey,days),options){
  return new Map(days.map((day,index)=>[day.id,new Set([
-  hotels.get(day.id),previousWholeHotel(journey,days[index-1],day,hotels,options)
+  hotels.get(day.id),previousWholeHotel(journey,days[index-1],day,hotels,{...options,allDays:days})
  ].filter(id=>label(id)))]));
 }
 // The complete v2 journey can preserve a known mode and duration with
