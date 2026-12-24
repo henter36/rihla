@@ -78,9 +78,9 @@ function metrics(journey,expectedDates,cityLabels){
   lodgingNights:lodging.reduce((n,group)=>n+group.nights.length,0),
   lodgingOptions:lodging.reduce((n,group)=>n+group.options.length,0)};
 }
-function checkedReport(response,input,ownedAppointments,plan,{linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding,legacyIncompleteBoundaries,legacyCal07}){
+function checkedReport(response,input,ownedAppointments,plan,{linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding,legacyIncompleteBoundaries,legacyCal07,legacyQualifiedBoundaries}){
  const claims=readVersionedPlanTaskValue(response,referenceWholeTaskDefinition());
- let projected=projectWholeReferenceJourney({response,input,ownedAppointments,linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding,legacyIncompleteBoundaries,legacyCal07});
+ let projected=projectWholeReferenceJourney({response,input,ownedAppointments,linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding,legacyIncompleteBoundaries,legacyCal07,legacyQualifiedBoundaries});
  const journey=projected.journey??projected.candidate;
  if(journey){
   const extra=inspectCalibrationScenario(input,journey);
@@ -112,7 +112,7 @@ function sourceRefs(raw){
 // observations of provided JSON, never proof of external execution or of
 // the accuracy of citations. Keep public-case claims for independent review;
 // exclude the raw response journal, headers, credentials and environment.
-export function wholeReferencePilotReport(response,{env=process.env,elapsedMs=null,linearReview=false,legacyDaily=false,legacyHotelChains=false,legacyCheckoutBinding=false,legacyIncompleteBoundaries=false,legacyCal07=false}={}){
+export function wholeReferencePilotReport(response,{env=process.env,elapsedMs=null,linearReview=false,legacyDaily=false,legacyHotelChains=false,legacyCheckoutBinding=false,legacyIncompleteBoundaries=false,legacyCal07=false,legacyQualifiedBoundaries=false}={}){
  const {input}=wholeReferencePilotCase(env),{ownedAppointments}=context(env);
  const plan=wholeReferencePilotPlan(env);
  const {model,identity:expectedIdentity,settings,caseId}=plan;
@@ -125,7 +125,7 @@ export function wholeReferencePilotReport(response,{env=process.env,elapsedMs=nu
   citationAnnotations:diagnostics.citations,providerReportedSourceRefs:sourceRefs(raw),
   networkExecutedByReport:false,
   independentReview:'pending',bookingExecuted:false};
- try{return {...base,...checkedReport(response,input,ownedAppointments,plan,{linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding,legacyIncompleteBoundaries,legacyCal07})}}
+ try{return {...base,...checkedReport(response,input,ownedAppointments,plan,{linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding,legacyIncompleteBoundaries,legacyCal07,legacyQualifiedBoundaries})}}
  catch(error){return {...base,result:'unreadable',errorCode:error.code??'REFERENCE_RESPONSE_INVALID',
   claims:null,projected:null,metrics:null}}
 }

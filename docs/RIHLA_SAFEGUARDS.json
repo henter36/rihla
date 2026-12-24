@@ -7354,6 +7354,40 @@
           "contains": "pinned CAL07 historical review is exact"
         }
       ]
+    },
+    {
+      "id": "research.whole-qualified-day-boundaries-cal08",
+      "area": "الرحلة الكاملة ومعايرة CAL08",
+      "rule": "تطبيع معرّف طرف يوم بصيغة معرف-اليوم-start/end يقتصر على التطابق الحرفي مع هوية اليوم نفسه، مع رفض التباس هوية حقيقية أو مزج مرجع طرف منافس. تتحول الصيغة إلى المفردات القائمة فقط، وتبقى جميع فحوص المسار المتصل والمبيت المثبت والتوقيت والمواعيد المحمية دون تغيير. لا استنتاج مكان أو زمن أو حذف انتقال أو تغيير أصل النموذج. استرجاع CAL08 المستهلكة من زوج خاص مملوك مثبت بالبصمتين بعد مطابقة الإسقاط التاريخي والهوية والإيصال. المضيف المحلي مؤقت وغير قابل للإرسال، ولا حفظ عند تعارض حقيقي؛ لا طلب مزود أو نشر للأصل.",
+      "value": "مرجع محلي حرفي؛ صفر توليد أو إرسال للاسترجاع",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-24",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-8019071681"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-qualified-day-boundaries.mjs",
+          "contains": "const token=day.id+'-'+side,canonical=day.id+':'+side"
+        },
+        {
+          "file": "server/reference-whole-endpoint-aliases.mjs",
+          "contains": "normalizeQualifiedDayBoundaries(plan)"
+        },
+        {
+          "file": "server/reference-whole-pilot-replay.mjs",
+          "contains": "projectCal08Repair(claimText,reportText,options)"
+        },
+        {
+          "file": "server/reference-cal04-repair.mjs",
+          "contains": "readCal08Repair(options)"
+        },
+        {
+          "file": "tests/reference-whole-qualified-boundaries.test.mjs",
+          "contains": "private CAL08 preserves the original historical verdict"
+        }
+      ],
+      "gap": "العينة الاصطناعية تثبت الآلية؛ إعادة العرض للملفين الأصليين على جهاز المالك بعد الدمج فقط."
     }
   ]
 }
