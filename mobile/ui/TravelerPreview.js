@@ -46,7 +46,7 @@ function previewResult(reply,session){
  if(reply.status!=='preview'||reply.contractGaps?.length!==0)throw new Error();
  return 'تمت معاينة المدخلات دون إرسالها إلى النموذج. يمكنك تعديلها.';
 }
-export function PreviewAction({form,session}){
+export function PreviewAction({form,session,locked,onLock,onDraft}){
  const lock=useRef(false);
  const [busy,setBusy]=useState(false),[result,setResult]=useState(null);
  let input,problem;
@@ -57,15 +57,39 @@ export function PreviewAction({form,session}){
   lock.current=true;setBusy(true);
   try{
    const reply=await session.preview(input);
-   setResult({key,message:previewResult(reply,session)});
+   setResult({key,message:previewResult(reply,session),binding:reply.status==='preview'?reply.binding:null});
   }catch{
    setResult({key,failed:true,message:'تعذرت معاينة الطلب. راجع البيانات والتوقيت المحلي.'});
   }finally{lock.current=false;setBusy(false)}
  }
+ const current=result&&result.key===key?result:null;
+ const [pending,setPending]=useState('');
+ async function execute(recover){
+  if(lock.current)return;
+  lock.current=true;setBusy(true);setPending('');onLock(true);
+  try{
+   const state=recover?await session.recover():await session.run(input,current.binding);
+   if(state.status==='session_open'){
+    onLock(false);setResult(null);setPending('لم يثبت الطلب. يمكنك تعديل المدخلات.');return;
+   }
+   if(state.status!=='completed'){
+    setPending('لم تكتمل النتيجة بعد. يمكنك التحقق دون تكرار الطلب.');return;
+   }
+   onDraft(await session.read());
+  }catch{
+   setPending('تعذر التحقق من النتيجة. استرجع الطلب نفسه دون إعادة إرساله.');
+  }finally{lock.current=false;setBusy(false)}
+ }
+ if(locked)return <View style={gap}>
+  <Txt>{pending||'نتحقق من البرنامج التجريبي دون اتصال بالمزود.'}</Txt>
+  <Button title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={()=>execute(true)}/>
+ </View>;
  return <View style={gap}>
-  <Txt>معاينة مجانية فقط. لا يُنشأ برنامج ولا يُنفّذ حجز.</Txt>
-  <Button title="عاين مدخلات الرحلة" disabled={busy||!!problem} onPress={preview}/>
+  <Txt>محاكاة مجانية ببرنامج اصطناعي. يمكنك تعديل التفاصيل حتى الضغط على «اقترح البرنامج». لا حجز ولا دفع.</Txt>
+  {pending!==''&&<Banner tone="info" text={pending}/>}
+  {current?.binding?<Button title="اقترح البرنامج" disabled={busy} onPress={()=>execute(false)}/>:
+   <Button title="عاين مدخلات الرحلة" disabled={busy||!!problem} onPress={preview}/>}
   {problem&&<Banner tone="warn" text={problem}/>}
-  {!problem&&result!=null&&result.key===key&&<Banner tone="info" text={result.message}/>}
+  {!problem&&current&&<Banner tone="info" text={current.message}/>}
  </View>;
 }

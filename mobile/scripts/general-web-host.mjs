@@ -100,7 +100,7 @@ function send(res,status,data){
  res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
  res.end(JSON.stringify(data));
 }
-export async function openGeneralWeb(directory){
+export async function openGeneralWeb(directory,{loseResponse=false}={}){
  const root=realpathSync(mkdtempSync(join(tmpdir(),'rihla-preview-')));
  const path=join(root,'trips.sqlite'),ownerId=randomUUID();
  const sessions=openSessions(path);
@@ -125,7 +125,11 @@ export async function openGeneralWeb(directory){
    if(req.method!=='POST'||req.headers.origin!==base)throw denied(403);
    const body=await payload(req);
    if(sessions.resolve(token)?.id!==ownerId)throw denied(401);
-   send(res,200,api.post(req.url,body));
+   const answer=api.post(req.url,body);
+   if(loseResponse&&req.url==='/rehearsal/rehearse'){
+    loseResponse=false;res.destroy();return;
+   }
+   send(res,200,answer);
   }catch(error){send(res,error.status??422,{error:'REHEARSAL_REFUSED'})}
  });
  function close(){

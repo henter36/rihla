@@ -39,6 +39,7 @@ const APP_MODE=em.resolveAppMode({mode:process.env.EXPO_PUBLIC_RIHLA_APP_MODE,ap
 
 export default function App(){
  if(APP_MODE.mode==='operator-review')return <WholePilotReviewSession/>;
+ if(process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-general-rehearsal')return Platform.OS==='web'?<TestTraveler calibration="general"/>:null;
  if(process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-live-calibration')return Platform.OS==='web'?<TestTraveler calibration="live"/>:null;
  if(process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-live-rehearsal')return Platform.OS==='web'?<TestTraveler calibration="rehearsal"/>:null;
  if(process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-calibration')return Platform.OS==='web'?<TestTraveler calibration/>:null;
@@ -53,7 +54,9 @@ function TestTraveler({calibration=false}){
  const [failed,setFailed]=useState(false);
  useEffect(()=>{
   const {openTravelerTest}=require('./ui/traveler-test-session.cjs');
-  openTravelerTest(globalThis,apiSource,calibration).then(setSource,()=>setFailed(true));
+  const connecting=calibration==='general'?require('./ui/general-host.cjs').openGeneralWebSource(globalThis):
+   openTravelerTest(globalThis,apiSource,calibration);
+  connecting.then(setSource,()=>setFailed(true));
  },[calibration]);
  if(failed)return <SafeAreaView style={s.safe}><View style={s.body}><View style={s.card}>
   <Text style={s.logo}>رِحلة</Text><Text style={s.heading} accessibilityRole="alert">جلسة اختبار المسافر غير متاحة</Text>

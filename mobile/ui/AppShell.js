@@ -163,6 +163,7 @@ function requestFor(program,source,onChanged){
 }
 function newTripApi(source){
  return {
+  generalPreview:Platform.OS==='web'?source.generalPreview:undefined,
   acceptWholeJob:Platform.OS==='web'?source.acceptWholeJob:undefined,
   travelerCase:source.travelerCase,calibrationReadOnly:source.calibrationReadOnly,calibrationLabel:source.calibrationLabel,chargeNotice:source.chargeNotice,
   operatorPilot:Platform.OS==='web'&&source.operatorPilot===true,
@@ -349,6 +350,7 @@ function OperatorSession(props){
 }
 
 function initialSessionView(source,webStart,pilotRecord){
+ if(source.generalPreview?.locked)return {destination:'trips',flow:source.generalSaved?false:{initial:nt.initialForm()}};
  if(source.travelerCase&&pilotRecord)return {destination:'trips',flow:false};
  if(source.calibrationReadOnly||source.calibrationRepair)return {destination:'trips',flow:false};
  if(source.calibrationLabel)return webStart;
