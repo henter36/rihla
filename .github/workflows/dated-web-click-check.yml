@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 54cac2fc0d1419590897b16a643bb28517bbe539
+          ref: d10dde26167526577f9160d06945bb9038402baf
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -30,7 +30,7 @@ jobs:
       - name: Verify synthetic recordings without provider
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = "54cac2fc0d1419590897b16a643bb28517bbe539"
+          test "$(git rev-parse HEAD)" = "d10dde26167526577f9160d06945bb9038402baf"
           npm --prefix core ci --no-audit --no-fund
           npm run build
           npm --prefix mobile ci --no-audit --no-fund
@@ -140,7 +140,6 @@ jobs:
            assert.deepEqual([visits,alternatives,hotelOptions],[7,3,2]);
           });
           SYNTHETIC
-          sed -i "s/controls,process.argv\[3\])}catch{/controls,process.argv[3])}catch(error){console.error(error.stack);/" mobile/scripts/check-traveler-cases.mjs
           node --test tests/temp-budget.mjs
           node mobile/scripts/check-traveler-cases.mjs "$RUNNER_TEMP/out" --conditional
           node mobile/scripts/check-traveler-cases.mjs "$RUNNER_TEMP/out"
