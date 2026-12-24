@@ -1,5 +1,6 @@
 // Local dates are not UTC dates. A date-line exception requires an explicit
 // traveler flag; we never infer an airport, zone, minute or overnight flight.
+import {localInstant} from './research-transport.mjs';
 const DAY=86400000;
 export const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
 export function timestamp(v){
@@ -33,5 +34,23 @@ export function travelDatesValid({startDate,endDate},scenario){
  // Only reject an impossible lower bound. Do not manufacture a local hour
  // from a date or treat an unspecified return zone as the destination zone.
  if(returnArrivalZone)return dateInZone(Date.parse(departure.earliest),returnArrivalZone)<=returnArrivalDate;
- return back>=dayNumber(departure.earliest)-1;
+ return back>=dayNumber(departure.earliest)-edge;
+}
+
+// An appointment with an unresolved zone is not proof of a conflict.
+// Compare only explicit instants, including midnight on the next local date.
+export function travelAppointmentsValid(appointments,scenario){
+ if(!scenario?.arrival&&!scenario?.departure)return true;
+ const lower=scenario.arrival?Date.parse(scenario.arrival.earliest):null;
+ const upper=scenario.departure?Date.parse(scenario.departure.latest):null;
+ return appointments.every(a=>{
+  if(a.zone===null)return true;
+  const finish=a.start+a.durationMinutes;
+  try{
+   const start=Date.parse(localInstant(a.date,a.start,a.zone));
+   const date=finish===1440?new Date(Date.parse(a.date)+DAY).toISOString().slice(0,10):a.date;
+   const end=Date.parse(localInstant(date,finish%1440,a.zone));
+   return (lower===null||start>=lower)&&(upper===null||end<=upper);
+  }catch{return false}
+ });
 }

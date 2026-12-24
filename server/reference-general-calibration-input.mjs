@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {referenceWholeInput} from './reference-whole-input.mjs';
 import {referenceGeneralTaskDefinition} from './reference-general-task-definition.mjs';
 import {canonicalInput,inputFingerprint} from './reference-general-input-canonical.mjs';
-import {validDate,timestamp,travelDatesValid} from './reference-general-travel-dates.mjs';
+import {validDate,timestamp,travelDatesValid,travelAppointmentsValid} from './reference-general-travel-dates.mjs';
 import {jsonHash} from './reference-general-rehearsal-record.mjs';
 import {referencePlanRequestBody} from './providers.mjs';
 
@@ -43,7 +43,7 @@ export function buildGeneralCalibrationPreview(input,{model,runId}){
  const {travelerScenario,...form}=input;
  if(Object.hasOwn(form,'consent')||(travelerScenario!==undefined&&!scenarioValid(travelerScenario)))throw fail('GENERAL_CALIBRATION_INPUT_INVALID');
  const {modelInput,tripDays,ownedAppointments}=referenceWholeInput(form,{rehearsal:true});
- if(!travelDatesValid(modelInput,travelerScenario))throw fail('GENERAL_CALIBRATION_INPUT_INVALID');
+ if(!travelDatesValid(modelInput,travelerScenario)||!travelAppointmentsValid(ownedAppointments,travelerScenario))throw fail('GENERAL_CALIBRATION_INPUT_INVALID');
  const {task,strategy,version,fingerprint,...definition}=referenceGeneralTaskDefinition();
  const requestBody=referencePlanRequestBody({...modelInput,ownedAppointments,...(travelerScenario===undefined?{}:{travelerScenario})},{...definition,tripDays},model);
  return freeze({mode:'rehearsal',runId,requestId:form.requestId,input:structuredClone(input),

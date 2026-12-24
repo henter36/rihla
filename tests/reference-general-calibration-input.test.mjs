@@ -117,3 +117,15 @@ test('explicit temporal conflicts, impossible timestamps, and overlapping protec
  const a={date:'2027-05-01',title:'protected',place:'Muscat',start:600,duration:60};
  assert.throws(()=>s.preview(owner,form(session,{fixedAppointments:[a,{...a,start:630}]})));
 });
+
+test('known appointment conflicts fail before receipt; unknown zone and explicit date-line exception remain admissible',()=>{
+ const s=store(),session=s.createSession(owner),window=at=>({earliest:at,latest:at});
+ const a={date:'2027-05-01',title:'fixed',place:'Muscat',start:600,duration:60};
+ for(const travelerScenario of [
+  {arrival:window('2027-05-01T22:00:00+04:00')},
+  {departure:window('2027-05-01T10:30:00+04:00')},
+  {departure:window('2027-05-04T10:00:00+04:00'),returnArrivalDate:'2027-05-03'}
+ ])assert.throws(()=>s.preview(owner,form(session,{fixedAppointments:[a],travelerScenario})),{code:'GENERAL_CALIBRATION_INPUT_INVALID'});
+ assert.equal(s.preview(owner,form(session,{planning:{},fixedAppointments:[a],travelerScenario:{arrival:window('2027-05-01T22:00:00+04:00')}})).status,'preview');
+ assert.equal(s.preview(owner,form(session,{travelerScenario:{departure:window('2027-05-04T10:00:00+04:00'),returnArrivalDate:'2027-05-03',dateLineCrossing:true}})).status,'preview');
+});

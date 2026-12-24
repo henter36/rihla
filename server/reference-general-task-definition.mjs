@@ -9,7 +9,7 @@ const record=properties=>({type:'object',additionalProperties:false,required:Obj
 const nullable=schema=>({anyOf:[schema,{type:'null'}]});
 const text={type:'string'};
 const list=items=>({type:'array',items});
-export function referenceGeneralTaskDefinition(){
+export function referenceGeneralTaskDefinition({legacyInstructions=false}={}){
  const previous=referenceWholeTaskDefinition(),{task,strategy}=previous,version=4;
  const format=structuredClone(previous.format),root=format.schema.properties;
  format.name='rihla_reference_general_journey_v4';
@@ -24,8 +24,11 @@ export function referenceGeneralTaskDefinition(){
  root.journey=nullable(record({origin:nullable(endpoint),returnCity:nullable(endpoint),stops:journey.stops,
   outbound:boundary,return:boundary,intercity:list(segment),lodging:journey.lodging,
   dayBindings:journey.dayBindings,pendingTravelDates:list(text),estimatedTotalCost:{type:'null'}}));
- const instructions=referencePlanTaskDefinition().instructions+
+ const originalInstructions=referencePlanTaskDefinition().instructions+
   ' الإصدار الرابع فقط schemaVersion=4. المطلوب رحلة مؤرخة كاملة وفق سياق المسافر. مدينة الانطلاق والعودة مستقلتان؛ إذا كانت مدينة الانطلاق غير معلومة أعد journey.origin=null وoutbound.segment=null، وإذا كانت العودة غير معلومة ولم يحدد المسافر العودة إلى الانطلاق صراحة فأعد returnCity=null وreturn.segment=null. لا تجعل أيًا منهما شرطًا لإعداد البرنامج المحلي. أعد المدن بالترتيب والانتقالات بينها، وأبق اسم المكان ووسيلة الانتقال ووقته ومدته وسعره غير المعلوم null. اربط outbound وreturn بأول وآخر محطة، واستخدم معرف origin أو return_city للطرف الخارجي المعلوم فقط. المبيت خيارات مقترحة؛ لا تختلق ليلة أو حجزًا. التواريخ المحلية مع المنطقة الزمنية والإزاحة لكل طرف؛ احسب ترتيب الانتقالات بالزمن المطلق لا بترتيب التاريخ المكتوب، وراع عبور الليل وخط التاريخ الدولي، وميز أيام السفر المحسومة أو غير المحسومة عن أيام الزيارات، ضمن pendingTravelDates للتواريخ دون برنامج محلي. لا تضف يومًا أو ليلة أو تحذف موعدًا محميًا لإكمال التقويم. حافظ على نوافذ الوصول والمغادرة التي أعطاها المسافر وتاريخ العودة المحلي إن عُرف. اترك estimatedTotalCost=null في هذا العقد الاختباري، واذكر الأدلة على أي تقدير جزئي. لا تدعِ توفرًا أو تأكيدًا أو سعرًا قابلًا للحجز؛ لا تستبدل رغبات المسافر ولا تعيد تصنيفها كحقائق. عند needs_input أعد journey=null وdays فارغة؛ لا تطلب أصلًا أو مبيتًا لمجرد غيابهما.';
+ // Retain the exact previous prompt for already-pinned rehearsal snapshots.
+ const instructions=legacyInstructions?originalInstructions:originalInstructions+
+  ' في رحلة يومية A→B→A صرّح بمقطعي الذهاب والرجوع داخل intercity واربط return بالمدينة الأساسية؛ لا تكرر المقطع الرئيسي كتنقل يومي. استخدم <day-id>:start و<day-id>:end ومعرف الزيارة الحقيقي، ومعرف خيار المبيت المختار للمرور به، ومعرف <segment-id>:from/to لأطراف مقطع الرحلة اليومية؛ لا تكرر الانتقال الرئيسي في legs. اقترح المبيت ونقاط البداية والنهاية اليومية عند غيابها دون فرض حجز؛ nights ليالٍ محلية متتالية فقط، ومبيت اليوم الأخير عند الخروج منه يحيل إلى مجموعة الليلة السابقة ولا يضيف ليلة. حافظ على السعر لكل وحدة وسعر الليلة، ولا تخفِ تعارضًا معلومًا باستخدام null.';
  const fingerprint=createHash('sha256').update(JSON.stringify({task,strategy,version,instructions,format})).digest('hex');
  return {task,strategy,version,instructions,format,fingerprint};
 }

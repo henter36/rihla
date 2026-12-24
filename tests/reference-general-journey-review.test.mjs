@@ -173,3 +173,92 @@ test('all ten original inputs and independent free request carry a structured co
   assert.deepEqual(await call('/rehearsal/run','POST',command),done);
  }
 });
+
+test('unknown return city is never invented; missing lodging and selection are pending, not mandatory booking',()=>{
+ const s=snapshot(profile('17')),city='سنغافورة',zone='Asia/Singapore';
+ const days=['22','23','24','25'].map((n,i)=>day('d'+i,'2027-04-'+n,city,zone));
+ const v=result(days,[stop('sg',city,zone,'2027-04-22','2027-04-25')],{
+  lodging:[{id:'g',stopId:'sg',nights:['2027-04-22'],chosenOptionId:null,options:[]}]
+ });
+ v.journey.dayBindings[0].lodgingGroupId='g';
+ const valid=review(s,wrap(v));
+ assert.equal(valid.status,'conditional');
+ assert.ok(valid.pending.some(x=>x.code==='GENERAL_LODGING_NIGHT_UNKNOWN'));
+ assert.ok(valid.pending.some(x=>x.code==='GENERAL_LODGING_SELECTION_UNKNOWN'));
+ v.journey.returnCity={city:'الرياض',country:null,zone:null};
+ assert.ok(review(s,wrap(v)).issues.some(x=>x.code==='GENERAL_RETURN_CONTEXT_CONFLICT'));
+});
+
+const localLeg=(id,fromId,toId,durationMinutes=15)=>({id,fromId,toId,mode:'walk',departAt:null,arriveAt:null,
+ durationMinutes,duration:unknown,note:null});
+test('literal and qualified boundary aliases validate without changing the raw claim or weakening conflicts',()=>{
+ const s=snapshot(profile('17')),city='سنغافورة',zone='Asia/Singapore';
+ const days=['22','23','24','25'].map((n,i)=>day('d'+i,'2027-04-'+n,city,zone));
+ const d=days[0];d.visits=[visit('v','synthetic','place',600,30)];
+ d.legs=[localLeg('l1','start','v'),localLeg('l2','v','end')];
+ const v=result(days,[stop('sg',city,zone,'2027-04-22','2027-04-25')]);
+ for(const format of [['start','end'],['d0-start','d0-end']]){
+  [d.legs[0].fromId,d.legs[1].toId]=format;
+  const checked=review(s,wrap(v));
+  assert.equal(checked.status,'conditional',JSON.stringify(checked.issues));
+  assert.deepEqual(checked.claims,v);
+ }
+ d.legs[0].durationMinutes=999;
+ assert.ok(review(s,wrap(v)).issues.some(x=>x.code==='LEG_WINDOW_CONFLICT'));
+});
+
+// Replay the previously proven V3 vocabulary on synthetic, equivalent V4
+// claims. No CAL09–18 input file is modified; no historical result is rewritten.
+import {calibrationCase,calibrationRunIds} from '../server/reference-whole-calibration-cases.mjs';
+import {calibrationTestClaims} from './helpers/traveler-calibration-cases.mjs';
+import {stationReferenceExcursion,checkoutStartReturn} from './helpers/cal07-excursion.mjs';
+import {referenceGeneralTaskDefinition} from '../server/reference-general-task-definition.mjs';
+function v4Replay(raw,run){
+ const {input,scenario}=calibrationCase(run),{consent,...form}=input;
+ const s=snapshot({...form,travelerScenario:{...scenario,returnCity:input.origin}});
+ const {origin,travelSegments,dayBindings,...journey}=raw.journey;
+ const [out,...rest]=travelSegments,back=rest.pop();
+ const returnDay=dayBindings.find(b=>b.stopId==='origin');
+ const days=raw.days;
+ return {s,v:{...raw,schemaVersion:4,days,journey:{...journey,origin,returnCity:origin,
+  outbound:{stopId:out.toStopId,place:null,segment:out},return:{stopId:back.fromStopId,place:null,segment:{...back,toStopId:'return_city'}},
+  intercity:rest,dayBindings:dayBindings.map(b=>b===returnDay?{...b,stopId:'return_city'}:b),pendingTravelDates:[],estimatedTotalCost:null}}};
+}
+test('V4 reuses prior hotel anchor, checkout, airport and excursion proofs without losing transfers',()=>{
+ const [mad,cpt,par,tyo,ist]=calibrationRunIds;
+ const forms=[];
+ const cape=calibrationTestClaims(cpt),hotel=cape.journey.lodging[0].chosenOptionId,first=cape.days[0],original=first.legs[0];
+ first.legs.splice(0,1,{...original,id:'hotel-in',toId:hotel,departAt:null,arriveAt:null,durationMinutes:5},
+  {...original,id:'hotel-out',fromId:hotel,departAt:null,arriveAt:null,durationMinutes:5});
+ forms.push([cape,cpt]);
+ const madrid=calibrationTestClaims(mad),group=madrid.journey.lodging[0],d=madrid.days[1];
+ const chosen=group.options.find(o=>o.id===group.chosenOptionId);
+ assert.equal(d.startPlace.name,chosen.name);assert.equal(d.endPlace.name,chosen.name);
+ d.legs[0].fromId=chosen.id;d.legs.at(-1).toId=chosen.id;
+ forms.push([madrid,mad]);
+ const paris=calibrationTestClaims(par);paris.journey.dayBindings.at(-1).lodgingGroupId=paris.journey.lodging[0].id;
+ Object.assign(paris.days.at(-1).legs.at(-1),{durationMinutes:90,departAt:null,arriveAt:null});
+ forms.push([paris,par]);
+ forms.push([stationReferenceExcursion().raw,tyo],[checkoutStartReturn().raw,tyo]);
+ const istanbul=calibrationTestClaims(ist);
+ for(const day of istanbul.days)for(const leg of day.legs)for(const side of ['start','end']){
+  if(leg.fromId===day.id+':'+side)leg.fromId=day.id+'-'+side;
+  if(leg.toId===day.id+':'+side)leg.toId=day.id+'-'+side;
+ }
+ forms.push([istanbul,ist]);
+ for(const [raw,run] of forms){
+  const {s,v}=v4Replay(raw,run),checked=review(s,wrap(v));
+  assert.equal(checked.status,'conditional',run+': '+JSON.stringify(checked.issues));
+  assert.deepEqual(checked.claims,v);
+  const invalid=structuredClone(v);invalid.days[0].legs[0].durationMinutes=9999;
+  assert.equal(review(s,wrap(invalid)).status,'review_needed',run);
+ }
+});
+test('previously pinned V4 task fingerprint remains readable after prompt improvement, unknown identity fails closed',()=>{
+ const {s,v}=v4Replay(calibrationTestClaims(calibrationRunIds.at(-1)),calibrationRunIds.at(-1));
+ const legacy=referenceGeneralTaskDefinition({legacyInstructions:true});
+ const historical={...s,taskIdentity:{...s.taskIdentity,fingerprint:legacy.fingerprint}};
+ assert.notEqual(legacy.fingerprint,s.taskIdentity.fingerprint);
+ assert.equal(review(historical,wrap(v)).status,'conditional');
+ assert.throws(()=>review({...historical,taskIdentity:{...historical.taskIdentity,fingerprint:'0'.repeat(64)}},wrap(v)),{code:'REFERENCE_DEFINITION_MISMATCH'});
+});

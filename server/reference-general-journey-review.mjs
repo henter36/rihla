@@ -4,6 +4,8 @@
 import {readVersionedPlanTaskValue} from './reference-plan-task-result.mjs';
 import {referenceGeneralTaskDefinition} from './reference-general-task-definition.mjs';
 import {inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
+import {normalizeWholeReferenceEndpoints} from './reference-whole-endpoint-aliases.mjs';
+import {wholeDailyBindingContext,wholeExcursionValidation} from './reference-whole-journey-diagnostics.mjs';
 import {localInstant} from './research-transport.mjs';
 import {validDate,timestamp} from './reference-general-travel-dates.mjs';
 
@@ -52,19 +54,20 @@ function checkBoundary(boundary,expected,external,role,issues,pending){
   issues.push(issue('GENERAL_BOUNDARY_ENDPOINT_CONFLICT',s.id));
  }
 }
-function endpointIssues(journey,context,stops,issues,pending){
+function endpointIssues(journey,context,stops,trip,issues,pending){
  const keys=[...stops.keys()],origin=journey.origin,back=journey.returnCity;
  if(!keys.length)issues.push(issue('GENERAL_STOPS_MISSING'));
  if(context.origin===null&&origin!==null||context.origin!==null&&comparable(origin?.city)!==comparable(context.origin)||
   context.originCountry!==null&&origin?.country!==context.originCountry)issues.push(issue('GENERAL_ORIGIN_CONTEXT_CONFLICT'));
  const requestedBack=context.travelerScenario?.returnCity;
- if(requestedBack&&comparable(back?.city)!==comparable(requestedBack))issues.push(issue('GENERAL_RETURN_CONTEXT_CONFLICT'));
+ if(requestedBack&&comparable(back?.city)!==comparable(requestedBack)||
+  !requestedBack&&context.origin===null&&back!==null)issues.push(issue('GENERAL_RETURN_CONTEXT_CONFLICT'));
  for(const [id,e] of [['origin',origin],['return_city',back]]){
   if(e!==null&&(!label(e.city)||e.zone!==null&&!zoneValid(e.zone)))issues.push(issue('GENERAL_ENDPOINT_INVALID',id));
  }
  checkBoundary(journey.outbound,keys[0],origin,'outbound',issues,pending);
- checkBoundary(journey.return,keys.at(-1),back,'return',issues,pending);
- if(journey.intercity.length!==Math.max(0,keys.length-1)||journey.intercity.some((s,i)=>s.role!=='intercity'||s.fromStopId!==keys[i]||s.toStopId!==keys[i+1])){
+ checkBoundary(journey.return,trip?.base.id??keys.at(-1),back,'return',issues,pending);
+ if(!trip&&(journey.intercity.length!==Math.max(0,keys.length-1)||journey.intercity.some((s,i)=>s.role!=='intercity'||s.fromStopId!==keys[i]||s.toStopId!==keys[i+1]))){
   issues.push(issue('GENERAL_INTERCITY_CHAIN_CONFLICT'));
  }
 }
@@ -77,27 +80,27 @@ function checkEndpointTime(value,at,endpoint,date,segment,issues){
   issues.push(issue('GENERAL_SEGMENT_OFFSET_CONFLICT',segment.id));
  }
 }
-function segmentBounds(s,context,endpoints,issues,pending){
+function segmentBounds(s,context,endpoints,tripDate,issues,pending){
  const p=instant(s.departAt),a=instant(s.arriveAt),d=s.durationMinutes;
  if(Number.isNaN(p)||Number.isNaN(a)||d!==null&&(!Number.isSafeInteger(d)||d<0)||
   p!==null&&a!==null&&(a<p||d!==null&&a-p!==d*MINUTE)){
   issues.push(issue('GENERAL_SEGMENT_TIME_CONFLICT',s.id));return null;
  }
  const from=endpoints.get(s.fromStopId),to=endpoints.get(s.toStopId);
- const outDate=s.role==='outbound'?context.startDate:from?.departureDate??null;
- const backDate=s.role==='return'?context.travelerScenario?.returnArrivalDate??context.endDate:to?.arrivalDate??null;
+ const outDate=s.role==='outbound'?context.startDate:tripDate??from?.departureDate??null;
+ const backDate=s.role==='return'?context.travelerScenario?.returnArrivalDate??context.endDate:tripDate??to?.arrivalDate??null;
  checkEndpointTime(s.departAt,p,from,outDate,s,issues);
  checkEndpointTime(s.arriveAt,a,to,backDate,s,issues);
  if(p===null||a===null||d===null||s.mode===null)pending.push(issue('GENERAL_SEGMENT_TIMING_UNRESOLVED',s.id));
  return {depart:p??(a!==null&&d!==null?a-d*MINUTE:null),arrive:a??(p!==null&&d!==null?p+d*MINUTE:null)};
 }
-function segmentIssues(journey,context,stops,issues,pending){
+function segmentIssues(journey,context,stops,trip,issues,pending){
  const segments=[journey.outbound.segment,...journey.intercity,journey.return.segment].filter(s=>s!==null);
  index(segments,issues);
  const endpoints=new Map([['origin',journey.origin],['return_city',journey.returnCity],...stops]);
  let last=null;const bounds=new Map();
  for(const s of segments){
-  const b=segmentBounds(s,context,endpoints,issues,pending);
+  const b=segmentBounds(s,context,endpoints,s.role==='intercity'?trip?.day.date:null,issues,pending);
   if(!b)continue;
   const known=[b.depart,b.arrive].filter(v=>v!==null);
   if(known.some(v=>last!==null&&v<last))issues.push(issue('GENERAL_SEGMENT_ORDER_CONFLICT',s.id));
@@ -120,13 +123,14 @@ function protectedIssues(days,appointments,issues,pending){
  }
  for(const a of appointments)if(!seen.has(a.id))issues.push(issue('PROTECTED_MISSING',a.id));
 }
-function lodgingIssues(journey,stops,issues){
+function lodgingIssues(journey,stops,issues,pending){
  const groups=index(journey.lodging,issues),nights=new Set();
  for(const g of journey.lodging){
   const stop=stops.get(g.stopId),options=index(g.options,issues);
   if(!stop||!g.nights.length||g.chosenOptionId!==null&&!options.has(g.chosenOptionId)){
    issues.push(issue('GENERAL_LODGING_CONFLICT',g.id));continue;
   }
+  if(g.chosenOptionId===null)pending.push(issue('GENERAL_LODGING_SELECTION_UNKNOWN',g.id));
   for(const [i,n] of g.nights.entries()){
    const key=stop.zone+':'+n;
    if(!validDate(n)||n<stop.arrivalDate||n>=stop.departureDate||nights.has(key)||i>0&&Date.parse(n)-Date.parse(g.nights[i-1])!==DAY){
@@ -165,20 +169,44 @@ function activityWindow(start,end,subjectId,intervals,arrival,departure,issues){
   issues.push(issue('GENERAL_VISIT_TRANSPORT_CONFLICT',subjectId));
  }
 }
-function dayIssues(days,journey,context,stops,groups,intervals,issues,pending){
+function dayStayWindows(journey,intervals,trip,arrival,departure){
+ const starts=new Map(),ends=new Map();
+ for(const segment of journey.travelSegments){
+  if(trip&&segment.role==='intercity')continue;
+  const b=intervals.get(segment.id);
+  if(b){starts.set(segment.toStopId,b.arrive??b.depart);ends.set(segment.fromStopId,b.depart??b.arrive)}
+ }
+ const windows=new Map();
+ for(const binding of journey.dayBindings){
+  const start=starts.get(binding.stopId),end=ends.get(binding.stopId),back=binding.stopId==='return_city';
+  windows.set(binding.dayId,{start:start??(back?null:arrival),end:end??(back?null:departure)});
+ }
+ return windows;
+}
+function dayIssues(days,journey,context,stops,groups,intervals,daily,issues,pending){
  const ids=index(days,issues),bindings=new Map(),seenSubjects=new Set();
+ const {trip,checkout,hotels,chains}=daily,excursion=wholeExcursionValidation(journey,days);
  const scenario=context.travelerScenario,first=journey.outbound.segment,last=journey.return.segment;
  const arrival=intervals.get(first?.id)?.arrive??(scenario?.arrival?Date.parse(scenario.arrival.earliest):null);
  const departure=intervals.get(last?.id)?.depart??(scenario?.departure?Date.parse(scenario.departure.latest):null);
  for(const [kind,at,window] of [['arrival',intervals.get(first?.id)?.arrive,scenario?.arrival],['departure',intervals.get(last?.id)?.depart,scenario?.departure]]){
   if(window&&at!=null&&(at<Date.parse(window.earliest)||at>Date.parse(window.latest)))issues.push(issue('GENERAL_TRAVEL_WINDOW_CONFLICT',kind));
  }
+ const returnDate=scenario?.returnArrivalDate??context.endDate;
+ const returnStop=journey.returnCity===null?null:{...journey.returnCity,id:'return_city',arrivalDate:returnDate,departureDate:returnDate};
+ const windows=dayStayWindows(journey,intervals,trip,arrival,departure);
  for(const binding of journey.dayBindings){
-  const day=ids.get(binding.dayId),stop=stops.get(binding.stopId),group=groups.get(binding.lodgingGroupId);
+  const day=ids.get(binding.dayId),back=binding.stopId==='return_city';
+  const stop=back?returnStop:stops.get(binding.stopId),group=groups.get(binding.lodgingGroupId);
+  const home=day?.id===trip?.day.id?trip?.base:stop;
   if(!day||!stop||bindings.has(binding.dayId)||day.city!==stop.city||day.zone!==stop.zone||
-   day.date<stop.arrivalDate||day.date>stop.departureDate||
-   binding.lodgingGroupId!==null&&(!group||group.stopId!==stop.id||!group.nights.includes(day.date))){
+   day.date<stop.arrivalDate||day.date>stop.departureDate||back&&(!last||binding.lodgingGroupId!==null)||
+   binding.lodgingGroupId!==null&&(!group||group.stopId!==home?.id||!group.nights.includes(day.date)&&!checkout.has(binding))){
    issues.push(issue('GENERAL_DAY_BINDING_CONFLICT',binding.dayId));
+  }
+  if(day&&home&&binding.lodgingGroupId===null){
+   if([...groups.values()].some(g=>g.stopId===home.id&&g.nights.includes(day.date)))issues.push(issue('GENERAL_DAY_BINDING_CONFLICT',day.id));
+   else if(day.date<home.departureDate)pending.push(issue('GENERAL_LODGING_NIGHT_UNKNOWN',day.id));
   }
   bindings.set(binding.dayId,binding);
  }
@@ -189,37 +217,52 @@ function dayIssues(days,journey,context,stops,groups,intervals,issues,pending){
    if(seenSubjects.has(row.id)||intervals.has(row.id))issues.push(issue('GENERAL_ID_CONFLICT',row.id));
    seenSubjects.add(row.id);
   }
-  const findings=inspectPartialReferenceSchedule({days:[day]});
+  const scheduleDay=excursion?.day.id===day.id?excursion.day:day;
+  const eligible=chains.get(day.id);
+  if(scheduleDay!==day)for(const anchor of excursion.anchors)eligible.add(anchor);
+  const findings=inspectPartialReferenceSchedule({days:[scheduleDay]},hotels,windows,{chainHotels:chains});
+  if(trip?.day.id===day.id&&scheduleDay===day&&day.legs.length===0&&day.visits.length===0)pending.push(issue('GENERAL_EXCURSION_LOCAL_CHAIN_UNKNOWN',day.id));
   for(const f of findings)(f.code==='LEG_MISSING'?pending:issues).push(f);
   if(findings.some(f=>f.code==='DAY_TIME_REPRESENTATION_REVIEW'))continue;
   try{
    const start=epoch(day,day.start),end=epoch(day,day.end);
    if(lastEnd!==null&&start<lastEnd)issues.push(issue('GENERAL_DAY_ABSOLUTE_ORDER_CONFLICT',day.id));
    lastEnd=end;
-   for(const visit of day.visits)activityWindow(epoch(day,visit.start),epoch(day,visit.start+visit.durationMinutes),visit.id,intervals,arrival,departure,issues);
-   for(const leg of day.legs)activityWindow(instant(leg.departAt),instant(leg.arriveAt),leg.id,intervals,arrival,departure,issues);
+   const stay=windows.get(day.id)??{start:arrival,end:departure};
+   for(const visit of day.visits)activityWindow(epoch(day,visit.start),epoch(day,visit.start+visit.durationMinutes),visit.id,intervals,stay.start,stay.end,issues);
+   for(const leg of day.legs){
+    const p=instant(leg.departAt),a=instant(leg.arriveAt),d=leg.durationMinutes;
+    activityWindow(p??(a!==null&&d!==null?a-d*MINUTE:null),a??(p!==null&&d!==null?p+d*MINUTE:null),leg.id,intervals,stay.start,stay.end,issues);
+   }
   }catch{issues.push(issue('GENERAL_DAY_LOCAL_TIME_CONFLICT',day.id))}
  }
 }
 export function reviewGeneralJourneyResponse(snapshot,raw){
- const definition=referenceGeneralTaskDefinition();
+ const current=referenceGeneralTaskDefinition();
+ const definition=snapshot.taskIdentity?.fingerprint===current.fingerprint?current:referenceGeneralTaskDefinition({legacyInstructions:true});
  const value=readVersionedPlanTaskValue({identity:snapshot.taskIdentity,raw},definition);
  if(value.result==='needs_input'){
   if(value.journey!==null||value.days.length!==0||!label(value.question?.question))throw new Error('GENERAL_MODEL_RESPONSE_INVALID');
   return {status:'needs_input',question:value.question,issues:[],pending:[],canSave:false};
  }
  if(value.question!==null||value.journey===null||!value.days.length)throw new Error('GENERAL_MODEL_RESPONSE_INVALID');
- const context=JSON.parse(snapshot.requestBody.input),journey=value.journey,issues=[],pending=[];
+ const context=JSON.parse(snapshot.requestBody.input),issues=[],pending=[];
+ // Adapter only: V4 has independent nullable boundaries. The shared V3
+ // normalizer sees the original main segments, never fabricated endpoints.
+ const rawJourney=value.journey,journey={...rawJourney,generalTopology:true,
+  travelSegments:[rawJourney.outbound.segment,...rawJourney.intercity,rawJourney.return.segment].filter(Boolean)};
+ const normalized=normalizeWholeReferenceEndpoints({journey,days:value.days}).plan;
+ const days=normalized.days,daily=wholeDailyBindingContext(journey,days);
  const stops=index(journey.stops,issues,['origin','return_city']);
  for(const stop of stops.values()){
   if(!label(stop.city)||!zoneValid(stop.zone)||!inTrip(stop.arrivalDate,context)||!inTrip(stop.departureDate,context)||stop.arrivalDate>stop.departureDate){
    issues.push(issue('GENERAL_STOP_CONTEXT_CONFLICT',stop.id));
   }
  }
- endpointIssues(journey,context,stops,issues,pending);
- const intervals=segmentIssues(journey,context,stops,issues,pending),groups=lodgingIssues(journey,stops,issues);
+ endpointIssues(journey,context,stops,daily.trip,issues,pending);
+ const intervals=segmentIssues(journey,context,stops,daily.trip,issues,pending),groups=lodgingIssues(journey,stops,issues,pending);
  coverageIssues(value.days,journey,context,issues);
- dayIssues(value.days,journey,context,stops,groups,intervals,issues,pending);
+ dayIssues(days,journey,context,stops,groups,intervals,daily,issues,pending);
  protectedIssues(value.days,context.ownedAppointments,issues,pending);
  // A conditional calendar is not a saved trip. Return claims unchanged,
  // explicitly identified as unverified, even when issues require review.
