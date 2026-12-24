@@ -38,7 +38,9 @@ async function snapshot(dir,row){
  // Reset only the trip view in this disposable SQLite backup. Never touch the claim.
  assert.notEqual(realpathSync(file),realpathSync(join(store,database)));
  const scratch=new DatabaseSync(file);
- try{scratch.prepare("DELETE FROM owned_trips WHERE owner_id=? AND json_extract(body,'$.trip.requestId')=?").run(owner,row.requestId)}
+ // Listing validates every saved trip against its archive. This single-archive
+ // backup must not expose other trips or need their private response files.
+ try{scratch.prepare('DELETE FROM owned_trips WHERE owner_id=?').run(owner)}
  finally{scratch.close()}
  const archive='general-operator-response-single_live_general_request-'+row.receiptId+'.json';
  copyFileSync(join(store,archive),join(dir,archive));
