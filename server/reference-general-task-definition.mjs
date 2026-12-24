@@ -1,0 +1,31 @@
+// #603/#598: private general rehearsal raw claims. This does not modify V3
+// or implement a production endpoint. Origin and return are independent;
+// a missing boundary must never be manufactured to satisfy a schema.
+import {createHash} from 'node:crypto';
+import {referenceWholeTaskDefinition} from './reference-whole-task-definition.mjs';
+import {referencePlanTaskDefinition} from './reference-plan-task-definition.mjs';
+
+const record=properties=>({type:'object',additionalProperties:false,required:Object.keys(properties),properties});
+const nullable=schema=>({anyOf:[schema,{type:'null'}]});
+const text={type:'string'};
+const list=items=>({type:'array',items});
+export function referenceGeneralTaskDefinition(){
+ const previous=referenceWholeTaskDefinition(),{task,strategy}=previous,version=4;
+ const format=structuredClone(previous.format),root=format.schema.properties;
+ format.name='rihla_reference_general_journey_v4';
+ root.schemaVersion.enum=[version];
+ const journey=root.journey.anyOf[0].properties;
+ const endpoint=record({city:text,country:nullable(text),zone:nullable(text)});
+ const segment=journey.travelSegments.items;
+ segment.properties.mode=nullable(segment.properties.mode);
+ segment.properties.fromPlace=nullable(segment.properties.fromPlace);
+ segment.properties.toPlace=nullable(segment.properties.toPlace);
+ const boundary=record({stopId:text,place:nullable(root.days.items.properties.startPlace),segment:nullable(segment)});
+ root.journey=nullable(record({origin:nullable(endpoint),returnCity:nullable(endpoint),stops:journey.stops,
+  outbound:boundary,return:boundary,intercity:list(segment),lodging:journey.lodging,
+  dayBindings:journey.dayBindings,pendingTravelDates:list(text),estimatedTotalCost:{type:'null'}}));
+ const instructions=referencePlanTaskDefinition().instructions+
+  ' الإصدار الرابع فقط schemaVersion=4. المطلوب رحلة مؤرخة كاملة وفق سياق المسافر. مدينة الانطلاق والعودة مستقلتان؛ إذا كانت مدينة الانطلاق غير معلومة أعد journey.origin=null وoutbound.segment=null، وإذا كانت العودة غير معلومة ولم يحدد المسافر العودة إلى الانطلاق صراحة فأعد returnCity=null وreturn.segment=null. لا تجعل أيًا منهما شرطًا لإعداد البرنامج المحلي. أعد المدن بالترتيب والانتقالات بينها، وأبق اسم المكان ووسيلة الانتقال ووقته ومدته وسعره غير المعلوم null. اربط outbound وreturn بأول وآخر محطة، واستخدم معرف origin أو return_city للطرف الخارجي المعلوم فقط. المبيت خيارات مقترحة؛ لا تختلق ليلة أو حجزًا. التواريخ المحلية مع المنطقة الزمنية والإزاحة لكل طرف؛ احسب ترتيب الانتقالات بالزمن المطلق لا بترتيب التاريخ المكتوب، وراع عبور الليل وخط التاريخ الدولي، وميز أيام السفر المحسومة أو غير المحسومة عن أيام الزيارات، ضمن pendingTravelDates للتواريخ دون برنامج محلي. لا تضف يومًا أو ليلة أو تحذف موعدًا محميًا لإكمال التقويم. حافظ على نوافذ الوصول والمغادرة التي أعطاها المسافر وتاريخ العودة المحلي إن عُرف. اترك estimatedTotalCost=null في هذا العقد الاختباري، واذكر الأدلة على أي تقدير جزئي. لا تدعِ توفرًا أو تأكيدًا أو سعرًا قابلًا للحجز؛ لا تستبدل رغبات المسافر ولا تعيد تصنيفها كحقائق. عند needs_input أعد journey=null وdays فارغة؛ لا تطلب أصلًا أو مبيتًا لمجرد غيابهما.';
+ const fingerprint=createHash('sha256').update(JSON.stringify({task,strategy,version,instructions,format})).digest('hex');
+ return {task,strategy,version,instructions,format,fingerprint};
+}

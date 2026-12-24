@@ -63,11 +63,13 @@ function access(db,owner,clock){
  function lockSnapshot(snapshot){
   return transaction(db,()=>{
    const row=get(snapshot?.requestId),checked=checkedSnapshot(snapshot,ids(row));
+   if(checked.snapshot.status!=='preview')throw conflict();
    if(row.snapshot!==null){
-    if(row.snapshot_hash!==checked.fingerprint)throw conflict();
-    return recovered(row);
+    if(row.snapshot_hash===checked.fingerprint)return recovered(row);
+    // An older unreceipted needs_contract snapshot is not an immutable grant.
+    if(readSnapshot(row).status!=='needs_contract'||row.receipt!==null||row.claim_id!==null)throw conflict();
    }
-   requireChange(db.prepare('UPDATE general_rehearsals SET snapshot=?,snapshot_hash=? WHERE owner_id=? AND request_id=? AND snapshot IS NULL').run(checked.bytes,checked.fingerprint,owner,row.request_id));
+   requireChange(db.prepare('UPDATE general_rehearsals SET snapshot=?,snapshot_hash=? WHERE owner_id=? AND request_id=? AND receipt IS NULL AND claim_id IS NULL').run(checked.bytes,checked.fingerprint,owner,row.request_id));
    return recover(row.request_id);
   });
  }

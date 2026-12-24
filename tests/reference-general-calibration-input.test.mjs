@@ -25,11 +25,12 @@ test('ten editable acceptance profiles are not a runtime allowlist or hidden inp
   assert.deepEqual(preview.input,input);
   assert.equal(preview.dispatchApproved,false);
   assert.equal(preview.networkExecuted,false);
-  if(preview.requestBody){
-   const body=JSON.parse(preview.requestBody.input);
-   assert.deepEqual(body.travelerScenario,input.travelerScenario);
-   assert.ok(!Object.hasOwn(body,'acceptance')&&!Object.hasOwn(body,'profileId'));
-  }else assert.equal(preview.status,'needs_contract');
+  const body=JSON.parse(preview.requestBody.input);
+  assert.equal(preview.taskIdentity.version,4);
+  assert.equal(preview.status,'preview');
+  assert.deepEqual(body.travelerScenario,input.travelerScenario);
+  assert.equal(body.origin,input.origin??null);
+  assert.ok(!Object.hasOwn(body,'acceptance')&&!Object.hasOwn(body,'profileId'));
  }
  assert.equal(ids.size,10);assert.equal(runs.size,10);assert.equal(requestIds.size,10);
 });
@@ -48,17 +49,53 @@ test('arbitrary new destination, edited final form, immutable fingerprint and id
  assert.equal(b.input.travelerScenario.totalBudget.amount,4200);
  assert.throws(()=>{b.requestBody.model='different'},TypeError);
 });
-test('unknown origin and explicit unsupported travel requirements never generate a V3 body',()=>{
+test('unknown origin and independent return/date-line are first-class general claims, not V3',()=>{
  const s=store(),session=s.createSession(owner);
  const unknown=form(session);delete unknown.origin;
  const a=s.preview(owner,unknown);
- assert.equal(a.requestBody,null);
- assert.deepEqual(a.contractGaps,['ORIGIN_UNRESOLVED_V3']);
+ assert.equal(a.status,'preview');
+ assert.equal(JSON.parse(a.requestBody.input).origin,null);
+ assert.deepEqual(a.contractGaps,[]);
  assert.equal(a.input.origin,undefined);
  assert.throws(()=>referenceWholeInput({...unknown,consent:true}),{code:'REFERENCE_WHOLE_INPUT_INVALID'});
  const b=s.preview(owner,form(session,{travelerScenario:{returnCity:'جدة',dateLineCrossing:true}}));
- assert.deepEqual(b.contractGaps,['DIFFERENT_RETURN_CITY_V3','DATE_LINE_NOT_PROVEN']);
- assert.equal(b.requestBody,null);
+ assert.deepEqual(b.contractGaps,[]);
+ assert.equal(JSON.parse(b.requestBody.input).travelerScenario.returnCity,'جدة');
+ assert.equal(b.taskIdentity.version,4);
+ const schema=b.requestBody.text.format.schema.properties.journey.anyOf[0].properties;
+ assert.equal(schema.origin.anyOf[1].type,'null');
+ assert.equal(schema.returnCity.anyOf[1].type,'null');
+ assert.equal(schema.outbound.properties.segment.anyOf[1].type,'null');
+ assert.equal(schema.return.properties.segment.anyOf[1].type,'null');
+ assert.equal(schema.estimatedTotalCost.type,'null');
+});
+test('canonical fingerprints retain array order and values and ignore recursive key ordering',()=>{
+ const s=store(),session=s.createSession(owner);
+ const original=form(session,{travelerScenario:{preferences:'مسار حر',totalBudget:{amount:400,currency:'SAR'}}});
+ const reversed=Object.fromEntries(Object.entries(original).reverse());
+ reversed.travelerScenario={totalBudget:{currency:'SAR',amount:400},preferences:'مسار حر'};
+ const a=s.preview(owner,original),b=s.preview(owner,reversed);
+ assert.deepEqual(b,a);
+ assert.equal(s.finalize(owner,reversed).inputFingerprint,a.inputFingerprint);
+ assert.equal(s.finalize(owner,original).requestFingerprint,a.requestFingerprint);
+ assert.throws(()=>s.finalize(owner,{...original,travelerScenario:{...original.travelerScenario,totalBudget:{amount:401,currency:'SAR'}}}),{code:'GENERAL_CALIBRATION_INPUT_LOCKED'});
+});
+test('travel windows cannot float years away; valid local overnight and date-line windows are preserved',()=>{
+ const s=store(),session=s.createSession(owner),window=at=>({earliest:at,latest:at});
+ for(const scenario of [
+  {arrival:window('2030-05-01T12:00:00+04:00')},
+  {departure:window('2030-05-04T12:00:00+04:00')},
+  {arrival:window('2027-05-01T12:00:00+15:00')},
+  {returnArrivalDate:'2030-05-04'},
+  {departure:window('2027-05-04T20:00:00+04:00'),returnArrivalDate:'2027-05-01',returnArrivalZone:'Asia/Riyadh'}
+ ])assert.throws(()=>s.preview(owner,form(session,{travelerScenario:scenario})),{code:'GENERAL_CALIBRATION_INPUT_INVALID'});
+ for(const scenario of [
+  {arrival:window('2027-05-01T23:50:00+04:00'),departure:window('2027-05-04T23:00:00+04:00'),returnArrivalDate:'2027-05-05',returnArrivalZone:'Asia/Riyadh'},
+  {dateLineCrossing:true,arrival:window('2027-04-30T18:00:00-10:00'),departure:window('2027-05-03T20:00:00-10:00'),returnArrivalDate:'2027-05-05',returnArrivalZone:'Asia/Tokyo'}
+ ]){
+  const a=s.preview(owner,form(session,{travelerScenario:scenario}));
+  assert.deepEqual(JSON.parse(a.requestBody.input).travelerScenario,scenario);
+ }
 });
 test('owner scope and final form cannot be bypassed by raw scenario metadata or consent',()=>{
  const s=store(),session=s.createSession(owner),input=form(session);

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,realpathSync,rmSync,readdirSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {jsonHash} from '../server/reference-general-rehearsal-record.mjs';
+import {referenceWholeTaskDefinition} from '../server/reference-whole-task-definition.mjs';
 import {openGeneralCalibrationRehearsalAccess as open} from '../server/reference-general-rehearsal-access.mjs';
 import {openGeneralCalibrationRehearsalLedger as openLedger} from '../server/reference-general-rehearsal-ledger.mjs';
 
@@ -50,7 +53,7 @@ test('the actual edited form alone is pinned, then one synthetic result survives
  assert.equal(fixed.status,'preview_locked');
  assert.equal(fixed.locked,true);
  assert.deepEqual(fixed.binding,preview.binding);
- assert.deepEqual(a.finalize(structuredClone(edited),preview.binding),fixed);
+ assert.deepEqual(a.finalize(Object.fromEntries(Object.entries(edited).reverse()),preview.binding),fixed);
  assert.throws(()=>a.finalize(before,provisional.binding),{code:'GENERAL_CALIBRATION_INPUT_LOCKED'});
  const stored=inspect(dir,s.requestId).snapshot;
  assert.deepEqual(stored.input,edited);
@@ -75,11 +78,11 @@ test('the actual edited form alone is pinned, then one synthetic result survives
  assert.equal(inspect(dir,s.requestId).snapshot.requestBody.model,model);
  for(const view of [s,provisional,preview,fixed,completed])noAuthority(view);
 });
-test('all ten original profiles are treated as actual input, and unsupported snapshots cannot be receipted',t=>{
+test('all ten original profiles build and pin independent V4 requests and recover one offline result',t=>{
  const dir=sandbox(t),db=access(dir);t.after(()=>db.close());
  const a=db.forOwner(owner),root=new URL('../server/fixtures/general-calibration/',import.meta.url);
  const files=readdirSync(root).filter(x=>x.endsWith('.json'));
- const requestIds=new Set(),runIds=new Set(),gaps=[];
+ const requestIds=new Set(),runIds=new Set(),receipts=new Set();
  assert.equal(files.length,10);
  for(const file of files){
   const profile=JSON.parse(readFileSync(new URL(file,root),'utf8')),s=a.createSession();
@@ -90,21 +93,19 @@ test('all ten original profiles are treated as actual input, and unsupported sna
   assert.deepEqual(locked.binding,v.binding);
   assert.ok(!Object.hasOwn(stored.input,'profileId')&&!Object.hasOwn(stored.input,'acceptance'));
   noAuthority(locked);
-  if(v.status==='needs_contract'){
-   gaps.push(file);
-   assert.ok(v.contractGaps.length>0);
-   assert.equal(stored.requestBody,null);
-   assert.equal(locked.receipt,null);
-   assert.throws(()=>a.rehearse(s.requestId,locked.binding),{code:'REHEARSAL_LEDGER_CONFLICT'});
-   assert.equal(a.recover(s.requestId).status,'needs_contract');
-  }else{
-   assert.equal(locked.status,'preview_locked');
-   assert.deepEqual(JSON.parse(stored.requestBody.input).travelerScenario,input.travelerScenario);
-   assert.equal(a.rehearse(s.requestId,locked.binding).status,'completed');
-  }
+  assert.equal(v.status,'preview');
+  assert.equal(locked.status,'preview_locked');
+  const body=JSON.parse(stored.requestBody.input);
+  assert.deepEqual(body.travelerScenario,input.travelerScenario);
+  assert.equal(body.origin,input.origin??null);
+  const done=a.rehearse(s.requestId,locked.binding);
+  assert.equal(done.status,'completed');
+  assert.deepEqual(a.rehearse(s.requestId,locked.binding),done);
+  assert.deepEqual(a.recover(s.requestId),done);
+  receipts.add(done.receipt.receiptId);
  }
  assert.equal(requestIds.size,10);assert.equal(runIds.size,10);
- assert.equal(gaps.length,9);assert.ok(gaps.includes('CAL-17.json')&&gaps.includes('CAL-18.json'));
+ assert.equal(receipts.size,10);
 });
 test('owner binding and preview identity cannot be supplied or switched by a traveler',t=>{
  const dir=sandbox(t),db=access(dir);t.after(()=>db.close());
@@ -145,4 +146,28 @@ test('the test-only explicit scope and trusted synthetic JSON fixture are requir
  assert.throws(()=>open(dir,{testOnly:true,model,syntheticResponse:()=>raw}),{code:'REHEARSAL_SYNTHETIC_FIXTURE_REQUIRED'});
  const db=access(dir);t.after(()=>db.close());
  assert.throws(()=>db.forOwner(''),{code:'REHEARSAL_OWNER_REQUIRED'});
+});
+
+test('a legacy unreceipted needs_contract row is recoverable but editable, without changing old byte fingerprints',t=>{
+ const dir=sandbox(t),db=access(dir),a=db.forOwner(owner),session=a.createSession();
+ const input=form(session);delete input.origin;
+ const {task,strategy,version,fingerprint}=referenceWholeTaskDefinition();
+ const historical={mode:'rehearsal',requestId:session.requestId,runId:session.runId,input,
+  status:'needs_contract',contractGaps:['ORIGIN_UNRESOLVED_V3'],inputFingerprint:jsonHash(input),
+  taskIdentity:{task,strategy,version,fingerprint},requestBody:null,requestFingerprint:null,networkExecuted:false,dispatchApproved:false};
+ // Seed exactly the previously permitted, unreceipted V3 row. Not a new
+ // runtime write path. Existing stored bytes must still validate.
+ const sql=new DatabaseSync(join(dir,'general-rehearsal.sqlite'));
+ sql.prepare('UPDATE general_rehearsals SET snapshot=?,snapshot_hash=? WHERE owner_id=? AND request_id=?')
+  .run(JSON.stringify(historical),jsonHash(historical),owner,session.requestId);
+ sql.close();t.after(()=>db.close());
+ const gap=a.recover(session.requestId);
+ assert.equal(gap.status,'needs_contract');assert.equal(gap.locked,false);
+ assert.throws(()=>a.rehearse(session.requestId,gap.binding),{code:'REHEARSAL_LEDGER_CONFLICT'});
+ const changed={...input,origin:'جدة'},v=a.preview(changed);
+ assert.equal(v.status,'preview');assert.equal(v.locked,false);
+ assert.deepEqual(inspect(dir,session.requestId).snapshot,historical);
+ const pinned=a.finalize(changed,v.binding);
+ assert.equal(pinned.locked,true);assert.equal(pinned.status,'preview_locked');
+ assert.equal(a.rehearse(session.requestId,pinned.binding).status,'completed');
 });

@@ -108,17 +108,17 @@ test('owner isolation, mismatched receipt, immutable input and task fingerprint 
  assert.throws(()=>a.lockSnapshot({...snapshot,dispatchApproved:true}),{code:'REHEARSAL_SNAPSHOT_INVALID'});
  assert.throws(()=>a.lockSnapshot({...snapshot,networkExecuted:true}),{code:'REHEARSAL_SNAPSHOT_INVALID'});
 });
-test('a snapshot with a missing contract is preserved, but cannot issue receipt or claim',t=>{
+test('a missing contract never locks the input or issues a receipt; a corrected preview can lock',t=>{
  const ledger=open(sandbox(t));t.after(()=>ledger.close());
  const a=ledger.forOwner(owner),session=a.createSession(),snapshot=preview(session);
  delete snapshot.input.origin;
  snapshot.inputFingerprint=jsonHash(snapshot.input);
  Object.assign(snapshot,{requestBody:null,requestFingerprint:null,contractGaps:['ORIGIN_UNRESOLVED_V3'],status:'needs_contract'});
- const saved=a.lockSnapshot(snapshot);
- assert.equal(saved.status,'needs_contract');
- assert.deepEqual(saved.snapshot,snapshot);
+ assert.throws(()=>a.lockSnapshot(snapshot),{code:'REHEARSAL_LEDGER_CONFLICT'});
+ assert.equal(a.recover(session.requestId).snapshot,null);
  assert.throws(()=>a.receipt(session.requestId,bind(snapshot)),{code:'REHEARSAL_LEDGER_CONFLICT'});
  assert.throws(()=>a.claim(session.requestId,session.runId),{code:'REHEARSAL_LEDGER_CONFLICT'});
+ assert.equal(a.lockSnapshot(preview(session)).status,'preview_locked');
 });
 test('private file, explicit free scope and database identity are mandatory; existing records are never reinitialized',t=>{
  const dir=sandbox(t);
