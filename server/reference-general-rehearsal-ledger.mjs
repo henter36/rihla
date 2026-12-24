@@ -1,6 +1,7 @@
 // #603: durable state for a free rehearsal ONLY. No provider, request
 // executor, production approval, HTTP registration or automatic retry.
 // Owner identity must come from the trusted caller's authenticated context.
+import {generalRehearsalTripAccess} from './reference-general-trip-store.mjs';
 import {randomUUID} from 'node:crypto';
 import {openGeneralRehearsalDatabase} from './reference-general-rehearsal-db.mjs';
 import {binding,checkedSnapshot,fail,hashText,matchesBinding,storedJson,uuid} from './reference-general-rehearsal-record.mjs';
@@ -63,11 +64,13 @@ function access(db,owner,clock){
  function lockSnapshot(snapshot){
   return transaction(db,()=>{
    const row=get(snapshot?.requestId),checked=checkedSnapshot(snapshot,ids(row));
+   if(checked.snapshot.status!=='preview')throw conflict();
    if(row.snapshot!==null){
-    if(row.snapshot_hash!==checked.fingerprint)throw conflict();
-    return recovered(row);
+    if(row.snapshot_hash===checked.fingerprint)return recovered(row);
+    // An older unreceipted needs_contract snapshot is not an immutable grant.
+    if(readSnapshot(row).status!=='needs_contract'||row.receipt!==null||row.claim_id!==null)throw conflict();
    }
-   requireChange(db.prepare('UPDATE general_rehearsals SET snapshot=?,snapshot_hash=? WHERE owner_id=? AND request_id=? AND snapshot IS NULL').run(checked.bytes,checked.fingerprint,owner,row.request_id));
+   requireChange(db.prepare('UPDATE general_rehearsals SET snapshot=?,snapshot_hash=? WHERE owner_id=? AND request_id=? AND receipt IS NULL AND claim_id IS NULL').run(checked.bytes,checked.fingerprint,owner,row.request_id));
    return recover(row.request_id);
   });
  }
@@ -118,7 +121,7 @@ function access(db,owner,clock){
    return recover(requestId);
   });
  }
- return Object.freeze({createSession,lockSnapshot,receipt,claim,complete,recover});
+ return Object.freeze({createSession,lockSnapshot,receipt,claim,complete,recover,trips:generalRehearsalTripAccess(db,owner,recover)});
 }
 export function openGeneralCalibrationRehearsalLedger(directory,{testOnly=false,reopen=false,clock=Date.now}={}){
  const db=openGeneralRehearsalDatabase(directory,{testOnly,reopen});
