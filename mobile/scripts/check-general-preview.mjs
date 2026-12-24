@@ -115,6 +115,28 @@ async function saveAndEdit(page,draft,lost){
  for(const key of ['outbound','return','intercity','windows'])assert.deepEqual(after.journey[key],before.journey[key]);
  return {fixed:fixed(after).length,tripId:after.id,activityId:change.id,previousStart:change.preview.impact.previousStart,proposedStart:change.start};
 }
+async function verifyRoute(page,label,input,journey){
+ const {click}=controls(page);
+ const stops=journey.stops.map(stop=>stop.city);
+ const expectedCities={excursion:['مدريد','طليطلة'],bases:['سيول','سوون','بوسان','أولسان'],
+  'CAL-11':['روما','فلورنسا','البندقية'],'CAL-12':['زيورخ','إنترلاكن','لوسيرن'],
+  'CAL-14':['القاهرة','الأقصر'],'CAL-16':['سيول','بوسان']};
+ assert.deepEqual(stops,expectedCities[label]??[input.destination]);
+ const paired=label==='excursion'||label==='bases';
+ const route=paired?input.destination.split('، '):stops;
+ assert.equal(journey.intercity.length,route.length-1);
+ for(let i=1;i<route.length;i++){
+  if(!paired||i%3!==2)await click(new RegExp('^'+route[i]+' ·'));
+  await page.getByText('من '+route[i-1]+' إلى '+route[i],{exact:true}).waitFor();
+  if(paired&&i%3===2)await page.getByText('المبيت بعد العودة إلى '+route[i],{exact:true}).waitFor();
+ }
+ if(!paired)return;
+ for(const day of journey.referencePlan.days){
+  assert.equal(day.legs[0].fromId,day.id+':start');
+  assert.equal(day.legs.at(-1).toId,day.id+':end');
+  assert.ok(day.legs.every(l=>l.departAt===null&&l.arriveAt===null));
+ }
+}
 async function exercise(browser,{label,input},lost){
  const web=await openGeneralWeb(resolve(process.argv[2]),{loseResponse:lost});
  const page=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
@@ -181,23 +203,7 @@ async function exercise(browser,{label,input},lost){
   assert.ok(journey.referencePlan.days.some(day=>day.visits.some(v=>v.kind==='place')));
   assert.equal(journey.referencePlan.days.length+journey.pendingTravelDates.length,1+(Date.parse(input.endDate)-Date.parse(input.startDate))/86400000);
   const stops=journey.stops.map(stop=>stop.city);
-  const expectedCities={excursion:['مدريد','طليطلة'],'CAL-11':['روما','فلورنسا','البندقية'],'CAL-12':['زيورخ','إنترلاكن','لوسيرن'],
-   'CAL-14':['القاهرة','الأقصر'],'CAL-16':['سيول','بوسان']};
-  assert.deepEqual(stops,expectedCities[label]??[input.destination]);
-  assert.equal(journey.intercity.length,label==='excursion'?2:stops.length-1);
-  for(let i=1;i<stops.length;i++){
-   await click(new RegExp('^'+stops[i]+' ·'));
-   await page.getByText('من '+stops[i-1]+' إلى '+stops[i],{exact:true}).waitFor();
-  }
-  if(label==='excursion'){
-   await page.getByText('من طليطلة إلى مدريد',{exact:true}).waitFor();
-   await page.getByText('المبيت بعد العودة إلى مدريد',{exact:true}).waitFor();
-   for(const day of journey.referencePlan.days){
-    assert.equal(day.legs[0].fromId,day.id+':start');
-    assert.equal(day.legs.at(-1).toId,day.id+':end');
-    assert.ok(day.legs.every(l=>l.departAt===null&&l.arriveAt===null));
-   }
-  }
+  await verifyRoute(page,label,input,journey);
   if(input.travelerScenario.dateLineCrossing){
    await page.getByText(/مثال اصطناعي لعبور خط التاريخ/).waitFor();
    const crossing=journey.outbound.segment;
@@ -233,7 +239,11 @@ const excursion={label:'excursion',input:{destination:'مدريد، طليطلة
  planning:{zone:'Europe/Madrid'},startDate:'2027-04-11',endDate:'2027-04-13',
  travelerScenario:{preferences:'زيارة طليطلة في اليوم الثاني والعودة للمبيت بمدريد'},
  fixedAppointments:[{date:'2027-04-12',title:'موعد محمي',place:'طليطلة',start:900,duration:60}]}};
-const cases=[excursion,free,...examples];
+const bases={label:'bases',input:{destination:'سيول، سوون، سيول، بوسان، أولسان، بوسان',
+ travelers:{adults:2,children:0},planning:{zone:'Asia/Seoul'},startDate:'2027-04-11',endDate:'2027-04-17',
+ travelerScenario:{preferences:'زيارتان يوميتان من مدينتي إقامة مختلفتين'},
+ fixedAppointments:[{date:'2027-04-12',title:'موعد ثابت',place:'سوون',start:900,duration:60}]}};
+const cases=[...(process.argv.includes('--multiple-bases')?[bases]:[]),excursion,free,...examples];
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
 try{
  let failed=0,blocked=0;
