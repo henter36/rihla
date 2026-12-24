@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 8c5cd787fd910a7e77e9f7b679c92575289718a0
+          ref: 49fc3f0c475c80781a7c9ec0c449179561dd536d
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -30,7 +30,7 @@ jobs:
       - name: Verify synthetic recordings without provider
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = "8c5cd787fd910a7e77e9f7b679c92575289718a0"
+          test "$(git rev-parse HEAD)" = "49fc3f0c475c80781a7c9ec0c449179561dd536d"
           npm --prefix core ci --no-audit --no-fund
           npm run build
           cp -R backend/server/. server/
@@ -38,7 +38,7 @@ jobs:
           cd mobile
           npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.56.1
 
-          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general-rehearsal EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/out"
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/out"
           cd ..
           export CHROME_BIN="$(which google-chrome)"
           node --test tests/ui-general-traveler-fields-603.test.mjs
