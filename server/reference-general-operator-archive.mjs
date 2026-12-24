@@ -13,7 +13,10 @@ function archivePath(directory,receipt){
 }
 function readPrivate(path){
  let before;
- try{before=lstatSync(path)}catch(error){if(error.code==='ENOENT')return null;throw error}
+ try{before=lstatSync(path)}catch(error){
+  if(error.code==='ENOENT')return null;
+  throw error;
+ }
  if(!privateFile(before))throw invalid();
  const fd=openSync(path,constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
  try{

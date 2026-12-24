@@ -412,9 +412,13 @@ test('owner command wires the actual scoped operator to the browser launcher wit
  assert.deepEqual(generalWebBuildEnvironment(secrets),{CI:'true',EXPO_NO_TELEMETRY:'1',EXPO_OFFLINE:'1',EXPO_NO_DOTENV:'1',EXPO_PUBLIC_RIHLA_APP_MODE:'traveler-general',PATH:'/usr/bin',HOME:'/tmp'});
  restrictDesktopEnvironment(secrets);assert.deepEqual(secrets,{PATH:'/usr/bin',HOME:'/tmp'});
  const settings={CHROME_BIN:'/chrome',RIHLA_PLAN_MODEL:model,RIHLA_GENERAL_OWNER_ID:owner};
+ const testSettings=generalOperatorLaunchOptions(['--test',dir,command.requestId],{...settings,OPENAI_API_KEY:'must-not-copy'});
+ assert.equal(testSettings.options.testOnly,true);assert.equal(testSettings.options.reopen,true);
+ assert.equal(testSettings.options.env.OPENAI_API_KEY,undefined);assert.equal(testSettings.options.grant.scope,'operator_test');
  assert.throws(()=>generalOperatorLaunchOptions(['--live',dir],settings));
  writeFileSync(join(dir,'general-operator.sqlite'),'not opened by this options test',{mode:0o600});
  const recover=generalOperatorLaunchOptions(['--recover',dir,command.requestId],settings);
  assert.equal(recover.options.recoveryOnly,true);assert.equal(recover.options.reopen,true);
  assert.equal(recover.options.env.OPENAI_API_KEY,undefined);
+ assert.throws(()=>generalOperatorLaunchOptions(['--test',dir],settings),{code:'GENERAL_OPERATOR_LAUNCH_INVALID'});
 });
