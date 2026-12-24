@@ -112,7 +112,7 @@ jobs:
              await checkSources(page);
              visible=true;
             }else{
-             await page.getByText(/لم يتضح مصير الطلب/).waitFor();
+             await page.getByText(/هذه الجلسة للاسترجاع فقط/).waitFor();
              assert.equal(await button('أكمل الطلب نفسه').count(),0);
             }
             console.log(JSON.stringify({lock,attempted,stored,err,status:state.status,visible,posts,calls,receipt,paid:0}));
