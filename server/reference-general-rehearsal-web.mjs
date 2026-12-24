@@ -5,6 +5,7 @@
 import {createServer} from 'node:http';
 import {openSessions} from './account-sessions.mjs';
 import {openGeneralCalibrationRehearsalAccess} from './reference-general-rehearsal-access.mjs';
+import {openGeneralOperatorAccess} from './reference-general-operator-access.mjs';
 import {fail,uuid} from './reference-general-rehearsal-record.mjs';
 
 const invalid=()=>fail('GENERAL_REHEARSAL_WEB_INPUT_INVALID');
@@ -35,12 +36,16 @@ function exact(value,fields){
 function errorView(error){
  const code=error?.code;
  if(code==='SESSION_NOT_LIVE')return state(401,{error:code});
- if(['REHEARSAL_SESSION_NOT_FOUND','GENERAL_TRIP_NOT_FOUND'].includes(code))return missing();
+ if(['REHEARSAL_SESSION_NOT_FOUND','GENERAL_TRIP_NOT_FOUND','GENERAL_OPERATOR_NOT_FOUND'].includes(code))return missing();
  if(['GENERAL_REHEARSAL_WEB_INPUT_INVALID','GENERAL_CALIBRATION_INPUT_INVALID','REFERENCE_WHOLE_INPUT_INVALID'].includes(code))return state(400,{error:code});
- if(['GENERAL_CALIBRATION_INPUT_LOCKED','REHEARSAL_PREVIEW_STALE','REHEARSAL_LEDGER_CONFLICT','REHEARSAL_SYNTHETIC_FIXTURE_MISSING','GENERAL_TRIP_CONFLICT','GENERAL_TRIP_REVIEW_REQUIRED','REFERENCE_EDIT_STALE','REFERENCE_EDIT_PROTECTED','REFERENCE_EDIT_WINDOW_CONFLICT','REFERENCE_EDIT_INVALID'].includes(code))return state(409,{error:code});
+ if(['GENERAL_CALIBRATION_INPUT_LOCKED','REHEARSAL_PREVIEW_STALE','REHEARSAL_LEDGER_CONFLICT','REHEARSAL_SYNTHETIC_FIXTURE_MISSING','GENERAL_TRIP_CONFLICT','GENERAL_TRIP_REVIEW_REQUIRED','REFERENCE_EDIT_STALE','REFERENCE_EDIT_PROTECTED','REFERENCE_EDIT_WINDOW_CONFLICT','REFERENCE_EDIT_INVALID','GENERAL_OPERATOR_CONFLICT','GENERAL_OPERATOR_APPROVAL_REQUIRED','GENERAL_OPERATOR_BUDGET_EXCEEDED'].includes(code))return state(409,{error:code});
  return state(503,{error:'GENERAL_REHEARSAL_WEB_UNAVAILABLE'});
 }
 function dispatchRead(path,api){
+ if(path?.startsWith('/rehearsal/sessions/')&&path.endsWith('/result')&&api.result){
+  const id=path.slice('/rehearsal/sessions/'.length,-'/result'.length);
+  return uuid(id)?state(200,api.result(id)):missing();
+ }
  if(path?.startsWith('/rehearsal/sessions/')){
   const id=path.slice('/rehearsal/sessions/'.length);
   return uuid(id)?state(200,api.recover(id)):missing();
@@ -61,7 +66,7 @@ function dispatchTripWrite(path,body,trips){
  if(!exact(body,['command','previewFingerprint']))throw invalid();
  return state(200,trips.approveEdit(body.command,body.previewFingerprint));
 }
-function dispatchSessionWrite(path,body,api){
+async function dispatchSessionWrite(path,body,api){
  if(path==='/rehearsal/preview'){
   if(!exact(body,['input']))throw invalid();
   return state(200,api.preview(body.input));
@@ -71,10 +76,12 @@ function dispatchSessionWrite(path,body,api){
   return state(200,api.finalize(body.input,body.binding));
  }
  if(!exact(body,['requestId','binding']))throw invalid();
- return state(200,api.rehearse(body.requestId,body.binding));
+ return state(200,await (api.run??api.rehearse)(body.requestId,body.binding));
 }
-async function dispatch(req,api,authorize){
- const path=req.url;
+async function dispatch(req,api,authorize,prefix){
+ const raw=req.url;
+ if(typeof raw!=='string'||!raw.startsWith(prefix+'/'))return missing();
+ const path='/rehearsal'+raw.slice(prefix.length);
  if(req.method==='GET')return dispatchRead(path,api);
  if(req.method!=='POST')return missing();
  if(path==='/rehearsal/sessions')return state(201,api.createSession());
@@ -82,10 +89,22 @@ async function dispatch(req,api,authorize){
  const body=await readBody(req);authorize();
  return path.startsWith('/rehearsal/trips')?dispatchTripWrite(path,body,api.trips):dispatchSessionWrite(path,body,api);
 }
+function validateOwners(owners){
+ if(!Array.isArray(owners)||!owners.length||new Set(owners).size!==owners.length)throw invalid();
+}
 export function createGeneralRehearsalWebServer({directory,testOnly=false,reopen=false,model,syntheticResponses,owners,clock=Date.now,sessionClock=Date.now}={}){
- if(testOnly!==true||!Array.isArray(owners)||!owners.length||new Set(owners).size!==owners.length||
-  syntheticResponses===undefined)throw invalid();
+ validateOwners(owners);
+ if(testOnly!==true||syntheticResponses===undefined)throw invalid();
  const access=openGeneralCalibrationRehearsalAccess(directory,{testOnly,reopen,model,syntheticResponses,clock});
+ return privateWebHost(access,owners,sessionClock,'/rehearsal');
+}
+// Owner-authenticated loopback only. No production router registration.
+export function createGeneralOperatorWebServer({directory,owners,sessionClock=Date.now,...options}={}){
+ validateOwners(owners);
+ const access=openGeneralOperatorAccess(directory,options);
+ return privateWebHost(access,owners,sessionClock,'/general');
+}
+function privateWebHost(access,owners,sessionClock,prefix){
  let sessions,server,closed=false;
  try{
   sessions=openSessions(':memory:',{clock:sessionClock});
@@ -96,7 +115,7 @@ export function createGeneralRehearsalWebServer({directory,testOnly=false,reopen
     const token=tokenFrom(req),owner=token===null?null:sessions.resolve(token)?.id;
     if(!owner)return reply(res,state(401,{error:'UNAUTHORIZED'}));
     const authorize=()=>{if(closed||sessions.resolve(token)?.id!==owner)throw fail('SESSION_NOT_LIVE')};
-    const out=await dispatch(req,access.forOwner(owner),authorize);
+    const out=await dispatch(req,access.forOwner(owner),authorize,prefix);
     authorize();return reply(res,out);
    }catch(error){return reply(res,errorView(error))}
   });
