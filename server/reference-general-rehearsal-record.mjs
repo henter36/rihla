@@ -1,6 +1,7 @@
 // Boundary for the private rehearsal ledger, not an approval validator for a
 // provider. Snapshots are produced by the trusted server preflight, not HTTP.
 import {createHash} from 'node:crypto';
+import {inputFingerprint} from './reference-general-input-canonical.mjs';
 export const fail=code=>Object.assign(new Error(code),{code});
 export const hashText=bytes=>createHash('sha256').update(bytes).digest('hex');
 export const jsonHash=value=>hashText(JSON.stringify(value));
@@ -18,7 +19,7 @@ function taskMatches(body,task){
 function snapshotIdentity(snapshot,ids){
  return object(snapshot)&&snapshot.mode==='rehearsal'&&snapshot.networkExecuted===false&&snapshot.dispatchApproved===false&&
   snapshot.requestId===ids.requestId&&snapshot.runId===ids.runId&&snapshot.input?.requestId===ids.requestId&&
-  object(snapshot.input)&&snapshot.inputFingerprint===jsonHash(snapshot.input);
+  object(snapshot.input)&&snapshot.inputFingerprint===(snapshot.taskIdentity?.version===4?inputFingerprint(snapshot.input):jsonHash(snapshot.input));
 }
 function validTask(task){
  return object(task)&&label(task.task)&&label(task.strategy)&&Number.isSafeInteger(task.version)&&digest(task.fingerprint);
