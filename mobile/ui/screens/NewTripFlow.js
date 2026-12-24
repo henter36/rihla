@@ -571,7 +571,9 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
     <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy} onPress={onCancel}/>
    </View>:<>
    {reference.canSave&&<Txt style={s.muted}>{saveAccess(reference,api)}</Txt>}
-   {!reference.canSave&&<Banner tone="warn" text={previewOnly?'البرنامج متاح للمراجعة. يحتاج إلى مراجعة قبل حفظه.':rv.SAVE.blocked}/>}
+   {previewOnly&&!reference.canSave?
+    <Banner tone="warn" text="يمكنك عرض البرنامج. بعض تفاصيله تحتاج إلى مراجعة قبل الحفظ."/>:
+    <>{!reference.canSave&&<Banner tone="warn" text={rv.SAVE.blocked}/>}</>}
    {(!previewOnly||reference.canSave)&&<>
    <Pressable accessibilityRole="checkbox" accessibilityState={{checked:accepted}} aria-checked={accepted} onPress={()=>setAccepted(v=>!v)} style={[s.consent,accepted&&s.chipOn]}>
     <Txt>{accepted?'☑':'☐'} {rv.SAVE.consent}</Txt>
