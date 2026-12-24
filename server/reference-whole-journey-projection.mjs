@@ -131,18 +131,18 @@ function checkedResult(response){
  return value;
 }
 
-function normalizeWholeClaims(raw,{linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding,legacyIncompleteBoundaries,legacyCal07}){
+function normalizeWholeClaims(raw,{linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding,legacyIncompleteBoundaries,legacyCal07,legacyQualifiedBoundaries}){
  if(legacyDaily||linearReview)return normalizeReferenceEndpoints(raw);
  if(legacyHotelChains)return normalizeReferenceEndpoints(raw,selectedWholeHotels(raw.journey,raw.days,{legacyCal07:true}));
- return normalizeWholeReferenceEndpoints(raw,{legacyIncompleteBoundaries:legacyIncompleteBoundaries||legacyCheckoutBinding,legacyCal07});
+ return normalizeWholeReferenceEndpoints(raw,{legacyIncompleteBoundaries:legacyIncompleteBoundaries||legacyCheckoutBinding,legacyCal07,legacyQualifiedBoundaries});
 }
-export function projectWholeReferenceJourney({response,input,ownedAppointments,linearReview=false,legacyDaily=false,legacyHotelChains=false,legacyCheckoutBinding=false,legacyIncompleteBoundaries=false,legacyCal07=false}={}){
+export function projectWholeReferenceJourney({response,input,ownedAppointments,linearReview=false,legacyDaily=false,legacyHotelChains=false,legacyCheckoutBinding=false,legacyIncompleteBoundaries=false,legacyCal07=false,legacyQualifiedBoundaries=false}={}){
  const {modelInput,ownedAppointments:expected}=referenceWholeInput(input);
  if(!isDeepStrictEqual(ownedAppointments,expected))throw fail('REFERENCE_PROTECTED_CONTEXT_REQUIRED');
  const raw=checkedResult(response);
  if(raw.result==='needs_input')return {status:'needs_input',question:raw.question.question,reason:raw.question.reason};
  const historical=legacyDaily||linearReview||legacyHotelChains||legacyCheckoutBinding||legacyIncompleteBoundaries||legacyCal07;
- const {plan:value}=normalizeWholeClaims(raw,{linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding,legacyIncompleteBoundaries,legacyCal07:historical});
+ const {plan:value}=normalizeWholeClaims(raw,{linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding,legacyIncompleteBoundaries,legacyCal07:historical,legacyQualifiedBoundaries});
  const {issues,pending}=inspectWholeJourneyConsistency(value,{expectedDates:modelInput,ownedAppointments,linearReview,legacyDaily,legacyHotelChains,legacyCheckoutBinding,legacyCal07:historical});
  requestIssues(value,modelInput,issues);
  transportLabels(value.journey,issues);

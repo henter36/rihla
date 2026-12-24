@@ -3,6 +3,7 @@
 // night at the same stop explains the morning, including checkout day.
 // Never infer a location, create a transfer, alter timing or choose a hotel.
 import {normalizeReferenceEndpoints} from './reference-endpoint-aliases.mjs';
+import {normalizeQualifiedDayBoundaries} from './reference-qualified-day-boundaries.mjs';
 import {selectedWholeHotels,wholeHotelChainIds,previousWholeHotel,wholeExcursionValidation,wholeExcursionStationAliases} from './reference-whole-journey-diagnostics.mjs';
 import {partitionReferenceHotelChain,stationReferenceTokens} from './reference-whole-leg-chains.mjs';
 import {inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
@@ -169,6 +170,9 @@ function normalizeStationProof(plan,alias,options){
 export function normalizeWholeReferenceEndpoints(plan,options={}){
  // Historical replay must reproduce the original unmodified reference
  // vocabulary, diagnostics and report metrics exactly.
- const alias=options.legacyCal07?null:wholeExcursionStationAliases(plan.journey,plan.days);
- return (alias&&normalizeStationProof(plan,alias,options))||normalizeWholeBoundaries(plan,options);
+ const qualified=options.legacyCal07||options.legacyQualifiedBoundaries?{plan,changes:[]}:normalizeQualifiedDayBoundaries(plan);
+ const candidate=qualified.plan;
+ const alias=options.legacyCal07?null:wholeExcursionStationAliases(candidate.journey,candidate.days);
+ const normalized=(alias&&normalizeStationProof(candidate,alias,options))||normalizeWholeBoundaries(candidate,options);
+ return {...normalized,changes:[...qualified.changes,...normalized.changes]};
 }

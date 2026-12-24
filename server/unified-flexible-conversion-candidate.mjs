@@ -4,6 +4,7 @@
 // No authorization, booking protection proof, persistence or provider calls.
 import {isDeepStrictEqual} from 'node:util';
 import {inspectUnifiedTiming} from './unified-trip-diagnostics.mjs';
+import {inspectReferenceVisitTimes} from './reference-plan-schedule-diagnostics.mjs';
 const fail=code=>Object.assign(new Error(code),{code});
 
 function checkBinding(current,conversion,preview,decision){
@@ -49,6 +50,11 @@ export function prepareFlexibleConversionDecision({current,baseSnapshot,conversi
  if(decision.decision!=='approve'){throw fail('UNIFIED_CONVERSION_DECISION_INVALID')}
  checkPreview(current,conversion,preview);
  checkKnownDates(current,preview);
+ // The preview flag is not proof that scheduled visits can coexist.
+ // Keep the conditional transport information untouched; only check visit times here.
+ if(inspectReferenceVisitTimes(preview.journey.referencePlan).length){
+  throw fail('UNIFIED_CONVERSION_REVIEW_REQUIRED');
+ }
  // Preserve the approved context. The journey retains its own evidence.
  // The caller must check current permission and protected facts inside
  // the eventual transaction; equality of reference IDs is not proof.
