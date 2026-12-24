@@ -1,0 +1,34 @@
+{
+  "profileId": "c5121707-4e71-4a1c-b0a2-ccd99941ffe3",
+  "label": "CAL-13",
+  "input": {
+    "destination": "لندن",
+    "startDate": "2027-04-11",
+    "endDate": "2027-04-15",
+    "travelers": {
+      "adults": 2,
+      "children": 0
+    },
+    "planning": {
+      "zone": "Europe/London",
+      "mobility": {
+        "kind": "prefer",
+        "modes": [
+          "transit",
+          "car"
+        ]
+      }
+    },
+    "travelerScenario": {
+      "preferences": "أحد البالغين محدود الحركة؛ الحد المطلوب للمشي المتصل 10 دقائق. نقل عام أو سيارة."
+    }
+  },
+  "acceptance": {
+    "priority": "حماية المواعيد والحقائق؛ البرنامج الكامل القابل للحفظ",
+    "checks": [
+      "مسارات ملائمة موثقة أو غير متحققة",
+      "بديل ملائم لا إسقاط البرنامج",
+      "أوقات انتقال واقعية"
+    ]
+  }
+}

@@ -64,6 +64,22 @@ function stationDay(raw,scenario){
  if(scenario==='no-reference')out.fromPlace.name='محطة تجريبية أولى';
  if(scenario==='overlap')train(back,d,b,a,'15:00','15:55');
 }
+// The original record can use "start" for both the first departure and an
+// intermediate return. Feed the raw aliases to the repair host, not hotel IDs.
+function checkoutReturn(raw,scenario){
+ const day=raw.days[6],group=raw.journey.lodging[0];
+ const hotel=group.options.find(o=>o.id===group.chosenOptionId);
+ hotel.address='Synthetic checkout address';
+ day.startPlace={...day.startPlace,address:scenario==='wrong-checkout-hotel'?'Different synthetic address':hotel.address};
+ day.legs[0].fromId='start';
+ day.legs[1].toId='start';
+ day.legs[2].fromId='start';
+ day.legs[2].toId='end';
+ if(scenario==='overlap-checkout'){
+  day.legs[2].departAt=at(day,'11:10');
+  day.legs[2].arriveAt=at(day,'12:10');
+ }
+}
 function makePair(scenario){
  const raw=calibrationTestClaims(item.runId);
  stationDay(raw,scenario);
@@ -76,6 +92,7 @@ function makePair(scenario){
  const dep=days[6],hotel=journey.lodging[0].chosenOptionId;
  dep.legs[1].toId=hotel;
  dep.legs.push(leg(dep,3,hotel,dep.id+':end','16:00','17:00',60));
+ if(['raw-checkout','wrong-checkout-hotel','overlap-checkout'].includes(scenario))checkoutReturn(raw,scenario);
  const home=days[7];
  home.legs=[{...days[0].legs[0],id:'home-transfer',fromId:home.id+':start',toId:home.id+':end',
   departAt:null,arriveAt:null,durationMinutes:null,duration:{basis:'unknown',citations:[]}}];
@@ -122,6 +139,8 @@ function replay(directory,options){
  assert.equal(result.revision,3);
  assert.equal(result.throughTable,1);
  assert.ok(result.previewMatched&&result.excursionOrdered&&result.stationLinks);
+ assert.ok(result.checkoutUnchanged&&result.eventWithTransfers&&result.unknownDuration);
+ assert.equal(result.generationCalls+result.submitted,0);
  return result;
 }
 async function check(directory,scenario,browser){
@@ -136,6 +155,6 @@ async function check(directory,scenario,browser){
 const directory=resolve(process.argv[2]);
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
 try{
- for(const scenario of ['wrong-return','no-reference','overlap'])await check(directory,scenario,browser);
+ for(const scenario of ['wrong-return','no-reference','overlap','wrong-checkout-hotel','overlap-checkout'])await check(directory,scenario,browser);
 }finally{await browser.close()}
-for(const scenario of ['canonical','raw'])await check(directory,scenario);
+for(const scenario of ['canonical','raw','raw-checkout'])await check(directory,scenario);
