@@ -85,11 +85,14 @@ export function PreviewAction({form,session,locked,onLock,onDraft}){
   {!busy&&<Button title="استرجع الطلب السابق دون بحث جديد" onPress={()=>execute(true)}/>}
  </View>;
  return <View style={gap}>
-  <Txt>{session.notice}</Txt>
+  <Card style={{gap:8,backgroundColor:'#e6f5ee'}}>
+  <Txt weight="bold">{input?.destination||'ملخص الرحلة'}</Txt>
   {input&&<Txt>{fullDate(input.startDate)} — {fullDate(input.endDate)} · {input.planning.zone||'التوقيت غير محدد'}{'\n'}
    {input.origin||'الانطلاق غير محدد'} · {input.travelerScenario?.returnCity||'العودة غير محددة'}{'\n'}
    {localWindow(input.travelerScenario?.arrival,'الوصول غير محسوم')} · {localWindow(input.travelerScenario?.departure,'المغادرة غير محسومة')}{'\n'}
    {input.planning.basePlace||'المبيت غير محدد'} · التكلفة غير مؤكدة</Txt>}
+  <Txt>{session.notice}</Txt>
+  </Card>
   {pending!==''&&<Banner tone="info" text={pending}/>}
   <Button title="اقترح البرنامج" disabled={busy||!!problem} onPress={()=>execute(false)}/>
   {problem&&<Banner tone="warn" text={problem}/>}

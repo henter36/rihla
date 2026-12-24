@@ -139,9 +139,15 @@ async function verifyRoute(page,label,input,journey){
   assert.ok(day.legs.every(l=>l.departAt===null&&l.arriveAt===null));
  }
 }
+async function capture(page,control,stage){
+ await control.scrollIntoViewIfNeeded();
+ const jpeg=await page.screenshot({type:'jpeg',quality:65});
+ console.log('CHROME_'+stage+'_'+page.viewportSize().width+' '+jpeg.toString('base64'));
+}
 async function exercise(browser,{label,input},lost){
  const web=await openGeneralWeb(resolve(process.argv[2]),{loseResponse:lost});
- const page=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:844}});
+ const viewport=lost?{width:390,height:844}:{width:1366,height:900};
+ const page=await browser.newPage({serviceWorkers:'block',viewport});
  page.setDefaultTimeout(8000);
  const writes=[];
  try{
@@ -153,6 +159,7 @@ async function exercise(browser,{label,input},lost){
   await details(page,input);
   const {button}=controls(page);
   assert.equal(await button('عاين مدخلات الرحلة').count(),0);
+  if(label==='free'&&process.env.RIHLA_UI_PROOF)await capture(page,button('اقترح البرنامج'),'request');
   assert.deepEqual(writes,[{path:'/general/sessions',body:{}}]);
   const previewRead=read(page,'/general/preview').catch(()=>null);
   const recovery=read(page,lost?'/general/sessions/'+requestId:'/general/run').catch(()=>null);
@@ -167,7 +174,7 @@ async function exercise(browser,{label,input},lost){
   assert.equal(preview.locked,false);
   const payload={requestId:preview.requestId,...input};
   assert.deepEqual(writes.filter(w=>w.path==='/general/preview'),[{path:'/general/preview',body:{input:payload}}]);
-  const evidence={label,lost,payload,inputFingerprint:preview.inputFingerprint,requestFingerprint:preview.requestFingerprint,
+  const evidence={label,lost,viewport,payload,inputFingerprint:preview.inputFingerprint,requestFingerprint:preview.requestFingerprint,
    throughPreview:interactions.get(page),gaps:preview.contractGaps};
   const recorded=await recovery;
   assert.equal(recorded.status,'completed');
@@ -181,6 +188,7 @@ async function exercise(browser,{label,input},lost){
   await page.getByTestId('traveler-program').waitFor();
   const firstTableMs=Date.now()-started,throughTable=interactions.get(page);
   const draft=await response.json();
+  if(label==='free'&&process.env.RIHLA_UI_PROOF)await capture(page,page.getByTestId('traveler-program'),'plan');
   assert.equal(recorded.review?.status,'conditional',JSON.stringify(recorded.review?.issues));
   assert.equal(draft.canApprove,recorded.review.canSave);
   assert.deepEqual(writes.filter(w=>w.path==='/general/finalize').map(w=>w.body),[{input:payload,binding:preview.binding}]);

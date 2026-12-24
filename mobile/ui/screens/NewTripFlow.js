@@ -515,9 +515,9 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
   sending.current=true;
   return readBack(attempt);
  };
- const back={basics:onCancel,draft:null,plan:null,outcome:null,route:()=>setStep('draft'),review:()=>setStep('route')}[step]??null;
+ const back={basics:locked?null:onCancel,draft:null,plan:null,outcome:null,route:()=>setStep('draft'),review:()=>setStep('route')}[step]??null;
 
- return <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+ return <ScrollView contentContainerStyle={[s.body,previewOnly&&s.general]} keyboardShouldPersistTaps="handled">
   <FlowHeading readOnly={api.calibrationReadOnly} back={back} step={step} dv={dv} reference={reference} destination={form.destination} recoveringPilot={recoveringPilot} operatorPilot={api.operatorPilot}/>
   {step!=='plan'&&error!==''&&<Banner tone="danger" text={error}/>}
 
@@ -643,6 +643,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
 }
 
 const s=StyleSheet.create({
+ general:{width:'100%',maxWidth:880,alignSelf:'center',backgroundColor:'#f5f6f1'},
  body:{padding:space.lg,gap:space.lg,paddingBottom:120},
  head:{gap:6},back:{alignSelf:'flex-end',paddingVertical:6,minHeight:44,justifyContent:'center'},
  gap:{gap:8},wrap:{flexDirection:'row-reverse',flexWrap:'wrap',gap:8},

@@ -16,7 +16,7 @@ test('preview gaps never finalize; a lost response only reads the bound request'
  assert.deepEqual(calls,['run','read']);
 });
 test('show all cited HTTPS sources once per subject without quotes or an invented verification',()=>{
- const citations=['https://a.invalid','https://b.invalid','https://a.invalid','http://unsafe.invalid','https://x:y@c.invalid'].map(url=>({url,quote:'secret'}));
+ const citations=['https://a.invalid','https://b.invalid','https://a.invalid','mailto:unsafe@example.invalid','https://x:y@c.invalid'].map(url=>({url,quote:'secret'}));
  const visit={title:'متحف',hours:{citations},openingStart:0,price:{amount:0,currency:'SAR'}};
  const day={id:'day',visits:[visit],legs:[],preliminaryOptions:[]};
  const journey={dayBindings:[],lodging:[],intercity:[]};

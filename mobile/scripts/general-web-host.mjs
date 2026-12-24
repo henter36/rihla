@@ -81,7 +81,7 @@ async function serve(directory,open,loseResponse){
  let ticket=randomBytes(32).toString('hex'),base;
  const server=createServer(async(req,res)=>{
   try{
-   if(req.socket.remoteAddress!=='127.0.0.1'||'http://'+req.headers.host!==base)throw denied(403);
+   if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==new URL(base).host)throw denied(403);
    if(req.method==='POST'&&req.url==='/general/login'&&ticket&&req.headers.authorization==='Bearer '+ticket){
     ticket=null;
     const credential=sessions.issue(ownerId);
