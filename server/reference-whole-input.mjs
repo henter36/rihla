@@ -49,8 +49,11 @@ function appointmentsInput(value=[],first,last,zone){
  }
  return rows;
 }
-export function referenceWholeInput(raw){
- if(!only(raw,inputKeys)||raw.consent!==true||!uuid(raw.requestId)||!label(raw.origin,200)||
+export function referenceWholeInput(raw,{rehearsal=false}={}){
+ const unknownOrigin=rehearsal&&raw?.origin===undefined;
+ const consentValid=raw?.consent===true||(rehearsal&&raw?.consent===undefined);
+ if(!only(raw,inputKeys)||!consentValid||!uuid(raw.requestId)||(!unknownOrigin&&!label(raw.origin,200))||
+  (unknownOrigin&&raw.originCountry!==undefined)||
   !optional(raw.originCountry,120)||!label(raw.destination,200)||!date(raw.startDate)||!date(raw.endDate)||
   raw.travelers===undefined){throw fail()}
  const tripDays=1+(Date.parse(raw.endDate)-Date.parse(raw.startDate))/86400000;
@@ -58,7 +61,7 @@ export function referenceWholeInput(raw){
  const metadata=tripMetadata(raw,{errorCode:'REFERENCE_WHOLE_INPUT_INVALID'}),planning=planningInput(raw.planning);
  const ownedAppointments=appointmentsInput(raw.fixedAppointments,raw.startDate,raw.endDate,planning.zone);
  return {requestId:raw.requestId,tripDays,ownedAppointments,
-  modelInput:{origin:raw.origin.trim(),originCountry:raw.originCountry?.trim()??null,
+  modelInput:{origin:raw.origin?.trim()??null,originCountry:raw.originCountry?.trim()??null,
    destination:raw.destination.trim(),destinationCity:metadata.destinationCity??null,
    destinationCountry:metadata.destinationCountry??null,startDate:raw.startDate,endDate:raw.endDate,
    travelers:metadata.travelers,planning,activityPreferences:normalizeActivityPreferences(raw.activityPreferences)}};

@@ -1,0 +1,31 @@
+{
+  "profileId": "8adb351b-b539-42b0-aca3-5a63cff3f61e",
+  "label": "CAL-17",
+  "input": {
+    "destination": "سنغافورة",
+    "startDate": "2027-04-22",
+    "endDate": "2027-04-25",
+    "travelers": {
+      "adults": 2,
+      "children": 0
+    },
+    "planning": {
+      "zone": "Asia/Singapore"
+    },
+    "travelerScenario": {
+      "preferences": "مدينة المغادرة غير معروفة. ميزانية مستهدفة لكامل الرحلة.",
+      "totalBudget": {
+        "amount": 2800,
+        "currency": "SAR"
+      }
+    }
+  },
+  "acceptance": {
+    "priority": "حماية المواعيد والحقائق؛ البرنامج الكامل القابل للحفظ",
+    "checks": [
+      "عدم اختلاق مدينة الانطلاق",
+      "جدول محلي مع مبيت وتنقل",
+      "الذهاب والعودة والإجمالي غير محسومة"
+    ]
+  }
+}

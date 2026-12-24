@@ -1,0 +1,43 @@
+{
+  "profileId": "4aacbca2-1471-4688-bab2-fd8c317ddcc8",
+  "label": "CAL-14",
+  "input": {
+    "destination": "القاهرة والأقصر",
+    "startDate": "2027-04-14",
+    "endDate": "2027-04-18",
+    "travelers": {
+      "adults": 2,
+      "children": 0
+    },
+    "planning": {
+      "zone": "Africa/Cairo",
+      "mobility": {
+        "kind": "prefer",
+        "modes": [
+          "flight",
+          "rail"
+        ]
+      }
+    },
+    "travelerScenario": {
+      "preferences": "طيران أو قطار داخلي؛ موقع الموعد داخل القاهرة غير محدد، لا تخترعه."
+    },
+    "fixedAppointments": [
+      {
+        "date": "2027-04-15",
+        "title": "موعد افتراضي محمي — اختبار",
+        "place": "القاهرة — موقع الموعد غير محدد",
+        "start": 600,
+        "duration": 120
+      }
+    ]
+  },
+  "acceptance": {
+    "priority": "حماية المواعيد والحقائق؛ البرنامج الكامل القابل للحفظ",
+    "checks": [
+      "حماية الموعد",
+      "ساعات المواقع والتذاكر",
+      "ربط انتقال داخلي ومبيت ومدن"
+    ]
+  }
+}

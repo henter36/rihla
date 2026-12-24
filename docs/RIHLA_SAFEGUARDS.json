@@ -7351,6 +7351,40 @@
           "contains": "pinned CAL07 historical review is exact"
         }
       ]
+    },
+    {
+      "id": "research.general-calibration-rehearsal-snapshot",
+      "area": "الرحلة الكاملة — المعايرة العامة",
+      "rule": "المعاينة التجريبية المنفصلة لا تملك تفويض إرسال ولا تقرأ اعتمادًا أو مفتاحًا أو تنفّذ اتصالًا. تعزل الجلسة بحسب المالك من سياق الخادم الموثوق لا جسم الطلب، وتنتج معرّفي طلب وتشغيل عشوائيين مستقلين. جسم الطلب من المدخل الفعلي فقط، لا بيانات ملف القبول. يبقى المدخل قابلًا للتعديل قبل التثبيت التجريبي؛ بعده يُرجع التكرار البصمة واللقطة نفسها ويُرفض التبديل. لا تختلق مدينة الانطلاق أو تدّعي دعم عبور خط التاريخ أو عودة مختلفة عند غياب العقد المثبت.",
+      "value": "mode=rehearsal؛ صفر إرسال؛ لقطة داخل الذاكرة فقط",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-24",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-8019127175"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-general-calibration-input.mjs",
+          "contains": "session.ownerId!==ownerId"
+        },
+        {
+          "file": "server/reference-general-calibration-input.mjs",
+          "contains": "GENERAL_CALIBRATION_INPUT_LOCKED"
+        },
+        {
+          "file": "server/reference-general-calibration-input.mjs",
+          "contains": "networkExecuted:false,dispatchApproved:false"
+        },
+        {
+          "file": "server/reference-general-calibration-input.mjs",
+          "contains": "ORIGIN_UNRESOLVED_V3"
+        },
+        {
+          "file": "tests/reference-general-calibration-input.test.mjs",
+          "contains": "ten editable acceptance profiles are not a runtime allowlist or hidden input"
+        }
+      ],
+      "gap": "مرحلة أولى فقط؛ لا إثبات متصفح، سجل دائم أو إيصال إذن أو تفعيل حي؛ لا دعم مؤكد للانطلاق المجهول أو العودة المختلفة أو عبور خط التاريخ."
     }
   ]
 }
