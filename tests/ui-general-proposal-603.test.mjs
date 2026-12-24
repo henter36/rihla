@@ -45,3 +45,23 @@ test('operator port rejects substitution and never resends after an uncertain at
  state={...state,mode:'rehearsal'};
  await assert.rejects(port.recover());
 });
+
+import {ownerSession} from '../mobile/scripts/general-owner.mjs';
+test('owner launcher never allocates a replacement or saves another request',async()=>{
+ const id='request',binding={key:'bound'},state={requestId:id,mode:'operator'};
+ const calls=[];
+ const api={createSession:()=>{calls.push('new');return state},
+  recover:key=>{calls.push(['read',key]);return state},
+  result:key=>{calls.push(['result',key])},
+  trips:{save:(key,b)=>calls.push(['save',key,b]),get:key=>calls.push(['get',key]),
+   previewEdit:c=>calls.push(['preview',c]),approveEdit:(c,h)=>calls.push(['approve',c,h])}};
+ const access={forOwner:owner=>{assert.equal(owner,'owner');return api}};
+ await assert.rejects(ownerSession(access,'owner','other'));
+ const session=await ownerSession(access,'owner',id);
+ await session.result();
+ await session.trips.save(binding);
+ await session.trips.detail('trip');
+ await session.trips.preview('command');
+ await session.trips.approve('command','hash');
+ assert.deepEqual(calls,[['read','other'],['read',id],['result',id],['save',id,binding],['get','trip'],['preview','command'],['approve','command','hash']]);
+});

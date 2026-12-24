@@ -67,7 +67,7 @@ export function PreviewAction({form,session,locked,onLock,onDraft}){
     onLock(false);setPending('لم يثبت الطلب. يمكنك تعديل المدخلات.');return;
    }
    if(state.status!=='completed'){
-    setPending('لم تكتمل النتيجة بعد. يمكنك التحقق دون تكرار الطلب.');return;
+    setPending(state.status==='unknown_outcome'?'لم يتضح مصير الطلب. سنسترجع النتيجة نفسها دون تكرار الإعداد.':'لم تكتمل النتيجة بعد. يمكنك التحقق دون تكرار الطلب.');return;
    }
    onDraft(await session.read());
   }catch{

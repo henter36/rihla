@@ -231,11 +231,16 @@ function transport(segment,j,trip=null) {
     lines:[[join([route,estimate && 'توقيت تقديري']),times].filter(Boolean).join('\n'),
       ...segment.alternatives.map(a=>'بديل · '+mode(a))]};
 }
-function lodgingLine(group,option) {
+function claimedPrice(value,period=''){
+  if(!Number.isFinite(value?.amount)||value.amount<0||!value.currency)return null;
+  const unit=units[value.unit]??'وحدة التسعير غير محددة';
+  return 'سعر غير مؤكّد · '+value.amount+' '+value.currency+' '+unit+period;
+}
+function lodgingLine(group,option,general=false) {
   const pick = group.selection === 'proposed' && group.chosenOptionId === option.id &&
     option.origin === 'model_suggestion' && option.bookingStatus === 'proposal_only';
   return join([option.name,option.area,option.address,pick ? 'ترشيح النموذج' : status(option),
-    price(option.pricePerNight,option.priceEvidence,' لليلة الواحدة') ?? 'السعر غير محدد']);
+    price(option.pricePerNight,option.priceEvidence,' لليلة الواحدة') ?? (general?claimedPrice(option.pricePerNight,' لليلة الواحدة'):null) ?? 'السعر غير محدد']);
 }
 // Use local calendar dates as supplied, never the browser's time zone.
 function belongs(segment,day,j,binding) {
@@ -263,19 +268,23 @@ function lodgingRow(j,day,binding,trip=null) {
   const base=overnightBase(trip,day);
   const title=base ? 'المبيت بعد العودة إلى '+base.city : 'خيارات المبيت لهذه الليلة';
   return group ? {title,
-    lines:group.options.length ? group.options.map(option=>lodgingLine(group,option)) : ['خيارات المبيت غير محددة بعد']} : null;
+    lines:group.options.length ? group.options.map(option=>lodgingLine(group,option,generalJourney(j))) : ['خيارات المبيت غير محددة بعد']} : null;
 }
 function localStampLabel(stamp){
   if(!stamp)return 'غير محدد';
   return stamp.slice(0,10)+' · '+stamp.slice(11,16)+' (UTC'+stamp.slice(19)+')';
 }
+function generalMode(segment){
+  return join([modes[segment.mode]??'وسيلة السفر غير محددة',durationText(segment),
+    price(segment.cost,segment.costEvidence)??claimedPrice(segment.cost)??'السعر غير محدد',segment.note]);
+}
 function sampleTransfer(title,segment,place,window){
-  const lines=[place,segment?.note,segment?.fromPlace?.name,segment?.toPlace?.name,
+  const lines=[place,segment?.fromPlace?.name,segment?.fromPlace?.address,segment?.toPlace?.name,segment?.toPlace?.address,
     'المغادرة '+localStampLabel(segment?.departAt),'الوصول '+localStampLabel(segment?.arriveAt),
-    segment?.mode?mode(segment):'وسيلة السفر غير محددة'];
+    segment?generalMode(segment):'وسيلة السفر غير محددة'];
   if(window)lines.push('التوقيت الذي أدخلته '+localStampLabel(window.earliest)+
     (window.latest!==window.earliest?' — '+localStampLabel(window.latest):''));
-  for(const alternative of segment?.alternatives??[])lines.push('بديل · '+mode(alternative));
+  for(const alternative of segment?.alternatives??[])lines.push('بديل · '+generalMode(alternative));
   return {title,lines:lines.filter(Boolean)};
 }
 function simulationRows(j,day,binding){
