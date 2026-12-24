@@ -5,6 +5,7 @@ import {openGeneralOperatorDatabase} from './reference-general-rehearsal-db.mjs'
 import {binding,checkedSnapshot,fail,hashText,jsonHash,matchesBinding,storedJson,uuid} from './reference-general-rehearsal-record.mjs';
 import {generalRehearsalTripAccess} from './reference-general-trip-store.mjs';
 import {generalOperatorEstimate} from './reference-general-operator-budget.mjs';
+import {archivedOperatorResponse,openGeneralOperatorArchive} from './reference-general-operator-archive.mjs';
 
 const conflict=()=>fail('GENERAL_OPERATOR_CONFLICT');
 const missing=()=>fail('GENERAL_OPERATOR_NOT_FOUND');
@@ -34,17 +35,25 @@ function receiptOf(row,snapshot,scope){
   receipt.estimate.reservedMicros!==row.reserved_micros||!matchesBinding(receipt.binding,binding(row,snapshot)))throw conflict();
  return receipt;
 }
-function recovered(row,scope){
+function archivedOutcome(row,receipt,archive,scope){
+ if(!receipt||row.result!==null)return null;
+ const copy=archive.read(receipt),response=archivedOperatorResponse(copy);
+ if(!copy)return null;
+ const diagnostic={outcome:'archive_recovered',providerRequestId:copy.providerRequestId,httpStatus:copy.httpStatus,billingReviewRequired:true};
+ return {result:response===null?null:{origin:scope===scopes.live?'provider':'operator_test',response},diagnostic,receivedAt:copy.receivedAt};
+}
+function recovered(row,scope,archive){
  const snapshot=checkedRowSnapshot(row),receipt=receiptOf(row,snapshot,scope);
- const result=row.result===null?null:storedJson(row.result,row.result_hash);
+ const recoveredCopy=archivedOutcome(row,receipt,archive,scope);
+ const result=row.result===null?recoveredCopy?.result??null:storedJson(row.result,row.result_hash);
  const diagnostic=row.diagnostic===null?null:storedJson(row.diagnostic,row.diagnostic_hash);
  let status='session_open';
  if(snapshot)status='preview_locked';
  if(row.claim_id!==null)status='unknown_outcome';
  if(result!==null)status='completed';
  if(result!==null&&result.origin!==(scope===scopes.live?'provider':'operator_test'))throw conflict();
- return {...ids(row),status,snapshot,receipt,result,diagnostic,
-  timing:{createdAt:row.created_at,claimedAt:row.claimed_at,completedAt:row.completed_at}};
+ return {...ids(row),status,snapshot,receipt,result,diagnostic:recoveredCopy?.diagnostic??diagnostic,
+  timing:{createdAt:row.created_at,claimedAt:row.claimed_at,completedAt:row.completed_at??(result===null?null:recoveredCopy?.receivedAt??null)}};
 }
 function registerGrant(db,grant){
  if(!grant)return;
@@ -63,10 +72,19 @@ function authorize(grant,owner,snapshot,now,rates,validateGrant){
  if(!estimate||estimate.reservedMicros>grant.perRequestMicros)throw fail('GENERAL_OPERATOR_BUDGET_EXCEEDED');
  return estimate;
 }
+// A batch is sequential: a pending, unknown, failed or over-budget prior
+// receipt cannot authorize a new dispatch under the same grant. Reservation
+// remains charged even if the complete response can be recovered from disk.
+function measuredWithinReservation(row){
+ if(row.result===null||row.diagnostic===null)return false;
+ const diagnostic=storedJson(row.diagnostic,row.diagnostic_hash),cost=diagnostic.reportedUsage?.estimatedUsd;
+ return typeof cost==='number'&&Number.isFinite(cost)&&cost>=0&&cost<=row.reserved_micros/1000000&&
+  diagnostic.budgetOverrun===false&&diagnostic.billingReviewRequired!==true&&!diagnostic.errorCode;
+}
 function checkBudget(db,grant,estimate){
- const used=db.prepare('SELECT COUNT(*) AS n,COALESCE(SUM(reserved_micros),0) AS micros FROM general_operator_requests WHERE grant_id=?').get(grant.grantId);
- const overrun=db.prepare("SELECT 1 FROM general_operator_requests WHERE grant_id=? AND json_extract(diagnostic,'$.budgetOverrun')=1 LIMIT 1").get(grant.grantId);
- if(overrun||used.n>=grant.maxRequests||used.micros>grant.totalMicros-estimate.reservedMicros)throw fail('GENERAL_OPERATOR_BUDGET_EXCEEDED');
+ const rows=db.prepare('SELECT result,diagnostic,diagnostic_hash,reserved_micros FROM general_operator_requests WHERE grant_id=?').all(grant.grantId);
+ const micros=rows.reduce((sum,row)=>sum+row.reserved_micros,0);
+ if(rows.some(row=>!measuredWithinReservation(row))||rows.length>=grant.maxRequests||micros>grant.totalMicros-estimate.reservedMicros)throw fail('GENERAL_OPERATOR_BUDGET_EXCEEDED');
 }
 function claimNew(db,row,snapshot,grant,estimate,at,scope){
  checkBudget(db,grant,estimate);
@@ -79,18 +97,18 @@ function claimNew(db,row,snapshot,grant,estimate,at,scope){
   bytes,hashText(bytes),receiptId,claimToken,at,row.request_id,row.owner_id));
  return claimToken;
 }
-function resolveDuplicate(db,row,scope){
- if(row.duplicate_request_id!==null)return recovered(ownedRow(db,row.owner_id,row.duplicate_request_id),scope);
+function resolveDuplicate(db,row,scope,archive){
+ if(row.duplicate_request_id!==null)return recovered(ownedRow(db,row.owner_id,row.duplicate_request_id),scope,archive);
  const prior=db.prepare('SELECT * FROM general_operator_requests WHERE owner_id=? AND request_fingerprint=?').get(row.owner_id,checkedRowSnapshot(row).requestFingerprint);
  if(!prior)return null;
  changed(db.prepare('UPDATE general_operator_requests SET duplicate_request_id=? WHERE owner_id=? AND request_id=? AND receipt IS NULL AND duplicate_request_id IS NULL').run(prior.request_id,row.owner_id,row.request_id));
- return recovered(prior,scope);
+ return recovered(prior,scope,archive);
 }
-function access(db,owner,{scope,grant,rates,clock,validateGrant}){
+function access(db,owner,{scope,grant,rates,clock,validateGrant,archive}){
  const get=id=>ownedRow(db,owner,id);
  const recover=id=>{
   const row=get(id);
-  return recovered(row.duplicate_request_id===null?row:get(row.duplicate_request_id),scope);
+  return recovered(row.duplicate_request_id===null?row:get(row.duplicate_request_id),scope,archive);
  };
  function createSession(){
   const requestId=randomUUID(),runId=randomUUID(),at=clock();
@@ -114,7 +132,7 @@ function access(db,owner,{scope,grant,rates,clock,validateGrant}){
    const row=get(requestId),snapshot=checkedRowSnapshot(row);
    if(snapshot?.status!=='preview'||!matchesBinding(expected,binding(row,snapshot)))throw conflict();
    if(row.claim_id!==null)return {state:recover(requestId),claimed:false};
-   const duplicate=resolveDuplicate(db,row,scope);
+   const duplicate=resolveDuplicate(db,row,scope,archive);
    if(duplicate)return {state:duplicate,claimed:false};
    const at=clock(),estimate=authorize(grant,owner,snapshot,at,rates,validateGrant);
    const claimToken=claimNew(db,row,snapshot,grant,estimate,at,scope);
@@ -132,10 +150,16 @@ function access(db,owner,{scope,grant,rates,clock,validateGrant}){
    changed(db.prepare('UPDATE general_operator_requests SET diagnostic=?,diagnostic_hash=? WHERE owner_id=? AND request_id=? AND claim_id=?').run(bytes,hashText(bytes),owner,row.request_id,token));
   });
  }
+ function preserve(id,token,bytes,metadata){
+  const row=requireClaim(id,token),receipt=receiptOf(row,checkedRowSnapshot(row),scope);
+  return archive.write(receipt,bytes,{httpStatus:metadata?.httpStatus??null,providerRequestId:metadata?.providerRequestId??null,receivedAt:clock()});
+ }
  function complete(id,token,response){
+  const claimed=requireClaim(id,token),receipt=receiptOf(claimed,checkedRowSnapshot(claimed),scope);
+  const original=archivedOperatorResponse(archive.read(receipt));
+  if(original===null||jsonHash(original)!==jsonHash(response))throw conflict();
   return atomic(db,()=>{
    const row=requireClaim(id,token);
-   if(!response||typeof response!=='object'||Array.isArray(response))throw conflict();
    const result={origin:scope===scopes.live?'provider':'operator_test',response},bytes=JSON.stringify(result),hash=hashText(bytes);
    if(row.result!==null){
     if(row.result_hash!==hash)throw conflict();
@@ -146,17 +170,17 @@ function access(db,owner,{scope,grant,rates,clock,validateGrant}){
    return recover(id);
   });
  }
- return Object.freeze({createSession,lockSnapshot,claim,complete,diagnostic,recover,
+ return Object.freeze({createSession,lockSnapshot,claim,preserve,complete,diagnostic,recover,
   trips:generalRehearsalTripAccess(db,owner,recover,scope)});
 }
 export function openGeneralOperatorLedger(directory,{testOnly,liveEnabled,reopen=false,grant,rates,validateGrant,clock=Date.now}){
  const db=openGeneralOperatorDatabase(directory,{testOnly,liveEnabled,reopen});
  try{
   registerGrant(db,grant);
-  const scope=testOnly?scopes.test:scopes.live;
+  const scope=testOnly?scopes.test:scopes.live,archive=openGeneralOperatorArchive(directory);
   return Object.freeze({forOwner(owner){
    if(typeof owner!=='string'||!owner.trim())throw unauth();
-   return access(db,owner,{scope,grant,rates,clock,validateGrant});
+   return access(db,owner,{scope,grant,rates,clock,validateGrant,archive});
   },close:()=>db.close()});
  }catch(e){db.close();throw e}
 }

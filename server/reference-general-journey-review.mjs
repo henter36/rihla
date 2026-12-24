@@ -93,6 +93,17 @@ function checkEndpointTime(value,at,endpoint,date,segment,issues){
   issues.push(issue('GENERAL_SEGMENT_OFFSET_CONFLICT',segment.id));
  }
 }
+// An explicit traveler return date wins. Otherwise a known arrival on
+// the next local date is admissible only with the date-line flag. Never
+// extend the requested destination stay or invent an arrival hour.
+function returnLocalDate(context,arrival){
+ const scenario=context.travelerScenario,provided=scenario?.returnArrivalDate;
+ if(provided!==undefined)return provided;
+ const date=typeof arrival==='string'?arrival.slice(0,10):null;
+ if(scenario?.dateLineCrossing===true&&Number.isFinite(instant(arrival))&&
+  Date.parse(date)===Date.parse(context.endDate)+DAY)return date;
+ return context.endDate;
+}
 function segmentBounds(s,context,endpoints,tripDate,issues,pending){
  const p=instant(s.departAt),a=instant(s.arriveAt),d=s.durationMinutes;
  if(Number.isNaN(p)||Number.isNaN(a)||d!==null&&(!Number.isSafeInteger(d)||d<0)||
@@ -101,7 +112,7 @@ function segmentBounds(s,context,endpoints,tripDate,issues,pending){
  }
  const from=endpoints.get(s.fromStopId),to=endpoints.get(s.toStopId);
  const outDate=s.role==='outbound'?context.startDate:tripDate??from?.departureDate??null;
- const backDate=s.role==='return'?context.travelerScenario?.returnArrivalDate??context.endDate:tripDate??to?.arrivalDate??null;
+ const backDate=s.role==='return'?returnLocalDate(context,s.arriveAt):tripDate??to?.arrivalDate??null;
  checkEndpointTime(s.departAt,p,from,outDate,s,issues);
  checkEndpointTime(s.arriveAt,a,to,backDate,s,issues);
  if(p===null||a===null||d===null||s.mode===null)pending.push(issue('GENERAL_SEGMENT_TIMING_UNRESOLVED',s.id));
@@ -242,7 +253,7 @@ function checkUnboundNight(day,home,binding,groups,issues,pending){
 function dayBindingIssues(journey,context,ids,stops,groups,daily,issues,pending){
  const bindings=new Map(),{trips,checkout}=daily,last=journey.return.segment;
  const homes=new Map(trips.map(t=>[t.day.id,t.base]));
- const returnDate=context.travelerScenario?.returnArrivalDate??context.endDate;
+ const returnDate=returnLocalDate(context,last?.arriveAt??null);
  const returnStop=journey.returnCity===null?null:{...journey.returnCity,id:'return_city',arrivalDate:returnDate,departureDate:returnDate};
  for(const binding of journey.dayBindings){
   const day=ids.get(binding.dayId),back=binding.stopId==='return_city';

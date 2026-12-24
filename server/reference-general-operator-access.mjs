@@ -68,23 +68,33 @@ function ownerAccess(records,policy){
   return {claims:review?.claims??null,context:{input:state.snapshot?.input??null},
    review:publicReview(state),response:state.result?.response??null};
  }
- function reportDiagnostic(id,token,value){
-  records.diagnostic(id,token,{outcome:value.outcome,providerRequestId:value.providerRequestId??null,httpStatus:value.httpStatus??null});
- }
  async function execute({state,claimToken}){
   const id=state.requestId;
-  let diagnostic=null;
-  const onDiagnostic=value=>{diagnostic=value;reportDiagnostic(id,claimToken,value)};
-  const onResponse=raw=>records.complete(id,claimToken,raw);
+  let diagnostic=null,archived=false,persisted=false;
+  // No diagnostic/result database write before the exact complete response
+  // is archived. The initial claim and financial reservation precede dispatch.
+  const onDiagnostic=value=>{diagnostic={outcome:value.outcome,providerRequestId:value.providerRequestId??null,httpStatus:value.httpStatus??null}};
+  const onRawResponse=(bytes,metadata)=>{
+   records.preserve(id,claimToken,bytes,metadata);archived=true;
+  };
+  const onResponse=raw=>{
+   if(!archived){
+    if(!testOnly)throw fail('GENERAL_OPERATOR_ARCHIVE_INVALID');
+    onRawResponse(Buffer.from(JSON.stringify(raw),'utf8'),diagnostic);
+   }
+   records.complete(id,claimToken,raw);persisted=true;
+  };
   try{
-   const raw=await transport(state.snapshot.requestBody,{receipt:state.receipt,onDiagnostic,onResponse});
-   onResponse(raw);
+   const raw=await transport(state.snapshot.requestBody,{receipt:state.receipt,onDiagnostic,onRawResponse,onResponse});
+   if(!persisted)onResponse(raw);
    const measured=reportedOpenAIUsage(raw,rates,'discovery');
-   records.diagnostic(id,claimToken,{...(diagnostic??{outcome:testOnly?'synthetic_response':'response_received',providerRequestId:null,httpStatus:null}),reportedUsage:measured,budgetOverrun:measured.estimatedUsd!==null&&measured.estimatedUsd>state.receipt.estimate.estimatedUsd});
+   const budgetOverrun=measured.estimatedUsd!==null&&measured.estimatedUsd>state.receipt.estimate.estimatedUsd;
+   records.diagnostic(id,claimToken,{...(diagnostic??{outcome:testOnly?'synthetic_response':'response_received',providerRequestId:null,httpStatus:null}),
+    reportedUsage:measured,budgetOverrun,billingReviewRequired:measured.estimatedUsd===null||budgetOverrun});
   }catch(error){
    // Even a pre-dispatch refusal or a crashed response leaves the claim
    // reserved. Never disguise an unknown outcome as approval to retry.
-   records.diagnostic(id,claimToken,{...(diagnostic??{outcome:'execution_unknown',providerRequestId:null,httpStatus:null}),
+   records.diagnostic(id,claimToken,{...(diagnostic??{outcome:'execution_unknown',providerRequestId:null,httpStatus:null}),billingReviewRequired:true,
     errorCode:typeof error?.code==='string'&&/^[A-Z_]{1,80}$/.test(error.code)?error.code:'GENERAL_OPERATOR_EXECUTION_UNKNOWN'});
   }
   return publicView(records.recover(id));

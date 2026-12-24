@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdtempSync,readFileSync,readdirSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,readFileSync,readdirSync,realpathSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createGeneralOperatorWebServer as open} from '../server/reference-general-rehearsal-web.mjs';
@@ -11,6 +11,10 @@ import {buildGeneralCalibrationPreview} from '../server/reference-general-calibr
 import {jsonHash} from '../server/reference-general-rehearsal-record.mjs';
 import {openGeneralCalibrationRehearsalLedger} from '../server/reference-general-rehearsal-ledger.mjs';
 import {meterProviderCall} from '../server/provider-meter.mjs';
+import {DatabaseSync} from 'node:sqlite';
+import {spawnSync} from 'node:child_process';
+import {calibrationLoopback} from '../server/providers.mjs';
+import {createServer} from 'node:http';
 
 const model='gpt-test-only',owner='owner',other='other';
 const rates={inputUsdPerMillion:1,cachedUsdPerMillion:0.1,outputUsdPerMillion:2,searchUsdPerCall:0.01};
@@ -71,7 +75,7 @@ function mainSegment(id,role,fromStopId,toStopId,departAt=null,arriveAt=null,dur
 function syntheticJourney(context){
  const cities=citiesByDestination[context.destination]??[context.destination],zone=context.planning.zone??'Asia/Riyadh';
  const dateLine=context.travelerScenario?.dateLineCrossing===true,days=[],stops=[],intercity=[],dayBindings=[];
- const count=(Date.parse(context.endDate)-Date.parse(context.startDate))/86400000+1-(dateLine?1:0);
+ const count=(Date.parse(context.endDate)-Date.parse(context.startDate))/86400000+1;
  let cursor=0;
  for(const [i,city] of cities.entries()){
   const stay=Math.ceil((count-cursor)/(cities.length-i)),id='stop'+i;
@@ -87,10 +91,10 @@ function syntheticJourney(context){
  if(dateLine){
   origin={...origin,zone:'Asia/Tokyo'};returnCity=structuredClone(origin);
   outbound={...outbound,segment:mainSegment('go','outbound','origin','stop0','2027-04-08T19:00:00+09:00','2027-04-08T07:00:00-10:00',420)};
-  back={...back,segment:mainSegment('back','return','stop0','return_city','2027-04-13T18:00:00-10:00','2027-04-14T22:00:00+09:00',540)};
+  back={...back,segment:mainSegment('back','return','stop0','return_city','2027-04-14T18:00:00-10:00','2027-04-15T22:00:00+09:00',540)};
  }
  return {schemaVersion:4,result:'plan',question:null,days,journey:{origin,returnCity,stops,outbound,return:back,intercity,lodging:[],dayBindings,
-  pendingTravelDates:dateLine?[context.endDate]:[],estimatedTotalCost:null}};
+  pendingTravelDates:[],estimatedTotalCost:null}};
 }
 function syntheticResponse(body){
  const plan=syntheticJourney(JSON.parse(body.input));
@@ -127,6 +131,7 @@ test('operator HTTP: ten original forms and an unregistered free request, source
   assert.deepEqual(original.response,syntheticResponse(expected.requestBody));
   assert.deepEqual(original.context.input,{...entry.input,requestId:command.requestId});
   assert.equal(original.claims.journey.estimatedTotalCost,null);
+  if(entry.label==='CAL-18')assert.equal(original.claims.journey.return.segment.arriveAt,'2027-04-15T22:00:00+09:00');
   assert.equal(original.response.output[0].action.sources[0].url,'https://example.invalid/source');
   assert.equal(done.review.canSave,true,entry.label+': '+JSON.stringify(done.review.issues));
   const [save,retry]=await Promise.all([call(base,token,'/general/trips',command),call(base,token,'/general/trips',command)]);
@@ -275,4 +280,141 @@ test('meter keeps the existing default hold and accepts the general operator hol
  assert.deepEqual(await meterProviderCall('openai','discovery',{...options,holdMs:960000},async()=>raw),raw);
  assert.deepEqual(reservations.map(r=>r.hold),[300000,960000]);
  assert.deepEqual(finished.map(r=>r.outcome),['response','response']);
+});
+
+function lockedRequest(api,input=free){
+ const s=api.createSession(),form={...input,requestId:s.requestId},p=api.preview(form);
+ api.finalize(form,p.binding);
+ return {requestId:s.requestId,binding:p.binding};
+}
+function privateOriginal(dir,receipt){
+ const path=join(dir,'general-operator-response-'+receipt.scope+'-'+receipt.receiptId+'.json');
+ assert.equal(statSync(path).mode&0o777,0o600);
+ return JSON.parse(readFileSync(path,'utf8'));
+}
+test('full wire bytes are fsynced before parsing and any response DB write; a failed transaction leaves a recoverable original',async t=>{
+ const dir=directory(t),authorization=grant(dir);let attempts=0,wire;
+ const options={testOnly:true,model,env,grant:authorization,testTransport:async(body,callbacks)=>{
+  attempts++;const value=syntheticResponse(body);
+  wire=Buffer.from(' \n'+JSON.stringify(value,null,2)+'\n ');
+  callbacks.onRawResponse(wire,{httpStatus:200,providerRequestId:'req_synthetic'});
+  assert.equal(privateOriginal(dir,callbacks.receipt).bodyBase64,wire.toString('base64'));
+  // Prove the copy exists even before the result or diagnostic transaction.
+  const row=sql.prepare('SELECT result,diagnostic FROM general_operator_requests WHERE receipt_id=?').get(callbacks.receipt.receiptId);
+  assert.deepEqual({...row},{result:null,diagnostic:null});
+  return value;
+ }};
+ let db=access(dir,options),api=db.forOwner(owner);
+ const sql=new DatabaseSync(join(dir,'general-operator-test.sqlite'));t.after(()=>sql.close());
+ sql.exec("CREATE TRIGGER fail_result BEFORE UPDATE OF result ON general_operator_requests BEGIN SELECT RAISE(ABORT,'simulated disk write failure'); END;");
+ const command=lockedRequest(api),done=await api.run(command.requestId,command.binding);
+ assert.equal(done.status,'completed');assert.equal(done.diagnostic.billingReviewRequired,true);
+ assert.deepEqual(done.result.response,JSON.parse(wire));
+ assert.equal(sql.prepare('SELECT result FROM general_operator_requests WHERE request_id=?').get(command.requestId).result,null);
+ db.close();db=access(dir,{...options,reopen:true});t.after(()=>db.close());api=db.forOwner(owner);
+ assert.deepEqual(api.recover(command.requestId).result.response,JSON.parse(wire));
+ assert.deepEqual((await api.run(command.requestId,command.binding)).result.response,JSON.parse(wire));
+ const duplicate=lockedRequest(api);assert.equal((await api.run(duplicate.requestId,duplicate.binding)).requestId,command.requestId);
+ const next=lockedRequest(api,{...free,destination:'وجهة أخرى'});
+ await assert.rejects(api.run(next.requestId,next.binding),{code:'GENERAL_OPERATOR_BUDGET_EXCEEDED'});
+ assert.equal(api.recover(next.requestId).receipt,null);assert.equal(attempts,1);
+ const saved=api.trips.save(command.requestId,command.binding);
+ assert.deepEqual(api.trips.get(saved.trip.id).plan,api.result(command.requestId).claims);
+});
+
+test('incomplete billing metrics and overrun stop the remaining batch, including after restart',async t=>{
+ for(const kind of ['missing-usage','missing-cached','overrun']){
+  const dir=directory(t),authorization=grant(dir);let attempts=0;
+  const options={testOnly:true,model,env,grant:authorization,testTransport:async body=>{
+   attempts++;const raw=syntheticResponse(body);
+   if(kind==='missing-usage')delete raw.usage;
+   else if(kind==='missing-cached')raw.usage={input_tokens:90000000,output_tokens:200};
+   else raw.usage.input_tokens=90000000;
+   return raw;
+  }};
+  let db=access(dir,options),api=db.forOwner(owner);
+  const command=lockedRequest(api),done=await api.run(command.requestId,command.binding);
+  assert.equal(done.status,'completed');assert.equal(done.diagnostic.billingReviewRequired,true);
+  assert.equal(done.diagnostic.budgetOverrun,kind==='overrun');
+  db.close();db=access(dir,{...options,reopen:true});api=db.forOwner(owner);
+  try{
+   const next=lockedRequest(api,{...free,destination:'طلب مختلف'});
+   await assert.rejects(api.run(next.requestId,next.binding),{code:'GENERAL_OPERATOR_BUDGET_EXCEEDED'});
+   assert.equal(api.recover(next.requestId).receipt,null);
+   assert.deepEqual((await api.run(command.requestId,command.binding)).result,done.result);
+   assert.equal(attempts,1);
+  }finally{db.close()}
+ }
+});
+
+test('process exit immediately after archival recovers the paid-shaped response without another dispatch',async t=>{
+ const dir=directory(t),authorization=grant(dir);
+ const parentOptions={testOnly:true,model,env,grant:authorization,testTransport:async()=>assert.fail('second transport')};
+ let db=access(dir,parentOptions),api=db.forOwner(owner);
+ const command=lockedRequest(api);
+ const body=buildGeneralCalibrationPreview({...free,requestId:command.requestId},{model,runId:command.binding.runId}).requestBody;
+ const response=syntheticResponse(body);db.close();
+ const childCode=`
+  import {readFileSync,appendFileSync} from 'node:fs';
+  import {join} from 'node:path';
+  import {openGeneralOperatorAccess} from './server/reference-general-operator-access.mjs';
+  const {dir,authorization,model,env,owner,command,response}=JSON.parse(readFileSync(0,'utf8'));
+  const access=openGeneralOperatorAccess(dir,{testOnly:true,reopen:true,model,env,grant:authorization,testTransport:async(body,callbacks)=>{
+   appendFileSync(join(dir,'dispatch-count'),'1',{mode:0o600});
+   callbacks.onRawResponse(Buffer.from(JSON.stringify(response)),{httpStatus:200,providerRequestId:'req_crash'});
+   process.exit(73);
+  }});
+  await access.forOwner(owner).run(command.requestId,command.binding);
+ `;
+ const child=spawnSync(process.execPath,['--input-type=module','-e',childCode],{cwd:new URL('../',import.meta.url),input:JSON.stringify({dir,authorization,model,env,owner,command,response}),encoding:'utf8'});
+ assert.equal(child.status,73,child.stderr);
+ db=access(dir,{...parentOptions,reopen:true});t.after(()=>db.close());api=db.forOwner(owner);
+ const recovered=api.recover(command.requestId);
+ assert.equal(recovered.status,'completed');assert.equal(recovered.diagnostic.billingReviewRequired,true);
+ assert.deepEqual(recovered.result.response,response);
+ assert.equal((await api.run(command.requestId,command.binding)).receipt.receiptId,recovered.receipt.receiptId);
+ const duplicate=lockedRequest(api);assert.equal((await api.run(duplicate.requestId,duplicate.binding)).requestId,command.requestId);
+ assert.equal(readFileSync(join(dir,'dispatch-count'),'utf8'),'1');
+});
+
+test('native transport preserves full success or error bytes before JSON parse and diagnostics, without a provider',async t=>{
+ const bytes=[Buffer.from('  {"ok":true}\n'),Buffer.from('not-json'),Buffer.from('{"error":"test"}')];
+ let calls=0;
+ const server=createServer((req,res)=>{const i=calls++;req.resume();res.writeHead(i===2?429:200,{'x-request-id':'req_local'});res.end(bytes[i])});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>server.close());
+ for(const [i,original] of bytes.entries()){
+  const events=[],port=server.address().port;
+  const result=calibrationLoopback(port,5000,value=>events.push(['diagnostic',value]),(raw,meta)=>{
+   assert.deepEqual(raw,original);assert.equal(meta.providerRequestId,'req_local');events.push(['archive',raw]);
+  });
+  if(i===0)assert.deepEqual(await result,{ok:true});else await assert.rejects(result,{code:'PROVIDER_ERROR'});
+  assert.equal(events[0][0],'archive');assert.equal(events[1][0],'diagnostic');
+ }
+ assert.equal(calls,3);
+});
+
+test('owner command wires the actual scoped operator to the browser launcher without submitting anything',async t=>{
+ const {launchOwnerGeneralWeb,generalWebBuildEnvironment,restrictDesktopEnvironment,generalOperatorLaunchOptions}=await import('../scripts/research-general-operator-web.mjs');
+ const dir=directory(t),authorization=grant(dir),options={testOnly:true,model,env,grant:authorization,testTransport:async()=>assert.fail('launcher must not submit')};
+ const db=access(dir,options),api=db.forOwner(owner),command=lockedRequest(api);
+ let exportDir,launched=0,report;
+ await launchOwnerGeneralWeb(db,{owner,requestId:command.requestId,executablePath:'/chrome',recoveryOnly:true,testOnly:true},{exportSite:path=>{exportDir=path},report:value=>{report=value},
+  launch:async(path,settings)=>{
+   launched++;assert.equal(path,exportDir);assert.equal(settings.access,db);
+   assert.equal(settings.owner,owner);assert.equal(settings.requestId,command.requestId);
+   assert.equal(settings.executablePath,'/chrome');assert.equal(settings.recoveryOnly,true);assert.equal(settings.testOnly,true);assert.equal(settings.access.forOwner(owner).recover(settings.requestId).receipt,null);
+  }});
+ assert.equal(launched,1);assert.match(report,new RegExp(command.requestId));
+ assert.throws(()=>statSync(exportDir),{code:'ENOENT'});
+ const reopened=access(dir,{...options,reopen:true});t.after(()=>reopened.close());
+ assert.equal(reopened.forOwner(owner).recover(command.requestId).status,'preview_locked');
+ const secrets={PATH:'/usr/bin',HOME:'/tmp',OPENAI_API_KEY:'fake',RIHLA_OPENAI_RATES_JSON:'fake',EXPO_PUBLIC_RIHLA_API_BASE:'https://example.invalid',RIHLA_GENERAL_OPERATOR_LIVE:'1'};
+ assert.deepEqual(generalWebBuildEnvironment(secrets),{CI:'true',EXPO_NO_TELEMETRY:'1',EXPO_OFFLINE:'1',EXPO_NO_DOTENV:'1',EXPO_PUBLIC_RIHLA_APP_MODE:'traveler-general',PATH:'/usr/bin',HOME:'/tmp'});
+ restrictDesktopEnvironment(secrets);assert.deepEqual(secrets,{PATH:'/usr/bin',HOME:'/tmp'});
+ const settings={CHROME_BIN:'/chrome',RIHLA_PLAN_MODEL:model,RIHLA_GENERAL_OWNER_ID:owner};
+ assert.throws(()=>generalOperatorLaunchOptions(['--live',dir],settings));
+ writeFileSync(join(dir,'general-operator.sqlite'),'not opened by this options test',{mode:0o600});
+ const recover=generalOperatorLaunchOptions(['--recover',dir,command.requestId],settings);
+ assert.equal(recover.options.recoveryOnly,true);assert.equal(recover.options.reopen,true);
+ assert.equal(recover.options.env.OPENAI_API_KEY,undefined);
 });
