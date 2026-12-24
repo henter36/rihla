@@ -22,7 +22,9 @@ function reply(res,{status,data}){
 async function readBody(req){
  const chunks=[];let size=0;
  for await(const chunk of req){
-  size+=chunk.length;if(size>262144)throw invalid();chunks.push(chunk);
+  size+=chunk.length;
+  if(size>262144)throw invalid();
+  chunks.push(chunk);
  }
  try{return JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{throw invalid()}
 }

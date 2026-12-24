@@ -74,6 +74,7 @@ test('authenticated loopback HTTP: ten untouched cases and a free edited form us
   assert.equal(one.status,'completed');assert.equal(one.result.response.caseIndex,i);
   assert.equal(one.result.response.requestFingerprint,last.requestFingerprint);
   assert.equal(one.networkExecuted,false);assert.equal(one.dispatchApproved,false);
+  assert.deepEqual(one.review,{status:'transport_only',canSave:false});
   assert.equal(one.receipt.scope,'single_offline_rehearsal');receipts.add(one.receipt.receiptId);
   await call(b,'/rehearsal/sessions/'+session.requestId,'GET',undefined,404);
   assert.deepEqual(await call(a,'/rehearsal/sessions/'+session.requestId),one);

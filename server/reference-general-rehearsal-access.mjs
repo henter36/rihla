@@ -4,6 +4,7 @@
 // synthetic output from a traveler request. No provider or injected transport.
 import {buildGeneralCalibrationPreview} from './reference-general-calibration-input.mjs';
 import {openGeneralCalibrationRehearsalLedger} from './reference-general-rehearsal-ledger.mjs';
+import {reviewGeneralJourneyResponse} from './reference-general-journey-review.mjs';
 import {inputFingerprint as hashInput} from './reference-general-input-canonical.mjs';
 import {fail,jsonHash,matchesBinding} from './reference-general-rehearsal-record.mjs';
 
@@ -13,6 +14,20 @@ function previewBinding(snapshot){
  if(snapshot===null)return null;
  const {requestId,runId,inputFingerprint,requestFingerprint}=snapshot;
  return {requestId,runId,inputFingerprint,requestFingerprint,snapshotFingerprint:jsonHash(snapshot)};
+}
+function resultReview(snapshot,result){
+ if(result===null)return null;
+ if(snapshot?.taskIdentity.version!==4||!Array.isArray(result.response?.output)){
+  return {status:'transport_only',canSave:false};
+ }
+ try{
+  const {claims,...review}=reviewGeneralJourneyResponse(snapshot,result.response);
+  // Raw synthetic response is already in result; don't duplicate it or
+  // expose the server input through diagnostics.
+  return review;
+ }catch{
+  return {status:'review_needed',issues:[{code:'GENERAL_MODEL_RESPONSE_INVALID',subjectId:null}],pending:[],canSave:false};
+ }
 }
 // Deliberate allowlist, not a spread of internal ledger state. In particular
 // the request body, owner data, approval internals and claim token stay server-side.
@@ -24,7 +39,7 @@ function publicView(state,snapshot=state.snapshot){
   contractGaps:snapshot?.contractGaps??[],
   taskIdentity:snapshot?.taskIdentity??null,
   receipt:receipt===null?null:{receiptId:receipt.receiptId,scope:receipt.scope,issuedAt:receipt.issuedAt},
-  result,timing,networkExecuted:false,dispatchApproved:false};
+  result,review:resultReview(snapshot,result),timing,networkExecuted:false,dispatchApproved:false};
 }
 function requireBinding(expected,snapshot){
  if(snapshot===null||!matchesBinding(expected,previewBinding(snapshot)))throw conflict();
