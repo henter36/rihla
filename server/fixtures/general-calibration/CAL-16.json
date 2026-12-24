@@ -1,0 +1,33 @@
+{
+  "profileId": "797271f7-6c07-41d0-81ad-6943e6b04b77",
+  "label": "CAL-16",
+  "input": {
+    "destination": "سيول وبوسان",
+    "startDate": "2027-04-06",
+    "endDate": "2027-04-12",
+    "travelers": {
+      "adults": 2,
+      "children": 0
+    },
+    "planning": {
+      "zone": "Asia/Seoul",
+      "mobility": {
+        "kind": "prefer",
+        "modes": [
+          "rail"
+        ]
+      }
+    },
+    "travelerScenario": {
+      "preferences": "التنقل بين المدن بالقطار؛ زيارة موسمية فقط إذا وجد مصدر رسمي."
+    }
+  },
+  "acceptance": {
+    "priority": "حماية المواعيد والحقائق؛ البرنامج الكامل القابل للحفظ",
+    "checks": [
+      "ربط القطارات وتتابع الأيام",
+      "الفعالية بمصدر رسمي وساعات",
+      "البديل إن تعذر التحقق؛ لا اختراع فعالية"
+    ]
+  }
+}
