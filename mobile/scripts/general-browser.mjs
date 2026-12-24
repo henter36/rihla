@@ -15,7 +15,7 @@ export async function startGeneralOperator(directory,{access,owner,requestId,rec
  const {openGeneralOperatorWeb}=await import('./general-web-host.mjs');
  return openGeneralOperatorWeb(directory,session,{...options,recoveryOnly,testOnly});
 }
-export async function launchGeneralOperator(directory,{executablePath,...settings}){
+export async function launchGeneralOperator(directory,{executablePath,...settings},observe){
  const {chromium}=await import('playwright-core');
  const web=await startGeneralOperator(directory,settings);
  let browser;
@@ -23,7 +23,8 @@ export async function launchGeneralOperator(directory,{executablePath,...setting
   browser=await chromium.launch({executablePath,headless:false});
   const page=await browser.newPage({serviceWorkers:'block'});
   await enterTravelerWeb(page,web);
-  await page.waitForEvent('close',{timeout:0});
+  if(settings.testOnly===true&&observe)await observe(page);
+  else await page.waitForEvent('close',{timeout:0});
  }finally{
   try{await browser?.close()}finally{await web.close()}
  }

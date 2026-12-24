@@ -165,11 +165,27 @@ export function syntheticProgram(input){
 }
 
 // The free operator test sees only the model request the real builder emitted.
-export function testOperatorResponse(body){
+function exampleReturn(claims,input,arrivalDay){
+ const j=claims.journey,last=j.stops.at(-1);
+ j.returnCity={...j.origin};
+ const departAt=localStamp({date:input.endDate,zone:last.zone},1080);
+ const date=dateAt(input.endDate,1);
+ const arriveAt=localStamp({date,zone:j.origin.zone},1320);
+ j.return.segment={...segment('back','return',last.id,'return_city'),mode:'flight',departAt,arriveAt,
+  durationMinutes:(Date.parse(arriveAt)-Date.parse(departAt))/60000};
+ if(!arrivalDay)return;
+ const day={...claims.days.at(-1),date,id:'arrival',city:j.origin.city,zone:j.origin.zone,start:1320,end:1380,
+  visits:[],legs:[],startPlace:place('نقطة الوصول'),endPlace:place('نهاية الرحلة')};
+ day.legs=makeLegs(rawPlan().days[1].legs[0],day);
+ claims.days.push(day);
+ j.dayBindings.push({dayId:day.id,stopId:'return_city',lodgingGroupId:null});
+}
+export function testOperatorResponse(body,{nextDay=false,arrivalDay=false}={}){
  const modelInput=JSON.parse(body.input);
  const {startDate,endDate,ownedAppointments,travelerScenario}=modelInput;
  const tripDays=1+(Date.parse(endDate)-Date.parse(startDate))/86400000;
  const claims=journeyClaims(modelInput,{modelInput,ownedAppointments,tripDays},travelerScenario);
+ if(nextDay&&travelerScenario?.dateLineCrossing)exampleReturn(claims,modelInput,arrivalDay);
  return {id:'operator-test',status:'completed',output:[
   {type:'web_search_call',status:'completed',action:{sources:[{url:'https://example.invalid/search'}]}},
   {type:'message',content:[{type:'output_text',text:JSON.stringify(claims),

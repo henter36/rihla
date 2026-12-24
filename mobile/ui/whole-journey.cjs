@@ -162,6 +162,12 @@ function linkedDays(j,days,trip) {
   });
 }
 const {rehearsalRoute}=require('./rehearsal-route.cjs');
+function boundGeneralDay(j,day){
+  const binding=j.dayBindings.find(b=>b?.dayId===day.id);
+  if(binding?.stopId!=='return_city')return j.stops.some(stop=>stop.id===binding?.stopId);
+  return day===j.referencePlan.days.at(-1)&&binding.lodgingGroupId===null&&
+    day.city===j.returnCity?.city&&day.zone===j.returnCity?.zone;
+}
 function syntheticPlan(j){
   const p=j.referencePlan;
   if(j.bookingExecuted!==false||j.estimatedTotalCost!==null||p?.strategy!=='reference_model'||p.readiness!=='conditional')return null;
@@ -169,7 +175,7 @@ function syntheticPlan(j){
   if(!Array.isArray(j.stops)||!j.stops.length||!j.stops.every(stop=>stop?.id&&stop.city))return null;
   if(!rehearsalRoute(j))return null;
   if(!Array.isArray(j.lodging)||!j.lodging.every(g=>linkedGroup(g))||!Array.isArray(j.pendingTravelDates))return null;
-  return p.days.every(d=>j.dayBindings.some(b=>b!=null&&b.dayId===d.id&&j.stops.some(stop=>stop.id===b.stopId)))?p:null;
+  return p.days.every(d=>boundGeneralDay(j,d))?p:null;
 }
 function wholePlan(envelope) {
   const j = envelope?.journey;
@@ -302,8 +308,8 @@ function simulationRows(j,day,binding){
   if(trip)rows.push(sampleTransfer('من '+trip.away.city+' إلى '+trip.base.city,trip.back));
   const stay=lodgingRow(j,day,binding,trip);
   if(stay)rows.push(stay);
-  else if(day!==j.referencePlan.days.at(-1))rows.push({title:'المبيت',lines:['غير محسوم لهذه الليلة']});
-  if(day===j.referencePlan.days.at(-1))rows.push(sampleTransfer('العودة',j.return.segment,
+  else if(day.date<j.endDate)rows.push({title:'المبيت',lines:['غير محسوم لهذه الليلة']});
+  if(day===j.referencePlan.days.at(-1)||day.date===j.return.segment?.departAt?.slice(0,10))rows.push(sampleTransfer('العودة',j.return.segment,
     j.returnCity?.city||'مدينة العودة غير محددة',j.windows.departure));
   return rows;
 }

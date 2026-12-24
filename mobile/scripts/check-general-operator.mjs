@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {openGeneralOperatorAccess} from '../../server/reference-general-operator-access.mjs';
 import {jsonHash} from '../../server/reference-general-rehearsal-record.mjs';
 import {testOperatorResponse} from './general-synthetic-program.mjs';
-import {startGeneralOperator} from './general-browser.mjs';
+import {startGeneralOperator,launchGeneralOperator} from './general-browser.mjs';
 
 export async function checkOperator(directory,lost){
  const dir=realpathSync(mkdtempSync(join(tmpdir(),'rihla-owner-check-')));
@@ -21,7 +21,7 @@ export async function checkOperator(directory,lost){
  const options={testOnly:true,model,grant,env:{RIHLA_OPENAI_RATES_JSON:JSON.stringify({[model]:rates})},
   testTransport:async body=>{
    calls++;
-   raw=testOperatorResponse(body);
+   raw=testOperatorResponse(body,{nextDay:process.argv.includes('--owner-launcher'),arrivalDay:lost});
    return raw;
   }};
  async function start(requestId,dropStages){
@@ -35,6 +35,13 @@ export async function checkOperator(directory,lost){
  }
  await start(undefined,lost?['finalize']:[]);
  return {
+  async ownerLaunch(observe){
+   const {launchOwnerGeneralWeb}=await import('../../scripts/research-general-operator-web.mjs');
+   const shared=openGeneralOperatorAccess(dir,{...options,reopen:true});
+   await launchOwnerGeneralWeb(shared,{owner,testOnly:true,executablePath:process.env.CHROME_BIN},{
+    launch:(site,settings)=>launchGeneralOperator(site,settings,observe)
+   });
+  },
   get ticket(){return web.ticket},get base(){return web.base},
   executions:()=>calls,dropped:()=>[...dropped,...web.dropped()],
   async reopen(id,stages=[]){await stop();await start(id,stages)},
