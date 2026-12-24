@@ -92,3 +92,84 @@ test('V4 raw model output is preserved and its review is independently exposed i
  assert.deepEqual(await call('/rehearsal/sessions/'+session.requestId),done);
  assert.deepEqual(await call('/rehearsal/run',command),done);
 });
+
+// Test-only, explicit synthetic fixtures are not a runtime planner. They
+// exercise the claim schema and invariants for the unchanged acceptance
+// forms, not researched geography, travel times, prices or event availability.
+const syntheticCities={
+ '09':['جدة'],'10':['دبي'],'11':['روما','فلورنسا','البندقية'],'12':['زيورخ','إنترلاكن','لوسيرن'],
+ '13':['لندن'],'14':['القاهرة','الأقصر'],'15':['نيويورك'],'16':['سيول','بوسان'],
+ '17':['سنغافورة'],'18':['هونولولو'],free:['مسقط','صور']
+};
+function dateAt(start,offset){return new Date(Date.parse(start)+offset*86400000).toISOString().slice(0,10)}
+function syntheticClaim(input,cities){
+ const zone=input.planning?.zone,daysCount=(Date.parse(input.endDate)-Date.parse(input.startDate))/86400000+1;
+ const days=[],stops=[],groups=[],segments=[];
+ let cursor=0;
+ for(const [i,city] of cities.entries()){
+  const remaining=cities.length-i,count=Math.ceil((daysCount-cursor)/remaining),id='s'+i;
+  const start=dateAt(input.startDate,cursor),end=dateAt(input.startDate,cursor+count-1);
+  stops.push(stop(id,city,zone,start,end));
+  if(i>0)segments.push({...segment('move'+i,'intercity','s'+(i-1),id,null,null,null),mode:null});
+  const nights=[];
+  for(let j=0;j<count;j++,cursor++){
+   const date=dateAt(input.startDate,cursor),fixed=(input.fixedAppointments??[]).flatMap((a,k)=>
+    a.date===date?[visit('fixed'+k,a.title,a.place,a.start,a.duration,'user-fixed-'+(k+1))]:[]);
+   const late=input.travelerScenario?.arrival&&cursor===0&&input.travelerScenario.arrival.earliest.slice(11,13)==='22';
+   const d=day('d'+cursor,date,city,zone,late?[]:fixed.length?fixed:[visit('v'+cursor,'زيارة اصطناعية '+cursor,'موقع اصطناعي',600,30)]);
+   if(late){d.start=1320;d.end=1380}
+   days.push(d);
+   if(j<count-1)nights.push(date);
+  }
+  if(nights.length)groups.push({id:'g'+i,stopId:id,nights,chosenOptionId:null,options:[]});
+ }
+ const origin=input.origin===undefined?null:{city:input.origin,country:input.originCountry??null,zone:null};
+ const back=input.travelerScenario?.returnCity===undefined?null:{city:input.travelerScenario.returnCity,country:null,zone:null};
+ return result(days,stops,{origin,returnCity:back,intercity:segments,lodging:groups,
+  dayBindings:days.map(d=>{
+   const s=stops.find(item=>item.city===d.city);
+   return {dayId:d.id,stopId:s.id,lodgingGroupId:groups.find(g=>g.stopId===s.id&&g.nights.includes(d.date))?.id??null};
+  })});
+}
+test('all ten original inputs and independent free request carry a structured conditional V4 response across HTTP, including restart',async t=>{
+ const free={destination:'مسقط وصور',origin:'المنامة',startDate:'2027-05-01',endDate:'2027-05-04',travelers:{adults:2,children:0},
+  planning:{zone:'Asia/Muscat'},travelerScenario:{returnCity:'دبي',preferences:'اختبار مستقل'}};
+ const cases=Object.entries(syntheticCities).map(([key,cities])=>{
+  const input=key==='free'?free:profile(key),s=snapshot(input),value=syntheticClaim(input,cities);
+  return {key,input,s,raw:wrap(value),value};
+ });
+ const directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-general-plans-')));
+ const syntheticResponses=Object.fromEntries(cases.map(c=>[c.s.requestFingerprint,c.raw]));
+ const options={directory,testOnly:true,model:'synthetic-only',owners:['review-owner'],syntheticResponses};
+ let host=open(options);t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true})});
+ let base=await host.listen();
+ async function call(path,method='GET',body){
+  const resp=await fetch(base+path,{method,headers:{Authorization:'Bearer '+host.accounts[0].token,'Content-Type':'application/json'},
+   ...(body===undefined?{}:{body:JSON.stringify(body)})});
+  assert.ok(resp.ok);return resp.json();
+ }
+ const recovered=[];
+ for(const {key,input,s,raw,value} of cases){
+  const checked=review(s,raw);
+  assert.equal(checked.status,'conditional',key+': '+JSON.stringify(checked.issues));
+  assert.deepEqual(checked.claims,value);
+  assert.equal(checked.claims.journey.outbound.segment,null);
+  assert.equal(checked.claims.journey.return.segment,null);
+  assert.equal(checked.claims.journey.estimatedTotalCost,null);
+  const session=await call('/rehearsal/sessions','POST'),form={...input,requestId:session.requestId};
+  const p=await call('/rehearsal/preview','POST',{input:form});
+  const locked=await call('/rehearsal/finalize','POST',{input:form,binding:p.binding});
+  const command={requestId:session.requestId,binding:locked.binding};
+  const done=await call('/rehearsal/run','POST',command);
+  assert.equal(done.review.status,'conditional');
+  assert.deepEqual(done.result.response,raw);
+  assert.equal(done.networkExecuted,false);assert.equal(done.dispatchApproved,false);
+  recovered.push({command,done});
+ }
+ assert.equal(new Set(recovered.map(x=>x.done.receipt.receiptId)).size,11);
+ await host.close();host=open({...options,reopen:true,syntheticResponses:{}});base=await host.listen();
+ for(const {command,done} of recovered){
+  assert.deepEqual(await call('/rehearsal/sessions/'+command.requestId),done);
+  assert.deepEqual(await call('/rehearsal/run','POST',command),done);
+ }
+});

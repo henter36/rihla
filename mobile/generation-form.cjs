@@ -13,12 +13,17 @@ function journeyFixtureForm(now=Date.now()){
  return {...f,destination:'اختبار رحلة متكاملة',endDate:new Date(now+4*DAY).toISOString().slice(0,10),interests:['nature'],maxDailyActivities:'2',fixed:[{date:f.startDate,title:'موعد اختبار ثابت',place:'fixture-fixed',start:'14:00',duration:'30'}]};
 }
 function buildGeneration(f,id,consent,now=Date.now()){
- return generationFields(f,id,consent,now,false);
+ requireConsent(consent);
+ return {...generationFields(f,id,now,false),consent:true};
 }
 // ReferenceGenerationInputV2Proposed. Only a whole-journey adapter may consume this.
 function buildWholeGeneration(f,id,consent,now=Date.now()){
  if(!str(f.origin,200)||Array.from(f.origin).some(ch=>ch.codePointAt(0)<32||ch.codePointAt(0)===127))fail('حدّد مدينة المغادرة للبحث عن الطيران.');
- const body=generationFields(f,id,consent,now,true);
+ requireConsent(consent);
+ return {...wholeFields(f,id,now),origin:f.origin.trim(),consent:true};
+}
+function wholeFields(f,id,now){
+ const body=generationFields(f,id,now,true);
  const {mode,start,end,basePlace}=body.planning;
  // No city inferred from a multi-stop destination, and no UI defaults attributed to the traveler.
  const planning={};
@@ -27,7 +32,13 @@ function buildWholeGeneration(f,id,consent,now=Date.now()){
  if(mode)planning.mobility={kind:'prefer',modes:[mode]};
  if(f.selectedHours?.start||f.start!=='09:00')planning.start=start;
  if(f.selectedHours?.end||f.end!=='20:00')planning.end=end;
- return {...body,origin:f.origin.trim(),planning};
+ return {...body,planning};
+}
+// Only a preview can omit departure and consent. No dispatch uses this builder.
+function previewFields(f,id,now){
+ const body=wholeFields(f,id,now);
+ if(f.origin?.trim())body.origin=f.origin.trim();
+ return body;
 }
 function checkOverlap(rows){
  for(const [i,a] of rows.entries()){
@@ -44,8 +55,11 @@ function validateContext({destination,basePlace,zone,mode},whole){
  const validPoint=str(basePlace,300);
  if(!str(destination,200)||!validPoint||!str(zone,100)||!['walk','transit'].includes(mode))fail('أكمل الوجهة ونقطة بداية اليوم والمنطقة الزمنية ووسيلة التنقل');
 }
-function generationFields(f,id,consent,now,whole){
- if(!uuid(id)||consent!==true)fail('يلزم تأكيد طلب التوليد');
+function requireConsent(consent){
+ if(consent!==true)fail('يلزم تأكيد طلب التوليد');
+}
+function generationFields(f,id,now,whole){
+ if(!uuid(id))fail('يلزم تأكيد طلب التوليد');
  const {destination,startDate,endDate,basePlace,zone,mode}=f;
  validateContext(f,whole);
  const current=localClock(whole?undefined:zone,now);
@@ -62,7 +76,7 @@ function generationFields(f,id,consent,now,whole){
   return {date:a.date,title:a.title.trim(),place:a.place.trim(),start:at,duration};
  });
  checkOverlap(fixedAppointments);
- return {requestId:id,destination:destination.trim(),startDate,endDate,planning:{...(basePlace===undefined?{}:{basePlace:basePlace.trim()}),zone:zone?.trim(),mode,start,end},activityPreferences:{interests:[...f.interests],...(maxDailyActivities===undefined?{}:{maxDailyActivities}),...(minGapMinutes===undefined?{}:{minGapMinutes})},fixedAppointments,consent:true};
+ return {requestId:id,destination:destination.trim(),startDate,endDate,planning:{...(basePlace===undefined?{}:{basePlace:basePlace.trim()}),zone:zone?.trim(),mode,start,end},activityPreferences:{interests:[...f.interests],...(maxDailyActivities===undefined?{}:{maxDailyActivities}),...(minGapMinutes===undefined?{}:{minGapMinutes})},fixedAppointments};
 }
 function draftEdit(e,revision){
  if(!Number.isSafeInteger(revision)||!['add','move','remove'].includes(e.kind))fail('تعديل غير صالح');
@@ -112,4 +126,4 @@ function candidateEdit(e,revision,candidateId){
  if(typeof target!=='string'||!target||candidateId!==undefined&&(typeof candidateId!=='string'||!candidateId))fail('اختر النشاط واليوم');
  return {kind:replace?(candidateId===undefined?'replacement-options':'replace'):(candidateId===undefined?'completion-options':'complete-day'),baseRevision:revision,...(replace?{activityId:target}:{dayId:target}),...(candidateId===undefined?{}:{candidateId})};
 }
-module.exports={initialForm,journeyFixtureForm,buildGeneration,buildWholeGeneration,draftEdit,approvalReady,chooseComparedMode,repairAcceptance,repairSelection,candidateEdit};
+module.exports={previewFields,initialForm,journeyFixtureForm,buildGeneration,buildWholeGeneration,draftEdit,approvalReady,chooseComparedMode,repairAcceptance,repairSelection,candidateEdit};
