@@ -1,0 +1,30 @@
+{
+  "profileId": "e7934211-99be-47c9-ad44-8e9b8e7bfb6f",
+  "label": "CAL-18",
+  "input": {
+    "destination": "هونولولو",
+    "startDate": "2027-04-08",
+    "endDate": "2027-04-14",
+    "travelers": {
+      "adults": 2,
+      "children": 0
+    },
+    "planning": {
+      "zone": "Pacific/Honolulu"
+    },
+    "travelerScenario": {
+      "preferences": "الرحلة من طوكيو إلى هونولولو والعودة عبر خط التاريخ الدولي. المبيت والطيران غير محددين.",
+      "dateLineCrossing": true
+    },
+    "origin": "طوكيو",
+    "originCountry": "اليابان"
+  },
+  "acceptance": {
+    "priority": "حماية المواعيد والحقائق؛ البرنامج الكامل القابل للحفظ",
+    "checks": [
+      "الترتيب بالزمن المطلق وعرض التاريخ المحلي",
+      "عبور خط التاريخ في الاتجاهين",
+      "لا ليلة زائدة أو يوم مفقود أو توقيت مختلق"
+    ]
+  }
+}

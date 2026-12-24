@@ -33,3 +33,28 @@ test('unrepresentable entries remain editable and unsupported routes have visibl
  assert.equal(new Set(notes).size,4);
  assert.match(notes[0],/فارغة/);
 });
+
+import {initialForm,previewRequest,buildRequest} from '../mobile/ui/new-trip-model.cjs';
+import {buildGeneration,buildWholeGeneration} from '../mobile/generation-form.cjs';
+const id='e535cadb-a410-4a27-a86e-cf2e9806ef73',now=Date.UTC(2026,11,20);
+test('preview carries only the current trip without dispatch consent or a mandatory departure',()=>{
+ const form={...initialForm(now),wholeJourney:true,destination:'مسقط وصور',days:1,preferences:'طلب حر',originCountry:'قديم'};
+ const preview=previewRequest(form,id,now);
+ assert.deepEqual(preview,{requestId:id,destination:form.destination,startDate:form.startDate,endDate:form.startDate,
+  planning:{},travelers:{adults:1,children:0},travelerScenario:{preferences:'طلب حر'}});
+ assert.throws(()=>buildRequest(form,id,now),/مدينة المغادرة/);
+ form.origin='المنامة';
+ for(const build of [buildGeneration,buildWholeGeneration])assert.throws(()=>build(form,id,undefined,now),/تأكيد/);
+ assert.equal(buildRequest(form,id,now).consent,true);
+});
+test('edited trip preserves both protected appointments and child ages without a preset case',()=>{
+ const form={...initialForm(now),destination:'دبي',children:2,adults:2,childAges:[3,8],appointmentZone:'Asia/Dubai',
+  travelModes:['rail','flight'],preferences:'طبيعة',budget:'٢٠٠٠',currency:'SAR'};
+ form.fixed=['11:00','16:00'].map(start=>({start,date:form.startDate,title:'موعد',place:'موقع',duration:'60'}));
+ const input=previewRequest(form,id,now);
+ assert.deepEqual(input.fixedAppointments.map(a=>a.start),[660,960]);
+ assert.deepEqual(input.activityPreferences.childAges,[3,8]);
+ assert.deepEqual(input.planning,{zone:'Asia/Dubai',mobility:{kind:'prefer',modes:['rail','flight']}});
+ form.fixed[1].start='11:15';
+ assert.throws(()=>previewRequest(form,id,now),/متداخلة/);
+});

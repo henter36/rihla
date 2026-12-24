@@ -1,0 +1,38 @@
+{
+  "profileId": "dc32b3e2-e29a-477f-9594-fb7181cc10d6",
+  "label": "CAL-12",
+  "input": {
+    "destination": "زيورخ، إنترلاكن، لوسيرن",
+    "startDate": "2027-03-21",
+    "endDate": "2027-03-26",
+    "travelers": {
+      "adults": 2,
+      "children": 0
+    },
+    "planning": {
+      "zone": "Europe/Zurich",
+      "mobility": {
+        "kind": "prefer",
+        "modes": [
+          "car"
+        ]
+      }
+    },
+    "travelerScenario": {
+      "preferences": "سيارة كهربائية مستأجرة، مدى تخطيطي 300 كم، طبيعة."
+    },
+    "activityPreferences": {
+      "interests": [
+        "nature"
+      ]
+    }
+  },
+  "acceptance": {
+    "priority": "حماية المواعيد والحقائق؛ البرنامج الكامل القابل للحفظ",
+    "checks": [
+      "محطات شحن وبدائل ووقت توقف بمصادر",
+      "الطرق والمواقف والقيود الموسمية",
+      "لا ادعاء توفر الشاحن أو قيادة فعلية"
+    ]
+  }
+}

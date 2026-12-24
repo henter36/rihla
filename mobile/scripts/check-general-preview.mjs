@@ -11,7 +11,7 @@ import {INTERESTS} from '../ui/new-trip-model.cjs';
 import {modeChoices} from '../ui/traveler-case.cjs';
 
 const profiles=new URL('../../server/fixtures/general-calibration/',import.meta.url);
-const examples=readdirSync(profiles).filter(n=>n.endsWith('.json')).sort().map(n=>JSON.parse(readFileSync(new URL(n,profiles))));
+const examples=readdirSync(profiles).filter(n=>n.endsWith('.json')).sort((a,b)=>a.localeCompare(b)).map(n=>JSON.parse(readFileSync(new URL(n,profiles))));
 const store=createGeneralCalibrationPreviewStore({model:'gpt-6.2-sol'});
 const owner='local-preview-test';
 function controls(page){
@@ -99,10 +99,7 @@ async function exercise(browser,web,host,item,mode,{input,label}){
   await page.getByText(/تمت معاينة المدخلات|يمكنك ترك مدينة الانطلاق|لم نتحقق بعد|تعذرت معاينة الطلب/).first().waitFor();
   assert.deepEqual(received,[{requestId:session.requestId,...input}]);
   const preview=store.preview(owner,received[0]);
-  if(preview.requestBody){
-   assert.deepEqual(JSON.parse(preview.requestBody.input).travelerScenario,input.travelerScenario);
-   assert.ok((await page.locator('body').innerText()).includes('تمت معاينة المدخلات'));
-  }else assert.ok(preview.contractGaps.length);
+  await verifyResult(page,preview,input);
   console.log(JSON.stringify({label,status:preview.status,gaps:preview.contractGaps,interactions:counts().interactions}));
  }finally{await page.close()}
 }
@@ -123,3 +120,16 @@ try{
  assert.equal(proof.summary().submitted,0);
  assert.equal(proof.summary().injectedCalls,0);
 }finally{await browser.close();web?.server.close();web?.server.closeAllConnections();await host.close()}
+
+async function verifyResult(page,preview,input){
+  if(preview.requestBody){
+   assert.deepEqual(JSON.parse(preview.requestBody.input).travelerScenario,input.travelerScenario);
+   assert.ok((await page.locator('body').innerText()).includes('تمت معاينة المدخلات'));
+  }else{
+   const text=await page.locator('body').innerText();
+   assert.ok(preview.contractGaps.length);
+   assert.ok(!text.includes('تعذرت معاينة الطلب'));
+   if(!input.origin)assert.ok(text.includes('يمكنك ترك مدينة الانطلاق'));
+   if(input.travelerScenario.dateLineCrossing)assert.ok(text.includes('لم نتحقق بعد'));
+  }
+}

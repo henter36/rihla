@@ -99,7 +99,10 @@ function buildFields(form, requestId, now, build) {
   if (!Number.isInteger(form.adults) || form.adults < 1 || form.adults > MAX_PARTY) throw new Error(`عدد البالغين من 1 إلى ${MAX_PARTY}.`);
   if (!Number.isInteger(form.children) || form.children < 0 || form.children > MAX_PARTY) throw new Error(`عدد الأطفال من 0 إلى ${MAX_PARTY}.`);
   const body = build===gf.previewFields ? build(legacy,requestId,now) : build(legacy, requestId, true, now);
-  if (form.wholeJourney && (form.travelerCase || build===gf.previewFields)) {
+  return withTravelers(form,body,build===gf.previewFields);
+}
+function withTravelers(form,body,preview) {
+  if (form.wholeJourney && (form.travelerCase || preview)) {
     if (form.travelModes?.length) body.planning.mobility = {kind:'prefer', modes:[...form.travelModes]};
     if (form.children && form.childAges?.length) body.activityPreferences.childAges = form.childAges.slice(0,form.children);
   }

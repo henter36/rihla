@@ -41,9 +41,9 @@ export function PreviewFields({form,set,Field}){
  </Card>;
 }
 function previewResult(reply,session){
- if(reply?.requestId!==session.requestId||reply.runId!==session.runId||reply.networkExecuted!==false||reply.dispatchApproved!==false)throw Error();
+ if(reply?.requestId!==session.requestId||reply.runId!==session.runId||reply.networkExecuted!==false||reply.dispatchApproved!==false)throw new Error();
  if(reply.status==='needs_contract'&&reply.contractGaps?.length)return contractNotes(reply.contractGaps).join(' ');
- if(reply.status!=='preview'||reply.contractGaps?.length!==0)throw Error();
+ if(reply.status!=='preview'||reply.contractGaps?.length!==0)throw new Error();
  return 'تمت معاينة المدخلات دون إرسالها إلى النموذج. يمكنك تعديلها.';
 }
 export function PreviewAction({form,session}){
@@ -53,7 +53,7 @@ export function PreviewAction({form,session}){
  try{input=previewRequest(form,session.requestId)}catch(e){problem=e.message}
  const key=JSON.stringify(input);
  async function preview(){
-  if(lock.current||!input||(result?.key===key&&!result.failed))return;
+  if(lock.current||!input||(result!=null&&result.key===key&&!result.failed))return;
   lock.current=true;setBusy(true);
   try{
    const reply=await session.preview(input);
@@ -66,6 +66,6 @@ export function PreviewAction({form,session}){
   <Txt>معاينة مجانية فقط. لا يُنشأ برنامج ولا يُنفّذ حجز.</Txt>
   <Button title="عاين مدخلات الرحلة" disabled={busy||!!problem} onPress={preview}/>
   {problem&&<Banner tone="warn" text={problem}/>}
-  {!problem&&result?.key===key&&<Banner tone="info" text={result.message}/>}
+  {!problem&&result!=null&&result.key===key&&<Banner tone="info" text={result.message}/>}
  </View>;
 }

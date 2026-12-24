@@ -1,0 +1,53 @@
+{
+  "profileId": "d6fc4736-7c47-4c65-912b-5a5b21bfc7af",
+  "label": "CAL-10",
+  "input": {
+    "destination": "دبي",
+    "startDate": "2027-03-18",
+    "endDate": "2027-03-21",
+    "travelers": {
+      "adults": 2,
+      "children": 2
+    },
+    "planning": {
+      "zone": "Asia/Dubai"
+    },
+    "travelerScenario": {
+      "preferences": "طبيعة وأنشطة عائلية. موقع كل موعد داخل دبي غير محدد؛ لا تخترع مكانًا."
+    },
+    "activityPreferences": {
+      "interests": [
+        "nature",
+        "family"
+      ],
+      "childAges": [
+        3,
+        8
+      ]
+    },
+    "fixedAppointments": [
+      {
+        "date": "2027-03-19",
+        "title": "موعد افتراضي محمي — اختبار",
+        "place": "دبي — موقع الموعد غير محدد",
+        "start": 660,
+        "duration": 60
+      },
+      {
+        "date": "2027-03-20",
+        "title": "موعد افتراضي محمي — اختبار",
+        "place": "دبي — موقع الموعد غير محدد",
+        "start": 960,
+        "duration": 60
+      }
+    ]
+  },
+  "acceptance": {
+    "priority": "حماية المواعيد والحقائق؛ البرنامج الكامل القابل للحفظ",
+    "checks": [
+      "الموعدان ثابتان",
+      "ملاءمة العمر والانتقالات",
+      "بدائل داخلية وخارجية؛ لا توقعات يومية بعيدة"
+    ]
+  }
+}
