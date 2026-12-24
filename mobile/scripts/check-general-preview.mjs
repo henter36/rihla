@@ -1,3 +1,4 @@
+import {enterTravelerWeb} from './general-browser.mjs';
 // Chrome drives only visible controls. The host exchanges a single-use
 // launch ticket over HTTP. No page bindings, evaluation or request interception.
 import {openGeneralWeb} from './general-web-host.mjs';
@@ -144,19 +145,17 @@ async function exercise(browser,{label,input},lost){
  page.setDefaultTimeout(8000);
  const writes=[];
  try{
-  const login=await page.request.post(web.base+'/rehearsal/login',{headers:{Authorization:'Bearer '+web.ticket}});
-  assert.equal(login.status(),200);
-  page.on('request',r=>{if(r.method()==='POST')writes.push({path:new URL(r.url()).pathname,body:r.postDataJSON()})});
-  const sessionRead=read(page,'/rehearsal/sessions');
-  await page.goto(web.base+'/');
+  page.on('request',r=>{if(r.method()==='POST'&&!r.url().endsWith('/general/login'))writes.push({path:new URL(r.url()).pathname,body:r.postDataJSON()})});
+  const sessionRead=read(page,'/general/sessions');
+  await enterTravelerWeb(page,web);
   const {requestId}=await sessionRead;
   await firstStep(page,input);
   await details(page,input);
   const {button}=controls(page);
   assert.equal(await button('عاين مدخلات الرحلة').count(),0);
-  assert.deepEqual(writes,[{path:'/rehearsal/sessions',body:{}}]);
-  const previewRead=read(page,'/rehearsal/preview').catch(()=>null);
-  const recovery=read(page,lost?'/rehearsal/sessions/'+requestId:'/rehearsal/run').catch(()=>null);
+  assert.deepEqual(writes,[{path:'/general/sessions',body:{}}]);
+  const previewRead=read(page,'/general/preview').catch(()=>null);
+  const recovery=read(page,lost?'/general/sessions/'+requestId:'/general/run').catch(()=>null);
   const draftRead=page.waitForResponse(r=>r.url().endsWith('/itineraries/'+requestId)).catch(()=>null);
   await button('اقترح البرنامج').waitFor();
   const started=Date.now();
@@ -167,7 +166,7 @@ async function exercise(browser,{label,input},lost){
   assert.equal(preview.status,'preview');
   assert.equal(preview.locked,false);
   const payload={requestId:preview.requestId,...input};
-  assert.deepEqual(writes.filter(w=>w.path==='/rehearsal/preview'),[{path:'/rehearsal/preview',body:{input:payload}}]);
+  assert.deepEqual(writes.filter(w=>w.path==='/general/preview'),[{path:'/general/preview',body:{input:payload}}]);
   const evidence={label,lost,payload,inputFingerprint:preview.inputFingerprint,requestFingerprint:preview.requestFingerprint,
    throughPreview:interactions.get(page),gaps:preview.contractGaps};
   const recorded=await recovery;
@@ -175,7 +174,7 @@ async function exercise(browser,{label,input},lost){
   assert.deepEqual(recorded.binding,preview.binding);
   assert.equal(recorded.networkExecuted,false);
   assert.equal(recorded.dispatchApproved,false);
-  assert.equal(writes.filter(w=>w.path==='/rehearsal/run').length,1);
+  assert.equal(writes.filter(w=>w.path==='/general/run').length,1);
   assert.equal(web.executions(),1);
   const response=await draftRead;
   assert.equal(response?.status(),200);
@@ -184,7 +183,7 @@ async function exercise(browser,{label,input},lost){
   const draft=await response.json();
   assert.equal(recorded.review?.status,'conditional',JSON.stringify(recorded.review?.issues));
   assert.equal(draft.canApprove,recorded.review.canSave);
-  assert.deepEqual(writes.filter(w=>w.path==='/rehearsal/finalize').map(w=>w.body),[{input:payload,binding:preview.binding}]);
+  assert.deepEqual(writes.filter(w=>w.path==='/general/finalize').map(w=>w.body),[{input:payload,binding:preview.binding}]);
   assert.equal(writes.filter(w=>w.path==='/itineraries/jobs').length,0);
   const {journey}=draft;
   assert.equal(journey.origin?.city,input.origin);
@@ -216,8 +215,8 @@ async function exercise(browser,{label,input},lost){
   assert.deepEqual(approvals,['/itineraries/'+preview.requestId+'/approve','/trips/'+edit.tripId+'/reference-visit-edit/approve']);
   assert.equal(edit.fixed,input.fixedAppointments?.length??0);
   if(label==='excursion')assert.equal(edit.activityId,'day1-visit');
-  assert.deepEqual(writes.filter(w=>w.path==='/rehearsal/finalize').map(w=>w.body.input),[payload]);
-  assert.equal(writes.filter(w=>w.path==='/rehearsal/run').length,1);
+  assert.deepEqual(writes.filter(w=>w.path==='/general/finalize').map(w=>w.body.input),[payload]);
+  assert.equal(writes.filter(w=>w.path==='/general/run').length,1);
   assert.equal(writes.filter(w=>w.path==='/itineraries/jobs').length,0);
   assert.equal(web.executions(),1);
   console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,...edit,drops,approvals,reopenedAfterReload:lost,revision:3,executions:web.executions(),paid:0}));

@@ -39,7 +39,7 @@ const APP_MODE=em.resolveAppMode({mode:process.env.EXPO_PUBLIC_RIHLA_APP_MODE,ap
 
 export default function App(){
  if(APP_MODE.mode==='operator-review')return <WholePilotReviewSession/>;
- if(process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-general-rehearsal')return Platform.OS==='web'?<TestTraveler calibration="general"/>:null;
+ if(process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-general-rehearsal'||process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-general')return Platform.OS==='web'?<TestTraveler calibration="general"/>:null;
  if(process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-live-calibration')return Platform.OS==='web'?<TestTraveler calibration="live"/>:null;
  if(process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-live-rehearsal')return Platform.OS==='web'?<TestTraveler calibration="rehearsal"/>:null;
  if(process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-calibration')return Platform.OS==='web'?<TestTraveler calibration/>:null;

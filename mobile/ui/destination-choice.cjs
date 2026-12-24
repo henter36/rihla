@@ -5,8 +5,9 @@ function identity(name) {
   return cities.find(pair => pair.some(alias => normalize(alias) === key))?.[0] ?? key;
 }
 
+const generalWeb=()=>['traveler-general','traveler-general-rehearsal'].includes(process.env.EXPO_PUBLIC_RIHLA_APP_MODE);
 function duplicateStop(keys) {
-  if (process.env.EXPO_PUBLIC_RIHLA_APP_MODE !== 'traveler-general-rehearsal') return new Set(keys).size !== keys.length;
+  if (!generalWeb()) return new Set(keys).size !== keys.length;
   // Returning to a city after another stop is deliberate itinerary order.
   return keys.some((key,i)=>i>0 && keys[i-1]===key);
 }
@@ -32,7 +33,7 @@ function destinationState(stops, draft, commit = false) {
 }
 
 function suggestions(stops, draft) {
-  const visible = process.env.EXPO_PUBLIC_RIHLA_APP_MODE === 'traveler-general-rehearsal' ? stops.slice(-1) : stops;
+  const visible = generalWeb() ? stops.slice(-1) : stops;
   const keys = new Set(visible.map(name => identity(name)));
   return cities.filter(([name, en]) => !keys.has(name) &&
     [name,en].some(alias => normalize(alias).includes(normalize(draft)))).map(([name]) => name);

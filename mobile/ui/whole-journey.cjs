@@ -2,6 +2,7 @@
 // V2 and the isolated V4 rehearsal can carry explicit null clocks.
 // A missing field is not a declared unknown. No times are derived from day bounds.
 const timestamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/i;
+const generalJourney=j=>j?.version==='synthetic-rehearsal'||j?.version==='general-v4';
 function validClock(value) {
   return value===null || (typeof value==='string' && timestamp.test(value) && Number.isFinite(Date.parse(value)));
 }
@@ -105,7 +106,7 @@ function orderedRows(day){
  return rows;
 }
 function localRows(day,journey) {
-  if(journey?.version==='synthetic-rehearsal'&&day.legs.length>day.visits.length+1)return orderedRows(day);
+  if(generalJourney(journey)&&day.legs.length>day.visits.length+1)return orderedRows(day);
   const stops=journey?.version===2?hotelStops(journey,day):null;
   if(stops?.size){
     const visits=new Map(day.visits.map(v=>[v.id,v]));
@@ -172,7 +173,9 @@ function syntheticPlan(j){
 }
 function wholePlan(envelope) {
   const j = envelope?.journey;
-  if(process.env.EXPO_PUBLIC_RIHLA_APP_MODE==='traveler-general-rehearsal'&&j?.version==='synthetic-rehearsal'&&!envelope.referencePlan)return syntheticPlan(j);
+  const build=process.env.EXPO_PUBLIC_RIHLA_APP_MODE;
+  if(build==='traveler-general'&&generalJourney(j)&&!envelope.referencePlan)return syntheticPlan(j);
+  if(build==='traveler-general-rehearsal'&&j?.version==='synthetic-rehearsal'&&!envelope.referencePlan)return syntheticPlan(j);
   if (j?.version !== 2 || j.bookingExecuted !== false || envelope.referencePlan) return null;
   const p = j.referencePlan;
   if (p?.version !== 2 || p.strategy !== 'reference_model' || !Array.isArray(p.days) || !p.days.length) return null;
@@ -276,7 +279,7 @@ function sampleTransfer(title,segment,place,window){
   return {title,lines:lines.filter(Boolean)};
 }
 function simulationRows(j,day,binding){
-  const rows=[{title:'برنامج اصطناعي يحتاج استكمالًا',lines:[fullDate(day.date)+' · '+day.zone]}];
+  const rows=[{title:j.version==='general-v4'?'خطة تحتاج استكمالًا':'برنامج اصطناعي يحتاج استكمالًا',lines:[fullDate(day.date)+' · '+day.zone]}];
   if(day===j.referencePlan.days[0]){
     rows.push(sampleTransfer('الذهاب',j.outbound.segment,j.origin?.city||'مدينة الانطلاق غير محددة',j.windows.arrival));
     for(const date of j.pendingTravelDates)rows.push({title:date,lines:['يوم سفر دون زيارات','المبيت غير محدد']});
@@ -299,7 +302,7 @@ function journeyRows(j,dayId,{timeline=false}={}) {
   const day = j?.referencePlan.days.find(d=>d.id===dayId);
   if (!day) return [];
   const binding = j.dayBindings.find(b=>b.dayId===day.id);
-  if(j.version==='synthetic-rehearsal')return simulationRows(j,day,binding);
+  if(generalJourney(j))return simulationRows(j,day,binding);
   if (binding?.stopId==='origin' && homeArrival(j,day,binding)) return [arrivalRow(j)];
   const trip=excursionDay(j);
   const rows = j.travelSegments.filter(t=>trip && t.role==='intercity' ?
@@ -349,7 +352,7 @@ function countReturnNight(rows,trip) {
 function cityStops(j) {
   if(!j)return [];
   const rows=[],legacy=excursionDay(j);
-  const route=j.version==='synthetic-rehearsal'?rehearsalRoute(j):null;
+  const route=generalJourney(j)?rehearsalRoute(j):null;
   for(const [index,day] of j.referencePlan.days.entries()){
     const binding=j.dayBindings.find(b=>b.dayId===day.id);
     const stop=j.stops.find(s=>s.id===binding?.stopId);
@@ -370,4 +373,4 @@ function cityStops(j) {
   for(const trip of route?.excursions.values()??[])countReturnNight(rows,trip);
   return rows;
 }
-module.exports = {excursionLabel,completionNotice,legWindow,daySequence,selectedTransfer,cityStops,wholePlan,journeyRows,datedJourneyRows,savedRevision};
+module.exports = {generalJourney,excursionLabel,completionNotice,legWindow,daySequence,selectedTransfer,cityStops,wholePlan,journeyRows,datedJourneyRows,savedRevision};

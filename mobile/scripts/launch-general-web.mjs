@@ -1,3 +1,4 @@
+import {enterTravelerWeb} from './general-browser.mjs';
 // Trusted Expo export, EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general-rehearsal.
 // CHROME_BIN=/path/to/chrome node mobile/scripts/launch-general-web.mjs /absolute/export
 // Single synthetic session. Closing Chrome deletes the local test data.
@@ -13,9 +14,7 @@ let browser;
 try{
  browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:false});
  const page=await browser.newPage({serviceWorkers:'block'});
- const login=await page.request.post(web.base+'/rehearsal/login',{headers:{Authorization:'Bearer '+web.ticket},maxRedirects:0});
- if(!login.ok())throw new Error('Local session unavailable');
- await page.goto(web.base+'/');
+ await enterTravelerWeb(page,web);
  await once(page,'close');
 }finally{
  await browser?.close();

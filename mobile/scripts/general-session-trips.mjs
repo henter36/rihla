@@ -10,11 +10,12 @@ import {normalizeWholeReferenceEndpoints} from '../../server/reference-whole-end
 function requireMatch(ok){
  if(!ok)throw Object.assign(new Error('Rehearsal readback mismatch'),{status:409});
 }
-function projected(claims,input,endpoints){
+function projected(claims,input,endpoints,mode){
  requireMatch(claims?.schemaVersion===4&&claims.result==='plan');
  const days=endpoints===undefined?legacyDays(claims):displayDays(claims.days,endpoints);
  const {plan}=projectUnverifiedReferenceDraft({...claims,days},{retainEvents:true});
- return {...claims.journey,version:'synthetic-rehearsal',referencePlan:plan,modelDetails:modelDetails(claims),
+ const route=JSON.parse(JSON.stringify(claims.journey,(key,value)=>key==='citations'?[]:value));
+ return {...route,version:mode==='operator'?'general-v4':'synthetic-rehearsal',referencePlan:plan,modelDetails:modelDetails(claims),
   startDate:input.startDate,endDate:input.endDate,travelers:input.travelers,
   windows:input.travelerScenario??{},bookingExecuted:false};
 }
@@ -61,7 +62,7 @@ export function sessionTrips(host){
  let reviewed;
  async function draft(){
   const {claims,context,review}=await host.result();
-  const journey=projected(claims,context.input,review.normalizedLegEndpoints);
+  const journey=projected(claims,context.input,review.normalizedLegEndpoints,host.mode);
   reviewed=eligible(review)?claims:null;
   return {status:'itinerary_draft',requestId:id,trip:{revision:1},canApprove:eligible(review),review,journey,bookingExecuted:false};
  }
@@ -69,7 +70,7 @@ export function sessionTrips(host){
   const trip=await trips.detail(key);
   requireMatch(trip?.requestId===id&&trip.id===key&&Number.isSafeInteger(trip.revision));
   const {context}=await host.result();
-  return {id:key,kind:'private_reference_trip',requestId:id,revision:trip.revision,journey:projected(trip.plan,context.input,trip.normalizedLegEndpoints)};
+  return {id:key,kind:'private_reference_trip',requestId:id,revision:trip.revision,journey:projected(trip.plan,context.input,trip.normalizedLegEndpoints,host.mode)};
  }
  async function list(){
   const items=await trips.list();

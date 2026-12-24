@@ -5,6 +5,11 @@ import {useResultSource} from './fixture-context';
 const {sourceNote}=require('./unified-fixture-client.cjs');
 const {journeyRows,datedJourneyRows}=require('./whole-journey.cjs');
 
+function SourceLink({url}){
+ return <Pressable accessibilityRole="link" onPress={()=>Linking.openURL(url).catch(()=>{})}>
+  <Txt style={{textDecorationLine:'underline'}}>{url}</Txt>
+ </Pressable>;
+}
 function ModelDetails({entries}){
  if(!entries?.length)return null;
  return <>
@@ -13,9 +18,7 @@ function ModelDetails({entries}){
   {entries.map(({title,lines,sources},i)=><React.Fragment key={i+title}>
    <Txt weight="semibold">{title}</Txt>
    {lines.map((line,n)=><Txt key={n+line}>{line}</Txt>)}
-   {sources.map(url=><Pressable accessibilityRole="link" key={url} onPress={()=>Linking.openURL(url).catch(()=>{})}>
-    <Txt style={{textDecorationLine:'underline'}}>{url}</Txt>
-   </Pressable>)}
+   {sources.map(url=><SourceLink key={url} url={url}/>)}
   </React.Fragment>)}
  </>;
 }

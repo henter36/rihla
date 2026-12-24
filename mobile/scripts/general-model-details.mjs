@@ -28,7 +28,7 @@ export function modelDetails({days,journey:j}){
  return days.map((day,i)=>{
   const binding=j.dayBindings.find(b=>b.dayId===day.id);
   const stay=j.lodging.find(g=>g.id===binding?.lodgingGroupId);
-  const entries=[detail('بداية اليوم',day.startPlace),...day.visits.map(visitDetail),
+  const entries=[detail('بداية اليوم',day.startPlace),...day.visits.map(v=>visitDetail(v)),
    ...day.legs.map((leg,n)=>detail('الانتقال '+(n+1),leg,[leg.note])),
    ...day.preliminaryOptions.map(o=>detail(o.title,o)),detail('نهاية اليوم',day.endPlace),
    detail('المبيت',stay)];

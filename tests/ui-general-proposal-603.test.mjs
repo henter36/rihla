@@ -16,10 +16,32 @@ test('preview gaps never finalize; a lost response only reads the bound request'
  assert.deepEqual(calls,['run','read']);
 });
 test('show all cited HTTPS sources once per subject without quotes or an invented verification',()=>{
- const citations=['https://a.invalid','https://b.invalid','https://a.invalid','javascript:alert(1)','https://x:y@c.invalid'].map(url=>({url,quote:'secret'}));
+ const citations=['https://a.invalid','https://b.invalid','https://a.invalid','http://unsafe.invalid','https://x:y@c.invalid'].map(url=>({url,quote:'secret'}));
  const visit={title:'متحف',hours:{citations},openingStart:0,price:{amount:0,currency:'SAR'}};
  const day={id:'day',visits:[visit],legs:[],preliminaryOptions:[]};
  const journey={dayBindings:[],lodging:[],intercity:[]};
  const [details]=modelDetails({days:[day],journey});
  assert.deepEqual(details.entries,[{title:'متحف',lines:['يفتح 00:00','0 SAR'],sources:['https://a.invalid/','https://b.invalid/']}]);
+});
+
+import {operatorSession} from '../mobile/scripts/general-operator-session.mjs';
+test('operator port rejects substitution and never resends after an uncertain attempt',async()=>{
+ const id='2a332c85-0d71-4116-ad2c-f64e0ade5540';
+ const input={requestId:id,destination:'مسقط'},binding={hash:'approved'};
+ let calls=0,state={requestId:id,mode:'operator',runId:'run',status:'session_open',locked:false};
+ const port=await operatorSession({id,recover:async()=>state,
+  preview:async()=>({...state,status:'preview',binding}),
+  finalize:async()=>{state={...state,status:'preview_locked',locked:true,binding};return state},
+  run:async()=>{calls++;throw new Error('uncertain')}
+ });
+ await port.preview(input);
+ await assert.rejects(port.finalize({input:{...input,destination:'دبي'},binding}));
+ await port.finalize({input,binding});
+ const body={requestId:id,binding};
+ await assert.rejects(port.run({...body,approved:true}));
+ await assert.rejects(port.run(body),/uncertain/);
+ assert.equal(await port.run(body),state);
+ assert.equal(calls,1);
+ state={...state,mode:'rehearsal'};
+ await assert.rejects(port.recover());
 });
