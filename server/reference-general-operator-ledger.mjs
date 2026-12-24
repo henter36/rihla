@@ -137,7 +137,10 @@ function access(db,owner,{scope,grant,rates,clock,validateGrant}){
    const row=requireClaim(id,token);
    if(!response||typeof response!=='object'||Array.isArray(response))throw conflict();
    const result={origin:scope===scopes.live?'provider':'operator_test',response},bytes=JSON.stringify(result),hash=hashText(bytes);
-   if(row.result!==null){if(row.result_hash!==hash)throw conflict();return recover(id)}
+   if(row.result!==null){
+    if(row.result_hash!==hash)throw conflict();
+    return recover(id);
+   }
    const at=clock();
    changed(db.prepare('UPDATE general_operator_requests SET result=?,result_hash=?,completed_at=? WHERE owner_id=? AND request_id=? AND claim_id=? AND result IS NULL').run(bytes,hash,at,owner,id,token));
    return recover(id);

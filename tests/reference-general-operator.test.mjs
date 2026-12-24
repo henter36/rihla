@@ -10,6 +10,7 @@ import {prepareGeneralOperatorBatch} from '../server/reference-general-operator-
 import {buildGeneralCalibrationPreview} from '../server/reference-general-calibration-input.mjs';
 import {jsonHash} from '../server/reference-general-rehearsal-record.mjs';
 import {openGeneralCalibrationRehearsalLedger} from '../server/reference-general-rehearsal-ledger.mjs';
+import {meterProviderCall} from '../server/provider-meter.mjs';
 
 const model='gpt-test-only',owner='owner',other='other';
 const rates={inputUsdPerMillion:1,cachedUsdPerMillion:0.1,outputUsdPerMillion:2,searchUsdPerCall:0.01};
@@ -18,7 +19,7 @@ const allowance=500000;
 const free={destination:'مسقط وصور',startDate:'2027-05-01',endDate:'2027-05-04',travelers:{adults:1,children:0},planning:{zone:'Asia/Muscat'},
  travelerScenario:{preferences:'طلب حر مستقل'},fixedAppointments:[{date:'2027-05-02',title:'موعد محمي',place:'موقع الموعد',start:900,duration:60}]};
 const fixtures=new URL('../server/fixtures/general-calibration/',import.meta.url);
-const forms=readdirSync(fixtures).filter(x=>x.endsWith('.json')).sort().map(x=>JSON.parse(readFileSync(new URL(x,fixtures),'utf8')));
+const forms=readdirSync(fixtures).filter(x=>x.endsWith('.json')).sort((a,b)=>a.localeCompare(b)).map(x=>JSON.parse(readFileSync(new URL(x,fixtures),'utf8')));
 const cases=[...forms,{label:'free',input:free}];
 const now=Date.now();
 function directory(t){
@@ -55,7 +56,8 @@ function syntheticDay(context,date,i){
  const zone=context.planning.zone??'Asia/Riyadh';
  const fixed=context.ownedAppointments.filter(a=>a.date===date).map(a=>activity('fixed-'+a.id,a.title,a.place,a.start,a.durationMinutes,a.id));
  const late=i===0&&context.travelerScenario?.arrival?.earliest.slice(11,13)==='22';
- const visits=late?[]:fixed.length?fixed:[activity('v'+i,'زيارة اصطناعية','مكان اختبار',720,30)];
+ const candidates=fixed.length?fixed:[activity('v'+i,'زيارة اصطناعية','مكان اختبار',720,30)];
+ const visits=late?[]:candidates;
  const ids=['start',...visits.map(v=>v.id),'end'];
  return {id:'day'+i,date,zone,city:context.destination,start:late?1320:540,end:late?1380:1200,startPlace:place('بداية اختبار'),
   endPlace:place('نهاية اختبار'),visits,legs:ids.slice(1).map((to,k)=>leg('leg'+i+'-'+k,ids[k],to)),preliminaryOptions:[],freeTimeNote:null};
@@ -160,7 +162,7 @@ test('operator HTTP: ten original forms and an unregistered free request, source
 });
 test('claim and reservation are durable before response; restart and same-body new session never call transport again',async t=>{
  const dir=directory(t),authorization=grant(dir,{maxRequests:1});let attempts=0;
- const options={testOnly:true,model,env,grant:authorization,testTransport:async()=>{attempts++;throw Object.assign(Error('simulated loss'),{code:'PROVIDER_UNAVAILABLE'})}};
+ const options={testOnly:true,model,env,grant:authorization,testTransport:async()=>{attempts++;throw Object.assign(new Error('simulated loss'),{code:'PROVIDER_UNAVAILABLE'})}};
  let db=access(dir,options),api=db.forOwner(owner);
  const s=api.createSession(),input={...free,requestId:s.requestId},p=api.preview(input);
  api.finalize(input,p.binding);const unknown=await api.run(s.requestId,p.binding);
@@ -255,4 +257,22 @@ test('two independent SQLite handles atomically reserve one receipt; a blocked e
  assert.equal(b.recover(next.requestId).receipt,null);
  release();const finished=await pending;assert.equal(finished.receipt.receiptId,current.receipt.receiptId);
  assert.equal(finished.status,'completed');assert.equal(attempts,1);
+});
+
+test('meter keeps the existing default hold and accepts the general operator hold without network',async()=>{
+ const reservations=[],finished=[];
+ const ledger={
+  reserve(provider,operation,limit,at,descriptor,hold=300000){
+   reservations.push({provider,operation,limit,at,descriptor,hold});
+   return {attemptId:randomUUID()};
+  },
+  finish(id,outcome){finished.push({id,outcome})}
+ };
+ const options={env:{RIHLA_OPENAI_DAILY_LIMIT:'2'},ledger,fetcher:async()=>{throw new Error('network forbidden')},
+  model,descriptor:'synthetic-operator-meter'};
+ const raw={output:[]};
+ assert.deepEqual(await meterProviderCall('openai','discovery',options,async()=>raw),raw);
+ assert.deepEqual(await meterProviderCall('openai','discovery',{...options,holdMs:960000},async()=>raw),raw);
+ assert.deepEqual(reservations.map(r=>r.hold),[300000,960000]);
+ assert.deepEqual(finished.map(r=>r.outcome),['response','response']);
 });

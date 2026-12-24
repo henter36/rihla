@@ -28,7 +28,7 @@ export function reportedOpenAIUsage(raw,rates,operation){
 export async function meterProviderCall(provider,operation,options={},invoke){
  return observeProvider(provider,operation,options,()=>metered(provider,operation,options,invoke));
 }
-async function metered(provider,operation,{env=process.env,fetcher=fetch,ledger,descriptor,model,clock=Date.now}={},invoke){
+async function metered(provider,operation,{env=process.env,fetcher=fetch,ledger,descriptor,model,clock=Date.now,holdMs}={},invoke){
  // Test transports are never metered unless a ledger is explicitly injected.
  if(!ledger&&fetcher!==globalThis.fetch)return invoke();
  if(typeof descriptor!=='string'||!descriptor||descriptor.length>4000000)throw fail('USAGE_DESCRIPTOR_INVALID');

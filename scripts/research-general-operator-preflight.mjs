@@ -10,7 +10,7 @@ const model=process.env.RIHLA_PLAN_MODEL;
 if(typeof model!=='string'||!model.trim())throw new Error('RIHLA_PLAN_MODEL_REQUIRED');
 const allowed=Number(process.env.RIHLA_GENERAL_INPUT_TOKEN_ALLOWANCE);
 const inputTokenAllowance=Number.isSafeInteger(allowed)&&allowed>0?allowed:null;
-const forms=readdirSync(root).filter(name=>/^CAL-(09|1[0-8])\.json$/.test(name)).sort()
+const forms=readdirSync(root).filter(name=>/^CAL-(09|1[0-8])\.json$/.test(name)).sort((a,b)=>a.localeCompare(b))
  .map(name=>JSON.parse(readFileSync(new URL(name,root),'utf8')));
 if(forms.length!==10)throw new Error('GENERAL_CALIBRATION_BATCH_INCOMPLETE');
 const report=prepareGeneralOperatorBatch(forms,{model,rates:openAIRate(process.env,model),inputTokenAllowance});
