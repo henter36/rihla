@@ -17,11 +17,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 6ed258cd79910d987321598e6162d2fa66a9163c
+          ref: 1f318315eebb7c94c12fa3027175c293b7a7b728
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 9d7a36c1f4028d93eaf1ad622f7fce92b72f3127
+          ref: 50736d54fe22a920d330fcc3c1c636871d8eb9f8
           path: backend
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -30,7 +30,7 @@ jobs:
       - name: Verify synthetic recordings without provider
         run: |
           set -eu
-          test "$(git rev-parse HEAD)" = "6ed258cd79910d987321598e6162d2fa66a9163c"
+          test "$(git rev-parse HEAD)" = "1f318315eebb7c94c12fa3027175c293b7a7b728"
           npm --prefix core ci --no-audit --no-fund
           npm run build
           cp -R backend/server/. server/
