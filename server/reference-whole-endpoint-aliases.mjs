@@ -7,17 +7,19 @@ import {normalizeQualifiedDayBoundaries} from './reference-qualified-day-boundar
 import {selectedWholeHotels,wholeHotelChainIds,previousWholeHotel,wholeExcursionValidations,wholeExcursionStationAliasList} from './reference-whole-journey-diagnostics.mjs';
 import {partitionReferenceHotelChain,stationReferenceTokens} from './reference-whole-leg-chains.mjs';
 import {inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
+import {matchingGeneralHotel} from './reference-general-place-identity.mjs';
 
 const label=value=>typeof value==='string'&&value.trim().length>0;
-function matchingPlace(place,option){
+function matchingPlace(place,option,general=false){
  if(!place||!option)return false;
+ if(general&&matchingGeneralHotel(place,option))return true;
  return label(place.name)&&label(option.name)&&place.name.trim()===option.name.trim()&&
   (!label(place.address)||!label(option.address)||place.address.trim()===option.address.trim());
 }
 function boundaryIds(journey,day,previous,hotels,options,legacyCal07,allDays){
  const morning=previousWholeHotel(journey,previous,day,hotels,{legacyCal07,allDays}),evening=hotels.get(day.id);
- return {morning:matchingPlace(day.startPlace,options.get(morning))?morning:null,
-  evening:matchingPlace(day.endPlace,options.get(evening))?evening:null};
+ return {morning:matchingPlace(day.startPlace,options.get(morning),journey.generalTopology)?morning:null,
+  evening:matchingPlace(day.endPlace,options.get(evening),journey.generalTopology)?evening:null};
 }
 function positionalAlias(day,hotel,side,leg,endpoint){
  const canonical=day.id+':'+side;

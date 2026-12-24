@@ -62,6 +62,14 @@ function interruptedTransport(error,timeout,signal,fallback){
  if(signal?.aborted&&(error===signal.reason||aborted))return 'caller_aborted';
  return fallback;
 }
+const safeTransportCodes=new Set(['ECONNRESET','ETIMEDOUT','ECONNREFUSED','ENOTFOUND','EAI_AGAIN','EPIPE','ENETUNREACH',
+ 'EHOSTUNREACH','ERR_STREAM_PREMATURE_CLOSE','UND_ERR_HEADERS_TIMEOUT','UND_ERR_BODY_TIMEOUT','ABORT_ERR','CERT_HAS_EXPIRED','UNABLE_TO_VERIFY_LEAF_SIGNATURE']);
+function failureDiagnostic(response,error,timeout,signal,fallback,stage,extended){
+ const diagnostic=responseDiagnostic(response,interruptedTransport(error,timeout,signal,fallback));
+ if(!extended)return diagnostic;
+ const code=error?.cause?.code??error?.code;
+ return {...diagnostic,failureStage:stage,transportErrorCode:safeTransportCodes.has(code)?code:null};
+}
 async function receiveProviderResponse(fetcher,url,options,{signal,timeoutMs,onTransportAttempt,onDiagnostic,onRawResponse}){
  let r,timeout,original;
  try{
@@ -70,15 +78,20 @@ async function receiveProviderResponse(fetcher,url,options,{signal,timeoutMs,onT
   onTransportAttempt?.();
   r=await fetcher(url,{...options,redirect:'error',signal:signal?AbortSignal.any([signal,timeout]):timeout});
  }catch(error){
-  onDiagnostic?.(responseDiagnostic(null,interruptedTransport(error,timeout,signal,'transport_error')));
+  onDiagnostic?.(failureDiagnostic(null,error,timeout,signal,'transport_error','awaiting_headers',onRawResponse));
   throw new ProviderError('PROVIDER_UNAVAILABLE','تعذر الاتصال بالمزود');
  }
  if(onRawResponse){
   try{
    original=await r.bytes();
+  }catch(error){
+   onDiagnostic?.(failureDiagnostic(r,error,timeout,signal,'response_read_error','reading_body',true));
+   throw new ProviderError('PROVIDER_ERROR','تعذر قراءة الاستجابة الأصلية كاملة');
+  }
+  try{
    onRawResponse(original,responseDiagnostic(r,'response_received'));
   }catch(error){
-   onDiagnostic?.(responseDiagnostic(r,interruptedTransport(error,timeout,signal,'response_read_error')));
+   onDiagnostic?.(failureDiagnostic(r,error,timeout,signal,'response_read_error','archiving_body',true));
    throw new ProviderError('PROVIDER_ERROR','تعذر حفظ الاستجابة الأصلية');
   }
  }
@@ -91,7 +104,7 @@ async function receiveProviderResponse(fetcher,url,options,{signal,timeoutMs,onT
   onDiagnostic?.(responseDiagnostic(r,'response_received'));
   return raw;
  }catch(error){
-  onDiagnostic?.(responseDiagnostic(r,interruptedTransport(error,timeout,signal,'response_read_error')));
+  onDiagnostic?.(failureDiagnostic(r,error,timeout,signal,'response_read_error','parsing_body',onRawResponse));
   throw new ProviderError('PROVIDER_ERROR','استجابة غير صالحة');
  }
 }
@@ -205,13 +218,13 @@ export async function requestReferencePlanPilot(input,{env=process.env,fetcher=g
 // Private general operator only. The immutable authorized request body
 // is sent as-is (not rebuilt from scenario names). Record the raw response
 // before metering finalization; an ambiguous failure cannot be retried.
-export async function requestGeneralOperatorPlan(body,{env,receipt,onDiagnostic,onResponse,onRawResponse}){
+export async function requestGeneralOperatorPlan(body,{env,receipt,onDiagnostic,onResponse,onRawResponse,onMeterAttempt}){
  if(env.RIHLA_GENERAL_OPERATOR_LIVE!=='1'||!env.OPENAI_API_KEY||body.model!==env.RIHLA_PLAN_MODEL||
   receipt?.scope!=='single_live_general_request'||receipt.binding?.requestFingerprint!==createHash('sha256').update(JSON.stringify(body)).digest('hex')||typeof onResponse!=='function'||typeof onRawResponse!=='function')throw missing('OpenAI');
  const url='https://api.openai.com/v1/responses',timeoutMs=receipt.timeoutMs;
  const options={method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)};
  return meterProviderCall('openai','discovery',{env,fetcher:globalThis.fetch,model:body.model,
-  descriptor:JSON.stringify([url,options.body]),holdMs:Math.max(300000,timeoutMs+60000)},async()=>{
+  descriptor:JSON.stringify([url,options.body]),holdMs:Math.max(300000,timeoutMs+60000),onMeterAttempt},async()=>{
   const raw=await receiveProviderResponse(nativeCalibration,url,{...options,captureRaw:true},{timeoutMs,onDiagnostic,onRawResponse});
   onResponse(raw);
   return raw;

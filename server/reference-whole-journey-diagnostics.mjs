@@ -5,7 +5,8 @@
 import {localInstant} from './research-transport.mjs';
 import {inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
 import {inspectReferenceProtected} from './reference-plan-protected-diagnostics.mjs';
-import {referenceExcursionChain,referenceExcursionStationAliases,stationReferenceTokens} from './reference-whole-leg-chains.mjs';
+import {referenceExcursionChain,referenceExcursionMainBoundaryChain,referenceExcursionStationAliases,stationReferenceTokens} from './reference-whole-leg-chains.mjs';
+import {matchingGeneralHotel} from './reference-general-place-identity.mjs';
 import {referenceDateCoverage} from './reference-partial-body.mjs';
 import {generalJourneyTopology} from './reference-general-topology.mjs';
 
@@ -115,7 +116,9 @@ function excursionReservedIds(journey,days){
 }
 function excursionValidation(journey,days,trip){
  if(!trip)return null;
- return referenceExcursionChain(trip.day,trip.segments,excursionReservedIds(journey,days));
+ const occupied=excursionReservedIds(journey,days);
+ return referenceExcursionChain(trip.day,trip.segments,occupied)??(journey.generalTopology?
+  referenceExcursionMainBoundaryChain(trip.day,trip.segments,occupied):null);
 }
 function journeyTrips(journey,days){
  if(journey.generalTopology)return generalJourneyTopology(journey,days).trips;
@@ -277,14 +280,15 @@ function stopDayMatches(day,stop){
 }
 // A checkout binding identifies the previous night's actual selected
 // lodging; the nights array remains the sole record of overnight stays.
-function checkoutPlaceMatches(day,option){
+function checkoutPlaceMatches(day,option,general){
  const place=day.startPlace;
  if(!place||!option)return false;
+ if(general&&matchingGeneralHotel(place,option))return true;
  return label(place.name)&&label(option.name)&&place.name.trim()===option.name.trim()&&
   (!label(place.address)||!label(option.address)||place.address.trim()===option.address.trim());
 }
-function checkoutHotelVisit(day,option){
- return checkoutPlaceMatches(day,option)||day.legs.some(leg=>leg.fromId===option.id||leg.toId===option.id);
+function checkoutHotelVisit(day,option,general){
+ return checkoutPlaceMatches(day,option,general)||day.legs.some(leg=>leg.fromId===option.id||leg.toId===option.id);
 }
 function previousCheckoutHotel(day,group,previous,hotels,journey,trip){
  if(!previous||Date.parse(day.date)-Date.parse(previous.date)!==DAY||
@@ -299,7 +303,7 @@ function checkoutBindings(journey,days,context,groups,hotels,legacyCal07){
   if(!day||!stop||day.date!==stop.departureDate||!group||group.stopId!==stop.id||
    group.nights.includes(day.date)||!previousCheckoutHotel(day,group,days[index-1],hotels,journey,legacyCal07?null:context.trip))continue;
   const option=group.options.find(o=>o.id===group.chosenOptionId);
-  if(option&&checkoutHotelVisit(day,option))accepted.add(binding);
+  if(option&&checkoutHotelVisit(day,option,journey.generalTopology))accepted.add(binding);
  }
  return accepted;
 }

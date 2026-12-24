@@ -467,3 +467,72 @@ test('CAL18 return arrival on next local date without explicit returnArrivalDate
  const unknownTime=structuredClone(v);unknownTime.journey.return.segment.arriveAt=null;
  assert.equal(review(s,wrap(unknownTime)).claims.journey.return.segment.arriveAt,null);
 });
+
+test('selected hotel checkout accepts an evidenced property name distinct from its room option, but never adds a night',()=>{
+ const input=profile('10'),s=snapshot(input),v=syntheticClaim(input,['دبي']);
+ const group=v.journey.lodging[0],last=v.days.at(-1);
+ const identity={basis:'source_reported',citations:[{url:'https://example.invalid/hotel',quote:'Harbour House Hotel — 8 Wharf Road'}]};
+ const hotel={name:'Harbour House Hotel',address:'8 Wharf Road',identity,location:identity};
+ const option={id:'chosen-room',name:'Harbour House Hotel — Family Suite',area:null,address:hotel.address,
+  identity,location:identity,pricePerNight:null,priceEvidence:unknown};
+ group.options=[option];group.chosenOptionId=option.id;
+ last.startPlace=hotel;last.endPlace=place('departure point');v.journey.dayBindings.at(-1).lodgingGroupId=group.id;
+ for(const d of v.days){
+  const ids=[d.id+':start',...d.visits.map(x=>x.id),d.id+':end'];
+  d.legs=ids.slice(1).map((id,i)=>localLeg(d.id+'-l'+i,ids[i],id));
+ }
+ const before=structuredClone(v),checked=review(s,wrap(v));
+ assert.equal(checked.canSave,true,JSON.stringify(checked.issues));assert.deepEqual(checked.claims,before);
+ assert.equal(checked.claims.journey.lodging[0].nights.length,3);
+ for(const mutate of [
+  b=>{b.days.at(-1).startPlace.address='80 Other Road'},
+  b=>{b.journey.lodging[0].options[0].name='Other Hotel — Family Suite'},
+  b=>{b.journey.lodging[0].options[0].identity=unknown;b.journey.lodging[0].options[0].location=unknown},
+  b=>{b.journey.lodging[0].nights.push(last.date)},
+  b=>{b.journey.lodging[0].chosenOptionId=null}
+ ]){
+  const b=structuredClone(v);mutate(b);
+  assert.equal(review(s,wrap(b)).canSave,false,JSON.stringify(b.journey.lodging));
+ }
+ const alias=structuredClone(v);alias.days.at(-1).legs[0].fromId=option.id;
+ const normalized=review(s,wrap(alias));
+ assert.equal(normalized.canSave,true,JSON.stringify(normalized.issues));
+ assert.equal(normalized.normalizedLegEndpoints.find(x=>x.legId===last.legs[0].id).fromId,last.id+':start');
+ assert.deepEqual(normalized.claims,alias);
+ const roomFirst=structuredClone(v);roomFirst.journey.lodging[0].options[0].name='Family Suite — Harbour House Hotel';
+ assert.equal(review(s,wrap(roomFirst)).canSave,true);
+});
+
+test('main excursion segments themselves connect evidenced day and visit anchors without redundant local transfers',()=>{
+ const {s,v}=multiBaseExcursions(),d=v.days[1],out=v.journey.intercity[0],back=v.journey.intercity[1];
+ const base={...place('Base terminal'),address:'1 Station Road'},away={...place('Away terminal'),address:'2 Station Road'};
+ Object.assign(out,{fromPlace:base,toPlace:away});Object.assign(back,{fromPlace:away,toPlace:base});
+ d.startPlace=base;d.endPlace=base;d.visits[0].place=away;d.legs=[];
+ const original=structuredClone(v),checked=review(s,wrap(v));
+ assert.equal(checked.canSave,true,JSON.stringify({issues:checked.issues,pending:checked.pending}));assert.deepEqual(checked.claims,original);
+ assert.equal(checked.normalizedLegEndpoints.filter(x=>x.dayId===d.id).length,0);
+ const mixed=structuredClone(v);
+ mixed.journey.intercity[1].fromPlace={...place('Different terminal'),address:'3 Station Road'};
+ mixed.days[1].legs=[localLeg('connection','v1','back1:from')];
+ const mixedReview=review(s,wrap(mixed));
+ assert.equal(mixedReview.canSave,true,JSON.stringify(mixedReview.issues));
+ assert.deepEqual(mixedReview.claims,mixed);
+ const travelOnly=structuredClone(v);travelOnly.days[1].visits=[];
+ const travelReview=review(s,wrap(travelOnly));
+ assert.equal(travelReview.canSave,true);
+ assert.ok(!travelReview.pending.some(x=>x.dayId===d.id&&x.code==='LEG_MISSING'));
+ for(const mutate of [
+  b=>{b.days[1].visits[0].place={...b.days[1].visits[0].place,address:'different location'}},
+  b=>{b.days[1].visits[0].start=630},
+  b=>{b.days[1].visits[0].start=900},
+  b=>{b.journey.intercity[1].toStopId='busan'},
+  b=>{b.journey.intercity[0].arriveAt=null},
+  b=>{b.days[1].legs=[localLeg('extra','start','v1')]}
+ ]){
+  const b=structuredClone(v);mutate(b);
+  assert.equal(review(s,wrap(b)).canSave,false,String(mutate));
+ }
+ // A real away-city gap remains required when two distinct visits are present.
+ const b=structuredClone(v);b.days[1].visits.push(visit('extra','another','not the station',780,30));
+ assert.equal(review(s,wrap(b)).canSave,false);
+});

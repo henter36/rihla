@@ -457,3 +457,85 @@ test('complete wire response survives BEGIN EXCLUSIVE blocking even reads, and r
  await assert.rejects(api.run(next.requestId,next.binding),{code:'GENERAL_OPERATOR_BUDGET_EXCEEDED'});
  assert.equal(api.recover(next.requestId).receipt,null);assert.equal(attempts,1);
 });
+
+test('connection diagnostics retain the exact metered attempt, failed cost is unknown, four archived responses replay read-only',async t=>{
+ const {openUsageLedger}=await import('../server/provider-usage.mjs');
+ const {readGeneralOperatorStore}=await import('../scripts/research-general-operator-readback.mjs');
+ const dir=directory(t),usagePath=join(dir,'general-operator-usage.sqlite');
+ writeFileSync(usagePath,'',{mode:0o600});
+ const meter=openUsageLedger(usagePath),authorization=grant(dir);
+ const server=createServer(req=>req.socket.destroy());
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>server.close());
+ let attempts=0;
+ const config={testOnly:true,model,env,grant:authorization,testTransport:async(body,callbacks)=>{
+  attempts++;
+  return meterProviderCall('openai','discovery',{env:{...env,RIHLA_OPENAI_DAILY_LIMIT:'20'},ledger:meter,
+   fetcher:async()=>assert.fail('external network forbidden'),model,descriptor:JSON.stringify(body),onMeterAttempt:callbacks.onMeterAttempt},async()=>{
+   if(attempts===5)return calibrationLoopback(server.address().port,5000,callbacks.onDiagnostic,callbacks.onRawResponse);
+   const response=syntheticResponse(body),bytes=Buffer.from(' \n'+JSON.stringify(response)+'\n ');
+   callbacks.onRawResponse(bytes,{httpStatus:200,providerRequestId:'req_synthetic'});
+   callbacks.onResponse(response);
+   return response;
+  });
+ }};
+ let db=access(dir,config),api=db.forOwner(owner);
+ const completed=[];
+ for(const {input} of forms.slice(0,4)){
+  const cmd=lockedRequest(api,input),done=await api.run(cmd.requestId,cmd.binding);
+  assert.equal(done.status,'completed');assert.equal(done.review.canSave,true);
+  completed.push({cmd,done,copy:privateOriginal(dir,done.receipt)});
+ }
+ const cmd=lockedRequest(api,forms[4].input),failed=await api.run(cmd.requestId,cmd.binding);
+ assert.equal(failed.status,'unknown_outcome');assert.equal(failed.diagnostic.outcome,'transport_error');
+ assert.equal(failed.diagnostic.failureStage,'awaiting_headers');assert.equal(failed.diagnostic.transportErrorCode,'ECONNRESET');
+ assert.equal(failed.diagnostic.billingReviewRequired,true);assert.ok(failed.diagnostic.usageAttemptId);
+ db.close();meter.close();
+ const operatorPath=join(dir,'general-operator-test.sqlite');
+ const beforeDb=readFileSync(operatorPath),beforeUsage=readFileSync(usagePath);
+ const rows=readGeneralOperatorStore(dir,owner,{testOnly:true}).claims;
+ assert.deepEqual(readFileSync(operatorPath),beforeDb);
+ assert.deepEqual(readFileSync(usagePath),beforeUsage);
+ assert.equal(rows.length,5);
+ for(const {done,copy} of completed){
+  const row=rows.find(r=>r.receiptId===done.receipt.receiptId);
+  assert.equal(row.review.canSave,true);assert.equal(row.original.sha256,copy.bodySha256);
+  assert.deepEqual(privateOriginal(dir,done.receipt),copy);
+  assert.equal(row.usage.association,'receipt_attempt_id');assert.ok(row.estimatedReportedUsd>0);
+  assert.ok(row.case);
+ }
+ const lost=rows.find(r=>r.receiptId===failed.receipt.receiptId);
+ assert.equal(lost.original,null);assert.equal(lost.review,null);assert.equal(lost.estimatedReportedUsd,null);
+ assert.equal(lost.usage.association,'receipt_attempt_id');assert.equal(lost.usage.event.outcome,'failed');
+ assert.equal(lost.usage.event.estimated_usd,null);assert.equal(lost.case,'CAL-13');
+ assert.equal(readGeneralOperatorStore(dir,other,{testOnly:true}).claims.length,0);
+ assert.throws(()=>readGeneralOperatorStore(dir,other,{testOnly:true,requestIds:[cmd.requestId]}));
+ // The older ledger did not store the exact attempt ID. Retain the
+ // historical uncertainty rather than attributing a time match as proven.
+ const sql=new DatabaseSync(operatorPath);
+ try{
+  const old=structuredClone(failed.diagnostic);delete old.usageAttemptId;
+  sql.prepare('UPDATE general_operator_requests SET diagnostic=?,diagnostic_hash=? WHERE request_id=?').run(JSON.stringify(old),jsonHash(old),cmd.requestId);
+ }finally{sql.close()}
+ const historical=readGeneralOperatorStore(dir,owner,{testOnly:true,requestIds:[cmd.requestId]}).claims[0];
+ assert.equal(historical.usage.association,'time_window_only');assert.equal(historical.estimatedReportedUsd,null);
+ db=access(dir,{...config,reopen:true,testTransport:async()=>assert.fail('no retry')});api=db.forOwner(owner);
+ try{
+  assert.equal((await api.run(cmd.requestId,cmd.binding)).receipt.receiptId,failed.receipt.receiptId);
+  const next=lockedRequest(api,forms[5].input);
+  await assert.rejects(api.run(next.requestId,next.binding),{code:'GENERAL_OPERATOR_BUDGET_EXCEEDED'});
+ }finally{db.close()}
+ assert.equal(attempts,5);
+});
+
+test('archive and body failure stages are different without reporting a fabricated provider cost',async t=>{
+ const server=createServer((req,res)=>{
+  req.resume();
+  res.writeHead(200,{'x-request-id':'req_local','Content-Length':200});
+  res.flushHeaders();res.write('partial');
+  setTimeout(()=>res.destroy(),30);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>server.close());
+ let diagnostic;
+ await assert.rejects(calibrationLoopback(server.address().port,5000,v=>{diagnostic=v},()=>assert.fail('incomplete body must not archive')),{code:'PROVIDER_ERROR'});
+ assert.equal(diagnostic.failureStage,'reading_body');assert.equal(diagnostic.httpStatus,200);assert.equal(diagnostic.providerRequestId,'req_local');
+});

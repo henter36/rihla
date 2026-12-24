@@ -52,8 +52,22 @@ function recovered(row,scope,archive){
  if(row.claim_id!==null)status='unknown_outcome';
  if(result!==null)status='completed';
  if(result!==null&&result.origin!==(scope===scopes.live?'provider':'operator_test'))throw conflict();
- return {...ids(row),status,snapshot,receipt,result,diagnostic:recoveredCopy?.diagnostic??diagnostic,
+ // The archive proves the response bytes, not why processing failed. Keep
+ // any persisted transport-stage/usage association when recovering it.
+ const diagnosis=recoveredCopy?{...diagnostic,...recoveredCopy.diagnostic,
+  ...(diagnostic?{recordedOutcome:diagnostic.outcome}:{})}:diagnostic;
+ return {...ids(row),status,snapshot,receipt,result,diagnostic:diagnosis,
   timing:{createdAt:row.created_at,claimedAt:row.claimed_at,completedAt:row.completed_at??(result===null?null:recoveredCopy?.receivedAt??null)}};
+}
+// For the private, read-only owner audit. Check the wire copy even when
+// SQLite already has a result; a parsed row is not the original bytes.
+export function auditGeneralOperatorRecord(row,scope,archive){
+ const state=recovered(row,scope,archive);
+ const copy=state.receipt?archive.read(state.receipt):null;
+ const response=archivedOperatorResponse(copy);
+ if(state.result&&copy&&(!response||jsonHash(response)!==jsonHash(state.result.response)))throw conflict();
+ return {state,original:copy?{sha256:copy.bodySha256,byteCount:copy.bytes.length,httpStatus:copy.httpStatus,
+  providerRequestId:copy.providerRequestId,receivedAt:copy.receivedAt,response}:null};
 }
 function registerGrant(db,grant){
  if(!grant)return;
