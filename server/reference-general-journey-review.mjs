@@ -5,9 +5,10 @@ import {readVersionedPlanTaskValue} from './reference-plan-task-result.mjs';
 import {referenceGeneralTaskDefinition} from './reference-general-task-definition.mjs';
 import {inspectPartialReferenceSchedule} from './reference-plan-schedule-diagnostics.mjs';
 import {normalizeWholeReferenceEndpoints} from './reference-whole-endpoint-aliases.mjs';
-import {wholeDailyBindingContext,wholeExcursionValidation} from './reference-whole-journey-diagnostics.mjs';
+import {wholeDailyBindingContext,wholeExcursionValidations} from './reference-whole-journey-diagnostics.mjs';
 import {localInstant} from './research-transport.mjs';
 import {validDate,timestamp} from './reference-general-travel-dates.mjs';
+import {generalJourneyTopology} from './reference-general-topology.mjs';
 
 const DAY=86400000,MINUTE=60000;
 const label=v=>typeof v==='string'&&v.trim().length>0;
@@ -73,19 +74,15 @@ function checkExternalEndpoints(origin,back,issues){
   if(e!==null&&(!label(e.city)||e.zone!==null&&!zoneValid(e.zone)))issues.push(issue('GENERAL_ENDPOINT_INVALID',id));
  }
 }
-function intercityChainConflict(segments,keys){
- return segments.length!==Math.max(0,keys.length-1)||
-  segments.some((s,i)=>s.role!=='intercity'||s.fromStopId!==keys[i]||s.toStopId!==keys[i+1]);
-}
-function endpointIssues(journey,context,stops,trip,issues,pending){
+function endpointIssues(journey,context,stops,topology,issues,pending){
  const keys=[...stops.keys()],origin=journey.origin,back=journey.returnCity;
  if(!keys.length)issues.push(issue('GENERAL_STOPS_MISSING'));
  if(originContextConflict(origin,context))issues.push(issue('GENERAL_ORIGIN_CONTEXT_CONFLICT'));
  if(returnContextConflict(back,context))issues.push(issue('GENERAL_RETURN_CONTEXT_CONFLICT'));
  checkExternalEndpoints(origin,back,issues);
  checkBoundary(journey.outbound,keys[0],origin,'outbound',issues,pending);
- checkBoundary(journey.return,trip?.base.id??keys.at(-1),back,'return',issues,pending);
- if(!trip&&intercityChainConflict(journey.intercity,keys))issues.push(issue('GENERAL_INTERCITY_CHAIN_CONFLICT'));
+ checkBoundary(journey.return,topology.lastStopId,back,'return',issues,pending);
+ if(!topology.valid)issues.push(issue('GENERAL_INTERCITY_CHAIN_CONFLICT'));
 }
 function checkEndpointTime(value,at,endpoint,date,segment,issues){
  if(at===null||!Number.isFinite(at))return;
@@ -110,13 +107,13 @@ function segmentBounds(s,context,endpoints,tripDate,issues,pending){
  if(p===null||a===null||d===null||s.mode===null)pending.push(issue('GENERAL_SEGMENT_TIMING_UNRESOLVED',s.id));
  return {depart:p??(a!==null&&d!==null?a-d*MINUTE:null),arrive:a??(p!==null&&d!==null?p+d*MINUTE:null)};
 }
-function segmentIssues(journey,context,stops,trip,issues,pending){
+function segmentIssues(journey,context,stops,trips,issues,pending){
  const segments=[journey.outbound.segment,...journey.intercity,journey.return.segment].filter(s=>s!==null);
  index(segments,issues);
  const endpoints=new Map([['origin',journey.origin],['return_city',journey.returnCity],...stops]);
- let last=null;const bounds=new Map();
+ let last=null;const bounds=new Map(),excursionDates=new Map(trips.flatMap(t=>t.segments.map(s=>[s.id,t.day.date])));
  for(const s of segments){
-  const b=segmentBounds(s,context,endpoints,s.role==='intercity'?trip?.day.date:null,issues,pending);
+  const b=segmentBounds(s,context,endpoints,excursionDates.get(s.id)??null,issues,pending);
   if(!b)continue;
   const known=[b.depart,b.arrive].filter(v=>v!==null);
   if(known.some(v=>last!==null&&v<last))issues.push(issue('GENERAL_SEGMENT_ORDER_CONFLICT',s.id));
@@ -191,17 +188,32 @@ function activityWindow(start,end,subjectId,intervals,arrival,departure,issues){
   issues.push(issue('GENERAL_VISIT_TRANSPORT_CONFLICT',subjectId));
  }
 }
-function dayStayWindows(journey,intervals,trip,arrival,departure){
+function knownBound(left,right,operation){
+ if(left==null)return right??null;
+ return right==null?left:operation(left,right);
+}
+function excursionStay(window,trip,intervals){
+ const [out,back]=trip.segments.map(s=>intervals.get(s.id));
+ return {start:knownBound(window.start,out?.arrive??out?.depart,Math.max),
+  end:knownBound(window.end,back?.depart??back?.arrive,Math.min)};
+}
+function dayStayWindows(journey,intervals,trips,excursions,arrival,departure){
  const starts=new Map(),ends=new Map();
+ const excursionIds=new Set(trips.flatMap(t=>t.segments.map(s=>s.id))),byDay=new Map(trips.map(t=>[t.day.id,t]));
  for(const segment of journey.travelSegments){
-  if(trip&&segment.role==='intercity')continue;
+  if(excursionIds.has(segment.id))continue;
   const b=intervals.get(segment.id);
   if(b){starts.set(segment.toStopId,b.arrive??b.depart);ends.set(segment.fromStopId,b.depart??b.arrive)}
  }
  const windows=new Map();
  for(const binding of journey.dayBindings){
-  const start=starts.get(binding.stopId),end=ends.get(binding.stopId),back=binding.stopId==='return_city';
-  windows.set(binding.dayId,{start:start??(back?null:arrival),end:end??(back?null:departure)});
+  const trip=byDay.get(binding.dayId),home=trip?.base.id??binding.stopId;
+  const start=starts.get(home),end=ends.get(home),back=binding.stopId==='return_city';
+  const window={start:start??(back?null:arrival),end:end??(back?null:departure)};
+  // A local-only away-city program must lie between the known outward
+  // arrival and return departure. A proven full path instead contains
+  // those same main segments as validation-only edges.
+  windows.set(binding.dayId,trip&&!excursions.has(binding.dayId)?excursionStay(window,trip,intervals):window);
  }
  return windows;
 }
@@ -228,13 +240,14 @@ function checkUnboundNight(day,home,binding,groups,issues,pending){
  }
 }
 function dayBindingIssues(journey,context,ids,stops,groups,daily,issues,pending){
- const bindings=new Map(),{trip,checkout}=daily,last=journey.return.segment;
+ const bindings=new Map(),{trips,checkout}=daily,last=journey.return.segment;
+ const homes=new Map(trips.map(t=>[t.day.id,t.base]));
  const returnDate=context.travelerScenario?.returnArrivalDate??context.endDate;
  const returnStop=journey.returnCity===null?null:{...journey.returnCity,id:'return_city',arrivalDate:returnDate,departureDate:returnDate};
  for(const binding of journey.dayBindings){
   const day=ids.get(binding.dayId),back=binding.stopId==='return_city';
   const stop=back?returnStop:stops.get(binding.stopId),group=groups.get(binding.lodgingGroupId);
-  const home=day?.id===trip?.day.id?trip?.base:stop;
+  const home=homes.get(binding.dayId)??stop;
   if(dayStopConflict(day,stop,bindings.has(binding.dayId))||back&&(!last||binding.lodgingGroupId!==null)||
    lodgingBindingConflict(binding,group,home,day,checkout)){
    issues.push(issue('GENERAL_DAY_BINDING_CONFLICT',binding.dayId));
@@ -251,12 +264,12 @@ function daySubjectIssues(day,seenSubjects,intervals,issues){
  }
 }
 function dayScheduleFindings(day,daily,excursion,windows,issues,pending){
- const {trip,hotels,chains}=daily;
+ const {trips,hotels,chains}=daily;
  const scheduleDay=excursion?.day.id===day.id?excursion.day:day;
  const eligible=chains.get(day.id);
  if(scheduleDay!==day)for(const anchor of excursion.anchors)eligible.add(anchor);
  const findings=inspectPartialReferenceSchedule({days:[scheduleDay]},hotels,windows,{chainHotels:chains});
- if(trip?.day.id===day.id&&scheduleDay===day&&day.legs.length===0&&day.visits.length===0)pending.push(issue('GENERAL_EXCURSION_LOCAL_CHAIN_UNKNOWN',day.id));
+ if(trips.some(t=>t.day.id===day.id)&&scheduleDay===day&&day.legs.length===0&&day.visits.length===0)pending.push(issue('GENERAL_EXCURSION_LOCAL_CHAIN_UNKNOWN',day.id));
  for(const f of findings)(f.code==='LEG_MISSING'?pending:issues).push(f);
  return findings;
 }
@@ -277,15 +290,15 @@ function dayTimingIssues(day,lastEnd,stay,intervals,issues,pending){
 }
 function dayIssues(days,journey,context,stops,groups,intervals,daily,issues,pending){
  const ids=index(days,issues),seenSubjects=new Set();
- const excursion=wholeExcursionValidation(journey,days);
+ const excursions=new Map(wholeExcursionValidations(journey,days).map(e=>[e.day.id,e]));
  const {arrival,departure}=travelWindowBounds(journey,context,intervals,issues);
- const windows=dayStayWindows(journey,intervals,daily.trip,arrival,departure);
+ const windows=dayStayWindows(journey,intervals,daily.trips,excursions,arrival,departure);
  const bindings=dayBindingIssues(journey,context,ids,stops,groups,daily,issues,pending);
  let lastEnd=null;
  for(const day of days){
   if(!bindings.has(day.id)||!inTrip(day.date,context))issues.push(issue('GENERAL_DAY_CONTEXT_CONFLICT',day.id));
   daySubjectIssues(day,seenSubjects,intervals,issues);
-  const findings=dayScheduleFindings(day,daily,excursion,windows,issues,pending);
+  const findings=dayScheduleFindings(day,daily,excursions.get(day.id),windows,issues,pending);
   if(findings.some(f=>f.code==='DAY_TIME_REPRESENTATION_REVIEW'))continue;
   const stay=windows.get(day.id)??{start:arrival,end:departure};
   lastEnd=dayTimingIssues(day,lastEnd,stay,intervals,issues,pending);
@@ -293,7 +306,8 @@ function dayIssues(days,journey,context,stops,groups,intervals,daily,issues,pend
 }
 export function reviewGeneralJourneyResponse(snapshot,raw){
  const current=referenceGeneralTaskDefinition();
- const definition=snapshot.taskIdentity?.fingerprint===current.fingerprint?current:referenceGeneralTaskDefinition({legacyInstructions:true});
+ const definitions=[current,referenceGeneralTaskDefinition({legacyTopologyInstructions:true}),referenceGeneralTaskDefinition({legacyInstructions:true})];
+ const definition=definitions.find(item=>item.fingerprint===snapshot.taskIdentity?.fingerprint)??current;
  const value=readVersionedPlanTaskValue({identity:snapshot.taskIdentity,raw},definition);
  if(value.result==='needs_input'){
   if(value.journey!==null||value.days.length!==0||!label(value.question?.question))throw new Error('GENERAL_MODEL_RESPONSE_INVALID');
@@ -313,8 +327,9 @@ export function reviewGeneralJourneyResponse(snapshot,raw){
    issues.push(issue('GENERAL_STOP_CONTEXT_CONFLICT',stop.id));
   }
  }
- endpointIssues(journey,context,stops,daily.trip,issues,pending);
- const intervals=segmentIssues(journey,context,stops,daily.trip,issues,pending),groups=lodgingIssues(journey,stops,issues,pending);
+ const topology=generalJourneyTopology(journey,days);
+ endpointIssues(journey,context,stops,topology,issues,pending);
+ const intervals=segmentIssues(journey,context,stops,daily.trips,issues,pending),groups=lodgingIssues(journey,stops,issues,pending);
  coverageIssues(value.days,journey,context,issues);
  dayIssues(days,journey,context,stops,groups,intervals,daily,issues,pending);
  protectedIssues(value.days,context.ownedAppointments,issues,pending);
@@ -323,5 +338,6 @@ export function reviewGeneralJourneyResponse(snapshot,raw){
  // day may retain its unresolved boundary without inventing a transfer.
  const incomplete=pending.some(item=>item.code==='LEG_MISSING'&&
   value.days.some(day=>day.id===item.dayId&&(day.visits.length||day.legs.length)));
- return {status:issues.length?'review_needed':'conditional',claims:value,issues,pending,canSave:!issues.length&&!incomplete};
+ const normalizedLegEndpoints=days.flatMap(day=>day.legs.map(({id,fromId,toId})=>({dayId:day.id,legId:id,fromId,toId})));
+ return {status:issues.length?'review_needed':'conditional',claims:value,issues,pending,normalizedLegEndpoints,canSave:!issues.length&&!incomplete};
 }

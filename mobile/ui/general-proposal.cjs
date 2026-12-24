@@ -10,4 +10,13 @@ async function propose(session,input){
   return session.recover();
  }
 }
-module.exports={propose};
+async function proposalState(session,input,action,ready){
+ if(action==='read')return session.recover();
+ try{
+  if(action==='resume')return await session.resume(ready);
+  return await propose(session,input);
+ }catch{
+  return session.recover();
+ }
+}
+module.exports={propose,proposalState};

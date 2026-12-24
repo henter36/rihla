@@ -163,3 +163,16 @@ export function syntheticProgram(input){
  const claims=journeyClaims(submitted,context,travelerScenario);
  return {claims,context:{input,ownedAppointments:context.ownedAppointments}};
 }
+
+// The free operator test sees only the model request the real builder emitted.
+export function testOperatorResponse(body){
+ const modelInput=JSON.parse(body.input);
+ const {startDate,endDate,ownedAppointments,travelerScenario}=modelInput;
+ const tripDays=1+(Date.parse(endDate)-Date.parse(startDate))/86400000;
+ const claims=journeyClaims(modelInput,{modelInput,ownedAppointments,tripDays},travelerScenario);
+ return {id:'operator-test',status:'completed',output:[
+  {type:'web_search_call',status:'completed',action:{sources:[{url:'https://example.invalid/search'}]}},
+  {type:'message',content:[{type:'output_text',text:JSON.stringify(claims),
+   annotations:[{type:'url_citation',url:'https://example.invalid/annotation',title:'test',start_index:0,end_index:1}]}]}],
+  usage:{input_tokens:100,input_tokens_details:{cached_tokens:0},output_tokens:200,output_tokens_details:{reasoning_tokens:0}}};
+}

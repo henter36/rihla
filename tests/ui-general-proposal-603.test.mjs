@@ -27,12 +27,12 @@ test('show all cited HTTPS sources once per subject without quotes or an invente
 import {operatorSession} from '../mobile/scripts/general-operator-session.mjs';
 test('operator port rejects substitution and never resends after an uncertain attempt',async()=>{
  const id='2a332c85-0d71-4116-ad2c-f64e0ade5540';
- const input={requestId:id,destination:'مسقط'},binding={hash:'approved'};
+ const input={requestId:id,destination:'مسقط'},binding={requestId:id,runId:'run',hash:'approved'};
  let calls=0,state={requestId:id,mode:'operator',runId:'run',status:'session_open',locked:false};
  const port=await operatorSession({id,recover:async()=>state,
   preview:async()=>({...state,status:'preview',binding}),
-  finalize:async()=>{state={...state,status:'preview_locked',locked:true,binding};return state},
-  run:async()=>{calls++;throw new Error('uncertain')}
+  finalize:async()=>{state={...state,status:'preview_locked',locked:true,binding,receipt:null};return state},
+  run:async()=>{calls++;state={...state,status:'unknown_outcome',receipt:{receiptId:'claimed'}};throw new Error('uncertain')}
  });
  await port.preview(input);
  await assert.rejects(port.finalize({input:{...input,destination:'دبي'},binding}));

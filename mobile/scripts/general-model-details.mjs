@@ -24,7 +24,20 @@ function visitDetail(v){
  const price=v.price&&Number.isFinite(v.price.amount)?v.price.amount+' '+v.price.currency:null;
  return detail(v.title,v,[v.note,...times,price,availability[v.availability]]);
 }
-export function modelDetails({days,journey:j}){
+function responseEntries(response){
+ const entries=[];
+ for(const item of response?.output??[]){
+  if(item.type==='web_search_call')entries.push(detail('مصادر البحث',{citations:item.action?.sources??[]}));
+  if(item.type==='message'){
+   for(const part of item.content??[]){
+    const annotations=part.annotations?.filter(a=>a.type==='url_citation')??[];
+    entries.push(detail('مراجع الإجابة',{citations:annotations},[part.type==='output_text'&&!part.text.trim().startsWith('{')?part.text:null]));
+   }
+  }
+ }
+ return entries;
+}
+export function modelDetails({days,journey:j},response){
  return days.map((day,i)=>{
   const binding=j.dayBindings.find(b=>b.dayId===day.id);
   const stay=j.lodging.find(g=>g.id===binding?.lodgingGroupId);
@@ -32,7 +45,7 @@ export function modelDetails({days,journey:j}){
    ...day.legs.map((leg,n)=>detail('الانتقال '+(n+1),leg,[leg.note])),
    ...day.preliminaryOptions.map(o=>detail(o.title,o)),detail('نهاية اليوم',day.endPlace),
    detail('المبيت',stay)];
-  if(i===0)entries.push(detail('الذهاب',j.outbound),...j.intercity.map((leg,n)=>detail('السفر بين المدن '+(n+1),leg)));
+  if(i===0)entries.push(...responseEntries(response),detail('الذهاب',j.outbound),...j.intercity.map((leg,n)=>detail('السفر بين المدن '+(n+1),leg)));
   if(i===days.length-1)entries.push(detail('العودة',j.return));
   return {dayId:day.id,entries:entries.filter(e=>e.lines.length||e.sources.length)};
  });

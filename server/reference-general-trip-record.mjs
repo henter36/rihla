@@ -1,4 +1,4 @@
-// Private native owned-trip envelope for the explicitly offline V4 host.
+// Private native owned-trip envelope for the isolated V4 host.
 // The persisted plan contains model claims, not verified sources, bookings
 // or live authority. The trusted request context is retained for validation.
 import {reviewGeneralJourneyResponse} from './reference-general-journey-review.mjs';
@@ -26,8 +26,8 @@ export function readGeneralReferenceTripRecord(record){
  if(!reviewStoredGeneralPlan(record).canSave)throw invalid();
  return structuredClone(record);
 }
-export function prepareGeneralReferenceTrip({id,state}){
- if(state?.status!=='completed'||state.receipt?.scope!=='single_offline_rehearsal')throw invalid();
+export function prepareGeneralReferenceTrip({id,state,receiptScope='single_offline_rehearsal'}){
+ if(state?.status!=='completed'||state.receipt?.scope!==receiptScope)throw invalid();
  const {snapshot,result,receipt}=state,review=reviewGeneralJourneyResponse(snapshot,result.response);
  if(!review.canSave)throw fail('GENERAL_TRIP_REVIEW_REQUIRED');
  const context=JSON.parse(snapshot.requestBody.input),{destination,startDate,endDate}=context;

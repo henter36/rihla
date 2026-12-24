@@ -4,7 +4,8 @@ import {Banner,Button,Card,Txt} from './components';
 import {DatePicker,TimePicker} from './Pickers';
 const {endDate,previewRequest,zoneFor}=require('./new-trip-model.cjs');
 const {contractNotes}=require('./general-traveler-fields.cjs');
-const {propose}=require('./general-proposal.cjs');
+const {proposalState}=require('./general-proposal.cjs');
+const {resumable}=require('./general-identity.cjs');
 const {fullDate}=require('./format.cjs');
 const gap={gap:10};
 
@@ -49,40 +50,38 @@ function localWindow(point,unknown){
  const label=stamp=>fullDate(stamp.slice(0,10))+' · '+stamp.slice(11,16)+' (UTC'+stamp.slice(19)+')';
  return point.earliest===point.latest?label(point.earliest):label(point.earliest)+' — '+label(point.latest);
 }
+function progressMessage(state){
+ if(resumable(state))return 'ثبّتنا تفاصيل رحلتك. يمكنك إكمال الطلب نفسه دون إعادة إدخالها.';
+ if(state.status==='needs_contract')return contractNotes(state.contractGaps).join(' ');
+ if(state.status==='session_open')return 'لم يُثبّت الطلب. راجع التفاصيل والأوقات المحلية.';
+ if(state.status==='completed')return 'برنامجك جاهز للاسترجاع.';
+ if(state.status==='unknown_outcome')return 'لم يتضح مصير الطلب. يمكنك التحقق دون تكرار الإعداد.';
+ return 'لم تكتمل النتيجة بعد. يمكنك التحقق دون تكرار الطلب.';
+}
 export function PreviewAction({form,session,locked,onLock,onDraft}){
  const lock=useRef(false);
  const [busy,setBusy]=useState(false);
  let input,problem;
  try{input=previewRequest(form,session.requestId)}catch(e){problem=e.message}
  const [pending,setPending]=useState('');
- async function execute(recover){
+ const [ready,setReady]=useState(resumable(session.initial)?session.initial:null);
+ async function execute(action){
   if(lock.current)return;
   lock.current=true;setBusy(true);setPending('');onLock(true);
   try{
-   const state=recover?await session.recover():await propose(session,input);
-   if(state.locked===false&&state.status==='needs_contract'){
-    onLock(false);setPending(contractNotes(state.contractGaps).join(' '));return;
-   }
-   if(state.locked===false&&state.status==='session_open'){
-    onLock(false);setPending('لم يثبت الطلب. يمكنك تعديل المدخلات.');return;
-   }
-   if(state.status!=='completed'){
-    setPending(state.status==='unknown_outcome'?'لم يتضح مصير الطلب. سنسترجع النتيجة نفسها دون تكرار الإعداد.':'لم تكتمل النتيجة بعد. يمكنك التحقق دون تكرار الطلب.');return;
-   }
-   onDraft(await session.read());
+   const state=await proposalState(session,input,action,ready);
+   setReady(resumable(state)?state:null);
+   if(state.status==='completed'){onDraft(await session.read());return}
+   if(state.locked===false)onLock(false);
+   setPending(progressMessage(state));
   }catch{
-   if(!recover){
-    try{
-     const current=await session.recover();
-     if(current.locked===false){onLock(false);setPending('راجع تفاصيل الرحلة والأوقات المحلية. لم يُثبّت الطلب.');return}
-    }catch{/* Keep an uncertain request locked. */}
-   }
+   setReady(null);
    setPending('تعذر التحقق من النتيجة. استرجع الطلب نفسه دون إعادة إرساله.');
   }finally{lock.current=false;setBusy(false)}
  }
  if(locked)return <View style={gap}>
-  <Txt>{pending||'نعدّ برنامجك ونراجع أوقات الرحلة…'}</Txt>
-  {!busy&&<Button title="استرجع الطلب السابق دون بحث جديد" onPress={()=>execute(true)}/>}
+  <Txt>{busy?'نعدّ برنامجك ونراجع أوقات الرحلة…':pending||progressMessage(session.initial)}</Txt>
+  {!busy&&<Button title={ready?'أكمل الطلب نفسه':'استرجع الطلب السابق دون بحث جديد'} onPress={()=>execute(ready?'resume':'read')}/>}
  </View>;
  return <View style={gap}>
   <Card style={{gap:8,backgroundColor:'#e6f5ee'}}>
@@ -94,7 +93,7 @@ export function PreviewAction({form,session,locked,onLock,onDraft}){
   <Txt>{session.notice}</Txt>
   </Card>
   {pending!==''&&<Banner tone="info" text={pending}/>}
-  <Button title="اقترح البرنامج" disabled={busy||!!problem} onPress={()=>execute(false)}/>
+  <Button title="اقترح البرنامج" disabled={busy||!!problem} onPress={()=>execute('new')}/>
   {problem&&<Banner tone="warn" text={problem}/>}
  </View>;
 }

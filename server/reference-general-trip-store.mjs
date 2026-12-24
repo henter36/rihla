@@ -15,7 +15,10 @@ function atomic(db,fn){
  try{const result=fn();db.exec('COMMIT');return result}catch(error){db.exec('ROLLBACK');throw error}
 }
 const saved=trip=>({status:'saved',trip:{id:trip.id,revision:trip.revision},bookingExecuted:false});
-const view=record=>({...record.trip,pending:reviewStoredGeneralPlan(record).pending});
+function view(record){
+ const {pending,normalizedLegEndpoints}=reviewStoredGeneralPlan(record);
+ return {...record.trip,pending,normalizedLegEndpoints};
+}
 function boundRecord(record,state){
  if(state.status!=='completed'||record.trip.receiptId!==state.receipt?.receiptId||record.trip.requestFingerprint!==state.snapshot?.requestFingerprint||
   !isDeepStrictEqual(record.taskIdentity,state.snapshot.taskIdentity)||
@@ -42,7 +45,7 @@ function deriveEdit(record,input){
  if(!reviewStoredGeneralPlan(record,plan).canSave)throw fail('REFERENCE_EDIT_WINDOW_CONFLICT');
  return {previousStart,candidate:readGeneralReferenceTripRecord({...record,trip:{...record.trip,revision:input.baseRevision+1,plan}})};
 }
-export function generalRehearsalTripAccess(db,owner,recover){
+export function generalRehearsalTripAccess(db,owner,recover,receiptScope='single_offline_rehearsal'){
  const records=ownedTripRecordReader(db,owner);
  const lookup=db.prepare("SELECT id FROM owned_trips WHERE owner_id=? AND json_extract(body,'$.schemaVersion')=5 AND json_extract(body,'$.kind')='private_reference_trip' AND json_extract(body,'$.trip.requestId')=?");
  const insert=db.prepare('INSERT INTO owned_trips(id,owner_id,revision,body) VALUES(?,?,?,?)');
@@ -60,7 +63,7 @@ export function generalRehearsalTripAccess(db,owner,recover){
    const rows=lookup.all(owner,requestId);
    if(rows.length>1)throw conflict();
    if(rows.length===1)return saved(read(rows[0].id).trip);
-   const record=prepareGeneralReferenceTrip({id:randomUUID(),state});
+   const record=prepareGeneralReferenceTrip({id:randomUUID(),state,receiptScope});
    insert.run(record.trip.id,owner,record.trip.revision,JSON.stringify(record));
    return saved(record.trip);
   });

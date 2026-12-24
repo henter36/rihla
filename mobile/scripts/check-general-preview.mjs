@@ -1,7 +1,7 @@
 import {enterTravelerWeb} from './general-browser.mjs';
 // Chrome drives only visible controls. The host exchanges a single-use
 // launch ticket over HTTP. No page bindings, evaluation or request interception.
-import {openGeneralWeb} from './general-web-host.mjs';
+import {checkOperator} from './check-general-operator.mjs';
 import {previewRecordedVisit} from './recorded-visit.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
@@ -81,7 +81,7 @@ async function details(page,input){
 function read(page,path){
  return page.waitForResponse(r=>r.url().endsWith(path)&&r.ok()).then(r=>r.json());
 }
-async function saveAndEdit(page,draft,lost){
+async function saveAndEdit(page,draft,lost,web){
  const {click,button}=controls(page);
  await page.getByRole('checkbox').click();
  await button(/احفظ/).dblclick();
@@ -104,7 +104,8 @@ async function saveAndEdit(page,draft,lost){
  visits.find(v=>v.id===change.id).start=change.start;
  assert.deepEqual(after,expected);
  if(lost){
-  await page.reload();
+  await web.reopen(draft.requestId);
+  await enterTravelerWeb(page,web);
   const [reopened]=await Promise.all([read(page,'/model'),click('افتح البرنامج')]);
   assert.deepEqual(reopened,after);
  }
@@ -144,8 +145,28 @@ async function capture(page,control,stage){
  const jpeg=await page.screenshot({type:'jpeg',quality:65});
  console.log('CHROME_'+stage+'_'+page.viewportSize().width+' '+jpeg.toString('base64'));
 }
+async function duplicate(page,web,input,original){
+ await web.reopen();
+ const opened=read(page,'/general/sessions');
+ await enterTravelerWeb(page,web);
+ const alias=(await opened).requestId;
+ assert.notEqual(alias,original.requestId);
+ await firstStep(page,input);
+ await details(page,input);
+ const [same]=await Promise.all([read(page,'/general/run'),controls(page).click('اقترح البرنامج')]);
+ assert.equal(same.requestId,original.requestId);
+ assert.equal(same.receipt.receiptId,original.receipt.receiptId);
+ await page.getByTestId('traveler-program').waitFor();
+ await web.reopen(alias);
+ await enterTravelerWeb(page,web);
+ const [model]=await Promise.all([read(page,'/model'),controls(page).click('افتح البرنامج')]);
+ assert.equal(model.requestId,original.requestId);
+ assert.equal(model.revision,3);
+ web.verify(alias);
+ console.log(JSON.stringify({alias,canonical:same.requestId,receipt:same.receipt.receiptId,executions:web.executions()}));
+}
 async function exercise(browser,{label,input},lost){
- const web=await openGeneralWeb(resolve(process.argv[2]),{loseResponse:lost});
+ const web=await checkOperator(resolve(process.argv[2]),lost);
  const viewport=lost?{width:390,height:844}:{width:1366,height:900};
  const page=await browser.newPage({serviceWorkers:'block',viewport});
  page.setDefaultTimeout(8000);
@@ -163,7 +184,7 @@ async function exercise(browser,{label,input},lost){
   if(label==='free'&&process.env.RIHLA_UI_PROOF)await capture(page,button('اقترح البرنامج'),'request');
   assert.deepEqual(writes,[{path:'/general/sessions',body:{}}]);
   const previewRead=read(page,'/general/preview').catch(()=>null);
-  const recovery=read(page,lost?'/general/sessions/'+requestId:'/general/run').catch(()=>null);
+  const recovery=lost?null:read(page,'/general/run').catch(()=>null);
   const draftRead=page.waitForResponse(r=>r.url().endsWith('/itineraries/'+requestId)).catch(()=>null);
   await button('اقترح البرنامج').waitFor();
   const started=Date.now();
@@ -177,7 +198,21 @@ async function exercise(browser,{label,input},lost){
   assert.deepEqual(writes.filter(w=>w.path==='/general/preview'),[{path:'/general/preview',body:{input:payload}}]);
   const evidence={label,lost,viewport,payload,inputFingerprint:preview.inputFingerprint,requestFingerprint:preview.requestFingerprint,
    throughPreview:interactions.get(page),gaps:preview.contractGaps};
-  const recorded=await recovery;
+  let recorded;
+  if(lost){
+   const resume=button('أكمل الطلب نفسه');
+   await resume.waitFor();
+   assert.equal(web.executions(),0);
+   await web.reopen(requestId,['run','save','edit']);
+   await enterTravelerWeb(page,web);
+   await resume.waitFor();
+   const result=read(page,'/general/sessions/'+requestId);
+   await resume.dblclick();
+   count(page,2);
+   recorded=await result;
+  }else recorded=await recovery;
+  assert.equal(recorded.mode,'operator');
+  assert.equal(web.verify(requestId).receipt.receiptId,recorded.receipt.receiptId);
   assert.equal(recorded.status,'completed');
   assert.deepEqual(recorded.binding,preview.binding);
   assert.equal(recorded.networkExecuted,false);
@@ -206,7 +241,9 @@ async function exercise(browser,{label,input},lost){
   assert.ok(journey.referencePlan.days.some(day=>day.visits.some(v=>v.kind==='place')));
   assert.equal(journey.referencePlan.days.length+journey.pendingTravelDates.length,1+(Date.parse(input.endDate)-Date.parse(input.startDate))/86400000);
   const stops=journey.stops.map(stop=>stop.city);
-  if(label==='free')await page.getByRole('link',{name:'https://example.invalid/visit'}).waitFor();
+  if(label==='free'){
+   for(const path of ['visit','search','annotation'])await page.getByRole('link',{name:'https://example.invalid/'+path}).waitFor();
+  }
   await verifyRoute(page,label,input,journey);
   if(input.travelerScenario.dateLineCrossing){
    await page.getByText(/مثال اصطناعي لعبور خط التاريخ/).waitFor();
@@ -220,9 +257,11 @@ async function exercise(browser,{label,input},lost){
    console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,canSave:false,executions:web.executions(),paid:0}));
    return false;
   }
-  const edit=await saveAndEdit(page,draft,lost);
+  const edit=await saveAndEdit(page,draft,lost,web);
+  web.verify(requestId);
+
   const drops=web.dropped();
-  assert.deepEqual(drops,lost?['run','save','edit']:[]);
+  assert.deepEqual(drops,lost?['finalize','run','save','edit']:[]);
   const approvals=writes.filter(w=>w.path.endsWith('/approve')).map(w=>w.path);
   assert.deepEqual(approvals,['/itineraries/'+preview.requestId+'/approve','/trips/'+edit.tripId+'/reference-visit-edit/approve']);
   assert.equal(edit.fixed,input.fixedAppointments?.length??0);
@@ -231,6 +270,7 @@ async function exercise(browser,{label,input},lost){
   assert.equal(writes.filter(w=>w.path==='/general/run').length,1);
   assert.equal(writes.filter(w=>w.path==='/itineraries/jobs').length,0);
   assert.equal(web.executions(),1);
+  if(label==='free'&&lost)await duplicate(page,web,input,recorded);
   console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,...edit,drops,approvals,reopenedAfterReload:lost,revision:3,executions:web.executions(),paid:0}));
   return true;
  }finally{await page.close();await web.close()}
