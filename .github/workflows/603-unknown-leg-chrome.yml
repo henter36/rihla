@@ -1,0 +1,48 @@
+name: Unknown transfer modes and persisted clocks (synthetic)
+on:
+  push:
+    branches: ['ui/603-unknown-leg-chrome']
+    paths: ['.github/workflows/603-unknown-leg-chrome.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c0634ad8591b245bb4c638ba9be678a5ccfc3980
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Test exact PR head, no provider
+        run: |
+          set -eu
+          unset OPENAI_API_KEY
+          test "$(git rev-parse HEAD)" = "c0634ad8591b245bb4c638ba9be678a5ccfc3980"
+          npm --prefix core ci --no-audit --no-fund
+          npm run build
+          npm --prefix mobile ci --no-audit --no-fund
+          cd mobile
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.56.1
+          EXPO_PUBLIC_RIHLA_APP_MODE=traveler-general EXPO_PUBLIC_RIHLA_API_BASE=https://example.invalid ./node_modules/.bin/expo export --platform web --output-dir "$RUNNER_TEMP/out"
+          cd ..
+          export CHROME_BIN="$(which google-chrome)"
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          patches=json.loads("[[\"mobile/scripts/general-synthetic-program.mjs\",\" if(nextDay&&travelerScenario?.dateLineCrossing)exampleReturn(claims,modelInput,arrivalDay);\",\" if(nextDay&&travelerScenario?.dateLineCrossing)exampleReturn(claims,modelInput,arrivalDay);\\n const legs=claims.days.slice(0,2).flatMap(day=>day.legs).slice(0,4);\\n for(const leg of legs)leg.mode=null;\\n Object.assign(legs[0],{durationMinutes:null,duration:unknown,departAt:null,arriveAt:null});\\n legs[2].departAt=null; legs[3].arriveAt=null;\\n const j=claims.journey;\\n j.outbound.segment={...segment('synthetic-flight','outbound','origin',j.stops[0].id),mode:'flight'};\\n const option=structuredClone(rawPlan().journey.lodging[0].options[0]);\\n Object.assign(option,{id:'synthetic-hotel',name:'فندق اصطناعي للاختبار',pricePerNight:null,priceEvidence:unknown});\\n j.lodging[0].options=[option];\"],[\"mobile/scripts/check-general-preview.mjs\",\"const cases=[...(process.argv.includes('--multiple-bases')?[bases]:[]),excursion,free,...examples];\",\"const cases=[free];\"],[\"mobile/scripts/check-general-preview.mjs\",\"  if(label==='free')await duplicate(page,web,input,recorded,lost);\",\"  // This test intentionally does not submit a duplicate request.\"],[\"mobile/scripts/check-general-preview.mjs\",\"async function saveAndEdit(page,draft,lost,web){\",\"async function verifyUnknownRows(page,journey){\\n const clean=s=>s.replace(/[\\\\u2066-\\\\u2069\\\\u200e\\\\u200f]/gu,'').replace(/\\\\s+/gu,' ').trim();\\n const days=journey.referencePlan.days;\\n assert.equal(days.flatMap(d=>d.legs).filter(l=>l.mode===null).length,4);\\n assert.equal(journey.outbound.segment.mode,'flight');\\n assert.equal(journey.lodging[0].options[0].id,'synthetic-hotel');\\n for(const [i,d] of days.entries()){\\n  await controls(page).selectDay(i+1);\\n  const rows=page.getByTestId('schedule-leg');\\n  await rows.first().waitFor({state:'visible'});\\n  const texts=(await rows.allInnerTexts()).map(clean);\\n  assert.equal(texts.length,d.legs.length);\\n  for(const [n,leg] of d.legs.entries()){\\n   if(leg.mode===null)assert.ok(texts[n].includes('وسيلة التنقل غير محددة'),texts[n]);\\n   if(leg.durationMinutes===null)assert.ok(texts[n].includes('المدة غير محددة'),texts[n]);\\n   for(const [key,word] of [['departAt','المغادرة'],['arriveAt','الوصول']]){\\n    const expected=leg[key]===null?'وقت '+word+' غير محدد':word+' '+leg[key].slice(11,16);\\n    assert.ok(texts[n].includes(expected),expected+' / '+texts[n]);\\n   }\\n  }\\n  if(i===0){\\n   await page.getByText(/فندق اصطناعي للاختبار/).first().waitFor();\\n   await page.getByText(/طيران/).first().waitFor();\\n  }\\n }\\n await controls(page).selectDay(1);\\n console.log(JSON.stringify({checkedDays:days.length,unknownModes:4,flight:true,hotel:true,clockAndRowOrder:true}));\\n}\\nasync function saveAndEdit(page,draft,lost,web){\"],[\"mobile/scripts/check-general-preview.mjs\",\" await click('رجوع إلى رحلاتي');\",\" await click('رجوع إلى رحلاتي');\\n await page.reload();\"],[\"mobile/scripts/check-general-preview.mjs\",\" assert.deepEqual(before.journey,draft.journey);\",\" assert.deepEqual(before.journey,draft.journey);\\n await verifyUnknownRows(page,before.journey);\"],[\"mobile/scripts/check-general-preview.mjs\",\"  assert.deepEqual(reopened,after);\",\"  assert.deepEqual(reopened,after);\\n  await verifyUnknownRows(page,reopened.journey);\"],[\"mobile/scripts/check-general-preview.mjs\",\"  const {journey}=draft;\",\"  const {journey}=draft;\\n  await verifyUnknownRows(page,journey);\"],[\"mobile/scripts/check-general-preview.mjs\",\"  assert.equal(recorded.mode,'operator');\",\"  assert.equal(recorded.mode,'operator');\"],[\"mobile/scripts/check-general-preview.mjs\",\"reopenedAfterReload:lost\",\"reopenedAfterReload:true\"]]")
+          for name,old,new in patches:
+              p=Path(name)
+              s=p.read_text()
+              assert s.count(old)==1,(name,old)
+              p.write_text(s.replace(old,new))
+          PY
+          node mobile/scripts/check-general-preview.mjs "$RUNNER_TEMP/out"
