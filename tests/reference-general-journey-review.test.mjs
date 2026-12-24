@@ -517,6 +517,23 @@ test('main excursion segments themselves connect evidenced day and visit anchors
  const mixedReview=review(s,wrap(mixed));
  assert.equal(mixedReview.canSave,true,JSON.stringify(mixedReview.issues));
  assert.deepEqual(mixedReview.claims,mixed);
+ // Actual reported acceptance shape: local legs join only the two
+ // interior main-segment endpoints, and main travel bounds the whole day.
+ const within=structuredClone(v),exactDay=within.days[1];
+ exactDay.start=600;exactDay.end=960;
+ exactDay.visits[0].place={...place('Museum nearby'),address:'5 Museum Road'};
+ exactDay.legs=[
+  {...localLeg('interior-in','out1:to','v1',10),departAt:'2027-04-07T11:00:00+09:00',arriveAt:'2027-04-07T11:10:00+09:00'},
+  {...localLeg('interior-out','v1','back1:from',10),departAt:'2027-04-07T14:20:00+09:00',arriveAt:'2027-04-07T14:30:00+09:00'}
+ ];
+ const exact=review(s,wrap(within));
+ assert.equal(exact.canSave,true,JSON.stringify(exact.issues));
+ assert.deepEqual(exact.claims,within);
+ assert.equal(exact.normalizedLegEndpoints.filter(x=>x.dayId===exactDay.id).length,2);
+ const missingInterior=structuredClone(within);missingInterior.days[1].legs.pop();
+ assert.equal(review(s,wrap(missingInterior)).canSave,false);
+ const wrongBoundary=structuredClone(within);wrongBoundary.days[1].startPlace={...place('Another place'),address:'4 Station Road'};
+ assert.equal(review(s,wrap(wrongBoundary)).canSave,false);
  const travelOnly=structuredClone(v);travelOnly.days[1].visits=[];
  const travelReview=review(s,wrap(travelOnly));
  assert.equal(travelReview.canSave,true);

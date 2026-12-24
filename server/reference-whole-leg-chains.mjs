@@ -66,7 +66,10 @@ function provenMainEdge(day,segment,outward,anchors){
 }
 function mergeDailyMainPath(day,main){
  const start=day.id+':start',end=day.id+':end';
- const boundary=id=>id==='start'?start:id==='end'?end:id;
+ const boundary=id=>{
+  if(id==='start')return start;
+  return id==='end'?end:id;
+ };
  const path=[];let local=0,major=0,cursor=start;
  while(local<day.legs.length||major<main.length){
   const daily=day.legs[local],segment=main[major];

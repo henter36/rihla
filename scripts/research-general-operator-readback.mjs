@@ -18,7 +18,10 @@ function privateFile(path,optional=false){
   const info=lstatSync(path);
   if(!info.isFile()||info.nlink!==1||!privateOwned(info))throw invalid();
   return true;
- }catch(error){if(optional&&error.code==='ENOENT')return false;throw error}
+ }catch(error){
+  if(optional&&error.code==='ENOENT'){return false}
+  throw error;
+ }
 }
 function readDatabase(directory,name,optional=false){
  const path=join(directory,name);
@@ -39,6 +42,10 @@ function eventWindow(db,row,receipt){
  const next=db.prepare('SELECT MIN(claimed_at) AS at FROM general_operator_requests WHERE claimed_at>?').get(row.claimed_at).at;
  return [row.claimed_at,Math.min(next??Infinity,row.claimed_at+receipt.timeoutMs+60000)];
 }
+function windowAssociation(rows){
+ if(rows.length===1)return 'time_window_only';
+ return rows.length?'ambiguous':'no_event';
+}
 function usageEvidence(db,state,window){
  const id=state.diagnostic?.usageAttemptId;
  if(!db)return {association:'ledger_missing',event:null,candidates:0};
@@ -49,12 +56,12 @@ function usageEvidence(db,state,window){
  // Older rows lack an attempt ID. A unique time-window candidate is useful
  // for diagnosis but never establishes an exact billing association.
  const rows=db.prepare("SELECT id,started_at,finished_at,outcome,input_tokens,cached_tokens,output_tokens,reasoning_tokens,search_calls,estimated_usd FROM usage_events WHERE provider='openai' AND operation='discovery' AND started_at>=? AND started_at<? ORDER BY started_at LIMIT 2").all(...window);
- return {association:rows.length===1?'time_window_only':rows.length?'ambiguous':'no_event',event:rows.length===1?rows[0]:null,candidates:rows.length};
+ return {association:windowAssociation(rows),event:rows.length===1?rows[0]:null,candidates:rows.length};
 }
 function operationsEvidence(db,window){
  if(!db)return {association:'ledger_missing',event:null};
  const rows=db.prepare("SELECT outcome,category,at,duration_ms FROM ops_events WHERE operation='provider_openai_discovery' AND at>=? AND at<? ORDER BY at LIMIT 2").all(...window);
- return {association:rows.length===1?'time_window_only':rows.length?'ambiguous':'no_event',event:rows.length===1?rows[0]:null};
+ return {association:windowAssociation(rows),event:rows.length===1?rows[0]:null};
 }
 function replay(snapshot,original){
  if(!original?.response)return null;
