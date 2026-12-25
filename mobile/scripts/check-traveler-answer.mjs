@@ -4,11 +4,11 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
-import {openAnswerReplayWeb} from './general-web-host.mjs';
-import {enterTravelerWeb} from './general-browser.mjs';
-import {answerReplay} from './answer-replay.mjs';
+import {DatabaseSync} from 'node:sqlite';
+import {startGeneralOperator,enterTravelerWeb} from './general-browser.mjs';
+import {openGeneralOperatorAccess} from '../../server/reference-general-operator-access.mjs';
 import {openGeneralOperatorArchive} from '../../server/reference-general-operator-archive.mjs';
-import {buildTravelerAnswerCandidate} from '../../server/reference-traveler-answer-definition.mjs';
+import {jsonHash} from '../../server/reference-general-rehearsal-record.mjs';
 const evidence=[{claim:'Private evidence claim',basis:'published',url:'https://example.test/price',excerpt:'Private evidence excerpt',observedAt:'2026-12-25'}];
 const origin={city:'الرياض',country:'السعودية',zone:'Asia/Riyadh'};
 const madrid={city:'مدريد',country:'إسبانيا',zone:'Europe/Madrid'};
@@ -42,11 +42,59 @@ function sample(){
    schedule,optionalIdeas:[entry('Unconfirmed event',null,null,park)],note:null}],
   unresolved:['أسعار الطيران غير محسومة'],notes:['No confirmed booking']};
 }
-const context={ownedAppointments:[{title:'Fixed museum',place:'Fixed museum',date:'2027-05-05',start:600,durationMinutes:60,zone:madrid.zone,id:'internal'}],
- startDate:'2027-05-04',endDate:'2027-05-08'};
-const previous={model:'synthetic',input:JSON.stringify(context),store:false,tools:[{type:'web_search'}],max_tool_calls:40,
- instructions:'old',text:{format:{name:'rihla_reference_general_journey_v4'}}};
-const wrap=answer=>({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(answer)}]}]});
+const model='gpt-test-only',owner='web-owner';
+const rates={inputUsdPerMillion:1,cachedUsdPerMillion:0.1,outputUsdPerMillion:2,searchUsdPerCall:0.01};
+function operator(directory){
+ const now=Date.now();
+ const response={id:'web-synthetic',status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(sample())}]}],
+  usage:{input_tokens:100,output_tokens:200,input_tokens_details:{cached_tokens:0},output_tokens_details:{reasoning_tokens:20}}};
+ const bytes=Buffer.from(JSON.stringify(response,null,2));
+ let calls=0;
+ const grant={storageDirectory:directory,ownerId:owner,model,scope:'operator_test',grantId:randomUUID(),decisionRef:'synthetic-web',
+  ratesFingerprint:jsonHash(rates),approvedAt:now-10000,expiresAt:now+3600000,maxRequests:1,perRequestMicros:10000000,
+  totalMicros:10000000,timeoutMs:900000,requestFingerprints:null,inputTokenAllowance:500000};
+ const access=openGeneralOperatorAccess(directory,{model,testOnly:true,travelerAnswer:true,grant,
+  env:{RIHLA_OPENAI_RATES_JSON:JSON.stringify({[model]:rates})},
+  testTransport:async(body,callbacks)=>{
+   assert.equal(++calls,1);
+   assert.equal(body.text.format.name,'rihla_traveler_answer_v1');
+   callbacks.onRawResponse(bytes,{httpStatus:200,providerRequestId:null});
+   return response;
+  }});
+ return {access,verify(requestId){
+  assert.equal(calls,1);
+  const database=new DatabaseSync(join(directory,'general-operator-test.sqlite'),{readOnly:true});
+  try{
+   const rows=database.prepare('SELECT owner_id,body FROM owned_trips').all();
+   assert.equal(rows.length,1);assert.equal(rows[0].owner_id,owner);
+   const record=JSON.parse(rows[0].body);
+   assert.equal(record.schemaVersion,6);assert.equal(record.trip.requestId,requestId);
+   assert.equal(record.trip.revision,3);assert.equal(record.trip.edits.length,1);
+   const receipt=JSON.parse(database.prepare('SELECT receipt FROM general_operator_requests WHERE request_id=?').get(requestId).receipt);
+   assert.deepEqual(openGeneralOperatorArchive(directory).read(receipt).bytes,bytes);
+  }finally{database.close()}
+ }};
+}
+async function submit(page,click){
+ const fill=(name,value)=>click(page.getByRole('textbox',{name,exact:true}),value);
+ await fill('إلى أين؟',madrid.city);await click('ابدأ');
+ await click('تحديد التواريخ (اختياري)');
+ for(const day of ['2027-05-04','2027-05-08']){
+  const target=page.getByRole('button',{name:day,exact:true});
+  for(let n=0;n<6&&!await target.count();n++)await click('الشهر التالي');
+  await click(day);
+ }
+ await fill('المنطقة الزمنية للبرنامج والمواعيد',madrid.zone);
+ await click(page.getByRole('button',{name:/تفاصيل إضافية/}));
+ await click('+ أضف موعدًا ثابتًا');
+ await fill('اسم الموعد','Fixed museum');await fill('المكان','Fixed museum');
+ await click(page.getByText(/^اليوم 2 ·/));
+ await click(page.getByRole('radiogroup',{name:'الوقت: الساعة',exact:true}).getByRole('radio',{name:'الساعة 10',exact:true}));
+ await click('أضفه');
+ const start=performance.now();
+ await click('اقترح البرنامج');
+ return start;
+}
 async function checkClock(page){
  const clocks=page.getByTestId('travel-clock');
  assert.deepEqual(await clocks.allTextContents(),['04:00 (UTC+03:00)','09:00 (UTC+02:00)','10:00 (UTC+02:00)','17:00 (UTC+03:00)']);
@@ -63,40 +111,50 @@ async function checkClock(page){
 }
 async function exercise(browser,loss,viewport){
  const root=mkdtempSync(join(tmpdir(),'rihla-answer-'));
- const candidate=buildTravelerAnswerCandidate(previous);
- const receipt={receiptId:randomUUID(),scope:'single_operator_test_request',binding:{requestFingerprint:candidate.requestFingerprint},issuedAt:1};
- const bytes=Buffer.from(JSON.stringify(wrap(sample()),null,2));
- const archive=openGeneralOperatorArchive(root);
- archive.write(receipt,bytes,{receivedAt:2});
+ const fixture=operator(root);
+ let access=fixture.access,requestId;
  const launches=[],writes=[];
- let page,web,clicks=0;
+ let page,web,submittedAt,clicks=0;
  const button=name=>page.getByRole('button',{name,exact:true});
- async function click(name){await button(name).click();clicks++}
+ async function click(target,value){
+  const control=typeof target==='string'?button(target):target;
+  if(value===undefined)await control.click();
+  else await control.fill(value);
+  clicks++;
+ }
  async function launch(){
-  const trips=answerReplay(root,receipt,candidate);
-  assert.deepEqual(trips.draft().view.lodging[0].options[0].pricePerNight.evidence,evidence);
-  web=await openAnswerReplayWeb(process.argv[2],trips,loss?['save','edit']:[]);
+  if(requestId)access=openGeneralOperatorAccess(root,{testOnly:true,model,reopen:true,recoveryOnly:true});
+  web=await startGeneralOperator(process.argv[2],{access,owner,requestId,testOnly:true,recoveryOnly:!!requestId},
+   {dropStages:loss?['run','save','edit']:[]});
   page=await browser.newPage({serviceWorkers:'block',viewport});
   page.setDefaultTimeout(9000);
   page.on('pageerror',e=>console.error(e.message.slice(0,150)));
   page.on('request',r=>{if(r.method()==='POST')writes.push(new URL(r.url()).pathname)});
   launches.push(web);
+  const session=page.waitForResponse(r=>r.url().endsWith('/general/sessions')).then(r=>r.json());
   await enterTravelerWeb(page,web);
+  const initial=await session;
+  if(requestId)assert.equal(initial.requestId,requestId);
+  else{
+   requestId=initial.requestId;
+   submittedAt=await submit(page,click);
+  }
  }
  async function check(){
   await page.getByTestId('traveler-program').waitFor();
   const content=await page.getByTestId('traveler-program').innerText();
   for(const text of ['رحلة عائلية إلى مدريد','Carrier A','Carrier B','Carrier C','Carrier D','Hotel A','Hotel B','100 EUR','للغرفة في الليلة','تقديري','25 ديسمبر 2026',
    'Fixed museum','10:00','11:00','Rest','To park','Unconfirmed event','أسعار الطيران غير محسومة','No confirmed booking',
-   'وسيلة التنقل غير محددة','4 مايو 2027','8 مايو 2027','مشي','طيران','رابط الحجز'])assert.ok(content.includes(text),text);
+   'لم يرد برنامج لهذه الفترة · 6 مايو 2027 · 7 مايو 2027','وسيلة التنقل غير محددة','4 مايو 2027','8 مايو 2027','مشي','طيران','رابط الحجز'])assert.ok(content.includes(text),text);
   assert.doesNotMatch(content,/https?:|Private evidence|\b(?:walk|flight)\b|\d{4}-\d{2}-\d{2}T/i);
   assert.equal(await page.getByTestId('visit-no-photo').count(),0);
   await checkClock(page);
  }
  try{
-  const start=performance.now();
-  await launch();await check();
-  const ms=Math.round(performance.now()-start);
+  await launch();
+  await page.getByTestId('traveler-program').waitFor();
+  const ms=Math.round(performance.now()-submittedAt);
+  await check();
   if(!loss&&process.env.RIHLA_PHONE_PROOF==='1'){
    const card=page.getByTestId('travel-option').first();
    await card.scrollIntoViewIfNeeded();
@@ -105,8 +163,10 @@ async function exercise(browser,loss,viewport){
   await click('احفظ في رحلاتي');
   await page.getByText('مسودة محفوظة',{exact:true}).waitFor();
   await check();
-  assert.deepEqual(web.dropped(),loss?['save']:[]);
-  await page.close();await web.close();launches.pop();
+  assert.deepEqual(web.dropped(),loss?['run','save']:[]);
+  assert.deepEqual(access.forOwner(owner).trips.list()[0].view.lodging[0].options[0].pricePerNight.evidence,evidence);
+  assert.equal(access.forOwner('another-owner').trips.list().length,0);
+  await page.close();await web.close();launches.pop();access.close();access=null;
   await launch();await click('افتح البرنامج');await check();
   assert.equal(await button('احفظ في رحلاتي').count(),0);
   assert.equal(await page.getByRole('button',{name:/غيّر وقت Fixed museum/}).count(),0);
@@ -114,21 +174,23 @@ async function exercise(browser,loss,viewport){
   await page.getByText(/12:45\u2069 — \u206613:15/).waitFor();
   await check();
   assert.deepEqual(web.dropped(),loss?['edit']:[]);
-  await page.close();await web.close();launches.pop();
+  await page.close();await web.close();launches.pop();access.close();access=null;
   await launch();await click('افتح البرنامج');await check();
   await page.getByText(/12:45\u2069 — \u206613:15/).waitFor();
   await page.getByText(/10:00\u2069 — \u206611:00/).waitFor();
-  assert.deepEqual(archive.read(receipt).bytes,bytes);
+  fixture.verify(requestId);
   const actions=writes.filter(p=>p!=='/general/sessions');
+  assert.deepEqual(actions.splice(0,3),['/general/preview','/general/finalize','/general/run']);
   assert.equal(actions.length,2);
-  assert.equal(actions[0],'/itineraries/'+receipt.receiptId+'/approve');
+  assert.equal(actions[0],'/itineraries/'+requestId+'/approve');
   assert.match(actions[1],/^\/trips\/[a-f0-9-]+\/reference-visit-edit\/approve$/);
-  console.log({viewport,loss,ms,clicks,saves:1,edits:1,dispatches:0,unchanged:true});
+  console.log({viewport,loss,tableMs:ms,interactions:clicks,ownedTrips:1,revision:3,edits:1,syntheticCalls:1,paidCalls:0,unchanged:true});
  }catch(error){
   console.error(await page?.locator('body').innerText().then(t=>t.slice(0,350)).catch(()=>''));throw error;
  }finally{
   await page?.close();
   for(const host of launches)await host.close();
+  access?.close();
   rmSync(root,{recursive:true,force:true});
  }
 }

@@ -25,6 +25,17 @@ function localText(value){
 }
 const {sameJson}=require('./program-refresh.cjs');
 const causes={
+ APPOINTMENT_TRAVEL_CONFLICT:'وقت السفر يتعارض مع موعد ثابت',
+ APPOINTMENT_WINDOW_UNRESOLVED:'تعذر التحقق من توافق السفر مع الموعد الثابت',
+ DAY_AFTER_DEPARTURE:'أنشطة في المدينة بعد مغادرتها',
+ DAY_COVERAGE_UNRESOLVED:'لم يرد برنامج لهذه الفترة',
+ DAY_DATE_DUPLICATE:'تكرر التاريخ في الجدول',
+ ENTRY_DURATION_UNRESOLVED:'مدة الفقرة لا تطابق وقت البداية والنهاية',
+ ENTRY_TIME_BASIS_UNRESOLVED:'اختلاف طريقة تسجيل الأوقات يمنع التحقق من التداخل',
+ PERIOD_BEFORE_REQUEST:'تبدأ الرحلة المقترحة قبل تاريخ الطلب',
+ PERIOD_DURATION_UNRESOLVED:'المدة المقترحة تختلف عن المدة المطلوبة',
+ PERIOD_UNRESOLVED:'تاريخ بداية الرحلة أو نهايتها غير محسوم',
+ TRAVEL_DURATION_UNRESOLVED:'مدة السفر لا تطابق وقت المغادرة والوصول',
  APPOINTMENT_DATE_CONFLICT:'تغيّر تاريخ الموعد الثابت',APPOINTMENT_TIME_CONFLICT:'تغيّر وقت الموعد الثابت',
  APPOINTMENT_TIMING_UNRESOLVED:'توقيت الموعد الثابت يحتاج مراجعة',APPOINTMENT_UNRESOLVED:'لم يتضح موضع الموعد الثابت',
  DAY_LODGING_UNRESOLVED:'المبيت غير مرتبط بخيار محدد',DAY_STOP_UNRESOLVED:'محطة اليوم غير محسومة',
@@ -36,6 +47,10 @@ const causes={
  TRAVEL_TIME_CONFLICT:'تعارض في أوقات السفر',TRAVEL_TIMING_UNRESOLVED:'أوقات السفر غير محسومة'
 };
 function explain(view,{code,id}){
+ if(code==='DAY_COVERAGE_UNRESOLVED'){
+  const dates=typeof id==='string'?id.split('/').map(value=>fullDate(value)).filter(Boolean):[];
+  return [causes[code],...new Set(dates)].join(' · ');
+ }
  const day=view.days.find(d=>d.id===id||d.schedule.some(e=>e.id===id));
  const item=day?.schedule.find(e=>e.id===id);
  const stay=view.lodging.find(s=>s.id===id);

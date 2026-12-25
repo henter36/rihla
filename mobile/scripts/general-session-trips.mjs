@@ -1,5 +1,6 @@
 // Adapt the authenticated V4 HTTP responses to existing traveler views.
 // No local trip persistence, no reconstruction from a profile or approval body.
+import {answerSummary,answerModel,saveAnswer,changeAnswer} from './traveler-answer-session.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {projectUnverifiedReferenceDraft} from '../../server/reference-draft-projection.mjs';
 
@@ -73,7 +74,15 @@ export function sessionTrips(host){
  const {trips}=host;
  let reviewed;
  async function draft(){
-  const {claims,context,review,response,activityMedia}=await host.result();
+  const result=await host.result();
+  const {claims,context,review,response,activityMedia,travelerAnswer}=result;
+  if(Object.hasOwn(result,'travelerAnswer')){
+   reviewed=null;
+   if(!travelerAnswer)return {requestId:host.id,revision:1,status:'original_only'};
+   requireMatch(travelerAnswer.requestId===host.id&&travelerAnswer.revision===1);
+   reviewed=structuredClone(travelerAnswer);
+   return travelerAnswer;
+  }
   if(claims?.result==='needs_input'){
    reviewed=null;
    return {...projectUnverifiedReferenceDraft(claims),requestId:host.id,bookingExecuted:false};
@@ -88,6 +97,7 @@ export function sessionTrips(host){
  async function model(key){
   const trip=await trips.detail(key);
   requireMatch(trip?.requestId===host.id&&trip.id===key&&Number.isSafeInteger(trip.revision));
+  if(trip.status==='projected')return answerModel(trip);
   const {context,response,activityMedia}=await host.result();
   const decision=decisions.readiness(trip,trip.readiness);
   return {...mediaFor(activityMedia,host.id),...(decision?{decision}:{}),id:key,kind:'private_reference_trip',requestId:host.id,revision:trip.revision,journey:projected(trip.plan,context.input,trip.normalizedLegEndpoints,host.mode,response,trip.dateProposal)};
@@ -95,10 +105,15 @@ export function sessionTrips(host){
  async function list(){
   const items=await trips.list();
   const matching=items.filter(item=>item.requestId===host.id);
-  return {trips:await Promise.all(matching.map(async item=>summary(await model(item.id))))};
+  return {trips:await Promise.all(matching.map(async item=>{
+   const current=await model(item.id);
+   return current.status==='projected'?answerSummary(current):summary(current);
+  }))};
  }
  async function save(body){
-  const {claims,review}=await host.result();
+  const result=await host.result();
+  if(Object.hasOwn(result,'travelerAnswer'))return saveAnswer(host,body,reviewed,result);
+  const {claims,review}=result;
   const decision=decisions.readiness(review,'preview');
   const saveMode=decision?'draft':'planning';
   requireMatch(isDeepStrictEqual(body,{saveMode,baseRevision:1,acceptTentativeActivities:true}));
@@ -122,6 +137,7 @@ export function sessionTrips(host){
   const command={...fields,tripId:key};
   const current=await model(key);
   requireMatch(current.revision===command.baseRevision);
+  if(current.status==='projected')return changeAnswer(trips,current,action,body);
   if(action==='approve')return trips.approve(command,previewFingerprint);
   const reply=await trips.preview(command);
   const impact=impactFor(current.journey,command);

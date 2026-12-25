@@ -360,6 +360,9 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  // picking or route review here, those are the model's (owner, 11 Dec).
  const stepFor=d=>rv.fromDraft(d)?'plan':'draft';
  const showDraft=(d,id)=>{
+  if(previewOnly&&d!=null&&d.requestId===id&&['projected','original_only'].includes(d.status)&&api.openAnswer){
+   api.openAnswer();return;
+  }
   if(previewOnly&&d?.status==='needs_input'&&d.requestId===id&&typeof d.question==='string'){
    setOutcome({title:'نحتاج معلومة منك',question:d.question,reviewText:d.reason,hint:'لم يُنشأ برنامج أو يُنفّذ حجز.'});
    setStep('outcome');

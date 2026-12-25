@@ -67,7 +67,7 @@ async function openGeneralWebSource(host){
   recover:()=>checked(get('/general/sessions/'+encodeURIComponent(active.requestId))),
   read:()=>get('/itineraries/'+active.requestId)};
  const hasTrip=session.locked&&(await get('/me/trips')).trips.length>0;
- const answerReplay=session.mode==='rehearsal'&&session.recoveryOnly&&session.locked&&session.status==='traveler_answer_archived';
- return {get,post,generalPreview,generalSaved:hasTrip,visitEdit:editApi(call),...(answerReplay?{answerReplay:true}:{})};
+ return {get,post,generalPreview,generalSaved:hasTrip,visitEdit:editApi(call),
+  get travelerAnswer(){return active.mode==='operator'&&active.locked&&active.status==='completed'&&active.travelerAnswer===true}};
 }
 module.exports={openGeneralWebSource};
