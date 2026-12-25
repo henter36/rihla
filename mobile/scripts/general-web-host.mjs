@@ -31,6 +31,8 @@ function travelerApi(host){
   throw denied(404);
  }
  async function post(path,body){
+  const promotion=/^\/trips\/([a-f0-9-]+)\/approve-draft$/.exec(path);
+  if(promotion)return trips.promote(promotion[1],body);
   if(path==='/itineraries/'+host.id+'/approve')return trips.save(body);
   const match=/^\/trips\/([a-f0-9-]+)\/reference-visit-edit\/(preview|approve)$/.exec(path);
   if(match)return trips.edit(match[1],match[2],body);
@@ -55,6 +57,7 @@ function send(res,status,data){
  res.end(JSON.stringify(data));
 }
 function lossStage(path){
+ if(path.endsWith('/approve-draft'))return 'promote';
  if(path==='/general/finalize')return 'finalize';
  if(path==='/general/run')return 'run';
  if(path.endsWith('/reference-visit-edit/approve'))return 'edit';

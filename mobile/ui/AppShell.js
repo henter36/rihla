@@ -6,6 +6,7 @@ import * as Clipboard from 'expo-clipboard';
 import {useFonts,IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold} from '@expo-google-fonts/ibm-plex-sans-arabic';
 import {Banner,Button,TabBar,Txt} from './components';
 import WishSearch from './screens/WishSearch';
+import GeneralDecision from './GeneralDecision';
 import PartialDraft from './screens/PartialDraft';
 import TripsScreen from './screens/TripsScreen';
 import DatedFixtureSession from './DatedFixtureSession';
@@ -114,7 +115,7 @@ function ReferenceDays({program,plan,onBack,onOpenUrl:onError,source,onUpdated,o
  const details=editable?{...activity,flags:activity.flags.filter(label=>label!=='للعرض فقط')}:activity;
  if(activity)return <ActivityScreen view={details} onRemove={editable?()=>{onBegin();setEditing(true)}:undefined} album={null} request={null} onBack={()=>setVisit(null)} onError={onError}/>;
  const visitEdit=Platform.OS==='web'&&source?.visitEdit?{api:source.visitEdit,model:program.model,onUpdated,onBegin}:null;
- return <DayScreen view={view} tripTitle={program.title||'رحلتي'} visitEdit={visitEdit} readOnly={source?.calibrationReadOnly} journey={journey} onSelectDay={setDayId} onBack={onBack}
+ return <DayScreen view={view} tripTitle={program.title||'رحلتي'} decision={<GeneralDecision key={program.model.revision} model={program.model} source={source} onUpdated={onUpdated}/>} visitEdit={visitEdit} readOnly={source?.calibrationReadOnly} journey={journey} onSelectDay={setDayId} onBack={onBack}
   gaps={mm.gapsView(program.gaps,Date.now(),view.dayId,program.tripId)} onOpenUrl={url=>openExternal(url,onError)}
   onOpenVisit={item=>setVisit({dayId:view.dayId,id:item.activityId})}
   lodgingLine={view.empty?null:`من ${view.startPlace} إلى ${view.endPlace}`}/>;

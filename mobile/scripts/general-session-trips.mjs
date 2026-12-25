@@ -3,6 +3,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {projectUnverifiedReferenceDraft} from '../../server/reference-draft-projection.mjs';
 
+import decisions from '../ui/general-readiness.cjs';
 import planCoverage from '../ui/plan-coverage.cjs';
 import {modelDetails} from './general-model-details.mjs';
 import {displayDays} from './general-display-endpoints.mjs';
@@ -64,14 +65,18 @@ export function sessionTrips(host){
  async function draft(){
   const {claims,context,review,response}=await host.result();
   const journey=projected(claims,context.input,review.normalizedLegEndpoints,host.mode,response);
-  reviewed=eligible(review)?claims:null;
-  return {status:'itinerary_draft',requestId:host.id,trip:{revision:1},canApprove:eligible(review),review,journey,bookingExecuted:false};
+  const decision=decisions.readiness(review,'preview');
+  const allowed=decision?decision.canSaveDraft:eligible(review);
+  reviewed=allowed?structuredClone(claims):null;
+  const flags=decision?{decision,canSaveDraft:decision.canSaveDraft,canApprove:decision.canApprove}:{canApprove:eligible(review)};
+  return {status:'itinerary_draft',requestId:host.id,trip:{revision:1},...flags,review,journey,bookingExecuted:false};
  }
  async function model(key){
   const trip=await trips.detail(key);
   requireMatch(trip?.requestId===host.id&&trip.id===key&&Number.isSafeInteger(trip.revision));
   const {context,response}=await host.result();
-  return {id:key,kind:'private_reference_trip',requestId:host.id,revision:trip.revision,journey:projected(trip.plan,context.input,trip.normalizedLegEndpoints,host.mode,response)};
+  const decision=decisions.readiness(trip,trip.readiness);
+  return {...(decision?{decision}:{}),id:key,kind:'private_reference_trip',requestId:host.id,revision:trip.revision,journey:projected(trip.plan,context.input,trip.normalizedLegEndpoints,host.mode,response)};
  }
  async function list(){
   const items=await trips.list();
@@ -79,12 +84,22 @@ export function sessionTrips(host){
   return {trips:await Promise.all(matching.map(async item=>summary(await model(item.id))))};
  }
  async function save(body){
-  requireMatch(isDeepStrictEqual(body,{saveMode:'planning',baseRevision:1,acceptTentativeActivities:true}));
   const {claims,review}=await host.result();
-  requireMatch(eligible(review)&&isDeepStrictEqual(claims,reviewed));
+  const decision=decisions.readiness(review,'preview');
+  const saveMode=decision?'draft':'planning';
+  requireMatch(isDeepStrictEqual(body,{saveMode,baseRevision:1,acceptTentativeActivities:true}));
+  requireMatch((decision?decision.canSaveDraft:eligible(review))&&reviewed&&isDeepStrictEqual(claims,reviewed));
   const {binding}=await host.recover();
-  const receipt=await trips.save(binding);
+  const receipt=decision?await trips.save(binding,'draft'):await trips.save(binding);
   requireMatch(receipt.status==='saved'&&receipt.bookingExecuted===false&&receipt.trip?.id);
+  return receipt;
+ }
+ async function promote(key,body){
+  const current=await model(key);
+  requireMatch(decisions.canPromote(current)&&isDeepStrictEqual(body,{baseRevision:current.revision}));
+  const {binding}=await host.recover();
+  const receipt=await trips.save(binding,'approve',current.revision);
+  requireMatch(receipt.status==='saved'&&receipt.bookingExecuted===false&&receipt.trip?.id===key&&receipt.trip.revision===current.revision+1);
   return receipt;
  }
  async function edit(key,action,body){
@@ -100,5 +115,5 @@ export function sessionTrips(host){
    reply.previousStart===impact.previousStart&&Object.keys(command).every(k=>command[k]===reply[k]));
   return {...command,impact,previewFingerprint:reply.previewFingerprint,status:'visit_edit_preview',bookingExecuted:false};
  }
- return {draft,model,list,edit,save};
+ return {draft,model,list,edit,save,promote};
 }
