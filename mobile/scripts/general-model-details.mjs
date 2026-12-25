@@ -38,6 +38,8 @@ function responseEntries(response){
  return entries;
 }
 export function modelDetails({days,journey:j},response){
+ const bound=new Set(j.dayBindings.map(b=>b.lodgingGroupId));
+ const otherStays=j.lodging.filter(g=>!bound.has(g.id));
  return days.map((day,i)=>{
   const binding=j.dayBindings.find(b=>b.dayId===day.id);
   const stay=j.lodging.find(g=>g.id===binding?.lodgingGroupId);
@@ -45,7 +47,7 @@ export function modelDetails({days,journey:j},response){
    ...day.legs.map((leg,n)=>detail('الانتقال '+(n+1),leg,[leg.note])),
    ...day.preliminaryOptions.map(o=>detail(o.title,o)),detail('نهاية اليوم',day.endPlace),
    detail('المبيت',stay)];
-  if(i===0)entries.push(...responseEntries(response),detail('الذهاب',j.outbound),...j.intercity.map((leg,n)=>detail('السفر بين المدن '+(n+1),leg)));
+  if(i===0)entries.push(...responseEntries(response),...otherStays.map(g=>detail('مصادر المبيت',g)),detail('الذهاب',j.outbound),...j.intercity.map((leg,n)=>detail('السفر بين المدن '+(n+1),leg)));
   if(i===days.length-1)entries.push(detail('العودة',j.return));
   return {dayId:day.id,entries:entries.filter(e=>e.lines.length||e.sources.length)};
  });

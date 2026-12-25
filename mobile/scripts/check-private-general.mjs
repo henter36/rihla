@@ -10,12 +10,13 @@ import {exportGeneralOperatorWeb,restrictDesktopEnvironment} from '../../scripts
 import {openGeneralOperatorAccess} from '../../server/reference-general-operator-access.mjs';
 import {enterTravelerWeb,startGeneralOperator} from './general-browser.mjs';
 import {previewRecordedVisit} from './recorded-visit.mjs';
+import {clock,fullDate} from '../ui/format.cjs';
 import {journeyRows,legWindow} from '../ui/whole-journey.cjs';
 
 const {RIHLA_GENERAL_STORE:store,RIHLA_GENERAL_OWNER_ID:owner,RIHLA_PLAN_MODEL:model,CHROME_BIN:executablePath}=process.env;
 // With explicit labels an unrelated missing or blocked trip must not prevent replay.
-const supported=['CAL-09','CAL-10','CAL-11','CAL-12'];
-const labels=process.argv.length===2?supported:process.argv.slice(2);
+const supported=['CAL-09','CAL-10','CAL-11','CAL-12','CAL-14'];
+const labels=process.argv.length===2?supported.slice(0,4):process.argv.slice(2);
 const lookup='استرجع الطلب السابق دون بحث جديد';
 const database='general-operator.sqlite';
 const normalize=s=>s.replace(/[\s\u200e\u200f]+/g,' ').trim();
@@ -26,7 +27,7 @@ function originals(){
   const rows=claims.filter(c=>c.case===label);
   assert.equal(rows.length,1);
   const row=rows[0];
-  assert.ok(row.original?.sha256&&row.review?.canSave);
+  assert.ok(row.original?.sha256&&row.review);
   return row;
  });
 }
@@ -76,7 +77,38 @@ function originalSources(claims,response){
  }
  return urls;
 }
-function matchesRoute(journey,{claims,response},report){
+function checkAppointments(days,input){
+ const fixed=days.flatMap(day=>day.visits.filter(v=>v.kind==='protected')
+  .map(v=>({date:day.date,start:v.start,duration:v.durationMinutes,title:v.title,place:v.place.name})));
+ assert.deepEqual(fixed,input.fixedAppointments??[]);
+}
+async function inspectFixed(page,out,tag,day){
+ for(const [i,v] of day.visits.entries()){
+  if(v.kind!=='protected')continue;
+  const card=page.getByTestId('schedule-visit').filter({visible:true}).nth(i);
+  const text=await card.innerText();
+  assert.ok(text.includes(clock(v.start))&&text.includes(clock(v.start+v.durationMinutes)));
+  await capture(page,out,tag+'-fixed-'+i,card);
+ }
+}
+async function inspectGaps(page,out,step,j,report){
+ const dates=new Set(j.referencePlan.days.map(d=>d.date));
+ const gaps=[];
+ for(let t=Date.parse(j.startDate);t<=Date.parse(j.endDate);t+=86400000){
+  const date=new Date(t).toISOString().slice(0,10);
+  if(dates.has(date))continue;
+  gaps.push(date);
+  const notice=page.getByText(/البرنامج غير مكتمل/).filter({visible:true}).first();
+  assert.ok((await notice.innerText()).includes(fullDate(date)));
+  await capture(page,out,step+'-gap-'+gaps.length,notice);
+ }
+ report.incompleteDates=gaps.length;
+}
+function matchesRoute(journey,{claims,response,context},report){
+ checkAppointments(claims.days,context.input);
+ checkAppointments(journey.referencePlan.days,context.input);
+ assert.deepEqual(journey.pendingTravelDates,claims.journey.pendingTravelDates);
+ assert.deepEqual(journey.referencePlan.days.map(d=>d.date),claims.days.map(d=>d.date));
  const visible=new Set(journey.modelDetails.flatMap(d=>d.entries.flatMap(e=>e.sources)));
  const expected=originalSources(claims,response);
  report.originalSources=expected.size;
@@ -126,10 +158,12 @@ async function inspectDays(page,out,step,j,report){
   const lines=[...transfers,...rows.flatMap(r=>[r.title,...r.lines]),...options,...entries.flatMap(e=>e.lines),...urls];
   const missing=lines.filter(line=>!text.includes(normalize(line)));
   const tag=step+'-day-'+(index+1);
+  if(index===0)await inspectGaps(page,out,step,j,report);
+  await inspectFixed(page,out,tag,day);
   const check=await inspectTransfers(page,out,tag,day);
   report.days.push({tag,...check,options:options.length,legs:day.legs.length,sources:urls.size,missing:missing.length});
   await capture(page,out,tag,page.getByText('إجمالي تكلفة الرحلة غير محسوم',{exact:true}).first());
-  for(const [i,line] of [...new Set([...options,...rows.filter(r=>r.title.includes('العودة')).map(r=>r.title),...Array.from(urls).slice(0,1)])].entries()){
+  for(const [i,line] of [...new Set([...options,...rows.filter(r=>/الذهاب|العودة|^من |بلا جدول|لم يرد جدول/.test(r.title)).map(r=>r.title),...Array.from(urls).slice(0,1)])].entries()){
    const match=page.getByText(line,{exact:false}).first();
    if(await match.count())await capture(page,out,tag+'-detail-'+i,match);
   }
@@ -191,7 +225,6 @@ async function run(browser,site,settings,out,row,lost,report){
   report.withLossMs=Math.round(performance.now()-started-evidenceMs);
   report.throughTable=await count();
   await shot('03-table');
-  assert.ok(draft.canApprove);
   const api=settings.access.forOwner(owner);
   const raw=api.result(row.requestId);
   matchesRoute(draft.journey,raw,report);
@@ -199,12 +232,14 @@ async function run(browser,site,settings,out,row,lost,report){
   await inspectDays(page,out,'04',draft.journey,report);
   report.reviewInteractions=(await count())-report.throughTable;
   report.stage='save';
+  assert.ok(draft.canApprove);
   await page.getByRole('checkbox').click();
   await click(/احفظ/);
   await button('رجوع إلى رحلاتي').waitFor();
   await shot('05-saved',button('رجوع إلى رحلاتي'));
   await click('رجوع إلى رحلاتي');
   await button('افتح البرنامج').waitFor();
+  if(report.incompleteDates)await page.getByText(/البرنامج غير مكتمل/).waitFor();
   await shot('06-list',button('افتح البرنامج'));
   report.stage='open';
   const [before]=await Promise.all([read('/model'),click('افتح البرنامج')]);
@@ -243,11 +278,13 @@ async function run(browser,site,settings,out,row,lost,report){
   await enterTravelerWeb(page,web);
   const [again]=await Promise.all([read('/model'),click('افتح البرنامج')]);
   assert.deepEqual(again,after);
+  checkAppointments(again.journey.referencePlan.days,raw.context.input);
   assert.deepEqual(api.result(row.requestId).response,raw.response);
   assert.equal(api.recover(row.requestId).receipt.receiptId,row.receiptId);
   await page.getByText('إجمالي تكلفة الرحلة غير محسوم',{exact:true}).first().waitFor();
   await shot('10-reopened');
   report.reopenInteractions=await count();
+  await inspectGaps(page,out,'10',again.journey,report);
   assert.equal(report.forbidden,0);
   assert.equal(report.omittedSources,0);
   assert.ok(report.days.every(d=>d.missing===0&&d.rendered===d.legs&&d.mismatches.length===0));
