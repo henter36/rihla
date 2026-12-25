@@ -32,7 +32,8 @@ function sample(){
    schedule:[entry('transport','Walk','09:30','10:00',{from:hotel,to:museum,mode:'walk'}),
     entry('activity','Fixed museum','10:00','11:00',{place:museum,evidence}),
     entry('rest','Rest','11:00','11:30',{place:museum}),
-    entry('transport','To park','11:30','12:00',{from:museum,to:park,mode:null})],
+    entry('transport','To park','11:30','12:00',{from:museum,to:park,mode:null}),
+    entry('activity','Park visit','12:30','13:00',{place:park})],
    optionalIdeas:[entry('activity','Unconfirmed event',null,null,{place:park,note:'date not known'})],note:null}],
   unresolved:['Flight fares unknown'],notes:['No confirmed booking']};
 }
@@ -51,7 +52,7 @@ async function exercise(browser,loss){
  const button=name=>page.getByRole('button',{name,exact:true});
  async function click(name){await button(name).click();clicks++}
  async function launch(){
-  web=await openAnswerReplayWeb(process.argv[2],answerReplay(root,receipt,candidate),loss?['save']:[]);
+  web=await openAnswerReplayWeb(process.argv[2],answerReplay(root,receipt,candidate),loss?['save','edit']:[]);
   page=await browser.newPage({serviceWorkers:'block',viewport:{width:410,height:880}});
   page.setDefaultTimeout(9000);
   page.on('pageerror',e=>console.error(e.message.slice(0,150)));
@@ -77,9 +78,21 @@ async function exercise(browser,loss){
   await page.close();await web.close();launches.pop();
   await launch();await click('افتح البرنامج');await check();
   assert.equal(await button('احفظ في رحلاتي').count(),0);
+  assert.equal(await page.getByRole('button',{name:/غيّر وقت Fixed museum/}).count(),0);
+  await click('غيّر وقت Park visit إلى 12:45');
+  await page.getByText(/12:45 — 13:15/).waitFor();
+  await check();
+  assert.deepEqual(web.dropped(),loss?['edit']:[]);
+  await page.close();await web.close();launches.pop();
+  await launch();await click('افتح البرنامج');await check();
+  await page.getByText(/12:45 — 13:15/).waitFor();
+  await page.getByText(/10:00 — 11:00/).waitFor();
   assert.deepEqual(archive.read(receipt).bytes,bytes);
-  assert.deepEqual(writes.filter(p=>p!=='/general/sessions'),['/itineraries/'+receipt.receiptId+'/approve']);
-  console.log({loss,ms,clicks,saves:1,dispatches:0,unchanged:true});
+  const actions=writes.filter(p=>p!=='/general/sessions');
+  assert.equal(actions.length,2);
+  assert.equal(actions[0],'/itineraries/'+receipt.receiptId+'/approve');
+  assert.match(actions[1],/^\/trips\/[a-f0-9-]+\/reference-visit-edit\/approve$/);
+  console.log({loss,ms,clicks,saves:1,edits:1,dispatches:0,unchanged:true});
  }catch(error){
   console.error(await page?.locator('body').innerText().then(t=>t.slice(0,350)).catch(()=>''));throw error;
  }finally{
