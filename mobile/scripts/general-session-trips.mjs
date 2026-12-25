@@ -12,13 +12,13 @@ import {normalizeWholeReferenceEndpoints} from '../../server/reference-whole-end
 function requireMatch(ok){
  if(!ok)throw Object.assign(new Error('Rehearsal readback mismatch'),{status:409});
 }
-function projected(claims,input,endpoints,mode,response,activityMedia,proposal){
+function projected(claims,input,endpoints,mode,response,proposal){
  requireMatch(claims?.schemaVersion===4&&claims.result==='plan');
  const days=endpoints===undefined?legacyDays(claims):displayDays(claims.days,endpoints);
  const {plan}=projectUnverifiedReferenceDraft({...claims,days},{retainEvents:true});
  const dateProposal=claims.dateProposal??proposal;
  const route=JSON.parse(JSON.stringify(claims.journey,(key,value)=>key==='citations'?[]:value));
- return {...route,activityMedia:Array.isArray(activityMedia)?activityMedia:[],version:mode==='operator'?'general-v4':'synthetic-rehearsal',referencePlan:plan,modelDetails:modelDetails(claims,response),
+ return {...route,version:mode==='operator'?'general-v4':'synthetic-rehearsal',referencePlan:plan,modelDetails:modelDetails(claims,response),
   ...(dateProposal?{dateProposal}:{}),
   startDate:dateProposal?.startDate??input.startDate,endDate:dateProposal?.endDate??input.endDate,travelers:input.travelers??null,
   windows:input.travelerScenario??{},bookingExecuted:false};
@@ -30,6 +30,11 @@ function legacyDays(claims){
   travelSegments:[route.outbound.segment,...route.intercity,route.return.segment].filter(Boolean)};
  const {days}=normalizeWholeReferenceEndpoints({journey,days:structuredClone(claims.days)}).plan;
  return days;
+}
+function mediaFor(activityMedia,requestId){
+ if(!Array.isArray(activityMedia))return {};
+ const rows=activityMedia.filter(row=>row?.requestId===requestId);
+ return rows.length?{activityMedia:rows}:{};
 }
 function summary({id,revision,requestId,journey:j,decision}){
  const days=j.referencePlan.days;
@@ -67,19 +72,23 @@ export function sessionTrips(host){
  let reviewed;
  async function draft(){
   const {claims,context,review,response,activityMedia}=await host.result();
-  const journey=projected(claims,context.input,review.normalizedLegEndpoints,host.mode,response,activityMedia,review.dateProposal);
+  if(claims?.result==='needs_input'){
+   reviewed=null;
+   return {...projectUnverifiedReferenceDraft(claims),requestId:host.id,bookingExecuted:false};
+  }
+  const journey=projected(claims,context.input,review.normalizedLegEndpoints,host.mode,response,review.dateProposal);
   const decision=decisions.readiness(review,'preview');
   const allowed=decision?decision.canSaveDraft:eligible(review);
   reviewed=allowed?structuredClone(claims):null;
   const flags=decision?{decision,canSaveDraft:decision.canSaveDraft,canApprove:decision.canApprove}:{canApprove:eligible(review)};
-  return {status:'itinerary_draft',requestId:host.id,trip:{revision:1},...flags,review,journey,bookingExecuted:false};
+  return {...mediaFor(activityMedia,host.id),status:'itinerary_draft',requestId:host.id,trip:{revision:1},...flags,review,journey,bookingExecuted:false};
  }
  async function model(key){
   const trip=await trips.detail(key);
   requireMatch(trip?.requestId===host.id&&trip.id===key&&Number.isSafeInteger(trip.revision));
   const {context,response,activityMedia}=await host.result();
   const decision=decisions.readiness(trip,trip.readiness);
-  return {...(decision?{decision}:{}),id:key,kind:'private_reference_trip',requestId:host.id,revision:trip.revision,journey:projected(trip.plan,context.input,trip.normalizedLegEndpoints,host.mode,response,activityMedia,trip.dateProposal)};
+  return {...mediaFor(activityMedia,host.id),...(decision?{decision}:{}),id:key,kind:'private_reference_trip',requestId:host.id,revision:trip.revision,journey:projected(trip.plan,context.input,trip.normalizedLegEndpoints,host.mode,response,trip.dateProposal)};
  }
  async function list(){
   const items=await trips.list();

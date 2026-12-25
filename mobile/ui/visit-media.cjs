@@ -1,16 +1,27 @@
-// Owner-supplied, reviewed media only. A link cited in a plan is not a photo.
-function cover(media,day,visit){
- if(!Array.isArray(media))return null;
- const matches=media.filter(m=>m!=null&&m.dayId===day.id&&m.visitId===visit.id&&
-  m.city===day.city&&m.placeName===visit.place?.name&&m.placeName&&m.placeVerified===true);
+// Only the trusted host can bind a visit to a public catalog item. A model
+// citation, place name or visit ID alone never authorizes an image lookup.
+const item=/^(venue|session):[a-f0-9]{64}$/;
+const nonempty=value=>typeof value==='string'&&value.trim()!=='';
+function approved(image,now){
+ if(!image||image.delivery!=='remote_only'||image.referrerPolicy!=='no-referrer')return false;
+ if(!nonempty(image.attribution)||!nonempty(image.licenseLabel)||!(Date.parse(image.validUntil)>now))return false;
+ try{
+  const url=new URL(image.url);
+  return url.protocol==='https:'&&!url.username&&!url.password&&!url.search&&!url.hash;
+ }catch{return false}
+}
+function cover(media,subject,now=Date.now()){
+ if(!Array.isArray(media)||!subject.dayId||!subject.visitId)return null;
+ const matches=media.filter(m=>m!=null&&m.dayId===subject.dayId&&m.visitId===subject.visitId);
  if(matches.length!==1)return null;
- const [photo]=matches;
- if(photo.license?.display!==true||!photo.license.attribution?.trim()||!photo.alt?.trim())return null;
- if(typeof photo.uri!=='string'||!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(photo.uri))return null;
- return {uri:photo.uri,alt:photo.alt,credit:photo.license.attribution};
+ const [binding]=matches;
+ if(binding.identityVerified!==true||!item.test(binding.itemId)||!Array.isArray(binding.displayImages))return null;
+ const image=binding.displayImages.find(row=>approved(row,now));
+ if(!image)return null;
+ return {uri:image.url,validUntil:image.validUntil,credit:image.attribution+' · '+image.licenseLabel};
 }
 function visitMedia(journey,day,visit){
  const details=journey.modelDetails?.find(d=>d.dayId===day.id)?.entries.find(e=>e.visitId===visit.id);
- return {city:day.city,photo:cover(journey.activityMedia,day,visit),sources:details?.sources??[],lines:details?.lines??[]};
+ return {title:visit.title,city:day.city,dayId:day.id,visitId:visit.id,sources:details?.sources??[],lines:details?.lines??[]};
 }
 module.exports={cover,visitMedia};

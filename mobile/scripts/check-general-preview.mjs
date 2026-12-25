@@ -391,9 +391,15 @@ async function periodProbe(browser,description){
   await page.getByTestId('traveler-program').waitFor();
   const firstTableMs=Date.now()-start,throughTable=interactions.get(page);
   if(process.env.RIHLA_UI_PROOF)await capture(page,reason,'period');
-  await saveAndEdit(page,draft,description,web);
+  const edit=await saveAndEdit(page,draft,description,web);
   await reason.waitFor();
   if(process.env.RIHLA_UI_PROOF)await capture(page,reason,'reopened');
+  const [approved]=await Promise.all([read(page,'/model'),button('اعتمد البرنامج للتخطيط').dblclick()]);
+  assert.equal(approved.id,edit.tripId);
+  assert.equal(approved.decision.stage,'conditional');
+  assert.equal(approved.revision,4);
+  assert.deepEqual(approved.journey.dateProposal,draft.journey.dateProposal);
+  assert.equal(paths.filter(path=>path.endsWith('/approve-draft')).length,1);
   assert.equal(paths.filter(path=>path==='/general/run').length,1);
   web.verify(requestId);
   console.log(JSON.stringify({label:'undated',description,viewport,firstTableMs,throughTable,drops:web.dropped(),executions:web.executions(),paid:0}));

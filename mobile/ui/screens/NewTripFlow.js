@@ -13,6 +13,7 @@ import {PreviewFields,PreviewAction} from '../TravelerPreview';
 import PartialDraft from './PartialDraft';
 import {TravelDates} from '../TripChoices';
 const {needsPeriod,range}=require('../general-entry.cjs');
+import {VisitMediaContext} from '../VisitCover';
 import GeneralDecision from '../GeneralDecision';
 import ReferencePlan from '../ReferencePlan';
 const nt=require('../new-trip-model.cjs');
@@ -360,6 +361,11 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  // picking or route review here, those are the model's (owner, 11 Dec).
  const stepFor=d=>rv.fromDraft(d)?'plan':'draft';
  const showDraft=(d,id)=>{
+  if(previewOnly&&d?.status==='needs_input'&&d.requestId===id&&typeof d.question==='string'){
+   setOutcome({title:'نحتاج معلومة منك',question:d.question,reviewText:d.reason,hint:'لم يُنشأ برنامج أو يُنفّذ حجز.'});
+   setStep('outcome');
+   return;
+  }
   if(d?.journey&&(d.requestId!==id||!rv.fromDraft(d)))throw new Error('تعذّر التحقق من برنامج الرحلة.');
   setWait(null);setDraft(d);setStep(stepFor(d))};
  // #320: the server keeps the accepted request; this screen only reads its state while open.
@@ -607,7 +613,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    requestId={attempt} tripId={draft.trip.id} revision={reference.revision} onBack={onCancel}
    approve={api.approveReference} onSaved={id=>{onAttempt?.(null);onSaved(id,form.destination.trim(),true)}}/>}
   {step==='plan'&&planned&&<>
-   <View testID="traveler-program"><GeneralDecision model={draft}/><ReferencePlan view={planned} journey={reference.journey}/></View>
+   <View testID="traveler-program"><GeneralDecision model={draft}/><VisitMediaContext.Provider value={draft.activityMedia}><ReferencePlan view={planned} journey={reference.journey}/></VisitMediaContext.Provider></View>
    {api.calibrationReadOnly&&<>
     <Banner tone="info" text={api.chargeNotice}/>
     <Button title="العودة إلى رحلاتي" onPress={onCancel}/>
@@ -640,7 +646,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    </Card>
    {outcome.view&&<ReferencePlan view={outcome.view}/>}
    {api.operatorPilot&&attempt&&<Button variant="outline" title="استرجع الطلب السابق دون بحث جديد" disabled={busy} onPress={checkPrevious}/>}
-   <Button title={pilotExitLabel(api,'عدّل الطلب')} onPress={()=>{if(api.operatorPilot){onCancel();return}setOutcome(null);setDraft(null);setAttempt(null);onAttempt?.(null);setStep('basics')}}/></>}
+   <Button title={previewOnly?'العودة إلى رحلاتي':pilotExitLabel(api,'عدّل الطلب')} onPress={()=>{if(previewOnly||api.operatorPilot){onCancel();return}setOutcome(null);setDraft(null);setAttempt(null);onAttempt?.(null);setStep('basics')}}/></>}
 
   {step==='route'&&note&&<Banner tone="info" text={note}/>}
   {step==='route'&&routeView&&<><RouteStep view={routeView} locality={locality} search={api.search} open={open} onOpen={setOpen} onPick={pick} onMode={mode}

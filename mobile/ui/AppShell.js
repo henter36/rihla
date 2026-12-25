@@ -6,6 +6,7 @@ import * as Clipboard from 'expo-clipboard';
 import {useFonts,IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold} from '@expo-google-fonts/ibm-plex-sans-arabic';
 import {Banner,Button,TabBar,Txt} from './components';
 import WishSearch from './screens/WishSearch';
+import {VisitMediaContext} from './VisitCover';
 import GeneralDecision from './GeneralDecision';
 import PartialDraft from './screens/PartialDraft';
 import TripsScreen from './screens/TripsScreen';
@@ -96,7 +97,7 @@ function ReferenceTrip({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin})
   <PartialDraft key={program.tripId+':'+program.model.revision} read={source.readPartial}
    tripId={program.tripId} revision={program.model.revision} onBack={onBack}/>
  </ScrollView>;
- return <ReferenceDays program={program} plan={plan} onBack={onBack} onOpenUrl={onOpenUrl} source={source} onUpdated={onUpdated} onBegin={onBegin}/>;
+ return <VisitMediaContext.Provider value={program.model.activityMedia}><ReferenceDays program={program} plan={plan} onBack={onBack} onOpenUrl={onOpenUrl} source={source} onUpdated={onUpdated} onBegin={onBegin}/></VisitMediaContext.Provider>;
 }
 function ReferenceDays({program,plan,onBack,onOpenUrl:onError,source,onUpdated,onBegin}){
  const enabled=Platform.OS==='web'&&source?.partialRemoval&&plan.version===3;
