@@ -4,7 +4,7 @@ import {buildGeneralCalibrationPreview} from './reference-general-calibration-in
 import {inputFingerprint} from './reference-general-input-canonical.mjs';
 import {reviewGeneralJourneyResponse} from './reference-general-journey-review.mjs';
 import {openGeneralOperatorLedger} from './reference-general-operator-ledger.mjs';
-import {generalOperatorEstimate,generalOperatorGrant,generalOperatorRates} from './reference-general-operator-budget.mjs';
+import {generalOperatorEstimate,generalOperatorGrant,generalOperatorRates,requireGeneralOperatorTaskGrant} from './reference-general-operator-budget.mjs';
 import {join} from 'node:path';
 import {liveGeneralOperatorConfiguration,readGeneralOperatorApproval,prepareGeneralOperatorMeters} from './reference-general-operator-approval.mjs';
 import {requestGeneralOperatorPlan} from './providers.mjs';
@@ -125,7 +125,7 @@ function ownerAccess(records,policy){
 export function openGeneralOperatorAccess(directory,{testOnly=false,liveEnabled=false,reopen=false,recoveryOnly=false,
  model,env=process.env,grant:givenGrant,testTransport,clock=Date.now,travelerAnswer=false}={}){
  if(typeof testOnly!=='boolean'||typeof liveEnabled!=='boolean'||testOnly===liveEnabled||typeof model!=='string'||!model.trim())throw fail('GENERAL_OPERATOR_MODE_REQUIRED');
- if(typeof travelerAnswer!=='boolean'||travelerAnswer&&!testOnly)throw fail('GENERAL_OPERATOR_MODE_REQUIRED');
+ if(typeof travelerAnswer!=='boolean'||travelerAnswer&&!testOnly&&!reopen)throw fail('GENERAL_OPERATOR_MODE_REQUIRED');
  if(!testOnly&&(givenGrant!==undefined||testTransport!==undefined))throw fail('GENERAL_OPERATOR_MODE_REQUIRED');
  if(recoveryOnly&&!reopen)throw fail('GENERAL_OPERATOR_MODE_REQUIRED');
  const config={...env}; // snapshot trusted process configuration once
@@ -134,6 +134,7 @@ export function openGeneralOperatorAccess(directory,{testOnly=false,liveEnabled=
   rates=generalOperatorRates(config,model);
   const value=testOnly?givenGrant:liveGeneralOperatorConfiguration(directory,config,model);
   grant=generalOperatorGrant(value,{testOnly,model,rates,directory});
+  requireGeneralOperatorTaskGrant(grant,{testOnly,travelerAnswer});
   if(testOnly){
    if(typeof testTransport!=='function'||testTransport===globalThis.fetch)throw fail('GENERAL_OPERATOR_MODE_REQUIRED');
    transport=(body,callbacks)=>testTransport(structuredClone(body),callbacks);

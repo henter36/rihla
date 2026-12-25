@@ -5,6 +5,8 @@ import {openAIRate} from './provider-meter.mjs';
 import {fail,jsonHash,uuid} from './reference-general-rehearsal-record.mjs';
 import {buildGeneralCalibrationPreview} from './reference-general-calibration-input.mjs';
 import {randomUUID} from 'node:crypto';
+import {travelerAnswerTaskDefinition} from './reference-traveler-answer-definition.mjs';
+import {travelerAnswerSnapshot} from './reference-traveler-answer-snapshot.mjs';
 
 const invalid=()=>fail('GENERAL_OPERATOR_APPROVAL_INVALID');
 const positive=v=>Number.isSafeInteger(v)&&v>0;
@@ -12,8 +14,20 @@ const digest=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const label=v=>typeof v==='string'&&v.trim().length>0;
 const keys=['grantId','scope','storageDirectory','ownerId','decisionRef','model','approvedAt','expiresAt','maxRequests',
  'perRequestMicros','totalMicros','inputTokenAllowance','timeoutMs','requestFingerprints','ratesFingerprint'];
+// A native live grant is deliberately not the older unbounded or batch
+// authorization. The exact request and task definition must both match.
+export function isSingleTravelerAnswerGrant(grant){
+ return grant!=null&&grant.taskFingerprint===travelerAnswerTaskDefinition().fingerprint&&grant.maxRequests===1&&
+  Array.isArray(grant.requestFingerprints)&&grant.requestFingerprints.length===1&&digest(grant.requestFingerprints[0]);
+}
+export function requireGeneralOperatorTaskGrant(grant,{testOnly,travelerAnswer}){
+ const native=Object.hasOwn(grant??{},'taskFingerprint');
+ if(native&&(!travelerAnswer||!isSingleTravelerAnswerGrant(grant))||!testOnly&&travelerAnswer&&!native)throw fail('GENERAL_OPERATOR_APPROVAL_REQUIRED');
+}
 export function generalOperatorGrant(value,{testOnly,model,rates,directory}){
- if(!value||Object.keys(value).length!==keys.length||!keys.every(k=>Object.hasOwn(value,k)))throw invalid();
+ const native=Object.hasOwn(value??{},'taskFingerprint');
+ if(!value||Object.keys(value).length!==keys.length+Number(native)||!keys.every(k=>Object.hasOwn(value,k))||
+  native&&!isSingleTravelerAnswerGrant(value))throw invalid();
  const g=structuredClone(value);
  if(!uuid(g.grantId)||g.scope!==(testOnly?'operator_test':'operator_live')||g.storageDirectory!==directory||!label(g.ownerId)||!label(g.decisionRef)||
   g.model!==model||!positive(g.approvedAt)||!positive(g.expiresAt)||g.expiresAt<=g.approvedAt||
@@ -55,4 +69,15 @@ export function prepareGeneralOperatorBatch(forms,{model,rates,inputTokenAllowan
  const totalMicros=rows.every(r=>r.estimate!==null)?rows.reduce((n,r)=>n+r.estimate.reservedMicros,0):null;
  return {model,rows,totalMicros,estimatedUsd:totalMicros===null?null:totalMicros/1000000,
   ratesFingerprint:rates?jsonHash(rates):null,dispatchApproved:false,networkExecuted:false};
+}
+
+// One arbitrary traveler form, not a scenario registry. No receipt, approval,
+// credential, database, or network. A flexible date anchor is time-sensitive;
+// the exact fingerprint is checked against the real web session at claim.
+export function prepareTravelerAnswerRequest(form,{model,rates,inputTokenAllowance,createdAt=Date.now()}){
+ const legacy=buildGeneralCalibrationPreview({...form,requestId:randomUUID()},{model,runId:randomUUID(),createdAt});
+ const snapshot=travelerAnswerSnapshot(legacy),estimate=generalOperatorEstimate(snapshot.requestBody,rates,inputTokenAllowance);
+ return {model,taskFingerprint:snapshot.taskIdentity.fingerprint,requestFingerprint:snapshot.requestFingerprint,
+  requestReferenceDate:snapshot.context.requestReferenceDate??null,
+  estimate,ratesFingerprint:rates?jsonHash(rates):null,dispatchApproved:false,networkExecuted:false};
 }

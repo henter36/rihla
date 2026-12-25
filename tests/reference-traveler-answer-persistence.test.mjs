@@ -137,3 +137,167 @@ test('V4 unknown outcome survives switch to native and restart without a second 
  assert.equal((await call(base,token,'/general/sessions/'+second.requestId)).requestId,first.requestId);
  await call(base,host.accounts[1].token,'/general/sessions/'+first.requestId,undefined,404);
 });
+
+// All live-shaped checks below use a temporary isolated DB and claim-only
+// calls, with no transport. The actual HTTP path uses the synthetic launcher.
+import {prepareTravelerAnswerRequest,generalOperatorGrant} from '../server/reference-general-operator-budget.mjs';
+import {openGeneralOperatorLedger} from '../server/reference-general-operator-ledger.mjs';
+import {openGeneralOperatorAccess} from '../server/reference-general-operator-access.mjs';
+import {generalOperatorLaunchOptions} from '../scripts/research-general-operator-web.mjs';
+import {syntheticTravelerAnswerTransport} from '../scripts/research-general-traveler-answer-fixture.mjs';
+import {summarizeGeneralReadback} from '../scripts/research-general-readback-diagnostics.mjs';
+import {writeFileSync,existsSync} from 'node:fs';
+
+const allowance=500000;
+function nativeGrant(dir,form=input){
+ const report=prepareTravelerAnswerRequest(form,{model,rates,inputTokenAllowance:allowance,createdAt:now});
+ return {...grant(dir),scope:'operator_live',maxRequests:1,totalMicros:10000000,requestFingerprints:[report.requestFingerprint],taskFingerprint:report.taskFingerprint};
+}
+function liveEnvironment(dir){
+ return {...env,RIHLA_GENERAL_OPERATOR_LIVE:'1',OPENAI_API_KEY:'test-placeholder-never-dispatch',RIHLA_PLAN_MODEL:model,
+  RIHLA_OPENAI_DAILY_LIMIT:'1',RIHLA_USAGE_DB:join(dir,'general-operator-usage.sqlite'),RIHLA_GENERAL_OWNER_ID:owner,CHROME_BIN:'/test/chrome'};
+}
+function lockedLedger(ownerApi,form,native=true){
+ const session=ownerApi.createSession();
+ const legacy=buildGeneralCalibrationPreview({...form,requestId:session.requestId},{model,runId:session.runId,createdAt:session.timing.createdAt});
+ const snapshot=native?travelerAnswerSnapshot(legacy):legacy;
+ ownerApi.lockSnapshot(snapshot);
+ const {requestId,runId,requestFingerprint,inputFingerprint}=snapshot;
+ return {requestId,binding:{requestId,runId,requestFingerprint,inputFingerprint,snapshotFingerprint:jsonHash(snapshot)}};
+}
+function claimCommand(api,command){
+ return api.claim(command.requestId,command.binding);
+}
+function initializeLiveTest(dir){
+ openGeneralOperatorLedger(dir,{testOnly:false,liveEnabled:true,grant:null,rates,clock:()=>now}).close();
+}
+test('native live launcher needs the existing ledger, explicit native grant, one exact request and current task fingerprint',t=>{
+ const dir=directory(t),settings=liveEnvironment(dir),a=nativeGrant(dir);
+ assert.throws(()=>generalOperatorLaunchOptions(['--live-answer',dir],settings),{code:'GENERAL_OPERATOR_LAUNCH_INVALID'});
+ assert.throws(()=>openGeneralOperatorLedger(dir,{testOnly:false,liveEnabled:true,grant:a,rates}),{code:'GENERAL_OPERATOR_APPROVAL_REQUIRED'});
+ initializeLiveTest(dir);
+ const path=join(dir,'general-operator-approval.json'),write=value=>writeFileSync(path,JSON.stringify(value),{mode:0o600});
+ const {taskFingerprint,...legacy}=a;
+ write(legacy);
+ assert.throws(()=>generalOperatorLaunchOptions(['--live-answer',dir],settings),{code:'GENERAL_OPERATOR_APPROVAL_REQUIRED'});
+ for(const altered of [{...a,requestFingerprints:null},{...a,maxRequests:2},{...a,taskFingerprint:'a'.repeat(64)}]){
+  assert.throws(()=>generalOperatorGrant(altered,{testOnly:false,model,rates,directory:dir}),{code:'GENERAL_OPERATOR_APPROVAL_INVALID'});
+ }
+ write(a);
+ assert.throws(()=>generalOperatorLaunchOptions(['--live',dir],settings),{code:'GENERAL_OPERATOR_APPROVAL_REQUIRED'});
+ assert.throws(()=>generalOperatorLaunchOptions(['--live-answer',dir],{...settings,RIHLA_GENERAL_OPERATOR_LIVE:'0'}),{code:'GENERAL_OPERATOR_APPROVAL_REQUIRED'});
+ const setup=generalOperatorLaunchOptions(['--live-answer',dir],settings);
+ assert.equal(setup.options.travelerAnswer,true);
+ assert.equal(setup.options.reopen,true);
+ assert.equal(setup.options.testTransport,undefined);
+ // Only previews: never call run on a live-shaped access in this test.
+ const live=openGeneralOperatorAccess(dir,setup.options);
+ try{
+  const api=live.forOwner(owner),session=api.createSession(),form={...input,requestId:session.requestId};
+  const preview=api.preview(form);
+  assert.equal(preview.taskIdentity.fingerprint,taskFingerprint);
+  assert.equal(preview.requestFingerprint,a.requestFingerprints[0]);
+  assert.equal(preview.receipt,null);
+  api.finalize(form,preview.binding);
+  assert.equal(api.recover(session.requestId).status,'preview_locked');
+ }finally{live.close()}
+ assert.equal(existsSync(join(dir,'general-operator-usage.sqlite')),false);
+ assert.equal(existsSync(join(dir,'general-operator-operations.sqlite')),false);
+});
+
+test('live-shaped ledger gate: no legacy authority, mismatched body, owner or revoked approval; cross-family recovery precedes authorization',t=>{
+ const dir=directory(t);initializeLiveTest(dir);
+ const a=nativeGrant(dir),base={testOnly:false,liveEnabled:true,reopen:true,rates,clock:()=>now};
+ const oldGrant={...a};delete oldGrant.taskFingerprint;
+ const old=openGeneralOperatorLedger(dir,{...base,grant:oldGrant,validateGrant:()=>{}});
+ try{
+  const api=old.forOwner(owner),command=lockedLedger(api,input);
+  assert.throws(()=>claimCommand(api,command),{code:'GENERAL_OPERATOR_APPROVAL_REQUIRED'});
+  assert.equal(api.recover(command.requestId).receipt,null);
+ }finally{old.close()}
+ // old grant ID cannot be reused for native authority.
+ assert.throws(()=>openGeneralOperatorLedger(dir,{...base,grant:a,validateGrant:()=>{}}),{code:'GENERAL_OPERATOR_APPROVAL_REQUIRED'});
+ const approved={...a,grantId:randomUUID()};
+ let revalidate=false;
+ const gate=openGeneralOperatorLedger(dir,{...base,grant:approved,validateGrant:()=>{
+  if(!revalidate)throw Object.assign(new Error('revoked'),{code:'GENERAL_OPERATOR_APPROVAL_REQUIRED'});
+ }});
+ let receipt,first;
+ try{
+  const api=gate.forOwner(owner),wrong=gate.forOwner(other);
+  for(const [access,form,native] of [[api,{...input,destination:'وجهة مختلفة'},true],[api,input,false],[wrong,input,true]]){
+   const command=lockedLedger(access,form,native);
+   assert.throws(()=>claimCommand(access,command),{code:'GENERAL_OPERATOR_APPROVAL_REQUIRED'});
+   assert.equal(access.recover(command.requestId).receipt,null);
+  }
+  first=lockedLedger(api,input);
+  assert.throws(()=>claimCommand(api,first),{code:'GENERAL_OPERATOR_APPROVAL_REQUIRED'});
+  assert.equal(api.recover(first.requestId).receipt,null);
+  revalidate=true;
+  const claim=claimCommand(api,first);assert.equal(claim.claimed,true);
+  receipt=claim.state.receipt;assert.equal(receipt.scope,'single_live_general_request');
+  assert.equal(claim.state.status,'unknown_outcome');
+  // We do NOT dispatch or create a provider response.
+  assert.equal(claimCommand(api,first).claimed,false);
+  const second=lockedLedger(api,input);
+  assert.equal(claimCommand(api,second).state.receipt.receiptId,receipt.receiptId);
+ }finally{gate.close()}
+ const reopened=openGeneralOperatorLedger(dir,{...base,grant:null});
+ try{
+  const api=reopened.forOwner(owner),legacy=lockedLedger(api,input,false);
+  const recovered=claimCommand(api,legacy);
+  assert.equal(recovered.claimed,false);assert.equal(recovered.state.receipt.receiptId,receipt.receiptId);
+  assert.equal(recovered.state.status,'unknown_outcome');assert.equal(recovered.state.requestId,first.requestId);
+  const distinct=lockedLedger(api,{...input,destination:'طلب آخر'});
+  assert.throws(()=>claimCommand(api,distinct),{code:'GENERAL_OPERATOR_APPROVAL_REQUIRED'});
+ }finally{reopened.close()}
+ const db=new DatabaseSync(join(dir,'general-operator.sqlite'),{readOnly:true});
+ try{assert.equal(db.prepare('SELECT COUNT(*) AS n FROM general_operator_requests WHERE claim_id IS NOT NULL').get().n,1)}
+ finally{db.close()}
+ assert.equal(existsSync(join(dir,'general-operator-usage.sqlite')),false);
+});
+test('free native owner command uses the actual operator, full local wire archive, draft, edit and restart',async t=>{
+ const dir=directory(t),settings={CHROME_BIN:'/test/chrome',RIHLA_GENERAL_OWNER_ID:owner,OPENAI_API_KEY:'never-copy'};
+ const setup=generalOperatorLaunchOptions(['--test-answer',dir],settings);
+ assert.equal(setup.options.travelerAnswer,true);assert.equal(setup.options.testOnly,true);assert.equal(setup.options.env.OPENAI_API_KEY,undefined);
+ let calls=0;
+ const form={...input,origin:'الرياض',travelerScenario:{returnCity:'الرياض'}};
+ const options={...setup.options,directory:dir,owners:[owner],testTransport:(body,callbacks)=>{
+  calls++;return syntheticTravelerAnswerTransport(body,callbacks);
+ }};
+ let host=open(options);
+ t.after(()=>host.close());
+ let base=await host.listen(),token=host.accounts[0].token;
+ const command=await lock(base,token,form),run=await call(base,token,'/general/run',command);
+ assert.equal(run.status,'completed');assert.equal(run.networkExecuted,false);
+ const result=await call(base,token,'/general/sessions/'+command.requestId+'/result');
+ const view=result.travelerAnswer.view;
+ assert.equal(view.outbound.alternatives.length,1);assert.equal(view.return.alternatives.length,1);
+ assert.equal(view.lodging[0].options.length,2);assert.equal(view.lodging[0].options[0].pricePerNight,null);
+ const saved=await call(base,token,'/general/trips',{...command,intent:'draft'}),id=saved.trip.id;
+ const stored=await call(base,token,'/general/trips/'+id);
+ const protectedEntry=stored.view.days[0].schedule.find(row=>row.title==='موعد محمي');
+ await call(base,token,'/general/trips/edit-preview',{tripId:id,baseRevision:stored.revision,activityId:protectedEntry.id,proposedStart:615},409);
+ const c=stored.choices.find(row=>row.id!==protectedEntry.id);assert.ok(c);
+ const edit={tripId:id,baseRevision:stored.revision,activityId:c.id,proposedStart:c.proposedStart};
+ const preview=await call(base,token,'/general/trips/edit-preview',edit),approval={command:edit,previewFingerprint:preview.previewFingerprint};
+ const changed=await call(base,token,'/general/trips/edit-approve',approval);
+ await host.close();
+ host=open({...options,reopen:true});base=await host.listen();token=host.accounts[0].token;
+ assert.deepEqual(await call(base,token,'/general/trips/edit-approve',approval),changed);
+ assert.equal((await call(base,token,'/general/trips/'+id)).revision,changed.trip.revision);
+ assert.equal((await call(base,token,'/general/run',command)).receipt.receiptId,run.receipt.receiptId);
+ assert.equal((await call(base,token,'/general/trips',{...command,intent:'draft'})).trip.id,id);
+ assert.equal(calls,1);
+ await host.close();
+ const db=new DatabaseSync(join(dir,'general-operator-test.sqlite'),{readOnly:true});
+ try{
+  const row=db.prepare('SELECT receipt,snapshot FROM general_operator_requests WHERE request_id=?').get(command.requestId);
+  const copy=openGeneralOperatorArchive(dir).read(JSON.parse(row.receipt));
+  assert.deepEqual(copy.bytes,Buffer.from(JSON.stringify(result.response,null,2)));
+  const report=summarizeGeneralReadback(JSON.parse(row.snapshot),result.response);
+  assert.equal(report.task,'traveler_answer');assert.equal(report.dayCount,2);assert.equal(report.canSaveDraft,true);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM owned_trips').get().n,1);
+ }finally{db.close()}
+ assert.equal(existsSync(join(dir,'general-operator.sqlite')),false);
+});
