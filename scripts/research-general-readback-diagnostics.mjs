@@ -6,6 +6,9 @@ import {safeGeneralDraftEdit} from '../server/reference-general-draft-edit.mjs';
 import {normalizeWholeReferenceEndpoints} from '../server/reference-whole-endpoint-aliases.mjs';
 import {wholeDailyBindingContext} from '../server/reference-whole-journey-diagnostics.mjs';
 import {sameGeneralPlace,matchingGeneralHotel} from '../server/reference-general-place-identity.mjs';
+import {isTravelerAnswerSnapshot} from '../server/reference-traveler-answer-snapshot.mjs';
+import {readTravelerAnswer} from '../server/reference-traveler-answer-read.mjs';
+import {projectTravelerAnswer} from '../server/reference-traveler-answer-projection.mjs';
 
 const DAY=86400000;
 const sampleOffsets=[15,-15,30,-30];
@@ -118,8 +121,19 @@ function planDetails(snapshot,review){
  try{report.editSample=editSample(snapshot,review)}catch{report.editSample={status:'diagnostic_unavailable'}}
  return report;
 }
+function summarizeTravelerAnswer(snapshot,response){
+ try{
+  const answer=readTravelerAnswer(snapshot,response),projected=projectTravelerAnswer(answer,snapshot.context);
+  return {status:projected.review.conflicts.length?'review_needed':'conditional',canSave:false,canSaveDraft:true,canApprove:false,
+   issues:projected.review.conflicts.map(item=>item.code),pending:projected.review.unresolved.map(item=>item.code),
+   dayCount:answer.days.length,task:'traveler_answer'};
+ }catch{
+  return {status:'review_needed',canSave:false,canSaveDraft:false,canApprove:false,issues:['GENERAL_MODEL_RESPONSE_INVALID'],pending:[],dayCount:0,task:'traveler_answer'};
+ }
+}
 export function summarizeGeneralReadback(snapshot,response){
  if(!response)return null;
+ if(isTravelerAnswerSnapshot(snapshot))return summarizeTravelerAnswer(snapshot,response);
  let review;
  try{review=reviewGeneralJourneyResponse(snapshot,response)}
  catch{return {status:'review_needed',canSave:false,canSaveDraft:false,canApprove:false,

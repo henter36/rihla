@@ -9,14 +9,16 @@ import {isAbsolute,join} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {openGeneralOperatorAccess} from '../server/reference-general-operator-access.mjs';
 import {liveGeneralOperatorConfiguration} from '../server/reference-general-operator-approval.mjs';
-import {generalOperatorGrant,generalOperatorRates} from '../server/reference-general-operator-budget.mjs';
+import {generalOperatorGrant,generalOperatorRates,requireGeneralOperatorTaskGrant} from '../server/reference-general-operator-budget.mjs';
 import {fail,jsonHash,uuid} from '../server/reference-general-rehearsal-record.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url)),mobile=join(root,'mobile'),core=join(root,'core');
 const compiler=join(core,'node_modules/typescript/bin/tsc'),expo=join(mobile,'node_modules/expo/bin/cli');
 const browserModule=join(mobile,'scripts/general-browser.mjs');
 const usage='node scripts/research-general-operator-web.mjs --test /absolute/private-test-store [requestId]\n'+
+ 'node scripts/research-general-operator-web.mjs --test-answer /absolute/private-test-store [requestId]\n'+
  'node --env-file-if-exists=.env scripts/research-general-operator-web.mjs --live /absolute/private-store [requestId]\n'+
+ 'node --env-file-if-exists=.env scripts/research-general-operator-web.mjs --live-answer /absolute/existing-private-store [requestId]\n'+
  'node scripts/research-general-operator-web.mjs --recover /absolute/private-store requestId\nSee docs/GENERAL_OPERATOR_LIVE_ar.md. No approval or dispatch on startup.';
 const invalid=()=>fail('GENERAL_OPERATOR_LAUNCH_INVALID');
 const label=value=>typeof value==='string'&&value.trim().length>0;
@@ -44,7 +46,7 @@ function checkDirectory(directory){
  const info=lstatSync(directory);
  if(!info.isDirectory()||(info.mode&0o077)!==0||typeof process.getuid==='function'&&info.uid!==process.getuid())throw invalid();
 }
-function syntheticLaunch(directory,requestId,executablePath,owner='general-test-owner'){
+function syntheticLaunch(directory,requestId,executablePath,owner='general-test-owner',travelerAnswer=false){
  if(!label(owner)||existsSync(join(directory,'general-operator.sqlite'))||existsSync(join(directory,'general-operator-approval.json')))throw invalid();
  const reopen=existsSync(join(directory,'general-operator-test.sqlite'));
  if(requestId!==undefined&&!reopen)throw invalid();
@@ -53,30 +55,33 @@ function syntheticLaunch(directory,requestId,executablePath,owner='general-test-
   model,approvedAt:now,expiresAt:now+86400000,maxRequests:20,perRequestMicros:10000000,totalMicros:200000000,inputTokenAllowance:500000,
   timeoutMs:900000,requestFingerprints:null,ratesFingerprint:jsonHash(rates)};
  return {directory,owner,requestId,executablePath,testOnly:true,recoveryOnly:false,
-  options:{testOnly:true,reopen,model,grant,env:{RIHLA_OPENAI_RATES_JSON:JSON.stringify({[model]:rates})}}};
+  options:{testOnly:true,reopen,model,grant,travelerAnswer,env:{RIHLA_OPENAI_RATES_JSON:JSON.stringify({[model]:rates})}}};
 }
-function liveLaunch(directory,owner,env,model){
+function liveLaunch(directory,owner,env,model,travelerAnswer){
  const path=join(directory,'general-operator-usage.sqlite');
  if(env.RIHLA_USAGE_DB!==undefined&&env.RIHLA_USAGE_DB!==path)throw invalid();
  env.RIHLA_USAGE_DB=path;
  const rates=generalOperatorRates(env,model);
  const grant=generalOperatorGrant(liveGeneralOperatorConfiguration(directory,env,model),{testOnly:false,model,rates,directory});
+ requireGeneralOperatorTaskGrant(grant,{testOnly:false,travelerAnswer});
  if(grant.approvedAt>Date.now()||grant.expiresAt<=Date.now()||owner!==undefined&&owner!==grant.ownerId)throw invalid();
  return grant.ownerId;
 }
 export function generalOperatorLaunchOptions(args,source=process.env){
  const [mode,directory,requestId]=args;
- if(args.length<2||args.length>3||!['--test','--live','--recover'].includes(mode)||
+ if(args.length<2||args.length>3||!['--test','--test-answer','--live','--live-answer','--recover'].includes(mode)||
   !label(directory)||!label(source.CHROME_BIN)||!isAbsolute(source.CHROME_BIN)||
   requestId!==undefined&&!uuid(requestId)||mode==='--recover'&&!requestId)throw invalid();
  checkDirectory(directory);
- if(mode==='--test')return syntheticLaunch(directory,requestId,source.CHROME_BIN,source.RIHLA_GENERAL_OWNER_ID);
+ const travelerAnswer=mode==='--test-answer'||mode==='--live-answer';
+ if(mode==='--test'||mode==='--test-answer')return syntheticLaunch(directory,requestId,source.CHROME_BIN,source.RIHLA_GENERAL_OWNER_ID,travelerAnswer);
  const env={...source},model=env.RIHLA_PLAN_MODEL,reopen=existsSync(join(directory,'general-operator.sqlite'));
  if(!label(model))throw invalid();
- const owner=mode==='--live'?liveLaunch(directory,env.RIHLA_GENERAL_OWNER_ID,env,model):env.RIHLA_GENERAL_OWNER_ID;
+ if(travelerAnswer&&!reopen)throw invalid();
+ const owner=mode==='--live'||mode==='--live-answer'?liveLaunch(directory,env.RIHLA_GENERAL_OWNER_ID,env,model,travelerAnswer):env.RIHLA_GENERAL_OWNER_ID;
  if(!label(owner)||(!reopen&&(mode==='--recover'||requestId!==undefined)))throw invalid();
  const recoveryOnly=mode==='--recover';
- return {directory,owner,requestId,executablePath:env.CHROME_BIN,recoveryOnly,options:{liveEnabled:true,reopen,recoveryOnly,model,env}};
+ return {directory,owner,requestId,executablePath:env.CHROME_BIN,recoveryOnly,options:{liveEnabled:true,reopen,recoveryOnly,model,env,travelerAnswer}};
 }
 // Injectable only by trusted Node tests. Every CLI mode uses the real Astra
 // launcher; --test has only the isolated trusted synthetic transport.
@@ -106,7 +111,10 @@ async function main(args){
  prerequisites(setup.executablePath);
  const {launchGeneralOperator}=await import(pathToFileURL(browserModule).href);
  if(typeof launchGeneralOperator!=='function')throw fail('GENERAL_OPERATOR_WEB_INTEGRATION_REQUIRED');
- if(setup.testOnly){
+ if(setup.testOnly&&setup.options.travelerAnswer){
+  const {syntheticTravelerAnswerTransport}=await import('./research-general-traveler-answer-fixture.mjs');
+  setup.options.testTransport=syntheticTravelerAnswerTransport;
+ }else if(setup.testOnly){
   const {testOperatorResponse}=await import('../mobile/scripts/general-synthetic-program.mjs');
   if(typeof testOperatorResponse!=='function')throw fail('GENERAL_OPERATOR_WEB_INTEGRATION_REQUIRED');
   setup.options.testTransport=async body=>testOperatorResponse(body);

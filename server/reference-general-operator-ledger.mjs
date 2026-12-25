@@ -5,7 +5,7 @@ import {openGeneralOperatorDatabase} from './reference-general-rehearsal-db.mjs'
 import {binding,checkedSnapshot,fail,hashText,jsonHash,matchesBinding,storedJson,uuid} from './reference-general-rehearsal-record.mjs';
 import {generalOperatorTripAccess} from './reference-general-operator-trips.mjs';
 import {operatorTravelerAnswer} from './reference-traveler-trip-store.mjs';
-import {generalOperatorEstimate} from './reference-general-operator-budget.mjs';
+import {generalOperatorEstimate,isSingleTravelerAnswerGrant} from './reference-general-operator-budget.mjs';
 import {generalSnapshotDuplicateKey} from './reference-general-flexible-identity.mjs';
 import {isTravelerAnswerSnapshot} from './reference-traveler-answer-snapshot.mjs';
 import {archivedOperatorResponse,openGeneralOperatorArchive} from './reference-general-operator-archive.mjs';
@@ -80,6 +80,13 @@ function registerGrant(db,grant){
   const saved=db.prepare('SELECT owner_id,fingerprint FROM general_operator_grants WHERE grant_id=?').get(grant.grantId);
   if(saved.owner_id!==grant.ownerId||saved.fingerprint!==fingerprint)throw unauth();
  });
+}
+function requireTaskAuthority(snapshot,scope,grant,validateGrant){
+ const native=isTravelerAnswerSnapshot(snapshot),nativeGrant=Object.hasOwn(grant??{},'taskFingerprint');
+ if(!native&&nativeGrant)throw unauth();
+ if(!native)return;
+ if(generalSnapshotDuplicateKey(snapshot)===null)throw unauth();
+ if(scope===scopes.live&&(grant?.scope!=='operator_live'||!isSingleTravelerAnswerGrant(grant)||typeof validateGrant!=='function'))throw unauth();
 }
 function authorize(grant,owner,snapshot,now,rates,validateGrant){
  if(!grant||grant.ownerId!==owner||grant.model!==snapshot.requestBody.model||grant.approvedAt>now||grant.expiresAt<=now)throw unauth();
@@ -158,8 +165,9 @@ function access(db,owner,{scope,grant,rates,clock,validateGrant,archive,director
    if(row.claim_id!==null)return {state:recover(requestId),claimed:false};
    const duplicate=resolveDuplicate(db,row,scope,archive);
    if(duplicate)return {state:duplicate,claimed:false};
-   // New wire format is test-only until an independently approved live gate.
-   if(isTravelerAnswerSnapshot(snapshot)&&(scope!==scopes.test||generalSnapshotDuplicateKey(snapshot)===null))throw unauth();
+   // Recovery precedes authority: a past receipt may never be resubmitted.
+   // Only a new native claim needs its separately scoped exact approval.
+   requireTaskAuthority(snapshot,scope,grant,validateGrant);
    const at=clock(),estimate=authorize(grant,owner,snapshot,at,rates,validateGrant);
    const claimToken=claimNew(db,row,snapshot,grant,estimate,at,scope),state=recover(requestId);
    // Retain the checked receipt privately before the claim commits. The
@@ -202,6 +210,7 @@ function access(db,owner,{scope,grant,rates,clock,validateGrant,archive,director
   answerResult:id=>operatorTravelerAnswer(directory,recover(id)),trips:generalOperatorTripAccess(db,owner,recover,directory,scope)});
 }
 export function openGeneralOperatorLedger(directory,{testOnly,liveEnabled,reopen=false,grant,rates,validateGrant,clock=Date.now}){
+ if(liveEnabled&&!reopen&&Object.hasOwn(grant??{},'taskFingerprint'))throw unauth();
  const db=openGeneralOperatorDatabase(directory,{testOnly,liveEnabled,reopen});
  try{
   registerGrant(db,grant);
