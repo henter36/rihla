@@ -378,7 +378,8 @@ async function periodProbe(browser,description){
   const {click,fill,button}=controls(page);
   if(!description)await fill('إلى أين؟','القاهرة');
   await click('ابدأ');
-  if(description)await fill('رغباتك وقيود الرحلة','رحلة عائلية بين الجبال');
+  const preferences='رحلة عائلية بين الجبال\n'+'نفضّل الإقامة قرب مسارات سهلة للمشي وأماكن هادئة للأطفال. '.repeat(4).trim();
+  if(description)await fill('رغباتك وقيود الرحلة',preferences);
   const preview=page.waitForResponse(r=>r.url().endsWith('/general/preview'));
   const result=read(page,'/itineraries/'+requestId).catch(()=>null);
   if(process.env.RIHLA_UI_PROOF)await capture(page,button('اقترح البرنامج'),'flex');
@@ -386,7 +387,7 @@ async function periodProbe(browser,description){
   await click('اقترح البرنامج');
   const response=await preview;
   const {input}=response.request().postDataJSON();
-  assert.deepEqual(input,{requestId,destination:description?'رحلة عائلية بين الجبال':'القاهرة'});
+  assert.deepEqual(input,description?{requestId,travelerScenario:{preferences}}:{requestId,destination:'القاهرة'});
   assert.equal(response.status(),200);
   if(description)await resumeLocked(page,web,requestId);
   const draft=await result;
