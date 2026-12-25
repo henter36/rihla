@@ -7729,6 +7729,36 @@
         }
       ],
       "gap": "العينة الاصطناعية تثبت الآلية؛ إعادة العرض للملفين الأصليين على جهاز المالك بعد الدمج فقط."
+    },
+    {
+      "id": "research.general-one-way-day-proof",
+      "area": "الرحلة الكاملة — المعايرة العامة",
+      "rule": "في V4 فقط، يوم مربوط بمحطة الوصول قد يبدأ في المحطة السابقة إذا أثبت مقطع intercity أحادي الاتجاه معروف الزمن ومتصّل بالتسلسل، وتطابق تاريخ مغادرة المحطة السابقة ووصول المحطة التالية في منطقة اليوم نفسها، وظهر مرجع :from في نهاية أول انتقال من طرف اليوم ومرجع :to في بداية الانتقال التالي، مرة واحدة بلا تضارب معرفات في الرحلة. يُفصل مسار التحقق إلى ما قبل المغادرة وما بعد الوصول بحدود معلومة بالدقيقة المحلية؛ لا تُضاف حافة أو زيارة أو وقت إلى claims، ولا يُصطنع نقل محلي مقابل المقطع الرئيسي. يفحص الانتقال الأول في الإقامة السابقة وكل زيارة والتنقلات التالية في الإقامة التالية، ويظل التداخل الحقيقي ونقص السلسلة وتغيير الثابت موانع اعتماد. الحالات غير المثبتة تبقى خاضعة للمراجعة المعتادة؛ لا افتراض منطقة زمنية أخرى، ولا تعديل للقارئ التاريخي V3.",
+      "value": "إثبات مرجعي وزمني؛ إسقاط العرض دون تغيير الأصل",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-25",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-8046026652"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-general-transfer-day.mjs",
+          "contains": "oneWayTransferDay(journey,days,day,topology,intervals,epoch)"
+        },
+        {
+          "file": "server/reference-general-journey-review.mjs",
+          "contains": "transferScheduleFindings(transfer,daily,windows)"
+        },
+        {
+          "file": "tests/reference-general-journey-review.test.mjs",
+          "contains": "one-way day validates explicit connectors on each side of a main segment"
+        },
+        {
+          "file": "tests/reference-general-journey-review.test.mjs",
+          "contains": "one-way day does not excuse collisions"
+        }
+      ],
+      "gap": "إعادة قراءة الأصل CAL16 وقياس مسار Chrome على إصدار موحد لدى المالك دون مزود؛ لا تُعد الحالات الاصطناعية إثباتًا للرد المحفوظ."
     }
   ]
 }
