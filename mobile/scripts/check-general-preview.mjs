@@ -30,10 +30,10 @@ function controls(page){
  return {click,fill,text,date,hour,button,selectDay};
 }
 async function firstStep(page,input){
- const {click,fill,text,date}=controls(page);
+ const {click,fill,date}=controls(page);
  await fill('إلى أين؟',input.destination);
  await click('ابدأ');
- await text('تاريخ أو تاريخان');
+ await click('تحديد التواريخ (اختياري)');
  await date(input.startDate);
  await date(input.endDate);
  await click('زيادة البالغون');
@@ -41,8 +41,7 @@ async function firstStep(page,input){
   await click('زيادة الأطفال');
   for(let n=0;n<age;n++)await click('زيادة عمر الطفل '+(i+1));
  }
- if(input.origin)await fill('الانطلاق من',input.origin);
- await click('أعدّ رحلتي');
+ if(input.origin)await fill('مدينة المغادرة',input.origin);
  await page.getByRole('textbox',{name:'مدينة المغادرة'}).waitFor();
 }
 async function details(page,input){
@@ -81,6 +80,13 @@ async function details(page,input){
 function read(page,path){
  return page.waitForResponse(r=>r.url().endsWith(path)&&r.ok()).then(r=>r.json());
 }
+async function cardProof(page,stage){
+ const card=page.getByTestId('schedule-visit').first();
+ await card.getByTestId('visit-no-photo').waitFor();
+ await card.getByText(/وصف تجريبي/).waitFor();
+ await card.getByRole('link',{name:/مصدر النشاط/}).first().waitFor();
+ if(process.env.RIHLA_UI_PROOF)await capture(page,card,stage);
+}
 async function saveAndEdit(page,draft,lost,web){
  const {click,button}=controls(page);
  await page.getByRole('checkbox').click();
@@ -90,7 +96,10 @@ async function saveAndEdit(page,draft,lost,web){
  assert.equal(before.revision,2);
  assert.equal(before.requestId,draft.requestId);
  assert.deepEqual(before.journey,draft.journey);
- if(before.journey.stops[0].city==='مسقط')await page.getByRole('link',{name:'https://example.invalid/visit'}).waitFor();
+ if(before.journey.stops[0].city==='مسقط'){
+  await page.getByRole('link',{name:'https://example.invalid/visit'}).waitFor();
+  await cardProof(page,'saved');
+ }
  const change=await previewRecordedVisit(page,before.journey,controls(page));
  if(change.preview.impact.gapMinutes===null){
   await page.getByText(/وقت الانتقال غير محدد. لن يغيّر/).waitFor();
@@ -290,6 +299,7 @@ async function exercise(browser,{label,input},lost){
    console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,canSave:false,executions:web.executions(),paid:0}));
    return false;
   }
+  if(label==='free')await cardProof(page,'draft');
   const edit=await saveAndEdit(page,draft,lost,web);
   web.verify(requestId);
 
@@ -349,11 +359,58 @@ async function launcherProof(){
   });
  }finally{await web.close()}
 }
+async function periodProbe(browser,description){
+ const web=await checkOperator(resolve(process.argv[2]),description);
+ const viewport=description?{width:390,height:844}:{width:1366,height:900};
+ const page=await browser.newPage({viewport});
+ page.setDefaultTimeout(9000);
+ const paths=[];
+ try{
+  page.on('request',r=>{if(r.method()==='POST')paths.push(new URL(r.url()).pathname)});
+  const opened=read(page,'/general/sessions');
+  await enterTravelerWeb(page,web);
+  const {requestId}=await opened;
+  const {click,fill,button}=controls(page);
+  if(!description)await fill('إلى أين؟','القاهرة');
+  await click('ابدأ');
+  if(description)await fill('رغباتك وقيود الرحلة','رحلة عائلية بين الجبال');
+  const preview=page.waitForResponse(r=>r.url().endsWith('/general/preview'));
+  const result=read(page,'/itineraries/'+requestId).catch(()=>null);
+  if(process.env.RIHLA_UI_PROOF)await capture(page,button('اقترح البرنامج'),'flex');
+  const start=Date.now();
+  await click('اقترح البرنامج');
+  const response=await preview;
+  const {input}=response.request().postDataJSON();
+  assert.deepEqual(input,{requestId,destination:description?'رحلة عائلية بين الجبال':'القاهرة'});
+  assert.equal(response.status(),200);
+  if(description)await resumeLocked(page,web,requestId);
+  const draft=await result;
+  assert.ok(draft?.journey?.dateProposal,JSON.stringify({status:draft?.status,review:draft?.review?.status}));
+  const reason=page.getByText(draft.journey.dateProposal.reason,{exact:true});
+  await reason.waitFor();
+  await page.getByTestId('traveler-program').waitFor();
+  const firstTableMs=Date.now()-start,throughTable=interactions.get(page);
+  if(process.env.RIHLA_UI_PROOF)await capture(page,reason,'period');
+  const edit=await saveAndEdit(page,draft,description,web);
+  await reason.waitFor();
+  if(process.env.RIHLA_UI_PROOF)await capture(page,reason,'reopened');
+  const [approved]=await Promise.all([read(page,'/model'),button('اعتمد البرنامج للتخطيط').dblclick()]);
+  assert.equal(approved.id,edit.tripId);
+  assert.equal(approved.decision.stage,'conditional');
+  assert.equal(approved.revision,4);
+  assert.deepEqual(approved.journey.dateProposal,draft.journey.dateProposal);
+  assert.equal(paths.filter(path=>path.endsWith('/approve-draft')).length,1);
+  assert.equal(paths.filter(path=>path==='/general/run').length,1);
+  web.verify(requestId);
+  console.log(JSON.stringify({label:'undated',description,viewport,firstTableMs,throughTable,drops:web.dropped(),executions:web.executions(),paid:0}));
+ }finally{await page.close();await web.close()}
+}
 if(ownerLauncher)await launcherProof();
 const cases=[...(process.argv.includes('--missing-leg')?[{...free,label:'gap'}]:[]),...(process.argv.includes('--multiple-bases')?[bases]:[]),excursion,free,...examples];
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
 try{
  let failed=0,blocked=0;
+ if(process.argv.includes('--period-probe'))for(const description of [false,true])await periodProbe(browser,description);
  for(const example of cases){
   try{
    for(const lost of [false,true])if(!await exercise(browser,example,lost))blocked++;

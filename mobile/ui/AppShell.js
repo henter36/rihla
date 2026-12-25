@@ -6,6 +6,7 @@ import * as Clipboard from 'expo-clipboard';
 import {useFonts,IBMPlexSansArabic_400Regular,IBMPlexSansArabic_500Medium,IBMPlexSansArabic_600SemiBold,IBMPlexSansArabic_700Bold} from '@expo-google-fonts/ibm-plex-sans-arabic';
 import {Banner,Button,TabBar,Txt} from './components';
 import WishSearch from './screens/WishSearch';
+import {VisitMediaContext} from './VisitCover';
 import GeneralDecision from './GeneralDecision';
 import PartialDraft from './screens/PartialDraft';
 import TripsScreen from './screens/TripsScreen';
@@ -96,7 +97,7 @@ function ReferenceTrip({program,plan,onBack,onOpenUrl,source,onUpdated,onBegin})
   <PartialDraft key={program.tripId+':'+program.model.revision} read={source.readPartial}
    tripId={program.tripId} revision={program.model.revision} onBack={onBack}/>
  </ScrollView>;
- return <ReferenceDays program={program} plan={plan} onBack={onBack} onOpenUrl={onOpenUrl} source={source} onUpdated={onUpdated} onBegin={onBegin}/>;
+ return <VisitMediaContext.Provider value={program.model.activityMedia}><ReferenceDays program={program} plan={plan} onBack={onBack} onOpenUrl={onOpenUrl} source={source} onUpdated={onUpdated} onBegin={onBegin}/></VisitMediaContext.Provider>;
 }
 function ReferenceDays({program,plan,onBack,onOpenUrl:onError,source,onUpdated,onBegin}){
  const enabled=Platform.OS==='web'&&source?.partialRemoval&&plan.version===3;
@@ -125,6 +126,11 @@ function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,o
  // «ابدأ من أي شيء» (#583): a new trip starts here; a dated request continues in the form below.
  // A flexible plan in flight when the app closed (#320) resumes here too, read back, not started again.
  const flexResume=fx.flexibleResume(newTrip?.resume);
+ if(newTrip&&source.generalPreview&&!newTrip.initial&&!newTrip.resume){
+  const initial={...nt.initialForm(),...require('./general-entry.cjs').entry(newTrip.destination)};
+  return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source)} initial={initial}
+   onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
+ }
  if(newTrip&&(!source.operatorPilot||source.calibrationLabel)&&!newTrip.initial&&(!newTrip.resume||flexResume))return <ScreenBoundary onBack={()=>setNewTrip(false)}><TripStart initialStage={newTrip.stage} initialDestination={newTrip.destination??''} initialRequest={newTrip.request} account={account} arrivals={mail.arrivals} onStartFrom={fromBooking} onForward={onForward} onDated={initial=>setNewTrip({initial})} onCancel={()=>setNewTrip(false)}
   fixture={fixture} onSaved={onFlexibleSaved} resume={flexResume} onAttempt={pending.remember}/></ScreenBoundary>;
  // A render error here shows a message instead of closing the app (#21); the saved request stays.
