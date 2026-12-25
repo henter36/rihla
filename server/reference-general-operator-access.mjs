@@ -10,6 +10,7 @@ import {liveGeneralOperatorConfiguration,readGeneralOperatorApproval,prepareGene
 import {requestGeneralOperatorPlan} from './providers.mjs';
 import {reportedOpenAIUsage} from './provider-meter.mjs';
 import {fail,jsonHash,matchesBinding,uuid} from './reference-general-rehearsal-record.mjs';
+import {isTravelerAnswerSnapshot,travelerAnswerSnapshot} from './reference-traveler-answer-snapshot.mjs';
 
 const stale=()=>fail('REHEARSAL_PREVIEW_STALE');
 function previewBinding(snapshot){
@@ -33,26 +34,32 @@ function networkStatus(state,testOnly){
  if(state.result||state.diagnostic?.providerRequestId||state.diagnostic?.httpStatus)return true;
  return null; // a claimed call with no response has unknown execution
 }
-function view(state,{testOnly,grant,rates},snapshot=state.snapshot){
+function answerReview(answer){
+ if(!answer)return null;
+ if(answer.status!=='projected')return {status:'review_needed',issues:[{code:answer.reason??'GENERAL_MODEL_RESPONSE_INVALID',subjectId:null}],pending:[],canSave:false,canApprove:false,canSaveDraft:false};
+ return {status:answer.review.conflicts.length?'review_needed':'conditional',issues:answer.review.conflicts,pending:answer.review.unresolved,canSave:false,canApprove:false,canSaveDraft:true};
+}
+function view(state,{testOnly,grant,rates},snapshot=state.snapshot,answer=null){
  const binding=previewBinding(snapshot),receipt=state.receipt;
  const estimate=receipt?.estimate??(snapshot&&grant?generalOperatorEstimate(snapshot.requestBody,rates,grant.inputTokenAllowance):null);
  return {mode:'operator',requestId:state.requestId,runId:state.runId,status:state.status,locked:state.snapshot!==null,
   binding,inputFingerprint:binding?.inputFingerprint??null,requestFingerprint:binding?.requestFingerprint??null,
   contractGaps:snapshot?.contractGaps??[],taskIdentity:snapshot?.taskIdentity??null,estimate,
   receipt:receipt?{receiptId:receipt.receiptId,scope:receipt.scope,issuedAt:receipt.issuedAt,estimate:receipt.estimate}:null,
-  result:state.result,review:publicReview(state),diagnostic:state.diagnostic,timing:state.timing,
+  result:state.result,review:isTravelerAnswerSnapshot(snapshot)?answerReview(answer):publicReview(state),diagnostic:state.diagnostic,timing:state.timing,
   dispatchApproved:!testOnly&&receipt!==null,networkExecuted:networkStatus(state,testOnly)};
 }
 function ownerAccess(records,policy){
- const {model,rates,testOnly,transport}=policy;
- const publicView=(state,snapshot)=>view(state,policy,snapshot);
+ const {model,rates,testOnly,transport,travelerAnswer}=policy;
+ const publicView=(state,snapshot)=>view(state,policy,snapshot,isTravelerAnswerSnapshot(state.snapshot)&&state.result?records.answerResult(state.requestId):null);
  function current(input){
   const state=records.recover(input?.requestId);
   if(state.snapshot!==null){
    if(inputFingerprint(input)!==state.snapshot.inputFingerprint)throw fail('GENERAL_CALIBRATION_INPUT_LOCKED');
    return {state,snapshot:state.snapshot};
   }
-  return {state,snapshot:buildGeneralCalibrationPreview(input,{model,runId:state.runId,createdAt:state.timing.createdAt})};
+  const legacy=buildGeneralCalibrationPreview(input,{model,runId:state.runId,createdAt:state.timing.createdAt});
+  return {state,snapshot:travelerAnswer?travelerAnswerSnapshot(legacy):legacy};
  }
  function preview(input){
   const {state,snapshot}=current(input);
@@ -64,7 +71,13 @@ function ownerAccess(records,policy){
   return publicView(records.lockSnapshot(snapshot));
  }
  function result(id){
-  const state=records.recover(id),review=originalReview(state);
+  const state=records.recover(id);
+  if(isTravelerAnswerSnapshot(state.snapshot)){
+   const answer=records.answerResult(id);
+   return {claims:null,context:{input:state.snapshot.input},review:answerReview(answer),response:state.result?.response??null,
+    travelerAnswer:answer?.status==='projected'?{status:answer.status,requestId:state.requestId,revision:1,view:answer.view,review:answer.review}:null};
+  }
+  const review=originalReview(state);
   return {claims:review?.claims??null,context:{input:state.snapshot?.input??null},
    review:publicReview(state),response:state.result?.response??null};
  }
@@ -110,8 +123,9 @@ function ownerAccess(records,policy){
   recover:id=>publicView(records.recover(id)),result,trips:records.trips});
 }
 export function openGeneralOperatorAccess(directory,{testOnly=false,liveEnabled=false,reopen=false,recoveryOnly=false,
- model,env=process.env,grant:givenGrant,testTransport,clock=Date.now}={}){
+ model,env=process.env,grant:givenGrant,testTransport,clock=Date.now,travelerAnswer=false}={}){
  if(typeof testOnly!=='boolean'||typeof liveEnabled!=='boolean'||testOnly===liveEnabled||typeof model!=='string'||!model.trim())throw fail('GENERAL_OPERATOR_MODE_REQUIRED');
+ if(typeof travelerAnswer!=='boolean'||travelerAnswer&&!testOnly)throw fail('GENERAL_OPERATOR_MODE_REQUIRED');
  if(!testOnly&&(givenGrant!==undefined||testTransport!==undefined))throw fail('GENERAL_OPERATOR_MODE_REQUIRED');
  if(recoveryOnly&&!reopen)throw fail('GENERAL_OPERATOR_MODE_REQUIRED');
  const config={...env}; // snapshot trusted process configuration once
@@ -133,6 +147,7 @@ export function openGeneralOperatorAccess(directory,{testOnly=false,liveEnabled=
   }
  }
  const ledger=openGeneralOperatorLedger(directory,{testOnly,liveEnabled,reopen,grant,rates,validateGrant,clock});
- const policy={model,grant,rates,testOnly,transport};
+ const policy={model,grant,rates,testOnly,transport,travelerAnswer};
  return Object.freeze({forOwner:owner=>ownerAccess(ledger.forOwner(owner),policy),close:()=>ledger.close()});
 }
+

@@ -3,9 +3,11 @@
 import {randomUUID} from 'node:crypto';
 import {openGeneralOperatorDatabase} from './reference-general-rehearsal-db.mjs';
 import {binding,checkedSnapshot,fail,hashText,jsonHash,matchesBinding,storedJson,uuid} from './reference-general-rehearsal-record.mjs';
-import {generalRehearsalTripAccess} from './reference-general-trip-store.mjs';
+import {generalOperatorTripAccess} from './reference-general-operator-trips.mjs';
+import {operatorTravelerAnswer} from './reference-traveler-trip-store.mjs';
 import {generalOperatorEstimate} from './reference-general-operator-budget.mjs';
-import {generalDuplicateKey} from './reference-general-flexible-identity.mjs';
+import {generalSnapshotDuplicateKey} from './reference-general-flexible-identity.mjs';
+import {isTravelerAnswerSnapshot} from './reference-traveler-answer-snapshot.mjs';
 import {archivedOperatorResponse,openGeneralOperatorArchive} from './reference-general-operator-archive.mjs';
 
 const conflict=()=>fail('GENERAL_OPERATOR_CONFLICT');
@@ -113,10 +115,10 @@ function claimNew(db,row,snapshot,grant,estimate,at,scope){
  return claimToken;
 }
 function priorGeneralRequest(db,owner,snapshot){
- const key=generalDuplicateKey(snapshot.requestBody);
+ const key=generalSnapshotDuplicateKey(snapshot);
  if(key===null)return null;
- const candidates=db.prepare("SELECT * FROM general_operator_requests WHERE owner_id=? AND request_fingerprint IS NOT NULL AND json_extract(snapshot,'$.requestBody.text.format.name')=? ORDER BY claimed_at,request_id").all(owner,snapshot.requestBody.text.format.name);
- return candidates.find(candidate=>generalDuplicateKey(checkedRowSnapshot(candidate).requestBody)===key)??null;
+ const candidates=db.prepare("SELECT * FROM general_operator_requests WHERE owner_id=? AND request_fingerprint IS NOT NULL ORDER BY claimed_at,request_id").all(owner);
+ return candidates.find(candidate=>generalSnapshotDuplicateKey(checkedRowSnapshot(candidate))===key)??null;
 }
 function resolveDuplicate(db,row,scope,archive){
  if(row.duplicate_request_id!==null)return recovered(ownedRow(db,row.owner_id,row.duplicate_request_id),scope,archive);
@@ -126,7 +128,7 @@ function resolveDuplicate(db,row,scope,archive){
  changed(db.prepare('UPDATE general_operator_requests SET duplicate_request_id=? WHERE owner_id=? AND request_id=? AND receipt IS NULL AND duplicate_request_id IS NULL').run(prior.request_id,row.owner_id,row.request_id));
  return recovered(prior,scope,archive);
 }
-function access(db,owner,{scope,grant,rates,clock,validateGrant,archive}){
+function access(db,owner,{scope,grant,rates,clock,validateGrant,archive,directory}){
  const get=id=>ownedRow(db,owner,id);
  const recover=id=>{
   const row=get(id);
@@ -156,6 +158,8 @@ function access(db,owner,{scope,grant,rates,clock,validateGrant,archive}){
    if(row.claim_id!==null)return {state:recover(requestId),claimed:false};
    const duplicate=resolveDuplicate(db,row,scope,archive);
    if(duplicate)return {state:duplicate,claimed:false};
+   // New wire format is test-only until an independently approved live gate.
+   if(isTravelerAnswerSnapshot(snapshot)&&(scope!==scopes.test||generalSnapshotDuplicateKey(snapshot)===null))throw unauth();
    const at=clock(),estimate=authorize(grant,owner,snapshot,at,rates,validateGrant);
    const claimToken=claimNew(db,row,snapshot,grant,estimate,at,scope),state=recover(requestId);
    // Retain the checked receipt privately before the claim commits. The
@@ -195,7 +199,7 @@ function access(db,owner,{scope,grant,rates,clock,validateGrant,archive}){
   });
  }
  return Object.freeze({createSession,lockSnapshot,claim,complete,diagnostic,recover,
-  trips:generalRehearsalTripAccess(db,owner,recover,scope)});
+  answerResult:id=>operatorTravelerAnswer(directory,recover(id)),trips:generalOperatorTripAccess(db,owner,recover,directory,scope)});
 }
 export function openGeneralOperatorLedger(directory,{testOnly,liveEnabled,reopen=false,grant,rates,validateGrant,clock=Date.now}){
  const db=openGeneralOperatorDatabase(directory,{testOnly,liveEnabled,reopen});
@@ -204,7 +208,8 @@ export function openGeneralOperatorLedger(directory,{testOnly,liveEnabled,reopen
   const scope=testOnly?scopes.test:scopes.live,archive=openGeneralOperatorArchive(directory);
   return Object.freeze({forOwner(owner){
    if(typeof owner!=='string'||!owner.trim())throw unauth();
-   return access(db,owner,{scope,grant,rates,clock,validateGrant,archive});
+   return access(db,owner,{scope,grant,rates,clock,validateGrant,archive,directory});
   },close:()=>db.close()});
  }catch(e){db.close();throw e}
 }
+
