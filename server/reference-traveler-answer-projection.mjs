@@ -200,11 +200,7 @@ function protectedTravelReview(segments,appointments,conflicts,unresolved){
 }
 const calendarDay=value=>Date.parse(value)/86400000;
 const calendarDate=value=>new Date(value*86400000).toISOString().slice(0,10);
-function dayCoverage(answer,context,days,segments,unresolved){
- if(answer.question!==null)return;
- const first=date(context.startDate)?context.startDate:answer.period?.startDate;
- const last=date(context.endDate)?context.endDate:answer.period?.endDate;
- if(!date(first)||!date(last)||last<first){unresolved.push(finding('PERIOD_UNRESOLVED','period'));return}
+function coveredDates(days,segments,unresolved){
  const covered=new Set();
  for(const day of days){
   if(!date(day.date))continue;
@@ -218,7 +214,15 @@ function dayCoverage(answer,context,days,segments,unresolved){
    if(day!==null)covered.add(day);
   }
  }
- const end=calendarDay(last),present=[...covered].filter(d=>d>=first&&d<=last).sort().map(calendarDay);
+ return covered;
+}
+function dayCoverage(answer,context,days,segments,unresolved){
+ if(answer.question!==null)return;
+ const first=date(context.startDate)?context.startDate:answer.period?.startDate;
+ const last=date(context.endDate)?context.endDate:answer.period?.endDate;
+ if(!date(first)||!date(last)||last<first){unresolved.push(finding('PERIOD_UNRESOLVED','period'));return}
+ const covered=coveredDates(days,segments,unresolved);
+ const end=calendarDay(last),present=[...covered].filter(d=>d>=first&&d<=last).map(value=>calendarDay(value)).sort((a,b)=>a-b);
  let cursor=calendarDay(first);
  for(const day of [...present,end+1]){
   if(day>cursor)unresolved.push(finding('DAY_COVERAGE_UNRESOLVED',calendarDate(cursor)+'/'+calendarDate(day-1)));
