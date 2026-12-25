@@ -1,3 +1,4 @@
+import {openSavedModel,checkPromotion} from './replay-decision.mjs';
 import {enterTravelerWeb} from './general-browser.mjs';
 // Chrome drives only visible controls. The host exchanges a single-use
 // launch ticket over HTTP. No page bindings, evaluation or request interception.
@@ -128,13 +129,17 @@ async function saveAndEdit(page,draft,lost,web){
  return {fixed:fixed(after).length,tripId:after.id,activityId:change.id,previousStart:change.preview.impact.previousStart,proposedStart:change.start};
 }
 async function verifyApproval(page,web,edit,requestId,lost,writes){
+ let opened;
  if(lost){
   await web.reopen(requestId,['promote']);
   await enterTravelerWeb(page,web);
-  await controls(page).click('افتح البرنامج');
+  opened=await openSavedModel(path=>read(page,path),controls(page).click);
+  assert.equal(opened.id,edit.tripId);
+  assert.equal(opened.revision,3);
  }
  const approve=controls(page).button('اعتمد البرنامج للتخطيط');
  const [model]=await Promise.all([read(page,'/model'),approve.dblclick()]);
+ if(opened)checkPromotion(opened,model);
  assert.equal(model.id,edit.tripId);
  assert.equal(model.revision,4);
  assert.equal(model.decision.stage,'conditional');
