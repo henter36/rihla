@@ -332,7 +332,7 @@ export function reviewGeneralJourneyResponse(snapshot,raw){
  const value=readVersionedPlanTaskValue({identity:snapshot.taskIdentity,raw},definition);
  if(value.result==='needs_input'){
   if(value.journey!==null||value.days.length!==0||!label(value.question?.question))throw new Error('GENERAL_MODEL_RESPONSE_INVALID');
-  return {status:'needs_input',question:value.question,issues:[],pending:[],canSave:false};
+  return {status:'needs_input',question:value.question,issues:[],pending:[],approvalBlockers:[],draftBlockers:[],canSave:false,canApprove:false,canSaveDraft:false};
  }
  if(value.question!==null||value.journey===null||!value.days.length)throw new Error('GENERAL_MODEL_RESPONSE_INVALID');
  const context=JSON.parse(snapshot.requestBody.input),issues=[],pending=[];
@@ -354,11 +354,16 @@ export function reviewGeneralJourneyResponse(snapshot,raw){
  coverageIssues(value.days,journey,context,issues,pending);
  const transferStarts=dayIssues(days,journey,context,stops,groups,intervals,daily,issues,pending);
  protectedIssues(value.days,context.ownedAppointments,issues,pending);
- // A conditional calendar is not itself a saved trip. Missing local
- // transport on a scheduled visit cannot be hidden; an empty travel-only
- // day may retain its unresolved boundary without inventing a transfer.
- const incomplete=pending.some(item=>item.code==='LEG_MISSING'&&
+ // A schema-checked plan is a preservable draft even when it cannot be
+ // approved. Unknown transport for a scheduled visit remains an explicit
+ // approval blocker; an empty travel day can retain unresolved boundaries.
+ const incomplete=pending.filter(item=>item.code==='LEG_MISSING'&&
   value.days.some(day=>day.id===item.dayId&&(day.visits.length||day.legs.length)));
+ const approvalBlockers=[...issues,...incomplete],canApprove=approvalBlockers.length===0;
+ // Ambiguous subject identities cannot safely identify a native saved
+ // record's elements. The raw reply remains recoverable from the ledger.
+ const draftBlockers=issues.filter(item=>item.code==='GENERAL_ID_CONFLICT');
  const normalizedLegEndpoints=days.flatMap(day=>day.legs.map(({id,fromId,toId})=>({dayId:day.id,legId:id,fromId:transferStarts.get(day.id)===id?day.id+':start':fromId,toId})));
- return {status:issues.length?'review_needed':'conditional',claims:value,issues,pending,normalizedLegEndpoints,canSave:!issues.length&&!incomplete};
+ return {status:issues.length?'review_needed':'conditional',claims:value,issues,pending,normalizedLegEndpoints,
+  approvalBlockers,draftBlockers,canSave:canApprove,canApprove,canSaveDraft:draftBlockers.length===0};
 }

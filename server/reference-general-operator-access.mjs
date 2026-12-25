@@ -20,7 +20,7 @@ function previewBinding(snapshot){
 function originalReview(state){
  if(!state.result)return null;
  try{return reviewGeneralJourneyResponse(state.snapshot,state.result.response)}
- catch{return {status:'review_needed',issues:[{code:'GENERAL_MODEL_RESPONSE_INVALID',subjectId:null}],pending:[],canSave:false}}
+ catch{return {status:'review_needed',issues:[{code:'GENERAL_MODEL_RESPONSE_INVALID',subjectId:null}],pending:[],canSave:false,canApprove:false,canSaveDraft:false}}
 }
 function publicReview(state){
  const checked=originalReview(state);
