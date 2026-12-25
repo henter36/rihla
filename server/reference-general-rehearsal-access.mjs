@@ -71,7 +71,7 @@ function ownerAccess(records,model,fixtureFor){
    if(hashInput(state.snapshot.input)!==hashInput(input))throw locked();
    return {state,snapshot:state.snapshot};
   }
-  return {state,snapshot:buildGeneralCalibrationPreview(input,{model,runId:state.runId})};
+  return {state,snapshot:buildGeneralCalibrationPreview(input,{model,runId:state.runId,createdAt:state.timing.createdAt})};
  }
  function preview(input){
   const {state,snapshot}=current(input);

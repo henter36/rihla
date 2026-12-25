@@ -52,7 +52,7 @@ function ownerAccess(records,policy){
    if(inputFingerprint(input)!==state.snapshot.inputFingerprint)throw fail('GENERAL_CALIBRATION_INPUT_LOCKED');
    return {state,snapshot:state.snapshot};
   }
-  return {state,snapshot:buildGeneralCalibrationPreview(input,{model,runId:state.runId})};
+  return {state,snapshot:buildGeneralCalibrationPreview(input,{model,runId:state.runId,createdAt:state.timing.createdAt})};
  }
  function preview(input){
   const {state,snapshot}=current(input);

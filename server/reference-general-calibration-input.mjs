@@ -36,7 +36,7 @@ function scenarioValid(s){
  return keys(s,Object.keys(scenarioRules))&&Object.entries(scenarioRules).every(([k,validate])=>optional(s[k],validate));
 }
 // Shared server-only builder. The trusted session supplies runId and model.
-export function buildGeneralCalibrationPreview(input,{model,runId}){
+export function buildGeneralCalibrationPreview(input,{model,runId,createdAt=Date.now()}){
  if(!label(model))throw fail('GENERAL_CALIBRATION_MODEL_REQUIRED');
  if(input===null||typeof input!=='object'||Array.isArray(input))throw fail('GENERAL_CALIBRATION_INPUT_INVALID');
  input=canonicalInput(input);
@@ -44,8 +44,12 @@ export function buildGeneralCalibrationPreview(input,{model,runId}){
  if(Object.hasOwn(form,'consent')||(travelerScenario!==undefined&&!scenarioValid(travelerScenario)))throw fail('GENERAL_CALIBRATION_INPUT_INVALID');
  const {modelInput,tripDays,ownedAppointments}=referenceWholeInput(form,{rehearsal:true,general:true});
  if(!travelDatesValid(modelInput,travelerScenario)||!travelAppointmentsValid(ownedAppointments,travelerScenario))throw fail('GENERAL_CALIBRATION_INPUT_INVALID');
- const {task,strategy,version,fingerprint,...definition}=referenceGeneralTaskDefinition({flexibleDates:modelInput.startDate===null||modelInput.endDate===null});
- const requestBody=referencePlanRequestBody({...modelInput,ownedAppointments,...(travelerScenario===undefined?{}:{travelerScenario})},{...definition,tripDays},model);
+ const flexibleDates=modelInput.startDate===null||modelInput.endDate===null;
+ const {task,strategy,version,fingerprint,...definition}=referenceGeneralTaskDefinition({flexibleDates});
+ // Use the trusted persisted session time; never the time of recovery or
+ // a date/time zone inferred from the traveler's destination.
+ const reference=flexibleDates?{requestReferenceDate:new Date(createdAt).toISOString().slice(0,10)}:{};
+ const requestBody=referencePlanRequestBody({...modelInput,...reference,ownedAppointments,...(travelerScenario===undefined?{}:{travelerScenario})},{...definition,tripDays},model);
  return freeze({mode:'rehearsal',runId,requestId:form.requestId,input:structuredClone(input),
   status:'preview',contractGaps:[],inputFingerprint:inputFingerprint(input),
   taskIdentity:{task,strategy,version,fingerprint},requestBody,requestFingerprint:jsonHash(requestBody),
@@ -54,13 +58,13 @@ export function buildGeneralCalibrationPreview(input,{model,runId}){
 // No provider, environment credential, HTTP registration, or dispatch entry.
 // Finalize is rehearsal-only; a later live operator must use independent durable
 // authority and a new review of the exact immutable input and request bytes.
-export function createGeneralCalibrationPreviewStore({model}){
+export function createGeneralCalibrationPreviewStore({model,clock=Date.now}){
  if(!label(model))throw fail('GENERAL_CALIBRATION_MODEL_REQUIRED');
  const sessions=new Map();
  function createSession(ownerId){
   if(!label(ownerId))throw fail('GENERAL_CALIBRATION_OWNER_REQUIRED');
   const requestId=randomUUID(),runId=randomUUID();
-  sessions.set(requestId,{ownerId,runId,final:null});
+  sessions.set(requestId,{ownerId,runId,createdAt:clock(),final:null});
   return freeze({mode:'rehearsal',requestId,runId});
  }
  function sessionFor(ownerId,input){
@@ -74,7 +78,7 @@ export function createGeneralCalibrationPreviewStore({model}){
    if(session.final.inputFingerprint!==inputFingerprint(input))throw fail('GENERAL_CALIBRATION_INPUT_LOCKED');
    return session.final;
   }
-  return buildGeneralCalibrationPreview(input,{model,runId:session.runId});
+  return buildGeneralCalibrationPreview(input,{model,runId:session.runId,createdAt:session.createdAt});
  }
  function finalize(ownerId,input){
   const session=sessionFor(ownerId,input);
