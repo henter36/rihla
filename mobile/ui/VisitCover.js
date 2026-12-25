@@ -1,8 +1,10 @@
-import React,{createContext,useContext,useState} from 'react';
+import LocalPhoto from './LocalPhoto';
+import React,{createContext,useContext,useEffect,useState} from 'react';
 import {Platform,StyleSheet,View} from 'react-native';
 import Svg,{Circle,Path} from 'react-native-svg';
 import {Txt} from './components';
 
+const {placeArt}=require('./local-art.cjs');
 const {cover}=require('./visit-media.cjs');
 export const VisitMediaContext=createContext(null);
 
@@ -23,8 +25,18 @@ function EmptyCover({city}){
 export default function VisitCover({media}){
  const [failed,setFailed]=useState(null);
  const {city}=media;
+ const [,refresh]=useState(0);
  const photo=cover(useContext(VisitMediaContext),media);
- if(Platform.OS!=='web'||!photo||failed===photo.uri)return <EmptyCover city={city}/>;
+ const expires=photo?.validUntil;
+ useEffect(()=>{
+  if(!expires)return undefined;
+  const timer=setTimeout(()=>refresh(n=>n+1),Math.min(2147483647,Math.max(1,Date.parse(expires)-Date.now()+1)));
+  return ()=>clearTimeout(timer);
+ });
+ if(Platform.OS!=='web'||!photo||failed===photo.uri){
+  const empty=<EmptyCover city={city}/>;
+  return media.optionId?empty:<LocalPhoto art={placeArt(media)} label={media.place} fallback={empty}/>;
+ }
  return <View>
   <img data-testid="visit-photo" style={{width:'100%',height:155,borderRadius:16,objectFit:'cover'}} src={photo.uri}
    alt={media.title} referrerPolicy="no-referrer" onError={()=>setFailed(photo.uri)}/>

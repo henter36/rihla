@@ -180,7 +180,7 @@ function exampleReturn(claims,input,arrivalDay){
  claims.days.push(day);
  j.dayBindings.push({dayId:day.id,stopId:'return_city',lodgingGroupId:null});
 }
-export function testOperatorResponse(body,{nextDay=false,arrivalDay=false,missingLeg=false}={}){
+export function testOperatorResponse(body,{nextDay=false,arrivalDay=false,missingLeg=false,cards=false}={}){
  const submitted=JSON.parse(body.input);
  const flexible=body.text.format.name==='rihla_reference_general_flexible_v4';
  const durationDays=submitted.durationDays??3;
@@ -192,6 +192,7 @@ export function testOperatorResponse(body,{nextDay=false,arrivalDay=false,missin
  const {startDate,endDate,ownedAppointments,travelerScenario}=modelInput;
  const tripDays=1+(Date.parse(endDate)-Date.parse(startDate))/86400000;
  const claims=journeyClaims(modelInput,{modelInput,ownedAppointments,tripDays},travelerScenario);
+ if(cards)illustratedOptions(claims);
  if(flexible)claims.dateProposal=dateProposal;
  if(missingLeg)claims.days.at(-1).legs.pop();
  if(nextDay&&travelerScenario?.dateLineCrossing)exampleReturn(claims,modelInput,arrivalDay);
@@ -200,4 +201,20 @@ export function testOperatorResponse(body,{nextDay=false,arrivalDay=false,missin
   {type:'message',content:[{type:'output_text',text:JSON.stringify(claims),
    annotations:[{type:'url_citation',url:'https://example.invalid/annotation',title:'test',start_index:0,end_index:1}]}]}],
   usage:{input_tokens:100,input_tokens_details:{cached_tokens:0},output_tokens:200,output_tokens_details:{reasoning_tokens:0}}};
+}
+
+// Synthetic transport only. Exercise a genuine bundled photograph, two
+// unconfirmed stays and an untimed flight without any external lookup.
+function illustratedOptions({days,journey}){
+ const visit=days[0].visits.find(v=>v.kind==='place');
+ visit.title='متحف البرادو';
+ visit.place={...place(visit.title),address:'Paseo del Prado s/n, 28014 Madrid'};
+ const group=journey.lodging[0];
+ group.options=['أ','ب'].map((name,index)=>({id:'stay'+index,name:'فندق تجريبي '+name,area:'وسط المدينة',address:null,
+  identity:unknown,location:unknown,pricePerNight:null,priceEvidence:unknown}));
+ const flight=(name,durationMinutes)=>({mode:'flight',durationMinutes,
+  duration:{basis:'source_reported',citations:[{url:'https://'+name+'.example.invalid/',quote:'مدة تجريبية'}]},
+  cost:null,costEvidence:unknown,note:'رحلة تجريبية '+name});
+ journey.outbound.segment={...segment('flight','outbound','origin',journey.stops[0].id),
+  ...flight('first',270),alternatives:[flight('second',300)]};
 }

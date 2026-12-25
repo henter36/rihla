@@ -9,7 +9,7 @@ import {jsonHash} from '../../server/reference-general-rehearsal-record.mjs';
 import {testOperatorResponse} from './general-synthetic-program.mjs';
 import {startGeneralOperator,launchGeneralOperator} from './general-browser.mjs';
 
-export async function checkOperator(directory,lost,missingLeg=false){
+export async function checkOperator(directory,lost,missingLeg=false,cards=false){
  const dir=realpathSync(mkdtempSync(join(tmpdir(),'rihla-owner-check-')));
  const owner=randomUUID(),model='gpt-test-only',now=Date.now();
  const rates={inputUsdPerMillion:1,cachedUsdPerMillion:0.1,outputUsdPerMillion:2,searchUsdPerCall:0.01};
@@ -21,7 +21,7 @@ export async function checkOperator(directory,lost,missingLeg=false){
  const options={testOnly:true,model,grant,env:{RIHLA_OPENAI_RATES_JSON:JSON.stringify({[model]:rates})},
   testTransport:async body=>{
    calls++;
-   raw=testOperatorResponse(body,{nextDay:process.argv.includes('--owner-launcher'),arrivalDay:lost,missingLeg});
+   raw=testOperatorResponse(body,{nextDay:process.argv.includes('--owner-launcher'),arrivalDay:lost,missingLeg,cards});
    return raw;
   }};
  async function start(requestId,dropStages){

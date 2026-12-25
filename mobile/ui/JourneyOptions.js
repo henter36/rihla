@@ -1,7 +1,10 @@
+import OfferCards from './OfferCards';
+import LocalPhoto from './LocalPhoto';
 import React from 'react';
 import {Linking,Pressable} from 'react-native';
 import {Banner,Card,Txt} from './components';
 import {useResultSource} from './fixture-context';
+const {cityArt}=require('./local-art.cjs');
 const {sourceNote}=require('./unified-fixture-client.cjs');
 const {journeyRows,datedJourneyRows}=require('./whole-journey.cjs');
 
@@ -22,22 +25,21 @@ function ModelDetails({entries}){
   </React.Fragment>)}
  </>;
 }
-export default function JourneyOptions({journey,datedJourney,dayId}){
+export default function JourneyOptions({journey,datedJourney,dayId,requestId}){
  const source=sourceNote(useResultSource());
  if(!journey&&!datedJourney)return null;
- const rows=datedJourney?datedJourneyRows(datedJourney,dayId):journeyRows(journey,dayId,{timeline:true});
+ const rows=datedJourney?datedJourneyRows(datedJourney,dayId):journeyRows(journey,dayId,{timeline:true,cards:true});
+ const day=journey?.referencePlan?.days.find(d=>d.id===dayId);
  // Neither journey contract supplies a trip total. Alternatives can overlap
  // and prices use different currencies and units. Never sum them here.
  return <Card style={{gap:8}}>
+  {day&&<LocalPhoto art={cityArt(day.city,day.zone)} label={day.city}/>}
   {source&&<Banner tone={source.tone} text={source.text}/>}
   <Txt weight="bold" accessibilityRole="header">{rows.length?'خيارات السفر والمبيت':'تكلفة الرحلة'}</Txt>
   <Txt weight="semibold">إجمالي تكلفة الرحلة غير محسوم</Txt>
   <Txt>الأسعار المتاحة تخص خيارات منفردة. لا يمكن تأكيد أن الرحلة ضمن الميزانية.</Txt>
   {rows.length>0&&<Txt>المواعيد محلية. الاقتراحات لا تضمن السعر أو التوفر، ولا تنفّذ حجزًا.</Txt>}
-  {rows.map((row,index)=><React.Fragment key={index+row.title}>
-   <Txt weight="semibold">{row.title}</Txt>
-   {row.lines.map((line,i)=><Txt key={i+line}>{line}</Txt>)}
-  </React.Fragment>)}
+  {rows.map((row,index)=><OfferCards key={index+row.title} {...{row,journey,requestId}}/>)}
   <ModelDetails entries={journey?.modelDetails?.find(d=>d.dayId===dayId)?.entries}/>
  </Card>;
 }

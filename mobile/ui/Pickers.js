@@ -2,6 +2,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,View} from 'react-native';
 import {Txt} from './components';
+const {rangeMark}=require('./range-calendar.cjs');
 const pm=require('./picker-model.cjs');
 const {fullDate}=require('./format.cjs');
 const {color:c,size}=require('./tokens.cjs');
@@ -39,12 +40,13 @@ export function TimePicker({label,value,onChange,optional=false,fallbackHour=9})
 }
 
 // value: "YYYY-MM-DD"; min: earliest selectable date.
-export function DatePicker({label,value,onChange,min=''}){
- const [at,setAt]=useState(()=>pm.startMonth(value,min));
+export function DatePicker({label,value,onChange,min='',range,month,setMonth}){
+ const [local,setLocal]=useState(()=>pm.startMonth(value,min));
+ const at=month??local;
  const v=pm.monthView(at.year,at.month,{value,min});
- const move=d=>setAt(x=>pm.shiftMonth(x.year,x.month,d));
+ const move=d=>(setMonth??setLocal)(x=>pm.shiftMonth(x.year,x.month,d));
  return <View style={s.gap}>
-  <View style={s.head}><Txt weight="semibold">{label}</Txt><Txt style={{color:value?c.primary:c.muted}}>{fullDate(value)??'لم يُحدد'}</Txt></View>
+  <View style={s.head}><Txt weight="semibold">{label}</Txt>{!range&&<Txt style={{color:value?c.primary:c.muted}}>{fullDate(value)??'لم يُحدد'}</Txt>}</View>
   <View style={s.nav}>
    <Pressable accessibilityRole="button" accessibilityLabel="الشهر السابق" onPress={()=>move(-1)} style={s.navBtn}><Txt style={{color:c.primary}}>→</Txt></Pressable>
    <Txt weight="semibold" accessibilityLiveRegion="polite">{v.title}</Txt>
@@ -52,9 +54,11 @@ export function DatePicker({label,value,onChange,min=''}){
   </View>
   <View style={s.week}>{v.week.map(w=><Txt key={w} style={[s.caption,s.cell]}>{w}</Txt>)}</View>
   {v.weeks.map(wk=><View key={wk.find(Boolean)?.date} style={s.week}>
-   {wk.map((d,i)=>d?<Pressable key={d.date} accessibilityRole="button" accessibilityLabel={d.date} accessibilityState={{selected:d.selected,disabled:d.disabled}} disabled={d.disabled} onPress={()=>onChange(d.date)}
-     style={[s.cell,s.day,d.selected&&s.on,d.disabled&&{opacity:.3}]}><Txt weight={d.selected?'bold':'regular'} style={{color:d.selected?c.primary:c.text,textAlign:'center'}}>{d.day}</Txt></Pressable>
-    :<View key={'e'+i} style={s.cell}/>)}
+   {wk.map((d,i)=>{
+    const mark=d&&rangeMark(range,d.date);
+    return d?<Pressable key={d.date} accessibilityRole="button" accessibilityLabel={d.date} accessibilityState={{selected:!!mark||d.selected,disabled:d.disabled}} disabled={d.disabled} onPress={()=>onChange(d.date)}
+     style={[s.cell,s.day,d.selected&&s.on,mark&&s[mark],d.disabled&&{opacity:.3}]}><Txt weight={mark||d.selected?'bold':'regular'} style={{color:mark==='edge'?c.onHeader:c.text,textAlign:'center'}}>{d.day}</Txt></Pressable>
+    :<View key={'e'+i} style={s.cell}/>})}
   </View>)}
  </View>;
 }
@@ -67,5 +71,6 @@ const s=StyleSheet.create({
  caption:{color:c.muted,fontSize:size.xs+1},
  nav:{flexDirection:'row-reverse',justifyContent:'space-between',alignItems:'center'},navBtn:{minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'},
  week:{flexDirection:'row-reverse'},cell:{flex:1,textAlign:'center'},
+ edge:{backgroundColor:c.primary,borderColor:c.primary},inside:{backgroundColor:c.primarySoft,borderRadius:0},
  day:{minHeight:44,justifyContent:'center',borderRadius:10,borderWidth:1,borderColor:'transparent'},
 });

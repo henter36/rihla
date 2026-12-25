@@ -313,14 +313,14 @@ function sampleTransfer(title,segment,place,window){
   if(window)lines.push('التوقيت الذي أدخلته '+localStampLabel(window.earliest)+
     (window.latest!==window.earliest?' — '+localStampLabel(window.latest):''));
   for(const alternative of segment?.alternatives??[])lines.push('بديل · '+generalMode(alternative));
-  return {title,lines:lines.filter(Boolean)};
+  return {title,lines:lines.filter(Boolean),segment};
 }
 function missingDateRows(j){
   return planCoverage(j).missing.map(date=>{
     const groups=j.lodging.filter(g=>g.nights.includes(date));
     const lines=groups.flatMap(g=>g.options.map(o=>lodgingLine(g,o,true)));
     const label=j.pendingTravelDates.includes(date)?'يوم سفر بلا جدول محلي':'لم يرد جدول لهذا اليوم';
-    return {title:fullDate(date)+' · '+label,lines:lines.length?['خيارات المبيت لهذه الليلة',...lines]:['المبيت غير محسوم']};
+    return {groups,title:fullDate(date)+' · '+label,lines:lines.length?['خيارات المبيت لهذه الليلة',...lines]:['المبيت غير محسوم']};
   });
 }
 function intercityRow(arrival,stop){
@@ -345,17 +345,20 @@ function simulationRows(j,day,binding){
   }
   if(trip)rows.push(sampleTransfer('من '+trip.away.city+' إلى '+trip.base.city,trip.back));
   const stay=lodgingRow(j,day,binding,trip);
-  if(stay)rows.push(stay);
+  if(stay)rows.push({...stay,groups:[nightGroup(j,day,binding,trip)]});
   else if(day.date<j.endDate)rows.push({title:'المبيت',lines:['غير محسوم لهذه الليلة']});
   if(day===j.referencePlan.days.at(-1)||day.date===j.return.segment?.departAt?.slice(0,10))rows.push(sampleTransfer('العودة',j.return.segment,
     j.returnCity?.city||'مدينة العودة غير محددة',j.windows.departure));
   return rows;
 }
-function journeyRows(j,dayId,{timeline=false}={}) {
+function journeyRows(j,dayId,{timeline=false,cards=false}={}) {
   const day = j?.referencePlan.days.find(d=>d.id===dayId);
   if (!day) return [];
   const binding = j.dayBindings.find(b=>b.dayId===day.id);
-  if(generalJourney(j))return simulationRows(j,day,binding);
+  if(generalJourney(j)){
+    const rows=simulationRows(j,day,binding);
+    return cards?rows:rows.map(({title,lines})=>({title,lines}));
+  }
   if (binding?.stopId==='origin' && homeArrival(j,day,binding)) return [arrivalRow(j)];
   const trip=excursionDay(j);
   const rows = j.travelSegments.filter(t=>trip && t.role==='intercity' ?

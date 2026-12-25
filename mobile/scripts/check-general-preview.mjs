@@ -88,7 +88,34 @@ async function cardProof(page,stage){
  await card.getByRole('link',{name:/مصدر النشاط/}).first().waitFor();
  if(process.env.RIHLA_UI_PROOF)await capture(page,card,stage);
 }
-async function saveAndEdit(page,draft,lost,web){
+async function verifyCards(page,stage){
+ const photo=page.getByTestId('v32-photo-prado');
+ await photo.waitFor();
+ await photo.locator('img').evaluate(img=>img.decode());
+ await page.getByTestId('v32-photo-madrid').locator('img').evaluate(img=>img.decode());
+ const stay=page.getByTestId('stay-option');
+ assert.equal(await stay.count(),2);
+ const flights=page.getByTestId('travel-option');
+ assert.equal(await flights.count(),2);
+ for(const [i,name] of ['first','second'].entries()){
+  const option=flights.nth(i);
+  await option.getByText(/طيران/).first().waitFor();
+  await option.getByText('رحلة تجريبية '+name,{exact:false}).waitFor();
+  await option.getByText(/السعر غير محدد/).waitFor();
+  assert.deepEqual(await option.getByRole('link').allTextContents(),['مصدر الخيار · '+name+'.example.invalid']);
+ }
+ const flight=flights.first();
+ await stay.first().getByText('العنوان غير محدد').waitFor();
+ const choice=stay.nth(1).getByRole('button');
+ if(stage==='before')await choice.click();
+ await choice.getByText(/إلغاء التفضيل/).waitFor();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+ if(process.env.RIHLA_CARD_PROOF){
+  await flight.getByText(/رحلة تجريبية first/).click();
+  for(const [name,target] of [['flight',flight],['hotel',stay.first()],['museum',photo]])await capture(page,target,stage+name);
+ }
+}
+async function saveAndEdit(page,draft,lost,web,checkCards=false){
  const {click,button}=controls(page);
  await page.getByRole('checkbox').click();
  await button(/احفظ/).dblclick();
@@ -101,6 +128,7 @@ async function saveAndEdit(page,draft,lost,web){
   await page.getByRole('link',{name:'https://example.invalid/visit'}).waitFor();
   await cardProof(page,'saved');
  }
+ if(checkCards)await verifyCards(page,'after');
  const change=await previewRecordedVisit(page,before.journey,controls(page));
  if(change.preview.impact.gapMinutes===null){
   await page.getByText(/وقت الانتقال غير محدد. لن يغيّر/).waitFor();
@@ -230,7 +258,7 @@ async function checkCrossing(page,journey,lost){
  console.log(JSON.stringify({arrival:back.arriveAt,departure:back.departAt,endDate:journey.endDate,arrivalDay:lost}));
 }
 async function exercise(browser,{label,input},lost){
- const web=await checkOperator(resolve(process.argv[2]),lost,label==='gap');
+ const web=await checkOperator(resolve(process.argv[2]),lost,label==='gap',label==='cards');
  const viewport=lost?{width:390,height:844}:{width:1366,height:900};
  const page=await browser.newPage({serviceWorkers:'block',viewport});
  page.setDefaultTimeout(8000);
@@ -241,6 +269,18 @@ async function exercise(browser,{label,input},lost){
   await enterTravelerWeb(page,web);
   const {requestId}=await sessionRead;
   await firstStep(page,input);
+  if(label==='cards'){
+   const calendar=page.getByTestId('travel-range');
+   await calendar.getByText('4 أيام',{exact:true}).waitFor();
+   await calendar.getByRole('button',{name:/العودة ·/}).click();
+   await controls(page).date('2027-05-02');
+   await calendar.getByText('3 أيام',{exact:true}).waitFor();
+   if(process.env.RIHLA_CARD_PROOF)await capture(page,calendar,'calendar');
+   await controls(page).click('مسح التاريخين');
+   await calendar.getByText('الفترة مرنة').waitFor();
+   await controls(page).date(input.startDate);
+   await controls(page).date(input.endDate);
+  }
   assert.equal(await page.getByText('متصل بخادم التطوير المحلي',{exact:true}).count(),0);
   await details(page,input);
   const {button}=controls(page);
@@ -276,6 +316,7 @@ async function exercise(browser,{label,input},lost){
   await page.getByTestId('traveler-program').waitFor();
   const firstTableMs=Date.now()-started,throughTable=interactions.get(page);
   const draft=await response.json();
+  if(label==='cards')await verifyCards(page,'before');
   if(label==='free')await checkSources(page);
   if(label==='gap'){
    assert.equal(draft.canSaveDraft,true);
@@ -305,7 +346,7 @@ async function exercise(browser,{label,input},lost){
    return false;
   }
   if(label==='free')await cardProof(page,'draft');
-  const edit=await saveAndEdit(page,draft,lost,web);
+  const edit=await saveAndEdit(page,draft,lost,web,label==='cards');
   web.verify(requestId);
 
   const drops=web.dropped();
@@ -415,7 +456,10 @@ if(ownerLauncher)await launcherProof();
 const descriptionOnly={label:'description',input:{travelers:{adults:2,children:0},
  planning:{zone:'Europe/Zurich'},startDate:'2027-04-11',endDate:'2027-04-14',
  travelerScenario:{preferences:'رحلة عائلية\nأفضل المشي قرب البحيرة'}}};
-const cases=[...(process.argv.includes('--period-probe')?[descriptionOnly]:[]),...(process.argv.includes('--missing-leg')?[{...free,label:'gap'}]:[]),...(process.argv.includes('--multiple-bases')?[bases]:[]),excursion,free,...examples];
+const cards={label:'cards',input:{destination:'مدريد',origin:'الرياض',travelers:{adults:2,children:0},
+ planning:{zone:'Europe/Madrid'},startDate:'2027-04-30',endDate:'2027-05-03',
+ travelerScenario:{preferences:'رحلة ثقافية'}}};
+const cases=[...(process.argv.includes('--cards-probe')?[cards]:[]),...(process.argv.includes('--period-probe')?[descriptionOnly]:[]),...(process.argv.includes('--missing-leg')?[{...free,label:'gap'}]:[]),...(process.argv.includes('--multiple-bases')?[bases]:[]),excursion,free,...examples];
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
 try{
  let failed=0,blocked=0;

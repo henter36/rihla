@@ -52,3 +52,20 @@ export function modelDetails({days,journey:j},response){
   return {dayId:day.id,entries:entries.filter(e=>e.lines.length||e.sources.length)};
  });
 }
+
+// Source URLs stay scoped to one option. Group citations are not evidence
+// for the price or availability of every alternative in the group.
+export function optionSources(j){
+ const result=[];
+ function add(kind,id,index,option){
+  const sources=[...links(option)];
+  if(sources.length)result.push({kind,id,index,sources});
+ }
+ for(const group of j.lodging)group.options.forEach((o,i)=>add('stay',group.id,i,o));
+ for(const segment of [j.outbound.segment,...j.intercity,j.return.segment].filter(Boolean)){
+  const {alternatives,...primary}=segment;
+  add('travel',segment.id,0,primary);
+  alternatives.forEach((o,i)=>add('travel',segment.id,i+1,o));
+ }
+ return result;
+}

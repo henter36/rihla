@@ -84,7 +84,7 @@ function CityOverview({journey,onSelect}){
 }
 
 import JourneyOptions from './JourneyOptions';
-export default function ReferencePlan({view,journey,datedJourney,reviewOnly=false}){
+export default function ReferencePlan({view,journey,datedJourney,reviewOnly=false,requestId}){
  const [dayId,setDayId]=React.useState(null);
  const anchor=React.useRef(null);
  const {selected,chips}=dayChoices(view.days,dayId);
@@ -105,7 +105,7 @@ export default function ReferencePlan({view,journey,datedJourney,reviewOnly=fals
    <View ref={anchor} style={s.strip}>
     {multi&&<DayChips chips={chips} onSelect={choose}/>}
    </View>
-   <JourneyOptions journey={journey} datedJourney={datedJourney} dayId={selected.id}/>
+   <JourneyOptions requestId={requestId} journey={journey} datedJourney={datedJourney} dayId={selected.id}/>
    <ProgramDay d={selected} inline={view.issues.inline}/>
    <DayNavigation chips={chips} onSelect={choose}/>
   </View>}
@@ -149,9 +149,9 @@ const s=StyleSheet.create({
  stop:{flexGrow:1,flexBasis:150,maxWidth:'100%'},
  notice:{backgroundColor:c.primarySoft,borderRadius:12,padding:space.md,minHeight:44,gap:3},
  gap:{gap:8},grow:{flex:1,gap:2},
- card:{gap:4,padding:space.md,borderRadius:12,borderWidth:1,borderColor:c.border,backgroundColor:c.surface},
+ card:{gap:8,padding:space.md,borderRadius:18,borderWidth:1,borderColor:c.border,backgroundColor:c.surface},
  top:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8},
- time:{color:c.muted,fontSize:size.sm},
+ time:{backgroundColor:c.primarySoft,color:c.primary,fontSize:size.md,paddingHorizontal:10,paddingVertical:5,borderRadius:10,fontWeight:'600'},
  title:{fontSize:size.md+1},
  pill:{color:c.primary,fontSize:size.xs+1},
  facts:{color:c.text,fontSize:size.sm},

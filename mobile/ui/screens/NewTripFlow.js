@@ -176,7 +176,6 @@ function GeneralBasics({form,onChange}){
   <Txt style={s.caption}>تكفي الوجهة أو وصف الرحلة. يمكنك ترك الفترة والمدة للاقتراح.</Txt>
   {form.openDates?<Card style={s.gap}>
    <TravelDates when={when} min={pm.localToday()} put={change=>onChange(range(form,change))}/>
-   {!flexible&&<Txt>{f.tripLength(when.start,when.end)}</Txt>}
   </Card>:<Button variant="outline" title="تحديد التواريخ (اختياري)" onPress={()=>set('openDates',true)}/>}
   {flexible&&form.fixed?.map(a=><Txt key={a.date+a.start}>موعد ثابت · {a.title} · {f.fullDate(a.date)} · {a.start}</Txt>)}
   {flexible&&form.customize&&<>
@@ -613,7 +612,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    requestId={attempt} tripId={draft.trip.id} revision={reference.revision} onBack={onCancel}
    approve={api.approveReference} onSaved={id=>{onAttempt?.(null);onSaved(id,form.destination.trim(),true)}}/>}
   {step==='plan'&&planned&&<>
-   <View testID="traveler-program"><GeneralDecision model={draft}/><VisitMediaContext.Provider value={draft.activityMedia}><ReferencePlan view={planned} journey={reference.journey}/></VisitMediaContext.Provider></View>
+   <View testID="traveler-program"><GeneralDecision model={draft}/><VisitMediaContext.Provider value={draft.activityMedia}><ReferencePlan requestId={draft.requestId} view={planned} journey={reference.journey}/></VisitMediaContext.Provider></View>
    {api.calibrationReadOnly&&<>
     <Banner tone="info" text={api.chargeNotice}/>
     <Button title="العودة إلى رحلاتي" onPress={onCancel}/>

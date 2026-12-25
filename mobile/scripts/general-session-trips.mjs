@@ -5,7 +5,7 @@ import {projectUnverifiedReferenceDraft} from '../../server/reference-draft-proj
 
 import decisions from '../ui/general-readiness.cjs';
 import planCoverage from '../ui/plan-coverage.cjs';
-import {modelDetails} from './general-model-details.mjs';
+import {modelDetails,optionSources} from './general-model-details.mjs';
 import {displayDays} from './general-display-endpoints.mjs';
 import {normalizeWholeReferenceEndpoints} from '../../server/reference-whole-endpoint-aliases.mjs';
 
@@ -17,8 +17,10 @@ function projected(claims,input,endpoints,mode,response,proposal){
  const days=endpoints===undefined?legacyDays(claims):displayDays(claims.days,endpoints);
  const {plan}=projectUnverifiedReferenceDraft({...claims,days},{retainEvents:true});
  const dateProposal=claims.dateProposal??proposal;
+ const sources=optionSources(claims.journey);
  const route=JSON.parse(JSON.stringify(claims.journey,(key,value)=>key==='citations'?[]:value));
  return {...route,version:mode==='operator'?'general-v4':'synthetic-rehearsal',referencePlan:plan,modelDetails:modelDetails(claims,response),
+  ...(sources.length?{optionSources:sources}:{}),
   ...(dateProposal?{dateProposal}:{}),
   startDate:dateProposal?.startDate??input.startDate,endDate:dateProposal?.endDate??input.endDate,travelers:input.travelers??null,
   windows:input.travelerScenario??{},bookingExecuted:false};
