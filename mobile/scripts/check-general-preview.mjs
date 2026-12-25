@@ -111,7 +111,7 @@ async function verifyCards(page,stage){
  await choice.getByText(/إلغاء التفضيل/).waitFor();
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
  if(process.env.RIHLA_CARD_PROOF){
-  await page.keyboard.press('ArrowRight');
+  await flight.getByText(/رحلة تجريبية first/).click();
   for(const [name,target] of [['flight',flight],['hotel',stay.first()],['museum',photo]])await capture(page,target,stage+name);
  }
 }
