@@ -118,6 +118,24 @@ async function saveAndEdit(page,draft,lost,web){
  for(const key of ['outbound','return','intercity','windows'])assert.deepEqual(after.journey[key],before.journey[key]);
  return {fixed:fixed(after).length,tripId:after.id,activityId:change.id,previousStart:change.preview.impact.previousStart,proposedStart:change.start};
 }
+async function verifyApproval(page,web,edit,requestId,lost,writes){
+ if(lost){
+  await web.reopen(requestId,['promote']);
+  await enterTravelerWeb(page,web);
+  await controls(page).click('افتح البرنامج');
+ }
+ const approve=controls(page).button('اعتمد البرنامج للتخطيط');
+ const [model]=await Promise.all([read(page,'/model'),approve.dblclick()]);
+ assert.equal(model.id,edit.tripId);
+ assert.equal(model.revision,4);
+ assert.equal(model.decision.stage,'conditional');
+ const notice=page.getByText(/اعتمدت البرنامج للتخطيط فقط/);
+ await notice.waitFor();
+ if(process.env.RIHLA_UI_PROOF)await capture(page,notice,'approved');
+ assert.deepEqual(writes.filter(w=>w.path.endsWith('/approve-draft')).map(w=>w.body),[{baseRevision:3}]);
+ assert.equal(web.dropped().includes('promote'),lost);
+ console.log(JSON.stringify({approval:model.decision.stage,revision:model.revision,lost,paid:0}));
+}
 async function verifyRoute(page,label,input,journey){
  const stops=journey.stops.map(stop=>stop.city);
  const expectedCities={excursion:['مدريد','طليطلة'],bases:['سيول','سوون','بوسان','أولسان'],
@@ -198,7 +216,7 @@ async function checkCrossing(page,journey,lost){
  console.log(JSON.stringify({arrival:back.arriveAt,departure:back.departAt,endDate:journey.endDate,arrivalDay:lost}));
 }
 async function exercise(browser,{label,input},lost){
- const web=await checkOperator(resolve(process.argv[2]),lost);
+ const web=await checkOperator(resolve(process.argv[2]),lost,label==='gap');
  const viewport=lost?{width:390,height:844}:{width:1366,height:900};
  const page=await browser.newPage({serviceWorkers:'block',viewport});
  page.setDefaultTimeout(8000);
@@ -245,6 +263,11 @@ async function exercise(browser,{label,input},lost){
   const firstTableMs=Date.now()-started,throughTable=interactions.get(page);
   const draft=await response.json();
   if(label==='free')await checkSources(page);
+  if(label==='gap'){
+   assert.equal(draft.canSaveDraft,true);
+   assert.equal(draft.canApprove,false);
+   await page.getByText(/انتقال ناقص/).first().waitFor();
+  }
   assert.equal(recorded.review?.status,'conditional',JSON.stringify(recorded.review?.issues));
   assert.equal(draft.canApprove,recorded.review.canSave);
   assert.deepEqual(writes.filter(w=>w.path==='/general/finalize').map(w=>w.body),[{input:payload,binding:preview.binding}]);
@@ -280,6 +303,19 @@ async function exercise(browser,{label,input},lost){
   assert.equal(writes.filter(w=>w.path==='/general/run').length,1);
   assert.equal(writes.filter(w=>w.path==='/itineraries/jobs').length,0);
   assert.equal(web.executions(),1);
+  if(label==='gap'){
+   const warning=page.getByText(/مسودة محفوظة تحتاج/);
+   await warning.waitFor();
+   assert.equal(await button('اعتمد البرنامج للتخطيط').count(),0);
+   assert.equal(writes.filter(w=>w.path.endsWith('/approve-draft')).length,0);
+   if(process.env.RIHLA_UI_PROOF)await capture(page,warning,'blocked');
+  }
+  if(label==='excursion'&&draft.decision){
+   assert.equal(draft.canSaveDraft,true);
+   assert.equal(draft.canApprove,true);
+   await verifyApproval(page,web,edit,requestId,lost,writes);
+   web.verify(requestId);
+  }
   if(label==='free')await duplicate(page,web,input,recorded,lost);
   console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,...edit,drops,approvals,reopenedAfterReload:lost,revision:3,executions:web.executions(),paid:0}));
   return true;
@@ -314,7 +350,7 @@ async function launcherProof(){
  }finally{await web.close()}
 }
 if(ownerLauncher)await launcherProof();
-const cases=[...(process.argv.includes('--multiple-bases')?[bases]:[]),excursion,free,...examples];
+const cases=[...(process.argv.includes('--missing-leg')?[{...free,label:'gap'}]:[]),...(process.argv.includes('--multiple-bases')?[bases]:[]),excursion,free,...examples];
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
 try{
  let failed=0,blocked=0;

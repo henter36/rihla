@@ -692,3 +692,108 @@ test('HTTP away-only draft saves and reopens partial calendar, protects fixed ap
  await host.close();host=open({...options,reopen:true,syntheticResponses:{}});base=await host.listen();
  assert.deepEqual(await call(path),after);assert.deepEqual(await call('/rehearsal/run',command),done);
 });
+
+// Explicitly distinguish preservation of a received plan from acceptance of
+// its claims. This is private, receipt-bound and never booking authority.
+test('native draft: schema-valid incomplete or conflicting replies survive save/reopen while approval stays blocked',async t=>{
+ const modes=['missing','conflict'];
+ for(const mode of modes)await t.test(mode,async t=>{
+  const {input,v,s}=awayBoundaryDay();
+  if(mode==='missing'){
+   v.days[0].legs[0].fromId='start';v.days[0].legs.pop();
+   v.days[2].visits.push(visit('independent','زيارة','موقع',720,60));
+   v.days[2].legs=[localLeg('ix1','start','independent'),localLeg('ix2','independent','end')];
+  }else{
+   v.days[0].legs[0].fromId='out:from';
+  }
+  const raw=wrap(v),checked=review(s,raw);
+  assert.equal(checked.canSaveDraft,true);
+  assert.equal(checked.canApprove,false);
+  assert.equal(checked.canSave,false);
+  assert.ok(checked.approvalBlockers.length);
+  if(mode==='missing'){
+   assert.equal(checked.status,'conditional');
+   assert.deepEqual(checked.issues,[]);
+   assert.ok(checked.approvalBlockers.some(row=>row.code==='LEG_MISSING'&&row.dayId==='d0'));
+  }
+  const directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-explicit-draft-')));
+  const options={directory,testOnly:true,model:'synthetic-only',owners:['owner','other'],syntheticResponses:{[s.requestFingerprint]:raw}};
+  let host=open(options);t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true})});
+  let base=await host.listen();
+  const call=(...args)=>nativeRehearsalCall(base,host,...args);
+  const {requestId}=await call('/rehearsal/sessions',{},201),form={...input,requestId};
+  const p=await call('/rehearsal/preview',{input:form}),f=await call('/rehearsal/finalize',{input:form,binding:p.binding});
+  const command={requestId,binding:f.binding},done=await call('/rehearsal/run',command);
+  assert.equal(done.review.canSaveDraft,true);assert.equal(done.review.canApprove,false);
+  assert.deepEqual(done.result.response,raw);
+  await call('/rehearsal/trips',command,409);
+  await call('/rehearsal/trips',{...command,intent:'draft'},404,1);
+  await call('/rehearsal/trips',{...command,intent:'approve',plan:v},400);
+  await call('/rehearsal/trips',{...command,intent:'draft',binding:{...command.binding,requestFingerprint:'0'.repeat(64)}},409);
+  const draft={...command,intent:'draft'};
+  const [a,b]=await Promise.all([call('/rehearsal/trips',draft),call('/rehearsal/trips',draft)]);
+  assert.deepEqual(a,b);assert.equal(a.trip.revision,2);
+  const path='/rehearsal/trips/'+a.trip.id,trip=await call(path);
+  assert.equal(trip.readiness,'draft');assert.equal(trip.canApprove,false);assert.equal(trip.bookingExecuted,false);
+  assert.deepEqual(trip.plan,v);assert.deepEqual(trip.issues,done.review.issues);
+  assert.deepEqual(trip.approvalBlockers,done.review.approvalBlockers);
+  assert.deepEqual(await call('/rehearsal/trips'),[trip]);await call(path,undefined,404,1);
+  await call('/rehearsal/trips',{...command,intent:'approve',baseRevision:2},409);
+  await call('/rehearsal/trips/edit-preview',{tripId:trip.id,baseRevision:2,activityId:'fixed',proposedStart:615},409);
+  assert.deepEqual(await call(path),trip);
+  await host.close();host=open({...options,reopen:true,syntheticResponses:{}});base=await host.listen();
+  assert.deepEqual(await call(path),trip);assert.deepEqual(await call('/rehearsal/run',command),done);
+  assert.deepEqual(await call('/rehearsal/trips',draft),a);
+  if(mode==='missing'){
+   const edit={tripId:trip.id,baseRevision:2,activityId:'independent',proposedStart:735};
+   await call('/rehearsal/trips/edit-preview',{...edit,activityId:'v0',proposedStart:735},409);
+   const preview=await call('/rehearsal/trips/edit-preview',edit);
+   await call('/rehearsal/trips/edit-approve',{command:edit,previewFingerprint:preview.previewFingerprint});
+   const changed=await call(path),expected=structuredClone(v);expected.days[2].visits[0].start=735;
+   assert.deepEqual(changed.plan,expected);assert.equal(changed.readiness,'draft');assert.equal(changed.canApprove,false);
+   assert.deepEqual(changed.approvalBlockers,trip.approvalBlockers);
+   await call('/rehearsal/trips',{...command,intent:'approve',baseRevision:3},409);
+   await host.close();host=open({...options,reopen:true,syntheticResponses:{}});base=await host.listen();
+   assert.deepEqual(await call(path),changed);assert.deepEqual(await call('/rehearsal/run',command),done);
+  }
+ });
+});
+test('native draft: explicit approval promotes the same reviewed record, with CAS, without altering the original',async t=>{
+ const {input,v,s}=awayBoundaryDay(),raw=wrap(v);
+ const directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-explicit-approval-')));
+ const host=open({directory,testOnly:true,model:'synthetic-only',owners:['owner','other'],syntheticResponses:{[s.requestFingerprint]:raw}});
+ t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true})});
+ const base=await host.listen(),call=(...args)=>nativeRehearsalCall(base,host,...args);
+ const {requestId}=await call('/rehearsal/sessions',{},201),form={...input,requestId};
+ const p=await call('/rehearsal/preview',{input:form}),f=await call('/rehearsal/finalize',{input:form,binding:p.binding});
+ const command={requestId,binding:f.binding},done=await call('/rehearsal/run',command);
+ assert.equal(done.review.canApprove,true);assert.equal(done.review.canSaveDraft,true);
+ const saved=await call('/rehearsal/trips',{...command,intent:'draft'}),path='/rehearsal/trips/'+saved.trip.id;
+ const first=await call(path);assert.equal(first.readiness,'draft');assert.deepEqual(first.plan,v);
+ const edit={tripId:first.id,baseRevision:2,activityId:'v0',proposedStart:735};
+ const preview=await call('/rehearsal/trips/edit-preview',edit);
+ await call('/rehearsal/trips/edit-approve',{command:edit,previewFingerprint:preview.previewFingerprint});
+ const edited=await call(path);assert.equal(edited.readiness,'draft');assert.equal(edited.revision,3);
+ await call('/rehearsal/trips',command,409);
+ await call('/rehearsal/trips',{...command,intent:'approve'},400);
+ await call('/rehearsal/trips',{...command,intent:'approve',baseRevision:2},409);
+ const approval={...command,intent:'approve',baseRevision:3};
+ const [a,b]=await Promise.all([call('/rehearsal/trips',approval),call('/rehearsal/trips',approval)]);
+ assert.deepEqual(a,b);assert.equal(a.trip.id,first.id);assert.equal(a.trip.revision,4);
+ const approved=await call(path);assert.equal(approved.readiness,'conditional');assert.deepEqual(approved.plan,edited.plan);
+ assert.deepEqual(approved.plan.days[1],v.days[1]);assert.equal(approved.bookingExecuted,false);
+ assert.deepEqual(await call('/rehearsal/trips',{...command,intent:'draft'}),a);
+ assert.deepEqual(await call('/rehearsal/run',command),done);
+ assert.deepEqual(await call('/rehearsal/trips'),[approved]);
+ await call('/rehearsal/trips/edit-preview',{...edit,proposedStart:740},409);
+});
+
+test('native draft: ambiguous subject identities are not safe native records; raw result is still retained',()=>{
+ const {s,v}=awayBoundaryDay();
+ v.days[0].visits.push({...v.days[0].visits[0],start:840});
+ const checked=review(s,wrap(v));
+ assert.equal(checked.canSaveDraft,false);
+ assert.equal(checked.canApprove,false);
+ assert.ok(checked.draftBlockers.some(item=>item.code==='GENERAL_ID_CONFLICT'));
+ assert.deepEqual(checked.claims,v);
+});

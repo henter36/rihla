@@ -18,7 +18,7 @@ function previewBinding(snapshot){
 function resultReview(snapshot,result){
  if(result===null)return null;
  if(snapshot?.taskIdentity.version!==4||!Array.isArray(result.response?.output)){
-  return {status:'transport_only',canSave:false};
+  return {status:'transport_only',canSave:false,canApprove:false,canSaveDraft:false};
  }
  try{
   const {claims,...review}=reviewGeneralJourneyResponse(snapshot,result.response);
@@ -26,7 +26,7 @@ function resultReview(snapshot,result){
   // expose the server input through diagnostics.
   return review;
  }catch{
-  return {status:'review_needed',issues:[{code:'GENERAL_MODEL_RESPONSE_INVALID',subjectId:null}],pending:[],canSave:false};
+  return {status:'review_needed',issues:[{code:'GENERAL_MODEL_RESPONSE_INVALID',subjectId:null}],pending:[],canSave:false,canApprove:false,canSaveDraft:false};
  }
 }
 // Deliberate allowlist, not a spread of internal ledger state. In particular
