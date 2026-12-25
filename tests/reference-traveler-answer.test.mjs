@@ -47,6 +47,7 @@ test('candidate replaces only model task content, no server appointment ID or di
  assert.ok(!/schemaVersion|dayBindings|pendingTravelDates|return_city/.test(candidate.requestBody.instructions));
  assert.deepEqual(readTravelerAnswer(candidate,wrap(sample())),sample());
  assert.throws(()=>readTravelerAnswer({...candidate,taskIdentity:{...candidate.taskIdentity,fingerprint:'old'}},wrap(sample())),/DEFINITION_MISMATCH/);
+ assert.throws(()=>readTravelerAnswer({taskIdentity:null},wrap(sample())),/DEFINITION_MISMATCH/);
 });
 test('exact original, all travel and lodging choices with unknowns, dates, source and rest preserved independently of view',()=>{
  const answer=sample(),before=JSON.stringify(answer),p=projectTravelerAnswer(answer,context);

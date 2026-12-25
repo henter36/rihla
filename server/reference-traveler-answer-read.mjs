@@ -27,7 +27,7 @@ export function validateTravelerAnswer(answer){
  return answer;
 }
 function identityMatches(identity,definition){
- return identity?.task===definition.task&&identity.strategy===definition.strategy&&
+ return identity!=null&&identity.task===definition.task&&identity.strategy===definition.strategy&&
   identity.version===definition.version&&identity.fingerprint===definition.fingerprint;
 }
 export function readTravelerAnswer(snapshot,raw){
