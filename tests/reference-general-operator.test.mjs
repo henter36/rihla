@@ -633,3 +633,59 @@ test('flexible unknown-outcome receipt is not dispatched again on a later UTC da
   assert.equal(duplicate.receipt.receiptId,lost.receipt.receiptId);assert.equal(attempts,1);
  }finally{db.close()}
 });
+
+test('operator HTTP: multiline description only preserves unknown destination and an independent model proposal through save, edit, approval and restart',async t=>{
+ const dir=directory(t),createdAt=Date.parse('2027-05-20T23:59:00Z');
+ let at=createdAt,attempts=0,original;
+ const preferences='أريد اقتراح وجهة مريحة.\n'+('أفضل الطبيعة وزيارات ثقافية ومشيًا خفيفًا.\r\n').repeat(10);
+ const fixed={date:'2027-06-06',title:'موعد محفوظ',place:'مكان الموعد',start:900,duration:60};
+ const input={travelerScenario:{preferences},fixedAppointments:[fixed]};
+ const proposal={startDate:'2027-06-05',endDate:'2027-06-07',durationDays:3,reason:'فترة مقترحة اصطناعيًا'};
+ const city='وجهة اختارها الناقل الاصطناعي';
+ const authorization=grant(dir,{approvedAt:createdAt-60000,expiresAt:createdAt+86400000,maxRequests:2});
+ const options={directory:dir,testOnly:true,model,env,grant:authorization,owners:[owner,other],clock:()=>at,
+  testTransport:async body=>{
+   attempts++;
+   const context=JSON.parse(body.input);
+   assert.equal(context.destination,null);assert.equal(context.origin,null);
+   assert.equal(context.startDate,null);assert.equal(context.endDate,null);
+   assert.equal(context.travelerScenario.preferences,preferences);
+   original=syntheticResponse({...body,input:JSON.stringify({...context,destination:city,startDate:proposal.startDate,endDate:proposal.endDate})});
+   const part=original.output[1].content[0];
+   part.text=JSON.stringify({...JSON.parse(part.text),dateProposal:proposal});
+   return original;
+  }};
+ let host=open(options);t.after(()=>host.close());
+ let base=await host.listen(),token=host.accounts[0].token,wrong=host.accounts[1].token;
+ const command=await lock(base,token,input);
+ await call(base,wrong,'/general/run',command,404);
+ const [a,b]=await Promise.all([call(base,token,'/general/run',command),call(base,token,'/general/run',command)]);
+ assert.equal(a.receipt.receiptId,b.receipt.receiptId);assert.equal(attempts,1);
+ const done=await call(base,token,'/general/sessions/'+command.requestId);
+ assert.equal(done.status,'completed');assert.equal(done.review.canApprove,true);assert.equal(done.networkExecuted,false);
+ const resultPath='/general/sessions/'+command.requestId+'/result',result=await call(base,token,resultPath);
+ assert.deepEqual(result.response,original);assert.deepEqual(result.context.input,{...input,requestId:command.requestId});
+ assert.equal(result.claims.journey.stops[0].city,city);
+ const draft={...command,intent:'draft'},saved=await call(base,token,'/general/trips',draft);
+ const path='/general/trips/'+saved.trip.id,trip=await call(base,token,path);
+ assert.equal(trip.destination,null);assert.equal(trip.readiness,'draft');assert.deepEqual(trip.dateProposal,proposal);
+ assert.deepEqual(trip.plan,result.claims);await call(base,wrong,path,undefined,404);
+ const visits=trip.plan.days.flatMap(d=>d.visits),flex=visits.find(v=>v.kind==='place'),protectedVisit=visits.find(v=>v.kind==='protected');
+ const edit={tripId:trip.id,baseRevision:2,activityId:flex.id,proposedStart:flex.start+15};
+ await call(base,token,'/general/trips/edit-preview',{...edit,activityId:protectedVisit.id},409);
+ const preview=await call(base,token,'/general/trips/edit-preview',edit);
+ await call(base,token,'/general/trips/edit-approve',{command:edit,previewFingerprint:preview.previewFingerprint});
+ await call(base,token,'/general/trips',{...command,intent:'approve',baseRevision:3});
+ const after=await call(base,token,path),expected=structuredClone(trip.plan);
+ expected.days.flatMap(d=>d.visits).find(v=>v.id===flex.id).start+=15;
+ assert.deepEqual(after.plan,expected);assert.equal(after.destination,null);assert.equal(after.readiness,'conditional');
+ assert.deepEqual(await call(base,token,resultPath),result);
+ await host.close();at+=120000;host=open({...options,reopen:true});
+ base=await host.listen();token=host.accounts[0].token;
+ const duplicate=await lock(base,token,input);
+ assert.notEqual(duplicate.binding.requestFingerprint,command.binding.requestFingerprint);
+ const same=await call(base,token,'/general/run',duplicate);
+ assert.equal(same.receipt.receiptId,done.receipt.receiptId);assert.equal(same.requestId,done.requestId);
+ assert.deepEqual(await call(base,token,path),after);assert.deepEqual(await call(base,token,resultPath),result);
+ assert.equal(attempts,1);
+});

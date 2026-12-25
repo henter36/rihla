@@ -42,7 +42,10 @@ export function buildGeneralCalibrationPreview(input,{model,runId,createdAt=Date
  input=canonicalInput(input);
  const {travelerScenario,...form}=input;
  if(Object.hasOwn(form,'consent')||(travelerScenario!==undefined&&!scenarioValid(travelerScenario)))throw fail('GENERAL_CALIBRATION_INPUT_INVALID');
- const {modelInput,tripDays,ownedAppointments}=referenceWholeInput(form,{rehearsal:true,general:true});
+ // The description is already validated as scenario data. Keep it verbatim
+ // rather than truncating it to a place label or inventing a destination.
+ const hasDescription=label(travelerScenario?.preferences);
+ const {modelInput,tripDays,ownedAppointments}=referenceWholeInput(form,{rehearsal:true,general:true,hasDescription});
  if(!travelDatesValid(modelInput,travelerScenario)||!travelAppointmentsValid(ownedAppointments,travelerScenario))throw fail('GENERAL_CALIBRATION_INPUT_INVALID');
  const flexibleDates=modelInput.startDate===null||modelInput.endDate===null;
  const {task,strategy,version,fingerprint,...definition}=referenceGeneralTaskDefinition({flexibleDates});
