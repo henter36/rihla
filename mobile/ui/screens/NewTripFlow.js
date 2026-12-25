@@ -11,6 +11,7 @@ import {Radio} from '../PlaceSearch';
 import {RouteStep} from './EditFlow';
 import {PreviewFields,PreviewAction} from '../TravelerPreview';
 import PartialDraft from './PartialDraft';
+import GeneralDecision from '../GeneralDecision';
 import ReferencePlan from '../ReferencePlan';
 const nt=require('../new-trip-model.cjs');
 const {modeChoices,travelFields}=require('../traveler-case.cjs');
@@ -253,6 +254,7 @@ const {PENDING:PILOT_PENDING,PILOT_CASE,PILOT_INPUT_ERROR}=require('../whole-sou
 const initialStep=resume=>resume?'generating':'basics';
 const pilotExitLabel=(api,fallback)=>api.operatorPilot?'العودة إلى رحلاتي':fallback;
 function saveAccess(reference,api){
+ if(reference.journey&&reference.draftOnly)return 'ستجد المسودة في «رحلاتي». لا حجز أو دفع.';
  if(reference.journey&&api.operatorPilot)return 'بعد الحفظ للتخطيط يمكنك فتح البرنامج نفسه من «رحلاتي». لا يتم حجز أو دفع.';
  if(reference.journey)return 'بعد الحفظ يمكنك فتح البرنامج من «رحلاتي» ومعاينة وقت آخر للزيارات المرنة دون تغيير الرحلة.';
  return reference.draftOnly&&api.partialRemoval?'بعد الحفظ يمكنك معاينة حذف زيارة مرنة من «رحلاتي». تبقى المواعيد الثابتة محفوظة.':rv.SAVE.access;
@@ -265,7 +267,7 @@ const referenceSaveLabel=(reference,busy)=>{
 // Keep the legacy and model-authored views separate before rendering either one.
 function tripDisplay(draft,step,api,route){
  const reference=draft&&rv.fromDraft(draft);
- const partial=step==='plan'&&reference?.draftOnly&&api.readPartial;
+ const partial=step==='plan'&&reference?.draftOnly&&!reference.journey&&api.readPartial;
  const planned=!partial&&reference&&rv.planView(reference.plan,reference.journey);
  const routeView=route&&em.routeView(route.template,route.selection,route.chosen,draft?.model);
  // The legacy draft view needs the legacy model; the model's plan has its own view (#557).
@@ -560,7 +562,7 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
    requestId={attempt} tripId={draft.trip.id} revision={reference.revision} onBack={onCancel}
    approve={api.approveReference} onSaved={id=>{onAttempt?.(null);onSaved(id,form.destination.trim(),true)}}/>}
   {step==='plan'&&planned&&<>
-   <View testID="traveler-program"><ReferencePlan view={planned} journey={reference.journey}/></View>
+   <View testID="traveler-program"><GeneralDecision model={draft}/><ReferencePlan view={planned} journey={reference.journey}/></View>
    {api.calibrationReadOnly&&<>
     <Banner tone="info" text={api.chargeNotice}/>
     <Button title="العودة إلى رحلاتي" onPress={onCancel}/>
