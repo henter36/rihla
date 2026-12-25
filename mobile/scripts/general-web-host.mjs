@@ -57,6 +57,7 @@ function send(res,status,data){
  res.end(JSON.stringify(data));
 }
 function lossStage(path){
+ if(path.endsWith('/approve-draft'))return 'promote';
  if(path==='/general/finalize')return 'finalize';
  if(path==='/general/run')return 'run';
  if(path.endsWith('/reference-visit-edit/approve'))return 'edit';

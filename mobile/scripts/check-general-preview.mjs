@@ -118,6 +118,24 @@ async function saveAndEdit(page,draft,lost,web){
  for(const key of ['outbound','return','intercity','windows'])assert.deepEqual(after.journey[key],before.journey[key]);
  return {fixed:fixed(after).length,tripId:after.id,activityId:change.id,previousStart:change.preview.impact.previousStart,proposedStart:change.start};
 }
+async function verifyApproval(page,web,edit,requestId,lost,writes){
+ if(lost){
+  await web.reopen(requestId,['promote']);
+  await enterTravelerWeb(page,web);
+  await controls(page).click('افتح البرنامج');
+ }
+ const approve=controls(page).button('اعتمد البرنامج للتخطيط');
+ const [model]=await Promise.all([read(page,'/model'),approve.dblclick()]);
+ assert.equal(model.id,edit.tripId);
+ assert.equal(model.revision,4);
+ assert.equal(model.decision.stage,'conditional');
+ const notice=page.getByText(/اعتمدت البرنامج للتخطيط فقط/);
+ await notice.waitFor();
+ if(process.env.RIHLA_UI_PROOF)await capture(page,notice,'approved');
+ assert.deepEqual(writes.filter(w=>w.path.endsWith('/approve-draft')).map(w=>w.body),[{baseRevision:3}]);
+ assert.equal(web.dropped().includes('promote'),lost);
+ console.log(JSON.stringify({approval:model.decision.stage,revision:model.revision,lost,paid:0}));
+}
 async function verifyRoute(page,label,input,journey){
  const stops=journey.stops.map(stop=>stop.city);
  const expectedCities={excursion:['مدريد','طليطلة'],bases:['سيول','سوون','بوسان','أولسان'],
@@ -280,6 +298,12 @@ async function exercise(browser,{label,input},lost){
   assert.equal(writes.filter(w=>w.path==='/general/run').length,1);
   assert.equal(writes.filter(w=>w.path==='/itineraries/jobs').length,0);
   assert.equal(web.executions(),1);
+  if(label==='excursion'&&draft.decision){
+   assert.equal(draft.canSaveDraft,true);
+   assert.equal(draft.canApprove,true);
+   await verifyApproval(page,web,edit,requestId,lost,writes);
+   web.verify(requestId);
+  }
   if(label==='free')await duplicate(page,web,input,recorded,lost);
   console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,...edit,drops,approvals,reopenedAfterReload:lost,revision:3,executions:web.executions(),paid:0}));
   return true;
