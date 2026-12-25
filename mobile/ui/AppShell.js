@@ -26,6 +26,7 @@ import {PrivacyArea,usePrivacy} from './use-privacy';
 import {useRouteCheck} from './use-route-check';
 import RunningLate from './screens/RunningLate';
 import DayScreen from './screens/DayScreen';
+import TravelerAnswer from './TravelerAnswer';
 import ScreenBoundary from './ScreenBoundary';
 import Removal from './screens/Removal';
 import ActivityScreen from './screens/ActivityScreen';
@@ -126,6 +127,11 @@ function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,o
  // «ابدأ من أي شيء» (#583): a new trip starts here; a dated request continues in the form below.
  // A flexible plan in flight when the app closed (#320) resumes here too, read back, not started again.
  const flexResume=fx.flexibleResume(newTrip?.resume);
+ if(newTrip&&source.answerReplay){
+  const back=()=>setNewTrip(false);
+  return <ScreenBoundary onBack={back}><TravelerAnswer key={newTrip.answerTrip?.id??'draft'}
+   source={source} trip={newTrip.answerTrip} onSaved={onSaved} onBack={back}/></ScreenBoundary>;
+ }
  if(newTrip&&source.generalPreview&&!newTrip.initial&&!newTrip.resume){
   const initial={...nt.initialForm(),...require('./general-entry.cjs').entry(newTrip.destination)};
   return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source)} initial={initial}
@@ -450,6 +456,9 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
  };
  const openProgram=async(tripId,title,wholeRevision,reviewedJourney,list=data.trips.trips)=>{
   const t0=list.find(x=>x.id===tripId);
+  if(source.answerReplay&&t0?.requestId===source.generalPreview.requestId){
+   setNewTrip({answerTrip:t0});return;
+  }
   const target=readPartial&&partialTarget(t0,tripId,offline);
   if(target){
    if(target.error){setNote(target.error);return}

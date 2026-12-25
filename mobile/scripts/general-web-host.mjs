@@ -20,7 +20,7 @@ function publicState(state){
 function travelerApi(host){
  const present=state=>({...publicState(state),recoveryOnly:host.recoveryOnly===true,testOnly:host.testOnly===true});
 
- const trips=sessionTrips(host);
+ const trips=host.mode==='rehearsal'&&host.recoveryOnly&&host.answerTrips?host.answerTrips:sessionTrips(host);
  async function get(path){
   if(path===host.path||path==='/general/sessions/'+host.id)return present(await host.recover());
   if(path==='/me/trips')return trips.list();
@@ -66,6 +66,11 @@ function lossStage(path){
 }
 export function openGeneralOperatorWeb(directory,session,{dropStages=[],recoveryOnly=false,testOnly=false}={}){
  return serve(directory,async()=>Object.assign(await operatorSession(session),{recoveryOnly,testOnly}),dropStages);
+}
+export function openAnswerReplayWeb(directory,answerTrips,dropStages=[]){
+ const id=answerTrips.requestId,runId=randomUUID();
+ const recover=()=>({requestId:id,runId,status:'traveler_answer_archived',mode:'rehearsal',locked:true,networkExecuted:false,dispatchApproved:false});
+ return serve(directory,async()=>({id,mode:'rehearsal',recoveryOnly:true,answerTrips,recover,close:()=>answerTrips.close()}),dropStages);
 }
 export function openGeneralWeb(directory,{loseResponse=false}={}){
  return serve(directory,async(root,ownerId)=>{
