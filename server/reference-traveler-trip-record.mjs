@@ -17,6 +17,6 @@ export function readTravelerAnswerTripRecord(record){
  if(!exact(t,['id','revision','requestId','receiptId','requestFingerprint','archiveSha256','destination','startDate','endDate','readiness','bookingExecuted','edits'])||
   !uuid(t.id)||!uuid(t.requestId)||!uuid(t.receiptId)||t.id===t.requestId||!digest(t.requestFingerprint)||!digest(t.archiveSha256)||
   !optionalText(t.destination)||!optionalText(t.startDate)||!optionalText(t.endDate)||t.readiness!=='draft'||t.bookingExecuted!==false||
-  !Array.isArray(t.edits)||t.revision!==2+t.edits.length||!t.edits.every(validEdit))throw invalid();
+  !Array.isArray(t.edits)||t.revision!==2+t.edits.length||!t.edits.every((edit,index)=>validEdit(edit,index)))throw invalid();
  return structuredClone(record);
 }

@@ -118,5 +118,5 @@ export function travelerAnswerTripAccess(db,owner,recover,directory,receiptScope
    return {status:'visit_edit_saved',trip:{id:trip.id,revision:candidate.trip.revision},activityId:input.activityId,proposedStart:input.proposedStart,bookingExecuted:false};
   });
  }
- return Object.freeze({save,get:view,list:()=>records.list().filter(isTravelerAnswerTrip).map(r=>view(r.trip.id)),previewEdit,approveEdit});
+ return Object.freeze({save,get:view,list:()=>records.list().filter(record=>isTravelerAnswerTrip(record)).map(r=>view(r.trip.id)),previewEdit,approveEdit});
 }
