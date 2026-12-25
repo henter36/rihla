@@ -4095,7 +4095,7 @@
         },
         {
           "file": "server/reference-whole-input.mjs",
-          "contains": "if(tripDays<1||tripDays>GENERATION_LIMITS.days)"
+          "contains": "if(tripDays<1||tripDays>GENERATION_LIMITS.days||!flexible&&duration!==undefined&&duration!==tripDays)"
         },
         {
           "file": "server/unified-flexible-fixture-store.mjs",
@@ -7729,6 +7729,70 @@
         }
       ],
       "gap": "العينة الاصطناعية تثبت الآلية؛ إعادة العرض للملفين الأصليين على جهاز المالك بعد الدمج فقط."
+    },
+    {
+      "id": "research.general-one-way-day-proof",
+      "area": "الرحلة الكاملة — المعايرة العامة",
+      "rule": "في V4 فقط، يوم مربوط بمحطة الوصول قد يبدأ في المحطة السابقة إذا أثبت مقطع intercity أحادي الاتجاه معروف الزمن ومتصّل بالتسلسل، وتطابق تاريخ مغادرة المحطة السابقة ووصول المحطة التالية في منطقة اليوم نفسها، وظهر مرجع :from في نهاية أول انتقال من طرف اليوم ومرجع :to في بداية الانتقال التالي، مرة واحدة بلا تضارب معرفات في الرحلة. يُفصل مسار التحقق إلى ما قبل المغادرة وما بعد الوصول بحدود معلومة بالدقيقة المحلية؛ لا تُضاف حافة أو زيارة أو وقت إلى claims، ولا يُصطنع نقل محلي مقابل المقطع الرئيسي. يفحص الانتقال الأول في الإقامة السابقة وكل زيارة والتنقلات التالية في الإقامة التالية، ويظل التداخل الحقيقي ونقص السلسلة وتغيير الثابت موانع اعتماد. الحالات غير المثبتة تبقى خاضعة للمراجعة المعتادة؛ لا افتراض منطقة زمنية أخرى، ولا تعديل للقارئ التاريخي V3.",
+      "value": "إثبات مرجعي وزمني؛ إسقاط العرض دون تغيير الأصل",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-25",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-8046026652"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-general-transfer-day.mjs",
+          "contains": "oneWayTransferDay(journey,days,day,topology,intervals,epoch)"
+        },
+        {
+          "file": "server/reference-general-journey-review.mjs",
+          "contains": "transferScheduleFindings(transfer,daily,windows)"
+        },
+        {
+          "file": "tests/reference-general-journey-review.test.mjs",
+          "contains": "one-way day validates explicit connectors on each side of a main segment"
+        },
+        {
+          "file": "tests/reference-general-journey-review.test.mjs",
+          "contains": "one-way day does not excuse collisions"
+        }
+      ],
+      "gap": "إعادة قراءة الأصل CAL16 وقياس مسار Chrome على إصدار موحد لدى المالك دون مزود؛ لا تُعد الحالات الاصطناعية إثباتًا للرد المحفوظ."
+    },
+    {
+      "id": "research.general-flexible-date-proposal",
+      "area": "الرحلة الكاملة — المعايرة العامة",
+      "rule": "في مسار المعايرة العامة V4 فقط: يجوز عدم تقديم أحد تاريخي الرحلة أو كليهما وعدد المسافرين، وتُحفظ المجهولات null في السياق بلا قيم مختلقة. المدة اختيارية ضمن الحد المعتمد القائم؛ إن غابت المدة مع تاريخ غير معلوم يحتسب تقدير الميزانية على سقف المدة القائم. مهمة مرنة مستقلة ببصمة ومخطط خاصين، تُعيد اقتراح فترة وسببها من النموذج لا تاريخًا مؤكدًا من المسافر. لا يتغير المدخل الأصلي أو الإيصال عند عرض الاقتراح أو حفظه أو تعديله. يتحقق الخادم من صحة الأيام وتناسق المدة ومن التواريخ والمدة المحددة ونوافذ السفر والمواعيد الثابتة؛ خلل البنية يمنع الحفظ الأصلي في الرحلات، وتعارض المعنى يتيح المسودة دون الاعتماد. لا إعادة إرسال تلقائية، ولا تغيير للعقد التاريخي V3 أو طلب V4 المؤرخ.",
+      "value": "تاريخ ومدة مقترحان منفصلان عن السياق الأصلي؛ مدة 1–14 يومًا ضمن الحد القائم",
+      "decision": {
+        "by": "owner",
+        "date": "2026-12-25",
+        "ref": "#603 / https://github.com/henter36/rihla/issues/603#issuecomment-8046193030"
+      },
+      "evidence": [
+        {
+          "file": "server/reference-general-calibration-input.mjs",
+          "contains": "referenceGeneralTaskDefinition({flexibleDates:modelInput.startDate===null||modelInput.endDate===null})"
+        },
+        {
+          "file": "server/reference-general-date-proposal.mjs",
+          "contains": "generalDateProposalContext(context,value,flexible)"
+        },
+        {
+          "file": "server/reference-whole-input.mjs",
+          "contains": "duration??GENERATION_LIMITS.days"
+        },
+        {
+          "file": "tests/reference-general-journey-review.test.mjs",
+          "contains": "flexible V4 HTTP: save and reopen the proposed dates"
+        },
+        {
+          "file": "tests/reference-general-operator.test.mjs",
+          "contains": "operator: a destination with no dates or traveler count spends at most one test transport attempt"
+        }
+      ],
+      "gap": "لم تُختبر بعد رحلة مرنة حية في Chrome. صحة التفضيل الزمني والبحث الخارجي من مسؤولية النموذج؛ اختبارات المسار المجانية لا تثبت ملاءمة الفترة الواقعية."
     }
   ]
 }

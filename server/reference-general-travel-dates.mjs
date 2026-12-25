@@ -19,7 +19,7 @@ function dateInZone(at,zone){
 export function travelDatesValid({startDate,endDate},scenario){
  if(!scenario)return true;
  const {arrival,departure,returnArrivalDate,returnArrivalZone,dateLineCrossing}=scenario;
- const first=dayNumber(startDate),last=dayNumber(endDate);
+ const first=startDate===null?-Infinity:dayNumber(startDate),last=endDate===null?Infinity:dayNumber(endDate);
  // Local destination arrival/departure dates normally lie within the trip.
  // With explicit date-line crossing, an adjoining local date can be real.
  const edge=dateLineCrossing===true?1:0;

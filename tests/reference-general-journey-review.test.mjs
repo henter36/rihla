@@ -797,3 +797,143 @@ test('native draft: ambiguous subject identities are not safe native records; ra
  assert.ok(checked.draftBlockers.some(item=>item.code==='GENERAL_ID_CONFLICT'));
  assert.deepEqual(checked.claims,v);
 });
+
+function oneWayDayFixture(){
+ const zone='Asia/Seoul',date='2027-05-02',input={destination:'مدينتان',startDate:'2027-05-01',endDate:'2027-05-03',
+  travelers:{adults:2,children:0},planning:{zone},fixedAppointments:[{date,title:'موعد محمي',place:'مكان الموعد',start:960,duration:30}]};
+ const stops=[stop('old','مدينة أولى',zone,input.startDate,date),stop('new','مدينة ثانية',zone,date,input.endDate)];
+ const fixed=input.fixedAppointments[0],d=day('move-day',date,stops[1].city,zone,
+  [visit('fixed',fixed.title,fixed.place,fixed.start,fixed.duration,'user-fixed-1')]);
+ const stamp=time=>date+'T'+time+':00+09:00';
+ const timed=(id,from,to,p,a,duration)=>({...localLeg(id,from,to,duration),departAt:stamp(p),arriveAt:stamp(a)});
+ d.legs=[timed('pre','start','rail:from','09:15','09:45',30),
+  timed('after','rail:to','new-hotel','14:55','15:10',15),
+  timed('hotel-visit','new-hotel','fixed','15:30','15:45',15),
+  timed('final','fixed','end','16:30','16:45',15)];
+ const move={...segment('rail','intercity','old','new',stamp('10:00'),stamp('12:40'),160),
+  mode:'rail',fromPlace:place('محطة الانطلاق'),toPlace:place('محطة الوصول')};
+ const hotel={...place('فندق المدينة الثانية'),id:'new-hotel',area:null,pricePerNight:null,priceEvidence:unknown};
+ const days=[day('first',input.startDate,stops[0].city,zone),d,day('last',input.endDate,stops[1].city,zone)];
+ const v=result(days,stops,{intercity:[move],lodging:[{id:'new-lodging',stopId:'new',nights:[date],chosenOptionId:hotel.id,options:[hotel]}]});
+ v.journey.dayBindings[1].lodgingGroupId='new-lodging';
+ return {s:snapshot(input),v};
+}
+test('one-way day validates explicit connectors on each side of a main segment without rewriting the plan',()=>{
+ const {s,v}=oneWayDayFixture(),raw=wrap(v),a=review(s,raw);
+ assert.equal(a.canSave,true,JSON.stringify({issues:a.issues,pending:a.pending,ends:a.normalizedLegEndpoints}));
+ assert.deepEqual(a.claims,v);assert.deepEqual(a.normalizedLegEndpoints.filter(row=>row.dayId==='move-day'),[
+  {dayId:'move-day',legId:'pre',fromId:'move-day:start',toId:'rail:from'},
+  {dayId:'move-day',legId:'after',fromId:'rail:to',toId:'new-hotel'},
+  {dayId:'move-day',legId:'hotel-visit',fromId:'new-hotel',toId:'fixed'},
+  {dayId:'move-day',legId:'final',fromId:'fixed',toId:'move-day:end'}]);
+ const missing=structuredClone(v);missing.days[1].legs.pop();
+ const b=review(s,wrap(missing));
+ assert.equal(b.canSave,false);
+ assert.ok(b.pending.some(x=>x.dayId==='move-day'&&x.code==='LEG_MISSING'));
+ assert.deepEqual(b.claims,missing);
+});
+test('one-way day does not excuse collisions, wrong references, a changed fixed appointment or missing timing',()=>{
+ const {s,v}=oneWayDayFixture();
+ for(const mutate of [
+  b=>{b.days[1].legs[0].toId='rail:to'},
+  b=>{b.days[1].legs[1].fromId='rail:from'},
+  b=>{b.days[1].legs[0].arriveAt='2027-05-02T10:15:00+09:00';b.days[1].legs[0].durationMinutes=60},
+  b=>{b.days[1].legs[1].departAt='2027-05-02T12:30:00+09:00';b.days[1].legs[1].arriveAt='2027-05-02T12:45:00+09:00'},
+  b=>{b.days[1].visits[0].start=650},
+  b=>{b.days[1].visits[0].start++},
+  b=>{b.journey.intercity[0].arriveAt=null},
+  b=>{b.journey.intercity[0].fromStopId='new'},
+  b=>{b.days[2].legs.push(localLeg('reuse','rail:to','end'))},
+  b=>{b.days[1].legs.reverse()},
+  b=>{b.days[1].legs[2].fromId='other-hotel'}
+ ]){
+  const bad=structuredClone(v);mutate(bad);
+  assert.equal(review(s,wrap(bad)).canSave,false,mutate.toString());
+ }
+});
+
+function flexibleDateFixture(){
+ const input={destination:'أريد رحلة هادئة إلى مدينة ساحلية مع زيارات ثقافية'};
+ const dates=['2027-06-01','2027-06-02','2027-06-03'];
+ const city='مدينة ساحلية',zone='Asia/Riyadh';
+ const days=dates.map((date,i)=>{
+  const d=day('flex'+i,date,city,zone,[visit('flex-v'+i,'زيارة مقترحة','مكان مقترح',720,60)]);
+  d.legs=[localLeg('flex-a'+i,'start','flex-v'+i),localLeg('flex-b'+i,'flex-v'+i,'end')];
+  return d;
+ });
+ const v=result(days,[stop('coast',city,zone,dates[0],dates.at(-1))]);
+ v.dateProposal={startDate:dates[0],endDate:dates.at(-1),durationDays:3,reason:'فترة مقترحة من النموذج بحسب الطلب'};
+ return {input,v};
+}
+test('flexible V4 accepts destination only, pins a separate schema and a stable request without invented dates or traveler count',()=>{
+ const {input,v}=flexibleDateFixture(),s=snapshot(input),other=snapshot(input);
+ const context=JSON.parse(s.requestBody.input);
+ assert.equal(context.startDate,null);assert.equal(context.endDate,null);
+ assert.equal(context.travelers,null);assert.equal(context.durationDays,null);
+ assert.equal(s.requestFingerprint,other.requestFingerprint);assert.notEqual(s.requestId,other.requestId);
+ assert.equal(s.requestBody.text.format.name,'rihla_reference_general_flexible_v4');
+ assert.equal(s.taskIdentity.version,4);
+ const a=review(s,wrap(v));assert.equal(a.canApprove,true,JSON.stringify(a.issues));
+ assert.deepEqual(a.dateProposal,v.dateProposal);assert.deepEqual(a.claims,v);
+ const dated=snapshot({...input,startDate:v.dateProposal.startDate,endDate:v.dateProposal.endDate,travelers:{adults:1,children:0}});
+ assert.equal(dated.requestBody.text.format.name,'rihla_reference_general_journey_v4');
+ assert.notEqual(dated.taskIdentity.fingerprint,s.taskIdentity.fingerprint);
+ assert.throws(()=>review(dated,wrap(v)),/REFERENCE_RESPONSE_INVALID/);
+ const question={schemaVersion:4,result:'needs_input',days:[],journey:null,dateProposal:null,question:{question:'بيان قيد جوهري',reason:'essential_input_missing'}};
+ const waiting=review(s,wrap(question));assert.equal(waiting.dateProposal,null);assert.equal(waiting.canSaveDraft,false);
+ assert.throws(()=>review(s,wrap({...question,dateProposal:v.dateProposal})),/GENERAL_MODEL_RESPONSE_INVALID/);
+ const noProposal=structuredClone(v);delete noProposal.dateProposal;
+ assert.throws(()=>review(s,wrap(noProposal)),/REFERENCE_RESPONSE_INVALID/);
+ for(const mutate of [
+  b=>{b.dateProposal=null},b=>{b.dateProposal.reason=' '},b=>{b.dateProposal.durationDays=2},
+  b=>{b.dateProposal.endDate='2027-06-31'},b=>{b.dateProposal.endDate='2027-07-01';b.dateProposal.durationDays=31}
+ ]){
+  const bad=structuredClone(v);mutate(bad);
+  assert.throws(()=>review(s,wrap(bad)),/GENERAL_MODEL_RESPONSE_INVALID/);
+ }
+});
+test('flexible V4 preserves given date, duration, arrival window and fixed appointment; disagreements block approval but original remains',()=>{
+ const {input,v}=flexibleDateFixture(),fixed={date:'2027-06-02',title:'موعد ثابت',place:'مكان ثابت',start:720,duration:60};
+ v.days[1].visits[0]={...v.days[1].visits[0],kind:'protected',protectedActivityId:'user-fixed-1',title:fixed.title,place:place(fixed.place)};
+ const form={...input,startDate:'2027-06-01',durationDays:3,planning:{zone:'Asia/Riyadh'},fixedAppointments:[fixed],
+  travelerScenario:{arrival:{earliest:'2027-06-01T08:00:00+03:00',latest:'2027-06-01T09:00:00+03:00'}}};
+ const s=snapshot(form);
+ assert.equal(review(s,wrap(v)).canApprove,true);
+ for(const request of [{...form,startDate:'2027-05-31'},{...form,durationDays:4},
+  {...form,startDate:undefined,endDate:'2027-06-04'},{...form,startDate:undefined,endDate:'2027-06-03',travelerScenario:{arrival:{earliest:'2027-05-31T08:00:00+03:00',latest:'2027-05-31T09:00:00+03:00'}}}]){
+  const clean=Object.fromEntries(Object.entries(request).filter(([,value])=>value!==undefined));
+  const b=review(snapshot(clean),wrap(v));assert.equal(b.canApprove,false);assert.equal(b.canSaveDraft,true);
+  assert.ok(b.approvalBlockers.some(x=>x.code==='GENERAL_DATE_PROPOSAL_CONFLICT'));
+ }
+ const changed=structuredClone(v);changed.days[1].visits[0].start++;
+ assert.ok(review(s,wrap(changed)).approvalBlockers.some(x=>x.code==='PROTECTED_CONFLICT'));
+ assert.throws(()=>snapshot({...input,startDate:null}),/REFERENCE_WHOLE_INPUT_INVALID/);
+ assert.throws(()=>snapshot({...input,durationDays:15}),/REFERENCE_WHOLE_INPUT_INVALID/);
+});
+test('flexible V4 HTTP: save and reopen the proposed dates, edit a visit, explicit approval and recovery reuse one pinned raw reply',async t=>{
+ const {input,v}=flexibleDateFixture(),s=snapshot(input),raw=wrap(v);
+ const directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-flex-dates-')));
+ const options={directory,testOnly:true,model:'synthetic-only',owners:['owner','other'],syntheticResponses:{[s.requestFingerprint]:raw}};
+ let host=open(options);t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true})});
+ let base=await host.listen();const call=(...args)=>nativeRehearsalCall(base,host,...args);
+ const {requestId}=await call('/rehearsal/sessions',{},201),form={...input,requestId};
+ const p=await call('/rehearsal/preview',{input:form}),f=await call('/rehearsal/finalize',{input:form,binding:p.binding});
+ const command={requestId,binding:f.binding},done=await call('/rehearsal/run',command);
+ assert.deepEqual(done.result.response,raw);assert.deepEqual(done.review.dateProposal,v.dateProposal);
+ const draft={...command,intent:'draft'},[a,b]=await Promise.all([call('/rehearsal/trips',draft),call('/rehearsal/trips',draft)]);
+ assert.deepEqual(a,b);const path='/rehearsal/trips/'+a.trip.id,trip=await call(path);
+ assert.equal(trip.startDate,v.dateProposal.startDate);assert.equal(trip.endDate,v.dateProposal.endDate);
+ assert.deepEqual(trip.dateProposal,v.dateProposal);assert.deepEqual(trip.plan,v);assert.equal(trip.readiness,'draft');
+ await call(path,undefined,404,1);
+ const edit={tripId:trip.id,baseRevision:2,activityId:'flex-v1',proposedStart:750};
+ const preview=await call('/rehearsal/trips/edit-preview',edit);
+ await call('/rehearsal/trips/edit-approve',{command:edit,previewFingerprint:preview.previewFingerprint});
+ await call('/rehearsal/trips',{...command,intent:'approve',baseRevision:2},409);
+ const approval={...command,intent:'approve',baseRevision:3};
+ const [approved,repeated]=await Promise.all([call('/rehearsal/trips',approval),call('/rehearsal/trips',approval)]);
+ assert.deepEqual(approved,repeated);assert.equal(approved.trip.id,trip.id);
+ const saved=await call(path),expected=structuredClone(v);expected.days[1].visits[0].start=750;
+ assert.deepEqual(saved.plan,expected);assert.deepEqual(saved.dateProposal,v.dateProposal);assert.equal(saved.bookingExecuted,false);
+ await host.close();host=open({...options,reopen:true,syntheticResponses:{}});base=await host.listen();
+ assert.deepEqual(await call(path),saved);assert.deepEqual(await call('/rehearsal/run',command),done);
+});

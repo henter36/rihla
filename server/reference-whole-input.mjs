@@ -34,7 +34,7 @@ function planningInput(value={}){
 function appointmentsInput(value=[],first,last,zone){
  if(!Array.isArray(value)){throw fail()}
  const rows=value.map((a,i)=>{
-  if(!only(a,['date','title','place','start','duration'])||!date(a.date)||a.date<first||a.date>last||
+  if(!only(a,['date','title','place','start','duration'])||!date(a.date)||first!==null&&a.date<first||last!==null&&a.date>last||
    !label(a.title,200)||!label(a.place,300)||!int(a.start,0,1439)||!int(a.duration,1,1440)||a.start+a.duration>1440){throw fail()}
   // An unspecified zone is deliberately unresolved; do not derive it
   // from the origin or an arbitrary destination in a multi-city trip.
@@ -49,20 +49,31 @@ function appointmentsInput(value=[],first,last,zone){
  }
  return rows;
 }
-export function referenceWholeInput(raw,{rehearsal=false}={}){
+// General V4 may omit one or both civil dates (and traveler count).
+// Legacy V3 and its historical request bodies use the original strict path.
+function inputDates(raw,general){
+ const startDate=raw.startDate??null,endDate=raw.endDate??null;
+ if((raw.startDate!==undefined&&!date(raw.startDate))||(raw.endDate!==undefined&&!date(raw.endDate)))throw fail();
+ const flexible=startDate===null||endDate===null,duration=raw.durationDays;
+ if(flexible&&!general||duration!==undefined&&(!general||!int(duration,1,GENERATION_LIMITS.days)))throw fail();
+ const tripDays=flexible?(duration??GENERATION_LIMITS.days):1+(Date.parse(endDate)-Date.parse(startDate))/86400000;
+ if(tripDays<1||tripDays>GENERATION_LIMITS.days||!flexible&&duration!==undefined&&duration!==tripDays)throw fail();
+ return {startDate,endDate,tripDays,flexible};
+}
+export function referenceWholeInput(raw,{rehearsal=false,general=false}={}){
+ general=general&&rehearsal;
  const unknownOrigin=rehearsal&&raw?.origin===undefined;
  const consentValid=raw?.consent===true||(rehearsal&&raw?.consent===undefined);
- if(!only(raw,inputKeys)||!consentValid||!uuid(raw.requestId)||(!unknownOrigin&&!label(raw.origin,200))||
+ if(!only(raw,general?[...inputKeys,'durationDays']:inputKeys)||!consentValid||!uuid(raw.requestId)||(!unknownOrigin&&!label(raw.origin,200))||
   (unknownOrigin&&raw.originCountry!==undefined)||
-  !optional(raw.originCountry,120)||!label(raw.destination,200)||!date(raw.startDate)||!date(raw.endDate)||
-  raw.travelers===undefined){throw fail()}
- const tripDays=1+(Date.parse(raw.endDate)-Date.parse(raw.startDate))/86400000;
- if(tripDays<1||tripDays>GENERATION_LIMITS.days){throw fail()}
+  !optional(raw.originCountry,120)||!label(raw.destination,200)||(!general&&raw.travelers===undefined)){throw fail()}
+ const {startDate,endDate,tripDays,flexible}=inputDates(raw,general);
  const metadata=tripMetadata(raw,{errorCode:'REFERENCE_WHOLE_INPUT_INVALID'}),planning=planningInput(raw.planning);
- const ownedAppointments=appointmentsInput(raw.fixedAppointments,raw.startDate,raw.endDate,planning.zone);
+ const ownedAppointments=appointmentsInput(raw.fixedAppointments,startDate,endDate,planning.zone);
  return {requestId:raw.requestId,tripDays,ownedAppointments,
   modelInput:{origin:raw.origin?.trim()??null,originCountry:raw.originCountry?.trim()??null,
    destination:raw.destination.trim(),destinationCity:metadata.destinationCity??null,
-   destinationCountry:metadata.destinationCountry??null,startDate:raw.startDate,endDate:raw.endDate,
-   travelers:metadata.travelers,planning,activityPreferences:normalizeActivityPreferences(raw.activityPreferences)}};
+   destinationCountry:metadata.destinationCountry??null,startDate,endDate,
+   ...(flexible?{durationDays:raw.durationDays??null}:{}),
+   travelers:metadata.travelers??null,planning,activityPreferences:normalizeActivityPreferences(raw.activityPreferences)}};
 }

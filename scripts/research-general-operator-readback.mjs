@@ -7,7 +7,7 @@ import {isAbsolute,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {auditGeneralOperatorRecord} from '../server/reference-general-operator-ledger.mjs';
 import {openGeneralOperatorArchive} from '../server/reference-general-operator-archive.mjs';
-import {reviewGeneralJourneyResponse} from '../server/reference-general-journey-review.mjs';
+import {summarizeGeneralReadback} from './research-general-readback-diagnostics.mjs';
 import {inputFingerprint} from '../server/reference-general-input-canonical.mjs';
 import {fail,uuid} from '../server/reference-general-rehearsal-record.mjs';
 
@@ -63,21 +63,13 @@ function operationsEvidence(db,window){
  const rows=db.prepare("SELECT outcome,category,at,duration_ms FROM ops_events WHERE operation='provider_openai_discovery' AND at>=? AND at<? ORDER BY at LIMIT 2").all(...window);
  return {association:windowAssociation(rows),event:rows.length===1?rows[0]:null};
 }
-function replay(snapshot,original){
- if(!original?.response)return null;
- try{
-  const {status,canSave,issues,pending}=reviewGeneralJourneyResponse(snapshot,original.response);
-  // IDs in model diagnostics may be private free text. Return codes only.
-  return {status,canSave,issues:issues.map(x=>x.code),pending:pending.map(x=>x.code)};
- }catch{return {status:'review_needed',canSave:false,issues:['GENERAL_MODEL_RESPONSE_INVALID'],pending:[]}}
-}
 function reportRow(row,{db,usage,operations,archive,scope,profiles}){
  const {state,original}=auditGeneralOperatorRecord(row,scope,archive);
  const window=eventWindow(db,row,state.receipt),diagnostic=state.diagnostic;
  const wire=original?{sha256:original.sha256,byteCount:original.byteCount,httpStatus:original.httpStatus,
   providerRequestId:original.providerRequestId,receivedAt:original.receivedAt}:null;
  return {requestId:state.requestId,receiptId:state.receipt.receiptId,case:calibrationLabel(state,profiles),
-  status:state.status,timing:state.timing,original:original?wire:null,review:replay(state.snapshot,original),
+  status:state.status,timing:state.timing,original:original?wire:null,review:summarizeGeneralReadback(state.snapshot,original?.response),
   diagnostic:diagnostic?{outcome:diagnostic.outcome,recordedOutcome:diagnostic.recordedOutcome??null,httpStatus:diagnostic.httpStatus,providerRequestId:diagnostic.providerRequestId,
    errorCode:diagnostic.errorCode??null,failureStage:diagnostic.failureStage??null,transportErrorCode:diagnostic.transportErrorCode??null,
    billingReviewRequired:diagnostic.billingReviewRequired??null,reportedUsage:diagnostic.reportedUsage??null}:null,

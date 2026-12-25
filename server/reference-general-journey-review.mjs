@@ -9,6 +9,8 @@ import {wholeDailyBindingContext,wholeExcursionValidations} from './reference-wh
 import {localInstant} from './research-transport.mjs';
 import {validDate,timestamp} from './reference-general-travel-dates.mjs';
 import {generalJourneyTopology} from './reference-general-topology.mjs';
+import {oneWayTransferDay} from './reference-general-transfer-day.mjs';
+import {generalDateProposalContext} from './reference-general-date-proposal.mjs';
 
 const DAY=86400000,MINUTE=60000;
 const label=v=>typeof v==='string'&&v.trim().length>0;
@@ -274,12 +276,17 @@ function daySubjectIssues(day,seenSubjects,intervals,issues){
   seenSubjects.add(row.id);
  }
 }
-function dayScheduleFindings(day,daily,excursion,windows,issues,pending){
+function transferScheduleFindings(transfer,daily,windows){
+ const before=inspectPartialReferenceSchedule({days:[transfer.before]},null,new Map([[transfer.before.id,transfer.originWindow]]));
+ const after=inspectPartialReferenceSchedule({days:[transfer.after]},daily.hotels,windows,{chainHotels:daily.chains});
+ return [...before,...after];
+}
+function dayScheduleFindings(day,daily,excursion,windows,issues,pending,transfer){
  const {trips,hotels,chains}=daily;
  const scheduleDay=excursion?.day.id===day.id?excursion.day:day;
  const eligible=chains.get(day.id);
  if(scheduleDay!==day)for(const anchor of excursion.anchors)eligible.add(anchor);
- const findings=inspectPartialReferenceSchedule({days:[scheduleDay]},hotels,windows,{chainHotels:chains});
+ const findings=transfer?transferScheduleFindings(transfer,daily,windows):inspectPartialReferenceSchedule({days:[scheduleDay]},hotels,windows,{chainHotels:chains});
  if(trips.some(t=>t.day.id===day.id)&&scheduleDay===day&&day.legs.length===0&&day.visits.length===0)pending.push(issue('GENERAL_EXCURSION_LOCAL_CHAIN_UNKNOWN',day.id));
  for(const f of findings)(f.code==='LEG_MISSING'?pending:issues).push(f);
  return findings;
@@ -289,13 +296,13 @@ function dailyLegWindow(leg,stay,intervals,issues,pending){
  const p=instant(leg.departAt),a=instant(leg.arriveAt),d=leg.durationMinutes;
  activityWindow(p??(a!==null&&d!==null?a-d*MINUTE:null),a??(p!==null&&d!==null?p+d*MINUTE:null),leg.id,intervals,stay.start,stay.end,issues);
 }
-function dayTimingIssues(day,lastEnd,stay,intervals,issues,pending){
+function dayTimingIssues(day,lastEnd,stay,intervals,issues,pending,transfer){
  try{
   const start=epoch(day,day.start),end=epoch(day,day.end);
   if(lastEnd!==null&&start<lastEnd)issues.push(issue('GENERAL_DAY_ABSOLUTE_ORDER_CONFLICT',day.id));
   lastEnd=end;
   for(const visit of day.visits)activityWindow(epoch(day,visit.start),epoch(day,visit.start+visit.durationMinutes),visit.id,intervals,stay.start,stay.end,issues);
-  for(const leg of day.legs)dailyLegWindow(leg,stay,intervals,issues,pending);
+  for(const leg of day.legs)dailyLegWindow(leg,transfer?.firstId===leg.id?transfer.originWindow:stay,intervals,issues,pending);
  }catch{issues.push(issue('GENERAL_DAY_LOCAL_TIME_CONFLICT',day.id))}
  return lastEnd;
 }
@@ -305,27 +312,35 @@ function dayIssues(days,journey,context,stops,groups,intervals,daily,issues,pend
  const {arrival,departure}=travelWindowBounds(journey,context,intervals,issues);
  const windows=dayStayWindows(journey,intervals,daily.trips,excursions,arrival,departure);
  const bindings=dayBindingIssues(journey,context,ids,stops,groups,daily,issues,pending);
- let lastEnd=null;
+ const topology=generalJourneyTopology(journey,days);
+ let lastEnd=null;const transferStarts=new Map();
  for(const day of days){
   if(!bindings.has(day.id)||!inTrip(day.date,context))issues.push(issue('GENERAL_DAY_CONTEXT_CONFLICT',day.id));
   daySubjectIssues(day,seenSubjects,intervals,issues);
-  const findings=dayScheduleFindings(day,daily,excursions.get(day.id),windows,issues,pending);
+  const transfer=oneWayTransferDay(journey,days,day,topology,intervals,epoch);
+  if(transfer){transfer.originWindow.start??=arrival;transferStarts.set(day.id,transfer.firstId)}
+  const findings=dayScheduleFindings(day,daily,excursions.get(day.id),windows,issues,pending,transfer);
   if(findings.some(f=>f.code==='DAY_TIME_REPRESENTATION_REVIEW'))continue;
   const stay=windows.get(day.id)??{start:arrival,end:departure};
-  lastEnd=dayTimingIssues(day,lastEnd,stay,intervals,issues,pending);
+  lastEnd=dayTimingIssues(day,lastEnd,stay,intervals,issues,pending,transfer);
  }
+ return transferStarts;
 }
 export function reviewGeneralJourneyResponse(snapshot,raw){
  const current=referenceGeneralTaskDefinition();
- const definitions=[current,referenceGeneralTaskDefinition({legacyTopologyInstructions:true}),referenceGeneralTaskDefinition({legacyInstructions:true})];
+ const flexible=referenceGeneralTaskDefinition({flexibleDates:true});
+ const definitions=[current,flexible,referenceGeneralTaskDefinition({legacyTopologyInstructions:true}),referenceGeneralTaskDefinition({legacyInstructions:true})];
  const definition=definitions.find(item=>item.fingerprint===snapshot.taskIdentity?.fingerprint)??current;
  const value=readVersionedPlanTaskValue({identity:snapshot.taskIdentity,raw},definition);
+ const dates=generalDateProposalContext(JSON.parse(snapshot.requestBody.input),value,definition===flexible);
  if(value.result==='needs_input'){
   if(value.journey!==null||value.days.length!==0||!label(value.question?.question))throw new Error('GENERAL_MODEL_RESPONSE_INVALID');
-  return {status:'needs_input',question:value.question,issues:[],pending:[],approvalBlockers:[],draftBlockers:[],canSave:false,canApprove:false,canSaveDraft:false};
+  return {status:'needs_input',question:value.question,issues:[],pending:[],approvalBlockers:[],draftBlockers:[],canSave:false,canApprove:false,canSaveDraft:false,
+   ...(definition===flexible?{dateProposal:null}:{})};
  }
  if(value.question!==null||value.journey===null||!value.days.length)throw new Error('GENERAL_MODEL_RESPONSE_INVALID');
- const context=JSON.parse(snapshot.requestBody.input),issues=[],pending=[];
+ const {context}=dates,issues=[],pending=[];
+ if(dates.conflict)issues.push(issue('GENERAL_DATE_PROPOSAL_CONFLICT'));
  // Adapter only: V4 has independent nullable boundaries. The shared V3
  // normalizer sees the original main segments, never fabricated endpoints.
  const rawJourney=value.journey,journey={...rawJourney,generalTopology:true,
@@ -342,7 +357,7 @@ export function reviewGeneralJourneyResponse(snapshot,raw){
  endpointIssues(journey,context,stops,topology,issues,pending);
  const intervals=segmentIssues(journey,context,stops,daily.trips,issues,pending),groups=lodgingIssues(journey,stops,issues,pending);
  coverageIssues(value.days,journey,context,issues,pending);
- dayIssues(days,journey,context,stops,groups,intervals,daily,issues,pending);
+ const transferStarts=dayIssues(days,journey,context,stops,groups,intervals,daily,issues,pending);
  protectedIssues(value.days,context.ownedAppointments,issues,pending);
  // A schema-checked plan is a preservable draft even when it cannot be
  // approved. Unknown transport for a scheduled visit remains an explicit
@@ -353,7 +368,8 @@ export function reviewGeneralJourneyResponse(snapshot,raw){
  // Ambiguous subject identities cannot safely identify a native saved
  // record's elements. The raw reply remains recoverable from the ledger.
  const draftBlockers=issues.filter(item=>item.code==='GENERAL_ID_CONFLICT');
- const normalizedLegEndpoints=days.flatMap(day=>day.legs.map(({id,fromId,toId})=>({dayId:day.id,legId:id,fromId,toId})));
+ const normalizedLegEndpoints=days.flatMap(day=>day.legs.map(({id,fromId,toId})=>({dayId:day.id,legId:id,fromId:transferStarts.get(day.id)===id?day.id+':start':fromId,toId})));
  return {status:issues.length?'review_needed':'conditional',claims:value,issues,pending,normalizedLegEndpoints,
+  ...(definition===flexible?{dateProposal:value.dateProposal}:{}),
   approvalBlockers,draftBlockers,canSave:canApprove,canApprove,canSaveDraft:draftBlockers.length===0};
 }
