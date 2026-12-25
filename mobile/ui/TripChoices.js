@@ -2,10 +2,12 @@ import React,{useState} from 'react';
 import {Pressable,StyleSheet,TextInput,View} from 'react-native';
 import {Txt,Banner} from './components';
 import {DatePicker} from './Pickers';
-const {fullDate}=require('./format.cjs');
+const {chooseDate}=require('./range-calendar.cjs');
+const {startMonth}=require('./picker-model.cjs');
+const {tripLength,fullDate}=require('./format.cjs');
 const dateLabel=day=>fullDate(day)??'اختر';
 const {color:c,size}=require('./tokens.cjs');
-const {destinationState,suggestions,changeStart}=require('./destination-choice.cjs');
+const {destinationState,suggestions}=require('./destination-choice.cjs');
 
 function Choice({title,label=title,onPress,active=false}){
  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={[s.choice,active&&s.active]}>
@@ -34,23 +36,31 @@ export function DestinationField({field,onChange}){
 }
 
 export function TravelDates({when,min,put}){
- const [field,setField]=useState(when.start?'end':'start');
- const start=field==='start';
- const editingStart=when.end&&start;
- function select(day){
-  if(!start){put({end:day});setField(null);return}
-  put(changeStart(day,when.end));
-  setField('end');
+ const [field,setField]=useState(when.start&&!when.end?'end':'start');
+ const [month,setMonth]=useState(()=>startMonth(when.start||when.end,min));
+ function edit(key){
+  setField(key);
+  setMonth(startMonth(when[key]||when.start||when.end,min));
  }
- return <View style={s.gap}>
+ function select(date){
+  const {change,next}=chooseDate(when,field,date);
+  put(change);
+  setField(next);
+ }
+ function clear(){
+  put({start:null,end:null});
+  setMonth(startMonth(min,min));
+  setField('start');
+ }
+ return <View testID="travel-range" style={s.gap}>
   <View style={[s.row,s.wrap]}>
-   <Choice title={'الانطلاق · '+dateLabel(when.start)} active={start} onPress={()=>setField('start')}/>
-   <Choice title={'العودة · '+dateLabel(when.end)} active={field==='end'} onPress={()=>setField('end')}/>
+   <Choice title={'الانطلاق · '+dateLabel(when.start)} active={field==='start'} onPress={()=>edit('start')}/>
+   <Choice title={'العودة · '+dateLabel(when.end)} active={field==='end'} onPress={()=>edit('end')}/>
   </View>
-  {field&&<DatePicker key={field} label={start?'الانطلاق من مدينتك':'العودة إلى مدينتك'}
-   min={start?min:when.start||min} value={when[field]??''} onChange={select}/>}
-  {editingStart&&<Txt>إذا اخترت انطلاقًا بعد العودة، اختر موعد عودة جديدًا.</Txt>}
-  {(when.start||when.end)&&<Choice title="مسح التاريخين" onPress={()=>{put({start:null,end:null});setField('start')}}/>}
+  <Txt weight="bold" accessibilityLiveRegion="polite">{tripLength(when.start,when.end)??'الفترة مرنة'}</Txt>
+  <DatePicker label={field==='end'?'اختر يوم العودة':field?'اختر يوم الانطلاق':'اختر بداية جديدة أو عدّل أحد التاريخين'}
+   min={min} value={when[field]??''} range={when} month={month} setMonth={setMonth} onChange={select}/>
+  {(when.start||when.end)&&<Choice title="مسح التاريخين" onPress={clear}/>}
  </View>;
 }
 

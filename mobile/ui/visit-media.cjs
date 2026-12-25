@@ -13,8 +13,12 @@ function approved(image,now){
  }catch{return false}
 }
 function cover(media,subject,now=Date.now()){
- if(!Array.isArray(media)||!subject.dayId||!subject.visitId)return null;
- const matches=media.filter(m=>m!=null&&m.dayId===subject.dayId&&m.visitId===subject.visitId);
+ if(!Array.isArray(media))return null;
+ const matches=media.filter(m=>{
+  if(!m)return false;
+  if(subject.groupId&&subject.optionId)return m.groupId===subject.groupId&&m.optionId===subject.optionId&&!m.visitId;
+  return subject.dayId&&subject.visitId&&m.dayId===subject.dayId&&m.visitId===subject.visitId&&!m.optionId;
+ });
  if(matches.length!==1)return null;
  const [binding]=matches;
  if(binding.identityVerified!==true||!item.test(binding.itemId)||!Array.isArray(binding.displayImages))return null;
@@ -24,6 +28,6 @@ function cover(media,subject,now=Date.now()){
 }
 function visitMedia(journey,day,visit){
  const details=journey.modelDetails?.find(d=>d.dayId===day.id)?.entries.find(e=>e.visitId===visit.id);
- return {title:visit.title,city:day.city,dayId:day.id,visitId:visit.id,sources:details?.sources??[],lines:details?.lines??[]};
+ return {title:visit.title,city:day.city,zone:day.zone,place:visit.place?.name,address:visit.place?.address,dayId:day.id,visitId:visit.id,sources:details?.sources??[],lines:details?.lines??[]};
 }
 module.exports={cover,visitMedia};
