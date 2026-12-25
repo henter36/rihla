@@ -129,3 +129,39 @@ test('known appointment conflicts fail before receipt; unknown zone and explicit
  assert.equal(s.preview(owner,form(session,{planning:{},fixedAppointments:[a],travelerScenario:{arrival:window('2027-05-01T22:00:00+04:00')}})).status,'preview');
  assert.equal(s.preview(owner,form(session,{travelerScenario:{departure:window('2027-05-04T10:00:00+04:00'),returnArrivalDate:'2027-05-03',dateLineCrossing:true}})).status,'preview');
 });
+
+test('private V4 accepts a long multiline description without a destination, preserves its text and rejects an empty request',()=>{
+ const s=store(),session=s.createSession(owner);
+ const preferences='  أريد رحلة عائلية هادئة وميزانية مرنة.\r\n'+('أفضّل الأماكن الطبيعية والزيارات الثقافية دون تنقلات مرهقة.\n').repeat(8)+'  ';
+ assert.ok(preferences.length>200);
+ const input={requestId:session.requestId,travelerScenario:{preferences}};
+ const a=s.preview(owner,input),context=JSON.parse(a.requestBody.input);
+ assert.equal(context.destination,null);
+ assert.equal(context.destinationCity,null);
+ assert.equal(context.destinationCountry,null);
+ assert.equal(context.origin,null);
+ assert.equal(context.startDate,null);
+ assert.equal(context.endDate,null);
+ assert.equal(context.travelerScenario.preferences,preferences);
+ assert.deepEqual(a.input,input);
+ assert.equal(Object.hasOwn(a.input,'destination'),false);
+ assert.equal(s.preview(owner,structuredClone(input)).requestFingerprint,a.requestFingerprint);
+ const changed={...input,travelerScenario:{preferences:preferences+'تغيير'}};
+ assert.notEqual(s.preview(owner,changed).requestFingerprint,a.requestFingerprint);
+ // A separately supplied city remains a city, not a copy of the description.
+ const named=s.preview(owner,{...input,destination:'مسقط'});
+ assert.equal(JSON.parse(named.requestBody.input).destination,'مسقط');
+ const dated=s.preview(owner,{...input,startDate:'2027-06-01',endDate:'2027-06-03'});
+ assert.equal(JSON.parse(dated.requestBody.input).destination,null);
+ assert.equal(dated.requestBody.text.format.name,'rihla_reference_general_journey_v4');
+ for(const invalid of [
+  {requestId:session.requestId},
+  {requestId:session.requestId,travelerScenario:{preferences:' \n\t '}},
+  {requestId:session.requestId,travelerScenario:{preferences:123}},
+  {...input,destination:''},{...input,destination:null},{...input,destination:'أ\nب'}
+ ])assert.throws(()=>s.preview(owner,invalid));
+ assert.throws(()=>referenceWholeInput({requestId:session.requestId,origin:'الرياض',consent:true,
+  startDate:'2027-06-01',endDate:'2027-06-03',travelers:{adults:1,children:0}}),{code:'REFERENCE_WHOLE_INPUT_INVALID'});
+ assert.equal(s.finalize(owner,input),s.finalize(owner,structuredClone(input)));
+ assert.throws(()=>s.finalize(owner,changed),{code:'GENERAL_CALIBRATION_INPUT_LOCKED'});
+});
