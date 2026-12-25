@@ -76,7 +76,7 @@ function operator(directory){
  }};
 }
 async function submit(page,click){
- const fill=(name,value)=>page.getByRole('textbox',{name,exact:true}).fill(value);
+ const fill=(name,value)=>click(page.getByRole('textbox',{name,exact:true}),value);
  await fill('إلى أين؟',madrid.city);await click('ابدأ');
  await click('تحديد التواريخ (اختياري)');
  for(const day of ['2027-05-04','2027-05-08']){
@@ -85,13 +85,15 @@ async function submit(page,click){
   await click(day);
  }
  await fill('المنطقة الزمنية للبرنامج والمواعيد',madrid.zone);
- await page.getByRole('button',{name:/تفاصيل إضافية/}).click();
+ await click(page.getByRole('button',{name:/تفاصيل إضافية/}));
  await click('+ أضف موعدًا ثابتًا');
  await fill('اسم الموعد','Fixed museum');await fill('المكان','Fixed museum');
- await page.getByText(/^اليوم 2 ·/).click();
- await page.getByRole('radiogroup',{name:'الوقت: الساعة',exact:true}).getByRole('radio',{name:'الساعة 10',exact:true}).click();
+ await click(page.getByText(/^اليوم 2 ·/));
+ await click(page.getByRole('radiogroup',{name:'الوقت: الساعة',exact:true}).getByRole('radio',{name:'الساعة 10',exact:true}));
  await click('أضفه');
+ const start=performance.now();
  await click('اقترح البرنامج');
+ return start;
 }
 async function checkClock(page){
  const clocks=page.getByTestId('travel-clock');
@@ -112,9 +114,14 @@ async function exercise(browser,loss,viewport){
  const fixture=operator(root);
  let access=fixture.access,requestId;
  const launches=[],writes=[];
- let page,web,clicks=0;
+ let page,web,submittedAt,clicks=0;
  const button=name=>page.getByRole('button',{name,exact:true});
- async function click(name){await button(name).click();clicks++}
+ async function click(target,value){
+  const control=typeof target==='string'?button(target):target;
+  if(value===undefined)await control.click();
+  else await control.fill(value);
+  clicks++;
+ }
  async function launch(){
   if(requestId)access=openGeneralOperatorAccess(root,{testOnly:true,model,reopen:true,recoveryOnly:true});
   web=await startGeneralOperator(process.argv[2],{access,owner,requestId,testOnly:true,recoveryOnly:!!requestId},
@@ -130,7 +137,7 @@ async function exercise(browser,loss,viewport){
   if(requestId)assert.equal(initial.requestId,requestId);
   else{
    requestId=initial.requestId;
-   await submit(page,click);
+   submittedAt=await submit(page,click);
   }
  }
  async function check(){
@@ -138,15 +145,16 @@ async function exercise(browser,loss,viewport){
   const content=await page.getByTestId('traveler-program').innerText();
   for(const text of ['رحلة عائلية إلى مدريد','Carrier A','Carrier B','Carrier C','Carrier D','Hotel A','Hotel B','100 EUR','للغرفة في الليلة','تقديري','25 ديسمبر 2026',
    'Fixed museum','10:00','11:00','Rest','To park','Unconfirmed event','أسعار الطيران غير محسومة','No confirmed booking',
-   'وسيلة التنقل غير محددة','4 مايو 2027','8 مايو 2027','مشي','طيران','رابط الحجز'])assert.ok(content.includes(text),text);
+   'لم يرد برنامج لهذه الفترة · 6 مايو 2027 · 7 مايو 2027','وسيلة التنقل غير محددة','4 مايو 2027','8 مايو 2027','مشي','طيران','رابط الحجز'])assert.ok(content.includes(text),text);
   assert.doesNotMatch(content,/https?:|Private evidence|\b(?:walk|flight)\b|\d{4}-\d{2}-\d{2}T/i);
   assert.equal(await page.getByTestId('visit-no-photo').count(),0);
   await checkClock(page);
  }
  try{
-  const start=performance.now();
-  await launch();await check();
-  const ms=Math.round(performance.now()-start);
+  await launch();
+  await page.getByTestId('traveler-program').waitFor();
+  const ms=Math.round(performance.now()-submittedAt);
+  await check();
   if(!loss&&process.env.RIHLA_PHONE_PROOF==='1'){
    const card=page.getByTestId('travel-option').first();
    await card.scrollIntoViewIfNeeded();
@@ -176,7 +184,7 @@ async function exercise(browser,loss,viewport){
   assert.equal(actions.length,2);
   assert.equal(actions[0],'/itineraries/'+requestId+'/approve');
   assert.match(actions[1],/^\/trips\/[a-f0-9-]+\/reference-visit-edit\/approve$/);
-  console.log({viewport,loss,ms,buttonClicks:clicks,ownedTrips:1,revision:3,edits:1,syntheticCalls:1,paidCalls:0,unchanged:true});
+  console.log({viewport,loss,tableMs:ms,interactions:clicks,ownedTrips:1,revision:3,edits:1,syntheticCalls:1,paidCalls:0,unchanged:true});
  }catch(error){
   console.error(await page?.locator('body').innerText().then(t=>t.slice(0,350)).catch(()=>''));throw error;
  }finally{

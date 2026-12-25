@@ -1,3 +1,4 @@
+import {answerModel,changeAnswer,saveAnswer} from '../mobile/scripts/traveler-answer-session.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import reader from '../mobile/ui/traveler-answer.cjs';
@@ -41,4 +42,39 @@ test('Arabic trip cards retain the supplied date, time and zone without browser 
  assert.equal(reader.modeLabel('flight'),'طيران');
  assert.equal(reader.modeLabel(null),'وسيلة التنقل غير محددة');
  assert.equal(reader.modeLabel('تلفريك'),'تلفريك');
+});
+test('coverage gaps are local dates; private identifiers never become warning labels',()=>{
+ const explain=(code,id)=>reader.explain(draft.view,{code,id});
+ assert.equal(explain('DAY_COVERAGE_UNRESOLVED','2027-05-06/2027-05-07'),'لم يرد برنامج لهذه الفترة · 6 مايو 2027 · 7 مايو 2027');
+ assert.equal(explain('DAY_COVERAGE_UNRESOLVED','2027-05-06/2027-05-06'),'لم يرد برنامج لهذه الفترة · 6 مايو 2027');
+ assert.equal(explain('APPOINTMENT_TRAVEL_CONFLICT','internal'),'وقت السفر يتعارض مع موعد ثابت');
+});
+
+test('owner host saves only the displayed projection with its own reviewed binding',async()=>{
+ const binding={requestId:'a'},calls=[];
+ const host={id:'a',recover:async()=>({requestId:'a',status:'completed',binding,receipt:{receiptId:'first'}}),
+  trips:{save:async(...args)=>{calls.push(args);return {status:'saved',trip:{id:'b'},bookingExecuted:false}}}};
+ const body={saveMode:'draft',baseRevision:1,acceptTentativeActivities:true};
+ const result={travelerAnswer:draft,review:{canSaveDraft:true}};
+ await assert.rejects(saveAnswer(host,body,null,result));
+ await assert.rejects(saveAnswer(host,body,{...draft,revision:2},result));
+ await assert.rejects(saveAnswer(host,{...body,owner:'other'},draft,result));
+ await saveAnswer(host,body,structuredClone(draft),result);
+ assert.deepEqual(calls,[[binding,'draft']]);
+});
+test('only an offered owner edit can consume a fresh matching server preview',async()=>{
+ const current=answerModel({...draft,id:'b',revision:2,readiness:'draft',bookingExecuted:false,canApprove:false,
+  archiveSha256:'internal',receiptId:'private',choices:[{id:'e',delta:15,proposedStart:720}]});
+ assert.equal(Object.hasOwn(current,'archiveSha256'),false);
+ assert.equal(Object.hasOwn(current,'receiptId'),false);
+ const body={activityId:'e',delta:15,baseRevision:2};
+ let calls=0;
+ const trips={preview:async command=>{
+  calls++;
+  return {...command,tripId:'wrong',status:'visit_edit_preview',bookingExecuted:false,previewFingerprint:'digest'};
+ },approve:()=>assert.fail('mismatched preview')};
+ for(const extra of [{activityId:'protected'},{baseRevision:1},{delta:60},{proposedStart:600},{}]){
+  await assert.rejects(changeAnswer(trips,current,'approve',{...body,...extra}),{status:409});
+ }
+ assert.equal(calls,1);
 });
