@@ -22,8 +22,8 @@ function buildWholeGeneration(f,id,consent,now=Date.now()){
  requireConsent(consent);
  return {...wholeFields(f,id,now),origin:f.origin.trim(),consent:true};
 }
-function wholeFields(f,id,now){
- const body=generationFields(f,id,now,true);
+function wholeFields(f,id,now,openDestination=false){
+ const body=generationFields(f,id,now,true,openDestination);
  const {mode,start,end,basePlace}=body.planning;
  // No city inferred from a multi-stop destination, and no UI defaults attributed to the traveler.
  const planning={};
@@ -35,8 +35,10 @@ function wholeFields(f,id,now){
  return {...body,planning};
 }
 // Only a preview can omit departure and consent. No dispatch uses this builder.
-function previewFields(f,id,now){
- const body=wholeFields(f,id,now);
+function previewFields(f,id,now,preferences){
+ const openDestination=!f.destination?.trim()&&Boolean(preferences?.trim());
+ const body=wholeFields(f,id,now,openDestination);
+ if(openDestination)delete body.destination;
  if(f.origin?.trim())body.origin=f.origin.trim();
  return body;
 }
@@ -45,9 +47,9 @@ function checkOverlap(rows){
   if(rows.slice(0,i).some(b=>a.date===b.date&&a.start<b.start+b.duration&&b.start<a.start+a.duration))fail('المواعيد الثابتة متداخلة');
  }
 }
-function validateContext({destination,basePlace,zone,mode},whole){
+function validateContext({destination,basePlace,zone,mode},whole,openDestination){
  if(whole){
-  if(!str(destination,200))fail('أدخل الوجهة.');
+  if(!openDestination&&!str(destination,200))fail('أدخل الوجهة.');
   if(basePlace!==undefined&&!str(basePlace,300))fail('راجع نقطة البداية.');
   if(mode!==undefined&&!['walk','transit'].includes(mode))fail('راجع وسيلة التنقل.');
   return;
@@ -58,10 +60,10 @@ function validateContext({destination,basePlace,zone,mode},whole){
 function requireConsent(consent){
  if(consent!==true)fail('يلزم تأكيد طلب التوليد');
 }
-function generationFields(f,id,now,whole){
+function generationFields(f,id,now,whole,openDestination=false){
  if(!uuid(id))fail('يلزم تأكيد طلب التوليد');
  const {destination,startDate,endDate,basePlace,zone,mode}=f;
- validateContext(f,whole);
+ validateContext(f,whole,openDestination);
  const current=localClock(whole?undefined:zone,now);
  if(!current||!date(startDate)||!date(endDate)||startDate<=current.date||endDate<startDate||Date.parse(endDate)-Date.parse(startDate)>13*DAY)fail('اختر 1–14 يومًا مستقبلية وفق توقيت الوجهة');
  const start=parseTime(f.start),end=parseTime(f.end);
@@ -76,7 +78,7 @@ function generationFields(f,id,now,whole){
   return {date:a.date,title:a.title.trim(),place:a.place.trim(),start:at,duration};
  });
  checkOverlap(fixedAppointments);
- return {requestId:id,destination:destination.trim(),startDate,endDate,planning:{...(basePlace===undefined?{}:{basePlace:basePlace.trim()}),zone:zone?.trim(),mode,start,end},activityPreferences:{interests:[...f.interests],...(maxDailyActivities===undefined?{}:{maxDailyActivities}),...(minGapMinutes===undefined?{}:{minGapMinutes})},fixedAppointments};
+ return {requestId:id,destination:destination?.trim(),startDate,endDate,planning:{...(basePlace===undefined?{}:{basePlace:basePlace.trim()}),zone:zone?.trim(),mode,start,end},activityPreferences:{interests:[...f.interests],...(maxDailyActivities===undefined?{}:{maxDailyActivities}),...(minGapMinutes===undefined?{}:{minGapMinutes})},fixedAppointments};
 }
 function draftEdit(e,revision){
  if(!Number.isSafeInteger(revision)||!['add','move','remove'].includes(e.kind))fail('تعديل غير صالح');

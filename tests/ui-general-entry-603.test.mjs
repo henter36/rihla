@@ -1,3 +1,5 @@
+import generationForm from '../mobile/generation-form.cjs';
+import tripModel from '../mobile/ui/new-trip-model.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {entry,range,flexibleRequest,needsPeriod,periodView} from '../mobile/ui/general-entry.cjs';
@@ -49,4 +51,20 @@ test('only reviewed catalog metadata authorizes an unexpired photo, never a clai
  for(const change of [{delivery:'other'},{referrerPolicy:null},{attribution:''},{url:'http://example.invalid/insecure'},{validUntil:'invalid'},{validUntil:'2026-12-23'}]){
   assert.equal(photo([{...media,displayImages:[{...image,...change}]}]),null);
  }
+});
+
+test('selecting a date range keeps a description-only general preview valid',()=>{
+ const {initialForm,previewRequest}=tripModel;
+ const now=Date.UTC(2026,11,25);
+ const id='12345678-aaaa-bbbb-cccc-111111111111';
+ const form={...initialForm(now),preferences:'رحلة بحرية\nقريبة من الجبال'};
+ const body=previewRequest(form,id,now);
+ assert.equal(Object.hasOwn(body,'destination'),false);
+ assert.equal(body.travelerScenario.preferences,form.preferences);
+ assert.equal(body.startDate,form.startDate);
+ assert.equal(body.endDate,'2027-01-10');
+ const {buildWholeGeneration}=generationForm;
+ assert.throws(()=>buildWholeGeneration({...form,origin:'جدة'},id,true,now),/الوجهة/);
+ assert.throws(()=>previewRequest({...form,preferences:'  '},id,now),/الوجهة/);
+ assert.throws(()=>previewRequest({...form,startDate:'2020-03-01'},id,now),/مستقبلية/);
 });

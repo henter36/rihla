@@ -187,7 +187,7 @@ export function testOperatorResponse(body,{nextDay=false,arrivalDay=false,missin
  const first=submitted.startDate??(submitted.endDate?dateAt(submitted.endDate,1-durationDays):'2027-06-05');
  const dateProposal=flexible?{startDate:first,endDate:dateAt(first,durationDays-1),durationDays,
   reason:'فترة تجريبية تجمع يومين للزيارة ويومًا للعودة'}:null;
- const modelInput=flexible?{...submitted,...dateProposal,destination:zoneFor(submitted.destination)?submitted.destination:'زيورخ',
+ const modelInput=flexible||!submitted.destination?{...submitted,...dateProposal,destination:zoneFor(submitted.destination)?submitted.destination:'زيورخ',
   planning:{...submitted.planning,zone:submitted.planning.zone??zoneFor(submitted.destination)??'Europe/Zurich'}}:submitted;
  const {startDate,endDate,ownedAppointments,travelerScenario}=modelInput;
  const tripDays=1+(Date.parse(endDate)-Date.parse(startDate))/86400000;

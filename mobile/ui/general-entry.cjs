@@ -33,7 +33,7 @@ function flexibleRequest(form,requestId){
  const destination=form.destination.trim();
  const scenario=travelerScenario(form);
  if(!destination&&!form.preferences?.trim())throw new Error('اكتب وجهة أو صف الرحلة التي تريدها.');
- if(destination.length>200||/[\p{Cc}]/u.test(destination)){
+ if(destination.length>200||/\p{Cc}/u.test(destination)){
   throw new Error('اكتب الوجهة في سطر واحد حتى 200 حرف، وضع التفاصيل في «رغباتك وقيود الرحلة».');
  }
  const input={requestId};
