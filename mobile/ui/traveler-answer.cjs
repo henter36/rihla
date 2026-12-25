@@ -48,7 +48,7 @@ const causes={
 };
 function explain(view,{code,id}){
  if(code==='DAY_COVERAGE_UNRESOLVED'){
-  const dates=typeof id==='string'?id.split('/').map(fullDate).filter(Boolean):[];
+  const dates=typeof id==='string'?id.split('/').map(value=>fullDate(value)).filter(Boolean):[];
   return [causes[code],...new Set(dates)].join(' · ');
  }
  const day=view.days.find(d=>d.id===id||d.schedule.some(e=>e.id===id));
