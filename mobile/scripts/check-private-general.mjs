@@ -15,7 +15,7 @@ import {journeyRows,legWindow} from '../ui/whole-journey.cjs';
 
 const {RIHLA_GENERAL_STORE:store,RIHLA_GENERAL_OWNER_ID:owner,RIHLA_PLAN_MODEL:model,CHROME_BIN:executablePath}=process.env;
 // With explicit labels an unrelated missing or blocked trip must not prevent replay.
-const supported=['CAL-09','CAL-10','CAL-11','CAL-12','CAL-14'];
+const supported=['CAL-09','CAL-10','CAL-11','CAL-12','CAL-14','CAL-15','CAL-16','CAL-17','CAL-18','CAL-19','CAL-20'];
 const labels=process.argv.length===2?supported.slice(0,4):process.argv.slice(2);
 const lookup='استرجع الطلب السابق دون بحث جديد';
 const database='general-operator.sqlite';
@@ -232,7 +232,10 @@ async function run(browser,site,settings,out,row,lost,report){
   await inspectDays(page,out,'04',draft.journey,report);
   report.reviewInteractions=(await count())-report.throughTable;
   report.stage='save';
-  assert.ok(draft.canApprove);
+  report.canSaveDraft=draft.canSaveDraft??draft.canApprove;
+  report.canApprove=draft.canApprove;
+  report.blockers=draft.decision?.blockers.map(b=>b.code);
+  assert.ok(report.canSaveDraft);
   await page.getByRole('checkbox').click();
   await click(/احفظ/);
   await button('رجوع إلى رحلاتي').waitFor();
@@ -245,6 +248,11 @@ async function run(browser,site,settings,out,row,lost,report){
   const [before]=await Promise.all([read('/model'),click('افتح البرنامج')]);
   assert.deepEqual(before.journey,draft.journey);
   assert.equal(before.requestId,row.requestId);
+  if(draft.decision){
+   assert.equal(before.decision.stage,'draft');
+   assert.equal(before.decision.canApprove,draft.canApprove);
+   assert.equal(await button('اعتمد البرنامج للتخطيط').count(),draft.canApprove?1:0);
+  }
   const reviewStart=await count();
   await inspectDays(page,out,'07',before.journey,report);
   report.reviewInteractions+=(await count())-reviewStart;
@@ -288,6 +296,7 @@ async function run(browser,site,settings,out,row,lost,report){
   assert.equal(report.forbidden,0);
   assert.equal(report.omittedSources,0);
   assert.ok(report.days.every(d=>d.missing===0&&d.rendered===d.legs&&d.mismatches.length===0));
+  if(again.decision)await confirmDecision(page,again,report,shot);
   report.stage='passed';
  }catch(error){
   await shot('failure').catch(()=>{});
@@ -295,6 +304,20 @@ async function run(browser,site,settings,out,row,lost,report){
  }finally{await page.close();await web.close()}
 }
 
+async function confirmDecision(page,model,report,shot){
+ const approve=controls(page).button('اعتمد البرنامج للتخطيط');
+ if(!model.decision.canApprove){
+  assert.equal(await approve.count(),0);
+  await shot('11-blocked',page.getByText(/مسودة محفوظة تحتاج/));
+  report.approval='blocked';
+  return;
+ }
+ await approve.click();
+ const notice=page.getByText(/اعتمدت البرنامج للتخطيط فقط/);
+ await notice.waitFor();
+ await shot('11-approved',notice);
+ report.approval='conditional';
+}
 async function exercise(browser,site,root,evidence,row,lost){
  const dir=mkdtempSync(join(root,'ledger-'));
  const out=mkdtempSync(join(evidence,row.case+(lost?'-lost-':'-normal-')));

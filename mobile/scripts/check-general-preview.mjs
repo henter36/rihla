@@ -261,7 +261,7 @@ async function exercise(browser,{label,input},lost){
 
   await verifyRoute(page,label,input,journey);
   if(input.travelerScenario.dateLineCrossing)await checkCrossing(page,journey,lost);
-  if(!draft.canApprove){
+  if(!(draft.canSaveDraft??draft.canApprove)){
    await page.getByText(/البرنامج متاح للمعاينة/).waitFor();
    assert.equal(await button(/احفظ/).count(),0);
    console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,canSave:false,executions:web.executions(),paid:0}));
