@@ -17,7 +17,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 4701b8f371eae369ef948f429063372462ae00bf
+          ref: c1f3e2c4e97a74a0c79623eb685a172df044ae10
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: d4d726050d19deafd546ccb92732038b5e76f061
+          path: backend
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -27,6 +32,8 @@ jobs:
           set -eu
           npm --prefix core ci --no-audit --no-fund
           npm run build
+          cp -R backend/server/. server/
+          mv backend "$RUNNER_TEMP/backend"
           npm --prefix mobile ci --no-audit --no-fund
           cd mobile
           npm install --no-save --legacy-peer-deps --no-audit --no-fund react-dom@19.3.0 react-native-web@0.21.4 playwright-core@1.56.1
