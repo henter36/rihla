@@ -212,5 +212,9 @@ function illustratedOptions({days,journey}){
  const group=journey.lodging[0];
  group.options=['أ','ب'].map((name,index)=>({id:'stay'+index,name:'فندق تجريبي '+name,area:'وسط المدينة',address:null,
   identity:unknown,location:unknown,pricePerNight:null,priceEvidence:unknown}));
- journey.outbound.segment={...segment('flight','outbound','origin',journey.stops[0].id),mode:'flight'};
+ const flight=(name,durationMinutes)=>({mode:'flight',durationMinutes,
+  duration:{basis:'source_reported',citations:[{url:'https://'+name+'.example.invalid/',quote:'مدة تجريبية'}]},
+  cost:null,costEvidence:unknown,note:'رحلة تجريبية '+name});
+ journey.outbound.segment={...segment('flight','outbound','origin',journey.stops[0].id),
+  ...flight('first',270),alternatives:[flight('second',300)]};
 }

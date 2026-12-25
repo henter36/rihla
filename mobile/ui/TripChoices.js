@@ -58,7 +58,7 @@ export function TravelDates({when,min,put}){
    <Choice title={'العودة · '+dateLabel(when.end)} active={field==='end'} onPress={()=>edit('end')}/>
   </View>
   <Txt weight="bold" accessibilityLiveRegion="polite">{tripLength(when.start,when.end)??'الفترة مرنة'}</Txt>
-  <DatePicker label={field==='end'?'اختر يوم العودة':field?'اختر يوم الانطلاق':'اختر بداية جديدة أو عدّل أحد التاريخين'}
+  <DatePicker label={{start:'اختر يوم الانطلاق',end:'اختر يوم العودة'}[field]??'اختر بداية جديدة أو عدّل أحد التاريخين'}
    min={min} value={when[field]??''} range={when} month={month} setMonth={setMonth} onChange={select}/>
   {(when.start||when.end)&&<Choice title="مسح التاريخين" onPress={clear}/>}
  </View>;

@@ -95,13 +95,23 @@ async function verifyCards(page,stage){
  await page.getByTestId('v32-photo-madrid').locator('img').evaluate(img=>img.decode());
  const stay=page.getByTestId('stay-option');
  assert.equal(await stay.count(),2);
- const flight=page.getByTestId('travel-option').first();
- await flight.getByText(/طيران/).first().waitFor();
+ const flights=page.getByTestId('travel-option');
+ assert.equal(await flights.count(),2);
+ for(const [i,name] of ['first','second'].entries()){
+  const option=flights.nth(i);
+  await option.getByText(/طيران/).first().waitFor();
+  await option.getByText('رحلة تجريبية '+name,{exact:false}).waitFor();
+  await option.getByText(/السعر غير محدد/).waitFor();
+  assert.deepEqual(await option.getByRole('link').allTextContents(),['مصدر الخيار · '+name+'.example.invalid']);
+ }
+ const flight=flights.first();
+ await stay.first().getByText('العنوان غير محدد').waitFor();
  const choice=stay.nth(1).getByRole('button');
  if(stage==='before')await choice.click();
  await choice.getByText(/إلغاء التفضيل/).waitFor();
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
  if(process.env.RIHLA_CARD_PROOF){
+  await page.keyboard.press('ArrowRight');
   for(const [name,target] of [['flight',flight],['hotel',stay.first()],['museum',photo]])await capture(page,target,stage+name);
  }
 }
