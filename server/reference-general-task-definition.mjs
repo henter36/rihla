@@ -9,7 +9,7 @@ const record=properties=>({type:'object',additionalProperties:false,required:Obj
 const nullable=schema=>({anyOf:[schema,{type:'null'}]});
 const text={type:'string'};
 const list=items=>({type:'array',items});
-export function referenceGeneralTaskDefinition({legacyInstructions=false,legacyTopologyInstructions=false}={}){
+export function referenceGeneralTaskDefinition({legacyInstructions=false,legacyTopologyInstructions=false,flexibleDates=false}={}){
  const previous=referenceWholeTaskDefinition(),{task,strategy}=previous,version=4;
  const format=structuredClone(previous.format),root=format.schema.properties;
  format.name='rihla_reference_general_journey_v4';
@@ -34,6 +34,13 @@ export function referenceGeneralTaskDefinition({legacyInstructions=false,legacyT
  let instructions=topologyInstructions;
  if(legacyTopologyInstructions)instructions=previousInstructions;
  if(legacyInstructions)instructions=originalInstructions;
+ if(flexibleDates){
+  format.name='rihla_reference_general_flexible_v4';
+  root.dateProposal=nullable(record({startDate:text,endDate:text,durationDays:{type:'integer'},reason:text}));
+  format.schema.required.push('dateProposal');
+  instructions+=' يوجد تاريخ بدء أو نهاية غير محدد في المدخل. لا تطلب التاريخ لمجرد غيابه؛ اقترح فترة مستقبلية مناسبة وفق البحث وسياق المسافر، وقدم برنامجها في الرد نفسه. dateProposal يحدد تاريخ البدء والنهاية المحليين المقترحين، وعدد الأيام شاملًا التاريخين (durationDays)، وسبب الاختيار (reason). لا تغير تاريخًا أو مدة أو موعدًا أو نافذة سفر أعطاها المسافر، ولا تدّعِ أن تاريخًا مقترحًا صادر من المسافر. اجعل مدة الاقتراح في حدود 14 يومًا. استخدم days وstops وnights المتفقة مع الفترة المقترحة، وأبق المسافرين المجهولين غير محددين. إذا تعذر حل معلومة جوهرية أخرى حقًا، أعد needs_input وdateProposal=null. لا حجز أو تأكيد تلقائي.';
+ }
+
  const fingerprint=createHash('sha256').update(JSON.stringify({task,strategy,version,instructions,format})).digest('hex');
  return {task,strategy,version,instructions,format,fingerprint};
 }
