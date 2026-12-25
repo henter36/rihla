@@ -34,7 +34,7 @@ function day(i){
   preliminaryOptions:[],freeTimeNote:null};
 }
 function fixture(){
- const days=[0,1,2].map(day);
+ const days=[0,1,2].map(i=>day(i));
  const group={id:'private-group',stopId:'private-stop',nights:[input.startDate,'2027-06-02'],chosenOptionId:'private-hotel',
   options:[{id:'private-hotel',name:hotel.name,area:null,address:hotel.address,identity:unknown,location:unknown,pricePerNight:null,priceEvidence:unknown}]};
  return {schemaVersion:4,result:'plan',question:null,days,journey:{origin:null,returnCity:null,
@@ -100,7 +100,7 @@ test('private replay of an archived response returns draft and checkout evidence
   access.finalize(form,preview.binding);
   assert.equal((await access.run(requestId,preview.binding)).status,'completed');
  }finally{db.close()}
- const files=()=>new Map(readdirSync(directory).sort().filter(name=>!name.endsWith('-shm')&&!name.endsWith('-wal')).map(name=>[name,readFileSync(join(directory,name))]));
+ const files=()=>new Map(readdirSync(directory).sort((a,b)=>a.localeCompare(b)).filter(name=>!name.endsWith('-shm')&&!name.endsWith('-wal')).map(name=>[name,readFileSync(join(directory,name))]));
  const before=files(),result=readGeneralOperatorStore(directory,owner,{testOnly:true,requestIds:[requestId]});
  assert.equal(result.networkRequests,0);assert.equal(result.claims.length,1);
  assert.equal(result.claims[0].review.canSaveDraft,true);assert.equal(result.claims[0].review.canApprove,false);
