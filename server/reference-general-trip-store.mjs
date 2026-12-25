@@ -89,7 +89,7 @@ export function generalRehearsalTripAccess(db,owner,recover,receiptScope='single
   return atomic(db,()=>{
    const state=recover(requestId);
    if(state.status!=='completed'||!matchesBinding(binding,state.receipt?.binding??{}))throw conflict();
-   const rows=lookup.all(owner,requestId);
+   const rows=lookup.all(owner,state.requestId);
    if(rows.length>1)throw conflict();
    if(rows.length===1)return existingSave(read(rows[0].id),intent,baseRevision);
    if(intent==='approve')throw fail('REFERENCE_EDIT_STALE');
@@ -115,3 +115,4 @@ export function generalRehearsalTripAccess(db,owner,recover,receiptScope='single
    return {status:'visit_edit_saved',trip:{id:trip.id,revision:trip.revision},activityId:preview.activityId,proposedStart:preview.proposedStart,bookingExecuted:false};
   })});
 }
+
