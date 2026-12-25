@@ -26,6 +26,7 @@ import {PrivacyArea,usePrivacy} from './use-privacy';
 import {useRouteCheck} from './use-route-check';
 import RunningLate from './screens/RunningLate';
 import DayScreen from './screens/DayScreen';
+import TravelerAnswer from './TravelerAnswer';
 import ScreenBoundary from './ScreenBoundary';
 import Removal from './screens/Removal';
 import ActivityScreen from './screens/ActivityScreen';
@@ -121,7 +122,16 @@ function ReferenceDays({program,plan,onBack,onOpenUrl:onError,source,onUpdated,o
   onOpenVisit={item=>setVisit({dayId:view.dayId,id:item.activityId})}
   lodgingLine={view.empty?null:`من ${view.startPlace} إلى ${view.endPlace}`}/>;
 }
-function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction,onForward,account,flexible,onFlexibleSaved,onOpenFlexible,fixture}){
+function TripsArea(props){
+ const {newTrip,source,setNewTrip,onRefresh,onSaved}=props;
+ if(newTrip&&source.answerReplay){
+  const back=()=>{setNewTrip(false);onRefresh()};
+  return <ScreenBoundary onBack={back}><TravelerAnswer key={newTrip.answerTrip?.id??'draft'}
+   source={source} trip={newTrip.answerTrip} onSaved={onSaved} onBack={back}/></ScreenBoundary>;
+ }
+ return <TripFlows {...props}/>;
+}
+function TripFlows({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction,onForward,account,flexible,onFlexibleSaved,onOpenFlexible,fixture}){
  const fromBooking=offline?null:id=>{const initial=mail.formFor(id);if(initial)setNewTrip({initial})};
  // «ابدأ من أي شيء» (#583): a new trip starts here; a dated request continues in the form below.
  // A flexible plan in flight when the app closed (#320) resumes here too, read back, not started again.
@@ -450,6 +460,9 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
  };
  const openProgram=async(tripId,title,wholeRevision,reviewedJourney,list=data.trips.trips)=>{
   const t0=list.find(x=>x.id===tripId);
+  if(source.answerReplay&&t0?.requestId===source.generalPreview.requestId){
+   setNewTrip({answerTrip:t0});return;
+  }
   const target=readPartial&&partialTarget(t0,tripId,offline);
   if(target){
    if(target.error){setNote(target.error);return}
@@ -826,7 +839,7 @@ function SessionShell({source,today,name,onExit,offlineStore,pilotRecord=null}){
      {...lodgingProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,!offline&&openSheet)}
      {...recheckProps(program.model,dm.dayProgramView({model:program.model,dayId:program.dayId,today}).dayId,today,!offline&&recheckDay)}/>}
    {dest==='trips'&&!program&&flexTrip&&<FlexibleTrip trip={flexTrip} onBack={()=>setFlexTrip(null)}/>}
-   {dest==='trips'&&!opened&&!flexTrip&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} {...tripActions(offline,data.focus,runAction,openFlexible,fixture)} onForward={()=>setDest('account')} account={tr.accountFromPrefs(data.preferences)}
+   {dest==='trips'&&!opened&&!flexTrip&&<TripsArea newTrip={newTrip} setNewTrip={setNewTrip} offline={offline} source={source} view={views.trips} onRefresh={load} onOpen={id=>openProgram(id)} onSaved={savedTrip} mail={mail} onOpenBooking={openBooking} pending={pending} {...tripActions(offline,data.focus,runAction,openFlexible,fixture)} onForward={()=>setDest('account')} account={tr.accountFromPrefs(data.preferences)}
      flexible={data.flexible??[]} onFlexibleSaved={flexibleSaved}/>}
    {dest==='home'&&<HomeScreen view={hm.homeView({focus:data.focus,today,flexible:data.flexible??[]})} onAction={homeAction} onStart={startTrip} onTrips={openTripList} {...homeBookingProps(offline,mail,openTripList,setNewTrip)} onForward={()=>setDest('account')}/>}
    {(dest==='assistant'||dest==='explore')&&<SoonTab key={dest} id={dest} onStart={startTrip}/>}
