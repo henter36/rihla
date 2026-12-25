@@ -30,10 +30,10 @@ function controls(page){
  return {click,fill,text,date,hour,button,selectDay};
 }
 async function firstStep(page,input){
- const {click,fill,text,date}=controls(page);
+ const {click,fill,date}=controls(page);
  await fill('إلى أين؟',input.destination);
  await click('ابدأ');
- await text('تاريخ أو تاريخان');
+ await click('تحديد التواريخ (اختياري)');
  await date(input.startDate);
  await date(input.endDate);
  await click('زيادة البالغون');
@@ -41,8 +41,7 @@ async function firstStep(page,input){
   await click('زيادة الأطفال');
   for(let n=0;n<age;n++)await click('زيادة عمر الطفل '+(i+1));
  }
- if(input.origin)await fill('الانطلاق من',input.origin);
- await click('أعدّ رحلتي');
+ if(input.origin)await fill('مدينة المغادرة',input.origin);
  await page.getByRole('textbox',{name:'مدينة المغادرة'}).waitFor();
 }
 async function details(page,input){
@@ -81,6 +80,13 @@ async function details(page,input){
 function read(page,path){
  return page.waitForResponse(r=>r.url().endsWith(path)&&r.ok()).then(r=>r.json());
 }
+async function cardProof(page,stage){
+ const card=page.getByTestId('schedule-visit').first();
+ await card.getByTestId('visit-no-photo').waitFor();
+ await card.getByText(/وصف تجريبي/).waitFor();
+ await card.getByRole('link',{name:/مصدر النشاط/}).first().waitFor();
+ if(process.env.RIHLA_UI_PROOF)await capture(page,card,stage);
+}
 async function saveAndEdit(page,draft,lost,web){
  const {click,button}=controls(page);
  await page.getByRole('checkbox').click();
@@ -90,7 +96,10 @@ async function saveAndEdit(page,draft,lost,web){
  assert.equal(before.revision,2);
  assert.equal(before.requestId,draft.requestId);
  assert.deepEqual(before.journey,draft.journey);
- if(before.journey.stops[0].city==='مسقط')await page.getByRole('link',{name:'https://example.invalid/visit'}).waitFor();
+ if(before.journey.stops[0].city==='مسقط'){
+  await page.getByRole('link',{name:'https://example.invalid/visit'}).waitFor();
+  await cardProof(page,'saved');
+ }
  const change=await previewRecordedVisit(page,before.journey,controls(page));
  if(change.preview.impact.gapMinutes===null){
   await page.getByText(/وقت الانتقال غير محدد. لن يغيّر/).waitFor();
@@ -290,6 +299,7 @@ async function exercise(browser,{label,input},lost){
    console.log(JSON.stringify({...evidence,receipt:recorded.receipt,firstTableMs,throughTable,protectedRows,stops,crossing:journey.outbound.segment,canSave:false,executions:web.executions(),paid:0}));
    return false;
   }
+  if(label==='free')await cardProof(page,'draft');
   const edit=await saveAndEdit(page,draft,lost,web);
   web.verify(requestId);
 
@@ -349,11 +359,39 @@ async function launcherProof(){
   });
  }finally{await web.close()}
 }
+async function periodProbe(browser,description){
+ const web=await checkOperator(resolve(process.argv[2]),false);
+ const page=await browser.newPage({viewport:{width:390,height:844}});
+ page.setDefaultTimeout(7000);
+ try{
+  await enterTravelerWeb(page,web);
+  const {click,fill}=controls(page);
+  if(!description)await fill('إلى أين؟','القاهرة');
+  await click('ابدأ');
+  if(description)await fill('رغباتك وقيود الرحلة','رحلة عائلية بين الجبال');
+  const preview=page.waitForResponse(r=>r.url().endsWith('/general/preview'));
+  await click('اقترح البرنامج');
+  const response=await preview;
+  const {input}=response.request().postDataJSON();
+  assert.ok(!input.startDate&&!input.endDate&&!input.origin);
+  if(description)assert.ok(!input.destination&&input.travelerScenario.preferences);
+  else assert.equal(input.destination,'القاهرة');
+  console.log(JSON.stringify({description,preview:response.status(),executions:web.executions()}));
+  if(!response.ok()){
+   const warning=page.getByText(/لم يقبل المشغّل/);
+   await warning.waitFor();
+   await fill('إلى أين؟','وجهة أخرى');
+   assert.equal(web.executions(),0);
+   if(process.env.RIHLA_UI_PROOF)await capture(page,warning,'period');
+  }
+ }finally{await page.close();await web.close()}
+}
 if(ownerLauncher)await launcherProof();
 const cases=[...(process.argv.includes('--missing-leg')?[{...free,label:'gap'}]:[]),...(process.argv.includes('--multiple-bases')?[bases]:[]),excursion,free,...examples];
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
 try{
  let failed=0,blocked=0;
+ if(process.argv.includes('--period-probe'))for(const description of [false,true])await periodProbe(browser,description);
  for(const example of cases){
   try{
    for(const lost of [false,true])if(!await exercise(browser,example,lost))blocked++;

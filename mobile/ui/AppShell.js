@@ -125,6 +125,11 @@ function TripsArea({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,o
  // «ابدأ من أي شيء» (#583): a new trip starts here; a dated request continues in the form below.
  // A flexible plan in flight when the app closed (#320) resumes here too, read back, not started again.
  const flexResume=fx.flexibleResume(newTrip?.resume);
+ if(newTrip&&source.generalPreview&&!newTrip.initial&&!newTrip.resume){
+  const initial={...nt.initialForm(),...require('./general-entry.cjs').entry(newTrip.destination)};
+  return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source)} initial={initial}
+   onAttempt={pending.remember} onCancel={()=>setNewTrip(false)} onSaved={onSaved}/></ScreenBoundary>;
+ }
  if(newTrip&&(!source.operatorPilot||source.calibrationLabel)&&!newTrip.initial&&(!newTrip.resume||flexResume))return <ScreenBoundary onBack={()=>setNewTrip(false)}><TripStart initialStage={newTrip.stage} initialDestination={newTrip.destination??''} initialRequest={newTrip.request} account={account} arrivals={mail.arrivals} onStartFrom={fromBooking} onForward={onForward} onDated={initial=>setNewTrip({initial})} onCancel={()=>setNewTrip(false)}
   fixture={fixture} onSaved={onFlexibleSaved} resume={flexResume} onAttempt={pending.remember}/></ScreenBoundary>;
  // A render error here shows a message instead of closing the app (#21); the saved request stays.

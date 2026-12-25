@@ -7,10 +7,11 @@ import {Gaps} from '../MailParts';
 const rcm=require('../recheck-model.cjs');
 const {color:c,space,size}=require('../tokens.cjs');
 
+import {Visit} from '../ReferencePlan';
 import VisitTimePreview from '../VisitTimePreview';
 function ItemRow({item,onOpenVisit,day,visitEdit}){
  if(item.type==='visit')return <>
-  <VisitCard item={item} onPress={onOpenVisit}/>
+  {item.card?<Visit v={item.card} onOpen={()=>onOpenVisit(item)}/>:<VisitCard item={item} onPress={onOpenVisit}/>}
   {day&&<VisitTimePreview key={JSON.stringify([item.activityId,visitEdit?.model.revision])} edit={visitEdit} day={day} id={item.activityId}/>}
  </>;
  if(item.type==='leg')return <LegRow item={item}/>;

@@ -159,9 +159,11 @@ function eventFacts(v) {
   return {lines,availability:availabilityText(v)??'توفر التذاكر غير مؤكد',
     tone:checks.some(c=>c.tone==='warn')?'warn':'info'};
 }
-function visitView(visit, sources, quiet = false) {
+const {visitMedia}=require('./visit-media.cjs');
+function visitView(visit, sources, quiet = false,journey,day) {
   const query = mapQuery(visit);
   return {
+    ...(generalJourney(journey)?{media:visitMedia(journey,day,visit)}:{}),
     length: f.minutes(visit.durationMinutes),
     opening: openingText(visit),
     availability: availabilityText(visit),
@@ -207,7 +209,7 @@ function planView(plan,journey) {
     const items=daySequence(d,journey).map(({visit,leg,to,from,stop,main})=>{
       if(main)return {type:'leg',main:true,id:main.id,text:main.mode,window:main.window};
       if(visit){
-        const card=visitView(visit,plan.sources,quiet);
+        const card=visitView(visit,plan.sources,quiet,journey,d);
         if(journey?.version===2 && visit.kind==='event'){
           const event=eventFacts(visit);
           card.availability=event.availability;
@@ -316,4 +318,4 @@ function blockedOutcome(status) {
 }
 const isReferenceSummary = t => t?.kind === 'private_reference_trip';
 
-module.exports = {eventFacts, planView, legMode, legCount, transferDayLabel, cleanTitle, openingText, availabilityText, aboutText, mapQuery, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE, blockedOutcome, OUTCOME, isReferenceSummary};
+module.exports = {visitView,eventFacts, planView, legMode, legCount, transferDayLabel, cleanTitle, openingText, availabilityText, aboutText, mapQuery, statusLine, sourceLink, legView, priceText, isSettled, fromDraft, fromTripModel, saveBody, savedTripId, saveError, SAVE, blockedOutcome, OUTCOME, isReferenceSummary};

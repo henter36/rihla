@@ -12,12 +12,12 @@ import {normalizeWholeReferenceEndpoints} from '../../server/reference-whole-end
 function requireMatch(ok){
  if(!ok)throw Object.assign(new Error('Rehearsal readback mismatch'),{status:409});
 }
-function projected(claims,input,endpoints,mode,response){
+function projected(claims,input,endpoints,mode,response,activityMedia){
  requireMatch(claims?.schemaVersion===4&&claims.result==='plan');
  const days=endpoints===undefined?legacyDays(claims):displayDays(claims.days,endpoints);
  const {plan}=projectUnverifiedReferenceDraft({...claims,days},{retainEvents:true});
  const route=JSON.parse(JSON.stringify(claims.journey,(key,value)=>key==='citations'?[]:value));
- return {...route,version:mode==='operator'?'general-v4':'synthetic-rehearsal',referencePlan:plan,modelDetails:modelDetails(claims,response),
+ return {...route,activityMedia:Array.isArray(activityMedia)?activityMedia:[],version:mode==='operator'?'general-v4':'synthetic-rehearsal',referencePlan:plan,modelDetails:modelDetails(claims,response),
   startDate:input.startDate,endDate:input.endDate,travelers:input.travelers,
   windows:input.travelerScenario??{},bookingExecuted:false};
 }
@@ -63,8 +63,8 @@ export function sessionTrips(host){
  const {trips}=host;
  let reviewed;
  async function draft(){
-  const {claims,context,review,response}=await host.result();
-  const journey=projected(claims,context.input,review.normalizedLegEndpoints,host.mode,response);
+  const {claims,context,review,response,activityMedia}=await host.result();
+  const journey=projected(claims,context.input,review.normalizedLegEndpoints,host.mode,response,activityMedia);
   const decision=decisions.readiness(review,'preview');
   const allowed=decision?decision.canSaveDraft:eligible(review);
   reviewed=allowed?structuredClone(claims):null;
@@ -74,9 +74,9 @@ export function sessionTrips(host){
  async function model(key){
   const trip=await trips.detail(key);
   requireMatch(trip?.requestId===host.id&&trip.id===key&&Number.isSafeInteger(trip.revision));
-  const {context,response}=await host.result();
+  const {context,response,activityMedia}=await host.result();
   const decision=decisions.readiness(trip,trip.readiness);
-  return {...(decision?{decision}:{}),id:key,kind:'private_reference_trip',requestId:host.id,revision:trip.revision,journey:projected(trip.plan,context.input,trip.normalizedLegEndpoints,host.mode,response)};
+  return {...(decision?{decision}:{}),id:key,kind:'private_reference_trip',requestId:host.id,revision:trip.revision,journey:projected(trip.plan,context.input,trip.normalizedLegEndpoints,host.mode,response,activityMedia)};
  }
  async function list(){
   const items=await trips.list();

@@ -96,7 +96,11 @@ function referenceDayView({plan, dayId, today, journey}) {
     ...day.visits.map(v => [v.id, rv.cleanTitle(v.title)])]);
   const items=daySequence(day,journey).map(({visit,leg,from,to,stop,main})=>{
     if(main)return {type:'leg',main:true,...main,from:'',to:'',minutes:null,status:null};
-    if(visit)return visitItem(visit,plan.sources,quiet,journey);
+    if(visit){
+      const item=visitItem(visit,plan.sources,quiet,journey);
+      if(generalJourney(journey))item.card=rv.visitView(visit,plan.sources,quiet,journey,day);
+      return item;
+    }
     const item=legItem(leg,names,legDay(day,journey),journey);
     if(from)item.from=from;
     if(to)item.to=to;

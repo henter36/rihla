@@ -11,6 +11,8 @@ import {Radio} from '../PlaceSearch';
 import {RouteStep} from './EditFlow';
 import {PreviewFields,PreviewAction} from '../TravelerPreview';
 import PartialDraft from './PartialDraft';
+import {TravelDates} from '../TripChoices';
+const {needsPeriod,range}=require('../general-entry.cjs');
 import GeneralDecision from '../GeneralDecision';
 import ReferencePlan from '../ReferencePlan';
 const nt=require('../new-trip-model.cjs');
@@ -158,7 +160,37 @@ function TravelDetails({form,item,set}){
    onChange={v=>set('budget',v)}/>}
  </>;
 }
+function GeneralBasics({form,onChange}){
+ const set=(key,value)=>onChange(changeBase(form,key,value));
+ const when={start:form.startDate,end:form.lastDate};
+ const flexible=needsPeriod(form);
+ return <View style={s.gap}>
+  <Field label="إلى أين؟" value={form.destination} onChange={v=>set('destination',v)} placeholder="مدينة أو أكثر، أو اتركها مفتوحة"/>
+  <Field multiline label="رغباتك وقيود الرحلة" value={form.preferences??''} onChange={v=>set('preferences',v)}
+   placeholder="مثلاً، أريد رحلة عائلية هادئة بجانب البحر"/>
+  <Txt style={s.caption}>تكفي الوجهة أو وصف الرحلة. يمكنك ترك الفترة والمدة للاقتراح.</Txt>
+  {form.openDates?<Card style={s.gap}>
+   <TravelDates when={when} min={pm.localToday()} put={change=>onChange(range(form,change))}/>
+   {!flexible&&<Txt>{f.tripLength(when.start,when.end)}</Txt>}
+  </Card>:<Button variant="outline" title="تحديد التواريخ (اختياري)" onPress={()=>set('openDates',true)}/>}
+  {(!flexible||form.customize)&&<>
+   <Stepper label="البالغون" value={form.adults} min={1} max={nt.MAX_PARTY} onChange={v=>set('adults',v)}/>
+   <Stepper label="الأطفال" value={form.children} min={0} max={nt.MAX_PARTY} onChange={v=>set('children',v)}/>
+   <TravelDetails form={form} set={set}/>
+   {flexible?<><Field label="مدينة المغادرة" value={form.origin??''} onChange={v=>set('origin',v)}/>
+    <Field label="المبيت (اختياري)" value={form.basePlace} onChange={v=>set('basePlace',v)}/>
+    <Field label="الميزانية المستهدفة للرحلة كاملة" value={form.budget??''} onChange={v=>set('budget',v)}/>
+    <Field label="رمز العملة" value={form.currency??''} onChange={v=>set('currency',v)}/></>:<>
+    <DayBase form={form} set={set}/>
+    <PreviewFields Field={Field} form={form} set={set}/>
+    <MoreDetails form={form} onChange={onChange}/>
+   </>}
+  </>}
+  {flexible&&!form.customize&&<Button variant="quiet" title="تخصيص الرحلة" onPress={()=>set('customize',true)}/>}
+ </View>;
+}
 function Basics({form,onChange,item}){
+ if(form.previewOnly&&Object.hasOwn(form,'lastDate'))return <GeneralBasics form={form} onChange={onChange}/>;
  const set=(k,v)=>onChange(changeBase(form,k,v));
  const auto=nt.zoneFor(form.destination);
  return <View style={s.gap}>
