@@ -161,7 +161,11 @@ function TravelDetails({form,item,set}){
  </>;
 }
 function GeneralBasics({form,onChange}){
- const set=(key,value)=>onChange(changeBase(form,key,value));
+ const set=(key,value)=>{
+  const next=changeBase(form,key,value);
+  if(['adults','children','childAges'].includes(key))next.partySelected=true;
+  onChange(next);
+ };
  const when={start:form.startDate,end:form.lastDate};
  const flexible=needsPeriod(form);
  return <View style={s.gap}>
@@ -173,10 +177,19 @@ function GeneralBasics({form,onChange}){
    <TravelDates when={when} min={pm.localToday()} put={change=>onChange(range(form,change))}/>
    {!flexible&&<Txt>{f.tripLength(when.start,when.end)}</Txt>}
   </Card>:<Button variant="outline" title="تحديد التواريخ (اختياري)" onPress={()=>set('openDates',true)}/>}
-  {(!flexible||form.customize)&&<>
+  {flexible&&form.fixed?.map(a=><Txt key={a.date+a.start}>موعد ثابت · {a.title} · {f.fullDate(a.date)} · {a.start}</Txt>)}
+  {flexible&&form.customize&&<>
+   {form.durationDays?<><Stepper label="مدة الرحلة بالأيام" value={form.durationDays} min={1} max={nt.MAX_DAYS} onChange={v=>set('durationDays',v)}/>
+    <Button variant="quiet" title="اترك المدة للاقتراح" onPress={()=>set('durationDays',null)}/></>:
+    <Button variant="outline" title="تحديد المدة بالأيام" onPress={()=>set('durationDays',1)}/>}
+   <Button variant="quiet" title={form.partySelected?'اترك عدد المسافرين مفتوحًا':'تحديد عدد المسافرين'} onPress={()=>set('partySelected',!form.partySelected)}/>
+  </>}
+  {(!flexible||form.partySelected)&&<>
    <Stepper label="البالغون" value={form.adults} min={1} max={nt.MAX_PARTY} onChange={v=>set('adults',v)}/>
    <Stepper label="الأطفال" value={form.children} min={0} max={nt.MAX_PARTY} onChange={v=>set('children',v)}/>
    <TravelDetails form={form} set={set}/>
+  </>}
+  {(!flexible||form.customize)&&<>
    {flexible?<><Field label="مدينة المغادرة" value={form.origin??''} onChange={v=>set('origin',v)}/>
     <Field label="المبيت (اختياري)" value={form.basePlace} onChange={v=>set('basePlace',v)}/>
     <Field label="الميزانية المستهدفة للرحلة كاملة" value={form.budget??''} onChange={v=>set('budget',v)}/>

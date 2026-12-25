@@ -42,6 +42,7 @@ function stageCaption(id,s,trip,today){
  switch(id){
   case 'plan':
    if(trip.kind==='private_reference_trip'&&known(s)&&s.done<s.total)return 'البرنامج غير مكتمل · '+s.done+' من '+s.total;
+   if(trip.draftStage==='draft')return 'مسودة محفوظة · لم تُعتمد';
    return planCaption(s);
   case 'book':return bookCaption(s);
   case 'link':return linkCaption(s);
@@ -92,6 +93,7 @@ function tripsView({trips,actions,today,actionsUnavailable=false}){
  let countdown=null;
  if(focus?.phase==='before'){countdown=f.inDays(f.daysBetween(today,focus.startDate))}
  if(focus?.phase==='during'){countdown='الرحلة جارية'}
+ if(focus?.proposedDates)countdown='فترة مقترحة';
  if(focus?.readiness==='draft'){countdown='مسودة · فيها انتقال غير متحقق'}
  const remainingBookings=known(book)?Math.max(0,book.total-book.done):0;
  return {

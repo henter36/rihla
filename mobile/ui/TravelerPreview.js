@@ -89,7 +89,7 @@ export function PreviewAction({form,session,locked,onLock,onDraft}){
  return <View style={gap}>
   <Card style={{gap:8,backgroundColor:'#e6f5ee'}}>
   <Txt weight="bold">{input?.destination||'ملخص الرحلة'}</Txt>
-  {flexible&&<Txt>الفترة والمدة مقترحتان فقط عند وصول البرنامج. لن يتم أي حجز.</Txt>}
+  {flexible&&<Txt>سيظهر اقتراح الفترة وسبب اختيارها مع البرنامج. لا حجز تلقائي.</Txt>}
   {!flexible&&input&&<Txt>{fullDate(input.startDate)} — {fullDate(input.endDate)} · {input.planning.zone||'التوقيت غير محدد'}{'\n'}
    {input.origin||'الانطلاق غير محدد'} · {input.travelerScenario?.returnCity||'العودة غير محددة'}{'\n'}
    {localWindow(input.travelerScenario?.arrival,'الوصول غير محسوم')} · {localWindow(input.travelerScenario?.departure,'المغادرة غير محسومة')}{'\n'}

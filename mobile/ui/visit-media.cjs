@@ -1,7 +1,7 @@
 // Owner-supplied, reviewed media only. A link cited in a plan is not a photo.
 function cover(media,day,visit){
  if(!Array.isArray(media))return null;
- const matches=media.filter(m=>m?.dayId===day.id&&m.visitId===visit.id&&
+ const matches=media.filter(m=>m!=null&&m.dayId===day.id&&m.visitId===visit.id&&
   m.city===day.city&&m.placeName===visit.place?.name&&m.placeName&&m.placeVerified===true);
  if(matches.length!==1)return null;
  const [photo]=matches;
