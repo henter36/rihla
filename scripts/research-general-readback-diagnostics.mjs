@@ -86,13 +86,34 @@ function editSample(snapshot,before){
  }
  return {status:'no_sample_match',tested,remaining:candidates.length-tested};
 }
+// Count what the archived model actually returned. Do not infer that flight
+// or lodging was necessary, or turn a missing option into a new blocker.
+function segmentChoices(segment){
+ const options=segment?[segment,...segment.alternatives]:[];
+ return {segmentProvided:segment!==null,mode:segment?.mode??null,
+  alternatives:segment?.alternatives.length??0,flightOptions:options.filter(option=>option.mode==='flight').length,
+  pricesProvided:options.filter(option=>option.cost!==null).length,pricesUnknown:options.filter(option=>option.cost===null).length,
+  durationsUnknown:options.filter(option=>option.durationMinutes===null).length,
+  departTimeKnown:segment?.departAt!=null,arriveTimeKnown:segment?.arriveAt!=null};
+}
+function travelChoices(journey){
+ const groups=journey.lodging,options=groups.flatMap(group=>group.options);
+ return {outbound:segmentChoices(journey.outbound.segment),return:segmentChoices(journey.return.segment),
+  intercity:journey.intercity.map(segment=>segmentChoices(segment)),
+  lodging:{groups:groups.length,nights:groups.reduce((count,group)=>count+group.nights.length,0),options:options.length,
+   groupsWithoutOptions:groups.filter(group=>group.options.length===0).length,
+   selectionsUnknown:groups.filter(group=>group.chosenOptionId===null).length,
+   pricesUnknown:options.filter(option=>option.pricePerNight===null).length,
+   addressesUnknown:options.filter(option=>option.address===null).length}};
+}
 function planDetails(snapshot,review){
  const days=review.claims?.days??[];
  const report={approvalBlockers:blockerReport(review.approvalBlockers,days),draftBlockers:blockerReport(review.draftBlockers,days),
-  dayCount:days.length,checkoutBindings:[],editSample:{status:'not_a_plan',tested:0}};
+  dayCount:days.length,travelChoices:null,checkoutBindings:[],editSample:{status:'not_a_plan',tested:0}};
  if(!review.claims?.journey)return report;
  // An auxiliary probe failing must never turn a valid original into a
  // malformed model response or drop the original review status.
+ try{report.travelChoices=travelChoices(review.claims.journey)}catch{report.travelChoicesDiagnosticUnavailable=true}
  try{report.checkoutBindings=checkoutReports(review.claims)}catch{report.checkoutDiagnosticUnavailable=true}
  try{report.editSample=editSample(snapshot,review)}catch{report.editSample={status:'diagnostic_unavailable'}}
  return report;
@@ -103,7 +124,7 @@ export function summarizeGeneralReadback(snapshot,response){
  try{review=reviewGeneralJourneyResponse(snapshot,response)}
  catch{return {status:'review_needed',canSave:false,canSaveDraft:false,canApprove:false,
   issues:['GENERAL_MODEL_RESPONSE_INVALID'],pending:[],approvalBlockers:[{code:'GENERAL_MODEL_RESPONSE_INVALID',dayNumber:null}],
-  draftBlockers:[{code:'GENERAL_MODEL_RESPONSE_INVALID',dayNumber:null}],dayCount:0,checkoutBindings:[],editSample:{status:'not_a_plan',tested:0}}}
+  draftBlockers:[{code:'GENERAL_MODEL_RESPONSE_INVALID',dayNumber:null}],dayCount:0,travelChoices:null,checkoutBindings:[],editSample:{status:'not_a_plan',tested:0}}}
  return {status:review.status,canSave:review.canSave,canSaveDraft:review.canSaveDraft,canApprove:review.canApprove,
   issues:review.issues.map(x=>x.code),pending:review.pending.map(x=>x.code),...planDetails(snapshot,review)};
 }
