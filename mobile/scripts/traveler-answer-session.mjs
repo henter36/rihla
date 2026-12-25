@@ -1,0 +1,44 @@
+// Adapter over the same owner-scoped operator session as V4. No local store.
+import {isDeepStrictEqual} from 'node:util';
+import answers from '../ui/traveler-answer.cjs';
+
+function check(ok){
+ if(!ok)throw Object.assign(new Error('Owner answer mismatch'),{status:409});
+}
+export function answerSummary(model){
+ const {id,revision,requestId,view}=model;
+ const progress={done:null,total:null};
+ return {id,revision,requestId,kind:'private_reference_trip',phase:'before',
+  destination:view.stops.map(s=>s.city).join(' — ')||model.destination||view.days[0]?.city||'رحلتي',
+  startDate:model.startDate,endDate:model.endDate,zone:view.days[0]?.zone??null,
+  travelers:null,travelerParty:null,actionCount:0,image:null,stages:{plan:progress,book:progress,link:progress,manage:progress}};
+}
+export function answerModel(trip){
+ const {status,id,requestId,revision,view,review,choices,startDate,endDate,destination}=trip;
+ check(status==='projected'&&trip.readiness==='draft'&&trip.bookingExecuted===false&&trip.canApprove===false);
+ return {status,id,requestId,revision,view,review,choices,startDate,endDate,destination};
+}
+export async function saveAnswer(host,body,reviewed,result){
+ check(isDeepStrictEqual(body,{saveMode:'draft',baseRevision:1,acceptTentativeActivities:true}));
+ const draft=result.travelerAnswer;
+ check(draft?.requestId===host.id&&result.review?.canSaveDraft===true&&answers.canSave(draft)&&isDeepStrictEqual(reviewed,draft));
+ const state=await host.recover();
+ check(state.requestId===host.id&&state.status==='completed'&&state.receipt?.receiptId);
+ const receipt=await host.trips.save(state.binding,'draft');
+ check(receipt?.status==='saved'&&receipt.bookingExecuted===false&&receipt.trip?.id);
+ return receipt;
+}
+export async function changeAnswer(trips,current,action,body){
+ const {activityId,delta,baseRevision}=body;
+ check(action==='approve'&&isDeepStrictEqual(body,{activityId,delta,baseRevision}));
+ const choice=current.choices.find(c=>c.id===activityId&&c.delta===delta);
+ check(choice&&baseRevision===current.revision);
+ const command={tripId:current.id,activityId,baseRevision,proposedStart:choice.proposedStart};
+ const preview=await trips.preview(command);
+ check(preview.status==='visit_edit_preview'&&preview.bookingExecuted===false&&preview.previewFingerprint&&
+  Object.keys(command).every(key=>preview[key]===command[key]));
+ const saved=await trips.approve(command,preview.previewFingerprint);
+ check(saved.status==='visit_edit_saved'&&saved.bookingExecuted===false&&saved.trip.id===current.id&&
+  saved.trip.revision===baseRevision+1&&saved.activityId===activityId&&saved.proposedStart===choice.proposedStart);
+ return saved;
+}

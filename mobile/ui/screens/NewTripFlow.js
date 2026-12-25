@@ -333,7 +333,7 @@ function localReview(api,status){
  return require('../calibration-outcome.cjs').calibrationOutcome(status,api.travelerCase);
 }
 
-export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=null,onAttempt}){
+export default function NewTripFlow({api,onAnswer,onSaved,onCancel,initial=null,resume=null,onAttempt}){
  const [fields,setFields]=useState(()=>initial??(resume?{...nt.initialForm(),destination:resume.destination}:nt.initialForm()));
  const [step,setStep]=useState(initialStep(resume));// basics → generating → draft → route → review
  const [attempt,setAttempt]=useState(resume?.requestId??null),[attemptKey,setAttemptKey]=useState(null),[draft,setDraft]=useState(null),[wait,setWait]=useState(null);
@@ -360,6 +360,9 @@ export default function NewTripFlow({api,onSaved,onCancel,initial=null,resume=nu
  // picking or route review here, those are the model's (owner, 11 Dec).
  const stepFor=d=>rv.fromDraft(d)?'plan':'draft';
  const showDraft=(d,id)=>{
+  if(previewOnly&&d?.requestId===id&&['projected','original_only'].includes(d.status)&&onAnswer){
+   onAnswer();return;
+  }
   if(previewOnly&&d?.status==='needs_input'&&d.requestId===id&&typeof d.question==='string'){
    setOutcome({title:'نحتاج معلومة منك',question:d.question,reviewText:d.reason,hint:'لم يُنشأ برنامج أو يُنفّذ حجز.'});
    setStep('outcome');

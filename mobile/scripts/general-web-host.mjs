@@ -15,12 +15,13 @@ const denied=(status=409)=>Object.assign(new Error('Rehearsal refused'),{status}
 function publicState(state){
  const {mode,status,requestId,runId,locked,binding,inputFingerprint,requestFingerprint,contractGaps,networkExecuted,dispatchApproved}=state;
  const view={mode,status,requestId,runId,locked,binding,inputFingerprint,requestFingerprint,contractGaps,networkExecuted,dispatchApproved};
- return {...view,receipt:state.receipt,review:state.review};
+ const native=state.taskIdentity?.strategy==='traveler_answer'&&state.status==='completed';
+ return {...view,receipt:state.receipt,review:state.review,...(native?{travelerAnswer:true}:{})};
 }
 function travelerApi(host){
  const present=state=>({...publicState(state),recoveryOnly:host.recoveryOnly===true,testOnly:host.testOnly===true});
 
- const trips=host.mode==='rehearsal'&&host.recoveryOnly&&host.answerTrips?host.answerTrips:sessionTrips(host);
+ const trips=sessionTrips(host);
  async function get(path){
   if(path===host.path||path==='/general/sessions/'+host.id)return present(await host.recover());
   if(path==='/me/trips')return trips.list();
@@ -66,11 +67,6 @@ function lossStage(path){
 }
 export function openGeneralOperatorWeb(directory,session,{dropStages=[],recoveryOnly=false,testOnly=false}={}){
  return serve(directory,async()=>Object.assign(await operatorSession(session),{recoveryOnly,testOnly}),dropStages);
-}
-export function openAnswerReplayWeb(directory,answerTrips,dropStages=[]){
- const id=answerTrips.requestId,runId=randomUUID();
- const recover=()=>({requestId:id,runId,status:'traveler_answer_archived',mode:'rehearsal',locked:true,networkExecuted:false,dispatchApproved:false});
- return serve(directory,async()=>({id,mode:'rehearsal',recoveryOnly:true,answerTrips,recover,close:()=>answerTrips.close()}),dropStages);
 }
 export function openGeneralWeb(directory,{loseResponse=false}={}){
  return serve(directory,async(root,ownerId)=>{
