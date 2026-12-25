@@ -15,16 +15,17 @@ function Times({segment}){
    </View>)}
  </View>;
 }
-function Stay({group,item,journey}){
+function Stay({group,item,journey,line}){
  const city=journey.stops.find(stop=>stop.id===group.stopId)?.city;
  const total=stayEstimate(group,item.pricePerNight);
  return <>
   <VisitCover media={{groupId:group.id,optionId:item.id,city,title:item.name}}/>
-  <Txt weight="bold" style={s.strong}>{item.name}</Txt>
+  <Txt><Txt weight="bold" style={s.strong}>{item.name}</Txt>{line.slice(item.name.length)}</Txt>
+  {!item.address&&<Txt style={s.muted}>العنوان غير محدد</Txt>}
   {item.id===group.chosenOptionId&&<Txt style={s.tag}>الخيار الوارد في البرنامج</Txt>}
   {item.roomType&&<Txt>الغرفة · {item.roomType}</Txt>}
   {item.recommendationReason&&<Txt>{item.recommendationReason}</Txt>}
-  {total&&<Txt weight="semibold">{total}</Txt>}
+  {!!total&&<Txt weight="semibold">{total}</Txt>}
  </>;
 }
 function Travel({item,alternative}){
@@ -33,7 +34,8 @@ function Travel({item,alternative}){
  return <>
   <Txt weight="bold" style={s.strong}>{alternative?'بديل':'المسار المقترح'}{flight?' · طيران':''}</Txt>
   {info.length>0&&<Txt>{info.join(' · ')}</Txt>}
-  {!alternative&&<Times segment={item}/>}
+  {!alternative&&!!(item.departAt||item.arriveAt)&&<Times segment={item}/>}
+  {alternative&&!item.departAt&&!item.arriveAt&&<Txt style={s.muted}>وقت البديل غير مؤكد</Txt>}
   {Number.isInteger(item.stopCount)&&<Txt>{item.stopCount===0?'مباشر':'عدد التوقفات · '+item.stopCount}</Txt>}
  </>;
 }
@@ -54,8 +56,8 @@ function Compare({set,journey,requestId}){
  }
  return <View style={s.grid}>
   {set.items.map(({item,lines},i)=><View testID={stay?'stay-option':'travel-option'} key={item.id??i} style={[s.option,index===i&&s.selected]}>
-   {stay?<Stay group={set.group} item={item} journey={journey}/>:<Travel item={item} alternative={i>0}/>}
-   {lines.map((line,n)=><Txt key={n}>{line}</Txt>)}
+   {stay?<Stay group={set.group} item={item} journey={journey} line={lines[0]}/>:<Travel item={item} alternative={i>0}/>}
+   {!stay&&lines.map((line,n)=><Txt key={n}>{line}</Txt>)}
    <Sources urls={sourcesFor(journey,set,i)}/>
    <Txt style={s.muted}>تحقّق من التوفر والسعر قبل الحجز</Txt>
    <Pressable accessibilityRole="button" accessibilityState={{selected:index===i}} onPress={()=>select(i)} style={[s.choose,index===i&&s.chosen]}>
