@@ -190,7 +190,7 @@ test('native live launcher needs the existing ledger, explicit native grant, one
  assert.equal(setup.options.travelerAnswer,true);
  assert.equal(setup.options.reopen,true);
  assert.equal(setup.options.testTransport,undefined);
- // Only previews and a mismatched run (which is rejected before claim).
+ // Only previews: never call run on a live-shaped access in this test.
  const live=openGeneralOperatorAccess(dir,setup.options);
  try{
   const api=live.forOwner(owner),session=api.createSession(),form={...input,requestId:session.requestId};
@@ -208,7 +208,7 @@ test('native live launcher needs the existing ledger, explicit native grant, one
 test('live-shaped ledger gate: no legacy authority, mismatched body, owner or revoked approval; cross-family recovery precedes authorization',t=>{
  const dir=directory(t);initializeLiveTest(dir);
  const a=nativeGrant(dir),base={testOnly:false,liveEnabled:true,reopen:true,rates,clock:()=>now};
- const {taskFingerprint:ignored,...oldGrant}=a;
+ const oldGrant={...a};delete oldGrant.taskFingerprint;
  const old=openGeneralOperatorLedger(dir,{...base,grant:oldGrant,validateGrant:()=>{}});
  try{
   const api=old.forOwner(owner),command=lockedLedger(api,input);

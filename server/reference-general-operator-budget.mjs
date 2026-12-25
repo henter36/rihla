@@ -17,7 +17,7 @@ const keys=['grantId','scope','storageDirectory','ownerId','decisionRef','model'
 // A native live grant is deliberately not the older unbounded or batch
 // authorization. The exact request and task definition must both match.
 export function isSingleTravelerAnswerGrant(grant){
- return grant?.taskFingerprint===travelerAnswerTaskDefinition().fingerprint&&grant.maxRequests===1&&
+ return grant!=null&&grant.taskFingerprint===travelerAnswerTaskDefinition().fingerprint&&grant.maxRequests===1&&
   Array.isArray(grant.requestFingerprints)&&grant.requestFingerprints.length===1&&digest(grant.requestFingerprints[0]);
 }
 export function requireGeneralOperatorTaskGrant(grant,{testOnly,travelerAnswer}){
