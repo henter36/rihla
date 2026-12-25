@@ -1,0 +1,144 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {travelerAnswerTaskDefinition,buildTravelerAnswerCandidate} from '../server/reference-traveler-answer-definition.mjs';
+import {readTravelerAnswer,validateTravelerAnswer} from '../server/reference-traveler-answer-read.mjs';
+import {projectTravelerAnswer} from '../server/reference-traveler-answer-projection.mjs';
+
+const evidence=[{claim:'synthetic price example',basis:'published',url:'https://example.test/price',excerpt:'synthetic',observedAt:'2026-12-25'}];
+const price={amount:100,currency:'EUR',unit:'room/night',basis:'estimate',observedAt:'2026-12-25',evidence};
+const place=name=>({name,address:null,city:'Madrid',country:'Spain',evidence:[]});
+const endpoint=(city,zone)=>({city,country:null,zone});
+const option=(carrier,departure,arrival)=>({mode:'flight',carrier,serviceNumber:null,departurePlace:null,arrivalPlace:null,
+ departure,arrival,durationMinutes:null,connections:[],price:null,bookingUrl:null,note:null,evidence:[]});
+const stayOption=(name,recommended,pricePerNight)=>({name,address:null,area:'centre',room:null,pricePerNight,bookingUrl:null,note:null,evidence:[],recommended});
+const entry=(kind,title,start,end,overrides={})=>({kind,title,place:null,from:null,to:null,mode:null,start,end,durationMinutes:null,
+ description:null,price:null,bookingUrl:null,note:null,evidence:[],...overrides});
+function sample(){
+ const origin=endpoint('Riyadh','Asia/Riyadh'),madrid=endpoint('Madrid','Europe/Madrid');
+ const hotel=place('Hotel A'),museum=place('Museum'),park=place('Park');
+ return {question:null,overview:'Full original answer',period:{startDate:'2027-05-04',endDate:'2027-05-08',reason:null},
+  origin,returnCity:origin,stops:[{...madrid,arrivalDate:'2027-05-04',departureDate:'2027-05-08'}],
+  outbound:{from:origin,to:madrid,recommended:option('Carrier A','2027-05-04T04:00+03:00','2027-05-04T09:00+02:00'),
+   alternatives:[option('Carrier B',null,null)],note:null},
+  intercity:[],return:{from:madrid,to:origin,recommended:option('Carrier C','2027-05-08T10:00+02:00','2027-05-08T17:00+03:00'),
+   alternatives:[option('Carrier D',null,null)],note:null},
+  lodging:[{city:'Madrid',checkIn:'2027-05-04',checkOut:'2027-05-08',options:[stayOption('Hotel A',true,price),stayOption('Hotel B',false,null)],note:null}],
+  days:[{date:'2027-05-05',city:'Madrid',zone:'Europe/Madrid',overnightCity:'Madrid',startPlace:hotel,endPlace:park,
+   schedule:[entry('transport','Walk','09:30','10:00',{from:hotel,to:museum,mode:'walk'}),
+    entry('activity','Fixed museum','10:00','11:00',{place:museum,evidence}),
+    entry('rest','Rest','11:00','11:30',{place:museum}),
+    entry('transport','To park','11:30','12:00',{from:museum,to:park,mode:null})],
+   optionalIdeas:[entry('activity','Unconfirmed event',null,null,{place:park,note:'date not known'})],note:null}],
+  unresolved:['Flight fares unknown'],notes:['No confirmed booking']};
+}
+const context={startDate:'2027-05-04',endDate:'2027-05-08',ownedAppointments:[{id:'private-id',title:'Fixed museum',place:'Museum',date:'2027-05-05',zone:'Europe/Madrid',start:600,durationMinutes:60}]};
+const previous={model:'synthetic',store:false,instructions:'old',input:JSON.stringify(context),tools:[{type:'web_search'}],max_tool_calls:40,text:{format:{name:'rihla_reference_general_journey_v4'}}};
+const wrap=answer=>({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(answer)}]}]});
+test('candidate replaces only model task content, no server appointment ID or dispatch, settings preserved',()=>{
+ const before=structuredClone(previous),candidate=buildTravelerAnswerCandidate(previous);
+ assert.deepEqual(previous,before);
+ assert.equal(candidate.requestBody.model,previous.model);
+ assert.deepEqual(candidate.requestBody.tools,previous.tools);
+ assert.equal(candidate.requestBody.max_tool_calls,40);
+ assert.equal(JSON.parse(candidate.requestBody.input).ownedAppointments[0].id,undefined);
+ assert.equal(JSON.parse(candidate.requestBody.input).ownedAppointments[0].title,'Fixed museum');
+ assert.equal(candidate.taskIdentity.fingerprint,travelerAnswerTaskDefinition().fingerprint);
+ assert.match(candidate.requestFingerprint,/^[0-9a-f]{64}$/);
+ assert.ok(!/schemaVersion|dayBindings|pendingTravelDates|return_city/.test(candidate.requestBody.instructions));
+ assert.deepEqual(readTravelerAnswer(candidate,wrap(sample())),sample());
+ assert.throws(()=>readTravelerAnswer({...candidate,taskIdentity:{...candidate.taskIdentity,fingerprint:'old'}},wrap(sample())),/DEFINITION_MISMATCH/);
+ assert.throws(()=>readTravelerAnswer({taskIdentity:null},wrap(sample())),/DEFINITION_MISMATCH/);
+});
+test('exact original, all travel and lodging choices with unknowns, dates, source and rest preserved independently of view',()=>{
+ const answer=sample(),before=JSON.stringify(answer),p=projectTravelerAnswer(answer,context);
+ assert.equal(JSON.stringify(answer),before);
+ assert.equal(JSON.stringify(p.original),before);
+ assert.deepEqual(p.review.conflicts,[]);
+ assert.equal(p.view.outbound.fromId,'origin');assert.equal(p.view.outbound.toId,'stop-1');
+ assert.equal(p.view.return.toId,'return-city');
+ assert.equal(p.view.outbound.alternatives[0].carrier,'Carrier B');assert.equal(p.view.outbound.alternatives[0].departure,null);
+ assert.equal(p.view.return.alternatives[0].price,null);
+ assert.equal(p.view.lodging[0].selectedOptionId,'stay-1-option-1');
+ assert.deepEqual(p.view.lodging[0].options[0].pricePerNight,price);
+ assert.equal(p.view.lodging[0].options[1].pricePerNight,null);
+ assert.equal(p.view.days[0].lodgingId,'stay-1');
+ assert.deepEqual(p.view.days[0].schedule[0].links,{fromId:'day-1:start',toId:'day-1-entry-2'});
+ assert.deepEqual(p.view.days[0].schedule[3].links,{fromId:'day-1-entry-3',toId:'day-1:end'});
+ assert.equal(p.view.days[0].schedule[2].kind,'rest');
+ assert.equal(p.view.days[0].optionalIdeas[0].title,'Unconfirmed event');
+ p.view.lodging[0].options[0].pricePerNight.evidence[0].claim='edit';
+ assert.equal(JSON.stringify(p.original),before);
+ assert.equal(JSON.stringify(answer),before);
+});
+test('genuine overlap and changed protected appointment are diagnosed, not retimed',()=>{
+ const answer=sample();answer.days[0].schedule[1].start='09:50';answer.days[0].schedule[1].end='10:50';
+ const p=projectTravelerAnswer(answer,context);
+ assert.ok(p.review.conflicts.some(x=>x.code==='ENTRY_OVERLAP'));
+ assert.ok(p.review.conflicts.some(x=>x.code==='APPOINTMENT_TIME_CONFLICT'));
+ assert.equal(p.original.days[0].schedule[1].start,'09:50');
+});
+test('unknown or ambiguous day/transport/lodging relationships do not fabricate information',()=>{
+ const answer=sample();
+ answer.origin=null;answer.outbound=null;answer.lodging.push(structuredClone(answer.lodging[0]));
+ answer.days[0].schedule[0].from=null;
+ answer.days[0].schedule[1].start=null;
+ const p=projectTravelerAnswer(answer,context);
+ assert.equal(p.view.origin,null);assert.equal(p.view.outbound,null);
+ assert.equal(p.view.days[0].lodgingId,null);
+ assert.equal(p.view.days[0].schedule[0].links.fromId,null);
+ assert.equal(p.view.days[0].schedule[1].start,null);
+ assert.deepEqual(p.review.conflicts,[]);
+ assert.ok(p.review.unresolved.some(x=>x.code==='APPOINTMENT_TIMING_UNRESOLVED'));
+ assert.deepEqual(p.original,answer);
+});
+test('international date line: compare only explicit absolute dates, never local dates as chronology',()=>{
+ const answer=sample();answer.outbound.recommended.departure='2027-05-04T19:00+09:00';
+ answer.outbound.recommended.arrival='2027-05-04T08:00-10:00';
+ assert.ok(!projectTravelerAnswer(answer).review.conflicts.some(x=>x.code==='TRAVEL_TIME_CONFLICT'));
+ answer.outbound.recommended.arrival='2027-05-03T08:00-10:00';
+ assert.ok(projectTravelerAnswer(answer).review.conflicts.some(x=>x.code==='TRAVEL_TIME_CONFLICT'));
+});
+test('strict shape, refusal, and partial answers: no fabricated plan',()=>{
+ const answer=sample();answer.days[0].id='model-id';
+ assert.throws(()=>validateTravelerAnswer(answer),/INVALID/);
+ const candidate=buildTravelerAnswerCandidate(previous);
+ assert.throws(()=>readTravelerAnswer(candidate,{status:'incomplete',output:[]}),/INCOMPLETE/);
+ assert.throws(()=>readTravelerAnswer(candidate,{status:'completed',output:[{type:'message',content:[{type:'refusal'}]}]}),/REFUSED/);
+ const partial={...sample(),question:'What destination?',overview:null,origin:null,returnCity:null,period:null,stops:[],outbound:null,intercity:[],return:null,lodging:[],days:[]};
+ assert.deepEqual(projectTravelerAnswer(readTravelerAnswer(candidate,wrap(partial))).original,partial);
+});
+
+test('recover exact write-ahead bytes after reopen, with receipt isolation and no provider',async()=>{
+ const {mkdtempSync,rmSync}=await import('node:fs');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {randomUUID}=await import('node:crypto');
+ const {openGeneralOperatorArchive}=await import('../server/reference-general-operator-archive.mjs');
+ const {recoverTravelerAnswer}=await import('../server/reference-traveler-answer-archive.mjs');
+ const directory=mkdtempSync(join(tmpdir(),'traveler-answer-'));
+ try{
+  const candidate=buildTravelerAnswerCandidate(previous);
+  const receipt={receiptId:randomUUID(),scope:'single_operator_test_request',binding:{requestFingerprint:candidate.requestFingerprint},issuedAt:1};
+  const bytes=Buffer.from(JSON.stringify(wrap(sample()),null,2));
+  openGeneralOperatorArchive(directory).write(receipt,bytes,{receivedAt:2});
+  const result=recoverTravelerAnswer(directory,receipt,candidate);
+  assert.equal(result.status,'projected');assert.deepEqual(result.original,sample());assert.deepEqual(result.review.conflicts,[]);
+  assert.deepEqual(openGeneralOperatorArchive(directory).read(receipt).bytes,bytes);
+  result.view.days[0].schedule[1].start='12:00';
+  assert.deepEqual(recoverTravelerAnswer(directory,receipt,candidate).original,sample());
+  assert.throws(()=>recoverTravelerAnswer(directory,{...receipt,binding:{requestFingerprint:'other'}},candidate),/BINDING_MISMATCH/);
+  assert.throws(()=>recoverTravelerAnswer(directory,receipt,{...candidate,context:{...context,startDate:'2027-05-03'}}),/BINDING_MISMATCH/);
+  assert.deepEqual(recoverTravelerAnswer(directory,{...receipt,receiptId:randomUUID()},candidate),{status:'archive_missing'});
+  const invalid={...receipt,receiptId:randomUUID()},badBytes=Buffer.from('not JSON');
+  openGeneralOperatorArchive(directory).write(invalid,badBytes,{receivedAt:2});
+  assert.equal(recoverTravelerAnswer(directory,invalid,candidate).status,'original_only');
+  assert.deepEqual(openGeneralOperatorArchive(directory).read(invalid).bytes,badBytes);
+ }finally{rmSync(directory,{recursive:true,force:true})}
+});
+test('protected appointment offset timestamps use the actual instant and local date; alternative times do not conflict',()=>{
+ const answer=sample(),fixed=answer.days[0].schedule[1];
+ fixed.start='2027-05-05T08:00Z';fixed.end='2027-05-05T09:00Z';
+ assert.ok(!projectTravelerAnswer(answer,context).review.conflicts.some(x=>x.code==='APPOINTMENT_TIME_CONFLICT'));
+ fixed.start='2027-05-05T09:00Z';fixed.end='2027-05-05T10:00Z';
+ assert.ok(projectTravelerAnswer(answer,context).review.conflicts.some(x=>x.code==='APPOINTMENT_TIME_CONFLICT'));
+});
