@@ -1,6 +1,7 @@
 // Shared reader of the supported stored record versions. The legacy engines must
 // not interpret a reference plan as an empty legacy itinerary. No rewriting.
 import {isGeneralReferenceTrip,readGeneralReferenceTripRecord} from './reference-general-trip-record.mjs';
+import {isTravelerAnswerTrip,readTravelerAnswerTripRecord} from './reference-traveler-trip-record.mjs';
 import {readTripRecord} from './trip-model.mjs';
 import {readReferenceTripRecord} from './reference-trip-record.mjs';
 import {readWholeReferenceTripRecord} from './reference-whole-journey-snapshot.mjs';
@@ -21,6 +22,7 @@ export function isWholeReferenceTrip(record){
  return isNativeReferenceTrip(record)&&record.schemaVersion===4;
 }
 function decodeRecord(raw){
+ if(isTravelerAnswerTrip(raw)){return readTravelerAnswerTripRecord(raw)}
  if(isGeneralReferenceTrip(raw)){return readGeneralReferenceTripRecord(raw)}
  if(isWholeReferenceTrip(raw)){return readWholeReferenceTripRecord(raw)}
  if(isNativeReferenceTrip(raw)){return readReferenceTripRecord(raw)}
@@ -47,3 +49,4 @@ export function ownedTripRecordReader(db,ownerId){
   }
  });
 }
+

@@ -2,6 +2,7 @@
 // provider. Snapshots are produced by the trusted server preflight, not HTTP.
 import {createHash} from 'node:crypto';
 import {inputFingerprint} from './reference-general-input-canonical.mjs';
+import {isTravelerAnswerSnapshot,validTravelerAnswerSnapshot} from './reference-traveler-answer-snapshot.mjs';
 export const fail=code=>Object.assign(new Error(code),{code});
 export const hashText=bytes=>createHash('sha256').update(bytes).digest('hex');
 export const jsonHash=value=>hashText(JSON.stringify(value));
@@ -19,7 +20,7 @@ function taskMatches(body,task){
 function snapshotIdentity(snapshot,ids){
  return object(snapshot)&&snapshot.mode==='rehearsal'&&snapshot.networkExecuted===false&&snapshot.dispatchApproved===false&&
   snapshot.requestId===ids.requestId&&snapshot.runId===ids.runId&&snapshot.input?.requestId===ids.requestId&&
-  object(snapshot.input)&&snapshot.inputFingerprint===(snapshot.taskIdentity?.version===4?inputFingerprint(snapshot.input):jsonHash(snapshot.input));
+  object(snapshot.input)&&snapshot.inputFingerprint===((snapshot.taskIdentity?.version===4||isTravelerAnswerSnapshot(snapshot))?inputFingerprint(snapshot.input):jsonHash(snapshot.input));
 }
 function validTask(task){
  return object(task)&&label(task.task)&&label(task.strategy)&&Number.isSafeInteger(task.version)&&digest(task.fingerprint);
@@ -29,7 +30,8 @@ function validBody(snapshot){
  if(!Array.isArray(contractGaps)||!contractGaps.every(value=>label(value))||!validTask(taskIdentity))return false;
  if(status==='needs_contract')return contractGaps.length>0&&requestBody===null&&requestFingerprint===null;
  return status==='preview'&&contractGaps.length===0&&object(requestBody)&&
-  requestFingerprint===jsonHash(requestBody)&&taskMatches(requestBody,taskIdentity);
+  requestFingerprint===jsonHash(requestBody)&&taskMatches(requestBody,taskIdentity)&&
+  (!isTravelerAnswerSnapshot(snapshot)||validTravelerAnswerSnapshot(snapshot));
 }
 // JSON round-trip makes the bytes stored identical to the bytes checked.
 export function checkedSnapshot(value,ids){
@@ -49,3 +51,4 @@ export function matchesBinding(expected,actual){
  return object(expected)&&Object.keys(expected).length===Object.keys(actual).length&&
   Object.entries(actual).every(([key,value])=>expected[key]===value);
 }
+

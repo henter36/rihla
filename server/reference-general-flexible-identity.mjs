@@ -5,6 +5,7 @@
 import {referenceGeneralTaskDefinition} from './reference-general-task-definition.mjs';
 import {validDate} from './reference-general-travel-dates.mjs';
 import {jsonHash} from './reference-general-rehearsal-record.mjs';
+import {isTravelerAnswerSnapshot,validTravelerAnswerSnapshot} from './reference-traveler-answer-snapshot.mjs';
 
 const FLEXIBLE_FORMAT='rihla_reference_general_flexible_v4';
 const DATED_FORMAT='rihla_reference_general_journey_v4';
@@ -32,4 +33,12 @@ export function generalDuplicateKey(body){
   input=JSON.stringify(context);
  }
  return jsonHash({...body,instructions:baseline.instructions,input});
+}
+
+
+// Exact request authorization remains distinct; only a verified derivation
+// from the private original V4 body may share its recovery family.
+export function generalSnapshotDuplicateKey(snapshot){
+ if(!isTravelerAnswerSnapshot(snapshot))return generalDuplicateKey(snapshot.requestBody);
+ return validTravelerAnswerSnapshot(snapshot)?generalDuplicateKey(snapshot.legacyRequestBody):null;
 }

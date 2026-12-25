@@ -142,3 +142,44 @@ test('protected appointment offset timestamps use the actual instant and local d
  fixed.start='2027-05-05T09:00Z';fixed.end='2027-05-05T10:00Z';
  assert.ok(projectTravelerAnswer(answer,context).review.conflicts.some(x=>x.code==='APPOINTMENT_TIME_CONFLICT'));
 });
+
+test('mixed local and offset times share an instant basis without retiming; inconsistent duration is visible',()=>{
+ const answer=sample(),fixed=answer.days[0].schedule[1],rest=answer.days[0].schedule[2];
+ fixed.start='2027-05-05T08:00Z';fixed.end='2027-05-05T09:00Z';fixed.durationMinutes=600;
+ rest.start='10:45';
+ const p=projectTravelerAnswer(answer,context);
+ assert.ok(p.review.conflicts.some(f=>f.code==='ENTRY_OVERLAP'&&f.id==='day-1-entry-3'));
+ assert.ok(p.review.unresolved.some(f=>f.code==='ENTRY_DURATION_UNRESOLVED'&&f.id==='day-1-entry-2'));
+ assert.deepEqual(p.original,answer);
+ rest.start='11:00';fixed.durationMinutes=60;
+ const corrected=projectTravelerAnswer(answer,context);
+ assert.deepEqual(corrected.review.conflicts,[]);
+ assert.ok(!corrected.review.unresolved.some(f=>f.code==='ENTRY_DURATION_UNRESOLVED'));
+});
+test('protected appointment conflicts with selected travel, not alternatives or exact boundary',()=>{
+ const answer=sample(),flight=answer.return.recommended;
+ flight.departure='2027-05-05T10:15+02:00';flight.arrival='2027-05-05T17:00+03:00';
+ assert.ok(projectTravelerAnswer(answer,context).review.conflicts.some(f=>f.code==='APPOINTMENT_TRAVEL_CONFLICT'&&f.id==='private-id'));
+ flight.arrival=null;
+ assert.ok(projectTravelerAnswer(answer,context).review.conflicts.some(f=>f.code==='APPOINTMENT_TRAVEL_CONFLICT'));
+ flight.departure='2027-05-05T11:00+02:00';
+ answer.return.alternatives[0].departure='2027-05-05T10:15+02:00';
+ assert.ok(!projectTravelerAnswer(answer,context).review.conflicts.some(f=>f.code==='APPOINTMENT_TRAVEL_CONFLICT'));
+});
+test('duplicate, missing and post-departure itinerary dates stay original with explicit diagnostics',()=>{
+ const answer=sample(),day=answer.days[0];
+ answer.days.push(structuredClone(day),{...structuredClone(day),date:'2027-05-09'});
+ const p=projectTravelerAnswer(answer,context);
+ assert.ok(p.review.unresolved.some(f=>f.code==='DAY_DATE_DUPLICATE'));
+ assert.ok(p.review.unresolved.some(f=>f.code==='DAY_COVERAGE_UNRESOLVED'&&f.id==='2027-05-06/2027-05-07'));
+ assert.ok(p.review.unresolved.some(f=>f.code==='DAY_AFTER_DEPARTURE'&&f.id==='day-3'));
+ assert.deepEqual(p.original,answer);
+ assert.equal(p.view.days.length,3);
+});
+test('flexible period does not silently ignore requested duration or propose a past start',()=>{
+ const answer=sample();answer.period={startDate:'2027-05-01',endDate:'2027-05-30',reason:null};
+ const p=projectTravelerAnswer(answer,{durationDays:5,requestReferenceDate:'2027-05-02'});
+ assert.ok(p.review.unresolved.some(f=>f.code==='PERIOD_DURATION_UNRESOLVED'));
+ assert.ok(p.review.unresolved.some(f=>f.code==='PERIOD_BEFORE_REQUEST'));
+ assert.deepEqual(p.original.period,answer.period);
+});

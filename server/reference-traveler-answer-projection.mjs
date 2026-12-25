@@ -1,6 +1,7 @@
 // #603: deterministic presentation projection. IDs here identify slots in
 // this answer, not real-world places, bookings, or verified sources.
 import {validateTravelerAnswer} from './reference-traveler-answer-read.mjs';
+import {localInstant} from './research-transport.mjs';
 const clean=v=>typeof v==='string'?v.normalize('NFKC').trim().toLowerCase():null;
 const same=(a,b)=>Boolean(clean(a)&&clean(a)===clean(b));
 const date=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
@@ -84,19 +85,28 @@ function projectStays(answer,conflicts,unresolved){
   return {...stay,options,selectedOptionId:selected.length===1?selected[0].id:null};
  });
 }
-function range(entry){
- const start=absolute(entry.start),end=absolute(entry.end);
- if(start!==null&&end!==null)return {start,end,basis:'absolute'};
+function toInstant(day,value){
+ const instant=absolute(value),local=minute(value);
+ if(instant!==null)return instant;
+ if(local===null||!date(day.date)||!day.zone)return null;
+ try{return Date.parse(localInstant(day.date,local,day.zone))}catch{return null}
+}
+function range(day,entry){
+ const start=toInstant(day,entry.start),end=toInstant(day,entry.end);
+ if(Number.isFinite(start)&&Number.isFinite(end))return {start,end,basis:'absolute'};
  const a=minute(entry.start),b=minute(entry.end);
- if(a!==null&&b!==null&&b>=a)return {start:a,end:b,basis:'local'};
+ if(a!==null&&b!==null&&(!date(day.date)||!day.zone))return {start:a,end:b,basis:'local'};
  return null;
 }
 function scheduleReview(day,conflicts,unresolved){
  const prior=[];
  for(const entry of day.schedule){
-  const span=range(entry);
+  const span=range(day,entry);
   if(span===null){unresolved.push(finding('ENTRY_TIMING_UNRESOLVED',entry.id));continue}
   if(span.end<span.start){conflicts.push(finding('ENTRY_TIME_CONFLICT',entry.id));continue}
+  const duration=(span.end-span.start)/(span.basis==='absolute'?60000:1);
+  if(entry.durationMinutes!==null&&duration!==entry.durationMinutes)unresolved.push(finding('ENTRY_DURATION_UNRESOLVED',entry.id));
+  if(prior.some(other=>other.basis!==span.basis))unresolved.push(finding('ENTRY_TIME_BASIS_UNRESOLVED',entry.id));
   if(prior.some(other=>other.basis===span.basis&&span.start<other.end&&span.end>other.start)){
    conflicts.push(finding('ENTRY_OVERLAP',entry.id));
   }
@@ -109,6 +119,7 @@ function travelReview(segment,conflicts,unresolved){
  const start=absolute(option?.departure),end=absolute(option?.arrival);
  if(start===null||end===null){unresolved.push(finding('TRAVEL_TIMING_UNRESOLVED',segment.id));return}
  if(end<start)conflicts.push(finding('TRAVEL_TIME_CONFLICT',segment.id));
+ else if(option.durationMinutes!==null&&(end-start)/60000!==option.durationMinutes)unresolved.push(finding('TRAVEL_DURATION_UNRESOLVED',segment.id));
  // Alternatives are retained, not treated as simultaneous bookings.
 }
 function reviewTravelOrder(segments,conflicts,unresolved){
@@ -161,6 +172,74 @@ function protectedReview(days,appointments,conflicts,unresolved){
   if(span.date!==appointment.date||span.start!==appointment.start||span.duration!==appointment.durationMinutes)conflicts.push(finding('APPOINTMENT_TIME_CONFLICT',id));
  }
 }
+function appointmentWindow(appointment){
+ if(!date(appointment.date)||!appointment.zone||!Number.isInteger(appointment.start)||!Number.isInteger(appointment.durationMinutes))return null;
+ try{
+  const start=Date.parse(localInstant(appointment.date,appointment.start,appointment.zone));
+  const finish=appointment.start+appointment.durationMinutes;
+  const endDate=finish===1440?calendarDate(calendarDay(appointment.date)+1):appointment.date;
+  const end=Date.parse(localInstant(endDate,finish===1440?0:finish,appointment.zone));
+  return Number.isFinite(start)&&Number.isFinite(end)&&end>start?{start,end}:null;
+ }catch{return null}
+}
+function protectedTravelReview(segments,appointments,conflicts,unresolved){
+ for(const appointment of appointments){
+  const span=appointmentWindow(appointment);
+  if(span===null){unresolved.push(finding('APPOINTMENT_WINDOW_UNRESOLVED',appointment.id??null));continue}
+  for(const segment of segments){
+   if(!segment?.recommended)continue;
+   const start=absolute(segment.recommended.departure),end=absolute(segment.recommended.arrival);
+   const overlaps=start!==null&&end!==null&&end>=start&&start<span.end&&end>span.start;
+   const departureInside=start!==null&&start>=span.start&&start<span.end;
+   const arrivalInside=end!==null&&end>span.start&&end<span.end;
+   if(overlaps||departureInside||arrivalInside){
+    conflicts.push(finding('APPOINTMENT_TRAVEL_CONFLICT',appointment.id??null));break;
+   }
+  }
+ }
+}
+const calendarDay=value=>Date.parse(value)/86400000;
+const calendarDate=value=>new Date(value*86400000).toISOString().slice(0,10);
+function coveredDates(days,segments,unresolved){
+ const covered=new Set();
+ for(const day of days){
+  if(!date(day.date))continue;
+  if(covered.has(day.date))unresolved.push(finding('DAY_DATE_DUPLICATE',day.id));
+  covered.add(day.date);
+ }
+ // Known main travel dates are not missing local itineraries.
+ for(const segment of segments){
+  for(const value of [segment?.recommended?.departure,segment?.recommended?.arrival]){
+   const day=stampDate(value);
+   if(day!==null)covered.add(day);
+  }
+ }
+ return covered;
+}
+function dayCoverage(answer,context,days,segments,unresolved){
+ if(answer.question!==null)return;
+ const first=date(context.startDate)?context.startDate:answer.period?.startDate;
+ const last=date(context.endDate)?context.endDate:answer.period?.endDate;
+ if(!date(first)||!date(last)||last<first){unresolved.push(finding('PERIOD_UNRESOLVED','period'));return}
+ const covered=coveredDates(days,segments,unresolved);
+ const end=calendarDay(last),present=[...covered].filter(d=>d>=first&&d<=last).map(value=>calendarDay(value)).sort((a,b)=>a-b);
+ let cursor=calendarDay(first);
+ for(const day of [...present,end+1]){
+  if(day>cursor)unresolved.push(finding('DAY_COVERAGE_UNRESOLVED',calendarDate(cursor)+'/'+calendarDate(day-1)));
+  cursor=day+1;
+ }
+ if(Number.isInteger(context.durationDays)&&calendarDay(last)-calendarDay(first)+1!==context.durationDays)unresolved.push(finding('PERIOD_DURATION_UNRESOLVED','period'));
+ if(date(context.requestReferenceDate)&&first<context.requestReferenceDate)unresolved.push(finding('PERIOD_BEFORE_REQUEST','period'));
+}
+function departureReview(days,back,unresolved){
+ const departure=absolute(back?.recommended?.departure),from=back?.from;
+ if(departure===null||!from?.zone)return;
+ const local=localAt(departure,from.zone);
+ if(local===null)return;
+ for(const day of days)if(same(day.city,from.city)&&date(day.date)&&day.date>local.date&&day.schedule.length){
+  unresolved.push(finding('DAY_AFTER_DEPARTURE',day.id));
+ }
+}
 function periodReview(answer,context,conflicts){
  if(context.origin&&answer.origin!==null&&!same(context.origin,answer.origin.city))conflicts.push(finding('TRAVELER_ORIGIN_CONFLICT','origin'));
  const back=context.travelerScenario?.returnCity;
@@ -179,8 +258,12 @@ export function projectTravelerAnswer(answer,context={}){
  const intercity=data.intercity.map((s,i)=>projectTravel(s,'intercity-'+(i+1),stops,null,null,unresolved));
  const back=projectTravel(data.return,'return',stops,null,data.returnCity,unresolved);
  for(const day of days)scheduleReview(day,conflicts,unresolved);
- reviewTravelOrder([outbound,...intercity,back],conflicts,unresolved);
- protectedReview(days,context.ownedAppointments??[],conflicts,unresolved);
+ const segments=[outbound,...intercity,back],appointments=context.ownedAppointments??[];
+ reviewTravelOrder(segments,conflicts,unresolved);
+ protectedReview(days,appointments,conflicts,unresolved);
+ protectedTravelReview(segments,appointments,conflicts,unresolved);
+ dayCoverage(original,context,days,segments,unresolved);
+ departureReview(days,back,unresolved);
  periodReview(original,context,conflicts);
  return {original,view:{...data,stops,lodging,days,outbound,intercity,return:back},review:{conflicts,unresolved}};
 }
