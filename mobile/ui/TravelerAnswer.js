@@ -62,17 +62,19 @@ function Stay({stay}){
   </View>)}
  </>;
 }
-function Entry({entry:e,city}){
+function Entry({entry:e,city,editing}){
  return <View style={e.kind==='transport'?s.leg:s.card}>
   <Txt weight="semibold">{join(kinds[e.kind],span(e.start,e.end),duration(e.durationMinutes))}</Txt>
   <Title>{e.title}</Title>
   {e.kind==='activity'&&<VisitCover media={{city,place:e.place?.name,title:e.title,activityId:e.id}}/>}
   <Place item={e.place}/><Place label="من" item={e.from}/><Place label="إلى" item={e.to}/>
   <Line>{e.mode||(e.kind==='transport'?'وسيلة التنقل غير محددة':null)}</Line>
+  {editing?.choices.filter(choice=>choice.id===e.id).map(choice=><Button key={choice.delta} variant="quiet"
+   disabled={editing.busy} title={'غيّر وقت '+e.title+' إلى '+choice.start} onPress={()=>editing.change(choice)}/>)}
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
  </View>;
 }
-function Days({days}){
+function Days({days,editing}){
  const [index,select]=useState(0);
  const d=days[index];
  if(!d)return <Line>لم يرد جدول يومي</Line>;
@@ -82,14 +84,14 @@ function Days({days}){
   <Title>{join(d.city,d.date||'التاريخ غير محدد',d.zone)}</Title>
   <Line>{d.note}</Line><Place label="البداية" item={d.startPlace}/>
   {!d.schedule.length&&<Line>اليوم غير مكتمل</Line>}
-  {d.schedule.map(e=><Entry key={e.id} entry={e} city={d.city}/>)}
+  {d.schedule.map(e=><Entry editing={editing} key={e.id} entry={e} city={d.city}/>)}
   <Place label="النهاية" item={d.endPlace}/>
   <Line>المبيت · {d.overnightCity||'غير محدد'}</Line>
   {!!d.optionalIdeas.length&&<Title>أفكار اختيارية</Title>}
   {d.optionalIdeas.map(e=><Entry key={e.id} entry={e} city={d.city}/>)}
  </>;
 }
-function Program({model}){
+function Program({model,editing}){
  const {view:v,review}=model;
  const gaps=[...v.unresolved,...review.unresolved.map(f=>explain(v,f))];
  const incomplete=gaps.length||v.question||v.days.some(d=>!d.schedule.length);
@@ -101,7 +103,7 @@ function Program({model}){
   {!!incomplete&&<View style={s.warn}><Title>خطة تحتاج استكمالًا</Title>{gaps.map((x,i)=><Line key={i}>{x}</Line>)}</View>}
   <Line>الانطلاق · {endpoint(v.origin)||'غير محدد'}</Line>
   {v.stops.map(stop=><Line key={stop.id}>{join(endpoint(stop),span(stop.arrivalDate,stop.departureDate))}</Line>)}
-  <Days days={v.days}/>
+  <Days days={v.days} editing={editing}/>
   <Travel label="الذهاب" segment={v.outbound}/>
   {v.intercity.map(t=><Travel key={t.id} label="بين المدن" segment={t}/>)}
   {!v.lodging.length&&<Line>المبيت غير محدد</Line>}
@@ -118,6 +120,14 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   answerReader(source).read(trip).then(value=>{if(live)setModel(value)}).catch(()=>{if(live)fail(true)});
   return ()=>{live=false};
  },[source,trip]);
+ async function change(choice){
+  if(lock.current)return;
+  lock.current=true;setBusy(true);
+  try{
+   const next=await answerReader(source).edit(model,choice);
+   setModel(next);lock.current=false;setBusy(false);
+  }catch{fail(true)}
+ }
  async function save(){
   if(lock.current)return;
   lock.current=true;setBusy(true);
@@ -129,10 +139,10 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
  return <ScrollView contentContainerStyle={s.body}>
   {error&&<Txt style={s.error}>تعذر التحقق من النسخة. راجع رحلاتي قبل المحاولة مجددًا.</Txt>}
   {model?.status==='projected'?<View testID="traveler-program" style={s.stack}>
-   <Title>{trip?'مسودة محفوظة':'مسودة البرنامج'}</Title><Program model={model}/>
+   <Title>{trip?'مسودة محفوظة':'مسودة البرنامج'}</Title><Program model={model} editing={trip&&model.choices?{choices:model.choices,busy,change}:null}/>
    {!trip&&!error&&canSave(model)&&<Button title="احفظ في رحلاتي" disabled={busy} onPress={save}/>}
   </View>:model&&<Txt>تعذر عرض الجدول من الأرشيف. لم يُرسل طلب جديد.</Txt>}
-  <Button variant="quiet" title="العودة إلى رحلاتي" onPress={onBack}/>
+  <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy&&!error} onPress={onBack}/>
  </ScrollView>;
 }
 const block={padding:16,borderRadius:radius.card,gap:8};

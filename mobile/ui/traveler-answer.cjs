@@ -39,9 +39,19 @@ function answerReader({get,post,generalPreview}){
   const matches=(await get('/me/trips')).trips.filter(t=>t.requestId===id);
   if(matches.length!==1||!matches[0].id||matches[0].revision!==2)throw new Error('Missing receipt');
   const model=await read(matches[0]);
-  if(!sameJson(model.view,draft.view)||!sameJson(model.review,draft.review))throw new Error('Answer mismatch');
+  if(model.status!=='projected'||!sameJson(model.view,draft.view)||!sameJson(model.review,draft.review))throw new Error('Answer mismatch');
   return model;
  }
- return {read,save};
+ async function edit(model,choice){
+  const {id:tripId,revision}=model;
+  const command={activityId:choice.id,baseRevision:revision,delta:choice.delta};
+  try{await post('/trips/'+encodeURIComponent(tripId)+'/reference-visit-edit/approve',command)}
+  catch(error){if(!error.unverifiedReceipt)throw error}
+  const saved=await read({id:tripId,revision:revision+1});
+  const entry=saved.view.days.flatMap(d=>d.schedule).find(e=>e.id===choice.id);
+  if(entry?.start!==choice.start||saved.review.conflicts.length)throw new Error('Unverified change');
+  return saved;
+ }
+ return {read,save,edit};
 }
 module.exports={answerReader,explain,safeLink,canSave};
