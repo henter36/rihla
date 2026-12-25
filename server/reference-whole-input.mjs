@@ -60,19 +60,22 @@ function inputDates(raw,general){
  if(tripDays<1||tripDays>GENERATION_LIMITS.days||!flexible&&duration!==undefined&&duration!==tripDays)throw fail();
  return {startDate,endDate,tripDays,flexible};
 }
-export function referenceWholeInput(raw,{rehearsal=false,general=false}={}){
+export function referenceWholeInput(raw,{rehearsal=false,general=false,hasDescription=false}={}){
  general=general&&rehearsal;
  const unknownOrigin=rehearsal&&raw?.origin===undefined;
+ // Only the private general builder can establish a valid free description.
+ // A destination not supplied by the traveler stays unknown in the context.
+ const unknownDestination=general&&hasDescription&&raw?.destination===undefined;
  const consentValid=raw?.consent===true||(rehearsal&&raw?.consent===undefined);
  if(!only(raw,general?[...inputKeys,'durationDays']:inputKeys)||!consentValid||!uuid(raw.requestId)||(!unknownOrigin&&!label(raw.origin,200))||
   (unknownOrigin&&raw.originCountry!==undefined)||
-  !optional(raw.originCountry,120)||!label(raw.destination,200)||(!general&&raw.travelers===undefined)){throw fail()}
+  !optional(raw.originCountry,120)||(!unknownDestination&&!label(raw.destination,200))||(!general&&raw.travelers===undefined)){throw fail()}
  const {startDate,endDate,tripDays,flexible}=inputDates(raw,general);
  const metadata=tripMetadata(raw,{errorCode:'REFERENCE_WHOLE_INPUT_INVALID'}),planning=planningInput(raw.planning);
  const ownedAppointments=appointmentsInput(raw.fixedAppointments,startDate,endDate,planning.zone);
  return {requestId:raw.requestId,tripDays,ownedAppointments,
   modelInput:{origin:raw.origin?.trim()??null,originCountry:raw.originCountry?.trim()??null,
-   destination:raw.destination.trim(),destinationCity:metadata.destinationCity??null,
+   destination:raw.destination?.trim()??null,destinationCity:metadata.destinationCity??null,
    destinationCountry:metadata.destinationCountry??null,startDate,endDate,
    ...(flexible?{durationDays:raw.durationDays??null}:{}),
    travelers:metadata.travelers??null,planning,activityPreferences:normalizeActivityPreferences(raw.activityPreferences)}};
