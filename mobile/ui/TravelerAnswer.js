@@ -1,40 +1,42 @@
 import React,{useState,useEffect,useRef} from 'react';
 import {Linking,View,ScrollView,StyleSheet} from 'react-native';
 import {Txt,Button} from './components';
-import VisitCover from './VisitCover';
-const {answerReader,explain,safeLink,canSave}=require('./traveler-answer.cjs');
+import LocalPhoto from './LocalPhoto';
+const {placeArt}=require('./local-art.cjs');
+const {modeLabel,localStamp,localText,answerReader,explain,safeLink,canSave}=require('./traveler-answer.cjs');
 const {color:c,size,radius}=require('./tokens.cjs');
 const basis={published:'منشور',estimate:'تقديري',traveler:'من المسافر',unknown:'غير محسوم'};
 const kinds={activity:'نشاط',transport:'انتقال',meal:'وجبة',rest:'راحة',other:'فقرة'};
 const join=(...parts)=>parts.filter(Boolean).join(' · ');
 const endpoint=p=>join(p?.city,p?.country,p?.zone);
 const duration=n=>n===null?'المدة غير محددة':n+' دقيقة';
-const span=(a,b)=>[a||'غير محدد',b||'غير محدد'].join(' — ');
+const span=(a,b)=>[localText(a)||'غير محدد',localText(b)||'غير محدد'].join(' — ');
 function Line({children}){
  return children?<Txt style={s.line}>{children}</Txt>:null;
 }
 function Title({children}){
  return <Txt weight="bold" style={s.title}>{children}</Txt>;
 }
-function Link({value}){
+function Booking({value}){
  const url=safeLink(value);
- return url?<Txt accessibilityRole="link" style={s.url} onPress={()=>Linking.openURL(url).catch(()=>{})}>{url}</Txt>:<Line>{value}</Line>;
+ return url?<Txt accessibilityRole="link" style={s.url} onPress={()=>Linking.openURL(url).catch(()=>{})}>رابط الحجز</Txt>:null;
 }
-function Evidence({items}){
- return items.map((e,i)=><View key={i} style={s.evidence}>
-  <Txt weight="semibold">{join(e.claim,basis[e.basis],e.observedAt)}</Txt>
-  <Line>{e.excerpt}</Line><Link value={e.url}/>
- </View>);
+function FlightTime({label,value}){
+ const {date,clock}=localStamp(value);
+ return <View style={s.time}>
+  <Txt>{join(label,date||(!clock&&'غير محددة'))}</Txt>
+  {clock&&<Txt testID="travel-clock" dir="ltr" style={s.clock} weight="semibold">{clock}</Txt>}
+ </View>;
 }
 function Place({label,item}){
- return item?<><Line>{join(label,item.name,item.address,endpoint(item))}</Line><Evidence items={item.evidence}/></>:null;
+ return item?<Line>{join(label,item.name,item.address,endpoint(item))}</Line>:null;
 }
 function Details({item,price,required}){
  return <>
   <Line>{item.note}</Line>
-  {price?<><Txt weight="bold">{join(price.amount+' '+price.currency,price.unit,basis[price.basis],price.observedAt||'تاريخ الرصد غير معروف')}</Txt>
-   <Evidence items={price.evidence}/></>:required&&<Line>السعر غير محدد</Line>}
-  <Link value={item.bookingUrl}/><Evidence items={item.evidence}/>
+  {price?<Txt weight="bold">{join(price.amount+' '+price.currency,price.unit,basis[price.basis],localText(price.observedAt)||'تاريخ الرصد غير معروف')}</Txt>
+   :required&&<Line>السعر غير محدد</Line>}
+  <Booking value={item.bookingUrl}/>
  </>;
 }
 function Travel({segment,label}){
@@ -42,10 +44,10 @@ function Travel({segment,label}){
  return <>
   <Title>{label}</Title><Line>{span(endpoint(segment.from),endpoint(segment.to))}</Line><Line>{segment.note}</Line>
   {!segment.recommended&&<Line>الخيار المقترح غير محدد</Line>}
-  {[segment.recommended,...segment.alternatives].map((o,i)=>o&&<View key={o.id} style={s.card}>
-   <Title>{join(i?'بديل '+i:'المقترح',o.mode||'وسيلة التنقل غير محددة',o.carrier,o.serviceNumber)}</Title>
-   <Place label="من" item={o.departurePlace}/><Line>المغادرة · {o.departure||'غير محددة'}</Line>
-   <Place label="إلى" item={o.arrivalPlace}/><Line>الوصول · {o.arrival||'غير محدد'}</Line>
+  {[segment.recommended,...segment.alternatives].map((o,i)=>o&&<View testID="travel-option" key={o.id} style={s.card}>
+   <Title>{join(i?'بديل '+i:'المقترح',modeLabel(o.mode),o.carrier,o.serviceNumber)}</Title>
+   <Place label="من" item={o.departurePlace}/><FlightTime label="المغادرة" value={o.departure}/>
+   <Place label="إلى" item={o.arrivalPlace}/><FlightTime label="الوصول" value={o.arrival}/>
    <Line>{join(duration(o.durationMinutes),...o.connections)}</Line><Details item={o} price={o.price} required/>
   </View>)}
  </>;
@@ -55,20 +57,19 @@ function Stay({stay}){
   <Title>{join('المبيت',stay.city)}</Title><Line>{span(stay.checkIn,stay.checkOut)}</Line><Line>{stay.note}</Line>
   {!stay.options.length&&<Line>خيار المبيت غير محدد</Line>}
   {stay.options.map(o=><View key={o.id} style={s.card}>
-   <VisitCover media={{groupId:stay.id,optionId:o.id,city:stay.city,title:o.name}}/>
    <Title>{join(o.name,o.recommended?'موصى به':null)}</Title>
    <Line>{join(o.area,o.address)}</Line><Line>الغرفة · {o.room||'غير محددة'}</Line>
    <Details item={o} price={o.pricePerNight} required/>
   </View>)}
  </>;
 }
-function Entry({entry:e,city,editing}){
+function Entry({entry:e,day,editing}){
  return <View style={e.kind==='transport'?s.leg:s.card}>
   <Txt weight="semibold">{join(kinds[e.kind],span(e.start,e.end),duration(e.durationMinutes))}</Txt>
   <Title>{e.title}</Title>
-  {e.kind==='activity'&&<VisitCover media={{city,place:e.place?.name,title:e.title,activityId:e.id}}/>}
+  {e.kind==='activity'&&<LocalPhoto label={e.place?.name} art={placeArt({city:e.place?.city||day.city,zone:day.zone,place:e.place?.name,address:e.place?.address})}/>}
   <Place item={e.place}/><Place label="من" item={e.from}/><Place label="إلى" item={e.to}/>
-  <Line>{e.mode||(e.kind==='transport'?'وسيلة التنقل غير محددة':null)}</Line>
+  <Line>{e.mode||e.kind==='transport'?modeLabel(e.mode):null}</Line>
   {editing?.choices.filter(choice=>choice.id===e.id).map(choice=><Button key={choice.delta} variant="quiet"
    disabled={editing.busy} title={'غيّر وقت '+e.title+' إلى '+choice.start} onPress={()=>editing.change(choice)}/>)}
   <Line>{e.description}</Line><Details item={e} price={e.price}/>
@@ -80,15 +81,15 @@ function Days({days,editing}){
  if(!d)return <Line>لم يرد جدول يومي</Line>;
  return <>
   <ScrollView horizontal contentContainerStyle={s.tabs}>{days.map((day,i)=><Button key={day.id}
-   variant={i===index?'primary':'quiet'} title={join('اليوم '+(i+1),day.date)} onPress={()=>select(i)}/>)}</ScrollView>
-  <Title>{join(d.city,d.date||'التاريخ غير محدد',d.zone)}</Title>
+   variant={i===index?'primary':'quiet'} title={join('اليوم '+(i+1),localText(day.date))} onPress={()=>select(i)}/>)}</ScrollView>
+  <Title>{join(d.city,localText(d.date)||'التاريخ غير محدد',d.zone)}</Title>
   <Line>{d.note}</Line><Place label="البداية" item={d.startPlace}/>
   {!d.schedule.length&&<Line>اليوم غير مكتمل</Line>}
-  {d.schedule.map(e=><Entry editing={editing} key={e.id} entry={e} city={d.city}/>)}
+  {d.schedule.map(e=><Entry editing={editing} key={e.id} entry={e} day={d}/>)}
   <Place label="النهاية" item={d.endPlace}/>
   <Line>المبيت · {d.overnightCity||'غير محدد'}</Line>
   {!!d.optionalIdeas.length&&<Title>أفكار اختيارية</Title>}
-  {d.optionalIdeas.map(e=><Entry key={e.id} entry={e} city={d.city}/>)}
+  {d.optionalIdeas.map(e=><Entry key={e.id} entry={e} day={d}/>)}
  </>;
 }
 function Program({model,editing}){
@@ -145,11 +146,12 @@ export default function TravelerAnswer({source,trip,onSaved,onBack}){
   <Button variant="quiet" title="العودة إلى رحلاتي" disabled={busy&&!error} onPress={onBack}/>
  </ScrollView>;
 }
-const block={padding:16,borderRadius:radius.card,gap:8};
+const block={padding:12,borderRadius:radius.card,gap:5};
 const s=StyleSheet.create({
  body:{width:'100%',maxWidth:820,alignSelf:'center',padding:16,gap:16,backgroundColor:c.bg},
  stack:{gap:12},tabs:{gap:8},card:{...block,backgroundColor:c.surface},leg:{...block,backgroundColor:c.primarySoft},
  hero:{...block,backgroundColor:c.header},heading:{fontSize:size.xl,color:c.onHeader},light:{color:c.onHeaderMuted},
  title:{fontSize:size.lg,color:c.primary},line:{color:c.text},url:{color:c.primary,textDecorationLine:'underline'},
- warn:{...block,backgroundColor:c.warnBg},error:{color:c.dangerFg},evidence:{borderStartWidth:3,borderColor:c.accent,paddingStart:10}
+ warn:{...block,backgroundColor:c.warnBg},error:{color:c.dangerFg},time:{flexDirection:'row-reverse',flexWrap:'wrap',columnGap:10,alignItems:'center'},
+ clock:{writingDirection:'ltr',color:c.primary}
 });

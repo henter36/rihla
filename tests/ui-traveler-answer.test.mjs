@@ -12,7 +12,7 @@ test('unknown times remain visible and draftable, conflicts and question-only re
  assert.equal(reader.explain(draft.view,draft.review.unresolved[0]),'التوقيت غير محسوم');
 });
 test('external links open only via HTTPS without credentials',()=>{
- for(const link of ['file:///x','javascript:alert(1)','https://user:x@example.test/',null])assert.equal(reader.safeLink(link),null);
+ for(const link of ['file:///x','javascript:void(0)','https://user:x@example.test/',null])assert.equal(reader.safeLink(link),null);
  assert.equal(reader.safeLink('https://example.test/source'),'https://example.test/source');
 });
 function lost(model){
@@ -30,4 +30,15 @@ test('a lost response recovers exactly the same saved answer without resending',
  for(const diff of [{id:'c'},{requestId:'other'},{revision:3},{view:{...draft.view,notes:['two','one']}},{review:{conflicts:[]}}]){
   await assert.rejects(lost({...saved,...diff}).api.save(draft));
  }
+});
+test('Arabic trip cards retain the supplied date, time and zone without browser conversions',()=>{
+ assert.deepEqual(reader.localStamp('2027-05-04T04:00+03:00'),{date:'4 مايو 2027',clock:'04:00 (UTC+03:00)'});
+ assert.equal(reader.localStamp('2027-01-01T23:05:30-04:30').clock,'23:05:30 (UTC-04:30)');
+ assert.equal(reader.localStamp('2027-01-01T00:01Z').clock,'00:01 (UTC)');
+ assert.equal(reader.localStamp('09:15').clock,'09:15');
+ assert.equal(reader.localText(null),'');
+ assert.equal(reader.modeLabel('WALK'),'مشي');
+ assert.equal(reader.modeLabel('flight'),'طيران');
+ assert.equal(reader.modeLabel(null),'وسيلة التنقل غير محددة');
+ assert.equal(reader.modeLabel('تلفريك'),'تلفريك');
 });

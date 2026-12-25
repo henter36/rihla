@@ -122,16 +122,20 @@ function ReferenceDays({program,plan,onBack,onOpenUrl:onError,source,onUpdated,o
   onOpenVisit={item=>setVisit({dayId:view.dayId,id:item.activityId})}
   lodgingLine={view.empty?null:`من ${view.startPlace} إلى ${view.endPlace}`}/>;
 }
-function TripsArea({onRefresh,newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction,onForward,account,flexible,onFlexibleSaved,onOpenFlexible,fixture}){
- const fromBooking=offline?null:id=>{const initial=mail.formFor(id);if(initial)setNewTrip({initial})};
- // «ابدأ من أي شيء» (#583): a new trip starts here; a dated request continues in the form below.
- // A flexible plan in flight when the app closed (#320) resumes here too, read back, not started again.
- const flexResume=fx.flexibleResume(newTrip?.resume);
+function TripsArea(props){
+ const {newTrip,source,setNewTrip,onRefresh,onSaved}=props;
  if(newTrip&&source.answerReplay){
   const back=()=>{setNewTrip(false);onRefresh()};
   return <ScreenBoundary onBack={back}><TravelerAnswer key={newTrip.answerTrip?.id??'draft'}
    source={source} trip={newTrip.answerTrip} onSaved={onSaved} onBack={back}/></ScreenBoundary>;
  }
+ return <TripFlows {...props}/>;
+}
+function TripFlows({newTrip,setNewTrip,offline,source,view,onOpen,onSaved,mail,onOpenBooking,pending,onAction,onForward,account,flexible,onFlexibleSaved,onOpenFlexible,fixture}){
+ const fromBooking=offline?null:id=>{const initial=mail.formFor(id);if(initial)setNewTrip({initial})};
+ // «ابدأ من أي شيء» (#583): a new trip starts here; a dated request continues in the form below.
+ // A flexible plan in flight when the app closed (#320) resumes here too, read back, not started again.
+ const flexResume=fx.flexibleResume(newTrip?.resume);
  if(newTrip&&source.generalPreview&&!newTrip.initial&&!newTrip.resume){
   const initial={...nt.initialForm(),...require('./general-entry.cjs').entry(newTrip.destination)};
   return <ScreenBoundary onBack={()=>setNewTrip(false)}><NewTripFlow api={newTripApi(source)} initial={initial}

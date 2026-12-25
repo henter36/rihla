@@ -1,3 +1,28 @@
+const {fullDate}=require('./format.cjs');
+const modes=new Map(Object.entries({
+ walk:'مشي',walking:'مشي',on_foot:'مشي',flight:'طيران',air:'طيران',plane:'طيران',fly:'طيران',
+ train:'قطار',rail:'قطار',metro:'مترو',subway:'مترو',tram:'ترام',bus:'حافلة',coach:'حافلة',
+ car:'سيارة',driving:'سيارة',drive:'سيارة',rental_car:'سيارة مستأجرة',taxi:'سيارة أجرة',
+ transit:'نقل عام',public_transport:'نقل عام',public_transit:'نقل عام',shuttle:'حافلة نقل',
+ ferry:'عبّارة',boat:'قارب',bike:'دراجة',bicycle:'دراجة',cycling:'دراجة',rideshare:'سيارة عبر تطبيق',
+ private_transfer:'نقل خاص',unknown:'وسيلة التنقل غير محددة'
+}));
+function modeLabel(mode){
+ const key=mode?.trim().toLowerCase().replace(/[ -]+/g,'_');
+ return modes.get(key)||mode?.trim()||'وسيلة التنقل غير محددة';
+}
+// Keep the provider's wall clock and offset even across midnight and date lines.
+function localStamp(value){
+ const match=/^(?:(\d{4}-\d{2}-\d{2})[T ])?(\d\d:\d\d(?::\d\d(?:\.\d+)?)?)(Z|[+-]\d\d:\d\d)?$/.exec(value);
+ if(!match)return {date:fullDate(value)||value,clock:null};
+ const [,date,time,zone]=match;
+ const offset=zone==='Z'?'UTC':zone&&'UTC'+zone;
+ return {date:fullDate(date)||date,clock:offset?time+' ('+offset+')':time};
+}
+function localText(value){
+ const {date,clock}=localStamp(value);
+ return [date,clock&&'\u2066'+clock+'\u2069'].filter(Boolean).join(' · ');
+}
 const {sameJson}=require('./program-refresh.cjs');
 const causes={
  APPOINTMENT_DATE_CONFLICT:'تغيّر تاريخ الموعد الثابت',APPOINTMENT_TIME_CONFLICT:'تغيّر وقت الموعد الثابت',
@@ -14,7 +39,7 @@ function explain(view,{code,id}){
  const day=view.days.find(d=>d.id===id||d.schedule.some(e=>e.id===id));
  const item=day?.schedule.find(e=>e.id===id);
  const stay=view.lodging.find(s=>s.id===id);
- return [causes[code]??'تفصيل يحتاج مراجعة',day?.date,item?.title,stay?.city].filter(Boolean).join(' · ');
+ return [causes[code]??'تفصيل يحتاج مراجعة',localText(day?.date),item?.title,stay?.city].filter(Boolean).join(' · ');
 }
 function safeLink(value){
  try{
@@ -54,4 +79,4 @@ function answerReader({get,post,generalPreview}){
  }
  return {read,save,edit};
 }
-module.exports={answerReader,explain,safeLink,canSave};
+module.exports={modeLabel,localStamp,localText,answerReader,explain,safeLink,canSave};
