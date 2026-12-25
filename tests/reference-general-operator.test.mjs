@@ -580,3 +580,56 @@ test('operator: a destination with no dates or traveler count spends at most one
  assert.deepEqual(await call(base,token,resultPath),result);assert.deepEqual(await call(base,token,path),trip);
  assert.equal(attempts,1);
 });
+
+test('flexible operator holds one UTC reference through midnight and reuses the original receipt across a fresh session on the next day',async t=>{
+ const dir=directory(t),input={destination:'وجهة مرنة عبر منتصف الليل'},initial=Date.parse('2027-05-20T23:59:00Z');
+ let at=initial,attempts=0;
+ const authorization=grant(dir,{approvedAt:initial-60000,expiresAt:initial+86400000,maxRequests:2});
+ const proposal={startDate:'2027-06-05',endDate:'2027-06-07',durationDays:3,reason:'اختبار مرجع التاريخ'};
+ const options={testOnly:true,model,env,grant:authorization,clock:()=>at,testTransport:async body=>{
+  attempts++;
+  const context=JSON.parse(body.input);
+  assert.equal(context.requestReferenceDate,'2027-05-20');
+  const response=syntheticResponse({...body,input:JSON.stringify({...context,startDate:proposal.startDate,endDate:proposal.endDate})});
+  const part=response.output[1].content[0];part.text=JSON.stringify({...JSON.parse(part.text),dateProposal:proposal});
+  return response;
+ }};
+ let db=access(dir,options);try{
+  let api=db.forOwner(owner),session=api.createSession(),form={...input,requestId:session.requestId};
+  const p=api.preview(form);at+=120000;
+  assert.deepEqual(api.preview(form),p);
+  const f=api.finalize(form,p.binding);
+  const done=await api.run(session.requestId,f.binding);
+  assert.equal(done.status,'completed');assert.equal(done.review.canApprove,true);
+  db.close();db=access(dir,{...options,reopen:true});api=db.forOwner(owner);
+  const c=lockedRequest(api,input);
+  assert.notEqual(c.binding.requestFingerprint,f.binding.requestFingerprint);
+  const duplicate=await api.run(c.requestId,c.binding);
+  assert.equal(duplicate.receipt.receiptId,done.receipt.receiptId);assert.equal(duplicate.requestId,done.requestId);
+  assert.deepEqual(api.recover(c.requestId),duplicate);assert.equal(attempts,1);
+  assert.equal(api.result(done.requestId).context.input.destination,input.destination);
+  const otherInput=lockedRequest(api,{...input,destination:'وجهة مختلفة'});
+  assert.notEqual(otherInput.binding.requestFingerprint,c.binding.requestFingerprint);
+  const alien=db.forOwner(other);
+  assert.throws(()=>alien.recover(done.requestId));
+ }finally{db.close()}
+});
+
+test('flexible unknown-outcome receipt is not dispatched again on a later UTC date',async t=>{
+ const dir=directory(t),input={destination:'وجهة مرنة مع انقطاع'},createdAt=Date.parse('2027-05-20T23:59:00Z');
+ let at=createdAt,attempts=0;
+ const authorization=grant(dir,{approvedAt:createdAt-60000,expiresAt:createdAt+86400000,maxRequests:2});
+ const options={testOnly:true,model,env,grant:authorization,clock:()=>at,testTransport:async()=>{
+  attempts++;throw Object.assign(new Error('synthetic transport lost'),{code:'ECONNRESET'});
+ }};
+ let db=access(dir,options);try{
+  let api=db.forOwner(owner),first=lockedRequest(api,input),lost=await api.run(first.requestId,first.binding);
+  assert.equal(lost.status,'unknown_outcome');assert.ok(lost.receipt);
+  db.close();at+=120000;db=access(dir,{...options,reopen:true});api=db.forOwner(owner);
+  const next=lockedRequest(api,input);
+  assert.notEqual(next.binding.requestFingerprint,first.binding.requestFingerprint);
+  const duplicate=await api.run(next.requestId,next.binding);
+  assert.equal(duplicate.status,'unknown_outcome');assert.equal(duplicate.requestId,lost.requestId);
+  assert.equal(duplicate.receipt.receiptId,lost.receipt.receiptId);assert.equal(attempts,1);
+ }finally{db.close()}
+});

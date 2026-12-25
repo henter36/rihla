@@ -5,8 +5,8 @@ import {GENERATION_LIMITS} from './itinerary-planner.mjs';
 
 const invalid=()=>Object.assign(new Error('GENERAL_MODEL_RESPONSE_INVALID'),{code:'GENERAL_MODEL_RESPONSE_INVALID'});
 const hasUnknownDate=context=>context.startDate===null||context.endDate===null;
-export function generalDateProposalContext(context,value,flexible){
- if(flexible!==hasUnknownDate(context))throw invalid();
+export function generalDateProposalContext(context,value,flexible,anchored=false){
+ if(flexible!==hasUnknownDate(context)||anchored&&!validDate(context.requestReferenceDate))throw invalid();
  if(!flexible)return {context,conflict:false};
  if(value.result==='needs_input'){
   if(value.dateProposal!==null)throw invalid();
@@ -22,5 +22,5 @@ export function generalDateProposalContext(context,value,flexible){
   context.durationDays!==null&&context.durationDays!==undefined&&context.durationDays!==days||
   !travelDatesValid(effective,context.travelerScenario)||
   context.ownedAppointments.some(a=>a.date<effective.startDate||a.date>effective.endDate);
- return {context:effective,conflict:conflicts};
+ return {context:effective,conflict:conflicts,past:anchored&&proposal.startDate<context.requestReferenceDate};
 }

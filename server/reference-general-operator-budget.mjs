@@ -44,9 +44,9 @@ export function generalOperatorRates(env,model){
 // Batch preparation is a dry run only. Runtime does not read scenario files
 // or restrict requests to this manifest. Exact body fingerprints are stable
 // across new session UUIDs. The owner may authorize a batch separately.
-export function prepareGeneralOperatorBatch(forms,{model,rates,inputTokenAllowance}){
+export function prepareGeneralOperatorBatch(forms,{model,rates,inputTokenAllowance,createdAt=Date.now()}){
  const rows=forms.map(({label,input})=>{
-  const snapshot=buildGeneralCalibrationPreview({...input,requestId:randomUUID()},{model,runId:randomUUID()});
+  const snapshot=buildGeneralCalibrationPreview({...input,requestId:randomUUID()},{model,runId:randomUUID(),createdAt});
   return {label,requestFingerprint:snapshot.requestFingerprint,
    limits:{maxOutputTokens:snapshot.requestBody.max_output_tokens,maxToolCalls:snapshot.requestBody.max_tool_calls,initialBytes:Buffer.byteLength(JSON.stringify(snapshot.requestBody),'utf8')},
    estimate:generalOperatorEstimate(snapshot.requestBody,rates,inputTokenAllowance)};

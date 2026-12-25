@@ -9,7 +9,7 @@ import {buildGeneralCalibrationPreview} from '../server/reference-general-calibr
 import {reviewGeneralJourneyResponse as review} from '../server/reference-general-journey-review.mjs';
 
 const profile=n=>JSON.parse(readFileSync(new URL('../server/fixtures/general-calibration/CAL-'+n+'.json',import.meta.url))).input;
-const snapshot=input=>buildGeneralCalibrationPreview({...input,requestId:randomUUID()},{model:'synthetic-only',runId:randomUUID()});
+const snapshot=input=>buildGeneralCalibrationPreview({...input,requestId:randomUUID()},{model:'synthetic-only',runId:randomUUID(),createdAt:Date.parse('2026-12-25T00:00:00Z')});
 const unknown={basis:'unknown',citations:[]},place=name=>({name,address:null,identity:unknown,location:unknown});
 const visit=(id,title,name,start,durationMinutes,protectedActivityId=null)=>({id,title,place:place(name),kind:protectedActivityId?'protected':'place',
  protectedActivityId,start,durationMinutes,duration:unknown,dateEvidence:unknown,hours:unknown,openingStart:null,openingEnd:null,
@@ -913,7 +913,7 @@ test('flexible V4 preserves given date, duration, arrival window and fixed appoi
 test('flexible V4 HTTP: save and reopen the proposed dates, edit a visit, explicit approval and recovery reuse one pinned raw reply',async t=>{
  const {input,v}=flexibleDateFixture(),s=snapshot(input),raw=wrap(v);
  const directory=realpathSync(mkdtempSync(join(tmpdir(),'rihla-flex-dates-')));
- const options={directory,testOnly:true,model:'synthetic-only',owners:['owner','other'],syntheticResponses:{[s.requestFingerprint]:raw}};
+ const options={directory,testOnly:true,model:'synthetic-only',owners:['owner','other'],syntheticResponses:{[s.requestFingerprint]:raw},clock:()=>Date.parse('2026-12-25T00:00:00Z')};
  let host=open(options);t.after(async()=>{await host.close();rmSync(directory,{recursive:true,force:true})});
  let base=await host.listen();const call=(...args)=>nativeRehearsalCall(base,host,...args);
  const {requestId}=await call('/rehearsal/sessions',{},201),form={...input,requestId};
@@ -936,4 +936,25 @@ test('flexible V4 HTTP: save and reopen the proposed dates, edit a visit, explic
  assert.deepEqual(saved.plan,expected);assert.deepEqual(saved.dateProposal,v.dateProposal);assert.equal(saved.bookingExecuted,false);
  await host.close();host=open({...options,reopen:true,syntheticResponses:{}});base=await host.listen();
  assert.deepEqual(await call(path),saved);assert.deepEqual(await call('/rehearsal/run',command),done);
+});
+
+test('flexible date reference is trusted UTC request date; past proposal remains a draft, legacy snapshots still replay',()=>{
+ const {input,v}=flexibleDateFixture(),runId=randomUUID(),requestId=randomUUID();
+ const make=createdAt=>buildGeneralCalibrationPreview({...input,requestId},{model:'synthetic-only',runId,createdAt});
+ const before=make(Date.parse('2027-05-31T23:59:00Z')),after=make(Date.parse('2027-06-04T00:01:00Z'));
+ assert.equal(JSON.parse(before.requestBody.input).requestReferenceDate,'2027-05-31');
+ assert.equal(JSON.parse(after.requestBody.input).requestReferenceDate,'2027-06-04');
+ assert.equal(Object.hasOwn(before.input,'requestReferenceDate'),false);
+ assert.equal(review(before,wrap(v)).canApprove,true);
+ const stale=review(after,wrap(v));assert.equal(stale.canApprove,false);assert.equal(stale.canSaveDraft,true);
+ assert.ok(stale.approvalBlockers.some(item=>item.code==='GENERAL_DATE_PROPOSAL_PAST'));
+ assert.deepEqual(stale.claims,v);
+ const legacy=referenceGeneralTaskDefinition({flexibleDates:true,legacyFlexibleDateAnchor:true});
+ const ctx=JSON.parse(after.requestBody.input);delete ctx.requestReferenceDate;
+ const older={...after,taskIdentity:{task:legacy.task,strategy:legacy.strategy,version:legacy.version,fingerprint:legacy.fingerprint},
+  requestBody:{...after.requestBody,input:JSON.stringify(ctx),instructions:legacy.instructions}};
+ assert.equal(review(older,wrap(v)).canApprove,true);assert.deepEqual(review(older,wrap(v)).claims,v);
+ assert.throws(()=>make(Number.NaN),/Invalid time value/);
+ assert.throws(()=>buildGeneralCalibrationPreview({...input,requestId,requestReferenceDate:'2020-01-01'},
+  {model:'synthetic-only',runId,createdAt:Date.parse('2027-06-04')}),/REFERENCE_WHOLE_INPUT_INVALID/);
 });

@@ -329,18 +329,21 @@ function dayIssues(days,journey,context,stops,groups,intervals,daily,issues,pend
 export function reviewGeneralJourneyResponse(snapshot,raw){
  const current=referenceGeneralTaskDefinition();
  const flexible=referenceGeneralTaskDefinition({flexibleDates:true});
- const definitions=[current,flexible,referenceGeneralTaskDefinition({legacyTopologyInstructions:true}),referenceGeneralTaskDefinition({legacyInstructions:true})];
+ const legacyFlexible=referenceGeneralTaskDefinition({flexibleDates:true,legacyFlexibleDateAnchor:true});
+ const definitions=[current,flexible,legacyFlexible,referenceGeneralTaskDefinition({legacyTopologyInstructions:true}),referenceGeneralTaskDefinition({legacyInstructions:true})];
  const definition=definitions.find(item=>item.fingerprint===snapshot.taskIdentity?.fingerprint)??current;
  const value=readVersionedPlanTaskValue({identity:snapshot.taskIdentity,raw},definition);
- const dates=generalDateProposalContext(JSON.parse(snapshot.requestBody.input),value,definition===flexible);
+ const flexibleDates=definition===flexible||definition===legacyFlexible;
+ const dates=generalDateProposalContext(JSON.parse(snapshot.requestBody.input),value,flexibleDates,definition===flexible);
  if(value.result==='needs_input'){
   if(value.journey!==null||value.days.length!==0||!label(value.question?.question))throw new Error('GENERAL_MODEL_RESPONSE_INVALID');
   return {status:'needs_input',question:value.question,issues:[],pending:[],approvalBlockers:[],draftBlockers:[],canSave:false,canApprove:false,canSaveDraft:false,
-   ...(definition===flexible?{dateProposal:null}:{})};
+   ...(flexibleDates?{dateProposal:null}:{})};
  }
  if(value.question!==null||value.journey===null||!value.days.length)throw new Error('GENERAL_MODEL_RESPONSE_INVALID');
  const {context}=dates,issues=[],pending=[];
  if(dates.conflict)issues.push(issue('GENERAL_DATE_PROPOSAL_CONFLICT'));
+ if(dates.past)issues.push(issue('GENERAL_DATE_PROPOSAL_PAST'));
  // Adapter only: V4 has independent nullable boundaries. The shared V3
  // normalizer sees the original main segments, never fabricated endpoints.
  const rawJourney=value.journey,journey={...rawJourney,generalTopology:true,
@@ -370,6 +373,6 @@ export function reviewGeneralJourneyResponse(snapshot,raw){
  const draftBlockers=issues.filter(item=>item.code==='GENERAL_ID_CONFLICT');
  const normalizedLegEndpoints=days.flatMap(day=>day.legs.map(({id,fromId,toId})=>({dayId:day.id,legId:id,fromId:transferStarts.get(day.id)===id?day.id+':start':fromId,toId})));
  return {status:issues.length?'review_needed':'conditional',claims:value,issues,pending,normalizedLegEndpoints,
-  ...(definition===flexible?{dateProposal:value.dateProposal}:{}),
+  ...(flexibleDates?{dateProposal:value.dateProposal}:{}),
   approvalBlockers,draftBlockers,canSave:canApprove,canApprove,canSaveDraft:draftBlockers.length===0};
 }
