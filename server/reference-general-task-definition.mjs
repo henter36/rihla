@@ -9,7 +9,7 @@ const record=properties=>({type:'object',additionalProperties:false,required:Obj
 const nullable=schema=>({anyOf:[schema,{type:'null'}]});
 const text={type:'string'};
 const list=items=>({type:'array',items});
-export function referenceGeneralTaskDefinition({legacyInstructions=false,legacyTopologyInstructions=false,flexibleDates=false,legacyFlexibleDateAnchor=false}={}){
+export function referenceGeneralTaskDefinition({legacyInstructions=false,legacyTopologyInstructions=false,flexibleDates=false,legacyFlexibleDateAnchor=false,legacyTravelOptions=false}={}){
  const previous=referenceWholeTaskDefinition(),{task,strategy}=previous,version=4;
  const format=structuredClone(previous.format),root=format.schema.properties;
  format.name='rihla_reference_general_journey_v4';
@@ -40,6 +40,12 @@ export function referenceGeneralTaskDefinition({legacyInstructions=false,legacyT
   format.schema.required.push('dateProposal');
   instructions+=' يوجد تاريخ بدء أو نهاية غير محدد في المدخل. لا تطلب التاريخ لمجرد غيابه؛ اقترح فترة مستقبلية مناسبة وفق البحث وسياق المسافر، وقدم برنامجها في الرد نفسه. dateProposal يحدد تاريخ البدء والنهاية المحليين المقترحين، وعدد الأيام شاملًا التاريخين (durationDays)، وسبب الاختيار (reason). لا تغير تاريخًا أو مدة أو موعدًا أو نافذة سفر أعطاها المسافر، ولا تدّعِ أن تاريخًا مقترحًا صادر من المسافر. اجعل مدة الاقتراح في حدود 14 يومًا. استخدم days وstops وnights المتفقة مع الفترة المقترحة، وأبق المسافرين المجهولين غير محددين. إذا تعذر حل معلومة جوهرية أخرى حقًا، أعد needs_input وdateProposal=null. لا حجز أو تأكيد تلقائي.';
   if(!legacyFlexibleDateAnchor)instructions+=' requestReferenceDate هو تاريخ UTC المرجعي المثبت عند إنشاء الطلب من الخادم، وليس تاريخ السفر أو منطقة المسافر. لا تقترح بداية قبل هذا المرجع؛ إذا كان قيد المسافر يمنع اختيار فترة مستقبلية مناسبة فلا تغيّر القيد ولا تختلق تاريخًا، واستخدم needs_input عند الحاجة.';
+ }
+
+ // A new prompt extension, not a new response schema. The old variants
+ // remain byte-identical for reading and recovering already-issued receipts.
+ if(!legacyInstructions&&!legacyTopologyInstructions&&!legacyFlexibleDateAnchor&&!legacyTravelOptions){
+  instructions+=' عند ملاءمة الطيران ومعرفة طرفي المقطع، ابحث عن خيارات الذهاب والعودة أو الانتقال بين المدن للفترة المحددة أو المقترحة. ضع الخيار الرئيس المناسب في المقطع، والبدائل المفيدة في alternatives، ومنها بديل آخر بالطيران نفسه إذا وجد؛ لا تكتف بذكر الوسيلة إذا وجدت تفاصيل مفيدة. استخدم حقول الوقت والمدة والتكلفة ووحدتها والدليل كما يدعمها العقد. ميّز خيارات الطيران في note بما ثبت من شركة أو رقم رحلة أو مطار أو توقيت، مع رابط المصدر إن لم يوجد حقل دليل مناسب للتفصيل؛ لا تختلقه ولا تنسب له تحققًا أو توفرًا. إذا غاب طرف المقطع لا تفترضه لتوليد رحلة طيران. عندما يلزم مبيت فعلي اقترح خيارات إقامة مناسبة في lodging.options لكل مجموعة ليال، مع الاسم والعنوان والمنطقة وسعر الليلة ووحدته وأدلة الهوية والسعر إن توفرت؛ لا تكرر الخيار نفسه لإكمال عدد، ولا تضف ليالي السفر أو حجزًا. chosenOptionId اقتراح متسق مع البرنامج أو null إن لم يتحدد. اترك السعر والوقت والمدة والعنوان وغير ذلك من الحقول القابلة للعدم null عند غياب المعلومات، واجعل دليل الحقل غير المعلوم unknown بلا استشهاد مختلق. عند عدم العثور على بدائل مناسبة لا تخترعها، وأوضح في note أو freeTimeNote ما تعذر تحديده بحسب الموضع؛ أبق البرنامج والخيارات المتاحة ولا تجعل نقص السعر أو المبيت أو الطيران غير المناسب شرطًا لإعداد الرحلة. الأسعار تقديرات أو معلومات مرصودة وليست عروض حجز حية.';
  }
 
  const fingerprint=createHash('sha256').update(JSON.stringify({task,strategy,version,instructions,format})).digest('hex');

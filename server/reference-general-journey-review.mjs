@@ -330,11 +330,14 @@ export function reviewGeneralJourneyResponse(snapshot,raw){
  const current=referenceGeneralTaskDefinition();
  const flexible=referenceGeneralTaskDefinition({flexibleDates:true});
  const legacyFlexible=referenceGeneralTaskDefinition({flexibleDates:true,legacyFlexibleDateAnchor:true});
- const definitions=[current,flexible,legacyFlexible,referenceGeneralTaskDefinition({legacyTopologyInstructions:true}),referenceGeneralTaskDefinition({legacyInstructions:true})];
+ const prior=referenceGeneralTaskDefinition({legacyTravelOptions:true});
+ const priorFlexible=referenceGeneralTaskDefinition({flexibleDates:true,legacyTravelOptions:true});
+ const anchored=[flexible,priorFlexible];
+ const definitions=[current,...anchored,prior,legacyFlexible,referenceGeneralTaskDefinition({legacyTopologyInstructions:true}),referenceGeneralTaskDefinition({legacyInstructions:true})];
  const definition=definitions.find(item=>item.fingerprint===snapshot.taskIdentity?.fingerprint)??current;
  const value=readVersionedPlanTaskValue({identity:snapshot.taskIdentity,raw},definition);
- const flexibleDates=definition===flexible||definition===legacyFlexible;
- const dates=generalDateProposalContext(JSON.parse(snapshot.requestBody.input),value,flexibleDates,definition===flexible);
+ const flexibleDates=anchored.includes(definition)||definition===legacyFlexible;
+ const dates=generalDateProposalContext(JSON.parse(snapshot.requestBody.input),value,flexibleDates,anchored.includes(definition));
  if(value.result==='needs_input'){
   if(value.journey!==null||value.days.length!==0||!label(value.question?.question))throw new Error('GENERAL_MODEL_RESPONSE_INVALID');
   return {status:'needs_input',question:value.question,issues:[],pending:[],approvalBlockers:[],draftBlockers:[],canSave:false,canApprove:false,canSaveDraft:false,

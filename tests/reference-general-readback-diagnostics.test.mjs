@@ -108,3 +108,22 @@ test('private replay of an archived response returns draft and checkout evidence
  assert.deepEqual(files(),before);assert.equal(attempts,1);
  assert.equal(readGeneralOperatorStore(directory,'other',{testOnly:true}).claims.length,0);
 });
+
+test('readback reports flight and lodging choices and unknowns without leaking names, pricing values, or locations',()=>{
+ const v=fixture(),s=snapshot(),j=v.journey,stopId=j.stops[0].id;
+ // Synthetic partial travel claims are inspected, not approved or completed.
+ j.outbound.segment={id:'private-flight',role:'outbound',fromStopId:'origin',toStopId:stopId,
+  fromPlace:null,toPlace:null,mode:'flight',departAt:null,arriveAt:null,timing:unknown,durationMinutes:null,duration:unknown,
+  cost:null,costEvidence:unknown,alternatives:[{mode:'flight',durationMinutes:120,duration:unknown,
+   cost:{amount:98765,currency:'SAR',unit:'person'},costEvidence:unknown,note:'PRIVATE AIRLINE'}],note:null};
+ j.lodging[0].options.push({id:'private-next-option',name:'PRIVATE OTHER HOTEL',area:null,address:null,identity:unknown,location:unknown,
+  pricePerNight:{amount:76543,currency:'SAR',unit:'room'},priceEvidence:unknown});
+ const raw=wrap(v),original=structuredClone(raw),read=summarizeGeneralReadback(s,raw);
+ assert.equal(read.canSaveDraft,true);
+ assert.deepEqual(read.travelChoices.outbound,{segmentProvided:true,mode:'flight',alternatives:1,flightOptions:2,
+  pricesProvided:1,pricesUnknown:1,durationsUnknown:1,departTimeKnown:false,arriveTimeKnown:false});
+ assert.equal(read.travelChoices.return.segmentProvided,false);
+ assert.deepEqual(read.travelChoices.lodging,{groups:1,nights:2,options:2,groupsWithoutOptions:0,selectionsUnknown:0,pricesUnknown:1,addressesUnknown:1});
+ assert.doesNotMatch(JSON.stringify(read),/PRIVATE|private-|98765|76543/);
+ assert.deepEqual(raw,original);
+});

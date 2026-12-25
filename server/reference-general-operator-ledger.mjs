@@ -5,7 +5,7 @@ import {openGeneralOperatorDatabase} from './reference-general-rehearsal-db.mjs'
 import {binding,checkedSnapshot,fail,hashText,jsonHash,matchesBinding,storedJson,uuid} from './reference-general-rehearsal-record.mjs';
 import {generalRehearsalTripAccess} from './reference-general-trip-store.mjs';
 import {generalOperatorEstimate} from './reference-general-operator-budget.mjs';
-import {flexibleDuplicateKey,FLEXIBLE_FORMAT} from './reference-general-flexible-identity.mjs';
+import {generalDuplicateKey} from './reference-general-flexible-identity.mjs';
 import {archivedOperatorResponse,openGeneralOperatorArchive} from './reference-general-operator-archive.mjs';
 
 const conflict=()=>fail('GENERAL_OPERATOR_CONFLICT');
@@ -112,16 +112,16 @@ function claimNew(db,row,snapshot,grant,estimate,at,scope){
   bytes,hashText(bytes),receiptId,claimToken,at,row.request_id,row.owner_id));
  return claimToken;
 }
-function priorFlexibleRequest(db,owner,snapshot){
- const key=flexibleDuplicateKey(snapshot.requestBody);
+function priorGeneralRequest(db,owner,snapshot){
+ const key=generalDuplicateKey(snapshot.requestBody);
  if(key===null)return null;
- const candidates=db.prepare("SELECT * FROM general_operator_requests WHERE owner_id=? AND request_fingerprint IS NOT NULL AND json_extract(snapshot,'$.requestBody.text.format.name')=? ORDER BY claimed_at,request_id").all(owner,FLEXIBLE_FORMAT);
- return candidates.find(candidate=>flexibleDuplicateKey(checkedRowSnapshot(candidate).requestBody)===key)??null;
+ const candidates=db.prepare("SELECT * FROM general_operator_requests WHERE owner_id=? AND request_fingerprint IS NOT NULL AND json_extract(snapshot,'$.requestBody.text.format.name')=? ORDER BY claimed_at,request_id").all(owner,snapshot.requestBody.text.format.name);
+ return candidates.find(candidate=>generalDuplicateKey(checkedRowSnapshot(candidate).requestBody)===key)??null;
 }
 function resolveDuplicate(db,row,scope,archive){
  if(row.duplicate_request_id!==null)return recovered(ownedRow(db,row.owner_id,row.duplicate_request_id),scope,archive);
  const snapshot=checkedRowSnapshot(row);
- const prior=db.prepare('SELECT * FROM general_operator_requests WHERE owner_id=? AND request_fingerprint=?').get(row.owner_id,snapshot.requestFingerprint)??priorFlexibleRequest(db,row.owner_id,snapshot);
+ const prior=db.prepare('SELECT * FROM general_operator_requests WHERE owner_id=? AND request_fingerprint=?').get(row.owner_id,snapshot.requestFingerprint)??priorGeneralRequest(db,row.owner_id,snapshot);
  if(!prior)return null;
  changed(db.prepare('UPDATE general_operator_requests SET duplicate_request_id=? WHERE owner_id=? AND request_id=? AND receipt IS NULL AND duplicate_request_id IS NULL').run(prior.request_id,row.owner_id,row.request_id));
  return recovered(prior,scope,archive);
