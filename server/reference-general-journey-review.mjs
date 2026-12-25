@@ -171,18 +171,18 @@ function lodgingIssues(journey,stops,issues,pending){
  }
  return groups;
 }
-function coverageIssues(days,journey,context,issues){
- const dates=new Set(days.map(d=>d.date)),pending=new Set();
+function coverageIssues(days,journey,context,issues,pending){
+ const dates=new Set(days.map(d=>d.date)),travelDates=new Set();
  for(const date of journey.pendingTravelDates){
-  if(!inTrip(date,context)||dates.has(date)||pending.has(date))issues.push(issue('GENERAL_PENDING_DATE_CONFLICT',date));
-  pending.add(date);
+  if(!inTrip(date,context)||dates.has(date)||travelDates.has(date))issues.push(issue('GENERAL_PENDING_DATE_CONFLICT',date));
+  travelDates.add(date);
  }
- // Requested civil dates must be accounted for as local program days OR
- // explicitly identified travel dates. A repeated date across zones is not
- // itself a conflict and must not manufacture an overnight stay.
+ // A missing requested date is incomplete information, not a contradiction.
+ // Retain the omission as a pending diagnostic without manufacturing a day.
+ // Protected appointments are checked independently, including missing ones.
  for(let at=Date.parse(context.startDate);at<=Date.parse(context.endDate);at+=DAY){
   const date=new Date(at).toISOString().slice(0,10);
-  if(!dates.has(date)&&!pending.has(date))issues.push(issue('GENERAL_DATE_COVERAGE_MISSING',date));
+  if(!dates.has(date)&&!travelDates.has(date))pending.push(issue('GENERAL_DATE_COVERAGE_MISSING',date));
  }
 }
 function overlapsTravel(start,end,intervals){
@@ -341,7 +341,7 @@ export function reviewGeneralJourneyResponse(snapshot,raw){
  const topology=generalJourneyTopology(journey,days);
  endpointIssues(journey,context,stops,topology,issues,pending);
  const intervals=segmentIssues(journey,context,stops,daily.trips,issues,pending),groups=lodgingIssues(journey,stops,issues,pending);
- coverageIssues(value.days,journey,context,issues);
+ coverageIssues(value.days,journey,context,issues,pending);
  dayIssues(days,journey,context,stops,groups,intervals,daily,issues,pending);
  protectedIssues(value.days,context.ownedAppointments,issues,pending);
  // A conditional calendar is not itself a saved trip. Missing local
